@@ -26,7 +26,8 @@ PAGE = ROOT / "docs" / "backup-restore.md"
 FAKE_DOCKER = """
 docker() {
   case "$1" in
-    stop|start) return 0 ;;
+    inspect) echo ui ;;
+    run|stop|start) return 0 ;;
     cp)
       case "$2" in
         *cashpilot.db) printf 'db' > "$3"; chmod 644 "$3" ;;
@@ -83,7 +84,8 @@ def test_a_fleet_key_that_is_there_but_cannot_be_copied_keeps_the_last_backup(tm
     fake = """
 docker() {
   case "$1" in
-    stop|start) return 0 ;;
+    inspect) echo ui ;;
+    run|stop|start) return 0 ;;
     cp)
       case "$2" in
         *cashpilot.db) printf 'db' > "$3" ;;
@@ -110,7 +112,8 @@ def test_a_ui_that_never_had_a_fleet_key_still_backs_up(tmp_path):
     fake = """
 docker() {
   case "$1" in
-    stop|start) return 0 ;;
+    inspect) echo ui ;;
+    run|stop|start) return 0 ;;
     cp)
       case "$2" in
         *cashpilot.db) printf 'db' > "$3" ;;
@@ -154,7 +157,8 @@ def test_a_fleet_key_check_that_fails_keeps_the_last_backup(tmp_path, code, said
     fake = f"""
 docker() {{
   case "$1" in
-    stop|start) return 0 ;;
+    inspect) echo ui ;;
+    run|stop|start) return 0 ;;
     cp)
       case "$2" in
         *cashpilot.db) printf 'db' > "$3" ;;
@@ -228,6 +232,7 @@ case "$1" in
     prev=
     for arg in "$@"; do
       if [ "$prev" = --name ]; then name="$arg"; fi
+      if [ "$prev" = -e ]; then case "$arg" in LOCK_ID=*) export "$arg";; esac; fi
       if [ "$prev" = -e ]; then case "$arg" in DATA=/data*) export DATA="$FAKE_WORKER_DATA${arg#DATA=/data}";; esac; fi
       prev="$arg"
     done
@@ -238,14 +243,49 @@ case "$1" in
         script="${script//\/data/$FAKE_WORKER_DATA}"
         hook="$WORKER_HOOK";;
       *)
-        case "$script" in *"rmdir /data/.restore.lock"*)
-          log release-lock
-          for f in "$FAKE_STATE"/container-*.pid; do
-            if [ -n "$FAKE_STATE" ] && alive "$f"; then log copy-running-at-release; fi
-          done;;
+        case "$*" in
+          *"--entrypoint mkdir "*" /data/.restore.lock") script="mkdir /data/.restore.lock" ;;
+          *"--entrypoint rmdir "*" /data/.restore.lock") script="rmdir /data/.restore.lock" ;;
+        esac
+        case "$script" in
+          *"mkdir /data/.restore.lock"*) log take-lock ;;
+          *"rmdir /data/.restore.lock"*)
+            log release-lock
+            for f in "$FAKE_STATE"/container-*.pid; do
+              if [ -n "$FAKE_STATE" ] && alive "$f"; then log copy-running-at-release; fi
+            done
+            if [ "$LOCK_FAULT" = stuck ]; then exit 130; fi
+            case "$LOCK_FAULT" in
+              drop|signal)
+                if mkdir "$FAKE_DATA/drop-failed" 2>/dev/null; then
+                  if [ "$LOCK_FAULT" = signal ]; then kill -INT "$PPID"; exit 130; fi
+                  exit 125
+                fi
+                if [ "$LOCK_FAULT" = drop ] && mkdir "$FAKE_DATA/drop-failed-twice" 2>/dev/null; then exit 2; fi ;;
+            esac ;;
         esac
         script="${script//\/backup/$FAKE_BACKUP}"
         script="${script//\/data/$FAKE_DATA}"
+        case "$LOCK_FAULT:$script" in
+          partial:*"mkdir $FAKE_DATA/.restore.lock"*)
+            mkdir "$FAKE_DATA/.restore.lock"
+            exit 130 ;;
+          take:*"mkdir $FAKE_DATA/.restore.lock"*)
+            sh -c "$script" || exit 1
+            kill -INT "$PPID"
+            exit 130 ;;
+          halfdrop:*"rmdir $FAKE_DATA/.restore.lock"*)
+            if mkdir "$FAKE_DATA/drop-failed" 2>/dev/null; then
+              rmdir "$FAKE_DATA/.restore.lock/$LOCK_ID"
+              exit 130
+            fi ;;
+          successor:*"rmdir $FAKE_DATA/.restore.lock"*)
+            if mkdir "$FAKE_DATA/drop-succeeded" 2>/dev/null; then
+              sh -c "$script" || exit 1
+              mkdir -p "$FAKE_DATA/.restore.lock/other"
+              exit 130
+            fi ;;
+        esac
         hook=
         if [ -n "$PAUSE_AFTER" ]; then
           hook='cp() { command cp "$@" || return; case "$1" in */"$PAUSE_AFTER")
@@ -280,6 +320,7 @@ $script";;
     exit 1;;
   ps)
     log "ps $*"
+    if [ "$LIVE_COPY" = yes ]; then echo id-cashpilot-restore-copy; exit 0; fi
     want=
     for arg in "$@"; do case "$arg" in "name=^"*"$") want="${arg#name=^}"; want="${want%\$}";; esac; done
     for f in "$FAKE_STATE"/container-*.pid; do
@@ -298,6 +339,7 @@ $script";;
     if [ "$PAUSE_AT" = "after-$2" ]; then pause; fi
     exit 0;;
   cp)
+    case "$2" in cashpilot-ui:/data/*) cp "$FAKE_DATA/${2##*/}" "$3"; exit $? ;; esac
     dest="${3#cashpilot-worker:}"
     dest="$FAKE_WORKER_DATA${dest#/data}"
     log "cp-into-worker"
@@ -346,12 +388,87 @@ def _run_restore(tmp_path: Path, backup: Path, data: Path, **extra: str) -> subp
     )
 
 
+def _clear_lock_block() -> str:
+    text = PAGE.read_text(encoding="utf-8")
+    return text.split("### Clear a leftover lock", 1)[1].split("```bash\n", 1)[1].split("```", 1)[0]
+
+
 def _backup_without_fleet_key(tmp_path: Path) -> Path:
     backup = tmp_path / "bk"
     backup.mkdir()
     (backup / "cashpilot.db").write_text("restored db")
     (backup / ".fernet_key").write_text("restored fernet")
     return backup
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="the Docker stand-in needs bash")
+@pytest.mark.parametrize("kind", ["backup", "restore"])
+@pytest.mark.parametrize("fault", ["take", "partial", "drop", "signal", "halfdrop", "successor", "foreign", "stuck"])
+@pytest.mark.parametrize("shell", [name for name in ("bash", "zsh", "dash") if shutil.which(name)])
+def test_ui_lock_interruption(tmp_path, kind, fault, shell):
+    """Interrupt the Docker client, including after a successor acquired the lock."""
+    data = tmp_path / "vol"
+    data.mkdir()
+    (data / "cashpilot.db").write_text("original")
+    for key in [".fernet_key", ".secret_key", ".identity_key", "cashpilot.db-wal"]:
+        (data / key).write_text(key)
+    calls = tmp_path / "calls"
+    lock = data / ".restore.lock"
+    if fault == "foreign":
+        (lock / "other").mkdir(parents=True)
+    env = _restore_env(tmp_path, _backup_without_fleet_key(tmp_path), data, CALLS=str(calls), LOCK_FAULT=fault)
+    block = _backup_block() if kind == "backup" else _restore_block()
+    command = [shell, "-f"] if shell == "zsh" else [shell]
+    result = subprocess.run([*command, "-c", block], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=30)
+    steps = calls.read_text().splitlines()
+    assert "take-lock" in steps
+    if fault in {"take", "partial", "foreign"}:
+        assert result.returncode != 0
+        assert "docker stop cashpilot-ui" not in steps
+        assert "docker start cashpilot-ui" not in steps
+        assert "rm cashpilot-restore-copy" not in steps
+        assert (data / "cashpilot.db").read_text() == "original"
+    else:
+        assert "docker stop cashpilot-ui" in steps, result.stderr
+        assert steps.count("release-lock") >= 2, steps
+    if fault in {"foreign", "successor"}:
+        assert (lock / "other").is_dir()
+    elif fault in {"stuck", "partial", "halfdrop"}:
+        assert lock.is_dir()
+        assert result.returncode != 0
+        if fault == "stuck":
+            assert steps.count("release-lock") == 5
+        assert 'follow "Clear a leftover lock" on the backup and restore page' in result.stderr
+        del env["LOCK_FAULT"]
+        subprocess.run([*command, "-c", _clear_lock_block()], cwd=tmp_path, env=env, check=True, timeout=30)
+        assert not lock.exists()
+    else:
+        assert not lock.exists(), (steps, result.stderr)
+        if fault in {"signal", "drop"}:
+            assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.parametrize("state", ["empty", "marked", "copy-running"])
+def test_clear_leftover_lock(tmp_path, state):
+    assert "(#clear-a-leftover-lock)" in PAGE.read_text(encoding="utf-8").split("## Restore")[0]
+    block = _clear_lock_block()
+    data = tmp_path / "vol"
+    lock = data / ".restore.lock"
+    lock.mkdir(parents=True)
+    if state != "empty":
+        (lock / "marker").mkdir()
+    env = _restore_env(tmp_path, tmp_path / "bk", data)
+    if state == "copy-running":
+        # Refuse removal and report a live copy when the command asks Docker to check.
+        env.update(FAIL_RM="1", LIVE_COPY="yes")
+    result = subprocess.run(["bash", "-c", block], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=30)
+    if state == "copy-running":
+        assert result.returncode != 0
+        assert (lock / "marker").is_dir()
+    else:
+        assert result.returncode == 0, result.stderr
+        assert not lock.exists()
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
@@ -1114,6 +1231,83 @@ def test_the_old_worker_data_can_be_put_back_after_an_interrupted_move(tmp_path,
     assert (data / "gone").is_symlink()
     if not backup_in_place:
         assert (data / "zz-not-moved-yet").read_text() == "old z"
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.parametrize("after", [".local-only", ".restore-incoming/.node-accounts.db"])
+def test_interrupted_worker_put_back_can_be_retried_without_mixing_files(tmp_path, after):
+    saved = _worker_backup(tmp_path)
+    worker = _worker_volume_with_history(tmp_path)
+    before = _volume(worker)
+    hook = 'mv() { command mv "$@" || exit 1; case "$1" in */' + after + ') kill -KILL "$$" ;; esac; }'
+    result, data, steps = _run_full_restore(tmp_path, saved, worker, WORKER_HOOK=hook)
+    assert "up" not in steps, result.stdout
+    assert (worker / ".restore-previous" / ".local-only").exists()
+    assert (worker / ".node-accounts.db").exists() == after.startswith(".restore-incoming/")
+
+    env = _restore_env(tmp_path, tmp_path / "bk", data, FAKE_WORKER_DATA=str(worker))
+    command = ["bash", "-c", _put_back_block()]
+    stop = 'mv() { command mv "$@" || exit 1; exit 9; }'
+    assert subprocess.run(command, env={**env, "WORKER_HOOK": stop}).returncode == 9
+    subprocess.run(command, env=env, check=True)
+    # A killed copy can leave its separate staging folder until the next restore.
+    assert {k: v for k, v in _volume(worker).items() if k.split("/")[0] != ".restore-incoming"} == before
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_interrupted_final_delete_cannot_put_half_the_old_worker_back(tmp_path):
+    saved = _worker_backup(tmp_path)
+    worker = _worker_volume_with_history(tmp_path)
+    # Interrupt only the final deletion, after one old file has already gone.
+    hook = """rm() {
+      if [ "$1" = -rf ] && [ -f "$2/.local-only" ]; then
+        command rm -f "$2/.worker_id"; exit 9
+      fi
+      command rm "$@"
+    }"""
+    _, data, steps = _run_full_restore(tmp_path, saved, worker, WORKER_HOOK=hook)
+    assert "up" not in steps
+    assert (data / "cashpilot.db").read_text() == "restored db"
+    env = _restore_env(tmp_path, tmp_path / "bk", data, FAKE_WORKER_DATA=str(worker))
+    result = subprocess.run(["bash", "-c", _put_back_block()], env=env, capture_output=True, text=True)
+    assert (worker / ".worker_id").read_text() == "saved-id"
+    assert (worker / ".worker_key").read_text() == "saved-key", result.stdout
+    assert "nothing to put back" in result.stderr
+    assert not (worker / ".restore-previous").exists()
+    assert (worker / ".restore-incoming" / ".local-only").exists()
+    retry = _run_restore(
+        tmp_path,
+        tmp_path / "bk",
+        data,
+        WORKER_OUT=str(saved),
+        FAKE_WORKER_BACKUP=str(saved),
+        FAKE_WORKER_DATA=str(worker),
+    )
+    assert "compose up ran" in retry.stdout, retry.stderr
+    assert _volume(worker) == _volume(saved)
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_final_delete_refuses_to_nest_the_previous_worker_data(tmp_path):
+    saved = _worker_backup(tmp_path)
+    worker = _worker_volume_with_history(tmp_path)
+    hook = 'if [ -d "$DATA/.restore-previous" ]; then mkdir "$DATA/.restore-incoming"; fi'
+    _, _, steps = _run_full_restore(tmp_path, saved, worker, WORKER_HOOK=hook)
+    assert "up" not in steps
+    assert (worker / ".restore-previous" / ".worker_key").read_text() == "old-key"
+    assert not list((worker / ".restore-incoming").iterdir())
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_worker_only_restore_discards_interrupted_final_delete(tmp_path):
+    saved = _worker_backup(tmp_path)
+    worker = _worker_volume_with_history(tmp_path)
+    incoming = worker / ".restore-incoming"
+    incoming.mkdir()
+    (incoming / ".old-only").write_text("old")
+    result, _ = _run_worker_only(tmp_path, saved, worker)
+    assert result.returncode == 0, result.stderr
+    assert _volume(worker) == _volume(saved)
 
 
 def test_the_worker_only_restore_never_deletes_the_restore_folders():

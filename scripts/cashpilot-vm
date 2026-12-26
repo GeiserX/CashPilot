@@ -70,9 +70,8 @@ readonly GVISOR_SHA512_X86_64=e8ed92b5a4287c33b03803cd936a68b094b3206e3f09e5d862
 # tests/test_cashpilot_vm.py fails when the two drift apart.
 readonly COMPOSE_SHA256=bae35bf9496b5ceba2912ef0c0e3c5862c32d00e8d928a3deb3cb75ba1e7e037
 
-# Desktop mode's guest runs this worker image for both the migrate and the
-# worker service, pinned by digest (the multi-arch index of the tag). Server
-# mode keeps the compose file's own tag.
+# Desktop mode pins the guest worker to the multi-arch index of this tag.
+# Server mode keeps the Compose file's own worker tag.
 readonly WORKER_IMAGE="drumsergio/cashpilot-worker:3.7.0@sha256:19a4f7df51e4f6ae5acb0a9c5156a7ee0a8c6c607312d03b4d7e5318f907719d"
 
 # Ranges the fence drops for anything leaving the guest. Name, CIDR.
@@ -4167,10 +4166,8 @@ write_seed() (
   if is_desktop; then
     # No UI: no UI or worker URL, and nothing the guard pushes into the guest,
     # so no bind of /run/cashpilot-vm and no folder to ask for a self-test.
-    # These go together: the first-boot script runs under set -e. The base
-    # compose file turns an empty or missing CASHPILOT_UI_URL into
-    # http://server-a:8080, so the override sets it empty, and that wins. Both
-    # worker services run the one image pinned by digest.
+    # Keep the UI address empty even if the guest environment supplies one.
+    # The override pins only the worker. The proxy keeps its Compose image.
     env_lines="      CASHPILOT_API_KEY=$api_key
       CASHPILOT_WORKER_NAME=$WORKER_NAME
       CASHPILOT_WORKER_BIND_ADDR=0.0.0.0

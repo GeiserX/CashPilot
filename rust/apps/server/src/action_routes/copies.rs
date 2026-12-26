@@ -774,7 +774,13 @@ async fn add_inner(
     {
         response["device_link"] = step;
     }
-    crate::eligibility::stamp_in_use(t.store(), load_catalog(), t.slug, &mut response);
+    crate::eligibility::stamp_in_use(
+        t.store(),
+        &t.state.rates.snapshot(),
+        load_catalog(),
+        t.slug,
+        &mut response,
+    );
     Ok(Json(response))
 }
 pub(super) fn record(

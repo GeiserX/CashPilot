@@ -556,7 +556,7 @@ impl fmt::Debug for PreUpgradeError {
 impl fmt::Display for PreUpgradeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::LockHeld => f.write_str("another CashPilot process holds .migrate.lock"),
+            Self::LockHeld => f.write_str("another CashPilotClub process holds .migrate.lock"),
             Self::RestoreInProgress(marker) => write!(
                 f,
                 "a previous restore-backup did not finish (.restore-in-progress exists); re-run restore-backup with the same backup and the same key settings to complete it and clear {}; never delete that marker by hand, because the data may be half restored",
@@ -3801,6 +3801,10 @@ mod tests {
         assert!(
             matches!(contended_err, PreUpgradeError::LockHeld),
             "contended lock error must map to PreUpgradeError::LockHeld, got {contended_err:?}"
+        );
+        assert_eq!(
+            contended_err.to_string(),
+            "another CashPilotClub process holds .migrate.lock"
         );
     }
 

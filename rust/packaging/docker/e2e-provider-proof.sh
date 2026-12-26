@@ -144,7 +144,7 @@ docker_local run -d --cidfile "$scratch/server.cid" --label "$run_label" \
     --tmpfs /data:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=0,mode=0700 \
     --tmpfs /fleet:rw,noexec,nosuid,nodev,size=1m,uid=1000,gid=0,mode=0700 \
     --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777 \
-    "$SERVER_IMAGE" --state-json \
+    --entrypoint /app/entrypoint.sh "$SERVER_IMAGE" /app/cashpilot-server --disposable --port 8080 --state-json \
     '{"scheduler_running":true,"collection_interval_minutes":60,"collection_age_ms":0,"database_readable":true}' >/dev/null
 server_cid=$(<"$scratch/server.cid")
 
@@ -156,7 +156,7 @@ docker_local run -d --cidfile "$scratch/worker.cid" --label "$run_label" \
     --tmpfs /fleet:rw,noexec,nosuid,nodev,size=1m,uid=1000,gid=0,mode=0700 \
     --tmpfs /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777 \
     -v "${proxy_vol}:/run/cashpilot-docker:ro" \
-    "$WORKER_IMAGE" --state-json \
+    --entrypoint /app/entrypoint.sh "$WORKER_IMAGE" /app/cashpilot-worker --disposable --port 8081 --state-json \
     '{"worker":"e2e-box","heartbeat":{"state":"unconfigured"},"docker":{"state":"reachable"}}' >/dev/null
 worker_cid=$(<"$scratch/worker.cid")
 

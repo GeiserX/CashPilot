@@ -114,6 +114,8 @@ Copy the whole folder rather than picking files. The worker container is
 `cashpilot-worker` in the shipped compose files. If you set
 `CASHPILOT_DATA_DIR`, put that path in `DATA` below.
 
+**Do not run this backup during a restore.** It restarts the worker.
+
 Stop the worker while you copy, so the account database is not written halfway
 through. Only its heartbeat pauses; the earners keep running. Each run writes a
 new folder, named to the second:
@@ -170,7 +172,8 @@ docker run --rm --user 0 --entrypoint sh --volumes-from cashpilot-worker \
     if [ -e "$old" ]; then
       echo "$old holds the worker data an interrupted restore set aside. Check it, remove it, then restore again; nothing changed" >&2
       exit 1
-    fi' &&
+    fi
+    rm -rf "$DATA/.restore-incoming"' &&
 docker stop cashpilot-worker &&
 docker cp "$BACKUP/." "cashpilot-worker:$DATA/.restore-incoming" &&
 docker run --rm --user 0 --entrypoint sh --volumes-from cashpilot-worker \
@@ -201,6 +204,11 @@ database and keys into a staging folder, starts `cashpilot-ui` again (even if a
 copy fails), and replaces `$OUT` only when every copy succeeds. It works on
 both 3.x and 4.0+ images without requiring Python in the container.
 
+The backup and the full restore both take the same lock on the UI volume.
+If `/data/.restore.lock` already exists, the backup stops before it can
+stop or start the UI. Wait for the other backup or restore to finish.
+If neither is running, [check for a leftover lock](#clear-a-leftover-lock).
+
 The block below puts everything that matters into one dated directory:
 
 - It builds the set in a `.part` directory, which replaces the last good backup
@@ -214,8 +222,6 @@ The block below puts everything that matters into one dated directory:
   `cashpilot.db-wal` if an uncheckpointed WAL file is present. That file can
   hold your newest changes. Restore such a backup only with the steps on this
   page: the restore steps of 3.7.4 and earlier leave the file out.
-- Do not run the backup while a restore runs: at its end it starts
-  `cashpilot-ui` again, which the restore needs stopped.
 - Then THE key (`.fernet_key`): without it the database is half a backup.
 - `.secret_key` is absent when `CASHPILOT_SECRET_KEY` (or
   `CASHPILOT_SECRET_KEY_FILE`) is set in the environment, and `.identity_key`
@@ -251,8 +257,34 @@ cp_opt() {
   printf '%s\n' "$err" >&2
   return 1
 } &&
-rm -rf "$OUT.part" && mkdir -p "$OUT.part" &&
 trap '' INT HUP TERM &&
+image=$(docker inspect -f '{{.Image}}' cashpilot-ui) &&
+lock_id=$(od -An -N16 -tx1 /dev/urandom | tr -d '[:space:]') &&
+[ "${#lock_id}" -eq 32 ] &&
+ui_lock() {
+  docker run --rm --sig-proxy=false --network none --volumes-from cashpilot-ui --user 0 \
+    -e LOCK_ID="$lock_id" --entrypoint sh "$image" -c "$1"
+} &&
+lock_help() {
+  echo "If no backup or restore is running, follow \"Clear a leftover lock\" on the backup and restore page." >&2
+} &&
+unlock() {
+  for i in 1 2 3 4 5; do
+    state=$(ui_lock 'if [ -d "/data/.restore.lock/$LOCK_ID" ]; then
+      rmdir "/data/.restore.lock/$LOCK_ID" && rmdir /data/.restore.lock
+    elif [ -d /data/.restore.lock ]; then
+      set -- /data/.restore.lock/*
+      [ -d "$1" ] || echo unmarked
+    fi') || continue
+    [ "$state" = unmarked ] && break
+    return 0
+  done
+  lock_help
+  return 1
+} &&
+trap 'unlock || exit 1' EXIT &&
+{ ui_lock 'mkdir /data/.restore.lock && mkdir "/data/.restore.lock/$LOCK_ID"' || { lock_help; exit 1; }; } &&
+rm -rf "$OUT.part" && mkdir -p "$OUT.part" &&
 { { docker stop cashpilot-ui >/dev/null || { for i in 1 2 3 4 5; do docker stop cashpilot-ui >/dev/null && break; done; false; }; } &&
   ( docker cp cashpilot-ui:/data/cashpilot.db "$OUT.part/cashpilot.db" &&
     cp_opt cashpilot-ui:/data/cashpilot.db-wal "$OUT.part/cashpilot.db-wal" \
@@ -410,6 +442,13 @@ that fails, or the restore is killed while it moves files, the old data stays
 in `.restore-previous`, and the block says so when it can. A later restore
 stops before it changes any data while that folder exists.
 
+Put the old data back only if the UI copy did not finish. If it did finish, the
+dashboard already has the backup, and the old worker data is from a different
+time. If you are not sure and you still have the backup files, delete
+`.restore-previous` and run the full restore again. Then both come from the same
+backup. Without those files, keep the folder: it can be the only copy of the
+worker's data.
+
 To put the old data back, run this while no restore runs. With your own
 `CASHPILOT_DATA_DIR`, use that folder in the first line:
 
@@ -417,7 +456,12 @@ To put the old data back, run this while no restore runs. With your own
 DATA=/data
 docker run --rm --volumes-from cashpilot-worker --user 0 -e DATA="$DATA" --entrypoint sh \
   "$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)" -c '
-    cd "$DATA/.restore-previous" || exit 1
+    [ -d "$DATA/.restore-previous" ] || { echo "No .restore-previous folder, nothing to put back." >&2; exit 1; }
+    [ ! -L "$DATA/.restore-previous" ] && cd "$DATA/.restore-previous" || exit 1
+    if [ -d .restore-incoming ]; then
+      find .. -mindepth 1 -maxdepth 1 ! -name .restore-incoming ! -name .restore-previous -exec rm -rf {} + &&
+        rmdir .restore-incoming || exit 1
+    fi
     for f in * .[!.]* ..?*; do
       if [ ! -e "$f" ] && [ ! -L "$f" ]; then continue; fi
       rm -rf "../$f" && mv "./$f" ../ || exit 1
@@ -425,17 +469,20 @@ docker run --rm --volumes-from cashpilot-worker --user 0 -e DATA="$DATA" --entry
     cd .. && rmdir .restore-previous && echo "The old worker data is back"'
 ```
 
-If it stops halfway, run it again. If it then says that it can't cd to
-`.restore-previous`, all the old data is already back. Files that only the
-backup had stay in the folder, and the next restore removes them. If you want
-the backup in place anyway, delete `.restore-previous` instead. Then restore
-again.
+The command removes files from the backup only after the restore has set
+all the old data aside. If the command stops halfway, run it again. If you
+used an older restore script, files found only in the backup may remain
+until the next restore. If that script had already finished the UI copy,
+`.restore-previous` can hold only part of the old data: delete it and do
+not put it back. To keep the backup instead, delete `.restore-previous`
+and restore again.
 
-The worker's `.restore-previous` rollback copy stays in place until the UI copy
-also finishes, so if the UI copy fails after the worker swap, both services stay stopped and you can still restore the worker's
-previous state from `.restore-previous` (or fix the UI backup, clear
-`.restore-previous`, and retry). Look for **Worker identity and key restored**
-in the output only after both copies succeed.
+If the UI copy fails, both services stay stopped and you can still put back
+the old worker data. Once both copies succeed, the restore renames
+`.restore-previous` to `.restore-incoming` before deleting it. If deletion
+stops halfway, there is nothing to put back. Both restore recipes clear
+that staging folder before copying a new backup. Look for **Worker identity
+and key restored** after both copies succeed.
 
 Some versions of Docker Compose do not end after one Ctrl-C (seen with 5.1.3).
 If the prompt does not come back, press Ctrl-C once more. If the block was
@@ -449,24 +496,34 @@ files over the restored worker backup.
 Only one restore runs at a time: two at once would mix their files. A restore
 takes a `/data/.restore.lock` folder in the volume before it stops the UI, and
 lets it go after the UI starts again, or as soon as a step fails. A second
-restore started meanwhile stops with "Another restore is running" before it
-changes anything. If the lock cannot be taken for another reason, for example
-a volume it cannot write to, the restore stops there too and prints the error.
+restore stops before changing anything if a backup or restore holds the lock.
+If it cannot take the lock for another reason, such as a read-only volume,
+it stops and prints the error.
 Each copy, the worker's and then the UI's, runs in a container named
 `cashpilot-restore-copy`, one after the other. If only its
 `docker run` is stopped, for example with Ctrl-C or a closed terminal, that
 container can keep copying. So the restore removes it before it lets the lock
 go, and a second restore never runs beside it. If the container cannot be
 removed and is still there, the restore keeps the lock, says so and fails.
-A restore that was killed (for example with `kill -9`) can leave that folder,
-and its copy container, behind. If no other restore runs, remove both, then
-restore again (`docker rm` says "No such container" when there is none left):
+
+### Clear a leftover lock
+
+Each run marks its lock with a unique folder and checks that name before
+removing the lock. If Docker loses its connection, cleanup tries up to
+five times. An empty lock has no name to check, so cleanup leaves it alone.
+
+First check that **no backup or restore is running**. Then run these
+commands. Docker may say there is no copy container left.
 
 ```bash
-docker rm -f cashpilot-restore-copy
-docker run --rm --volumes-from cashpilot-ui --user 0 --entrypoint rmdir \
-  "$(docker inspect -f '{{.Config.Image}}' cashpilot-ui)" /data/.restore.lock
+{ docker rm -f cashpilot-restore-copy || { left="$(docker ps -aq --filter "name=^cashpilot-restore-copy$")" && [ -z "$left" ]; }; } &&
+docker run --rm --volumes-from cashpilot-ui --user 0 --entrypoint sh \
+  "$(docker inspect -f '{{.Image}}' cashpilot-ui)" -c '
+    for d in /data/.restore.lock/*; do [ ! -d "$d" ] || rmdir "$d" || exit 1; done
+    rmdir /data/.restore.lock'
 ```
+
+### Restore the saved files
 
 If the key lives outside the data folder, the backup holds no `.fernet_key`.
 In the block below, delete `&& test -s "$BACKUP/.fernet_key"` from the first
@@ -494,27 +551,57 @@ docker compose create
     WORKER_DATA="${WORKER_DATA#=}"
     WORKER_MOUNTS="$(docker inspect -f '{{range .Mounts}}{{println .Destination}}{{end}}' cashpilot-worker)"
     ON_VOLUME="$(printf '%s\n' "$WORKER_MOUNTS" | while IFS= read -r m; do
-      if [ -n "$m" ]; then case "$WORKER_DATA/" in "$m"/*) echo yes ;; esac; fi; done)"
+      if [ -n "$m" ]; then case "$WORKER_DATA/" in ("$m"/*) echo yes ;; esac; fi; done)"
     case "/$WORKER_DATA/" in *"/../"*) ON_VOLUME= ;; esac
     test -n "$ON_VOLUME" ||
       { echo "The worker reads CASHPILOT_DATA_DIR=$WORKER_DATA, which is not a folder on one of its volumes; nothing changed" >&2; exit 1; }
     WORKER_IMAGE="$(docker inspect -f '{{.Config.Image}}' cashpilot-worker)"
   fi
-  IMAGE="$(docker inspect -f '{{.Config.Image}}' cashpilot-ui)"
-  docker run --rm --volumes-from cashpilot-ui --user 0 --entrypoint sh "$IMAGE" -c '
-    if err="$(mkdir /data/.restore.lock 2>&1)"; then exit 0; fi
-    if [ -d /data/.restore.lock ]; then
-      echo "Another restore is running: /data/.restore.lock exists. If no other restore runs, remove the copy container (docker rm -f cashpilot-restore-copy) and that folder, then restore again." >&2
+  image="$(docker inspect -f '{{.Image}}' cashpilot-ui)"
+  lock_id=$(od -An -N16 -tx1 /dev/urandom | tr -d '[:space:]')
+  [ "${#lock_id}" -eq 32 ]
+  ui_lock() {
+    docker run --rm --sig-proxy=false --network none --volumes-from cashpilot-ui --user 0 \
+      -e LOCK_ID="$lock_id" --entrypoint sh "$image" -c "$1"
+  }
+  lock_help() {
+    echo "If no backup or restore is running, follow \"Clear a leftover lock\" on the backup and restore page." >&2
+  }
+  unlock() {
+    for i in 1 2 3 4 5; do
+      state=$(ui_lock 'if [ -d "/data/.restore.lock/$LOCK_ID" ]; then
+        rmdir "/data/.restore.lock/$LOCK_ID" && rmdir /data/.restore.lock
+      elif [ -d /data/.restore.lock ]; then
+        set -- /data/.restore.lock/*
+        [ -d "$1" ] || echo unmarked
+      fi') || continue
+      [ "$state" = unmarked ] && break
+      return 0
+    done
+    lock_help
+    return 1
+  }
+  trap '' INT HUP TERM
+  trap 'unlock || exit 1' EXIT
+  ui_lock '
+    if err="$(mkdir /data/.restore.lock 2>&1)"; then
+      mkdir "/data/.restore.lock/$LOCK_ID"
+    elif [ -d /data/.restore.lock ]; then
+      echo "Another restore is running or a backup holds /data/.restore.lock." >&2
+      exit 1
     else
       echo "Could not take the restore lock /data/.restore.lock: $err" >&2
-    fi
-    exit 1'
-  trap 'if docker rm -f cashpilot-restore-copy >/dev/null 2>&1 || { left="$(docker ps -aq --filter "name=^cashpilot-restore-copy$")" && [ -z "$left" ]; }; then
-    docker run --rm --volumes-from cashpilot-ui --user 0 --entrypoint sh "$IMAGE" -c "rmdir /data/.restore.lock"
+      exit 1
+    fi' || { lock_help; exit 1; }
+  trap 'trap "" INT HUP TERM
+  if docker rm -f cashpilot-restore-copy >/dev/null 2>&1 || { left="$(docker ps -aq --filter "name=^cashpilot-restore-copy$")" && [ -z "$left" ]; }; then
+    unlock || exit 1
   else
-    echo "Could not remove the copy container cashpilot-restore-copy, so /data/.restore.lock stays. Remove the container (docker rm -f cashpilot-restore-copy), then that folder, then restore again." >&2
+    echo "Could not remove the copy container cashpilot-restore-copy, so /data/.restore.lock stays." >&2
+    lock_help
     exit 1
   fi' EXIT
+  trap 'exit 1' INT HUP TERM
   if [ "$WORKER_BACKUP" != none ]; then docker stop cashpilot-worker; fi
   docker stop cashpilot-ui
   if [ "$WORKER_BACKUP" != none ]; then
@@ -559,7 +646,8 @@ docker compose create
     }
     # The data the worker had waits in $old until the backup is in place and checked.
     mkdir "$old"
-    if ! move_all "$DATA" "$old"; then
+    # This reserved name cannot come from the old data. Remove the marker before moving anything back.
+    if ! move_all "$DATA" "$old" || ! mkdir "$old/.restore-incoming"; then
       move_all "$old" "$DATA" && rmdir "$old" || fail "Could not put all of it back: the worker data is in $old"
       fail "Could not set the worker data aside; it is as it was"
     fi
@@ -567,12 +655,12 @@ docker compose create
     # still leaves the previous worker identity and key recoverable.
     if ! (move_all "$in" "$DATA" && [ -s "$DATA/.worker_id" ] && [ -s "$DATA/.worker_key" ]); then
       find "$DATA" -mindepth 1 -maxdepth 1 ! -name .restore-incoming ! -name .restore-previous -exec rm -rf {} + &&
-        move_all "$old" "$DATA" && rmdir "$old" || fail "Could not put all of it back: the worker data is in $old"
+        rmdir "$old/.restore-incoming" && move_all "$old" "$DATA" && rmdir "$old" || fail "Could not put all of it back: the worker data is in $old"
       fail "Putting the worker backup in place failed; the worker data is as it was"
     fi'
   fi
   docker run --rm --name cashpilot-restore-copy --volumes-from cashpilot-ui -v "$BACKUP":/backup:ro \
-    --user 0 --entrypoint sh "$IMAGE" -c '
+    --user 0 --entrypoint sh "$image" -c '
   set -e
   stage=
   cleanup() { if [ -n "$stage" ]; then rm -rf "$stage"; fi; }
@@ -618,11 +706,19 @@ docker compose create
   if [ "$WORKER_BACKUP" != none ]; then
     docker run --rm --name cashpilot-restore-copy --volumes-from cashpilot-worker \
       -e DATA="$WORKER_DATA" --user 0 --entrypoint sh "$WORKER_IMAGE" -c '
-      rm -rf "$DATA/.restore-previous" || { echo "The restore is in place, but $DATA/.restore-previous is left; remove it" >&2; exit 1; }'
+      in="$DATA/.restore-incoming"
+      [ ! -e "$in" ] && [ ! -L "$in" ] && mv "$DATA/.restore-previous" "$in" ||
+        { echo "Could not set the old data aside for deletion. Check $DATA/.restore-previous and $in." >&2; exit 1; }
+      rm -rf "$in"'
     echo "Worker identity and key restored"
   fi
   docker compose up -d
 )
+```
+
+Once the restore succeeds, follow the UI logs in a separate step.
+
+```bash
 docker logs -f cashpilot-ui
 ```
 
