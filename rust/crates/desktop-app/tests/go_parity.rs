@@ -2637,7 +2637,7 @@ async fn freeze_held_slug_and_bound_session_contract() {
         vec![2]
     );
     session
-        .remove_copy(&held_pawns, "pawns", 2, 10, &[], cancel.clone())
+        .remove_copy(&held_pawns, "pawns", 2, 10, &[], None, cancel.clone())
         .await
         .unwrap();
     assert!(
@@ -2649,7 +2649,7 @@ async fn freeze_held_slug_and_bound_session_contract() {
     );
     assert!(
         session
-            .remove_all_proxied(&held_pawns, "pawns", cancel.clone())
+            .remove_all_proxied(&held_pawns, "pawns", None, cancel.clone())
             .await
             .unwrap()
             .is_empty()

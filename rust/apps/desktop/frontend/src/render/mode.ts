@@ -230,9 +230,9 @@ export function renderModeCardMissing(why: string): string {
 
 /**
  * The Settings card. Each switch goes through a confirm screen that says what
- * happens before anything changes.
+ * happens before anything changes. noRetry: this version cannot remove the firewall rule.
  */
-export function renderModeCard(state: ModeState, view: ModeCardView, left: LeaveResult | null, app: Lacking, now: number = Date.now()): string {
+export function renderModeCard(state: ModeState, view: ModeCardView, left: LeaveResult | null, app: Lacking, now: number = Date.now(), noRetry = false): string {
   const following = state.mode === "follower";
   const server = state.pairing?.serverUrl || "";
   let body = "";
@@ -287,8 +287,8 @@ export function renderModeCard(state: ModeState, view: ModeCardView, left: Leave
       <div class="gate-actions"><button class="btn btn-ghost" data-mode-action="confirm-join">${ht("mode.switchTo", { title: followerTitle() })}</button></div>`;
   }
   const cleanup = state.firewallCleanup ? `
-    <p class="pairing-line warn" data-firewall-cleanup>${escapeHtml(state.firewallCleanup)}</p>
-    <div class="gate-actions"><button class="btn btn-ghost" data-mode-action="firewall-cleanup">${ht("mode.retryFirewall")}</button></div>` : "";
+    <p class="pairing-line warn" data-firewall-cleanup>${escapeHtml(state.firewallCleanup)}${noRetry ? ` ${ht("mode.left.deleteInFirewall")}` : ""}</p>
+    ${noRetry ? "" : `<div class="gate-actions"><button class="btn btn-ghost" data-mode-action="firewall-cleanup">${ht("mode.retryFirewall")}</button></div>`}` : "";
   return `
     <section class="card mode-settings" id="mode-card" data-view="${escapeHtml(view)}">
       <div class="card-header"><div><span class="card-title">${ht("mode.card.title")}</span></div></div>

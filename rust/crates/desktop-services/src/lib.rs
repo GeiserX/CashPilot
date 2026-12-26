@@ -906,7 +906,7 @@ impl ServiceManager {
                 .open_session(cancel.clone())
                 .await
                 .map_err(|e| e.to_string())?;
-            let removed = session.remove_all_proxied(held, slug, cancel.clone());
+            let removed = session.remove_all_proxied(held, slug, None, cancel.clone());
             if let Err(e) = removed.await {
                 return Err(join(
                     &join(
@@ -1035,7 +1035,7 @@ impl ServiceManager {
                     .map_err(|e| with_volumes_left(e, &volumes_left))?;
                 volumes_left.extend(noted);
                 match session
-                    .remove_copy(held, slug, idx, stop_secs, &own_vols, cancel.clone())
+                    .remove_copy(held, slug, idx, stop_secs, &own_vols, None, cancel.clone())
                     .await
                 {
                     Ok(()) => {}
@@ -1805,15 +1805,25 @@ impl ServiceManager {
         opts.allow_critical = asked.allow_critical;
         opts.stop_timeout_secs = Some(stop_secs);
 
+        let copies = session.copies(slug, cancel.clone()).await;
+        let copies = copies.map_err(|e| e.to_string())?;
+        // A copy that the plan does not have is a new one, or only a note is left of it.
+        if copies
+            .iter()
+            .any(|n| plan.taken.iter().all(|c| c.instance != *n))
+        {
+            let critical = self.critical_volumes_for(slug);
+            let now = session.plan_removal(slug, critical.as_ref(), cancel.clone());
+            let now = self.settle_plan(now.await.map_err(|e| e.to_string())?)?;
+            if now.fingerprint != plan.fingerprint {
+                return Err(changed());
+            }
+        }
         session
-            .remove_all_proxied(held, slug, cancel.clone())
+            .remove_all_proxied(held, slug, Some(&plan), cancel.clone())
             .await
             .map_err(|e| e.to_string())?;
         let svc_opt = self.catalog.get(slug);
-        let copies = session
-            .copies(slug, cancel.clone())
-            .await
-            .map_err(|e| e.to_string())?;
         let mut volumes_left: Vec<String> = Vec::new();
         let mut data_left = false;
         // All of them before the first removal. When one fails, the guard of the fence starts none
@@ -1836,7 +1846,15 @@ impl ServiceManager {
             // The copy is gone and the removal goes on; the volume left on disk is
             // reported at the end (Go manager.go:1060-1073).
             match session
-                .remove_copy(held, slug, idx, stop_secs, &copy_vols, cancel.clone())
+                .remove_copy(
+                    held,
+                    slug,
+                    idx,
+                    stop_secs,
+                    &copy_vols,
+                    Some(&plan),
+                    cancel.clone(),
+                )
                 .await
             {
                 Ok(()) => {}
@@ -1936,13 +1954,7 @@ impl ServiceManager {
 
     /// S18: Fetch logs for the primary container of `slug`.
     pub async fn get_logs(&self, slug: &str, lines: usize) -> Result<String, String> {
-        self.app.ready()?;
-        self.app
-            .engines()
-            .runtime
-            .logs(slug, 1, lines, self.app.cancellation_token())
-            .await
-            .map_err(|e| e.to_string())
+        self.logs_of(slug, 1, lines).await
     }
 
     /// S19: Fetch logs for numbered copy `n` (`n >= 2`) of `slug`.
@@ -1950,13 +1962,27 @@ impl ServiceManager {
         if n < 2 {
             return Err("copy index must be 2 or greater".to_owned());
         }
+        self.logs_of(slug, n, lines).await
+    }
+
+    /// The log of one container, or why there is none, without the logins of the service. A
+    /// container can write its own login there, and the window shows a saved one only when asked.
+    async fn logs_of(&self, slug: &str, n: u32, lines: usize) -> Result<String, String> {
         self.app.ready()?;
-        self.app
-            .engines()
-            .runtime
-            .logs(slug, n, lines, self.app.cancellation_token())
-            .await
-            .map_err(|e| e.to_string())
+        // Logins that cannot be read cannot be found in a text.
+        if let Err(e) = self.app.get_credentials(slug) {
+            let saved = self.app.with_store(list_credential_slugs);
+            let none = matches!(saved, Ok(Ok(slugs)) if !slugs.iter().any(|s| s == slug));
+            if !none {
+                return Err(format!("read saved credentials for {slug}: {e}"));
+            }
+        }
+        let cancel = self.app.cancellation_token();
+        let read = self.app.engines().runtime.logs(slug, n, lines, cancel);
+        match read.await {
+            Ok(text) => Ok(self.without_secrets(slug, &text)),
+            Err(e) => Err(self.without_secrets(slug, &e.to_string())),
+        }
     }
 
     /// The command line of this Docker, `docker` or `podman`. Empty when it does not say.
@@ -2211,8 +2237,10 @@ impl ServiceManager {
         let mut moved = Vec::new();
         let mut failed = BTreeMap::new();
         for slug in &status.outside {
-            // The provider ended it, so it cannot be deployed. The user can remove it.
+            // The provider ended it, so it cannot be deployed. It runs on outside the fence, and
+            // the user can remove it.
             if self.app.discontinued(slug) {
+                failed.insert(slug.clone(), say("app.row.discontinued_title", &[]));
                 continue;
             }
             // R3-m7: a custom service resolves through its saved definition, as a deploy does.
@@ -5063,11 +5091,20 @@ requirements:
             copy_index: u32,
             stop_timeout_secs: u32,
             volumes: &'a [String],
+            confirmed: Option<&'a RemovalPlan>,
             cancel: CancellationToken,
         ) -> BoxFuture<'a, Result<(), ContainerError>> {
             Box::pin(async move {
                 self.inner
-                    .remove_copy(held, slug, copy_index, stop_timeout_secs, volumes, cancel)
+                    .remove_copy(
+                        held,
+                        slug,
+                        copy_index,
+                        stop_timeout_secs,
+                        volumes,
+                        confirmed,
+                        cancel,
+                    )
                     .await?;
                 Err(ContainerError::VolumesLeft(vec![format!(
                     "could not delete volume {slug}-copy{copy_index}: volume is in use"
@@ -5078,9 +5115,10 @@ requirements:
             &'a self,
             held: &'a ct::HeldSlug,
             slug: &'a str,
+            confirmed: Option<&'a RemovalPlan>,
             cancel: CancellationToken,
         ) -> BoxFuture<'a, Result<Vec<String>, ContainerError>> {
-            self.inner.remove_all_proxied(held, slug, cancel)
+            self.inner.remove_all_proxied(held, slug, confirmed, cancel)
         }
     }
 
@@ -5678,6 +5716,130 @@ requirements:
                 assert_eq!(told(&h), [("deploy".to_owned(), e.message)], "{slug}");
             }
         }
+    }
+
+    /// Another Docker client replaces a container of the service, or adds one, after the user
+    /// confirmed. It stays, and the answer says to look again. One that is there before the first
+    /// step costs nothing. A deploy that wants fewer copies asked nobody and takes it.
+    #[tokio::test]
+    async fn a_removal_by_the_user_takes_only_what_the_user_confirmed() {
+        let changed = say("go.services.removalChanged", &[]);
+        for (step, instance, first) in [
+            ("copies", 3, true),
+            ("remove_all_proxied", 0, true),
+            ("remove_copy", 2, false),
+            ("remove", 1, false),
+        ] {
+            let h = hold_harness().await;
+            let before = h.runtime.calls().len();
+            h.runtime.meddle_before(step, "honeygain", instance);
+            let done = h.mgr.remove_service("honeygain", true, true).await;
+            let e = done.unwrap_err();
+            if step == "remove" {
+                assert!(e.contains("of-another-client"), "{e}");
+            } else {
+                assert_eq!(e, changed, "{step}");
+            }
+            let calls = h.runtime.calls().split_off(before);
+            if first {
+                let touched =
+                    |c: &String| c.contains(":not_wanted:") || c.contains(":remove_copy:");
+                assert!(!calls.iter().any(touched), "{step}: {calls:?}");
+            }
+            if instance > 0 {
+                let cancel = CancellationToken::new();
+                let there = h.runtime.inspect("honeygain", instance, cancel).await;
+                assert_eq!(there.unwrap().container_id, "of-another-client", "{step}");
+            }
+            // The user looks again, and now it is part of what is confirmed.
+            h.mgr.remove_service("honeygain", true, true).await.unwrap();
+            let rows = lifecycle::list_deployments(&h.app).unwrap();
+            assert!(rows.iter().all(|r| r.slug != "honeygain"), "{step}");
+        }
+        let h = hold_harness().await;
+        h.runtime.meddle_before("remove_copy", "honeygain", 2);
+        let login = honeygain(&sample("hg"));
+        let fewer = h.mgr.deploy("honeygain", &login, copies(1)).await;
+        assert_eq!(fewer.unwrap().volumes_left, Vec::<String>::new());
+        let cancel = CancellationToken::new();
+        let there = h.runtime.inspect("honeygain", 2, cancel).await;
+        assert!(matches!(there, Err(ContainerError::NotFound(_))));
+    }
+
+    fn base64(text: &str, last_two: &str, pad: &str) -> String {
+        let digits: Vec<char> = ('A'..='Z')
+            .chain('a'..='z')
+            .chain('0'..='9')
+            .chain(last_two.chars())
+            .collect();
+        let groups = text.as_bytes().chunks(3).map(|three| {
+            let all = three.iter().fold(0, |all, b| all << 8 | usize::from(*b))
+                << (8 * (3 - three.len()));
+            let digit = |n: usize| digits[all >> (18 - 6 * n) & 63];
+            let said: String = (0..=three.len()).map(digit).collect();
+            said + &pad.repeat(3 - three.len())
+        });
+        groups.collect()
+    }
+
+    /// A container writes its login into its log, as it is or encoded. The window gets neither
+    /// that nor an error with it. When the saved logins cannot be read, nobody can find them in the
+    /// text, so there is no text. A service without a saved login shows its log all the same.
+    #[tokio::test]
+    async fn a_log_has_no_saved_login() {
+        let secret = ["p w\"", "ä/x", "+9?>"].concat();
+        let percent: String = secret
+            .bytes()
+            .map(|b| match b {
+                b if b.is_ascii_alphanumeric() => char::from(b).to_string(),
+                b => format!("%{b:02X}"),
+            })
+            .collect();
+        let quoted = serde_json::json!(secret).to_string();
+        let spellings = [
+            secret.clone(),
+            secret.to_uppercase(),
+            percent.to_ascii_lowercase(),
+            percent,
+            base64(&secret, "+/", "="),
+            base64(&secret, "-_", ""),
+            quoted.trim_matches('"').to_owned(),
+        ];
+        let h = hold_harness().await;
+        h.app
+            .save_credentials("honeygain", &honeygain(&secret))
+            .unwrap();
+        let read = async |n| match n {
+            1 => h.mgr.get_logs("honeygain", 1).await,
+            n => h.mgr.get_copy_logs("honeygain", n, 1).await,
+        };
+        for n in [1, 2] {
+            for said in &spellings {
+                let line = |s: &str| format!("login with {s} at /mnt/data");
+                h.runtime.push_log("honeygain", n, &line(said));
+                assert_eq!(read(n).await.unwrap(), line("REDACTED"), "{n}, {said}");
+                let refused = ContainerError::Failed(line(said));
+                h.runtime.set_failure(Some(refused));
+                assert_eq!(read(n).await.unwrap_err(), line("REDACTED"), "{n}, {said}");
+                h.runtime.set_failure(None);
+            }
+            h.runtime.push_log("honeygain", n, &secret);
+        }
+        h.app
+            .with_store_mut(|store| {
+                let spoil = "UPDATE credentials SET value = 'spoiled'";
+                store.connection().execute(spoil, []).unwrap();
+            })
+            .unwrap();
+        for n in [1, 2] {
+            let e = read(n).await.unwrap_err();
+            assert!(
+                e.contains("saved credentials") && !e.contains(&secret),
+                "{e}"
+            );
+        }
+        h.runtime.push_log("mysterium", 1, "it runs");
+        assert_eq!(h.mgr.get_logs("mysterium", 1).await.unwrap(), "it runs");
     }
 
     /// A warning of the engine can be about any container.

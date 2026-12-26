@@ -674,11 +674,7 @@ pub fn validate_server_url(server_url: &str) -> Result<(), String> {
     let host_raw = parsed
         .host_str()
         .ok_or_else(|| "server URL has no host".to_owned())?;
-    let host = host_raw
-        .trim_start_matches('[')
-        .trim_end_matches(']')
-        .trim_end_matches('.')
-        .to_ascii_lowercase();
+    let host = bare_host(host_raw);
     if host.is_empty() {
         return Err("server URL has no host".to_owned());
     }
@@ -728,7 +724,18 @@ fn is_metadata_ip(ip: IpAddr) -> bool {
     }
 }
 
-fn cleartext_allowed(host: &str) -> bool {
+/// The host of a URL as [`cleartext_allowed`] takes it: lower case, without the brackets of IPv6
+/// and without a dot at the end.
+pub fn bare_host(host: &str) -> String {
+    host.trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_end_matches('.')
+        .to_ascii_lowercase()
+}
+
+/// Whether plain http may carry a key to this [`bare_host`]: only when it cannot be on the public
+/// internet. For the server this computer joins and for the workers that report to it.
+pub fn cleartext_allowed(host: &str) -> bool {
     if !host
         .bytes()
         .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b':' | b'-'))

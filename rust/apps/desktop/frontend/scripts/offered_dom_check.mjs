@@ -36,8 +36,9 @@ function withCommands(commands) {
   return bundle.replace(list, () => `new Set(${JSON.stringify(commands)})`).replace(refusal, (_, name) => `if (!ready.has(${name})) window.refused.push(${name});\n${_}`);
 }
 
-function scenario({ open, names, rows, reads, services, joined = false, finished = true, path = [] }) {
+function scenario({ open, names, rows, reads, services, joined = false, finished = true, docker = false, path = [] }) {
   const runtime = { available: false, kind: "", reason: "not_implemented", nativeAvailable: false, nativeServices: null, message: "Container runtime is not available in this build." };
+  if (docker) Object.assign(runtime, { available: true, kind: "docker", reason: "", message: "Ready" });
   const config = { firstRunComplete: finished, displayCurrency: "USD", mode: !finished ? "" : joined ? "follower" : "lead", sessionConsent: { grass: { textVersion: "1", acceptedAt: "2026-01-02T03:04:05Z" } } };
   const zero = { total: 0, totalKnown: false, today: 0, month: 0, todayChange: 0, monthChange: 0, breakdown: [], points: [], daily: [], ratesStale: false, ratesUpdated: "", paidOut: null, earnedAllTime: null, unpricedPayouts: 0 };
   // Stored data is real: containers, balances, consents. All the rest is empty.
@@ -47,7 +48,7 @@ function scenario({ open, names, rows, reads, services, joined = false, finished
     earnings: [{ platform: "honeygain", balance: 12.5, currency: "USD", createdAt: "" }, { platform: "grass", balance: 3, currency: "USD", createdAt: "" }],
     notifications: [{ level: "error", title: "Grass", message: "The login is over." }], currencies: ["USD", "EUR"], hostname: "pc", outdatedServices: [], health: {}, producerStates: {},
     guides: [{ id: "docker-engine", name: "Docker Engine", description: "", url: "https://docs.docker.com/engine/", commands: ["docker info"], notes: [] }],
-    serviceDetails: { mysterium: "{}" }, copies: {}, drift: {}, scaling: {}, collectorFields: {}, credentialChecks: [], addedDevices: {}, retryingDevices: {},
+    serviceDetails: { mysterium: "{}" }, copies: {}, drift: docker ? { honeygain: ["missing NET_RAW"] } : {}, scaling: {}, collectorFields: {}, credentialChecks: [], addedDevices: {}, retryingDevices: {},
     summary: { ...zero, displayCurrency: "USD" }, fleet: null, pairing: null, serverCommands: null, stalls: [], stallsServer: "", stateBackups: [], workerTargets: [],
     isolation: { mode: "", setting: "", state: "n/a" }, route: { proxies: [], refusals: {}, recorded: {}, running: {}, proxiedOnly: false },
     reminders: { joined, serverUrl: joined ? "https://server.example.net" : "", unknown: false, items: [], muted: [] }, releaseNotice: { version: "9.9.9", url: "https://github.com/GeiserX/CashPilot/releases" }, notReady: names,
@@ -195,6 +196,7 @@ const pages = {
 // The state of a folder that an earlier version left can differ in these two ways.
 const cases = {
   ...Object.fromEntries(Object.entries(pages).map(([name, open]) => [name, { open }])),
+  "Dashboard, with Docker": { open: [], docker: true },
   "Dashboard, joined to a server": { open: [], joined: true }, "Settings, joined to a server": { open: nav("settings"), joined: true },
   ...Object.fromEntries(SERVICES.map(({ name, slug }) => [`Setup, ${name}`, { open: [...nav("catalog"), `[data-catalog-open="${slug}"] [data-catalog-open-name]`] }])),
 };

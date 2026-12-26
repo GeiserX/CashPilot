@@ -2266,35 +2266,6 @@ async fn replace_unsettled(
     }
 }
 
-/// Remove the set-aside container of copy `instance` of `slug`, if a deploy that did not finish
-/// left one beside the one that has its name (Go `removeSetAside`, `setaside.go:201-220`). A
-/// removal of the service calls it, or the next deploy would put it back. One of another service
-/// or copy stays.
-async fn remove_set_aside(
-    session: &EngineSession,
-    slug: &str,
-    instance: u32,
-    with_volumes: impl Fn(&str) -> bool,
-) -> Result<(), ContainerError> {
-    let aside = format!("{}{SET_ASIDE_SUFFIX}", container_name(slug, instance));
-    let left = match inspect_raw(session, &aside).await {
-        Ok(c) => c,
-        Err(ContainerError::NotFound(_)) => return Ok(()),
-        Err(err) => return Err(err),
-    };
-    if !is_copy_of(&left.config.labels, slug, instance) {
-        return Ok(());
-    }
-    remove_container_by_name(session, &left.id, true, with_volumes(&left.id))
-        .await
-        .map_err(|e| {
-            ContainerError::Failed(format!(
-                "{}: {e}",
-                say("go.runtime.aside.removeAsideFailed", &[("name", &aside)])
-            ))
-        })
-}
-
 /// The containers that the note about the last deploy of `name` gives to a removal, by ID and
 /// name, and what to tell about the replaced one when that stays.
 async fn noted(
@@ -2322,22 +2293,10 @@ async fn noted(
     Ok((goes, kept))
 }
 
-/// A removal of `name` by the user begins, after [`not_wanted_by_user`]. First the containers that
-/// only the note knows go, by their IDs: what the last deploy made, under any name, and what it
-/// replaced, while that has a name of this copy. `target` is the one that the user was shown, and
-/// is left to the caller. The volumes of the others stay: nobody asked.
-async fn remove_noted(
-    session: &EngineSession,
-    name: &str,
-    target: Option<&str>,
-    notes: Notes<'_>,
-) -> Result<(), ContainerError> {
-    let (ids, kept) = noted(session, name, notes).await?;
-    if let Some(told) = kept {
-        notes.warnings.say(told);
-    }
-    let ids = ids.iter().map(|(id, _)| id);
-    for id in ids.filter(|id| Some(id.as_str()) != target) {
+/// Remove the containers `ids` that only the note about a deploy names (see [`noted`]). The volumes
+/// stay: nobody asked.
+async fn remove_noted(session: &EngineSession, ids: &[String]) -> Result<(), ContainerError> {
+    for id in ids {
         let c = match inspect_raw(session, id).await {
             Err(ContainerError::NotFound(_)) => continue,
             c => c?,
@@ -4622,6 +4581,9 @@ pub async fn plan_service_removal(
             Err(ContainerError::NotFound(_)) => {}
             Err(e) => return Err(e),
         }
+        if let Some(gate) = cancellable(cancel, gate_of(session, &item.labels)).await? {
+            taken.push(taken_from(gate, TakenRole::Gate, 1));
+        }
     }
     Ok(RemovalPlan::of(slug, &name, critical, taken))
 }
@@ -4690,10 +4652,7 @@ pub async fn remove_container_with_plan(
             check_copy_of(&name, &raw.config.labels, &plan.slug, instance)?;
             // Also when the plan found none: nobody was asked about this one.
             if expected_id != Some(raw.id.as_str()) {
-                return Err(ContainerError::Conflict(say(
-                    "go.services.removalChanged",
-                    &[],
-                )));
+                return Err(removal_changed());
             }
             Some(raw.id)
         }
@@ -4702,12 +4661,7 @@ pub async fn remove_container_with_plan(
             only_aside = left.is_some();
             match (left, expected_id) {
                 (Some(left), Some(want)) if left.id == want => Some(left.id),
-                (Some(_), _) => {
-                    return Err(ContainerError::Conflict(say(
-                        "go.services.removalChanged",
-                        &[],
-                    )));
-                }
+                (Some(_), _) => return Err(removal_changed()),
                 (None, None) => None,
                 (None, Some(_)) => {
                     gone_meanwhile = Some(gone);
@@ -4726,7 +4680,8 @@ pub async fn remove_container_with_plan(
         only_aside,
         stop_secs: opts.stop_timeout_secs.unwrap_or(0),
         // m8: pass v=1 when delete_data is true so anonymous volumes are also removed (Go runtime.go:1075-1079).
-        volumes: opts.delete_data.then_some(plan),
+        volumes: opts.delete_data,
+        confirmed: Some(plan),
     };
     remove_containers(session, removal, notes, cancel).await?;
     // Somebody else removed it. What only its note knows went all the same, and the note with it.
@@ -4752,12 +4707,22 @@ struct Removal<'a> {
     /// `target` has the set-aside name, and nothing has the copy's own.
     only_aside: bool,
     stop_secs: u32,
-    /// The unnamed volumes go with the containers that this plan names. `None`: all stay.
-    volumes: Option<&'a RemovalPlan>,
+    /// The unnamed volumes go with `target`, and with the set-aside one when the plan says so.
+    volumes: bool,
+    /// What the user confirmed: no other container goes. `None`: a deploy removes the copy, and
+    /// nobody was asked.
+    confirmed: Option<&'a RemovalPlan>,
+}
+
+/// Something is there that the user did not confirm.
+pub(crate) fn removal_changed() -> ContainerError {
+    ContainerError::Conflict(say("go.services.removalChanged", &[]))
 }
 
 /// Remove the containers of a copy, and then the note about its last deploy: what only that note
 /// names, also when nothing has the copy's name, then the set-aside one, then the copy itself.
+/// Each is found before the first one is touched, and from then on only its ID counts. So one that
+/// the user did not confirm is an error that changed nothing.
 async fn remove_containers(
     session: &EngineSession,
     of: Removal<'_>,
@@ -4765,8 +4730,26 @@ async fn remove_containers(
     cancel: &CancellationToken,
 ) -> Result<(), ContainerError> {
     let name = container_name(of.slug, of.instance);
+    let (mut only_noted, mut aside) = (Vec::new(), None);
     if of.whole {
-        cancellable(cancel, remove_noted(session, &name, of.target, notes)).await?;
+        let (ids, kept) = cancellable(cancel, noted(session, &name, notes)).await?;
+        let ids = ids.into_iter().map(|(id, _)| id);
+        only_noted.extend(ids.filter(|id| Some(id.as_str()) != of.target));
+        if of.target.is_some() && !of.only_aside {
+            let beside = cancellable(cancel, set_aside_of(session, of.slug, &name)).await?;
+            aside = beside.map(|c| c.id).filter(|id| !only_noted.contains(id));
+        }
+        let mut others = only_noted.iter().chain(&aside);
+        if of
+            .confirmed
+            .is_some_and(|plan| others.any(|id| !plan.names(id)))
+        {
+            return Err(removal_changed());
+        }
+        if let Some(told) = kept {
+            notes.warnings.say(told);
+        }
+        cancellable(cancel, remove_noted(session, &only_noted)).await?;
     }
     if let Some(target) = of.target {
         if of.stop_secs > 0 {
@@ -4777,12 +4760,19 @@ async fn remove_containers(
         }
         // The container a deploy that did not finish set aside goes first, so a removal that
         // fails here can be retried.
-        if of.whole && !of.only_aside {
-            let named = |id: &str| of.volumes.is_some_and(|plan| plan.names_set_aside(id));
-            let leftover = remove_set_aside(session, of.slug, of.instance, named);
-            cancellable(cancel, leftover).await?;
+        if let Some(id) = aside {
+            let told = of.confirmed.is_some_and(|plan| plan.names_set_aside(&id));
+            let leftover = remove_container_by_name(session, &id, true, of.volumes && told);
+            cancellable(cancel, leftover).await.map_err(|e| match e {
+                ContainerError::Cancelled => e,
+                e => {
+                    let aside = format!("{name}{SET_ASIDE_SUFFIX}");
+                    let why = say("go.runtime.aside.removeAsideFailed", &[("name", &aside)]);
+                    ContainerError::Failed(format!("{why}: {e}"))
+                }
+            })?;
         }
-        let remove = remove_container_by_name(session, target, true, of.volumes.is_some());
+        let remove = remove_container_by_name(session, target, true, of.volumes);
         cancellable(cancel, remove).await?;
     }
     if of.whole {
@@ -4800,12 +4790,15 @@ pub fn is_volumes_left(err: &ContainerError) -> bool {
 /// Remove copy `copy_index` of `slug` and the requested volumes it really mounts (Go
 /// `removeCopyWith`, copies.go:254-288): stop it with its grace period, remove its
 /// set-aside leftover, remove it, then its own volumes. Each step runs under `cancel`.
+/// `confirmed`: as in [`Removal`].
+#[allow(clippy::too_many_arguments)]
 pub async fn remove_copy(
     session: &EngineSession,
     slug: &str,
     copy_index: u32,
     stop_timeout_secs: u32,
     volumes: &[String],
+    confirmed: Option<&RemovalPlan>,
     notes: Notes<'_>,
     cancel: &CancellationToken,
 ) -> Result<(), ContainerError> {
@@ -4820,6 +4813,11 @@ pub async fn remove_copy(
         Err(ContainerError::NotFound(_)) => return Err(ContainerError::NotFound(name)),
         copy => copy.map(|(id, mounted, aside)| (Some(id), mounted, aside))?,
     };
+    if let (Some(plan), Some(id)) = (confirmed, &target)
+        && !plan.names(id)
+    {
+        return Err(removal_changed());
+    }
     // Only requested volumes this copy actually mounts (M8, Go ownCopyVolumes, copies.go:333-347).
     let own: Vec<String> = volumes
         .iter()
@@ -4833,7 +4831,8 @@ pub async fn remove_copy(
         whole: true,
         only_aside,
         stop_secs: stop_timeout_secs,
-        volumes: None,
+        volumes: false,
+        confirmed,
     };
     remove_containers(session, removal, notes, cancel).await?;
     remove_volumes(session, &own, cancel).await
@@ -5157,14 +5156,32 @@ pub async fn remove_network(
     check_status(&resp, &format!("remove network {network}"))
 }
 
-/// Remove a gate container only when its ownership label matches the tunnel tag
-/// (Go `dropGate`, proxied.go:1231-1241).
-async fn remove_gate(session: &EngineSession, tag: &str) {
-    let name = format!("cashpilot-tunnel-gate-{tag}");
-    let Ok(gate) = inspect_raw(session, &name).await else {
+/// The gate of the tunnel with the labels `tunnel`, by its name and its label.
+async fn gate_of(
+    session: &EngineSession,
+    tunnel: &BTreeMap<String, String>,
+) -> Result<Option<ApiInspectResponse>, ContainerError> {
+    let Some(tag) = tunnel.get(LABEL_GATE).filter(|tag| !tag.is_empty()) else {
+        return Ok(None);
+    };
+    match inspect_raw(session, &format!("cashpilot-tunnel-gate-{tag}")).await {
+        Ok(gate) => Ok((gate.config.labels.get(LABEL_GATE_OF) == Some(tag)).then_some(gate)),
+        Err(ContainerError::NotFound(_)) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Remove the gate of the tunnel with the labels `tunnel` (Go `dropGate`, proxied.go:1231-1241).
+/// One that the user did not confirm stays.
+async fn remove_gate(
+    session: &EngineSession,
+    tunnel: &BTreeMap<String, String>,
+    confirmed: Option<&RemovalPlan>,
+) {
+    let Ok(Some(gate)) = gate_of(session, tunnel).await else {
         return;
     };
-    if gate.config.labels.get(LABEL_GATE_OF).map(String::as_str) != Some(tag) {
+    if confirmed.is_some_and(|plan| !plan.names(&gate.id)) {
         return;
     }
     let _ = stop_container_by_name(session, &gate.id, 2).await;
@@ -5242,13 +5259,23 @@ async fn list_proxied(
 }
 
 /// Remove all proxied copies and tunnel sidecars for `slug` matching Go's `cashpilot.proxy` label
-/// (`internal/runtime/proxied.go:1594`).
+/// (`internal/runtime/proxied.go:1594`). `confirmed`: as in [`Removal`]. One that it does not name
+/// is an error, and then nothing is changed.
 pub async fn remove_all_proxied_for_slug(
     session: &EngineSession,
     slug: &str,
+    confirmed: Option<&RemovalPlan>,
     cancel: &CancellationToken,
 ) -> Result<Vec<String>, ContainerError> {
     let mine = list_proxied(session, slug, cancel).await?;
+    if let Some(plan) = confirmed {
+        for item in &mine {
+            let gate = cancellable(cancel, gate_of(session, &item.labels)).await?;
+            if !plan.names(&item.id) || gate.is_some_and(|gate| !plan.names(&gate.id)) {
+                return Err(removal_changed());
+            }
+        }
+    }
     let mut removed = Vec::new();
     for item in mine {
         // Go stops first and deliberately ignores a stop error, then removes
@@ -5276,7 +5303,7 @@ pub async fn remove_all_proxied_for_slug(
             // Gate cleanup is best effort, as Go's dropGate uses its detached
             // cleanup context after the tunnel has been removed.
             let gate = format!("cashpilot-tunnel-gate-{tag}");
-            remove_gate(session, tag).await;
+            remove_gate(session, &item.labels, confirmed).await;
             let _ = remove_network(session, &gate, tag).await;
         }
     }

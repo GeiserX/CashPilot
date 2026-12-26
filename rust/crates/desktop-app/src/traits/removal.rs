@@ -44,6 +44,9 @@ pub enum TakenRole {
     ProxiedEarner,
     /// The tunnel of a copy through a proxy.
     Tunnel,
+    /// The container that a tunnel reaches its proxy through. Go removes it with the tunnel and
+    /// does not say so.
+    Gate,
     /// One that only the note about an unfinished deploy names. Go does not know it.
     Noted,
 }
@@ -145,8 +148,8 @@ impl TakenContainer {
                 let its_own = |name: &&str| own.iter().any(|o| o == name);
                 (false, self.volumes().filter(its_own).collect())
             }
-            // It has only the login of the proxy, in an unnamed one.
-            TakenRole::Tunnel => (true, Vec::new()),
+            // They have only the login of the proxy, in an unnamed one.
+            TakenRole::Tunnel | TakenRole::Gate => (true, Vec::new()),
             _ => (false, Vec::new()),
         }
     }
@@ -301,6 +304,11 @@ impl RemovalPlan {
             .collect();
         let named = volumes.into_iter().filter(|v| had.contains(v.as_str()));
         named.collect()
+    }
+
+    /// Whether the container `id` is one of those that the user confirmed.
+    pub fn names(&self, id: &str) -> bool {
+        self.taken.iter().any(|c| c.id == id)
     }
 
     /// Whether the user was told that the unnamed volumes of the set-aside container `id` can go.
