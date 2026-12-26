@@ -9,6 +9,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::IpAddr;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::Semaphore;
@@ -1143,6 +1144,8 @@ pub struct ActivityRunner {
     pub round_timeout: Duration,
     pub sweep_timeout: Duration,
     busy: tokio::sync::Mutex<()>,
+    /// A sweep found or left no helper, and no round began after it.
+    swept: AtomicBool,
 }
 
 impl ActivityRunner {
@@ -1154,6 +1157,7 @@ impl ActivityRunner {
             round_timeout: ROUND_TIMEOUT,
             sweep_timeout: PROBE_TIMEOUT,
             busy: tokio::sync::Mutex::new(()),
+            swept: AtomicBool::new(false),
         }
     }
 
@@ -1174,10 +1178,12 @@ impl ActivityRunner {
         let mut left: Vec<String> = Vec::new();
         let mut targets: Vec<(String, String)> = Vec::new();
         let mut done: usize = 0;
+        let mut listed = false;
         let fut = async {
             let Ok(probes) = self.engine.probes(sweep_cancel.clone()).await else {
                 return;
             };
+            listed = true;
             targets = probes
                 .into_iter()
                 .filter(|p| should_sweep(p, &self.worker, now))
@@ -1195,7 +1201,16 @@ impl ActivityRunner {
             sweep_cancel.cancel();
             left.extend(targets.drain(done..).map(|(_, name)| name));
         }
+        self.swept.store(listed && left.is_empty(), SeqCst);
         left
+    }
+
+    /// While Activity is off: sweep until it succeeds once. A helper that stays keeps a log with
+    /// remote addresses.
+    pub async fn sweep_once(&self, cancel: CancellationToken) {
+        if !self.swept.load(SeqCst) {
+            self.sweep(cancel, SystemTime::now()).await;
+        }
     }
 
     /// Run one sampling round, bounded by `round_timeout` (`internal/activity/round.go:62-163`).
@@ -1241,6 +1256,8 @@ impl ActivityRunner {
             leftover_probes: self.sweep(cancel.clone(), now_sys).await,
             samples: Vec::new(),
         };
+        // Each helper of this round can be left behind.
+        self.swept.store(false, SeqCst);
 
         let Ok(earners) = self.engine.earners(cancel.clone()).await else {
             w.worker_status = "no_runtime".to_owned();

@@ -809,6 +809,7 @@ impl ActivityService {
                 .await;
         } else {
             self.retry_activity_delete();
+            runner.sweep_once(cancel.clone()).await;
         }
         // Whatever became of the round, and also without one: what is old goes.
         if cancel.is_cancelled() || !self.purge_if_due(now_unix) {
@@ -855,7 +856,7 @@ impl ActivityService {
     /// Before the first round, which can be 5 minutes away: delete what got old while no app ran,
     /// and remove the helpers of a round that died with the app (`activity_sampler.go:111-131`). A
     /// switch-off can have lost its delete with the app too, so while Activity is off no address
-    /// stays.
+    /// and no helper stays.
     pub async fn begin(&self, runner: &ActivityRunner, cancel: CancellationToken, now_unix: i64) {
         self.purge_if_due(now_unix);
         if self.activity_on() {
@@ -863,6 +864,7 @@ impl ActivityService {
         } else {
             self.mark_delete_pending();
             self.retry_activity_delete();
+            runner.sweep_once(cancel).await;
         }
     }
 }

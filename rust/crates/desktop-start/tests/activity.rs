@@ -117,7 +117,20 @@ fn probes(docker: &FakeDocker) -> Vec<String> {
     all.filter(|n| n.starts_with(PROBE)).collect()
 }
 
-/// Nobody switched it on, so Docker is not asked for anything of it.
+/// As the app and an earlier version name themselves: the computer and the data folder.
+fn worker(dir: &Path) -> String {
+    let host = cashpilot_desktop_app::device_hostname();
+    cashpilot_desktop_activity::activity_worker_id(&host, dir.join("data").to_str().unwrap())
+}
+
+fn probe_of(worker: &str) -> Value {
+    json!({"Labels": {
+        "cashpilot.managed": null, "cashpilot.runtime": null,
+        "cashpilot.probe": "activity", "cashpilot.probe.worker": worker,
+    }})
+}
+
+/// Nobody switched it on, so Docker is only asked once, for what an earlier run can have left.
 #[tokio::test]
 async fn it_is_off_and_measures_nothing_until_the_user_switches_it_on() {
     static ROUNDS: AtomicUsize = AtomicUsize::new(0);
@@ -131,7 +144,7 @@ async fn it_is_off_and_measures_nothing_until_the_user_switches_it_on() {
     let shown = activity.get_activity(1).unwrap();
     assert!(!shown.enabled);
     assert_eq!((shown.containers.len(), shown.round.at), (0, 0));
-    assert!(!docker.asked("cashpilot.probe"), "{:?}", docker.requests());
+    assert_eq!(sweeps(&docker), 1, "{:?}", docker.requests());
 
     assert!(activity.set_activity_enabled(true).await.unwrap().enabled);
     // The alert is the last thing that a round writes.
@@ -204,20 +217,10 @@ async fn what_an_earlier_version_left_is_kept() {
         taken_over(dir, on, &[rows, old, young].concat()).await;
         assert!(is_in_a_file(dir, "203.0.113.7"));
 
-        // As the earlier version named itself: the computer and the data folder.
-        let host = cashpilot_desktop_app::device_hostname();
-        let data = dir.join("data");
-        let worker = cashpilot_desktop_activity::activity_worker_id(&host, data.to_str().unwrap());
         let docker = FakeDocker::new(ENGINE);
-        let labels = |worker: &str| {
-            json!({"Labels": {
-                "cashpilot.managed": null, "cashpilot.runtime": null,
-                "cashpilot.probe": "activity", "cashpilot.probe.worker": worker,
-            }})
-        };
         let (left, other) = (format!("{PROBE}left"), format!("{PROBE}other"));
-        docker.add(&left, "", "running", labels(&worker));
-        docker.add(&other, "", "running", labels("somebody else"));
+        docker.add(&left, "", "running", probe_of(&worker(dir)));
+        docker.add(&other, "", "running", probe_of("somebody else"));
 
         let app = start(&docker, dir);
         let stay: &[&str] = match on {
@@ -226,12 +229,10 @@ async fn what_an_earlier_version_left_is_kept() {
         };
         until("deletion of the addresses", || addresses(dir) == stay).await;
         until("empty log", || !is_in_a_file(dir, "203.0.113.7")).await;
-        if on {
-            until("end of the old probe", || {
-                probes(&docker) == [other.clone()]
-            })
-            .await;
-        }
+        until("end of the old probe", || {
+            probes(&docker) == [other.clone()]
+        })
+        .await;
         let shown = app.desktop.activity().unwrap().get_activity(1).unwrap();
         assert_eq!(shown.enabled, on);
         assert_eq!(shown.containers[0].container, "c");
@@ -262,6 +263,70 @@ async fn closing_during_a_round_leaves_no_probe() {
         assert_eq!(count(dir.path(), "activity_samples"), 0, "{held}");
         docker.let_go(held);
     }
+}
+
+/// How many times it looked for helper containers.
+fn sweeps(docker: &FakeDocker) -> usize {
+    let all = docker.requests();
+    all.iter().filter(|r| r.contains("cashpilot.probe")).count()
+}
+
+/// The user switched it off, so the log of a helper that stayed may not stay either. Also when
+/// Docker comes later, and then nobody looks again.
+#[tokio::test]
+async fn a_left_probe_goes_also_while_it_is_off() {
+    static ROUNDS: AtomicUsize = AtomicUsize::new(0);
+    for down in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        taken_over(dir, false, "").await;
+        let docker = docker();
+        let (left, other) = (format!("{PROBE}left"), format!("{PROBE}other"));
+        docker.add(&left, "", "exited", probe_of(&worker(dir)));
+        docker.add(&other, "", "running", probe_of("somebody else"));
+        docker.set_down(down);
+        let app = start_with(&docker, dir, |_, name| {
+            ROUNDS.fetch_add(usize::from(name == "activity"), SeqCst);
+        });
+        let rounds = async |n: usize| {
+            let after = ROUNDS.load(SeqCst) + n;
+            until("some rounds", || ROUNDS.load(SeqCst) >= after).await;
+        };
+        if down {
+            rounds(3).await;
+            assert_eq!(probes(&docker).len(), 2);
+            docker.set_down(false);
+        }
+        until("end of the probe", || probes(&docker) == [other.clone()]).await;
+        rounds(2).await;
+        let before = sweeps(&docker);
+        rounds(5).await;
+        assert_eq!(sweeps(&docker), before, "down: {down}");
+        assert_eq!(probes(&docker), [other]);
+        assert_eq!(app.events.errors(), [""; 0]);
+        app.close().await;
+    }
+}
+
+/// The round in which the user switches it off cannot remove its helper. A later look does.
+#[tokio::test]
+async fn the_probe_of_the_last_round_goes_after_the_switch() {
+    const REMOVE: &str = "DELETE /containers/";
+    let dir = tempfile::tempdir().unwrap();
+    taken_over(dir.path(), true, "").await;
+    let docker = docker();
+    docker.hold(WAIT);
+    let app = start(&docker, dir.path());
+    docker.arrived(WAIT).await;
+    let activity = app.desktop.activity().unwrap();
+    activity.set_activity_enabled(false).await.unwrap();
+    docker.refuse(REMOVE);
+    docker.let_go(WAIT);
+    until("a refused removal", || docker.asked(REMOVE)).await;
+    assert_eq!(probes(&docker).len(), 1);
+    docker.refuse_nothing();
+    until("end of the probe", || probes(&docker).is_empty()).await;
+    app.close().await;
 }
 
 /// The next round is far away in these.
@@ -310,11 +375,7 @@ async fn a_docker_that_hangs_does_not_keep_the_app_open() {
     taken_over(dir.path(), true, "").await;
     let docker = docker();
     let other = format!("{PROBE}other");
-    let labels = json!({"Labels": {
-        "cashpilot.managed": null, "cashpilot.runtime": null,
-        "cashpilot.probe": "activity", "cashpilot.probe.worker": "somebody else",
-    }});
-    docker.add(&other, "", "running", labels);
+    docker.add(&other, "", "running", probe_of("somebody else"));
     docker.hold(WAIT);
     docker.hold(DELETE);
     let app = start(&docker, dir.path());
