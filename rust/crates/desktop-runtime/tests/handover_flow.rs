@@ -3217,6 +3217,9 @@ fn a_start_reads_the_setup_only_once_per_step() {
             reads(&|| start(CallerRole::Daemon)),
         );
         assert_eq!(counted, (window, check, daemon), "{what}");
+        // The Windows setup waits a minute for its answer.
+        let setup = reads(&|| assert_eq!(world.setup_refusal(), None));
+        assert_eq!(setup, 1, "{what}: the setup");
     }
 }
 

@@ -21,6 +21,7 @@ use crate::paths::TargetOs;
 use crate::takeover::{
     HelperRegistrar, TakeoverRecord, available_disk_space, helper_folder_for, read_takeover_record,
 };
+use crate::task_read::Step;
 use crate::upgrade::{ReadError, with_database_in_place};
 use crate::vm_roles::WINVM_PRODUCT_DATA_DIR;
 use cashpilot_store_desktop::DATABASE_NAME;
@@ -148,6 +149,8 @@ pub fn check_upgrade(
     vm: &dyn VmHost,
 ) -> Result<bool, Stop> {
     let earlier = before_a_start(app_dir, env, vm)?;
+    // One read of the task on Windows: the setup waits only a minute for the whole answer.
+    let _step = Step::open();
     let not_known = |why| unknown(why, texts::keep_the_earlier_version());
     if registrar.registered_exe().map_err(not_known)?.is_none() {
         return Ok(earlier);

@@ -3,12 +3,18 @@
 use cashpilot_desktop_runtime::helper::{
     LaunchdJob, keep_windows_task_switches, launchd_has_disabled, loaded_job_pid,
     parse_windows_task_program, render_launch_agent_plist, render_systemd_user_unit,
-    render_windows_task_xml, systemd_unit_is_enabled, unknown_setting, unload_job_with,
-    windows_task_is_enabled,
+    render_windows_task_xml, systemd_main_pid, systemd_unit_is_enabled, unknown_setting,
+    unload_job_with, windows_task_is_enabled,
 };
 use cashpilot_desktop_runtime::paths::TargetOs;
-use cashpilot_desktop_runtime::takeover::{try_log_file, try_new_file, windows_task_to_write};
+#[cfg(windows)]
+use cashpilot_desktop_runtime::takeover::parse_windows_task_args;
+use cashpilot_desktop_runtime::takeover::{
+    HelperRegistrar, OsHelperRegistrar, helper_folder_for, try_log_file, try_new_file,
+    windows_task_to_write,
+};
 use std::cell::{Cell, RefCell};
+use std::path::Path;
 
 const OWN: &str = "/Applications/New/cashpilot-desktop";
 
@@ -325,6 +331,15 @@ fn a_job_turned_off_in_launchd_is_seen() {
 }
 
 #[test]
+fn the_process_of_a_unit_is_read() {
+    assert_eq!(systemd_main_pid("MainPID=41\n"), Ok(Some(41)));
+    assert_eq!(systemd_main_pid("MainPID=0\n"), Ok(None));
+    for odd in ["", "MainPID=", "MainPID=x", "MainPID=1\nMainPID=2"] {
+        assert!(systemd_main_pid(odd).is_err(), "{odd}");
+    }
+}
+
+#[test]
 fn a_unit_turned_off_in_systemd_is_seen() {
     for on in ["enabled\n", "enabled-runtime\n"] {
         assert_eq!(systemd_unit_is_enabled(on, ""), Ok(true));
@@ -450,4 +465,129 @@ fn a_program_on_a_read_only_disk_is_seen() {
     assert!(is_on_a_disk_image("/usr/bin/true"));
     assert!(!is_on_a_disk_image(&here.display().to_string()));
     assert!(!is_on_a_disk_image("/nowhere/program"));
+}
+
+/// Set for the process that asks the service manager in place of a setup.
+const ASKS_FOR: &str = "CASHPILOT_ASKS_THE_REGISTRAR";
+
+/// What a setup asks about a helper of 2.x, through what the app itself uses on this system. It
+/// says only the name of the folder, and never looks into it: that one is the user's own.
+/// Does nothing in a normal test run.
+#[test]
+fn asks_the_registrar() {
+    let Some(data) = std::env::var_os(ASKS_FOR) else {
+        return;
+    };
+    let registrar = OsHelperRegistrar::new(Path::new(&data));
+    let folder = registrar.registered_exe().and_then(|exe| {
+        assert_eq!(exe.as_deref(), Some(OWN));
+        let args = registrar.registered_args()?.expect("arguments");
+        assert_eq!(args, ["--daemon"]);
+        let env = registrar.registered_helper_env()?.expect("an environment");
+        helper_folder_for(TargetOs::current(), &args, &env)
+    });
+    match folder {
+        Ok(folder) => println!("\n@@{}", folder.display()),
+        Err(why) => println!("\n@@refused: {why}"),
+    }
+}
+
+/// 2.x registers `--daemon` alone, and names no folder. Then the account decides, not whoever
+/// asks: a setup has its own HOME and folder here. The helper does not run.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn a_registration_of_2_x_always_names_its_folder() {
+    use cashpilot_desktop_runtime::helper::{DEFAULT_LABEL, LINUX_UNIT_NAME};
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = tempfile::tempdir().unwrap();
+    let args = ["--daemon".to_owned()];
+    let (place, text) = if cfg!(target_os = "macos") {
+        let plist = render_launch_agent_plist(DEFAULT_LABEL, OWN, &args, "/l/out", "/l/err");
+        (format!("Library/LaunchAgents/{DEFAULT_LABEL}.plist"), plist)
+    } else {
+        let unit = render_systemd_user_unit(OWN, &args, "CashPilot helper");
+        (format!(".config/systemd/user/{LINUX_UNIT_NAME}"), unit)
+    };
+    let registration = home.path().join(place);
+    std::fs::create_dir_all(registration.parent().unwrap()).unwrap();
+    std::fs::write(&registration, text).unwrap();
+
+    let ask = |manager: Option<&str>| {
+        let programs = tempfile::tempdir().unwrap();
+        if let Some(script) = manager {
+            for name in ["launchctl", "systemctl"] {
+                let file = programs.path().join(name);
+                std::fs::write(&file, format!("#!/bin/sh\n{script}\n")).unwrap();
+                std::fs::set_permissions(&file, PermissionsExt::from_mode(0o755)).unwrap();
+            }
+        }
+        let path = std::env::var("PATH").unwrap();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "asks_the_registrar", "--nocapture"])
+            .env(ASKS_FOR, home.path().join("data"))
+            .env("HOME", home.path())
+            .env("CASHPILOT_DESKTOP_DATA_DIR", home.path().join("data"))
+            .env("PATH", format!("{}:{path}", programs.path().display()))
+            .env_remove("XDG_CONFIG_HOME")
+            .env_remove("XDG_DATA_HOME")
+            .env_remove("SYSTEMD_UNIT_PATH")
+            .output()
+            .unwrap();
+        let said = String::from_utf8(out.stdout).unwrap();
+        let answer = said.lines().find_map(|line| line.strip_prefix("@@"));
+        answer.unwrap_or_else(|| panic!("{said}")).to_owned()
+    };
+    let is_the_accounts = |folder: &str| {
+        let usual = if cfg!(target_os = "macos") {
+            "/Library/Application Support/com.cashpilot.desktop"
+        } else {
+            "/.local/share/cashpilot-desktop"
+        };
+        assert!(
+            folder.starts_with('/') && folder.ends_with(usual),
+            "{folder}"
+        );
+        assert!(!folder.contains(home.path().to_str().unwrap()), "{folder}");
+    };
+    // launchctl prints an empty line for what nobody set, and systemd always has a HOME.
+    let quick = r#"case "$*" in
+        *show-environment) printf 'HOME=/home/somebody\nLANG=C.UTF-8\nPATH=/usr/bin\n' ;;
+        *DropInPaths*) printf 'FragmentPath=\nDropInPaths=\n' ;;
+        "getenv "*) echo ;;
+        *) exit 9 ;;
+    esac"#;
+    is_the_accounts(&ask(Some(quick)));
+    is_the_accounts(&ask(Some(&format!("sleep 2\n{quick}"))));
+    // Every Mac has the real one. A build computer with Linux may have no user manager.
+    #[cfg(target_os = "macos")]
+    is_the_accounts(&ask(None));
+
+    let set = if cfg!(target_os = "macos") {
+        "case $2 in CASH*) echo /srv/cp ;; *) echo ;; esac"
+    } else {
+        "echo CASHPILOT_DESKTOP_DATA_DIR=/srv/cp"
+    };
+    assert_eq!(
+        ask(Some(set)),
+        "/srv/cp",
+        "the service manager has a folder"
+    );
+    let silent = ask(Some("echo 'Failed to connect to bus' >&2; exit 1"));
+    assert!(silent.starts_with("refused: "), "{silent}");
+}
+
+/// Task Scheduler gives a task the environment of the account, and that always has a folder. No
+/// task is needed to ask for it.
+#[cfg(windows)]
+#[test]
+fn a_registration_of_2_x_always_names_its_folder() {
+    let args = ["--daemon".to_owned()];
+    let xml = render_windows_task_xml(OWN, &args, "", "CashPilot helper");
+    let args = parse_windows_task_args(&xml).unwrap();
+    let registrar = OsHelperRegistrar::new(Path::new(r"C:\nobody"));
+    let env = registrar.registered_helper_env().unwrap().unwrap();
+    let folder = helper_folder_for(TargetOs::Windows, &args, &env).unwrap();
+    let folder = folder.display().to_string();
+    assert!(folder.ends_with(r"\CashPilot Desktop"), "{folder}");
 }
