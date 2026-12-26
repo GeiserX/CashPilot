@@ -397,6 +397,42 @@ def test_the_screens_and_rust_use_the_same_names_for_secrets():
         assert f'"{name}"' in settings.replace("`", '"'), f"Rust does not know {name}"
 
 
+def test_the_look_at_the_first_page_allows_a_blank_in_a_word_and_nothing_else(tmp_path):
+    """Tesseract 4 reads the heading as "Welcome to Cash PilotClub"."""
+    page = tmp_path / "page.txt"
+    # The tools of the display. The colour is the one of the style sheet, or another one.
+    tools = {
+        "ffmpeg": ":",
+        "tesseract": f"cat '{page}'",
+        "od": 'for i in 1 2 3; do echo " $COLOUR"; done',
+        "mktemp": f"echo '{tmp_path}/large.png'",
+        "realpath": 'echo "$1"',
+    }
+    for name, line in tools.items():
+        (tmp_path / name).write_text(f"#!/bin/sh\n{line}\n", encoding="utf-8")
+        (tmp_path / name).chmod(0o755)
+    style = (DESKTOP / "frontend" / "src" / "style.css").read_text(encoding="utf-8")
+    colour = re.search(r"--bg-primary: *#([0-9a-f]{6});", style)[1]
+
+    def look(text: str, colour: str = " ".join(re.findall("..", colour))) -> str:
+        page.write_text(text, encoding="utf-8")
+        run = subprocess.run(
+            ["bash", str(ROOT / "rust/packaging/desktop/linux/page.sh"), "picture.png"],
+            env={"PATH": f"{tmp_path}:/usr/bin:/bin", "COLOUR": colour},
+            capture_output=True,
+            text=True,
+        )
+        assert (run.returncode == 0) == (not run.stderr), run.stderr
+        return run.stderr
+
+    assert look("Welcome to CashPilotClub\nLet it earn\nGet started\n") == ""
+    assert look("Welcome to Cash PilotClub\nLet it earn\nGet\nstart ed\n") == ""
+    assert 'does not show "Welcome to CashPilotClub"' in look("Welcome to Cash Pilot\nGet started\n")
+    assert 'does not show "Get started"' in look("Welcome to Cash PilotClub\nLet it earn\n")
+    assert 'does not show "Welcome to CashPilotClub"' in look("")
+    assert "has the colour ffffff" in look("Welcome to CashPilotClub\nGet started\n", "ff ff ff")
+
+
 def test_the_link_table_covers_every_fixed_link_of_rust():
     table = json.loads((ROOT / "tests" / "desktop_links.json").read_text(encoding="utf-8"))
     source = (ROOT / "rust/crates/desktop-app/src/links.rs").read_text(encoding="utf-8")
