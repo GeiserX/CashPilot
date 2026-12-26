@@ -235,7 +235,7 @@ jobs:
           pattern: desktop-file-*
           merge-multiple: true
           path: ${{ runner.temp }}/files
-      - name: Require the exact files and write one SHA256SUMS
+      - name: Require the exact files and write their checksums
         working-directory: .
         run: |
           bash .github/scripts/release-assets.sh render "v$VERSION" "$RUNNER_TEMP/assets" "$RUNNER_TEMP/files"

@@ -1,4 +1,4 @@
-//! `desktop-provenancecheck -sums SHA256SUMS <provenance.intoto.jsonl>`: refuse a
+//! `desktop-provenancecheck -sums CashPilot-Desktop-SHA256SUMS <provenance>`: refuse a
 //! release whose provenance file is missing, empty, unsigned or silent about one of
 //! its downloads (L28, Go `cmd/provenancecheck`). Exit 0 on a pass, 1 otherwise.
 

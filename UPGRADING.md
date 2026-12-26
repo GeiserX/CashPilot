@@ -381,7 +381,7 @@ To opt in on an existing install, add `CASHPILOT_EARNER_SECRETS=file` to `.env` 
 **Affects you if** you run CashPilotClub Desktop 2.x on a computer.
 
 **What changes.**
-- Desktop 4.0 ships in the CashPilotClub release itself, with the same version as the server. Its downloads are on the [CashPilotClub releases page](https://github.com/GeiserX/CashPilot/releases): `CashPilot-Desktop-darwin-arm64.zip`, `CashPilot-Desktop-darwin-amd64.zip`, `CashPilot-Desktop-linux-amd64.tar.gz` and `CashPilot-Desktop-linux-arm64.tar.gz` (Raspberry Pi and other 64-bit Arm computers). **There is no 4.0.0 for Windows yet: stay on 2.x there.** The Linux files need Debian 12, Ubuntu 22.04 or a newer system. The release's one `SHA256SUMS` lists them with the compose files. The CashPilot-Desktop repository gets no new releases.
+- Desktop 4.0 ships in the CashPilotClub release itself, with the same version as the server. Its downloads are on the [CashPilotClub releases page](https://github.com/GeiserX/CashPilot/releases): `CashPilot-Desktop-darwin-arm64.zip`, `CashPilot-Desktop-darwin-amd64.zip`, `CashPilot-Desktop-linux-amd64.tar.gz` and `CashPilot-Desktop-linux-arm64.tar.gz` (Raspberry Pi and other 64-bit Arm computers). **There is no 4.0.0 for Windows yet: stay on 2.x there.** The Linux files need Debian 12, Ubuntu 22.04 or a newer system. `CashPilot-Desktop-SHA256SUMS` lists their checksums. The release's other file, `SHA256SUMS`, covers only the server. The CashPilot-Desktop repository gets no new releases.
 - Desktop 2.3.0 has no release check, so it cannot learn that 4.0 exists, and the 4.0 server's **Fleet** page does not tell it yet. Get 4.0 from the releases page yourself.
 - Desktop 4.0 checks once a day whether a newer CashPilotClub release with Desktop downloads is out, and shows a note you can close. It never downloads or installs anything. **Settings** turns the check off.
 - Desktop still does not update itself. Download the new version and install it over the old one.
@@ -402,7 +402,7 @@ To opt in on an existing install, add `CASHPILOT_EARNER_SECRETS=file` to `.env` 
 
 **What to do.**
 1. Upgrade the server to 4.0 first.
-2. Download the Desktop file for your computer from the release, and check it: `sha256sum --ignore-missing -c SHA256SUMS`.
+2. Download the Desktop file for your computer from the release, and check it: `sha256sum --ignore-missing -c CashPilot-Desktop-SHA256SUMS`. On macOS, run `shasum -a 256` on the file and compare the result with its line in `CashPilot-Desktop-SHA256SUMS`. The Desktop files arrive after the server's, and `CashPilot-Desktop-SHA256SUMS` comes last. If it is missing, keep 2.x until it is there.
 3. On Linux, first ask the new version whether it can replace yours: [What the Desktop app cannot do yet](#what-the-desktop-app-cannot-do-yet) has the command. Then install it over 2.x. The first start takes over the 2.x install: it keeps your data folder, settings, keys and pairing, stops the 2.x background helper and starts the 4.0 one in its place. It then says once what 4.0.0 does not have yet.
 4. Homebrew users: update the cask `cashpilotclub` as usual once 4.0 is there. There is no package for winget or the AUR.
 

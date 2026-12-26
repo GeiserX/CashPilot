@@ -46,7 +46,7 @@ as artifacts of the run. Their version is `0.0.<run number>`.
 | Open | [open.sh](open.sh) and [open.ps1](windows/open.ps1): the packed application lives for 20 seconds with its own window. Then the page in it is read: a heading, a text that needs an answer of Rust, and the colour of the style sheet ([macOS](macos/page.sh), [Linux](linux/page.sh), [Windows](windows/page.ps1)). |
 | Windows setup | [nsis.ps1](windows/nsis.ps1) installs one fixed NSIS version, then the setup is built and checked. Each setup accepts only its own processor. |
 | Debian 12 and 13 | [debian.sh](linux/debian.sh): each Linux file opens with only the packages a user is told to install. |
-| All files | Exactly the eight Desktop files, one `SHA256SUMS`, and a dry run of the package manifests. |
+| All files | Exactly the eight Desktop files, their `CashPilot-Desktop-SHA256SUMS`, and a dry run of the package manifests. |
 
 [version.sh](version.sh) sets the version. `tests/test_desktop_build.py` lists
 what the workflow may contain, so a new action or permission needs a change there.
@@ -59,9 +59,62 @@ while that upgrade path remains open.
 The [release files workflow](../../../.github/workflows/desktop-release.yml) makes
 the files of one version. Start it by hand on `main` with a tag such as `v4.0.0`.
 It runs the desktop build above, then [sign.sh](macos/sign.sh) signs, notarizes and
-staples both macOS applications, and each signed one must open again. Its artifacts
-stay one day: `desktop-release-files` holds the eight files, and
-`desktop-homebrew-cask` the filled cask. It publishes nothing.
+staples both macOS applications, and each signed one must open again. It changes no
+release. The artifact `desktop-release-files-vX.Y.Z` holds the files a release gets, and
+stays 30 days.
+
+All Desktop files of a version match one build, and nothing public is ever replaced. Two
+builds of a version can exist, for example when a run broke off after it had signed. Files
+that differ between them never stand together: publishing stops at the first public file
+with other bytes and changes nothing.
+
+To avoid an accidental second build, a run stops when a finished run has the files, and names
+that run. The option `sign_again` builds all the same, but never for a release that has a
+Desktop file. When a run made the files but did not finish, choose "Re-run failed jobs", or
+start a new build.
+
+## Publish
+
+Start the same workflow again with the tag, `publish` and the number of the run that
+made the files. It builds and signs nothing. First it requires that the release is
+public and the newest one, that the server's files on it are intact, that the tag is still
+the commit which the server's release made, that the run was built from the files of the
+tag, and that the `release_gate` test is green. Then
+[desktop-publish.sh](../../../.github/scripts/desktop-publish.sh) adds six files:
+
+| File | What it is |
+| --- | --- |
+| `CashPilot-Desktop-darwin-{amd64,arm64}.zip` | The signed macOS applications |
+| `CashPilot-Desktop-linux-{amd64,arm64}.tar.gz` | The Linux programs |
+| `CashPilot-Desktop-provenance.intoto.jsonl` | The build provenance of the four files and their checksums |
+| `CashPilot-Desktop-SHA256SUMS` | The checksums of the four files. It goes up last: a release that has it is complete. |
+
+The `SHA256SUMS` of the server and its other files are never changed. The script only
+adds: it skips a file that is there with the same bytes, and stops at one with other
+bytes. After a failure, start the same publication again.
+
+GitHub keeps the files of a run for 30 days. That is only how long they are kept. When
+somebody starts the run again and it makes the files once more, a new publication takes the
+files of the newest attempt that succeeded, and they can be other files than the ones you
+tested. If no build with the same bytes is left before the release is complete, make a new
+version.
+
+Only one run of this workflow works at a time, and one more can wait. A third start cancels
+the one that waits, and only the list of runs shows it. So look at that list after you
+start one, and start yours again if it was cancelled. Before each upload, the script reads the list
+of files again. GitHub has no way to read and write in one step, so somebody else can still
+change a file in the moment between them. The check after the upload finds that and stops,
+but the checksums can be public by then.
+
+An upload that breaks off can leave an unfinished entry that holds the name. The script
+deletes nothing: it stops and prints the entry and what to do, step by step. Only an entry
+with size 0 and state `starter` may be removed, and only after you have looked again and it
+still has the same ID, name, size and state.
+
+At the end the workflow downloads all ten files and checks them. From these checked files it
+makes the Homebrew cask, as the artifact `desktop-homebrew-cask`.
+
+No Windows file is published. The unsigned ones stay artifacts of the build for one day.
 
 The Apple secrets are in the `desktop-release` environment, which admits only
 `main`. Do not copy them to the repository's secrets, where a workflow of any
@@ -69,19 +122,20 @@ branch could read them. The Windows files are not signed.
 
 ## Package manifests
 
-[manifests/](manifests/) holds the Homebrew cask, the AUR `PKGBUILD` and the
-winget manifests as templates for the CashPilotClub release. After a release is
-published, fill them with
+Only Homebrew gets this release, as the cask `cashpilotclub`. Nothing goes to the AUR
+or to winget. [manifests/](manifests/) also holds templates for those two, and only the
+desktop build fills them, as a dry run.
+
+Copy the cask from the artifact `desktop-homebrew-cask` of the publishing run to the tap.
+This makes the same cask again:
 
 ```sh
 packaging/desktop/manifests/render.sh vX.Y.Z [OUT]
 ```
 
-It downloads the Desktop assets, checks each against the release's
-`SHA256SUMS` and the names inside the archives, and writes the filled copies
-to `OUT`. The templates are never rewritten, so no stale version or all-zero
-checksum is committed. Copy the filled files to the tap, the AUR and
-winget-pkgs.
+It downloads both macOS files, checks each against `CashPilot-Desktop-SHA256SUMS`
+and the name inside, and writes the filled cask to `OUT`. The templates are never
+rewritten, so no stale version or all-zero checksum is committed.
 
 An earlier version that does something this one cannot do yet must stay (`--check --upgrade`
 answers that). The Windows setup asks before it replaces anything, and winget runs that setup.
