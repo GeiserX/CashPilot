@@ -1,0 +1,434 @@
+//! A service without Docker from an earlier version to this one, and from the window to the
+//! helper and back. Each has a process of its own here, and so has the program. This file has no
+//! harness of the tests, because its `main` handles the flag that starts a program first, as the
+//! one of the app does.
+
+#[cfg(unix)]
+mod support;
+
+#[cfg(unix)]
+mod tests {
+    use crate::support::docker::{FakeDocker, LONG};
+    use crate::support::first_start::Computer;
+    use crate::support::*;
+    use cashpilot_desktop_app::BoxFuture;
+    use cashpilot_desktop_native::firewall::{HostFirewall, NoWindowsFirewall};
+    use cashpilot_desktop_native::native::{Downloader, go_os_arch};
+    use cashpilot_desktop_runtime::fault::set_hook;
+    use cashpilot_desktop_runtime::takeover::{
+        OsProcessTable, ProcProbe, ProcessTable, TakeoverState,
+    };
+    use cashpilot_desktop_runtime::turn::{HelperLock, WORK_WAIT, WorkTurn};
+    use cashpilot_desktop_start::Parts;
+    use cashpilot_desktop_start::helper::{EndSignal, LogEvents, wait_for_the_work, work};
+    use cashpilot_desktop_start::native::NativeParts;
+    use cashpilot_desktop_start::program::{Answer, OwnProgram};
+    use serde_json::{Value, json};
+    use std::collections::BTreeMap;
+    use std::fs;
+    use std::io::{BufRead, BufReader, Error, ErrorKind, Write};
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+    use std::process::{Child, ChildStdin, Command, Stdio};
+    use std::sync::Arc;
+    use std::sync::mpsc::Receiver;
+    use std::time::{Duration, Instant};
+
+    const LIST: &str = include_str!("../../desktop-runtime/tests/support/mysterium_of_2x.json");
+    const STATE: &str = "native/state.json";
+    const PROGRAM: &str = "native/mysterium/myst";
+    const KEYS: &str = ".mysterium/keystore";
+    /// The program notes each start here, in the home folder that it sees.
+    const STARTS: &str = ".mysterium/starts";
+    const ADDRESS: &str = "00112233445566778899aabbccddeeff00112233";
+    const DATA: &str = "CASHPILOT_TEST_DATA";
+    const YML: &str = r#"
+name: MystNodes
+slug: mysterium
+category: bandwidth
+status: active
+description: Shares bandwidth
+short_description: Shares bandwidth
+docker:
+  image: example/myst:1
+"#;
+
+    /// This file under the name of the program: it stays, but never longer than two minutes.
+    pub fn the_program() {
+        let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+        let keys = fs::read_dir(home.join(KEYS)).unwrap().count();
+        let mut starts = fs::OpenOptions::new();
+        let starts = starts.create(true).append(true).open(home.join(STARTS));
+        // In one piece, for who reads meanwhile.
+        let line = format!("{} {keys}\n", std::process::id());
+        starts.unwrap().write_all(line.as_bytes()).unwrap();
+        std::thread::sleep(Duration::from_secs(120));
+    }
+
+    /// The window or the helper on the folder of a [`Computer2x`].
+    pub fn a_process(who: &str) {
+        let dir = PathBuf::from(std::env::var_os(DATA).unwrap());
+        match who {
+            "the_helper" => the_helper(&dir),
+            _ => the_window(&dir),
+        }
+    }
+
+    struct NoDownload;
+
+    impl Downloader for NoDownload {
+        fn get<'a>(&'a self, _: &'a str, _: u64) -> BoxFuture<'a, Result<(u16, Vec<u8>), String>> {
+            panic!("the program is there")
+        }
+    }
+
+    fn our_parts(docker: &FakeDocker) -> Parts {
+        let mut parts = parts(docker.port, Arc::new(keychain()));
+        let (os, arch) = go_os_arch();
+        let binary = json!({
+            "os": os, "arch": arch, "url": "https://example.com/myst", "sha256": "0".repeat(64),
+            "archive": "none", "bin": "myst",
+        });
+        only_program(&mut parts, "mysterium", YML, binary);
+        parts.native = NativeParts {
+            platform: (os.to_owned(), arch.to_owned()),
+            firewall: Arc::new(HostFirewall(NoWindowsFirewall)),
+            downloader: Arc::new(NoDownload),
+            ..NativeParts::product()
+        };
+        parts.round = Duration::from_millis(100);
+        parts.each_round = |_, name| println!("{name}");
+        parts
+    }
+
+    fn no_docker() -> FakeDocker {
+        let docker = FakeDocker::new("ENGINE-1");
+        docker.set_down(true);
+        docker
+    }
+
+    fn the_helper(dir: &Path) {
+        let on = tokio::runtime::Runtime::new().unwrap();
+        let docker = on.block_on(async { no_docker() });
+        let signal = EndSignal::listen().unwrap();
+        let lock = HelperLock::try_take(dir).unwrap().unwrap();
+        let program = std::env::current_exe().unwrap();
+        let mut program = OwnProgram::with(program, Duration::ZERO, |_| Answer::Works);
+        loop {
+            let turn = wait_for_the_work(dir, &lock, &signal, &mut program).unwrap();
+            let (parts, opts) = (our_parts(&docker), options(dir, false));
+            work(
+                turn,
+                parts,
+                opts,
+                Arc::new(LogEvents),
+                &signal,
+                &mut program,
+            )
+            .unwrap();
+        }
+    }
+
+    fn the_window(dir: &Path) {
+        let on = tokio::runtime::Runtime::new().unwrap();
+        on.block_on(async {
+            let docker = no_docker();
+            let turn = WorkTurn::for_window(dir, WORK_WAIT, &|| false).unwrap();
+            let app = with_parts(our_parts(&docker));
+            let on = tokio::runtime::Handle::current();
+            app.desktop.start(options(dir, false), &on, &turn).unwrap();
+            let order = tokio::task::spawn_blocking(|| std::io::stdin().lines().next());
+            order.await.unwrap();
+            app.close().await;
+        });
+    }
+
+    struct Process {
+        child: Child,
+        to: ChildStdin,
+        lines: Receiver<String>,
+    }
+
+    impl Process {
+        async fn rounds(&self) {
+            self.lines.try_iter().for_each(drop);
+            // The third one begins after the second one is over.
+            let seen = std::cell::Cell::new(0);
+            until("three rounds", || {
+                let new = self.lines.try_iter().filter(|l| l == "programs");
+                seen.set(seen.get() + new.count());
+                seen.get() >= 3
+            })
+            .await;
+        }
+
+        async fn close(mut self) {
+            writeln!(self.to, "close").unwrap();
+            let late = Instant::now() + LONG;
+            while self.child.try_wait().unwrap().is_none() {
+                assert!(Instant::now() < late, "the window never ended");
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        }
+    }
+
+    impl Drop for Process {
+        fn drop(&mut self) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+
+    /// A computer on which the earlier version runs the program.
+    struct Computer2x {
+        _tmp: tempfile::TempDir,
+        app: PathBuf,
+        home: PathBuf,
+    }
+
+    impl Drop for Computer2x {
+        fn drop(&mut self) {
+            for pid in self.running() {
+                signal(pid, "-KILL");
+            }
+        }
+    }
+
+    fn signal(pid: u32, name: &str) -> bool {
+        let mut kill = Command::new("/bin/kill");
+        let done = kill.args([name, &pid.to_string()]).stderr(Stdio::null());
+        done.status().is_ok_and(|s| s.success())
+    }
+
+    impl Computer2x {
+        async fn new() -> Self {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = fs::canonicalize(tmp.path()).unwrap();
+            let (app, home) = (root.join("app"), root.join("home"));
+            fs::create_dir_all(home.join(KEYS)).unwrap();
+            let key = json!({
+                "address": ADDRESS, "crypto": {"ciphertext": "f".repeat(8)}, "version": 3,
+            });
+            let name = format!("UTC--2025-01-02T03-04-05.000000006Z--{ADDRESS}");
+            fs::write(home.join(KEYS).join(name), key.to_string()).unwrap();
+
+            fs::create_dir_all(app.join("data")).unwrap();
+            fs::create_dir_all(app.join("native/mysterium")).unwrap();
+            fs::write(app.join("config.json"), "{}").unwrap();
+            let store = cashpilot_store_desktop::Store::open(&app.join("data")).unwrap();
+            store.close().unwrap();
+            db(&app)
+                .execute_batch(
+                    "INSERT INTO deployments
+                       (slug, container_id, name, image, status, runtime, created_at, updated_at)
+                     VALUES ('mysterium', '', 'MystNodes', '', 'running', 'native', 'then', 'then')",
+                )
+                .unwrap();
+            let program = app.join(PROGRAM);
+            fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+            fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+
+            let all = Self {
+                _tmp: tmp,
+                app,
+                home,
+            };
+            // Not a child of this process, as its end is waited for from outside.
+            let mut shell = Command::new("/bin/sh");
+            shell.args(["-c", "\"$0\" </dev/null >/dev/null 2>&1 &"]);
+            let started = shell.arg(&program).env("HOME", &all.home).status();
+            assert!(started.unwrap().success());
+            until("the program", || all.starts().len() == 1).await;
+            let pid = all.starts()[0];
+            let ProcProbe::Alive(is) = OsProcessTable::new().probe(pid) else {
+                panic!("it ended")
+            };
+            let list = LIST.replace("@APP@", all.app.to_str().unwrap());
+            let mut list: Value =
+                serde_json::from_str(&list.replace("@PID@", &pid.to_string())).unwrap();
+            let entry = &mut list["entries"]["mysterium"];
+            entry["createTime"] = json!(is.start_time_ms);
+            let sum = entry["sha256"].as_str().unwrap().to_owned();
+            fs::write(all.app.join("native/mysterium/.verified-sha256"), sum).unwrap();
+            fs::write(all.app.join(STATE), list.to_string()).unwrap();
+            all
+        }
+
+        /// The process of each start until now. Every one of them saw the identity.
+        fn starts(&self) -> Vec<u32> {
+            let all = fs::read_to_string(self.home.join(STARTS)).unwrap_or_default();
+            let all = all.lines().map(|line| {
+                let (pid, keys) = line.split_once(' ').unwrap();
+                assert_eq!(keys, "1", "another identity");
+                pid.parse().unwrap()
+            });
+            all.collect()
+        }
+
+        /// The ones that run now.
+        fn running(&self) -> Vec<u32> {
+            let mut all = self.starts();
+            all.retain(|pid| signal(*pid, "-0"));
+            all
+        }
+
+        /// What the list says about the program.
+        fn list(&self) -> Value {
+            let list = fs::read(self.app.join(STATE)).unwrap();
+            let mut list: Value = serde_json::from_slice(&list).unwrap();
+            list["entries"]["mysterium"].take()
+        }
+
+        fn change_the_list(&self, change: impl FnOnce(&mut Value)) {
+            let mut entry = self.list();
+            change(&mut entry);
+            let list = json!({"entries": {"mysterium": entry}});
+            fs::write(self.app.join(STATE), list.to_string()).unwrap();
+        }
+
+        fn first_start(&self) -> cashpilot_desktop_runtime::takeover::TakeoverOutcome {
+            let computer = Computer {
+                processes: self.running(),
+                env: BTreeMap::from([("HOME".to_owned(), self.home.display().to_string())]),
+            };
+            computer.first_start(&self.app)
+        }
+
+        fn open(&self, who: &str) -> Process {
+            let mut child = Command::new(std::env::current_exe().unwrap())
+                .arg(who)
+                .env(DATA, &self.app)
+                .env("HOME", &self.home)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let out = BufReader::new(child.stdout.take().unwrap());
+            let (tell, lines) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                for line in out.lines().map_while(Result::ok) {
+                    let _ = tell.send(line);
+                }
+            });
+            let to = child.stdin.take().unwrap();
+            Process { child, to, lines }
+        }
+
+        /// Exactly one runs, it is the one of the last start, and it is noted in the list and in
+        /// the row.
+        fn the_only_one(&self) -> u32 {
+            let running = self.running();
+            assert_eq!(running.len(), 1, "{running:?} of {:?}", self.starts());
+            assert_eq!(self.starts().last(), running.first());
+            let entry = self.list();
+            assert_eq!(entry["pid"], json!(running[0]), "{entry}");
+            assert_eq!(entry["desired"], "running");
+            running[0]
+        }
+
+        async fn starts_again(&self, times: usize) {
+            until("a new start", || self.starts().len() >= times).await;
+        }
+    }
+
+    /// The takeover ends the program of the earlier version, and this version starts it again by
+    /// itself with the same identity. It runs on when the window closes, and the helper looks
+    /// after it, and then the next window. There is one at any time.
+    async fn an_upgrade_keeps_the_service() {
+        let computer = Computer2x::new().await;
+        let old = computer.starts()[0];
+        let done = computer.first_start();
+        assert_eq!(done.state, TakeoverState::Done, "{}", done.detail);
+        assert_eq!(computer.running(), [0; 0], "the takeover starts nothing");
+
+        let window = computer.open("the_window");
+        computer.starts_again(2).await;
+        window.rounds().await;
+        let ours = computer.the_only_one();
+        assert_ne!(ours, old);
+        let helper = computer.open("the_helper");
+        window.rounds().await;
+        window.close().await;
+        assert_eq!(computer.the_only_one(), ours, "it ended with the window");
+        helper.rounds().await;
+        assert_eq!(computer.the_only_one(), ours);
+
+        signal(ours, "-KILL");
+        computer.starts_again(3).await;
+        helper.rounds().await;
+        let again = computer.the_only_one();
+
+        let window = computer.open("the_window");
+        window.rounds().await;
+        assert_eq!(computer.the_only_one(), again);
+        // The helper lives, but only the window looks after it.
+        signal(again, "-KILL");
+        computer.starts_again(4).await;
+        window.rounds().await;
+        computer.the_only_one();
+        window.close().await;
+        helper.rounds().await;
+        computer.the_only_one();
+        assert_eq!(computer.starts().len(), 4);
+    }
+
+    /// The takeover fails after it ended the program. Until the next start finishes it, nothing
+    /// runs, and then the program starts again by itself. When this version ends in the middle of
+    /// that start, the next one goes on with the same process.
+    async fn an_upgrade_that_failed_goes_on_at_the_next_start() {
+        let computer = Computer2x::new().await;
+        let old = computer.starts()[0];
+        set_hook(Some(Box::new(move |point| {
+            match point.starts_with("write takeover.json") && !signal(old, "-0") {
+                true => Err(Error::new(ErrorKind::StorageFull, "disk full")),
+                false => Ok(()),
+            }
+        })));
+        let failed = computer.first_start();
+        set_hook(None);
+        assert_eq!(failed.state, TakeoverState::Refused);
+        assert_eq!(computer.running(), [0; 0], "it failed too early");
+
+        let done = computer.first_start();
+        assert_eq!(done.state, TakeoverState::Done, "{}", done.detail);
+        assert_eq!(computer.running(), [0; 0]);
+        let window = computer.open("the_window");
+        computer.starts_again(2).await;
+        window.rounds().await;
+        window.close().await;
+        let ours = computer.the_only_one();
+        computer.change_the_list(|entry| entry["starting"] = json!(true));
+        let window = computer.open("the_window");
+        until("the end of the start", || {
+            computer.list()["starting"].is_null()
+        })
+        .await;
+        window.rounds().await;
+        window.close().await;
+        assert_eq!(computer.the_only_one(), ours);
+        assert_eq!(computer.starts().len(), 2);
+    }
+
+    pub fn all() {
+        let on = tokio::runtime::Runtime::new().unwrap();
+        on.block_on(an_upgrade_keeps_the_service());
+        on.block_on(an_upgrade_that_failed_goes_on_at_the_next_start());
+        println!("native_gate: 2 passed; 0 failed");
+    }
+}
+
+fn main() {
+    #[cfg(unix)]
+    {
+        use cashpilot_desktop_native::native::{NATIVE_GATE_FLAG, run_native_gate};
+        let program = std::env::args_os().next().unwrap_or_default();
+        if std::path::Path::new(&program).ends_with("myst") {
+            return tests::the_program();
+        }
+        match std::env::args().nth(1) {
+            Some(flag) if flag == NATIVE_GATE_FLAG => std::process::exit(run_native_gate()),
+            Some(who) if who.starts_with("the_") => tests::a_process(&who),
+            _ => tests::all(),
+        }
+    }
+}

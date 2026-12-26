@@ -34,9 +34,16 @@ cashpilot-desktop-app = { path = "../desktop-app", features = ["fakes"] }
 cashpilot-desktop-earnings = { path = "../desktop-earnings", features = ["fakes"] }
 cashpilot-desktop-fleet = { path = "../desktop-fleet", features = ["fakes"] }
 cashpilot-desktop-native = { path = "../desktop-native", features = ["fakes"] }
+cashpilot-desktop-runtime = { path = "../desktop-runtime", features = ["fault-injection"] }
+cashpilot-store-desktop = { path = "../store-desktop" }
 http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 sha2 = "0.10"
 tempfile = "3"
 tokio = { version = "1", features = ["full", "test-util"] }
+
+# Its `main` handles the flag that starts a program, as the one of the app does.
+[[test]]
+name = "native_gate"
+harness = false

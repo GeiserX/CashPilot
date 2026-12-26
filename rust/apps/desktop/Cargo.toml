@@ -39,6 +39,7 @@ cashpilot-desktop-app = { path = "../../crates/desktop-app", optional = true }
 cashpilot-desktop-backup = { path = "../../crates/desktop-backup", optional = true }
 cashpilot-desktop-core = { path = "../../crates/desktop-core", optional = true }
 cashpilot-desktop-earnings = { path = "../../crates/desktop-earnings", optional = true }
+cashpilot-desktop-native = { path = "../../crates/desktop-native" }
 cashpilot-desktop-runtime = { path = "../../crates/desktop-runtime" }
 cashpilot-desktop-services = { path = "../../crates/desktop-services", optional = true }
 cashpilot-desktop-start = { path = "../../crates/desktop-start", optional = true }

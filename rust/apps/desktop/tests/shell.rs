@@ -751,3 +751,52 @@ fn r16_check_json_reports_setup_errors() {
         );
     }
 }
+
+/// Another process of this app starts the program of a service through this flag. Whoever else uses
+/// it gets a refusal before anything happens: no window, no lock, no folder and no note. It does
+/// not wait for an open window either.
+#[test]
+fn the_flag_that_starts_a_program_is_only_for_this_app() {
+    use cashpilot_desktop_runtime::turn::WorkTurn;
+    let home = tempfile::tempdir().unwrap();
+    let app = home.path().join("app");
+    let refused = |args: &[&str], why: &str| {
+        let output = run(|command| {
+            for name in ["HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"] {
+                command.env(name, home.path());
+            }
+            command.env("CASHPILOT_DESKTOP_DATA_DIR", &app).args(args)
+        });
+        let error = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert_eq!(output.status.code(), Some(2), "{error}");
+        assert!(output.stdout.is_empty());
+        assert!(error.contains(why), "{error}");
+        assert_eq!(error.lines().count(), 1, "{error}");
+    };
+    let cases = [
+        (&["--native-gate"][..], "refusing --native-gate"),
+        (&["--native-gate", "more"], "unexpected arguments"),
+    ];
+    for (args, why) in cases {
+        refused(args, why);
+    }
+    let left = std::fs::read_dir(home.path()).unwrap().count();
+    assert_eq!(left, 0, "it wrote something");
+
+    std::fs::create_dir(&app).unwrap();
+    let window = WorkTurn::for_window(&app, Duration::ZERO, &|| false).unwrap();
+    let files = || {
+        let all = std::fs::read_dir(&app).unwrap().map(Result::unwrap);
+        let mut all: Vec<_> = all
+            .map(|f| (f.file_name(), f.metadata().unwrap().len()))
+            .collect();
+        all.sort();
+        all
+    };
+    let before = files();
+    for (args, why) in cases {
+        refused(args, why);
+    }
+    assert_eq!(files(), before);
+    drop(window);
+}

@@ -25,7 +25,7 @@ use cashpilot_desktop_native::native::{
     Downloader, NATIVE_RUNTIME_KIND, NativeDeploySpec, NativeError, NativeInfo, NativeProvider,
     NativeService, go_os_arch, stop_timeout_seconds,
 };
-use cashpilot_desktop_runtime::handover::start::unfinished_takeover;
+use cashpilot_desktop_runtime::handover::native_node::may_start;
 use cashpilot_desktop_runtime::service_lock::ServiceLock;
 use cashpilot_desktop_services::lifecycle::{
     RemovalRequest, delete_deployment_record, get_deployment, list_deployments,
@@ -34,7 +34,7 @@ use cashpilot_desktop_services::lifecycle::{
 use cashpilot_desktop_services::{DesktopCatalogProvider, ServiceRecord};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 const RUNNING: &str = "running";
@@ -50,6 +50,9 @@ pub struct NativeParts {
     pub platform: (String, String),
     pub firewall: Arc<dyn NativeFirewall>,
     pub downloader: Arc<dyn Downloader>,
+    /// The program that starts the others: this one, by a flag that `main` handles first. So the
+    /// list has a program before it runs.
+    pub gate: Option<PathBuf>,
 }
 
 impl NativeParts {
@@ -59,6 +62,7 @@ impl NativeParts {
             platform: (os.to_owned(), arch.to_owned()),
             firewall: Arc::new(HostFirewall(ThisFirewall)),
             downloader: Arc::new(Download::product()),
+            gate: std::env::current_exe().ok(),
         }
     }
 }
@@ -83,10 +87,8 @@ pub struct Native {
     platform: (String, String),
     firewall: Arc<dyn NativeFirewall>,
     downloader: Arc<dyn Downloader>,
+    gate: Option<PathBuf>,
     opened: OnceLock<Opened>,
-    /// The programs that this process started. The engine starts one of them again by itself, and
-    /// waits longer each time.
-    ours: Mutex<BTreeSet<String>>,
 }
 
 /// The service is held, and a shutdown waits for the step.
@@ -109,8 +111,8 @@ impl Native {
             platform: parts.platform,
             firewall: parts.firewall,
             downloader: parts.downloader,
+            gate: parts.gate,
             opened: OnceLock::new(),
-            ours: Mutex::default(),
         }
     }
 
@@ -124,6 +126,12 @@ impl Native {
                 Arc::clone(&self.downloader),
             );
             provider.set_platform(&self.platform.0, &self.platform.1);
+            if let Some(gate) = &self.gate {
+                provider.set_gate_exe(gate.clone());
+            }
+            let dir = app_dir.to_owned();
+            // An earlier version can come back, so the answer is never kept.
+            provider.set_may_start(move || may_start(&dir));
             let app = Arc::downgrade(&self.app);
             provider.set_event_recorder(move |slug, event, detail| {
                 if let Some(app) = app.upgrade() {
@@ -143,6 +151,11 @@ impl Native {
         opened
             .map(|o| &o.provider)
             .ok_or_else(|| say("go.runtime.lock.starting", &[]))
+    }
+
+    fn dir(&self) -> Result<&Path, String> {
+        let opened = self.opened.get().map(|o| o.dir.as_path());
+        opened.ok_or_else(|| say("go.runtime.lock.starting", &[]))
     }
 
     /// The names of the services of `catalog` that have a program for this computer.
@@ -218,18 +231,6 @@ impl Native {
         }
     }
 
-    /// Whether something may be started in this data folder now. An earlier version can come back,
-    /// so it is asked before each start, and never kept.
-    fn may_start(&self) -> Result<(), String> {
-        let opened = self.opened.get();
-        let opened = opened.ok_or_else(|| say("go.runtime.lock.starting", &[]))?;
-        match unfinished_takeover(&opened.dir) {
-            Ok(false) => Ok(()),
-            Ok(true) => Err("the takeover of an earlier version is not finished".to_owned()),
-            Err(stop) => Err(stop.cause),
-        }
-    }
-
     fn name_of(&self, slug: &str) -> String {
         let service = self.catalog.get(slug);
         service.map_or_else(|| slug.to_owned(), |s| s.name)
@@ -280,7 +281,7 @@ impl Native {
     {
         let alone = self.alone(slug).await?;
         if status == RUNNING {
-            self.may_start()?;
+            may_start(self.dir()?)?;
         }
         let provider = Arc::clone(self.provider()?);
         let step = step(provider, Arc::clone(&alone.lock), self.stop_secs(slug)).await;
@@ -291,21 +292,10 @@ impl Native {
             let _ = self.write_row(slug);
             return Err(e);
         }
-        if status == RUNNING {
-            self.note_ours(slug);
-        }
         // It has another process now, or none.
         self.write_row(slug)?;
         record_runtime_event(&self.app, slug, done, "");
         Ok(())
-    }
-
-    fn note_ours(&self, slug: &str) {
-        self.ours().insert(slug.to_owned());
-    }
-
-    fn ours(&self) -> std::sync::MutexGuard<'_, BTreeSet<String>> {
-        self.ours.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn text_of(&self, slug: &str, e: NativeError) -> String {
@@ -324,7 +314,6 @@ impl Native {
     }
 
     pub async fn stop(&self, slug: &str) -> Result<(), String> {
-        self.ours().remove(slug);
         let events = ("stopped", "stop_error");
         self.change(slug, events, STOPPED, |p, held, secs| async move {
             p.stop(&held, slug, secs).await
@@ -343,7 +332,6 @@ impl Native {
     /// Stop `slug` and delete its program, its log, its rule of the firewall and its row.
     pub async fn remove(&self, slug: &str) -> Result<(), String> {
         let alone = self.alone(slug).await?;
-        self.ours().remove(slug);
         let removed = self.provider()?;
         let removed = removed.remove(&alone.lock, slug, self.stop_secs(slug));
         if let Err(e) = removed.await {
@@ -378,7 +366,7 @@ impl Native {
     pub(crate) async fn deploy(&self, wanted: Wanted<'_>) -> Result<DeploymentRecord, String> {
         let slug = &wanted.service.slug;
         let alone = self.alone(slug).await?;
-        self.may_start()?;
+        may_start(self.dir()?)?;
         // It waited, and somebody can have deployed it in Docker meanwhile.
         if !self.takes(wanted.service, None).await? {
             let name = [("name", wanted.service.name.as_str())];
@@ -410,7 +398,6 @@ impl Native {
                 return Err(e);
             }
         };
-        self.note_ours(slug);
         let row = self.save_row(&info)?;
         record_runtime_event(&self.app, slug, "deployed", &info.container_id);
         Ok(row)
@@ -511,7 +498,6 @@ impl Native {
             let Ok(held) = provider.locks().try_lock(slug) else {
                 continue;
             };
-            self.ours().remove(slug);
             match provider.stop(&held, slug, self.stop_secs(slug)).await {
                 Ok(()) => {
                     let _ = update_deployment_status(&self.app, slug, STOPPED);
@@ -525,12 +511,12 @@ impl Native {
         }
     }
 
-    /// Start what shall run and does not, as after a restart of the computer or when it ended
-    /// while no window and no helper was there. What the user stopped stays stopped.
+    /// Look after what shall run. What runs already goes on, and this process starts it again when
+    /// it ends. What does not run is started, as after a restart of the computer. What the user
+    /// stopped stays stopped.
     ///
-    /// The list says which process each program has, and only one that is gone is started. Nothing
-    /// starts while [`Native::may_start`] says no, nor a service that somebody changes or removes
-    /// now: that one has its lock.
+    /// The list says which process each program has. Nothing starts while [`may_start`] says no,
+    /// nor a service that somebody changes or removes now: that one has its lock.
     pub async fn look_after(&self) {
         let Ok(provider) = self.provider() else {
             return;
@@ -547,49 +533,57 @@ impl Native {
             if cancel.is_cancelled() {
                 return;
             }
+            let before = get_deployment(&self.app, &slug);
             if let Ok(held) = provider.locks().try_lock(&slug) {
-                self.look_after_one(provider, Arc::new(held), &slug).await;
+                let left = self.look_after_one(provider, Arc::new(held), &slug).await;
+                if left && let Err(e) = provider.take_over_slug(&slug).await {
+                    let e = self.text_of(&slug, e);
+                    self.failed(&slug, "takeover_error", &e);
+                }
+            }
+            if before != get_deployment(&self.app, &slug) {
+                self.app.emit_changed();
             }
         }
     }
 
-    /// Under the lock, so that what is read here is what the last change left.
+    /// Under the lock, so that what is read here is what the last change left. Answers whether it
+    /// runs and nobody looks after it.
     async fn look_after_one(
         &self,
         provider: &Arc<NativeProvider>,
         held: Arc<ServiceLock>,
         slug: &str,
-    ) {
+    ) -> bool {
         if !matches!(self.runs_here(slug), Ok(true)) {
-            return;
+            return false;
         }
         let list = provider.read_registry();
         let wanted = list.is_ok_and(|l| l.entries.get(slug).is_some_and(|e| e.desired != STOPPED));
         let list = provider.list().unwrap_or_default();
-        let ended = list.iter().any(|p| p.slug == slug && p.status == STOPPED);
-        let again = wanted && ended && !self.ours().contains(slug);
+        let runs = |status: &str| list.iter().any(|p| p.slug == slug && p.status == status);
         // The provider ended it: what still runs is the user's to start or to remove.
-        if again && !self.app.discontinued(slug) && matches!(self.app.proxied_only(), Ok(false)) {
-            let done = match self.may_start() {
-                Ok(()) => {
-                    let done = provider.start(&held, slug).await;
-                    done.map_err(|e| self.text_of(slug, e))
+        let ours = wanted
+            && !provider.is_supervised(slug)
+            && !self.app.discontinued(slug)
+            && matches!(self.app.proxied_only(), Ok(false));
+        if ours && runs(STOPPED) {
+            match provider.start(&held, slug).await {
+                Ok(()) => record_runtime_event(&self.app, slug, "started", ""),
+                Err(e) => {
+                    let e = self.text_of(slug, e);
+                    self.failed(slug, "start_error", &e);
                 }
-                Err(why) => Err(why),
-            };
-            match done {
-                Ok(()) => {
-                    self.note_ours(slug);
-                    record_runtime_event(&self.app, slug, "started", "");
-                }
-                Err(e) => self.failed(slug, "start_error", &e),
             }
         }
-        let before = get_deployment(&self.app, slug);
         let _ = self.write_row(slug);
-        let after = get_deployment(&self.app, slug);
-        if before != after {
-            self.app.emit_changed();
+        ours && runs(RUNNING)
+    }
+
+    /// This process ends. The programs go on, and the next one looks after them.
+    pub(crate) async fn let_go(&self) {
+        if let Some(opened) = self.opened.get() {
+            opened.provider.detach_all().await;
         }
     }
 
@@ -630,14 +624,15 @@ impl Desktop {
         loop {
             tokio::select! {
                 biased;
-                () = cancel.cancelled() => return,
+                () = cancel.cancelled() => break,
                 _ = tick.tick() => {}
             }
             let Ok(_work) = self.app.running().begin() else {
-                return;
+                break;
             };
             (self.parts.each_round)(&self.app, "programs");
             self.native.look_after().await;
         }
+        self.native.let_go().await;
     }
 }

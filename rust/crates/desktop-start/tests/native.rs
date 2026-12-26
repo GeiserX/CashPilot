@@ -13,8 +13,7 @@ use cashpilot_desktop_native::firewall::{
 };
 use cashpilot_desktop_native::native::{Downloader, go_os_arch};
 use cashpilot_desktop_runtime::service_lock::ServiceLocks;
-use cashpilot_desktop_runtime::takeover::{FENCED_FROM_FILE, TAKEOVER_RUN_DIR};
-use cashpilot_desktop_services::DesktopCatalogProvider;
+use cashpilot_desktop_runtime::takeover::{FENCED_FROM_FILE, TAKEOVER_RUN_DIR, TakeoverState};
 use cashpilot_desktop_services::lifecycle::RemovalRequest;
 use cashpilot_desktop_start::deploy::Choice;
 use cashpilot_desktop_start::native::NativeParts;
@@ -24,6 +23,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use support::docker::FakeDocker;
+use support::first_start::Computer;
 use support::*;
 use tokio::runtime::Handle;
 
@@ -115,9 +115,6 @@ impl Home {
 
     fn parts(&self) -> cashpilot_desktop_start::Parts {
         let mut parts = parts(self.docker.port, Arc::new(keychain()));
-        let files = [("program.yml".into(), YML.as_bytes())];
-        let catalog = cashpilot_catalog::Catalog::load_entries(files, None).unwrap();
-        assert!(catalog.diagnostics().is_empty());
         let (os, arch) = go_os_arch();
         let mut binary = json!({
             "os": os, "arch": arch, "url": SOURCE, "sha256": digest(&program()),
@@ -126,13 +123,7 @@ impl Home {
         if self.windows.is_some() {
             binary["firewall_block"] = json!(["100.64.0.0/10"]);
         }
-        let overlay = tempfile::tempdir().unwrap();
-        // JSON is YAML too.
-        let native = json!({"native": {"binaries": [binary], "command": "run", "env": []}});
-        std::fs::write(overlay.path().join("program.yml"), native.to_string()).unwrap();
-        let overlay = cashpilot_desktop_earnings::DesktopOverlay::load(overlay.path(), &catalog);
-        let catalog = DesktopCatalogProvider::with_overlay(Arc::new(catalog), overlay.unwrap());
-        parts.catalog = Arc::new(catalog);
+        only_program(&mut parts, SLUG, YML, binary);
         let firewall: Arc<dyn NativeFirewall> = match &self.windows {
             Some(windows) => Arc::new(HostFirewall(Shared(Arc::clone(windows)))),
             None => Arc::new(HostFirewall(NoWindowsFirewall)),
@@ -141,6 +132,8 @@ impl Home {
             platform: (os.to_owned(), arch.to_owned()),
             firewall,
             downloader: Arc::clone(&self.source) as _,
+            // `native_gate.rs` tests with it: `main` has to know its flag.
+            gate: None,
         };
         parts.round = self.round;
         parts.each_round = self.each_round;
@@ -148,6 +141,8 @@ impl Home {
     }
 
     fn open(&self) -> Started {
+        let first = Computer::default().first_start(self.path());
+        assert_eq!(first.state, TakeoverState::Done, "{}", first.detail);
         let app = with_parts(self.parts());
         let opts = options(self.path(), false);
         app.desktop
