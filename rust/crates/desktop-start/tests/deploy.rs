@@ -400,14 +400,14 @@ async fn the_device_that_runs_is_the_one_that_is_added() {
 }
 
 /// The user saves another login while a deploy with a typed one waits. The saved one stays, and the
-/// device that is added is the one that runs: the typed one, or the saved one where the form left
-/// its ID out.
+/// device that is added is the one that runs, with the API key that its container got: the typed
+/// one, or the one saved meanwhile where there was none before.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_newer_login_is_kept_and_the_device_that_runs_is_added() {
     let whole = login(&id(3), &key(3));
-    let mut without_id = whole.clone();
-    without_id.remove("UUID");
-    for (typed, runs) in [(whole, 3), (without_id, 2)] {
+    let mut without_key = whole.clone();
+    without_key.remove("API_KEY");
+    for (typed, runs_with) in [(whole, 3), (without_key, 2)] {
         let dir = tempfile::tempdir().unwrap();
         let docker = FakeDocker::new("ENGINE-1");
         let provider = Provider::agrees().await;
@@ -416,7 +416,6 @@ async fn a_newer_login_is_kept_and_the_device_that_runs_is_added() {
             let earnings = &app.desktop.earnings;
             earnings.save_credentials("proxyrack", &login(&id(n), &key(n)))
         };
-        save(1).unwrap();
         // From here on only the deploy asks for it.
         app.filtered().await;
         docker.hold("GET /version");
@@ -429,9 +428,9 @@ async fn a_newer_login_is_kept_and_the_device_that_runs_is_added() {
         done.unwrap();
         assert_eq!(app.saved(), login(&id(2), &key(2)));
         let env = last_env(&docker);
-        assert!(env.contains(&format!("UUID={}", id(runs))));
-        assert!(env.contains(&format!("API_KEY={}", key(3))));
-        assert_eq!(app.added().await, Some(id(runs)), "device {runs}");
+        assert!(env.contains(&format!("UUID={}", id(3))));
+        assert!(env.contains(&format!("API_KEY={}", key(runs_with))));
+        assert_eq!(app.added().await, Some(id(3)), "with key {runs_with}");
         assert_eq!(provider.additions(), 1);
         app.close().await;
     }
