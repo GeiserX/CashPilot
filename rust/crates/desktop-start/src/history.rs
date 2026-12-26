@@ -24,15 +24,19 @@ impl AccountImporter for Link {
         Box::pin(async move {
             let unreadable = |_| ImportError::Other("the answer cannot be read".to_owned());
             let sent = serde_json::to_value(payload).map_err(unreadable)?;
-            let answer = self.0.send(&sent).await.map_err(|e| match e {
-                TransportError::Status { code: 401, .. } => ImportError::Unauthorized,
-                TransportError::Status { code: 404, .. } => ImportError::Unsupported,
-                TransportError::Status { code, .. } => ImportError::Other(format!("HTTP {code}")),
-                // The text of the others can have the address.
-                _ => ImportError::Other("the server did not answer".to_owned()),
-            })?;
+            let answer = self.0.send(&sent).await.map_err(why)?;
             serde_json::from_value(answer).map_err(unreadable)
         })
+    }
+}
+
+/// Only the status, because the rest can have the address, or what the server says back.
+fn why(e: TransportError) -> ImportError {
+    match e {
+        TransportError::Status { code: 401, .. } => ImportError::Unauthorized,
+        TransportError::Status { code: 404, .. } => ImportError::Unsupported,
+        TransportError::Status { code, .. } => ImportError::Other(format!("HTTP {code}")),
+        _ => ImportError::Other("the server did not answer".to_owned()),
     }
 }
 
@@ -113,4 +117,31 @@ fn line(done: &PushOutcome) -> Option<String> {
         PushOutcome::ImportFailed(e) => format!("not sent: {e}"),
         PushOutcome::ReadFailed(e) | PushOutcome::ConfirmFailed(e) => format!("failed here: {e}"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A server can say the request back, and an address can have a login.
+    #[test]
+    fn a_line_of_the_log_has_nothing_that_the_server_or_the_address_says() {
+        let said = ["made", "up"].join("-");
+        let status = |code| TransportError::Status {
+            code,
+            body: said.clone(),
+            is_json: false,
+        };
+        let asked = [status(500), TransportError::Unreachable(said.clone())];
+        let lines = asked.map(|e| match why(e) {
+            ImportError::Other(e) => line(&PushOutcome::ImportFailed(e)).unwrap(),
+            other => panic!("{other:?}"),
+        });
+        assert_eq!(
+            lines,
+            ["not sent: HTTP 500", "not sent: the server did not answer"]
+        );
+        assert_eq!(why(status(401)), ImportError::Unauthorized);
+        assert_eq!(why(status(404)), ImportError::Unsupported);
+    }
 }

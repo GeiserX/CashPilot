@@ -482,6 +482,7 @@ To opt in on an existing install, add `CASHPILOT_EARNER_SECRETS=file` to `.env` 
 - Desktop 2.3.0 has no release check, so it cannot learn that 4.0 exists, and the 4.0 server's **Fleet** page does not tell it yet. Get 4.0 from the releases page yourself.
 - Desktop 4.0 checks once a day whether a newer CashPilotClub release with Desktop downloads is out, and shows a note you can close. It never downloads or installs anything. **Settings** turns the check off.
 - Desktop still does not update itself. Download the new version and install it over the old one.
+- A computer that is joined to a server hands it the earnings from before the join. On the day of the upgrade, the history on the server can show slightly less gain than the Desktop did; the balance is right.
 - **Prometheus on CashPilotClub Desktop.** From version 4.0 on, `/metrics` needs the fleet API key. Desktop 2.x asked for no key, so a scrape that you set up there stops until it has one. If you never turned on `metricsEnabled`, nothing changes for you. It still answers only to programs on the same computer. Put this into the scrape job, with the key from the **Fleet** page and your own fleet port if you changed it:
 
   ```yaml

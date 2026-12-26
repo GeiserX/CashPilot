@@ -1,0 +1,293 @@
+//! What the server shows after a Desktop app handed over the earnings from before it joined:
+//! no day counts twice and none gets lost. Everything goes through the real routes.
+
+mod server;
+
+use cashpilot_desktop_app::BoxFuture;
+use cashpilot_desktop_earnings::history::{
+    AccountImporter, ImportError, ImportPayload, ImportResponse, PairingGate, PushOutcome,
+    PushRequest,
+};
+use cashpilot_desktop_earnings::store::{self, StoredEarnings};
+use cashpilot_desktop_earnings::testing::{Harness, started};
+use chrono::{Days, Utc};
+use rusqlite::params;
+use serde_json::{Value, json};
+use server::{Server, secret};
+use tempfile::TempDir;
+
+const SLUG: &str = "honeygain";
+const ACCOUNT: &str = "4f0a5a4e-6a52-4d0b-9c1d-2b7c0a9d1e55";
+
+/// The UTC day `back` days before today.
+fn day(back: u64) -> String {
+    (Utc::now().date_naive() - Days::new(back)).to_string()
+}
+
+/// The same day as the dashboard writes it.
+fn label(back: u64) -> String {
+    let day = Utc::now().date_naive() - Days::new(back);
+    day.format("%b %d").to_string()
+}
+
+/// A reading as the Desktop app sends it. One from before accounts were kept names none.
+fn reading(back: u64, balance: f64, account: &str) -> Value {
+    let mut row = json!({"slug": SLUG, "balance": balance, "date": day(back), "currency": "USD", "fx_rate_usd": 1.0});
+    if !account.is_empty() {
+        row["account_id"] = json!(account);
+    }
+    row
+}
+
+async fn import(env: &Server, key: &str, client: &str, rows: &[Value]) {
+    let sent = json!({"client_id": client, "readings": rows});
+    let answer = env.post("/api/workers/earnings-import", key, sent).await;
+    assert_eq!(answer["imported"], rows.len(), "{answer}");
+}
+
+/// What the dashboard shows: the total, and the earnings of each day that has any.
+#[derive(Debug, PartialEq)]
+struct Shown {
+    total: f64,
+    days: Vec<(String, f64)>,
+    rows: i64,
+}
+
+fn cents(v: f64) -> f64 {
+    (v * 100.0).round() / 100.0
+}
+
+async fn shown(env: &Server) -> Shown {
+    let total = env.get("/api/earnings/summary").await;
+    let daily = env.get("/api/earnings/daily?days=30").await;
+    let days = daily
+        .as_array()
+        .unwrap_or_else(|| panic!("no list of days: {daily}"))
+        .iter()
+        .map(|d| {
+            (
+                d["date"].as_str().unwrap().to_owned(),
+                cents(d["amount"].as_f64().unwrap()),
+            )
+        })
+        .filter(|(_, amount)| *amount != 0.0)
+        .collect();
+    Shown {
+        total: cents(
+            total["total"]
+                .as_f64()
+                .unwrap_or_else(|| panic!("no total: {total}")),
+        ),
+        days,
+        rows: env.store.with_connection(|c| {
+            c.query_row("SELECT count(*) FROM earnings", [], |r| r.get(0))
+                .unwrap()
+        }),
+    }
+}
+
+/// A server that this computer joined under `id`, and the key it got.
+fn joined(id: &str) -> (Server, String) {
+    let env = Server::started(None, &[]);
+    let key = secret("worker");
+    let sealed = env.store.fernet().encrypt_value(&key).unwrap();
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO workers
+             (client_id, name, url, status, containers, system_info, api_key_enc, key_confirmed)
+             VALUES (?1, ?1, '', 'online', '[]', ?2, ?3, 1)",
+            params![id, r#"{"os": "macos", "device_type": "desktop"}"#, sealed],
+        )
+        .unwrap();
+    });
+    (env, key)
+}
+
+/// The day of the upgrade has a last reading without an account and one with it, and both go to
+/// the server. For the server these are two services with a first balance each, so what came in
+/// between the two readings is missing from that day: 3.0 instead of 3.5. The balance is right
+/// and nothing counts twice. Once the server joins the two, both sides here are the same.
+#[tokio::test]
+async fn the_day_of_the_upgrade_counts_once_and_can_show_less() {
+    let before = [(5, 10.0), (4, 12.0), (3, 15.0)];
+    let after = [(3, 15.5), (2, 17.0), (1, 20.0)];
+    let (env, key) = joined("desk");
+    let old: Vec<Value> = before.iter().map(|&(d, b)| reading(d, b, "")).collect();
+    let new: Vec<Value> = after.iter().map(|&(d, b)| reading(d, b, ACCOUNT)).collect();
+    import(&env, &key, "desk", &old).await;
+    import(&env, &key, "desk", &new).await;
+    let both = shown(&env).await;
+
+    // The same earnings on a computer that always knew the account.
+    let (one, key) = joined("desk");
+    let all: Vec<Value> = [(5, 10.0), (4, 12.0), (3, 15.5), (2, 17.0), (1, 20.0)]
+        .iter()
+        .map(|&(d, b)| reading(d, b, ACCOUNT))
+        .collect();
+    import(&one, &key, "desk", &all).await;
+    let once = shown(&one).await;
+    assert_eq!((both.total, once.total), (20.0, 20.0));
+    let days =
+        |upgrade: f64| [(4, 2.0), (3, upgrade), (2, 1.5), (1, 3.0)].map(|(d, a)| (label(d), a));
+    assert_eq!(once.days, days(3.5));
+    assert_eq!(both.days, days(3.0));
+}
+
+/// The server moves the earnings with the client ID, and the app then sends them again under
+/// the new one. The last day before the move is sent under both.
+#[tokio::test]
+async fn a_new_client_id_neither_doubles_nor_loses_a_day() {
+    let new_id = "0123456789abcdef0123456789abcdef";
+    let rows = |b: f64| {
+        [
+            reading(3, 10.0, ""),
+            reading(3, 10.0, ACCOUNT),
+            reading(2, 14.0, ACCOUNT),
+            reading(1, 17.0, ACCOUNT),
+            reading(0, b, ACCOUNT),
+        ]
+    };
+    let (env, key) = joined("Desk of the user");
+    import(&env, &key, "Desk of the user", &rows(18.0)).await;
+    let beat = json!({
+        "name": "Desk of the user", "client_id": "Desk of the user", "new_client_id": new_id,
+        "containers": [], "system_info": {"os": "macos", "device_type": "desktop"},
+    });
+    let answer = env.post("/api/workers/heartbeat", &key, beat).await;
+    assert_eq!(answer["client_id"], new_id, "{answer}");
+    let moved = shown(&env).await;
+    // The day of the move has a newer balance when it goes out again.
+    import(&env, &key, new_id, &rows(19.0)).await;
+    let again = shown(&env).await;
+
+    let (one, key) = joined(new_id);
+    import(&one, &key, new_id, &rows(18.0)).await;
+    assert_eq!(moved, shown(&one).await);
+    import(&one, &key, new_id, &rows(19.0)).await;
+    let once = shown(&one).await;
+    assert_eq!(again, once);
+    assert_eq!(once.rows, 5);
+}
+
+struct Route<'t>(&'t Server, &'t str);
+
+impl AccountImporter for Route<'_> {
+    fn import<'a>(
+        &'a self,
+        _server_url: &'a str,
+        _token: &'a str,
+        payload: &'a ImportPayload,
+    ) -> BoxFuture<'a, Result<ImportResponse, ImportError>> {
+        Box::pin(async move {
+            let sent = serde_json::to_value(payload).unwrap();
+            let path = "/api/workers/earnings-import";
+            let answer = self.0.post(path, self.1, sent).await;
+            Ok(serde_json::from_value(answer).unwrap())
+        })
+    }
+}
+
+impl PairingGate for Route<'_> {
+    fn still_current(&self, _revision: &str) -> bool {
+        true
+    }
+
+    fn refused(&self, _revision: &str, _server_url: &str) {}
+}
+
+/// A reading of the app on the day `back` days before today.
+fn record(h: &Harness, back: u64, balance: f64, handle: &str) {
+    let write = |s: &mut cashpilot_store_desktop::Store, key: &_| {
+        s.write(|tx| {
+            let account_id = match handle {
+                "" => String::new(),
+                _ => store::account_id(tx, key, SLUG, handle)?,
+            };
+            let mut row = StoredEarnings {
+                account_id,
+                platform: SLUG.into(),
+                balance,
+                currency: "USD".into(),
+                created_at: format!("{} 11:00:00", day(back)),
+                ..Default::default()
+            };
+            store::insert_earnings(tx, &mut row)?;
+            Ok(())
+        })
+        .unwrap();
+    };
+    h.desktop.with_store_and_key_mut(write).unwrap();
+}
+
+/// What the app does after a heartbeat that the server confirmed.
+async fn hand_over(h: &Harness, dir: &TempDir, env: &Server, key: &str) -> Vec<PushOutcome> {
+    let route = Route(env, key);
+    let request = PushRequest {
+        data_dir: dir.path(),
+        server_url: "http://server.test",
+        client_id: "desk",
+        worker_key: "",
+        revision: "",
+    };
+    h.earnings
+        .push_history(&route, &route, &request, true)
+        .await
+}
+
+/// A join, a leave, some days alone, and a join to the same server: it shows the same as when
+/// everything had come at once, with the days in between.
+#[tokio::test]
+async fn a_second_join_to_the_same_server_changes_no_day_and_brings_the_new_ones() {
+    let dir = TempDir::new().unwrap();
+    let h = started(dir.path(), vec![], Utc::now().timestamp_millis(), &[], &[]);
+    let account = "a@example.com";
+    for (back, balance, handle) in [(6, 10.0, ""), (5, 12.0, ""), (4, 15.0, account)] {
+        record(&h, back, balance, handle);
+    }
+    let (env, key) = joined("desk");
+    let done = hand_over(&h, &dir, &env, &key).await;
+    assert!(
+        matches!(
+            done[..],
+            [
+                PushOutcome::HandedOver {
+                    sent: 2,
+                    skipped: 0
+                },
+                PushOutcome::Confirmed { skipped: 0, .. }
+            ]
+        ),
+        "{done:?}"
+    );
+    let first = shown(&env).await;
+    assert_eq!((first.total, first.rows), (15.0, 3));
+
+    record(&h, 3, 17.0, account);
+    record(&h, 2, 20.0, account);
+    // What a join does to the note.
+    let config = dir.path().join("config.json");
+    let mut now: Value = serde_json::from_slice(&std::fs::read(&config).unwrap()).unwrap();
+    assert_eq!(now["upstreamHistoryPushedTo"], "http://server.test");
+    now["upstreamHistoryPushedTo"] = json!("");
+    std::fs::write(&config, now.to_string()).unwrap();
+    hand_over(&h, &dir, &env, &key).await;
+    let again = shown(&env).await;
+    assert_eq!((again.total, again.rows), (20.0, 5));
+    assert!(again.days.contains(&(label(3), 2.0)), "{again:?}");
+    assert!(again.days.contains(&(label(2), 3.0)), "{again:?}");
+
+    // Another server gets everything at once.
+    let (fresh, key) = joined("desk");
+    std::fs::write(&config, now.to_string()).unwrap();
+    h.desktop
+        .with_store_mut(|s| {
+            s.write(|tx| {
+                tx.execute("DELETE FROM main.earnings_imports", [])?;
+                Ok(())
+            })
+            .unwrap();
+        })
+        .unwrap();
+    hand_over(&h, &dir, &fresh, &key).await;
+    assert_eq!(shown(&fresh).await, again);
+}

@@ -245,24 +245,29 @@ impl Alone {
     }
 }
 
-/// Which server got the earnings from before the join is for the part that sends them. Until it
-/// is here, a join and a leave leave the note as it is, so that part still sends everything.
+/// The settings note which server got the earnings from before the join. A join clears it, so
+/// that the days since then go out too. A leave does not, and neither does a join that failed.
 #[tokio::test]
-async fn a_join_and_a_leave_keep_the_note_about_the_history() {
+async fn a_join_clears_the_note_about_the_history_and_a_leave_keeps_it() {
     let on = alone();
-    let note = json!({ "upstreamHistoryPushedTo": "http://192.168.1.99:8080" });
-    set_config(on.dir.path(), note.clone());
-    assert!(on.join().await.unwrap().ok);
-    let kept = |step: &str| {
-        let now = config(on.dir.path());
-        assert_eq!(
-            now["upstreamHistoryPushedTo"], note["upstreamHistoryPushedTo"],
-            "{step}"
-        );
+    let note = |server: &str| json!({ "upstreamHistoryPushedTo": server });
+    let noted = || config(on.dir.path())["upstreamHistoryPushedTo"].clone();
+    set_config(on.dir.path(), note(SERVER));
+    let key = || PairingCredential {
+        revision: String::new(),
+        worker: "wk".to_owned(),
+        enrolment: "enr".to_owned(),
     };
-    kept("join");
+    let store = PairingStore::new(on.dir.path(), &on.keychain);
+    store.set_fail_pairing_writes(Some("disk full".to_owned()));
+    store.publish_pairing("", SERVER, false, key()).unwrap_err();
+    assert_eq!(noted(), SERVER, "a join that failed");
+    store.set_fail_pairing_writes(None);
+    assert!(on.join().await.unwrap().ok);
+    assert_eq!(noted().as_str().unwrap_or_default(), "", "join");
+    set_config(on.dir.path(), note(SERVER));
     on.leave().await.unwrap();
-    kept("leave");
+    assert_eq!(noted(), SERVER, "leave");
 }
 
 /// Go mode.go:256-268. A server address without a revision comes from 1.x, which had no server

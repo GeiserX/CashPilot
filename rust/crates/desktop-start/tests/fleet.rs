@@ -8,7 +8,8 @@ use cashpilot_desktop_earnings::RecordingEarningsEvents;
 use cashpilot_desktop_fleet::miners::{MinerProbe, MinerSnapshot, MinerTarget};
 use cashpilot_desktop_fleet::{
     FakeUpstreamTransport, HeartbeatPayload, HeartbeatResponse, RemoteDeployAnswer,
-    RemoteDeployState, WorkerClientError, WorkerCommandTransport, WorkerDeployRequest,
+    RemoteDeployState, TransportError, UpstreamTransport, WorkerClientError,
+    WorkerCommandTransport, WorkerDeployRequest,
 };
 use cashpilot_desktop_services::DesktopCatalogProvider;
 use cashpilot_desktop_services::catalog_view::shipped;
@@ -490,7 +491,7 @@ async fn the_fence_blocks_the_addresses_that_the_server_names() {
 }
 
 /// A leave: the balances are read here again, at once, and the note about the history that was
-/// sent to the server survives.
+/// sent to the server survives. Only a join clears it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn after_a_leave_the_balances_are_read_here_again() {
     let dir = tempfile::tempdir().unwrap();
@@ -512,7 +513,10 @@ async fn after_a_leave_the_balances_are_read_here_again() {
     until("the first balance", || asked.load(Ordering::SeqCst) > 0).await;
     app.join().await;
     app.save("collectIntervalMinutes", "17").await;
-    assert_eq!(config(dir.path())[pushed], SERVER);
+    // This server is too old to take the history, so there is no new note.
+    let noted = config(dir.path())[pushed].clone();
+    assert_eq!(noted.as_str().unwrap_or_default(), "");
+    saved_elsewhere(dir.path(), pushed, json!(SERVER));
     tokio::time::sleep(Duration::from_millis(300)).await;
     let before = asked.load(Ordering::SeqCst);
     let left = app.desktop.fleet.switch_to_lead().await.unwrap();
@@ -530,6 +534,109 @@ async fn after_a_leave_the_balances_are_read_here_again() {
     app.save("collectIntervalMinutes", "18").await;
     assert_eq!(sent(&server).len(), sent_before, "it still reports");
     app.close().await;
+}
+
+/// A server that takes the history, or answers with an error status. It keeps the key and the
+/// rows of each request.
+#[derive(Default)]
+struct Hub {
+    beats: FakeUpstreamTransport,
+    status: AtomicUsize,
+    history: Mutex<Vec<(String, Value)>>,
+}
+
+impl UpstreamTransport for Hub {
+    fn send_heartbeat<'a>(
+        &'a self,
+        server: &'a str,
+        token: &'a str,
+        payload: &'a HeartbeatPayload,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<HeartbeatResponse, TransportError>> {
+        self.beats.send_heartbeat(server, token, payload, cancel)
+    }
+
+    fn send_history<'a>(
+        &'a self,
+        server: &'a str,
+        token: &'a str,
+        payload: &'a Value,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<Value, TransportError>> {
+        assert_eq!(server, SERVER);
+        let got = (token.to_owned(), payload.clone());
+        self.history.lock().unwrap().push(got);
+        let code = self.status.load(Ordering::SeqCst) as u16;
+        let taken = payload["readings"].as_array().unwrap().len();
+        Box::pin(async move {
+            match code {
+                0 => Ok(json!({"status": "ok", "imported": taken})),
+                _ => Err(TransportError::Status {
+                    code,
+                    body: token.to_owned(),
+                    is_json: false,
+                }),
+            }
+        })
+    }
+}
+
+/// The started app after a join: a request that the server refuses leaves the join as it is, and
+/// the next heartbeat hands over the rows from before it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_joined_app_hands_over_what_it_recorded_before() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    let hub = Arc::new(Hub::default());
+    hub.status.store(401, Ordering::SeqCst);
+    let own = ["made", "own", "here"].join("-");
+    answers(&hub.beats, &json!({ "worker_key": own }));
+    let app = open(&docker, dir.path(), |parts| {
+        parts.fleet.upstream = Arc::clone(&hub) as _;
+    });
+    app.in_order().await;
+    let row = "INSERT INTO earnings (platform, balance, currency, created_at) \
+               VALUES ('honeygain', 4.0, 'USD', datetime('now', '-2 days'))";
+    db(dir.path()).execute(row, []).unwrap();
+    app.join().await;
+    assert!(hub.history.lock().unwrap().is_empty(), "not confirmed yet");
+    // From now on the server knows the key.
+    answers(&hub.beats, &json!({"worker_key": ""}));
+    let asked = || hub.history.lock().unwrap().len();
+    app.save("collectIntervalMinutes", "17").await;
+    until("the first request", || asked() == 1).await;
+    let noted = || {
+        let noted = config(dir.path())["upstreamHistoryPushedTo"].clone();
+        noted.as_str().unwrap_or_default().to_owned()
+    };
+    hub.status.store(0, Ordering::SeqCst);
+    app.save("collectIntervalMinutes", "18").await;
+    until("the note", || noted() == SERVER).await;
+    let pairing = app.shown().await.pairing.unwrap();
+    assert_eq!(pairing["errorCode"], "", "{pairing}");
+    assert_ne!(pairing["suspended"], true, "{pairing}");
+    app.save("collectIntervalMinutes", "19").await;
+    let beats = hub.beats.sent_payloads().len();
+    until("another heartbeat", || {
+        hub.beats.sent_payloads().len() > beats
+    })
+    .await;
+    app.close().await;
+
+    let sent = hub.history.lock().unwrap().clone();
+    assert_eq!(sent.len(), 2, "it went out again");
+    let beats = hub.beats.sent_payloads();
+    let id = &beats.last().unwrap().1.client_id;
+    for (key, what) in &sent {
+        assert!(*key == own, "not with the own key");
+        assert_eq!(what["client_id"], **id);
+        assert_eq!(what["readings"][0]["slug"], "honeygain");
+        assert_eq!(what["readings"][0]["balance"], 4.0);
+    }
+    let kept = "SELECT count(*) FROM earnings WHERE platform = 'honeygain'";
+    let kept: i64 = db(dir.path()).query_row(kept, [], |r| r.get(0)).unwrap();
+    assert_eq!(kept, 1);
+    assert!(!app.events.said().contains(&own));
 }
 
 /// A provider that refuses everything and says the whole request back.
