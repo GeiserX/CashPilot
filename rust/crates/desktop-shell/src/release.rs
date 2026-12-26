@@ -5,12 +5,17 @@
 //! newest release and, when it is newer than this build, shows a note the user can
 //! close. It never downloads or installs anything, and the request names nothing
 //! about the user: one unauthenticated GET with a fixed User-Agent and the Accept
-//! header, no version, no ID, no cookie and no query.
+//! header, no version, no ID and no cookie. The query is the same for everybody.
 //!
 //! One change from Go, from the lockstep 4.0 release (ledger L24): Desktop ships in
-//! CashPilot's own release, so the check reads `GeiserX/CashPilot/releases/latest`
-//! and accepts a release only when it carries a `CashPilot-Desktop-*` asset. A
-//! server-only release is not a Desktop release.
+//! CashPilot's own release, and some releases are for the server only. So the check
+//! reads the list of the newest releases and takes the highest version whose Desktop
+//! checksum file and archive for exactly this system and processor are completely
+//! uploaded. The checksum file goes up last. A system without an archive, such as
+//! Windows, asks for nothing and never gets a note.
+//!
+//! A list that was read is the truth: when no release in it qualifies, the stored one is
+//! forgotten. Any other answer changes nothing.
 //!
 //! The state lives in `config.json` under `updateCheck` (Go `config.UpdateCheck`),
 //! next to `updateCheckOff`, and every change to it is made under `config.json.lock`,
@@ -25,15 +30,33 @@ use cashpilot_desktop_runtime::config::{DesktopConfig, load_config, update_confi
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 
-/// GitHub's latest-release endpoint for CashPilot. It leaves out drafts and
-/// pre-releases (Go `LatestURL`, moved to the lockstep repository).
-pub const LATEST_URL: &str = "https://api.github.com/repos/GeiserX/CashPilot/releases/latest";
+/// The newest 30 releases of CashPilot (Go `LatestURL`, moved to the lockstep repository).
+pub const RELEASES_URL: &str =
+    "https://api.github.com/repos/GeiserX/CashPilot/releases?per_page=30";
 
 /// The only place a "what's new" link may point to (Go `ReleasesPrefix`).
 pub const RELEASES_PREFIX: &str = "https://github.com/GeiserX/CashPilot/releases/";
 
-/// A release is a Desktop release only when one of its assets starts with this.
-pub const DESKTOP_ASSET_PREFIX: &str = "CashPilot-Desktop-";
+/// The checksums of the Desktop files. It is uploaded last: without it, a release does
+/// not have all its Desktop files yet.
+pub const DESKTOP_CHECKSUMS: &str = "CashPilot-Desktop-SHA256SUMS";
+
+/// The download for a system and processor, named as in [`std::env::consts`]. `None`
+/// where a release has none: Windows, and everything that is not listed here.
+pub fn archive_for(os: &str, arch: &str) -> Option<&'static str> {
+    match (os, arch) {
+        ("macos", "aarch64") => Some("CashPilot-Desktop-darwin-arm64.zip"),
+        ("macos", "x86_64") => Some("CashPilot-Desktop-darwin-amd64.zip"),
+        ("linux", "aarch64") => Some("CashPilot-Desktop-linux-arm64.tar.gz"),
+        ("linux", "x86_64") => Some("CashPilot-Desktop-linux-amd64.tar.gz"),
+        _ => None,
+    }
+}
+
+/// [`archive_for`] this build.
+pub fn own_archive() -> Option<&'static str> {
+    archive_for(std::env::consts::OS, std::env::consts::ARCH)
+}
 
 /// The whole User-Agent the request sends. It carries no version (Go `UserAgent`).
 pub const USER_AGENT: &str = "CashPilotClub-Desktop";
@@ -50,17 +73,21 @@ pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// The event the window gets when the newest release changed (Go `release:changed`).
 pub const EVENT_RELEASE_CHANGED: &str = "release:changed";
 
-/// How much of the answer is read (Go `maxBody`).
-const MAX_BODY: usize = 1 << 20;
+/// An answer of this size or more counts as not readable (Go `maxBody`). The list had
+/// 173,204 bytes on 2026-12-26. GitHub limits the notes of a release to 125,000
+/// characters, so 30 of the longest ones fit too.
+pub const MAX_BODY: usize = 8 << 20;
 
 const STATE_KEY: &str = "updateCheck";
 const OFF_KEY: &str = "updateCheckOff";
 
-/// The newest published Desktop release: its tag and the page that says what changed.
+/// The newest published Desktop release: its tag, the page that says what changed, and
+/// the archive that was seen complete on it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Release {
     pub tag: String,
     pub url: String,
+    pub archive: String,
 }
 
 /// What the release check last saw (Go `config.UpdateCheck`, same JSON names).
@@ -75,6 +102,10 @@ pub struct UpdateCheck {
     pub latest: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub url: String,
+    /// The archive that was complete on that release. The note shows only in a build
+    /// that uses this one. A state without it (an older check) shows nothing.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub archive: String,
     /// The tag whose note the user closed. A newer tag shows again.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub dismissed: String,
@@ -165,57 +196,56 @@ pub fn page_url(tag: &str, html_url: &str) -> String {
 
 #[derive(Deserialize)]
 struct RawAsset {
-    #[serde(default)]
     name: String,
+    /// `uploaded` when GitHub has the whole file, `starter` before that.
+    state: String,
+    size: u64,
 }
 
+/// A field that is missing makes the whole answer unreadable. It must not look like a
+/// release without files.
 #[derive(Deserialize)]
 struct RawRelease {
-    #[serde(default)]
     tag_name: String,
-    #[serde(default)]
     html_url: String,
-    #[serde(default)]
     draft: bool,
-    #[serde(default)]
     prerelease: bool,
-    #[serde(default)]
     assets: Vec<RawAsset>,
 }
 
-/// Read GitHub's answer. It refuses a draft, a pre-release, any tag that is not a
-/// plain `vX.Y.Z` and a release without a Desktop asset. A release page outside
+impl RawRelease {
+    /// The version, when this is a published plain `vX.Y.Z` with a complete `archive` and
+    /// complete Desktop checksums.
+    fn offers(&self, archive: &str) -> Option<[u32; 3]> {
+        if self.draft || self.prerelease {
+            return None;
+        }
+        let complete = |name: &str| {
+            let done = |a: &RawAsset| a.name == name && a.state == "uploaded" && a.size > 0;
+            self.assets.iter().any(done)
+        };
+        if !complete(archive) || !complete(DESKTOP_CHECKSUMS) {
+            return None;
+        }
+        tag_parts(&self.tag_name)
+    }
+}
+
+/// Read GitHub's list. The answer is the highest version that a computer with `archive`
+/// can install, or `None` when no release in the list qualifies. A release page outside
 /// CashPilot's releases is replaced by the tag's own page (Go `Parse`).
-pub fn parse(body: &[u8]) -> Result<Release, String> {
-    let raw: RawRelease =
+pub fn parse(body: &[u8], archive: &str) -> Result<Option<Release>, String> {
+    let list: Vec<RawRelease> =
         serde_json::from_slice(body).map_err(|e| format!("releasecheck: read answer: {e}"))?;
-    if raw.draft || raw.prerelease {
-        return Err(format!(
-            "releasecheck: {:?} is not a published release",
-            raw.tag_name
-        ));
-    }
-    if tag_parts(&raw.tag_name).is_none() {
-        return Err(format!(
-            "releasecheck: {:?} is not a release tag",
-            raw.tag_name
-        ));
-    }
-    if !raw
-        .assets
+    let offered = list
         .iter()
-        .any(|a| a.name.starts_with(DESKTOP_ASSET_PREFIX))
-    {
-        return Err(format!(
-            "releasecheck: {:?} has no {DESKTOP_ASSET_PREFIX}* download",
-            raw.tag_name
-        ));
-    }
-    let url = page_url(&raw.tag_name, &raw.html_url);
-    Ok(Release {
-        tag: raw.tag_name,
-        url,
-    })
+        .filter_map(|raw| Some((raw.offers(archive)?, raw)));
+    let highest = offered.max_by_key(|(version, _)| *version);
+    Ok(highest.map(|(_, raw)| Release {
+        tag: raw.tag_name.clone(),
+        url: page_url(&raw.tag_name, &raw.html_url),
+        archive: archive.to_owned(),
+    }))
 }
 
 /// An HTTP client with TLS from rustls on `ring` and the platform's roots, the way
@@ -233,8 +263,13 @@ pub fn http_client() -> Result<reqwest::Client, String> {
         .map_err(|e| format!("releasecheck: {e}"))
 }
 
-/// Ask `url` for the latest release. Any answer other than 200 is an error (Go `Fetch`).
-pub async fn fetch(client: &reqwest::Client, url: &str) -> Result<Release, String> {
+/// Ask `url` for the list and [`parse`] it. Any answer other than 200 is an error, and so
+/// is a list that is cut off or too long (Go `Fetch`).
+pub async fn fetch(
+    client: &reqwest::Client,
+    url: &str,
+    archive: &str,
+) -> Result<Option<Release>, String> {
     let mut resp = client
         .get(url)
         .header(reqwest::header::USER_AGENT, USER_AGENT)
@@ -254,21 +289,24 @@ pub async fn fetch(client: &reqwest::Client, url: &str) -> Result<Release, Strin
         .await
         .map_err(|e| format!("releasecheck: {e}"))?
     {
-        let room = MAX_BODY - body.len();
-        body.extend_from_slice(&chunk[..chunk.len().min(room)]);
-        if body.len() >= MAX_BODY {
-            break;
+        if body.len() + chunk.len() >= MAX_BODY {
+            return Err("releasecheck: the answer is too long".to_owned());
         }
+        body.extend_from_slice(&chunk);
     }
-    parse(&body)
+    parse(&body, archive)
 }
+
+/// What a check found: the release to offer, `None` when there is none, or an error when
+/// nothing is known.
+pub type Fetched<'a> = Pin<Box<dyn Future<Output = Result<Option<Release>, String>> + Send + 'a>>;
 
 /// Where the release comes from. Tests swap it; the window uses [`GithubFetcher`].
 pub trait ReleaseFetcher: Send + Sync {
-    fn fetch(&self) -> Pin<Box<dyn Future<Output = Result<Release, String>> + Send + '_>>;
+    fn fetch<'a>(&'a self, archive: &'a str) -> Fetched<'a>;
 }
 
-/// The live fetcher: [`fetch`] against [`LATEST_URL`] (or another URL).
+/// The live fetcher: [`fetch`] against [`RELEASES_URL`] (or another URL).
 pub struct GithubFetcher {
     client: reqwest::Client,
     url: String,
@@ -284,8 +322,8 @@ impl GithubFetcher {
 }
 
 impl ReleaseFetcher for GithubFetcher {
-    fn fetch(&self) -> Pin<Box<dyn Future<Output = Result<Release, String>> + Send + '_>> {
-        Box::pin(fetch(&self.client, &self.url))
+    fn fetch<'a>(&'a self, archive: &'a str) -> Fetched<'a> {
+        Box::pin(fetch(&self.client, &self.url, archive))
     }
 }
 
@@ -350,14 +388,20 @@ async fn update_config_cancellable(
 }
 
 /// The note to show, or `None`: the check is off, this build does not know its
-/// version, the newest release is not newer, or the user closed the note for that
-/// release (Go `releaseNotice`).
-pub fn release_notice(cfg: &DesktopConfig, current_version: &str) -> Option<ReleaseNotice> {
+/// version, the newest release is not newer, the user closed the note for that release
+/// (Go `releaseNotice`), or the release was not seen complete with `archive`, the
+/// download of this build. The last one covers a stored state from an older check and a
+/// data folder that comes from another computer.
+pub fn release_notice(
+    cfg: &DesktopConfig,
+    current_version: &str,
+    archive: Option<&str>,
+) -> Option<ReleaseNotice> {
     if check_off(cfg) {
         return None;
     }
     let state = read_state(cfg).ok()?;
-    if state.latest.is_empty() {
+    if state.latest.is_empty() || archive != Some(state.archive.as_str()) {
         return None;
     }
     if !newer(&state.latest, current_version) || state.dismissed == state.latest {
@@ -369,10 +413,10 @@ pub fn release_notice(cfg: &DesktopConfig, current_version: &str) -> Option<Rele
     })
 }
 
-/// [`release_notice`] for the `config.json` in `app_dir`.
+/// [`release_notice`] of this build for the `config.json` in `app_dir`.
 pub fn release_notice_at(app_dir: &Path, current_version: &str) -> Option<ReleaseNotice> {
     let (cfg, _) = load_config(app_dir).ok()?;
-    release_notice(&cfg, current_version)
+    release_notice(&cfg, current_version, own_archive())
 }
 
 /// Close the note for `version` (`"4.1.0"` or `"v4.1.0"`). It stays closed until a
@@ -406,7 +450,8 @@ pub fn dismiss_release_notice(app_dir: &Path, version: &str) -> Result<(), Strin
 
 struct Pending {
     claimed_at: String,
-    release: Release,
+    /// `None`: no release qualifies, so the stored one is forgotten.
+    release: Option<Release>,
     /// A write that may have stored this release failed: announce it once a write
     /// succeeds, even when the stored release already matches by then.
     announce: bool,
@@ -415,13 +460,17 @@ struct Pending {
 /// The window's release check (Go `App.runReleaseCheck` and its mutex).
 pub struct ReleaseChecker {
     app_dir: PathBuf,
+    archive: Option<&'static str>,
     pending: tokio::sync::Mutex<Option<Pending>>,
 }
 
 impl ReleaseChecker {
-    pub fn new(app_dir: impl Into<PathBuf>) -> Self {
+    /// `archive` is the download of this computer: [`own_archive`]. Without one, no
+    /// check ever asks.
+    pub fn new(app_dir: impl Into<PathBuf>, archive: Option<&'static str>) -> Self {
         Self {
             app_dir: app_dir.into(),
+            archive,
             pending: tokio::sync::Mutex::new(None),
         }
     }
@@ -436,6 +485,9 @@ impl ReleaseChecker {
         now: DateTime<Utc>,
         announce: &(dyn Fn() + Send + Sync),
     ) -> bool {
+        let Some(archive) = self.archive else {
+            return false;
+        };
         let mut pending = self.pending.lock().await;
         if pending.is_some() {
             self.save_result(&mut pending, announce).await;
@@ -464,7 +516,7 @@ impl ReleaseChecker {
         if res.is_err() || !claimed {
             return false;
         }
-        let Ok(release) = fetcher.fetch().await else {
+        let Ok(release) = fetcher.fetch(archive).await else {
             // Unknown: keep what was seen before and say nothing until tomorrow.
             return true;
         };
@@ -530,9 +582,14 @@ impl ReleaseChecker {
             if state.last_check != claimed_at {
                 return false;
             }
-            changed = state.latest != release.tag || state.url != release.url;
-            state.latest = release.tag.clone();
-            state.url = release.url.clone();
+            let (tag, url, archive) = match &release {
+                Some(r) => (r.tag.as_str(), r.url.as_str(), r.archive.as_str()),
+                None => ("", "", ""),
+            };
+            changed = state.latest != tag || state.url != url || state.archive != archive;
+            state.latest = tag.to_owned();
+            state.url = url.to_owned();
+            state.archive = archive.to_owned();
             write_state(cfg, &state).is_ok()
         })
         .await;
@@ -560,6 +617,7 @@ mod tests {
         let release = Release {
             tag: "v4.1.0".to_owned(),
             url: format!("{RELEASES_PREFIX}tag/v4.1.0"),
+            archive: "CashPilot-Desktop-linux-amd64.tar.gz".to_owned(),
         };
         // The failed write stored the release; only its folder sync failed.
         update_config(dir.path(), &wait_for_lock, |cfg, _| {
@@ -567,15 +625,16 @@ mod tests {
                 last_check: claimed_at.to_owned(),
                 latest: release.tag.clone(),
                 url: release.url.clone(),
+                archive: release.archive.clone(),
                 ..UpdateCheck::default()
             };
             write_state(cfg, &state).is_ok()
         })
         .unwrap();
-        let checker = ReleaseChecker::new(dir.path());
+        let checker = ReleaseChecker::new(dir.path(), own_archive());
         *checker.pending.lock().await = Some(Pending {
             claimed_at: claimed_at.to_owned(),
-            release,
+            release: Some(release),
             announce: true,
         });
         let calls = AtomicUsize::new(0);

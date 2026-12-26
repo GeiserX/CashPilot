@@ -116,7 +116,7 @@ pub fn after_startup(handle: &AppHandle, cli_data_dir: Option<&std::path::Path>)
         return;
     }
 
-    let fetcher = match release::GithubFetcher::new(release::LATEST_URL) {
+    let fetcher = match release::GithubFetcher::new(release::RELEASES_URL) {
         Ok(f) => f,
         Err(err) => {
             eprintln!("release check: {err}");
@@ -127,7 +127,7 @@ pub fn after_startup(handle: &AppHandle, cli_data_dir: Option<&std::path::Path>)
         .try_state::<DesktopAppState>()
         .map(|s| s.0.cancellation_token());
     let events = handle.clone();
-    let checker = Arc::new(release::ReleaseChecker::new(dir));
+    let checker = Arc::new(release::ReleaseChecker::new(dir, release::own_archive()));
     std::thread::spawn(move || {
         let announce = move || {
             let _ = events.emit_to("main", release::EVENT_RELEASE_CHANGED, ());
