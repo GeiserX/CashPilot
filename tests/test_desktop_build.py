@@ -149,6 +149,42 @@ def _step_problems(where: str, step: dict) -> list[str]:
     return found
 
 
+# What the Windows legs must run before their files are uploaded: the last lines of a step.
+WINDOWS_CHECKS = {
+    "the check of the portable file": [
+        "./packaging/desktop/windows/check.ps1 -Candidate $exe -ExpectedVersion $env:VERSION"
+        " -Arch ($env:NAME.Split('-')[1])",
+        "./packaging/desktop/windows/open.ps1 -Application $exe",
+    ],
+    "the check of the setup": [
+        "./packaging/desktop/windows/installer_check.ps1 -Installer $setup -Arch $arch -WrongInstaller $wrong",
+    ],
+}
+
+
+def _windows_problems(steps: list[dict]) -> list[str]:
+    """What lets a Windows file through without its check. Unknown step keys are refused elsewhere."""
+    uploads = [n for n, step in enumerate(steps) if str(step.get("uses")).startswith("actions/upload-artifact@")]
+    found = [] if len(uploads) == 1 and "if" not in steps[uploads[0]] else ["native: not one upload for every leg"]
+    for what, commands in WINDOWS_CHECKS.items():
+        # As the last lines, without indentation, they are in no block that can skip them or hide a failure.
+        codes = [_code(step.get("run", ""), True).splitlines() for step in steps]
+        places = [n for n, code in enumerate(codes) if code[-len(commands) :] == commands]
+        if len(places) != 1:
+            found.append(f"native: {what} is missing")
+            continue
+        step, code = steps[places[0]], codes[places[0]]
+        if step.get("if") != "runner.os == 'Windows'":
+            found.append(f"native: {what} has the condition {step.get('if')}")
+        if step.get("shell") != "pwsh" or code[0] != "$ErrorActionPreference = 'Stop'":
+            found.append(f"native: {what} does not stop at an error")
+        if re.search(r"\b(exit|return|trap)\b|ErrorAction", "\n".join(code[1:]), re.I):
+            found.append(f"native: {what} can end early")
+        if any(upload < places[0] for upload in uploads):
+            found.append(f"native: {what} comes after the upload")
+    return found
+
+
 def problems(text: str) -> list[str]:
     """Everything in a workflow text that desktop-build.yml may not do."""
     found = [f"gate word {word}" for word in GATE_WORDS if word in text]
@@ -191,6 +227,7 @@ def problems(text: str) -> list[str]:
             found.append(f"{name}: container {sorted(images - IMAGES)}")
         for number, step in enumerate(job.get("steps", []), 1):
             found += _step_problems(f"{name}, step {number}", step)
+    found += _windows_problems(flow["jobs"]["native"]["steps"])
     # Counted over the whole text, so a mention in `env:` or behind a quote is seen too.
     runs = [_code(step.get("run", ""), False) for job in flow["jobs"].values() for step in job.get("steps", [])]
     calls = sum(len(re.findall(RELEASE_ASSETS_CALL, run)) for run in runs)
@@ -349,6 +386,75 @@ def test_every_rule_refuses_its_changed_copy(change):
     found = problems(text.replace(old, new, 1))
     print(f"{change}: {found}")
     assert any(expected in problem for problem in found), found
+
+
+WINDOWS_IF = "        if: runner.os == 'Windows'\n"
+STOP = "          $ErrorActionPreference = 'Stop'\n"
+WINDOWS_CHANGES = {
+    "the step is removed": (lambda step, last: "", "is missing"),
+    "the command is removed": (lambda step, last: step.replace(last, ""), "is missing"),
+    "the command is a comment": (lambda step, last: step.replace(last, f"          # {last.strip()}\n"), "is missing"),
+    "the command never runs": (
+        lambda step, last: step.replace(last, f"          if ($false) {{\n{last}          }}\n"),
+        "is missing",
+    ),
+    "its failure is caught": (
+        lambda step, last: step.replace(last, f"          try {{ {last.strip()} }} catch {{ }}\n"),
+        "is missing",
+    ),
+    "another condition": (
+        lambda step, last: step.replace(WINDOWS_IF, WINDOWS_IF.replace("Windows", "Linux")),
+        "has the condition runner.os == 'Linux'",
+    ),
+    "no condition": (lambda step, last: step.replace(WINDOWS_IF, ""), "has the condition None"),
+    "a condition that is never true": (
+        lambda step, last: step.replace(WINDOWS_IF, "        if: false\n"),
+        "has the condition False",
+    ),
+    "a failure that does not count": (
+        lambda step, last: step.replace(WINDOWS_IF, f"{WINDOWS_IF}        continue-on-error: true\n"),
+        "step key continue-on-error",
+    ),
+    "errors do not stop it": (lambda step, last: step.replace(STOP, ""), "does not stop at an error"),
+    "another shell": (lambda step, last: step.replace("shell: pwsh", "shell: bash"), "does not stop at an error"),
+    "it ends before the command": (lambda step, last: step.replace(STOP, f"{STOP}          exit 0\n"), "can end early"),
+}
+
+
+def _windows_step(what: str) -> tuple[str, str, str]:
+    """The workflow, the text of the step that runs a check, and the last line of that step."""
+    text = WORKFLOW.read_text()
+    last = f"          {WINDOWS_CHECKS[what][-1]}\n"
+    assert text.count(last) == 1, f"{what} is not in the workflow"
+    end = text.index(last) + len(last)
+    return text, text[text.rindex("      - name: ", 0, end) : end], last
+
+
+@pytest.mark.parametrize("change", WINDOWS_CHANGES)
+@pytest.mark.parametrize("what", WINDOWS_CHECKS)
+def test_the_windows_files_cannot_be_uploaded_without_their_checks(what, change):
+    text, step, last = _windows_step(what)
+    edit, expected = WINDOWS_CHANGES[change]
+    assert edit(step, last) != step, f"the change for {change!r} no longer applies"
+    found = problems(text.replace(step, edit(step, last)))
+    assert any(expected in problem for problem in found), found
+
+
+@pytest.mark.parametrize("what", WINDOWS_CHECKS)
+def test_the_windows_checks_come_before_the_upload(what):
+    text, step, _ = _windows_step(what)
+    rest = text.replace(step, "")
+    end = rest.index("\n\n", rest.index("          name: desktop-file-${{ matrix.name }}\n")) + 1
+    assert problems(rest[:end] + step + rest[end:]) == [f"native: {what} comes after the upload"]
+
+
+def test_the_upload_of_the_checked_files_is_the_only_one_in_every_leg():
+    text, step, _ = _windows_step("the check of the portable file")
+    upload = "      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9\n"
+    upload += "        with:\n          name: early\n          path: x\n          retention-days: 1\n"
+    found = problems(text.replace(step, upload + step))
+    assert "native: not one upload for every leg" in found
+    assert "native: the check of the portable file comes after the upload" in found
 
 
 def _set_version(tmp_path, version, cargo):

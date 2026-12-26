@@ -115,6 +115,8 @@ def template(tmp_path_factory):
     env = {**os.environ, "GITHUB_REPOSITORY": "o/r"}
     pack = ["bash", ".github/scripts/desktop-publish.sh", "pack", str(base / "signed"), str(base / "files")]
     subprocess.run(pack, cwd=repo, env=env, check=True)
+    # The names stand in this file, so a name that the script forgets is seen here.
+    assert sorted(os.listdir(base / "files")) == sorted([*ARCHIVES, SUMS]), "the packed files"
     bundle = _bundle(base / "files", [*ARCHIVES, SUMS], "desktop-release.yml", commits["below the tag"])
     (base / "files" / PROVENANCE).write_text(bundle)
 
