@@ -11,6 +11,7 @@
 //! | B06 | `UnfinishedRestores` | `restore_binding.go` | [`restore::unfinished_restores`] |
 //! | B07 | `DiscardPartialRestore` | `restore_binding.go` | [`restore::discard_partial_restore`] |
 //! | B10 | `ExportIncomeCSV` | `income_export.go` | [`income::export_income_csv`] |
+//! | S25 | `ExportCompose` | `app.go` | [`compose::export_compose`] |
 //! | B14 | `cpbackup decrypt`, `keygen` | `cmd/cpbackup` | [`cpbackup::run`], `cpbackup` binary |
 //!
 //! The `.cpbackup` bundle itself (seal, open, header) is the shared `cashpilot-backup`
@@ -19,6 +20,7 @@
 
 #![deny(unsafe_code)]
 
+pub mod compose;
 pub mod cpbackup;
 pub mod host;
 pub mod importers;

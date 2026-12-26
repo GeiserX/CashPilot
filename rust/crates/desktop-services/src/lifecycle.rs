@@ -301,6 +301,9 @@ pub fn set_wallet_address(app: &DesktopApp, slug: &str, address: &str) -> Result
 
 /// Record an audit event in `runtime_events`.
 pub fn record_runtime_event(app: &DesktopApp, slug: &str, event: &str, detail: &str) {
+    if app.only_closing(detail) {
+        return;
+    }
     let detail = app.without_hidden(detail);
     let now = Utc::now().to_rfc3339();
     let saved = write(app, &format!("save {event} of {slug}"), |tx| {

@@ -160,6 +160,7 @@ fn local_permission_exposes_only_the_desktop_commands() {
     assert_eq!(
         commands,
         [
+            "accept_session_risk",
             "add_fleet_device",
             "apply_import",
             "background_helper_status",
@@ -169,11 +170,18 @@ fn local_permission_exposes_only_the_desktop_commands() {
             "complete_onboarding",
             "container_cli",
             "copy_secret",
+            "delete_custom_service",
+            "deploy_admin_step",
+            "deploy_service",
+            "deploy_service_leaving_route",
+            "deploy_service_wallet",
+            "deploy_service_with_admin_approval",
             "deploy_to_worker",
             "desktop_info",
             "dismiss_release_notice",
             "docker_desktop_engine_ready",
             "enable_isolation",
+            "export_compose",
             "export_income_csv",
             "get_app_state",
             "get_copy_logs",
@@ -188,11 +196,13 @@ fn local_permission_exposes_only_the_desktop_commands() {
             "host_check",
             "ignore_drift",
             "join_cash_pilot",
+            "list_custom_services",
             "list_payouts",
             "open_link",
             "open_my_server",
             "open_windows_update",
             "plan_service_removal",
+            "preflight_service",
             "preview_import",
             "record_payout",
             "refresh_deployments",
@@ -203,9 +213,12 @@ fn local_permission_exposes_only_the_desktop_commands() {
             "remove_service_report",
             "restart_now",
             "restart_to_firmware",
+            "reveal_wallet_seed",
+            "revoke_session_risk",
             "run_image_updates",
             "run_setup_step",
             "save_credentials",
+            "save_custom_service",
             "save_image_updates",
             "save_settings",
             "set_language",
@@ -221,6 +234,7 @@ fn local_permission_exposes_only_the_desktop_commands() {
             "take_setup_resume",
             "takeover_status",
             "test_service_credentials",
+            "wallet_words_written",
         ]
     );
 }
@@ -322,6 +336,33 @@ fn every_fleet_command_is_known_here() {
     ];
     let source = include_str!("../src/fleet.rs");
     assert_eq!(commands_of(source, "link: State<'_, Link>"), commands);
+}
+
+/// The same for `deploy.rs`. The two questions change nothing, and the export counts itself, as the
+/// one of the income does.
+#[test]
+fn every_deploy_command_is_known_here() {
+    let form = "slug: String, values: Values, image: Option<String>, instances: Option<u32>";
+    let commands = [
+        "preflight_service(slug: String) off_worker".to_owned(),
+        "deploy_admin_step(slug: String) off_worker".to_owned(),
+        format!("deploy_service({form}) change"),
+        format!("deploy_service_leaving_route({form}, proxy_id: i64) change"),
+        format!(
+            "deploy_service_with_admin_approval({form}, proxy_id: Option<i64>, approval: serde_json::Value) change"
+        ),
+        format!("deploy_service_wallet({form}, choice: WalletChoice) change"),
+        "reveal_wallet_seed(slug: String, typed_name: String) change".to_owned(),
+        "wallet_words_written(slug: String) off_worker".to_owned(),
+        "accept_session_risk(slug: String, text_version: String) change".to_owned(),
+        "revoke_session_risk(slug: String) change".to_owned(),
+        "list_custom_services() off_worker".to_owned(),
+        "save_custom_service(slug: String, definition: CustomDefinition) change".to_owned(),
+        "delete_custom_service(slug: String) change".to_owned(),
+        "export_compose(slugs: Vec<String>, arch: String) off_worker".to_owned(),
+    ];
+    let source = include_str!("../src/deploy.rs");
+    assert_eq!(commands_of(source, "local: State<'_, Local>"), commands);
 }
 
 /// The same for `services.rs`. What looks at a container only reads, a plan too.

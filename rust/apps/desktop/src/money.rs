@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use cashpilot_desktop_app::{DesktopApp, EarningsRecord};
-use cashpilot_desktop_backup::host::{Dialogs, OpenDialog, SaveDialog};
+use cashpilot_desktop_backup::host::{Dialogs, FileFilter, OpenDialog, SaveDialog};
 use cashpilot_desktop_backup::importers::{
     self, ImportApplyRequest, ImportPreview, ImportRequest, ImportResult,
 };
@@ -202,7 +202,7 @@ pub async fn export_income_csv(
 
 /// The dialogs of the system. Only Rust opens them: the page has no command for it, and it never
 /// names a path.
-struct Native(WebviewWindow, Arc<DesktopApp>);
+pub struct Native(pub WebviewWindow, pub Arc<DesktopApp>);
 
 impl Dialogs for Native {
     /// It waits for the user, so never on the UI thread, which has to draw the dialog.
@@ -229,6 +229,11 @@ fn until_closing(
     block_on(app.cancellation_token().run_until_cancelled(chosen)).flatten()
 }
 
+/// `*.yml;*.yaml` is two patterns.
+fn patterns(filter: &FileFilter) -> Vec<&str> {
+    filter.pattern.split(';').map(str::trim).collect()
+}
+
 #[cfg(not(target_os = "linux"))]
 mod dialog {
     use super::*;
@@ -243,8 +248,11 @@ mod dialog {
             .set_file_name(&asked.default_filename)
             .set_can_create_directories(asked.can_create_directories);
         for filter in &asked.filters {
-            let ending = filter.pattern.trim_start_matches("*.");
-            dialog = dialog.add_filter(&filter.display_name, &[ending]);
+            let mut endings = patterns(filter);
+            for ending in &mut endings {
+                *ending = ending.trim_start_matches("*.");
+            }
+            dialog = dialog.add_filter(&filter.display_name, &endings);
         }
         let (opened, mut open) = channel(1);
         window
@@ -262,7 +270,7 @@ mod dialog {
 mod dialog {
     use super::*;
     use gtk::prelude::*;
-    use gtk::{FileChooserAction, FileChooserNative, FileFilter, ResponseType, Window};
+    use gtk::{FileChooserAction, FileChooserNative, ResponseType, Window};
     use std::cell::Cell;
     use std::rc::Rc;
     use tauri::async_runtime::Sender;
@@ -297,9 +305,11 @@ mod dialog {
         dialog.set_create_folders(asked.can_create_directories);
         dialog.set_do_overwrite_confirmation(true);
         for asked in &asked.filters {
-            let filter = FileFilter::new();
+            let filter = gtk::FileFilter::new();
             filter.set_name(Some(&asked.display_name));
-            filter.add_pattern(&asked.pattern);
+            for pattern in patterns(asked) {
+                filter.add_pattern(pattern);
+            }
             dialog.add_filter(filter);
         }
         // GTK does not keep a native dialog, so this does until there is an answer.

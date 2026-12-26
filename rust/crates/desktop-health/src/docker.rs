@@ -16,8 +16,8 @@ use crate::windowed::{
 };
 use cashpilot_catalog::Catalog;
 use cashpilot_desktop_app::{
-    BoxFuture, DesktopApp, DirectStart, FilteredNetwork, HeldSlug, RouteError, Settled, SlugLocker,
-    SlugReleaseGuard, Work, listed_name, set_aside_base,
+    BoxFuture, ContainerError, DesktopApp, DirectStart, FilteredNetwork, HeldSlug, RouteError,
+    Settled, SlugLocker, SlugReleaseGuard, Work, listed_name, set_aside_base,
 };
 use cashpilot_docker_engine::{
     DESKTOP_RUNTIME_LABEL, DockerEngine, EndpointTarget, EngineSession, LABEL_INSTANCE,
@@ -628,6 +628,16 @@ impl DockerHealthAdapter {
         }
     }
 
+    /// Why a restart was cancelled: the app closes, or it took all of its time.
+    fn stopped(&self) -> String {
+        let app = self.app.as_ref();
+        if app.is_some_and(|app| app.cancellation_token().is_cancelled()) {
+            return ContainerError::Cancelled.to_string();
+        }
+        let minutes = RESTART_TIMEOUT.as_secs() / 60;
+        format!("the restart took longer than {minutes} minutes")
+    }
+
     /// Closing the app waits for a restart that began.
     fn begin(&self) -> Result<Option<Work>, String> {
         let app = self.app.as_ref();
@@ -646,7 +656,10 @@ impl DockerHealthAdapter {
             return Ok((held, guard, Seen { listed_at, waited }));
         }
         let lock = self.locker.lock(slug, RESTART_TIMEOUT, cancel).await;
-        let (held, guard) = lock.map_err(|e| e.to_string())?;
+        let (held, guard) = lock.map_err(|e| match e {
+            ContainerError::Cancelled => self.stopped(),
+            e => e.to_string(),
+        })?;
         let waited = true;
         Ok((held, guard, Seen { listed_at, waited }))
     }
@@ -667,12 +680,19 @@ impl DockerHealthAdapter {
     }
 
     /// Tell how a restart of `copy` ended. One that Docker was not asked for is tried at each look,
-    /// and the same refusal is told again after [`RESTART_EVERY`] only.
+    /// and the same refusal is told again after [`RESTART_EVERY`] only. When only the app closes,
+    /// nothing is wrong with the service.
     fn record_restart(&self, slug: &str, copy: &str, which: &str, reason: &str, done: &Restarted) {
         let (event, detail) = match done {
             Ok(false) => return,
             Ok(true) => (EVENT_AUTO_RESTARTED, reason),
-            Err(e) => (EVENT_RESTART_ERROR, e.why.as_str()),
+            Err(e) => {
+                let app = self.app.as_ref();
+                if app.is_some_and(|app| app.only_closing(&e.why)) {
+                    return;
+                }
+                (EVENT_RESTART_ERROR, e.why.as_str())
+            }
         };
         {
             let mut told = self.refusals.lock().unwrap_or_else(PoisonError::into_inner);
@@ -774,7 +794,7 @@ impl DockerHealthAdapter {
     ) -> Result<Option<Settled<'h>>, String> {
         tokio::select! {
             biased;
-            () = cancel.cancelled() => Err("cancelled".to_owned()),
+            () = cancel.cancelled() => Err(self.stopped()),
             r = self.engine.settled(session, held, id) => r.map_err(|e| e.to_string()),
         }
     }
@@ -783,6 +803,7 @@ impl DockerHealthAdapter {
     /// decides last, once the connection can take the request
     /// (`PinnedConnection::request_if` says what it may do).
     async fn restart_id(
+        &self,
         session: &EngineSession,
         settled: Settled<'_>,
         name: &str,
@@ -801,7 +822,7 @@ impl DockerHealthAdapter {
             asked
         };
         if cancel.is_cancelled() {
-            return Err("cancelled".to_owned().into());
+            return Err(self.stopped().into());
         }
         // Docker goes on with what it was sent, so from here on its answer is waited for: the
         // service stays held as long, and the limit is short.
@@ -871,10 +892,14 @@ impl DockerHealthAdapter {
         let labels = labels.unwrap_or_default();
         let net = tokio::select! {
             biased;
-            () = cancel.cancelled() => return Err("cancelled".to_owned().into()),
+            () = cancel.cancelled() => return Err(self.stopped().into()),
             net = self.policy.network_for_start(slug, &name, &labels) => net?,
         };
-        let Ok(now) = Self::inspect(session, &found.id, cancel).await else {
+        let now = Self::inspect(session, &found.id, cancel).await;
+        if cancel.is_cancelled() {
+            return Err(self.stopped().into());
+        }
+        let Ok(now) = now else {
             return Ok(false);
         };
         if now.id != found.id || !up(&now) {
@@ -903,7 +928,8 @@ impl DockerHealthAdapter {
             net.as_ref()
                 .map_or(Ok(()), |net| self.policy.still_behind(&copy, net))
         };
-        Self::restart_id(session, settled, &name, grace, cancel, &allowed).await?;
+        self.restart_id(session, settled, &name, grace, cancel, &allowed)
+            .await?;
         Ok(true)
     }
 
@@ -1096,7 +1122,8 @@ impl DockerHealthAdapter {
             return Ok(false);
         }
         let allowed = || self.policy.proxied_restart_allowed(slug, proxy_id);
-        Self::restart_id(session, settled, &earner_name, grace, cancel, &allowed).await?;
+        self.restart_id(session, settled, &earner_name, grace, cancel, &allowed)
+            .await?;
         Ok(true)
     }
 }

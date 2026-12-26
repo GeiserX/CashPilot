@@ -185,16 +185,19 @@ export const DeployService = command<(slug: string, values: Record<string, strin
 // A service routed through a proxy from its first start, and the owner's confirmed
 // switch of a routed service back to this machine's own IP.
 export const DeployServiceRouted = command<(slug: string, values: Record<string, string>, proxyId: number, acknowledged: string[]) => Promise<T.ProxiedResult>>("deploy_service_routed", "slug", "values", "proxyId", "acknowledged");
-export const DeployServiceLeavingRoute = command<(slug: string, values: Record<string, string>, image: string | null, instances: number | null) => Promise<T.Deployment>>("deploy_service_leaving_route", "slug", "values", "image", "instances");
+// proxyId is the proxy the question named: Rust refuses when the service got another one since.
+export const DeployServiceLeavingRoute = command<(slug: string, values: Record<string, string>, image: string | null, instances: number | null, proxyId: number) => Promise<T.Deployment>>("deploy_service_leaving_route", "slug", "values", "image", "instances", "proxyId");
 // Whether a deploy of slug makes Windows show its admin prompt, and what for. Reads only.
 export const DeployAdminStep = command<(slug: string) => Promise<T.AdminStep>>("deploy_admin_step", "slug");
-export const DeployServiceWithAdminApproval = command<(slug: string, values: Record<string, string>, image: string | null, instances: number | null, leaveRoute: boolean, approval: T.AdminStep) => Promise<T.Deployment>>("deploy_service_with_admin_approval", "slug", "values", "image", "instances", "leaveRoute", "approval");
+export const DeployServiceWithAdminApproval = command<(slug: string, values: Record<string, string>, image: string | null, instances: number | null, proxyId: number | null, approval: T.AdminStep) => Promise<T.Deployment>>("deploy_service_with_admin_approval", "slug", "values", "image", "instances", "proxyId", "approval");
 // DeployService for a service that keeps its wallet seed in a file (Sia's hostd),
 // with the owner's wallet choice.
 export const DeployServiceWallet = command<(slug: string, values: Record<string, string>, image: string | null, instances: number | null, choice: T.WalletChoice) => Promise<T.WalletDeployResult>>("deploy_service_wallet", "slug", "values", "image", "instances", "choice");
 // Reads the wallet seed phrase back from the node's data volume. Rust checks the
 // typed name and limits the tries; every reveal goes into the service's history.
+// Not for a wallet that a deploy just made: "" reads it, until WalletWordsWritten.
 export const RevealWalletSeed = command<(slug: string, typedName: string) => Promise<string>>("reveal_wallet_seed", "slug", "typedName");
+export const WalletWordsWritten = command<(slug: string) => Promise<void>>("wallet_words_written", "slug");
 export const StartService = command<(slug: string) => Promise<void>>("start_service", "slug");
 export const StopService = command<(slug: string) => Promise<void>>("stop_service", "slug");
 // docker or podman: the command line of the runtime slug runs on, for the commands

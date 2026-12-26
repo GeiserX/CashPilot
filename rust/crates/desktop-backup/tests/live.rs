@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use cashpilot_catalog::Catalog;
 use cashpilot_desktop_app::{BoxFuture, DesktopApp};
+use cashpilot_desktop_backup::compose::export_compose;
 use cashpilot_desktop_backup::host::{AppContext, Dialogs, OpenDialog, SaveDialog};
 use cashpilot_desktop_backup::importers::{
     ImportApplyRequest, ImportFile, ImportHost, ImportRequest, apply_import, preview_import,
@@ -407,5 +408,11 @@ fn an_open_dialog_does_not_hold_up_the_end_and_nothing_is_written_after_it() {
     assert!(closed_in < cashpilot_desktop_app::SHUTDOWN_WAIT / 2);
     let closing = "CashPilotClub Desktop is closing, so this was not done";
     assert_eq!(done.unwrap_err().message, closing);
+    assert!(!path.exists());
+
+    let case = Case::new("");
+    let quits = Quits(Arc::clone(&case.desktop), quits.1, RefCell::default());
+    let done = export_compose(&*case.desktop, &quits, "services:\n");
+    assert_eq!(done.unwrap_err(), closing);
     assert!(!path.exists());
 }

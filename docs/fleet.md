@@ -346,7 +346,7 @@ Every heartbeat carries the worker's key, and every command from the UI carries 
 
 CashPilotClub Desktop and the Android app use the same list. This check reads the host as written in the URL and does not ask DNS, so a public name such as `nas.example.com` counts as public even when your router resolves it to a LAN address. Use the box's IP or one of the names above instead.
 
-Desktop makes a second check when it sends a key over plain `http://`: a command to a worker, or a heartbeat to the server it joined. It looks the name up and connects only to an address in the list above. If a name such as `nas` leads only to public addresses, Desktop sends nothing. It also sends nothing to a cloud metadata address, and no command to a worker whose name leads to Desktop's own computer. These requests use no proxy.
+Desktop makes a second check when it sends a key over plain `http://`: a command to a worker, or a heartbeat to the server it joined. It looks the name up and connects only to an address in the list above. If a name such as `nas` leads only to public addresses, Desktop sends nothing. It also sends nothing to a cloud metadata address, and no command to a worker whose name leads to a loopback address (`127.0.0.0/8` or `::1`) or to `0.0.0.0` or `::`. It does not check whether the name leads to the LAN or Tailscale address of the computer that Desktop runs on. These requests use no proxy.
 
 When a URL is refused, CashPilotClub says why and what to change:
 

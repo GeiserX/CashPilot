@@ -13,7 +13,9 @@ use cashpilot_earnings::{Day, Report};
 use cashpilot_income_export::{Error, Payout, Provider, Rates, Request, Service};
 
 use crate::host::{AppContext, Dialogs, FileFilter, SaveDialog};
-use crate::state::{BindingError, sync_dir, write_state_backup_file_with};
+use cashpilot_desktop_runtime::crypto::create_private_file;
+
+use crate::state::{BindingError, sync_dir, write_beside};
 
 /// One service's ledger report through the export's end.
 pub struct ServiceReport {
@@ -177,12 +179,15 @@ pub fn export_income_csv(
 /// export. Here the new file is complete before it takes the place of the old one, and
 /// only the user can read it.
 fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    write_private_with(path, data, sync_dir)
+    write_whole(path, data, |_, new| create_private_file(new), sync_dir)
 }
 
-fn write_private_with(
+/// `create` makes the file that takes the place of the first path. It is empty, and has the
+/// rights that it keeps.
+pub(crate) fn write_whole(
     path: &Path,
     data: &[u8],
+    create: impl FnOnce(&Path, &Path) -> std::io::Result<fs::File>,
     sync: impl Fn(&Path) -> std::io::Result<()>,
 ) -> std::io::Result<()> {
     let path = &behind_links(path)?;
@@ -190,7 +195,7 @@ fn write_private_with(
     if fs::metadata(path).is_ok_and(|old| old.permissions().readonly()) {
         return Err(std::io::ErrorKind::PermissionDenied.into());
     }
-    match write_state_backup_file_with(path, data, sync) {
+    match write_beside(path, data, |new| create(path, new), sync) {
         Err(e) if !e.committed => Err(e.source),
         // The file is there, whole and under its name. That its folder could not be synced
         // is no failed export: the user can make the file again at any time.
@@ -218,7 +223,7 @@ fn behind_links(path: &Path) -> std::io::Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::write_private_with;
+    use super::{create_private_file, write_whole};
     use std::io::{Error, ErrorKind};
 
     #[test]
@@ -227,12 +232,13 @@ mod tests {
         let path = dir.path().join("income.csv");
         std::fs::write(&path, "earlier").unwrap();
         let failed = |_: &std::path::Path| Err(Error::other("the disk is gone"));
-        write_private_with(&path, b"new", failed).unwrap();
+        let create = |_: &std::path::Path, new: &std::path::Path| create_private_file(new);
+        write_whole(&path, b"new", create, failed).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"new");
 
         // What fails before the file has its name is still a failure.
         let nowhere = dir.path().join("missing").join("income.csv");
-        let error = write_private_with(&nowhere, b"new", failed).unwrap_err();
+        let error = write_whole(&nowhere, b"new", create, failed).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::NotFound);
     }
 }

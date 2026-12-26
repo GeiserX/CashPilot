@@ -264,7 +264,7 @@ async function deployImported(slug: string, statuses: typeof importDeploys): Pro
       },
       say: (kind, text) => setFeedback({ kind, text }),
       deploy: async (approval) => {
-        if (approval) await DeployServiceWithAdminApproval(slug, {}, null, null, false, approval);
+        if (approval) await DeployServiceWithAdminApproval(slug, {}, null, null, null, approval);
         else await DeployService(slug, {}, null, null);
         if (statuses === importDeploys) importDeployed = [...importDeployed, slug];
         return { kind: "ok", text: t("main.deploy.deployed") };

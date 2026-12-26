@@ -134,3 +134,39 @@ async fn the_bell_says_that_a_new_build_is_out() {
     assert_eq!(bell("info").await, 0);
     app.close().await;
 }
+
+/// The app closes while an update waits for what Docker is, for the list of the containers, or for
+/// the fence. The new build did not fail, so no row says that, and the next look tries it again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_update_that_waits_ends_when_the_app_closes() {
+    let fence = "/containers/create?name=cashpilot-fence";
+    for what in ["GET /version", "GET /containers/json", fence] {
+        let dir = tempfile::tempdir().unwrap();
+        let docker = FakeDocker::new(ENGINE);
+        let app = start(&docker, dir.path(), false);
+        app.filtered().await;
+        let services = &app.desktop.services;
+        let values = Default::default();
+        let done = services.deploy("earner", &values, Default::default());
+        done.await.unwrap();
+        let before = docker.id("cashpilot-earner");
+        let none = Default::default();
+        services.save_image_updates("auto", 0, &none).unwrap();
+        // A new build is out.
+        docker.set_build("example/earner:1", "sha256:new");
+        // The other two are held only after the pull: before it, others ask for them too.
+        let first = if what == "GET /version" { what } else { ASKS };
+        docker.hold(first);
+        let look = tokio::spawn(app.desktop.check_images().unwrap());
+        docker.arrived(first).await;
+        if first == ASKS {
+            docker.hold(what);
+            docker.let_go(ASKS);
+        }
+        app.closes_during(&docker, what, look).await.unwrap();
+        assert_eq!(docker.id("cashpilot-earner"), before, "{what}");
+        let rows = "SELECT count(*) FROM image_updates";
+        let rows: i64 = db(dir.path()).query_row(rows, [], |r| r.get(0)).unwrap();
+        assert_eq!(rows, 0, "{what}");
+    }
+}

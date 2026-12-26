@@ -60,8 +60,10 @@ pub trait DeviceLinkRegistrar: Send + Sync {
 /// Callback invoked to query unlinked devices for a slug from shared collector state.
 pub type UnlinkedDevicesFn = Arc<dyn Fn(&str) -> Vec<String> + Send + Sync>;
 
-/// Update the current device and its last confirmed linkage state.
-pub type DeviceStateUpdateFn = Arc<dyn Fn(&str, &str, Option<bool>) + Send + Sync>;
+/// Update the current device and its last confirmed linkage state: `(slug, device, credentials
+/// of the registration, linked)`.
+pub type DeviceStateUpdateFn =
+    Arc<dyn Fn(&str, &str, &BTreeMap<String, String>, Option<bool>) + Send + Sync>;
 
 /// Register a ProxyRack device and track its linkage for the desktop.
 pub struct LiveDeviceLinkRegistrar {
@@ -140,7 +142,7 @@ impl DeviceLinkRegistrar for LiveDeviceLinkRegistrar {
                 raw_name.to_owned()
             };
             if let Some(cb) = &self.on_state {
-                cb("proxyrack", uuid, None);
+                cb("proxyrack", uuid, creds, None);
             }
             let request = cashpilot_collectors_live::providers::proxyrack::register_device(
                 &api_key,
@@ -155,7 +157,7 @@ impl DeviceLinkRegistrar for LiveDeviceLinkRegistrar {
             match outcome {
                 cashpilot_collectors_live::providers::proxyrack::DeviceRegisterOutcome::Registered => {
                     if let Some(cb) = &self.on_state {
-                        cb("proxyrack", uuid, Some(true));
+                        cb("proxyrack", uuid, creds, Some(true));
                     }
                     RegisterOutcome::Added
                 }

@@ -526,6 +526,20 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             crate::money::reminder_action,
             crate::money::preview_import,
             crate::money::apply_import,
+            crate::deploy::preflight_service,
+            crate::deploy::deploy_admin_step,
+            crate::deploy::deploy_service,
+            crate::deploy::deploy_service_leaving_route,
+            crate::deploy::deploy_service_with_admin_approval,
+            crate::deploy::deploy_service_wallet,
+            crate::deploy::reveal_wallet_seed,
+            crate::deploy::wallet_words_written,
+            crate::deploy::accept_session_risk,
+            crate::deploy::revoke_session_risk,
+            crate::deploy::list_custom_services,
+            crate::deploy::save_custom_service,
+            crate::deploy::delete_custom_service,
+            crate::deploy::export_compose,
             crate::fleet::get_fleet_state,
             crate::fleet::add_fleet_device,
             crate::fleet::remove_fleet_device,
@@ -581,6 +595,10 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                 Arc::clone(&desktop.earnings),
                 Arc::clone(&desktop.earnings_catalog),
             ));
+            app.manage(crate::deploy::Local {
+                app: Arc::clone(&desktop.app),
+                deploys: Arc::clone(&desktop.deploys),
+            });
             app.manage(crate::fleet::Link {
                 app: Arc::clone(&desktop.app),
                 fleet: Arc::clone(&desktop.fleet),

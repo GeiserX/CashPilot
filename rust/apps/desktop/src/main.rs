@@ -6,6 +6,8 @@
 
 mod cli;
 #[cfg(feature = "gui")]
+mod deploy;
+#[cfg(feature = "gui")]
 mod fleet;
 #[cfg(feature = "gui")]
 mod gui;

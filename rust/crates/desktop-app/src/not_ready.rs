@@ -108,9 +108,7 @@ const fn partly(entry: NotReady, filled: &'static [&'static str]) -> NotReady {
 }
 
 const START: &str = "shared start";
-const DEPLOY: &str = "deploy from the window";
 const DATA: &str = "dashboard data";
-const CREDENTIALS: &str = "credential commands";
 const LOOPS: &str = "usage and proxy loops";
 
 use Code::{Missing, Written};
@@ -128,14 +126,9 @@ pub const NOT_READY: &[NotReady] = &[
     partly(entry("route", Field, Missing, &[Runtime], "no proxy is read, and no data limit of a proxy is enforced; `proxied` is not sent", LOOPS),
         &["proxiedOnly"]),
     partly(entry("notifications", Field, Missing, &[Runtime, Catalog],
-        "no alert comes for a service that stopped sending, or for a device that is not in its account; the other alerts are real", DATA),
+        "only the alert for a service that stopped sending is missing", DATA),
         &["*"]),
     // Work that this build does not do.
-    entry("deploy", Work, Missing, &[Runtime], "no service can be deployed", DEPLOY),
-    entry("wallet", Work, Missing, &[Runtime], "the wallet of a service cannot be made or shown", DEPLOY),
-    entry("customServices", Work, Missing, &[], "no service of your own can be added", DEPLOY),
-    entry("composeExport", Work, Missing, &[], "no Compose file can be saved", DEPLOY),
-    entry("sessionConsent", Work, Missing, &[], "the risk notice of an app that you run yourself cannot be accepted", CREDENTIALS),
     entry("history", Work, Missing, &[], "the earnings from before a join are not copied to the server", "history of a joined computer, required before 4.0.0"),
     entry("stateRestore", Work, Missing, &[Runtime], "no backup of a service can be put back", "service data backup"),
     entry("usage", Work, Missing, &[Runtime], "no processor, memory or traffic is measured", LOOPS),
@@ -161,11 +154,6 @@ pub const STAND_INS: &[NotReady] = &[
 /// The table loses that entry only when they work.
 #[rustfmt::skip]
 pub const COMMANDS: &[(&str, &[&str])] = &[
-    ("deploy", &["preflight_service", "deploy_service", "deploy_service_leaving_route", "deploy_service_with_admin_approval", "deploy_admin_step"]),
-    ("wallet", &["deploy_service_wallet", "reveal_wallet_seed"]),
-    ("customServices", &["list_custom_services", "save_custom_service", "delete_custom_service"]),
-    ("composeExport", &["export_compose"]),
-    ("sessionConsent", &["accept_session_risk", "revoke_session_risk"]),
     ("stateRestore", &["choose_restore_file", "restore_state_backup", "unfinished_restores", "discard_partial_restore"]),
     ("usage", &["get_usage"]),
     ("activity", &["get_activity", "get_activity_detail", "set_activity_enabled", "delete_activity_data", "refresh_activity_networks"]),
