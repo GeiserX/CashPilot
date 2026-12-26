@@ -74,6 +74,13 @@ function scenario(name) {
     return answers[command]?.(...args) ?? null;
   } });
   window.onQuestion = () => true;
+  // The start has a note. The page says that it showed the note, and what was on the screen then.
+  const noted = [];
+  if (name.startsWith("Note: ")) {
+    window.start = () => ({ state: "done", reason: "ok", detail: name.endsWith("no note") ? "" : "news of the update" });
+    answers.StartNoteShown = () => { noted.push(document.querySelector(".start-note")?.textContent ?? "no note"); };
+    state.config.firstRunComplete = !name.endsWith("first run");
+  }
 
   const q = (selector) => document.querySelector(selector);
   const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
@@ -230,7 +237,20 @@ function scenario(name) {
     return [...see("1111", "2222"), said("older")];
   };
 
+  const threePages = async () => {
+    const before = [...noted];
+    await open("catalog", "#catalog-search");
+    await open("settings", "#save-settings");
+    return [before, noted];
+  };
   const cases = {
+    "Note: shown once, however often it is drawn": threePages,
+    "Note: no note": threePages,
+    // It has no place for it, so the note comes again when the app is open.
+    async "Note: first run"() {
+      await settle();
+      return [Boolean(q(".start-note")), noted];
+    },
     "Check: newer works, older works": () => twoChecks(async (older, newer) => { newer.works(found(3)); await settle(); older.works(found(2)); }),
     "Check: older works, newer works": () => twoChecks(async (older, newer) => { older.works(found(2)); await settle(); newer.works(found(3)); }),
     "Check: newer fails, older works": () => twoChecks(async (older, newer) => { newer.fails("newer"); await settle(); older.works(found(2)); }),
@@ -2353,6 +2373,9 @@ function scenario(name) {
 const works = (n) => [n, true, true];
 const nothing = [0, false, true];
 const wanted = {
+  "Note: shown once, however often it is drawn": [["news of the update"], ["news of the update"]],
+  "Note: no note": [[], []],
+  "Note: first run": [false, []],
   "Check: newer works, older works": [...works(3), false, false],
   "Check: older works, newer works": [...works(3), false, false],
   "Check: newer fails, older works": [...nothing, false, true],
@@ -2499,7 +2522,7 @@ const NO_LIMIT = `AllowServerCommandsThroughFirewall CollectService CollectServi
 // The page of these has no form with text.
 const NO_FORM = `CompleteOnboarding DeleteActivityData DeleteCustomService SetActivityEnabled:off SetActivityEnabled:on StartAsLead`;
 // These lock nothing. A copy, a file and a link change nothing that is stored.
-const NO_LOCK = `CopySecret DismissReleaseNotice ExportCompose OpenLink OpenMyServer SetLanguage WalletWordsWritten
+const NO_LOCK = `CopySecret DismissReleaseNotice ExportCompose OpenLink OpenMyServer SetLanguage StartNoteShown WalletWordsWritten
   CancelSetup OpenWindowsUpdate RestartNow RestartToFirmware RunSetupStep SignOutNow StartDockerDesktop
   SecureVMInstall SecureVMOpenScreen SecureVMPickISO SecureVMPlace SecureVMRemoveHostCopies SecureVMSetMedia SecureVMStart
   SecureVMStop SecureVMUndo SecureVMVerify`; // the setup guide and the Secure VM page have a state of their own
