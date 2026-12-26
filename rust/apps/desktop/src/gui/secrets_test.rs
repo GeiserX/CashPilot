@@ -712,8 +712,8 @@ fn every_command_without_a_secret(master: &str) {
         collectors
             .filter(|row| row.configured)
             .map(|row| row.slug.as_str())
-            .collect::<Vec<_>>(),
-        ["honeygain", "proxyrack"]
+            .collect::<std::collections::BTreeSet<_>>(),
+        ["honeygain", "proxyrack"].into()
     );
     // Each secret row of Settings is known here. The window gets no value for it, also no
     // mask, in the answer of the read and of a save.
