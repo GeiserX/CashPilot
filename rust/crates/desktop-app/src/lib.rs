@@ -65,9 +65,9 @@ pub use secret_copy::{
 pub use settings::{
     CollectorSetting, DesktopConfigView, EnvSetting, IP_QUALITY_LISTS, IpChecksView, IpGeoStatus,
     IpQualityListStatus, MAX_MINER_DEVICES, SUPPORTED_CURRENCIES, SaveSettingsOutcome,
-    SettingsState, clean_ip_checks_mode, first_lan_address, fleet_url_for, is_supported_currency,
-    join_host_port, proxied_only, supported_currencies, validate_miners_list,
-    validate_new_server_url, validate_server_url,
+    SettingsState, bare_host, clean_ip_checks_mode, cleartext_allowed, first_lan_address,
+    fleet_url_for, is_supported_currency, join_host_port, proxied_only, supported_currencies,
+    validate_miners_list, validate_new_server_url, validate_server_url,
 };
 pub use state::{
     AppState, DeploymentRecord, EarningsRecord, EarningsSummary, NotOffered, PendingDeviceLink,
