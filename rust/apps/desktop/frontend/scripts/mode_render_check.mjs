@@ -186,6 +186,9 @@ for (const [code, message] of [
   check("after leaving: no firewall line when the rule went", !left.includes("Windows Defender Firewall"), left);
   const cleanup = renderModeCard({ ...lead, firewallCleanup: "Rule is still in Windows Firewall <x>" }, "summary", null, null, now);
   check("Lead after restart offers firewall cleanup", cleanup.includes('data-mode-action="firewall-cleanup"') && cleanup.includes("&lt;x&gt;"), cleanup);
+  const byHand = renderModeCard({ ...lead, firewallCleanup: "Rule is still there <x>" }, "summary", null, null, now, true);
+  check("a version that cannot remove the rule offers no button for it", !byHand.includes('data-mode-action="firewall-cleanup"'), byHand);
+  check("and says where to delete it by hand", text(byHand).includes("Rule is still there") && text(byHand).includes("You can delete it in Windows Defender Firewall"), byHand);
   const stuck = renderModeCard(lead, "left", { serverUrl: "http://192.168.1.10:8080", name: "my-pc", firewallError: "the firewall rule <x> was not removed" }, null, now);
   check("after leaving: a rule that stayed is named, escaped", text(stuck).includes("You can delete it in Windows Defender Firewall") && stuck.includes("&lt;x&gt;"), stuck);
 }

@@ -109,7 +109,7 @@ export async function renderSettings(current: AppState) {
         <main class="page-content">
           ${pageHead(t("main.settings.title"))}
           ${languageState ? renderLanguageCard(languageState) : ""}
-          <div id="mode-card-slot">${modeState ? renderModeCard(modeState, modeCardView, modeLeft, current) : modeMissing ? renderModeCardMissing(modeMissing) : ""}</div>
+          <div id="mode-card-slot">${modeState ? modeCard(modeState, current) : modeMissing ? renderModeCardMissing(modeMissing) : ""}</div>
           <div id="runtime-settings-slot">${renderRuntimeSettings(runtime)}</div>
           <section class="card" id="settings-variables">
             <div class="card-header">
@@ -247,10 +247,13 @@ function saveImageUpdates(mode: string) {
 }
 
 // Settings > How this computer runs: each switch shows its confirm screen first.
+const modeCard = (mode: ModeState, app: Parameters<typeof renderModeCard>[3]) =>
+  renderModeCard(mode, modeCardView, modeLeft, app, Date.now(), Boolean(lacks(RetryServerCommandsFirewallRemoval)));
+
 function redrawModeCard() {
   const slot = document.querySelector<HTMLElement>("#mode-card-slot");
   if (!slot || !modeState) return;
-  draw(slot, renderModeCard(modeState, modeCardView, modeLeft, state), wireModeCard);
+  draw(slot, modeCard(modeState, state), wireModeCard);
 }
 
 function wireModeCard(page: ParentNode) {
