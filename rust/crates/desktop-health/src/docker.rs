@@ -11,8 +11,8 @@ use crate::crash_loop::RunFacts;
 use crate::events::{EVENT_RESTART_ERROR, record_runtime_event};
 use crate::producer::HealthSignal;
 use crate::windowed::{
-    CopyRestarter, CopyWindowReader, LogReader, RESTART_TIMEOUT, Restarter, RunLogReader,
-    RunWindowReader, ServiceLookup, WindowReader, is_up,
+    CopyRestarter, CopyWindowReader, LogReader, RESTART_EVERY, RESTART_TIMEOUT, RestartError,
+    Restarted, Restarter, RunLogReader, RunWindowReader, ServiceLookup, WindowReader, is_up,
 };
 use cashpilot_catalog::Catalog;
 use cashpilot_desktop_app::{
@@ -44,17 +44,9 @@ pub const REFUSED_RUN_PROVEN_AFTER: Duration = Duration::from_secs(2 * 60);
 /// Maximum bytes of a single log line inspected by `filter_lines` (`internal/runtime/runtime.go:1201`).
 pub const MAX_FILTER_LINE: usize = 64 << 10;
 
-/// Maximum bytes read for a last-run refusal check (`internal/runtime/runtime.go:1107`, 8 MiB).
+/// How much of the log of one run is kept. Go keeps the first 8 MiB (`runtime.go:1107`); the last
+/// error is at the end, so this is the last 8 MiB.
 pub const MAX_LAST_RUN_LOG_BYTES: usize = 8 << 20;
-
-fn append_bounded_log(raw: &mut Vec<u8>, chunk: &[u8]) -> bool {
-    let room = MAX_LAST_RUN_LOG_BYTES.saturating_sub(raw.len());
-    if room == 0 {
-        return false;
-    }
-    raw.extend_from_slice(&chunk[..chunk.len().min(room)]);
-    raw.len() < MAX_LAST_RUN_LOG_BYTES
-}
 
 const INSPECT_TIMEOUT: Duration = Duration::from_secs(5);
 const LOGS_TIMEOUT: Duration = Duration::from_secs(30);
@@ -503,19 +495,59 @@ impl StreamingDockerDemux {
     }
 }
 
-/// The text of a log that may stop inside a frame, without any frame header.
-fn log_text(name: &str, raw: &[u8]) -> Result<String, String> {
-    let mut demux = StreamingDockerDemux::new();
-    let mut text = Vec::with_capacity(raw.len());
-    demux.push(raw, |part| text.extend_from_slice(part));
-    if demux.malformed {
-        return Err(format!("unreadable docker log stream of {name}"));
+/// The end of a log that is read to its end: its last [`MAX_LAST_RUN_LOG_BYTES`] of text, without
+/// any frame header.
+struct LogEnd {
+    demux: StreamingDockerDemux,
+    text: Vec<u8>,
+    cut: bool,
+}
+
+impl LogEnd {
+    fn new() -> Self {
+        Self {
+            demux: StreamingDockerDemux::new(),
+            text: Vec::new(),
+            cut: false,
+        }
     }
-    if !demux.started && !demux.raw_mode {
-        // Shorter than one header, so it is plain text.
-        text.extend_from_slice(raw);
+
+    /// `false` when the rest cannot be read.
+    fn push(&mut self, chunk: &[u8]) -> bool {
+        let text = &mut self.text;
+        self.demux.push(chunk, |part| text.extend_from_slice(part));
+        // Twice the size, so that the text is not moved for each chunk.
+        if self.text.len() > 2 * MAX_LAST_RUN_LOG_BYTES {
+            self.cut_front();
+        }
+        !self.demux.malformed
     }
-    Ok(String::from_utf8_lossy(&text).into_owned())
+
+    fn cut_front(&mut self) {
+        let over = self.text.len().saturating_sub(MAX_LAST_RUN_LOG_BYTES);
+        self.text.drain(..over);
+        self.cut |= over > 0;
+    }
+
+    fn finish(mut self, name: &str) -> Result<String, String> {
+        if self.demux.malformed {
+            return Err(format!("unreadable docker log stream of {name}"));
+        }
+        if !self.demux.started && !self.demux.raw_mode {
+            // Shorter than one header, so it is plain text.
+            let short = &self.demux.header[..self.demux.header_len];
+            self.text.extend_from_slice(short);
+        }
+        self.cut_front();
+        // What is left of a line that was cut is not read as a line.
+        if self.cut
+            && let Some(at) = self.text.iter().position(|b| *b == b'\n')
+            && at + 1 < self.text.len()
+        {
+            self.text.drain(..=at);
+        }
+        Ok(String::from_utf8_lossy(&self.text).into_owned())
+    }
 }
 
 /// Live Docker adapter implementing [`LogReader`], [`RunLogReader`], [`WindowReader`],
@@ -527,6 +559,8 @@ pub struct DockerHealthAdapter {
     app: Option<Arc<DesktopApp>>,
     policy: Arc<dyn RestartPolicy>,
     stops: Mutex<HashMap<String, SystemTime>>,
+    /// By copy, the last refusal that was told, and when.
+    refusals: Mutex<HashMap<String, (SystemTime, String)>>,
     clock: Arc<dyn Fn() -> SystemTime + Send + Sync>,
 }
 
@@ -544,6 +578,7 @@ impl DockerHealthAdapter {
             app,
             policy: Arc::new(FailClosedRestartPolicy),
             stops: Mutex::new(HashMap::new()),
+            refusals: Mutex::new(HashMap::new()),
             clock: Arc::new(SystemTime::now),
         }
     }
@@ -629,6 +664,31 @@ impl DockerHealthAdapter {
             let detail = app.without_hidden(detail);
             let _ = app.with_store_mut(|store| record_runtime_event(store, slug, event, &detail));
         }
+    }
+
+    /// Tell how a restart of `copy` ended. One that Docker was not asked for is tried at each look,
+    /// and the same refusal is told again after [`RESTART_EVERY`] only.
+    fn record_restart(&self, slug: &str, copy: &str, which: &str, reason: &str, done: &Restarted) {
+        let (event, detail) = match done {
+            Ok(false) => return,
+            Ok(true) => (EVENT_AUTO_RESTARTED, reason),
+            Err(e) => (EVENT_RESTART_ERROR, e.why.as_str()),
+        };
+        {
+            let mut told = self.refusals.lock().unwrap_or_else(PoisonError::into_inner);
+            if done.as_ref().is_err_and(|e| !e.asked) {
+                let now = (self.clock)();
+                if told.get(copy).is_some_and(|(at, why)| {
+                    why == detail && now.duration_since(*at).map_or(true, |d| d < RESTART_EVERY)
+                }) {
+                    return;
+                }
+                told.insert(copy.to_owned(), (now, detail.to_owned()));
+            } else {
+                told.remove(copy);
+            }
+        }
+        self.record_event(slug, event, &format!("{which}{detail}"));
     }
 
     fn build_signal_vars(&self, slug: &str) -> BTreeMap<String, String> {
@@ -729,17 +789,19 @@ impl DockerHealthAdapter {
         grace: u32,
         cancel: &CancellationToken,
         allowed: &(dyn Fn() -> Result<(), String> + Send + Sync),
-    ) -> Result<(), String> {
+    ) -> Result<(), RestartError> {
         let id = settled.spend().map_err(|e| e.to_string())?;
         let path = format!("/containers/{}/restart?t={grace}", percent_encode(&id));
         let limit = Duration::from_secs(u64::from(grace)) + RESTART_MARGIN;
         let mut refusal = None;
+        let mut asked = false;
         let mut ask = || {
             refusal = allowed().err();
-            refusal.is_none()
+            asked = refusal.is_none();
+            asked
         };
         if cancel.is_cancelled() {
-            return Err("cancelled".to_owned());
+            return Err("cancelled".to_owned().into());
         }
         // Docker goes on with what it was sent, so from here on its answer is waited for: the
         // service stays held as long, and the limit is short.
@@ -747,11 +809,14 @@ impl DockerHealthAdapter {
             .request_here(Method::POST, &path, limit, &mut ask)
             .await;
         if let Some(why) = refusal {
-            return Err(why);
+            return Err(why.into());
         }
-        let resp = sent.map_err(|e| e.to_string())?;
+        // Once it was allowed, it may have reached Docker, whatever came back.
+        let failed = |why| RestartError { why, asked };
+        let resp = sent.map_err(|e| failed(e.to_string()))?;
         if !resp.status.is_success() {
-            return Err(format!("docker restart {name} returned {}", resp.status));
+            let why = format!("docker restart {name} returned {}", resp.status);
+            return Err(failed(why));
         }
         Ok(())
     }
@@ -766,7 +831,7 @@ impl DockerHealthAdapter {
         instance: u32,
         seen: Seen,
         cancel: &CancellationToken,
-    ) -> Result<bool, String> {
+    ) -> Restarted {
         // No restart on a guess: a Docker that cannot be read has nothing to restart.
         let Ok(session) = self.engine.open_engine_session().await else {
             return Ok(false);
@@ -777,7 +842,7 @@ impl DockerHealthAdapter {
                 self.restart_direct_on(&session, held, instance, seen, cancel)
                     .await
             }
-            Err(e) => Err(e.to_string()),
+            Err(e) => Err(e.to_string().into()),
         };
         session.close().await;
         res
@@ -790,7 +855,7 @@ impl DockerHealthAdapter {
         instance: u32,
         seen: Seen,
         cancel: &CancellationToken,
-    ) -> Result<bool, String> {
+    ) -> Restarted {
         let slug = held.slug();
         let name = container_name(slug, instance);
         let copy = Wanted::Direct { slug, instance };
@@ -806,7 +871,7 @@ impl DockerHealthAdapter {
         let labels = labels.unwrap_or_default();
         let net = tokio::select! {
             biased;
-            () = cancel.cancelled() => return Err("cancelled".to_owned()),
+            () = cancel.cancelled() => return Err("cancelled".to_owned().into()),
             net = self.policy.network_for_start(slug, &name, &labels) => net?,
         };
         let Ok(now) = Self::inspect(session, &found.id, cancel).await else {
@@ -972,7 +1037,7 @@ impl DockerHealthAdapter {
         proxy_id: i64,
         seen: Seen,
         cancel: &CancellationToken,
-    ) -> Result<bool, String> {
+    ) -> Restarted {
         let session = self
             .engine
             .open_engine_session()
@@ -984,7 +1049,7 @@ impl DockerHealthAdapter {
                 self.restart_proxied_on(&session, held, proxy_id, seen, cancel)
                     .await
             }
-            Err(e) => Err(e.to_string()),
+            Err(e) => Err(e.to_string().into()),
         };
         session.close().await;
         res
@@ -997,7 +1062,7 @@ impl DockerHealthAdapter {
         proxy_id: i64,
         seen: Seen,
         cancel: &CancellationToken,
-    ) -> Result<bool, String> {
+    ) -> Restarted {
         let slug = held.slug();
         let earner_name = proxied_container_name(slug, proxy_id);
         let tunnel_name = tunnel_container_name(slug, proxy_id);
@@ -1121,19 +1186,19 @@ impl RunLogReader for DockerHealthAdapter {
                 "/containers/{}/logs?stdout=1&stderr=1&tail={lines}&{bound_param}",
                 percent_encode(&parsed.id)
             );
-            let mut raw_buf: Vec<u8> = Vec::new();
+            let mut end = LogEnd::new();
             let streamed = self
                 .stream_logs(&session, &logs_path, &cancel, |chunk| {
                     if cancel.is_cancelled() {
                         return false;
                     }
-                    append_bounded_log(&mut raw_buf, chunk)
+                    end.push(chunk)
                 })
                 .await;
 
             session.close().await;
             streamed?;
-            log_text(&name, &raw_buf)
+            end.finish(&name)
         })
     }
 }
@@ -1342,15 +1407,15 @@ impl RunWindowReader for DockerHealthAdapter {
                 log_time(since),
                 log_time(until)
             );
-            let mut raw: Vec<u8> = Vec::new();
+            let mut end = LogEnd::new();
             let streamed = self
                 .stream_logs(&session, &path, &cancel, |chunk| {
-                    !cancel.is_cancelled() && append_bounded_log(&mut raw, chunk)
+                    !cancel.is_cancelled() && end.push(chunk)
                 })
                 .await;
             session.close().await;
             streamed?;
-            let text = log_text(container_id, &raw)?;
+            let text = end.finish(container_id)?;
             Ok(last_lines(&text, lines).to_owned())
         })
     }
@@ -1385,24 +1450,16 @@ impl Restarter for DockerHealthAdapter {
         listed_at: SystemTime,
         reason: &'a str,
         cancel: CancellationToken,
-    ) -> BoxFuture<'a, Result<(), String>> {
+    ) -> BoxFuture<'a, Restarted> {
         Box::pin(async move {
             let _work = self.begin()?;
             let (held, _guard, seen) = self.lock_after(slug, listed_at, &cancel).await?;
             if self.stopped_since(slug, listed_at) {
-                return Ok(());
+                return Ok(false);
             }
-            match self.restart_direct(&held, 1, seen, &cancel).await {
-                Ok(true) => {
-                    self.record_event(slug, EVENT_AUTO_RESTARTED, reason);
-                    Ok(())
-                }
-                Ok(false) => Ok(()),
-                Err(err) => {
-                    self.record_event(slug, EVENT_RESTART_ERROR, &err);
-                    Err(err)
-                }
-            }
+            let done = self.restart_direct(&held, 1, seen, &cancel).await;
+            self.record_restart(slug, slug, "", reason, &done);
+            done
         })
     }
 }
@@ -1449,50 +1506,49 @@ impl CopyRestarter for DockerHealthAdapter {
         listed_at: SystemTime,
         reason: &'a str,
         cancel: CancellationToken,
-    ) -> BoxFuture<'a, Result<(), String>> {
+    ) -> BoxFuture<'a, Restarted> {
         Box::pin(async move {
             let _work = self.begin()?;
             let (held, _guard, seen) = self.lock_after(slug, listed_at, &cancel).await?;
             let key = copy_stop_key(slug, instance, proxy_id);
             if self.stopped_since(&key, listed_at) {
-                return Ok(());
+                return Ok(false);
             }
             let (done, which) = if proxy_id > 0 {
                 (
                     self.restart_proxied_if_eligible(&held, proxy_id, seen, &cancel)
                         .await,
-                    format!("copy through proxy {proxy_id}"),
+                    format!("copy through proxy {proxy_id}: "),
                 )
             } else {
                 (
                     self.restart_direct(&held, instance, seen, &cancel).await,
-                    format!("copy {instance}"),
+                    format!("copy {instance}: "),
                 )
             };
-            match done {
-                Ok(true) => {
-                    self.record_event(slug, EVENT_AUTO_RESTARTED, &format!("{which}: {reason}"));
-                    Ok(())
-                }
-                Ok(false) => Ok(()),
-                Err(err) => {
-                    self.record_event(slug, EVENT_RESTART_ERROR, &format!("{which}: {err}"));
-                    Err(err)
-                }
-            }
+            self.record_restart(slug, &key, &which, reason, &done);
+            done
         })
     }
 }
 
 #[cfg(test)]
-mod bounded_log_tests {
+mod log_end_tests {
     use super::*;
 
     #[test]
-    fn last_run_log_buffer_is_capped_at_eight_mib() {
-        let mut raw = Vec::new();
-        let chunk = vec![b'x'; MAX_LAST_RUN_LOG_BYTES + 1];
-        assert!(!append_bounded_log(&mut raw, &chunk));
-        assert_eq!(raw.len(), MAX_LAST_RUN_LOG_BYTES);
+    fn a_log_of_any_length_keeps_its_last_whole_lines() {
+        let mut end = LogEnd::new();
+        let mut most = 0;
+        for i in 0..40 {
+            let line = format!("{i} {}\n", "x".repeat(1 << 20));
+            assert!(end.push(line.as_bytes()));
+            most = most.max(end.text.capacity());
+        }
+        assert!(most <= 5 * MAX_LAST_RUN_LOG_BYTES, "{most}");
+        let text = end.finish("a").unwrap();
+        assert!(text.len() <= MAX_LAST_RUN_LOG_BYTES);
+        let first: Vec<_> = text.lines().map(|l| l.split(' ').next().unwrap()).collect();
+        assert_eq!(first, ["33", "34", "35", "36", "37", "38", "39"]);
     }
 }
