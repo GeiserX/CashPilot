@@ -444,6 +444,17 @@ fn the_linux_window_has_no_second_gtk_thread() {
     assert!(has(&tree("aarch64-apple-darwin"), "rfd"));
 }
 
+/// The news of an update are read when the page says that they are on the screen, and nowhere else:
+/// the start is over before the page has drawn anything.
+#[test]
+fn only_the_page_says_that_the_news_were_read() {
+    let window = include_str!("../src/gui.rs");
+    let (_, command) = window.split_once("async fn start_note_shown(").unwrap();
+    let (command, _) = command.split_once("\n}").unwrap();
+    assert_eq!(command.matches("news_are_read(").count(), 1);
+    assert_eq!(window.matches("news_are_read(").count(), 1);
+}
+
 /// Whether an earlier version keeps this computer because of its Secure VM. On Windows only the
 /// folder, the task or the guard tells.
 fn has_a_secure_vm(host: &dyn VmHost) -> bool {
