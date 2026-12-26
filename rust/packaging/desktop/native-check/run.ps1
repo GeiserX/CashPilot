@@ -5,7 +5,7 @@ Run the real-binary Mysterium (no-Docker) verification harness on Windows.
 
 .DESCRIPTION
 Runs the unit tests, full real-binary lifecycle check (using TerminateProcess for
-crash simulation), and negative-control proofs in an isolated temporary workspace
+crash simulation), and exact negative-control proofs in an isolated temporary workspace
 with a dead DOCKER_HOST and isolated HOME/USERPROFILE.
 #>
 [CmdletBinding()]
@@ -60,16 +60,28 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "check_mysterium.py failed ($LASTEXITCODE)" }
 
     if (-not $SkipNegatives) {
-        Write-Host '==> 3/3: Real-binary negative-control proofs (each must fail red)'
+        Write-Host '==> 3/3: Real-binary negative-control proofs (each must exit 1 with exact FAIL message)'
         $PSNativeCommandUseErrorActionPreference = $false
-        foreach ($mode in @('bad-sha256', 'leaked-child', 'identity-corrupted', 'identity-missing')) {
+        $controls = @(
+            @{ Mode = 'bad-sha256';         Expected = 'FAIL: SHA-256 mismatch' }
+            @{ Mode = 'leaked-child';       Expected = 'FAIL: leaked process(es)' }
+            @{ Mode = 'identity-corrupted'; Expected = 'FAIL: identity keystore mismatch' }
+            @{ Mode = 'identity-missing';   Expected = 'FAIL: identity keystore directory missing' }
+        )
+        foreach ($ctrl in $controls) {
+            $mode = $ctrl.Mode
+            $expected = $ctrl.Expected
             $out = & $PythonBin (Join-Path $scriptDir 'check_mysterium.py') --cache-dir $cachePath --negative-control $mode @extraArgs 2>&1
             $rc = $LASTEXITCODE
-            if ($rc -eq 0) {
-                throw "negative control '$mode' unexpectedly exited 0:`n$($out -join "`n")"
+            $lines = @($out | ForEach-Object { "$_" })
+            if ($rc -ne 1) {
+                throw "negative control '$mode' exited $rc (expected 1):`n$($lines -join "`n")"
             }
-            $firstFail = ($out | Where-Object { $_ -match '^FAIL:' } | Select-Object -First 1)
-            Write-Host "  negative-control[$mode]: RED as expected (rc=$rc) -> $firstFail"
+            $matched = $lines | Where-Object { $_.Contains($expected) } | Select-Object -First 1
+            if (-not $matched) {
+                throw "negative control '$mode' did not emit expected '$expected':`n$($lines -join "`n")"
+            }
+            Write-Host "  negative-control[$mode]: RED as expected (rc=$rc) -> $matched"
         }
     }
 

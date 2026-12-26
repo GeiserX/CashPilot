@@ -4,16 +4,17 @@
 Exercises the full native service lifecycle on Linux, macOS, and Windows:
   1. install   - resolve pinned release from catalog overlay, verify SHA-256, safe extract
   2. start     - launch real `myst` in strictly offline localnet mode (no real account/earnings)
-  3. stop      - graceful stop, verify exit, zero leaked children, closed TequilAPI, identity intact
-  4. restart   - re-verify/re-install binary + start, verify same identity ID and keystore bytes
+  3. stop      - graceful stop, verify clean exit, zero leaked processes, closed TequilAPI, identity intact
+  4. restart   - atomic re-install + start, verify same identity ID and keystore bytes
   5. crash     - hard kill (SIGKILL / TerminateProcess), verify identity survived, restart & verify
   6. remove    - remove binary while preserving identity; then explicit identity purge
 
-Also provides negative-control modes (`--negative-control`) that prove the checks fail red when:
-  - a child process leaks past stop (`leaked-child`)
-  - the keystore identity is mutated (`identity-corrupted`)
-  - the keystore identity is deleted (`identity-missing`)
-  - the archive SHA-256 does not match (`bad-sha256`)
+Also provides negative-control modes (`--negative-control`) that prove the checks fail red
+(exit code 1 with a specific `FAIL:` message; exit code 2 if the control failed to trigger):
+  - `bad-sha256`         - wrong expected SHA-256 before extraction
+  - `leaked-child`       - real descendant/orphan survives stop and must be discovered automatically
+  - `identity-corrupted` - keystore file mutated after stop
+  - `identity-missing`   - keystore directory deleted after stop
 """
 
 from __future__ import annotations
@@ -39,9 +40,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 WORKSPACE = Path(__file__).resolve().parents[4]
 DEFAULT_CATALOG_OVERLAY = (
@@ -58,11 +59,34 @@ VERIFIED_MARK = ".verified-sha256"
 MAX_ARCHIVE_BYTES = 512 << 20
 MAX_EXTRACTED_BYTES = 1 << 30
 DUMMY_HERMES_ADDR = "0x0000000000000000000000000000000000000001"
-DEAD_DOCKER_HOST = "unix:///nonexistent/cashpilot-native-check-no-docker.sock"
+DEAD_DOCKER_HOST = (
+    "npipe:////./pipe/cashpilot-native-check-no-docker"
+    if os.name == "nt"
+    else "unix:///nonexistent/cashpilot-native-check-no-docker.sock"
+)
+PROXY_ENV_KEYS = (
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+)
+# Never route loopback TequilAPI calls through an ambient corporate/dev HTTP proxy.
+LOOPBACK_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+# Windows STATUS_CONTROL_C_EXIT (0xC000013A) as unsigned and signed 32-bit int.
+WIN_CTRL_BREAK_CODES = (0, 3221225786, -1073741510)
+STARTUP_READY_MARKER = "Mysterium node started!"
 
 
 class CheckFailure(RuntimeError):
-    """Raised when a verification invariant fails."""
+    """Raised when a verification invariant fails (exit code 1)."""
+
+
+class ControlNotTriggered(RuntimeError):
+    """Raised when a negative control unexpectedly failed to trigger (exit code 2)."""
 
 
 @dataclass(frozen=True)
@@ -262,13 +286,14 @@ def download_https(url: str, dest: Path, max_bytes: int = MAX_ARCHIVE_BYTES) -> 
 def _safe_target_path(dest_dir: Path, member_name: str) -> Path:
     if not member_name or member_name.startswith(("/", "\\")):
         raise CheckFailure(f"refusing unsafe archive member path: {member_name!r}")
-    norm = Path(member_name)
-    if any(part in ("..", "") for part in norm.parts):
+    # Split on both POSIX and Windows separators so Windows drive/traversal paths are caught on all OSes.
+    parts = re.split(r"[/\\]", member_name)
+    if any(part in ("..", "") for part in parts):
         raise CheckFailure(f"refusing archive path traversal: {member_name!r}")
-    if len(norm.parts) > 0 and ":" in norm.parts[0]:
+    if ":" in parts[0]:
         raise CheckFailure(f"refusing drive-qualified archive path: {member_name!r}")
     resolved_root = dest_dir.resolve()
-    target = (resolved_root / norm).resolve()
+    target = (resolved_root / Path(*parts)).resolve()
     if resolved_root != target and resolved_root not in target.parents:
         raise CheckFailure(f"archive member escapes destination: {member_name!r}")
     return target
@@ -288,7 +313,7 @@ def safe_extract_archive(
                         f"refusing special archive member {member.name!r}"
                     )
                 if member.isdir():
-                    target = _safe_target_path(dest_dir, member.name.rstrip("/"))
+                    target = _safe_target_path(dest_dir, member.name.rstrip("/\\"))
                     target.mkdir(parents=True, exist_ok=True)
                     continue
                 if not member.isfile():
@@ -310,7 +335,7 @@ def safe_extract_archive(
         with zipfile.ZipFile(archive_path, "r") as zf:
             for info in zf.infolist():
                 if info.is_dir():
-                    target = _safe_target_path(dest_dir, info.filename.rstrip("/"))
+                    target = _safe_target_path(dest_dir, info.filename.rstrip("/\\"))
                     target.mkdir(parents=True, exist_ok=True)
                     continue
                 # Reject symlinks encoded in Unix external_attr.
@@ -336,18 +361,32 @@ def install_mysterium(
     binary_override: Optional[Path] = None,
     expected_sha256_override: Optional[str] = None,
 ) -> Path:
-    """Install verified `myst` binary into `install_dir` and write `.verified-sha256`."""
+    """Install `myst` atomically via `os.replace` (fresh inode) into `install_dir`.
+
+    When installing from an archive, verifies SHA-256 and writes `.verified-sha256`.
+    When using `--binary` override, skips SHA-256 verification and does NOT write
+    `.verified-sha256`.
+    """
     expected_sha = expected_sha256_override or spec.sha256
     install_dir.mkdir(parents=True, exist_ok=True)
     bin_path = install_dir / spec.bin_name
+    mark_path = install_dir / VERIFIED_MARK
 
     if binary_override is not None:
         if not binary_override.is_file():
             raise CheckFailure(f"binary override does not exist: {binary_override}")
-        shutil.copy2(binary_override, bin_path)
-        if os.name != "nt":
-            bin_path.chmod(0o755)
-        (install_dir / VERIFIED_MARK).write_text(expected_sha + "\n", encoding="utf-8")
+        # Copy to a sibling temp file and os.replace so macOS gets a fresh inode
+        # (overwriting an executed Mach-O in place triggers SIGKILL CS_INVALID).
+        tmp_bin = install_dir / f".{spec.bin_name}.tmp-{os.getpid()}-{time.time_ns()}"
+        try:
+            shutil.copy2(binary_override, tmp_bin)
+            if os.name != "nt":
+                tmp_bin.chmod(0o755)
+            os.replace(tmp_bin, bin_path)
+        except Exception:
+            tmp_bin.unlink(missing_ok=True)
+            raise
+        mark_path.unlink(missing_ok=True)
         return bin_path
 
     if archive_path is None:
@@ -362,7 +401,8 @@ def install_mysterium(
 
     verify_sha256(archive_path, expected_sha)
 
-    staging = install_dir.parent / f".staging-{install_dir.name}-{os.getpid()}"
+    # Stage inside install_dir so os.replace is always on the same filesystem.
+    staging = install_dir / f".staging-{os.getpid()}-{time.time_ns()}"
     if staging.exists():
         shutil.rmtree(staging)
     try:
@@ -374,10 +414,8 @@ def install_mysterium(
             )
         if os.name != "nt":
             staged_bin.chmod(0o755)
-        shutil.copy2(staged_bin, bin_path)
-        if os.name != "nt":
-            bin_path.chmod(0o755)
-        (install_dir / VERIFIED_MARK).write_text(expected_sha + "\n", encoding="utf-8")
+        os.replace(staged_bin, bin_path)
+        mark_path.write_text(expected_sha + "\n", encoding="utf-8")
     finally:
         if staging.exists():
             shutil.rmtree(staging, ignore_errors=True)
@@ -506,9 +544,11 @@ def build_offline_myst_args(
 
 
 def isolated_env(home_dir: Path) -> Dict[str, str]:
-    """Return a clean environment isolated from real HOME and Docker."""
+    """Return a clean environment isolated from real HOME, proxies, and Docker."""
     home_dir.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
+    for key in PROXY_ENV_KEYS:
+        env.pop(key, None)
     env["HOME"] = str(home_dir)
     env["USERPROFILE"] = str(home_dir)
     env["XDG_CONFIG_HOME"] = str(home_dir / ".config")
@@ -532,7 +572,8 @@ def pid_alive(pid: int) -> bool:
                 f"if (Get-Process -Id {pid} -ErrorAction SilentlyContinue) {{ exit 0 }} else {{ exit 1 }}",
             ],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         return proc.returncode == 0
@@ -543,6 +584,86 @@ def pid_alive(pid: int) -> bool:
         return False
     except PermissionError:
         return True
+
+
+def _kill_pid_force(pid: int) -> None:
+    if pid <= 0:
+        return
+    if os.name == "nt":
+        subprocess.run(
+            [
+                "powershell",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                f"Stop-Process -Id {pid} -Force -ErrorAction SilentlyContinue",
+            ],
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        return
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except OSError:
+        pass
+
+
+def _kill_pgid_force(pgid: int) -> None:
+    if pgid <= 0 or os.name == "nt":
+        return
+    try:
+        os.killpg(pgid, signal.SIGKILL)
+    except OSError:
+        pass
+
+
+def process_group_pids(pgid: int) -> List[int]:
+    """Return live PIDs belonging to POSIX process group `pgid` (catches re-parented orphans)."""
+    if pgid <= 0 or os.name == "nt":
+        return []
+    # Fast kernel check: ESRCH means no process in the group exists.
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return []
+    except PermissionError:
+        pass
+
+    found: Set[int] = set()
+    if shutil.which("ps"):
+        proc = subprocess.run(
+            ["ps", "-A", "-o", "pid=,pgid="],
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        if proc.returncode == 0:
+            for line in proc.stdout.splitlines():
+                parts = line.split()
+                if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+                    if int(parts[1]) == pgid:
+                        found.add(int(parts[0]))
+            return sorted(found)
+
+    # Linux /proc fallback when `ps` is unavailable.
+    proc_root = Path("/proc")
+    if proc_root.is_dir():
+        for entry in proc_root.iterdir():
+            if not entry.name.isdigit():
+                continue
+            try:
+                stat_text = (entry / "stat").read_text(encoding="utf-8", errors="replace")
+                rparen = stat_text.rfind(")")
+                fields = stat_text[rparen + 2 :].split()
+                # fields[0]=state, fields[1]=ppid, fields[2]=pgrp
+                if len(fields) >= 3 and int(fields[2]) == pgid:
+                    found.add(int(entry.name))
+            except OSError:
+                continue
+    return sorted(found)
 
 
 def child_pids_of(pid: int) -> List[int]:
@@ -558,7 +679,8 @@ def child_pids_of(pid: int) -> List[int]:
                 f"(Get-CimInstance Win32_Process -Filter 'ParentProcessId = {pid}').ProcessId",
             ],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         if proc.returncode != 0:
@@ -569,7 +691,8 @@ def child_pids_of(pid: int) -> List[int]:
         proc = subprocess.run(
             ["pgrep", "-P", str(pid)],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         return [int(line.strip()) for line in proc.stdout.splitlines() if line.strip().isdigit()]
@@ -582,7 +705,7 @@ def child_pids_of(pid: int) -> List[int]:
             if not entry.name.isdigit():
                 continue
             try:
-                stat_text = (entry / "stat").read_text(encoding="utf-8")
+                stat_text = (entry / "stat").read_text(encoding="utf-8", errors="replace")
                 rparen = stat_text.rfind(")")
                 fields = stat_text[rparen + 2 :].split()
                 if len(fields) >= 2 and int(fields[1]) == pid:
@@ -592,16 +715,73 @@ def child_pids_of(pid: int) -> List[int]:
     return children
 
 
-def assert_no_leaked_processes(main_pid: int, tracked_children: List[int]) -> None:
-    leaked: List[int] = []
+def descendant_pids_of(root_pid: int) -> List[int]:
+    """Recursively snapshot all live descendants of `root_pid`."""
+    if root_pid <= 0:
+        return []
+    if os.name == "nt":
+        ps_script = (
+            "$all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId; "
+            "$byParent = @{}; "
+            "foreach ($p in $all) { "
+            "  $k = [int]$p.ParentProcessId; "
+            "  if (-not $byParent.ContainsKey($k)) { $byParent[$k] = @() }; "
+            "  $byParent[$k] += [int]$p.ProcessId "
+            "}; "
+            f"$queue = [System.Collections.Queue]::new(); $queue.Enqueue({root_pid}); "
+            "$seen = @{}; $out = @(); "
+            "while ($queue.Count -gt 0) { "
+            "  $cur = $queue.Dequeue(); "
+            "  if ($byParent.ContainsKey($cur)) { "
+            "    foreach ($c in $byParent[$cur]) { "
+            "      if (-not $seen.ContainsKey($c)) { $seen[$c] = $true; $out += $c; $queue.Enqueue($c) } "
+            "    } "
+            "  } "
+            "}; "
+            "$out"
+        )
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_script],
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        if proc.returncode != 0:
+            return []
+        return sorted(
+            {int(line.strip()) for line in proc.stdout.splitlines() if line.strip().isdigit()}
+        )
+
+    visited: Set[int] = set()
+    queue: List[int] = [root_pid]
+    while queue:
+        cur = queue.pop(0)
+        for child in child_pids_of(cur):
+            if child not in visited:
+                visited.add(child)
+                queue.append(child)
+    return sorted(visited)
+
+
+def assert_no_leaked_processes(
+    main_pid: int,
+    tracked_descendants: List[int],
+    pgid: Optional[int] = None,
+) -> None:
+    leaked: Set[int] = set()
     if pid_alive(main_pid):
-        leaked.append(main_pid)
-    for cpid in set(tracked_children) | set(child_pids_of(main_pid)):
+        leaked.add(main_pid)
+    for cpid in set(tracked_descendants) | set(descendant_pids_of(main_pid)):
         if pid_alive(cpid):
-            leaked.append(cpid)
+            leaked.add(cpid)
+    if os.name != "nt" and pgid and pgid > 0:
+        for gpid in process_group_pids(pgid):
+            if pid_alive(gpid):
+                leaked.add(gpid)
     if leaked:
         raise CheckFailure(
-            f"leaked process(es) still alive after stop: {sorted(set(leaked))}"
+            f"leaked process(es) still alive after stop: {sorted(leaked)}"
         )
 
 
@@ -631,7 +811,7 @@ def tequilapi_json(
         headers=headers,
         method=method,
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with LOOPBACK_OPENER.open(req, timeout=timeout) as resp:
         if resp.status != 200:
             raise CheckFailure(f"TequilAPI {method} {path} returned HTTP {resp.status}")
         return json.loads(resp.read().decode("utf-8"))
@@ -692,6 +872,34 @@ def write_native_state(
     return state_path
 
 
+def _leaked_child_wrapper_cmd(myst_cmd: List[str]) -> List[str]:
+    """Build a launch command that spawns a real survivor descendant in the same process tree/group.
+
+    On POSIX, spawns a sleeper child in the same process group and then `os.execv`s real `myst`
+    so `myst` keeps the exact PID/PGID and the sleeper becomes a real re-parented orphan on stop.
+    On Windows, spawns both the sleeper child and real `myst`, forwards CTRL_BREAK_EVENT, and exits
+    when `myst` exits while leaving the sleeper alive for the harness to discover automatically.
+    """
+    if os.name != "nt":
+        script = (
+            "import os, subprocess, sys; "
+            "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], "
+            "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); "
+            "os.execv(sys.argv[1], sys.argv[1:])"
+        )
+        return [sys.executable, "-c", script, *myst_cmd]
+
+    script = (
+        "import signal, subprocess, sys; "
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], "
+        "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); "
+        "child = subprocess.Popen(sys.argv[1:]); "
+        "signal.signal(signal.SIGBREAK, lambda *_: child.send_signal(signal.CTRL_BREAK_EVENT)); "
+        "sys.exit(child.wait())"
+    )
+    return [sys.executable, "-c", script, *myst_cmd]
+
+
 def start_myst(
     bin_path: Path,
     state_root: Path,
@@ -700,9 +908,11 @@ def start_myst(
     expected_version: str,
     log_name: str,
     startup_timeout_s: float = 30.0,
-) -> Tuple[subprocess.Popen, int, Dict[str, object], List[int]]:
+    inject_leaked_child: bool = False,
+) -> Tuple[subprocess.Popen, int, Dict[str, object], List[int], Optional[int]]:
     port = free_loopback_port()
-    cmd = build_offline_myst_args(bin_path, state_root, port, stub_port)
+    myst_cmd = build_offline_myst_args(bin_path, state_root, port, stub_port)
+    cmd = _leaked_child_wrapper_cmd(myst_cmd) if inject_leaked_child else myst_cmd
     log_path = state_root / log_name
     log_fh = log_path.open("w", encoding="utf-8")
 
@@ -718,67 +928,125 @@ def start_myst(
 
     proc = subprocess.Popen(cmd, **popen_kwargs)
     log_fh.close()
+    pgid: Optional[int] = proc.pid if os.name != "nt" else None
 
-    deadline = time.monotonic() + startup_timeout_s
-    health: Optional[Dict[str, object]] = None
-    while time.monotonic() < deadline:
-        if proc.poll() is not None:
+    try:
+        deadline = time.monotonic() + startup_timeout_s
+        health: Optional[Dict[str, object]] = None
+        ready_logged = False
+        while time.monotonic() < deadline:
+            if proc.poll() is not None:
+                tail = log_path.read_text(encoding="utf-8", errors="replace")[-2000:]
+                raise CheckFailure(
+                    f"myst exited early with rc={proc.returncode} before startup completed:\n{tail}"
+                )
+            if health is None:
+                try:
+                    health = tequilapi_json(port, "GET", "/healthcheck", timeout=1.0)
+                except Exception:
+                    health = None
+            if health is not None:
+                log_text = log_path.read_text(encoding="utf-8", errors="replace")
+                if STARTUP_READY_MARKER in log_text:
+                    ready_logged = True
+                    break
+            time.sleep(0.2)
+
+        if health is None or not ready_logged:
             tail = log_path.read_text(encoding="utf-8", errors="replace")[-2000:]
-            raise CheckFailure(
-                f"myst exited early with rc={proc.returncode} before healthcheck:\n{tail}"
+            why = (
+                f"myst did not answer /healthcheck within {startup_timeout_s}s"
+                if health is None
+                else f"myst answered /healthcheck but did not log {STARTUP_READY_MARKER!r} within {startup_timeout_s}s"
             )
-        try:
-            health = tequilapi_json(port, "GET", "/healthcheck", timeout=1.0)
-            break
-        except Exception:
-            time.sleep(0.25)
+            raise CheckFailure(f"{why}:\n{tail}")
 
-    if health is None:
-        proc.kill()
-        proc.wait(timeout=5)
-        tail = log_path.read_text(encoding="utf-8", errors="replace")[-2000:]
-        raise CheckFailure(f"myst did not answer /healthcheck within {startup_timeout_s}s:\n{tail}")
+        if expected_version and health.get("version") != expected_version:
+            raise CheckFailure(
+                f"unexpected myst version in /healthcheck: expected {expected_version!r}, "
+                f"got {health.get('version')!r}"
+            )
+        health_pid = int(health.get("process", -1))
+        valid_pids = {proc.pid}
+        if inject_leaked_child and os.name == "nt":
+            valid_pids.update(descendant_pids_of(proc.pid))
+        if health_pid not in valid_pids:
+            raise CheckFailure(
+                f"/healthcheck process mismatch: expected pid in {sorted(valid_pids)}, got {health_pid}"
+            )
 
-    if expected_version and health.get("version") != expected_version:
-        raise CheckFailure(
-            f"unexpected myst version in /healthcheck: expected {expected_version!r}, got {health.get('version')!r}"
-        )
-    if int(health.get("process", -1)) != proc.pid:
-        raise CheckFailure(
-            f"/healthcheck process mismatch: expected pid {proc.pid}, got {health.get('process')}"
-        )
-
-    children = child_pids_of(proc.pid)
-    return proc, port, health, children
+        descendants = descendant_pids_of(proc.pid)
+        return proc, port, health, descendants, pgid
+    except Exception:
+        # Never leak a live myst or helper process on startup validation failure.
+        for dpid in descendant_pids_of(proc.pid):
+            _kill_pid_force(dpid)
+        if pgid is not None:
+            _kill_pgid_force(pgid)
+        if proc.poll() is None:
+            proc.kill()
+            try:
+                proc.wait(timeout=5)
+            except Exception:
+                pass
+        raise
 
 
 def stop_myst(
     proc: subprocess.Popen,
     port: int,
-    tracked_children: List[int],
+    tracked_descendants: List[int],
+    pgid: Optional[int] = None,
     hard_kill: bool = False,
     timeout_s: float = 15.0,
 ) -> int:
     pid = proc.pid
+    # Snapshot descendants right before signalling so re-parented children are still tracked.
+    pre_stop_descendants = sorted(set(tracked_descendants) | set(descendant_pids_of(pid)))
+
     if proc.poll() is None:
         if hard_kill:
             if os.name == "nt":
                 proc.kill()  # TerminateProcess
             else:
                 os.kill(pid, signal.SIGKILL)
+            try:
+                rc = proc.wait(timeout=timeout_s)
+            except subprocess.TimeoutExpired as exc:
+                raise CheckFailure(
+                    f"myst pid={pid} did not exit within {timeout_s}s after hard kill"
+                ) from exc
+            if rc == 0:
+                raise CheckFailure(
+                    f"hard kill of myst pid={pid} unexpectedly returned exit code 0"
+                )
         else:
             if os.name == "nt":
-                try:
-                    proc.send_signal(signal.CTRL_BREAK_EVENT)
-                except Exception:
-                    proc.terminate()
+                proc.send_signal(signal.CTRL_BREAK_EVENT)
             else:
                 os.kill(pid, signal.SIGTERM)
-        try:
-            rc = proc.wait(timeout=timeout_s)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            rc = proc.wait(timeout=5)
+            try:
+                rc = proc.wait(timeout=timeout_s)
+            except subprocess.TimeoutExpired as exc:
+                # Force-clean before failing so the process is not left behind.
+                for dpid in pre_stop_descendants:
+                    _kill_pid_force(dpid)
+                if pgid is not None:
+                    _kill_pgid_force(pgid)
+                proc.kill()
+                try:
+                    proc.wait(timeout=5)
+                except Exception:
+                    pass
+                raise CheckFailure(
+                    f"myst pid={pid} did not exit gracefully within {timeout_s}s"
+                ) from exc
+            expected_rcs = WIN_CTRL_BREAK_CODES if os.name == "nt" else (0,)
+            if rc not in expected_rcs:
+                raise CheckFailure(
+                    f"graceful stop of myst pid={pid} returned non-zero exit code {rc} "
+                    f"(expected {expected_rcs})"
+                )
     else:
         rc = int(proc.returncode)
 
@@ -787,24 +1055,9 @@ def stop_myst(
     while time.monotonic() < deadline and pid_alive(pid):
         time.sleep(0.05)
 
-    assert_no_leaked_processes(pid, tracked_children)
+    assert_no_leaked_processes(pid, pre_stop_descendants, pgid=pgid)
     assert_port_closed(port)
     return rc
-
-
-def _spawn_detached_sleeper(home_dir: Path) -> subprocess.Popen:
-    """Spawn a real short-lived survivor process for the `leaked-child` negative control."""
-    cmd = [sys.executable, "-c", "import time; time.sleep(30)"]
-    kwargs: Dict[str, object] = {
-        "stdout": subprocess.DEVNULL,
-        "stderr": subprocess.DEVNULL,
-        "env": isolated_env(home_dir),
-    }
-    if os.name == "nt":
-        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
-    else:
-        kwargs["start_new_session"] = True
-    return subprocess.Popen(cmd, **kwargs)
 
 
 def run_lifecycle(
@@ -840,7 +1093,7 @@ def run_lifecycle(
             binary_override=None,
             expected_sha256_override=bad_sha,
         )
-        raise CheckFailure("bad-sha256 negative control unexpectedly succeeded")
+        raise ControlNotTriggered("bad-sha256 negative control unexpectedly succeeded")
 
     # Phase 1: Install
     bin_path = install_mysterium(
@@ -853,7 +1106,8 @@ def run_lifecycle(
     ver_out = subprocess.check_output(
         [str(bin_path), "--version"],
         env=isolated_env(home_dir),
-        text=True,
+        encoding="utf-8",
+        errors="replace",
         stderr=subprocess.STDOUT,
         timeout=15,
     ).strip()
@@ -861,17 +1115,29 @@ def run_lifecycle(
         raise CheckFailure(
             f"installed myst --version {ver_out!r} does not contain pinned {spec.version!r}"
         )
-    print(f"step1: install verified bin={bin_path} sha256={spec.sha256[:12]}... version={spec.version}")
+    if binary_override is not None:
+        print(f"step1: UNVERIFIED binary override bin={bin_path} version={spec.version}")
+    else:
+        print(
+            f"step1: install verified bin={bin_path} sha256={spec.sha256[:12]}... "
+            f"version={spec.version}"
+        )
 
-    active_procs: List[subprocess.Popen] = []
-    leaked_control_proc: Optional[subprocess.Popen] = None
+    active_procs: List[Tuple[subprocess.Popen, Optional[int], List[int]]] = []
     try:
         with OfflineObserverStub() as stub:
             # Phase 2: Start + create identity
-            proc1, port1, health1, children1 = start_myst(
-                bin_path, state_root, home_dir, stub.port, spec.version, "run1.log"
+            inject_leak = negative_control == "leaked-child"
+            proc1, port1, _, children1, pgid1 = start_myst(
+                bin_path,
+                state_root,
+                home_dir,
+                stub.port,
+                spec.version,
+                "run1.log",
+                inject_leaked_child=inject_leak,
             )
-            active_procs.append(proc1)
+            active_procs.append((proc1, pgid1, list(children1)))
             write_native_state(native_dir, bin_path, spec, proc1.pid, "running")
 
             created = tequilapi_json(port1, "POST", "/identities", {"passphrase": ""})
@@ -889,12 +1155,18 @@ def run_lifecycle(
                 f"keystore_files={len(snap.files)} children={children1 or 'none'}"
             )
 
-            # Phase 3: Graceful stop
-            if negative_control == "leaked-child":
-                leaked_control_proc = _spawn_detached_sleeper(home_dir)
-                children1.append(leaked_control_proc.pid)
-
-            rc1 = stop_myst(proc1, port1, children1, hard_kill=False)
+            # Phase 3: Graceful stop (for leaked-child, pass empty tracked list so discovery is truly tested)
+            rc1 = stop_myst(
+                proc1,
+                port1,
+                [] if inject_leak else children1,
+                pgid=pgid1,
+                hard_kill=False,
+            )
+            if inject_leak:
+                raise ControlNotTriggered(
+                    "leaked-child negative control unexpectedly passed stop"
+                )
             write_native_state(native_dir, bin_path, spec, 0, "stopped")
 
             if negative_control == "identity-corrupted":
@@ -907,9 +1179,13 @@ def run_lifecycle(
                 shutil.rmtree(keystore_dir)
 
             verify_keystore_preserved(snap, keystore_dir)
+            if negative_control in ("identity-corrupted", "identity-missing"):
+                raise ControlNotTriggered(
+                    f"{negative_control} negative control unexpectedly passed verification"
+                )
             print(f"step3: graceful stop rc={rc1} pid={proc1.pid} dead, identity preserved")
 
-            # Phase 4: Re-install (upgrade simulation) + start -> identity preserved
+            # Phase 4: Atomic re-install (upgrade simulation) + start -> identity preserved
             bin_path = install_mysterium(
                 spec,
                 install_dir,
@@ -917,10 +1193,10 @@ def run_lifecycle(
                 cache_dir=cache_dir,
                 binary_override=binary_override,
             )
-            proc2, port2, _, children2 = start_myst(
+            proc2, port2, _, children2, pgid2 = start_myst(
                 bin_path, state_root, home_dir, stub.port, spec.version, "run2.log"
             )
-            active_procs.append(proc2)
+            active_procs.append((proc2, pgid2, list(children2)))
             if proc2.pid == proc1.pid:
                 raise CheckFailure("restarted myst unexpectedly reused exact previous PID")
             write_native_state(native_dir, bin_path, spec, proc2.pid, "running")
@@ -938,13 +1214,13 @@ def run_lifecycle(
             )
 
             # Phase 5: Simulated crash (SIGKILL / TerminateProcess) -> restart -> identity preserved
-            crash_rc = stop_myst(proc2, port2, children2, hard_kill=True)
+            crash_rc = stop_myst(proc2, port2, children2, pgid=pgid2, hard_kill=True)
             verify_keystore_preserved(snap, keystore_dir)
 
-            proc3, port3, _, children3 = start_myst(
+            proc3, port3, _, children3, pgid3 = start_myst(
                 bin_path, state_root, home_dir, stub.port, spec.version, "run3.log"
             )
-            active_procs.append(proc3)
+            active_procs.append((proc3, pgid3, list(children3)))
             write_native_state(native_dir, bin_path, spec, proc3.pid, "running")
 
             listed3 = tequilapi_json(port3, "GET", "/identities")
@@ -960,7 +1236,7 @@ def run_lifecycle(
             )
 
             # Graceful stop before removal
-            rc3 = stop_myst(proc3, port3, children3, hard_kill=False)
+            rc3 = stop_myst(proc3, port3, children3, pgid=pgid3, hard_kill=False)
             write_native_state(native_dir, bin_path, spec, 0, "stopped")
             verify_keystore_preserved(snap, keystore_dir)
 
@@ -991,19 +1267,17 @@ def run_lifecycle(
                 "stub_requests": len(stub.requests),
             }
     finally:
-        for p in active_procs:
+        for p, pgid, known_children in active_procs:
+            for dpid in set(known_children) | set(descendant_pids_of(p.pid)):
+                _kill_pid_force(dpid)
+            if pgid is not None:
+                _kill_pgid_force(pgid)
             if p.poll() is None:
                 p.kill()
                 try:
                     p.wait(timeout=5)
                 except Exception:
                     pass
-        if leaked_control_proc is not None and leaked_control_proc.poll() is None:
-            leaked_control_proc.kill()
-            try:
-                leaked_control_proc.wait(timeout=5)
-            except Exception:
-                pass
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -1049,7 +1323,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "--negative-control",
         choices=("leaked-child", "identity-corrupted", "identity-missing", "bad-sha256"),
         default=None,
-        help="Inject a specific failure to prove the harness catches it and exits non-zero.",
+        help="Inject a specific failure to prove the harness catches it and exits 1.",
     )
     args = parser.parse_args(argv)
 
@@ -1066,7 +1340,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             negative_control=args.negative_control,
         )
         return 0
-    except CheckFailure as exc:
+    except ControlNotTriggered as exc:
+        print(f"FAIL (control not triggered): {exc}", file=sys.stderr)
+        return 2
+    except (CheckFailure, OSError, urllib.error.URLError, subprocess.SubprocessError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
         return 1
     finally:
