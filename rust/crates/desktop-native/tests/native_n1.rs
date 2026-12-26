@@ -24,11 +24,7 @@ const HELPER_ENV: &str = "CASHPILOT_N1_HELPER";
 struct StaticDownloader(BTreeMap<String, Vec<u8>>);
 
 impl Downloader for StaticDownloader {
-    fn get<'a>(
-        &'a self,
-        url: &'a str,
-        _max: u64,
-    ) -> BoxFuture<'a, Result<(u16, Vec<u8>), String>> {
+    fn get<'a>(&'a self, url: &'a str, _max: u64) -> BoxFuture<'a, Result<(u16, Vec<u8>), String>> {
         let body = self.0.get(url).cloned();
         Box::pin(async move { Ok(body.map_or((404, Vec::new()), |b| (200, b))) })
     }
@@ -133,7 +129,10 @@ async fn n1_gap5_stop_kills_helper_child_processes_in_process_group() {
         .trim()
         .parse()
         .unwrap();
-    assert!(is_pid_alive(helper_pid), "helper should be alive before stop");
+    assert!(
+        is_pid_alive(helper_pid),
+        "helper should be alive before stop"
+    );
 
     p.stop(&held, "demo", 0).await.unwrap();
 
@@ -181,7 +180,10 @@ async fn n1_gap2_stop_bounds_wait_and_keeps_registry_pid_when_child_stuck() {
     );
     let reg = p.read_registry().unwrap();
     let entry = reg.entries.get("demo").expect("registry entry must remain");
-    assert_eq!(entry.pid, pid, "registry entry must keep pid until confirmed dead");
+    assert_eq!(
+        entry.pid, pid,
+        "registry entry must keep pid until confirmed dead"
+    );
     assert_eq!(entry.desired, "stopped");
 }
 
@@ -286,7 +288,10 @@ async fn n1_gap8_child_survives_parent_process_exit_and_keeps_writing_log() {
     // Clean up the service process.
     let _ = cashpilot_desktop_runtime::process_probe::signal_pid(service_pid as u32, true);
 
-    assert!(still_alive, "service pid={service_pid} died after parent exited");
+    assert!(
+        still_alive,
+        "service pid={service_pid} died after parent exited"
+    );
     assert!(
         grew,
         "service log at {} stopped growing after parent exited (size_after_exit={size_after_exit})",
@@ -319,7 +324,10 @@ async fn n1_gap8_second_process_takes_over_and_stops_without_restart() {
     }
     assert!(service_pid > 0);
     assert!(parent.wait().unwrap().success());
-    assert!(is_pid_alive(service_pid), "service must survive parent exit");
+    assert!(
+        is_pid_alive(service_pid),
+        "service must survive parent exit"
+    );
 
     // Second provider takes over without restarting.
     let p2 = make_provider(dir.path(), &[], |p| {
@@ -340,7 +348,10 @@ async fn n1_gap8_second_process_takes_over_and_stops_without_restart() {
         !is_pid_alive(service_pid),
         "second provider stop() must terminate adopted process"
     );
-    assert_eq!(p2.read_registry().unwrap().entries.get("demo").unwrap().pid, 0);
+    assert_eq!(
+        p2.read_registry().unwrap().entries.get("demo").unwrap().pid,
+        0
+    );
 }
 
 /// Gap 8c: Log size limit holds via copy-truncate rotation across handover (`take_over`),
@@ -348,7 +359,8 @@ async fn n1_gap8_second_process_takes_over_and_stops_without_restart() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn n1_gap8_log_stays_under_limit_across_handover() {
     let dir = tempfile::tempdir().unwrap();
-    let body = script("i=0; while :; do i=$((i+1)); echo \"line-$i-0123456789abcdef\"; sleep 0.01; done");
+    let body =
+        script("i=0; while :; do i=$((i+1)); echo \"line-$i-0123456789abcdef\"; sleep 0.01; done");
     let url = "https://example.invalid/earner";
     let p1 = make_provider(dir.path(), &[(url, body.clone())], |p| {
         p.log_cap = 256;
@@ -379,34 +391,68 @@ async fn n1_gap8_log_stays_under_limit_across_handover() {
     // Let it rotate again under p2.
     tokio::time::sleep(Duration::from_millis(150)).await;
     let tail = p2.logs("demo", 20);
-    assert!(tail.contains("line-"), "logs() must still read rotated + active log: {tail}");
+    assert!(
+        tail.contains("line-"),
+        "logs() must still read rotated + active log: {tail}"
+    );
 
     let held = p2.lock_for_change("demo", "Demo", 0).await.unwrap();
     p2.stop(&held, "demo", 0).await.unwrap();
     assert!(!is_pid_alive(pid));
     assert!(log_path.exists() && backup_path.exists());
+    // Trigger one final rotation check and verify the active log stays under cap and .1 is populated.
+    let _ = cashpilot_desktop_native::native::rotate_log_if_needed(&log_path, 256);
+    let active_len = fs::metadata(&log_path).unwrap().len();
+    let backup_len = fs::metadata(&backup_path).unwrap().len();
+    assert!(
+        active_len <= 256,
+        "active log must stay <= 256 bytes after rotation, got {active_len}"
+    );
+    assert!(backup_len > 0, "backup log.1 must contain rotated output");
 }
 
-/// Gap 6: `start()` must check `!mp.done.is_cancelled()` so a panicked/dead supervisor with a
-/// reused live PID is never mistaken for our running service.
+/// Gap 5 (hardened): A helper child that traps/ignores SIGTERM while its leader exits
+/// immediately on SIGTERM must STILL be killed (via SIGKILL to the process group before
+/// reaping the leader) before stop() returns Ok.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn n1_gap6_start_checks_done_is_cancelled_on_reused_pid() {
+async fn n1_gap5_stop_kills_sigterm_ignoring_helper_after_leader_exits() {
     let dir = tempfile::tempdir().unwrap();
-    let body = script("while :; do sleep 1; done");
+    let helper_pid_file = dir.path().join("stubborn-helper.pid");
+    let body = script(&format!(
+        "(trap '' TERM; sleep 60) &\necho $! > '{}'\ntrap 'exit 0' TERM\nwhile :; do sleep 0.05; done",
+        helper_pid_file.display()
+    ));
     let url = "https://example.invalid/earner";
-    // Start a service, stop it via detach so its process is killed manually, then verify
-    // when its registry entry is stopped/gone and we call start, a fresh process is launched.
     let p = make_provider(dir.path(), &[(url, body.clone())], |_| {});
     let spec = make_spec("demo", url, &body);
     let held = p.lock_for_change("demo", "Demo", 0).await.unwrap();
-    let info = p.deploy(&held, &spec, None).await.unwrap();
-    let pid1: i32 = info.container_id.parse().unwrap();
-    p.stop(&held, "demo", 0).await.unwrap();
-    assert!(!is_pid_alive(pid1));
+    p.deploy(&held, &spec, None).await.unwrap();
 
-    // Re-starting after stop launches a new PID (verifying done.is_cancelled path).
-    p.start(&held, "demo").await.unwrap();
-    let pid2 = p.read_registry().unwrap().entries.get("demo").unwrap().pid;
-    assert!(pid2 > 0 && pid2 != pid1 && is_pid_alive(pid2));
+    assert!(
+        wait_until(Duration::from_secs(5), || {
+            fs::read_to_string(&helper_pid_file)
+                .ok()
+                .and_then(|s| s.trim().parse::<i32>().ok())
+                .is_some()
+        })
+        .await,
+        "stubborn helper pid file was never written"
+    );
+    let helper_pid: i32 = fs::read_to_string(&helper_pid_file)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    assert!(is_pid_alive(helper_pid));
+
     p.stop(&held, "demo", 0).await.unwrap();
+
+    let dead = wait_until(Duration::from_secs(2), || !is_pid_alive(helper_pid)).await;
+    if !dead {
+        let _ = cashpilot_desktop_runtime::process_probe::signal_pid(helper_pid as u32, true);
+    }
+    assert!(
+        dead,
+        "SIGTERM-ignoring helper pid={helper_pid} survived stop() after leader exited"
+    );
 }
