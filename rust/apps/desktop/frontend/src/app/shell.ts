@@ -1,6 +1,6 @@
 // The page chrome every screen draws: the top bar, the page head and foot, and the
 // wiring they all share (navigation, the currency picker, the release note).
-import { DismissReleaseNotice, NO_ANSWER_MS, NotReady, SaveSettings } from "../bridge/app";
+import { DismissReleaseNotice, NO_ANSWER_MS, NotReady, SaveSettings, StartNoteShown } from "../bridge/app";
 import { focusHeading } from "../render/focus";
 import { notReady } from "../render/not_ready";
 import { escapeHtml } from "../render/format";
@@ -26,9 +26,18 @@ export function setVersion(next: string) {
 // What the start says about the data of an earlier version, in English. It stays on
 // every page until the window closes. "" when there is nothing to say.
 let startNote = "";
+let startNoteSaid = false;
 
 export function setStartNote(next: string) {
   startNote = next;
+}
+
+// Rust gives the news of an update again at each start until the user has seen them. One
+// that could not be noted comes again, so nobody has to read that error.
+function sayStartNoteShown() {
+  if (startNoteSaid || !root.querySelector(".start-note")) return;
+  startNoteSaid = true;
+  void StartNoteShown().catch(() => { startNoteSaid = false; });
 }
 
 // One bar, no sidebar: brand, the views, then the money and the alerts. The page
@@ -486,6 +495,7 @@ export function drawPage(html: string, wire: (scope: ParentNode) => void = () =>
     wireShellNav(scope);
     wire(scope);
   });
+  sayStartNoteShown();
   maybeResetScroll();
 }
 

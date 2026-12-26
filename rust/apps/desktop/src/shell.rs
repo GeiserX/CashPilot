@@ -19,7 +19,7 @@ pub struct ShellState {
 }
 
 impl ShellState {
-    fn dirs(&self) -> Result<&(PathBuf, Option<PathBuf>), String> {
+    pub(crate) fn dirs(&self) -> Result<&(PathBuf, Option<PathBuf>), String> {
         self.dirs
             .get()
             .ok_or_else(|| cashpilot_desktop_app::ERR_STILL_STARTING.to_owned())

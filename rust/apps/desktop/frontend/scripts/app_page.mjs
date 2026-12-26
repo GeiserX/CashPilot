@@ -85,6 +85,7 @@ function standIn(table) {
     GetDesktopInfo: () => ({ name: "CashPilotClub Desktop", version: "0.0.0", setupAvailable: false }),
     // The start is over and says nothing, unless a scenario sets window.start.
     TakeoverStatus: () => window.start?.() ?? { state: "done", reason: "ok", detail: "" },
+    StartNoteShown: () => window.noteShown?.(),
     TakeSetupResume: () => window.setupAsked?.() ?? false,
     OpenLink: (url) => window.onOpen?.(url),
   };
