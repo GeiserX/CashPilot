@@ -583,6 +583,29 @@ fn volume_targets(raw: &[String]) -> BTreeSet<String> {
     out
 }
 
+/// The digest that a build has in the repository of `reference`, from its `RepoDigests`. Empty
+/// when it did not come from there: the digest of another repository says nothing about this one
+/// (Go `repoDigest`, `imageupdate.go:145-155`).
+pub fn repo_digest(digests: &[String], reference: &str) -> String {
+    let want = canonical_repo(split_ref(reference).0);
+    let mut named = digests.iter().filter_map(|d| d.split_once('@'));
+    let own = named.find(|(repo, _)| canonical_repo(repo) == want);
+    own.map(|(_, digest)| digest.to_owned()).unwrap_or_default()
+}
+
+/// The full name of a repository, as Docker resolves it (Go `canonicalRepo`).
+fn canonical_repo(name: &str) -> String {
+    let (host, path) = match name.split_once('/') {
+        Some((host, path)) if host.contains(['.', ':']) || host == "localhost" => (host, path),
+        _ => ("docker.io", name),
+    };
+    match (host, path.contains('/')) {
+        ("docker.io" | "index.docker.io", false) => format!("docker.io/library/{path}"),
+        ("docker.io" | "index.docker.io", true) => format!("docker.io/{path}"),
+        _ => format!("{host}/{path}"),
+    }
+}
+
 fn split_ref(r: &str) -> (&str, &str) {
     let (without_digest, digest) = match r.split_once('@') {
         Some((a, b)) => (a, b),
@@ -606,6 +629,33 @@ fn split_ref(r: &str) -> (&str, &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The digest of the repository that was asked for, under each way to write its name.
+    #[test]
+    fn a_digest_counts_only_for_its_own_repository() {
+        let of = |digests: &[&str], reference: &str| {
+            let digests: Vec<_> = digests.iter().map(|&d| d.to_owned()).collect();
+            repo_digest(&digests, reference)
+        };
+        let two = [
+            "mirror.example/orderly/app@sha256:m",
+            "orderly/app@sha256:o",
+        ];
+        for (reference, want) in [
+            ("orderly/app:1", "sha256:o"),
+            ("docker.io/orderly/app:1", "sha256:o"),
+            ("index.docker.io/orderly/app:1", "sha256:o"),
+            ("mirror.example/orderly/app:1", "sha256:m"),
+            ("mirror.example:5000/orderly/app:1", ""),
+            ("app:1", ""),
+        ] {
+            assert_eq!(of(&two, reference), want, "{reference}");
+        }
+        for repo in ["orderly", "library/orderly", "docker.io/library/orderly"] {
+            assert_eq!(of(&[&format!("{repo}@sha256:d")], "orderly"), "sha256:d");
+        }
+        assert_eq!(of(&[], "orderly:1"), "");
+    }
 
     #[test]
     fn detects_missing_capability_and_matches_when_present() {

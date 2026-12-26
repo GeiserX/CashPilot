@@ -5,7 +5,7 @@
 use cashpilot_desktop_app::{AppEvent, ERR_SETTINGS_LOCKED};
 use cashpilot_desktop_earnings::collect::{
     ERR_BALANCE_ACCOUNT_CHANGED, ERR_JOINED_NO_COLLECT, EVENT_EARNINGS_CHANGED, account_selector,
-    redact_url_secrets,
+    redact_url_secrets, scrub_credentials,
 };
 use cashpilot_desktop_earnings::store::StoredEarnings;
 use cashpilot_desktop_earnings::testing::{Harness, started};
@@ -297,6 +297,24 @@ fn url_secrets_are_redacted_and_the_rest_kept() {
         redact_url_secrets("POST /accounts:signInWithPassword failed"),
         "POST /accounts:signInWithPassword failed"
     );
+}
+
+#[test]
+fn a_login_goes_from_a_text_also_when_it_is_quoted() {
+    let login = ["pass", "\"wo\\rd"].concat();
+    let creds = map(&[("SECRET", &login)]);
+    for said in [
+        login.clone(),
+        serde_json::json!(login).to_string(),
+        format!("{login:?}"),
+    ] {
+        let got = scrub_credentials(&format!("bad value {said} here"), &creds);
+        assert!(!got.contains("wo") && got.contains("REDACTED"), "{got}");
+        assert!(
+            got.starts_with("bad value ") && got.ends_with(" here"),
+            "{got}"
+        );
+    }
 }
 
 #[test]

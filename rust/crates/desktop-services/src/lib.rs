@@ -13,10 +13,11 @@ pub mod deploy_rules;
 pub mod image_updates;
 pub mod lifecycle;
 pub mod preflight;
+pub mod scaling;
 
 pub use catalog_ops::{
-    CUSTOM_DEFAULT_MEM_LIMIT, CUSTOM_PREFIX, CUSTOM_UNPINNED_WARNING, CustomDefinition, CustomEnv,
-    CustomEnvView, CustomServiceView, DesktopCatalogProvider, ServiceRecord, custom_as_service,
+    CUSTOM_DEFAULT_MEM_LIMIT, CUSTOM_PREFIX, CustomDefinition, CustomEnv, CustomEnvView,
+    CustomServiceView, DesktopCatalogProvider, ServiceRecord, custom_as_service,
     custom_image_warnings, custom_view, custom_volume_name, is_custom_slug, make_custom_slug,
     parse_catalog_docker, service_from_catalog, split_image_ref, validate_custom,
     validate_image_ref,
@@ -30,7 +31,7 @@ pub use image_updates::{
     RESULT_UNKNOWN, RESULT_UPDATED, UPDATE_GAP, anything_on, effective_mode, image_update_seen,
     is_due, normalize, today_str, validate_and_merge,
 };
-pub use lifecycle::{DeployOptions, IsolationResult};
+pub use lifecycle::{DeployOptions, IsolationResult, RemovalRequest};
 pub use preflight::{
     FleetPeer, LineScore, PreflightFinding, PreflightInput, PreflightReport,
     VERDICT_CHECK_YOURSELF, VERDICT_EARNS_NOTHING, VERDICT_LOOKS_FINE, VERDICT_REDUCED, assess,
@@ -40,9 +41,11 @@ use cashpilot_catalog::Catalog;
 use cashpilot_desktop_app::i18n::{join, say};
 use cashpilot_desktop_app::{
     Back, ContainerError, ContainerRuntime, DeploySpec, DeploymentRecord, DesktopApp, DirectHold,
-    DirectSettled, FenceNetwork, HeldSlug, HoldStep, MountSpec, NOT_ON_NETWORK, RemovalPlan,
-    RemoveOptions, SlugLocker, SlugReleaseGuard, StartGate, StopNote, Work,
+    DirectSettled, FenceNetwork, HeldSlug, HiddenTexts, HoldStep, LocalImage, MountSpec,
+    NOT_ON_NETWORK, RemovalPlan, RemovalResult, RemoveOptions, SlugLocker, SlugReleaseGuard,
+    StartGate, StopNote, WalletFile, WalletReport, WalletWords, Work, list_credential_slugs,
 };
+use cashpilot_desktop_earnings::{redact_url_secrets, scrub_credentials};
 use cashpilot_desktop_runtime::config::{ImageUpdates, load_config};
 use cashpilot_desktop_runtime::service_lock::USER_WAIT;
 use cashpilot_docker_engine::{
@@ -55,9 +58,9 @@ use cashpilot_docker_engine::{
 use cashpilot_docker_engine::{
     ENV_WALLET_PHRASE, ENV_WALLET_STORED, IMAGE_UPDATE_UNDONE_PREFIX, LABEL_HEALTH_SIGNALS_HINT,
     LABEL_NETWORK_MODE_HINT, LABEL_SEED_FILE_HINT, LABEL_SERVICE, LABEL_WALLET_MODE_HINT,
-    check_wallet_request, is_volumes_left, only_on_fence,
+    check_wallet_request, is_volumes_left, normalize_phrase, only_on_fence,
 };
-use chrono::Local;
+use chrono::{DateTime, Local};
 use rusqlite::OptionalExtension;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -66,20 +69,95 @@ use std::time::Duration;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-/// A failed deploy: its message, and the engine's detail when the engine undid an image
-/// update whose new build failed its check (Go `runtime.ImageUpdateUndone`).
-struct DeployFailure {
+/// A deploy that runs and is recorded.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Deployed {
+    pub record: DeploymentRecord,
+    pub logins: Logins,
+    /// Volumes of copies that are gone, which Docker kept. One text for the user each.
+    pub volumes_left: Vec<String>,
+    /// `None`: the service keeps no wallet in a file.
+    pub wallet: Option<WalletReport>,
+}
+
+/// What a deploy did with the logins that it was given.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Logins {
+    /// None were given, the service is one of the user's own, or no new copy was started.
+    #[default]
+    NotAsked,
+    Saved,
+    /// The user saved others since the deploy was asked for, and those stay.
+    NewerKept,
+    /// The text for the user.
+    NotSaved(String),
+}
+
+/// How far a deploy came that failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reached {
+    /// It was refused before anything was touched.
+    Refused,
+    /// It tried something, and no new copy was started.
+    NothingNew,
+    /// At least the first copy was started with the new values.
+    Started,
+    /// Docker does not say whether a new copy was started.
+    Unknown,
+}
+
+/// A deploy that failed. The message has none of the secrets that Docker got.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeployFailure {
+    pub message: String,
+    pub reached: Reached,
+    pub logins: Logins,
+    /// What it did with the wallet, when the first copy was started.
+    pub wallet: Option<WalletReport>,
+    /// The engine's detail when it undid an image update whose new build failed its check (Go
+    /// `runtime.ImageUpdateUndone`).
+    pub undone: Option<String>,
+}
+
+/// Why the steps of a deploy ended.
+struct Stopped {
     message: String,
     undone: Option<String>,
 }
 
-impl From<String> for DeployFailure {
+impl From<String> for Stopped {
     fn from(message: String) -> Self {
         Self {
             message,
             undone: None,
         }
     }
+}
+
+/// The step that a deploy is at.
+#[derive(Debug, Default)]
+enum Step {
+    #[default]
+    Checks,
+    /// The copy that ran through a proxy goes.
+    LeavesProxy,
+    /// The first copy is deployed. The container before it, `None` when there was none.
+    First(Option<String>),
+    Started,
+}
+
+/// What a deploy did until now.
+#[derive(Default)]
+struct SoFar {
+    step: Step,
+    /// What no text may show.
+    secrets: BTreeMap<String, String>,
+    /// No other task shows them either.
+    hidden: Option<HiddenTexts>,
+    /// The logins to save once a copy runs: the values, the key that the store keeps, and how
+    /// many times the user had saved logins before.
+    form: Option<(BTreeMap<String, String>, String, u64)>,
+    wallet: Option<WalletReport>,
 }
 
 /// The detail of an undone image update, read from the error's variant and inner text, not
@@ -306,7 +384,7 @@ impl ServiceManager {
         self.app.ready()?;
         self.catalog
             .get(slug)
-            .ok_or_else(|| format!("unknown service: {slug}"))
+            .ok_or_else(|| say("go.services.unknownService", &[("slug", slug)]))
     }
 
     // --- S03: Preflight ---
@@ -365,64 +443,247 @@ impl ServiceManager {
 
     // --- S04 / S05: Deploy ---
 
-    /// S04: Deploy a service directly on this machine.
-    pub async fn deploy_service(
+    /// S04: Deploy a service directly on this machine. The logins in `values` are saved once a copy
+    /// runs with them. What happened is said under the lock of the service, and each failure is
+    /// also shown, both without a secret (Go `deployVia`, `app.go:1933-1997`).
+    pub async fn deploy(
         &self,
         slug: &str,
         values: &BTreeMap<String, String>,
         opts: DeployOptions,
-    ) -> Result<DeploymentRecord, String> {
-        self.deploy_service_typed(slug, values, opts)
-            .await
-            .map_err(|f| f.message)
+    ) -> Result<Deployed, DeployFailure> {
+        // An image update is the app's own, and another run follows.
+        let own = opts.expect_image.is_some();
+        let mut so_far = SoFar::default();
+        let done = self.deploy_locked(slug, values, opts, &mut so_far).await;
+        // Before `so_far` goes: from then on nobody knows what was typed.
+        self.show_warnings();
+        let logins = match &done {
+            Ok(done) => {
+                if !done.volumes_left.is_empty() {
+                    self.app.emit_error("deploy", &done.volumes_left.join("\n"));
+                }
+                &done.logins
+            }
+            Err(failed) => {
+                if !own || failed.reached != Reached::Refused {
+                    self.app.emit_error("deploy", &failed.message);
+                }
+                &failed.logins
+            }
+        };
+        if let Logins::NotSaved(why) = logins {
+            self.app.emit_error("credentials", why);
+        }
+        done
     }
 
-    /// `deploy_service` that keeps whether the engine undid an image update. Go reads it
-    /// as a type (`errors.As(err, &undone *runtime.ImageUpdateUndone)`,
-    /// app_image_updates.go:291-293), never from the error's text.
-    async fn deploy_service_typed(
+    async fn deploy_locked(
         &self,
         slug: &str,
         values: &BTreeMap<String, String>,
         opts: DeployOptions,
-    ) -> Result<DeploymentRecord, DeployFailure> {
-        self.app.ready()?;
-        // An image update is the app's own, and another run follows.
-        let (held, _guard) = if opts.expect_image.is_some() {
-            let stop = Duration::from_secs(u64::from(self.stop_timeout_for(slug)));
-            self.lock_within(slug, OWN_ROOM + stop).await?
-        } else {
-            self.lock_for_user(slug).await?
+        so_far: &mut SoFar,
+    ) -> Result<Deployed, DeployFailure> {
+        let lock = async {
+            self.app.ready()?;
+            if opts.expect_image.is_some() {
+                let stop = Duration::from_secs(u64::from(self.stop_timeout_for(slug)));
+                self.lock_within(slug, OWN_ROOM + stop).await
+            } else {
+                self.lock_for_user(slug).await
+            }
         };
+        let (held, _guard) = lock.await.map_err(|message| DeployFailure {
+            message,
+            reached: Reached::Refused,
+            logins: Logins::NotAsked,
+            wallet: None,
+            undone: None,
+        })?;
+        let failed = match self.deploy_steps(&held, slug, values, opts, so_far).await {
+            Ok(done) => return Ok(done),
+            Err(failed) => failed,
+        };
+        let reached = match &so_far.step {
+            Step::Checks => Reached::Refused,
+            Step::LeavesProxy => Reached::NothingNew,
+            Step::First(before) => self.new_copy_started(slug, before.as_deref()).await,
+            Step::Started => Reached::Started,
+        };
+        let mut message = failed.message;
+        let mut logins = Logins::NotAsked;
+        if reached == Reached::Started {
+            logins = self.save_logins(slug, so_far);
+        } else if reached == Reached::Unknown {
+            let may_run = say("go.runtime.recover.newMayRun", &[]);
+            if !message.contains(&may_run) {
+                message = join(&message, &may_run);
+            }
+            if so_far.form.is_some() {
+                message = join(&message, &say("go.app.lead.credentialsNotSaved", &[]));
+            }
+        }
+        let clean = |text: &str| scrub_credentials(text, &so_far.secrets);
+        Err(DeployFailure {
+            message: clean(&message),
+            reached,
+            logins,
+            undone: failed.undone.as_deref().map(clean),
+            wallet: so_far.wallet.clone(),
+        })
+    }
+
+    /// After a deploy of the first copy that failed. `before`: the container before it.
+    async fn new_copy_started(&self, slug: &str, before: Option<&str>) -> Reached {
+        let runtime = &self.app.engines().runtime;
+        // The app may be closing, and the user has to know this all the same.
+        let cancel = CancellationToken::new();
+        let name = container_name(slug, 1);
+        if runtime.deploy_is_open(&name, cancel.clone()).await {
+            return Reached::Unknown;
+        }
+        let now = match runtime.inspect(slug, 1, cancel).await {
+            Ok(c) => Some(c.container_id),
+            Err(ContainerError::NotFound(_)) => None,
+            Err(_) => return Reached::Unknown,
+        };
+        if before == now.as_deref() {
+            Reached::NothingNew
+        } else {
+            Reached::Unknown
+        }
+    }
+
+    /// Save the logins of a deploy whose first copy was started, and only if the user saved none
+    /// since it was asked for (Go `saveLocalDeployCredentials`, `app_credentials.go:153-168`). A
+    /// typed wallet seed is not among them, and one from an earlier Desktop version stays in the
+    /// store (Go `CredentialsToSave`, `services/wallet.go:40-54`).
+    fn save_logins(&self, slug: &str, so_far: &mut SoFar) -> Logins {
+        let Some((values, keep_key, seen)) = so_far.form.take() else {
+            return Logins::NotAsked;
+        };
+        #[cfg(test)]
+        if let Some(hook) = self.before_deploy_save.lock().unwrap().as_ref() {
+            hook();
+        }
+        let saved = self.app.lock_explicit_credential_saves().and_then(|saves| {
+            if saves.get(slug).copied().unwrap_or(0) != seen {
+                return Ok(Logins::NewerKept);
+            }
+            let saved = self.app.save_credentials_keeping(slug, &values, &keep_key);
+            saved.map(|()| Logins::Saved).map_err(|e| e.to_string())
+        });
+        saved.unwrap_or_else(|e| {
+            let text = say("go.app.credentials.deployedNotSaved", &[]);
+            Logins::NotSaved(scrub_credentials(&format!("{text}: {e}"), &so_far.secrets))
+        })
+    }
+
+    /// `text` without the logins of `slug`, as they are or encoded.
+    pub fn without_secrets(&self, slug: &str, text: &str) -> String {
+        let svc = self.resolve_deploy_service(slug).ok();
+        let saved = self.app.get_credentials(slug).unwrap_or_default();
+        let text = scrub_credentials(text, &secrets_of(svc.as_ref(), &saved));
+        self.app.without_hidden(&text)
+    }
+
+    /// `text` of Docker or of a file, which can be about any container: without the logins of
+    /// every service.
+    pub fn without_any_secret(&self, text: &str) -> String {
+        let known = self.app.with_store(list_credential_slugs);
+        let mut slugs = known.ok().and_then(Result::ok).unwrap_or_default();
+        let custom = catalog_ops::load_custom_definitions(&self.app).unwrap_or_default();
+        slugs.extend(custom.into_iter().map(|(slug, _)| slug));
+        let mut text = redact_url_secrets(text);
+        for slug in slugs {
+            text = self.without_secrets(&slug, &text);
+        }
+        self.app.without_hidden(&text)
+    }
+
+    /// Show an error that Docker or a file gave.
+    fn emit_error(&self, what: &str, text: &str) {
+        self.app.emit_error(what, &self.without_any_secret(text));
+    }
+
+    /// From now on no text has the secrets of `started`: the environment of containers, each with
+    /// its service. They can be older than the saved logins.
+    pub fn hide_environments(&self, started: &[(String, BTreeMap<String, String>)]) -> HiddenTexts {
+        let mut hidden = BTreeMap::new();
+        for (at, (slug, env)) in started.iter().enumerate() {
+            let svc = self.resolve_deploy_service(slug).ok();
+            let fields = svc.as_ref().map_or(&[][..], |svc| &svc.docker.env[..]);
+            let known = |key: &String| fields.iter().any(|f| f.key == *key);
+            // The image sets short ones of its own, for example a language or a home folder.
+            let mut env = env.clone();
+            env.retain(|key, value| known(key) || value.chars().count() >= 8);
+            let secrets = secrets_of(svc.as_ref(), &env).into_iter();
+            hidden.extend(secrets.map(|(key, value)| (format!("{at} {key}"), value)));
+        }
+        self.app
+            .hide_in_texts(move |text| scrub_credentials(text, &hidden))
+    }
+
+    /// The words of the wallet that `slug` keeps in a file (Go `RevealWalletSeed`,
+    /// `services/wallet.go:148-161`). This only reads. The caller asks the owner first, and shows
+    /// the words to nobody else.
+    pub async fn read_wallet_words(&self, slug: &str) -> Result<WalletWords, String> {
+        self.app.ready()?;
+        let svc = self.get_service(slug)?;
+        let Some(hint) = deploy_rules::seed_file_hint(&svc) else {
+            return Err(say("go.services.wallet.noSeed", &[("name", &svc.name)]));
+        };
+        let file = WalletFile {
+            service: &svc.name,
+            path: &hint.path,
+            key: &hint.key,
+        };
+        let cancel = self.app.cancellation_token();
+        let runtime = &self.app.engines().runtime;
+        let words = runtime.read_wallet_words(slug, file, cancel).await;
+        words.map_err(|e| self.without_secrets(slug, &e.to_string()))
+    }
+
+    async fn deploy_steps(
+        &self,
+        held: &HeldSlug,
+        slug: &str,
+        values: &BTreeMap<String, String>,
+        opts: DeployOptions,
+        so_far: &mut SoFar,
+    ) -> Result<Deployed, Stopped> {
         // What another action changed until it let go of the service counts.
         self.reload_custom_overlay()?;
 
         let svc = self.resolve_deploy_service(slug)?;
         // m-a: match Go catalog.go:1056 retired status set (dead | broken | dropped).
         if deploy_rules::is_retired_status(&svc.status) {
-            return Err(format!("{} is {} and cannot be deployed", svc.name, svc.status).into());
+            let status = format!("{:?}", svc.status);
+            return Err(say(
+                "go.services.retired",
+                &[("name", &svc.name), ("status", &status)],
+            )
+            .into());
         }
         if svc.raw["manual_only"].as_bool().unwrap_or(false)
             || svc.raw["docker"]["manual_only"].as_bool().unwrap_or(false)
         {
-            return Err(format!(
-                "{} is manual-only and cannot be deployed directly",
-                svc.name
-            )
-            .into());
+            return Err(say("go.services.manual", &[("name", &svc.name)]).into());
         }
 
         let left_proxy = lifecycle::check_direct_allowed(&self.app, slug, opts.leave_route)
             .map_err(|e| e.message)?;
 
-        // Go `startDeploy` (`app.go:1832-1840`): the explicit saves so far, read under the
-        // credentials lock, so a save made while this deploy runs wins over its form.
-        let start_saves = self
-            .app
-            .lock_explicit_credential_saves()?
-            .get(slug)
-            .copied()
-            .unwrap_or(0);
+        // Go `startDeploy` (`app.go:1832-1840`): the explicit saves until the user asked for this
+        // deploy, so a save made while it waits or runs wins over its form.
+        let start_saves = match opts.saves_seen {
+            Some(seen) => seen,
+            None => {
+                let saves = self.app.lock_explicit_credential_saves()?;
+                saves.get(slug).copied().unwrap_or(0)
+            }
+        };
         let device_hostname = cashpilot_desktop_app::device_hostname();
         // m-g: propagate credential store errors instead of deploying with empty credentials.
         let saved_creds = self
@@ -431,7 +692,35 @@ impl ServiceManager {
             .map_err(|e| format!("read saved credentials for {slug}: {e}"))?;
         // N5 / M13 / m-c: skip seed_file items, filter to catalog-declared keys, validate required & pattern.
         let env =
-            deploy_rules::build_and_validate_env(&svc, &saved_creds, values, &device_hostname)?;
+            deploy_rules::build_and_validate_env(&svc, &saved_creds, values, &device_hostname);
+        let known = [&saved_creds, values].map(|of| secrets_of(Some(&svc), of));
+        for (from, known) in ["saved", "typed"].into_iter().zip(known) {
+            let named = known.into_iter().map(|(k, v)| (format!("{from} {k}"), v));
+            so_far.secrets.extend(named);
+        }
+        for (key, words) in [
+            ("words", opts.wallet_phrase.clone()),
+            ("plain words", normalize_phrase(&opts.wallet_phrase)),
+        ] {
+            so_far.secrets.insert(key.to_owned(), words);
+        }
+        let secrets = so_far.secrets.clone();
+        let filter = move |text: &str| scrub_credentials(text, &secrets);
+        so_far.hidden = Some(self.app.hide_in_texts(filter));
+        let env = env?;
+        // This build cannot give a container its secrets in a file, and the user asked for that.
+        // They would be plain variables, which Docker shows to anyone who may ask it.
+        let secret = |f: &cashpilot_docker_engine::CatalogEnvField| {
+            f.secret && env.get(&f.key).is_some_and(|v| !v.trim().is_empty())
+        };
+        if svc.docker.env.iter().any(secret) {
+            self.app.reload_config_off_worker().await?;
+            self.app.refuse_unbuilt_secret_files()?;
+        }
+        if !values.is_empty() && !is_custom_slug(slug) {
+            let (form, keep_key) = deploy_rules::credentials_to_save(&svc, values);
+            so_far.form = Some((form, keep_key, start_saves));
+        }
 
         // M13 / R3-2: the wallet request. The seed never enters the environment or the
         // store; the engine writes it into the data volume (Go walletFor,
@@ -461,9 +750,7 @@ impl ServiceManager {
         if (svc.custom || is_custom_slug(slug))
             && opts.image.as_ref().is_some_and(|s| !s.trim().is_empty())
         {
-            return Err("custom services cannot override their image at deploy time"
-                .to_owned()
-                .into());
+            return Err(say("go.services.customImageInForm", &[]).into());
         }
         let custom_image = match &opts.image {
             Some(img) if img.trim().is_empty() => String::new(),
@@ -476,6 +763,18 @@ impl ServiceManager {
                 .map(|d| d.custom_image.clone())
                 .unwrap_or_default(),
         };
+
+        // The catalog's review is of its own image, so no other gets what that one is trusted with
+        // (Go `manager.go:554-565`).
+        if !custom_image.is_empty() {
+            let of = [("name", svc.name.as_str())];
+            if svc.docker.fence_gated {
+                return Err(say("go.services.pinnedNetAdmin", &of).into());
+            }
+            if svc.docker.gpu.is_some() {
+                return Err(say("go.services.pinnedGPU", &of).into());
+            }
+        }
 
         let cancel = self.app.cancellation_token();
         // N8 / M3: query real daemon facts (arch, os_type, kernel, host) from the runtime.
@@ -502,13 +801,17 @@ impl ServiceManager {
             image_for_arch(&svc.docker, target_arch)
         };
         if effective_image.trim().is_empty() {
-            return Err(format!("service {slug} has no container image").into());
+            return Err(say("go.services.manual", &[("name", &svc.name)]).into());
         }
         let instances = opts
             .instances
             .or_else(|| existing.as_ref().map(|d| d.instances.max(1) as u32))
-            .unwrap_or(1)
-            .max(1);
+            .unwrap_or(1);
+        // Go manager.go:537-539.
+        if !(1..=MAX_INSTANCES).contains(&instances) {
+            let max = MAX_INSTANCES.to_string();
+            return Err(say("go.services.instancesRange", &[("max", &max)]).into());
+        }
 
         // N9: enforce Go runsOnce backstop before touching any container (runtime.go:336-338).
         if instances > 1
@@ -580,8 +883,15 @@ impl ServiceManager {
             )?);
         }
 
-        self.count_user_stop(slug, instances.saturating_add(1), u32::MAX);
+        // Without it nobody could say what a deploy that fails has done.
+        let runtime = &self.app.engines().runtime;
+        let before = match runtime.inspect(slug, 1, cancel.clone()).await {
+            Ok(c) => Some(c.container_id),
+            Err(ContainerError::NotFound(_)) => None,
+            Err(e) => return Err(e.to_string().into()),
+        };
         if left_proxy.is_some() {
+            so_far.step = Step::LeavesProxy;
             let runtime = &self.app.engines().runtime;
             // An image that this deploy cannot use must not cost the copy that runs.
             runtime
@@ -593,7 +903,7 @@ impl ServiceManager {
                 .open_session(cancel.clone())
                 .await
                 .map_err(|e| e.to_string())?;
-            let removed = session.remove_all_proxied(&held, slug, cancel.clone());
+            let removed = session.remove_all_proxied(held, slug, cancel.clone());
             if let Err(e) = removed.await {
                 return Err(join(
                     &join(
@@ -606,24 +916,22 @@ impl ServiceManager {
             }
         }
 
+        so_far.step = Step::First(before);
         // The engine asks this right before each start. It covers every copy of this deploy.
         let gate = StartGate {
             direct: self.app.as_ref(),
             leaving: left_proxy,
-            fence_network: fence_id
-                .as_deref()
-                .filter(|_| gated)
-                .map(|id| FenceNetwork {
-                    id,
-                    fence: fence.as_ref(),
-                }),
+            fence_network: fence_id.as_ref().filter(|_| gated).map(|net| FenceNetwork {
+                net,
+                fence: fence.as_ref(),
+            }),
             container: None,
         };
         let deployed = self
             .app
             .engines()
             .runtime
-            .deploy(&held, &spec, gate, &|_| {}, cancel.clone())
+            .deploy(held, &spec, gate, &|_| {}, cancel.clone())
             .await;
         let primary = match deployed {
             Ok(primary) => primary,
@@ -633,14 +941,19 @@ impl ServiceManager {
                 if left_proxy.is_some() {
                     message = self.left_route_and_failed(slug, &message).await;
                 }
-                self.app.emit_error("deploy", &message);
-                return Err(DeployFailure {
+                return Err(Stopped {
                     undone: image_update_undone_detail(&e).map(str::to_owned),
                     message,
                 });
             }
         };
+        so_far.step = Step::Started;
+        so_far.wallet.clone_from(&primary.wallet);
+        self.note_wallet(slug, primary.wallet.as_ref());
         self.wanted_by_user(slug, 1);
+        // Not before: a deploy that was refused leaves the copies above the new number as they are,
+        // and a start of one of them that waits goes on.
+        self.count_user_stop(slug, instances.saturating_add(1), u32::MAX);
 
         if let Some(proxy) = left_proxy {
             // Go manager.go:672-678: the primary runs from this machine's own IP now, as
@@ -658,7 +971,7 @@ impl ServiceManager {
                 Err(e) => {
                     lifecycle::record_runtime_event(&self.app, slug, "route_error", &e);
                     let now = match self
-                        .stop_by_user(&held, slug, 1, Some(&primary.container_id))
+                        .stop_by_user(held, slug, 1, Some(&primary.container_id))
                         .await
                     {
                         Ok(()) => {
@@ -682,7 +995,7 @@ impl ServiceManager {
             self.app
                 .engines()
                 .runtime
-                .deploy(&held, copy_spec, gate, &|_| {}, cancel.clone())
+                .deploy(held, copy_spec, gate, &|_| {}, cancel.clone())
                 .await
                 .inspect_err(|_| self.show_warnings())
                 .map_err(|e| e.to_string())?;
@@ -714,12 +1027,12 @@ impl ServiceManager {
             if idx > instances {
                 let own_vols = svc.docker.own_copy_volumes(idx);
                 let noted = self
-                    .not_wanted_by_user(session.as_ref(), &held, slug, idx)
+                    .not_wanted_by_user(session.as_ref(), held, slug, idx)
                     .await
                     .map_err(|e| with_volumes_left(e, &volumes_left))?;
                 volumes_left.extend(noted);
                 match session
-                    .remove_copy(&held, slug, idx, stop_secs, &own_vols, cancel.clone())
+                    .remove_copy(held, slug, idx, stop_secs, &own_vols, cancel.clone())
                     .await
                 {
                     Ok(()) => {}
@@ -729,7 +1042,7 @@ impl ServiceManager {
             }
         }
 
-        let record = lifecycle::upsert_deployment(
+        let mut record = lifecycle::upsert_deployment(
             &self.app,
             slug,
             &primary.container_id,
@@ -743,61 +1056,49 @@ impl ServiceManager {
         .map_err(|e| with_volumes_left(e, &volumes_left))?;
         lifecycle::record_runtime_event(&self.app, slug, "deployed", &primary.image);
 
-        // R3-2: save the submitted values once the service runs, without a typed seed, and
-        // keep the stored seed (the only copy of a funded wallet, maybe) inside the same
-        // write (Go saveLocalDeployCredentials app_credentials.go:153-168, saveCredentials
-        // :121-124, CredentialsToSave services/wallet.go:40-54). A failed save is reported.
-        // Go `saveLocalDeployCredentials` (`app_credentials.go:153-168`): under the
-        // credentials lock, and only if no explicit save came after this deploy began.
-        if !values.is_empty() && !is_custom_slug(slug) {
-            #[cfg(test)]
-            if let Some(hook) = self.before_deploy_save.lock().unwrap().as_ref() {
-                hook();
+        if let Some(wallet) = primary.wallet.as_ref().filter(|w| !w.address.is_empty()) {
+            // The address is public and only shown, so the deploy is done without it too.
+            match lifecycle::set_wallet_address(&self.app, slug, &wallet.address) {
+                Ok(()) => record.wallet_address.clone_from(&wallet.address),
+                Err(e) => lifecycle::record_runtime_event(
+                    &self.app,
+                    slug,
+                    "wallet_error",
+                    &format!("the wallet address could not be recorded: {e}"),
+                ),
             }
-            let saves = self
-                .app
-                .lock_explicit_credential_saves()
-                .map_err(|e| with_volumes_left(e, &volumes_left))?;
-            if saves.get(slug).copied().unwrap_or(0) == start_saves {
-                let (to_save, keep_key) = deploy_rules::credentials_to_save(&svc, values);
-                self.app
-                    .save_credentials_keeping(slug, &to_save, &keep_key)
-                    .map_err(|e| {
-                        // Go go.app.credentials.deployedNotSaved.
-                        with_volumes_left(format!(
-                            "The service deployed, but CashPilotClub could not save its settings: {e}"
-                        ), &volumes_left)
-                    })?;
-            }
-            drop(saves);
         }
-        if !volumes_left.is_empty() {
-            return Err(volumes_left.join("\n").into());
-        }
-        Ok(record)
+        // Docker can repeat in these what it got.
+        let clean = |text: &String| scrub_credentials(text, &so_far.secrets);
+        let volumes_left = volumes_left.iter().map(clean).collect();
+        Ok(Deployed {
+            logins: self.save_logins(slug, so_far),
+            wallet: primary.wallet,
+            record,
+            volumes_left,
+        })
     }
 
-    /// S05: Deploy a routed service directly after the owner confirms leaving its route
-    /// through `proxy`. When it has another route by now, the owner is asked again.
-    pub async fn deploy_service_leaving_route(
-        &self,
-        slug: &str,
-        values: &BTreeMap<String, String>,
-        image: Option<String>,
-        instances: Option<u32>,
-        proxy: i64,
-    ) -> Result<DeploymentRecord, String> {
-        self.deploy_service(
-            slug,
-            values,
-            DeployOptions {
-                image,
-                instances,
-                leave_route: Some(proxy),
-                ..DeployOptions::default()
-            },
-        )
-        .await
+    /// What a deploy did with the wallet goes into the history, without the words (Go
+    /// `afterWallet`, `services/wallet.go:96-112`). A seed that an earlier Desktop version stored
+    /// is not deleted: that needs a rewrite of the whole database file, which nothing does yet.
+    fn note_wallet(&self, slug: &str, wallet: Option<&WalletReport>) {
+        let (event, detail) = match wallet {
+            Some(w) if w.migrated => (
+                "wallet_moved",
+                "the wallet seed phrase moved into the node's data volume",
+            ),
+            Some(w) if w.generated => (
+                "wallet_created",
+                "a new wallet was created in the node's data volume",
+            ),
+            Some(w) if w.created => (
+                "wallet_imported",
+                "the pasted wallet seed phrase was written into the node's data volume",
+            ),
+            _ => return,
+        };
+        lifecycle::record_runtime_event(&self.app, slug, event, detail);
     }
 
     /// `why` ended a deploy that leaves a route, after the copy that ran through the proxy was
@@ -823,7 +1124,7 @@ impl ServiceManager {
     fn resolve_deploy_service(&self, slug: &str) -> Result<ServiceRecord, String> {
         if is_custom_slug(slug) {
             let Some(def) = catalog_ops::get_custom_definition(&self.app, slug)? else {
-                return Err(format!("unknown custom service: {slug}"));
+                return Err(catalog_ops::unknown_custom(slug));
             };
             return Ok(custom_as_service(slug, &def, true));
         }
@@ -883,7 +1184,9 @@ impl ServiceManager {
         let mark_stopped = |name: &str, stopped: bool| self.note_stopped(name, stopped);
         let container = container.filter(|id| !id.is_empty());
         let note = self.stop_note(slug, container, &mark_stopped);
-        let cancel = self.app.cancellation_token();
+        // Not the one of the app: Docker carries out a stop that was sent, so its end is waited for
+        // and recorded. Each question to Docker has a limit, and the app waits when it closes.
+        let cancel = CancellationToken::new();
         let timeout_secs = self.stop_timeout_for(slug);
         let done = engines
             .runtime
@@ -984,7 +1287,7 @@ impl ServiceManager {
     fn wanted_by_user(&self, slug: &str, instance: u32) {
         let name = container_name(slug, instance);
         if let Err(e) = self.note_stopped(&name, false) {
-            self.app.emit_error(
+            self.emit_error(
                 "containers",
                 &say(
                     "go.runtime.recover.startNoteStays",
@@ -999,7 +1302,7 @@ impl ServiceManager {
     /// Show what the runtime could not do after a step that is done.
     fn show_warnings(&self) {
         for warning in self.app.engines().runtime.take_warnings() {
-            self.app.emit_error("containers", &warning);
+            self.emit_error("containers", &warning);
         }
     }
 
@@ -1123,6 +1426,7 @@ impl ServiceManager {
             if instance == 1 {
                 let _ = lifecycle::update_deployment_status(&self.app, slug, "stopped");
             }
+            let why = self.without_secrets(slug, &why);
             lifecycle::record_runtime_event(&self.app, slug, "stopped", &why);
         }
         if let Ok(mut left) = left.lock() {
@@ -1187,7 +1491,7 @@ impl ServiceManager {
                 }
                 undone = Some(back);
                 if started {
-                    self.app.emit_error("containers", &runs_again(&name));
+                    self.emit_error("containers", &runs_again(&name));
                     return Ok(guard);
                 }
             }
@@ -1205,7 +1509,7 @@ impl ServiceManager {
                 Ok(()) => {
                     self.wanted_by_user(slug, instance);
                     if undone.is_some() {
-                        self.app.emit_error("containers", &runs_again(&name));
+                        self.emit_error("containers", &runs_again(&name));
                     }
                     return Ok(guard);
                 }
@@ -1316,16 +1620,8 @@ impl ServiceManager {
                 .await
                 .map_err(|e| check_failed(&name, &e))?;
             if self.is_gated(slug, &again.labels) {
-                fence_id =
-                    deploy_rules::network_for_deploy(fence.as_ref(), true, cancel.clone()).await?;
-                if fence_id.is_none() {
-                    let mode = fence.status(cancel.clone()).await.mode;
-                    // Go go.runtime.fence.gatedModeOff.
-                    return Err(say(
-                        "go.runtime.fence.gatedModeOff",
-                        &[("name", &name), ("mode", &mode.to_string())],
-                    ));
-                }
+                let net = deploy_rules::network_for_start(fence.as_ref(), &name, cancel.clone());
+                fence_id = Some(net.await?);
                 if let Some(problem) = only_on_fence(
                     again
                         .labels
@@ -1347,8 +1643,8 @@ impl ServiceManager {
         let gate = StartGate {
             direct: self.app.as_ref(),
             leaving: None,
-            fence_network: fence_id.as_deref().map(|id| FenceNetwork {
-                id,
+            fence_network: fence_id.as_ref().map(|net| FenceNetwork {
+                net,
                 fence: fence.as_ref(),
             }),
             container: Some(want).filter(|id| !id.is_empty()),
@@ -1409,63 +1705,100 @@ impl ServiceManager {
 
     // --- S16 / S17: Removal ---
 
-    /// S16: Preview what removing `slug` would delete, marking critical volumes.
+    /// S16: What removing `slug` would take, on every container it has. An error when it has none,
+    /// or when that cannot be told: the user is then only asked for a removal that keeps the data.
     pub async fn plan_service_removal(&self, slug: &str) -> Result<RemovalPlan, String> {
         self.app.ready()?;
         let critical = self.critical_volumes_for(slug);
-        self.app
-            .engines()
-            .runtime
-            .plan_removal(slug, 1, critical.as_ref(), self.app.cancellation_token())
-            .await
-            .map_err(|e| e.to_string())
+        let runtime = &self.app.engines().runtime;
+        let cancel = self.app.cancellation_token();
+        let plan = runtime.plan_removal(slug, critical.as_ref(), cancel).await;
+        let plan = self.settle_plan(plan.map_err(|e| e.to_string())?)?;
+        if plan.taken.is_empty() {
+            return Err(format!("{slug} has no container"));
+        }
+        Ok(plan)
     }
 
-    /// S17: Remove `slug` (primary container, copies, proxied copies) over a single bound session.
-    pub async fn remove_service(
+    /// What only the catalog and the store know: the volumes of each copy, and a route.
+    fn settle_plan(&self, mut plan: RemovalPlan) -> Result<RemovalPlan, String> {
+        let route = self.app.route_of(&plan.slug).map_err(|e| e.to_string())?;
+        // Before the rest: what the user confirms has it too.
+        plan.routed = route.is_some();
+        let service = self.catalog.get(&plan.slug);
+        Ok(plan.settle(&|n| {
+            let service = service.as_ref();
+            service
+                .map(|s| s.docker.own_copy_volumes(n))
+                .unwrap_or_default()
+        }))
+    }
+
+    /// S17: Remove `slug`: the copies through a proxy, copies 2..N, then the service itself, all
+    /// on one connection to one engine and under the service's lock (Go
+    /// `RemoveConfirmedWithReport`, `manager.go:985-1290`).
+    ///
+    /// The plan is read again first. When it is not the one that the user confirmed, or Docker
+    /// does not say, nothing is changed. A volume is deleted only when that plan names it.
+    pub async fn remove_service_report(
         &self,
         slug: &str,
-        delete_data: bool,
-        allow_critical: bool,
-    ) -> Result<(), String> {
+        asked: &RemovalRequest,
+    ) -> Result<RemovalResult, String> {
         self.app.ready()?;
         let (held, _guard) = self.lock_for_user(slug).await?;
+        let done = self.remove_held(&held, slug, asked).await;
+        if let Err(e) = &done {
+            let e = self.without_secrets(slug, e);
+            lifecycle::record_runtime_event(&self.app, slug, "remove_error", &e);
+        }
+        done
+    }
+
+    async fn remove_held(
+        &self,
+        held: &cashpilot_desktop_app::HeldSlug,
+        slug: &str,
+        asked: &RemovalRequest,
+    ) -> Result<RemovalResult, String> {
+        let changed = || say("go.services.removalChanged", &[]);
+        // Nobody named the data. Go deletes it all the same; its window never asks for that.
+        if asked.delete_data && asked.confirmed.is_empty() {
+            return Err(changed());
+        }
         let cancel = self.app.cancellation_token();
         let critical = self.critical_volumes_for(slug);
-        let plan = self
-            .app
-            .engines()
-            .runtime
-            .plan_removal(slug, 1, critical.as_ref(), cancel.clone())
-            .await;
-        if delete_data && !allow_critical && plan.as_ref().is_ok_and(RemovalPlan::has_critical) {
-            return Err(format!(
-                "refusing to delete critical volumes for {slug} without allow_critical"
-            ));
+        let _warnings = Warnings(self);
+        let read = async {
+            let runtime = &self.app.engines().runtime;
+            let session = runtime.open_session(cancel.clone()).await;
+            let session = session.map_err(|e| e.to_string())?;
+            let plan = session.plan_removal(slug, critical.as_ref(), cancel.clone());
+            let plan = plan.await.map_err(|e| e.to_string())?;
+            Ok::<_, String>((session, self.settle_plan(plan)?))
+        };
+        let read = read.await;
+        if let Ok((_, plan)) = &read {
+            if !asked.confirmed.is_empty() && plan.fingerprint != asked.confirmed {
+                return Err(changed());
+            }
+            if asked.delete_data && !asked.allow_critical && plan.has_critical() {
+                return Err(plan.critical_refusal());
+            }
         }
         self.count_user_stop(slug, 1, u32::MAX);
-        let plan = plan.map_err(|e| e.to_string())?;
+        let (session, plan) = read?;
 
-        let session = self
-            .app
-            .engines()
-            .runtime
-            .open_session(cancel.clone())
-            .await
-            .map_err(|e| e.to_string())?;
-
-        let _warnings = Warnings(self);
         let stop_secs = self.stop_timeout_for(slug);
         let mut opts = RemoveOptions::default();
-        opts.delete_data = delete_data;
+        // The data of a service with a route stays, and nobody was asked about it.
+        opts.delete_data = asked.delete_data && !plan.routed;
         opts.critical = critical;
-        opts.allow_critical = allow_critical;
+        opts.allow_critical = asked.allow_critical;
         opts.stop_timeout_secs = Some(stop_secs);
-        // No container ID: the removal takes whichever container holds the name and the
-        // one a deploy that did not finish set aside (Go runtime.go:1024-1070).
 
         session
-            .remove_all_proxied(&held, slug, cancel.clone())
+            .remove_all_proxied(held, slug, cancel.clone())
             .await
             .map_err(|e| e.to_string())?;
         let svc_opt = self.catalog.get(slug);
@@ -1474,49 +1807,87 @@ impl ServiceManager {
             .await
             .map_err(|e| e.to_string())?;
         let mut volumes_left: Vec<String> = Vec::new();
-        for idx in copies {
-            // M9: pass OwnCopyVolumes(idx) when delete_data is true (Go manager.go:1062, 1131-1150).
-            let copy_vols: Vec<String> = if delete_data {
-                svc_opt
-                    .as_ref()
-                    .map(|s| s.docker.own_copy_volumes(idx))
-                    .unwrap_or_default()
-            } else {
-                Vec::new()
-            };
+        let mut data_left = false;
+        // All of them before the first removal. When one fails, the guard of the fence starts none
+        // of those that are left.
+        for idx in copies.iter().copied().chain([1]) {
             let noted = self
-                .not_wanted_by_user(session.as_ref(), &held, slug, idx)
+                .not_wanted_by_user(session.as_ref(), held, slug, idx)
                 .await
                 .map_err(|e| with_volumes_left(e, &volumes_left))?;
             volumes_left.extend(noted);
+        }
+        for idx in copies {
+            // M9: pass OwnCopyVolumes(idx) when delete_data is true (Go manager.go:1062, 1131-1150).
+            let copy_vols: Vec<String> = match &svc_opt {
+                Some(s) if opts.delete_data => {
+                    plan.volumes_of_copy(idx, s.docker.own_copy_volumes(idx))
+                }
+                _ => Vec::new(),
+            };
             // The copy is gone and the removal goes on; the volume left on disk is
             // reported at the end (Go manager.go:1060-1073).
             match session
-                .remove_copy(&held, slug, idx, stop_secs, &copy_vols, cancel.clone())
+                .remove_copy(held, slug, idx, stop_secs, &copy_vols, cancel.clone())
                 .await
             {
                 Ok(()) => {}
-                Err(e) if is_volumes_left(&e) => volumes_left.push(e.to_string()),
+                Err(e) if is_volumes_left(&e) => {
+                    data_left = true;
+                    volumes_left.push(e.to_string());
+                }
                 Err(e) => return Err(with_volumes_left(e.to_string(), &volumes_left)),
             }
         }
-        let noted = self
-            .not_wanted_by_user(session.as_ref(), &held, slug, 1)
-            .await
-            .map_err(|e| with_volumes_left(e, &volumes_left))?;
-        volumes_left.extend(noted);
-        session
-            .remove(&held, &plan, 1, opts, cancel.clone())
-            .await
-            .map_err(|e| with_volumes_left(e.to_string(), &volumes_left))?;
+        let deleted = opts.delete_data;
+        let mut gone = plan.container_id.is_empty();
+        match session.remove(held, &plan, 1, opts, cancel.clone()).await {
+            Ok(()) => {}
+            // The container is gone, so the row goes too.
+            Err(ContainerError::VolumesLeft(names)) => {
+                volumes_left.extend(names.iter().map(|volume| {
+                    say(
+                        "go.runtime.deploy.volumeDeleteFailed",
+                        &[("volume", volume)],
+                    )
+                }));
+                data_left = true;
+            }
+            // Somebody else removed it meanwhile.
+            Err(ContainerError::NotFound(_)) => gone = true,
+            Err(e) => return Err(with_volumes_left(e.to_string(), &volumes_left)),
+        }
+        let detail = removed_detail(&plan, gone, deleted, data_left);
 
         lifecycle::delete_deployment_record(&self.app, slug)
             .map_err(|e| with_volumes_left(e, &volumes_left))?;
-        lifecycle::record_runtime_event(&self.app, slug, "removed", "");
+        lifecycle::record_runtime_event(&self.app, slug, "removed", detail);
+        self.app.emit_changed();
         if !volumes_left.is_empty() {
             return Err(volumes_left.join("\n"));
         }
-        Ok(())
+        let names = asked.check_volumes.as_deref().unwrap_or_default();
+        let mut report = session.removal_report(names, cancel).await;
+        report.checked &= asked.check_volumes.is_some();
+        Ok(report)
+    }
+
+    /// [`Self::remove_service_report`] for a user who confirms what the plan names now.
+    #[cfg(test)]
+    async fn remove_service(
+        &self,
+        slug: &str,
+        delete_data: bool,
+        allow_critical: bool,
+    ) -> Result<(), String> {
+        let plan = self.plan_service_removal(slug).await;
+        let asked = RemovalRequest {
+            delete_data,
+            allow_critical,
+            confirmed: plan.map_or("not read".to_owned(), |p| p.fingerprint),
+            check_volumes: None,
+        };
+        self.remove_service_report(slug, &asked).await.map(drop)
     }
 
     /// Parse `docker.critical_volumes` from the catalog entry (C1).
@@ -1578,6 +1949,16 @@ impl ServiceManager {
             .logs(slug, n, lines, self.app.cancellation_token())
             .await
             .map_err(|e| e.to_string())
+    }
+
+    /// The command line of this Docker, `docker` or `podman`. Empty when it does not say.
+    pub async fn container_cli(&self) -> String {
+        let cancel = self.app.cancellation_token();
+        let runtime = &self.app.engines().runtime;
+        match runtime.open_session(cancel.clone()).await {
+            Ok(session) => session.removal_report(&[], cancel).await.cli,
+            Err(_) => String::new(),
+        }
     }
 
     // --- S20: RefreshDeployments ---
@@ -1718,19 +2099,15 @@ impl ServiceManager {
     pub async fn delete_custom_service(&self, slug: &str) -> Result<(), String> {
         self.app.ready()?;
         if !is_custom_slug(slug) {
-            return Err(format!("{slug} is not a custom service"));
+            return Err(say("go.services.custom.notCustom", &[("slug", slug)]));
         }
         let (_held, _guard) = self.locker.try_lock(slug).map_err(|e| match e {
-            ContainerError::Busy(_) => {
-                format!("{slug} is currently busy; wait for the active operation")
-            }
+            ContainerError::Busy(_) => say("go.services.custom.deploying", &[]),
             e => e.to_string(),
         })?;
 
         if lifecycle::get_deployment(&self.app, slug)?.is_some() {
-            return Err(format!(
-                "remove {slug} from this machine before deleting its custom service definition"
-            ));
+            return Err(say("go.services.custom.stillDeployed", &[]));
         }
         let live = self
             .app
@@ -1739,12 +2116,11 @@ impl ServiceManager {
             .list(self.app.cancellation_token())
             .await
             .map_err(|e| {
-                format!("cannot verify whether a container for {slug} is still present: {e}")
+                let what = say("go.services.custom.cannotTell", &[]);
+                format!("{what}: {}", self.without_secrets(slug, &e.to_string()))
             })?;
         if live.iter().any(|c| c.slug == slug) {
-            return Err(format!(
-                "container for {slug} is still present; remove it first"
-            ));
+            return Err(say("go.services.custom.containerExists", &[]));
         }
 
         catalog_ops::soft_delete_custom_definition(&self.app, slug)?;
@@ -1809,34 +2185,41 @@ impl ServiceManager {
         let status = {
             let _fence_guard = self.fence_lock.lock().await;
             fence.enable(cancel.clone()).await.map_err(|e| {
-                self.app.emit_error("isolation", &e.to_string());
+                self.emit_error("isolation", &e.to_string());
                 e.to_string()
             })?
         };
 
         // N1: never claim services were moved onto the fence unless the fence is active & applied.
         if !deploy_rules::fence_is_active(&status) {
-            return Err(format!(
+            let why = format!(
                 "LAN fence did not become active (mode={:?}, state={:?})",
                 status.mode, status.state
-            ));
+            );
+            self.emit_error("isolation", &why);
+            return Err(why);
         }
 
         let mut moved = Vec::new();
         let mut failed = BTreeMap::new();
         for slug in &status.outside {
+            // The provider ended it, so it cannot be deployed. The user can remove it.
+            if self.app.discontinued(slug) {
+                continue;
+            }
             // R3-m7: a custom service resolves through its saved definition, as a deploy does.
             if self.resolve_deploy_service(slug).is_err() {
-                failed.insert(slug.clone(), "unknown service".to_owned());
+                let why = say("go.app.isolation.unknownService", &[]);
+                failed.insert(slug.clone(), why);
                 continue;
             }
             match self
-                .deploy_service(slug, &BTreeMap::new(), DeployOptions::default())
+                .deploy(slug, &BTreeMap::new(), DeployOptions::default())
                 .await
             {
                 Ok(_) => moved.push(slug.clone()),
                 Err(err) => {
-                    failed.insert(slug.clone(), err);
+                    failed.insert(slug.clone(), err.message);
                 }
             }
         }
@@ -1920,17 +2303,32 @@ impl ServiceManager {
     /// further app is checked and no update gap is waited out once either token is
     /// cancelled. An update already running keeps the app's own token, so the engine
     /// still finishes or rolls back that replacement.
-    async fn run_image_updates_until(
+    pub async fn run_image_updates_until(
         &self,
         force: bool,
         stop: &CancellationToken,
     ) -> Result<BTreeMap<String, String>, String> {
+        let run = self.reserve_image_updates()?;
+        self.run_reserved_image_updates(run, force, stop).await
+    }
+
+    /// Take the run of this computer, before anybody is told that one began (Go
+    /// `reserveImageUpdates`). An error when another one goes on, here or in another process.
+    pub fn reserve_image_updates(&self) -> Result<ActiveUpdateRun, String> {
         self.app.ready()?;
         let app_dir = image_updates::app_dir_of(&self.app)?;
-        let Some(_active) = self.update_guard.try_acquire(&app_dir)? else {
-            // Go go.imageupdates.running.
-            return Err("A check is already running.".to_owned());
-        };
+        let run = self.update_guard.try_acquire(&app_dir)?;
+        run.ok_or_else(|| say("go.imageupdates.running", &[]))
+    }
+
+    /// The run itself, with what [`Self::reserve_image_updates`] gave.
+    pub async fn run_reserved_image_updates(
+        &self,
+        _run: ActiveUpdateRun,
+        force: bool,
+        stop: &CancellationToken,
+    ) -> Result<BTreeMap<String, String>, String> {
+        let app_dir = image_updates::app_dir_of(&self.app)?;
 
         let (cfg, _) = load_config(&app_dir)?;
         let settings = normalize(cfg.image_updates.as_ref());
@@ -1960,8 +2358,7 @@ impl ServiceManager {
             );
             let outcome = match err {
                 Some(err) => {
-                    self.app
-                        .emit_error("image_updates", &format!("{slug}: {err}"));
+                    self.emit_error("image_updates", &format!("{slug}: {err}"));
                     RESULT_ERROR.to_owned()
                 }
                 None => outcome,
@@ -1998,8 +2395,7 @@ impl ServiceManager {
 
     /// Check one app and act on `mode` (Go `imageupdates.UpdateService`,
     /// `imageupdates.go:193-273`). The check compares the build the tag names with the one
-    /// the container runs by repository digest, since `ContainerRuntime` reports digests and
-    /// not image IDs. Returns the outcome and an error for the log.
+    /// the container runs by image ID. Returns the outcome and an error for the log.
     async fn update_service(&self, slug: &str, mode: &str) -> (String, Option<String>) {
         if mode == MODE_OFF {
             return (RESULT_OFF.to_owned(), None);
@@ -2027,34 +2423,46 @@ impl ServiceManager {
         let Some(tag_ref) = deploy_rules::follow_ref(&svc, &arch) else {
             return (RESULT_PINNED.to_owned(), None);
         };
-        let latest = match runtime.pull(&tag_ref, cancel.clone()).await {
-            Ok(d) => d,
+        // Read before the pull: an engine can drop a build once its tag names another one.
+        let running = match details.image_digest.as_str() {
+            "" => None,
+            id => runtime.local_image(id, cancel.clone()).await.ok().flatten(),
+        };
+        if let Err(e) = runtime.pull(&tag_ref, cancel.clone()).await {
+            return (String::new(), Some(e.to_string()));
+        }
+        let latest = match runtime.local_image(&tag_ref, cancel.clone()).await {
+            Ok(read) => read,
             Err(e) => return (String::new(), Some(e.to_string())),
         };
-        let running = if details.image_digest.is_empty() {
-            String::new()
-        } else {
-            runtime
-                .local_digest(&details.image_digest, cancel.clone())
-                .await
-                .ok()
-                .flatten()
-                .unwrap_or_default()
-        };
-        if latest.is_empty() || details.container_id.is_empty() {
+        let Some(latest) = latest.filter(|_| !details.container_id.is_empty()) else {
             return (RESULT_UNKNOWN.to_owned(), None);
-        }
-        if running == latest {
+        };
+        if details.image_digest == latest.id {
             return (RESULT_CURRENT.to_owned(), None);
         }
+        // Nobody knows whether the other build is newer. Go compares the IDs all the same.
+        let Some(running) = running else {
+            return (RESULT_UNKNOWN.to_owned(), None);
+        };
+        // The tag can name an older build than the one that runs. Never go back.
+        let made = |image: &LocalImage| DateTime::parse_from_rfc3339(&image.created).ok();
+        let older = matches!((made(&latest), made(&running)), (Some(l), Some(r)) if l < r);
+        if running.id == latest.id || older {
+            return (RESULT_CURRENT.to_owned(), None);
+        }
+        let digest_of = |image: &LocalImage| {
+            cashpilot_docker_engine::repo_digest(&image.repo_digests, &tag_ref)
+        };
         let mut rec = ImageUpdateRecord {
             slug: slug.to_owned(),
-            old_image: details.image_digest.clone(),
-            new_image: latest.clone(),
-            old_digest: running,
-            new_digest: latest.clone(),
+            old_digest: digest_of(&running),
+            new_digest: digest_of(&latest),
+            old_image: running.id,
+            new_image: latest.id.clone(),
             ..ImageUpdateRecord::default()
         };
+        let latest = latest.id;
         // A build that already failed here is never tried again; a newer one is.
         let hold_key = format!("{slug}\0{latest}");
         let undone = self
@@ -2091,8 +2499,7 @@ impl ServiceManager {
         let mut why =
             self.image_update_blocker(slug, &svc, &details.container_id, shapes.as_deref());
         if why.is_none() && details.status != "running" {
-            // Go go.imageupdates.notRunning.
-            why = Some("it is not running, and an update would start it".to_owned());
+            why = Some(say("go.imageupdates.notRunning", &[]));
         }
         if let Some(why) = why {
             rec.detail = why;
@@ -2102,7 +2509,7 @@ impl ServiceManager {
             );
         }
         let deployed = self
-            .deploy_service_typed(
+            .deploy(
                 slug,
                 &BTreeMap::new(),
                 DeployOptions {
@@ -2125,6 +2532,7 @@ impl ServiceManager {
             Err(DeployFailure {
                 message: err,
                 undone,
+                ..
             }) => {
                 // Go app_image_updates.go:291-293 and imageupdates.go:241-262: the
                 // engine's own undo, read by type, is what holds the build.
@@ -2171,22 +2579,20 @@ impl ServiceManager {
     ) -> Option<String> {
         let dep = match lifecycle::get_deployment(&self.app, slug) {
             Ok(Some(dep)) => dep,
-            _ => return Some("this computer has no deployment record of it".to_owned()),
+            _ => return Some(say("go.imageupdates.blocker.noRecord", &[])),
         };
         if deploy_rules::is_retired_status(&svc.status) {
-            return Some("the catalog has retired it".to_owned());
+            return Some(say("go.imageupdates.blocker.retired", &[]));
         }
         if svc.docker.fence_gated || svc.docker.gpu.is_some() {
-            return Some("it holds network or GPU rights, so it runs only the build the catalog pins. A CashPilotClub Desktop release moves the pin".to_owned());
+            return Some(say("go.imageupdates.blocker.pinnedRights", &[]));
         }
         if !dep.custom_image.is_empty() {
-            return Some("it runs an image you chose".to_owned());
+            return Some(say("go.imageupdates.blocker.chosenImage", &[]));
         }
         if dep.instances > 1 {
-            return Some(format!(
-                "it runs {} copies, and an update changes only one. Redeploy it from its page to update them all",
-                dep.instances
-            ));
+            let n = dep.instances.to_string();
+            return Some(say("go.imageupdates.blocker.copies", &[("n", &n)]));
         }
         let has_route: bool = self
             .app
@@ -2203,40 +2609,31 @@ impl ServiceManager {
             })
             .unwrap_or(true);
         if has_route {
-            return Some("it runs through a proxy".to_owned());
+            return Some(say("go.imageupdates.blocker.proxied", &[]));
         }
-        // Go `ContainerDrift` (`internal/services/container_drift.go:20-47`): the app's
-        // first container that differs from what a redeploy builds. Shapes that cannot be
-        // read find no drift, as in Go.
-        if let Some(shape) = shapes.and_then(|all| all.iter().find(|s| s.slug == slug)) {
-            let found = cashpilot_docker_engine::shape_drift(&svc.docker, shape, &dep.custom_image);
-            if !found.is_empty() {
-                // Go go.imageupdates.blocker.drift.
-                return Some(format!(
-                    "it differs from what a redeploy builds ({}). Redeploy it once from its page",
-                    found.join("; ")
-                ));
-            }
+        // Unknown is not clean. Go asks that only for a service of the user, and finds no
+        // difference in a container that it could not read.
+        let replaced = shapes.and_then(|all| all.iter().find(|s| s.id == container_id));
+        let (Some(shapes), Some(replaced)) = (shapes, replaced) else {
+            return Some(say("go.imageupdates.blocker.mountsUnread", &[]));
+        };
+        // The app's first container that differs from what a redeploy builds (Go
+        // `ContainerDrift`, `internal/services/container_drift.go:20-47`).
+        let of_app = shapes.iter().filter(|s| s.slug == slug);
+        let mut drift =
+            of_app.map(|s| cashpilot_docker_engine::shape_drift(&svc.docker, s, &dep.custom_image));
+        if let Some(found) = drift.find(|found| !found.is_empty()) {
+            let what = found.join("; ");
+            return Some(say("go.imageupdates.blocker.drift", &[("what", &what)]));
         }
         if svc.custom || is_custom_slug(slug) {
-            // The container the update replaces, not another one of the app's. Unknown is
-            // not clean: the replacement would leave an anonymous volume behind.
-            let loose = shapes
-                .and_then(|all| all.iter().find(|s| s.id == container_id))
-                .map(|shape| cashpilot_docker_engine::loose_mounts(&svc.docker, shape));
-            return match loose {
-                // Go go.imageupdates.blocker.mountsUnread.
-                None => Some(
-                    "its folders could not be read, and a new container could start one of them empty"
-                        .to_owned(),
-                ),
-                // Go go.imageupdates.blocker.imageVolume.
-                Some(paths) if !paths.is_empty() => Some(format!(
-                    "it keeps data at {}, outside its data path, and a new container would start that folder empty. Set that folder as its data path and redeploy it",
-                    paths.join(", ")
-                )),
-                Some(_) => None,
-            };
+            // The replacement would leave an anonymous volume behind.
+            let loose = cashpilot_docker_engine::loose_mounts(&svc.docker, replaced);
+            if !loose.is_empty() {
+                let paths = loose.join(", ");
+                let paths = [("paths", paths.as_str())];
+                return Some(say("go.imageupdates.blocker.imageVolume", &paths));
+            }
         }
         None
     }
@@ -2299,7 +2696,8 @@ impl ServiceManager {
         self.app.ready()?;
         let mut selected = Vec::with_capacity(slugs.len());
         for slug in slugs {
-            selected.push(self.get_service(slug)?);
+            let unknown = || say("go.compose.unknownService", &[("slug", slug)]);
+            selected.push(self.catalog.get(slug).ok_or_else(unknown)?);
         }
         let opts = ComposeOptions {
             arch: if arch.trim().is_empty() {
@@ -2511,6 +2909,48 @@ fn build_deploy_spec(
     Ok(spec)
 }
 
+/// The most copies of a service on one computer (Go `MaxInstances`).
+const MAX_INSTANCES: u32 = 10;
+
+/// What of `values` and of the definition of `svc` no text may show: secrets, what the catalog does
+/// not know, and mail addresses. A folder or a device name stays, because an error needs it.
+fn secrets_of(
+    svc: Option<&ServiceRecord>,
+    values: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let fields = svc.map_or(&[][..], |svc| &svc.docker.env[..]);
+    let hidden = |(key, value): &(&String, &String)| {
+        let field = fields.iter().find(|f| f.key == **key);
+        field.is_none_or(|f| f.secret) || value.contains('@')
+    };
+    let typed = values.iter().filter(hidden);
+    let own = fields.iter().filter(|f| f.secret);
+    let own = own.map(|f| (format!("own {}", f.key), f.default.clone()));
+    typed
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .chain(own)
+        .collect()
+}
+
+/// What a removal of `plan` did, for the history. `gone`: somebody else had removed the
+/// container of the service itself. `data_left`: Docker kept a volume that had to go.
+fn removed_detail(plan: &RemovalPlan, gone: bool, deleted: bool, data_left: bool) -> &'static str {
+    let mut taken = plan.taken.iter();
+    let others = taken.any(|c| c.id != plan.container_id);
+    match (gone, others, deleted) {
+        (true, false, _) => "the container was already gone; the row is cleared, stored data kept",
+        _ if data_left => "container removed, some of its stored data is left",
+        (true, true, true) => {
+            "the container was already gone, so its stored data is kept; the other containers of the service were removed with their data"
+        }
+        (true, true, false) => {
+            "the container was already gone; the other containers of the service were removed, stored data kept"
+        }
+        (false, _, true) => "container and stored data removed",
+        (false, _, false) => "container removed, stored data kept",
+    }
+}
+
 /// `err` with the copies' volumes left on disk so far joined after it (Go
 /// `withVolumesLeft`, services/manager.go:1124-1126, `errors.Join`).
 fn with_volumes_left(err: String, volumes_left: &[String]) -> String {
@@ -2523,6 +2963,45 @@ fn with_volumes_left(err: String, volumes_left: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    impl ServiceManager {
+        /// [`Self::deploy`] with one text for everything that the user has to know.
+        async fn deploy_service(
+            &self,
+            slug: &str,
+            values: &BTreeMap<String, String>,
+            opts: DeployOptions,
+        ) -> Result<DeploymentRecord, String> {
+            let done = self.deploy(slug, values, opts).await;
+            let done = done.map_err(|e| e.message)?;
+            let mut told = done.volumes_left;
+            if let Logins::NotSaved(why) = done.logins {
+                told.insert(0, why);
+            }
+            if told.is_empty() {
+                Ok(done.record)
+            } else {
+                Err(told.join("\n"))
+            }
+        }
+
+        async fn deploy_service_leaving_route(
+            &self,
+            slug: &str,
+            values: &BTreeMap<String, String>,
+            image: Option<String>,
+            instances: Option<u32>,
+            proxy: i64,
+        ) -> Result<DeploymentRecord, String> {
+            let opts = DeployOptions {
+                image,
+                instances,
+                leave_route: Some(proxy),
+                ..DeployOptions::default()
+            };
+            self.deploy_service(slug, values, opts).await
+        }
+    }
 
     #[test]
     fn later_deploy_errors_keep_copy_volume_details() {
@@ -2561,6 +3040,30 @@ mod tests {
         fence: Arc<FakeLanFence>,
         mgr: Arc<ServiceManager>,
         shown: Arc<RecordingEventSink>,
+    }
+
+    impl TestHarness {
+        /// The ID of the container that an image update would replace.
+        async fn container(&self, slug: &str) -> String {
+            let cancel = CancellationToken::new();
+            let read = self.runtime.inspect(slug, 1, cancel).await;
+            read.unwrap().container_id
+        }
+
+        /// That container is as the catalog says.
+        async fn no_drift(&self, slug: &str) {
+            let spec = self.mgr.get_service(slug).unwrap().docker;
+            let target = |v: &String| v.split(':').nth(1).unwrap().to_owned();
+            let shape = ct::ContainerShape {
+                id: self.container(slug).await,
+                slug: slug.to_owned(),
+                instance: 1,
+                mounts: spec.volumes.iter().map(target).collect(),
+                env_keys: spec.env.iter().map(|e| e.key.clone()).collect(),
+                ..Default::default()
+            };
+            self.runtime.set_shapes(Some(vec![shape]));
+        }
     }
 
     fn setup_harness() -> TestHarness {
@@ -3036,6 +3539,7 @@ requirements:
             .save_image_updates(MODE_AUTO, 3, &BTreeMap::new())
             .unwrap();
         assert_eq!(saved_iu.mode, MODE_AUTO);
+        h.no_drift("pawns").await;
         h.runtime.set_digests(
             "iproyal/pawns-cli:latest",
             Some("sha256:old".to_owned()),
@@ -3239,13 +3743,15 @@ requirements:
         );
 
         // Refusing delete_data=true without allow_critical keeps the container & keystore intact.
+        let stops = h.mgr.user_stops_of("mysterium", 1);
+        let before = h.runtime.calls().len();
         let err = h
             .mgr
             .remove_service("mysterium", true, false)
             .await
             .unwrap_err();
         assert!(
-            err.contains("critical"),
+            err.contains("cannot be recovered"),
             "expected critical-volume refusal, got: {err}"
         );
         assert!(
@@ -3254,6 +3760,10 @@ requirements:
                 .is_some(),
             "refused removal must not delete the deployment record"
         );
+        // It was refused before anything was noted, so it is no stop by the user.
+        let calls = h.runtime.calls().split_off(before);
+        assert!(!calls.iter().any(|c| c.contains("not_wanted")), "{calls:?}");
+        assert_eq!(h.mgr.user_stops_of("mysterium", 1), stops);
     }
 
     #[test]
@@ -3398,7 +3908,7 @@ requirements:
                 &HostGpus::default(),
             )
             .unwrap_err();
-        assert!(compose_err.contains("fence-gated"));
+        assert!(compose_err.contains("LAN fence"), "{compose_err}");
 
         // N2 (CWE-78): Honeygain password containing space and quote stays a SINGLE argv element.
         let hg = h.mgr.get_service("honeygain").unwrap();
@@ -3850,7 +4360,7 @@ requirements:
         assert_eq!(hint.key, "recoveryPhrase");
         assert_eq!(hint.env_key, "HOSTD_WALLET_SEED");
 
-        // Go CheckWalletRequest: an import needs a valid phrase; generate is refused here.
+        // Go CheckWalletRequest: an import needs a valid phrase.
         let err = h
             .mgr
             .deploy_service(
@@ -3928,12 +4438,13 @@ requirements:
             .deploy_service("honeygain", &vals, DeployOptions::default())
             .await
             .unwrap_err();
-        assert!(err.contains("could not be applied"), "{err}");
+        // The words are the fence's own, and they are said once.
+        let why = err.matches("nft rejected the ruleset").count();
+        assert_eq!(why, 1, "{err}");
         assert!(
             err.contains("The running container was not touched"),
             "{err}"
         );
-        assert!(err.contains("Set LAN isolation to off"), "{err}");
         assert!(h.fence.calls().iter().any(|c| c == "reconcile"));
         assert_eq!(deploys(&h), 0);
 
@@ -3950,7 +4461,7 @@ requirements:
                 .await
                 .is_err()
         );
-        // Podman with isolation on: refused with Go's text.
+        // Podman with isolation on.
         h.fence.set_status(FenceStatus {
             mode: "unsupported".to_owned(),
             setting: "on".to_owned(),
@@ -3961,7 +4472,7 @@ requirements:
             .deploy_service("honeygain", &vals, DeployOptions::default())
             .await
             .unwrap_err();
-        assert!(err.contains("on Podman yet"), "{err}");
+        assert!(err.contains("LAN isolation is set to on"), "{err}");
         assert_eq!(deploys(&h), 0);
 
         // Applied: the earner joins the fenced network with public DNS from the engine.
@@ -4188,6 +4699,7 @@ requirements:
             "crashed",
         )
         .unwrap();
+        h.no_drift("honeygain").await;
         let before = h.runtime.calls().len();
         let outcomes = h.mgr.run_image_updates(true).await.unwrap();
         assert_eq!(
@@ -4199,6 +4711,9 @@ requirements:
             Some(RESULT_SKIPPED)
         );
         let view = h.mgr.get_image_updates().unwrap();
+        // The page reads it as a date.
+        let at = chrono::DateTime::parse_from_rfc3339(&view.history[0].at).unwrap();
+        assert!((Local::now().timestamp() - at.timestamp()).abs() < 600);
         let myst = view.history.iter().find(|r| r.slug == "mysterium").unwrap();
         assert!(
             myst.detail.contains("network or GPU rights"),
@@ -4231,6 +4746,133 @@ requirements:
         assert_eq!(details.image, "honeygain/honeygain:0.9.0");
     }
 
+    /// Two builds are compared by the ID of their image. What nobody knows is not a new build, and
+    /// neither is an older one. In "Notify only" nothing is started again.
+    #[tokio::test]
+    async fn only_a_build_that_is_known_to_be_new_is_an_update() {
+        const TAG: &str = "honeygain/honeygain:0.9.0";
+        let build = |id: &str, created: &str, digests: &[&str]| LocalImage {
+            id: id.to_owned(),
+            created: created.to_owned(),
+            repo_digests: digests.iter().map(|&d| d.to_owned()).collect(),
+        };
+        let (old, new) = ("2026-12-01T00:00:00Z", "2026-12-20T00:00:00.5Z");
+        let own = "docker.io/honeygain/honeygain@sha256:own";
+        let other = "mirror.example/honeygain@sha256:other";
+        let timeout = ContainerError::Unavailable("no answer".to_owned());
+        let cases = [
+            ("gone", "a", Ok(None), build("b", new, &[own]), None),
+            ("not read", "a", Err(timeout), build("b", new, &[own]), None),
+            (
+                "older",
+                "a",
+                Ok(Some(build("a", new, &[]))),
+                build("b", old, &[own]),
+                Some(""),
+            ),
+            (
+                "one build, once without a digest",
+                "a",
+                Ok(Some(build("a", new, &[]))),
+                build("a", new, &[own]),
+                Some(""),
+            ),
+            (
+                "one build under two names",
+                "a",
+                Ok(Some(build("a", new, &[other]))),
+                build("a", new, &[own]),
+                Some(""),
+            ),
+            (
+                "the digest of another repository",
+                "a",
+                Ok(Some(build("a", old, &[other]))),
+                build("b", new, &[other, own]),
+                Some("sha256:own"),
+            ),
+            (
+                "a digest that is the ID of the other build",
+                "a",
+                Ok(Some(build("a", "", &[]))),
+                build("b", new, &["honeygain/honeygain@sha256:a"]),
+                Some("sha256:a"),
+            ),
+        ];
+        let h = setup_real_catalog_harness();
+        h.fence.set_status(active_fence_status());
+        let mut vals = BTreeMap::new();
+        vals.insert("HONEYGAIN_EMAIL".to_owned(), "a@example.com".to_owned());
+        vals.insert("HONEYGAIN_PASSWORD".to_owned(), sample("hg"));
+        let deploy = h
+            .mgr
+            .deploy_service("honeygain", &vals, DeployOptions::default());
+        deploy.await.unwrap();
+        // What Docker was asked for, without what only reads.
+        let changes = |from: usize| {
+            let calls = h.runtime.calls().split_off(from);
+            let reads = ["inspect:", "pull:", "list", "status"];
+            let all = calls.into_iter();
+            all.filter(|c| !reads.iter().any(|r| c.starts_with(r)))
+                .collect::<Vec<_>>()
+        };
+        for mode in [MODE_NOTIFY, MODE_AUTO] {
+            let none = BTreeMap::new();
+            h.mgr.save_image_updates(mode, 0, &none).unwrap();
+            for (case, runs, says, latest, digest) in cases.clone() {
+                let case = format!("{case}, {mode}");
+                let full = |id: &str| format!("sha256:{id}{}", "0".repeat(8));
+                let with_id = |mut b: LocalImage| {
+                    b.id = full(&b.id);
+                    b
+                };
+                let latest = with_id(latest);
+                h.no_drift("honeygain").await;
+                h.runtime.set_running_build("honeygain", &full(runs));
+                h.runtime.set_digests(TAG, None, Some(latest.id.clone()));
+                h.runtime.set_build(&latest.id, Ok(Some(latest.clone())));
+                if latest.id != full(runs) {
+                    h.runtime
+                        .set_build(&full(runs), says.map(|b| b.map(with_id)));
+                }
+                h.app
+                    .with_store(|s| s.connection().execute("DELETE FROM image_updates", []))
+                    .unwrap()
+                    .unwrap();
+                let from = h.runtime.calls().len();
+                let round = h.mgr.run_image_updates(true).await.unwrap();
+                let rows = h.mgr.get_image_updates().unwrap().history;
+                let want = match (digest, mode) {
+                    (None, _) => RESULT_UNKNOWN,
+                    (Some(""), _) => RESULT_CURRENT,
+                    (Some(_), MODE_NOTIFY) => RESULT_AVAILABLE,
+                    (Some(_), _) => RESULT_UPDATED,
+                };
+                assert_eq!(round["honeygain"], want, "{case}");
+                if want != RESULT_UPDATED {
+                    assert!(changes(from).is_empty(), "{case}: {:?}", changes(from));
+                }
+                let Some(digest) = digest.filter(|d| !d.is_empty()) else {
+                    assert!(rows.is_empty(), "{case}");
+                    continue;
+                };
+                assert_eq!(rows[0].old_image, full(runs), "{case}");
+                assert_eq!(rows[0].new_image, latest.id, "{case}");
+                assert_eq!(rows[0].old_digest, "", "{case}");
+                assert_eq!(rows[0].new_digest, digest, "{case}");
+                if mode == MODE_AUTO {
+                    assert!(!changes(from).is_empty(), "{case}");
+                    // The build is there now, so the next round does nothing.
+                    h.no_drift("honeygain").await;
+                    let from = h.runtime.calls().len();
+                    let round = h.mgr.run_image_updates(true).await.unwrap();
+                    assert_eq!(round["honeygain"], RESULT_CURRENT, "{case}");
+                    assert!(changes(from).is_empty(), "{case}: {:?}", changes(from));
+                }
+            }
+        }
+    }
+
     /// Go `imageUpdateBlocker` drift (`app_image_updates.go:346-348`): a container that
     /// differs from what a redeploy builds is left alone; with no drift the update runs.
     #[tokio::test]
@@ -4253,36 +4895,75 @@ requirements:
             Some("sha256:newbuild".to_owned()),
         );
 
-        // The running container has a device a redeploy would not pass in.
-        h.runtime
-            .set_shapes(Some(vec![cashpilot_desktop_app::ContainerShape {
-                slug: "honeygain".to_owned(),
-                instance: 1,
-                devices: vec!["/dev/sda".to_owned()],
-                ..Default::default()
-            }]));
+        // The running container has a device a redeploy would not pass in, or nobody can say what
+        // it was made with.
+        let id = h.container("honeygain").await;
+        let shape = |id: &str, devices: &[&str]| cashpilot_desktop_app::ContainerShape {
+            id: id.to_owned(),
+            slug: "honeygain".to_owned(),
+            instance: 1,
+            devices: devices.iter().map(|&d| d.to_owned()).collect(),
+            ..Default::default()
+        };
+        for (shapes, why) in [
+            (
+                Some(vec![shape(&id, &["/dev/sda"])]),
+                "differs from what a redeploy builds",
+            ),
+            (None, "could not be read"),
+            (Some(vec![shape("another", &[])]), "could not be read"),
+        ] {
+            h.runtime.set_shapes(shapes);
+            h.app
+                .with_store(|s| s.connection().execute("DELETE FROM image_updates", []))
+                .unwrap()
+                .unwrap();
+            let before = h.runtime.calls().len();
+            let outcomes = h.mgr.run_image_updates(true).await.unwrap();
+            assert_eq!(
+                outcomes.get("honeygain").map(String::as_str),
+                Some(RESULT_SKIPPED),
+                "{why}"
+            );
+            let view = h.mgr.get_image_updates().unwrap();
+            let row = view.history.iter().find(|r| r.slug == "honeygain").unwrap();
+            assert!(row.detail.contains(why), "{}", row.detail);
+            assert!(
+                !h.runtime.calls()[before..]
+                    .iter()
+                    .any(|c| c.starts_with("deploy:")),
+                "never replaced: {why}"
+            );
+        }
+
+        // No drift, but secrets as a file is chosen, and the new container would have them in its
+        // settings: the old one stays.
+        h.no_drift("honeygain").await;
+        let choose = |mode: Option<&str>| {
+            let dir = image_updates::app_dir_of(&h.app).unwrap();
+            let mode = mode.map(str::to_owned);
+            image_updates::update_config_locked(&dir, |cfg| {
+                cfg.earner_secrets = mode;
+                Ok(())
+            })
+            .unwrap();
+        };
+        choose(Some("file"));
         let before = h.runtime.calls().len();
         let outcomes = h.mgr.run_image_updates(true).await.unwrap();
-        assert_eq!(
+        assert_ne!(
             outcomes.get("honeygain").map(String::as_str),
-            Some(RESULT_SKIPPED)
+            Some(RESULT_UPDATED)
         );
-        let view = h.mgr.get_image_updates().unwrap();
-        let row = view.history.iter().find(|r| r.slug == "honeygain").unwrap();
-        assert!(
-            row.detail.contains("differs from what a redeploy builds"),
-            "{}",
-            row.detail
+        let deployed = |c: &String| c.starts_with("deploy:");
+        assert!(!h.runtime.calls()[before..].iter().any(deployed));
+        choose(None);
+        // A newer build, because the one before is held.
+        h.runtime.set_digests(
+            "honeygain/honeygain:0.9.0",
+            None,
+            Some("sha256:next".to_owned()),
         );
-        assert!(
-            !h.runtime.calls()[before..]
-                .iter()
-                .any(|c| c.starts_with("deploy:")),
-            "a drifted app is never replaced"
-        );
-
-        // No drift: the update replaces the container.
-        h.runtime.set_shapes(Some(Vec::new()));
         let outcomes = h.mgr.run_image_updates(true).await.unwrap();
         assert_eq!(
             outcomes.get("honeygain").map(String::as_str),
@@ -4317,12 +4998,38 @@ requirements:
         fn remove<'a>(
             &'a self,
             held: &'a ct::HeldSlug,
-            plan: &'a ct::RemovalPlan,
+            plan: &'a RemovalPlan,
             instance: u32,
             opts: ct::RemoveOptions,
             cancel: CancellationToken,
         ) -> BoxFuture<'a, Result<(), ContainerError>> {
-            self.inner.remove(held, plan, instance, opts, cancel)
+            Box::pin(async move {
+                let deletes = opts.delete_data;
+                self.inner
+                    .remove(held, plan, instance, opts, cancel)
+                    .await?;
+                match deletes {
+                    true => Err(ContainerError::VolumesLeft(vec![
+                        "main (in use)".to_owned(),
+                    ])),
+                    false => Ok(()),
+                }
+            })
+        }
+        fn plan_removal<'a>(
+            &'a self,
+            slug: &'a str,
+            critical: Option<&'a BTreeMap<String, String>>,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<RemovalPlan, ContainerError>> {
+            self.inner.plan_removal(slug, critical, cancel)
+        }
+        fn removal_report<'a>(
+            &'a self,
+            names: &'a [String],
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, RemovalResult> {
+            self.inner.removal_report(names, cancel)
         }
         fn copies<'a>(
             &'a self,
@@ -4369,6 +5076,12 @@ requirements:
         ) -> BoxFuture<'_, Result<Vec<ct::ContainerInfo>, ContainerError>> {
             self.inner.list(cancel)
         }
+        fn container_shapes(
+            &self,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'_, Result<Vec<ct::ContainerShape>, ContainerError>> {
+            self.inner.container_shapes(cancel)
+        }
         fn deploy<'a>(
             &'a self,
             held: &'a ct::HeldSlug,
@@ -4413,6 +5126,13 @@ requirements:
             cancel: CancellationToken,
         ) -> BoxFuture<'a, Result<String, ContainerError>> {
             self.inner.pull(image, cancel)
+        }
+        fn local_image<'a>(
+            &'a self,
+            image: &'a str,
+            cancel: CancellationToken,
+        ) -> BoxFuture<'a, Result<Option<LocalImage>, ContainerError>> {
+            self.inner.local_image(image, cancel)
         }
         fn local_digest<'a>(
             &'a self,
@@ -4503,7 +5223,7 @@ requirements:
         fn remove<'a>(
             &'a self,
             held: &'a ct::HeldSlug,
-            plan: &'a ct::RemovalPlan,
+            plan: &'a RemovalPlan,
             instance: u32,
             opts: ct::RemoveOptions,
             cancel: CancellationToken,
@@ -4513,11 +5233,10 @@ requirements:
         fn plan_removal<'a>(
             &'a self,
             slug: &'a str,
-            instance: u32,
             critical: Option<&'a BTreeMap<String, String>>,
             cancel: CancellationToken,
-        ) -> BoxFuture<'a, Result<ct::RemovalPlan, ContainerError>> {
-            self.inner.plan_removal(slug, instance, critical, cancel)
+        ) -> BoxFuture<'a, Result<RemovalPlan, ContainerError>> {
+            self.inner.plan_removal(slug, critical, cancel)
         }
         fn logs<'a>(
             &'a self,
@@ -4598,6 +5317,526 @@ requirements:
             1,
             "only the primary stays: {left:?}"
         );
+    }
+
+    fn copies_that_fail() -> (TestHarness, Arc<UndoingRuntime>) {
+        let wrapped = std::sync::Mutex::new(None::<Arc<UndoingRuntime>>);
+        let h = setup_real_catalog_harness_with(Some(&|inner| {
+            let rt = Arc::new(UndoingRuntime {
+                inner,
+                undo: std::sync::atomic::AtomicBool::new(false),
+                deploys: std::sync::atomic::AtomicUsize::new(0),
+                leave_volumes: std::sync::atomic::AtomicBool::new(false),
+                fail_copies: std::sync::atomic::AtomicBool::new(false),
+            });
+            *wrapped.lock().unwrap() = Some(rt.clone());
+            rt
+        }));
+        let rt = wrapped.lock().unwrap().clone().unwrap();
+        (h, rt)
+    }
+
+    fn honeygain(password: &str) -> BTreeMap<String, String> {
+        BTreeMap::from([
+            ("HONEYGAIN_EMAIL".to_owned(), "a@example.com".to_owned()),
+            ("HONEYGAIN_PASSWORD".to_owned(), password.to_owned()),
+        ])
+    }
+
+    fn copies(n: u32) -> DeployOptions {
+        DeployOptions {
+            instances: Some(n),
+            ..DeployOptions::default()
+        }
+    }
+
+    /// The errors that were shown since the last question.
+    fn told(h: &TestHarness) -> Vec<(String, String)> {
+        let events = h.shown.events();
+        h.shown.clear();
+        let error = |e| match e {
+            AppEvent::Error { scope, error } => Some((scope, error)),
+            _ => None,
+        };
+        events.into_iter().filter_map(error).collect()
+    }
+
+    fn password_of(h: &TestHarness) -> Option<String> {
+        let saved = h.app.get_credentials("honeygain").unwrap();
+        saved.get("HONEYGAIN_PASSWORD").cloned()
+    }
+
+    /// What Go refuses before it touches anything (manager.go:537-565), and what this build cannot
+    /// do. Nothing is saved, and the user reads why once.
+    #[tokio::test]
+    async fn a_refused_deploy_touches_nothing() {
+        let h = setup_real_catalog_harness();
+        let own_image = || DeployOptions {
+            image: Some("ghcr.io/example/other:1".to_owned()),
+            ..DeployOptions::default()
+        };
+        let choose = |mode: Option<&str>| {
+            let dir = image_updates::app_dir_of(&h.app).unwrap();
+            let mode = mode.map(str::to_owned);
+            image_updates::update_config_locked(&dir, |cfg| {
+                cfg.earner_secrets = mode;
+                Ok(())
+            })
+            .unwrap();
+        };
+        let service = |is: &dyn Fn(&ServiceRecord) -> bool| {
+            let all = h.mgr.catalog.shared_catalog();
+            let mut all = all.services().iter().map(catalog_ops::service_from_catalog);
+            all.find(|s| is(s) && !deploy_rules::is_retired_status(&s.status))
+        };
+        let filled = |svc: &ServiceRecord| -> BTreeMap<String, String> {
+            let required = svc.docker.env.iter().filter(|f| f.required);
+            let value = |key: &str| match key.ends_with("EMAIL") {
+                true => "a@example.com".to_owned(),
+                false => "worker1".to_owned(),
+            };
+            required.map(|f| (f.key.clone(), value(&f.key))).collect()
+        };
+        let gpu = service(&|s| s.docker.gpu.is_some()).expect("one with a GPU");
+        let gated = service(&|s| s.docker.fence_gated).expect("one with NET_ADMIN");
+        let all = h.mgr.catalog.shared_catalog();
+        let mut all = all.services().iter().map(catalog_ops::service_from_catalog);
+        let retired = all.find(|s| deploy_rules::is_retired_status(&s.status));
+        let retired = retired.expect("a retired one");
+        let hg = honeygain(&sample("hg"));
+        let cases = [
+            ("honeygain", hg.clone(), copies(0), "between 1 and 10", None),
+            (
+                "honeygain",
+                hg.clone(),
+                copies(11),
+                "between 1 and 10",
+                None,
+            ),
+            (&gpu.slug, filled(&gpu), own_image(), "GPU", None),
+            (&gated.slug, filled(&gated), own_image(), "NET_ADMIN", None),
+            (
+                &retired.slug,
+                BTreeMap::new(),
+                copies(1),
+                "is retired",
+                None,
+            ),
+            ("honeygain", hg, copies(1), "file", Some("file")),
+        ];
+        for (slug, values, opts, why, secrets) in cases {
+            choose(secrets);
+            let before = h.runtime.calls().len();
+            told(&h);
+            let e = h.mgr.deploy(slug, &values, opts).await.unwrap_err();
+            assert_eq!(e.reached, Reached::Refused, "{slug}: {}", e.message);
+            assert!(e.message.contains(why), "{slug}: {}", e.message);
+            assert_eq!(e.logins, Logins::NotAsked, "{slug}");
+            let deployed = |c: &String| c.starts_with("deploy:");
+            assert!(!h.runtime.calls()[before..].iter().any(deployed), "{slug}");
+            assert!(h.app.get_credentials(slug).unwrap().is_empty(), "{slug}");
+            assert_eq!(told(&h), [("deploy".to_owned(), e.message)], "{slug}");
+        }
+
+        // Docker does not say what runs now, so nobody could say what a deploy has done.
+        choose(None);
+        let silent = ContainerError::Failed("no answer".to_owned());
+        h.runtime.set_failure(Some(silent));
+        let before = h.runtime.calls().len();
+        let values = honeygain(&sample("hg"));
+        let e = h.mgr.deploy("honeygain", &values, copies(1)).await;
+        assert_eq!(e.unwrap_err().reached, Reached::Refused);
+        let calls = h.runtime.calls().split_off(before);
+        assert!(!calls.iter().any(|c| c.starts_with("deploy:")), "{calls:?}");
+    }
+
+    /// Docker refuses the first copy. What ran before still runs, so its logins stay.
+    #[tokio::test]
+    async fn a_deploy_that_starts_nothing_says_so_and_saves_nothing() {
+        let h = setup_real_catalog_harness();
+        let old = honeygain(&sample("old"));
+        for before in [false, true] {
+            if before {
+                h.mgr.deploy("honeygain", &old, copies(1)).await.unwrap();
+            }
+            h.runtime.set_fail_step("deploy");
+            told(&h);
+            let new = honeygain(&sample("new"));
+            let e = h
+                .mgr
+                .deploy("honeygain", &new, copies(1))
+                .await
+                .unwrap_err();
+            h.runtime.set_fail_step("");
+            assert_eq!(e.reached, Reached::NothingNew, "{}", e.message);
+            assert_eq!(e.logins, Logins::NotAsked);
+            assert_eq!(password_of(&h), before.then(|| sample("old")));
+            assert_eq!(told(&h), [("deploy".to_owned(), e.message)]);
+        }
+    }
+
+    /// Nobody knows whether the new copy runs: the user reads that, and that the logins are not
+    /// saved.
+    #[tokio::test]
+    async fn a_deploy_with_an_unknown_end_says_that_too() {
+        let h = setup_real_catalog_harness();
+        h.runtime.leave_deploy_open();
+        h.runtime.set_fail_step("deploy");
+        told(&h);
+        let new = honeygain(&sample("new"));
+        let e = h
+            .mgr
+            .deploy("honeygain", &new, copies(1))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            (e.reached, &e.logins),
+            (Reached::Unknown, &Logins::NotAsked)
+        );
+        for key in [
+            "go.runtime.recover.newMayRun",
+            "go.app.lead.credentialsNotSaved",
+        ] {
+            let text = say(key, &[]);
+            assert!(
+                e.message.contains(text.trim_end_matches('.')),
+                "{}",
+                e.message
+            );
+        }
+        assert_eq!(password_of(&h), None);
+        assert_eq!(told(&h), [("deploy".to_owned(), e.message)]);
+
+        // Another container than before has the name, so this one is not known either.
+        let h = setup_real_catalog_harness();
+        let reached = h.mgr.new_copy_started("honeygain", Some("gone")).await;
+        assert_eq!(reached, Reached::Unknown);
+        assert_eq!(
+            h.mgr.new_copy_started("honeygain", None).await,
+            Reached::NothingNew
+        );
+    }
+
+    /// The first copy runs with the new logins, so they are kept for the next try, although the
+    /// second one failed.
+    #[tokio::test]
+    async fn a_deploy_that_fails_after_its_first_copy_keeps_the_logins() {
+        let (h, rt) = copies_that_fail();
+        rt.fail_copies
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        h.runtime.set_wallet(WalletReport {
+            created: true,
+            ..WalletReport::default()
+        });
+        told(&h);
+        let new = honeygain(&sample("new"));
+        let e = h
+            .mgr
+            .deploy("honeygain", &new, copies(2))
+            .await
+            .unwrap_err();
+        assert_eq!((e.reached, &e.logins), (Reached::Started, &Logins::Saved));
+        assert!(e.wallet.is_some_and(|w| w.created));
+        assert_eq!(password_of(&h), Some(sample("new")));
+        assert_eq!(told(&h), [("deploy".to_owned(), e.message)]);
+    }
+
+    /// It runs and it is recorded, and one thing after that did not work.
+    #[tokio::test]
+    async fn a_deploy_says_what_is_left_after_its_record() {
+        let (h, rt) = copies_that_fail();
+        let old = honeygain(&sample("old"));
+        let done = h.mgr.deploy("honeygain", &old, copies(2)).await.unwrap();
+        assert_eq!(done.logins, Logins::Saved);
+        assert!(!done.record.container_id.is_empty() && done.volumes_left.is_empty());
+        assert_eq!(told(&h), []);
+
+        rt.leave_volumes
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        // The text of Docker happens to have what the user typed.
+        let typed = "volume is in use";
+        let values = honeygain(typed);
+        let done = h.mgr.deploy("honeygain", &values, copies(1)).await;
+        let done = done.unwrap();
+        assert_eq!(done.volumes_left.len(), 1);
+        assert!(!done.volumes_left[0].contains(typed), "{done:?}");
+        assert_eq!(done.record.instances, 1);
+        assert_eq!(
+            told(&h),
+            [("deploy".to_owned(), done.volumes_left[0].clone())]
+        );
+
+        let refuse = "CREATE TEMP TRIGGER no_save BEFORE INSERT ON credentials
+                      BEGIN SELECT RAISE(ABORT, 'save refused'); END;
+                      CREATE TEMP TRIGGER no_change BEFORE UPDATE ON credentials
+                      BEGIN SELECT RAISE(ABORT, 'save refused'); END;";
+        let done = h
+            .app
+            .with_store(|store| store.connection().execute_batch(refuse));
+        done.unwrap().unwrap();
+        let new = honeygain(&sample("new"));
+        let done = h.mgr.deploy("honeygain", &new, copies(1)).await.unwrap();
+        let Logins::NotSaved(why) = done.logins else {
+            panic!("{:?}", done.logins);
+        };
+        assert!(why.contains("save refused"), "{why}");
+        assert_eq!(password_of(&h).as_deref(), Some(typed));
+        assert_eq!(told(&h), [("credentials".to_owned(), why)]);
+    }
+
+    /// The user asked for the deploy, and saved other logins while it waited for the service.
+    #[tokio::test]
+    async fn logins_saved_while_a_deploy_waits_stay() {
+        let h = setup_real_catalog_harness();
+        let seen = |h: &TestHarness| {
+            let saves = h.app.lock_explicit_credential_saves().unwrap();
+            saves.get("honeygain").copied().unwrap_or(0)
+        };
+        let asked = seen(&h);
+        {
+            let mut saves = h.app.lock_explicit_credential_saves().unwrap();
+            let newer = honeygain(&sample("newer"));
+            h.app.save_credentials("honeygain", &newer).unwrap();
+            *saves.entry("honeygain".to_owned()).or_insert(0) += 1;
+        }
+        let deploy = |saves_seen| {
+            let opts = DeployOptions {
+                saves_seen,
+                ..DeployOptions::default()
+            };
+            let form = honeygain(&sample("form"));
+            let mgr = h.mgr.clone();
+            async move { mgr.deploy("honeygain", &form, opts).await.unwrap().logins }
+        };
+        assert_eq!(deploy(Some(asked)).await, Logins::NewerKept);
+        assert_eq!(password_of(&h), Some(sample("newer")));
+        // Without the number it counts from here, as before.
+        assert_eq!(deploy(None).await, Logins::Saved);
+        assert_eq!(password_of(&h), Some(sample("form")));
+        assert_eq!(deploy(Some(seen(&h))).await, Logins::Saved);
+    }
+
+    /// Docker repeats what it got, as it is or encoded. Neither the answer nor an event has it,
+    /// also for a service of the user, whose secrets the caller does not know.
+    #[tokio::test]
+    async fn no_text_of_a_deploy_has_a_secret() {
+        let secret = ["p w\"", "ä/x", "+9"].concat();
+        let h = setup_real_catalog_harness();
+        let custom = CustomDefinition {
+            name: "Worker".to_owned(),
+            image: "ghcr.io/example/worker:1.0".to_owned(),
+            env: vec![CustomEnv {
+                key: "API_TOKEN".to_owned(),
+                value: secret.clone(),
+                secret: true,
+            }],
+            command: String::new(),
+            data_path: String::new(),
+            mem_limit: "512m".to_owned(),
+        };
+        let custom = h.mgr.save_custom_service("", &custom).unwrap().slug;
+        let percent: String = secret
+            .bytes()
+            .map(|b| match b {
+                b if b.is_ascii_alphanumeric() => char::from(b).to_string(),
+                b => format!("%{b:02X}"),
+            })
+            .collect();
+        let quoted = serde_json::json!(secret).to_string();
+        for said in [secret.clone(), percent, quoted] {
+            h.runtime
+                .refuse_deploys(&format!("invalid variable KEY={said} in /mnt/data"));
+            for (slug, values) in [
+                ("honeygain", honeygain(&secret)),
+                (custom.as_str(), BTreeMap::new()),
+            ] {
+                told(&h);
+                let e = h.mgr.deploy(slug, &values, copies(1)).await.unwrap_err();
+                assert!(!e.message.contains(&said), "{slug}: {}", e.message);
+                assert!(!e.message.contains(&secret), "{slug}: {}", e.message);
+                // What is no secret stays, because the user needs it.
+                let kept = e.message.contains("REDACTED") && e.message.contains(" in /mnt/data");
+                assert!(kept, "{}", e.message);
+                assert_eq!(told(&h), [("deploy".to_owned(), e.message)], "{slug}");
+            }
+        }
+    }
+
+    /// A warning of the engine can be about any container.
+    #[tokio::test]
+    async fn a_warning_has_no_login_of_any_service() {
+        let h = setup_real_catalog_harness();
+        let (one, two) = (sample("one"), sample("two"));
+        h.app
+            .save_credentials("honeygain", &honeygain(&one))
+            .unwrap();
+        let other = BTreeMap::from([("MYST_KEY".to_owned(), two.clone())]);
+        h.app.save_credentials("mysterium", &other).unwrap();
+        h.runtime.warn(&format!("could not start: {one}, {two}"));
+        told(&h);
+        h.mgr.show_warnings();
+        let want = "could not start: REDACTED, REDACTED".to_owned();
+        assert_eq!(told(&h), [("containers".to_owned(), want)]);
+    }
+
+    /// What was typed is saved nowhere yet. While a deploy uses it, no event, bell text or history
+    /// row of any task has it, and each warning of the engine is shown before that ends.
+    #[tokio::test]
+    async fn nobody_repeats_what_was_typed_and_is_not_saved() {
+        let (password, words) = (sample("typed"), sample("wallet words"));
+        for (step, scope) in [("deploy", "containers"), ("pull", "containers")] {
+            let h = setup_real_catalog_harness();
+            let mut opts = copies(1);
+            opts.wallet_phrase = words.clone();
+            if step == "pull" {
+                set_route(&h.app, 7);
+                opts.leave_route = Some(7);
+                h.runtime.set_fail_step("pull");
+            } else {
+                h.runtime.refuse_deploys("no");
+            }
+            let text = format!("it had {password} and {words}");
+            let clean = "it had REDACTED and REDACTED";
+            h.runtime.warn(&text);
+            let (app, other) = (Arc::clone(&h.app), text.clone());
+            h.runtime.set_before_gate(move |_| {
+                app.emit_error("activity", &other);
+                app.emit_notice("activity", &other);
+                app.tell(&other);
+                lifecycle::record_runtime_event(&app, "other", "crashed", &other);
+                Box::pin(async {})
+            });
+            told(&h);
+            let done = h.mgr.deploy("honeygain", &honeygain(&password), opts).await;
+            assert!(done.is_err(), "{step}");
+            let shown = format!("{:?}", h.shown.events());
+            let said = told(&h);
+            assert!(
+                said.contains(&(scope.to_owned(), clean.to_owned())),
+                "{said:?}"
+            );
+            assert!(
+                !shown.contains(&password) && !shown.contains(&words),
+                "{shown}"
+            );
+            if step == "deploy" {
+                assert_eq!(shown.matches(clean).count(), 4, "{shown}");
+                let row = "SELECT detail FROM runtime_events WHERE event = 'crashed'";
+                let read = |s: &mut cashpilot_store_desktop::Store| -> String {
+                    s.connection().query_row(row, [], |r| r.get(0)).unwrap()
+                };
+                assert_eq!(h.app.with_store_mut(read).unwrap(), clean);
+                let bell = format!("{:?}", h.app.notifications().await.unwrap());
+                assert!(bell.contains(clean) && !bell.contains(&password), "{bell}");
+            }
+            assert!(h.runtime.take_warnings().is_empty(), "{step}");
+            // It ends with the deploy.
+            assert_eq!(h.app.without_hidden(&text), text);
+        }
+    }
+
+    /// The history of a removal that failed has no login either.
+    #[tokio::test]
+    async fn the_history_has_no_login() {
+        let (h, asked) = two_copies_to_remove().await;
+        let password = sample("hg");
+        let gone = ContainerError::Failed(format!("not with {password}"));
+        h.runtime.set_failure(Some(gone));
+        let done = h.mgr.remove_service_report("honeygain", &asked).await;
+        done.unwrap_err();
+        let row = "SELECT detail FROM runtime_events WHERE event = 'remove_error'";
+        let read = |s: &mut cashpilot_store_desktop::Store| -> String {
+            s.connection().query_row(row, [], |r| r.get(0)).unwrap()
+        };
+        let said = h.app.with_store_mut(read).unwrap();
+        assert!(said.contains("not with REDACTED"), "{said}");
+    }
+
+    /// The deploy says what became of the wallet, and only the owner's own question gives the
+    /// words.
+    #[tokio::test]
+    async fn a_deploy_tells_about_the_wallet_without_its_words() {
+        let h = setup_real_catalog_harness();
+        let report = WalletReport {
+            created: true,
+            generated: true,
+            migrated: false,
+            address: "public-address".to_owned(),
+        };
+        let words = sample("words");
+        h.runtime.set_wallet(report.clone());
+        h.runtime.set_wallet_words(words.clone());
+        let opts = DeployOptions {
+            wallet_mode: "generate".to_owned(),
+            ..DeployOptions::default()
+        };
+        let done = h.mgr.deploy("sia-hostd", &sia_values(), opts).await;
+        let done = done.unwrap();
+        assert_eq!(done.wallet, Some(report));
+        assert_eq!(done.record.wallet_address, "public-address");
+        let row = lifecycle::get_deployment(&h.app, "sia-hostd").unwrap();
+        assert_eq!(row.unwrap().wallet_address, "public-address");
+        let history: String = h
+            .app
+            .with_store(|store| {
+                store
+                    .connection()
+                    .query_row(
+                        "SELECT group_concat(event || ' ' || detail) FROM runtime_events",
+                        [],
+                        |row| row.get(0),
+                    )
+                    .unwrap()
+            })
+            .unwrap();
+        assert!(history.contains("wallet_created"), "{history}");
+        assert!(!format!("{done:?}{history}").contains(&words));
+
+        let read = h.mgr.read_wallet_words("sia-hostd").await.unwrap();
+        assert!(!format!("{read:?}").contains(&words), "{read:?}");
+        assert_eq!(read.reveal(), words);
+        let none = h.mgr.read_wallet_words("honeygain").await.unwrap_err();
+        assert!(none.contains("keeps no wallet seed"), "{none}");
+
+        // The real entry says how a wallet is made.
+        let details = h.runtime.inspect("sia-hostd", 1, CancellationToken::new());
+        let labels = details.await.unwrap().labels;
+        let hint: cashpilot_docker_engine::SeedFileHint =
+            serde_json::from_str(&labels[LABEL_SEED_FILE_HINT]).unwrap();
+        assert_eq!((hint.chain.as_str(), hint.generate.len()), ("sia", 1));
+        assert!(hint.phrase_pattern.contains("Recovery") && hint.address_pattern.contains("76"));
+    }
+
+    /// Go `ValidateImage` (manager.go:233-252).
+    #[test]
+    fn an_image_has_the_shape_that_go_takes() {
+        let digest = format!("repo@sha256:{}", "a1".repeat(32));
+        for good in [
+            "repo",
+            "owner/repo:1.2",
+            "ghcr.io/owner/repo:V1_x",
+            "localhost:5000/a__b/c--d",
+            &digest,
+            " repo ",
+        ] {
+            assert_eq!(validate_image_ref(good), Ok(()), "{good}");
+        }
+        let long = "a".repeat(256);
+        for bad in [
+            "https://example.com/foo",
+            "UPPERCASE/repo:tag",
+            "repo@md5:bad",
+            "repo@sha256:abc",
+            "--privileged",
+            "a b",
+            "repo:",
+            "/repo",
+            "repo/",
+            "",
+            &long,
+        ] {
+            assert!(validate_image_ref(bad).is_err(), "{bad}");
+        }
     }
 
     /// D11, Go `withVolumesLeft` (app.go:1899): a deploy whose record cannot be written
@@ -5317,8 +6556,8 @@ requirements:
 
     /// A start of any copy waits for the check of the fence, and the user removes the service or
     /// wants fewer copies meanwhile. The start sees that, whichever step of it fails, also one
-    /// before its own copy has its turn, and when it succeeds. One that is refused by its checks
-    /// changes nothing.
+    /// before its own copy has its turn, and when it succeeds. A deploy that is refused, by its
+    /// checks or by Docker, changes nothing.
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn a_start_that_waits_sees_what_the_user_does_not_want_any_more() {
         let removal = [
@@ -5400,7 +6639,7 @@ requirements:
         };
         let calls = h.runtime.calls().split_off(before);
         let started = calls.contains(&format!("start:honeygain:{copy}"));
-        if step == "refused" || !remove && copy <= keep {
+        if ["refused", "deploy"].contains(&step) || !remove && copy <= keep {
             done.expect(&case);
             assert!(started, "{case}: {calls:?}");
         } else {
@@ -5607,8 +6846,7 @@ requirements:
             let h = setup_real_catalog_harness();
             set_route(&h.app, 7);
             if !usable {
-                let gone = ContainerError::Failed("no such tag".to_owned());
-                h.runtime.set_failure(Some(gone));
+                h.runtime.set_fail_step("pull");
             }
             h.runtime.set_fail_proxied(!removed);
             let app = Arc::clone(&h.app);
@@ -5639,7 +6877,7 @@ requirements:
                 assert!(err.contains("Nothing of it runs now"), "{err}");
                 assert!(err.contains("Deploy honeygain again"), "{err}");
             } else {
-                assert!(err.contains("no such tag"), "{err}");
+                assert!(err.contains("pull failed"), "{err}");
                 assert!(err.contains("was not touched"), "{err}");
             }
         }
@@ -5673,6 +6911,231 @@ requirements:
             .set_failure(Some(ContainerError::Failed("no answer".to_owned())));
         let said = h.mgr.left_route_and_failed("honeygain", "why").await;
         assert!(said.contains("It is not known whether"), "{said}");
+    }
+
+    /// `honeygain` with two copies, each with its own volume, and the plan that the user confirms.
+    async fn two_copies_to_remove() -> (TestHarness, RemovalRequest) {
+        let h = setup_real_catalog_harness();
+        let vals = BTreeMap::from([
+            ("HONEYGAIN_EMAIL".to_owned(), "a@example.com".to_owned()),
+            ("HONEYGAIN_PASSWORD".to_owned(), sample("hg")),
+        ]);
+        let two = DeployOptions {
+            instances: Some(2),
+            ..DeployOptions::default()
+        };
+        h.mgr.deploy_service("honeygain", &vals, two).await.unwrap();
+        for n in 1..=2 {
+            h.runtime.change_details("honeygain", n, |c| {
+                c.mounts = vec![MountSpec {
+                    source: format!("data-{n}"),
+                    target: "/data".to_owned(),
+                    read_only: false,
+                    kind: "volume".to_owned(),
+                }];
+            });
+        }
+        let plan = h.mgr.plan_service_removal("honeygain").await.unwrap();
+        let asked = RemovalRequest {
+            confirmed: plan.fingerprint,
+            check_volumes: Some(vec!["data-1".to_owned()]),
+            ..RemovalRequest::default()
+        };
+        (h, asked)
+    }
+
+    fn removals(h: &TestHarness, before: usize) -> Vec<String> {
+        let mut calls = h.runtime.calls().split_off(before);
+        calls.retain(|c| {
+            ["remove", "not_wanted", "delete_data"]
+                .iter()
+                .any(|w| c.contains(w))
+        });
+        calls
+    }
+
+    /// The service is not what the user was asked about, or nobody asked about its data. Then
+    /// nothing is removed, and nothing is noted as unwanted.
+    #[tokio::test]
+    async fn a_removal_that_was_not_confirmed_changes_nothing() {
+        for case in [
+            "copy",
+            "volume",
+            "route",
+            "gone",
+            "never read",
+            "no plan",
+            "docker",
+        ] {
+            let (h, mut asked) = two_copies_to_remove().await;
+            let mut says = "changed since you confirmed";
+            match case {
+                "copy" => {
+                    let (held, _g) = h.mgr.locker.try_lock("honeygain").unwrap();
+                    let mut spec = DeploySpec::default();
+                    spec.slug = "honeygain".to_owned();
+                    spec.instance = 3;
+                    let gate = ct::open_gate();
+                    let none = CancellationToken::new();
+                    let more = h.runtime.deploy(&held, &spec, gate, &|_| {}, none);
+                    more.await.unwrap();
+                }
+                "volume" => h.runtime.change_details("honeygain", 2, |c| {
+                    c.mounts[0].source = "another".to_owned();
+                }),
+                "route" => set_route(&h.app, 7),
+                "gone" => asked.confirmed = "of a service that had containers".to_owned(),
+                "never read" => (asked.confirmed, asked.delete_data) = (String::new(), true),
+                "no plan" => {
+                    h.runtime.set_fail_step("plan_removal");
+                    says = "plan_removal";
+                }
+                _ => {
+                    h.runtime.set_fail_step("open_session");
+                    says = "open_session";
+                }
+            }
+            let before = h.runtime.calls().len();
+            let done = h.mgr.remove_service_report("honeygain", &asked).await;
+            let err = done.unwrap_err();
+            assert!(err.contains(says), "{case}: {err}");
+            assert_eq!(removals(&h, before), [""; 0], "{case}");
+            let row = lifecycle::get_deployment(&h.app, "honeygain").unwrap();
+            assert!(row.is_some(), "{case}");
+            assert!(h.fence.stopped().is_empty(), "{case}");
+        }
+    }
+
+    /// From the second look at the plan to the report, one connection to one engine does it all.
+    #[tokio::test]
+    async fn a_removal_uses_one_session_and_reports_what_stays() {
+        let (h, asked) = two_copies_to_remove().await;
+        let before = h.runtime.calls().len();
+        let report = h.mgr.remove_service_report("honeygain", &asked).await;
+        let report = report.unwrap();
+        assert_eq!(report.volumes_present, ["data-1"]);
+        assert!(report.checked && report.cli == "docker" && report.engine == "fake");
+        let calls = h.runtime.calls().split_off(before);
+        let sessions: std::collections::BTreeSet<&str> = calls
+            .iter()
+            .filter_map(|c| c.strip_prefix("session:")?.split(':').next())
+            .collect();
+        assert_eq!(sessions.len(), 1, "{calls:?}");
+        assert!(calls.iter().all(|c| c.contains("session")), "{calls:?}");
+        assert!(calls.last().unwrap().contains(":report:data-1"));
+        let row = lifecycle::get_deployment(&h.app, "honeygain").unwrap();
+        assert!(row.is_none());
+
+        // Without a plan nobody knows what to look for.
+        let (h, mut asked) = two_copies_to_remove().await;
+        (asked.confirmed, asked.check_volumes) = (String::new(), None);
+        let report = h.mgr.remove_service_report("honeygain", &asked).await;
+        assert!(!report.unwrap().checked);
+    }
+
+    /// The history says what went, also when somebody else had removed the first container.
+    #[tokio::test]
+    async fn the_history_says_what_a_removal_took() {
+        for (gone, deleted, want) in [
+            (&[1][..], true, "removed with their data"),
+            (&[1], false, "were removed, stored data kept"),
+            (&[2], true, "container and stored data removed"),
+            (&[], false, "container removed, stored data kept"),
+        ] {
+            let (h, mut asked) = two_copies_to_remove().await;
+            for n in gone {
+                h.runtime.vanish("honeygain", *n);
+            }
+            let plan = h.mgr.plan_service_removal("honeygain").await.unwrap();
+            (asked.confirmed, asked.delete_data) = (plan.fingerprint.clone(), deleted);
+            let done = h.mgr.remove_service_report("honeygain", &asked).await;
+            done.unwrap();
+            let last = "SELECT detail FROM runtime_events WHERE event = 'removed'";
+            let read = |s: &mut cashpilot_store_desktop::Store| -> String {
+                s.connection().query_row(last, [], |r| r.get(0)).unwrap()
+            };
+            let said = h.app.with_store_mut(read).unwrap();
+            assert!(said.contains(want), "{gone:?}, {deleted}: {said}");
+            let left = removed_detail(&plan, gone == [1], true, true);
+            assert!(left.contains("is left"), "{left}");
+        }
+        // Nothing was there, so nothing was removed.
+        let none = removed_detail(&RemovalPlan::default(), true, true, false);
+        assert!(none.contains("the row is cleared"), "{none}");
+    }
+
+    /// The filter says that it is not on. The user reads why once, and nothing moves.
+    #[tokio::test]
+    async fn an_isolation_that_did_not_come_on_is_told_once() {
+        let h = setup_real_catalog_harness();
+        h.fence.refuse_to_become_active();
+        told(&h);
+        let why = h.mgr.enable_isolation().await.unwrap_err();
+        assert!(why.contains("did not become active"), "{why}");
+        assert_eq!(told(&h), [("isolation".to_owned(), why)]);
+    }
+
+    /// Whatever is answered, the data of a service with a route stays.
+    #[tokio::test]
+    async fn the_data_of_a_routed_service_stays() {
+        for routed in [false, true] {
+            let (h, mut asked) = two_copies_to_remove().await;
+            if routed {
+                set_route(&h.app, 7);
+            }
+            let plan = h.mgr.plan_service_removal("honeygain").await.unwrap();
+            assert_eq!(plan.routed, routed);
+            // The user confirmed it without the route, or with it.
+            assert_eq!(plan.fingerprint != asked.confirmed, routed);
+            asked.confirmed = plan.fingerprint;
+            asked.delete_data = true;
+            let before = h.runtime.calls().len();
+            let done = h.mgr.remove_service_report("honeygain", &asked).await;
+            done.unwrap();
+            let deleted = removals(&h, before).contains(&"delete_data:honeygain".to_owned());
+            assert_eq!(deleted, !routed);
+        }
+    }
+
+    /// The containers are gone already, for example with the docker command. A removal is how the
+    /// user says that this is for good, so the row goes, with the copies through a proxy.
+    #[tokio::test]
+    async fn a_service_without_a_container_leaves_the_dashboard() {
+        let h = setup_real_catalog_harness();
+        lifecycle::upsert_deployment(
+            &h.app,
+            "honeygain",
+            "x",
+            "n",
+            "i",
+            "missing",
+            "docker",
+            "",
+            1,
+        )
+        .unwrap();
+        let copies = |h: &TestHarness| -> i64 {
+            let count = "SELECT COUNT(*) FROM proxied_copies";
+            let read = |s: &mut cashpilot_store_desktop::Store| {
+                s.connection().query_row(count, [], |r| r.get(0)).unwrap()
+            };
+            h.app.with_store_mut(read).unwrap()
+        };
+        lifecycle::write(&h.app, "seed", |tx| {
+            tx.execute_batch(
+                "INSERT INTO proxied_copies (proxy_id, slug, created_at) VALUES (7, 'honeygain', ''), (7, 'other', '');",
+            )
+        })
+        .unwrap();
+        assert_eq!(copies(&h), 2);
+        let plan = h.mgr.plan_service_removal("honeygain").await;
+        assert!(plan.unwrap_err().contains("has no container"));
+        let asked = RemovalRequest::default();
+        let done = h.mgr.remove_service_report("honeygain", &asked).await;
+        done.unwrap();
+        let row = lifecycle::get_deployment(&h.app, "honeygain").unwrap();
+        assert!(row.is_none());
+        assert_eq!(copies(&h), 1);
     }
 
     /// What the runtime has to say is shown after a removal, a scale-down, and a start that fails.
@@ -5740,6 +7203,26 @@ requirements:
             let primary = at(":not_wanted:honeygain:1");
             assert_eq!(primary.is_some(), !scale_down, "{calls:?}");
             assert!(primary <= at(":remove:honeygain"), "{calls:?}");
+        }
+    }
+
+    /// A copy cannot be removed. The guard of the fence is told about each of them all the same.
+    #[tokio::test]
+    async fn a_removal_that_stops_halfway_is_noted_for_every_copy() {
+        for step in ["remove_copy", "remove"] {
+            let (h, _) = three_fenced_copies().await;
+            h.runtime.set_fail_step(step);
+            let before = h.runtime.calls().len();
+            let done = h.mgr.remove_service("honeygain", false, false).await;
+            done.unwrap_err();
+            let calls = h.runtime.calls().split_off(before);
+            for n in 1..=3 {
+                let noted = format!(":not_wanted:honeygain:{n}:");
+                assert!(
+                    calls.iter().any(|c| c.contains(&noted)),
+                    "{step}, {n}: {calls:?}"
+                );
+            }
         }
     }
 
@@ -5902,6 +7385,10 @@ requirements:
             "{err}"
         );
         assert!(
+            err.contains("volume main (in use) could not be deleted"),
+            "{err}"
+        );
+        assert!(
             lifecycle::get_deployment(&h.app, "honeygain")
                 .unwrap()
                 .is_none()
@@ -5954,6 +7441,7 @@ requirements:
             "the wrapper fails the engine's way"
         );
         rt.undo.store(true, std::sync::atomic::Ordering::SeqCst);
+        h.no_drift("honeygain").await;
 
         let before = rt.deploys.load(std::sync::atomic::Ordering::SeqCst);
         let outcomes = h.mgr.run_image_updates(true).await.unwrap();
@@ -6019,6 +7507,15 @@ requirements:
         h.mgr.catalog_provider().set_custom(Vec::new());
         let iso = h.mgr.enable_isolation().await.unwrap();
         assert_eq!(iso.moved, vec![view.slug.clone()], "{:?}", iso.failed);
+        h.fence.set_status(FenceStatus {
+            mode: "off".to_owned(),
+            setting: "auto".to_owned(),
+            outside: vec!["nobody".to_owned()],
+            ..FenceStatus::default()
+        });
+        let iso = h.mgr.enable_isolation().await.unwrap();
+        let left = cashpilot_desktop_app::i18n::t("en", "go.app.isolation.unknownService", &[]);
+        assert_eq!(iso.failed.get("nobody"), Some(&left));
     }
 
     /// The errors shown about containers so far.
@@ -6281,7 +7778,9 @@ requirements:
         );
         h.mgr.hold_direct().await;
         let calls = h.runtime.calls().split_off(before);
-        assert!(!calls.iter().any(|c| c.contains("honeygain")), "{calls:?}");
+        // A plan only reads.
+        let changes = |c: &&String| c.contains("honeygain") && !c.starts_with("plan_removal:");
+        assert_eq!(calls.iter().find(changes), None, "{calls:?}");
         // It ends in time, and the change that waited is made.
         let (done, ()) = tokio::join!(h.mgr.stop_service("honeygain"), async {
             tokio::time::sleep(USER_WAIT - Duration::from_secs(10)).await;

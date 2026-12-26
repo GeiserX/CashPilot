@@ -1371,7 +1371,7 @@ async fn engine_traits_async_fakes_and_cancellation() {
         "ready"
     );
     let plan = runtime
-        .plan_removal("pawns", 1, Some(&BTreeMap::new()), cancel.clone())
+        .plan_removal("pawns", Some(&BTreeMap::new()), cancel.clone())
         .await
         .unwrap();
     runtime
@@ -1778,7 +1778,7 @@ async fn p1_08_removal_plan_mirrors_go_rejects_stale_id_and_enforces_critical_co
 
     // Unknown catalog (critical = None) marks every named volume critical and catalog_known = false.
     let unknown_plan = rt
-        .plan_removal("storj", 1, None, cancel.clone())
+        .plan_removal("storj", None, cancel.clone())
         .await
         .unwrap();
     assert!(!unknown_plan.catalog_known);
@@ -1794,7 +1794,7 @@ async fn p1_08_removal_plan_mirrors_go_rejects_stale_id_and_enforces_critical_co
         "Node identity keypair".to_owned(),
     );
     let plan = rt
-        .plan_removal("storj", 1, Some(&crit), cancel.clone())
+        .plan_removal("storj", Some(&crit), cancel.clone())
         .await
         .unwrap();
     assert!(plan.catalog_known);
@@ -2661,7 +2661,7 @@ async fn freeze_held_slug_and_bound_session_contract() {
             .is_empty()
     );
     let plan = rt
-        .plan_removal("pawns", 1, Some(&BTreeMap::new()), cancel.clone())
+        .plan_removal("pawns", Some(&BTreeMap::new()), cancel.clone())
         .await
         .unwrap();
     session

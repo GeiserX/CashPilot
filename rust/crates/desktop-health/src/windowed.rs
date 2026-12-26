@@ -3,6 +3,7 @@
 //! Ported line-for-line from Go `internal/health/{collect.go, windowed.go, copies.go}`
 //! and `health_producer.go:31-87`.
 
+use crate::crash_loop::{self, LAST_ERROR_LINES, RunFacts};
 use crate::producer::{
     CONTAINER_RESTARTING, CONTAINER_RUNNING, HealthSignal, Hit, Input, NATIVE_RUNTIME, Report,
     assess, declares_refusal, match_refusal, means_or_default, signal_state,
@@ -43,6 +44,11 @@ pub struct Deployed {
     pub slug: String,
     pub container_state: String,
     pub runtime: String,
+    /// The container that the row names.
+    pub container_id: String,
+    /// What Docker says now about the first copy; `None` when it could not be read. It counts only
+    /// when it is about the container of the row.
+    pub run: Option<RunFacts>,
 }
 
 /// Non-primary copy of a service (instance >= 2 or proxied copy) (`internal/health/copies.go:17-25`).
@@ -344,6 +350,20 @@ pub trait RunLogReader: Send + Sync {
     ) -> BoxFuture<'a, Result<String, String>>;
 }
 
+/// Reads what one container printed between two times: the log of one run, never a tail that can
+/// hold the words of an earlier one (`internal/health/collect.go`).
+pub trait RunWindowReader: Send + Sync {
+    fn run_window_logs<'a>(
+        &'a self,
+        slug: &'a str,
+        container_id: &'a str,
+        since: SystemTime,
+        until: SystemTime,
+        lines: usize,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<String, String>>;
+}
+
 /// Reads hours of filtered logs and signal variables (`internal/health/windowed.go:20-23`).
 pub trait WindowReader: Send + Sync {
     fn logs_matching<'a>(
@@ -446,6 +466,8 @@ pub struct WindowCache {
     clock: Arc<dyn Fn() -> SystemTime + Send + Sync>,
     lan_fn: Arc<dyn Fn(&str) -> String + Send + Sync>,
     window_timeout: Duration,
+    /// Ends the checks when the app closes.
+    stop: CancellationToken,
 }
 
 impl Default for WindowCache {
@@ -465,6 +487,7 @@ impl WindowCache {
             clock: Arc::new(SystemTime::now),
             lan_fn: Arc::new(lan_address),
             window_timeout: WINDOW_TIMEOUT,
+            stop: CancellationToken::new(),
         }
     }
 
@@ -481,12 +504,19 @@ impl WindowCache {
             clock,
             lan_fn,
             window_timeout: WINDOW_TIMEOUT,
+            stop: CancellationToken::new(),
         }
     }
 
     /// Override the total per-refresh timeout (for tests verifying m7 shared timeout).
     pub fn with_window_timeout(mut self, timeout: Duration) -> Self {
         self.window_timeout = timeout;
+        self
+    }
+
+    /// `stop` ends what runs here.
+    pub fn with_stop(mut self, stop: CancellationToken) -> Self {
+        self.stop = stop;
         self
     }
 
@@ -611,6 +641,7 @@ impl WindowCache {
             let lan_fn = self.lan_fn.clone();
             let locale_owned = locale.to_owned();
             let window_timeout = self.window_timeout;
+            let stop = self.stop.clone();
             let handle = tokio::spawn(async move {
                 refresh_window(
                     state,
@@ -624,6 +655,7 @@ impl WindowCache {
                     listed_at,
                     locale_owned,
                     window_timeout,
+                    stop,
                 )
                 .await;
             });
@@ -667,13 +699,14 @@ async fn refresh_window(
     listed_at: SystemTime,
     locale: String,
     window_timeout: Duration,
+    stop: CancellationToken,
 ) {
     let mut hits = Vec::new();
     let mut failed = false;
     let mut restart_due = false;
 
     // One shared timeout across the whole refresh (Go `windowed.go:247`).
-    let refresh_cancel = CancellationToken::new();
+    let refresh_cancel = stop.child_token();
     let loop_fut = async {
         for s in &signals {
             let Ok(filter) = Regex::new(&window_filter(s)) else {
@@ -731,8 +764,16 @@ async fn refresh_window(
                 .map(|h| h.means.as_str())
                 .collect::<Vec<_>>()
                 .join(" ");
-            let cancel = CancellationToken::new();
-            let _ = tokio::time::timeout(RESTART_TIMEOUT, restart(listed_at, reason, cancel)).await;
+            let cancel = stop.child_token();
+            let mut run = restart(listed_at, reason, cancel.clone());
+            // Never dropped: one that Docker was already asked for is waited for.
+            if tokio::time::timeout(RESTART_TIMEOUT, &mut run)
+                .await
+                .is_err()
+            {
+                cancel.cancel();
+                let _ = run.await;
+            }
         }
     }
 
@@ -755,6 +796,7 @@ pub async fn collect(
     cache: &WindowCache,
     logs: Option<Arc<dyn LogReader>>,
     run_logs: Option<Arc<dyn RunLogReader>>,
+    run_windows: Option<Arc<dyn RunWindowReader>>,
     window_reader: Option<Arc<dyn WindowReader>>,
     restarter: Option<Arc<dyn Restarter>>,
     services: Option<&dyn ServiceLookup>,
@@ -767,6 +809,7 @@ pub async fn collect(
     }
     let listed_at = cache.now();
     let mut inputs: Vec<Input> = Vec::with_capacity(deployed.len());
+    let mut runs: Vec<Option<&RunFacts>> = Vec::with_capacity(deployed.len());
     for dep in deployed {
         if dep.slug.is_empty() {
             continue;
@@ -779,9 +822,14 @@ pub async fn collect(
         } else {
             Vec::new()
         };
+        // What Docker says now beats the word of the row, which an earlier refresh wrote.
+        let run = dep.current();
+        let state = run.map_or(&dep.container_state, |run| &run.status);
         let mut input = Input {
             slug: dep.slug.clone(),
-            container_state: dep.container_state.clone(),
+            container_state: state.clone(),
+            run_known: run.is_some(),
+            looping: crash_loop::looping(dep, listed_at),
             native,
             signals,
             ..Input::default()
@@ -793,9 +841,11 @@ pub async fn collect(
             .cloned()
             .collect();
         if !windowed.is_empty() {
-            if !is_up(&input.container_state) {
+            let up = is_up(&input.container_state);
+            // Unknown is not "stopped": what the last check found stays.
+            if !up && !input.container_state.is_empty() {
                 cache.forget(&input.slug);
-            } else if let Some(ref wr) = window_reader {
+            } else if up && let Some(ref wr) = window_reader {
                 input.window_hits = cache.hits(
                     wr.clone(),
                     restarter.clone(),
@@ -807,11 +857,13 @@ pub async fn collect(
             }
         }
         inputs.push(input);
+        runs.push(run);
     }
 
     // Run tail log reads and last-run refusal log reads in parallel, each bounded by LOG_TIMEOUT.
     let mut tail_tasks: Vec<(usize, JoinHandle<Option<String>>)> = Vec::new();
     let mut refusal_tasks: Vec<(usize, JoinHandle<Option<String>>)> = Vec::new();
+    let mut window_tasks: Vec<(usize, bool, JoinHandle<Option<String>>)> = Vec::new();
 
     for (idx, input) in inputs.iter().enumerate() {
         if let Some(ref rl) = run_logs
@@ -829,6 +881,27 @@ pub async fn collect(
                         .await
                         .ok()
                         .and_then(Result::ok)
+                }),
+            ));
+        }
+        if let Some(ref rw) = run_windows
+            && !input.native
+            && input.looping
+            && let Some(run) = runs[idx]
+            && let Some((since, until)) = crash_loop::run_window(run, listed_at)
+        {
+            let rw = rw.clone();
+            let slug = input.slug.clone();
+            let id = run.container_id.clone();
+            let ended = run.status == CONTAINER_RESTARTING;
+            let c = cancel.child_token();
+            window_tasks.push((
+                idx,
+                ended,
+                tokio::spawn(async move {
+                    let read = rw.run_window_logs(&slug, &id, since, until, LAST_ERROR_LINES, c);
+                    let read = tokio::time::timeout(LOG_TIMEOUT, read).await;
+                    read.ok().and_then(Result::ok)
                 }),
             ));
         }
@@ -854,6 +927,12 @@ pub async fn collect(
     for (idx, h) in refusal_tasks {
         if let Ok(Some(out)) = h.await {
             inputs[idx].refusal = match_refusal(&out, &inputs[idx].signals, locale);
+        }
+    }
+    for (idx, ended, h) in window_tasks {
+        if let Ok(Some(out)) = h.await {
+            inputs[idx].last_exit = crash_loop::classify_exit(&out);
+            inputs[idx].last_run_ended = ended;
         }
     }
     for (idx, h) in tail_tasks {

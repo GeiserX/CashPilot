@@ -5,14 +5,19 @@
 //! LAN fence its one lock, and everything reads the same notes about deploys that did not finish.
 #![forbid(unsafe_code)]
 
+mod dashboard;
 mod docker;
 pub mod earnings;
 mod fence;
 pub mod fleet;
+mod images;
 mod jobs;
+mod user;
 
 use cashpilot_desktop_app::i18n::say;
-use cashpilot_desktop_app::{CatalogProvider, DesktopApp, Engines, EventSink, StartupOptions};
+use cashpilot_desktop_app::{
+    AllDeploys, CatalogProvider, DesktopApp, Engines, EventSink, HiddenTexts, StartupOptions,
+};
 use cashpilot_desktop_earnings::{EarningsApp, EarningsLink, LiveEarningsCatalog};
 use cashpilot_desktop_fence::failed_starts::FailedStartRetrier;
 use cashpilot_desktop_fence::gated::{FENCE_GUARD, GatedStarts};
@@ -21,6 +26,7 @@ use cashpilot_desktop_fence::setaside::{FenceLock, FenceLocks, SetAside, SetAsid
 use cashpilot_desktop_services::catalog_view::shipped;
 use cashpilot_desktop_services::{DesktopCatalogProvider, ServiceManager};
 use cashpilot_docker_engine::{DockerEngine, OneEngine};
+use dashboard::Dashboard;
 use docker::LiveDocker;
 use earnings::Providers;
 pub use fence::EgressLookup;
@@ -90,6 +96,7 @@ struct Loops {
     fence: Arc<Reconciler<LiveDocker>>,
     set_aside: SetAsides,
     jobs: Arc<LiveJobs>,
+    dashboard: Dashboard,
     round: Duration,
     each_round: fn(&Arc<DesktopApp>, &'static str),
 }
@@ -157,6 +164,7 @@ impl Desktop {
             Arc::clone(&settling),
             gated_in(&docker),
         );
+        let dashboard = Dashboard::new(&app, &docker);
         let jobs = Arc::new(LiveJobs {
             docker: docker.clone(),
             settling,
@@ -173,6 +181,7 @@ impl Desktop {
                 fence,
                 set_aside,
                 jobs,
+                dashboard,
                 round,
                 each_round,
             }),
@@ -208,7 +217,9 @@ impl Desktop {
         self.keep(on, move |app, again| {
             app.settle_deploys(after.clone(), again)
         });
-        self.keep(on, move |app, _| app.keep_the_fence(done.clone()));
+        let after = done.clone();
+        self.keep(on, move |app, _| app.keep_the_fence(after.clone()));
+        self.keep(on, move |app, _| app.keep_the_images(done.clone()));
         self.keep(on, |this, _| {
             earnings::keep_the_rates(this.app, this.earnings)
         });
@@ -331,14 +342,30 @@ impl Desktop {
             return false;
         }
         let cancel = self.app.cancellation_token();
+        let hidden = self.hide_unfinished(on.engine()).await;
         for text in self.set_aside_on(&on).recover_all(&cancel).await {
-            self.app.tell(&text);
+            self.tell(&text);
         }
+        drop(hidden);
         let still = matches!(engine.engine_now().await, Ok((now, _)) if now == new);
         if still && !cancel.is_cancelled() {
             engine.first_pass_done(&new);
         }
         still
+    }
+
+    /// Show what became of a deploy. Docker's own words are in it, so no login stays in it.
+    fn tell(&self, text: &str) {
+        self.app.tell(&self.services.without_any_secret(text));
+    }
+
+    /// Until the answer is dropped, no text has what the containers of the unfinished deploys were
+    /// started with. It is read before a step can remove one. When Docker does not say it, the
+    /// saved logins are still taken out.
+    async fn hide_unfinished(&self, engine: &DockerEngine) -> Option<HiddenTexts> {
+        let cancel = self.app.cancellation_token();
+        let started = engine.environments_of_unfinished(&cancel).await.ok()?;
+        Some(self.services.hide_environments(&started))
     }
 
     /// The deploys that are not finished, on `one` only.
@@ -371,19 +398,24 @@ impl Desktop {
             };
             (self.parts.each_round)(&self.app, "deploys");
             let engine = &self.parts.docker.engine;
+            let mut hidden = None;
             let said = match engine.engine_now().await {
                 // The hold comes first there.
                 Ok((_, true)) => continue,
                 Ok((on, false)) => {
                     let on = engine.only_on(&on);
+                    if engine.open_deploys().all() != AllDeploys::default() {
+                        hidden = self.hide_unfinished(on.engine()).await;
+                    }
                     self.set_aside_on(&on).guard_pass(&cancel).await
                 }
                 // One that answers in a moment can be a new one, so nothing is changed.
                 Err(e) => self.parts.set_aside.without_engine(&e.to_string()),
             };
             for text in &said {
-                self.app.tell(text);
+                self.tell(text);
             }
+            drop(hidden);
         }
     }
 

@@ -12,6 +12,7 @@ import { closeForm, draw, drawPage, formSaved, pageFoot, pageHead, renderPageErr
 import { Reads, state, visit } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
 import { renderFenceStatusLine } from "../render/fence_status";
+import { offeredFence } from "../render/not_offered";
 import { escapeHtml } from "../render/format";
 import { ht, t } from "../render/i18n";
 import { renderImageUpdatesCard } from "../render/imageupdates";
@@ -120,7 +121,7 @@ export async function renderSettings(current: AppState) {
               <div class="save-row">${saveNoteSlot("save-settings-note")}<button class="primary compact-btn" id="save-settings">${ht("main.settings.env.save")}</button></div>
             </div>
             <div class="settings-list">
-              ${settings.environment.map((item) => renderEnvSetting(item, item.key === "isolation" ? renderFenceStatusLine(current.isolation, runtime, "small") : item.key === "runtimeProvider" ? runtimeProviderNote(runtime) : "")).join("")}
+              ${settings.environment.map((item) => renderEnvSetting(item, item.key === "isolation" ? renderFenceStatusLine(offeredFence(current.isolation, current), runtime, "small") : item.key === "runtimeProvider" ? runtimeProviderNote(runtime) : "")).join("")}
             </div>
           </section>
 

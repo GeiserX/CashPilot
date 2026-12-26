@@ -181,7 +181,7 @@ async fn r2_removal_rejects_a_stale_plan_whose_options_name_the_replacement() {
         .await
         .unwrap();
     let plan_a = rt
-        .plan_removal("storj", 1, None, cancel.clone())
+        .plan_removal("storj", None, cancel.clone())
         .await
         .unwrap();
     assert_eq!(plan_a.container_id, a.container_id);
@@ -205,7 +205,7 @@ async fn r2_removal_rejects_a_stale_plan_whose_options_name_the_replacement() {
 
     // B is still deployed, and a fresh plan with the matching ID removes it.
     let plan_b = rt
-        .plan_removal("storj", 1, None, cancel.clone())
+        .plan_removal("storj", None, cancel.clone())
         .await
         .unwrap();
     assert_eq!(plan_b.container_id, b.container_id);
@@ -768,7 +768,7 @@ async fn r3_removal_plan_without_a_container_never_removes_a_later_primary() {
     let cancel = CancellationToken::new();
     let held = HeldSlug::mint_for_test("storj");
     let plan = rt
-        .plan_removal("storj", 1, None, cancel.clone())
+        .plan_removal("storj", None, cancel.clone())
         .await
         .unwrap();
     assert!(plan.container_id.is_empty());

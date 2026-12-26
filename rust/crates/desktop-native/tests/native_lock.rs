@@ -222,7 +222,8 @@ const SHELL: &str = if cfg!(target_os = "macos") {
 /// whole life, and the system empties that pipe when the last one that has it open ends, also
 /// after a kill. Each one writes its number twice, in one write, and then reads one line: that
 /// is its own number, unless another one still runs. Its second line stays for the next one.
-/// No helper gets the pipe, because it can outlive its shell for a moment.
+/// No helper keeps the pipe, but a new one has it until it closes it, also when its shell is
+/// killed just then. So the number of a program that is gone is skipped.
 ///
 /// `running-<its number>` is for [`App::runs`]. A killed shell cannot remove its own, so the
 /// next one that is alone does.
@@ -243,6 +244,7 @@ if [ ! -p "$app/alive" ]; then mkfifo "$app/alive" 2>/dev/null; fi
 exec 9<> "$app/alive"
 printf '%s\n%s\n' $$ $$ >&9
 read -r first <&9
+while [ "$first" != $$ ] && ! kill -0 "$first" 2>/dev/null; do read -r first <&9; done
 echo > "$d/running-$$"
 if [ "$first" = $$ ]; then
   for file in "$d"/running-*; do

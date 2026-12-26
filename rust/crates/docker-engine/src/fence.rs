@@ -164,13 +164,7 @@ impl DockerEngine {
         let Ok(v) = self.get("/version", "version").await else {
             return false;
         };
-        let podman = |name: &Value| {
-            let name = name.as_str().unwrap_or_default();
-            name.to_ascii_lowercase().contains("podman")
-        };
-        let parts = v["Components"].as_array();
-        podman(&v["Platform"]["Name"])
-            || parts.is_some_and(|c| c.iter().any(|c| podman(&c["Name"])))
+        names_podman(&v)
     }
 
     /// The network with exactly this name, first one that has the label `key=value`, and the
@@ -419,4 +413,14 @@ async fn run(session: &EngineSession, id: &str, limit: Duration) -> Result<Strin
             )))
         }
     }
+}
+/// Whether an engine that says this about its version is Podman.
+pub(crate) fn names_podman(version: &Value) -> bool {
+    let podman = |name: &Value| {
+        let name = name.as_str().unwrap_or_default();
+        name.to_ascii_lowercase().contains("podman")
+    };
+    let parts = version["Components"].as_array();
+    podman(&version["Platform"]["Name"])
+        || parts.is_some_and(|c| c.iter().any(|c| podman(&c["Name"])))
 }

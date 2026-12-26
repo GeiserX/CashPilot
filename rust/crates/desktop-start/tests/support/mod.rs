@@ -9,6 +9,7 @@ use cashpilot_desktop_app::{
 };
 use cashpilot_desktop_earnings::testing::NoRates;
 use cashpilot_desktop_earnings::{LiveCollectorRegistry, reader_slugs};
+use cashpilot_desktop_fence::setaside::FenceLock;
 use cashpilot_desktop_fleet::miners::{MinerProbe, MinerSnapshot, MinerTarget};
 use cashpilot_desktop_fleet::{FakeUpstreamTransport, LiveDeviceLinkRegistrar};
 use cashpilot_desktop_runtime::keychain::Secret;
@@ -236,6 +237,21 @@ impl Started {
         until("the end of the first round", || self.events.changed()).await;
     }
 
+    /// Wait until the first check of the fence put the filter in place and is over. It says
+    /// "applied" before it starts what waits for the filter, and it has the lock of the fence
+    /// until its end. So this waits for that lock, and does not check anything itself.
+    pub async fn filtered(&self) {
+        let late = Instant::now() + LONG;
+        let fence = &self.engines().lan_fence;
+        while fence.status(CancellationToken::new()).await.state != "applied" {
+            assert!(Instant::now() < late, "no filter");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let lock = FenceLock::new(self.slug_locker().clone());
+        let over = lock.lock(LONG, &CancellationToken::new()).await;
+        assert!(over.unwrap().is_some(), "the first check has no end");
+    }
+
     /// What the bell shows.
     pub async fn bell(&self) -> String {
         format!("{:?}", self.notifications().await.unwrap())
@@ -281,6 +297,15 @@ pub fn db(dir: &Path) -> rusqlite::Connection {
 }
 
 /// The folder of the notes about the engine `id`.
+/// What is recorded about `slug` under the name `event`, the oldest first.
+pub fn recorded(dir: &Path, slug: &str, event: &str) -> Vec<String> {
+    let db = db(dir);
+    let all = "SELECT detail FROM runtime_events WHERE slug = ?1 AND event = ?2 ORDER BY rowid";
+    let mut all = db.prepare(all).unwrap();
+    let rows = all.query_map([slug, event], |r| r.get(0)).unwrap();
+    rows.map(Result::unwrap).collect()
+}
+
 pub fn notes(dir: &Path, kind: &str, id: &str) -> PathBuf {
     let anywhere = EndpointTarget::Unix {
         path: PathBuf::new(),
