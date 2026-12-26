@@ -5,10 +5,12 @@
 //! The HTTP client, the pairing file and the refused-pairing suspension belong
 //! to the upstream lane, behind [`AccountImporter`] and [`PairingGate`].
 
-use crate::EarningsApp;
-use cashpilot_desktop_app::BoxFuture;
+use crate::{EarningsApp, store};
+use cashpilot_desktop_app::{BoxFuture, address_without_login};
+use cashpilot_desktop_runtime::config::{load_config, update_config};
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
+use std::fs::File;
 use std::path::Path;
 
 /// Go `upstreamHistoryDays`.
@@ -57,6 +59,8 @@ pub struct ImportResponse {
 pub enum ImportError {
     /// Go `upstream.ErrUnauthorized`: the server refused this pairing.
     Unauthorized,
+    /// Go `upstream.ErrImportUnsupported`: the server has no such route.
+    Unsupported,
     Other(String),
 }
 
@@ -114,10 +118,22 @@ pub enum PushOutcome {
     NothingPending,
     PairingChanged,
     Refused,
+    TooOld,
     ImportFailed(String),
-    Incomplete { imported: usize, total: usize },
-    Confirmed { through: i64, skipped: usize },
+    Incomplete {
+        imported: usize,
+        total: usize,
+    },
+    Confirmed {
+        through: i64,
+        skipped: usize,
+    },
     ConfirmFailed(String),
+    /// The rows without an account are all there. `skipped`: of services it does not know.
+    HandedOver {
+        sent: usize,
+        skipped: usize,
+    },
 }
 
 /// Inputs of one push, Go's parameters of `pushAccountHistory`.
@@ -129,7 +145,159 @@ pub struct PushRequest<'a> {
     pub revision: &'a str,
 }
 
+/// Send `readings`, and count those of services that the server does not know. Anything that the
+/// server did not take or name is an error, so all of them go out again later.
+async fn send(
+    app: &EarningsApp,
+    importer: &dyn AccountImporter,
+    pairing: &dyn PairingGate,
+    req: &PushRequest<'_>,
+    target: &str,
+    readings: &[ImportReading],
+) -> Result<usize, PushOutcome> {
+    let mut skipped_total = 0;
+    for chunk in chunk_readings(readings, IMPORT_CHUNK) {
+        if !pairing.still_current(req.revision) || app.app.cancellation_token().is_cancelled() {
+            return Err(PushOutcome::PairingChanged);
+        }
+        let payload = ImportPayload {
+            client_id: req.client_id.to_owned(),
+            readings: chunk.to_vec(),
+        };
+        let sent = importer.import(target, req.worker_key, &payload).await;
+        let resp = sent.map_err(|e| match e {
+            ImportError::Unauthorized => {
+                pairing.refused(req.revision, req.server_url);
+                PushOutcome::Refused
+            }
+            ImportError::Unsupported => PushOutcome::TooOld,
+            ImportError::Other(e) => PushOutcome::ImportFailed(e),
+        })?;
+        let names = resp.skipped.unwrap_or_default();
+        let skipped = chunk.iter().filter(|r| names.contains(&r.slug)).count();
+        skipped_total += skipped;
+        if resp.status != "ok" || resp.imported + skipped != chunk.len() {
+            return Err(PushOutcome::Incomplete {
+                imported: resp.imported,
+                total: chunk.len(),
+            });
+        }
+    }
+    Ok(skipped_total)
+}
+
+/// Another window or the background helper has it while it sends.
+fn import_lock(data_dir: &Path) -> Option<File> {
+    let mut options = File::options();
+    let options = options.create(true).truncate(false).read(true).write(true);
+    let lock = options.open(data_dir.join(IMPORT_LOCK_FILE)).ok()?;
+    FileExt::try_lock_exclusive(&lock).ok()?;
+    Some(lock)
+}
+
 impl EarningsApp {
+    /// Hand the server what this computer recorded before it joined: once the rows without an
+    /// account (Go `pushHistoryOnce`), and with `accounts` those with one that it does not have
+    /// yet. No row here changes, and the server replaces a day that it has already.
+    pub async fn push_history(
+        &self,
+        importer: &dyn AccountImporter,
+        pairing: &dyn PairingGate,
+        req: &PushRequest<'_>,
+        accounts: bool,
+    ) -> Vec<PushOutcome> {
+        let Some(_lock) = import_lock(req.data_dir) else {
+            return vec![PushOutcome::LockBusy];
+        };
+        let first = self.push_unnamed(importer, pairing, req).await;
+        let ends = matches!(
+            first,
+            PushOutcome::PairingChanged | PushOutcome::Refused | PushOutcome::TooOld
+        );
+        let mut done = vec![first];
+        if accounts && !ends {
+            done.push(self.push_locked(importer, pairing, req).await);
+        }
+        done
+    }
+
+    async fn push_unnamed(
+        &self,
+        importer: &dyn AccountImporter,
+        pairing: &dyn PairingGate,
+        req: &PushRequest<'_>,
+    ) -> PushOutcome {
+        // An address of an older version can hold a login, which nothing here needs.
+        let plain = |url: &str| {
+            let url = address_without_login(url.trim());
+            url.trim_end_matches('/').to_owned()
+        };
+        let target = plain(req.server_url);
+        let logs = self.app.logs_dir();
+        let dir = logs.and_then(|l| Ok(l.parent().ok_or("no app folder")?.to_owned()));
+        // From the file, because another process can have joined or sent.
+        let saved = dir.and_then(|dir| Ok((load_config(&dir)?.0, dir)));
+        let (config, dir) = match saved {
+            Ok(saved) => saved,
+            Err(e) => return PushOutcome::ReadFailed(e),
+        };
+        if plain(&config.upstream_history_pushed_to) == target {
+            return PushOutcome::NothingPending;
+        }
+        let days = i64::from(UPSTREAM_HISTORY_DAYS);
+        let now = self.clock.now_ms();
+        let read = self.app.with_store(|s| {
+            store::daily_balances(s.connection(), days, now).map_err(|e| e.to_string())
+        });
+        let rows = match read {
+            Ok(Ok(rows)) => rows,
+            Ok(Err(e)) | Err(e) => return PushOutcome::ReadFailed(e),
+        };
+        let readings: Vec<ImportReading> = rows
+            .into_iter()
+            // The server would put a row of an account among those without one.
+            .filter(|b| b.account_id.is_empty())
+            .map(|b| ImportReading {
+                account_id: String::new(),
+                slug: b.platform.trim().to_owned(),
+                balance: b.balance,
+                date: b.day.trim().to_owned(),
+                currency: b.currency.trim().to_owned(),
+                fx_rate_usd: b.fx_rate_usd,
+            })
+            .filter(|r| !r.slug.is_empty() && !r.date.is_empty())
+            .collect();
+        let skipped = match send(self, importer, pairing, req, &target, &readings).await {
+            Ok(skipped) => skipped,
+            Err(stopped) => return stopped,
+        };
+        // Also when there was nothing to send. Only this value changes, because the user can have
+        // saved other settings meanwhile, and only for the join that these rows went out for.
+        let lock = |f: &File| FileExt::lock_exclusive(f).map(|()| true);
+        let noted = update_config(
+            &dir,
+            &|f| lock(f).map_err(|e| e.to_string()),
+            |config, _| {
+                let same = config.pairing_revision == req.revision;
+                if same {
+                    config.upstream_history_pushed_to = target;
+                }
+                same
+            },
+        );
+        match noted {
+            Ok(Some(true)) => {}
+            Ok(_) => return PushOutcome::PairingChanged,
+            Err(e) => return PushOutcome::ConfirmFailed(e),
+        }
+        // The next look at the settings has it too, if this one cannot.
+        let _ = self.app.reload_config();
+        PushOutcome::HandedOver {
+            sent: readings.len(),
+            skipped,
+        }
+    }
+
     /// E18: Go `pushAccountHistory` (`upstream_accounts.go:16-64`).
     pub async fn push_account_history(
         &self,
@@ -137,22 +305,10 @@ impl EarningsApp {
         pairing: &dyn PairingGate,
         req: &PushRequest<'_>,
     ) -> PushOutcome {
-        let lock = match std::fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(req.data_dir.join(IMPORT_LOCK_FILE))
-        {
-            Ok(f) => f,
-            Err(_) => return PushOutcome::LockBusy,
-        };
-        if lock.try_lock_exclusive().is_err() {
+        let Some(_lock) = import_lock(req.data_dir) else {
             return PushOutcome::LockBusy;
-        }
-        let out = self.push_locked(importer, pairing, req).await;
-        let _ = FileExt::unlock(&lock);
-        out
+        };
+        self.push_locked(importer, pairing, req).await
     }
 
     async fn push_locked(
@@ -181,34 +337,10 @@ impl EarningsApp {
             return PushOutcome::NothingPending;
         }
         let readings = history_readings(&batch.rows);
-        let mut skipped_total = 0;
-        for chunk in chunk_readings(&readings, IMPORT_CHUNK) {
-            if !pairing.still_current(req.revision) || self.app.cancellation_token().is_cancelled()
-            {
-                return PushOutcome::PairingChanged;
-            }
-            let payload = ImportPayload {
-                client_id: req.client_id.to_owned(),
-                readings: chunk.to_vec(),
-            };
-            let resp = match importer.import(&target, req.worker_key, &payload).await {
-                Err(ImportError::Unauthorized) => {
-                    pairing.refused(req.revision, req.server_url);
-                    return PushOutcome::Refused;
-                }
-                Err(ImportError::Other(e)) => return PushOutcome::ImportFailed(e),
-                Ok(r) => r,
-            };
-            let names = resp.skipped.clone().unwrap_or_default();
-            let skipped = chunk.iter().filter(|r| names.contains(&r.slug)).count();
-            skipped_total += skipped;
-            if resp.status != "ok" || resp.imported + skipped != chunk.len() {
-                return PushOutcome::Incomplete {
-                    imported: resp.imported,
-                    total: chunk.len(),
-                };
-            }
-        }
+        let skipped_total = match send(self, importer, pairing, req, &target, &readings).await {
+            Ok(skipped) => skipped,
+            Err(stopped) => return stopped,
+        };
         // `desktop_accounts::confirm` wants a bare connection; the store writes
         // through its retrying transaction, so the same statement runs there.
         let through = batch.through;

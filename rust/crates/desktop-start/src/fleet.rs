@@ -3,6 +3,7 @@
 
 mod register;
 
+use crate::history::hand_over;
 use crate::ip_checks::this_line;
 use cashpilot_desktop_app::i18n::say;
 use cashpilot_desktop_app::{
@@ -135,7 +136,7 @@ pub struct Fleet {
     copies: Arc<FleetCopies>,
     opened: OnceLock<Opened>,
     hub: OnceLock<Arc<HubState>>,
-    earnings: OnceLock<Weak<EarningsApp>>,
+    earnings: Arc<OnceLock<Weak<EarningsApp>>>,
 }
 
 impl Fleet {
@@ -187,7 +188,7 @@ impl Fleet {
             copies: Arc::new(copies),
             opened: OnceLock::new(),
             hub: OnceLock::new(),
-            earnings: OnceLock::new(),
+            earnings: Arc::default(),
         }
     }
 
@@ -231,6 +232,7 @@ impl Fleet {
                 }
             }))
             .with_extras_fn(self.extras())
+            .with_history_fn(hand_over(dir.to_owned(), Arc::clone(&self.earnings)))
     }
 
     /// What a heartbeat says about this computer (Go `upstreamPayload`).

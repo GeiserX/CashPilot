@@ -13,6 +13,7 @@ pub mod earnings;
 mod fence;
 pub mod fleet;
 pub mod helper;
+mod history;
 mod images;
 pub mod ip_checks;
 mod jobs;

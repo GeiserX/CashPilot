@@ -123,8 +123,9 @@ pub use traffic::{
     heartbeat_proxied, short_container_id, stored_containers,
 };
 pub use upstream::{
-    DEFAULT_CONFIG_SYNC_INTERVAL, DEFAULT_UPSTREAM_INTERVAL_MINUTES, DesktopUpstreamManager,
-    HeartbeatExtras, MAX_HEARTBEAT_FOLLOW_UPS, UpstreamSharedState, heartbeat_client_id,
+    ConfirmedLink, DEFAULT_CONFIG_SYNC_INTERVAL, DEFAULT_UPSTREAM_INTERVAL_MINUTES,
+    DesktopUpstreamManager, HeartbeatExtras, HistoryFn, MAX_HEARTBEAT_FOLLOW_UPS,
+    UpstreamSharedState, heartbeat_client_id,
 };
 pub use worker_api::{
     DeployTargetError, HEALTH_PROBE_MAX_BODY, MAX_INSTANCES, NO_CONTAINER, RemovalVolumeInfo,

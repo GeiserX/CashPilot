@@ -276,6 +276,24 @@ pub trait UpstreamTransport: Send + Sync {
         payload: &'a HeartbeatPayload,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<HeartbeatResponse, TransportError>>;
+
+    /// Hand the server a part of the earnings that this computer recorded. Without an own
+    /// version it is as with a server that is too old for them.
+    fn send_history<'a>(
+        &'a self,
+        _server_url: &'a str,
+        _token: &'a str,
+        _payload: &'a Value,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<Value, TransportError>> {
+        Box::pin(async {
+            Err(TransportError::Status {
+                code: 404,
+                body: String::new(),
+                is_json: false,
+            })
+        })
+    }
 }
 
 /// Live HTTP/HTTPS implementation of [`UpstreamTransport`] with redirect refusal (SSRF guard).
@@ -321,6 +339,78 @@ impl HttpUpstreamTransport {
     }
 }
 
+impl HttpUpstreamTransport {
+    /// Post `sent` to `path` of the server, and give the body of its 200.
+    async fn post<T: Serialize + Sync>(
+        &self,
+        server_url: &str,
+        path: &str,
+        token: &str,
+        sent: &T,
+        cancel: CancellationToken,
+    ) -> Result<Vec<u8>, TransportError> {
+        if cancel.is_cancelled() {
+            return Err(TransportError::Cancelled);
+        }
+        if let Err(reason) = validate_server_url(server_url) {
+            return Err(TransportError::InvalidAddress(reason));
+        }
+        // An older version accepted an address with a user name and password. Go never
+        // sends them, because the request has its own key. `reqwest` would send both, and
+        // a server could then read the wrong one.
+        let server = address_without_login(server_url.trim());
+        let endpoint = format!("{}{path}", server.trim_end_matches('/'));
+        let req = self
+            .client
+            .post(&endpoint)
+            .bearer_auth(token)
+            .json(sent)
+            .send();
+
+        // Go `http.NewRequestWithContext` (upstream.go:366): the context covers the
+        // reply body too, so a server that sends its headers and then stalls cannot
+        // keep a cancelled heartbeat (and `stop_upstream`) waiting.
+        let exchange = async {
+            let resp = req.await.map_err(classify_reqwest_error)?;
+            let status = resp.status().as_u16();
+            if (300..400).contains(&status) {
+                return Err(TransportError::Redirect(format!("HTTP {status}")));
+            }
+            let is_json = resp
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|ct| ct.to_ascii_lowercase().contains("application/json"));
+            // Go reads at most 1 MiB of the reply and drops the rest (upstream.go:383-385).
+            let mut resp = resp;
+            let raw = match read_at_most(&mut resp, HEARTBEAT_MAX_REPLY).await {
+                Ok(raw) => raw,
+                // The status already came: a refusal whose body breaks off loses
+                // only its text, and a 401 still suspends the key. A 200 whose
+                // body cannot be read is a failure.
+                Err(_) if status != 200 => Vec::new(),
+                Err(e) => return Err(TransportError::Unreachable(e.to_string())),
+            };
+            Ok((status, is_json, raw))
+        };
+        let (status, is_json, raw) = tokio::select! {
+            _ = cancel.cancelled() => return Err(TransportError::Cancelled),
+            res = exchange => res?,
+        };
+        let body = String::from_utf8_lossy(&raw).into_owned();
+
+        // Go accepts only 200 OK (upstream.go:392); any other status is an error.
+        if status != 200 {
+            return Err(TransportError::Status {
+                code: status,
+                body,
+                is_json,
+            });
+        }
+        Ok(raw)
+    }
+}
+
 impl UpstreamTransport for HttpUpstreamTransport {
     fn send_heartbeat<'a>(
         &'a self,
@@ -330,67 +420,23 @@ impl UpstreamTransport for HttpUpstreamTransport {
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<HeartbeatResponse, TransportError>> {
         Box::pin(async move {
-            if cancel.is_cancelled() {
-                return Err(TransportError::Cancelled);
-            }
-            if let Err(reason) = validate_server_url(server_url) {
-                return Err(TransportError::InvalidAddress(reason));
-            }
-            // An older version accepted an address with a user name and password. Go never
-            // sends them, because the request has its own key. `reqwest` would send both, and
-            // a server could then read the wrong one.
-            let server = address_without_login(server_url.trim());
-            let endpoint = format!("{}/api/workers/heartbeat", server.trim_end_matches('/'));
-            let req = self
-                .client
-                .post(&endpoint)
-                .bearer_auth(token)
-                .json(payload)
-                .send();
+            let path = "/api/workers/heartbeat";
+            let raw = self.post(server_url, path, token, payload, cancel).await?;
+            serde_json::from_slice(&raw).map_err(|_| TransportError::NotCashPilot)
+        })
+    }
 
-            // Go `http.NewRequestWithContext` (upstream.go:366): the context covers the
-            // reply body too, so a server that sends its headers and then stalls cannot
-            // keep a cancelled heartbeat (and `stop_upstream`) waiting.
-            let exchange = async {
-                let resp = req.await.map_err(classify_reqwest_error)?;
-                let status = resp.status().as_u16();
-                if (300..400).contains(&status) {
-                    return Err(TransportError::Redirect(format!("HTTP {status}")));
-                }
-                let is_json = resp
-                    .headers()
-                    .get(reqwest::header::CONTENT_TYPE)
-                    .and_then(|v| v.to_str().ok())
-                    .is_some_and(|ct| ct.to_ascii_lowercase().contains("application/json"));
-                // Go reads at most 1 MiB of the reply and drops the rest (upstream.go:383-385).
-                let mut resp = resp;
-                let raw = match read_at_most(&mut resp, HEARTBEAT_MAX_REPLY).await {
-                    Ok(raw) => raw,
-                    // The status already came: a refusal whose body breaks off loses
-                    // only its text, and a 401 still suspends the key. A 200 whose
-                    // body cannot be read is a failure.
-                    Err(_) if status != 200 => Vec::new(),
-                    Err(e) => return Err(TransportError::Unreachable(e.to_string())),
-                };
-                Ok((status, is_json, raw))
-            };
-            let (status, is_json, raw) = tokio::select! {
-                _ = cancel.cancelled() => return Err(TransportError::Cancelled),
-                res = exchange => res?,
-            };
-            let body = String::from_utf8_lossy(&raw).into_owned();
-
-            // Go accepts only 200 OK (upstream.go:392); any other status is an error.
-            if status != 200 {
-                return Err(TransportError::Status {
-                    code: status,
-                    body,
-                    is_json,
-                });
-            }
-            let parsed: HeartbeatResponse =
-                serde_json::from_slice(&raw).map_err(|_| TransportError::NotCashPilot)?;
-            Ok(parsed)
+    fn send_history<'a>(
+        &'a self,
+        server_url: &'a str,
+        token: &'a str,
+        payload: &'a Value,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<Value, TransportError>> {
+        Box::pin(async move {
+            let path = "/api/workers/earnings-import";
+            let raw = self.post(server_url, path, token, payload, cancel).await?;
+            serde_json::from_slice(&raw).map_err(|_| TransportError::NotCashPilot)
         })
     }
 }

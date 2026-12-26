@@ -18,7 +18,8 @@ use crate::mode::UpstreamHealthSnapshot;
 use crate::pairing::{MODE_FOLLOWER, PairingStore, PairingStoreError};
 use crate::protocol::{
     FailureExplanation, HeartbeatContainer, HeartbeatPayload, HeartbeatSystemInfo, TransportError,
-    UpstreamTransport, auth_token, explain_error, parse_fleet_exits, server_host, takes_commands,
+    UpstreamTransport, auth_token, explain_error, is_confirmed, parse_fleet_exits, server_host,
+    takes_commands,
 };
 use crate::traffic::{LiveReading, ProxiedCopyInfo, apply_live_units_async};
 use cashpilot_desktop_app::i18n::say;
@@ -120,6 +121,51 @@ pub struct HeartbeatExtras {
     pub miners: Option<MinerSnapshot>,
 }
 
+/// The server that just confirmed this computer, for the part that hands it the earnings from
+/// before the join. It has no `Debug`, because it holds the key.
+pub struct ConfirmedLink {
+    pub server_url: String,
+    /// The ID under which the server has this computer now.
+    pub client_id: String,
+    /// The server keeps the accounts of a service apart.
+    pub accounts: bool,
+    revision: String,
+    key: String,
+    app_dir: PathBuf,
+    keychain: Arc<dyn Keychain>,
+    transport: Arc<dyn UpstreamTransport>,
+    cancel: CancellationToken,
+}
+
+impl ConfirmedLink {
+    /// Whether this computer is still joined as it was at the heartbeat.
+    pub fn still_current(&self) -> bool {
+        let store = PairingStore::new(&self.app_dir, self.keychain.as_ref());
+        !self.cancel.is_cancelled() && still_current(&store, &self.revision)
+    }
+
+    pub fn revision(&self) -> &str {
+        &self.revision
+    }
+
+    pub async fn send(&self, payload: &Value) -> Result<Value, TransportError> {
+        let (server, cancel) = (&self.server_url, self.cancel.clone());
+        self.transport
+            .send_history(server, &self.key, payload, cancel)
+            .await
+    }
+}
+
+/// Hands over the earnings. `false`: the server is too old to take them.
+pub type HistoryFn = Arc<dyn Fn(ConfirmedLink) -> BoxFuture<'static, bool> + Send + Sync>;
+
+/// What is known about the history since the loop started.
+#[derive(Default)]
+struct HistoryNotes {
+    too_old: bool,
+    no_id_told: bool,
+}
+
 /// Manages the upstream heartbeat loop (F24), config sync (F25), and implements B19a's
 /// [`UpstreamProvider`] trait.
 pub struct DesktopUpstreamManager {
@@ -133,6 +179,8 @@ pub struct DesktopUpstreamManager {
     extras_fn: Arc<dyn Fn() -> HeartbeatExtras + Send + Sync>,
     /// Called when the public addresses of the user's other computers changed.
     exits_changed_fn: Arc<dyn Fn() + Send + Sync>,
+    history_fn: Option<HistoryFn>,
+    history: Mutex<HistoryNotes>,
     /// Each heartbeat counts here, so the app closes its store only after it.
     running: RunningWork,
     /// Each loop ends with this one, so none outlives the app.
@@ -170,6 +218,8 @@ impl DesktopUpstreamManager {
             command_url_fn: Arc::new(|_| String::new()),
             extras_fn: Arc::new(HeartbeatExtras::default),
             exits_changed_fn: Arc::new(|| {}),
+            history_fn: None,
+            history: Mutex::default(),
             running: RunningWork::default(),
             parent: Mutex::new(CancellationToken::new()),
             me: OnceLock::new(),
@@ -191,6 +241,12 @@ impl DesktopUpstreamManager {
     /// `f` has the LAN fence look again. It is called on the heartbeat loop, so it must not wait.
     pub fn with_exits_changed_fn(mut self, f: Arc<dyn Fn() + Send + Sync>) -> Self {
         self.exits_changed_fn = f;
+        self
+    }
+
+    /// `f` is called after each heartbeat that the server confirmed, and the loop waits for it.
+    pub fn with_history_fn(mut self, f: HistoryFn) -> Self {
+        self.history_fn = Some(f);
         self
     }
 
@@ -349,6 +405,7 @@ impl DesktopUpstreamManager {
         if cancel.is_cancelled() {
             return false;
         }
+        let known = client_identity.is_some();
         let hb_id = client_identity.as_ref().map_or_else(
             || HeartbeatIdentity {
                 client_id: self.worker_name.clone(),
@@ -404,7 +461,7 @@ impl DesktopUpstreamManager {
                 miners: miners_val,
             },
         };
-        let _turn = match extras.live_containers {
+        let turn = match extras.live_containers {
             Some(list) => {
                 let proxied = extras.live_proxied;
                 Some(
@@ -514,6 +571,20 @@ impl DesktopUpstreamManager {
         {
             confirm_client_merge(&self.app_dir, identity, &cancel).await;
         }
+        let link = is_confirmed(&cred.worker, &resp.worker_key).then(|| ConfirmedLink {
+            server_url: server_url.to_owned(),
+            client_id: match hb_id.new_client_id {
+                Some(id) if resp.client_id_merged => id,
+                _ => payload.client_id,
+            },
+            accounts: resp.earnings_account_ids,
+            revision: pairing.revision,
+            key: cred.worker.clone(),
+            app_dir: self.app_dir.clone(),
+            keychain: Arc::clone(&self.keychain),
+            transport: Arc::clone(&self.transport),
+            cancel,
+        });
 
         let takes = takes_commands(&resp.features);
         let exits_changed = {
@@ -532,7 +603,35 @@ impl DesktopUpstreamManager {
         if exits_changed {
             (self.exits_changed_fn)();
         }
+        // The other process can send its heartbeat while this one hands over the history.
+        drop(turn);
+        if let Some(link) = link {
+            self.hand_over(link, known).await;
+        }
         takes != prev_takes_commands && !command_url.is_empty()
+    }
+
+    /// `known`: the ID is the one of this folder. Under the name of the computer nothing goes
+    /// out, because the same days would count again under the ID later.
+    async fn hand_over(&self, link: ConfirmedLink, known: bool) {
+        let Some(hand_over) = &self.history_fn else {
+            return;
+        };
+        {
+            let mut notes = self.history.lock().unwrap();
+            if notes.too_old {
+                return;
+            }
+            if !known {
+                if !std::mem::replace(&mut notes.no_id_told, true) {
+                    eprintln!("history: not sent, because the ID of this computer is not known");
+                }
+                return;
+            }
+        }
+        if !hand_over(link).await {
+            self.history.lock().unwrap().too_old = true;
+        }
     }
 
     /// Save the suspension of `revision`. `true` when it is saved, or when the pairing
@@ -593,6 +692,7 @@ impl DesktopUpstreamManager {
         let _ = self.me.set(Arc::downgrade(self));
         let mut run = self.run.lock().await;
         self.stop_upstream_locked(&mut run).await;
+        *self.history.lock().unwrap() = HistoryNotes::default();
         let cfg = read_config(&self.app_dir);
         let server_url = cfg.upstream_url.trim().to_owned();
         {

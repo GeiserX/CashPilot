@@ -374,6 +374,7 @@ impl<'a> PairingStore<'a> {
                 cfg.upstream_url.clone(),
                 cfg.mode.clone(),
                 cfg.fleet_server_enabled,
+                cfg.upstream_history_pushed_to.clone(),
             );
             // A computer that joins stops being a hub. In this same write, so that a crash never
             // leaves it both. Like Go, a pairing of 1.x that is carried over keeps its hub.
@@ -381,6 +382,9 @@ impl<'a> PairingStore<'a> {
             let joins = replaced.is_some_and(|old| !old.revision.is_empty() || !was_joined);
             if joins && !p.server_url.is_empty() {
                 cfg.fleet_server_enabled = false;
+                // What was recorded since the last leave goes to the server too, also when it
+                // is the same one. In this same write, so that a crash never forgets it.
+                cfg.upstream_history_pushed_to.clear();
             }
             cfg.pairing_revision = p.revision.clone();
             cfg.upstream_url = p.server_url.clone();
@@ -406,6 +410,7 @@ impl<'a> PairingStore<'a> {
             cfg.upstream_url = prev.1;
             cfg.mode = prev.2;
             cfg.fleet_server_enabled = prev.3;
+            cfg.upstream_history_pushed_to = prev.4;
             let _ = save_config(&self.config_path(), &cfg);
         }
     }
@@ -1204,7 +1209,7 @@ impl cashpilot_desktop_firewall::RemovalPublisher for PairingStore<'_> {
 
 /// What `config.json` said before a publication: the revision, the server, the mode and whether
 /// devices report here.
-type PreviousMarker = (String, String, String, bool);
+type PreviousMarker = (String, String, String, bool, String);
 
 /// Proof that the account-wide keychain lock is held; dropping it releases the lock.
 /// `None` for a keychain private to this process.
