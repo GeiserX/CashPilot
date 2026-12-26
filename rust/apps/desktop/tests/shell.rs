@@ -353,7 +353,7 @@ fn every_deploy_command_is_known_here() {
         format!("deploy_service({form}) change"),
         format!("deploy_service_leaving_route({form}, proxy_id: i64) change"),
         format!(
-            "deploy_service_with_admin_approval({form}, proxy_id: Option<i64>, approval: serde_json::Value) change"
+            "deploy_service_with_admin_approval({form}, proxy_id: Option<i64>, approval: AdminStep) change"
         ),
         format!("deploy_service_wallet({form}, choice: WalletChoice) change"),
         "reveal_wallet_seed(slug: String, typed_name: String) change".to_owned(),

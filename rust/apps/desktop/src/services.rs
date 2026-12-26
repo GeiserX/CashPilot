@@ -56,7 +56,7 @@ pub async fn stop_service_copy(here: State<'_, Here>, slug: String, n: u32) -> R
 
 #[tauri::command]
 pub async fn get_logs(here: State<'_, Here>, slug: String, lines: usize) -> Result<String, String> {
-    off_worker(&here, move |d| block_on(d.services.get_logs(&slug, lines))).await
+    off_worker(&here, move |d| block_on(d.get_logs(&slug, lines))).await
 }
 
 #[tauri::command]

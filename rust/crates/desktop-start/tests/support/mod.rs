@@ -18,6 +18,7 @@ use cashpilot_desktop_services::DesktopCatalogProvider;
 use cashpilot_desktop_start::earnings::Providers;
 use cashpilot_desktop_start::fleet::FleetParts;
 use cashpilot_desktop_start::ip_checks::IpChecks;
+use cashpilot_desktop_start::native::NativeParts;
 use cashpilot_desktop_start::{Desktop, Parts};
 use cashpilot_docker_engine::{DockerEngine, EndpointTarget, ResolveEnv, ResolvedEndpoint};
 use docker::{FakeDocker, LONG};
@@ -140,6 +141,7 @@ pub fn parts(port: u16, keychain: Arc<dyn Keychain>) -> Parts {
         providers: asked_at("http://127.0.0.1:9"),
         fleet: fleet_at("http://127.0.0.1:9"),
         ip_checks: no_ip_lists(),
+        native: NativeParts::product(),
         round: Duration::from_secs(30),
         each_round: |_, _| {},
     }

@@ -5,11 +5,13 @@ mod register;
 
 use crate::history::hand_over;
 use crate::ip_checks::this_line;
+use crate::native::Native;
 use cashpilot_desktop_app::i18n::say;
 use cashpilot_desktop_app::{
-    AppState, BoxFuture, DesktopApp, Firewall, FirewallError, FirewallRuleGuard, FirewallRuleSpec,
-    FirewallRuleState, JoinRequest, JoinResult, Keychain, PairingEnroller, PairingError,
-    SaveSettingsOutcome, UpstreamProvider, credentials_on, first_lan_address,
+    AppState, BoxFuture, ContainerInfo, ContainerRuntime, DesktopApp, Firewall, FirewallError,
+    FirewallRuleGuard, FirewallRuleSpec, FirewallRuleState, JoinRequest, JoinResult, Keychain,
+    PairingEnroller, PairingError, SaveSettingsOutcome, UpstreamProvider, credentials_on,
+    first_lan_address,
 };
 use cashpilot_desktop_earnings::{DeviceState, EarningsApp};
 use cashpilot_desktop_fleet::db::{self, DbStep, FleetDb};
@@ -138,6 +140,27 @@ pub struct Fleet {
     opened: OnceLock<Opened>,
     hub: OnceLock<Arc<HubState>>,
     earnings: Arc<OnceLock<Weak<EarningsApp>>>,
+    /// It holds the app, so it is held only weakly here.
+    native: OnceLock<Weak<Native>>,
+}
+
+/// What runs in Docker, and the programs that run without it. When Docker does not answer it is
+/// an error: then the heartbeat has the rows, and those have both.
+fn with_programs(
+    runtime: &Arc<dyn ContainerRuntime>,
+    programs: Weak<Native>,
+) -> LiveReading<ContainerInfo> {
+    let docker = LiveReading::from_runtime(Arc::clone(runtime));
+    LiveReading::from_async(move |cancel| {
+        let (docker, programs) = (docker.clone(), programs.clone());
+        Box::pin(async move {
+            let mut all = docker.read(cancel).await?;
+            if let Some(programs) = programs.upgrade() {
+                all.extend(programs.as_containers());
+            }
+            Ok(all)
+        })
+    })
 }
 
 impl Fleet {
@@ -195,7 +218,12 @@ impl Fleet {
             opened: OnceLock::new(),
             hub: OnceLock::new(),
             earnings: Arc::default(),
+            native: OnceLock::new(),
         }
+    }
+
+    pub(crate) fn programs_of(&self, native: &Arc<Native>) {
+        let _ = self.native.set(Arc::downgrade(native));
     }
 
     pub(crate) fn firewall(&self) -> Arc<dyn Firewall> {
@@ -247,6 +275,7 @@ impl Fleet {
     fn extras(&self) -> Arc<dyn Fn() -> HeartbeatExtras + Send + Sync> {
         let (app, db) = (self.app.clone(), Arc::clone(&self.db));
         let miners = Arc::clone(&self.miners);
+        let programs = self.native.get().cloned().unwrap_or_default();
         let version = self.version.to_owned();
         let grants = gpu_grants(self.catalog.shared_catalog().services());
         // This build has no start program for them, so it never says that it keeps them in a file.
@@ -258,7 +287,7 @@ impl Fleet {
             let engines = app.engines();
             HeartbeatExtras {
                 stored_containers: db::read(db.as_ref(), stored_containers).unwrap_or_default(),
-                live_containers: Some(LiveReading::from_runtime(Arc::clone(&engines.runtime))),
+                live_containers: Some(with_programs(&engines.runtime, programs.clone())),
                 // Nothing reads the copies behind a proxy yet, so they are not known.
                 live_proxied: None,
                 egress_ip: engines.lan_fence.known_egress_ip().unwrap_or_default(),
@@ -664,11 +693,11 @@ impl Fleet {
 
     /// The service as the commands to a worker need it.
     fn service(&self, slug: &str) -> Option<LeadServiceMeta> {
-        if let Some(service) = self.catalog.shared_catalog().get(slug) {
-            return Some(LeadServiceMeta::from_catalog(service));
+        let own = self.catalog.get(slug)?;
+        if !own.custom {
+            return Some(LeadServiceMeta::from_value(&own.raw));
         }
         // One of the user. The deploy says that those run only here.
-        let own = self.catalog.get(slug)?;
         let own = json!({"slug": own.slug, "name": own.name});
         Some(LeadServiceMeta::from_value(&own))
     }
@@ -710,10 +739,14 @@ impl Fleet {
         slug: &str,
         command: &str,
         instance: i32,
+        named: &[i32],
     ) -> Result<String, String> {
         let app = self.app()?;
         let service = self.service(slug);
         let (config, master) = self.as_lead(&app)?;
+        if command == "remove" && instance <= 1 {
+            removal_was_asked(self.db.as_ref(), worker, slug, named)?;
+        }
         cashpilot_desktop_fleet::command_worker_copy(
             self.db.as_ref(),
             &self.copies,
@@ -739,14 +772,10 @@ impl Fleet {
 }
 
 impl Opened {
-        named: &[i32],
     fn saved(&self) -> Result<DesktopConfig, String> {
         load_config(&self.dir).map(|(config, _)| config)
     }
 }
-        if command == "remove" && instance <= 1 {
-            removal_was_asked(self.db.as_ref(), worker, slug, named)?;
-        }
 
 fn joined(config: &DesktopConfig) -> bool {
     config.mode == MODE_FOLLOWER

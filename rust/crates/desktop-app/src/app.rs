@@ -364,6 +364,8 @@ pub struct DesktopApp {
     cancel: CancellationToken,
     running: RunningWork,
     due: Due,
+    /// See [`Self::set_native_services`].
+    native_services: OnceLock<Vec<String>>,
 }
 
 /// Gives a text without the secrets that it knows.
@@ -473,6 +475,7 @@ impl DesktopApp {
             running: RunningWork::default(),
             due: Due::default(),
             hidden: Arc::default(),
+            native_services: OnceLock::new(),
         }
     }
 
@@ -531,6 +534,20 @@ impl DesktopApp {
 
     pub fn cancellation_token(&self) -> CancellationToken {
         self.cancel.child_token()
+    }
+
+    /// The names of the services that this computer can run without Docker. Said once.
+    pub fn set_native_services(&self, names: Vec<String>) {
+        let _ = self.native_services.set(names);
+    }
+
+    /// What Docker says, and which services run without it.
+    async fn runtime_status(&self) -> crate::RuntimeStatus {
+        let cancel = self.cancellation_token();
+        let mut status = self.engines.runtime.status(cancel).await;
+        status.native_services = self.native_services.get().cloned().unwrap_or_default();
+        status.native_available = !status.native_services.is_empty();
+        status
     }
 
     /// The steps that a shutdown waits for.
@@ -2029,7 +2046,7 @@ impl DesktopApp {
     /// the lifecycle or store mutexes across engine I/O.
     pub async fn notifications(&self) -> Result<Vec<Notification>, String> {
         self.ready()?;
-        let runtime_status = self.engines.runtime.status(self.cancellation_token()).await;
+        let runtime_status = self.runtime_status().await;
 
         let (locale, joined, catalog_meta, ended, unlinked_devices, reminders, master_key) = {
             let guard = self.lock_state()?;
@@ -2105,7 +2122,7 @@ impl DesktopApp {
             Err(error) if error == ERR_SETTINGS_LOCKED => return Err(error),
             _ => {}
         }
-        let runtime_status = self.engines.runtime.status(self.cancellation_token()).await;
+        let runtime_status = self.runtime_status().await;
         let isolation = Some(
             self.engines
                 .lan_fence

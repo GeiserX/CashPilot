@@ -1091,17 +1091,17 @@ async fn the_questions_before_a_deploy_change_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let docker = FakeDocker::new("ENGINE-1");
     let app = open(&docker, dir.path(), &Provider::agrees().await).await;
-    let step = app.deploys().admin_step("proxyrack").unwrap();
+    let step = app.deploys().admin_step("proxyrack").await.unwrap();
     assert_eq!(
         serde_json::to_value(step).unwrap(),
         json!({"needed": false})
     );
-    assert!(app.deploys().admin_step("nobody").is_err());
+    assert!(app.deploys().admin_step("nobody").await.is_err());
     let report = app.deploys().preflight("proxyrack").await.unwrap();
     assert!(!report.not_checked.is_empty(), "the line is not measured");
     assert!(app.deploys().preflight("nobody").await.is_err());
     let (one, two) = (add_own(&app, "One", "a"), add_own(&app, "Two", "b"));
-    app.deploys().admin_step(&one).unwrap();
+    app.deploys().admin_step(&one).await.unwrap();
     let three = add_own(&app, "Three", "c");
     app.deploys().preflight(&three).await.unwrap();
     assert_ne!(two, three);

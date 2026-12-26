@@ -183,6 +183,11 @@ fn image_update_undone_detail(err: &cashpilot_desktop_app::ContainerError) -> Op
     }
 }
 
+/// It runs as a program of this computer, not in Docker (Go `NativeRuntimeKind`).
+fn is_program(row: &DeploymentRecord) -> bool {
+    row.runtime == "native"
+}
+
 /// What the user waits at least on top of the stop timeout, and what the app's own work may take
 /// or wait on top of it.
 const USER_ROOM: Duration = Duration::from_secs(180);
@@ -404,14 +409,20 @@ impl ServiceManager {
     // --- S03: Preflight ---
 
     /// S03: Assess pre-deploy findings for `slug` on this machine.
+    /// `in_docker`: it would run there. A program needs no Docker, and has no image to compare.
     pub async fn preflight_service(
         &self,
         slug: &str,
         daemon_arch: &str,
         line: Option<LineScore>,
+        in_docker: bool,
     ) -> Result<PreflightReport, String> {
         self.app.ready()?;
-        let svc = self.get_service(slug)?;
+        let mut svc = self.get_service(slug)?;
+        if !in_docker {
+            svc.docker.image.clear();
+            svc.docker.image_by_arch.clear();
+        }
         let fleet = self.load_fleet_peers()?;
         let status = self
             .app
@@ -419,7 +430,7 @@ impl ServiceManager {
             .runtime
             .status(self.app.cancellation_token())
             .await;
-        let runtime_gap = if status.available {
+        let runtime_gap = if status.available || !in_docker {
             String::new()
         } else if !status.message.is_empty() {
             status.message
@@ -594,6 +605,26 @@ impl ServiceManager {
         })
     }
 
+    /// Save the logins `values` that a deploy without Docker ran with. `seen`: how many times the
+    /// user had saved logins before it.
+    pub fn save_deployed_logins(
+        &self,
+        svc: &ServiceRecord,
+        values: &BTreeMap<String, String>,
+        seen: u64,
+    ) -> Logins {
+        if values.is_empty() {
+            return Logins::NotAsked;
+        }
+        let (form, keep_key) = deploy_rules::credentials_to_save(svc, values);
+        let mut done = SoFar {
+            secrets: secrets_of(Some(svc), values),
+            form: Some((form, keep_key, seen)),
+            ..SoFar::default()
+        };
+        self.save_logins(&svc.slug, &mut done)
+    }
+
     /// `text` without the logins of `slug`, as they are or encoded.
     pub fn without_secrets(&self, slug: &str, text: &str) -> String {
         let svc = self.resolve_deploy_service(slug).ok();
@@ -755,6 +786,11 @@ impl ServiceManager {
 
         // Resolve image and instance count.
         let existing = lifecycle::get_deployment(&self.app, slug)?;
+        // It would be a second one on this computer, with another identity.
+        if existing.as_ref().is_some_and(is_program) {
+            let name = [("name", svc.name.as_str())];
+            return Err(say("go.runtime.native.noContainer", &name).into());
+        }
         if (svc.custom || is_custom_slug(slug))
             && opts.image.as_ref().is_some_and(|s| !s.trim().is_empty())
         {
@@ -2103,6 +2139,10 @@ impl ServiceManager {
         }
 
         let existing = lifecycle::list_deployments(&self.app)?;
+        // Docker knows nothing about a program. Whoever looks after those writes their rows.
+        for dep in existing.iter().filter(|d| is_program(d)) {
+            guards.remove(&dep.slug);
+        }
         // Go manager.go:1416-1424: only a service whose lock this refresh holds.
         let gone = existing.iter().map(|dep| &dep.slug);
         let gone = gone.filter(|s| guards.contains_key(*s) && !by_slug.contains_key(*s));
@@ -2306,6 +2346,7 @@ impl ServiceManager {
 
         let mut apps: Vec<ImageUpdateApp> = lifecycle::list_deployments(&self.app)?
             .into_iter()
+            .filter(|d| !is_program(d))
             .map(|d| {
                 let name = self
                     .catalog
@@ -2402,6 +2443,7 @@ impl ServiceManager {
 
         let mut slugs: Vec<String> = lifecycle::list_deployments(&self.app)?
             .into_iter()
+            .filter(|d| !is_program(d))
             .map(|d| d.slug)
             .collect();
         slugs.sort();
@@ -3525,7 +3567,7 @@ requirements:
         // S03 Preflight
         let pre = h
             .mgr
-            .preflight_service("pawns", "amd64", None)
+            .preflight_service("pawns", "amd64", None, true)
             .await
             .unwrap();
         assert!(!pre.blocking);

@@ -4,23 +4,36 @@
 
 use crate::Desktop;
 use cashpilot_desktop_app::{DeploymentRecord, RemovalPlan, RemovalResult};
-use cashpilot_desktop_services::lifecycle::{IsolationResult, RemovalRequest};
+use cashpilot_desktop_native::native::NATIVE_RUNTIME_KIND;
+use cashpilot_desktop_services::lifecycle::{self, IsolationResult, RemovalRequest};
 
 impl Desktop {
     pub async fn start_service(&self, slug: &str) -> Result<(), String> {
-        let done = self.services.start_service(slug).await;
+        let done = match self.native.runs_here(slug) {
+            Ok(true) => self.native.start(slug).await,
+            Ok(false) => self.services.start_service(slug).await,
+            Err(e) => Err(e),
+        };
         self.by_user("start", slug, done)
     }
 
     pub async fn stop_service(&self, slug: &str) -> Result<(), String> {
         self.parts.dashboard.stopped_by_user(slug, 1);
-        let done = self.services.stop_service(slug).await;
+        let done = match self.native.runs_here(slug) {
+            Ok(true) => self.native.stop(slug).await,
+            Ok(false) => self.services.stop_service(slug).await,
+            Err(e) => Err(e),
+        };
         self.by_user("stop", slug, done)
     }
 
     pub async fn restart_service(&self, slug: &str) -> Result<(), String> {
         self.parts.dashboard.stopped_by_user(slug, 1);
-        let done = self.services.restart_service(slug).await;
+        let done = match self.native.runs_here(slug) {
+            Ok(true) => self.native.restart(slug).await,
+            Ok(false) => self.services.restart_service(slug).await,
+            Err(e) => Err(e),
+        };
         self.by_user("restart", slug, done)
     }
 
@@ -37,6 +50,9 @@ impl Desktop {
     }
 
     pub async fn plan_service_removal(&self, slug: &str) -> Result<RemovalPlan, String> {
+        if self.native.runs_here(slug)? {
+            return Ok(self.native.plan_removal(slug));
+        }
         self.services.plan_service_removal(slug).await
     }
 
@@ -45,7 +61,11 @@ impl Desktop {
         slug: &str,
         request: &RemovalRequest,
     ) -> Result<RemovalResult, String> {
-        let done = self.services.remove_service_report(slug, request).await;
+        let done = match self.native.runs_here(slug) {
+            Ok(true) => self.remove_program(slug, request).await,
+            Ok(false) => self.services.remove_service_report(slug, request).await,
+            Err(e) => Err(e),
+        };
         self.by_user("remove", slug, done)
     }
 
@@ -62,9 +82,26 @@ impl Desktop {
         done
     }
 
-    /// The rows of the services, after a look at what Docker has now.
+    /// The rows of the services, after a look at what runs now.
     pub async fn refresh_deployments(&self) -> Result<Vec<DeploymentRecord>, String> {
-        self.services.refresh_deployments().await
+        self.native.refresh()?;
+        let seen = self.services.refresh_deployments().await;
+        let Err(e) = seen else {
+            return seen;
+        };
+        // Nobody who runs only programs needs to read that there is no Docker.
+        let rows = lifecycle::list_deployments(&self.app)?;
+        let programs = !rows.is_empty() && rows.iter().all(|r| r.runtime == NATIVE_RUNTIME_KIND);
+        if programs { Ok(rows) } else { Err(e) }
+    }
+
+    /// The last lines of the log of a service, without its logins.
+    pub async fn get_logs(&self, slug: &str, lines: usize) -> Result<String, String> {
+        if !self.native.runs_here(slug)? {
+            return self.services.get_logs(slug, lines).await;
+        }
+        let log = self.native.logs(slug, lines)?;
+        Ok(self.services.without_secrets(slug, &log))
     }
 
     /// The user did something with `slug`. A step that failed for it can go now, and what did not

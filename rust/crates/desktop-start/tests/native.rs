@@ -1,0 +1,540 @@
+//! The services that run on this computer as a program, without Docker. The program of the
+//! tests is a script, so Windows only runs the tests of the engine.
+#![cfg(unix)]
+
+mod support;
+
+use cashpilot_desktop_app::i18n::say;
+use cashpilot_desktop_app::{BoxFuture, DesktopApp};
+use cashpilot_desktop_native::firewall::fake::FakeFirewallHost;
+use cashpilot_desktop_native::firewall::{
+    EXIT_CANCELLED, ElevatedError, FirewallHost, FirewallState, HostFirewall, NativeFirewall,
+    NoWindowsFirewall,
+};
+use cashpilot_desktop_native::native::{Downloader, go_os_arch};
+use cashpilot_desktop_runtime::service_lock::ServiceLocks;
+use cashpilot_desktop_runtime::takeover::{FENCED_FROM_FILE, TAKEOVER_RUN_DIR};
+use cashpilot_desktop_services::DesktopCatalogProvider;
+use cashpilot_desktop_services::lifecycle::RemovalRequest;
+use cashpilot_desktop_start::deploy::Choice;
+use cashpilot_desktop_start::native::NativeParts;
+use serde_json::json;
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use support::docker::FakeDocker;
+use support::*;
+use tokio::runtime::Handle;
+
+const ENGINE: &str = "ENGINE-1";
+const SLUG: &str = "program";
+const CONTAINER: &str = "cashpilot-program";
+const SOURCE: &str = "https://example.com/program";
+const YML: &str = r#"
+name: Program
+slug: program
+category: bandwidth
+status: active
+description: Shares bandwidth
+short_description: Shares bandwidth
+docker:
+  image: example/program:1
+  env:
+    - key: API_KEY
+      label: API Key
+      required: false
+      secret: true
+"#;
+
+/// It says who it is and stays, but never longer than two minutes. On macOS `/bin/sh` starts
+/// another shell, and then it would not be the program that was started.
+fn program() -> Vec<u8> {
+    let shell = if cfg!(target_os = "macos") {
+        "/bin/bash"
+    } else {
+        "/bin/sh"
+    };
+    format!(
+        "#!{shell}\necho \"up with $API_KEY\"\ni=0\n\
+         while [ $i -lt 1200 ]; do sleep 0.1; i=$((i+1)); done\n"
+    )
+    .into_bytes()
+}
+
+#[derive(Default)]
+struct Source(Mutex<usize>);
+
+impl Downloader for Source {
+    fn get<'a>(&'a self, url: &'a str, _: u64) -> BoxFuture<'a, Result<(u16, Vec<u8>), String>> {
+        assert_eq!(url, SOURCE);
+        *self.0.lock().unwrap() += 1;
+        Box::pin(async { Ok((200, program())) })
+    }
+}
+
+struct Shared(Arc<FakeFirewallHost>);
+
+impl FirewallHost for Shared {
+    fn is_windows(&self) -> bool {
+        self.0.is_windows()
+    }
+    fn read_rule(&self, name: &str) -> Result<FirewallState, String> {
+        self.0.read_rule(name)
+    }
+    fn run_elevated(&self, script: &str) -> Result<(), ElevatedError> {
+        self.0.run_elevated(script)
+    }
+}
+
+/// A data folder. The program in it ends with the test.
+struct Home {
+    dir: tempfile::TempDir,
+    docker: FakeDocker,
+    source: Arc<Source>,
+    windows: Option<Arc<FakeFirewallHost>>,
+    round: Duration,
+    each_round: fn(&Arc<DesktopApp>, &'static str),
+}
+
+impl Home {
+    fn new() -> Self {
+        Self {
+            dir: tempfile::tempdir().unwrap(),
+            docker: FakeDocker::new(ENGINE),
+            source: Arc::default(),
+            windows: None,
+            round: Duration::from_secs(30),
+            each_round: |_, _| {},
+        }
+    }
+
+    fn path(&self) -> &Path {
+        self.dir.path()
+    }
+
+    fn parts(&self) -> cashpilot_desktop_start::Parts {
+        let mut parts = parts(self.docker.port, Arc::new(keychain()));
+        let files = [("program.yml".into(), YML.as_bytes())];
+        let catalog = cashpilot_catalog::Catalog::load_entries(files, None).unwrap();
+        assert!(catalog.diagnostics().is_empty());
+        let (os, arch) = go_os_arch();
+        let mut binary = json!({
+            "os": os, "arch": arch, "url": SOURCE, "sha256": digest(&program()),
+            "archive": "none", "bin": "program",
+        });
+        if self.windows.is_some() {
+            binary["firewall_block"] = json!(["100.64.0.0/10"]);
+        }
+        let overlay = tempfile::tempdir().unwrap();
+        // JSON is YAML too.
+        let native = json!({"native": {"binaries": [binary], "command": "run", "env": []}});
+        std::fs::write(overlay.path().join("program.yml"), native.to_string()).unwrap();
+        let overlay = cashpilot_desktop_earnings::DesktopOverlay::load(overlay.path(), &catalog);
+        let catalog = DesktopCatalogProvider::with_overlay(Arc::new(catalog), overlay.unwrap());
+        parts.catalog = Arc::new(catalog);
+        let firewall: Arc<dyn NativeFirewall> = match &self.windows {
+            Some(windows) => Arc::new(HostFirewall(Shared(Arc::clone(windows)))),
+            None => Arc::new(HostFirewall(NoWindowsFirewall)),
+        };
+        parts.native = NativeParts {
+            platform: (os.to_owned(), arch.to_owned()),
+            firewall,
+            downloader: Arc::clone(&self.source) as _,
+        };
+        parts.round = self.round;
+        parts.each_round = self.each_round;
+        parts
+    }
+
+    fn open(&self) -> Started {
+        let app = with_parts(self.parts());
+        let opts = options(self.path(), false);
+        app.desktop
+            .start(opts, &Handle::current(), &a_turn())
+            .unwrap();
+        app
+    }
+
+    /// The app from its start to its end. What it left running in its own process ends with it,
+    /// as it does with the real one.
+    fn session<T>(&self, work: impl AsyncFnOnce(&Started) -> T) -> T {
+        tokio::task::block_in_place(|| {
+            let process = tokio::runtime::Runtime::new().unwrap();
+            let done = process.block_on(async {
+                let app = self.open();
+                let done = work(&app).await;
+                app.close().await;
+                done
+            });
+            process.shutdown_timeout(Duration::from_secs(5));
+            done
+        })
+    }
+
+    /// The setting while no app is open.
+    fn only_proxies(&self, on: bool) {
+        let file = self.path().join("config.json");
+        let config = std::fs::read(&file).unwrap();
+        let mut config: serde_json::Value = serde_json::from_slice(&config).unwrap();
+        config["proxiedOnly"] = json!(on);
+        std::fs::write(file, config.to_string()).unwrap();
+    }
+
+    /// The runtime, the status and the process of the row.
+    fn row(&self) -> Option<(String, String, String)> {
+        let row = "SELECT runtime, status, container_id FROM deployments WHERE slug = ?1";
+        let row = db(self.path()).query_row(row, [SLUG], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)));
+        row.ok()
+    }
+
+    fn status(&self) -> String {
+        self.row().map(|r| r.1).unwrap_or_default()
+    }
+
+    fn pid(&self) -> String {
+        let (runtime, _, pid) = self.row().unwrap();
+        assert_eq!(runtime, "native");
+        pid
+    }
+
+    /// Docker was not asked to make, start, stop or remove anything of the service.
+    fn docker_left_alone(&self) -> bool {
+        !self.docker.changes(0).iter().any(|c| c.contains(CONTAINER))
+    }
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        if let Some((runtime, _, pid)) = self.row()
+            && runtime == "native"
+        {
+            kill(&pid);
+        }
+    }
+}
+
+fn digest(data: &[u8]) -> String {
+    use sha2::Digest;
+    let digest = sha2::Sha256::digest(data);
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn signal(name: &str, pid: &str) -> bool {
+    let done = std::process::Command::new("/bin/kill")
+        .args([name, pid])
+        .stderr(std::process::Stdio::null())
+        .status();
+    done.is_ok_and(|s| s.success())
+}
+
+/// End the program as a crash or the end of the computer does.
+fn kill(pid: &str) {
+    // A stopped one has none.
+    if pid.parse::<u32>().is_ok_and(|p| p > 1) {
+        signal("-KILL", pid);
+    }
+}
+
+/// The same, until the system has forgotten the process.
+async fn end(pid: &str) {
+    kill(pid);
+    until("the end of the program", || !alive(pid)).await;
+}
+
+fn alive(pid: &str) -> bool {
+    signal("-0", pid)
+}
+
+fn key() -> String {
+    format!("k-{}", "x9".repeat(12))
+}
+
+impl Started {
+    async fn deploy(&self, choice: Choice) -> Result<(), String> {
+        let login = BTreeMap::from([("API_KEY".to_owned(), key())]);
+        let done = self.desktop.deploys.deploy(SLUG, &login, choice);
+        done.await.map(drop)
+    }
+
+    async fn log(&self) -> String {
+        self.desktop.get_logs(SLUG, 50).await.unwrap()
+    }
+}
+
+/// Everything that the user does with a service, on a computer without Docker.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn without_docker_a_service_runs_as_a_program() {
+    let home = Home::new();
+    home.docker.set_down(true);
+    let app = home.open();
+    let d = &app.desktop;
+    let state = app.get_app_state().await.unwrap();
+    let state = serde_json::to_value(state).unwrap();
+    assert_eq!(state["runtime"]["nativeAvailable"], json!(true), "{state}");
+    assert_eq!(state["runtime"]["nativeServices"], json!(["Program"]));
+
+    let step = d.deploys.admin_step(SLUG).await.unwrap();
+    assert!(!step.needed);
+    d.deploys.preflight(SLUG).await.unwrap();
+    app.deploy(Choice::default()).await.unwrap();
+    let first = home.pid();
+    assert!(alive(&first));
+    assert_eq!(home.status(), "running");
+    assert_eq!(*home.source.0.lock().unwrap(), 1);
+    let mut log = String::new();
+    for _ in 0..200 {
+        log = app.log().await;
+        if log.contains("up with") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(log.contains("up with"), "{log:?}");
+    assert!(!log.contains(&key()), "the login is in the log");
+    let rows = d.refresh_deployments().await.unwrap();
+    assert_eq!(rows.len(), 1);
+
+    d.stop_service(SLUG).await.unwrap();
+    assert!(!alive(&first));
+    assert_eq!(home.status(), "stopped");
+    d.native.look_after().await;
+    assert_eq!(home.status(), "stopped", "the user stopped it");
+
+    d.start_service(SLUG).await.unwrap();
+    let second = home.pid();
+    assert!(alive(&second) && home.status() == "running");
+    d.restart_service(SLUG).await.unwrap();
+    let third = home.pid();
+    assert!(!alive(&second) && alive(&third), "{second} {third}");
+
+    let plan = d.plan_service_removal(SLUG).await.unwrap();
+    assert!(plan.volumes.is_empty());
+    let asked = RemovalRequest::default();
+    d.remove_service_report(SLUG, &asked).await.unwrap();
+    assert!(!alive(&third));
+    assert_eq!(home.row(), None);
+    let left = std::fs::read_dir(home.path().join("native"));
+    let left = left.into_iter().flatten().flatten();
+    let left: Vec<_> = left.filter(|e| e.path().is_dir()).collect();
+    assert!(left.is_empty(), "{left:?}");
+    assert_eq!(app.events.errors(), [""; 0]);
+    assert!(home.docker_left_alone());
+    app.close().await;
+}
+
+/// The program lives on while no window is open. When it is gone, as after a restart of the
+/// computer, it starts again. One that the user stopped does not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_program_that_shall_run_starts_again() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static ROUNDS: AtomicUsize = AtomicUsize::new(0);
+    let mut home = Home::new();
+    home.round = Duration::from_millis(50);
+    home.each_round = |_, what| {
+        if what == "programs" {
+            ROUNDS.fetch_add(1, Ordering::SeqCst);
+        }
+    };
+    let rounds = async || {
+        let from = ROUNDS.load(Ordering::SeqCst);
+        // The third one begins after the second one is over.
+        until("three rounds", || ROUNDS.load(Ordering::SeqCst) >= from + 3).await;
+    };
+    home.docker.set_down(true);
+    let first = home.session(async |app| {
+        app.deploy(Choice::default()).await.unwrap();
+        home.pid()
+    });
+    assert!(alive(&first), "it ended with the window");
+    home.session(async |_| rounds().await);
+    assert_eq!(home.pid(), first, "it runs, so it is not started again");
+
+    end(&first).await;
+    let second = home.session(async |app| {
+        until("a new start", || {
+            home.status() == "running" && home.pid() != first
+        })
+        .await;
+        let second = home.pid();
+        assert!(alive(&second));
+        app.desktop.stop_service(SLUG).await.unwrap();
+        rounds().await;
+        second
+    });
+    home.session(async |_| rounds().await);
+    assert_eq!(home.status(), "stopped");
+    assert!(!alive(&second));
+}
+
+/// Nothing starts by itself while an upgrade of the folder is not finished, while somebody
+/// changes the service, or from this computer's own IP while only proxies may be used.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_program_does_not_start_at_a_bad_time() {
+    let home = Home::new();
+    home.docker.set_down(true);
+    let first = home.session(async |app| {
+        app.deploy(Choice::default()).await.unwrap();
+        home.pid()
+    });
+    end(&first).await;
+
+    home.only_proxies(true);
+    home.session(async |app| {
+        until("the look", || home.status() == "stopped").await;
+        app.desktop.native.look_after().await;
+    });
+    assert_eq!(home.status(), "stopped", "only proxies may be used");
+    home.only_proxies(false);
+
+    let held = ServiceLocks::new(home.path()).try_lock(SLUG).unwrap();
+    let note = home.path().join(TAKEOVER_RUN_DIR).join(FENCED_FROM_FILE);
+    home.session(async |app| {
+        let d = &app.desktop;
+        d.native.look_after().await;
+        assert_eq!(home.status(), "stopped", "somebody changes it");
+        std::fs::create_dir_all(note.parent().unwrap()).unwrap();
+        std::fs::write(&note, "").unwrap();
+        drop(held);
+        d.native.look_after().await;
+        assert_eq!(home.status(), "stopped", "the upgrade is not finished");
+        let told = app.events.errors();
+        assert!(told.iter().any(|e| e.contains("takeover")), "{told:?}");
+        // The user reads the same, and nothing starts.
+        let start = d.start_service(SLUG).await;
+        assert!(told.contains(&start.unwrap_err()));
+        let deploy = app.deploy(Choice::default()).await;
+        assert!(told.contains(&deploy.unwrap_err()));
+        assert_eq!(home.status(), "stopped");
+        std::fs::remove_file(&note).unwrap();
+        d.native.look_after().await;
+        assert_eq!(home.status(), "running", "nothing is in the way now");
+    });
+}
+
+/// A program that runs from this computer's own IP is stopped once only proxies may be used, and
+/// the user cannot start it either.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_program_stops_when_only_proxies_may_be_used() {
+    let mut home = Home::new();
+    home.round = Duration::from_millis(50);
+    home.docker.set_down(true);
+    let app = home.open();
+    app.deploy(Choice::default()).await.unwrap();
+    let first = home.pid();
+    let only = [("proxiedOnly".to_owned(), "true".to_owned())];
+    app.save_settings(&only.into()).await.unwrap();
+    until("the stop", || home.status() == "stopped").await;
+    assert!(!alive(&first));
+    app.desktop.start_service(SLUG).await.unwrap_err();
+    app.deploy(Choice::default()).await.unwrap_err();
+    assert_eq!(home.status(), "stopped");
+    app.close().await;
+}
+
+/// There are never two of one service on this computer: it stays where it is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_service_stays_where_it_runs() {
+    let home = Home::new();
+    home.docker.set_down(true);
+    let app = home.open();
+    app.deploy(Choice::default()).await.unwrap();
+    home.docker.set_down(false);
+    let first = home.pid();
+    app.deploy(Choice::default()).await.unwrap();
+    assert_ne!(home.pid(), first, "it was deployed again");
+    assert!(!alive(&first));
+    app.desktop.refresh_deployments().await.unwrap();
+    app.desktop.refresh_deployments().await.unwrap();
+    assert_eq!(home.status(), "running", "Docker does not have it");
+    let mine = Choice {
+        image: Some("example/mine:1".to_owned()),
+        ..Choice::default()
+    };
+    let name = [("name", "Program")];
+    let no = say("go.runtime.native.noContainer", &name);
+    assert_eq!(app.deploy(mine).await.unwrap_err(), no);
+    assert!(home.docker_left_alone());
+    app.close().await;
+
+    let home = Home::new();
+    home.docker.add(CONTAINER, SLUG, "running", json!({}));
+    let app = home.open();
+    app.in_order().await;
+    app.deploy(Choice::default()).await.unwrap();
+    assert_eq!(home.row().unwrap().0, "docker");
+    assert!(!home.docker_left_alone());
+    app.desktop.stop_service(SLUG).await.unwrap();
+    assert_eq!(home.docker.status(CONTAINER).unwrap(), "exited");
+    home.docker.set_down(true);
+    app.deploy(Choice::default()).await.unwrap_err();
+    assert_eq!(*home.source.0.lock().unwrap(), 0, "a second one");
+    app.close().await;
+}
+
+/// Who waits for another change of the service reads that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_change_that_waits_says_so() {
+    let home = Home::new();
+    home.docker.set_down(true);
+    let app = home.open();
+    app.deploy(Choice::default()).await.unwrap();
+    let waiting = say("go.runtime.lock.waiting", &[("name", "Program")]);
+    assert!(!app.events.said().contains(&waiting));
+    let held = ServiceLocks::new(home.path()).try_lock(SLUG).unwrap();
+    let desktop = app.desktop.clone();
+    let stop = tokio::spawn(async move { desktop.stop_service(SLUG).await });
+    until("the text", || app.events.said().contains(&waiting)).await;
+    assert_eq!(home.status(), "running");
+    drop(held);
+    stop.await.unwrap().unwrap();
+    assert_eq!(home.status(), "stopped");
+    app.close().await;
+}
+
+/// The rule of the firewall comes only with a yes of the user, is for this program only, and goes
+/// away with the service. After a no nothing runs, and the user reads why.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_rule_of_the_firewall_needs_a_yes() {
+    let mut home = Home::new();
+    let windows = Arc::new(FakeFirewallHost::default());
+    home.windows = Some(Arc::clone(&windows));
+    home.docker.set_down(true);
+    let app = home.open();
+    let d = &app.desktop;
+    let step = d.deploys.admin_step(SLUG).await.unwrap();
+    assert!(step.needed, "{step:?}");
+
+    app.deploy(Choice::default()).await.unwrap_err();
+    assert!(windows.scripts.lock().unwrap().is_empty(), "nobody agreed");
+    let agreed = || Choice {
+        approval: Some(step.clone()),
+        ..Choice::default()
+    };
+    *windows.elevate_error.lock().unwrap() = Some(ElevatedError {
+        exit_code: Some(EXIT_CANCELLED),
+        message: "no".to_owned(),
+    });
+    let why = app.deploy(agreed()).await.unwrap_err();
+    assert!(why.contains("you chose No"), "{why}");
+    assert!(app.events.errors().contains(&why), "nobody was told");
+    assert_eq!(windows.scripts.lock().unwrap().len(), 1, "it was not asked");
+    assert_eq!(home.row(), None);
+    assert!(d.native.names().unwrap().is_empty(), "it ran");
+
+    *windows.elevate_error.lock().unwrap() = None;
+    app.deploy(agreed()).await.unwrap();
+    assert_eq!(home.status(), "running");
+    let rules = windows.rules.lock().unwrap().clone();
+    assert_eq!(rules.len(), 1);
+    let rule = rules.values().next().unwrap();
+    assert!(
+        Path::new(&rule.program).starts_with(home.path()),
+        "{rule:?}"
+    );
+    d.restart_service(SLUG).await.unwrap();
+    let asked = RemovalRequest::default();
+    d.remove_service_report(SLUG, &asked).await.unwrap();
+    assert!(windows.rules.lock().unwrap().is_empty());
+    app.close().await;
+}

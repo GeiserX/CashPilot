@@ -523,7 +523,7 @@ fn call(command: &str, desk: &Desk, seen: &mut Seen) {
         "preflight_service" | "deploy_admin_step" => {
             for slug in ["honeygain", "no-such"] {
                 seen.add(at, block_on(desk.deploys.preflight(slug)));
-                seen.add(at, desk.deploys.admin_step(slug));
+                seen.add(at, block_on(desk.deploys.admin_step(slug)));
             }
         }
         // No Docker answers here. `desktop-start` has a Docker that repeats a login.
