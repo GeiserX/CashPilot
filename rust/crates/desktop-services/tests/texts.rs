@@ -277,7 +277,7 @@ fn line(verdict: &str, ip_type: &str, reasons: &[&str]) -> LineScore {
 /// nothing is said about it. It never blocks a deploy.
 #[test]
 fn the_line_of_this_computer_counts_in_the_language_of_the_user() {
-    set_current(LANGUAGE);
+    let _spoken = speak();
     let hosting = "ipq.reason.hostingList";
     let cases = [
         // The line, its words, its reasons, whether the kind of connection stays unchecked.
@@ -349,7 +349,7 @@ fn the_line_of_this_computer_counts_in_the_language_of_the_user() {
 /// Every other text of the check. The note of the catalog stays as the catalog has it.
 #[test]
 fn the_check_before_a_deploy_speaks_the_language_of_the_user() {
-    set_current(LANGUAGE);
+    let _spoken = speak();
     let own = |got: &str, key: &str, args: &[(&str, &str)]| {
         is(got, &format!("go.preflight.{key}"), args);
     };
