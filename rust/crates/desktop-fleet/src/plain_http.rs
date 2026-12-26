@@ -222,6 +222,8 @@ pub(crate) mod testing {
                 // The body here is short and comes with the head.
                 while !read.windows(4).any(|w| w == b"\r\n\r\n") {
                     match sock.read(&mut chunk).await {
+                        // TLS begins with this byte, and its client says no more until it is answered.
+                        Ok(n) if n > 0 && read.is_empty() && chunk[0] == 0x16 => break,
                         Ok(n) if n > 0 => read.extend_from_slice(&chunk[..n]),
                         _ => break,
                     }
