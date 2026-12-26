@@ -359,11 +359,12 @@ impl Native {
 
     /// A program has no data that the user could lose here, so there is nothing to ask about.
     pub(crate) fn plan_removal(&self, slug: &str) -> RemovalPlan {
-        let mut plan = RemovalPlan::default();
-        plan.slug = slug.to_owned();
-        plan.name = slug.to_owned();
-        plan.catalog_known = self.catalog.get(slug).is_some();
-        plan
+        RemovalPlan {
+            slug: slug.to_owned(),
+            name: slug.to_owned(),
+            catalog_known: self.catalog.get(slug).is_some(),
+            ..RemovalPlan::default()
+        }
     }
 
     /// The change of the firewall that a deploy of `service` needs a yes for.
