@@ -32,6 +32,7 @@ assert.deepEqual(found, []);
 // needs orWithout() or the error's text on the page (not_ready_dom_check.mjs).
 const DROPPED = {
   "src/app/language.ts GetLanguageState": "English is in the window; the picker shows the error",
+  "src/app/shell.ts StartNoteShown": "ready; the note is on the screen, and it comes again at the next start",
   "src/main.ts GetEarningsSummary": "the payout is saved; the next read of the state has the total",
   "src/main.ts SetupResume": "ready; without it the setup starts at its first step",
   "src/main.ts TakeSetupResume": "ready; without it the window opens on its usual page",

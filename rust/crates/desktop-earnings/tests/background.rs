@@ -193,7 +193,8 @@ async fn missed_intervals_are_one_collection() {
     h.earnings.stop_scheduler().await;
 }
 
-/// The next round comes an interval after the last one, not after the start.
+/// The next round comes an interval after the last one, not after the start, and each service
+/// keeps its own time.
 #[tokio::test(start_paused = true)]
 async fn a_resumed_scheduler_keeps_the_time_of_the_last_round() {
     let dir = TempDir::new().unwrap();
@@ -234,10 +235,91 @@ async fn a_resumed_scheduler_keeps_the_time_of_the_last_round() {
     );
     // Real work, such as a read of the database, can take longer than this clock says.
     step.wait_entered(2).await;
-    assert_eq!(h.collectors.calls().len(), 2);
-    tokio::time::sleep(interval).await;
+    let asked = || -> Vec<String> {
+        let calls = h.collectors.calls();
+        calls.into_iter().map(|(slug, _)| slug).collect()
+    };
+    assert_eq!(asked(), ["honeygain"], "the other one was asked later");
+    tokio::time::sleep(interval / 2 - 2 * A_MOMENT).await;
+    assert_eq!(asked(), ["honeygain"], "too early");
     step.wait_entered(3).await;
-    assert_eq!(step.entered(), 3, "the interval goes on");
+    assert_eq!(asked(), ["honeygain", "bytelixir"]);
+    tokio::time::sleep(interval).await;
+    step.wait_entered(5).await;
+    let twice = ["honeygain", "bytelixir", "honeygain", "bytelixir"];
+    assert_eq!(asked(), twice, "the interval goes on");
+    assert_eq!(step.entered(), 5);
+    h.earnings.stop_scheduler().await;
+}
+
+/// One service was asked 59 minutes ago and is due in a moment. The other one was never asked, so
+/// the start asks it, and the turn of the first one must not ask it again.
+#[tokio::test(start_paused = true)]
+async fn a_service_that_is_due_brings_no_other_one_forward() {
+    let dir = TempDir::new().unwrap();
+    let h = app(&dir);
+    let step = SlowStep::install(&h);
+    step.let_go.add_permits(100);
+    let interval = h.earnings.collect_interval();
+    for slug in ["honeygain", "bytelixir"] {
+        h.collectors.answer(slug, Ok(Collected::default()));
+        deploy_row(&h, slug);
+    }
+    let at = NOW_MS - i64::try_from((interval / 60 * 59).as_millis()).unwrap();
+    let at = cashpilot_desktop_earnings::payouts::rfc3339_nano(at);
+    let sql = "INSERT INTO earnings(platform, balance, currency, error, created_at) \
+               VALUES ('honeygain', 0, 'USD', '', ?1)";
+    let done = h.desktop.with_store(|s| s.connection().execute(sql, [at]));
+    done.unwrap().unwrap();
+    let asked = || -> Vec<String> {
+        let calls = h.collectors.calls();
+        calls.into_iter().map(|(slug, _)| slug).collect()
+    };
+    h.earnings.resume_scheduler();
+    step.wait_entered(1).await;
+    assert_eq!(asked(), ["bytelixir"]);
+    tokio::time::sleep(interval / 2).await;
+    assert_eq!(asked(), ["bytelixir", "honeygain"]);
+    // Now both are due once more, a minute apart.
+    tokio::time::sleep(interval).await;
+    assert_eq!(
+        asked(),
+        ["bytelixir", "honeygain", "bytelixir", "honeygain"]
+    );
+    assert_eq!(step.entered(), 4);
+    h.earnings.stop_scheduler().await;
+}
+
+/// The services of one round were asked seconds apart. They stay one round, and none is early.
+#[tokio::test(start_paused = true)]
+async fn services_of_one_round_stay_one_round_after_a_change() {
+    let dir = TempDir::new().unwrap();
+    let h = app(&dir);
+    let step = SlowStep::install(&h);
+    step.let_go.add_permits(100);
+    let interval = h.earnings.collect_interval();
+    for (slug, ago) in [
+        ("honeygain", interval / 2),
+        ("bytelixir", interval / 2 - HOUR / 60),
+    ] {
+        h.collectors.answer(slug, Ok(Collected::default()));
+        deploy_row(&h, slug);
+        let at = NOW_MS - i64::try_from(ago.as_millis()).unwrap();
+        let at = cashpilot_desktop_earnings::payouts::rfc3339_nano(at);
+        let sql = "INSERT INTO earnings(platform, balance, currency, error, created_at) \
+                   VALUES (?1, 0, 'USD', '', ?2)";
+        let row = [slug.to_owned(), at];
+        let done = h.desktop.with_store(|s| s.connection().execute(sql, row));
+        done.unwrap().unwrap();
+    }
+    h.earnings.resume_scheduler();
+    step.wait_entered(1).await;
+    tokio::time::sleep(interval / 2 + A_MOMENT).await;
+    assert_eq!(h.collectors.calls().len(), 0, "the second one is early");
+    tokio::time::sleep(HOUR / 60).await;
+    step.wait_entered(2).await;
+    assert_eq!(h.collectors.calls().len(), 2);
+    assert_eq!(step.entered(), 2);
     h.earnings.stop_scheduler().await;
 }
 

@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 /// Go `collectConcurrency`.
@@ -701,7 +702,7 @@ impl EarningsApp {
     /// E09: Go `collectAll` (`app.go:2238-2353`): one single-flight cycle over
     /// every supported service that is deployed or has saved settings.
     pub async fn collect_all(self: &Arc<Self>, cancel: CancellationToken) {
-        self.collect_all_but(BTreeSet::new(), cancel).await;
+        self.collect_round(Round::of_all(), cancel).await;
     }
 
     /// The services whose balance is read here, each once.
@@ -713,8 +714,8 @@ impl EarningsApp {
         slugs
     }
 
-    /// [`Self::collect_all`] without the services of `read`, whose balance is new enough.
-    async fn collect_all_but(self: &Arc<Self>, read: BTreeSet<String>, cancel: CancellationToken) {
+    /// [`Self::collect_all`] for the services of one round. The balance of the others is new enough.
+    async fn collect_round(self: &Arc<Self>, whom: Round, cancel: CancellationToken) {
         if self
             .sched
             .collecting
@@ -738,7 +739,7 @@ impl EarningsApp {
         let mut slugs = Vec::new();
         if self.joined().await == Ok(false) {
             slugs = self.collected_slugs();
-            slugs.retain(|slug| !read.contains(slug));
+            slugs.retain(|slug| whom.asks(slug));
         }
 
         let sem = Arc::new(tokio::sync::Semaphore::new(COLLECT_CONCURRENCY));
@@ -882,25 +883,17 @@ impl EarningsApp {
             if cancel.is_cancelled() {
                 return;
             }
-            let begun = tokio::time::Instant::now();
-            let (read, oldest) = if resumed {
-                this.read_within(interval)
+            let mut turns = if resumed {
+                this.turns_after(interval)
             } else {
-                Default::default()
+                Turns::all_now()
             };
-            this.one_round(read, cancel.clone()).await;
-            let next = if oldest.is_zero() {
-                tokio::time::Instant::now() + interval
-            } else {
-                begun + interval.saturating_sub(oldest)
-            };
-            let mut ticker = tokio::time::interval_at(next, interval);
-            // After a sleep of the computer one collection is due, not one per missed interval.
-            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
+                this.one_round(turns.begin(interval), cancel.clone()).await;
+                // After a sleep of the computer one collection is due, not one per missed interval.
                 tokio::select! {
                     _ = cancel.cancelled() => return,
-                    _ = ticker.tick() => this.one_round(BTreeSet::new(), cancel.clone()).await,
+                    _ = tokio::time::sleep_until(turns.next()) => {}
                 }
             }
         });
@@ -908,16 +901,16 @@ impl EarningsApp {
 
     /// A fault in it (a panic) does not end the loop, or no balance would be read any more and
     /// nobody would know.
-    async fn one_round(self: &Arc<Self>, read: BTreeSet<String>, cancel: CancellationToken) {
+    async fn one_round(self: &Arc<Self>, whom: Round, cancel: CancellationToken) {
         let this = Arc::clone(self);
-        let round = tokio::spawn(async move { this.collect_all_but(read, cancel).await });
+        let round = tokio::spawn(async move { this.collect_round(whom, cancel).await });
         self.tell_a_fault(round.await);
     }
 
-    /// The services that were asked less than `interval` ago, also those that answered with an
-    /// error, and how long ago the first of them was. A time that cannot be read, or that is
-    /// still to come, is not new. A service that is not read any more does not count.
-    fn read_within(&self, interval: Duration) -> (BTreeSet<String>, Duration) {
+    /// When each service is due that was asked less than `interval` ago, also one that answered
+    /// with an error. All others are due now. A time that cannot be read, or that is still to
+    /// come, is not new. A service that is not read any more does not count.
+    fn turns_after(&self, interval: Duration) -> Turns {
         let last = self
             .app
             .with_store(|s| store::last_asked(s.connection()))
@@ -926,18 +919,17 @@ impl EarningsApp {
         let collected = self.collected_slugs();
         last.retain(|(slug, _)| collected.contains(slug));
         let now = self.clock.now_ms();
-        let (mut read, mut oldest) = (BTreeSet::new(), Duration::ZERO);
+        let mut left = Vec::new();
         for (slug, at) in last {
             let at = chrono::DateTime::parse_from_rfc3339(&at).ok();
             let ago = at.and_then(|at| u64::try_from(now - at.timestamp_millis()).ok());
             let Some(ago) = ago.map(Duration::from_millis).filter(|a| *a < interval) else {
                 continue;
             };
-            // At least a moment, because none at all means that nothing was read.
-            oldest = oldest.max(ago).max(Duration::from_millis(1));
-            read.insert(slug);
+            left.push((interval - ago, slug));
         }
-        (read, oldest)
+        let all = left.len() == collected.len();
+        Turns::later(left, all, interval)
     }
 
     fn tell_a_fault(&self, done: Result<(), tokio::task::JoinError>) {
@@ -980,6 +972,84 @@ impl EarningsApp {
             return Vec::new();
         }
         crate::legacy_messages::reader_slugs()
+    }
+}
+
+/// When the loop asks which service. Another process can have asked some of them before, each at
+/// its own time, and none is asked again before its interval is over.
+struct Turns {
+    /// The services that were asked before this loop began.
+    own: BTreeMap<String, Instant>,
+    /// All others.
+    rest: Instant,
+}
+
+/// Whom one round asks.
+struct Round {
+    own: BTreeMap<String, bool>,
+    rest: bool,
+}
+
+impl Round {
+    fn of_all() -> Self {
+        Self {
+            own: BTreeMap::new(),
+            rest: true,
+        }
+    }
+
+    fn asks(&self, slug: &str) -> bool {
+        *self.own.get(slug).unwrap_or(&self.rest)
+    }
+}
+
+impl Turns {
+    fn all_now() -> Self {
+        Self {
+            own: BTreeMap::new(),
+            rest: Instant::now(),
+        }
+    }
+
+    /// `left`: how long each service still has to wait. `all`: no other one is collected now.
+    /// Services that are due within a tenth of the interval wait for the last of them, or the
+    /// services of one round would get a round each.
+    fn later(mut left: Vec<(Duration, String)>, all: bool, interval: Duration) -> Self {
+        let mut turns = Self::all_now();
+        let now = turns.rest;
+        left.sort();
+        let mut last = None;
+        for (wait, slug) in left.into_iter().rev() {
+            let with = last.filter(|last| *last - wait <= interval / 10);
+            let wait = *last.insert(with.unwrap_or(wait));
+            turns.own.insert(slug, now + wait);
+        }
+        // One that comes new needs no round of its own.
+        if all && let Some(first) = turns.own.values().min() {
+            turns.rest = *first;
+        }
+        turns
+    }
+
+    /// A round begins now. Whom it asks is due again an interval later.
+    fn begin(&mut self, interval: Duration) -> Round {
+        let now = Instant::now();
+        let is_due = |at: &mut Instant| {
+            let due = *at <= now;
+            if due {
+                *at = now + interval;
+            }
+            due
+        };
+        let own = self.own.iter_mut();
+        Round {
+            own: own.map(|(slug, at)| (slug.clone(), is_due(at))).collect(),
+            rest: is_due(&mut self.rest),
+        }
+    }
+
+    fn next(&self) -> Instant {
+        self.own.values().fold(self.rest, |a, b| a.min(*b))
     }
 }
 

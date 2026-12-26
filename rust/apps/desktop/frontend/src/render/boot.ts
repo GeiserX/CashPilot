@@ -109,8 +109,8 @@ export interface BootSteps {
 /**
  * Run load until it succeeds, then draw what it read. While it rejects with STILL_STARTING, show the
  * starting page and try again with a backoff. Any other error shows the failed
- * page and stops. After waitMs without an end the failed page shows once, also when a
- * read hangs. The boot goes on behind it, so a start that finishes later still reaches
+ * page and stops. After waitMs without an end, and without a word on what the start waits
+ * for, the failed page shows once, also when a read hangs. The boot goes on behind it, so a start that finishes later still reaches
  * the first screen.
  * Resolves true when the first screen is drawn, false when it stops.
  */
@@ -130,13 +130,16 @@ export async function bootWhenReady(steps: BootSteps): Promise<boolean> {
     prepare();
     steps.showFailed(error);
   };
-  const limit = () => steps.after(steps.waitMs ?? BOOT_WAIT_MS, () => {
-    if (ended || !current()) return;
-    // The page says what it waits for, and Rust gives up by itself.
-    if (waits) return limit();
-    drawn = true;
-    showFailed(new Error(STILL_STARTING));
-  });
+  let limits = 0;
+  const limit = () => {
+    const mine = ++limits;
+    steps.after(steps.waitMs ?? BOOT_WAIT_MS, () => {
+      if (ended || !current() || mine !== limits) return;
+      drawn = true;
+      waits = "";
+      showFailed(new Error(STILL_STARTING));
+    });
+  };
   limit();
   for (;;) {
     if (!current()) return false;
@@ -155,6 +158,9 @@ export async function bootWhenReady(steps: BootSteps): Promise<boolean> {
         showFailed(error);
         return false;
       }
+      // The page says what the start waits for, and Rust gives up by itself. So the limit
+      // begins with the last such answer, and what is read after the wait has one too.
+      if (waitsFor(error)) limit();
       if (!drawn || waitsFor(error) !== waits) {
         waits = waitsFor(error);
         prepare();

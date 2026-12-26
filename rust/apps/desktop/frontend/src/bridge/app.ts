@@ -128,6 +128,8 @@ function command<F extends Call>(rust: string, ...names: Names<Parameters<F>>): 
 
 // The start: whether the data of an earlier version is in place (render/boot.ts).
 export const TakeoverStatus = command<() => Promise<T.TakeoverStatus>>("takeover_status");
+// The note of the start is on the screen, so it need not come again.
+export const StartNoteShown = command<() => Promise<void>>("start_note_shown");
 export const GetAppState = command<() => Promise<T.AppState>>("get_app_state");
 export const GetSettingsState = command<() => Promise<T.SettingsState>>("get_settings_state");
 export const SaveSettings = command<(values: Record<string, string>) => Promise<T.SettingsState>>("save_settings", "values");

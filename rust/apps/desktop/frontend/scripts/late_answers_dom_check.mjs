@@ -2499,7 +2499,7 @@ const NO_LIMIT = `AllowServerCommandsThroughFirewall CollectService CollectServi
 // The page of these has no form with text.
 const NO_FORM = `CompleteOnboarding DeleteActivityData DeleteCustomService SetActivityEnabled:off SetActivityEnabled:on StartAsLead`;
 // These lock nothing. A copy, a file and a link change nothing that is stored.
-const NO_LOCK = `CopySecret DismissReleaseNotice ExportCompose OpenLink OpenMyServer SetLanguage WalletWordsWritten
+const NO_LOCK = `CopySecret DismissReleaseNotice ExportCompose OpenLink OpenMyServer SetLanguage StartNoteShown WalletWordsWritten
   CancelSetup OpenWindowsUpdate RestartNow RestartToFirmware RunSetupStep SignOutNow StartDockerDesktop
   SecureVMInstall SecureVMOpenScreen SecureVMPickISO SecureVMPlace SecureVMRemoveHostCopies SecureVMSetMedia SecureVMStart
   SecureVMStop SecureVMUndo SecureVMVerify`; // the setup guide and the Secure VM page have a state of their own

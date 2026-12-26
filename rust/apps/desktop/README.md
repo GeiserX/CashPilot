@@ -76,12 +76,13 @@ from text, no style in the markup and no address outside. The browser checks
 open the screens with the same policy.
 
 The commands in `permissions/local.toml`, the registered ones and the ones the
-screens call are the same list. Two of them speak for the shell itself:
+screens call are the same list. Three of them speak for the shell itself:
 
 | Command | Contract |
 | --- | --- |
 | `desktop_info` | Returns `name`, `version` and `setupAvailable`. An unstamped build returns an empty version. The optional compile-time tag is `CASHPILOT_BUILD_TAG`. |
 | `take_setup_resume` | Returns and clears the pending `--resume-setup` boolean. Listen for `setup:resume` before the first read and read again on each event. |
+| `start_note_shown` | The page calls it when the note of the start is on the screen. Until then each start gives the news of an update again. |
 
 A resume request opens the Runtime page. The setup of Docker is not available
 yet, so `setupAvailable` remains false.

@@ -23,9 +23,9 @@ function without(names) {
   return bundle.replace(list, () => shorter);
 }
 
-function scenario({ clicks = [], place = "[data-not-ready]", waitMs = 0, starts = [], setupAsked = false, late = false, hangs = null, fixed = {} }) {
+function scenario({ clicks = [], place = "[data-not-ready]", waitMs = 0, starts = [], setupAsked = false, late = false, hangs = null, fixed = {}, firstRun = false, noteFails = 0 }) {
   const state = {
-    config: { firstRunComplete: true, displayCurrency: "USD", mode: "lead", sessionConsent: {} },
+    config: { firstRunComplete: !firstRun, displayCurrency: "USD", mode: "lead", sessionConsent: {} },
     runtime: { available: true, kind: "docker", reason: "running", nativeAvailable: false, nativeServices: null, message: "" },
     services: [{ slug: "honeygain", name: "Honeygain", category: "bandwidth", status: "active", website: "https://honeygain.example", description: "", shortDescription: "",
       docker: { image: "example/honeygain:1", env: [], volumes: [], ports: [] }, requirements: {}, manualOnly: false }],
@@ -42,6 +42,12 @@ function scenario({ clicks = [], place = "[data-not-ready]", waitMs = 0, starts 
     ...Object.fromEntries(Object.entries(fixed).map(([name, value]) => [name, () => structuredClone(value)])),
   };
   const sent = [];
+  // Whether the note was on the screen, each time that the page said so.
+  const noted = [];
+  window.noteShown = () => {
+    noted.push(Boolean(document.querySelector(".start-note")?.textContent));
+    if (noted.length <= noteFails) throw Error("the disk is full");
+  };
   let asked = 0;
   window.answers = new Proxy({}, { get: (_, name) => async (...args) => {
     sent.push(name);
@@ -100,7 +106,7 @@ function scenario({ clicks = [], place = "[data-not-ready]", waitMs = 0, starts 
       retry: Boolean(q("[data-boot-retry]")),
       view: q(".topnav .active")?.dataset.view ?? null,
       toasts: document.querySelectorAll("#toast-stack > *").length,
-      asked, sent, seen,
+      asked, sent, seen, noted,
     };
   })().then((result) => { q("#result").textContent = JSON.stringify(result); }, (error) => { q("#result").textContent = JSON.stringify({ error: String(error) }); });
 }
@@ -267,4 +273,19 @@ const notes = {
 await checkPages("start DOM, the note", notes, async (_, [detail, wanted]) => {
   const { text, direction, error } = await run({ starts: [{ state: "done", reason: "ok", detail }], clicks: [dashboard], place: ".start-note" });
   assert.deepEqual({ text, direction, error }, { text: detail, direction: wanted, error: undefined });
+});
+
+// Rust gives the news of an update again until the page says that it showed them.
+const news = [{ state: "done", reason: "ok", detail: "news of the update" }];
+const [catalog, activity] = ["catalog", "activity"].map((view) => `.topnav [data-view="${view}"]`);
+const shown = {
+  "once, however often it is drawn": [{ starts: news, clicks: [catalog, activity, dashboard], place: ".start-note" }, [true]],
+  "again after an error": [{ starts: news, clicks: [catalog, activity], place: ".start-note", noteFails: 1 }, [true, true]],
+  "not without a note": [{ starts: [{ ...news[0], detail: "" }], clicks: [catalog], place: ".topnav" }, []],
+  "not while the start runs": [{ starts: [{ ...news[0], state: "pending" }], place: '[data-boot="starting"]' }, []],
+  "not in the first run, which has no place for it": [{ starts: news, firstRun: true, place: "main:not([data-boot])" }, []],
+};
+await checkPages("start DOM, the note was shown", shown, async (_, [options, wanted]) => {
+  const { noted, toasts, error } = await run(options);
+  assert.deepEqual({ noted, toasts, error }, { noted: wanted, toasts: 0, error: undefined });
 });
