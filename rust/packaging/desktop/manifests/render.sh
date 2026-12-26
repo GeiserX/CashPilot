@@ -3,8 +3,7 @@
 #
 #   packaging/desktop/manifests/render.sh vX.Y.Z [OUT]
 #
-# Only the Homebrew cask: a release has no Windows files yet, and nothing goes to the
-# AUR or to winget. Downloads the two macOS files, checks each against the release's
+# Only the Homebrew cask: nothing goes to the AUR or to winget. Downloads the two macOS files, checks each against the release's
 # CashPilot-Desktop-SHA256SUMS and that the application is inside, then writes the
 # filled cask to OUT (default: a new folder under /tmp). The templates next to this
 # script are never rewritten, so a placeholder or an all-zero checksum cannot end up

@@ -167,8 +167,17 @@ fn only_the_published_systems_have_an_archive() {
             Some("CashPilot-Desktop-linux-arm64.tar.gz"),
         ),
         ("linux", "x86_64", Some(ARCHIVE)),
-        ("windows", "x86_64", None),
-        ("windows", "aarch64", None),
+        (
+            "windows",
+            "x86_64",
+            Some("CashPilot-Desktop-windows-amd64-setup.exe"),
+        ),
+        (
+            "windows",
+            "aarch64",
+            Some("CashPilot-Desktop-windows-arm64-setup.exe"),
+        ),
+        ("windows", "x86", None),
         ("linux", "riscv64", None),
         ("linux", "arm", None),
         ("freebsd", "x86_64", None),
@@ -189,6 +198,10 @@ async fn this_build_asks_for_its_own_archive_or_not_at_all() {
         Some("CashPilot-Desktop-linux-arm64.tar.gz")
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         Some("CashPilot-Desktop-linux-amd64.tar.gz")
+    } else if cfg!(all(target_os = "windows", target_arch = "aarch64")) {
+        Some("CashPilot-Desktop-windows-arm64-setup.exe")
+    } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+        Some("CashPilot-Desktop-windows-amd64-setup.exe")
     } else {
         None
     };
@@ -601,7 +614,7 @@ async fn a_stored_release_shows_only_in_a_build_that_uses_its_archive() {
     stub.set(Ok(Some(release)));
     checker.run(&stub, go_now(), &noop).await;
     let (mut cfg, _) = load_config(dir.path()).unwrap();
-    // This build: a note where a release has a download for it, none on Windows.
+    // This build: a note where a release has a download for it.
     assert_eq!(
         release::release_notice_at(dir.path(), "4.0.0").is_some(),
         release::own_archive().is_some()
@@ -621,7 +634,7 @@ async fn a_stored_release_shows_only_in_a_build_that_uses_its_archive() {
     assert_eq!(shown(&cfg, Some(ARCHIVE)), Some("4.0.1".into()));
     let other = Some("CashPilot-Desktop-darwin-arm64.zip");
     assert_eq!(shown(&cfg, other), None, "from another computer");
-    assert_eq!(shown(&cfg, None), None, "Windows or an unknown system");
+    assert_eq!(shown(&cfg, None), None, "an unknown system");
     // Stored by a check that did not look at the files.
     stored(&mut cfg, serde_json::json!({}));
     assert_eq!(shown(&cfg, Some(ARCHIVE)), None, "an older check");

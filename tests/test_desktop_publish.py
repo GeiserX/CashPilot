@@ -35,9 +35,16 @@ ARCHIVES = [
     "CashPilot-Desktop-darwin-arm64.zip",
     "CashPilot-Desktop-linux-amd64.tar.gz",
     "CashPilot-Desktop-linux-arm64.tar.gz",
+    "CashPilot-Desktop-windows-amd64-setup.exe",
+    "CashPilot-Desktop-windows-amd64.exe",
+    "CashPilot-Desktop-windows-arm64-setup.exe",
+    "CashPilot-Desktop-windows-arm64.exe",
 ]
 DESKTOP = [*ARCHIVES, PROVENANCE, SUMS]
-WINDOWS = [f"CashPilot-Desktop-windows-{x}.exe" for x in ("amd64", "amd64-setup", "arm64", "arm64-setup")]
+# This many files are public right before the checksums go up.
+FULL = len(DESKTOP) - 1
+WINDOWS = ARCHIVES[4:]
+UNKNOWN = ["CashPilot-Desktop-windows-386.exe", "CashPilot-Desktop-windows-amd64.msi", "x.zip"]
 SERVER = ["SHA256SUMS", "attestation.sigstore.json", "docker-compose.worker.yml", "docker-compose.yml"]
 MANIFESTS = "rust/packaging/desktop/manifests"
 PINNED = ["docker-compose.yml", "docker-compose.worker.yml", "scripts/cashpilot-vm"]
@@ -100,7 +107,7 @@ def template(tmp_path_factory):
     git("checkout", "-q", "main")
 
     (base / "signed").mkdir()
-    for name in [*ARCHIVES, *WINDOWS]:
+    for name in ARCHIVES:
         (base / "signed" / name).write_text(f"bytes of {name}")
         if name.endswith(".zip"):
             with zipfile.ZipFile(base / "signed" / name, "w") as archive:
@@ -314,7 +321,7 @@ def _each(tmp: Path, template, cases, check):
         list(pool.map(one, enumerate(cases)))
 
 
-def test_publishing_adds_six_files_and_a_second_run_changes_nothing(release):
+def test_publishing_adds_ten_files_and_a_second_run_changes_nothing(release):
     assert release.job("target")
     assert (release.tmp / "cargo").read_text() == "test --locked -p cashpilot-desktop --test release_gate\n"
     assert release.outputs == {
@@ -329,7 +336,7 @@ def test_publishing_adds_six_files_and_a_second_run_changes_nothing(release):
     after = release.published()
     assert {name: after[name] for name in SERVER} == release.server
     assert {name: after[name] for name in DESKTOP} == {n: (release.files / n).read_bytes() for n in DESKTOP}
-    assert not [name for name in after if "windows" in name.lower()]
+    assert len(DESKTOP) == 10 and len(after) == 14 and set(WINDOWS) < after.keys()
     listed = [line.split("  ") for line in after[SUMS].decode().splitlines()]
     assert listed == [[_sha(after[name]), name] for name in ARCHIVES]
     assert [re.search(r"name=(\S+)", call)[1] for call in release.writes()] == DESKTOP
@@ -346,17 +353,20 @@ def test_the_app_looks_for_the_files_that_the_run_uploads(release):
     assert release.job("publish")
     uploaded = [re.search(r"name=(\S+)", call)[1] for call in release.writes()]
     assert uploaded[-1] == checksums
-    assert sorted(uploaded) == sorted([*archives, PROVENANCE, checksums])
+    # The app names one file for each system. Windows has a portable program too.
+    portable = [name.replace("-setup", "") for name in archives if "-setup" in name]
+    assert len(portable) == 2
+    assert sorted(uploaded) == sorted([*archives, *portable, PROVENANCE, checksums])
 
 
-def test_a_run_that_breaks_at_any_write_can_be_started_again(tmp_path, template):
+@pytest.mark.parametrize("how", ["before", "half", "after", "kill"])
+def test_a_run_that_breaks_at_any_write_can_be_started_again(tmp_path, template, how):
     first = Release(tmp_path, template)
     assert first.job("publish")
     calls = [number for number, call in enumerate(first.state["calls"], 1) if " -X " in call]
     assert len(calls) == len(DESKTOP)
 
-    def check(release, case):
-        number, how = case
+    def check(release, number):
         assert not release.job("publish", FAULT=f"{number} {how}")
         assert len(release.writes()) == calls.index(number) + 1
         release.check(complete=number == calls[-1] and how != "before" and how != "half")
@@ -372,11 +382,12 @@ def test_a_run_that_breaks_at_any_write_can_be_started_again(tmp_path, template)
         assert kept.items() <= {a["name"]: a["id"] for a in release.state["assets"]}.items()
 
     (tmp_path / "cases").mkdir()
-    _each(tmp_path / "cases", template, [(n, how) for n in calls for how in ("before", "half", "after", "kill")], check)
+    _each(tmp_path / "cases", template, calls, check)
 
 
+@pytest.mark.parametrize("quarter", range(4))
 @pytest.mark.parametrize("job", ["target", "publish"])
-def test_every_failed_read_stops_the_run(tmp_path, template, job):
+def test_every_failed_read_stops_the_run(tmp_path, template, job, quarter):
     first = Release(tmp_path, template)
     assert first.job(job)
     calls = first.state["calls"]
@@ -389,7 +400,8 @@ def test_every_failed_read_stops_the_run(tmp_path, template, job):
         assert release.cask is None
 
     (tmp_path / "cases").mkdir()
-    _each(tmp_path / "cases", template, reads, check)
+    assert len(reads) > 4
+    _each(tmp_path / "cases", template, reads[quarter::4], check)
 
 
 @pytest.mark.parametrize("name", DESKTOP)
@@ -450,7 +462,7 @@ def test_the_checksums_never_stand_for_files_that_are_not_there(release):
     release.put(SUMS, (release.files / SUMS).read_bytes())
     before = release.state["assets"]
     assert not release.job("publish") and "not every file that it lists" in release.output
-    for name in DESKTOP[1:5]:
+    for name in DESKTOP[1:FULL]:
         release.put(name, (release.files / name).read_bytes())
     before = release.state["assets"]
     assert not release.job("publish") and "not every file that it lists" in release.output
@@ -480,7 +492,7 @@ def test_all_public_files_come_from_one_run(tmp_path, template):
         assert not release.job("publish", run="78") and f"has another {ARCHIVES[0]}" in release.output
         assert release.writes() == [] and release.state["assets"] == before
 
-    _each(tmp_path, template, [1, 3, 5], check)
+    _each(tmp_path, template, [1, 5, FULL], check)
 
 
 @pytest.mark.parametrize("digest", [True, False])
@@ -489,9 +501,9 @@ def test_a_change_while_the_release_is_looked_up_never_gets_the_checksums(tmp_pa
 
     def check(release, case):
         name, call = case
-        assert not release.job("publish", MEANWHILE=f"5|{call}|replace {name}", **env)
+        assert not release.job("publish", MEANWHILE=f"{FULL}|{call}|replace {name}", **env)
         assert "changed during this run" in release.output
-        assert len(release.writes()) == 5 and SUMS not in release.published()
+        assert len(release.writes()) == FULL and SUMS not in release.published()
 
     calls = [r"releases/10$", r"releases\?per_page"]
     _each(tmp_path, template, [(name, call) for name in (ARCHIVES[0], PROVENANCE) for call in calls], check)
@@ -500,12 +512,12 @@ def test_a_change_while_the_release_is_looked_up_never_gets_the_checksums(tmp_pa
 def test_a_file_that_changes_while_the_bytes_are_compared_stops_the_checksums(release):
     """Without digests the last comparison reads each file, and that takes time."""
     second = release.state["next"] + 2
-    assert not release.job("publish", NO_DIGEST="1", MEANWHILE=f"5|assets/{second} |replace {ARCHIVES[0]}")
+    assert not release.job("publish", NO_DIGEST="1", MEANWHILE=f"{FULL}|assets/{second} |replace {ARCHIVES[0]}")
     assert f"the files of {TAG} changed during this run" in release.output
-    assert len(release.writes()) == 5 and SUMS not in release.published()
+    assert len(release.writes()) == FULL and SUMS not in release.published()
 
 
-@pytest.mark.parametrize("writes", [1, 3, 4])
+@pytest.mark.parametrize("writes", [1, 4, FULL - 1])
 def test_nothing_is_added_under_checksums_that_came_too_early(release, writes):
     assert not release.job("publish", MEANWHILE=f"{writes}|releases/10$|good {SUMS}")
     assert "not every file that it lists" in release.output
@@ -514,26 +526,26 @@ def test_nothing_is_added_under_checksums_that_came_too_early(release, writes):
 
 def test_a_change_in_the_last_moment_is_found_after_the_upload(release):
     """GitHub cannot read and write in one step, so this one is only found."""
-    assert not release.job("publish", CHANGE=f"6 replace {ARCHIVES[0]}")
+    assert not release.job("publish", CHANGE=f"{FULL + 1} replace {ARCHIVES[0]}")
     assert f"{ARCHIVES[0]} of {TAG} changed during this run" in release.output and release.cask is None
 
 
 @pytest.mark.parametrize("what", ["again", "under"])
 def test_a_file_counts_only_with_its_own_id_and_digest(release, what):
-    assert not release.job("publish", CHANGE=f"5 {what} {ARCHIVES[1]}")
+    assert not release.job("publish", CHANGE=f"{FULL} {what} {ARCHIVES[1]}")
     assert f"{ARCHIVES[1]} of {TAG} changed during this run" in release.output
-    assert len(release.writes()) == 5 and SUMS not in release.published()
+    assert len(release.writes()) == FULL and SUMS not in release.published()
 
 
 @pytest.mark.parametrize("digest", [True, False])
 def test_the_set_is_compared_again_right_before_the_checksums(tmp_path, template, digest):
     def check(release, name):
         env = {} if digest else {"NO_DIGEST": "1"}
-        assert not release.job("publish", CHANGE=f"5 replace {name}", **env)
+        assert not release.job("publish", CHANGE=f"{FULL} replace {name}", **env)
         assert f"{name} of {TAG} changed during this run" in release.output
-        assert len(release.writes()) == 5 and SUMS not in release.published()
+        assert len(release.writes()) == FULL and SUMS not in release.published()
 
-    # The fifth write was the provenance itself.
+    # The last write before was the provenance itself.
     _each(tmp_path, template, ARCHIVES, check)
 
 
@@ -549,7 +561,7 @@ CHANGES = {
     "untag": "cannot read the tag",
     "newer": "is not the newest release",
     "add x.zip": "do not belong there: x.zip",
-    f"add {WINDOWS[0]}": f"do not belong there: {WINDOWS[0]}",
+    f"add {UNKNOWN[0]}": f"do not belong there: {UNKNOWN[0]}",
     "replace SHA256SUMS": "server's files of v99.1.0 changed",
     "remove SHA256SUMS": "no complete SHA256SUMS",
 }
@@ -565,7 +577,7 @@ def test_a_change_during_the_run_stops_the_next_write(tmp_path, template, what):
         assert not ok and CHANGES[what] in release.output
         assert len(release.writes()) == writes
 
-    _each(tmp_path, template, [1, 5, 6], check)
+    _each(tmp_path, template, [1, FULL, FULL + 1], check)
 
 
 @pytest.mark.parametrize("what", CHANGES)
@@ -590,12 +602,12 @@ def test_a_change_after_the_approval_stops_before_any_write(release, what):
 
 
 def test_a_desktop_file_that_goes_away_stops_the_checksums(release):
-    assert not release.job("publish", CHANGE=f"5 remove {ARCHIVES[0]}")
+    assert not release.job("publish", CHANGE=f"{FULL} remove {ARCHIVES[0]}")
     assert f"{ARCHIVES[0]} of {TAG} changed" in release.output and SUMS not in release.published()
 
 
-@pytest.mark.parametrize("name", [*WINDOWS, "x.zip"])
-def test_a_windows_or_unknown_file_is_never_published(release, name):
+@pytest.mark.parametrize("name", UNKNOWN)
+def test_an_unknown_file_is_never_published(release, name):
     (release.files / name).write_text("x")
     assert not release.job("publish") and "a release gets exactly" in release.output
     assert release.published() == release.server
@@ -619,8 +631,28 @@ def test_files_that_do_not_belong_together_are_never_published(tmp_path, templat
         assert release.published() == release.server and release.writes() == []
 
     cases = [(name, how) for name in DESKTOP for how in ("missing", "empty")]
-    cases += [(ARCHIVES[0], "changed"), (SUMS, "changed"), (ARCHIVES[3], "of nobody")]
+    cases += [(name, "changed") for name in (ARCHIVES[0], *WINDOWS, SUMS)]
+    cases += [(name, "of nobody") for name in (ARCHIVES[3], *WINDOWS)]
     _each(tmp_path, template, cases, change)
+
+
+@pytest.mark.parametrize("name", WINDOWS)
+def test_a_windows_file_that_the_checksums_or_the_provenance_leave_out_stops_the_run(release, name):
+    """Nothing signs these files, so only the checksums and the provenance speak for them."""
+    sums, bundle = (release.files / SUMS).read_text(), (release.files / PROVENANCE).read_text()
+    others = [x for x in ARCHIVES if x != name]
+    (release.files / SUMS).write_text("".join(line for line in sums.splitlines(True) if line.split()[1] != name))
+    built = release.commits["below the tag"]
+    text = _bundle(release.files, [*ARCHIVES, SUMS], "desktop-release.yml", built)
+    (release.files / PROVENANCE).write_text(text)
+    assert not release.job("publish") and f"{SUMS} does not match the files" in release.output
+    (release.files / SUMS).write_text(sums)
+    text = _bundle(release.files, [*others, SUMS], "desktop-release.yml", built)
+    (release.files / PROVENANCE).write_text(text)
+    assert not release.job("publish") and f"{name} has no provenance of the run" in release.output
+    assert release.writes() == [] and release.published() == release.server
+    (release.files / PROVENANCE).write_text(bundle)
+    assert release.job("publish")
 
 
 @pytest.mark.parametrize("rule", ["--signer-workflow", "--source-digest", "--source-ref"])
@@ -846,7 +878,7 @@ def test_no_build_reads_the_texts_that_may_differ():
     assert (found.returncode, found.stdout) == (1, "")
 
 
-@pytest.mark.parametrize("name", [None, *DESKTOP, WINDOWS[0]])
+@pytest.mark.parametrize("name", [None, *DESKTOP, UNKNOWN[0]])
 def test_a_release_with_a_desktop_file_gets_no_second_build(release, name):
     release.change(artifacts=[])
     if name:
@@ -1014,7 +1046,7 @@ def test_the_files_are_kept_for_30_days_under_the_name_that_publishing_reads():
 def _apps(folder: Path):
     """The eight files with the names inside that the package manifests rely on."""
     folder.mkdir()
-    for name in [*ARCHIVES, *WINDOWS]:
+    for name in ARCHIVES:
         if name.endswith(".zip"):
             with zipfile.ZipFile(folder / name, "w") as archive:
                 archive.writestr("cashpilot-desktop.app/", name)
@@ -1025,13 +1057,13 @@ def _apps(folder: Path):
         else:
             (folder / name).write_text(name)
     (folder / "icon.png").write_text("icon")
-    lines = [f"{_sha((folder / name).read_bytes())}  {name}\n" for name in [*ARCHIVES, *WINDOWS]]
+    lines = [f"{_sha((folder / name).read_bytes())}  {name}\n" for name in ARCHIVES]
     (folder / SUMS).write_text("".join(lines))
 
 
 def test_the_cask_can_be_made_from_a_folder_with_the_public_files(tmp_path):
     _apps(tmp_path / "assets")
-    for name in (*WINDOWS, *ARCHIVES[2:], "icon.png"):
+    for name in (*ARCHIVES[2:], "icon.png"):
         (tmp_path / "assets" / name).unlink()
     script = ROOT / "rust/packaging/desktop/manifests/render.sh"
     env = {**os.environ, "DESKTOP_RENDER_ASSETS": "", "DESKTOP_RENDER_CHECKED": str(tmp_path / "assets")}

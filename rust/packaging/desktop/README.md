@@ -84,14 +84,16 @@ made the files. It builds and signs nothing. First it requires that the release 
 public and the newest one, that the server's files on it are intact, that the tag is still
 the commit which the server's release made, that the run was built from the files of the
 tag, and that the `release_gate` test is green. Then
-[desktop-publish.sh](../../../.github/scripts/desktop-publish.sh) adds six files:
+[desktop-publish.sh](../../../.github/scripts/desktop-publish.sh) adds ten files:
 
 | File | What it is |
 | --- | --- |
 | `CashPilot-Desktop-darwin-{amd64,arm64}.zip` | The signed macOS applications |
 | `CashPilot-Desktop-linux-{amd64,arm64}.tar.gz` | The Linux programs |
-| `CashPilot-Desktop-provenance.intoto.jsonl` | The build provenance of the four files and their checksums |
-| `CashPilot-Desktop-SHA256SUMS` | The checksums of the four files. It goes up last: a release that has it is complete. |
+| `CashPilot-Desktop-windows-{amd64,arm64}-setup.exe` | The Windows setup for one user, not signed |
+| `CashPilot-Desktop-windows-{amd64,arm64}.exe` | The portable Windows program, not signed |
+| `CashPilot-Desktop-provenance.intoto.jsonl` | The build provenance of the eight files and their checksums |
+| `CashPilot-Desktop-SHA256SUMS` | The checksums of the eight files. It goes up last: a release that has it is complete. |
 
 The `SHA256SUMS` of the server and its other files are never changed. The script only
 adds: it skips a file that is there with the same bytes, and stops at one with other
@@ -115,14 +117,38 @@ deletes nothing: it stops and prints the entry and what to do, step by step. Onl
 with size 0 and state `starter` may be removed, and only after you have looked again and it
 still has the same ID, name, size and state.
 
-At the end the workflow downloads all ten files and checks them. From these checked files it
-makes the Homebrew cask, as the artifact `desktop-homebrew-cask`.
-
-No Windows file is published. The unsigned ones stay artifacts of the build for one day.
+At the end the workflow downloads all 14 files of the release, ten of Desktop and four of the
+server, and checks them. From these checked files it makes the Homebrew cask, as the artifact
+`desktop-homebrew-cask`.
 
 The Apple secrets are in the `desktop-release` environment, which admits only
 `main`. Do not copy them to the repository's secrets, where a workflow of any
-branch could read them. The Windows files are not signed.
+branch could read them.
+
+### The Windows files are not signed
+
+They have no publisher signature, as in version 2.3.0. This is what a user sees:
+
+- A browser can warn about the download, because few people have downloaded the file yet.
+- At the first start, Windows shows "Windows protected your PC". "More info" and then
+  "Run anyway" starts the program. Each new version begins again without a reputation, so
+  the warning comes back.
+- Where Smart App Control is on, Windows 11 can block the file, and there is no button to
+  continue. The rules of a company can block it in the same way. This version has no way around that.
+
+So a user has to check the file before the first start. The checksum shows that the download
+is the file on the release page. In PowerShell:
+
+```powershell
+(Get-FileHash .\CashPilot-Desktop-windows-amd64-setup.exe -Algorithm SHA256).Hash
+```
+
+The result must be the value for this file in `CashPilot-Desktop-SHA256SUMS`. Capital and small
+letters do not matter. The provenance shows that this repository built it. With the GitHub CLI:
+
+```powershell
+gh attestation verify .\CashPilot-Desktop-windows-amd64-setup.exe -R GeiserX/CashPilot
+```
 
 ## Package manifests
 
