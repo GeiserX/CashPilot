@@ -102,6 +102,10 @@ struct FakeDocker {
     older_socket_proxy: bool,
     /// The tunnels asked for their exit, in order.
     probed: Vec<String>,
+    /// How reading `/run/tripped` fails, instead of the policy's answer.
+    trip_read_error: Option<(StatusCode, &'static str)>,
+    /// Runs while `/run/tripped` of a tunnel is read.
+    on_trip_read: HashMap<String, ProbeHook>,
     /// Runs while a tunnel is asked for its exit.
     on_probe: HashMap<String, ProbeHook>,
     /// Stopped containers, in order.
@@ -736,6 +740,15 @@ async fn spawn_fake_docker(
                                 .join(" ")
                         })
                         .unwrap_or_default();
+                    if cmd == "test -e /run/tripped" {
+                        if let Some(hook) = g.on_trip_read.remove(&cid) {
+                            hook(&mut g);
+                        }
+                        if let Some((status, message)) = g.trip_read_error {
+                            return (status, axum::Json(json!({"message": message})))
+                                .into_response();
+                        }
+                    }
                     // As behind the shipped socket proxy: only the policy's commands run.
                     if !policy_allows(&body["Cmd"])
                         || (g.older_socket_proxy && cmd != "cat /run/ready")
@@ -2569,7 +2582,7 @@ async fn watchdog_detects_tripped_gate_killed_tunnel_and_run_tripped_file() {
         .unwrap();
     assert_eq!(
         watchdog::trip_file(&state, Some(&c_file)).await,
-        Some(true),
+        watchdog::TripFile::Tripped,
         "/run/tripped inside running tunnel must be detected by trip_file"
     );
     srv.abort();
@@ -3634,8 +3647,8 @@ async fn trip_file_returns_none_when_exec_fails_and_source_tripped_fails_closed_
     let tun = sidecar::get_container(&state, &tid).await.unwrap().unwrap();
     assert_eq!(
         watchdog::trip_file(&state, Some(&tun)).await,
-        None,
-        "failed /run/tripped exec must return None, never Some(false)"
+        watchdog::TripFile::Unread,
+        "failed /run/tripped exec must be Unread, never Clean"
     );
 
     fake.lock()
@@ -8634,8 +8647,9 @@ async fn the_socket_proxy_policy_allows_every_command_the_worker_runs_in_a_tunne
         sidecar::read_exit(&h.state, &tunnel, false).await.is_some(),
         "cat /run/ready"
     );
-    assert!(
-        watchdog::trip_file(&h.state, Some(&tunnel)).await.is_some(),
+    assert_eq!(
+        watchdog::trip_file(&h.state, Some(&tunnel)).await,
+        watchdog::TripFile::Clean,
         "test -e /run/tripped"
     );
     h.own(Some("8.8.4.4"));
@@ -8664,6 +8678,206 @@ async fn an_older_socket_proxy_that_refuses_the_probe_stops_nothing() {
     h.fake.lock().unwrap().older_socket_proxy = false;
     h.round().await;
     h.assert_tripped(&t);
+}
+
+impl OwnAddress {
+    /// As a worker before 4.0 made it: Docker restarts the tunnel, so a heartbeat replaces it.
+    fn made_by_an_older_worker(&self, t: &Tunnel) {
+        let mut g = self.fake.lock().unwrap();
+        let tunnel = g.containers.get_mut(&t.id).unwrap();
+        tunnel.host_config["RestartPolicy"]["Name"] = json!("unless-stopped");
+        tunnel.ready_json = Some(r#"{"ip":"9.9.9.9","country":"US"}"#.into());
+        for id in &t.copies {
+            let name = &g.containers[id].name;
+            markers::record_container(&self.state.proxied, &self.state.data_dir, name, Some(id));
+        }
+    }
+
+    /// Heartbeats until tunnel `t` is replaced and its copies have settled. Returns the rows.
+    async fn replaced(&self, t: &Tunnel) -> Vec<Value> {
+        let name = shared_tunnel_name(t.pid, None);
+        let settled = || {
+            let g = self.fake.lock().unwrap();
+            let left = |c: &&FakeContainer| c.name.ends_with(MOVING_SUFFIX) || c.id == t.id;
+            g.by_name[&name] != t.id && !g.containers.values().any(|c| left(&c))
+        };
+        for beat in 0..40 {
+            // Two more beats after the change, so that a late hold or start shows.
+            if beat > 2 && settled() {
+                break;
+            }
+            let state = &self.state;
+            heartbeat::build_heartbeat_payload_arc(state, vec![], true, true, None, None).await;
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+            state.drain_background_rounds(deadline).await;
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let failed: Vec<String> = {
+            let failed = self.state.proxied.replace_failed.lock().unwrap();
+            failed.values().map(|f| f.reason.clone()).collect()
+        };
+        assert_ne!(self.fake.lock().unwrap().by_name[&name], t.id, "{failed:?}");
+        let (rows, _) = status::status_with_inventory(&self.state, false)
+            .await
+            .unwrap();
+        rows
+    }
+
+    /// Whether copy `slug` runs in the current tunnel of proxy `pid`.
+    fn runs_in_current_tunnel(&self, slug: &str, pid: i64) -> bool {
+        let g = self.fake.lock().unwrap();
+        let copy = &g.containers[&g.by_name[&earner_name(slug, pid)]];
+        let tunnel = &g.by_name[&shared_tunnel_name(pid, None)];
+        copy.status == "running"
+            && g.containers[tunnel].status == "running"
+            && copy.host_config["NetworkMode"] == json!(format!("container:{tunnel}"))
+    }
+}
+
+#[tokio::test]
+async fn an_older_socket_proxy_does_not_make_a_replaced_tunnel_look_tripped() {
+    for older_socket_proxy in [false, true] {
+        let h = OwnAddress::new().await;
+        let slugs = ["honeygain", "earnapp"];
+        let t = h.tunnel(7, "9.9.9.9", Some("1.1.1.1"), None, "socks5", &slugs);
+        h.made_by_an_older_worker(&t);
+        h.fake.lock().unwrap().older_socket_proxy = older_socket_proxy;
+        let rows = h.replaced(&t).await;
+        assert!(h.held().is_empty());
+        for slug in slugs {
+            assert!(h.runs_in_current_tunnel(slug, 7), "{slug}");
+        }
+        assert_eq!(rows.len(), 2);
+        assert!(
+            rows.iter()
+                .all(|r| r["tripped"] == false && r["held"] == false)
+        );
+        // Each refused tunnel is logged once.
+        let logged = h.state.proxied.trip_reads_refused.lock().unwrap().len();
+        assert_eq!(logged > 0, older_socket_proxy);
+        let running = {
+            let g = h.fake.lock().unwrap();
+            g.containers[&g.by_name[&shared_tunnel_name(7, None)]]
+                .id
+                .clone()
+        };
+        let tunnel = h.state.docker.inspect_container(&running).await.unwrap();
+        for _ in 0..2 {
+            let read = watchdog::trip_file(&h.state, Some(&tunnel)).await;
+            assert_eq!(read == watchdog::TripFile::Refused, older_socket_proxy);
+        }
+        let logged = h.state.proxied.trip_reads_refused.lock().unwrap();
+        assert_eq!(logged.contains(&running), older_socket_proxy);
+        assert!(logged.len() <= 2);
+    }
+}
+
+#[tokio::test]
+async fn a_trip_shows_by_the_exit_code_behind_an_older_socket_proxy() {
+    // The tunnel trips as the replacement stops it.
+    let h = OwnAddress::new().await;
+    let slugs = ["honeygain", "earnapp"];
+    let t = h.tunnel(7, "9.9.9.9", Some("1.1.1.1"), None, "socks5", &slugs);
+    h.made_by_an_older_worker(&t);
+    {
+        let mut g = h.fake.lock().unwrap();
+        g.older_socket_proxy = true;
+        g.trip_on_stop_ids.insert(t.id.clone());
+    }
+    let rows = h.replaced(&t).await;
+    assert_eq!(h.held().len(), 2);
+    assert!(
+        rows.iter()
+            .all(|r| r["tripped"] == true && r["held"] == true)
+    );
+    for slug in slugs {
+        assert!(!h.runs_in_current_tunnel(slug, 7), "{slug}");
+    }
+
+    // The tunnel ends at the moment of the refused read.
+    for (exit_code, seen) in [(TRIP_EXIT, Some(true)), (137, None)] {
+        let h = OwnAddress::new().await;
+        let t = h.tunnel(
+            7,
+            "9.9.9.9",
+            Some("1.1.1.1"),
+            None,
+            "socks5",
+            &["honeygain"],
+        );
+        let tunnel = h.state.docker.inspect_container(&t.id).await.unwrap();
+        let id = t.id.clone();
+        {
+            let mut g = h.fake.lock().unwrap();
+            g.older_socket_proxy = true;
+            let hook = move |g: &mut FakeDocker| {
+                let c = g.containers.get_mut(&id).unwrap();
+                c.status = "exited".into();
+                c.exit_code = exit_code;
+            };
+            g.on_trip_read.insert(t.id.clone(), Box::new(hook));
+        }
+        let trip = watchdog::trip_seen(&h.state, Some(&tunnel), false, false, None).await;
+        assert_eq!(trip, seen, "exit {exit_code}");
+    }
+
+    // Read as running and refused, then stopped: exit 86 is a trip, a kill stays unknown.
+    for (exit_code, seen) in [(0, Some(false)), (TRIP_EXIT, Some(true)), (137, None)] {
+        let h = OwnAddress::new().await;
+        let t = h.tunnel(
+            7,
+            "9.9.9.9",
+            Some("1.1.1.1"),
+            None,
+            "socks5",
+            &["honeygain"],
+        );
+        let tunnel = h.state.docker.inspect_container(&t.id).await.unwrap();
+        h.fake.lock().unwrap().older_socket_proxy = true;
+        let read = watchdog::trip_file(&h.state, Some(&tunnel)).await;
+        assert_eq!(read, watchdog::TripFile::Refused);
+        h.fake
+            .lock()
+            .unwrap()
+            .containers
+            .get_mut(&t.id)
+            .unwrap()
+            .exit_code = exit_code;
+        let trip = watchdog::stop_and_read_trip(&h.state, &tunnel, &[read]).await;
+        assert_eq!(trip, seen, "exit {exit_code}");
+    }
+}
+
+#[tokio::test]
+async fn another_error_on_the_trip_read_still_holds_the_copies() {
+    for error in [
+        (StatusCode::INTERNAL_SERVER_ERROR, "exec failed"),
+        (StatusCode::CONFLICT, "container is not running"),
+        (StatusCode::FORBIDDEN, "forbidden"),
+    ] {
+        let h = OwnAddress::new().await;
+        let t = h.tunnel(
+            7,
+            "9.9.9.9",
+            Some("1.1.1.1"),
+            None,
+            "socks5",
+            &["honeygain"],
+        );
+        h.made_by_an_older_worker(&t);
+        h.fake.lock().unwrap().trip_read_error = Some(error);
+        h.replaced(&t).await;
+        assert_eq!(h.held(), [earner_name("honeygain", 7)], "{error:?}");
+        assert!(!h.runs_in_current_tunnel("honeygain", 7), "{error:?}");
+        assert!(
+            h.state
+                .proxied
+                .trip_reads_refused
+                .lock()
+                .unwrap()
+                .is_empty()
+        );
+    }
 }
 
 #[tokio::test]

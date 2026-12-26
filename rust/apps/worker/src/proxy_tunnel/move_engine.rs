@@ -698,8 +698,8 @@ pub async fn check_move_tunnel_trip(
             None
         };
         trip = watchdog::exited_tripped(g_c.as_ref())
-            || watchdog::trip_file(state, Some(t_c)).await != Some(false)
-            || watchdog::trip_file(state, g_c.as_ref()).await != Some(false);
+            || watchdog::trip_file(state, Some(t_c)).await.may_be_trip()
+            || watchdog::trip_file(state, g_c.as_ref()).await.may_be_trip();
     }
     if trip {
         return Err(ProxyError::TunnelTripped {

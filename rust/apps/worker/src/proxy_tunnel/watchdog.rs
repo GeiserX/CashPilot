@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::io::Write;
 
-use cashpilot_tunnel_spec::{LABEL_SERVICE, redact};
+use cashpilot_tunnel_spec::{LABEL_GATE, LABEL_GATE_OF, LABEL_SERVICE, redact};
 use serde_json::{Value, json};
 
 use crate::guards::{id_of, label, name_of, status_of, stop_timeout};
@@ -45,20 +45,38 @@ pub async fn tripped(state: &WorkerState, tunnel: Option<&Value>) -> Result<bool
     sidecar::tripped(state, tunnel).await
 }
 
+/// What `/run/tripped` in a tunnel or gate says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TripFile {
+    /// `cp-watch` wrote it.
+    Tripped,
+    /// It is not there, or the container does not run.
+    Clean,
+    /// The Docker socket proxy did not let the worker look, and the container runs. Not a sign
+    /// of a trip: a tunnel that tripped ends by itself with exit 86.
+    Refused,
+    /// Unreadable for any other reason, or paused, restarting or being removed.
+    Unread,
+}
+
+impl TripFile {
+    /// Whether to treat it as a trip where a trip has to be ruled out.
+    pub fn may_be_trip(self) -> bool {
+        matches!(self, Self::Tripped | Self::Unread)
+    }
+}
+
 /// Whether `cp-watch` wrote `/run/tripped` in a running container.
-///
-/// Returns `Some(true)` if present, `Some(false)` if absent or exited cleanly,
-/// and `None` when unreadable (or paused/restarting/removing).
-pub async fn trip_file(state: &WorkerState, container: Option<&Value>) -> Option<bool> {
+pub async fn trip_file(state: &WorkerState, container: Option<&Value>) -> TripFile {
     let Some(container) = container else {
-        return Some(false);
+        return TripFile::Clean;
     };
     let status = status_of(container);
     if matches!(status, "created" | "exited" | "dead") {
-        return Some(false);
+        return TripFile::Clean;
     }
     if status != "running" {
-        return None;
+        return TripFile::Unread;
     }
     let cid = id_of(container);
     let cmd: Vec<String> = cashpilot_socket_policy::TUNNEL_TRIPPED_COMMAND
@@ -66,9 +84,18 @@ pub async fn trip_file(state: &WorkerState, container: Option<&Value>) -> Option
         .map(|&arg| arg.to_owned())
         .collect();
     match state.docker.exec_run(cid, &cmd).await {
-        Ok((Some(0), _)) => Some(true),
-        Ok((Some(1), _)) => Some(false),
-        Ok(_) => None,
+        Ok((Some(0), _)) => TripFile::Tripped,
+        Ok((Some(1), _)) => TripFile::Clean,
+        Ok(_) => TripFile::Unread,
+        Err(err) if crate::read_routes::proxy_refusal(&err).is_some() => {
+            log_refused_trip_read(state, container);
+            // The socket proxy also refuses for a container that has just ended.
+            match state.docker.inspect_container(cid).await {
+                Ok(now) if exited_tripped(Some(&now)) => TripFile::Tripped,
+                Ok(now) if status_of(&now) == "running" => TripFile::Refused,
+                _ => TripFile::Unread,
+            }
+        }
         Err(err) => {
             let _ = writeln!(
                 std::io::stderr(),
@@ -76,8 +103,31 @@ pub async fn trip_file(state: &WorkerState, container: Option<&Value>) -> Option
                 name_of(container),
                 redact::redact(&err.to_string(), &[])
             );
-            None
+            TripFile::Unread
         }
+    }
+}
+
+/// Say once per tunnel that the socket proxy is older than this worker.
+fn log_refused_trip_read(state: &WorkerState, container: &Value) {
+    // A gate carries the tag of its tunnel, so both count as one.
+    let tunnel = label(container, LABEL_GATE)
+        .or_else(|| label(container, LABEL_GATE_OF))
+        .unwrap_or(id_of(container));
+    let first = state
+        .proxied
+        .trip_reads_refused
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(tunnel.to_owned());
+    if first {
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: The Docker socket proxy refused to read the watchdog of {}, so only the \
+             exit status of the tunnel shows a trip. Give the socket proxy the same version as \
+             this worker",
+            name_of(container)
+        );
     }
 }
 
@@ -152,10 +202,13 @@ pub async fn trip_seen(
     }
     let f_tunnel = trip_file(state, Some(&reloaded)).await;
     let f_gate = trip_file(state, gate_c.as_ref()).await;
-    if f_tunnel == Some(true) || f_gate == Some(true) {
+    if f_tunnel == TripFile::Tripped || f_gate == TripFile::Tripped {
         return Some(true);
     }
-    if f_tunnel.is_some() && f_gate.is_some() && !is_unknown(&reloaded, gate_c.as_ref()) {
+    if f_tunnel != TripFile::Unread
+        && f_gate != TripFile::Unread
+        && !is_unknown(&reloaded, gate_c.as_ref())
+    {
         return Some(false);
     }
 
@@ -175,17 +228,20 @@ pub async fn trip_seen(
     }
     // A read that failed as its container stopped: exit 0/1 come without /run/tripped,
     // but a kill (e.g. exit 137) can come after that file was written (`pt.py:5637`).
-    if (f_tunnel.is_none() && exited_killed(Some(&reloaded2)))
-        || (f_gate.is_none() && exited_killed(gate_c.as_ref()))
+    if (f_tunnel != TripFile::Clean && exited_killed(Some(&reloaded2)))
+        || (f_gate != TripFile::Clean && exited_killed(gate_c.as_ref()))
     {
         return None;
     }
     let f2_tunnel = trip_file(state, Some(&reloaded2)).await;
     let f2_gate = trip_file(state, gate_c.as_ref()).await;
-    if f2_tunnel == Some(true) || f2_gate == Some(true) {
+    if f2_tunnel == TripFile::Tripped || f2_gate == TripFile::Tripped {
         return Some(true);
     }
-    if f2_tunnel.is_some() && f2_gate.is_some() && !is_unknown(&reloaded2, gate_c.as_ref()) {
+    if f2_tunnel != TripFile::Unread
+        && f2_gate != TripFile::Unread
+        && !is_unknown(&reloaded2, gate_c.as_ref())
+    {
         return Some(false);
     }
     None
@@ -376,11 +432,13 @@ pub async fn source_tripped(
             continue;
         }
         match trip_file(state, Some(sidecar_c)).await {
-            Some(true) => found = true,
-            Some(false) => {
+            TripFile::Tripped => found = true,
+            TripFile::Clean => {
                 clean.insert(id_of(sidecar_c).to_owned());
             }
-            None => unread = true,
+            // Not in `clean`: a kill after it still counts as a trip.
+            TripFile::Refused => {}
+            TripFile::Unread => unread = true,
         }
     }
     let Ok(stopped) = markers::held(&state.proxied, &state.data_dir) else {
@@ -925,9 +983,9 @@ pub fn drop_cleared_trips(state: &WorkerState) {
 pub async fn stop_and_read_trip(
     state: &WorkerState,
     tunnel: &Value,
-    seen: &[Option<bool>],
+    seen: &[TripFile],
 ) -> Option<bool> {
-    let tripped_before = seen.contains(&Some(true));
+    let tripped_before = seen.contains(&TripFile::Tripped);
     let tid = id_of(tunnel);
     let isolated = gate::is_isolated(Some(tunnel));
     let gate_before = if isolated {
@@ -972,7 +1030,9 @@ pub async fn stop_and_read_trip(
         Some(g) => settled.contains(&status_of(g)),
         None => !isolated,
     };
-    if tunnel_stopped && gate_stopped && !seen.contains(&None) {
+    let killed = exited_killed(Some(&reloaded)) || exited_killed(gate_after.as_ref());
+    let unknown = seen.contains(&TripFile::Unread) || (killed && seen.contains(&TripFile::Refused));
+    if tunnel_stopped && gate_stopped && !unknown {
         Some(false)
     } else {
         None

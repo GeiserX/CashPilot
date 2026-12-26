@@ -71,6 +71,8 @@ pub struct ProxyTunnelState {
     pub failed_gates: Mutex<HashMap<String, String>>,
     pub pending_gate_stops: Mutex<HashMap<String, Option<String>>>,
     pub unread_trip_passes: Mutex<HashMap<String, usize>>,
+    /// Tunnels whose `/run/tripped` the socket proxy refused to show, each logged once.
+    pub trip_reads_refused: Mutex<BTreeSet<String>>,
     pub replace_failed: Mutex<HashMap<String, ReplacementFailure>>,
     pub replace_waiting: Mutex<HashMap<String, String>>,
     pub replacing: Arc<tokio::sync::Mutex<()>>,
@@ -103,6 +105,7 @@ impl Default for ProxyTunnelState {
             failed_gates: Mutex::new(HashMap::new()),
             pending_gate_stops: Mutex::new(HashMap::new()),
             unread_trip_passes: Mutex::new(HashMap::new()),
+            trip_reads_refused: Mutex::new(BTreeSet::new()),
             replace_failed: Mutex::new(HashMap::new()),
             replace_waiting: Mutex::new(HashMap::new()),
             replacing: Arc::new(tokio::sync::Mutex::new(())),

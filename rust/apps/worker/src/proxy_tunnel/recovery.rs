@@ -660,13 +660,13 @@ pub async fn settle_move(
                                 if status_of(ct) != "running"
                                     && watchdog::exited_killed(Some(ct)) =>
                             {
-                                None
+                                watchdog::TripFile::Unread
                             }
                             other => watchdog::trip_file(state, other).await,
                         };
                         seen.push(s);
                     }
-                    let seen_true = seen.contains(&Some(true));
+                    let seen_true = seen.contains(&watchdog::TripFile::Tripped);
                     if seen_true {
                         watchdog::hold_trip_in(state, dest, name, aside.as_ref().unwrap(), h, true)
                             .await?;
