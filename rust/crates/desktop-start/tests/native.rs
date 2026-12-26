@@ -385,6 +385,8 @@ async fn a_program_does_not_start_at_a_bad_time() {
         app.desktop.native.look_after().await;
     });
     assert_eq!(home.status(), "stopped", "only proxies may be used");
+    // It was not even tried, so nobody reads about a start that failed.
+    assert_eq!(recorded(home.path(), SLUG, "start_error"), [""; 0]);
     home.only_proxies(false);
 
     let held = ServiceLocks::new(home.path()).try_lock(SLUG).unwrap();
@@ -469,6 +471,18 @@ async fn a_service_stays_where_it_runs() {
     home.docker.set_down(true);
     app.deploy(Choice::default()).await.unwrap_err();
     assert_eq!(*home.source.0.lock().unwrap(), 0, "a second one");
+    app.close().await;
+
+    // An image that the user chose runs in Docker from the start.
+    let home = Home::new();
+    let app = home.open();
+    app.in_order().await;
+    let mine = Choice {
+        image: Some("example/mine:1".to_owned()),
+        ..Choice::default()
+    };
+    app.deploy(mine).await.unwrap();
+    assert_eq!(home.row().unwrap().0, "docker");
     app.close().await;
 }
 
