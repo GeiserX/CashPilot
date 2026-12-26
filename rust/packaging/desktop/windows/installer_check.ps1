@@ -100,9 +100,17 @@ function Test-HelperLock {
     try { $file.Lock(0, 1); $file.Unlock(0, 1); $false } catch [IO.IOException] { $true } finally { $file.Dispose() }
 }
 
-function Get-ConfigHash([string] $config) {
-    if (Test-Path $config) { (Get-FileHash $config).Hash } else { 'no file' }
+# Every file in the data folder with its hash. A file that the running copy has locked has no hash.
+function Get-DataFiles {
+    $files = @{}
+    Get-ChildItem -Recurse -Force -File $dataDir -ErrorAction SilentlyContinue | ForEach-Object {
+        $hash = Get-FileHash $_.FullName -ErrorAction SilentlyContinue
+        $files[$_.FullName] = if ($hash) { $hash.Hash } else { 'locked' }
+    }
+    $files
 }
+
+function Get-FileList($files) { ($files.Keys | Sort-Object) -join "`n" }
 
 # The helper of a copy in another folder has the data folder. "_?=" keeps the uninstaller in its own
 # process, so its exit code can be read.
@@ -120,14 +128,25 @@ function Check-StaysWhileOpen {
     # Without this the exit code cannot be read later.
     $null = $running.Handle
     try {
-        # It writes the record first, and the settings once the app has started.
+        # It writes the record first, and the settings and the database once the app has started. The
+        # first start is over when these are there and no file has come for three seconds.
+        $user = Join-Path $dataDir 'data\keep-me.txt'
+        $database = Join-Path $dataDir 'data\cashpilot-desktop.db'
         $deadline = (Get-Date).AddMinutes(1)
-        while (-not ((Test-Path $record) -and (Test-Path $config)) -and -not $running.HasExited -and (Get-Date) -lt $deadline) {
+        $list = ''; $since = Get-Date
+        while (-not $running.HasExited -and (Get-Date) -lt $deadline) {
+            $now = Get-FileList (Get-DataFiles)
+            if ($now -ne $list) { $list = $now; $since = Get-Date }
+            $started = (Test-Path $record) -and (Test-Path $config) -and (Test-Path $database)
+            if ($started -and ((Get-Date) - $since).TotalSeconds -ge 3) { break }
             Start-Sleep -Milliseconds 200
         }
+        New-Item -ItemType Directory -Force -Path (Split-Path $user) | Out-Null
+        Set-Content -Path $user -Value 'user data'
         Check (Test-Path $record) 'the helper of another copy has noted itself in the data folder'
-        Check (Test-Path $config) 'the app of the other copy has started'
-        $settings = Get-ConfigHash $config
+        Check ((Test-Path $config) -and (Test-Path $database)) 'the app of the other copy has started'
+        $before = Get-DataFiles
+        Check ($before[$user] -and $before[$user] -ne 'locked') 'seeded: a file of the user in the data folder'
         Check (-not $running.HasExited) 'the other copy runs right before the cleanup'
         Check (Test-HelperLock) 'the other copy holds the lock of the helper right before the cleanup'
 
@@ -148,9 +167,14 @@ function Check-StaysWhileOpen {
         Check $ended 'the uninstaller ends while CashPilot is open'
         if (-not $ended) { $p.Kill() }
         Check ($ended -and $p.ExitCode -eq 67) "it exits 67 (got $($p.ExitCode))"
-        Check (Test-Path $record) 'the record of the helper stays'
-        $now = Get-ConfigHash $config
-        Check ($now -eq $settings) "the settings stay the same (before $settings, now $now)"
+        # The copy goes on working, so its database and logs may change, and what it needs only for a
+        # moment may go. Nothing else may.
+        $after = Get-DataFiles
+        $gone = @($before.Keys | Where-Object { -not $after.ContainsKey($_) -and $_ -notmatch '(-wal|-shm|-journal|\.tmp)$' })
+        Check ($gone.Count -eq 0) "no file of the data folder is gone (gone: $($gone -join ', '))"
+        foreach ($file in $record, $config, $user) {
+            Check ($before[$file] -and $after[$file] -eq $before[$file]) "$(Split-Path -Leaf $file) stays the same (before $($before[$file]), now $($after[$file]))"
+        }
         Check ((Test-Path $exe) -and (Test-Path $uninstKey) -and (Test-Path $startMenuLink)) 'the app, its entry and its shortcut stay'
         Check (-not $running.HasExited) 'the other copy still runs'
         Check (Test-HelperLock) 'the other copy still holds the lock of the helper'
