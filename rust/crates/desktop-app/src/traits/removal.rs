@@ -96,6 +96,9 @@ pub struct RemovalPlan {
     /// The same when the data is deleted.
     #[serde(default)]
     pub left_when_deleted: Vec<String>,
+    /// Some volume is surely still there after the removal, also when the data is deleted.
+    #[serde(skip)]
+    pub keeps_data: bool,
     /// It runs through a proxy, and its data stays whatever is answered.
     #[serde(default)]
     pub routed: bool,
@@ -191,6 +194,7 @@ impl RemovalPlan {
         let deleted = self.fates(true, own);
         self.left_when_kept = left_of(&kept);
         self.left_when_deleted = left_of(&deleted);
+        self.keeps_data = deleted.values().any(|fate| *fate == Fate::Kept);
         let critical = |target: &str| match &self.critical_targets {
             None => Some(say("go.runtime.removal.unknownHolds", &[])),
             Some(map) => {
@@ -383,18 +387,20 @@ mod tests {
             let plan = one(role, 2);
             assert_eq!(named(&plan), [], "{role:?}");
             assert_eq!(plan.left_when_deleted, ["v"], "{role:?}");
+            assert!(plan.keeps_data, "{role:?}");
         }
         let both = plan(vec![
             taken(Noted, 1, "a", &[volume("v", "/d")]),
             taken(Service, 1, "b", &[volume("v", "/d")]),
         ]);
         assert_eq!(both.left_when_kept, ["v"]);
-        assert!(both.left_when_deleted.is_empty());
+        assert!(both.left_when_deleted.is_empty() && !both.keeps_data);
         // Unnamed: only the service's own is deleted by its name.
         let unnamed = |role| plan(vec![taken(role, 1, "a", &[volume(UNNAMED, "/d")])]);
         assert_eq!(named(&unnamed(Service)), [(UNNAMED, false, false)]);
         assert_eq!(named(&unnamed(SetAside)), [(UNNAMED, false, true)]);
         assert_eq!(unnamed(SetAside).left_when_deleted, [UNNAMED]);
+        assert!(!unnamed(SetAside).keeps_data && !unnamed(Tunnel).keeps_data);
         for role in [Copy, CopySetAside, ProxiedEarner, Tunnel, Noted] {
             assert_eq!(named(&unnamed(role)), [], "{role:?}");
         }

@@ -1369,6 +1369,7 @@ mod fake {
         before_gate: Option<BeforeGate>,
         recover: Option<Recover>,
         before_start: Option<BeforeStart>,
+        during_logs: Option<Arc<dyn Fn() + Send + Sync>>,
         /// `fence_network` of each gate so far.
         fence_networks: Vec<Option<String>>,
         off_network: usize,
@@ -1668,6 +1669,11 @@ mod fake {
             f: impl Fn() -> Result<Option<Back>, ContainerError> + Send + Sync + 'static,
         ) {
             self.inner.lock().unwrap().before_start = Some(Arc::new(f));
+        }
+
+        /// What happens while [`ContainerRuntime::logs`] reads.
+        pub fn set_during_logs(&self, f: impl Fn() + Send + Sync + 'static) {
+            self.inner.lock().unwrap().during_logs = Some(Arc::new(f));
         }
 
         /// What the next [`ContainerRuntime::take_warnings`] says.
@@ -2391,6 +2397,10 @@ mod fake {
         ) -> BoxFuture<'a, Result<String, ContainerError>> {
             Box::pin(async move {
                 check_cancel(&cancel)?;
+                let during = self.inner.lock().unwrap().during_logs.clone();
+                if let Some(during) = during {
+                    during();
+                }
                 let mut st = self.inner.lock().unwrap();
                 let inst = normalize_instance(instance);
                 st.calls.push(format!("logs:{slug}:{inst}:{lines}"));

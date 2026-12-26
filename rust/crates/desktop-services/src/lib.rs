@@ -1988,20 +1988,35 @@ impl ServiceManager {
     /// container can write its own login there, and the window shows a saved one only when asked.
     async fn logs_of(&self, slug: &str, n: u32, lines: usize) -> Result<String, String> {
         self.app.ready()?;
-        // Logins that cannot be read cannot be found in a text.
-        if let Err(e) = self.app.get_credentials(slug) {
-            let saved = self.app.with_store(list_credential_slugs);
-            let none = matches!(saved, Ok(Ok(slugs)) if !slugs.iter().any(|s| s == slug));
-            if !none {
-                return Err(format!("read saved credentials for {slug}: {e}"));
-            }
-        }
+        let before = self.secrets_in_logs(slug)?;
         let cancel = self.app.cancellation_token();
         let read = self.app.engines().runtime.logs(slug, n, lines, cancel);
-        match read.await {
-            Ok(text) => Ok(self.without_secrets(slug, &text)),
-            Err(e) => Err(self.without_secrets(slug, &e.to_string())),
-        }
+        let read = read.await;
+        // The user can save another login meanwhile. The container still writes the one before.
+        let mut secrets = self.secrets_in_logs(slug)?;
+        let before = before.into_iter();
+        secrets.extend(before.map(|(key, value)| (format!("before {key}"), value)));
+        let clean = |text: &str| self.app.without_hidden(&scrub_credentials(text, &secrets));
+        read.map(|text| clean(&text))
+            .map_err(|e| clean(&e.to_string()))
+    }
+
+    /// What no log of `slug` may show now. An error when its saved logins cannot be read: then
+    /// nobody can find them in a text.
+    fn secrets_in_logs(&self, slug: &str) -> Result<BTreeMap<String, String>, String> {
+        let saved = match self.app.get_credentials(slug) {
+            Ok(saved) => saved,
+            Err(e) => {
+                let slugs = self.app.with_store(list_credential_slugs);
+                let none = matches!(slugs, Ok(Ok(slugs)) if !slugs.iter().any(|s| s == slug));
+                if !none {
+                    return Err(format!("read saved credentials for {slug}: {e}"));
+                }
+                BTreeMap::new()
+            }
+        };
+        let svc = self.resolve_deploy_service(slug).ok();
+        Ok(secrets_of(svc.as_ref(), &saved))
     }
 
     /// The command line of this Docker, `docker` or `podman`. Empty when it does not say.
@@ -2998,13 +3013,16 @@ fn secrets_of(
 }
 
 /// What a removal of `plan` did, for the history. `gone`: somebody else had removed the
-/// container of the service itself. `data_left`: Docker kept a volume that had to go.
+/// container of the service itself. `data_left`: Docker kept a volume that had to go. The plan
+/// itself can leave one too, for example a named volume that only a set-aside container has.
 fn removed_detail(plan: &RemovalPlan, gone: bool, deleted: bool, data_left: bool) -> &'static str {
     let mut taken = plan.taken.iter();
     let others = taken.any(|c| c.id != plan.container_id);
     match (gone, others, deleted) {
         (true, false, _) => "the container was already gone; the row is cleared, stored data kept",
-        _ if data_left => "container removed, some of its stored data is left",
+        _ if data_left || (deleted && plan.keeps_data) => {
+            "container removed, some of its stored data is left"
+        }
         (true, true, true) => {
             "the container was already gone, so its stored data is kept; the other containers of the service were removed with their data"
         }
@@ -5873,6 +5891,31 @@ requirements:
         assert_eq!(h.mgr.get_logs("mysterium", 1).await.unwrap(), "it runs");
     }
 
+    /// A login that the user saves while Docker reads the log does not let the one before through,
+    /// in the log or in an error.
+    #[tokio::test]
+    async fn a_login_saved_during_the_read_hides_the_one_before_too() {
+        let h = hold_harness().await;
+        let logins = ["first", "second"].map(sample);
+        let line = |[one, two]: [&str; 2]| format!("login with {one}, then {two}");
+        let text = line([&logins[0], &logins[1]]);
+        let clean = line(["REDACTED"; 2]);
+        h.runtime.push_log("honeygain", 1, &text);
+        let (app, second) = (Arc::clone(&h.app), honeygain(&logins[1]));
+        h.runtime
+            .set_during_logs(move || app.save_credentials("honeygain", &second).unwrap());
+        for fails in [false, true] {
+            h.app
+                .save_credentials("honeygain", &honeygain(&logins[0]))
+                .unwrap();
+            let failure = fails.then(|| ContainerError::Failed(text.clone()));
+            h.runtime.set_failure(failure);
+            let read = h.mgr.get_logs("honeygain", 1).await;
+            assert_eq!(read.is_err(), fails);
+            assert_eq!(read.unwrap_or_else(|e| e), clean, "fails: {fails}");
+        }
+    }
+
     /// A warning of the engine can be about any container.
     #[tokio::test]
     async fn a_warning_has_no_login_of_any_service() {
@@ -7245,13 +7288,21 @@ requirements:
     /// The history says what went, also when somebody else had removed the first container.
     #[tokio::test]
     async fn the_history_says_what_a_removal_took() {
-        for (gone, deleted, want) in [
-            (&[1][..], true, "removed with their data"),
-            (&[1], false, "were removed, stored data kept"),
-            (&[2], true, "container and stored data removed"),
-            (&[], false, "container removed, stored data kept"),
+        // The catalog does not know the volume of copy 2, so that one stays whatever is answered.
+        for (gone, second_has_data, deleted, want) in [
+            (&[1][..], false, true, "removed with their data"),
+            (&[1], true, true, "some of its stored data is left"),
+            (&[1], true, false, "were removed, stored data kept"),
+            (&[2], true, true, "container and stored data removed"),
+            (&[], false, true, "container and stored data removed"),
+            (&[], true, true, "some of its stored data is left"),
+            (&[], true, false, "container removed, stored data kept"),
         ] {
             let (h, mut asked) = two_copies_to_remove().await;
+            if !second_has_data {
+                h.runtime
+                    .change_details("honeygain", 2, |c| c.mounts.clear());
+            }
             for n in gone {
                 h.runtime.vanish("honeygain", *n);
             }
@@ -7264,7 +7315,10 @@ requirements:
                 s.connection().query_row(last, [], |r| r.get(0)).unwrap()
             };
             let said = h.app.with_store_mut(read).unwrap();
-            assert!(said.contains(want), "{gone:?}, {deleted}: {said}");
+            assert!(
+                said.contains(want),
+                "{gone:?}, {second_has_data}, {deleted}: {said}"
+            );
             let left = removed_detail(&plan, gone == [1], true, true);
             assert!(left.contains("is left"), "{left}");
         }
