@@ -1,5 +1,5 @@
 //! Real authenticated 8081 HTTP listener for `cashpilot-worker`, mounting all
-//! 45 Python 3.x worker routes behind constant-time worker/fleet Bearer auth.
+//! 45 Python 3.x worker routes behind constant-time per-worker Bearer auth.
 #![forbid(unsafe_code)]
 
 pub mod activity;
@@ -71,9 +71,9 @@ pub const DEFAULT_WORKER_PORT: u16 = 8081;
 pub struct WorkerAuthConfig {
     pub worker_key: Option<Secret>,
     pub fleet_key: Option<Secret>,
-    /// True while the worker has rotated to its own key but the UI has not yet
-    /// confirmed it (`app/worker_api.py:_key_pending`). Only in this window (or
-    /// before enrollment when `worker_key` is `None`) is `fleet_key` accepted.
+    /// True while the worker has adopted its own key and has not yet confirmed it
+    /// with a heartbeat (`app/worker_api.py:_key_pending`). A worker accepts the
+    /// shared fleet key for enrollment only.
     pub key_pending: bool,
     pub worker_name: String,
     pub worker_url: String,
@@ -104,7 +104,6 @@ impl std::fmt::Debug for WorkerAuthConfig {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WorkerAuthKind {
     OwnKey,
-    FleetKey,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -114,6 +113,8 @@ pub(crate) enum WorkerAuthError {
 }
 
 impl WorkerAuthConfig {
+    /// Authenticate an inbound HTTP request. A worker accepts the shared fleet key
+    /// for enrollment only.
     pub(crate) fn authenticate(
         &self,
         headers: &axum::http::HeaderMap,
@@ -129,26 +130,10 @@ impl WorkerAuthConfig {
         if iter.next().is_some() {
             return Err(WorkerAuthError::Unauthorized);
         }
-        if let Some(wk) = self.worker_key.as_ref() {
-            if matches_header_value(first, wk.expose()) {
-                return Ok(WorkerAuthKind::OwnKey);
-            }
-            if self.key_pending
-                && self
-                    .fleet_key
-                    .as_ref()
-                    .is_some_and(|fk| matches_header_value(first, fk.expose()))
-            {
-                return Ok(WorkerAuthKind::FleetKey);
-            }
-            return Err(WorkerAuthError::Unauthorized);
-        }
-        if self
-            .fleet_key
-            .as_ref()
-            .is_some_and(|fk| matches_header_value(first, fk.expose()))
+        if let Some(wk) = self.worker_key.as_ref()
+            && matches_header_value(first, wk.expose())
         {
-            return Ok(WorkerAuthKind::FleetKey);
+            return Ok(WorkerAuthKind::OwnKey);
         }
         Err(WorkerAuthError::Unauthorized)
     }

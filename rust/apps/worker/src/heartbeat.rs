@@ -1300,8 +1300,8 @@ pub async fn send_heartbeat(state: &Arc<WorkerState>) -> HeartbeatOutcome {
                         "ERROR: Rejected {count} times using the enrollment token in \
                          CASHPILOT_ENROLL_TOKEN. A token enrols one new server, once, within an \
                          hour of being made, and this one has expired, was revoked, or has already \
-                         enrolled a server. Create a new token in the fleet dashboard and recreate \
-                         this worker with the new value."
+                         enrolled a server. Remove the old row on the fleet dashboard first, then \
+                         create a new token and recreate this worker with the new value."
                     );
                 } else {
                     let _ = writeln!(

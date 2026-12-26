@@ -58,6 +58,99 @@ pub use upgrade::{
 
 use std::{collections::HashSet, error::Error, fmt, fs, io, path::Path, time::Duration};
 
+/// Parse a persisted Python JSON object (`NaN`, `Infinity`, `-Infinity` become `null`),
+/// returning `{}` if the text is malformed or not a JSON object.
+pub fn parse_json_object_lossy(raw: &str) -> serde_json::Value {
+    let val = serde_json::from_str::<serde_json::Value>(raw).or_else(|_| {
+        let sanitized = replace_nonfinite_json_tokens(raw);
+        serde_json::from_str::<serde_json::Value>(&sanitized)
+    });
+    match val {
+        Ok(v @ serde_json::Value::Object(_)) => v,
+        _ => serde_json::json!({}),
+    }
+}
+
+fn replace_nonfinite_json_tokens(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = String::with_capacity(raw.len());
+    let mut i = 0;
+    let mut in_string = false;
+    let mut escaped = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+            let ch = raw[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+            continue;
+        }
+        if b == b'"' {
+            in_string = true;
+            out.push('"');
+            i += 1;
+            continue;
+        }
+        let prev_ok = i == 0
+            || matches!(
+                bytes[i - 1],
+                b' ' | b'\t' | b'\r' | b'\n' | b':' | b',' | b'['
+            );
+        if prev_ok {
+            let rest = &raw[i..];
+            let token_len = if rest.starts_with("-Infinity") {
+                Some(9)
+            } else if rest.starts_with("Infinity") {
+                Some(8)
+            } else if rest.starts_with("NaN") {
+                Some(3)
+            } else {
+                None
+            };
+            if let Some(len) = token_len {
+                let after = i + len;
+                let next_ok = after == bytes.len()
+                    || matches!(
+                        bytes[after],
+                        b' ' | b'\t' | b'\r' | b'\n' | b',' | b'}' | b']'
+                    );
+                if next_ok {
+                    out.push_str("null");
+                    i = after;
+                    continue;
+                }
+            }
+        }
+        let ch = raw[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+#[cfg(test)]
+mod parse_json_object_lossy_tests {
+    use super::parse_json_object_lossy;
+
+    #[test]
+    fn replaces_bare_nonfinite_tokens_without_touching_strings() {
+        let raw = r#"{"device_type":"android","a":NaN,"b":Infinity,"c":-Infinity,"label":"NaN Infinity -Infinity"}"#;
+        let parsed = parse_json_object_lossy(raw);
+        assert_eq!(parsed["device_type"], "android");
+        assert!(parsed["a"].is_null());
+        assert!(parsed["b"].is_null());
+        assert!(parsed["c"].is_null());
+        assert_eq!(parsed["label"], "NaN Infinity -Infinity");
+    }
+}
+
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 
 /// CashPilot 4.0.0 production schema version (strict additive superset of 21 and 22).

@@ -384,3 +384,414 @@ fn daily_rate_series_returns_none_when_calendar_span_is_zero() {
         "zero calendar span must return None"
     );
 }
+
+#[test]
+fn discontinued_balance_rules_table() {
+    use cashpilot_payouts::{CashoutEntry, discontinued_balance, utc_day};
+
+    let day10 = utc_day("2026-06-10").expect("valid day");
+    assert_eq!(utc_day("2026-06-09"), Some(day10 - 1));
+    assert_eq!(utc_day("2026-06-10 23:59:59"), Some(day10));
+    assert_eq!(utc_day("2026-06-10T23:59:59Z"), Some(day10));
+    assert_eq!(utc_day("2026-06-11 00:00:00"), Some(day10 + 1));
+    assert_eq!(utc_day("2026-06-11T00:00:00Z"), Some(day10 + 1));
+    // Timezone offsets crossing UTC midnight
+    assert_eq!(utc_day("2026-06-10T23:30:00-02:00"), Some(day10 + 1));
+    assert_eq!(utc_day("2026-06-11T00:30:00+02:00"), Some(day10));
+
+    let entry = |amount: f64,
+                 currency: &'static str,
+                 fx_rate_usd: Option<f64>,
+                 confirmed: bool,
+                 paid_at: &'static str| {
+        CashoutEntry {
+            amount,
+            currency,
+            fx_rate_usd,
+            confirmed,
+            paid_at,
+        }
+    };
+
+    struct Case<'a> {
+        name: &'a str,
+        balance: f64,
+        currency: &'a str,
+        balance_fx_rate_usd: Option<f64>,
+        reading_day: i64,
+        discontinued: bool,
+        payouts: Vec<CashoutEntry<'a>>,
+        expected: f64,
+    }
+
+    let cases = [
+        Case {
+            name: "day before reading is not subtracted",
+            balance: 20.0,
+            currency: "USD",
+            balance_fx_rate_usd: Some(1.0),
+            reading_day: day10,
+            discontinued: true,
+            payouts: vec![entry(10.0, "USD", Some(1.0), true, "2026-06-09 23:59:59")],
+            expected: 20.0,
+        },
+        Case {
+            name: "same UTC day (just before midnight) is not subtracted",
+            balance: 20.0,
+            currency: "USD",
+            balance_fx_rate_usd: Some(1.0),
+            reading_day: day10,
+            discontinued: true,
+            payouts: vec![entry(10.0, "USD", Some(1.0), true, "2026-06-10T23:59:59Z")],
+            expected: 20.0,
+        },
+        Case {
+            name: "same UTC day via positive offset is not subtracted",
+            balance: 20.0,
+            currency: "USD",
+            balance_fx_rate_usd: Some(1.0),
+            reading_day: day10,
+            discontinued: true,
+            payouts: vec![entry(
+                10.0,
+                "USD",
+                Some(1.0),
+                true,
+                "2026-06-11T00:30:00+02:00",
+            )],
+            expected: 20.0,
+        },
+        Case {
+            name: "next UTC day at midnight is subtracted",
+            balance: 20.0,
+            currency: "USD",
+            balance_fx_rate_usd: Some(1.0),
+            reading_day: day10,
+            discontinued: true,
+            payouts: vec![entry(10.0, "USD", Some(1.0), true, "2026-06-11T00:00:00Z")],
+            expected: 10.0,
+        },
+        Case {
+            name: "next UTC day via negative offset is subtracted",
+            balance: 20.0,
+            currency: "USD",
+            balance_fx_rate_usd: Some(1.0),
+            reading_day: day10,
+            discontinued: true,
+            payouts: vec![entry(
+                10.0,
+                "USD",
+                Some(1.0),
+                true,
+                "2026-06-10T23:30:00-02:00",
+            )],
+            expected: 10.0,
+        },
+        Case {
+            name: "same currency needs no stored rate",
+            balance: 50.0,
+            currency: "MYST",
+            balance_fx_rate_usd: None,
+            reading_day: day10,
+            discontinued: true,
+            payouts: vec![entry(30.0, "myst", None, true, "2026-06-11")],
+            expected: 20.0,
+        },
+        Case {
+            name: "other currency with stored rate converts to USD balance",
+            balance: 20.0,
+            currency: "USD",
+            balance_fx_rate_usd: None,
+            reading_day: day10,
+            discontinued: true,
+            payouts: vec![entry(0.0001, "BTC", Some(60_000.0), true, "2026-06-11")],
+            expected: 14.0,
+        },
+        Case {
+            name: "other currency with stored rate converts to non-USD balance",
+            balance: 10.0,
+            currency: "EUR",
+            balance_fx_rate_usd: Some(1.10),
+            reading_day: day10,
+            discontinued: true,
+            payouts: vec![entry(5.5, "USD", Some(1.0), true, "2026-06-11")],
+            expected: 5.0,
+        },
+        Case {
+            name: "other currency without stored rate is not subtracted",
+            balance: 20.0,
+            currency: "USD",
+            balance_fx_rate_usd: Some(1.0),
+            reading_day: day10,
+            discontinued: true,
+            payouts: vec![entry(0.0001, "BTC", None, true, "2026-06-11")],
+            expected: 20.0,
+        },
+        Case {
+            name: "other currency without balance rate is not subtracted",
+            balance: 10.0,
+            currency: "EUR",
+            balance_fx_rate_usd: None,
+            reading_day: day10,
+            discontinued: true,
+            payouts: vec![entry(5.5, "USD", Some(1.0), true, "2026-06-11")],
+            expected: 10.0,
+        },
+        Case {
+            name: "two confirmed cash-outs subtract cumulatively",
+            balance: 25.0,
+            currency: "USD",
+            balance_fx_rate_usd: Some(1.0),
+            reading_day: day10,
+            discontinued: true,
+            payouts: vec![
+                entry(10.0, "USD", Some(1.0), true, "2026-06-11"),
+                entry(7.5, "USD", Some(1.0), true, "2026-06-12"),
+            ],
+            expected: 7.5,
+        },
+        Case {
+            name: "cash-out larger than balance clamps at zero",
+            balance: 10.0,
+            currency: "USD",
+            balance_fx_rate_usd: Some(1.0),
+            reading_day: day10,
+            discontinued: true,
+            payouts: vec![entry(15.0, "USD", Some(1.0), true, "2026-06-11")],
+            expected: 0.0,
+        },
+        Case {
+            name: "unconfirmed cash-out is not subtracted",
+            balance: 20.0,
+            currency: "USD",
+            balance_fx_rate_usd: Some(1.0),
+            reading_day: day10,
+            discontinued: true,
+            payouts: vec![entry(20.0, "USD", Some(1.0), false, "2026-06-11")],
+            expected: 20.0,
+        },
+        Case {
+            name: "live service is untouched",
+            balance: 20.0,
+            currency: "USD",
+            balance_fx_rate_usd: Some(1.0),
+            reading_day: day10,
+            discontinued: false,
+            payouts: vec![entry(20.0, "USD", Some(1.0), true, "2026-06-11")],
+            expected: 20.0,
+        },
+        Case {
+            name: "several accounts or workers summed into one service balance",
+            balance: 9.0 + 6.0,
+            currency: "USD",
+            balance_fx_rate_usd: Some(1.0),
+            reading_day: day10,
+            discontinued: true,
+            payouts: vec![entry(12.0, "USD", Some(1.0), true, "2026-06-11")],
+            expected: 3.0,
+        },
+        Case {
+            name: "NaN and infinite payout amounts and rates are ignored",
+            balance: 20.0,
+            currency: "USD",
+            balance_fx_rate_usd: Some(1.0),
+            reading_day: day10,
+            discontinued: true,
+            payouts: vec![
+                entry(f64::NAN, "USD", Some(1.0), true, "2026-06-11"),
+                entry(f64::INFINITY, "USD", Some(1.0), true, "2026-06-11"),
+                entry(f64::NEG_INFINITY, "USD", Some(1.0), true, "2026-06-11"),
+                entry(1.0, "BTC", Some(f64::NAN), true, "2026-06-11"),
+                entry(1.0, "BTC", Some(f64::INFINITY), true, "2026-06-11"),
+                entry(1.0, "BTC", Some(0.0), true, "2026-06-11"),
+                entry(1.0, "BTC", Some(-5.0), true, "2026-06-11"),
+                entry(5.0, "USD", Some(1.0), true, "2026-06-11"),
+            ],
+            expected: 15.0,
+        },
+        Case {
+            name: "float sum 0.1 + 0.2 minus 0.3 snaps sub-1e-9 dust to exact 0",
+            balance: 0.1 + 0.2,
+            currency: "USD",
+            balance_fx_rate_usd: Some(1.0),
+            reading_day: day10,
+            discontinued: true,
+            payouts: vec![entry(0.3, "USD", Some(1.0), true, "2026-06-11")],
+            expected: 0.0,
+        },
+        Case {
+            name: "15.30 minus 5.10 and 10.20 snaps sub-1e-9 dust to exact 0",
+            balance: 15.30,
+            currency: "USD",
+            balance_fx_rate_usd: Some(1.0),
+            reading_day: day10,
+            discontinued: true,
+            payouts: vec![
+                entry(5.10, "USD", Some(1.0), true, "2026-06-11"),
+                entry(10.20, "USD", Some(1.0), true, "2026-06-12"),
+            ],
+            expected: 0.0,
+        },
+        Case {
+            name: "real leftover >= 1e-9 stays intact",
+            balance: 15.0034,
+            currency: "USD",
+            balance_fx_rate_usd: Some(1.0),
+            reading_day: day10,
+            discontinued: true,
+            payouts: vec![entry(15.00, "USD", Some(1.0), true, "2026-06-11")],
+            expected: 0.0034,
+        },
+        Case {
+            name: "tiny positive balance with no subtraction stays unchanged",
+            balance: 1e-10,
+            currency: "USD",
+            balance_fx_rate_usd: Some(1.0),
+            reading_day: day10,
+            discontinued: true,
+            payouts: vec![],
+            expected: 1e-10,
+        },
+        Case {
+            name: "negative balance with no cash-out stays unchanged",
+            balance: -2.0,
+            currency: "USD",
+            balance_fx_rate_usd: Some(1.0),
+            reading_day: day10,
+            discontinued: true,
+            payouts: vec![],
+            expected: -2.0,
+        },
+        Case {
+            name: "negative balance with cash-out stays unchanged",
+            balance: -2.0,
+            currency: "USD",
+            balance_fx_rate_usd: Some(1.0),
+            reading_day: day10,
+            discontinued: true,
+            payouts: vec![entry(10.0, "USD", Some(1.0), true, "2026-06-11")],
+            expected: -2.0,
+        },
+        Case {
+            name: "zero and negative payout amounts are ignored",
+            balance: 20.0,
+            currency: "USD",
+            balance_fx_rate_usd: Some(1.0),
+            reading_day: day10,
+            discontinued: true,
+            payouts: vec![
+                entry(0.0, "USD", Some(1.0), true, "2026-06-11"),
+                entry(-5.0, "USD", Some(1.0), true, "2026-06-11"),
+            ],
+            expected: 20.0,
+        },
+        Case {
+            name: "blank balance and payout currency default to USD",
+            balance: 20.0,
+            currency: "",
+            balance_fx_rate_usd: None,
+            reading_day: day10,
+            discontinued: true,
+            payouts: vec![entry(7.0, "", None, true, "2026-06-11")],
+            expected: 13.0,
+        },
+        Case {
+            name: "stored USD rate on non-USD balance is honored",
+            balance: 10.0,
+            currency: "EUR",
+            balance_fx_rate_usd: Some(1.0),
+            reading_day: day10,
+            discontinued: true,
+            payouts: vec![entry(3.0, "USD", Some(2.0), true, "2026-06-11")],
+            expected: 4.0,
+        },
+    ];
+
+    for case in cases {
+        let got = discontinued_balance(
+            case.balance,
+            case.currency,
+            case.balance_fx_rate_usd,
+            case.reading_day,
+            case.discontinued,
+            &case.payouts,
+        );
+        if case.expected == 0.0 {
+            assert_eq!(
+                got, 0.0,
+                "case '{}' must be exact 0.0, got {got:e}",
+                case.name
+            );
+        } else {
+            assert!(
+                (got - case.expected).abs() < 1e-12,
+                "case '{}' failed: got {got}, expected {}",
+                case.name,
+                case.expected
+            );
+        }
+    }
+
+    // Non-finite balances are returned unchanged.
+    assert!(discontinued_balance(f64::NAN, "USD", Some(1.0), day10, true, &[]).is_nan());
+    assert_eq!(
+        discontinued_balance(f64::INFINITY, "USD", Some(1.0), day10, true, &[]),
+        f64::INFINITY
+    );
+    assert_eq!(
+        discontinued_balance(f64::NEG_INFINITY, "USD", Some(1.0), day10, true, &[]),
+        f64::NEG_INFINITY
+    );
+}
+
+#[test]
+fn discontinued_balances_allocates_once_and_prefers_recorded_rate() {
+    use cashpilot_payouts::{
+        CashoutEntry, Holding, balance_usd_rate, discontinued_balances, utc_day,
+    };
+
+    let day10 = utc_day("2026-06-10").unwrap();
+    // Recorded rate first, live rate only when no recorded rate is stored.
+    assert_eq!(balance_usd_rate("PRE", Some(0.02), Some(0.01)), Some(0.02));
+    assert_eq!(balance_usd_rate("PRE", None, Some(0.01)), Some(0.01));
+    assert_eq!(balance_usd_rate("PRE", Some(0.0), Some(0.01)), Some(0.01));
+    assert_eq!(balance_usd_rate("USD", None, None), Some(1.0));
+
+    // $10 USD + 10 EUR (@ 1.25), single $10 USD cash-out -> $0 USD and 10 EUR.
+    let holdings = [
+        Holding {
+            currency: "EUR",
+            balance: 10.0,
+            recorded_fx_rate_usd: Some(1.25),
+            live_fx_rate_usd: Some(0.8),
+        },
+        Holding {
+            currency: "USD",
+            balance: 10.0,
+            recorded_fx_rate_usd: Some(1.0),
+            live_fx_rate_usd: Some(1.0),
+        },
+    ];
+    let paid_10 = [CashoutEntry {
+        amount: 10.0,
+        currency: "USD",
+        fx_rate_usd: Some(1.0),
+        confirmed: true,
+        paid_at: "2026-06-20 10:00:00",
+    }];
+    let after_10 = discontinued_balances(&holdings, day10, true, &paid_10);
+    assert_eq!(after_10[0], 10.0, "EUR must stay untouched");
+    assert_eq!(after_10[1], 0.0, "USD must be emptied");
+
+    // $15 USD cash-out empties $10 USD and takes $5 / 1.25 = 4 EUR from EUR.
+    let paid_15 = [CashoutEntry {
+        amount: 15.0,
+        currency: "USD",
+        fx_rate_usd: Some(1.0),
+        confirmed: true,
+        paid_at: "2026-06-20 10:00:00",
+    }];
+    let after_15 = discontinued_balances(&holdings, day10, true, &paid_15);
+    assert!((after_15[0] - 6.0).abs() < 1e-12);
+    assert_eq!(after_15[1], 0.0);
+}

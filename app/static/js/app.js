@@ -3318,7 +3318,7 @@ const CP = (() => {
     } else if (_canWrite && (svc.container_status === 'external' || svc.container_status === 'missing')) {
       actions += `<button class="btn btn-danger btn-sm" data-action="forgetDeployment" data-a1="${escapeHtml(svc.slug)}">${t('app.attn.forget')}</button>`;
     }
-    const known = svc.balance_known !== false && svc.balance != null;
+    const known = svc.balance_known !== false && svc.balance != null && svc.balance > 0;
     return {
       key: ['discontinued', svc.slug],
       level: 'fail',

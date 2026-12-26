@@ -5,7 +5,8 @@ use axum::{
 };
 use cashpilot_earnings::{Amounts, Day, Ledger, Reading, RecordedValue, Report, Stream};
 use cashpilot_payouts::{
-    Cashout, Payout, Rates as PayoutRates, Tier, cashout_eligibility, server_totals,
+    Cashout, CashoutEntry, Holding, Payout, Rates as PayoutRates, Tier, cashout_eligibility,
+    discontinued_balances, server_totals,
 };
 use cashpilot_pricing::{Rates, is_points};
 use chrono::{DateTime, Datelike, NaiveDate};
@@ -25,6 +26,7 @@ pub struct Service<'a> {
     pub method: Option<&'a str>,
     pub dashboard_url: &'a str,
     pub notes: &'a str,
+    pub discontinued: bool,
 }
 
 /// Values from the same observation as the daily closes. Missing worker and
@@ -36,6 +38,8 @@ pub struct Context<'a> {
     pub active_services: Option<usize>,
     /// Substitute net node settlements for overlapping confirmations upstream.
     pub payouts: Option<&'a [Payout<'a>]>,
+    /// Confirmed cash-outs per discontinued non-node platform for balance adjustment.
+    pub discontinued_cashouts: BTreeMap<String, Vec<CashoutEntry<'a>>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -208,6 +212,7 @@ impl<'a> Totals<'a> {
         currency: &str,
         balance: f64,
         recorded: Recorded,
+        cashed_out_zero: bool,
     ) {
         let bonus = context
             .services
@@ -230,7 +235,7 @@ impl<'a> Totals<'a> {
         if currency != "USD" {
             if let Some(converted) = usd(balance) {
                 self.converted.push(converted);
-            } else if !is_points(currency) {
+            } else if !cashed_out_zero && !is_points(currency) {
                 self.unpriced.insert(slug);
                 // With incomplete coverage, only the known portion contributes.
                 // A partial price cannot value the whole signup bonus.
@@ -377,6 +382,7 @@ impl Snapshot {
                 &current.currency,
                 current.balance,
                 Recorded::Rate(current.fx_rate_usd),
+                false,
             );
         }
         breakdown.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -493,28 +499,83 @@ impl Snapshot {
                 return Err(SnapshotError::InvalidDate);
             }
             let service = context.services.get(slug).copied().unwrap_or_default();
-            for (currency, &amount) in &report.total.balances {
+            let cashouts = context
+                .discontinued_cashouts
+                .get(slug)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            let mut entries: Vec<(&str, f64, Day, RecordedValue)> =
+                Vec::with_capacity(report.total.balances.len());
+            let mut service_last_day = report.days.last_key_value().map(|(&d, _)| d);
+            for (currency, &raw_amount) in &report.total.balances {
                 // Retired streams can still have newer rows in daily history.
                 let day = report
                     .latest_day(currency)
                     .ok_or(SnapshotError::InvalidDate)?;
+                service_last_day = Some(service_last_day.map_or(day, |prev| prev.max(day)));
+                let recorded = report.recorded_value(currency).unwrap_or_default();
+                entries.push((currency.as_str(), raw_amount, day, recorded));
+            }
+            let adjusted_amounts = if service.discontinued && !cashouts.is_empty() {
+                if let Some(last_day) = service_last_day {
+                    let holdings: Vec<Holding<'_>> = entries
+                        .iter()
+                        .map(|&(currency, raw_amount, _, recorded)| {
+                            let recorded_fx_rate_usd =
+                                match Recorded::from_value(recorded, raw_amount) {
+                                    Recorded::Rate(Some(rate)) => Some(rate),
+                                    _ => None,
+                                };
+                            let live_fx_rate_usd = context.rates.server_to_usd(1.0, currency);
+                            Holding {
+                                currency,
+                                balance: raw_amount,
+                                recorded_fx_rate_usd,
+                                live_fx_rate_usd,
+                            }
+                        })
+                        .collect();
+                    discontinued_balances(&holdings, last_day, true, cashouts)
+                } else {
+                    entries.iter().map(|e| e.1).collect()
+                }
+            } else {
+                entries.iter().map(|e| e.1).collect()
+            };
+            for ((currency, raw_amount, day, mut recorded), amount) in
+                entries.into_iter().zip(adjusted_amounts)
+            {
                 let updated = checked_date(day)?;
                 latest = latest.max(Some(updated));
+                let cashed_out = service.discontinued && amount < raw_amount;
+                if cashed_out && raw_amount > 0.0 {
+                    if amount == 0.0 {
+                        recorded.priced_usd = Some(0.0);
+                        recorded.missing_quote = false;
+                    } else if let Some(priced) = recorded.priced_usd {
+                        recorded.priced_usd = Some(priced * (amount / raw_amount));
+                    }
+                }
                 if currency == "USD" {
                     usd += amount;
                 }
-                let recorded = report.recorded_value(currency).unwrap_or_default();
                 totals.add(
                     &context,
                     slug,
                     currency,
                     amount,
                     Recorded::from_value(recorded, amount),
+                    cashed_out && amount == 0.0,
                 );
-                let largest = *report
+                let raw_largest = *report
                     .largest
                     .get(currency)
                     .ok_or(SnapshotError::InvalidReading)?;
+                let largest = if cashed_out {
+                    raw_largest.min(amount)
+                } else {
+                    raw_largest
+                };
                 let balance = Balance {
                     currency,
                     amount,

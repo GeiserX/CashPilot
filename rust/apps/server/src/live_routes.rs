@@ -79,10 +79,15 @@ pub(crate) use cashpilot_server_auth::resolve_locale;
 #[derive(Clone)]
 pub(crate) struct LiveState {
     pub(crate) store: Arc<ServerStore>,
+    pub(crate) rates: cashpilot_server_jobs::LiveRates,
     pub(crate) fixed_now: Option<DateTime<Utc>>,
 }
 
-pub(crate) fn routes(store: Arc<ServerStore>, fixed_now: Option<DateTime<Utc>>) -> Router {
+pub(crate) fn routes(
+    store: Arc<ServerStore>,
+    rates: cashpilot_server_jobs::LiveRates,
+    fixed_now: Option<DateTime<Utc>>,
+) -> Router {
     Router::new()
         .route("/api/services", get(list_services))
         .route(
@@ -95,7 +100,11 @@ pub(crate) fn routes(store: Arc<ServerStore>, fixed_now: Option<DateTime<Utc>>) 
         )
         .route("/api/fleet/summary", get(get_fleet_summary))
         .route("/api/earnings", get(list_earnings))
-        .with_state(LiveState { store, fixed_now })
+        .with_state(LiveState {
+            store,
+            rates,
+            fixed_now,
+        })
 }
 
 /// Port of `app/main.py:api_list_services` (`GET /api/services`).
@@ -251,6 +260,8 @@ const LATEST_BALANCES_SQL: &str = "
 
 async fn list_earnings(State(state): State<LiveState>) -> Response {
     let store = &state.store;
+    let cat = load_catalog();
+    let live_rates = state.rates.snapshot();
     let res = store.with_connection(|conn| -> rusqlite::Result<Vec<Value>> {
         let mut stmt = conn.prepare(LATEST_BALANCES_SQL)?;
         let rows = stmt.query_map([], |r| {
@@ -267,6 +278,7 @@ async fn list_earnings(State(state): State<LiveState>) -> Response {
         for r in rows {
             out.push(r?);
         }
+        crate::store_bridge::adjust_earnings_summary_rows(conn, cat, Some(&live_rates), &mut out)?;
         Ok(out)
     });
     match res {

@@ -1035,6 +1035,10 @@
     "text": "Deze Desktop is nog niet klaar met aansluiten bij je vloot, dus hij heeft nog geen eigen sleutel. Wacht op zijn volgende levenssignaal en probeer het opnieuw.",
     "source": "e4b2bb915c95"
   },
+  "api.desktop_key_unreadable": {
+    "text": "Deze server kan de sleutel van deze Desktop niet meer lezen. Verwijder zijn rij op Vloot en meld hem opnieuw aan vanuit CashPilotClub Desktop.",
+    "source": "22bf93d59b22"
+  },
   "api.device_ids_deploy_sends_could": {
     "text": "De apparaat-id's die deze uitrol verstuurt, konden niet worden vastgelegd, dus {copy, select, none {is er niets uitgerold} other {zijn kopie {copy} en de kopieën daarna niet uitgerold}}.",
     "source": "580d5cb2d339"
@@ -1850,6 +1854,10 @@
   "api.worker_id_required_multiple_workers": {
     "text": "worker_id is verplicht (meerdere workers online)",
     "source": "275086697ec3"
+  },
+  "api.worker_key_unreadable": {
+    "text": "Deze server kan de sleutel van deze worker niet meer lezen. Een worker met de gedeelde vlootsleutel meldt zich na ongeveer 11 minuten vanzelf opnieuw aan. Als hij met een eenmalig token is toegevoegd, verwijder dan zijn rij op Vloot en voeg hem opnieuw toe met een nieuw token.",
+    "source": "1dc206e4fb67"
   },
   "api.worker_name_client_id_required": {
     "text": "Workernaam of client_id is verplicht",

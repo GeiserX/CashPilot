@@ -555,11 +555,11 @@ pub(crate) fn forget_records(
             conn.execute("DELETE FROM deployments WHERE slug = ?1", [slug])?;
         }
         Some(wid) => {
-            let removed = conn.execute(
+            conn.execute(
                 "DELETE FROM deployment_specs WHERE slug = ?1 AND worker_id = ?2",
                 params![slug, wid],
             )?;
-            if deployed_on_another_worker(conn, slug, wid, removed != 0)? {
+            if deployed_on_another_worker(conn, slug, wid)? {
                 gone = false;
                 if legacy_spec(store, conn, slug)?.is_some_and(|(owner, _)| owner == wid) {
                     conn.execute(
@@ -583,11 +583,10 @@ pub(crate) fn forget_records(
 }
 
 /// 3.x `database._deployed_on_another_worker`.
-fn deployed_on_another_worker(
+pub(crate) fn deployed_on_another_worker(
     conn: &Connection,
     slug: &str,
     wid: i64,
-    removed_placement: bool,
 ) -> rusqlite::Result<bool> {
     let other_spec: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM deployment_specs WHERE slug = ?1 AND worker_id != ?2)",
@@ -597,35 +596,19 @@ fn deployed_on_another_worker(
     if other_spec {
         return Ok(true);
     }
-    // The checked placement can go, but an unreadable report cannot prove
-    // fleet-wide absence. Read the other boxes under the same write lock.
-    let mut stmt = conn.prepare(&format!(
-        "SELECT {} FROM workers WHERE id != ?1",
-        placement::WORKER_COLUMNS
-    ))?;
+    let mut stmt = conn.prepare("SELECT containers, system_info FROM workers WHERE id != ?1")?;
     let mut rows = stmt.query([wid])?;
     while let Some(row) = rows.next()? {
-        let Ok(worker) = Worker::from_row(row) else {
-            return Ok(true);
-        };
-        // Unplaced records have already passed the full fleet checks.
-        if removed_placement
-            && (matches!(
-                placement::inventory_state(&worker),
-                placement::Inventory::Blind | placement::Inventory::Partial
-            ) || worker.listed.iter().any(|item| {
-                item.get("slug")
-                    .and_then(Value::as_str)
-                    .is_none_or(str::is_empty)
-            }))
-        {
+        let containers: Option<String> = row.get(0)?;
+        let system_info: Option<String> = row.get(1)?;
+        let info = placement::decode_info_lossy(system_info.as_deref());
+        if placement::docker_lost(&info) {
             return Ok(true);
         }
-        if placement::docker_lost(&worker.info)
-            || worker
-                .listed
-                .iter()
-                .any(|item| item.get("slug").and_then(Value::as_str) == Some(slug))
+        let listed = placement::decode_list_lossy(containers.as_deref());
+        if listed
+            .iter()
+            .any(|item| item.get("slug").and_then(Value::as_str) == Some(slug))
         {
             return Ok(true);
         }

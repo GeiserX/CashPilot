@@ -1035,6 +1035,10 @@
     "text": "Bu Desktop filonuza katılmayı henüz bitirmedi, bu yüzden henüz kendi anahtarı yok. Bir sonraki yaşam sinyalini bekleyip yeniden deneyin.",
     "source": "e4b2bb915c95"
   },
+  "api.desktop_key_unreadable": {
+    "text": "Bu sunucu artık bu Desktop'ın anahtarını okuyamıyor. Filo sayfasından satırını kaldırın ve CashPilotClub Desktop üzerinden yeniden katılın.",
+    "source": "22bf93d59b22"
+  },
   "api.device_ids_deploy_sends_could": {
     "text": "Bu dağıtımın gönderdiği cihaz ID'leri kaydedilemedi, bu yüzden {copy, select, none {hiçbir şey dağıtılmadı} other {{copy}. kopya ve ondan sonraki kopyalar dağıtılmadı}}.",
     "source": "580d5cb2d339"
@@ -1850,6 +1854,10 @@
   "api.worker_id_required_multiple_workers": {
     "text": "worker_id gerekli (birden fazla worker çevrimiçi)",
     "source": "275086697ec3"
+  },
+  "api.worker_key_unreadable": {
+    "text": "Bu sunucu artık bu worker'ın anahtarını okuyamıyor. Paylaşılan filo anahtarını kullanan bir worker yaklaşık 11 dakika sonra kendiliğinden yeniden katılır. Tek kullanımlık belirteçle eklendiyse Filo sayfasından satırını kaldırın ve yeni bir belirteçle tekrar ekleyin.",
+    "source": "1dc206e4fb67"
   },
   "api.worker_name_client_id_required": {
     "text": "Worker adı veya client_id gerekli",

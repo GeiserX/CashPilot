@@ -106,8 +106,9 @@ def _run_block(
     data_dir: Path,
     log_file: Path,
     extra_env: dict[str, str] | None = None,
+    block: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    block = extract_ui_backup_block()
+    block = block or extract_ui_backup_block()
     env = os.environ.copy()
     env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
     env["FAKE_DOCKER_DATA"] = str(data_dir)
@@ -307,6 +308,29 @@ def test_docker_start_failure_returns_nonzero_but_keeps_complete_backup(tmp_path
     )
     assert (out_dir / "cashpilot.db").read_text(encoding="utf-8") == "db-complete"
     assert (out_dir / ".fernet_key").read_text(encoding="utf-8") == "fernet-complete"
+
+
+@pytest.mark.parametrize("shell", _shells())
+def test_worker_block_says_the_worker_may_be_stopped_when_it_does_not_start(tmp_path: Path, shell: str) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _make_fake_docker(bin_dir)
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    log_file = tmp_path / "docker.log"
+
+    res = _run_block(
+        shell,
+        work_dir,
+        bin_dir,
+        tmp_path / "container_data",
+        log_file,
+        extra_env={"FAKE_DOCKER_FAIL_START": "1"},
+        block=extract_worker_backup_block(),
+    )
+    assert res.returncode != 0
+    assert "cashpilot-worker may be stopped; docker start cashpilot-worker failed, start it manually" in res.stderr
+    assert log_file.read_text(encoding="utf-8").count("start cashpilot-worker") == 5
 
 
 @pytest.mark.parametrize("shell", _shells())
