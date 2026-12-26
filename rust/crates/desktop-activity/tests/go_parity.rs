@@ -442,7 +442,7 @@ async fn activity_bindings_and_sampler_and_refresh_end_to_end() {
     assert!(after_refresh.networks_enabled);
 
     // D06: Enable activity
-    let enabled_view = svc.set_activity_enabled(true).unwrap();
+    let enabled_view = svc.set_activity_enabled(true).await.unwrap();
     assert!(enabled_view.enabled);
 
     // D09: Run a sampler round
@@ -486,7 +486,7 @@ async fn activity_bindings_and_sampler_and_refresh_end_to_end() {
     assert_eq!(detail.raw_hours, 24);
 
     // D06: Turning activity off immediately deletes raw addresses
-    let off_view = svc.set_activity_enabled(false).unwrap();
+    let off_view = svc.set_activity_enabled(false).await.unwrap();
     assert!(!off_view.enabled);
     let detail_off = svc
         .get_activity_detail_at("cashpilot-honeygain", 1, now_unix)
@@ -515,8 +515,9 @@ async fn m1_hung_engine_is_bounded_by_round_and_sweep_timeouts() {
         Arc::new(Deltas::new()),
     )
     .with_timeouts(Duration::from_millis(60), Duration::from_millis(60));
+    // Go goes on under its expired context (`round.go:67,85`): the pull failed.
     let res = runner.round(CancellationToken::new(), 1_790_000_100).await;
-    assert_eq!(res.unwrap_err(), "timeout");
+    assert_eq!(res.unwrap().worker_status, "no_image");
 
     // Hung sweep is also bounded by sweep_timeout
     let engine2 = Arc::new(FakeActivityEngine::new());
@@ -594,7 +595,8 @@ async fn round_timeout_waits_for_its_probe_tasks() {
     )
     .with_timeouts(Duration::from_millis(80), Duration::from_millis(2000));
     let res = runner.round(CancellationToken::new(), 1_790_000_100).await;
-    assert_eq!(res.unwrap_err(), "timeout");
+    let window = res.unwrap();
+    assert_eq!(window.samples[0].status, "probe_failed");
     assert_eq!(
         engine.probes_finished(),
         1,
@@ -733,7 +735,7 @@ async fn m2_m12_post_round_timestamp_generation_gate_retry_delete_spikes_and_sam
         ActivityService::with_geo_url(app.clone(), dir.path(), engine.clone(), "")
             .with_clock(Arc::new(move || clock_c.load(Ordering::SeqCst))),
     );
-    svc.set_activity_enabled(true).unwrap();
+    svc.set_activity_enabled(true).await.unwrap();
 
     let runner = ActivityRunner::new(engine.clone(), svc.worker_id(), Arc::new(Deltas::new()));
     let gen0 = svc.activity_gen();
@@ -765,7 +767,7 @@ async fn m2_m12_post_round_timestamp_generation_gate_retry_delete_spikes_and_sam
     );
 
     // m12: retry_activity_delete clears lingering raw rows on next tick when off
-    svc.set_activity_enabled(false).unwrap();
+    svc.set_activity_enabled(false).await.unwrap();
     app.with_store_mut(|store| {
         record_activity(
             store,
@@ -883,21 +885,16 @@ async fn m2_m12_post_round_timestamp_generation_gate_retry_delete_spikes_and_sam
             .iter()
             .any(|a| a.subject == "cashpilot-spike:opens")
     );
-
-    // m12: start_sampler starts and stops cleanly
-    let handle = svc.start_sampler(CancellationToken::new());
-    tokio::time::sleep(Duration::from_millis(20)).await;
-    handle.stop().await;
 }
 
-#[test]
-fn activity_setting_survives_unreadable_config() {
+#[tokio::test]
+async fn activity_setting_survives_unreadable_config() {
     // Go keeps the in-memory config when config.json is missing or unreadable
     // (`internal/config/config.go:400-404`, `442-453`); a clean read still applies.
     let (app, _events, dir) = build_app();
     let svc =
         ActivityService::with_geo_url(app, dir.path(), Arc::new(FakeActivityEngine::new()), "");
-    svc.set_activity_enabled(true).unwrap();
+    svc.set_activity_enabled(true).await.unwrap();
     assert!(svc.activity_on());
     let cfg_path = dir.path().join("config.json");
     let good = std::fs::read_to_string(&cfg_path).unwrap();
@@ -913,8 +910,8 @@ fn activity_setting_survives_unreadable_config() {
     assert!(!svc.activity_on());
 }
 
-#[test]
-fn set_activity_enabled_updates_settings_state() {
+#[tokio::test]
+async fn set_activity_enabled_updates_settings_state() {
     // Go `activity_app.go:226` saves through `cfg.Update`, which also changes the live
     // config every reader shares, Settings included.
     let (app, _events, dir) = build_app();
@@ -925,9 +922,9 @@ fn set_activity_enabled_updates_settings_state() {
         "",
     );
     assert!(!app.get_settings_state().unwrap().config.activity_enabled);
-    svc.set_activity_enabled(true).unwrap();
+    svc.set_activity_enabled(true).await.unwrap();
     assert!(app.get_settings_state().unwrap().config.activity_enabled);
-    svc.set_activity_enabled(false).unwrap();
+    svc.set_activity_enabled(false).await.unwrap();
     assert!(!app.get_settings_state().unwrap().config.activity_enabled);
 }
 
@@ -1018,4 +1015,41 @@ async fn ipgeo_download_removes_gzip_left_by_a_dropped_attempt() {
     assert!(dir.path().join("unrelated.tmp").exists());
 
     server.abort();
+}
+
+/// Whatever becomes of the rounds, an address goes after a day.
+#[tokio::test]
+async fn old_addresses_go_when_it_is_off_without_docker_and_when_a_round_fails() {
+    for case in ["off", "no docker", "no image", "failed probe"] {
+        let (app, _events, dir) = build_app();
+        let engine = Arc::new(FakeActivityEngine::new());
+        engine.set_earners(vec![earner("c1", "cashpilot-honeygain", "bridge")]);
+        engine.set_fail_earners(case == "no docker");
+        engine.set_fail_image(case == "no image");
+        let svc = ActivityService::with_geo_url(app.clone(), dir.path(), engine, "");
+        svc.set_activity_enabled(case != "off").await.unwrap();
+        let runner = svc.runner();
+        let now = 1_790_000_100;
+        svc.begin(&runner, CancellationToken::new(), now).await;
+        // It gets old while the app runs. Nothing else of the round deletes it.
+        app.with_store_mut(|store| {
+            let at = now + 60;
+            let new =
+                "INSERT INTO activity_dest_raw (container, window_end, dir, proto, ip, port, class)
+                 VALUES ('gone', ?1, 'out', 'tcp', '203.0.113.71', 443, 'public')";
+            store.write(|tx| Ok(tx.execute(new, [at])?)).unwrap();
+        })
+        .unwrap();
+        let later = now + 90_000;
+        svc.activity_tick(&runner, CancellationToken::new(), later)
+            .await;
+        let left = app
+            .with_store(|s| {
+                let all = "SELECT COUNT(*) FROM activity_dest_raw";
+                let count = s.connection().query_row(all, [], |r| r.get::<_, i64>(0));
+                count.unwrap()
+            })
+            .unwrap();
+        assert_eq!(left, 0, "{case}");
+    }
 }

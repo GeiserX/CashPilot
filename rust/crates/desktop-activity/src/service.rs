@@ -15,19 +15,22 @@ use crate::store::{
     record_activity,
 };
 use cashpilot_activity_api::Period;
-use cashpilot_desktop_app::{DesktopApp, Notification, device_hostname, i18n};
+use cashpilot_desktop_app::{DesktopApp, ERR_SETTINGS_LOCKED, device_hostname, i18n};
 use cashpilot_desktop_runtime::config::{load_config, update_config};
 use cashpilot_desktop_usage::usage_hours;
-use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+use std::fs::{File, TryLockError};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tokio::task::JoinHandle;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio_util::sync::CancellationToken;
+
+/// How long a change of the switch waits for another program that saves the settings.
+const SETTINGS_WAIT: Duration = Duration::from_secs(15);
+const SETTINGS_RETRY: Duration = Duration::from_millis(25);
 
 /// One value of a dimension and how often it was seen (`activity_app.go:17-20`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -208,6 +211,10 @@ struct WriteGate {
 /// Stateful controller for Activity bindings (D04–D08) and the 5-minute sampler (D09).
 pub struct ActivityService {
     app: Arc<DesktopApp>,
+    /// The folder of `config.json`.
+    app_dir: PathBuf,
+    /// The folder of the network table and the database. It is also a part of the worker label, so
+    /// a helper that an earlier version left here is ours.
     data_dir: PathBuf,
     engine: Arc<dyn ActivityEngine>,
     deltas: Arc<Deltas>,
@@ -222,43 +229,46 @@ pub struct ActivityService {
 impl ActivityService {
     pub fn new(
         app: Arc<DesktopApp>,
-        data_dir: impl Into<PathBuf>,
+        app_dir: impl Into<PathBuf>,
         engine: Arc<dyn ActivityEngine>,
     ) -> Self {
-        Self::with_geo_url(app, data_dir, engine, IPGEO_URL)
+        Self::with_geo_url(app, app_dir, engine, IPGEO_URL)
     }
 
     /// Construct an [`ActivityService`] wired to a live [`cashpilot_docker_engine::DockerEngine`].
     pub fn with_docker(
         app: Arc<DesktopApp>,
-        data_dir: impl Into<PathBuf>,
+        app_dir: impl Into<PathBuf>,
         docker: Arc<cashpilot_docker_engine::DockerEngine>,
     ) -> Self {
         Self::new(
             app,
-            data_dir,
+            app_dir,
             Arc::new(crate::docker::DockerActivityEngine::new(docker)),
         )
     }
 
     pub fn with_geo_url(
         app: Arc<DesktopApp>,
-        data_dir: impl Into<PathBuf>,
+        app_dir: impl Into<PathBuf>,
         engine: Arc<dyn ActivityEngine>,
         geo_url: impl Into<String>,
     ) -> Self {
-        let dir = data_dir.into();
-        let geo = Arc::new(IpGeo::new(&dir, geo_url));
+        let app_dir = app_dir.into();
+        let data_dir = app_dir.join("data");
+        let geo = Arc::new(IpGeo::new(&data_dir, geo_url));
+        let on = app.live_config().is_ok_and(|c| c.activity_enabled);
         Self {
             app,
-            data_dir: dir,
+            app_dir,
+            data_dir,
             engine,
             deltas: Arc::new(Deltas::new()),
             geo,
             clock: Arc::new(Self::now_unix),
             meta: Mutex::new(RoundMeta::default()),
             write_gate: Mutex::new(WriteGate::default()),
-            activity_last: AtomicBool::new(false),
+            activity_last: AtomicBool::new(on),
         }
     }
 
@@ -281,7 +291,7 @@ impl ActivityService {
     }
 
     pub fn activity_on(&self) -> bool {
-        match load_config(&self.data_dir) {
+        match load_config(&self.app_dir) {
             Ok((c, true)) => {
                 self.activity_last
                     .store(c.activity_enabled, Ordering::SeqCst);
@@ -293,25 +303,30 @@ impl ActivityService {
         }
     }
 
-    fn update_activity_enabled_config(&self, on: bool) -> Result<(), String> {
-        // Use desktop-runtime's `update_config` for regular-file lock validation and dir sync (`config.rs:673`).
-        update_config(
-            &self.data_dir,
-            &|f| {
-                f.lock_exclusive()
-                    .map(|()| true)
-                    .map_err(|e| format!("failed to lock config.json.lock: {e}"))
-            },
-            |cfg, _| {
+    /// Another program can keep the settings locked. This tries again for [`SETTINGS_WAIT`], or
+    /// until the app ends.
+    fn save_switch(&self, on: bool) -> Result<(), String> {
+        let lock = |f: &File| match f.try_lock() {
+            Ok(()) => Ok(true),
+            Err(TryLockError::WouldBlock) => Ok(false),
+            Err(TryLockError::Error(e)) => Err(format!("failed to lock config.json.lock: {e}")),
+        };
+        let cancel = self.app.cancellation_token();
+        let until = Instant::now() + SETTINGS_WAIT;
+        loop {
+            let saved = update_config(&self.app_dir, &lock, |cfg, _| {
                 cfg.activity_enabled = on;
                 true
-            },
-        )?;
-        self.activity_last.store(on, Ordering::SeqCst);
-        // Go's `cfg.Update` changes the live config too (`activity_app.go:226`), so the
-        // Settings copy follows the switch. A failed reload keeps the saved file as written.
-        let _ = self.app.reload_config();
-        Ok(())
+            })?;
+            if saved.is_some() {
+                self.activity_last.store(on, Ordering::SeqCst);
+                return Ok(());
+            }
+            if cancel.is_cancelled() || Instant::now() >= until {
+                return Err(ERR_SETTINGS_LOCKED.to_owned());
+            }
+            std::thread::sleep(SETTINGS_RETRY);
+        }
     }
 
     fn now_unix() -> i64 {
@@ -413,17 +428,19 @@ impl ActivityService {
     }
 
     /// D06: `SetActivityEnabled` (`activity_app.go:218-270`).
-    pub fn set_activity_enabled(&self, on: bool) -> Result<ActivityView, String> {
+    ///
+    /// It can wait for the settings and the disk, so not on an async worker.
+    pub async fn set_activity_enabled(&self, on: bool) -> Result<ActivityView, String> {
         self.app.ready()?;
         let was = self.activity_on();
         if on {
             let mut gate = self.write_gate.lock().map_err(|_| "lock poisoned")?;
-            self.update_activity_enabled_config(true)?;
+            self.save_switch(true)?;
             gate.delete_pending = false;
         } else {
             let mut gate = self.write_gate.lock().map_err(|_| "lock poisoned")?;
             gate.generation = gate.generation.wrapping_add(1);
-            self.update_activity_enabled_config(false)?;
+            self.save_switch(false)?;
             if let Err(del_err) = self.delete_activity_rows(false) {
                 gate.delete_pending = true;
                 let msg = i18n::t(
@@ -436,18 +453,27 @@ impl ActivityService {
             gate.delete_pending = false;
         }
 
+        // The settings that the app holds follow. A look that fails keeps the saved ones as written.
+        let _ = self.app.reload_config_off_worker().await;
         if on != was {
             self.deltas.reset();
         }
-        if on && !was && self.geo.needs_refresh() {
-            let geo = self.geo.clone();
-            if let Ok(handle) = tokio::runtime::Handle::try_current() {
-                handle.spawn(async move {
-                    let _ = geo.download().await;
-                });
-            }
+        if on && !was {
+            self.refresh_old_networks();
         }
         self.get_activity(1)
+    }
+
+    /// Download the network table when it is missing or old. Nobody waits for it, and the end of
+    /// the app ends it.
+    fn refresh_old_networks(&self) {
+        if !self.geo.needs_refresh() {
+            return;
+        }
+        let (geo, cancel) = (Arc::clone(&self.geo), self.app.cancellation_token());
+        tokio::spawn(async move {
+            let _ = cancel.run_until_cancelled(geo.download()).await;
+        });
     }
 
     /// D07: `DeleteActivityData` (`activity_app.go:282-290`).
@@ -464,30 +490,12 @@ impl ActivityService {
     /// D08: `RefreshActivityNetworks` (`activity_app.go:293-305`).
     pub async fn refresh_activity_networks(&self) -> Result<ActivityView, String> {
         self.app.ready()?;
-        self.geo.download().await?;
-        self.get_activity(1)
-    }
-
-    /// Activity alerts of the last 24 hours for the notification bell (`activity_app.go:308-321`).
-    pub fn activity_notifications(&self, now_unix: i64) -> Vec<Notification> {
-        let Ok(Ok(alerts)) = self
-            .app
-            .with_store(|store| activity_alerts(store, now_unix - 86_400))
-        else {
-            return Vec::new();
+        let cancel = self.app.cancellation_token();
+        match cancel.run_until_cancelled(self.geo.download()).await {
+            Some(done) => done?,
+            None => return Err("app has stopped".to_owned()),
         };
-        let title = i18n::t(&self.locale(), "go.app.notify.activity.title", &[]);
-        alerts
-            .into_iter()
-            .map(|al| Notification {
-                level: "warning".to_owned(),
-                title: title.clone(),
-                message: al.message,
-                runtime: false,
-                reminder: None,
-                dynamic: None,
-            })
-            .collect()
+        self.get_activity(1)
     }
 
     /// Current delete generation (exposed for concurrency tests).
@@ -495,7 +503,7 @@ impl ActivityService {
         self.write_gate.lock().map(|g| g.generation).unwrap_or(0)
     }
 
-    /// Mark a switch-off delete as pending (mirrors startup when activity is off, `activity_sampler.go:120`).
+    /// A switch-off whose delete is not done yet: the next round deletes, while the switch is off.
     pub fn mark_delete_pending(&self) {
         if let Ok(mut gate) = self.write_gate.lock() {
             gate.delete_pending = true;
@@ -801,93 +809,64 @@ impl ActivityService {
         } else {
             self.retry_activity_delete();
         }
-        let hour = now_unix / 3600;
-        let due = self
-            .meta
-            .lock()
-            .map(|m| hour != m.last_purge)
-            .unwrap_or(true);
-        if !due {
+        // Whatever became of the round, and also without one: what is old goes.
+        if cancel.is_cancelled() || !self.purge_if_due(now_unix) {
             return;
         }
-        match self
-            .app
-            .with_store_mut(|store| purge_activity(store, now_unix))
-        {
-            Ok(Ok(busy)) => {
-                if busy {
-                    let msg = i18n::t(&self.locale(), "go.app.activity.busy", &[]);
-                    self.app.emit_notice("activity", &msg);
-                }
+        if enabled {
+            self.activity_spikes(now_unix, generation);
+            self.refresh_old_networks();
+        }
+    }
+
+    /// Once an hour, also while Activity is off, delete the addresses of the day before and what is
+    /// older than the history. `true`: it was due and is done. After a failure it stays due.
+    fn purge_if_due(&self, now_unix: i64) -> bool {
+        let hour = now_unix / 3600;
+        if self.meta.lock().is_ok_and(|m| hour == m.last_purge) {
+            return false;
+        }
+        let done = self.app.with_store_mut(|s| purge_activity(s, now_unix));
+        match done.and_then(|purged| purged.map_err(|e| e.to_string())) {
+            Ok(true) => {
+                let msg = i18n::t(&self.locale(), "go.app.activity.busy", &[]);
+                self.app.emit_notice("activity", &msg);
             }
-            Ok(Err(err)) => {
-                self.app.emit_error("activity", &err.to_string());
-                return;
-            }
+            Ok(false) => {}
             Err(err) => {
                 self.app.emit_error("activity", &err);
-                return;
+                return false;
             }
         }
         if let Ok(mut meta) = self.meta.lock() {
             meta.last_purge = hour;
         }
-        if enabled {
-            self.activity_spikes(now_unix, generation);
-            if self.geo.needs_refresh() {
-                let geo = self.geo.clone();
-                tokio::spawn(async move {
-                    let _ = geo.download().await;
-                });
-            }
-        }
+        true
     }
 
-    /// D09: Start the 5-minute wall-clock activity sampler (`activity_sampler.go:111-145`).
-    pub fn start_sampler(
-        self: &Arc<Self>,
-        parent_cancel: CancellationToken,
-    ) -> ActivitySamplerHandle {
-        if let Ok(mut gate) = self.write_gate.lock() {
-            gate.delete_pending = !self.activity_on();
+    /// What the rounds of one loop work with.
+    pub fn runner(&self) -> ActivityRunner {
+        let engine = Arc::clone(&self.engine);
+        ActivityRunner::new(engine, self.worker_id(), Arc::clone(&self.deltas))
+    }
+
+    /// Before the first round, which can be 5 minutes away: delete what got old while no app ran,
+    /// and remove the helpers of a round that died with the app (`activity_sampler.go:111-131`). A
+    /// switch-off can have lost its delete with the app too, so while Activity is off no address
+    /// stays.
+    pub async fn begin(&self, runner: &ActivityRunner, cancel: CancellationToken, now_unix: i64) {
+        self.purge_if_due(now_unix);
+        if self.activity_on() {
+            runner.sweep(cancel, SystemTime::now()).await;
+        } else {
+            self.mark_delete_pending();
+            self.retry_activity_delete();
         }
-        let cancel = parent_cancel.child_token();
-        let loop_cancel = cancel.clone();
-        let svc = self.clone();
-        let runner = Arc::new(ActivityRunner::new(
-            self.engine.clone(),
-            self.worker_id(),
-            self.deltas.clone(),
-        ));
-        let task = tokio::spawn(async move {
-            if svc.activity_on() {
-                let _ = runner.sweep(loop_cancel.clone(), SystemTime::now()).await;
-            }
-            loop {
-                let now = Self::now_unix();
-                let next = (now / WINDOW_SECONDS + 1) * WINDOW_SECONDS + 5;
-                let wait = (next - now).max(1) as u64;
-                tokio::select! {
-                    _ = loop_cancel.cancelled() => return,
-                    _ = tokio::time::sleep(Duration::from_secs(wait)) => {}
-                }
-                svc.activity_tick(&runner, loop_cancel.clone(), Self::now_unix())
-                    .await;
-            }
-        });
-        ActivitySamplerHandle { cancel, task }
     }
 }
 
-/// Handle to the running activity sampler loop (`activity_sampler.go:147-152`).
-pub struct ActivitySamplerHandle {
-    cancel: CancellationToken,
-    task: JoinHandle<()>,
-}
-
-impl ActivitySamplerHandle {
-    pub async fn stop(self) {
-        self.cancel.cancel();
-        let _ = self.task.await;
-    }
+/// How long it is to the next round, a few seconds after the next 5 minutes of the clock.
+pub fn until_next_round(now_unix: i64) -> Duration {
+    let next = (now_unix.div_euclid(WINDOW_SECONDS) + 1) * WINDOW_SECONDS + 5;
+    Duration::from_secs((next - now_unix) as u64)
 }

@@ -1208,34 +1208,24 @@ impl ActivityRunner {
             return Err("a round is already running");
         };
         let round_cancel = cancel.child_token();
-        // The probe tasks live in a set owned here, not by `round_inner`, so a round
-        // that times out still owns them: it cancels them and waits for them before
-        // the round lock is released (Go `round.go:153`, `wg.Wait()` under the
-        // expired context). No task of an old round can still use the engine or
-        // write `Deltas` once the next round may start.
+        // The probe tasks live in a set owned here, not by `round_inner`, so no task of an old
+        // round can use the engine or write `Deltas` once the next round may start.
         let mut tasks: tokio::task::JoinSet<Sample> = tokio::task::JoinSet::new();
-        let res = tokio::time::timeout(
-            self.round_timeout,
-            self.round_inner(round_cancel.clone(), now_unix, &mut tasks),
-        )
-        .await;
-        match res {
-            Ok(inner) => inner,
-            Err(_) => {
-                round_cancel.cancel();
-                // Cancelled probes clean up their helper; give them the sweep bound,
-                // then abort what is still running and wait for the aborts.
-                let drained = tokio::time::timeout(self.sweep_timeout, async {
-                    while tasks.join_next().await.is_some() {}
-                })
-                .await;
-                if drained.is_err() {
-                    tasks.abort_all();
-                    while tasks.join_next().await.is_some() {}
-                }
-                Err("timeout")
+        {
+            let round = self.round_inner(round_cancel.clone(), now_unix, &mut tasks);
+            tokio::pin!(round);
+            if let Ok(done) = tokio::time::timeout(self.round_timeout, &mut round).await {
+                return done;
+            }
+            // Go goes on under its expired context: each call that is left fails, each probe
+            // removes its helper, and what was measured counts.
+            round_cancel.cancel();
+            if let Ok(done) = tokio::time::timeout(self.sweep_timeout, &mut round).await {
+                return done;
             }
         }
+        tasks.shutdown().await;
+        Err("timeout")
     }
 
     async fn round_inner(
