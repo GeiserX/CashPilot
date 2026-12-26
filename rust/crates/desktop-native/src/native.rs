@@ -1780,7 +1780,7 @@ impl NativeProvider {
             }
             #[cfg(unix)]
             if let Some(pid) = child.id() {
-                let _ = cashpilot_desktop_runtime::process_probe::kill_owned_process_group(pid);
+                let _ = cashpilot_desktop_runtime::process_probe::kill_group_of_ended_child(pid);
             }
             return ChildOutcome::Exited(child.wait().await);
         }
@@ -1815,7 +1815,8 @@ impl NativeProvider {
                 if leader_exited_on_term {
                     // Leader exited cleanly on SIGTERM; sweep any surviving helper children in its
                     // process group while the unreaped zombie still pins PID/PGID.
-                    let _ = cashpilot_desktop_runtime::process_probe::kill_owned_process_group(pid);
+                    let _ =
+                        cashpilot_desktop_runtime::process_probe::kill_group_of_ended_child(pid);
                 } else {
                     // Leader did not exit within grace; escalate to SIGKILL on leader + group.
                     let _ = (self.signal_fn)(pid, true);
@@ -1836,6 +1837,24 @@ impl NativeProvider {
         ChildOutcome::Exited(child.wait().await)
     }
 
+    /// End what the ended process of `entry` left in its own group.
+    ///
+    /// Nothing is sent once another process has the number: the system gives no number away while
+    /// a group has it, so then the group of the service was empty. What is left is a stranger that
+    /// got the number, made a group of its own and ended before its children did, all of it since
+    /// the last look at the process, [`Self::adopt_poll_interval`] ago.
+    #[cfg(unix)]
+    fn sweep_group(&self, entry: &NativeRegistryEntry) {
+        if is_own_group_entry(entry)
+            && entry.pid > 0
+            && matches!((self.probe_fn)(entry.pid), ProcessProbe::NotFound)
+        {
+            let _ = cashpilot_desktop_runtime::process_probe::kill_owned_process_group(
+                entry.pid as u32,
+            );
+        }
+    }
+
     /// Supervise an already-running process adopted from `native/state.json`.
     async fn watch_adopted(&self, mp: &Managed, entry: &NativeRegistryEntry) -> AdoptedOutcome {
         let poll = self.adopt_poll_interval.max(Duration::from_millis(10));
@@ -1854,11 +1873,7 @@ impl NativeProvider {
                         let _ = job.terminate();
                     }
                     #[cfg(unix)]
-                    if is_own_group_entry(entry) && entry.pid > 0 {
-                        let _ = cashpilot_desktop_runtime::process_probe::kill_owned_process_group(
-                            entry.pid as u32,
-                        );
-                    }
+                    self.sweep_group(entry);
                     return AdoptedOutcome::Exited;
                 }
                 EntryOwnership::Ours | EntryOwnership::Unknown(_) => {}
@@ -1880,11 +1895,7 @@ impl NativeProvider {
         match self.end_other(entry, false, grace).await {
             Ok(()) => {
                 #[cfg(unix)]
-                if is_own_group_entry(entry) && entry.pid > 0 {
-                    let _ = cashpilot_desktop_runtime::process_probe::kill_owned_process_group(
-                        entry.pid as u32,
-                    );
-                }
+                self.sweep_group(entry);
                 AdoptedOutcome::Stopped
             }
             Err(_) => AdoptedOutcome::StopFailed,
@@ -1955,6 +1966,11 @@ impl NativeProvider {
             return Ok(false);
         }
         if e.create_time == 0 && e.pid > 0 && (self.stat_fn)(e.pid).2 {
+            return Ok(false);
+        }
+        // It runs, or nobody can tell: a second one never starts. Whoever looks after the services
+        // finds it again by the list.
+        if self.ownership(e) != EntryOwnership::NotOurs {
             return Ok(false);
         }
         // An update that failed after its new files were in place left the old entry.
@@ -2616,6 +2632,12 @@ impl NativeProvider {
         if self.look(&e, LOOK_AGAIN, is_certain).await != EntryOwnership::Ours {
             return Ok(false);
         }
+        // An earlier version started this one, or wrote the list last. It can be at work itself.
+        if !is_own_group_entry(&e)
+            && let Some(ask) = &self.may_start
+        {
+            ask().map_err(NativeError::NotNow)?;
+        }
         if is_starting_entry(&e) {
             self.complete_starting_entry(&held, &e).await?;
             if let Some(updated) = self.read_registry()?.entries.get(slug).cloned() {
@@ -2625,6 +2647,7 @@ impl NativeProvider {
         let log_path = self.base_dir.join(&e.slug).join("log");
         rotate_log_async(log_path.clone(), self.log_cap).await;
         let adopted_pid = u32::try_from(e.pid).ok();
+        // On Windows the job has only the leader and the children that it starts from now on.
         let job = adopted_pid.and_then(|p| NativeJob::assign_pid(p).ok());
         let mp = Arc::new(Managed {
             slug: e.slug.clone(),
@@ -2709,51 +2732,31 @@ impl NativeProvider {
         held: &ServiceLock,
         e: &NativeRegistryEntry,
     ) -> Result<(), NativeError> {
-        let recover_windows = || -> Option<(i32, String, i64)> {
-            if cfg!(windows) && !e.bin_path.is_empty() && e.create_time > 0 {
-                find_live_process_by_exe_since(&e.bin_path, e.create_time)
-            } else {
-                None
-            }
-        };
-        let gate_still_ours = matches!(
-            (self.probe_fn)(e.pid),
-            ProcessProbe::Alive(ref live) if e.create_time != 0 && live.create_time_ms == e.create_time
-        );
-        if cfg!(windows) && !gate_still_ours {
-            if let Some((found_pid, found_exe, found_ct)) = recover_windows() {
-                return self
-                    .update_entry(held, |current| {
-                        if let Some(entry) = current {
-                            entry.pid = found_pid;
-                            entry.exe_path = found_exe.clone();
-                            entry.create_time = found_ct;
-                            entry.extra.remove(STARTING_FIELD);
-                        }
-                    })
-                    .await;
-            }
-            return Err(NativeError::Text(format!(
-                "starting gate pid={} exited before the node could be identified",
-                e.pid
-            )));
+        // On Windows the node is never the process of the gate, also not while that one still runs:
+        // the entry keeps `starting` until the node is found.
+        if cfg!(windows) {
+            let node = (!e.bin_path.is_empty() && e.create_time > 0)
+                .then(|| find_live_process_by_exe_since(&e.bin_path, e.create_time))
+                .flatten();
+            let Some((pid, exe_path, create_time)) = node else {
+                return Err(NativeError::Text(format!(
+                    "the node that the starting process pid={} makes is not there yet",
+                    e.pid
+                )));
+            };
+            return self
+                .update_entry(held, |current| {
+                    if let Some(entry) = current {
+                        entry.pid = pid;
+                        entry.exe_path = exe_path.clone();
+                        entry.create_time = create_time;
+                        entry.extra.remove(STARTING_FIELD);
+                    }
+                })
+                .await;
         }
         let (exe_path, ct) = self.child_identity(e.pid, &e.bin_path).await?;
         if exe_path.is_empty() || (e.create_time != 0 && ct != 0 && ct != e.create_time) {
-            // The gate exited during `child_identity`: never save a dead gate PID with
-            // `starting` removed. Re-check for the real Windows node first.
-            if let Some((found_pid, found_exe, found_ct)) = recover_windows() {
-                return self
-                    .update_entry(held, |current| {
-                        if let Some(entry) = current {
-                            entry.pid = found_pid;
-                            entry.exe_path = found_exe.clone();
-                            entry.create_time = found_ct;
-                            entry.extra.remove(STARTING_FIELD);
-                        }
-                    })
-                    .await;
-            }
             return Err(NativeError::Text(format!(
                 "starting process pid={} exited before its identity could be confirmed",
                 e.pid
@@ -3055,19 +3058,24 @@ impl NativeProvider {
                     };
                     if !node_confirmed_dead {
                         // Keep the node's real PID in state.json (never overwrite with 0).
-                        mp.inner.lock().unwrap().pid = Some(npid);
+                        // The supervisor watches it from now on, as one that was taken over, and
+                        // starts none beside it. When the list cannot be written, it still names
+                        // the gate, and the node is found by its program.
                         if let Some(mut entry) = taken.clone() {
                             entry.pid = npid as i32;
                             entry.exe_path = nexe;
                             entry.create_time = nct;
                             entry.extra.remove(STARTING_FIELD);
-                            if self
-                                .update_entry(held, |current| *current = Some(entry.clone()))
-                                .await
-                                .is_ok()
                             {
-                                mp.inner.lock().unwrap().recorded = Some(entry);
+                                let mut g = mp.inner.lock().unwrap();
+                                g.pid = Some(npid);
+                                g.child = None;
+                                g.adopted = true;
+                                g.recorded = Some(entry.clone());
                             }
+                            let _ = self
+                                .update_entry(held, |current| *current = Some(entry.clone()))
+                                .await;
                         }
                     }
                 }
@@ -5177,6 +5185,132 @@ mod tests {
             "stopped"
         );
         assert!(p.procs.lock().unwrap().is_empty());
+    }
+
+    // The number of an ended service can go to a program of somebody else, which has a group of its
+    // own then. Neither the look at the service nor its stop may end that one.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_process_group_of_a_stranger_lives_on() {
+        use std::os::unix::process::CommandExt;
+        let dir = tempfile::tempdir().unwrap();
+        let body = earner("v1", "");
+        let (mut p, _) = provider(dir.path(), &[("https://x/1", body.clone())]);
+        // Until this stop, the number is still that of the service.
+        let given_away = Arc::new(std::sync::OnceLock::<(CancellationToken, _)>::new());
+        let until = Arc::clone(&given_away);
+        let real = Arc::clone(&p.probe_fn);
+        let stranger = std::process::Command::new("/bin/sleep")
+            .arg("60")
+            .process_group(0)
+            .spawn();
+        let mut stranger = stranger.unwrap();
+        let number = stranger.id() as i32;
+        Arc::get_mut(&mut p).unwrap().probe_fn = Arc::new(move |pid| match until.get() {
+            Some((stop, is)) if pid == number && !stop.is_cancelled() => ProcessProbe::Alive(
+                cashpilot_desktop_runtime::uninstall::ProcessIdentity::clone(is),
+            ),
+            _ => real(pid),
+        });
+        let held = hold(&p, "demo").await;
+        deploy_ready(&p, &held, &deploy_spec("https://x/1", &body, "none")).await;
+        let mp = p.procs.lock().unwrap()["demo"].clone();
+        let mut entry = p.read_registry().unwrap().entries["demo"].clone();
+        entry.pid = number;
+        entry.create_time -= 60_000;
+        // Those of Linux say it too, but they are those of the service.
+        entry.extra.clear();
+        entry
+            .extra
+            .insert(OWN_GROUP_FIELD.into(), serde_json::Value::Bool(true));
+        let watched = p.watch_adopted(&mp, &entry).await;
+        let after_the_look = stranger.try_wait().unwrap();
+
+        let is = cashpilot_desktop_runtime::uninstall::ProcessIdentity {
+            exe_path: entry.exe_path.clone(),
+            create_time_ms: entry.create_time,
+        };
+        given_away.set((mp.stop.clone(), is)).unwrap();
+        let stop = async {
+            tokio::time::sleep(p.adopt_poll_interval * 2).await;
+            mp.stop.cancel();
+        };
+        let (stopped, ()) = tokio::join!(p.watch_adopted(&mp, &entry), stop);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let after_the_stop = stranger.try_wait().unwrap();
+        let _ = stranger.kill();
+        let _ = stranger.wait();
+        p.stop(&held, "demo", 5).await.unwrap();
+        assert!(matches!(watched, AdoptedOutcome::Exited));
+        assert!(matches!(stopped, AdoptedOutcome::Stopped));
+        assert_eq!((after_the_look, after_the_stop), (None, None));
+    }
+
+    // A supervisor that lost its child, but whose service still runs by the list, starts no second.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn no_second_one_starts_beside_one_that_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = earner("v1", "");
+        let (p, _) = provider(dir.path(), &[("https://x/1", body.clone())]);
+        let held = hold(&p, "demo").await;
+        deploy_ready(&p, &held, &deploy_spec("https://x/1", &body, "none")).await;
+        let mp = p.procs.lock().unwrap()["demo"].clone();
+        let first = recorded_pid(&p);
+        let again = p.respawn_held(&held, &mp).await;
+        let now = recorded_pid(&p);
+        if now != first {
+            let _ = os_signal(first as u32, true);
+        }
+        p.stop(&held, "demo", 5).await.unwrap();
+        assert!(matches!(again, Ok(false)), "{again:?}");
+        assert_eq!(now, first);
+    }
+
+    // An entry without the mark of this engine is that of an earlier version. Its process is taken
+    // over only after a yes. One of this engine runs on in any case, so it is looked after.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn what_an_earlier_version_started_is_taken_over_only_after_a_yes() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = earner("v1", "");
+        let (mut p, _) = provider(dir.path(), &[("https://x/1", body.clone())]);
+        let yes = Arc::new(AtomicBool::new(true));
+        let says = Arc::clone(&yes);
+        Arc::get_mut(&mut p)
+            .unwrap()
+            .set_may_start(move || match says.load(Ordering::SeqCst) {
+                true => Ok(()),
+                false => Err("an upgrade is open".to_owned()),
+            });
+        let held = hold(&p, "demo").await;
+        deploy_ready(&p, &held, &deploy_spec("https://x/1", &body, "none")).await;
+        let first = recorded_pid(&p);
+        drop(held);
+        p.detach_all().await;
+        yes.store(false, Ordering::SeqCst);
+        let of_ours = p.take_over_slug("demo").await;
+        p.detach_all().await;
+        let held = hold(&p, "demo").await;
+        let forget = |e: &mut Option<NativeRegistryEntry>| {
+            e.as_mut().unwrap().extra.remove(OWN_GROUP_FIELD);
+        };
+        p.update_entry(&held, forget).await.unwrap();
+        drop(held);
+        let of_the_earlier = p.take_over_slug("demo").await;
+        let nobody = !p.is_supervised("demo");
+        yes.store(true, Ordering::SeqCst);
+        let after_a_yes = p.take_over_slug("demo").await;
+        let same = recorded_pid(&p) == first && os_stats(first).2;
+        let held = hold(&p, "demo").await;
+        p.stop(&held, "demo", 5).await.unwrap();
+        assert!(matches!(of_ours, Ok(true)), "{of_ours:?}");
+        assert!(
+            matches!(&of_the_earlier, Err(NativeError::NotNow(_))),
+            "{of_the_earlier:?}"
+        );
+        assert!(nobody);
+        assert!(matches!(after_a_yes, Ok(true)) && same, "{after_a_yes:?}");
     }
 
     // While nothing may start in the data folder, an ended service waits. That is no crash: it is

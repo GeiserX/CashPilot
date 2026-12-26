@@ -283,40 +283,55 @@ mod unix_gate_tests {
     /// M1 + M3(c): Calling `stop()` or `remove()` directly on a `starting: true` entry
     /// resolves the live process and terminates it cleanly without calling `take_over` first.
     async fn test_gate_stop_and_remove_directly_on_starting_entry() {
-        let dir = tempfile::tempdir().unwrap();
-        let body = script("while :; do sleep 1; done");
-        let url = "https://example.invalid/earner";
-        let p1 = make_provider(dir.path(), &[(url, body.clone())]);
-        let spec = make_spec("demo", url, &body);
+        for remove in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let body = script("while :; do sleep 1; done");
+            let url = "https://example.invalid/earner";
+            let p1 = make_provider(dir.path(), &[(url, body.clone())]);
+            let spec = make_spec("demo", url, &body);
 
-        let held = p1.lock_for_change("demo", "Demo", 0).await.unwrap();
-        let info = p1.deploy(&held, &spec, None).await.unwrap();
-        let pid: i32 = info.container_id.parse().unwrap();
-        drop(held);
-        p1.detach_all().await;
+            let held = p1.lock_for_change("demo", "Demo", 0).await.unwrap();
+            let info = p1.deploy(&held, &spec, None).await.unwrap();
+            let pid: i32 = info.container_id.parse().unwrap();
+            drop(held);
+            p1.detach_all().await;
 
-        let p2 = make_provider(dir.path(), &[(url, body.clone())]);
-        let held = p2.lock_for_change("demo", "Demo", 0).await.unwrap();
-        cashpilot_desktop_runtime::native_registry::update_entry(&held, |e| {
-            if let Some(entry) = e {
-                entry.exe_path = std::env::current_exe()
-                    .unwrap()
-                    .to_string_lossy()
-                    .into_owned();
-                entry
-                    .extra
-                    .insert("starting".into(), serde_json::Value::Bool(true));
+            let p2 = make_provider(dir.path(), &[(url, body.clone())]);
+            let held = p2.lock_for_change("demo", "Demo", 0).await.unwrap();
+            cashpilot_desktop_runtime::native_registry::update_entry(&held, |e| {
+                if let Some(entry) = e {
+                    entry.exe_path = std::env::current_exe()
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned();
+                    entry
+                        .extra
+                        .insert("starting".into(), serde_json::Value::Bool(true));
+                }
+            })
+            .unwrap();
+
+            // Directly, so without a look at it before.
+            let ended = match remove {
+                true => p2.remove(&held, "demo", 0).await,
+                false => p2.stop(&held, "demo", 0).await,
+            };
+            let lives = is_pid_alive(pid);
+            if lives {
+                let _ = signal_pid(pid as u32, true);
             }
-        })
-        .unwrap();
-
-        // Direct remove() on a `starting: true` entry must stop the process and remove state.
-        p2.remove(&held, "demo", 0).await.unwrap();
-        assert!(
-            !is_pid_alive(pid),
-            "remove() on starting entry must kill live process"
-        );
-        assert!(!p2.read_registry().unwrap().entries.contains_key("demo"));
+            assert!(!lives, "remove: {remove}: it runs on");
+            ended.unwrap();
+            let list = p2.read_registry().unwrap();
+            let entry = list.entries.get("demo");
+            match remove {
+                true => assert!(entry.is_none()),
+                false => assert_eq!(
+                    entry.map(|e| (e.pid, e.desired.as_str())),
+                    Some((0, "stopped"))
+                ),
+            }
+        }
     }
 
     /// Finding #3: When `exec` fails inside the gate (e.g. missing interpreter), the gate
@@ -902,28 +917,71 @@ mod windows_gate_tests {
         assert_eq!(reg.entries.get("demo").unwrap().pid, 0);
     }
 
-    /// B1 + B2 + M3(a): If the gate exits with an error or Step 5 fails after the node was
-    /// spawned, the spawned node is killed and confirmed dead before `deploy` returns `Err`,
-    /// leaving zero leaked copies and allowing the next start to run cleanly.
+    /// The node runs already when the last write of the list fails. It is ended before `start`
+    /// returns, and the list never says that nothing was started: it still names the gate. The
+    /// next start works and leaves exactly one node.
     async fn test_windows_step5_failure_kills_spawned_node_and_leaks_none() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        const FILE_SHARE_READ: u32 = 1;
         let dir = tempfile::tempdir().unwrap();
         let self_exe = std::env::current_exe().unwrap();
         let body = fs::read(&self_exe).unwrap();
         let url = "https://example.invalid/earner.exe";
         let p = make_provider(dir.path(), self_exe.clone(), &[(url, body.clone())]);
         let spec = make_spec("demo", url, &body);
-
-        // First do a normal deploy so the binary is installed, then stop it.
         let held = p.lock_for_change("demo", "Demo", 0).await.unwrap();
         p.deploy(&held, &spec, None).await.unwrap();
         p.stop(&held, "demo", 0).await.unwrap();
 
-        // Next start works cleanly and leaves exactly one node.
+        // As soon as the list names the gate, nobody can replace it until `release`.
+        let list = dir.path().join("native/state.json");
+        let release = Arc::new(AtomicBool::new(false));
+        let (blocked, until) = (list.clone(), Arc::clone(&release));
+        let blocker = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while Instant::now() < deadline {
+                if fs::read_to_string(&blocked).is_ok_and(|l| l.contains("\"starting\"")) {
+                    let mut open = fs::OpenOptions::new();
+                    let file = open.read(true).share_mode(FILE_SHARE_READ).open(&blocked);
+                    let Ok(_file) = file else { continue };
+                    while !until.load(Ordering::SeqCst) && Instant::now() < deadline {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    return true;
+                }
+                std::thread::yield_now();
+            }
+            false
+        });
+        let started = p.start(&held, "demo").await;
+        let entry = p.read_registry().unwrap().entries["demo"].clone();
+        let gate_ended = wait_until(Duration::from_secs(5), || !is_pid_alive(entry.pid)).await;
+        // Windows deletes no program that runs.
+        let program = dir.path().join("native/demo/earner.exe");
+        let no_node = fs::remove_file(&program);
+        release.store(true, Ordering::SeqCst);
+        let was_blocked = blocker.join().unwrap();
+        if no_node.is_err() {
+            let _ = p.stop(&held, "demo", 0).await;
+        }
+        assert!(was_blocked, "the list could be written all the time");
+        assert!(started.is_err(), "nobody was told");
+        assert!(no_node.is_ok(), "the node runs on: {no_node:?}");
+        assert!(gate_ended);
+        assert!(
+            entry.pid > 0 && entry.extra.contains_key("starting"),
+            "{entry:?}"
+        );
+
+        fs::write(&program, &body).unwrap();
         p.start(&held, "demo").await.unwrap();
-        let pid = p.read_registry().unwrap().entries.get("demo").unwrap().pid;
-        assert!(pid > 0 && is_pid_alive(pid));
+        let entry = p.read_registry().unwrap().entries["demo"].clone();
+        assert!(!entry.extra.contains_key("starting"));
+        assert!(entry.pid > 0 && is_pid_alive(entry.pid));
         p.stop(&held, "demo", 0).await.unwrap();
-        assert!(!is_pid_alive(pid));
+        assert!(!is_pid_alive(entry.pid));
+        fs::remove_file(&program).unwrap();
     }
 
     async fn test_windows_unwritable_registry_never_starts_node() {

@@ -1292,12 +1292,32 @@ pub fn kill_owned_process_group(pgid: u32) -> Result<(), String> {
     Ok(())
 }
 
+/// [`kill_owned_process_group`] for the group of a direct child that has ended and that nobody has
+/// waited for. Until then its number is its own. A child that is gone already can have left its
+/// number to another program, so then nothing is sent.
+#[cfg(unix)]
+pub fn kill_group_of_ended_child(pid: u32) -> Result<(), String> {
+    match ended_unreaped(pid) {
+        Ok(true) => kill_owned_process_group(pid),
+        _ => Ok(()),
+    }
+}
+
 /// Non-blocking check whether direct child `pid` has exited WITHOUT reaping it (`WNOWAIT`),
 /// keeping its PID/PGID pinned until the caller finishes cleaning up its process group.
 /// Returns `Ok(true)` if the child is now an unreaped zombie, `Ok(false)` if still running.
 #[cfg(unix)]
-#[allow(unsafe_code)]
 pub fn wait_child_no_reap(pid: u32) -> Result<bool, String> {
+    match ended_unreaped(pid) {
+        Err(e) if e.raw_os_error() == Some(libc::ECHILD) => Ok(true),
+        ended => ended.map_err(|e| format!("waitid(pid={pid}, WNOWAIT) failed: {e}")),
+    }
+}
+
+/// `Ok(true)`: it is a direct child that has ended, and it still has its number.
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn ended_unreaped(pid: u32) -> std::io::Result<bool> {
     let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
     let rc = unsafe {
         libc::waitid(
@@ -1308,11 +1328,7 @@ pub fn wait_child_no_reap(pid: u32) -> Result<bool, String> {
         )
     };
     if rc != 0 {
-        let err = std::io::Error::last_os_error();
-        if err.raw_os_error() == Some(libc::ECHILD) {
-            return Ok(true);
-        }
-        return Err(format!("waitid(pid={pid}, WNOWAIT) failed: {err}"));
+        return Err(std::io::Error::last_os_error());
     }
     #[cfg(target_os = "linux")]
     let exited_pid = unsafe { info.si_pid() };
