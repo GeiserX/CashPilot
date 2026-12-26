@@ -6,9 +6,13 @@
 // puts the key back into the page: the form keeps what the user typed, and a
 // result carries the server's address, never the key.
 
-import type { JoinResult, LeaveResult, ModeState, PairingStatus } from "../wails";
+import type { AppState, JoinResult, LeaveResult, ModeState, PairingStatus } from "../wails";
 import { escapeHtml, relativeTime } from "./format.js"; // .js so the emitted ESM resolves in Node
 import { ht, t } from "./i18n.js";
+import { notReady } from "./not_ready.js";
+
+// The state says which parts this version lacks, so that no text here promises one of them.
+type Lacking = Pick<AppState, "notReady"> | null;
 
 export type Mode = "lead" | "follower" | "";
 
@@ -124,7 +128,7 @@ export function renderJoinForm(): string {
 }
 
 /** What a join answered: why it failed, or what happens now that it worked. */
-export function renderJoinOutcome(result: JoinResult): string {
+export function renderJoinOutcome(result: JoinResult, app: Lacking): string {
   if (!result.ok) {
     return `
       <div class="join-outcome warn" role="alert" data-code="${escapeHtml(result.code)}">
@@ -146,12 +150,12 @@ export function renderJoinOutcome(result: JoinResult): string {
       <span>${ht("mode.outcome.appearsAs", { name: result.name })}</span>
       <ul class="mode-effects">
         <li>${ht("mode.outcome.serverReads")}</li>
-        <li>${ht("mode.outcome.historyCopied")}</li>
-        <li>${
+        ${notReady(app, "history") ? "" : `<li>${ht("mode.outcome.historyCopied")}</li>`}
+        ${notReady(app, "serverCommands") ? "" : `<li>${
           result.serverCommandsOn
             ? ht("mode.outcome.commandsOn")
             : ht("mode.outcome.commandsOff")
-        }</li>
+        }</li>`}
         <li>${ht("mode.outcome.addHere")}</li>
         ${hub}
       </ul>
@@ -228,7 +232,7 @@ export function renderModeCardMissing(why: string): string {
  * The Settings card. Each switch goes through a confirm screen that says what
  * happens before anything changes.
  */
-export function renderModeCard(state: ModeState, view: ModeCardView, left: LeaveResult | null = null, now: number = Date.now()): string {
+export function renderModeCard(state: ModeState, view: ModeCardView, left: LeaveResult | null, app: Lacking, now: number = Date.now()): string {
   const following = state.mode === "follower";
   const server = state.pairing?.serverUrl || "";
   let body = "";
@@ -238,7 +242,7 @@ export function renderModeCard(state: ModeState, view: ModeCardView, left: Leave
       <p>${ht("mode.confirmJoin.title")}</p>
       <ul class="mode-effects">
         <li>${ht("mode.confirmJoin.keepRunning")}</li>
-        <li>${ht("mode.confirmJoin.historyCopied")}</li>
+        ${notReady(app, "history") ? "" : `<li>${ht("mode.confirmJoin.historyCopied")}</li>`}
         <li>${ht("mode.confirmJoin.stopsCollecting")}</li>
         ${state.hubOn ? `<li>${ht("mode.confirmJoin.hubOff")}${devices.length ? ` ${ht("mode.confirmJoin.pointThese", { devices: devices.join(", ") })}` : ""}</li>` : ""}
       </ul>

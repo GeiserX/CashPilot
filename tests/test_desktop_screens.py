@@ -320,19 +320,55 @@ def test_the_window_checks_wait_for_texts_that_the_window_shows():
             used |= keys
 
     # A message can stay in the files after its last use. These are shown only while a part is
-    # missing, so they go when the part comes: the names of NOT-READY.md, and the commands.
+    # missing, so they go when the part comes: the names of NOT-READY.md.
     table = (DESKTOP / "NOT-READY.md").read_text(encoding="utf-8").split("\n## Not ready\n")[1].split("\n## ")[0]
     missing = set(re.findall(r"^\| `(\w+)` \|", table, re.M))
-    allowed = tomllib.loads((DESKTOP / "permissions" / "local.toml").read_text())["permission"][0]["commands"]["allow"]
     shown = {
         "notReady.short": "health" in missing,
         "notReady.docker": "runtime" in missing,
         "notReady.dockerSteps": "runtime" in missing,
-        "notReady.firstRun": "start_as_lead" not in allowed,
     }
     assert {key for key in used if key.startswith("notReady.")} <= shown.keys()
     gone = sorted(key for key in used if not shown.get(key, True))
     assert not gone, f"a window check waits for texts that the window no longer shows: {gone}"
+
+
+def test_the_window_check_reads_a_text_across_blanks_and_lines_and_still_fails_without_it(tmp_path):
+    """The reader puts blanks into words, and a longer note breaks its lines at other words."""
+    script = (ROOT / "rust/packaging/desktop/window.sh").read_text(encoding="utf-8")
+    wait = re.search(r"^expect_text\(\) \{\n.*?^\}$", script, re.M | re.S)[0]
+
+    def finds(page: str, *wanted: str) -> bool:
+        # The tools of the display are functions here, and no second passes between two looks.
+        tools = 'ffmpeg() { :; }; sleep() { :; }; tesseract() { printf %s "$page"; }; app=$$; scratch=.; DISPLAY=:0'
+        run = subprocess.run(
+            ["bash", "-c", f'set -euo pipefail\npage=$1; shift\n{tools}\n{wait}\nexpect_text "$@"', "-", page, *wanted],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+        )
+        assert run.returncode == 0 or "did not render" in run.stderr, run.stderr
+        return run.returncode == 0
+
+    assert finds("Menu\nWelcome to Cash PilotClub\n", "welcome to cashpilotclub")
+    assert finds("It is set up to start another\ncopy of CashPilot: here\n", "start another copy of cashpilot")
+    assert not finds("Menu\nWelcome to another app\n", "welcome to cashpilotclub")
+    assert not finds("", "welcome to cashpilotclub")
+    # A whole line stays a whole line, and the text of the other page still counts against it.
+    assert finds("Menu\nLaufzeit umgebung\n", "^laufzeitumgebung$", "womit die apps")
+    assert not finds("Die Laufzeitumgebung hier\n", "^laufzeitumgebung$")
+    assert not finds("Laufzeitumgebung\nWomit die\nApps laufen\n", "^laufzeitumgebung$", "womit die apps")
+
+
+def test_the_window_check_moves_to_the_key_before_it_looks_for_it():
+    """The field is below the first screen, so its text shows only when the page follows the focus."""
+    script = (ROOT / "rust/packaging/desktop/window.sh").read_text(encoding="utf-8")
+    steps = [line for line in script.splitlines() if re.match(r"(tab_to|xdotool|expect_text|if .*cmp) ?", line)]
+    look = steps.index("expect_text 'use copy to get it'")
+    assert steps[look - 1] == "tab_to 22 shift+Tab shift+Tab shift+Tab"
+    assert steps[look + 1 : look + 3] == ["xdotool key Return", "expect_text 'key is in the clipboard'"]
+    # The copied key is compared with the file, silently.
+    assert "cmp -s <(timeout 5s xclip -selection clipboard -out)" in steps[look + 3]
 
 
 def test_the_screens_and_rust_use_the_same_names_for_secrets():
@@ -359,6 +395,42 @@ def test_the_screens_and_rust_use_the_same_names_for_secrets():
     assert clears.keys() == set(rows) - {"fleetApiKey", "upstreamKey"}
     for name in clears.values():
         assert f'"{name}"' in settings.replace("`", '"'), f"Rust does not know {name}"
+
+
+def test_the_look_at_the_first_page_allows_a_blank_in_a_word_and_nothing_else(tmp_path):
+    """Tesseract 4 reads the heading as "Welcome to Cash PilotClub"."""
+    page = tmp_path / "page.txt"
+    # The tools of the display. The colour is the one of the style sheet, or another one.
+    tools = {
+        "ffmpeg": ":",
+        "tesseract": f"cat '{page}'",
+        "od": 'for i in 1 2 3; do echo " $COLOUR"; done',
+        "mktemp": f"echo '{tmp_path}/large.png'",
+        "realpath": 'echo "$1"',
+    }
+    for name, line in tools.items():
+        (tmp_path / name).write_text(f"#!/bin/sh\n{line}\n", encoding="utf-8")
+        (tmp_path / name).chmod(0o755)
+    style = (DESKTOP / "frontend" / "src" / "style.css").read_text(encoding="utf-8")
+    colour = re.search(r"--bg-primary: *#([0-9a-f]{6});", style)[1]
+
+    def look(text: str, colour: str = " ".join(re.findall("..", colour))) -> str:
+        page.write_text(text, encoding="utf-8")
+        run = subprocess.run(
+            ["bash", str(ROOT / "rust/packaging/desktop/linux/page.sh"), "picture.png"],
+            env={"PATH": f"{tmp_path}:/usr/bin:/bin", "COLOUR": colour},
+            capture_output=True,
+            text=True,
+        )
+        assert (run.returncode == 0) == (not run.stderr), run.stderr
+        return run.stderr
+
+    assert look("Welcome to CashPilotClub\nLet it earn\nGet started\n") == ""
+    assert look("Welcome to Cash PilotClub\nLet it earn\nGet\nstart ed\n") == ""
+    assert 'does not show "Welcome to CashPilotClub"' in look("Welcome to Cash Pilot\nGet started\n")
+    assert 'does not show "Get started"' in look("Welcome to Cash PilotClub\nLet it earn\n")
+    assert 'does not show "Welcome to CashPilotClub"' in look("")
+    assert "has the colour ffffff" in look("Welcome to CashPilotClub\nGet started\n", "ff ff ff")
 
 
 def test_the_link_table_covers_every_fixed_link_of_rust():

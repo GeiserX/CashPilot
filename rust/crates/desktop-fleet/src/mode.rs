@@ -258,6 +258,7 @@ pub fn join_cashpilot<'a>(
     req: &'a JoinRequest,
     worker_name: &'a str,
     client_id: &'a str,
+    version: &'a str,
     cancel: CancellationToken,
 ) -> impl Future<Output = Result<JoinResult, String>> + Send + use<'a> {
     let hub_devices = conn.map(hub_device_names).unwrap_or_default();
@@ -269,6 +270,7 @@ pub fn join_cashpilot<'a>(
         req,
         worker_name,
         client_id,
+        version,
         cancel,
     )
 }
@@ -282,6 +284,7 @@ async fn join_with(
     req: &JoinRequest,
     worker_name: &str,
     client_id: &str,
+    version: &str,
     cancel: CancellationToken,
 ) -> Result<JoinResult, String> {
     let pairing_store = PairingStore::new(app_dir, keychain);
@@ -340,6 +343,7 @@ async fn join_with(
         None,
         worker_name,
         client_id,
+        version,
         cancel,
     )
     .await
@@ -356,6 +360,7 @@ pub async fn enrol_pairing(
     existing_worker_key: Option<&str>,
     worker_name: &str,
     client_id: &str,
+    version: &str,
     cancel: CancellationToken,
 ) -> Result<JoinResult, String> {
     let mut out = JoinResult::default();
@@ -414,6 +419,7 @@ pub async fn enrol_pairing(
             arch: go_arch(std::env::consts::ARCH).to_owned(),
             hostname: worker_name.to_owned(),
             device_type: "desktop".to_owned(),
+            version: version.to_owned(),
             ..HeartbeatSystemInfo::default()
         },
     };
@@ -583,6 +589,7 @@ pub struct DesktopPairingEnroller {
     transport: Arc<dyn UpstreamTransport>,
     worker_name: String,
     client_id: String,
+    version: String,
 }
 
 impl DesktopPairingEnroller {
@@ -599,7 +606,14 @@ impl DesktopPairingEnroller {
             transport,
             worker_name: worker_name.into(),
             client_id: client_id.into(),
+            version: String::new(),
         }
+    }
+
+    /// The release that the join names. Empty is not known.
+    pub fn with_version(mut self, version: &str) -> Self {
+        self.version = version.to_owned();
+        self
     }
 }
 
@@ -626,6 +640,7 @@ impl PairingEnroller for DesktopPairingEnroller {
                 worker,
                 &self.worker_name,
                 &self.client_id,
+                &self.version,
                 cancel,
             )
             .await

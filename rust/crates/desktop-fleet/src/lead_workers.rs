@@ -19,13 +19,14 @@ use crate::catalog_spec::{
 };
 use crate::db::{self, FleetDb};
 use crate::store_fleet::{
-    FleetDevice, FleetReport, clear_removed, copies_left, drop_fleet_service,
+    CommandKey, FleetDevice, FleetReport, clear_removed, copies_left, drop_fleet_service,
     effective_fleet_status, fleet_command_key, fleet_offline_after_secs, fleet_reports,
     has_deployment, list_fleet_devices, mark_fleet_copy, mark_removed, record_runtime_event,
 };
 use crate::worker_api::NO_CONTAINER;
 use base64::Engine;
-use cashpilot_desktop_app::{BoxFuture, i18n};
+use cashpilot_desktop_app::{BoxFuture, i18n, shown_address};
+use cashpilot_desktop_runtime::keychain::Secret;
 use chrono::{DateTime, Utc};
 use hmac::{Hmac, Mac};
 use rusqlite::Connection;
@@ -397,7 +398,8 @@ pub(crate) fn not_lead(joined: bool, fleet_server_enabled: bool) -> Option<Strin
 }
 
 /// Plain-language reason why `device` cannot take commands right now, or `""` when it can.
-pub fn worker_reason(device: &FleetDevice, online: bool, key_known: bool) -> String {
+/// `None`: its key could not be looked up.
+pub fn worker_reason(device: &FleetDevice, online: bool, key: Option<&CommandKey>) -> String {
     let name = ("name", device.name.as_str());
     if !online {
         return text("go.app.lead.reason.offline", &[name]);
@@ -406,20 +408,19 @@ pub fn worker_reason(device: &FleetDevice, online: bool, key_known: bool) -> Str
         let var = ("var", "CASHPILOT_WORKER_URL");
         return text("go.app.lead.reason.noURL", &[name, var]);
     }
-    if !key_known {
-        return text("go.app.lead.reason.oldKey", &[name, ("minutes", "10")]);
+    let minutes = ("minutes", "10");
+    match key {
+        Some(CommandKey::Own(_)) => {}
+        Some(CommandKey::Joining) => return text("go.app.lead.reason.joining", &[name]),
+        Some(CommandKey::Missing) => return text("go.app.lead.reason.oldKey", &[name, minutes]),
+        Some(CommandKey::Unreadable) | None => {
+            return text("go.app.lead.reason.unreadableKey", &[name, minutes]);
+        }
     }
     if let Err(err) = valid_worker_base_url(&device.endpoint) {
         return format!("{}: {err}.", device.name);
     }
     String::new()
-}
-
-/// Go `keyKnown`: this computer holds the worker's confirmed key, or the worker still takes
-/// the shared one.
-pub(crate) fn key_known(conn: &Connection, master_key: &[u8; 32], id: i64) -> bool {
-    fleet_command_key(conn, master_key, id)
-        .is_ok_and(|(key, confirmed)| !key.is_empty() || !confirmed)
 }
 
 /// Go `workerTargets`: the Docker workers a deploy can go to, and why one of them takes no
@@ -442,7 +443,11 @@ pub fn worker_targets(
             let online = effective_fleet_status(&d.status, &d.last_seen, limit, now) == "online";
             WorkerTarget {
                 id: d.id,
-                reason: worker_reason(&d, online, key_known(conn, master_key, d.id)),
+                reason: worker_reason(
+                    &d,
+                    online,
+                    fleet_command_key(conn, master_key, d.id).ok().as_ref(),
+                ),
                 online,
                 name: d.name,
                 services: d.services,
@@ -452,11 +457,12 @@ pub fn worker_targets(
 }
 
 /// Compute the worker identity string `client_id@endpoint` used to bind deploy confirmations.
+/// The window keeps it, so the address in it is the shown one.
 pub fn worker_identity(report: &FleetReport, device: &FleetDevice) -> String {
     format!(
         "{}@{}",
         report.client_id.trim(),
-        device.endpoint.trim().trim_end_matches('/')
+        shown_address(device.endpoint.trim()).trim_end_matches('/')
     )
 }
 
@@ -597,8 +603,8 @@ fn pick_worker(requested_id: i64, online_ids: &[i64]) -> Result<i64, String> {
 struct ResolvedWorker {
     device: FleetDevice,
     report: FleetReport,
-    auth_key: String,
-    own_key: String,
+    /// Its own confirmed key.
+    key: Secret,
 }
 
 /// Go `workerFor` (`lead_workers.go:204-262`).
@@ -606,7 +612,6 @@ struct ResolvedWorker {
 fn resolve_worker(
     conn: &Connection,
     master_key: &[u8; 32],
-    shared_fleet_key: &str,
     joined: bool,
     fleet_server_enabled: bool,
     requested_id: i64,
@@ -635,30 +640,27 @@ fn resolve_worker(
         .into_iter()
         .find(|d| d.id == id && d.kind == "worker")
         .ok_or_else(|| text("go.app.lead.noWorker", &[("id", &id.to_string())]))?;
-    let (key, confirmed) = fleet_command_key(conn, master_key, id)?;
+    let key = fleet_command_key(conn, master_key, id)?;
     let online = effective_fleet_status(
         &device.status,
         &device.last_seen,
         fleet_offline_after_secs(&device.kind),
         now,
     ) == "online";
-    let reason = worker_reason(&device, online, !key.is_empty() || !confirmed);
+    let reason = worker_reason(&device, online, Some(&key));
+    let CommandKey::Own(key) = key else {
+        return Err(reason);
+    };
     if !reason.is_empty() {
         return Err(reason);
     }
-    let (auth_key, own_key) = if confirmed {
-        (key.clone(), key)
-    } else {
-        (shared_fleet_key.to_owned(), String::new())
-    };
     let reports = fleet_reports(conn)
         .map_err(|e| format!("{}: {e}", text("go.app.lead.readReportFailed", &[])))?;
     let report = reports.get(&id).cloned().unwrap_or_default();
     Ok(ResolvedWorker {
         device,
         report,
-        auth_key,
-        own_key,
+        key,
     })
 }
 
@@ -708,7 +710,6 @@ pub async fn deploy_to_worker(
     db: &(impl FleetDb + ?Sized),
     copies: &FleetCopies,
     master_key: &[u8; 32],
-    shared_fleet_key: &str,
     joined: bool,
     fleet_server_enabled: bool,
     service: &LeadServiceMeta,
@@ -723,7 +724,6 @@ pub async fn deploy_to_worker(
         resolve_worker(
             c,
             master_key,
-            shared_fleet_key,
             joined,
             fleet_server_enabled,
             req.worker_id,
@@ -760,7 +760,7 @@ pub async fn deploy_to_worker(
             &[
                 ("name", svc_name),
                 ("worker", worker_name),
-                ("address", &target.device.endpoint),
+                ("address", &shown_address(&target.device.endpoint)),
             ],
         );
         return Ok(result);
@@ -802,7 +802,7 @@ pub async fn deploy_to_worker(
     let state = transport
         .deploy_state(
             &target.device.endpoint,
-            &target.auth_key,
+            target.key.expose(),
             slug,
             cancel.clone(),
         )
@@ -833,7 +833,7 @@ pub async fn deploy_to_worker(
             exists = transport
                 .legacy_deploy_target_exists(
                     &target.device.endpoint,
-                    &target.auth_key,
+                    target.key.expose(),
                     slug,
                     cancel.clone(),
                 )
@@ -896,7 +896,7 @@ pub async fn deploy_to_worker(
             &spec.volumes,
         );
         spec.approval = sign_step_up_approval(
-            &target.own_key,
+            target.key.expose(),
             ACTION_CUSTOM_IMAGE,
             &target_str,
             now.timestamp(),
@@ -911,7 +911,7 @@ pub async fn deploy_to_worker(
     let answer = match transport
         .deploy(
             &target.device.endpoint,
-            &target.auth_key,
+            target.key.expose(),
             slug,
             &spec,
             checked,
@@ -925,7 +925,7 @@ pub async fn deploy_to_worker(
             // :421-451
             let mut current = refused.current_container.clone();
             let fresh = transport
-                .deploy_state(&target.device.endpoint, &target.auth_key, slug, cancel)
+                .deploy_state(&target.device.endpoint, target.key.expose(), slug, cancel)
                 .await;
             let fresh_named = matches!(&fresh, Ok(f) if !f.container.is_empty());
             if let Ok(f) = &fresh
@@ -1160,7 +1160,6 @@ pub async fn command_worker_copy(
     db: &(impl FleetDb + ?Sized),
     copies: &FleetCopies,
     master_key: &[u8; 32],
-    shared_fleet_key: &str,
     joined: bool,
     fleet_server_enabled: bool,
     worker_id: i64,
@@ -1177,15 +1176,7 @@ pub async fn command_worker_copy(
         return Err(text("go.app.lead.unknownCommand", &[("command", &command)]));
     }
     let target = db::read(db, |c| {
-        resolve_worker(
-            c,
-            master_key,
-            shared_fleet_key,
-            joined,
-            fleet_server_enabled,
-            worker_id,
-            now,
-        )
+        resolve_worker(c, master_key, joined, fleet_server_enabled, worker_id, now)
     })?;
     let instance = instance.max(1);
     let (stop, fence) = service.map_or((0, false), |s| (s.stop_timeout, s.fence_gated));
@@ -1193,7 +1184,7 @@ pub async fn command_worker_copy(
     transport
         .command(
             &target.device.endpoint,
-            &target.auth_key,
+            target.key.expose(),
             slug,
             command,
             instance,

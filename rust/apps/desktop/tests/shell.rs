@@ -160,12 +160,15 @@ fn local_permission_exposes_only_the_desktop_commands() {
     assert_eq!(
         commands,
         [
+            "add_fleet_device",
             "apply_import",
             "background_helper_status",
             "cancel_setup",
             "collect_service",
+            "command_worker_copy",
             "complete_onboarding",
             "copy_secret",
+            "deploy_to_worker",
             "desktop_info",
             "dismiss_release_notice",
             "docker_desktop_engine_ready",
@@ -173,9 +176,12 @@ fn local_permission_exposes_only_the_desktop_commands() {
             "get_app_state",
             "get_credentials",
             "get_earnings_summary",
+            "get_fleet_state",
             "get_language_state",
+            "get_mode_state",
             "get_settings_state",
             "host_check",
+            "join_cash_pilot",
             "list_payouts",
             "open_link",
             "open_my_server",
@@ -184,6 +190,7 @@ fn local_permission_exposes_only_the_desktop_commands() {
             "record_payout",
             "reminder_action",
             "remove_background_helper",
+            "remove_fleet_device",
             "remove_payout",
             "restart_now",
             "restart_to_firmware",
@@ -193,7 +200,9 @@ fn local_permission_exposes_only_the_desktop_commands() {
             "set_language",
             "setup_resume",
             "sign_out_now",
+            "start_as_lead",
             "start_docker_desktop",
+            "switch_to_lead",
             "take_setup_resume",
             "takeover_status",
             "test_service_credentials",
@@ -278,8 +287,34 @@ fn every_money_command_is_known_here() {
         "collect_service(slug: String) off_worker",
         "export_income_csv(start: String, end: String, currency: String) off_worker",
     ];
-    let source = include_str!("../src/money.rs").replace("\r\n", "\n");
-    let found: Vec<String> = source
+    let source = include_str!("../src/money.rs");
+    assert_eq!(commands_of(source, "money: State<'_, Money>"), commands);
+}
+
+/// The same for `fleet.rs`. A deploy and a command change something on the worker.
+#[test]
+fn every_fleet_command_is_known_here() {
+    let commands = [
+        "get_fleet_state() off_worker",
+        "add_fleet_device(values: BTreeMap<String, String>) change",
+        "remove_fleet_device(id: i64) change",
+        "get_mode_state() off_worker",
+        "start_as_lead() change",
+        "switch_to_lead() change",
+        "join_cash_pilot(req: JoinRequest) change",
+        "deploy_to_worker(slug: String, req: WorkerDeployRequest) change",
+        "command_worker_copy(worker_id: i64, slug: String, command: String, instance: i32) change",
+    ];
+    let source = include_str!("../src/fleet.rs");
+    assert_eq!(commands_of(source, "link: State<'_, Link>"), commands);
+}
+
+/// The commands of a file, each with what the page gives it and the way it takes. `held` is what
+/// it gets from Tauri.
+fn commands_of(source: &str, held: &str) -> Vec<String> {
+    let source = source.replace("\r\n", "\n");
+    let (its_name, _) = held.split_once(':').unwrap();
+    source
         .split("#[tauri::command]\n")
         .skip(1)
         .map(|command| {
@@ -288,20 +323,16 @@ fn every_money_command_is_known_here() {
             let head = head.strip_prefix("pub async fn ").unwrap();
             let (name, asked) = head.split_once('(').unwrap();
             let asked = asked.split_once(") ->").unwrap().0;
-            let asked = asked.replace("State<'_, Money>", "State");
-            let asked = asked.split(',').map(str::trim).filter(|p| {
-                let of_tauri = ["money: State", "window: WebviewWindow"].contains(p);
-                !p.is_empty() && !of_tauri
-            });
+            let asked = asked.replace(held, "").replace("window: WebviewWindow", "");
+            let asked = asked.split(',').map(str::trim).filter(|p| !p.is_empty());
             let asked = asked.collect::<Vec<_>>().join(", ");
             let ways = ["off_worker", "change"].into_iter();
-            let mut ways = ways.filter(|way| body.contains(&format!("{way}(&money, ")));
+            let mut ways = ways.filter(|way| body.contains(&format!("{way}(&{its_name}, ")));
             let way = ways.next().unwrap_or("-");
             assert_eq!(ways.next(), None, "{name}");
             format!("{name}({asked}) {way}")
         })
-        .collect();
-    assert_eq!(found, commands);
+        .collect()
 }
 
 /// `rfd` runs GTK on a thread of its own, beside the one of Tauri.

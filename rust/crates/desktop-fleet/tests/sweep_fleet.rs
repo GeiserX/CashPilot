@@ -1,7 +1,7 @@
 //! Fleet offline/reap threshold and `sweep_stale_fleet_devices` tests.
 
 use cashpilot_desktop_fleet::{
-    FLEET_OFFLINE_AFTER_MOBILE_SECS, FLEET_OFFLINE_AFTER_SECS, FLEET_REAP_AFTER_SECS,
+    CommandKey, FLEET_OFFLINE_AFTER_MOBILE_SECS, FLEET_OFFLINE_AFTER_SECS, FLEET_REAP_AFTER_SECS,
     FleetAuthAction, FleetDevice, classify_fleet_auth, confirm_fleet_device_key, fleet_command_key,
     fleet_device_key_state, fleet_offline_after_secs, list_fleet_devices,
     set_fleet_device_issued_key, sweep_stale_fleet_devices, upsert_fleet_device,
@@ -272,9 +272,10 @@ fn sweep_keeps_devices_that_have_a_key() {
             FleetAuthAction::Ok,
             "{kind} {name} is refused with its own key"
         );
-        assert_eq!(
-            fleet_command_key(conn, &MASTER, device.id).unwrap(),
-            (key, name == "confirmed")
-        );
+        match fleet_command_key(conn, &MASTER, device.id).unwrap() {
+            CommandKey::Own(own) => assert_eq!((own.expose(), name), (key.as_str(), "confirmed")),
+            CommandKey::Joining => assert_ne!(name, "confirmed"),
+            other => panic!("{kind} {name}: {other:?}"),
+        }
     }
 }

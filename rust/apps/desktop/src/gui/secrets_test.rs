@@ -10,6 +10,7 @@
 //! new secret: `every_secret` names each field of the config and each keychain entry.
 
 use super::*;
+use crate::fleet::Link;
 use crate::money::Money;
 use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
 use cashpilot_desktop_app::{
@@ -35,6 +36,8 @@ use cashpilot_desktop_runtime::crypto::MasterKey;
 use cashpilot_desktop_runtime::helper::{HelperManager, HelperStatus};
 use cashpilot_desktop_runtime::keychain as kc;
 use cashpilot_desktop_shell::{helper, release};
+use cashpilot_desktop_start::earnings::Providers;
+use cashpilot_desktop_start::fleet::{FleetParts, LiveDeviceLinkRegistrar};
 use cashpilot_desktop_winsetup::{
     FakeHostProbes, FakeRunOnceStore, FakeSetupRunner, HostFactsCache, MemoryJournalStore,
     PROBE_TIMEOUT, snapshot,
@@ -256,6 +259,51 @@ fn setup_service() -> WinSetupService {
     )
 }
 
+/// Where no Docker answers. The tests that start the whole app run in a process that has only this.
+const NO_DOCKER: &str = "tcp://127.0.0.1:9";
+
+/// The whole app, as the window has it. The providers that it asks are at `at`.
+fn whole_app(
+    dir: &Path,
+    keychain: Arc<FakeKeychain>,
+    events: Arc<RecordingEventSink>,
+    env: &[(&str, String)],
+    at: &EndpointOverrides,
+) -> Desktop {
+    assert_eq!(std::env::var("DOCKER_HOST").as_deref(), Ok(NO_DOCKER));
+    let product = product_parts();
+    let parts = Parts {
+        others: Engines {
+            keychain,
+            registrar: Arc::new(FakeServiceRegistrar::default()),
+            firewall: Arc::new(FakeFirewall::default()),
+            ..Engines::product()
+        },
+        lookup: || Box::pin(async { String::new() }),
+        providers: Providers {
+            balances: LiveCollectorRegistry::new(HttpClient::default(), at.clone()),
+            rates: Arc::new(NoRates),
+        },
+        fleet: FleetParts {
+            links: LiveDeviceLinkRegistrar::new(HttpClient::default(), at.clone()),
+            listen: |address, _| std::net::TcpListener::bind((address, 0)),
+            ..product.fleet
+        },
+        ..product
+    };
+    let desktop = Desktop::new(parts, events);
+    let mut opts = StartupOptions::new(dir);
+    let env = env.iter().map(|(k, v)| ((*k).to_owned(), v.clone()));
+    opts.env = env.collect();
+    opts.other_accounts = |_| None;
+    // With an identity this version opens the folder.
+    ClientIdentity::load_or_init(dir, None).unwrap();
+    desktop
+        .start(opts, tauri::async_runtime::handle().inner())
+        .unwrap();
+    desktop
+}
+
 /// The test asks nobody for a rate.
 struct NoRates;
 
@@ -350,6 +398,7 @@ struct Desk {
     setup: WinSetupService,
     copier: Arc<SecretCopier>,
     money: Money,
+    link: Link,
     clip: Arc<Clip>,
     dir: PathBuf,
 }
@@ -357,6 +406,7 @@ struct Desk {
 /// Run what `command` runs, with good and with wrong input.
 fn call(command: &str, desk: &Desk, seen: &mut Seen) {
     let (app, setup, earnings) = (&desk.app, &desk.setup, &desk.money.earnings);
+    let fleet = &desk.link.fleet;
     let at = command;
     let typed_login = values(&[
         ("HONEYGAIN_EMAIL", "me@example.test"),
@@ -369,7 +419,11 @@ fn call(command: &str, desk: &Desk, seen: &mut Seen) {
         // `a_broken_or_old_file` fills this one with the error of a failed start.
         "takeover_status" => seen.add(at, TakeoverUiStatus::default()),
         "get_app_state" => {
-            seen.add(at, block_on(earnings.get_app_state()));
+            let mut state = block_on(earnings.get_app_state());
+            if let Ok(state) = &mut state {
+                seen.add(at, fleet.fill(state));
+            }
+            seen.add(at, state);
             seen.add(at, release::release_notice_at(&desk.dir, "0.0.1"));
         }
         "get_credentials" => {
@@ -450,6 +504,54 @@ fn call(command: &str, desk: &Desk, seen: &mut Seen) {
                 assert_eq!(done.is_ok(), name == ".env");
                 seen.add(at, done.map_err(|(_, why)| why));
             }
+        }
+        "get_fleet_state" => seen.add(at, fleet.get_fleet_state()),
+        "add_fleet_device" | "remove_fleet_device" => {
+            seen.add(at, fleet.add_fleet_device(&values(&[("name", "")])));
+            let added = fleet.add_fleet_device(&values(&[("name", command)]));
+            let id = added.as_ref().unwrap().devices.iter();
+            let id = id.filter(|d| d.name == command).map(|d| d.id).next();
+            seen.add(at, added);
+            seen.add(at, fleet.remove_fleet_device(id.unwrap()));
+            seen.add(at, fleet.remove_fleet_device(-1));
+        }
+        "get_mode_state" => seen.add(at, block_on(fleet.get_mode_state())),
+        // None of these addresses is joined. A saved login or key must not come back either.
+        "join_cash_pilot" => {
+            let typed = marked("typed");
+            for url in [
+                format!("https://me:{typed}@new.example.test"),
+                format!("http://me:{typed}@203.0.113.7"),
+                format!("http://me:{typed}@169.254.169.254"),
+                "http://169.254.169.254".to_owned(),
+                "no address".to_owned(),
+                String::new(),
+            ] {
+                let block = format!("CASHPILOT_UI_URL={url}\nCASHPILOT_API_KEY={typed}");
+                for asked in [
+                    serde_json::json!({ "block": "", "url": url, "key": typed }),
+                    serde_json::json!({ "block": block, "url": "", "key": "" }),
+                ] {
+                    let asked = serde_json::from_value(asked).unwrap();
+                    let joined = block_on(fleet.join_cashpilot(&asked));
+                    assert!(!joined.as_ref().is_ok_and(|j| j.ok));
+                    seen.add(at, joined);
+                }
+            }
+        }
+        "switch_to_lead" => seen.add(at, block_on(fleet.switch_to_lead())),
+        "start_as_lead" => seen.add(at, block_on(fleet.start_as_lead())),
+        // `a_worker_that_repeats` has a worker for these two.
+        "deploy_to_worker" => {
+            for slug in ["honeygain", "no-such"] {
+                let asked = serde_json::json!({ "workerId": 1, "values": typed_login });
+                let asked = serde_json::from_value(asked).unwrap();
+                seen.add(at, block_on(fleet.deploy_to_worker(slug, &asked)));
+            }
+        }
+        "command_worker_copy" => {
+            let done = fleet.command_worker_copy(1, "honeygain", "stop", 1);
+            seen.add(at, block_on(done));
         }
         "get_language_state" => seen.add(at, app.get_language_state(&["en".to_owned()])),
         "set_language" => {
@@ -562,38 +664,36 @@ fn every_command_without_a_secret(master: &str) {
     let keychain = Arc::new(FakeKeychain::default());
     every_secret(dir.path(), &keychain, master);
     let events = Arc::new(RecordingEventSink::new());
-    let app = Arc::new(DesktopApp::new(engines(keychain.clone()), events.clone()));
-    let mut opts = StartupOptions::new(dir.path());
     let env = [
         (ENV_EARNFM_KEY, marked("env-1")),
         (ENV_REPOCKET_KEY, marked("env-2")),
     ];
-    opts.env = env
-        .into_iter()
-        .map(|(key, value)| (key.to_owned(), value))
-        .collect();
-    // With an identity this version opens the folder.
-    ClientIdentity::load_or_init(dir.path(), None).unwrap();
-    app.startup(opts).unwrap();
+    let (base, asked) = a_provider_that_repeats("127.0.0.1");
+    let at = EndpointOverrides::new().with_base("honeygain", &base);
+    let at = at.with_base("proxyrack", &base);
+    let desktop = whole_app(dir.path(), keychain.clone(), events.clone(), &env, &at);
+    let app = Arc::clone(&desktop.app);
     let login = marked("login");
     let logins = values(&[
-        ("EMAIL", &login),
-        ("PASSWORD", &login),
-        ("DEVICE_UUID", DEVICE),
+        ("HONEYGAIN_EMAIL", "me@example.test"),
+        ("HONEYGAIN_PASSWORD", &login),
     ]);
     app.save_credentials("honeygain", &logins).unwrap();
     assert_eq!(app.get_credentials("honeygain").unwrap(), logins);
+    let device = values(&[("API_KEY", &login), ("UUID", DEVICE)]);
+    app.save_credentials("proxyrack", &device).unwrap();
+    // The next attempt is in 2100: the app's own round does not take the row away meanwhile.
     app.with_store_mut(|store| {
         store
             .write(|tx| {
                 tx.execute(
                     "INSERT INTO deployments(slug, container_id, name, image, status, runtime, created_at, updated_at)
-                     VALUES ('honeygain', 'c-1', 'cashpilot-honeygain', 'x', 'running', 'docker', '2026-12-14T00:00:00Z', '2026-12-14T00:00:00Z')",
+                     VALUES ('proxyrack', 'c-1', 'cashpilot-proxyrack', 'x', 'running', 'docker', '2026-12-14T00:00:00Z', '2026-12-14T00:00:00Z')",
                     [],
                 )?;
                 tx.execute(
                     "INSERT INTO pending_device_links(slug, device_id, attempts, first_at, next_at, gave_up)
-                     VALUES ('honeygain', ?1, 1, 0, 0, 0)",
+                     VALUES ('proxyrack', ?1, 1, 0, 4102444800, 0)",
                     [DEVICE],
                 )?;
                 Ok(())
@@ -605,14 +705,15 @@ fn every_command_without_a_secret(master: &str) {
     // The stored login was read for both pages: the service counts as set up, and its
     // device id was found.
     let state = block_on(app.get_app_state()).unwrap();
-    assert_eq!(state.retrying_devices["honeygain"], DEVICE);
+    assert_eq!(state.retrying_devices["proxyrack"], DEVICE);
     let settings = app.get_settings_state().unwrap();
     let collectors = settings.collectors.iter();
     assert_eq!(
         collectors
-            .map(|row| (row.slug.as_str(), row.configured))
-            .collect::<Vec<_>>(),
-        [("honeygain", true)]
+            .filter(|row| row.configured)
+            .map(|row| row.slug.as_str())
+            .collect::<std::collections::BTreeSet<_>>(),
+        ["honeygain", "proxyrack"].into()
     );
     // Each secret row of Settings is known here. The window gets no value for it, also no
     // mask, in the answer of the read and of a save.
@@ -635,11 +736,14 @@ fn every_command_without_a_secret(master: &str) {
     );
 
     let clip = Arc::new(Clip::default());
-    let money = money_of(&app, EndpointOverrides::new());
     let about_money = Told::default();
-    money.earnings.set_events(Arc::new(about_money.clone()));
+    desktop.earnings.set_events(Arc::new(about_money.clone()));
     let desk = Desk {
-        money,
+        money: Money::new(desktop.earnings, desktop.earnings_catalog),
+        link: Link {
+            app: app.clone(),
+            fleet: desktop.fleet,
+        },
         copier: Arc::new(SecretCopier::new(app.clone(), clip.clone())),
         app,
         events,
@@ -654,16 +758,36 @@ fn every_command_without_a_secret(master: &str) {
     let commands: Vec<String> = serde_json::from_str(allow.unwrap()).unwrap();
     assert!(commands.len() > 20);
     let mut seen = Seen::default();
-    for command in &commands {
+    // These two end the membership, which the others need.
+    let ends = ["switch_to_lead", "start_as_lead"];
+    for command in commands.iter().filter(|c| !ends.contains(&c.as_str())) {
         call(command, &desk, &mut seen);
     }
     // The same reads while the keychain does not answer.
     let locked = KeychainError::LockedOrDenied("locked".to_owned());
     keychain.set_get_error(Some(locked));
-    for command in ["get_app_state", "get_settings_state", "save_settings"] {
+    for command in [
+        "get_app_state",
+        "get_settings_state",
+        "save_settings",
+        "get_fleet_state",
+        "get_mode_state",
+        "switch_to_lead",
+    ] {
         call(command, &desk, &mut seen);
     }
     keychain.set_get_error(None);
+    // From here on it reads the balances itself, and the provider repeats the login.
+    for command in ends.iter().chain(&["get_mode_state", "get_app_state"]) {
+        assert!(commands.iter().any(|c| c == command));
+        call(command, &desk, &mut seen);
+    }
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !asked.lock().unwrap().iter().any(|r| r.contains(MARK)) {
+        assert!(std::time::Instant::now() < end, "no login was sent");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    call("get_app_state", &desk, &mut seen);
     desk.app.emit_error("test", "the events are read");
     let _ = desk.app.shutdown();
     let events = desk.events.events();
@@ -697,10 +821,11 @@ impl CollectorRegistry for Repeats {
     }
 }
 
-/// A provider on this computer. It refuses every request with the text of the request.
-fn a_provider_that_repeats() -> (String, Arc<Mutex<Vec<String>>>) {
+/// A provider or a worker on this computer. It refuses every request with the text of the request,
+/// except the question of a deploy what runs there.
+fn a_provider_that_repeats(ip: &str) -> (String, Arc<Mutex<Vec<String>>>) {
     use std::io::{Read, Write};
-    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = std::net::TcpListener::bind((ip, 0)).unwrap();
     let base = format!("http://{}", port.local_addr().unwrap());
     let asked = Arc::new(Mutex::new(Vec::new()));
     let requests = Arc::clone(&asked);
@@ -722,11 +847,24 @@ fn a_provider_that_repeats() -> (String, Arc<Mutex<Vec<String>>>) {
                 }
             }
             let text = String::from_utf8_lossy(&request).into_owned();
-            let answer = serde_json::json!({ "error": text, "message": text }).to_string();
+            let member = [marked("accepted"), marked("issued")];
+            let (status, answer) = if member.iter().any(|key| text.contains(key)) {
+                let key = marked("issued");
+                let known =
+                    serde_json::json!({ "status": "ok", "worker_id": 1, "worker_key": key });
+                ("200 OK", known)
+            } else if text.starts_with("GET /api/containers/") {
+                let free = serde_json::json!({ "exists": false, "expected_container": "none" });
+                ("200 OK", free)
+            } else {
+                let said = serde_json::json!({ "error": text, "message": text, "detail": text });
+                ("401 Unauthorized", said)
+            };
+            let answer = answer.to_string();
             requests.lock().unwrap().push(text);
             let _ = write!(
                 stream,
-                "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\n\
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\n\
                  Content-Length: {}\r\nConnection: close\r\n\r\n{answer}",
                 answer.len()
             );
@@ -749,10 +887,6 @@ fn lead(dir: &Path, at: EndpointOverrides, events: Arc<RecordingEventSink>) -> M
     let mut opts = StartupOptions::new(dir);
     opts.discontinued = shipped().discontinued();
     app.startup(opts).unwrap();
-    money_of(&app, at)
-}
-
-fn money_of(app: &Arc<DesktopApp>, at: EndpointOverrides) -> Money {
     let catalog = Arc::new(LiveEarningsCatalog::new(shipped().catalog(), None));
     let clock = Arc::new(SystemClock);
     let deps = EarningsDeps {
@@ -765,14 +899,14 @@ fn money_of(app: &Arc<DesktopApp>, at: EndpointOverrides) -> Money {
         ))),
         clock,
     };
-    Money::new(EarningsApp::new(Arc::clone(app), deps), catalog)
+    Money::new(EarningsApp::new(app, deps), catalog)
 }
 
 /// The provider says the login back, when it is checked and when the balance is read.
 #[test]
 fn a_provider_that_repeats_a_login_does_not_give_it_away() {
     let dir = tempfile::TempDir::new().unwrap();
-    let (base, asked) = a_provider_that_repeats();
+    let (base, asked) = a_provider_that_repeats("127.0.0.1");
     let events = Arc::new(RecordingEventSink::new());
     let at = EndpointOverrides::new().with_base("honeygain", &base);
     let money = lead(dir.path(), at, events.clone());
@@ -809,6 +943,149 @@ fn a_provider_that_repeats_a_login_does_not_give_it_away() {
     seen.add("an event", format!("{:?}", events.events()));
     read_logs(dir.path(), &mut seen);
     seen.check("");
+}
+
+/// Printed by a computer where `a_worker_that_repeats` can ask no worker.
+const NO_LAN: &str = "no LAN address here, so no worker was asked";
+
+/// The JSON of a request that `a_provider_that_repeats` got.
+fn sent_json(request: &str) -> serde_json::Value {
+    serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap()
+}
+
+/// The devices that report here, and a worker and a server that say back what they are sent.
+fn a_worker_that_repeats() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let keychain = Arc::new(FakeKeychain::default());
+    let key = kc::Secret::new(marked("fleet"));
+    keychain
+        .set(kc::KEYRING_SERVICE, kc::ACCOUNT_FLEET_KEY, &key)
+        .unwrap();
+    let config = DesktopConfig {
+        first_run_complete: true,
+        mode: "lead".to_owned(),
+        fleet_server_enabled: true,
+        ..DesktopConfig::default()
+    };
+    save_config(dir.path(), &config).unwrap();
+    let events = Arc::new(RecordingEventSink::new());
+    let at = EndpointOverrides::new();
+    let desktop = whole_app(dir.path(), keychain, events.clone(), &[], &at);
+    let (app, fleet) = (&desktop.app, &desktop.fleet);
+    let mut seen = Seen::default();
+
+    // The key was typed, and the server says it back with its refusal.
+    let (server, asked) = a_provider_that_repeats("127.0.0.1");
+    let key = marked("typed");
+    let block = format!("CASHPILOT_UI_URL={server}\nCASHPILOT_API_KEY={key}");
+    for join in [
+        serde_json::json!({ "block": "", "url": server, "key": key }),
+        serde_json::json!({ "block": block, "url": "", "key": "" }),
+    ] {
+        let join = serde_json::from_value(join).unwrap();
+        let joined = block_on(fleet.join_cashpilot(&join)).unwrap();
+        assert_eq!(joined.code, "key-refused");
+        seen.add("join_cash_pilot", joined);
+        let asked = std::mem::take(&mut *asked.lock().unwrap());
+        assert_eq!(asked.len(), 1);
+        assert!(asked[0].contains(&key));
+    }
+
+    // No command goes to a worker on the loopback address.
+    let mut issued = String::new();
+    let lan = cashpilot_desktop_app::first_lan_address();
+    if lan.is_empty() {
+        eprintln!("{NO_LAN}");
+    } else {
+        let (worker, asked) = a_provider_that_repeats(&lan);
+        let beat = serde_json::json!({
+            "name": "attic", "url": worker, "client_id": "id-attic",
+            "containers": [{ "slug": "honeygain", "status": "running", "instance": 1 }],
+            "system_info": { "arch": "x86_64", "os": "linux" },
+        });
+        let hub = app.engines().upstream.fleet_listen_addr().unwrap();
+        let answer = reported(&hub, &marked("fleet"), &beat.to_string());
+        issued = answer["worker_key"].as_str().unwrap().to_owned();
+        let id = answer["worker_id"].as_i64().unwrap();
+        // It takes commands only with this key, after a heartbeat that came with it.
+        reported(&hub, &issued, &beat.to_string());
+
+        let stopped = block_on(fleet.command_worker_copy(id, "honeygain", "stop", 1));
+        assert!(stopped.as_ref().unwrap_err().contains("***"), "{stopped:?}");
+        seen.add("command_worker_copy", stopped);
+        let typed = values(&[
+            ("HONEYGAIN_EMAIL", "me@example.test"),
+            ("HONEYGAIN_PASSWORD", &marked("typed")),
+        ]);
+        let deploy = serde_json::json!({ "workerId": id, "values": typed });
+        let deploy = serde_json::from_value(deploy).unwrap();
+        let deployed = block_on(fleet.deploy_to_worker("honeygain", &deploy));
+        assert!(deployed.is_err(), "{deployed:?}");
+        seen.add("deploy_to_worker", deployed);
+        {
+            let asked = asked.lock().unwrap();
+            let sent = |what: &str| asked.iter().any(|request| request.contains(what));
+            // They were sent, so the worker could say them back.
+            assert!(sent(&marked("typed")), "the deploy sent no value");
+            assert!(sent(&issued) && !sent(&marked("fleet")));
+        }
+        seen.add("get_fleet_state", fleet.get_fleet_state());
+        let mut state = block_on(desktop.earnings.get_app_state()).unwrap();
+        fleet.fill(&mut state).unwrap();
+        assert_eq!(state.worker_targets.len(), 1);
+        seen.add("get_app_state", state);
+    }
+
+    // This one lets the computer in. The join and the heartbeats after it name the version.
+    let join = serde_json::json!({ "url": server, "key": marked("accepted") });
+    let join = serde_json::from_value(join).unwrap();
+    let joined = block_on(fleet.join_cashpilot(&join)).unwrap();
+    assert!(joined.ok, "{}", joined.code);
+    seen.add("join_cash_pilot", joined);
+    let late = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while asked.lock().unwrap().len() < 2 {
+        assert!(std::time::Instant::now() < late, "no heartbeat came");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    for request in &*asked.lock().unwrap() {
+        // A build without a version sends none.
+        let version = &sent_json(request)["system_info"]["version"];
+        assert_eq!(version.as_str().unwrap_or(""), crate::app_version());
+    }
+    seen.add("get_mode_state", block_on(fleet.get_mode_state()));
+
+    app.shutdown().unwrap();
+    let link = Link {
+        app: Arc::clone(app),
+        fleet: Arc::clone(fleet),
+    };
+    let late = crate::fleet::change(&link, |_| -> Result<(), String> { panic!("it ran") });
+    let late = block_on(late).unwrap_err();
+    assert!(late.contains("is closing"), "{late}");
+    seen.add("an event", format!("{:?}", events.events()));
+    read_logs(dir.path(), &mut seen);
+    // Also the key that the hub made for the worker, which has no mark.
+    seen.check(&issued);
+}
+
+/// The answer to one heartbeat of a worker.
+fn reported(hub: &str, key: &str, body: &str) -> serde_json::Value {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect(hub).unwrap();
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(30)))
+        .unwrap();
+    write!(
+        stream,
+        "POST /api/workers/heartbeat HTTP/1.1\r\nHost: {hub}\r\nAuthorization: Bearer {key}\r\n\
+         Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    serde_json::from_str(answer.split_once("\r\n\r\n").unwrap().1).unwrap()
 }
 
 /// A start that fails shows its error on the first page.
@@ -897,15 +1174,16 @@ fn the_search_finds_a_changed_secret() {
     }
 }
 
-/// Both run in a process of their own, because its printed lines are searched too. This
-/// process makes the master key, so it can search for it in them.
+/// All three run in a process of their own, because its printed lines are searched too, and
+/// because it has no Docker. This process makes the master key, so it can search for it in them.
 #[test]
 fn no_secret_reaches_the_window_or_a_log() {
     const CHILD: &str = "CASHPILOT_TEST_MASTER_KEY";
     if let Ok(master) = std::env::var(CHILD) {
         every_command_without_a_secret(&master);
         a_broken_or_old_file(&master);
-        eprintln!("both parts ran");
+        a_worker_that_repeats();
+        eprintln!("all parts ran");
         return;
     }
     let master = MasterKey::generate().unwrap().to_base64();
@@ -913,6 +1191,8 @@ fn no_secret_reaches_the_window_or_a_log() {
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .args([&name, "--exact", "--nocapture"])
         .env(CHILD, &master)
+        .env("DOCKER_HOST", NO_DOCKER)
+        .env_remove("DOCKER_CONTEXT")
         .output()
         .unwrap();
     let printed = [output.stdout, output.stderr].concat();
@@ -922,7 +1202,13 @@ fn no_secret_reaches_the_window_or_a_log() {
         "a printed line holds a marked secret"
     );
     assert!(
-        output.status.success() && printed.contains("both parts ran"),
+        output.status.success() && printed.contains("all parts ran"),
         "{printed}"
     );
+    if printed.contains(NO_LAN) {
+        use std::io::Write;
+        assert!(std::env::var_os("CI").is_none(), "{NO_LAN}");
+        // `eprintln!` shows nothing when the test passes.
+        let _ = writeln!(std::io::stderr(), "skipped in part: {NO_LAN}");
+    }
 }
