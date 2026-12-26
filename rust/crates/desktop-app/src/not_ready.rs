@@ -130,7 +130,6 @@ pub const NOT_READY: &[NotReady] = &[
     entry("stateRestore", Work, Missing, &[Runtime], "no backup of a service can be put back", "service data backup"),
     entry("usage", Work, Missing, &[Runtime], "no processor, memory or traffic is measured", LOOPS),
     entry("activity", Work, Missing, &[Runtime], "nothing records what a service talks to", LOOPS),
-    entry("nativeServices", Work, Missing, &[], "no service can run without Docker, and one of an earlier version cannot be looked after", "services without Docker"),
     entry("secureVm", Work, Missing, &[], "the Secure VM cannot be installed, used or removed", "Secure VM"),
 ];
 

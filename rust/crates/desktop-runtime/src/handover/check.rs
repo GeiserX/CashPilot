@@ -160,6 +160,12 @@ fn describe(plan: &Plan, steps: &mut Vec<String>) {
             helper.process.exe_path, helper.pid
         ));
     }
+    for node in &plan.nodes {
+        steps.push(format!(
+            "keep a copy of the identity of {0} in backups/, and stop {0} as the last step; this version starts it again unless you had stopped it",
+            node.slug()
+        ));
+    }
     if plan.data != DataState::Fresh {
         steps.push("copy the data folder into backups/ and test the copy".to_owned());
     }

@@ -556,7 +556,7 @@ fn stop_one(ctx: &TakeoverContext<'_>, helper: &OldHelper) -> Result<bool, Stop>
         if let Err(why) = sent {
             return Err(cannot_stop(ctx, helper, &why));
         }
-        if ended_within(ctx, helper, wait) {
+        if ended_within(ctx, helper.pid, helper.process.start_time_ms, wait) {
             return Ok(true);
         }
     }
@@ -576,13 +576,18 @@ fn cannot_stop(ctx: &TakeoverContext<'_>, helper: &OldHelper, why: &str) -> Stop
 
 /// Whether exactly this process ends in time. Only a gone process, or another start time
 /// under the same ID, counts as ended.
-fn ended_within(ctx: &TakeoverContext<'_>, helper: &OldHelper, wait_ms: u64) -> bool {
+pub(super) fn ended_within(
+    ctx: &TakeoverContext<'_>,
+    pid: u32,
+    start_time_ms: i64,
+    wait_ms: u64,
+) -> bool {
     let from = ctx.clock.monotonic_ms();
     loop {
-        match ctx.processes.look(helper.pid) {
+        match ctx.processes.look(pid) {
             ProcProbe::Gone => return true,
             ProcProbe::Alive(now)
-                if now.start_time_ms > 0 && now.start_time_ms != helper.process.start_time_ms =>
+                if now.start_time_ms > 0 && now.start_time_ms != start_time_ms =>
             {
                 return true;
             }

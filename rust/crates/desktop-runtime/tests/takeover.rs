@@ -1366,12 +1366,9 @@ fn row30_rollback_to_230_and_reupgrade_to_30() {
     )
     .unwrap();
 
-    // In 2.3.0 the user ran a service without Docker again. This version worked here before, and
-    // it still leaves that service to 2.3.0.
-    fs::write(tmp.path().join("native/state.json"), native_list).unwrap();
-    let refused = run_takeover_ctx(&ctx).unwrap();
-    assert_eq!(refused.reason, "feature_missing", "{refused:?}");
-    remove_the_native_service(tmp.path());
+    // In 2.3.0 the user ran a service without Docker again. This version worked here before, so it
+    // looks after that service by the same list.
+    fs::write(tmp.path().join("native/state.json"), &native_list).unwrap();
 
     // Re-upgrade to 3.0 re-carries the 6 env vars cleanly (no marker!) and keeps UUID
     let out2 = run_takeover_ctx(&ctx).unwrap();
