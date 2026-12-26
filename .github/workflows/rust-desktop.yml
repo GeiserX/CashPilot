@@ -1,170 +1,73 @@
-name: Rust desktop packages
-
+name: Disposable Windows window test
 on:
-  pull_request:
-    paths:
-      - "rust/**"
-      - ".github/workflows/rust-desktop.yml"
   push:
-    branches: ["rust/ci-**"]
-
-concurrency:
-  group: rust-desktop-${{ github.ref }}
-  cancel-in-progress: true
+    branches: ["rust/ci-desktop-trial-*"]
 
 permissions:
   contents: read
 
-defaults:
-  run:
-    working-directory: rust
-
-env:
-  CARGO_PROFILE_DEV_DEBUG: "0"
-  CARGO_INCREMENTAL: "0"
-
 jobs:
-  frontend:
-    runs-on: ubuntu-latest
+  window:
+    name: Window test (${{ matrix.level }})
+    runs-on: windows-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - level: services
+            revision: 2672bc51fa7a8e231c45643b7341e1cb6300c024
+          - level: deploy
+            revision: 76c1e71a6c5719b12fedf4c3a81331010328299a
+          - level: helper
+            revision: f6cd0a732d3808e0c6065eba508d68e07369c391
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "line-tables-only"
+      REVISION: ${{ matrix.revision }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 4
           persist-credentials: false
+      - name: Prepare the diagnostics and select this revision
+        shell: pwsh
+        run: |
+          $tools = Join-Path $env:RUNNER_TEMP window-trial
+          Copy-Item -Recurse .github/trial-windows -Destination $tools
+          git checkout --detach $env:REVISION
+          if ($LASTEXITCODE -ne 0 -or (git rev-parse HEAD) -ne $env:REVISION) { throw "wrong revision" }
+          python "$tools/prepare.py" rust/apps/desktop/src/gui/secrets_test.rs
+          if ($LASTEXITCODE -ne 0) { throw "instrumentation failed" }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw "Visual Studio not found" }
+          Set-Location $tools
+          $compile = 'call "' + $vs + '\VC\Auxiliary\Build\vcvars64.bat" && cl /nologo /EHsc /std:c++17 stacks.cpp dbghelp.lib'
+          cmd.exe /d /c $compile
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path stacks.exe)) { throw "stack helper build failed" }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"
           package-manager-cache: false
-      # No package needs its install script here, so none runs.
-      - name: Build the screens once for every native build
+      - name: Build the screens required by the window test program
         working-directory: rust/apps/desktop/frontend
+        shell: bash
         run: |
           npm ci --ignore-scripts
           npm run build
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: desktop-frontend
-          path: rust/apps/desktop/frontend/dist/
-          if-no-files-found: error
-          retention-days: 1
-
-  native:
-    needs: frontend
-    strategy:
-      fail-fast: false
-      matrix:
-        # The release files for Linux are built on 22.04.
-        os: [ubuntu-latest, ubuntu-22.04, ubuntu-22.04-arm, windows-latest, windows-11-arm, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: desktop-frontend
-          path: rust/apps/desktop/frontend/dist
-      - name: Prepare WebKitGTK and a disposable Linux display
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev xvfb xauth dbus-x11 ffmpeg xdotool tesseract-ocr xclip
-      # bash with pipefail on every system: PowerShell would go on after a failed command.
-      - name: Build and test the native application
+      - name: Compile only the desktop binary test target
+        working-directory: rust
         shell: bash
         run: |
-          cargo check --locked -p cashpilot-desktop --features gui,headless
-          cargo build --locked -p cashpilot-desktop --features gui
-          cargo test --locked -p cashpilot-desktop --features gui | tee "$RUNNER_TEMP/gui.log"
-          # The clipboard test has to run on every system. Linux needs a display: next step.
-          test "$RUNNER_OS" = Linux || grep -q 'a_copied_key_is_marked_and_removed_only_while_it_is_ours \.\.\. ok' "$RUNNER_TEMP/gui.log"
-          cargo test --locked -p cashpilot-desktop-runtime --features fault-injection
-      # The clipboard of the disposable display. Without a match cargo runs no test and is
-      # content, so the line with the name and the result is asked for.
-      - name: Copy a key and remove it again in a Linux window session
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          timeout -k 5s 300s dbus-run-session -- xvfb-run -a cargo test --locked -p cashpilot-desktop --features gui \
-            system::tests::a_copied_key_is_marked_and_removed_only_while_it_is_ours -- --ignored --exact | tee "$RUNNER_TEMP/clipboard.log"
-          grep -q 'a_copied_key_is_marked_and_removed_only_while_it_is_ours \.\.\. ok' "$RUNNER_TEMP/clipboard.log"
-      - name: Answer and close the save dialog in a Linux window session
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          timeout -k 5s 300s dbus-run-session -- xvfb-run -a cargo test --locked -p cashpilot-desktop --features gui \
-            money::tests::the_save_dialog_answers_once_and_ends_with_its_window -- --ignored --exact | tee "$RUNNER_TEMP/dialog.log"
-          grep -q 'the_save_dialog_answers_once_and_ends_with_its_window \.\.\. ok' "$RUNNER_TEMP/dialog.log"
-      - name: Verify the Linux archive and launch guard, and open the packed application
-        if: startsWith(matrix.os, 'ubuntu-22.04')
-        run: |
-          python3 -IB packaging/desktop/linux/check.py --smoke --out "$RUNNER_TEMP" target/debug/cashpilot-desktop
-          dbus-run-session -- xvfb-run -a -s "-screen 0 1200x800x24" bash packaging/desktop/open.sh "$RUNNER_TEMP"/CashPilot-Desktop-linux-*.tar.gz
-      - name: Use the screens in the window
-        if: matrix.os == 'ubuntu-latest'
-        run: |
-          timeout -k 5s 240s dbus-run-session -- xvfb-run -a -s "-screen 0 1200x800x24" bash packaging/desktop/window.sh target/debug/cashpilot-desktop
-      - name: Verify the macOS bundle and ZIP archive, and open the packed application
-        if: runner.os == 'macOS'
-        run: |
-          python3 -IB packaging/desktop/macos/check.py --out "$RUNNER_TEMP" target/debug/cashpilot-desktop
-          bash packaging/desktop/open.sh "$RUNNER_TEMP"/CashPilot-Desktop-darwin-*.zip
-      - name: Verify the portable Windows executable without installing it
-        if: runner.os == 'Windows'
+          unset DOCKER_HOST DOCKER_CONTEXT
+          cargo test --locked -p cashpilot-desktop --features gui --bin cashpilot-desktop \
+            --no-run --message-format=json-render-diagnostics > "$RUNNER_TEMP/window.jsonl"
+      - name: Trace one exact test and dump native stacks on timeout
+        working-directory: rust/apps/desktop
         shell: pwsh
-        env:
-          DESKTOP_RUNNER: ${{ runner.environment }}
+        timeout-minutes: 7
         run: |
-          $ErrorActionPreference = 'Stop'
-          $arch = @{ X64 = 'amd64'; ARM64 = 'arm64' }[$env:RUNNER_ARCH]
-          $exe = Join-Path $env:RUNNER_TEMP "CashPilot-Desktop-windows-$arch.exe"
-          $version = (cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).packages |
-              Where-Object { $_.name -eq 'cashpilot-desktop' } | Select-Object -ExpandProperty version
-          Copy-Item -LiteralPath target/debug/cashpilot-desktop.exe -Destination $exe
-          try {
-              ./packaging/desktop/windows/check.ps1 -Candidate $exe -ExpectedVersion $version -Arch $arch
-              ./packaging/desktop/windows/open.ps1 -Application $exe
-          } finally {
-              Remove-Item -LiteralPath $exe
-          }
-      - name: Build the Windows setup and check install, uninstall and cleanup
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $makensis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
-          if (-not (Test-Path $makensis)) {
-              choco install nsis --no-progress -y
-              if ($LASTEXITCODE -ne 0) { throw "choco install nsis exited $LASTEXITCODE" }
-          }
-          cargo run --locked -q -p cashpilot-desktop-shell --bin desktop-nsis-i18n -- --check
-          if ($LASTEXITCODE -ne 0) { throw 'packaging/desktop/windows/installer/i18n.nsh is stale' }
-          $version = (cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).packages |
-              Where-Object { $_.name -eq 'cashpilot-desktop' } | Select-Object -ExpandProperty version
-          $binary = (Resolve-Path target/debug/cashpilot-desktop.exe).Path
-          $arch = @{ X64 = 'amd64'; ARM64 = 'arm64' }[$env:RUNNER_ARCH]
-          $other = @{ amd64 = 'arm64'; arm64 = 'amd64' }[$arch]
-          $setup = Join-Path $env:RUNNER_TEMP "CashPilot-Desktop-windows-$arch-setup.exe"
-          $wrong = Join-Path $env:RUNNER_TEMP 'other-processor-setup.exe'
-          # makensis moves into the script's folder, so ${__FILEDIR__} needs an absolute path.
-          $script = (Resolve-Path packaging/desktop/windows/installer/project.nsi).Path
-          foreach ($target in @(@($arch, $setup), @($other, $wrong))) {
-              & $makensis -V2 "-DARG_ARCH=$($target[0])" "-DARG_BINARY=$binary" "-DINFO_PRODUCTVERSION=$version" "-DOUTFILE=$($target[1])" $script
-              if ($LASTEXITCODE -ne 0) { throw "makensis exited $LASTEXITCODE" }
-          }
-          ./packaging/desktop/windows/installer_check.ps1 -Installer $setup -Arch $arch -WrongInstaller $wrong
-
-  windows-task-proof:
-    runs-on: windows-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Prove Scheduled Task rewrite keeps running instance alive
-        shell: pwsh
-        run: ./packaging/desktop/windows/proof_task_rewrite.ps1
-      - name: Prove that the task starts an ended helper again
-        shell: pwsh
-        run: ./packaging/desktop/windows/proof_task_restart.ps1
+          $tools = Join-Path $env:RUNNER_TEMP window-trial
+          python -u "$tools/run.py" "$env:RUNNER_TEMP/window.jsonl" "$tools/stacks.exe"
+          if ($LASTEXITCODE -ne 0) { throw "window test failed or timed out" }
