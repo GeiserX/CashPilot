@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use support::docker::{AFTER, FakeDocker};
 use support::*;
 use tokio::runtime::Handle;
@@ -827,4 +827,54 @@ async fn what_became_of_a_deploy_is_told_without_a_login() {
     let told = format!("{} {}", app.events.said(), app.bell().await);
     assert!(!told.contains(&"x1".repeat(6)), "{told}");
     app.close().await;
+}
+
+/// The loops that began a round, each with its app.
+static BEGAN: Mutex<Vec<(usize, &str)>> = Mutex::new(Vec::new());
+
+fn which(app: &Arc<DesktopApp>) -> usize {
+    Arc::as_ptr(app) as usize
+}
+
+/// Docker takes the connection of a round of `name` and never answers. The app ends at once all
+/// the same, so the background helper gives way to the window.
+async fn ends_while_a_round_hangs(name: &'static str) {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new(ENGINE);
+    let mut parts = parts(docker.port, Arc::new(keychain()));
+    parts.round = Duration::from_millis(50);
+    parts.each_round = |app, name| BEGAN.lock().unwrap().push((which(app), name));
+    let app = with_parts(parts);
+    let on = tokio::runtime::Handle::current();
+    let opts = options(dir.path(), false);
+    app.desktop.start(opts, &on, &a_turn()).unwrap();
+    app.in_order().await;
+    docker.hang();
+    let here = (which(&app.desktop.app), name);
+    let rounds = || {
+        let all = BEGAN.lock().unwrap();
+        all.iter().filter(|round| **round == here).count()
+    };
+    // The round that runs now can have its answer already, and the next one has none.
+    let before = rounds();
+    let asked = docker.requests().len();
+    until(name, || {
+        rounds() > before && docker.requests().len() > asked
+    })
+    .await;
+    let began = Instant::now();
+    app.close().await;
+    let took = began.elapsed();
+    assert!(took < Duration::from_secs(3), "{name}: {took:?}");
+    assert_eq!(app.events.errors(), [""; 0]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_docker_that_hangs_in_the_order_does_not_hold_up_the_end() {
+    ends_while_a_round_hangs("order").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_docker_that_hangs_in_the_deploys_does_not_hold_up_the_end() {
+    ends_while_a_round_hangs("deploys").await;
 }
