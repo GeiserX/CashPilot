@@ -32,7 +32,6 @@ from a server yet.
 | `notifications` | only the alert for a service that stopped sending is missing | dashboard data | * |
 | `stateRestore` | no backup of a service can be put back | service data backup |  |
 | `usage` | no processor, memory or traffic is measured | usage and proxy loops |  |
-| `activity` | nothing records what a service talks to | usage and proxy loops |  |
 | `nativeServices` | no service can run without Docker, and one of an earlier version cannot be looked after | services without Docker |  |
 | `secureVm` | the Secure VM cannot be installed, used or removed | Secure VM |  |
 

@@ -4,6 +4,8 @@
     windows_subsystem = "windows"
 )]
 
+#[cfg(feature = "gui")]
+mod activity;
 mod cli;
 #[cfg(feature = "gui")]
 mod deploy;

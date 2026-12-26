@@ -39,6 +39,7 @@ use cashpilot_desktop_runtime::keychain as kc;
 use cashpilot_desktop_services::lifecycle::RemovalRequest;
 use cashpilot_desktop_services::{CustomDefinition, CustomEnv};
 use cashpilot_desktop_shell::{helper, release};
+use cashpilot_desktop_start::activity::ActivityParts;
 use cashpilot_desktop_start::deploy::{Choice, Deploys, WalletChoice};
 use cashpilot_desktop_start::earnings::Providers;
 use cashpilot_desktop_start::fleet::{FleetParts, LiveDeviceLinkRegistrar};
@@ -298,6 +299,11 @@ fn whole_app(
         ip_checks: IpChecks {
             sources: None,
             ..product.ip_checks
+        },
+        // Nor is the table of the networks.
+        activity: ActivityParts {
+            networks: String::new(),
+            ..product.activity
         },
         ..product
     };
