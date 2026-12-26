@@ -54,17 +54,21 @@ impl EarningsApp {
             held.remove("");
         }
         // Each cash-out comes off once, so an account that does not count keeps its balance.
-        let Some(counted) = held.get(account) else {
+        if !held.contains_key(account) {
             return balance;
-        };
-        let mut rows: Vec<(&str, String, f64, Option<f64>)> = if counted.balance == balance {
-            held.iter()
-                .map(|(a, r)| (*a, unit(&r.currency), r.balance, r.fx_rate_usd))
-                .collect()
-        } else {
-            // A pool keeps a balance for each payout address of the account.
-            vec![(account, unit(currency), balance, rate)]
-        };
+        }
+        // The caller says which balance of `account` it means: rows from before accounts were
+        // kept can be of several payout addresses of a pool.
+        let mut rows: Vec<(&str, String, f64, Option<f64>)> = held
+            .iter()
+            .map(|(a, r)| {
+                if *a == account {
+                    (*a, unit(currency), balance, rate)
+                } else {
+                    (*a, unit(&r.currency), r.balance, r.fx_rate_usd)
+                }
+            })
+            .collect();
         // A cash-out does not name its account. It is most likely of the one that is signed in.
         let own = signed_in_to(&self.app, slug).id;
         rows.sort_by_key(|(a, ..)| *a != own);

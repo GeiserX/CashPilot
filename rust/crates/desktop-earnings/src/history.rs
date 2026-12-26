@@ -6,12 +6,14 @@
 //! to the upstream lane, behind [`AccountImporter`] and [`PairingGate`].
 
 use crate::{EarningsApp, store};
-use cashpilot_desktop_app::{BoxFuture, address_without_login};
+use cashpilot_desktop_app::{BoxFuture, ERR_SETTINGS_LOCKED, address_without_login};
 use cashpilot_desktop_runtime::config::{load_config, update_config};
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
-use std::fs::File;
+use std::fs::{File, TryLockError};
 use std::path::Path;
+use std::time::Duration;
+use tokio::time::{Instant, sleep};
 
 /// Go `upstreamHistoryDays`.
 pub const UPSTREAM_HISTORY_DAYS: u32 = 400;
@@ -19,6 +21,11 @@ pub const UPSTREAM_HISTORY_DAYS: u32 = 400;
 pub const IMPORT_CHUNK: usize = 1000;
 /// Go's lock file name in the data folder.
 pub const IMPORT_LOCK_FILE: &str = "account-import.lock";
+/// How long the note waits for the settings that another program keeps locked, as long as
+/// `DesktopApp::reload_config_off_worker` does.
+const SETTINGS_WAIT: Duration = Duration::from_secs(15);
+/// The pause between two tries.
+const SETTINGS_RETRY: Duration = Duration::from_millis(25);
 
 /// Go `upstream.ImportReading`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -346,31 +353,60 @@ impl EarningsApp {
             Ok(not_kept) => not_kept,
             Err(stopped) => return stopped,
         };
-        // Also when there was nothing to send. Only this value changes, because the user can have
-        // saved other settings meanwhile, and only for the join that these rows went out for.
-        let lock = |f: &File| FileExt::lock_exclusive(f).map(|()| true);
-        let noted = update_config(
-            &dir,
-            &|f| lock(f).map_err(|e| e.to_string()),
-            |config, _| {
-                let same = config.pairing_revision == req.revision;
-                if same {
-                    config.upstream_history_pushed_to = target;
-                }
-                same
-            },
-        );
-        match noted {
-            Ok(Some(true)) => {}
-            Ok(_) => return PushOutcome::PairingChanged,
-            Err(e) => return PushOutcome::ConfirmFailed(e),
+        // Also when there was nothing to send.
+        if let Err(stopped) = self.note_sent(pairing, req, &dir, &target).await {
+            return stopped;
         }
         // The next look at the settings has it too, if this one cannot.
-        let _ = self.app.reload_config();
+        let _ = self.app.reload_config_off_worker().await;
         PushOutcome::HandedOver {
             sent: readings.len() - not_kept.later,
             skipped: not_kept.skipped,
             later: not_kept.later,
+        }
+    }
+
+    /// Note in the settings that the server at `target` has the rows without an account. Only this
+    /// value changes, because the user can have saved other settings meanwhile, and only for the
+    /// join that these rows went out for.
+    ///
+    /// Another program can keep the settings locked. This tries again for [`SETTINGS_WAIT`], or
+    /// until the link or the app ends. Without the note all rows go out again later.
+    async fn note_sent(
+        &self,
+        pairing: &dyn PairingGate,
+        req: &PushRequest<'_>,
+        dir: &Path,
+        target: &str,
+    ) -> Result<(), PushOutcome> {
+        let lock = |f: &File| match f.try_lock() {
+            Ok(()) => Ok(true),
+            Err(TryLockError::WouldBlock) => Ok(false),
+            Err(TryLockError::Error(e)) => Err(e.to_string()),
+        };
+        let cancel = self.app.cancellation_token();
+        let until = Instant::now() + SETTINGS_WAIT;
+        loop {
+            let noted = update_config(dir, &lock, |config, _| {
+                let same = config.pairing_revision == req.revision;
+                if same {
+                    config.upstream_history_pushed_to = target.to_owned();
+                }
+                same
+            });
+            match noted {
+                Ok(Some(true)) => return Ok(()),
+                Ok(Some(false)) => return Err(PushOutcome::PairingChanged),
+                Err(e) => return Err(PushOutcome::ConfirmFailed(e)),
+                Ok(None) => {}
+            }
+            if cancel.is_cancelled() || !pairing.still_current(req.revision) {
+                return Err(PushOutcome::PairingChanged);
+            }
+            if Instant::now() >= until {
+                return Err(PushOutcome::ConfirmFailed(ERR_SETTINGS_LOCKED.to_owned()));
+            }
+            sleep(SETTINGS_RETRY).await;
         }
     }
 
