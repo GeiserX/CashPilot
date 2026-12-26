@@ -138,6 +138,9 @@ fn the_setup_asks_before_it_replaces_an_earlier_version() {
 
     let ask = nsi.split("!macro StopUnlessMayReplace\n").nth(1).unwrap();
     let ask = ask.split("!macroend").next().unwrap();
+    let once = nsi.split("!macro AskIfMayReplace\n").nth(1).unwrap();
+    let once = once.split("!macroend").next().unwrap();
+    let ask = &ask.replace("!insertmacro AskIfMayReplace\n", once);
     // Always: a program that was never installed has data here too, and nothing tells the setup.
     assert!(ask.trim_start().starts_with("InitPluginsDir\n    File "));
     let mut rest = ask;
@@ -152,6 +155,10 @@ fn the_setup_asks_before_it_replaces_an_earlier_version() {
         "${EndIf}",
         "!insertmacro ReadAnswer",
         "MB_OKCANCEL \"$1\" /SD IDOK IDCANCEL",
+        "Abort",
+        // The earlier version ran meanwhile, so it is asked again.
+        "nsExec::Exec /TIMEOUT=60000 '\"$PLUGINSDIR\\check.exe\" --check --upgrade --answer",
+        "SetErrorLevel ${EXIT_EARLIER_VERSION_STAYS}",
         "Abort",
     ] {
         let at = rest.find(step);
