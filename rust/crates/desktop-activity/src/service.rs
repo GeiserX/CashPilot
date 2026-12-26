@@ -433,6 +433,7 @@ impl ActivityService {
     pub async fn set_activity_enabled(&self, on: bool) -> Result<ActivityView, String> {
         self.app.ready()?;
         let was = self.activity_on();
+        let mut not_deleted = None;
         if on {
             let mut gate = self.write_gate.lock().map_err(|_| "lock poisoned")?;
             self.save_switch(true)?;
@@ -441,22 +442,22 @@ impl ActivityService {
             let mut gate = self.write_gate.lock().map_err(|_| "lock poisoned")?;
             gate.generation = gate.generation.wrapping_add(1);
             self.save_switch(false)?;
-            if let Err(del_err) = self.delete_activity_rows(false) {
-                gate.delete_pending = true;
-                let msg = i18n::t(
-                    &self.locale(),
-                    "go.app.activity.deleteFailed",
-                    &[("error", &del_err)],
-                );
-                return Err(msg);
-            }
-            gate.delete_pending = false;
+            // While it stays off, each round and the next start try a failed delete again.
+            let failed = self.delete_activity_rows(false).err();
+            gate.delete_pending = failed.is_some();
+            not_deleted = failed.map(|error| {
+                let key = "go.app.activity.deleteFailed";
+                i18n::t(&self.locale(), key, &[("error", &error)])
+            });
         }
 
         // The settings that the app holds follow. A look that fails keeps the saved ones as written.
         let _ = self.app.reload_config_off_worker().await;
         if on != was {
             self.deltas.reset();
+        }
+        if let Some(error) = not_deleted {
+            return Err(error);
         }
         if on && !was {
             self.refresh_old_networks();
@@ -813,7 +814,8 @@ impl ActivityService {
         if cancel.is_cancelled() || !self.purge_if_due(now_unix) {
             return;
         }
-        if enabled {
+        // The user can have switched it off during the round.
+        if self.activity_on() {
             self.activity_spikes(now_unix, generation);
             self.refresh_old_networks();
         }

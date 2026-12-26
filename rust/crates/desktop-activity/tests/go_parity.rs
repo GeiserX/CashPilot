@@ -1031,7 +1031,7 @@ async fn old_addresses_go_when_it_is_off_without_docker_and_when_a_round_fails()
         let runner = svc.runner();
         let now = 1_790_000_100;
         svc.begin(&runner, CancellationToken::new(), now).await;
-        // It gets old while the app runs. Nothing else of the round deletes it.
+        // It gets old while the app runs.
         app.with_store_mut(|store| {
             let at = now + 60;
             let new =
@@ -1051,5 +1051,93 @@ async fn old_addresses_go_when_it_is_off_without_docker_and_when_a_round_fails()
             })
             .unwrap();
         assert_eq!(left, 0, "{case}");
+    }
+}
+
+/// The names of the networks are not downloaded any more when the user switches Activity off while
+/// a round runs.
+#[tokio::test]
+async fn switching_it_off_during_a_round_downloads_nothing() {
+    for switched_off in [false, true] {
+        let asked = Arc::new(AtomicI64::new(0));
+        let count = Arc::clone(&asked);
+        let table = move || async move {
+            count.fetch_add(1, Ordering::SeqCst);
+            StatusCode::NOT_FOUND
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/table", listener.local_addr().unwrap());
+        let router = Router::new().route("/table", get(table));
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+        let (app, _events, dir) = build_app();
+        let engine = Arc::new(FakeActivityEngine::new());
+        engine.set_earners(vec![earner("c1", "cashpilot-honeygain", "bridge")]);
+        engine.set_hang_run_probe(true);
+        // Switched on without a download, which would hide the one of the round.
+        let quiet = ActivityService::with_geo_url(app.clone(), dir.path(), engine.clone(), "");
+        quiet.set_activity_enabled(true).await.unwrap();
+        let svc = ActivityService::with_geo_url(app, dir.path(), engine, url);
+        let runner = svc.runner();
+        let runner = runner.with_timeouts(Duration::from_millis(500), Duration::from_secs(2));
+        let round = svc.activity_tick(&runner, CancellationToken::new(), 1_790_000_100);
+        let switch = async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            svc.set_activity_enabled(!switched_off).await.unwrap()
+        };
+        tokio::join!(round, switch);
+        assert!(svc.get_activity(1).unwrap().round.at > 0, "it was on");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let asked = asked.load(Ordering::SeqCst);
+        assert_eq!(asked, i64::from(!switched_off), "{switched_off}");
+        server.abort();
+    }
+}
+
+/// The database refuses the delete for a while. The switch is off for the app and the page, the
+/// user reads why, and the next round or the next start deletes.
+#[tokio::test]
+async fn a_delete_that_fails_at_the_switch_off_is_told_and_done_later() {
+    for next_start in [false, true] {
+        let (app, _events, dir) = build_app();
+        let sql = |text: &str| {
+            app.with_store(|s| s.connection().execute_batch(text).unwrap())
+                .unwrap();
+        };
+        let left = || {
+            app.with_store(|s| {
+                let all = "SELECT COUNT(*) FROM activity_dest_raw";
+                let count = s.connection().query_row(all, [], |r| r.get::<_, i64>(0));
+                count.unwrap()
+            })
+            .unwrap()
+        };
+        let engine = Arc::new(FakeActivityEngine::new());
+        let new = || ActivityService::with_geo_url(app.clone(), dir.path(), engine.clone(), "");
+        let svc = new();
+        svc.set_activity_enabled(true).await.unwrap();
+        let now = 1_790_000_100;
+        sql(&format!(
+            "INSERT INTO activity_dest_raw (container, window_end, dir, proto, ip, port, class)
+             VALUES ('c', {now}, 'out', 'tcp', '203.0.113.71', 443, 'public');
+             CREATE TRIGGER held BEFORE DELETE ON activity_dest_raw
+             BEGIN SELECT RAISE(ABORT, 'held by the test'); END;"
+        ));
+        let error = svc.set_activity_enabled(false).await.unwrap_err();
+        assert!(error.contains("held by the test"), "{error}");
+        assert!(!error.contains("203.0.113.71"), "{error}");
+        assert!(!app.live_config().unwrap().activity_enabled);
+        assert!(!svc.get_activity(1).unwrap().enabled);
+        assert_eq!(left(), 1);
+
+        sql("DROP TRIGGER held");
+        let cancel = CancellationToken::new();
+        if next_start {
+            let svc = new();
+            svc.begin(&svc.runner(), cancel, now).await;
+        } else {
+            svc.activity_tick(&svc.runner(), cancel, now).await;
+        }
+        assert_eq!(left(), 0, "{next_start}");
     }
 }
