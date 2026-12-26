@@ -375,6 +375,8 @@ pub enum NativeError {
     Firewall(FirewallError),
     /// The service may not run from this computer's own IP now.
     NotDirect(RouteError),
+    /// Nothing may start in this data folder now. See [`NativeProvider::set_may_start`].
+    NotNow(String),
     /// Go `*DeployTargetChanged`.
     DeployTargetChanged {
         actual: String,
@@ -391,6 +393,7 @@ impl fmt::Display for NativeError {
             Self::Text(t) => f.write_str(t),
             Self::Firewall(e) => e.fmt(f),
             Self::NotDirect(e) => e.fmt(f),
+            Self::NotNow(why) => f.write_str(why),
             Self::DeployTargetChanged { .. } => f.write_str(
                 "The container on this worker no longer matches the deploy request. Review the current container and use Redeploy to confirm a replacement.",
             ),
@@ -479,6 +482,7 @@ type IdentityFn = Arc<dyn Fn(i32) -> Option<(String, i64)> + Send + Sync>;
 type SignalFn = Arc<dyn Fn(u32, bool) -> Result<(), String> + Send + Sync>;
 type ProbeFn = Arc<dyn Fn(i32) -> ProcessProbe + Send + Sync>;
 type VerifiedSignalFn = Arc<dyn Fn(u32, &str, i64, bool) -> Result<(), String> + Send + Sync>;
+type MayStartFn = Box<dyn Fn() -> Result<(), String> + Send + Sync>;
 type EventFn = Arc<dyn Fn(&str, &str, &str) + Send + Sync>;
 #[cfg(test)]
 type RespawnedFn = Box<dyn Fn(&Managed) + Send + Sync>;
@@ -701,6 +705,8 @@ pub struct NativeProvider {
     on_event: Mutex<Option<EventFn>>,
     /// Asked right before each process starts, and before a running one is stopped for it.
     direct: Arc<dyn DirectStart>,
+    /// Asked with [`Self::direct`]. See [`Self::set_may_start`].
+    may_start: Option<MayStartFn>,
     firewall: Arc<dyn NativeFirewall>,
     downloader: Arc<dyn Downloader>,
     locks: ServiceLocks,
@@ -797,6 +803,7 @@ impl NativeProvider {
             default_verified_signal: true,
             on_event: Mutex::new(None),
             direct,
+            may_start: None,
             firewall,
             downloader,
             locks: ServiceLocks::new(app_dir),
@@ -807,7 +814,22 @@ impl NativeProvider {
         }
     }
 
+    /// Set the question whether something may start in this data folder now, with the reason of a
+    /// no. It is asked again for each start, also when an ended service runs again.
+    pub fn set_may_start(&mut self, ask: impl Fn() -> Result<(), String> + Send + Sync + 'static) {
+        self.may_start = Some(Box::new(ask));
+    }
+
+    /// Whether this process looks after `slug`: it starts the service again when that ends.
+    pub fn is_supervised(&self, slug: &str) -> bool {
+        let procs = self.procs.lock().unwrap();
+        procs.get(slug).is_some_and(|mp| !mp.done.is_cancelled())
+    }
+
     fn check_direct(&self, slug: &str, leaving: Option<i64>) -> Result<(), NativeError> {
+        if let Some(ask) = &self.may_start {
+            ask().map_err(NativeError::NotNow)?;
+        }
         self.direct
             .direct_start_allowed(slug, leaving)
             .map_err(NativeError::NotDirect)
@@ -1953,6 +1975,7 @@ impl NativeProvider {
                     }
                     return Ok(false);
                 }
+                Err(NativeError::NotNow(why)) => return Ok(self.waits_for_a_yes(mp, &why)),
                 res => res?,
             }
             return Ok(true);
@@ -1967,12 +1990,20 @@ impl NativeProvider {
                 }
                 return Ok(false);
             }
+            Err(NativeError::NotNow(why)) => return Ok(self.waits_for_a_yes(mp, &why)),
             started => started?,
         }
         // A child that has not ended when this fails is still the one of this supervisor.
         self.recorded(held, mp, self.update_pid(held, mp, e.clone()))
             .await?;
         Ok(true)
+    }
+
+    /// It may not start now, and that is no crash: the wish stays "running", and whoever looks
+    /// after the services asks again later. Answers that this supervisor has nothing left to do.
+    fn waits_for_a_yes(&self, mp: &Managed, why: &str) -> bool {
+        self.emit(&mp.slug, "restart_error", why);
+        false
     }
 
     /// Go `retire` (native.go:825-832).
@@ -5146,6 +5177,74 @@ mod tests {
             "stopped"
         );
         assert!(p.procs.lock().unwrap().is_empty());
+    }
+
+    // While nothing may start in the data folder, an ended service waits. That is no crash: it is
+    // said once and not tried again and again, and the wish stays, for who asks again later.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_ended_service_waits_while_nothing_may_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = earner("v1", "");
+        let (mut p, _) = provider(dir.path(), &[("https://x/1", body.clone())]);
+        let no = Arc::new(Mutex::new(false));
+        let (asked, says_no) = (
+            Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            Arc::clone(&no),
+        );
+        let count = Arc::clone(&asked);
+        Arc::get_mut(&mut p).unwrap().set_may_start(move || {
+            count.fetch_add(1, Ordering::SeqCst);
+            match *says_no.lock().unwrap() {
+                true => Err("an upgrade is open".to_owned()),
+                false => Ok(()),
+            }
+        });
+        let events = Arc::new(Mutex::new(Vec::<(String, String)>::new()));
+        let ev = events.clone();
+        p.set_event_recorder(move |_, e, d| ev.lock().unwrap().push((e.to_owned(), d.to_owned())));
+        let held = hold(&p, "demo").await;
+        let spec = deploy_spec("https://x/1", &body, "none");
+        deploy_ready(&p, &held, &spec).await;
+        let first = recorded_pid(&p);
+        *no.lock().unwrap() = true;
+        for refused in [
+            p.restart(&held, "demo", 5).await,
+            p.deploy(&held, &spec, None).await.map(|_| ()),
+        ] {
+            assert!(
+                matches!(&refused, Err(NativeError::NotNow(why)) if why == "an upgrade is open"),
+                "{refused:?}"
+            );
+        }
+        assert!(os_stats(first).2, "it was ended for nothing");
+        assert!(p.is_supervised("demo"));
+        let mp = p.procs.lock().unwrap()["demo"].clone();
+        drop(held);
+        asked.store(0, Ordering::SeqCst);
+        cashpilot_desktop_runtime::process_probe::signal_pid(first as u32, true).unwrap();
+        tokio::time::timeout(Duration::from_secs(20), mp.done.cancelled())
+            .await
+            .expect("the supervisor ends");
+        // Longer than the time until each next try.
+        tokio::time::sleep(p.backoff_max * 5).await;
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
+        let said = events.lock().unwrap().clone();
+        let said = said.iter().filter(|(e, _)| e.starts_with("restart"));
+        let said: Vec<_> = said.map(|(e, d)| (e.as_str(), d.as_str())).collect();
+        assert_eq!(said, [("restart_error", "an upgrade is open")]);
+        assert_eq!(
+            p.read_registry().unwrap().entries["demo"].desired,
+            "running"
+        );
+        assert!(!p.is_supervised("demo"));
+
+        let held = hold(&p, "demo").await;
+        p.start(&held, "demo").await.unwrap_err();
+        *no.lock().unwrap() = false;
+        p.start(&held, "demo").await.unwrap();
+        assert!(p.is_supervised("demo") && recorded_pid(&p) != first);
+        p.stop(&held, "demo", 5).await.unwrap();
     }
 
     // The same when that cannot be recorded: the list still says that it runs, so it is said.
