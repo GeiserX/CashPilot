@@ -69,11 +69,16 @@ pub(crate) fn parse_earnings(raw: &Value) -> Option<FleetEarnings> {
 }
 
 /// `None` when there is nothing to show: this computer is joined to no server, or that one said
-/// nothing yet. Another process can change the server before the heartbeats here follow, and what
-/// the old one said is not shown under the address of the new one.
-pub(crate) fn fleet_view(upstream_url: &str, st: &UpstreamSharedState) -> Option<FleetView> {
+/// nothing yet. Another process can join again before the heartbeats here follow, also the same
+/// server with another key, and what the join before that was told is not shown for the new one.
+pub(crate) fn fleet_view(
+    upstream_url: &str,
+    revision: &str,
+    st: &UpstreamSharedState,
+) -> Option<FleetView> {
     let server = upstream_url.trim();
-    if server.is_empty() || st.answered_by.0.trim() != server {
+    let (told_by, told_to) = &st.answered_by;
+    if server.is_empty() || told_by.trim() != server || told_to != revision {
         return None;
     }
     let said = parse_earnings(st.fleet_earnings.as_ref()?)?;
@@ -108,13 +113,17 @@ mod tests {
     }
 
     fn shown(url: &str, earnings: Option<Value>) -> Option<FleetView> {
+        shown_to("rev", url, earnings)
+    }
+
+    fn shown_to(revision: &str, url: &str, earnings: Option<Value>) -> Option<FleetView> {
         let st = UpstreamSharedState {
             answered_by: (address(), "rev".to_owned()),
             fleet_earnings: earnings,
             fleet_earnings_at: "2026-12-25T10:00:00Z".to_owned(),
             ..UpstreamSharedState::default()
         };
-        fleet_view(url, &st)
+        fleet_view(url, revision, &st)
     }
 
     /// Go `upstream_fleetview_test.go`.
@@ -150,7 +159,9 @@ mod tests {
         // Joined to none, whatever is still in memory. Joined, and the server said nothing yet.
         assert_eq!(shown("", Some(said.clone())), None);
         // Another process joined another server, and the heartbeats here did not follow yet.
-        assert_eq!(shown("http://other:8080", Some(said)), None);
+        assert_eq!(shown("http://other:8080", Some(said.clone())), None);
+        // The same server, joined again.
+        assert_eq!(shown_to("rev-new", &url, Some(said)), None);
         assert_eq!(shown(&url, None), None);
     }
 }

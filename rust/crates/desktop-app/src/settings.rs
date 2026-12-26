@@ -1150,7 +1150,9 @@ pub fn apply_settings(
         next.fleet_server_enabled = on && !joined;
         // The user's own choice counts from now on. "On" waits while a join is not proven yet,
         // and is what a rollback of that join gives.
-        if !(on && joined) {
+        if on && joined {
+            next.hub_on_if_taken_back();
+        } else {
             next.set_hub_note(None);
         }
     }

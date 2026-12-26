@@ -1425,6 +1425,8 @@ impl DesktopApp {
                     let mut disk_cfg = committed_cfg.clone();
                     match apply_settings(&locale, &mut disk_cfg, env_proxied_only, &values) {
                         Ok(outcome) => {
+                            // The join is complete, so nothing can take it back.
+                            disk_cfg.set_hub_note(None);
                             match write_config_atomic_report_published(&dir, &disk_cfg) {
                                 Ok(()) => {
                                     let collect_interval = disk_cfg.collect_interval_minutes;
@@ -2919,6 +2921,12 @@ fn save_settings_locked_with(
         left,
     } = pairing_plan
     else {
+        // Nothing can take back a join that is complete.
+        if let Ok(Some(live)) = read_pairing_file(app_dir)
+            && live.revision == next_cfg.pairing_revision
+        {
+            next_cfg.set_hub_note(None);
+        }
         return match write_final_config(app_dir, &next_cfg) {
             Ok(()) => Ok(LockedSave {
                 cfg: next_cfg,
@@ -8862,14 +8870,18 @@ mod tests {
             app.startup(start_current(dir)).unwrap();
             app
         };
-        for (hub_before, choice, proven, hub_after) in [
-            (true, None, false, true),
-            (false, None, false, false),
-            (true, Some("false"), false, false),
-            (true, Some("true"), false, true),
-            (true, None, true, false),
+        for (hub_before, choices, proven, hub_after) in [
+            (true, &[][..], false, true),
+            (false, &[], false, false),
+            (true, &["false"], false, false),
+            (true, &["true"], false, true),
+            (false, &["true"], false, true),
+            (true, &["false", "true"], false, true),
+            (false, &["true", "false"], false, false),
+            (true, &[], true, false),
+            (false, &["true"], true, false),
         ] {
-            let case = format!("hub {hub_before}, choice {choice:?}, proven {proven}");
+            let case = format!("hub {hub_before}, choices {choices:?}, proven {proven}");
             let dir = tempfile::TempDir::new().unwrap();
             let mut cfg = seed_pairing(dir.path(), "rev-old", "", false);
             cfg.fleet_server_enabled = hub_before;
@@ -8901,11 +8913,11 @@ mod tests {
             }
 
             // Nothing can tell yet whether the join is proven, and the user saves the switch.
-            if let Some(choice) = choice {
+            for &choice in choices {
                 let down = KeychainError::Unavailable("no Secret Service".to_owned());
                 kc.set_get_error(Some(down));
                 let app = start(dir.path(), &kc);
-                let switch = BTreeMap::from([("fleetServerEnabled".into(), choice.into())]);
+                let switch = BTreeMap::from([("fleetServerEnabled".to_owned(), choice.to_owned())]);
                 app.save_settings(&switch).await.unwrap();
                 app.shutdown().unwrap();
                 let (now, _) = load_config(dir.path()).unwrap();
@@ -8919,6 +8931,14 @@ mod tests {
             assert_eq!(now.mode == "follower", proven, "{case}");
             assert_eq!(now.fleet_server_enabled, hub_after, "{case}");
             assert_eq!(live_config(&app).fleet_server_enabled, hub_after, "{case}");
+            if proven {
+                // The join is complete, so "on" changes nothing and leaves no note.
+                let switch = BTreeMap::from([("fleetServerEnabled".to_owned(), "true".to_owned())]);
+                app.save_settings(&switch).await.unwrap();
+                let (now, _) = load_config(dir.path()).unwrap();
+                assert!(!now.fleet_server_enabled, "{case}: a member is no hub");
+                assert_eq!(now.hub_note(), None, "{case}");
+            }
             app.shutdown().unwrap();
         }
     }

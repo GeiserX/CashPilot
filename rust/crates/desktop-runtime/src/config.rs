@@ -303,6 +303,13 @@ impl DesktopConfig {
         self.set_hub_note(was_on.then(|| next.into()));
     }
 
+    /// The user turned the hub on while this computer is a member. That waits, and a rollback of
+    /// the join gives it.
+    pub fn hub_on_if_taken_back(&mut self) {
+        let join = self.pairing_revision.clone();
+        self.set_hub_note((!join.is_empty()).then(|| join.into()));
+    }
+
     fn hub_off_by(&self) -> Option<&str> {
         self.extra.get(HUB_OFF_BY)?.as_str()
     }
