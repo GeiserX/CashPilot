@@ -943,11 +943,13 @@ async fn device_outage_preserves_last_answer() {
 #[test]
 fn device_replacement_ignores_late_results() {
     let state = cashpilot_desktop_earnings::DeviceState::default();
-    state.note_device("earnapp", "one");
-    state.record_device_check("earnapp", "one", false);
+    let login = BTreeMap::new();
+    state.begin_check("earnapp", "one", &login);
+    state.end_check("earnapp", "one", &login, false);
+    assert_eq!(state.unlinked("earnapp"), ["one"]);
     state.note_device("earnapp", "two");
     assert!(state.unlinked("earnapp").is_empty());
-    state.record_device_check("earnapp", "one", false);
+    state.end_check("earnapp", "one", &login, false);
     assert!(state.unlinked("earnapp").is_empty());
 }
 
@@ -956,7 +958,7 @@ fn device_replacement_ignores_late_results() {
 #[test]
 fn a_check_counts_only_for_the_login_it_was_made_with() {
     let state = cashpilot_desktop_earnings::DeviceState::default();
-    let login = |name: &str| [("LOGIN".to_owned(), name.to_owned())].into();
+    let login = |name: &str| [("EARNAPP_OAUTH_TOKEN".to_owned(), name.to_owned())].into();
     let (old, new) = (login("old"), login("new"));
     let missing = |login| state.missing("earnapp", "one", login);
     state.begin_check("earnapp", "one", &old);
@@ -972,6 +974,32 @@ fn a_check_counts_only_for_the_login_it_was_made_with() {
     assert!(missing(&new), "a late answer does not end the new one");
     state.note_device("earnapp", "one");
     assert!(missing(&new), "registering the same device asks nothing");
+}
+
+/// A deploy registers with all that its container got, which is more than the saved login.
+#[test]
+fn a_registration_counts_for_the_account_whatever_else_the_container_got() {
+    let state = cashpilot_desktop_earnings::DeviceState::default();
+    let login = |more: &[(&str, &str)]| -> BTreeMap<String, String> {
+        let saved = [("API_KEY", "example"), ("UUID", "peer")];
+        let all = saved.iter().chain(more);
+        all.map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    };
+    let (saved, used) = (login(&[]), login(&[("DEVICE_NAME", "here"), ("TZ", "UTC")]));
+    let missing = || state.missing("proxyrack", "peer", &saved);
+
+    // The first one, before any check.
+    state.note_device("proxyrack", "peer");
+    state.end_check("proxyrack", "peer", &used, true);
+    assert!(!missing() && state.unlinked("proxyrack").is_empty());
+
+    state.begin_check("proxyrack", "peer", &saved);
+    state.end_check("proxyrack", "peer", &saved, false);
+    assert!(missing());
+    state.note_device("proxyrack", "peer");
+    assert!(missing(), "a registration that is under way");
+    state.end_check("proxyrack", "peer", &used, true);
+    assert!(!missing(), "the device is on the account now");
 }
 
 /// `legacy_messages` covers all 20 locales for Earn.fm & Repocket;

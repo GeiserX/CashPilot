@@ -2050,7 +2050,7 @@ async fn live_device_link_registrar_proxyrack() {
 
     let overrides = EndpointOverrides::new().with_base("proxyrack", &base);
 
-    type DeviceStateLog = Arc<Mutex<Vec<(String, String, Option<bool>)>>>;
+    type DeviceStateLog = Arc<Mutex<Vec<(String, String, BTreeMap<String, String>, Option<bool>)>>>;
     let recorded_states: DeviceStateLog = Arc::new(Mutex::new(Vec::new()));
     let states_ref = Arc::clone(&recorded_states);
 
@@ -2062,11 +2062,13 @@ async fn live_device_link_registrar_proxyrack() {
                 Vec::new()
             }
         }))
-        .with_state_update_fn(Arc::new(move |slug, id, linked| {
-            states_ref
-                .lock()
-                .unwrap()
-                .push((slug.to_owned(), id.to_owned(), linked));
+        .with_state_update_fn(Arc::new(move |slug, id, login, linked| {
+            states_ref.lock().unwrap().push((
+                slug.to_owned(),
+                id.to_owned(),
+                login.clone(),
+                linked,
+            ));
         }));
 
     let creds = BTreeMap::from([
@@ -2115,7 +2117,10 @@ async fn live_device_link_registrar_proxyrack() {
             .lock()
             .unwrap()
             .iter()
-            .any(|(s, id, linked)| s == "proxyrack" && id == "pr-dev-01" && *linked == Some(true))
+            .any(|(s, id, login, linked)| s == "proxyrack"
+                && id == "pr-dev-01"
+                && *login == creds
+                && *linked == Some(true))
     );
 }
 

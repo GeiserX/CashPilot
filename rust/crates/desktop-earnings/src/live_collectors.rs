@@ -38,9 +38,10 @@ struct Device {
     login: Option<[u8; 32]>,
 }
 
-/// Which login a check was made with, without keeping the login.
-fn login_mark(creds: &BTreeMap<String, String>) -> [u8; 32] {
-    Sha256::digest(json!(creds).to_string()).into()
+/// Which account a check was made with, without keeping its login. Only what names the account
+/// counts: a container gets more fields than the saved login has.
+fn login_mark(slug: &str, creds: &BTreeMap<String, String>) -> [u8; 32] {
+    Sha256::digest(crate::collect::account_selector(slug, creds)).into()
 }
 
 /// Shared unlinked-device tracking for EarnApp and ProxyRack.
@@ -69,19 +70,10 @@ impl DeviceState {
         }
     }
 
-    pub fn record_device_check(&self, slug: &str, device_id: &str, linked: bool) {
-        let mut map = self.inner.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(device) = map.get_mut(slug)
-            && device.id == device_id.trim()
-        {
-            device.linked = linked;
-        }
-    }
-
     /// A check of `device_id` with the login `creds` begins. What another login or another
     /// device was told ends here.
     pub fn begin_check(&self, slug: &str, device_id: &str, creds: &BTreeMap<String, String>) {
-        let (id, login) = (device_id.trim(), Some(login_mark(creds)));
+        let (id, login) = (device_id.trim(), Some(login_mark(slug, creds)));
         let mut map = self.inner.lock().unwrap_or_else(|p| p.into_inner());
         let entry = map.entry(slug.into()).or_default();
         if entry.id != id || entry.login != login {
@@ -93,7 +85,8 @@ impl DeviceState {
         }
     }
 
-    /// The answer of that check. It is dropped when one of another login began since.
+    /// The answer to that check, or to a registration of the device. It is dropped when the last
+    /// check was of another login. Without a check the device counts as linked anyway.
     pub fn end_check(
         &self,
         slug: &str,
@@ -101,7 +94,7 @@ impl DeviceState {
         creds: &BTreeMap<String, String>,
         linked: bool,
     ) {
-        let login = Some(login_mark(creds));
+        let login = Some(login_mark(slug, creds));
         let mut map = self.inner.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(device) = map.get_mut(slug)
             && device.id == device_id.trim()
@@ -115,7 +108,9 @@ impl DeviceState {
     pub fn missing(&self, slug: &str, device_id: &str, creds: &BTreeMap<String, String>) -> bool {
         let map = self.inner.lock().unwrap_or_else(|p| p.into_inner());
         map.get(slug).is_some_and(|device| {
-            !device.linked && device.id == device_id && device.login == Some(login_mark(creds))
+            !device.linked
+                && device.id == device_id
+                && device.login == Some(login_mark(slug, creds))
         })
     }
 
