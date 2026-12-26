@@ -16,6 +16,7 @@ use cashpilot_collectors_live::{CookieJar, EndpointOverrides, HttpClient};
 use cashpilot_desktop_app::BoxFuture;
 use regex::Regex;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -28,10 +29,25 @@ pub const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
 /// Bytelixir's exact zero limit).
 pub type PreviousBalanceFn = Arc<dyn Fn(&str) -> Result<Option<f64>, ProviderError> + Send + Sync>;
 
+/// What the provider last said about the device of one service.
+#[derive(Default)]
+struct Device {
+    id: String,
+    linked: bool,
+    /// The [`login_mark`] of the check; `None` before the first one.
+    login: Option<[u8; 32]>,
+}
+
+/// Which account a check was made with, without keeping its login. Only what names the account
+/// counts: a container gets more fields than the saved login has.
+fn login_mark(slug: &str, creds: &BTreeMap<String, String>) -> [u8; 32] {
+    Sha256::digest(crate::collect::account_selector(slug, creds)).into()
+}
+
 /// Shared unlinked-device tracking for EarnApp and ProxyRack.
 #[derive(Default)]
 pub struct DeviceState {
-    inner: Mutex<BTreeMap<String, (String, bool)>>,
+    inner: Mutex<BTreeMap<String, Device>>,
     /// Per service, the device that the app itself added to the account.
     added: Mutex<BTreeMap<String, String>>,
 }
@@ -45,18 +61,57 @@ impl DeviceState {
         }
         let mut map = self.inner.lock().unwrap_or_else(|p| p.into_inner());
         let entry = map.entry(slug.into()).or_default();
-        if entry.0 != id {
-            *entry = (id.into(), true);
+        if entry.id != id {
+            *entry = Device {
+                id: id.into(),
+                linked: true,
+                login: None,
+            };
         }
     }
 
-    pub fn record_device_check(&self, slug: &str, device_id: &str, linked: bool) {
+    /// A check of `device_id` with the login `creds` begins. What another login or another
+    /// device was told ends here.
+    pub fn begin_check(&self, slug: &str, device_id: &str, creds: &BTreeMap<String, String>) {
+        let (id, login) = (device_id.trim(), Some(login_mark(slug, creds)));
         let mut map = self.inner.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some((id, status)) = map.get_mut(slug)
-            && id == device_id.trim()
-        {
-            *status = linked;
+        let entry = map.entry(slug.into()).or_default();
+        if entry.id != id || entry.login != login {
+            *entry = Device {
+                id: id.into(),
+                linked: true,
+                login,
+            };
         }
+    }
+
+    /// The answer to that check, or to a registration of the device. It is dropped when the last
+    /// check was of another login. Without a check the device counts as linked anyway.
+    pub fn end_check(
+        &self,
+        slug: &str,
+        device_id: &str,
+        creds: &BTreeMap<String, String>,
+        linked: bool,
+    ) {
+        let login = Some(login_mark(slug, creds));
+        let mut map = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(device) = map.get_mut(slug)
+            && device.id == device_id.trim()
+            && device.login == login
+        {
+            device.linked = linked;
+        }
+    }
+
+    /// Whether the provider missed `device_id` when it was asked with the login `creds`.
+    pub fn missing(&self, slug: &str, device_id: &str, creds: &BTreeMap<String, String>) -> bool {
+        let map = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        map.get(slug).is_some_and(|device| {
+            !device.linked
+                && device.id == device_id
+                && device.login == Some(login_mark(slug, creds))
+        })
     }
 
     /// Remember that the app added `device_id` to the account, or that the last registration
@@ -78,7 +133,7 @@ impl DeviceState {
     pub fn unlinked(&self, slug: &str) -> Vec<String> {
         let map = self.inner.lock().unwrap_or_else(|p| p.into_inner());
         match map.get(slug) {
-            Some((id, false)) => vec![id.clone()],
+            Some(device) if !device.linked => vec![device.id.clone()],
             _ => vec![],
         }
     }
@@ -792,7 +847,7 @@ impl CollectorRegistry for LiveCollectorRegistry {
                 "earnapp" => {
                     let id = fields::first_credential(creds, &["EARNAPP_UUID"]);
                     if !id.is_empty() {
-                        self.devices.note_device("earnapp", &id);
+                        self.devices.begin_check(slug, &id, creds);
                         context.device_ids.insert(id.clone());
                         Some(id)
                     } else {
@@ -802,7 +857,7 @@ impl CollectorRegistry for LiveCollectorRegistry {
                 "proxyrack" => {
                     let id = fields::first_credential(creds, &["UUID"]);
                     if !id.is_empty() {
-                        self.devices.note_device("proxyrack", &id);
+                        self.devices.begin_check(slug, &id, creds);
                         context.device_ids.insert(id.clone());
                         Some(id)
                     } else {
@@ -836,7 +891,7 @@ impl CollectorRegistry for LiveCollectorRegistry {
             if out.state == State::Reading {
                 if let (Some(id), Some(missing)) = (tracked_device, out.unlinked_devices.as_ref()) {
                     self.devices
-                        .record_device_check(slug, &id, !missing.contains(&id));
+                        .end_check(slug, &id, creds, !missing.contains(&id));
                 }
                 let (pool_hash, _) = fields::pool_address_hash(slug, Some(creds));
                 let currency = out

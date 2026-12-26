@@ -150,8 +150,8 @@ impl Fleet {
         let links = parts
             .links
             .with_unlinked_fn(Arc::new(move |slug| unlinked.unlinked(slug)))
-            .with_state_update_fn(Arc::new(move |slug, id, linked| match linked {
-                Some(linked) => seen.record_device_check(slug, id, linked),
+            .with_state_update_fn(Arc::new(move |slug, id, login, linked| match linked {
+                Some(linked) => seen.end_check(slug, id, login, linked),
                 None => seen.note_device(slug, id),
             }));
         let (changed, failed) = (app.clone(), app.clone());

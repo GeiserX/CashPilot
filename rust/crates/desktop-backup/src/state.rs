@@ -214,9 +214,10 @@ pub(crate) fn write_state_backup_file_with(
     write_beside(path, bundle, create_private_file, sync)
 }
 
-/// `create` makes the new file for the user only, before a byte is in it. The rename keeps
-/// that access, whatever the folder hands down and whoever could read the earlier file.
-fn write_beside(
+/// `create` makes the new file before a byte is in it: a backup and an income export for the user
+/// only. The rename keeps that access, whatever the folder hands down and whoever could read the
+/// earlier file.
+pub(crate) fn write_beside(
     path: &Path,
     bundle: &[u8],
     create: impl FnOnce(&Path) -> std::io::Result<fs::File>,
