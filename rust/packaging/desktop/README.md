@@ -75,6 +75,10 @@ start a new build.
 
 ## Publish
 
+First look at the server's release run of the same version. Start here only when all of it
+is green, including its last push to `main`. A server run that has to be repeated stops while
+a release has only some of the Desktop files.
+
 Start the same workflow again with the tag, `publish` and the number of the run that
 made the files. It builds and signs nothing. First it requires that the release is
 public and the newest one, that the server's files on it are intact, that the tag is still
@@ -127,7 +131,9 @@ or to winget. [manifests/](manifests/) also holds templates for those two, and o
 desktop build fills them, as a dry run.
 
 Copy the cask from the artifact `desktop-homebrew-cask` of the publishing run to the tap.
-This makes the same cask again:
+The command below makes the same cask again. Use it only when that run is green, because it
+checks less: the two macOS files against the checksums, but not the provenance and not the
+other files. If the run is not green, start the publication again.
 
 ```sh
 packaging/desktop/manifests/render.sh vX.Y.Z [OUT]
