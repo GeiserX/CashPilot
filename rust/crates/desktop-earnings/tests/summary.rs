@@ -815,12 +815,13 @@ fn a_cash_out_in_the_new_name_of_the_currency_is_taken_off() {
 #[test]
 fn a_cash_out_is_not_taken_off_a_balance_that_does_not_count() {
     let last = "2026-10-20T10:00:00Z";
-    for (own, other) in [
-        (None, ("honeygain", "", 9.0, "USD", "", last)),
-        (
-            Some(B),
-            ("honeygain", B, 9.0, "USD", "", "2026-05-20T10:00:00Z"),
-        ),
+    let counts = ("honeygain", A, 12.0, "USD", "", last);
+    let unnamed = ("honeygain", "", 9.0, "USD", "", last);
+    let old = ("honeygain", B, 9.0, "USD", "", "2026-05-20T10:00:00Z");
+    for (own, other, rows, newest) in [
+        (None, unnamed, [unnamed, counts], 7.0),
+        (None, unnamed, [counts, unnamed], 9.0),
+        (Some(B), old, [old, counts], 7.0),
     ] {
         let dir = TempDir::new().unwrap();
         let service = ServiceMeta {
@@ -831,12 +832,22 @@ fn a_cash_out_is_not_taken_off_a_balance_that_does_not_count() {
         if let Some(own) = own {
             login(&h, "honeygain", &[("HONEYGAIN_EMAIL", own)]);
         }
-        seed(&h, &[other, ("honeygain", A, 12.0, "USD", "", last)]);
+        seed(&h, &rows);
         h.earnings
             .record_payout_at("honeygain", 5.0, "USD", "", "2026-10-21", NOW_MS)
             .unwrap();
         let sum = h.earnings.get_earnings_summary().unwrap();
         assert_eq!(sum.total, 7.0, "{other:?}");
+        // The other one keeps its 9.0, so the 5.0 came off once.
+        let mut accounts: Vec<f64> = sum.accounts.iter().map(|a| a.balance).collect();
+        accounts.sort_by(f64::total_cmp);
+        let all: &[f64] = if own.is_some() { &[7.0, 9.0] } else { &[7.0] };
+        assert_eq!(accounts, all, "{other:?}");
+        // The row is of the account that is signed in, else of the newest reading.
+        let row = if own.is_some() { 9.0 } else { newest };
+        assert_eq!(old_balance_of(&h, "honeygain").unwrap().0, row, "{other:?}");
+        let dashboard = h.earnings.latest_earnings().unwrap();
+        assert_eq!(dashboard[0].balance, row, "{other:?}");
     }
 }
 

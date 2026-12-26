@@ -591,3 +591,38 @@ async fn an_app_that_closes_ends_the_transfer() {
     assert_eq!(done, [PushOutcome::PairingChanged]);
     assert_eq!((hub.got().0, mark(&dir)), (vec![1000], String::new()));
 }
+
+/// An older version noted the address with a login in it. Everything goes out once more, and then
+/// the database has the address only without one.
+#[tokio::test]
+async fn the_database_keeps_no_login_of_the_server_address() {
+    let dir = TempDir::new().unwrap();
+    let h = app(&dir);
+    save_account_reading(&h, "honeygain", "a@example.com", 10.0);
+    let word = ["made", "up"].join("-");
+    let with_login = URL.replace("//", &format!("//me:{word}@"));
+    let old = |s: &mut cashpilot_store_desktop::Store| {
+        s.write(|tx| {
+            let note = "INSERT INTO main.earnings_imports(target, client, through_id)
+                        VALUES (?1, ?2, 99), ('http://other.test', ?2, 1)";
+            tx.execute(note, [with_login.as_str(), CLIENT])?;
+            Ok(())
+        })
+        .unwrap();
+    };
+    h.desktop.with_store_mut(old).unwrap();
+    let (stub, gate) = (Stub::default(), Gate::current());
+    let done = push(&h, &dir, &stub, &gate, &with_login, "").await;
+    assert!(matches!(done, PushOutcome::Confirmed { .. }), "{done:?}");
+    assert_eq!(stub.received.lock().unwrap()[0].0, URL);
+    let noted = |s: &cashpilot_store_desktop::Store| {
+        let sql = "SELECT target FROM main.earnings_imports ORDER BY target";
+        let mut rows = s.connection().prepare(sql).unwrap();
+        let rows = rows.query_map([], |r| r.get::<_, String>(0)).unwrap();
+        rows.map(Result::unwrap).collect::<Vec<_>>()
+    };
+    let noted = h.desktop.with_store(noted).unwrap();
+    assert_eq!(noted, ["http://other.test", URL]);
+    let done = push(&h, &dir, &stub, &gate, &with_login, "").await;
+    assert_eq!(done, PushOutcome::NothingPending);
+}

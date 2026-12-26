@@ -7,7 +7,7 @@ use cashpilot_desktop_earnings::store::{self, Payout, StoredEarnings};
 use cashpilot_desktop_earnings::testing::{Harness, started};
 use cashpilot_desktop_earnings::{Cashout, ServiceMeta};
 use chrono::{TimeZone, Utc};
-use rusqlite::params;
+use rusqlite::{Connection, params};
 use server::Server;
 
 const LAST_READ: &str = "2026-06-10";
@@ -174,12 +174,45 @@ const CASES: &[Case] = &[
     },
 ];
 
+/// Another row of the service, which does not count in the total of the Desktop app.
+#[derive(Clone, Copy)]
+struct Beside {
+    balance: f64,
+    day: &'static str,
+    /// Without one it is from before accounts were kept.
+    account: bool,
+}
+
 /// The sum of the rows, and the total in dollars.
 type Shown = (f64, f64);
 
-async fn on_the_server(case: &Case) -> Shown {
+async fn on_the_server(case: &Case, beside: Option<Beside>) -> Shown {
     let now = Utc.with_ymd_and_hms(2026, 6, 25, 12, 0, 0).unwrap();
     let server = Server::started(Some(now), &[("EUR", 0.8)]);
+    let account = |n: usize| format!("{}-1111-4111-8111-111111111111", n.to_string().repeat(8));
+    let save = |conn: &Connection, source: &str, account: &str, balance: f64, day: &str| {
+        conn.execute(
+            "INSERT INTO source_accounts (id, platform, source, account_id, retired)
+             VALUES (?1, ?2, ?3, ?4, 0)",
+            params![format!("{source} {account}"), case.slug, source, account],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO earnings
+             (platform, balance, currency, date, fx_rate_usd, source, account_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                case.slug,
+                balance,
+                case.currency,
+                day,
+                case.rate,
+                source,
+                account
+            ],
+        )
+        .unwrap();
+    };
     server.store.with_connection(|conn| {
         for (n, balance) in case.held.iter().enumerate() {
             let source = if n == 0 {
@@ -188,30 +221,14 @@ async fn on_the_server(case: &Case) -> Shown {
                 format!("worker-{n}")
             };
             let account = match case.held.len() {
-                1 => String::new(),
-                _ => format!("{n}{n}{n}{n}{n}{n}{n}{n}-1111-4111-8111-111111111111"),
+                1 if beside.is_none() => String::new(),
+                _ => account(n),
             };
-            conn.execute(
-                "INSERT INTO source_accounts (id, platform, source, account_id, retired)
-                 VALUES (?1, ?2, ?3, ?4, 0)",
-                params![format!("id-{n}"), case.slug, source, account],
-            )
-            .unwrap();
-            conn.execute(
-                "INSERT INTO earnings
-                 (platform, balance, currency, date, fx_rate_usd, source, account_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![
-                    case.slug,
-                    balance,
-                    case.currency,
-                    LAST_READ,
-                    case.rate,
-                    source,
-                    account
-                ],
-            )
-            .unwrap();
+            save(conn, &source, &account, *balance, LAST_READ);
+        }
+        if let Some(b) = beside {
+            let account = if b.account { account(9) } else { String::new() };
+            save(conn, "server", &account, b.balance, b.day);
         }
         for (amount, currency, rate, day) in case.paid {
             conn.execute(
@@ -235,7 +252,7 @@ async fn on_the_server(case: &Case) -> Shown {
     (rest, total)
 }
 
-fn in_the_desktop(case: &Case) -> Shown {
+fn in_the_desktop(case: &Case, beside: Option<Beside>) -> Shown {
     let dir = tempfile::tempdir().unwrap();
     let now = Utc.with_ymd_and_hms(2026, 6, 25, 12, 0, 0).unwrap();
     let service = ServiceMeta {
@@ -264,18 +281,23 @@ fn in_the_desktop(case: &Case) -> Shown {
     h.desktop
         .with_store_and_key_mut(|s, key| {
             s.write(|tx| {
-                for (n, balance) in case.held.iter().enumerate() {
-                    let account_id = match case.held.len() {
-                        1 => String::new(),
-                        _ => store::account_id(tx, key, case.slug, &format!("account {n}"))?,
+                let held = case.held.iter().enumerate().map(|(n, balance)| {
+                    let account = case.held.len() > 1 || beside.is_some();
+                    (account.then_some(n), *balance, LAST_READ)
+                });
+                let beside = beside.map(|b| (b.account.then_some(9), b.balance, b.day));
+                for (account, balance, day) in held.chain(beside) {
+                    let account_id = match account {
+                        None => String::new(),
+                        Some(n) => store::account_id(tx, key, case.slug, &format!("account {n}"))?,
                     };
                     let mut reading = StoredEarnings {
                         platform: case.slug.into(),
                         account_id,
-                        balance: *balance,
+                        balance,
                         currency: case.currency.into(),
                         fx_rate_usd: case.rate,
-                        created_at: format!("{LAST_READ}T10:00:00Z"),
+                        created_at: format!("{day}T10:00:00Z"),
                         ..StoredEarnings::default()
                     };
                     store::insert_earnings(tx, &mut reading)?;
@@ -298,7 +320,7 @@ fn in_the_desktop(case: &Case) -> Shown {
         .unwrap();
     let sum = h.earnings.get_earnings_summary().unwrap();
     let row = match case.held.len() {
-        1 => sum.breakdown[0].balance,
+        1 if beside.is_none() => sum.breakdown[0].balance,
         // The row is of the account that is signed in. Each account has a balance of its own.
         _ => sum.accounts.iter().map(|a| a.balance).sum(),
     };
@@ -314,7 +336,7 @@ async fn the_desktop_shows_the_rest_that_the_server_shows() {
     let mut wrong = Vec::new();
     for case in CASES {
         let total = case.rest * case.rate.unwrap_or(0.0);
-        let (server, desktop) = (on_the_server(case).await, in_the_desktop(case));
+        let (server, desktop) = (on_the_server(case, None).await, in_the_desktop(case, None));
         for (side, (rest, sum)) in [("server", server), ("desktop", desktop)] {
             // `near` alone would let a billionth pass for nothing.
             let row = near(rest, case.rest) && (case.rest != 0.0 || rest == 0.0);
@@ -324,4 +346,34 @@ async fn the_desktop_shows_the_rest_that_the_server_shows() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// A cash-out comes off once, also when the service has a row that does not count. The rows of
+/// both sides add up to the same. The server has no limit for the age of a reading, so an account
+/// that was read long before is in its total, and not in the one of the Desktop app.
+#[tokio::test]
+async fn a_row_that_does_not_count_keeps_its_balance_on_both_sides() {
+    let case = Case {
+        name: "a row that does not count",
+        slug: "repocket",
+        held: &[12.0],
+        currency: "USD",
+        rate: Some(1.0),
+        paid: &[(5.0, "USD", Some(1.0), "2026-06-20")],
+        rest: 7.0,
+    };
+    for (beside, on_server, in_desktop) in [
+        (("2026-01-10", true), (16.0, 16.0), (16.0, 7.0)),
+        ((LAST_READ, false), (7.0, 7.0), (7.0, 7.0)),
+        (("2026-01-10", false), (7.0, 7.0), (7.0, 7.0)),
+    ] {
+        let (day, account) = beside;
+        let row = Some(Beside {
+            balance: 9.0,
+            day,
+            account,
+        });
+        assert_eq!(on_the_server(&case, row).await, on_server, "{beside:?}");
+        assert_eq!(in_the_desktop(&case, row), in_desktop, "{beside:?}");
+    }
 }
