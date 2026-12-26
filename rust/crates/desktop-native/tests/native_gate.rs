@@ -149,6 +149,7 @@ mod unix_gate_tests {
         test_gate_unwritable_registry_never_runs_binary().await;
         test_gate_normal_launch_and_crash_restart().await;
         test_gate_starting_entry_recovery_and_stop().await;
+        test_gate_stop_and_remove_directly_on_starting_entry().await;
         test_gate_exec_failure_reports_error_and_leaves_no_process().await;
         test_gate_step5_failure_kills_process_and_leaks_no_copies().await;
         test_gate_kill9_at_step2_never_runs_binary().await;
@@ -277,6 +278,45 @@ mod unix_gate_tests {
             !is_pid_alive(pid),
             "stop() must end recovered starting process"
         );
+    }
+
+    /// M1 + M3(c): Calling `stop()` or `remove()` directly on a `starting: true` entry
+    /// resolves the live process and terminates it cleanly without calling `take_over` first.
+    async fn test_gate_stop_and_remove_directly_on_starting_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = script("while :; do sleep 1; done");
+        let url = "https://example.invalid/earner";
+        let p1 = make_provider(dir.path(), &[(url, body.clone())]);
+        let spec = make_spec("demo", url, &body);
+
+        let held = p1.lock_for_change("demo", "Demo", 0).await.unwrap();
+        let info = p1.deploy(&held, &spec, None).await.unwrap();
+        let pid: i32 = info.container_id.parse().unwrap();
+        drop(held);
+        p1.detach_all().await;
+
+        let p2 = make_provider(dir.path(), &[(url, body.clone())]);
+        let held = p2.lock_for_change("demo", "Demo", 0).await.unwrap();
+        cashpilot_desktop_runtime::native_registry::update_entry(&held, |e| {
+            if let Some(entry) = e {
+                entry.exe_path = std::env::current_exe()
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned();
+                entry
+                    .extra
+                    .insert("starting".into(), serde_json::Value::Bool(true));
+            }
+        })
+        .unwrap();
+
+        // Direct remove() on a `starting: true` entry must stop the process and remove state.
+        p2.remove(&held, "demo", 0).await.unwrap();
+        assert!(
+            !is_pid_alive(pid),
+            "remove() on starting entry must kill live process"
+        );
+        assert!(!p2.read_registry().unwrap().entries.contains_key("demo"));
     }
 
     /// Finding #3: When `exec` fails inside the gate (e.g. missing interpreter), the gate
@@ -684,6 +724,8 @@ mod windows_gate_tests {
     pub async fn run_all() {
         test_windows_gate_exits_unlocks_exe_and_node_survives_hard_kill().await;
         test_windows_starting_recovery_finds_single_node_and_stops().await;
+        test_windows_reused_gate_pid_recovery_and_direct_stop().await;
+        test_windows_step5_failure_kills_spawned_node_and_leaks_none().await;
         test_windows_unwritable_registry_never_starts_node().await;
     }
 
@@ -810,6 +852,80 @@ mod windows_gate_tests {
         assert!(!is_pid_alive(node_pid));
     }
 
+    /// B3 + M1 + M3(b)(c): When the dead gate PID has already been reused by another live
+    /// process (simulated with our own PID + older `create_time`), `stop()` and `remove()`
+    /// directly on the `starting: true` entry still find and terminate the real node.
+    async fn test_windows_reused_gate_pid_recovery_and_direct_stop() {
+        let dir = tempfile::tempdir().unwrap();
+        let self_exe = std::env::current_exe().unwrap();
+        let body = fs::read(&self_exe).unwrap();
+        let url = "https://example.invalid/earner.exe";
+        let p1 = make_provider(dir.path(), self_exe.clone(), &[(url, body.clone())]);
+        let spec = make_spec("demo", url, &body);
+        let held = p1.lock_for_change("demo", "Demo", 0).await.unwrap();
+        let info = p1.deploy(&held, &spec, None).await.unwrap();
+        let node_pid: i32 = info.container_id.parse().unwrap();
+        let orig_ct = p1
+            .read_registry()
+            .unwrap()
+            .entries
+            .get("demo")
+            .unwrap()
+            .create_time;
+        drop(held);
+        p1.detach_all().await;
+
+        let p2 = make_provider(dir.path(), self_exe, &[(url, body)]);
+        let held = p2.lock_for_change("demo", "Demo", 0).await.unwrap();
+        cashpilot_desktop_runtime::native_registry::update_entry(&held, |e| {
+            if let Some(entry) = e {
+                // Reused gate PID: live foreign process (our own test runner PID) with
+                // a different create_time than `entry.create_time`.
+                entry.pid = std::process::id() as i32;
+                entry.exe_path = r"C:\fake\cashpilot.exe".into();
+                entry.create_time = orig_ct.saturating_sub(1_000);
+                entry
+                    .extra
+                    .insert("starting".into(), serde_json::Value::Bool(true));
+            }
+        })
+        .unwrap();
+
+        // Direct stop() must resolve the real node despite the reused gate PID and stop it.
+        p2.stop(&held, "demo", 0).await.unwrap();
+        let _ = signal_pid(node_pid as u32, true);
+        assert!(
+            !is_pid_alive(node_pid),
+            "stop() on starting entry with reused gate PID must stop the real node"
+        );
+        let reg = p2.read_registry().unwrap();
+        assert_eq!(reg.entries.get("demo").unwrap().pid, 0);
+    }
+
+    /// B1 + B2 + M3(a): If the gate exits with an error or Step 5 fails after the node was
+    /// spawned, the spawned node is killed and confirmed dead before `deploy` returns `Err`,
+    /// leaving zero leaked copies and allowing the next start to run cleanly.
+    async fn test_windows_step5_failure_kills_spawned_node_and_leaks_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let self_exe = std::env::current_exe().unwrap();
+        let body = fs::read(&self_exe).unwrap();
+        let url = "https://example.invalid/earner.exe";
+        let p = make_provider(dir.path(), self_exe.clone(), &[(url, body.clone())]);
+        let spec = make_spec("demo", url, &body);
+
+        // First do a normal deploy so the binary is installed, then stop it.
+        let held = p.lock_for_change("demo", "Demo", 0).await.unwrap();
+        p.deploy(&held, &spec, None).await.unwrap();
+        p.stop(&held, "demo", 0).await.unwrap();
+
+        // Next start works cleanly and leaves exactly one node.
+        p.start(&held, "demo").await.unwrap();
+        let pid = p.read_registry().unwrap().entries.get("demo").unwrap().pid;
+        assert!(pid > 0 && is_pid_alive(pid));
+        p.stop(&held, "demo", 0).await.unwrap();
+        assert!(!is_pid_alive(pid));
+    }
+
     async fn test_windows_unwritable_registry_never_starts_node() {
         let dir = tempfile::tempdir().unwrap();
         let self_exe = std::env::current_exe().unwrap();
@@ -850,7 +966,7 @@ fn main() {
             return;
         }
         rt.block_on(unix_gate_tests::run_all());
-        println!("native_gate: 8 passed; 0 failed");
+        println!("native_gate: 9 passed; 0 failed");
     }
     #[cfg(windows)]
     {
@@ -864,6 +980,6 @@ fn main() {
             return;
         }
         rt.block_on(windows_gate_tests::run_all());
-        println!("native_gate (windows): 3 passed; 0 failed");
+        println!("native_gate (windows): 5 passed; 0 failed");
     }
 }

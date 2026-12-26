@@ -1267,9 +1267,18 @@ impl NativeProvider {
         // so what the list names is stopped too.
         if unconfirmed.is_none() {
             match self.read_registry() {
-                Ok(reg) => match reg.entries.get(slug) {
-                    Some(e) if ended != Some(identity_of(Some(e))) => {
-                        unconfirmed = self.end_other(e, false, grace).await.err();
+                Ok(reg) => match reg.entries.get(slug).cloned() {
+                    Some(e) if ended != Some(identity_of(Some(&e))) => {
+                        let resolved = match self.resolve_starting_entry(held, e).await {
+                            Ok(entry) => entry,
+                            Err(err) => {
+                                unconfirmed = Some(err.to_string());
+                                NativeRegistryEntry::default()
+                            }
+                        };
+                        if unconfirmed.is_none() {
+                            unconfirmed = self.end_other(&resolved, false, grace).await.err();
+                        }
                     }
                     None if !ours => {
                         return Err(NativeError::Text(ts(
@@ -1766,10 +1775,10 @@ impl NativeProvider {
             let _ = job.terminate();
         }
         if let Some(pid) = child.id() {
-            let mut leader_exited_on_term = false;
-            if (self.signal_fn)(pid, false).is_ok() {
-                #[cfg(unix)]
-                {
+            #[cfg(unix)]
+            {
+                let mut leader_exited_on_term = false;
+                if (self.signal_fn)(pid, false).is_ok() {
                     let deadline = Instant::now() + grace;
                     while Instant::now() < deadline {
                         if cashpilot_desktop_runtime::process_probe::wait_child_no_reap(pid)
@@ -1781,24 +1790,24 @@ impl NativeProvider {
                         tokio::time::sleep(Duration::from_millis(10)).await;
                     }
                 }
-                #[cfg(not(unix))]
-                {
+                if leader_exited_on_term {
+                    // Leader exited cleanly on SIGTERM; sweep any surviving helper children in its
+                    // process group while the unreaped zombie still pins PID/PGID.
+                    let _ = cashpilot_desktop_runtime::process_probe::kill_owned_process_group(pid);
+                } else {
+                    // Leader did not exit within grace; escalate to SIGKILL on leader + group.
+                    let _ = (self.signal_fn)(pid, true);
+                }
+            }
+            #[cfg(not(unix))]
+            {
+                if (self.signal_fn)(pid, false).is_ok() {
                     tokio::select! {
                         biased;
                         ended = child.wait() => return ChildOutcome::Exited(ended),
                         _ = tokio::time::sleep(grace) => {}
                     }
                 }
-            }
-            if leader_exited_on_term {
-                // Leader exited cleanly on SIGTERM; sweep any surviving helper children in its
-                // process group while the unreaped zombie still pins PID/PGID.
-                #[cfg(unix)]
-                {
-                    let _ = cashpilot_desktop_runtime::process_probe::kill_owned_process_group(pid);
-                }
-            } else {
-                // Leader did not exit within grace; escalate to SIGKILL on leader + group.
                 let _ = (self.signal_fn)(pid, true);
             }
         }
@@ -1816,7 +1825,20 @@ impl NativeProvider {
                 last_log_check = Instant::now();
             }
             match self.ownership(entry) {
-                EntryOwnership::NotOurs => return AdoptedOutcome::Exited,
+                EntryOwnership::NotOurs => {
+                    // Adopted process exited/crashed: sweep any remaining helper children in its
+                    // Windows Job Object or dedicated Unix process group before restarting.
+                    if let Some(job) = &mp.inner.lock().unwrap().job {
+                        let _ = job.terminate();
+                    }
+                    #[cfg(unix)]
+                    if is_own_group_entry(entry) && entry.pid > 0 {
+                        let _ = cashpilot_desktop_runtime::process_probe::kill_owned_process_group(
+                            entry.pid as u32,
+                        );
+                    }
+                    return AdoptedOutcome::Exited;
+                }
                 EntryOwnership::Ours | EntryOwnership::Unknown(_) => {}
             }
             tokio::select! {
@@ -1829,8 +1851,20 @@ impl NativeProvider {
             return AdoptedOutcome::Detached;
         }
         let grace = mp.inner.lock().unwrap().grace;
+        // On Windows terminate any attached explicit Job Object first (no KILL_ON_JOB_CLOSE).
+        if let Some(job) = &mp.inner.lock().unwrap().job {
+            let _ = job.terminate();
+        }
         match self.end_other(entry, false, grace).await {
-            Ok(()) => AdoptedOutcome::Stopped,
+            Ok(()) => {
+                #[cfg(unix)]
+                if is_own_group_entry(entry) && entry.pid > 0 {
+                    let _ = cashpilot_desktop_runtime::process_probe::kill_owned_process_group(
+                        entry.pid as u32,
+                    );
+                }
+                AdoptedOutcome::Stopped
+            }
             Err(_) => AdoptedOutcome::StopFailed,
         }
     }
@@ -2016,10 +2050,14 @@ impl NativeProvider {
                 .await
                 .map_err(|why| not_confirmed(name, &why))?;
         }
-        if let Some(e) = e
-            && ended != Some(identity_of(Some(e)))
+        if let Some(e) = e.cloned()
+            && ended != Some(identity_of(Some(&e)))
         {
-            let done = self.end_other(e, force, grace).await;
+            let resolved = self
+                .resolve_starting_entry(held, e)
+                .await
+                .map_err(|err| not_confirmed(name, &err.to_string()))?;
+            let done = self.end_other(&resolved, force, grace).await;
             done.map_err(|why| not_confirmed(name, &why))?;
         }
         self.stop_managed(held, grace)
@@ -2059,20 +2097,19 @@ impl NativeProvider {
             if e.pid <= 0 {
                 return EntryOwnership::NotOurs;
             }
-            return match (self.probe_fn)(e.pid) {
-                ProcessProbe::NotFound => {
-                    // On Windows the short-lived gate exits immediately after spawning the node.
-                    // If CashPilot died between Step 4 and Step 5, recover the live node by
-                    // matching its exe path and creation time >= the gate's creation time.
-                    if cfg!(windows)
-                        && !e.bin_path.is_empty()
-                        && e.create_time > 0
-                        && find_live_process_by_exe_since(&e.bin_path, e.create_time).is_some()
-                    {
-                        return EntryOwnership::Ours;
-                    }
+            let recover_windows_starting = || -> EntryOwnership {
+                if cfg!(windows)
+                    && !e.bin_path.is_empty()
+                    && e.create_time > 0
+                    && find_live_process_by_exe_since(&e.bin_path, e.create_time).is_some()
+                {
+                    EntryOwnership::Ours
+                } else {
                     EntryOwnership::NotOurs
                 }
+            };
+            return match (self.probe_fn)(e.pid) {
+                ProcessProbe::NotFound => recover_windows_starting(),
                 ProcessProbe::Alive(live) => {
                     if let Some((rec_boot, rec_ticks)) = boot_ticks
                         && let LiveProcessProbe::Alive(raw) = look_at_pid(e.pid)
@@ -2092,7 +2129,9 @@ impl NativeProvider {
                     if e.create_time != 0 && live.create_time_ms == e.create_time {
                         EntryOwnership::Ours
                     } else if e.create_time != 0 {
-                        EntryOwnership::NotOurs
+                        // Gate PID was reused by another process; on Windows the short-lived
+                        // gate may already have exited after spawning the real node.
+                        recover_windows_starting()
                     } else {
                         EntryOwnership::Unknown(format!(
                             "starting entry for pid {} has no createTime",
@@ -2103,7 +2142,7 @@ impl NativeProvider {
                 ProcessProbe::Unreadable {
                     create_time_ms: Some(live_ct),
                     ..
-                } if e.create_time != 0 && live_ct != e.create_time => EntryOwnership::NotOurs,
+                } if e.create_time != 0 && live_ct != e.create_time => recover_windows_starting(),
                 ProcessProbe::Unreadable { reason, .. } => EntryOwnership::Unknown(reason),
             };
         }
@@ -2502,7 +2541,7 @@ impl NativeProvider {
 
     /// Take over supervision of every running `desired == "running"` service in `native/state.json`
     /// without restarting it. Rotates each adopted service's log once if over cap, and returns
-    /// the slugs that were adopted.
+    /// the slugs that were adopted. One locked/failing service does not abort adopting the rest.
     pub async fn take_over(self: &Arc<Self>) -> Result<Vec<String>, NativeError> {
         let reg = self.read_registry()?;
         let slugs: Vec<String> = reg
@@ -2513,8 +2552,12 @@ impl NativeProvider {
             .collect();
         let mut adopted = Vec::new();
         for slug in slugs {
-            if self.take_over_slug(&slug).await? {
-                adopted.push(slug);
+            match self.take_over_slug(&slug).await {
+                Ok(true) => adopted.push(slug),
+                Ok(false) => {}
+                Err(e) => {
+                    self.emit(&slug, "takeover_error", &e.to_string());
+                }
             }
         }
         Ok(adopted)
@@ -2550,6 +2593,8 @@ impl NativeProvider {
         }
         let log_path = self.base_dir.join(&e.slug).join("log");
         rotate_log_async(log_path.clone(), self.log_cap).await;
+        let adopted_pid = u32::try_from(e.pid).ok();
+        let job = adopted_pid.and_then(|p| NativeJob::assign_pid(p).ok());
         let mp = Arc::new(Managed {
             slug: e.slug.clone(),
             bin_path: e.bin_path.clone(),
@@ -2558,11 +2603,11 @@ impl NativeProvider {
             res: ResourceLimits::load(&e),
             log: Arc::new(RotatingLog::new(log_path, self.log_cap)),
             inner: Mutex::new(ManagedInner {
-                pid: u32::try_from(e.pid).ok(),
+                pid: adopted_pid,
                 child: None,
                 adopted: true,
                 detaching: false,
-                job: None,
+                job,
                 stopping: false,
                 grace: Duration::ZERO,
                 recorded: Some(e.clone()),
@@ -2599,42 +2644,93 @@ impl NativeProvider {
         }
     }
 
+    /// If `e` is a `starting: true` entry whose process is ours, complete it (resolving the
+    /// real node PID on Windows if the short-lived gate already exited) and return the updated
+    /// entry so `stop`, `remove`, and `deploy` target the real running node.
+    async fn resolve_starting_entry(
+        &self,
+        held: &ServiceLock,
+        e: NativeRegistryEntry,
+    ) -> Result<NativeRegistryEntry, NativeError> {
+        if !is_starting_entry(&e) {
+            return Ok(e);
+        }
+        if self.look(&e, LOOK_AGAIN, is_certain).await != EntryOwnership::Ours {
+            return Ok(e);
+        }
+        self.complete_starting_entry(held, &e).await?;
+        Ok(self
+            .read_registry()?
+            .entries
+            .get(&e.slug)
+            .cloned()
+            .unwrap_or(e))
+    }
+
     /// Complete a `starting: true` entry left behind when a previous CashPilot exited right
     /// after Step 4 of `--native-gate`.
+    ///
+    /// On Windows, handles both an exited gate (`NotFound`) AND a reused gate PID (`Alive`
+    /// with a different start time), and never clears `starting` onto a dead gate PID if the
+    /// gate exits mid-completion.
     async fn complete_starting_entry(
         &self,
         held: &ServiceLock,
         e: &NativeRegistryEntry,
     ) -> Result<(), NativeError> {
-        // On Windows, if the short-lived gate already exited, locate the node it started by
-        // (bin_path, create_time >= gate_create_time) and promote its real pid/exe/create_time.
-        if cfg!(windows)
-            && !e.bin_path.is_empty()
-            && e.create_time > 0
-            && matches!((self.probe_fn)(e.pid), ProcessProbe::NotFound)
-            && let Some((found_pid, found_exe, found_ct)) =
+        let recover_windows = || -> Option<(i32, String, i64)> {
+            if cfg!(windows) && !e.bin_path.is_empty() && e.create_time > 0 {
                 find_live_process_by_exe_since(&e.bin_path, e.create_time)
-        {
-            return self
-                .update_entry(held, |current| {
-                    if let Some(entry) = current {
-                        entry.pid = found_pid;
-                        entry.exe_path = found_exe.clone();
-                        entry.create_time = found_ct;
-                        entry.extra.remove(STARTING_FIELD);
-                    }
-                })
-                .await;
-        }
-        let (exe_path, _) = self.child_identity(e.pid, &e.bin_path).await?;
-        let final_exe = if exe_path.is_empty() {
-            e.exe_path.clone()
-        } else {
-            exe_path
+            } else {
+                None
+            }
         };
+        let gate_still_ours = matches!(
+            (self.probe_fn)(e.pid),
+            ProcessProbe::Alive(ref live) if e.create_time != 0 && live.create_time_ms == e.create_time
+        );
+        if cfg!(windows) && !gate_still_ours {
+            if let Some((found_pid, found_exe, found_ct)) = recover_windows() {
+                return self
+                    .update_entry(held, |current| {
+                        if let Some(entry) = current {
+                            entry.pid = found_pid;
+                            entry.exe_path = found_exe.clone();
+                            entry.create_time = found_ct;
+                            entry.extra.remove(STARTING_FIELD);
+                        }
+                    })
+                    .await;
+            }
+            return Err(NativeError::Text(format!(
+                "starting gate pid={} exited before the node could be identified",
+                e.pid
+            )));
+        }
+        let (exe_path, ct) = self.child_identity(e.pid, &e.bin_path).await?;
+        if exe_path.is_empty() || (e.create_time != 0 && ct != 0 && ct != e.create_time) {
+            // The gate exited during `child_identity`: never save a dead gate PID with
+            // `starting` removed. Re-check for the real Windows node first.
+            if let Some((found_pid, found_exe, found_ct)) = recover_windows() {
+                return self
+                    .update_entry(held, |current| {
+                        if let Some(entry) = current {
+                            entry.pid = found_pid;
+                            entry.exe_path = found_exe.clone();
+                            entry.create_time = found_ct;
+                            entry.extra.remove(STARTING_FIELD);
+                        }
+                    })
+                    .await;
+            }
+            return Err(NativeError::Text(format!(
+                "starting process pid={} exited before its identity could be confirmed",
+                e.pid
+            )));
+        }
         self.update_entry(held, |current| {
             if let Some(entry) = current {
-                entry.exe_path = final_exe.clone();
+                entry.exe_path = exe_path.clone();
                 entry.extra.remove(STARTING_FIELD);
             }
         })
@@ -2709,6 +2805,8 @@ impl NativeProvider {
         let wrote_step3_c = Arc::clone(&wrote_step3);
         let step3_entry = Arc::new(Mutex::new(None::<NativeRegistryEntry>));
         let step3_entry_c = Arc::clone(&step3_entry);
+        let win_started_node = Arc::new(Mutex::new(None::<(u32, String, i64)>));
+        let win_started_node_c = Arc::clone(&win_started_node);
 
         let result = self
             .recorded(held, mp, async move {
@@ -2848,26 +2946,22 @@ impl NativeProvider {
                         let _ = tokio::time::timeout(KILL_WAIT, gc.wait()).await;
                     }
                     entry.pid = started.pid as i32;
-                    entry.exe_path = started.exe_path;
+                    entry.exe_path = started.exe_path.clone();
                     entry.create_time = started.create_time;
                     entry.extra.remove(STARTING_FIELD);
+                    *win_started_node_c.lock().unwrap() =
+                        Some((started.pid, started.exe_path, started.create_time));
                     apply_native_resource_limits(started.pid, &mp.res);
-                    if let Err(e) = self
-                        .update_entry(held, |current| *current = Some(entry.clone()))
-                        .await
-                    {
-                        let _ = signal_verified_pid(
-                            started.pid,
-                            &entry.exe_path,
-                            entry.create_time,
-                            true,
-                        );
-                        return Err(e);
-                    }
+                    self.update_entry(held, |current| *current = Some(entry.clone()))
+                        .await?;
+                    // Assign an explicit Job Object (WITHOUT KILL_ON_JOB_CLOSE) so helper
+                    // processes are swept on stop/crash while surviving CashPilot exit/detach.
+                    let job = NativeJob::assign_pid(started.pid).ok();
                     {
                         let mut g = mp.inner.lock().unwrap();
                         g.pid = Some(started.pid);
                         g.child = None;
+                        g.job = job;
                         g.adopted = true;
                         g.recorded = Some(entry.clone());
                     }
@@ -2897,20 +2991,73 @@ impl NativeProvider {
             .await;
 
         if let Err(e) = result {
-            // ONLY clear `pid` to 0 after `recorded()` confirmed the child has exited
-            // (`mp.pid().is_none()`). If the child is still alive/stuck, keep its PID in
-            // `state.json` so no second copy can start beside it.
             let taken = step3_entry.lock().unwrap().take();
+            let mut node_confirmed_dead = true;
+
+            // On Windows the short-lived gate may have spawned the detached node before a
+            // timeout, pipe error, or Step-5 registry write failure. Locate the node (either
+            // from `win_started_node` or by exe path since Step 3's create_time), terminate it,
+            // and poll until exit is confirmed BEFORE clearing `pid` to 0.
+            if cfg!(windows) {
+                let target = win_started_node.lock().unwrap().take().or_else(|| {
+                    taken.as_ref().and_then(|e3| {
+                        find_live_process_by_exe_since(&mp.bin_path, e3.create_time)
+                            .map(|(p, exe, ct)| (p as u32, exe, ct))
+                    })
+                });
+                if let Some((npid, nexe, nct)) = target {
+                    let _ = signal_verified_pid_with_boot(npid, &nexe, nct, None, None, true);
+                    let deadline = Instant::now() + KILL_WAIT;
+                    node_confirmed_dead = loop {
+                        match (self.probe_fn)(npid as i32) {
+                            ProcessProbe::NotFound => break true,
+                            ProcessProbe::Alive(live) if nct != 0 && live.create_time_ms != nct => {
+                                break true;
+                            }
+                            ProcessProbe::Unreadable {
+                                create_time_ms: Some(ct),
+                                ..
+                            } if nct != 0 && ct != nct => break true,
+                            _ if Instant::now() >= deadline => break false,
+                            _ => tokio::time::sleep(POLL_INTERVAL).await,
+                        }
+                    };
+                    if !node_confirmed_dead {
+                        // Keep the node's real PID in state.json (never overwrite with 0).
+                        mp.inner.lock().unwrap().pid = Some(npid);
+                        if let Some(mut entry) = taken.clone() {
+                            entry.pid = npid as i32;
+                            entry.exe_path = nexe;
+                            entry.create_time = nct;
+                            entry.extra.remove(STARTING_FIELD);
+                            if self
+                                .update_entry(held, |current| *current = Some(entry.clone()))
+                                .await
+                                .is_ok()
+                            {
+                                mp.inner.lock().unwrap().recorded = Some(entry);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ONLY clear `pid` to 0 after exit is confirmed (`mp.pid().is_none()` and
+            // `node_confirmed_dead`). Only update in-memory `recorded` if the write succeeded.
             if wrote_step3.load(Ordering::SeqCst)
+                && node_confirmed_dead
                 && mp.pid().is_none()
                 && let Some(mut entry) = taken
             {
                 entry.pid = 0;
                 entry.extra.remove(STARTING_FIELD);
-                let _ = self
+                if self
                     .update_entry(held, |current| *current = Some(entry.clone()))
-                    .await;
-                mp.inner.lock().unwrap().recorded = Some(entry);
+                    .await
+                    .is_ok()
+                {
+                    mp.inner.lock().unwrap().recorded = Some(entry);
+                }
             }
             return Err(e);
         }
@@ -3101,20 +3248,25 @@ fn run_native_gate_inner() -> Result<i32, String> {
     }
     #[cfg(windows)]
     {
-        let (pid, exe_path, create_time) =
-            cashpilot_desktop_runtime::process_probe::spawn_windows_gate_detached(
-                &bin_path, &msg.args, &env_pairs, out_file, err_file,
-            )
-            .map_err(|e| format!("ERR:{e}"))?;
-        let payload = serde_json::to_string(&GateStartedWindows {
-            pid,
-            exe_path,
-            create_time,
-        })
+        cashpilot_desktop_runtime::process_probe::spawn_windows_gate_detached(
+            &bin_path,
+            &msg.args,
+            &env_pairs,
+            out_file,
+            err_file,
+            |pid, exe_path, create_time| {
+                let payload = serde_json::to_string(&GateStartedWindows {
+                    pid,
+                    exe_path: exe_path.to_owned(),
+                    create_time,
+                })
+                .map_err(|e| e.to_string())?;
+                let mut err = io::stderr();
+                writeln!(err, "OK:{payload}").map_err(|e| e.to_string())?;
+                err.flush().map_err(|e| e.to_string())
+            },
+        )
         .map_err(|e| format!("ERR:{e}"))?;
-        let mut err = io::stderr();
-        writeln!(err, "OK:{payload}").map_err(|e| format!("ERR:{e}"))?;
-        err.flush().map_err(|e| format!("ERR:{e}"))?;
         Ok(0)
     }
     #[cfg(not(any(unix, windows)))]

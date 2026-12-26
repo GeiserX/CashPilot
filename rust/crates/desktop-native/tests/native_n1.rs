@@ -456,3 +456,60 @@ async fn n1_gap5_stop_kills_sigterm_ignoring_helper_after_leader_exits() {
         "SIGTERM-ignoring helper pid={helper_pid} survived stop() after leader exited"
     );
 }
+
+/// M2 + M3(d): An adopted Unix service (`take_over_slug`) with `ownGroup: true` whose helper
+/// child ignores SIGTERM must still have its helper swept cleanly when stopped by the second
+/// CashPilot process.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn n1_m2_adopted_unix_service_sweeps_sigterm_ignoring_helper_on_stop() {
+    let dir = tempfile::tempdir().unwrap();
+    let helper_pid_file = dir.path().join("adopted-stubborn-helper.pid");
+    let body = script(&format!(
+        "(trap '' TERM; sleep 60) &\necho $! > '{}'\ntrap 'exit 0' TERM\nwhile :; do sleep 0.05; done",
+        helper_pid_file.display()
+    ));
+    let url = "https://example.invalid/earner";
+    let p1 = make_provider(dir.path(), &[(url, body.clone())], |_| {});
+    let spec = make_spec("demo", url, &body);
+    let held = p1.lock_for_change("demo", "Demo", 0).await.unwrap();
+    let info = p1.deploy(&held, &spec, None).await.unwrap();
+    let leader_pid: i32 = info.container_id.parse().unwrap();
+    drop(held);
+
+    assert!(
+        wait_until(Duration::from_secs(5), || {
+            fs::read_to_string(&helper_pid_file)
+                .ok()
+                .and_then(|s| s.trim().parse::<i32>().ok())
+                .is_some()
+        })
+        .await,
+        "adopted stubborn helper pid file was never written"
+    );
+    let helper_pid: i32 = fs::read_to_string(&helper_pid_file)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    assert!(is_pid_alive(helper_pid));
+
+    // Hand over to a second provider without restarting.
+    p1.detach_all().await;
+    let p2 = make_provider(dir.path(), &[(url, body.clone())], |p| {
+        p.adopt_poll_interval = Duration::from_millis(30);
+    });
+    assert!(p2.take_over_slug("demo").await.unwrap());
+
+    let held = p2.lock_for_change("demo", "Demo", 0).await.unwrap();
+    p2.stop(&held, "demo", 0).await.unwrap();
+
+    let helper_dead = wait_until(Duration::from_secs(2), || !is_pid_alive(helper_pid)).await;
+    if !helper_dead {
+        let _ = cashpilot_desktop_runtime::process_probe::signal_pid(helper_pid as u32, true);
+    }
+    assert!(!is_pid_alive(leader_pid));
+    assert!(
+        helper_dead,
+        "SIGTERM-ignoring helper pid={helper_pid} survived stop() of adopted service"
+    );
+}
