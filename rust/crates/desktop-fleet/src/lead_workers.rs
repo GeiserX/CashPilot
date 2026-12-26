@@ -18,6 +18,7 @@ use crate::catalog_spec::{
     deploy_timeout, device_name, go_quote, validate_image,
 };
 use crate::db::{self, FleetDb};
+use crate::plain_http::{Clients, Refused, refused, worker_address};
 use crate::store_fleet::{
     CommandKey, FleetDevice, FleetReport, clear_removed, copies_left, drop_fleet_service,
     effective_fleet_status, fleet_command_key, fleet_offline_after_secs, fleet_reports,
@@ -25,7 +26,9 @@ use crate::store_fleet::{
 };
 use crate::worker_api::NO_CONTAINER;
 use base64::Engine;
-use cashpilot_desktop_app::{BoxFuture, bare_host, cleartext_allowed, i18n, shown_address};
+use cashpilot_desktop_app::{
+    BoxFuture, bare_host, cleartext_allowed, i18n, is_metadata_ip, shown_address,
+};
 use cashpilot_desktop_runtime::keychain::Secret;
 use chrono::{DateTime, Utc};
 use hmac::{Hmac, Mac};
@@ -348,12 +351,18 @@ pub fn save_worker_credentials(
 /// Says what to use instead of plain http to a public address, in whole sentences.
 const PLAIN_HTTP: &str = "go.upstream.fail.plainHTTP";
 
+const LOOPBACK: &str = "worker URL cannot point to loopback";
+const METADATA: &str = "worker URL cannot point to a cloud metadata address";
+
 /// Validate a worker base URL before sending any worker key to it:
 /// - must be `http://` or `https://` with a non-empty host;
 /// - rejects user-info, query strings, and fragments (matching Go `workerapi.ValidBaseURL`);
 /// - rejects loopback targets (`localhost`, `127.0.0.0/8`, `[::1]`, `[::ffff:127.0.0.1]`);
 /// - rejects plain `http://` to a host that could be on the public internet: every command has the
-///   worker's key, and a deploy the settings of the service. Go sends it there.
+///   worker's key, and a deploy the settings of the service. Go sends it there;
+/// - rejects the metadata address of a cloud.
+///
+/// What a name leads to is checked with the request ([`crate::plain_http`]).
 pub fn valid_worker_base_url(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim().trim_end_matches('/');
     if trimmed.is_empty() {
@@ -374,12 +383,16 @@ pub fn valid_worker_base_url(raw: &str) -> Result<String, String> {
         .ok_or_else(|| "worker URL has no host".to_owned())?;
     let host = bare_host(host);
     if host == "localhost" {
-        return Err("worker URL cannot point to loopback".to_owned());
+        return Err(LOOPBACK.to_owned());
     }
     if let Ok(ip) = host.parse::<IpAddr>() {
         let canonical = ip.to_canonical();
-        if canonical.is_loopback() {
-            return Err("worker URL cannot point to loopback".to_owned());
+        // The unspecified address leads to this computer too.
+        if canonical.is_loopback() || canonical.is_unspecified() {
+            return Err(LOOPBACK.to_owned());
+        }
+        if is_metadata_ip(canonical) {
+            return Err(METADATA.to_owned());
         }
     }
     if parsed.scheme() == "http" && !cleartext_allowed(&host) {
@@ -1241,17 +1254,20 @@ pub async fn command_worker_copy(
 /// lookup), reads at most 1 MiB + 1 byte of any reply, and masks env values of 8 or
 /// more characters in the worker's text.
 pub struct HttpWorkerCommandTransport {
-    client: reqwest::Client,
+    clients: Clients,
+}
+
+fn worker_client() -> reqwest::ClientBuilder {
+    crate::protocol::http_client_builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
 }
 
 impl HttpWorkerCommandTransport {
     pub fn new() -> Result<Self, String> {
-        let client = crate::protocol::http_client_builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .no_proxy()
-            .build()
+        let clients = Clients::new(worker_client, worker_address)
             .map_err(|e| format!("failed to build worker HTTP client: {e}"))?;
-        Ok(Self { client })
+        Ok(Self { clients })
     }
 }
 
@@ -1413,6 +1429,13 @@ const DROPPED: &str = "The connection to the worker dropped before it answered. 
 
 /// Go `transportError` (`client.go:352-367`).
 fn transport_error(err: &reqwest::Error, timeout: Duration) -> WorkerClientError {
+    if let Some(why) = refused(err) {
+        return WorkerClientError::failed(match why {
+            Refused::Public => text(PLAIN_HTTP, &[]),
+            Refused::Loopback => LOOPBACK.to_owned(),
+            Refused::Metadata => METADATA.to_owned(),
+        });
+    }
     if err.is_timeout() {
         if err.is_connect() {
             return WorkerClientError {
@@ -1505,7 +1528,8 @@ impl HttpWorkerCommandTransport {
             call.timeout
         };
         let mut req = self
-            .client
+            .clients
+            .of(&base)
             .request(call.method, format!("{base}{}", call.path))
             .timeout(timeout);
         if let Some(body) = call.body {
@@ -1792,67 +1816,153 @@ impl WorkerCommandTransport for HttpWorkerCommandTransport {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use crate::plain_http::testing::{PUBLIC, all_public, clients, count, one_at_home, with_https};
+    use std::net::SocketAddr;
+    use std::sync::atomic::Ordering;
+    use tokio::net::TcpListener;
 
-    /// Both names lead to the same listener here, so only the check can keep a request back.
+    fn rule(ip: IpAddr) -> Result<(), Refused> {
+        worker_address(one_at_home(ip))
+    }
+
+    fn sender(answers: &[&[&str]]) -> HttpWorkerCommandTransport {
+        let clients = clients(worker_client, rule, answers);
+        HttpWorkerCommandTransport { clients }
+    }
+
+    /// What each of the four commands said.
+    async fn all_four(sender: &HttpWorkerCommandTransport, base: &str) -> Vec<WorkerClientError> {
+        let (key, slug, wait) = ("k", "earner", Duration::from_secs(20));
+        let stop = CancellationToken::new;
+        let spec = RemoteDeploySpec::default();
+        let state = sender.deploy_state(base, key, slug, stop()).await.err();
+        let legacy = sender.legacy_deploy_target_exists(base, key, slug, stop());
+        let legacy = legacy.await.err();
+        let deploy = sender.deploy(base, key, slug, &spec, false, wait, stop());
+        let deploy = deploy.await.err();
+        let command = sender.command(base, key, slug, CMD_STOP, 1, wait, stop());
+        let command = command.await.err();
+        let said = [state, legacy, deploy, command];
+        said.into_iter().map(Option::unwrap).collect()
+    }
+
+    /// The same address is a public computer first and one at home after that, so only the check
+    /// can keep a request back.
     #[tokio::test]
     async fn no_request_leaves_for_a_public_address_on_plain_http() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let reached = Arc::new(AtomicUsize::new(0));
-        let count = Arc::clone(&reached);
-        let server = tokio::spawn(async move {
-            loop {
-                let (mut sock, _) = listener.accept().await.unwrap();
-                count.fetch_add(1, Ordering::SeqCst);
-                let (mut read, mut chunk) = (Vec::new(), [0u8; 4096]);
-                // Every request here ends with its head or with a short body in the same write.
-                while !read.windows(4).any(|w| w == b"\r\n\r\n") {
-                    match sock.read(&mut chunk).await {
-                        Ok(n) if n > 0 => read.extend_from_slice(&chunk[..n]),
-                        _ => break,
-                    }
-                }
-                let answer = "HTTP/1.1 500 no\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
-                let _ = sock.write_all(answer.as_bytes()).await;
-            }
-        });
-        let client = crate::protocol::http_client_builder()
-            .no_proxy()
-            .resolve("worker.example.com", addr)
-            .resolve("worker.lan", addr)
-            .build()
-            .unwrap();
-        let sender = HttpWorkerCommandTransport { client };
-        for (host, requests) in [("worker.example.com", 0), ("worker.lan", 4)] {
-            let base = format!("http://{host}:{}", addr.port());
-            let (key, slug, wait) = ("k", "earner", Duration::from_secs(20));
-            let stop = CancellationToken::new;
-            let spec = RemoteDeploySpec::default();
-            let said = [
-                sender.deploy_state(&base, key, slug, stop()).await.err(),
-                sender
-                    .legacy_deploy_target_exists(&base, key, slug, stop())
-                    .await
-                    .err(),
-                sender
-                    .deploy(&base, key, slug, &spec, false, wait, stop())
-                    .await
-                    .err(),
-                sender
-                    .command(&base, key, slug, CMD_STOP, 1, wait, stop())
-                    .await
-                    .err(),
-            ];
-            assert_eq!(reached.swap(0, Ordering::SeqCst), requests, "{host}");
-            if requests == 0 {
-                let refused = text(PLAIN_HTTP, &[]);
-                assert!(said.iter().flatten().all(|e| e.message == refused));
-                assert_eq!(said.iter().flatten().count(), 4);
+        let plain = text(PLAIN_HTTP, &[]);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let reached = count(listener);
+        let to_public = HttpWorkerCommandTransport {
+            clients: clients(
+                worker_client,
+                |ip| worker_address(all_public(ip)),
+                &[&["127.0.0.1"]],
+            ),
+        };
+        for host in ["worker.lan", "nas", "worker.example.com"] {
+            let base = format!("http://{host}:{port}");
+            let said = all_four(&to_public, &base).await;
+            assert_eq!(reached.load(Ordering::SeqCst), 0, "{host}");
+            for e in said {
+                assert_eq!((e.message.as_str(), e.unknown), (plain.as_str(), false));
             }
         }
-        server.abort();
+
+        let base = format!("http://worker.lan:{port}");
+        for e in all_four(&sender(&[&["127.0.0.1"]]), &base).await {
+            assert_ne!(e.message, plain);
+        }
+        assert_eq!(reached.load(Ordering::SeqCst), 4);
+    }
+
+    /// A name with a public and a private address works over the private one. The second address
+    /// of this computer is `127.0.0.2`, or `::1` where the system has no such one. A computer with
+    /// neither still shows that the private one is used.
+    #[tokio::test]
+    async fn a_mixed_answer_goes_to_the_private_address_only() {
+        let mut found = None;
+        'search: for _ in 0..20 {
+            let home = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = home.local_addr().unwrap().port();
+            for second in ["127.0.0.2", "::1"] {
+                let ip: IpAddr = second.parse().unwrap();
+                if let Ok(public) = TcpListener::bind((ip, port)).await {
+                    found = Some((home, port, second, Some(public)));
+                    break 'search;
+                }
+            }
+            found = Some((home, port, PUBLIC, None));
+        }
+        let (home, port, second, public) = found.unwrap();
+        let (home, public) = (count(home), public.map(count));
+        let sender = sender(&[&[second, "127.0.0.1"]]);
+        all_four(&sender, &format!("http://worker.lan:{port}")).await;
+        assert_eq!(home.load(Ordering::SeqCst), 4);
+        assert_eq!(public.map_or(0, |n| n.load(Ordering::SeqCst)), 0);
+    }
+
+    /// Each new connection asks again and is checked again.
+    #[tokio::test]
+    async fn an_answer_that_changes_is_checked_again() {
+        let home = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://worker.lan:{}", home.local_addr().unwrap().port());
+        let reached = count(home);
+        let sender = sender(&[
+            &["127.0.0.1"],
+            &[PUBLIC],
+            &["127.0.0.3"],
+            &["169.254.169.254"],
+        ]);
+        let said = all_four(&sender, &base).await;
+        let said: Vec<&str> = said.iter().map(|e| e.message.as_str()).collect();
+        let plain = text(PLAIN_HTTP, &[]);
+        assert_eq!(said[1..], [plain.as_str(), LOOPBACK, METADATA]);
+        assert_eq!(reached.load(Ordering::SeqCst), 1);
+    }
+
+    /// Over https a public address is right.
+    #[tokio::test]
+    async fn https_goes_to_a_public_address() {
+        let public = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr: SocketAddr = public.local_addr().unwrap();
+        let reached = count(public);
+        // Only the client for https knows the way to the listener.
+        let https = worker_client().resolve("worker.example.com", addr);
+        let clients = with_https(
+            clients(worker_client, rule, &[&[PUBLIC]]),
+            https.build().unwrap(),
+        );
+        let sender = HttpWorkerCommandTransport { clients };
+        let base = format!("https://worker.example.com:{}", addr.port());
+        for e in all_four(&sender, &base).await {
+            assert_ne!(e.message, text(PLAIN_HTTP, &[]));
+        }
+        assert!(reached.load(Ordering::SeqCst) >= 4);
+    }
+
+    /// A lookup without an answer says nothing about plain http.
+    #[tokio::test]
+    async fn a_lookup_that_fails_is_a_worker_that_is_not_reached() {
+        for e in all_four(&sender(&[&[]]), "http://worker.lan:8081").await {
+            assert_eq!((e.status, e.message.as_str()), (503, UNREACHABLE));
+        }
+    }
+
+    /// A lookup that does not end stays inside the time of the call, and a cancel ends it.
+    #[tokio::test]
+    async fn a_slow_lookup_ends_with_the_call() {
+        let (sender, base) = (sender(&[]), "http://worker.lan:8081");
+        let (short, long) = (Duration::from_millis(50), Duration::from_secs(300));
+        let stop = CancellationToken::new();
+        let late = sender.command(base, "k", "earner", CMD_STOP, 1, short, stop.clone());
+        assert_eq!(
+            late.await.unwrap_err().message,
+            timeout_error(short).message
+        );
+        let cancelled = sender.command(base, "k", "earner", CMD_STOP, 1, long, stop.clone());
+        stop.cancel();
+        assert_eq!(cancelled.await.unwrap_err().message, DROPPED);
     }
 }

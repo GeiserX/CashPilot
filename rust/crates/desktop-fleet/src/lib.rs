@@ -32,6 +32,7 @@ pub mod metrics;
 pub mod miners;
 pub mod mode;
 pub mod pairing;
+mod plain_http;
 pub mod protocol;
 pub mod reach;
 pub mod store_fleet;
