@@ -220,7 +220,7 @@ impl DesktopUpstreamManager {
     /// What the dashboard shows of the server that this computer is joined to.
     pub fn fleet_view(&self) -> Option<FleetView> {
         let cfg = read_config(&self.app_dir);
-        fleet_view(&cfg.upstream_url, &self.snapshot())
+        fleet_view(&cfg.upstream_url, &cfg.pairing_revision, &self.snapshot())
     }
 
     /// Go `stallServer`: the CashPilot server that judges this computer's own copies for
