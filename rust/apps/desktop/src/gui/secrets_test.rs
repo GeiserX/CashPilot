@@ -1072,6 +1072,9 @@ fn a_worker_that_repeats() {
 fn reported(hub: &str, key: &str, body: &str) -> serde_json::Value {
     use std::io::{Read, Write};
     let mut stream = std::net::TcpStream::connect(hub).unwrap();
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(30)))
+        .unwrap();
     write!(
         stream,
         "POST /api/workers/heartbeat HTTP/1.1\r\nHost: {hub}\r\nAuthorization: Bearer {key}\r\n\
