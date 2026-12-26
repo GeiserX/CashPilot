@@ -248,6 +248,18 @@ impl Both {
         Process::new("the_window", &self.of_window, &self.dir)
     }
 
+    /// The user did that in an earlier start.
+    async fn switch_activity_on(&self) {
+        let app = start(&FakeDocker::new(ENGINE), &self.dir, false);
+        app.in_order().await;
+        app.close().await;
+        let config = self.dir.join("config.json");
+        let saved = std::fs::read(&config).unwrap();
+        let mut saved: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+        saved["activityEnabled"] = json!(true);
+        std::fs::write(&config, saved.to_string()).unwrap();
+    }
+
     /// Nothing asks `docker` anything for a while.
     async fn quiet(&self, docker: &FakeDocker) {
         let before = docker.requests().len();
@@ -435,15 +447,7 @@ async fn both_at_the_same_moment_are_one_after_the_other() {
 #[tokio::test]
 async fn activity_and_usage_go_with_the_work_and_leave_no_probe() {
     let both = Both::new();
-    // The user switched it on in an earlier start.
-    let app = start(&FakeDocker::new(ENGINE), &both.dir, false);
-    app.in_order().await;
-    app.close().await;
-    let config = both.dir.join("config.json");
-    let saved = std::fs::read(&config).unwrap();
-    let mut saved: serde_json::Value = serde_json::from_slice(&saved).unwrap();
-    saved["activityEnabled"] = json!(true);
-    std::fs::write(&config, saved.to_string()).unwrap();
+    both.switch_activity_on().await;
     for docker in [&both.of_helper, &both.of_window] {
         docker.add("cashpilot-earner", "earner", "running", json!({}));
         docker.set_traffic("cashpilot-earner", 0, 1_000);
@@ -463,7 +467,9 @@ async fn activity_and_usage_go_with_the_work_and_leave_no_probe() {
     window.says("waits").await;
     let began = Instant::now();
     window.says("has the turn").await;
-    assert!(began.elapsed() < SHUTDOWN_WAIT, "{:?}", began.elapsed());
+    let took = began.elapsed();
+    println!("the window had the turn after {took:?}");
+    assert!(took < SHUTDOWN_WAIT / 2, "{took:?}");
     assert_eq!(probes(&both.of_helper), 0, "the helper left its probe");
     helper.says("gave way").await;
     let done = both.of_helper.times(PROBE);
@@ -474,6 +480,33 @@ async fn activity_and_usage_go_with_the_work_and_leave_no_probe() {
     assert_eq!(both.of_helper.times(PROBE), done);
     window.close().await;
     assert_eq!(probes(&both.of_window), 0, "the window left its probe");
+}
+
+/// Docker takes the connection and never answers, in the middle of a round that has a probe. The
+/// helper gives way by itself. The check of the filter, which this helper does all the time, can
+/// wait 5 seconds for Docker. Activity takes less, see `tests/activity.rs`.
+#[tokio::test]
+async fn a_docker_that_hangs_in_a_round_does_not_keep_the_window_out() {
+    let both = Both::new();
+    both.switch_activity_on().await;
+    for docker in [&both.of_helper, &both.of_window] {
+        docker.add("cashpilot-earner", "earner", "running", json!({}));
+    }
+    const WAIT: &str = "of a probe: /wait?";
+    both.of_helper.hold(WAIT);
+    let helper = both.helper();
+    both.of_helper.arrived(WAIT).await;
+    both.of_helper.hang();
+    let window = both.window();
+    window.says("waits").await;
+    let began = Instant::now();
+    window.says("has the turn").await;
+    let took = began.elapsed();
+    println!("the window had the turn after {took:?}");
+    assert!(took < Duration::from_secs(8), "{took:?}");
+    helper.says("gave way").await;
+    window.says("works").await;
+    window.close().await;
 }
 
 /// A step that never ends does not keep the window out: the helper ends itself.

@@ -2,7 +2,7 @@
 
 mod support;
 
-use cashpilot_desktop_app::{DesktopApp, SHUTDOWN_WAIT};
+use cashpilot_desktop_app::DesktopApp;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Arc;
@@ -302,13 +302,19 @@ async fn without_docker_an_address_goes_after_a_day_too() {
     app.close().await;
 }
 
-/// Closing during a round of a Docker that hangs takes only as long as a step may take. The next
-/// start removes the probe.
+/// Closing during a round of a Docker that hangs cuts the removal of the probe short. The next
+/// start removes that probe, and leaves the one of somebody else alone.
 #[tokio::test]
 async fn a_docker_that_hangs_does_not_keep_the_app_open() {
     let dir = tempfile::tempdir().unwrap();
     taken_over(dir.path(), true, "").await;
     let docker = docker();
+    let other = format!("{PROBE}other");
+    let labels = json!({"Labels": {
+        "cashpilot.managed": null, "cashpilot.runtime": null,
+        "cashpilot.probe": "activity", "cashpilot.probe.worker": "somebody else",
+    }});
+    docker.add(&other, "", "running", labels);
     docker.hold(WAIT);
     docker.hold(DELETE);
     let app = start(&docker, dir.path());
@@ -316,18 +322,46 @@ async fn a_docker_that_hangs_does_not_keep_the_app_open() {
     let began = Instant::now();
     let desktop = Arc::clone(&app.desktop.app);
     let closed = tokio::task::spawn_blocking(move || desktop.shutdown());
-    let _ = closed.await.unwrap();
+    closed.await.unwrap().unwrap();
     let took = began.elapsed();
-    assert!(took < SHUTDOWN_WAIT + Duration::from_secs(3), "{took:?}");
-    assert_eq!(probes(&docker).len(), 1, "it hangs");
-    let left = docker.id(&probes(&docker)[0]).unwrap();
+    println!("closed after {took:?}");
+    assert!(took < Duration::from_secs(4), "{took:?}");
+    let left = probes(&docker);
+    let left: Vec<_> = left.iter().filter(|name| **name != other).collect();
+    assert_eq!(left.len(), 1, "it hangs");
+    let left = docker.id(left[0]).unwrap();
 
     let next = start_slow(&docker, dir.path());
-    until("end of the probe", || probes(&docker).is_empty()).await;
+    until("end of the probe", || probes(&docker) == [other.clone()]).await;
     assert!(docker.asked(&format!("DELETE /containers/{left}")));
     next.close().await;
     docker.let_go(WAIT);
     docker.let_go(DELETE);
+}
+
+/// Docker stops answering. Closing does not wait for it: there is no probe to remove.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_round_that_hangs_without_a_probe_ends_at_once() {
+    static ROUNDS: AtomicUsize = AtomicUsize::new(0);
+    let dir = tempfile::tempdir().unwrap();
+    taken_over(dir.path(), true, "").await;
+    // No service runs, so no round makes a probe.
+    let docker = FakeDocker::new(ENGINE);
+    let app = start_with(&docker, dir.path(), |_, name| {
+        ROUNDS.fetch_add(usize::from(name == "activity"), SeqCst);
+    });
+    app.in_order().await;
+    docker.hang();
+    let before = ROUNDS.load(SeqCst);
+    until("the next round", || ROUNDS.load(SeqCst) > before).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let began = Instant::now();
+    app.close().await;
+    assert!(
+        began.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        began.elapsed()
+    );
 }
 
 /// Another app on the same Docker does its rounds and leaves the probe of this one alone.
