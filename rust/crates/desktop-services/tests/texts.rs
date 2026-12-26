@@ -11,9 +11,20 @@ use cashpilot_desktop_services::compose::{ComposeOptions, generate_compose};
 use cashpilot_desktop_services::lifecycle::{DeployOptions, delete_deployment_record};
 use cashpilot_desktop_services::{ServiceManager, ServiceRecord};
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 const LANGUAGE: &str = "es";
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+/// The program speaks the language while a test holds this. An app that starts sets the language
+/// of the whole program to that of its settings, which another test would read.
+struct Spoken(#[allow(dead_code)] MutexGuard<'static, ()>);
+
+fn speak() -> Spoken {
+    let turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    set_current(LANGUAGE);
+    Spoken(turn)
+}
 
 /// `got` is the text `key` in the language, and not the English one.
 #[track_caller]
@@ -48,7 +59,7 @@ fn env(key: &str, value: &str) -> CustomEnv {
 
 #[test]
 fn a_wrong_definition_is_refused_in_the_language_of_the_user() {
-    set_current(LANGUAGE);
+    let _spoken = speak();
     let custom = |got: &str, key: &str, args: &[(&str, &str)]| {
         is(got, &format!("go.services.custom.{key}"), args);
     };
@@ -87,6 +98,7 @@ fn a_wrong_definition_is_refused_in_the_language_of_the_user() {
 }
 
 struct App {
+    spoken: Spoken,
     dir: tempfile::TempDir,
     app: Arc<DesktopApp>,
     runtime: Arc<FakeContainerRuntime>,
@@ -94,7 +106,7 @@ struct App {
 }
 
 fn app() -> App {
-    set_current(LANGUAGE);
+    let spoken = speak();
     let dir = tempfile::tempdir().unwrap();
     let files = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../services");
     let runtime = Arc::new(FakeContainerRuntime::default());
@@ -119,6 +131,7 @@ fn app() -> App {
     let services = ServiceManager::new(Arc::clone(&app), catalog);
     app.set_language(LANGUAGE, &[]).unwrap();
     App {
+        spoken,
         dir,
         app,
         runtime,
@@ -129,6 +142,7 @@ fn app() -> App {
 #[tokio::test]
 async fn a_service_of_the_user_is_kept_in_the_language_of_the_user() {
     let App {
+        spoken: _spoken,
         dir: _dir,
         app,
         runtime,
@@ -171,6 +185,7 @@ async fn a_service_of_the_user_is_kept_in_the_language_of_the_user() {
 #[tokio::test]
 async fn an_export_is_refused_in_the_language_of_the_user() {
     let App {
+        spoken: _spoken,
         dir: _dir,
         services,
         ..
