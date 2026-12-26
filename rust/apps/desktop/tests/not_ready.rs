@@ -156,7 +156,7 @@ fn every_call_of_the_screens_is_answered_or_waits_for_one_entry() {
     let found = |screens: &str, window: &str, allowed: &str, waiting| {
         unanswered(screens, window, allowed, waiting)
     };
-    assert_eq!(registered(&WINDOW).len(), 75);
+    assert_eq!(registered(&WINDOW).len(), 76);
     assert_eq!(found(&screens, &WINDOW, &allowed, COMMANDS), [""; 0]);
 
     // Each fault is seen.

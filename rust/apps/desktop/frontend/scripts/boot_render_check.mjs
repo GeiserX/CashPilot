@@ -32,6 +32,7 @@ import {
   isStillStarting,
   renderFailed,
   renderStarting,
+  startNote,
 } from "../.harness-build/render/boot.js";
 
 let failures = 0;
@@ -284,6 +285,23 @@ for (const first of ["the first read", "a later read"]) {
   check("RULE 4: the starting page is not a failure", !renderStarting().includes("failed"));
   const failed = renderFailed(new Error(`<img src=x onerror=alert(1)>`));
   check("RULE 4: the error text is escaped", !failed.includes("<img") && failed.includes("&lt;img"), failed);
+}
+
+// ---------------------------------------------------------------------------
+// RULE 5: the page says what the start waits for, for as long as it does.
+// ---------------------------------------------------------------------------
+{
+  const says = (start) => { try { return startNote(start); } catch (error) { return error; } };
+  const helper = says({ state: "pending", reason: "waits", detail: "The helper <ends>" });
+  const plain = says({ state: "pending", reason: "in_progress", detail: "in English" });
+  check("RULE 5: a start that waits is still starting", isStillStarting(helper) && isStillStarting(plain));
+  // Longer than the wait for a slow start: Rust ends this one itself.
+  const run = makeBoot((_, clock) => (clock < 1_000 || (clock > 100_000 && clock < 105_000) ? plain : clock <= 100_000 ? helper : "ok"));
+  await run.boot();
+  const waits = run.root.pages.filter((page) => page.includes("The helper &lt;ends&gt;"));
+  check("RULE 5: the reason is shown once, escaped", waits.length === 1 && run.root.pages[1] === waits[0], run.root.pages.join("\n"));
+  check("RULE 5: before and after it the plain page", !run.root.pages.join("").includes("in English") && run.root.pages[0] === renderStarting() && run.root.pages[2] === renderStarting(), run.root.pages.join("\n"));
+  check("RULE 5: no failed page", JSON.stringify(run.log) === JSON.stringify(["starting", "starting", "starting", "first"]), JSON.stringify(run.log));
 }
 
 if (failures > 0) {

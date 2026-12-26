@@ -11,6 +11,7 @@ Unicode true
 ## The install is per user, with no admin prompt: the app goes to
 ## %LOCALAPPDATA%\Programs\CashPilot Desktop and its Apps & Features entry to HKCU,
 ## the same folder and entry as 2.x, so the 4.0 setup installs over a 2.x install.
+## It asks the new application first if it may (StopUnlessMayReplace).
 ## The app keeps its data in %APPDATA%\CashPilot Desktop whichever copy runs, so a
 ## user of the portable exe keeps everything after installing.
 ##
@@ -31,6 +32,11 @@ Unicode true
 !define UNINST_KEY_NAME "CashPilotDesktop"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINST_KEY_NAME}"
 !define HELPER_TASK "CashPilot\Helper"
+## The exit code when the earlier version stays. winget shows a page for it (manifests/winget).
+!define EXIT_EARLIER_VERSION_STAYS 66
+## The application's exit code when the data are in use (uninstall.rs), and the uninstaller's own.
+!define CLEANUP_IN_USE 4
+!define EXIT_STILL_OPEN 67
 !define INFO_COPYRIGHT "GeiserX, GPL-3.0-or-later"
 ## The Tauri identifier in rust/apps/desktop/tauri.conf.json. WebView2 keeps the Rust
 ## app's browser data in %LOCALAPPDATA%\<identifier>, shared by the installed and
@@ -143,6 +149,53 @@ Var DeleteDataBox
     ${EnableX64FSRedirection}
 !macroend
 
+# Puts the text that the application wrote for the user into $1. "" when there is none.
+!macro ReadAnswer
+    StrCpy $1 ""
+    ClearErrors
+    FileOpen $2 "$PLUGINSDIR\answer.txt" r
+    ${IfNot} ${Errors}
+        FileReadUTF16LE $2 $1
+        FileClose $2
+    ${EndIf}
+!macroend
+
+# An earlier version keeps this PC when it does something that this one cannot do yet. The
+# application itself knows that, so it is asked from the setup's own temporary folder, before a
+# copy is stopped and before anything is written. No answer counts as "no": a crash, a start
+# that fails, a minute without an end. It is asked each time, because this setup cannot see an
+# earlier version that was never installed: somebody can open its program from any folder.
+!macro StopUnlessMayReplace
+    InitPluginsDir
+    File "/oname=$PLUGINSDIR\check.exe" "${ARG_BINARY}"
+    nsExec::Exec /TIMEOUT=60000 '"$PLUGINSDIR\check.exe" --check --upgrade --answer "$PLUGINSDIR\answer.txt"'
+    Pop $0
+    ${If} $0 != 0
+        StrCpy $1 ""
+        ${If} $0 == 3
+            !insertmacro ReadAnswer
+        ${EndIf}
+        ${If} $1 == ""
+            StrCpy $1 "This setup could not find out if this version can do everything that your earlier version does here (result: $0). Nothing was changed. Start the setup again."
+        ${EndIf}
+        DetailPrint "$1"
+        SetErrorLevel ${EXIT_EARLIER_VERSION_STAYS}
+        ${IfNot} ${Silent}
+            MessageBox MB_ICONSTOP|MB_OK "$1"
+        ${EndIf}
+        Abort
+    ${EndIf}
+    # What this version does not have yet, for the user who changes to it.
+    !insertmacro ReadAnswer
+    ${If} $1 != ""
+        DetailPrint "$1"
+        ${If} ${Cmd} `MessageBox MB_ICONINFORMATION|MB_OKCANCEL "$1" /SD IDOK IDCANCEL`
+            SetErrorLevel 1
+            Abort
+        ${EndIf}
+    ${EndIf}
+!macroend
+
 Function .onInit
     # Each setup accepts only the processor it is built for. Windows on Arm would run the
     # x64 application too, but slowly, and it has a setup of its own.
@@ -158,6 +211,8 @@ FunctionEnd
 
 Section
     SetShellVarContext current
+
+    !insertmacro StopUnlessMayReplace
 
     DetailPrint "$(CLOSING)"
     !insertmacro StopInstalledCopies
@@ -285,13 +340,28 @@ Section "uninstall"
         StrCpy $1 "$1 --remove-earners --remove-all-desktop-containers"
     ${EndIf}
     ${If} $DeleteData == 1
-        StrCpy $1 "$1 --delete-data"
+        InitPluginsDir
+        StrCpy $1 '$1 --delete-data --answer "$PLUGINSDIR\answer.txt"'
     ${EndIf}
     ${If} ${FileExists} "$INSTDIR\${PRODUCT_EXECUTABLE}"
         nsExec::ExecToLog $1
         Pop $0
     ${Else}
         StrCpy $0 "missing"
+    ${EndIf}
+    # CashPilot is open from another folder, and it works on the data that were to go. They are
+    # still there, so the application stays too: the user closes it and uninstalls again.
+    ${If} $0 == ${CLEANUP_IN_USE}
+        !insertmacro ReadAnswer
+        ${If} $1 == ""
+            StrCpy $1 "CashPilotClub is still open, so its data were kept. Close it, also its icon beside the clock, and then uninstall again."
+        ${EndIf}
+        DetailPrint "$1"
+        SetErrorLevel ${EXIT_STILL_OPEN}
+        ${IfNot} ${Silent}
+            MessageBox MB_ICONEXCLAMATION|MB_OK "$1"
+        ${EndIf}
+        Abort
     ${EndIf}
     ${If} $0 != 0
         DetailPrint "$(CLEANUPFAILED)"

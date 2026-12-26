@@ -3,13 +3,18 @@
 //! with a sleep what the other process has done.
 
 use cashpilot_desktop_runtime::crypto::NativeRegistryEntry;
+use cashpilot_desktop_runtime::helper::{HelperManager, HelperStatus};
+use cashpilot_desktop_runtime::keychain::{KeychainBackend, KeychainError, Secret};
 use cashpilot_desktop_runtime::native_registry::{self, RegistryError};
 use cashpilot_desktop_runtime::process_probe::PidLiveness;
 use cashpilot_desktop_runtime::service_lock::{LockError, ServiceLock, ServiceLocks};
+use cashpilot_desktop_runtime::turn::{HELPER_LOCK_FILE, HelperLock, WorkTurn};
 use cashpilot_desktop_runtime::uninstall::{
-    FirewallRemoval, LiveUninstallHooks, NativeRemovalSummary, ProcessProbe, UninstallHooks,
-    remove_native_earners_with_hooks,
+    EXIT_IN_USE, FirewallRemoval, LiveUninstallHooks, NativeRemovalSummary, ProcessProbe,
+    UninstallHooks, UninstallOptions, UninstallReport, remove_native_earners_with_hooks,
+    run_uninstall,
 };
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
@@ -90,6 +95,7 @@ fn peer() {
     let mut held: BTreeMap<String, ServiceLock> = BTreeMap::new();
     let mut other = None;
     let mut child = None;
+    let (mut window, mut helper) = (None, None);
     let say = |result: Result<(), LockError>| match result {
         Ok(()) => "ok",
         Err(LockError::Busy { .. }) => "busy",
@@ -164,6 +170,28 @@ fn peer() {
             // The entry of a service this process holds.
             ["add-held", slug] => {
                 add_entry(&held[slug]);
+                "ok"
+            }
+            // CashPilot is open here, or its helper runs.
+            ["open"] => {
+                match WorkTurn::for_window(Path::new(&app_dir), Duration::ZERO, &|| false) {
+                    Ok(turn) => {
+                        window = Some(turn);
+                        "ok"
+                    }
+                    Err(_) => "busy",
+                }
+            }
+            ["close"] => {
+                drop(window.take());
+                "ok"
+            }
+            ["help"] => {
+                helper = HelperLock::try_take(Path::new(&app_dir)).unwrap();
+                if helper.is_some() { "ok" } else { "busy" }
+            }
+            ["stop-help"] => {
+                drop(helper.take());
                 "ok"
             }
             // The real cleanup of native earners, with the output it has in the app.
@@ -798,6 +826,8 @@ struct Hooks {
     said: Arc<Mutex<Vec<String>>>,
     /// The app starts `demo` again, with a new process id, each time cleanup looks.
     restarts_in: Option<PathBuf>,
+    /// Somebody opens CashPilot while the folder goes.
+    opens: Option<Mutex<Peer>>,
     /// Must still exist when cleanup looks at a process: stop first, then delete.
     folder: Option<PathBuf>,
 }
@@ -835,6 +865,20 @@ impl UninstallHooks for Hooks {
     }
     fn service_lock_wait(&self) -> Duration {
         self.wait
+    }
+    fn installation_lock_wait(&self) -> Duration {
+        self.wait
+    }
+    fn remove_dir_all(&self, dir: &Path) -> Result<(), String> {
+        // In the middle of the erase. Once the folder has another name, whoever opens CashPilot
+        // gets a new one, and that is not touched.
+        if let Some(opens) = &self.opens
+            && self.said.lock().unwrap().is_empty()
+        {
+            let answer = opens.lock().unwrap().ask("open");
+            self.said.lock().unwrap().push(answer);
+        }
+        fs::remove_dir_all(dir).map_err(|e| e.to_string())
     }
     fn user_home(&self) -> Option<PathBuf> {
         None
@@ -1188,4 +1232,164 @@ fn uninstall_says_what_it_waits_for_while_it_waits() {
     assert!(dir.path().join("native/demo").exists());
     drop(held);
     assert_eq!(cleanup.answer(), "ok");
+}
+
+/// The background helper of the account.
+#[derive(Default)]
+struct Registered {
+    installed: Cell<bool>,
+    running: Cell<bool>,
+    /// Nobody can say what it does.
+    unknown: bool,
+    calls: RefCell<Vec<&'static str>>,
+}
+
+impl Registered {
+    fn new(running: bool) -> Self {
+        Self {
+            installed: Cell::new(true),
+            running: Cell::new(running),
+            ..Self::default()
+        }
+    }
+}
+
+impl HelperManager for Registered {
+    fn status(&self) -> Result<HelperStatus, String> {
+        if self.unknown {
+            return Err("no answer".to_owned());
+        }
+        Ok(HelperStatus {
+            installed: self.installed.get(),
+            running: self.running.get(),
+            label: "the registered one".to_owned(),
+        })
+    }
+    fn stop(&self) -> Result<(), String> {
+        self.calls.borrow_mut().push("stop");
+        self.running.set(false);
+        Ok(())
+    }
+    fn uninstall(&self) -> Result<(), String> {
+        self.calls.borrow_mut().push("remove");
+        self.installed.set(false);
+        Ok(())
+    }
+    fn install(&self, _: &str, _: &[String]) -> Result<(), String> {
+        unreachable!("a cleanup installs nothing")
+    }
+}
+
+/// `--delete-data` alone keeps the keychain entries, so it never asks.
+struct NoKeychain;
+
+impl KeychainBackend for NoKeychain {
+    fn is_always_present(&self) -> bool {
+        unreachable!()
+    }
+    fn get(&self, _: &str, _: &str) -> Result<Secret, KeychainError> {
+        unreachable!()
+    }
+    fn set(&self, _: &str, _: &str, _: &Secret) -> Result<(), KeychainError> {
+        unreachable!()
+    }
+    fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
+        unreachable!()
+    }
+}
+
+/// A data folder with something of everything in it, and its path.
+fn data_folder(parent: &Path) -> PathBuf {
+    let app = parent.canonicalize().unwrap().join("CashPilot");
+    fs::create_dir_all(app.join("data")).unwrap();
+    fs::write(app.join("config.json"), "{}").unwrap();
+    fs::write(app.join("data").join("cashpilot-desktop.db"), "readings").unwrap();
+    app
+}
+
+fn delete_data(app: &Path, hooks: &Hooks) -> UninstallReport {
+    delete_data_and(app, hooks, &Registered::default())
+}
+
+fn delete_data_and(app: &Path, hooks: &Hooks, helper: &Registered) -> UninstallReport {
+    let opts = UninstallOptions {
+        delete_data: true,
+        ..UninstallOptions::default()
+    };
+    run_uninstall(app, &opts, helper, &NoKeychain, hooks)
+}
+
+/// The data stay while another process has the folder: a window, a helper that nobody
+/// registered, and a lock that nobody can check. Without them they go.
+#[test]
+fn the_data_of_an_open_cashpilot_are_not_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = data_folder(dir.path());
+    let mut other = Peer::start(&app);
+    let refused = |what: &str| {
+        let report = delete_data(&app, &Hooks::default());
+        assert_eq!(report.exit_code, EXIT_IN_USE, "{what}: {report:?}");
+        assert!(report.failures[0].contains("Close it"), "{report:?}");
+        assert_eq!(fs::read(app.join("config.json")).unwrap(), b"{}", "{what}");
+        let readings = fs::read(app.join("data").join("cashpilot-desktop.db"));
+        assert_eq!(readings.unwrap(), b"readings", "{what}");
+        assert!(!app.join(".cashpilot-erasing").exists(), "{what}");
+    };
+    assert_eq!(other.ask("open"), "ok");
+    refused("a window");
+    assert_eq!(other.ask("close"), "ok");
+    assert_eq!(other.ask("help"), "ok");
+    refused("a helper");
+    assert_eq!(other.ask("stop-help"), "ok");
+
+    let lock = app.join(HELPER_LOCK_FILE);
+    fs::remove_file(&lock).unwrap();
+    fs::create_dir(&lock).unwrap();
+    refused("a lock that cannot be opened");
+    fs::remove_dir(&lock).unwrap();
+
+    let report = delete_data(&app, &Hooks::default());
+    assert_eq!(report.exit_code, 0, "{report:?}");
+    assert!(!app.exists());
+}
+
+/// A helper that somebody started by hand has the folder. The registered one is touched only while
+/// it runs, because only then it can be the one that has the lock.
+#[test]
+fn a_helper_started_by_hand_is_seen_before_the_registered_one_is_stopped() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = data_folder(dir.path());
+    let mut other = Peer::start(&app);
+    assert_eq!(other.ask("help"), "ok");
+    let unknown = Registered {
+        unknown: true,
+        ..Registered::new(true)
+    };
+    for (helper, touched) in [
+        (Registered::new(false), &[][..]),
+        (unknown, &[]),
+        (Registered::new(true), &["stop", "remove"]),
+    ] {
+        let report = delete_data_and(&app, &Hooks::default(), &helper);
+        assert_eq!(report.exit_code, EXIT_IN_USE, "{report:?}");
+        assert_eq!(*helper.calls.borrow(), touched, "{report:?}");
+        let said = report.lines.iter().any(|l| l.starts_with("Removed"));
+        assert_eq!(said, !touched.is_empty(), "{report:?}");
+        assert_eq!(fs::read(app.join("config.json")).unwrap(), b"{}");
+    }
+}
+
+/// The locks stay until the folder is gone, so nobody opens CashPilot on half of its data.
+#[test]
+fn nobody_opens_cashpilot_while_its_data_go() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = data_folder(dir.path());
+    let hooks = Hooks {
+        opens: Some(Mutex::new(Peer::start(&app))),
+        ..Hooks::default()
+    };
+    let report = delete_data(&app, &hooks);
+    assert_eq!(report.exit_code, 0, "{report:?}");
+    assert_eq!(*hooks.said.lock().unwrap(), ["busy"]);
+    assert!(!app.exists());
 }

@@ -3,6 +3,10 @@
 //! own "needs a signed-in session" outcome. It is never reported as an unreadable key
 //! and never leads to a new key. Every other key error keeps its existing outcome.
 
+#[path = "support/no_vm.rs"]
+mod no_vm;
+use no_vm::NoVm;
+
 use cashpilot_desktop_runtime::crypto::MasterKey;
 use cashpilot_desktop_runtime::keychain::{
     FALLBACK_MASTER_KEY, KeyOrigin, KeychainBackend, KeychainError, NEEDS_SIGNED_IN_SESSION,
@@ -112,7 +116,8 @@ fn with_ctx<T>(
         &NoReg,
         kc,
         &FixedClock,
-    ))
+    )
+    .with_vm_host(&NoVm))
 }
 
 fn takeover_outcome(app_dir: &Path, kc: &dyn KeychainBackend) -> (TakeoverState, String, String) {

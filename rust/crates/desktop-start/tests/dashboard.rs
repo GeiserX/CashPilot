@@ -59,7 +59,9 @@ fn started(docker: &FakeDocker, dir: &Path) -> Started {
     let app = with_parts(parts);
     let mut opts = options(dir, false);
     opts.discontinued.insert("ended".to_owned());
-    app.desktop.start(opts, &Handle::current()).unwrap();
+    app.desktop
+        .start(opts, &Handle::current(), &a_turn())
+        .unwrap();
     app
 }
 

@@ -1,5 +1,9 @@
 //! C1B-SPEC.md transition tests T1–T15 for `takeover::run(ctx)`.
 
+#[path = "support/no_vm.rs"]
+mod no_vm;
+use no_vm::NoVm;
+
 use cashpilot_desktop_runtime::{
     crypto::{EncryptedColumn, MasterKey, encrypt_column_value},
     helper::{HelperRecord, write_helper_record},
@@ -662,7 +666,8 @@ fn t01_fresh_3x_install_writes_done_unchanged_without_registration_or_stop() {
         &reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
 
     let out = takeover::run(&ctx).unwrap();
     assert_eq!(out.state, TakeoverState::Done);
@@ -707,6 +712,7 @@ fn t02_2x_install_with_complete_backup_migrates_once_and_rewrites_without_stop()
         &kc,
         &clock,
     )
+    .with_vm_host(&NoVm)
     .with_legacy_hostname("macmini-go");
 
     let out = takeover::run(&ctx).unwrap();
@@ -774,6 +780,7 @@ fn t03_lock_held_by_another_thread_runs_exactly_one_migration() {
             kc_t.as_ref(),
             clock_t.as_ref(),
         )
+        .with_vm_host(&NoVm)
         .with_timeouts(
             Duration::from_secs(60),
             Duration::from_millis(50),
@@ -807,6 +814,7 @@ fn t03_lock_held_by_another_thread_runs_exactly_one_migration() {
         kc.as_ref(),
         &holder_clock,
     )
+    .with_vm_host(&NoVm)
     .with_timeouts(
         Duration::from_secs(60),
         Duration::from_millis(50),
@@ -860,7 +868,8 @@ fn t04_1x_install_refused_desktop_1x_and_app_dir_unchanged() {
         &reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
 
     let out = takeover::run(&ctx).unwrap();
     assert_eq!(out.state, TakeoverState::Refused);
@@ -909,7 +918,8 @@ fn t06_ciphertext_present_key_unreadable_refused_without_minting_or_stopping() {
             &reg,
             &kc,
             &clock,
-        );
+        )
+        .with_vm_host(&NoVm);
 
         let out = takeover::run(&ctx).unwrap();
         assert_eq!(out.state, TakeoverState::Refused);
@@ -954,7 +964,8 @@ fn t06_ciphertext_present_key_unreadable_refused_without_minting_or_stopping() {
             &reg,
             &kc,
             &clock,
-        );
+        )
+        .with_vm_host(&NoVm);
 
         let out = takeover::run(&ctx).unwrap();
         assert_eq!(out.state, TakeoverState::Refused);
@@ -1026,6 +1037,7 @@ fn t07_only_the_noted_old_helper_is_stopped() {
         &kc,
         &clock,
     )
+    .with_vm_host(&NoVm)
     .with_timeouts(
         Duration::from_secs(5),
         Duration::from_millis(50),
@@ -1078,7 +1090,8 @@ fn t10_done_three_more_starts_zero_stops_writes_migrations() {
         &reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
     let first = takeover::run(&ctx).unwrap();
     assert_eq!(first.state, TakeoverState::Done);
     assert_eq!(reg.write_count(), 1);
@@ -1103,7 +1116,8 @@ fn t10_done_three_more_starts_zero_stops_writes_migrations() {
             &reg,
             &kc,
             &clock,
-        );
+        )
+        .with_vm_host(&NoVm);
         let out = takeover::run(&next_ctx).unwrap();
         assert_eq!(out.state, TakeoverState::Done);
         assert!(!out.migrated, "start #{i} must not migrate");
@@ -1163,7 +1177,8 @@ fn t12_data_dir_from_env_rewritten_registration_carries_data_dir_flag() {
         &reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
 
     let out = takeover::run(&ctx).unwrap();
     assert_eq!(out.state, TakeoverState::Done);
@@ -1268,6 +1283,7 @@ fn t14_window_and_daemon_start_together_one_takeover_neither_stops_other() {
             kc_w.as_ref(),
             clock_w.as_ref(),
         )
+        .with_vm_host(&NoVm)
         .with_timeouts(
             Duration::from_secs(60),
             Duration::from_millis(50),
@@ -1296,6 +1312,7 @@ fn t14_window_and_daemon_start_together_one_takeover_neither_stops_other() {
             kc_d.as_ref(),
             clock_d.as_ref(),
         )
+        .with_vm_host(&NoVm)
         .with_timeouts(
             Duration::from_secs(60),
             Duration::from_millis(50),
@@ -1362,6 +1379,7 @@ fn t15_surviving_or_unreadable_same_path_process_refuses_old_helper_alive() {
             &kc,
             &clock,
         )
+        .with_vm_host(&NoVm)
         .with_timeouts(
             Duration::from_secs(5),
             Duration::from_millis(20),
@@ -1419,6 +1437,7 @@ fn t15_surviving_or_unreadable_same_path_process_refuses_old_helper_alive() {
             &kc,
             &clock,
         )
+        .with_vm_host(&NoVm)
         .with_timeouts(
             Duration::from_secs(5),
             Duration::from_millis(20),
@@ -1484,7 +1503,8 @@ fn f01_linux_deleted_exe_helper_is_stopped() {
             &reg,
             &kc,
             &clock,
-        );
+        )
+        .with_vm_host(&NoVm);
         let out = takeover::run(&ctx).unwrap();
         assert_eq!(out.state, TakeoverState::Done);
         assert_eq!(
@@ -1571,7 +1591,8 @@ fn f03_younger_unrecorded_3x_process_is_never_signalled() {
         &reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
     // Nothing says yet of which version they are.
     let out = takeover::run(&ctx).unwrap();
     assert_eq!(out.state, TakeoverState::Refused);
@@ -1621,7 +1642,8 @@ fn f04_corrupt_3x_processes_json_and_unreadable_own_start_time_refuse_old_helper
             &reg,
             &kc,
             &clock,
-        );
+        )
+        .with_vm_host(&NoVm);
         let out = takeover::run(&ctx).unwrap();
         assert_eq!(out.state, TakeoverState::Refused);
         assert_eq!(out.reason, "old_helper_alive");
@@ -1654,7 +1676,8 @@ fn f04_corrupt_3x_processes_json_and_unreadable_own_start_time_refuse_old_helper
             &reg,
             &kc,
             &clock,
-        );
+        )
+        .with_vm_host(&NoVm);
         let out = takeover::run(&ctx).unwrap();
         assert_eq!(out.state, TakeoverState::Refused);
         assert_eq!(out.reason, "old_helper_alive");
@@ -1719,6 +1742,8 @@ fn f06_waiter_ignores_a_refusal_written_before_it_waited() {
         client_id: None,
         daemon_waits: false,
         undecryptable_rows: 0,
+        ours: false,
+        news: false,
     };
     fs::write(
         tmp.path().join(TAKEOVER_STATE_REL),
@@ -1766,6 +1791,7 @@ fn f06_waiter_ignores_a_refusal_written_before_it_waited() {
             kc_t.as_ref(),
             clock_t.as_ref(),
         )
+        .with_vm_host(&NoVm)
         .with_timeouts(
             Duration::from_secs(60),
             Duration::from_millis(50),
@@ -1792,6 +1818,8 @@ fn f06_waiter_ignores_a_refusal_written_before_it_waited() {
         client_id: None,
         daemon_waits: false,
         undecryptable_rows: 0,
+        ours: false,
+        news: false,
     };
     publish_record_atomically(&app_dir.join(TAKEOVER_STATE_REL), &fresh_done);
     let _ = lock_file.unlock();
@@ -1844,7 +1872,8 @@ fn f07_registrar_io_error_refuses_instead_of_returning_none() {
         &reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
     let out = takeover::run(&ctx).unwrap();
     assert_eq!(out.state, TakeoverState::Refused);
     assert_eq!(out.reason, "registration_failed");
@@ -1883,7 +1912,8 @@ fn f08_windows_access_denied_candidate_basename_refuses_old_helper_alive() {
         &reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
     let out = takeover::run(&ctx).unwrap();
     assert_eq!(out.state, TakeoverState::Refused);
     assert_eq!(out.reason, "old_helper_alive");
@@ -1951,6 +1981,7 @@ fn f13_real_free_disk_space_preflight_refuses_low_space_and_query_error() {
         &kc,
         &clock,
     )
+    .with_vm_host(&NoVm)
     .with_free_disk_bytes(Ok(1024));
     let out_low = takeover::run(&ctx_low).unwrap();
     assert_eq!(out_low.state, TakeoverState::Refused);
@@ -1972,6 +2003,7 @@ fn f13_real_free_disk_space_preflight_refuses_low_space_and_query_error() {
         &kc,
         &clock,
     )
+    .with_vm_host(&NoVm)
     .with_free_disk_bytes(Err("statvfs EIO".to_owned()));
     let out_err = takeover::run(&ctx_err).unwrap();
     assert_eq!(out_err.state, TakeoverState::Refused);
@@ -2019,7 +2051,8 @@ fn f15_low_items_unescape_and_second_copy_does_not_repoint_registration() {
         &reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
     assert_eq!(takeover::run(&ctx1).unwrap().state, TakeoverState::Done);
     assert_eq!(reg.write_count(), 1);
 
@@ -2038,7 +2071,8 @@ fn f15_low_items_unescape_and_second_copy_does_not_repoint_registration() {
         &reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
     let out2 = takeover::run(&ctx2).unwrap();
     assert_eq!(out2.state, TakeoverState::Done);
     assert_eq!(out2.registration, RegistrationStatus::Unchanged);
@@ -2139,6 +2173,7 @@ fn n1_relaunched_2x_helper_at_different_path_refuses_old_helper_alive() {
         &kc,
         &clock,
     )
+    .with_vm_host(&NoVm)
     .with_timeouts(
         Duration::from_secs(5),
         Duration::from_millis(20),
@@ -2203,7 +2238,8 @@ fn n1_first_scan_stops_younger_2x_helper_at_different_path() {
         &reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
     let out = takeover::run(&ctx).unwrap();
     assert_eq!(
         out.state,
@@ -2246,7 +2282,8 @@ fn n2_corrupt_3x_processes_never_overwrites_done_or_takeover_json_outside_lock()
             &reg,
             &kc,
             &clock,
-        );
+        )
+        .with_vm_host(&NoVm);
         assert_eq!(takeover::run(&ctx1).unwrap().state, TakeoverState::Done);
         let done_bytes = fs::read(tmp.path().join(TAKEOVER_STATE_REL)).unwrap();
 
@@ -2302,7 +2339,8 @@ fn n2_corrupt_3x_processes_never_overwrites_done_or_takeover_json_outside_lock()
             &reg,
             &kc,
             &clock,
-        );
+        )
+        .with_vm_host(&NoVm);
         let out = takeover::run(&ctx).unwrap();
         assert_eq!(out.state, TakeoverState::Refused);
         assert_eq!(out.reason, "old_helper_alive");
@@ -2412,7 +2450,8 @@ fn go_240_fixture_takeover_preflight_migrate_reopen_and_restore() {
         &reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
 
     let schema_ro = |db: &Path| {
         let conn = rusqlite::Connection::open_with_flags(
@@ -2601,7 +2640,8 @@ fn x13_window_vs_daemon_role_preservation_and_refusal() {
             &reg,
             &kc,
             &clock,
-        );
+        )
+        .with_vm_host(&NoVm);
         let out = takeover::run(&ctx).unwrap();
         assert_eq!(out.state, TakeoverState::Refused);
         assert_eq!(out.reason, "old_helper_alive");
@@ -2662,7 +2702,8 @@ fn x13_window_vs_daemon_role_preservation_and_refusal() {
             &reg,
             &kc,
             &clock,
-        );
+        )
+        .with_vm_host(&NoVm);
         let out = takeover::run(&ctx).unwrap();
         assert_eq!(out.state, TakeoverState::Refused);
         assert_eq!(out.reason, "old_helper_alive");
@@ -2712,7 +2753,8 @@ fn x13_window_vs_daemon_role_preservation_and_refusal() {
             &reg,
             &kc,
             &clock,
-        );
+        )
+        .with_vm_host(&NoVm);
         let out = takeover::run(&ctx).unwrap();
         assert_eq!(out.state, TakeoverState::Done);
         assert!(
@@ -2751,7 +2793,8 @@ fn x13_window_vs_daemon_role_preservation_and_refusal() {
             &reg,
             &kc,
             &clock,
-        );
+        )
+        .with_vm_host(&NoVm);
         let out = takeover::run(&ctx).unwrap();
         assert_eq!(out.state, TakeoverState::Refused);
         assert_eq!(out.reason, "old_helper_alive");
@@ -3091,6 +3134,7 @@ fn r7_legacy_retry_after_locked_phase_key_failure_completes() {
             &kc,
             &clock,
         )
+        .with_vm_host(&NoVm)
     };
 
     let first = takeover::run(&make_ctx()).expect("first run returns refusal outcome");
@@ -3276,6 +3320,7 @@ fn run_supervised(mode: SupervisorFence) -> (takeover::TakeoverOutcome, Vec<Stri
         &kc,
         &clock,
     )
+    .with_vm_host(&NoVm)
     .with_timeouts(
         Duration::from_secs(5),
         Duration::from_millis(20),
@@ -3387,7 +3432,8 @@ fn r8_failed_fence_refuses_before_any_stop() {
         &reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
     let out = takeover::run(&ctx).unwrap();
     assert_eq!(out.state, TakeoverState::Refused);
     assert_eq!(out.reason, "registration_failed");
@@ -3507,6 +3553,7 @@ fn r8_retry_after_a_fenced_refusal_still_targets_the_old_helper() {
         &kc,
         &clock,
     )
+    .with_vm_host(&NoVm)
     .with_timeouts(
         Duration::from_secs(5),
         Duration::from_millis(20),
@@ -3550,6 +3597,7 @@ fn r8_retry_after_a_fenced_refusal_still_targets_the_old_helper() {
         &kc,
         &clock,
     )
+    .with_vm_host(&NoVm)
     .with_timeouts(
         Duration::from_secs(5),
         Duration::from_millis(20),
@@ -3577,6 +3625,7 @@ fn r8_retry_after_a_fenced_refusal_still_targets_the_old_helper() {
         &kc,
         &clock,
     )
+    .with_vm_host(&NoVm)
     .with_timeouts(
         Duration::from_secs(5),
         Duration::from_millis(20),
@@ -3615,6 +3664,7 @@ fn r8_done_fast_path_with_no_registration_waits_for_a_held_takeover_lock() {
             &kc,
             &clock,
         )
+        .with_vm_host(&NoVm)
         .with_timeouts(
             Duration::from_millis(50),
             Duration::from_millis(50),
@@ -3709,21 +3759,24 @@ fn r9_done_folder_never_rebinds_a_registration_serving_another_folder() {
     let clock = FakeClock::instant();
     let exe = "/Applications/CashPilotClub.app/Contents/MacOS/CashPilotClub";
     let run = |pid: u32| {
-        takeover::run(&TakeoverContext::new(
-            CallerRole::Daemon,
-            TargetOs::MacOs,
-            tmp.path(),
-            Some(tmp.path()),
-            &env,
-            pid,
-            Some(1),
-            exe,
-            1000 + i64::from(pid),
-            &procs,
-            &reg,
-            &kc,
-            &clock,
-        ))
+        takeover::run(
+            &TakeoverContext::new(
+                CallerRole::Daemon,
+                TargetOs::MacOs,
+                tmp.path(),
+                Some(tmp.path()),
+                &env,
+                pid,
+                Some(1),
+                exe,
+                1000 + i64::from(pid),
+                &procs,
+                &reg,
+                &kc,
+                &clock,
+            )
+            .with_vm_host(&NoVm),
+        )
         .unwrap()
     };
     assert_eq!(run(100).state, TakeoverState::Done);
@@ -3770,7 +3823,8 @@ fn r9_takeover_never_rebinds_a_registration_serving_another_folder() {
         &reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
     let out = takeover::run(&ctx).unwrap();
     assert_eq!(out.state, TakeoverState::Done, "{out:?}");
     assert_eq!(reg.write_count(), 0);
@@ -3832,7 +3886,8 @@ fn r9_takeover_from_another_binary_never_rebinds_a_registration_serving_another_
             &reg,
             &kc,
             &clock,
-        );
+        )
+        .with_vm_host(&NoVm);
         let out = takeover::run(&ctx).unwrap();
         assert_eq!(out.state, TakeoverState::Done, "{os:?}: {out:?}");
         (
@@ -3904,7 +3959,8 @@ fn r9_takeover_fences_a_loaded_job_without_any_registration_file() {
         &reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
     let out = takeover::run(&ctx).unwrap();
     assert_eq!(out.state, TakeoverState::Done, "{out:?}");
     assert_eq!(reg.unregistered_fences.load(Ordering::SeqCst), 1);
@@ -3973,7 +4029,8 @@ fn r9_open_legacy_window_refuses_before_the_fence() {
         &reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
     let out = takeover::run(&ctx).unwrap();
     assert_eq!(out.state, TakeoverState::Refused);
     assert_eq!(out.reason, "old_helper_alive");
@@ -4034,7 +4091,8 @@ fn r9_window_never_acts_on_a_poll_after_its_lock_deadline() {
                 &reg,
                 &kc,
                 &clock,
-            );
+            )
+            .with_vm_host(&NoVm);
             assert_eq!(takeover::run(&ctx).unwrap().state, TakeoverState::Done);
         }
         let held = OpenOptions::new()
@@ -4063,6 +4121,7 @@ fn r9_window_never_acts_on_a_poll_after_its_lock_deadline() {
             &kc,
             &clock,
         )
+        .with_vm_host(&NoVm)
         .with_timeouts(
             Duration::from_millis(50),
             Duration::from_millis(50),
@@ -4106,6 +4165,7 @@ fn r10b_incompatible_db_swapped_after_recorded_launch_is_still_refused() {
                 &kc,
                 &clock,
             )
+            .with_vm_host(&NoVm)
         };
         let fresh = takeover::run(&make_ctx(1)).unwrap();
         assert_eq!(fresh.state, TakeoverState::Done);
@@ -4162,6 +4222,7 @@ fn r10b_incompatible_db_swapped_after_recorded_launch_is_still_refused() {
                 &kc,
                 &clock,
             )
+            .with_vm_host(&NoVm)
         };
         assert_eq!(
             takeover::run(&make_ctx(1)).unwrap().state,
@@ -4345,7 +4406,8 @@ fn r10_takeover_leaves_sibling_folder_helper_running_on_same_exe() {
         &reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
     let out = takeover::run(&ctx).unwrap();
     assert_eq!(out.state, TakeoverState::Done, "{out:?}");
     assert!(
@@ -4453,7 +4515,8 @@ fn r10b_takeover_for_explicit_folder_leaves_default_folder_helper_and_registrati
             &reg,
             &kc,
             &clock,
-        );
+        )
+        .with_vm_host(&NoVm);
         let out = takeover::run(&ctx).unwrap();
         if expect_refused {
             assert_eq!(out.state, TakeoverState::Refused, "{label}: {out:?}");
@@ -4552,7 +4615,8 @@ fn r10c_j1_unreadable_argv_refuses_even_on_explicit_folder() {
             &reg,
             &kc,
             &clock,
-        );
+        )
+        .with_vm_host(&NoVm);
         let out = takeover::run(&ctx).unwrap();
         assert_eq!(out.state, TakeoverState::Refused, "{label}: {out:?}");
         assert_eq!(out.reason, "old_helper_alive", "{label}: {out:?}");
@@ -4668,7 +4732,8 @@ fn r10c_j1_symlinked_data_dir_to_default_folder_stops_bare_helper_and_rewrites_r
         &reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
     let out = takeover::run(&ctx).unwrap();
     assert_eq!(out.state, TakeoverState::Done, "{out:?}");
     assert_eq!(
@@ -4791,7 +4856,8 @@ fn r10c_j1_2x_helper_via_env_is_stopped_and_unknown_env_refuses() {
             &reg,
             &kc,
             &clock,
-        );
+        )
+        .with_vm_host(&NoVm);
         let out = takeover::run(&ctx).unwrap();
         assert_eq!(out.state, TakeoverState::Done, "2x env helper: {out:?}");
         assert_eq!(
@@ -4836,7 +4902,8 @@ fn r10c_j1_2x_helper_via_env_is_stopped_and_unknown_env_refuses() {
             &reg,
             &kc,
             &clock,
-        );
+        )
+        .with_vm_host(&NoVm);
         let out = takeover::run(&ctx).unwrap();
         assert_eq!(
             out.state,
@@ -4910,6 +4977,7 @@ fn r10c_j2_swapped_db_with_wal_extra_objects_or_empty_journal_is_refused() {
                 &kc,
                 &clock,
             )
+            .with_vm_host(&NoVm)
         };
         let fresh = takeover::run(&make_ctx(1)).unwrap();
         assert_eq!(fresh.state, TakeoverState::Done);
@@ -4962,7 +5030,8 @@ fn r10c_j2_swapped_db_with_wal_extra_objects_or_empty_journal_is_refused() {
                 &reg,
                 &kc,
                 &clock,
-            );
+            )
+            .with_vm_host(&NoVm);
             let out = takeover::run(&ctx).unwrap();
             assert_eq!(
                 out.state,
@@ -5009,7 +5078,8 @@ fn r10c_j2_swapped_db_with_wal_extra_objects_or_empty_journal_is_refused() {
             &reg,
             &kc,
             &clock,
-        );
+        )
+        .with_vm_host(&NoVm);
         let out = takeover::run(&ctx).unwrap();
         assert_eq!(
             out.state,
@@ -5050,7 +5120,8 @@ fn r10c_j2_swapped_db_with_wal_extra_objects_or_empty_journal_is_refused() {
             &reg,
             &kc,
             &clock,
-        );
+        )
+        .with_vm_host(&NoVm);
         let out = takeover::run(&ctx).unwrap();
         assert_eq!(
             out.state,
@@ -5095,7 +5166,8 @@ fn r10c_j2_swapped_db_with_wal_extra_objects_or_empty_journal_is_refused() {
             &reg,
             &kc,
             &clock,
-        );
+        )
+        .with_vm_host(&NoVm);
         let out = takeover::run(&ctx).unwrap();
         assert_eq!(
             out.state,
@@ -5224,7 +5296,8 @@ fn r10d_run(
         reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
     takeover::run(&ctx).unwrap()
 }
 
@@ -5365,7 +5438,8 @@ fn r10d_m2_unreadable_env_needs_proof_before_any_stop() {
             &reg,
             &kc,
             &clock,
-        );
+        )
+        .with_vm_host(&NoVm);
         let out = takeover::run(&ctx).unwrap();
         (out, procs.signals())
     };
@@ -5825,7 +5899,8 @@ fn r11_bare_registration_is_decided_by_the_supervisor_environment() {
             &reg,
             &kc,
             &clock,
-        );
+        )
+        .with_vm_host(&NoVm);
         let out = takeover::run(&ctx).unwrap();
         (out, reg.fences.load(Ordering::SeqCst), reg.write_count())
     };
@@ -6141,6 +6216,7 @@ fn r12_registration_lock_covers_fence_and_rewrite() {
             &kc,
             &clock,
         )
+        .with_vm_host(&NoVm)
     };
 
     // Another process holds the registration: the window refuses before any change to
@@ -6218,6 +6294,7 @@ fn r12_done_path_repair_is_locked_and_unknown_refuses() {
             &kc,
             &clock,
         )
+        .with_vm_host(&NoVm)
     };
     let first = takeover::run(&ctx()).unwrap();
     assert_eq!(first.state, TakeoverState::Done, "{first:?}");
@@ -6453,7 +6530,8 @@ fn r13_done_decision_rechecks_after_waiting_for_the_lock() {
             reg,
             &kc,
             clock,
-        );
+        )
+        .with_vm_host(&NoVm);
         takeover::run(&ctx).unwrap()
     };
     let clock = FakeClock::instant();
@@ -6532,7 +6610,8 @@ fn r13_account_lock_timeout_changes_nothing() {
         &reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
     let state_path = app.join(TAKEOVER_STATE_REL);
     let held = cashpilot_desktop_runtime::helper::try_lock_registration_at(&lock_path)
         .unwrap()
@@ -6623,15 +6702,18 @@ impl MigratedDone {
             reg,
             &kc,
             clock,
-        );
+        )
+        .with_vm_host(&NoVm);
         takeover::run(&ctx).unwrap()
     }
 }
 
-/// A clock whose first sleep publishes a fresh copy of a Done record and then releases a
-/// held `.takeover.lock`: a holder that just finished, as a waiting window sees it.
+/// A clock whose first sleep changes the database, publishes a fresh copy of a Done record
+/// and then releases a held `.takeover.lock`: a holder that just finished, as a waiting
+/// window sees it.
 struct PublishDoneThenReleaseClock {
     inner: FakeClock,
+    db: PathBuf,
     state_path: PathBuf,
     record: TakeoverRecord,
     held: Mutex<Option<fs::File>>,
@@ -6646,6 +6728,7 @@ impl Clock for PublishDoneThenReleaseClock {
     }
     fn sleep(&self, dur: Duration) {
         if let Some(f) = self.held.lock().unwrap().take() {
+            set_user_version(&self.db, 99);
             let mut fresh = self.record.clone();
             fresh.at_ms = Some(self.inner.now_ms());
             publish_record_atomically(&self.state_path, &fresh);
@@ -6668,8 +6751,8 @@ fn r14_window_waiter_decides_a_fresh_done_record_under_the_lock() {
     assert!(first.migrated);
     let record = read_takeover_record(&f.app).unwrap().unwrap();
 
-    // The database changes, and another process holds the lock while this window starts.
-    set_user_version(&f.db(), 99);
+    // Another process holds the lock while this window starts, and the database changes
+    // only then: the look before the lock finds nothing wrong.
     let held = OpenOptions::new()
         .create(true)
         .write(true)
@@ -6679,6 +6762,7 @@ fn r14_window_waiter_decides_a_fresh_done_record_under_the_lock() {
     held.try_lock().unwrap();
     let clock = PublishDoneThenReleaseClock {
         inner: FakeClock::instant(),
+        db: f.db(),
         state_path: f.app.join(TAKEOVER_STATE_REL),
         record,
         held: Mutex::new(Some(held)),
@@ -6787,7 +6871,8 @@ fn r15_try_run_on(
         reg,
         kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
     takeover::run(&ctx)
 }
 
@@ -7049,21 +7134,24 @@ fn r15_empty_folder_never_reaches_the_key_check() {
     let clock = FakeClock::instant();
     let kc = LockedKeychain(AtomicUsize::new(0));
     let run = |pid: u32| {
-        takeover::run(&TakeoverContext::new(
-            CallerRole::Window,
-            TargetOs::MacOs,
-            &app,
-            None,
-            &env,
-            pid,
-            Some(1),
-            R15_OWN_EXE,
-            1000 + i64::from(pid),
-            &procs,
-            &reg,
-            &kc,
-            &clock,
-        ))
+        takeover::run(
+            &TakeoverContext::new(
+                CallerRole::Window,
+                TargetOs::MacOs,
+                &app,
+                None,
+                &env,
+                pid,
+                Some(1),
+                R15_OWN_EXE,
+                1000 + i64::from(pid),
+                &procs,
+                &reg,
+                &kc,
+                &clock,
+            )
+            .with_vm_host(&NoVm),
+        )
         .unwrap()
     };
     let first = run(4300);
@@ -8200,7 +8288,8 @@ fn r19_sibling_registration_still_checks_the_loaded_job() {
             &reg,
             &kc,
             &clock,
-        );
+        )
+        .with_vm_host(&NoVm);
         let out = takeover::run(&ctx).unwrap();
         assert_eq!(reg.write_count(), 0);
         assert_eq!(reg.fences.load(Ordering::SeqCst), 0);

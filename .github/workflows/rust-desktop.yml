@@ -157,7 +157,7 @@ jobs:
 
   windows-task-proof:
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -165,3 +165,6 @@ jobs:
       - name: Prove Scheduled Task rewrite keeps running instance alive
         shell: pwsh
         run: ./packaging/desktop/windows/proof_task_rewrite.ps1
+      - name: Prove that the task starts an ended helper again
+        shell: pwsh
+        run: ./packaging/desktop/windows/proof_task_restart.ps1

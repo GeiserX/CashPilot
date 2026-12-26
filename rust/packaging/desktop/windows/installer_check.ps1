@@ -18,6 +18,14 @@ and the RunOnce value must be gone, and the data must still be there.
 Before round 1, the setup for the other processor must refuse this PC: exit code 65 and
 nothing installed.
 
+After that comes an earlier version, a small program with the version 2.3.0 that runs from the
+install folder, with its entry and its task. The setup must refuse with exit code 66 while its
+data uses something that this version cannot do, or cannot be read, and leave every file, the
+process, the task and the entry as they were. Without that it must replace it.
+
+Then a copy of the app in another folder works on the data, as a portable one does, and an
+uninstall with /DELETEDATA must end with exit code 67 and leave the data, the app and its entry.
+
 Round 2 installs again and uninstalls with /REMOVEEARNERS /DELETEDATA. Then the
 data folder must be gone too.
 
@@ -84,6 +92,37 @@ function Uninstall-App([string[]] $flags) {
     while (((Test-Path $uninstKey) -or (Test-Path $installDir)) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
 }
 
+# The helper of a copy in another folder has the data folder. "_?=" keeps the uninstaller in its own
+# process, so its exit code can be read.
+function Check-StaysWhileOpen {
+    $other = Join-Path $env:TEMP 'cashpilot other copy'
+    New-Item -ItemType Directory -Force -Path $other | Out-Null
+    $copy = Join-Path $other 'CashPilot Desktop.exe'
+    Copy-Item $exe $copy
+    $record = Join-Path $dataDir 'helper-run.json'
+    Remove-Item -Force $record -ErrorAction SilentlyContinue
+    $running = Start-Process -FilePath $copy -ArgumentList '--daemon' -WindowStyle Hidden -PassThru
+    try {
+        $deadline = (Get-Date).AddMinutes(1)
+        while (-not (Test-Path $record) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
+        Check ((Test-Path $record) -and -not $running.HasExited) 'the helper of another copy has the data folder'
+        $config = Join-Path $dataDir 'config.json'
+        $settings = Test-Path $config
+        $p = Start-Process -FilePath $uninstaller -ArgumentList '/S', '/DELETEDATA', "_?=$installDir" -PassThru
+        $ended = $p.WaitForExit(180000)
+        Check $ended 'the uninstaller ends while CashPilot is open'
+        if (-not $ended) { $p.Kill() }
+        Check ($ended -and $p.ExitCode -eq 67) "it exits 67 (got $($p.ExitCode))"
+        Check ((Test-Path $record) -and (Test-Path $config) -eq $settings) 'the data stay'
+        Check ((Test-Path $exe) -and (Test-Path $uninstKey) -and (Test-Path $startMenuLink)) 'the app, its entry and its shortcut stay'
+        Check (-not $running.HasExited) 'the other copy still runs'
+    }
+    finally {
+        if (-not $running.HasExited) { $running.Kill(); $running.WaitForExit() }
+        Remove-Item -Recurse -Force $other
+    }
+}
+
 # An install from before the rename left shortcuts named CashPilot Desktop. Make
 # them first, so the check that they are gone after the install can fail.
 function Seed-OldShortcuts {
@@ -134,6 +173,46 @@ function Check-AppGone {
     Check (-not (Test-RunOnce)) "the RunOnce value $runOnceValue is gone"
 }
 
+# An earlier version, as its setup and its Settings leave it, and running.
+function Seed-EarlierVersion([string] $config) {
+    New-Item -ItemType Directory -Force -Path $installDir, (Join-Path $dataDir 'data') | Out-Null
+    Set-Content -Path (Join-Path $dataDir 'config.json') -Value $config
+    Set-Content -Path $uninstaller -Value 'the earlier uninstaller'
+    # Only Windows PowerShell can write a program file from source.
+    $source = '[assembly: System.Reflection.AssemblyFileVersion("2.3.0.0")] class P { static void Main() { System.Threading.Thread.Sleep(600000); } }'
+    $env:CPD_CHECK_SOURCE = $source
+    $env:CPD_CHECK_EXE = $exe
+    & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command 'Add-Type -TypeDefinition $env:CPD_CHECK_SOURCE -OutputAssembly $env:CPD_CHECK_EXE -OutputType ConsoleApplication'
+    Check ((Get-Item $exe).VersionInfo.FileVersion -eq '2.3.0.0') 'seeded: a program of the version 2.3.0'
+    New-Item -Path $uninstKey -Force | Out-Null
+    Set-ItemProperty -Path $uninstKey -Name 'DisplayVersion' -Value '2.3.0'
+    Set-ItemProperty -Path $uninstKey -Name 'InstallLocation' -Value $installDir
+    $action = New-ScheduledTaskAction -Execute $exe -Argument '--daemon'
+    $trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+    Register-ScheduledTask -TaskPath $taskPath -TaskName $taskName -Action $action -Trigger $trigger -Force | Out-Null
+    Start-Process -FilePath $exe -ArgumentList '--daemon' -WindowStyle Hidden | Out-Null
+    Check ((Get-AppProcess).Count -eq 1) 'seeded: the earlier version runs'
+}
+
+# Everything a refused setup must leave alone, as text.
+function Get-EarlierVersion {
+    Get-ChildItem -Recurse -Force -File $installDir, $dataDir | Sort-Object FullName |
+        ForEach-Object { "$($_.FullName) $((Get-FileHash $_.FullName).Hash)" }
+    Get-AppProcess | ForEach-Object { "process $($_.ProcessId)" }
+    Export-ScheduledTask -TaskPath $taskPath -TaskName $taskName
+    "entry $((Get-ItemProperty $uninstKey).DisplayVersion)"
+    "shortcuts $(Test-Path $startMenuLink) $(Test-Path $desktopLink)"
+}
+
+function Check-Refused([string] $why) {
+    $before = (Get-EarlierVersion) -join "`n"
+    $p = Start-Process -FilePath $Installer -ArgumentList '/S' -Wait -PassThru
+    Check ($p.ExitCode -eq 66) "the setup leaves the earlier version, ${why}: it exits 66 (got $($p.ExitCode))"
+    $after = (Get-EarlierVersion) -join "`n"
+    Check ($after -ceq $before) "its files, process, task and entry are the same, $why"
+    if ($after -cne $before) { Write-Host "before:`n$before`nafter:`n$after" }
+}
+
 # The installer asks for no admin rights: its manifest says asInvoker.
 $manifest = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($Installer))
 Check ($manifest -match 'requestedExecutionLevel\s+level="asInvoker"') 'the installer asks for no admin rights (asInvoker)'
@@ -180,11 +259,24 @@ try {
     Check (Test-Path (Join-Path $dataDir 'config.json')) 'the settings stay (the default keeps the data)'
     Check (Test-Path (Join-Path $dataDir 'data\keep-me.txt')) 'the data folder stays'
 
+    Write-Host '--- an earlier version is there'
+    Remove-Item -Recurse -Force $dataDir
+    Seed-EarlierVersion '{"mode":"follower","pairingRevision":"r1"}'
+    Check-Refused 'its server gives it commands'
+    Set-Content -Path (Join-Path $dataDir 'config.json') -Value '{'
+    Check-Refused 'its settings cannot be read'
+    Set-Content -Path (Join-Path $dataDir 'config.json') -Value '{"mode":"lead"}'
+    Install-App
+    Check-Installed
+    Uninstall-App @('/DELETEDATA')
+    Check-AppGone
+
     Write-Host '--- round 2: install again, then uninstall with /REMOVEEARNERS /DELETEDATA'
     Seed-OldShortcuts
     Install-App
     Check-Installed
 
+    Check-StaysWhileOpen
     Uninstall-App @('/REMOVEEARNERS', '/DELETEDATA')
     Check-AppGone
     Check (-not (Test-Path $dataDir)) 'the data folder is gone (asked to delete the data)'

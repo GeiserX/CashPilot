@@ -193,6 +193,54 @@ async fn missed_intervals_are_one_collection() {
     h.earnings.stop_scheduler().await;
 }
 
+/// The next round comes an interval after the last one, not after the start.
+#[tokio::test(start_paused = true)]
+async fn a_resumed_scheduler_keeps_the_time_of_the_last_round() {
+    let dir = TempDir::new().unwrap();
+    let h = app(&dir);
+    let step = SlowStep::install(&h);
+    step.let_go.add_permits(100);
+    let interval = h.earnings.collect_interval();
+    let asked = |slug: &str, ago: Duration, error: &str| {
+        let at = NOW_MS - i64::try_from(ago.as_millis()).unwrap();
+        let at = cashpilot_desktop_earnings::payouts::rfc3339_nano(at);
+        let (slug, error) = (slug.to_owned(), error.to_owned());
+        let sql = "INSERT INTO earnings(platform, balance, currency, error, created_at) \
+                   VALUES (?1, 0, 'USD', ?2, ?3)";
+        let done = h
+            .desktop
+            .with_store(|s| s.connection().execute(sql, [slug, error, at]));
+        done.unwrap().unwrap();
+    };
+    for slug in ["honeygain", "bytelixir", "earnapp"] {
+        h.collectors.answer(slug, Ok(Collected::default()));
+    }
+    for slug in ["honeygain", "bytelixir"] {
+        deploy_row(&h, slug);
+    }
+    // One that the user removed is not read any more, so its time does not count.
+    asked("earnapp", interval / 20 * 19, "");
+    // Also one that answered with an error was asked.
+    asked("honeygain", interval / 4 * 3, "no answer");
+    asked("bytelixir", interval / 4, "");
+    h.earnings.resume_scheduler();
+    step.wait_entered(1).await;
+    tokio::time::sleep(interval / 4 - A_MOMENT).await;
+    assert_eq!(step.entered(), 1, "too early");
+    assert_eq!(
+        h.collectors.calls().len(),
+        0,
+        "their balances are new enough"
+    );
+    // Real work, such as a read of the database, can take longer than this clock says.
+    step.wait_entered(2).await;
+    assert_eq!(h.collectors.calls().len(), 2);
+    tokio::time::sleep(interval).await;
+    step.wait_entered(3).await;
+    assert_eq!(step.entered(), 3, "the interval goes on");
+    h.earnings.stop_scheduler().await;
+}
+
 /// The stop comes while the last service is read: nothing is left to start.
 #[tokio::test]
 async fn a_collection_that_is_stopped_midway_starts_no_step() {

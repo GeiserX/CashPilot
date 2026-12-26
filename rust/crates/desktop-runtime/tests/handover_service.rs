@@ -200,6 +200,22 @@ fn a_setting_that_no_version_writes_is_found_in_each_setup() {
             task.replace("</LogonTrigger>", delay),
             "Delay",
         ),
+        // A round or a second start of the user's own.
+        (
+            TargetOs::Windows,
+            task.replace("PT5M", "PT1H"),
+            "Repetition",
+        ),
+        (
+            TargetOs::Windows,
+            task.replace("2026-01-01T00", "2026-01-01T07"),
+            "StartBoundary",
+        ),
+        (
+            TargetOs::Windows,
+            task.replace(trigger, &format!("{trigger}{trigger}")),
+            "LogonTrigger",
+        ),
         (
             TargetOs::Linux,
             unit.replace("Restart=always", "Restart=no"),
@@ -326,9 +342,25 @@ fn a_task_turned_off_in_windows_stays_off_in_the_new_registration() {
         let kept = keep_windows_task_switches(&new, &current);
         assert!(kept.contains(r"C:\new.exe"), "{name}");
         assert!(!windows_task_is_enabled(&kept), "{name}: {kept}");
-        assert_eq!(kept.matches(off).count(), 1, "{name}: {kept}");
+        // Both the start at sign-in and the rounds.
+        let switches = if place == "<Triggers>" { 2 } else { 1 };
+        assert_eq!(kept.matches(off).count(), switches, "{name}: {kept}");
         assert!(kept.find(off) > kept.find(place), "{name}: {kept}");
     }
+}
+
+/// `proof_task_restart.ps1` shows on Windows that this task starts an ended helper again. It reads
+/// the file, so the file has to be what the app registers.
+#[test]
+fn the_task_that_is_proven_on_windows_is_the_task_of_the_app() {
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../packaging/desktop/windows/helper_task.xml"
+    );
+    let proven = std::fs::read_to_string(file).unwrap().replace('\r', "");
+    let args = ["@ARGUMENTS@".to_owned()];
+    let task = render_windows_task_xml("@COMMAND@", &args, "@USER@", "@DESCRIPTION@");
+    assert_eq!(proven, task);
 }
 
 /// The places of a registration are tried before anything stops.

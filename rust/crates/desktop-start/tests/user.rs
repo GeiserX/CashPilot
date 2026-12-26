@@ -281,7 +281,9 @@ async fn isolation_leaves_a_discontinued_service_alone() {
     let app = put_together(docker.port);
     let mut opts = options(dir.path(), false);
     opts.discontinued.insert("other".to_owned());
-    app.desktop.start(opts, &Handle::current()).unwrap();
+    app.desktop
+        .start(opts, &Handle::current(), &a_turn())
+        .unwrap();
     app.in_order().await;
     let done = app.desktop.enable_isolation().await.unwrap();
     assert_eq!(done.moved, ["earner"]);

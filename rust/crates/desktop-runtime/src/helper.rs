@@ -1013,17 +1013,25 @@ fn unknown_task_trigger(xml: &str) -> Result<Option<String>, String> {
     };
     let (_, all, _) = parse_xml_element(&xml[from..])?;
     let mut left = inside(all, "Triggers");
-    let mut starts = 0;
+    let mut known = vec!["LogonTrigger", "TimeTrigger"];
     while !skip_xml_trivia(left)?.is_empty() {
         let (tag, trigger, after) = parse_xml_element(skip_xml_trivia(left)?)?;
-        starts += 1;
-        if tag != "LogonTrigger" || starts > 1 {
+        // Each of them once.
+        let Some(at) = known.iter().position(|one| *one == tag) else {
             return Ok(Some(tag.to_owned()));
-        }
+        };
+        let rounds = known.remove(at) == "TimeTrigger";
         let mut parts = inside(trigger, tag);
         while !skip_xml_trivia(parts)?.is_empty() {
-            let (part, _, after) = parse_xml_element(skip_xml_trivia(parts)?)?;
-            if part != "Enabled" && part != "UserId" {
+            let (part, value, after) = parse_xml_element(skip_xml_trivia(parts)?)?;
+            let is_known = match part {
+                "Enabled" => true,
+                "UserId" => !rounds,
+                "Repetition" => rounds && value.contains(TASK_ROUND),
+                "StartBoundary" => rounds && inside(value, part).starts_with(TASK_ROUNDS_FROM),
+                _ => false,
+            };
+            if !is_known {
                 return Ok(Some(part.to_owned()));
             }
             parts = after;
@@ -1090,12 +1098,13 @@ pub fn keep_windows_task_switches(rendered: &str, current: &str) -> String {
     let (runs, starts) = windows_task_switches(current);
     let mut out = rendered.to_owned();
     for (tag, on) in [("<Settings>", runs), ("<Triggers>", starts)] {
-        if !on
-            && let Some(from) = out.find(tag)
-            && let Some(at) = out[from..].find(TASK_ON)
-        {
-            out.replace_range(from + at..from + at + TASK_ON.len(), TASK_OFF);
-        }
+        let Some(from) = out.find(tag).filter(|_| !on) else {
+            continue;
+        };
+        let end = tag.replace('<', "</");
+        let len = out[from..].find(&end).unwrap_or(0);
+        let off = out[from..from + len].replace(TASK_ON, TASK_OFF);
+        out.replace_range(from..from + len, &off);
     }
     out
 }
@@ -1997,8 +2006,17 @@ pub fn render_systemd_user_unit(exec_path: &str, args: &[String], description: &
     )
 }
 
+/// How often Windows starts the helper again. Only one runs at a time (`IgnoreNew`).
+const TASK_ROUND: &str = "<Interval>PT5M</Interval>";
+/// Any time that is over, so that the rounds run at once.
+const TASK_ROUNDS_FROM: &str = "2026-01-01T00:00:00";
+
 /// Render a Windows Task Scheduler XML definition with properly quoted `<Arguments>`
 /// so `--data-dir` paths containing spaces work cleanly (fixes Go `render.go:95`).
+///
+/// Go asks Windows for a restart after a failure, three times. A helper ends itself after each
+/// update, so this task has a start every few minutes instead. The start at sign-in alone could
+/// not have such rounds: they would begin only with the next sign-in.
 pub fn render_windows_task_xml(
     exec_path: &str,
     args: &[String],
@@ -2027,7 +2045,13 @@ pub fn render_windows_task_xml(
     if !user_id.is_empty() {
         out.push_str(&format!("      <UserId>{uid}</UserId>\n"));
     }
-    out.push_str("    </LogonTrigger>\n  </Triggers>\n");
+    out.push_str("    </LogonTrigger>\n    <TimeTrigger>\n      <Repetition>\n");
+    out.push_str(&format!("        {TASK_ROUND}\n"));
+    out.push_str("        <StopAtDurationEnd>false</StopAtDurationEnd>\n      </Repetition>\n");
+    out.push_str(&format!(
+        "      <StartBoundary>{TASK_ROUNDS_FROM}</StartBoundary>\n"
+    ));
+    out.push_str("      <Enabled>true</Enabled>\n    </TimeTrigger>\n  </Triggers>\n");
     out.push_str("  <Principals>\n    <Principal id=\"Author\">\n");
     if !user_id.is_empty() {
         out.push_str(&format!("      <UserId>{uid}</UserId>\n"));
@@ -2046,9 +2070,6 @@ pub fn render_windows_task_xml(
     out.push_str("    <Enabled>true</Enabled>\n");
     out.push_str("    <Hidden>false</Hidden>\n");
     out.push_str("    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\n");
-    out.push_str(
-        "    <RestartOnFailure>\n      <Interval>PT1M</Interval>\n      <Count>3</Count>\n    </RestartOnFailure>\n",
-    );
     out.push_str("  </Settings>\n");
     out.push_str("  <Actions Context=\"Author\">\n    <Exec>\n");
     out.push_str(&format!("      <Command>{command}</Command>\n"));

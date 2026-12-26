@@ -130,7 +130,7 @@ fill() {
   if grep -n '@[A-Z_0-9]*@' "$2" >&2; then echo "$2 still has a placeholder" >&2; exit 1; fi
 }
 
-fill "$here/homebrew/cashpilot-desktop.rb" "$out/homebrew/cashpilot-desktop.rb"
+fill "$here/homebrew/cashpilotclub.rb" "$out/homebrew/cashpilotclub.rb"
 fill "$here/aur/PKGBUILD" "$out/aur/cashpilot-desktop-bin/PKGBUILD"
 cp "$here/aur/cashpilot-desktop.desktop" "$out/aur/cashpilot-desktop-bin/"
 for f in "$here"/winget/*.yaml; do

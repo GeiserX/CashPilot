@@ -701,6 +701,20 @@ impl EarningsApp {
     /// E09: Go `collectAll` (`app.go:2238-2353`): one single-flight cycle over
     /// every supported service that is deployed or has saved settings.
     pub async fn collect_all(self: &Arc<Self>, cancel: CancellationToken) {
+        self.collect_all_but(BTreeSet::new(), cancel).await;
+    }
+
+    /// The services whose balance is read here, each once.
+    fn collected_slugs(&self) -> Vec<String> {
+        let mut slugs = self.deployment_slugs();
+        slugs.extend(self.credential_slugs());
+        let mut seen = BTreeSet::new();
+        slugs.retain(|slug| self.collects(slug) && seen.insert(slug.clone()));
+        slugs
+    }
+
+    /// [`Self::collect_all`] without the services of `read`, whose balance is new enough.
+    async fn collect_all_but(self: &Arc<Self>, read: BTreeSet<String>, cancel: CancellationToken) {
         if self
             .sched
             .collecting
@@ -722,19 +736,9 @@ impl EarningsApp {
         };
 
         let mut slugs = Vec::new();
-        let mut seen = BTreeSet::new();
         if self.joined().await == Ok(false) {
-            for slug in self
-                .deployment_slugs()
-                .into_iter()
-                .chain(self.credential_slugs())
-            {
-                if seen.contains(&slug) || !self.collects(&slug) {
-                    continue;
-                }
-                seen.insert(slug.clone());
-                slugs.push(slug);
-            }
+            slugs = self.collected_slugs();
+            slugs.retain(|slug| !read.contains(slug));
         }
 
         let sem = Arc::new(tokio::sync::Semaphore::new(COLLECT_CONCURRENCY));
@@ -824,6 +828,16 @@ impl EarningsApp {
         self.run_scheduler(interval);
     }
 
+    /// [`Self::start_scheduler`] for the start of the app. A service that was asked less than an
+    /// interval ago, by whichever process, is not asked again before its time.
+    ///
+    /// Go reads all balances at each start. Here the window and the background helper take turns,
+    /// so each window that opens and closes would be two starts, and a provider can block an
+    /// account that is asked so often.
+    pub fn resume_scheduler(self: &Arc<Self>) {
+        self.schedule(self.collect_interval(), true);
+    }
+
     /// E09: Go `runScheduler` (`app.go:2434-2468`): replace any running loop,
     /// collect once now, then every `interval`.
     ///
@@ -832,6 +846,10 @@ impl EarningsApp {
     /// [`EarningsApp::stop_scheduler`] nothing starts any more: settings that are saved during
     /// the shutdown must not bring a loop back.
     pub fn run_scheduler(self: &Arc<Self>, interval: Duration) {
+        self.schedule(interval, false);
+    }
+
+    fn schedule(self: &Arc<Self>, interval: Duration, resumed: bool) {
         let Ok(handle) = tokio::runtime::Handle::try_current() else {
             return;
         };
@@ -864,15 +882,25 @@ impl EarningsApp {
             if cancel.is_cancelled() {
                 return;
             }
-            this.one_round(cancel.clone()).await;
-            let mut ticker =
-                tokio::time::interval_at(tokio::time::Instant::now() + interval, interval);
+            let begun = tokio::time::Instant::now();
+            let (read, oldest) = if resumed {
+                this.read_within(interval)
+            } else {
+                Default::default()
+            };
+            this.one_round(read, cancel.clone()).await;
+            let next = if oldest.is_zero() {
+                tokio::time::Instant::now() + interval
+            } else {
+                begun + interval.saturating_sub(oldest)
+            };
+            let mut ticker = tokio::time::interval_at(next, interval);
             // After a sleep of the computer one collection is due, not one per missed interval.
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 tokio::select! {
                     _ = cancel.cancelled() => return,
-                    _ = ticker.tick() => this.one_round(cancel.clone()).await,
+                    _ = ticker.tick() => this.one_round(BTreeSet::new(), cancel.clone()).await,
                 }
             }
         });
@@ -880,10 +908,36 @@ impl EarningsApp {
 
     /// A fault in it (a panic) does not end the loop, or no balance would be read any more and
     /// nobody would know.
-    async fn one_round(self: &Arc<Self>, cancel: CancellationToken) {
+    async fn one_round(self: &Arc<Self>, read: BTreeSet<String>, cancel: CancellationToken) {
         let this = Arc::clone(self);
-        let round = tokio::spawn(async move { this.collect_all(cancel).await });
+        let round = tokio::spawn(async move { this.collect_all_but(read, cancel).await });
         self.tell_a_fault(round.await);
+    }
+
+    /// The services that were asked less than `interval` ago, also those that answered with an
+    /// error, and how long ago the first of them was. A time that cannot be read, or that is
+    /// still to come, is not new. A service that is not read any more does not count.
+    fn read_within(&self, interval: Duration) -> (BTreeSet<String>, Duration) {
+        let last = self
+            .app
+            .with_store(|s| store::last_asked(s.connection()))
+            .ok();
+        let mut last = last.and_then(Result::ok).unwrap_or_default();
+        let collected = self.collected_slugs();
+        last.retain(|(slug, _)| collected.contains(slug));
+        let now = self.clock.now_ms();
+        let (mut read, mut oldest) = (BTreeSet::new(), Duration::ZERO);
+        for (slug, at) in last {
+            let at = chrono::DateTime::parse_from_rfc3339(&at).ok();
+            let ago = at.and_then(|at| u64::try_from(now - at.timestamp_millis()).ok());
+            let Some(ago) = ago.map(Duration::from_millis).filter(|a| *a < interval) else {
+                continue;
+            };
+            // At least a moment, because none at all means that nothing was read.
+            oldest = oldest.max(ago).max(Duration::from_millis(1));
+            read.insert(slug);
+        }
+        (read, oldest)
     }
 
     fn tell_a_fault(&self, done: Result<(), tokio::task::JoinError>) {

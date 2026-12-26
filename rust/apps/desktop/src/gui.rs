@@ -7,6 +7,8 @@ use cashpilot_desktop_app::{
     AppEvent, AppState, DesktopApp, EventSink, LanguageState, SecretCopier, SettingsState,
     StartupOptions, i18n,
 };
+use cashpilot_desktop_runtime::handover::flow::{self, news_are_read};
+use cashpilot_desktop_runtime::turn::WorkTurn;
 use cashpilot_desktop_services::catalog_view::shipped;
 use cashpilot_desktop_start::{Desktop, Parts};
 use cashpilot_desktop_winsetup::{
@@ -261,7 +263,9 @@ async fn cancel_setup(
 /// The variables startup carries into config.json, read one by one the way Go's
 /// `os.Getenv` reads its own keys: no other variable is looked at, and a value that is
 /// not valid Unicode is taken lossily (as Go's JSON encoder stores it), never an error.
-fn startup_env(read: impl Fn(&str) -> Option<std::ffi::OsString>) -> BTreeMap<String, String> {
+pub(crate) fn startup_env(
+    read: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> BTreeMap<String, String> {
     cashpilot_desktop_runtime::config::CARRIED_OVER_ENV
         .iter()
         .filter_map(|key| {
@@ -569,6 +573,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             get_settings_state,
             save_settings,
             complete_onboarding,
+            crate::shell::install_background_helper,
             crate::shell::remove_background_helper,
             crate::shell::background_helper_status,
             crate::shell::dismiss_release_notice,
@@ -700,55 +705,94 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                 }
                 let _ = handle.emit_to(WINDOW, "takeover:progress", &progress);
 
-                let (mut final_status, note) = run_window_takeover(cli_data_dir.as_deref());
-                if let Some(note) = &note {
-                    eprintln!("CashPilotClub Desktop: {note}");
-                }
-                if final_status.state != "done" {
-                    eprintln!(
-                        "CashPilotClub Desktop takeover {}: {} ({})",
-                        final_status.state, final_status.reason, final_status.detail
-                    );
-                    desktop_app.fail_start(&final_status.reason, &final_status.detail);
-                } else {
-                    match cashpilot_desktop_runtime::paths::resolve_app_dir(cli_data_dir.as_deref())
-                    {
-                        Ok(app_dir) => {
-                            let mut opts = StartupOptions::new(app_dir);
-                            opts.env = startup_env(|key| std::env::var_os(key));
-                            opts.note = note;
-                            opts.discontinued = shipped().discontinued();
-                            opts.os_locales = sys_locale::get_locales().collect();
-                            let tasks = tauri::async_runtime::handle();
-                            match desktop.start(opts, tasks.inner()) {
-                                Ok(()) => {
-                                    // P1 #11: relabel tray in the active language after startup.
-                                    relabel_tray(&handle, Arc::clone(&desktop_app));
-                                    crate::shell::after_startup(&handle, cli_data_dir.as_deref());
-                                    // Deliver the effects of a pairing change that startup
-                                    // completed (a Leave's firewall removal included).
-                                    let effects_app = Arc::clone(&desktop_app);
-                                    tauri::async_runtime::spawn(async move {
-                                        effects_app.deliver_startup_effects().await;
-                                    });
-                                }
-                                Err(err) => {
-                                    // P2-1: publish startup failure as refused/startup_failed so
-                                    // the web client treats it as terminal and never leaves a spinner.
-                                    final_status = startup_failure_takeover_status(err);
+                let closing = desktop_app.cancellation_token();
+                let wait_for_turn = || {
+                    window_turn(
+                        cli_data_dir.as_deref(),
+                        &|| closing.is_cancelled(),
+                        |detail| {
+                            let waits = TakeoverUiStatus {
+                                state: "pending".to_owned(),
+                                reason: "waits".to_owned(),
+                                detail,
+                            };
+                            if let Ok(mut guard) = handle.state::<TakeoverStateStore>().0.lock() {
+                                *guard = waits.clone();
+                            }
+                            let _ = handle.emit_to(WINDOW, "takeover:progress", &waits);
+                        },
+                    )
+                };
+                let taken_over = takeover_in_turn(wait_for_turn, || {
+                    run_window_takeover(cli_data_dir.as_deref())
+                });
+                let mut turn_to_keep = None;
+                let mut final_status;
+                match taken_over {
+                    Err(status) => {
+                        final_status = status;
+                        eprintln!(
+                            "CashPilotClub Desktop takeover {}: {} ({})",
+                            final_status.state, final_status.reason, final_status.detail
+                        );
+                        desktop_app.fail_start(&final_status.reason, &final_status.detail);
+                    }
+                    Ok((status, note, turn)) => {
+                        final_status = status;
+                        if let Some(note) = &note {
+                            eprintln!("CashPilotClub Desktop: {note}");
+                        }
+                        match cashpilot_desktop_runtime::paths::resolve_app_dir(cli_data_dir.as_deref())
+                        {
+                            Ok(app_dir) => {
+                                let mut opts = StartupOptions::new(app_dir.clone());
+                                opts.env = startup_env(|key| std::env::var_os(key));
+                                opts.note = note;
+                                opts.discontinued = shipped().discontinued();
+                                opts.os_locales = sys_locale::get_locales().collect();
+                                let tasks = tauri::async_runtime::handle();
+                                match desktop.start(opts, tasks.inner(), &turn) {
+                                    Ok(()) => {
+                                        // P1 #11: relabel tray in the active language after startup.
+                                        relabel_tray(&handle, Arc::clone(&desktop_app));
+                                        crate::shell::after_startup(&handle, cli_data_dir.as_deref());
+                                        // What the helper kept for the user, and the effects of a
+                                        // pairing change that startup completed (a Leave's firewall
+                                        // removal included).
+                                        let desktop = desktop.clone();
+                                        tauri::async_runtime::spawn(async move {
+                                            desktop.start_for_the_user(&app_dir).await;
+                                        });
+                                    }
+                                    Err(err) => {
+                                        // P2-1: publish startup failure as refused/startup_failed so
+                                        // the web client treats it as terminal and never leaves a spinner.
+                                        final_status = startup_failure_takeover_status(err);
+                                    }
                                 }
                             }
+                            Err(err) => {
+                                let formatted = desktop_app.fail_start("config", &err);
+                                final_status = startup_failure_takeover_status(formatted);
+                            }
                         }
-                        Err(err) => {
-                            let formatted = desktop_app.fail_start("config", &err);
-                            final_status = startup_failure_takeover_status(formatted);
-                        }
+                        turn_to_keep = Some(turn);
                     }
                 }
                 if let Ok(mut guard) = handle.state::<TakeoverStateStore>().0.lock() {
                     *guard = final_status.clone();
                 }
                 let _ = handle.emit_to(WINDOW, "takeover:result", &final_status);
+                // The work is this window's until the process ends. A window that did not start
+                // leaves it to the helper.
+                if final_status.state == "done" {
+                    let app_dir = cashpilot_desktop_runtime::paths::resolve_app_dir(cli_data_dir.as_deref());
+                    if let Err(err) = app_dir.and_then(|dir| news_are_read(&dir))
+                    {
+                        eprintln!("CashPilotClub Desktop: {err}");
+                    }
+                    std::mem::forget(turn_to_keep);
+                }
             });
             if let Ok(mut guard) = app.state::<StartupThreadHandle>().0.lock() {
                 *guard = Some(startup_join);
@@ -806,6 +850,54 @@ fn startup_failure_takeover_status(detail: String) -> TakeoverUiStatus {
         reason: "startup_failed".to_owned(),
         detail,
     }
+}
+
+/// The turn to work on the folder, before anything is done there. `None`: this version may not
+/// write in the folder, and the takeover, which comes next, says why.
+fn window_turn(
+    data_dir: Option<&std::path::Path>,
+    cancelled: &dyn Fn() -> bool,
+    say: impl FnOnce(String),
+) -> Result<Option<WorkTurn>, TakeoverUiStatus> {
+    let Ok(app_dir) = cashpilot_desktop_runtime::paths::resolve_app_dir(data_dir) else {
+        return Ok(None);
+    };
+    if crate::stays_as_it_is(&app_dir) {
+        return Ok(None);
+    }
+    let system: Vec<String> = sys_locale::get_locales().collect();
+    cashpilot_desktop_runtime::handover::texts::use_language_of(&app_dir, &system);
+    crate::helper::turn_of_window(&app_dir, cancelled, say)
+        .map(Some)
+        .map_err(|(reason, detail)| TakeoverUiStatus {
+            state: "refused".to_owned(),
+            reason: reason.to_owned(),
+            detail,
+        })
+}
+
+/// The takeover of the window, as the one process that works on the folder. `Ok` only when it is
+/// done and the window has its turn.
+///
+/// A folder that was refused gets no lock, and it can be repaired before the takeover looks. That
+/// one is done without a turn, so the helper can work there too. Then both are done again.
+fn takeover_in_turn(
+    turn: impl Fn() -> Result<Option<WorkTurn>, TakeoverUiStatus>,
+    takeover: impl Fn() -> (TakeoverUiStatus, Option<String>),
+) -> Result<(TakeoverUiStatus, Option<String>, WorkTurn), TakeoverUiStatus> {
+    for _ in 0..2 {
+        let turn = turn()?;
+        let (status, note) = takeover();
+        if status.state != "done" {
+            return Err(status);
+        }
+        if let Some(turn) = turn {
+            return Ok((status, note, turn));
+        }
+    }
+    Err(startup_failure_takeover_status(
+        cashpilot_desktop_runtime::handover::texts::open_again(crate::REPAIRED_MEANWHILE),
+    ))
 }
 
 /// The result, and what the user should know about background earning.
@@ -898,13 +990,19 @@ fn run_window_takeover(data_dir: Option<&std::path::Path>) -> (TakeoverUiStatus,
             detail: err,
         },
     };
-    let note = (status.state == "done")
-        .then(|| cashpilot_desktop_runtime::handover::flow::earning_note(&ctx))
-        .flatten();
-    if let Some(note) = &note {
-        add_note(&mut status.detail, note);
+    if status.state != "done" {
+        return (status, None);
     }
-    (status, note)
+    let mut notes = String::new();
+    let said = [flow::news(&app_dir), flow::earning_note(&ctx)];
+    for note in said.iter().flatten() {
+        add_note(&mut notes, note);
+    }
+    if notes.is_empty() {
+        return (status, None);
+    }
+    add_note(&mut status.detail, &notes);
+    (status, Some(notes))
 }
 
 /// The page shows the detail of a finished takeover above the normal screens.
@@ -921,6 +1019,66 @@ pub(crate) mod secrets_test;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cashpilot_desktop_runtime::turn::HelperLock;
+    use std::cell::Cell;
+
+    fn status(state: &str) -> TakeoverUiStatus {
+        TakeoverUiStatus {
+            state: state.to_owned(),
+            reason: "of the test".to_owned(),
+            detail: String::new(),
+        }
+    }
+
+    /// The window finds a folder that it may not write in, and the user repairs it before the
+    /// takeover looks. The window has the folder to itself all the same, or it does not start.
+    #[test]
+    fn a_window_never_works_without_its_turn() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let dir = tmp.path();
+        let damaged = || std::fs::write(dir.join("config.json"), "{").unwrap();
+        // Without them it is a new folder, which is free also on a computer with a Secure VM.
+        let repair = || {
+            let _ = std::fs::remove_file(dir.join("config.json"));
+        };
+        let turn = || window_turn(Some(dir), &|| false, |_| {});
+        let helper = HelperLock::try_take(dir).unwrap().unwrap();
+        let helper_can_work = || WorkTurn::for_helper(dir, &helper).unwrap().is_some();
+
+        damaged();
+        let looks = Cell::new(0);
+        let repaired = takeover_in_turn(turn, || {
+            looks.set(looks.get() + 1);
+            assert_eq!(helper_can_work(), looks.get() == 1, "look {}", looks.get());
+            repair();
+            (status("done"), Some("a note".to_owned()))
+        });
+        let (done, note, turn_of_window) = repaired.ok().unwrap();
+        assert_eq!((done.state.as_str(), looks.get()), ("done", 2));
+        assert_eq!(note.as_deref(), Some("a note"));
+        assert!(!helper_can_work(), "the helper works beside the window");
+        drop(turn_of_window);
+        assert!(helper_can_work());
+
+        // It is refused at each look of the window, and the takeover says that it is done.
+        damaged();
+        let never = takeover_in_turn(turn, || (status("done"), None));
+        let refused = never.err().expect("the window works without its turn");
+        assert_eq!(
+            (&*refused.state, &*refused.reason),
+            ("refused", "startup_failed")
+        );
+        assert!(refused.detail.contains(crate::REPAIRED_MEANWHILE));
+
+        // A takeover that is refused is not done again.
+        let looks = Cell::new(0);
+        let refused = takeover_in_turn(turn, || {
+            looks.set(looks.get() + 1);
+            (status("refused"), None)
+        });
+        assert_eq!(refused.err().unwrap().reason, "of the test");
+        assert_eq!(looks.get(), 1);
+    }
 
     /// Like Go's os.Getenv on its own keys, startup reads only the carried-over
     /// variables and never aborts on a variable that is not valid Unicode.

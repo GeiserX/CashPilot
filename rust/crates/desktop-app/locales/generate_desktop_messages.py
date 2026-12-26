@@ -2681,6 +2681,28 @@ RUST_ONLY: dict[str, dict[str, str]] = {
         "vi": "đây là container của một dịch vụ khác",
         "zh-Hans": "这是另一项服务的容器",
     },
+    "go.winvm.guide.a2.noSLAT.dockerOnly": {
+        "ar": "هذا المعالج لا يدعم SLAT (Second Level Address Translation) الذي يحتاج إليه Docker، لذا لا يمكن تشغيل Docker على هذا الكمبيوتر.",
+        "de": "Diesem Prozessor fehlt SLAT (Second Level Address Translation), das Docker braucht, daher kann Docker auf diesem PC nicht laufen.",
+        "en": "This processor lacks SLAT (Second Level Address Translation), which Docker needs, so Docker cannot run on this PC.",
+        "es": "Este procesador no tiene SLAT (Second Level Address Translation), que Docker necesita, así que Docker no puede funcionar en este PC.",
+        "fil": "Walang SLAT (Second Level Address Translation) ang processor na ito, na kailangan ng Docker, kaya hindi tatakbo ang Docker sa PC na ito.",
+        "fr": "Ce processeur n'a pas SLAT (Second Level Address Translation), dont Docker a besoin, donc Docker ne peut pas fonctionner sur ce PC.",
+        "hi": "इस प्रोसेसर में SLAT (Second Level Address Translation) नहीं है, जिसकी Docker को ज़रूरत है, इसलिए Docker इस PC पर नहीं चल सकता।",
+        "id": "Prosesor ini tidak memiliki SLAT (Second Level Address Translation), yang diperlukan Docker, jadi Docker tidak dapat berjalan di PC ini.",
+        "it": "Questo processore non ha SLAT (Second Level Address Translation), che serve a Docker, quindi Docker non può funzionare su questo PC.",
+        "ja": "このプロセッサには Docker に必要な SLAT (Second Level Address Translation) がないため、この PC では Docker を実行できません。",
+        "ko": "이 프로세서에는 Docker에 필요한 SLAT(Second Level Address Translation)가 없어서 이 PC에서는 Docker를 실행할 수 없습니다.",
+        "nl": "Deze processor heeft geen SLAT (Second Level Address Translation), dat Docker nodig heeft, dus Docker kan niet draaien op deze pc.",
+        "pl": "Ten procesor nie ma SLAT (Second Level Address Translation), którego Docker potrzebuje, więc Docker nie może działać na tym komputerze.",
+        "pt-BR": "Este processador não tem SLAT (Second Level Address Translation), que o Docker precisa, então o Docker não consegue rodar neste PC.",
+        "ru": "У этого процессора нет SLAT (Second Level Address Translation), который нужен Docker, поэтому Docker не может работать на этом ПК.",
+        "th": "โปรเซสเซอร์นี้ไม่มี SLAT (Second Level Address Translation) ที่ Docker ต้องใช้ Docker จึงทำงานบนพีซีเครื่องนี้ไม่ได้",
+        "tr": "Bu işlemcide Docker'ın ihtiyaç duyduğu SLAT (Second Level Address Translation) yok, bu yüzden Docker bu bilgisayarda çalışamaz.",
+        "uk": "У цього процесора немає SLAT (Second Level Address Translation), який потрібен Docker, тому Docker не може працювати на цьому ПК.",
+        "vi": "Bộ xử lý này không có SLAT (Second Level Address Translation), thứ Docker cần, nên Docker không thể chạy trên máy tính này.",
+        "zh-Hans": "这个处理器没有 Docker 所需的 SLAT（Second Level Address Translation），所以 Docker 无法在这台电脑上运行。",
+    },
 }
 
 

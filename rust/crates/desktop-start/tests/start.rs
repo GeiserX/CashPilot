@@ -134,7 +134,7 @@ fn start_with_fault(
     parts.round = Duration::from_millis(50);
     let app = with_parts(parts);
     app.desktop
-        .start(options(dir, proxied_only), &Handle::current())
+        .start(options(dir, proxied_only), &Handle::current(), &a_turn())
         .unwrap();
     app
 }
@@ -195,7 +195,7 @@ async fn a_fault_while_the_app_closes_ends_quietly() {
     };
     let app = with_parts(parts);
     app.desktop
-        .start(options(dir.path(), true), &Handle::current())
+        .start(options(dir.path(), true), &Handle::current(), &a_turn())
         .unwrap();
     let closing = app.cancellation_token();
     until("the close", || closing.is_cancelled()).await;
@@ -474,7 +474,7 @@ async fn an_engine_that_changes_during_its_order_is_not_touched() {
     parts.round = Duration::from_secs(2);
     let app = with_parts(parts);
     app.desktop
-        .start(options(dir.path(), true), &Handle::current())
+        .start(options(dir.path(), true), &Handle::current(), &a_turn())
         .unwrap();
     docker.arrived(&first).await;
     docker.set_id("ENGINE-2");
@@ -515,7 +515,7 @@ async fn an_engine_that_answers_late_is_not_touched_before_its_hold() {
     };
     let app = with_parts(parts);
     app.desktop
-        .start(options(dir.path(), true), &Handle::current())
+        .start(options(dir.path(), true), &Handle::current(), &a_turn())
         .unwrap();
     app.in_order().await;
     LATE.lock()
@@ -614,7 +614,7 @@ async fn a_start_that_is_refused_changes_nothing() {
     let app = put_together(docker.port);
     let refused = app
         .desktop
-        .start(options(dir.path(), true), &Handle::current());
+        .start(options(dir.path(), true), &Handle::current(), &a_turn());
     assert!(refused.is_err());
     let cancel = app.cancellation_token();
     let engines = app.engines();
@@ -699,7 +699,7 @@ async fn what_the_user_stopped_is_known_before_the_app_is_ready() {
     let desktop = Desktop::new(parts, events);
     *slot.lock().unwrap() = Arc::downgrade(&desktop.app);
     desktop
-        .start(options(dir.path(), false), &Handle::current())
+        .start(options(dir.path(), false), &Handle::current(), &a_turn())
         .unwrap();
     assert_eq!(seen.lock().unwrap()[0], (false, true, true));
     let app = Arc::clone(&desktop.app);
@@ -827,4 +827,185 @@ async fn what_became_of_a_deploy_is_told_without_a_login() {
     let told = format!("{} {}", app.events.said(), app.bell().await);
     assert!(!told.contains(&"x1".repeat(6)), "{told}");
     app.close().await;
+}
+
+/// A folder whose database is complete, as the takeover leaves it, with `rows`.
+async fn taken_over(docker: &FakeDocker, dir: &std::path::Path, rows: &str) {
+    let app = start_quick(docker, dir, false);
+    app.in_order().await;
+    app.close().await;
+    db(dir).execute_batch(rows).unwrap();
+}
+
+fn address(ip: &str, seconds_ago: i64) -> String {
+    let at = chrono::Utc::now().timestamp() - seconds_ago;
+    format!(
+        "INSERT INTO activity_dest_raw (container, window_end, dir, proto, ip, port, class)
+         VALUES ('c', {at}, 'out', 'tcp', '{ip}', 443, 'public');"
+    )
+}
+
+fn addresses(dir: &std::path::Path) -> Vec<String> {
+    let db = db(dir);
+    let mut all = db
+        .prepare("SELECT ip FROM activity_dest_raw ORDER BY ip")
+        .unwrap();
+    let all = all.query_map([], |row| row.get(0)).unwrap();
+    all.map(Result::unwrap).collect()
+}
+
+fn is_in_a_file(dir: &std::path::Path, text: &str) -> bool {
+    ["", "-wal"].iter().any(|end| {
+        let file = dir.join(format!("data/cashpilot-desktop.db{end}"));
+        let bytes = std::fs::read(file).unwrap_or_default();
+        bytes.windows(text.len()).any(|w| w == text.as_bytes())
+    })
+}
+
+const DAY: i64 = 24 * 60 * 60;
+
+/// As the earlier version did it, whether Activity is on or off.
+#[tokio::test]
+async fn a_remote_address_of_an_earlier_version_goes_after_a_day() {
+    for on in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let docker = FakeDocker::new(ENGINE);
+        // Everything else of Activity stays, however old it is.
+        let sample = "INSERT INTO activity_samples (container, window_end, status)
+            VALUES ('c', 1, 'ok');";
+        let old = address("203.0.113.71", DAY + 60) + &address("203.0.113.72", 40 * DAY);
+        let young = address("198.51.100.1", DAY - 600) + &address("198.51.100.2", 0);
+        let ahead = address("198.51.100.3", -DAY);
+        taken_over(&docker, dir, &[sample, &old, &young, &ahead].concat()).await;
+        let config = std::fs::read(dir.join("config.json")).unwrap();
+        let mut config: Value = serde_json::from_slice(&config).unwrap();
+        config["activityEnabled"] = json!(on);
+        std::fs::write(dir.join("config.json"), config.to_string()).unwrap();
+        assert_eq!(addresses(dir).len(), 5);
+        assert!(is_in_a_file(dir, "203.0.113.7"));
+
+        let app = start_quick(&docker, dir, false);
+        until("deletion of what is old", || addresses(dir).len() == 3).await;
+        let stay = ["198.51.100.1", "198.51.100.2", "198.51.100.3"];
+        assert_eq!(addresses(dir), stay);
+        until("empty log", || !is_in_a_file(dir, "203.0.113.7")).await;
+
+        // Later, while the app runs.
+        let later = address("203.0.113.79", DAY + 1);
+        db(dir).execute_batch(&later).unwrap();
+        until("deletion of what got old", || addresses(dir) == stay).await;
+        until("empty log", || !is_in_a_file(dir, "203.0.113.7")).await;
+
+        let samples = "SELECT COUNT(*) FROM activity_samples";
+        let samples: i64 = db(dir).query_row(samples, [], |row| row.get(0)).unwrap();
+        assert_eq!(samples, 1);
+        assert_eq!(app.events.errors(), Vec::<String>::new());
+        app.close().await;
+    }
+}
+
+/// It is logged only, and the app goes on.
+#[tokio::test]
+async fn a_database_without_the_table_of_the_addresses_is_no_fault_of_the_app() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new(ENGINE);
+    let app = start_quick(&docker, dir.path(), false);
+    app.in_order().await;
+    let table = "SELECT sql FROM sqlite_master WHERE name = 'activity_dest_raw'";
+    let table: String = db(dir.path())
+        .query_row(table, [], |row| row.get(0))
+        .unwrap();
+    db(dir.path())
+        .execute_batch("DROP TABLE activity_dest_raw")
+        .unwrap();
+    // Some rounds without it.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let old = address("203.0.113.71", DAY + 60);
+    let again = format!("BEGIN; {table}; {old} COMMIT;");
+    db(dir.path()).execute_batch(&again).unwrap();
+    until("deletion", || addresses(dir.path()).is_empty()).await;
+    assert_eq!(app.events.errors(), Vec::<String>::new());
+    app.close().await;
+}
+
+/// Another program writes to the database when the first round begins, until the second one does.
+#[tokio::test]
+async fn addresses_in_a_busy_database_go_in_a_later_round() {
+    static BUSY: Mutex<(usize, Vec<usize>, Option<std::sync::mpsc::Sender<()>>)> =
+        Mutex::new((0, Vec::new(), None));
+    fn busy(app: &Arc<DesktopApp>, name: &'static str) {
+        if name != "addresses" {
+            return;
+        }
+        let logs = app.logs_dir().unwrap();
+        let dir = logs.parent().unwrap().to_owned();
+        let mut busy = BUSY.lock().unwrap();
+        busy.0 += 1;
+        if busy.0 == 1 {
+            let other = db(&dir);
+            other.execute_batch("BEGIN IMMEDIATE").unwrap();
+            let (end, ended) = std::sync::mpsc::channel();
+            busy.2 = Some(end);
+            std::thread::spawn(move || {
+                // Whatever else waits for the database gets it after this time.
+                let _ = ended.recv_timeout(Duration::from_secs(10));
+                drop(other);
+            });
+        } else if busy.0 == 2 {
+            busy.1.push(addresses(&dir).len());
+            busy.2 = None;
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new(ENGINE);
+    let old = address("203.0.113.71", DAY + 60);
+    taken_over(&docker, dir.path(), &old).await;
+    let mut parts = parts(docker.port, Arc::new(keychain()));
+    parts.each_round = busy;
+    parts.round = Duration::from_millis(50);
+    let app = with_parts(parts);
+    app.desktop
+        .start(options(dir.path(), false), &Handle::current(), &a_turn())
+        .unwrap();
+    until("deletion", || addresses(dir.path()).is_empty()).await;
+    assert_eq!(BUSY.lock().unwrap().1, [1], "the first round had to wait");
+    app.close().await;
+}
+
+/// The database can be slow. The other loops go on meanwhile, and the app closes only after the
+/// round.
+#[tokio::test]
+async fn closing_waits_for_a_round_of_the_addresses_that_blocks_nothing_else() {
+    static ROUND: Mutex<Option<std::sync::mpsc::Receiver<()>>> = Mutex::new(None);
+    static IN_ROUND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    fn slow(_: &Arc<DesktopApp>, name: &'static str) {
+        if name == "addresses"
+            && let Some(end) = ROUND.lock().unwrap().take()
+        {
+            IN_ROUND.store(true, std::sync::atomic::Ordering::SeqCst);
+            let _ = end.recv_timeout(Duration::from_secs(8));
+        }
+    }
+    let (end, ended) = std::sync::mpsc::channel();
+    *ROUND.lock().unwrap() = Some(ended);
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new(ENGINE);
+    let mut parts = parts(docker.port, Arc::new(keychain()));
+    parts.each_round = slow;
+    let app = with_parts(parts);
+    app.desktop
+        .start(options(dir.path(), false), &Handle::current(), &a_turn())
+        .unwrap();
+    until("round", || {
+        IN_ROUND.load(std::sync::atomic::Ordering::SeqCst)
+    })
+    .await;
+    // On one thread, this comes only while the round holds none.
+    app.in_order().await;
+    let mut close = std::pin::pin!(app.close());
+    let early = tokio::time::timeout(Duration::from_millis(300), &mut close).await;
+    assert!(early.is_err(), "closed during the round");
+    end.send(()).expect("the round waits still");
+    close.await;
 }

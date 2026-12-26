@@ -99,8 +99,13 @@ has the rule for each kind of helper, and `--check` says what a start would do
 without a change to the data.
 
 When background earning starts another copy of this version, that stays as it is.
-The screens open with a note that names both copies. The helper of this version
-starts and holds its place, but it does no work yet.
+The screens open with a note that names both copies. The helper works while no
+window is open: one process at a time works on a data folder.
+
+`--check --upgrade` answers one question for a setup program: may this version
+replace the earlier one? It exits 0 for yes and 3 for no, with the reason. A
+yes comes with what this version does not have yet, for the user who changes. Any
+other end is no answer, and a setup takes that as a no.
 
 ## Package compatibility
 
