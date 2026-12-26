@@ -41,6 +41,17 @@ export function isStillStarting(error: unknown): boolean {
   return errorText(error) === STILL_STARTING;
 }
 
+/** Rust is starting and waits for something that the user should know, in their language. */
+export class StillWaiting extends Error {
+  constructor(readonly waitsFor: string) {
+    super(STILL_STARTING);
+  }
+}
+
+function waitsFor(error: unknown): string {
+  return error instanceof StillWaiting ? error.waitsFor : "";
+}
+
 /** Rust will not start with the data it found. Asking again gives the same answer. */
 export class StartRefused extends Error {}
 
@@ -50,13 +61,15 @@ export class StartRefused extends Error {}
  */
 export function startNote(start: TakeoverStatus): string {
   if (start.state === "done") return start.detail;
-  if (start.state === "pending") throw new Error(STILL_STARTING);
+  if (start.state === "pending") {
+    throw start.reason === "waits" ? new StillWaiting(start.detail) : new Error(STILL_STARTING);
+  }
   throw new StartRefused([start.reason, start.detail].filter(Boolean).join(": "));
 }
 
-/** The calm page shown while Rust starts. */
-export function renderStarting(): string {
-  return `<main class="center" data-boot="starting"><section class="panel"><h1>${ht("boot.starting.title")}</h1><p role="status">${ht("boot.starting.body")}</p></section></main>`;
+/** The calm page shown while Rust starts. waits says what for, "" when that is only itself. */
+export function renderStarting(waits = ""): string {
+  return `<main class="center" data-boot="starting"><section class="panel"><h1>${ht("boot.starting.title")}</h1><p role="status">${waits ? escapeHtml(waits) : ht("boot.starting.body")}</p></section></main>`;
 }
 
 /** The failed page, with the error, and a Try again button when that can help. */
@@ -77,8 +90,11 @@ export interface BootSteps {
    * took over, so the older one asks for nothing more.
    */
   load(beforePage: (run: () => void) => void, stillMine: <T>(read: Promise<T>) => Promise<T>): Promise<() => void>;
-  /** Draw the starting page. Called once, on the first STILL_STARTING. */
-  showStarting(): void;
+  /**
+   * Draw the starting page. Called on the first STILL_STARTING, and when what the start waits
+   * for changes.
+   */
+  showStarting(waits: string): void;
   /** Draw the failed page for error. */
   showFailed(error: unknown): void;
   sleep(ms: number): Promise<void>;
@@ -103,6 +119,7 @@ export async function bootWhenReady(steps: BootSteps): Promise<boolean> {
   let delay = FIRST_DELAY_MS;
   let ended = false;
   let drawn = false;
+  let waits = "";
   let prepare = () => {};
   const stillMine = async <T>(read: Promise<T>): Promise<T> => {
     const value = await read;
@@ -113,11 +130,14 @@ export async function bootWhenReady(steps: BootSteps): Promise<boolean> {
     prepare();
     steps.showFailed(error);
   };
-  steps.after(steps.waitMs ?? BOOT_WAIT_MS, () => {
+  const limit = () => steps.after(steps.waitMs ?? BOOT_WAIT_MS, () => {
     if (ended || !current()) return;
+    // The page says what it waits for, and Rust gives up by itself.
+    if (waits) return limit();
     drawn = true;
     showFailed(new Error(STILL_STARTING));
   });
+  limit();
   for (;;) {
     if (!current()) return false;
     try {
@@ -135,9 +155,10 @@ export async function bootWhenReady(steps: BootSteps): Promise<boolean> {
         showFailed(error);
         return false;
       }
-      if (!drawn) {
+      if (!drawn || waitsFor(error) !== waits) {
+        waits = waitsFor(error);
         prepare();
-        steps.showStarting();
+        steps.showStarting(waits);
         drawn = true;
       }
       await steps.sleep(delay);
@@ -171,8 +192,8 @@ export function createBoot(page: BootPage): () => Promise<boolean> {
     const mine = ++generation;
     return bootWhenReady({
       load: page.load,
-      showStarting: () => {
-        page.root.innerHTML = renderStarting();
+      showStarting: (waits) => {
+        page.root.innerHTML = renderStarting(waits);
         focusHeading(page.root);
       },
       showFailed: (error) => {

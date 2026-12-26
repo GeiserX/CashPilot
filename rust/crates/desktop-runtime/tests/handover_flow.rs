@@ -1,13 +1,19 @@
 //! The whole takeover, from the first look to `Done`, on a computer whose service manager
 //! starts the registered helper again as soon as it ends.
 
+#[path = "support/no_vm.rs"]
+mod no_vm;
+use no_vm::NoVm;
+
 mod support;
 
 use cashpilot_backup::verify_backup_readonly;
 use cashpilot_desktop_runtime::fault::set_hook;
-use cashpilot_desktop_runtime::handover::flow::earning_note;
+use cashpilot_desktop_runtime::handover::flow::{earning_note, news, news_are_read};
+use cashpilot_desktop_runtime::handover::guard;
+use cashpilot_desktop_runtime::handover::old_vm::VmHost;
 use cashpilot_desktop_runtime::handover::start::{DataState, data_state, ready_to_open};
-use cashpilot_desktop_runtime::handover::texts::earning_uses_another_copy;
+use cashpilot_desktop_runtime::handover::texts::{self, earning_uses_another_copy};
 use cashpilot_desktop_runtime::helper::{RegistrationBinding, RegistrationLock};
 use cashpilot_desktop_runtime::paths::TargetOs;
 use cashpilot_desktop_runtime::takeover::{
@@ -97,8 +103,27 @@ struct Computer {
     reads: usize,
     /// Somebody puts this setup there just before the lock for it is taken.
     changed_before_the_lock: Option<Job>,
+    /// A Secure VM is installed.
+    secure_vm: bool,
     /// What happened, in order.
     events: Vec<String>,
+}
+
+struct HasVm;
+
+impl VmHost for HasVm {
+    fn folder_exists(&self, _: &str) -> Result<bool, String> {
+        Ok(true)
+    }
+    fn task_exists(&self, _: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+    fn is_file(&self, _: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+    fn task_program(&self, _: &str) -> Result<Option<String>, String> {
+        Ok(None)
+    }
 }
 
 struct World {
@@ -154,6 +179,7 @@ impl World {
             &keychain,
             self,
         )
+        .with_vm_host(self.vm())
         .with_legacy_hostname("old-host");
         ctx.free_disk_bytes_override = Some(Ok(self.get(|is| is.free).unwrap_or(u64::MAX)));
         ctx.published_last_time = self.get(|is| is.published_last_time);
@@ -171,6 +197,20 @@ impl World {
 
     fn check(&self) -> CheckReport {
         self.with(CallerRole::Window, run_check)
+    }
+
+    fn vm(&self) -> &'static dyn VmHost {
+        match self.get(|is| is.secure_vm) {
+            true => &HasVm,
+            false => &NoVm,
+        }
+    }
+
+    /// Why a setup may not replace the earlier program.
+    fn setup_refusal(&self) -> Option<&'static str> {
+        let here = |_: &[String]| Ok(self.app.clone());
+        let answer = guard::check_upgrade(&self.app, &self.env, self, &here, self.vm());
+        answer.err().map(|stop| stop.reason)
     }
 
     /// The program and the arguments of the setup, read as the scheduled task on Windows is.
@@ -1270,6 +1310,553 @@ fn refused_and_left_alone(world: &World, reason: &str, said: &str) {
         out.detail
     );
     assert_eq!(before, (setup(), data(&world.app), copies(&world.app)));
+}
+
+/// An earlier version that does something this one cannot do yet stays, with its helper, and not
+/// one file of its folder changes: no lock, no note of this process, no record.
+#[test]
+fn an_earlier_version_that_can_do_more_stays_as_it_is() {
+    let tmp = old_folder();
+    let config = r#"{"mode":"follower","pairingRevision":"revision-1"}"#;
+    std::fs::write(tmp.path().join("config.json"), config).unwrap();
+    let world = World::old(tmp.path());
+    let now = || {
+        let computer = world.get(|is| (is.registration.clone(), is.events.clone()));
+        (computer, picture(&world.app, &|_| false))
+    };
+    let before = now();
+    let report = world.check();
+    assert_eq!(report.findings[0].code, "feature_missing", "{report:?}");
+    let out = world.refused();
+    assert_eq!(out.reason, "feature_missing");
+    let next = "https://github.com/GeiserX/CashPilot-Desktop/releases/latest";
+    assert!(out.detail.contains(next), "{}", out.detail);
+    assert_eq!(before, now());
+
+    // The same folder with the switch for these commands off is taken over.
+    let off = r#"{"mode":"follower","pairingRevision":"revision-1","serverCommandsOff":true}"#;
+    std::fs::write(tmp.path().join("config.json"), off).unwrap();
+    world.done();
+}
+
+/// Nobody would look after such a service: this version cannot start it, and the identity of a node
+/// is not in a volume of Docker. So the helper does not take over either, and no text tells the
+/// user to remove the service.
+#[test]
+fn a_service_without_docker_keeps_the_earlier_version_for_the_helper_too() {
+    for role in [CallerRole::Window, CallerRole::Daemon] {
+        let tmp = old_folder();
+        let world = World::old(tmp.path());
+        put(&world, NATIVE, RUNS_WITHOUT_DOCKER);
+        let now = || {
+            let computer = world.get(|is| (is.registration.clone(), is.events.clone()));
+            (computer, picture(&world.app, &|_| false))
+        };
+        let before = now();
+        let out = world.with(role, |ctx| run(ctx).unwrap());
+        assert_eq!(out.state, TakeoverState::Refused, "{role:?}");
+        assert_eq!(out.reason, "feature_missing", "{role:?}");
+        assert!(out.detail.contains(&texts::runs_without_docker()));
+        assert!(out.detail.contains(&texts::keep_the_earlier_version()));
+        assert_eq!(before, now(), "{role:?}");
+        // The user removed it in the earlier version for a reason of their own.
+        put(&world, NATIVE, r#"{"entries":{}}"#);
+        world.done();
+    }
+}
+
+fn sql(world: &World, sql: &str) {
+    let db = rusqlite::Connection::open(world.app.join(DATABASE)).unwrap();
+    db.execute_batch(sql).unwrap();
+}
+
+fn put(world: &World, name: &str, text: &str) {
+    let path = world.app.join(name);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+fn backup(world: &World, kind: &str) {
+    sql(
+        world,
+        &format!("INSERT INTO state_backups(slug,method,confirmed_at) VALUES ('x','{kind}','')"),
+    );
+}
+
+/// The service is named after its runtime.
+fn deployment(world: &World, runtime: &str) {
+    let columns = "slug,container_id,name,image,status,runtime,created_at,updated_at";
+    let row = format!("'x{runtime}','','x','i','running','{runtime}','then','then'");
+    sql(
+        world,
+        &format!("INSERT INTO deployments({columns}) VALUES ({row})"),
+    );
+}
+
+const RECORD: &str = cashpilot_desktop_runtime::takeover::TAKEOVER_STATE_REL;
+const ERASE: &str = cashpilot_desktop_runtime::paths::ERASE_MARKER_FILE;
+const RESTORE: &str = ".restore-in-progress";
+const NATIVE: &str = "native/state.json";
+const RUNS_WITHOUT_DOCKER: &str =
+    r#"{"entries":{"mysterium":{"pid":41,"binPath":"/x/myst","desired":"running"}}}"#;
+/// The earlier version keeps the entry of a service that the user stopped.
+const STOPPED_WITHOUT_DOCKER: &str =
+    r#"{"entries":{"mysterium":{"pid":0,"binPath":"/x/myst","desired":"stopped"}}}"#;
+const JOINED: &str = r#"{"mode":"follower","pairingRevision":"revision-1"}"#;
+
+/// A folder that this version took over.
+fn our_own(world: &World) {
+    world.done();
+    world.set(|is| is.events.clear());
+}
+
+/// The program was opened from any folder and never installed.
+fn portable(world: &World) {
+    world.set(|is| *is = Computer::default());
+}
+
+type State = (&'static str, fn(&World), Option<&'static str>);
+
+/// Every state of a folder, and why this version may not work there.
+const STATES: &[State] = &[
+    (
+        "no folder",
+        |w| {
+            portable(w);
+            fs::remove_dir_all(&w.app).unwrap()
+        },
+        None,
+    ),
+    (
+        "a new folder",
+        |w| {
+            portable(w);
+            fs::remove_dir_all(&w.app).unwrap();
+            fs::create_dir(&w.app).unwrap()
+        },
+        None,
+    ),
+    ("this version", our_own, None),
+    (
+        "this version, joined to a server",
+        |w| {
+            our_own(w);
+            let mut config: serde_json::Value =
+                serde_json::from_slice(&fs::read(w.app.join("config.json")).unwrap()).unwrap();
+            config["mode"] = "follower".into();
+            config["pairingRevision"] = "revision-1".into();
+            put(w, "config.json", &config.to_string());
+        },
+        None,
+    ),
+    (
+        "this version, with a route of the earlier one",
+        |w| {
+            our_own(w);
+            sql(w, "INSERT INTO routes VALUES ('x',1,'then')")
+        },
+        Some("feature_missing"),
+    ),
+    (
+        "this version, with a later database",
+        |w| {
+            our_own(w);
+            sql(w, "PRAGMA user_version=9")
+        },
+        Some("database_incompatible"),
+    ),
+    ("an earlier version", |_| {}, None),
+    ("an earlier version that is portable", portable, None),
+    (
+        "portable, takes commands",
+        |w| {
+            portable(w);
+            put(w, "config.json", JOINED)
+        },
+        Some("feature_missing"),
+    ),
+    (
+        "portable, 1.x",
+        |w| {
+            portable(w);
+            put(w, "config.json", r#"{"firstRunComplete":true}"#)
+        },
+        Some("desktop_1x"),
+    ),
+    (
+        "takes commands",
+        |w| put(w, "config.json", JOINED),
+        Some("feature_missing"),
+    ),
+    (
+        "a Secure VM is installed",
+        |w| w.set(|is| is.secure_vm = true),
+        Some("feature_missing"),
+    ),
+    (
+        "a service in the Secure VM",
+        |w| {
+            sql(
+                w,
+                "INSERT INTO securevm_placements(slug,state,install_id) VALUES ('x','placed','i')",
+            )
+        },
+        Some("feature_missing"),
+    ),
+    (
+        "a proxied copy",
+        |w| {
+            sql(
+                w,
+                "INSERT INTO proxied_copies(proxy_id,slug,created_at) VALUES (1,'x','then')",
+            )
+        },
+        Some("feature_missing"),
+    ),
+    (
+        "a route",
+        |w| sql(w, "INSERT INTO routes VALUES ('x',1,'then')"),
+        Some("feature_missing"),
+    ),
+    (
+        "an unfinished restore of a service",
+        |w| {
+            sql(
+                w,
+                "INSERT INTO restore_holds(slug,started_at) VALUES ('x','then')",
+            )
+        },
+        Some("feature_missing"),
+    ),
+    (
+        "a backup was exported",
+        |w| backup(w, "export"),
+        Some("feature_missing"),
+    ),
+    (
+        "a backup was put back",
+        |w| backup(w, "restore"),
+        Some("feature_missing"),
+    ),
+    (
+        "a backup of another kind",
+        |w| backup(w, "of a later version"),
+        Some("feature_missing"),
+    ),
+    (
+        "a backup that the user confirmed",
+        |w| backup(w, "manual"),
+        None,
+    ),
+    (
+        "a service without Docker",
+        |w| put(w, NATIVE, RUNS_WITHOUT_DOCKER),
+        Some("feature_missing"),
+    ),
+    (
+        "a service without Docker that is stopped",
+        |w| put(w, NATIVE, STOPPED_WITHOUT_DOCKER),
+        Some("feature_missing"),
+    ),
+    (
+        "a service without Docker that is not on its list",
+        |w| deployment(w, "native"),
+        Some("feature_missing"),
+    ),
+    (
+        "portable, a service without Docker",
+        |w| {
+            portable(w);
+            put(w, NATIVE, STOPPED_WITHOUT_DOCKER)
+        },
+        Some("feature_missing"),
+    ),
+    (
+        "only a service without Docker",
+        |w| {
+            portable(w);
+            fs::remove_dir_all(&w.app).unwrap();
+            put(w, NATIVE, STOPPED_WITHOUT_DOCKER)
+        },
+        Some("feature_missing"),
+    ),
+    (
+        "this version, with a service without Docker of the earlier one",
+        |w| {
+            our_own(w);
+            put(w, NATIVE, STOPPED_WITHOUT_DOCKER)
+        },
+        Some("feature_missing"),
+    ),
+    (
+        "services with Docker, and an empty list of the others",
+        |w| {
+            put(w, NATIVE, r#"{"entries":{}}"#);
+            deployment(w, "docker");
+            deployment(w, "")
+        },
+        None,
+    ),
+    (
+        "a damaged list of the services without Docker",
+        |w| put(w, NATIVE, "{"),
+        Some("feature_unknown"),
+    ),
+    (
+        "this version, with a damaged list of the services without Docker",
+        |w| {
+            our_own(w);
+            put(w, NATIVE, "{")
+        },
+        Some("feature_unknown"),
+    ),
+    #[cfg(unix)]
+    (
+        "only a link in the place of the list of the services without Docker",
+        |w| {
+            portable(w);
+            fs::remove_dir_all(&w.app).unwrap();
+            fs::create_dir_all(w.app.join("native")).unwrap();
+            std::os::unix::fs::symlink("none", w.app.join(NATIVE)).unwrap()
+        },
+        Some("feature_unknown"),
+    ),
+    (
+        "an unknown mode",
+        |w| put(w, "config.json", r#"{"mode":"leader"}"#),
+        Some("feature_unknown"),
+    ),
+    (
+        "settings of 1.x",
+        |w| put(w, "config.json", r#"{"firstRunComplete":true}"#),
+        Some("desktop_1x"),
+    ),
+    (
+        "the database of 1.x",
+        |w| put(w, "data/desktop.db", ""),
+        Some("desktop_1x"),
+    ),
+    (
+        "damaged settings",
+        |w| put(w, "config.json", "{"),
+        Some("invalid_config"),
+    ),
+    (
+        "a folder in the place of the settings",
+        |w| {
+            fs::remove_file(w.app.join("config.json")).unwrap();
+            fs::create_dir(w.app.join("config.json")).unwrap()
+        },
+        Some("unsafe_folder"),
+    ),
+    (
+        "a database with two names",
+        |w| fs::hard_link(w.app.join(DATABASE), w.app.join("data/other")).unwrap(),
+        Some("unsafe_folder"),
+    ),
+    (
+        "an empty database with its WAL",
+        |w| {
+            put(w, DATABASE, "");
+            put(w, &format!("{DATABASE}-wal"), "rows")
+        },
+        Some("database_unreadable"),
+    ),
+    (
+        "an empty database with its journal",
+        |w| {
+            put(w, DATABASE, "");
+            put(w, &format!("{DATABASE}-journal"), "rows")
+        },
+        Some("database_unreadable"),
+    ),
+    (
+        "only the WAL of a database",
+        |w| {
+            fs::remove_file(w.app.join(DATABASE)).unwrap();
+            put(w, &format!("{DATABASE}-wal"), "rows")
+        },
+        Some("database_unreadable"),
+    ),
+    (
+        "a later database",
+        |w| sql(w, "PRAGMA user_version=9"),
+        Some("database_incompatible"),
+    ),
+    (
+        "a database with one more table",
+        |w| sql(w, "CREATE TABLE of_a_later_version (x)"),
+        Some("database_incompatible"),
+    ),
+    (
+        "a damaged identity",
+        |w| put(w, "data/.client_id", "{"),
+        Some("invalid_client_id"),
+    ),
+    ("a damaged record", |w| put(w, RECORD, "{"), None),
+    (
+        "an unfinished erase",
+        |w| put(w, ERASE, ""),
+        Some("uninstall_in_progress"),
+    ),
+    (
+        "an unfinished restore",
+        |w| put(w, RESTORE, ""),
+        Some("restore_in_progress"),
+    ),
+    #[cfg(unix)]
+    (
+        "data behind a link",
+        |w| {
+            let other = w.app.join("elsewhere");
+            fs::rename(w.app.join("data"), &other).unwrap();
+            std::os::unix::fs::symlink(&other, w.app.join("data")).unwrap();
+        },
+        Some("unsafe_folder"),
+    ),
+    #[cfg(unix)]
+    (
+        "settings that cannot be read",
+        |w| mode(w, "config.json", 0o000),
+        Some("invalid_config"),
+    ),
+    #[cfg(unix)]
+    (
+        "a database that cannot be written",
+        |w| mode(w, DATABASE, 0o400),
+        Some("backup_failed"),
+    ),
+    #[cfg(unix)]
+    (
+        "only the earlier helper is left to replace, and the database cannot be written",
+        |w| {
+            let earlier = w.get(Computer::clone);
+            our_own(w);
+            fs::remove_file(w.app.join(RECORD)).unwrap();
+            w.set(|is| *is = earlier);
+            mode(w, DATABASE, 0o400)
+        },
+        Some("backup_failed"),
+    ),
+];
+
+#[cfg(unix)]
+fn mode(world: &World, name: &str, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(world.app.join(name), fs::Permissions::from_mode(mode)).unwrap();
+}
+
+/// The setup replaces the program, and then the new one must start. So the setup, `--check` and
+/// the start give one answer about each folder. Who is refused keeps everything as it was.
+#[test]
+fn a_setup_and_the_start_give_one_answer_about_every_folder() {
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..THREADS {
+            scope.spawn(|| {
+                while let Some(state) = STATES.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    asked_in_every_way(state);
+                }
+            });
+        }
+    });
+}
+
+fn asked_in_every_way((name, make, refusal): &State) {
+    let tmp = old_folder();
+    let world = World::old(tmp.path());
+    make(&world);
+    let now = || {
+        let computer = world.get(|is| {
+            let setup = (is.registration.clone(), is.loaded.clone());
+            (setup, is.processes.clone(), is.events.clone())
+        });
+        let cannot_be_read = |rel: &str| {
+            let path = world.app.join(rel);
+            !path.is_dir() && fs::File::open(path).is_err()
+        };
+        let there = world.app.exists();
+        let files = there.then(|| picture(&world.app, &cannot_be_read));
+        (computer, files)
+    };
+    let before = now();
+    assert_eq!(world.setup_refusal(), *refusal, "{name}: the setup");
+    assert_eq!(before, now(), "{name}: the setup changed something");
+    let report = world.check();
+    let refused = report.findings.iter().find(|f| f.level == "refuse");
+    let code = refused.map(|found| found.code.as_str());
+    assert_eq!(code, *refusal, "{name}: --check");
+    assert_eq!(before, now(), "{name}: --check changed something");
+
+    let out = world.start();
+    let code = (out.state != TakeoverState::Done).then_some(out.reason.as_str());
+    assert_eq!(code, *refusal, "{name}: the start ({})", out.detail);
+    // The start tries to write last, so by then it has noted itself in the folder.
+    match *refusal {
+        None => {}
+        Some("backup_failed") => assert_eq!(before.0, now().0, "{name}"),
+        Some(_) => assert_eq!(before, now(), "{name}: the start changed something"),
+    }
+}
+
+/// A user of this version joined a server, and one later start gave up on a lock that somebody
+/// held too long. The folder is still one of this version, so the next start opens it.
+#[test]
+fn one_refused_start_never_turns_our_folder_into_an_earlier_one() {
+    let (tmp, world) = current_folder(true);
+    let path = tmp.path().join("config.json");
+    let mut config: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    config["mode"] = "follower".into();
+    config["pairingRevision"] = "revision-1".into();
+    config["serverCommandsOff"] = false.into();
+    config["serverCommandsChosen"] = true.into();
+    fs::write(&path, serde_json::to_vec(&config).unwrap()).unwrap();
+
+    world.set(|is| is.loaded = Some(job(OLD, None)));
+    let lock = cashpilot_backup::MigrateLock::try_acquire(tmp.path()).unwrap();
+    *world.migrate_holder.lock().unwrap() = Some((u32::MAX, lock));
+    for _ in 0..2 {
+        assert_eq!(world.refused().reason, "lock_timeout");
+    }
+    *world.migrate_holder.lock().unwrap() = None;
+    world.done();
+    world.set(|is| is.loaded = None);
+    world.done();
+}
+
+/// Who changes from an earlier version reads once what is missing, also when the background helper
+/// was first in the folder. Who begins with this version has nothing to read.
+#[test]
+fn what_is_missing_is_told_once_after_the_change() {
+    for role in [CallerRole::Window, CallerRole::Daemon] {
+        let tmp = old_folder();
+        let world = World::old(tmp.path());
+        assert_eq!(news(tmp.path()), None, "nothing was changed yet");
+        let out = world.with(role, |ctx| run(ctx).unwrap());
+        assert_eq!(out.state, TakeoverState::Done, "{}", out.detail);
+        assert!(news(tmp.path()).unwrap().contains("4.0.1"));
+        // A start that is refused does not lose it, and the folder stays one of this version.
+        world.set(|is| is.registration_unreadable = true);
+        world.set(|is| is.loaded = Some(job(OLD, None)));
+        world.refused();
+        assert_eq!(news(tmp.path()), None, "not before the app opens");
+        let record = read_takeover_record(tmp.path()).unwrap().unwrap();
+        assert!(record.is_ours() && record.state == TakeoverState::Refused);
+        world.set(|is| (is.registration_unreadable, is.loaded) = (false, None));
+        world.done();
+        assert!(news(tmp.path()).is_some());
+
+        news_are_read(tmp.path()).unwrap();
+        assert_eq!(news(tmp.path()), None);
+        // The earlier version is opened again, and this one after it.
+        world.set(|is| is.registration = old_computer().registration);
+        world.set(supervise);
+        world.done();
+        assert_eq!(news(tmp.path()), None);
+    }
+    let new = tempfile::tempdir().unwrap();
+    World::new(new.path(), Computer::default()).done();
+    assert_eq!(news(new.path()), None);
 }
 
 /// A start that has nothing to do asks launchd one question about the job, not more.

@@ -16,6 +16,9 @@ use std::sync::OnceLock;
 /// Every text in every language of CashPilot. English is the source, and each language has all.
 const MESSAGES: &str = include_str!("../../locales/takeover_messages.json");
 
+/// The last release of the earlier version. The new ones come from another repository.
+const EARLIER_RELEASE: &str = "https://github.com/GeiserX/CashPilot-Desktop/releases/latest";
+
 /// The language of the texts. Only the window sets it: the daemon's log and the command line
 /// are English. Tests keep it per thread.
 #[cfg(not(test))]
@@ -389,6 +392,11 @@ pub fn unlock_the_keychain() -> String {
     text("unlock_the_keychain", &[])
 }
 
+/// The end of a cleanup that was to delete the data of a CashPilot that is open.
+pub fn close_it_and_uninstall_again() -> String {
+    text("close_it_and_uninstall_again", &[])
+}
+
 pub fn folder_of_desktop_1x() -> String {
     text("folder_of_desktop_1x", &[])
 }
@@ -463,6 +471,60 @@ pub fn make_room(size: &str, copies: &str, backups: &Path, unknown: &[PathBuf]) 
             &[("steps", &steps), ("folder", &shown(folder))],
         )
     })
+}
+
+pub fn uses_the_secure_vm() -> String {
+    text("uses_the_secure_vm", &[])
+}
+
+pub fn takes_server_commands() -> String {
+    text("takes_server_commands", &[])
+}
+
+pub fn uses_proxied_copies() -> String {
+    text("uses_proxied_copies", &[])
+}
+
+pub fn runs_without_docker() -> String {
+    text("runs_without_docker", &[])
+}
+
+pub fn has_service_backups() -> String {
+    text("has_service_backups", &[])
+}
+
+pub fn has_an_unfinished_restore() -> String {
+    text("has_an_unfinished_restore", &[])
+}
+
+/// The earlier version may be gone: a setup or a package manager can have replaced it.
+pub fn keep_the_earlier_version() -> String {
+    text("keep_the_earlier_version", &[("url", EARLIER_RELEASE)])
+}
+
+/// After a cause that the user can end in the earlier version.
+pub fn keep_the_earlier_version_or_switch_off() -> String {
+    text(
+        "keep_the_earlier_version_or_switch_off",
+        &[("url", EARLIER_RELEASE)],
+    )
+}
+
+/// For everybody who changes from an earlier version, before and after it.
+pub fn what_comes_back_later() -> String {
+    text("what_comes_back_later", &[])
+}
+
+pub fn waits_for_the_helper() -> String {
+    text("waits_for_the_helper", &[])
+}
+
+pub fn another_window() -> String {
+    text("another_window", &[])
+}
+
+pub fn helper_stays() -> String {
+    text("helper_stays", &[])
 }
 
 /// A cause that has no text of its own, and the steps.
@@ -571,6 +633,7 @@ mod tests {
             sign_in_here(),
             unlock_the_keychain(),
             folder_of_desktop_1x(),
+            close_it_and_uninstall_again(),
             database_of_a_newer_version(),
             another_data_folder(),
             file_with_two_names(),
@@ -588,6 +651,18 @@ mod tests {
             cause_and_steps("cause", "steps"),
             open_again("cause"),
             not_copied_yet("reasons"),
+            uses_the_secure_vm(),
+            takes_server_commands(),
+            uses_proxied_copies(),
+            runs_without_docker(),
+            has_service_backups(),
+            has_an_unfinished_restore(),
+            keep_the_earlier_version(),
+            keep_the_earlier_version_or_switch_off(),
+            what_comes_back_later(),
+            waits_for_the_helper(),
+            another_window(),
+            helper_stays(),
         ];
         for os in [TargetOs::MacOs, TargetOs::Windows, TargetOs::Linux] {
             all.extend([

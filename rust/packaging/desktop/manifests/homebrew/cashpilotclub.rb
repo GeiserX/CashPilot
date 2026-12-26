@@ -1,5 +1,5 @@
 # Template. packaging/desktop/manifests/render.sh writes the rendered cask; copy that to the tap's Casks/.
-cask "cashpilot-desktop" do
+cask "cashpilotclub" do
   arch arm: "arm64", intel: "amd64"
 
   version "@VERSION@"
@@ -20,6 +20,27 @@ cask "cashpilot-desktop" do
 
   app "cashpilot-desktop.app"
 
+  # An earlier version stays when it does something that this one cannot do yet. The new
+  # application answers that before it is installed. No answer counts as "no". Who may go on
+  # reads what this version does not have yet, because Homebrew shows the caveats last.
+  #
+  # Not preflight_steps, although Homebrew asks for it: those run with a home folder of their
+  # own, so the application would find no data there and let everybody go on.
+  preflight do
+    program = staged_path/"cashpilot-desktop.app/Contents/MacOS/CashPilot Desktop"
+    answer = system_command program,
+                            args:         ["--check", "--upgrade"],
+                            must_succeed: false,
+                            timeout:      60
+    unless answer.success?
+      why = answer.stdout.strip
+      why = "This version could not find out if it can do everything your earlier version does here." if why.empty?
+      raise ::Cask::CaskError, why
+    end
+    news = answer.stdout.strip
+    ohai "Before you change to this version", news unless news.empty?
+  end
+
   zap launchctl: "cloud.cashpilot.desktop.helper",
       trash:     [
         "~/.tart/cache/IPSWs/UniversalMac_26.6.2_25G83_Restore.ipsw",
@@ -39,6 +60,9 @@ cask "cashpilot-desktop" do
   # The helper is in zap only: brew runs a cask's uninstall step on every upgrade,
   # which would unload the helper and delete its LaunchAgent each time.
   caveats <<~EOS
+    If you come from version 2: usage, activity and the alert for a service with
+    almost no traffic come back in version 4.0.1.
+
     If you turned on the background helper, turn it off in Settings before you
     uninstall, or uninstall with --zap.
 

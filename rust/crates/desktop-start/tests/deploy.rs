@@ -196,7 +196,7 @@ fn just_started(docker: &FakeDocker, dir: &Path, provider: &Provider, yml: &str)
     parts.fleet = fleet_at(&provider.base);
     let app = with_parts(parts);
     app.desktop
-        .start(options(dir, false), &Handle::current())
+        .start(options(dir, false), &Handle::current(), &a_turn())
         .unwrap();
     app
 }

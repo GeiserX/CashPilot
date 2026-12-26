@@ -1,5 +1,9 @@
 //! Red/green regression tests for PR #1434 CodeRabbit R1 findings.
 
+#[path = "support/no_vm.rs"]
+mod no_vm;
+use no_vm::NoVm;
+
 #[cfg(unix)]
 use cashpilot_desktop_runtime::crypto::load_native_registry;
 use cashpilot_desktop_runtime::helper::{HelperManager, HelperStatus};
@@ -59,21 +63,24 @@ fn check<P: AsRef<Path>, K: KeychainBackend>(
             panic!("a check registers nothing")
         }
     }
-    run_check(&TakeoverContext::new(
-        CallerRole::Window,
-        TargetOs::MacOs,
-        app_dir.as_ref(),
-        None,
-        env,
-        9000,
-        None,
-        "/opt/cashpilot/cashpilot-desktop",
-        500,
-        &Nothing,
-        &Nothing,
-        *keychain,
-        &SystemClock,
-    ))
+    run_check(
+        &TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::MacOs,
+            app_dir.as_ref(),
+            None,
+            env,
+            9000,
+            None,
+            "/opt/cashpilot/cashpilot-desktop",
+            500,
+            &Nothing,
+            &Nothing,
+            *keychain,
+            &SystemClock,
+        )
+        .with_vm_host(&NoVm),
+    )
 }
 
 #[derive(Default)]
@@ -429,7 +436,8 @@ fn r1_m03_takeover_verifies_key_decrypts_ciphertext_and_falls_back_to_file() {
         &NoopReg,
         &kc_wrong,
         &FixedClock,
-    );
+    )
+    .with_vm_host(&NoVm);
     let out = takeover::run(&ctx).unwrap();
     assert_eq!(
         out.state,
@@ -554,7 +562,8 @@ fn r1_m00_m09_m21_preflight_refuses_malformed_and_locked_key_without_stopping_or
         &OldReg,
         &kc_empty,
         &FixedClock,
-    );
+    )
+    .with_vm_host(&NoVm);
     let out1 = takeover::run(&ctx1).unwrap();
     assert_eq!(out1.state, TakeoverState::Refused);
     assert_eq!(out1.reason, "key_unreadable");
@@ -591,7 +600,8 @@ fn r1_m00_m09_m21_preflight_refuses_malformed_and_locked_key_without_stopping_or
         &OldReg,
         &LockedKc,
         &FixedClock,
-    );
+    )
+    .with_vm_host(&NoVm);
     let out2 = takeover::run(&ctx2).unwrap();
     assert_eq!(out2.state, TakeoverState::Refused);
     assert_eq!(out2.reason, "key_unreadable");
@@ -1166,7 +1176,7 @@ fn r3_takeover_validates_registration_rewrite_before_stopping_helper() {
         stop_timeout: Duration::from_secs(5),
         poll_interval: Duration::from_millis(10),
         free_disk_bytes_override: Some(Ok(1024 * 1024 * 1024)),
-        vm_host: &cashpilot_desktop_runtime::handover::old_vm::OsVmHost,
+        vm_host: &NoVm,
         published_last_time: false,
     };
 
@@ -1195,7 +1205,7 @@ fn r3_unified_lock_and_malformed_client_id_refused_before_stop() {
     let app_dir = tmp.path().join("CashPilot");
     let data_dir = app_dir.join("data");
     fs::create_dir_all(&data_dir).unwrap();
-    let orig_cfg = r#"{"firstRunComplete":true,"mode":"standalone","timezone":"UTC"}"#;
+    let orig_cfg = r#"{"firstRunComplete":true,"mode":"lead","timezone":"UTC"}"#;
     fs::write(app_dir.join("config.json"), orig_cfg).unwrap();
     let _s = Store::open(&data_dir).unwrap();
     drop(_s);
@@ -1272,7 +1282,8 @@ fn r3_unified_lock_and_malformed_client_id_refused_before_stop() {
         &reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
     let outcome = run_takeover(&ctx).unwrap();
     assert_eq!(outcome.state, TakeoverState::Refused);
     assert_eq!(outcome.reason, "invalid_client_id");
@@ -1344,7 +1355,7 @@ fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repa
         let data = root.join("data");
         fs::create_dir_all(&data).unwrap();
         let cfg = root.join("config.json");
-        fs::write(&cfg, r#"{"firstRunComplete":true,"mode":"standalone"}"#).unwrap();
+        fs::write(&cfg, r#"{"firstRunComplete":true,"mode":"lead"}"#).unwrap();
         let _s = Store::open(&data).unwrap();
         drop(_s);
     };
@@ -1409,6 +1420,7 @@ fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repa
         &kc,
         &clock,
     )
+    .with_vm_host(&NoVm)
     .with_timeouts(
         Duration::from_secs(1),
         Duration::from_millis(50),
@@ -1464,7 +1476,8 @@ fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repa
         reg2.as_ref(),
         kc2.as_ref(),
         clock2.as_ref(),
-    );
+    )
+    .with_vm_host(&NoVm);
     let initial = run_takeover(&ctx2).unwrap();
     assert_eq!(initial.state, TakeoverState::Done, "{initial:?}");
     rewrote.store(false, Ordering::SeqCst);
@@ -1487,21 +1500,24 @@ fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repa
         );
         lock_file.unlock().unwrap();
     }));
-    let done_repair = run_takeover(&TakeoverContext::new(
-        CallerRole::Daemon,
-        TargetOs::MacOs,
-        &app2,
-        None,
-        &env,
-        9022,
-        None,
-        "/opt/cashpilot/cashpilot-desktop",
-        600,
-        procs2.as_ref(),
-        reg2.as_ref(),
-        kc2.as_ref(),
-        clock2.as_ref(),
-    ))
+    let done_repair = run_takeover(
+        &TakeoverContext::new(
+            CallerRole::Daemon,
+            TargetOs::MacOs,
+            &app2,
+            None,
+            &env,
+            9022,
+            None,
+            "/opt/cashpilot/cashpilot-desktop",
+            600,
+            procs2.as_ref(),
+            reg2.as_ref(),
+            kc2.as_ref(),
+            clock2.as_ref(),
+        )
+        .with_vm_host(&NoVm),
+    )
     .unwrap();
     assert!(
         clock2.first_sleep.lock().unwrap().is_none(),
@@ -1741,7 +1757,7 @@ fn r3_readonly_preflight_and_daemon_refusal_create_no_shm_sidecars_on_wal_db() {
     fs::create_dir_all(&data_dir).unwrap();
     fs::write(
         app_dir.join("config.json"),
-        r#"{"firstRunComplete":true,"mode":"standalone"}"#,
+        r#"{"firstRunComplete":true,"mode":"lead"}"#,
     )
     .unwrap();
     let _store = Store::open(&data_dir).unwrap();
@@ -1843,7 +1859,8 @@ fn r3_readonly_preflight_and_daemon_refusal_create_no_shm_sidecars_on_wal_db() {
         &reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
     let outcome = run_takeover(&tk_ctx).unwrap();
     assert_eq!(outcome.state, TakeoverState::Refused);
     assert_eq!(outcome.reason, "database_incompatible");
@@ -1893,11 +1910,7 @@ fn r3_localized_windows_schtasks_docker_cmd_and_multi_sample_key() {
     let data_dir = app_dir.join("data");
     fs::create_dir_all(&data_dir).unwrap();
     let cfg_path = app_dir.join("config.json");
-    fs::write(
-        &cfg_path,
-        r#"{"firstRunComplete":true,"mode":"standalone"}"#,
-    )
-    .unwrap();
+    fs::write(&cfg_path, r#"{"firstRunComplete":true,"mode":"lead"}"#).unwrap();
 
     // 3. Multi-sample key tolerance (O4): first credential row is garbage, second row is valid ciphertext -> Done.
     let mk = MasterKey::generate().unwrap();
@@ -1985,7 +1998,8 @@ fn r3_localized_windows_schtasks_docker_cmd_and_multi_sample_key() {
         &reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
     let out = run_takeover(&tk_ctx).unwrap();
     assert_eq!(
         out.state,
@@ -2482,7 +2496,8 @@ fn r1_m12_unreadable_younger_candidate_not_exempt_by_age_alone() {
         &LegacyReg,
         &kc,
         &FixedClock,
-    );
+    )
+    .with_vm_host(&NoVm);
     let out = takeover::run(&ctx).unwrap();
     assert_eq!(
         out.state,
@@ -2579,6 +2594,7 @@ fn r1_minor42_takeover_deadlines_use_monotonic_clock_not_wall_clock() {
         &kc,
         &clock,
     )
+    .with_vm_host(&NoVm)
     .with_timeouts(
         Duration::from_millis(50),
         Duration::from_millis(50),
@@ -2662,7 +2678,8 @@ fn r1_minor43_sqlite_uri_encodes_literal_percent_in_data_dir() {
         &NoopReg,
         &kc,
         &FixedClock,
-    );
+    )
+    .with_vm_host(&NoVm);
     let out = takeover::run(&ctx).unwrap();
     assert_eq!(
         out.state,
@@ -2757,7 +2774,8 @@ fn r1_minor50_preflight_rejects_incompatible_user_version_before_config_write() 
         &reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
     let outcome = run_takeover(&tk).unwrap();
     assert_eq!(outcome.state, TakeoverState::Refused);
     assert_eq!(outcome.reason, "database_incompatible", "{outcome:?}");
@@ -3332,6 +3350,7 @@ fn r4_f1_a_new_folder_stays_done_after_30_writes_config_db_and_native_state() {
             &kc,
             &clock,
         )
+        .with_vm_host(&NoVm)
     };
 
     // 1. Fresh install writes Done and creates data/.client_id (merged=true).
@@ -3348,7 +3367,7 @@ fn r4_f1_a_new_folder_stays_done_after_30_writes_config_db_and_native_state() {
     // 2. 3.0 writes config.json -> relaunch must stay Done with 0 signals and no takeover.
     fs::write(
         app_dir.join("config.json"),
-        r#"{"firstRunComplete":true,"mode":"standalone"}"#,
+        r#"{"firstRunComplete":true,"mode":"lead"}"#,
     )
     .unwrap();
     let after_cfg = run_takeover(&make_ctx(9101)).unwrap();
@@ -3451,11 +3470,7 @@ fn r4_f2_completed_install_refuses_unreadable_files() {
     let data_dir = app_dir.join("data");
     fs::create_dir_all(&data_dir).unwrap();
     let cfg_path = app_dir.join("config.json");
-    fs::write(
-        &cfg_path,
-        r#"{"firstRunComplete":true,"mode":"standalone"}"#,
-    )
-    .unwrap();
+    fs::write(&cfg_path, r#"{"firstRunComplete":true,"mode":"lead"}"#).unwrap();
     let _s = Store::open(&data_dir).unwrap();
     drop(_s);
 
@@ -3482,7 +3497,8 @@ fn r4_f2_completed_install_refuses_unreadable_files() {
         &reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
     let init = run_takeover(&ctx_init).unwrap();
     assert_eq!(init.state, TakeoverState::Done, "{init:?}");
     assert!(init.migrated);
@@ -3513,6 +3529,7 @@ fn r4_f2_completed_install_refuses_unreadable_files() {
                 &kc,
                 &clock,
             )
+            .with_vm_host(&NoVm)
         };
         if unsafe { libc::geteuid() } != 0 {
             for (path, pid, reason) in [
@@ -3595,11 +3612,7 @@ fn r4_f4_mixed_key_accepted_preserves_stale_row_backup_and_surfaces_count() {
     let data_dir = app_dir.join("data");
     fs::create_dir_all(&data_dir).unwrap();
     let cfg_path = app_dir.join("config.json");
-    fs::write(
-        &cfg_path,
-        r#"{"firstRunComplete":true,"mode":"standalone"}"#,
-    )
-    .unwrap();
+    fs::write(&cfg_path, r#"{"firstRunComplete":true,"mode":"lead"}"#).unwrap();
 
     // Active key encrypts row 2; stale key encrypts row 1.
     let active_key = MasterKey::generate().unwrap();
@@ -3655,7 +3668,8 @@ fn r4_f4_mixed_key_accepted_preserves_stale_row_backup_and_surfaces_count() {
         &reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
 
     let out = run_takeover(&ctx).unwrap();
     assert_eq!(out.state, TakeoverState::Done, "{out:?}");
@@ -3785,7 +3799,7 @@ fn r4_f4_pure_wrong_key_refused_before_stop_with_files_untouched() {
     note_old_helper(&app_dir, "/opt/cashpilot/cashpilot-desktop", 4242);
     fs::write(
         &cfg_path,
-        r#"{"firstRunComplete":true,"mode":"standalone","timezone":"UTC"}"#,
+        r#"{"firstRunComplete":true,"mode":"lead","timezone":"UTC"}"#,
     )
     .unwrap();
 
@@ -3847,7 +3861,8 @@ fn r4_f4_pure_wrong_key_refused_before_stop_with_files_untouched() {
         &reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
 
     let out = run_takeover(&ctx).unwrap();
     assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
@@ -3940,7 +3955,7 @@ fn r4_f5_windows_schtasks_nonzero_requires_ps_absence_before_uninstall_deletes_d
     let tmp = TempDir::new().unwrap();
     let app_dir = tmp.path().join("CashPilot");
     fs::create_dir_all(app_dir.join("data")).unwrap();
-    fs::write(app_dir.join("config.json"), r#"{"mode":"standalone"}"#).unwrap();
+    fs::write(app_dir.join("config.json"), r#"{"mode":"lead"}"#).unwrap();
     let kc = MemKeychain::with_entry(KEYRING_SERVICE, ACCOUNT_MASTER_KEY, "kept-key");
     let hooks = DummyHooks {
         home: tmp.path().join("home"),
@@ -4029,7 +4044,7 @@ fn r5_r4_1_mixed_key_six_stale_rows_first_accepted_and_counted() {
     let cfg_path = app_dir.join("config.json");
     fs::write(
         &cfg_path,
-        r#"{"firstRunComplete":true,"mode":"standalone","timezone":"UTC"}"#,
+        r#"{"firstRunComplete":true,"mode":"lead","timezone":"UTC"}"#,
     )
     .unwrap();
 
@@ -4104,7 +4119,8 @@ fn r5_r4_1_mixed_key_six_stale_rows_first_accepted_and_counted() {
         &reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
 
     let out = run_takeover(&ctx).unwrap();
     assert_eq!(out.state, TakeoverState::Done, "{out:?}");
@@ -4280,6 +4296,7 @@ fn r5_r4_2_an_old_version_after_a_new_folder_triggers_full_takeover() {
                 &kc,
                 &clock,
             )
+            .with_vm_host(&NoVm)
         };
 
         let fresh = run_takeover(&make_ctx(9500)).unwrap();
@@ -4346,6 +4363,7 @@ fn r5_r4_2_an_old_version_after_a_new_folder_triggers_full_takeover() {
                 &kc,
                 &clock,
             )
+            .with_vm_host(&NoVm)
         };
 
         let fresh = run_takeover(&make_ctx(9510)).unwrap();
@@ -4574,7 +4592,8 @@ fn r6_r5_1_a_moved_program_is_still_ours() {
             &reg,
             &kc,
             &clock,
-        );
+        )
+        .with_vm_host(&NoVm);
         let fresh = run_takeover(&old_ctx).unwrap();
         assert_eq!(fresh.state, TakeoverState::Done, "{case_name}: {fresh:?}");
         assert_eq!(fresh.reason, "ok", "{case_name}: {fresh:?}");
@@ -4602,7 +4621,8 @@ fn r6_r5_1_a_moved_program_is_still_ours() {
                 &reg,
                 &kc,
                 &clock,
-            );
+            )
+            .with_vm_host(&NoVm);
             record_self_process(&daemon_ctx).unwrap();
         }
 
@@ -4622,7 +4642,8 @@ fn r6_r5_1_a_moved_program_is_still_ours() {
                 &reg,
                 &kc,
                 &clock,
-            );
+            )
+            .with_vm_host(&NoVm);
             let out = run_takeover(&new_ctx).unwrap();
             assert_eq!(
                 out.state,
@@ -7206,7 +7227,8 @@ fn r10b_takeover_refuses_during_uninstall_erase_retry_window() {
                     &NoReg,
                     &keychain,
                     &StaticClock,
-                );
+                )
+                .with_vm_host(&NoVm);
                 *self.takeover_outcome.lock().unwrap() =
                     Some(takeover::run(&ctx).expect("takeover inside the rename"));
                 return Err("simulated sharing violation on tombstone rename".to_owned());
@@ -7281,7 +7303,8 @@ fn r10b_takeover_refuses_during_uninstall_erase_retry_window() {
         &reg,
         &kc,
         &clock,
-    );
+    )
+    .with_vm_host(&NoVm);
     let out = takeover::run(&ctx).expect("takeover returns refused outcome");
     assert!(
         !app.join("data").join("takeover.json").exists(),
@@ -7435,7 +7458,8 @@ fn r10c_j4_uninstall_tombstone_rename_closes_marker_unlink_takeover_window() {
                 &NoReg,
                 &keychain,
                 &StaticClock,
-            );
+            )
+            .with_vm_host(&NoVm);
             let out = takeover::run(&ctx).expect("competing takeover runs");
             assert_eq!(out.state, TakeoverState::Done, "{out:?}");
             if self.fail_tombstone {
@@ -7533,7 +7557,8 @@ fn r10c_j4_uninstall_tombstone_rename_closes_marker_unlink_takeover_window() {
         &NoReg,
         &keychain,
         &StaticClock,
-    );
+    )
+    .with_vm_host(&NoVm);
     let out = takeover::run(&ctx).unwrap();
     assert_eq!(
         out.state,
@@ -7777,7 +7802,8 @@ fn r11_shared_keychain_erase_is_marked_before_any_key_goes() {
         &NoReg,
         &keychain,
         &StaticClock,
-    );
+    )
+    .with_vm_host(&NoVm);
     let out = takeover::run(&ctx).unwrap();
     assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
     assert!(format!("{out:?}").contains("erasing"), "{out:?}");

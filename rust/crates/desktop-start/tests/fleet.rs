@@ -40,7 +40,9 @@ fn open(
     change(&mut parts);
     let app = with_parts(parts);
     let opts = options(dir, false);
-    app.desktop.start(opts, &Handle::current()).unwrap();
+    app.desktop
+        .start(opts, &Handle::current(), &a_turn())
+        .unwrap();
     app
 }
 

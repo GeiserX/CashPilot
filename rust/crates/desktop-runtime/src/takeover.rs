@@ -146,6 +146,19 @@ pub struct TakeoverRecord {
     /// and were preserved verbatim (F4).
     #[serde(default, skip_serializing_if = "is_zero_usize")]
     pub undecryptable_rows: usize,
+    /// This version has worked in the folder. A refusal keeps it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ours: bool,
+    /// The user has not read yet what this version does not have
+    /// ([`crate::handover::flow::news`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub news: bool,
+}
+
+impl TakeoverRecord {
+    pub fn is_ours(&self) -> bool {
+        self.ours || self.state == TakeoverState::Done
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

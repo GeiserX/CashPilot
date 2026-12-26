@@ -298,16 +298,33 @@ fn each_command_waits_for_one_entry() {
 
 #[test]
 fn only_an_accepted_name_with_a_reason_lets_a_release_through() {
-    // Decided: nothing is accepted yet, so every name keeps the release back.
-    assert_eq!(ACCEPTED, &[]);
-    assert_eq!(blocks_release(NOT_READY, ACCEPTED).len(), NOT_READY.len());
+    // Decided: these eight and no other. Each is in the table, so the screens go on to say it.
+    let accepted: Vec<&str> = ACCEPTED.iter().map(|(name, _)| *name).collect();
+    let decided = [
+        "secureVm",
+        "serverCommands",
+        "route",
+        "stateBackups",
+        "stateRestore",
+        "usage",
+        "activity",
+        "stalls",
+    ];
+    assert_eq!(accepted, decided);
+    assert!(
+        ACCEPTED
+            .iter()
+            .all(|(_, why)| why.contains(" Accepted for 4.0.0 by "))
+    );
+    let left = blocks_release(NOT_READY, ACCEPTED).len();
+    assert_eq!(left, NOT_READY.len() - decided.len());
 
     let stalls = [*entry("stalls").unwrap()];
     assert_eq!(blocks_release(&stalls, &[]), ["stalls"]);
     assert_eq!(blocks_release(&stalls, &[("stalls", " ")]), ["stalls"]);
     assert_eq!(blocks_release(&stalls, &[("stalls", "a reason")]), [""; 0]);
     for name in NEVER_ACCEPTED {
-        let one = [*entry(name).expect("in the table")];
+        let one = [NotReady { name, ..stalls[0] }];
         assert_eq!(blocks_release(&one, &[(name, "a reason")]), [*name]);
     }
 }

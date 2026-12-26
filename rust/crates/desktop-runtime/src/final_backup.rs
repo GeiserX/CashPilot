@@ -12,16 +12,18 @@ use sha2::{Digest, Sha256};
 
 use crate::config::{CONFIG_LOCK_FILE, PAIRING_LOCK_FILE};
 use crate::paths::ERASE_MARKER_FILE;
-use crate::service_lock::HELPER_LOCK_FILE;
 use crate::takeover::{TAKEOVER_LOCK_FILE, TAKEOVER_RUN_DIR};
+use crate::turn::{HELPER_LOCK_FILE, WINDOW_LOCK_FILE, WORK_LOCK_FILE};
 
 /// Every lock file of the data folder. A lock file holds no data, and Windows lets nobody
 /// read a file while it is locked, not even the process that holds the lock: whatever reads
 /// the whole folder leaves these out.
-pub const LOCK_FILES: [&str; 13] = [
+pub const LOCK_FILES: [&str; 15] = [
     MIGRATE_LOCK_FILENAME,
     TAKEOVER_LOCK_FILE,
     HELPER_LOCK_FILE,
+    WINDOW_LOCK_FILE,
+    WORK_LOCK_FILE,
     CONFIG_LOCK_FILE,
     PAIRING_LOCK_FILE,
     "data/.client_id.lock",

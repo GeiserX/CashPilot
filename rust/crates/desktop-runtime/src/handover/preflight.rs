@@ -23,7 +23,8 @@ use std::path::Path;
 
 pub struct Preflight<'a> {
     pub app_dir: &'a Path,
-    pub keychain: &'a dyn KeychainBackend,
+    /// `None`: the key is not asked for.
+    pub keychain: Option<&'a dyn KeychainBackend>,
     pub free: FreeBytes<'a>,
     /// `--check` reads only: it removes no abandoned folder and does not try a write.
     pub read_only: bool,
@@ -120,8 +121,11 @@ fn check_database_and_key(p: &Preflight<'_>) -> Result<(), Stop> {
         Err(e) if e.kind() == ErrorKind::NotFound => None,
         Err(e) => return Err(unreadable(&ours, &e.to_string())),
     };
+    let Some(keychain) = p.keychain else {
+        return Ok(());
+    };
     preflight_master_key_full_scan(
-        p.keychain,
+        keychain,
         p.app_dir,
         guard.as_ref().map(ReadOnlyDbGuard::connection),
     )

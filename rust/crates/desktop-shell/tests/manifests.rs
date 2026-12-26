@@ -9,7 +9,7 @@ fn manifests() -> PathBuf {
 
 fn templates() -> Vec<(String, String)> {
     [
-        "homebrew/cashpilot-desktop.rb",
+        "homebrew/cashpilotclub.rb",
         "aur/PKGBUILD",
         "winget/GeiserX.CashPilotDesktop.yaml",
         "winget/GeiserX.CashPilotDesktop.installer.yaml",
@@ -57,6 +57,8 @@ fn templates_point_at_the_cashpilot_release() {
         "https://github.com/GeiserX/CashPilot/releases/download/v#{version}/CashPilot-Desktop-darwin-#{arch}.zip"
     ));
     assert!(cask.contains("app \"cashpilot-desktop.app\""));
+    // The name of the cask that installed the earlier version: another one would not update it.
+    assert!(cask.contains("\ncask \"cashpilotclub\" do\n"));
     let pkgbuild = &templates()[1].1;
     // Each processor gets its own file and its own checksum.
     for (arch, file, token) in [
@@ -108,7 +110,7 @@ fn every_placeholder_is_one_render_sh_fills() {
 #[test]
 fn render_refuses_to_write_over_its_templates() {
     let dir = manifests();
-    let before = std::fs::read(dir.join("homebrew/cashpilot-desktop.rb")).unwrap();
+    let before = std::fs::read(dir.join("homebrew/cashpilotclub.rb")).unwrap();
     let out = std::process::Command::new("bash")
         .arg(dir.join("render.sh"))
         .arg("v4.0.0")
@@ -120,7 +122,7 @@ fn render_refuses_to_write_over_its_templates() {
     assert_eq!(out.status.code(), Some(2), "{stderr}");
     assert!(stderr.contains("is the templates folder"), "{stderr}");
     assert_eq!(
-        std::fs::read(dir.join("homebrew/cashpilot-desktop.rb")).unwrap(),
+        std::fs::read(dir.join("homebrew/cashpilotclub.rb")).unwrap(),
         before
     );
 }

@@ -77,7 +77,7 @@ await checkPages("stand-in DOM, the shipped window", { "stored as running": "run
   assert.deepEqual(page.attention, [YET], "one row, about Docker, and none about a stored status");
   assert.ok(page.fence.endsWith(YET), page.fence);
   assert.equal(page.waiting, null, "the reminders are read");
-  assert.deepEqual(page.missing.slice(0, 4), ["Docker", "LAN isolation", "Back these up", "Background Earning"]);
+  assert.deepEqual(page.missing.slice(0, 3), ["Docker", "LAN isolation", "Back these up"]);
   assert.equal(page.status, "Unknown");
   assert.deepEqual(page.figures, ["—", "—"]);
   assert.ok(page.balance.includes("12.5"), "a stored balance is real");
@@ -111,7 +111,7 @@ await checkPages("stand-in DOM, all good", { none: [], notifications: ["notifica
 
 // Settings and the Runtime page of the shipped window. Opening them says nothing went wrong,
 // and offers nothing that Rust refuses.
-function page({ view, notReady, helper, docker, turnOff, setupOpen = false }) {
+function page({ view, notReady, helper, docker, flip, setupOpen = false }) {
   const runtime = docker ? { available: true, kind: "docker", reason: "running", nativeAvailable: false, nativeServices: null, message: "" }
     : { available: false, kind: "", reason: "not_implemented", nativeAvailable: false, nativeServices: null, message: "Container runtime is not available in this build." };
   const steps = [{ id: "docker-desktop", state: "todo", title: "Install Docker Desktop", text: "", action: { kind: "elevated", op: "install-docker" } }];
@@ -121,7 +121,7 @@ function page({ view, notReady, helper, docker, turnOff, setupOpen = false }) {
   const answers = {
     GetAppState: () => structuredClone(state), GetSettingsState: () => ({ environment: [], collectors: [] }),
     HostCheck: () => ({ facts: { supported: true }, runtime, runtimeNotice: null, steps, setupFinished: false }),
-    BackgroundHelperStatus: () => helper, RemoveBackgroundHelper: () => { helper = { installed: false, running: false, label: "", version: "", sameVersion: false }; },
+    BackgroundHelperStatus: () => helper, InstallBackgroundHelper: () => { helper = { installed: true, running: true, label: "helper", version: "4.0.0", sameVersion: true }; }, RemoveBackgroundHelper: () => { helper = { installed: false, running: false, label: "", version: "", sameVersion: false }; },
     SetupResume: () => ({ active: setupOpen, step: "a3", restarted: "no", finish: "restart" }), CancelSetup: () => { setupOpen = false; },
   };
   window.answers = new Proxy({}, { get: (_, name) => async (...args) => { sent.push(name); return answers[name]?.(...args) ?? null; } });
@@ -148,28 +148,32 @@ function page({ view, notReady, helper, docker, turnOff, setupOpen = false }) {
     if (view === "runtime") return { toasts, card: text(q("#runtime-card-slot")), guide: text(q("#docker-guide")), buttons: document.querySelectorAll("#docker-guide button").length, guides: document.querySelectorAll("#install-guides .guide").length };
     if (view !== "settings") return { toasts, page: text(q("main")), forms: document.querySelectorAll("main input, main select, main textarea").length, next: Boolean(q("#wizard-next")) };
     const before = card();
-    if (turnOff) {
+    if (flip) {
       q("#bg-helper-toggle").click();
       await wait(500);
     }
-    return { toasts, ...before, after: turnOff ? { ...card(), sent: sent.filter((name) => name.endsWith("BackgroundHelper")) } : null };
+    return { toasts, ...before, after: flip ? { ...card(), sent: sent.filter((name) => name.endsWith("BackgroundHelper")) } : null };
   })().then((result) => { q("#result").textContent = JSON.stringify(result); }, (error) => { q("#result").textContent = JSON.stringify({ error: String(error) }); });
 }
 const LATER = "This version's background helper does no work yet, so background earning cannot be turned on. A helper that is installed can be turned off.";
 const helper = (installed, version, sameVersion, running = installed) => ({ installed, running, label: "helper", version, sameVersion });
-const none = { toasts: [], on: false, off: true, title: YET, detail: LATER, other: null, after: null };
-const on = { ...none, on: true, off: false, title: "The background helper is installed" };
+const off = { on: false, off: false, title: "Off — earners stop when you quit", detail: "Turn on to keep earning after you close CashPilotClub. Registers a per-user helper the OS keeps alive and restarts — no admin required.", other: null };
+const earns = { ...off, on: true, title: "Earning in the background", detail: "CashPilotClub keeps your earners running after you close the window, and starts them automatically when you sign in." };
+const none = { toasts: [], ...off, after: null };
+const on = { toasts: [], ...earns, after: null };
 await checkPages("stand-in DOM, the background helper", {
   "none is installed": [{ helper: helper(false, "", false) }, none],
   "one of this version": [{ helper: helper(true, "4.0.0", true) }, on],
   "one of another version": [{ helper: helper(true, "2.9.1 <b>", false) }, { ...on, other: "The installed helper has another version than this window: 2.9.1 <b>." }],
   "one that does not tell its version": [{ helper: helper(true, "", false) }, { ...on, other: "The version of the installed helper is not known." }],
   "a computer where its version is not read": [{ helper: helper(true, null, false) }, on],
-  "one that does not run now": [{ helper: helper(true, "", false, false) }, on],
-  "it is turned off": [{ helper: helper(true, "4.0.0", true), turnOff: true },
-    { ...on, after: { on: false, off: true, title: YET, detail: LATER, other: null, sent: ["RemoveBackgroundHelper"] } }],
-  "a version whose helper works": [{ helper: helper(true, "4.0.0", true), notReady: [] },
-    { ...on, title: "Earning in the background", detail: "CashPilotClub keeps your earners running after you close the window, and starts them automatically when you sign in." }],
+  "one that does not run now": [{ helper: helper(true, "", false, false) },
+    { ...on, title: "Starting in the background…", detail: "The helper is registered with your operating system and will start momentarily." }],
+  "it is turned on": [{ helper: helper(false, "", false), flip: true }, { ...none, after: { ...earns, sent: ["InstallBackgroundHelper"] } }],
+  "it is turned off": [{ helper: helper(true, "4.0.0", true), flip: true }, { ...on, after: { ...off, sent: ["RemoveBackgroundHelper"] } }],
+  "a version whose helper does no work": [{ helper: helper(false, "", false), notReady: ["backgroundHelper"] }, { ...none, off: true, title: YET, detail: LATER }],
+  "a version whose helper does no work, installed": [{ helper: helper(true, "4.0.0", true), notReady: ["backgroundHelper"], flip: true },
+    { ...on, title: "The background helper is installed", detail: LATER, after: { ...off, off: true, title: YET, detail: LATER, sent: ["RemoveBackgroundHelper"] } }],
 }, async (_, [options, wanted]) => {
   assert.deepEqual(await openPage(page, { view: "settings", notReady: NAMES, ...options }), wanted);
 });

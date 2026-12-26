@@ -223,8 +223,15 @@ impl std::error::Error for CryptoError {}
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeRegistry {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_is_empty")]
     pub entries: BTreeMap<String, NativeRegistryEntry>,
+}
+
+/// Go reads `"entries": null` as a list without entries (`native.go:1515`).
+fn null_is_empty<'de, D: serde::Deserializer<'de>>(
+    entries: D,
+) -> Result<BTreeMap<String, NativeRegistryEntry>, D::Error> {
+    Ok(Option::deserialize(entries)?.unwrap_or_default())
 }
 
 impl fmt::Debug for NativeRegistry {

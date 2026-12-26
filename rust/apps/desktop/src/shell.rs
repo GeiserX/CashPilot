@@ -42,9 +42,20 @@ async fn blocking<T: Send + 'static>(
         .map_err(|e| format!("background helper task failed: {e}"))?
 }
 
-// L20 `InstallBackgroundHelper` is no command yet: this version's helper does no work
-// (`NOT-READY.md`, `backgroundHelper`). Only the takeover of an earlier version sets one up,
-// in the place of the helper that was there.
+/// L20 `InstallBackgroundHelper`: the helper starts this copy, for this data folder.
+#[tauri::command]
+pub async fn install_background_helper(
+    app: State<'_, DesktopAppState>,
+    shell: State<'_, ShellState>,
+) -> Result<(), String> {
+    app.0.ready()?;
+    let (dir, custom) = shell.dirs()?.clone();
+    blocking(move || {
+        let exe = crate::current_exe_string();
+        helper::install_background_helper(&OsHelperManager::new(&dir), &exe, custom.as_deref())
+    })
+    .await
+}
 
 /// L21 `RemoveBackgroundHelper`.
 #[tauri::command]

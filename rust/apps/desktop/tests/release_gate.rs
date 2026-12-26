@@ -1,14 +1,7 @@
-//! This build is not releasable yet: the `--daemon` holds the helper slot but runs no
-//! background workload (`run_background_workload` in `src/main.rs`), so shipping it would
-//! replace a working helper of an earlier version with an idle one.
-//!
-//! No release workflow may build or publish `cashpilot-desktop` until the background
-//! workload has landed, with a lock per data folder for as long as the daemon works.
-//! Delete this test only then.
+//! No release workflow may build or publish `cashpilot-desktop` while a part of it is missing.
 //!
 //! The table `cashpilot_desktop_app::NOT_READY` names every part that this build does not
-//! fill (`NOT-READY.md`), and holds a release back as well. Its test at the end of this
-//! file stays.
+//! fill (`NOT-READY.md`), and holds the release back.
 
 use std::path::Path;
 
@@ -750,25 +743,6 @@ fn workflow_files() -> Vec<(String, String)> {
 }
 
 #[test]
-fn no_release_workflow_ships_the_desktop_daemon_before_its_workload() {
-    let files = workflow_files();
-    let bad = workflows_publishing_desktop(&files);
-    let reasons: Vec<String> = files
-        .iter()
-        .filter(|(n, _)| bad.contains(n))
-        .flat_map(|(n, t)| {
-            yaml_refusals(t)
-                .into_iter()
-                .map(move |r| format!("{n}: {r}"))
-        })
-        .collect();
-    assert!(
-        bad.is_empty(),
-        "{bad:?} publish the desktop app, whose daemon has no background workload yet, or the gate cannot read them: {reasons:?}"
-    );
-}
-
-#[test]
 fn desktop_publish_check_follows_builds_split_across_workflows() {
     let f = |n: &str, t: &str| (n.to_owned(), t.to_owned());
     let build = "jobs:\n  b:\n    steps:\n      - run: cargo build --release -p cashpilot-desktop\n      - uses: actions/upload-artifact@v7\n";
@@ -1060,6 +1034,7 @@ fn a_part_that_is_not_ready_keeps_a_publishing_workflow_back() {
     assert!(!early(&[], &[]));
     // These hold the release on their own, whatever the list says.
     for name in ["backgroundHelper", "helperUpdate"] {
-        assert!(early(&one(name), &[(name, "a reason")]), "{name}");
+        let entry = NotReady { name, ..stalls[0] };
+        assert!(early(&[entry], &[(name, "a reason")]), "{name}");
     }
 }

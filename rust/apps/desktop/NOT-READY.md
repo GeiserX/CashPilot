@@ -34,9 +34,8 @@ from a server yet, and the server gets no earnings from before the join.
 | `stateRestore` | no backup of a service can be put back | service data backup |  |
 | `usage` | no processor, memory or traffic is measured | usage and proxy loops |  |
 | `activity` | nothing records what a service talks to | usage and proxy loops |  |
+| `nativeServices` | no service can run without Docker, and one of an earlier version cannot be looked after | services without Docker |  |
 | `secureVm` | the Secure VM cannot be installed, used or removed | Secure VM |  |
-| `backgroundHelper` | it starts and does no work, also where it replaced a working one of an earlier version | helper shell |  |
-| `helperUpdate` | after an update a running 4.x helper stays until the next sign-in; only the Windows setup program restarts it | helper shell |  |
 
 `*`: each item that is there is real, and some can be missing.
 
@@ -52,7 +51,12 @@ from a server yet, and the server gets no earnings from before the join.
 - **Of another data folder:** it stays.
 
 Later starts follow the same rules, so an earlier version that came back is taken over
-again. Settings can turn a helper off. It cannot turn one on yet.
+again. Settings can turn a helper on and off.
+
+One process at a time works on a data folder: the window while it is open, and the helper
+otherwise. When a window opens, the helper finishes its step and gives way. After an update of
+the files the helper ends itself, and the system starts the new one. On Windows the setup starts
+it, or the next window.
 
 An account has one helper. Turning it off removes it, also when it serves another data
 folder. The version in Settings comes from the record in this data folder, so it is not
@@ -61,6 +65,16 @@ the installed helper yet.
 
 ## Accepted for a release
 
-Nothing is accepted. An entry needs a written reason and a decision of the owner. It goes
-on this page and into the code together. `backgroundHelper` and `helperUpdate` can never
-be accepted.
+An entry needs a written reason and a decision of the owner. It goes on this page and into the
+code together. `backgroundHelper` and `helperUpdate` can never be accepted.
+
+| Part | What it means for a user |
+|---|---|
+| `secureVm` | An earlier version with the Secure VM is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade guard. |
+| `serverCommands` | An earlier version that takes commands from its server is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade guard. |
+| `route` | An earlier version with a copy that uses a proxy is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade guard. |
+| `stateBackups` | No new backup of the data of a service is made. An earlier version with such a backup on record is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade guard. |
+| `stateRestore` | The backups of an earlier version stay on the disk, untouched. An earlier version with a restore that did not finish is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade guard. |
+| `usage` | The screens say that usage is not available yet, and every service earns without it. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade notice. |
+| `activity` | The screens say that this is not available yet, and every service earns without it. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade notice. |
+| `stalls` | No alert comes for a service that runs and does nothing. The upgrade page says so. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade notice. |

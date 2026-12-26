@@ -126,6 +126,12 @@ check("RULE 6: the skip screen has its confirm and a way back", /data-guide-acti
 const noNative = renderDockerGuide({ ...base, runtime: { ...runtimeDown, nativeServices: [] } });
 check("RULE 6: no native app, no skip", !/data-guide-action="skip"/.test(noNative), noNative);
 check("RULE 6: no native app, the skip view is not drawn", !renderDockerGuide({ ...base, view: "skip", runtime: { ...runtimeDown, nativeServices: null } }).includes("skip-go"));
+for (const native of [[], null, undefined]) {
+  const runtime = { ...runtimeDown, nativeServices: native };
+  const seen = ["list", "skip"].map((view) => text(renderDockerGuide({ ...base, view, runtime }))).join(" ");
+  check(`RULE 6: native list ${JSON.stringify(native)} promises no app without Docker`, !/without docker|native app/i.test(seen), seen);
+  check(`RULE 6: native list ${JSON.stringify(native)}, the skip text says that none runs`, skipText(native) === "Without Docker, no app in the catalog runs on this computer.", skipText(native));
+}
 check("RULE 6: two native apps are listed", skipText(["Mysterium", "Other"]).includes("only Mysterium and Other run"), skipText(["Mysterium", "Other"]));
 check("RULE 6: Docker ready, no skip", !/data-guide-action="skip"/.test(renderDockerGuide({ ...base, runtime: { available: true, reason: "running", nativeServices: ["Mysterium"] } })));
 

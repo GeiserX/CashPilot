@@ -774,7 +774,7 @@ fn r25_snapshot_records_timeout_and_errors_without_blocking() {
 #[test]
 fn r25_docker_steps_and_blocking_match_go() {
     let mac = HostFacts::unknown("darwin");
-    assert!(docker_steps(&mac, REASON_NOT_INSTALLED, true, "en").is_empty());
+    assert!(docker_steps(&mac, REASON_NOT_INSTALLED, true, false, "en").is_empty());
 
     let mut f = HostFacts::unknown("windows");
     f.supported = true;
@@ -791,7 +791,7 @@ fn r25_docker_steps_and_blocking_match_go() {
     f.model = "XPS 15".to_owned();
     f.derive();
 
-    let steps = docker_steps(&f, REASON_NOT_INSTALLED, true, "en");
+    let steps = docker_steps(&f, REASON_NOT_INSTALLED, true, false, "en");
     let by_id = |id: &str| steps.iter().find(|s| s.id == id).unwrap();
     assert_eq!(by_id("a1").state, STEP_NEEDS_YOU);
     assert_eq!(by_id("a1").action.kind, ACTION_WINDOWS_UPDATE);
@@ -814,7 +814,7 @@ fn r25_docker_steps_and_blocking_match_go() {
     assert!(steps.iter().all(|s| s.id != "a8"));
 
     f.docker_backend = BACKEND_HYPERV.to_owned();
-    let hv_steps = docker_steps(&f, REASON_ACCESS_DENIED, true, "en");
+    let hv_steps = docker_steps(&f, REASON_ACCESS_DENIED, true, false, "en");
     assert!(hv_steps.iter().all(|s| s.id != "a3" && s.id != "a4"));
     assert!(hv_steps.iter().any(|s| s.id == "a8"));
 }
@@ -835,6 +835,59 @@ fn r25_host_check_ends_setup_only_when_local_linux_engine_and_disarm_succeeds() 
     let hc_ok = svc.host_check();
     assert!(hc_ok.setup_finished);
     assert!(journal.get().is_none());
+}
+
+/// The two texts of the screens themselves are in dockerguide_render_check.mjs and
+/// onboarding_render_check.mjs.
+#[test]
+fn an_app_without_docker_is_promised_only_when_this_version_has_one() {
+    let mut facts = ready_windows_facts();
+    facts.firmware = Tri::Yes;
+    facts.hypervisor_present = Tri::No;
+    facts.slat = Tri::No;
+    facts.docker_desktop_installed = Tri::No;
+    facts.docker_desktop_running = Tri::No;
+    facts.derive();
+    let files = std::fs::read_dir(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../apps/desktop/frontend/src/locales"
+    ));
+    let mut locales: Vec<_> = files
+        .unwrap()
+        .map(|file| file.unwrap().path().file_stem().unwrap().to_owned())
+        .map(|name| name.into_string().unwrap())
+        .collect();
+    locales.sort();
+    assert_eq!(locales.len(), 20);
+    let mut texts = std::collections::BTreeSet::new();
+    for locale in locales.iter().map(String::as_str) {
+        let look = |native_available| {
+            let status = RuntimeStatus {
+                reason: REASON_NOT_INSTALLED.to_owned(),
+                native_available,
+                ..RuntimeStatus::default()
+            };
+            let (svc, _, _, _) = make_service("windows", facts.clone(), status);
+            svc.set_locale(locale);
+            let seen = svc.host_check();
+            let steps = seen.steps.unwrap();
+            let step = steps.into_iter().find(|s| s.id == "a2").unwrap();
+            assert_eq!(step.state, STEP_NEEDS_YOU, "{locale}");
+            (step.text, seen.runtime_notice.unwrap().title)
+        };
+        let text = |key| cashpilot_desktop_app::i18n::t(locale, key, &[]);
+        let title = text("go.app.notify.dockerNotReady.title");
+        let (with, notice) = look(true);
+        assert_eq!(with, text("go.winvm.guide.a2.noSLAT"), "{locale}");
+        assert_eq!(notice, title, "{locale}");
+
+        let (without, notice) = look(false);
+        assert_ne!(notice, title, "{locale}");
+        // The same text, only without its last sentence.
+        let promise = with.strip_prefix(&without).unwrap().trim();
+        assert!(promise.contains("Docker"), "{locale}: {promise}");
+        assert!(texts.insert(without), "{locale} has no text of its own");
+    }
 }
 
 // ============================================================================

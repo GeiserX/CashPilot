@@ -5,6 +5,7 @@ pub mod check;
 pub mod failure;
 pub mod flow;
 pub mod folder;
+pub mod guard;
 pub mod helpers;
 pub mod old_vm;
 pub mod preflight;

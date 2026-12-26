@@ -123,6 +123,78 @@ fn the_installer_names_match_the_app_and_2x() {
     }
 }
 
+/// The rows `secureVm` and `serverCommands` may stay open in a release only because nobody who
+/// uses these loses them: the setup asks the new application before it stops or writes anything,
+/// and only the answer 0 goes on.
+#[test]
+fn the_setup_asks_before_it_replaces_an_earlier_version() {
+    let nsi = project_nsi().replace('\r', "");
+    let install = nsi.split("\nSection\n").nth(1).unwrap();
+    let install = install.split("\nSectionEnd").next().unwrap();
+    let mut steps = install.lines().map(str::trim).filter(|l| !l.is_empty());
+    assert_eq!(steps.next(), Some("SetShellVarContext current"));
+    assert_eq!(steps.next(), Some("!insertmacro StopUnlessMayReplace"));
+    assert!(steps.any(|l| l == "!insertmacro StopInstalledCopies"));
+
+    let ask = nsi.split("!macro StopUnlessMayReplace\n").nth(1).unwrap();
+    let ask = ask.split("!macroend").next().unwrap();
+    // Always: a program that was never installed has data here too, and nothing tells the setup.
+    assert!(ask.trim_start().starts_with("InitPluginsDir\n    File "));
+    let mut rest = ask;
+    for step in [
+        "File \"/oname=$PLUGINSDIR\\check.exe\" \"${ARG_BINARY}\"",
+        "nsExec::Exec /TIMEOUT=60000 '\"$PLUGINSDIR\\check.exe\" --check --upgrade --answer",
+        "Pop $0",
+        "${If} $0 != 0",
+        "SetErrorLevel ${EXIT_EARLIER_VERSION_STAYS}",
+        "Abort",
+        // Who goes on reads what is missing, and can still say no.
+        "${EndIf}",
+        "!insertmacro ReadAnswer",
+        "MB_OKCANCEL \"$1\" /SD IDOK IDCANCEL",
+        "Abort",
+    ] {
+        let at = rest.find(step);
+        rest = &rest[at.unwrap_or_else(|| panic!("the setup does not do: {step}"))..];
+    }
+    let code = "!define EXIT_EARLIER_VERSION_STAYS 66";
+    assert!(nsi.contains(code));
+    let winget = "packaging/desktop/manifests/winget/GeiserX.CashPilotDesktop.installer.yaml";
+    let winget = std::fs::read_to_string(workspace().join(winget)).unwrap();
+    assert!(winget.contains("- InstallerReturnCode: 66"));
+}
+
+/// Data that are in use stay, and so does all the rest: the user closes CashPilot and uninstalls
+/// again.
+#[test]
+fn the_uninstaller_stops_when_cashpilot_is_open_elsewhere() {
+    let nsi = project_nsi().replace('\r', "");
+    let uninstall = nsi.split("\nSection \"uninstall\"\n").nth(1).unwrap();
+    let mut rest = uninstall.split("\nSectionEnd").next().unwrap();
+    for step in [
+        "--delete-data --answer \"$PLUGINSDIR\\answer.txt\"",
+        "nsExec::ExecToLog $1",
+        "${If} $0 == ${CLEANUP_IN_USE}",
+        "!insertmacro ReadAnswer",
+        "SetErrorLevel ${EXIT_STILL_OPEN}",
+        "${IfNot} ${Silent}",
+        "MessageBox",
+        "Abort",
+        // Everything that is removed comes after it.
+        "!insertmacro RemoveTaskOnThisCopy",
+    ] {
+        let at = rest.find(step);
+        let at = at.unwrap_or_else(|| panic!("the uninstaller does not do: {step}"));
+        for removal in ["Delete ", "RMDir ", "DeleteRegKey "] {
+            assert!(!rest[..at].contains(removal), "{removal}is before {step}");
+        }
+        rest = &rest[at + step.len()..];
+    }
+    assert!(nsi.contains("!define EXIT_STILL_OPEN 67"));
+    let code = cashpilot_desktop_runtime::uninstall::EXIT_IN_USE;
+    assert!(nsi.contains(&format!("!define CLEANUP_IN_USE {code}\n")));
+}
+
 /// Every recursive delete under a profile folder sits inside a check that the
 /// folder is not empty, so an empty `$APPDATA` or `$LOCALAPPDATA` can never turn
 /// the path into one at the drive root.

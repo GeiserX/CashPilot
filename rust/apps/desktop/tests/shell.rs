@@ -1,3 +1,4 @@
+use cashpilot_desktop_runtime::handover::old_vm::{OsVmHost, VmHost};
 use serde_json::{Value, json};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
@@ -195,6 +196,7 @@ fn local_permission_exposes_only_the_desktop_commands() {
             "get_settings_state",
             "host_check",
             "ignore_drift",
+            "install_background_helper",
             "join_cash_pilot",
             "list_custom_services",
             "list_payouts",
@@ -440,20 +442,97 @@ fn the_linux_window_has_no_second_gtk_thread() {
     assert!(has(&tree("aarch64-apple-darwin"), "rfd"));
 }
 
-/// As long as this version's helper does no work, only the takeover of an earlier version
-/// sets one up. No command of the window does.
+/// What a setup reads before it replaces an earlier version: the exit code, and the reason in a
+/// file as the Windows setup reads it. The folder stays as it was.
 #[test]
-fn only_the_takeover_sets_up_a_helper() {
-    assert!(include_str!("../src/gui.rs").contains("match takeover::run(&ctx) {"));
-    for source in [
-        include_str!("../src/gui.rs"),
-        include_str!("../src/shell.rs"),
-    ] {
-        let code = source.lines().filter(|l| !l.trim_start().starts_with("//"));
-        for line in code {
-            assert!(!line.contains("install_background_helper"), "{line}");
+fn the_question_of_a_setup_has_an_answer_of_its_own() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let (app, answer) = (tmp.path().join("My data"), tmp.path().join("answer.txt"));
+    std::fs::create_dir(&app).unwrap();
+    let ask = |config: &str| {
+        let _ = std::fs::remove_file(&answer);
+        std::fs::remove_dir_all(&app).unwrap();
+        std::fs::create_dir(&app).unwrap();
+        let files: &[&str] = if config.is_empty() {
+            &[]
+        } else {
+            &["config.json"]
+        };
+        for file in files {
+            std::fs::write(app.join(file), config).unwrap();
         }
+        let out = run(|c| {
+            c.args(["--check", "--upgrade", "--answer"])
+                .arg(&answer)
+                .arg("--data-dir")
+                .arg(&app)
+        });
+        let names = std::fs::read_dir(&app).unwrap();
+        let names: Vec<_> = names.map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(names, files, "something was written");
+        let said = String::from_utf8(out.stdout).unwrap();
+        // Without a text there is no file, so the setup has nothing to show.
+        if !answer.exists() {
+            assert_eq!(said, "");
+            return (out.status.code(), said);
+        }
+        let bytes = std::fs::read(&answer).unwrap();
+        let units: Vec<u16> = bytes
+            .as_chunks()
+            .0
+            .iter()
+            .map(|unit| u16::from_le_bytes(*unit))
+            .collect();
+        let text = String::from_utf16(&units).unwrap();
+        let text = text.strip_prefix('\u{FEFF}').unwrap().to_owned();
+        assert_eq!(text.lines().count(), 1);
+        // The longest text that the setup can hold.
+        assert!(text.encode_utf16().count() < 1024, "{text}");
+        assert_eq!(said.trim().replace(['\r', '\n'], " "), text);
+        (out.status.code(), text)
+    };
+    assert_eq!(ask(""), (Some(0), String::new()), "a new computer");
+    // The program looks at the real computer, and one with a Secure VM keeps the earlier version.
+    let (code, usable) = ask(r#"{"mode":"lead"}"#);
+    if OsVmHost.other_system_vm().unwrap() {
+        assert_eq!((code, usable.is_empty()), (Some(3), false));
+    } else {
+        // Who may change reads first what is missing.
+        assert_eq!(code, Some(0));
+        assert!(usable.contains("4.0.1"), "{usable}");
     }
+    let of_1x = format!(r#"{{"mode":"lead","fleetApiKey":"fixture-{}"}}"#, 7);
+    let (code, text) = ask(r#"{"mode":"follower","pairingRevision":"r1"}"#);
+    assert_eq!((code, text.is_empty()), (Some(3), false));
+    for config in [r#"{"mode":"?"}"#, "{", &of_1x] {
+        let (code, text) = ask(config);
+        assert_eq!(code, Some(3), "{config}");
+        assert!(!text.is_empty(), "{config}");
+        // The folder is the reason, also on a computer with a Secure VM.
+        assert_ne!(text, usable, "{config}");
+    }
+
+    // A service without Docker, on the list of the earlier version. A list that cannot be read is
+    // the reason on every computer.
+    let list = |text: &str| {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("config.json"), r#"{"mode":"lead"}"#).unwrap();
+        std::fs::create_dir(tmp.path().join("native")).unwrap();
+        std::fs::write(tmp.path().join("native/state.json"), text).unwrap();
+        let out = run(|c| {
+            c.args(["--check", "--upgrade", "--data-dir"])
+                .arg(tmp.path())
+        });
+        (out.status.code(), String::from_utf8(out.stdout).unwrap())
+    };
+    let (code, text) = list(r#"{"entries":{"mysterium":{"desired":"stopped"}}}"#);
+    assert_eq!(code, Some(3), "{text}");
+    let (code, text) = list("{");
+    assert_eq!(
+        (code, text.contains("state.json")),
+        (Some(3), true),
+        "{text}"
+    );
 }
 
 #[test]
@@ -463,10 +542,7 @@ fn check_flag_handles_custom_data_dir_with_spaces_and_refuses_1x() {
     std::fs::create_dir_all(&spaced).unwrap();
 
     // Clean folder -> --check --json exits 0
-    let ok = run(|c| {
-        c.args(["--check", "--upgrade", "--json", "--data-dir"])
-            .arg(&spaced)
-    });
+    let ok = run(|c| c.args(["--check", "--json", "--data-dir"]).arg(&spaced));
     check(&ok);
     let parsed: Value = serde_json::from_slice(&ok.stdout).unwrap();
     assert_eq!(parsed["exitCode"], 0);
@@ -483,10 +559,7 @@ fn check_flag_handles_custom_data_dir_with_spaces_and_refuses_1x() {
         serde_json::to_vec(&legacy_cfg).unwrap(),
     )
     .unwrap();
-    let refused = run(|c| {
-        c.args(["--check", "--upgrade", "--json", "--data-dir"])
-            .arg(&spaced)
-    });
+    let refused = run(|c| c.args(["--check", "--json", "--data-dir"]).arg(&spaced));
     assert_eq!(refused.status.code(), Some(1));
     let parsed_refused: Value = serde_json::from_slice(&refused.stdout).unwrap();
     assert_eq!(parsed_refused["exitCode"], 1);

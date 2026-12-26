@@ -32,3 +32,9 @@ All three OS-behaviour proofs were authored before takeover code per `C1B-SPEC.m
 - **CI job**: `windows-task-proof` in `.github/workflows/rust-desktop.yml` (`runs-on: windows-latest`). The workflow runs only on `pull_request`, when the pull request changes `rust/**` or `.github/workflows/rust-desktop.yml`; a push alone does not run it.
 - **Status**: Script and CI job are committed; live execution occurs on GitHub Actions `windows-latest` in each pull request that matches those paths.
 - **Proves**: `schtasks /create /tn <task> /xml <tmp> /f` without `/end` updates the task definition while the running instance keeps its PID and numeric `State == 4`.
+
+## 4. Windows Scheduled Task starts an ended helper again
+- **Script**: `rust/packaging/desktop/windows/proof_task_restart.ps1`, with the task of the app from `helper_task.xml`
+- **CI job**: `windows-task-proof`, as in 3.
+- **Status**: Passed on GitHub Actions `windows-latest` on 2026-12-26, [run 51872999056](https://github.com/GeiserX/CashPilot/actions/runs/51872999056), in 6 min 47 s. The first step saw a new start after each of the five ends, and the second step saw no second helper.
+- **Proves**: A helper that ends with code 1 five times in one session is started again each time, and a helper that runs gets no second one.

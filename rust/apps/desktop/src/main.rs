@@ -14,6 +14,8 @@ mod gui;
 #[cfg(feature = "headless")]
 mod headless;
 #[cfg(feature = "gui")]
+mod helper;
+#[cfg(feature = "gui")]
 mod money;
 #[cfg(feature = "gui")]
 mod services;
@@ -26,19 +28,22 @@ mod tray;
 
 use cashpilot_desktop_runtime::{
     handover::{
-        folder,
+        folder, guard,
         old_vm::{self, OsVmHost, VmHost},
+        texts,
     },
     helper::OsHelperManager,
     keychain::OsKeychain,
     paths::{TargetOs, resolve_app_dir, resolve_app_dir_and_override},
-    service_lock::{HELPER_LOCK_FILE, HelperLock},
     takeover::{
         self, CallerRole, CheckFinding, CheckReport, Clock, OsHelperRegistrar, OsProcessTable,
         SystemClock, TakeoverContext, TakeoverOutcome, TakeoverState,
     },
-    uninstall::{LiveUninstallHooks, UninstallOptions, run_uninstall},
+    turn::{HELPER_LOCK_FILE, HelperLock, WorkTurn},
+    uninstall::{EXIT_IN_USE, LiveUninstallHooks, UninstallOptions, run_uninstall},
 };
+#[cfg(feature = "gui")]
+use helper::Worker;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -125,6 +130,97 @@ fn run_check_cmd(json: bool, data_dir: Option<&Path>) -> ExitCode {
     ExitCode::from(report.exit_code)
 }
 
+/// The exit code of `--check --upgrade` when the earlier version has to stay. Only 0 says that it
+/// may be replaced; the setup takes every other end, a crash too, as "no".
+const KEEP_THE_EARLIER_VERSION: u8 = 3;
+
+/// Write `text` as the Windows setup reads it. It is one line, because the setup reads one. The
+/// setup skips the mark at the start. Without a text there is no file, and the setup shows nothing.
+fn write_answer(file: &Path, text: &str) -> std::io::Result<()> {
+    if text.is_empty() {
+        return Ok(());
+    }
+    let line = text.replace(['\r', '\n'], " ");
+    let bytes: Vec<u8> = std::iter::once(0xFEFF)
+        .chain(line.encode_utf16())
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    std::fs::write(file, bytes)
+}
+
+/// The languages of the user's account, for a text that the setup shows.
+fn system_languages() -> Vec<String> {
+    #[cfg(feature = "gui")]
+    return sys_locale::get_locales().collect();
+    #[cfg(not(feature = "gui"))]
+    Vec::new()
+}
+
+/// `--check --upgrade`: may this version replace the earlier one? It writes nothing but `answer`.
+fn run_upgrade_check(json: bool, answer: Option<&Path>, data_dir: Option<&Path>) -> ExitCode {
+    let app_dir = match resolve_app_dir(data_dir) {
+        Ok(dir) => dir,
+        Err(err) => return check_setup_refusal(json, None, "invalid_data_dir", &err),
+    };
+    let folder_of = |args: &[String]| match cli::command(args) {
+        Ok(cli::Command::Daemon { data_dir }) => resolve_app_dir(data_dir.as_deref()),
+        _ => Err(format!("it starts with {}", args.join(" "))),
+    };
+    if answer.is_some() {
+        texts::use_language_of(&app_dir, &system_languages());
+    }
+    let env = match cashpilot_desktop_runtime::config::current_env_map_for_cli(data_dir) {
+        Ok(env) => env,
+        Err(err) => return check_setup_refusal(json, Some(&app_dir), "invalid_environment", &err),
+    };
+    let registrar = OsHelperRegistrar::new(&app_dir);
+    // Who may go on reads first what this version does not have yet.
+    let (refusal, text) =
+        match guard::check_upgrade(&app_dir, &env, &registrar, &folder_of, &OsVmHost) {
+            Ok(earlier) => (None, earlier.then(texts::what_comes_back_later)),
+            Err(stop) => {
+                let text = guard::message(&stop);
+                (Some(stop), Some(text))
+            }
+        };
+    if let Some(file) = answer
+        && let Err(err) = write_answer(file, text.as_deref().unwrap_or_default())
+    {
+        eprintln!("CashPilotClub Desktop: {}: {err}", file.display());
+        return ExitCode::FAILURE;
+    }
+    let exit_code = if refusal.is_some() {
+        KEEP_THE_EARLIER_VERSION
+    } else {
+        0
+    };
+    if json {
+        let report = CheckReport {
+            exit_code,
+            app_dir: app_dir.display().to_string(),
+            backup_needed: false,
+            planned_steps: Vec::new(),
+            findings: text
+                .into_iter()
+                .map(|message| CheckFinding {
+                    level: if refusal.is_some() { "refuse" } else { "info" }.to_owned(),
+                    code: refusal
+                        .as_ref()
+                        .map_or("comes_back_later", |stop| stop.reason)
+                        .to_owned(),
+                    message,
+                })
+                .collect(),
+        };
+        if let Ok(out) = serde_json::to_string_pretty(&report) {
+            println!("{out}");
+        }
+    } else if let Some(text) = text {
+        println!("{text}");
+    }
+    ExitCode::from(exit_code)
+}
+
 /// `--daemon` (`C1B-SPEC.md`, Finding 5):
 /// - Runs `takeover::run(ctx)` at start under `.takeover.lock`.
 /// - Works on a folder only while no other helper does ([`HelperLock`]), and holds that turn until
@@ -133,9 +229,8 @@ fn run_check_cmd(json: bool, data_dir: Option<&Path>) -> ExitCode {
 ///   it records itself in `helper-run.json` instead.
 /// - On refusal, idles with exponential backoff (30s -> 60s -> 120s -> 300s cap) rather than
 ///   exiting with FAILURE into a launchd KeepAlive / systemd Restart=always storm.
-/// - After takeover it hands over to [`run_background_workload`]. This build has no 4.0
-///   background workload yet, so the daemon only holds the supervisor slot; no release
-///   ships this binary until the workload lands (`tests/release_gate.rs`).
+/// - Runs the app only while no window has the folder. It gives way to a window, and begins again
+///   with a new look at the folder when the window is gone.
 fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
     let (app_dir, custom_data_dir) = match resolve_app_dir_and_override(data_dir) {
         Ok(res) => res,
@@ -156,7 +251,7 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
     // write in gets the record once it is repaired.
     let recorded = std::cell::Cell::new(false);
     let record = || {
-        if recorded.get() || folder::check_data_folder(&app_dir).is_err() {
+        if recorded.get() || stays_as_it_is(&app_dir) {
             return;
         }
         // A full disk can keep the record out now. Each try makes room first, so the next
@@ -174,43 +269,123 @@ fn run_daemon_cmd(data_dir: Option<&Path>) -> ExitCode {
     let last_try = std::cell::Cell::new(0);
     // Held until the process ends.
     let mut turn = None;
+    let worker = match Worker::new(&app_dir) {
+        Ok(worker) => worker,
+        Err(err) => {
+            eprintln!("CashPilotClub Desktop: cannot listen for the stop of the system: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut failed_starts = 0;
+    let said = std::cell::RefCell::new(Said::default());
 
-    let _ = takeover::run_daemon_with_backoff(
-        |published_last_time| {
-            last_try.set(clock.now_ms());
-            let attempt = || {
-                // A new one for each try, with new time for second looks.
-                let procs = OsProcessTable::new();
-                let own_start_time_ms = procs.current_start_time_ms()?;
-                let mut ctx = TakeoverContext::new(
-                    CallerRole::Daemon,
-                    TargetOs::current(),
-                    &app_dir,
-                    custom_data_dir.as_deref(),
-                    &env,
-                    std::process::id(),
-                    OsProcessTable::current_parent_pid(),
-                    &exe,
-                    own_start_time_ms,
-                    &procs,
-                    &registrar,
-                    &OsKeychain,
-                    &clock,
-                );
-                ctx.published_last_time = published_last_time;
-                takeover::run(&ctx)
-            };
-            run_daemon_attempt(
-                || in_helper_turn(&app_dir, &mut turn, &record, attempt),
-                |msg| eprintln!("{msg}"),
-            )
-        },
-        || takeover::is_done_since(&app_dir, last_try.get()),
-        std::thread::sleep,
-        None,
-    );
+    loop {
+        let mut work = None;
+        let _ = takeover::run_daemon_with_backoff(
+            |published_last_time| {
+                last_try.set(clock.now_ms());
+                let attempt = || {
+                    // A new one for each try, with new time for second looks.
+                    let procs = OsProcessTable::new();
+                    let own_start_time_ms = procs.current_start_time_ms()?;
+                    let mut ctx = TakeoverContext::new(
+                        CallerRole::Daemon,
+                        TargetOs::current(),
+                        &app_dir,
+                        custom_data_dir.as_deref(),
+                        &env,
+                        std::process::id(),
+                        OsProcessTable::current_parent_pid(),
+                        &exe,
+                        own_start_time_ms,
+                        &procs,
+                        &registrar,
+                        &OsKeychain,
+                        &clock,
+                    );
+                    ctx.published_last_time = published_last_time;
+                    takeover::run(&ctx)
+                };
+                run_daemon_attempt(
+                    || {
+                        in_helper_turn(&app_dir, &mut turn, &record, |lock| {
+                            in_work_turn(
+                                &mut work,
+                                lock,
+                                |lock| worker.turn(&app_dir, lock),
+                                attempt,
+                            )
+                        })
+                    },
+                    |msg| said.borrow_mut().say(msg),
+                )
+            },
+            || takeover::is_done_since(&app_dir, last_try.get()),
+            |long| worker.pause(long),
+            None,
+        );
+        let Some(work) = work else { continue };
+        match worker.work(&app_dir, work) {
+            Ok(()) => failed_starts = 0,
+            Err(err) => {
+                said.borrow_mut().say(&format!(
+                    "CashPilotClub Desktop could not start in the background: {err}"
+                ));
+                let pauses = cashpilot_desktop_runtime::handover::flow::DAEMON_REFUSAL_BACKOFF_SECS;
+                let pause = pauses[failed_starts.min(pauses.len() - 1)];
+                failed_starts += 1;
+                worker.pause(std::time::Duration::from_secs(pause));
+            }
+        }
+    }
+}
 
-    run_background_workload()
+/// A helper that is refused tries again every few minutes, for as long as the reason lasts. Its log
+/// gets the same reason once a day.
+#[derive(Default)]
+struct Said(Option<(String, std::time::Instant)>);
+
+impl Said {
+    fn say(&mut self, text: &str) {
+        if self.is_new(text, std::time::Instant::now()) {
+            eprintln!("{text}");
+        }
+    }
+
+    fn is_new(&mut self, text: &str, now: std::time::Instant) -> bool {
+        const DAY: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+        if matches!(&self.0, Some((last, at)) if last == text && now.duration_since(*at) < DAY) {
+            return false;
+        }
+        self.0 = Some((text.to_owned(), now));
+        true
+    }
+}
+
+/// The takeover is done, but this process has no turn: the folder was refused a moment before.
+const REPAIRED_MEANWHILE: &str = "the data folder was repaired meanwhile";
+
+/// Run one takeover as the one process that may work on the folder, and keep that turn in `work`
+/// when it is done. While a window has the folder, this waits. Without `lock` the folder was
+/// refused, and nothing is locked in it.
+fn in_work_turn(
+    work: &mut Option<WorkTurn>,
+    lock: Option<&HelperLock>,
+    wait: impl FnOnce(&HelperLock) -> std::io::Result<WorkTurn>,
+    takeover: impl FnOnce() -> Result<TakeoverOutcome, String>,
+) -> Result<TakeoverOutcome, String> {
+    let turn = match lock.map(wait).transpose() {
+        Ok(turn) => turn,
+        Err(err) => return Err(format!("cannot tell whether a window works: {err}")),
+    };
+    let out = takeover()?;
+    if out.state == TakeoverState::Done {
+        if turn.is_none() {
+            return Err(REPAIRED_MEANWHILE.to_owned());
+        }
+        *work = turn;
+    }
+    Ok(out)
 }
 
 /// Run one takeover as the one helper of the folder. It is done only for a helper that has its
@@ -221,13 +396,13 @@ fn in_helper_turn(
     app_dir: &Path,
     turn: &mut Option<HelperLock>,
     record: &dyn Fn(),
-    takeover: impl FnOnce() -> Result<TakeoverOutcome, String>,
+    takeover: impl FnOnce(Option<&HelperLock>) -> Result<TakeoverOutcome, String>,
 ) -> Result<TakeoverOutcome, String> {
     take_helper_turn(app_dir, turn)?;
     if turn.is_some() {
         record();
     }
-    let out = takeover()?;
+    let out = takeover(turn.as_ref())?;
     if out.state == TakeoverState::Done {
         take_helper_turn(app_dir, turn)?;
         if turn.is_none() {
@@ -238,10 +413,16 @@ fn in_helper_turn(
     Ok(out)
 }
 
+/// Whether this version may not write in the folder: the start would refuse it. The takeover says
+/// why.
+fn stays_as_it_is(app_dir: &Path) -> bool {
+    guard::check(app_dir, &OsVmHost).is_err()
+}
+
 /// Become the one helper of the folder, unless this process is it already. A folder that this
 /// version may not write in gets no lock: the takeover refuses it with the reason.
 fn take_helper_turn(app_dir: &Path, turn: &mut Option<HelperLock>) -> Result<(), String> {
-    if turn.is_some() || folder::check_data_folder(app_dir).is_err() {
+    if turn.is_some() || stays_as_it_is(app_dir) {
         return Ok(());
     }
     *turn = HelperLock::try_take(app_dir).map_err(|e| {
@@ -277,20 +458,39 @@ where
     Ok(out)
 }
 
-/// The continuation of the 4.0 daemon after takeover. The background workload (earner
-/// supervision, collection, fleet heartbeat) is a separate lane; until it lands the
-/// daemon says so once and holds the supervisor slot, because exiting would make
-/// KeepAlive / Restart=always start it again in a loop.
-fn run_background_workload() -> ExitCode {
-    eprintln!(
-        "CashPilotClub Desktop daemon: takeover finished; this build has no background workload, holding the helper slot"
-    );
-    loop {
-        std::thread::sleep(std::time::Duration::from_secs(60));
+/// Without the window there is no app to run, so this one only holds the place of the helper: a
+/// service manager would start it again and again. It is not the product.
+#[cfg(not(feature = "gui"))]
+struct Worker;
+
+#[cfg(not(feature = "gui"))]
+impl Worker {
+    fn new(_: &Path) -> std::io::Result<Self> {
+        Ok(Self)
+    }
+
+    fn pause(&self, long: std::time::Duration) {
+        std::thread::sleep(long);
+    }
+
+    fn turn(&self, app_dir: &Path, lock: &HelperLock) -> std::io::Result<WorkTurn> {
+        WorkTurn::for_helper(app_dir, lock)?.ok_or(std::io::ErrorKind::WouldBlock.into())
+    }
+
+    fn work(&self, _: &Path, turn: WorkTurn) -> Result<(), String> {
+        drop(turn);
+        eprintln!("CashPilotClub Desktop daemon: this build cannot work without the window");
+        loop {
+            std::thread::park();
+        }
     }
 }
 
-fn run_uninstall_cmd(opts: UninstallOptions, data_dir: Option<&Path>) -> ExitCode {
+fn run_uninstall_cmd(
+    opts: UninstallOptions,
+    answer: Option<&Path>,
+    data_dir: Option<&Path>,
+) -> ExitCode {
     let app_dir = match resolve_app_dir(data_dir) {
         Ok(dir) => dir,
         Err(err) => {
@@ -298,6 +498,9 @@ fn run_uninstall_cmd(opts: UninstallOptions, data_dir: Option<&Path>) -> ExitCod
             return ExitCode::FAILURE;
         }
     };
+    if answer.is_some() {
+        texts::use_language_of(&app_dir, &system_languages());
+    }
     let helper = OsHelperManager::new(&app_dir);
     let report = run_uninstall(&app_dir, &opts, &helper, &OsKeychain, &LiveUninstallHooks);
     for line in &report.lines {
@@ -305,6 +508,13 @@ fn run_uninstall_cmd(opts: UninstallOptions, data_dir: Option<&Path>) -> ExitCod
     }
     for fail in &report.failures {
         eprintln!("uninstall-cleanup: {fail}");
+    }
+    if let Some(file) = answer
+        && report.exit_code == EXIT_IN_USE
+        && let Err(err) = write_answer(file, &report.failures.join(" "))
+    {
+        // The setup has a text of its own then. The exit code is what counts.
+        eprintln!("uninstall-cleanup: {}: {err}", file.display());
     }
     ExitCode::from(report.exit_code)
 }
@@ -348,16 +558,24 @@ where
     let cmd = parsed.as_ref().ok()?;
     // The VM role stubs exit at once and never use a Desktop folder, and the process
     // scan already tells them from a window by their arguments, so they write nothing.
+    // The setup's question writes nothing either: the earlier version may have to stay.
     if matches!(
         cmd,
         cli::Command::MacVm { .. }
             | cli::Command::VmGuard { .. }
             | cli::Command::VmEarnerPassword { .. }
+            | cli::Command::Check { upgrade: true, .. }
     ) {
         return None;
     }
     let app_dir = resolve(cmd.data_dir()).ok()?;
     if !app_dir.exists() || folder::check_data_folder(&app_dir).is_err() {
+        return None;
+    }
+    // An uninstall acts on the folder also when the earlier version stays in use there.
+    if !matches!(cmd, cli::Command::UninstallCleanup { .. })
+        && guard::check(&app_dir, &OsVmHost).is_err()
+    {
         return None;
     }
     if matches!(cmd, cli::Command::UninstallCleanup { .. })
@@ -430,16 +648,21 @@ fn main() -> ExitCode {
         }
         Ok(cli::Command::Daemon { data_dir }) => return run_daemon_cmd(data_dir.as_deref()),
         Ok(cli::Command::Check {
-            upgrade: _,
+            upgrade: true,
+            answer,
             json,
             data_dir,
-        }) => return run_check_cmd(json, data_dir.as_deref()),
+        }) => return run_upgrade_check(json, answer.as_deref(), data_dir.as_deref()),
+        Ok(cli::Command::Check { json, data_dir, .. }) => {
+            return run_check_cmd(json, data_dir.as_deref());
+        }
         Ok(cli::Command::UninstallCleanup {
             remove_earners,
             delete_data,
             delete_shared_keychain,
             remove_all_desktop_containers,
             remove_account_helper,
+            answer,
             data_dir,
         }) => {
             return run_uninstall_cmd(
@@ -450,6 +673,7 @@ fn main() -> ExitCode {
                     remove_all_desktop_containers,
                     remove_account_helper,
                 },
+                answer.as_deref(),
                 data_dir.as_deref(),
             );
         }
@@ -693,7 +917,7 @@ mod tests {
         let written = std::cell::Cell::new(0);
         let record = || written.set(written.get() + 1);
         refused();
-        let early = || {
+        let early = |_: Option<&HelperLock>| {
             assert_eq!(written.get(), 0, "a record without the turn");
             repaired()
         };
@@ -701,23 +925,36 @@ mod tests {
         assert!(one.is_some());
         assert_eq!(written.get(), 1);
         // With its turn it writes before the takeover, which can be refused.
-        let late = || {
+        let late = |lock: Option<&HelperLock>| {
+            assert!(lock.is_some());
             assert_eq!(written.get(), 2);
             Err("refused".to_owned())
         };
         in_helper_turn(tmp.path(), &mut one, &record, late).unwrap_err();
         // Now `one` has it, and only the takeover of `two` sees the folder without a fault.
         refused();
-        let why = in_helper_turn(tmp.path(), &mut two, &record, repaired).unwrap_err();
+        let why = in_helper_turn(tmp.path(), &mut two, &record, |_| repaired()).unwrap_err();
         assert!(why.contains("another background helper"), "{why}");
         refused();
-        let why = in_helper_turn(tmp.path(), &mut two, &record, || Ok(done())).unwrap_err();
+        let why = in_helper_turn(tmp.path(), &mut two, &record, |_| Ok(done())).unwrap_err();
         assert!(why.contains("refused again") && two.is_none(), "{why}");
         assert_eq!(
             written.get(),
             2,
             "a record over the one of the first helper"
         );
+    }
+
+    #[test]
+    fn a_helper_says_the_same_reason_once_a_day() {
+        let mut said = Said::default();
+        let now = std::time::Instant::now();
+        let hours = |n: u64| now + std::time::Duration::from_secs(n * 60 * 60);
+        assert!(said.is_new("no room", now));
+        assert!(!said.is_new("no room", hours(23)));
+        assert!(said.is_new("no room", hours(24)));
+        assert!(!said.is_new("no room", hours(47)));
+        assert!(said.is_new("no access", hours(47)));
     }
 
     #[test]

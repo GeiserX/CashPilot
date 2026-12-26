@@ -63,6 +63,19 @@ impl RunningWork {
         self.now().closing = true;
     }
 
+    /// Let nothing new begin, but only when no step runs now. `false`: one runs, and nothing was
+    /// closed.
+    pub fn close_when_idle(&self) -> bool {
+        let mut now = self.now();
+        now.closing |= now.steps == 0;
+        now.steps == 0
+    }
+
+    /// How many steps run now.
+    pub fn count(&self) -> usize {
+        self.now().steps
+    }
+
     /// Wait until no step runs, `limit` at most. Answers how many still do. It blocks its thread,
     /// so a step must not call it.
     pub(crate) fn wait(&self, limit: Duration) -> usize {
@@ -90,6 +103,17 @@ impl Drop for Work {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_idle_close_leaves_a_step_and_the_door_alone() {
+        let running = RunningWork::default();
+        let step = running.begin().unwrap();
+        assert!(!running.close_when_idle());
+        drop(running.begin().unwrap());
+        drop(step);
+        assert!(running.close_when_idle());
+        assert!(running.begin().is_err());
+    }
 
     #[test]
     fn a_wait_ends_with_the_last_step() {

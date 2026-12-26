@@ -36,30 +36,14 @@ pub fn data_state(
 }
 
 /// [`data_state`], and the settings it looked at.
-fn data_state_and_settings(
+pub(super) fn data_state_and_settings(
     app_dir: &Path,
     env: &BTreeMap<String, String>,
     recorded_id: Option<&str>,
 ) -> Result<(DataState, ConfigSnapshot), Stop> {
     let mut reasons = Vec::new();
-    if ["desktop.db", "data/desktop.db"]
-        .iter()
-        .any(|name| app_dir.join(name).exists())
-    {
-        return Err(desktop_1x("the database desktop.db is here".to_owned()));
-    }
-
-    let settings = ConfigSnapshot::read(app_dir).map_err(|e| {
-        Stop::new(
-            "invalid_config",
-            e,
-            texts::settings_are_damaged(&app_dir.join(CONFIG_FILE)),
-        )
-    })?;
+    let settings = settings_after_1x(app_dir)?;
     let (mut config, has_config) = (settings.config.clone(), settings.existed());
-    if let Some(why) = detect_desktop_1x(app_dir, &config) {
-        return Err(desktop_1x(why));
-    }
     if !config.legacy_timezone.is_empty() || config.legacy_auto_update {
         reasons.push("config.json has settings of an earlier version".to_owned());
     }
@@ -125,8 +109,26 @@ pub fn ready_to_open(
     }
 }
 
-fn desktop_1x(why: String) -> Stop {
-    Stop::new("desktop_1x", why, texts::folder_of_desktop_1x())
+/// The settings of a folder that Desktop 1.x did not leave: only 2.x takes over its data.
+fn settings_after_1x(app_dir: &Path) -> Result<ConfigSnapshot, Stop> {
+    let desktop_1x = |why| Stop::new("desktop_1x", why, texts::folder_of_desktop_1x());
+    if ["desktop.db", "data/desktop.db"]
+        .iter()
+        .any(|name| app_dir.join(name).exists())
+    {
+        return Err(desktop_1x("the database desktop.db is here".to_owned()));
+    }
+    let settings = ConfigSnapshot::read(app_dir).map_err(|e| {
+        Stop::new(
+            "invalid_config",
+            e,
+            texts::settings_are_damaged(&app_dir.join(CONFIG_FILE)),
+        )
+    })?;
+    match detect_desktop_1x(app_dir, &settings.config) {
+        Some(why) => Err(desktop_1x(why)),
+        None => Ok(settings),
+    }
 }
 
 /// What a writable open would do to the database. It reads the live file in place, and

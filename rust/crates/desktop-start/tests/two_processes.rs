@@ -102,7 +102,7 @@ async fn the_other_process() {
     let app = put_together(port.parse().unwrap());
     let opts = options(Path::new(&dir), false);
     app.desktop
-        .start(opts, &tokio::runtime::Handle::current())
+        .start(opts, &tokio::runtime::Handle::current(), &a_turn())
         .unwrap();
     println!("@@ready");
     app.in_order().await;

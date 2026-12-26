@@ -56,6 +56,7 @@ check("RULE 1: a service name is escaped", !hostile.html.includes("<img") && hos
 for (const native of [[], null, undefined]) {
   const none = runtimeCard({ available: false, nativeServices: native, message: notInstalled, context: "" });
   check(`RULE 2: native list ${JSON.stringify(native)} does not open the dashboard`, none.canContinue === false);
+  check(`RULE 2: native list ${JSON.stringify(native)} promises no app without Docker`, !/without docker/i.test(text(none.html)), text(none.html));
   check(`RULE 2: native list ${JSON.stringify(native)} says setup is needed`, title(none.html) === "Runtime setup needed" && none.tone === "warn", none.html);
 }
 

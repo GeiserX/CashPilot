@@ -5,9 +5,10 @@
 
 use super::Stop;
 use super::failure::{Earning, Failure, Phase};
+use super::guard::{self, Look};
 use super::helpers::{OldHelper, may_end, none_came_back, old_helpers, stop_old_helpers};
 use super::preflight::{self, Preflight};
-use super::start::{DataState, data_state, unfinished_takeover};
+use super::start::{DataState, data_state};
 use super::update::{Update, copy_and_update};
 use super::{texts, work};
 use crate::client_id::{ClientIdentity, device_hostname};
@@ -193,6 +194,22 @@ pub fn earning_note(ctx: &TakeoverContext<'_>) -> Option<String> {
     ))
 }
 
+/// What the user should read once after this version took the data of an earlier one, whoever did
+/// it: the background helper has nobody who reads it. [`news_are_read`] ends it.
+pub fn news(app_dir: &Path) -> Option<String> {
+    let record = read_takeover_record(app_dir).ok().flatten()?;
+    (record.state == TakeoverState::Done && record.news).then(texts::what_comes_back_later)
+}
+
+pub fn news_are_read(app_dir: &Path) -> Result<(), String> {
+    match read_takeover_record(app_dir)? {
+        Some(rec) if rec.news => {
+            write_takeover_record(app_dir, &TakeoverRecord { news: false, ..rec })
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Background earning may only be set up to start a program that stays where it is.
 fn has_a_lasting_place(ctx: &TakeoverContext<'_>) -> Result<(), Stop> {
     if !crate::helper::is_temporary_place(ctx.os, ctx.own_exe)
@@ -272,9 +289,7 @@ impl Plan {
 
 /// Decide what this start has to do. It only reads, and it does not walk the folder, look at
 /// the free room or touch a key.
-pub fn plan(ctx: &TakeoverContext<'_>, recorded_id: Option<&str>) -> Result<Plan, Stop> {
-    let data = data_state(ctx.app_dir, ctx.env, recorded_id)?;
-    let unfinished = unfinished_takeover(ctx.app_dir)?;
+pub fn plan(ctx: &TakeoverContext<'_>, found: &Look) -> Result<Plan, Stop> {
     let helpers = old_helpers(ctx)?;
     // Only now: the look at all the programs can take seconds.
     let _step = Step::open();
@@ -286,8 +301,8 @@ pub fn plan(ctx: &TakeoverContext<'_>, recorded_id: Option<&str>) -> Result<Plan
     }
     let job = loaded_job(ctx)?;
     let mut plan = Plan {
-        data,
-        unfinished,
+        data: found.data.clone(),
+        unfinished: found.unfinished,
         old_registration,
         loaded_job: None,
         helpers,
@@ -368,12 +383,12 @@ fn job_stays(cause: String) -> Stop {
 
 /// Take over the folder, or find that nothing has to be taken over.
 pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
-    if let Err(stop) = check_folder(ctx.app_dir) {
-        // Nothing is written: a path in this folder may lead somewhere else.
+    // It may fill the disk of the temporary folder, where the look can need room.
+    crate::upgrade::remove_abandoned_staging();
+    // Before the first write: a path in this folder may lead somewhere else, and an earlier
+    // version that stays must find its folder as it was.
+    if let Err(stop) = guard::look(ctx.app_dir, ctx.env, ctx.vm_host) {
         return Ok(outcome_of(ctx, &stop.into(), false));
-    }
-    if let Some(refused) = marker_refusal(ctx) {
-        return Ok(refused);
     }
     remove_our_leftovers(ctx.app_dir);
     // Recorded before the wait, so no concurrent takeover takes this process for an old one.
@@ -486,10 +501,6 @@ fn record_self(ctx: &TakeoverContext<'_>) -> Result<(), Stop> {
 }
 
 /// The folder belongs to an unfinished erase or restore.
-fn marker_refusal(ctx: &TakeoverContext<'_>) -> Option<TakeoverOutcome> {
-    marker_stop(ctx.app_dir).map(|stop| outcome_of(ctx, &stop.into(), false))
-}
-
 pub(super) fn marker_stop(app_dir: &Path) -> Option<Stop> {
     let erase = app_dir.join(crate::paths::ERASE_MARKER_FILE);
     if fs::symlink_metadata(&erase).is_ok() {
@@ -514,32 +525,25 @@ pub(super) fn marker_stop(app_dir: &Path) -> Option<Stop> {
 }
 
 fn run_locked(ctx: &TakeoverContext<'_>, deadline: &LockDeadline<'_>) -> TakeoverOutcome {
-    // The holder before us, or another program, may have put a link here meanwhile.
-    if let Err(stop) = check_folder(ctx.app_dir) {
-        return outcome_of(ctx, &stop.into(), false);
+    // The holder of the lock before us may have been killed. The look can need room.
+    if check_folder(ctx.app_dir).is_ok() {
+        let _ = work::remove_abandoned(ctx.app_dir);
     }
-    // The holder before us may have started an erase or a restore.
-    if let Some(refused) = marker_refusal(ctx) {
-        return refused;
-    }
-    let record = match read_takeover_record(ctx.app_dir) {
-        Ok(record) => record,
-        Err(why) => {
-            let stop = Stop::new("unsafe_folder", why, texts::data_folder_unreadable());
-            return outcome_of(ctx, &stop.into(), false);
-        }
+    // The holder before us, or another program, may have changed anything here meanwhile.
+    let found = match guard::look(ctx.app_dir, ctx.env, ctx.vm_host) {
+        Ok(found) => found,
+        Err(stop) => return outcome_of(ctx, &stop.into(), false),
     };
+    let record = found.record.clone();
     let recorded_id = record.as_ref().and_then(|rec| rec.client_id.clone());
-    // The holder of the lock before us may have been killed. The plan can need room.
-    let _ = work::remove_abandoned(ctx.app_dir);
-    let done = plan(ctx, recorded_id.as_deref())
+    let done = plan(ctx, &found)
         .map_err(|stop| Box::new(stop.into()))
         .and_then(|plan| {
             if plan.is_direct() {
                 direct_start(ctx, deadline, record.as_ref(), &plan)
                     .map_err(|stop| Box::new(stop.into()))
             } else {
-                take_over(ctx, deadline, recorded_id.as_deref(), &plan)
+                take_over(ctx, deadline, record.as_ref(), &plan)
             }
         });
     done.unwrap_or_else(|halt| {
@@ -555,6 +559,8 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline: &LockDeadline<'_>) -> Takeove
                 detail: outcome.detail.clone(),
                 client_id: recorded_id,
                 daemon_waits,
+                ours: record.as_ref().is_some_and(TakeoverRecord::is_ours),
+                news: record.is_some_and(|rec| rec.news),
                 ..new_record(ctx, TakeoverState::Refused, outcome.registration)
             },
         );
@@ -581,6 +587,8 @@ fn new_record(
         client_id: None,
         daemon_waits: false,
         undecryptable_rows: 0,
+        ours: false,
+        news: false,
     }
 }
 
@@ -659,9 +667,10 @@ fn direct_start(
             .map_err(|e| super::update::lock_stop(&e))?;
     }
     let done = record.filter(|rec| rec.state == TakeoverState::Done);
-    let mut rec = done
-        .cloned()
-        .unwrap_or_else(|| new_record(ctx, TakeoverState::Done, RegistrationStatus::Unchanged));
+    let mut rec = done.cloned().unwrap_or_else(|| TakeoverRecord {
+        news: record.is_some_and(|rec| rec.news),
+        ..new_record(ctx, TakeoverState::Done, RegistrationStatus::Unchanged)
+    });
     let (registration, settled) = keep_registration(ctx, deadline)?;
     if settled {
         rec.detail = rec
@@ -768,9 +777,10 @@ fn lock_registration(
 fn take_over(
     ctx: &TakeoverContext<'_>,
     deadline: &LockDeadline<'_>,
-    recorded_id: Option<&str>,
+    record: Option<&TakeoverRecord>,
     plan: &Plan,
 ) -> Result<TakeoverOutcome, Box<Halt>> {
+    let recorded_id = record.and_then(|rec| rec.client_id.as_deref());
     // An unfinished takeover may have changed the data already.
     let before = if plan.unfinished {
         Phase::Updating
@@ -821,7 +831,7 @@ fn take_over(
     }
     preflight::check(&Preflight {
         app_dir: ctx.app_dir,
-        keychain: ctx.keychain,
+        keychain: Some(ctx.keychain),
         free: &free,
         read_only: false,
     })
@@ -1050,6 +1060,9 @@ fn take_over(
         detail: notes.join("; "),
         client_id: current_id(ctx.app_dir),
         undecryptable_rows: undecryptable,
+        news: record.map_or(data.is_some(), |rec| {
+            rec.news || (data.is_some() && !rec.is_ours())
+        }),
         ..new_record(ctx, TakeoverState::Done, registration)
     };
     write_done(ctx, &rec).map_err(|stop| last(stop, registration))?;

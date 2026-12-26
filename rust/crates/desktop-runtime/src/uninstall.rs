@@ -27,6 +27,7 @@ use crate::paths::{ERASE_MARKER_FILE, TargetOs, safe_data_dir, safe_data_dir_for
 use crate::process_probe::{LiveProcessProbe, PidLiveness};
 use crate::service_lock::{LockError, ServiceLock, ServiceLocks, USER_WAIT};
 use crate::takeover::{TAKEOVER_LOCK_FILE, lock_file_still_linked};
+use crate::turn::{HELPER_LOCK_FILE, HelperLock, LOCK_FILES, TurnError, WorkTurn};
 use crate::vm_roles::{MACVM_ROOT_DIR, WINVM_PRODUCT_DATA_DIR};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -81,6 +82,10 @@ pub struct UninstallOptions {
 /// must not be run again while that installation is there.
 pub const EXIT_REPLACED: u8 = 3;
 
+/// The exit code of `--delete-data` while a window, a background helper or a running takeover has
+/// the folder: no data were deleted. Closing CashPilot and running it again is all it needs.
+pub const EXIT_IN_USE: u8 = 4;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UninstallReport {
     pub exit_code: u8,
@@ -92,6 +97,18 @@ pub struct UninstallReport {
 }
 
 impl UninstallReport {
+    /// CashPilot works on the folder, or that cannot be found out: no data go.
+    fn stop_because_in_use(mut self, app_dir: &Path, why: &TurnError) -> Self {
+        let why = match why {
+            TurnError::Failed(why) => why.clone(),
+            _ => app_dir.display().to_string(),
+        };
+        let next = crate::handover::texts::close_it_and_uninstall_again();
+        self.failures.push(format!("{next} ({why})."));
+        self.exit_code = EXIT_IN_USE;
+        self
+    }
+
     /// Stop for good: another installation sits at `app_dir`. The note next to the
     /// folder makes a later cleanup of the same path refuse while it is there.
     fn stop_for_replacement(&mut self, app_dir: &Path, step: &str) {
@@ -1174,6 +1191,19 @@ pub fn run_uninstall(
     //    An unsafe folder (HOME, a root, a symlink) is never locked: no lock file is
     //    created there, and every destructive step below refuses it anyway.
     let lockable = safe_data_dir(app_dir, hooks.user_home().as_deref()).is_ok();
+    //    Nobody may run the app on data that go. The turn of a window makes the helper give way
+    //    and keeps a new window out until the folder is gone. It comes before every other step,
+    //    so a refusal has changed nothing.
+    let is_there = fs::symlink_metadata(app_dir).is_ok_and(|meta| meta.is_dir());
+    let turn = if opts.delete_data && lockable && is_there {
+        let limit = hooks.installation_lock_wait();
+        match WorkTurn::for_window(app_dir, limit, &|| false) {
+            Ok(turn) => Some(turn),
+            Err(why) => return report.stop_because_in_use(app_dir, &why),
+        }
+    } else {
+        None
+    };
     let lock_res = if lockable {
         lock_installation(app_dir, hooks.installation_lock_wait())
     } else {
@@ -1187,6 +1217,9 @@ pub fn run_uninstall(
             return report;
         }
     };
+    if let Some(lock) = &mut installation_lock {
+        lock.turn = turn;
+    }
 
     // 1. Stop and uninstall background helper.
     //    Decide whether shutdown is confirmed from `status()` after `stop()` (as Go does),
@@ -1208,6 +1241,33 @@ pub fn run_uninstall(
         hooks.installation_lock_wait(),
         opts.remove_account_helper,
     );
+    //    Look for the helper of the folder before anything is stopped. Only the registered one may
+    //    have the lock here, because the next step ends it. One that somebody started by hand
+    //    stays, so the cleanup ends now and has changed nothing.
+    if let Some(lock) = &mut installation_lock
+        && lock.turn.is_some()
+    {
+        let why = match HelperLock::try_take(app_dir) {
+            Ok(Some(free)) => {
+                lock.helper = Some(free);
+                None
+            }
+            Ok(None) if matches!(helper_scope, HelperScope::Proceed) => {
+                match helper.status_with_timeout(crate::helper::DEFAULT_STOP_TIMEOUT) {
+                    Ok(st) if st.running => None,
+                    Ok(_) => Some(TurnError::HelperStays),
+                    Err(e) => Some(TurnError::Failed(e)),
+                }
+            }
+            Ok(None) => Some(TurnError::HelperStays),
+            Err(e) => Some(TurnError::Failed(format!(
+                "cannot lock {HELPER_LOCK_FILE}: {e}"
+            ))),
+        };
+        if let Some(why) = why {
+            return report.stop_because_in_use(app_dir, &why);
+        }
+    }
     match &helper_scope {
         HelperScope::Proceed => {}
         HelperScope::AnotherFolder(dir) => {
@@ -1301,6 +1361,18 @@ pub fn run_uninstall(
                     ));
                 }
             },
+        }
+    }
+    //    The registered helper had the lock, or so it seemed: another one beside it stays. The
+    //    report says that the registered one is gone.
+    if let Some(lock) = &mut installation_lock
+        && lock.turn.is_some()
+        && lock.helper.is_none()
+        && !helper_shutdown_unconfirmed
+    {
+        match HelperLock::after_the_helper(app_dir, hooks.installation_lock_wait()) {
+            Ok(helper) => lock.helper = Some(helper),
+            Err(why) => return report.stop_because_in_use(app_dir, &why),
         }
     }
     // 2. Disarm RunOnce value.
@@ -1577,7 +1649,7 @@ fn erase_shared_keychain_then_folder(
     app_dir: &Path,
     keychain: &dyn KeychainBackend,
     hooks: &dyn UninstallHooks,
-    installation_lock: &mut Option<HeldLock>,
+    installation_lock: &mut Option<HeldFolder>,
     report: &mut UninstallReport,
 ) {
     if installation_lock.is_none() {
@@ -1665,12 +1737,12 @@ fn write_erase_marker(app_dir: &Path, hooks: &dyn UninstallHooks) -> Result<(), 
 /// nothing may act on it. `None` (no lock) is decided by the callers.
 fn installation_lock_still_current(
     app_dir: &Path,
-    installation_lock: Option<&HeldLock>,
+    installation_lock: Option<&HeldFolder>,
 ) -> Result<(), LockCheck> {
     let Some(lock) = installation_lock else {
         return Ok(());
     };
-    match lock_file_still_linked(&lock.file, &app_dir.join(TAKEOVER_LOCK_FILE)) {
+    match lock_file_still_linked(&lock.takeover.file, &app_dir.join(TAKEOVER_LOCK_FILE)) {
         Ok(true) => Ok(()),
         Ok(false) => Err(LockCheck::Replaced),
         Err(err) => Err(LockCheck::Error(err)),
@@ -1822,13 +1894,23 @@ fn replacement_still_present(app_dir: &Path) -> Option<String> {
     None
 }
 
+/// What cleanup holds on the folder, until the folder is gone.
+struct HeldFolder {
+    /// Only for `--delete-data`: nobody runs the app on the folder, and nobody can begin.
+    #[allow(dead_code)]
+    turn: Option<WorkTurn>,
+    #[allow(dead_code)]
+    helper: Option<HelperLock>,
+    takeover: HeldLock,
+}
+
 /// Lock `<app_dir>/.takeover.lock` (the takeover's lock) and keep it until the returned
 /// handle drops. A missing or non-directory `app_dir` has nothing a takeover could
 /// migrate, so it is not locked; the later safety checks still refuse unsafe folders.
 fn lock_installation(
     app_dir: &Path,
     wait: std::time::Duration,
-) -> Result<Option<HeldLock>, String> {
+) -> Result<Option<HeldFolder>, String> {
     match fs::symlink_metadata(app_dir) {
         Ok(meta) if meta.is_dir() => {}
         Ok(_) => return Ok(None),
@@ -1861,8 +1943,12 @@ fn lock_installation(
             }
         }
     }
-    let lock = HeldLock::of(file);
-    if !lock_file_still_linked(&lock.file, &lock_path)? {
+    let lock = HeldFolder {
+        turn: None,
+        helper: None,
+        takeover: HeldLock::of(file),
+    };
+    if !lock_file_still_linked(&lock.takeover.file, &lock_path)? {
         return Err(format!(
             "{} was replaced while cleanup waited for it; nothing was changed",
             lock_path.display()
@@ -1874,7 +1960,7 @@ fn lock_installation(
 fn delete_data_folder(
     app_dir: &Path,
     hooks: &dyn UninstallHooks,
-    installation_lock: &mut Option<HeldLock>,
+    installation_lock: &mut Option<HeldFolder>,
     report: &mut UninstallReport,
 ) {
     match erase_data_folder(app_dir, hooks, installation_lock) {
@@ -1975,7 +2061,7 @@ fn is_windows_directory_symlink(ft: &fs::FileType, path: &Path) -> bool {
 fn erase_data_folder(
     app_dir: &Path,
     hooks: &dyn UninstallHooks,
-    installation_lock: &mut Option<HeldLock>,
+    installation_lock: &mut Option<HeldFolder>,
 ) -> Result<(), EraseError> {
     match fs::symlink_metadata(app_dir) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -2019,7 +2105,7 @@ fn erase_data_folder(
 fn clear_and_rename_to_tombstone(
     app_dir: &Path,
     hooks: &dyn UninstallHooks,
-    installation_lock: &mut Option<HeldLock>,
+    installation_lock: &mut Option<HeldFolder>,
 ) -> Result<PathBuf, EraseError> {
     let Some(lock) = installation_lock.take() else {
         // The folder existed when cleanup began only if it was locked then. One that
@@ -2038,14 +2124,17 @@ fn clear_and_rename_to_tombstone(
 fn clear_and_rename_locked(
     app_dir: &Path,
     hooks: &dyn UninstallHooks,
-    lock: HeldLock,
+    lock: HeldFolder,
 ) -> Result<PathBuf, String> {
     write_erase_marker(app_dir, hooks)?;
     let entries = fs::read_dir(app_dir).map_err(|e| e.to_string())?;
     for entry in entries {
         let entry = entry.map_err(|e| e.to_string())?;
         let name = entry.file_name();
-        if name == ERASE_MARKER_FILE || name == TAKEOVER_LOCK_FILE {
+        if name == ERASE_MARKER_FILE
+            || name == TAKEOVER_LOCK_FILE
+            || LOCK_FILES.iter().any(|lock| name == *lock)
+        {
             continue;
         }
         let path = entry.path();
@@ -2259,7 +2348,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let lock = || lock_installation(tmp.path(), std::time::Duration::ZERO);
         let held = lock().unwrap().unwrap();
-        let copy = held.file.try_clone().unwrap();
+        let copy = held.takeover.file.try_clone().unwrap();
         assert!(lock().is_err());
         drop(held);
         assert!(lock().unwrap().is_some());

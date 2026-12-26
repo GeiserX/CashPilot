@@ -38,7 +38,7 @@ async fn a_wrong_form_is_explained_in_the_language_of_the_user() {
     parts.catalog = Arc::new(DesktopCatalogProvider::new(Arc::new(catalog)));
     let app = with_parts(parts);
     app.desktop
-        .start(options(dir.path(), false), &Handle::current())
+        .start(options(dir.path(), false), &Handle::current(), &a_turn())
         .unwrap();
     app.in_order().await;
     app.events.0.lock().unwrap().clear();

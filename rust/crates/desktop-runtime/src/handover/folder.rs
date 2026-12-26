@@ -8,8 +8,8 @@ use super::texts;
 use crate::client_id::CLIENT_ID_FILE;
 use crate::config::{CONFIG_FILE, CONFIG_LOCK_FILE};
 use crate::helper::HELPER_RECORD_FILE;
-use crate::service_lock::HELPER_LOCK_FILE;
 use crate::takeover::{TAKEOVER_LOCK_FILE, TAKEOVER_RUN_DIR, TAKEOVER_STATE_REL};
+use crate::turn::{HELPER_LOCK_FILE, WINDOW_LOCK_FILE, WORK_LOCK_FILE};
 use crate::uninstall::{comparable_path, is_windows_path, path_is_same_or_ancestor};
 use crate::vm_roles::{
     MACVM_INSTANCE_DIR_PREFIX, MACVM_ROOT_DIR, WINVM_INSTANCE_DIR_PREFIX, WINVM_PRODUCT_DATA_DIR,
@@ -172,6 +172,8 @@ pub fn check_folder(app_dir: &Path) -> Result<(), FolderProblem> {
     let files = [
         TAKEOVER_LOCK_FILE.to_owned(),
         HELPER_LOCK_FILE.to_owned(),
+        WINDOW_LOCK_FILE.to_owned(),
+        WORK_LOCK_FILE.to_owned(),
         MIGRATE_LOCK_FILENAME.to_owned(),
         CONFIG_LOCK_FILE.to_owned(),
         CONFIG_FILE.to_owned(),

@@ -302,8 +302,9 @@ fn whole_app(
     opts.other_accounts = |_| None;
     // With an identity this version opens the folder.
     ClientIdentity::load_or_init(dir, None).unwrap();
+    let turn = WorkTurn::for_window(dir, std::time::Duration::ZERO, &|| false).unwrap();
     desktop
-        .start(opts, tauri::async_runtime::handle().inner())
+        .start(opts, tauri::async_runtime::handle().inner(), &turn)
         .unwrap();
     desktop
 }
@@ -733,6 +734,10 @@ fn call(command: &str, desk: &Desk, seen: &mut Seen) {
             }
         }
         "complete_onboarding" => seen.add(at, app.complete_onboarding()),
+        "install_background_helper" => {
+            let install = helper::install_background_helper;
+            seen.add(at, install(&FailingHelper, "/opt/cashpilot", None));
+        }
         "remove_background_helper" => {
             seen.add(at, helper::remove_background_helper(&FailingHelper))
         }

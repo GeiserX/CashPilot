@@ -67,7 +67,7 @@ fn state(app: &Path) -> Result<DataState, Stop> {
 fn check(app: &Path, keychain: &TestKeychain, read_only: bool) -> Result<(), Stop> {
     preflight::check(&Preflight {
         app_dir: app,
-        keychain,
+        keychain: Some(keychain),
         free: &plenty,
         read_only,
     })
@@ -986,7 +986,7 @@ fn the_check_before_the_stop_finds_what_lasts_and_changes_nothing() {
     let keychain = TestKeychain::with_key(&ours);
     let stop = preflight::check(&Preflight {
         app_dir: app,
-        keychain: &keychain,
+        keychain: Some(&keychain),
         free: &|_| Ok(1_000),
         read_only: false,
     })
@@ -1071,7 +1071,7 @@ fn a_nearly_full_disk_after_a_kill_does_not_stop_the_next_start() {
     let preflight = |read_only| {
         preflight::check(&Preflight {
             app_dir: &killed,
-            keychain: &keychain,
+            keychain: Some(&keychain),
             free: &free,
             read_only,
         })
