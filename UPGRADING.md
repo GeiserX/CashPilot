@@ -29,10 +29,9 @@ commands, and [Backing up node identities](https://geiserx.github.io/CashPilot/b
 
 ### Summary
 
-- **Desktop app:** 4.0.0 has no usage, no activity and no alert for a service with
-  almost no traffic. They come back in 4.0.1. Read
+- **Desktop app:** some things that an earlier Desktop version can do come with 4.0.1. Read
   [What the Desktop app cannot do yet](#what-the-desktop-app-cannot-do-yet) before
-  you install it. There is no 4.0.0 for Windows yet.
+  you install it.
 - The server and the worker are rewritten in Rust.
 - The image names stay the same: `drumsergio/cashpilot` and
   `drumsergio/cashpilot-worker`.
@@ -65,15 +64,10 @@ commands, and [Backing up node identities](https://geiserx.github.io/CashPilot/b
 
 These come with 4.0.1:
 
-- Usage: processor, memory and traffic of a service.
-- Activity: what a service talks to. 4.0.0 records nothing new. It deletes the remote addresses that
-  2.x kept as 2.x did, one day after they were seen.
-- The alert for a service with almost no traffic.
 - Backup and restore of the data of a service. The backup files you have stay on your disk,
   and you can restore them from 4.0.1 on.
 - Services through a proxy.
 - The Secure VM, and commands from your server.
-- Services that run without Docker.
 - Deleting old history. All of it stays for now, so `retentionDays` in `config.json` has no effect.
 
 Your earlier Desktop version stays in use, and nothing in its folder changes, when:
@@ -83,12 +77,18 @@ Your earlier Desktop version stays in use, and nothing in its folder changes, wh
 - a service runs through a proxy,
 - you used it to save or restore a backup of the data of a service,
 - a restore of the data of a service did not finish, or
-- a service runs without Docker, or did and is stopped now. Today that can only be Mysterium.
+- a service runs without Docker, or did and is stopped now, and 4.0.0 cannot take it over (see below).
 
 You can also switch that off or remove it in the earlier version, and then open 4.0.0 again. For a
-service without Docker, better keep the earlier version. 4.0.0 can run Mysterium with Docker only,
-and there the node starts with a new identity. If you remove the service in the earlier version,
-the old identity stays in the folder `.mysterium` of your home folder, but 4.0.0 does not use it.
+service without Docker, better keep the earlier version.
+
+**Mysterium without Docker** moves to 4.0.0 with the same settings and the same node identity.
+4.0.0 reads the identity in the folder `.mysterium` of your home folder and keeps a copy of it in
+the `backups` folder of the Desktop data folder, in a folder whose name starts with
+`identity-mysterium-`. Keep that copy private: it holds the keys of your node. Only then 4.0.0 stops
+the node, and it starts the node again when the upgrade is done. A node that you had stopped stays
+stopped. If 4.0.0 cannot read the identity, or the node uses another data folder, your earlier
+Desktop version stays in use. The message says why.
 
 4.0.0 looks again at each start, because you can go back to 2.x and come back. It does not look
 again at one of these: when 4.0.0 has worked in the folder and you then let your server start and
@@ -381,7 +381,7 @@ To opt in on an existing install, add `CASHPILOT_EARNER_SECRETS=file` to `.env` 
 **Affects you if** you run CashPilotClub Desktop 2.x on a computer.
 
 **What changes.**
-- Desktop 4.0 ships in the CashPilotClub release itself, with the same version as the server. Its downloads are on the [CashPilotClub releases page](https://github.com/GeiserX/CashPilot/releases): `CashPilot-Desktop-darwin-arm64.zip`, `CashPilot-Desktop-darwin-amd64.zip`, `CashPilot-Desktop-linux-amd64.tar.gz` and `CashPilot-Desktop-linux-arm64.tar.gz` (Raspberry Pi and other 64-bit Arm computers). **There is no 4.0.0 for Windows yet: stay on 2.x there.** The Linux files need Debian 12, Ubuntu 22.04 or a newer system. The release's one `SHA256SUMS` lists them with the compose files. The CashPilot-Desktop repository gets no new releases.
+- Desktop 4.0 ships in the CashPilotClub release itself, with the same version as the server. Its downloads are on the [CashPilotClub releases page](https://github.com/GeiserX/CashPilot/releases): `CashPilot-Desktop-darwin-arm64.zip`, `CashPilot-Desktop-darwin-amd64.zip`, `CashPilot-Desktop-linux-amd64.tar.gz` and `CashPilot-Desktop-linux-arm64.tar.gz` (Raspberry Pi and other 64-bit Arm computers). For Windows, take the setup: `CashPilot-Desktop-windows-amd64-setup.exe`, or `CashPilot-Desktop-windows-arm64-setup.exe` on Arm. It asks before it replaces an earlier version. `CashPilot-Desktop-windows-amd64.exe` and `CashPilot-Desktop-windows-arm64.exe` are the app as one file, without a setup. The Windows files are not signed, so Windows may show a warning when you open one. The Linux files need Debian 12, Ubuntu 22.04 or a newer system. The release's one `SHA256SUMS` lists them with the compose files. The CashPilot-Desktop repository gets no new releases.
 - Desktop 2.3.0 has no release check, so it cannot learn that 4.0 exists, and the 4.0 server's **Fleet** page does not tell it yet. Get 4.0 from the releases page yourself.
 - Desktop 4.0 checks once a day whether a newer CashPilotClub release with Desktop downloads is out, and shows a note you can close. It never downloads or installs anything. **Settings** turns the check off.
 - Desktop still does not update itself. Download the new version and install it over the old one.

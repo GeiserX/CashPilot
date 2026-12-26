@@ -60,8 +60,8 @@ cask "cashpilotclub" do
   # The helper is in zap only: brew runs a cask's uninstall step on every upgrade,
   # which would unload the helper and delete its LaunchAgent each time.
   caveats <<~EOS
-    If you come from version 2: usage, activity and the alert for a service with
-    almost no traffic come back in version 4.0.1.
+    If you come from version 2: backup files that you saved stay where they are,
+    and you can restore them from version 4.0.1 on.
 
     If you turned on the background helper, turn it off in Settings before you
     uninstall, or uninstall with --zap.
