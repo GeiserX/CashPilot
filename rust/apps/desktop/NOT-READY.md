@@ -16,6 +16,11 @@ It also reads the balances of the services with a saved login, at the start and 
 of the settings. Nothing deletes old readings yet, whatever the setting for the history says: other
 parts of the app still write to the database in a way that a deletion would disturb.
 
+The app itself already takes part in a fleet: it opens the port for the devices that report here
+when the settings allow that, and a computer that was joined to a server before reports to it once
+a minute. This window shows none of it yet. It has no button to join or to leave a server, and none
+to send a command to another computer.
+
 ## Not ready
 
 | Part | Today | Filled by | Filled already |

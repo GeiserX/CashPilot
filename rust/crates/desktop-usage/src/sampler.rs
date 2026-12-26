@@ -4,7 +4,7 @@
 
 use crate::store::{purge_usage, record_usage, usage_hours};
 use crate::usage::{UsageView, build, fold, since};
-use cashpilot_desktop_app::{ContainerInfo, ContainerStats, DesktopApp};
+use cashpilot_desktop_app::{ContainerInfo, DesktopApp, add_stats};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -164,28 +164,7 @@ async fn merge_runtime_stats(
     let Ok(stats) = app.engines().runtime.stats(cancel).await else {
         return;
     };
-    let by_id: HashMap<&str, &ContainerStats> = stats
-        .iter()
-        .filter(|s| !s.container_id.is_empty())
-        .map(|s| (s.container_id.as_str(), s))
-        .collect();
-    for info in infos.iter_mut() {
-        let Some(s) = by_id.get(info.container_id.as_str()) else {
-            continue;
-        };
-        if s.cpu_known {
-            info.cpu_percent = s.cpu_percent;
-            info.cpu_known = true;
-        }
-        if s.memory_known {
-            info.memory_mb = s.memory_mb;
-            info.memory_known = true;
-        }
-        if s.net_rx_bytes.is_some() || s.net_tx_bytes.is_some() {
-            info.net_rx_bytes = s.net_rx_bytes;
-            info.net_tx_bytes = s.net_tx_bytes;
-        }
-    }
+    add_stats(infos, &stats);
 }
 
 /// Take one usage reading stamped at fixed `now_secs`.

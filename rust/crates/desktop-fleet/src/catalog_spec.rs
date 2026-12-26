@@ -21,7 +21,7 @@
 
 use regex::Regex;
 use serde::Serialize;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::Ipv4Addr;
@@ -818,6 +818,19 @@ pub fn catalog_gpu_grant(svc: &LeadServiceMeta) -> Option<GpuGrant> {
         return None;
     }
     Some(grant)
+}
+
+/// The GPU grants of this computer's catalog, by service, as a heartbeat reports them (Go
+/// `GPUGrants`). A server checks them before it deploys such a service here.
+pub fn gpu_grants(services: &[cashpilot_catalog::Service]) -> Value {
+    let grants = services.iter().filter_map(|service| {
+        let service = LeadServiceMeta::from_catalog(service);
+        let grant = catalog_gpu_grant(&service)?;
+        let count = if grant.all { json!("all") } else { json!(1) };
+        let grant = json!({"vendor": grant.vendor, "count": count, "rocm": grant.rocm});
+        Some((service.slug, grant))
+    });
+    Value::Object(grants.collect())
 }
 
 /// Go `sameGPUGrant` (`client_spec.go:205-221`).

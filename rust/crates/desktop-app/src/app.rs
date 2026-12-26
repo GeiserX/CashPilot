@@ -1147,6 +1147,15 @@ impl DesktopApp {
         }))
     }
 
+    /// The key of the devices that report here, for the server that checks it. No answer to the
+    /// window may hold it. Empty when none could be read or made.
+    pub fn fleet_key(&self) -> Result<cashpilot_desktop_runtime::keychain::Secret, String> {
+        let guard = self.lock_state()?;
+        Ok(cashpilot_desktop_runtime::keychain::Secret::new(
+            require_ready(&guard)?.fleet_key.clone(),
+        ))
+    }
+
     /// The saved server address, read at the click, as `open_my_server` opens it.
     pub fn my_server_link(&self) -> Result<String, String> {
         let guard = self.lock_state()?;
@@ -1416,6 +1425,8 @@ impl DesktopApp {
                     let mut disk_cfg = committed_cfg.clone();
                     match apply_settings(&locale, &mut disk_cfg, env_proxied_only, &values) {
                         Ok(outcome) => {
+                            // The join is complete, so nothing can take it back.
+                            disk_cfg.set_hub_note(None);
                             match write_config_atomic_report_published(&dir, &disk_cfg) {
                                 Ok(()) => {
                                     let collect_interval = disk_cfg.collect_interval_minutes;
@@ -2910,6 +2921,15 @@ fn save_settings_locked_with(
         left,
     } = pairing_plan
     else {
+        // Nothing can take back a join that is complete. A join that goes back to another server
+        // leaves this computer a member, so "on" does not wait there. Only a hub that was on
+        // before that join comes back.
+        if let Ok(Some(live)) = read_pairing_file(app_dir)
+            && (live.revision == next_cfg.pairing_revision
+                || (!live.server_url.is_empty() && disk_cfg.hub_note().is_none()))
+        {
+            next_cfg.set_hub_note(None);
+        }
         return match write_final_config(app_dir, &next_cfg) {
             Ok(()) => Ok(LockedSave {
                 cfg: next_cfg,
@@ -2949,6 +2969,8 @@ fn save_settings_locked_with(
     next_cfg.upstream_url = marker_cfg.upstream_url.clone();
     next_cfg.pairing_revision = marker_cfg.pairing_revision.clone();
     next_cfg.mode = marker_cfg.mode.clone();
+    // The pairing is complete, so nothing can take it back.
+    next_cfg.set_hub_note(None);
     // Go applies this setting after publication, when Leave has switched back to lead.
     if next_cfg.mode == "follower" {
         next_cfg.fleet_server_enabled = false;
@@ -4154,15 +4176,17 @@ fn publish_pairing_locked_with_report(
     let prev_pairing_revision = cfg.pairing_revision.clone();
     let prev_mode = cfg.mode.clone();
     let prev_fleet_server_enabled = cfg.fleet_server_enabled;
+    let prev_hub_note = cfg.hub_note();
 
-    cfg.upstream_url = server_url.to_owned();
-    cfg.pairing_revision = next_rev.clone();
     if server_url.is_empty() {
         cfg.mode = "lead".to_owned();
+        cfg.set_hub_note(None);
     } else {
         cfg.mode = "follower".to_owned();
-        cfg.fleet_server_enabled = false;
+        cfg.hub_off_for_join(disk_rev, &next_rev, true);
     }
+    cfg.upstream_url = server_url.to_owned();
+    cfg.pairing_revision = next_rev.clone();
 
     match write_config_atomic_report_published(app_dir, cfg) {
         Ok(()) => {}
@@ -4171,6 +4195,7 @@ fn publish_pairing_locked_with_report(
             cfg.pairing_revision = prev_pairing_revision;
             cfg.mode = prev_mode;
             cfg.fleet_server_enabled = prev_fleet_server_enabled;
+            cfg.set_hub_note(prev_hub_note);
             if let Some(slot) = staged.take() {
                 slot.roll_back(app_dir, backend);
             }
@@ -4199,6 +4224,7 @@ fn publish_pairing_locked_with_report(
         cfg.pairing_revision = prev_pairing_revision;
         cfg.mode = prev_mode;
         cfg.fleet_server_enabled = prev_fleet_server_enabled;
+        cfg.set_hub_note(prev_hub_note);
         return Err(match write_config_atomic_report_published(app_dir, cfg) {
             Ok(()) => {
                 // Rollback of config.json is durable: put the shared entry back and
@@ -6680,6 +6706,7 @@ mod tests {
         assert_eq!(restored.mode, "lead");
         assert_eq!(restored.upstream_url, "");
         assert!(restored.fleet_server_enabled);
+        assert_eq!(restored.hub_note(), None);
         assert_eq!(cfg.pairing_revision, "rev-old");
     }
 
@@ -8830,6 +8857,100 @@ mod tests {
                 );
                 assert_eq!(pairing.revision, expected.0, "{case}: pairing.json");
             }
+        }
+    }
+
+    /// The app ends between the two writes of a join that Settings saved. The start that takes
+    /// the join back turns the hub on again, unless the user turned it off meanwhile. A join that
+    /// is completed keeps it off.
+    #[tokio::test]
+    async fn a_join_that_is_taken_back_turns_the_hub_on_again() {
+        use crate::traits::{Keychain, KeychainError};
+        let start = |dir: &Path, kc: &Arc<FakeKeychain>| {
+            let (mut engines, _, _) = test_engines();
+            engines.keychain = Arc::clone(kc) as Arc<dyn Keychain>;
+            let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
+            app.startup(start_current(dir)).unwrap();
+            app
+        };
+        const OLD: &str = "https://old.example.test:8443";
+        for (server_before, hub_before, choices, proven, hub_after) in [
+            ("", true, &[][..], false, true),
+            ("", false, &[], false, false),
+            ("", true, &["false"], false, false),
+            ("", true, &["true"], false, true),
+            ("", false, &["true"], false, true),
+            ("", true, &["false", "true"], false, true),
+            ("", false, &["true", "false"], false, false),
+            ("", true, &[], true, false),
+            ("", false, &["true"], true, false),
+            // It goes back to the server from before. A member never becomes a hub by that.
+            (OLD, false, &["true"], false, false),
+            (OLD, false, &["false", "true"], false, false),
+            (OLD, true, &[], false, true),
+        ] {
+            let case = format!(
+                "from {server_before:?}, hub {hub_before}, choices {choices:?}, proven {proven}"
+            );
+            let dir = tempfile::TempDir::new().unwrap();
+            let mut cfg = seed_pairing(dir.path(), "rev-old", server_before, false);
+            cfg.fleet_server_enabled = hub_before;
+            save_config(dir.path(), &cfg).unwrap();
+            let kc = Arc::new(FakeKeychain::new(false));
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                publish_pairing_locked_with(
+                    dir.path(),
+                    &KeychainBackendAdapter(kc.as_ref()),
+                    &Ok(None),
+                    false,
+                    &mut cfg,
+                    "rev-old",
+                    "https://hub.example.test:8443",
+                    "enr",
+                    "",
+                    false,
+                    |_path, _bytes| panic!("crash"),
+                )
+            }));
+            let (now, _) = load_config(dir.path()).unwrap();
+            assert_eq!(now.mode, "follower", "{case}");
+            assert!(!now.fleet_server_enabled, "{case}");
+            assert_eq!(now.hub_note().is_some(), hub_before, "{case}");
+            if !proven {
+                let (account, fallback) = pairing_slot(true);
+                let _ = kc.delete(KEYRING_SERVICE, account);
+                let _ = std::fs::remove_file(dir.path().join(fallback));
+            }
+
+            // Nothing can tell yet whether the join is proven, and the user saves the switch.
+            for &choice in choices {
+                let down = KeychainError::Unavailable("no Secret Service".to_owned());
+                kc.set_get_error(Some(down));
+                let app = start(dir.path(), &kc);
+                let switch = BTreeMap::from([("fleetServerEnabled".to_owned(), choice.to_owned())]);
+                app.save_settings(&switch).await.unwrap();
+                app.shutdown().unwrap();
+                let (now, _) = load_config(dir.path()).unwrap();
+                assert_eq!(now.mode, "follower", "{case}");
+                assert!(!now.fleet_server_enabled, "{case}: a member is no hub");
+                kc.set_get_error(None);
+            }
+
+            let app = start(dir.path(), &kc);
+            let (now, _) = load_config(dir.path()).unwrap();
+            let member = proven || !server_before.is_empty();
+            assert_eq!(now.mode == "follower", member, "{case}");
+            assert_eq!(now.fleet_server_enabled, hub_after, "{case}");
+            assert_eq!(live_config(&app).fleet_server_enabled, hub_after, "{case}");
+            if proven {
+                // The join is complete, so "on" changes nothing and leaves no note.
+                let switch = BTreeMap::from([("fleetServerEnabled".to_owned(), "true".to_owned())]);
+                app.save_settings(&switch).await.unwrap();
+                let (now, _) = load_config(dir.path()).unwrap();
+                assert!(!now.fleet_server_enabled, "{case}: a member is no hub");
+                assert_eq!(now.hub_note(), None, "{case}");
+            }
+            app.shutdown().unwrap();
         }
     }
 

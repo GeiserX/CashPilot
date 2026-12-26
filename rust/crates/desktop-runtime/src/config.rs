@@ -285,6 +285,47 @@ pub struct DesktopConfig {
     pub extra: BTreeMap<String, serde_json::Value>,
 }
 
+/// The join that turned the hub off, by its revision. A rollback of that join turns the hub on
+/// again. It is in `extra`: an earlier version does not know it, and drops it when it saves.
+const HUB_OFF_BY: &str = "fleetServerOffBy";
+
+impl DesktopConfig {
+    /// For the join `next`, in the write that names it: note whether the hub was on, and with
+    /// `turn_off` turn it off. `live` is the revision in `pairing.json`. A join that this one
+    /// replaces before it was proven passes its note on.
+    pub fn hub_off_for_join(&mut self, live: &str, next: &str, turn_off: bool) {
+        let marked = &self.pairing_revision;
+        let mut was_on = marked != live && self.hub_off_by() == Some(marked);
+        if turn_off {
+            was_on |= self.fleet_server_enabled;
+            self.fleet_server_enabled = false;
+        }
+        self.set_hub_note(was_on.then(|| next.into()));
+    }
+
+    /// The user turned the hub on while this computer is a member. That waits, and a rollback of
+    /// the join gives it.
+    pub fn hub_on_if_taken_back(&mut self) {
+        let join = self.pairing_revision.clone();
+        self.set_hub_note((!join.is_empty()).then(|| join.into()));
+    }
+
+    fn hub_off_by(&self) -> Option<&str> {
+        self.extra.get(HUB_OFF_BY)?.as_str()
+    }
+
+    pub fn hub_note(&self) -> Option<serde_json::Value> {
+        self.extra.get(HUB_OFF_BY).cloned()
+    }
+
+    pub fn set_hub_note(&mut self, note: Option<serde_json::Value>) {
+        match note {
+            Some(note) => self.extra.insert(HUB_OFF_BY.to_owned(), note),
+            None => self.extra.remove(HUB_OFF_BY),
+        };
+    }
+}
+
 impl fmt::Debug for DesktopConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("DesktopConfig")
@@ -907,7 +948,8 @@ pub enum InterruptedPublication {
 /// (`None` when there is none), and `join_proven` is asked, only for a join, whether
 /// the staged credential proves the pairing to be written.
 ///
-/// A rolled-back publication returns to `pairing.json`'s revision, server and mode.
+/// A rolled-back publication returns to `pairing.json`'s revision, server and mode, and to the
+/// hub that the join turned off.
 /// With no `pairing.json` the folder was not joined, so it returns to no marker, no
 /// server and the mode Go infers for that (`config.go:237-249`: lead once first run
 /// is done). While a 1.x carry-over is still waiting (`carry_over_source`, see
@@ -946,6 +988,11 @@ pub fn decide_interrupted_publication<E>(
         None => return Ok(InterruptedPublication::Unchecked),
     }
     let mut back = cfg.clone();
+    // The join did not happen, so the hub that it turned off is on again.
+    if cfg.hub_off_by() == Some(&cfg.pairing_revision) {
+        back.fleet_server_enabled = true;
+    }
+    back.set_hub_note(None);
     // Read only now: a Leave or a proven join never waits on the 1.x sources.
     let Some(carry_over) = carry_over_source(&next)? else {
         return Ok(InterruptedPublication::Unchecked);

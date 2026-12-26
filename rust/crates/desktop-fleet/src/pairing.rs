@@ -359,19 +359,32 @@ impl<'a> PairingStore<'a> {
             .map_err(|e| PairingStoreError::Io(format!("write pairing.json: {e}")))
     }
 
-    /// The caller holds both locks ([`Locks`]).
+    /// The caller holds both locks ([`Locks`]). `replaced` is the pairing that `p` follows, and
+    /// `None` when `p` only stays.
     fn mark_config(
         &self,
         _locks: &Locks,
+        replaced: Option<&Pairing>,
         p: &Pairing,
-    ) -> Result<(String, String, String), PairingStoreError> {
+    ) -> Result<PreviousMarker, PairingStoreError> {
         (|| {
             let mut cfg = load_or_default_config(&self.config_path())?;
             let prev = (
                 cfg.pairing_revision.clone(),
                 cfg.upstream_url.clone(),
                 cfg.mode.clone(),
+                cfg.fleet_server_enabled,
+                cfg.hub_note(),
             );
+            // A computer that joins stops being a hub. In this same write, so that a crash never
+            // leaves it both. Like Go, a pairing of 1.x that is carried over keeps its hub.
+            let was_joined = cfg.mode == MODE_FOLLOWER;
+            if p.server_url.is_empty() {
+                cfg.set_hub_note(None);
+            } else if let Some(old) = replaced {
+                let joins = !old.revision.is_empty() || !was_joined;
+                cfg.hub_off_for_join(&old.revision, &p.revision, joins);
+            }
             cfg.pairing_revision = p.revision.clone();
             cfg.upstream_url = p.server_url.clone();
             cfg.mode = if p.server_url.is_empty() {
@@ -390,11 +403,13 @@ impl<'a> PairingStore<'a> {
     }
 
     /// The caller holds both locks ([`Locks`]).
-    fn rollback_config_marker(&self, _locks: &Locks, prev: (String, String, String)) {
+    fn rollback_config_marker(&self, _locks: &Locks, prev: PreviousMarker) {
         if let Ok(mut cfg) = load_or_default_config(&self.config_path()) {
             cfg.pairing_revision = prev.0;
             cfg.upstream_url = prev.1;
             cfg.mode = prev.2;
+            cfg.fleet_server_enabled = prev.3;
+            cfg.set_hub_note(prev.4);
             let _ = save_config(&self.config_path(), &cfg);
         }
     }
@@ -603,7 +618,7 @@ impl<'a> PairingStore<'a> {
             if staged && let Err(err) = self.save_credential(&next, &cred) {
                 return reconcile(err);
             }
-            let prev_marker = match self.mark_config(locks, &next) {
+            let prev_marker = match self.mark_config(locks, Some(&current), &next) {
                 Ok(marker) => marker,
                 Err(err) => return reconcile(err),
             };
@@ -956,7 +971,7 @@ impl<'a> PairingStore<'a> {
         if revision.is_empty() || current.revision != revision {
             return Err(PairingStoreError::Changed);
         }
-        let _ = self.mark_config(&locks, &current)?;
+        let _ = self.mark_config(&locks, None, &current)?;
         Ok(())
     }
 
@@ -1190,6 +1205,10 @@ impl cashpilot_desktop_firewall::RemovalPublisher for PairingStore<'_> {
         })
     }
 }
+
+/// What `config.json` said before a publication: the revision, the server, the mode, whether
+/// devices report here, and the note of an earlier join about that.
+type PreviousMarker = (String, String, String, bool, Option<serde_json::Value>);
 
 /// Proof that the account-wide keychain lock is held; dropping it releases the lock.
 /// `None` for a keychain private to this process.
@@ -1503,6 +1522,36 @@ mod tests {
     const CARRY_FILE: &str = ".pairing-carry-over.json";
     thread_local! {
         pub(super) static BEFORE_PAIRING: std::cell::Cell<Option<fn(&Path)>> = const { std::cell::Cell::new(None) };
+    }
+
+    /// `config.json` cannot be read after the join. The answer tells the switch that this join
+    /// itself saved, and not the one from before.
+    #[tokio::test]
+    async fn a_join_tells_the_command_switch_that_it_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let kc = cashpilot_desktop_app::FakeKeychain::new(true);
+        let server = "https://hub.example.test";
+        let old = serde_json::json!({"mode": "follower", "upstreamUrl": server});
+        fs::write(dir.path().join(CONFIG_FILE), old.to_string()).unwrap();
+        BEFORE_PAIRING.set(Some(|dir| {
+            fs::write(dir.join(CONFIG_FILE), "{ no settings").unwrap();
+        }));
+        let got = crate::mode::enrol_pairing(
+            dir.path(),
+            Vec::new(),
+            &kc,
+            &crate::FakeUpstreamTransport::default(),
+            &cashpilot_desktop_app::JoinRequest::new(server, "enr"),
+            &Pairing::default(),
+            None,
+            "my-pc",
+            "cid",
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+        assert!(got.ok);
+        assert!(!got.server_commands_on);
     }
 
     #[test]

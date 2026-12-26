@@ -6,6 +6,7 @@ use crate::{
     ledger::*,
     policy::*,
     probe::{self, SeenTests},
+    routes,
     scrub::scrub_all,
     tick::stopped,
 };
@@ -51,6 +52,24 @@ pub struct ProxyTestResult {
     pub ms: i64,
 }
 
+/// The answer for the user, the tunnel that the copy got, and whether that was recorded.
+type Deployed = (ProxiedResult, Tunnel, Result<(), String>);
+
+struct NotDeployed {
+    text: String,
+    /// Something of the copy can exist, or still come.
+    may_exist: bool,
+}
+impl<T: Into<String>> From<T> for NotDeployed {
+    /// Before the engine was asked for anything.
+    fn from(text: T) -> Self {
+        Self {
+            text: text.into(),
+            may_exist: false,
+        }
+    }
+}
+
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProxiedResult {
@@ -58,6 +77,27 @@ pub struct ProxiedResult {
     pub country: String,
     pub warning: String,
 }
+
+/// What Docker said when it was asked for the counters of a tunnel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Counters {
+    /// Nothing, or not in time. The next answer has all of the use.
+    #[default]
+    NoAnswer,
+    /// That there are none.
+    None,
+    Read,
+}
+
+/// The use of a tunnel right before it is stopped, and what was stored before it was read.
+#[derive(Clone, Default)]
+pub struct LastCount {
+    pub reading: Traffic,
+    pub before: BTreeMap<String, Counter>,
+}
+
+/// Saves the use of a tunnel that is about to be stopped.
+pub type Counted<'a> = &'a (dyn Fn(Traffic) + Sync);
 
 #[derive(Clone, Default)]
 pub struct LiveCopy {
@@ -68,6 +108,13 @@ pub struct LiveCopy {
     pub tripped: bool,
     pub app_starts: bool,
     pub traffic: Traffic,
+    pub counters: Counters,
+    /// Something is to be done about it, which [`ProxyProvider::repair`] finds out again.
+    pub needs: bool,
+    /// Its earner runs and can leave through the user's own address.
+    pub outside: bool,
+    /// Why it cannot run, or is not known to.
+    pub problem: String,
 }
 
 impl LiveCopy {
@@ -81,8 +128,10 @@ impl LiveCopy {
 pub enum ProxyError {
     Tripped(String),
     Missing(String),
-    /// Refused before the engine was asked to create anything of the copy, so nothing of
-    /// this attempt exists or can still appear. Only a deploy answers it.
+    /// The deploy did not come to an end, and it is confirmed that nothing of this attempt
+    /// exists or can still appear: refused, and all that was made is gone. What there was
+    /// before is as it was. Without an answer to a create or to a removal it is not this.
+    /// Only a deploy answers it.
     NotCreated(String),
     /// Anything else. The copy may exist.
     Failed(String),
@@ -116,12 +165,18 @@ pub struct Start<'a> {
     pub definition: &'a Definition,
     pub own_ip: &'a str,
     pub unless_tripped: bool,
+    /// For a text of the engine, before it is shortened.
+    pub clean: probe::Clean<'a>,
+    /// Told right before a tunnel that runs is stopped for this.
+    pub counted: Counted<'a>,
 }
 pub struct Deploy<'a> {
     pub start: Start<'a>,
     pub service: &'a ServiceRecord,
     pub credentials: &'a Values,
     pub acknowledged: &'a [String],
+    /// The copy is the service itself, with its own volumes and device names.
+    pub routed: bool,
 }
 pub type Operation<'a, T> = BoxFuture<'a, Result<T, ProxyError>>;
 
@@ -142,7 +197,7 @@ pub trait ProxyProvider: Send + Sync {
         clean: probe::Clean<'a>,
     ) -> Operation<'a, ProxyTestResult> {
         Box::pin(async move {
-            probe::run(self.probe(), definition, own_ip, clean)
+            probe::run(self.probe(), definition, own_ip, clean, &|_, _| ())
                 .await
                 .map_err(ProxyError::Failed)
         })
@@ -158,11 +213,22 @@ pub trait ProxyProvider: Send + Sync {
     }
     /// The exit, and the ID of the tunnel that has it, as `Traffic::tunnel_id` names it.
     fn deploy<'a>(&'a self, req: Deploy<'a>) -> Operation<'a, (ProxyTestResult, String)>;
+    /// The copies with a part that an earlier deploy left behind, and to remove it.
+    fn leftovers(&self) -> Operation<'_, Vec<(String, i64)>>;
+    fn clear<'a>(&'a self, copy: Copy<'a>) -> Operation<'a, ()>;
     /// The ID of the tunnel that was started.
     fn start<'a>(&'a self, req: Start<'a>) -> Operation<'a, String>;
+    /// What the tunnel of a copy has moved until now. Docker forgets it with a stop, so it is
+    /// asked for right before one.
+    fn traffic<'a>(&'a self, copy: Copy<'a>) -> Operation<'a, Traffic>;
+    /// Whether the Docker that answered last is known to give no counters.
+    fn no_counters(&self) -> bool;
     /// Whether it ran. Asked for several services at once, and none may wait for another.
     fn stop<'a>(&'a self, copy: Copy<'a>) -> Operation<'a, bool>;
     fn remove<'a>(&'a self, copy: Copy<'a>) -> Operation<'a, ()>;
+    /// Do what a copy needs, as it is now. One that is `down` for its owner, a limit or a trip
+    /// is not started: only what is left of it is stopped.
+    fn repair<'a>(&'a self, copy: Copy<'a>, down: bool, counted: Counted<'a>) -> Operation<'a, ()>;
     /// With counters for the minute pass, without for the under-lock recheck.
     fn status(&self, counters: bool) -> Operation<'_, Vec<LiveCopy>>;
 }
@@ -199,7 +265,14 @@ pub struct ProxyBindings {
     /// pass, each reset and the next change of the copy writes them first. Lost only when the app ends before
     /// the store can be written again.
     pub(crate) owed: Mutex<BTreeMap<(i64, String), Option<i64>>>,
-    pub(crate) ticking: tokio::sync::Mutex<()>,
+    /// What was said of a copy that cannot be put right, until it needs nothing any more.
+    pub(crate) troubled: Mutex<BTreeMap<(i64, String), String>>,
+    /// Since when Docker has given no counters for a copy with a limit.
+    pub(crate) silences: Mutex<BTreeMap<(i64, String), Silence>>,
+    /// It was said that this computer's own address is not known.
+    pub(crate) own_told: AtomicBool,
+    /// One pass at a time, and when the last whole one ended, by the clock.
+    pub(crate) ticking: tokio::sync::Mutex<Option<i64>>,
     /// What tests let another thread do at a point of a cap stop, the so many-th time.
     #[cfg(test)]
     pub(crate) seams: Mutex<BTreeMap<&'static str, (usize, Seam)>>,
@@ -247,12 +320,27 @@ pub(crate) const TURN_TO_LOOK: Duration = Duration::from_secs(15);
 const RELEASE: u64 = 240;
 /// How long the pass after a change may keep its caller.
 const REFRESH: Duration = Duration::from_secs(120);
-const STATUS: Duration = Duration::from_secs(60);
+pub(crate) const STATUS: Duration = Duration::from_secs(60);
 /// What stopping or removing a pair may take on top of its earner's own stop timeout.
 const STOP_ROOM: u64 = 90;
+const OWN_UNKNOWN: &str = "The public address of this computer is not known now, so nothing can tell whether a proxy hides it. Try again when this computer is online.";
+const CLOSING: &str = "CashPilot is closing.";
+/// How long the last count before a stop may keep that stop.
+pub(crate) const LAST_COUNT: Duration = Duration::from_secs(5);
+pub(crate) const NO_COUNTERS: &str = "Docker or Podman gives no network counters here, so nothing would hold the data limit of its proxy. Start the copy again or take the limit away";
+const LIMIT_NOT_HELD: &str = "Docker or Podman gives no network counters here, so a data limit cannot be held. A copy with one is stopped after a few minutes.";
 const NO_ANSWER: &str = "Docker did not answer in time, so the result is not confirmed.";
 const NOT_CREATED: &str = "The copy could not be deployed, and nothing of it was created. Test the proxy, then try again.";
+const ROUTE_STAYS: &str = "The service stays set to run through this proxy, because its copy may exist. It does not start from this computer's own address. Deploy it through the proxy again, or remove it.";
 const NOT_DEPLOYED: &str = "The copy could not be deployed. The answer is not shown, because it can hold settings of the service. Test the proxy, then try again.";
+fn not_retired(s: &ServiceRecord) -> Result<(), String> {
+    if is_retired_status(&s.status) {
+        let status = format!("{:?}", s.status);
+        let args = [("name", &*s.name), ("status", &status)];
+        return Err(ts("go.services.retired", &args));
+    }
+    Ok(())
+}
 /// The answer for a copy that Docker started without the app being able to record it.
 fn not_saved(e: String) -> String {
     format!(
@@ -261,7 +349,7 @@ fn not_saved(e: String) -> String {
 }
 
 /// An operation of the provider that ends in time, or is not confirmed.
-async fn answered<T>(limit: Duration, op: Operation<'_, T>) -> Result<T, ProxyError> {
+pub(crate) async fn answered<T>(limit: Duration, op: Operation<'_, T>) -> Result<T, ProxyError> {
     timeout(limit, op)
         .await
         .unwrap_or_else(|_| Err(ProxyError::Failed(NO_ANSWER.into())))
@@ -313,6 +401,21 @@ impl Drop for Waiting<'_> {
     }
 }
 
+/// A tunnel that runs and whose use is not known.
+#[derive(Default)]
+pub(crate) struct Silence {
+    /// How many passes in a row were told that there are no counters, and when the last was:
+    /// by the timer, and by the clock, which goes on while the computer sleeps.
+    pub none: u32,
+    pub at: Option<(tokio::time::Instant, i64)>,
+    /// Since when there is no reading, for either reason, and whether that was said.
+    pub since: Option<tokio::time::Instant>,
+    pub told: bool,
+}
+
+/// A change that the app waits for when it closes.
+pub(crate) struct Work;
+
 #[cfg(test)]
 pub(crate) type Seam = Box<dyn FnOnce(&ProxyBindings) + Send>;
 pub(crate) type Held<'a> = (HeldSlug, Hold<'a>);
@@ -361,7 +464,10 @@ impl ProxyBindings {
             uncounted: Mutex::default(),
             cut: Mutex::default(),
             owed: Mutex::default(),
-            ticking: tokio::sync::Mutex::new(()),
+            troubled: Mutex::default(),
+            silences: Mutex::default(),
+            own_told: AtomicBool::default(),
+            ticking: tokio::sync::Mutex::new(None),
             #[cfg(test)]
             seams: Mutex::default(),
             exit_scorer: None,
@@ -379,10 +485,32 @@ impl ProxyBindings {
             .as_deref()
             .ok_or_else(|| ts("go.services.proxy.needsDocker", &[]))
     }
-    pub(crate) async fn own_ip(&self, p: &dyn ProxyProvider) -> String {
-        timeout(Duration::from_secs(6), p.own_ip())
-            .await
-            .unwrap_or_default()
+    /// This computer's own public address. Without it no tunnel can tell whether its proxy ends
+    /// at this very computer, so nothing is started.
+    pub(crate) async fn own_ip(&self, p: &dyn ProxyProvider) -> Result<String, String> {
+        let ip = timeout(Duration::from_secs(6), p.own_ip()).await;
+        let ip = public_ip(&ip.unwrap_or_default());
+        if ip.is_empty() {
+            return Err(OWN_UNKNOWN.into());
+        }
+        self.own_told.store(false, SeqCst);
+        Ok(ip)
+    }
+    /// The same for what the app starts on its own. It is said once that it cannot, and again
+    /// only after it could.
+    pub(crate) async fn own_ip_or_told(&self, p: &dyn ProxyProvider) -> Option<String> {
+        let own = self.own_ip(p).await;
+        own.map_err(|e| {
+            if !self.own_told.swap(true, SeqCst) {
+                let text = format!("Copies that are down wait. {e}");
+                self.app.emit_error("proxy-own-ip", &text)
+            }
+        })
+        .ok()
+    }
+    /// What each change begins with, before it takes a service, and drops last.
+    pub(crate) fn work(&self) -> Result<Work, String> {
+        self.app.ready().map(|()| Work)
     }
     pub(crate) async fn hold(&self, slug: &str) -> Result<Held<'_>, String> {
         self.wait_for(slug, false).await
@@ -392,7 +520,11 @@ impl ProxyBindings {
         let room = Duration::from_secs(u64::from(self.stop_timeout(slug)) + HOLD_ROOM);
         let end = tokio::time::Instant::now() + HOLD.max(room);
         let _waiting = Waiting::new(&self.turns, slug);
+        let closing = self.app.cancellation_token();
         loop {
+            if closing.is_cancelled() {
+                return Err(CLOSING.into());
+            }
             match self.take(slug, app) {
                 Ok(v) => return Ok(v),
                 Err(ContainerError::Busy(_)) if tokio::time::Instant::now() < end => {
@@ -452,6 +584,50 @@ impl ProxyBindings {
     pub(crate) fn has_started(&self, id: i64, slug: &str) {
         self.started.lock().unwrap().insert((id, slug.into()));
         self.cut.lock().unwrap().remove(&(id, slug.into()));
+        self.silences.lock().unwrap().remove(&(id, slug.into()));
+    }
+    fn counters(&self, id: i64) -> BTreeMap<String, Counter> {
+        let stored = self.read(|db| db.load(id));
+        stored.map(|(_, s)| s.counters).unwrap_or_default()
+    }
+    /// What a copy has used, right before it is stopped. Without an answer there is nothing to
+    /// count, and the stop does not wait for one.
+    pub(crate) async fn last_count(&self, p: &dyn ProxyProvider, copy: Copy<'_>) -> LastCount {
+        let before = self.counters(copy.id);
+        let reading = answered(LAST_COUNT, p.traffic(copy)).await;
+        LastCount {
+            reading: reading.unwrap_or_default(),
+            before,
+        }
+    }
+    /// The same for what the provider stops itself, in a write of its own. A failure does not
+    /// keep the stop: a store that takes nothing is said by the pass.
+    pub(crate) fn counted(&self, id: i64) -> impl Fn(Traffic) + Sync + '_ {
+        let before = self.counters(id);
+        move |reading| {
+            let last = LastCount {
+                reading,
+                before: before.clone(),
+            };
+            let crossed = self.write(|db| db.count(id, &last, (self.now)()));
+            self.reached(id, crossed == Ok(true));
+        }
+    }
+    /// A last count can reach the limit too. The next pass tells it.
+    pub(crate) fn reached(&self, id: i64, crossed: bool) {
+        if crossed {
+            self.untold.lock().unwrap().insert(id);
+        }
+    }
+    /// Whether the proxy has a limit that this Docker cannot hold.
+    fn not_held(&self, id: i64) -> bool {
+        let limit = || self.read(|db| Ok(threshold_bytes(&db.load(id)?.0).is_some()));
+        self.docker().is_ok_and(|p| p.no_counters()) && limit().unwrap_or(false)
+    }
+    fn warn_not_held(&self, id: i64) {
+        if self.not_held(id) {
+            self.app.emit_notice("proxy-cap", LIMIT_NOT_HELD)
+        }
     }
     pub(crate) fn is_started(&self, id: i64, slug: &str) -> bool {
         self.started.lock().unwrap().contains(&(id, slug.into()))
@@ -559,6 +735,10 @@ impl ProxyBindings {
                     ),
                     ..Default::default()
                 };
+                let runs = listed.is_some_and(|(l, _)| l.runs());
+                if s.no_counters.contains(&r.slug) && !runs && !(r.owner || r.tripped) {
+                    c.stopped_reason = format!("{NO_COUNTERS}.")
+                }
                 if let Some((l, before)) = listed {
                     c.status = l.status.clone();
                     c.tunnel_status = l.tunnel_status.clone();
@@ -566,6 +746,9 @@ impl ProxyBindings {
                     if s.owns_exit(&r.slug, before.as_ref(), &l.traffic.tunnel_id) {
                         c.exit_ip = l.traffic.exit_ip.clone();
                         c.exit_country = l.traffic.exit_country.clone();
+                    }
+                    if !runs && !l.problem.is_empty() {
+                        c.stopped_reason = l.problem.clone()
                     }
                     let capped = r.capped || !s.capped_at.is_empty();
                     let other = unlisted || r.owner || capped || c.tripped;
@@ -599,6 +782,26 @@ impl ProxyBindings {
             }
         }
         Ok(views)
+    }
+    /// Whether a copy that looks stuck may be started again: it runs, its exit is proven, and
+    /// nobody has stopped it.
+    pub fn restart_allowed(&self, slug: &str, id: i64) -> Result<(), String> {
+        let ((_, s), records) = self.read(|db| Ok((db.load(id)?, db.records(id)?)))?;
+        uncapped(&s)?;
+        let record = records.iter().find(|r| r.slug == slug);
+        let free = record.is_some_and(|r| !r.owner && !r.capped && !r.tripped);
+        let free = free && !s.no_counters.contains(slug);
+        let last = self.last.lock().unwrap();
+        let mut last = last.iter().map(|(c, _)| c);
+        let proven = last.any(|c| {
+            let runs = c.runs() && !c.needs && c.problem.is_empty();
+            c.id == id && c.slug == slug && runs && !c.traffic.exit_ip.is_empty()
+        });
+        if free && proven && !self.unlisted.load(SeqCst) {
+            return Ok(());
+        }
+        let [name, _] = crate::live::read::names(slug, id);
+        Err(ts("go.runtime.proxy.exitUnproved", &[("name", &name)]))
     }
     pub fn get_proxies_state(&self) -> Result<ProxiesState, String> {
         self.app.ready()?;
@@ -640,9 +843,10 @@ impl ProxyBindings {
         })
     }
     pub async fn save_proxy(&self, id: i64, values: &Values) -> Result<View, String> {
-        self.app.ready()?;
+        let _work = self.work()?;
         let today = Date::from_unix((self.now)());
         let (id, release) = self.write(|db| db.save(id, values, today))?;
+        self.warn_not_held(id);
         if release {
             bounded(RELEASE, self.release(id, self.waits())).await?;
         }
@@ -661,13 +865,13 @@ impl ProxyBindings {
         self.read(|db| db.import(&paste, Date::from_unix((self.now)()), false))
     }
     pub fn add_proxy_list(&self, text: &str, values: &Values) -> Result<ProxyImportResult, String> {
-        self.app.ready()?;
+        let _work = self.work()?;
         let paste = Paste::parse(text, values)?;
         let today = Date::from_unix((self.now)());
         self.write(|db| db.import(&paste, today, true))
     }
     pub fn delete_proxy(&self, id: i64) -> Result<(), String> {
-        self.app.ready()?;
+        let _work = self.work()?;
         self.write(|db| db.delete(id))?;
         self.owed.lock().unwrap().retain(|(p, _), _| *p != id);
         self.unstopped.lock().unwrap().remove(&id);
@@ -678,12 +882,16 @@ impl ProxyBindings {
         Ok(())
     }
     pub async fn test_proxy(&self, id: i64) -> Result<ProxyTestResult, String> {
-        self.app.ready()?;
+        let _work = self.work()?;
         let logins = self.logins();
         let (d, began) = self.read(|db| db.load(id))?;
         let p = self.docker()?;
-        let result = bounded(probe::WHOLE_TEST.as_secs(), async {
-            let own = self.own_ip(p).await;
+        let start = tokio::time::Instant::now();
+        // It says nothing about the proxy, so nothing is kept.
+        let own = self.own_ip(p).await;
+        let own = own.map_err(|e| format!("The proxy cannot be checked. {e}"))?;
+        let left = probe::WHOLE_TEST.saturating_sub(start.elapsed());
+        let result = bounded(left.as_secs(), async {
             let clean = |text: &str| self.clean(&logins, &ProxyError::Failed(text.into()));
             let exit = p
                 .test_proxy(&d, &own, &clean)
@@ -734,16 +942,40 @@ impl ProxyBindings {
         })
     }
 
+    /// Run a copy of a service that is deployed here through a proxy.
     pub async fn deploy_proxied_copy(
         &self,
         slug: &str,
         id: i64,
         acknowledged: &[String],
     ) -> Result<ProxiedResult, String> {
-        self.app.ready()?;
+        self.deploy_and_look(slug, id, acknowledged, None).await
+    }
+    /// Go `DeployRouted`: run a service through a proxy from its first start on, so never
+    /// from this computer's own IP. `credentials` are those of the form, which are saved
+    /// only after it.
+    pub async fn deploy_service_routed(
+        &self,
+        slug: &str,
+        id: i64,
+        credentials: &Values,
+        acknowledged: &[String],
+    ) -> Result<ProxiedResult, String> {
+        self.deploy_and_look(slug, id, acknowledged, Some(credentials))
+            .await
+    }
+    async fn deploy_and_look(
+        &self,
+        slug: &str,
+        id: i64,
+        acknowledged: &[String],
+        routed: Option<&Values>,
+    ) -> Result<ProxiedResult, String> {
+        let _work = self.work()?;
         let start = tokio::time::Instant::now();
         let deadline = start + Duration::from_secs(240);
-        let (mut result, tunnel, saved) = self.deploy(slug, id, acknowledged, deadline).await?;
+        let deployed = self.deploy(slug, id, acknowledged, routed, deadline);
+        let (mut result, tunnel, saved) = deployed.await?;
         let _ = timeout(
             Duration::from_secs(240).saturating_sub(start.elapsed()),
             self.tick_once(),
@@ -760,40 +992,89 @@ impl ProxyBindings {
         }
         Ok(result)
     }
-    /// The answer for the user, the tunnel that the copy got, and whether that was recorded.
+    /// The service is held once, from the check of the route until it is taken back: a direct
+    /// deploy of it comes before or after all of that.
     async fn deploy(
         &self,
         slug: &str,
         id: i64,
         acknowledged: &[String],
+        routed: Option<&Values>,
         deadline: tokio::time::Instant,
-    ) -> Result<(ProxiedResult, Tunnel, Result<(), String>), String> {
+    ) -> Result<Deployed, String> {
         let (h, _guard) = tokio::time::timeout_at(deadline, self.hold(slug))
             .await
             .map_err(|_| "context deadline exceeded")??;
+        if routed.is_none() {
+            let done = self.deploy_held(&h, id, acknowledged, None, deadline).await;
+            return done.map_err(|e| e.text);
+        }
+        let s = self
+            .catalog
+            .get(slug)
+            .ok_or_else(|| ts("go.services.unknownService", &[("slug", slug)]))?;
+        let name = [("name", &*s.name)];
+        if s.raw["manual_only"] == true || s.raw["docker"]["manual_only"] == true {
+            return Err(ts("go.services.manual", &name));
+        }
+        not_retired(&s)?;
+        if s.custom {
+            return Err(ts("go.services.route.custom", &name));
+        }
+        // What refuses it anyway says so before anything is recorded.
+        eligible(&s)?;
+        check_ticks(&s, acknowledged)?;
+        let before = self.app.with_store_mut(|store| {
+            routes::record_route(&mut routes::SqlRoutes(store), &s.name, slug, id)
+        })??;
+        let done = self.deploy_held(&h, id, acknowledged, routed, deadline);
+        done.await.map_err(|e| {
+            if e.may_exist {
+                return if before == Some(id) {
+                    e.text
+                } else {
+                    format!("{} {ROUTE_STAYS}", e.text)
+                };
+            }
+            let back = self.app.with_store_mut(|store| {
+                let mut store = routes::SqlRoutes(store);
+                routes::take_route_back(&mut store, &s.name, slug, id, before, e.text.clone())
+            });
+            back.unwrap_or(e.text)
+        })
+    }
+    async fn deploy_held(
+        &self,
+        h: &HeldSlug,
+        id: i64,
+        acknowledged: &[String],
+        routed: Option<&Values>,
+        deadline: tokio::time::Instant,
+    ) -> Result<Deployed, NotDeployed> {
+        let slug = h.slug();
         uncapped(&self.read(|db| db.load(id))?.1)?;
         let s = self
             .catalog
             .get(slug)
             .ok_or_else(|| ts("go.services.unknownService", &[("slug", slug)]))?;
-        if is_retired_status(&s.status) {
-            return Err(ts(
-                "go.services.retired",
-                &[("name", &s.name), ("status", &format!("{:?}", s.status))],
-            ));
-        }
-        let dep = get_deployment(&self.app, slug)?
-            .ok_or_else(|| ts("go.services.proxy.deployFirst", &[("name", &s.name)]))?;
-        docker_only(&s, &dep.runtime)?;
-        let mut svc = self.reveal(s)?;
-        let env = if svc.custom {
-            Values::new()
+        not_retired(&s)?;
+        let (svc, env) = if let Some(credentials) = routed {
+            (s, credentials.clone())
         } else {
-            if !dep.custom_image.is_empty() {
-                svc.docker.image = dep.custom_image;
-                svc.docker.image_by_arch.clear()
+            let dep = get_deployment(&self.app, slug)?
+                .ok_or_else(|| ts("go.services.proxy.deployFirst", &[("name", &s.name)]))?;
+            docker_only(&s, &dep.runtime)?;
+            let mut svc = self.reveal(s)?;
+            if svc.custom {
+                (svc, Values::new())
+            } else {
+                if !dep.custom_image.is_empty() {
+                    svc.docker.image = dep.custom_image;
+                    svc.docker.image_by_arch.clear()
+                }
+                let saved = self.app.get_credentials(slug);
+                (svc, saved.map_err(|e| e.to_string())?)
             }
-            self.app.get_credentials(slug).map_err(|e| e.to_string())?
         };
         eligible(&svc)?;
         check_ticks(&svc, acknowledged)?;
@@ -801,7 +1082,7 @@ impl ProxyBindings {
         let p = self.docker()?;
         let own = tokio::time::timeout_at(deadline, self.own_ip(p))
             .await
-            .map_err(|_| "context deadline exceeded")?;
+            .map_err(|_| "context deadline exceeded")??;
         // The catalog can have changed during that wait.
         if let Some(s) = self.catalog.get(slug) {
             not_gated(&s)?
@@ -816,16 +1097,21 @@ impl ProxyBindings {
                     &[("name", name(&svc))],
                 )));
             }
-            let had = db.reserve(&h, id, &ticks)?;
-            let (d, revision) = db.starting(&h, id, !had)?;
+            let had = db.reserve(h, id, &ticks)?;
+            let (d, revision) = db.starting(h, id, !had)?;
             Ok((d, revision, had, s.tunnels.get(slug).cloned()))
         })?;
-        self.event(&h, id, "proxied_deploy_start");
+        self.event(h, id, "proxied_deploy_start");
+        let logins = self.logins();
+        let clean = |text: &str| self.clean(&logins, &ProxyError::Failed(text.into()));
+        let counted = self.counted(id);
         let start = Start {
-            copy: self.copy(&h, id),
+            copy: self.copy(h, id),
             definition: &d,
             own_ip: &own,
             unless_tripped: false,
+            clean: &clean,
+            counted: &counted,
         };
         let result = tokio::time::timeout_at(
             deadline,
@@ -834,6 +1120,7 @@ impl ProxyBindings {
                 service: &svc,
                 credentials: &env,
                 acknowledged: &ticks,
+                routed: routed.is_some(),
             }),
         )
         .await;
@@ -854,12 +1141,15 @@ impl ProxyBindings {
                     self.cut.lock().unwrap().remove(&(id, slug.into()));
                 } else {
                     let _ = self.write(|db| match &before {
-                        _ if !had => db.mark(&h, id, Mark::Remove),
-                        Some(tunnel) => db.installed(&h, id, tunnel.clone()),
+                        _ if !had => db.mark(h, id, Mark::Remove),
+                        Some(tunnel) => db.installed(h, id, tunnel.clone()),
                         None => Ok(()),
                     });
                 }
-                return Err(msg);
+                return Err(NotDeployed {
+                    text: msg,
+                    may_exist: created,
+                });
             }
             Ok(exit) => exit,
         };
@@ -870,14 +1160,14 @@ impl ProxyBindings {
             revision,
         };
         let saved = self.write(|db| {
-            db.deployed(&h, id, &ticks)?;
-            db.installed(&h, id, tunnel.clone())
+            db.deployed(h, id, &ticks)?;
+            db.installed(h, id, tunnel.clone())
         });
         if let Err(e) = &saved {
             record_runtime_event(&self.app, slug, "proxied_mark_error", e);
         }
         self.owed.lock().unwrap().remove(&(id, slug.to_owned()));
-        self.event(&h, id, "proxied_deployed");
+        self.event(h, id, "proxied_deployed");
         let _ = self.write(|db| db.clear_removed(slug));
         let exit_ip = public_ip(&exit.exit_ip);
         let rotating = self
@@ -905,7 +1195,7 @@ impl ProxyBindings {
             .flatten()
             .is_some_and(|d| d.status == "running");
         let same = same_exit(slug, &exit_ip, &own, running, &others, id);
-        let warning = if same.is_empty() {
+        let mut warning = if same.is_empty() {
             String::new()
         } else {
             let key = if svc.raw["requirements"]["devices_per_ip"] == 1 {
@@ -925,6 +1215,10 @@ impl ProxyBindings {
                 ],
             )
         };
+        if self.not_held(id) {
+            let space = if warning.is_empty() { "" } else { " " };
+            warning = format!("{warning}{space}{LIMIT_NOT_HELD}")
+        }
         let answer = ProxiedResult {
             exit_ip,
             country: exit.country,
@@ -934,12 +1228,20 @@ impl ProxyBindings {
     }
 
     pub async fn stop_proxied_copy(&self, slug: &str, id: i64) -> Result<(), String> {
-        self.app.ready()?;
+        let _work = self.work()?;
         {
             let (h, _guard) = self.hold(slug).await?;
             let p = self.docker()?;
-            self.settle(&h, id, |db| db.mark(&h, id, Mark::Owner))
+            let last = self.last_count(p, self.copy(&h, id)).await;
+            // In one write: an app that ends before it has stopped nothing and says so.
+            let marked = self.settle(&h, id, |db| {
+                db.mark(&h, id, Mark::Owner)?;
+                // A proxy that cannot be read keeps nobody from stopping its copy.
+                Ok(db.count(id, &last, (self.now)()).unwrap_or(false))
+            });
+            let crossed = marked
                 .map_err(|e| format!("{}: {e}", ts("go.services.proxy.notMarkedStopped", &[])))?;
+            self.reached(id, crossed);
             self.cut.lock().unwrap().remove(&(id, slug.into()));
             let logins = self.logins_with(id);
             self.stop(p, self.copy(&h, id))
@@ -982,12 +1284,12 @@ impl ProxyBindings {
     }
 
     pub async fn start_proxied_copy(&self, slug: &str, id: i64) -> Result<(), String> {
-        self.app.ready()?;
+        let _work = self.work()?;
         let saved = bounded(120, async {
             let (h, _guard) = self.hold(slug).await?;
             // Before the checks: they hold only for a start that follows at once.
             let p = self.docker()?;
-            let own = self.own_ip(p).await;
+            let own = self.own_ip(p).await?;
             uncapped(&self.read(|db| db.load(id))?.1)?;
             if let Some(s) = self.catalog.get(slug) {
                 not_gated(&s)?
@@ -1001,6 +1303,8 @@ impl ProxyBindings {
             }
             let asked = (self.now)();
             let logins = self.logins();
+            let counted = self.counted(id);
+            let clean = |text: &str| self.clean(&logins, &ProxyError::Failed(text.into()));
             let (d, revision) = self.write(|db| db.starting(&h, id, false))?;
             let tunnel = p
                 .start(Start {
@@ -1008,6 +1312,8 @@ impl ProxyBindings {
                     definition: &d,
                     own_ip: &own,
                     unless_tripped: false,
+                    clean: &clean,
+                    counted: &counted,
                 })
                 .await
                 .map_err(|e| self.clean(&logins, &e))?;
@@ -1027,6 +1333,7 @@ impl ProxyBindings {
                 record_runtime_event(&self.app, slug, "proxied_mark_error", e);
             }
             self.event(&h, id, "proxied_started");
+            self.warn_not_held(id);
             Ok(written)
         })
         .await?;
@@ -1035,13 +1342,18 @@ impl ProxyBindings {
     }
 
     pub async fn remove_proxied_copy(&self, slug: &str, id: i64) -> Result<(), String> {
-        self.app.ready()?;
+        let _work = self.work()?;
         {
             let (h, _guard) = self.hold(slug).await?;
             let p = self.docker()?;
             let copy = self.copy(&h, id);
+            let last = self.last_count(p, self.copy(&h, id)).await;
             // Without an answer nobody knows whether its tunnel is still there.
-            self.write(|db| db.forget(&h, id, false))?;
+            let crossed = self.write(|db| {
+                db.forget(&h, id, false)?;
+                Ok(db.count(id, &last, (self.now)()).unwrap_or(false))
+            })?;
+            self.reached(id, crossed);
             let logins = self.logins_with(id);
             answered(stop_limit(&copy), p.remove(copy))
                 .await
@@ -1059,7 +1371,7 @@ impl ProxyBindings {
     }
 
     pub async fn reset_proxy_usage(&self, id: i64) -> Result<Vec<String>, String> {
-        self.app.ready()?;
+        let _work = self.work()?;
         let today = Date::from_unix((self.now)());
         self.write(|db| db.save_state(id, &reset_state(&db.load(id)?.1, today)))?;
         let started = bounded(RELEASE, self.release(id, self.waits())).await?;

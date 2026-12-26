@@ -8,12 +8,13 @@ use crate::gpu::{
     DaemonFacts, KFD_DEVICE, is_allowed_device, is_allowed_render_node, is_serial_device,
     stamp_gpu_env, with_gpu_hint,
 };
-use crate::session::{EngineSession, SessionError};
+use crate::host::EndpointTarget;
+use crate::session::{EngineSession, SessionError, versioned_path};
 use crate::settle::{
     HoldMarks, IMAGE_UPDATE_UNDONE_PREFIX, LABEL_HEALTH_SIGNALS_HINT, SettleSignal, SettleTiming,
     Warnings, remove_old_image, settle,
 };
-use crate::transport::{DEFAULT_REQUEST_TIMEOUT, HttpResponse, TransportError};
+use crate::transport::{DEFAULT_REQUEST_TIMEOUT, HttpResponse, PinnedConnection, TransportError};
 use crate::wallet::{
     ENV_WALLET_PHRASE, ENV_WALLET_STORED, LABEL_SEED_FILE_HINT, LABEL_WALLET_MODE_HINT,
     SeedFileHint, WalletOutcome, check_wallet_request, prepare_wallet, undo_wallet, wallet_stays,
@@ -33,7 +34,8 @@ use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
@@ -4767,81 +4769,166 @@ pub async fn fetch_container_logs(
     Ok(demux_docker_logs(&resp.body))
 }
 
+/// How many containers are asked for their figures at the same time.
+const STATS_AT_ONCE: usize = 8;
+/// How long one container may take for its figures. Docker needs one to two seconds, because it
+/// compares two readings.
+const ONE_STATS_LIMIT: Duration = Duration::from_secs(6);
+/// How long all of them may take. Well below the minute between two heartbeats.
+const ALL_STATS_LIMIT: Duration = Duration::from_secs(15);
+
+/// The figures of every copy that [`list_managed_containers`] lists. One that runs and did not
+/// answer in time is left out: its figures are not known.
+///
+/// A session has one connection, and Docker holds it until a container has answered. So each
+/// reader has a connection of its own, to the same place. They ask by container ID, which another
+/// engine there would not know.
+///
+/// `first` is the container that the next call begins with: the first one, in the order of this
+/// call, that [`ALL_STATS_LIMIT`] left without its turn. So each gets one after a few calls.
 pub async fn fetch_container_stats(
     session: &EngineSession,
+    first: &std::sync::Mutex<Option<String>>,
 ) -> Result<Vec<ContainerStats>, ContainerError> {
     let containers = list_managed_containers(session).await?;
-    let mut out = Vec::with_capacity(containers.len());
+    let mut out: Vec<Option<ContainerStats>> = Vec::with_capacity(containers.len());
+    let mut running = VecDeque::new();
     for c in containers {
-        if c.status != "running" {
-            out.push(ContainerStats {
-                slug: c.slug,
-                container_id: c.container_id,
-                instance: c.instance,
-                ..ContainerStats::default()
-            });
-            continue;
-        }
-        let path = format!(
-            "/containers/{}/stats?stream=false",
-            encode_seg(&c.container_id)
-        );
-        let Ok(resp) = session
-            .request(Method::GET, &path, None, None, DEFAULT_REQUEST_TIMEOUT)
-            .await
-        else {
-            continue;
-        };
-        if !resp.status.is_success() {
-            continue;
-        }
-        let parsed: Value = serde_json::from_slice(&resp.body).unwrap_or(Value::Null);
-        let mem_usage = parsed["memory_stats"]["usage"].as_f64();
-        // Match Go cgroup v2 memory calculation: subtract inactive_file (falling back to cache).
-        let mem_reclaimable = parsed["memory_stats"]["stats"]["inactive_file"]
-            .as_f64()
-            .or_else(|| parsed["memory_stats"]["stats"]["cache"].as_f64())
-            .unwrap_or(0.0);
-        let (memory_mb, memory_known) = match mem_usage {
-            Some(u) => (((u - mem_reclaimable).max(0.0)) / (1024.0 * 1024.0), true),
-            None => (0.0, false),
-        };
-        let cpu_total = parsed["cpu_stats"]["cpu_usage"]["total_usage"].as_f64();
-        let precpu_total = parsed["precpu_stats"]["cpu_usage"]["total_usage"].as_f64();
-        let sys_cpu = parsed["cpu_stats"]["system_cpu_usage"].as_f64();
-        let presys_cpu = parsed["precpu_stats"]["system_cpu_usage"].as_f64();
-        let online_cpus = parsed["cpu_stats"]["online_cpus"].as_f64().unwrap_or(1.0);
-        let (cpu_percent, cpu_known) = match (cpu_total, precpu_total, sys_cpu, presys_cpu) {
-            (Some(ct), Some(pt), Some(sc), Some(ps)) if sc > ps && ct >= pt => {
-                (((ct - pt) / (sc - ps)) * online_cpus * 100.0, true)
-            }
-            _ => (0.0, false),
-        };
-        let (net_rx_bytes, net_tx_bytes) = match parsed["networks"].as_object() {
-            Some(nets) => {
-                let mut rx = 0u64;
-                let mut tx = 0u64;
-                for net in nets.values() {
-                    rx = rx.saturating_add(net["rx_bytes"].as_u64().unwrap_or(0));
-                    tx = tx.saturating_add(net["tx_bytes"].as_u64().unwrap_or(0));
-                }
-                (Some(rx), Some(tx))
-            }
-            None => (None, None),
-        };
-        out.push(ContainerStats {
+        let known = ContainerStats {
             slug: c.slug,
             container_id: c.container_id,
             instance: c.instance,
-            cpu_percent,
-            cpu_known,
-            memory_mb,
-            memory_known,
-            net_rx_bytes,
-            net_tx_bytes,
+            ..ContainerStats::default()
+        };
+        if c.status == "running" {
+            running.push_back((out.len(), known));
+            out.push(None);
+        } else {
+            out.push(Some(known));
+        }
+    }
+    begin_with(&mut running, first.lock().unwrap().as_deref());
+    let mut waiting: Vec<_> = (running.iter())
+        .map(|(at, c)| (*at, c.container_id.clone()))
+        .collect();
+    let readers = running.len().min(STATS_AT_ONCE);
+    let running = Arc::new(std::sync::Mutex::new(running));
+    let (tell, mut answers) = tokio::sync::mpsc::unbounded_channel();
+    // They end with this call, also when it is dropped.
+    let mut tasks = tokio::task::JoinSet::new();
+    for _ in 0..readers {
+        let (running, tell) = (Arc::clone(&running), tell.clone());
+        let target = session.target().clone();
+        let version = session.engine_ref().api_version.clone();
+        tasks.spawn(async move {
+            let mut conn = None;
+            loop {
+                let next = running.lock().unwrap().pop_front();
+                let Some((at, c)) = next else { return };
+                let path = format!(
+                    "/containers/{}/stats?stream=false",
+                    encode_seg(&c.container_id)
+                );
+                let path = versioned_path(&version, &path);
+                let read = read_stats(&mut conn, &target, &path);
+                let read = tokio::time::timeout(ONE_STATS_LIMIT, read).await;
+                let stats = read.ok().flatten().map(|parsed| stats_of(c, &parsed));
+                if stats.is_none() {
+                    // What is left of the answer must not be taken for the next one.
+                    conn = None;
+                }
+                let _ = tell.send((at, stats));
+            }
         });
     }
-    Ok(out)
+    drop(tell);
+    let _ = tokio::time::timeout(ALL_STATS_LIMIT, async {
+        while let Some((at, stats)) = answers.recv().await {
+            out[at] = stats;
+            // At once, so that it also counts when the caller gives up. One that did not answer
+            // in its own time had its turn.
+            waiting.retain(|(n, _)| *n != at);
+            *first.lock().unwrap() = waiting.first().map(|(_, id)| id.clone());
+        }
+    })
+    .await;
+    Ok(out.into_iter().flatten().collect())
+}
+
+/// Put the container `first` at the front and what was before it at the end. One that is gone
+/// changes nothing.
+fn begin_with(running: &mut VecDeque<(usize, ContainerStats)>, first: Option<&str>) {
+    let at = (running.iter()).position(|(_, c)| Some(c.container_id.as_str()) == first);
+    running.rotate_left(at.unwrap_or(0));
+}
+
+/// One answer over `conn`, which is made when there is none or the engine has closed it.
+async fn read_stats(
+    conn: &mut Option<PinnedConnection>,
+    target: &EndpointTarget,
+    path: &str,
+) -> Option<Value> {
+    loop {
+        let old = conn.is_some();
+        if !old {
+            *conn = Some(PinnedConnection::connect(target).await.ok()?);
+        }
+        let get = conn
+            .as_ref()?
+            .request(Method::GET, path, None, None, &[], ONE_STATS_LIMIT);
+        match get.await {
+            Ok(resp) if resp.status.is_success() => {
+                return Some(serde_json::from_slice(&resp.body).unwrap_or(Value::Null));
+            }
+            // The engine closed it after the answer before this one. Nothing was sent.
+            Err(TransportError::Closed(_)) if old => *conn = None,
+            _ => return None,
+        }
+    }
+}
+
+fn stats_of(c: ContainerStats, parsed: &Value) -> ContainerStats {
+    let mem_usage = parsed["memory_stats"]["usage"].as_f64();
+    // Match Go cgroup v2 memory calculation: subtract inactive_file (falling back to cache).
+    let mem_reclaimable = parsed["memory_stats"]["stats"]["inactive_file"]
+        .as_f64()
+        .or_else(|| parsed["memory_stats"]["stats"]["cache"].as_f64())
+        .unwrap_or(0.0);
+    let (memory_mb, memory_known) = match mem_usage {
+        Some(u) => (((u - mem_reclaimable).max(0.0)) / (1024.0 * 1024.0), true),
+        None => (0.0, false),
+    };
+    let cpu_total = parsed["cpu_stats"]["cpu_usage"]["total_usage"].as_f64();
+    let precpu_total = parsed["precpu_stats"]["cpu_usage"]["total_usage"].as_f64();
+    let sys_cpu = parsed["cpu_stats"]["system_cpu_usage"].as_f64();
+    let presys_cpu = parsed["precpu_stats"]["system_cpu_usage"].as_f64();
+    // An old Docker does not say how many there are, or says 0, but lists each one's use.
+    let cpus = &parsed["cpu_stats"];
+    let listed = cpus["cpu_usage"]["percpu_usage"].as_array();
+    let cpus = (cpus["online_cpus"].as_f64().filter(|n| *n > 0.0))
+        .or_else(|| listed.map(|all| all.len() as f64).filter(|n| *n > 0.0));
+    let (cpu_percent, cpu_known) = match (cpu_total, precpu_total, sys_cpu, presys_cpu, cpus) {
+        (Some(ct), Some(pt), Some(sc), Some(ps), Some(cpus)) if sc > ps && ct >= pt => {
+            (((ct - pt) / (sc - ps)) * cpus * 100.0, true)
+        }
+        _ => (0.0, false),
+    };
+    // Without a network (the host's own, for one) there are no counters. An interface that does
+    // not say its count makes the sum unknown, not smaller.
+    let nets = parsed["networks"].as_object().filter(|n| !n.is_empty());
+    let sum = |key: &str| {
+        let mut all = nets?.values().map(|net| net[key].as_u64());
+        all.try_fold(0u64, |sum, n| Some(sum.saturating_add(n?)))
+    };
+    ContainerStats {
+        cpu_percent,
+        cpu_known,
+        memory_mb,
+        memory_known,
+        net_rx_bytes: sum("rx_bytes"),
+        net_tx_bytes: sum("tx_bytes"),
+        ..c
+    }
 }
 
 pub async fn create_network(
@@ -5284,5 +5371,259 @@ mod tests {
         worker.insert(LABEL_SERVICE.to_owned(), "pawns".to_owned());
         assert!(!is_desktop_container(&worker));
         assert!(is_other_cashpilot_container(&worker));
+    }
+
+    fn engine_at(target: EndpointTarget) -> crate::DockerEngine {
+        let endpoint = crate::host::ResolvedEndpoint {
+            given: target.display_uri(),
+            target,
+            context: String::new(),
+            api_version: "1.45".to_owned(),
+            named: true,
+        };
+        crate::DockerEngine::with_endpoint(endpoint, crate::host::ResolveEnv::default())
+    }
+
+    /// A Docker with one running container for each of `answers`, by ID. `None`: it says nothing
+    /// when that one is asked for its figures. The rest answer after two seconds, as Docker does.
+    /// Gives back what was read, how long it took, and how many were asked at the same time.
+    async fn read_figures(
+        answers: Vec<(String, Option<Value>)>,
+        close: bool,
+    ) -> (Vec<ContainerStats>, Duration, usize) {
+        let (mut read, most) = read_often(answers, close, 1).await;
+        let (read, took) = read.remove(0);
+        (read, took, most)
+    }
+
+    /// The same `times` times in a row, by one engine object.
+    async fn read_often(
+        answers: Vec<(String, Option<Value>)>,
+        close: bool,
+        times: usize,
+    ) -> (Vec<(Vec<ContainerStats>, Duration)>, usize) {
+        use crate::ContainerRuntime as _;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut listener = crate::memory_net::MemoryListener::bind();
+        let target = EndpointTarget::Tcp {
+            host: listener.host().to_owned(),
+            port: 1,
+            base_path: String::new(),
+            tls: None,
+        };
+        let list = answers.iter().map(|(id, _)| {
+            json!({
+                "Id": id, "Names": [format!("/cashpilot-{id}")], "Image": "i", "State": "running",
+                "Labels": {
+                    LABEL_MANAGED: "true", LABEL_RUNTIME: DESKTOP_RUNTIME_LABEL, LABEL_SERVICE: id,
+                },
+            })
+        });
+        let list = json!(list.collect::<Vec<_>>());
+        let answers = Arc::new(answers.into_iter().collect::<BTreeMap<_, _>>());
+        let (now, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let seen = Arc::clone(&most);
+        let server = tokio::spawn(async move {
+            let mut open = tokio::task::JoinSet::new();
+            loop {
+                let mut stream = listener.accept().await;
+                let (list, answers) = (list.clone(), Arc::clone(&answers));
+                let (now, most) = (Arc::clone(&now), Arc::clone(&most));
+                open.spawn(async move {
+                    let mut buf = [0u8; 1024];
+                    loop {
+                        let mut req = Vec::new();
+                        while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                            match stream.read(&mut buf).await {
+                                Ok(n) if n > 0 => req.extend_from_slice(&buf[..n]),
+                                _ => return,
+                            }
+                        }
+                        let line = String::from_utf8_lossy(&req).into_owned();
+                        let line = line.lines().next().unwrap();
+                        let stats = line.contains("/stats?");
+                        let body = if stats {
+                            let id = line.split('/').nth(3).unwrap();
+                            most.fetch_max(
+                                now.fetch_add(1, Ordering::SeqCst) + 1,
+                                Ordering::SeqCst,
+                            );
+                            let answer = &answers[id];
+                            if answer.is_none() {
+                                // Until the other side hangs up.
+                                let _ = stream.read(&mut buf).await;
+                            }
+                            tokio::time::sleep(Duration::from_secs(2)).await;
+                            now.fetch_sub(1, Ordering::SeqCst);
+                            let Some(answer) = answer else { return };
+                            answer.clone()
+                        } else if line.contains("/containers/json") {
+                            list.clone()
+                        } else {
+                            json!({ "ID": "ENGINE-AAA" })
+                        };
+                        let body = body.to_string();
+                        let (len, close) = (body.len(), close && stats);
+                        let last = if close { "Connection: close\r\n" } else { "" };
+                        let answer =
+                            format!("HTTP/1.1 200 OK\r\n{last}Content-Length: {len}\r\n\r\n{body}");
+                        if stream.write_all(answer.as_bytes()).await.is_err() || close {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        let engine = engine_at(target);
+        let mut all = Vec::new();
+        for _ in 0..times {
+            let start = tokio::time::Instant::now();
+            let read = engine.stats(CancellationToken::new()).await.unwrap();
+            all.push((read, start.elapsed()));
+        }
+        server.abort();
+        (all, seen.load(Ordering::SeqCst))
+    }
+
+    fn sent(bytes: u64) -> Option<Value> {
+        Some(json!({ "networks": { "eth0": { "rx_bytes": bytes, "tx_bytes": bytes } } }))
+    }
+
+    /// Also when the engine closes the connection after each answer.
+    #[tokio::test(start_paused = true)]
+    async fn eight_containers_at_a_time_say_their_figures() {
+        for close in [false, true] {
+            let all = (0..20).map(|n| (format!("c{n:02}"), sent(n)));
+            let (read, took, most) = read_figures(all.collect(), close).await;
+            let got = read.iter().map(|c| (c.slug.clone(), c.net_rx_bytes));
+            let want = (0..20).map(|n| (format!("c{n:02}"), Some(n)));
+            assert_eq!(got.collect::<Vec<_>>(), want.collect::<Vec<_>>());
+            assert_eq!(most, 8);
+            assert!(took < Duration::from_secs(7), "{took:?}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_container_that_does_not_answer_holds_up_no_other_one() {
+        let mut all = vec![("a-silent".to_owned(), None)];
+        all.extend((0..10).map(|n| (format!("c{n}"), sent(1))));
+        let (read, took, _) = read_figures(all, false).await;
+        assert_eq!(read.len(), 10);
+        assert!(read.iter().all(|c| c.slug != "a-silent"), "{read:?}");
+        assert!(took <= ONE_STATS_LIMIT + Duration::from_secs(1), "{took:?}");
+    }
+
+    /// What was read until then counts.
+    #[tokio::test(start_paused = true)]
+    async fn all_the_figures_together_have_one_limit() {
+        let mut all: Vec<_> = (0..6).map(|n| (format!("a{n}"), sent(1))).collect();
+        all.extend((0..60).map(|n| (format!("b{n}"), None)));
+        let (read, took, _) = read_figures(all, false).await;
+        assert_eq!(read.len(), 6);
+        assert!(took <= ALL_STATS_LIMIT + Duration::from_secs(1), "{took:?}");
+    }
+
+    /// Neither the ones at the end of the list nor the ones after many that never answer.
+    #[tokio::test(start_paused = true)]
+    async fn each_container_has_its_turn_after_a_few_reads() {
+        let mut all: Vec<_> = (0..30).map(|n| (format!("a{n:02}"), None)).collect();
+        all.extend((0..60).map(|n| (format!("b{n:02}"), sent(n))));
+        let (reads, _) = read_often(all, false, 4).await;
+        let seen: BTreeSet<_> = (reads.iter())
+            .flat_map(|(read, _)| read.iter().map(|c| c.slug.clone()))
+            .collect();
+        let want: BTreeSet<_> = (0..60).map(|n| format!("b{n:02}")).collect();
+        assert_eq!(seen, want);
+    }
+
+    #[test]
+    fn a_read_begins_with_the_container_that_was_left_out() {
+        let order = |ids: &[&str], first: Option<&str>| {
+            let one = |id: &&str| ContainerStats {
+                container_id: (*id).to_owned(),
+                ..ContainerStats::default()
+            };
+            let mut all = ids.iter().map(one).enumerate().collect();
+            begin_with(&mut all, first);
+            let ids = all.into_iter().map(|(_, c)| c.container_id);
+            ids.collect::<Vec<_>>().concat()
+        };
+        assert_eq!(order(&["a", "b", "c", "d"], Some("c")), "cdab");
+        // Another place in the list since then.
+        assert_eq!(order(&["b", "c", "d"], Some("c")), "cdb");
+        // Gone, or none was left out.
+        assert_eq!(order(&["a", "b"], Some("c")), "ab");
+        assert_eq!(order(&["a", "b"], None), "ab");
+        assert_eq!(order(&[], Some("c")), "");
+    }
+
+    /// The engine takes the connection and says nothing.
+    #[tokio::test(start_paused = true)]
+    async fn a_cancel_ends_the_read_while_it_connects() {
+        use crate::ContainerRuntime as _;
+        let listener = crate::memory_net::MemoryListener::bind();
+        let engine = engine_at(EndpointTarget::Tcp {
+            host: listener.host().to_owned(),
+            port: 1,
+            base_path: String::new(),
+            tls: None,
+        });
+        let cancel = CancellationToken::new();
+        let start = tokio::time::Instant::now();
+        let stop = async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            cancel.cancel();
+        };
+        let (read, ()) = tokio::join!(engine.stats(cancel.clone()), stop);
+        assert!(matches!(read, Err(ContainerError::Cancelled)), "{read:?}");
+        assert_eq!(start.elapsed().as_secs(), 1);
+    }
+
+    #[test]
+    fn the_number_of_cpus_is_said_or_counted_or_unknown() {
+        let read = |online: Value, each: Value| {
+            let c = stats_of(
+                ContainerStats::default(),
+                &json!({
+                    "cpu_stats": {
+                        "cpu_usage": { "total_usage": 30, "percpu_usage": each },
+                        "system_cpu_usage": 200, "online_cpus": online,
+                    },
+                    "precpu_stats": {
+                        "cpu_usage": { "total_usage": 10 }, "system_cpu_usage": 100,
+                    },
+                }),
+            );
+            c.cpu_known.then_some(c.cpu_percent.round())
+        };
+        let four = json!([1, 2, 3, 4]);
+        assert_eq!(read(json!(2), four.clone()), Some(40.0));
+        assert_eq!(read(json!(0), four.clone()), Some(80.0));
+        assert_eq!(read(Value::Null, four), Some(80.0));
+        for none in [Value::Null, json!([])] {
+            assert_eq!(read(json!(0), none.clone()), None);
+            assert_eq!(read(Value::Null, none), None);
+        }
+    }
+
+    #[test]
+    fn a_counter_that_docker_does_not_say_is_not_zero() {
+        let read = |networks: Value| {
+            let c = stats_of(ContainerStats::default(), &json!({ "networks": networks }));
+            (c.net_rx_bytes, c.net_tx_bytes)
+        };
+        let both = json!({ "rx_bytes": 1, "tx_bytes": 2 });
+        assert_eq!(read(json!({ "a": both, "b": both })), (Some(2), Some(4)));
+        assert_eq!(
+            read(json!({ "a": both, "b": { "tx_bytes": 3 } })),
+            (None, Some(5))
+        );
+        assert_eq!(
+            read(json!({ "a": both, "b": { "rx_bytes": 3 } })),
+            (Some(4), None)
+        );
+        assert_eq!(read(json!({})), (None, None));
+        assert_eq!(read(Value::Null), (None, None));
     }
 }

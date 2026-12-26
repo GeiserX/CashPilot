@@ -14,6 +14,7 @@ pub use score::*;
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
+    sync::Arc,
     time::{Duration, SystemTime},
 };
 use tokio_util::sync::CancellationToken;
@@ -132,6 +133,20 @@ impl Engine {
         tokio::task::spawn_blocking(move || s.build(&path, &texts))
             .await
             .map_err(|e| e.to_string())?
+    }
+}
+
+/// The scores of a proxy's exits as the JSON that the proxy views carry. `setting` is read at
+/// each call, so a change of the IP checks setting counts at once.
+pub fn exit_scorer(
+    engine: Arc<Engine>,
+    setting: impl Fn() -> String + Send + Sync + 'static,
+) -> impl Fn(&[String]) -> BTreeMap<String, serde_json::Value> + Send + Sync {
+    move |ips| {
+        let scores = engine.scores(ips, &setting()).into_iter();
+        scores
+            .filter_map(|(ip, s)| Some((ip, serde_json::to_value(s).ok()?)))
+            .collect()
     }
 }
 

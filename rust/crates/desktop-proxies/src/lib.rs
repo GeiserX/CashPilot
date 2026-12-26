@@ -7,6 +7,7 @@ pub mod bindings;
 mod db;
 mod import;
 pub mod ledger;
+pub mod live;
 mod policy;
 pub mod probe;
 pub mod routes;

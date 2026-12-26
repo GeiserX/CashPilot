@@ -2,15 +2,18 @@
 //!
 //! Matches Go `app.go` (`GetFleetState`, `AddFleetDevice`, `RemoveFleetDevice`).
 
+use crate::db::{self, FleetDb};
+use crate::lead_workers::{FleetCopies, key_known, not_lead, worker_reason};
 use crate::miners::MinerSnapshot;
 use crate::protocol::{go_arch, go_os};
 use crate::reach::{FleetReach, fleet_reach, fleet_url_for};
 use crate::store_fleet::{
-    FleetContainer, FleetDevice, delete_fleet_device, effective_fleet_status, fleet_command_key,
+    FleetContainer, FleetDevice, delete_fleet_device, effective_fleet_status,
     fleet_offline_after_secs, fleet_reports, list_deployment_slugs, list_fleet_devices,
-    upsert_fleet_device,
+    sweep_stale_fleet_devices, upsert_fleet_device,
 };
-use cashpilot_desktop_app::{KEY_MASK, fleet_snippets};
+use cashpilot_desktop_app::i18n::{current, t};
+use cashpilot_desktop_app::{KEY_MASK, fleet_snippets, shown_address};
 use chrono::{DateTime, Utc};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -142,13 +145,8 @@ pub fn get_fleet_state(inputs: &FleetStateInputs<'_>) -> Result<FleetState, Stri
         inputs.fleet_port,
     );
 
-    let lead_err = if inputs.joined {
-        Some("This computer is joined to a CashPilotClub server.".to_owned())
-    } else if !inputs.fleet_server_enabled {
-        Some("Accept workers is turned off in Settings.".to_owned())
-    } else {
-        None
-    };
+    let lead_err = not_lead(inputs.joined, inputs.fleet_server_enabled)
+        .map(|why| format!("{}.", upper_first(&why)));
 
     let mut worker_commands = BTreeMap::new();
     for d in &devices {
@@ -163,12 +161,18 @@ pub fn get_fleet_state(inputs: &FleetStateInputs<'_>) -> Result<FleetState, Stri
         let reason = if let Some(ref le) = lead_err {
             le.clone()
         } else {
-            let key_known = fleet_command_key(inputs.conn, inputs.master_key, d.id)
-                .map(|(k, confirmed)| !k.is_empty() || !confirmed)
-                .unwrap_or(false);
-            crate::lead_workers::worker_reason(d, d.status == "online", key_known)
+            let key_known = key_known(inputs.conn, inputs.master_key, d.id);
+            worker_reason(d, d.status == "online", key_known)
         };
         worker_commands.insert(d.id.to_string(), WorkerCommandsView { reason, copies });
+    }
+
+    // Only what is shown: the reasons above need the address as the device sent it.
+    // A user can also write a note here ("in the kitchen"), and one without these characters
+    // has no login.
+    let unclear = |d: &&mut FleetDevice| d.id > 0 && d.endpoint.contains(['@', '%']);
+    for d in devices.iter_mut().filter(unclear) {
+        d.endpoint = shown_address(&d.endpoint);
     }
 
     let api_key_saved = !inputs.fleet_key.is_empty();
@@ -197,65 +201,102 @@ pub fn get_fleet_state(inputs: &FleetStateInputs<'_>) -> Result<FleetState, Stri
     })
 }
 
-/// **F02**: `AddFleetDevice` — validate and upsert a manually added worker or mobile device.
-pub fn add_fleet_device(
-    inputs: &FleetStateInputs<'_>,
-    values: &BTreeMap<String, String>,
-) -> Result<FleetState, String> {
-    let name = values
-        .get("name")
-        .map(|s| s.trim())
-        .unwrap_or("")
-        .to_owned();
-    if name.is_empty() {
-        return Err("device name is required".to_owned());
-    }
-    let kind = match values.get("kind").map(|s| s.trim()) {
-        Some("mobile") => "mobile",
-        _ => "worker",
-    };
-    let services: Vec<String> = values
-        .get("services")
-        .map(|raw| {
-            raw.split(',')
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-                .collect()
-        })
-        .unwrap_or_default();
-    let _ = upsert_fleet_device(
-        inputs.conn,
-        FleetDevice {
-            id: 0,
-            name,
-            kind: kind.to_owned(),
-            endpoint: values
-                .get("endpoint")
-                .map(|s| s.trim().to_owned())
-                .unwrap_or_default(),
-            os: values
-                .get("os")
-                .map(|s| s.trim().to_owned())
-                .unwrap_or_default(),
-            arch: values
-                .get("arch")
-                .map(|s| s.trim().to_owned())
-                .unwrap_or_default(),
-            status: "offline".to_owned(),
-            services,
-            last_seen: "not connected yet".to_owned(),
-            egress_ip: String::new(),
-        },
-    )?;
-    get_fleet_state(inputs)
+fn upper_first(s: &str) -> String {
+    let mut chars = s.chars();
+    let first = chars.next().map(|c| c.to_uppercase().to_string());
+    first.unwrap_or_default() + chars.as_str()
 }
 
-/// **F03**: `RemoveFleetDevice` — refuse removing the local desktop (`id <= 0`), delete remote device.
-pub fn remove_fleet_device(inputs: &FleetStateInputs<'_>, id: i64) -> Result<FleetState, String> {
-    if id <= 0 {
-        return Err("cannot remove this local computer from the fleet".to_owned());
+/// **F02**: `AddFleetDevice`: validate and save a device the user adds by hand. The caller
+/// answers with [`get_fleet_state`].
+///
+/// Adding a device that is here already rewrites it as offline. If it was online, its
+/// services stop counting as in use, so the window is told.
+pub fn add_fleet_device(
+    db: &(impl FleetDb + ?Sized),
+    copies: &FleetCopies,
+    values: &BTreeMap<String, String>,
+    now: DateTime<Utc>,
+) -> Result<(), String> {
+    let value = |key: &str| values.get(key).map_or("", |s| s.trim()).to_owned();
+    let device = FleetDevice {
+        id: 0,
+        name: value("name"),
+        kind: match value("kind").as_str() {
+            "mobile" => "mobile".to_owned(),
+            _ => "worker".to_owned(),
+        },
+        endpoint: value("endpoint"),
+        os: value("os"),
+        arch: value("arch"),
+        status: "offline".to_owned(),
+        services: value("services")
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect(),
+        last_seen: "not connected yet".to_owned(),
+        egress_ip: String::new(),
+    };
+    if device.name.is_empty() {
+        return Err(t(&current(), "go.app.fleet.error.nameRequired", &[]));
     }
-    delete_fleet_device(inputs.conn, id)?;
-    get_fleet_state(inputs)
+    // The lock keeps a heartbeat from landing between the read and the write.
+    let pending = copies.lock();
+    let was_in_use = db::write(db, |c| {
+        let before = list_fleet_devices(c)?
+            .into_iter()
+            .find(|d| d.kind == device.kind && d.name == device.name);
+        upsert_fleet_device(c, device.clone())?;
+        Ok(before.is_some_and(|b| {
+            let limit = fleet_offline_after_secs(&b.kind);
+            !b.services.is_empty()
+                && effective_fleet_status(&b.status, &b.last_seen, limit, now) == "online"
+        }))
+    })?;
+    drop(pending);
+    if was_in_use {
+        copies.announce();
+    }
+    Ok(())
+}
+
+/// **F03**: `RemoveFleetDevice`: delete a device, never this computer. Its copies go with it,
+/// maybe the last copy of a service, so the window is told.
+pub fn remove_fleet_device(
+    db: &(impl FleetDb + ?Sized),
+    copies: &FleetCopies,
+    id: i64,
+) -> Result<(), String> {
+    if id <= 0 {
+        return Err(t(&current(), "go.app.fleet.error.removeLocal", &[]));
+    }
+    let pending = copies.lock();
+    db::write(db, |c| delete_fleet_device(c, id))?;
+    drop(pending);
+    copies.announce();
+    Ok(())
+}
+
+/// Go `sweepFleet`: [`sweep_stale_fleet_devices`] under the lock of the heartbeats, so a
+/// device that reports right now is not taken for a silent one. The collection cycle runs it
+/// and tells the window.
+pub fn sweep_fleet(
+    db: &(impl FleetDb + ?Sized),
+    copies: &FleetCopies,
+    offline_after_secs: i64,
+    mobile_offline_after_secs: i64,
+    reap_after_secs: i64,
+) -> Result<(u64, u64), String> {
+    let _pending = copies.lock();
+    db::write(db, |c| {
+        sweep_stale_fleet_devices(
+            c,
+            offline_after_secs,
+            mobile_offline_after_secs,
+            reap_after_secs,
+            Utc::now(),
+        )
+    })
 }

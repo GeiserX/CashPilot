@@ -32,6 +32,12 @@ enum Took {
     /// One that runs waits for the service, and goes first.
     Due,
 }
+/// Passes that are closer than this count as one.
+const PASS_APART: Duration = Duration::from_secs(50);
+/// Passes that are further apart than this do not follow one another. They come each minute, and
+/// one that has much to stop and start takes some more. After this long the computer slept.
+const PASS_GAP: u64 = 300;
+const TELL_SLOW: Duration = Duration::from_secs(600);
 const BUSY: &str = "another change of the service is running";
 
 /// Rows of stops side by side: how many of them wait for their service, and how many stops
@@ -121,12 +127,16 @@ impl ProxyBindings {
         own: &str,
     ) -> Result<(), String> {
         let logins = self.logins();
+        let clean = |text: &str| self.clean(&logins, &ProxyError::Failed(text.into()));
+        let counted = self.counted(id);
         let (d, revision) = self.write(|db| db.starting(h, id, false))?;
         let req = Start {
             copy: self.copy(h, id),
             definition: &d,
             own_ip: own,
             unless_tripped: true,
+            clean: &clean,
+            counted: &counted,
         };
         match p.start(req).await {
             Ok(tunnel) => {
@@ -199,7 +209,10 @@ impl ProxyBindings {
         let p = self
             .docker()
             .map_err(|e| format!("{}: {e}", ts("go.services.proxy.capLiftedNoStart", &[])))?;
-        let own = self.own_ip(p).await;
+        // They keep their marks, and a later pass starts them.
+        let Some(own) = self.own_ip_or_told(p).await else {
+            return Ok(vec![]);
+        };
         let mut started = vec![];
         let back = |r: &CopyRecord| (r.capped || owed(r)) && !r.tripped;
         for r in records.into_iter().filter(back) {
@@ -216,7 +229,8 @@ impl ProxyBindings {
                     ))
                 })?;
                 let Some(c) = record else { return Ok(false) };
-                if !s.capped_at.is_empty() || !c.capped || c.tripped || c.owner {
+                let quiet = s.no_counters.contains(&r.slug);
+                if !s.capped_at.is_empty() || !c.capped || c.tripped || c.owner || quiet {
                     return Ok(false);
                 }
                 self.check_copy(&c)?;
@@ -288,6 +302,90 @@ impl ProxyBindings {
             })?;
         }
         Ok(())
+    }
+
+    /// Have a copy done what it needs. `held` is a copy whose use is not to grow now.
+    async fn repair(&self, p: &dyn ProxyProvider, c: &LiveCopy, held: bool, h: &HeldSlug) {
+        // Without the record nobody knows whether it may run.
+        let down = self.read(|db| {
+            let records = db.records(c.id)?;
+            let Some(r) = records.iter().find(|r| r.slug == c.slug) else {
+                return Ok(true);
+            };
+            let marked = r.owner || r.capped || r.tripped || self.check_copy(r).is_err();
+            let s = db.load(c.id)?.1;
+            Ok(marked || !s.capped_at.is_empty() || s.no_counters.contains(&c.slug))
+        });
+        let logins = self.logins();
+        let copy = self.copy(h, c.id);
+        let counted = self.counted(c.id);
+        let limit = Duration::from_secs(self.auto_limit(&c.slug));
+        let down = held || down.unwrap_or(true);
+        let done = answered(limit, p.repair(copy, down, &counted)).await;
+        let key = (c.id, c.slug.clone());
+        let Err(e) = done else {
+            self.troubled.lock().unwrap().remove(&key);
+            return;
+        };
+        let e = clipped(&self.clean(&logins, &e), 400);
+        let before = self.troubled.lock().unwrap().insert(key, e.clone());
+        if before.as_ref() != Some(&e) {
+            record_runtime_event(&self.app, &c.slug, "proxied_repair_error", &e)
+        }
+    }
+
+    /// Which copies of the proxies with a limit Docker has no counters for, three passes in a
+    /// row. One that does not answer is only slow: that stops nothing, and those three begin
+    /// again. When there was no reading for long, for whichever reason, it is said once.
+    fn silent(
+        &self,
+        status: &[LiveCopy],
+        limited: impl Fn(i64) -> bool,
+        ended: Option<i64>,
+    ) -> BTreeSet<(i64, String)> {
+        let mut all = self.silences.lock().unwrap();
+        let (now, clock) = (tokio::time::Instant::now(), (self.now)());
+        let asked = |c: &&LiveCopy| {
+            c.tunnel_status == "running" && c.counters != Counters::Read && limited(c.id)
+        };
+        let asked = status.iter().filter(asked).collect::<Vec<_>>();
+        all.retain(|(id, slug), _| asked.iter().any(|c| (c.id, &c.slug) == (*id, slug)));
+        let mut out = BTreeSet::new();
+        for c in asked {
+            let key = (c.id, c.slug.clone());
+            let s = all.entry(key.clone()).or_default();
+            let since = *s.since.get_or_insert(now);
+            if c.counters == Counters::None {
+                // The pass before can itself have taken long, which is no gap. The timer stands
+                // still while the computer sleeps, so a sleep during that pass shows there.
+                let slept = |(at, was): (tokio::time::Instant, i64)| {
+                    (clock - was).abs_diff((now - at).as_secs() as i64) > PASS_GAP
+                };
+                if ended.is_none_or(|at| clock.abs_diff(at) > PASS_GAP) || s.at.is_some_and(slept) {
+                    s.none = 0
+                }
+                // A pass can follow the one before it at once.
+                if s.none == 0 || s.at.is_none_or(|(at, _)| now - at >= PASS_APART) {
+                    s.none += 1;
+                    s.at = Some((now, clock))
+                }
+                if s.none >= 3 {
+                    out.insert(key);
+                    continue;
+                }
+            } else {
+                s.none = 0
+            }
+            if now - since >= TELL_SLOW && !s.told {
+                s.told = true;
+                let text = format!(
+                    "Docker has not said for 10 minutes how much {} uses its proxy. The data limit is held again as soon as it does.",
+                    c.slug
+                );
+                self.app.emit_error("proxy-count", &text)
+            }
+        }
+        out
     }
 
     /// How a stop ended: confirmed, or with an error.
@@ -386,7 +484,20 @@ impl ProxyBindings {
         let until = (self.now)() + 2 * stop_limit(&copy).as_secs() as i64;
         let key = (id, slug.to_owned());
         let before = self.owed.lock().unwrap().get(&key).copied();
-        let asked = match self.settle(&h, id, |db| db.ask_stop(&h, id, live, until)) {
+        // What was used since the pass read it, after all waiting.
+        let last = if live {
+            self.last_count(p, self.copy(&h, id)).await
+        } else {
+            Default::default()
+        };
+        let asked = self.settle(&h, id, |db| {
+            let asked = db.ask_stop(&h, id, live, until)?;
+            if asked.is_some() {
+                db.count(id, &last, (self.now)())?;
+            }
+            Ok(asked)
+        });
+        let asked = match asked {
             Ok(Some(asked)) => Some(asked),
             Ok(None) => {
                 self.stop_ended(id, slug, None);
@@ -504,7 +615,14 @@ impl ProxyBindings {
     }
 
     pub async fn tick_once(&self) {
-        let _serial = self.ticking.lock().await;
+        self.tick(&self.app.cancellation_token()).await
+    }
+    /// One pass. After `cancel` it begins nothing new, but it ends what it has begun: a stop
+    /// that is cut off could lose the use before it.
+    async fn tick(&self, cancel: &CancellationToken) {
+        let Some(mut ended) = cancel.run_until_cancelled(self.ticking.lock()).await else {
+            return;
+        };
         let owed = self.owed.lock().unwrap().clone();
         for (id, slug) in owed.keys() {
             // Over before anybody can look, so it takes no turn.
@@ -515,20 +633,25 @@ impl ProxyBindings {
         let Ok(p) = self.docker() else { return };
         let known = self
             .read(|db| {
-                let tunnels = |id| Some((id, db.load(id).ok()?.1.tunnels));
-                Ok(db.ids()?.into_iter().filter_map(tunnels).collect())
+                let known = |id| Some((id, db.load(id).ok()?));
+                Ok(db.ids()?.into_iter().filter_map(known).collect())
             })
             .unwrap_or_else(|_| BTreeMap::new());
         self.started.lock().unwrap().clear();
-        let status = self.status(p, true).await;
+        let Some(status) = cancel.run_until_cancelled(self.status(p, true)).await else {
+            return;
+        };
         self.unlisted.store(status.is_err(), SeqCst);
         let Ok(status) = status else {
+            for s in self.silences.lock().unwrap().values_mut() {
+                s.none = 0
+            }
             // What was confirmed as stopped may run again by now.
             let mut all = self.unstopped.lock().unwrap();
             all.retain(|_, open| !open.is_empty());
             return;
         };
-        let before = |c: &LiveCopy| known.get(&c.id)?.get(&c.slug);
+        let before = |c: &LiveCopy| known.get(&c.id)?.1.tunnels.get(&c.slug);
         *self.last.lock().unwrap() = status
             .iter()
             .map(|c| (c.clone(), before(c).cloned()))
@@ -562,6 +685,12 @@ impl ProxyBindings {
         // are held, and only then comes what can start a copy, which can take minutes.
         let (mut held, mut stops, mut others) = (BTreeMap::new(), vec![], vec![]);
         let mut failed = vec![];
+        let limited = |id: i64| {
+            let stored = known.get(&id);
+            stored.is_some_and(|(d, _)| threshold_bytes(d).is_some())
+        };
+        let silent = self.silent(&status, limited, *ended);
+        let none = BTreeMap::new();
         let count = |db: &Db<'_>, id: i64, (d, mut s): (Definition, State)| {
             let reset = reset_due(&d, &s, today);
             if reset {
@@ -578,7 +707,12 @@ impl ProxyBindings {
                     t
                 })
                 .collect::<Vec<_>>();
-            let (next, crossed) = account(&s, &d, &readings, now);
+            let before = known.get(&id).map_or(&none, |(_, s)| &s.counters);
+            let (mut next, crossed) = account(&s, &d, &readings, before, now);
+            if threshold_bytes(&d).is_some() {
+                let quiet = silent.iter().filter(|(proxy, _)| *proxy == id);
+                next.no_counters.extend(quiet.map(|(_, slug)| slug.clone()))
+            }
             db.save_state(id, &next)?;
             Ok((d, next, crossed, reset))
         };
@@ -595,6 +729,7 @@ impl ProxyBindings {
             let all = ids.iter().map(|id| (*id, Err(e.clone())));
             all.collect()
         });
+        let mut quiet = BTreeSet::new();
         for (id, saved) in counted {
             let mine = status.iter().filter(|x| x.id == id).collect::<Vec<_>>();
             // Saved in the last pass too, so before this listing.
@@ -607,6 +742,7 @@ impl ProxyBindings {
                 Ok((_, next, _, reset)) if next.capped_at.is_empty() => {
                     self.unstopped.lock().unwrap().remove(&id);
                     self.untold.lock().unwrap().remove(&id);
+                    quiet.extend(next.no_counters.into_iter().map(|slug| (id, slug)));
                     others.push((id, mine, reset));
                     continue;
                 }
@@ -684,6 +820,9 @@ impl ProxyBindings {
             due.iter().any(|x| x.1 == slug && runs(x))
         };
         let stop = async |id: i64, slug: &str, live: bool| {
+            if cancel.is_cancelled() {
+                return Took::Done;
+            }
             // Its owner can have stopped or removed it meanwhile.
             let capped = held[&id].is_some();
             let took = if !self.is_open(id, slug) || self.lifted(id, capped) {
@@ -731,6 +870,9 @@ impl ProxyBindings {
             async move {
                 loop {
                     hold().await;
+                    if cancel.is_cancelled() {
+                        return None;
+                    }
                     let (h, guard) = self.try_hold(&slug, TURN)?;
                     if wanted(&slug) {
                         guard.give_back();
@@ -776,8 +918,65 @@ impl ProxyBindings {
                 }
             }
         }
+        // Those that Docker has no counters for. The reason is stored, so that a stop that
+        // fails is tried again and the copy stays down after the app was closed.
+        for (id, slug) in &quiet {
+            let live = status.iter().find(|c| c.id == *id && c.slug == *slug);
+            if live.is_none_or(stopped) {
+                continue;
+            }
+            let Some((h, _guard)) = take(None, slug.clone()).await else {
+                continue;
+            };
+            // Its owner can have started it meanwhile, or taken the limit away.
+            let holds = self.read(|db| Ok(db.load(*id)?.1.no_counters.contains(slug)));
+            if holds != Ok(true) {
+                continue;
+            }
+            // Docker can have counters again by now, and forgets them with the stop.
+            let last = self.last_count(p, self.copy(&h, *id)).await;
+            let crossed = self.write(|db| db.count(*id, &last, (self.now)()));
+            self.reached(*id, crossed == Ok(true));
+            let logins = self.logins();
+            let end = match self.stop(p, self.copy(&h, *id)).await {
+                Ok(_) => format!("Stopped {slug}: {NO_COUNTERS}."),
+                Err(e) => {
+                    let e = clipped(&self.clean(&logins, &e), 200);
+                    format!("{slug} could not be stopped ({e}). {NO_COUNTERS}.")
+                }
+            };
+            if silent.contains(&(*id, slug.clone())) {
+                self.app.emit_notice("proxy-cap", &end);
+            }
+            self.silences.lock().unwrap().remove(&(*id, slug.clone()));
+        }
+        // What a copy needs beside a start. Its marks are written by now, so nothing starts
+        // that is to be down.
+        let mut needs = status.iter().filter(|c| c.needs).collect::<Vec<_>>();
+        let known = |k: &(i64, String)| needs.iter().any(|c| (c.id, &c.slug) == (k.0, &k.1));
+        self.troubled.lock().unwrap().retain(|k, _| known(k));
+        needs.sort_by_key(|c| (!c.outside, self.tried(Try::Start, c.id, &c.slug)));
+        let records = self.read(|db| db.records(0)).unwrap_or_default();
+        for c in needs {
+            let holds = held.contains_key(&c.id);
+            let free = |r: &CopyRecord| {
+                let marked =
+                    r.owner || r.capped || r.tripped || quiet.contains(&(c.id, c.slug.clone()));
+                r.id == c.id && r.slug == c.slug && !marked
+            };
+            // The start below does all of it, if it comes. What is outside does not wait for it.
+            if !c.outside && !holds && self.comes_back(c) && records.iter().any(free) {
+                continue;
+            }
+            if let Some((h, _guard)) = take(Some(c.id), c.slug.clone()).await {
+                self.repair(p, c, holds, &h).await
+            }
+        }
         let mut starts = vec![];
         for (id, mine, reset) in others {
+            if cancel.is_cancelled() {
+                break;
+            }
             if reset {
                 hold().await
             }
@@ -791,6 +990,9 @@ impl ProxyBindings {
                 let _ = self.release(id, take).await;
             }
             for r in records.into_iter().filter(|r| !r.tripped && !r.owner) {
+                if quiet.contains(&(id, r.slug.clone())) {
+                    continue;
+                }
                 let live = mine.iter().find(|c| c.slug == r.slug);
                 // release already tried every capped record on a period reset.
                 if (r.capped && reset) || (!r.capped && !live.is_some_and(|x| self.comes_back(x))) {
@@ -801,12 +1003,24 @@ impl ProxyBindings {
             }
         }
         starts.sort_by_key(|(r, _)| self.tried(Try::Start, r.id, &r.slug));
+        let mut unknown = false;
         for (r, clearing) in starts {
+            if cancel.is_cancelled() {
+                break;
+            }
             let own = if clearing {
                 None
             } else {
+                if unknown {
+                    continue;
+                }
                 hold().await;
-                Some(self.own_ip(p).await)
+                let own = self.own_ip_or_told(p).await;
+                unknown = own.is_none();
+                if unknown {
+                    continue;
+                }
+                own
             };
             if let Some(held) = take(Some(r.id), r.slug.clone()).await {
                 let start = self.recover(p, &r, own.as_deref(), false, held);
@@ -816,6 +1030,7 @@ impl ProxyBindings {
         hold().await;
         due.lock().unwrap().clear();
         held.keys().for_each(|id| tell(*id));
+        *ended = Some((self.now)());
     }
 
     /// Whether the stops of a proxy no longer hold: it is gone, or its cap is lifted. Where
@@ -851,12 +1066,29 @@ impl ProxyBindings {
         }
     }
 
+    /// Remove what tests and deploys of an app that is gone left behind. Whether Docker could be
+    /// asked for the tests.
+    async fn sweep(&self, p: &dyn ProxyProvider, seen: &mut SeenTests) -> Result<bool, ProxyError> {
+        let tests = p.sweep_tests(seen).await;
+        if matches!(tests, Ok(false)) {
+            return tests;
+        }
+        let mut stay = Ok(());
+        for (slug, id) in p.leftovers().await? {
+            // One whose service is busy can still be in use.
+            if let Some((h, _guard)) = self.try_hold(&slug, TURN) {
+                stay = stay.and(p.clear(self.copy(&h, id)).await)
+            }
+        }
+        tests.and_then(|asked| stay.map(|()| asked))
+    }
+
     /// Clear away old test tunnels, for a minute at most. What went wrong is said once,
     /// and again only after a pass that listed the tunnels and had none left to watch.
     async fn sweep_tests(&self, seen: &mut SeenTests, reported: &mut String) {
         let Ok(p) = self.docker() else { return };
         let logins = self.logins();
-        let swept = tokio::time::timeout(Duration::from_secs(60), p.sweep_tests(seen)).await;
+        let swept = tokio::time::timeout(Duration::from_secs(60), self.sweep(p, seen)).await;
         let problem = match &swept {
             Ok(Ok(checked)) => {
                 if *checked && seen.is_empty() {
@@ -887,11 +1119,14 @@ impl ProxyBindings {
             tokio::select! {
                 biased;
                 _=cancel.cancelled()=>return,
-                _=timer.tick()=>{if cancel.run_until_cancelled(async {
-                    self.tick_once().await;
-                    self.sweep_tests(&mut seen, &mut reported).await;
-                }).await.is_none(){return}}
+                _=timer.tick()=>{}
             }
+            // An error is no end: the app can still be starting.
+            let Ok(_work) = self.work() else { continue };
+            self.tick(&cancel).await;
+            // Whatever it leaves is still there for the next one.
+            let sweep = self.sweep_tests(&mut seen, &mut reported);
+            let _ = cancel.run_until_cancelled(sweep).await;
         }
     }
 }

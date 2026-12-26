@@ -1146,7 +1146,15 @@ pub fn apply_settings(
 
     if let Some(raw) = values.get("fleetServerEnabled") {
         let joined = next.mode == "follower";
-        next.fleet_server_enabled = raw.trim().eq_ignore_ascii_case("true") && !joined;
+        let on = raw.trim().eq_ignore_ascii_case("true");
+        next.fleet_server_enabled = on && !joined;
+        // The user's own choice counts from now on. "On" waits while a join is not proven yet,
+        // and is what a rollback of that join gives.
+        if on && joined {
+            next.hub_on_if_taken_back();
+        } else {
+            next.set_hub_note(None);
+        }
     }
 
     if let Some(raw) = values.get("driftWarnings") {

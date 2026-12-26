@@ -1,7 +1,7 @@
 //! The stored proxies and their copies. All read/modify/write sequences run under
 //! SQLite's writer lock, including duplicate detection for bulk adds.
 use crate::{
-    bindings::{Logins, ProxyBindings, Values, uncapped},
+    bindings::{LastCount, Logins, ProxyBindings, Values, uncapped},
     import::{Paste, ProxyImportAdded, ProxyImportResult},
     ledger::*,
 };
@@ -140,6 +140,9 @@ impl Db<'_> {
         let (old, s) = self.load(id)?;
         let d = clean(values, Some(&old)).map_err(err)?;
         let (mut next, release) = cap_change(&old, &d, &s, today);
+        if threshold_bytes(&d).is_none() {
+            next.no_counters.clear()
+        }
         if !d.same_connection(&old) {
             forget_connection(&mut next);
         }
@@ -158,6 +161,19 @@ impl Db<'_> {
             return Err(err(MISSING));
         }
         Ok(())
+    }
+    /// Fold in what a tunnel had moved, and say whether that reached the limit.
+    pub fn count(&self, id: i64, last: &LastCount, now: i64) -> Result<bool> {
+        let (d, mut s) = self.load(id)?;
+        // No pass can have begun the new period yet, and the reset would drop this use.
+        let today = Date::from_unix(now);
+        if reset_due(&d, &s, today) {
+            s = reset_state(&s, today)
+        }
+        let reading = std::slice::from_ref(&last.reading);
+        let (next, crossed) = account(&s, &d, reading, &last.before, now);
+        self.save_state(id, &next)?;
+        Ok(crossed)
     }
     pub fn import(&self, paste: &Paste, today: Date, apply: bool) -> Result<ProxyImportResult> {
         let stored = self
@@ -254,6 +270,23 @@ impl Db<'_> {
     /// The copy is about to be removed, or is `gone`: nothing is an exit of its tunnel any
     /// more. A state that cannot be read shows none anyway, and does not keep the copy.
     pub fn forget(&self, h: &HeldSlug, id: i64, gone: bool) -> Result<()> {
+        self.edit_state(h, id, |s, slug| {
+            if gone {
+                s.tunnels.remove(slug).is_some()
+                    | s.stops_until.remove(slug).is_some()
+                    | s.no_counters.remove(slug)
+            } else {
+                s.forget_tunnel(slug)
+            }
+        })
+    }
+    /// Change a state if it can be read, and save it if `f` says so.
+    fn edit_state(
+        &self,
+        h: &HeldSlug,
+        id: i64,
+        f: impl FnOnce(&mut State, &str) -> bool,
+    ) -> Result<()> {
         h.verify(h.slug()).map_err(err)?;
         let sql = "SELECT state FROM proxies WHERE id=?";
         let state = self
@@ -264,12 +297,7 @@ impl Db<'_> {
         let Some(mut s) = state.and_then(|s| serde_json::from_str::<State>(&s).ok()) else {
             return Ok(());
         };
-        let known = if gone {
-            s.tunnels.remove(h.slug()).is_some() | s.stops_until.remove(h.slug()).is_some()
-        } else {
-            s.forget_tunnel(h.slug())
-        };
-        if known {
+        if f(&mut s, h.slug()) {
             self.save_state(id, &s)?
         }
         Ok(())
@@ -354,6 +382,14 @@ impl Db<'_> {
     }
     pub fn mark(&self, h: &HeldSlug, id: i64, change: Mark) -> Result<()> {
         h.verify(h.slug()).map_err(err)?;
+        if matches!(change, Mark::Owner | Mark::Trip | Mark::Clear) {
+            // Its new reason, or none. A state that cannot be read keeps nobody from stopping
+            // a copy, but what is started again must not be stopped for the old reason.
+            let gone = self.edit_state(h, id, |s, slug| s.no_counters.remove(slug));
+            if matches!(change, Mark::Clear) {
+                gone?
+            }
+        }
         // The owner and the watchdog win over the cap, whichever comes first.
         let sql = match change {
             Mark::Owner => "UPDATE proxied_copies SET stopped_by_owner=1,stopped_by_cap=0",
