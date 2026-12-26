@@ -143,7 +143,7 @@ fn the_setup_asks_before_it_replaces_an_earlier_version() {
     let ask = &ask.replace("!insertmacro AskIfMayReplace\n", once);
     // Always: a program that was never installed has data here too, and nothing tells the setup.
     assert!(ask.trim_start().starts_with("InitPluginsDir\n    File "));
-    let mut rest = ask;
+    let mut rest = ask.as_str();
     for step in [
         "File \"/oname=$PLUGINSDIR\\check.exe\" \"${ARG_BINARY}\"",
         "nsExec::Exec /TIMEOUT=60000 '\"$PLUGINSDIR\\check.exe\" --check --upgrade --answer",
