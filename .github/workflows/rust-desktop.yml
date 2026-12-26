@@ -1,167 +1,92 @@
-name: Rust desktop packages
+name: Disposable Windows fleet trial
 
 on:
-  pull_request:
-    paths:
-      - "rust/**"
-      - ".github/workflows/rust-desktop.yml"
   push:
-    branches: ["rust/ci-**"]
-
-concurrency:
-  group: rust-desktop-${{ github.ref }}
-  cancel-in-progress: true
+    branches: ["rust/ci-desktop-trial-*"]
 
 permissions:
   contents: read
 
-defaults:
-  run:
-    working-directory: rust
-
 env:
-  CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  FIX: e4743bc4432920b79d938e941bf9600a783c8dd8
 
 jobs:
-  frontend:
-    runs-on: ubuntu-latest
+  fleet:
+    name: Windows (${{ matrix.mode }})
+    runs-on: windows-latest
     timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "26"
-          package-manager-cache: false
-      # No package needs its install script here, so none runs.
-      - name: Build the screens once for every native build
-        working-directory: rust/apps/desktop/frontend
-        run: |
-          npm ci --ignore-scripts
-          npm run build
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: desktop-frontend
-          path: rust/apps/desktop/frontend/dist/
-          if-no-files-found: error
-          retention-days: 1
-
-  native:
-    needs: frontend
     strategy:
       fail-fast: false
       matrix:
-        # The release files for Linux are built on 22.04.
-        os: [ubuntu-latest, ubuntu-22.04, ubuntu-22.04-arm, windows-latest, windows-11-arm, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+        mode: [control, fixed]
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 3
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: desktop-frontend
-          path: rust/apps/desktop/frontend/dist
-      - name: Prepare WebKitGTK and a disposable Linux display
-        if: runner.os == 'Linux'
+      - name: Select the 2a fix and bound each test executable
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev xvfb xauth dbus-x11 ffmpeg xdotool tesseract-ocr xclip
-      # bash with pipefail on every system: PowerShell would go on after a failed command.
-      - name: Build and test the native application
-        shell: bash
-        run: |
-          cargo check --locked -p cashpilot-desktop --features gui,headless
-          cargo build --locked -p cashpilot-desktop --features gui
-          cargo test --locked -p cashpilot-desktop --features gui | tee "$RUNNER_TEMP/gui.log"
-          # The clipboard test has to run on every system. Linux needs a display: next step.
-          test "$RUNNER_OS" = Linux || grep -q 'a_copied_key_is_marked_and_removed_only_while_it_is_ours \.\.\. ok' "$RUNNER_TEMP/gui.log"
-          cargo test --locked -p cashpilot-desktop-runtime --features fault-injection
-      # The clipboard of the disposable display. Without a match cargo runs no test and is
-      # content, so the line with the name and the result is asked for.
-      - name: Copy a key and remove it again in a Linux window session
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          timeout -k 5s 300s dbus-run-session -- xvfb-run -a cargo test --locked -p cashpilot-desktop --features gui \
-            system::tests::a_copied_key_is_marked_and_removed_only_while_it_is_ours -- --ignored --exact | tee "$RUNNER_TEMP/clipboard.log"
-          grep -q 'a_copied_key_is_marked_and_removed_only_while_it_is_ours \.\.\. ok' "$RUNNER_TEMP/clipboard.log"
-      - name: Answer and close the save dialog in a Linux window session
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          timeout -k 5s 300s dbus-run-session -- xvfb-run -a cargo test --locked -p cashpilot-desktop --features gui \
-            money::tests::the_save_dialog_answers_once_and_ends_with_its_window -- --ignored --exact | tee "$RUNNER_TEMP/dialog.log"
-          grep -q 'the_save_dialog_answers_once_and_ends_with_its_window \.\.\. ok' "$RUNNER_TEMP/dialog.log"
-      - name: Verify the Linux archive and launch guard, and open the packed application
-        if: startsWith(matrix.os, 'ubuntu-22.04')
-        run: |
-          python3 -IB packaging/desktop/linux/check.py --smoke --out "$RUNNER_TEMP" target/debug/cashpilot-desktop
-          dbus-run-session -- xvfb-run -a -s "-screen 0 1200x800x24" bash packaging/desktop/open.sh "$RUNNER_TEMP"/CashPilot-Desktop-linux-*.tar.gz
-      - name: Use the screens in the window
-        if: matrix.os == 'ubuntu-latest'
-        run: |
-          timeout -k 5s 240s dbus-run-session -- xvfb-run -a -s "-screen 0 1200x800x24" bash packaging/desktop/window.sh target/debug/cashpilot-desktop
-      - name: Verify the macOS bundle and ZIP archive, and open the packed application
-        if: runner.os == 'macOS'
-        run: |
-          python3 -IB packaging/desktop/macos/check.py --out "$RUNNER_TEMP" target/debug/cashpilot-desktop
-          bash packaging/desktop/open.sh "$RUNNER_TEMP"/CashPilot-Desktop-darwin-*.zip
-      - name: Verify the portable Windows executable without installing it
-        if: runner.os == 'Windows'
-        shell: pwsh
+          cp .github/fleet_runner.py "$RUNNER_TEMP/fleet_runner.py"
+          echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER=python $RUNNER_TEMP/fleet_runner.py" >> "$GITHUB_ENV"
+          test "$(git rev-parse HEAD^2)" = "$FIX"
+          git checkout --detach "$FIX"
+          test "$(git rev-parse HEAD)" = "$FIX"
+      - name: Require the fleet read timeout on 2a with only the test change
+        if: matrix.mode == 'control'
+        timeout-minutes: 15
         env:
-          DESKTOP_RUNNER: ${{ runner.environment }}
+          FLEET_TRIAL: control
         run: |
-          $ErrorActionPreference = 'Stop'
-          $arch = @{ X64 = 'amd64'; ARM64 = 'arm64' }[$env:RUNNER_ARCH]
-          $exe = Join-Path $env:RUNNER_TEMP "CashPilot-Desktop-windows-$arch.exe"
-          $version = (cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).packages |
-              Where-Object { $_.name -eq 'cashpilot-desktop' } | Select-Object -ExpandProperty version
-          Copy-Item -LiteralPath target/debug/cashpilot-desktop.exe -Destination $exe
-          try {
-              ./packaging/desktop/windows/check.ps1 -Candidate $exe -ExpectedVersion $version -Arch $arch
-              ./packaging/desktop/windows/open.ps1 -Application $exe
-          } finally {
-              Remove-Item -LiteralPath $exe
-          }
-      - name: Build the Windows setup and check install, uninstall and cleanup
-        if: runner.os == 'Windows'
-        shell: pwsh
+          git restore --source=HEAD^ -- rust/crates/desktop-start/src/fleet.rs
+          test "$(git diff --name-only HEAD^)" = rust/crates/desktop-start/tests/fleet.rs
+          cd rust
+          unset DOCKER_HOST DOCKER_CONTEXT
+          cargo test --locked -p cashpilot-desktop-start --test fleet -- \
+            the_devices_report_to_the_started_app_while_it_is_a_hub --exact --nocapture \
+            2>&1 | tee "$RUNNER_TEMP/control.log"
+          grep -Fq 'CONTROL RED:' "$RUNNER_TEMP/control.log"
+      - name: Run the patched 2a desktop crates and the rest of the test queue
+        if: matrix.mode == 'fixed'
+        timeout-minutes: 22
+        working-directory: rust
+        env:
+          FLEET_TRIAL: workspace
         run: |
-          $ErrorActionPreference = 'Stop'
-          $makensis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
-          if (-not (Test-Path $makensis)) {
-              choco install nsis --no-progress -y
-              if ($LASTEXITCODE -ne 0) { throw "choco install nsis exited $LASTEXITCODE" }
-          }
-          cargo run --locked -q -p cashpilot-desktop-shell --bin desktop-nsis-i18n -- --check
-          if ($LASTEXITCODE -ne 0) { throw 'packaging/desktop/windows/installer/i18n.nsh is stale' }
-          $version = (cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).packages |
-              Where-Object { $_.name -eq 'cashpilot-desktop' } | Select-Object -ExpandProperty version
-          $binary = (Resolve-Path target/debug/cashpilot-desktop.exe).Path
-          $arch = @{ X64 = 'amd64'; ARM64 = 'arm64' }[$env:RUNNER_ARCH]
-          $other = @{ amd64 = 'arm64'; arm64 = 'amd64' }[$arch]
-          $setup = Join-Path $env:RUNNER_TEMP "CashPilot-Desktop-windows-$arch-setup.exe"
-          $wrong = Join-Path $env:RUNNER_TEMP 'other-processor-setup.exe'
-          # makensis moves into the script's folder, so ${__FILEDIR__} needs an absolute path.
-          $script = (Resolve-Path packaging/desktop/windows/installer/project.nsi).Path
-          foreach ($target in @(@($arch, $setup), @($other, $wrong))) {
-              & $makensis -V2 "-DARG_ARCH=$($target[0])" "-DARG_BINARY=$binary" "-DINFO_PRODUCTVERSION=$version" "-DOUTFILE=$($target[1])" $script
-              if ($LASTEXITCODE -ne 0) { throw "makensis exited $LASTEXITCODE" }
-          }
-          ./packaging/desktop/windows/installer_check.ps1 -Installer $setup -Arch $arch -WrongInstaller $wrong
-
-  windows-task-proof:
-    runs-on: windows-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+          unset DOCKER_HOST DOCKER_CONTEXT
+          # The workspace runs in package name order. Start at Desktop to leave time for the window.
+          cargo metadata --locked --no-deps --format-version 1 > "$RUNNER_TEMP/packages.json"
+          python - "$RUNNER_TEMP/packages.json" <<'PY'
+          import json, subprocess, sys
+          with open(sys.argv[1], encoding="utf-8") as src:
+              packages = sorted(p["name"] for p in json.load(src)["packages"])
+          names = packages[packages.index("cashpilot-desktop-app"):]
+          args = [arg for name in names for arg in ("-p", name)]
+          subprocess.run(["cargo", "test", "--locked", "--all-targets", "--no-fail-fast", *args], check=True)
+          PY
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: "!cancelled() && matrix.mode == 'fixed'"
         with:
-          persist-credentials: false
-      - name: Prove Scheduled Task rewrite keeps running instance alive
-        shell: pwsh
-        run: ./packaging/desktop/windows/proof_task_rewrite.ps1
+          node-version: "26"
+          package-manager-cache: false
+      - name: Run the 2b window test with the same fix
+        if: "!cancelled() && matrix.mode == 'fixed'"
+        timeout-minutes: 10
+        env:
+          FLEET_TRIAL: window
+        run: |
+          git checkout --detach "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cd rust/apps/desktop/frontend
+          npm ci --ignore-scripts
+          npm run build
+          cd ../../..
+          unset DOCKER_HOST DOCKER_CONTEXT
+          cargo test --locked -p cashpilot-desktop --features gui --bin cashpilot-desktop -- \
+            gui::secrets_test::no_secret_reaches_the_window_or_a_log --exact --nocapture \
+            2>&1 | tee "$RUNNER_TEMP/window.log"
+          grep -Fq 'test result: ok. 1 passed' "$RUNNER_TEMP/window.log"

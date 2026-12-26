@@ -330,7 +330,11 @@ impl Fleet {
         let (Ok(app), Some(hub)) = (self.app(), self.hub.get()) else {
             return;
         };
-        let port = port.try_clone().and_then(tokio::net::TcpListener::from_std);
+        let port = port.try_clone().and_then(|port| {
+            // On Windows the cloned listener can block a Tokio worker in accept.
+            port.set_nonblocking(true)?;
+            tokio::net::TcpListener::from_std(port)
+        });
         match port {
             Ok(port) => serve_hub(port, Arc::clone(hub), app.cancellation_token()).await,
             Err(e) => app.emit_error("fleet-api", &e.to_string()),
