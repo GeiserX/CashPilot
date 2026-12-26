@@ -1440,6 +1440,17 @@ async fn a_refusal_that_repeats_is_told_once() {
             *time.lock().unwrap() += WINDOW_EVERY;
         };
         refuse("no");
+        // One that could not be written was told to nobody.
+        let rename = |from: &str, to: &str| {
+            let sql = format!("ALTER TABLE {from} RENAME TO {to}");
+            app.with_store_mut(|store| store.connection().execute(&sql, []).unwrap())
+                .unwrap();
+        };
+        rename("runtime_events", "events_away");
+        restart_copy(&adapter, instance, proxy_id)
+            .await
+            .unwrap_err();
+        rename("events_away", "runtime_events");
         look(1, "the first").await;
         for _ in 1..RESTART_EVERY.as_secs() / WINDOW_EVERY.as_secs() {
             look(0, "the same").await;
