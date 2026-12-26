@@ -12,7 +12,7 @@ pub mod usage;
 pub use docker::{docker_proxied_units_reader, read_proxied_units};
 pub use sampler::{
     ExtraUnitsReader, StallHook, USAGE_SAMPLE_INTERVAL, UsageSampler, get_usage, get_usage_at,
-    sample_usage_once, sample_usage_once_with_clock,
+    keep_usage, read_containers, sample_usage_once, sample_usage_once_with_clock,
 };
 pub use store::{
     BASELINE_RETENTION_SECS, USAGE_RETENTION_SECS, UsageBaseline, UsageHour, purge_usage,

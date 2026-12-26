@@ -1,11 +1,11 @@
-//! The usage of the services: a reading of every container is kept, and a copy that has almost no
+//! The usage of the services: a reading of every container and program is kept, and a copy that has almost no
 //! traffic any more gets an alert (Go `usage_sampler.go` and `stall_alerts.go`).
 
 use crate::Desktop;
 use cashpilot_desktop_app::AppState;
 use cashpilot_desktop_earnings::stall::stall_hook;
 use cashpilot_desktop_usage::sampler::now_unix_f64;
-use cashpilot_desktop_usage::{docker_proxied_units_reader, sample_usage_once_with_clock};
+use cashpilot_desktop_usage::{docker_proxied_units_reader, keep_usage, read_containers};
 use std::sync::Arc;
 use tokio::time::{MissedTickBehavior, interval};
 
@@ -32,9 +32,10 @@ impl Desktop {
                 return;
             };
             (self.parts.each_round)(&self.app, "usage");
-            let (proxied, stalls) = (Some(&proxied), Some(&stalls));
-            let stop = cancel.clone();
-            sample_usage_once_with_clock(&self.app, proxied, stalls, stop, now_unix_f64).await;
+            let docker = read_containers(&self.app, Some(&proxied), &cancel).await;
+            if let Ok(all) = self.fleet.with_programs(&cancel, docker) {
+                keep_usage(&self.app, all, Some(&stalls), now_unix_f64).await;
+            }
         }
     }
 

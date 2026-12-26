@@ -144,8 +144,8 @@ pub struct Fleet {
     native: OnceLock<Weak<Native>>,
 }
 
-/// What runs in Docker, and the programs that run without it. When Docker does not answer it is
-/// an error: then the heartbeat has the rows, and those have both.
+/// What runs in Docker, and the programs that run without it ([`Native::beside`]). On an error the
+/// heartbeat has the rows, and those have both.
 fn with_programs(
     runtime: &Arc<dyn ContainerRuntime>,
     programs: Weak<Native>,
@@ -154,13 +154,22 @@ fn with_programs(
     LiveReading::from_async(move |cancel| {
         let (docker, programs) = (docker.clone(), programs.clone());
         Box::pin(async move {
-            let mut all = docker.read(cancel).await?;
-            if let Some(programs) = programs.upgrade() {
-                all.extend(programs.as_containers());
-            }
-            Ok(all)
+            let read = docker.read(cancel.clone()).await;
+            beside(&programs, &cancel, read)
         })
     })
+}
+
+/// A reading that a stop cut short says nothing about Docker.
+fn beside(
+    programs: &Weak<Native>,
+    cancel: &CancellationToken,
+    docker: Result<Vec<ContainerInfo>, String>,
+) -> Result<Vec<ContainerInfo>, String> {
+    match programs.upgrade() {
+        Some(programs) if !cancel.is_cancelled() => programs.beside(docker),
+        _ => docker,
+    }
 }
 
 impl Fleet {
@@ -224,6 +233,15 @@ impl Fleet {
 
     pub(crate) fn programs_of(&self, native: &Arc<Native>) {
         let _ = self.native.set(Arc::downgrade(native));
+    }
+
+    /// What Docker answered, and the programs beside it ([`Native::beside`]).
+    pub(crate) fn with_programs(
+        &self,
+        cancel: &CancellationToken,
+        docker: Result<Vec<ContainerInfo>, String>,
+    ) -> Result<Vec<ContainerInfo>, String> {
+        beside(self.native.get().unwrap_or(&Weak::new()), cancel, docker)
     }
 
     pub(crate) fn firewall(&self) -> Arc<dyn Firewall> {

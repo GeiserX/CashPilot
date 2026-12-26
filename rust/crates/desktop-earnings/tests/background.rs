@@ -583,7 +583,10 @@ async fn a_cancelled_cycle_reports_nothing_and_starts_no_step() {
     let count = Arc::clone(&swept);
     let post = DesktopPostCycle::new(
         &h.earnings,
-        Some(Arc::new(RuntimeContainers(Arc::clone(&runtime) as Arc<_>))),
+        Some(Arc::new(RuntimeContainers {
+            runtime: Arc::clone(&runtime) as Arc<_>,
+            and_programs: Box::new(|_, docker| docker),
+        })),
         Some(Arc::new(move |_: i64, _: i64, _: i64| {
             count.fetch_add(1, Ordering::SeqCst);
             Ok((0, 0))

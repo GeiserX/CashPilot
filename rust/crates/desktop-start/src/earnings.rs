@@ -48,7 +48,11 @@ pub fn put_together(
     };
     let earnings = EarningsApp::new(Arc::clone(app), deps);
     link.attach(&earnings);
-    let containers = RuntimeContainers(Arc::clone(&app.engines().runtime));
+    let beside = Arc::clone(fleet);
+    let containers = RuntimeContainers {
+        runtime: Arc::clone(&app.engines().runtime),
+        and_programs: Box::new(move |cancel, docker| beside.with_programs(cancel, docker)),
+    };
     let (sweeps, tell) = (Arc::clone(fleet), fleet.announcer());
     let sweep = Arc::new(move |offline, mobile, reap| sweeps.sweep(offline, mobile, reap));
     let containers = Some(Arc::new(containers) as _);

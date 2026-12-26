@@ -477,7 +477,7 @@ impl Downloader for NoDownloader {
     }
 }
 
-type StatFn = Arc<dyn Fn(i32) -> (f64, f64, bool) + Send + Sync>;
+type StatFn = Arc<dyn Fn(i32) -> Stats + Send + Sync>;
 type IdentityFn = Arc<dyn Fn(i32) -> Option<(String, i64)> + Send + Sync>;
 type SignalFn = Arc<dyn Fn(u32, bool) -> Result<(), String> + Send + Sync>;
 type ProbeFn = Arc<dyn Fn(i32) -> ProcessProbe + Send + Sync>;
@@ -741,26 +741,31 @@ pub fn os_identity(pid: i32) -> Option<(String, i64)> {
     }
 }
 
-/// The production sample (Go `gopsutilStats`, native.go:1015-1036): ok is liveness,
-/// and a CPU or memory reading that fails is 0, as in Go. This build reads resident
-/// memory from /proc on Linux only and no CPU percentage.
-pub fn os_stats(pid: i32) -> (f64, f64, bool) {
-    if !cashpilot_desktop_runtime::process_probe::is_pid_alive(pid) {
-        return (0.0, 0.0, false);
-    }
-    (0.0, linux_rss_mb(pid), true)
+/// One look at a process. What was not measured is `None`, never 0.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Stats {
+    pub alive: bool,
+    pub cpu_percent: Option<f64>,
+    pub memory_mb: Option<f64>,
 }
 
-fn linux_rss_mb(pid: i32) -> f64 {
-    let Ok(statm) = std::fs::read_to_string(format!("/proc/{pid}/statm")) else {
-        return 0.0;
-    };
-    let pages: f64 = statm
-        .split_whitespace()
-        .nth(1)
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0.0);
-    pages * 4096.0 / 1024.0 / 1024.0
+/// The production sample (Go `gopsutilStats`, native.go:1015-1036). Go gives 0 for a reading that
+/// fails; here it stays unknown. Only the memory is read, and only on Linux.
+pub fn os_stats(pid: i32) -> Stats {
+    if !cashpilot_desktop_runtime::process_probe::is_pid_alive(pid) {
+        return Stats::default();
+    }
+    Stats {
+        alive: true,
+        cpu_percent: None,
+        memory_mb: linux_rss_mb(pid),
+    }
+}
+
+fn linux_rss_mb(pid: i32) -> Option<f64> {
+    let statm = std::fs::read_to_string(format!("/proc/{pid}/statm")).ok()?;
+    let pages: f64 = statm.split_whitespace().nth(1)?.parse().ok()?;
+    Some(pages * 4096.0 / 1024.0 / 1024.0)
 }
 
 /// Go `sendSIGTERM` / `Process.Kill` by pid (and its process group on Unix).
@@ -842,7 +847,7 @@ impl NativeProvider {
     pub fn set_hostname(&mut self, h: &str) {
         self.hostname = h.into();
     }
-    pub fn set_stat_fn(&mut self, f: impl Fn(i32) -> (f64, f64, bool) + Send + Sync + 'static) {
+    pub fn set_stat_fn(&mut self, f: impl Fn(i32) -> Stats + Send + Sync + 'static) {
         self.stat_fn = Arc::new(f);
     }
     pub fn set_identity_fn(
@@ -1415,11 +1420,11 @@ impl NativeProvider {
                 ..Default::default()
             };
             if owner == EntryOwnership::Ours {
-                let (cpu, mem, ok) = (self.stat_fn)(e.pid);
-                info.cpu_percent = cpu;
-                info.memory_mb = mem;
-                info.cpu_known = ok;
-                info.memory_known = ok;
+                let stats = (self.stat_fn)(e.pid);
+                info.cpu_percent = stats.cpu_percent.unwrap_or_default();
+                info.memory_mb = stats.memory_mb.unwrap_or_default();
+                info.cpu_known = stats.cpu_percent.is_some();
+                info.memory_known = stats.memory_mb.is_some();
             }
             out.push(info);
         }
@@ -1965,7 +1970,7 @@ impl NativeProvider {
         if mp.inner.lock().unwrap().recorded.as_ref() != Some(e) {
             return Ok(false);
         }
-        if e.create_time == 0 && e.pid > 0 && (self.stat_fn)(e.pid).2 {
+        if e.create_time == 0 && e.pid > 0 && (self.stat_fn)(e.pid).alive {
             return Ok(false);
         }
         // It runs, or nobody can tell: a second one never starts. Whoever looks after the services
@@ -2116,7 +2121,7 @@ impl NativeProvider {
     /// Go `procAlive` (native.go:891-898).
     fn proc_alive(&self, mp: &Managed) -> bool {
         // Without its supervisor nobody waits for the child, so its pid can be given away.
-        !mp.done.is_cancelled() && mp.pid().is_some_and(|pid| (self.stat_fn)(pid as i32).2)
+        !mp.done.is_cancelled() && mp.pid().is_some_and(|pid| (self.stat_fn)(pid as i32).alive)
     }
 
     /// Whether the registry names the child that this process supervises, or one that it saw
@@ -4816,7 +4821,7 @@ mod tests {
         let failed = p
             .deploy(&held, &deploy_spec("https://x/2", &bad, "zip"), None)
             .await;
-        let alive = os_stats(pid).2;
+        let alive = os_stats(pid).alive;
         let demo = p.base_dir().join("demo");
         let installed = std::fs::read(demo.join("earner")).unwrap();
         let left = staging_left(&p);
@@ -4860,7 +4865,7 @@ mod tests {
         let demo = p.base_dir().join("demo");
         let installed = std::fs::read(demo.join("earner")).unwrap();
         let mark = std::fs::read_to_string(demo.join(".verified-sha256")).unwrap();
-        let alive = os_stats(pid).2;
+        let alive = os_stats(pid).alive;
         let left = staging_left(&p);
         p.stop(&held, "demo", 5).await.unwrap();
         assert!(matches!(
@@ -4895,7 +4900,7 @@ mod tests {
         let installed = std::fs::read(demo.join("earner")).unwrap();
         let mark = std::fs::read_to_string(demo.join(".verified-sha256")).unwrap();
         let now = recorded_pid(&p);
-        let alive = os_stats(now).2;
+        let alive = os_stats(now).alive;
         let left = staging_left(&p);
         let own = demo.join("lib/mine").exists();
         p.stop(&held, "demo", 5).await.unwrap();
@@ -5124,7 +5129,7 @@ mod tests {
             .await
             .map(|_| ());
         let restarted = p.restart(&held, "demo", 5).await;
-        let same = recorded_pid(&p) == pid && os_stats(pid).2;
+        let same = recorded_pid(&p) == pid && os_stats(pid).alive;
         let installed = std::fs::read(p.base_dir().join("demo/earner")).unwrap();
         p.stop(&held, "demo", 5).await.unwrap();
         let started = p.start(&held, "demo").await;
@@ -5185,6 +5190,23 @@ mod tests {
             "stopped"
         );
         assert!(p.procs.lock().unwrap().is_empty());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn what_was_not_measured_is_not_known() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = earner("v1", "");
+        let (p, _) = provider(dir.path(), &[("https://x/1", body.clone())]);
+        let held = hold(&p, "demo").await;
+        deploy_ready(&p, &held, &deploy_spec("https://x/1", &body, "none")).await;
+        let now = p.list().unwrap().remove(0);
+        p.stop(&held, "demo", 0).await.unwrap();
+        assert_eq!((now.status.as_str(), now.cpu_known), ("running", false));
+        assert_eq!(now.memory_known, now.memory_mb > 0.0);
+        let ended = p.list().unwrap().remove(0);
+        assert_eq!(ended.status, "stopped");
+        assert!(!ended.cpu_known && !ended.memory_known);
     }
 
     // The number of an ended service can go to a program of somebody else, which has a group of its
@@ -5301,7 +5323,7 @@ mod tests {
         let nobody = !p.is_supervised("demo");
         yes.store(true, Ordering::SeqCst);
         let after_a_yes = p.take_over_slug("demo").await;
-        let same = recorded_pid(&p) == first && os_stats(first).2;
+        let same = recorded_pid(&p) == first && os_stats(first).alive;
         let held = hold(&p, "demo").await;
         p.stop(&held, "demo", 5).await.unwrap();
         assert!(matches!(of_ours, Ok(true)), "{of_ours:?}");
@@ -5351,7 +5373,7 @@ mod tests {
                 "{refused:?}"
             );
         }
-        assert!(os_stats(first).2, "it was ended for nothing");
+        assert!(os_stats(first).alive, "it was ended for nothing");
         assert!(p.is_supervised("demo"));
         let mp = p.procs.lock().unwrap()["demo"].clone();
         drop(held);
@@ -5457,7 +5479,7 @@ mod tests {
                 let looked: Vec<i32> = looks.lock().unwrap().keys().copied().collect();
                 let left = looked
                     .into_iter()
-                    .filter(|pid| *pid != std::process::id() as i32 && os_stats(*pid).2);
+                    .filter(|pid| *pid != std::process::id() as i32 && os_stats(*pid).alive);
                 assert_eq!(left.count(), 0, "the child runs on");
                 continue;
             }
@@ -5562,7 +5584,7 @@ mod tests {
             }
         };
         let gone = tokio::time::timeout(Duration::from_secs(20), async {
-            while os_stats(pid).2 {
+            while os_stats(pid).alive {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         });
@@ -5610,7 +5632,7 @@ mod tests {
         let pids = pids.lock().unwrap().clone();
         assert_eq!(pids.len(), 2, "{pids:?}");
         assert_eq!(mp.pid(), None);
-        assert!(!os_stats(pids[1]).2, "the child runs on");
+        assert!(!os_stats(pids[1]).alive, "the child runs on");
     }
 
     // A broken link where a folder must go is refused while the old process runs.
@@ -5632,7 +5654,7 @@ mod tests {
         let failed = p
             .deploy(&held, &deploy_spec("https://x/2", &v2, "tgz"), None)
             .await;
-        let same = recorded_pid(&p) == pid && os_stats(pid).2;
+        let same = recorded_pid(&p) == pid && os_stats(pid).alive;
         p.stop(&held, "demo", 5).await.unwrap();
         assert!(same, "the old process was stopped for nothing");
         let err = failed.unwrap_err().to_string();
@@ -5685,12 +5707,12 @@ mod tests {
             raw,
         ] {
             let failed = p.deploy(&held, &spec, None).await.map(|_| ());
-            early.push((failed, recorded_pid(&p) == pid && os_stats(pid).2));
+            early.push((failed, recorded_pid(&p) == pid && os_stats(pid).alive));
         }
         let spec = deploy_spec("https://x/late", &stopping, "tgz");
         let last = p.deploy(&held, &spec, None).await.map(|_| ());
         let now = recorded_pid(&p);
-        let again = now != pid && os_stats(now).2;
+        let again = now != pid && os_stats(now).alive;
         let installed = std::fs::read(demo.join("earner")).unwrap();
         let _ = std::fs::remove_file(demo.join("late"));
         p.stop(&held, "demo", 5).await.unwrap();
@@ -5804,7 +5826,7 @@ mod tests {
         let pid = recorded_pid(&p);
         let noop = p.start(&held, "demo").await;
         let refused = p.restart(&held, "demo", 5).await;
-        let kept = recorded_pid(&p) == pid && os_stats(pid).2;
+        let kept = recorded_pid(&p) == pid && os_stats(pid).alive;
         p.stop(&held, "demo", 5).await.unwrap();
         let mut got = Vec::new();
         for (recorded, marked) in [
@@ -6000,7 +6022,7 @@ mod tests {
         // From now on a signal works, and the supervisor tries again by itself.
         hangs.store(false, Ordering::SeqCst);
         let held = hold(&p, "demo").await;
-        let alive = os_stats(pid as i32).2;
+        let alive = os_stats(pid as i32).alive;
         p.stop(&held, "demo", 1).await.unwrap();
         let (hung, locked) = failed.lock().unwrap().unwrap();
         assert!(hung, "the child was meant to hang");
@@ -6103,10 +6125,10 @@ mod tests {
         until("the panic", || mp.done.is_cancelled()).await;
         list.unlock().unwrap();
         let early = p.lock_for_change("demo", "demo", 0).await.map(drop);
-        let alive = os_stats(pid as i32).2;
+        let alive = os_stats(pid as i32).alive;
         hangs.store(false, Ordering::SeqCst);
         let late = p.lock_for_change("demo", "demo", 0).await;
-        let ended = !os_stats(pid as i32).2;
+        let ended = !os_stats(pid as i32).alive;
         let _ = os_signal(pid, true);
         assert!(alive, "the child was meant to hang");
         let early = early.unwrap_err().to_string();
@@ -6162,11 +6184,11 @@ mod tests {
         list.unlock().unwrap();
         drop((held, first));
         let pid = *child.lock().unwrap();
-        let alive = os_stats(pid).2;
+        let alive = os_stats(pid).alive;
         hangs.store(false, Ordering::SeqCst);
         runtime().block_on(async {
             let late = p.lock_for_change("demo", "demo", 0).await;
-            let ended = !os_stats(pid).2;
+            let ended = !os_stats(pid).alive;
             let _ = os_signal(pid as u32, true);
             assert!(alive, "the child was meant to hang");
             let held = late.expect("locked although nobody waits for the child");
@@ -6204,7 +6226,7 @@ mod tests {
         os_signal(pid, true).unwrap();
         until("the end", || mp.done.is_cancelled()).await;
         assert!(!told, "it was called ended");
-        assert!(mp.pid().is_none() && !os_stats(pid as i32).2);
+        assert!(mp.pid().is_none() && !os_stats(pid as i32).alive);
     }
 
     // Start and Restart run the earner under the limits it was deployed with.
@@ -6553,7 +6575,10 @@ mod tests {
         let fake_reused_pid = 999_999u32;
         Arc::get_mut(&mut p).unwrap().set_stat_fn(move |pid| {
             if pid == fake_reused_pid as i32 {
-                (0.0, 0.0, true)
+                Stats {
+                    alive: true,
+                    ..Stats::default()
+                }
             } else {
                 os_stats(pid)
             }

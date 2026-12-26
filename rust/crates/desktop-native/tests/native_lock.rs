@@ -9,7 +9,7 @@
 use cashpilot_desktop_app::BoxFuture;
 use cashpilot_desktop_native::firewall::{HostFirewall, NoWindowsFirewall};
 use cashpilot_desktop_native::native::{
-    Downloader, NativeBinary, NativeDeploySpec, NativeError, NativeProvider, NativeService,
+    Downloader, NativeBinary, NativeDeploySpec, NativeError, NativeProvider, NativeService, Stats,
     go_os_arch, os_stats,
 };
 use cashpilot_desktop_runtime::crypto::NativeRegistryEntry;
@@ -404,7 +404,7 @@ fn spec(version: &str) -> NativeDeploySpec {
 }
 
 fn is_alive(pid: i32) -> bool {
-    pid > 0 && os_stats(pid).2
+    pid > 0 && os_stats(pid).alive
 }
 
 /// Long enough for many restarts, had there been one to make.
@@ -930,7 +930,10 @@ fn a_start_does_not_trust_the_number_of_a_child_without_a_supervisor() {
         let other_has_it = Arc::clone(&given_away);
         let app = App::with(dir.path(), |native| {
             native.set_stat_fn(move |pid| match other_has_it.load(Ordering::SeqCst) {
-                true => (0.0, 0.0, true),
+                true => Stats {
+                    alive: true,
+                    ..Stats::default()
+                },
                 false => os_stats(pid),
             });
         });

@@ -34,6 +34,7 @@ use cashpilot_desktop_services::lifecycle::{
 use cashpilot_desktop_services::{DesktopCatalogProvider, ServiceRecord};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -41,6 +42,10 @@ const RUNNING: &str = "running";
 const STOPPED: &str = "stopped";
 /// The word of a refresh for a service whose row has nothing behind it any more.
 const MISSING: &str = "missing";
+/// Whether a service or a copy behind a proxy was put into Docker here.
+const DOCKER_HAS_SOME: &str = "SELECT EXISTS (SELECT 1 FROM deployments WHERE runtime <> 'native')
+    OR EXISTS (SELECT 1 FROM proxied_copies)";
+const PROGRAMS_KNOWN: &str = "SELECT EXISTS (SELECT 1 FROM deployments WHERE runtime = 'native')";
 /// After this time a person who waits for another change reads that.
 const SAY_WAITING: Duration = Duration::from_secs(1);
 
@@ -84,6 +89,8 @@ pub struct Native {
     downloader: Arc<dyn Downloader>,
     gate: Option<PathBuf>,
     provider: OnceLock<Arc<NativeProvider>>,
+    /// Whether Docker had something at its last answer.
+    docker_had_some: AtomicBool,
 }
 
 /// The service is held, and a shutdown waits for the step.
@@ -108,6 +115,7 @@ impl Native {
             downloader: parts.downloader,
             gate: parts.gate,
             provider: OnceLock::new(),
+            docker_had_some: AtomicBool::new(false),
         }
     }
 
@@ -401,24 +409,52 @@ impl Native {
         Ok(self.provider()?.logs(slug, lines))
     }
 
-    /// The programs as a list of containers would have them.
-    pub(crate) fn as_containers(&self) -> Vec<ContainerInfo> {
-        let list = self
+    /// Everything that runs on this computer: `docker` is what Docker answered, and the programs
+    /// come after it (Go `Manager.List`). One that is in both is there twice, as in Go.
+    ///
+    /// When one of the two cannot be listed, this has the other alone, but only while nothing is
+    /// known to be in the first. Else it is an error: a list without those would say that they
+    /// are gone.
+    pub(crate) fn beside(
+        &self,
+        docker: Result<Vec<ContainerInfo>, String>,
+    ) -> Result<Vec<ContainerInfo>, String> {
+        let programs = self
             .provider()
             .and_then(|p| p.list().map_err(|e| e.to_string()));
-        let on_docker = |slug: &str| !self.runs_here(slug).unwrap_or(false);
-        let list = list.unwrap_or_default().into_iter();
-        list.filter(|p| !on_docker(&p.slug))
-            .map(|p| ContainerInfo {
-                slug: p.slug,
-                container_id: p.container_id,
-                name: p.name,
-                image: p.image,
-                status: p.status,
-                instance: 1,
-                ..ContainerInfo::default()
-            })
-            .collect()
+        if let Ok(docker) = &docker {
+            self.docker_had_some
+                .store(!docker.is_empty(), Ordering::Relaxed);
+        }
+        // A copy can be in Docker without a row, so what Docker said last counts too.
+        let in_docker = || match self.docker_had_some.load(Ordering::Relaxed) {
+            true => Ok(true),
+            false => self.known_in(DOCKER_HAS_SOME),
+        };
+        let (mut all, programs) = match (docker, programs) {
+            (Ok(docker), Ok(programs)) => (docker, programs),
+            (Err(_), Ok(programs)) if !in_docker()? => (Vec::new(), programs),
+            (Ok(docker), Err(_)) if !self.known_in(PROGRAMS_KNOWN)? => (docker, Vec::new()),
+            (Err(e), _) | (_, Err(e)) => return Err(e),
+        };
+        all.extend(programs.into_iter().map(|p| ContainerInfo {
+            slug: p.slug,
+            container_id: p.container_id,
+            name: p.name,
+            image: p.image,
+            status: p.status,
+            instance: 1,
+            ..ContainerInfo::default()
+        }));
+        Ok(all)
+    }
+
+    fn known_in(&self, question: &str) -> Result<bool, String> {
+        let read = self.app.with_store(|store| {
+            let row = store.connection().query_row(question, [], |r| r.get(0));
+            row.map_err(|e| format!("read the services: {e}"))
+        });
+        read?
     }
 
     /// Write into the rows which programs run now. A service that somebody changes keeps its row

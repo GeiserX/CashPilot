@@ -5,7 +5,8 @@
 mod support;
 
 use cashpilot_desktop_app::i18n::say;
-use cashpilot_desktop_app::{BoxFuture, DesktopApp};
+use cashpilot_desktop_app::{BoxFuture, DesktopApp, JoinRequest};
+use cashpilot_desktop_fleet::{FakeUpstreamTransport, HeartbeatContainer, HeartbeatPayload};
 use cashpilot_desktop_native::firewall::fake::FakeFirewallHost;
 use cashpilot_desktop_native::firewall::{
     EXIT_CANCELLED, ElevatedError, FirewallHost, FirewallState, HostFirewall, NativeFirewall,
@@ -28,6 +29,7 @@ use support::docker::FakeDocker;
 use support::first_start::Computer;
 use support::*;
 use tokio::runtime::Handle;
+use tokio_util::sync::CancellationToken;
 
 const ENGINE: &str = "ENGINE-1";
 const SLUG: &str = "program";
@@ -103,6 +105,8 @@ struct Home {
     each_round: fn(&Arc<DesktopApp>, &'static str),
     /// The usage and Activity are read all the time.
     measures: bool,
+    /// The server that this computer reports to.
+    server: Arc<FakeUpstreamTransport>,
 }
 
 impl Home {
@@ -115,6 +119,7 @@ impl Home {
             round: Duration::from_secs(30),
             each_round: |_, _| {},
             measures: false,
+            server: Arc::default(),
         }
     }
 
@@ -148,6 +153,8 @@ impl Home {
             parts.usage_every = Duration::from_millis(50);
             parts.activity.next = |_| Duration::from_millis(50);
         }
+        parts.fleet.upstream = Arc::clone(&self.server) as _;
+        parts.fleet.sync = Duration::from_millis(50);
         parts.round = self.round;
         parts.each_round = self.each_round;
         parts
@@ -562,6 +569,133 @@ async fn what_is_not_measured_of_a_program_is_no_zero() {
     let mut state = app.get_app_state().await.unwrap();
     app.desktop.fill_stalls(&mut state).unwrap();
     assert_eq!(state.stalls, [json!(null); 0]);
+    app.close().await;
+}
+
+impl Home {
+    /// The first report from now on that has the service `slug` with this `status`.
+    async fn report(&self, app: &Started, slug: &str, status: &str) -> HeartbeatPayload {
+        let before = self.server.sent_payloads().len();
+        if before == 0 {
+            let answer = json!({"status": "ok", "worker_id": 1, "worker_key": "issued"});
+            let answer = serde_json::from_value(answer).unwrap();
+            self.server.set_default(Ok(answer));
+            let req = JoinRequest::new("http://192.168.1.10:8080", "word");
+            let joined = app.desktop.fleet.join_cashpilot(&req).await.unwrap();
+            assert!(joined.ok, "{joined:?}");
+        } else {
+            // A heartbeat follows each save.
+            let minutes = (10 + before % 40).to_string();
+            let save = BTreeMap::from([("collectIntervalMinutes".to_owned(), minutes)]);
+            app.save_settings(&save).await.unwrap();
+        }
+        let found = || {
+            let sent = self.server.sent_payloads().into_iter().skip(before);
+            let has = |c: &HeartbeatContainer| c.slug == slug && c.status == status;
+            sent.map(|(_, report)| report)
+                .find(|r| r.system_info.containers_listed.is_some() && r.containers.iter().any(has))
+        };
+        until(&format!("{slug} is {status}"), || found().is_some()).await;
+        found().unwrap()
+    }
+
+    /// What the health of `slug` was noted as, the last one first.
+    async fn health(&self, app: &Started, slug: &str) -> Vec<String> {
+        let all = CancellationToken::new();
+        app.desktop.earnings.collect_all(all).await;
+        let db = db(self.path());
+        let noted = "SELECT event FROM runtime_events
+                     WHERE slug = ?1 AND event LIKE 'health%' ORDER BY id DESC";
+        let mut noted = db.prepare(noted).unwrap();
+        let noted = noted.query_map([slug], |r| r.get(0)).unwrap();
+        noted.collect::<Result<_, _>>().unwrap()
+    }
+}
+
+/// On a computer without Docker the server, the health and the usage have the programs, with what
+/// they do now. What was not measured is not known, and never 0.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_program_is_reported_without_docker() {
+    let mut home = Home::new();
+    home.measures = true;
+    home.docker.set_down(true);
+    let app = home.open();
+    app.deploy(Choice::default()).await.unwrap();
+
+    let report = home.report(&app, SLUG, "running").await;
+    assert_eq!(report.system_info.containers_listed, Some(true));
+    let expected = HeartbeatContainer {
+        slug: SLUG.to_owned(),
+        name: CONTAINER.to_owned(),
+        status: "running".to_owned(),
+        container_id: home.pid(),
+        instance: 1,
+        ..HeartbeatContainer::default()
+    };
+    assert_eq!(report.containers, [expected]);
+    let sent = serde_json::to_value(&report.containers[0]).unwrap();
+    for figure in ["cpu_percent", "memory_mb", "net_rx_bytes", "net_tx_bytes"] {
+        assert_eq!(sent.get(figure), Some(&json!(null)), "{figure}");
+    }
+    assert_eq!(home.health(&app, SLUG).await[0], "health_up");
+    until("the usage", || {
+        let all = get_usage(&app, 1, "").unwrap().containers;
+        all.iter().any(|c| c.name == CONTAINER)
+    })
+    .await;
+
+    app.desktop.stop_service(SLUG).await.unwrap();
+    let report = home.report(&app, SLUG, "stopped").await;
+    assert_eq!(report.system_info.containers_listed, Some(true));
+    assert_eq!(home.health(&app, SLUG).await[0], "health_down");
+
+    // It ends, and it cannot start again.
+    app.desktop.start_service(SLUG).await.unwrap();
+    home.report(&app, SLUG, "running").await;
+    let program = home.path().join("native").join(SLUG).join("program");
+    std::fs::rename(&program, program.with_extension("away")).unwrap();
+    kill(&home.pid());
+    home.report(&app, SLUG, "stopped").await;
+    app.close().await;
+}
+
+/// While Docker does not answer, a list of the programs alone would say that the containers are
+/// gone. So the report has what the rows say, and the health and the usage wait.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_docker_that_is_down_takes_no_service_away() {
+    let mut home = Home::new();
+    home.measures = true;
+    home.docker
+        .add("cashpilot-earner", "earner", "running", json!({}));
+    let app = home.open();
+    app.in_order().await;
+    app.deploy(Choice::default()).await.unwrap();
+    app.desktop.refresh_deployments().await.unwrap();
+    let names = |report: &HeartbeatPayload| {
+        let mut all: Vec<_> = report.containers.iter().map(|c| c.slug.clone()).collect();
+        all.sort();
+        all
+    };
+    let report = home.report(&app, SLUG, "running").await;
+    assert_eq!(report.system_info.containers_listed, Some(true));
+    assert_eq!(names(&report), ["earner", SLUG]);
+    assert_eq!(home.health(&app, SLUG).await[0], "health_up");
+    let before = home.health(&app, "earner").await;
+    assert_eq!(before[0], "health_up");
+
+    home.docker.set_down(true);
+    let report = home.report(&app, SLUG, "running").await;
+    assert_eq!(names(&report), ["earner", SLUG]);
+    let after = home.health(&app, "earner").await;
+    assert!(!after.contains(&"health_down".to_owned()), "{after:?}");
+    let report = home.report(&app, SLUG, "running").await;
+    assert_eq!(report.system_info.containers_listed, Some(false));
+
+    // One that is in both is there twice.
+    home.docker.set_down(false);
+    home.docker.add(CONTAINER, SLUG, "exited", json!({}));
+    let report = home.report(&app, SLUG, "exited").await;
+    assert_eq!(names(&report), ["earner", SLUG, SLUG]);
     app.close().await;
 }
 
