@@ -73,7 +73,7 @@ await checkPages("stand-in DOM, the shipped window", { "stored as running": "run
   assert.deepEqual(page.notes, [null, null, null, YET]);
   assert.equal(page.top, "—");
   assert.equal(page.runtime, "Runtime unknown");
-  assert.equal(page.alerts, YET);
+  assert.equal(page.alerts, "No alerts right now.");
   assert.deepEqual(page.attention, [YET], "one row, about Docker, and none about a stored status");
   assert.ok(page.fence.endsWith(YET), page.fence);
   assert.equal(page.waiting, null, "the reminders are read");
