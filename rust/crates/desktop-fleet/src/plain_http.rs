@@ -197,6 +197,11 @@ pub(crate) mod testing {
         Clients::with_lookup(client, rule, lookup).unwrap()
     }
 
+    /// The same with another client for `https://`.
+    pub(crate) fn with_https(clients: Clients, https: reqwest::Client) -> Clients {
+        Clients { https, ..clients }
+    }
+
     /// Counts its connections, and answers each request with an error.
     pub(crate) fn count(listener: TcpListener) -> Arc<AtomicUsize> {
         let reached = Arc::new(AtomicUsize::new(0));

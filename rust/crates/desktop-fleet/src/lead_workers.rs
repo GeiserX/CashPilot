@@ -1815,7 +1815,7 @@ impl WorkerCommandTransport for HttpWorkerCommandTransport {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plain_http::testing::{PUBLIC, clients, count, stands_for};
+    use crate::plain_http::testing::{PUBLIC, clients, count, stands_for, with_https};
     use std::net::SocketAddr;
     use std::sync::atomic::Ordering;
     use tokio::net::TcpListener;
@@ -1922,8 +1922,12 @@ mod tests {
         let public = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr: SocketAddr = public.local_addr().unwrap();
         let reached = count(public);
-        let client = || worker_client().resolve("worker.example.com", addr);
-        let clients = clients(client, |_| Err(Refused::Public), &[&[PUBLIC]]);
+        // Only the client for https knows the way to the listener.
+        let https = worker_client().resolve("worker.example.com", addr);
+        let clients = with_https(
+            clients(worker_client, rule, &[&[PUBLIC]]),
+            https.build().unwrap(),
+        );
         let sender = HttpWorkerCommandTransport { clients };
         let base = format!("https://worker.example.com:{}", addr.port());
         for e in all_four(&sender, &base).await {
