@@ -395,7 +395,8 @@ mod tests {
     #[test]
     fn a_program_that_changes_after_its_answer_is_asked_again() {
         let mut w = world();
-        w.write("sub/program", "two");
+        // Another length than before: two writes can get the same time, and Windows has no number.
+        w.write("sub/program", "second");
         assert_eq!(w.looks(4), [false, false, true, true]);
         w.write("sub/program", "three, still copied");
         assert_eq!(w.looks(3), [false, false, true]);
