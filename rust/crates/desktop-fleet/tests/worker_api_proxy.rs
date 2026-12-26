@@ -1,4 +1,5 @@
-//! N-1: the worker API's "elsewhere" probe never goes through a proxy.
+//! N-1: the worker API's "elsewhere" probe never goes through a proxy, and no key does over
+//! plain http.
 //!
 //! This binary holds one test only, because it sets `HTTP_PROXY` and the other proxy
 //! variables for the whole process before any thread reads them. The proxy it names
@@ -7,10 +8,11 @@
 
 use cashpilot_desktop_app::{BoxFuture, FakeKeychain};
 use cashpilot_desktop_fleet::{
-    DeployTargetError, PairingStore, WorkerActionError, WorkerApiBackend, WorkerApiBindFn,
+    DeployTargetError, HeartbeatPayload, HttpUpstreamTransport, HttpWorkerCommandTransport,
+    PairingStore, UpstreamTransport, WorkerActionError, WorkerApiBackend, WorkerApiBindFn,
     WorkerApiContainer, WorkerApiListener, WorkerApiState, WorkerApiSyncContext,
-    WorkerCatalogEntry, WorkerDeployError, WorkerRemovalPlan, miner_addr_allowed,
-    worker_api_identity,
+    WorkerCatalogEntry, WorkerCommandTransport, WorkerDeployError, WorkerRemovalPlan,
+    miner_addr_allowed, worker_api_identity,
 };
 use cashpilot_desktop_runtime::config::PairingCredential;
 use std::collections::BTreeMap;
@@ -18,6 +20,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
+use tokio_util::sync::CancellationToken;
 
 /// The worker API backend the listener needs; only the key matters to the probe.
 struct KeyOnly(String);
@@ -218,6 +221,16 @@ fn n1_elsewhere_holds_with_http_proxy_set() {
             1,
             "the control did not use the proxy"
         );
+
+        // The two clients that send a key: nothing listens there, and the proxy sees nothing.
+        let url = format!("http://{ip}:{port}");
+        let stop = CancellationToken::new;
+        let server = HttpUpstreamTransport::new();
+        let beat = HeartbeatPayload::default();
+        server.send_heartbeat(&url, "k", &beat, stop()).await.unwrap_err();
+        let worker = HttpWorkerCommandTransport::new().unwrap();
+        worker.deploy_state(&url, "k", "earner", stop()).await.unwrap_err();
+        assert_eq!(hits.load(Ordering::SeqCst), 1, "a key went to the proxy");
 
         let dir = TempDir::new().unwrap();
         let kc = FakeKeychain::new(true);
