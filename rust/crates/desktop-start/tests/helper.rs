@@ -319,6 +319,30 @@ async fn what_the_helper_did_once_is_told_by_the_next_window() {
     }
 }
 
+/// The user closes the window before it shows what the helper kept. The next window shows it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_window_that_closes_at_once_leaves_the_kept_texts() {
+    let both = Both::new();
+    let kept = both.dir.join(UNREAD_FILE);
+    std::fs::create_dir_all(kept.parent().unwrap()).unwrap();
+    std::fs::write(&kept, r#"["undone by the helper"]"#).unwrap();
+    let closed = put_together(both.of_window.port);
+    closed.desktop.app.shutdown().unwrap();
+    closed.desktop.start_for_the_user(&both.dir).await;
+    let left = std::fs::read_to_string(&kept).expect("the text is gone, and nobody read it");
+    assert!(left.contains("undone by the helper"));
+
+    let app = start(&both.of_window, &both.dir, false);
+    app.desktop.start_for_the_user(&both.dir).await;
+    let bell = app.notifications().await.unwrap();
+    assert!(
+        bell.iter()
+            .any(|n| n.message.contains("undone by the helper"))
+    );
+    assert!(!kept.exists());
+    app.close().await;
+}
+
 /// A helper that starts beside a window opens nothing. A window that is killed hard keeps
 /// nothing, so the helper goes on.
 #[tokio::test]
