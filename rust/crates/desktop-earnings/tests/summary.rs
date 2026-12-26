@@ -788,6 +788,28 @@ async fn a_cash_out_of_an_ended_service_is_taken_off_once() {
     }
 }
 
+/// A currency that was renamed is the same one, so a cash-out in the new name needs no rate.
+#[test]
+fn a_cash_out_in_the_new_name_of_the_currency_is_taken_off() {
+    let dir = TempDir::new().unwrap();
+    let service = ServiceMeta {
+        status: "dead".into(),
+        cashout: Cashout {
+            currency: "NEW".into(),
+            currency_aliases: vec!["OLD".into()],
+            ..Default::default()
+        },
+        ..svc("honeygain", "Honeygain")
+    };
+    let h = started(dir.path(), vec![service], NOW_MS, &[], &[]);
+    let last = "2026-10-20T10:00:00Z";
+    seed(&h, &[("honeygain", "", 10.0, "OLD", "", last)]);
+    h.earnings
+        .record_payout_at("honeygain", 4.0, "NEW", "", "2026-10-21", NOW_MS)
+        .unwrap();
+    assert_eq!(old_balance_of(&h, "honeygain").unwrap().0, 6.0);
+}
+
 /// The oldest cash-out comes off first. The first takes the euros, so nothing is left for the
 /// second, and without a rate that one cannot be taken off the dollars.
 #[test]
