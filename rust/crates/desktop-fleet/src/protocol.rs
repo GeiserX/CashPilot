@@ -971,42 +971,44 @@ pub fn is_public_ipv4(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plain_http::testing::{clients, count, stands_for};
+    use crate::plain_http::testing::{all_public, clients, count, one_at_home};
     use std::sync::atomic::Ordering;
     use tokio::net::TcpListener;
 
-    async fn beat(answers: &[&[&str]], url: &str) -> TransportError {
-        let clients = clients(server_client, |ip| server_address(stands_for(ip)), answers);
+    fn to(answers: &[&[&str]]) -> Clients {
+        clients(server_client, |ip| server_address(one_at_home(ip)), answers)
+    }
+
+    async fn beat(clients: Clients, url: &str) -> TransportError {
         let sender = HttpUpstreamTransport { clients };
         let payload = HeartbeatPayload::default();
         let sent = sender.send_heartbeat(url, "k", &payload, CancellationToken::new());
         sent.await.err().unwrap()
     }
 
-    /// The listener is a public address in the first lookup and one at home in the second.
+    /// The same address is a public computer first and one at home after that.
     #[tokio::test]
     async fn no_heartbeat_leaves_for_a_public_address_on_plain_http() {
-        let Ok(public) = TcpListener::bind("[::1]:0").await else {
-            eprintln!("this host has no IPv6 loopback; skipped");
-            return;
-        };
-        let url = format!("http://nas:{}", public.local_addr().unwrap().port());
-        let reached = count(public);
-        let told = explain_error(&beat(&[&["::1"]], &url).await, "nas", "me");
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://nas:{}", listener.local_addr().unwrap().port());
+        let reached = count(listener);
+        let to_public = clients(
+            server_client,
+            |ip| server_address(all_public(ip)),
+            &[&["127.0.0.1"]],
+        );
+        let told = explain_error(&beat(to_public, &url).await, "nas", "me");
         assert_eq!(reached.load(Ordering::SeqCst), 0);
         assert_eq!(told, explain_address("plain http"));
 
-        let home = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://nas:{}", home.local_addr().unwrap().port());
-        let reached = count(home);
-        let said = beat(&[&["127.0.0.1"]], &url).await;
+        let said = beat(to(&[&["127.0.0.1"]]), &url).await;
         assert!(matches!(said, TransportError::Status { code: 500, .. }));
         assert_eq!(reached.load(Ordering::SeqCst), 1);
 
-        let metadata = beat(&[&["169.254.169.254"]], &url).await;
+        let metadata = beat(to(&[&["169.254.169.254"]]), &url).await;
         let told = explain_error(&metadata, "nas", "me");
         assert_eq!(told, explain_address("not allowed"));
-        let unknown = beat(&[&[]], &url).await;
+        let unknown = beat(to(&[&[]]), &url).await;
         assert!(matches!(unknown, TransportError::Dns(_)), "{unknown:?}");
     }
 }

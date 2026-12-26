@@ -160,13 +160,22 @@ pub(crate) mod testing {
 
     pub(crate) const PUBLIC: &str = "8.8.8.8";
 
-    /// `127.0.0.1` stands for a computer at home, and `::1` for a public one. Everything else is
-    /// what it is.
-    pub(crate) fn stands_for(ip: IpAddr) -> IpAddr {
+    /// In a test, `127.0.0.1` stands for a computer at home, and `127.0.0.2` and `::1` for a
+    /// public one. Everything else is what it is.
+    pub(crate) fn one_at_home(ip: IpAddr) -> IpAddr {
         match ip.to_string().as_str() {
             "127.0.0.1" => "192.168.1.80".parse().unwrap(),
-            "::1" => PUBLIC.parse().unwrap(),
+            "127.0.0.2" | "::1" => PUBLIC.parse().unwrap(),
             _ => ip,
+        }
+    }
+
+    /// Here `127.0.0.1` stands for a public computer, so every host can run the test.
+    pub(crate) fn all_public(ip: IpAddr) -> IpAddr {
+        if ip.is_loopback() {
+            PUBLIC.parse().unwrap()
+        } else {
+            ip
         }
     }
 
@@ -280,5 +289,22 @@ mod tests {
         }
         // No answer is an ordinary failure of the lookup.
         assert_eq!(kept(&[], worker_address), Err(None));
+    }
+
+    /// The client gets nothing else from the lookup, so it cannot connect to anything else.
+    #[tokio::test]
+    async fn the_client_is_given_only_the_addresses_at_home() {
+        let answer = ["2001:4860:4860::8888", "192.168.1.80", "8.8.8.8"];
+        let answer = answer.map(|ip| SocketAddr::new(ip.parse().unwrap(), 0));
+        let lookup: Arc<Lookup> = Arc::new(move |name| {
+            assert_eq!(name, "worker.lan");
+            Box::pin(async move { Ok(answer.to_vec()) })
+        });
+        for rule in [worker_address as Rule, server_address] {
+            let lookup = Arc::clone(&lookup);
+            let given = AtHome { rule, lookup }.resolve("worker.lan".parse().unwrap());
+            let given: Vec<SocketAddr> = given.await.unwrap().collect();
+            assert_eq!(given, [answer[1]]);
+        }
     }
 }

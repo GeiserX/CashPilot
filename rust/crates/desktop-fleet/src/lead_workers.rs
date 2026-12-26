@@ -387,7 +387,8 @@ pub fn valid_worker_base_url(raw: &str) -> Result<String, String> {
     }
     if let Ok(ip) = host.parse::<IpAddr>() {
         let canonical = ip.to_canonical();
-        if canonical.is_loopback() {
+        // The unspecified address leads to this computer too.
+        if canonical.is_loopback() || canonical.is_unspecified() {
             return Err(LOOPBACK.to_owned());
         }
         if is_metadata_ip(canonical) {
@@ -1815,13 +1816,13 @@ impl WorkerCommandTransport for HttpWorkerCommandTransport {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plain_http::testing::{PUBLIC, clients, count, stands_for, with_https};
+    use crate::plain_http::testing::{PUBLIC, all_public, clients, count, one_at_home, with_https};
     use std::net::SocketAddr;
     use std::sync::atomic::Ordering;
     use tokio::net::TcpListener;
 
     fn rule(ip: IpAddr) -> Result<(), Refused> {
-        worker_address(stands_for(ip))
+        worker_address(one_at_home(ip))
     }
 
     fn sender(answers: &[&[&str]]) -> HttpWorkerCommandTransport {
@@ -1845,56 +1846,61 @@ mod tests {
         said.into_iter().map(Option::unwrap).collect()
     }
 
-    /// The listener stands for a computer at home for one lookup and for a public one for the
-    /// other, so only the check can keep a request back.
+    /// The same address is a public computer first and one at home after that, so only the check
+    /// can keep a request back.
     #[tokio::test]
     async fn no_request_leaves_for_a_public_address_on_plain_http() {
         let plain = text(PLAIN_HTTP, &[]);
-        let Ok(public) = TcpListener::bind("[::1]:0").await else {
-            eprintln!("this host has no IPv6 loopback; skipped");
-            return;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let reached = count(listener);
+        let to_public = HttpWorkerCommandTransport {
+            clients: clients(
+                worker_client,
+                |ip| worker_address(all_public(ip)),
+                &[&["127.0.0.1"]],
+            ),
         };
-        let port = public.local_addr().unwrap().port();
-        let reached = count(public);
         for host in ["worker.lan", "nas", "worker.example.com"] {
             let base = format!("http://{host}:{port}");
-            let said = all_four(&sender(&[&["::1"]]), &base).await;
+            let said = all_four(&to_public, &base).await;
             assert_eq!(reached.load(Ordering::SeqCst), 0, "{host}");
             for e in said {
                 assert_eq!((e.message.as_str(), e.unknown), (plain.as_str(), false));
             }
         }
 
-        let home = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!("http://worker.lan:{}", home.local_addr().unwrap().port());
-        let reached = count(home);
+        let base = format!("http://worker.lan:{port}");
         for e in all_four(&sender(&[&["127.0.0.1"]]), &base).await {
             assert_ne!(e.message, plain);
         }
         assert_eq!(reached.load(Ordering::SeqCst), 4);
     }
 
-    /// A name with a public IPv6 address and a private IPv4 address works over the private one.
+    /// A name with a public and a private address works over the private one. The second address
+    /// of this computer is `127.0.0.2`, or `::1` where the system has no such one. A computer with
+    /// neither still shows that the private one is used.
     #[tokio::test]
     async fn a_mixed_answer_goes_to_the_private_address_only() {
-        let mut both = None;
-        for _ in 0..20 {
+        let mut found = None;
+        'search: for _ in 0..20 {
             let home = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let port = home.local_addr().unwrap().port();
-            if let Ok(public) = TcpListener::bind(("::1", port)).await {
-                both = Some((home, public, port));
-                break;
+            for second in ["127.0.0.2", "::1"] {
+                let ip: IpAddr = second.parse().unwrap();
+                if let Ok(public) = TcpListener::bind((ip, port)).await {
+                    found = Some((home, port, second, Some(public)));
+                    break 'search;
+                }
             }
+            found = Some((home, port, PUBLIC, None));
         }
-        let Some((home, public, port)) = both else {
-            eprintln!("this host has no IPv6 loopback; skipped");
-            return;
-        };
-        let (home, public) = (count(home), count(public));
-        let sender = sender(&[&["::1", "127.0.0.1"]]);
+        let (home, port, second, public) = found.unwrap();
+        let (home, public) = (count(home), public.map(count));
+        let sender = sender(&[&[second, "127.0.0.1"]]);
         all_four(&sender, &format!("http://worker.lan:{port}")).await;
-        let reached = [&home, &public].map(|n| n.load(Ordering::SeqCst));
-        assert_eq!(reached, [4, 0]);
+        assert_eq!(home.load(Ordering::SeqCst), 4);
+        assert_eq!(public.map_or(0, |n| n.load(Ordering::SeqCst)), 0);
     }
 
     /// Each new connection asks again and is checked again.
@@ -1906,7 +1912,7 @@ mod tests {
         let sender = sender(&[
             &["127.0.0.1"],
             &[PUBLIC],
-            &["127.0.0.2"],
+            &["127.0.0.3"],
             &["169.254.169.254"],
         ]);
         let said = all_four(&sender, &base).await;
