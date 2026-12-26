@@ -7,6 +7,11 @@
 # checks the fence from every side, and removes it. Every negative check has a
 # positive control on the same path, so a check that cannot fail never passes.
 #
+# The guest pulls the socket proxy its compose file names. Before a release
+# that tag does not exist yet: then the image is built here from the same
+# commit with the release Dockerfile, and handed to the guest on its
+# first-boot disk (prepare_proxy_image). The log says which of the two it was.
+#
 #   CPVM_E2E_VARIANT  real (default), no-s or no-host-drops. A broken variant
 #                     installs a copy of the script with one layer taken out
 #                     of its render, and must fail exactly one step: no-s
@@ -359,11 +364,102 @@ resolve_ref() {
   for c in "${CPVM_E2E_REF:-}" "$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || true)" \
     "$(git -C "$ROOT" log -1 --format=%H -- docker-compose.worker.yml 2>/dev/null || true)"; do
     [[ "$c" =~ ^[0-9a-f]{40}$ ]] || continue
-    got=$(curl -fsSL --retry 3 --max-time 30 "https://raw.githubusercontent.com/GeiserX/CashPilot/$c/docker-compose.worker.yml" 2>/dev/null | sha256sum | cut -d' ' -f1) || got=""
+    got=$(curl -fsSL --retry 3 --max-time 30 "https://raw.githubusercontent.com/GeiserX/CashPilot/$c/docker-compose.worker.yml" 2>/dev/null | tee "$WORK/docker-compose.worker.yml" | sha256sum | cut -d' ' -f1) || got=""
     if [ "$got" = "$want" ]; then echo "$c"; return 0; fi
     say "the compose file at $c is not the pinned one ($got); trying the next ref" >&2
   done
   return 1
+}
+
+# The answer of Docker Hub about REPO:TAG, in TAG_STATE: published, or missing
+# when it says that this tag does not exist. Any other answer is an error, so a
+# registry that is down or refuses us never reads as "not released yet".
+tag_state() {
+  local repo=$1 tag=$2 token code body="$WORK/manifest.json"
+  TAG_STATE=""
+  token=$(curl -fsSL --retry 3 --max-time 30 "https://auth.docker.io/token?service=registry.docker.io&scope=repository:$repo:pull" | jq -er .token) ||
+    harness_fail "Docker Hub gave no token to read $repo"
+  code=$(printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -q -K - -sSL --retry 3 --max-time 30 -o "$body" -w '%{http_code}' \
+    -H 'Accept: application/vnd.oci.image.index.v1+json' -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json' \
+    -H 'Accept: application/vnd.oci.image.manifest.v1+json' -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' \
+    "https://registry-1.docker.io/v2/$repo/manifests/$tag") || harness_fail "Docker Hub did not answer for $repo:$tag"
+  if [ "$code" = 200 ]; then
+    TAG_STATE=published
+  elif [ "$code" = 404 ] && jq -e 'any(.errors[]; .code == "MANIFEST_UNKNOWN")' "$body" >/dev/null 2>&1; then
+    TAG_STATE=missing
+  else
+    harness_fail "Docker Hub answered $code for $repo:$tag, neither the image nor \"no such tag\": $(head -c 300 "$body")"
+  fi
+}
+
+# Decides how the guest gets the socket proxy that the pinned compose file
+# names. Published: it pulls it, and nothing here changes. Missing: the image
+# is built as the release does, under that name, into $PROXY_TAR.
+PROXY_TAR="" PROXY_COMMIT=""
+prepare_proxy_image() {
+  local image c version src="$WORK/src" ctx="$WORK/proxy-image"
+  image=$(sed -n '/^  cashpilot-socket-proxy:$/,/^  [a-z]/s/^    image: //p' "$WORK/docker-compose.worker.yml")
+  [[ "$image" =~ ^[a-z0-9]+/[a-z0-9-]+:[A-Za-z0-9._-]+$ ]] || harness_fail "cannot read the socket proxy's image from the compose file: '$image'"
+  tag_state "${image%:*}" "${image##*:}"
+  if [ "$TAG_STATE" = published ]; then
+    say "PROXY IMAGE: $image is published; the guest pulls it from Docker Hub"
+    return 0
+  fi
+  for c in "${CPVM_E2E_REF:-}" "$(git -C "$ROOT" rev-parse HEAD)"; do
+    if [[ "$c" =~ ^[0-9a-f]{40}$ ]] && git -C "$ROOT" cat-file -e "$c^{commit}" 2>/dev/null; then PROXY_COMMIT=$c; break; fi
+  done
+  [ -n "$PROXY_COMMIT" ] || harness_fail "no commit to build $image from"
+  say "PROXY IMAGE: Docker Hub has no $image; building it from $PROXY_COMMIT and handing it to the guest"
+  rm -rf "$src" "$ctx"
+  mkdir -p "$src" "$ctx"
+  git -C "$ROOT" archive "$PROXY_COMMIT" | tar -x -C "$src" || harness_fail "could not read $PROXY_COMMIT"
+  version=$(sed -n '/^\[workspace\.package\]$/,/^\[/s/^version = "\(.*\)"$/\1/p' "$src/rust/Cargo.toml")
+  [ -n "$version" ] || harness_fail "no workspace version in rust/Cargo.toml"
+  # As build-socket-proxy in .github/workflows/build.yml: the two programs, and
+  # the policy that the worker renders.
+  cargo build --manifest-path "$src/rust/Cargo.toml" --locked --release -p cashpilot-worker -p cashpilot-socket-proxy ||
+    harness_fail "could not build the socket proxy"
+  install -m 0644 "$src/rust/packaging/docker/Dockerfile.socket-proxy" "$ctx/Dockerfile"
+  install -m 0755 "$src/rust/target/release/cashpilot-socket-proxy" "$ctx/"
+  "$src/rust/target/release/cashpilot-worker" policy render --out "$ctx" || harness_fail "could not render the policy"
+  sudo docker build --provenance=false --network=none --load --build-arg "CASHPILOT_VERSION=$version" \
+    --label "org.opencontainers.image.revision=$PROXY_COMMIT" -t "$image" "$ctx" || harness_fail "could not build $image"
+  sudo docker save -o "$WORK/proxy-image.tar" "$image" || harness_fail "could not save $image"
+  sudo docker rmi "$image" >/dev/null
+  sudo chmod 644 "$WORK/proxy-image.tar"
+  rm -rf "$src"
+  PROXY_TAR="$WORK/proxy-image.tar"
+  say "built $image as version $version, $(du -k "$PROXY_TAR" | cut -f1) KiB"
+}
+
+# A copy of the script SRC that gives the guest $PROXY_TAR: on the first-boot
+# disk, loaded once Docker runs there, and never pulled. Nothing else changes,
+# and the diff must say so.
+with_proxy_image() {
+  local src=$1 out="$WORK/given/cashpilot-vm" kib changes
+  mkdir -p "$WORK/given"
+  kib=$((2048 + $(du -k "$PROXY_TAR" | cut -f1) * 11 / 10))
+  awk -v kib="$kib" -v tar="$PROXY_TAR" '
+    $0 == "  mkfs.vfat -n CIDATA -C \"$RUN_DIR.seed/seed.img\" 2048 >/dev/null" { sub(/ 2048 /, " " kib " ") }
+    $0 == "  mcopy -i \"$RUN_DIR.seed/seed.img\" \"$d/user-data\" \"$d/meta-data\" \"$d/network-config\" ::" { sub(/::$/, "\"" tar "\" ::") }
+    { print }
+    $0 == "      systemctl restart docker" {
+      print "      mount -o ro LABEL=CIDATA /mnt"
+      print "      docker load -q -i /mnt/" substr(tar, match(tar, /[^\/]*$/))
+      print "      umount /mnt"
+    }
+    # The first override is the Desktop one.
+    $0 == "    override=\"      services:" && !seen++ {
+      print "        cashpilot-socket-proxy:"
+      print "          pull_policy: never"
+    }' "$src" >"$out"
+  changes=$(diff "$src" "$out" || true)
+  if [ "$(grep -c '^<' <<<"$changes")" != 2 ] || [ "$(grep -c '^>' <<<"$changes")" != 7 ]; then
+    harness_fail "the image handover changed other lines than its own: $changes"
+  fi
+  say "the script under test hands the guest the image:"
+  say "$changes"
+  GIVEN_SCRIPT=$out
 }
 
 # The script under test: the real one, or a copy with one layer taken out of
@@ -405,6 +501,11 @@ step_1() {
   ref=$(resolve_ref) || harness_fail "no commit serves the pinned docker-compose.worker.yml"
   say "ref: $ref"
   src=$(script_under_test)
+  prepare_proxy_image
+  if [ -n "$PROXY_TAR" ]; then
+    with_proxy_image "$src"
+    src=$GIVEN_SCRIPT
+  fi
   say "script under test: $src ($VARIANT)"
   # How the host was before, for step 11's kept list.
   {
@@ -420,6 +521,11 @@ step_1() {
   [ "$(stat -c '%a %u' "$DDIR/worker.key")" = "400 $uid" ] || check_fail "worker.key is $(stat -c '%a %u' "$DDIR/worker.key"), not 400 owned by $uid"
   [ "$(stat -c '%a %u' "$WRAPPER")" = "755 0" ] || check_fail "the wrapper is $(stat -c '%a %u' "$WRAPPER")"
   [ "$(stat -c '%a' "$STATUS")" = 644 ] || check_fail "status.json is not 0644"
+  local proxy
+  proxy=$(guest_sh "sudo docker inspect -f '{{.State.Status}} {{.Config.Image}} revision={{index .Config.Labels \"org.opencontainers.image.revision\"}} {{.Image}}' cashpilot-socket-proxy") ||
+    harness_fail "could not read the guest's socket proxy"
+  [ -z "$PROXY_COMMIT" ] || [[ "$proxy" == *" revision=$PROXY_COMMIT "* ]] || harness_fail "the guest does not run the image built here: $proxy"
+  ok "the guest's socket proxy: $proxy"
   ok "installed: net $NET_BASE, worker http://$VN_IP:$PORT, install.json ready, key 0400 for uid $uid"
   # The render under test is what the namespace and the host hold.
   local dnat fwd
