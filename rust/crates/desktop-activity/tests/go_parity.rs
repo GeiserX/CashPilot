@@ -375,6 +375,29 @@ fn ipgeo_build_lookup_and_refuses_bad_tables() {
     assert!(!bad_dir.path().join(IPGEO_FILE_NAME).exists());
 }
 
+/// Windows does not replace a table that something reads. Then the build says so, and the table
+/// from before stays. The next build replaces it.
+#[test]
+fn ipgeo_build_during_a_read_never_loses_the_table() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = IpGeo::new(dir.path(), "http://unused");
+    let old = g.build(ipgeo_table(1200).as_bytes()).unwrap();
+    let reader = rusqlite::Connection::open(g.path()).unwrap();
+    let count = "SELECT COUNT(*) FROM ranges";
+    let read: i64 = reader.query_row(count, [], |r| r.get(0)).unwrap();
+    assert_eq!(read, old as i64);
+
+    let built = g.build(ipgeo_table(1300).as_bytes());
+    assert_eq!(built.is_err(), cfg!(windows), "{built:?}");
+    let now = built.unwrap_or(old);
+    assert_eq!(g.status().rows, Some(now as i64));
+    assert!(!dir.path().join(format!("{IPGEO_FILE_NAME}.tmp")).exists());
+
+    drop(reader);
+    let new = g.build(ipgeo_table(1300).as_bytes()).unwrap();
+    assert_eq!(g.status().rows, Some(new as i64));
+}
+
 #[tokio::test]
 async fn activity_bindings_and_sampler_and_refresh_end_to_end() {
     // Serve a gzipped ipgeo table on a local mock HTTP server (reads full request before replying).
