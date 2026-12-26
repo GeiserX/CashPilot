@@ -49,10 +49,18 @@ Any linker-generated ad hoc signature on the input is preserved.
 
 ## Before shipping
 
-A separate release job must stamp the release version in the binary and
-plist, and sign the complete app
-with Developer ID Application, hardened runtime and a secure timestamp.
-Require strict signature verification and accepted Apple notarization.
-Staple and validate the ticket, check Gatekeeper acceptance, then create
-the final ZIP from the stapled app. Release checksums and provenance must
-cover that final archive. Keep publication blocked if any step fails.
+[sign.sh](sign.sh) signs the checked ZIP with Developer ID Application, the
+hardened runtime and a secure timestamp, has Apple notarize it, staples the
+ticket and packs the final ZIP. Then it checks that ZIP: version, processor,
+signature, ticket and Gatekeeper. A ZIP that fails is not kept. The bundle ID
+and the team must be those of an earlier Desktop version, because its keychain
+items trust only that pair.
+
+Signing runs only in CI. Any Mac can check a finished ZIP:
+
+```sh
+packaging/desktop/macos/sign.sh verify CashPilot-Desktop-darwin-arm64.zip X.Y.Z
+```
+
+Release checksums and provenance must cover that final archive. Keep
+publication blocked if any step fails.
