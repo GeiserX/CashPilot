@@ -12,9 +12,9 @@ use cashpilot_desktop_runtime::process_probe::{PidLiveness, current_start_time_m
 use cashpilot_desktop_runtime::service_lock::{LockError, ServiceLock, ServiceLocks};
 use cashpilot_desktop_runtime::turn::{HELPER_LOCK_FILE, HelperLock, WorkTurn, window_is_there};
 use cashpilot_desktop_runtime::uninstall::{
-    EXIT_IN_USE, FirewallRemoval, LiveUninstallHooks, NativeRemovalSummary, ProcessProbe,
-    UninstallHooks, UninstallOptions, UninstallReport, remove_native_earners_with_hooks,
-    run_uninstall,
+    EXIT_IN_USE, EXIT_REPLACED, FirewallRemoval, LiveUninstallHooks, NativeRemovalSummary,
+    ProcessProbe, UninstallHooks, UninstallOptions, UninstallReport,
+    remove_native_earners_with_hooks, run_uninstall,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -869,6 +869,36 @@ struct Hooks {
     folder: Option<PathBuf>,
     /// Look at the real processes.
     live: bool,
+    /// Somebody opens CashPilot for the first time, so its folder appears. When, and where.
+    begins: Mutex<Option<(Begins, PathBuf)>>,
+    /// Who did.
+    begun: Mutex<Option<Peer>>,
+}
+
+/// The moment in a cleanup that found no data folder when it began.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Begins {
+    /// Before the cleanup locks what is there.
+    BeforeTheLock,
+    /// After it found nothing to lock, and also nothing to stop. The number of times that the
+    /// cleanup still asks for the home folder until then.
+    AfterTheLock(u8),
+}
+
+impl Hooks {
+    fn begin_at(&self, now: impl Fn(Begins) -> Option<Begins>) {
+        let mut begins = self.begins.lock().unwrap();
+        let Some((when, parent)) = begins.take() else {
+            return;
+        };
+        if let Some(later) = now(when) {
+            *begins = Some((later, parent));
+            return;
+        }
+        let mut window = Peer::start(&data_folder(&parent));
+        assert_eq!(window.ask("open"), "ok");
+        *self.begun.lock().unwrap() = Some(window);
+    }
 }
 
 impl UninstallHooks for Hooks {
@@ -909,6 +939,7 @@ impl UninstallHooks for Hooks {
         self.wait
     }
     fn installation_lock_wait(&self) -> Duration {
+        self.begin_at(|when| (when != Begins::BeforeTheLock).then_some(when));
         self.wait
     }
     fn remove_dir_all(&self, dir: &Path) -> Result<(), String> {
@@ -923,6 +954,11 @@ impl UninstallHooks for Hooks {
         fs::remove_dir_all(dir).map_err(|e| e.to_string())
     }
     fn user_home(&self) -> Option<PathBuf> {
+        self.begin_at(|when| match when {
+            Begins::AfterTheLock(0) => None,
+            Begins::AfterTheLock(n) => Some(Begins::AfterTheLock(n - 1)),
+            Begins::BeforeTheLock => Some(when),
+        });
         None
     }
 }
@@ -1524,6 +1560,47 @@ fn the_free_lock_of_the_helper_is_kept_until_the_data_are_gone() {
     assert_eq!(works.ask("close"), "ok");
     let (code, report) = cleanup.recv_timeout(LONG).unwrap();
     assert_eq!(code, 0, "{report}");
+    assert!(!app.exists());
+}
+
+/// There was no data folder, and then somebody opens CashPilot while the cleanup runs. What that
+/// one begins with stays.
+#[test]
+fn the_data_of_a_cashpilot_that_opens_during_the_cleanup_stay() {
+    for (begins, exit_code, said) in [
+        (Begins::BeforeTheLock, EXIT_IN_USE, "Close it"),
+        (Begins::AfterTheLock(2), EXIT_REPLACED, "deleted no data"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let parent = dir.path().canonicalize().unwrap();
+        let app = parent.join("CashPilot");
+        let hooks = Hooks {
+            begins: Mutex::new(Some((begins, parent))),
+            ..Hooks::default()
+        };
+        let helper = Registered::new(false);
+        let report = delete_data_and(&app, &hooks, &helper);
+        assert!(hooks.begun.lock().unwrap().is_some(), "{begins:?}");
+        assert_eq!(report.exit_code, exit_code, "{begins:?}: {report:?}");
+        assert!(report.failures[0].contains(said), "{begins:?}: {report:?}");
+        assert_eq!(fs::read(app.join("config.json")).unwrap(), b"{}");
+        let readings = fs::read(app.join("data").join("cashpilot-desktop.db"));
+        assert_eq!(readings.unwrap(), b"readings", "{begins:?}");
+        assert!(!app.join(".cashpilot-erasing").exists(), "{begins:?}");
+        if begins == Begins::BeforeTheLock {
+            assert_eq!(*helper.calls.borrow(), [""; 0], "something was stopped");
+        }
+    }
+}
+
+#[test]
+fn a_cleanup_without_a_data_folder_ends_well() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().canonicalize().unwrap().join("CashPilot");
+    let report = delete_data(&app, &Hooks::default());
+    assert_eq!(report.exit_code, 0, "{report:?}");
+    let said = |line: &String| line.starts_with("Data folder does not exist");
+    assert!(report.lines.iter().any(said), "{report:?}");
     assert!(!app.exists());
 }
 
