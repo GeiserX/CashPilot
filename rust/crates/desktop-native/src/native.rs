@@ -5444,10 +5444,9 @@ mod tests {
         assert_eq!(dl.1.lock().unwrap().len(), 2);
     }
 
-    /// A service folder with v1 installed and v2 staged: `a`, `earner` and `new/z`.
-    #[cfg(unix)]
     /// The user ends an update while the old program ends for it, and then the new files cannot take
     /// their place. The old ones are back, and nothing starts any more.
+    #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_failed_publish_of_an_ended_update_starts_nothing() {
         let dir = tempfile::tempdir().unwrap();
@@ -5482,6 +5481,7 @@ mod tests {
     }
 
     /// Without a gate too, a deploy that the user ends before the start of its program starts none.
+    #[cfg(unix)]
     #[tokio::test]
     async fn an_ended_deploy_without_a_gate_starts_nothing() {
         let dir = tempfile::tempdir().unwrap();
@@ -5502,6 +5502,8 @@ mod tests {
         assert!(entry.is_none(), "it started a program after its end");
     }
 
+    /// A service folder with v1 installed and v2 staged: `a`, `earner` and `new/z`.
+    #[cfg(unix)]
     fn staged(slug_dir: &Path) -> StagedUpdate {
         std::fs::create_dir_all(slug_dir).unwrap();
         for (name, body) in [("a", "a1"), ("earner", "v1"), (".verified-sha256", "one")] {
