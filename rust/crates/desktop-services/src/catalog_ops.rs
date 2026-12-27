@@ -930,6 +930,25 @@ mod tests {
         assert!(!docker.iter().any(|arg| arg.contains("log-level")));
     }
 
+    /// The form asks for the ports that the user forwards. Without the option the node takes any.
+    #[test]
+    fn the_node_without_docker_uses_the_ports_of_the_form() {
+        let catalog = DesktopCatalogProvider::new(crate::catalog_view::shipped().catalog());
+        let raw = catalog.get("mysterium").unwrap().raw;
+        let default = |place: &str| {
+            let env = raw[place]["env"].as_array().unwrap();
+            let ports = env.iter().find(|e| e["key"] == "UDP_PORTS");
+            ports.map(|e| e["default"].clone())
+        };
+        assert!(default("docker").is_some());
+        assert_eq!(default("native"), default("docker"));
+        for place in ["native", "docker"] {
+            let command = raw[place]["command"].as_str().unwrap();
+            let (options, _) = command.split_once(" service ").unwrap();
+            assert!(options.contains(" --udp.ports=${UDP_PORTS}"), "{command}");
+        }
+    }
+
     #[test]
     fn validate_custom_preserves_secret_on_blank_edit_and_blocks_nvidia_env() {
         let prev = CustomDefinition {

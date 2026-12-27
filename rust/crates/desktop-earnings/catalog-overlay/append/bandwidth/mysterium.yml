@@ -77,5 +77,9 @@ native:
       bin: "myst.exe"
       args: "--userspace"
       firewall_block: ["100.64.0.0/10", "169.254.0.0/16"]
-  command: "--ui.address=127.0.0.1 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --log-level=info service --agreed-terms-and-conditions"
-  env: []
+  command: "--ui.address=127.0.0.1 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --log-level=info --udp.ports=${UDP_PORTS} service --agreed-terms-and-conditions"
+  env:
+    # The range of the form (docker.env), with the same default. Without it the node takes any
+    # port from 10000 to 60000, so a range that the user forwards is never used.
+    - key: UDP_PORTS
+      default: "23000:23029"

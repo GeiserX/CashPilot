@@ -500,7 +500,9 @@ async fn a_program_gets_only_what_the_catalog_declares() {
             "{what}"
         );
     };
-    let login = [("API_KEY", key()), ("NODE_LABEL", label.clone())];
+    // An empty field of the form is the default of the program.
+    let empty = ("NODE_NAME", " ".to_owned());
+    let login = [("API_KEY", key()), ("NODE_LABEL", label.clone()), empty];
     let login = login.map(|(k, v)| (k.to_owned(), v)).into();
     let deploy = || d.deploys.deploy(SLUG, &login, Choice::default());
     deploy().await.unwrap();

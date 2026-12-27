@@ -95,6 +95,10 @@ shortens the log while its window or its background helper runs. While neither r
 grow by about 110 MB a day. Deploy Mysterium again in 4.0.0 to start the node with a small log. It
 keeps its identity.
 
+Such a node also takes any UDP port from 10000 to 60000: the earlier versions never gave it the
+range from the form. After you deploy Mysterium again in 4.0.0, the node uses that range,
+`23000:23029` if you did not change it. If you forward ports on your router, forward that range.
+
 Do not open the earlier version while 4.0.0 runs. It does not know about the node of 4.0.0, and can
 start a second one with the same identity.
 

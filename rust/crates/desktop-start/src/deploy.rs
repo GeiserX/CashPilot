@@ -233,9 +233,12 @@ impl Deploys {
         saves: u64,
         asked: &Asked,
     ) -> Result<Deployed, String> {
+        // An empty field is the default of the program, as with the ports of a container.
+        let mut env = creds.clone();
+        env.retain(|_, value| !value.trim().is_empty());
         let wanted = Wanted {
             service,
-            env: creds.clone(),
+            env,
             approval,
             asked,
         };
