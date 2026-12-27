@@ -8,6 +8,7 @@ InstallModes:
 - interactive
 - silent
 UpgradeBehavior: install
+# These are the codes of the setup. The uninstall command in the Windows entry always ends with 0.
 # The setup keeps an earlier version that does something this one cannot do yet.
 ExpectedReturnCodes:
 - InstallerReturnCode: 66

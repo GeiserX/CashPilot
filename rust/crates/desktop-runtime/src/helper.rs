@@ -2377,11 +2377,11 @@ impl HelperManager for OsHelperManager {
             // An open step must not answer with the task from before this change, whatever
             // comes of it.
             crate::task_read::forget();
-            let out = Command::new("schtasks")
-                .args(["/delete", "/tn", WINDOWS_TASK_NAME, "/f"])
-                .output();
+            let mut cmd = Command::new("schtasks");
+            cmd.args(["/delete", "/tn", WINDOWS_TASK_NAME, "/f"]);
+            let out = run_command_with_timeout(cmd, DEFAULT_STOP_TIMEOUT, "schtasks /delete");
             crate::task_read::forget();
-            let out = out.map_err(|e| format!("failed to run schtasks /delete: {e}"))?;
+            let out = out?;
             if !out.status.success() {
                 let combined = format!(
                     "{}{}",

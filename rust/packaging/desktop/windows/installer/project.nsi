@@ -13,7 +13,8 @@ Unicode true
 ## the same folder and entry as 2.x, so the 4.0 setup installs over a 2.x install.
 ## It asks the new application first if it may (StopUnlessMayReplace).
 ## The new files are written beside the old ones, and take their place only when no copy
-## runs any more. So a setup that cannot finish leaves the installed version as it was.
+## runs any more. The old ones stay beside them until Windows lists the new version. So a setup
+## that cannot finish leaves the installed version as it was.
 ## The app keeps its data in %APPDATA%\CashPilot Desktop whichever copy runs, so a
 ## user of the portable exe keeps everything after installing.
 ##
@@ -33,7 +34,6 @@ Unicode true
 !define PRODUCT_EXECUTABLE "CashPilot Desktop.exe"
 !define UNINST_KEY_NAME "CashPilotDesktop"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINST_KEY_NAME}"
-!define HELPER_TASK "CashPilot\Helper"
 ## The exit code when the earlier version stays. winget shows a page for it (manifests/winget).
 !define EXIT_EARLIER_VERSION_STAYS 66
 ## The application's exit code when the data are in use (uninstall.rs), and the one of the setup
@@ -135,54 +135,168 @@ Var DeleteData
 Var RemoveEarnersBox
 Var DeleteDataBox
 
-# Stops every copy of the app that runs from the install folder, so its files can be
-# replaced or deleted. It matches the full path, so a portable copy elsewhere keeps
-# running. PowerShell reads the folder from an environment variable, so no character
-# in the path can break the command. Then it looks again. $0 is 0 only when it saw every process
-# and none is a copy, 3 when a copy still runs, 4 when a program with the name of the app does
-# not show its folder. Anything else is a PowerShell that failed.
-!macro StopInstalledCopies
+# The one setup or uninstaller that works: the handle of the mutex.
+Var OneAtATime
+# 1 when this setup writes into the install folder.
+Var Staged
+# The entry that was there before. Empty when nothing was installed.
+Var OldEntry
+# The time at which stopping the copies has to be over.
+Var StopEnd
+# The helper task that starts the program in the install folder, before this run touched it:
+# 10 it waits, 12 it waits and is switched on, 11 and 13 the same while the helper runs.
+# Anything else: there is no such task, or nobody knows.
+Var Helper
+# 1 when the uninstaller switched the task off.
+Var HelperOff
+
+# A second setup or uninstaller would take away the files of the first one. Windows forgets the
+# mutex when the program that has it ends, whatever ends it.
+!macro OnlyOneAtATime STILL_RUNNING
+    System::Call 'Kernel32::CreateMutex(p 0, i 0, t "${UNINST_KEY_NAME}Setup") p.r1 ?e'
+    Pop $2
+    # 183 is ERROR_ALREADY_EXISTS.
+    ${If} $1 == 0
+    ${OrIf} $2 == 183
+        System::Call 'Kernel32::CloseHandle(p r1)'
+        !insertmacro GiveUp ${EXIT_STILL_OPEN} "${STILL_RUNNING}"
+    ${EndIf}
+    StrCpy $OneAtATime $1
+!macroend
+
+# All steps that stop the copies have 30 seconds together. $R8 is what is left, MOST at most.
+!macro StartStopTime
+    System::Call 'Kernel32::GetTickCount() i.R8'
+    IntOp $StopEnd $R8 + 30000
+!macroend
+!macro StopTimeLeft MOST
+    System::Call 'Kernel32::GetTickCount() i.R8'
+    IntOp $R8 $StopEnd - $R8
+    ${If} $R8 > ${MOST}
+        StrCpy $R8 ${MOST}
+    ${ElseIf} $R8 < 1
+        StrCpy $R8 1
+    ${EndIf}
+!macroend
+
+# Runs a line of PowerShell, for LIMIT milliseconds at most. $0 is its exit code. The folder is in
+# an environment variable, so no character in the path can break the line. The lines use no
+# PowerShell command, only .NET: for the first command PowerShell can look through every
+# installed module, and that took 22 to 31 seconds on a PC with an Arm processor.
+!macro PowerShell LIMIT LINE
     System::Call 'Kernel32::SetEnvironmentVariable(t "CPD_SETUP_INSTDIR", t "$INSTDIR")'
     ${DisableX64FSRedirection}
-    nsExec::Exec `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$p = Join-Path $$env:CPD_SETUP_INSTDIR '${PRODUCT_EXECUTABLE}'; Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -and $$_.ExecutablePath -ieq $$p } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue; Wait-Process -Id $$_.ProcessId -Timeout 10 -ErrorAction SilentlyContinue }; $$ErrorActionPreference = 'Stop'; $$l = @(Get-CimInstance Win32_Process); if ($$l.Count -eq 0) { exit 5 }; if ($$l | Where-Object { $$_.ExecutablePath -ieq $$p }) { exit 3 }; if ($$l | Where-Object { $$_.Name -ieq '${PRODUCT_EXECUTABLE}' -and -not $$_.ExecutablePath }) { exit 4 }; exit 0"`
+    nsExec::ExecToLog /TIMEOUT=${LIMIT} `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$p = [IO.Path]::Combine($$env:CPD_SETUP_INSTDIR, '${PRODUCT_EXECUTABLE}'); ${LINE}"`
     Pop $0
     ${EnableX64FSRedirection}
 !macroend
 
-# Ends with STILL_RUNNING when a copy runs after StopInstalledCopies, before anything is changed.
-# Windows opens the file of a running program for nobody who wants to write, whoever started it.
-# So a file that opens is the proof that no copy runs, also when $0 does not know. Nothing
-# is written to it. A virus scanner can hold a file for a moment, so this waits up to 10 seconds.
-!macro StopIfStillInUse STILL_RUNNING
+# Does something with the helper task ($t in the folder $f), when it starts the program in the
+# install folder. A task that starts another copy (the portable exe) is not touched.
+!macro WithHelperTask LIMIT DO
+    !insertmacro PowerShell "${LIMIT}" "try { $$s = [Activator]::CreateInstance([type]::GetTypeFromProgID('Schedule.Service')); $$s.Connect(); $$f = $$s.GetFolder('\CashPilot'); $$t = $$f.GetTask('Helper'); foreach ($$a in $$t.Definition.Actions) { if (([string]$$a.Path).Trim([char]34) -ieq $$p) { ${DO}; exit 0 } } } catch { exit 1 }; exit 0"
+!macroend
+
+!macro LookAtHelper
+    !insertmacro StopTimeLeft 10000
+    # 4 is TASK_STATE_RUNNING.
+    !insertmacro WithHelperTask $R8 "exit (10 + [int]($$t.State -eq 4) + 2 * [int]$$t.Enabled)"
+    StrCpy $Helper $0
+!macroend
+
+# The task starts the helper again every few minutes, and the uninstaller needs longer than that
+# with many earners.
+!macro SwitchHelperOff
+    ${If} $Helper == 12
+    ${OrIf} $Helper == 13
+        StrCpy $HelperOff 1
+        !insertmacro StopTimeLeft 10000
+        !insertmacro WithHelperTask $R8 "$$t.Enabled = $$false; $$t.Stop(0)"
+    ${EndIf}
+!macroend
+
+# The helper is as it was before: its task switched on, and running when this run stopped it. A
+# task that the user switched off stays off, and Windows does not start it.
+!macro HelperAsBefore
+    StrCpy $R7 ""
+    ${If} $HelperOff == 1
+        StrCpy $R7 "$$t.Enabled = $$true; "
+    ${EndIf}
+    ${If} $Helper == 11
+    ${OrIf} $Helper == 13
+        StrCpy $R7 "$R7[void]$$t.Run($$null)"
+    ${EndIf}
+    ${If} $R7 != ""
+        !insertmacro WithHelperTask 10000 "$R7"
+    ${EndIf}
+!macroend
+
+# Stops every copy of the app that runs from the install folder, so its files can be
+# replaced or deleted. It matches the full path, so a portable copy elsewhere keeps
+# running. Then it looks again. $0 is 0 only when no copy runs, 3 when a copy still runs, 4 when a
+# program with the name of the app does not show its folder. Anything else is a PowerShell that
+# failed or took too long.
+!macro StopInstalledCopies
+    !insertmacro StopTimeLeft 30000
+    !insertmacro PowerShell $R8 "foreach ($$look in 0, 1) { $$r = 0; foreach ($$c in [Diagnostics.Process]::GetProcessesByName([IO.Path]::GetFileNameWithoutExtension($$p))) { $$f = ''; try { $$f = $$c.MainModule.FileName } catch { }; if ($$f -ieq $$p) { $$r = 3; if ($$look -eq 0) { try { $$c.Kill(); [void]$$c.WaitForExit(10000) } catch { } } } elseif (-not $$f -and $$r -eq 0) { $$r = 4 } } }; exit $$r"
+!macroend
+
+# Puts "free" into $4 when a file can be replaced and removed. Windows opens the file of a running
+# program for nobody who wants to write, whoever started it. So for the program this is the proof
+# that no copy runs, also when StopInstalledCopies does not know. Nothing is written to it. A
+# virus scanner can hold a file for a moment, so this waits up to 10 seconds.
+!macro LookIfFree NAME
     StrCpy $4 "in use"
-    ${If} $0 != 3
-        # A file that is only marked read-only is not in use. File and Delete remove the mark too.
-        SetFileAttributes "$INSTDIR\${PRODUCT_EXECUTABLE}" NORMAL
-        ${For} $3 1 20
-            # GENERIC_WRITE and DELETE, shared with everybody, only an existing file.
-            System::Call 'Kernel32::CreateFile(t "$INSTDIR\${PRODUCT_EXECUTABLE}", i 0x40010000, i 7, p 0, i 3, i 0, p 0) p.r1 ?e'
-            Pop $2
-            ${If} $1 != -1
-                System::Call 'Kernel32::CloseHandle(p r1)'
-                StrCpy $2 0
-            ${EndIf}
-            # 2 and 3: there is no such file or folder.
-            ${If} $2 == 0
-            ${OrIf} $2 == 2
-            ${OrIf} $2 == 3
-                StrCpy $4 "free"
-                ${ExitFor}
-            ${EndIf}
-            Sleep 500
-        ${Next}
+    # A file that is only marked read-only is not in use. The mark comes back after the look.
+    System::Call 'Kernel32::GetFileAttributes(t "$INSTDIR\${NAME}") i.r5'
+    SetFileAttributes "$INSTDIR\${NAME}" NORMAL
+    ${For} $3 1 20
+        # GENERIC_WRITE and DELETE, shared with everybody, only an existing file.
+        System::Call 'Kernel32::CreateFile(t "$INSTDIR\${NAME}", i 0x40010000, i 7, p 0, i 3, i 0, p 0) p.r1 ?e'
+        Pop $2
+        ${If} $1 != -1
+            System::Call 'Kernel32::CloseHandle(p r1)'
+            StrCpy $2 0
+        ${EndIf}
+        # 2 and 3: there is no such file or folder.
+        ${If} $2 == 0
+        ${OrIf} $2 == 2
+        ${OrIf} $2 == 3
+            StrCpy $4 "free"
+            ${ExitFor}
+        ${EndIf}
+        !insertmacro StopTimeLeft 500
+        ${If} $R8 < 500
+            ${ExitFor}
+        ${EndIf}
+        Sleep 500
+    ${Next}
+    ${If} $5 != -1
+        System::Call 'Kernel32::SetFileAttributes(t "$INSTDIR\${NAME}", i r5)'
+    ${EndIf}
+!macroend
+
+# Ends with STILL_RUNNING when a copy runs after StopInstalledCopies, before anything is changed.
+!macro StopIfStillInUse STILL_RUNNING
+    StrCpy $6 $0
+    StrCpy $4 "in use"
+    ${If} $6 != 3
+        !insertmacro LookIfFree "${PRODUCT_EXECUTABLE}"
     ${EndIf}
     ${If} $4 != "free"
-        StrCpy $4 $0
-        !insertmacro StartHelperAgain
-        ${If} $4 == 0
+        !insertmacro HelperAsBefore
+        ${If} $6 == 0
             !insertmacro GiveUp ${EXIT_FILE_BLOCKED} "$(FILEBLOCKED)"
         ${Else}
             !insertmacro GiveUp ${EXIT_STILL_OPEN} "${STILL_RUNNING}"
+        ${EndIf}
+    ${EndIf}
+    # With "_?=" the uninstaller runs from the install folder itself, and its file stays there.
+    ${If} $EXEPATH != "$INSTDIR\uninstall.exe"
+        !insertmacro LookIfFree "uninstall.exe"
+        ${If} $4 != "free"
+            !insertmacro HelperAsBefore
+            !insertmacro GiveUp ${EXIT_FILE_BLOCKED} "$(FILEBLOCKED)"
         ${EndIf}
     ${EndIf}
 !macroend
@@ -196,37 +310,70 @@ Var DeleteDataBox
     Abort
 !macroend
 
-# StopInstalledCopies stops a running background helper too. Start it again; with no helper
-# registered, nothing happens.
-!macro StartHelperAgain
-    nsExec::Exec '"$SYSDIR\schtasks.exe" /query /tn "${HELPER_TASK}"'
-    Pop $0
-    ${If} $0 == 0
-        nsExec::Exec '"$SYSDIR\schtasks.exe" /run /tn "${HELPER_TASK}"'
-        Pop $0
+# Renames a file in the install folder, over the one that has the name. $0 is 0 when it could not.
+!macro Rename FROM TO
+    ${For} $3 1 4
+        # 1 is MOVEFILE_REPLACE_EXISTING.
+        System::Call 'Kernel32::MoveFileEx(t "$INSTDIR\${FROM}", t "$INSTDIR\${TO}", i 1) i.r0'
+        ${If} $0 != 0
+            ${ExitFor}
+        ${EndIf}
+        Sleep 500
+    ${Next}
+!macroend
+
+# A setup that was interrupted left its files here. An old program that has no new one in its place
+# gets its name back.
+!macro TidyUp NAME
+    Delete "$INSTDIR\${NAME}.new"
+    ${If} ${FileExists} "$INSTDIR\${NAME}.old"
+        ${IfNot} ${FileExists} "$INSTDIR\${NAME}"
+            !insertmacro Rename "${NAME}.old" "${NAME}"
+        ${Else}
+            Delete "$INSTDIR\${NAME}.old"
+        ${EndIf}
+        # PutBack must never find a file from another run.
+        ${If} ${FileExists} "$INSTDIR\${NAME}.old"
+            !insertmacro GiveUp ${EXIT_FILE_BLOCKED} "$(FILEBLOCKED)"
+        ${EndIf}
     ${EndIf}
 !macroend
 
-# Puts the new file in the place of the old one, in one step.
+# Puts the new file in the place of the old one, which stays beside it.
 !macro PutInPlace NAME
-    SetFileAttributes "$INSTDIR\${NAME}" NORMAL
-    # 1 is MOVEFILE_REPLACE_EXISTING.
-    System::Call 'Kernel32::MoveFileEx(t "$INSTDIR\${NAME}.new", t "$INSTDIR\${NAME}", i 1) i.r0'
+    StrCpy $0 1
+    ${If} ${FileExists} "$INSTDIR\${NAME}"
+        !insertmacro Rename "${NAME}" "${NAME}.old"
+    ${EndIf}
+    ${If} $0 != 0
+        !insertmacro Rename "${NAME}.new" "${NAME}"
+    ${EndIf}
     ${If} $0 == 0
-        !insertmacro StartHelperAgain
-        !insertmacro GiveUp ${EXIT_FILE_BLOCKED} "$(FILEBLOCKED)"
+        !insertmacro PutBackAndGiveUp
     ${EndIf}
 !macroend
 
-# Removes the helper task when it starts the exe the uninstaller is about to delete.
-# Cleanup keeps a task that serves another data folder, but with its exe gone it
-# could start nothing. A task that starts another copy (the portable exe) stays.
-!macro RemoveTaskOnThisCopy
-    System::Call 'Kernel32::SetEnvironmentVariable(t "CPD_SETUP_INSTDIR", t "$INSTDIR")'
-    ${DisableX64FSRedirection}
-    nsExec::ExecToLog `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$p = Join-Path $$env:CPD_SETUP_INSTDIR '${PRODUCT_EXECUTABLE}'; $$t = Get-ScheduledTask -TaskPath '\CashPilot\' -TaskName 'Helper' -ErrorAction SilentlyContinue; if ($$t -and @($$t.Actions | Where-Object { $$_.Execute -and $$_.Execute.Trim([char]34) -ieq $$p }).Count -gt 0) { Unregister-ScheduledTask -TaskPath '\CashPilot\' -TaskName 'Helper' -Confirm:$$false }"`
-    Pop $0
-    ${EnableX64FSRedirection}
+# The old file again, or no file when there was none. A file that stands beside its ".new" was not
+# replaced.
+!macro PutBack NAME
+    ${If} ${FileExists} "$INSTDIR\${NAME}"
+    ${AndIf} ${FileExists} "$INSTDIR\${NAME}.new"
+        # Nothing to do.
+    ${ElseIf} ${FileExists} "$INSTDIR\${NAME}.old"
+        !insertmacro Rename "${NAME}.old" "${NAME}"
+    ${Else}
+        Delete "$INSTDIR\${NAME}"
+    ${EndIf}
+!macroend
+
+!macro PutBackAndGiveUp
+    !insertmacro PutBack "${PRODUCT_EXECUTABLE}"
+    !insertmacro PutBack "uninstall.exe"
+    ${If} $OldEntry == ""
+        DeleteRegKey ${UNINST_ROOT} "${UNINST_KEY}"
+    ${EndIf}
+    !insertmacro HelperAsBefore
+    !insertmacro GiveUp ${EXIT_FILE_BLOCKED} "$(FILEBLOCKED)"
 !macroend
 
 # Puts the text that the application wrote for the user into $1. "" when there is none.
@@ -297,22 +444,29 @@ Function .onInit
     SetRegView 64
 FunctionEnd
 
-# A setup that ended early leaves no new file and no empty folder.
+# A setup that ended early leaves no new file and no empty folder. One that never began to write
+# leaves the folder alone: the files can belong to another setup.
 Function .onInstFailed
-    Delete "$INSTDIR\${PRODUCT_EXECUTABLE}.new"
-    Delete "$INSTDIR\uninstall.exe.new"
-    RMDir "$INSTDIR"
+    ${If} $Staged == 1
+        Delete "$INSTDIR\${PRODUCT_EXECUTABLE}.new"
+        Delete "$INSTDIR\uninstall.exe.new"
+        RMDir "$INSTDIR"
+    ${EndIf}
 FunctionEnd
 
 Section
     SetShellVarContext current
 
+    !insertmacro OnlyOneAtATime "$(STILLRUNNING)"
     !insertmacro StopUnlessMayReplace
 
     # Before a copy is stopped, so a full disk stops nothing. NSIS ends the setup by itself when
     # it cannot write the whole file, with this code.
     SetErrorLevel ${EXIT_FILE_BLOCKED}
+    StrCpy $Staged 1
     CreateDirectory "$INSTDIR"
+    !insertmacro TidyUp "${PRODUCT_EXECUTABLE}"
+    !insertmacro TidyUp "uninstall.exe"
     ClearErrors
     SetOverwrite try
     File "/oname=$INSTDIR\${PRODUCT_EXECUTABLE}.new" "${ARG_BINARY}"
@@ -322,11 +476,50 @@ Section
         !insertmacro GiveUp ${EXIT_FILE_BLOCKED} "$(FILEBLOCKED)"
     ${EndIf}
 
+    SetRegView 64
+    ReadRegStr $OldEntry ${UNINST_ROOT} "${UNINST_KEY}" "UninstallString"
+
     DetailPrint "$(CLOSING)"
+    !insertmacro StartStopTime
+    !insertmacro LookAtHelper
     !insertmacro StopInstalledCopies
     !insertmacro StopIfStillInUse "$(STILLRUNNING)"
     !insertmacro PutInPlace "${PRODUCT_EXECUTABLE}"
     !insertmacro PutInPlace "uninstall.exe"
+
+    # The version comes last. While something is missing, Windows goes on listing the old one.
+    ClearErrors
+    WriteRegStr ${UNINST_ROOT} "${UNINST_KEY}" "DisplayName" "${DISPLAY_NAME}"
+    WriteRegStr ${UNINST_ROOT} "${UNINST_KEY}" "Publisher" "${INFO_COMPANYNAME}"
+    WriteRegStr ${UNINST_ROOT} "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\${PRODUCT_EXECUTABLE}"
+    WriteRegStr ${UNINST_ROOT} "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
+    WriteRegStr ${UNINST_ROOT} "${UNINST_KEY}" "URLInfoAbout" "https://github.com/GeiserX/CashPilot"
+    WriteRegStr ${UNINST_ROOT} "${UNINST_KEY}" "UninstallString" "$\"$INSTDIR\uninstall.exe$\""
+    WriteRegStr ${UNINST_ROOT} "${UNINST_KEY}" "QuietUninstallString" "$\"$INSTDIR\uninstall.exe$\" /S"
+    WriteRegDWORD ${UNINST_ROOT} "${UNINST_KEY}" "NoModify" 1
+    WriteRegDWORD ${UNINST_ROOT} "${UNINST_KEY}" "NoRepair" 1
+    StrCpy $4 ""
+    ${IfNot} ${Errors}
+        WriteRegStr ${UNINST_ROOT} "${UNINST_KEY}" "DisplayVersion" "${INFO_PRODUCTVERSION}"
+        ReadRegStr $0 ${UNINST_ROOT} "${UNINST_KEY}" "DisplayVersion"
+        ReadRegStr $1 ${UNINST_ROOT} "${UNINST_KEY}" "InstallLocation"
+        ReadRegStr $2 ${UNINST_ROOT} "${UNINST_KEY}" "UninstallString"
+        ${If} $0 == "${INFO_PRODUCTVERSION}"
+        ${AndIf} $1 == "$INSTDIR"
+        ${AndIf} $2 == "$\"$INSTDIR\uninstall.exe$\""
+            StrCpy $4 "listed"
+        ${EndIf}
+    ${EndIf}
+    ${If} $4 != "listed"
+        !insertmacro PutBackAndGiveUp
+    ${EndIf}
+
+    # From here on the new version is installed.
+    Delete "$INSTDIR\${PRODUCT_EXECUTABLE}.old"
+    Delete "$INSTDIR\uninstall.exe.old"
+    ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
+    IntFmt $0 "0x%08X" $0
+    WriteRegDWORD ${UNINST_ROOT} "${UNINST_KEY}" "EstimatedSize" "$0"
 
     # The shortcuts start the app in this folder.
     SetOutPath $INSTDIR
@@ -338,22 +531,8 @@ Section
     CreateShortcut "$SMPROGRAMS\${DISPLAY_NAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
     CreateShortcut "$DESKTOP\${DISPLAY_NAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
 
-    SetRegView 64
-    WriteRegStr ${UNINST_ROOT} "${UNINST_KEY}" "DisplayName" "${DISPLAY_NAME}"
-    WriteRegStr ${UNINST_ROOT} "${UNINST_KEY}" "DisplayVersion" "${INFO_PRODUCTVERSION}"
-    WriteRegStr ${UNINST_ROOT} "${UNINST_KEY}" "Publisher" "${INFO_COMPANYNAME}"
-    WriteRegStr ${UNINST_ROOT} "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\${PRODUCT_EXECUTABLE}"
-    WriteRegStr ${UNINST_ROOT} "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
-    WriteRegStr ${UNINST_ROOT} "${UNINST_KEY}" "URLInfoAbout" "https://github.com/GeiserX/CashPilot"
-    WriteRegStr ${UNINST_ROOT} "${UNINST_KEY}" "UninstallString" "$\"$INSTDIR\uninstall.exe$\""
-    WriteRegStr ${UNINST_ROOT} "${UNINST_KEY}" "QuietUninstallString" "$\"$INSTDIR\uninstall.exe$\" /S"
-    WriteRegDWORD ${UNINST_ROOT} "${UNINST_KEY}" "NoModify" 1
-    WriteRegDWORD ${UNINST_ROOT} "${UNINST_KEY}" "NoRepair" 1
-    ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
-    IntFmt $0 "0x%08X" $0
-    WriteRegDWORD ${UNINST_ROOT} "${UNINST_KEY}" "EstimatedSize" "$0"
-
-    !insertmacro StartHelperAgain
+    !insertmacro HelperAsBefore
+    System::Call 'Kernel32::CloseHandle(p $OneAtATime)'
     SetErrorLevel 0
 SectionEnd
 
@@ -431,7 +610,14 @@ FunctionEnd
 Section "uninstall"
     SetShellVarContext current
 
+    !insertmacro OnlyOneAtATime "$(STILLRUNNINGUNINSTALL)"
+    !insertmacro TidyUp "${PRODUCT_EXECUTABLE}"
+    !insertmacro TidyUp "uninstall.exe"
+
     DetailPrint "$(CLOSING)"
+    !insertmacro StartStopTime
+    !insertmacro LookAtHelper
+    !insertmacro SwitchHelperOff
     !insertmacro StopInstalledCopies
     !insertmacro StopIfStillInUse "$(STILLRUNNINGUNINSTALL)"
 
@@ -460,6 +646,9 @@ Section "uninstall"
         ${If} $1 == ""
             StrCpy $1 "CashPilotClub is still open, so its data were kept. Close it, also its icon beside the clock, and then uninstall again."
         ${EndIf}
+        StrCpy $6 $1
+        !insertmacro HelperAsBefore
+        StrCpy $1 $6
         DetailPrint "$1"
         SetErrorLevel ${EXIT_STILL_OPEN}
         ${IfNot} ${Silent}
@@ -475,16 +664,16 @@ Section "uninstall"
         ${EndIf}
     ${EndIf}
 
-    !insertmacro RemoveTaskOnThisCopy
     # While the program is there, its uninstaller and its entry stay, to try again.
     ClearErrors
     Delete "$INSTDIR\${PRODUCT_EXECUTABLE}"
     ${If} ${Errors}
+        !insertmacro HelperAsBefore
         !insertmacro GiveUp ${EXIT_FILE_BLOCKED} "$(FILEBLOCKED)"
     ${EndIf}
-    Delete "$INSTDIR\uninstall.exe"
-    # Not /r: the folder can be one the user picked, with other files in it.
-    RMDir "$INSTDIR"
+    # Cleanup keeps a task that serves another data folder, but with its exe gone it could start
+    # nothing.
+    !insertmacro WithHelperTask 10000 "$$f.DeleteTask('Helper', 0)"
 
     Delete "$SMPROGRAMS\${DISPLAY_NAME}.lnk"
     Delete "$DESKTOP\${DISPLAY_NAME}.lnk"
@@ -507,6 +696,19 @@ Section "uninstall"
         RMDir /r "$LOCALAPPDATA\${TAURI_IDENTIFIER}"
     ${EndIf}
 
+    # The uninstaller and the entry go last. Who finds the entry knows that something is left.
+    ClearErrors
+    Delete "$INSTDIR\uninstall.exe"
+    ${If} ${Errors}
+    ${AndIf} $EXEPATH != "$INSTDIR\uninstall.exe"
+        !insertmacro GiveUp ${EXIT_FILE_BLOCKED} "$(FILEBLOCKED)"
+    ${EndIf}
+    # Not /r: the folder can be one the user picked, with other files in it.
+    RMDir "$INSTDIR"
     SetRegView 64
     DeleteRegKey ${UNINST_ROOT} "${UNINST_KEY}"
+    ReadRegStr $0 ${UNINST_ROOT} "${UNINST_KEY}" "UninstallString"
+    ${If} $0 != ""
+        !insertmacro GiveUp ${EXIT_FILE_BLOCKED} "$(FILEBLOCKED)"
+    ${EndIf}
 SectionEnd

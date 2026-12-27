@@ -543,6 +543,65 @@ pub fn delete_current_user_value(subkey: &str, value: &str) -> Result<(), u32> {
     }
 }
 
+/// How long Docker may take to list and remove the containers, both together. A Docker that hangs
+/// would keep the uninstaller open for ever.
+const DOCKER_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+
+fn remove_containers_with(
+    docker: &std::ffi::OsStr,
+    limit: std::time::Duration,
+) -> Result<Vec<String>, String> {
+    let deadline = std::time::Instant::now() + limit;
+    let run = |cmd: std::process::Command, what: &str| {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        crate::helper::run_command_with_timeout(cmd, left, what)
+    };
+    let mut cmd = std::process::Command::new(docker);
+    cmd.args([
+        "ps",
+        "-aq",
+        "--filter",
+        "label=cashpilot.runtime=existing-docker",
+    ]);
+    let list = run(cmd, "docker ps").map_err(|e| {
+        format!(
+            "Docker is unreachable ({e}); remove containers manually{MANUAL_DOCKER_REMOVE_WHERE} with: {MANUAL_DOCKER_REMOVE_CMD}"
+        )
+    })?;
+    if !list.status.success() {
+        let stderr = String::from_utf8_lossy(&list.stderr).trim().to_owned();
+        return Err(format!(
+            "Docker is unreachable ({stderr}); remove containers manually{MANUAL_DOCKER_REMOVE_WHERE} with: {MANUAL_DOCKER_REMOVE_CMD}"
+        ));
+    }
+    let ids: Vec<String> = String::from_utf8_lossy(&list.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut cmd = std::process::Command::new(docker);
+    cmd.args(["rm", "-f"]);
+    for id in &ids {
+        cmd.arg(id);
+    }
+    let out = run(cmd, "docker rm").map_err(|e| {
+        format!(
+            "failed to remove Docker containers ({e}); run manually{MANUAL_DOCKER_REMOVE_WHERE}: {MANUAL_DOCKER_REMOVE_CMD}"
+        )
+    })?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+        return Err(format!(
+            "failed to remove Docker containers ({stderr}); run manually{MANUAL_DOCKER_REMOVE_WHERE}: {MANUAL_DOCKER_REMOVE_CMD}"
+        ));
+    }
+    Ok(ids)
+}
+
 /// Default live hooks for `--uninstall-cleanup`.
 pub struct LiveUninstallHooks;
 
@@ -565,51 +624,7 @@ impl UninstallHooks for LiveUninstallHooks {
     }
 
     fn remove_containers(&self) -> Result<Vec<String>, String> {
-        let list = std::process::Command::new("docker")
-            .args([
-                "ps",
-                "-aq",
-                "--filter",
-                "label=cashpilot.runtime=existing-docker",
-            ])
-            .output()
-            .map_err(|e| {
-                format!(
-                    "Docker is unreachable ({e}); remove containers manually{MANUAL_DOCKER_REMOVE_WHERE} with: {MANUAL_DOCKER_REMOVE_CMD}"
-                )
-            })?;
-        if !list.status.success() {
-            let stderr = String::from_utf8_lossy(&list.stderr).trim().to_owned();
-            return Err(format!(
-                "Docker is unreachable ({stderr}); remove containers manually{MANUAL_DOCKER_REMOVE_WHERE} with: {MANUAL_DOCKER_REMOVE_CMD}"
-            ));
-        }
-        let ids: Vec<String> = String::from_utf8_lossy(&list.stdout)
-            .lines()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .collect();
-        if ids.is_empty() {
-            return Ok(Vec::new());
-        }
-        let mut cmd = std::process::Command::new("docker");
-        cmd.args(["rm", "-f"]);
-        for id in &ids {
-            cmd.arg(id);
-        }
-        let out = cmd.output().map_err(|e| {
-            format!(
-                "failed to remove Docker containers ({e}); run manually{MANUAL_DOCKER_REMOVE_WHERE}: {MANUAL_DOCKER_REMOVE_CMD}"
-            )
-        })?;
-        if !out.status.success() {
-            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-            return Err(format!(
-                "failed to remove Docker containers ({stderr}); run manually{MANUAL_DOCKER_REMOVE_WHERE}: {MANUAL_DOCKER_REMOVE_CMD}"
-            ));
-        }
-        Ok(ids)
+        remove_containers_with("docker".as_ref(), DOCKER_LIMIT)
     }
 
     fn process_identity(&self, pid: i32) -> ProcessProbe {
@@ -2416,6 +2431,36 @@ mod tests {
             b"{\"new\":true}"
         );
         assert!(!app.join(ERASE_MARKER_FILE).exists());
+    }
+
+    /// Docker lists a container and then never comes back. The cleanup says so and goes on.
+    #[cfg(unix)]
+    #[test]
+    fn a_docker_that_hangs_is_given_up() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let docker = tmp.path().join("docker");
+        for (script, step) in [
+            ("exec sleep 60", "docker ps"),
+            (r#"[ "$1" = ps ] && echo abc || exec sleep 60"#, "docker rm"),
+        ] {
+            fs::write(&docker, format!("#!/bin/sh\n{script}\n")).unwrap();
+            fs::set_permissions(&docker, fs::Permissions::from_mode(0o755)).unwrap();
+            let start = std::time::Instant::now();
+            let limit = std::time::Duration::from_secs(2);
+            let err = remove_containers_with(docker.as_os_str(), limit).unwrap_err();
+            assert!(err.contains(&format!("{step} timed out")), "{err}");
+            assert!(err.contains(MANUAL_DOCKER_REMOVE_CMD), "{err}");
+            assert!(start.elapsed().as_secs() < 30);
+        }
+        fs::write(
+            &docker,
+            "#!/bin/sh\n[ $1 = ps ] && printf 'a\\nb\\n'\nexit 0\n",
+        )
+        .unwrap();
+        let limit = std::time::Duration::from_secs(30);
+        let gone = remove_containers_with(docker.as_os_str(), limit).unwrap();
+        assert_eq!(gone, ["a", "b"]);
     }
 
     /// The second handle stands for the copy a child process has for a moment.

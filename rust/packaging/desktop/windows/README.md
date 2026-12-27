@@ -160,8 +160,23 @@ The setup and the uninstaller end with these codes when they stop early:
 
 With 65 and 66 nothing is changed. With 67 the installed version, its entry, its shortcuts and
 its helper task stay. With 68 Windows never lists the new version beside an old program, and
-the uninstaller stays while the program is there. The setup writes its files beside the old ones
-first, so a full disk leaves the old program whole.
+the entry stays while the uninstaller could not remove a program file. The setup writes its files
+beside the old ones first, so a full disk leaves the old program whole. The old files go only when
+Windows lists the new version. Until then a fault puts them back, and the next setup tidies up
+after one that was interrupted. A second setup or uninstaller at the same time ends with 67.
+
+The uninstall command in the Windows entry always ends with 0. NSIS copies the uninstaller to the
+temporary folder, starts the copy and does not wait for it. A script has two ways to know what
+came of it:
+
+- Wait until the entry `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\CashPilotDesktop`
+  is gone. When the uninstaller stopped early, the entry stays.
+- Start `"<folder>\uninstall.exe" /S _?=<folder>`, with `_?=` last and no quotes around it. It ends
+  with the codes above, or with 2 when it removed the app but some other parts are left.
+  `uninstall.exe` itself stays in the folder then.
+
+The setup and the uninstaller take at most 30 seconds to stop the running copies. The clean-up gives
+Docker two minutes to remove the containers. After that it goes on and says that some parts are left.
 
 Pass absolute paths: makensis works from the script's folder. Setup does not install WebView2 (the Tauri configuration says `skip`), so the
 runtime must already exist.
@@ -172,6 +187,8 @@ the default uninstall keeps the data, and `/REMOVEEARNERS /DELETEDATA` removes
 it. Before that, a setup built for the other processor must refuse the runner.
 A copy that cannot be ended must stop the setup and the uninstaller with 67, a program file
 that another program holds with 68, and both must leave everything as it was.
+So must a second setup, and a fault while the new files are in place already. The uninstalls run
+the command from the Windows entry and wait until the entry is gone.
 After the first install the installed application must open and show its page
 ([open.ps1](open.ps1)), as the portable one does.
 Each round checks the files and their processor, both shortcut names, the user entry, the

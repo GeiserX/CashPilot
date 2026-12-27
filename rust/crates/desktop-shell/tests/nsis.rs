@@ -127,7 +127,7 @@ fn the_installer_names_match_the_app_and_2x() {
     for line in [
         "!define INFO_PRODUCTNAME \"CashPilot Desktop\"",
         "!define UNINST_KEY_NAME \"CashPilotDesktop\"",
-        "!define HELPER_TASK \"CashPilot\\Helper\"",
+        "$$s.GetFolder('\\CashPilot'); $$t = $$f.GetTask('Helper')",
         "InstallDir \"$LOCALAPPDATA\\Programs\\${INFO_PRODUCTNAME}\"",
         "RequestExecutionLevel user",
         "StrCpy $1 '\"$INSTDIR\\${PRODUCT_EXECUTABLE}\" --uninstall-cleanup'",
@@ -146,6 +146,11 @@ fn the_setup_asks_before_it_replaces_an_earlier_version() {
     let install = install.split("\nSectionEnd").next().unwrap();
     let mut steps = install.lines().map(str::trim).filter(|l| !l.is_empty());
     assert_eq!(steps.next(), Some("SetShellVarContext current"));
+    // Two setups at once would both be told that they may.
+    assert_eq!(
+        steps.next(),
+        Some("!insertmacro OnlyOneAtATime \"$(STILLRUNNING)\"")
+    );
     assert_eq!(steps.next(), Some("!insertmacro StopUnlessMayReplace"));
     assert!(steps.any(|l| l == "!insertmacro StopInstalledCopies"));
 
@@ -207,12 +212,14 @@ fn the_uninstaller_stops_when_cashpilot_is_open_elsewhere() {
         "MessageBox",
         "Abort",
         // Everything that is removed comes after it.
-        "!insertmacro RemoveTaskOnThisCopy",
+        "Delete \"$INSTDIR\\${PRODUCT_EXECUTABLE}\"",
+        "$$f.DeleteTask('Helper', 0)",
     ] {
         let at = rest.find(step);
         let at = at.unwrap_or_else(|| panic!("the uninstaller does not do: {step}"));
         for removal in ["Delete ", "RMDir ", "DeleteRegKey "] {
-            assert!(!rest[..at].contains(removal), "{removal}is before {step}");
+            let early = rest[..at].contains(removal) && !step.contains("DeleteTask");
+            assert!(!early, "{removal}is before {step}");
         }
         rest = &rest[at + step.len()..];
     }

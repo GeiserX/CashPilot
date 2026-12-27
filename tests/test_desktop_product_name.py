@@ -28,7 +28,7 @@ ALLOWED = {
     r"(?<=\$\\\")CashPilot Desktop:(?=\$\\\")": "entries in the Windows Credential Manager, as setup names them",
     r"C:(\\\\?)ProgramData\1CashPilot(-SecureVM-)?(?=$|[^A-Za-z-])": "folder of the Secure VM on Windows",
     r"/Library/(Application Support|Caches)/CashPilot(?=/)|Library/Caches/CashPilot(?=\"|$)": "folders on macOS",
-    r"\\?CashPilot(\\\\?)(Helper|VMGuard)\b|(?<=TaskPath ')\\CashPilot\\(?=')": "tasks in Task Scheduler",
+    r"\\?CashPilot(\\\\?)(Helper|VMGuard)\b|(?<=GetFolder\(')\\CashPilot(?=')": "tasks in Task Scheduler",
     r"\bCashPilot-(VM|guard\.exe)": "virtual machine and its guard program",
     r"^CashPilotVM(-\{slug\})?$": "firewall group of the Secure VM",
     r"^CashPilot\.Desktop\.ServerCommands$|^Global\\\\CashPilotServerCommandsFirewall$|^CashPilot server commands; folder $": "id, lock and owner mark of the firewall rule",
