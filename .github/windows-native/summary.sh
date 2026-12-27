@@ -11,6 +11,12 @@ set -euo pipefail
     echo '```'
     grep -E "^test .* FAILED$|panicked at |^native_gate|could not compile|^error" "$log" | sort -u || echo "no red test"
     echo '```'
+    # A file whose tests are all for another system is green and shows nothing.
+    awk '/^ +Running /     { if (file) print "No test ran in " file; file = $2 == "unittests" ? $3 : $2 }
+         /^running [1-9]/  { file = "" }
+         /: [1-9][0-9]* passed;/ { file = "" }
+         /^ +Doc-tests /   { if (file) print "No test ran in " file; file = "" }
+         END               { if (file) print "No test ran in " file }' "$log" | sed 's/$/  /'
     if [ "$name" = start ]; then
       echo "Known before this run: \`tests/fleet.rs:569\` and \`:629\` are unreliable and are being fixed,"
       echo "\`tests/start.rs:868\` is a real red. They still count as red here."
