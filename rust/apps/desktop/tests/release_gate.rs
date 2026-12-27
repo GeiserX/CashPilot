@@ -1028,9 +1028,11 @@ fn a_part_that_is_not_ready_keeps_a_publishing_workflow_back() {
     let early = |table: &[NotReady], accepted: &[(&str, &str)]| {
         published_too_early(&publishing, table, accepted).is_some()
     };
-    // Each part that is left was accepted by name. Without that the same table holds a release.
-    assert!(early(NOT_READY, &[]));
-    assert!(!early(NOT_READY, ACCEPTED));
+    // `earlierVersionParts` is not accepted: no release goes out before those parts are in the app.
+    // With that one accepted too, the same table lets a release through.
+    assert!(early(NOT_READY, ACCEPTED));
+    let all = [ACCEPTED, &[("earlierVersionParts", "a reason")]].concat();
+    assert!(!early(NOT_READY, &all));
     assert!(early(&route, &[]));
     assert!(!early(&route, &[("route", "a reason")]));
     assert!(!early(&[], &[]));
