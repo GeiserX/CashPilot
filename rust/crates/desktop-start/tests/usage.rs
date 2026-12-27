@@ -2,6 +2,8 @@
 
 mod support;
 
+use cashpilot_desktop_app::JoinRequest;
+use cashpilot_desktop_fleet::{FakeUpstreamTransport, HeartbeatResponse};
 use cashpilot_desktop_runtime::client_id::ClientIdentity;
 use cashpilot_desktop_usage::{UsageView, get_usage};
 use serde_json::{Value, json};
@@ -174,6 +176,68 @@ async fn a_copy_that_sends_almost_nothing_gets_an_alert_until_it_sends_again() {
     }
     app.bell_without(SILENT).await;
     assert_eq!(app.stalls().await, [json!(null); 0]);
+    app.close().await;
+}
+
+/// Docker stops before a reading can drop the alert. While a server gives it, the state and the bell
+/// leave it out all the same. They keep the one for a copy behind a proxy, which no server watches.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_server_gives_the_alert_also_while_docker_is_not_there() {
+    const SERVER: &str = "http://192.168.1.10:8080";
+    const PROXIED: &str = "cashpilot-earner-p3";
+    let answer = json!({"status": "ok", "worker_id": 1, "worker_key": "issued", "fleet_exits": []});
+    let answer: HeartbeatResponse = serde_json::from_value(answer).unwrap();
+    let server = Arc::new(FakeUpstreamTransport::default());
+    server.set_default(Ok(answer));
+
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new(ENGINE);
+    let mut parts = parts(docker.port, Arc::new(keychain()));
+    parts.usage_every = Duration::from_millis(50);
+    parts.fleet.sync = Duration::from_millis(50);
+    parts.fleet.upstream = server;
+    let app = with_parts(parts);
+    let (opts, on) = (options(dir.path(), false), Handle::current());
+    app.desktop.start(opts, &on, &a_turn()).unwrap();
+    app.in_order().await;
+    let behind = |role| json!({"Labels": {"cashpilot.proxy": "3", "cashpilot.role": role}});
+    docker.add(PROXIED, "earner", "running", behind(""));
+    let tunnel = format!("{PROXIED}-tunnel");
+    docker.add(&tunnel, "earner", "running", behind("tunnel"));
+    let hour = chrono::Utc::now().timestamp() / 3600 * 3600;
+    for back in 0..14 {
+        add_usage(dir.path(), PROXIED, hour - back * 3600, 1_000);
+    }
+    a_silent_copy(&docker, dir.path());
+    app.bell_with(SILENT).await;
+    app.bell_with(PROXIED).await;
+    docker.set_down(true);
+    // A reading that began before has ended.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    // The server that gives the alerts, and the copies in the state and in the bell.
+    let shown = async || {
+        let mut shown = app.get_app_state().await.unwrap();
+        app.desktop.fleet.fill(&mut shown).unwrap();
+        app.desktop.fill_stalls(&mut shown).unwrap();
+        let bell = format!("{:?}", shown.notifications);
+        let state = json!(shown.stalls).to_string();
+        let both = |name: &str| (state.contains(name), bell.contains(name));
+        (shown.stalls_server, both(PROXIED), both(SILENT))
+    };
+    let (yes, no) = ((true, true), (false, false));
+    assert_eq!(shown().await, (String::new(), yes, yes));
+    let ask = JoinRequest::new(SERVER, "word");
+    let joined = app.desktop.fleet.join_cashpilot(&ask).await;
+    assert!(joined.unwrap().ok);
+    let late = std::time::Instant::now() + Duration::from_secs(30);
+    while shown().await.0.is_empty() {
+        assert!(std::time::Instant::now() < late, "no answer of the server");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(shown().await, (SERVER.to_owned(), yes, no));
+    app.desktop.fleet.switch_to_lead().await.unwrap();
+    assert_eq!(shown().await, (String::new(), yes, yes));
     app.close().await;
 }
 
