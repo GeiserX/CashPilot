@@ -647,10 +647,10 @@ async fn a_program_does_not_start_at_a_bad_time() {
         std::fs::write(&note, "").unwrap();
         drop(held);
         d.native.look_after().await;
-        assert_eq!(home.status(), "stopped", "the upgrade is not finished");
-        let told = app.events.errors();
+        // The app's own round can have the service at this moment. Then that one tells it.
         let why = may_start(home.path()).unwrap_err();
-        assert!(told.contains(&why), "{told:?}");
+        until("the reason", || app.events.errors().contains(&why)).await;
+        assert_eq!(home.status(), "stopped", "the upgrade is not finished");
         // The user reads the same, and nothing starts.
         let start = d.start_service(SLUG).await;
         assert_eq!(start.unwrap_err(), why);
