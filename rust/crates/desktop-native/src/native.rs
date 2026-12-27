@@ -17,6 +17,7 @@ use crate::i18n::ts;
 use cashpilot_desktop_app::{DirectStart, RouteError};
 use cashpilot_desktop_runtime::crypto::{NativeRegistry, NativeRegistryEntry};
 use cashpilot_desktop_runtime::fault::reached;
+use cashpilot_desktop_runtime::handover::native_node;
 use cashpilot_desktop_runtime::handover::texts::folder_not_checked;
 use cashpilot_desktop_runtime::native_registry::{self, LIST_WAIT, RegistryError};
 use cashpilot_desktop_runtime::process_probe::{
@@ -874,6 +875,19 @@ impl NativeProvider {
             .map_err(NativeError::NotDirect)
     }
 
+    /// Whether no other node on this computer has the identity that this one would use. Whoever
+    /// starts it keeps the answer until it runs. `own` is the process that ends for this start.
+    fn alone(
+        &self,
+        slug: &str,
+        bin_path: &str,
+        args: &[String],
+        env: &[String],
+        own: Option<u32>,
+    ) -> Result<Option<native_node::Alone>, NativeError> {
+        native_node::alone(slug, Path::new(bin_path), args, env, own).map_err(NativeError::NotNow)
+    }
+
     pub fn set_platform(&mut self, goos: &str, goarch: &str) {
         self.goos = goos.into();
         self.goarch = goarch.into();
@@ -1130,6 +1144,9 @@ impl NativeProvider {
         };
         // The download can take minutes: a deploy that may not start any more stops nothing.
         self.check_direct(&spec.slug, spec.leaving)?;
+        let vars = env_slice(&env);
+        let own = was_running.then(|| self.pid_of(&spec.slug, prev)).flatten();
+        self.alone(&spec.slug, &bin_path, &args, &vars, own)?;
         let grace = self.grace_for(stop_timeout_seconds(svc));
         self.stop_internal(held, &svc.name, false, grace).await?;
         if let Some(update) = update
@@ -1172,7 +1189,7 @@ impl NativeProvider {
                 held,
                 &bin_path,
                 args,
-                env_slice(&env),
+                vars,
                 svc.resources.clone(),
                 may_elevate && !step.rule_name.is_empty(),
                 desc,
@@ -1266,6 +1283,12 @@ impl NativeProvider {
         )
         .await
         .map(|_| ())
+    }
+
+    /// The process of `slug`: the child of this app, or the one in the list.
+    fn pid_of(&self, slug: &str, e: Option<&NativeRegistryEntry>) -> Option<u32> {
+        let child = self.procs.lock().unwrap().get(slug).and_then(|mp| mp.pid());
+        child.or_else(|| u32::try_from(e?.pid).ok())
     }
 
     /// The process of an entry runs and shall go on. A stop that could not be confirmed may
@@ -1388,11 +1411,15 @@ impl NativeProvider {
             && let Some(e) = reg.entries.get(slug)
         {
             self.check_installed(slug, e)?;
-            if !self.is_own_child(slug, e)
-                && let EntryOwnership::Unknown(why) = self.look(e, LOOK_AGAIN, is_certain).await
-            {
-                return Err(not_confirmed(slug, &why));
-            }
+            let runs = match self.is_own_child(slug, e) {
+                true => true,
+                false => match self.look(e, LOOK_AGAIN, is_certain).await {
+                    EntryOwnership::Unknown(why) => return Err(not_confirmed(slug, &why)),
+                    found => found == EntryOwnership::Ours,
+                },
+            };
+            let own = runs.then(|| self.pid_of(slug, Some(e))).flatten();
+            self.alone(slug, &e.bin_path, &e.args, &e.env, own)?;
         }
         self.stop(held, slug, stop_timeout_seconds).await?;
         self.start(held, slug).await
@@ -1607,6 +1634,7 @@ impl NativeProvider {
         leaving: Option<i64>,
     ) -> Result<(), NativeError> {
         self.check_direct(held.slug(), leaving)?;
+        let _alone = self.alone(held.slug(), &mp.bin_path, &mp.args, &mp.env, None)?;
         let mut g = mp.inner.lock().unwrap();
         if g.stopping {
             return Err(NativeError::StopRequested);
@@ -2800,6 +2828,8 @@ impl NativeProvider {
         leaving: Option<i64>,
     ) -> Result<(), NativeError> {
         self.check_direct(held.slug(), leaving)?;
+        // Until the end of this start: from then on the look at the processes finds the new one.
+        let _alone = self.alone(held.slug(), &mp.bin_path, &mp.args, &mp.env, None)?;
         if mp.inner.lock().unwrap().stopping {
             return Err(NativeError::StopRequested);
         }

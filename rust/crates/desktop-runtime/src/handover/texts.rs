@@ -543,6 +543,15 @@ pub fn folder_not_checked() -> String {
     text("folder_not_checked", &[])
 }
 
+/// Two nodes with one identity never run. `who` is the number of the other process, or CashPilot
+/// while another one of it starts the node.
+pub fn identity_in_use(who: &str, folder: &Path) -> String {
+    text(
+        "identity_in_use",
+        &[("who", who), ("folder", &shown(folder))],
+    )
+}
+
 /// A cause that has no text of its own, and the steps.
 pub fn cause_and_steps(cause: &str, steps: &str) -> String {
     text("cause_and_steps", &[("cause", cause), ("steps", steps)])
@@ -681,6 +690,7 @@ mod tests {
             helper_stays(),
             takeover_not_finished(),
             folder_not_checked(),
+            identity_in_use("7", path),
         ];
         for os in [TargetOs::MacOs, TargetOs::Windows, TargetOs::Linux] {
             all.extend([

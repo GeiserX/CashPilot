@@ -6,13 +6,15 @@ use std::fs;
 use std::path::Path;
 
 /// Lock files that a copy of the app folder never meets.
-const ELSEWHERE: [&str; 8] = [
+const ELSEWHERE: [&str; 9] = [
     // In the folder of the system for this account.
     "com.cashpilot.desktop.keychain.lock",
     "keychain.lock",
     ".{DEFAULT_LABEL}.registration.lock",
     ".{LINUX_UNIT_NAME}.registration.lock",
     "helper-registration.lock",
+    // In the identity folder of a node.
+    ".cashpilot.lock",
     // In `.takeover.run`, which is left out as a whole.
     "3x-processes.lock",
     // The path of `pairing.json`, with the end added.
