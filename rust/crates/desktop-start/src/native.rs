@@ -28,6 +28,7 @@ use cashpilot_desktop_native::native::{
 use cashpilot_desktop_runtime::crypto::load_native_registry;
 use cashpilot_desktop_runtime::handover::native_node::may_start;
 use cashpilot_desktop_runtime::handover::texts::folder_not_checked;
+use cashpilot_desktop_runtime::native_registry::{self, LIST_WAIT, RegistryError};
 use cashpilot_desktop_runtime::service_lock::ServiceLock;
 use cashpilot_desktop_services::lifecycle::{
     RemovalRequest, delete_deployment_record, get_deployment, list_deployments,
@@ -50,6 +51,8 @@ const DOCKER_HAS_SOME: &str = "SELECT EXISTS (SELECT 1 FROM deployments WHERE ru
 const PROGRAMS_KNOWN: &str = "SELECT EXISTS (SELECT 1 FROM deployments WHERE runtime = 'native')";
 /// After this time a person who waits for another change reads that.
 const SAY_WAITING: Duration = Duration::from_secs(1);
+/// How long a change of the list waits for its next try.
+const LIST_AGAIN: Duration = Duration::from_millis(50);
 
 /// What a test gives itself.
 pub struct NativeParts {
@@ -77,6 +80,7 @@ impl NativeParts {
 /// The user asks for this service to run.
 pub(crate) struct Wanted<'a> {
     pub service: &'a ServiceRecord,
+    /// The logins. The program gets those that the catalog declares for it.
     pub env: BTreeMap<String, String>,
     /// The change of the firewall that the user said yes to.
     pub approval: Option<AdminStep>,
@@ -272,6 +276,51 @@ impl Native {
         })
     }
 
+    /// The variables that the catalog declares for the program of `slug`.
+    fn declared(&self, slug: &str) -> BTreeSet<String> {
+        let service = self.catalog.get(slug);
+        let of = service.map(|s| NativeService::from_catalog(&s.raw));
+        let env = of.map(|s| s.env).unwrap_or_default();
+        env.into_iter().map(|(key, _)| key).collect()
+    }
+
+    /// Take out of the entry of the held service what the catalog does not declare for its
+    /// program. An earlier version wrote all saved logins there, as plain text, and a start again
+    /// gives the program what the entry has. The process that runs is not touched.
+    ///
+    /// Not before the takeover ended: that one sees in the entry which data folder the program has.
+    async fn forget_undeclared(&self, held: &ServiceLock) -> Result<(), String> {
+        let declared = self.declared(held.slug());
+        let keep = |var: &String| {
+            let key = var.split_once('=').map_or(var.as_str(), |(key, _)| key);
+            declared.contains(key)
+        };
+        // Who reads the list next says what is wrong with it.
+        let Ok(list) = native_registry::read(held.app_dir()) else {
+            return Ok(());
+        };
+        let entry = list.entries.get(held.slug());
+        if entry.is_none_or(|e| e.env.iter().all(keep)) || may_start(held.app_dir()).is_err() {
+            return Ok(());
+        }
+        let deadline = tokio::time::Instant::now() + LIST_WAIT;
+        loop {
+            let done = native_registry::update_entry(held, |entry| {
+                if let Some(entry) = entry {
+                    entry.env.retain(keep);
+                }
+            });
+            match done {
+                Err(RegistryError::Lock(_) | RegistryError::Unwritten(_))
+                    if tokio::time::Instant::now() < deadline =>
+                {
+                    tokio::time::sleep(LIST_AGAIN).await;
+                }
+                done => return done.map_err(|e| e.to_string()),
+            }
+        }
+    }
+
     /// Do `step` of `slug`, and note how it ended: `done`, or `failed` with the reason.
     async fn change<F>(
         &self,
@@ -308,6 +357,8 @@ impl Native {
     pub async fn start(&self, slug: &str) -> Result<(), String> {
         let events = ("started", "start_error");
         self.change(slug, events, |p, held, _| async move {
+            let clean = self.forget_undeclared(&held).await;
+            clean.map_err(NativeError::Text)?;
             p.start(&held, slug).await
         })
         .await
@@ -316,7 +367,10 @@ impl Native {
     pub async fn stop(&self, slug: &str) -> Result<(), String> {
         let events = ("stopped", "stop_error");
         self.change(slug, events, |p, held, secs| async move {
-            p.stop(&held, slug, secs).await
+            let done = p.stop(&held, slug, secs).await;
+            // A stop never waits for this, and never fails because of it.
+            let _ = self.forget_undeclared(&held).await;
+            done
         })
         .await
     }
@@ -324,6 +378,8 @@ impl Native {
     pub async fn restart(&self, slug: &str) -> Result<(), String> {
         let events = ("restarted", "restart_error");
         self.change(slug, events, |p, held, secs| async move {
+            let clean = self.forget_undeclared(&held).await;
+            clean.map_err(NativeError::Text)?;
             p.restart(&held, slug, secs).await
         })
         .await
@@ -371,10 +427,15 @@ impl Native {
             let name = [("name", wanted.service.name.as_str())];
             return Err(say("go.runtime.native.changeRunning", &name));
         }
+        // When the new program cannot take its place, the one from before starts again.
+        self.forget_undeclared(&alone.lock).await?;
+        let declared = self.declared(slug);
+        let mut env = wanted.env;
+        env.retain(|key, _| declared.contains(key));
         let spec = NativeDeploySpec {
             slug: slug.clone(),
             service: NativeService::from_catalog(&wanted.service.raw),
-            env: wanted.env,
+            env,
             expected_container: None,
             admin_approval: wanted.approval,
             leaving: None,
@@ -583,6 +644,10 @@ impl Native {
         slug: &str,
     ) -> bool {
         if !matches!(self.runs_here(slug), Ok(true)) {
+            return false;
+        }
+        if let Err(e) = self.forget_undeclared(&held).await {
+            self.app.tell(&e);
             return false;
         }
         let list = provider.read_registry();

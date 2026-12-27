@@ -22,7 +22,7 @@ use cashpilot_desktop_start::native::NativeParts;
 use cashpilot_desktop_usage::get_usage;
 use serde_json::json;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use support::docker::FakeDocker;
@@ -64,7 +64,7 @@ fn program() -> Vec<u8> {
         "/bin/sh"
     };
     format!(
-        "#!{shell}\necho \"up with $API_KEY\"\ni=0\n\
+        "#!{shell}\nenv >\"$0.new\"\nmv \"$0.new\" \"$0.env\"\necho \"up with $API_KEY\"\ni=0\n\
          while [ $i -lt 1200 ]; do sleep 0.1; i=$((i+1)); done\n"
     )
     .into_bytes()
@@ -101,6 +101,8 @@ struct Home {
     docker: FakeDocker,
     source: Arc<Source>,
     windows: Option<Arc<FakeFirewallHost>>,
+    /// The variables that the catalog declares for the program.
+    env: serde_json::Value,
     round: Duration,
     each_round: fn(&Arc<DesktopApp>, &'static str),
     /// The usage and Activity are read all the time.
@@ -116,6 +118,7 @@ impl Home {
             docker: FakeDocker::new(ENGINE),
             source: Arc::default(),
             windows: None,
+            env: json!([]),
             round: Duration::from_secs(30),
             each_round: |_, _| {},
             measures: false,
@@ -137,7 +140,7 @@ impl Home {
         if self.windows.is_some() {
             binary["firewall_block"] = json!(["100.64.0.0/10"]);
         }
-        only_program(&mut parts, SLUG, YML, binary);
+        only_program(&mut parts, SLUG, YML, binary, &self.env);
         let firewall: Arc<dyn NativeFirewall> = match &self.windows {
             Some(windows) => Arc::new(HostFirewall(Shared(Arc::clone(windows)))),
             None => Arc::new(HostFirewall(NoWindowsFirewall)),
@@ -211,6 +214,50 @@ impl Home {
         let (runtime, _, pid) = self.row().unwrap();
         assert_eq!(runtime, "native");
         pid
+    }
+
+    /// The list as it is on the disk.
+    fn list(&self) -> String {
+        std::fs::read_to_string(self.path().join("native/state.json")).unwrap()
+    }
+
+    /// The environment that the program got at its last start. The next call waits for another one.
+    async fn environment(&self) -> Vec<String> {
+        let file = self.path().join("native/program/program.env");
+        until("the environment", || file.exists()).await;
+        let env = std::fs::read_to_string(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        env.lines().map(str::to_owned).collect()
+    }
+
+    /// The files of the data folder that have `text` in them.
+    fn files_with(&self, text: &str) -> Vec<PathBuf> {
+        let (mut folders, mut found) = (vec![self.path().to_owned()], Vec::new());
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let entry = entry.unwrap();
+                let kind = entry.file_type().unwrap();
+                if kind.is_dir() {
+                    folders.push(entry.path());
+                } else if kind.is_file() {
+                    let data = std::fs::read(entry.path()).unwrap_or_default();
+                    let has = data.windows(text.len()).any(|part| part == text.as_bytes());
+                    found.extend(has.then(|| entry.path()));
+                }
+            }
+        }
+        found
+    }
+
+    /// Write into the entry what a version wrote that kept all logins there.
+    fn add_the_login(&self) {
+        let mut list: serde_json::Value = serde_json::from_str(&self.list()).unwrap();
+        let env = &mut list["entries"][SLUG]["env"];
+        let mut vars = env.as_array().cloned().unwrap_or_default();
+        vars.push(json!(format!("API_KEY={}", key())));
+        *env = json!(vars);
+        std::fs::write(self.path().join("native/state.json"), list.to_string()).unwrap();
+        assert!(self.list().contains(&key()));
     }
 
     /// Docker was not asked to make, start, stop or remove anything of the service.
@@ -336,6 +383,101 @@ async fn without_docker_a_service_runs_as_a_program() {
     assert_eq!(app.events.errors(), [""; 0]);
     assert!(home.docker_left_alone());
     app.close().await;
+}
+
+/// The program gets the variables that the catalog declares for it, as Go fills them in. No other
+/// login reaches it, the list, or another file, whatever the user does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_program_gets_only_what_the_catalog_declares() {
+    let mut home = Home::new();
+    home.env = json!([
+        {"key": "NODE_NAME", "default": "node-{hostname}"},
+        {"key": "NODE_URL", "default": "at ${NODE_NAME}"},
+        {"key": "NODE_LABEL"},
+    ]);
+    home.docker.set_down(true);
+    let app = home.open();
+    let d = &app.desktop;
+    let name = format!("node-{}", cashpilot_desktop_app::device_hostname());
+    let label = format!("l-{}", "z".repeat(9));
+    let declared = [
+        format!("NODE_LABEL={label}"),
+        format!("NODE_NAME={name}"),
+        format!("NODE_URL=at {name}"),
+    ];
+    let clean = async |what: &str| {
+        let got = home.environment().await;
+        assert!(declared.iter().all(|v| got.contains(v)), "{what}: {got:?}");
+        assert!(!got.iter().any(|v| v.contains("API_KEY")), "{what}");
+        assert!(!got.iter().any(|v| v.contains(&key())), "{what}");
+        let list: serde_json::Value = serde_json::from_str(&home.list()).unwrap();
+        assert_eq!(list["entries"][SLUG]["env"], json!(declared), "{what}");
+        assert_eq!(
+            home.files_with(&key()),
+            [""; 0].map(PathBuf::from),
+            "{what}"
+        );
+    };
+    let login = [("API_KEY", key()), ("NODE_LABEL", label.clone())];
+    let login = login.map(|(k, v)| (k.to_owned(), v)).into();
+    let deploy = || d.deploys.deploy(SLUG, &login, Choice::default());
+    deploy().await.unwrap();
+    clean("a deploy").await;
+    deploy().await.unwrap();
+    clean("a second deploy").await;
+
+    home.add_the_login();
+    d.stop_service(SLUG).await.unwrap();
+    assert!(!home.list().contains(&key()), "a stop writes it");
+    home.add_the_login();
+    d.start_service(SLUG).await.unwrap();
+    clean("a start").await;
+    home.add_the_login();
+    d.restart_service(SLUG).await.unwrap();
+    clean("a restart").await;
+    let state = serde_json::to_string(&app.get_app_state().await.unwrap()).unwrap();
+    let told = format!("{state}{}{}", app.events.said(), app.log().await);
+    assert!(!told.contains(&key()));
+    app.close().await;
+}
+
+/// The entry of a former run has all saved logins. The app takes them out and leaves the program
+/// alone, and the next start does not have them either.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_old_entry_loses_its_logins_while_the_program_runs() {
+    let home = Home::new();
+    home.docker.set_down(true);
+    let first = home.session(async |app| {
+        app.deploy(Choice::default()).await.unwrap();
+        home.pid()
+    });
+    home.environment().await;
+    home.add_the_login();
+    let without = |list: &str| {
+        let mut list: serde_json::Value = serde_json::from_str(list).unwrap();
+        list["entries"][SLUG].as_object_mut().unwrap().remove("env");
+        list
+    };
+    let before = without(&home.list());
+    home.session(async |app| {
+        app.desktop.native.look_after().await;
+        until("a list without the login", || !home.list().contains(&key())).await;
+        assert_eq!(without(&home.list()), before, "the entry changed");
+        assert!(alive(&first) && home.pid() == first);
+    });
+
+    home.add_the_login();
+    end(&first).await;
+    home.session(async |app| {
+        app.desktop.native.look_after().await;
+        let got = home.environment().await;
+        assert_ne!(home.pid(), first);
+        assert!(
+            !got.iter().any(|v| v.contains(&key())),
+            "the program got it"
+        );
+        assert!(!home.list().contains(&key()));
+    });
 }
 
 /// The program lives on while no window is open. When it is gone, as after a restart of the
@@ -759,6 +901,12 @@ async fn the_rule_of_the_firewall_needs_a_yes() {
         Path::new(&rule.program).starts_with(home.path()),
         "{rule:?}"
     );
+    // A deploy that ends here leaves the entry from before, without the logins that it had.
+    home.add_the_login();
+    let ours = std::mem::take(&mut *windows.rules.lock().unwrap());
+    app.deploy(Choice::default()).await.unwrap_err();
+    assert!(!home.list().contains(&key()), "a refused deploy keeps it");
+    *windows.rules.lock().unwrap() = ours;
     d.restart_service(SLUG).await.unwrap();
     let asked = RemovalRequest::default();
     d.remove_service_report(SLUG, &asked).await.unwrap();

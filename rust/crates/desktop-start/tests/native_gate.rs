@@ -40,6 +40,10 @@ mod tests {
     const KEYS: &str = ".mysterium/keystore";
     /// The program notes each start here, in the home folder that it sees.
     const STARTS: &str = ".mysterium/starts";
+    /// The names of the variables that the last start got.
+    const VARIABLES: &str = ".mysterium/variables";
+    /// The login that the list of the earlier version has.
+    const LOGIN: &str = "MYSTNODES_EMAIL";
     const ADDRESS: &str = "00112233445566778899aabbccddeeff00112233";
     /// The process ends hard while it takes over, before it stopped anything.
     const CUT_OFF: &str = "CASHPILOT_TEST_CUT_OFF";
@@ -59,6 +63,8 @@ docker:
     pub fn the_program() {
         let home = PathBuf::from(std::env::var_os("HOME").unwrap());
         let keys = fs::read_dir(home.join(KEYS)).unwrap().count();
+        let names: Vec<_> = std::env::vars_os().map(|(name, _)| name).collect();
+        fs::write(home.join(VARIABLES), format!("{names:?}")).unwrap();
         let mut starts = fs::OpenOptions::new();
         let starts = starts.create(true).append(true).open(home.join(STARTS));
         // In one piece, for who reads meanwhile.
@@ -91,7 +97,7 @@ docker:
             "os": os, "arch": arch, "url": "https://example.com/myst", "sha256": "0".repeat(64),
             "archive": "none", "bin": "myst",
         });
-        only_program(&mut parts, "mysterium", YML, binary);
+        only_program(&mut parts, "mysterium", YML, binary, &json!([]));
         parts.native = NativeParts {
             platform: (os.to_owned(), arch.to_owned()),
             firewall: Arc::new(HostFirewall(NoWindowsFirewall)),
@@ -392,6 +398,8 @@ docker:
     async fn an_upgrade_keeps_the_service() {
         let computer = Computer2x::new().await;
         let old = computer.starts()[0];
+        let raw = || fs::read_to_string(computer.app.join(STATE)).unwrap();
+        assert!(raw().contains(LOGIN));
         let done = computer.first_start();
         assert_eq!(done.state, TakeoverState::Done, "{}", done.detail);
         assert_eq!(computer.running(), [0; 0], "the takeover starts nothing");
@@ -401,6 +409,9 @@ docker:
         window.rounds().await;
         let ours = computer.the_only_one();
         assert_ne!(ours, old);
+        assert!(!raw().contains(LOGIN), "the list keeps a login");
+        let got = fs::read_to_string(computer.home.join(VARIABLES)).unwrap();
+        assert!(got.contains("HOME") && !got.contains(LOGIN), "{got}");
         let helper = computer.open("the_helper");
         window.rounds().await;
         window.close().await;
