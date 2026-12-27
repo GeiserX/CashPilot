@@ -1978,7 +1978,8 @@ mod windows_gate_tests {
 }
 
 fn main() {
-    if std::env::args().nth(1).as_deref() == Some("--test-node-ticker") {
+    // A node is told its folder before its own arguments.
+    if std::env::args().any(|arg| arg == "--test-node-ticker") {
         let mut i = 0u64;
         loop {
             i += 1;
