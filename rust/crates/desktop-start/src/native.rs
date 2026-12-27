@@ -22,11 +22,11 @@ use cashpilot_desktop_native::firewall::{
     AdminStep, HostFirewall, NativeFirewall, name_admin_approval,
 };
 use cashpilot_desktop_native::native::{
-    Downloader, NATIVE_RUNTIME_KIND, NativeDeploySpec, NativeError, NativeInfo, NativeProvider,
-    NativeService, go_os_arch, stop_timeout_seconds,
+    Downloader, Gate, NATIVE_RUNTIME_KIND, NativeDeploySpec, NativeError, NativeInfo,
+    NativeProvider, NativeService, go_os_arch, stop_timeout_seconds,
 };
 use cashpilot_desktop_runtime::crypto::load_native_registry;
-use cashpilot_desktop_runtime::handover::native_node::may_start;
+use cashpilot_desktop_runtime::handover::native_node::{is_of_this_version, may_start};
 use cashpilot_desktop_runtime::handover::texts::folder_not_checked;
 use cashpilot_desktop_runtime::service_lock::ServiceLock;
 use cashpilot_desktop_services::lifecycle::{
@@ -35,9 +35,9 @@ use cashpilot_desktop_services::lifecycle::{
 };
 use cashpilot_desktop_services::{DesktopCatalogProvider, ServiceRecord};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 const RUNNING: &str = "running";
@@ -59,7 +59,7 @@ pub struct NativeParts {
     pub downloader: Arc<dyn Downloader>,
     /// The program that starts the others: this one, by a flag that `main` handles first. So the
     /// list has a program before it runs.
-    pub gate: Option<PathBuf>,
+    pub gate: Gate,
 }
 
 impl NativeParts {
@@ -69,7 +69,7 @@ impl NativeParts {
             platform: (os.to_owned(), arch.to_owned()),
             firewall: Arc::new(HostFirewall(ThisFirewall)),
             downloader: Arc::new(Download::product()),
-            gate: std::env::current_exe().ok(),
+            gate: Gate::of_this_app(),
         }
     }
 }
@@ -89,7 +89,7 @@ pub struct Native {
     platform: (String, String),
     firewall: Arc<dyn NativeFirewall>,
     downloader: Arc<dyn Downloader>,
-    gate: Option<PathBuf>,
+    gate: Gate,
     provider: OnceLock<Arc<NativeProvider>>,
     /// Whether Docker had something at its last answer.
     docker_had_some: AtomicBool,
@@ -131,17 +131,25 @@ impl Native {
                 Arc::clone(&self.downloader),
             );
             provider.set_platform(&self.platform.0, &self.platform.1);
-            if let Some(gate) = &self.gate {
-                provider.set_gate_exe(gate.clone());
-            }
+            provider.set_gate(self.gate.clone());
             let dir = app_dir.to_owned();
             // An earlier version can come back, so the answer is never kept. It knows nothing of
             // the turn of this process, and can work beside it.
-            let at_start = left_by_an_earlier_version(&dir).unwrap_or_default();
+            // When the list cannot be read now, the first time that it can counts. A program that
+            // the earlier version started since then is not one that was there.
+            let opened = chrono::Utc::now();
+            let at_start = Mutex::new(left_by_an_earlier_version(&dir).ok());
             provider.set_may_start(move || {
                 may_start(&dir)?;
                 let now = left_by_an_earlier_version(&dir)?;
-                match now.is_subset(&at_start) {
+                let mut at_start = at_start.lock().unwrap();
+                let at_start = at_start.get_or_insert_with(|| {
+                    let was_there = |(_, start): &&(i32, String)| {
+                        chrono::DateTime::parse_from_rfc3339(start).is_ok_and(|at| at <= opened)
+                    };
+                    now.iter().filter(was_there).cloned().collect()
+                });
+                match now.is_subset(at_start) {
                     true => Ok(()),
                     false => Err(folder_not_checked()),
                 }
@@ -602,6 +610,8 @@ impl Native {
         if !matches!(self.runs_here(slug), Ok(true)) {
             return false;
         }
+        // What cannot be settled now is looked at again in the next round.
+        let _ = provider.settle_start(&held, slug).await;
         let list = provider.read_registry();
         let wanted = list.is_ok_and(|l| l.entries.get(slug).is_some_and(|e| e.desired != STOPPED));
         let list = provider.list().unwrap_or_default();
@@ -639,12 +649,11 @@ impl Native {
     }
 }
 
-/// The number and the start of each process that an earlier version noted in the list. This version
-/// notes `ownGroup` with its own, and an earlier one drops that when it writes.
+/// The number and the start of each process that an earlier version noted in the list.
 fn left_by_an_earlier_version(app_dir: &Path) -> Result<BTreeSet<(i32, String)>, String> {
     let list = load_native_registry(app_dir)?.unwrap_or_default();
     let all = list.entries.into_values();
-    let others = all.filter(|e| e.pid > 0 && e.extra.get("ownGroup") != Some(&true.into()));
+    let others = all.filter(|e| e.pid > 0 && !is_of_this_version(e));
     Ok(others.map(|e| (e.pid, e.started_at)).collect())
 }
 
@@ -687,5 +696,43 @@ impl Desktop {
             self.native.look_after().await;
         }
         self.native.let_go().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cashpilot_desktop_native::native::is_hex_sha256;
+    use cashpilot_desktop_services::catalog_view::shipped;
+
+    /// Nothing without a checksum is downloaded or started, so each program needs one.
+    #[test]
+    fn every_program_of_the_catalog_has_a_checksum() {
+        let catalog = DesktopCatalogProvider::new(shipped().catalog());
+        let programs: Vec<_> = catalog
+            .list_visible()
+            .iter()
+            .flat_map(|s| NativeService::from_catalog(&s.raw).binaries)
+            .collect();
+        assert!(!programs.is_empty());
+        for program in programs {
+            assert!(is_hex_sha256(&program.sha256), "{}", program.url);
+        }
+    }
+
+    /// A program that starts right now is one of this version, also when the list has no more
+    /// about it. Else a start at that moment would say that the folder was not checked.
+    #[test]
+    fn a_program_that_starts_is_not_one_of_an_earlier_version() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("native")).unwrap();
+        for (mark, found) in [("starting", 0), ("ownGroup", 0), ("unknown", 1)] {
+            let list = serde_json::json!({"entries": {"demo": {
+                "slug": "demo", "pid": 7, "desired": "running", mark: true,
+            }}});
+            std::fs::write(dir.path().join("native/state.json"), list.to_string()).unwrap();
+            let others = left_by_an_earlier_version(dir.path()).unwrap();
+            assert_eq!(others.len(), found, "{mark}");
+        }
     }
 }

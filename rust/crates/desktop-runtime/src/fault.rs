@@ -8,14 +8,14 @@ use std::path::Path;
 
 /// `kind` and the last part of `path` name the point, for example `rename config.json`.
 #[cfg(any(test, feature = "fault-injection"))]
-pub(crate) fn reached(kind: &str, path: &Path) -> io::Result<()> {
+pub fn reached(kind: &str, path: &Path) -> io::Result<()> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     hook::run(&format!("{kind} {name}"))
 }
 
 #[cfg(not(any(test, feature = "fault-injection")))]
 #[inline]
-pub(crate) fn reached(_kind: &str, _path: &Path) -> io::Result<()> {
+pub fn reached(_kind: &str, _path: &Path) -> io::Result<()> {
     Ok(())
 }
 

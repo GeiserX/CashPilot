@@ -1183,48 +1183,49 @@ fn signal_verified_inner(
             }
             id.create_time_ms == expected_create_time_ms
         };
+        let same = || match probe(pid as i32) {
+            LiveProcessProbe::Alive(id) => Ok(identity_matches(&id)),
+            LiveProcessProbe::NotFound => Ok(false),
+            LiveProcessProbe::Unreadable { reason, .. } => {
+                Err(format!("cannot verify pid={pid} before signal: {reason}"))
+            }
+        };
         let pidfd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::pid_t, 0u32) } as i32;
         if pidfd >= 0 {
-            let matches = match probe(pid as i32) {
-                LiveProcessProbe::Alive(id) => identity_matches(&id),
-                LiveProcessProbe::NotFound => false,
-                LiveProcessProbe::Unreadable { reason, .. } => {
+            let leads = match last_look(|| group && leads_a_group(pid), same) {
+                Ok(Some(leads)) => leads,
+                not_it => {
                     unsafe { libc::close(pidfd) };
-                    return Err(format!("cannot verify pid={pid} before signal: {reason}"));
+                    return not_it.map(drop);
                 }
             };
-            if !matches {
-                unsafe { libc::close(pidfd) };
-                return Ok(());
-            }
-            if group {
-                let own_pgid = unsafe { libc::getpgrp() };
-                let target_pgid = unsafe { libc::getpgid(pid as i32) };
-                if target_pgid == pid as i32 && target_pgid != own_pgid {
-                    let rc = unsafe { libc::kill(-(pid as i32), signum) };
-                    let err = std::io::Error::last_os_error();
-                    unsafe { libc::close(pidfd) };
-                    if rc != 0 && err.raw_os_error() != Some(libc::ESRCH) {
-                        return Err(format!("kill(-{pid}, {signum}) failed: {err}"));
-                    }
-                    return Ok(());
-                }
-            }
-            let rc = unsafe {
-                libc::syscall(
-                    libc::SYS_pidfd_send_signal,
-                    pidfd,
-                    signum,
-                    std::ptr::null::<libc::siginfo_t>(),
-                    0u32,
-                )
+            // Linux 6.9 knows the group by the process too, so not even its number is asked.
+            const PIDFD_SIGNAL_PROCESS_GROUP: u32 = 1 << 2;
+            let send = |flags: u32| {
+                let rc = unsafe {
+                    libc::syscall(
+                        libc::SYS_pidfd_send_signal,
+                        pidfd,
+                        signum,
+                        std::ptr::null::<libc::siginfo_t>(),
+                        flags,
+                    )
+                };
+                let err = std::io::Error::last_os_error();
+                (rc != 0).then_some(err)
             };
-            let err = std::io::Error::last_os_error();
+            let mut failed = send(if leads { PIDFD_SIGNAL_PROCESS_GROUP } else { 0 });
+            if leads && failed.as_ref().and_then(std::io::Error::raw_os_error) == Some(libc::EINVAL)
+            {
+                failed = signal_group(pid, signum).err();
+            }
             unsafe { libc::close(pidfd) };
-            if rc != 0 && err.raw_os_error() != Some(libc::ESRCH) {
-                return Err(format!("pidfd_send_signal({pid}, {signum}) failed: {err}"));
-            }
-            return Ok(());
+            return match failed {
+                Some(err) if err.raw_os_error() != Some(libc::ESRCH) => {
+                    Err(format!("the signal {signum} to {pid} failed: {err}"))
+                }
+                _ => Ok(()),
+            };
         }
         let open_err = std::io::Error::last_os_error();
         if open_err.raw_os_error() == Some(libc::ESRCH) {
@@ -1234,38 +1235,21 @@ fn signal_verified_inner(
             return Err(format!("pidfd_open({pid}) failed: {open_err}"));
         }
         // Fallback when pidfd_open is unavailable (ENOSYS): re-verify then signal.
-        match probe(pid as i32) {
-            LiveProcessProbe::Alive(id) if identity_matches(&id) => {
-                if group {
-                    signal_process_group(pid, kill)
-                } else {
-                    signal_pid(pid, kill)
-                }
-            }
-            LiveProcessProbe::NotFound | LiveProcessProbe::Alive(_) => Ok(()),
-            LiveProcessProbe::Unreadable { reason, .. } => {
-                Err(format!("cannot verify pid={pid} before signal: {reason}"))
-            }
-        }
+        send_after(last_look(|| group && leads_a_group(pid), same)?, pid, kill)
     }
     #[cfg(target_os = "macos")]
     {
         let _ = (expected_boot_id, expected_start_ticks);
-        match probe(pid as i32) {
-            LiveProcessProbe::Alive(id)
-                if id.exe_path == expected_exe && id.create_time_ms == expected_create_time_ms =>
-            {
-                if group {
-                    signal_process_group(pid, kill)
-                } else {
-                    signal_pid(pid, kill)
-                }
+        let same = || match probe(pid as i32) {
+            LiveProcessProbe::Alive(id) => {
+                Ok(id.exe_path == expected_exe && id.create_time_ms == expected_create_time_ms)
             }
-            LiveProcessProbe::NotFound | LiveProcessProbe::Alive(_) => Ok(()),
+            LiveProcessProbe::NotFound => Ok(false),
             LiveProcessProbe::Unreadable { reason, .. } => {
                 Err(format!("cannot verify pid={pid} before signal: {reason}"))
             }
-        }
+        };
+        send_after(last_look(|| group && leads_a_group(pid), same)?, pid, kill)
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     {
@@ -1281,28 +1265,68 @@ fn signal_verified_inner(
     }
 }
 
-/// Unconditionally send `SIGKILL` to a dedicated process group `pgid` that this process
-/// created with [`configure_detached_process_group`], even after the group leader has exited
-/// and become an unreaped zombie (where `getpgid(leader)` returns `ESRCH` on macOS).
+/// What has to be known before a signal: whether the process leads a group, and whether it is the
+/// expected one. The second is asked last, so that nothing comes between its answer and the
+/// signal. `None`: it is another process, or it has ended.
+#[cfg(unix)]
+fn last_look(
+    leads: impl FnOnce() -> bool,
+    same: impl FnOnce() -> Result<bool, String>,
+) -> Result<Option<bool>, String> {
+    let leads = leads();
+    Ok(same()?.then_some(leads))
+}
+
+#[cfg(unix)]
+fn send_after(look: Option<bool>, pid: u32, kill: bool) -> Result<(), String> {
+    let signum = if kill { libc::SIGKILL } else { libc::SIGTERM };
+    match look {
+        None => Ok(()),
+        Some(false) => signal_pid(pid, kill),
+        Some(true) => match signal_group(pid, signum) {
+            Err(e) if e.raw_os_error() != Some(libc::ESRCH) => {
+                Err(format!("kill(-{pid}, {signum}) failed: {e}"))
+            }
+            _ => Ok(()),
+        },
+    }
+}
+
+/// Whether `pid` leads a group of its own, and not the one of this process.
 #[cfg(unix)]
 #[allow(unsafe_code)]
-pub fn kill_owned_process_group(pgid: u32) -> Result<(), String> {
-    let pgid_i32 = pgid as i32;
-    if pgid_i32 <= 0 {
+fn leads_a_group(pid: u32) -> bool {
+    let pid = pid as i32;
+    unsafe { libc::getpgid(pid) == pid && libc::getpgrp() != pid }
+}
+
+/// 0 as the signal asks only whether the group has somebody.
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn signal_group(pgid: u32, signum: i32) -> std::io::Result<()> {
+    match unsafe { libc::kill(-(pgid as i32), signum) } {
+        0 => Ok(()),
+        _ => Err(std::io::Error::last_os_error()),
+    }
+}
+
+/// Whether a group with this number has somebody. It says nothing about who that is: once the
+/// first process of a group has ended and was collected, the number can be somebody else's.
+#[cfg(unix)]
+pub fn group_has_somebody(pgid: u32) -> bool {
+    pgid > 1 && signal_group(pgid, 0).is_ok()
+}
+
+/// End everything in the group `pgid`, which this process made with
+/// [`configure_detached_process_group`]. Its first process may have ended: until somebody has
+/// waited for it, the number is its own, though macOS then says that it leads no group.
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn kill_owned_process_group(pgid: u32) -> Result<(), String> {
+    if pgid <= 1 || pgid as i32 == unsafe { libc::getpgrp() } {
         return Ok(());
     }
-    let own_pgid = unsafe { libc::getpgrp() };
-    if pgid_i32 == own_pgid {
-        return Ok(());
-    }
-    let rc = unsafe { libc::kill(-pgid_i32, libc::SIGKILL) };
-    if rc != 0 {
-        let err = std::io::Error::last_os_error();
-        if err.raw_os_error() != Some(libc::ESRCH) {
-            return Err(format!("kill(-{pgid}, SIGKILL) failed: {err}"));
-        }
-    }
-    Ok(())
+    send_after(Some(true), pgid, true)
 }
 
 /// [`kill_owned_process_group`] for the group of a direct child that has ended and that nobody has
@@ -1414,28 +1438,101 @@ pub fn configure_detached_process_group(cmd: &mut std::process::Command) {
     }
 }
 
+/// The process that `cmd` starts gets `file` too, and keeps it when it becomes another program.
+/// Every file that Rust opens is closed in a new program otherwise. `file` must be open until the
+/// process has started.
+#[cfg(unix)]
+#[allow(unsafe_code)]
+pub fn inherit_file(cmd: &mut std::process::Command, file: &std::fs::File) {
+    use std::os::unix::io::AsRawFd;
+    use std::os::unix::process::CommandExt;
+    let fd = file.as_raw_fd();
+    // SAFETY: `fcntl` is async-signal-safe per POSIX.1-2008. It changes the copy of the child only.
+    unsafe {
+        cmd.pre_exec(move || match libc::fcntl(fd, libc::F_SETFD, 0) {
+            -1 => Err(std::io::Error::last_os_error()),
+            _ => Ok(()),
+        });
+    }
+}
+
+/// The processes that have the file at `path` open, of those that this account may look at.
+/// Empty also when the system does not say it.
+pub fn processes_with_open_file(path: &std::path::Path) -> Vec<u32> {
+    let Ok(path) = std::fs::canonicalize(path) else {
+        return Vec::new();
+    };
+    open_file_holders(&path)
+}
+
+#[cfg(target_os = "linux")]
+fn open_file_holders(path: &std::path::Path) -> Vec<u32> {
+    let has_it = |pid: &u32| {
+        std::fs::read_dir(format!("/proc/{pid}/fd")).is_ok_and(|files| {
+            files
+                .flatten()
+                .any(|file| std::fs::read_link(file.path()).is_ok_and(|open| open == path))
+        })
+    };
+    let Ok(all) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    all.flatten()
+        .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
+        .filter(has_it)
+        .collect()
+}
+
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+fn open_file_holders(path: &std::path::Path) -> Vec<u32> {
+    use std::os::unix::ffi::OsStrExt;
+    /// `libproc.h`; the crate `libc` does not have it.
+    const PROC_ALL_PIDS: u32 = 1;
+    unsafe extern "C" {
+        fn proc_listpidspath(
+            kind: u32,
+            info: u32,
+            path: *const libc::c_char,
+            flags: u32,
+            buffer: *mut libc::c_void,
+            size: libc::c_int,
+        ) -> libc::c_int;
+    }
+    let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return Vec::new();
+    };
+    let mut pids = [0_i32; 256];
+    // SAFETY: the path ends with a zero, and the size is the one of the buffer.
+    let bytes = unsafe {
+        proc_listpidspath(
+            PROC_ALL_PIDS,
+            0,
+            path.as_ptr(),
+            0,
+            pids.as_mut_ptr().cast(),
+            size_of_val(&pids) as libc::c_int,
+        )
+    };
+    let found = usize::try_from(bytes).unwrap_or(0) / size_of::<i32>();
+    pids.iter()
+        .take(found)
+        .filter_map(|&pid| u32::try_from(pid).ok().filter(|&pid| pid > 0))
+        .collect()
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn open_file_holders(_path: &std::path::Path) -> Vec<u32> {
+    Vec::new()
+}
+
 /// Signal a process and, on Unix, its entire process group when it leads its own group
 /// (`getpgid(pid) == pid` and distinct from our own pgid). Falls back to signalling `pid`
 /// alone for legacy processes not in their own group, never signalling our own group.
 pub fn signal_process_group(pid: u32, kill: bool) -> Result<(), String> {
     #[cfg(unix)]
-    #[allow(unsafe_code)]
     {
-        let signum = if kill { libc::SIGKILL } else { libc::SIGTERM };
-        let pid_i32 = pid as i32;
-        let own_pgid = unsafe { libc::getpgrp() };
-        let target_pgid = unsafe { libc::getpgid(pid_i32) };
-        if target_pgid == pid_i32 && target_pgid != own_pgid {
-            let rc = unsafe { libc::kill(-pid_i32, signum) };
-            if rc != 0 {
-                let err = std::io::Error::last_os_error();
-                if err.raw_os_error() != Some(libc::ESRCH) {
-                    return Err(format!("kill(-{pid}, {signum}) failed: {err}"));
-                }
-            }
-            return Ok(());
-        }
-        signal_pid(pid, kill)
+        send_after(Some(leads_a_group(pid)), pid, kill)
     }
     #[cfg(windows)]
     {
@@ -1449,65 +1546,162 @@ pub fn signal_process_group(pid: u32, kill: bool) -> Result<(), String> {
     }
 }
 
-/// Explicit Windows Job Object wrapper (WITHOUT `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) so
-/// dropping the handle when CashPilot exits or detaches does NOT terminate the native
-/// service, while calling [`NativeJob::terminate`] explicitly kills the entire process tree.
-/// On non-Windows platforms this is a zero-sized no-op (Unix uses process groups).
+/// The Windows job of one program. It ends the program with all that it started
+/// ([`Self::terminate`]), and it ends nothing when this app goes away, because it has no
+/// `KILL_ON_JOB_CLOSE`. Elsewhere it does nothing: there a program has a group of its own.
 pub struct NativeJob {
     #[cfg(windows)]
     handle: usize,
 }
 
 impl NativeJob {
-    /// Assign `pid` to a new Job Object without `KILL_ON_JOB_CLOSE`.
+    /// A job for the process `pid`, if that is still the one with this program and this start.
+    /// `None`: it is not. The question and the job use the same handle, so no other process that
+    /// gets the number meanwhile can be put into the job.
     #[allow(unsafe_code)]
-    pub fn assign_pid(pid: u32) -> Result<Self, String> {
+    pub fn of_process(
+        pid: u32,
+        exe_path: &str,
+        create_time_ms: i64,
+    ) -> Result<Option<Self>, String> {
         #[cfg(windows)]
         {
-            use windows_sys::Win32::Foundation::{CloseHandle, GetLastError};
-            use windows_sys::Win32::System::JobObjects::{
-                AssignProcessToJobObject, CreateJobObjectW,
+            use windows_sys::Win32::Foundation::{
+                CloseHandle, ERROR_INVALID_PARAMETER, GetLastError,
             };
             use windows_sys::Win32::System::Threading::{
-                OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
+                OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
+                PROCESS_TERMINATE,
             };
-
-            let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
-            if job.is_null() {
-                return Err(format!(
-                    "CreateJobObjectW failed with Win32 error {}",
-                    unsafe { GetLastError() }
-                ));
+            let access = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA | PROCESS_TERMINATE;
+            let process = unsafe { OpenProcess(access, 0, pid) };
+            if process.is_null() {
+                return match unsafe { GetLastError() } {
+                    ERROR_INVALID_PARAMETER => Ok(None),
+                    e => Err(format!(
+                        "OpenProcess(pid={pid}) failed with Win32 error {e}"
+                    )),
+                };
             }
-            let proc_handle = unsafe { OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid) };
-            if proc_handle.is_null() {
-                let err = unsafe { GetLastError() };
-                unsafe { CloseHandle(job) };
-                return Err(format!(
-                    "OpenProcess(SET_QUOTA|TERMINATE, pid={pid}) failed with Win32 error {err}"
-                ));
-            }
-            let assigned = unsafe { AssignProcessToJobObject(job, proc_handle) };
-            let assign_err = if assigned == 0 {
-                unsafe { GetLastError() }
-            } else {
-                0
+            let job = match windows_identity_of(process) {
+                Ok((exe, start))
+                    if start == create_time_ms
+                        && crate::takeover::same_path(
+                            &exe,
+                            exe_path,
+                            crate::paths::TargetOs::Windows,
+                        ) =>
+                {
+                    Self::of_handle(process).map(Some)
+                }
+                Ok(_) => Ok(None),
+                Err(e) => Err(format!(
+                    "process {pid} cannot be identified: Win32 error {e}"
+                )),
             };
-            unsafe { CloseHandle(proc_handle) };
-            if assigned == 0 {
-                unsafe { CloseHandle(job) };
-                return Err(format!(
-                    "AssignProcessToJobObject(pid={pid}) failed with Win32 error {assign_err}"
-                ));
-            }
-            Ok(Self {
-                handle: job as usize,
-            })
+            unsafe { CloseHandle(process) };
+            job
         }
         #[cfg(not(windows))]
         {
-            let _ = pid;
-            Ok(Self {})
+            let _ = (pid, exe_path, create_time_ms);
+            Ok(Some(Self {}))
+        }
+    }
+
+    /// A job for the process behind `process`, which the caller keeps open.
+    #[cfg(windows)]
+    #[allow(unsafe_code)]
+    pub fn of_handle(process: std::os::windows::io::RawHandle) -> Result<Self, String> {
+        let job = Self::new()?;
+        job.add(process)?;
+        Ok(job)
+    }
+
+    #[cfg(windows)]
+    #[allow(unsafe_code)]
+    fn new() -> Result<Self, String> {
+        use windows_sys::Win32::Foundation::GetLastError;
+        use windows_sys::Win32::System::JobObjects::CreateJobObjectW;
+        let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        if job.is_null() {
+            let e = unsafe { GetLastError() };
+            return Err(format!("CreateJobObjectW failed with Win32 error {e}"));
+        }
+        Ok(Self {
+            handle: job as usize,
+        })
+    }
+
+    #[cfg(windows)]
+    #[allow(unsafe_code)]
+    fn add(&self, process: std::os::windows::io::RawHandle) -> Result<(), String> {
+        use windows_sys::Win32::Foundation::{GetLastError, HANDLE};
+        use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;
+        if unsafe { AssignProcessToJobObject(self.handle as HANDLE, process as HANDLE) } == 0 {
+            let e = unsafe { GetLastError() };
+            return Err(format!(
+                "AssignProcessToJobObject failed with Win32 error {e}"
+            ));
+        }
+        Ok(())
+    }
+
+    /// Whether everything in the job ends when nobody has the job open any more.
+    #[cfg(windows)]
+    #[allow(unsafe_code)]
+    fn ends_with_its_owner(&self, yes: bool) -> Result<(), String> {
+        use windows_sys::Win32::Foundation::{GetLastError, HANDLE};
+        use windows_sys::Win32::System::JobObjects::{
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JobObjectExtendedLimitInformation, SetInformationJobObject,
+        };
+        let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
+        if yes {
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        }
+        let set = unsafe {
+            SetInformationJobObject(
+                self.handle as HANDLE,
+                JobObjectExtendedLimitInformation,
+                std::ptr::from_ref(&limits).cast(),
+                std::mem::size_of_val(&limits) as u32,
+            )
+        };
+        if set == 0 {
+            let e = unsafe { GetLastError() };
+            return Err(format!(
+                "SetInformationJobObject failed with Win32 error {e}"
+            ));
+        }
+        Ok(())
+    }
+
+    /// Whether nothing in the job runs any more. A question that Windows does not answer is no yes.
+    #[allow(unsafe_code)]
+    pub fn is_empty(&self) -> bool {
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::Foundation::HANDLE;
+            use windows_sys::Win32::System::JobObjects::{
+                JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JobObjectBasicAccountingInformation,
+                QueryInformationJobObject,
+            };
+            let mut now: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = unsafe { std::mem::zeroed() };
+            let read = unsafe {
+                QueryInformationJobObject(
+                    self.handle as HANDLE,
+                    JobObjectBasicAccountingInformation,
+                    std::ptr::from_mut(&mut now).cast(),
+                    std::mem::size_of_val(&now) as u32,
+                    std::ptr::null_mut(),
+                )
+            };
+            read != 0 && now.ActiveProcesses == 0
+        }
+        #[cfg(not(windows))]
+        {
+            true
         }
     }
 
@@ -1632,108 +1826,170 @@ pub fn parent_exe_path() -> Option<String> {
     }
 }
 
-/// Find the oldest live process (smallest `create_time_ms`) owned by this user whose
-/// executable path matches `expected_exe` and whose start time is at or after
-/// `min_create_time_ms` (used by `--native-gate` recovery on Windows if CashPilot died
-/// between Step 4 and Step 5 after the short-lived gate exited).
-pub fn find_live_process_by_exe_since(
-    expected_exe: &str,
-    min_create_time_ms: i64,
-) -> Option<(i32, String, i64)> {
-    let os = if cfg!(windows) {
-        crate::paths::TargetOs::Windows
-    } else if cfg!(target_os = "macos") {
-        crate::paths::TargetOs::MacOs
-    } else {
-        crate::paths::TargetOs::Linux
-    };
-    let pids = list_candidate_pids().ok()?;
-    let mut oldest: Option<(i32, String, i64)> = None;
-    for (pid, _) in pids {
-        if let LiveProcessProbe::Alive(id) = look_at_pid(pid as i32)
-            && id.create_time_ms >= min_create_time_ms
-            && crate::takeover::same_path(&id.exe_path, expected_exe, os)
-        {
-            let pid_i32 = pid as i32;
-            let is_older = oldest.as_ref().is_none_or(|(best_pid, _, best_ct)| {
-                (id.create_time_ms, pid_i32) < (*best_ct, *best_pid)
-            });
-            if is_older {
-                oldest = Some((pid_i32, id.exe_path, id.create_time_ms));
-            }
-        }
-    }
-    oldest
-}
-
-/// Windows `--native-gate` runner: starts `program` directly with `CREATE_NO_WINDOW |
-/// CREATE_NEW_PROCESS_GROUP` (no `KILL_ON_JOB_CLOSE` job and no long-lived gate wrapper),
-/// redirects stdout/stderr straight into the service log file, reads the spawned process's
-/// `(pid, exe_path, create_time_ms)`, invokes `on_ready` (to write the `OK:` line to the
-/// parent), and returns immediately so the gate exits and unlocks the CashPilot executable
-/// for updates/renames while the service continues running.
+/// The start of `program` in the gate, on Windows. The new process is there and has not run yet
+/// when `may_run` is asked. It runs only after a yes, and then this returns: the gate ends and the
+/// program goes on, so nothing keeps the file of this app busy.
 ///
-/// On ANY error after `spawn()` (including identity-read failure or failed `on_ready` write),
-/// kills and waits for the spawned child so no untracked node is ever leaked.
+/// Nothing is left behind before that. The gate and the new process are in one job that ends both
+/// when the gate ends, for whatever reason. The gate goes into it first, so there is no moment
+/// without it. An error is one of a gate that must end now: the job lives until then.
 #[cfg(windows)]
 #[allow(unsafe_code)]
-pub fn spawn_windows_gate_detached(
+pub fn windows_gate(
     program: &std::path::Path,
     args: &[String],
     env: &[(String, String)],
     stdout_file: std::fs::File,
     stderr_file: std::fs::File,
-    on_ready: impl FnOnce(u32, &str, i64) -> Result<(), String>,
+    may_run: impl FnOnce(u32, &str, i64) -> Result<(), String>,
 ) -> Result<(), String> {
+    use std::os::windows::io::AsRawHandle;
     use std::os::windows::process::CommandExt;
-    use windows_sys::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW};
+    use windows_sys::Win32::System::Threading::{
+        CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, CREATE_SUSPENDED, GetCurrentProcess,
+    };
 
-    let mut cmd = std::process::Command::new(program);
-    cmd.args(args)
+    // Never closed here: that would end this process before it could say why.
+    let both = std::mem::ManuallyDrop::new(NativeJob::new()?);
+    both.ends_with_its_owner(true)?;
+    both.add(unsafe { GetCurrentProcess() } as _)?;
+
+    let child = std::process::Command::new(program)
+        .args(args)
         .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::from(stdout_file))
         .stderr(std::process::Stdio::from(stderr_file))
-        .creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
-    let mut child = cmd
+        .creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW | CREATE_SUSPENDED)
         .spawn()
         .map_err(|e| format!("spawn {}: {e}", program.display()))?;
-    let pid = child.id();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
-    let identity = loop {
-        match look_at_pid(pid as i32) {
-            LiveProcessProbe::Alive(id) if !id.exe_path.is_empty() && id.create_time_ms > 0 => {
-                break Ok((id.exe_path, id.create_time_ms));
-            }
-            LiveProcessProbe::NotFound => {
-                break Err(format!(
-                    "spawned process pid={pid} exited before its identity could be read"
-                ));
-            }
-            _ if std::time::Instant::now() >= deadline => {
-                break Err(format!(
-                    "could not read identity of spawned process pid={pid}"
-                ));
-            }
-            _ => std::thread::sleep(std::time::Duration::from_millis(5)),
-        }
-    };
-    let (exe_path, create_time_ms) = match identity {
-        Ok(id) => id,
-        Err(e) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(e);
-        }
-    };
-    if let Err(e) = on_ready(pid, &exe_path, create_time_ms) {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(e);
+    let (exe_path, create_time_ms) = windows_identity_of(child.as_raw_handle() as _)
+        .map_err(|e| format!("the new process cannot be identified: Win32 error {e}"))?;
+    may_run(child.id(), &exe_path, create_time_ms)?;
+    // In this order: when this process ends in between, the program ends too, and the list of the
+    // app names a program that has ended.
+    windows_resume(child.id())?;
+    both.ends_with_its_owner(false)
+}
+
+/// Let a process run that was started suspended. The caller has it open, so the number is its own.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn windows_resume(pid: u32) -> Result<(), String> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::Threading::ResumeThread;
+
+    let thread = windows_main_thread(pid)?;
+    // How often it was suspended before. More than once: it still does not run.
+    match unsafe { ResumeThread(thread.as_raw_handle()) } {
+        1 => Ok(()),
+        u32::MAX => Err(win32_failed("the new process does not run")),
+        before => Err(format!(
+            "the new process does not run: it was suspended {before} times"
+        )),
     }
-    // Dropping `child` only closes the parent's process handle; the service keeps running.
-    drop(child);
-    Ok(())
+}
+
+/// The first thread of a process that the caller has open. The list of threads gives only numbers,
+/// and the system can give the number of an ended thread to one of another program. So each one is
+/// opened first, and then the handle says whose it is. The oldest is the first one: a thread that
+/// another program put there is younger.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn windows_main_thread(pid: u32) -> Result<std::os::windows::io::OwnedHandle, String> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Foundation::{ERROR_NO_MORE_FILES, GetLastError, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+    };
+    use windows_sys::Win32::System::Threading::{
+        GetProcessIdOfThread, OpenThread, THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME,
+    };
+
+    let threads = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
+    if threads == INVALID_HANDLE_VALUE {
+        return Err(win32_failed("the threads cannot be listed"));
+    }
+    let threads = unsafe { OwnedHandle::from_raw_handle(threads) };
+    let mut entry: THREADENTRY32 = unsafe { std::mem::zeroed() };
+    entry.dwSize = std::mem::size_of::<THREADENTRY32>() as u32;
+    let mut oldest: Option<(u64, OwnedHandle)> = None;
+    let mut more = unsafe { Thread32First(threads.as_raw_handle(), &mut entry) };
+    while more != 0 {
+        if entry.th32OwnerProcessID == pid {
+            let rights = THREAD_SUSPEND_RESUME | THREAD_QUERY_LIMITED_INFORMATION;
+            let thread = unsafe { OpenThread(rights, 0, entry.th32ThreadID) };
+            if thread.is_null() {
+                return Err(win32_failed("a thread of the new process cannot be opened"));
+            }
+            let thread = unsafe { OwnedHandle::from_raw_handle(thread) };
+            match unsafe { GetProcessIdOfThread(thread.as_raw_handle()) } {
+                0 => return Err(win32_failed("the process of a thread cannot be read")),
+                its if its == pid => {
+                    let made = windows_thread_made(&thread)?;
+                    if oldest.as_ref().is_none_or(|(first, _)| made < *first) {
+                        oldest = Some((made, thread));
+                    }
+                }
+                _ => {}
+            }
+        }
+        more = unsafe { Thread32Next(threads.as_raw_handle(), &mut entry) };
+    }
+    if unsafe { GetLastError() } != ERROR_NO_MORE_FILES {
+        return Err(win32_failed("the threads cannot be listed"));
+    }
+    match oldest {
+        Some((_, thread)) => Ok(thread),
+        None => Err("the new process does not run: it has no thread".to_owned()),
+    }
+}
+
+/// When a thread was made, in the unit of the system.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn windows_thread_made(thread: &std::os::windows::io::OwnedHandle) -> Result<u64, String> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::GetThreadTimes;
+    let mut times: [FILETIME; 4] = unsafe { std::mem::zeroed() };
+    let [made, ended, kernel, user] = &mut times;
+    if unsafe { GetThreadTimes(thread.as_raw_handle(), made, ended, kernel, user) } == 0 {
+        return Err(win32_failed("the start of a thread cannot be read"));
+    }
+    Ok(u64::from(made.dwHighDateTime) << 32 | u64::from(made.dwLowDateTime))
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn win32_failed(what: &str) -> String {
+    let e = unsafe { windows_sys::Win32::Foundation::GetLastError() };
+    format!("{what}: Win32 error {e}")
+}
+
+/// The program and the start time of the process behind `process`, or the Win32 error.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn windows_identity_of(
+    process: windows_sys::Win32::Foundation::HANDLE,
+) -> Result<(String, i64), u32> {
+    use windows_sys::Win32::Foundation::{FILETIME, GetLastError};
+    use windows_sys::Win32::System::Threading::{GetProcessTimes, QueryFullProcessImageNameW};
+    const WINDOWS_EPOCH_DIFF_100NS: u64 = 116_444_736_000_000_000;
+
+    let mut buf = vec![0u16; 4096];
+    let mut len = buf.len() as u32;
+    if unsafe { QueryFullProcessImageNameW(process, 0, buf.as_mut_ptr(), &mut len) } == 0 {
+        return Err(unsafe { GetLastError() });
+    }
+    let mut times: [FILETIME; 4] = unsafe { std::mem::zeroed() };
+    let [created, exited, kernel, user] = &mut times;
+    if unsafe { GetProcessTimes(process, created, exited, kernel, user) } == 0 {
+        return Err(unsafe { GetLastError() });
+    }
+    let since = (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime);
+    let created = (since.saturating_sub(WINDOWS_EPOCH_DIFF_100NS) / 10_000) as i64;
+    Ok((String::from_utf16_lossy(&buf[..len as usize]), created))
 }
 
 /// Send SIGTERM/SIGKILL on Unix or `TerminateProcess` on Windows.
@@ -2834,14 +3090,12 @@ fn windows_stop_verified_pid(
     wait_for_exit: Option<std::time::Duration>,
 ) -> Result<(), String> {
     use windows_sys::Win32::Foundation::{
-        CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, GetLastError, WAIT_OBJECT_0,
+        CloseHandle, ERROR_INVALID_PARAMETER, GetLastError, WAIT_OBJECT_0,
     };
     use windows_sys::Win32::System::Threading::{
-        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-        PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+        TerminateProcess, WaitForSingleObject,
     };
-
-    const WINDOWS_EPOCH_DIFF_100NS: u64 = 116_444_736_000_000_000;
 
     // Open one handle with QUERY, TERMINATE and SYNCHRONIZE so the verified process
     // instance cannot be swapped by PID reuse before TerminateProcess runs, and so the
@@ -2863,39 +3117,15 @@ fn windows_stop_verified_pid(
         ));
     }
 
-    let mut buf = vec![0u16; 4096];
-    let mut len = buf.len() as u32;
-    let got_name = unsafe { QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len) };
-    let mut creation = FILETIME {
-        dwLowDateTime: 0,
-        dwHighDateTime: 0,
+    let (exe_path, create_time_ms) = match windows_identity_of(handle) {
+        Ok(found) => found,
+        Err(err) => {
+            unsafe { CloseHandle(handle) };
+            return Err(format!(
+                "failed to verify process identity on handle for pid={pid} (Win32 error {err})"
+            ));
+        }
     };
-    let mut exit = FILETIME {
-        dwLowDateTime: 0,
-        dwHighDateTime: 0,
-    };
-    let mut kernel = FILETIME {
-        dwLowDateTime: 0,
-        dwHighDateTime: 0,
-    };
-    let mut user = FILETIME {
-        dwLowDateTime: 0,
-        dwHighDateTime: 0,
-    };
-    let got_times =
-        unsafe { GetProcessTimes(handle, &mut creation, &mut exit, &mut kernel, &mut user) };
-
-    if got_name == 0 || got_times == 0 {
-        let err = unsafe { GetLastError() };
-        unsafe { CloseHandle(handle) };
-        return Err(format!(
-            "failed to verify process identity on handle for pid={pid} (Win32 error {err})"
-        ));
-    }
-    let exe_path = String::from_utf16_lossy(&buf[..len as usize]);
-    let filetime_100ns =
-        (u64::from(creation.dwHighDateTime) << 32) | u64::from(creation.dwLowDateTime);
-    let create_time_ms = (filetime_100ns.saturating_sub(WINDOWS_EPOCH_DIFF_100NS) / 10_000) as i64;
 
     if !crate::takeover::same_path(&exe_path, expected_exe, crate::paths::TargetOs::Windows)
         || create_time_ms != expected_create_time_ms
@@ -3038,6 +3268,108 @@ mod windows_verified_kill_tests {
 
 #[cfg(test)]
 mod r4_probe_unit_tests {
+
+    /// Between the look at the process and the signal is nothing else: whoever gets the number of
+    /// an ended process during the other question gets no signal.
+    #[cfg(unix)]
+    #[test]
+    fn the_last_question_before_a_signal_is_who_it_is() {
+        use super::last_look;
+        let has_changed = std::cell::Cell::new(false);
+        let leads = || {
+            has_changed.set(true);
+            true
+        };
+        assert_eq!(last_look(leads, || Ok(!has_changed.get())), Ok(None));
+        assert_eq!(last_look(|| true, || Ok(true)), Ok(Some(true)));
+        let unread = || Err("cannot be read".to_owned());
+        assert_eq!(last_look(|| true, unread), Err("cannot be read".to_owned()));
+    }
+
+    /// Only a process that runs from now on counts as started.
+    #[cfg(windows)]
+    #[test]
+    #[allow(unsafe_code)]
+    fn a_process_that_is_suspended_twice_does_not_run_yet() {
+        use std::os::windows::io::AsRawHandle;
+        use std::os::windows::process::CommandExt;
+        use windows_sys::Win32::System::Threading::{CREATE_SUSPENDED, SuspendThread};
+        let mut child = std::process::Command::new("ping")
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .creation_flags(CREATE_SUSPENDED)
+            .spawn()
+            .unwrap();
+        let thread = super::windows_main_thread(child.id());
+        let before = thread
+            .as_ref()
+            .map(|thread| unsafe { SuspendThread(thread.as_raw_handle()) });
+        let answers = [(); 3].map(|()| super::windows_resume(child.id()).is_ok());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(before, Ok(1));
+        assert_eq!(answers, [false, true, false]);
+    }
+
+    /// This test runs in a younger thread than the first one, and there is a still younger one.
+    #[cfg(windows)]
+    #[test]
+    #[allow(unsafe_code)]
+    fn the_first_thread_is_the_oldest_one() {
+        use std::os::windows::io::{AsRawHandle, OwnedHandle};
+        let id = |thread: &OwnedHandle| unsafe {
+            windows_sys::Win32::System::Threading::GetThreadId(thread.as_raw_handle())
+        };
+        let own = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
+        let (end, ends) = std::sync::mpsc::channel::<()>();
+        let younger = std::thread::spawn(move || ends.recv());
+        let first = super::windows_main_thread(std::process::id());
+        let younger_id =
+            unsafe { windows_sys::Win32::System::Threading::GetThreadId(younger.as_raw_handle()) };
+        drop(end);
+        let _ = younger.join();
+        let first = id(&first.unwrap());
+        assert!(![0, own, younger_id].contains(&first));
+    }
+
+    /// A question that fails, here because the handle is one of a process, is no end.
+    #[cfg(windows)]
+    #[test]
+    fn a_job_that_gives_no_answer_has_not_ended() {
+        use windows_sys::Win32::System::Threading::GetCurrentProcess;
+        let job = std::mem::ManuallyDrop::new(super::NativeJob {
+            handle: unsafe { GetCurrentProcess() } as usize,
+        });
+        assert!(job.terminate().is_err());
+        assert!(!job.is_empty());
+        assert!(super::NativeJob::new().unwrap().is_empty());
+    }
+
+    /// The number was given to another process: that one does not come into the job, and so it
+    /// does not end with it.
+    #[cfg(windows)]
+    #[test]
+    fn only_the_process_that_was_noted_comes_into_the_job() {
+        use super::{LiveProcessProbe, NativeJob, look_at_pid};
+        let mut other = std::process::Command::new("ping")
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = other.id();
+        let LiveProcessProbe::Alive(id) = look_at_pid(pid as i32) else {
+            panic!("it does not run");
+        };
+        let (exe, start) = (id.exe_path.as_str(), id.create_time_ms);
+        for (exe, start) in [(exe, start + 1), (r"C:\other.exe", start)] {
+            assert!(NativeJob::of_process(pid, exe, start).unwrap().is_none());
+        }
+        let job = NativeJob::of_process(pid, exe, start).unwrap().unwrap();
+        assert!(!job.is_empty() && other.try_wait().unwrap().is_none());
+        job.terminate().unwrap();
+        other.wait().unwrap();
+        assert!(job.is_empty());
+    }
     /// `ssh-agent`, `(sd-pam)` and others hide their path, but not their name.
     #[cfg(unix)]
     #[test]

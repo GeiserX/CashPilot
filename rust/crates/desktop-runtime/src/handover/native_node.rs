@@ -19,9 +19,10 @@ use crate::crypto::{
 };
 use crate::fault::reached;
 use crate::paths::TargetOs;
+use crate::process_probe::{self, extract_process_data_dir};
 use crate::takeover::{
-    ProcIdentity, ProcProbe, StopSignal, TakeoverContext, TakeoverState, read_takeover_record,
-    same_path,
+    OsProcessTable, ProcIdentity, ProcProbe, ProcessTable, StopSignal, TakeoverContext,
+    TakeoverState, path_basename, read_takeover_record, same_path,
 };
 use crate::uninstall::{StartMark, comparable_path};
 use sha2::{Digest, Sha256};
@@ -41,6 +42,8 @@ const KEY_PREFIX: &str = "UTC--";
 /// Which of its identities the node uses.
 const REMEMBERED: &str = "remember.json";
 const COPY_PREFIX: &str = "identity-";
+/// In the folder of the node. The node passes over a hidden file.
+const LOCK_FILE: &str = ".cashpilot.lock";
 
 /// The files of an identity with what is in them.
 type Identity = BTreeMap<String, String>;
@@ -391,7 +394,7 @@ pub(super) enum LeftBehind {
 
 /// This version notes `ownGroup` with each process that it starts, and `starting` before that. An
 /// earlier version knows neither, and it drops them from the whole list when it writes.
-fn is_of_this_version(entry: &NativeRegistryEntry) -> bool {
+pub fn is_of_this_version(entry: &NativeRegistryEntry) -> bool {
     entry.extra.get("ownGroup") == Some(&serde_json::Value::Bool(true))
         || crate::uninstall::may_be_starting(entry)
 }
@@ -611,6 +614,295 @@ pub fn may_start(app_dir: &Path) -> Result<(), String> {
     }
 }
 
+/// The identity folder of a node is taken, by every CashPilot and whatever its data folder is. It
+/// is free again when nobody has this file open any more.
+#[derive(Debug)]
+pub struct Alone(fs::File);
+
+impl Alone {
+    /// The process that `cmd` starts gets the lock too, and so does the program that it becomes.
+    /// So the identity is taken for as long as the node lives, also when this app ends between
+    /// two steps of the start. Every other process that this app starts does not get it.
+    ///
+    /// Windows needs none of it: there the node has its own name from the moment it is made, and
+    /// it does not run before the app has said yes.
+    pub fn hand_on(&self, cmd: &mut std::process::Command) {
+        #[cfg(unix)]
+        crate::process_probe::inherit_file(cmd, &self.0);
+        #[cfg(not(unix))]
+        let _ = (cmd, &self.0);
+    }
+}
+
+/// Whether a node may start with its identity: no other node of this account has it. Two nodes
+/// with one identity can cost the user both the earnings and the good name of the node.
+///
+/// The answer holds as long as the [`Alone`] is kept, which must be until the new node runs: it has
+/// the lock then ([`Alone::hand_on`]). A node of an earlier version has none, nor has one on
+/// Windows, so the processes are looked at too. `own` is the process that ends for this start.
+/// `None`: `slug` is a service without an identity folder, or `own` still has the lock. `Err` tells
+/// the user what is the matter.
+pub fn alone(
+    slug: &str,
+    program: &Path,
+    args: &[String],
+    env: &[String],
+    own: Option<u32>,
+) -> Result<Option<Alone>, String> {
+    if slug != MYSTERIUM {
+        return Ok(None);
+    }
+    let os = TargetOs::current();
+    let folder = folder_of_a_start(args, env)?;
+    let lock = lock_folder(&folder)?;
+    // By its real place, whatever way led there.
+    let folder = fs::canonicalize(&folder).unwrap_or(folder);
+    let used = |who: &str| Err(texts::identity_in_use(who, &folder));
+    let processes = OsProcessTable::new();
+    if let Some(pid) = other_node(&processes, os, program, &folder, own)? {
+        return used(&pid.to_string());
+    }
+    if lock.is_some() {
+        return Ok(lock);
+    }
+    let holders = process_probe::processes_with_open_file(&folder.join(LOCK_FILE));
+    // The start itself asks again without `own`, so nothing is lost when nobody can say who.
+    let is_its_own = |own| cfg!(unix) && (holders.is_empty() || holders.contains(&own));
+    if own.is_some_and(is_its_own) {
+        return Ok(None);
+    }
+    match holders.iter().find_map(|&pid| left_over(&processes, pid)) {
+        Some(who) => Err(texts::identity_is_held(&who, &folder)),
+        None => used("CashPilotClub"),
+    }
+}
+
+/// `Err` tells the user why nobody can say it.
+fn folder_of_a_start(args: &[String], env: &[String]) -> Result<PathBuf, String> {
+    let mut home = own_home();
+    home.extend(
+        env.iter()
+            .filter_map(|var| var.split_once('='))
+            .map(|(name, value)| (name.to_owned(), value.to_owned())),
+    );
+    let argv: Vec<String> = std::iter::once(String::new())
+        .chain(args.to_vec())
+        .collect();
+    let folder = extract_process_data_dir(&argv);
+    folder_of(folder.as_deref(), &home, TargetOs::current()).map_err(|settings| match settings {
+        Some(file) => texts::identity_is_unclear(&file),
+        None => "the identity folder of this node is not known, so it was not started".to_owned(),
+    })
+}
+
+/// Names and numbers of the programs that have the lock of this node's identity and are no
+/// CashPilot. After its end these are, as a rule, programs that the node started. It is no proof:
+/// every program of this account can open the file.
+pub fn who_has_the_lock(slug: &str, args: &[String], env: &[String]) -> Vec<String> {
+    let folder = match slug {
+        MYSTERIUM => folder_of_a_start(args, env).ok(),
+        _ => None,
+    };
+    let Some(folder) = folder else {
+        return Vec::new();
+    };
+    let processes = OsProcessTable::new();
+    process_probe::processes_with_open_file(&folder.join(LOCK_FILE))
+        .into_iter()
+        .filter_map(|pid| left_over(&processes, pid))
+        .collect()
+}
+
+/// The name and the number of a process that has the lock of a node and is no CashPilot: a child
+/// that the node left behind.
+fn left_over(processes: &dyn ProcessTable, pid: u32) -> Option<String> {
+    let exe = match processes.look(pid) {
+        ProcProbe::Alive(id) => id.exe_path,
+        ProcProbe::Unreadable { exe_path, .. } => exe_path.or_else(|| processes.called_as(pid))?,
+        ProcProbe::Gone => return None,
+    };
+    let own = std::env::current_exe().ok()?.display().to_string();
+    let name = path_basename(&exe);
+    (name != path_basename(&own)).then(|| format!("{name} ({pid})"))
+}
+
+/// `None`: another start has it now.
+fn lock_folder(folder: &Path) -> Result<Option<Alone>, String> {
+    let file = folder.join(LOCK_FILE);
+    let failed = |e: std::io::Error| {
+        let path = file.display();
+        format!("the lock of the identity folder cannot be taken: {path}: {e}")
+    };
+    let mut make = fs::DirBuilder::new();
+    make.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
+    make.create(folder).map_err(failed)?;
+    let mut open = fs::OpenOptions::new();
+    let lock = open.create(true).truncate(false).write(true).open(&file);
+    let lock = lock.map_err(failed)?;
+    match lock.try_lock() {
+        Ok(()) => Ok(Some(Alone(lock))),
+        Err(fs::TryLockError::WouldBlock) => Ok(None),
+        Err(fs::TryLockError::Error(e)) => Err(failed(e)),
+    }
+}
+
+/// The folder that the node uses: the one in its arguments, else the one in its settings, else the
+/// one in the home folder. `Err`: nobody can say, maybe because of the settings in this file.
+fn folder_of(
+    argument: Option<&str>,
+    env: &BTreeMap<String, String>,
+    os: TargetOs,
+) -> Result<PathBuf, Option<PathBuf>> {
+    if let Some(folder) = argument {
+        let path = PathBuf::from(folder);
+        return path.is_absolute().then_some(path).ok_or(None);
+    }
+    let usual = home_of(env, os).ok_or(None)?.join(NODE_FOLDER);
+    let file = usual.join(NODE_SETTINGS);
+    let named = match read_regular_file_nonblocking(&file) {
+        Ok(text) => folder_in_the_settings(&text),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(()),
+    };
+    match named {
+        Ok(named) => Ok(named.unwrap_or(usual)),
+        Err(()) => Err(Some(file)),
+    }
+}
+
+/// The `data-dir` in the settings of a node. Only its plain form is an answer: one line before
+/// every section, with a full path. `Err`: they name it in another way.
+fn folder_in_the_settings(text: &str) -> Result<Option<PathBuf>, ()> {
+    let names_it = |line: &str| line.to_ascii_lowercase().contains("data-dir");
+    let lines = || {
+        text.lines()
+            .map(str::trim)
+            .filter(|line| !line.starts_with('#'))
+    };
+    let mut naming = lines().filter(|line| names_it(line));
+    let Some(line) = naming.next() else {
+        return Ok(None);
+    };
+    let in_a_section = lines()
+        .take_while(|other| *other != line)
+        .any(|line| line.starts_with('['));
+    let runs_over_lines = ["\"\"\"", "'''"].iter().any(|mark| text.contains(mark));
+    if naming.next().is_some() || in_a_section || runs_over_lines {
+        return Err(());
+    }
+    let (key, value) = line.split_once('=').ok_or(())?;
+    if !["data-dir", "\"data-dir\"", "'data-dir'"].contains(&key.trim()) {
+        return Err(());
+    }
+    let path = PathBuf::from(plain_text(value.trim()).ok_or(())?);
+    path.is_absolute().then_some(Some(path)).ok_or(())
+}
+
+/// The text between the quotes of a TOML value, with nothing but a comment after it. `None` also
+/// for one with a rare escape.
+fn plain_text(value: &str) -> Option<String> {
+    let quote = value.chars().next().filter(|c| ['"', '\''].contains(c))?;
+    let mut text = String::new();
+    let mut chars = value[1..].chars();
+    loop {
+        match chars.next()? {
+            c if c == quote => break,
+            '\\' if quote == '"' => {
+                text.push(chars.next().filter(|c| ['"', '\\'].contains(c))?);
+            }
+            c => text.push(c),
+        }
+    }
+    let rest = chars.as_str().trim();
+    (rest.is_empty() || rest.starts_with('#')).then_some(text)
+}
+
+fn is_one_folder(a: &Path, b: &Path, os: TargetOs) -> bool {
+    let real = |path: &Path| fs::canonicalize(path).ok();
+    match (real(a), real(b)) {
+        (Some(a), Some(b)) => a == b,
+        _ => same_path(&a.display().to_string(), &b.display().to_string(), os),
+    }
+}
+
+/// A process of this account that is a node, and that has the identity in `folder` or may have it.
+fn other_node(
+    processes: &dyn ProcessTable,
+    os: TargetOs,
+    program: &Path,
+    folder: &Path,
+    own: Option<u32>,
+) -> Result<Option<u32>, String> {
+    let names = [
+        place_of_the_program(os).display().to_string(),
+        program.display().to_string(),
+    ];
+    let is_node = |exe: &str| is_name_of(os, &names, path_basename(exe));
+    let has_it = |id: &ProcIdentity| {
+        if !id.argv_known {
+            return true;
+        }
+        // Windows does not show the environment of another program. There every program of an
+        // account has the same home folder from the system.
+        let home = match (id.env_known, os) {
+            (true, _) => id.env_vars.clone(),
+            (false, TargetOs::Windows) => own_home(),
+            (false, _) => BTreeMap::new(),
+        };
+        let its = folder_of(id.data_dir.as_deref(), &home, os);
+        its.map_or(true, |its| is_one_folder(&its, folder, os))
+    };
+    let pids = processes
+        .list_pids()
+        .map_err(|e| format!("cannot list the running programs: {e}"))?;
+    for pid in pids {
+        if own == Some(pid) || pid == std::process::id() {
+            continue;
+        }
+        let mut found = processes.look(pid);
+        // One that starts or ends right now can be read a moment later, or it is gone.
+        let unclear = match &found {
+            ProcProbe::Alive(id) => is_node(&id.exe_path) && has_it(id),
+            ProcProbe::Unreadable { .. } => true,
+            ProcProbe::Gone => false,
+        };
+        if unclear && may_be_a_node(processes, pid, &found, &is_node) {
+            found = processes.probe_alone(pid);
+        }
+        let has_it = match &found {
+            ProcProbe::Alive(id) => is_node(&id.exe_path) && has_it(id),
+            ProcProbe::Unreadable { .. } => may_be_a_node(processes, pid, &found, &is_node),
+            ProcProbe::Gone => false,
+        };
+        if has_it && !processes.is_of_another_account(pid) {
+            return Ok(Some(pid));
+        }
+    }
+    Ok(None)
+}
+
+/// By its name, which the system tells also of a process that cannot be read.
+fn may_be_a_node(
+    processes: &dyn ProcessTable,
+    pid: u32,
+    found: &ProcProbe,
+    is_node: &dyn Fn(&str) -> bool,
+) -> bool {
+    match found {
+        ProcProbe::Alive(id) => is_node(&id.exe_path),
+        ProcProbe::Unreadable {
+            exe_path: Some(exe),
+            ..
+        } => is_node(exe),
+        ProcProbe::Unreadable { exe_path: None, .. } => {
+            processes.called_as(pid).is_some_and(|name| is_node(&name))
+        }
+        ProcProbe::Gone => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -648,6 +940,233 @@ mod tests {
             (r"D:\Other\native\mysterium\myst.exe", false),
         ] {
             assert_eq!(is_program(&programs, exe, TargetOs::Windows), is, "{exe}");
+        }
+    }
+
+    /// Everything that a node can be asked, and whether another one may start beside it.
+    struct OneProcess(ProcProbe, bool);
+
+    impl ProcessTable for OneProcess {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(vec![7])
+        }
+        fn probe(&self, _: u32) -> ProcProbe {
+            self.0.clone()
+        }
+        fn signal(&self, _: u32, _: StopSignal) -> Result<(), String> {
+            panic!("it only looks")
+        }
+        fn is_of_another_account(&self, _: u32) -> bool {
+            self.1
+        }
+    }
+
+    #[test]
+    fn a_node_that_may_have_the_same_identity_is_found() {
+        let place = tempfile::tempdir().unwrap();
+        let [home, other, set, away, unclear] =
+            ["home", "other", "set", "away", "unclear"].map(|name| {
+                let home = place.path().join(name);
+                fs::create_dir_all(home.join(NODE_FOLDER)).unwrap();
+                home
+            });
+        names_the_folder(&set, &home.join(NODE_FOLDER));
+        names_the_folder(&away, &place.path().join("elsewhere"));
+        names_the_folder(&unclear, Path::new("elsewhere"));
+        let os = TargetOs::current();
+        let of =
+            |home: &Path| BTreeMap::from([(home_variable(os).into(), home.display().to_string())]);
+        let text = |path: PathBuf| Some(path.display().to_string());
+        let folder = folder_of(None, &of(&home), os).unwrap();
+        let program = place.path().join(place_of_the_program(os));
+        let node = ProcIdentity {
+            exe_path: "/elsewhere/bin/myst".to_owned() + std::env::consts::EXE_SUFFIX,
+            start_time_ms: 1,
+            role: crate::process_probe::ObservedProcessRole::Other,
+            argv_known: true,
+            data_dir: None,
+            env_known: true,
+            env_vars: of(&home),
+        };
+        let with = |change: &dyn Fn(&mut ProcIdentity)| {
+            let mut node = node.clone();
+            change(&mut node);
+            ProcProbe::Alive(node)
+        };
+        let unread = |exe: Option<&str>| ProcProbe::Unreadable {
+            exe_path: exe.map(str::to_owned),
+            start_time_ms: None,
+            reason: "no".to_owned(),
+        };
+        let name = "myst".to_owned() + std::env::consts::EXE_SUFFIX;
+        for (what, process, wanted) in [
+            ("the same home", with(&|_| {}), true),
+            ("another home", with(&|n| n.env_vars = of(&other)), false),
+            (
+                "the same folder named",
+                with(&|n| {
+                    n.env_vars = of(&other);
+                    n.data_dir = text(home.join(NODE_FOLDER));
+                }),
+                true,
+            ),
+            (
+                "another folder named",
+                with(&|n| n.data_dir = text(other.clone())),
+                false,
+            ),
+            (
+                "a folder that depends",
+                with(&|n| n.data_dir = Some("here".into())),
+                true,
+            ),
+            (
+                "unread arguments",
+                with(&|n| {
+                    n.argv_known = false;
+                    n.env_vars = of(&other);
+                }),
+                true,
+            ),
+            (
+                "the same folder in its settings",
+                with(&|n| n.env_vars = of(&set)),
+                true,
+            ),
+            (
+                "another folder in its settings",
+                with(&|n| n.env_vars = of(&away)),
+                false,
+            ),
+            (
+                "settings that are not clear",
+                with(&|n| n.env_vars = of(&unclear)),
+                true,
+            ),
+            (
+                "another program",
+                with(&|n| n.exe_path = "/bin/other".into()),
+                false,
+            ),
+            ("only its name is known", unread(Some(&name)), true),
+            ("another name", unread(Some("other")), false),
+            ("nothing is known", unread(None), false),
+            ("it has ended", ProcProbe::Gone, false),
+        ] {
+            let found = |process, stranger, own| {
+                other_node(&OneProcess(process, stranger), os, &program, &folder, own)
+            };
+            let answer = wanted.then_some(7);
+            assert_eq!(found(process.clone(), false, None), Ok(answer), "{what}");
+            assert_eq!(found(process.clone(), true, None), Ok(None), "{what}");
+            assert_eq!(found(process, false, Some(7)), Ok(None), "{what}");
+        }
+        // Linux and macOS tell the home of a process, and a doubt counts.
+        let hidden = with(&|n| {
+            n.env_known = false;
+            n.env_vars.clear();
+        });
+        let found = other_node(&OneProcess(hidden, false), os, &program, &folder, None);
+        assert!(cfg!(windows) || found == Ok(Some(7)), "{found:?}");
+    }
+
+    /// Two copies of the app start their node at the same moment, and none is there yet.
+    #[test]
+    fn two_starts_with_one_identity_do_not_meet() {
+        let home = tempfile::tempdir().unwrap();
+        let variable = home_variable(TargetOs::current());
+        let env = [format!("{variable}={}", home.path().display())];
+        let start =
+            |slug: &str| alone(slug, Path::new("/a/native/mysterium/myst"), &[], &env, None);
+        let first = start(MYSTERIUM).unwrap();
+        assert!(first.is_some());
+        let why = start(MYSTERIUM).unwrap_err();
+        assert!(why.contains("same identity"), "{why}");
+        assert!(start("other").unwrap().is_none());
+        drop(first);
+        // A program that another test starts right now has a copy of the lock for a moment.
+        let again = (0..200).find_map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            start(MYSTERIUM).ok()
+        });
+        assert!(again.unwrap().is_some());
+    }
+
+    fn names_the_folder(home: &Path, folder: &Path) {
+        let settings = home.join(NODE_FOLDER).join(NODE_SETTINGS);
+        let text = format!("data-dir = '{}'\n", folder.display());
+        fs::write(settings, text).unwrap();
+    }
+
+    /// Two homes whose settings, or whose arguments, lead to one folder have one identity.
+    #[test]
+    fn the_folder_that_the_node_really_uses_is_locked() {
+        let place = tempfile::tempdir().unwrap();
+        let shared = place.path().join("shared");
+        fs::create_dir(&shared).unwrap();
+        let [one, two, plain, unclear] = ["one", "two", "plain", "unclear"].map(|name| {
+            let home = place.path().join(name);
+            fs::create_dir_all(home.join(NODE_FOLDER)).unwrap();
+            home
+        });
+        names_the_folder(&one, &shared);
+        names_the_folder(&two, &place.path().join("two").join("..").join("shared"));
+        names_the_folder(&unclear, Path::new("shared"));
+        let start = |home: &Path, args: &[String]| {
+            let variable = home_variable(TargetOs::current());
+            let env = [format!("{variable}={}", home.display())];
+            let program = Path::new("/a/native/mysterium/myst");
+            alone(MYSTERIUM, program, args, &env, None)
+        };
+        let named = [format!("--data-dir={}", shared.display())];
+
+        let first = start(&one, &[]).unwrap();
+        assert!(first.is_some());
+        for (what, second) in [
+            ("settings", start(&two, &[])),
+            ("argument", start(&plain, &named)),
+            ("before the settings", start(&unclear, &named)),
+        ] {
+            let why = second.expect_err(what);
+            assert!(why.contains("same identity"), "{what}: {why}");
+        }
+        assert!(start(&plain, &[]).unwrap().is_some());
+        let why = start(&unclear, &[]).unwrap_err();
+        let file = unclear.join(NODE_FOLDER).join(NODE_SETTINGS);
+        assert!(why.contains(&file.display().to_string()), "{why}");
+    }
+
+    #[test]
+    fn only_a_plain_folder_in_the_settings_is_an_answer() {
+        let folder = std::env::temp_dir().join("a node");
+        let path = folder.display().to_string();
+        let escaped = path.replace('\\', r"\\");
+        for text in [
+            format!("data-dir = '{path}'"),
+            format!("data-dir = \"{escaped}\"  # here"),
+            format!("# data-dir = 'x'\nother = 1\r\n  \"data-dir\"='{path}'\r\n[ui]\nport = 1"),
+        ] {
+            let found = folder_in_the_settings(&text);
+            assert_eq!(found, Ok(Some(folder.clone())), "{text}");
+        }
+        for text in ["", "other = 1\n[ui]\nport = 2", "# data-dir = 'x'"] {
+            assert_eq!(folder_in_the_settings(text), Ok(None), "{text}");
+        }
+        for text in [
+            "data-dir = ''".to_owned(),
+            "data-dir = 'relative'".to_owned(),
+            "data-dir = '~/node'".to_owned(),
+            format!("data-dir = {path}"),
+            format!("data-dir = '{path}' x"),
+            format!("data-dir = '{path}"),
+            format!("Data-Dir = '{path}'"),
+            format!("node.data-dir = '{path}'"),
+            format!("[node]\ndata-dir = '{path}'"),
+            format!("data-dir = '{path}'\ndata-dir = '{path}'"),
+            format!("note = \"\"\"\ndata-dir = '{path}'\n\"\"\""),
+            format!("data-dir = \"{escaped}\\u0041\""),
+        ] {
+            assert_eq!(folder_in_the_settings(&text), Err(()), "{text}");
         }
     }
 
