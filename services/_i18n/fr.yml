@@ -2195,8 +2195,8 @@ kryptex-xmr.rating.pros.7.text:
   text: "Kryptex a ouvert ses pools de minage en accès direct en août 2022."
   source: "3c8d6d513ec6"
 mysterium.description:
-  text: "MystNodes (Mysterium Network) est un réseau décentralisé de VPN et de proxy basé sur la technologie blockchain. Vous gagnez des jetons MYST en faisant tourner un nœud qui fournit des services de VPN, de proxy et de collecte de données aux utilisateurs. Nécessite les capacités NET_ADMIN, SETUID et SETGID et un périphérique TUN, qu'il utilise dans son propre espace de noms réseau sur le pont des apps de gains derrière la barrière. Comprend une interface web intégrée pour gérer le nœud. Fonctionne sur les connexions résidentielles comme sur les VPS, mais le bonus de parrainage n'est payé que pour les nœuds sur une IP résidentielle.\n"
-  source: "7d3687f6edbd"
+  text: "MystNodes (Mysterium Network) est un réseau décentralisé de VPN et de proxy basé sur la technologie blockchain. Vous gagnez des jetons MYST en faisant tourner un nœud qui fournit des services de VPN et de proxy aux utilisateurs. Nécessite les capacités NET_ADMIN, SETUID et SETGID et un périphérique TUN, qu'il utilise dans son propre espace de noms réseau sur le pont des apps de gains derrière la barrière. Comprend une interface web intégrée pour gérer le nœud. Fonctionne sur les connexions résidentielles comme sur les VPS, mais le bonus de parrainage n'est payé que pour les nœuds sur une IP résidentielle.\n"
+  source: "c2556b63471f"
 mysterium.short_description:
   text: "Nœud VPN décentralisé - basé sur la blockchain, fonctionne sur VPS"
   source: "ad1413ac81fa"
@@ -2270,8 +2270,8 @@ mysterium.daily_reward.how:
   text: "Ouvrez la page Rewards et cliquez sur Claim Rewards dans les 30 jours suivant la distribution mensuelle."
   source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
-  text: "De la bande passante. Votre connexion sert de nœud de sortie au réseau Mysterium, qui vend des services de VPN, de proxy ET de collecte de données. Le trafic de collecte qui sort d'une IP résidentielle est l'usage le plus susceptible de provoquer des plaintes, et vous ne pouvez pas choisir lequel des trois votre nœud transporte."
-  source: "004fea96f9af"
+  text: "De la bande passante. Votre connexion sert de nœud de sortie au réseau Mysterium, qui vend des services de VPN, de proxy ET de collecte de données. Avec la commande de démarrage par défaut, votre nœud propose le VPN, le transfert de données et la supervision, mais pas la collecte de données."
+  source: "4d9cde02e3f6"
 mysterium.disclosure.third_party_traffic:
   text: "Oui. Des inconnus font passer leur trafic par votre adresse IP — c'est le produit lui-même."
   source: "7ba94dcdb6fd"
