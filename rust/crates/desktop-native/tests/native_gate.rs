@@ -10,6 +10,7 @@ mod unix_gate_tests {
         Downloader, Gate, NATIVE_GATE_FLAG, NativeBinary, NativeDeploySpec, NativeProvider,
         NativeService, go_os_arch, os_identity,
     };
+    use cashpilot_desktop_runtime::fault::set_hook;
     use cashpilot_desktop_runtime::process_probe::{is_pid_alive, signal_pid};
     use sha2::{Digest, Sha256};
     use std::collections::BTreeMap;
@@ -22,6 +23,7 @@ mod unix_gate_tests {
     use std::time::{Duration, Instant};
 
     pub const KILL9_HELPER_ENV: &str = "CASHPILOT_GATE_KILL9_HELPER";
+    const NODE_HOME_ENV: &str = "CASHPILOT_GATE_NODE_HOME";
 
     struct StaticDownloader(BTreeMap<String, Vec<u8>>);
 
@@ -114,6 +116,16 @@ mod unix_gate_tests {
     /// Helper sub-process that pauses at a requested gate step so the test can send `kill -9`.
     pub async fn run_kill9_helper(mode: &str) {
         let app_dir = PathBuf::from(std::env::var("CASHPILOT_GATE_APP_DIR").unwrap());
+        if mode == "node" {
+            let home = PathBuf::from(std::env::var(NODE_HOME_ENV).unwrap());
+            let (spec, body) = node_spec(&home, "");
+            let p = make_provider_with(&app_dir, &[(NODE_URL, body)], |p| {
+                p.set_gate(Gate::Through(gate_that_waits(&app_dir)));
+            });
+            let held = p.lock_for_change("mysterium", "", 0).await.unwrap();
+            let _ = p.deploy(&held, &spec, None).await;
+            return;
+        }
         let marker = app_dir.join("ran.marker");
         let body = script(&format!(
             "echo $$ >> '{}'\nwhile :; do sleep 1; done",
@@ -155,6 +167,9 @@ mod unix_gate_tests {
         test_gate_failed_start_leaves_the_wish_of_before().await;
         test_gate_program_that_cannot_be_read_stays_recoverable().await;
         test_gate_one_identity_has_one_node().await;
+        test_gate_that_is_alone_with_its_orders_keeps_the_identity().await;
+        test_gate_identity_is_taken_while_the_node_lives().await;
+        test_gate_what_a_node_left_behind().await;
         test_gate_step5_failure_kills_process_and_leaks_no_copies().await;
         test_gate_kill9_at_step2_never_runs_binary().await;
         test_gate_kill9_at_step3_never_runs_binary().await;
@@ -393,6 +408,226 @@ mod unix_gate_tests {
             p.start(&held, "demo").await.unwrap_err();
             assert_eq!(p.read_registry().unwrap().entries, before, "{wish}");
         }
+    }
+
+    /// The gate of the app, which waits in `dir` once it has its orders: see [`wait_with_orders`].
+    fn gate_that_waits(dir: &Path) -> PathBuf {
+        let gate = std::env::current_exe().unwrap();
+        let (own, dir_text) = (gate.display(), dir.display());
+        write_program(
+            dir,
+            &format!("export {GATE_WAITS_ENV}='{dir_text}'\nexec '{own}' \"$@\""),
+        )
+    }
+
+    pub const GATE_WAITS_ENV: &str = "CASHPILOT_GATE_WAITS";
+
+    /// In the gate: it has its orders, and it is not the program yet. It says so with one file, and
+    /// goes on when the other one is there.
+    pub fn wait_with_orders(dir: PathBuf) {
+        set_hook(Some(Box::new(move |point| {
+            if point.starts_with("becomes ") {
+                fs::write(dir.join("has-its-orders"), "")?;
+                let end = Instant::now() + Duration::from_secs(60);
+                while !dir.join("go").exists() && Instant::now() < end {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+            Ok(())
+        })));
+    }
+
+    /// A Mysterium node with its identity in `home`. Each start adds its number to `home/starts`.
+    fn node_spec(home: &Path, extra: &str) -> (NativeDeploySpec, Vec<u8>) {
+        let body = script(&format!(
+            "echo $$ >> \"$HOME/starts\"\n{extra}\nwhile :; do sleep 0.1; done"
+        ));
+        let mut spec = make_spec("mysterium", NODE_URL, &body);
+        spec.service.binaries[0].bin = "myst".into();
+        spec.env = BTreeMap::from([("HOME".into(), home.display().to_string())]);
+        (spec, body)
+    }
+
+    const NODE_URL: &str = "https://example.invalid/myst";
+
+    fn starts_in(home: &Path) -> Vec<i32> {
+        let text = fs::read_to_string(home.join("starts")).unwrap_or_default();
+        text.lines().filter_map(|pid| pid.parse().ok()).collect()
+    }
+
+    /// Only the app is killed, after its gate has all orders and before it is the node. Another app
+    /// with another data folder then wants the same identity. Only one node ever runs.
+    async fn test_gate_that_is_alone_with_its_orders_keeps_the_identity() {
+        let home = tempfile::tempdir().unwrap();
+        let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let mut first = Command::new(std::env::current_exe().unwrap())
+            .env(KILL9_HELPER_ENV, "node")
+            .env("CASHPILOT_GATE_APP_DIR", a.path())
+            .env(NODE_HOME_ENV, home.path())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let waits = a.path().join("has-its-orders");
+        let there = wait_until(Duration::from_secs(30), || waits.exists()).await;
+        let _ = signal_pid(first.id(), true);
+        let _ = first.wait();
+        assert!(there, "the gate never had its orders");
+        assert!(starts_in(home.path()).is_empty());
+
+        let (spec, body) = node_spec(home.path(), "");
+        let second = make_provider(b.path(), &[(NODE_URL, body)]);
+        let held = second.lock_for_change("mysterium", "", 0).await.unwrap();
+        let early = second.deploy(&held, &spec, None).await.map(|_| ());
+        fs::write(a.path().join("go"), "").unwrap();
+        let first_runs = || !starts_in(home.path()).is_empty();
+        let ran = wait_until(Duration::from_secs(10), first_runs).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let late = second.deploy(&held, &spec, None).await.map(|_| ());
+        let started = starts_in(home.path());
+        for pid in &started {
+            let _ = signal_pid(*pid as u32, true);
+        }
+        wait_until(Duration::from_secs(5), || {
+            started.iter().all(|pid| !is_pid_alive(*pid))
+        })
+        .await;
+        let after = second.deploy(&held, &spec, None).await.map(|_| ());
+        // It has its number written before it is stopped.
+        let two = || starts_in(home.path()).len() > started.len();
+        wait_until(Duration::from_secs(10), two).await;
+        let _ = second.stop(&held, "mysterium", 0).await;
+        assert!(ran, "the gate did not become the node");
+        assert_eq!(started.len(), 1, "two nodes with one identity");
+        for refused in [early, late] {
+            let why = refused.unwrap_err().to_string();
+            let identity = home.path().join(".mysterium").display().to_string();
+            assert!(why.contains(&identity), "{why}");
+        }
+        after.unwrap();
+        assert_eq!(starts_in(home.path()).len(), 2);
+    }
+
+    /// The node has the lock of its identity itself, and a restart by its own app is no second
+    /// node. After a stop the identity is free at once, also when a program that the node started
+    /// does not listen to the first signal.
+    async fn test_gate_identity_is_taken_while_the_node_lives() {
+        let home = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let (spec, body) = node_spec(home.path(), CHILD_IN_ITS_GROUP);
+        let p = make_provider(dir.path(), &[(NODE_URL, body)]);
+        let held = p.lock_for_change("mysterium", "", 0).await.unwrap();
+        let lock = home.path().join(".mysterium/.cashpilot.lock");
+        let is_free = || fs::File::open(&lock).unwrap().try_lock().is_ok();
+        let mut taken = Vec::new();
+        let mut done = Vec::new();
+        for step in ["deploy", "restart", "deploy", "stop", "start", "stop"] {
+            match step {
+                "deploy" => done.push(p.deploy(&held, &spec, None).await.map(|_| ())),
+                "restart" => done.push(p.restart(&held, "mysterium", 0).await),
+                "start" => done.push(p.start(&held, "mysterium").await),
+                _ => done.push(p.stop(&held, "mysterium", 0).await),
+            };
+            taken.push(!is_free());
+            if step != "stop" {
+                child_of_the_node(home.path()).await;
+            }
+        }
+        for result in done {
+            result.unwrap();
+        }
+        assert_eq!(taken, [true, true, true, false, true, false]);
+    }
+
+    /// The app that started the node is gone, and then the node ends too, but not a program that it
+    /// started. That one has the lock as well. It ends with a stop or a start when it is ours for
+    /// sure. Any other one goes on, and the start names it and does not wait for it.
+    async fn test_gate_what_a_node_left_behind() {
+        for (extra, is_ours) in [(CHILD_IN_ITS_GROUP, true), (CHILD_ON_ITS_OWN, false)] {
+            for first in ["stop", "start", "remove"] {
+                let case = format!("{first}, ours: {is_ours}");
+                let home = tempfile::tempdir().unwrap();
+                let dir = tempfile::tempdir().unwrap();
+                let (spec, body) = node_spec(home.path(), extra);
+                let p = make_provider(dir.path(), &[(NODE_URL, body.clone())]);
+                let held = p.lock_for_change("mysterium", "", 0).await.unwrap();
+                p.deploy(&held, &spec, None).await.unwrap();
+                let child = child_of_the_node(home.path()).await;
+                let node = p.read_registry().unwrap().entries["mysterium"].pid;
+                p.detach_all().await;
+                let _ = signal_pid(node as u32, true);
+                wait_until(Duration::from_secs(5), || !is_pid_alive(node)).await;
+                let there = is_pid_alive(child);
+
+                let next = make_provider(dir.path(), &[(NODE_URL, body)]);
+                let one = match first {
+                    "stop" => next.stop(&held, "mysterium", 0).await,
+                    "remove" => next.remove(&held, "mysterium", 0).await,
+                    _ => Ok(()),
+                };
+                let lives = is_pid_alive(child);
+                let began = Instant::now();
+                let start = match first {
+                    "remove" => next.deploy(&held, &spec, None).await.map(|_| ()),
+                    _ => next.start(&held, "mysterium").await,
+                };
+                let took = began.elapsed();
+                let lives_on = is_pid_alive(child);
+                let _ = signal_pid(child as u32, true);
+                wait_until(Duration::from_secs(5), || !is_pid_alive(child)).await;
+                let again = match first {
+                    "remove" => next.deploy(&held, &spec, None).await.map(|_| ()),
+                    _ => next.start(&held, "mysterium").await,
+                };
+                next.stop(&held, "mysterium", 0).await.unwrap();
+                if !is_ours {
+                    let last = child_of_the_node(home.path()).await;
+                    let _ = signal_pid(last as u32, true);
+                }
+
+                assert!(there, "{case}: the case needs a program that stays");
+                one.unwrap();
+                assert_eq!(lives, !is_ours || first == "start", "{case}");
+                assert_eq!(lives_on, !is_ours, "{case}");
+                match is_ours {
+                    true => start.unwrap(),
+                    false => {
+                        let why = start.unwrap_err().to_string();
+                        assert!(why.contains(&format!("sleep ({child})")), "{case}: {why}");
+                    }
+                }
+                assert!(took < Duration::from_secs(20), "{case}: {took:?}");
+                again.unwrap();
+            }
+        }
+    }
+
+    /// Both do not listen to the first signal.
+    const CHILD_IN_ITS_GROUP: &str = "(trap '' TERM; exec sleep 60) &\necho $! > \"$HOME/child\"";
+    const CHILD_ON_ITS_OWN: &str = "if command -v setsid > /dev/null\nthen setsid sleep 60 &\n\
+        else set -m; sleep 60 &\nfi\necho $! > \"$HOME/child\"\nset +m";
+
+    /// The program that the node started, once. The next node writes it again.
+    async fn child_of_the_node(home: &Path) -> i32 {
+        let file = home.join("child");
+        let number = || fs::read_to_string(&file).ok()?.trim().parse().ok();
+        wait_until(Duration::from_secs(10), || {
+            number().is_some_and(|n: i32| n > 0)
+        })
+        .await;
+        let child = number().expect("the node never started its program");
+        // It has its own name by now, and does not listen to the first signal.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        fs::remove_file(&file).unwrap();
+        child
+    }
+
+    fn write_program(dir: &Path, body: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join("gate");
+        fs::write(&path, script(body)).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        path
     }
 
     /// The program runs, and nobody can read which one it is. The list never calls the program of
@@ -1195,6 +1430,10 @@ fn main() {
     if std::env::args().nth(1).as_deref()
         == Some(cashpilot_desktop_native::native::NATIVE_GATE_FLAG)
     {
+        #[cfg(unix)]
+        if let Some(dir) = std::env::var_os(unix_gate_tests::GATE_WAITS_ENV) {
+            unix_gate_tests::wait_with_orders(dir.into());
+        }
         std::process::exit(cashpilot_desktop_native::native::run_native_gate());
     }
     #[cfg(unix)]
@@ -1209,7 +1448,7 @@ fn main() {
             return;
         }
         rt.block_on(unix_gate_tests::run_all());
-        println!("native_gate: 12 passed; 0 failed");
+        println!("native_gate: 15 passed; 0 failed");
     }
     #[cfg(windows)]
     {

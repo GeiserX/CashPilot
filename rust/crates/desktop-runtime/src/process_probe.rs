@@ -1438,6 +1438,109 @@ pub fn configure_detached_process_group(cmd: &mut std::process::Command) {
     }
 }
 
+/// The process that `cmd` starts gets `file` too, and keeps it when it becomes another program.
+/// Every file that Rust opens is closed in a new program otherwise. `file` must be open until the
+/// process has started.
+#[cfg(unix)]
+#[allow(unsafe_code)]
+pub fn inherit_file(cmd: &mut std::process::Command, file: &std::fs::File) {
+    use std::os::unix::io::AsRawFd;
+    use std::os::unix::process::CommandExt;
+    let fd = file.as_raw_fd();
+    // SAFETY: `fcntl` is async-signal-safe per POSIX.1-2008. It changes the copy of the child only.
+    unsafe {
+        cmd.pre_exec(move || match libc::fcntl(fd, libc::F_SETFD, 0) {
+            -1 => Err(std::io::Error::last_os_error()),
+            _ => Ok(()),
+        });
+    }
+}
+
+/// Whether a process is in the group that the process `leader` made.
+pub fn is_in_group(pid: u32, leader: u32) -> bool {
+    #[cfg(unix)]
+    #[allow(unsafe_code)]
+    {
+        // SAFETY: it only asks, and an unknown number is an error.
+        leader > 0 && unsafe { libc::getpgid(pid as i32) } == leader as i32
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (pid, leader);
+        false
+    }
+}
+
+/// The processes that have the file at `path` open, of those that this account may look at.
+/// Empty also when the system does not say it.
+pub fn processes_with_open_file(path: &std::path::Path) -> Vec<u32> {
+    let Ok(path) = std::fs::canonicalize(path) else {
+        return Vec::new();
+    };
+    open_file_holders(&path)
+}
+
+#[cfg(target_os = "linux")]
+fn open_file_holders(path: &std::path::Path) -> Vec<u32> {
+    let has_it = |pid: &u32| {
+        std::fs::read_dir(format!("/proc/{pid}/fd")).is_ok_and(|files| {
+            files
+                .flatten()
+                .any(|file| std::fs::read_link(file.path()).is_ok_and(|open| open == path))
+        })
+    };
+    let Ok(all) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    all.flatten()
+        .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
+        .filter(has_it)
+        .collect()
+}
+
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+fn open_file_holders(path: &std::path::Path) -> Vec<u32> {
+    use std::os::unix::ffi::OsStrExt;
+    /// `libproc.h`; the crate `libc` does not have it.
+    const PROC_ALL_PIDS: u32 = 1;
+    unsafe extern "C" {
+        fn proc_listpidspath(
+            kind: u32,
+            info: u32,
+            path: *const libc::c_char,
+            flags: u32,
+            buffer: *mut libc::c_void,
+            size: libc::c_int,
+        ) -> libc::c_int;
+    }
+    let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return Vec::new();
+    };
+    let mut pids = [0_i32; 256];
+    // SAFETY: the path ends with a zero, and the size is the one of the buffer.
+    let bytes = unsafe {
+        proc_listpidspath(
+            PROC_ALL_PIDS,
+            0,
+            path.as_ptr(),
+            0,
+            pids.as_mut_ptr().cast(),
+            size_of_val(&pids) as libc::c_int,
+        )
+    };
+    let found = usize::try_from(bytes).unwrap_or(0) / size_of::<i32>();
+    pids.iter()
+        .take(found)
+        .filter_map(|&pid| u32::try_from(pid).ok().filter(|&pid| pid > 0))
+        .collect()
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn open_file_holders(_path: &std::path::Path) -> Vec<u32> {
+    Vec::new()
+}
+
 /// Signal a process and, on Unix, its entire process group when it leads its own group
 /// (`getpgid(pid) == pid` and distinct from our own pgid). Falls back to signalling `pid`
 /// alone for legacy processes not in their own group, never signalling our own group.

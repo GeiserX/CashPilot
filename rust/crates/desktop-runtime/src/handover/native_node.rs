@@ -19,7 +19,7 @@ use crate::crypto::{
 };
 use crate::fault::reached;
 use crate::paths::TargetOs;
-use crate::process_probe::extract_process_data_dir;
+use crate::process_probe::{self, extract_process_data_dir};
 use crate::takeover::{
     OsProcessTable, ProcIdentity, ProcProbe, ProcessTable, StopSignal, TakeoverContext,
     TakeoverState, path_basename, read_takeover_record, same_path,
@@ -614,18 +614,34 @@ pub fn may_start(app_dir: &Path) -> Result<(), String> {
     }
 }
 
-/// The identity folder of a node is taken for a start, by every CashPilot of this account and
-/// whatever its data folder is. It is free again when this is dropped, or when the process ends.
+/// The identity folder of a node is taken, by every CashPilot and whatever its data folder is. It
+/// is free again when nobody has this file open any more.
 #[derive(Debug)]
-pub struct Alone(#[allow(dead_code)] fs::File);
+pub struct Alone(fs::File);
+
+impl Alone {
+    /// The process that `cmd` starts gets the lock too, and so does the program that it becomes.
+    /// So the identity is taken for as long as the node lives, also when this app ends between
+    /// two steps of the start. Every other process that this app starts does not get it.
+    ///
+    /// Windows needs none of it: there the node has its own name from the moment it is made, and
+    /// it does not run before the app has said yes.
+    pub fn hand_on(&self, cmd: &mut std::process::Command) {
+        #[cfg(unix)]
+        crate::process_probe::inherit_file(cmd, &self.0);
+        #[cfg(not(unix))]
+        let _ = (cmd, &self.0);
+    }
+}
 
 /// Whether a node may start with its identity: no other node of this account has it. Two nodes
 /// with one identity can cost the user both the earnings and the good name of the node.
 ///
-/// The answer holds as long as the [`Alone`] is kept, which must be until the new node runs: from
-/// then on everybody finds it here among the processes, also when its app has ended. `own` is the
-/// process that ends for this start. `None`: `slug` is a service without an identity folder.
-/// `Err` tells the user what is the matter.
+/// The answer holds as long as the [`Alone`] is kept, which must be until the new node runs: it has
+/// the lock then ([`Alone::hand_on`]). A node of an earlier version has none, nor has one on
+/// Windows, so the processes are looked at too. `own` is the process that ends for this start.
+/// `None`: `slug` is a service without an identity folder, or `own` still has the lock. `Err` tells
+/// the user what is the matter.
 pub fn alone(
     slug: &str,
     program: &Path,
@@ -637,6 +653,30 @@ pub fn alone(
         return Ok(None);
     }
     let os = TargetOs::current();
+    let folder = folder_of_a_start(args, env)
+        .ok_or("the identity folder of this node is not known, so it was not started")?;
+    let lock = lock_folder(&folder)?;
+    let used = |who: &str| Err(texts::identity_in_use(who, &folder.path));
+    let processes = OsProcessTable::new();
+    if let Some(pid) = other_node(&processes, os, program, &folder, own)? {
+        return used(&pid.to_string());
+    }
+    if lock.is_some() {
+        return Ok(lock);
+    }
+    let holders = process_probe::processes_with_open_file(&folder.path.join(LOCK_FILE));
+    // The start itself asks again without `own`, so nothing is lost when nobody can say who.
+    let is_its_own = |own| cfg!(unix) && (holders.is_empty() || holders.contains(&own));
+    if own.is_some_and(is_its_own) {
+        return Ok(None);
+    }
+    match holders.iter().find_map(|&pid| left_over(&processes, pid)) {
+        Some(who) => Err(texts::identity_is_held(&who, &folder.path)),
+        None => used("CashPilot"),
+    }
+}
+
+fn folder_of_a_start(args: &[String], env: &[String]) -> Option<IdentityFolder> {
     let mut home = own_home();
     home.extend(
         env.iter()
@@ -646,17 +686,38 @@ pub fn alone(
     let argv: Vec<String> = std::iter::once(String::new())
         .chain(args.to_vec())
         .collect();
-    let folder = folder_of(extract_process_data_dir(&argv).as_deref(), &home, os)
-        .ok_or("the identity folder of this node is not known, so it was not started")?;
-    let lock = lock_folder(&folder)?;
-    let used = |who: &str| Err(texts::identity_in_use(who, &folder.path));
-    let Some(lock) = lock else {
-        return used("CashPilot");
+    let folder = extract_process_data_dir(&argv);
+    folder_of(folder.as_deref(), &home, TargetOs::current())
+}
+
+/// The programs that a node of this app left behind when it ended, by its number `node`. Each one
+/// is ours for sure: it is in the group of the node, and it has the lock that only our start hands
+/// on ([`Alone::hand_on`]). The system gives the number to nobody else while the group has
+/// somebody.
+pub fn programs_it_left(slug: &str, args: &[String], env: &[String], node: u32) -> Vec<u32> {
+    let folder = match slug {
+        MYSTERIUM => folder_of_a_start(args, env),
+        _ => None,
     };
-    match other_node(&OsProcessTable::new(), os, program, &folder, own)? {
-        Some(pid) => used(&pid.to_string()),
-        None => Ok(Some(lock)),
-    }
+    let Some(folder) = folder else {
+        return Vec::new();
+    };
+    let mut left = process_probe::processes_with_open_file(&folder.path.join(LOCK_FILE));
+    left.retain(|&pid| pid != node && process_probe::is_in_group(pid, node));
+    left
+}
+
+/// The name and the number of a process that has the lock of a node and is no CashPilot: a child
+/// that the node left behind.
+fn left_over(processes: &dyn ProcessTable, pid: u32) -> Option<String> {
+    let exe = match processes.look(pid) {
+        ProcProbe::Alive(id) => id.exe_path,
+        ProcProbe::Unreadable { exe_path, .. } => exe_path.or_else(|| processes.called_as(pid))?,
+        ProcProbe::Gone => return None,
+    };
+    let own = std::env::current_exe().ok()?.display().to_string();
+    let name = path_basename(&exe);
+    (name != path_basename(&own)).then(|| format!("{name} ({pid})"))
 }
 
 /// `None`: another start has it now.
@@ -972,7 +1033,12 @@ mod tests {
         assert!(why.contains("same identity"), "{why}");
         assert!(start("other").unwrap().is_none());
         drop(first);
-        assert!(start(MYSTERIUM).unwrap().is_some());
+        // A program that another test starts right now has a copy of the lock for a moment.
+        let again = (0..200).find_map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            start(MYSTERIUM).ok()
+        });
+        assert!(again.unwrap().is_some());
     }
 
     /// Nothing but a name is known of a process with special rights.

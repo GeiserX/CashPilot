@@ -464,8 +464,10 @@ async fn n1_gap5_stop_kills_sigterm_ignoring_helper_after_leader_exits() {
 async fn a_group_without_its_first_process_gets_no_signal() {
     let dir = tempfile::tempdir().unwrap();
     let helper_pid_file = dir.path().join("adopted-stubborn-helper.pid");
+    let ignores = dir.path().join("ignores-the-first-signal");
     let body = script(&format!(
-        "(trap '' TERM; sleep 60) &\necho $! > '{}'\ntrap 'exit 0' TERM\nwhile :; do sleep 0.05; done",
+        "(trap '' TERM; : > '{}'; sleep 60) &\necho $! > '{}'\ntrap 'exit 0' TERM\nwhile :; do sleep 0.05; done",
+        ignores.display(),
         helper_pid_file.display()
     ));
     let url = "https://example.invalid/earner";
@@ -482,6 +484,7 @@ async fn a_group_without_its_first_process_gets_no_signal() {
                 .ok()
                 .and_then(|s| s.trim().parse::<i32>().ok())
                 .is_some()
+                && ignores.exists()
         })
         .await,
         "adopted stubborn helper pid file was never written"

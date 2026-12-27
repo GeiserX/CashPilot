@@ -101,6 +101,8 @@ const MAX_GATE_MSG_BYTES: usize = 1 << 20;
 const GATE_PROTOCOL_VERSION: u32 = 1;
 /// How long this app waits for the gate, and the gate for the app.
 const GATE_ANSWER: Duration = Duration::from_secs(10);
+/// How long a start waits for the identity of its node to become free.
+const ALONE_WAIT: Duration = Duration::from_secs(1);
 const GATE_WAIT: Duration = Duration::from_secs(30);
 /// On Windows: what the gate says before the process that it made, and the yes of the app.
 const GATE_MADE: &str = "OK:";
@@ -890,6 +892,45 @@ impl NativeProvider {
         native_node::alone(slug, Path::new(bin_path), args, env, own).map_err(NativeError::NotNow)
     }
 
+    /// End what the node of this entry left behind, once it has ended itself. Its identity is free
+    /// only then. Only what is ours for sure gets a signal ([`native_node::programs_it_left`]).
+    async fn end_what_it_left(&self, e: Option<&NativeRegistryEntry>) {
+        let Some(e) = e.filter(|e| is_own_group_entry(e)) else {
+            return;
+        };
+        let node = u32::try_from(e.pid).unwrap_or_default();
+        let deadline = Instant::now() + KILL_WAIT;
+        while node > 0 && Instant::now() < deadline {
+            let left = native_node::programs_it_left(&e.slug, &e.args, &e.env, node);
+            if left.is_empty() {
+                return;
+            }
+            for pid in left {
+                let _ = cashpilot_desktop_runtime::process_probe::signal_pid(pid, true);
+            }
+            tokio::time::sleep(LIST_POLL).await;
+        }
+    }
+
+    /// [`Self::alone`], asked again for a moment. A program that just ended with its node can still
+    /// have the lock, and so can one that this app starts right now, until it is that program.
+    async fn alone_soon(
+        &self,
+        slug: &str,
+        bin_path: &str,
+        args: &[String],
+        env: &[String],
+        own: Option<u32>,
+    ) -> Result<Option<native_node::Alone>, NativeError> {
+        let deadline = Instant::now() + ALONE_WAIT;
+        loop {
+            match self.alone(slug, bin_path, args, env, own) {
+                Err(_) if Instant::now() < deadline => tokio::time::sleep(POLL_INTERVAL).await,
+                answer => return answer,
+            }
+        }
+    }
+
     pub fn set_platform(&mut self, goos: &str, goarch: &str) {
         self.goos = goos.into();
         self.goarch = goarch.into();
@@ -1148,7 +1189,8 @@ impl NativeProvider {
         self.check_direct(&spec.slug, spec.leaving)?;
         let vars = env_slice(&env);
         let own = was_running.then(|| self.pid_of(&spec.slug, prev)).flatten();
-        self.alone(&spec.slug, &bin_path, &args, &vars, own)?;
+        self.alone_soon(&spec.slug, &bin_path, &args, &vars, own)
+            .await?;
         let grace = self.grace_for(stop_timeout_seconds(svc));
         self.stop_internal(held, &svc.name, false, grace).await?;
         if let Some(update) = update
@@ -1378,6 +1420,9 @@ impl NativeProvider {
             }
         }
         let Some(why) = unconfirmed else {
+            if let Ok(list) = self.read_registry() {
+                self.end_what_it_left(list.entries.get(slug)).await;
+            }
             return self.update_entry(held, mark_stopped).await.map_err(|e| {
                 NativeError::Text(ts(
                     "go.runtime.native.stopNotSaved",
@@ -1421,7 +1466,8 @@ impl NativeProvider {
                 },
             };
             let own = runs.then(|| self.pid_of(slug, Some(e))).flatten();
-            self.alone(slug, &e.bin_path, &e.args, &e.env, own)?;
+            self.alone_soon(slug, &e.bin_path, &e.args, &e.env, own)
+                .await?;
         }
         self.stop(held, slug, stop_timeout_seconds).await?;
         self.start(held, slug).await
@@ -2208,6 +2254,7 @@ impl NativeProvider {
         self.stop_managed(held, grace)
             .await
             .map_err(|why| not_confirmed(name, &why))?;
+        self.end_what_it_left(e).await;
         Ok(())
     }
 
@@ -2854,8 +2901,11 @@ impl NativeProvider {
         leaving: Option<i64>,
     ) -> Result<(), NativeError> {
         self.check_direct(held.slug(), leaving)?;
-        // Until the end of this start: from then on the look at the processes finds the new one.
-        let _alone = self.alone(held.slug(), &mp.bin_path, &mp.args, &mp.env, None)?;
+        let before = self.read_registry()?.entries.remove(held.slug());
+        self.end_what_it_left(before.as_ref()).await;
+        let alone = self
+            .alone_soon(held.slug(), &mp.bin_path, &mp.args, &mp.env, None)
+            .await?;
         if mp.inner.lock().unwrap().stopping {
             return Err(NativeError::StopRequested);
         }
@@ -2863,7 +2913,6 @@ impl NativeProvider {
             create_dir_all_mode(parent).map_err(|e| io_text(&e))?;
         }
         self.cut_log(mp).await;
-        let before = self.read_registry()?.entries.remove(held.slug());
         let noted = mp.inner.lock().unwrap().recorded.clone();
 
         // Step 1: Start the gate in its own detached process group; it waits on stdin pipe.
@@ -2874,6 +2923,9 @@ impl NativeProvider {
             .stderr(std::process::Stdio::piped())
             .kill_on_drop(false);
         configure_detached_process_group(cmd.as_std_mut());
+        if let Some(alone) = &alone {
+            alone.hand_on(cmd.as_std_mut());
+        }
         let mut child = cmd.spawn().map_err(|e| {
             NativeError::Text(format!(
                 "fork/exec gate {}: {}",
@@ -3323,6 +3375,7 @@ fn run_native_gate_inner() -> Result<i32, String> {
 
     #[cfg(unix)]
     {
+        reached("becomes", Path::new(&msg.slug)).map_err(|e| e.to_string())?;
         cashpilot_desktop_runtime::process_probe::exec_with_error_pipe(
             &bin_path, &msg.args, &env_pairs, out_file, err_file,
         )?;
