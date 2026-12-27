@@ -1019,6 +1019,59 @@ async fn a_broken_list_of_the_programs_does_not_hold_up_docker() {
     assert_eq!(rows, now.map(|(k, v)| (k.to_owned(), v.to_owned())).into());
 }
 
+/// The list of the programs cannot be read. The containers are measured and judged all the same.
+/// What the program does is not known: it is not counted, and its alert is not over.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_containers_are_measured_while_the_programs_cannot_be_read() {
+    let mut home = Home::new();
+    home.measures = true;
+    home.docker.add(BUSY, "earner", "running", json!({}));
+    home.docker.set_traffic(BUSY, 1_000, 2_000);
+    let app = home.open();
+    app.in_order().await;
+    app.deploy(Choice::default()).await.unwrap();
+    // It ran in Docker before, beside a copy that was busy.
+    let hour = chrono::Utc::now().timestamp() / 3600 * 3600;
+    for at in (0..14).map(|ago| hour - ago * 3600) {
+        let rows = format!(
+            "INSERT OR REPLACE INTO usage_hourly
+               (container, hour, slug, beats, tx_bytes, rx_bytes, net_seconds)
+             VALUES ('{CONTAINER}', {at}, '{SLUG}', 12, 1000, 7, 3600),
+                    ('{CONTAINER}-2', {at}, '{SLUG}', 12, 900000000, 7, 3600)"
+        );
+        let db = db(home.path());
+        db.busy_timeout(LONG).unwrap();
+        db.execute_batch(&rows).unwrap();
+    }
+    app.bell_with(CONTAINER).await;
+
+    let list = home.path().join("native/state.json");
+    let good = std::fs::read(&list).unwrap();
+    std::fs::write(&list, "broken").unwrap();
+    let sent = || {
+        let usage = get_usage(&app, 7, BUSY).unwrap();
+        usage.tx_bytes.iter().flatten().sum::<i64>()
+    };
+    let counted = || {
+        let beats = "SELECT sum(beats) FROM usage_hourly WHERE container = ?1";
+        let beats = db(home.path()).query_row(beats, [CONTAINER], |r| r.get::<_, i64>(0));
+        beats.unwrap()
+    };
+    home.docker.set_traffic(BUSY, 6_000, 9_000);
+    until("the traffic of a container", || sent() == 7_000).await;
+    let before = counted();
+    home.docker.set_traffic(BUSY, 7_000, 10_000);
+    until("more traffic of it", || sent() == 8_000).await;
+    assert_eq!(counted(), before, "nobody saw the program");
+    a_silent_copy(&home.docker, home.path());
+    app.bell_with(SILENT).await;
+    assert!(app.bell().await.contains(CONTAINER), "nobody knows that");
+
+    std::fs::write(&list, good).unwrap();
+    app.desktop.stop_service(SLUG).await.unwrap();
+    app.close().await;
+}
+
 /// While Docker does not answer, a list of the programs alone would say that the containers are
 /// gone. So the report has what the rows say, and the health and the usage wait.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
