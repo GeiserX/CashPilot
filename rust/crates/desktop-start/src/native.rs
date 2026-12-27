@@ -640,7 +640,22 @@ impl Native {
         record_runtime_event(&self.app, slug, "pull_start", &source);
         let app = Arc::clone(&self.app);
         let progress = |text: String| record_runtime_event(&app, slug, "runtime_progress", &text);
-        let done = provider.deploy(&alone.lock, &spec, Some(&progress)).await;
+        let deployed = provider.deploy(&alone.lock, &spec, Some(&progress));
+        // The end of the old program can take longer than a close waits, so a stop is in the list
+        // at once. A new program that cannot start brings the wish of before back, so this deploy
+        // saves the stop again below.
+        let saved = async {
+            wanted.asked.cancel.cancelled().await;
+            if wanted.asked.is_ended_by_the_user() {
+                Self::save_the_wish(provider, &alone.lock, slug).await;
+            }
+            std::future::pending().await
+        };
+        let done = tokio::select! {
+            biased;
+            done = deployed => done,
+            done = saved => done,
+        };
         let is_stopped = wanted.asked.is_ended_by_the_user();
         if is_stopped {
             self.save_the_stop(provider, &alone.lock, slug).await;
@@ -673,18 +688,26 @@ impl Native {
     /// that change never gets it. So the deploy saves the stop, before it ends what runs: a close
     /// does not wait long for that.
     async fn save_the_stop(&self, provider: &NativeProvider, held: &ServiceLock, slug: &str) {
-        let list = provider.read_registry();
-        if list.is_ok_and(|list| !list.entries.contains_key(slug)) {
+        if !Self::save_the_wish(provider, held, slug).await {
             return;
         }
-        // The stop saves it again, and says what is wrong if that still fails.
-        let _ = provider.want_stopped(held).await;
         if let Err(e) = provider.stop(held, slug, self.stop_secs(slug)).await {
             let e = self.text_of(slug, e);
             record_runtime_event(&self.app, slug, "stop_error", &e);
             self.app.tell(&e);
         }
         let _ = self.write_row(slug);
+    }
+
+    /// `false` when the list does not have the service, and then nothing is written.
+    async fn save_the_wish(provider: &NativeProvider, held: &ServiceLock, slug: &str) -> bool {
+        let list = provider.read_registry();
+        if list.is_ok_and(|list| !list.entries.contains_key(slug)) {
+            return false;
+        }
+        // The stop saves it again, and says what is wrong if that still fails.
+        let _ = provider.want_stopped(held).await;
+        true
     }
 
     fn save_row(&self, info: &NativeInfo) -> Result<DeploymentRecord, String> {

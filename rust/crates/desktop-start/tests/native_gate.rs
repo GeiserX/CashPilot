@@ -879,6 +879,7 @@ docker:
         }
 
         /// It stays, but never longer than two minutes. `/bin/sh` of macOS starts another shell.
+        /// Told to end, it notes that and goes on while there is a file `held`.
         fn body(&self, version: &str) -> Vec<u8> {
             let shell = if cfg!(target_os = "macos") {
                 "bash"
@@ -886,9 +887,11 @@ docker:
                 "sh"
             };
             let starts = self.dir.path().join("starts");
-            let starts = starts.display();
+            let (starts, dir) = (starts.display(), self.dir.path().display());
             format!(
-                "#!/bin/{shell}\necho \"{version} $$\" >>'{starts}'\ni=0\n\
+                "#!/bin/{shell}\n\
+                 trap 'touch \"{dir}/told\"; while [ -e \"{dir}/held\" ]; do sleep 0.1; done; exit 0' TERM\n\
+                 echo \"{version} $$\" >>'{starts}'\ni=0\n\
                  while [ $i -lt 1200 ]; do sleep 0.1; i=$((i+1)); done\n"
             )
             .into_bytes()
@@ -1012,12 +1015,16 @@ docker:
             }
         });
         let starts = all.dir.path().join("starts");
+        let list = all.app().join(STATE);
         let (mut is_noted, mut is_ended, mut is_back) = (false, false, false);
         set_hook(Some(Box::new(move |point| {
             assert!(!is_ended || point != "noted program", "a second start");
             if is_ended {
-                // The entry of before comes back first.
-                is_back |= point == "renamed state.json";
+                // The entry of before comes back first, with its wish.
+                is_back |= point == "renamed state.json"
+                    && fs::read_to_string(&list)
+                        .unwrap()
+                        .contains("\"desired\": \"running\"");
                 let fails = how == End::StopUnsaved && is_back && point == "write state.json";
                 return match fails {
                     true => Err(Error::other("the disk")),
@@ -1144,6 +1151,71 @@ docker:
         app.close().await;
     }
 
+    /// The old program takes its time to end during an update, longer than a close of the app waits.
+    /// A stop by the user is in the list before that program has ended, and a close alone is not.
+    async fn a_stop_does_not_wait_for_the_old_program(is_stop: bool) {
+        let all = TwoVersions {
+            dir: tempfile::tempdir().unwrap(),
+        };
+        fs::create_dir(all.app()).unwrap();
+        let docker = no_docker();
+        let none = BTreeMap::new();
+        let app = all.open(&docker, "one");
+        let deploys = &app.desktop.deploys;
+        let first = deploys.deploy(OURS, &none, Choice::default()).await;
+        first.unwrap();
+        until("the first version", || all.starts().len() == 1).await;
+        app.close().await;
+
+        let app = all.open(&docker, "two");
+        rounds().await;
+        let before = all.entry();
+        assert_eq!(before["desired"], "running");
+        let [held, told] = ["held", "told"].map(|name| all.dir.path().join(name));
+        let _ = fs::remove_file(&told);
+        fs::write(&held, "").unwrap();
+        let deploy = async {
+            let deploys = &app.desktop.deploys;
+            deploys.deploy(OURS, &none, Choice::default()).await
+        };
+        let end = async {
+            until("word to the old program", || told.exists()).await;
+            if is_stop {
+                app.desktop.stop_service(OURS).await.unwrap();
+            } else {
+                app.close().await;
+            }
+        };
+        let look = async {
+            until("word to the old program", || told.exists()).await;
+            if !is_stop {
+                app.desktop.app.cancellation_token().cancelled().await;
+            }
+            // Long enough for a write, and much shorter than the old program is given.
+            let late = Instant::now() + Duration::from_secs(3);
+            while Instant::now() < late && all.entry()["desired"] == "running" {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            let seen = (all.entry()["desired"].clone(), all.running());
+            fs::remove_file(&held).unwrap();
+            seen
+        };
+        let (done, (), seen) = tokio::join!(deploy, end, look);
+        let wish = if is_stop { "stopped" } else { "running" };
+        assert_eq!(seen, (json!(wish), 1), "while the old program still ended");
+        let why = match is_stop {
+            true => "go.runtime.start.stopped",
+            false => "go.runtime.lock.closing",
+        };
+        assert_eq!(done.unwrap_err(), say(why, &[]));
+        assert_eq!(all.entry()["desired"], wish);
+        assert_eq!(all.versions(), ["one"]);
+        assert_eq!(all.running(), 0);
+        if is_stop {
+            app.close().await;
+        }
+    }
+
     pub fn all() {
         let on = tokio::runtime::Runtime::new().unwrap();
         on.block_on(the_list_is_readable_again());
@@ -1164,7 +1236,9 @@ docker:
         ));
         on.block_on(an_update_ends_after_the_old_program(End::Close, true));
         on.block_on(an_update_ends_after_the_old_program(End::Close, false));
-        println!("native_gate: 15 passed; 0 failed");
+        on.block_on(a_stop_does_not_wait_for_the_old_program(true));
+        on.block_on(a_stop_does_not_wait_for_the_old_program(false));
+        println!("native_gate: 17 passed; 0 failed");
     }
 }
 
