@@ -6,8 +6,8 @@
 use cashpilot_desktop_app::{BoxFuture, FakeDirectStart};
 use cashpilot_desktop_native::firewall::{HostFirewall, NoWindowsFirewall};
 use cashpilot_desktop_native::native::{
-    Downloader, Gate, NATIVE_GATE_FLAG, NativeBinary, NativeDeploySpec, NativeProvider,
-    NativeService, go_os_arch, run_native_gate,
+    Downloader, Gate, NATIVE_GATE_FLAG, NativeBinary, NativeDeploySpec, NativeError,
+    NativeProvider, NativeService, go_os_arch, run_native_gate,
 };
 use cashpilot_desktop_runtime::fault::set_hook;
 use cashpilot_desktop_runtime::process_probe::{
@@ -591,6 +591,7 @@ async fn a_stop_is_in_every_later_write_of_an_update() {
     } else {
         &[true, false]
     };
+    let ended = NativeError::StopRequested.to_string();
     for &gate in gates {
         let home = Home::empty();
         let mut p = provider(home.path());
@@ -599,47 +600,75 @@ async fn a_stop_is_in_every_later_write_of_an_update() {
         }
         act(&p, "v1").await.unwrap();
         for end in [End::Stop, End::OnlyTheWish, End::NoStart, End::Close] {
-            let mut writes = 0;
+            // The point where the new version fails is one of the gate.
+            if end == End::NoStart && !gate {
+                continue;
+            }
+            let (mut came_back, mut confirmed) = (0, 0);
             for moment in 1.. {
                 act(&p, "start").await.unwrap();
                 let what = format!("gate {gate}, {end:?} before look {moment}");
-                let (looks, seen) = update_until(&p, &home, end, moment).await;
-                let is_over = looks < moment;
+                let did = update_until(&p, &home, end, moment).await;
+                let is_over = did.looks < moment;
                 let wanted = match end == End::Close || is_over {
                     true => "running",
                     false => "stopped",
                 };
-                for (wish, is_open) in &seen {
-                    assert_eq!(wish, wanted, "{what}: {seen:?}");
-                    assert!(wanted == "running" || !is_open, "{what}: {seen:?}");
+                for (wish, is_open) in &did.writes {
+                    assert_eq!(wish, wanted, "{what}: {did:?}");
+                    assert!(wanted == "running" || !is_open, "{what}: {did:?}");
+                }
+                match (end, &*did.error) {
+                    // The entry of before comes back, and that version starts and is confirmed.
+                    (End::NoStart, NO_START) => assert!(did.recovery >= Some(3), "{what}: {did:?}"),
+                    (End::Stop | End::Close, error) if !is_over && error == ended => {
+                        // The start was noted, and then the entry of before came back.
+                        came_back += usize::from(did.writes.len() >= 2);
+                    }
+                    (End::Stop | End::Close | End::OnlyTheWish, "") => {
+                        assert!(!did.writes.is_empty(), "{what}: it wrote nothing");
+                        confirmed += usize::from(!is_over);
+                    }
+                    _ => panic!("{what}: {did:?}"),
                 }
                 if is_over {
-                    assert!(!seen.is_empty(), "{what}: it wrote nothing");
                     break;
                 }
-                writes += seen.len();
             }
-            assert!(writes > 0, "gate {gate}, {end:?}: no write came after it");
+            let what = format!("gate {gate}, {end:?}: {came_back}, {confirmed}");
+            assert_eq!(confirmed > 0, end != End::NoStart, "{what}");
+            // Without the gate nothing is noted before the program runs.
+            let ends_it = matches!(end, End::Stop | End::Close);
+            assert_eq!(came_back > 0, gate && ends_it, "{what}");
         }
         act(&p, "stop").await.unwrap();
         home.none_runs().await;
     }
 }
 
+/// Why the new version does not start in [`End::NoStart`].
+const NO_START: &str = "it does not start";
+
 /// What was written, each with whether a confirmation would make it "running".
 type Wishes = Vec<(String, bool)>;
 
-/// An update that ends before its look number `moment`. How often it looked, and what it wrote from
-/// then on. When it does not come so far, all that it wrote.
-async fn update_until(
-    p: &Arc<NativeProvider>,
-    home: &Home,
-    end: End,
-    moment: usize,
-) -> (usize, Wishes) {
+#[derive(Debug, Default)]
+struct Update {
+    /// How often it looked at the list.
+    looks: usize,
+    /// What it wrote after the moment, or all when it did not come so far.
+    writes: Wishes,
+    /// How much it wrote after its new version did not start.
+    recovery: Option<usize>,
+    /// What it answered.
+    error: String,
+}
+
+/// An update that ends before its look number `moment`.
+async fn update_until(p: &Arc<NativeProvider>, home: &Home, end: End, moment: usize) -> Update {
     let spec = version("v2");
     let (cancel, by_user) = (spec.cancel.clone(), Arc::clone(&spec.stopped_by_user));
-    let seen: Arc<Mutex<(usize, Wishes)>> = Arc::default();
+    let seen: Arc<Mutex<Update>> = Arc::default();
     let (sees, list) = (Arc::clone(&seen), home.path().join("native/state.json"));
     let mut fails = end == End::NoStart;
     let held = lock(p).await.unwrap();
@@ -647,9 +676,9 @@ async fn update_until(
         let mut sees = sees.lock().unwrap();
         match point {
             "look at the list" => {
-                sees.0 += 1;
-                if sees.0 == moment {
-                    sees.1.clear();
+                sees.looks += 1;
+                if sees.looks == moment {
+                    sees.writes.clear();
                     by_user.store(end != End::Close, Ordering::SeqCst);
                     if matches!(end, End::Stop | End::Close) {
                         cancel.cancel();
@@ -662,19 +691,25 @@ async fn update_until(
                 let entry = &list["entries"][SLUG];
                 let is_open = entry.get("wantedWhenStarted").is_some();
                 let wish = entry["desired"].as_str().unwrap().to_owned();
-                sees.1.push((wish, is_open));
+                sees.writes.push((wish, is_open));
+                if let Some(writes) = &mut sees.recovery {
+                    *writes += 1;
+                }
             }
             // The first one is the new version.
             "noted demo" if std::mem::take(&mut fails) => {
-                return Err(std::io::Error::other("it does not start"));
+                sees.recovery = Some(0);
+                return Err(std::io::Error::other(NO_START));
             }
             _ => {}
         }
         Ok(())
     })));
-    let _ = p.deploy(&held, &spec, None).await;
+    let done = p.deploy(&held, &spec, None).await;
     set_hook(None);
-    std::mem::take(&mut *seen.lock().unwrap())
+    let mut seen = std::mem::take(&mut *seen.lock().unwrap());
+    seen.error = done.err().map(|e| e.to_string()).unwrap_or_default();
+    seen
 }
 
 fn main() {
