@@ -41,7 +41,7 @@ as artifacts of the run. Their version is `0.0.<run number>`.
 
 | Step | What must pass |
 | --- | --- |
-| `cashpilot-env` | [start_program.sh](linux/start_program.sh): static for amd64 and arm64, and it starts in an empty root folder. |
+| `cashpilot-env` | [start_program.sh](linux/start_program.sh): static for amd64 and arm64, and it starts in an empty root folder. Every application then gets both, from the folder in `CASHPILOT_START_PROGRAMS`. |
 | Each system and processor | Release build and Desktop tests, then the package checks above with `--out`, which keeps the checked archive. |
 | Open | [open.sh](open.sh) and [open.ps1](windows/open.ps1): the packed application lives for 20 seconds with its own window. Then the page in it is read: a heading, a text that needs an answer of Rust, and the colour of the style sheet ([macOS](macos/page.sh), [Linux](linux/page.sh), [Windows](windows/page.ps1)). |
 | Windows setup | [nsis.ps1](windows/nsis.ps1) installs one fixed NSIS version, then the setup is built and checked. Each setup accepts only its own processor. |
