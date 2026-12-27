@@ -6054,7 +6054,7 @@ mod tests {
     async fn a_program_that_nobody_can_read_is_not_confirmed() {
         for (ends, stop) in [(false, false), (true, false), (true, true)] {
             let dir = tempfile::tempdir().unwrap();
-            let body = script("exec sleep 60");
+            let body = waits_for_go();
             let (mut p, _) = provider(dir.path(), &[("https://x/1", body.clone())]);
             let hidden = Arc::new(AtomicBool::new(false));
             let hides = hidden.clone();
