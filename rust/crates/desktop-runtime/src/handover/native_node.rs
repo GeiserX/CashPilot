@@ -44,6 +44,7 @@ const REMEMBERED: &str = "remember.json";
 const COPY_PREFIX: &str = "identity-";
 /// In the folder of the node. The node passes over a hidden file.
 const LOCK_FILE: &str = ".cashpilot.lock";
+const UNKNOWN_FOLDER: &str = "the identity folder of this node is not known, so it was not started";
 
 /// The files of an identity with what is in them.
 type Identity = BTreeMap<String, String>;
@@ -629,8 +630,9 @@ pub fn may_start(app_dir: &Path) -> Result<(), String> {
 #[derive(Debug)]
 pub struct Alone {
     lock: fs::File,
-    /// By its real place, whatever way led there.
-    folder: PathBuf,
+    /// By its real place, whatever way led there. A path that is no exact text cannot be named to
+    /// the node, so [`lock_folder`] refuses it.
+    folder: String,
 }
 
 impl Alone {
@@ -639,7 +641,7 @@ impl Alone {
     /// that is taken. Only the start gets this. The list keeps `args`, as an earlier version knows
     /// them. The node takes this option only before its command, so it goes first.
     pub fn arguments(&self, args: &[String]) -> Vec<String> {
-        let folder = format!("--data-dir={}", self.folder.display());
+        let folder = format!("--data-dir={}", self.folder);
         std::iter::once(folder)
             .chain(args.iter().cloned())
             .collect()
@@ -702,8 +704,7 @@ pub fn alone(
 /// `Err` tells the user why nobody can say it. The arguments that this app saves name no folder,
 /// and with others nobody knows which settings the node reads.
 fn folder_of_a_start(args: &[String], env: &[String]) -> Result<PathBuf, String> {
-    let unknown =
-        || Err("the identity folder of this node is not known, so it was not started".to_owned());
+    let unknown = || Err(UNKNOWN_FOLDER.to_owned());
     if names_a_folder(args) {
         return unknown();
     }
@@ -762,16 +763,16 @@ fn lock_folder(folder: &Path) -> Result<(PathBuf, Option<Alone>), String> {
     std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
     let real = make.create(folder).and_then(|()| fs::canonicalize(folder));
     let folder = as_programs_take_it(real.map_err(|e| failed(folder, e))?);
+    let Some(text) = folder.to_str().map(str::to_owned) else {
+        return Err(UNKNOWN_FOLDER.to_owned());
+    };
     let file = folder.join(LOCK_FILE);
     let mut open = fs::OpenOptions::new();
     let lock = open.create(true).truncate(false).write(true).open(&file);
     let lock = lock.map_err(|e| failed(&file, e))?;
     match lock.try_lock() {
         Ok(()) => {
-            let alone = Alone {
-                lock,
-                folder: folder.clone(),
-            };
+            let alone = Alone { lock, folder: text };
             Ok((folder, Some(alone)))
         }
         Err(fs::TryLockError::WouldBlock) => Ok((folder, None)),
@@ -1173,6 +1174,25 @@ mod tests {
         let same = |path: &Path| fs::canonicalize(path).unwrap();
         assert_eq!(same(Path::new(&told)), same(&folder));
         assert!(folder.join(LOCK_FILE).exists());
+    }
+
+    /// A link leads to a folder whose name is no text. The node would get another name, and make a
+    /// new identity there. macOS has no such names.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_folder_without_an_exact_name_starts_no_node() {
+        use std::os::unix::ffi::OsStrExt;
+        let place = tempfile::tempdir().unwrap();
+        let real = place.path().join(std::ffi::OsStr::from_bytes(b"node-\xff"));
+        fs::create_dir(&real).unwrap();
+        let home = place.path().join("home");
+        fs::create_dir(&home).unwrap();
+        std::os::unix::fs::symlink(&real, home.join(NODE_FOLDER)).unwrap();
+        let env = [format!("HOME={}", home.display())];
+        let program = Path::new("/a/native/mysterium/myst");
+        let why = alone(MYSTERIUM, program, &[], &env, None).unwrap_err();
+        assert_eq!(why, UNKNOWN_FOLDER);
+        assert_eq!(fs::read_dir(&real).unwrap().count(), 0, "it was locked");
     }
 
     #[test]

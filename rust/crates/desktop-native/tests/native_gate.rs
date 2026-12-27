@@ -104,6 +104,12 @@ mod unix_gate_tests {
         }
     }
 
+    /// An ended process keeps its number until the one that started it has looked at it, and here
+    /// that is these tests, a moment later.
+    async fn has_ended(pid: i32) -> bool {
+        wait_until(Duration::from_secs(5), || !is_pid_alive(pid)).await
+    }
+
     async fn wait_until(limit: Duration, mut pred: impl FnMut() -> bool) -> bool {
         let deadline = Instant::now() + limit;
         while Instant::now() < deadline {
@@ -328,7 +334,7 @@ mod unix_gate_tests {
         let held = p2.lock_for_change("demo", "Demo", 0).await.unwrap();
         p2.stop(&held, "demo", 0).await.unwrap();
         assert!(
-            !is_pid_alive(pid),
+            has_ended(pid).await,
             "stop() must end recovered starting process"
         );
     }
@@ -369,7 +375,7 @@ mod unix_gate_tests {
                 true => p2.remove(&held, "demo", 0).await,
                 false => p2.stop(&held, "demo", 0).await,
             };
-            let lives = is_pid_alive(pid);
+            let lives = !has_ended(pid).await;
             if lives {
                 let _ = signal_pid(pid as u32, true);
             }
@@ -691,7 +697,10 @@ mod unix_gate_tests {
         let url = "https://example.invalid/earner";
         let body = script("while :; do sleep 1; done");
         let dir = tempfile::tempdir().unwrap();
-        let p = make_provider(dir.path(), &[(url, body.clone())]);
+        // Long enough for a second try, also when the first one takes a while.
+        let p = make_provider_with(dir.path(), &[(url, body.clone())], |p| {
+            p.list_wait = Duration::from_secs(2);
+        });
         let held = p.lock_for_change("demo", "Demo", 0).await.unwrap();
         let (mut renamed, mut refused) = (0, false);
         let was_refused = Arc::new(AtomicBool::new(false));
@@ -1161,7 +1170,7 @@ mod unix_gate_tests {
         let now = p2.read_registry().unwrap().entries["demo"].clone();
         let held = p2.lock_for_change("demo", "Demo", 0).await.unwrap();
         let stopped = p2.stop(&held, "demo", 0).await;
-        let lives = is_pid_alive(pid);
+        let lives = !has_ended(pid).await;
         if lives {
             let _ = signal_pid(pid as u32, true);
         }
@@ -1548,9 +1557,12 @@ mod windows_gate_tests {
     use cashpilot_desktop_native::firewall::{HostFirewall, NoWindowsFirewall};
     use cashpilot_desktop_native::native::{
         Downloader, Gate, NATIVE_GATE_FLAG, NativeBinary, NativeDeploySpec, NativeProvider,
-        NativeService, ProcessProbe, go_os_arch, os_identity,
+        NativeService, go_os_arch, os_identity,
     };
-    use cashpilot_desktop_runtime::process_probe::{is_pid_alive, look_at_pid, signal_pid};
+    use cashpilot_desktop_runtime::process_probe::{
+        is_pid_alive, look_at_pid, signal_pid, signal_verified_pid,
+    };
+    use cashpilot_desktop_runtime::uninstall::ProcessProbe;
     use sha2::{Digest, Sha256};
     use std::collections::BTreeMap;
     use std::fs;
@@ -1841,9 +1853,11 @@ mod windows_gate_tests {
         let (settled, lives) = (entry(), is_pid_alive(node));
         let held = p.lock_for_change("demo", "Demo", 0).await.unwrap();
         let stopped = p.stop(&held, "demo", 0).await;
-        let _ = signal_pid(node as u32, true);
+        if stopped.is_err() {
+            let _ = signal_verified_pid(node as u32, &open.exe_path, open.create_time, true);
+        }
 
-        assert_eq!((open.pid, open.desired.as_str()), (node, "stopped"));
+        assert_eq!((open.pid, open.desired.as_str()), (node, "running"));
         for mark in ["starting", "gate"] {
             assert!(open.extra.contains_key(mark), "{open:?}");
             assert!(!settled.extra.contains_key(mark), "{settled:?}");
@@ -1974,7 +1988,8 @@ mod windows_gate_tests {
 }
 
 fn main() {
-    if std::env::args().nth(1).as_deref() == Some("--test-node-ticker") {
+    // A node is told its folder before its own arguments.
+    if std::env::args().any(|arg| arg == "--test-node-ticker") {
         let mut i = 0u64;
         loop {
             i += 1;
