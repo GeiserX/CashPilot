@@ -41,6 +41,8 @@ struct Table {
     elsewhere: Vec<(u32, String)>,
     /// What every command line starts with.
     called: Option<String>,
+    /// The folder variables that only a second question gives.
+    folder_env: Mutex<Option<BTreeMap<String, String>>>,
 }
 
 impl Table {
@@ -57,6 +59,7 @@ impl Table {
             of_others: Vec::new(),
             elsewhere: Vec::new(),
             called: None,
+            folder_env: Mutex::default(),
         }
     }
     fn signals(&self) -> Vec<(u32, StopSignal)> {
@@ -87,6 +90,9 @@ impl ProcessTable for Table {
     }
     fn is_of_another_account(&self, pid: u32) -> bool {
         self.of_others.contains(&pid)
+    }
+    fn folder_env(&self, _: u32, _: i64) -> Option<BTreeMap<String, String>> {
+        self.folder_env.lock().unwrap().clone()
     }
     fn called_as(&self, _: u32) -> Option<String> {
         self.called.clone()
@@ -363,8 +369,8 @@ fn a_part_of_the_proof_that_cannot_be_read_refuses_and_stops_nothing() {
     assert_eq!(table.signals(), []);
 }
 
-/// On Windows the environment of a process is not read, so its folder is not known. The
-/// record in the folder does not make up for it.
+/// Windows does not always give the environment of a process, and then its folder is not known.
+/// The record in the folder does not make up for it.
 #[test]
 fn windows_refuses_a_helper_whose_folder_it_cannot_read() {
     let exe = r"C:\Users\u\AppData\Local\Programs\CashPilot Desktop\CashPilot Desktop.exe";
@@ -392,6 +398,186 @@ fn windows_refuses_a_helper_whose_folder_it_cannot_read() {
         table.live.lock().unwrap().insert(PID, alive(id.clone()));
         assert!(case.stop().is_err());
         assert_eq!(table.signals(), []);
+    }
+}
+
+/// The environment that only a second question gives counts like any other, and it is read again
+/// before the stop.
+#[test]
+fn a_folder_that_a_second_question_gives_proves_the_helper() {
+    let tmp = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let names = |folder: &Path| Some(daemon(folder).env_vars);
+    let mut id = daemon(tmp.path());
+    (id.env_known, id.env_vars) = (false, BTreeMap::new());
+    let table = Table::new([(PID, alive(id))]);
+    let case = Case::new(tmp.path(), &table);
+    assert!(case.find().is_err());
+    *table.folder_env.lock().unwrap() = names(other.path());
+    assert_eq!(case.stop(), Ok(vec![]));
+    *table.folder_env.lock().unwrap() = Some(BTreeMap::new());
+    assert!(case.find().is_err(), "no folder is named");
+    *table.folder_env.lock().unwrap() = names(tmp.path());
+    let found = case.find().unwrap();
+    assert_eq!(found.len(), 1);
+    for now in [None, names(other.path())] {
+        *table.folder_env.lock().unwrap() = now;
+        assert!(case.with(|ctx| stop_old_helpers(ctx, &found)).is_err());
+        assert_eq!(table.signals(), []);
+    }
+    *table.folder_env.lock().unwrap() = names(tmp.path());
+    assert_eq!(case.stop(), Ok(vec![PID]));
+}
+
+/// Real processes of a Windows computer. Each one plays the background helper of 2.3.0, which
+/// has no folder in its arguments.
+#[cfg(windows)]
+mod on_windows {
+    use super::*;
+    use cashpilot_desktop_runtime::takeover::OsProcessTable;
+    use std::process::{Child, Command, Stdio};
+
+    const FOLDER: &str = "CASHPILOT_DESKTOP_DATA_DIR";
+
+    /// One program of the computer. Only its role is made up.
+    struct OneHelper(u32, OsProcessTable);
+
+    impl OneHelper {
+        fn as_helper(probe: ProcProbe) -> ProcProbe {
+            match probe {
+                ProcProbe::Alive(id) => ProcProbe::Alive(ProcIdentity {
+                    role: ObservedProcessRole::Daemon,
+                    ..id
+                }),
+                other => other,
+            }
+        }
+    }
+
+    impl ProcessTable for OneHelper {
+        fn list_pids(&self) -> Result<Vec<u32>, String> {
+            Ok(vec![self.0])
+        }
+        fn probe(&self, pid: u32) -> ProcProbe {
+            Self::as_helper(self.1.probe(pid))
+        }
+        fn folder_env(&self, pid: u32, start: i64) -> Option<BTreeMap<String, String>> {
+            self.1.folder_env(pid, start)
+        }
+        fn signal(&self, _: u32, _: StopSignal) -> Result<(), String> {
+            panic!("a signal without a proof")
+        }
+        fn signal_verified(
+            &self,
+            pid: u32,
+            expected: &ProcIdentity,
+            sig: StopSignal,
+        ) -> Result<(), String> {
+            self.1.signal_verified(pid, expected, sig)?;
+            // The clock of the test does not wait for a real process.
+            for _ in 0..1_000 {
+                if self.1.look(pid) == ProcProbe::Gone {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Ok(())
+        }
+    }
+
+    fn start(program: &str, folders: &[(&str, &Path)]) -> Child {
+        let mut command = Command::new(program);
+        command
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(Stdio::null())
+            .env_remove(FOLDER);
+        for (key, folder) in folders {
+            command.env(key, folder);
+        }
+        command.spawn().unwrap()
+    }
+
+    /// What the search says about the helper, what the stop does, and whether it still runs.
+    fn judged(app: &Path, mut child: Child) -> (Result<usize, Stop>, bool, bool) {
+        let table = OneHelper(child.id(), OsProcessTable::new());
+        let ProcProbe::Alive(id) = table.probe(child.id()) else {
+            panic!("the helper does not run");
+        };
+        assert!(id.argv_known && !id.env_known, "{id:?}");
+        let (env, keychain, clock) = (
+            BTreeMap::new(),
+            TestKeychain::default(),
+            Ticks(Mutex::new(0)),
+        );
+        let (registration, host) = (Registration(Some(id.exe_path)), Windows::default());
+        let ctx = TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::Windows,
+            app,
+            None,
+            &env,
+            10,
+            Some(11),
+            r"C:\Tools\new\cashpilot-desktop.exe",
+            5_000,
+            &table,
+            &registration,
+            &keychain,
+            &clock,
+        )
+        .with_vm_host(&host);
+        let found = old_helpers(&ctx);
+        let stopped = found
+            .as_ref()
+            .is_ok_and(|found| stop_old_helpers(&ctx, found) == Ok(vec![child.id()]));
+        let runs = child.try_wait().unwrap().is_none();
+        let _ = child.kill();
+        child.wait().unwrap();
+        (found.map(|found| found.len()), stopped, runs)
+    }
+
+    #[test]
+    fn a_helper_with_the_standard_folder_is_found_and_stopped() {
+        let roaming = tempfile::tempdir().unwrap();
+        let app = roaming.path().join("CashPilot Desktop");
+        fs::create_dir(&app).unwrap();
+        let helper = start("ping.exe", &[("APPDATA", roaming.path())]);
+        assert_eq!(judged(&app, helper), (Ok(1), true, false));
+    }
+
+    #[test]
+    fn a_helper_with_a_folder_of_its_own_is_judged_by_it() {
+        let roaming = tempfile::tempdir().unwrap();
+        let standard = roaming.path().join("CashPilot Desktop");
+        let own = roaming.path().join("own");
+        for folder in [&standard, &own] {
+            fs::create_dir(folder).unwrap();
+        }
+        let helper = || start("ping.exe", &[("APPDATA", roaming.path()), (FOLDER, &own)]);
+        assert_eq!(judged(&own, helper()), (Ok(1), true, false));
+        // The helper of another folder goes on.
+        assert_eq!(judged(&standard, helper()), (Ok(0), false, true));
+    }
+
+    /// The environment of a 32-bit program is not read. Its folder is this one, and still nothing
+    /// is stopped.
+    #[test]
+    fn a_helper_whose_environment_cannot_be_read_blocks_and_goes_on() {
+        let roaming = tempfile::tempdir().unwrap();
+        let app = roaming.path().join("CashPilot Desktop");
+        fs::create_dir(&app).unwrap();
+        let windows = std::env::var("SystemRoot").unwrap();
+        let ping = format!(r"{windows}\SysWOW64\PING.EXE");
+        let helper = start(&ping, &[("APPDATA", roaming.path())]);
+        let (found, stopped, runs) = judged(&app, helper);
+        let stop = found.unwrap_err();
+        assert!(
+            stop.cause
+                .contains("which data folder it uses cannot be read"),
+            "{}",
+            stop.cause
+        );
+        assert_eq!((stopped, runs), (false, true));
     }
 }
 

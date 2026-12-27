@@ -422,7 +422,8 @@ pub struct LiveProcessIdentity {
     pub argv_known: bool,
     /// Explicit `--data-dir` / `-data-dir` binding parsed from `argv`, if any.
     pub data_dir: Option<String>,
-    /// True when the process's OS environment (`envp`) was read in full, so `env_vars` is authoritative.
+    /// True when the process's OS environment (`envp`) was read in full, so `env_vars` is
+    /// authoritative. Never on Windows, where [`folder_env_of`] reads it.
     pub env_known: bool,
     /// The folder-locating variables ([`FOLDER_ENV_KEYS`]) from the process's OS
     /// environment, verbatim. Authoritative only when `env_known` is true.
@@ -1902,6 +1903,239 @@ fn windows_may_settle(status: i32, of_another_account: Option<bool>) -> bool {
 #[cfg(any(target_os = "windows", test))]
 const WINDOWS_ACCESS_DENIED: i32 = 0xC000_0022_u32 as i32;
 
+/// The folder variables ([`FOLDER_ENV_KEYS`]) of the process `pid` that started at `start_time_ms`,
+/// for a system where [`probe_pid`] does not read them. `None`: not known.
+///
+/// Only Windows needs it. There this reads the memory of the other process, so a caller asks only
+/// about a program that it has to judge.
+pub fn folder_env_of(pid: u32, start_time_ms: i64) -> Option<BTreeMap<String, String>> {
+    #[cfg(all(target_os = "windows", target_pointer_width = "64"))]
+    {
+        windows_folder_env(pid, start_time_ms)
+    }
+    #[cfg(not(all(target_os = "windows", target_pointer_width = "64")))]
+    {
+        let _ = (pid, start_time_ms);
+        None
+    }
+}
+
+/// Where a 64-bit Windows keeps the environment of a process, from its process block (PEB) on.
+/// These places have been the same since Windows Vista, on x64 and ARM64.
+#[cfg(any(target_os = "windows", test))]
+mod windows_env {
+    use super::FOLDER_ENV_KEYS;
+    use std::collections::BTreeMap;
+
+    const PARAMETERS_IN_PEB: u64 = 0x20;
+    const LENGTH_IN_PARAMETERS: u64 = 0x04;
+    const ENVIRONMENT_IN_PARAMETERS: u64 = 0x80;
+    const ENVIRONMENT_SIZE_IN_PARAMETERS: u64 = 0x3F0;
+    /// The parameters have at least the fields up to the size of the environment.
+    const LEAST_PARAMETERS: u32 = 0x3F8;
+    /// The addresses that a program can have. Nothing else is read.
+    const PROGRAM_MEMORY: std::ops::Range<u64> = 0x1_0000..0x7FFF_FFFF_0000;
+    /// Far more than any environment has.
+    const MOST_BYTES: u64 = 1024 * 1024;
+
+    /// Fills the buffer from an address of the process. `false`: not all of it could be read.
+    pub(super) type Read<'a> = &'a dyn Fn(u64, &mut [u8]) -> bool;
+
+    /// The folder variables. `None` when a part cannot be read, or when two readings differ.
+    pub(super) fn folder_env(peb: u64, read: Read<'_>) -> Option<BTreeMap<String, String>> {
+        let first = block(peb, read)?;
+        (block(peb, read)? == first)
+            .then(|| variables(&first.units))
+            .flatten()
+    }
+
+    #[derive(PartialEq)]
+    struct Block {
+        parameters: u64,
+        environment: u64,
+        units: Vec<u16>,
+    }
+
+    fn bytes<const N: usize>(at: u64, read: Read<'_>) -> Option<[u8; N]> {
+        let mut bytes = [0; N];
+        (in_program(at, N as u64, N as u64) && read(at, &mut bytes)).then_some(bytes)
+    }
+
+    fn in_program(at: u64, len: u64, align: u64) -> bool {
+        let ends_inside = at
+            .checked_add(len)
+            .is_some_and(|end| end <= PROGRAM_MEMORY.end);
+        at >= PROGRAM_MEMORY.start && ends_inside && at.is_multiple_of(align)
+    }
+
+    fn block(peb: u64, read: Read<'_>) -> Option<Block> {
+        let field = |base: u64, offset: u64| {
+            let at = base.checked_add(offset)?;
+            bytes(at, read).map(u64::from_le_bytes)
+        };
+        let parameters = field(peb, PARAMETERS_IN_PEB)?;
+        let length = bytes(parameters.checked_add(LENGTH_IN_PARAMETERS)?, read)?;
+        if u32::from_le_bytes(length) < LEAST_PARAMETERS {
+            return None;
+        }
+        let environment = field(parameters, ENVIRONMENT_IN_PARAMETERS)?;
+        let size = field(parameters, ENVIRONMENT_SIZE_IN_PARAMETERS)?;
+        if size == 0 || size > MOST_BYTES || size % 2 != 0 || !in_program(environment, size, 2) {
+            return None;
+        }
+        let mut raw = vec![0; usize::try_from(size).ok()?];
+        if !read(environment, &mut raw) {
+            return None;
+        }
+        let units = raw.as_chunks::<2>().0.iter().copied();
+        let units = units.map(u16::from_le_bytes);
+        Some(Block {
+            parameters,
+            environment,
+            units: units.collect(),
+        })
+    }
+
+    /// The folder variables of a block `NAME=value\0...\0\0`. `None` when it has no end, or when
+    /// it does not say one thing about a folder. Windows does not mind the case of a name.
+    pub(super) fn variables(units: &[u16]) -> Option<BTreeMap<String, String>> {
+        const EQUALS: u16 = b'=' as u16;
+        let mut found = BTreeMap::new();
+        let mut rest = units;
+        loop {
+            let end = rest.iter().position(|unit| *unit == 0)?;
+            let (entry, after) = (&rest[..end], &rest[end + 1..]);
+            if entry.is_empty() {
+                return Some(found);
+            }
+            rest = after;
+            // `=C:=C:\folder` is what `cmd` notes for a drive.
+            if entry[0] == EQUALS {
+                continue;
+            }
+            let split = entry.iter().position(|unit| *unit == EQUALS)?;
+            // Only the name is made a text here, and a value only when it is kept.
+            let name = String::from_utf16_lossy(&entry[..split]);
+            let known = FOLDER_ENV_KEYS
+                .iter()
+                .find(|key| key.eq_ignore_ascii_case(&name));
+            let Some(key) = known else {
+                continue;
+            };
+            let value = String::from_utf16(&entry[split + 1..]).ok()?;
+            if found
+                .insert((*key).to_owned(), value.clone())
+                .is_some_and(|other| other != value)
+            {
+                return None;
+            }
+        }
+    }
+}
+
+/// [`folder_env_of`] on Windows: a 64-bit process of this account that is still the same one
+/// after the reading. The rights are for reading only.
+#[cfg(all(target_os = "windows", target_pointer_width = "64"))]
+#[allow(unsafe_code)]
+fn windows_folder_env(pid: u32, start_time_ms: i64) -> Option<BTreeMap<String, String>> {
+    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
+    use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, GetProcessTimes, IsWow64Process, OpenProcess,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
+    };
+
+    const STILL_ACTIVE: u32 = 259;
+    const EPOCH_DIFF_100NS: u64 = 116_444_736_000_000_000;
+    const PROCESS_BASIC_INFORMATION: u32 = 0;
+
+    /// `PROCESS_BASIC_INFORMATION`.
+    #[repr(C)]
+    #[derive(Default)]
+    struct Basic {
+        exit_status: i32,
+        peb: u64,
+        affinity: u64,
+        priority: i32,
+        pid: u64,
+        parent: u64,
+    }
+
+    struct Process(HANDLE);
+    impl Drop for Process {
+        fn drop(&mut self) {
+            // SAFETY: the handle is open and belongs to this value only.
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+    let open = |rights: u32| {
+        // SAFETY: the call takes plain values.
+        let handle = unsafe { OpenProcess(rights, 0, pid) };
+        (!handle.is_null()).then_some(Process(handle))
+    };
+    let is_the_one = |process: &Process| {
+        let none = FILETIME {
+            dwLowDateTime: 0,
+            dwHighDateTime: 0,
+        };
+        let (mut created, mut ended, mut kernel, mut user) = (none, none, none, none);
+        let mut code = 0;
+        // SAFETY: the handle is open, and each call fills only the values it gets here.
+        let read = unsafe {
+            GetProcessTimes(process.0, &mut created, &mut ended, &mut kernel, &mut user) != 0
+                && GetExitCodeProcess(process.0, &mut code) != 0
+        };
+        let created = (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime);
+        let created = (created.saturating_sub(EPOCH_DIFF_100NS) / 10_000) as i64;
+        read && code == STILL_ACTIVE && created == start_time_ms
+    };
+
+    // While this handle is open, no other process gets the ID.
+    let known = open(PROCESS_QUERY_LIMITED_INFORMATION)?;
+    if !is_the_one(&known) || windows_is_of_another_account(pid) != Some(false) {
+        return None;
+    }
+    let mut is_32_bit = 0;
+    // SAFETY: the handle is open, and the call fills one value.
+    if unsafe { IsWow64Process(known.0, &mut is_32_bit) } == 0 || is_32_bit != 0 {
+        return None;
+    }
+    let process = open(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ)?;
+    let mut basic = Basic::default();
+    let size = std::mem::size_of::<Basic>() as u32;
+    let mut filled = 0;
+    // SAFETY: the buffer is as long as the call is told.
+    let status = unsafe {
+        NtQueryInformationProcess(
+            process.0,
+            PROCESS_BASIC_INFORMATION,
+            (&raw mut basic).cast(),
+            size,
+            &mut filled,
+        )
+    };
+    if status < 0 || filled != size || basic.pid != u64::from(pid) {
+        return None;
+    }
+    let read = |at: u64, into: &mut [u8]| {
+        let mut done = 0;
+        // SAFETY: the system checks the address of the other process, and writes at most the
+        // length of the buffer here.
+        let ok = unsafe {
+            ReadProcessMemory(
+                process.0,
+                at as *const std::ffi::c_void,
+                into.as_mut_ptr().cast(),
+                into.len(),
+                &mut done,
+            )
+        };
+        ok != 0 && done == into.len()
+    };
+    let found = windows_env::folder_env(basic.peb, &read)?;
+    is_the_one(&process).then_some(found)
+}
+
 /// Check whether the Go Desktop 2.x Wails single-instance window mutex exists (H1 fallback).
 /// Returns `Some(true)` if the mutex exists (or exists with `ERROR_ACCESS_DENIED`),
 /// `Some(false)` ONLY when `ERROR_FILE_NOT_FOUND` confirms no 2.x window is open,
@@ -2284,6 +2518,41 @@ mod windows_verified_kill_tests {
         assert_eq!(probe_pid(child.id() as i32), LiveProcessProbe::NotFound);
     }
 
+    /// A child of this test with a known environment.
+    #[test]
+    fn the_folder_variables_of_a_windows_child_are_read_from_it() {
+        let mut child = std::process::Command::new("ping.exe")
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .env_remove(crate::paths::DATA_DIR_ENV)
+            .env_remove("HOME")
+            .env_remove("XDG_DATA_HOME")
+            .env("APPDATA", "C:\\the child\\\u{e4}")
+            .env("USERPROFILE", "D:\\its home")
+            .env("CASHPILOT_TEST_OTHER", "not kept")
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let LiveProcessProbe::Alive(id) = probe_pid(pid as i32) else {
+            panic!("the child does not run");
+        };
+        let found = folder_env_of(pid, id.create_time_ms);
+        let of_another_start = folder_env_of(pid, id.create_time_ms + 1);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        let expected = [
+            ("APPDATA", "C:\\the child\\\u{e4}"),
+            ("USERPROFILE", "D:\\its home"),
+        ];
+        let expected = expected.map(|(key, value)| (key.to_owned(), value.to_owned()));
+        assert_eq!(found, Some(BTreeMap::from(expected)));
+        assert_eq!(of_another_start, None);
+        // The handle of the parent keeps the ID, and the process has ended.
+        assert_eq!(folder_env_of(pid, id.create_time_ms), None);
+        // The system itself.
+        assert_eq!(folder_env_of(4, 0), None);
+    }
+
     #[test]
     fn h1_windows_probe_reads_own_command_line() {
         let own_pid = std::process::id() as i32;
@@ -2642,6 +2911,155 @@ mod r4_probe_unit_tests {
             let _ = unread;
             probe_pid(pid)
         }
+    }
+
+    const PEB: u64 = 0x20_0000;
+    const PARAMETERS: u64 = 0x30_0000;
+    const ENVIRONMENT: u64 = 0x40_0000;
+
+    fn units(text: &str) -> Vec<u16> {
+        text.encode_utf16().collect()
+    }
+
+    /// The memory of a process with this environment, by address.
+    fn memory(environment: &str) -> BTreeMap<u64, Vec<u8>> {
+        let block: Vec<u8> = units(environment)
+            .iter()
+            .flat_map(|unit| unit.to_le_bytes())
+            .collect();
+        let mut parameters = vec![0; 0x3F8];
+        parameters[0x04..0x08].copy_from_slice(&0x3F8_u32.to_le_bytes());
+        parameters[0x80..0x88].copy_from_slice(&ENVIRONMENT.to_le_bytes());
+        parameters[0x3F0..].copy_from_slice(&(block.len() as u64).to_le_bytes());
+        let mut peb = vec![0; 0x40];
+        peb[0x20..0x28].copy_from_slice(&PARAMETERS.to_le_bytes());
+        BTreeMap::from([(PEB, peb), (PARAMETERS, parameters), (ENVIRONMENT, block)])
+    }
+
+    fn read_from(memory: &BTreeMap<u64, Vec<u8>>, at: u64, into: &mut [u8]) -> bool {
+        let part = memory.range(..=at).next_back().and_then(|(start, bytes)| {
+            let from = usize::try_from(at - start).ok()?;
+            bytes.get(from..from.checked_add(into.len())?)
+        });
+        part.map(|part| into.copy_from_slice(part)).is_some()
+    }
+
+    const FOLDERS: &str = "=C:=C:\\x\0AppData=C:\\Users\\\u{e4}\\Roaming\0OTHER=kept nowhere\0Path=C:\\a;b=c\0USERPROFILE=C:\\Users\\\u{e4}\0\0";
+
+    #[test]
+    fn only_the_folder_variables_of_a_windows_process_are_kept() {
+        let memory = memory(FOLDERS);
+        let read = |at: u64, into: &mut [u8]| read_from(&memory, at, into);
+        let found = windows_env::folder_env(PEB, &read).unwrap();
+        let expected = [
+            ("APPDATA", "C:\\Users\\\u{e4}\\Roaming"),
+            ("USERPROFILE", "C:\\Users\\\u{e4}"),
+        ];
+        let expected = expected.map(|(key, value)| (key.to_owned(), value.to_owned()));
+        assert_eq!(found, BTreeMap::from(expected));
+    }
+
+    /// What does not fit is not known, and no address is read that a program cannot have.
+    #[test]
+    fn a_windows_environment_that_cannot_be_trusted_is_not_known() {
+        type Break = fn(&mut BTreeMap<u64, Vec<u8>>);
+        fn put(memory: &mut BTreeMap<u64, Vec<u8>>, part: u64, at: usize, bytes: &[u8]) {
+            memory.get_mut(&part).unwrap()[at..at + bytes.len()].copy_from_slice(bytes);
+        }
+        let breaks: [(&str, Break); 13] = [
+            ("no parameters", |m| put(m, PEB, 0x20, &[0; 8])),
+            ("an odd address", |m| {
+                put(m, PEB, 0x20, &(PARAMETERS + 1).to_le_bytes())
+            }),
+            ("an address at the end", |m| {
+                put(m, PEB, 0x20, &(u64::MAX - 7).to_le_bytes())
+            }),
+            ("an address of the system", |m| {
+                put(
+                    m,
+                    PARAMETERS,
+                    0x80,
+                    &0xFFFF_8000_0000_0000_u64.to_le_bytes(),
+                )
+            }),
+            ("short parameters", |m| {
+                put(m, PARAMETERS, 0x04, &0x3F0_u32.to_le_bytes())
+            }),
+            ("no environment", |m| put(m, PARAMETERS, 0x80, &[0; 8])),
+            ("no size", |m| put(m, PARAMETERS, 0x3F0, &[0; 8])),
+            ("an odd size", |m| {
+                put(m, PARAMETERS, 0x3F0, &9_u64.to_le_bytes())
+            }),
+            ("a size of more than it has", |m| {
+                put(m, PARAMETERS, 0x3F0, &4096_u64.to_le_bytes())
+            }),
+            ("a size without a limit", |m| {
+                put(m, PARAMETERS, 0x3F0, &0x7000_0000_0000_u64.to_le_bytes())
+            }),
+            // Without the last two units it has no end.
+            ("a cut block", |m| {
+                let size = m[&ENVIRONMENT].len() as u64 - 4;
+                put(m, PARAMETERS, 0x3F0, &size.to_le_bytes());
+            }),
+            ("no parameters to read", |m| {
+                m.remove(&PARAMETERS);
+            }),
+            ("no block to read", |m| {
+                m.remove(&ENVIRONMENT);
+            }),
+        ];
+        for (name, break_it) in breaks {
+            let mut memory = memory(FOLDERS);
+            break_it(&mut memory);
+            let read = |at: u64, into: &mut [u8]| {
+                assert!((0x1_0000..0x7FFF_FFFF_0000).contains(&at), "{name}: {at:x}");
+                assert!(into.len() <= 1024 * 1024, "{name}: {}", into.len());
+                let align = if into.len() <= 8 { into.len() } else { 2 };
+                assert!(at.is_multiple_of(align as u64), "{name}: {at:x}");
+                read_from(&memory, at, into)
+            };
+            assert_eq!(windows_env::folder_env(PEB, &read), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_windows_environment_that_changes_between_two_readings_is_not_known() {
+        let (before, after) = (
+            memory(FOLDERS),
+            memory(&FOLDERS.replace("Roaming", "roaming")),
+        );
+        for changes_at in [2, u32::MAX] {
+            let looks = std::cell::Cell::new(0);
+            let read = |at: u64, into: &mut [u8]| {
+                looks.set(looks.get() + u32::from(at == ENVIRONMENT));
+                let now = if looks.get() < changes_at {
+                    &before
+                } else {
+                    &after
+                };
+                read_from(now, at, into)
+            };
+            let known = windows_env::folder_env(PEB, &read).is_some();
+            assert_eq!(known, changes_at == u32::MAX);
+        }
+    }
+
+    #[test]
+    fn a_windows_block_says_one_thing_about_a_folder_or_nothing() {
+        let read = |block: &str| windows_env::variables(&units(block));
+        assert_eq!(read("\0"), Some(BTreeMap::new()));
+        assert_eq!(
+            read("A=1\0\0appdata=C:\\after the end\0\0"),
+            Some(BTreeMap::new())
+        );
+        assert!(read("APPDATA=C:\\a\0appdata=C:\\a\0\0").is_some());
+        assert_eq!(read("APPDATA=C:\\a\0appdata=C:\\b\0\0"), None);
+        assert_eq!(read("APPDATA=C:\\a\0broken\0\0"), None);
+        assert_eq!(read(""), None);
+        // Half of a letter: the folder is not that text.
+        let mut half = units("APPDATA=C:\\");
+        half.extend([0xD83D, 0, 0]);
+        assert_eq!(windows_env::variables(&half), None);
     }
 
     /// Nothing waits for an answer that Windows refuses, and for the processes of the system.

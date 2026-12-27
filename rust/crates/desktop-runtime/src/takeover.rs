@@ -267,6 +267,11 @@ pub trait ProcessTable: Send + Sync {
     fn is_of_another_account(&self, _pid: u32) -> bool {
         false
     }
+    /// The folder variables of a process that [`Self::probe`] says nothing about, by its ID and
+    /// start time ([`process_probe::folder_env_of`]). `None`: not known.
+    fn folder_env(&self, _pid: u32, _start_time_ms: i64) -> Option<BTreeMap<String, String>> {
+        None
+    }
     /// Another name of a program whose path cannot be read: what its command line says, or
     /// what the kernel noted.
     fn called_as(&self, _pid: u32) -> Option<String> {
@@ -4025,6 +4030,10 @@ impl ProcessTable for OsProcessTable {
 
     fn is_of_another_account(&self, pid: u32) -> bool {
         process_probe::is_of_another_account(pid)
+    }
+
+    fn folder_env(&self, pid: u32, start_time_ms: i64) -> Option<BTreeMap<String, String>> {
+        process_probe::folder_env_of(pid, start_time_ms)
     }
 
     fn called_as(&self, pid: u32) -> Option<String> {

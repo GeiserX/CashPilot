@@ -252,7 +252,7 @@ fn judge(
             },
         ))
     };
-    let Some(id) = id else {
+    let Some(mut id) = id else {
         return Answer::Refuse(Stop::new(
             REASON,
             format!("{exe} (process {pid}) still runs, and what it does cannot be read ({why})"),
@@ -261,6 +261,15 @@ fn judge(
     };
     if start.is_none() {
         return refuse("its start time cannot be read".to_owned());
+    }
+    // Windows gives the environment only to a second question. It goes to no other program than
+    // one that is judged here.
+    if !id.env_known
+        && id.argv_known
+        && id.data_dir.is_none()
+        && let Some(vars) = ctx.processes.folder_env(pid, id.start_time_ms)
+    {
+        (id.env_known, id.env_vars) = (true, vars);
     }
     match folder_of(ctx.os, pid, &id) {
         Err(why) => return refuse(why),
