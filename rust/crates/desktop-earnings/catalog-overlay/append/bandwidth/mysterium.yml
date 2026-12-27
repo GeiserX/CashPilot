@@ -13,6 +13,11 @@
 # terms are unchanged, so the earnings collector at
 # http://localhost:4449/tequilapi still works.
 #
+# --log-level=info: by default the node also logs its debug lines, about 110 MB a day. Desktop
+# cuts the log only while it is open, and the node runs on without it. The node takes this
+# option only before "service", and applies it a moment after its start, so a few debug
+# lines stay.
+#
 # --firewall.protected.networks DOES mirror docker.command: the node's default list
 # (10/8, 172.16/12, 192.168/16, 127/8) leaves out 100.64.0.0/10 (CGNAT and
 # Tailscale) and 169.254.0.0/16 (cloud metadata), so a VPN customer could reach the
@@ -72,5 +77,5 @@ native:
       bin: "myst.exe"
       args: "--userspace"
       firewall_block: ["100.64.0.0/10", "169.254.0.0/16"]
-  command: "--ui.address=127.0.0.1 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 service --agreed-terms-and-conditions"
+  command: "--ui.address=127.0.0.1 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --log-level=info service --agreed-terms-and-conditions"
   env: []
