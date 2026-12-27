@@ -37,7 +37,7 @@ use cashpilot_desktop_services::{DesktopCatalogProvider, ServiceRecord};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 const RUNNING: &str = "running";
@@ -135,11 +135,21 @@ impl Native {
             let dir = app_dir.to_owned();
             // An earlier version can come back, so the answer is never kept. It knows nothing of
             // the turn of this process, and can work beside it.
-            let at_start = left_by_an_earlier_version(&dir).unwrap_or_default();
+            // When the list cannot be read now, the first time that it can counts. A program that
+            // the earlier version started since then is not one that was there.
+            let opened = chrono::Utc::now();
+            let at_start = Mutex::new(left_by_an_earlier_version(&dir).ok());
             provider.set_may_start(move || {
                 may_start(&dir)?;
                 let now = left_by_an_earlier_version(&dir)?;
-                match now.is_subset(&at_start) {
+                let mut at_start = at_start.lock().unwrap();
+                let at_start = at_start.get_or_insert_with(|| {
+                    let was_there = |(_, start): &&(i32, String)| {
+                        chrono::DateTime::parse_from_rfc3339(start).is_ok_and(|at| at <= opened)
+                    };
+                    now.iter().filter(was_there).cloned().collect()
+                });
+                match now.is_subset(at_start) {
                     true => Ok(()),
                     false => Err(folder_not_checked()),
                 }

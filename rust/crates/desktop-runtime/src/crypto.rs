@@ -377,7 +377,8 @@ pub fn open_regular_lock_file(path: &Path, create: bool) -> std::io::Result<fs::
 /// Opens `state.json` relative to the validated `native/` directory without following
 /// symlinks on either component so a symlink cannot supply another install's entries.
 pub fn load_native_registry(app_dir: &Path) -> Result<Option<NativeRegistry>, String> {
-    let raw = match read_native_state_no_follow(app_dir) {
+    let raw = crate::fault::reached("read", Path::new("state.json"));
+    let raw = match raw.and_then(|()| read_native_state_no_follow(app_dir)) {
         Ok(Some(s)) => s,
         Ok(None) => return Ok(None),
         Err(e) => return Err(format!("failed to read native/state.json: {e}")),

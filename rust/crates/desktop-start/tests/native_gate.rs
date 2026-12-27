@@ -31,6 +31,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::process::{Child, ChildStdin, Command, Stdio};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::Receiver;
     use std::time::{Duration, Instant};
 
@@ -43,6 +44,7 @@ mod tests {
     const ADDRESS: &str = "00112233445566778899aabbccddeeff00112233";
     /// The process ends hard while it takes over, before it stopped anything.
     const CUT_OFF: &str = "CASHPILOT_TEST_CUT_OFF";
+    const UNREADABLE: &str = "CASHPILOT_TEST_UNREADABLE_LIST";
     const DATA: &str = "CASHPILOT_TEST_DATA";
     const YML: &str = r#"
 name: MystNodes
@@ -174,7 +176,21 @@ docker:
             takes_over(dir);
             let app = with_parts(our_parts(&docker));
             let on = tokio::runtime::Handle::current();
-            app.desktop.start(options(dir, false), &on, &turn).unwrap();
+            // The takeover succeeded. Only the first read by this window fails.
+            let fails = std::env::var_os(UNREADABLE).is_some();
+            let failed = Arc::new(AtomicBool::new(false));
+            let once = Arc::clone(&failed);
+            set_hook(Some(Box::new(move |point| {
+                let now = fails && point == "read state.json" && !once.swap(true, Ordering::SeqCst);
+                match now {
+                    true => Err(Error::other("the disk")),
+                    false => Ok(()),
+                }
+            })));
+            let started = app.desktop.start(options(dir, false), &on, &turn);
+            set_hook(None);
+            assert_eq!(failed.load(Ordering::SeqCst), fails);
+            started.unwrap();
             let order = tokio::task::spawn_blocking(|| std::io::stdin().lines().next());
             order.await.unwrap();
             app.close().await;
@@ -586,6 +602,19 @@ docker:
         assert_eq!(computer.starts().len(), 4);
     }
 
+    /// A failed read after takeover must not make the same old entry look like a new one.
+    async fn the_list_is_readable_again() {
+        let computer = Computer2x::new().await;
+        let old = computer.starts()[0];
+        let window = computer.open_with("the_window", &[(UNREADABLE, "1")]);
+        window.rounds().await;
+        computer.starts_again(2).await;
+        window.rounds().await;
+        assert_ne!(computer.the_only_one(), old);
+        assert_eq!(computer.starts().len(), 2);
+        window.close().await;
+    }
+
     /// An unreadable setting blocks a direct start. It does not mean that the user asked to stop.
     async fn the_setting_is_readable_again() {
         let computer = Computer2x::new().await;
@@ -620,13 +649,14 @@ docker:
 
     pub fn all() {
         let on = tokio::runtime::Runtime::new().unwrap();
+        on.block_on(the_list_is_readable_again());
         on.block_on(the_setting_is_readable_again());
         on.block_on(an_upgrade_keeps_the_service());
         on.block_on(an_upgrade_that_failed_goes_on_at_the_next_start());
         on.block_on(it_was_used_in_the_earlier_version_meanwhile());
         on.block_on(a_second_takeover_that_was_cut_off());
         on.block_on(the_earlier_version_runs_beside_this_one());
-        println!("native_gate: 6 passed; 0 failed");
+        println!("native_gate: 7 passed; 0 failed");
     }
 }
 
