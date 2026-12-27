@@ -365,6 +365,8 @@ impl DesktopUpstreamManager {
         {
             Ok(pair) => pair,
             Err(PairingStoreError::Superseded(_)) => return false,
+            // The loop ended while it waited for the locks. That says nothing about the key.
+            Err(_) if cancel.is_cancelled() => return false,
             Err(_) => {
                 self.record_pairing(
                     server_url,
