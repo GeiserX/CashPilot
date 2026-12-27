@@ -1010,7 +1010,9 @@ fn canonicalize_best_effort(path: &Path) -> Result<PathBuf, String> {
 /// - on Unix, when both folders exist, their `(dev, ino)` decides;
 /// - otherwise both are canonicalized (`canonicalize_best_effort`: the deepest existing
 ///   ancestor resolved through symlinks and junctions, the missing tail kept) and the
-///   results compared component by component (Windows: case-insensitively).
+///   results compared component by component;
+/// - on Windows, when those texts differ, what stands there decides
+///   ([`compare_windows_folders`]), because a Windows folder can tell `Pilot` from `pilot`.
 ///
 /// The exe-path quirks of `same_path` (Linux `" (deleted)"` stripping, lexical `..`
 /// cleaning) never apply. A resolve error is `Indeterminate`, so callers refuse.
@@ -1035,19 +1037,131 @@ pub(crate) fn compare_folders(a: &Path, b: &Path, os: TargetOs) -> FolderCompari
         }
     }
     match (canonicalize_best_effort(a), canonicalize_best_effort(b)) {
-        (Ok(ca), Ok(cb)) => {
-            let equal = if os == TargetOs::Windows {
-                same_path(&ca.to_string_lossy(), &cb.to_string_lossy(), os)
-            } else {
-                ca == cb
-            };
-            if equal {
-                FolderComparison::Same
-            } else {
-                FolderComparison::Different
-            }
+        (Ok(ca), Ok(cb)) if ca == cb => FolderComparison::Same,
+        (Ok(ca), Ok(cb)) if os == TargetOs::Windows => {
+            compare_windows_folders((&ca, look_at_folder(a)), (&cb, look_at_folder(b)))
         }
+        (Ok(_), Ok(_)) => FolderComparison::Different,
         (Err(e), _) | (_, Err(e)) => FolderComparison::Indeterminate(e),
+    }
+}
+
+/// What stands at the path of a folder.
+#[derive(Debug)]
+enum FolderSeen {
+    Missing,
+    Is(FolderId),
+    /// Something is there, and which folder it is cannot be told.
+    Unknown(String),
+}
+
+/// Which folder it is on this computer.
+#[derive(Debug)]
+struct FolderId {
+    volume: u64,
+    index: u64,
+    /// The longer form, where the file system has it. Only that one tells all folders of a ReFS
+    /// volume apart.
+    long: Option<(u64, [u8; 16])>,
+    /// Open while two folders are compared, so that neither can be replaced meanwhile.
+    _open: Option<fs::File>,
+}
+
+impl FolderId {
+    fn is(&self, other: &Self) -> bool {
+        match (&self.long, &other.long) {
+            (Some(a), Some(b)) => a == b,
+            _ => (self.volume, self.index) == (other.volume, other.index),
+        }
+    }
+}
+
+fn look_at_folder(path: &Path) -> FolderSeen {
+    match folder_id(path) {
+        Ok(id) if id.index == 0 && id.long.is_none() => {
+            FolderSeen::Unknown(format!("{} has no file number", path.display()))
+        }
+        Ok(id) => FolderSeen::Is(id),
+        Err(e) if e.kind() == ErrorKind::NotFound => FolderSeen::Missing,
+        Err(e) => FolderSeen::Unknown(format!("cannot identify {}: {e}", path.display())),
+    }
+}
+
+#[cfg(unix)]
+fn folder_id(path: &Path) -> std::io::Result<FolderId> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = fs::metadata(path)?;
+    Ok(FolderId {
+        volume: meta.dev(),
+        index: meta.ino(),
+        long: None,
+        _open: None,
+    })
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn folder_id(path: &Path) -> std::io::Result<FolderId> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_INFO, FileIdInfo, GetFileInformationByHandleEx,
+    };
+    let folder = fs::OpenOptions::new()
+        .access_mode(0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)?;
+    let (volume, index) = file_identity(&folder).map_err(std::io::Error::other)?;
+    let mut info = FILE_ID_INFO::default();
+    // SAFETY: the handle is open, and the buffer is as long as the call is told.
+    let has_long = unsafe {
+        GetFileInformationByHandleEx(
+            folder.as_raw_handle() as _,
+            FileIdInfo,
+            (&raw mut info).cast(),
+            std::mem::size_of::<FILE_ID_INFO>() as u32,
+        )
+    } != 0;
+    let long = (info.VolumeSerialNumber, info.FileId.Identifier);
+    let is_known = has_long && long.1 != [0; 16] && long.1 != [0xFF; 16];
+    Ok(FolderId {
+        volume,
+        index,
+        long: is_known.then_some(long),
+        _open: Some(folder),
+    })
+}
+
+#[cfg(not(any(unix, windows)))]
+fn folder_id(_path: &Path) -> std::io::Result<FolderId> {
+    Err(ErrorKind::Unsupported.into())
+}
+
+/// Two folders of Windows whose resolved paths are not the same text. Letters alone never
+/// decide while a folder is there.
+fn compare_windows_folders(a: (&Path, FolderSeen), b: (&Path, FolderSeen)) -> FolderComparison {
+    let ((a, a_seen), (b, b_seen)) = (a, b);
+    let same_letters = same_path(
+        &a.to_string_lossy(),
+        &b.to_string_lossy(),
+        TargetOs::Windows,
+    );
+    let unknown = |why: &str| {
+        FolderComparison::Indeterminate(format!("{} and {}: {why}", a.display(), b.display()))
+    };
+    match (&a_seen, &b_seen) {
+        (FolderSeen::Is(a), FolderSeen::Is(b)) if !a.is(b) => FolderComparison::Different,
+        (FolderSeen::Is(_), FolderSeen::Is(_)) if same_letters => FolderComparison::Same,
+        // A copy of a whole volume has the numbers of the first one.
+        (FolderSeen::Is(_), FolderSeen::Is(_)) => {
+            unknown("two places with the same file number, which can be one folder or a copy")
+        }
+        (FolderSeen::Unknown(why), FolderSeen::Is(_) | FolderSeen::Unknown(_))
+        | (FolderSeen::Is(_), FolderSeen::Unknown(why)) => unknown(why),
+        // Neither is there, so there is no data that could be mixed up.
+        (FolderSeen::Missing, FolderSeen::Missing) if same_letters => FolderComparison::Same,
+        _ if same_letters => unknown("only one of them is there"),
+        _ => FolderComparison::Different,
     }
 }
 
@@ -4210,5 +4324,114 @@ mod r17_record_deadline {
         let probe = crate::crypto::open_regular_lock_file(&path, true).unwrap();
         assert!(probe.try_lock().is_ok(), "the late lock was not released");
         probe.unlock().unwrap();
+    }
+}
+
+#[cfg(test)]
+mod folder_tests {
+    use super::*;
+
+    fn is(volume: u64, index: u64, long: Option<u8>) -> FolderSeen {
+        FolderSeen::Is(FolderId {
+            volume,
+            index,
+            long: long.map(|id| (volume, [id; 16])),
+            _open: None,
+        })
+    }
+
+    /// Letters never decide while a folder is there, and what is not known is never a yes or a no.
+    #[test]
+    fn a_windows_folder_is_told_by_what_stands_there() {
+        use FolderSeen::{Missing, Unknown};
+        let (large, small) = (Path::new(r"C:\Data\Pilot"), Path::new(r"C:\Data\pilot"));
+        let elsewhere = Path::new(r"D:\Data\Pilot");
+        let compare = |a: (&Path, FolderSeen), b: (&Path, FolderSeen)| {
+            let mut found = compare_windows_folders(a, b);
+            if let FolderComparison::Indeterminate(why) = &mut found {
+                assert!(why.contains("Pilot"), "{why}");
+                why.clear();
+            }
+            found
+        };
+        let unknown = || FolderComparison::Indeterminate(String::new());
+        let (same, different) = (FolderComparison::Same, FolderComparison::Different);
+        let failed = || Unknown("no answer".to_owned());
+
+        // Two folders beside each other, and one folder with two spellings.
+        assert_eq!(
+            compare((large, is(1, 7, None)), (small, is(1, 8, None))),
+            different
+        );
+        assert_eq!(
+            compare((large, is(1, 7, None)), (small, is(1, 7, None))),
+            same
+        );
+        // The long number decides where both have one.
+        assert_eq!(
+            compare((large, is(1, 7, Some(1))), (small, is(1, 7, Some(2)))),
+            different
+        );
+        assert_eq!(
+            compare((large, is(1, 7, Some(1))), (small, is(1, 7, None))),
+            same
+        );
+        // The same number at two places: one folder, or the copy of a volume.
+        assert_eq!(
+            compare((large, is(1, 7, Some(1))), (elsewhere, is(1, 7, Some(1)))),
+            unknown()
+        );
+        assert_eq!(
+            compare((large, is(1, 7, None)), (elsewhere, is(2, 7, None))),
+            different
+        );
+        for (a, b) in [
+            (failed(), is(1, 7, None)),
+            (is(1, 7, None), failed()),
+            (failed(), failed()),
+        ] {
+            assert_eq!(compare((large, a), (small, b)), unknown());
+        }
+        assert_eq!(
+            compare((large, failed()), (elsewhere, is(1, 7, None))),
+            unknown()
+        );
+        // One of the two is not there.
+        assert_eq!(
+            compare((large, is(1, 7, None)), (small, Missing)),
+            unknown()
+        );
+        assert_eq!(
+            compare((large, Missing), (small, is(1, 7, None))),
+            unknown()
+        );
+        assert_eq!(
+            compare((large, is(1, 7, None)), (elsewhere, Missing)),
+            different
+        );
+        assert_eq!(compare((large, Missing), (small, Missing)), same);
+        assert_eq!(compare((large, Missing), (elsewhere, Missing)), different);
+    }
+
+    /// The same on the disk of this computer, whether it tells large and small letters apart or not.
+    #[test]
+    fn two_spellings_are_one_folder_only_where_the_disk_says_so() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (large, small) = (tmp.path().join("Pilot"), tmp.path().join("pilot"));
+        fs::create_dir(&large).unwrap();
+        let expected = match fs::create_dir(&small) {
+            Ok(()) => FolderComparison::Different,
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => FolderComparison::Same,
+            Err(e) => panic!("{e}"),
+        };
+        assert_eq!(compare_folders(&large, &small, TargetOs::Windows), expected);
+        assert_eq!(
+            compare_folders(&large, &large, TargetOs::Windows),
+            FolderComparison::Same
+        );
+        assert_eq!(
+            compare_folders(&large, tmp.path(), TargetOs::Windows),
+            FolderComparison::Different
+        );
     }
 }

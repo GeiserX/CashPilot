@@ -41,8 +41,11 @@ struct Table {
     elsewhere: Vec<(u32, String)>,
     /// What every command line starts with.
     called: Option<String>,
-    /// The folder variables that only a second question gives.
-    folder_env: Mutex<Option<BTreeMap<String, String>>>,
+    /// The folder variables that only a second question gives, one answer after the other. The
+    /// last one stays.
+    folder_env: Mutex<Vec<Option<BTreeMap<String, String>>>>,
+    /// The processes that this was asked about, by ID and start.
+    env_asked: Mutex<Vec<(u32, i64)>>,
 }
 
 impl Table {
@@ -60,6 +63,7 @@ impl Table {
             elsewhere: Vec::new(),
             called: None,
             folder_env: Mutex::default(),
+            env_asked: Mutex::default(),
         }
     }
     fn signals(&self) -> Vec<(u32, StopSignal)> {
@@ -91,8 +95,14 @@ impl ProcessTable for Table {
     fn is_of_another_account(&self, pid: u32) -> bool {
         self.of_others.contains(&pid)
     }
-    fn folder_env(&self, _: u32, _: i64) -> Option<BTreeMap<String, String>> {
-        self.folder_env.lock().unwrap().clone()
+    fn folder_env(&self, pid: u32, start: i64) -> Option<BTreeMap<String, String>> {
+        self.env_asked.lock().unwrap().push((pid, start));
+        let mut answers = self.folder_env.lock().unwrap();
+        if answers.len() > 1 {
+            answers.remove(0)
+        } else {
+            answers.first().cloned().flatten()
+        }
     }
     fn called_as(&self, _: u32) -> Option<String> {
         self.called.clone()
@@ -401,8 +411,7 @@ fn windows_refuses_a_helper_whose_folder_it_cannot_read() {
     }
 }
 
-/// The environment that only a second question gives counts like any other, and it is read again
-/// before the stop.
+/// The environment that only a second question gives counts like any other.
 #[test]
 fn a_folder_that_a_second_question_gives_proves_the_helper() {
     let tmp = tempfile::tempdir().unwrap();
@@ -413,20 +422,36 @@ fn a_folder_that_a_second_question_gives_proves_the_helper() {
     let table = Table::new([(PID, alive(id))]);
     let case = Case::new(tmp.path(), &table);
     assert!(case.find().is_err());
-    *table.folder_env.lock().unwrap() = names(other.path());
+    *table.folder_env.lock().unwrap() = vec![names(other.path())];
     assert_eq!(case.stop(), Ok(vec![]));
-    *table.folder_env.lock().unwrap() = Some(BTreeMap::new());
+    *table.folder_env.lock().unwrap() = vec![Some(BTreeMap::new())];
     assert!(case.find().is_err(), "no folder is named");
-    *table.folder_env.lock().unwrap() = names(tmp.path());
-    let found = case.find().unwrap();
-    assert_eq!(found.len(), 1);
-    for now in [None, names(other.path())] {
-        *table.folder_env.lock().unwrap() = now;
-        assert!(case.with(|ctx| stop_old_helpers(ctx, &found)).is_err());
-        assert_eq!(table.signals(), []);
-    }
-    *table.folder_env.lock().unwrap() = names(tmp.path());
+    *table.folder_env.lock().unwrap() = vec![names(tmp.path())];
     assert_eq!(case.stop(), Ok(vec![PID]));
+}
+
+/// The folder is asked for at the search, before the first stop of all, and once more directly
+/// before the signal. A change at any of them stops nothing.
+#[test]
+fn a_folder_that_changes_before_the_signal_stops_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let names = |folder: &Path| Some(daemon(folder).env_vars);
+    let mut id = daemon(tmp.path());
+    (id.env_known, id.env_vars) = (false, BTreeMap::new());
+    for same_before in [1, 2] {
+        for now in [None, names(other.path())] {
+            let table = Table::new([(PID, alive(id.clone()))]);
+            let mut answers = vec![names(tmp.path()); same_before];
+            answers.push(now);
+            *table.folder_env.lock().unwrap() = answers;
+            let stopped = Case::new(tmp.path(), &table).stop();
+            assert!(stopped.is_err(), "{same_before}: {stopped:?}");
+            assert_eq!(table.signals(), [], "{same_before}");
+            let asked = table.env_asked.lock().unwrap().clone();
+            assert_eq!(asked, vec![(PID, 1_000); same_before + 1]);
+        }
+    }
 }
 
 /// Real processes of a Windows computer. Each one plays the background helper of 2.3.0, which
@@ -485,6 +510,12 @@ mod on_windows {
         }
     }
 
+    /// A program that runs for a while. The computer can name another one, for example a program
+    /// for another processor.
+    fn program() -> String {
+        std::env::var("CASHPILOT_TEST_WAITING_PROGRAM").unwrap_or_else(|_| "ping.exe".to_owned())
+    }
+
     fn start(program: &str, folders: &[(&str, &Path)]) -> Child {
         let mut command = Command::new(program);
         command
@@ -541,7 +572,7 @@ mod on_windows {
         let roaming = tempfile::tempdir().unwrap();
         let app = roaming.path().join("CashPilot Desktop");
         fs::create_dir(&app).unwrap();
-        let helper = start("ping.exe", &[("APPDATA", roaming.path())]);
+        let helper = start(&program(), &[("APPDATA", roaming.path())]);
         assert_eq!(judged(&app, helper), (Ok(1), true, false));
     }
 
@@ -553,10 +584,51 @@ mod on_windows {
         for folder in [&standard, &own] {
             fs::create_dir(folder).unwrap();
         }
-        let helper = || start("ping.exe", &[("APPDATA", roaming.path()), (FOLDER, &own)]);
+        let helper = || start(&program(), &[("APPDATA", roaming.path()), (FOLDER, &own)]);
         assert_eq!(judged(&own, helper()), (Ok(1), true, false));
         // The helper of another folder goes on.
         assert_eq!(judged(&standard, helper()), (Ok(0), false, true));
+    }
+
+    /// A Windows folder can hold `Pilot` and `pilot`. The helper of the other one goes on. Where
+    /// the parent does not tell them apart, both names are the same folder.
+    #[test]
+    fn a_folder_with_other_letters_is_told_by_what_it_is() {
+        let parent = tempfile::tempdir().unwrap();
+        let (sensitive, usual) = (parent.path().join("sensitive"), parent.path().join("usual"));
+        for folder in [&sensitive, &usual] {
+            fs::create_dir(folder).unwrap();
+        }
+        let set = Command::new("fsutil.exe")
+            .args(["file", "setCaseSensitiveInfo"])
+            .arg(&sensitive)
+            .arg("enable")
+            .output()
+            .unwrap();
+        assert!(
+            set.status.success(),
+            "NOTHING WAS TESTED: this Windows makes no folder case sensitive: {}{}",
+            String::from_utf8_lossy(&set.stdout),
+            String::from_utf8_lossy(&set.stderr)
+        );
+        let names = |parent: &Path| (parent.join("Pilot"), parent.join("pilot"));
+        let (large, small) = names(&sensitive);
+        fs::create_dir(&large).unwrap();
+        fs::create_dir(&small).expect("NOTHING WAS TESTED: the two folders are one");
+        assert_eq!(
+            judged(&large, start(&program(), &[(FOLDER, &small)])),
+            (Ok(0), false, true)
+        );
+        assert_eq!(
+            judged(&small, start(&program(), &[(FOLDER, &small)])),
+            (Ok(1), true, false)
+        );
+        let (large, small) = names(&usual);
+        fs::create_dir(&large).unwrap();
+        assert_eq!(
+            judged(&large, start(&program(), &[(FOLDER, &small)])),
+            (Ok(1), true, false)
+        );
     }
 
     /// The environment of a 32-bit program is not read. Its folder is this one, and still nothing
