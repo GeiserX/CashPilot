@@ -1,0 +1,14 @@
+diff --git a/rust/crates/desktop-runtime/src/process_usage.rs b/rust/crates/desktop-runtime/src/process_usage.rs
+index 45d761078..73310141e 100644
+--- a/rust/crates/desktop-runtime/src/process_usage.rs
++++ b/rust/crates/desktop-runtime/src/process_usage.rs
+@@ -186,8 +186,7 @@ mod system {
+             // with the code 259, which is STILL_ACTIVE, still counts as running.
+             let done = GetProcessTimes(process, &mut start, &mut end, &mut kernel, &mut user) != 0
+                 && K32GetProcessMemoryInfo(process, &mut memory, size) != 0
+-                && GetExitCodeProcess(process, &mut code) != 0
+-                && code == STILL_ACTIVE as u32;
++                && (GetExitCodeProcess(process, &mut code) != 0 || code == STILL_ACTIVE as u32);
+             CloseHandle(process);
+             done.then(|| super::Used {
+                 start: number(start),
