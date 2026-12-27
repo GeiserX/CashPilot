@@ -27,6 +27,7 @@ use cashpilot_desktop_native::native::{
     NativeProvider, NativeService, go_os_arch, stop_timeout_seconds,
 };
 use cashpilot_desktop_runtime::crypto::load_native_registry;
+use cashpilot_desktop_runtime::fault::reached;
 use cashpilot_desktop_runtime::handover::native_node::{
     has_the_usual_folder, is_of_this_version, may_start,
 };
@@ -100,6 +101,7 @@ struct Pending {
     /// The image that the user chose for it.
     image: Option<String>,
     cancel: CancellationToken,
+    by_user: Arc<AtomicBool>,
 }
 
 /// A deploy, from when the user asked for it to its end. A stop or a removal by the user ends it,
@@ -108,6 +110,8 @@ pub(crate) struct Asked {
     /// Also cancelled when the app closes.
     pub cancel: CancellationToken,
     app: CancellationToken,
+    /// The user stopped or removed the service. That counts also when the app closes after it.
+    by_user: Arc<AtomicBool>,
     /// Its place among all, when it can run a program.
     id: Option<u64>,
     all: AllAsked,
@@ -121,6 +125,10 @@ impl Asked {
             false => "go.runtime.start.stopped",
         };
         self.cancel.is_cancelled().then(|| say(why, &[]))
+    }
+
+    fn is_ended_by_the_user(&self) -> bool {
+        self.by_user.load(Ordering::SeqCst)
     }
 }
 
@@ -310,6 +318,7 @@ impl Native {
     pub(crate) fn asked(&self, service: &ServiceRecord, image: Option<String>) -> Asked {
         let app = self.app.cancellation_token();
         let cancel = app.child_token();
+        let by_user = Arc::new(AtomicBool::new(false));
         let id = has_program(service, &self.platform).then(|| {
             let mut all = lock(&self.asked);
             let id = all.last_key_value().map_or(0, |(id, _)| id + 1);
@@ -317,6 +326,7 @@ impl Native {
                 slug: service.slug.clone(),
                 image,
                 cancel: cancel.clone(),
+                by_user: Arc::clone(&by_user),
             };
             all.insert(id, pending);
             id
@@ -325,6 +335,7 @@ impl Native {
         Asked {
             cancel,
             app,
+            by_user,
             id,
             all,
         }
@@ -336,11 +347,14 @@ impl Native {
         all.values().filter(|d| d.slug == slug).cloned().collect()
     }
 
-    /// Where `slug` is, for a stop or a removal by the user. That ends each deploy of it which
-    /// has not stopped the old program yet.
+    /// Where `slug` is, for a stop or a removal by the user. That ends each deploy of it until
+    /// the new program is told to run, and a deploy that goes on saves the stop in any case.
     pub(crate) async fn place_to_end(&self, slug: &str) -> Result<Place, String> {
         let deploys = self.deploys_of(slug);
-        deploys.iter().for_each(|d| d.cancel.cancel());
+        for deploy in &deploys {
+            deploy.by_user.store(true, Ordering::SeqCst);
+            deploy.cancel.cancel();
+        }
         self.place(slug, &deploys).await
     }
 
@@ -405,6 +419,7 @@ impl Native {
     /// Take `slug` for a change that a person asked for. Who waits for another change reads that.
     async fn alone(&self, slug: &str) -> Result<Alone, String> {
         let provider = self.provider()?;
+        reached("waits for", Path::new(slug)).map_err(|e| e.to_string())?;
         // First, so that the user reads that the app closes, and not that the service is busy.
         let work = self.app.running().begin()?;
         let name = self.name_of(slug);
@@ -626,14 +641,9 @@ impl Native {
         let app = Arc::clone(&self.app);
         let progress = |text: String| record_runtime_event(&app, slug, "runtime_progress", &text);
         let done = provider.deploy(&alone.lock, &spec, Some(&progress)).await;
-        // The stop or the removal that ended it waits for the lock, and a round of `look_after` can
-        // get that first. It would start the program from before again.
-        if done.is_err()
-            && spec.cancel.is_cancelled()
-            && !self.app.cancellation_token().is_cancelled()
-            && self.runs_here(slug)?
-        {
-            let _ = provider.stop(&alone.lock, slug, self.stop_secs(slug)).await;
+        let is_stopped = wanted.asked.is_ended_by_the_user();
+        if is_stopped {
+            self.save_the_stop(provider, &alone.lock, slug).await;
         }
         let info = match done {
             Ok(info) => info,
@@ -648,9 +658,33 @@ impl Native {
                 return Err(e);
             }
         };
-        let row = self.save_row(&info)?;
+        let row = match is_stopped {
+            // It got its new program, and the list says what became of that.
+            true => get_deployment(&self.app, slug)?
+                .ok_or_else(|| say("go.runtime.start.stopped", &[]))?,
+            false => self.save_row(&info)?,
+        };
         record_runtime_event(&self.app, slug, "deployed", &info.container_id);
         Ok(row)
+    }
+
+    /// The user stopped or removed the held service while it was deployed, and that change waits
+    /// for the lock. A round of [`Self::look_after`] can get the lock first, and when the app closes
+    /// that change never gets it. So the deploy saves the stop, before it ends what runs: a close
+    /// does not wait long for that.
+    async fn save_the_stop(&self, provider: &NativeProvider, held: &ServiceLock, slug: &str) {
+        let list = provider.read_registry();
+        if list.is_ok_and(|list| !list.entries.contains_key(slug)) {
+            return;
+        }
+        // The stop saves it again, and says what is wrong if that still fails.
+        let _ = provider.want_stopped(held).await;
+        if let Err(e) = provider.stop(held, slug, self.stop_secs(slug)).await {
+            let e = self.text_of(slug, e);
+            record_runtime_event(&self.app, slug, "stop_error", &e);
+            self.app.tell(&e);
+        }
+        let _ = self.write_row(slug);
     }
 
     fn save_row(&self, info: &NativeInfo) -> Result<DeploymentRecord, String> {

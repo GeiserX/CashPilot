@@ -950,15 +950,22 @@ docker:
         until("three rounds", done).await;
     }
 
-    #[derive(Clone, Copy, PartialEq)]
+    #[derive(Clone, Copy, Debug, PartialEq)]
     enum End {
         Stop,
+        /// The new program was told to run, and it does.
+        StopAfterGo,
+        /// The list cannot be written when the update saves the stop.
+        StopUnsaved,
+        /// The app closes before the stop has its turn.
+        StopThenClose,
         Close,
     }
 
     /// The user stops the service or closes the app when an update has ended the old program and
-    /// the new one waits for its "go". Nothing starts any more, and the old version is there again
-    /// with its wish. After a stop no round starts it. After a close the next app does, if it `ran`.
+    /// the new one waits for its "go". Nothing starts any more, and the old version is there again.
+    /// After a close it has its wish, so the next app starts it if it `ran`. A stop is saved before
+    /// anybody else gets the service, and also counts when the app closes at once.
     async fn an_update_ends_after_the_old_program(how: End, ran: bool) {
         let all = TwoVersions {
             dir: tempfile::tempdir().unwrap(),
@@ -983,72 +990,154 @@ docker:
         let before = all.entry();
         assert_eq!(before["desired"], if ran { "running" } else { "stopped" });
         assert_eq!(all.running(), usize::from(ran));
+        // The stop waits here, before it asks for the lock.
+        let (free, freed) = std::sync::mpsc::channel::<()>();
+        let (waits, waiting) = std::sync::mpsc::channel();
         let (tell, ending) = std::sync::mpsc::channel();
-        let (desktop, events) = (app.desktop.clone(), Arc::clone(&app.events));
+        let desktop = app.desktop.clone();
         let on = tokio::runtime::Handle::current();
+        let mut stop = (how != End::Close).then(|| {
+            let (desktop, on) = (desktop.clone(), on.clone());
+            move || {
+                set_hook(Some(Box::new(move |point| {
+                    if point == "waits for program" {
+                        waits.send(()).unwrap();
+                        let _ = freed.recv_timeout(LONG);
+                    }
+                    Ok(())
+                })));
+                let done = on.block_on(desktop.stop_service(OURS));
+                set_hook(None);
+                done
+            }
+        });
+        let starts = all.dir.path().join("starts");
+        let (mut is_noted, mut is_ended, mut is_back) = (false, false, false);
         set_hook(Some(Box::new(move |point| {
-            if point != "noted program" {
+            assert!(!is_ended || point != "noted program", "a second start");
+            if is_ended {
+                // The entry of before comes back first.
+                is_back |= point == "renamed state.json";
+                let fails = how == End::StopUnsaved && is_back && point == "write state.json";
+                return match fails {
+                    true => Err(Error::other("the disk")),
+                    false => Ok(()),
+                };
+            }
+            is_noted |= point == "noted program";
+            let after_go = how == End::StopAfterGo;
+            if !is_noted || after_go && point != "renamed state.json" {
                 return Ok(());
             }
-            let ends = desktop.clone();
-            let ended = match how {
-                End::Stop => on.spawn(async move { ends.stop_service(OURS).await }),
-                End::Close => on.spawn_blocking(move || ends.app.shutdown()),
-            };
-            tell.send(ended).unwrap();
-            // The stop has ended the deploy before it waits for it.
-            let waiting = say("go.runtime.lock.waiting", &[("name", "Program")]);
+            is_ended = true;
             let late = Instant::now() + LONG;
-            while match how {
-                End::Stop => !events.said().contains(&waiting),
-                End::Close => !desktop.app.cancellation_token().is_cancelled(),
-            } {
-                assert!(Instant::now() < late, "nobody ends it");
-                std::thread::sleep(Duration::from_millis(5));
+            let wait = |what: &str, is_so: &dyn Fn() -> bool| {
+                while !is_so() {
+                    assert!(Instant::now() < late, "no {what}");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            };
+            if after_go {
+                let count = || fs::read_to_string(&starts).unwrap().lines().count();
+                wait("start of the new version", &|| count() == 2);
+            }
+            if let Some(stop) = stop.take() {
+                tell.send(on.spawn_blocking(stop)).unwrap();
+                waiting.recv_timeout(LONG).expect("nobody stops it");
+            }
+            if matches!(how, End::StopThenClose | End::Close) {
+                let app = desktop.app.cancellation_token();
+                let desktop = desktop.clone();
+                let close = on.spawn_blocking(move || desktop.app.shutdown());
+                tell.send(close).unwrap();
+                wait("close", &|| app.is_cancelled());
             }
             Ok(())
         })));
         let done = deploy(&app).await;
         set_hook(None);
-        if how == End::Stop {
-            // A round that gets the service before the stop does, which asks for it only now and then.
-            app.desktop.native.look_after().await;
+        let is_stopped = matches!(how, End::Stop | End::StopAfterGo | End::StopThenClose);
+        if is_stopped {
+            assert_eq!(
+                all.entry()["desired"],
+                "stopped",
+                "{how:?}: it is not saved"
+            );
+            assert_eq!(all.running(), 0, "{how:?}");
         }
-        let ended = ending.try_recv().expect("it never came to the go");
-        assert!(ending.try_recv().is_err(), "it tried a second start");
-        ended.await.unwrap().unwrap();
-        let why = match how {
-            End::Stop => "go.runtime.start.stopped",
-            End::Close => "go.runtime.lock.closing",
+        if matches!(how, End::Stop | End::StopAfterGo) {
+            app.desktop.native.look_after().await;
+            assert_eq!(
+                all.running(),
+                0,
+                "{how:?}: a round came first and started it"
+            );
+        }
+        match how {
+            End::StopAfterGo => assert_eq!(done.unwrap().status, "stopped"),
+            End::Stop | End::StopUnsaved => {
+                assert_eq!(done.unwrap_err(), say("go.runtime.start.stopped", &[]));
+            }
+            End::StopThenClose | End::Close => {
+                assert_eq!(done.unwrap_err(), say("go.runtime.lock.closing", &[]));
+            }
+        }
+        let errors = app.events.errors();
+        if how == End::StopUnsaved {
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            assert!(errors[0].contains("the disk"), "{errors:?}");
+            assert_eq!(recorded(&all.app(), OURS, "stop_error").len(), 1);
+        } else {
+            assert_eq!(errors, [""; 0]);
+        }
+        let _ = free.send(());
+        let ends: Vec<_> = ending.try_iter().collect();
+        assert_eq!(ends.len(), 1 + usize::from(how == End::StopThenClose));
+        for (n, end) in ends.into_iter().enumerate() {
+            let end = end.await.unwrap();
+            match how == End::StopThenClose && n == 0 {
+                true => assert_eq!(end.unwrap_err(), say("go.runtime.lock.closing", &[])),
+                false => end.unwrap(),
+            }
+        }
+        // After the "go" the new version is the one that is there.
+        let (now, mut versions) = match how {
+            End::StopAfterGo => ("two", vec!["one", "two"]),
+            _ => ("one", vec!["one"]),
         };
-        assert_eq!(done.unwrap_err(), say(why, &[]));
-        assert_eq!(app.events.errors(), [""; 0]);
-        assert_eq!(all.versions(), ["one"], "something started after the end");
+        if how != End::StopUnsaved {
+            assert_eq!(all.versions(), versions, "something started after the end");
+        }
         assert_eq!(all.running(), 0);
         let folder = all.app().join("native").join(OURS);
-        assert_eq!(fs::read(folder.join("program")).unwrap(), all.body("one"));
+        assert_eq!(fs::read(folder.join("program")).unwrap(), all.body(now));
         let mark = fs::read_to_string(folder.join(".verified-sha256")).unwrap();
-        assert_eq!(mark, digest(&all.body("one")));
+        assert_eq!(mark, digest(&all.body(now)));
 
+        if how == End::Close {
+            assert_eq!(all.entry(), before, "the entry of before");
+        }
         let app = match how {
-            End::Stop => app,
-            End::Close => {
-                assert_eq!(all.entry(), before, "the entry of before");
-                all.open(&docker, "two")
-            }
+            End::StopThenClose | End::Close => all.open(&docker, "two"),
+            _ => app,
         };
+        if how == End::StopUnsaved {
+            // Until the stop had its turn, a round could start the old one.
+            versions = vec!["one"; all.versions().len()];
+        }
         rounds().await;
         if how == End::Close && ran {
             until("the old version", || all.starts().len() == 2).await;
             rounds().await;
             assert_eq!(all.entry()["desired"], "running");
         } else {
-            assert_eq!(all.versions(), ["one"], "a round started it");
+            assert_eq!(all.versions(), versions, "{how:?}: a round started it");
             assert_eq!(all.entry()["desired"], "stopped");
             app.desktop.start_service(OURS).await.unwrap();
-            until("the old version", || all.starts().len() == 2).await;
+            until("the next start", || all.starts().len() > versions.len()).await;
         }
-        assert_eq!(all.versions(), ["one", "one"]);
+        versions.push(now);
+        assert_eq!(all.versions(), versions);
         assert_eq!(all.running(), 1);
         app.desktop.stop_service(OURS).await.unwrap();
         assert_eq!(all.running(), 0);
@@ -1067,9 +1156,15 @@ docker:
         on.block_on(an_identity_in_another_folder_is_left_alone());
         on.block_on(a_node_of_this_version_has_the_usual_folder());
         on.block_on(an_update_ends_after_the_old_program(End::Stop, true));
+        on.block_on(an_update_ends_after_the_old_program(End::StopAfterGo, true));
+        on.block_on(an_update_ends_after_the_old_program(End::StopUnsaved, true));
+        on.block_on(an_update_ends_after_the_old_program(
+            End::StopThenClose,
+            true,
+        ));
         on.block_on(an_update_ends_after_the_old_program(End::Close, true));
         on.block_on(an_update_ends_after_the_old_program(End::Close, false));
-        println!("native_gate: 12 passed; 0 failed");
+        println!("native_gate: 15 passed; 0 failed");
     }
 }
 

@@ -1502,19 +1502,23 @@ impl NativeProvider {
                 ))
             });
         };
-        // Nothing starts it again, but its pid stays, so that the next change looks again.
-        let saved = self
-            .update_entry(held, |e| {
-                if let Some(e) = e {
-                    e.desired = "stopped".into();
-                    e.extra.remove(WANTED_FIELD);
-                }
-            })
-            .await;
-        Err(match saved {
+        // Its pid stays, so that the next change looks again.
+        Err(match self.want_stopped(held).await {
             Ok(()) => not_confirmed(slug, &why),
             Err(e) => not_confirmed(slug, &format!("{why}; {e}")),
         })
+    }
+
+    /// Save that the held service shall not run, and end nothing. Nobody starts it again, also when
+    /// this app ends before its program did.
+    pub async fn want_stopped(&self, held: &ServiceLock) -> Result<(), NativeError> {
+        self.update_entry(held, |e| {
+            if let Some(e) = e {
+                e.desired = "stopped".into();
+                e.extra.remove(WANTED_FIELD);
+            }
+        })
+        .await
     }
 
     /// Go `Restart` (native.go:467-475). When `start` would refuse to bring it back, or the
