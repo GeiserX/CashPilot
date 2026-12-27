@@ -39,7 +39,9 @@ All three OS-behaviour proofs were authored before takeover code per `C1B-SPEC.m
 - **Status**: Passed on GitHub Actions `windows-latest` on 2026-12-26, [run 51872999056](https://github.com/GeiserX/CashPilot/actions/runs/51872999056), in 6 min 47 s. The first step saw a new start after each of the five ends, and the second step saw no second helper.
 - **Proves**: A helper that ends with code 1 five times in one session is started again each time, and a helper that runs gets no second one.
 
-## 5. Windows Scheduled Task does not bring the old helper back after a takeover
-- **Script**: `rust/packaging/desktop/windows/proof_task_takeover.ps1`, with the task of an earlier Desktop version and the one from `helper_task.xml`
-- **Status**: Not run yet. It has no step in the workflow.
-- **Proves**: The task gets the new definition while the old helper runs, and the old helper is then ended with code 1, as the app does it. It does not start again for four minutes, although the old definition asks for three new starts after a failure. A second task keeps the old definition and has to bring its helper back in that time. If it does not, the script fails with `INCONCLUSIVE`.
+## 5. Windows Scheduled Task and the old helper after a takeover
+- **Script**: `rust/packaging/desktop/windows/proof_task_takeover.ps1`, with the task of an earlier Desktop version and the one from `helper_task.xml`. It is a tool to run by hand and has no step in the workflow, because it ends as `INCONCLUSIVE` there.
+- **What it does**: The task gets the new definition while the old helper runs, and the old helper is then ended with code 1, as the app does it. A second task keeps the old definition, which asks for three new starts, one minute apart, after a failure. The script passes only when that second helper comes back and the first one does not.
+- **Result**: `INCONCLUSIVE` on GitHub Actions `windows-latest`, under PowerShell 7.6 and Windows PowerShell 5.1, [run 52060557785](https://github.com/GeiserX/CashPilot/actions/runs/52060557785). For four minutes no old helper came back, neither with the new definition nor with the old one.
+- **Limits**: It was the server image, build 26100. The tasks were started with `schtasks /run` and not at a logon. No case was found in which the old definition does start the helper again.
+- **The app does not depend on it**: after the stop it looks three times whether an old helper is back, and if one is, it refuses and changes no data.

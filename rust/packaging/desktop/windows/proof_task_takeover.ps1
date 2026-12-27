@@ -8,17 +8,10 @@ $ErrorActionPreference = 'Stop'
 
 $rand = -join ((48..57) + (97..122) | Get-Random -Count 8 | ForEach-Object { [char]$_ })
 $workDir = Join-Path $env:RUNNER_TEMP "cp-takeover-$rand"
-New-Item -ItemType Directory -Path $workDir -Force | Out-Null
 $user = "$env:USERDOMAIN\$env:USERNAME"
 $tasks = @{ taken = "TakeoverProof-$rand"; kept = "KeptProof-$rand" }
 $old = @{}
 
-Add-Type -Namespace CashPilotProof -Name Native -MemberDefinition @'
-[DllImport("kernel32.dll", SetLastError = true)]
-public static extern bool TerminateProcess(IntPtr process, uint code);
-[DllImport("kernel32.dll", SetLastError = true)]
-public static extern bool GetExitCodeProcess(IntPtr process, out uint code);
-'@
 $running = 259
 
 # Each start of a helper leaves one file with its process ID in the name.
@@ -141,7 +134,15 @@ function Get-NewXml([string]$name) {
 }
 
 $proofError = $null
+$cleanupErrors = @()
 try {
+    New-Item -ItemType Directory -Path $workDir -Force | Out-Null
+    Add-Type -Namespace CashPilotProof -Name Native -MemberDefinition @'
+[DllImport("kernel32.dll", SetLastError = true)]
+public static extern bool TerminateProcess(IntPtr process, uint code);
+[DllImport("kernel32.dll", SetLastError = true)]
+public static extern bool GetExitCodeProcess(IntPtr process, out uint code);
+'@
     $began = Get-Date
     foreach ($name in $tasks.Keys) {
         Register-Task $name (Get-OldXml $name)
@@ -196,38 +197,37 @@ try {
     Write-Host "failed: $_"
     foreach ($name in $tasks.Keys) { & schtasks /query /tn "CashPilot\$($tasks[$name])" /v /fo list }
     foreach ($name in 'taken', 'kept', 'new') { Write-Host "$name starts: $(@(Get-Starts $name) -join ' ')" }
-}
-
-# In Windows PowerShell 5.1 the error output of a program would end the clean-up otherwise.
-$ErrorActionPreference = 'Continue'
-$PSNativeCommandUseErrorActionPreference = $false
-$cleanupErrors = @()
-foreach ($name in $tasks.Keys) {
-    & schtasks /end /tn "CashPilot\$($tasks[$name])" 2>$null | Out-Null
-    & schtasks /delete /tn "CashPilot\$($tasks[$name])" /f 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0) { $cleanupErrors += "schtasks /delete $name failed ($LASTEXITCODE)" }
-}
-# The tasks are gone, so nothing starts a helper any more.
-$late = (Get-Date).AddSeconds(30)
-$helpers = @()
-do {
-    try {
-        $helpers = @(Get-Helpers)
-        $asked = $true
-    } catch {
-        $asked = $false
+} finally {
+    # In Windows PowerShell 5.1 the error output of a program would end the clean-up otherwise.
+    # Each step has its own try, so one that fails does not stop the next.
+    $ErrorActionPreference = 'Continue'
+    $PSNativeCommandUseErrorActionPreference = $false
+    foreach ($name in $tasks.Keys) {
+        try { & schtasks /end /tn "CashPilot\$($tasks[$name])" 2>$null | Out-Null } catch { $cleanupErrors += "schtasks /end ${name}: $_" }
+        try {
+            & schtasks /delete /tn "CashPilot\$($tasks[$name])" /f 2>$null | Out-Null
+            if ($LASTEXITCODE -ne 0) { $cleanupErrors += "schtasks /delete $name failed ($LASTEXITCODE)" }
+        } catch { $cleanupErrors += "schtasks /delete ${name}: $_" }
     }
-    foreach ($helper in $helpers) { Stop-Process -Id $helper.ProcessId -Force -ErrorAction SilentlyContinue }
-    if (-not $asked -or $helpers.Count -gt 0) { Start-Sleep -Seconds 1 }
-} while ((-not $asked -or $helpers.Count -gt 0) -and (Get-Date) -lt $late)
-if (-not $asked) { $cleanupErrors += 'the processes could not be listed' }
-if ($helpers.Count -gt 0) { $cleanupErrors += "helpers of this proof still run: $($helpers.ProcessId -join ' ')" }
-foreach ($process in $old.Values) {
-    if ((Get-Code $process) -eq $running) { $cleanupErrors += "the old helper $($process.Id) still runs" }
-    $process.Dispose()
+    # The tasks are gone, so nothing starts a helper any more. Only what a fresh list names is ended.
+    $late = (Get-Date).AddSeconds(30)
+    do {
+        $helpers = @()
+        $problem = $null
+        try { $helpers = @(Get-Helpers) } catch { $problem = "the processes could not be listed: $_" }
+        foreach ($helper in $helpers) { Stop-Process -Id $helper.ProcessId -Force -ErrorAction SilentlyContinue }
+        if ($helpers.Count -gt 0) { $problem = "helpers of this proof still run: $($helpers.ProcessId -join ' ')" }
+        if ($problem) { Start-Sleep -Seconds 1 }
+    } while ($problem -and (Get-Date) -lt $late)
+    if ($problem) { $cleanupErrors += $problem }
+    foreach ($process in $old.Values) {
+        try {
+            if ((Get-Code $process) -eq $running) { $cleanupErrors += "the old helper $($process.Id) still runs" }
+        } catch { $cleanupErrors += "an old helper: $_" }
+        try { $process.Dispose() } catch { $cleanupErrors += "the handle of an old helper: $_" }
+    }
+    try { Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction Stop } catch { $cleanupErrors += "${workDir}: $_" }
 }
-Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
-if (Test-Path -LiteralPath $workDir) { $cleanupErrors += "$workDir could not be removed" }
 
 foreach ($message in $cleanupErrors) { Write-Host "clean-up: $message" }
 if ($null -ne $proofError) { Write-Host "::error::$proofError" }
