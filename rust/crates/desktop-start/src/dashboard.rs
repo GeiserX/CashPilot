@@ -255,6 +255,7 @@ impl Desktop {
         for (row, now) in state.deployments.iter_mut().zip(deployed) {
             row.status = now.container_state;
         }
+        self.app.fill_usage(&mut state.deployments);
         let visible = board.docker.catalog.list_visible();
         state.scaling = values(visible.iter().map(|s| (s.slug.clone(), scaling_limit(s))))?;
         state.producer_states = values(reports)?;

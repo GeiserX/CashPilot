@@ -188,8 +188,15 @@ for (const row of table.split("</tr>").filter((r) => r.includes("<td") && !r.inc
   const n = (row.match(/<td[ >]/g) || []).length;
   check("every row has as many cells as the header", n === SERVICE_COLUMNS, `${n}: ${row.slice(0, 200)}`);
 }
-const programRow = renderServicesTable({ services, deployments: [{ ...dep("mysterium", "running"), runtime: "native" }], earnings: [], displayCurrency: "USD" });
-check("a program without Docker shows no processor or memory, as nobody measures them", !/\d%|\d MB/.test(programRow) && programRow.includes("&mdash;"), programRow);
+for (const runtime of ["docker", "native"]) {
+  const row = (figures) => renderServicesTable({ services, deployments: [{ ...dep("mysterium", "running"), runtime, ...figures }], earnings: [], displayCurrency: "USD" });
+  const unknown = row({ cpuPercent: null, memoryMb: null });
+  check(`${runtime}: figures that nobody knows are a dash, never zero`, !/\d%|\d MB/.test(unknown) && unknown.includes("&mdash;"), unknown);
+  const known = row({ cpuPercent: 28.47, memoryMb: null });
+  check(`${runtime}: a figure that is known shows, also when the other is not`, known.includes("28.5%") && !/\d MB/.test(known), known);
+  const idle = row({ cpuPercent: 0, memoryMb: 23.77 });
+  check(`${runtime}: a measured zero is a zero`, idle.includes("0.0%") && idle.includes("24 MB"), idle);
+}
 const empty = renderServicesTable({ services, deployments: [], earnings: [], displayCurrency: "USD" });
 check("nothing deployed and nothing read is the empty state", empty.includes("No services deployed yet") && !empty.includes("<table"), empty);
 

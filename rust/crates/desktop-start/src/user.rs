@@ -90,7 +90,8 @@ impl Desktop {
             return seen;
         };
         // Nobody who runs only programs needs to read that there is no Docker.
-        let rows = lifecycle::list_deployments(&self.app)?;
+        let mut rows = lifecycle::list_deployments(&self.app)?;
+        self.app.fill_usage(&mut rows);
         let programs = !rows.is_empty() && rows.iter().all(|r| r.runtime == NATIVE_RUNTIME_KIND);
         if programs { Ok(rows) } else { Err(e) }
     }
