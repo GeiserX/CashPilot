@@ -1129,6 +1129,84 @@ async fn nothing_starts_with_logins_that_nobody_could_take_out() {
     app.close().await;
 }
 
+/// Whether the last takeover ended cannot be read, and a moment later it can. Nothing starts by an
+/// entry that nobody looked through because of that, and the next try starts it without the logins.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn nothing_starts_while_nobody_can_tell_that_it_may() {
+    static ROUNDS: AtomicUsize = AtomicUsize::new(0);
+    static FREE: AtomicBool = AtomicBool::new(false);
+    let mut home = Home::new();
+    home.docker.set_down(true);
+    let first = home.session(async |app| {
+        app.deploy(Choice::default()).await.unwrap();
+        home.environment().await;
+        home.pid()
+    });
+    end(&first).await;
+    home.add_the_login();
+    let before = home.list();
+    // The rounds of the app itself do nothing here: the first one finds the service taken, and the
+    // second one waits.
+    home.round = Duration::from_millis(100);
+    home.each_round = |_, what| {
+        if what == "programs" && ROUNDS.fetch_add(1, Ordering::SeqCst) == 1 {
+            let late = Instant::now() + Duration::from_secs(60);
+            while !FREE.load(Ordering::SeqCst) && Instant::now() < late {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    };
+    let held = ServiceLocks::new(home.path()).try_lock(SLUG).unwrap();
+    let app = home.open();
+    until("the second round", || ROUNDS.load(Ordering::SeqCst) == 2).await;
+    drop(held);
+    let d = &app.desktop;
+    // Only the first read fails.
+    let fails = || {
+        let mut failed = false;
+        set_hook(Some(Box::new(move |point| {
+            match point == "look at takeover.json" && !std::mem::replace(&mut failed, true) {
+                true => Err(std::io::Error::other("the disk")),
+                false => Ok(()),
+            }
+        })));
+    };
+    for _ in 0..2 {
+        fails();
+        d.native.look_after().await;
+        set_hook(None);
+        assert!(home.list() == before, "the entry changed");
+        assert_eq!(home.status(), "stopped", "a round started it");
+        let errors = app.events.errors();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].contains("the disk"), "{errors:?}");
+    }
+    for what in ["start", "restart", "deploy"] {
+        fails();
+        let done = match what {
+            "start" => d.start_service(SLUG).await,
+            "restart" => d.restart_service(SLUG).await,
+            _ => app.deploy(Choice::default()).await,
+        };
+        set_hook(None);
+        assert!(done.expect_err(what).contains("the disk"), "{what}");
+        assert!(home.list() == before, "{what}: the entry changed");
+        assert_eq!(home.status(), "stopped", "{what}");
+    }
+    d.native.look_after().await;
+    let pid = home.pid();
+    assert!(alive(&pid) && home.status() == "running");
+    assert_eq!(home.environment().await, [""; 0]);
+    assert!(!home.list().contains(&key()));
+    // What runs goes on.
+    fails();
+    d.native.look_after().await;
+    set_hook(None);
+    assert!(alive(&pid) && home.status() == "running");
+    FREE.store(true, Ordering::SeqCst);
+    app.close().await;
+}
+
 /// Who waits for another change of the service reads that.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_change_that_waits_says_so() {

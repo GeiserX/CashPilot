@@ -612,7 +612,9 @@ impl<'a> TakeoverContext<'a> {
 /// `Err` when it cannot be read at all.
 pub fn read_takeover_record(app_dir: &Path) -> Result<Option<TakeoverRecord>, String> {
     let path = app_dir.join(TAKEOVER_STATE_REL);
-    match crate::crypto::read_regular_file_nonblocking(&path) {
+    let raw = crate::fault::reached("look at", &path)
+        .and_then(|()| crate::crypto::read_regular_file_nonblocking(&path));
+    match raw {
         Ok(raw) => Ok(serde_json::from_str(&raw).ok()),
         Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::InvalidData) => Ok(None),
         Err(e) => Err(format!("cannot read {}: {e}", path.display())),

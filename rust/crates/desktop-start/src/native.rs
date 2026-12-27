@@ -458,13 +458,11 @@ impl Native {
     ///
     /// Not before the takeover ended: that one sees in the entry which data folder the program has.
     async fn forget_logins(&self, held: &ServiceLock) -> Result<(), String> {
+        may_start(held.app_dir())?;
         let list = native_registry::read(held.app_dir()).map_err(|e| e.to_string())?;
         let Some(entry) = list.entries.get(held.slug()) else {
             return Ok(());
         };
-        if may_start(held.app_dir()).is_err() {
-            return Ok(());
-        }
         has_the_usual_folder(entry)?;
         if entry.env.is_empty() {
             return Ok(());
@@ -840,7 +838,11 @@ impl Native {
         }
         // What cannot be settled now is looked at again in the next round.
         let _ = provider.settle_start(&held, slug).await;
-        if let Err(e) = self.forget_logins(&held).await {
+        // While it may not start, its entry stays as it is, and what runs is looked after.
+        let may = may_start(held.app_dir());
+        if may.is_ok()
+            && let Err(e) = self.forget_logins(&held).await
+        {
             self.app.tell(&e);
             let _ = self.write_row(slug);
             return false;
@@ -855,7 +857,11 @@ impl Native {
             && !self.app.discontinued(slug)
             && matches!(self.app.proxied_only(), Ok(false));
         if ours && runs(STOPPED) {
-            match provider.start(&held, slug).await {
+            let started = match may {
+                Ok(()) => provider.start(&held, slug).await,
+                Err(why) => Err(NativeError::NotNow(why)),
+            };
+            match started {
                 Ok(()) => record_runtime_event(&self.app, slug, "started", ""),
                 Err(e) => {
                     let e = self.text_of(slug, e);
