@@ -1070,9 +1070,13 @@ fn remove_native_earner(
         if entry.pid > 0 || may_be_starting(&entry) {
             // The stop compares the start time as it is now. It is read first: a number that gets
             // another process after this has another time, and the stop leaves that one alone.
-            let time_now = match hooks.process_identity(entry.pid) {
-                ProcessProbe::Alive(live) => live.create_time_ms,
-                _ => entry.create_time,
+            // Of a start that was not confirmed nothing is stopped, and it can have no number.
+            let time_now = match may_be_starting(&entry) {
+                true => entry.create_time,
+                false => match hooks.process_identity(entry.pid) {
+                    ProcessProbe::Alive(live) => live.create_time_ms,
+                    _ => entry.create_time,
+                },
             };
             match check_entry_ownership(&entry, hooks) {
                 EntryOwnership::Ours => {
@@ -2474,7 +2478,8 @@ mod tests {
         fn remove_containers(&self) -> Result<Vec<String>, String> {
             Ok(Vec::new())
         }
-        fn process_identity(&self, _: i32) -> ProcessProbe {
+        fn process_identity(&self, pid: i32) -> ProcessProbe {
+            assert!(pid > 0, "no process has this number");
             match self.exe {
                 _ if !self.stopped.borrow().is_empty() && !self.set_again => ProcessProbe::NotFound,
                 Some(exe) => ProcessProbe::Alive(ProcessIdentity {

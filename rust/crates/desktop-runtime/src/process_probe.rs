@@ -601,6 +601,19 @@ pub fn is_of_another_account(pid: u32) -> bool {
     }
 }
 
+/// Whether the system says that this account owns the process. `false` also when it does not say.
+pub fn is_of_this_account(pid: u32) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        windows_is_of_another_account(pid) == Some(false)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = pid;
+        true
+    }
+}
+
 /// Read the current process's real start time in Unix milliseconds.
 /// Fails closed (`Err`) if our own identity cannot be read — NEVER returns `0`.
 pub fn current_start_time_ms() -> Result<i64, String> {

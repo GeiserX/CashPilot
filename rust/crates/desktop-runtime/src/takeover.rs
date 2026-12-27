@@ -267,6 +267,15 @@ pub trait ProcessTable: Send + Sync {
     fn is_of_another_account(&self, _pid: u32) -> bool {
         false
     }
+    /// Whether the system says that this account owns the process. `false` also when it does not
+    /// say.
+    fn is_of_this_account(&self, pid: u32) -> bool {
+        !self.is_of_another_account(pid)
+    }
+    /// Which start of the process this is, whatever the clock says.
+    fn start_mark(&self, _pid: u32) -> Option<crate::uninstall::StartMark> {
+        None
+    }
     /// Another name of a program whose path cannot be read: what its command line says, or
     /// what the kernel noted.
     fn called_as(&self, _pid: u32) -> Option<String> {
@@ -4025,6 +4034,14 @@ impl ProcessTable for OsProcessTable {
 
     fn is_of_another_account(&self, pid: u32) -> bool {
         process_probe::is_of_another_account(pid)
+    }
+
+    fn is_of_this_account(&self, pid: u32) -> bool {
+        process_probe::is_of_this_account(pid)
+    }
+
+    fn start_mark(&self, pid: u32) -> Option<crate::uninstall::StartMark> {
+        crate::uninstall::StartMark::of_process(i32::try_from(pid).ok()?)
     }
 
     fn called_as(&self, pid: u32) -> Option<String> {
