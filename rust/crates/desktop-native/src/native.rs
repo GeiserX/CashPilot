@@ -526,6 +526,19 @@ async fn outlast_the_second_of(entry: &NativeRegistryEntry) {
     }
 }
 
+/// Ask who has an identity until nobody does, for [`ALONE_WAIT`]. One answer can take longer than
+/// that on a busy computer, and then it is an old one. So the last question begins after the wait.
+async fn ask_again<T, E>(ask: impl Fn() -> Result<T, E>) -> Result<T, E> {
+    let deadline = Instant::now() + ALONE_WAIT;
+    loop {
+        let is_last = Instant::now() >= deadline;
+        match ask() {
+            Err(_) if !is_last => tokio::time::sleep(POLL_INTERVAL).await,
+            answer => return answer,
+        }
+    }
+}
+
 fn not_confirmed(name: &str, why: &str) -> NativeError {
     NativeError::Text(ts(
         "go.runtime.native.stopNotConfirmed",
@@ -925,13 +938,7 @@ impl NativeProvider {
         env: &[String],
         own: Option<u32>,
     ) -> Result<Option<native_node::Alone>, NativeError> {
-        let deadline = Instant::now() + ALONE_WAIT;
-        loop {
-            match self.alone(slug, bin_path, args, env, own) {
-                Err(_) if Instant::now() < deadline => tokio::time::sleep(POLL_INTERVAL).await,
-                answer => return answer,
-            }
-        }
+        ask_again(|| self.alone(slug, bin_path, args, env, own)).await
     }
 
     pub fn set_platform(&mut self, goos: &str, goarch: &str) {
@@ -2017,14 +2024,12 @@ impl NativeProvider {
             return;
         };
         // One that just got its signal with the group can still have the lock for a moment.
-        let deadline = Instant::now() + ALONE_WAIT;
-        let named = loop {
-            let named = native_node::who_has_the_lock(&entry.slug, &entry.args, &entry.env);
-            if named.is_empty() || Instant::now() >= deadline {
-                break named;
-            }
-            tokio::time::sleep(POLL_INTERVAL).await;
-        };
+        let who = || native_node::who_has_the_lock(&entry.slug, &entry.args, &entry.env);
+        let nobody = ask_again(|| match who() {
+            named if named.is_empty() => Ok(named),
+            named => Err(named),
+        });
+        let (Ok(named) | Err(named)) = nobody.await;
         if !named.is_empty() {
             let detail = format!("still running with its identity: {}", named.join(", "));
             self.emit(&entry.slug, "left_running", &detail);
@@ -6142,6 +6147,22 @@ mod tests {
                 assert!(runs && again.pid != open.pid, "{again:?}");
             }
         }
+    }
+
+    /// The first answer is slow, and it is old when it comes.
+    #[tokio::test]
+    async fn a_slow_answer_about_an_identity_is_not_the_last_one() {
+        let asked = std::sync::atomic::AtomicUsize::new(0);
+        let answer = ask_again(|| match asked.fetch_add(1, Ordering::SeqCst) {
+            0 => {
+                std::thread::sleep(ALONE_WAIT + Duration::from_millis(50));
+                Err("taken")
+            }
+            _ => Ok("free"),
+        });
+        assert_eq!(answer.await, Ok("free"));
+        // It ends, although nobody gives it up.
+        assert_eq!(ask_again(|| Err::<(), _>("taken")).await, Err("taken"));
     }
 
     // The wait for a new child's own program lets the other tasks run, also on one thread.
