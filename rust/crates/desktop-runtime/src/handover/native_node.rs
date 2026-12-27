@@ -521,7 +521,7 @@ fn keep(app_dir: &Path, node: &Node, identity: &Identity) -> Result<(), Stop> {
         .map(|b| format!("{b:02x}"))
         .collect();
     let name = format!("{COPY_PREFIX}{}-{digest}", node.slug);
-    work::keep_files(app_dir, &name, identity)
+    work::keep_files(app_dir, &name, &node.keystore(), identity)
 }
 
 /// End each node that runs, and make sure that its identity is still there. The list stays as it

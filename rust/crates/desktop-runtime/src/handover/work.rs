@@ -303,11 +303,13 @@ pub fn private_folder(app_dir: &Path) -> Result<WorkFolder, Stop> {
     WorkFolder::create(app_dir)
 }
 
-/// Keep `files` in the new folder `backups/<name>`, and read them back. An equal folder with that
-/// name is used again. One with other files is damaged: it stays, and the new one gets a number.
+/// Keep `files` of the folder `from` in the new folder `backups/<name>`, and read them back. An
+/// equal folder with that name is used again. One with other files is damaged: it stays, and the new
+/// one gets a number.
 pub(super) fn keep_files(
     app_dir: &Path,
     name: &str,
+    from: &Path,
     files: &BTreeMap<String, String>,
 ) -> Result<(), Stop> {
     // A link leads to files that others can change or take away, so it is no copy.
@@ -315,11 +317,20 @@ pub(super) fn keep_files(
         fs::symlink_metadata(folder)
             .is_ok_and(|meta| meta.is_dir() && !super::folder::is_link(&meta))
     };
+    // The same goes for a file in it with a second name, and for one that `from` leads to.
+    let is_its_own = |file: &Path, name: &str| {
+        fs::symlink_metadata(file).is_ok_and(|meta| !super::folder::is_link(&meta))
+            && super::folder::link_count(file).is_ok_and(|names| names <= 1)
+            && fs::canonicalize(file)
+                .is_ok_and(|kept| !fs::canonicalize(from.join(name)).is_ok_and(|used| used == kept))
+    };
     let holds_them = |folder: &Path| {
         is_real(folder)
             && files.iter().all(|(name, text)| {
-                crate::crypto::read_regular_file_nonblocking(&folder.join(name))
-                    .is_ok_and(|kept| kept == *text)
+                let file = folder.join(name);
+                is_its_own(&file, name)
+                    && crate::crypto::read_regular_file_nonblocking(&file)
+                        .is_ok_and(|kept| kept == *text)
             })
     };
     let failed = |e: io::Error| write_stop(app_dir, &e);

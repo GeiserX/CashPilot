@@ -991,6 +991,53 @@ fn a_link_is_no_copy_of_the_identity() {
     assert_eq!(picture(&real[0], &|_| false), identity(&next));
 }
 
+/// A key in the copy that is another file by a second name or a link changes with that one. It is no
+/// copy: it stays as it is, and the identity gets a copy of its own.
+#[test]
+fn a_key_that_changes_with_another_file_is_no_copy() {
+    for way in [
+        "a second name",
+        "a link to the key of the node",
+        "the key of the node is a link to it",
+        "a link to another place",
+    ] {
+        if cfg!(not(unix)) && way != "a second name" {
+            continue;
+        }
+        let (_tmp, world) = node_world(true);
+        let next = killed_at_node(&world);
+        let copy = copy_folders(&next.app).remove(0).join(KEY_FILE);
+        let used = home(&next).join(KEYSTORE).join(KEY_FILE);
+        let place = tempfile::tempdir().unwrap();
+        let elsewhere = place.path().join("key");
+        fs::copy(&copy, &elsewhere).unwrap();
+        let (real, other) = match way {
+            "the key of the node is a link to it" => (&copy, &used),
+            "a link to another place" => (&elsewhere, &copy),
+            _ => (&used, &copy),
+        };
+        fs::remove_file(other).unwrap();
+        #[cfg(unix)]
+        if way != "a second name" {
+            std::os::unix::fs::symlink(real, other).unwrap();
+        }
+        if way == "a second name" {
+            fs::hard_link(real, other).unwrap();
+        }
+        next.done();
+
+        fs::write(real, "lost").unwrap();
+        let keys: Vec<_> = copy_folders(&next.app)
+            .into_iter()
+            .map(|dir| dir.join(KEY_FILE))
+            .filter_map(|file| fs::read_to_string(file).ok())
+            .collect();
+        let count = |text: &str| keys.iter().filter(|key| *key == text).count();
+        assert_eq!(count(&key_of(ADDRESS)), 1, "{way}: the key is lost");
+        assert_eq!(count("lost"), 1, "{way}: the refused copy did not stay");
+    }
+}
+
 /// The same folder, after a first try that ended right after the copy of the identity.
 fn killed_at_node(world: &Arc<World>) -> Arc<World> {
     world.set(|is| is.fence_fails = true);
