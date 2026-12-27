@@ -6444,20 +6444,38 @@ fn r15_daemon_wide_docker_removal_waits_for_a_sibling_helper() {
 
 /// The installed program is removed while the portable one, which uses the same data folder, has the
 /// helper: that helper stays as it is. What it would start again stays too while it runs, and so do
-/// the data it works on.
+/// the data it works on. The helper of an earlier version runs without the lock, and one that was
+/// started by hand has the lock while its task does not run.
 #[test]
 fn the_helper_of_another_copy_stays() {
     use cashpilot_desktop_runtime::helper::{RegistrationBinding, another_copy};
     use cashpilot_desktop_runtime::turn::HelperLock;
+    #[derive(Clone, Copy, PartialEq)]
+    enum Task {
+        Runs,
+        Ready,
+        Unknown,
+        /// Windows starts it after the cleanup has looked twice.
+        StartsLater,
+    }
     struct PortableHelper {
-        running: bool,
+        task: Task,
+        looks: Mutex<u32>,
         removed: Mutex<bool>,
     }
     impl HelperManager for PortableHelper {
         fn status(&self) -> Result<HelperStatus, String> {
+            let mut looks = self.looks.lock().unwrap();
+            *looks += 1;
+            let running = match self.task {
+                Task::Runs => true,
+                Task::Ready => false,
+                Task::Unknown => return Err("denied".to_owned()),
+                Task::StartsLater => *looks > 2,
+            };
             Ok(HelperStatus {
                 installed: true,
-                running: self.running && !*self.removed.lock().unwrap(),
+                running: running && !*self.removed.lock().unwrap(),
                 label: "test-helper".to_owned(),
             })
         }
@@ -6479,14 +6497,17 @@ fn the_helper_of_another_copy_stays() {
             Ok(Some("portable.exe".to_owned()))
         }
     }
-    let run = |running: bool, opts: UninstallOptions| {
+    let run = |task: Task, locked: bool, opts: UninstallOptions| {
         let tmp = TempDir::new().unwrap();
         let app = tmp.path().join("CashPilot");
         fs::create_dir_all(app.join("data")).unwrap();
         fs::write(app.join("config.json"), b"{}").unwrap();
-        let _held = running.then(|| HelperLock::try_take(&app).unwrap().unwrap());
+        fs::create_dir_all(app.join("native")).unwrap();
+        fs::write(app.join("native/state.json"), b"{}").unwrap();
+        let _held = locked.then(|| HelperLock::try_take(&app).unwrap().unwrap());
         let helper = PortableHelper {
-            running,
+            task,
+            looks: Mutex::new(0),
             removed: Mutex::new(false),
         };
         let hooks = R15Hooks::new(tmp.path().join("home"));
@@ -6498,6 +6519,7 @@ fn the_helper_of_another_copy_stays() {
             removed,
             containers,
             app.join("config.json").exists(),
+            app.join("native/state.json").exists(),
         )
     };
     let earners = || UninstallOptions {
@@ -6509,28 +6531,39 @@ fn the_helper_of_another_copy_stays() {
         delete_data: true,
         ..UninstallOptions::default()
     };
-    // running, options, exit code, containers removed, the data are there
-    for (running, opts, code, containers, stays) in [
-        (true, UninstallOptions::default(), 0, 0, true),
-        (true, earners(), 1, 0, true),
-        (false, earners(), 0, 1, true),
-        (true, data(), 4, 0, true),
-        (false, data(), 0, 0, false),
+    for (task, locked, runs) in [
+        (Task::Runs, true, true),
+        (Task::Runs, false, true),
+        (Task::Ready, true, true),
+        (Task::Unknown, false, true),
+        (Task::Unknown, true, true),
+        (Task::Ready, false, false),
     ] {
-        let (report, removed, gone, there) = run(running, opts);
-        assert!(
-            !removed,
-            "the helper of another copy was touched: {report:?}"
-        );
-        assert_eq!(report.exit_code, code, "{report:?}");
-        assert_eq!((gone, there), (containers, stays), "{report:?}");
+        let default = UninstallOptions::default();
+        // options, exit code, containers removed, the data are there
+        for (opts, code, containers, stays) in [
+            (default, 0, 0, true),
+            (earners(), u8::from(runs), usize::from(!runs), true),
+            (data(), if runs { 4 } else { 0 }, 0, runs),
+        ] {
+            let (report, removed, gone, there, native) = run(task, locked, opts);
+            assert!(
+                !removed,
+                "the helper of another copy was touched: {report:?}"
+            );
+            assert_eq!(report.exit_code, code, "{report:?}");
+            assert_eq!((gone, there), (containers, stays), "{report:?}");
+            assert!(native || !runs, "the native earners went: {report:?}");
+        }
     }
+    let (report, _, _, there, _) = run(Task::StartsLater, false, data());
+    assert_eq!((report.exit_code, there), (4, true), "{report:?}");
     let asked = UninstallOptions {
         remove_account_helper: true,
         ..UninstallOptions::default()
     };
     assert!(
-        run(true, asked).1,
+        run(Task::Runs, true, asked).1,
         "asked to remove the helper of the account"
     );
 
