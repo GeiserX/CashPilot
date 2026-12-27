@@ -38,8 +38,9 @@ use cashpilot_desktop_services::{DesktopCatalogProvider, ServiceRecord};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 const RUNNING: &str = "running";
 const STOPPED: &str = "stopped";
@@ -84,6 +85,52 @@ pub(crate) struct Wanted<'a> {
     pub env: BTreeMap<String, String>,
     /// The change of the firewall that the user said yes to.
     pub approval: Option<AdminStep>,
+    pub asked: &'a Asked,
+}
+
+type AllAsked = Arc<Mutex<BTreeMap<u64, (String, CancellationToken)>>>;
+
+/// A deploy, from when the user asked for it to its end. A stop or a removal by the user ends it,
+/// and so does the end of the app.
+pub(crate) struct Asked {
+    /// Also cancelled when the app closes.
+    pub cancel: CancellationToken,
+    app: CancellationToken,
+    /// Its place among all, when it can run a program.
+    id: Option<u64>,
+    all: AllAsked,
+}
+
+impl Asked {
+    /// Why it goes on no more, for the user. It is no fault.
+    pub fn ended(&self) -> Option<String> {
+        let why = match self.app.is_cancelled() {
+            true => "go.runtime.lock.closing",
+            false => "go.runtime.start.stopped",
+        };
+        self.cancel.is_cancelled().then(|| say(why, &[]))
+    }
+}
+
+impl Drop for Asked {
+    fn drop(&mut self) {
+        if let Some(id) = self.id {
+            lock(&self.all).remove(&id);
+        }
+    }
+}
+
+fn lock(all: &AllAsked) -> MutexGuard<'_, BTreeMap<u64, (String, CancellationToken)>> {
+    all.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Where a service is that the user changes.
+pub(crate) enum Place {
+    /// Here, without Docker. It is held.
+    Here(Alone),
+    /// Nowhere: its first deploy as a program was going on, and that is over. It is held.
+    Nowhere(Alone),
+    Docker,
 }
 
 pub struct Native {
@@ -95,12 +142,13 @@ pub struct Native {
     downloader: Arc<dyn Downloader>,
     gate: Option<PathBuf>,
     provider: OnceLock<Arc<NativeProvider>>,
+    asked: AllAsked,
     /// Whether Docker had something at its last answer.
     docker_had_some: AtomicBool,
 }
 
 /// The service is held, and a shutdown waits for the step.
-struct Alone {
+pub(crate) struct Alone {
     lock: Arc<ServiceLock>,
     _work: Work,
 }
@@ -121,6 +169,7 @@ impl Native {
             downloader: parts.downloader,
             gate: parts.gate,
             provider: OnceLock::new(),
+            asked: Arc::default(),
             docker_had_some: AtomicBool::new(false),
         }
     }
@@ -239,6 +288,80 @@ impl Native {
         }
     }
 
+    /// The user asks for a deploy of `service`.
+    pub(crate) fn asked(&self, service: &ServiceRecord) -> Asked {
+        let app = self.app.cancellation_token();
+        let cancel = app.child_token();
+        let id = has_program(service, &self.platform).then(|| {
+            let mut all = lock(&self.asked);
+            let id = all.last_key_value().map_or(0, |(id, _)| id + 1);
+            all.insert(id, (service.slug.clone(), cancel.clone()));
+            id
+        });
+        let all = Arc::clone(&self.asked);
+        Asked {
+            cancel,
+            app,
+            id,
+            all,
+        }
+    }
+
+    /// The deploys of `slug` that go on and can run a program.
+    fn deploys_of(&self, slug: &str) -> Vec<CancellationToken> {
+        let all = lock(&self.asked);
+        let of_it = all.values().filter(|(of, _)| of == slug);
+        of_it.map(|(_, cancel)| cancel.clone()).collect()
+    }
+
+    /// Where `slug` is, for a stop or a removal by the user. That ends each deploy of it which
+    /// has not stopped the old program yet.
+    pub(crate) async fn place_to_end(&self, slug: &str) -> Result<Place, String> {
+        let deploys = self.deploys_of(slug);
+        deploys.iter().for_each(CancellationToken::cancel);
+        self.place(slug, !deploys.is_empty()).await
+    }
+
+    /// `slug`, held for a change by the user, when it is here.
+    pub(crate) async fn held_here(&self, slug: &str) -> Result<Option<Alone>, String> {
+        let deployed = !self.deploys_of(slug).is_empty();
+        match self.place(slug, deployed).await? {
+            Place::Here(alone) => Ok(Some(alone)),
+            _ => Ok(None),
+        }
+    }
+
+    /// While a deploy goes on, only its end says where the service is. So that is read under the
+    /// lock of the service.
+    async fn place(&self, slug: &str, deployed: bool) -> Result<Place, String> {
+        if !deployed && !self.runs_here(slug)? {
+            return Ok(Place::Docker);
+        }
+        let alone = self.alone(slug).await?;
+        if self.runs_here(slug)? {
+            return Ok(Place::Here(alone));
+        }
+        match deployed && self.would_be_here(slug).await? {
+            true => Ok(Place::Nowhere(alone)),
+            false => Ok(Place::Docker),
+        }
+    }
+
+    async fn would_be_here(&self, slug: &str) -> Result<bool, String> {
+        match self.catalog.get(slug) {
+            Some(service) => self.takes(&service, None).await,
+            None => self.runs_here(slug),
+        }
+    }
+
+    /// Whether a removal of `slug` is one of a program, also while its first deploy goes on.
+    pub(crate) async fn is_removed_here(&self, slug: &str) -> Result<bool, String> {
+        match self.deploys_of(slug).is_empty() {
+            true => self.runs_here(slug),
+            false => self.would_be_here(slug).await,
+        }
+    }
+
     fn name_of(&self, slug: &str) -> String {
         let service = self.catalog.get(slug);
         service.map_or_else(|| slug.to_owned(), |s| s.name)
@@ -324,6 +447,7 @@ impl Native {
     /// Do `step` of `slug`, and note how it ended: `done`, or `failed` with the reason.
     async fn change<F>(
         &self,
+        alone: Alone,
         slug: &str,
         (done, failed): (&str, &str),
         step: impl FnOnce(Arc<NativeProvider>, Arc<ServiceLock>, i64) -> F,
@@ -331,7 +455,6 @@ impl Native {
     where
         F: Future<Output = Result<(), NativeError>>,
     {
-        let alone = self.alone(slug).await?;
         let provider = Arc::clone(self.provider()?);
         let step = step(provider, Arc::clone(&alone.lock), self.stop_secs(slug)).await;
         if let Err(e) = step {
@@ -354,9 +477,9 @@ impl Native {
         }
     }
 
-    pub async fn start(&self, slug: &str) -> Result<(), String> {
+    pub(crate) async fn start(&self, alone: Alone, slug: &str) -> Result<(), String> {
         let events = ("started", "start_error");
-        self.change(slug, events, |p, held, _| async move {
+        self.change(alone, slug, events, |p, held, _| async move {
             let clean = self.forget_undeclared(&held).await;
             clean.map_err(NativeError::Text)?;
             p.start(&held, slug).await
@@ -364,9 +487,9 @@ impl Native {
         .await
     }
 
-    pub async fn stop(&self, slug: &str) -> Result<(), String> {
+    pub(crate) async fn stop(&self, alone: Alone, slug: &str) -> Result<(), String> {
         let events = ("stopped", "stop_error");
-        self.change(slug, events, |p, held, secs| async move {
+        self.change(alone, slug, events, |p, held, secs| async move {
             let done = p.stop(&held, slug, secs).await;
             // A stop never waits for this, and never fails because of it.
             let _ = self.forget_undeclared(&held).await;
@@ -375,9 +498,9 @@ impl Native {
         .await
     }
 
-    pub async fn restart(&self, slug: &str) -> Result<(), String> {
+    pub(crate) async fn restart(&self, alone: Alone, slug: &str) -> Result<(), String> {
         let events = ("restarted", "restart_error");
-        self.change(slug, events, |p, held, secs| async move {
+        self.change(alone, slug, events, |p, held, secs| async move {
             let clean = self.forget_undeclared(&held).await;
             clean.map_err(NativeError::Text)?;
             p.restart(&held, slug, secs).await
@@ -386,8 +509,7 @@ impl Native {
     }
 
     /// Stop `slug` and delete its program, its log, its rule of the firewall and its row.
-    pub async fn remove(&self, slug: &str) -> Result<(), String> {
-        let alone = self.alone(slug).await?;
+    pub(crate) async fn remove(&self, alone: Alone, slug: &str) -> Result<(), String> {
         let removed = self.provider()?;
         let removed = removed.remove(&alone.lock, slug, self.stop_secs(slug));
         if let Err(e) = removed.await {
@@ -427,6 +549,9 @@ impl Native {
             let name = [("name", wanted.service.name.as_str())];
             return Err(say("go.runtime.native.changeRunning", &name));
         }
+        if let Some(why) = wanted.asked.ended() {
+            return Err(why);
+        }
         // When the new program cannot take its place, the one from before starts again.
         self.forget_undeclared(&alone.lock).await?;
         let declared = self.declared(slug);
@@ -439,6 +564,7 @@ impl Native {
             expected_container: None,
             admin_approval: wanted.approval,
             leaving: None,
+            cancel: wanted.asked.cancel.clone(),
         };
         let provider = self.provider()?;
         let source = spec
@@ -450,6 +576,9 @@ impl Native {
         let progress = |text: String| record_runtime_event(&app, slug, "runtime_progress", &text);
         let info = match provider.deploy(&alone.lock, &spec, Some(&progress)).await {
             Ok(info) => info,
+            Err(NativeError::StopRequested) if let Some(why) = wanted.asked.ended() => {
+                return Err(why);
+            }
             Err(e) => {
                 let e = self.text_of(slug, e);
                 record_runtime_event(&self.app, slug, "deploy_error", &e);
@@ -707,10 +836,11 @@ impl Desktop {
     /// Remove a service that runs without Docker, for a user who confirmed what the plan said.
     pub(crate) async fn remove_program(
         &self,
+        alone: Alone,
         slug: &str,
         asked: &RemovalRequest,
     ) -> Result<RemovalResult, String> {
-        self.native.remove(slug).await?;
+        self.native.remove(alone, slug).await?;
         // It has no volume, so none can be left.
         Ok(RemovalResult {
             checked: asked.check_volumes.is_some(),

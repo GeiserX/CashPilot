@@ -453,6 +453,9 @@ pub struct NativeDeploySpec {
     pub admin_approval: Option<AdminStep>,
     /// The proxy whose route the user agreed to leave with this deploy.
     pub leaving: Option<i64>,
+    /// Ends the deploy with [`NativeError::StopRequested`] until the new program is told to start.
+    /// Before the old program is stopped, nothing has changed then.
+    pub cancel: CancellationToken,
 }
 
 /// Downloads one artifact (the HTTP part of Go `download`). Answers the status and up
@@ -1052,7 +1055,9 @@ impl NativeProvider {
             }
         }
         let slug_dir = self.base_dir.join(&spec.slug);
-        let (bin_path, update) = self.ensure_binary(held, &bin, progress).await?;
+        let (bin_path, update) = self
+            .ensure_binary(held, &bin, progress, &spec.cancel)
+            .await?;
         let env = build_native_env(svc, &spec.env, &self.hostname);
         // The binary's own args go first (native.go:354-356).
         let mut args = build_command_args(&bin.args, &env);
@@ -1061,6 +1066,7 @@ impl NativeProvider {
         // Check the approval before stopping a running instance (native.go:358-372).
         let reg = self.read_registry()?;
         let prev = reg.entries.get(&spec.slug);
+        let first = prev.is_none();
         let old = firewall::obsolete_firewall_program(
             prev.map(|e| (e.firewall_block.as_slice(), e.bin_path.as_str())),
             &bin_path,
@@ -1099,6 +1105,9 @@ impl NativeProvider {
         };
         // The download can take minutes: a deploy that may not start any more stops nothing.
         self.check_direct(&spec.slug, spec.leaving)?;
+        if spec.cancel.is_cancelled() {
+            return Err(NativeError::StopRequested);
+        }
         let grace = self.grace_for(stop_timeout_seconds(svc));
         self.stop_internal(held, &svc.name, false, grace).await?;
         if let Some(update) = update
@@ -1146,14 +1155,22 @@ impl NativeProvider {
                 may_elevate && !step.rule_name.is_empty(),
                 desc,
                 spec.leaving,
+                &spec.cancel,
             )
-            .await
-            .map_err(|e| match e {
-                NativeError::Firewall(f) => {
-                    NativeError::Firewall(firewall::name_admin_approval(f, &svc.name))
-                }
-                other => other,
-            })?;
+            .await;
+        // Nothing was there before, so nothing may be left that shall run.
+        if first && matches!(mp, Err(NativeError::StopRequested)) {
+            let ended = |entry: &mut Option<NativeRegistryEntry>| {
+                entry.take_if(|entry| entry.pid == 0);
+            };
+            self.update_entry(held, ended).await?;
+        }
+        let mp = mp.map_err(|e| match e {
+            NativeError::Firewall(f) => {
+                NativeError::Firewall(firewall::name_admin_approval(f, &svc.name))
+            }
+            other => other,
+        })?;
         Ok(NativeInfo {
             slug: spec.slug.clone(),
             container_id: mp.pid().unwrap_or(0).to_string(),
@@ -1232,6 +1249,7 @@ impl NativeProvider {
             false,
             desc,
             None,
+            &CancellationToken::new(),
         )
         .await
         .map(|_| ())
@@ -1444,6 +1462,7 @@ impl NativeProvider {
         may_elevate: bool,
         desc: RegistryDesc,
         leaving: Option<i64>,
+        cancel: &CancellationToken,
     ) -> Result<Arc<Managed>, NativeError> {
         let slug = held.slug();
         // Fail closed: a binary that declares firewall_block never runs without its rule.
@@ -1479,7 +1498,7 @@ impl NativeProvider {
         });
         if self.gate_exe.is_some() {
             if let Err(e) = self
-                .start_and_record_via_gate(held, &mp, &desc, leaving)
+                .start_and_record_via_gate(held, &mp, &desc, leaving, cancel)
                 .await
             {
                 if mp.pid().is_some() {
@@ -1988,7 +2007,11 @@ impl NativeProvider {
                 archive: e.archive.clone(),
                 firewall_block: e.firewall_block.clone(),
             };
-            match self.start_and_record_via_gate(held, mp, &desc, None).await {
+            let cancel = CancellationToken::new();
+            match self
+                .start_and_record_via_gate(held, mp, &desc, None, &cancel)
+                .await
+            {
                 Err(NativeError::NotDirect(why)) => {
                     self.emit(&mp.slug, "restart_error", &format!("kept stopped: {why}"));
                     if let Err(e) = self.update_entry(held, mark_stopped).await {
@@ -2402,6 +2425,7 @@ impl NativeProvider {
         held: &ServiceLock,
         bin: &NativeBinary,
         progress: Option<&(dyn Fn(String) + Send + Sync)>,
+        cancel: &CancellationToken,
     ) -> Result<(String, Option<StagedUpdate>), NativeError> {
         let slug_dir = self.base_dir.join(held.slug());
         let slug_dir = slug_dir.as_path();
@@ -2434,7 +2458,9 @@ impl NativeProvider {
         if let Some(p) = progress {
             p(format!("Downloading {}", bin.url));
         }
-        let data = self.download(&bin.url, &bin.sha256).await?;
+        let data = self.download(&bin.url, &bin.sha256);
+        let data = cancel.run_until_cancelled(data).await;
+        let data = data.ok_or(NativeError::StopRequested)??;
         if let Some(p) = progress {
             p("Verified SHA-256; extracting".into());
         }
@@ -2792,6 +2818,7 @@ impl NativeProvider {
         mp: &Arc<Managed>,
         desc: &RegistryDesc,
         leaving: Option<i64>,
+        cancel: &CancellationToken,
     ) -> Result<(), NativeError> {
         use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
 
@@ -2905,6 +2932,11 @@ impl NativeProvider {
                 *step3_entry_c.lock().unwrap() = Some(entry.clone());
                 mp.inner.lock().unwrap().recorded = Some(entry.clone());
 
+                // The user can have taken long to approve the change of the firewall.
+                if cancel.is_cancelled() {
+                    drop(gate_stdin);
+                    return Err(NativeError::StopRequested);
+                }
                 // Step 4: Send "go" (the launch payload) over the pipe and close stdin.
                 let msg = GateLaunchMsg {
                     version: GATE_PROTOCOL_VERSION,

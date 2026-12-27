@@ -4,10 +4,11 @@
 
 #[cfg(unix)]
 mod unix_gate_tests {
+    use cashpilot_desktop_app::i18n::say;
     use cashpilot_desktop_app::{BoxFuture, FakeDirectStart};
     use cashpilot_desktop_native::firewall::{HostFirewall, NoWindowsFirewall};
     use cashpilot_desktop_native::native::{
-        Downloader, NATIVE_GATE_FLAG, NativeBinary, NativeDeploySpec, NativeProvider,
+        Downloader, NATIVE_GATE_FLAG, NativeBinary, NativeDeploySpec, NativeError, NativeProvider,
         NativeService, go_os_arch, os_identity,
     };
     use cashpilot_desktop_runtime::process_probe::{is_pid_alive, signal_pid};
@@ -147,6 +148,7 @@ mod unix_gate_tests {
 
     pub async fn run_all() {
         test_gate_unwritable_registry_never_runs_binary().await;
+        test_gate_cancelled_before_go_never_runs_binary().await;
         test_gate_normal_launch_and_crash_restart().await;
         test_gate_starting_entry_recovery_and_stop().await;
         test_gate_stop_and_remove_directly_on_starting_entry().await;
@@ -182,6 +184,51 @@ mod unix_gate_tests {
             !ran_marker.exists(),
             "service binary ran even though Step 3 (registry write) failed!"
         );
+    }
+
+    /// A deploy that is cancelled after the old program was stopped, for example while the user is
+    /// asked about the firewall, gives no "go". A first one leaves nothing in the list. After an
+    /// update the new version is there and can start.
+    async fn test_gate_cancelled_before_go_never_runs_binary() {
+        let dir = tempfile::tempdir().unwrap();
+        let starts = dir.path().join("starts.log");
+        let body = |version: &str| {
+            let starts = starts.display();
+            script(&format!(
+                "echo {version} >> '{starts}'\nwhile :; do sleep 1; done"
+            ))
+        };
+        let started = || fs::read_to_string(&starts).unwrap_or_default();
+        let (one, two) = ("https://example.invalid/1", "https://example.invalid/2");
+        let p = make_provider(dir.path(), &[(one, body("one")), (two, body("two"))]);
+        let held = p.lock_for_change("demo", "Demo", 0).await.unwrap();
+        let entry = || p.read_registry().unwrap().entries.remove("demo");
+        let cancelled = async |url: &str, version: &str| {
+            let spec = make_spec("demo", url, &body(version));
+            let late = |text: String| {
+                if text == say("go.runtime.native.starting", &[]) {
+                    spec.cancel.cancel();
+                }
+            };
+            let done = p.deploy(&held, &spec, Some(&late)).await;
+            assert!(matches!(done, Err(NativeError::StopRequested)), "{done:?}");
+        };
+
+        cancelled(one, "one").await;
+        assert!(entry().is_none(), "a first deploy left an entry");
+        assert_eq!(started(), "");
+
+        let spec = make_spec("demo", one, &body("one"));
+        p.deploy(&held, &spec, None).await.unwrap();
+        let old = entry().unwrap().pid;
+        assert!(wait_until(Duration::from_secs(60), || started() == "one\n").await);
+        cancelled(two, "two").await;
+        assert!(!is_pid_alive(old));
+        assert_eq!(entry().unwrap().pid, 0);
+        assert_eq!(started(), "one\n", "the new version ran");
+        p.start(&held, "demo").await.unwrap();
+        assert!(wait_until(Duration::from_secs(60), || started() == "one\ntwo\n").await);
+        p.stop(&held, "demo", 0).await.unwrap();
     }
 
     /// NATIVE-RECORD-RULE: Normal launch via `--native-gate` removes `starting` at Step 5,

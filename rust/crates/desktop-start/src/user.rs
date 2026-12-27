@@ -3,15 +3,16 @@
 //! wait, the screens read again, and an error goes to the bell too.
 
 use crate::Desktop;
+use crate::native::Place;
 use cashpilot_desktop_app::{DeploymentRecord, RemovalPlan, RemovalResult};
 use cashpilot_desktop_native::native::NATIVE_RUNTIME_KIND;
 use cashpilot_desktop_services::lifecycle::{self, IsolationResult, RemovalRequest};
 
 impl Desktop {
     pub async fn start_service(&self, slug: &str) -> Result<(), String> {
-        let done = match self.native.runs_here(slug) {
-            Ok(true) => self.native.start(slug).await,
-            Ok(false) => self.services.start_service(slug).await,
+        let done = match self.native.held_here(slug).await {
+            Ok(Some(alone)) => self.native.start(alone, slug).await,
+            Ok(None) => self.services.start_service(slug).await,
             Err(e) => Err(e),
         };
         self.by_user("start", slug, done)
@@ -19,9 +20,14 @@ impl Desktop {
 
     pub async fn stop_service(&self, slug: &str) -> Result<(), String> {
         self.parts.dashboard.stopped_by_user(slug, 1);
-        let done = match self.native.runs_here(slug) {
-            Ok(true) => self.native.stop(slug).await,
-            Ok(false) => self.services.stop_service(slug).await,
+        let done = match self.native.place_to_end(slug).await {
+            Ok(Place::Here(alone)) => self.native.stop(alone, slug).await,
+            // Its first deploy has ended, and that was all.
+            Ok(Place::Nowhere(_alone)) => {
+                lifecycle::record_runtime_event(&self.app, slug, "stopped", "");
+                Ok(())
+            }
+            Ok(Place::Docker) => self.services.stop_service(slug).await,
             Err(e) => Err(e),
         };
         self.by_user("stop", slug, done)
@@ -29,9 +35,9 @@ impl Desktop {
 
     pub async fn restart_service(&self, slug: &str) -> Result<(), String> {
         self.parts.dashboard.stopped_by_user(slug, 1);
-        let done = match self.native.runs_here(slug) {
-            Ok(true) => self.native.restart(slug).await,
-            Ok(false) => self.services.restart_service(slug).await,
+        let done = match self.native.held_here(slug).await {
+            Ok(Some(alone)) => self.native.restart(alone, slug).await,
+            Ok(None) => self.services.restart_service(slug).await,
             Err(e) => Err(e),
         };
         self.by_user("restart", slug, done)
@@ -50,7 +56,7 @@ impl Desktop {
     }
 
     pub async fn plan_service_removal(&self, slug: &str) -> Result<RemovalPlan, String> {
-        if self.native.runs_here(slug)? {
+        if self.native.is_removed_here(slug).await? {
             return Ok(self.native.plan_removal(slug));
         }
         self.services.plan_service_removal(slug).await
@@ -61,9 +67,11 @@ impl Desktop {
         slug: &str,
         request: &RemovalRequest,
     ) -> Result<RemovalResult, String> {
-        let done = match self.native.runs_here(slug) {
-            Ok(true) => self.remove_program(slug, request).await,
-            Ok(false) => self.services.remove_service_report(slug, request).await,
+        let done = match self.native.place_to_end(slug).await {
+            Ok(Place::Here(alone) | Place::Nowhere(alone)) => {
+                self.remove_program(alone, slug, request).await
+            }
+            Ok(Place::Docker) => self.services.remove_service_report(slug, request).await,
             Err(e) => Err(e),
         };
         self.by_user("remove", slug, done)

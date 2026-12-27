@@ -26,7 +26,7 @@ use wallet::GENERATE;
 pub use wallet::{NewWallet, WalletChoice, WalletDeploy, WalletOutcome};
 
 use crate::fleet::Fleet;
-use crate::native::{Native, Wanted};
+use crate::native::{Asked, Native, Wanted};
 pub use cashpilot_desktop_native::firewall::AdminStep;
 
 type Values = BTreeMap<String, String>;
@@ -144,16 +144,15 @@ impl Deploys {
     async fn run(&self, slug: &str, typed: &Values, choice: Choice) -> Result<Deployed, Failed> {
         let _work = self.app.running().begin()?;
         self.services.reload_custom_overlay()?;
-        self.service(slug)?;
+        let asked = self.native.asked(&self.service(slug)?);
         // Before it waits for another deploy: a save that the user makes meanwhile is newer.
         let saves = self.explicit_saves(slug)?;
         let turn = {
             let mut turns = self.turns.lock().unwrap_or_else(PoisonError::into_inner);
             Arc::clone(turns.entry(slug.to_owned()).or_default())
         };
-        let cancel = self.app.cancellation_token();
-        let Some(_turn) = cancel.run_until_cancelled(turn.lock()).await else {
-            return Err(say("go.runtime.lock.closing", &[]).into());
+        let Some(_turn) = asked.cancel.run_until_cancelled(turn.lock()).await else {
+            return Err(asked.ended().unwrap_or_default().into());
         };
         // The user can have changed it meanwhile, and what runs is what is saved now.
         self.services.reload_custom_overlay()?;
@@ -172,7 +171,7 @@ impl Deploys {
         };
         let instances = checked.inspect_err(|e| self.app.emit_error("deploy", e))?;
         if program == Ok(true) {
-            let done = self.run_program(&service, creds, typed, choice.approval, saves);
+            let done = self.run_program(&service, creds, typed, choice.approval, saves, &asked);
             return self.after(slug, done.await?).await;
         }
 
@@ -229,15 +228,20 @@ impl Deploys {
         typed: &Values,
         approval: Option<AdminStep>,
         saves: u64,
+        asked: &Asked,
     ) -> Result<Deployed, String> {
         let wanted = Wanted {
             service,
             env: creds.clone(),
             approval,
+            asked,
         };
         let done = self.native.deploy(wanted).await.map_err(|e| {
             let e = scrub_credentials(&e, &creds);
-            self.app.emit_error("deploy", &e);
+            // The user ended it: whoever waits for the deploy reads that, and nobody else.
+            if asked.ended().as_ref() != Some(&e) {
+                self.app.emit_error("deploy", &e);
+            }
             self.app.emit_changed();
             e
         });

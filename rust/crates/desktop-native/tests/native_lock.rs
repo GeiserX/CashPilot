@@ -458,6 +458,30 @@ async fn a_restart_after_a_crash_respects_an_update_it_waited_for() {
     assert!(!app.folder().join("overlap").exists());
 }
 
+/// A deploy that is cancelled when its download is over stops and starts nothing, and the version
+/// from before can start again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cancelled_deploy_leaves_the_old_program_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = App::new(dir.path());
+    app.deploy_first().await;
+    let before = app.entry().unwrap();
+    let held = app.lock().await;
+    let next = spec("v2");
+    let late = |text: String| {
+        if text.starts_with("Verified") {
+            next.cancel.cancel();
+        }
+    };
+    let done = app.native.deploy(&held, &next, Some(&late)).await;
+    assert!(matches!(done, Err(NativeError::StopRequested)), "{done:?}");
+    assert!(app.entry().unwrap() == before && is_alive(before.pid));
+    app.change(&held, "restart").await.unwrap();
+    until(|| app.starts().len() == 2).await;
+    assert_eq!(app.starts(), ["v1", "v1"]);
+    app.change(&held, "stop").await.unwrap();
+}
+
 /// Without another change the wait ends with the restart, also when the other process dies.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_restart_after_a_crash_goes_on_when_the_holder_is_killed() {

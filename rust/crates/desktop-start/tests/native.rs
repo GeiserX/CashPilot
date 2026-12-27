@@ -5,7 +5,7 @@
 mod support;
 
 use cashpilot_desktop_app::i18n::say;
-use cashpilot_desktop_app::{BoxFuture, DesktopApp, JoinRequest};
+use cashpilot_desktop_app::{BoxFuture, DesktopApp, JoinRequest, SHUTDOWN_WAIT};
 use cashpilot_desktop_fleet::{FakeUpstreamTransport, HeartbeatContainer, HeartbeatPayload};
 use cashpilot_desktop_native::firewall::fake::FakeFirewallHost;
 use cashpilot_desktop_native::firewall::{
@@ -23,6 +23,7 @@ use cashpilot_desktop_usage::get_usage;
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use support::docker::FakeDocker;
@@ -71,13 +72,30 @@ fn program() -> Vec<u8> {
 }
 
 #[derive(Default)]
-struct Source(Mutex<usize>);
+struct Source(Mutex<usize>, AtomicBool);
+
+impl Source {
+    /// From now on no download ends by itself.
+    fn hold(&self, on: bool) {
+        self.1.store(on, Ordering::SeqCst);
+    }
+
+    async fn asked(&self, times: usize) {
+        until("the download", || *self.0.lock().unwrap() == times).await;
+    }
+}
 
 impl Downloader for Source {
     fn get<'a>(&'a self, url: &'a str, _: u64) -> BoxFuture<'a, Result<(u16, Vec<u8>), String>> {
         assert_eq!(url, SOURCE);
         *self.0.lock().unwrap() += 1;
-        Box::pin(async { Ok((200, program())) })
+        let held = self.1.load(Ordering::SeqCst);
+        Box::pin(async move {
+            if held {
+                std::future::pending::<()>().await;
+            }
+            Ok((200, program()))
+        })
     }
 }
 
@@ -319,6 +337,14 @@ impl Started {
         done.await.map(drop)
     }
 
+    /// Ask for a deploy, and go on while it runs.
+    fn deploying(&self) -> tokio::task::JoinHandle<Result<(), String>> {
+        let deploys = Arc::clone(&self.desktop.deploys);
+        let login = BTreeMap::from([("API_KEY".to_owned(), key())]);
+        let done = async move { deploys.deploy(SLUG, &login, Choice::default()).await };
+        tokio::spawn(async move { done.await.map(drop) })
+    }
+
     async fn log(&self) -> String {
         self.desktop.get_logs(SLUG, 50).await.unwrap()
     }
@@ -407,8 +433,9 @@ async fn a_program_gets_only_what_the_catalog_declares() {
     ];
     let clean = async |what: &str| {
         let got = home.environment().await;
-        assert!(declared.iter().all(|v| got.contains(v)), "{what}: {got:?}");
-        assert!(!got.iter().any(|v| v.contains("API_KEY")), "{what}");
+        // No text of it here: it is also the environment of who runs the tests.
+        assert!(declared.iter().all(|v| got.contains(v)), "{what}");
+        assert!(!got.iter().any(|v| v.starts_with("API_KEY=")), "{what}");
         assert!(!got.iter().any(|v| v.contains(&key())), "{what}");
         let list: serde_json::Value = serde_json::from_str(&home.list()).unwrap();
         assert_eq!(list["entries"][SLUG]["env"], json!(declared), "{what}");
@@ -484,7 +511,6 @@ async fn an_old_entry_loses_its_logins_while_the_program_runs() {
 /// computer, it starts again. One that the user stopped does not.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_program_that_shall_run_starts_again() {
-    use std::sync::atomic::{AtomicUsize, Ordering};
     static ROUNDS: AtomicUsize = AtomicUsize::new(0);
     let mut home = Home::new();
     home.round = Duration::from_millis(50);
@@ -839,6 +865,95 @@ async fn a_docker_that_is_down_takes_no_service_away() {
     let report = home.report(&app, SLUG, "exited").await;
     assert_eq!(names(&report), ["earner", SLUG, SLUG]);
     app.close().await;
+}
+
+/// What has to end the download at once. The download never ends by itself.
+async fn soon<T>(what: impl Future<Output = T>) -> T {
+    let done = tokio::time::timeout(Duration::from_secs(60), what).await;
+    done.expect("it waits for the download")
+}
+
+/// A stop or a removal by the user ends the first deploy during its download, and also one that
+/// waits behind it. Nothing starts afterwards, and nobody reads of a fault.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_user_ends_the_first_download() {
+    let home = Home::new();
+    home.docker.set_down(true);
+    let app = home.open();
+    let d = &app.desktop;
+    let stopped = say("go.runtime.start.stopped", &[]);
+    home.source.hold(true);
+    for (times, removes) in [(1, false), (2, true)] {
+        let deploys = [app.deploying(), app.deploying()];
+        home.source.asked(times).await;
+        if removes {
+            let plan = d.plan_service_removal(SLUG).await.unwrap();
+            assert!(plan.volumes.is_empty());
+            let asked = RemovalRequest::default();
+            soon(d.remove_service_report(SLUG, &asked)).await.unwrap();
+            assert!(!home.path().join("native/program").exists());
+        } else {
+            soon(d.stop_service(SLUG)).await.unwrap();
+        }
+        for deploy in deploys {
+            assert_eq!(soon(deploy).await.unwrap().unwrap_err(), stopped);
+        }
+        assert_eq!(
+            *home.source.0.lock().unwrap(),
+            times,
+            "the second one began"
+        );
+        assert_eq!(home.row(), None);
+        assert!(d.native.names().unwrap().is_empty());
+    }
+    assert_eq!(app.events.errors(), [""; 0]);
+    assert_eq!(recorded(home.path(), SLUG, "deploy_error"), [""; 0]);
+    assert_eq!(recorded(home.path(), SLUG, "stopped").len(), 1);
+    assert_eq!(recorded(home.path(), SLUG, "removed").len(), 1);
+    assert!(home.docker_left_alone());
+
+    home.source.hold(false);
+    app.deploy(Choice::default()).await.unwrap();
+    assert_eq!(home.status(), "running", "a new deploy works");
+    app.close().await;
+}
+
+/// The same for an update. The version from before is stopped, as the user wanted, and can start
+/// again. When only the app closes, it runs on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_update_that_ends_in_its_download_keeps_the_old_version() {
+    let home = Home::new();
+    home.docker.set_down(true);
+    let app = home.open();
+    app.deploy(Choice::default()).await.unwrap();
+    let first = home.pid();
+    // Without its mark the installed version is another one than the catalog has.
+    let mark = home.path().join("native/program/.verified-sha256");
+    let installed = std::fs::read(&mark).unwrap();
+    home.source.hold(true);
+    std::fs::write(&mark, "0".repeat(64)).unwrap();
+    let deploy = app.deploying();
+    home.source.asked(2).await;
+    soon(app.desktop.stop_service(SLUG)).await.unwrap();
+    let why = soon(deploy).await.unwrap().unwrap_err();
+    assert_eq!(why, say("go.runtime.start.stopped", &[]));
+    assert!(!alive(&first) && home.status() == "stopped");
+    std::fs::write(&mark, &installed).unwrap();
+    app.desktop.start_service(SLUG).await.unwrap();
+    let second = home.pid();
+    assert!(alive(&second) && home.status() == "running");
+
+    std::fs::write(&mark, "0".repeat(64)).unwrap();
+    let before = home.list();
+    let deploy = app.deploying();
+    home.source.asked(3).await;
+    let begun = std::time::Instant::now();
+    app.close().await;
+    assert!(begun.elapsed() < SHUTDOWN_WAIT, "the app waited for it");
+    assert_eq!(soon(deploy).await.unwrap().unwrap_err(), closing());
+    assert!(alive(&second) && home.list() == before);
+    assert_eq!(app.events.errors(), [""; 0]);
+    assert_eq!(recorded(home.path(), SLUG, "deploy_error"), [""; 0]);
 }
 
 /// Who waits for another change of the service reads that.
