@@ -3,6 +3,8 @@
 # then the old helper is ended with an error. The old definition asks for a new start one minute
 # after a failure, three times. A second task keeps that definition and is ended the same way. When
 # its helper does not come back either, nothing was proved, and this script fails with INCONCLUSIVE.
+# Run it only on a computer or in an account made for the test: it registers tasks, and its clean-up
+# ends processes by their number.
 # Runs under PowerShell 7 and Windows PowerShell 5.1.
 $ErrorActionPreference = 'Stop'
 
