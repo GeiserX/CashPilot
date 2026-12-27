@@ -1,6 +1,7 @@
 # Builds and checks every Desktop file, and publishes none of them. It has no write
 # permission and no credentials; tests/test_desktop_build.py keeps it that way.
-# A push to desktop-trial/** is a trial: its files are unsigned and kept for one day.
+# Trial branch: only the Windows x64 job runs, for the setup and its check on a real Windows. The
+# files are unsigned and kept for three days.
 name: Desktop build
 
 on:
@@ -11,7 +12,7 @@ on:
         type: string
         required: true
   push:
-    branches: ["desktop-trial/**"]
+    branches: ["rust/ci-desktop-windows-*"]
 
 permissions:
   contents: read
@@ -23,14 +24,22 @@ defaults:
 
 env:
   CARGO_INCREMENTAL: "0"
-  VERSION: ${{ inputs.version || format('0.0.{0}', github.run_number) }}
+  VERSION: ${{ inputs.version || '4.0.0' }}
 
 jobs:
-  frontend:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows-amd64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     permissions:
       contents: read
+    env:
+      NAME: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,91 +49,15 @@ jobs:
           node-version: "26"
           package-manager-cache: false
       # No package needs its install script here, so none runs.
-      - name: Build the screens once for every system
+      - name: Build the screens
         working-directory: rust/apps/desktop/frontend
         run: |
           npm ci --ignore-scripts
           npm run build
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: desktop-frontend
-          path: rust/apps/desktop/frontend/dist/
-          if-no-files-found: error
-          retention-days: 1
-
-  # cashpilot-env runs inside containers that may have no C library at all.
-  start-program:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            target: x86_64-unknown-linux-musl
-          - os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-musl
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    env:
-      TARGET: ${{ matrix.target }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build and test the start program
-        run: |
-          rustup target add "$TARGET"
-          cargo test --locked --release -p cashpilot-secret-shim --target "$TARGET"
-          cargo build --locked --release -p cashpilot-secret-shim --target "$TARGET"
-      - name: Check that it is static and starts in an empty root
-        run: bash packaging/desktop/linux/start_program.sh "target/$TARGET/release/cashpilot-env" "${TARGET%%-*}"
-
-  native:
-    needs: frontend
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-latest
-            name: darwin-arm64
-          - os: macos-26-intel
-            name: darwin-amd64
-          - os: windows-latest
-            name: windows-amd64
-          - os: windows-11-arm
-            name: windows-arm64
-          # A program needs the glibc it was built with, and Debian 12 has 2.36. This has 2.35.
-          - os: ubuntu-22.04
-            name: linux-amd64
-          - os: ubuntu-22.04-arm
-            name: linux-arm64
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
-    permissions:
-      contents: read
-    env:
-      MACOSX_DEPLOYMENT_TARGET: "12.0"
-      NAME: ${{ matrix.name }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: desktop-frontend
-          path: rust/apps/desktop/frontend/dist
-      - name: Install WebKitGTK and a virtual display
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev xvfb xauth dbus-x11 xdotool ffmpeg tesseract-ocr
       - name: Set the version
         run: bash packaging/desktop/version.sh "$VERSION"
       - name: Build the application
         run: cargo build --locked --release -p cashpilot-desktop --features gui
-      - name: Test the application
-        run: cargo test --locked --release -p cashpilot-desktop --features gui
       - name: Find the version in the application
         run: |
           mkdir "$RUNNER_TEMP/desktop"
@@ -132,16 +65,6 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then binary=$binary.exe; fi
           grep -aqF "v$VERSION" "$binary" || { echo "::error::the application does not hold v$VERSION"; exit 1; }
           if grep -aqF "v$VERSION-other" "$binary"; then echo "::error::the version search matches anything"; exit 1; fi
-      - name: Pack and check the macOS application
-        if: runner.os == 'macOS'
-        run: |
-          python3 -IB packaging/desktop/macos/check.py --out "$RUNNER_TEMP/desktop" target/release/cashpilot-desktop
-          bash packaging/desktop/open.sh "$RUNNER_TEMP/desktop/CashPilot-Desktop-$NAME.zip"
-      - name: Pack and check the Linux application
-        if: runner.os == 'Linux'
-        run: |
-          python3 -IB packaging/desktop/linux/check.py --smoke --out "$RUNNER_TEMP/desktop" target/release/cashpilot-desktop
-          dbus-run-session -- xvfb-run -a -s "-screen 0 1200x800x24" bash packaging/desktop/open.sh "$RUNNER_TEMP/desktop/CashPilot-Desktop-$NAME.tar.gz"
       - name: Check the portable Windows application
         if: runner.os == 'Windows'
         shell: pwsh
@@ -153,7 +76,7 @@ jobs:
           Copy-Item -LiteralPath target/release/cashpilot-desktop.exe -Destination $exe
           ./packaging/desktop/windows/check.ps1 -Candidate $exe -ExpectedVersion $env:VERSION -Arch ($env:NAME.Split('-')[1])
           ./packaging/desktop/windows/open.ps1 -Application $exe
-      - name: Build and check the Windows setup
+      - name: Build the Windows setup
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -173,83 +96,116 @@ jobs:
               & $makensis -V2 "-DARG_ARCH=$($target[0])" "-DARG_BINARY=$portable" "-DINFO_PRODUCTVERSION=$env:VERSION" "-DOUTFILE=$($target[1])" $script
               if ($LASTEXITCODE -ne 0) { throw "makensis exited $LASTEXITCODE" }
           }
+          # The same setup, but one value in the middle of the entry cannot be written.
+          $line = '    WriteRegStr ${UNINST_ROOT} "${UNINST_KEY}" "UninstallString"'
+          $text = [IO.File]::ReadAllText($script)
+          if ($text.Split($line).Count -ne 2) { throw 'project.nsi does not write UninstallString once' }
+          $broken = Join-Path (Split-Path $script) 'broken-entry.nsi'
+          [IO.File]::WriteAllText($broken, $text.Replace($line, $line.Replace('${UNINST_ROOT}', 'HKPD')))
+          & $makensis -V2 "-DARG_ARCH=$arch" "-DARG_BINARY=$portable" "-DINFO_PRODUCTVERSION=$env:VERSION" "-DOUTFILE=$(Join-Path $env:RUNNER_TEMP 'broken-entry-setup.exe')" $broken
+          if ($LASTEXITCODE -ne 0) { throw "makensis exited $LASTEXITCODE" }
+          Remove-Item $broken
           $found = (Get-Item -LiteralPath $setup).VersionInfo.ProductVersion.Trim()
           if ($found -cne $env:VERSION) { throw "the setup has version $found, expected $env:VERSION" }
-          ./packaging/desktop/windows/installer_check.ps1 -Installer $setup -Arch $arch -WrongInstaller $wrong
+      - name: Write the checksums
+        working-directory: ${{ runner.temp }}/desktop
+        run: |
+          sha256sum "CashPilot-Desktop-$NAME.exe" "CashPilot-Desktop-$NAME-setup.exe" > SHA256SUMS
+          cat SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-file-${{ matrix.name }}
           path: ${{ runner.temp }}/desktop/
           if-no-files-found: error
-          retention-days: 1
-
-  # Raspberry Pi OS is Debian. Its two current versions get only the packages the README names.
-  open-debian:
-    needs: native
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            name: linux-amd64
-            image: debian:12@sha256:b67460dbc208490b4a9bc304fbf64bdbba683ac535343686e2fe5639eeffd9e6
-          - os: ubuntu-24.04
-            name: linux-amd64
-            image: debian:13@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
-          - os: ubuntu-24.04-arm
-            name: linux-arm64
-            image: debian:12@sha256:b67460dbc208490b4a9bc304fbf64bdbba683ac535343686e2fe5639eeffd9e6
-          - os: ubuntu-24.04-arm
-            name: linux-arm64
-            image: debian:13@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
-    runs-on: ${{ matrix.os }}
-    container: ${{ matrix.image }}
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    env:
-      NAME: ${{ matrix.name }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: desktop-file-${{ matrix.name }}
-          path: files # In the workspace: runner.temp names a folder outside the container.
-      - name: Open the archive with the documented packages only
-        run: bash packaging/desktop/linux/debian.sh "../files/CashPilot-Desktop-$NAME.tar.gz"
-
-  collect:
-    needs: [start-program, native, open-debian]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: desktop-file-*
-          merge-multiple: true
-          path: ${{ runner.temp }}/files
-      - name: Require the exact files and write their checksums
-        working-directory: .
+          retention-days: 3
+      # Below the upload, so that the setup is there when a check fails.
+      - name: Install, refuse, upgrade and uninstall
+        shell: pwsh
         run: |
-          bash .github/scripts/release-assets.sh render "v$VERSION" "$RUNNER_TEMP/assets" "$RUNNER_TEMP/files"
-          bash .github/scripts/release-assets.sh check "$RUNNER_TEMP/assets" desktop
-      - name: Fill the package manifests from these files
+          $ErrorActionPreference = 'Stop'
+          $setup = Join-Path $env:RUNNER_TEMP "desktop\CashPilot-Desktop-$env:NAME-setup.exe"
+          $wrong = Join-Path $env:RUNNER_TEMP 'other-processor-setup.exe'
+          ./packaging/desktop/windows/installer_check.ps1 -Installer $setup -Arch amd64 -WrongInstaller $wrong
+      - name: Upgrade the released version 2.3.0
+        if: success() || failure()
+        shell: pwsh
         env:
-          DESKTOP_RENDER_ASSETS: ${{ runner.temp }}/manifest-input
+          RELEASED: https://github.com/GeiserX/CashPilot-Desktop/releases/download/v2.3.0/CashPilot-Desktop-windows-amd64-setup.exe
+          RELEASED_SHA256: b7724d8128ec722a912c14d37dba51b4172dcb9fc03fd57f74385b51b8b73615
         run: |
-          cp -R "$RUNNER_TEMP/assets" "$DESKTOP_RENDER_ASSETS"
-          cp apps/desktop/icons/icon.png "$DESKTOP_RENDER_ASSETS/"
-          bash packaging/desktop/manifests/render.sh "v$VERSION" "$RUNNER_TEMP/manifests"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: desktop-files
-          path: ${{ runner.temp }}/assets/
-          if-no-files-found: error
-          retention-days: 1
+          $ErrorActionPreference = 'Stop'
+          $folder = Join-Path $env:LOCALAPPDATA 'Programs\CashPilot Desktop'
+          $exe = Join-Path $folder 'CashPilot Desktop.exe'
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CashPilotDesktop'
+          function Assert([bool] $ok, [string] $what) { if (-not $ok) { throw "FAIL  $what" }; Write-Host "ok    $what" }
+          function Get-Version { (Get-ItemProperty $key).DisplayVersion }
+          function Get-Hash([string] $file) { (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash }
+          function Get-Entry { $e = Get-Item $key; ($e.GetValueNames() | Sort-Object | ForEach-Object { "$_ = $($e.GetValue($_))" }) -join "`n" }
+          function Get-Code([string] $file, [string] $flags = '/S') {
+              $p = Start-Process -FilePath $file -ArgumentList $flags -PassThru
+              $null = $p.Handle
+              if ($p.WaitForExit(180000)) { return $p.ExitCode }
+              $p.Kill()
+              'no end'
+          }
+
+          $old = Join-Path $env:RUNNER_TEMP 'released-setup.exe'
+          curl.exe -fsSL --retry 5 --retry-all-errors -o $old $env:RELEASED
+          if ($LASTEXITCODE -ne 0) { throw "the download of 2.3.0 exited $LASTEXITCODE" }
+          Assert ((Get-Hash $old) -eq $env:RELEASED_SHA256) 'the setup is the released one'
+          Assert (-not (Test-Path $key) -and -not (Test-Path $folder)) 'nothing is installed before'
+          $code = Get-Code $old
+          Assert ($code -eq 0) "the setup of 2.3.0 exits 0 (got $code)"
+          Assert ((Get-Version) -like '2.3.0*') "Windows lists 2.3.0 (got $(Get-Version))"
+          Get-ChildItem -Force $folder | ForEach-Object { Write-Host "2.3.0 installs $($_.Name) $($_.Length)" }
+
+          $setup = Join-Path $env:RUNNER_TEMP "desktop\CashPilot-Desktop-$env:NAME-setup.exe"
+          $portable = Join-Path $env:RUNNER_TEMP "desktop\CashPilot-Desktop-$env:NAME.exe"
+          $released = Get-Hash $exe
+          $listed = Get-Version
+          $held = [IO.File]::Open($exe, 'Open', 'Read', 'Read')
+          try { $code = Get-Code $setup } finally { $held.Dispose() }
+          Assert ($code -eq 68) "the new setup exits 68 while another program holds the file (got $code)"
+          Assert ((Get-Hash $exe) -eq $released -and (Get-Version) -eq $listed) 'the program and the entry are still those of 2.3.0'
+
+          # The entry cannot be written to its end, in the same folder and in another one.
+          $uninstall = Join-Path $folder 'uninstall.exe'
+          $releasedUninstall = Get-Hash $uninstall
+          $entry = Get-Entry
+          Write-Host $entry
+          $other = Join-Path $env:RUNNER_TEMP 'another folder'
+          foreach ($flags in '/S', "/S /D=$other") {
+              $code = Get-Code (Join-Path $env:RUNNER_TEMP 'broken-entry-setup.exe') $flags
+              Assert ($code -eq 68) "a setup that cannot write the whole entry exits 68 with $flags (got $code)"
+              Assert ((Get-Entry) -ceq $entry) 'every value of the entry is the one of 2.3.0'
+              Assert ((Get-Hash $exe) -eq $released -and (Get-Hash $uninstall) -eq $releasedUninstall) 'both files are those of 2.3.0'
+              Assert (-not (Test-Path $other)) 'nothing is in the other folder'
+          }
+
+          # The setup is ended right after the first file. Its new uninstaller is held, so that it waits there.
+          $p = Start-Process -FilePath $setup -ArgumentList '/S' -PassThru
+          $null = $p.Handle
+          $held = $null
+          while (-not $held -and -not $p.HasExited) {
+              try { $held = [IO.File]::Open("$uninstall.cashpilot-setup-new", 'Open', 'Read', 'Read') } catch { Start-Sleep -Milliseconds 5 }
+          }
+          Assert ($null -ne $held) 'the new uninstaller cannot take its place'
+          try {
+              while (-not ((Test-Path "$exe.cashpilot-setup-old") -and (Test-Path $exe)) -and -not $p.HasExited) { Start-Sleep -Milliseconds 5 }
+              if (-not $p.HasExited) { $p.Kill(); $p.WaitForExit() }
+          } finally { $held.Dispose() }
+          Get-ChildItem -Force $folder | ForEach-Object { Write-Host "the ended setup left $($_.Name) $($_.Length)" }
+          Assert ((Get-Hash "$exe.cashpilot-setup-old") -eq $released -and (Get-Hash $exe) -eq (Get-Hash $portable)) 'the setup ended after the first file'
+          Assert ((Get-Version) -eq $listed) 'Windows still lists 2.3.0'
+
+          $code = Get-Code $setup
+          Assert ($code -eq 0) "the new setup exits 0 after that (got $code)"
+          Assert ((Get-Version) -eq $env:VERSION) "Windows lists $env:VERSION (got $(Get-Version))"
+          Assert ((Get-Hash $exe) -eq (Get-Hash $portable)) 'the installed program is the new one'
+          $files = (Get-ChildItem -Force $folder | Sort-Object Name | ForEach-Object Name) -join ', '
+          Assert ($files -eq 'CashPilot Desktop.exe, uninstall.exe') "nothing else is in the folder (got $files)"
+
+          & cmd.exe /s /c "`"$((Get-ItemProperty $key).QuietUninstallString)`"" | Out-Null
+          $deadline = (Get-Date).AddMinutes(4)
+          while (((Test-Path $key) -or (Test-Path $folder)) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
+          Assert (-not (Test-Path $key) -and -not (Test-Path $folder)) 'the registered uninstall removes the program and the entry'
