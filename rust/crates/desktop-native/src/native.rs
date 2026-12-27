@@ -2028,12 +2028,12 @@ impl NativeProvider {
         if !named.is_empty() {
             let detail = format!("still running with its identity: {}", named.join(", "));
             self.emit(&entry.slug, "left_running", &detail);
-            return;
         }
         #[cfg(unix)]
         {
             let group = u32::try_from(entry.pid).unwrap_or_default();
-            if is_own_group_entry(entry)
+            if named.is_empty()
+                && is_own_group_entry(entry)
                 && matches!((self.probe_fn)(entry.pid), ProcessProbe::NotFound)
                 && cashpilot_desktop_runtime::process_probe::group_has_somebody(group)
             {
