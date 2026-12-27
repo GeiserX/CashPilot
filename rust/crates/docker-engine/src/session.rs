@@ -17,11 +17,74 @@ use cashpilot_desktop_app::ContainerError;
 use http::{Method, StatusCode};
 use serde::Deserialize;
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 const PING_TIMEOUT: Duration = Duration::from_secs(5);
 const INFO_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How long a question still waits for its answer when the app closes. A Docker that is there
+/// answers much sooner, so a step that is not over yet can go on to its end.
+const LAST_ANSWER: Duration = Duration::from_secs(1);
+
+/// The end of the app, for the questions to Docker. A question changes nothing, so none has to be
+/// waited for. The answer to a change is still waited for: Docker carries out what was sent.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Closing(Arc<End>);
+
+#[derive(Debug, Default)]
+struct End {
+    app: OnceLock<CancellationToken>,
+    /// A question had no answer after the end. The next ones are not asked.
+    hangs: AtomicBool,
+}
+
+impl Closing {
+    /// Only the first call counts.
+    pub fn set(&self, app: CancellationToken) {
+        let _ = self.0.app.set(app);
+    }
+
+    /// The answer to `question`. `None`: the app closes, and Docker does not answer.
+    pub async fn ask<T>(&self, question: impl Future<Output = T>) -> Option<T> {
+        let Some(app) = self.0.app.get() else {
+            return Some(question.await);
+        };
+        if self.0.hangs.load(SeqCst) {
+            return None;
+        }
+        let late = async {
+            app.cancelled().await;
+            tokio::time::sleep(LAST_ANSWER).await;
+        };
+        tokio::select! {
+            biased;
+            answer = question => Some(answer),
+            () = late => {
+                self.0.hangs.store(true, SeqCst);
+                None
+            }
+        }
+    }
+
+    /// The request `sent`. Only a GET is a question.
+    async fn ask_if<T>(
+        &self,
+        method: &Method,
+        sent: impl Future<Output = Result<T, TransportError>>,
+    ) -> Result<T, TransportError> {
+        match *method {
+            Method::GET => self.ask(sent).await.unwrap_or_else(|| Err(no_answer())),
+            _ => sent.await,
+        }
+    }
+}
+
+fn no_answer() -> TransportError {
+    TransportError::Timeout("the app is closing, and Docker does not answer".to_owned())
+}
 
 /// Device and inode identity of a Unix socket file (mirrors Go `engineid.SocketID`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -123,6 +186,7 @@ pub struct EngineSession {
     /// Whether `request` may go on over a new checked connection when the engine closed
     /// this one. A bound removal session never does ([`EngineSession::without_reconnect`]).
     reconnects: bool,
+    closing: Closing,
 }
 
 impl fmt::Debug for EngineSession {
@@ -138,10 +202,11 @@ impl EngineSession {
     /// Open a checked session while honoring the caller's cancellation token.
     /// This is used by unbound mutating operations before they have a session
     /// on which the lower-level API helpers can race each request.
-    pub async fn open_cancellable(
+    pub(crate) async fn open_cancellable(
         target: &EndpointTarget,
         api_version_override: &str,
         env: &ResolveEnv,
+        closing: &Closing,
         cancel: &CancellationToken,
     ) -> Result<Self, ContainerError> {
         if cancel.is_cancelled() {
@@ -150,7 +215,7 @@ impl EngineSession {
         tokio::select! {
             biased;
             () = cancel.cancelled() => Err(ContainerError::Cancelled),
-            result = Self::open(target, api_version_override, env) => {
+            result = Self::open_until(target, api_version_override, env, closing) => {
                 result.map_err(crate::api::map_session_err)
             }
         }
@@ -158,6 +223,27 @@ impl EngineSession {
 
     /// Open a checked single-connection session against `target`.
     pub async fn open(
+        target: &EndpointTarget,
+        api_version_override: &str,
+        env: &ResolveEnv,
+    ) -> Result<Self, SessionError> {
+        Self::open_until(target, api_version_override, env, &Closing::default()).await
+    }
+
+    /// [`Self::open`] in an app that can close.
+    pub(crate) async fn open_until(
+        target: &EndpointTarget,
+        api_version_override: &str,
+        env: &ResolveEnv,
+        closing: &Closing,
+    ) -> Result<Self, SessionError> {
+        let opened = closing.ask(Self::open_now(target, api_version_override, env));
+        let mut session = opened.await.unwrap_or_else(|| Err(no_answer().into()))?;
+        session.closing = closing.clone();
+        Ok(session)
+    }
+
+    async fn open_now(
         target: &EndpointTarget,
         api_version_override: &str,
         env: &ResolveEnv,
@@ -277,6 +363,7 @@ impl EngineSession {
             target: target.clone(),
             env: env.clone(),
             reconnects: true,
+            closing: Closing::default(),
         })
     }
 
@@ -286,6 +373,16 @@ impl EngineSession {
         api_version_override: &str,
         want: &EngineRef,
         env: &ResolveEnv,
+    ) -> Result<Self, SessionError> {
+        Self::open_pinned_until(target, api_version_override, want, env, &Closing::default()).await
+    }
+
+    async fn open_pinned_until(
+        target: &EndpointTarget,
+        api_version_override: &str,
+        want: &EngineRef,
+        env: &ResolveEnv,
+        closing: &Closing,
     ) -> Result<Self, SessionError> {
         if !want.is_verifiable() {
             return Err(SessionError::EngineChanged(format!(
@@ -300,7 +397,7 @@ impl EngineSession {
                 want.addr
             )));
         }
-        let session = Self::open(target, api_version_override, env).await?;
+        let session = Self::open_until(target, api_version_override, env, closing).await?;
         if !session.engine_ref.same_as(want) {
             let got = session.engine_ref.daemon_id.clone();
             session.close().await;
@@ -344,23 +441,20 @@ impl EngineSession {
         timeout: Duration,
     ) -> Result<HttpResponse, TransportError> {
         let path = versioned_path(&self.engine_ref.api_version, path_and_query);
-        match self
-            .conn
-            .request(
-                method.clone(),
-                &path,
-                body.clone(),
-                content_type,
-                &[],
-                timeout,
-            )
-            .await
-        {
+        let sent = self.conn.request(
+            method.clone(),
+            &path,
+            body.clone(),
+            content_type,
+            &[],
+            timeout,
+        );
+        match self.closing.ask_if(&method, sent).await {
             Err(TransportError::Closed(msg)) => {
                 self.reopen(msg).await?;
-                self.conn
-                    .request(method, &path, body, content_type, &[], timeout)
-                    .await
+                let kind = method.clone();
+                let sent = (self.conn).request(method, &path, body, content_type, &[], timeout);
+                self.closing.ask_if(&kind, sent).await
             }
             other => other,
         }
@@ -408,11 +502,12 @@ impl EngineSession {
     /// identity) is never reopened: `open_pinned` refuses it, since another engine at the
     /// same address could not be told apart from it.
     async fn redial(&self) -> Result<(), SessionError> {
-        let fresh = Self::open_pinned(
+        let fresh = Self::open_pinned_until(
             &self.target,
             &self.engine_ref.api_version,
             &self.engine_ref,
             &self.env,
+            &self.closing,
         )
         .await?;
         self.conn.replace_with(fresh.conn).await;
@@ -430,16 +525,13 @@ impl EngineSession {
         limit: usize,
     ) -> Result<HttpResponse, TransportError> {
         let path = versioned_path(&self.engine_ref.api_version, path_and_query);
-        match self
-            .conn
-            .request_bounded(method.clone(), &path, timeout, limit)
-            .await
-        {
+        let sent = (self.conn).request_bounded(method.clone(), &path, timeout, limit);
+        match self.closing.ask_if(&method, sent).await {
             Err(TransportError::Closed(msg)) => {
                 self.reopen(msg).await?;
-                self.conn
-                    .request_bounded(method, &path, timeout, limit)
-                    .await
+                let kind = method.clone();
+                let sent = self.conn.request_bounded(method, &path, timeout, limit);
+                self.closing.ask_if(&kind, sent).await
             }
             other => other,
         }
@@ -456,16 +548,22 @@ impl EngineSession {
         sink: &mut (dyn FnMut(&[u8]) + Send),
     ) -> Result<StatusCode, TransportError> {
         let path = versioned_path(&self.engine_ref.api_version, path_and_query);
-        let res = self
-            .conn
-            .request_each_chunk(method.clone(), &path, None, None, &[], timeout, sink)
-            .await;
-        let (status, _) = match res {
+        let sent = (self.conn).request_each_chunk(
+            method.clone(),
+            &path,
+            None,
+            None,
+            &[],
+            timeout,
+            &mut *sink,
+        );
+        let (status, _) = match self.closing.ask_if(&method, sent).await {
             Err(TransportError::Closed(msg)) => {
                 self.reopen(msg).await?;
-                self.conn
-                    .request_each_chunk(method, &path, None, None, &[], timeout, sink)
-                    .await?
+                let kind = method.clone();
+                let sent =
+                    (self.conn).request_each_chunk(method, &path, None, None, &[], timeout, sink);
+                self.closing.ask_if(&kind, sent).await?
             }
             other => other?,
         };
@@ -483,10 +581,13 @@ impl EngineSession {
         sink: &mut (dyn FnMut(&[u8]) -> bool + Send),
     ) -> Result<StatusCode, TransportError> {
         let path = versioned_path(&self.engine_ref.api_version, path_and_query);
-        match self.conn.stream(method.clone(), &path, timeout, sink).await {
+        let sent = (self.conn).stream(method.clone(), &path, timeout, &mut *sink);
+        match self.closing.ask_if(&method, sent).await {
             Err(TransportError::Closed(msg)) => {
                 self.reopen(msg).await?;
-                self.conn.stream(method, &path, timeout, sink).await
+                let kind = method.clone();
+                let sent = self.conn.stream(method, &path, timeout, sink);
+                self.closing.ask_if(&kind, sent).await
             }
             other => other,
         }

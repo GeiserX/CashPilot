@@ -85,6 +85,7 @@ pub struct DockerEngine {
     timing: SettleTiming,
     /// The ID of the container that the next [`ContainerRuntime::stats`] begins with.
     stats_first: Arc<std::sync::Mutex<Option<String>>>,
+    closing: session::Closing,
 }
 
 /// A [`DockerEngine`] that changes something on one engine only, made by [`DockerEngine::only_on`].
@@ -166,7 +167,14 @@ impl DockerEngine {
             warnings: Arc::new(Warnings::default()),
             timing: SettleTiming::default(),
             stats_first: Arc::default(),
+            closing: session::Closing::default(),
         }
+    }
+
+    /// When `app` ends, no question to Docker waits longer than a moment for its answer, in no
+    /// step and on no clone of this. A change that was sent is still waited for.
+    pub fn ends_with(&self, app: CancellationToken) {
+        self.closing.set(app);
     }
 
     /// The same Docker, but only while it is `engine`, the name that [`Self::engine_now`] gave.
@@ -333,9 +341,9 @@ impl DockerEngine {
     /// Open a checked single-connection [`EngineSession`].
     pub async fn open_engine_session(&self) -> Result<EngineSession, ContainerError> {
         let at = self.place()?;
-        let session = EngineSession::open(&at.target, &at.api_version, &self.env)
-            .await
-            .map_err(api::map_session_err)?;
+        let opened =
+            EngineSession::open_until(&at.target, &at.api_version, &self.env, &self.closing);
+        let session = opened.await.map_err(api::map_session_err)?;
         self.wanted(session).await
     }
 
@@ -1023,8 +1031,9 @@ impl ContainerRuntime for DockerEngine {
             check_cancel(&cancel)?;
             held.verify(&plan.slug)?;
             let at = self.place()?;
+            let (env, closing) = (&self.env, &self.closing);
             let session =
-                EngineSession::open_cancellable(&at.target, &at.api_version, &self.env, &cancel)
+                EngineSession::open_cancellable(&at.target, &at.api_version, env, closing, &cancel)
                     .await?;
             let session = self.wanted(session).await?;
             let notes = self.notes(&session, &cancel).await?;

@@ -185,6 +185,7 @@ impl Desktop {
             }
         });
         let (docker, fence, lock, fleet) = made.into_inner().expect("the engines were made");
+        docker.engine.ends_with(app.cancellation_token());
         let slugs = app.slug_locker().clone();
         let (earnings, earnings_catalog) =
             earnings::put_together(&app, catalog.shared_catalog(), &link, providers, &fleet);
