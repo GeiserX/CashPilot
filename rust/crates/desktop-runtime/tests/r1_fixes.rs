@@ -6442,6 +6442,110 @@ fn r15_daemon_wide_docker_removal_waits_for_a_sibling_helper() {
     );
 }
 
+/// The installed program is removed while the portable one, which uses the same data folder, has the
+/// helper: that helper stays as it is. What it would start again stays too while it runs, and so do
+/// the data it works on.
+#[test]
+fn the_helper_of_another_copy_stays() {
+    use cashpilot_desktop_runtime::helper::{RegistrationBinding, another_copy};
+    use cashpilot_desktop_runtime::turn::HelperLock;
+    struct PortableHelper {
+        running: bool,
+        removed: Mutex<bool>,
+    }
+    impl HelperManager for PortableHelper {
+        fn status(&self) -> Result<HelperStatus, String> {
+            Ok(HelperStatus {
+                installed: true,
+                running: self.running && !*self.removed.lock().unwrap(),
+                label: "test-helper".to_owned(),
+            })
+        }
+        fn stop(&self) -> Result<(), String> {
+            *self.removed.lock().unwrap() = true;
+            Ok(())
+        }
+        fn uninstall(&self) -> Result<(), String> {
+            *self.removed.lock().unwrap() = true;
+            Ok(())
+        }
+        fn install(&self, _: &str, _: &[String]) -> Result<(), String> {
+            Ok(())
+        }
+        fn registration_binding(&self, _: &Path) -> Result<Option<RegistrationBinding>, String> {
+            Ok(Some(RegistrationBinding::ThisFolder))
+        }
+        fn registered_to_another_copy(&self) -> Result<Option<String>, String> {
+            Ok(Some("portable.exe".to_owned()))
+        }
+    }
+    let run = |running: bool, opts: UninstallOptions| {
+        let tmp = TempDir::new().unwrap();
+        let app = tmp.path().join("CashPilot");
+        fs::create_dir_all(app.join("data")).unwrap();
+        fs::write(app.join("config.json"), b"{}").unwrap();
+        let _held = running.then(|| HelperLock::try_take(&app).unwrap().unwrap());
+        let helper = PortableHelper {
+            running,
+            removed: Mutex::new(false),
+        };
+        let hooks = R15Hooks::new(tmp.path().join("home"));
+        let report = run_uninstall(&app, &opts, &helper, &MemKeychain::default(), &hooks);
+        let containers = hooks.containers.lock().unwrap().len();
+        let removed = *helper.removed.lock().unwrap();
+        (
+            report,
+            removed,
+            containers,
+            app.join("config.json").exists(),
+        )
+    };
+    let earners = || UninstallOptions {
+        remove_earners: true,
+        remove_all_desktop_containers: true,
+        ..UninstallOptions::default()
+    };
+    let data = || UninstallOptions {
+        delete_data: true,
+        ..UninstallOptions::default()
+    };
+    // running, options, exit code, containers removed, the data are there
+    for (running, opts, code, containers, stays) in [
+        (true, UninstallOptions::default(), 0, 0, true),
+        (true, earners(), 1, 0, true),
+        (false, earners(), 0, 1, true),
+        (true, data(), 4, 0, true),
+        (false, data(), 0, 0, false),
+    ] {
+        let (report, removed, gone, there) = run(running, opts);
+        assert!(
+            !removed,
+            "the helper of another copy was touched: {report:?}"
+        );
+        assert_eq!(report.exit_code, code, "{report:?}");
+        assert_eq!((gone, there), (containers, stays), "{report:?}");
+    }
+    let asked = UninstallOptions {
+        remove_account_helper: true,
+        ..UninstallOptions::default()
+    };
+    assert!(
+        run(true, asked).1,
+        "asked to remove the helper of the account"
+    );
+
+    let tmp = TempDir::new().unwrap();
+    let (this, other) = (tmp.path().join("this.exe"), tmp.path().join("other.exe"));
+    fs::write(&this, b"x").unwrap();
+    let name = |path: &Path| path.to_str().unwrap().to_owned();
+    assert_eq!(another_copy(None, &this), None);
+    assert_eq!(another_copy(Some(name(&this)), &this), None);
+    // A program that is gone can start nothing, so its registration goes.
+    assert_eq!(another_copy(Some(name(&other)), &this), None);
+    fs::write(&other, b"x").unwrap();
+    assert_eq!(another_copy(Some(name(&other)), &this), Some(name(&other)));
+}
+
 /// helper.rs:900: the checked LaunchAgent renderer parses the whole plist, nested
 /// values included, so malformed XML inside `EnvironmentVariables` (or anywhere else)
 /// is refused before takeover stops anything or rewrites the file, while a valid

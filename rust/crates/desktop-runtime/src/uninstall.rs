@@ -1123,6 +1123,8 @@ pub(crate) fn path_is_same_or_ancestor(ancestor: &Path, descendant: &Path) -> bo
 enum HelperScope {
     Proceed,
     AnotherFolder(String),
+    /// It serves this folder, but it starts this other program, which is there.
+    AnotherCopy(String),
     Refuse(String),
 }
 
@@ -1169,9 +1171,12 @@ fn scope_of(helper: &dyn HelperManager, app_dir: &Path, account_wide: bool) -> H
         return HelperScope::Proceed;
     }
     match helper.registration_binding(app_dir) {
-        Ok(None)
-        | Ok(Some(RegistrationBinding::NotRegistered))
-        | Ok(Some(RegistrationBinding::ThisFolder)) => HelperScope::Proceed,
+        Ok(None) | Ok(Some(RegistrationBinding::NotRegistered)) => HelperScope::Proceed,
+        Ok(Some(RegistrationBinding::ThisFolder)) => match helper.registered_to_another_copy() {
+            Ok(None) => HelperScope::Proceed,
+            Ok(Some(program)) => HelperScope::AnotherCopy(program),
+            Err(e) => HelperScope::Refuse(format!("cannot read what the helper starts: {e}")),
+        },
         Ok(Some(RegistrationBinding::AnotherFolder(dir))) => HelperScope::AnotherFolder(dir),
         Ok(Some(RegistrationBinding::Unknown(reason))) => HelperScope::Refuse(reason),
         Err(e) => HelperScope::Refuse(format!("cannot read the helper registration: {e}")),
@@ -1376,6 +1381,25 @@ pub fn run_uninstall(
                             "cannot tell whether the background helper of {dir} is running ({e})"
                         ));
                     }
+                }
+            }
+        }
+        HelperScope::AnotherCopy(program) => {
+            report.lines.push(format!(
+                "Kept the background helper: it starts another copy of CashPilotClub ({program}). Pass --remove-account-helper to remove it anyway."
+            ));
+            // It serves this folder, so while it runs it could start every earner again.
+            if opts.remove_earners || opts.remove_all_desktop_containers {
+                let still = match helper.status_with_timeout(crate::helper::DEFAULT_STOP_TIMEOUT) {
+                    Ok(st) if !st.running => None,
+                    Ok(_) => Some("it is running".to_owned()),
+                    Err(e) => Some(format!("cannot tell whether it is running ({e})")),
+                };
+                if let Some(why) = still {
+                    helper_shutdown_unconfirmed = true;
+                    report.failures.push(format!(
+                        "kept the background helper of {program}: {why}. Quit it, or pass --remove-account-helper to stop and remove it, then run the cleanup again"
+                    ));
                 }
             }
         }

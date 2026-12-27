@@ -95,8 +95,9 @@ The Rust executable accepts the same cleanup call, with these differences
 from the reference.
 
 - The helper task is one per Windows user. Cleanup removes it only when it
-  is proven to serve the cleaned data folder. `--remove-account-helper`
-  removes it whichever folder it serves.
+  is proven to serve the cleaned data folder and starts no other copy that
+  exists, such as the portable one. `--remove-account-helper` removes it
+  whichever folder it serves and whatever it starts.
 - A task can start the executable that the uninstaller deletes and still
   serve a sibling data folder. Plain cleanup keeps that task. An installer
   that adopts this contract must keep or rebind the task, or remove it on

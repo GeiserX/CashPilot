@@ -81,6 +81,21 @@ pub trait HelperManager {
     fn registration_binding(&self, _app_dir: &Path) -> Result<Option<RegistrationBinding>, String> {
         Ok(None)
     }
+
+    /// The program that the registration starts, when it is another copy than this one and it is
+    /// there ([`another_copy`]). Only Windows looks: there the uninstaller of the installed
+    /// program runs the cleanup, and the portable one uses the same data folder.
+    fn registered_to_another_copy(&self) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+}
+
+/// `registered`, when it is a program that is there and not `this` one.
+pub fn another_copy(registered: Option<String>, this: &Path) -> Option<String> {
+    let program = registered?;
+    let real = std::fs::canonicalize(program.trim_matches('"')).ok()?;
+    let same = std::fs::canonicalize(this).is_ok_and(|this| this == real);
+    (real.is_file() && !same).then_some(program)
 }
 
 /// What a service manager says about the helper that it runs.
@@ -2275,6 +2290,13 @@ impl HelperManager for OsHelperManager {
             }
             Ok(st)
         }
+    }
+
+    #[cfg(target_os = "windows")]
+    fn registered_to_another_copy(&self) -> Result<Option<String>, String> {
+        let this = std::env::current_exe().map_err(|e| format!("this program: {e}"))?;
+        let program = query_windows_task_program(WINDOWS_TASK_NAME, DEFAULT_STOP_TIMEOUT)?;
+        Ok(another_copy(program, &this))
     }
 
     fn running_helper(&self, timeout: Duration) -> Result<Option<RunningHelper>, String> {
