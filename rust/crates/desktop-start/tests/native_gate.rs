@@ -31,6 +31,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::process::{Child, ChildStdin, Command, Stdio};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::Receiver;
     use std::time::{Duration, Instant};
 
@@ -47,6 +48,7 @@ mod tests {
     const ADDRESS: &str = "00112233445566778899aabbccddeeff00112233";
     /// The process ends hard while it takes over, before it stopped anything.
     const CUT_OFF: &str = "CASHPILOT_TEST_CUT_OFF";
+    const UNREADABLE: &str = "CASHPILOT_TEST_UNREADABLE_LIST";
     const DATA: &str = "CASHPILOT_TEST_DATA";
     const YML: &str = r#"
 name: MystNodes
@@ -59,7 +61,8 @@ docker:
   image: example/myst:1
 "#;
 
-    /// This file under the name of the program: it stays, but never longer than two minutes.
+    /// This file under the name of the program: it stays longer than any
+    /// test waits, but not for ever.
     pub fn the_program() {
         let home = PathBuf::from(std::env::var_os("HOME").unwrap());
         let keys = fs::read_dir(home.join(KEYS)).unwrap().count();
@@ -70,7 +73,7 @@ docker:
         // In one piece, for who reads meanwhile.
         let line = format!("{} {keys}\n", std::process::id());
         starts.unwrap().write_all(line.as_bytes()).unwrap();
-        std::thread::sleep(Duration::from_secs(120));
+        std::thread::sleep(2 * LONG);
     }
 
     /// The window or the helper on the folder of a [`Computer2x`].
@@ -179,7 +182,21 @@ docker:
             takes_over(dir);
             let app = with_parts(our_parts(&docker));
             let on = tokio::runtime::Handle::current();
-            app.desktop.start(options(dir, false), &on, &turn).unwrap();
+            // The takeover succeeded. Only the first read by this window fails.
+            let fails = std::env::var_os(UNREADABLE).is_some();
+            let failed = Arc::new(AtomicBool::new(false));
+            let once = Arc::clone(&failed);
+            set_hook(Some(Box::new(move |point| {
+                let now = fails && point == "read state.json" && !once.swap(true, Ordering::SeqCst);
+                match now {
+                    true => Err(Error::other("the disk")),
+                    false => Ok(()),
+                }
+            })));
+            let started = app.desktop.start(options(dir, false), &on, &turn);
+            set_hook(None);
+            assert_eq!(failed.load(Ordering::SeqCst), fails);
+            started.unwrap();
             let order = tokio::task::spawn_blocking(|| std::io::stdin().lines().next());
             order.await.unwrap();
             app.close().await;
@@ -476,6 +493,26 @@ docker:
         window.close().await;
         assert_eq!(computer.the_only_one(), ours);
         assert_eq!(computer.starts().len(), 2);
+
+        // Cut off again, and this time nothing runs. The wish of before counts: it was stopped.
+        signal(ours, "-KILL");
+        until("its end", || computer.running().is_empty()).await;
+        computer.change_the_list(|entry| {
+            entry["desired"] = json!("stopped");
+            entry["starting"] = json!(true);
+            entry["wantedWhenStarted"] = json!(true);
+        });
+        let window = computer.open("the_window");
+        until("the end of the start", || {
+            computer.list()["starting"].is_null()
+        })
+        .await;
+        window.rounds().await;
+        window.rounds().await;
+        window.close().await;
+        assert_eq!(computer.list()["desired"], json!("stopped"));
+        assert_eq!(computer.running(), [0; 0]);
+        assert_eq!(computer.starts().len(), 2);
     }
 
     /// The user goes back to the earlier version and runs the service there. When this version is
@@ -618,15 +655,62 @@ docker:
         assert_eq!(computer.running(), [0; 0]);
     }
 
+    /// A failed read after takeover must not make the same old entry look like a new one.
+    async fn the_list_is_readable_again() {
+        let computer = Computer2x::new().await;
+        let old = computer.starts()[0];
+        let window = computer.open_with("the_window", &[(UNREADABLE, "1")]);
+        window.rounds().await;
+        computer.starts_again(2).await;
+        window.rounds().await;
+        assert_ne!(computer.the_only_one(), old);
+        assert_eq!(computer.starts().len(), 2);
+        window.close().await;
+    }
+
+    /// An unreadable setting blocks a direct start. It does not mean that the user asked to stop.
+    async fn the_setting_is_readable_again() {
+        let computer = Computer2x::new().await;
+        let window = computer.open("the_window");
+        computer.starts_again(2).await;
+        window.rounds().await;
+        let current = computer.the_only_one();
+        let settings = computer.app.join("config.json");
+        let saved = settings.with_extension("saved");
+        fs::rename(&settings, &saved).unwrap();
+        assert!(signal(current, "-KILL"));
+        until("a policy error", || {
+            !recorded(&computer.app, "mysterium", "restart_error").is_empty()
+        })
+        .await;
+        assert_eq!(computer.starts().len(), 2);
+        assert!(computer.running().is_empty());
+        fs::rename(&saved, &settings).unwrap();
+        window.rounds().await;
+        assert_eq!(computer.list()["desired"], "running");
+        computer.starts_again(3).await;
+        window.rounds().await;
+        let again = computer.the_only_one();
+        assert_ne!(again, current);
+        window.close().await;
+        let window = computer.open("the_window");
+        window.rounds().await;
+        assert_eq!(computer.the_only_one(), again);
+        assert_eq!(computer.starts().len(), 3);
+        window.close().await;
+    }
+
     pub fn all() {
         let on = tokio::runtime::Runtime::new().unwrap();
+        on.block_on(the_list_is_readable_again());
+        on.block_on(the_setting_is_readable_again());
         on.block_on(an_upgrade_keeps_the_service());
         on.block_on(an_upgrade_that_failed_goes_on_at_the_next_start());
         on.block_on(it_was_used_in_the_earlier_version_meanwhile());
         on.block_on(a_second_takeover_that_was_cut_off());
         on.block_on(the_earlier_version_runs_beside_this_one());
         on.block_on(an_identity_in_another_home_is_left_alone());
-        println!("native_gate: 6 passed; 0 failed");
+        println!("native_gate: 8 passed; 0 failed");
     }
 }
 

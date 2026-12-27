@@ -16,13 +16,14 @@ use crate::firewall::{self, AdminStep, FirewallError, NativeFirewall};
 use crate::i18n::ts;
 use cashpilot_desktop_app::{DirectStart, RouteError};
 use cashpilot_desktop_runtime::crypto::{NativeRegistry, NativeRegistryEntry};
+use cashpilot_desktop_runtime::fault::reached;
+use cashpilot_desktop_runtime::handover::native_node;
 use cashpilot_desktop_runtime::handover::texts::folder_not_checked;
 use cashpilot_desktop_runtime::native_registry::{self, LIST_WAIT, RegistryError};
 use cashpilot_desktop_runtime::process_probe::{
-    LiveProcessProbe, NativeJob, PidLiveness, configure_detached_process_group,
-    find_live_process_by_exe_since, is_running_as_root, linux_same_boot_ticks, look_at_pid,
-    parent_exe_path, signal_process_group, signal_verified_pid, signal_verified_pid_with_boot,
-    signal_verified_process_group, stdin_is_pipe,
+    LiveProcessProbe, NativeJob, PidLiveness, configure_detached_process_group, is_running_as_root,
+    linux_same_boot_ticks, look_at_pid, parent_exe_path, signal_process_group, signal_verified_pid,
+    signal_verified_pid_with_boot, signal_verified_process_group, stdin_is_pipe,
 };
 use cashpilot_desktop_runtime::service_lock::{
     LockError, POLL_INTERVAL, ServiceLock, ServiceLocks, USER_WAIT,
@@ -32,7 +33,7 @@ use regex::Regex;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, Weak};
@@ -70,6 +71,8 @@ const KILL_POLL: Duration = Duration::from_millis(2);
 const KILL_WAIT: Duration = Duration::from_secs(5);
 /// Why nothing starts beside a killed process that no entry names.
 const STILL_ENDS: &str = "an earlier start has not ended yet";
+/// Why nobody can say yet whether a program runs.
+const STILL_STARTS: &str = "an earlier start has not come to its end yet";
 /// Go deploy_target.go:16.
 pub const NO_CONTAINER: &str = "none";
 /// Names the checksum of the artifact whose files are installed (Go native.go:1096).
@@ -88,6 +91,14 @@ const START_TICKS_FIELD: &str = "startTicks";
 const STARTING_FIELD: &str = "starting";
 /// Registry marker indicating the service was launched in its own dedicated process group.
 const OWN_GROUP_FIELD: &str = "ownGroup";
+/// The start of a `starting` entry was ordered, so the service is wanted once it is confirmed.
+/// Until then `desired` is the wish of before: when nobody confirms it, nothing starts later.
+const WANTED_FIELD: &str = "wantedWhenStarted";
+/// On Windows: the gate of a `starting` entry, by its number and its start time. While it is there,
+/// the program of the entry may not have run yet.
+const GATE_FIELD: &str = "gate";
+/// How long a program must still run after its gate, before that says that the gate let it run.
+const GATE_ENDS_BOTH: Duration = Duration::from_millis(250);
 /// CLI flag used by the pre-record launch gate (`NATIVE-RECORD-RULE.md`).
 pub const NATIVE_GATE_FLAG: &str = "--native-gate";
 /// How often the supervisor checks whether the direct log file needs copy-truncate rotation.
@@ -98,6 +109,14 @@ const DEFAULT_ADOPT_POLL_INTERVAL: Duration = Duration::from_millis(200);
 const MAX_GATE_MSG_BYTES: usize = 1 << 20;
 /// Gate wire protocol version.
 const GATE_PROTOCOL_VERSION: u32 = 1;
+/// How long this app waits for the gate, and the gate for the app.
+const GATE_ANSWER: Duration = Duration::from_secs(10);
+/// How long a start waits for the identity of its node to become free.
+const ALONE_WAIT: Duration = Duration::from_secs(1);
+const GATE_WAIT: Duration = Duration::from_secs(30);
+/// On Windows: what the gate says before the process that it made, and the yes of the app.
+const GATE_MADE: &str = "OK:";
+const GATE_GO: &[u8] = b"go\n";
 
 /// Go `catalog.NativeBinary` (catalog.go:565-574).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -544,7 +563,8 @@ struct ManagedInner {
 }
 
 impl ManagedInner {
-    /// See [`Managed::kill_child`].
+    /// See [`Managed::kill_child`]. What the system does not tell is not an end: the child, its job
+    /// and the lock then stay for the next try.
     fn kill_child(&mut self, signal: &SignalFn) -> bool {
         if let Some(job) = &self.job {
             let _ = job.terminate();
@@ -554,8 +574,8 @@ impl ManagedInner {
             if let Some(pid) = child.id() {
                 let _ = signal(pid, true);
             }
-            !matches!(child.try_wait(), Ok(None))
-        });
+            has_ended(&child.try_wait())
+        }) && self.job.as_ref().is_none_or(NativeJob::is_empty);
         if ended {
             // Its pid goes with it: it can soon be another process.
             self.pid = None;
@@ -565,6 +585,11 @@ impl ManagedInner {
         }
         ended
     }
+}
+
+/// An answer that failed is no end.
+fn has_ended(answer: &io::Result<Option<std::process::ExitStatus>>) -> bool {
+    matches!(answer, Ok(Some(_)))
 }
 
 /// Go `managedProcess` (native.go:225-245).
@@ -583,6 +608,8 @@ struct Managed {
     supervised: Mutex<Weak<DropGuard>>,
     /// Whether the event for a lock that does not work was sent. It says so once.
     lock_failure_sent: AtomicBool,
+    /// The same for a log that cannot be cut.
+    log_failure_sent: AtomicBool,
 }
 
 /// The child while its supervisor waits for it. When that ends early, by a panic or with its
@@ -658,6 +685,29 @@ impl Drop for Unrecorded<'_> {
     }
 }
 
+/// How a program is started.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Gate {
+    /// By this app, with the flag [`NATIVE_GATE_FLAG`], so that the list has a program before it
+    /// runs. The product knows no other way.
+    Through(PathBuf),
+    /// This app does not find its own program, so it starts none. This is the reason.
+    Missing(String),
+    /// At once, for a test whose program does not know the flag.
+    Without,
+}
+
+impl Gate {
+    /// The one of the product.
+    pub fn of_this_app() -> Self {
+        Self::of(std::env::current_exe())
+    }
+
+    fn of(found: io::Result<PathBuf>) -> Self {
+        found.map_or_else(|e| Self::Missing(e.to_string()), Self::Through)
+    }
+}
+
 /// Go `NativeProcessProvider` (native.go:86-160).
 ///
 /// Every change needs the lock of its service, which this provider hands out:
@@ -695,8 +745,7 @@ pub struct NativeProvider {
     pub log_check_interval: Duration,
     /// How often an adopted supervisor polls the external PID for exit.
     pub adopt_poll_interval: Duration,
-    /// Optional executable path for `--native-gate` pre-record launches.
-    gate_exe: Option<PathBuf>,
+    gate: Gate,
     stat_fn: StatFn,
     identity_fn: IdentityFn,
     /// Only for our own child, and only from the task that owns it: see `run_child`.
@@ -803,7 +852,7 @@ impl NativeProvider {
             max_extract: MAX_EXTRACTED_BYTES,
             log_check_interval: DEFAULT_LOG_CHECK_INTERVAL,
             adopt_poll_interval: DEFAULT_ADOPT_POLL_INTERVAL,
-            gate_exe: None,
+            gate: Gate::Without,
             stat_fn: Arc::new(os_stats),
             identity_fn: Arc::new(os_identity),
             signal_fn: Arc::new(os_signal),
@@ -836,12 +885,49 @@ impl NativeProvider {
     }
 
     fn check_direct(&self, slug: &str, leaving: Option<i64>) -> Result<(), NativeError> {
+        if let Gate::Missing(why) = &self.gate {
+            return Err(NativeError::Text(format!(
+                "CashPilot does not find its own program, so it cannot start this service: {why}"
+            )));
+        }
         if let Some(ask) = &self.may_start {
             ask().map_err(NativeError::NotNow)?;
         }
         self.direct
             .direct_start_allowed(slug, leaving)
             .map_err(NativeError::NotDirect)
+    }
+
+    /// Whether no other node on this computer has the identity that this one would use. Whoever
+    /// starts it keeps the answer until it runs. `own` is the process that ends for this start.
+    fn alone(
+        &self,
+        slug: &str,
+        bin_path: &str,
+        args: &[String],
+        env: &[String],
+        own: Option<u32>,
+    ) -> Result<Option<native_node::Alone>, NativeError> {
+        native_node::alone(slug, Path::new(bin_path), args, env, own).map_err(NativeError::NotNow)
+    }
+
+    /// [`Self::alone`], asked again for a moment. A program that just ended with its node can still
+    /// have the lock, and so can one that this app starts right now, until it is that program.
+    async fn alone_soon(
+        &self,
+        slug: &str,
+        bin_path: &str,
+        args: &[String],
+        env: &[String],
+        own: Option<u32>,
+    ) -> Result<Option<native_node::Alone>, NativeError> {
+        let deadline = Instant::now() + ALONE_WAIT;
+        loop {
+            match self.alone(slug, bin_path, args, env, own) {
+                Err(_) if Instant::now() < deadline => tokio::time::sleep(POLL_INTERVAL).await,
+                answer => return answer,
+            }
+        }
     }
 
     pub fn set_platform(&mut self, goos: &str, goarch: &str) {
@@ -876,10 +962,8 @@ impl NativeProvider {
         self.verified_signal_fn = Arc::new(f);
         self.default_verified_signal = false;
     }
-    /// Configure the executable used to launch native services through `--native-gate`
-    /// so the registry entry is written before the service program runs.
-    pub fn set_gate_exe(&mut self, exe: PathBuf) {
-        self.gate_exe = Some(exe);
+    pub fn set_gate(&mut self, gate: Gate) {
+        self.gate = gate;
     }
     pub fn base_dir(&self) -> &Path {
         &self.base_dir
@@ -1055,7 +1139,7 @@ impl NativeProvider {
             }
         }
         let slug_dir = self.base_dir.join(&spec.slug);
-        let (bin_path, update) = self
+        let (bin_path, mut update) = self
             .ensure_binary(held, &bin, progress, &spec.cancel)
             .await?;
         let env = build_native_env(svc, &spec.env, &self.hostname);
@@ -1066,7 +1150,6 @@ impl NativeProvider {
         // Check the approval before stopping a running instance (native.go:358-372).
         let reg = self.read_registry()?;
         let prev = reg.entries.get(&spec.slug);
-        let first = prev.is_none();
         let old = firewall::obsolete_firewall_program(
             prev.map(|e| (e.firewall_block.as_slice(), e.bin_path.as_str())),
             &bin_path,
@@ -1105,12 +1188,16 @@ impl NativeProvider {
         };
         // The download can take minutes: a deploy that may not start any more stops nothing.
         self.check_direct(&spec.slug, spec.leaving)?;
+        let vars = env_slice(&env);
+        let own = was_running.then(|| self.pid_of(&spec.slug, prev)).flatten();
+        self.alone_soon(&spec.slug, &bin_path, &args, &vars, own)
+            .await?;
         if spec.cancel.is_cancelled() {
             return Err(NativeError::StopRequested);
         }
         let grace = self.grace_for(stop_timeout_seconds(svc));
         self.stop_internal(held, &svc.name, false, grace).await?;
-        if let Some(update) = update
+        if let Some(update) = &mut update
             && let Err(failed) = update.publish(held)
         {
             let mut text = failed.error.to_string();
@@ -1121,20 +1208,12 @@ impl NativeProvider {
             // The previous files are back, so the process stopped for them runs again.
             if failed.restored
                 && was_running
+                && !spec.cancel.is_cancelled()
                 && let Err(e) = self.start(held, &spec.slug).await
             {
                 text.push_str(&format!("; the previous version did not start again: {e}"));
             }
             return Err(NativeError::Text(text));
-        }
-        if !old.is_empty() {
-            self.firewall
-                .remove(
-                    &spec.slug,
-                    &old,
-                    may_elevate && !step.remove_rule_name.is_empty(),
-                )
-                .map_err(|e| NativeError::Firewall(firewall::name_admin_approval(e, &svc.name)))?;
         }
         if let Some(p) = progress {
             p(ts("go.runtime.native.starting", &[]));
@@ -1145,32 +1224,54 @@ impl NativeProvider {
             archive: bin.archive.clone(),
             firewall_block: bin.firewall_block.clone(),
         };
-        let mp = self
-            .launch_process(
+        let launched = async {
+            if !old.is_empty() {
+                let may_remove = may_elevate && !step.remove_rule_name.is_empty();
+                self.firewall.remove(&spec.slug, &old, may_remove)?;
+            }
+            self.launch_process(
                 held,
                 &bin_path,
                 args,
-                env_slice(&env),
+                vars,
                 svc.resources.clone(),
                 may_elevate && !step.rule_name.is_empty(),
                 desc,
                 spec.leaving,
                 &spec.cancel,
             )
-            .await;
-        // Nothing was there before, so nothing may be left that shall run.
-        if first && matches!(mp, Err(NativeError::StopRequested)) {
-            let ended = |entry: &mut Option<NativeRegistryEntry>| {
-                entry.take_if(|entry| entry.pid == 0);
-            };
-            self.update_entry(held, ended).await?;
-        }
-        let mp = mp.map_err(|e| match e {
-            NativeError::Firewall(f) => {
-                NativeError::Firewall(firewall::name_admin_approval(f, &svc.name))
+            .await
+        };
+        let mp = match launched.await {
+            Ok(mp) => {
+                if let Some(update) = &mut update {
+                    update.keep();
+                }
+                mp
             }
-            other => other,
-        })?;
+            Err(e) => {
+                if update.as_mut().is_some_and(|update| !update.settle()) {
+                    let kept = slug_dir.join(STAGING_DIR).join("old");
+                    let detail = format!("previous files are kept in {kept:?}");
+                    self.emit(&spec.slug, "start_error", &detail);
+                }
+                // The service that was stopped for this deploy goes on as it was. After a stop by
+                // the user or the end of the app this deploy starts nothing any more.
+                if was_running
+                    && !spec.cancel.is_cancelled()
+                    && let Err(e) = self.start(held, &spec.slug).await
+                {
+                    let detail = format!("the previous version did not start again: {e}");
+                    self.emit(&spec.slug, "start_error", &detail);
+                }
+                return Err(match e {
+                    NativeError::Firewall(f) => {
+                        NativeError::Firewall(firewall::name_admin_approval(f, &svc.name))
+                    }
+                    other => other,
+                });
+            }
+        };
         Ok(NativeInfo {
             slug: spec.slug.clone(),
             container_id: mp.pid().unwrap_or(0).to_string(),
@@ -1225,6 +1326,9 @@ impl NativeProvider {
             match self.look(e, LOOK_AGAIN, is_certain).await {
                 EntryOwnership::Ours => {
                     if is_starting_entry(e) {
+                        if !self.gate_let_it_run(e).await {
+                            return Err(not_confirmed(slug, STILL_STARTS));
+                        }
                         self.complete_starting_entry(held, e).await?;
                     }
                     return self.keep_running(held, e).await;
@@ -1255,6 +1359,12 @@ impl NativeProvider {
         .map(|_| ())
     }
 
+    /// The process of `slug`: the child of this app, or the one in the list.
+    fn pid_of(&self, slug: &str, e: Option<&NativeRegistryEntry>) -> Option<u32> {
+        let child = self.procs.lock().unwrap().get(slug).and_then(|mp| mp.pid());
+        child.or_else(|| u32::try_from(e?.pid).ok())
+    }
+
     /// The process of an entry runs and shall go on. A stop that could not be confirmed may
     /// have left the wish "stopped".
     async fn keep_running(
@@ -1275,15 +1385,15 @@ impl NativeProvider {
 
     /// The installed files must be the ones this entry was recorded for: a deploy can
     /// stop between its publish and its new entry, and the old arguments and firewall
-    /// policy do not fit the new files. Every deploy with a checksum, Go's too, leaves
-    /// the mark; an entry without one cannot be compared and passes. Go does not check.
+    /// policy do not fit the new files. Every deploy, Go's too, has a checksum and leaves the
+    /// mark. An entry without a checksum cannot be compared, so nothing starts by it. Go does not
+    /// check.
     fn check_installed(&self, slug: &str, e: &NativeRegistryEntry) -> Result<(), NativeError> {
         let recorded = e.sha256.trim();
-        if recorded.is_empty() {
-            return Ok(());
-        }
         let mark = self.base_dir.join(slug).join(VERIFIED_MARK);
-        if std::fs::read_to_string(mark).is_ok_and(|m| m.trim().eq_ignore_ascii_case(recorded)) {
+        if is_hex_sha256(recorded)
+            && std::fs::read_to_string(mark).is_ok_and(|m| m.trim().eq_ignore_ascii_case(recorded))
+        {
             return Ok(());
         }
         Err(NativeError::Text(format!(
@@ -1340,6 +1450,9 @@ impl NativeProvider {
             }
         }
         let Some(why) = unconfirmed else {
+            if let Ok(list) = self.read_registry() {
+                self.note_what_stays(list.entries.get(slug)).await;
+            }
             return self.update_entry(held, mark_stopped).await.map_err(|e| {
                 NativeError::Text(ts(
                     "go.runtime.native.stopNotSaved",
@@ -1352,6 +1465,7 @@ impl NativeProvider {
             .update_entry(held, |e| {
                 if let Some(e) = e {
                     e.desired = "stopped".into();
+                    e.extra.remove(WANTED_FIELD);
                 }
             })
             .await;
@@ -1370,43 +1484,57 @@ impl NativeProvider {
         stop_timeout_seconds: i64,
     ) -> Result<(), NativeError> {
         self.check_held(held, slug)?;
+        self.check_direct(slug, None)?;
         if let Ok(reg) = self.read_registry()
             && let Some(e) = reg.entries.get(slug)
         {
             self.check_installed(slug, e)?;
-            if !self.is_own_child(slug, e)
-                && let EntryOwnership::Unknown(why) = self.look(e, LOOK_AGAIN, is_certain).await
-            {
-                return Err(not_confirmed(slug, &why));
-            }
+            let runs = match self.is_own_child(slug, e) {
+                true => true,
+                false => match self.look(e, LOOK_AGAIN, is_certain).await {
+                    EntryOwnership::Unknown(why) => return Err(not_confirmed(slug, &why)),
+                    found => found == EntryOwnership::Ours,
+                },
+            };
+            let own = runs.then(|| self.pid_of(slug, Some(e))).flatten();
+            self.alone_soon(slug, &e.bin_path, &e.args, &e.env, own)
+                .await?;
         }
-        self.check_direct(slug, None)?;
         self.stop(held, slug, stop_timeout_seconds).await?;
         self.start(held, slug).await
     }
 
-    /// Go `Remove` (native.go:489-512).
+    /// Go `Remove` (native.go:489-512). Go deletes the files first. Here the rule of the firewall
+    /// goes before them, so that a user who refuses that change keeps everything: the program, its
+    /// entry, and a service that runs.
     pub async fn remove(
-        &self,
-        held: &ServiceLock,
+        self: &Arc<Self>,
+        held: &Arc<ServiceLock>,
         slug: &str,
         stop_timeout_seconds: i64,
     ) -> Result<(), NativeError> {
         self.check_held(held, slug)?;
         let reg = self.read_registry()?;
         let e = reg.entries.get(slug).cloned();
+        let ran = match &e {
+            Some(e) if e.desired != "stopped" => self.ownership(e) != EntryOwnership::NotOurs,
+            _ => false,
+        };
         self.stop_internal(held, slug, true, self.grace_for(stop_timeout_seconds))
             .await?;
+        if let Some(e) = &e
+            && !e.firewall_block.is_empty()
+            && let Err(refused) = self.firewall.remove(slug, &e.bin_path, true)
+        {
+            if ran && let Err(e) = self.start(held, slug).await {
+                self.emit(slug, "start_error", &e.to_string());
+            }
+            return Err(refused.into());
+        }
         match std::fs::remove_dir_all(self.base_dir.join(slug)) {
             Ok(()) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(io_text(&e)),
-        }
-        // A rule that could not be deleted keeps the entry, so the next Remove tries again.
-        if let Some(e) = &e
-            && !e.firewall_block.is_empty()
-        {
-            self.firewall.remove(slug, &e.bin_path, true)?;
         }
         self.update_entry(held, |e| *e = None).await.map_err(|e| {
             NativeError::Text(ts(
@@ -1495,10 +1623,11 @@ impl NativeProvider {
             done: CancellationToken::new(),
             supervised: Mutex::default(),
             lock_failure_sent: AtomicBool::new(false),
+            log_failure_sent: AtomicBool::new(false),
         });
-        if self.gate_exe.is_some() {
+        if let Gate::Through(gate) = &self.gate {
             if let Err(e) = self
-                .start_and_record_via_gate(held, &mp, &desc, leaving, cancel)
+                .start_and_record_via_gate(gate, held, &mp, &desc, leaving, cancel)
                 .await
             {
                 if mp.pid().is_some() {
@@ -1595,6 +1724,7 @@ impl NativeProvider {
         leaving: Option<i64>,
     ) -> Result<(), NativeError> {
         self.check_direct(held.slug(), leaving)?;
+        let _alone = self.alone(held.slug(), &mp.bin_path, &mp.args, &mp.env, None)?;
         let mut g = mp.inner.lock().unwrap();
         if g.stopping {
             return Err(NativeError::StopRequested);
@@ -1604,7 +1734,7 @@ impl NativeProvider {
         if let Some(parent) = mp.log.path.parent() {
             create_dir_all_mode(parent).map_err(|e| io_text(&e))?;
         }
-        let _ = rotate_log_if_needed(&mp.log.path, self.log_cap);
+        self.note_cut(mp, rotate_log_if_needed(&mp.log.path, self.log_cap));
         let out_file = open_append(&mp.log.path).map_err(|e| io_text(&e))?;
         let err_file = out_file.try_clone().map_err(|e| io_text(&e))?;
 
@@ -1620,7 +1750,12 @@ impl NativeProvider {
             NativeError::Text(format!("fork/exec {}: {}", mp.bin_path, errno_text(&e)))
         })?;
         let pid = child.id();
-        let job = pid.and_then(|p| NativeJob::assign_pid(p).ok());
+        #[cfg(windows)]
+        let job = child
+            .raw_handle()
+            .and_then(|child| NativeJob::of_handle(child).ok());
+        #[cfg(not(windows))]
+        let job = None;
         if let Some(pid) = pid {
             apply_native_resource_limits(pid, &mp.res);
         }
@@ -1637,6 +1772,7 @@ impl NativeProvider {
         let mut backoff = self.backoff_min;
         let mut restarts: u32 = 0;
         let mut last_err: Option<NativeError> = None;
+        let mut told = String::new();
         loop {
             let (child, adopted_entry) = {
                 let mut g = mp.inner.lock().unwrap();
@@ -1725,6 +1861,12 @@ impl NativeProvider {
                 // The next round first waits for a child that could not be recorded and has
                 // not ended yet.
                 Err(e) => {
+                    if let NativeError::NotDirect(why) = &e
+                        && told != why.message
+                    {
+                        self.emit(&mp.slug, "restart_error", &why.message);
+                        told.clone_from(&why.message);
+                    }
                     last_err = Some(e);
                     continue;
                 }
@@ -1732,7 +1874,10 @@ impl NativeProvider {
                     self.retire(&mp);
                     return;
                 }
-                Ok(true) => self.emit(&mp.slug, "restarted", "native supervisor respawn"),
+                Ok(true) => {
+                    told.clear();
+                    self.emit(&mp.slug, "restarted", "native supervisor respawn");
+                }
             }
         }
     }
@@ -1756,15 +1901,20 @@ impl NativeProvider {
             if let Some(pid) = child.id() {
                 let _ = (self.signal_fn)(pid, true);
             }
-            if let Ok(ended) = tokio::time::timeout(LOOK_AGAIN, child.wait()).await {
-                return ChildOutcome::Exited(ended);
+            let ended = tokio::time::timeout(LOOK_AGAIN, child.wait()).await;
+            let is_empty = |job: &NativeJob| job.is_empty();
+            if let Ok(Ok(ended)) = ended
+                && mp.inner.lock().unwrap().job.as_ref().is_none_or(is_empty)
+            {
+                return ChildOutcome::Exited(Ok(ended));
             }
+            tokio::time::sleep(LIST_POLL).await;
         }
         let log_interval = self.log_check_interval.max(Duration::from_millis(10));
         let mut last_log_check = Instant::now();
         let leader_exited_on_own = loop {
             if last_log_check.elapsed() >= log_interval {
-                rotate_log_async(mp.log.path.clone(), self.log_cap).await;
+                self.cut_log(mp).await;
                 last_log_check = Instant::now();
             }
             #[cfg(unix)]
@@ -1862,21 +2012,56 @@ impl NativeProvider {
         ChildOutcome::Exited(child.wait().await)
     }
 
-    /// End what the ended process of `entry` left in its own group.
-    ///
-    /// Nothing is sent once another process has the number: the system gives no number away while
-    /// a group has it, so then the group of the service was empty. What is left is a stranger that
-    /// got the number, made a group of its own and ended before its children did, all of it since
-    /// the last look at the process, [`Self::adopt_poll_interval`] ago.
-    #[cfg(unix)]
-    fn sweep_group(&self, entry: &NativeRegistryEntry) {
-        if is_own_group_entry(entry)
-            && entry.pid > 0
-            && matches!((self.probe_fn)(entry.pid), ProcessProbe::NotFound)
+    /// Say it when a program has ended and others that it started still run. They get no signal:
+    /// nobody can say for sure that they are its own. Its number can belong to somebody else by
+    /// now, and with it the group, and any program can have the lock of its identity open.
+    async fn note_what_stays(&self, entry: Option<&NativeRegistryEntry>) {
+        let Some(entry) = entry else {
+            return;
+        };
+        // One that just got its signal with the group can still have the lock for a moment.
+        let deadline = Instant::now() + ALONE_WAIT;
+        let named = loop {
+            let named = native_node::who_has_the_lock(&entry.slug, &entry.args, &entry.env);
+            if named.is_empty() || Instant::now() >= deadline {
+                break named;
+            }
+            tokio::time::sleep(POLL_INTERVAL).await;
+        };
+        if !named.is_empty() {
+            let detail = format!("still running with its identity: {}", named.join(", "));
+            self.emit(&entry.slug, "left_running", &detail);
+            return;
+        }
+        #[cfg(unix)]
         {
-            let _ = cashpilot_desktop_runtime::process_probe::kill_owned_process_group(
-                entry.pid as u32,
-            );
+            let group = u32::try_from(entry.pid).unwrap_or_default();
+            if is_own_group_entry(entry)
+                && matches!((self.probe_fn)(entry.pid), ProcessProbe::NotFound)
+                && cashpilot_desktop_runtime::process_probe::group_has_somebody(group)
+            {
+                let detail =
+                    format!("programs that it started may still run (process group {group})");
+                self.emit(&entry.slug, "left_running", &detail);
+            }
+        }
+    }
+
+    /// Keep the log small. It says once when that does not work.
+    async fn cut_log(&self, mp: &Managed) {
+        let (path, cap) = (mp.log.path.clone(), self.log_cap);
+        let cut = tokio::task::spawn_blocking(move || rotate_log_if_needed(&path, cap)).await;
+        self.note_cut(mp, cut.unwrap_or_else(|e| Err(io::Error::other(e))));
+    }
+
+    fn note_cut(&self, mp: &Managed, cut: io::Result<bool>) {
+        let failed = cut.err();
+        let known = mp
+            .log_failure_sent
+            .swap(failed.is_some(), Ordering::Relaxed);
+        if let Some(e) = failed.filter(|_| !known) {
+            let detail = format!("its log cannot be cut, so it grows: {}", io_text(&e));
+            self.emit(&mp.slug, "log_error", &detail);
         }
     }
 
@@ -1887,18 +2072,15 @@ impl NativeProvider {
         let mut last_log_check = Instant::now();
         loop {
             if last_log_check.elapsed() >= log_interval {
-                rotate_log_async(mp.log.path.clone(), self.log_cap).await;
+                self.cut_log(mp).await;
                 last_log_check = Instant::now();
             }
             match self.ownership(entry) {
                 EntryOwnership::NotOurs => {
-                    // Adopted process exited/crashed: sweep any remaining helper children in its
-                    // Windows Job Object or dedicated Unix process group before restarting.
                     if let Some(job) = &mp.inner.lock().unwrap().job {
                         let _ = job.terminate();
                     }
-                    #[cfg(unix)]
-                    self.sweep_group(entry);
+                    self.note_what_stays(Some(entry)).await;
                     return AdoptedOutcome::Exited;
                 }
                 EntryOwnership::Ours | EntryOwnership::Unknown(_) => {}
@@ -1918,11 +2100,8 @@ impl NativeProvider {
             let _ = job.terminate();
         }
         match self.end_other(entry, false, grace).await {
-            Ok(()) => {
-                #[cfg(unix)]
-                self.sweep_group(entry);
-                AdoptedOutcome::Stopped
-            }
+            // The stop that asked for it says what still runs.
+            Ok(()) => AdoptedOutcome::Stopped,
             Err(_) => AdoptedOutcome::StopFailed,
         }
     }
@@ -2000,7 +2179,7 @@ impl NativeProvider {
         }
         // An update that failed after its new files were in place left the old entry.
         self.check_installed(&mp.slug, e)?;
-        if self.gate_exe.is_some() {
+        if let Gate::Through(gate) = &self.gate {
             let desc = RegistryDesc {
                 url: e.url.clone(),
                 sha256: e.sha256.clone(),
@@ -2009,10 +2188,10 @@ impl NativeProvider {
             };
             let cancel = CancellationToken::new();
             match self
-                .start_and_record_via_gate(held, mp, &desc, None, &cancel)
+                .start_and_record_via_gate(gate, held, mp, &desc, None, &cancel)
                 .await
             {
-                Err(NativeError::NotDirect(why)) => {
+                Err(NativeError::NotDirect(why)) if !why.is_unknown() => {
                     self.emit(&mp.slug, "restart_error", &format!("kept stopped: {why}"));
                     if let Err(e) = self.update_entry(held, mark_stopped).await {
                         let detail = format!("it is stopped, but that could not be recorded: {e}");
@@ -2026,8 +2205,9 @@ impl NativeProvider {
             return Ok(true);
         }
         match self.start_once(held, mp, None) {
-            // Not a crash that another try can mend: it stays stopped until the user starts it.
-            Err(NativeError::NotDirect(why)) => {
+            // Not a crash that another try can mend: it stays stopped until the user starts it. What
+            // could only not be read says nothing about that, and is asked again.
+            Err(NativeError::NotDirect(why)) if !why.is_unknown() => {
                 self.emit(&mp.slug, "restart_error", &format!("kept stopped: {why}"));
                 if let Err(e) = self.update_entry(held, mark_stopped).await {
                     let detail = format!("it is stopped, but that could not be recorded: {e}");
@@ -2139,6 +2319,7 @@ impl NativeProvider {
         self.stop_managed(held, grace)
             .await
             .map_err(|why| not_confirmed(name, &why))?;
+        self.note_what_stays(e).await;
         Ok(())
     }
 
@@ -2164,7 +2345,8 @@ impl NativeProvider {
     /// Supports:
     /// - `starting: true` entries from `--native-gate`: `(pid, create_time)` (or Linux
     ///   `bootId` + `startTicks`) proves ownership even while `exe_path` transitions from
-    ///   the gate to the service program.
+    ///   the gate to the service program. On Windows the entry names the service program from
+    ///   the start. Nothing is looked for by its path.
     /// - Linux `bootId` + `startTicks`: survives wall-clock changes (`btime` shifts).
     fn ownership(&self, e: &NativeRegistryEntry) -> EntryOwnership {
         let starting = is_starting_entry(e);
@@ -2173,19 +2355,8 @@ impl NativeProvider {
             if e.pid <= 0 {
                 return EntryOwnership::NotOurs;
             }
-            let recover_windows_starting = || -> EntryOwnership {
-                if cfg!(windows)
-                    && !e.bin_path.is_empty()
-                    && e.create_time > 0
-                    && find_live_process_by_exe_since(&e.bin_path, e.create_time).is_some()
-                {
-                    EntryOwnership::Ours
-                } else {
-                    EntryOwnership::NotOurs
-                }
-            };
             return match (self.probe_fn)(e.pid) {
-                ProcessProbe::NotFound => recover_windows_starting(),
+                ProcessProbe::NotFound => EntryOwnership::NotOurs,
                 ProcessProbe::Alive(live) => {
                     if let Some((rec_boot, rec_ticks)) = boot_ticks
                         && let LiveProcessProbe::Alive(raw) = look_at_pid(e.pid)
@@ -2205,9 +2376,8 @@ impl NativeProvider {
                     if e.create_time != 0 && live.create_time_ms == e.create_time {
                         EntryOwnership::Ours
                     } else if e.create_time != 0 {
-                        // Gate PID was reused by another process; on Windows the short-lived
-                        // gate may already have exited after spawning the real node.
-                        recover_windows_starting()
+                        // Another process has its number.
+                        EntryOwnership::NotOurs
                     } else {
                         EntryOwnership::Unknown(format!(
                             "starting entry for pid {} has no createTime",
@@ -2218,7 +2388,7 @@ impl NativeProvider {
                 ProcessProbe::Unreadable {
                     create_time_ms: Some(live_ct),
                     ..
-                } if e.create_time != 0 && live_ct != e.create_time => recover_windows_starting(),
+                } if e.create_time != 0 && live_ct != e.create_time => EntryOwnership::NotOurs,
                 ProcessProbe::Unreadable { reason, .. } => EntryOwnership::Unknown(reason),
             };
         }
@@ -2449,8 +2619,8 @@ impl NativeProvider {
             && file_exists(&target)
             && let Ok(recorded) = std::fs::read_to_string(&marker)
             && recorded.trim().eq_ignore_ascii_case(bin.sha256.trim())
+            && !keeps_previous_files(&staging)
         {
-            // The mark is the last step of a publish, so nothing here is still needed.
             let _ = remove_tree(&staging);
             return Ok((target.to_string_lossy().into_owned(), None));
         }
@@ -2526,17 +2696,36 @@ impl NativeProvider {
         held: &ServiceLock,
         change: impl Fn(&mut Option<NativeRegistryEntry>),
     ) -> Result<(), NativeError> {
+        self.publish_entry(held, change).await.map_err(|(_, e)| e)
+    }
+
+    /// [`Self::update_entry`], and with an error whether the changed entry is in the list all the
+    /// same. No later try takes it out again.
+    async fn publish_entry(
+        &self,
+        held: &ServiceLock,
+        change: impl Fn(&mut Option<NativeRegistryEntry>),
+    ) -> Result<(), (bool, NativeError)> {
         let deadline = Instant::now() + self.list_wait;
+        let mut published = false;
         loop {
             let e = match native_registry::update_entry(held, &change) {
                 Ok(()) => return Ok(()),
                 Err(e) => e,
             };
+            published |= matches!(
+                e,
+                RegistryError::Unwritten {
+                    published: true,
+                    ..
+                }
+            );
             if Instant::now() >= deadline {
-                return Err(match e {
+                let e = match e {
                     RegistryError::Unreadable(e) => self.registry_unreadable(&e),
                     other => NativeError::Text(other.to_string()),
-                });
+                };
+                return Err((published, e));
             }
             let busy = matches!(e, RegistryError::Lock(LockError::Busy { .. }));
             tokio::time::sleep(if busy { LIST_POLL } else { POLL_INTERVAL }).await;
@@ -2626,7 +2815,7 @@ impl NativeProvider {
         let slugs: Vec<String> = reg
             .entries
             .iter()
-            .filter(|(_, e)| e.desired == "running")
+            .filter(|(_, e)| e.desired == "running" || is_starting_entry(e))
             .map(|(s, _)| s.clone())
             .collect();
         let mut adopted = Vec::new();
@@ -2654,11 +2843,13 @@ impl NativeProvider {
                 return Ok(false);
             }
         }
+        self.settle_start(&held, slug).await?;
         let reg = self.read_registry()?;
-        let Some(mut e) = reg.entries.get(slug).cloned() else {
+        let Some(e) = reg.entries.get(slug).cloned() else {
             return Ok(false);
         };
-        if e.desired != "running" {
+        // One that still starts is looked at again later.
+        if e.desired != "running" || e.extra.contains_key(GATE_FIELD) {
             return Ok(false);
         }
         if self.look(&e, LOOK_AGAIN, is_certain).await != EntryOwnership::Ours {
@@ -2672,17 +2863,14 @@ impl NativeProvider {
             }
             return Err(NativeError::NotNow(folder_not_checked()));
         }
-        if is_starting_entry(&e) {
-            self.complete_starting_entry(&held, &e).await?;
-            if let Some(updated) = self.read_registry()?.entries.get(slug).cloned() {
-                e = updated;
-            }
-        }
         let log_path = self.base_dir.join(&e.slug).join("log");
-        rotate_log_async(log_path.clone(), self.log_cap).await;
         let adopted_pid = u32::try_from(e.pid).ok();
         // On Windows the job has only the leader and the children that it starts from now on.
-        let job = adopted_pid.and_then(|p| NativeJob::assign_pid(p).ok());
+        let job = NativeJob::of_process(e.pid as u32, &e.exe_path, e.create_time);
+        if matches!(job, Ok(None)) {
+            // It has ended since the look above.
+            return Ok(false);
+        }
         let mp = Arc::new(Managed {
             slug: e.slug.clone(),
             bin_path: e.bin_path.clone(),
@@ -2695,7 +2883,7 @@ impl NativeProvider {
                 child: None,
                 adopted: true,
                 detaching: false,
-                job,
+                job: job.ok().flatten(),
                 stopping: false,
                 grace: Duration::ZERO,
                 recorded: Some(e.clone()),
@@ -2705,7 +2893,9 @@ impl NativeProvider {
             done: CancellationToken::new(),
             supervised: Mutex::default(),
             lock_failure_sent: AtomicBool::new(false),
+            log_failure_sent: AtomicBool::new(false),
         });
+        self.cut_log(&mp).await;
         self.procs
             .lock()
             .unwrap()
@@ -2732,8 +2922,32 @@ impl NativeProvider {
         }
     }
 
-    /// If `e` is a `starting: true` entry whose process is ours, complete it (resolving the
-    /// real node PID on Windows if the short-lived gate already exited) and return the updated
+    /// Settle a start that nobody confirmed, because its app ended meanwhile. When the program
+    /// runs, the start was a good one. When it does not, the wish of before counts. Nothing
+    /// changes while nobody can tell, or while this app looks after the service itself.
+    pub async fn settle_start(&self, held: &ServiceLock, slug: &str) -> Result<(), NativeError> {
+        self.check_held(held, slug)?;
+        let e = self.read_registry()?.entries.remove(slug);
+        let Some(e) = e.filter(|e| is_starting_entry(e) && !self.is_supervised(slug)) else {
+            return Ok(());
+        };
+        match self.look(&e, LOOK_AGAIN, is_certain).await {
+            EntryOwnership::Ours if !self.gate_let_it_run(&e).await => Ok(()),
+            EntryOwnership::Ours => self.complete_starting_entry(held, &e).await,
+            EntryOwnership::Unknown(_) => Ok(()),
+            EntryOwnership::NotOurs => {
+                self.update_entry(held, |current| {
+                    if let Some(e) = current {
+                        e.pid = 0;
+                        is_not_starting(e);
+                    }
+                })
+                .await
+            }
+        }
+    }
+
+    /// If `e` is a `starting: true` entry whose process is ours, complete it and return the updated
     /// entry so `stop`, `remove`, and `deploy` target the real running node.
     async fn resolve_starting_entry(
         &self,
@@ -2743,7 +2957,9 @@ impl NativeProvider {
         if !is_starting_entry(&e) {
             return Ok(e);
         }
-        if self.look(&e, LOOK_AGAIN, is_certain).await != EntryOwnership::Ours {
+        if self.look(&e, LOOK_AGAIN, is_certain).await != EntryOwnership::Ours
+            || !self.gate_let_it_run(&e).await
+        {
             return Ok(e);
         }
         self.complete_starting_entry(held, &e).await?;
@@ -2755,42 +2971,53 @@ impl NativeProvider {
             .unwrap_or(e))
     }
 
-    /// Complete a `starting: true` entry left behind when a previous CashPilot exited right
-    /// after Step 4 of `--native-gate`.
-    ///
-    /// On Windows, handles both an exited gate (`NotFound`) AND a reused gate PID (`Alive`
-    /// with a different start time), and never clears `starting` onto a dead gate PID if the
-    /// gate exits mid-completion.
+    /// Whether the gate of this entry let its program run. On Windows the program is there before
+    /// that and does not run, so that it is there says nothing. The gate has one of two ends: it lets
+    /// the program run, or Windows ends both. So once the gate is gone, a program that stays runs.
+    /// `false` also while nobody can tell. Without a noted gate the gate itself became the program.
+    async fn gate_let_it_run(&self, e: &NativeRegistryEntry) -> bool {
+        let Some(gate) = e.extra.get(GATE_FIELD) else {
+            return true;
+        };
+        let Ok(gate) = serde_json::from_value::<GateNoted>(gate.clone()) else {
+            return false;
+        };
+        let is_gone = || match (self.probe_fn)(gate.pid) {
+            ProcessProbe::NotFound => true,
+            ProcessProbe::Alive(now) => now.create_time_ms != gate.create_time,
+            ProcessProbe::Unreadable { create_time_ms, .. } => {
+                create_time_ms.is_some_and(|start| start != gate.create_time)
+            }
+        };
+        let deadline = Instant::now() + LOOK_AGAIN;
+        while !is_gone() {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            tokio::time::sleep(POLL_INTERVAL).await;
+        }
+        // Windows ends the program with its gate, and that takes a moment.
+        tokio::time::sleep(GATE_ENDS_BOTH).await;
+        self.ownership(e) == EntryOwnership::Ours
+    }
+
+    /// Complete a `starting: true` entry whose process runs: the app that started it ended before
+    /// it could note the program, or could not read which one it is.
     async fn complete_starting_entry(
         &self,
         held: &ServiceLock,
         e: &NativeRegistryEntry,
     ) -> Result<(), NativeError> {
-        // On Windows the node is never the process of the gate, also not while that one still runs:
-        // the entry keeps `starting` until the node is found.
-        if cfg!(windows) {
-            let node = (!e.bin_path.is_empty() && e.create_time > 0)
-                .then(|| find_live_process_by_exe_since(&e.bin_path, e.create_time))
-                .flatten();
-            let Some((pid, exe_path, create_time)) = node else {
-                return Err(NativeError::Text(format!(
-                    "the node that the starting process pid={} makes is not there yet",
-                    e.pid
-                )));
-            };
-            return self
-                .update_entry(held, |current| {
-                    if let Some(entry) = current {
-                        entry.pid = pid;
-                        entry.exe_path = exe_path.clone();
-                        entry.create_time = create_time;
-                        entry.extra.remove(STARTING_FIELD);
-                    }
-                })
-                .await;
-        }
         let (exe_path, ct) = self.child_identity(e.pid, &e.bin_path).await?;
-        if exe_path.is_empty() || (e.create_time != 0 && ct != 0 && ct != e.create_time) {
+        // On Linux the start time moves with the clock of the computer, and this mark does not.
+        let same = match (load_boot_ticks(e), look_at_pid(e.pid)) {
+            (Some((boot, ticks)), LiveProcessProbe::Alive(now)) => {
+                linux_same_boot_ticks(boot, ticks, now.boot_id.as_deref(), now.start_ticks)
+            }
+            _ => None,
+        };
+        let same = same.unwrap_or(e.create_time == 0 || ct == 0 || ct == e.create_time);
+        if exe_path.is_empty() || !same {
             return Err(NativeError::Text(format!(
                 "starting process pid={} exited before its identity could be confirmed",
                 e.pid
@@ -2799,347 +3026,376 @@ impl NativeProvider {
         self.update_entry(held, |current| {
             if let Some(entry) = current {
                 entry.exe_path = exe_path.clone();
-                entry.extra.remove(STARTING_FIELD);
+                confirm(entry);
             }
         })
         .await
     }
 
-    /// 5-step `--native-gate` launch (`NATIVE-RECORD-RULE.md`): writes `native/state.json`
-    /// with `starting: true` BEFORE sending "go" to the gate, so the service program never
-    /// runs untracked if CashPilot is killed mid-start.
+    /// 5-step `--native-gate` launch (`NATIVE-RECORD-RULE.md`): the list has the process before the
+    /// program of the service runs, so the program never runs untracked if CashPilot is killed
+    /// mid-start.
     ///
     /// Stores the gate `Child` in `mp.inner` immediately after spawn and routes every
     /// post-spawn step through [`Self::recorded`] so any failure, timeout, or drop kills
-    /// and confirms termination before writing `pid: 0` (never leaking a live copy).
+    /// and confirms termination. A start that fails then leaves the wish of before.
     async fn start_and_record_via_gate(
         self: &Arc<Self>,
+        gate: &Path,
         held: &Arc<ServiceLock>,
         mp: &Arc<Managed>,
         desc: &RegistryDesc,
         leaving: Option<i64>,
         cancel: &CancellationToken,
     ) -> Result<(), NativeError> {
-        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
-
         self.check_direct(held.slug(), leaving)?;
+        let before = self.read_registry()?.entries.remove(held.slug());
+        let alone = self
+            .alone_soon(held.slug(), &mp.bin_path, &mp.args, &mp.env, None)
+            .await?;
         if mp.inner.lock().unwrap().stopping {
             return Err(NativeError::StopRequested);
         }
-        let gate_exe = self
-            .gate_exe
-            .as_ref()
-            .expect("called only when gate_exe is Some")
-            .clone();
-
         if let Some(parent) = mp.log.path.parent() {
             create_dir_all_mode(parent).map_err(|e| io_text(&e))?;
         }
-        rotate_log_async(mp.log.path.clone(), self.log_cap).await;
+        self.cut_log(mp).await;
 
         // Step 1: Start the gate in its own detached process group; it waits on stdin pipe.
-        let mut cmd = tokio::process::Command::new(&gate_exe);
+        let mut cmd = tokio::process::Command::new(gate);
         cmd.arg(NATIVE_GATE_FLAG)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::piped())
             .kill_on_drop(false);
         configure_detached_process_group(cmd.as_std_mut());
+        if let Some(alone) = &alone {
+            alone.hand_on(cmd.as_std_mut());
+        }
         let mut child = cmd.spawn().map_err(|e| {
             NativeError::Text(format!(
                 "fork/exec gate {}: {}",
-                gate_exe.display(),
+                gate.display(),
                 errno_text(&e)
             ))
         })?;
-        let Some(pid_u32) = child.id() else {
+        let Some(pid) = child.id() else {
             let _ = child.kill().await;
             let _ = child.wait().await;
             return Err(NativeError::Text("gate exited before reporting pid".into()));
         };
-        let pid = pid_u32 as i32;
-        let mut gate_stdin = child.stdin.take().expect("stdin was piped");
-        let mut gate_stderr = child.stderr.take().expect("stderr was piped");
-
+        let pipes = GatePipes {
+            to: child.stdin.take().expect("stdin was piped"),
+            from: tokio::io::BufReader::new(child.stderr.take().expect("stderr was piped")),
+        };
         // Store the child immediately so `recorded()` / `Unrecorded` owns kill-and-confirm
         // on EVERY failure, timeout, or future cancellation from Step 2 through Step 5.
         {
             let mut g = mp.inner.lock().unwrap();
-            g.pid = Some(pid_u32);
+            g.pid = Some(pid);
             g.child = Some(child);
             g.adopted = false;
         }
 
-        let wrote_step3 = Arc::new(AtomicBool::new(false));
-        let wrote_step3_c = Arc::clone(&wrote_step3);
-        let step3_entry = Arc::new(Mutex::new(None::<NativeRegistryEntry>));
-        let step3_entry_c = Arc::clone(&step3_entry);
-        let win_started_node = Arc::new(Mutex::new(None::<(u32, String, i64)>));
-        let win_started_node_c = Arc::clone(&win_started_node);
-
-        let result = self
-            .recorded(held, mp, async move {
-                // Step 2: Read the gate's pid, start time and path.
-                let deadline = Instant::now() + self.identity_wait;
-                let (gate_path, create_time) = loop {
-                    let (exe, ct) = self.process_identity(pid);
-                    if !exe.is_empty() && ct > 0 {
-                        break (exe, ct);
-                    }
-                    if Instant::now() >= deadline {
-                        drop(gate_stdin);
-                        return Err(NativeError::Text(format!(
-                            "could not read identity of gate process pid={pid}; nothing was started"
-                        )));
-                    }
-                    tokio::time::sleep(Duration::from_millis(5)).await;
-                };
-
-                // Step 3: Write the entry with gate's pid, create_time, path and `starting: true`.
-                let mut entry = NativeRegistryEntry {
-                    slug: mp.slug.clone(),
-                    pid,
-                    bin_path: mp.bin_path.clone(),
-                    args: mp.args.clone(),
-                    env: mp.env.clone(),
-                    url: desc.url.clone(),
-                    sha256: desc.sha256.clone(),
-                    archive: desc.archive.clone(),
-                    firewall_block: desc.firewall_block.clone(),
-                    exe_path: gate_path,
-                    create_time,
-                    started_at: rfc3339_now(),
-                    desired: "running".into(),
-                    ..Default::default()
-                };
-                store_boot_ticks(&mut entry, pid);
-                entry
-                    .extra
-                    .insert(OWN_GROUP_FIELD.into(), serde_json::Value::Bool(true));
-                mp.res.store(&mut entry);
-                entry
-                    .extra
-                    .insert(STARTING_FIELD.into(), serde_json::Value::Bool(true));
-
-                if let Err(e) = self
-                    .update_entry(held, |current| *current = Some(entry.clone()))
-                    .await
-                {
-                    drop(gate_stdin);
-                    return Err(e);
-                }
-                wrote_step3_c.store(true, Ordering::SeqCst);
-                *step3_entry_c.lock().unwrap() = Some(entry.clone());
-                mp.inner.lock().unwrap().recorded = Some(entry.clone());
-
-                // The user can have taken long to approve the change of the firewall.
-                if cancel.is_cancelled() {
-                    drop(gate_stdin);
-                    return Err(NativeError::StopRequested);
-                }
-                // Step 4: Send "go" (the launch payload) over the pipe and close stdin.
-                let msg = GateLaunchMsg {
-                    version: GATE_PROTOCOL_VERSION,
-                    app_dir: self.locks.app_dir().to_string_lossy().into_owned(),
-                    slug: mp.slug.clone(),
-                    bin_path: mp.bin_path.clone(),
-                    args: mp.args.clone(),
-                    env: mp.env.clone(),
-                    expected_sha256: desc.sha256.clone(),
-                };
-                let payload =
-                    serde_json::to_vec(&msg).map_err(|e| NativeError::Text(e.to_string()))?;
-                if let Err(e) = gate_stdin.write_all(&payload).await {
-                    drop(gate_stdin);
-                    return Err(NativeError::Text(format!("gate pipe write failed: {e}")));
-                }
-                let _ = gate_stdin.shutdown().await;
-                drop(gate_stdin);
-
-                // Wait for gate exec:
-                // - Windows: gate spawns the detached node directly (no KILL_ON_JOB_CLOSE job),
-                //   writes one line `OK:{"pid":...,"exe_path":...,"create_time":...}\n`, and exits
-                //   immediately so the CashPilot executable is unlocked for updates/renames.
-                // - Unix: exec closes the CLOEXEC stderr pipe (0-byte EOF on success; error text on failure).
-                let mut windows_started: Option<GateStartedWindows> = None;
-                let gate_err: Option<String> = if cfg!(windows) {
-                    let mut reader = tokio::io::BufReader::new(gate_stderr);
-                    let mut line = String::new();
-                    match tokio::time::timeout(Duration::from_secs(10), reader.read_line(&mut line))
+        let mut entry = NativeRegistryEntry {
+            slug: mp.slug.clone(),
+            bin_path: mp.bin_path.clone(),
+            args: mp.args.clone(),
+            env: mp.env.clone(),
+            url: desc.url.clone(),
+            sha256: desc.sha256.clone(),
+            archive: desc.archive.clone(),
+            firewall_block: desc.firewall_block.clone(),
+            started_at: rfc3339_now(),
+            desired: wish_of(before.as_ref()),
+            ..Default::default()
+        };
+        mp.res.store(&mut entry);
+        for mark in [OWN_GROUP_FIELD, STARTING_FIELD, WANTED_FIELD] {
+            entry
+                .extra
+                .insert(mark.into(), serde_json::Value::Bool(true));
+        }
+        let steps = async {
+            match cfg!(windows) {
+                true => {
+                    self.start_beside_the_gate(held, mp, entry, pid as i32, pipes, cancel)
                         .await
-                    {
-                        Err(_) => Some("gate timed out before starting service".to_owned()),
-                        Ok(Err(e)) => Some(format!("gate stderr read failed: {e}")),
-                        Ok(Ok(0)) => {
-                            Some("gate exited without confirming service start".to_owned())
-                        }
-                        Ok(Ok(_)) => {
-                            let trimmed = line.trim();
-                            if let Some(json) = trimmed.strip_prefix("OK:") {
-                                match serde_json::from_str::<GateStartedWindows>(json) {
-                                    Ok(started) => {
-                                        windows_started = Some(started);
-                                        None
-                                    }
-                                    Err(e) => Some(format!("invalid gate start payload: {e}")),
-                                }
-                            } else {
-                                Some(trimmed.strip_prefix("ERR:").unwrap_or(trimmed).to_owned())
-                            }
-                        }
-                    }
-                } else {
-                    let mut err_buf = Vec::new();
-                    match tokio::time::timeout(
-                        Duration::from_secs(10),
-                        gate_stderr.read_to_end(&mut err_buf),
-                    )
-                    .await
-                    {
-                        Err(_) => Some("gate timed out before starting service".to_owned()),
-                        Ok(Err(e)) => Some(format!("gate stderr read failed: {e}")),
-                        Ok(Ok(_)) => {
-                            let text = String::from_utf8_lossy(&err_buf).trim().to_owned();
-                            if text.is_empty() { None } else { Some(text) }
-                        }
-                    }
-                };
-                if let Some(reason) = gate_err {
-                    return Err(NativeError::Text(reason));
                 }
-
-                // Step 5:
-                // - Windows: reap the short-lived gate (already exiting), record the node's real
-                //   (pid, exe_path, create_time), remove `starting`, and supervise as adopted
-                //   (zero CashPilot processes stay alive holding the node).
-                // - Unix: wait until the exec'd process shows the service program's path, write
-                //   final entry, and remove `starting`.
-                if let Some(started) = windows_started {
-                    let gate_child = mp.inner.lock().unwrap().child.take();
-                    if let Some(mut gc) = gate_child {
-                        let _ = tokio::time::timeout(KILL_WAIT, gc.wait()).await;
-                    }
-                    entry.pid = started.pid as i32;
-                    entry.exe_path = started.exe_path.clone();
-                    entry.create_time = started.create_time;
-                    entry.extra.remove(STARTING_FIELD);
-                    *win_started_node_c.lock().unwrap() =
-                        Some((started.pid, started.exe_path, started.create_time));
-                    apply_native_resource_limits(started.pid, &mp.res);
-                    self.update_entry(held, |current| *current = Some(entry.clone()))
-                        .await?;
-                    // Assign an explicit Job Object (WITHOUT KILL_ON_JOB_CLOSE) so helper
-                    // processes are swept on stop/crash while surviving CashPilot exit/detach.
-                    let job = NativeJob::assign_pid(started.pid).ok();
-                    {
-                        let mut g = mp.inner.lock().unwrap();
-                        g.pid = Some(started.pid);
-                        g.child = None;
-                        g.job = job;
-                        g.adopted = true;
-                        g.recorded = Some(entry.clone());
-                    }
-                } else {
-                    apply_native_resource_limits(pid_u32, &mp.res);
-                    let (final_exe, final_ct) = self.child_identity(pid, &mp.bin_path).await?;
-                    let final_pid = self.pid_to_record_async(pid, final_ct).await;
-                    entry.pid = final_pid;
-                    if !final_exe.is_empty() {
-                        entry.exe_path = final_exe;
-                    }
-                    if final_ct > 0 {
-                        entry.create_time = final_ct;
-                    }
-                    entry.extra.remove(STARTING_FIELD);
-                    self.update_entry(held, |current| *current = Some(entry.clone()))
-                        .await?;
-                    {
-                        let mut g = mp.inner.lock().unwrap();
-                        g.pid = u32::try_from(entry.pid).ok().filter(|&p| p > 0);
-                        g.recorded = Some(entry.clone());
-                    }
-                }
-                outlast_the_second_of(&entry).await;
-                Ok(())
-            })
-            .await;
-
-        if let Err(e) = result {
-            let taken = step3_entry.lock().unwrap().take();
-            let mut node_confirmed_dead = true;
-
-            // On Windows the short-lived gate may have spawned the detached node before a
-            // timeout, pipe error, or Step-5 registry write failure. Locate the node (either
-            // from `win_started_node` or by exe path since Step 3's create_time), terminate it,
-            // and poll until exit is confirmed BEFORE clearing `pid` to 0.
-            if cfg!(windows) {
-                let target = win_started_node.lock().unwrap().take().or_else(|| {
-                    taken.as_ref().and_then(|e3| {
-                        find_live_process_by_exe_since(&mp.bin_path, e3.create_time)
-                            .map(|(p, exe, ct)| (p as u32, exe, ct))
-                    })
-                });
-                if let Some((npid, nexe, nct)) = target {
-                    let _ = signal_verified_pid_with_boot(npid, &nexe, nct, None, None, true);
-                    let deadline = Instant::now() + KILL_WAIT;
-                    node_confirmed_dead = loop {
-                        match (self.probe_fn)(npid as i32) {
-                            ProcessProbe::NotFound => break true,
-                            ProcessProbe::Alive(live) if nct != 0 && live.create_time_ms != nct => {
-                                break true;
-                            }
-                            ProcessProbe::Unreadable {
-                                create_time_ms: Some(ct),
-                                ..
-                            } if nct != 0 && ct != nct => break true,
-                            _ if Instant::now() >= deadline => break false,
-                            _ => tokio::time::sleep(POLL_INTERVAL).await,
-                        }
-                    };
-                    if !node_confirmed_dead {
-                        // Keep the node's real PID in state.json (never overwrite with 0).
-                        // The supervisor watches it from now on, as one that was taken over, and
-                        // starts none beside it. When the list cannot be written, it still names
-                        // the gate, and the node is found by its program.
-                        if let Some(mut entry) = taken.clone() {
-                            entry.pid = npid as i32;
-                            entry.exe_path = nexe;
-                            entry.create_time = nct;
-                            entry.extra.remove(STARTING_FIELD);
-                            {
-                                let mut g = mp.inner.lock().unwrap();
-                                g.pid = Some(npid);
-                                g.child = None;
-                                g.adopted = true;
-                                g.recorded = Some(entry.clone());
-                            }
-                            let _ = self
-                                .update_entry(held, |current| *current = Some(entry.clone()))
-                                .await;
-                        }
-                    }
+                false => {
+                    self.start_in_the_gate(held, mp, entry, pid as i32, pipes, cancel)
+                        .await
                 }
             }
+        };
+        let started = self.recorded(held, mp, steps).await;
+        if started.is_err() {
+            self.take_back(held, mp, before).await;
+        }
+        started
+    }
 
-            // ONLY clear `pid` to 0 after exit is confirmed (`mp.pid().is_none()` and
-            // `node_confirmed_dead`). Only update in-memory `recorded` if the write succeeded.
-            if wrote_step3.load(Ordering::SeqCst)
-                && node_confirmed_dead
-                && mp.pid().is_none()
-                && let Some(mut entry) = taken
+    /// A start that failed changes no wish: the entry of before comes back, and without one there
+    /// is none. A killed process that has not ended keeps its entry, with the wish of before.
+    ///
+    /// The list itself says what is to be taken back: a write can fail after the new list is in
+    /// its place. When this write fails too, the entry of the start stays. It has the wish of
+    /// before as well, and [`Self::settle_start`] ends it.
+    async fn take_back(
+        &self,
+        held: &ServiceLock,
+        mp: &Managed,
+        before: Option<NativeRegistryEntry>,
+    ) {
+        let current = || Ok(self.read_registry()?.entries.remove(held.slug()));
+        let written: Result<_, NativeError> = current();
+        let back = match (mp.pid().is_none(), &written) {
+            (true, _) => before,
+            (false, Ok(written)) => written.clone().map(|mut entry| {
+                entry.extra.remove(WANTED_FIELD);
+                entry.desired = wish_of(before.as_ref());
+                entry
+            }),
+            (false, Err(_)) => return,
+        };
+        let is_back = |now: Result<_, NativeError>| now.is_ok_and(|now| now == back);
+        if !is_back(written) {
+            let changed = self.update_entry(held, |current| *current = back.clone());
+            if let Err(e) = changed.await
+                && !is_back(current())
             {
-                entry.pid = 0;
-                entry.extra.remove(STARTING_FIELD);
-                if self
-                    .update_entry(held, |current| *current = Some(entry.clone()))
-                    .await
-                    .is_ok()
-                {
-                    mp.inner.lock().unwrap().recorded = Some(entry);
-                }
+                self.emit(&mp.slug, "start_error", &e.to_string());
+                return;
             }
+        }
+        mp.inner.lock().unwrap().recorded = back;
+    }
+
+    /// Write `entry`, and remember it as the one of `mp`.
+    async fn note(
+        &self,
+        held: &ServiceLock,
+        mp: &Managed,
+        entry: &NativeRegistryEntry,
+    ) -> Result<(), NativeError> {
+        self.update_entry(held, |current| *current = Some(entry.clone()))
+            .await?;
+        mp.inner.lock().unwrap().recorded = Some(entry.clone());
+        Ok(())
+    }
+
+    /// The last step of a start: the program runs, and the list says so. When that is in the list
+    /// and only not sure to last through a power loss, the start is a good one all the same: the
+    /// program would not last through that either.
+    async fn note_that_it_runs(
+        &self,
+        held: &ServiceLock,
+        mp: &Managed,
+        entry: &NativeRegistryEntry,
+    ) -> Result<(), NativeError> {
+        let noted = self.publish_entry(held, |current| *current = Some(entry.clone()));
+        if let Err((false, e)) = noted.await {
             return Err(e);
         }
+        mp.inner.lock().unwrap().recorded = Some(entry.clone());
+        Ok(())
+    }
+
+    /// What the gate has to start.
+    fn message_for_the_gate(&self, entry: &NativeRegistryEntry) -> Result<Vec<u8>, NativeError> {
+        serde_json::to_vec(&GateLaunchMsg {
+            version: GATE_PROTOCOL_VERSION,
+            app_dir: self.locks.app_dir().to_string_lossy().into_owned(),
+            slug: entry.slug.clone(),
+            bin_path: entry.bin_path.clone(),
+            args: entry.args.clone(),
+            env: entry.env.clone(),
+            expected_sha256: entry.sha256.clone(),
+        })
+        .map_err(|e| NativeError::Text(e.to_string()))
+    }
+
+    async fn identity_of_the_gate(&self, pid: i32) -> Result<(String, i64), NativeError> {
+        let deadline = Instant::now() + self.identity_wait;
+        loop {
+            let (exe, ct) = self.process_identity(pid);
+            if !exe.is_empty() && ct > 0 {
+                return Ok((exe, ct));
+            }
+            if Instant::now() >= deadline {
+                return Err(NativeError::Text(format!(
+                    "could not read identity of gate process pid={pid}; nothing was started"
+                )));
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    /// Steps 2 to 5 on Linux and macOS, where the gate itself becomes the program, with the same
+    /// number and the same start time.
+    async fn start_in_the_gate(
+        &self,
+        held: &ServiceLock,
+        mp: &Managed,
+        mut entry: NativeRegistryEntry,
+        pid: i32,
+        mut gate: GatePipes,
+        cancel: &CancellationToken,
+    ) -> Result<(), NativeError> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        // Step 2: Read the gate's pid, start time and path.
+        (entry.exe_path, entry.create_time) = self.identity_of_the_gate(pid).await?;
+
+        // Step 3: Write the entry with gate's pid, create_time and path. It is `starting`.
+        entry.pid = pid;
+        store_boot_ticks(&mut entry, pid);
+        self.note(held, mp, &entry).await?;
+        reached("noted", Path::new(&mp.slug)).map_err(|e| io_text(&e))?;
+
+        // Step 4: Send "go" (the launch payload) over the pipe and close stdin.
+        let message = self.message_for_the_gate(&entry)?;
+        // The user can have taken long to approve the change of the firewall.
+        if cancel.is_cancelled() {
+            return Err(NativeError::StopRequested);
+        }
+        gate.to
+            .write_all(&message)
+            .await
+            .map_err(|e| NativeError::Text(format!("gate pipe write failed: {e}")))?;
+        drop(gate.to);
+        // A good start closes the other pipe and says nothing on it.
+        let mut said = Vec::new();
+        let said = match tokio::time::timeout(GATE_ANSWER, gate.from.read_to_end(&mut said)).await {
+            Err(_) => "gate timed out before starting service".to_owned(),
+            Ok(Err(e)) => format!("gate stderr read failed: {e}"),
+            Ok(Ok(_)) => String::from_utf8_lossy(&said).trim().to_owned(),
+        };
+        if !said.is_empty() {
+            return Err(NativeError::Text(said));
+        }
+
+        // Step 5: Wait until the process shows the program of the service, and note that.
+        apply_native_resource_limits(pid as u32, &mp.res);
+        let (exe_path, create_time) = self.child_identity(pid, &mp.bin_path).await?;
+        // The gate says nothing either when it ends before it became the program.
+        if self.pid_to_record_async(pid, create_time).await <= 0 {
+            return Err(NativeError::Text(
+                "the program ended before its start could be confirmed".to_owned(),
+            ));
+        }
+        confirm(&mut entry);
+        if exe_path.is_empty() {
+            // It runs, and which program it is could not be read. The entry keeps `starting`: by
+            // its number and its start time the process is still known, and the next one who looks
+            // after it reads the program again.
+            entry
+                .extra
+                .insert(STARTING_FIELD.into(), serde_json::Value::Bool(true));
+        } else {
+            entry.exe_path = exe_path;
+        }
+        if create_time > 0 {
+            entry.create_time = create_time;
+        }
+        self.note_that_it_runs(held, mp, &entry).await?;
+        outlast_the_second_of(&entry).await;
+        Ok(())
+    }
+
+    /// The same steps on Windows, where the program is another process than the gate. The gate
+    /// makes it, and it does not run yet. It runs once the list has it. When this app or the gate
+    /// ends before that, Windows ends the process too, so a program that runs is always in the
+    /// list, with its own number and start time. The entry is `starting` until the gate has said
+    /// that it runs, and names the gate, for who finds it without an answer
+    /// ([`Self::gate_let_it_run`]).
+    async fn start_beside_the_gate(
+        &self,
+        held: &ServiceLock,
+        mp: &Managed,
+        mut entry: NativeRegistryEntry,
+        gate_pid: i32,
+        mut gate: GatePipes,
+        cancel: &CancellationToken,
+    ) -> Result<(), NativeError> {
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
+
+        // First the gate makes the process.
+        let noted = GateNoted {
+            pid: gate_pid,
+            create_time: self.identity_of_the_gate(gate_pid).await?.1,
+        };
+        let noted = serde_json::to_value(noted).map_err(|e| NativeError::Text(e.to_string()))?;
+        entry.extra.insert(GATE_FIELD.into(), noted);
+        let no_pipe = |e: io::Error| NativeError::Text(format!("gate pipe write failed: {e}"));
+        let mut message = self.message_for_the_gate(&entry)?;
+        message.push(b'\n');
+        gate.to.write_all(&message).await.map_err(no_pipe)?;
+        let mut line = String::new();
+        let made = match tokio::time::timeout(GATE_ANSWER, gate.from.read_line(&mut line)).await {
+            Err(_) => Err("gate timed out before starting service".to_owned()),
+            Ok(Err(e)) => Err(format!("gate stderr read failed: {e}")),
+            Ok(Ok(0)) => Err("gate exited without confirming service start".to_owned()),
+            Ok(Ok(_)) => match line.trim().strip_prefix(GATE_MADE) {
+                Some(made) => serde_json::from_str::<GateMade>(made)
+                    .map_err(|e| format!("invalid gate start payload: {e}")),
+                None => Err(line.trim().to_owned()),
+            },
+        };
+        let made = made.map_err(NativeError::Text)?;
+        reached("made", Path::new(&mp.slug)).map_err(|e| io_text(&e))?;
+        let job = NativeJob::of_process(made.pid, &made.exe_path, made.create_time)
+            .map_err(NativeError::Text)?
+            .ok_or_else(|| {
+                NativeError::Text("the new process ended before it could run".to_owned())
+            })?;
+        mp.inner.lock().unwrap().job = Some(job);
+        apply_native_resource_limits(made.pid, &mp.res);
+        entry.pid = made.pid as i32;
+        entry.exe_path = made.exe_path;
+        entry.create_time = made.create_time;
+        self.note(held, mp, &entry).await?;
+        reached("noted", Path::new(&mp.slug)).map_err(|e| io_text(&e))?;
+
+        // The user can have taken long to approve the change of the firewall.
+        if cancel.is_cancelled() {
+            return Err(NativeError::StopRequested);
+        }
+        // Now it may run. The gate says by its end whether it does.
+        gate.to.write_all(GATE_GO).await.map_err(no_pipe)?;
+        gate.to.flush().await.map_err(no_pipe)?;
+        let deadline = Instant::now() + GATE_ANSWER;
+        let ended = loop {
+            let ended = match &mut mp.inner.lock().unwrap().child {
+                Some(child) => child.try_wait().map_err(|e| io_text(&e))?,
+                None => None,
+            };
+            if ended.is_some() || Instant::now() >= deadline {
+                break ended;
+            }
+            tokio::time::sleep(LIST_POLL).await;
+        };
+        if !ended.is_some_and(|status| status.success()) {
+            let mut said = String::new();
+            let read = gate.from.read_to_string(&mut said);
+            let _ = tokio::time::timeout(LIST_POLL, read).await;
+            return Err(NativeError::Text(format!(
+                "the gate did not start the service: {}",
+                said.trim()
+            )));
+        }
+        // Then the program itself is looked at: it can have ended at once.
+        if self.look(&entry, LOOK_AGAIN, is_certain).await == EntryOwnership::NotOurs {
+            return Err(NativeError::Text(
+                "the program ended before its start could be confirmed".to_owned(),
+            ));
+        }
+        confirm(&mut entry);
+        self.note_that_it_runs(held, mp, &entry).await?;
+        let mut g = mp.inner.lock().unwrap();
+        g.pid = Some(made.pid);
+        g.child = None;
+        g.adopted = true;
         Ok(())
     }
 }
@@ -3167,10 +3423,25 @@ struct GateLaunchMsg {
     expected_sha256: String,
 }
 
+/// What this app says to a gate and hears from it.
+struct GatePipes {
+    to: tokio::process::ChildStdin,
+    from: tokio::io::BufReader<tokio::process::ChildStderr>,
+}
+
+/// The process that a gate made on Windows. It does not run yet.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-struct GateStartedWindows {
+struct GateMade {
     pid: u32,
     exe_path: String,
+    create_time: i64,
+}
+
+/// The gate itself, in an entry that it starts ([`GATE_FIELD`]).
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GateNoted {
+    pid: i32,
     create_time: i64,
 }
 
@@ -3179,6 +3450,11 @@ fn is_starting_entry(e: &NativeRegistryEntry) -> bool {
         .get(STARTING_FIELD)
         .and_then(serde_json::Value::as_bool)
         .unwrap_or(false)
+}
+
+/// What the user wanted before a start. Without an entry nobody wanted anything.
+fn wish_of(before: Option<&NativeRegistryEntry>) -> String {
+    before.map_or_else(|| "stopped".into(), |e| e.desired.clone())
 }
 
 fn is_own_group_entry(e: &NativeRegistryEntry) -> bool {
@@ -3190,13 +3466,6 @@ fn is_own_group_entry(e: &NativeRegistryEntry) -> bool {
 
 fn is_plain_slug(slug: &str) -> bool {
     !slug.is_empty() && slug != "." && slug != ".." && !slug.contains(['/', '\\', ':', '\0'])
-}
-
-async fn rotate_log_async(path: PathBuf, cap: u64) {
-    if cap == 0 {
-        return;
-    }
-    let _ = tokio::task::spawn_blocking(move || rotate_log_if_needed(&path, cap)).await;
 }
 
 fn store_boot_ticks(entry: &mut NativeRegistryEntry, pid: i32) {
@@ -3259,17 +3528,23 @@ fn run_native_gate_inner() -> Result<i32, String> {
         return Err("refusing --native-gate: parent process is not the same executable".into());
     }
 
-    // Read launch message from stdin with a 30-second timeout so a leaked pipe FD never hangs.
-    let (tx, rx) = std::sync::mpsc::channel();
+    // One line is the message, up to the end of the pipe or, on Windows, up to the yes that comes
+    // later. Both have a limit, so a leaked pipe never keeps this process.
+    let (tx, lines) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let res = io::stdin()
-            .take((MAX_GATE_MSG_BYTES + 1) as u64)
-            .read_to_end(&mut buf)
-            .map(|_| buf);
-        let _ = tx.send(res);
+        let mut stdin = io::BufReader::new(io::stdin());
+        loop {
+            let mut line = Vec::new();
+            let read = (&mut stdin)
+                .take((MAX_GATE_MSG_BYTES + 1) as u64)
+                .read_until(b'\n', &mut line);
+            let is_over = !matches!(read, Ok(n) if n > 0);
+            if tx.send(read.map(|_| line)).is_err() || is_over {
+                return;
+            }
+        }
     });
-    let raw = match rx.recv_timeout(Duration::from_secs(30)) {
+    let raw = match lines.recv_timeout(GATE_WAIT) {
         Ok(Ok(b)) => b,
         Ok(Err(e)) => return Err(format!("gate stdin read failed: {e}")),
         Err(_) => return Err("gate timed out waiting for go signal".into()),
@@ -3293,15 +3568,15 @@ fn run_native_gate_inner() -> Result<i32, String> {
     let bin_path = PathBuf::from(&msg.bin_path);
     validate_no_symlink_escape(&slug_dir, &canon_slug_dir, &bin_path)?;
 
-    // Validate installed files match VERIFIED_MARK when expected_sha256 is set.
+    // Validate installed files match VERIFIED_MARK. Every program has a checksum.
     let expected = msg.expected_sha256.trim();
-    if !expected.is_empty() {
-        let mark_path = canon_slug_dir.join(VERIFIED_MARK);
-        let mark = std::fs::read_to_string(&mark_path)
-            .map_err(|_| "installed files checksum mark missing".to_owned())?;
-        if !mark.trim().eq_ignore_ascii_case(expected) {
-            return Err("installed files checksum does not match recorded sha256".into());
-        }
+    if !is_hex_sha256(expected) {
+        return Err("refusing a program without a checksum".into());
+    }
+    let mark = std::fs::read_to_string(canon_slug_dir.join(VERIFIED_MARK))
+        .map_err(|_| "installed files checksum mark missing".to_owned())?;
+    if !mark.trim().eq_ignore_ascii_case(expected) {
+        return Err("installed files checksum does not match recorded sha256".into());
     }
 
     // Derive log_path inside the gate from the validated service directory (never trust caller).
@@ -3320,6 +3595,7 @@ fn run_native_gate_inner() -> Result<i32, String> {
 
     #[cfg(unix)]
     {
+        reached("becomes", Path::new(&msg.slug)).map_err(|e| e.to_string())?;
         cashpilot_desktop_runtime::process_probe::exec_with_error_pipe(
             &bin_path, &msg.args, &env_pairs, out_file, err_file,
         )?;
@@ -3327,25 +3603,29 @@ fn run_native_gate_inner() -> Result<i32, String> {
     }
     #[cfg(windows)]
     {
-        cashpilot_desktop_runtime::process_probe::spawn_windows_gate_detached(
+        cashpilot_desktop_runtime::process_probe::windows_gate(
             &bin_path,
             &msg.args,
             &env_pairs,
             out_file,
             err_file,
             |pid, exe_path, create_time| {
-                let payload = serde_json::to_string(&GateStartedWindows {
+                let made = serde_json::to_string(&GateMade {
                     pid,
                     exe_path: exe_path.to_owned(),
                     create_time,
                 })
                 .map_err(|e| e.to_string())?;
                 let mut err = io::stderr();
-                writeln!(err, "OK:{payload}").map_err(|e| e.to_string())?;
-                err.flush().map_err(|e| e.to_string())
+                writeln!(err, "{GATE_MADE}{made}").map_err(|e| e.to_string())?;
+                err.flush().map_err(|e| e.to_string())?;
+                // The end of the pipe is the end of the app, and no yes.
+                match lines.recv_timeout(GATE_WAIT) {
+                    Ok(Ok(yes)) if yes == GATE_GO => Ok(()),
+                    _ => Err("the app gave no yes, so the service does not run".to_owned()),
+                }
             },
-        )
-        .map_err(|e| format!("ERR:{e}"))?;
+        )?;
         Ok(0)
     }
     #[cfg(not(any(unix, windows)))]
@@ -3422,7 +3702,22 @@ fn mark_stopped(entry: &mut Option<NativeRegistryEntry>) {
     if let Some(e) = entry {
         e.pid = 0;
         e.desired = "stopped".into();
+        is_not_starting(e);
     }
+}
+
+fn is_not_starting(entry: &mut NativeRegistryEntry) {
+    for mark in [STARTING_FIELD, WANTED_FIELD, GATE_FIELD] {
+        entry.extra.remove(mark);
+    }
+}
+
+/// The start of this entry is confirmed: the service runs, and it shall go on.
+fn confirm(entry: &mut NativeRegistryEntry) {
+    if entry.extra.contains_key(WANTED_FIELD) {
+        entry.desired = "running".into();
+    }
+    is_not_starting(entry);
 }
 
 /// Go `containerName`.
@@ -3505,9 +3800,10 @@ fn errno_text(e: &io::Error) -> String {
     }
 }
 
-/// Copy-truncate rotation for a direct-append log file: if `path` exceeds `cap`, copies its
-/// contents into `<path>.1` (mode 0600) and truncates the open `path` in place so any running
-/// child writing with `O_APPEND` keeps writing at offset 0 with no broken pipe.
+/// Copy-truncate rotation for a direct-append log file: if `path` exceeds `cap`, copies the last
+/// `cap` bytes of it into `<path>.1` (mode 0600) and truncates the open `path` in place so any
+/// running child writing with `O_APPEND` keeps writing at offset 0 with no broken pipe. Without
+/// this app nobody cuts it, so it can be far larger than `cap` by then.
 pub fn rotate_log_if_needed(path: &Path, cap: u64) -> io::Result<bool> {
     if cap == 0 {
         return Ok(false);
@@ -3526,7 +3822,8 @@ pub fn rotate_log_if_needed(path: &Path, cap: u64) -> io::Result<bool> {
         .open(path)?;
     let backup = PathBuf::from(format!("{}.1", path.to_string_lossy()));
     let mut dst = open_truncate(&backup)?;
-    io::copy(&mut src, &mut dst)?;
+    src.seek(io::SeekFrom::Start(len - cap))?;
+    io::copy(&mut (&src).take(cap), &mut dst)?;
     dst.flush()?;
     src.set_len(0)?;
     Ok(true)
@@ -3688,7 +3985,8 @@ fn write_mode(p: &Path, data: &[u8], mode: u32) -> io::Result<()> {
     set_mode(p, mode)
 }
 
-/// A verified artifact extracted beside the installed files. Dropping it clears the
+/// A verified artifact extracted beside the installed files. The previous files stay in the
+/// staging folder until its program runs. Dropping it settles which files stay, and clears the
 /// staging folder, except previous files that are not back in their place.
 struct StagedUpdate {
     slug_dir: PathBuf,
@@ -3700,7 +3998,8 @@ struct StagedUpdate {
     /// Files of the artifact, relative, the executable last.
     files: Vec<PathBuf>,
     sha256: String,
-    published: bool,
+    /// It is in place, and whether it stays is not settled.
+    published: Option<Published>,
 }
 
 /// What a publish changed so far, so that it can be taken back.
@@ -3710,6 +4009,8 @@ struct Published {
     moved: Vec<(PathBuf, PathBuf)>,
     dirs: Vec<PathBuf>,
     files: Vec<PathBuf>,
+    /// The mark of the update is in its place.
+    marked: bool,
 }
 
 #[derive(Debug)]
@@ -3735,7 +4036,7 @@ impl StagedUpdate {
             dirs: Vec::new(),
             files: Vec::new(),
             sha256: bin.sha256.trim().to_lowercase(),
-            published: false,
+            published: None,
         };
         let new = update.new_dir();
         create_dir_mode(&new).map_err(|e| io_text(&e))?;
@@ -3798,8 +4099,7 @@ impl StagedUpdate {
                     .read(true)
                     .write(cfg!(windows))
                     .open(entry.path())?;
-                // Some filesystems cannot flush; the files are still whole.
-                let _ = f.sync_all();
+                reached("flush", &rel).and_then(|()| f.sync_all())?;
                 self.files.push(rel);
             }
         }
@@ -3829,11 +4129,11 @@ impl StagedUpdate {
 
     /// Puts the update in place of the installed files. On an error the previous files
     /// and their mark are put back.
-    fn publish(mut self, _held: &ServiceLock) -> Result<(), PublishFailed> {
+    fn publish(&mut self, _held: &ServiceLock) -> Result<(), PublishFailed> {
         let mut done = Published::default();
         match self.swap(&mut done) {
             Ok(()) => {
-                self.published = true;
+                self.published = Some(done);
                 Ok(())
             }
             Err(error) => Err(PublishFailed {
@@ -3841,6 +4141,42 @@ impl StagedUpdate {
                 restored: self.undo(&done),
             }),
         }
+    }
+
+    /// The new program runs, so the previous files are no longer needed.
+    fn keep(&mut self) {
+        if self.published.take().is_some() {
+            let _ = remove_tree(&self.staging);
+        }
+    }
+
+    /// The new program does not run. The files that stay are the ones that the list names: a
+    /// start that failed brings the entry of before back, and one that was only cut off leaves
+    /// its own. Without previous files the new ones stay for the next try. Answers whether
+    /// everything is in its place.
+    fn settle(&mut self) -> bool {
+        match &self.published {
+            None => return true,
+            Some(done) if !done.moved.is_empty() && !self.is_in_the_list() => {}
+            Some(_) => {
+                self.keep();
+                return true;
+            }
+        }
+        let done = self.published.take().unwrap_or_default();
+        self.undo(&done)
+    }
+
+    fn is_in_the_list(&self) -> bool {
+        let (Some(slug), Some(app_dir)) = (
+            self.slug_dir.file_name().and_then(|name| name.to_str()),
+            self.slug_dir.parent().and_then(Path::parent),
+        ) else {
+            return false;
+        };
+        let list = native_registry::read(app_dir).unwrap_or_default();
+        let entry = list.entries.get(slug);
+        entry.is_some_and(|e| e.sha256.trim().eq_ignore_ascii_case(&self.sha256))
     }
 
     /// The mark goes first and comes back last, so it never stands beside a mix of old
@@ -3885,12 +4221,21 @@ impl StagedUpdate {
         write_mode(&staged_mark, self.sha256.as_bytes(), 0o600).map_err(|e| io_text(&e))?;
         retry
             .run(|| std::fs::rename(&staged_mark, &mark))
-            .map_err(|e| io_text(&e))
+            .map_err(|e| io_text(&e))?;
+        done.marked = true;
+        Ok(())
     }
 
-    /// Answers whether everything is back. The mark returns only when every file did.
+    /// Answers whether everything is back. The mark returns only when every file did, and the one
+    /// of the update goes before its files. When it cannot go, nothing else does: a mark never
+    /// stands beside files that are not its own.
     fn undo(&self, done: &Published) -> bool {
         let retry = Retries::new();
+        let mark = self.slug_dir.join(VERIFIED_MARK);
+        let unmark = || reached("unmark", &mark).and_then(|()| std::fs::remove_file(&mark));
+        if done.marked && retry.run(unmark).is_err() {
+            return false;
+        }
         let mut restored = true;
         for target in &done.files {
             restored &= retry.run(|| std::fs::remove_file(target)).is_ok();
@@ -3898,7 +4243,6 @@ impl StagedUpdate {
         for dir in done.dirs.iter().rev() {
             let _ = std::fs::remove_dir(dir);
         }
-        let mark = self.slug_dir.join(VERIFIED_MARK);
         for (target, backup) in done.moved.iter().rev() {
             if *target == mark && !restored {
                 continue;
@@ -3911,12 +4255,9 @@ impl StagedUpdate {
 
 impl Drop for StagedUpdate {
     fn drop(&mut self) {
+        self.settle();
         // What stays is cleared by the next deploy.
-        let _ = if self.published {
-            remove_tree(&self.staging)
-        } else {
-            clear_staging(&self.staging)
-        };
+        let _ = clear_staging(&self.staging);
     }
 }
 
@@ -3977,6 +4318,17 @@ fn new_kept_dir(staging: &Path) -> Result<PathBuf, NativeError> {
     Err(NativeError::Text(format!(
         "{MAX_KEPT} updates stopped halfway and their previous files are still in {old:?}; move that folder away to update again"
     )))
+}
+
+/// Whether an update kept previous files and did not settle which ones stay. The next deploy then
+/// installs everything again. When nobody can say, it counts as a yes.
+fn keeps_previous_files(staging: &Path) -> bool {
+    let entries = |dir: &Path| match std::fs::read_dir(dir) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        dir => dir.and_then(|dir| dir.collect::<io::Result<Vec<_>>>()),
+    };
+    let is_used = |dir: std::fs::DirEntry| entries(&dir.path()).map_or(true, |f| !f.is_empty());
+    entries(&staging.join("old")).map_or(true, |dirs| dirs.into_iter().any(is_used))
 }
 
 /// Clears what an unfinished deploy left, but not the previous files it moved away:
@@ -4733,6 +5085,121 @@ mod tests {
         assert!(fw.0.scripts.lock().unwrap()[1].contains("Remove-NetFirewallRule"));
     }
 
+    /// The user says no to the change of the firewall: nothing is removed, and it runs again.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_removal_that_is_refused_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = script(&format!("trap 'exit 0' TERM; {WAIT}"));
+        let fw = Arc::new(HostFirewall(FakeFirewallHost::default()));
+        let mut spec = deploy_spec("https://x/earner", &body, "none");
+        let dl = MapDownloader(
+            Mutex::new([("https://x/earner".to_owned(), body)].into()),
+            Mutex::default(),
+        );
+        let direct = Arc::new(FakeDirectStart::default());
+        let mut p = NativeProvider::new(dir.path(), direct, fw.clone(), Arc::new(dl));
+        let (os, arch) = go_os_arch();
+        p.set_platform(os, arch);
+        let p = Arc::new(p);
+        spec.service.binaries[0].firewall_block = vec!["10.0.0.0/8".into()];
+        spec.admin_approval = Some(p.admin_step(&spec.service, "demo").unwrap());
+        let held = hold(&p, "demo").await;
+        p.deploy(&held, &spec, None).await.unwrap();
+        *fw.0.elevate_error.lock().unwrap() = Some(firewall::ElevatedError {
+            exit_code: Some(firewall::EXIT_CANCELLED),
+            message: "no".into(),
+        });
+        for wish in ["running", "stopped"] {
+            if wish == "stopped" {
+                p.stop(&held, "demo", 1).await.unwrap();
+            }
+            p.remove(&held, "demo", 1).await.unwrap_err();
+            assert!(p.base_dir().join("demo").join("earner").exists(), "{wish}");
+            assert_eq!(p.list().unwrap()[0].status, wish);
+            assert_eq!(p.read_registry().unwrap().entries["demo"].desired, wish);
+        }
+        *fw.0.elevate_error.lock().unwrap() = None;
+        p.remove(&held, "demo", 1).await.unwrap();
+        assert!(!p.base_dir().join("demo").exists());
+        assert!(fw.0.rules.lock().unwrap().is_empty());
+    }
+
+    /// The mark says that the files are whole, so it must not come when the disk did not take them.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_program_that_the_disk_did_not_take_is_not_installed() {
+        use cashpilot_desktop_runtime::fault::set_hook;
+        let dir = tempfile::tempdir().unwrap();
+        let body = script("exit 0");
+        let spec = deploy_spec("https://x/earner", &body, "none");
+        let (p, _) = provider(dir.path(), &[("https://x/earner", body)]);
+        let held = hold(&p, "demo").await;
+        set_hook(Some(Box::new(|point| match point {
+            "flush earner" => Err(io::Error::other("no space left")),
+            _ => Ok(()),
+        })));
+        let deployed = p.deploy(&held, &spec, None).await;
+        set_hook(None);
+        let why = deployed.map(|i| i.status).unwrap_err().to_string();
+        assert!(why.contains("no space left"), "{why}");
+        assert!(!p.base_dir().join("demo").join(VERIFIED_MARK).exists());
+    }
+
+    /// Without its own program the app cannot note a service before it runs, so it starts none.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn without_its_own_program_the_app_starts_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = script(WAIT);
+        let spec = deploy_spec("https://x/earner", &body, "none");
+        let (mut p, _) = provider(dir.path(), &[("https://x/earner", body)]);
+        let gate = Gate::of(Err(io::Error::other("it is gone")));
+        Arc::get_mut(&mut p).unwrap().set_gate(gate);
+        let held = hold(&p, "demo").await;
+        let deployed = p.deploy(&held, &spec, None).await;
+        let _ = p.stop(&held, "demo", 1).await;
+        let why = deployed.map(|i| i.status).unwrap_err().to_string();
+        assert!(why.contains("it is gone"), "{why}");
+        assert!(p.read_registry().unwrap().entries.is_empty());
+    }
+
+    /// Without the app nobody cuts the log, so it can be far too long when one comes back.
+    #[test]
+    fn a_long_log_leaves_its_end_and_no_more() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("log");
+        std::fs::write(&log, [vec![b'a'; 5_000], vec![b'b'; 100]].concat()).unwrap();
+        assert!(rotate_log_if_needed(&log, 100).unwrap());
+        assert_eq!(
+            std::fs::read(dir.path().join("log.1")).unwrap(),
+            [b'b'; 100]
+        );
+        assert_eq!(std::fs::metadata(&log).unwrap().len(), 0);
+    }
+
+    /// Something is in the way of the copy. That is said once, and the service runs.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_log_that_cannot_be_cut_is_told_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = script(&format!("trap 'exit 0' TERM; echo 0123456789; {WAIT}"));
+        let spec = deploy_spec("https://x/earner", &body, "none");
+        let (mut p, _) = provider(dir.path(), &[("https://x/earner", body)]);
+        let own = Arc::get_mut(&mut p).unwrap();
+        own.log_cap = 4;
+        own.log_check_interval = Duration::from_millis(10);
+        std::fs::create_dir_all(p.base_dir().join("demo/log.1")).unwrap();
+        let said = Arc::new(Mutex::new(Vec::new()));
+        let events = Arc::clone(&said);
+        p.set_event_recorder(move |_, event, _| events.lock().unwrap().push(event.to_owned()));
+        let held = hold(&p, "demo").await;
+        p.deploy(&held, &spec, None).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        p.stop(&held, "demo", 1).await.unwrap();
+        assert_eq!(*said.lock().unwrap(), ["log_error"]);
+    }
+
     /// Waits about a minute at most, so that a failed test leaves no process behind.
     #[cfg(unix)]
     const WAIT: &str = "i=0; while [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done";
@@ -4972,11 +5439,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let demo = dir.path().join("demo");
         let held = Arc::new(ServiceLocks::new(dir.path()).try_lock("demo").unwrap());
-        let update = staged(&demo);
+        let mut update = staged(&demo);
         // The executable is published last; without it every other file is in place.
         std::fs::remove_file(update.new_dir().join("earner")).unwrap();
         let failed = update.publish(&held).expect_err("a staged file is gone");
         assert!(failed.restored, "{}", failed.error);
+        drop(update);
         let mut names: Vec<_> = std::fs::read_dir(&demo)
             .unwrap()
             .map(|e| e.unwrap().file_name().into_string().unwrap())
@@ -5102,7 +5570,7 @@ mod tests {
 
         // A publish that fails and is undone leaves them too, and adds none.
         let bin = &deploy_spec("https://x/3", &v3, "none").service.binaries[0];
-        let update = StagedUpdate::extract(&demo, bin, &v3, 1 << 20).unwrap();
+        let mut update = StagedUpdate::extract(&demo, bin, &v3, 1 << 20).unwrap();
         std::fs::remove_file(update.new_dir().join("earner")).unwrap();
         assert!(update.publish(&held).unwrap_err().restored);
         assert_eq!(kept(&demo), only);
@@ -5184,6 +5652,14 @@ mod tests {
         assert!(installed == v1);
         assert_eq!(now, 0);
         assert!(direct.asked()[2..].iter().all(|(_, l)| l.is_none()));
+    }
+
+    #[test]
+    fn only_an_answer_says_that_a_child_has_ended() {
+        let ended = Some(std::process::ExitStatus::default());
+        assert!(has_ended(&Ok(ended)));
+        assert!(!has_ended(&Ok(None)));
+        assert!(!has_ended(&Err(io::Error::other("no answer"))));
     }
 
     // A crashed process that may not start again stays stopped, once and for good.
@@ -5790,7 +6266,7 @@ mod tests {
     // now a cache hit, brings the service back.
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn start_refuses_files_its_entry_does_not_describe() {
+    async fn a_redeploy_that_does_not_start_keeps_the_old_version() {
         let dir = tempfile::tempdir().unwrap();
         let (v1, v2) = (earner("v1", ""), earner("v2", ""));
         let dl = Arc::new(MapDownloader(
@@ -5824,35 +6300,101 @@ mod tests {
         let failed = p.deploy(&held, &spec, None).await.map(|_| ());
         let installed = std::fs::read(p.base_dir().join("demo/earner")).unwrap();
         let entry = p.read_registry().unwrap().entries["demo"].clone();
-        let started = p.start(&held, "demo").await;
+        let running = os_stats(recorded_pid(&p)).alive;
         let restarted = p.restart(&held, "demo", 5).await;
-        let running = p.procs.lock().unwrap().contains_key("demo");
-        if running {
-            p.stop(&held, "demo", 5).await.unwrap();
-        }
         *fw.0.elevate_error.lock().unwrap() = None;
         deploy_ready(&p, &held, &spec).await;
         let again = p.restart(&held, "demo", 5).await;
         p.stop(&held, "demo", 5).await.unwrap();
         assert!(failed.is_err());
-        assert!(installed == v2, "the case needs the new files in place");
+        assert!(installed == v1, "the new files stay");
         assert_eq!(entry.sha256, sha_of(&v1));
         assert!(entry.firewall_block.is_empty());
-        for got in [started, restarted] {
-            let err = got.expect_err("ran under the old policy").to_string();
+        assert!(running, "the old version does not run again");
+        restarted.unwrap();
+        again.unwrap();
+    }
+
+    // The app was killed after the new files were in place and before the list had them.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn start_refuses_files_its_entry_does_not_describe() {
+        let dir = tempfile::tempdir().unwrap();
+        let (v1, v2) = (earner("v1", ""), earner("v2", ""));
+        let (p, _) = provider(dir.path(), &[("https://x/1", v1.clone())]);
+        let held = hold(&p, "demo").await;
+        deploy_ready(&p, &held, &deploy_spec("https://x/1", &v1, "none")).await;
+        p.stop(&held, "demo", 5).await.unwrap();
+        let bin = &deploy_spec("https://x/2", &v2, "none").service.binaries[0];
+        let demo = p.base_dir().join("demo");
+        let mut update = StagedUpdate::extract(&demo, bin, &v2, 1 << 20).unwrap();
+        assert!(update.publish(&held).is_ok());
+        std::mem::forget(update);
+        for got in [
+            p.start(&held, "demo").await,
+            p.restart(&held, "demo", 5).await,
+        ] {
+            let err = got
+                .expect_err("it ran files of another version")
+                .to_string();
             assert!(err.contains("deploy it again"), "{err}");
         }
-        assert!(!running);
-        again.unwrap();
-        assert_eq!(dl.1.lock().unwrap().len(), 2, "the retry is a cache hit");
+        assert!(!p.is_supervised("demo"));
+    }
+
+    // Nobody said whether an update that is in place stays. The list does.
+    #[cfg(unix)]
+    #[test]
+    fn an_update_that_was_cut_off_leaves_the_files_of_the_list() {
+        for (listed, stays) in [("", false), ("one", false), ("new", true)] {
+            let dir = tempfile::tempdir().unwrap();
+            let demo = dir.path().join("native/demo");
+            let held = Arc::new(ServiceLocks::new(dir.path()).try_lock("demo").unwrap());
+            let mut update = staged(&demo);
+            let sha256 = match listed {
+                "new" => update.sha256.clone(),
+                other => other.to_owned(),
+            };
+            native_registry::update_entry(&held, |e| {
+                *e = Some(NativeRegistryEntry {
+                    slug: "demo".into(),
+                    sha256: sha256.clone(),
+                    ..Default::default()
+                });
+            })
+            .unwrap();
+            assert!(update.publish(&held).is_ok());
+            assert_eq!(std::fs::read(demo.join("earner")).unwrap(), b"v2");
+            drop(update);
+            let now = ["earner", "a", VERIFIED_MARK]
+                .map(|name| std::fs::read_to_string(demo.join(name)).unwrap());
+            assert_eq!(now[0], if stays { "v2" } else { "v1" }, "{listed}");
+            assert_eq!(now[1], if stays { "a2" } else { "a1" }, "{listed}");
+            assert_eq!(now[2].trim() == "one", !stays, "{listed}");
+            assert_eq!(demo.join("new/z").exists(), stays, "{listed}");
+            assert!(!demo.join(STAGING_DIR).exists());
+        }
+
+        // Nothing was installed before, so the new files stay for the next try.
+        let dir = tempfile::tempdir().unwrap();
+        let demo = dir.path().join("native/demo");
+        let held = Arc::new(ServiceLocks::new(dir.path()).try_lock("demo").unwrap());
+        std::fs::create_dir_all(&demo).unwrap();
+        let bin = &deploy_spec("https://x/1", b"v1", "none").service.binaries[0];
+        let mut update = StagedUpdate::extract(&demo, bin, b"v1", 1 << 20).unwrap();
+        assert!(update.publish(&held).is_ok());
+        drop(update);
+        assert_eq!(std::fs::read(demo.join("earner")).unwrap(), b"v1");
+        assert!(demo.join(VERIFIED_MARK).exists());
+        assert!(!demo.join(STAGING_DIR).exists());
     }
 
     // The entries that may start: Go's (its catalog's spelling of the checksum, and no
-    // field of this build) and one with no checksum, mark or not. A running process is
+    // field of this build). One with no checksum may not, mark or not. A running process is
     // left alone, though a restart could not bring it back.
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn start_compares_only_a_recorded_checksum() {
+    async fn a_start_needs_the_checksum_of_what_is_installed() {
         let dir = tempfile::tempdir().unwrap();
         let v1 = earner("v1", "");
         let sha = sha_of(&v1);
@@ -5894,7 +6436,7 @@ mod tests {
         }
         noop.unwrap();
         assert!(refused.is_err() && kept, "stopped with no way back");
-        assert_eq!(got, [true, true, true, true, false, false]);
+        assert_eq!(got, [true, true, false, false, false, false]);
     }
 
     // One step waits 7 times at most, and all steps share 40 waits.
@@ -6095,6 +6637,7 @@ mod tests {
             done: CancellationToken::new(),
             supervised: Mutex::default(),
             lock_failure_sent: AtomicBool::new(false),
+            log_failure_sent: AtomicBool::new(false),
         })
     }
 

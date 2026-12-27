@@ -1056,6 +1056,7 @@ async fn a_child_that_is_not_recorded_and_does_not_end_is_not_forgotten() {
             *entry = Some(NativeRegistryEntry {
                 slug: "demo".into(),
                 bin_path: app.folder().join("earner").display().to_string(),
+                sha256: hex::encode(Sha256::digest(earner("v1"))),
                 desired: "stopped".into(),
                 ..Default::default()
             })
