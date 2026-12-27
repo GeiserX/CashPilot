@@ -11,6 +11,7 @@ use cashpilot_desktop_fleet::{
     RemoteDeployAnswer, RemoteDeployState, TransportError, UpstreamTransport, WorkerClientError,
     WorkerCommandTransport, WorkerDeployRequest, worker_identity,
 };
+use cashpilot_desktop_runtime::config::update_config;
 use cashpilot_desktop_services::DesktopCatalogProvider;
 use cashpilot_desktop_services::catalog_view::shipped;
 use serde_json::{Value, json};
@@ -200,13 +201,47 @@ fn config(dir: &Path) -> Value {
     serde_json::from_str(&raw).unwrap()
 }
 
-/// Another process saves this.
+/// Another process saves this. It keeps the settings locked meanwhile, like the app does.
 fn saved_elsewhere(dir: &Path, key: &str, value: Value) {
+    let lock = std::fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("config.json.lock"))
+        .unwrap();
+    lock.lock().unwrap();
     let mut now = config(dir);
     now[key] = value;
     let new = dir.join("config.json.elsewhere");
     std::fs::write(&new, now.to_string()).unwrap();
     std::fs::rename(new, dir.join("config.json")).unwrap();
+    lock.unlock().unwrap();
+}
+
+/// The app reads the settings, another process saves, and then the app writes what it read.
+#[test]
+fn what_another_process_saves_stays_while_the_app_saves() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = dir.path();
+    std::fs::write(at.join("config.json"), "{}").unwrap();
+    std::thread::scope(|scope| {
+        let wait = |file: &std::fs::File| file.lock().map(|()| true).map_err(|e| e.to_string());
+        let saved = update_config(at, &wait, |app, _| {
+            app.collect_interval_minutes = 17;
+            let (done, other) = std::sync::mpsc::channel();
+            scope.spawn(move || {
+                saved_elsewhere(at, "upstreamHistoryPushedTo", json!(SERVER));
+                let _ = done.send(());
+            });
+            // Without the lock it is done now, and the app writes over it.
+            let _ = other.recv_timeout(Duration::from_millis(300));
+            true
+        });
+        assert_eq!(saved, Ok(Some(true)));
+    });
+    let now = config(at);
+    assert_eq!(now["collectIntervalMinutes"], 17);
+    assert_eq!(now["upstreamHistoryPushedTo"], SERVER);
 }
 
 /// The switch of the settings counts at once, also one that another process saved.
@@ -670,12 +705,16 @@ async fn a_joined_app_hands_over_what_it_recorded_before() {
 
     let sent = hub.history.lock().unwrap().clone();
     assert_eq!(sent.len(), with_the_note, "it went out again");
-    let (taken, refused) = sent.split_last().unwrap();
-    assert_eq!(
-        taken.2, 0,
-        "the note came without a request that the server took"
+    let codes: Vec<u16> = sent.iter().map(|r| r.2).collect();
+    let refused = codes.iter().take_while(|c| **c == 401).count();
+    let taken = &codes[refused..];
+    assert!(refused > 0, "{codes:?}");
+    // The save above can end the link after the server took the rows and before the note is there.
+    // Then the next link sends them again, and the server replaces what it has.
+    assert!(
+        !taken.is_empty() && taken.iter().all(|c| *c == 0),
+        "the note came without a request that the server took: {codes:?}"
     );
-    assert!(!refused.is_empty() && refused.iter().all(|r| r.2 == 401));
     let beats = hub.beats.sent_payloads();
     let id = &beats.last().unwrap().1.client_id;
     for (key, what, _) in &sent {
