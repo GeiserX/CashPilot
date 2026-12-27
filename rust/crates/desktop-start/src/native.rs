@@ -670,3 +670,25 @@ impl Desktop {
         self.native.let_go().await;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cashpilot_desktop_native::native::is_hex_sha256;
+    use cashpilot_desktop_services::catalog_view::shipped;
+
+    /// Nothing without a checksum is downloaded or started, so each program needs one.
+    #[test]
+    fn every_program_of_the_catalog_has_a_checksum() {
+        let catalog = DesktopCatalogProvider::new(shipped().catalog());
+        let programs: Vec<_> = catalog
+            .list_visible()
+            .iter()
+            .flat_map(|s| NativeService::from_catalog(&s.raw).binaries)
+            .collect();
+        assert!(!programs.is_empty());
+        for program in programs {
+            assert!(is_hex_sha256(&program.sha256), "{}", program.url);
+        }
+    }
+}

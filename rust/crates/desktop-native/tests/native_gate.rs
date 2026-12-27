@@ -779,6 +779,39 @@ mod unix_gate_tests {
             !out.status.success(),
             "gate must refuse symlink binary inside service folder"
         );
+
+        // 8. A program without a checksum refused: nobody can say whether it is the right one.
+        let program = dir.path().join("native/demo/earner");
+        let ran = dir.path().join("ran");
+        fs::write(&program, script(&format!("touch '{}'", ran.display()))).unwrap();
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o700);
+        fs::set_permissions(&program, mode).unwrap();
+        let checksum = "0".repeat(64);
+        fs::write(dir.path().join("native/demo/.verified-sha256"), &checksum).unwrap();
+        for (sha256, runs) in [("", false), (checksum.as_str(), true)] {
+            let payload = serde_json::json!({
+                "version": 1,
+                "app_dir": dir.path().to_string_lossy(),
+                "slug": "demo",
+                "bin_path": program.to_string_lossy(),
+                "args": [],
+                "env": [],
+                "expected_sha256": sha256
+            });
+            let mut child = Command::new(&exe)
+                .arg(NATIVE_GATE_FLAG)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut stdin = child.stdin.take().unwrap();
+            stdin.write_all(payload.to_string().as_bytes()).unwrap();
+            drop(stdin);
+            let out = child.wait_with_output().unwrap();
+            assert_eq!(out.status.success(), runs, "{sha256:?}: {out:?}");
+            assert_eq!(ran.exists(), runs, "{sha256:?}");
+        }
     }
 }
 
