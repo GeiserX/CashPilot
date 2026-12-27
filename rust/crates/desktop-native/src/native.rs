@@ -1708,7 +1708,8 @@ impl NativeProvider {
         leaving: Option<i64>,
     ) -> Result<(), NativeError> {
         self.check_direct(held.slug(), leaving)?;
-        let _alone = self.alone(held.slug(), &mp.bin_path, &mp.args, &mp.env, None)?;
+        let alone = self.alone(held.slug(), &mp.bin_path, &mp.args, &mp.env, None)?;
+        let args = arguments(alone.as_ref(), &mp.args);
         let mut g = mp.inner.lock().unwrap();
         if g.stopping {
             return Err(NativeError::StopRequested);
@@ -1723,7 +1724,7 @@ impl NativeProvider {
         let err_file = out_file.try_clone().map_err(|e| io_text(&e))?;
 
         let mut cmd = tokio::process::Command::new(&mp.bin_path);
-        cmd.args(&mp.args)
+        cmd.args(args)
             .envs(mp.env.iter().filter_map(|kv| kv.split_once('=')))
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::from(out_file))
@@ -3066,6 +3067,7 @@ impl NativeProvider {
         let pipes = GatePipes {
             to: child.stdin.take().expect("stdin was piped"),
             from: tokio::io::BufReader::new(child.stderr.take().expect("stderr was piped")),
+            args: arguments(alone.as_ref(), &mp.args),
         };
         // Store the child immediately so `recorded()` / `Unrecorded` owns kill-and-confirm
         // on EVERY failure, timeout, or future cancellation from Step 2 through Step 5.
@@ -3181,13 +3183,17 @@ impl NativeProvider {
     }
 
     /// What the gate has to start.
-    fn message_for_the_gate(&self, entry: &NativeRegistryEntry) -> Result<Vec<u8>, NativeError> {
+    fn message_for_the_gate(
+        &self,
+        entry: &NativeRegistryEntry,
+        args: &[String],
+    ) -> Result<Vec<u8>, NativeError> {
         serde_json::to_vec(&GateLaunchMsg {
             version: GATE_PROTOCOL_VERSION,
             app_dir: self.locks.app_dir().to_string_lossy().into_owned(),
             slug: entry.slug.clone(),
             bin_path: entry.bin_path.clone(),
-            args: entry.args.clone(),
+            args: args.to_vec(),
             env: entry.env.clone(),
             expected_sha256: entry.sha256.clone(),
         })
@@ -3232,7 +3238,7 @@ impl NativeProvider {
         reached("noted", Path::new(&mp.slug)).map_err(|e| io_text(&e))?;
 
         // Step 4: Send "go" (the launch payload) over the pipe and close stdin.
-        let message = self.message_for_the_gate(&entry)?;
+        let message = self.message_for_the_gate(&entry, &gate.args)?;
         gate.to
             .write_all(&message)
             .await
@@ -3301,7 +3307,7 @@ impl NativeProvider {
         let noted = serde_json::to_value(noted).map_err(|e| NativeError::Text(e.to_string()))?;
         entry.extra.insert(GATE_FIELD.into(), noted);
         let no_pipe = |e: io::Error| NativeError::Text(format!("gate pipe write failed: {e}"));
-        let mut message = self.message_for_the_gate(&entry)?;
+        let mut message = self.message_for_the_gate(&entry, &gate.args)?;
         message.push(b'\n');
         gate.to.write_all(&message).await.map_err(no_pipe)?;
         let mut line = String::new();
@@ -3396,6 +3402,13 @@ struct GateLaunchMsg {
 struct GatePipes {
     to: tokio::process::ChildStdin,
     from: tokio::io::BufReader<tokio::process::ChildStderr>,
+    /// What the program gets. For a node that is more than its entry has: see [`arguments`].
+    args: Vec<String>,
+}
+
+/// The arguments of this start, which can name the identity folder that it has.
+fn arguments(alone: Option<&native_node::Alone>, saved: &[String]) -> Vec<String> {
+    alone.map_or_else(|| saved.to_vec(), |alone| alone.arguments(saved))
 }
 
 /// The process that a gate made on Windows. It does not run yet.

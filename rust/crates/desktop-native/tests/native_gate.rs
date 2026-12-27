@@ -191,6 +191,7 @@ mod unix_gate_tests {
         test_gate_program_that_cannot_be_read_stays_recoverable().await;
         test_gate_program_that_cannot_be_read_is_stopped_by_its_app().await;
         test_gate_one_identity_has_one_node().await;
+        test_gate_node_is_told_the_folder_that_is_locked().await;
         test_gate_that_is_alone_with_its_orders_keeps_the_identity().await;
         test_gate_identity_is_taken_while_the_node_lives().await;
         test_gate_what_a_node_left_behind().await;
@@ -910,6 +911,43 @@ mod unix_gate_tests {
         }
         after.unwrap();
         assert_eq!(starts_in(home.path()).len(), 2);
+    }
+
+    /// The settings of the node can change between the lock and its start. So each start names the
+    /// locked folder to the node, and the list, which an earlier version reads too, does not.
+    async fn test_gate_node_is_told_the_folder_that_is_locked() {
+        let home = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let folder = home.path().join("a node");
+        fs::create_dir(home.path().join(".mysterium")).unwrap();
+        let settings = home.path().join(".mysterium/config-mainnet.toml");
+        fs::write(settings, format!("data-dir = '{}'\n", folder.display())).unwrap();
+        let (mut spec, body) = node_spec(home.path(), "printf '%s\\n' \"$@\" >> \"$HOME/told\"");
+        spec.service.binaries[0].args = "--first".into();
+        spec.service.command = "service --second".into();
+        let p = make_provider(dir.path(), &[(NODE_URL, body)]);
+        let held = p.lock_for_change("mysterium", "", 0).await.unwrap();
+        let told = |times: usize| {
+            let text = fs::read_to_string(home.path().join("told")).unwrap_or_default();
+            let lines: Vec<String> = text.lines().map(str::to_owned).collect();
+            (lines.len() >= times * 4).then_some(lines)
+        };
+        let limit = Duration::from_secs(10);
+        let deployed = p.deploy(&held, &spec, None).await.map(|_| ());
+        let first = wait_until(limit, || told(1).is_some()).await;
+        let again = p.restart(&held, "mysterium", 0).await;
+        let second = wait_until(limit, || told(2).is_some()).await;
+        let saved = p.read_registry().unwrap().entries["mysterium"].args.clone();
+        let _ = p.stop(&held, "mysterium", 0).await;
+        deployed.unwrap();
+        again.unwrap();
+        assert!(first && second);
+        let real = fs::canonicalize(&folder).unwrap();
+        let named = format!("--data-dir={}", real.display());
+        let wanted = [named.as_str(), "--first", "service", "--second"];
+        assert_eq!(told(2).unwrap(), wanted.repeat(2));
+        assert_eq!(saved, &wanted[1..]);
+        assert!(real.join(".cashpilot.lock").exists());
     }
 
     /// The node has the lock of its identity itself, and a restart by its own app is no second
@@ -1919,7 +1957,7 @@ fn main() {
             return;
         }
         rt.block_on(unix_gate_tests::run_all());
-        let count = 24 + usize::from(cfg!(target_os = "linux"));
+        let count = 25 + usize::from(cfg!(target_os = "linux"));
         println!("native_gate: {count} passed; 0 failed");
     }
     #[cfg(windows)]
