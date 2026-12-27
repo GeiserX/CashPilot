@@ -738,9 +738,7 @@ impl Native {
         &self,
         docker: Result<Vec<ContainerInfo>, String>,
     ) -> Result<Vec<ContainerInfo>, String> {
-        let programs = self
-            .provider()
-            .and_then(|p| p.list().map_err(|e| e.to_string()));
+        let programs = self.measured();
         if let Ok(docker) = &docker {
             self.docker_had_some
                 .store(!docker.is_empty(), Ordering::Relaxed);
@@ -763,9 +761,35 @@ impl Native {
             image: p.image,
             status: p.status,
             instance: 1,
+            cpu_percent: p.usage.cpu_percent.unwrap_or_default(),
+            cpu_known: p.usage.cpu_percent.is_some(),
+            memory_mb: p.usage.memory_mb.unwrap_or_default(),
+            memory_known: p.usage.memory_mb.is_some(),
             ..ContainerInfo::default()
         }));
         Ok(all)
+    }
+
+    /// What the programs do and use now. The rows get the figures too, and have none while the list
+    /// cannot be read.
+    fn measured(&self) -> Result<Vec<NativeInfo>, String> {
+        let list = self
+            .provider()
+            .and_then(|p| p.measured().map_err(|e| e.to_string()));
+        let list = list.inspect_err(|_| {
+            let rows = list_deployments(&self.app).unwrap_or_default();
+            for row in rows.iter().filter(|r| r.runtime == NATIVE_RUNTIME_KIND) {
+                self.app.note_usage(&row.slug, None, None);
+            }
+        })?;
+        // A row can be the one of a container, although an ended program is in the list as well.
+        let here = self.names().unwrap_or_default();
+        for program in list.iter().filter(|p| here.contains(&p.slug)) {
+            let usage = program.usage;
+            self.app
+                .note_usage(&program.slug, usage.cpu_percent, usage.memory_mb);
+        }
+        Ok(list)
     }
 
     fn known_in(&self, question: &str) -> Result<bool, String> {
@@ -779,6 +803,13 @@ impl Native {
     /// Write into the rows which programs run now. A service that somebody changes keeps its row
     /// until the next look.
     pub fn refresh(&self) -> Result<(), String> {
+        let written = self.write_rows();
+        // A row that changed has no figures any more. Without them the rows are right all the same.
+        let _ = self.measured();
+        written
+    }
+
+    fn write_rows(&self) -> Result<(), String> {
         let provider = self.provider()?;
         for slug in self.names()? {
             if let Ok(_held) = provider.locks().try_lock(&slug) {

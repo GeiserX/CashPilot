@@ -17,7 +17,7 @@ use cashpilot_desktop_runtime::fault::set_hook;
 use cashpilot_desktop_runtime::handover::native_node::may_start;
 use cashpilot_desktop_runtime::service_lock::ServiceLocks;
 use cashpilot_desktop_runtime::takeover::{FENCED_FROM_FILE, TAKEOVER_RUN_DIR, TakeoverState};
-use cashpilot_desktop_services::lifecycle::RemovalRequest;
+use cashpilot_desktop_services::lifecycle::{RemovalRequest, upsert_deployment};
 use cashpilot_desktop_start::deploy::Choice;
 use cashpilot_desktop_start::native::NativeParts;
 use cashpilot_desktop_usage::get_usage;
@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use support::docker::FakeDocker;
+use support::docker::{FakeDocker, LONG};
 use support::first_start::Computer;
 use support::*;
 use tokio::runtime::Handle;
@@ -735,11 +735,11 @@ async fn a_service_stays_where_it_runs() {
     app.close().await;
 }
 
-/// The traffic of a program cannot be measured, and its processor and memory are not read. So the
-/// usage has no number for it, also no zero. Little traffic is never said of it, whatever an
+/// The traffic of a program cannot be measured. So the usage has no number for it, also no zero,
+/// but it has the processor and the memory. Little traffic is never said of it, whatever an
 /// earlier version noted, and Activity calls it a program.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn what_is_not_measured_of_a_program_is_no_zero() {
+async fn the_usage_has_what_can_be_measured_of_a_program() {
     const READ: &str = "cashpilot-earner";
     let mut home = Home::new();
     home.measures = true;
@@ -780,8 +780,12 @@ async fn what_is_not_measured_of_a_program_is_no_zero() {
     assert_eq!(of.container, CONTAINER);
     assert!(of.rx_bytes.iter().chain(&of.tx_bytes).all(Option::is_none));
     assert!(of.rx_rate.iter().chain(&of.tx_rate).all(Option::is_none));
-    let numbers = of.cpu_percent.iter().chain(&of.memory_mb);
-    assert!(numbers.flatten().next().is_none(), "{of:?}");
+    let last = |of: &[Option<f64>]| of.iter().flatten().next_back().copied();
+    assert!(last(&of.memory_mb).unwrap() > 0.0, "{of:?}");
+    until("the processor of the program", || {
+        last(&usage(CONTAINER).cpu_percent).is_some()
+    })
+    .await;
     let mut state = app.get_app_state().await.unwrap();
     app.desktop.fill_stalls(&mut state).unwrap();
     assert_eq!(state.stalls, [json!(null); 0]);
@@ -854,17 +858,21 @@ async fn a_program_is_reported_without_docker() {
 
     let report = home.report(&app, SLUG, "running").await;
     assert_eq!(report.system_info.containers_listed, Some(true));
+    let memory = report.containers[0].memory_mb;
+    assert!(memory.unwrap() > 0.0);
     let expected = HeartbeatContainer {
         slug: SLUG.to_owned(),
         name: CONTAINER.to_owned(),
         status: "running".to_owned(),
         container_id: home.pid(),
         instance: 1,
+        cpu_percent: report.containers[0].cpu_percent,
+        memory_mb: memory,
         ..HeartbeatContainer::default()
     };
     assert_eq!(report.containers, [expected]);
     let sent = serde_json::to_value(&report.containers[0]).unwrap();
-    for figure in ["cpu_percent", "memory_mb", "net_rx_bytes", "net_tx_bytes"] {
+    for figure in ["net_rx_bytes", "net_tx_bytes"] {
         assert_eq!(sent.get(figure), Some(&json!(null)), "{figure}");
     }
     assert_eq!(home.health(&app, SLUG).await[0], "health_up");
@@ -874,9 +882,19 @@ async fn a_program_is_reported_without_docker() {
     })
     .await;
 
+    let late = Instant::now() + LONG;
+    while home.report(&app, SLUG, "running").await.containers[0]
+        .cpu_percent
+        .is_none()
+    {
+        assert!(Instant::now() < late, "the server never got the processor");
+    }
+
     app.desktop.stop_service(SLUG).await.unwrap();
     let report = home.report(&app, SLUG, "stopped").await;
     assert_eq!(report.system_info.containers_listed, Some(true));
+    let stopped = &report.containers[0];
+    assert_eq!((stopped.cpu_percent, stopped.memory_mb), (None, None));
     assert_eq!(home.health(&app, SLUG).await[0], "health_down");
 
     // It ends, and it cannot start again.
@@ -887,6 +905,83 @@ async fn a_program_is_reported_without_docker() {
     kill(&home.pid());
     home.report(&app, SLUG, "stopped").await;
     app.close().await;
+}
+
+/// The table has what the program uses now. Another process of it is a new one there, and one that
+/// does not run has no figures.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_table_has_what_a_program_uses() {
+    let home = Home::new();
+    let app = home.open();
+    app.in_order().await;
+    app.deploy(Choice::default()).await.unwrap();
+    let figures = async || {
+        let row = app.desktop.refresh_deployments().await.unwrap().remove(0);
+        let state = app.get_app_state().await.unwrap().deployments.remove(0);
+        assert_eq!(row, state);
+        (row.cpu_percent, row.memory_mb)
+    };
+    let looks_apart = || tokio::time::sleep(Duration::from_millis(1100));
+
+    let first = figures().await;
+    assert_eq!(first.0, None, "the first look");
+    assert!(first.1.unwrap() > 0.0);
+    looks_apart().await;
+    assert!(figures().await.0.is_some());
+
+    app.desktop.restart_service(SLUG).await.unwrap();
+    let again = figures().await;
+    assert_eq!(again.0, None, "the processor of the process before");
+    assert!(again.1.unwrap() > 0.0);
+    looks_apart().await;
+    assert!(figures().await.0.is_some());
+
+    // While the list cannot be read, nobody knows what the program uses.
+    let list = home.path().join("native/state.json");
+    let good = std::fs::read(&list).unwrap();
+    std::fs::write(&list, "broken").unwrap();
+    let _ = app.desktop.refresh_deployments().await;
+    let row = app.get_app_state().await.unwrap().deployments.remove(0);
+    std::fs::write(&list, good).unwrap();
+    assert_eq!(row.status, "running");
+    assert_eq!((row.cpu_percent, row.memory_mb), (None, None));
+
+    app.desktop.stop_service(SLUG).await.unwrap();
+    assert_eq!(figures().await, (None, None));
+    app.close().await;
+}
+
+/// The row can be the one of a container although the list has a program of that name too. The
+/// figures of the container stay, also when the list cannot be read.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_program_takes_no_figures_from_a_container() {
+    let home = Home::new();
+    let app = home.open();
+    app.in_order().await;
+    app.deploy(Choice::default()).await.unwrap();
+    let pid = home.pid();
+    let row = |id: &str, runtime: &str| {
+        upsert_deployment(&app, SLUG, id, "n", "i", "running", runtime, "", 1).unwrap();
+    };
+    row("c1", "docker");
+    app.note_usage(SLUG, Some(1.5), Some(20.0));
+    let figures = async || {
+        let row = app.get_app_state().await.unwrap().deployments.remove(0);
+        (row.cpu_percent, row.memory_mb)
+    };
+    app.desktop.native.refresh().unwrap();
+    let beside = figures().await;
+    let list = home.path().join("native/state.json");
+    let good = std::fs::read(&list).unwrap();
+    std::fs::write(&list, "broken").unwrap();
+    let unread = app.desktop.native.refresh();
+    let without = figures().await;
+    std::fs::write(&list, good).unwrap();
+    row(&pid, "native");
+    app.desktop.stop_service(SLUG).await.unwrap();
+    app.close().await;
+    unread.unwrap_err();
+    assert_eq!([beside, without], [(Some(1.5), Some(20.0)); 2]);
 }
 
 /// While Docker does not answer, a list of the programs alone would say that the containers are
