@@ -2917,8 +2917,9 @@ impl NativeProvider {
     }
 
     /// Settle a start that nobody confirmed, because its app ended meanwhile. When the program
-    /// runs, the start was a good one. When it does not, the wish of before counts. Nothing
-    /// changes while nobody can tell, or while this app looks after the service itself.
+    /// runs, the start was a good one. When it does not, the wish in the entry counts: the one of
+    /// before, or the one of the start once the gate had let the program go. Nothing changes while
+    /// nobody can tell, or while this app looks after the service itself.
     pub async fn settle_start(&self, held: &ServiceLock, slug: &str) -> Result<(), NativeError> {
         self.check_held(held, slug)?;
         let e = self.read_registry()?.entries.remove(slug);
@@ -3372,6 +3373,9 @@ impl NativeProvider {
                 said.trim()
             )));
         }
+        // It was let go, so from here on it is wanted, whatever becomes of it.
+        want(&mut entry);
+        self.note_that_it_runs(held, mp, &entry).await?;
         // Then the program itself is looked at: it can have ended at once. While nobody can tell,
         // the start is not confirmed. The entry stays `starting`, and is looked at again.
         match self.look(&entry, LOOK_AGAIN, is_certain).await {
@@ -3715,10 +3719,15 @@ fn is_not_starting(entry: &mut NativeRegistryEntry) {
 
 /// The start of this entry is confirmed: the service runs, and it shall go on.
 fn confirm(entry: &mut NativeRegistryEntry) {
-    if entry.extra.contains_key(WANTED_FIELD) {
+    want(entry);
+    is_not_starting(entry);
+}
+
+/// What the start was for counts from now on, unless a stop came in between.
+fn want(entry: &mut NativeRegistryEntry) {
+    if entry.extra.remove(WANTED_FIELD).is_some() {
         entry.desired = "running".into();
     }
-    is_not_starting(entry);
 }
 
 /// Go `containerName`.
@@ -6032,83 +6041,105 @@ mod tests {
     }
 
     /// The gate has said that the program runs, and then nobody can read the program. That is no
-    /// yes, and no end either: the program runs on, and its start is settled at a later look.
+    /// yes, and no end either: the program runs on, nothing starts beside it, and its start is
+    /// settled at a later look. The user wanted it, so when it ended meanwhile it starts again,
+    /// unless a stop came in between.
     #[cfg(unix)]
     #[tokio::test]
     async fn a_program_that_nobody_can_read_is_not_confirmed() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut p, _) = provider(dir.path(), &[]);
-        let hidden = Arc::new(AtomicBool::new(true));
-        let hides = hidden.clone();
-        Arc::get_mut(&mut p)
-            .unwrap()
-            .set_probe_fn(move |pid| match hides.load(Ordering::SeqCst) {
-                true => ProcessProbe::Unreadable {
-                    create_time_ms: None,
-                    reason: "no".into(),
-                },
-                false => look_at_pid(pid).into(),
+        for (ends, stop) in [(false, false), (true, false), (true, true)] {
+            let dir = tempfile::tempdir().unwrap();
+            let body = script("exec sleep 60");
+            let (mut p, _) = provider(dir.path(), &[("https://x/1", body.clone())]);
+            let hidden = Arc::new(AtomicBool::new(false));
+            let hides = hidden.clone();
+            Arc::get_mut(&mut p).unwrap().set_probe_fn(move |pid| {
+                match hides.load(Ordering::SeqCst) {
+                    true => ProcessProbe::Unreadable {
+                        create_time_ms: None,
+                        reason: "no".into(),
+                    },
+                    false => look_at_pid(pid).into(),
+                }
             });
-        let mut program = tokio::process::Command::new("/bin/sleep")
-            .arg("60")
-            .kill_on_drop(true)
-            .spawn()
-            .unwrap();
-        let pid = program.id().unwrap();
-        let (exe_path, create_time) = os_identity(pid as i32).unwrap();
-        let made = serde_json::to_string(&GateMade {
-            pid,
-            exe_path,
-            create_time,
-        });
-        // Stands for the gate on Windows, which makes the program beside itself.
-        let mut gate = tokio::process::Command::new("/bin/sh")
-            .args(["-c", "read -r a; echo \"$MADE\" >&2; read -r b"])
-            .env("MADE", format!("{GATE_MADE}{}", made.unwrap()))
-            .stdin(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
-        let pipes = GatePipes {
-            to: gate.stdin.take().unwrap(),
-            from: tokio::io::BufReader::new(gate.stderr.take().unwrap()),
-            args: Vec::new(),
-        };
-        let gate_pid = gate.id().unwrap() as i32;
-        let mp = idle("demo");
-        mp.inner.lock().unwrap().child = Some(gate);
-        let mut entry = NativeRegistryEntry {
-            slug: "demo".into(),
-            desired: "stopped".into(),
-            started_at: rfc3339_now(),
-            ..Default::default()
-        };
-        for mark in [OWN_GROUP_FIELD, STARTING_FIELD, WANTED_FIELD] {
-            entry.extra.insert(mark.into(), true.into());
-        }
-        let held = hold(&p, "demo").await;
-        let started = p.start_beside_the_gate(&held, &mp, entry, gate_pid, pipes);
-        started.await.unwrap();
-        let now = || p.read_registry().unwrap().entries["demo"].clone();
-        let open = now();
-        assert!(is_starting_entry(&open) && mp.still_starts(), "{open:?}");
-        assert_eq!(
-            (open.pid, open.desired.as_str()),
-            (pid as i32, "stopped"),
-            "it was counted"
-        );
-        assert!(program.try_wait().unwrap().is_none(), "it was ended");
-        p.settle_start(&held, "demo").await.unwrap();
-        assert_eq!(now(), open, "nobody could tell");
+            let now = || p.read_registry().unwrap().entries["demo"].clone();
+            let held = hold(&p, "demo").await;
+            let spec = deploy_spec("https://x/1", &body, "none");
+            p.deploy(&held, &spec, None).await.unwrap();
+            p.stop(&held, "demo", 5).await.unwrap();
+            let mut entry = now();
+            assert_eq!(entry.desired, "stopped");
+            for mark in [OWN_GROUP_FIELD, STARTING_FIELD, WANTED_FIELD] {
+                entry.extra.insert(mark.into(), true.into());
+            }
 
-        hidden.store(false, Ordering::SeqCst);
-        p.settle_start(&held, "demo").await.unwrap();
-        let settled = now();
-        assert!(!is_starting_entry(&settled) && !settled.extra.contains_key(GATE_FIELD));
-        assert_eq!(
-            (settled.pid, settled.desired.as_str()),
-            (pid as i32, "running")
-        );
+            hidden.store(true, Ordering::SeqCst);
+            let mut program = tokio::process::Command::new("/bin/sleep")
+                .arg("60")
+                .kill_on_drop(true)
+                .spawn()
+                .unwrap();
+            let pid = program.id().unwrap();
+            let (exe_path, create_time) = os_identity(pid as i32).unwrap();
+            let made = serde_json::to_string(&GateMade {
+                pid,
+                exe_path,
+                create_time,
+            });
+            // Stands for the gate on Windows, which makes the program beside itself.
+            let mut gate = tokio::process::Command::new("/bin/sh")
+                .args(["-c", "read -r a; echo \"$MADE\" >&2; read -r b"])
+                .env("MADE", format!("{GATE_MADE}{}", made.unwrap()))
+                .stdin(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            let pipes = GatePipes {
+                to: gate.stdin.take().unwrap(),
+                from: tokio::io::BufReader::new(gate.stderr.take().unwrap()),
+                args: Vec::new(),
+            };
+            let gate_pid = gate.id().unwrap() as i32;
+            let mp = idle("demo");
+            mp.inner.lock().unwrap().child = Some(gate);
+            let started = p.start_beside_the_gate(&held, &mp, entry, gate_pid, pipes);
+            started.await.unwrap();
+            let open = now();
+            assert!(is_starting_entry(&open) && mp.still_starts(), "{open:?}");
+            assert_eq!(open.pid, pid as i32);
+            assert!(program.try_wait().unwrap().is_none(), "it was ended");
+            p.settle_start(&held, "demo").await.unwrap();
+            assert_eq!(now(), open, "nobody could tell");
+            let second = p.start(&held, "demo").await.unwrap_err().to_string();
+            assert!(second.contains("no"), "{second}");
+            assert_eq!(now(), open, "a second one was started");
+            if stop {
+                p.stop(&held, "demo", 0).await.unwrap_err();
+                assert_eq!((now().pid, now().desired.as_str()), (open.pid, "stopped"));
+            }
+            if ends {
+                program.kill().await.unwrap();
+            }
+
+            hidden.store(false, Ordering::SeqCst);
+            p.settle_start(&held, "demo").await.unwrap();
+            let settled = now();
+            assert!(!is_starting_entry(&settled) && !settled.extra.contains_key(GATE_FIELD));
+            let expected = (
+                if ends { 0 } else { open.pid },
+                if stop { "stopped" } else { "running" },
+            );
+            assert_eq!((settled.pid, settled.desired.as_str()), expected);
+            if ends && !stop {
+                // What the round of the app does with a service that is wanted and does not run.
+                assert_eq!(p.list().unwrap()[0].status, "stopped");
+                p.start(&held, "demo").await.unwrap();
+                let again = now();
+                let runs = p.ownership(&again) == EntryOwnership::Ours;
+                p.stop(&held, "demo", 5).await.unwrap();
+                assert!(runs && again.pid != open.pid, "{again:?}");
+            }
+        }
     }
 
     // The wait for a new child's own program lets the other tasks run, also on one thread.

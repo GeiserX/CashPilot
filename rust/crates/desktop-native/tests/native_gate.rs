@@ -1550,7 +1550,9 @@ mod windows_gate_tests {
         Downloader, Gate, NATIVE_GATE_FLAG, NativeBinary, NativeDeploySpec, NativeProvider,
         NativeService, ProcessProbe, go_os_arch, os_identity,
     };
-    use cashpilot_desktop_runtime::process_probe::{is_pid_alive, look_at_pid, signal_pid};
+    use cashpilot_desktop_runtime::process_probe::{
+        is_pid_alive, look_at_pid, signal_pid, signal_verified_pid,
+    };
     use sha2::{Digest, Sha256};
     use std::collections::BTreeMap;
     use std::fs;
@@ -1841,9 +1843,11 @@ mod windows_gate_tests {
         let (settled, lives) = (entry(), is_pid_alive(node));
         let held = p.lock_for_change("demo", "Demo", 0).await.unwrap();
         let stopped = p.stop(&held, "demo", 0).await;
-        let _ = signal_pid(node as u32, true);
+        if stopped.is_err() {
+            let _ = signal_verified_pid(node as u32, &open.exe_path, open.create_time, true);
+        }
 
-        assert_eq!((open.pid, open.desired.as_str()), (node, "stopped"));
+        assert_eq!((open.pid, open.desired.as_str()), (node, "running"));
         for mark in ["starting", "gate"] {
             assert!(open.extra.contains_key(mark), "{open:?}");
             assert!(!settled.extra.contains_key(mark), "{settled:?}");
