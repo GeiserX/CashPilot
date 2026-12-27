@@ -33,7 +33,7 @@ use regex::Regex;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
-use std::io::{self, BufRead, Read, Write};
+use std::io::{self, BufRead, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, Weak};
@@ -587,6 +587,8 @@ struct Managed {
     supervised: Mutex<Weak<DropGuard>>,
     /// Whether the event for a lock that does not work was sent. It says so once.
     lock_failure_sent: AtomicBool,
+    /// The same for a log that cannot be cut.
+    log_failure_sent: AtomicBool,
 }
 
 /// The child while its supervisor waits for it. When that ends early, by a panic or with its
@@ -1534,6 +1536,7 @@ impl NativeProvider {
             done: CancellationToken::new(),
             supervised: Mutex::default(),
             lock_failure_sent: AtomicBool::new(false),
+            log_failure_sent: AtomicBool::new(false),
         });
         if let Gate::Through(gate) = &self.gate {
             if let Err(e) = self
@@ -1644,7 +1647,7 @@ impl NativeProvider {
         if let Some(parent) = mp.log.path.parent() {
             create_dir_all_mode(parent).map_err(|e| io_text(&e))?;
         }
-        let _ = rotate_log_if_needed(&mp.log.path, self.log_cap);
+        self.note_cut(mp, rotate_log_if_needed(&mp.log.path, self.log_cap));
         let out_file = open_append(&mp.log.path).map_err(|e| io_text(&e))?;
         let err_file = out_file.try_clone().map_err(|e| io_text(&e))?;
 
@@ -1809,7 +1812,7 @@ impl NativeProvider {
         let mut last_log_check = Instant::now();
         let leader_exited_on_own = loop {
             if last_log_check.elapsed() >= log_interval {
-                rotate_log_async(mp.log.path.clone(), self.log_cap).await;
+                self.cut_log(mp).await;
                 last_log_check = Instant::now();
             }
             #[cfg(unix)]
@@ -1922,6 +1925,24 @@ impl NativeProvider {
         }
     }
 
+    /// Keep the log small. It says once when that does not work.
+    async fn cut_log(&self, mp: &Managed) {
+        let (path, cap) = (mp.log.path.clone(), self.log_cap);
+        let cut = tokio::task::spawn_blocking(move || rotate_log_if_needed(&path, cap)).await;
+        self.note_cut(mp, cut.unwrap_or_else(|e| Err(io::Error::other(e))));
+    }
+
+    fn note_cut(&self, mp: &Managed, cut: io::Result<bool>) {
+        let failed = cut.err();
+        let known = mp
+            .log_failure_sent
+            .swap(failed.is_some(), Ordering::Relaxed);
+        if let Some(e) = failed.filter(|_| !known) {
+            let detail = format!("its log cannot be cut, so it grows: {}", io_text(&e));
+            self.emit(&mp.slug, "log_error", &detail);
+        }
+    }
+
     /// Supervise an already-running process adopted from `native/state.json`.
     async fn watch_adopted(&self, mp: &Managed, entry: &NativeRegistryEntry) -> AdoptedOutcome {
         let poll = self.adopt_poll_interval.max(Duration::from_millis(10));
@@ -1929,7 +1950,7 @@ impl NativeProvider {
         let mut last_log_check = Instant::now();
         loop {
             if last_log_check.elapsed() >= log_interval {
-                rotate_log_async(mp.log.path.clone(), self.log_cap).await;
+                self.cut_log(mp).await;
                 last_log_check = Instant::now();
             }
             match self.ownership(entry) {
@@ -2705,7 +2726,6 @@ impl NativeProvider {
             }
         }
         let log_path = self.base_dir.join(&e.slug).join("log");
-        rotate_log_async(log_path.clone(), self.log_cap).await;
         let adopted_pid = u32::try_from(e.pid).ok();
         // On Windows the job has only the leader and the children that it starts from now on.
         let job = NativeJob::of_process(e.pid as u32, &e.exe_path, e.create_time);
@@ -2735,7 +2755,9 @@ impl NativeProvider {
             done: CancellationToken::new(),
             supervised: Mutex::default(),
             lock_failure_sent: AtomicBool::new(false),
+            log_failure_sent: AtomicBool::new(false),
         });
+        self.cut_log(&mp).await;
         self.procs
             .lock()
             .unwrap()
@@ -2831,7 +2853,7 @@ impl NativeProvider {
         if let Some(parent) = mp.log.path.parent() {
             create_dir_all_mode(parent).map_err(|e| io_text(&e))?;
         }
-        rotate_log_async(mp.log.path.clone(), self.log_cap).await;
+        self.cut_log(mp).await;
         let before = self.read_registry()?.entries.remove(held.slug());
         let noted = mp.inner.lock().unwrap().recorded.clone();
 
@@ -3165,13 +3187,6 @@ fn is_plain_slug(slug: &str) -> bool {
     !slug.is_empty() && slug != "." && slug != ".." && !slug.contains(['/', '\\', ':', '\0'])
 }
 
-async fn rotate_log_async(path: PathBuf, cap: u64) {
-    if cap == 0 {
-        return;
-    }
-    let _ = tokio::task::spawn_blocking(move || rotate_log_if_needed(&path, cap)).await;
-}
-
 fn store_boot_ticks(entry: &mut NativeRegistryEntry, pid: i32) {
     if let LiveProcessProbe::Alive(id) = look_at_pid(pid)
         && let (Some(boot_id), Some(start_ticks)) = (id.boot_id, id.start_ticks)
@@ -3488,9 +3503,10 @@ fn errno_text(e: &io::Error) -> String {
     }
 }
 
-/// Copy-truncate rotation for a direct-append log file: if `path` exceeds `cap`, copies its
-/// contents into `<path>.1` (mode 0600) and truncates the open `path` in place so any running
-/// child writing with `O_APPEND` keeps writing at offset 0 with no broken pipe.
+/// Copy-truncate rotation for a direct-append log file: if `path` exceeds `cap`, copies the last
+/// `cap` bytes of it into `<path>.1` (mode 0600) and truncates the open `path` in place so any
+/// running child writing with `O_APPEND` keeps writing at offset 0 with no broken pipe. Without
+/// this app nobody cuts it, so it can be far larger than `cap` by then.
 pub fn rotate_log_if_needed(path: &Path, cap: u64) -> io::Result<bool> {
     if cap == 0 {
         return Ok(false);
@@ -3509,7 +3525,8 @@ pub fn rotate_log_if_needed(path: &Path, cap: u64) -> io::Result<bool> {
         .open(path)?;
     let backup = PathBuf::from(format!("{}.1", path.to_string_lossy()));
     let mut dst = open_truncate(&backup)?;
-    io::copy(&mut src, &mut dst)?;
+    src.seek(io::SeekFrom::Start(len - cap))?;
+    io::copy(&mut (&src).take(cap), &mut dst)?;
     dst.flush()?;
     src.set_len(0)?;
     Ok(true)
@@ -4732,6 +4749,42 @@ mod tests {
         let why = deployed.map(|i| i.status).unwrap_err().to_string();
         assert!(why.contains("it is gone"), "{why}");
         assert!(p.read_registry().unwrap().entries.is_empty());
+    }
+
+    /// Without the app nobody cuts the log, so it can be far too long when one comes back.
+    #[test]
+    fn a_long_log_leaves_its_end_and_no_more() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("log");
+        std::fs::write(&log, [vec![b'a'; 5_000], vec![b'b'; 100]].concat()).unwrap();
+        assert!(rotate_log_if_needed(&log, 100).unwrap());
+        assert_eq!(
+            std::fs::read(dir.path().join("log.1")).unwrap(),
+            [b'b'; 100]
+        );
+        assert_eq!(std::fs::metadata(&log).unwrap().len(), 0);
+    }
+
+    /// Something is in the way of the copy. That is said once, and the service runs.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_log_that_cannot_be_cut_is_told_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = script(&format!("trap 'exit 0' TERM; echo 0123456789; {WAIT}"));
+        let spec = deploy_spec("https://x/earner", &body, "none");
+        let (mut p, _) = provider(dir.path(), &[("https://x/earner", body)]);
+        let own = Arc::get_mut(&mut p).unwrap();
+        own.log_cap = 4;
+        own.log_check_interval = Duration::from_millis(10);
+        std::fs::create_dir_all(p.base_dir().join("demo/log.1")).unwrap();
+        let said = Arc::new(Mutex::new(Vec::new()));
+        let events = Arc::clone(&said);
+        p.set_event_recorder(move |_, event, _| events.lock().unwrap().push(event.to_owned()));
+        let held = hold(&p, "demo").await;
+        p.deploy(&held, &spec, None).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        p.stop(&held, "demo", 1).await.unwrap();
+        assert_eq!(*said.lock().unwrap(), ["log_error"]);
     }
 
     /// Waits about a minute at most, so that a failed test leaves no process behind.
@@ -6096,6 +6149,7 @@ mod tests {
             done: CancellationToken::new(),
             supervised: Mutex::default(),
             lock_failure_sent: AtomicBool::new(false),
+            log_failure_sent: AtomicBool::new(false),
         })
     }
 
