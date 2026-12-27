@@ -2655,17 +2655,36 @@ impl NativeProvider {
         held: &ServiceLock,
         change: impl Fn(&mut Option<NativeRegistryEntry>),
     ) -> Result<(), NativeError> {
+        self.publish_entry(held, change).await.map_err(|(_, e)| e)
+    }
+
+    /// [`Self::update_entry`], and with an error whether the changed entry is in the list all the
+    /// same. No later try takes it out again.
+    async fn publish_entry(
+        &self,
+        held: &ServiceLock,
+        change: impl Fn(&mut Option<NativeRegistryEntry>),
+    ) -> Result<(), (bool, NativeError)> {
         let deadline = Instant::now() + self.list_wait;
+        let mut published = false;
         loop {
             let e = match native_registry::update_entry(held, &change) {
                 Ok(()) => return Ok(()),
                 Err(e) => e,
             };
+            published |= matches!(
+                e,
+                RegistryError::Unwritten {
+                    published: true,
+                    ..
+                }
+            );
             if Instant::now() >= deadline {
-                return Err(match e {
+                let e = match e {
                     RegistryError::Unreadable(e) => self.registry_unreadable(&e),
                     other => NativeError::Text(other.to_string()),
-                });
+                };
+                return Err((published, e));
             }
             let busy = matches!(e, RegistryError::Lock(LockError::Busy { .. }));
             tokio::time::sleep(if busy { LIST_POLL } else { POLL_INTERVAL }).await;
@@ -3079,6 +3098,23 @@ impl NativeProvider {
         Ok(())
     }
 
+    /// The last step of a start: the program runs, and the list says so. When that is in the list
+    /// and only not sure to last through a power loss, the start is a good one all the same: the
+    /// program would not last through that either.
+    async fn note_that_it_runs(
+        &self,
+        held: &ServiceLock,
+        mp: &Managed,
+        entry: &NativeRegistryEntry,
+    ) -> Result<(), NativeError> {
+        let noted = self.publish_entry(held, |current| *current = Some(entry.clone()));
+        if let Err((false, e)) = noted.await {
+            return Err(e);
+        }
+        mp.inner.lock().unwrap().recorded = Some(entry.clone());
+        Ok(())
+    }
+
     /// What the gate has to start.
     fn message_for_the_gate(&self, entry: &NativeRegistryEntry) -> Result<Vec<u8>, NativeError> {
         serde_json::to_vec(&GateLaunchMsg {
@@ -3167,7 +3203,7 @@ impl NativeProvider {
         if create_time > 0 {
             entry.create_time = create_time;
         }
-        self.note(held, mp, &entry).await?;
+        self.note_that_it_runs(held, mp, &entry).await?;
         outlast_the_second_of(&entry).await;
         Ok(())
     }
@@ -3240,7 +3276,7 @@ impl NativeProvider {
             )));
         }
         confirm(&mut entry);
-        self.note(held, mp, &entry).await?;
+        self.note_that_it_runs(held, mp, &entry).await?;
         let mut g = mp.inner.lock().unwrap();
         g.pid = Some(made.pid);
         g.child = None;

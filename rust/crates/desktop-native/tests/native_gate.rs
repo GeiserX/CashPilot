@@ -170,6 +170,7 @@ mod unix_gate_tests {
         test_gate_that_ends_before_the_program_is_no_start().await;
         test_gate_that_answers_late_is_a_start().await;
         test_gate_start_that_failed_on_the_disk_changes_no_wish().await;
+        test_gate_start_that_is_in_the_list_is_a_good_one().await;
         test_gate_start_that_nobody_noted_is_a_good_one().await;
         test_gate_redeploy_that_does_not_start_keeps_the_old_version().await;
         test_gate_program_that_cannot_be_read_stays_recoverable().await;
@@ -567,6 +568,38 @@ mod unix_gate_tests {
                 assert!(!now.extra.contains_key("wantedWhenStarted"), "{case}");
             }
         }
+    }
+
+    /// The entry of the program that runs is in the list, and only then the disk fails, for good.
+    /// The start is a good one: the program goes on, and it is the one that the list names.
+    async fn test_gate_start_that_is_in_the_list_is_a_good_one() {
+        let url = "https://example.invalid/earner";
+        let body = script("while :; do sleep 1; done");
+        let dir = tempfile::tempdir().unwrap();
+        let p = make_provider(dir.path(), &[(url, body.clone())]);
+        let held = p.lock_for_change("demo", "Demo", 0).await.unwrap();
+        let (mut renamed, mut refused) = (0, false);
+        let was_refused = Arc::new(AtomicBool::new(false));
+        let seen = Arc::clone(&was_refused);
+        set_hook(Some(Box::new(move |point| {
+            renamed += usize::from(point == "renamed state.json");
+            refused |= renamed == 2;
+            if !refused || !point.ends_with(" state.json") {
+                return Ok(());
+            }
+            seen.store(point == "write state.json", Ordering::SeqCst);
+            Err(io::Error::other("the disk"))
+        })));
+        let info = p.deploy(&held, &make_spec("demo", url, &body), None).await;
+        set_hook(None);
+        let entry = p.read_registry().unwrap().entries["demo"].clone();
+        let lives = entry.pid > 0 && is_pid_alive(entry.pid);
+        p.stop(&held, "demo", 0).await.unwrap();
+        assert!(was_refused.load(Ordering::SeqCst), "no later write failed");
+        assert_eq!(info.unwrap().container_id, entry.pid.to_string());
+        assert!(lives, "it was ended");
+        assert_eq!(entry.desired, "running");
+        assert!(!entry.extra.contains_key("starting"), "{entry:?}");
     }
 
     /// The app ended after the program ran and before it noted that. The start was a good one, so
@@ -1725,7 +1758,7 @@ fn main() {
             return;
         }
         rt.block_on(unix_gate_tests::run_all());
-        println!("native_gate: 21 passed; 0 failed");
+        println!("native_gate: 22 passed; 0 failed");
     }
     #[cfg(windows)]
     {
