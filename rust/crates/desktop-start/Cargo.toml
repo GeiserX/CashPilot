@@ -48,3 +48,7 @@ tokio = { version = "1", features = ["full", "test-util"] }
 [[test]]
 name = "native_gate"
 harness = false
+
+[[test]]
+name = "native_window"
+harness = false

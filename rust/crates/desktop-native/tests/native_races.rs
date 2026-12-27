@@ -1,0 +1,528 @@
+//! What ends or changes a start of a program in the middle: a stop, a removal, a second app, and
+//! the end of the app itself. These run on every system, Windows too. The program of the service
+//! is this file under another name, and never a real node. There is no harness of the tests,
+//! because `main` handles the flag that starts a program first, as the one of the app does.
+
+use cashpilot_desktop_app::{BoxFuture, FakeDirectStart};
+use cashpilot_desktop_native::firewall::{HostFirewall, NoWindowsFirewall};
+use cashpilot_desktop_native::native::{
+    Downloader, Gate, NATIVE_GATE_FLAG, NativeBinary, NativeDeploySpec, NativeProvider,
+    NativeService, go_os_arch, run_native_gate,
+};
+use cashpilot_desktop_runtime::fault::set_hook;
+use cashpilot_desktop_runtime::process_probe::{
+    LiveProcessProbe, is_pid_alive, list_candidate_pids, look_at_pid, signal_pid,
+};
+use cashpilot_desktop_runtime::service_lock::ServiceLock;
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdout, Command, Stdio};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+const SLUG: &str = "demo";
+const NODE: &str = "--test-node";
+const PROGRAM: &str = "earner.exe";
+const URL: &str = "https://example.invalid/earner";
+/// What a second app does, in which folder, and where it is killed.
+const ROLE: &str = "CASHPILOT_TEST_ROLE";
+const FOLDER: &str = "CASHPILOT_TEST_FOLDER";
+const ENDS_AT: &str = "CASHPILOT_TEST_ENDS_AT";
+/// Each test is a process of its own, and this names it.
+const TEST: &str = "CASHPILOT_TEST_NAME";
+/// A folder that the test, its apps and their gates know. While `hold` is in it, no gate goes on,
+/// and one that waits says so.
+const SIGNS: &str = "CASHPILOT_TEST_SIGNS";
+const HOLD: &str = "hold";
+const WAITS: &str = "waits";
+/// The program notes each of its processes here, so a process that never ran is not in it.
+const RAN: &str = "ran";
+const LONG: Duration = Duration::from_secs(20);
+
+struct ItselfAsProgram;
+
+impl Downloader for ItselfAsProgram {
+    fn get<'a>(&'a self, _: &'a str, _: u64) -> BoxFuture<'a, Result<(u16, Vec<u8>), String>> {
+        Box::pin(async { Ok((200, itself())) })
+    }
+}
+
+fn itself() -> Vec<u8> {
+    fs::read(std::env::current_exe().unwrap()).unwrap()
+}
+
+/// The program of the service: it stays, but never longer than two minutes.
+fn the_program() {
+    let own = std::env::current_exe().unwrap();
+    let folder = own.ancestors().nth(3).unwrap();
+    let mut ran = fs::OpenOptions::new();
+    let mut ran = ran.create(true).append(true).open(folder.join(RAN));
+    let version = std::env::args().nth(2).unwrap_or_default();
+    let line = format!("{} {version}\n", std::process::id());
+    ran.as_mut().unwrap().write_all(line.as_bytes()).unwrap();
+    std::thread::sleep(Duration::from_secs(120));
+}
+
+/// The app starts itself as the gate, so a test can hold each start there.
+fn the_gate() -> i32 {
+    let hold = sign(HOLD);
+    if hold.exists() {
+        fs::write(sign(WAITS), "").unwrap();
+        let start = Instant::now();
+        while hold.exists() && start.elapsed() < LONG {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    run_native_gate()
+}
+
+fn sign(name: &str) -> PathBuf {
+    PathBuf::from(std::env::var_os(SIGNS).unwrap()).join(name)
+}
+
+fn provider(app: &Path) -> Arc<NativeProvider> {
+    let mut p = NativeProvider::new(
+        app,
+        Arc::new(FakeDirectStart::default()),
+        Arc::new(HostFirewall(NoWindowsFirewall)),
+        Arc::new(ItselfAsProgram),
+    );
+    let (os, arch) = go_os_arch();
+    p.set_platform(os, arch);
+    p.set_hostname("box");
+    p.backoff_min = Duration::from_millis(20);
+    p.backoff_max = Duration::from_millis(40);
+    p.stop_timeout = Duration::from_secs(2);
+    p.set_gate(Gate::of_this_app());
+    Arc::new(p)
+}
+
+fn version(name: &str) -> NativeDeploySpec {
+    let (os, arch) = go_os_arch();
+    let binary = NativeBinary {
+        os: os.into(),
+        arch: arch.into(),
+        url: URL.into(),
+        sha256: hex::encode(Sha256::digest(itself())),
+        archive: "none".into(),
+        bin: PROGRAM.into(),
+        args: format!("{NODE} {name}"),
+        firewall_block: vec![],
+    };
+    NativeDeploySpec {
+        slug: SLUG.into(),
+        service: NativeService {
+            name: "Demo".into(),
+            binaries: vec![binary],
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+/// What the user can do with the service, in this app or in a second one.
+async fn act(p: &Arc<NativeProvider>, what: &str) -> Result<(), String> {
+    let held = lock(p).await?;
+    let done = match what {
+        "start" => p.start(&held, SLUG).await,
+        "stop" => p.stop(&held, SLUG, 0).await,
+        "remove" => p.remove(&held, SLUG, 0).await,
+        update => p.deploy(&held, &version(update), None).await.map(drop),
+    };
+    done.map_err(|e| e.to_string())
+}
+
+async fn lock(p: &Arc<NativeProvider>) -> Result<Arc<ServiceLock>, String> {
+    let held = p.lock_for_change(SLUG, "Demo", 0).await;
+    held.map_err(|e| e.to_string())
+}
+
+/// A second app: another process with its own provider on the same folder. The hook of the points
+/// is one of a thread, so this process has a single one.
+fn second_app(role: &str) {
+    let app = PathBuf::from(std::env::var_os(FOLDER).unwrap());
+    if let Ok(end) = std::env::var(ENDS_AT) {
+        set_hook(Some(Box::new(move |point| {
+            if point == end {
+                std::process::abort();
+            }
+            Ok(())
+        })));
+    }
+    let on = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    on.block_on(async {
+        let p = provider(&app);
+        println!("begins");
+        let done = act(&p, role).await;
+        println!("{done:?}");
+        p.detach_all().await;
+    });
+}
+
+struct SecondApp {
+    process: Child,
+    says: BufReader<ChildStdout>,
+}
+
+impl SecondApp {
+    /// It has begun, and soon it waits for the lock of the service when somebody has it.
+    fn does(home: &Home, role: &str, ends_at: Option<&str>) -> Self {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command.env(ROLE, role).env(FOLDER, home.path());
+        if let Some(point) = ends_at {
+            command.env(ENDS_AT, point);
+        }
+        let mut process = command.stdout(Stdio::piped()).spawn().unwrap();
+        let says = BufReader::new(process.stdout.take().unwrap());
+        let mut app = Self { process, says };
+        assert_eq!(app.line(), "begins");
+        app
+    }
+
+    fn line(&mut self) -> String {
+        let mut line = String::new();
+        self.says.read_line(&mut line).unwrap();
+        line.trim().to_owned()
+    }
+
+    fn still_waits(&mut self) -> bool {
+        std::thread::sleep(Duration::from_millis(300));
+        self.process.try_wait().unwrap().is_none()
+    }
+
+    /// What it answers, and it has ended.
+    async fn done(mut self) -> String {
+        tokio::task::spawn_blocking(move || {
+            let line = self.line();
+            let _ = self.process.wait();
+            line
+        })
+        .await
+        .unwrap()
+    }
+}
+
+/// A data folder with the service in it. Every process of its program ends with the test.
+struct Home {
+    dir: tempfile::TempDir,
+}
+
+impl Home {
+    /// The first version was started, and with `stopped` it was stopped again.
+    async fn with_service(stopped: bool) -> (Self, Arc<NativeProvider>) {
+        let home = Self {
+            dir: tempfile::tempdir().unwrap(),
+        };
+        let p = provider(home.path());
+        act(&p, "v1").await.unwrap();
+        home.one_runs(&p, "v1").await;
+        if stopped {
+            act(&p, "stop").await.unwrap();
+            home.none_runs().await;
+        }
+        (home, p)
+    }
+
+    fn path(&self) -> &Path {
+        self.dir.path()
+    }
+
+    fn program(&self) -> PathBuf {
+        self.path().join("native").join(SLUG).join(PROGRAM)
+    }
+
+    /// From now on a start stops in the gate, before there is a process of the program.
+    fn hold(&self) {
+        let _ = fs::remove_file(sign(WAITS));
+        fs::write(sign(HOLD), "").unwrap();
+    }
+
+    async fn a_start_waits(&self) {
+        let waits = || sign(WAITS).exists();
+        assert!(within(LONG, waits).await, "no start came to the gate");
+    }
+
+    fn go_on(&self) {
+        fs::remove_file(sign(HOLD)).unwrap();
+    }
+
+    /// The processes that ran, with their version.
+    fn ran(&self) -> Vec<(i32, String)> {
+        let text = fs::read_to_string(self.path().join(RAN)).unwrap_or_default();
+        text.lines()
+            .filter_map(|line| line.split_once(' '))
+            .map(|(pid, version)| (pid.parse().unwrap(), version.to_owned()))
+            .collect()
+    }
+
+    /// The processes of the program that are there. One that does not run yet counts too, so the
+    /// system is asked by the place of the program.
+    fn there(&self) -> Vec<i32> {
+        let plain = |path: &Path| {
+            let text = path.display().to_string();
+            let text = text.strip_prefix(r"\\?\").unwrap_or(&text);
+            match cfg!(windows) {
+                true => text.to_ascii_lowercase(),
+                false => text.to_owned(),
+            }
+        };
+        let program = self.program();
+        let mut names = vec![plain(&program)];
+        names.extend(fs::canonicalize(&program).map(|real| plain(&real)));
+        let is_it = |pid: &i32| match look_at_pid(*pid) {
+            LiveProcessProbe::Alive(id) => names.contains(&plain(Path::new(&id.exe_path))),
+            _ => false,
+        };
+        let mut found: Vec<i32> = list_candidate_pids()
+            .unwrap()
+            .into_iter()
+            .map(|(pid, _)| pid as i32)
+            .filter(is_it)
+            .collect();
+        let ran = self.ran().into_iter().map(|(pid, _)| pid);
+        found.extend(ran.filter(|pid| is_pid_alive(*pid)));
+        found.sort_unstable();
+        found.dedup();
+        found
+    }
+
+    /// None is there, and none comes back: whoever looks after a service starts it again within
+    /// 40 ms here.
+    async fn none_runs(&self) {
+        let ended = within(LONG, || self.there().is_empty()).await;
+        assert!(ended, "still there: {:?}", self.there());
+        let since = self.ran().len();
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        assert_eq!(self.there(), [0; 0], "it came back");
+        assert_eq!(self.ran().len(), since, "it came back");
+    }
+
+    /// Exactly one runs, of this version, and the list has this one.
+    async fn one_runs(&self, p: &NativeProvider, version: &str) {
+        let runs = || {
+            let last = self.ran().pop();
+            last.is_some_and(|(pid, v)| v == version && self.there() == [pid])
+        };
+        let runs_alone = within(LONG, runs).await;
+        let (there, ran) = (self.there(), self.ran());
+        assert!(runs_alone, "wanted one {version}: {there:?} of {ran:?}");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(self.there(), there, "it did not stay the only one");
+        let entry = p.read_registry().unwrap().entries.remove(SLUG).unwrap();
+        assert_eq!(
+            ([entry.pid].as_slice(), &*entry.desired),
+            (&*there, "running")
+        );
+        assert!(!entry.extra.contains_key("starting"));
+    }
+
+    fn wish(&self, p: &NativeProvider) -> Option<String> {
+        let entry = p.read_registry().unwrap().entries.remove(SLUG);
+        entry.map(|entry| entry.desired)
+    }
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(sign(HOLD));
+        for pid in self.there() {
+            let _ = signal_pid(pid as u32, true);
+        }
+    }
+}
+
+async fn within(limit: Duration, is: impl Fn() -> bool) -> bool {
+    let start = Instant::now();
+    while start.elapsed() < limit {
+        if is() {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    is()
+}
+
+/// `first` in this app, and while it waits in the gate, `then` in this app or in a second one.
+/// Both answer.
+async fn during(
+    home: &Home,
+    p: &Arc<NativeProvider>,
+    first: &'static str,
+    then: &'static str,
+    in_a_second_app: bool,
+) -> (Result<(), String>, String) {
+    home.hold();
+    let app = Arc::clone(p);
+    let first = tokio::spawn(async move { act(&app, first).await });
+    home.a_start_waits().await;
+    let then = if in_a_second_app {
+        let mut second = SecondApp::does(home, then, None);
+        assert!(second.still_waits(), "{then} did not wait for the start");
+        home.go_on();
+        second.done().await
+    } else {
+        let app = Arc::clone(p);
+        let then = tokio::spawn(async move { act(&app, then).await });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(!then.is_finished(), "it did not wait for the start");
+        home.go_on();
+        format!("{:?}", then.await.unwrap())
+    };
+    (first.await.unwrap(), then)
+}
+
+/// The stop is the last word: nothing runs, and nobody starts it again.
+async fn a_stop_during_a_start_wins() {
+    for in_a_second_app in [false, true] {
+        let (home, p) = Home::with_service(true).await;
+        let answers = during(&home, &p, "start", "stop", in_a_second_app).await;
+        assert_eq!(answers, (Ok(()), "Ok(())".to_owned()), "{in_a_second_app}");
+        home.none_runs().await;
+        assert_eq!(home.wish(&p).as_deref(), Some("stopped"));
+        assert!(home.program().exists());
+        // It is stopped, and not broken.
+        act(&p, "start").await.unwrap();
+        home.one_runs(&p, "v1").await;
+        act(&p, "stop").await.unwrap();
+    }
+}
+
+/// Nothing runs, and neither the entry nor the program stays.
+async fn a_removal_during_a_start_leaves_nothing() {
+    for in_a_second_app in [false, true] {
+        let (home, p) = Home::with_service(true).await;
+        let answers = during(&home, &p, "start", "remove", in_a_second_app).await;
+        assert_eq!(answers, (Ok(()), "Ok(())".to_owned()), "{in_a_second_app}");
+        home.none_runs().await;
+        assert_eq!(home.wish(&p), None);
+        assert!(!home.program().parent().unwrap().exists());
+    }
+}
+
+/// The new version is on its way when the second app stops the service. The stop came last. Then
+/// both at the same time: whoever is last decides, and there are never two.
+async fn an_update_against_a_stop_of_a_second_app_has_one_winner() {
+    let (home, p) = Home::with_service(false).await;
+    let answers = during(&home, &p, "v2", "stop", true).await;
+    assert_eq!(answers, (Ok(()), "Ok(())".to_owned()));
+    home.none_runs().await;
+    assert_eq!(home.wish(&p).as_deref(), Some("stopped"));
+
+    for round in ["v3", "v4", "v5"] {
+        act(&p, "start").await.unwrap();
+        let second = SecondApp::does(&home, "stop", None);
+        act(&p, round).await.unwrap();
+        assert_eq!(second.done().await, "Ok(())");
+        match home.wish(&p).as_deref() {
+            Some("running") => home.one_runs(&p, round).await,
+            Some("stopped") => home.none_runs().await,
+            wish => panic!("{round}: {wish:?}"),
+        }
+    }
+    act(&p, "stop").await.unwrap();
+}
+
+/// Two apps start the same service. The second one finds it running.
+async fn two_starts_make_one_program() {
+    let (home, p) = Home::with_service(true).await;
+    let answers = during(&home, &p, "start", "start", true).await;
+    assert_eq!(answers, (Ok(()), "Ok(())".to_owned()));
+    home.one_runs(&p, "v1").await;
+    assert_eq!(
+        home.ran().len(),
+        2,
+        "one of the setup and one of both starts"
+    );
+    act(&p, "stop").await.unwrap();
+    home.none_runs().await;
+}
+
+/// The app is killed during a start. Its program ends without having run, and the next app starts
+/// exactly one. At `made` its process is there and waits, which only Windows has, and at `noted`
+/// the list has it.
+async fn an_app_that_is_killed_during_a_start_leaves_nothing_behind() {
+    let moments: &[&str] = match cfg!(windows) {
+        true => &["gate", "made demo", "noted demo"],
+        false => &["gate", "noted demo"],
+    };
+    for moment in moments {
+        let (home, first) = Home::with_service(true).await;
+        let ran = home.ran();
+        if *moment == "gate" {
+            home.hold();
+            let mut app = SecondApp::does(&home, "start", None);
+            home.a_start_waits().await;
+            app.process.kill().unwrap();
+            app.process.wait().unwrap();
+            home.go_on();
+        } else {
+            let app = SecondApp::does(&home, "start", Some(moment));
+            assert_eq!(app.done().await, "", "{moment}: it was not killed");
+        }
+        home.none_runs().await;
+        assert_eq!(home.ran(), ran, "{moment}: it ran");
+        drop(first);
+
+        // What the next app does at its start, and what the user does then.
+        let next = provider(home.path());
+        next.take_over().await.unwrap();
+        home.none_runs().await;
+        act(&next, "start").await.unwrap();
+        home.one_runs(&next, "v1").await;
+        act(&next, "stop").await.unwrap();
+        home.none_runs().await;
+    }
+}
+
+fn main() {
+    match std::env::args().nth(1).as_deref() {
+        Some(NODE) => return the_program(),
+        Some(NATIVE_GATE_FLAG) => std::process::exit(the_gate()),
+        _ => {}
+    }
+    // Before the name of the test, which a second app has from its test.
+    if let Ok(role) = std::env::var(ROLE) {
+        return second_app(&role);
+    }
+    macro_rules! tests {
+        ($($test:ident),* $(,)?) => {{
+            if let Ok(name) = std::env::var(TEST) {
+                let on = tokio::runtime::Builder::new_multi_thread()
+                    .worker_threads(2)
+                    .enable_all()
+                    .build()
+                    .unwrap();
+                match &*name {
+                    $(stringify!($test) => on.block_on($test()),)*
+                    _ => panic!("no test {name}"),
+                }
+                return;
+            }
+            [$(stringify!($test)),*]
+        }};
+    }
+    let tests = tests!(
+        a_stop_during_a_start_wins,
+        a_removal_during_a_start_leaves_nothing,
+        an_update_against_a_stop_of_a_second_app_has_one_winner,
+        two_starts_make_one_program,
+        an_app_that_is_killed_during_a_start_leaves_nothing_behind,
+    );
+    let passes = |name: &&&str| {
+        let signs = tempfile::tempdir().unwrap();
+        let mut test = Command::new(std::env::current_exe().unwrap());
+        let ended = test.env(TEST, **name).env(SIGNS, signs.path()).status();
+        let passes = ended.unwrap().success();
+        println!("test {name} ... {}", if passes { "ok" } else { "FAILED" });
+        passes
+    };
+    let passed = tests.iter().filter(passes).count();
+    let failed = tests.len() - passed;
+    println!("native_races: {passed} passed; {failed} failed");
+    std::process::exit(i32::from(failed > 0));
+}

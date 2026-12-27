@@ -35,3 +35,7 @@ tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", 
 [[test]]
 name = "native_gate"
 harness = false
+
+[[test]]
+name = "native_races"
+harness = false
