@@ -2335,6 +2335,15 @@ impl NativeProvider {
         }
         // An update that failed after its new files were in place left the old entry.
         self.check_installed(&mp.slug, e)?;
+        // The rule can have been deleted since the last start. As in each start, the program does not
+        // run without it. Who looks after the services tries again, until the rule is back.
+        if !e.firewall_block.is_empty()
+            && let Err(why) = self
+                .firewall
+                .ensure(&mp.slug, &e.bin_path, &e.firewall_block, false)
+        {
+            return Ok(self.waits_for_a_yes(mp, &why.to_string()));
+        }
         if let Gate::Through(gate) = &self.gate {
             let desc = RegistryDesc {
                 url: e.url.clone(),
@@ -6137,6 +6146,67 @@ mod tests {
         p.stop(&held, "demo", 5).await.unwrap();
         assert!(matches!(again, Ok(false)), "{again:?}");
         assert_eq!(now, first);
+    }
+
+    /// The rule of the firewall is deleted while the program runs. A restart by the app then needs it
+    /// as a normal start does, and nobody is asked for it. The wish to run stays.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_restart_by_the_app_needs_the_rule_of_the_firewall() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = earner("v1", "");
+        let fw = Arc::new(HostFirewall(FakeFirewallHost::default()));
+        let (mut p, _) = provider(dir.path(), &[("https://x/1", body.clone())]);
+        Arc::get_mut(&mut p).unwrap().firewall = fw.clone();
+        let said = Arc::new(Mutex::new(Vec::new()));
+        let events = Arc::clone(&said);
+        p.set_event_recorder(move |_, event, why| {
+            let event = (event.to_owned(), why.to_owned());
+            events.lock().unwrap().push(event);
+        });
+        let restarts = |event: &str| {
+            let said = said.lock().unwrap();
+            said.iter().filter(|(is, _)| is == event).count()
+        };
+        let mut spec = deploy_spec("https://x/1", &body, "none");
+        spec.service.binaries[0].firewall_block = vec!["10.0.0.0/8".into()];
+        spec.admin_approval = Some(p.admin_step(&spec.service, "demo").unwrap());
+        let held = hold(&p, "demo").await;
+        deploy_ready(&p, &held, &spec).await;
+        drop(held);
+
+        // With the rule it is started again.
+        let first = recorded_pid(&p);
+        os_signal(first as u32, true).unwrap();
+        let late = Instant::now() + Duration::from_secs(20);
+        while restarts("restarted") == 0 {
+            assert!(Instant::now() < late, "{:?}", said.lock().unwrap());
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let second = recorded_pid(&p);
+
+        let rules = std::mem::take(&mut *fw.0.rules.lock().unwrap());
+        os_signal(second as u32, true).unwrap();
+        while restarts("restarted") + restarts("restart_error") < 2 {
+            assert!(Instant::now() < late, "{:?}", said.lock().unwrap());
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let without = recorded_pid(&p);
+        let entry = p.read_registry().unwrap().entries["demo"].clone();
+        let held = hold(&p, "demo").await;
+        let refused = p.start(&held, "demo").await;
+        *fw.0.rules.lock().unwrap() = rules;
+        let again = p.start(&held, "demo").await;
+        p.stop(&held, "demo", 5).await.unwrap();
+        assert_ne!(first, second);
+        assert_eq!(without, second, "it was started without the rule");
+        let said = said.lock().unwrap();
+        let why = &said.iter().find(|(event, _)| event == "restart_error");
+        assert!(why.unwrap().1.contains("Firewall"), "{said:?}");
+        assert_eq!(entry.desired, "running");
+        assert!(matches!(refused, Err(NativeError::Firewall(_))));
+        again.unwrap();
+        assert_eq!(fw.0.scripts.lock().unwrap().len(), 1, "it asked again");
     }
 
     // An entry without the mark of this engine is that of an earlier version. It can be
