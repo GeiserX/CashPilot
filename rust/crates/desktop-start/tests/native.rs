@@ -992,6 +992,33 @@ async fn a_program_takes_no_figures_from_a_container() {
     assert_eq!([beside, without], [(Some(1.5), Some(20.0)); 2]);
 }
 
+/// The list of the programs cannot be read. The rows still say what Docker says, the error is
+/// told, and the program keeps its row: nobody knows that it is gone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_broken_list_of_the_programs_does_not_hold_up_docker() {
+    const EARNER: &str = "cashpilot-earner";
+    let home = Home::new();
+    home.docker.add(EARNER, "earner", "running", json!({}));
+    let app = home.open();
+    app.in_order().await;
+    app.deploy(Choice::default()).await.unwrap();
+    app.desktop.refresh_deployments().await.unwrap();
+    let list = home.path().join("native/state.json");
+    let good = std::fs::read(&list).unwrap();
+    std::fs::write(&list, "broken").unwrap();
+    home.docker.set_status(EARNER, "exited");
+    let told = app.desktop.refresh_deployments().await;
+    let why = app.desktop.native.refresh().unwrap_err();
+    let rows = app.get_app_state().await.unwrap().deployments;
+    std::fs::write(&list, good).unwrap();
+    app.desktop.refresh_deployments().await.unwrap();
+    app.close().await;
+    assert_eq!(told.unwrap_err(), why);
+    let rows: BTreeMap<_, _> = rows.into_iter().map(|r| (r.slug, r.status)).collect();
+    let now = [("earner", "exited"), (SLUG, "running")];
+    assert_eq!(rows, now.map(|(k, v)| (k.to_owned(), v.to_owned())).into());
+}
+
 /// While Docker does not answer, a list of the programs alone would say that the containers are
 /// gone. So the report has what the rows say, and the health and the usage wait.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

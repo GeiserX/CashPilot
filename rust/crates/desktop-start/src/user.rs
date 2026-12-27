@@ -92,8 +92,11 @@ impl Desktop {
 
     /// The rows of the services, after a look at what runs now.
     pub async fn refresh_deployments(&self) -> Result<Vec<DeploymentRecord>, String> {
-        self.native.refresh()?;
+        let programs = self.native.refresh();
+        // Docker says what its containers do, also while the programs cannot be read. Those keep
+        // their rows, and the user reads why this list is not complete.
         let seen = self.services.refresh_deployments().await;
+        programs?;
         let Err(e) = seen else {
             return seen;
         };
