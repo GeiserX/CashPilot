@@ -16,7 +16,7 @@ use cashpilot_desktop_native::native::{Downloader, Gate, go_os_arch};
 use cashpilot_desktop_runtime::handover::native_node::may_start;
 use cashpilot_desktop_runtime::service_lock::ServiceLocks;
 use cashpilot_desktop_runtime::takeover::{FENCED_FROM_FILE, TAKEOVER_RUN_DIR, TakeoverState};
-use cashpilot_desktop_services::lifecycle::RemovalRequest;
+use cashpilot_desktop_services::lifecycle::{RemovalRequest, upsert_deployment};
 use cashpilot_desktop_start::deploy::Choice;
 use cashpilot_desktop_start::native::NativeParts;
 use cashpilot_desktop_usage::get_usage;
@@ -735,6 +735,39 @@ async fn the_table_has_what_a_program_uses() {
     app.desktop.stop_service(SLUG).await.unwrap();
     assert_eq!(figures().await, (None, None));
     app.close().await;
+}
+
+/// The row can be the one of a container although the list has a program of that name too. The
+/// figures of the container stay, also when the list cannot be read.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_program_takes_no_figures_from_a_container() {
+    let home = Home::new();
+    let app = home.open();
+    app.in_order().await;
+    app.deploy(Choice::default()).await.unwrap();
+    let pid = home.pid();
+    let row = |id: &str, runtime: &str| {
+        upsert_deployment(&app, SLUG, id, "n", "i", "running", runtime, "", 1).unwrap();
+    };
+    row("c1", "docker");
+    app.note_usage(SLUG, Some(1.5), Some(20.0));
+    let figures = async || {
+        let row = app.get_app_state().await.unwrap().deployments.remove(0);
+        (row.cpu_percent, row.memory_mb)
+    };
+    app.desktop.native.refresh().unwrap();
+    let beside = figures().await;
+    let list = home.path().join("native/state.json");
+    let good = std::fs::read(&list).unwrap();
+    std::fs::write(&list, "broken").unwrap();
+    let unread = app.desktop.native.refresh();
+    let without = figures().await;
+    std::fs::write(&list, good).unwrap();
+    row(&pid, "native");
+    app.desktop.stop_service(SLUG).await.unwrap();
+    app.close().await;
+    unread.unwrap_err();
+    assert_eq!([beside, without], [(Some(1.5), Some(20.0)); 2]);
 }
 
 /// While Docker does not answer, a list of the programs alone would say that the containers are

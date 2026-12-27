@@ -3135,8 +3135,9 @@ impl NativeProvider {
     /// is none. A killed process that has not ended keeps its entry, with the wish of before.
     ///
     /// The list itself says what is to be taken back: a write can fail after the new list is in
-    /// its place. When this write fails too, the entry of the start stays. It has the wish of
-    /// before as well, and [`Self::settle_start`] ends it.
+    /// its place. When this write fails too, the entry of the start stays, and
+    /// [`Self::settle_start`] ends it. It has the wish of before as well, or on Windows the one of
+    /// the start once the gate had let the program go: then the program starts again.
     async fn take_back(
         &self,
         held: &ServiceLock,
