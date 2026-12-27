@@ -18,6 +18,9 @@ on:
       - ".github/workflows/rust.yml"
       - ".github/workflows/**"
   push:
+    # A push to rust/ci-<lane>-* checks one lane and runs on Linux only. The account has
+    # few macOS runners, and lane pushes kept them busy while pull requests waited.
+    # macOS and Windows run on pull requests and on rust/ci-train-*, the combined tip.
     branches: ["rust/ci-**"]
 
 concurrency:
@@ -38,11 +41,12 @@ defaults:
     working-directory: rust
 
 jobs:
-  # A train is proven on a rust/ci-* push of the exact same commit before its PR
+  # A train is proven on a rust/ci-train-* push of the exact same commit before its PR
   # opens. When the PR head is 0 commits behind its base (so the merge tree is the
   # head tree) and that push run passed, the heavy jobs below are skipped. Any
   # error here leaves skip=false, so the full run happens: this job fails open to
-  # running everything, never to skipping.
+  # running everything, never to skipping. A push to any other rust/ci-* branch does
+  # not count: it ran on Linux only, so macOS and Windows would stay untested.
   dedup:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -68,12 +72,12 @@ jobs:
             status=$(gh api "repos/$REPO/compare/$BASE...$HEAD" --jq .status 2>/dev/null || true)
             if [ "$status" = ahead ] || [ "$status" = identical ]; then
               passed=$(gh api "repos/$REPO/actions/workflows/rust.yml/runs?head_sha=$HEAD&event=push&status=success&per_page=100" \
-                --jq '[.workflow_runs[] | select(.head_sha == env.HEAD and (.head_branch | startswith("rust/ci-")) and .conclusion == "success")] | length' 2>/dev/null || true)
+                --jq '[.workflow_runs[] | select(.head_sha == env.HEAD and (.head_branch | startswith("rust/ci-train-")) and .conclusion == "success")] | length' 2>/dev/null || true)
               if [ "${passed:-0}" -gt 0 ] 2>/dev/null; then
                 skip=true
               fi
             fi
-            echo "base..head status: ${status:-unknown}; passed rust/ci-* push runs: ${passed:-0}"
+            echo "base..head status: ${status:-unknown}; passed rust/ci-train-* push runs: ${passed:-0}"
           fi
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
 
@@ -88,6 +92,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
+        exclude: ${{ fromJSON(startsWith(github.ref, 'refs/heads/rust/ci-') && !startsWith(github.ref, 'refs/heads/rust/ci-train-') && '[{"os":"macos-latest"},{"os":"windows-latest"}]' || '[]') }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -483,7 +488,7 @@ jobs:
 
   desktop:
     needs: dedup
-    if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' }}
+    if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' && (!startsWith(github.ref, 'refs/heads/rust/ci-') || startsWith(github.ref, 'refs/heads/rust/ci-train-')) }}
     runs-on: macos-latest
     env:
       MACOSX_DEPLOYMENT_TARGET: "12.0"
