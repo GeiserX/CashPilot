@@ -6069,6 +6069,8 @@ mod tests {
             p.stop(&held, "demo", 5).await.unwrap();
             let mut entry = now();
             assert_eq!(entry.desired, "stopped");
+            // On Linux it has more marks of the process before.
+            entry.extra.clear();
             for mark in [OWN_GROUP_FIELD, STARTING_FIELD, WANTED_FIELD] {
                 entry.extra.insert(mark.into(), true.into());
             }

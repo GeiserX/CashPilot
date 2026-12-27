@@ -691,7 +691,10 @@ mod unix_gate_tests {
         let url = "https://example.invalid/earner";
         let body = script("while :; do sleep 1; done");
         let dir = tempfile::tempdir().unwrap();
-        let p = make_provider(dir.path(), &[(url, body.clone())]);
+        // Long enough for a second try, also when the first one takes a while.
+        let p = make_provider_with(dir.path(), &[(url, body.clone())], |p| {
+            p.list_wait = Duration::from_secs(2);
+        });
         let held = p.lock_for_change("demo", "Demo", 0).await.unwrap();
         let (mut renamed, mut refused) = (0, false);
         let was_refused = Arc::new(AtomicBool::new(false));
@@ -1548,11 +1551,12 @@ mod windows_gate_tests {
     use cashpilot_desktop_native::firewall::{HostFirewall, NoWindowsFirewall};
     use cashpilot_desktop_native::native::{
         Downloader, Gate, NATIVE_GATE_FLAG, NativeBinary, NativeDeploySpec, NativeProvider,
-        NativeService, ProcessProbe, go_os_arch, os_identity,
+        NativeService, go_os_arch, os_identity,
     };
     use cashpilot_desktop_runtime::process_probe::{
         is_pid_alive, look_at_pid, signal_pid, signal_verified_pid,
     };
+    use cashpilot_desktop_runtime::uninstall::ProcessProbe;
     use sha2::{Digest, Sha256};
     use std::collections::BTreeMap;
     use std::fs;

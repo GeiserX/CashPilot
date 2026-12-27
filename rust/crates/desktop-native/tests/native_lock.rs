@@ -665,6 +665,10 @@ impl Named {
             entry.exe_path = exe;
             entry.create_time = created;
             entry.desired = "running".into();
+            // Linux marks of the process before.
+            for mark in ["bootId", "startTicks"] {
+                entry.extra.remove(mark);
+            }
         })
         .unwrap();
         Self(child)
