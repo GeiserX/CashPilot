@@ -289,7 +289,7 @@ docker:
     fn signal(pid: u32, name: &str) -> bool {
         let mut kill = Command::new("/bin/kill");
         let done = kill.args([name, &pid.to_string()]).stderr(Stdio::null());
-        done.status().is_ok_and(|s| s.success())
+        done.status().unwrap().success()
     }
 
     impl Computer2x {
@@ -332,8 +332,11 @@ docker:
         /// The ones that run now. One that has ended still has its number until its parent has
         /// asked for it, and then a signal says nothing.
         fn running(&self) -> Vec<u32> {
+            Self::running_of(self.starts())
+        }
+
+        fn running_of(mut all: Vec<u32>) -> Vec<u32> {
             let table = OsProcessTable::new();
-            let mut all = self.starts();
             all.retain(|pid| signal(*pid, "-0") && table.look(*pid) != ProcProbe::Gone);
             all
         }
@@ -435,11 +438,13 @@ docker:
         }
 
         /// Exactly one runs, it is the one of the last start, and it is noted in the list and in
-        /// the row.
+        /// the row. A new program notes its start a moment after it was started, so wait for that
+        /// first ([`Self::starts_again`]).
         fn the_only_one(&self) -> u32 {
-            let running = self.running();
-            assert_eq!(running.len(), 1, "{running:?} of {:?}", self.starts());
-            assert_eq!(self.starts().last(), running.first());
+            let starts = self.starts();
+            let running = Self::running_of(starts.clone());
+            assert_eq!(running.len(), 1, "{running:?} of {starts:?}");
+            assert_eq!(starts.last(), running.first());
             let entry = self.list();
             assert_eq!(entry["pid"], json!(running[0]), "{entry}");
             assert_eq!(entry["desired"], "running");
@@ -764,11 +769,13 @@ docker:
         };
         let first = check("the first start");
         assert_eq!(window.ask("restart").await, "Ok(())");
+        computer.starts_again(&window, 3).await;
         let second = check("a restart");
         // The program is there, so the deploy has nothing to download.
         let mark = computer.app.join("native/mysterium/.verified-sha256");
         fs::write(mark, "0".repeat(64)).unwrap();
         assert_eq!(window.ask("deploy").await, "Ok(())");
+        computer.starts_again(&window, 4).await;
         let third = check("a deploy");
         assert!(first != second && second != third);
         window.close().await;
@@ -777,8 +784,12 @@ docker:
         window.rounds().await;
         assert_eq!(check("the next window"), third);
         assert_eq!(window.ask("restart").await, "Ok(())");
+        computer.starts_again(&window, 5).await;
         check("a restart in the next window");
         assert_eq!(computer.starts().len(), 5);
+        // None ended by itself, not even before it noted its start.
+        let ended = recorded(&computer.app, "mysterium", "process_error");
+        assert_eq!(ended, [""; 0]);
         window.close().await;
     }
 
@@ -1311,30 +1322,46 @@ docker:
     }
 
     pub fn all() {
+        /// The name comes first, so that a red one can be told from the lines before it.
+        macro_rules! case {
+            ($on:expr, $case:expr) => {{
+                println!("case {}", stringify!($case));
+                $on.block_on($case);
+            }};
+        }
         let on = tokio::runtime::Runtime::new().unwrap();
-        on.block_on(the_list_is_readable_again());
-        on.block_on(the_setting_is_readable_again());
-        on.block_on(an_upgrade_keeps_the_service());
-        on.block_on(an_upgrade_that_failed_goes_on_at_the_next_start());
-        on.block_on(it_was_used_in_the_earlier_version_meanwhile());
-        on.block_on(a_second_takeover_that_was_cut_off());
-        on.block_on(the_earlier_version_runs_beside_this_one());
-        on.block_on(an_identity_in_another_folder_is_left_alone());
-        on.block_on(a_node_of_this_version_has_the_usual_folder());
-        on.block_on(an_update_ends_after_the_old_program(End::Stop, true));
-        on.block_on(an_update_ends_after_the_old_program(End::StopAfterGo, true));
-        on.block_on(an_update_ends_after_the_old_program(End::StopUnsaved, true));
-        on.block_on(an_update_ends_after_the_old_program(
-            End::StopThenClose,
-            true,
-        ));
-        on.block_on(an_update_ends_after_the_old_program(End::Close, true));
-        on.block_on(an_update_ends_after_the_old_program(End::Close, false));
-        on.block_on(a_stop_does_not_wait_for_the_old_program(true, false));
-        on.block_on(a_stop_does_not_wait_for_the_old_program(false, false));
-        unwritable().block_on(a_stop_does_not_wait_for_the_old_program(true, true));
-        on.block_on(a_stop_is_in_the_next_write(false));
-        on.block_on(a_stop_is_in_the_next_write(true));
+        case!(on, the_list_is_readable_again());
+        case!(on, the_setting_is_readable_again());
+        case!(on, an_upgrade_keeps_the_service());
+        case!(on, an_upgrade_that_failed_goes_on_at_the_next_start());
+        case!(on, it_was_used_in_the_earlier_version_meanwhile());
+        case!(on, a_second_takeover_that_was_cut_off());
+        case!(on, the_earlier_version_runs_beside_this_one());
+        case!(on, an_identity_in_another_folder_is_left_alone());
+        case!(on, a_node_of_this_version_has_the_usual_folder());
+        case!(on, an_update_ends_after_the_old_program(End::Stop, true));
+        case!(
+            on,
+            an_update_ends_after_the_old_program(End::StopAfterGo, true)
+        );
+        case!(
+            on,
+            an_update_ends_after_the_old_program(End::StopUnsaved, true)
+        );
+        case!(
+            on,
+            an_update_ends_after_the_old_program(End::StopThenClose, true)
+        );
+        case!(on, an_update_ends_after_the_old_program(End::Close, true));
+        case!(on, an_update_ends_after_the_old_program(End::Close, false));
+        case!(on, a_stop_does_not_wait_for_the_old_program(true, false));
+        case!(on, a_stop_does_not_wait_for_the_old_program(false, false));
+        case!(
+            unwritable(),
+            a_stop_does_not_wait_for_the_old_program(true, true)
+        );
+        case!(on, a_stop_is_in_the_next_write(false));
+        case!(on, a_stop_is_in_the_next_write(true));
         println!("native_gate: 20 passed; 0 failed");
     }
 }

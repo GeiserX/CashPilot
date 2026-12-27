@@ -758,6 +758,7 @@ fn main() {
     let started: Vec<_> = tests
         .iter()
         .map(|name| {
+            println!("case {name}");
             let signs = tempfile::tempdir().unwrap();
             let mut test = Command::new(std::env::current_exe().unwrap());
             let test = test.env(TEST, name).env(SIGNS, signs.path()).spawn();

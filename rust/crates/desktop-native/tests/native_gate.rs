@@ -2,6 +2,18 @@
 //! Uses `harness = false` so `std::env::current_exe()` handles `--native-gate` at startup,
 //! matching how CashPilot Desktop's `main()` dispatches `--native-gate` before anything else.
 
+/// Run them in this order. The name comes first, so that a red one can be told from the lines before
+/// it.
+macro_rules! cases {
+    ($($(#[$when:meta])* $case:ident),* $(,)?) => {$(
+        $(#[$when])*
+        {
+            println!("case {}", stringify!($case));
+            $case().await;
+        }
+    )*};
+}
+
 #[cfg(unix)]
 mod unix_gate_tests {
     use cashpilot_desktop_app::i18n::say;
@@ -179,34 +191,36 @@ mod unix_gate_tests {
     }
 
     pub async fn run_all() {
-        test_gate_unwritable_registry_never_runs_binary().await;
-        test_gate_cancelled_before_go_never_runs_binary().await;
-        test_gate_normal_launch_and_crash_restart().await;
-        test_gate_starting_entry_recovery_and_stop().await;
-        test_gate_stop_and_remove_directly_on_starting_entry().await;
-        test_gate_exec_failure_reports_error_and_leaves_no_process().await;
-        test_gate_failed_start_leaves_the_wish_of_before().await;
-        test_gate_that_ends_before_the_program_is_no_start().await;
-        test_gate_that_answers_late_is_a_start().await;
-        test_gate_start_that_failed_on_the_disk_changes_no_wish().await;
-        test_gate_start_that_is_in_the_list_is_a_good_one().await;
-        test_gate_that_is_still_there_confirms_nothing().await;
-        #[cfg(target_os = "linux")]
-        test_gate_start_before_a_clock_change_is_confirmed().await;
-        test_gate_start_that_nobody_noted_is_a_good_one().await;
-        test_gate_redeploy_that_does_not_start_keeps_the_old_version().await;
-        test_gate_roll_back_stops_when_the_mark_stays().await;
-        test_gate_program_that_cannot_be_read_stays_recoverable().await;
-        test_gate_program_that_cannot_be_read_is_stopped_by_its_app().await;
-        test_gate_one_identity_has_one_node().await;
-        test_gate_node_is_told_the_folder_that_is_locked().await;
-        test_gate_that_is_alone_with_its_orders_keeps_the_identity().await;
-        test_gate_identity_is_taken_while_the_node_lives().await;
-        test_gate_what_a_node_left_behind().await;
-        test_gate_step5_failure_kills_process_and_leaks_no_copies().await;
-        test_gate_kill9_at_step2_never_runs_binary().await;
-        test_gate_kill9_at_step3_never_runs_binary().await;
-        test_gate_refuses_invalid_invocations().await;
+        cases!(
+            test_gate_unwritable_registry_never_runs_binary,
+            test_gate_cancelled_before_go_never_runs_binary,
+            test_gate_normal_launch_and_crash_restart,
+            test_gate_starting_entry_recovery_and_stop,
+            test_gate_stop_and_remove_directly_on_starting_entry,
+            test_gate_exec_failure_reports_error_and_leaves_no_process,
+            test_gate_failed_start_leaves_the_wish_of_before,
+            test_gate_that_ends_before_the_program_is_no_start,
+            test_gate_that_answers_late_is_a_start,
+            test_gate_start_that_failed_on_the_disk_changes_no_wish,
+            test_gate_start_that_is_in_the_list_is_a_good_one,
+            test_gate_that_is_still_there_confirms_nothing,
+            #[cfg(target_os = "linux")]
+            test_gate_start_before_a_clock_change_is_confirmed,
+            test_gate_start_that_nobody_noted_is_a_good_one,
+            test_gate_redeploy_that_does_not_start_keeps_the_old_version,
+            test_gate_roll_back_stops_when_the_mark_stays,
+            test_gate_program_that_cannot_be_read_stays_recoverable,
+            test_gate_program_that_cannot_be_read_is_stopped_by_its_app,
+            test_gate_one_identity_has_one_node,
+            test_gate_node_is_told_the_folder_that_is_locked,
+            test_gate_that_is_alone_with_its_orders_keeps_the_identity,
+            test_gate_identity_is_taken_while_the_node_lives,
+            test_gate_what_a_node_left_behind,
+            test_gate_step5_failure_kills_process_and_leaks_no_copies,
+            test_gate_kill9_at_step2_never_runs_binary,
+            test_gate_kill9_at_step3_never_runs_binary,
+            test_gate_refuses_invalid_invocations,
+        );
     }
 
     /// NATIVE-RECORD-RULE: When the registry cannot be written (Step 3 fails), the gate closes
@@ -1717,12 +1731,14 @@ mod windows_gate_tests {
     }
 
     pub async fn run_all() {
-        test_windows_gate_exits_unlocks_exe_and_node_survives_hard_kill().await;
-        test_windows_node_never_runs_without_a_yes().await;
-        test_windows_start_that_nobody_can_confirm_is_looked_at_again().await;
-        test_windows_starting_entry_takes_over_nothing_by_its_path().await;
-        test_windows_unwritten_entry_never_lets_the_node_run().await;
-        test_windows_unwritable_registry_never_starts_node().await;
+        cases!(
+            test_windows_gate_exits_unlocks_exe_and_node_survives_hard_kill,
+            test_windows_node_never_runs_without_a_yes,
+            test_windows_start_that_nobody_can_confirm_is_looked_at_again,
+            test_windows_starting_entry_takes_over_nothing_by_its_path,
+            test_windows_unwritten_entry_never_lets_the_node_run,
+            test_windows_unwritable_registry_never_starts_node,
+        );
     }
 
     /// Coordinator requirement on Windows:

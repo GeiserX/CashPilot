@@ -316,6 +316,7 @@ fn main() {
     });
     let mut failed = 0;
     let mut test = |name: &str, test: &dyn Fn(&Runtime)| {
+        println!("case {name}");
         let on = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(4)
             .enable_all()
