@@ -55,7 +55,8 @@ docker:
   image: example/myst:1
 "#;
 
-    /// This file under the name of the program: it stays, but never longer than two minutes.
+    /// This file under the name of the program: it stays longer than any
+    /// test waits, but not for ever.
     pub fn the_program() {
         let home = PathBuf::from(std::env::var_os("HOME").unwrap());
         let keys = fs::read_dir(home.join(KEYS)).unwrap().count();
@@ -64,7 +65,7 @@ docker:
         // In one piece, for who reads meanwhile.
         let line = format!("{} {keys}\n", std::process::id());
         starts.unwrap().write_all(line.as_bytes()).unwrap();
-        std::thread::sleep(Duration::from_secs(120));
+        std::thread::sleep(2 * LONG);
     }
 
     /// The window or the helper on the folder of a [`Computer2x`].
