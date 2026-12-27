@@ -1449,65 +1449,163 @@ pub fn signal_process_group(pid: u32, kill: bool) -> Result<(), String> {
     }
 }
 
-/// Explicit Windows Job Object wrapper (WITHOUT `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) so
-/// dropping the handle when CashPilot exits or detaches does NOT terminate the native
-/// service, while calling [`NativeJob::terminate`] explicitly kills the entire process tree.
-/// On non-Windows platforms this is a zero-sized no-op (Unix uses process groups).
+/// The Windows job of one program. It ends the program with all that it started
+/// ([`Self::terminate`]), and it ends nothing when this app goes away, because it has no
+/// `KILL_ON_JOB_CLOSE`. Elsewhere it does nothing: there a program has a group of its own.
 pub struct NativeJob {
     #[cfg(windows)]
     handle: usize,
 }
 
 impl NativeJob {
-    /// Assign `pid` to a new Job Object without `KILL_ON_JOB_CLOSE`.
+    /// A job for the process `pid`, if that is still the one with this program and this start.
+    /// `None`: it is not. The question and the job use the same handle, so no other process that
+    /// gets the number meanwhile can be put into the job.
     #[allow(unsafe_code)]
-    pub fn assign_pid(pid: u32) -> Result<Self, String> {
+    pub fn of_process(
+        pid: u32,
+        exe_path: &str,
+        create_time_ms: i64,
+    ) -> Result<Option<Self>, String> {
         #[cfg(windows)]
         {
-            use windows_sys::Win32::Foundation::{CloseHandle, GetLastError};
-            use windows_sys::Win32::System::JobObjects::{
-                AssignProcessToJobObject, CreateJobObjectW,
+            use windows_sys::Win32::Foundation::{
+                CloseHandle, ERROR_INVALID_PARAMETER, GetLastError,
             };
             use windows_sys::Win32::System::Threading::{
-                OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
+                OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
+                PROCESS_TERMINATE,
             };
-
-            let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
-            if job.is_null() {
-                return Err(format!(
-                    "CreateJobObjectW failed with Win32 error {}",
-                    unsafe { GetLastError() }
-                ));
+            let access = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA | PROCESS_TERMINATE;
+            let process = unsafe { OpenProcess(access, 0, pid) };
+            if process.is_null() {
+                return match unsafe { GetLastError() } {
+                    ERROR_INVALID_PARAMETER => Ok(None),
+                    e => Err(format!(
+                        "OpenProcess(pid={pid}) failed with Win32 error {e}"
+                    )),
+                };
             }
-            let proc_handle = unsafe { OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid) };
-            if proc_handle.is_null() {
-                let err = unsafe { GetLastError() };
-                unsafe { CloseHandle(job) };
-                return Err(format!(
-                    "OpenProcess(SET_QUOTA|TERMINATE, pid={pid}) failed with Win32 error {err}"
-                ));
-            }
-            let assigned = unsafe { AssignProcessToJobObject(job, proc_handle) };
-            let assign_err = if assigned == 0 {
-                unsafe { GetLastError() }
-            } else {
-                0
+            let job = match windows_identity_of(process) {
+                Ok((exe, start))
+                    if start == create_time_ms
+                        && crate::takeover::same_path(
+                            &exe,
+                            exe_path,
+                            crate::paths::TargetOs::Windows,
+                        ) =>
+                {
+                    Self::of_handle(process).map(Some)
+                }
+                Ok(_) => Ok(None),
+                Err(e) => Err(format!(
+                    "process {pid} cannot be identified: Win32 error {e}"
+                )),
             };
-            unsafe { CloseHandle(proc_handle) };
-            if assigned == 0 {
-                unsafe { CloseHandle(job) };
-                return Err(format!(
-                    "AssignProcessToJobObject(pid={pid}) failed with Win32 error {assign_err}"
-                ));
-            }
-            Ok(Self {
-                handle: job as usize,
-            })
+            unsafe { CloseHandle(process) };
+            job
         }
         #[cfg(not(windows))]
         {
-            let _ = pid;
-            Ok(Self {})
+            let _ = (pid, exe_path, create_time_ms);
+            Ok(Some(Self {}))
+        }
+    }
+
+    /// A job for the process behind `process`, which the caller keeps open.
+    #[cfg(windows)]
+    #[allow(unsafe_code)]
+    pub fn of_handle(process: std::os::windows::io::RawHandle) -> Result<Self, String> {
+        let job = Self::new()?;
+        job.add(process)?;
+        Ok(job)
+    }
+
+    #[cfg(windows)]
+    #[allow(unsafe_code)]
+    fn new() -> Result<Self, String> {
+        use windows_sys::Win32::Foundation::GetLastError;
+        use windows_sys::Win32::System::JobObjects::CreateJobObjectW;
+        let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        if job.is_null() {
+            let e = unsafe { GetLastError() };
+            return Err(format!("CreateJobObjectW failed with Win32 error {e}"));
+        }
+        Ok(Self {
+            handle: job as usize,
+        })
+    }
+
+    #[cfg(windows)]
+    #[allow(unsafe_code)]
+    fn add(&self, process: std::os::windows::io::RawHandle) -> Result<(), String> {
+        use windows_sys::Win32::Foundation::{GetLastError, HANDLE};
+        use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;
+        if unsafe { AssignProcessToJobObject(self.handle as HANDLE, process as HANDLE) } == 0 {
+            let e = unsafe { GetLastError() };
+            return Err(format!(
+                "AssignProcessToJobObject failed with Win32 error {e}"
+            ));
+        }
+        Ok(())
+    }
+
+    /// Whether everything in the job ends when nobody has the job open any more.
+    #[cfg(windows)]
+    #[allow(unsafe_code)]
+    fn ends_with_its_owner(&self, yes: bool) -> Result<(), String> {
+        use windows_sys::Win32::Foundation::{GetLastError, HANDLE};
+        use windows_sys::Win32::System::JobObjects::{
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JobObjectExtendedLimitInformation, SetInformationJobObject,
+        };
+        let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
+        if yes {
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        }
+        let set = unsafe {
+            SetInformationJobObject(
+                self.handle as HANDLE,
+                JobObjectExtendedLimitInformation,
+                std::ptr::from_ref(&limits).cast(),
+                std::mem::size_of_val(&limits) as u32,
+            )
+        };
+        if set == 0 {
+            let e = unsafe { GetLastError() };
+            return Err(format!(
+                "SetInformationJobObject failed with Win32 error {e}"
+            ));
+        }
+        Ok(())
+    }
+
+    /// Whether nothing in the job runs any more. A question that Windows does not answer counts as
+    /// a yes: what was ended is about to be gone.
+    #[allow(unsafe_code)]
+    pub fn is_empty(&self) -> bool {
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::Foundation::HANDLE;
+            use windows_sys::Win32::System::JobObjects::{
+                JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JobObjectBasicAccountingInformation,
+                QueryInformationJobObject,
+            };
+            let mut now: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = unsafe { std::mem::zeroed() };
+            let read = unsafe {
+                QueryInformationJobObject(
+                    self.handle as HANDLE,
+                    JobObjectBasicAccountingInformation,
+                    std::ptr::from_mut(&mut now).cast(),
+                    std::mem::size_of_val(&now) as u32,
+                    std::ptr::null_mut(),
+                )
+            };
+            read == 0 || now.ActiveProcesses == 0
+        }
+        #[cfg(not(windows))]
+        {
+            true
         }
     }
 
@@ -1632,108 +1730,113 @@ pub fn parent_exe_path() -> Option<String> {
     }
 }
 
-/// Find the oldest live process (smallest `create_time_ms`) owned by this user whose
-/// executable path matches `expected_exe` and whose start time is at or after
-/// `min_create_time_ms` (used by `--native-gate` recovery on Windows if CashPilot died
-/// between Step 4 and Step 5 after the short-lived gate exited).
-pub fn find_live_process_by_exe_since(
-    expected_exe: &str,
-    min_create_time_ms: i64,
-) -> Option<(i32, String, i64)> {
-    let os = if cfg!(windows) {
-        crate::paths::TargetOs::Windows
-    } else if cfg!(target_os = "macos") {
-        crate::paths::TargetOs::MacOs
-    } else {
-        crate::paths::TargetOs::Linux
-    };
-    let pids = list_candidate_pids().ok()?;
-    let mut oldest: Option<(i32, String, i64)> = None;
-    for (pid, _) in pids {
-        if let LiveProcessProbe::Alive(id) = look_at_pid(pid as i32)
-            && id.create_time_ms >= min_create_time_ms
-            && crate::takeover::same_path(&id.exe_path, expected_exe, os)
-        {
-            let pid_i32 = pid as i32;
-            let is_older = oldest.as_ref().is_none_or(|(best_pid, _, best_ct)| {
-                (id.create_time_ms, pid_i32) < (*best_ct, *best_pid)
-            });
-            if is_older {
-                oldest = Some((pid_i32, id.exe_path, id.create_time_ms));
-            }
-        }
-    }
-    oldest
-}
-
-/// Windows `--native-gate` runner: starts `program` directly with `CREATE_NO_WINDOW |
-/// CREATE_NEW_PROCESS_GROUP` (no `KILL_ON_JOB_CLOSE` job and no long-lived gate wrapper),
-/// redirects stdout/stderr straight into the service log file, reads the spawned process's
-/// `(pid, exe_path, create_time_ms)`, invokes `on_ready` (to write the `OK:` line to the
-/// parent), and returns immediately so the gate exits and unlocks the CashPilot executable
-/// for updates/renames while the service continues running.
+/// The start of `program` in the gate, on Windows. The new process is there and has not run yet
+/// when `may_run` is asked. It runs only after a yes, and then this returns: the gate ends and the
+/// program goes on, so nothing keeps the file of this app busy.
 ///
-/// On ANY error after `spawn()` (including identity-read failure or failed `on_ready` write),
-/// kills and waits for the spawned child so no untracked node is ever leaked.
+/// Nothing is left behind before that. The gate and the new process are in one job that ends both
+/// when the gate ends, for whatever reason. The gate goes into it first, so there is no moment
+/// without it. An error is one of a gate that must end now: the job lives until then.
 #[cfg(windows)]
 #[allow(unsafe_code)]
-pub fn spawn_windows_gate_detached(
+pub fn windows_gate(
     program: &std::path::Path,
     args: &[String],
     env: &[(String, String)],
     stdout_file: std::fs::File,
     stderr_file: std::fs::File,
-    on_ready: impl FnOnce(u32, &str, i64) -> Result<(), String>,
+    may_run: impl FnOnce(u32, &str, i64) -> Result<(), String>,
 ) -> Result<(), String> {
+    use std::os::windows::io::AsRawHandle;
     use std::os::windows::process::CommandExt;
-    use windows_sys::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW};
+    use windows_sys::Win32::System::Threading::{
+        CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, CREATE_SUSPENDED, GetCurrentProcess,
+    };
 
-    let mut cmd = std::process::Command::new(program);
-    cmd.args(args)
+    // Never closed here: that would end this process before it could say why.
+    let both = std::mem::ManuallyDrop::new(NativeJob::new()?);
+    both.ends_with_its_owner(true)?;
+    both.add(unsafe { GetCurrentProcess() } as _)?;
+
+    let child = std::process::Command::new(program)
+        .args(args)
         .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::from(stdout_file))
         .stderr(std::process::Stdio::from(stderr_file))
-        .creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
-    let mut child = cmd
+        .creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW | CREATE_SUSPENDED)
         .spawn()
         .map_err(|e| format!("spawn {}: {e}", program.display()))?;
-    let pid = child.id();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
-    let identity = loop {
-        match look_at_pid(pid as i32) {
-            LiveProcessProbe::Alive(id) if !id.exe_path.is_empty() && id.create_time_ms > 0 => {
-                break Ok((id.exe_path, id.create_time_ms));
-            }
-            LiveProcessProbe::NotFound => {
-                break Err(format!(
-                    "spawned process pid={pid} exited before its identity could be read"
-                ));
-            }
-            _ if std::time::Instant::now() >= deadline => {
-                break Err(format!(
-                    "could not read identity of spawned process pid={pid}"
-                ));
-            }
-            _ => std::thread::sleep(std::time::Duration::from_millis(5)),
-        }
+    let (exe_path, create_time_ms) = windows_identity_of(child.as_raw_handle() as _)
+        .map_err(|e| format!("the new process cannot be identified: Win32 error {e}"))?;
+    may_run(child.id(), &exe_path, create_time_ms)?;
+    // In this order: when this process ends in between, the program ends too, and the list of the
+    // app names a program that has ended.
+    windows_resume(child.id())?;
+    both.ends_with_its_owner(false)
+}
+
+/// Let a process run that was started suspended. The caller has it open, so the number is its own.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn windows_resume(pid: u32) -> Result<(), String> {
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
     };
-    let (exe_path, create_time_ms) = match identity {
-        Ok(id) => id,
-        Err(e) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(e);
-        }
-    };
-    if let Err(e) = on_ready(pid, &exe_path, create_time_ms) {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(e);
+    use windows_sys::Win32::System::Threading::{OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
+
+    let threads = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
+    if threads == INVALID_HANDLE_VALUE {
+        let e = unsafe { GetLastError() };
+        return Err(format!("the threads cannot be listed: Win32 error {e}"));
     }
-    // Dropping `child` only closes the parent's process handle; the service keeps running.
-    drop(child);
-    Ok(())
+    let mut entry: THREADENTRY32 = unsafe { std::mem::zeroed() };
+    entry.dwSize = std::mem::size_of::<THREADENTRY32>() as u32;
+    let mut resumed = false;
+    let mut more = unsafe { Thread32First(threads, &mut entry) };
+    while more != 0 {
+        if entry.th32OwnerProcessID == pid {
+            let thread = unsafe { OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID) };
+            if !thread.is_null() {
+                // How often it was suspended before. A thread that another program put there runs.
+                let before = unsafe { ResumeThread(thread) };
+                resumed |= (1..u32::MAX).contains(&before);
+                unsafe { CloseHandle(thread) };
+            }
+        }
+        more = unsafe { Thread32Next(threads, &mut entry) };
+    }
+    unsafe { CloseHandle(threads) };
+    match resumed {
+        true => Ok(()),
+        false => Err("the new process does not run".to_owned()),
+    }
+}
+
+/// The program and the start time of the process behind `process`, or the Win32 error.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn windows_identity_of(
+    process: windows_sys::Win32::Foundation::HANDLE,
+) -> Result<(String, i64), u32> {
+    use windows_sys::Win32::Foundation::{FILETIME, GetLastError};
+    use windows_sys::Win32::System::Threading::{GetProcessTimes, QueryFullProcessImageNameW};
+    const WINDOWS_EPOCH_DIFF_100NS: u64 = 116_444_736_000_000_000;
+
+    let mut buf = vec![0u16; 4096];
+    let mut len = buf.len() as u32;
+    if unsafe { QueryFullProcessImageNameW(process, 0, buf.as_mut_ptr(), &mut len) } == 0 {
+        return Err(unsafe { GetLastError() });
+    }
+    let mut times: [FILETIME; 4] = unsafe { std::mem::zeroed() };
+    let [created, exited, kernel, user] = &mut times;
+    if unsafe { GetProcessTimes(process, created, exited, kernel, user) } == 0 {
+        return Err(unsafe { GetLastError() });
+    }
+    let since = (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime);
+    let created = (since.saturating_sub(WINDOWS_EPOCH_DIFF_100NS) / 10_000) as i64;
+    Ok((String::from_utf16_lossy(&buf[..len as usize]), created))
 }
 
 /// Send SIGTERM/SIGKILL on Unix or `TerminateProcess` on Windows.
@@ -2832,14 +2935,12 @@ fn windows_stop_verified_pid(
     wait_for_exit: Option<std::time::Duration>,
 ) -> Result<(), String> {
     use windows_sys::Win32::Foundation::{
-        CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, GetLastError, WAIT_OBJECT_0,
+        CloseHandle, ERROR_INVALID_PARAMETER, GetLastError, WAIT_OBJECT_0,
     };
     use windows_sys::Win32::System::Threading::{
-        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-        PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+        TerminateProcess, WaitForSingleObject,
     };
-
-    const WINDOWS_EPOCH_DIFF_100NS: u64 = 116_444_736_000_000_000;
 
     // Open one handle with QUERY, TERMINATE and SYNCHRONIZE so the verified process
     // instance cannot be swapped by PID reuse before TerminateProcess runs, and so the
@@ -2861,39 +2962,15 @@ fn windows_stop_verified_pid(
         ));
     }
 
-    let mut buf = vec![0u16; 4096];
-    let mut len = buf.len() as u32;
-    let got_name = unsafe { QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len) };
-    let mut creation = FILETIME {
-        dwLowDateTime: 0,
-        dwHighDateTime: 0,
+    let (exe_path, create_time_ms) = match windows_identity_of(handle) {
+        Ok(found) => found,
+        Err(err) => {
+            unsafe { CloseHandle(handle) };
+            return Err(format!(
+                "failed to verify process identity on handle for pid={pid} (Win32 error {err})"
+            ));
+        }
     };
-    let mut exit = FILETIME {
-        dwLowDateTime: 0,
-        dwHighDateTime: 0,
-    };
-    let mut kernel = FILETIME {
-        dwLowDateTime: 0,
-        dwHighDateTime: 0,
-    };
-    let mut user = FILETIME {
-        dwLowDateTime: 0,
-        dwHighDateTime: 0,
-    };
-    let got_times =
-        unsafe { GetProcessTimes(handle, &mut creation, &mut exit, &mut kernel, &mut user) };
-
-    if got_name == 0 || got_times == 0 {
-        let err = unsafe { GetLastError() };
-        unsafe { CloseHandle(handle) };
-        return Err(format!(
-            "failed to verify process identity on handle for pid={pid} (Win32 error {err})"
-        ));
-    }
-    let exe_path = String::from_utf16_lossy(&buf[..len as usize]);
-    let filetime_100ns =
-        (u64::from(creation.dwHighDateTime) << 32) | u64::from(creation.dwLowDateTime);
-    let create_time_ms = (filetime_100ns.saturating_sub(WINDOWS_EPOCH_DIFF_100NS) / 10_000) as i64;
 
     if !crate::takeover::same_path(&exe_path, expected_exe, crate::paths::TargetOs::Windows)
         || create_time_ms != expected_create_time_ms
@@ -3036,6 +3113,32 @@ mod windows_verified_kill_tests {
 
 #[cfg(test)]
 mod r4_probe_unit_tests {
+
+    /// The number was given to another process: that one does not come into the job, and so it
+    /// does not end with it.
+    #[cfg(windows)]
+    #[test]
+    fn only_the_process_that_was_noted_comes_into_the_job() {
+        use super::{LiveProcessProbe, NativeJob, look_at_pid};
+        let mut other = std::process::Command::new("ping")
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = other.id();
+        let LiveProcessProbe::Alive(id) = look_at_pid(pid as i32) else {
+            panic!("it does not run");
+        };
+        let (exe, start) = (id.exe_path.as_str(), id.create_time_ms);
+        for (exe, start) in [(exe, start + 1), (r"C:\other.exe", start)] {
+            assert!(NativeJob::of_process(pid, exe, start).unwrap().is_none());
+        }
+        let job = NativeJob::of_process(pid, exe, start).unwrap().unwrap();
+        assert!(!job.is_empty() && other.try_wait().unwrap().is_none());
+        job.terminate().unwrap();
+        other.wait().unwrap();
+        assert!(job.is_empty());
+    }
     /// `ssh-agent`, `(sd-pam)` and others hide their path, but not their name.
     #[cfg(unix)]
     #[test]

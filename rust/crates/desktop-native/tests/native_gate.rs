@@ -7,7 +7,7 @@ mod unix_gate_tests {
     use cashpilot_desktop_app::{BoxFuture, FakeDirectStart};
     use cashpilot_desktop_native::firewall::{HostFirewall, NoWindowsFirewall};
     use cashpilot_desktop_native::native::{
-        Downloader, NATIVE_GATE_FLAG, NativeBinary, NativeDeploySpec, NativeProvider,
+        Downloader, Gate, NATIVE_GATE_FLAG, NativeBinary, NativeDeploySpec, NativeProvider,
         NativeService, go_os_arch, os_identity,
     };
     use cashpilot_desktop_runtime::process_probe::{is_pid_alive, signal_pid};
@@ -18,6 +18,7 @@ mod unix_gate_tests {
     use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
 
     pub const KILL9_HELPER_ENV: &str = "CASHPILOT_GATE_KILL9_HELPER";
@@ -66,7 +67,7 @@ mod unix_gate_tests {
         p.backoff_max = Duration::from_millis(40);
         p.stop_timeout = Duration::from_secs(2);
         p.list_wait = Duration::from_millis(50);
-        p.set_gate_exe(std::env::current_exe().unwrap());
+        p.set_gate(Gate::Through(std::env::current_exe().unwrap()));
         configure(&mut p);
         Arc::new(p)
     }
@@ -151,6 +152,8 @@ mod unix_gate_tests {
         test_gate_starting_entry_recovery_and_stop().await;
         test_gate_stop_and_remove_directly_on_starting_entry().await;
         test_gate_exec_failure_reports_error_and_leaves_no_process().await;
+        test_gate_failed_start_leaves_the_wish_of_before().await;
+        test_gate_program_that_cannot_be_read_stays_recoverable().await;
         test_gate_step5_failure_kills_process_and_leaks_no_copies().await;
         test_gate_kill9_at_step2_never_runs_binary().await;
         test_gate_kill9_at_step3_never_runs_binary().await;
@@ -164,11 +167,19 @@ mod unix_gate_tests {
         let ran_marker = dir.path().join("binary-ran");
         let body = script(&format!("touch '{}'\nsleep 30", ran_marker.display()));
         let url = "https://example.invalid/earner";
-        let p = make_provider(dir.path(), &[(url, body.clone())]);
+        // The list can be read before, and no longer be written once the gate is there.
+        let list = dir.path().join("native/state.json");
+        let gate_seen = Arc::new(AtomicBool::new(false));
+        let seen = Arc::clone(&gate_seen);
+        let p = make_provider_with(dir.path(), &[(url, body.clone())], move |p| {
+            p.set_identity_fn(move |pid| {
+                if pid != std::process::id() as i32 && !seen.swap(true, Ordering::SeqCst) {
+                    fs::create_dir(&list).unwrap();
+                }
+                os_identity(pid)
+            });
+        });
         let spec = make_spec("demo", url, &body);
-
-        // Make native/state.json unwritable by putting a directory in its place.
-        fs::create_dir_all(dir.path().join("native/state.json")).unwrap();
 
         let held = p.lock_for_change("demo", "Demo", 0).await.unwrap();
         let res = p.deploy(&held, &spec, None).await;
@@ -176,6 +187,7 @@ mod unix_gate_tests {
             res.is_err(),
             "deploy must fail when state.json is unwritable"
         );
+        assert!(gate_seen.load(Ordering::SeqCst), "no gate was started");
 
         tokio::time::sleep(Duration::from_millis(150)).await;
         assert!(
@@ -355,9 +367,72 @@ mod unix_gate_tests {
             "expected exec error message, got: {text}"
         );
         let reg = p.read_registry().unwrap();
-        let entry = reg.entries.get("demo").unwrap();
-        assert_eq!(entry.pid, 0, "failed exec must leave pid=0 in registry");
-        assert!(!entry.extra.contains_key("starting"));
+        assert_eq!(reg.entries.get("demo"), None, "nothing was there before");
+    }
+
+    /// A start that fails changes no wish: what was stopped stays stopped, and what shall run
+    /// still shall.
+    async fn test_gate_failed_start_leaves_the_wish_of_before() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = script("while :; do sleep 1; done");
+        let url = "https://example.invalid/earner";
+        let p = make_provider(dir.path(), &[(url, body.clone())]);
+        let held = p.lock_for_change("demo", "Demo", 0).await.unwrap();
+        let spec = make_spec("demo", url, &body);
+        p.deploy(&held, &spec, None).await.unwrap();
+        p.stop(&held, "demo", 0).await.unwrap();
+        let program = dir.path().join("native/demo/earner");
+        fs::write(&program, "#!/nonexistent/interpreter\n").unwrap();
+        for wish in ["stopped", "running"] {
+            cashpilot_desktop_runtime::native_registry::update_entry(&held, |e| {
+                e.as_mut().unwrap().desired = wish.into();
+            })
+            .unwrap();
+            let before = p.read_registry().unwrap().entries;
+            p.start(&held, "demo").await.unwrap_err();
+            assert_eq!(p.read_registry().unwrap().entries, before, "{wish}");
+        }
+    }
+
+    /// The program runs, and nobody can read which one it is. The list never calls the program of
+    /// the app the one of the service: the entry stays one that is starting, so that the next app
+    /// finds the process by its number and its start time, and stops it.
+    async fn test_gate_program_that_cannot_be_read_stays_recoverable() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = script("while :; do sleep 1; done");
+        let url = "https://example.invalid/earner";
+        let p1 = make_provider_with(dir.path(), &[(url, body.clone())], |p| {
+            let gate_was_read = AtomicBool::new(false);
+            p.set_identity_fn(move |pid| {
+                let own = pid == std::process::id() as i32;
+                let first = own || !gate_was_read.swap(true, Ordering::SeqCst);
+                first.then(|| os_identity(pid)).flatten()
+            });
+        });
+        let spec = make_spec("demo", url, &body);
+        let held = p1.lock_for_change("demo", "Demo", 0).await.unwrap();
+        let info = p1.deploy(&held, &spec, None).await.unwrap();
+        drop(held);
+        p1.detach_all().await;
+        let pid: i32 = info.container_id.parse().unwrap();
+        let noted = p1.read_registry().unwrap().entries["demo"].clone();
+
+        let p2 = make_provider(dir.path(), &[]);
+        let known = p2.take_over_slug("demo").await;
+        let now = p2.read_registry().unwrap().entries["demo"].clone();
+        let held = p2.lock_for_change("demo", "Demo", 0).await.unwrap();
+        let stopped = p2.stop(&held, "demo", 0).await;
+        let lives = is_pid_alive(pid);
+        if lives {
+            let _ = signal_pid(pid as u32, true);
+        }
+        assert_eq!(noted.pid, pid);
+        assert!(noted.extra.contains_key("starting"), "{noted:?}");
+        assert_eq!(known, Ok(true));
+        assert!(!now.extra.contains_key("starting"), "{now:?}");
+        assert_ne!(now.exe_path, noted.exe_path);
+        stopped.unwrap();
+        assert!(!lives, "it runs on");
     }
 
     /// Finding #1: If Step 5 fails after "go" (e.g. `child_identity` fails because the child
@@ -395,12 +470,7 @@ mod unix_gate_tests {
             assert!(dead, "process pid={pid} leaked alive after Step 5 failure!");
         }
         let reg = p.read_registry().unwrap();
-        if let Some(entry) = reg.entries.get("demo") {
-            assert_eq!(
-                entry.pid, 0,
-                "confirmed-killed Step 5 failure must record pid=0"
-            );
-        }
+        assert_eq!(reg.entries.get("demo"), None, "nothing was there before");
     }
 
     /// Finding #8: Real `kill -9` of CashPilot at Step 2 (before "go"): the pipe closes,
@@ -634,7 +704,8 @@ mod windows_gate_tests {
     use cashpilot_desktop_app::{BoxFuture, FakeDirectStart};
     use cashpilot_desktop_native::firewall::{HostFirewall, NoWindowsFirewall};
     use cashpilot_desktop_native::native::{
-        Downloader, NativeBinary, NativeDeploySpec, NativeProvider, NativeService, go_os_arch,
+        Downloader, Gate, NATIVE_GATE_FLAG, NativeBinary, NativeDeploySpec, NativeProvider,
+        NativeService, go_os_arch,
     };
     use cashpilot_desktop_runtime::process_probe::{is_pid_alive, signal_pid};
     use sha2::{Digest, Sha256};
@@ -683,7 +754,7 @@ mod windows_gate_tests {
         p.backoff_max = Duration::from_millis(40);
         p.stop_timeout = Duration::from_secs(2);
         p.list_wait = Duration::from_millis(50);
-        p.set_gate_exe(gate_exe);
+        p.set_gate(Gate::Through(gate_exe));
         Arc::new(p)
     }
 
@@ -738,9 +809,9 @@ mod windows_gate_tests {
 
     pub async fn run_all() {
         test_windows_gate_exits_unlocks_exe_and_node_survives_hard_kill().await;
-        test_windows_starting_recovery_finds_single_node_and_stops().await;
-        test_windows_reused_gate_pid_recovery_and_direct_stop().await;
-        test_windows_step5_failure_kills_spawned_node_and_leaks_none().await;
+        test_windows_node_never_runs_without_a_yes().await;
+        test_windows_starting_entry_takes_over_nothing_by_its_path().await;
+        test_windows_unwritten_entry_never_lets_the_node_run().await;
         test_windows_unwritable_registry_never_starts_node().await;
     }
 
@@ -812,10 +883,91 @@ mod windows_gate_tests {
         assert!(!is_pid_alive(node_pid));
     }
 
-    /// Simulate crash between Step 4 and Step 5 on Windows (`starting: true` with dead gate PID
-    /// while the node is already running): `take_over_slug` recovers the single running node by
-    /// `(bin_path, create_time >= gate_create_time)` and clears `starting` without a second node.
-    async fn test_windows_starting_recovery_finds_single_node_and_stops() {
+    /// The gate has made the node, and the node has not run: its log stays empty.
+    struct Made {
+        gate: std::process::Child,
+        yes: Option<std::process::ChildStdin>,
+        node: i32,
+    }
+
+    /// What the app says to a gate, up to its yes.
+    fn made_by_a_gate(dir: &Path, sha256: &str) -> Made {
+        let folder = dir.join("native/demo");
+        let message = serde_json::json!({
+            "version": 1,
+            "app_dir": dir.to_string_lossy(),
+            "slug": "demo",
+            "bin_path": folder.join("earner.exe").to_string_lossy(),
+            "args": ["--test-node-ticker"],
+            "env": [],
+            "expected_sha256": sha256,
+        });
+        let mut gate = Command::new(std::env::current_exe().unwrap())
+            .arg(NATIVE_GATE_FLAG)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut yes = gate.stdin.take().unwrap();
+        writeln!(yes, "{message}").unwrap();
+        let mut line = String::new();
+        let mut said = BufReader::new(gate.stderr.take().unwrap());
+        said.read_line(&mut line).unwrap();
+        let node = line.trim().strip_prefix("OK:");
+        let node = node.unwrap_or_else(|| panic!("the gate said {line:?}"));
+        let node: serde_json::Value = serde_json::from_str(node).unwrap();
+        Made {
+            gate,
+            yes: Some(yes),
+            node: node["pid"].as_i64().unwrap() as i32,
+        }
+    }
+
+    /// The node waits for the list. When the app or the gate ends before the yes, it ends too and
+    /// has never run. With the yes it runs, and the gate ends and leaves it alone.
+    async fn test_windows_node_never_runs_without_a_yes() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("native/demo");
+        let log = folder.join("log");
+        fs::create_dir_all(&folder).unwrap();
+        fs::copy(std::env::current_exe().unwrap(), folder.join("earner.exe")).unwrap();
+        let sha256 = "0".repeat(64);
+        fs::write(folder.join(".verified-sha256"), &sha256).unwrap();
+        let lines = || fs::metadata(&log).map_or(0, |m| m.len());
+
+        for who in ["the app", "the gate"] {
+            let mut made = made_by_a_gate(dir.path(), &sha256);
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            let waits = is_pid_alive(made.node) && lines() == 0;
+            match who {
+                "the app" => drop(made.yes.take()),
+                _ => made.gate.kill().unwrap(),
+            }
+            let ended = wait_until(Duration::from_secs(5), || !is_pid_alive(made.node)).await;
+            if !ended {
+                let _ = signal_pid(made.node as u32, true);
+            }
+            assert!(!made.gate.wait().unwrap().success(), "{who}");
+            assert!(waits, "{who}: it did not wait");
+            assert!(ended, "{who} ended, and the node stayed");
+            assert_eq!(lines(), 0, "{who}: it ran");
+        }
+
+        let mut made = made_by_a_gate(dir.path(), &sha256);
+        made.yes.as_mut().unwrap().write_all(b"go\n").unwrap();
+        let gate = made.gate.wait().unwrap();
+        let ran = wait_until(Duration::from_secs(5), || lines() > 0).await;
+        let at_first = lines();
+        let runs_on = wait_until(Duration::from_secs(5), || lines() > at_first).await;
+        let _ = signal_pid(made.node as u32, true);
+        assert!(gate.success() && ran && runs_on, "{gate} {ran} {runs_on}");
+    }
+
+    /// What the list calls starting has never run on Windows. A program with the same path is not
+    /// taken for it, whether the noted number is free or somebody else's: it gets no signal, and
+    /// no entry names it.
+    async fn test_windows_starting_entry_takes_over_nothing_by_its_path() {
         let dir = tempfile::tempdir().unwrap();
         let self_exe = std::env::current_exe().unwrap();
         let body = fs::read(&self_exe).unwrap();
@@ -824,155 +976,72 @@ mod windows_gate_tests {
         let spec = make_spec("demo", url, &body);
         let held = p1.lock_for_change("demo", "Demo", 0).await.unwrap();
         let info = p1.deploy(&held, &spec, None).await.unwrap();
-        let node_pid: i32 = info.container_id.parse().unwrap();
-        let orig_ct = p1
-            .read_registry()
-            .unwrap()
-            .entries
-            .get("demo")
-            .unwrap()
-            .create_time;
+        let node: i32 = info.container_id.parse().unwrap();
         drop(held);
         p1.detach_all().await;
+        let started = p1.read_registry().unwrap().entries["demo"].create_time;
 
-        // Rewrite entry as if CashPilot died between Step 4 and Step 5: dead gate PID, gate path,
-        // `create_time = orig_ct - 1000`, `starting: true`.
-        let p2 = make_provider(dir.path(), self_exe, &[(url, body)]);
-        let held = p2.lock_for_change("demo", "Demo", 0).await.unwrap();
-        cashpilot_desktop_runtime::native_registry::update_entry(&held, |e| {
-            if let Some(entry) = e {
-                entry.pid = 999_999; // dead gate PID
-                entry.exe_path = r"C:\fake\cashpilot.exe".into();
-                entry.create_time = orig_ct.saturating_sub(1_000);
-                entry
-                    .extra
-                    .insert("starting".into(), serde_json::Value::Bool(true));
-            }
-        })
-        .unwrap();
-        drop(held);
-
-        assert!(p2.take_over_slug("demo").await.unwrap());
-        let reg = p2.read_registry().unwrap();
-        let entry = reg.entries.get("demo").unwrap();
-        assert_eq!(
-            entry.pid, node_pid,
-            "must recover the existing running node"
-        );
-        assert!(!entry.extra.contains_key("starting"));
-
-        let held = p2.lock_for_change("demo", "Demo", 0).await.unwrap();
-        p2.stop(&held, "demo", 0).await.unwrap();
-        let _ = signal_pid(node_pid as u32, true);
-        assert!(!is_pid_alive(node_pid));
+        let p2 = make_provider(dir.path(), self_exe, &[]);
+        let mut seen = Vec::new();
+        for noted in [999_999, std::process::id() as i32] {
+            let held = p2.lock_for_change("demo", "Demo", 0).await.unwrap();
+            cashpilot_desktop_runtime::native_registry::update_entry(&held, |e| {
+                let entry = e.as_mut().unwrap();
+                entry.pid = noted;
+                entry.create_time = started - 1_000;
+                entry.desired = "running".into();
+                entry.extra.insert("starting".into(), true.into());
+            })
+            .unwrap();
+            drop(held);
+            let taken = p2.take_over_slug("demo").await;
+            let held = p2.lock_for_change("demo", "Demo", 0).await.unwrap();
+            let stopped = p2.stop(&held, "demo", 0).await;
+            seen.push((noted, taken, stopped, is_pid_alive(node)));
+        }
+        let _ = signal_pid(node as u32, true);
+        for (noted, taken, stopped, lives) in seen {
+            assert_eq!(taken, Ok(false), "{noted}");
+            stopped.unwrap();
+            assert!(lives, "{noted}: it was ended by its path");
+        }
     }
 
-    /// B3 + M1 + M3(b)(c): When the dead gate PID has already been reused by another live
-    /// process (simulated with our own PID + older `create_time`), `stop()` and `remove()`
-    /// directly on the `starting: true` entry still find and terminate the real node.
-    async fn test_windows_reused_gate_pid_recovery_and_direct_stop() {
-        let dir = tempfile::tempdir().unwrap();
-        let self_exe = std::env::current_exe().unwrap();
-        let body = fs::read(&self_exe).unwrap();
-        let url = "https://example.invalid/earner.exe";
-        let p1 = make_provider(dir.path(), self_exe.clone(), &[(url, body.clone())]);
-        let spec = make_spec("demo", url, &body);
-        let held = p1.lock_for_change("demo", "Demo", 0).await.unwrap();
-        let info = p1.deploy(&held, &spec, None).await.unwrap();
-        let node_pid: i32 = info.container_id.parse().unwrap();
-        let orig_ct = p1
-            .read_registry()
-            .unwrap()
-            .entries
-            .get("demo")
-            .unwrap()
-            .create_time;
-        drop(held);
-        p1.detach_all().await;
-
-        let p2 = make_provider(dir.path(), self_exe, &[(url, body)]);
-        let held = p2.lock_for_change("demo", "Demo", 0).await.unwrap();
-        cashpilot_desktop_runtime::native_registry::update_entry(&held, |e| {
-            if let Some(entry) = e {
-                // Reused gate PID: live foreign process (our own test runner PID) with
-                // a different create_time than `entry.create_time`.
-                entry.pid = std::process::id() as i32;
-                entry.exe_path = r"C:\fake\cashpilot.exe".into();
-                entry.create_time = orig_ct.saturating_sub(1_000);
-                entry
-                    .extra
-                    .insert("starting".into(), serde_json::Value::Bool(true));
-            }
-        })
-        .unwrap();
-
-        // Direct stop() must resolve the real node despite the reused gate PID and stop it.
-        p2.stop(&held, "demo", 0).await.unwrap();
-        let _ = signal_pid(node_pid as u32, true);
-        assert!(
-            !is_pid_alive(node_pid),
-            "stop() on starting entry with reused gate PID must stop the real node"
-        );
-        let reg = p2.read_registry().unwrap();
-        assert_eq!(reg.entries.get("demo").unwrap().pid, 0);
-    }
-
-    /// The node runs already when the last write of the list fails. It is ended before `start`
-    /// returns, and the list never says that nothing was started: it still names the gate. The
-    /// next start works and leaves exactly one node.
-    async fn test_windows_step5_failure_kills_spawned_node_and_leaks_none() {
+    /// The entry of the new node cannot be written: the node ends without having run, and the
+    /// list still says what the user wanted before.
+    async fn test_windows_unwritten_entry_never_lets_the_node_run() {
         use std::os::windows::fs::OpenOptionsExt;
-        use std::sync::atomic::{AtomicBool, Ordering};
         const FILE_SHARE_READ: u32 = 1;
         let dir = tempfile::tempdir().unwrap();
         let self_exe = std::env::current_exe().unwrap();
         let body = fs::read(&self_exe).unwrap();
         let url = "https://example.invalid/earner.exe";
-        let p = make_provider(dir.path(), self_exe.clone(), &[(url, body.clone())]);
+        let p = make_provider(dir.path(), self_exe, &[(url, body.clone())]);
         let spec = make_spec("demo", url, &body);
         let held = p.lock_for_change("demo", "Demo", 0).await.unwrap();
         p.deploy(&held, &spec, None).await.unwrap();
         p.stop(&held, "demo", 0).await.unwrap();
+        let before = p.read_registry().unwrap().entries;
+        let log = dir.path().join("native/demo/log");
+        let lines = fs::metadata(&log).unwrap().len();
 
-        // As soon as the list names the gate, nobody can replace it until `release`.
+        // Everybody can read the list, and nobody can replace it.
+        let mut open = fs::OpenOptions::new();
         let list = dir.path().join("native/state.json");
-        let release = Arc::new(AtomicBool::new(false));
-        let (blocked, until) = (list.clone(), Arc::clone(&release));
-        let blocker = std::thread::spawn(move || {
-            let deadline = Instant::now() + Duration::from_secs(20);
-            while Instant::now() < deadline {
-                if fs::read_to_string(&blocked).is_ok_and(|l| l.contains("\"starting\"")) {
-                    let mut open = fs::OpenOptions::new();
-                    let file = open.read(true).share_mode(FILE_SHARE_READ).open(&blocked);
-                    let Ok(_file) = file else { continue };
-                    while !until.load(Ordering::SeqCst) && Instant::now() < deadline {
-                        std::thread::sleep(Duration::from_millis(5));
-                    }
-                    return true;
-                }
-                std::thread::yield_now();
-            }
-            false
-        });
+        let blocked = open.read(true).share_mode(FILE_SHARE_READ).open(&list);
         let started = p.start(&held, "demo").await;
-        let entry = p.read_registry().unwrap().entries["demo"].clone();
-        let gate_ended = wait_until(Duration::from_secs(5), || !is_pid_alive(entry.pid)).await;
-        // Windows deletes no program that runs.
+        drop(blocked.unwrap());
+        // Windows deletes no program that has a process.
         let program = dir.path().join("native/demo/earner.exe");
         let no_node = fs::remove_file(&program);
-        release.store(true, Ordering::SeqCst);
-        let was_blocked = blocker.join().unwrap();
         if no_node.is_err() {
             let _ = p.stop(&held, "demo", 0).await;
         }
-        assert!(was_blocked, "the list could be written all the time");
-        assert!(started.is_err(), "nobody was told");
-        assert!(no_node.is_ok(), "the node runs on: {no_node:?}");
-        assert!(gate_ended);
-        assert!(
-            entry.pid > 0 && entry.extra.contains_key("starting"),
-            "{entry:?}"
-        );
+        let why = started.expect_err("nobody was told").to_string();
+        assert!(!why.contains("gate"), "it did not come to the list: {why}");
+        assert!(no_node.is_ok(), "the node is there: {no_node:?}");
+        assert_eq!(fs::metadata(&log).unwrap().len(), lines, "it ran");
+        assert_eq!(p.read_registry().unwrap().entries, before);
 
         fs::write(&program, &body).unwrap();
         p.start(&held, "demo").await.unwrap();
@@ -1024,7 +1093,7 @@ fn main() {
             return;
         }
         rt.block_on(unix_gate_tests::run_all());
-        println!("native_gate: 9 passed; 0 failed");
+        println!("native_gate: 11 passed; 0 failed");
     }
     #[cfg(windows)]
     {
