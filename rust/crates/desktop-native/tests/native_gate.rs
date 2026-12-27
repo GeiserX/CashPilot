@@ -104,6 +104,12 @@ mod unix_gate_tests {
         }
     }
 
+    /// An ended process keeps its number until the one that started it has looked at it, and here
+    /// that is these tests, a moment later.
+    async fn has_ended(pid: i32) -> bool {
+        wait_until(Duration::from_secs(5), || !is_pid_alive(pid)).await
+    }
+
     async fn wait_until(limit: Duration, mut pred: impl FnMut() -> bool) -> bool {
         let deadline = Instant::now() + limit;
         while Instant::now() < deadline {
@@ -328,7 +334,7 @@ mod unix_gate_tests {
         let held = p2.lock_for_change("demo", "Demo", 0).await.unwrap();
         p2.stop(&held, "demo", 0).await.unwrap();
         assert!(
-            !is_pid_alive(pid),
+            has_ended(pid).await,
             "stop() must end recovered starting process"
         );
     }
@@ -369,7 +375,7 @@ mod unix_gate_tests {
                 true => p2.remove(&held, "demo", 0).await,
                 false => p2.stop(&held, "demo", 0).await,
             };
-            let lives = is_pid_alive(pid);
+            let lives = !has_ended(pid).await;
             if lives {
                 let _ = signal_pid(pid as u32, true);
             }
@@ -1164,7 +1170,7 @@ mod unix_gate_tests {
         let now = p2.read_registry().unwrap().entries["demo"].clone();
         let held = p2.lock_for_change("demo", "Demo", 0).await.unwrap();
         let stopped = p2.stop(&held, "demo", 0).await;
-        let lives = is_pid_alive(pid);
+        let lives = !has_ended(pid).await;
         if lives {
             let _ = signal_pid(pid as u32, true);
         }
