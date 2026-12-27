@@ -215,7 +215,7 @@ docker:
             fs::create_dir_all(app.join("data")).unwrap();
             fs::create_dir_all(app.join("native/mysterium")).unwrap();
             fs::write(app.join("config.json"), "{}").unwrap();
-            let store = cashpilot_store_desktop::Store::open(&app.join("data")).unwrap();
+            let store = cashpilot_store_desktop::Store::open(app.join("data")).unwrap();
             store.close().unwrap();
             db(&app)
                 .execute_batch(
