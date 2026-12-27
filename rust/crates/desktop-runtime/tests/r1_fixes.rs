@@ -7933,6 +7933,10 @@ fn r11_containers_go_only_with_the_daemon_wide_flag() {
     let (all, calls) = run(&NoopHelper, true);
     assert_eq!(calls, 1, "{all:?}");
     assert_eq!(all.exit_code, 0, "{all:?}");
+    // Containers that are not ours can use the network, so it stays, and the user reads that.
+    let network = |l: &String| l.starts_with("Kept the Docker network cashpilot-isolated");
+    assert!(all.lines.iter().any(network), "{all:?}");
+    assert!(!only_earners.lines.iter().any(network), "{only_earners:?}");
 }
 
 /// R12 item 2: the helper registration is account-wide. Cleanup for one data folder

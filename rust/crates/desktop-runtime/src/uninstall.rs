@@ -43,6 +43,17 @@ pub const MANUAL_DOCKER_REMOVE_CMD: &str = r#"for /f "tokens=*" %i in ('docker p
 pub const MANUAL_DOCKER_REMOVE_CMD: &str =
     "docker rm -f $(docker ps -aq --filter label=cashpilot.runtime=existing-docker)";
 
+/// Where [`MANUAL_DOCKER_REMOVE_CMD`] works: `for /f` is a mistake in PowerShell.
+#[cfg(windows)]
+const MANUAL_DOCKER_REMOVE_WHERE: &str = " in the Command Prompt";
+#[cfg(not(windows))]
+const MANUAL_DOCKER_REMOVE_WHERE: &str = "";
+
+/// A worker of the CashPilotClub server uses a network of the same name, and people may put
+/// containers of their own on it. Docker removes a network that only stopped containers use,
+/// and these do not start again. So the cleanup leaves it, and says so.
+const KEPT_DOCKER_NETWORK: &str = "Kept the Docker network cashpilot-isolated and its firewall rules, if this Docker has them: other containers may use them.";
+
 /// Return a manual Docker cleanup command compatible with the target OS's default shell
 /// (Windows Command Prompt does not expand `$(...)` and splits unescaped `=` inside `for /f`).
 pub const fn manual_docker_remove_cmd_for(os: TargetOs) -> &'static str {
@@ -564,13 +575,13 @@ impl UninstallHooks for LiveUninstallHooks {
             .output()
             .map_err(|e| {
                 format!(
-                    "Docker is unreachable ({e}); remove containers manually with: {MANUAL_DOCKER_REMOVE_CMD}"
+                    "Docker is unreachable ({e}); remove containers manually{MANUAL_DOCKER_REMOVE_WHERE} with: {MANUAL_DOCKER_REMOVE_CMD}"
                 )
             })?;
         if !list.status.success() {
             let stderr = String::from_utf8_lossy(&list.stderr).trim().to_owned();
             return Err(format!(
-                "Docker is unreachable ({stderr}); remove containers manually with: {MANUAL_DOCKER_REMOVE_CMD}"
+                "Docker is unreachable ({stderr}); remove containers manually{MANUAL_DOCKER_REMOVE_WHERE} with: {MANUAL_DOCKER_REMOVE_CMD}"
             ));
         }
         let ids: Vec<String> = String::from_utf8_lossy(&list.stdout)
@@ -589,13 +600,13 @@ impl UninstallHooks for LiveUninstallHooks {
         }
         let out = cmd.output().map_err(|e| {
             format!(
-                "failed to remove Docker containers ({e}); run manually: {MANUAL_DOCKER_REMOVE_CMD}"
+                "failed to remove Docker containers ({e}); run manually{MANUAL_DOCKER_REMOVE_WHERE}: {MANUAL_DOCKER_REMOVE_CMD}"
             )
         })?;
         if !out.status.success() {
             let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
             return Err(format!(
-                "failed to remove Docker containers ({stderr}); run manually: {MANUAL_DOCKER_REMOVE_CMD}"
+                "failed to remove Docker containers ({stderr}); run manually{MANUAL_DOCKER_REMOVE_WHERE}: {MANUAL_DOCKER_REMOVE_CMD}"
             ));
         }
         Ok(ids)
@@ -1482,9 +1493,10 @@ pub fn run_uninstall(
                 .failures
                 .push(format!("failed to remove earner containers: {err}")),
         }
+        report.lines.push(KEPT_DOCKER_NETWORK.to_owned());
     } else if opts.remove_earners {
         report.lines.push(format!(
-            "Kept Docker earner containers: their labels do not name a data folder, so this cleanup cannot tell this folder's containers from another installation's. Pass --remove-all-desktop-containers to remove every CashPilotClub Desktop container on this Docker daemon, or run: {MANUAL_DOCKER_REMOVE_CMD}"
+            "Kept Docker earner containers: their labels do not name a data folder, so this cleanup cannot tell this folder's containers from another installation's. Pass --remove-all-desktop-containers to remove every CashPilotClub Desktop container on this Docker daemon, or run{MANUAL_DOCKER_REMOVE_WHERE}: {MANUAL_DOCKER_REMOVE_CMD}"
         ));
     } else {
         report
