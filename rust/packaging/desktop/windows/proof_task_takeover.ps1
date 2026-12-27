@@ -1,44 +1,74 @@
 # Prove on Windows that the task of the helper of an earlier Desktop version does not bring it back
 # when the app takes over: the task gets the definition of this version while the old helper runs,
 # then the old helper is ended with an error. The old definition asks for a new start one minute
-# after a failure, three times. A second task keeps that definition and is ended the same way. It
-# shows whether the old definition does bring a helper back that was ended so.
+# after a failure, three times. A second task keeps that definition and is ended the same way. When
+# its helper does not come back either, nothing was proved, and this script fails with INCONCLUSIVE.
+# Runs under PowerShell 7 and Windows PowerShell 5.1.
 $ErrorActionPreference = 'Stop'
 
 $rand = -join ((48..57) + (97..122) | Get-Random -Count 8 | ForEach-Object { [char]$_ })
 $workDir = Join-Path $env:RUNNER_TEMP "cp-takeover-$rand"
 New-Item -ItemType Directory -Path $workDir -Force | Out-Null
 $user = "$env:USERDOMAIN\$env:USERNAME"
-$tasks = @{ taken = "CashPilot\TakeoverProof-$rand"; kept = "CashPilot\KeptProof-$rand" }
+$tasks = @{ taken = "TakeoverProof-$rand"; kept = "KeptProof-$rand" }
+$old = @{}
 
-# The app ends a process this way, with exit code 1.
 Add-Type -Namespace CashPilotProof -Name Native -MemberDefinition @'
 [DllImport("kernel32.dll", SetLastError = true)]
 public static extern bool TerminateProcess(IntPtr process, uint code);
+[DllImport("kernel32.dll", SetLastError = true)]
+public static extern bool GetExitCodeProcess(IntPtr process, out uint code);
 '@
+$running = 259
 
-function Get-StartFile([string]$name) { Join-Path $workDir "$name.txt" }
-
-# The IDs of the helpers that this name has started so far.
+# Each start of a helper leaves one file with its process ID in the name.
 function Get-Starts([string]$name) {
-    $file = Get-StartFile $name
-    if (Test-Path -LiteralPath $file) { @(Get-Content -LiteralPath $file) } else { @() }
+    Get-ChildItem -LiteralPath $workDir -Filter "start-$name.*" | ForEach-Object { [int]$_.Name.Split('.')[1] }
 }
 
+# The helper finds its folder by itself, so its text has no path and is plain ASCII.
 function Get-Arguments([string]$name) {
-    $helper = Join-Path $workDir "$name.ps1"
-    Set-Content -LiteralPath $helper -Value @"
-Add-Content -LiteralPath '$(Get-StartFile $name)' -Value `$PID
+    $helper = Join-Path $workDir "helper-$name.ps1"
+    Set-Content -LiteralPath $helper -Encoding Ascii -Value @"
+`$file = 'start-$name.' + `$PID + '.' + [guid]::NewGuid().ToString('N')
+New-Item -ItemType File -Path (Join-Path `$PSScriptRoot `$file) | Out-Null
 Start-Sleep -Seconds 900
 "@
     "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$helper`""
 }
 
-function Register-Task([string]$task, [string]$xml) {
+# The helpers of this proof that run, whoever started them. The name of the folder is only theirs.
+function Get-Helpers {
+    @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction Stop |
+        Where-Object { $_.CommandLine -and $_.CommandLine.Contains("cp-takeover-$rand") })
+}
+
+function Get-Code($process) {
+    [uint32]$code = 0
+    if (-not [CashPilotProof.Native]::GetExitCodeProcess($process.Handle, [ref]$code)) { throw 'a helper cannot be asked for its end' }
+    $code
+}
+
+function Register-Task([string]$name, [string]$xml) {
     $file = Join-Path $workDir 'task.xml'
     [System.IO.File]::WriteAllText($file, $xml, [System.Text.Encoding]::Unicode)
-    & schtasks /create /tn $task /xml $file /f | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "schtasks /create $task failed ($LASTEXITCODE)" }
+    & schtasks /create /tn "CashPilot\$($tasks[$name])" /xml $file /f | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "schtasks /create $name failed ($LASTEXITCODE)" }
+}
+
+# What Windows says about the task now: which helper it starts, and how often after a failure.
+function Assert-Definition([string]$name, [string]$helper, [int]$restarts) {
+    $task = Get-ScheduledTask -TaskPath '\CashPilot\' -TaskName $tasks[$name]
+    $actions = @($task.Actions)
+    if ($actions.Count -ne 1 -or $actions[0].Execute -ne 'powershell.exe' -or -not $actions[0].Arguments.Contains("helper-$helper.ps1")) {
+        throw "the task '$name' does not start the helper '$helper': $($actions.Execute) $($actions.Arguments)"
+    }
+    $count = [int]$task.Settings.RestartCount
+    $interval = [string]$task.Settings.RestartInterval
+    $expected = if ($restarts -gt 0) { 'PT1M' } else { '' }
+    if ($count -ne $restarts -or $interval -ne $expected) {
+        throw "the task '$name' starts again $count times after '$interval', not $restarts times after '$expected'"
+    }
 }
 
 function Get-OldXml([string]$name) {
@@ -112,9 +142,11 @@ function Get-NewXml([string]$name) {
 
 $proofError = $null
 try {
+    $began = Get-Date
     foreach ($name in $tasks.Keys) {
-        Register-Task $tasks[$name] (Get-OldXml $name)
-        & schtasks /run /tn $tasks[$name] | Out-Null
+        Register-Task $name (Get-OldXml $name)
+        Assert-Definition $name $name 3
+        & schtasks /run /tn "CashPilot\$($tasks[$name])" | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "schtasks /run $name failed ($LASTEXITCODE)" }
     }
     $late = (Get-Date).AddSeconds(60)
@@ -123,42 +155,80 @@ try {
             if ((Get-Date) -gt $late) { throw "the old helper '$name' did not start" }
             Start-Sleep -Milliseconds 250
         }
+        # The handle is open from here to the end, so the ID stays with this process.
+        $process = Get-Process -Id @(Get-Starts $name)[0]
+        $null = $process.Handle
+        $old[$name] = $process
+        if ($process.ProcessName -ne 'powershell' -or $process.StartTime -lt $began -or (Get-Code $process) -ne $running) {
+            throw "process $($process.Id) is not the old helper '$name'"
+        }
     }
     Write-Host 'step1: two old helpers run'
 
-    Register-Task $tasks.taken (Get-NewXml 'new')
+    Register-Task 'taken' (Get-NewXml 'new')
+    Assert-Definition 'taken' 'new' 0
+    Assert-Definition 'kept' 'kept' 3
     foreach ($name in $tasks.Keys) {
-        $process = Get-Process -Id ([int]@(Get-Starts $name)[0])
-        if (-not [CashPilotProof.Native]::TerminateProcess($process.Handle, 1)) {
-            throw "the old helper '$name' could not be ended"
-        }
+        if ((Get-Code $old[$name]) -ne $running) { throw "the old helper '$name' ended before the app ended it" }
     }
-    Write-Host 'step2: one task has the new definition, and both old helpers were ended with an error'
+    # The app ends a process this way, with exit code 1.
+    foreach ($name in $tasks.Keys) {
+        if (-not [CashPilotProof.Native]::TerminateProcess($old[$name].Handle, 1)) { throw "the old helper '$name' could not be ended" }
+    }
+    foreach ($name in $tasks.Keys) {
+        if (-not $old[$name].WaitForExit(30000)) { throw "the old helper '$name' does not end" }
+        if ((Get-Code $old[$name]) -ne 1) { throw "the old helper '$name' ended with $(Get-Code $old[$name]), not 1" }
+    }
+    Write-Host 'step2: one task has the new definition, and both old helpers ended with an error'
 
     # Longer than the three starts of the old definition.
     $late = (Get-Date).AddSeconds(240)
-    while ((Get-Date) -lt $late) {
-        if (@(Get-Starts 'taken').Count -ne 1) { throw 'the task brought the old helper back after the takeover' }
-        Start-Sleep -Seconds 2
-    }
-    $again = @(Get-Starts 'kept').Count - 1
-    Write-Host "step3: in 4 minutes the old definition started its helper again $again times, and the taken over task 0 times"
-    if ($again -eq 0) { Write-Host 'note: also without a takeover the old helper does not come back after such an end' }
-    Write-Host "the taken over task started the new helper $(@(Get-Starts 'new').Count) times"
+    while ((Get-Date) -lt $late -and @(Get-Starts 'taken').Count -eq 1) { Start-Sleep -Seconds 2 }
+    $taken = @(Get-Starts 'taken').Count
+    $kept = @(Get-Starts 'kept').Count
+    Write-Host "step3: starts of the old helper: $taken with the new definition, $kept with the old one. Starts of the new helper: $(@(Get-Starts 'new').Count)"
+    if ($taken -ne 1) { throw 'the task brought the old helper back after the takeover' }
+    if ($kept -lt 2) { throw 'INCONCLUSIVE: the old definition did not bring its helper back either, so this shows nothing about the takeover' }
+    Assert-Definition 'taken' 'new' 0
     Write-Host 'PASS: the task does not bring the old helper back after the takeover'
 } catch {
     $proofError = $_
-    foreach ($name in $tasks.Keys) { & schtasks /query /tn $tasks[$name] /v /fo list }
+    Write-Host "failed: $_"
+    foreach ($name in $tasks.Keys) { & schtasks /query /tn "CashPilot\$($tasks[$name])" /v /fo list }
     foreach ($name in 'taken', 'kept', 'new') { Write-Host "$name starts: $(@(Get-Starts $name) -join ' ')" }
-} finally {
-    $PSNativeCommandUseErrorActionPreference = $false
-    $left = @()
-    foreach ($name in $tasks.Keys) {
-        & schtasks /end /tn $tasks[$name] 2>$null | Out-Null
-        & schtasks /delete /tn $tasks[$name] /f 2>$null | Out-Null
-        if ($LASTEXITCODE -ne 0) { $left += $tasks[$name] }
-    }
-    Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
 }
-if ($null -ne $proofError) { throw $proofError }
-if ($left.Count -gt 0) { throw "schtasks /delete failed: $($left -join ', ')" }
+
+# In Windows PowerShell 5.1 the error output of a program would end the clean-up otherwise.
+$ErrorActionPreference = 'Continue'
+$PSNativeCommandUseErrorActionPreference = $false
+$cleanupErrors = @()
+foreach ($name in $tasks.Keys) {
+    & schtasks /end /tn "CashPilot\$($tasks[$name])" 2>$null | Out-Null
+    & schtasks /delete /tn "CashPilot\$($tasks[$name])" /f 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) { $cleanupErrors += "schtasks /delete $name failed ($LASTEXITCODE)" }
+}
+# The tasks are gone, so nothing starts a helper any more.
+$late = (Get-Date).AddSeconds(30)
+$helpers = @()
+do {
+    try {
+        $helpers = @(Get-Helpers)
+        $asked = $true
+    } catch {
+        $asked = $false
+    }
+    foreach ($helper in $helpers) { Stop-Process -Id $helper.ProcessId -Force -ErrorAction SilentlyContinue }
+    if (-not $asked -or $helpers.Count -gt 0) { Start-Sleep -Seconds 1 }
+} while ((-not $asked -or $helpers.Count -gt 0) -and (Get-Date) -lt $late)
+if (-not $asked) { $cleanupErrors += 'the processes could not be listed' }
+if ($helpers.Count -gt 0) { $cleanupErrors += "helpers of this proof still run: $($helpers.ProcessId -join ' ')" }
+foreach ($process in $old.Values) {
+    if ((Get-Code $process) -eq $running) { $cleanupErrors += "the old helper $($process.Id) still runs" }
+    $process.Dispose()
+}
+Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
+if (Test-Path -LiteralPath $workDir) { $cleanupErrors += "$workDir could not be removed" }
+
+foreach ($message in $cleanupErrors) { Write-Host "clean-up: $message" }
+if ($null -ne $proofError) { Write-Host "::error::$proofError" }
+if ($null -ne $proofError -or $cleanupErrors.Count -gt 0) { exit 1 }

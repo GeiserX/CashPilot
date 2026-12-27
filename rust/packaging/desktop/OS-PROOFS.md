@@ -42,4 +42,4 @@ All three OS-behaviour proofs were authored before takeover code per `C1B-SPEC.m
 ## 5. Windows Scheduled Task does not bring the old helper back after a takeover
 - **Script**: `rust/packaging/desktop/windows/proof_task_takeover.ps1`, with the task of an earlier Desktop version and the one from `helper_task.xml`
 - **Status**: Not run yet. It has no step in the workflow.
-- **Proves**: The task gets the new definition while the old helper runs, and the old helper is then ended with code 1, as the app does it. It does not start again for four minutes, although the old definition asks for three new starts after a failure. A second task that keeps the old definition shows whether that definition brings a helper back at all.
+- **Proves**: The task gets the new definition while the old helper runs, and the old helper is then ended with code 1, as the app does it. It does not start again for four minutes, although the old definition asks for three new starts after a failure. A second task keeps the old definition and has to bring its helper back in that time. If it does not, the script fails with `INCONCLUSIVE`.
