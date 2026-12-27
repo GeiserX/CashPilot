@@ -13,18 +13,24 @@ use std::time::{Duration, Instant};
 pub const LONG: Duration = Duration::from_secs(60);
 const POLL: Duration = Duration::from_millis(5);
 pub const AFTER: &str = "after ";
+/// Before a part of a request: only when it is about a helper container of Activity.
+pub const OF_PROBE: &str = "of a probe: ";
 
 #[derive(Default)]
 struct State {
     id: String,
     /// Nothing is answered.
     down: bool,
+    /// A connection is taken, and then nothing comes.
+    hangs: bool,
+    /// It hangs from the first request on that has this in it.
+    hangs_at: Option<String>,
     containers: Vec<Value>,
     networks: Vec<Value>,
     volumes: BTreeSet<String>,
     /// The one file of a wallet, as the archive that was written.
     wallet: Option<Vec<u8>>,
-    /// What a container that makes a wallet prints.
+    /// What a container that makes a wallet prints, and a helper of Activity.
     prints: String,
     /// What each new container was made of, also of those that are gone.
     made_of: Vec<(String, Value)>,
@@ -136,6 +142,15 @@ impl FakeDocker {
         let body = req.into_body().collect().await;
         let body = body.map_err(std::io::Error::other)?.to_bytes();
         let line = decoded(&format!("{method} {uri}"));
+        let hangs = {
+            let mut s = self.lock();
+            s.hangs |= s.hangs_at.as_ref().is_some_and(|at| line.contains(at));
+            s.hangs
+        };
+        if hangs {
+            self.lock().requests.push(line);
+            return std::future::pending().await;
+        }
         let held = {
             let mut s = self.lock();
             if s.down {
@@ -147,8 +162,17 @@ impl FakeDocker {
                 let why = s.refusal.as_deref().unwrap_or("refused by the test");
                 return Ok(answer(500, json!({"message": why})));
             }
+            let of_probe = (s.containers.iter()).any(|c| {
+                let name = c["Name"].as_str().unwrap();
+                let mut parts = line.split(['/', '?']);
+                name.contains("-activity-probe-") && parts.any(|p| c["Id"] == p)
+            });
             let held = (s.holds.iter_mut()).find(|(what, how)| {
-                *how == Hold::Waits && line.contains(what.trim_start_matches(AFTER))
+                let (what, fits) = match what.strip_prefix(OF_PROBE) {
+                    Some(what) => (what, of_probe),
+                    None => (what.trim_start_matches(AFTER), true),
+                };
+                *how == Hold::Waits && fits && line.contains(what)
             });
             held.map(|held| {
                 held.1 = Hold::Arrived;
@@ -228,6 +252,14 @@ impl FakeDocker {
         self.lock().down = down;
     }
 
+    pub fn hang(&self) {
+        self.lock().hangs = true;
+    }
+
+    pub fn hang_at(&self, what: &str) {
+        self.lock().hangs_at = Some(what.to_owned());
+    }
+
     pub fn set_id(&self, id: &str) {
         self.lock().id = id.to_owned();
     }
@@ -287,7 +319,7 @@ impl FakeDocker {
         s.builds.insert(name.to_owned(), id.to_owned());
     }
 
-    /// What a container that makes a wallet prints.
+    /// What a container that makes a wallet prints, and a helper of Activity.
     pub fn prints(&self, text: &str) {
         self.lock().prints = text.to_owned();
     }
@@ -314,6 +346,14 @@ impl FakeDocker {
 
     pub fn set_status(&self, name: &str, status: &str) {
         self.lock().find(name).unwrap()["Status"] = json!(status);
+    }
+
+    /// What the container has received and sent since its start.
+    pub fn set_traffic(&self, name: &str, received: u64, sent: u64) {
+        self.lock().find(name).unwrap()["Stats"] = json!({
+            "networks": {"eth0": {"rx_bytes": received, "tx_bytes": sent}},
+            "memory_stats": {"usage": 64 * 1024 * 1024, "limit": 1024 * 1024 * 1024},
+        });
     }
 
     pub fn id(&self, name: &str) -> Option<String> {
@@ -488,6 +528,11 @@ impl State {
                 self.wallet = Some(sent.to_vec());
                 answer(200, Value::Null)
             }
+            // Only a container that has a reading, see `set_traffic`.
+            ("GET", ["containers", id, "stats"]) => match self.find(id) {
+                Some(c) if !c["Stats"].is_null() => answer(200, c["Stats"].clone()),
+                _ => missing(),
+            },
             (_, ["containers", id, what]) => {
                 self.made += 1;
                 let now = format!("2026-12-25T01:00:00.{:09}Z", self.made);
@@ -521,7 +566,10 @@ impl State {
                         let text = json!({
                             "backend": "nftables", "ok": true, "present": true, "matches": true,
                         });
-                        let text = match c["Name"].as_str().unwrap().ends_with("-wallet-new") {
+                        let name = c["Name"].as_str().unwrap();
+                        let prints_it =
+                            name.ends_with("-wallet-new") || name.contains("-activity-probe-");
+                        let text = match prints_it {
                             true => prints,
                             false => text.to_string(),
                         };

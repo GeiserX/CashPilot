@@ -39,6 +39,7 @@ use cashpilot_desktop_runtime::keychain as kc;
 use cashpilot_desktop_services::lifecycle::RemovalRequest;
 use cashpilot_desktop_services::{CustomDefinition, CustomEnv};
 use cashpilot_desktop_shell::{helper, release};
+use cashpilot_desktop_start::activity::ActivityParts;
 use cashpilot_desktop_start::deploy::{Choice, Deploys, WalletChoice};
 use cashpilot_desktop_start::earnings::Providers;
 use cashpilot_desktop_start::fleet::{FleetParts, LiveDeviceLinkRegistrar};
@@ -299,6 +300,11 @@ fn whole_app(
             sources: None,
             ..product.ip_checks
         },
+        // Nor is the table of the networks.
+        activity: ActivityParts {
+            networks: String::new(),
+            ..product.activity
+        },
         ..product
     };
     let desktop = Desktop::new(parts, events);
@@ -414,6 +420,18 @@ struct Desk {
     deploys: Arc<Deploys>,
     clip: Arc<Clip>,
     dir: PathBuf,
+}
+
+/// What a round of Activity stored just now.
+fn measured(app: &DesktopApp) {
+    let rows = "INSERT INTO activity_samples (container, window_end, status)
+        VALUES ('cashpilot-honeygain', unixepoch(), 'ok');
+        INSERT INTO activity_dest_raw (container, window_end, dir, proto, ip, port, class)
+        VALUES ('cashpilot-honeygain', unixepoch(), 'out', 'tcp', '203.0.113.25', 25, 'public');
+        INSERT INTO activity_alerts (kind, subject, message, created_at)
+        VALUES ('activity_mail', 'cashpilot-honeygain', 'it sent mail', unixepoch());";
+    let stored = app.with_store_mut(|store| store.write(|tx| Ok(tx.execute_batch(rows)?)));
+    stored.unwrap().unwrap();
 }
 
 /// Run what `command` runs, with good and with wrong input.
@@ -697,6 +715,39 @@ fn call(command: &str, desk: &Desk, seen: &mut Seen) {
         "container_cli" => seen.add(at, block_on(here.services.container_cli())),
         "refresh_deployments" => seen.add(at, block_on(here.refresh_deployments())),
         "enable_isolation" => seen.add(at, block_on(here.enable_isolation())),
+        "get_usage" => {
+            for container in ["", "cashpilot-honeygain", "no-such"] {
+                seen.add(at, cashpilot_desktop_usage::get_usage(app, 7, container));
+            }
+        }
+        "get_activity"
+        | "get_activity_detail"
+        | "set_activity_enabled"
+        | "delete_activity_data"
+        | "refresh_activity_networks" => {
+            let activity = here.activity().unwrap();
+            for on in [true, false] {
+                let switched = block_on(activity.set_activity_enabled(on));
+                assert_eq!(switched.as_ref().unwrap().enabled, on);
+                seen.add(at, switched);
+                // Each of them reads the settings, which hold marked values.
+                let read = std::fs::read_to_string(desk.dir.join(CONFIG_FILE)).unwrap();
+                assert!(read.contains(MARK));
+                measured(app);
+                let shown = activity.get_activity(7);
+                let shown_all = shown.as_ref().unwrap();
+                assert_eq!((shown_all.containers.len(), shown_all.alerts.len()), (1, 1));
+                seen.add(at, shown);
+                for container in ["cashpilot-honeygain", "no-such"] {
+                    let detail = activity.get_activity_detail(container, 7);
+                    let rows = usize::from(on && container != "no-such");
+                    assert_eq!(detail.as_ref().unwrap().raw.len(), rows);
+                    seen.add(at, detail);
+                }
+                seen.add(at, block_on(activity.refresh_activity_networks()));
+                seen.add(at, activity.delete_activity_data());
+            }
+        }
         "get_image_updates" => seen.add(at, here.services.get_image_updates()),
         "save_image_updates" => {
             for mode in ["notify", "no-such"] {

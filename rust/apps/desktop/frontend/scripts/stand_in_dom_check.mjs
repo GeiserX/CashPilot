@@ -11,7 +11,7 @@ import { checkPages, openPage } from "./app_page.mjs";
 
 const table = readFileSync(new URL("../../../../crates/desktop-app/src/not_ready.rs", import.meta.url), "utf8");
 const NAMES = [...table.matchAll(/^ {4}(?:partly\()?entry\("([^"]+)"/gm)].map(([, name]) => name);
-assert.ok(NAMES.length > 3 && NAMES.includes("stalls") && NAMES.includes("runtime"), "the names of the Rust table");
+assert.ok(NAMES.length > 3 && NAMES.includes("stateBackups") && NAMES.includes("runtime"), "the names of the Rust table");
 
 function scenario({ notReady, docker, summary = {}, change = {}, view }) {
   const off = { available: false, kind: "", reason: "not_implemented", nativeAvailable: false, nativeServices: null, message: "Container runtime is not available in this build." };
@@ -73,7 +73,7 @@ await checkPages("stand-in DOM, the shipped window", { "stored as running": "run
   assert.deepEqual(page.notes, [null, null, null, YET]);
   assert.equal(page.top, "—");
   assert.equal(page.runtime, "Runtime unknown");
-  assert.equal(page.alerts, YET);
+  assert.equal(page.alerts, "No alerts right now.");
   assert.deepEqual(page.attention, [YET], "one row, about Docker, and none about a stored status");
   assert.ok(page.fence.endsWith(YET), page.fence);
   assert.equal(page.waiting, null, "the reminders are read");

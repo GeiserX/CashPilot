@@ -7,6 +7,7 @@
 
 #![deny(unsafe_code)]
 
+mod activity_notices;
 pub mod app;
 pub mod credentials;
 pub mod events;
@@ -31,6 +32,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::path::Path;
 
+pub use activity_notices::activity_notifications;
 pub use app::{
     CatalogEntryMeta, DesktopApp, DeviceLinkMeta, Engines, HiddenTexts, PairingSlotClearStatus,
     StartupOptions, clear_pairing_credential, device_hostname, image_outdated,

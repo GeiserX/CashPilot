@@ -156,7 +156,7 @@ fn every_call_of_the_screens_is_answered_or_waits_for_one_entry() {
     let found = |screens: &str, window: &str, allowed: &str, waiting| {
         unanswered(screens, window, allowed, waiting)
     };
-    assert_eq!(registered(&WINDOW).len(), 77);
+    assert_eq!(registered(&WINDOW).len(), 83);
     assert_eq!(found(&screens, &WINDOW, &allowed, COMMANDS), [""; 0]);
 
     // Each fault is seen.
@@ -196,6 +196,7 @@ fn the_window_uses_the_real_parts_and_fills_its_four_fields() {
     // `DesktopApp::get_app_state` leaves out the money and the services that ended.
     assert!(answer.contains("money.earnings.get_app_state()"));
     assert!(answer.contains("fleet.fill(&mut state)?"));
+    assert!(answer.contains("desktop.fill_stalls(&mut state)?"));
     assert!(answer.contains("with_catalog(state, &locale)"));
     let answer = [answer, body("fn with_catalog(")].concat();
     assert!(answer.contains("state.guides ="));

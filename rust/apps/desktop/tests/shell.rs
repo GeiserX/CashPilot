@@ -172,6 +172,7 @@ fn local_permission_exposes_only_the_desktop_commands() {
             "complete_onboarding",
             "container_cli",
             "copy_secret",
+            "delete_activity_data",
             "delete_custom_service",
             "deploy_admin_step",
             "deploy_service",
@@ -185,6 +186,8 @@ fn local_permission_exposes_only_the_desktop_commands() {
             "enable_isolation",
             "export_compose",
             "export_income_csv",
+            "get_activity",
+            "get_activity_detail",
             "get_app_state",
             "get_copy_logs",
             "get_credentials",
@@ -195,6 +198,7 @@ fn local_permission_exposes_only_the_desktop_commands() {
             "get_logs",
             "get_mode_state",
             "get_settings_state",
+            "get_usage",
             "host_check",
             "ignore_drift",
             "install_background_helper",
@@ -208,6 +212,7 @@ fn local_permission_exposes_only_the_desktop_commands() {
             "preflight_service",
             "preview_import",
             "record_payout",
+            "refresh_activity_networks",
             "refresh_deployments",
             "reminder_action",
             "remove_background_helper",
@@ -224,6 +229,7 @@ fn local_permission_exposes_only_the_desktop_commands() {
             "save_custom_service",
             "save_image_updates",
             "save_settings",
+            "set_activity_enabled",
             "set_language",
             "setup_resume",
             "sign_out_now",
@@ -390,6 +396,29 @@ fn every_service_command_is_known_here() {
         "ignore_drift(slug: String) change",
     ];
     let source = include_str!("../src/services.rs");
+    assert_eq!(commands_of(source, "here: State<'_, Here>"), commands);
+}
+
+/// The same for `activity.rs`. The download of the networks can take minutes and does not hold the
+/// app open.
+#[test]
+fn every_activity_command_is_known_here() {
+    let commands = [
+        "get_activity(days: i32) off_worker",
+        "get_activity_detail(container: String, days: i32) off_worker",
+        "set_activity_enabled(on: bool) change",
+        "delete_activity_data() change",
+        "refresh_activity_networks() off_worker",
+    ];
+    let source = include_str!("../src/activity.rs");
+    assert_eq!(commands_of(source, "here: State<'_, Here>"), commands);
+}
+
+/// The same for `usage.rs`.
+#[test]
+fn every_usage_command_is_known_here() {
+    let source = include_str!("../src/usage.rs");
+    let commands = ["get_usage(days: i32, container: String) off_worker"];
     assert_eq!(commands_of(source, "here: State<'_, Here>"), commands);
 }
 

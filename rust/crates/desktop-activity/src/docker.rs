@@ -25,6 +25,9 @@ use tokio_util::sync::CancellationToken;
 const LIST_TIMEOUT: Duration = Duration::from_secs(15);
 const INSPECT_TIMEOUT: Duration = Duration::from_secs(5);
 const REMOVE_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long the removal of a helper goes on when the round is cancelled, because the app closes or
+/// gives way. The next start removes what a Docker that hangs keeps.
+const REMOVE_AFTER_CANCEL: Duration = Duration::from_secs(2);
 const PULL_TIMEOUT: Duration = Duration::from_secs(180);
 const LOGS_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_PROBE_STDOUT: usize = 1 << 20;
@@ -405,7 +408,7 @@ impl ActivityEngine for DockerActivityEngine {
             }
             let session = self
                 .engine
-                .open_engine_session()
+                .session_until(&cancel)
                 .await
                 .map_err(|e| e.to_string())?;
             let filters = json!({
@@ -472,7 +475,7 @@ impl ActivityEngine for DockerActivityEngine {
             if cancel.is_cancelled() {
                 return None;
             }
-            let session = self.engine.open_engine_session().await.ok()?;
+            let session = self.engine.session_until(&cancel).await.ok()?;
             let raw = inspect_raw_on_session(&session, id_or_name, INSPECT_TIMEOUT, &cancel).await;
             session.close().await;
             raw.ok().flatten().map(to_inspected_container)
@@ -485,7 +488,7 @@ impl ActivityEngine for DockerActivityEngine {
             if cancel.is_cancelled() {
                 return out;
             }
-            let Ok(session) = self.engine.open_engine_session().await else {
+            let Ok(session) = self.engine.session_until(&cancel).await else {
                 return out;
             };
             let resp = tokio::select! {
@@ -530,7 +533,7 @@ impl ActivityEngine for DockerActivityEngine {
             if cancel.is_cancelled() || id.is_empty() {
                 return NetworkInfo::default();
             }
-            let Ok(session) = self.engine.open_engine_session().await else {
+            let Ok(session) = self.engine.session_until(&cancel).await else {
                 return NetworkInfo::default();
             };
             let path = format!("/networks/{}", percent_encode(id));
@@ -580,7 +583,7 @@ impl ActivityEngine for DockerActivityEngine {
             }
             let session = self
                 .engine
-                .open_engine_session()
+                .session_until(&cancel)
                 .await
                 .map_err(|e| e.to_string())?;
             let filters = json!({
@@ -674,7 +677,7 @@ impl ActivityEngine for DockerActivityEngine {
             }
             let session = self
                 .engine
-                .open_engine_session()
+                .session_until(&cancel)
                 .await
                 .map_err(|e| e.to_string())?;
             let res = remove_on_session(&session, id, REMOVE_TIMEOUT, Some(&cancel)).await;
@@ -694,7 +697,7 @@ impl ActivityEngine for DockerActivityEngine {
             }
             let session = self
                 .engine
-                .open_engine_session()
+                .session_until(&cancel)
                 .await
                 .map_err(|e| e.to_string())?;
             let inspect_path = format!("/images/{}/json", percent_encode(image));
@@ -751,17 +754,15 @@ impl ActivityEngine for DockerActivityEngine {
             let Ok(cfg) = probe_config(spec) else {
                 return (Vec::new(), false, Some(ProbeError::new("run_error")));
             };
-            let Ok(session) = self.engine.open_engine_session().await else {
+            let Ok(session) = self.engine.session_until(&cancel).await else {
                 return (Vec::new(), false, Some(ProbeError::new("run_error")));
             };
 
             // A helper of ours left from a crashed round would hold the name. Inspect
             // labels first and remove by the inspected ID, so a same-name unrelated
             // container is never touched during cancellation cleanup.
-            if !cancel.is_cancelled()
-                && let Ok(Some(leftover_id)) =
-                    owned_probe_id_on_session(&session, &spec.name, &spec.worker).await
-            {
+            let leftover = owned_probe_id_on_session(&session, &spec.name, &spec.worker);
+            if let Some(Ok(Some(leftover_id))) = cancel.run_until_cancelled(leftover).await {
                 let _ =
                     remove_on_session(&session, &leftover_id, REMOVE_TIMEOUT, Some(&cancel)).await;
             }
@@ -846,10 +847,11 @@ impl ActivityEngine for DockerActivityEngine {
             // Guaranteed cleanup on every path (Go `docker.go:332-342`), bounded by a single
             // shared 15s deadline so total cleanup (including optional reconnect) never
             // exceeds `REMOVE_TIMEOUT` and fits cleanly inside `ActivityRunner`'s 30s drain.
+            // After a cancel it has `REMOVE_AFTER_CANCEL`.
             let cleanup_ok = if !create_attempted {
                 true
             } else {
-                tokio::time::timeout(REMOVE_TIMEOUT, async {
+                let removal = async {
                     let target = if container_id.is_empty() && !create_cancelled {
                         match owned_probe_id_on_session(&session, &spec.name, &spec.worker).await {
                             // Nothing was made and nothing of ours holds the name.
@@ -903,9 +905,16 @@ impl ActivityEngine for DockerActivityEngine {
                         }
                         Err(_) => false,
                     }
-                })
-                .await
-                .unwrap_or(false)
+                };
+                let late = async {
+                    cancel.cancelled().await;
+                    tokio::time::sleep(REMOVE_AFTER_CANCEL).await;
+                };
+                tokio::select! {
+                    removed = removal => removed,
+                    () = late => false,
+                    () = tokio::time::sleep(REMOVE_TIMEOUT) => false,
+                }
             };
             session.close().await;
             let leftover = create_attempted && !cleanup_ok;

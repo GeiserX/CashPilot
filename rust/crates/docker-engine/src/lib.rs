@@ -85,6 +85,7 @@ pub struct DockerEngine {
     timing: SettleTiming,
     /// The ID of the container that the next [`ContainerRuntime::stats`] begins with.
     stats_first: Arc<std::sync::Mutex<Option<String>>>,
+    closing: session::Closing,
 }
 
 /// A [`DockerEngine`] that changes something on one engine only, made by [`DockerEngine::only_on`].
@@ -166,7 +167,14 @@ impl DockerEngine {
             warnings: Arc::new(Warnings::default()),
             timing: SettleTiming::default(),
             stats_first: Arc::default(),
+            closing: session::Closing::default(),
         }
+    }
+
+    /// When `app` ends, no question to Docker waits longer than a moment for its answer, in no
+    /// step and on no clone of this. A change that was sent is still waited for.
+    pub fn ends_with(&self, app: CancellationToken) {
+        self.closing.set(app);
     }
 
     /// The same Docker, but only while it is `engine`, the name that [`Self::engine_now`] gave.
@@ -209,7 +217,7 @@ impl DockerEngine {
     }
 
     /// A session, unless `cancel` comes first: opening one asks Docker, which can hang.
-    async fn session_until(
+    pub async fn session_until(
         &self,
         cancel: &CancellationToken,
     ) -> Result<EngineSession, ContainerError> {
@@ -280,9 +288,12 @@ impl DockerEngine {
     }
 
     /// The engine that answers now, by the name of its folder, and whether its first pass is
-    /// still to be done.
-    pub async fn engine_now(&self) -> Result<(String, bool), ContainerError> {
-        let session = self.open_engine_session().await?;
+    /// still to be done. A Docker that hangs is waited for only until `cancel`.
+    pub async fn engine_now(
+        &self,
+        cancel: &CancellationToken,
+    ) -> Result<(String, bool), ContainerError> {
+        let session = self.session_until(cancel).await?;
         let engine = folder(&session);
         session.close().await;
         let new = self.first_pass().as_ref() != Some(&engine);
@@ -330,9 +341,9 @@ impl DockerEngine {
     /// Open a checked single-connection [`EngineSession`].
     pub async fn open_engine_session(&self) -> Result<EngineSession, ContainerError> {
         let at = self.place()?;
-        let session = EngineSession::open(&at.target, &at.api_version, &self.env)
-            .await
-            .map_err(api::map_session_err)?;
+        let opened =
+            EngineSession::open_until(&at.target, &at.api_version, &self.env, &self.closing);
+        let session = opened.await.map_err(api::map_session_err)?;
         self.wanted(session).await
     }
 
@@ -355,7 +366,7 @@ impl DockerEngine {
         cancel: &CancellationToken,
     ) -> Result<Vec<(String, BTreeMap<String, String>)>, ContainerError> {
         check_cancel(cancel)?;
-        let session = self.open_engine_session().await?;
+        let session = self.session_until(cancel).await?;
         let known = self.settling.all();
         let read = api::environments_of_unfinished(&session, &known);
         let res = api::cancellable(cancel, read).await;
@@ -648,8 +659,8 @@ impl ContainerRuntime for DockerEngine {
     ) -> BoxFuture<'_, Result<Vec<ContainerInfo>, ContainerError>> {
         Box::pin(async move {
             check_cancel(&cancel)?;
-            let session = self.open_engine_session().await?;
-            let res = api::list_managed_containers(&session).await;
+            let session = self.session_until(&cancel).await?;
+            let res = api::cancellable(&cancel, api::list_managed_containers(&session)).await;
             session.close().await;
             res
         })
@@ -980,7 +991,7 @@ impl ContainerRuntime for DockerEngine {
             if !all && self.holds.is_empty() {
                 return Ok(DirectServices::default());
             }
-            let session = self.open_engine_session().await?;
+            let session = self.session_until(&cancel).await?;
             let notes = self.notes(&session, &cancel).await?;
             let res = api::cancellable(&cancel, api::direct_slugs(&session, &notes.holds)).await;
             session.close().await;
@@ -998,7 +1009,7 @@ impl ContainerRuntime for DockerEngine {
         Box::pin(async move {
             check_cancel(&cancel)?;
             held.verify(slug)?;
-            let session = self.open_engine_session().await?;
+            let session = self.session_until(&cancel).await?;
             let notes = self.notes(&session, &cancel).await?;
             let known = notes.all().known();
             let settle = api::settle_direct(&session, slug, hold, &notes.holds, known);
@@ -1020,8 +1031,9 @@ impl ContainerRuntime for DockerEngine {
             check_cancel(&cancel)?;
             held.verify(&plan.slug)?;
             let at = self.place()?;
+            let (env, closing) = (&self.env, &self.closing);
             let session =
-                EngineSession::open_cancellable(&at.target, &at.api_version, &self.env, &cancel)
+                EngineSession::open_cancellable(&at.target, &at.api_version, env, closing, &cancel)
                     .await?;
             let session = self.wanted(session).await?;
             let notes = self.notes(&session, &cancel).await?;
@@ -6657,6 +6669,59 @@ mod tests {
             }
         }
         Ok(done)
+    }
+
+    /// What the loops of the app ask ends with the app, also on a Docker that takes the connection
+    /// and never answers.
+    #[tokio::test]
+    async fn a_docker_that_hangs_does_not_hold_up_what_the_loops_ask() {
+        let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = ResolvedEndpoint {
+            given: String::new(),
+            target: EndpointTarget::Tcp {
+                host: "127.0.0.1".to_owned(),
+                port: silent.local_addr().unwrap().port(),
+                base_path: String::new(),
+                tls: None,
+            },
+            context: String::new(),
+            api_version: String::new(),
+            named: true,
+        };
+        let engine = DockerEngine::with_endpoint(endpoint, ResolveEnv::default());
+        let direct = FakeDirectStart::default();
+        let mark_stopped = |_: &str, _: bool| Ok(true);
+        let hold = DirectHold {
+            direct: &direct,
+            gated: false,
+            stop_timeout_secs: 1,
+            mark_stopped: &mark_stopped,
+            step: HoldStep::Policy,
+        };
+        let (held, _g) = SlugLocker::new().try_lock("sia-hostd").unwrap();
+        for what in ["the engine", "the services", "one service", "the secrets"] {
+            let cancel = CancellationToken::new();
+            let stop = cancel.clone();
+            let ask = async {
+                match what {
+                    "the engine" => engine.engine_now(&stop).await.is_err(),
+                    "the services" => engine.direct_slugs(true, stop).await.is_err(),
+                    "one service" => {
+                        let done = engine.settle_direct(&held, "sia-hostd", hold, stop);
+                        done.await.is_err()
+                    }
+                    _ => engine.environments_of_unfinished(&stop).await.is_err(),
+                }
+            };
+            let end = async {
+                let open = silent.accept().await.unwrap();
+                cancel.cancel();
+                open
+            };
+            let both = async { tokio::join!(ask, end) };
+            let ended = tokio::time::timeout(Duration::from_secs(2), both).await;
+            assert!(ended.expect(what).0, "{what}");
+        }
     }
 
     /// The engine of the next start of the app, on the same data.

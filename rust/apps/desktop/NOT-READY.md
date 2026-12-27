@@ -26,13 +26,9 @@ from a server yet.
 | Part | Today | Filled by | Filled already |
 |---|---|---|---|
 | `stateBackups` | always empty | service data backup |  |
-| `stalls` | always empty | usage and proxy loops |  |
 | `serverCommands` | always null | worker API |  |
-| `route` | no proxy is read, and no data limit of a proxy is enforced; `proxied` is not sent | usage and proxy loops | proxiedOnly |
-| `notifications` | only the alert for a service that stopped sending is missing | dashboard data | * |
+| `route` | no proxy is read, no data limit of a proxy is enforced, and no alert says that one is reached; `proxied` is not sent | usage and proxy loops | proxiedOnly |
 | `stateRestore` | no backup of a service can be put back | service data backup |  |
-| `usage` | no processor, memory or traffic is measured | usage and proxy loops |  |
-| `activity` | nothing records what a service talks to | usage and proxy loops |  |
 | `nativeServices` | no service can run without Docker, and one of an earlier version cannot be looked after | services without Docker |  |
 | `secureVm` | the Secure VM cannot be installed, used or removed | Secure VM |  |
 
