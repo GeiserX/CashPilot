@@ -3335,6 +3335,7 @@ mod r4_probe_unit_tests {
     /// A question that fails, here because the handle is one of a process, is no end.
     #[cfg(windows)]
     #[test]
+    #[allow(unsafe_code)]
     fn a_job_that_gives_no_answer_has_not_ended() {
         use windows_sys::Win32::System::Threading::GetCurrentProcess;
         let job = std::mem::ManuallyDrop::new(super::NativeJob {

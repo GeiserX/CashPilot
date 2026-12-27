@@ -90,6 +90,11 @@ the node, and it starts the node again when the upgrade is done. A node that you
 stopped. If 4.0.0 cannot read the identity, or the node uses another data folder, your earlier
 Desktop version stays in use. The message says why.
 
+A node that moved over keeps its arguments, so it still writes debug lines into its log. 4.0.0
+shortens the log while its window or its background helper runs. While neither runs, the log can
+grow by about 110 MB a day. Deploy Mysterium again in 4.0.0 to start the node with a small log. It
+keeps its identity.
+
 Do not open the earlier version while 4.0.0 runs. It does not know about the node of 4.0.0, and can
 start a second one with the same identity.
 

@@ -913,6 +913,23 @@ mod tests {
         assert_eq!(with[0].raw, service.raw);
     }
 
+    /// Nobody cuts the log of a program while the app is closed, so the node writes few debug lines
+    /// there. It takes the option only before its command. Docker limits the log of a container.
+    #[test]
+    fn the_node_without_docker_keeps_a_small_log() {
+        let catalog = DesktopCatalogProvider::new(crate::catalog_view::shipped().catalog());
+        let raw = catalog.get("mysterium").unwrap().raw;
+        let command = |place: &str| -> Vec<String> {
+            let command = raw[place]["command"].as_str().unwrap();
+            command.split_whitespace().map(str::to_owned).collect()
+        };
+        let native = command("native");
+        let at = |word: &str| native.iter().position(|arg| arg == word).unwrap();
+        assert!(at("--log-level=info") < at("service"), "{native:?}");
+        let docker = command("docker");
+        assert!(!docker.iter().any(|arg| arg.contains("log-level")));
+    }
+
     #[test]
     fn validate_custom_preserves_secret_on_blank_edit_and_blocks_nvidia_env() {
         let prev = CustomDefinition {
