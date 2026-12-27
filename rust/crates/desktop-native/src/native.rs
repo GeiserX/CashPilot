@@ -6414,6 +6414,45 @@ mod tests {
         }
     }
 
+    /// The list right after a start that failed, before anybody could save the stop again. The
+    /// killed program has ended, or it has not and its entry stays.
+    #[tokio::test]
+    async fn a_stop_is_in_both_ways_back_of_a_failed_start() {
+        for (has_ended, stop) in [(true, false), (true, true), (false, false), (false, true)] {
+            let dir = tempfile::tempdir().unwrap();
+            let (p, _) = provider(dir.path(), &[]);
+            let held = hold(&p, "demo").await;
+            let before = NativeRegistryEntry {
+                slug: "demo".into(),
+                pid: 11,
+                desired: "running".into(),
+                ..Default::default()
+            };
+            let mut starts = NativeRegistryEntry {
+                pid: 12,
+                ..before.clone()
+            };
+            for mark in [STARTING_FIELD, WANTED_FIELD] {
+                starts.extra.insert(mark.into(), true.into());
+            }
+            let write = |entry: &mut Option<_>| *entry = Some(starts.clone());
+            p.update_entry(&held, write).await.unwrap();
+            let mp = idle("demo");
+            mp.inner.lock().unwrap().pid = (!has_ended).then_some(12);
+
+            let ends = StartEnds::default();
+            ends.stopped_by_user.store(stop, Ordering::SeqCst);
+            p.take_back(&held, &mp, Some(before), &ends).await;
+            let now = p.read_registry().unwrap().entries["demo"].clone();
+            let wish = if stop { "stopped" } else { "running" };
+            let pid = if has_ended { 11 } else { 12 };
+            assert_eq!((now.pid, now.desired.as_str()), (pid, wish));
+            assert_eq!(is_starting_entry(&now), !has_ended);
+            assert!(!now.extra.contains_key(WANTED_FIELD), "{now:?}");
+            assert_eq!(mp.inner.lock().unwrap().recorded.as_ref(), Some(&now));
+        }
+    }
+
     /// The first answer is slow, and it is old when it comes.
     #[tokio::test]
     async fn a_slow_answer_about_an_identity_is_not_the_last_one() {
