@@ -543,7 +543,9 @@ docker:
         let ours = computer.the_only_one();
         let theirs = computer.the_earlier_version_starts_it().await;
         signal(ours, "-KILL");
-        window.rounds().await;
+        // Once nobody looks after ours any more, this one sees theirs.
+        let left_alone = || recorded(&computer.app, "mysterium", "takeover_error").len();
+        until("a program that is left alone", || left_alone() == 1).await;
         assert_eq!(computer.running(), [theirs]);
         signal(theirs, "-KILL");
         window.rounds().await;
