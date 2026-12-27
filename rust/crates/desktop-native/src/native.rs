@@ -1215,7 +1215,8 @@ impl NativeProvider {
             return Err(NativeError::StopRequested);
         }
         let grace = self.grace_for(stop_timeout_seconds(svc));
-        self.stop_internal(held, &svc.name, false, grace).await?;
+        self.stop_internal(held, &svc.name, false, grace, &ends)
+            .await?;
         if let Some(update) = &mut update
             && let Err(failed) = update.publish(held)
         {
@@ -1387,7 +1388,7 @@ impl NativeProvider {
                         if !self.gate_let_it_run(e).await {
                             return Err(not_confirmed(slug, STILL_STARTS));
                         }
-                        self.complete_starting_entry(held, e).await?;
+                        self.complete_starting_entry(held, e, ends).await?;
                     }
                     return self.keep_running(held, e, ends).await;
                 }
@@ -1485,7 +1486,10 @@ impl NativeProvider {
             match self.read_registry() {
                 Ok(reg) => match reg.entries.get(slug).cloned() {
                     Some(e) if ended != Some(identity_of(Some(&e))) => {
-                        let resolved = match self.resolve_starting_entry(held, e).await {
+                        let resolved = match self
+                            .resolve_starting_entry(held, e, &StartEnds::default())
+                            .await
+                        {
                             Ok(entry) => entry,
                             Err(err) => {
                                 unconfirmed = Some(err.to_string());
@@ -1583,7 +1587,8 @@ impl NativeProvider {
             Some(e) if e.desired != "stopped" => self.ownership(e) != EntryOwnership::NotOurs,
             _ => false,
         };
-        self.stop_internal(held, slug, true, self.grace_for(stop_timeout_seconds))
+        let grace = self.grace_for(stop_timeout_seconds);
+        self.stop_internal(held, slug, true, grace, &StartEnds::default())
             .await?;
         if let Some(e) = &e
             && !e.firewall_block.is_empty()
@@ -2386,6 +2391,7 @@ impl NativeProvider {
         name: &str,
         force: bool,
         grace: Duration,
+        ends: &StartEnds,
     ) -> Result<(), NativeError> {
         // Not only without a child of our own: see `stop`.
         let reg = self.read_registry()?;
@@ -2402,7 +2408,7 @@ impl NativeProvider {
             && ended != Some(identity_of(Some(&e)))
         {
             let resolved = self
-                .resolve_starting_entry(held, e)
+                .resolve_starting_entry(held, e, ends)
                 .await
                 .map_err(|err| not_confirmed(name, &err.to_string()))?;
             let done = self.end_other(&resolved, force, grace).await;
@@ -3025,7 +3031,10 @@ impl NativeProvider {
         };
         match self.look(&e, LOOK_AGAIN, is_certain).await {
             EntryOwnership::Ours if !self.gate_let_it_run(&e).await => Ok(()),
-            EntryOwnership::Ours => self.complete_starting_entry(held, &e).await,
+            EntryOwnership::Ours => {
+                self.complete_starting_entry(held, &e, &StartEnds::default())
+                    .await
+            }
             EntryOwnership::Unknown(_) => Ok(()),
             EntryOwnership::NotOurs => {
                 self.update_entry(held, |current| {
@@ -3045,6 +3054,7 @@ impl NativeProvider {
         &self,
         held: &ServiceLock,
         e: NativeRegistryEntry,
+        ends: &StartEnds,
     ) -> Result<NativeRegistryEntry, NativeError> {
         if !is_starting_entry(&e) {
             return Ok(e);
@@ -3054,7 +3064,7 @@ impl NativeProvider {
         {
             return Ok(e);
         }
-        self.complete_starting_entry(held, &e).await?;
+        self.complete_starting_entry(held, &e, ends).await?;
         Ok(self
             .read_registry()?
             .entries
@@ -3099,6 +3109,7 @@ impl NativeProvider {
         &self,
         held: &ServiceLock,
         e: &NativeRegistryEntry,
+        ends: &StartEnds,
     ) -> Result<(), NativeError> {
         let (exe_path, ct) = self.child_identity(e.pid, &e.bin_path).await?;
         // On Linux the start time moves with the clock of the computer, and this mark does not.
@@ -3119,6 +3130,7 @@ impl NativeProvider {
             if let Some(entry) = current {
                 entry.exe_path = exe_path.clone();
                 confirm(entry);
+                *entry = ends.with_the_stop(entry);
             }
         })
         .await
@@ -6365,6 +6377,40 @@ mod tests {
                 p.stop(&held, "demo", 5).await.unwrap();
                 assert!(runs && again.pid != open.pid, "{again:?}");
             }
+        }
+    }
+
+    /// An update that failed starts the version of before again, and that one can be a start that
+    /// nobody confirmed. The confirmation is a write of the update like the others.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_stop_is_in_the_confirmation_of_an_older_start() {
+        for (stop, expected) in [(false, "running"), (true, "stopped")] {
+            let dir = tempfile::tempdir().unwrap();
+            let body = waits_for_go();
+            let (p, _) = provider(dir.path(), &[("https://x/1", body.clone())]);
+            let held = hold(&p, "demo").await;
+            let spec = deploy_spec("https://x/1", &body, "none");
+            p.deploy(&held, &spec, None).await.unwrap();
+            p.detach("demo").await;
+            let starts = |entry: &mut Option<NativeRegistryEntry>| {
+                for mark in [STARTING_FIELD, WANTED_FIELD] {
+                    entry
+                        .as_mut()
+                        .unwrap()
+                        .extra
+                        .insert(mark.into(), true.into());
+                }
+            };
+            p.update_entry(&held, starts).await.unwrap();
+
+            let ends = StartEnds::default();
+            ends.stopped_by_user.store(stop, Ordering::SeqCst);
+            p.start_until(&held, "demo", &ends).await.unwrap();
+            let entry = p.read_registry().unwrap().entries["demo"].clone();
+            p.stop(&held, "demo", 5).await.unwrap();
+            assert!(!is_starting_entry(&entry), "{entry:?}");
+            assert_eq!(entry.desired, expected);
         }
     }
 
