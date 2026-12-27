@@ -1677,8 +1677,7 @@ impl NativeJob {
         Ok(())
     }
 
-    /// Whether nothing in the job runs any more. A question that Windows does not answer counts as
-    /// a yes: what was ended is about to be gone.
+    /// Whether nothing in the job runs any more. A question that Windows does not answer is no yes.
     #[allow(unsafe_code)]
     pub fn is_empty(&self) -> bool {
         #[cfg(windows)]
@@ -1698,7 +1697,7 @@ impl NativeJob {
                     std::ptr::null_mut(),
                 )
             };
-            read == 0 || now.ActiveProcesses == 0
+            read != 0 && now.ActiveProcesses == 0
         }
         #[cfg(not(windows))]
         {
@@ -3331,6 +3330,19 @@ mod r4_probe_unit_tests {
         let _ = younger.join();
         let first = id(&first.unwrap());
         assert!(![0, own, younger_id].contains(&first));
+    }
+
+    /// A question that fails, here because the handle is one of a process, is no end.
+    #[cfg(windows)]
+    #[test]
+    fn a_job_that_gives_no_answer_has_not_ended() {
+        use windows_sys::Win32::System::Threading::GetCurrentProcess;
+        let job = std::mem::ManuallyDrop::new(super::NativeJob {
+            handle: unsafe { GetCurrentProcess() } as usize,
+        });
+        assert!(job.terminate().is_err());
+        assert!(!job.is_empty());
+        assert!(super::NativeJob::new().unwrap().is_empty());
     }
 
     /// The number was given to another process: that one does not come into the job, and so it

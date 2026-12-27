@@ -553,7 +553,8 @@ struct ManagedInner {
 }
 
 impl ManagedInner {
-    /// See [`Managed::kill_child`].
+    /// See [`Managed::kill_child`]. What the system does not tell is not an end: the child, its job
+    /// and the lock then stay for the next try.
     fn kill_child(&mut self, signal: &SignalFn) -> bool {
         if let Some(job) = &self.job {
             let _ = job.terminate();
@@ -563,7 +564,7 @@ impl ManagedInner {
             if let Some(pid) = child.id() {
                 let _ = signal(pid, true);
             }
-            !matches!(child.try_wait(), Ok(None))
+            has_ended(&child.try_wait())
         }) && self.job.as_ref().is_none_or(NativeJob::is_empty);
         if ended {
             // Its pid goes with it: it can soon be another process.
@@ -574,6 +575,11 @@ impl ManagedInner {
         }
         ended
     }
+}
+
+/// An answer that failed is no end.
+fn has_ended(answer: &io::Result<Option<std::process::ExitStatus>>) -> bool {
+    matches!(answer, Ok(Some(_)))
 }
 
 /// Go `managedProcess` (native.go:225-245).
@@ -1859,9 +1865,14 @@ impl NativeProvider {
             if let Some(pid) = child.id() {
                 let _ = (self.signal_fn)(pid, true);
             }
-            if let Ok(ended) = tokio::time::timeout(LOOK_AGAIN, child.wait()).await {
-                return ChildOutcome::Exited(ended);
+            let ended = tokio::time::timeout(LOOK_AGAIN, child.wait()).await;
+            let is_empty = |job: &NativeJob| job.is_empty();
+            if let Ok(Ok(ended)) = ended
+                && mp.inner.lock().unwrap().job.as_ref().is_none_or(is_empty)
+            {
+                return ChildOutcome::Exited(Ok(ended));
             }
+            tokio::time::sleep(LIST_POLL).await;
         }
         let log_interval = self.log_check_interval.max(Duration::from_millis(10));
         let mut last_log_check = Instant::now();
@@ -5461,6 +5472,14 @@ mod tests {
         assert!(installed == v1);
         assert_eq!(now, 0);
         assert!(direct.asked()[2..].iter().all(|(_, l)| l.is_none()));
+    }
+
+    #[test]
+    fn only_an_answer_says_that_a_child_has_ended() {
+        let ended = Some(std::process::ExitStatus::default());
+        assert!(has_ended(&Ok(ended)));
+        assert!(!has_ended(&Ok(None)));
+        assert!(!has_ended(&Err(io::Error::other("no answer"))));
     }
 
     // A crashed process that may not start again stays stopped, once and for good.
