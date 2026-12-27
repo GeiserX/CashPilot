@@ -175,6 +175,7 @@ mod unix_gate_tests {
         test_gate_start_before_a_clock_change_is_confirmed().await;
         test_gate_start_that_nobody_noted_is_a_good_one().await;
         test_gate_redeploy_that_does_not_start_keeps_the_old_version().await;
+        test_gate_roll_back_stops_when_the_mark_stays().await;
         test_gate_program_that_cannot_be_read_stays_recoverable().await;
         test_gate_program_that_cannot_be_read_is_stopped_by_its_app().await;
         test_gate_one_identity_has_one_node().await;
@@ -725,6 +726,47 @@ mod unix_gate_tests {
             assert_eq!(runs, ran);
             again.unwrap();
         }
+    }
+
+    /// The new version does not start, and its mark cannot go. Then nothing else is taken back: the
+    /// files stay those of the mark, and the ones of before stay beside them. The next deploy
+    /// installs everything again, whichever version it is.
+    async fn test_gate_roll_back_stops_when_the_mark_stays() {
+        let old = script("while :; do sleep 1; done");
+        let new = b"#!/nonexistent/interpreter\n".to_vec();
+        let (one, two) = ("https://example.invalid/1", "https://example.invalid/2");
+        let dir = tempfile::tempdir().unwrap();
+        let demo = dir.path().join("native/demo");
+        let p = make_provider(dir.path(), &[(one, old.clone()), (two, new.clone())]);
+        let held = p.lock_for_change("demo", "Demo", 0).await.unwrap();
+        let (first, second) = (make_spec("demo", one, &old), make_spec("demo", two, &new));
+        p.deploy(&held, &first, None).await.unwrap();
+        p.stop(&held, "demo", 0).await.unwrap();
+        set_hook(Some(Box::new(|point| match point.starts_with("unmark ") {
+            true => Err(io::Error::other("the disk")),
+            false => Ok(()),
+        })));
+        let failed = p.deploy(&held, &second, None).await.map(|_| ());
+        set_hook(None);
+        failed.unwrap_err();
+        let mark = fs::read_to_string(demo.join(".verified-sha256")).unwrap();
+        assert_eq!(mark, second.service.binaries[0].sha256);
+        assert!(fs::read(demo.join("earner")).unwrap() == new);
+        let kept = demo.join(".cashpilot-staging/old/0");
+        assert_eq!(fs::read_dir(&kept).unwrap().count(), 2);
+
+        let offline = make_provider(dir.path(), &[]);
+        let why = offline.deploy(&held, &second, None).await.map(|_| ());
+        let why = why.unwrap_err().to_string();
+        assert!(
+            why.contains("404"),
+            "it took the files that are there: {why}"
+        );
+        assert_eq!(fs::read_dir(&kept).unwrap().count(), 2);
+        p.deploy(&held, &first, None).await.unwrap();
+        p.stop(&held, "demo", 0).await.unwrap();
+        assert!(fs::read(demo.join("earner")).unwrap() == old);
+        assert!(!demo.join(".cashpilot-staging").exists());
     }
 
     /// A Mysterium node with its identity in `home`. Each start adds its number to `home/starts`.
@@ -1799,7 +1841,7 @@ fn main() {
             return;
         }
         rt.block_on(unix_gate_tests::run_all());
-        let count = 22 + usize::from(cfg!(target_os = "linux"));
+        let count = 23 + usize::from(cfg!(target_os = "linux"));
         println!("native_gate: {count} passed; 0 failed");
     }
     #[cfg(windows)]

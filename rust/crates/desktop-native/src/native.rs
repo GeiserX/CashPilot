@@ -2580,8 +2580,8 @@ impl NativeProvider {
             && file_exists(&target)
             && let Ok(recorded) = std::fs::read_to_string(&marker)
             && recorded.trim().eq_ignore_ascii_case(bin.sha256.trim())
+            && !keeps_previous_files(&staging)
         {
-            // The mark is the last step of a publish, so nothing here is still needed.
             let _ = remove_tree(&staging);
             return Ok((target.to_string_lossy().into_owned(), None));
         }
@@ -4107,11 +4107,16 @@ impl StagedUpdate {
     }
 
     /// Answers whether everything is back. The mark returns only when every file did, and the one
-    /// of the update goes before its files.
+    /// of the update goes before its files. When it cannot go, nothing else does: a mark never
+    /// stands beside files that are not its own.
     fn undo(&self, done: &Published) -> bool {
         let retry = Retries::new();
         let mark = self.slug_dir.join(VERIFIED_MARK);
-        let mut restored = !done.marked || retry.run(|| std::fs::remove_file(&mark)).is_ok();
+        let unmark = || reached("unmark", &mark).and_then(|()| std::fs::remove_file(&mark));
+        if done.marked && retry.run(unmark).is_err() {
+            return false;
+        }
+        let mut restored = true;
         for target in &done.files {
             restored &= retry.run(|| std::fs::remove_file(target)).is_ok();
         }
@@ -4193,6 +4198,17 @@ fn new_kept_dir(staging: &Path) -> Result<PathBuf, NativeError> {
     Err(NativeError::Text(format!(
         "{MAX_KEPT} updates stopped halfway and their previous files are still in {old:?}; move that folder away to update again"
     )))
+}
+
+/// Whether an update kept previous files and did not settle which ones stay. The next deploy then
+/// installs everything again. When nobody can say, it counts as a yes.
+fn keeps_previous_files(staging: &Path) -> bool {
+    let entries = |dir: &Path| match std::fs::read_dir(dir) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        dir => dir.and_then(|dir| dir.collect::<io::Result<Vec<_>>>()),
+    };
+    let is_used = |dir: std::fs::DirEntry| entries(&dir.path()).map_or(true, |f| !f.is_empty());
+    entries(&staging.join("old")).map_or(true, |dirs| dirs.into_iter().any(is_used))
 }
 
 /// Clears what an unfinished deploy left, but not the previous files it moved away:
