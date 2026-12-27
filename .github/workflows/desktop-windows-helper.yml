@@ -1,0 +1,81 @@
+# Trial branch only, removed with it. The app reads the folder of an earlier helper on real Windows
+# computers, x64 and ARM64, and waits for the end of that helper. It publishes nothing and has no
+# credentials.
+name: Desktop takeover from an earlier helper on Windows
+
+on:
+  push:
+    branches: ["rust/ci-desktop-windows-helper*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-windows-helper-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+    working-directory: rust
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  runtime:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            host: x86_64-pc-windows-msvc
+          - os: windows-11-arm
+            host: aarch64-pc-windows-msvc
+    name: runtime (${{ matrix.host }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 80
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check that the compiler is the one of this computer
+        run: |
+          rustc -vV
+          rustc -vV | grep -qx 'host: ${{ matrix.host }}'
+      - name: Test cashpilot-desktop-runtime
+        timeout-minutes: 45
+        run: cargo test --locked --no-fail-fast -p cashpilot-desktop-runtime --features fault-injection 2>&1 | tee "$RUNNER_TEMP/runtime.log"
+      - name: Check that the tests of a real Windows ran
+        id: ran
+        if: ${{ !cancelled() }}
+        run: bash ../.github/windows-helper/ran.sh "$RUNNER_TEMP/runtime.log"
+      # Each patch takes one rule out, and the test for it has to be red. Without the patch each of
+      # them was green above, or this would show nothing.
+      - name: See the tests fail without their rules
+        if: ${{ !cancelled() && steps.ran.outcome == 'success' }}
+        timeout-minutes: 25
+        run: bash ../.github/windows-helper/red.sh
+      # On ARM64 the programs of Windows are for ARM64, and x64 programs run too.
+      - name: Read the folder of an x64 helper from ARM64
+        if: ${{ !cancelled() && matrix.host == 'aarch64-pc-windows-msvc' }}
+        timeout-minutes: 15
+        run: |
+          rustup target add x86_64-pc-windows-msvc
+          rustc --target x86_64-pc-windows-msvc -o "$RUNNER_TEMP/waits.exe" ../.github/windows-helper/waits.rs
+          bash ../.github/windows-helper/machine.sh "$RUNNER_TEMP/waits.exe" 8664
+          CASHPILOT_TEST_WAITING_PROGRAM=$(cygpath -w "$RUNNER_TEMP/waits.exe")
+          export CASHPILOT_TEST_WAITING_PROGRAM
+          cargo test --locked -p cashpilot-desktop-runtime --features fault-injection --test handover_helpers on_windows 2>&1 | tee "$RUNNER_TEMP/x64-helper.log"
+          grep -qF 'test result: ok. 4 passed' "$RUNNER_TEMP/x64-helper.log"
+      - name: Read the folder of an ARM64 helper from x64
+        if: ${{ !cancelled() && matrix.host == 'aarch64-pc-windows-msvc' }}
+        timeout-minutes: 30
+        run: |
+          rustup target add x86_64-pc-windows-msvc
+          bash ../.github/windows-helper/machine.sh "$(cygpath -u "$SYSTEMROOT")/System32/ping.exe" aa64
+          cargo test --locked --target x86_64-pc-windows-msvc -p cashpilot-desktop-runtime --features fault-injection --lib --test handover_helpers -- windows 2>&1 | tee "$RUNNER_TEMP/x64.log"
+          bash ../.github/windows-helper/ran.sh "$RUNNER_TEMP/x64.log"
