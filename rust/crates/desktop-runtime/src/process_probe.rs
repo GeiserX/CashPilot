@@ -1941,6 +1941,15 @@ mod windows_env {
     /// Fills the buffer from an address of the process. `false`: not all of it could be read.
     pub(super) type Read<'a> = &'a dyn Fn(u64, &mut [u8]) -> bool;
 
+    /// Whether a program is a 64-bit one, from the two answers of `IsWow64Process2`. The first
+    /// is not zero for a 32-bit program. The second is the computer: x64, or ARM64, where a
+    /// program for x64 has zero too. Nothing else is known here.
+    pub(super) fn is_64_bit(program: u16, computer: u16) -> bool {
+        const X64: u16 = 0x8664;
+        const ARM64: u16 = 0xAA64;
+        program == 0 && matches!(computer, X64 | ARM64)
+    }
+
     /// The folder variables. `None` when a part cannot be read, or when two readings differ.
     pub(super) fn folder_env(peb: u64, read: Read<'_>) -> Option<BTreeMap<String, String>> {
         let first = block(peb, read)?;
@@ -2041,7 +2050,7 @@ fn windows_folder_env(pid: u32, start_time_ms: i64) -> Option<BTreeMap<String, S
     use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
     use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
     use windows_sys::Win32::System::Threading::{
-        GetExitCodeProcess, GetProcessTimes, IsWow64Process, OpenProcess,
+        GetExitCodeProcess, GetProcessTimes, IsWow64Process2, OpenProcess,
         PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
     };
 
@@ -2071,7 +2080,7 @@ fn windows_folder_env(pid: u32, start_time_ms: i64) -> Option<BTreeMap<String, S
     let open = |rights: u32| {
         // SAFETY: the call takes plain values.
         let handle = unsafe { OpenProcess(rights, 0, pid) };
-        (!handle.is_null()).then_some(Process(handle))
+        (!handle.is_null()).then(|| Process(handle))
     };
     let is_the_one = |process: &Process| {
         let none = FILETIME {
@@ -2095,9 +2104,11 @@ fn windows_folder_env(pid: u32, start_time_ms: i64) -> Option<BTreeMap<String, S
     if !is_the_one(&known) || windows_is_of_another_account(pid) != Some(false) {
         return None;
     }
-    let mut is_32_bit = 0;
-    // SAFETY: the handle is open, and the call fills one value.
-    if unsafe { IsWow64Process(known.0, &mut is_32_bit) } == 0 || is_32_bit != 0 {
+    let (mut program, mut computer) = (0, 0);
+    // SAFETY: the handle is open, and the call fills two values.
+    if unsafe { IsWow64Process2(known.0, &mut program, &mut computer) } == 0
+        || !windows_env::is_64_bit(program, computer)
+    {
         return None;
     }
     let process = open(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ)?;
@@ -3041,6 +3052,23 @@ mod r4_probe_unit_tests {
             };
             let known = windows_env::folder_env(PEB, &read).is_some();
             assert_eq!(known, changes_at == u32::MAX);
+        }
+    }
+
+    #[test]
+    fn only_a_64_bit_program_of_a_known_computer_is_read() {
+        let (x86, arm, x64, arm64) = (0x014C, 0x01C4, 0x8664, 0xAA64);
+        assert!(windows_env::is_64_bit(0, x64));
+        assert!(windows_env::is_64_bit(0, arm64));
+        for (program, computer) in [
+            (x86, x64),
+            (x86, arm64),
+            (arm, arm64),
+            (x64, arm64),
+            (0, x86),
+            (0, 0),
+        ] {
+            assert!(!windows_env::is_64_bit(program, computer), "{program:x}");
         }
     }
 
