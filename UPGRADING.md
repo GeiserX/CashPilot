@@ -90,6 +90,9 @@ the node, and it starts the node again when the upgrade is done. A node that you
 stopped. If 4.0.0 cannot read the identity, or the node uses another data folder, your earlier
 Desktop version stays in use. The message says why.
 
+Do not open the earlier version while 4.0.0 runs. It does not know about the node of 4.0.0, and can
+start a second one with the same identity.
+
 4.0.0 looks again at each start, because you can go back to 2.x and come back. It does not look
 again at one of these: when 4.0.0 has worked in the folder and you then let your server start and
 stop services from 2.x, 4.0.0 starts all the same and takes no commands from your server.
