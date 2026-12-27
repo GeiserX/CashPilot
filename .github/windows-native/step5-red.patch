@@ -1,0 +1,13 @@
+diff --git a/rust/crates/desktop-native/src/native.rs b/rust/crates/desktop-native/src/native.rs
+index 4be0911bf..0ef1a79fd 100644
+--- a/rust/crates/desktop-native/src/native.rs
++++ b/rust/crates/desktop-native/src/native.rs
+@@ -3037,7 +3037,7 @@ impl NativeProvider {
+             // timeout, pipe error, or Step-5 registry write failure. Locate the node (either
+             // from `win_started_node` or by exe path since Step 3's create_time), terminate it,
+             // and poll until exit is confirmed BEFORE clearing `pid` to 0.
+-            if cfg!(windows) {
++            if cfg!(windows) && std::env::var_os("CASHPILOT_NEVER").is_some() {
+                 let target = win_started_node.lock().unwrap().take().or_else(|| {
+                     taken.as_ref().and_then(|e3| {
+                         find_live_process_by_exe_since(&mp.bin_path, e3.create_time)

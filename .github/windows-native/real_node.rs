@@ -1,0 +1,393 @@
+//! Trial branch only. The real Mysterium program, downloaded, started, stopped, killed and started
+//! again by the engine, without a network. The workflow copies this file over
+//! `crates/desktop-start/tests/native_gate.rs`, which has no harness: the flag that starts a
+//! program needs a `main`.
+//!
+//! Only the arguments differ from the catalog: a local test network, and every server is the one
+//! in this file. The plain start of the catalog would look for the real servers.
+
+use cashpilot_desktop_app::{BoxFuture, FakeDirectStart};
+use cashpilot_desktop_native::firewall::{FirewallHost, HostFirewall, firewall_rule_name};
+use cashpilot_desktop_native::native::{
+    Downloader, NATIVE_GATE_FLAG, NativeDeploySpec, NativeProvider, NativeService, os_identity,
+    run_native_gate,
+};
+use cashpilot_desktop_runtime::process_probe::{is_pid_alive, list_candidate_pids, signal_pid};
+use cashpilot_desktop_services::DesktopCatalogProvider;
+use cashpilot_desktop_services::catalog_view::shipped;
+use cashpilot_desktop_start::native::{Download, ThisFirewall};
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+const SLUG: &str = "mysterium";
+const NOBODY: &str = "0x0000000000000000000000000000000000000001";
+const LIMIT: Duration = Duration::from_secs(5 * 60);
+
+/// The download of the app. For a trial on a computer that must not reach any network, a file.
+enum Source {
+    Real(Download),
+    File(PathBuf),
+}
+
+impl Downloader for Source {
+    fn get<'a>(&'a self, url: &'a str, max: u64) -> BoxFuture<'a, Result<(u16, Vec<u8>), String>> {
+        assert!(url.contains("/1.38.5/"), "{url}");
+        match self {
+            Self::Real(real) => real.get(url, max),
+            Self::File(file) => {
+                let read = std::fs::read(file).map_err(|e| e.to_string());
+                Box::pin(async move { read.map(|body| (200, body)) })
+            }
+        }
+    }
+}
+
+/// Every server that the node knows. It notes what it was asked.
+fn stand_in() -> (u16, Arc<Mutex<Vec<String>>>) {
+    fn answer(mut stream: TcpStream, port: u16, asked: &Mutex<Vec<String>>) -> std::io::Result<()> {
+        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+        let mut read = BufReader::new(stream.try_clone()?);
+        let mut first = String::new();
+        read.read_line(&mut first)?;
+        let mut length = 0u64;
+        loop {
+            let mut line = String::new();
+            if read.read_line(&mut line)? == 0 || line.trim().is_empty() {
+                break;
+            }
+            if let Some((name, value)) = line.split_once(':')
+                && name.eq_ignore_ascii_case("content-length")
+            {
+                length = value.trim().parse().unwrap_or(0);
+            }
+        }
+        std::io::copy(&mut read.take(length), &mut std::io::sink())?;
+        asked.lock().unwrap().push(first.trim().to_owned());
+        let one = format!(
+            r#"[{{"hermes_address":"{NOBODY}","operator":"{NOBODY}","url":"http://127.0.0.1:{port}/hermes","version":2,"approved":true}}]"#
+        );
+        let body = match first.contains("observed/hermes") {
+            true => format!(r#"{{"1":{one},"137":{one}}}"#),
+            false => "{}".to_owned(),
+        };
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+             Connection: close\r\n\r\n{body}",
+            body.len()
+        )
+    }
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let all = Arc::clone(&asked);
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let all = Arc::clone(&all);
+            std::thread::spawn(move || drop(answer(stream, port, &all)));
+        }
+    });
+    (port, asked)
+}
+
+fn offline(state: &Path, stand_in: u16, api: u16) -> String {
+    let server = format!("http://127.0.0.1:{stand_in}");
+    let mut args: Vec<String> = Vec::new();
+    for dir in ["config", "data", "log", "runtime", "script", "node-ui"] {
+        std::fs::create_dir_all(state.join(dir)).unwrap();
+        args.push(format!("'--{dir}-dir={}'", state.join(dir).display()));
+    }
+    for chain in ["1", "2"] {
+        args.push(format!("--chains.{chain}.knownHermeses={NOBODY}"));
+        args.push(format!("--chains.{chain}.hermes={NOBODY}"));
+    }
+    for name in [
+        "ip-detector",
+        "discovery.address",
+        "transactor.address",
+        "mmn.api-address",
+        "observer.address",
+        "pilvytis.address",
+        "affiliator.address",
+        "access-policy.address",
+        "feedback.url",
+        "ether.client.rpcl1",
+        "ether.client.rpcl2",
+    ] {
+        args.push(format!("--{name}={server}"));
+    }
+    args.push(format!("--tequilapi.port={api}"));
+    let fixed = "--network=localnet --ui.enable=false --sse.enable=false \
+        --local-service-discovery=false --quality.type=none --location.type=manual \
+        --location.country=US --broker-address=nats://127.0.0.1:1 --tequilapi.address=127.0.0.1 \
+        --keystore.lightweight=true service --agreed-terms-and-conditions";
+    format!("{} {fixed}", args.join(" "))
+}
+
+struct Node {
+    engine: Arc<NativeProvider>,
+    dir: PathBuf,
+    api: u16,
+    events: Arc<Mutex<Vec<String>>>,
+}
+
+impl Node {
+    fn program(&self) -> PathBuf {
+        let name = if cfg!(windows) { "myst.exe" } else { "myst" };
+        self.dir.join("native").join(SLUG).join(name)
+    }
+
+    /// Each process of this very program file.
+    fn running(&self) -> Vec<u32> {
+        processes_of(&self.program())
+    }
+
+    fn pid(&self) -> i32 {
+        self.engine.read_registry().unwrap().entries[SLUG].pid
+    }
+
+    /// The identity of each start so far, as the node says it, or nothing while it has none yet.
+    fn identities(&self) -> Vec<String> {
+        let log = std::fs::read(self.dir.join("native").join(SLUG).join("log")).unwrap_or_default();
+        let log = String::from_utf8_lossy(&log).into_owned();
+        let starts = log.split("Starting Mysterium Node 1.38.5").skip(1);
+        // It can say it twice.
+        let said = starts.map(|s| s.rsplit_once("Unlocked identity: ").map(|(_, id)| id));
+        said.map(|id| id.unwrap_or_default().chars().take(42).collect())
+            .collect()
+    }
+
+    /// The files of the identity with what is in them.
+    fn keys(&self) -> BTreeMap<String, Vec<u8>> {
+        let files = std::fs::read_dir(self.dir.join("state/data/keystore"));
+        let files = files.into_iter().flatten().flatten();
+        let files = files.map(|f| (f.file_name().to_string_lossy().into_owned(), f.path()));
+        let files = files.filter(|(name, _)| name.starts_with("UTC--"));
+        files.map(|(n, p)| (n, std::fs::read(p).unwrap())).collect()
+    }
+
+    fn api_answers(&self) -> bool {
+        let to = ([127, 0, 0, 1], self.api).into();
+        TcpStream::connect_timeout(&to, Duration::from_millis(500)).is_ok()
+    }
+
+    /// The `nth` start is over: one process, the right program, its identity and its interface.
+    async fn is_up(&self, nth: usize) -> i32 {
+        until("the identity of the node", || {
+            self.identities()
+                .get(nth - 1)
+                .is_some_and(|id| id.len() == 42)
+        })
+        .await;
+        until("the interface of the node", || self.api_answers()).await;
+        let pid = self.pid();
+        assert!(pid > 0 && is_pid_alive(pid));
+        assert_eq!(self.running(), [pid as u32], "not exactly one process");
+        assert_eq!(self.identities().len(), nth, "it started more often");
+        assert_eq!(self.keys().len(), 1, "not exactly one identity");
+        println!(
+            "start {nth}: process {pid}, identity {}",
+            self.identities()[nth - 1]
+        );
+        pid
+    }
+
+    async fn is_gone(&self, pid: i32) {
+        assert!(!is_pid_alive(pid), "process {pid} is still there");
+        assert_eq!(self.running(), [0u32; 0], "a process is left");
+        assert!(!self.api_answers(), "something still answers on its port");
+        assert_eq!(self.pid(), 0, "the list still names a process");
+    }
+
+    fn count(&self, event: &str) -> usize {
+        let events = self.events.lock().unwrap();
+        events.iter().filter(|e| e.starts_with(event)).count()
+    }
+}
+
+/// The list of Windows has only the names of the files, and no other program there has this one.
+fn processes_of(program: &Path) -> Vec<u32> {
+    let name = program.file_name().unwrap();
+    let same = |pid: u32, listed: Option<&str>| match cfg!(windows) {
+        true => listed.is_some_and(|exe| name.eq_ignore_ascii_case(exe)),
+        false => os_identity(pid as i32).is_some_and(|(exe, _)| Path::new(&exe) == program),
+    };
+    let all = list_candidate_pids().unwrap().into_iter();
+    all.filter(|(pid, listed)| same(*pid, listed.as_deref()))
+        .map(|(pid, _)| pid)
+        .collect()
+}
+
+async fn until(what: &str, mut done: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(60);
+    while !done() {
+        assert!(Instant::now() < end, "waited too long for {what}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// End it as somebody else would, not through the engine.
+fn kill_from_outside(pid: i32) {
+    let pid = pid.to_string();
+    let done = match cfg!(windows) {
+        true => Command::new("taskkill").args(["/F", "/PID", &pid]).status(),
+        false => Command::new("/bin/kill").args(["-KILL", &pid]).status(),
+    };
+    assert!(done.unwrap().success());
+}
+
+async fn the_real_node(dir: PathBuf) {
+    let (port, asked) = stand_in();
+    let free = TcpListener::bind("127.0.0.1:0").unwrap();
+    let api = free.local_addr().unwrap().port();
+    drop(free);
+
+    let catalog = DesktopCatalogProvider::new(shipped().catalog());
+    let mut service = NativeService::from_catalog(&catalog.get(SLUG).unwrap().raw);
+    assert!(
+        service
+            .command
+            .ends_with("service --agreed-terms-and-conditions")
+    );
+    service.command = offline(&dir.join("state"), port, api);
+
+    let source = match std::env::var_os("REAL_NODE_FILE") {
+        Some(file) => Source::File(file.into()),
+        None => Source::Real(Download::product()),
+    };
+    let mut engine = NativeProvider::new(
+        &dir,
+        Arc::new(FakeDirectStart::default()),
+        Arc::new(HostFirewall(ThisFirewall)),
+        Arc::new(source),
+    );
+    engine.set_gate_exe(std::env::current_exe().unwrap());
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let all = Arc::clone(&events);
+    engine.set_event_recorder(move |_, event, detail| {
+        println!("event {event}: {detail}");
+        all.lock().unwrap().push(format!("{event} {detail}"));
+    });
+    let node = Node {
+        engine: Arc::new(engine),
+        dir: dir.clone(),
+        api,
+        events,
+    };
+    let engine = &node.engine;
+
+    // On Windows the engine makes its own rule of the firewall, beside the one of the workflow.
+    let step = engine.admin_step(&service, SLUG).unwrap();
+    assert_eq!(step.needed, cfg!(windows), "{step:?}");
+    let home = dir.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let home = home.to_string_lossy().into_owned();
+    let folders = ["HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"];
+    let spec = NativeDeploySpec {
+        slug: SLUG.into(),
+        service,
+        env: folders.map(|f| (f.to_owned(), home.clone())).into(),
+        admin_approval: Some(step),
+        ..Default::default()
+    };
+
+    let held = engine.lock_for_change(SLUG, "Mysterium", 30).await.unwrap();
+    engine.deploy(&held, &spec, None).await.unwrap();
+    let first = node.is_up(1).await;
+    let keys = node.keys();
+    engine.stop(&held, SLUG, 30).await.unwrap();
+    node.is_gone(first).await;
+    println!("stop: nothing is left");
+
+    engine.start(&held, SLUG).await.unwrap();
+    // The supervisor needs the lock for its own start.
+    drop(held);
+    let second = node.is_up(2).await;
+    assert_ne!(second, first);
+    assert_eq!(node.keys(), keys, "another identity after a stop");
+
+    assert_eq!(node.count("restarted"), 0);
+    kill_from_outside(second);
+    until("the start by the supervisor", || {
+        node.count("restarted") > 0
+    })
+    .await;
+    let third = node.is_up(3).await;
+    assert_ne!(third, second);
+    assert_eq!(node.keys(), keys, "another identity after a kill");
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    assert_eq!(node.is_up(3).await, third, "it did not stay");
+    assert_eq!(node.count("process_error"), 1);
+    assert_eq!(node.count("restarted"), 1);
+    assert_eq!(node.count("restart_error"), 0);
+    let said = node.identities();
+    assert!(said.iter().all(|i| *i == said[0]), "{said:?}");
+
+    let held = engine.lock_for_change(SLUG, "Mysterium", 30).await.unwrap();
+    engine.stop(&held, SLUG, 30).await.unwrap();
+    node.is_gone(third).await;
+    engine.remove(&held, SLUG, 30).await.unwrap();
+    assert!(!node.program().exists());
+    assert_eq!(node.keys(), keys, "the identity went with the program");
+    if cfg!(windows) {
+        let rule = firewall_rule_name(SLUG, &node.program().to_string_lossy());
+        assert!(
+            !ThisFirewall.read_rule(&rule).unwrap().found,
+            "{rule} is left"
+        );
+    }
+
+    let asked = asked.lock().unwrap().clone();
+    let mut kinds = BTreeMap::new();
+    for one in &asked {
+        *kinds.entry(one.as_str()).or_insert(0) += 1;
+    }
+    println!("the stand-in was asked: {kinds:#?}");
+    assert!(!asked.is_empty(), "the node did not use the stand-in");
+    let changes = asked.iter().filter(|a| !a.starts_with("GET "));
+    let changes: Vec<_> = changes.collect();
+    assert!(
+        changes.is_empty(),
+        "it wanted to change something: {changes:?}"
+    );
+}
+
+fn main() {
+    if std::env::args().nth(1).as_deref() == Some(NATIVE_GATE_FLAG) {
+        std::process::exit(run_native_gate());
+    }
+    // The workflow blocks the network of the program at this very path first.
+    let dir = std::env::var_os("REAL_NODE_DIR").expect("REAL_NODE_DIR is not set");
+    let dir = PathBuf::from(dir);
+    std::fs::create_dir(&dir).expect("REAL_NODE_DIR has to be new");
+    #[cfg(unix)]
+    let dir = dir.canonicalize().unwrap();
+    let on = tokio::runtime::Runtime::new().unwrap();
+    let node = the_real_node(dir.clone());
+    let work = on.spawn(async move { tokio::time::timeout(LIMIT, node).await });
+    let done = on.block_on(work);
+    // No supervisor any more, so what is ended now stays so.
+    on.shutdown_timeout(Duration::from_secs(5));
+    let name = if cfg!(windows) { "myst.exe" } else { "myst" };
+    for pid in processes_of(&dir.join("native").join(SLUG).join(name)) {
+        let _ = signal_pid(pid, true);
+    }
+    match done {
+        Ok(Ok(())) => println!("real_node: 1 passed; 0 failed"),
+        Ok(Err(_)) => panic!("the real node took longer than {LIMIT:?}"),
+        Err(e) => {
+            let log = std::fs::read(dir.join("native").join(SLUG).join("log")).unwrap_or_default();
+            println!("the end of its log:\n{}", {
+                let log = String::from_utf8_lossy(&log).into_owned();
+                let lines: Vec<_> = log.lines().collect();
+                lines[lines.len().saturating_sub(60)..].join("\n")
+            });
+            panic!("real_node failed: {e}");
+        }
+    }
+}
