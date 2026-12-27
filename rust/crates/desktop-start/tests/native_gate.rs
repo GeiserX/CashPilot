@@ -16,6 +16,7 @@ mod tests {
     use cashpilot_desktop_native::firewall::{HostFirewall, NoWindowsFirewall};
     use cashpilot_desktop_native::native::{Downloader, go_os_arch};
     use cashpilot_desktop_runtime::fault::set_hook;
+    use cashpilot_desktop_runtime::native_registry::LIST_WAIT;
     use cashpilot_desktop_runtime::takeover::{
         OsProcessTable, ProcProbe, ProcessTable, TakeoverOutcome, TakeoverState,
     };
@@ -838,6 +839,24 @@ docker:
   image: example/program:1
 "#;
     static ROUNDS: AtomicUsize = AtomicUsize::new(0);
+    /// While it is set, no thread of [`unwritable`] can write the list.
+    static UNWRITABLE: AtomicBool = AtomicBool::new(false);
+    static FAILED_WRITES: AtomicUsize = AtomicUsize::new(0);
+
+    /// The hook is one of a thread, and the early save of a stop is a task on any of them.
+    fn unwritable() -> tokio::runtime::Runtime {
+        let fails = || {
+            set_hook(Some(Box::new(|point| {
+                if point == "write state.json" && UNWRITABLE.load(Ordering::SeqCst) {
+                    FAILED_WRITES.fetch_add(1, Ordering::SeqCst);
+                    return Err(std::io::Error::other("somebody has it open"));
+                }
+                Ok(())
+            })));
+        };
+        let mut on = tokio::runtime::Builder::new_multi_thread();
+        on.enable_all().on_thread_start(fails).build().unwrap()
+    }
 
     /// A program with two versions. Each start notes its version and its process.
     struct TwoVersions {
@@ -1147,7 +1166,8 @@ docker:
 
     /// The old program takes its time to end during an update, longer than a close of the app waits.
     /// A stop by the user is in the list before that program has ended, and a close alone is not.
-    async fn a_stop_does_not_wait_for_the_old_program(is_stop: bool) {
+    /// With `fails` the list cannot be written at first, for longer than one save tries.
+    async fn a_stop_does_not_wait_for_the_old_program(is_stop: bool, fails: bool) {
         let all = TwoVersions {
             dir: tempfile::tempdir().unwrap(),
         };
@@ -1174,6 +1194,7 @@ docker:
         };
         let end = async {
             until("word to the old program", || told.exists()).await;
+            UNWRITABLE.store(fails, Ordering::SeqCst);
             if is_stop {
                 app.desktop.stop_service(OURS).await.unwrap();
             } else {
@@ -1184,6 +1205,15 @@ docker:
             until("word to the old program", || told.exists()).await;
             if !is_stop {
                 app.desktop.app.cancellation_token().cancelled().await;
+            }
+            if fails {
+                until("a save that fails", || {
+                    FAILED_WRITES.load(Ordering::SeqCst) > 0
+                })
+                .await;
+                tokio::time::sleep(LIST_WAIT + Duration::from_millis(500)).await;
+                assert_eq!(all.entry()["desired"], "running");
+                UNWRITABLE.store(false, Ordering::SeqCst);
             }
             // Long enough for a write, and much shorter than the old program is given.
             let late = Instant::now() + Duration::from_secs(3);
@@ -1300,11 +1330,12 @@ docker:
         ));
         on.block_on(an_update_ends_after_the_old_program(End::Close, true));
         on.block_on(an_update_ends_after_the_old_program(End::Close, false));
-        on.block_on(a_stop_does_not_wait_for_the_old_program(true));
-        on.block_on(a_stop_does_not_wait_for_the_old_program(false));
+        on.block_on(a_stop_does_not_wait_for_the_old_program(true, false));
+        on.block_on(a_stop_does_not_wait_for_the_old_program(false, false));
+        unwritable().block_on(a_stop_does_not_wait_for_the_old_program(true, true));
         on.block_on(a_stop_is_in_the_next_write(false));
         on.block_on(a_stop_is_in_the_next_write(true));
-        println!("native_gate: 19 passed; 0 failed");
+        println!("native_gate: 20 passed; 0 failed");
     }
 }
 

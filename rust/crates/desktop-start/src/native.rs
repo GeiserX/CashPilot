@@ -49,6 +49,8 @@ use tokio_util::sync::CancellationToken;
 
 const RUNNING: &str = "running";
 const STOPPED: &str = "stopped";
+/// The pause before a stop that could not be saved is saved again.
+const SAVE_AGAIN: Duration = Duration::from_millis(100);
 /// The word of a refresh for a service whose row has nothing behind it any more.
 const MISSING: &str = "missing";
 /// Whether a service or a copy behind a proxy was put into Docker here.
@@ -675,8 +677,9 @@ impl Native {
     }
 
     /// The end of the old program and an answer of the firewall can take longer than a close of the
-    /// app waits, so a stop by the user is in the list at once. What the deploy writes after that
-    /// has the same wish: see [`NativeDeploySpec::stopped_by_user`].
+    /// app waits, so a stop by the user is in the list at once. While that fails, it is tried again.
+    /// Once it is there nothing has to look again, because what the deploy writes after that has the
+    /// same wish: see [`NativeDeploySpec::stopped_by_user`].
     ///
     /// It is a task of its own, because the firewall of Windows blocks the thread of the deploy. The
     /// task has its first turn before this returns: until then that thread alone could run it. It
@@ -693,8 +696,14 @@ impl Native {
         task.spawn(async move {
             let _ = tell.send(());
             cancel.cancelled().await;
-            if by_user.load(Ordering::SeqCst) {
-                Self::save_the_wish(&provider, &held, held.slug()).await;
+            if !by_user.load(Ordering::SeqCst) {
+                return;
+            }
+            while Self::save_the_wish(&provider, &held, held.slug())
+                .await
+                .is_err()
+            {
+                tokio::time::sleep(SAVE_AGAIN).await;
             }
         });
         let _ = has_begun.await;
@@ -706,7 +715,8 @@ impl Native {
     /// that change never gets it. So the deploy saves the stop, before it ends what runs: a close
     /// does not wait long for that.
     async fn save_the_stop(&self, provider: &NativeProvider, held: &ServiceLock, slug: &str) {
-        if !Self::save_the_wish(provider, held, slug).await {
+        // With an error the stop saves it again, and says what is wrong if that still fails.
+        if let Ok(false) = Self::save_the_wish(provider, held, slug).await {
             return;
         }
         if let Err(e) = provider.stop(held, slug, self.stop_secs(slug)).await {
@@ -718,14 +728,16 @@ impl Native {
     }
 
     /// `false` when the list does not have the service, and then nothing is written.
-    async fn save_the_wish(provider: &NativeProvider, held: &ServiceLock, slug: &str) -> bool {
-        let list = provider.read_registry();
-        if list.is_ok_and(|list| !list.entries.contains_key(slug)) {
-            return false;
+    async fn save_the_wish(
+        provider: &NativeProvider,
+        held: &ServiceLock,
+        slug: &str,
+    ) -> Result<bool, NativeError> {
+        if !provider.read_registry()?.entries.contains_key(slug) {
+            return Ok(false);
         }
-        // The stop saves it again, and says what is wrong if that still fails.
-        let _ = provider.want_stopped(held).await;
-        true
+        provider.want_stopped(held).await?;
+        Ok(true)
     }
 
     fn save_row(&self, info: &NativeInfo) -> Result<DeploymentRecord, String> {
