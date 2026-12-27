@@ -397,6 +397,61 @@ fn m4_windows_elevated_args_wraps_with_runas_when_not_elevated() {
     assert!(windows::elevated_args(&huge, false).is_err());
 }
 
+/// A user folder with an accent, and with a letter that no code page of Western Europe has.
+#[cfg(windows)]
+const ACCENTS: &str = "C:\\Users\\Bego\u{f1}a \u{141}ukasz\\CashPilot\\cashpilot.exe";
+
+/// Without its first line PowerShell writes in the code page of the computer, and the path of a
+/// rule comes back as another one.
+#[cfg(windows)]
+#[test]
+fn windows_a_path_with_accents_comes_back_as_it_is() {
+    let path = windows::ps_literal(ACCENTS);
+    let read = windows::run_script(&format!(
+        "@{{ Program = {path} }} | ConvertTo-Json -Compress"
+    ));
+    let read: serde_json::Value = serde_json::from_str(&read.unwrap()).unwrap();
+    assert_eq!(read["Program"], ACCENTS);
+}
+
+/// The same for what a script says when it fails.
+#[cfg(windows)]
+#[test]
+fn windows_an_error_with_accents_comes_back_as_it_is() {
+    let path = windows::ps_literal(ACCENTS);
+    let failed = windows::run_script(&format!("[Console]::Error.WriteLine({path}); exit 3"));
+    let failed = failed.unwrap_err().to_string();
+    assert!(failed.contains(ACCENTS), "{failed}");
+}
+
+/// The same in the direct run of an administrator, which GitHub's computers are.
+#[cfg(windows)]
+#[test]
+fn windows_an_admin_script_with_accents_comes_back_as_it_is() {
+    let me =
+        "[Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()";
+    let admin = windows::run_script(&format!(
+        "({me}).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)"
+    ));
+    if admin.unwrap().trim() != "True" {
+        eprintln!("not an administrator, and a test must not ask for it");
+        return;
+    }
+    let path = windows::ps_literal(ACCENTS);
+    let read = windows::run_script_as_admin(&format!("[Console]::Out.Write({path})"));
+    assert_eq!(read.unwrap(), ACCENTS);
+}
+
+/// Every text that is read back begins with the line that asks for UTF-8.
+#[test]
+fn windows_scripts_ask_for_utf8_first() {
+    let first = |script: &str| script.starts_with(windows::UTF8_OUTPUT);
+    assert!(first(&windows::in_utf8("exit 0")));
+    assert!(first(&windows::elevated_launcher("AAAA")));
+    let rule = windows::named_firewall_rule_script(SERVER_COMMANDS_RULE_ID);
+    assert!(rule.contains(windows::UTF8_OUTPUT));
+}
+
 /// m4: Linux nft builder rejects invalid protocols and injected subnet tokens.
 #[test]
 fn m4_linux_nft_builder_rejects_injection_tokens() {

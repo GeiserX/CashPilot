@@ -71,6 +71,15 @@ pub fn ps_encode(script: &str) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
+/// The first line of a script whose text is read. Without it PowerShell writes in the code page of
+/// the computer, and a path with an accent comes back as another one.
+pub const UTF8_OUTPUT: &str = "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)";
+
+/// `script` with [`UTF8_OUTPUT`] before it.
+pub fn in_utf8(script: &str) -> String {
+    format!("{UTF8_OUTPUT}\n{script}")
+}
+
 /// Prefix of the owner tag kept in the Allow rule's Description.
 pub const OWNER_TAG_PREFIX: &str = "CashPilot server commands; folder ";
 
@@ -701,6 +710,7 @@ pub const READ_RULE_TIMEOUT: std::time::Duration = std::time::Duration::from_sec
 /// (or `Win32Exception.NativeErrorCode`, e.g. `1223` on UAC cancel). Matches Go `elevatedLauncher`.
 pub fn elevated_launcher(encoded_script: &str) -> String {
     [
+        UTF8_OUTPUT,
         "$ErrorActionPreference = 'Stop'",
         "$ProgressPreference = 'SilentlyContinue'",
         "$si = [System.Diagnostics.ProcessStartInfo]::new()",
@@ -857,7 +867,7 @@ async fn run_powershell_elevated(
         return Err(FirewallError::Cancelled);
     }
     let elevated = is_process_elevated();
-    let args = elevated_args(script, elevated)?;
+    let args = elevated_args(&in_utf8(script), elevated)?;
     run_powershell_args(&args, None, elevated_run_cancel(elevated, &cancel)).await
 }
 
@@ -884,7 +894,7 @@ where
 /// Run a script that only reads, and answer what it wrote.
 #[cfg(target_os = "windows")]
 pub fn run_script(script: &str) -> Result<String, FirewallError> {
-    let args = ["-EncodedCommand".to_owned(), ps_encode(script)];
+    let args = ["-EncodedCommand".to_owned(), ps_encode(&in_utf8(script))];
     let cancel = CancellationToken::new();
     wait_for(|| async move { run_powershell_args(&args, Some(READ_RULE_TIMEOUT), cancel).await })
 }
