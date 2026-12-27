@@ -66,7 +66,7 @@ platforms: [docker, linux]
 
 collector:
   type: manual
-  notes: "Service shut down permanently in July 2026 and CashPilot has no Presearch collector. Earnings were previously shown on the node dashboard (nodes.presearch.com)."
+  notes: "Service shut down permanently in July 2026 and CashPilotClub has no Presearch collector. Earnings were previously shown on the node dashboard (nodes.presearch.com)."
 
 payout:
   model: external

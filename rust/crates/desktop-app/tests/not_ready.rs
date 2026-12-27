@@ -298,7 +298,7 @@ fn each_command_waits_for_one_entry() {
 
 #[test]
 fn only_an_accepted_name_with_a_reason_lets_a_release_through() {
-    // Decided: these eight and no other. Each is in the table, so the screens go on to say it.
+    // Decided: these five and no other. Each is in the table, so the screens go on to say it.
     let accepted: Vec<&str> = ACCEPTED.iter().map(|(name, _)| *name).collect();
     let decided = [
         "secureVm",
@@ -306,9 +306,6 @@ fn only_an_accepted_name_with_a_reason_lets_a_release_through() {
         "route",
         "stateBackups",
         "stateRestore",
-        "usage",
-        "activity",
-        "stalls",
     ];
     assert_eq!(accepted, decided);
     assert!(

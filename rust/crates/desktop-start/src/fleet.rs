@@ -3,6 +3,7 @@
 
 mod register;
 
+use crate::history::hand_over;
 use crate::ip_checks::this_line;
 use cashpilot_desktop_app::i18n::say;
 use cashpilot_desktop_app::{
@@ -135,7 +136,7 @@ pub struct Fleet {
     copies: Arc<FleetCopies>,
     opened: OnceLock<Opened>,
     hub: OnceLock<Arc<HubState>>,
-    earnings: OnceLock<Weak<EarningsApp>>,
+    earnings: Arc<OnceLock<Weak<EarningsApp>>>,
 }
 
 impl Fleet {
@@ -152,7 +153,12 @@ impl Fleet {
             .links
             .with_unlinked_fn(Arc::new(move |slug| unlinked.unlinked(slug)))
             .with_state_update_fn(Arc::new(move |slug, id, login, linked| match linked {
-                Some(linked) => seen.end_check(slug, id, login, linked),
+                Some(linked) => {
+                    seen.end_check(slug, id, login, linked);
+                    if linked {
+                        seen.set_added(slug, login, Some(id));
+                    }
+                }
                 None => seen.note_device(slug, id),
             }));
         let (changed, failed) = (app.clone(), app.clone());
@@ -187,7 +193,7 @@ impl Fleet {
             copies: Arc::new(copies),
             opened: OnceLock::new(),
             hub: OnceLock::new(),
-            earnings: OnceLock::new(),
+            earnings: Arc::default(),
         }
     }
 
@@ -231,6 +237,7 @@ impl Fleet {
                 }
             }))
             .with_extras_fn(self.extras())
+            .with_history_fn(hand_over(dir.to_owned(), Arc::clone(&self.earnings)))
     }
 
     /// What a heartbeat says about this computer (Go `upstreamPayload`).
@@ -416,12 +423,7 @@ impl Fleet {
         let done = retry_device_links_once(self.db.as_ref(), &specs, &saved, links, now, cancel);
         match done.await {
             Ok(added) if added.is_empty() => {}
-            Ok(added) => {
-                for (slug, id) in added.iter().filter_map(|one| one.split_once(':')) {
-                    self.devices.set_added(slug, Some(id));
-                }
-                app.emit_changed();
-            }
+            Ok(_) => app.emit_changed(),
             Err(e) => eprintln!("device links: {e}"),
         }
     }
@@ -549,7 +551,7 @@ impl Fleet {
             .map(serde_json::to_value)
             .collect::<Result<_, _>>()
             .map_err(|e| e.to_string())?;
-        state.added_devices = self.devices.added();
+        state.added_devices = self.devices.added(|slug| app.get_credentials(slug).ok());
         state.stalls_server = on.link.stall_server(Utc::now().timestamp());
         Ok(())
     }

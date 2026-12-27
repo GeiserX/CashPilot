@@ -127,7 +127,6 @@ pub const NOT_READY: &[NotReady] = &[
         "only the alert for a service that stopped sending is missing", DATA),
         &["*"]),
     // Work that this build does not do.
-    entry("history", Work, Missing, &[], "the earnings from before a join are not copied to the server", "history of a joined computer, required before 4.0.0"),
     entry("stateRestore", Work, Missing, &[Runtime], "no backup of a service can be put back", "service data backup"),
     entry("usage", Work, Missing, &[Runtime], "no processor, memory or traffic is measured", LOOPS),
     entry("activity", Work, Missing, &[Runtime], "nothing records what a service talks to", LOOPS),
@@ -184,18 +183,6 @@ pub const ACCEPTED: &[(&str, &str)] = &[
     (
         "stateRestore",
         "The backups of an earlier version stay on the disk, untouched. An earlier version with a restore that did not finish is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade guard.",
-    ),
-    (
-        "usage",
-        "The screens say that usage is not available yet, and every service earns without it. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade notice.",
-    ),
-    (
-        "activity",
-        "The screens say that this is not available yet, and every service earns without it. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade notice.",
-    ),
-    (
-        "stalls",
-        "No alert comes for a service that runs and does nothing. The upgrade page says so. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade notice.",
     ),
 ];
 

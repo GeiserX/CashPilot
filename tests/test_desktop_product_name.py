@@ -21,6 +21,7 @@ OLD_NAME = re.compile(r"(?<![A-Za-z])Cash ?Pilot(?!Club)")
 ALLOWED = {
     r"(github\.com/(repos/)?GeiserX|geiserx\.github\.io|githubusercontent\.com/GeiserX)/CashPilot\b(?!-)": "address of the project",
     r"CashPilot-Desktop-(?=$|[a-z$])": "download file names",
+    r"(?<![\w-])CashPilot-Desktop-SHA256SUMS(?![\w-])": "file with the checksums of the downloads",
     r"\bGeiserX\.CashPilotDesktop\b|(?<=ProductCode: )CashPilotDesktop|(?<=NAME \")CashPilotDesktop": "package id and its key in the Apps list",
     r"CashPilot Desktop(?=\.exe|\.lnk)|(?<=mainBinaryName\": \")CashPilot Desktop|(?<=755 \")CashPilot Desktop|(?<=\.app/Contents/MacOS/)CashPilot Desktop(?=\"$)": "program file, and the shortcuts that setup replaces",
     r"(?<=INFO_PRODUCTNAME \")CashPilot Desktop": "folder of the program in setup",
@@ -135,10 +136,7 @@ SHOWN = {
 
 # The app shows the texts of the catalog. The new notes of these two come with the server release;
 # remove the lines when it is in the tree.
-CATALOG_LATER = {
-    "../services/compute/nosana.yml",
-    "../services/depin/presearch.yml",
-}
+CATALOG_LATER: set[str] = set()
 
 EXCEPTIONS = [(None, pattern) for pattern in ALLOWED] + list(ALLOWED_IN)
 used: set[tuple[str | None, str]] = set()

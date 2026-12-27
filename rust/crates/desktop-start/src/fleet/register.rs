@@ -33,6 +33,7 @@ impl Fleet {
         // This deploy replaced any other device.
         let _ = db::write(db, |c| drop_other_device_links(c, slug, id)).map_err(wrong);
 
+        let before = self.devices.added_to(slug, creds);
         let call = app.cancellation_token().child_token();
         let asked = self.links.register_device(slug, creds, call.clone());
         // Go takes a provider that does not answer in time for a refusal. It said nothing, so it is
@@ -54,8 +55,10 @@ impl Fleet {
             // confirmed addition or a day ends the retry.
             RegisterOutcome::Failed => None,
         };
-        let before = self.devices.added().remove(slug);
-        self.devices.set_added(slug, added);
+        // `links` noted an added one, with the login that it was asked with.
+        if added.is_none() {
+            self.devices.set_added(slug, creds, None);
+        }
         before.as_deref() != added
     }
 }

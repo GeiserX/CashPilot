@@ -168,7 +168,7 @@ pub struct StartupOptions {
     pub catalog_meta: Vec<CatalogEntryMeta>,
     /// The services that their provider ended (`dead` in the catalog). Which balance of one
     /// still counts depends on the account, so `get_app_state` leaves it to
-    /// `desktop-earnings::summary::with_ended_balances`.
+    /// `EarningsApp::get_app_state` of `desktop-earnings`.
     pub discontinued: BTreeSet<String>,
     /// Optional per-locale translation overrides; when empty, embedded Desktop
     /// translations from `9aeb83bc` are used automatically.

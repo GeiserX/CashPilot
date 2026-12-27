@@ -19,7 +19,7 @@ parts of the app still write to the database in a way that a deletion would dist
 
 It takes part in a fleet: it opens the port for the devices that report here, it sends commands to
 them, and a computer that is joined to a server reports to it once a minute. It takes no command
-from a server yet, and the server gets no earnings from before the join.
+from a server yet.
 
 ## Not ready
 
@@ -30,7 +30,6 @@ from a server yet, and the server gets no earnings from before the join.
 | `serverCommands` | always null | worker API |  |
 | `route` | no proxy is read, and no data limit of a proxy is enforced; `proxied` is not sent | usage and proxy loops | proxiedOnly |
 | `notifications` | only the alert for a service that stopped sending is missing | dashboard data | * |
-| `history` | the earnings from before a join are not copied to the server | history of a joined computer, required before 4.0.0 |  |
 | `stateRestore` | no backup of a service can be put back | service data backup |  |
 | `usage` | no processor, memory or traffic is measured | usage and proxy loops |  |
 | `activity` | nothing records what a service talks to | usage and proxy loops |  |
@@ -75,6 +74,3 @@ code together. `backgroundHelper` and `helperUpdate` can never be accepted.
 | `route` | An earlier version with a copy that uses a proxy is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade guard. |
 | `stateBackups` | No new backup of the data of a service is made. An earlier version with such a backup on record is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade guard. |
 | `stateRestore` | The backups of an earlier version stay on the disk, untouched. An earlier version with a restore that did not finish is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade guard. |
-| `usage` | The screens say that usage is not available yet, and every service earns without it. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade notice. |
-| `activity` | The screens say that this is not available yet, and every service earns without it. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade notice. |
-| `stalls` | No alert comes for a service that runs and does nothing. The upgrade page says so. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade notice. |

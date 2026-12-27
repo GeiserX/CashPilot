@@ -709,13 +709,41 @@ async fn the_link_does_not_keep_the_app_alive() {
 #[test]
 fn an_added_device_is_shown_until_a_registration_fails() {
     let devices = DeviceState::default();
-    devices.set_added("proxyrack", Some(" dev-1 "));
+    let login = BTreeMap::from([("API_KEY".to_owned(), "example".to_owned())]);
+    let added = || devices.added(|_| Some(login.clone()));
+    devices.set_added("proxyrack", &login, Some(" dev-1 "));
     assert_eq!(
-        devices.added(),
+        added(),
         BTreeMap::from([("proxyrack".to_owned(), "dev-1".to_owned())])
     );
-    devices.set_added("proxyrack", Some("dev-2"));
-    assert_eq!(devices.added()["proxyrack"], "dev-2");
-    devices.set_added("proxyrack", None);
-    assert!(devices.added().is_empty());
+    devices.set_added("proxyrack", &login, Some("dev-2"));
+    assert_eq!(added()["proxyrack"], "dev-2");
+    devices.set_added("proxyrack", &login, None);
+    assert!(added().is_empty());
+}
+
+/// The same device in another account needs the manual step there.
+#[test]
+fn an_added_device_is_shown_only_for_the_account_that_it_was_added_to() {
+    let devices = DeviceState::default();
+    let login = |account: &str, more: &str| {
+        let all = [("API_KEY", account), ("UUID", "dev"), ("TZ", more)];
+        BTreeMap::from(all.map(|(k, v)| (k.to_owned(), v.to_owned())))
+    };
+    let shown = |account: &str| {
+        let added = devices.added(|_| Some(login(account, "saved")));
+        added.contains_key("proxyrack")
+    };
+    // A container gets more fields than the saved login has.
+    devices.set_added("proxyrack", &login("one", "container"), Some("dev"));
+    assert!(shown("one"));
+    assert!(!shown("two"), "added to the other account");
+    assert!(devices.added(|_| None).is_empty(), "without a login");
+
+    // A registration in one account says nothing about the other.
+    devices.set_added("proxyrack", &login("two", ""), None);
+    assert!(shown("one") && !shown("two"));
+    devices.set_added("proxyrack", &login("two", ""), Some("dev"));
+    devices.set_added("proxyrack", &login("one", ""), None);
+    assert!(shown("two") && !shown("one"));
 }
