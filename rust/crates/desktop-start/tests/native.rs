@@ -1529,6 +1529,11 @@ async fn other_service_types_need_the_rule_of_the_firewall() {
     let rule = std::mem::take(&mut *windows.rules.lock().unwrap());
     assert_eq!(rule.len(), 1);
     home.command = "run --active-services=one,two";
+    // Nobody cuts the log while no app is open.
+    let log = home.path().join("native/program/log");
+    let log_len = || std::fs::metadata(&log).map_or(0, |m| m.len());
+    let file = std::fs::OpenOptions::new().append(true).open(&log);
+    file.unwrap().set_len(4 << 20).unwrap();
     let app = home.open();
     // A look leaves out a service whose lock another one has, as the first round of the app.
     let look_until = async |what: &str, is: &dyn Fn() -> bool| {
@@ -1541,6 +1546,7 @@ async fn other_service_types_need_the_rule_of_the_firewall() {
     let told = || app.events.errors();
     look_until("word of the rule", &|| !told().is_empty()).await;
     assert!(told()[0].contains("Firewall"), "{:?}", told());
+    look_until("shorter log", &|| log_len() < 4 << 20).await;
     assert!(home.list().contains("firewallBlock"));
     assert!(!home.list().contains("--active-services"));
     assert_eq!(

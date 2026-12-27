@@ -3030,11 +3030,15 @@ impl NativeProvider {
             }
             return Err(NativeError::NotNow(folder_not_checked()));
         }
+        let log_path = self.base_dir.join(&e.slug).join("log");
         if self.arguments_with_other_types(&e).is_some() {
+            // The change can wait long for the rule of the firewall, and nobody else cuts the log of
+            // this program meanwhile. An error is told by the start that comes after the wait.
+            let (path, cap) = (log_path, self.log_cap);
+            let _ = tokio::task::spawn_blocking(move || rotate_log_if_needed(&path, cap)).await;
             self.change_the_types(&held, &e).await?;
             return Ok(true);
         }
-        let log_path = self.base_dir.join(&e.slug).join("log");
         let adopted_pid = u32::try_from(e.pid).ok();
         // On Windows the job has only the leader and the children that it starts from now on.
         let job = NativeJob::of_process(e.pid as u32, &e.exe_path, e.create_time);
