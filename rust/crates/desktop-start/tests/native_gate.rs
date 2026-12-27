@@ -41,7 +41,7 @@ mod tests {
     const KEYS: &str = ".mysterium/keystore";
     /// The program notes each start here, in the home folder that it sees.
     const STARTS: &str = ".mysterium/starts";
-    /// The names of the variables that the last start got.
+    /// Which of the two variables that the tests ask about the last start got, by name.
     const VARIABLES: &str = ".mysterium/variables";
     /// The login that the list of the earlier version has.
     const LOGIN: &str = "MYSTNODES_EMAIL";
@@ -66,7 +66,7 @@ docker:
     pub fn the_program() {
         let home = PathBuf::from(std::env::var_os("HOME").unwrap());
         let keys = fs::read_dir(home.join(KEYS)).unwrap().count();
-        let names: Vec<_> = std::env::vars_os().map(|(name, _)| name).collect();
+        let names = ["HOME", LOGIN].map(|name| std::env::var_os(name).map(|_| name));
         fs::write(home.join(VARIABLES), format!("{names:?}")).unwrap();
         let mut starts = fs::OpenOptions::new();
         let starts = starts.create(true).append(true).open(home.join(STARTS));

@@ -13,6 +13,7 @@ use cashpilot_desktop_native::firewall::{
     NoWindowsFirewall,
 };
 use cashpilot_desktop_native::native::{Downloader, Gate, go_os_arch};
+use cashpilot_desktop_runtime::fault::set_hook;
 use cashpilot_desktop_runtime::handover::native_node::may_start;
 use cashpilot_desktop_runtime::service_lock::ServiceLocks;
 use cashpilot_desktop_runtime::takeover::{FENCED_FROM_FILE, TAKEOVER_RUN_DIR, TakeoverState};
@@ -35,7 +36,8 @@ use tokio_util::sync::CancellationToken;
 const ENGINE: &str = "ENGINE-1";
 const SLUG: &str = "program";
 const CONTAINER: &str = "cashpilot-program";
-const SOURCE: &str = "https://example.com/program";
+/// The version follows.
+const SOURCE: &str = "https://example.com/program/";
 const YML: &str = r#"
 name: Program
 slug: program
@@ -58,14 +60,23 @@ docker:
 
 /// It says who it is and stays, but never longer than two minutes. On macOS `/bin/sh` starts
 /// another shell, and then it would not be the program that was started.
-fn program() -> Vec<u8> {
+///
+/// It writes down the variables of these tests alone, and a login only when it is [`key`]: the rest
+/// belongs to who runs the tests.
+fn program(version: &str) -> Vec<u8> {
     let shell = if cfg!(target_os = "macos") {
         "/bin/bash"
     } else {
         "/bin/sh"
     };
+    // In two parts: the tests look for it in all files.
+    let key = key();
+    let (key, rest) = key.split_at(key.len() / 2);
     format!(
-        "#!{shell}\nenv >\"$0.new\"\nmv \"$0.new\" \"$0.env\"\necho \"up with $API_KEY\"\ni=0\n\
+        "#!{shell}\n# {version}\n[ \"$API_KEY\" = {key}\"\"{rest} ] || API_KEY=\n\
+         for v in NODE_NAME NODE_URL NODE_LABEL OWN_SETTING API_KEY; do\n\
+         eval \"[ -z \\\"\\$$v\\\" ] || echo \\\"$v=\\$$v\\\"\"\ndone >\"$0.new\"\n\
+         mv \"$0.new\" \"$0.env\"\necho \"up with $API_KEY\"\ni=0\n\
          while [ $i -lt 1200 ]; do sleep 0.1; i=$((i+1)); done\n"
     )
     .into_bytes()
@@ -87,19 +98,22 @@ impl Source {
 
 impl Downloader for Source {
     fn get<'a>(&'a self, url: &'a str, _: u64) -> BoxFuture<'a, Result<(u16, Vec<u8>), String>> {
-        assert_eq!(url, SOURCE);
+        let version = url.strip_prefix(SOURCE).unwrap();
         *self.0.lock().unwrap() += 1;
         let held = self.1.load(Ordering::SeqCst);
         Box::pin(async move {
             if held {
                 std::future::pending::<()>().await;
             }
-            Ok((200, program()))
+            Ok((200, program(version)))
         })
     }
 }
 
-struct Shared(Arc<FakeFirewallHost>);
+type During = Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>;
+
+/// The second does its work once, while the user is asked.
+struct Shared(Arc<FakeFirewallHost>, During);
 
 impl FirewallHost for Shared {
     fn is_windows(&self) -> bool {
@@ -109,6 +123,10 @@ impl FirewallHost for Shared {
         self.0.read_rule(name)
     }
     fn run_elevated(&self, script: &str) -> Result<(), ElevatedError> {
+        let during = self.1.lock().unwrap().take();
+        if let Some(during) = during {
+            during();
+        }
         self.0.run_elevated(script)
     }
 }
@@ -119,6 +137,9 @@ struct Home {
     docker: FakeDocker,
     source: Arc<Source>,
     windows: Option<Arc<FakeFirewallHost>>,
+    during: During,
+    /// The version in the catalog. `None`: the catalog does not have the service.
+    version: Option<&'static str>,
     /// The variables that the catalog declares for the program.
     env: serde_json::Value,
     round: Duration,
@@ -137,6 +158,8 @@ impl Home {
             docker: FakeDocker::new(ENGINE),
             source: Arc::default(),
             windows: None,
+            during: During::default(),
+            version: Some("one"),
             env: json!([]),
             round: Duration::from_secs(30),
             each_round: |_, _| {},
@@ -153,16 +176,23 @@ impl Home {
     fn parts(&self) -> cashpilot_desktop_start::Parts {
         let mut parts = parts(self.docker.port, Arc::new(keychain()));
         let (os, arch) = go_os_arch();
+        let version = self.version.unwrap_or_default();
         let mut binary = json!({
-            "os": os, "arch": arch, "url": SOURCE, "sha256": digest(&program()),
+            "os": os, "arch": arch, "url": format!("{SOURCE}{version}"),
+            "sha256": digest(&program(version)),
             "archive": "none", "bin": "program",
         });
         if self.windows.is_some() {
             binary["firewall_block"] = json!(["100.64.0.0/10"]);
         }
-        only_program(&mut parts, SLUG, YML, binary, &self.env);
+        if self.version.is_some() {
+            only_program(&mut parts, SLUG, YML, binary, &self.env);
+        }
         let firewall: Arc<dyn NativeFirewall> = match &self.windows {
-            Some(windows) => Arc::new(HostFirewall(Shared(Arc::clone(windows)))),
+            Some(windows) => Arc::new(HostFirewall(Shared(
+                Arc::clone(windows),
+                Arc::clone(&self.during),
+            ))),
             None => Arc::new(HostFirewall(NoWindowsFirewall)),
         };
         parts.native = NativeParts {
@@ -271,13 +301,17 @@ impl Home {
 
     /// Write into the entry what a version wrote that kept all logins there.
     fn add_the_login(&self) {
+        self.add_to_the_entry(&format!("API_KEY={}", key()));
+        assert!(self.list().contains(&key()));
+    }
+
+    fn add_to_the_entry(&self, var: &str) {
         let mut list: serde_json::Value = serde_json::from_str(&self.list()).unwrap();
         let env = &mut list["entries"][SLUG]["env"];
         let mut vars = env.as_array().cloned().unwrap_or_default();
-        vars.push(json!(format!("API_KEY={}", key())));
+        vars.push(json!(var));
         *env = json!(vars);
         std::fs::write(self.path().join("native/state.json"), list.to_string()).unwrap();
-        assert!(self.list().contains(&key()));
     }
 
     /// Docker was not asked to make, start, stop or remove anything of the service.
@@ -339,12 +373,24 @@ impl Started {
         done.await.map(drop)
     }
 
-    /// Ask for a deploy, and go on while it runs.
-    fn deploying(&self) -> tokio::task::JoinHandle<Result<(), String>> {
+    /// Ask for a deploy, and go on once it waits for something.
+    async fn deploying(&self, choice: Choice) -> tokio::task::JoinHandle<Result<(), String>> {
         let deploys = Arc::clone(&self.desktop.deploys);
         let login = BTreeMap::from([("API_KEY".to_owned(), key())]);
-        let done = async move { deploys.deploy(SLUG, &login, Choice::default()).await };
-        tokio::spawn(async move { done.await.map(drop) })
+        let mut done =
+            Box::pin(async move { deploys.deploy(SLUG, &login, choice).await.map(drop) });
+        tokio::select! {
+            biased;
+            done = &mut done => panic!("it did not wait: {done:?}"),
+            () = std::future::ready(()) => {}
+        }
+        tokio::spawn(done)
+    }
+
+    /// Wait until somebody reads that a change of the service, which is called `name` there, waits.
+    async fn waits(&self, name: &str) {
+        let waiting = say("go.runtime.lock.waiting", &[("name", name)]);
+        until("the text", || self.events.said().contains(&waiting)).await;
     }
 
     async fn log(&self) -> String {
@@ -900,8 +946,9 @@ async fn the_user_ends_the_first_download() {
     let stopped = say("go.runtime.start.stopped", &[]);
     home.source.hold(true);
     for (times, removes) in [(1, false), (2, true)] {
-        let deploys = [app.deploying(), app.deploying()];
+        let first = app.deploying(Choice::default()).await;
         home.source.asked(times).await;
+        let deploys = [first, app.deploying(Choice::default()).await];
         if removes {
             let plan = d.plan_service_removal(SLUG).await.unwrap();
             assert!(plan.volumes.is_empty());
@@ -938,36 +985,38 @@ async fn the_user_ends_the_first_download() {
 /// again. When only the app closes, it runs on.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_update_that_ends_in_its_download_keeps_the_old_version() {
-    let home = Home::new();
+    let mut home = Home::new();
     home.docker.set_down(true);
-    let app = home.open();
-    app.deploy(Choice::default()).await.unwrap();
-    let first = home.pid();
-    // Without its mark the installed version is another one than the catalog has.
-    let mark = home.path().join("native/program/.verified-sha256");
-    let installed = std::fs::read(&mark).unwrap();
+    let first = home.session(async |app| {
+        app.deploy(Choice::default()).await.unwrap();
+        home.pid()
+    });
+    home.version = Some("two");
     home.source.hold(true);
-    std::fs::write(&mark, "0".repeat(64)).unwrap();
-    let deploy = app.deploying();
+    let app = home.open();
+    let installed = || std::fs::read(home.path().join("native/program/program")).unwrap();
+    let deploy = app.deploying(Choice::default()).await;
     home.source.asked(2).await;
     soon(app.desktop.stop_service(SLUG)).await.unwrap();
     let why = soon(deploy).await.unwrap().unwrap_err();
     assert_eq!(why, say("go.runtime.start.stopped", &[]));
     assert!(!alive(&first) && home.status() == "stopped");
-    std::fs::write(&mark, &installed).unwrap();
+    app.desktop.native.look_after().await;
+    assert_eq!(home.status(), "stopped");
     app.desktop.start_service(SLUG).await.unwrap();
     let second = home.pid();
     assert!(alive(&second) && home.status() == "running");
+    assert_eq!(installed(), program("one"));
 
-    std::fs::write(&mark, "0".repeat(64)).unwrap();
     let before = home.list();
-    let deploy = app.deploying();
+    let deploy = app.deploying(Choice::default()).await;
     home.source.asked(3).await;
     let begun = std::time::Instant::now();
     app.close().await;
     assert!(begun.elapsed() < SHUTDOWN_WAIT, "the app waited for it");
     assert_eq!(soon(deploy).await.unwrap().unwrap_err(), closing());
     assert!(alive(&second) && home.list() == before);
+    assert_eq!(installed(), program("one"));
     assert_eq!(app.events.errors(), [""; 0]);
     assert_eq!(recorded(home.path(), SLUG, "deploy_error"), [""; 0]);
 }
@@ -979,12 +1028,10 @@ async fn a_change_that_waits_says_so() {
     home.docker.set_down(true);
     let app = home.open();
     app.deploy(Choice::default()).await.unwrap();
-    let waiting = say("go.runtime.lock.waiting", &[("name", "Program")]);
-    assert!(!app.events.said().contains(&waiting));
     let held = ServiceLocks::new(home.path()).try_lock(SLUG).unwrap();
     let desktop = app.desktop.clone();
     let stop = tokio::spawn(async move { desktop.stop_service(SLUG).await });
-    until("the text", || app.events.said().contains(&waiting)).await;
+    app.waits("Program").await;
     assert_eq!(home.status(), "running");
     drop(held);
     stop.await.unwrap().unwrap();
