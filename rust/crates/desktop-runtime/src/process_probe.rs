@@ -1789,38 +1789,95 @@ pub fn windows_gate(
 #[cfg(windows)]
 #[allow(unsafe_code)]
 fn windows_resume(pid: u32) -> Result<(), String> {
-    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, INVALID_HANDLE_VALUE};
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::Threading::ResumeThread;
+
+    let thread = windows_main_thread(pid)?;
+    // How often it was suspended before. More than once: it still does not run.
+    match unsafe { ResumeThread(thread.as_raw_handle()) } {
+        1 => Ok(()),
+        u32::MAX => Err(win32_failed("the new process does not run")),
+        before => Err(format!(
+            "the new process does not run: it was suspended {before} times"
+        )),
+    }
+}
+
+/// The first thread of a process that the caller has open. The list of threads gives only numbers,
+/// and the system can give the number of an ended thread to one of another program. So each one is
+/// opened first, and then the handle says whose it is. The oldest is the first one: a thread that
+/// another program put there is younger.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn windows_main_thread(pid: u32) -> Result<std::os::windows::io::OwnedHandle, String> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Foundation::{ERROR_NO_MORE_FILES, GetLastError, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
     };
-    use windows_sys::Win32::System::Threading::{OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
+    use windows_sys::Win32::System::Threading::{
+        GetProcessIdOfThread, OpenThread, THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME,
+    };
 
     let threads = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
     if threads == INVALID_HANDLE_VALUE {
-        let e = unsafe { GetLastError() };
-        return Err(format!("the threads cannot be listed: Win32 error {e}"));
+        return Err(win32_failed("the threads cannot be listed"));
     }
+    let threads = unsafe { OwnedHandle::from_raw_handle(threads) };
     let mut entry: THREADENTRY32 = unsafe { std::mem::zeroed() };
     entry.dwSize = std::mem::size_of::<THREADENTRY32>() as u32;
-    let mut resumed = false;
-    let mut more = unsafe { Thread32First(threads, &mut entry) };
+    let mut oldest: Option<(u64, OwnedHandle)> = None;
+    let mut more = unsafe { Thread32First(threads.as_raw_handle(), &mut entry) };
     while more != 0 {
         if entry.th32OwnerProcessID == pid {
-            let thread = unsafe { OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID) };
-            if !thread.is_null() {
-                // How often it was suspended before. A thread that another program put there runs.
-                let before = unsafe { ResumeThread(thread) };
-                resumed |= (1..u32::MAX).contains(&before);
-                unsafe { CloseHandle(thread) };
+            let rights = THREAD_SUSPEND_RESUME | THREAD_QUERY_LIMITED_INFORMATION;
+            let thread = unsafe { OpenThread(rights, 0, entry.th32ThreadID) };
+            if thread.is_null() {
+                return Err(win32_failed("a thread of the new process cannot be opened"));
+            }
+            let thread = unsafe { OwnedHandle::from_raw_handle(thread) };
+            match unsafe { GetProcessIdOfThread(thread.as_raw_handle()) } {
+                0 => return Err(win32_failed("the process of a thread cannot be read")),
+                its if its == pid => {
+                    let made = windows_thread_made(&thread)?;
+                    if oldest.as_ref().is_none_or(|(first, _)| made < *first) {
+                        oldest = Some((made, thread));
+                    }
+                }
+                _ => {}
             }
         }
-        more = unsafe { Thread32Next(threads, &mut entry) };
+        more = unsafe { Thread32Next(threads.as_raw_handle(), &mut entry) };
     }
-    unsafe { CloseHandle(threads) };
-    match resumed {
-        true => Ok(()),
-        false => Err("the new process does not run".to_owned()),
+    if unsafe { GetLastError() } != ERROR_NO_MORE_FILES {
+        return Err(win32_failed("the threads cannot be listed"));
     }
+    match oldest {
+        Some((_, thread)) => Ok(thread),
+        None => Err("the new process does not run: it has no thread".to_owned()),
+    }
+}
+
+/// When a thread was made, in the unit of the system.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn windows_thread_made(thread: &std::os::windows::io::OwnedHandle) -> Result<u64, String> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::GetThreadTimes;
+    let mut times: [FILETIME; 4] = unsafe { std::mem::zeroed() };
+    let [made, ended, kernel, user] = &mut times;
+    if unsafe { GetThreadTimes(thread.as_raw_handle(), made, ended, kernel, user) } == 0 {
+        return Err(win32_failed("the start of a thread cannot be read"));
+    }
+    Ok(u64::from(made.dwHighDateTime) << 32 | u64::from(made.dwLowDateTime))
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn win32_failed(what: &str) -> String {
+    let e = unsafe { windows_sys::Win32::Foundation::GetLastError() };
+    format!("{what}: Win32 error {e}")
 }
 
 /// The program and the start time of the process behind `process`, or the Win32 error.
@@ -3138,6 +3195,52 @@ mod r4_probe_unit_tests {
         assert_eq!(last_look(|| true, || Ok(true)), Ok(Some(true)));
         let unread = || Err("cannot be read".to_owned());
         assert_eq!(last_look(|| true, unread), Err("cannot be read".to_owned()));
+    }
+
+    /// Only a process that runs from now on counts as started.
+    #[cfg(windows)]
+    #[test]
+    #[allow(unsafe_code)]
+    fn a_process_that_is_suspended_twice_does_not_run_yet() {
+        use std::os::windows::io::AsRawHandle;
+        use std::os::windows::process::CommandExt;
+        use windows_sys::Win32::System::Threading::{CREATE_SUSPENDED, SuspendThread};
+        let mut child = std::process::Command::new("ping")
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .creation_flags(CREATE_SUSPENDED)
+            .spawn()
+            .unwrap();
+        let thread = super::windows_main_thread(child.id());
+        let before = thread
+            .as_ref()
+            .map(|thread| unsafe { SuspendThread(thread.as_raw_handle()) });
+        let answers = [(); 3].map(|()| super::windows_resume(child.id()).is_ok());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(before, Ok(1));
+        assert_eq!(answers, [false, true, false]);
+    }
+
+    /// This test runs in a younger thread than the first one, and there is a still younger one.
+    #[cfg(windows)]
+    #[test]
+    #[allow(unsafe_code)]
+    fn the_first_thread_is_the_oldest_one() {
+        use std::os::windows::io::{AsRawHandle, OwnedHandle};
+        let id = |thread: &OwnedHandle| unsafe {
+            windows_sys::Win32::System::Threading::GetThreadId(thread.as_raw_handle())
+        };
+        let own = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
+        let (end, ends) = std::sync::mpsc::channel::<()>();
+        let younger = std::thread::spawn(move || ends.recv());
+        let first = super::windows_main_thread(std::process::id());
+        let younger_id =
+            unsafe { windows_sys::Win32::System::Threading::GetThreadId(younger.as_raw_handle()) };
+        drop(end);
+        let _ = younger.join();
+        let first = id(&first.unwrap());
+        assert!(![0, own, younger_id].contains(&first));
     }
 
     /// The number was given to another process: that one does not come into the job, and so it
