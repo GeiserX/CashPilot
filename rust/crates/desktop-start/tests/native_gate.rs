@@ -133,6 +133,7 @@ docker:
         let done = on_this_computer(&home, dir);
         set_hook(None);
         assert_eq!(done.state, TakeoverState::Done, "{}", done.detail);
+        println!("takeover done");
     }
 
     fn on_this_computer(home: &Path, dir: &Path) -> TakeoverOutcome {
@@ -209,6 +210,7 @@ docker:
         child: Child,
         to: ChildStdin,
         lines: Receiver<String>,
+        taken: tokio::sync::watch::Receiver<bool>,
     }
 
     impl Process {
@@ -387,13 +389,23 @@ docker:
                 .unwrap();
             let out = BufReader::new(child.stdout.take().unwrap());
             let (tell, lines) = std::sync::mpsc::channel();
+            let (done, taken) = tokio::sync::watch::channel(false);
             std::thread::spawn(move || {
                 for line in out.lines().map_while(Result::ok) {
-                    let _ = tell.send(line);
+                    if line == "takeover done" {
+                        done.send_replace(true);
+                    } else {
+                        let _ = tell.send(line);
+                    }
                 }
             });
             let to = child.stdin.take().unwrap();
-            Process { child, to, lines }
+            Process {
+                child,
+                to,
+                lines,
+                taken,
+            }
         }
 
         /// Exactly one runs, it is the one of the last start, and it is noted in the list and in
@@ -408,8 +420,17 @@ docker:
             running[0]
         }
 
-        async fn starts_again(&self, times: usize) {
-            until("a new start", || self.starts().len() >= times).await;
+        async fn starts_again(&self, process: &Process, times: usize) {
+            // Only this process can tell us. A previous takeover can already say "done" on disk.
+            let mut taken = process.taken.clone();
+            tokio::time::timeout(LONG, taken.wait_for(|done| *done))
+                .await
+                .expect("takeover did not finish in time")
+                .expect("the process ended before takeover finished");
+            let started = until("a new start", || self.starts().len() >= times);
+            tokio::time::timeout(Duration::from_secs(60), started)
+                .await
+                .unwrap_or_else(|_| panic!("no start number {times} in 60 seconds after takeover"));
         }
     }
 
@@ -426,7 +447,7 @@ docker:
         assert_eq!(computer.running(), [0; 0], "the takeover starts nothing");
 
         let window = computer.open("the_window");
-        computer.starts_again(2).await;
+        computer.starts_again(&window, 2).await;
         window.rounds().await;
         let ours = computer.the_only_one();
         assert_ne!(ours, old);
@@ -441,10 +462,11 @@ docker:
         assert_eq!(computer.the_only_one(), ours);
 
         signal(ours, "-KILL");
-        computer.starts_again(3).await;
+        computer.starts_again(&helper, 3).await;
         helper.rounds().await;
         let again = computer.the_only_one();
         let restarted = || recorded(&computer.app, "mysterium", "restarted").len();
+        until("the first restart event", || restarted() >= 1).await;
         assert_eq!(restarted(), 1, "nobody looked after it");
 
         let window = computer.open("the_window");
@@ -452,14 +474,16 @@ docker:
         assert_eq!(computer.the_only_one(), again);
         // The helper lives, but only the window looks after it.
         signal(again, "-KILL");
-        computer.starts_again(4).await;
+        computer.starts_again(&window, 4).await;
         window.rounds().await;
         computer.the_only_one();
+        until("the second restart event", || restarted() >= 2).await;
         assert_eq!(restarted(), 2);
         window.close().await;
         helper.rounds().await;
         computer.the_only_one();
         assert_eq!(computer.starts().len(), 4);
+        assert_eq!(restarted(), 2);
     }
 
     /// The takeover fails after it ended the program. Until the next start finishes it, nothing
@@ -483,7 +507,7 @@ docker:
         assert_eq!(done.state, TakeoverState::Done, "{}", done.detail);
         assert_eq!(computer.running(), [0; 0]);
         let window = computer.open("the_window");
-        computer.starts_again(2).await;
+        computer.starts_again(&window, 2).await;
         window.rounds().await;
         window.close().await;
         let ours = computer.the_only_one();
@@ -526,7 +550,7 @@ docker:
         for (now, starts) in [("runs", 4), ("ended", 4), ("stopped", 3)] {
             let computer = Computer2x::new().await;
             let window = computer.open("the_window");
-            computer.starts_again(2).await;
+            computer.starts_again(&window, 2).await;
             window.rounds().await;
             window.close().await;
             signal(computer.the_only_one(), "-KILL");
@@ -548,7 +572,7 @@ docker:
 
             let window = computer.open("the_window");
             if now != "stopped" {
-                computer.starts_again(4).await;
+                computer.starts_again(&window, 4).await;
             }
             window.rounds().await;
             window.close().await;
@@ -578,7 +602,7 @@ docker:
         assert_eq!(computer.copies(&sealed), 0);
 
         let helper = computer.open("the_helper");
-        computer.starts_again(3).await;
+        computer.starts_again(&helper, 3).await;
         helper.rounds().await;
         assert_ne!(computer.the_only_one(), theirs);
         assert_eq!(computer.copies(&sealed), 1);
@@ -590,7 +614,7 @@ docker:
     async fn the_earlier_version_runs_beside_this_one() {
         let computer = Computer2x::new().await;
         let window = computer.open("the_window");
-        computer.starts_again(2).await;
+        computer.starts_again(&window, 2).await;
         window.rounds().await;
         let ours = computer.the_only_one();
         let theirs = computer.the_earlier_version_starts_it().await;
@@ -610,7 +634,7 @@ docker:
         window.close().await;
 
         let window = computer.open("the_window");
-        computer.starts_again(4).await;
+        computer.starts_again(&window, 4).await;
         window.rounds().await;
         computer.the_only_one();
         window.close().await;
@@ -698,7 +722,7 @@ docker:
         let old = computer.starts()[0];
         let window = computer.open_with("the_window", &[(UNREADABLE, "1")]);
         window.rounds().await;
-        computer.starts_again(2).await;
+        computer.starts_again(&window, 2).await;
         window.rounds().await;
         assert_ne!(computer.the_only_one(), old);
         assert_eq!(computer.starts().len(), 2);
@@ -709,7 +733,7 @@ docker:
     async fn the_setting_is_readable_again() {
         let computer = Computer2x::new().await;
         let window = computer.open("the_window");
-        computer.starts_again(2).await;
+        computer.starts_again(&window, 2).await;
         window.rounds().await;
         let current = computer.the_only_one();
         let settings = computer.app.join("config.json");
@@ -725,7 +749,7 @@ docker:
         fs::rename(&saved, &settings).unwrap();
         window.rounds().await;
         assert_eq!(computer.list()["desired"], "running");
-        computer.starts_again(3).await;
+        computer.starts_again(&window, 3).await;
         window.rounds().await;
         let again = computer.the_only_one();
         assert_ne!(again, current);
