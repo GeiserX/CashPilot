@@ -632,6 +632,13 @@ impl Managed {
     fn pid(&self) -> Option<u32> {
         self.inner.lock().unwrap().pid
     }
+    /// Whether nobody could tell yet that the gate let the program run ([`GATE_FIELD`]).
+    fn still_starts(&self) -> bool {
+        let g = self.inner.lock().unwrap();
+        g.recorded
+            .as_ref()
+            .is_some_and(|entry| entry.extra.contains_key(GATE_FIELD))
+    }
     /// Kill the child of a start that failed. `true` once it has ended.
     fn kill_child(&self, signal: &SignalFn) -> bool {
         self.inner.lock().unwrap().kill_child(signal)
@@ -1630,6 +1637,11 @@ impl NativeProvider {
                 return Err(e);
             }
         }
+        // Whoever looks after the services settles the start first, and then takes the program over.
+        if mp.still_starts() {
+            mp.log.close();
+            return Ok(mp);
+        }
         self.procs
             .lock()
             .unwrap()
@@ -1704,7 +1716,8 @@ impl NativeProvider {
         leaving: Option<i64>,
     ) -> Result<(), NativeError> {
         self.check_direct(held.slug(), leaving)?;
-        let _alone = self.alone(held.slug(), &mp.bin_path, &mp.args, &mp.env, None)?;
+        let alone = self.alone(held.slug(), &mp.bin_path, &mp.args, &mp.env, None)?;
+        let args = arguments(alone.as_ref(), &mp.args);
         let mut g = mp.inner.lock().unwrap();
         if g.stopping {
             return Err(NativeError::StopRequested);
@@ -1719,7 +1732,7 @@ impl NativeProvider {
         let err_file = out_file.try_clone().map_err(|e| io_text(&e))?;
 
         let mut cmd = tokio::process::Command::new(&mp.bin_path);
-        cmd.args(&mp.args)
+        cmd.args(args)
             .envs(mp.env.iter().filter_map(|kv| kv.split_once('=')))
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::from(out_file))
@@ -2181,7 +2194,8 @@ impl NativeProvider {
                 Err(NativeError::NotNow(why)) => return Ok(self.waits_for_a_yes(mp, &why)),
                 res => res?,
             }
-            return Ok(true);
+            // Who looks after the services settles it first.
+            return Ok(!mp.still_starts());
         }
         match self.start_once(held, mp, None) {
             // Not a crash that another try can mend: it stays stopped until the user starts it. What
@@ -3062,6 +3076,7 @@ impl NativeProvider {
         let pipes = GatePipes {
             to: child.stdin.take().expect("stdin was piped"),
             from: tokio::io::BufReader::new(child.stderr.take().expect("stderr was piped")),
+            args: arguments(alone.as_ref(), &mp.args),
         };
         // Store the child immediately so `recorded()` / `Unrecorded` owns kill-and-confirm
         // on EVERY failure, timeout, or future cancellation from Step 2 through Step 5.
@@ -3177,13 +3192,17 @@ impl NativeProvider {
     }
 
     /// What the gate has to start.
-    fn message_for_the_gate(&self, entry: &NativeRegistryEntry) -> Result<Vec<u8>, NativeError> {
+    fn message_for_the_gate(
+        &self,
+        entry: &NativeRegistryEntry,
+        args: &[String],
+    ) -> Result<Vec<u8>, NativeError> {
         serde_json::to_vec(&GateLaunchMsg {
             version: GATE_PROTOCOL_VERSION,
             app_dir: self.locks.app_dir().to_string_lossy().into_owned(),
             slug: entry.slug.clone(),
             bin_path: entry.bin_path.clone(),
-            args: entry.args.clone(),
+            args: args.to_vec(),
             env: entry.env.clone(),
             expected_sha256: entry.sha256.clone(),
         })
@@ -3228,7 +3247,7 @@ impl NativeProvider {
         reached("noted", Path::new(&mp.slug)).map_err(|e| io_text(&e))?;
 
         // Step 4: Send "go" (the launch payload) over the pipe and close stdin.
-        let message = self.message_for_the_gate(&entry)?;
+        let message = self.message_for_the_gate(&entry, &gate.args)?;
         gate.to
             .write_all(&message)
             .await
@@ -3297,7 +3316,7 @@ impl NativeProvider {
         let noted = serde_json::to_value(noted).map_err(|e| NativeError::Text(e.to_string()))?;
         entry.extra.insert(GATE_FIELD.into(), noted);
         let no_pipe = |e: io::Error| NativeError::Text(format!("gate pipe write failed: {e}"));
-        let mut message = self.message_for_the_gate(&entry)?;
+        let mut message = self.message_for_the_gate(&entry, &gate.args)?;
         message.push(b'\n');
         gate.to.write_all(&message).await.map_err(no_pipe)?;
         let mut line = String::new();
@@ -3349,14 +3368,20 @@ impl NativeProvider {
                 said.trim()
             )));
         }
-        // Then the program itself is looked at: it can have ended at once.
-        if self.look(&entry, LOOK_AGAIN, is_certain).await == EntryOwnership::NotOurs {
-            return Err(NativeError::Text(
-                "the program ended before its start could be confirmed".to_owned(),
-            ));
+        // Then the program itself is looked at: it can have ended at once. While nobody can tell,
+        // the start is not confirmed. The entry stays `starting`, and is looked at again.
+        match self.look(&entry, LOOK_AGAIN, is_certain).await {
+            EntryOwnership::Ours => {
+                confirm(&mut entry);
+                self.note_that_it_runs(held, mp, &entry).await?;
+            }
+            EntryOwnership::Unknown(_) => {}
+            EntryOwnership::NotOurs => {
+                return Err(NativeError::Text(
+                    "the program ended before its start could be confirmed".to_owned(),
+                ));
+            }
         }
-        confirm(&mut entry);
-        self.note_that_it_runs(held, mp, &entry).await?;
         let mut g = mp.inner.lock().unwrap();
         g.pid = Some(made.pid);
         g.child = None;
@@ -3392,6 +3417,13 @@ struct GateLaunchMsg {
 struct GatePipes {
     to: tokio::process::ChildStdin,
     from: tokio::io::BufReader<tokio::process::ChildStderr>,
+    /// What the program gets. For a node that is more than its entry has: see [`arguments`].
+    args: Vec<String>,
+}
+
+/// The arguments of this start, which can name the identity folder that it has.
+fn arguments(alone: Option<&native_node::Alone>, saved: &[String]) -> Vec<String> {
+    alone.map_or_else(|| saved.to_vec(), |alone| alone.arguments(saved))
 }
 
 /// The process that a gate made on Windows. It does not run yet.
@@ -6039,6 +6071,86 @@ mod tests {
         script(
             "d=\"${0%/*}\"; i=0; while [ ! -e \"$d/go\" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done; rm \"$d/go\"",
         )
+    }
+
+    /// The gate has said that the program runs, and then nobody can read the program. That is no
+    /// yes, and no end either: the program runs on, and its start is settled at a later look.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_program_that_nobody_can_read_is_not_confirmed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut p, _) = provider(dir.path(), &[]);
+        let hidden = Arc::new(AtomicBool::new(true));
+        let hides = hidden.clone();
+        Arc::get_mut(&mut p)
+            .unwrap()
+            .set_probe_fn(move |pid| match hides.load(Ordering::SeqCst) {
+                true => ProcessProbe::Unreadable {
+                    create_time_ms: None,
+                    reason: "no".into(),
+                },
+                false => look_at_pid(pid).into(),
+            });
+        let mut program = tokio::process::Command::new("/bin/sleep")
+            .arg("60")
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let pid = program.id().unwrap();
+        let (exe_path, create_time) = os_identity(pid as i32).unwrap();
+        let made = serde_json::to_string(&GateMade {
+            pid,
+            exe_path,
+            create_time,
+        });
+        // Stands for the gate on Windows, which makes the program beside itself.
+        let mut gate = tokio::process::Command::new("/bin/sh")
+            .args(["-c", "read -r a; echo \"$MADE\" >&2; read -r b"])
+            .env("MADE", format!("{GATE_MADE}{}", made.unwrap()))
+            .stdin(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let pipes = GatePipes {
+            to: gate.stdin.take().unwrap(),
+            from: tokio::io::BufReader::new(gate.stderr.take().unwrap()),
+            args: Vec::new(),
+        };
+        let gate_pid = gate.id().unwrap() as i32;
+        let mp = idle("demo");
+        mp.inner.lock().unwrap().child = Some(gate);
+        let mut entry = NativeRegistryEntry {
+            slug: "demo".into(),
+            desired: "stopped".into(),
+            started_at: rfc3339_now(),
+            ..Default::default()
+        };
+        for mark in [OWN_GROUP_FIELD, STARTING_FIELD, WANTED_FIELD] {
+            entry.extra.insert(mark.into(), true.into());
+        }
+        let held = hold(&p, "demo").await;
+        let started = p.start_beside_the_gate(&held, &mp, entry, gate_pid, pipes);
+        started.await.unwrap();
+        let now = || p.read_registry().unwrap().entries["demo"].clone();
+        let open = now();
+        assert!(is_starting_entry(&open) && mp.still_starts(), "{open:?}");
+        assert_eq!(
+            (open.pid, open.desired.as_str()),
+            (pid as i32, "stopped"),
+            "it was counted"
+        );
+        assert!(program.try_wait().unwrap().is_none(), "it was ended");
+        p.settle_start(&held, "demo").await.unwrap();
+        assert_eq!(now(), open, "nobody could tell");
+
+        hidden.store(false, Ordering::SeqCst);
+        p.settle_start(&held, "demo").await.unwrap();
+        let settled = now();
+        assert!(!is_starting_entry(&settled) && !settled.extra.contains_key(GATE_FIELD));
+        assert_eq!(
+            (settled.pid, settled.desired.as_str()),
+            (pid as i32, "running")
+        );
     }
 
     // The wait for a new child's own program lets the other tasks run, also on one thread.

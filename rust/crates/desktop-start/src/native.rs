@@ -144,9 +144,7 @@ impl Native {
                 let now = left_by_an_earlier_version(&dir)?;
                 let mut at_start = at_start.lock().unwrap();
                 let at_start = at_start.get_or_insert_with(|| {
-                    let was_there = |(_, start): &&(i32, String)| {
-                        chrono::DateTime::parse_from_rfc3339(start).is_ok_and(|at| at <= opened)
-                    };
+                    let was_there = |(_, start): &&(i32, String)| is_before(start, opened);
                     now.iter().filter(was_there).cloned().collect()
                 });
                 match now.is_subset(at_start) {
@@ -657,6 +655,13 @@ fn left_by_an_earlier_version(app_dir: &Path) -> Result<BTreeSet<(i32, String)>,
     Ok(others.map(|e| (e.pid, e.started_at)).collect())
 }
 
+/// The earlier version writes whole seconds. So a start in the same second can be a later one, and
+/// only an earlier second is surely before.
+fn is_before(start: &str, opened: chrono::DateTime<chrono::Utc>) -> bool {
+    chrono::DateTime::parse_from_rfc3339(start)
+        .is_ok_and(|start| start.timestamp() < opened.timestamp())
+}
+
 fn has_program(service: &ServiceRecord, (os, arch): &(String, String)) -> bool {
     !service.custom
         && NativeService::from_catalog(&service.raw)
@@ -717,6 +722,21 @@ mod tests {
         assert!(!programs.is_empty());
         for program in programs {
             assert!(is_hex_sha256(&program.sha256), "{}", program.url);
+        }
+    }
+
+    /// The list of the earlier version has whole seconds.
+    #[test]
+    fn a_start_in_the_second_of_the_opening_was_not_there_before() {
+        let opened = "2026-01-02T12:00:00.100Z".parse().unwrap();
+        for (start, before) in [
+            ("2026-01-02T11:59:59Z", true),
+            ("2026-01-02T12:59:59+01:00", true),
+            ("2026-01-02T12:00:00Z", false),
+            ("2026-01-02T12:00:01Z", false),
+            ("", false),
+        ] {
+            assert_eq!(is_before(start, opened), before, "{start}");
         }
     }
 

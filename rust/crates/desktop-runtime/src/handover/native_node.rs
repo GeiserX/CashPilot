@@ -19,7 +19,7 @@ use crate::crypto::{
 };
 use crate::fault::reached;
 use crate::paths::TargetOs;
-use crate::process_probe::{self, extract_process_data_dir};
+use crate::process_probe;
 use crate::takeover::{
     OsProcessTable, ProcIdentity, ProcProbe, ProcessTable, StopSignal, TakeoverContext,
     TakeoverState, path_basename, read_takeover_record, same_path,
@@ -173,28 +173,38 @@ fn home_of(env: &BTreeMap<String, String>, os: TargetOs) -> Option<PathBuf> {
     home.is_absolute().then_some(home)
 }
 
+/// Whether the arguments of a node choose the folder of its data or of its settings.
+fn names_a_folder(args: &[String]) -> bool {
+    args.iter().any(|arg| {
+        let flag = arg.trim_start_matches('-');
+        flag.len() < arg.len()
+            && ["data-dir", "config-dir"].contains(&flag.split('=').next().unwrap_or_default())
+    })
+}
+
 /// The node takes its data folder from its arguments, then from its settings, then from the home
 /// folder. The earlier version leaves it to the home folder.
 fn keeps_the_usual_folder(entry: &NativeRegistryEntry, home: &Path) -> Result<(), String> {
     let other = || Err("it uses another data folder than usual".to_owned());
-    let names_a_folder = |arg: &String| {
-        let flag = arg.trim_start_matches('-');
-        flag.len() < arg.len()
-            && ["data-dir", "config-dir"].contains(&flag.split('=').next().unwrap_or_default())
-    };
     let sets_the_home = |var: &String| {
         let name = var.split('=').next().unwrap_or_default();
         ["HOME", "USERPROFILE"]
             .iter()
             .any(|home| name.eq_ignore_ascii_case(home))
     };
-    if entry.args.iter().any(names_a_folder) || entry.env.iter().any(sets_the_home) {
+    if names_a_folder(&entry.args) || entry.env.iter().any(sets_the_home) {
         return other();
     }
     let settings = home.join(NODE_FOLDER).join(NODE_SETTINGS);
     match read_regular_file_nonblocking(&settings) {
-        Ok(text) if text.contains("data-dir") => other(),
-        Ok(_) => Ok(()),
+        Ok(text) => match folder_in_the_settings(&text) {
+            Ok(None) => Ok(()),
+            Ok(Some(_)) => other(),
+            Err(()) => Err(format!(
+                "cannot read its settings in {}",
+                settings.display()
+            )),
+        },
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
         Err(e) => Err(format!("cannot read {}: {e}", settings.display())),
     }
@@ -617,9 +627,24 @@ pub fn may_start(app_dir: &Path) -> Result<(), String> {
 /// The identity folder of a node is taken, by every CashPilot and whatever its data folder is. It
 /// is free again when nobody has this file open any more.
 #[derive(Debug)]
-pub struct Alone(fs::File);
+pub struct Alone {
+    lock: fs::File,
+    /// By its real place, whatever way led there.
+    folder: PathBuf,
+}
 
 impl Alone {
+    /// `args` for a start with this identity. The node reads its settings again when it starts, and
+    /// they can name another folder by then. Its arguments win over them, so they name the folder
+    /// that is taken. Only the start gets this. The list keeps `args`, as an earlier version knows
+    /// them. The node takes this option only before its command, so it goes first.
+    pub fn arguments(&self, args: &[String]) -> Vec<String> {
+        let folder = format!("--data-dir={}", self.folder.display());
+        std::iter::once(folder)
+            .chain(args.iter().cloned())
+            .collect()
+    }
+
     /// The process that `cmd` starts gets the lock too, and so does the program that it becomes.
     /// So the identity is taken for as long as the node lives, also when this app ends between
     /// two steps of the start. Every other process that this app starts does not get it.
@@ -628,9 +653,9 @@ impl Alone {
     /// it does not run before the app has said yes.
     pub fn hand_on(&self, cmd: &mut std::process::Command) {
         #[cfg(unix)]
-        crate::process_probe::inherit_file(cmd, &self.0);
+        crate::process_probe::inherit_file(cmd, &self.lock);
         #[cfg(not(unix))]
-        let _ = (cmd, &self.0);
+        let _ = (cmd, &self.lock);
     }
 }
 
@@ -653,10 +678,7 @@ pub fn alone(
         return Ok(None);
     }
     let os = TargetOs::current();
-    let folder = folder_of_a_start(args, env)?;
-    let lock = lock_folder(&folder)?;
-    // By its real place, whatever way led there.
-    let folder = fs::canonicalize(&folder).unwrap_or(folder);
+    let (folder, lock) = lock_folder(&folder_of_a_start(args, env)?)?;
     let used = |who: &str| Err(texts::identity_in_use(who, &folder));
     let processes = OsProcessTable::new();
     if let Some(pid) = other_node(&processes, os, program, &folder, own)? {
@@ -677,21 +699,23 @@ pub fn alone(
     }
 }
 
-/// `Err` tells the user why nobody can say it.
+/// `Err` tells the user why nobody can say it. The arguments that this app saves name no folder,
+/// and with others nobody knows which settings the node reads.
 fn folder_of_a_start(args: &[String], env: &[String]) -> Result<PathBuf, String> {
+    let unknown =
+        || Err("the identity folder of this node is not known, so it was not started".to_owned());
+    if names_a_folder(args) {
+        return unknown();
+    }
     let mut home = own_home();
     home.extend(
         env.iter()
             .filter_map(|var| var.split_once('='))
             .map(|(name, value)| (name.to_owned(), value.to_owned())),
     );
-    let argv: Vec<String> = std::iter::once(String::new())
-        .chain(args.to_vec())
-        .collect();
-    let folder = extract_process_data_dir(&argv);
-    folder_of(folder.as_deref(), &home, TargetOs::current()).map_err(|settings| match settings {
-        Some(file) => texts::identity_is_unclear(&file),
-        None => "the identity folder of this node is not known, so it was not started".to_owned(),
+    folder_of(None, &home, TargetOs::current()).or_else(|settings| match settings {
+        Some(file) => Err(texts::identity_is_unclear(&file)),
+        None => unknown(),
     })
 }
 
@@ -726,25 +750,44 @@ fn left_over(processes: &dyn ProcessTable, pid: u32) -> Option<String> {
     (name != path_basename(&own)).then(|| format!("{name} ({pid})"))
 }
 
-/// `None`: another start has it now.
-fn lock_folder(folder: &Path) -> Result<Option<Alone>, String> {
-    let file = folder.join(LOCK_FILE);
-    let failed = |e: std::io::Error| {
-        let path = file.display();
+/// The real place of the folder, and its lock. `None`: another start has it now.
+fn lock_folder(folder: &Path) -> Result<(PathBuf, Option<Alone>), String> {
+    let failed = |path: &Path, e: std::io::Error| {
+        let path = path.display();
         format!("the lock of the identity folder cannot be taken: {path}: {e}")
     };
     let mut make = fs::DirBuilder::new();
     make.recursive(true);
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
-    make.create(folder).map_err(failed)?;
+    let real = make.create(folder).and_then(|()| fs::canonicalize(folder));
+    let folder = as_programs_take_it(real.map_err(|e| failed(folder, e))?);
+    let file = folder.join(LOCK_FILE);
     let mut open = fs::OpenOptions::new();
     let lock = open.create(true).truncate(false).write(true).open(&file);
-    let lock = lock.map_err(failed)?;
+    let lock = lock.map_err(|e| failed(&file, e))?;
     match lock.try_lock() {
-        Ok(()) => Ok(Some(Alone(lock))),
-        Err(fs::TryLockError::WouldBlock) => Ok(None),
-        Err(fs::TryLockError::Error(e)) => Err(failed(e)),
+        Ok(()) => {
+            let alone = Alone {
+                lock,
+                folder: folder.clone(),
+            };
+            Ok((folder, Some(alone)))
+        }
+        Err(fs::TryLockError::WouldBlock) => Ok((folder, None)),
+        Err(fs::TryLockError::Error(e)) => Err(failed(&file, e)),
+    }
+}
+
+/// Windows writes a real path as `\\?\C:\...` or `\\?\UNC\server\...`, and many programs do not take
+/// that form.
+fn as_programs_take_it(real: PathBuf) -> PathBuf {
+    let Some(text) = real.to_str().and_then(|text| text.strip_prefix(r"\\?\")) else {
+        return real;
+    };
+    match text.strip_prefix(r"UNC\") {
+        Some(share) => PathBuf::from(format!(r"\\{share}")),
+        None => PathBuf::from(text),
     }
 }
 
@@ -772,51 +815,17 @@ fn folder_of(
     }
 }
 
-/// The `data-dir` in the settings of a node. Only its plain form is an answer: one line before
-/// every section, with a full path. `Err`: they name it in another way.
+/// The `data-dir` in the settings of a node, as the node reads it: by this very name, and outside
+/// every section. `Err`: the settings are damaged, or it is no full path.
 fn folder_in_the_settings(text: &str) -> Result<Option<PathBuf>, ()> {
-    let names_it = |line: &str| line.to_ascii_lowercase().contains("data-dir");
-    let lines = || {
-        text.lines()
-            .map(str::trim)
-            .filter(|line| !line.starts_with('#'))
-    };
-    let mut naming = lines().filter(|line| names_it(line));
-    let Some(line) = naming.next() else {
-        return Ok(None);
-    };
-    let in_a_section = lines()
-        .take_while(|other| *other != line)
-        .any(|line| line.starts_with('['));
-    let runs_over_lines = ["\"\"\"", "'''"].iter().any(|mark| text.contains(mark));
-    if naming.next().is_some() || in_a_section || runs_over_lines {
-        return Err(());
-    }
-    let (key, value) = line.split_once('=').ok_or(())?;
-    if !["data-dir", "\"data-dir\"", "'data-dir'"].contains(&key.trim()) {
-        return Err(());
-    }
-    let path = PathBuf::from(plain_text(value.trim()).ok_or(())?);
-    path.is_absolute().then_some(Some(path)).ok_or(())
-}
-
-/// The text between the quotes of a TOML value, with nothing but a comment after it. `None` also
-/// for one with a rare escape.
-fn plain_text(value: &str) -> Option<String> {
-    let quote = value.chars().next().filter(|c| ['"', '\''].contains(c))?;
-    let mut text = String::new();
-    let mut chars = value[1..].chars();
-    loop {
-        match chars.next()? {
-            c if c == quote => break,
-            '\\' if quote == '"' => {
-                text.push(chars.next().filter(|c| ['"', '\\'].contains(c))?);
-            }
-            c => text.push(c),
+    let settings: toml::Table = text.parse().map_err(|_| ())?;
+    match settings.get("data-dir") {
+        None => Ok(None),
+        Some(toml::Value::String(folder)) if Path::new(folder).is_absolute() => {
+            Ok(Some(PathBuf::from(folder)))
         }
+        Some(_) => Err(()),
     }
-    let rest = chars.as_str().trim();
-    (rest.is_empty() || rest.starts_with('#')).then_some(text)
 }
 
 fn is_one_folder(a: &Path, b: &Path, os: TargetOs) -> bool {
@@ -906,6 +915,7 @@ fn may_be_a_node(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::process_probe::extract_process_data_dir;
 
     /// Windows writes the name in capital letters, and a program may write it in another way.
     #[test]
@@ -1118,26 +1128,66 @@ mod tests {
             let program = Path::new("/a/native/mysterium/myst");
             alone(MYSTERIUM, program, args, &env, None)
         };
-        let named = [format!("--data-dir={}", shared.display())];
-
         let first = start(&one, &[]).unwrap();
         assert!(first.is_some());
-        for (what, second) in [
-            ("settings", start(&two, &[])),
-            ("argument", start(&plain, &named)),
-            ("before the settings", start(&unclear, &named)),
-        ] {
-            let why = second.expect_err(what);
-            assert!(why.contains("same identity"), "{what}: {why}");
-        }
+        let why = start(&two, &[]).unwrap_err();
+        assert!(why.contains("same identity"), "{why}");
         assert!(start(&plain, &[]).unwrap().is_some());
         let why = start(&unclear, &[]).unwrap_err();
         let file = unclear.join(NODE_FOLDER).join(NODE_SETTINGS);
         assert!(why.contains(&file.display().to_string()), "{why}");
+        // Nobody knows which settings such a node reads.
+        for flag in ["--config-dir", "-config-dir", "--data-dir"] {
+            for args in [
+                vec![format!("{flag}={}", shared.display())],
+                vec![flag.to_owned(), shared.display().to_string()],
+            ] {
+                let why = start(&plain, &args).expect_err(flag);
+                assert!(why.contains("not known"), "{why}");
+            }
+        }
+    }
+
+    /// The settings can change after the folder was locked, and the node reads them when it starts.
+    /// So its arguments name the locked folder, and they win.
+    #[test]
+    fn the_node_is_told_the_locked_folder() {
+        let place = tempfile::tempdir().unwrap();
+        let home = place.path().join("home");
+        fs::create_dir_all(home.join(NODE_FOLDER)).unwrap();
+        let folder = place.path().join("a node");
+        names_the_folder(&home, &home.join("..").join("a node"));
+        let env = [format!(
+            "{}={}",
+            home_variable(TargetOs::current()),
+            home.display()
+        )];
+        let saved = ["--log-level=info", "service"].map(str::to_owned);
+        let program = Path::new("/a/native/mysterium/myst");
+        let alone = alone(MYSTERIUM, program, &saved, &env, None);
+        let args = alone.unwrap().unwrap().arguments(&saved);
+        assert_eq!(args[1..], saved);
+        let argv = [&["myst".to_owned()], args.as_slice()].concat();
+        let told = extract_process_data_dir(&argv).unwrap();
+        assert!(!told.starts_with(r"\\?\") && !told.contains(".."), "{told}");
+        let same = |path: &Path| fs::canonicalize(path).unwrap();
+        assert_eq!(same(Path::new(&told)), same(&folder));
+        assert!(folder.join(LOCK_FILE).exists());
     }
 
     #[test]
-    fn only_a_plain_folder_in_the_settings_is_an_answer() {
+    fn a_real_path_is_given_as_programs_take_it() {
+        for (real, given) in [
+            (r"\\?\C:\Users\Me\.mysterium", r"C:\Users\Me\.mysterium"),
+            (r"\\?\UNC\box\share\node", r"\\box\share\node"),
+            ("/home/me/.mysterium", "/home/me/.mysterium"),
+        ] {
+            assert_eq!(as_programs_take_it(real.into()), Path::new(given));
+        }
+    }
+
+    #[test]
+    fn the_folder_in_the_settings_is_read_as_the_node_reads_it() {
         let folder = std::env::temp_dir().join("a node");
         let path = folder.display().to_string();
         let escaped = path.replace('\\', r"\\");
@@ -1145,26 +1195,39 @@ mod tests {
             format!("data-dir = '{path}'"),
             format!("data-dir = \"{escaped}\"  # here"),
             format!("# data-dir = 'x'\nother = 1\r\n  \"data-dir\"='{path}'\r\n[ui]\nport = 1"),
+            format!(
+                "\"data\\u002Ddir\" = \"{}\"",
+                escaped.replace(' ', "\\u0020")
+            ),
+            format!("log-dir = '/x/data-dir/logs'\ndata-dir = '''{path}'''"),
         ] {
             let found = folder_in_the_settings(&text);
             assert_eq!(found, Ok(Some(folder.clone())), "{text}");
         }
-        for text in ["", "other = 1\n[ui]\nport = 2", "# data-dir = 'x'"] {
-            assert_eq!(folder_in_the_settings(text), Ok(None), "{text}");
+        for text in [
+            String::new(),
+            "other = 1\n[ui]\nport = 2".to_owned(),
+            "# data-dir = 'x'".to_owned(),
+            "log-dir = '/x/data-dir/logs'".to_owned(),
+            format!("note = \"\"\"\ndata-dir = '{path}'\n\"\"\""),
+            // The node takes none of these for its folder.
+            format!("Data-Dir = '{path}'"),
+            format!("node.data-dir = '{path}'"),
+            format!("[node]\ndata-dir = '{path}'"),
+        ] {
+            assert_eq!(folder_in_the_settings(&text), Ok(None), "{text}");
         }
         for text in [
             "data-dir = ''".to_owned(),
             "data-dir = 'relative'".to_owned(),
             "data-dir = '~/node'".to_owned(),
+            "data-dir = 1".to_owned(),
             format!("data-dir = {path}"),
             format!("data-dir = '{path}' x"),
             format!("data-dir = '{path}"),
-            format!("Data-Dir = '{path}'"),
-            format!("node.data-dir = '{path}'"),
-            format!("[node]\ndata-dir = '{path}'"),
             format!("data-dir = '{path}'\ndata-dir = '{path}'"),
-            format!("note = \"\"\"\ndata-dir = '{path}'\n\"\"\""),
-            format!("data-dir = \"{escaped}\\u0041\""),
+            format!("data-dir = '{path}'\nother ="),
+            "other =".to_owned(),
         ] {
             assert_eq!(folder_in_the_settings(&text), Err(()), "{text}");
         }

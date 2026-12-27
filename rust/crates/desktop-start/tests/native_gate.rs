@@ -291,10 +291,12 @@ docker:
             starts(&self.home)
         }
 
-        /// The ones that run now.
+        /// The ones that run now. One that has ended still has its number until its parent has
+        /// asked for it, and then a signal says nothing.
         fn running(&self) -> Vec<u32> {
+            let table = OsProcessTable::new();
             let mut all = self.starts();
-            all.retain(|pid| signal(*pid, "-0"));
+            all.retain(|pid| signal(*pid, "-0") && table.look(*pid) != ProcProbe::Gone);
             all
         }
 

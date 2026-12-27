@@ -191,6 +191,7 @@ mod unix_gate_tests {
         test_gate_program_that_cannot_be_read_stays_recoverable().await;
         test_gate_program_that_cannot_be_read_is_stopped_by_its_app().await;
         test_gate_one_identity_has_one_node().await;
+        test_gate_node_is_told_the_folder_that_is_locked().await;
         test_gate_that_is_alone_with_its_orders_keeps_the_identity().await;
         test_gate_identity_is_taken_while_the_node_lives().await;
         test_gate_what_a_node_left_behind().await;
@@ -912,6 +913,43 @@ mod unix_gate_tests {
         assert_eq!(starts_in(home.path()).len(), 2);
     }
 
+    /// The settings of the node can change between the lock and its start. So each start names the
+    /// locked folder to the node, and the list, which an earlier version reads too, does not.
+    async fn test_gate_node_is_told_the_folder_that_is_locked() {
+        let home = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let folder = home.path().join("a node");
+        fs::create_dir(home.path().join(".mysterium")).unwrap();
+        let settings = home.path().join(".mysterium/config-mainnet.toml");
+        fs::write(settings, format!("data-dir = '{}'\n", folder.display())).unwrap();
+        let (mut spec, body) = node_spec(home.path(), "printf '%s\\n' \"$@\" >> \"$HOME/told\"");
+        spec.service.binaries[0].args = "--first".into();
+        spec.service.command = "service --second".into();
+        let p = make_provider(dir.path(), &[(NODE_URL, body)]);
+        let held = p.lock_for_change("mysterium", "", 0).await.unwrap();
+        let told = |times: usize| {
+            let text = fs::read_to_string(home.path().join("told")).unwrap_or_default();
+            let lines: Vec<String> = text.lines().map(str::to_owned).collect();
+            (lines.len() >= times * 4).then_some(lines)
+        };
+        let limit = Duration::from_secs(10);
+        let deployed = p.deploy(&held, &spec, None).await.map(|_| ());
+        let first = wait_until(limit, || told(1).is_some()).await;
+        let again = p.restart(&held, "mysterium", 0).await;
+        let second = wait_until(limit, || told(2).is_some()).await;
+        let saved = p.read_registry().unwrap().entries["mysterium"].args.clone();
+        let _ = p.stop(&held, "mysterium", 0).await;
+        deployed.unwrap();
+        again.unwrap();
+        assert!(first && second);
+        let real = fs::canonicalize(&folder).unwrap();
+        let named = format!("--data-dir={}", real.display());
+        let wanted = [named.as_str(), "--first", "service", "--second"];
+        assert_eq!(told(2).unwrap(), wanted.repeat(2));
+        assert_eq!(saved, &wanted[1..]);
+        assert!(real.join(".cashpilot.lock").exists());
+    }
+
     /// The node has the lock of its identity itself, and a restart by its own app is no second
     /// node. After a stop the identity is free at once, also when a program that the node started
     /// does not listen to the first signal.
@@ -1510,9 +1548,9 @@ mod windows_gate_tests {
     use cashpilot_desktop_native::firewall::{HostFirewall, NoWindowsFirewall};
     use cashpilot_desktop_native::native::{
         Downloader, Gate, NATIVE_GATE_FLAG, NativeBinary, NativeDeploySpec, NativeProvider,
-        NativeService, go_os_arch, os_identity,
+        NativeService, ProcessProbe, go_os_arch, os_identity,
     };
-    use cashpilot_desktop_runtime::process_probe::{is_pid_alive, signal_pid};
+    use cashpilot_desktop_runtime::process_probe::{is_pid_alive, look_at_pid, signal_pid};
     use sha2::{Digest, Sha256};
     use std::collections::BTreeMap;
     use std::fs;
@@ -1616,6 +1654,7 @@ mod windows_gate_tests {
     pub async fn run_all() {
         test_windows_gate_exits_unlocks_exe_and_node_survives_hard_kill().await;
         test_windows_node_never_runs_without_a_yes().await;
+        test_windows_start_that_nobody_can_confirm_is_looked_at_again().await;
         test_windows_starting_entry_takes_over_nothing_by_its_path().await;
         test_windows_unwritten_entry_never_lets_the_node_run().await;
         test_windows_unwritable_registry_never_starts_node().await;
@@ -1770,6 +1809,52 @@ mod windows_gate_tests {
         assert!(gate.success() && ran && runs_on, "{gate} {ran} {runs_on}");
     }
 
+    /// The gate has said yes, and then nobody can read the program. It runs on, and the start is not
+    /// confirmed. Once it can be read, the start is settled and the program is looked after.
+    async fn test_windows_start_that_nobody_can_confirm_is_looked_at_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let self_exe = std::env::current_exe().unwrap();
+        let body = fs::read(&self_exe).unwrap();
+        let url = "https://example.invalid/earner.exe";
+        let mut p = make_provider(dir.path(), self_exe, &[(url, body.clone())]);
+        let hidden = Arc::new(AtomicBool::new(true));
+        let hides = Arc::clone(&hidden);
+        Arc::get_mut(&mut p)
+            .unwrap()
+            .set_probe_fn(move |pid| match hides.load(Ordering::SeqCst) {
+                true => ProcessProbe::Unreadable {
+                    create_time_ms: None,
+                    reason: "no".into(),
+                },
+                false => look_at_pid(pid).into(),
+            });
+        let entry = || p.read_registry().unwrap().entries["demo"].clone();
+        let held = p.lock_for_change("demo", "Demo", 0).await.unwrap();
+        let spec = make_spec("demo", url, &body);
+        let info = p.deploy(&held, &spec, None).await.unwrap();
+        let node: i32 = info.container_id.parse().unwrap();
+        drop(held);
+        let (open, supervised) = (entry(), p.is_supervised("demo"));
+        let early = p.take_over_slug("demo").await;
+        hidden.store(false, Ordering::SeqCst);
+        let taken = p.take_over_slug("demo").await;
+        let (settled, lives) = (entry(), is_pid_alive(node));
+        let held = p.lock_for_change("demo", "Demo", 0).await.unwrap();
+        let stopped = p.stop(&held, "demo", 0).await;
+        let _ = signal_pid(node as u32, true);
+
+        assert_eq!((open.pid, open.desired.as_str()), (node, "stopped"));
+        for mark in ["starting", "gate"] {
+            assert!(open.extra.contains_key(mark), "{open:?}");
+            assert!(!settled.extra.contains_key(mark), "{settled:?}");
+        }
+        assert!(!supervised, "it was taken for one that runs");
+        assert_eq!((early, taken), (Ok(false), Ok(true)));
+        assert!(lives, "it was ended");
+        assert_eq!((settled.pid, settled.desired.as_str()), (node, "running"));
+        stopped.unwrap();
+    }
+
     /// What the list calls starting has never run on Windows. A program with the same path is not
     /// taken for it, whether the noted number is free or somebody else's: it gets no signal, and
     /// no entry names it.
@@ -1919,7 +2004,7 @@ fn main() {
             return;
         }
         rt.block_on(unix_gate_tests::run_all());
-        let count = 24 + usize::from(cfg!(target_os = "linux"));
+        let count = 25 + usize::from(cfg!(target_os = "linux"));
         println!("native_gate: {count} passed; 0 failed");
     }
     #[cfg(windows)]
@@ -1934,6 +2019,6 @@ fn main() {
             return;
         }
         rt.block_on(windows_gate_tests::run_all());
-        println!("native_gate (windows): 5 passed; 0 failed");
+        println!("native_gate (windows): 6 passed; 0 failed");
     }
 }
