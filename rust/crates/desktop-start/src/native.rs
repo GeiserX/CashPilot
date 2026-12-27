@@ -44,6 +44,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
+use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 const RUNNING: &str = "running";
@@ -640,22 +641,11 @@ impl Native {
         record_runtime_event(&self.app, slug, "pull_start", &source);
         let app = Arc::clone(&self.app);
         let progress = |text: String| record_runtime_event(&app, slug, "runtime_progress", &text);
-        let deployed = provider.deploy(&alone.lock, &spec, Some(&progress));
-        // The end of the old program can take longer than a close waits, so a stop is in the list
-        // at once. A new program that cannot start brings the wish of before back, so this deploy
-        // saves the stop again below.
-        let saved = async {
-            wanted.asked.cancel.cancelled().await;
-            if wanted.asked.is_ended_by_the_user() {
-                Self::save_the_wish(provider, &alone.lock, slug).await;
-            }
-            std::future::pending().await
-        };
-        let done = tokio::select! {
-            biased;
-            done = deployed => done,
-            done = saved => done,
-        };
+        let saves = Self::save_a_stop_at_once(provider, &alone.lock, &wanted.asked);
+        let mut saves = saves.await;
+        let done = provider.deploy(&alone.lock, &spec, Some(&progress)).await;
+        // From here on nothing else writes, and nothing else has the lock.
+        saves.shutdown().await;
         let is_stopped = wanted.asked.is_ended_by_the_user();
         if is_stopped {
             self.save_the_stop(provider, &alone.lock, slug).await;
@@ -681,6 +671,33 @@ impl Native {
         };
         record_runtime_event(&self.app, slug, "deployed", &info.container_id);
         Ok(row)
+    }
+
+    /// The end of the old program and an answer of the firewall can take longer than a close of the
+    /// app waits, so a stop by the user is in the list at once. A new program that cannot start
+    /// brings the wish of before back, so the deploy saves the stop again at its end.
+    ///
+    /// It is a task of its own, because the firewall of Windows blocks the thread of the deploy. The
+    /// task has its first turn before this returns: until then that thread alone could run it. It
+    /// ends when the answer is dropped.
+    async fn save_a_stop_at_once(
+        provider: &Arc<NativeProvider>,
+        held: &Arc<ServiceLock>,
+        asked: &Asked,
+    ) -> JoinSet<()> {
+        let (provider, held) = (Arc::clone(provider), Arc::clone(held));
+        let (cancel, by_user) = (asked.cancel.clone(), Arc::clone(&asked.by_user));
+        let (tell, has_begun) = tokio::sync::oneshot::channel();
+        let mut task = JoinSet::new();
+        task.spawn(async move {
+            let _ = tell.send(());
+            cancel.cancelled().await;
+            if by_user.load(Ordering::SeqCst) {
+                Self::save_the_wish(&provider, &held, held.slug()).await;
+            }
+        });
+        let _ = has_begun.await;
+        task
     }
 
     /// The user stopped or removed the held service while it was deployed, and that change waits

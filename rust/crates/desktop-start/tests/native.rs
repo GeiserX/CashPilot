@@ -112,14 +112,18 @@ impl Downloader for Source {
 
 type During = Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>;
 
-/// The second does its work once, while the user is asked.
-struct Shared(Arc<FakeFirewallHost>, During);
+/// The second does its work once, while the user is asked, and the third while a rule is read.
+struct Shared(Arc<FakeFirewallHost>, During, During);
 
 impl FirewallHost for Shared {
     fn is_windows(&self) -> bool {
         self.0.is_windows()
     }
     fn read_rule(&self, name: &str) -> Result<FirewallState, String> {
+        let during = self.2.lock().unwrap().take();
+        if let Some(during) = during {
+            during();
+        }
         self.0.read_rule(name)
     }
     fn run_elevated(&self, script: &str) -> Result<(), ElevatedError> {
@@ -138,6 +142,7 @@ struct Home {
     source: Arc<Source>,
     windows: Option<Arc<FakeFirewallHost>>,
     during: During,
+    during_a_read: During,
     /// The version in the catalog. `None`: the catalog does not have the service.
     version: Option<&'static str>,
     /// The variables that the catalog declares for the program.
@@ -159,6 +164,7 @@ impl Home {
             source: Arc::default(),
             windows: None,
             during: During::default(),
+            during_a_read: During::default(),
             version: Some("one"),
             env: json!([]),
             round: Duration::from_secs(30),
@@ -192,6 +198,7 @@ impl Home {
             Some(windows) => Arc::new(HostFirewall(Shared(
                 Arc::clone(windows),
                 Arc::clone(&self.during),
+                Arc::clone(&self.during_a_read),
             ))),
             None => Arc::new(HostFirewall(NoWindowsFirewall)),
         };
@@ -1384,6 +1391,59 @@ async fn the_rule_of_the_firewall_needs_a_yes() {
     let asked = RemovalRequest::default();
     d.remove_service_report(SLUG, &asked).await.unwrap();
     assert!(windows.rules.lock().unwrap().is_empty());
+    app.close().await;
+}
+
+/// The firewall of Windows answers slowly, and the thread of the deploy waits for it. A stop by the
+/// user is in the list all the same before that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stop_is_saved_while_the_firewall_is_read() {
+    let mut home = Home::new();
+    home.windows = Some(Arc::new(FakeFirewallHost::default()));
+    home.docker.set_down(true);
+    let app = home.open();
+    let d = &app.desktop;
+    let agreed = Choice {
+        approval: Some(d.deploys.admin_step(SLUG).await.unwrap()),
+        ..Choice::default()
+    };
+    app.deploy(agreed).await.unwrap();
+    let old = home.pid();
+    let wish = || {
+        let list: serde_json::Value = serde_json::from_str(&home.list()).unwrap();
+        list["entries"][SLUG]["desired"].clone()
+    };
+    assert_eq!(wish(), "running");
+
+    let (tell, reads) = std::sync::mpsc::channel();
+    let (free, freed) = std::sync::mpsc::channel::<()>();
+    *home.during_a_read.lock().unwrap() = Some(Box::new(move || {
+        tell.send(()).unwrap();
+        let _ = freed.recv_timeout(Duration::from_secs(60));
+    }));
+    let deploys = Arc::clone(&d.deploys);
+    let login = BTreeMap::from([("API_KEY".to_owned(), key())]);
+    let again = async move { deploys.deploy(SLUG, &login, Choice::default()).await };
+    let again = tokio::spawn(again);
+    until("the read of the rule", || reads.try_recv().is_ok()).await;
+    let desktop = d.clone();
+    let stop = tokio::spawn(async move { desktop.stop_service(SLUG).await });
+    let late = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < late && wish() == "running" {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(wish(), "stopped", "while the rule was still read");
+    assert!(alive(&old));
+    free.send(()).unwrap();
+    let why = again.await.unwrap().unwrap_err();
+    assert_eq!(why, say("go.runtime.start.stopped", &[]));
+    stop.await.unwrap().unwrap();
+    assert_eq!(
+        (wish(), home.status()),
+        (json!("stopped"), "stopped".into())
+    );
+    assert!(!alive(&old));
+    assert_eq!(app.events.errors(), [""; 0]);
     app.close().await;
 }
 
