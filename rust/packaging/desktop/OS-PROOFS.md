@@ -38,3 +38,8 @@ All three OS-behaviour proofs were authored before takeover code per `C1B-SPEC.m
 - **CI job**: `windows-task-proof`, as in 3.
 - **Status**: Passed on GitHub Actions `windows-latest` on 2026-12-26, [run 51872999056](https://github.com/GeiserX/CashPilot/actions/runs/51872999056), in 6 min 47 s. The first step saw a new start after each of the five ends, and the second step saw no second helper.
 - **Proves**: A helper that ends with code 1 five times in one session is started again each time, and a helper that runs gets no second one.
+
+## 5. Windows Scheduled Task does not bring the old helper back after a takeover
+- **Script**: `rust/packaging/desktop/windows/proof_task_takeover.ps1`, with the task of an earlier Desktop version and the one from `helper_task.xml`
+- **Status**: Not run yet. It has no step in the workflow.
+- **Proves**: The task gets the new definition while the old helper runs, and the old helper is then ended with code 1, as the app does it. It does not start again for four minutes, although the old definition asks for three new starts after a failure. A second task that keeps the old definition shows whether that definition brings a helper back at all.
