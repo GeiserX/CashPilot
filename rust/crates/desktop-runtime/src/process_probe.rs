@@ -2690,14 +2690,12 @@ fn windows_probe_pid(pid: i32, unread: &mut Option<i32>) -> LiveProcessProbe {
             .map_err(|status| *unread = Some(status))
             .ok()
     } else {
-        // `STATUS_UNSUCCESSFUL`, for any error but a refusal.
+        // `STATUS_UNSUCCESSFUL`, for any error. "Access denied" is no lasting refusal here: the
+        // process is open with the right that both questions need. A test run on Windows got it
+        // for the program of our own processes that were just ending, while their start time
+        // could still be read.
         const FAILED: i32 = 0xC000_0001_u32 as i32;
-        let denied = [name_err, times_err].contains(&ERROR_ACCESS_DENIED);
-        *unread = Some(if denied {
-            WINDOWS_ACCESS_DENIED
-        } else {
-            FAILED
-        });
+        *unread = Some(FAILED);
         None
     };
     // An exited process can still be opened while its parent keeps a handle on it. Asked last,
