@@ -14,7 +14,8 @@ Unicode true
 ## It asks the new application first if it may (StopUnlessMayReplace).
 ## The new files are written beside the old ones, and take their place only when no copy
 ## runs any more. The old ones stay beside them until Windows lists the new version. So a setup
-## that cannot finish leaves the installed version as it was.
+## that cannot finish leaves the installed version as it was, and the next setup repairs what an
+## interrupted one left.
 ## The app keeps its data in %APPDATA%\CashPilot Desktop whichever copy runs, so a
 ## user of the portable exe keeps everything after installing.
 ##
@@ -129,6 +130,11 @@ BrandingText "${DISPLAY_NAME} ${INFO_PRODUCTVERSION}"
 
 !define UNINST_ROOT HKCU
 
+# The names of the files beside the installed ones. Nobody else gives a file such a name, so what
+# has it is from this setup.
+!define KEPT "cashpilot-setup-old"
+!define NEW "cashpilot-setup-new"
+
 # 1 when the user asks the uninstaller to remove the earners, or the data.
 Var RemoveEarners
 Var DeleteData
@@ -139,8 +145,22 @@ Var DeleteDataBox
 Var OneAtATime
 # 1 when this setup writes into the install folder.
 Var Staged
-# The entry that was there before. Empty when nothing was installed.
-Var OldEntry
+# The texts of the entry that this setup writes, all but the version, which comes last.
+!macro EachText DO
+    !insertmacro ${DO} "DisplayName"
+    !insertmacro ${DO} "Publisher"
+    !insertmacro ${DO} "DisplayIcon"
+    !insertmacro ${DO} "InstallLocation"
+    !insertmacro ${DO} "URLInfoAbout"
+    !insertmacro ${DO} "UninstallString"
+    !insertmacro ${DO} "QuietUninstallString"
+!macroend
+# What they were before. OldUninstallString is empty when nothing was installed.
+!macro KeepRoom TEXT
+    Var Old${TEXT}
+!macroend
+!insertmacro EachText KeepRoom
+Var OldDisplayVersion
 # The time at which stopping the copies has to be over.
 Var StopEnd
 # The helper task that starts the program in the install folder, before this run touched it:
@@ -322,18 +342,42 @@ Var HelperOff
     ${Next}
 !macroend
 
-# A setup that was interrupted left its files here. An old program that has no new one in its place
-# gets its name back.
-!macro TidyUp NAME
-    Delete "$INSTDIR\${NAME}.new"
-    ${If} ${FileExists} "$INSTDIR\${NAME}.old"
-        ${IfNot} ${FileExists} "$INSTDIR\${NAME}"
-            !insertmacro Rename "${NAME}.old" "${NAME}"
+# A setup that was interrupted left its files here. What it had not installed yet goes, and a file
+# that it took away comes back.
+!macro Repair NAME
+    Delete "$INSTDIR\${NAME}.${NEW}"
+    ${IfNot} ${FileExists} "$INSTDIR\${NAME}"
+    ${AndIf} ${FileExists} "$INSTDIR\${NAME}.${KEPT}"
+        !insertmacro Rename "${NAME}.${KEPT}" "${NAME}"
+    ${EndIf}
+!macroend
+
+# The kept files of an interrupted setup, when no copy runs any more. They go only when that setup
+# had finished: both files are there and Windows lists this version here. Otherwise they come
+# back, so that PutBack never has only half of an earlier version.
+!macro TidyUp
+    StrCpy $4 ""
+    ReadRegStr $0 ${UNINST_ROOT} "${UNINST_KEY}" "DisplayVersion"
+    ReadRegStr $1 ${UNINST_ROOT} "${UNINST_KEY}" "InstallLocation"
+    ${If} $0 == "${INFO_PRODUCTVERSION}"
+    ${AndIf} $1 == "$INSTDIR"
+    ${AndIf} ${FileExists} "$INSTDIR\${PRODUCT_EXECUTABLE}"
+    ${AndIf} ${FileExists} "$INSTDIR\uninstall.exe"
+        StrCpy $4 "finished"
+    ${EndIf}
+    !insertmacro TidyUpFile "${PRODUCT_EXECUTABLE}"
+    !insertmacro TidyUpFile "uninstall.exe"
+!macroend
+
+!macro TidyUpFile NAME
+    ${If} ${FileExists} "$INSTDIR\${NAME}.${KEPT}"
+        ${If} $4 == "finished"
+            Delete "$INSTDIR\${NAME}.${KEPT}"
         ${Else}
-            Delete "$INSTDIR\${NAME}.old"
+            !insertmacro Rename "${NAME}.${KEPT}" "${NAME}"
         ${EndIf}
-        # PutBack must never find a file from another run.
-        ${If} ${FileExists} "$INSTDIR\${NAME}.old"
+        ${If} ${FileExists} "$INSTDIR\${NAME}.${KEPT}"
+            !insertmacro HelperAsBefore
             !insertmacro GiveUp ${EXIT_FILE_BLOCKED} "$(FILEBLOCKED)"
         ${EndIf}
     ${EndIf}
@@ -343,34 +387,49 @@ Var HelperOff
 !macro PutInPlace NAME
     StrCpy $0 1
     ${If} ${FileExists} "$INSTDIR\${NAME}"
-        !insertmacro Rename "${NAME}" "${NAME}.old"
+        !insertmacro Rename "${NAME}" "${NAME}.${KEPT}"
     ${EndIf}
     ${If} $0 != 0
-        !insertmacro Rename "${NAME}.new" "${NAME}"
+        !insertmacro Rename "${NAME}.${NEW}" "${NAME}"
     ${EndIf}
     ${If} $0 == 0
         !insertmacro PutBackAndGiveUp
     ${EndIf}
 !macroend
 
-# The old file again, or no file when there was none. A file that stands beside its ".new" was not
+# The old file again, or no file when there was none. A file that stands beside its new one was not
 # replaced.
 !macro PutBack NAME
     ${If} ${FileExists} "$INSTDIR\${NAME}"
-    ${AndIf} ${FileExists} "$INSTDIR\${NAME}.new"
+    ${AndIf} ${FileExists} "$INSTDIR\${NAME}.${NEW}"
         # Nothing to do.
-    ${ElseIf} ${FileExists} "$INSTDIR\${NAME}.old"
-        !insertmacro Rename "${NAME}.old" "${NAME}"
+    ${ElseIf} ${FileExists} "$INSTDIR\${NAME}.${KEPT}"
+        !insertmacro Rename "${NAME}.${KEPT}" "${NAME}"
     ${Else}
         Delete "$INSTDIR\${NAME}"
     ${EndIf}
 !macroend
 
+!macro ReadText TEXT
+    ReadRegStr $Old${TEXT} ${UNINST_ROOT} "${UNINST_KEY}" "${TEXT}"
+!macroend
+!macro TextBack TEXT
+    ${If} $Old${TEXT} == ""
+        DeleteRegValue ${UNINST_ROOT} "${UNINST_KEY}" "${TEXT}"
+    ${Else}
+        WriteRegStr ${UNINST_ROOT} "${UNINST_KEY}" "${TEXT}" "$Old${TEXT}"
+    ${EndIf}
+!macroend
+
+# Everything as it was before this setup: the files, the entry and the helper.
 !macro PutBackAndGiveUp
     !insertmacro PutBack "${PRODUCT_EXECUTABLE}"
     !insertmacro PutBack "uninstall.exe"
-    ${If} $OldEntry == ""
+    ${If} $OldUninstallString == ""
         DeleteRegKey ${UNINST_ROOT} "${UNINST_KEY}"
+    ${Else}
+        !insertmacro EachText TextBack
+        !insertmacro TextBack "DisplayVersion"
     ${EndIf}
     !insertmacro HelperAsBefore
     !insertmacro GiveUp ${EXIT_FILE_BLOCKED} "$(FILEBLOCKED)"
@@ -448,8 +507,8 @@ FunctionEnd
 # leaves the folder alone: the files can belong to another setup.
 Function .onInstFailed
     ${If} $Staged == 1
-        Delete "$INSTDIR\${PRODUCT_EXECUTABLE}.new"
-        Delete "$INSTDIR\uninstall.exe.new"
+        Delete "$INSTDIR\${PRODUCT_EXECUTABLE}.${NEW}"
+        Delete "$INSTDIR\uninstall.exe.${NEW}"
         RMDir "$INSTDIR"
     ${EndIf}
 FunctionEnd
@@ -458,6 +517,9 @@ Section
     SetShellVarContext current
 
     !insertmacro OnlyOneAtATime "$(STILLRUNNING)"
+    # First of all, so that a program is there also when this setup then refuses.
+    !insertmacro Repair "${PRODUCT_EXECUTABLE}"
+    !insertmacro Repair "uninstall.exe"
     !insertmacro StopUnlessMayReplace
 
     # Before a copy is stopped, so a full disk stops nothing. NSIS ends the setup by itself when
@@ -465,25 +527,25 @@ Section
     SetErrorLevel ${EXIT_FILE_BLOCKED}
     StrCpy $Staged 1
     CreateDirectory "$INSTDIR"
-    !insertmacro TidyUp "${PRODUCT_EXECUTABLE}"
-    !insertmacro TidyUp "uninstall.exe"
     ClearErrors
     SetOverwrite try
-    File "/oname=$INSTDIR\${PRODUCT_EXECUTABLE}.new" "${ARG_BINARY}"
+    File "/oname=$INSTDIR\${PRODUCT_EXECUTABLE}.${NEW}" "${ARG_BINARY}"
     SetOverwrite on
-    WriteUninstaller "$INSTDIR\uninstall.exe.new"
+    WriteUninstaller "$INSTDIR\uninstall.exe.${NEW}"
     ${If} ${Errors}
         !insertmacro GiveUp ${EXIT_FILE_BLOCKED} "$(FILEBLOCKED)"
     ${EndIf}
 
     SetRegView 64
-    ReadRegStr $OldEntry ${UNINST_ROOT} "${UNINST_KEY}" "UninstallString"
+    !insertmacro EachText ReadText
+    !insertmacro ReadText "DisplayVersion"
 
     DetailPrint "$(CLOSING)"
     !insertmacro StartStopTime
     !insertmacro LookAtHelper
     !insertmacro StopInstalledCopies
     !insertmacro StopIfStillInUse "$(STILLRUNNING)"
+    !insertmacro TidyUp
     !insertmacro PutInPlace "${PRODUCT_EXECUTABLE}"
     !insertmacro PutInPlace "uninstall.exe"
 
@@ -515,8 +577,8 @@ Section
     ${EndIf}
 
     # From here on the new version is installed.
-    Delete "$INSTDIR\${PRODUCT_EXECUTABLE}.old"
-    Delete "$INSTDIR\uninstall.exe.old"
+    Delete "$INSTDIR\${PRODUCT_EXECUTABLE}.${KEPT}"
+    Delete "$INSTDIR\uninstall.exe.${KEPT}"
     ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
     IntFmt $0 "0x%08X" $0
     WriteRegDWORD ${UNINST_ROOT} "${UNINST_KEY}" "EstimatedSize" "$0"
@@ -611,8 +673,8 @@ Section "uninstall"
     SetShellVarContext current
 
     !insertmacro OnlyOneAtATime "$(STILLRUNNINGUNINSTALL)"
-    !insertmacro TidyUp "${PRODUCT_EXECUTABLE}"
-    !insertmacro TidyUp "uninstall.exe"
+    !insertmacro Repair "${PRODUCT_EXECUTABLE}"
+    !insertmacro Repair "uninstall.exe"
 
     DetailPrint "$(CLOSING)"
     !insertmacro StartStopTime
@@ -674,6 +736,9 @@ Section "uninstall"
     # Cleanup keeps a task that serves another data folder, but with its exe gone it could start
     # nothing.
     !insertmacro WithHelperTask 10000 "$$f.DeleteTask('Helper', 0)"
+    # What an interrupted setup kept.
+    Delete "$INSTDIR\${PRODUCT_EXECUTABLE}.${KEPT}"
+    Delete "$INSTDIR\uninstall.exe.${KEPT}"
 
     Delete "$SMPROGRAMS\${DISPLAY_NAME}.lnk"
     Delete "$DESKTOP\${DISPLAY_NAME}.lnk"

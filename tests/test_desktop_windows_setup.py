@@ -63,18 +63,110 @@ def test_nothing_changes_before_the_copies_are_stopped_and_checked():
             f"{name}: nobody looks if a copy still runs"
         )
         assert not [line for line in own[: stop + 1] if line.startswith(changes)], f"{name}: changes something first"
-        assert own.index(f'!insertmacro OnlyOneAtATime "$({sentence})"') < first(own, "!insertmacro TidyUp ")
-    # Before that only what an interrupted setup left goes, and never the last old program.
-    tidy = block("!macro TidyUp NAME", "!macroend")
-    assert [line for line in tidy if line.startswith("Delete ")] == [
-        'Delete "$INSTDIR\\${NAME}.new"',
-        'Delete "$INSTDIR\\${NAME}.old"',
-    ]
-    at = tidy.index('Delete "$INSTDIR\\${NAME}.old"')
-    assert tidy[at - 3 : at] == [
+        only = own.index(f'!insertmacro OnlyOneAtATime "$({sentence})"')
+        assert own[only + 1 : only + 3] == [
+            f"!insertmacro Repair {PROGRAM}",
+            f"!insertmacro Repair {UNINSTALLER}",
+        ], f"{name}: what an interrupted setup took away is not back when this one refuses"
+
+
+def test_an_interrupted_setup_is_repaired_and_only_by_its_own_names():
+    lines = script()
+    # Nobody gives a file such a name. A file "….old" or "….new" can be the one of the user.
+    assert '!define KEPT "cashpilot-setup-old"' in lines and '!define NEW "cashpilot-setup-new"' in lines
+    assert not [line for line in lines if re.search(r"(\.exe|\})\.(old|new|bak|tmp)\b", line)]
+    assert block("!macro Repair NAME", "!macroend") == [
+        'Delete "$INSTDIR\\${NAME}.${NEW}"',
         '${IfNot} ${FileExists} "$INSTDIR\\${NAME}"',
-        '!insertmacro Rename "${NAME}.old" "${NAME}"',
+        '${AndIf} ${FileExists} "$INSTDIR\\${NAME}.${KEPT}"',
+        '!insertmacro Rename "${NAME}.${KEPT}" "${NAME}"',
+        "${EndIf}",
+    ]
+    # A kept file goes only when the setup before had finished.
+    assert block("!macro TidyUp", "!macroend") == [
+        'StrCpy $4 ""',
+        'ReadRegStr $0 ${UNINST_ROOT} "${UNINST_KEY}" "DisplayVersion"',
+        'ReadRegStr $1 ${UNINST_ROOT} "${UNINST_KEY}" "InstallLocation"',
+        '${If} $0 == "${INFO_PRODUCTVERSION}"',
+        '${AndIf} $1 == "$INSTDIR"',
+        '${AndIf} ${FileExists} "$INSTDIR\\${PRODUCT_EXECUTABLE}"',
+        '${AndIf} ${FileExists} "$INSTDIR\\uninstall.exe"',
+        'StrCpy $4 "finished"',
+        "${EndIf}",
+        f"!insertmacro TidyUpFile {PROGRAM}",
+        f"!insertmacro TidyUpFile {UNINSTALLER}",
+    ]
+    assert block("!macro TidyUpFile NAME", "!macroend") == [
+        '${If} ${FileExists} "$INSTDIR\\${NAME}.${KEPT}"',
+        '${If} $4 == "finished"',
+        'Delete "$INSTDIR\\${NAME}.${KEPT}"',
         "${Else}",
+        '!insertmacro Rename "${NAME}.${KEPT}" "${NAME}"',
+        "${EndIf}",
+        '${If} ${FileExists} "$INSTDIR\\${NAME}.${KEPT}"',
+        "!insertmacro HelperAsBefore",
+        GIVE_UP,
+        "${EndIf}",
+        "${EndIf}",
+    ]
+
+
+def test_the_old_file_is_kept_and_comes_back():
+    assert block("!macro PutInPlace NAME", "!macroend") == [
+        "StrCpy $0 1",
+        '${If} ${FileExists} "$INSTDIR\\${NAME}"',
+        '!insertmacro Rename "${NAME}" "${NAME}.${KEPT}"',
+        "${EndIf}",
+        "${If} $0 != 0",
+        '!insertmacro Rename "${NAME}.${NEW}" "${NAME}"',
+        "${EndIf}",
+        "${If} $0 == 0",
+        "!insertmacro PutBackAndGiveUp",
+        "${EndIf}",
+    ]
+    assert block("!macro PutBack NAME", "!macroend") == [
+        '${If} ${FileExists} "$INSTDIR\\${NAME}"',
+        '${AndIf} ${FileExists} "$INSTDIR\\${NAME}.${NEW}"',
+        '${ElseIf} ${FileExists} "$INSTDIR\\${NAME}.${KEPT}"',
+        '!insertmacro Rename "${NAME}.${KEPT}" "${NAME}"',
+        "${Else}",
+        'Delete "$INSTDIR\\${NAME}"',
+        "${EndIf}",
+    ]
+
+
+def test_the_old_entry_comes_back_with_every_value():
+    own = block("Section", "SectionEnd")
+    texts = [line.split('"')[1] for line in block("!macro EachText DO", "!macroend")]
+    listed = own.index("!insertmacro PutBackAndGiveUp")
+    written = [line.split('"')[3] for line in own[:listed] if line.startswith("WriteRegStr ")]
+    assert written == [*texts, "DisplayVersion"], "the setup writes a text that does not come back"
+    # NoModify and NoRepair are 1 in every version.
+    numbers = [line.split('"', 2)[2].strip() for line in own[:listed] if line.startswith("WriteRegDWORD ")]
+    assert numbers == ['"NoModify" 1', '"NoRepair" 1']
+    after(
+        own,
+        "SetRegView 64",
+        "!insertmacro EachText ReadText",
+        '!insertmacro ReadText "DisplayVersion"',
+        f"!insertmacro PutInPlace {PROGRAM}",
+    )
+    assert block("!macro PutBackAndGiveUp", "!macroend") == [
+        f"!insertmacro PutBack {PROGRAM}",
+        f"!insertmacro PutBack {UNINSTALLER}",
+        '${If} $OldUninstallString == ""',
+        'DeleteRegKey ${UNINST_ROOT} "${UNINST_KEY}"',
+        "${Else}",
+        "!insertmacro EachText TextBack",
+        '!insertmacro TextBack "DisplayVersion"',
+        "${EndIf}",
+        "!insertmacro HelperAsBefore",
+        GIVE_UP,
+    ]
+    assert block("!macro TextBack TEXT", "!macroend")[-3:] == [
+        "${Else}",
+        'WriteRegStr ${UNINST_ROOT} "${UNINST_KEY}" "${TEXT}" "$Old${TEXT}"',
+        "${EndIf}",
     ]
 
 
@@ -137,9 +229,9 @@ def test_the_new_files_take_their_place_only_when_they_are_whole():
     assert own[written : written + 9] == [
         "ClearErrors",
         "SetOverwrite try",
-        'File "/oname=$INSTDIR\\${PRODUCT_EXECUTABLE}.new" "${ARG_BINARY}"',
+        'File "/oname=$INSTDIR\\${PRODUCT_EXECUTABLE}.${NEW}" "${ARG_BINARY}"',
         "SetOverwrite on",
-        'WriteUninstaller "$INSTDIR\\uninstall.exe.new"',
+        'WriteUninstaller "$INSTDIR\\uninstall.exe.${NEW}"',
         "${If} ${Errors}",
         GIVE_UP,
         "${EndIf}",
@@ -153,22 +245,14 @@ def test_the_new_files_take_their_place_only_when_they_are_whole():
         f"!insertmacro PutInPlace {PROGRAM}",
         f"!insertmacro PutInPlace {UNINSTALLER}",
         "!insertmacro PutBackAndGiveUp",
-        'Delete "$INSTDIR\\${PRODUCT_EXECUTABLE}.old"',
-        'Delete "$INSTDIR\\uninstall.exe.old"',
+        'Delete "$INSTDIR\\${PRODUCT_EXECUTABLE}.${KEPT}"',
+        'Delete "$INSTDIR\\uninstall.exe.${KEPT}"',
         "SetErrorLevel 0",
     )
     assert own[-1] == "SetErrorLevel 0"
     # Directly after the check, so that nobody starts the old program in between.
     check = own.index('!insertmacro StopIfStillInUse "$(STILLRUNNING)"')
-    assert own[check + 1] == f"!insertmacro PutInPlace {PROGRAM}"
-    assert block("!macro PutInPlace NAME", "!macroend")[-3:] == [
-        "${If} $0 == 0",
-        "!insertmacro PutBackAndGiveUp",
-        "${EndIf}",
-    ]
-    back = block("!macro PutBackAndGiveUp", "!macroend")
-    assert back[:2] == [f"!insertmacro PutBack {PROGRAM}", f"!insertmacro PutBack {UNINSTALLER}"]
-    assert back[-1] == GIVE_UP
+    assert own[check + 1 : check + 3] == ["!insertmacro TidyUp", f"!insertmacro PutInPlace {PROGRAM}"]
 
 
 def test_the_setup_reads_the_entry_before_it_says_that_it_is_installed():
@@ -230,8 +314,18 @@ def test_the_helper_is_as_it_was_before_when_the_setup_gives_up():
     run = first(back, 'StrCpy $R7 "$R7[void]$$t.Run(')
     assert back[run - 2 : run] == ["${If} $Helper == 11", "${OrIf} $Helper == 13"]
     assert not [line for line in script() if "/run" in line]
+    off = next(line for line in block("!macro SwitchHelperOff", "!macroend") if "WithHelperTask" in line)
+    assert off.endswith('"$$t.Enabled = $$false; $$t.Stop(0)"')
+    task = block("!macro WithHelperTask LIMIT DO", "!macroend")[0]
+    assert "if (([string]$$a.Path).Trim([char]34) -ieq $$p) { ${DO}; exit 0 }" in task, "another copy has that task"
     stop = block("!macro StopIfStillInUse STILL_RUNNING", "!macroend")
     assert stop.count("!insertmacro HelperAsBefore") == 2
+
+
+def test_two_setups_never_work_at_once():
+    one = block("!macro OnlyOneAtATime STILL_RUNNING", "!macroend")
+    assert one[0] == "System::Call 'Kernel32::CreateMutex(p 0, i 0, t \"${UNINST_KEY_NAME}Setup\") p.r1 ?e'"
+    assert one[1:4] == ["Pop $2", "${If} $1 == 0", "${OrIf} $2 == 183"]
 
 
 def test_giving_up_says_why_and_ends_with_a_code():
@@ -264,7 +358,8 @@ def test_windows_runs_the_setup_against_a_copy_that_cannot_be_replaced():
         "Check-Blocked 67 'another setup works'",
         "        Check-EntryBlocked\n",
         "        Check-SecondFileBlocked\n",
-        "    Check-TwoSetups\n    Check-HelperTask\n",
+        "    Check-Interrupted\n    Check-TwoSetups\n    Check-HelperTask\n",
+        "    Install-App\n    Check-OtherHelperStays\n",
         "QuietUninstallString) + $flags",
     ):
         assert part in check, f"installer_check.ps1 lost {part}"

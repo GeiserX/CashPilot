@@ -27,10 +27,17 @@ The earlier version is also there as a process that nobody may end, and then as 
 another program holds. Setup and uninstall must stop with exit code 67 and 68 and leave everything
 as it was. The same goes for a held uninstaller, an entry that nobody may write, a program that is in
 place already when its uninstaller cannot follow, and a second setup. When all is free again, the
-same setup must succeed, also after files that an interrupted one left.
+same setup must succeed.
+
+A setup is then ended right after it replaced the first file. A setup that refuses after that must
+leave a program and its uninstaller, and one that may go on must install everything. Files of the
+user that end with .old and .new stay.
 
 The helper runs once more, started by its task as at the sign-in. After a refused setup, a refused
 uninstall and an upgrade it runs again, and only once. A task that the user switched off stays off.
+
+The helper task of a copy in another folder must outlive the uninstall, also when both copies use the
+same data folder.
 
 Then a copy of the app in another folder works on the data, as a portable one does, and an
 uninstall with /DELETEDATA must end with exit code 67 and leave the data, the app, its entry and
@@ -72,6 +79,8 @@ $WrongInstaller = (Resolve-Path $WrongInstaller).Path
 $installDir = Join-Path $env:LOCALAPPDATA 'Programs\CashPilot Desktop'
 $exe = Join-Path $installDir 'CashPilot Desktop.exe'
 $uninstaller = Join-Path $installDir 'uninstall.exe'
+$kept = 'cashpilot-setup-old'
+$new = 'cashpilot-setup-new'
 $startMenuLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'CashPilotClub Desktop.lnk'
 $desktopLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'CashPilotClub Desktop.lnk'
 # Installs before the rename named the shortcuts CashPilot Desktop.
@@ -310,7 +319,8 @@ function Get-EarlierVersion {
     # Windows writes "Enabled" only after somebody has set it.
     (Export-ScheduledTask -TaskPath $taskPath -TaskName $taskName) -replace '\s*<Enabled>true</Enabled>'
     "task switched on: $((Get-ScheduledTask -TaskPath $taskPath -TaskName $taskName).Settings.Enabled)"
-    "entry $((Get-ItemProperty $uninstKey).DisplayVersion)"
+    $entry = Get-Item $uninstKey
+    $entry.GetValueNames() | Sort-Object | ForEach-Object { "entry $_ $($entry.GetValue($_))" }
     "shortcuts $(Test-Path $startMenuLink) $(Test-Path $desktopLink)"
 }
 
@@ -416,18 +426,61 @@ function Check-EntryBlocked {
     finally { $entry.Dispose() }
 }
 
-# The new program is in place when the setup finds that the old uninstaller cannot make room: a
-# folder has the name that it needs. The folder comes after the setup has tidied up.
-function Check-SecondFileBlocked {
-    $before = (Get-EarlierVersion) -join "`n"
+# A setup that puts its new program in place and then cannot do the same with its uninstaller,
+# because this check holds that file. It tries for about two seconds and then puts all back.
+function Start-SetupThatStopsHalfway {
     $p = Start-Process -FilePath $Installer -ArgumentList '/S' -PassThru
     $null = $p.Handle
-    while (-not (Test-Path "$uninstaller.new") -and -not $p.HasExited) { Start-Sleep -Milliseconds 5 }
-    New-Item -ItemType Directory -Path "$uninstaller.old" | Out-Null
+    $held = $null
+    while (-not $held -and -not $p.HasExited) {
+        try { $held = [IO.File]::Open("$uninstaller.$new", 'Open', 'Read', 'Read') } catch { Start-Sleep -Milliseconds 5 }
+    }
+    Check ($null -ne $held) 'seeded: the new uninstaller cannot take its place'
+    $p, $held
+}
+
+function Check-SecondFileBlocked {
+    $before = (Get-EarlierVersion) -join "`n"
+    $p, $held = Start-SetupThatStopsHalfway
     if (-not $p.WaitForExit(120000)) { $p.Kill() }
-    Remove-Item "$uninstaller.old"
-    Check ($p.ExitCode -eq 68) "setup while the uninstaller cannot make room: it exits 68 (got $($p.ExitCode))"
-    Check-Same $before 'setup while the uninstaller cannot make room'
+    if ($held) { $held.Dispose() }
+    # The setup could not remove it while this check held it.
+    Remove-Item -Force "$uninstaller.$new" -ErrorAction SilentlyContinue
+    Check ($p.ExitCode -eq 68) "setup while the uninstaller cannot follow: it exits 68 (got $($p.ExitCode))"
+    Check-Same $before 'setup while the uninstaller cannot follow'
+}
+
+# The setup ends right after it replaced the program. The old uninstaller has its other name then.
+function Stop-SetupHalfway {
+    $p, $held = Start-SetupThatStopsHalfway
+    try {
+        while (-not ((Test-Path "$exe.$kept") -and (Test-Path $exe)) -and -not $p.HasExited) { Start-Sleep -Milliseconds 5 }
+        if (-not $p.HasExited) { $p.Kill(); $p.WaitForExit() }
+    }
+    finally { if ($held) { $held.Dispose() } }
+    $files = (Get-ChildItem -Force $installDir | Sort-Object Name | ForEach-Object Name) -join ', '
+    Write-Host "      an ended setup left $files"
+    Check ((Test-Path "$exe.$kept") -and (Test-Path "$uninstaller.$new") -and (Get-FileHash $exe).Hash -eq $script:newHash[$exe]) 'seeded: a setup that ended after the first file'
+    Check ((Get-ItemProperty $uninstKey).DisplayVersion -eq '2.3.0') 'Windows still lists the version 2.3.0'
+}
+
+function Check-Interrupted {
+    Seed-EarlierVersion '{"mode":"lead"}'
+    Stop-SetupHalfway
+    # The next setup refuses for another reason, and still leaves something that starts.
+    Set-Content -Path (Join-Path $dataDir 'config.json') -Value '{'
+    $got = Get-ExitCode $Installer @('/S')
+    Check ($got -eq 66) "a setup that refuses after an interrupted one exits 66 (got $got)"
+    Check ((Test-Path $exe) -and (Test-Path $uninstaller)) 'it leaves a program and its uninstaller'
+    Set-Content -Path (Join-Path $dataDir 'config.json') -Value '{"mode":"lead"}'
+
+    $mine = @("$exe.old", "$exe.new", "$uninstaller.old", "$uninstaller.new")
+    Set-Content -Path $mine -Value 'a file of the user'
+    Install-App
+    Check-Installed
+    Check (@($mine | Where-Object { (Get-Content $_ -ErrorAction SilentlyContinue) -eq 'a file of the user' }).Count -eq 4) 'files of the user with .old and .new stay'
+    Remove-Item $mine -ErrorAction SilentlyContinue
+    Check-NewFiles
 }
 
 # Two setups at once: one installs. The other one stops, or comes after it.
@@ -515,6 +568,34 @@ function Check-NewFiles {
     }
 }
 
+# The task starts a copy in another folder, which uses the same data folder.
+function Check-OtherHelperStays {
+    $other = Join-Path $env:TEMP 'cashpilot portable copy'
+    New-Item -ItemType Directory -Force -Path $other | Out-Null
+    $copy = Join-Path $other 'CashPilot Desktop.exe'
+    Copy-Item $exe $copy
+    function Get-Copy { @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath -ieq $copy } | ForEach-Object ProcessId) }
+    try {
+        $action = New-ScheduledTaskAction -Execute $copy -Argument '--daemon'
+        Register-ScheduledTask -TaskPath $taskPath -TaskName $taskName -Action $action -Force | Out-Null
+        & schtasks.exe /run /tn "$taskPath$taskName" | Out-Null
+        $deadline = (Get-Date).AddSeconds(30)
+        while (-not (Test-HelperLock) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
+        $before = (Get-Copy) -join ', '
+        Check ($before -and (Test-HelperLock)) 'seeded: the helper of a copy in another folder runs'
+        Uninstall-App @()
+        Check (-not (Test-Path $installDir) -and -not (Test-Path $uninstKey)) 'the installed app is gone'
+        Check (Test-Task) 'the helper task of the other copy stays'
+        $after = (Get-Copy) -join ', '
+        Check ($after -eq $before) "the helper of the other copy still runs (before $before, now $after)"
+    }
+    finally {
+        Unregister-ScheduledTask -TaskPath $taskPath -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
+        Get-Copy | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue; Wait-Process -Id $_ -Timeout 20 -ErrorAction SilentlyContinue }
+        Remove-Item -Recurse -Force $other
+    }
+}
+
 function Check-CannotReplace {
     # The earlier version is a program that only sleeps, so the uninstaller of this setup stands
     # beside it, from the install before.
@@ -558,8 +639,7 @@ function Check-CannotReplace {
         if (-not $running.HasExited) { $running.Kill(); $running.WaitForExit() }
     }
     Check ((Get-Item $exe).VersionInfo.FileVersion -eq '2.3.0.0') 'the program is still the version 2.3.0'
-    # The next setup replaces a copy that runs and can be ended, and tidies up.
-    Set-Content -Path "$exe.old", "$exe.new", "$uninstaller.old", "$uninstaller.new" -Value 'left by an interrupted setup'
+    # The next setup replaces a copy that runs and can be ended.
     Start-Process -FilePath $exe -ArgumentList '--daemon' -WindowStyle Hidden | Out-Null
     Check ((Get-AppProcess).Count -eq 1) 'the earlier version runs again'
 }
@@ -625,10 +705,15 @@ try {
     Install-App
     Check-Installed
     Check-NewFiles
+    Check-Interrupted
     Check-TwoSetups
     Check-HelperTask
     Uninstall-App @('/DELETEDATA')
     Check-AppGone
+
+    Write-Host '--- the helper of a copy in another folder'
+    Install-App
+    Check-OtherHelperStays
 
     Write-Host '--- round 2: install again, then uninstall with /REMOVEEARNERS /DELETEDATA'
     Seed-OldShortcuts

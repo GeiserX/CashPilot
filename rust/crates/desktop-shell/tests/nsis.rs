@@ -144,13 +144,18 @@ fn the_setup_asks_before_it_replaces_an_earlier_version() {
     let nsi = project_nsi().replace('\r', "");
     let install = nsi.split("\nSection\n").nth(1).unwrap();
     let install = install.split("\nSectionEnd").next().unwrap();
-    let mut steps = install.lines().map(str::trim).filter(|l| !l.is_empty());
+    let mut steps =
+        (install.lines().map(str::trim)).filter(|l| !l.is_empty() && !l.starts_with('#'));
     assert_eq!(steps.next(), Some("SetShellVarContext current"));
     // Two setups at once would both be told that they may.
     assert_eq!(
         steps.next(),
         Some("!insertmacro OnlyOneAtATime \"$(STILLRUNNING)\"")
     );
+    // A program that an interrupted setup took away is there again, whatever the answer is.
+    for name in ["\"${PRODUCT_EXECUTABLE}\"", "\"uninstall.exe\""] {
+        assert_eq!(steps.next(), Some(&*format!("!insertmacro Repair {name}")));
+    }
     assert_eq!(steps.next(), Some("!insertmacro StopUnlessMayReplace"));
     assert!(steps.any(|l| l == "!insertmacro StopInstalledCopies"));
 
