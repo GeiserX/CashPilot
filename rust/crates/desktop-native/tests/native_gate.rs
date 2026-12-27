@@ -11,11 +11,13 @@ mod unix_gate_tests {
         NativeService, go_os_arch, os_identity,
     };
     use cashpilot_desktop_runtime::fault::set_hook;
+    use cashpilot_desktop_runtime::native_registry::update_entry;
     use cashpilot_desktop_runtime::process_probe::{is_pid_alive, signal_pid};
+    use cashpilot_desktop_runtime::uninstall::ProcessProbe;
     use sha2::{Digest, Sha256};
     use std::collections::BTreeMap;
     use std::fs;
-    use std::io::{BufRead, BufReader, Write};
+    use std::io::{self, BufRead, BufReader, Write};
     use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
     use std::sync::Arc;
@@ -165,8 +167,13 @@ mod unix_gate_tests {
         test_gate_stop_and_remove_directly_on_starting_entry().await;
         test_gate_exec_failure_reports_error_and_leaves_no_process().await;
         test_gate_failed_start_leaves_the_wish_of_before().await;
+        test_gate_that_ends_before_the_program_is_no_start().await;
+        test_gate_that_answers_late_is_a_start().await;
+        test_gate_start_that_failed_on_the_disk_changes_no_wish().await;
+        test_gate_start_that_nobody_noted_is_a_good_one().await;
         test_gate_redeploy_that_does_not_start_keeps_the_old_version().await;
         test_gate_program_that_cannot_be_read_stays_recoverable().await;
+        test_gate_program_that_cannot_be_read_is_stopped_by_its_app().await;
         test_gate_one_identity_has_one_node().await;
         test_gate_that_is_alone_with_its_orders_keeps_the_identity().await;
         test_gate_identity_is_taken_while_the_node_lives().await;
@@ -411,6 +418,74 @@ mod unix_gate_tests {
         }
     }
 
+    /// The gate got its orders and ends without the program: it says nothing, only a part of its
+    /// answer, or nothing for too long. That is no start, so the list is as before.
+    async fn test_gate_that_ends_before_the_program_is_no_start() {
+        let url = "https://example.invalid/earner";
+        for (does, says) in [
+            ("exit 0", "ended before its start"),
+            ("printf 'ex' >&2; kill -9 $$", "ex"),
+            ("exec sleep 60", "timed out"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let gate = write_program(dir.path(), &format!("cat > /dev/null\n{does}"));
+            let ran = dir.path().join("ran");
+            let body = script(&format!(
+                "touch '{}'\nwhile :; do sleep 1; done",
+                ran.display()
+            ));
+            let good = make_provider(dir.path(), &[(url, body.clone())]);
+            let bad = make_provider_with(dir.path(), &[(url, body.clone())], |p| {
+                p.set_gate(Gate::Through(gate));
+            });
+            let spec = make_spec("demo", url, &body);
+            let held = bad.lock_for_change("demo", "Demo", 0).await.unwrap();
+            let first = bad.deploy(&held, &spec, None).await.map(|_| ());
+            assert_eq!(bad.read_registry().unwrap().entries.get("demo"), None);
+            let first = first.expect_err(does).to_string();
+            assert!(first.contains(says), "{does}: {first}");
+            assert!(!ran.exists(), "{does}");
+            if says != "ended before its start" {
+                continue;
+            }
+
+            good.deploy(&held, &spec, None).await.unwrap();
+            good.stop(&held, "demo", 0).await.unwrap();
+            let before = good.read_registry().unwrap().entries;
+            bad.start(&held, "demo").await.expect_err(does);
+            assert_eq!(bad.read_registry().unwrap().entries, before, "{does}");
+        }
+    }
+
+    /// An answer that takes a while is a good start all the same.
+    async fn test_gate_that_answers_late_is_a_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let gate = gate_that_waits(dir.path());
+        let body = script("while :; do sleep 1; done");
+        let url = "https://example.invalid/earner";
+        let p = make_provider_with(dir.path(), &[(url, body.clone())], |p| {
+            p.set_gate(Gate::Through(gate));
+        });
+        let held = p.lock_for_change("demo", "Demo", 0).await.unwrap();
+        let go = dir.path().join("go");
+        let later = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(2));
+            fs::write(go, "").unwrap();
+        });
+        let info = p.deploy(&held, &make_spec("demo", url, &body), None).await;
+        let entry = p.read_registry().unwrap().entries.remove("demo");
+        later.join().unwrap();
+        let pid: i32 = info.unwrap().container_id.parse().unwrap();
+        let entry = entry.unwrap();
+        let lives = is_pid_alive(pid);
+        p.stop(&held, "demo", 0).await.unwrap();
+        assert!(dir.path().join("has-its-orders").exists());
+        assert!(pid > 0 && lives);
+        assert_eq!((entry.pid, entry.desired.as_str()), (pid, "running"));
+        assert!(!entry.extra.contains_key("starting"), "{entry:?}");
+        assert!(!entry.extra.contains_key("wantedWhenStarted"), "{entry:?}");
+    }
+
     /// The gate of the app, which waits in `dir` once it has its orders: see [`wait_with_orders`].
     fn gate_that_waits(dir: &Path) -> PathBuf {
         let gate = std::env::current_exe().unwrap();
@@ -436,6 +511,113 @@ mod unix_gate_tests {
             }
             Ok(())
         })));
+    }
+
+    /// The list of the start is in its place, and the disk reports an error only after that. Or
+    /// the way back cannot be written either. In no case is the service wanted because of a start
+    /// that failed, and what was wanted before still is.
+    async fn test_gate_start_that_failed_on_the_disk_changes_no_wish() {
+        let url = "https://example.invalid/earner";
+        let body = script("while :; do sleep 1; done");
+        for wish in [None, Some("stopped"), Some("running")] {
+            for back in [true, false] {
+                let case = format!("{wish:?}, back: {back}");
+                let dir = tempfile::tempdir().unwrap();
+                let p = make_provider(dir.path(), &[(url, body.clone())]);
+                let held = p.lock_for_change("demo", "Demo", 0).await.unwrap();
+                let spec = make_spec("demo", url, &body);
+                if let Some(wish) = wish {
+                    p.deploy(&held, &spec, None).await.unwrap();
+                    p.stop(&held, "demo", 0).await.unwrap();
+                    update_entry(&held, |e| e.as_mut().unwrap().desired = wish.into()).unwrap();
+                }
+                let before = p.read_registry().unwrap().entries.remove("demo");
+                let mut noted = false;
+                set_hook(Some(Box::new(move |point| {
+                    noted |= point == "noted demo";
+                    match point {
+                        "renamed state.json" if back => Err(io::Error::other("the disk")),
+                        "noted demo" if !back => Err(io::Error::other("the disk")),
+                        "write state.json" if noted => Err(io::Error::other("the disk")),
+                        _ => Ok(()),
+                    }
+                })));
+                let failed = match wish {
+                    None => p.deploy(&held, &spec, None).await.map(|_| ()),
+                    Some(_) => p.start(&held, "demo").await,
+                };
+                set_hook(None);
+                failed.expect_err(&case);
+                let left = p.read_registry().unwrap().entries.remove("demo");
+                drop(held);
+                if back {
+                    assert_eq!(left, before, "{case}");
+                    continue;
+                }
+                let left = left.expect("the case needs the entry of the start");
+                assert!(!is_pid_alive(left.pid), "{case}");
+                assert_eq!(left.desired, wish.unwrap_or("stopped"), "{case}");
+
+                let next = make_provider(dir.path(), &[]);
+                let held = next.lock_for_change("demo", "Demo", 0).await.unwrap();
+                next.settle_start(&held, "demo").await.unwrap();
+                let now = next.read_registry().unwrap().entries["demo"].clone();
+                assert_eq!((now.pid, &now.desired), (0, &left.desired), "{case}");
+                assert!(!now.extra.contains_key("starting"), "{case}");
+                assert!(!now.extra.contains_key("wantedWhenStarted"), "{case}");
+            }
+        }
+    }
+
+    /// The app ended after the program ran and before it noted that. The start was a good one, so
+    /// the next app keeps the program, and it is wanted. When somebody stopped it meanwhile, it is
+    /// not, also when nobody could tell whether it ended.
+    async fn test_gate_start_that_nobody_noted_is_a_good_one() {
+        let body = script("while :; do sleep 1; done");
+        let url = "https://example.invalid/earner";
+        for stopped in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let p = make_provider(dir.path(), &[(url, body.clone())]);
+            let held = p.lock_for_change("demo", "Demo", 0).await.unwrap();
+            let info = p.deploy(&held, &make_spec("demo", url, &body), None).await;
+            let pid: i32 = info.unwrap().container_id.parse().unwrap();
+            update_entry(&held, |e| {
+                let e = e.as_mut().unwrap();
+                e.desired = "stopped".into();
+                for mark in ["starting", "wantedWhenStarted"] {
+                    e.extra.insert(mark.into(), true.into());
+                }
+            })
+            .unwrap();
+            p.detach_all().await;
+            if stopped {
+                let blind = make_provider_with(dir.path(), &[], |p| {
+                    p.set_probe_fn(|_| ProcessProbe::Unreadable {
+                        create_time_ms: None,
+                        reason: "no answer".into(),
+                    });
+                });
+                blind.stop(&held, "demo", 0).await.unwrap_err();
+            }
+            drop(held);
+
+            let next = make_provider(dir.path(), &[]);
+            let known = next.take_over().await;
+            let entry = next.read_registry().unwrap().entries["demo"].clone();
+            let lived = is_pid_alive(pid);
+            let _ = signal_pid(pid as u32, true);
+            let held = next.lock_for_change("demo", "Demo", 0).await.unwrap();
+            next.stop(&held, "demo", 0).await.unwrap();
+            assert!(lived, "stopped: {stopped}");
+            let (wish, slugs) = match stopped {
+                true => ("stopped", vec![]),
+                false => ("running", vec!["demo".to_owned()]),
+            };
+            assert_eq!((entry.pid, entry.desired.as_str()), (pid, wish));
+            assert_eq!(known, Ok(slugs));
+            assert!(!entry.extra.contains_key("starting"), "{entry:?}");
+            assert!(!entry.extra.contains_key("wantedWhenStarted"), "{entry:?}");
+        }
     }
 
     /// The new version cannot start. The version of before is back, with its files, and it runs
@@ -662,6 +844,32 @@ mod unix_gate_tests {
         fs::write(&path, script(body)).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
         path
+    }
+
+    /// The app that started such a program stops it. Then nothing is starting any more, so the
+    /// service can be removed.
+    async fn test_gate_program_that_cannot_be_read_is_stopped_by_its_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = script("while :; do sleep 1; done");
+        let url = "https://example.invalid/earner";
+        let p = make_provider_with(dir.path(), &[(url, body.clone())], |p| {
+            let gate_was_read = AtomicBool::new(false);
+            p.set_identity_fn(move |pid| {
+                let own = pid == std::process::id() as i32;
+                let first = own || !gate_was_read.swap(true, Ordering::SeqCst);
+                first.then(|| os_identity(pid)).flatten()
+            });
+        });
+        let held = p.lock_for_change("demo", "Demo", 0).await.unwrap();
+        let info = p.deploy(&held, &make_spec("demo", url, &body), None).await;
+        let noted = p.read_registry().unwrap().entries["demo"].clone();
+        p.stop(&held, "demo", 0).await.unwrap();
+        let now = p.read_registry().unwrap().entries["demo"].clone();
+        let pid: i32 = info.unwrap().container_id.parse().unwrap();
+        assert!(noted.extra.contains_key("starting"), "{noted:?}");
+        assert!(!is_pid_alive(pid));
+        assert_eq!((now.pid, now.desired.as_str()), (0, "stopped"));
+        assert!(!now.extra.contains_key("starting"), "{now:?}");
     }
 
     /// The program runs, and nobody can read which one it is. The list never calls the program of
@@ -1482,7 +1690,7 @@ fn main() {
             return;
         }
         rt.block_on(unix_gate_tests::run_all());
-        println!("native_gate: 16 passed; 0 failed");
+        println!("native_gate: 21 passed; 0 failed");
     }
     #[cfg(windows)]
     {

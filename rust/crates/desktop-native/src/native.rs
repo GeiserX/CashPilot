@@ -89,6 +89,9 @@ const START_TICKS_FIELD: &str = "startTicks";
 const STARTING_FIELD: &str = "starting";
 /// Registry marker indicating the service was launched in its own dedicated process group.
 const OWN_GROUP_FIELD: &str = "ownGroup";
+/// The start of a `starting` entry was ordered, so the service is wanted once it is confirmed.
+/// Until then `desired` is the wish of before: when nobody confirms it, nothing starts later.
+const WANTED_FIELD: &str = "wantedWhenStarted";
 /// CLI flag used by the pre-record launch gate (`NATIVE-RECORD-RULE.md`).
 pub const NATIVE_GATE_FLAG: &str = "--native-gate";
 /// How often the supervisor checks whether the direct log file needs copy-truncate rotation.
@@ -1451,6 +1454,7 @@ impl NativeProvider {
             .update_entry(held, |e| {
                 if let Some(e) = e {
                     e.desired = "stopped".into();
+                    e.extra.remove(WANTED_FIELD);
                 }
             })
             .await;
@@ -2296,15 +2300,14 @@ impl NativeProvider {
     /// Supports:
     /// - `starting: true` entries from `--native-gate`: `(pid, create_time)` (or Linux
     ///   `bootId` + `startTicks`) proves ownership even while `exe_path` transitions from
-    ///   the gate to the service program. Windows has no such process: there the gate starts
-    ///   another one, and it runs only once the list has it. So what a list calls `starting`
-    ///   there has never run, and nothing is looked for by its path.
+    ///   the gate to the service program. On Windows the entry names the service program from
+    ///   the start. Nothing is looked for by its path.
     /// - Linux `bootId` + `startTicks`: survives wall-clock changes (`btime` shifts).
     fn ownership(&self, e: &NativeRegistryEntry) -> EntryOwnership {
         let starting = is_starting_entry(e);
         let boot_ticks = load_boot_ticks(e);
         if starting {
-            if e.pid <= 0 || cfg!(windows) {
+            if e.pid <= 0 {
                 return EntryOwnership::NotOurs;
             }
             return match (self.probe_fn)(e.pid) {
@@ -2745,7 +2748,7 @@ impl NativeProvider {
         let slugs: Vec<String> = reg
             .entries
             .iter()
-            .filter(|(_, e)| e.desired == "running")
+            .filter(|(_, e)| e.desired == "running" || is_starting_entry(e))
             .map(|(s, _)| s.clone())
             .collect();
         let mut adopted = Vec::new();
@@ -2773,8 +2776,9 @@ impl NativeProvider {
                 return Ok(false);
             }
         }
+        self.settle_start(&held, slug).await?;
         let reg = self.read_registry()?;
-        let Some(mut e) = reg.entries.get(slug).cloned() else {
+        let Some(e) = reg.entries.get(slug).cloned() else {
             return Ok(false);
         };
         if e.desired != "running" {
@@ -2790,12 +2794,6 @@ impl NativeProvider {
                 ask().map_err(NativeError::NotNow)?;
             }
             return Err(NativeError::NotNow(folder_not_checked()));
-        }
-        if is_starting_entry(&e) {
-            self.complete_starting_entry(&held, &e).await?;
-            if let Some(updated) = self.read_registry()?.entries.get(slug).cloned() {
-                e = updated;
-            }
         }
         let log_path = self.base_dir.join(&e.slug).join("log");
         let adopted_pid = u32::try_from(e.pid).ok();
@@ -2856,6 +2854,31 @@ impl NativeProvider {
         }
     }
 
+    /// Settle a start that nobody confirmed, because its app ended meanwhile. When the program
+    /// runs, the start was a good one. When it does not, the wish of before counts. Nothing
+    /// changes while nobody can tell, or while this app looks after the service itself.
+    pub async fn settle_start(&self, held: &ServiceLock, slug: &str) -> Result<(), NativeError> {
+        self.check_held(held, slug)?;
+        let e = self.read_registry()?.entries.remove(slug);
+        let Some(e) = e.filter(|e| is_starting_entry(e) && !self.is_supervised(slug)) else {
+            return Ok(());
+        };
+        match self.look(&e, LOOK_AGAIN, is_certain).await {
+            EntryOwnership::Ours => self.complete_starting_entry(held, &e).await,
+            EntryOwnership::Unknown(_) => Ok(()),
+            EntryOwnership::NotOurs => {
+                self.update_entry(held, |current| {
+                    if let Some(e) = current {
+                        e.pid = 0;
+                        e.extra.remove(STARTING_FIELD);
+                        e.extra.remove(WANTED_FIELD);
+                    }
+                })
+                .await
+            }
+        }
+    }
+
     /// If `e` is a `starting: true` entry whose process is ours, complete it and return the updated
     /// entry so `stop`, `remove`, and `deploy` target the real running node.
     async fn resolve_starting_entry(
@@ -2895,7 +2918,7 @@ impl NativeProvider {
         self.update_entry(held, |current| {
             if let Some(entry) = current {
                 entry.exe_path = exe_path.clone();
-                entry.extra.remove(STARTING_FIELD);
+                confirm(entry);
             }
         })
         .await
@@ -2929,7 +2952,6 @@ impl NativeProvider {
             create_dir_all_mode(parent).map_err(|e| io_text(&e))?;
         }
         self.cut_log(mp).await;
-        let noted = mp.inner.lock().unwrap().recorded.clone();
 
         // Step 1: Start the gate in its own detached process group; it waits on stdin pipe.
         let mut cmd = tokio::process::Command::new(gate);
@@ -2977,13 +2999,15 @@ impl NativeProvider {
             archive: desc.archive.clone(),
             firewall_block: desc.firewall_block.clone(),
             started_at: rfc3339_now(),
-            desired: "running".into(),
+            desired: wish_of(before.as_ref()),
             ..Default::default()
         };
         mp.res.store(&mut entry);
-        entry
-            .extra
-            .insert(OWN_GROUP_FIELD.into(), serde_json::Value::Bool(true));
+        for mark in [OWN_GROUP_FIELD, STARTING_FIELD, WANTED_FIELD] {
+            entry
+                .extra
+                .insert(mark.into(), serde_json::Value::Bool(true));
+        }
         let steps = async {
             match cfg!(windows) {
                 true => self.start_beside_the_gate(held, mp, entry, pipes).await,
@@ -2995,40 +3019,45 @@ impl NativeProvider {
         };
         let started = self.recorded(held, mp, steps).await;
         if started.is_err() {
-            self.take_back(held, mp, noted, before).await;
+            self.take_back(held, mp, before).await;
         }
         started
     }
 
     /// A start that failed changes no wish: the entry of before comes back, and without one there
-    /// is none, so nobody starts it at the next chance. A killed process that has not ended keeps
-    /// its entry, but with the wish of before.
+    /// is none. A killed process that has not ended keeps its entry, with the wish of before.
+    ///
+    /// The list itself says what is to be taken back: a write can fail after the new list is in
+    /// its place. When this write fails too, the entry of the start stays. It has the wish of
+    /// before as well, and [`Self::settle_start`] ends it.
     async fn take_back(
         &self,
         held: &ServiceLock,
         mp: &Managed,
-        noted: Option<NativeRegistryEntry>,
         before: Option<NativeRegistryEntry>,
     ) {
-        let (written, ended) = {
-            let g = mp.inner.lock().unwrap();
-            (g.recorded.clone(), g.pid.is_none())
-        };
-        if written == noted {
-            return;
-        }
-        let back = match (ended, before) {
-            (true, before) => before,
-            (false, before) => written.map(|mut entry| {
-                entry.desired = before.map_or_else(|| "stopped".into(), |e| e.desired);
+        let current = || Ok(self.read_registry()?.entries.remove(held.slug()));
+        let written: Result<_, NativeError> = current();
+        let back = match (mp.pid().is_none(), &written) {
+            (true, _) => before,
+            (false, Ok(written)) => written.clone().map(|mut entry| {
+                entry.extra.remove(WANTED_FIELD);
+                entry.desired = wish_of(before.as_ref());
                 entry
             }),
+            (false, Err(_)) => return,
         };
-        let changed = self.update_entry(held, |current| *current = back.clone());
-        match changed.await {
-            Ok(()) => mp.inner.lock().unwrap().recorded = back,
-            Err(e) => self.emit(&mp.slug, "start_error", &e.to_string()),
+        let is_back = |now: Result<_, NativeError>| now.is_ok_and(|now| now == back);
+        if !is_back(written) {
+            let changed = self.update_entry(held, |current| *current = back.clone());
+            if let Err(e) = changed.await
+                && !is_back(current())
+            {
+                self.emit(&mp.slug, "start_error", &e.to_string());
+                return;
+            }
         }
+        mp.inner.lock().unwrap().recorded = back;
     }
 
     /// Write `entry`, and remember it as the one of `mp`.
@@ -3085,12 +3114,9 @@ impl NativeProvider {
             tokio::time::sleep(Duration::from_millis(5)).await;
         };
 
-        // Step 3: Write the entry with gate's pid, create_time, path and `starting: true`.
+        // Step 3: Write the entry with gate's pid, create_time and path. It is `starting`.
         entry.pid = pid;
         store_boot_ticks(&mut entry, pid);
-        entry
-            .extra
-            .insert(STARTING_FIELD.into(), serde_json::Value::Bool(true));
         self.note(held, mp, &entry).await?;
         reached("noted", Path::new(&mp.slug)).map_err(|e| io_text(&e))?;
 
@@ -3115,22 +3141,27 @@ impl NativeProvider {
         // Step 5: Wait until the process shows the program of the service, and note that.
         apply_native_resource_limits(pid as u32, &mp.res);
         let (exe_path, create_time) = self.child_identity(pid, &mp.bin_path).await?;
-        entry.pid = self.pid_to_record_async(pid, create_time).await;
-        if entry.pid > 0 && exe_path.is_empty() {
-            // It runs, and which program it is could not be read. The entry stays as it is, with
-            // `starting`: by its number and its start time the process is still known, and the
-            // next one who looks after it reads the program again.
-            return Ok(());
+        // The gate says nothing either when it ends before it became the program.
+        if self.pid_to_record_async(pid, create_time).await <= 0 {
+            return Err(NativeError::Text(
+                "the program ended before its start could be confirmed".to_owned(),
+            ));
         }
-        if !exe_path.is_empty() {
+        confirm(&mut entry);
+        if exe_path.is_empty() {
+            // It runs, and which program it is could not be read. The entry keeps `starting`: by
+            // its number and its start time the process is still known, and the next one who looks
+            // after it reads the program again.
+            entry
+                .extra
+                .insert(STARTING_FIELD.into(), serde_json::Value::Bool(true));
+        } else {
             entry.exe_path = exe_path;
         }
         if create_time > 0 {
             entry.create_time = create_time;
         }
-        entry.extra.remove(STARTING_FIELD);
         self.note(held, mp, &entry).await?;
-        mp.inner.lock().unwrap().pid = u32::try_from(entry.pid).ok().filter(|&p| p > 0);
         outlast_the_second_of(&entry).await;
         Ok(())
     }
@@ -3138,7 +3169,8 @@ impl NativeProvider {
     /// The same steps on Windows, where the program is another process than the gate. The gate
     /// makes it, and it does not run yet. It runs once the list has it. When this app or the gate
     /// ends before that, Windows ends the process too, so a program that runs is always in the
-    /// list, with its own number and start time.
+    /// list, with its own number and start time. The entry is `starting` until the gate has said
+    /// that it runs.
     async fn start_beside_the_gate(
         &self,
         held: &ServiceLock,
@@ -3201,6 +3233,8 @@ impl NativeProvider {
                 said.trim()
             )));
         }
+        confirm(&mut entry);
+        self.note(held, mp, &entry).await?;
         let mut g = mp.inner.lock().unwrap();
         g.pid = Some(made.pid);
         g.child = None;
@@ -3251,6 +3285,11 @@ fn is_starting_entry(e: &NativeRegistryEntry) -> bool {
         .get(STARTING_FIELD)
         .and_then(serde_json::Value::as_bool)
         .unwrap_or(false)
+}
+
+/// What the user wanted before a start. Without an entry nobody wanted anything.
+fn wish_of(before: Option<&NativeRegistryEntry>) -> String {
+    before.map_or_else(|| "stopped".into(), |e| e.desired.clone())
 }
 
 fn is_own_group_entry(e: &NativeRegistryEntry) -> bool {
@@ -3498,7 +3537,17 @@ fn mark_stopped(entry: &mut Option<NativeRegistryEntry>) {
     if let Some(e) = entry {
         e.pid = 0;
         e.desired = "stopped".into();
+        e.extra.remove(STARTING_FIELD);
+        e.extra.remove(WANTED_FIELD);
     }
+}
+
+/// The start of this entry is confirmed: the service runs, and it shall go on.
+fn confirm(entry: &mut NativeRegistryEntry) {
+    if entry.extra.remove(WANTED_FIELD).is_some() {
+        entry.desired = "running".into();
+    }
+    entry.extra.remove(STARTING_FIELD);
 }
 
 /// Go `containerName`.

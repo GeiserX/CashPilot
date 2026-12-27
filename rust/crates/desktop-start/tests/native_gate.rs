@@ -466,6 +466,26 @@ docker:
         window.close().await;
         assert_eq!(computer.the_only_one(), ours);
         assert_eq!(computer.starts().len(), 2);
+
+        // Cut off again, and this time nothing runs. The wish of before counts: it was stopped.
+        signal(ours, "-KILL");
+        until("its end", || computer.running().is_empty()).await;
+        computer.change_the_list(|entry| {
+            entry["desired"] = json!("stopped");
+            entry["starting"] = json!(true);
+            entry["wantedWhenStarted"] = json!(true);
+        });
+        let window = computer.open("the_window");
+        until("the end of the start", || {
+            computer.list()["starting"].is_null()
+        })
+        .await;
+        window.rounds().await;
+        window.rounds().await;
+        window.close().await;
+        assert_eq!(computer.list()["desired"], json!("stopped"));
+        assert_eq!(computer.running(), [0; 0]);
+        assert_eq!(computer.starts().len(), 2);
     }
 
     /// The user goes back to the earlier version and runs the service there. When this version is

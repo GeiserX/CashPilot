@@ -583,6 +583,8 @@ impl Native {
         if !matches!(self.runs_here(slug), Ok(true)) {
             return false;
         }
+        // What cannot be settled now is looked at again in the next round.
+        let _ = provider.settle_start(&held, slug).await;
         let list = provider.read_registry();
         let wanted = list.is_ok_and(|l| l.entries.get(slug).is_some_and(|e| e.desired != STOPPED));
         let list = provider.list().unwrap_or_default();
