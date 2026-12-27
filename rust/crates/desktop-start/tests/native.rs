@@ -1053,20 +1053,24 @@ async fn the_containers_are_measured_while_the_programs_cannot_be_read() {
     let app = home.open();
     app.in_order().await;
     app.deploy(Choice::default()).await.unwrap();
-    // It ran in Docker before, beside a copy that was busy.
-    let hour = chrono::Utc::now().timestamp() / 3600 * 3600;
-    for at in (0..14).map(|ago| hour - ago * 3600) {
-        let rows = format!(
-            "INSERT OR REPLACE INTO usage_hourly
-               (container, hour, slug, beats, tx_bytes, rx_bytes, net_seconds)
-             VALUES ('{CONTAINER}', {at}, '{SLUG}', 12, 1000, 7, 3600),
-                    ('{CONTAINER}-2', {at}, '{SLUG}', 12, 900000000, 7, 3600)"
-        );
+    // What a copy of the service sent in each of the last hours.
+    let sends = |copy: &str, bytes: i64| {
+        let hour = chrono::Utc::now().timestamp() / 3600 * 3600;
         let db = db(home.path());
         db.busy_timeout(LONG).unwrap();
-        db.execute_batch(&rows).unwrap();
-    }
-    app.bell_with(CONTAINER).await;
+        for at in (0..14).map(|ago| hour - ago * 3600) {
+            let row = "INSERT OR REPLACE INTO usage_hourly
+                         (container, hour, slug, beats, tx_bytes, rx_bytes, net_seconds)
+                       VALUES (?1, ?2, ?3, 12, ?4, 7, 3600)";
+            db.execute(row, (copy, at, SLUG, bytes)).unwrap();
+        }
+    };
+    // It ran in Docker before, beside a copy that was busy.
+    let second = format!("{CONTAINER}-2");
+    sends(CONTAINER, 1_000);
+    sends(&format!("{CONTAINER}-3"), 900_000_000);
+    let of_the_program = format!("({CONTAINER})");
+    app.bell_with(&of_the_program).await;
 
     let list = home.path().join("native/state.json");
     let good = std::fs::read(&list).unwrap();
@@ -1086,9 +1090,12 @@ async fn the_containers_are_measured_while_the_programs_cannot_be_read() {
     home.docker.set_traffic(BUSY, 7_000, 10_000);
     until("more traffic of it", || sent() == 8_000).await;
     assert_eq!(counted(), before, "nobody saw the program");
-    a_silent_copy(&home.docker, home.path());
-    app.bell_with(SILENT).await;
-    assert!(app.bell().await.contains(CONTAINER), "nobody knows that");
+    let labels = json!({"Labels": {"cashpilot.instance": "2"}});
+    home.docker.add(&second, SLUG, "running", labels);
+    sends(&second, 1_000);
+    app.bell_with(&format!("({second})")).await;
+    let bell = app.bell().await;
+    assert!(bell.contains(&of_the_program), "nobody knows that: {bell}");
 
     std::fs::write(&list, good).unwrap();
     app.desktop.stop_service(SLUG).await.unwrap();
