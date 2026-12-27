@@ -1,0 +1,108 @@
+# Trial branch only, removed with it. Services without Docker on a real Windows computer: the tests
+# of the three crates, one test that has to fail when its fix is taken out, and the real Mysterium
+# program without a network. It publishes nothing and has no credentials.
+name: Desktop native services on Windows
+
+on:
+  push:
+    branches: ["rust/ci-desktop-windows-native*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-windows-native-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+    working-directory: rust
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  engine:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test cashpilot-desktop-native
+        timeout-minutes: 35
+        run: cargo test --locked --no-fail-fast -p cashpilot-desktop-native 2>&1 | tee "$RUNNER_TEMP/native.log"
+      - name: Test cashpilot-desktop-runtime
+        if: ${{ !cancelled() }}
+        timeout-minutes: 25
+        run: cargo test --locked --no-fail-fast -p cashpilot-desktop-runtime --features fault-injection 2>&1 | tee "$RUNNER_TEMP/runtime.log"
+      # Without the fix, the node goes on after the list could not be written. The same test is
+      # green first, and the changed program is built on its own, so only the assertion can be red.
+      - name: See test_windows_step5_failure_kills_spawned_node_and_leaks_none fail without its fix
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: |
+          log="$RUNNER_TEMP/red.log"
+          test=(cargo test --locked -p cashpilot-desktop-native --test native_gate)
+          "${test[@]}" 2>&1 | tee "$log"
+          grep -qF 'native_gate (windows): 5 passed; 0 failed' "$log"
+          # Not the file of the checkout: that one can have the line ends of Windows.
+          git show HEAD:.github/windows-native/step5-red.patch > "$RUNNER_TEMP/red.patch"
+          (cd .. && git apply --ignore-whitespace "$RUNNER_TEMP/red.patch")
+          test "$(git diff --name-only)" = rust/crates/desktop-native/src/native.rs
+          "${test[@]}" --no-run
+          rc=0
+          "${test[@]}" > "$log" 2>&1 || rc=$?
+          cat "$log"
+          git checkout -- crates/desktop-native/src/native.rs
+          test "$rc" -ne 0 || { echo "::error::the test is green without its fix"; exit 1; }
+          grep -qF 'the node runs on: ' "$log" || { echo "::error::it failed, but not with its own assertion"; exit 1; }
+          echo "Red as expected (exit $rc): $(grep -F 'the node runs on: ' "$log")" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Sum up
+        if: ${{ !cancelled() }}
+        run: bash ../.github/windows-native/summary.sh native runtime
+
+  start:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test cashpilot-desktop-start
+        timeout-minutes: 55
+        run: cargo test --locked --no-fail-fast -p cashpilot-desktop-start 2>&1 | tee "$RUNNER_TEMP/start.log"
+      - name: Sum up
+        if: ${{ !cancelled() }}
+        run: bash ../.github/windows-native/summary.sh start
+      - name: Build the test of the real node
+        id: build
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        run: |
+          cp ../.github/windows-native/real_node.rs crates/desktop-start/tests/native_gate.rs
+          cargo test --locked -p cashpilot-desktop-start --test native_gate --no-run
+      - name: Block the network of the node, and prove it
+        id: block
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: pwsh
+        run: ../.github/windows-native/block.ps1
+      - name: Start, stop, kill and start the real node
+        if: ${{ !cancelled() && steps.block.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          cargo test --locked -p cashpilot-desktop-start --test native_gate 2>&1 | tee "$RUNNER_TEMP/real.log"
+          grep -qF 'real_node: 1 passed; 0 failed' "$RUNNER_TEMP/real.log"
+          echo "The real node: started, stopped, killed and started again. One identity." >> "$GITHUB_STEP_SUMMARY"
+      - name: Check that the node reached nobody
+        if: ${{ !cancelled() && steps.block.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: pwsh
+        run: ../.github/windows-native/reached.ps1
