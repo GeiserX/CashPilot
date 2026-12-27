@@ -19,7 +19,8 @@ use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
-use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const SLUG: &str = "demo";
@@ -568,6 +569,114 @@ async fn an_app_that_is_killed_during_a_start_leaves_nothing_behind() {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum End {
+    /// The user stops the service.
+    Stop,
+    /// The same, and the deploy sees nothing of it but the wish.
+    OnlyTheWish,
+    /// The new version does not start, and the one from before is started again.
+    NoStart,
+    /// Only the app closes.
+    Close,
+}
+
+/// The user stops an update, or the app closes, before each single look of the update at the list.
+/// Each write after a stop says "stopped", so no moment is left in which another wish is in the
+/// list. A close changes no wish.
+async fn a_stop_is_in_every_later_write_of_an_update() {
+    // Without the gate only Windows could leave a program behind that no list has.
+    let gates: &[bool] = if cfg!(windows) {
+        &[true]
+    } else {
+        &[true, false]
+    };
+    for &gate in gates {
+        let home = Home::empty();
+        let mut p = provider(home.path());
+        if !gate {
+            Arc::get_mut(&mut p).unwrap().set_gate(Gate::Without);
+        }
+        act(&p, "v1").await.unwrap();
+        for end in [End::Stop, End::OnlyTheWish, End::NoStart, End::Close] {
+            let mut writes = 0;
+            for moment in 1.. {
+                act(&p, "start").await.unwrap();
+                let what = format!("gate {gate}, {end:?} before look {moment}");
+                let (looks, seen) = update_until(&p, &home, end, moment).await;
+                let is_over = looks < moment;
+                let wanted = match end == End::Close || is_over {
+                    true => "running",
+                    false => "stopped",
+                };
+                for (wish, is_open) in &seen {
+                    assert_eq!(wish, wanted, "{what}: {seen:?}");
+                    assert!(wanted == "running" || !is_open, "{what}: {seen:?}");
+                }
+                if is_over {
+                    assert!(!seen.is_empty(), "{what}: it wrote nothing");
+                    break;
+                }
+                writes += seen.len();
+            }
+            assert!(writes > 0, "gate {gate}, {end:?}: no write came after it");
+        }
+        act(&p, "stop").await.unwrap();
+        home.none_runs().await;
+    }
+}
+
+/// What was written, each with whether a confirmation would make it "running".
+type Wishes = Vec<(String, bool)>;
+
+/// An update that ends before its look number `moment`. How often it looked, and what it wrote from
+/// then on. When it does not come so far, all that it wrote.
+async fn update_until(
+    p: &Arc<NativeProvider>,
+    home: &Home,
+    end: End,
+    moment: usize,
+) -> (usize, Wishes) {
+    let spec = version("v2");
+    let (cancel, by_user) = (spec.cancel.clone(), Arc::clone(&spec.stopped_by_user));
+    let seen: Arc<Mutex<(usize, Wishes)>> = Arc::default();
+    let (sees, list) = (Arc::clone(&seen), home.path().join("native/state.json"));
+    let mut fails = end == End::NoStart;
+    let held = lock(p).await.unwrap();
+    set_hook(Some(Box::new(move |point| {
+        let mut sees = sees.lock().unwrap();
+        match point {
+            "look at the list" => {
+                sees.0 += 1;
+                if sees.0 == moment {
+                    sees.1.clear();
+                    by_user.store(end != End::Close, Ordering::SeqCst);
+                    if matches!(end, End::Stop | End::Close) {
+                        cancel.cancel();
+                    }
+                }
+            }
+            "written state.json" => {
+                let list: serde_json::Value =
+                    serde_json::from_slice(&fs::read(&list).unwrap()).unwrap();
+                let entry = &list["entries"][SLUG];
+                let is_open = entry.get("wantedWhenStarted").is_some();
+                let wish = entry["desired"].as_str().unwrap().to_owned();
+                sees.1.push((wish, is_open));
+            }
+            // The first one is the new version.
+            "noted demo" if std::mem::take(&mut fails) => {
+                return Err(std::io::Error::other("it does not start"));
+            }
+            _ => {}
+        }
+        Ok(())
+    })));
+    let _ = p.deploy(&held, &spec, None).await;
+    set_hook(None);
+    std::mem::take(&mut *seen.lock().unwrap())
+}
+
 fn main() {
     match std::env::args().nth(1).as_deref() {
         Some(NODE) => return the_program(),
@@ -608,6 +717,7 @@ fn main() {
         an_app_that_is_killed_during_a_start_leaves_nothing_behind,
         a_first_start_that_is_killed_is_not_made_up_for,
         a_service_that_was_wanted_stays_wanted_when_the_app_is_killed,
+        a_stop_is_in_every_later_write_of_an_update,
     );
     // Each test is a process with its own folders and waits most of its time, so all run at once.
     let started: Vec<_> = tests

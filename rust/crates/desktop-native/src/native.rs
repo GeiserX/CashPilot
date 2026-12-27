@@ -475,6 +475,35 @@ pub struct NativeDeploySpec {
     /// Ends the deploy with [`NativeError::StopRequested`] until the new program is told to start.
     /// Before the old program is stopped, nothing has changed then.
     pub cancel: CancellationToken,
+    /// The user stopped or removed the service. Whoever sets it does that before `cancel`. From then
+    /// on this deploy writes no other wish than "stopped". The end of the app is no such stop.
+    pub stopped_by_user: Arc<AtomicBool>,
+}
+
+/// What can end a start. Nothing does, when no deploy makes it.
+#[derive(Default)]
+struct StartEnds {
+    cancel: CancellationToken,
+    stopped_by_user: Arc<AtomicBool>,
+}
+
+impl StartEnds {
+    fn of(spec: &NativeDeploySpec) -> Self {
+        Self {
+            cancel: spec.cancel.clone(),
+            stopped_by_user: Arc::clone(&spec.stopped_by_user),
+        }
+    }
+
+    /// `entry` as it goes into the list. Asked under the lock of the list, so a stop that comes
+    /// later finds what was written, and one that came before is not written over.
+    fn with_the_stop(&self, entry: &NativeRegistryEntry) -> NativeRegistryEntry {
+        let mut entry = entry.clone();
+        if self.stopped_by_user.load(Ordering::SeqCst) {
+            want_no_more(&mut entry);
+        }
+        entry
+    }
 }
 
 /// Downloads one artifact (the HTTP part of Go `download`). Answers the status and up
@@ -1127,6 +1156,7 @@ impl NativeProvider {
                 });
             }
         }
+        let ends = StartEnds::of(spec);
         let slug_dir = self.base_dir.join(&spec.slug);
         let (bin_path, mut update) = self
             .ensure_binary(held, &bin, progress, &spec.cancel)
@@ -1198,7 +1228,8 @@ impl NativeProvider {
             if failed.restored
                 && was_running
                 && !spec.cancel.is_cancelled()
-                && let Err(e) = self.start(held, &spec.slug).await
+                && let Err(e) = self.start_until(held, &spec.slug, &ends).await
+                && e != NativeError::StopRequested
             {
                 text.push_str(&format!("; the previous version did not start again: {e}"));
             }
@@ -1243,7 +1274,7 @@ impl NativeProvider {
                 may_elevate && !step.rule_name.is_empty(),
                 desc,
                 spec.leaving,
-                &spec.cancel,
+                &ends,
             )
             .await
         };
@@ -1276,7 +1307,8 @@ impl NativeProvider {
                 // the user or the end of the app this deploy starts nothing any more.
                 if was_running
                     && !spec.cancel.is_cancelled()
-                    && let Err(e) = self.start(held, &spec.slug).await
+                    && let Err(e) = self.start_until(held, &spec.slug, &ends).await
+                    && e != NativeError::StopRequested
                 {
                     let detail = format!("the previous version did not start again: {e}");
                     self.emit(&spec.slug, "start_error", &detail);
@@ -1306,6 +1338,15 @@ impl NativeProvider {
         held: &Arc<ServiceLock>,
         slug: &str,
     ) -> Result<(), NativeError> {
+        self.start_until(held, slug, &StartEnds::default()).await
+    }
+
+    async fn start_until(
+        self: &Arc<Self>,
+        held: &Arc<ServiceLock>,
+        slug: &str,
+        ends: &StartEnds,
+    ) -> Result<(), NativeError> {
         self.check_held(held, slug)?;
         let mp = self.procs.lock().unwrap().get(slug).cloned();
         if let Some(mp) = &mp
@@ -1322,7 +1363,7 @@ impl NativeProvider {
         {
             // Another process may have saved a stop that it could not confirm.
             return match self.read_registry()?.entries.get(slug) {
-                Some(e) => self.keep_running(held, e).await,
+                Some(e) => self.keep_running(held, e, ends).await,
                 None => Ok(()),
             };
         }
@@ -1348,7 +1389,7 @@ impl NativeProvider {
                         }
                         self.complete_starting_entry(held, e).await?;
                     }
-                    return self.keep_running(held, e).await;
+                    return self.keep_running(held, e, ends).await;
                 }
                 EntryOwnership::Unknown(why) => return Err(not_confirmed(slug, &why)),
                 EntryOwnership::NotOurs => {}
@@ -1370,7 +1411,7 @@ impl NativeProvider {
             false,
             desc,
             None,
-            &CancellationToken::new(),
+            ends,
         )
         .await
         .map(|_| ())
@@ -1388,6 +1429,7 @@ impl NativeProvider {
         &self,
         held: &ServiceLock,
         e: &NativeRegistryEntry,
+        ends: &StartEnds,
     ) -> Result<(), NativeError> {
         if e.desired != "stopped" {
             return Ok(());
@@ -1395,6 +1437,7 @@ impl NativeProvider {
         self.update_entry(held, |e| {
             if let Some(e) = e {
                 e.desired = "running".into();
+                *e = ends.with_the_stop(e);
             }
         })
         .await
@@ -1489,8 +1532,7 @@ impl NativeProvider {
     pub async fn want_stopped(&self, held: &ServiceLock) -> Result<(), NativeError> {
         self.update_entry(held, |e| {
             if let Some(e) = e {
-                e.desired = "stopped".into();
-                e.extra.remove(WANTED_FIELD);
+                want_no_more(e);
             }
         })
         .await
@@ -1632,7 +1674,7 @@ impl NativeProvider {
         may_elevate: bool,
         desc: RegistryDesc,
         leaving: Option<i64>,
-        cancel: &CancellationToken,
+        ends: &StartEnds,
     ) -> Result<Arc<Managed>, NativeError> {
         let slug = held.slug();
         // Fail closed: a binary that declares firewall_block never runs without its rule.
@@ -1669,7 +1711,7 @@ impl NativeProvider {
         });
         if let Gate::Through(gate) = &self.gate {
             if let Err(e) = self
-                .start_and_record_via_gate(gate, held, &mp, &desc, leaving, cancel)
+                .start_and_record_via_gate(gate, held, &mp, &desc, leaving, ends)
                 .await
             {
                 if mp.pid().is_some() {
@@ -1679,12 +1721,15 @@ impl NativeProvider {
                 return Err(e);
             }
         } else {
-            let ended = cancel.is_cancelled().then_some(NativeError::StopRequested);
+            let ended = ends
+                .cancel
+                .is_cancelled()
+                .then_some(NativeError::StopRequested);
             if let Err(e) = ended.map_or_else(|| self.start_once(held, &mp, leaving), Err) {
                 mp.log.close();
                 return Err(e);
             }
-            let record = self.persist_running(held, &mp, &desc);
+            let record = self.persist_running(held, &mp, &desc, ends);
             if let Err(e) = self.recorded(held, &mp, record).await {
                 if mp.pid().is_some() {
                     self.keep_ending(&mp);
@@ -2233,9 +2278,8 @@ impl NativeProvider {
                 archive: e.archive.clone(),
                 firewall_block: e.firewall_block.clone(),
             };
-            let cancel = CancellationToken::new();
             match self
-                .start_and_record_via_gate(gate, held, mp, &desc, None, &cancel)
+                .start_and_record_via_gate(gate, held, mp, &desc, None, &StartEnds::default())
                 .await
             {
                 Err(NativeError::NotDirect(why)) if !why.is_unknown() => {
@@ -2786,6 +2830,7 @@ impl NativeProvider {
         held: &ServiceLock,
         mp: &Managed,
         desc: &RegistryDesc,
+        ends: &StartEnds,
     ) -> Result<(), NativeError> {
         let pid = mp.pid().map_or(0, |p| p as i32);
         let (exe_path, create_time) = self.child_identity(pid, &mp.bin_path).await?;
@@ -2813,9 +2858,7 @@ impl NativeProvider {
                 .insert(OWN_GROUP_FIELD.into(), serde_json::Value::Bool(true));
         }
         mp.res.store(&mut entry);
-        self.update_entry(held, |current| *current = Some(entry.clone()))
-            .await?;
-        mp.inner.lock().unwrap().recorded = Some(entry.clone());
+        self.note(held, mp, &entry, ends).await?;
         outlast_the_second_of(&entry).await;
         Ok(())
     }
@@ -3095,7 +3138,7 @@ impl NativeProvider {
         mp: &Arc<Managed>,
         desc: &RegistryDesc,
         leaving: Option<i64>,
-        cancel: &CancellationToken,
+        ends: &StartEnds,
     ) -> Result<(), NativeError> {
         self.check_direct(held.slug(), leaving)?;
         let before = self.read_registry()?.entries.remove(held.slug());
@@ -3169,18 +3212,18 @@ impl NativeProvider {
         let steps = async {
             match cfg!(windows) {
                 true => {
-                    self.start_beside_the_gate(held, mp, entry, pid as i32, pipes, cancel)
+                    self.start_beside_the_gate(held, mp, entry, pid as i32, pipes, ends)
                         .await
                 }
                 false => {
-                    self.start_in_the_gate(held, mp, entry, pid as i32, pipes, cancel)
+                    self.start_in_the_gate(held, mp, entry, pid as i32, pipes, ends)
                         .await
                 }
             }
         };
         let started = self.recorded(held, mp, steps).await;
         if started.is_err() {
-            self.take_back(held, mp, before).await;
+            self.take_back(held, mp, before, ends).await;
         }
         started
     }
@@ -3197,6 +3240,7 @@ impl NativeProvider {
         held: &ServiceLock,
         mp: &Managed,
         before: Option<NativeRegistryEntry>,
+        ends: &StartEnds,
     ) {
         let current = || Ok(self.read_registry()?.entries.remove(held.slug()));
         let written: Result<_, NativeError> = current();
@@ -3209,9 +3253,10 @@ impl NativeProvider {
             }),
             (false, Err(_)) => return,
         };
-        let is_back = |now: Result<_, NativeError>| now.is_ok_and(|now| now == back);
+        let back = || back.as_ref().map(|entry| ends.with_the_stop(entry));
+        let is_back = |now: Result<_, NativeError>| now.is_ok_and(|now| now == back());
         if !is_back(written) {
-            let changed = self.update_entry(held, |current| *current = back.clone());
+            let changed = self.update_entry(held, |current| *current = back());
             if let Err(e) = changed.await
                 && !is_back(current())
             {
@@ -3219,7 +3264,7 @@ impl NativeProvider {
                 return;
             }
         }
-        mp.inner.lock().unwrap().recorded = back;
+        mp.inner.lock().unwrap().recorded = back();
     }
 
     /// Write `entry`, and remember it as the one of `mp`.
@@ -3228,10 +3273,11 @@ impl NativeProvider {
         held: &ServiceLock,
         mp: &Managed,
         entry: &NativeRegistryEntry,
+        ends: &StartEnds,
     ) -> Result<(), NativeError> {
-        self.update_entry(held, |current| *current = Some(entry.clone()))
+        self.update_entry(held, |current| *current = Some(ends.with_the_stop(entry)))
             .await?;
-        mp.inner.lock().unwrap().recorded = Some(entry.clone());
+        mp.inner.lock().unwrap().recorded = Some(ends.with_the_stop(entry));
         Ok(())
     }
 
@@ -3243,12 +3289,13 @@ impl NativeProvider {
         held: &ServiceLock,
         mp: &Managed,
         entry: &NativeRegistryEntry,
+        ends: &StartEnds,
     ) -> Result<(), NativeError> {
-        let noted = self.publish_entry(held, |current| *current = Some(entry.clone()));
+        let noted = self.publish_entry(held, |current| *current = Some(ends.with_the_stop(entry)));
         if let Err((false, e)) = noted.await {
             return Err(e);
         }
-        mp.inner.lock().unwrap().recorded = Some(entry.clone());
+        mp.inner.lock().unwrap().recorded = Some(ends.with_the_stop(entry));
         Ok(())
     }
 
@@ -3295,7 +3342,7 @@ impl NativeProvider {
         mut entry: NativeRegistryEntry,
         pid: i32,
         mut gate: GatePipes,
-        cancel: &CancellationToken,
+        ends: &StartEnds,
     ) -> Result<(), NativeError> {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -3305,13 +3352,13 @@ impl NativeProvider {
         // Step 3: Write the entry with gate's pid, create_time and path. It is `starting`.
         entry.pid = pid;
         store_boot_ticks(&mut entry, pid);
-        self.note(held, mp, &entry).await?;
+        self.note(held, mp, &entry, ends).await?;
         reached("noted", Path::new(&mp.slug)).map_err(|e| io_text(&e))?;
 
         // Step 4: Send "go" (the launch payload) over the pipe and close stdin.
         let message = self.message_for_the_gate(&entry, &gate.args)?;
         // The user can have taken long to approve the change of the firewall.
-        if cancel.is_cancelled() {
+        if ends.cancel.is_cancelled() {
             return Err(NativeError::StopRequested);
         }
         gate.to
@@ -3353,7 +3400,7 @@ impl NativeProvider {
         if create_time > 0 {
             entry.create_time = create_time;
         }
-        self.note_that_it_runs(held, mp, &entry).await?;
+        self.note_that_it_runs(held, mp, &entry, ends).await?;
         outlast_the_second_of(&entry).await;
         Ok(())
     }
@@ -3371,7 +3418,7 @@ impl NativeProvider {
         mut entry: NativeRegistryEntry,
         gate_pid: i32,
         mut gate: GatePipes,
-        cancel: &CancellationToken,
+        ends: &StartEnds,
     ) -> Result<(), NativeError> {
         use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
 
@@ -3409,11 +3456,11 @@ impl NativeProvider {
         entry.pid = made.pid as i32;
         entry.exe_path = made.exe_path;
         entry.create_time = made.create_time;
-        self.note(held, mp, &entry).await?;
+        self.note(held, mp, &entry, ends).await?;
         reached("noted", Path::new(&mp.slug)).map_err(|e| io_text(&e))?;
 
         // The user can have taken long to approve the change of the firewall.
-        if cancel.is_cancelled() {
+        if ends.cancel.is_cancelled() {
             return Err(NativeError::StopRequested);
         }
         // Now it may run. The gate says by its end whether it does.
@@ -3441,13 +3488,13 @@ impl NativeProvider {
         }
         // It was let go, so from here on it is wanted, whatever becomes of it.
         want(&mut entry);
-        self.note_that_it_runs(held, mp, &entry).await?;
+        self.note_that_it_runs(held, mp, &entry, ends).await?;
         // Then the program itself is looked at: it can have ended at once. While nobody can tell,
         // the start is not confirmed. The entry stays `starting`, and is looked at again.
         match self.look(&entry, LOOK_AGAIN, is_certain).await {
             EntryOwnership::Ours => {
                 confirm(&mut entry);
-                self.note_that_it_runs(held, mp, &entry).await?;
+                self.note_that_it_runs(held, mp, &entry, ends).await?;
             }
             EntryOwnership::Unknown(_) => {}
             EntryOwnership::NotOurs => {
@@ -3781,6 +3828,12 @@ fn is_not_starting(entry: &mut NativeRegistryEntry) {
     for mark in [STARTING_FIELD, WANTED_FIELD, GATE_FIELD] {
         entry.extra.remove(mark);
     }
+}
+
+/// The service shall not run, whatever a start of it was for.
+fn want_no_more(entry: &mut NativeRegistryEntry) {
+    entry.desired = "stopped".into();
+    entry.extra.remove(WANTED_FIELD);
 }
 
 /// The start of this entry is confirmed: the service runs, and it shall go on.
@@ -6274,8 +6327,8 @@ mod tests {
             let gate_pid = gate.id().unwrap() as i32;
             let mp = idle("demo");
             mp.inner.lock().unwrap().child = Some(gate);
-            let go_on = CancellationToken::new();
-            let started = p.start_beside_the_gate(&held, &mp, entry, gate_pid, pipes, &go_on);
+            let no_end = StartEnds::default();
+            let started = p.start_beside_the_gate(&held, &mp, entry, gate_pid, pipes, &no_end);
             started.await.unwrap();
             let open = now();
             assert!(is_starting_entry(&open) && mp.still_starts(), "{open:?}");
