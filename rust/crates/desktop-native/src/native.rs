@@ -1907,21 +1907,18 @@ impl NativeProvider {
         ChildOutcome::Exited(child.wait().await)
     }
 
-    /// End what the ended process of `entry` left in its own group.
-    ///
-    /// Nothing is sent once another process has the number: the system gives no number away while
-    /// a group has it, so then the group of the service was empty. What is left is a stranger that
-    /// got the number, made a group of its own and ended before its children did, all of it since
-    /// the last look at the process, [`Self::adopt_poll_interval`] ago.
+    /// Say it when a program that this app did not start itself has ended and left others in its
+    /// group. They get no signal: nobody waited for the first one here, so its number can belong
+    /// to somebody else by now, and with it the group.
     #[cfg(unix)]
-    fn sweep_group(&self, entry: &NativeRegistryEntry) {
+    fn note_what_stays(&self, entry: &NativeRegistryEntry) {
+        let group = u32::try_from(entry.pid).unwrap_or_default();
         if is_own_group_entry(entry)
-            && entry.pid > 0
             && matches!((self.probe_fn)(entry.pid), ProcessProbe::NotFound)
+            && cashpilot_desktop_runtime::process_probe::group_has_somebody(group)
         {
-            let _ = cashpilot_desktop_runtime::process_probe::kill_owned_process_group(
-                entry.pid as u32,
-            );
+            let detail = format!("programs that it started may still run (process group {group})");
+            self.emit(&entry.slug, "left_running", &detail);
         }
     }
 
@@ -1937,13 +1934,11 @@ impl NativeProvider {
             }
             match self.ownership(entry) {
                 EntryOwnership::NotOurs => {
-                    // Adopted process exited/crashed: sweep any remaining helper children in its
-                    // Windows Job Object or dedicated Unix process group before restarting.
                     if let Some(job) = &mp.inner.lock().unwrap().job {
                         let _ = job.terminate();
                     }
                     #[cfg(unix)]
-                    self.sweep_group(entry);
+                    self.note_what_stays(entry);
                     return AdoptedOutcome::Exited;
                 }
                 EntryOwnership::Ours | EntryOwnership::Unknown(_) => {}
@@ -1965,7 +1960,7 @@ impl NativeProvider {
         match self.end_other(entry, false, grace).await {
             Ok(()) => {
                 #[cfg(unix)]
-                self.sweep_group(entry);
+                self.note_what_stays(entry);
                 AdoptedOutcome::Stopped
             }
             Err(_) => AdoptedOutcome::StopFailed,

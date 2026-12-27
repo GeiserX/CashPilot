@@ -1183,48 +1183,49 @@ fn signal_verified_inner(
             }
             id.create_time_ms == expected_create_time_ms
         };
+        let same = || match probe(pid as i32) {
+            LiveProcessProbe::Alive(id) => Ok(identity_matches(&id)),
+            LiveProcessProbe::NotFound => Ok(false),
+            LiveProcessProbe::Unreadable { reason, .. } => {
+                Err(format!("cannot verify pid={pid} before signal: {reason}"))
+            }
+        };
         let pidfd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::pid_t, 0u32) } as i32;
         if pidfd >= 0 {
-            let matches = match probe(pid as i32) {
-                LiveProcessProbe::Alive(id) => identity_matches(&id),
-                LiveProcessProbe::NotFound => false,
-                LiveProcessProbe::Unreadable { reason, .. } => {
+            let leads = match last_look(|| group && leads_a_group(pid), same) {
+                Ok(Some(leads)) => leads,
+                not_it => {
                     unsafe { libc::close(pidfd) };
-                    return Err(format!("cannot verify pid={pid} before signal: {reason}"));
+                    return not_it.map(drop);
                 }
             };
-            if !matches {
-                unsafe { libc::close(pidfd) };
-                return Ok(());
-            }
-            if group {
-                let own_pgid = unsafe { libc::getpgrp() };
-                let target_pgid = unsafe { libc::getpgid(pid as i32) };
-                if target_pgid == pid as i32 && target_pgid != own_pgid {
-                    let rc = unsafe { libc::kill(-(pid as i32), signum) };
-                    let err = std::io::Error::last_os_error();
-                    unsafe { libc::close(pidfd) };
-                    if rc != 0 && err.raw_os_error() != Some(libc::ESRCH) {
-                        return Err(format!("kill(-{pid}, {signum}) failed: {err}"));
-                    }
-                    return Ok(());
-                }
-            }
-            let rc = unsafe {
-                libc::syscall(
-                    libc::SYS_pidfd_send_signal,
-                    pidfd,
-                    signum,
-                    std::ptr::null::<libc::siginfo_t>(),
-                    0u32,
-                )
+            // Linux 6.9 knows the group by the process too, so not even its number is asked.
+            const PIDFD_SIGNAL_PROCESS_GROUP: u32 = 1 << 2;
+            let send = |flags: u32| {
+                let rc = unsafe {
+                    libc::syscall(
+                        libc::SYS_pidfd_send_signal,
+                        pidfd,
+                        signum,
+                        std::ptr::null::<libc::siginfo_t>(),
+                        flags,
+                    )
+                };
+                let err = std::io::Error::last_os_error();
+                (rc != 0).then_some(err)
             };
-            let err = std::io::Error::last_os_error();
+            let mut failed = send(if leads { PIDFD_SIGNAL_PROCESS_GROUP } else { 0 });
+            if leads && failed.as_ref().and_then(std::io::Error::raw_os_error) == Some(libc::EINVAL)
+            {
+                failed = signal_group(pid, signum).err();
+            }
             unsafe { libc::close(pidfd) };
-            if rc != 0 && err.raw_os_error() != Some(libc::ESRCH) {
-                return Err(format!("pidfd_send_signal({pid}, {signum}) failed: {err}"));
-            }
-            return Ok(());
+            return match failed {
+                Some(err) if err.raw_os_error() != Some(libc::ESRCH) => {
+                    Err(format!("the signal {signum} to {pid} failed: {err}"))
+                }
+                _ => Ok(()),
+            };
         }
         let open_err = std::io::Error::last_os_error();
         if open_err.raw_os_error() == Some(libc::ESRCH) {
@@ -1234,38 +1235,21 @@ fn signal_verified_inner(
             return Err(format!("pidfd_open({pid}) failed: {open_err}"));
         }
         // Fallback when pidfd_open is unavailable (ENOSYS): re-verify then signal.
-        match probe(pid as i32) {
-            LiveProcessProbe::Alive(id) if identity_matches(&id) => {
-                if group {
-                    signal_process_group(pid, kill)
-                } else {
-                    signal_pid(pid, kill)
-                }
-            }
-            LiveProcessProbe::NotFound | LiveProcessProbe::Alive(_) => Ok(()),
-            LiveProcessProbe::Unreadable { reason, .. } => {
-                Err(format!("cannot verify pid={pid} before signal: {reason}"))
-            }
-        }
+        send_after(last_look(|| group && leads_a_group(pid), same)?, pid, kill)
     }
     #[cfg(target_os = "macos")]
     {
         let _ = (expected_boot_id, expected_start_ticks);
-        match probe(pid as i32) {
-            LiveProcessProbe::Alive(id)
-                if id.exe_path == expected_exe && id.create_time_ms == expected_create_time_ms =>
-            {
-                if group {
-                    signal_process_group(pid, kill)
-                } else {
-                    signal_pid(pid, kill)
-                }
+        let same = || match probe(pid as i32) {
+            LiveProcessProbe::Alive(id) => {
+                Ok(id.exe_path == expected_exe && id.create_time_ms == expected_create_time_ms)
             }
-            LiveProcessProbe::NotFound | LiveProcessProbe::Alive(_) => Ok(()),
+            LiveProcessProbe::NotFound => Ok(false),
             LiveProcessProbe::Unreadable { reason, .. } => {
                 Err(format!("cannot verify pid={pid} before signal: {reason}"))
             }
-        }
+        };
+        send_after(last_look(|| group && leads_a_group(pid), same)?, pid, kill)
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
     {
@@ -1281,28 +1265,68 @@ fn signal_verified_inner(
     }
 }
 
-/// Unconditionally send `SIGKILL` to a dedicated process group `pgid` that this process
-/// created with [`configure_detached_process_group`], even after the group leader has exited
-/// and become an unreaped zombie (where `getpgid(leader)` returns `ESRCH` on macOS).
+/// What has to be known before a signal: whether the process leads a group, and whether it is the
+/// expected one. The second is asked last, so that nothing comes between its answer and the
+/// signal. `None`: it is another process, or it has ended.
+#[cfg(unix)]
+fn last_look(
+    leads: impl FnOnce() -> bool,
+    same: impl FnOnce() -> Result<bool, String>,
+) -> Result<Option<bool>, String> {
+    let leads = leads();
+    Ok(same()?.then_some(leads))
+}
+
+#[cfg(unix)]
+fn send_after(look: Option<bool>, pid: u32, kill: bool) -> Result<(), String> {
+    let signum = if kill { libc::SIGKILL } else { libc::SIGTERM };
+    match look {
+        None => Ok(()),
+        Some(false) => signal_pid(pid, kill),
+        Some(true) => match signal_group(pid, signum) {
+            Err(e) if e.raw_os_error() != Some(libc::ESRCH) => {
+                Err(format!("kill(-{pid}, {signum}) failed: {e}"))
+            }
+            _ => Ok(()),
+        },
+    }
+}
+
+/// Whether `pid` leads a group of its own, and not the one of this process.
 #[cfg(unix)]
 #[allow(unsafe_code)]
-pub fn kill_owned_process_group(pgid: u32) -> Result<(), String> {
-    let pgid_i32 = pgid as i32;
-    if pgid_i32 <= 0 {
+fn leads_a_group(pid: u32) -> bool {
+    let pid = pid as i32;
+    unsafe { libc::getpgid(pid) == pid && libc::getpgrp() != pid }
+}
+
+/// 0 as the signal asks only whether the group has somebody.
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn signal_group(pgid: u32, signum: i32) -> std::io::Result<()> {
+    match unsafe { libc::kill(-(pgid as i32), signum) } {
+        0 => Ok(()),
+        _ => Err(std::io::Error::last_os_error()),
+    }
+}
+
+/// Whether a group with this number has somebody. It says nothing about who that is: once the
+/// first process of a group has ended and was collected, the number can be somebody else's.
+#[cfg(unix)]
+pub fn group_has_somebody(pgid: u32) -> bool {
+    pgid > 1 && signal_group(pgid, 0).is_ok()
+}
+
+/// End everything in the group `pgid`, which this process made with
+/// [`configure_detached_process_group`]. Its first process may have ended: until somebody has
+/// waited for it, the number is its own, though macOS then says that it leads no group.
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn kill_owned_process_group(pgid: u32) -> Result<(), String> {
+    if pgid <= 1 || pgid as i32 == unsafe { libc::getpgrp() } {
         return Ok(());
     }
-    let own_pgid = unsafe { libc::getpgrp() };
-    if pgid_i32 == own_pgid {
-        return Ok(());
-    }
-    let rc = unsafe { libc::kill(-pgid_i32, libc::SIGKILL) };
-    if rc != 0 {
-        let err = std::io::Error::last_os_error();
-        if err.raw_os_error() != Some(libc::ESRCH) {
-            return Err(format!("kill(-{pgid}, SIGKILL) failed: {err}"));
-        }
-    }
-    Ok(())
+    send_after(Some(true), pgid, true)
 }
 
 /// [`kill_owned_process_group`] for the group of a direct child that has ended and that nobody has
@@ -1419,23 +1443,8 @@ pub fn configure_detached_process_group(cmd: &mut std::process::Command) {
 /// alone for legacy processes not in their own group, never signalling our own group.
 pub fn signal_process_group(pid: u32, kill: bool) -> Result<(), String> {
     #[cfg(unix)]
-    #[allow(unsafe_code)]
     {
-        let signum = if kill { libc::SIGKILL } else { libc::SIGTERM };
-        let pid_i32 = pid as i32;
-        let own_pgid = unsafe { libc::getpgrp() };
-        let target_pgid = unsafe { libc::getpgid(pid_i32) };
-        if target_pgid == pid_i32 && target_pgid != own_pgid {
-            let rc = unsafe { libc::kill(-pid_i32, signum) };
-            if rc != 0 {
-                let err = std::io::Error::last_os_error();
-                if err.raw_os_error() != Some(libc::ESRCH) {
-                    return Err(format!("kill(-{pid}, {signum}) failed: {err}"));
-                }
-            }
-            return Ok(());
-        }
-        signal_pid(pid, kill)
+        send_after(Some(leads_a_group(pid)), pid, kill)
     }
     #[cfg(windows)]
     {
@@ -3115,6 +3124,23 @@ mod windows_verified_kill_tests {
 
 #[cfg(test)]
 mod r4_probe_unit_tests {
+
+    /// Between the look at the process and the signal is nothing else: whoever gets the number of
+    /// an ended process during the other question gets no signal.
+    #[cfg(unix)]
+    #[test]
+    fn the_last_question_before_a_signal_is_who_it_is() {
+        use super::last_look;
+        let has_changed = std::cell::Cell::new(false);
+        let leads = || {
+            has_changed.set(true);
+            true
+        };
+        assert_eq!(last_look(leads, || Ok(!has_changed.get())), Ok(None));
+        assert_eq!(last_look(|| true, || Ok(true)), Ok(Some(true)));
+        let unread = || Err("cannot be read".to_owned());
+        assert_eq!(last_look(|| true, unread), Err("cannot be read".to_owned()));
+    }
 
     /// The number was given to another process: that one does not come into the job, and so it
     /// does not end with it.

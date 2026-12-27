@@ -457,11 +457,11 @@ async fn n1_gap5_stop_kills_sigterm_ignoring_helper_after_leader_exits() {
     );
 }
 
-/// M2 + M3(d): An adopted Unix service (`take_over_slug`) with `ownGroup: true` whose helper
-/// child ignores SIGTERM must still have its helper swept cleanly when stopped by the second
-/// CashPilot process.
+/// The first process of an adopted group has ended, and this app never was its parent: its number,
+/// and the group with it, can be somebody else's by now. So what stays there gets no signal, and
+/// the list of events says that something stays.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn n1_m2_adopted_unix_service_sweeps_sigterm_ignoring_helper_on_stop() {
+async fn a_group_without_its_first_process_gets_no_signal() {
     let dir = tempfile::tempdir().unwrap();
     let helper_pid_file = dir.path().join("adopted-stubborn-helper.pid");
     let body = script(&format!(
@@ -498,18 +498,27 @@ async fn n1_m2_adopted_unix_service_sweeps_sigterm_ignoring_helper_on_stop() {
     let p2 = make_provider(dir.path(), &[(url, body.clone())], |p| {
         p.adopt_poll_interval = Duration::from_millis(30);
     });
+    let said = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let events = Arc::clone(&said);
+    p2.set_event_recorder(move |_, event, detail| {
+        events
+            .lock()
+            .unwrap()
+            .push((event.to_owned(), detail.to_owned()));
+    });
     assert!(p2.take_over_slug("demo").await.unwrap());
 
     let held = p2.lock_for_change("demo", "Demo", 0).await.unwrap();
     p2.stop(&held, "demo", 0).await.unwrap();
 
-    let helper_dead = wait_until(Duration::from_secs(2), || !is_pid_alive(helper_pid)).await;
-    if !helper_dead {
-        let _ = cashpilot_desktop_runtime::process_probe::signal_pid(helper_pid as u32, true);
-    }
+    let helper_ended = wait_until(Duration::from_millis(500), || !is_pid_alive(helper_pid)).await;
+    let _ = cashpilot_desktop_runtime::process_probe::signal_pid(helper_pid as u32, true);
     assert!(!is_pid_alive(leader_pid));
+    assert!(!helper_ended, "it got a signal");
+    let group = format!("programs that it started may still run (process group {leader_pid})");
+    let said = said.lock().unwrap();
     assert!(
-        helper_dead,
-        "SIGTERM-ignoring helper pid={helper_pid} survived stop() of adopted service"
+        said.contains(&("left_running".to_owned(), group)),
+        "{said:?}"
     );
 }
