@@ -243,14 +243,14 @@ docker:
 
         async fn ask(&mut self, order: &str) -> String {
             writeln!(self.to, "{order}").unwrap();
-            let mut answer = None;
+            let answer = std::cell::OnceCell::new();
             until("an answer", || {
                 let mut new = self.lines.try_iter();
-                answer = new.find_map(|l| l.strip_prefix(ANSWER).map(str::to_owned));
-                answer.is_some()
+                let new = new.find_map(|l| l.strip_prefix(ANSWER).map(str::to_owned));
+                new.is_some_and(|new| answer.set(new).is_ok())
             })
             .await;
-            answer.unwrap()
+            answer.into_inner().unwrap()
         }
 
         async fn close(mut self) {
