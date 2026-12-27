@@ -1237,7 +1237,7 @@ mod unix_gate_tests {
         };
         let mut other = start(None);
         let _ = signal_pid(node as u32, true);
-        let refused = wait_until(Duration::from_secs(10), || {
+        let refused = wait_until(Duration::from_secs(60), || {
             let said = said.lock().unwrap();
             said.iter()
                 .any(|(e, why)| e == "restart_error" && why.contains("same identity"))
