@@ -677,6 +677,39 @@ async fn a_program_is_reported_without_docker() {
     app.close().await;
 }
 
+/// The table has what the program uses now. Another process of it is a new one there, and one that
+/// does not run has no figures.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_table_has_what_a_program_uses() {
+    let home = Home::new();
+    let app = home.open();
+    app.in_order().await;
+    app.deploy(Choice::default()).await.unwrap();
+    let figures = async || {
+        let row = app.desktop.refresh_deployments().await.unwrap().remove(0);
+        let state = app.get_app_state().await.unwrap().deployments.remove(0);
+        assert_eq!(row, state);
+        (row.cpu_percent, row.memory_mb)
+    };
+    let looks_apart = || tokio::time::sleep(Duration::from_millis(1100));
+
+    let first = figures().await;
+    assert_eq!(first.0, None, "the first look");
+    assert!(first.1.unwrap() > 0.0);
+    looks_apart().await;
+    assert!(figures().await.0.is_some());
+
+    app.desktop.restart_service(SLUG).await.unwrap();
+    let again = figures().await;
+    assert_eq!(again.0, None, "the processor of the process before");
+    assert!(again.1.unwrap() > 0.0);
+    looks_apart().await;
+    assert!(figures().await.0.is_some());
+    app.desktop.stop_service(SLUG).await.unwrap();
+    assert_eq!(figures().await, (None, None));
+    app.close().await;
+}
+
 /// While Docker does not answer, a list of the programs alone would say that the containers are
 /// gone. So the report has what the rows say, and the health and the usage wait.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
