@@ -317,6 +317,17 @@ pub fn build_command_args(template: &str, env: &BTreeMap<String, String>) -> Vec
         .collect()
 }
 
+/// What a deploy starts the program with. The binary's own args go first (native.go:354-356).
+pub fn launch_args(
+    bin: &NativeBinary,
+    svc: &NativeService,
+    env: &BTreeMap<String, String>,
+) -> Vec<String> {
+    let mut args = build_command_args(&bin.args, env);
+    args.extend(build_command_args(&svc.command, env));
+    args
+}
+
 /// Go `envSlice` (runtime.go:2302-2308). Go walks the map in random order; this
 /// walks it sorted, so state.json is stable.
 pub fn env_slice(env: &BTreeMap<String, String>) -> Vec<String> {
@@ -1162,9 +1173,7 @@ impl NativeProvider {
             .ensure_binary(held, &bin, progress, &spec.cancel)
             .await?;
         let env = build_native_env(svc, &spec.env, &self.hostname);
-        // The binary's own args go first (native.go:354-356).
-        let mut args = build_command_args(&bin.args, &env);
-        args.extend(build_command_args(&svc.command, &env));
+        let args = launch_args(&bin, svc, &env);
 
         // Check the approval before stopping a running instance (native.go:358-372).
         let reg = self.read_registry()?;

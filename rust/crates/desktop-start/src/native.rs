@@ -1067,7 +1067,7 @@ impl Desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cashpilot_desktop_native::native::is_hex_sha256;
+    use cashpilot_desktop_native::native::{build_native_env, is_hex_sha256, launch_args};
     use cashpilot_desktop_services::catalog_view::shipped;
 
     /// Nothing without a checksum is downloaded or started, so each program needs one.
@@ -1082,6 +1082,24 @@ mod tests {
         assert!(!programs.is_empty());
         for program in programs {
             assert!(is_hex_sha256(&program.sha256), "{}", program.url);
+        }
+    }
+
+    /// Mysterium offers several service types. CashPilot runs only the ones that it supports.
+    #[test]
+    fn each_mysterium_program_runs_the_supported_service_types() {
+        let catalog = DesktopCatalogProvider::new(shipped().catalog());
+        let service = NativeService::from_catalog(&catalog.get("mysterium").unwrap().raw);
+        let systems: BTreeSet<_> = service.binaries.iter().map(|b| b.os.as_str()).collect();
+        assert_eq!(systems, BTreeSet::from(["darwin", "linux", "windows"]));
+        let env = build_native_env(&service, &Default::default(), "computer");
+        for program in &service.binaries {
+            let args = launch_args(program, &service, &env);
+            let options = args.split(|arg| arg == "service").nth(1).unwrap();
+            let types = "--active-services=data_transfer,dvpn,monitoring".to_owned();
+            assert!(options.contains(&types), "{} {args:?}", program.url);
+            let userspace = args[0] == "--userspace";
+            assert_eq!(userspace, program.os == "windows", "{args:?}");
         }
     }
 
