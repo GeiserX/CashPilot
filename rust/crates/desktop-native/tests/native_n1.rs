@@ -388,8 +388,12 @@ async fn n1_gap8_log_stays_under_limit_across_handover() {
         p.log_check_interval = Duration::from_millis(30);
     });
     assert!(p2.take_over_slug("demo").await.unwrap());
-    // Let it rotate again under p2.
-    tokio::time::sleep(Duration::from_millis(150)).await;
+    // It rotates again under p2, by itself.
+    fs::remove_file(&backup_path).unwrap();
+    assert!(
+        wait_until(Duration::from_secs(4), || backup_path.exists()).await,
+        "the log must be cut while the adopted service runs"
+    );
     let tail = p2.logs("demo", 20);
     assert!(
         tail.contains("line-"),
@@ -418,8 +422,10 @@ async fn n1_gap8_log_stays_under_limit_across_handover() {
 async fn n1_gap5_stop_kills_sigterm_ignoring_helper_after_leader_exits() {
     let dir = tempfile::tempdir().unwrap();
     let helper_pid_file = dir.path().join("stubborn-helper.pid");
+    let ignores = dir.path().join("ignores-the-first-signal");
     let body = script(&format!(
-        "(trap '' TERM; sleep 60) &\necho $! > '{}'\ntrap 'exit 0' TERM\nwhile :; do sleep 0.05; done",
+        "(trap '' TERM; : > '{}'; sleep 60) &\necho $! > '{}'\ntrap 'exit 0' TERM\nwhile :; do sleep 0.05; done",
+        ignores.display(),
         helper_pid_file.display()
     ));
     let url = "https://example.invalid/earner";
@@ -434,6 +440,7 @@ async fn n1_gap5_stop_kills_sigterm_ignoring_helper_after_leader_exits() {
                 .ok()
                 .and_then(|s| s.trim().parse::<i32>().ok())
                 .is_some()
+                && ignores.exists()
         })
         .await,
         "stubborn helper pid file was never written"
