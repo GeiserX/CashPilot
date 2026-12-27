@@ -1,5 +1,5 @@
 # Trial branch only, removed with it. Services without Docker on a real Windows computer: the tests
-# of the three crates, one test that has to fail when its fix is taken out, and the real Mysterium
+# of the three crates, tests that have to fail without the guarantees of the start, and the real Mysterium
 # program without a network. It publishes nothing and has no credentials.
 name: Desktop native services on Windows
 
@@ -40,28 +40,27 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 25
         run: cargo test --locked --no-fail-fast -p cashpilot-desktop-runtime --features fault-injection 2>&1 | tee "$RUNNER_TEMP/runtime.log"
-      # Without the fix, the node goes on after the list could not be written. The same test is
-      # green first, and the changed program is built on its own, so only the assertion can be red.
-      - name: See test_windows_step5_failure_kills_spawned_node_and_leaks_none fail without its fix
+      - name: Check that the tests of the first thread ran
         if: ${{ !cancelled() }}
-        timeout-minutes: 20
         run: |
-          log="$RUNNER_TEMP/red.log"
-          test=(cargo test --locked -p cashpilot-desktop-native --test native_gate)
-          "${test[@]}" 2>&1 | tee "$log"
-          grep -qF 'native_gate (windows): 5 passed; 0 failed' "$log"
-          # Not the file of the checkout: that one can have the line ends of Windows.
-          git show HEAD:.github/windows-native/step5-red.patch > "$RUNNER_TEMP/red.patch"
-          (cd .. && git apply --ignore-whitespace "$RUNNER_TEMP/red.patch")
-          test "$(git diff --name-only)" = rust/crates/desktop-native/src/native.rs
-          "${test[@]}" --no-run
           rc=0
-          "${test[@]}" > "$log" 2>&1 || rc=$?
-          cat "$log"
-          git checkout -- crates/desktop-native/src/native.rs
-          test "$rc" -ne 0 || { echo "::error::the test is green without its fix"; exit 1; }
-          grep -qF 'the node runs on: ' "$log" || { echo "::error::it failed, but not with its own assertion"; exit 1; }
-          echo "Red as expected (exit $rc): $(grep -F 'the node runs on: ' "$log")" | tee -a "$GITHUB_STEP_SUMMARY"
+          for test in a_process_that_is_suspended_twice_does_not_run_yet the_first_thread_is_the_oldest_one; do
+            grep -E "^test process_probe::r4_probe_unit_tests::$test \.\.\. ok" "$RUNNER_TEMP/runtime.log" ||
+              { echo "::error::not run or not green: $test"; rc=1; }
+          done
+          exit $rc
+      # The tests of the start were green above. Each patch takes one guarantee out of the gate, and
+      # only the assertion for it may be red.
+      - name: See the tests of the start fail without its guarantees
+        if: ${{ !cancelled() }}
+        timeout-minutes: 25
+        run: |
+          red=../.github/windows-native/red.sh
+          rc=0
+          bash $red red-runs-at-once native_gate 'the app: it did not wait' || rc=1
+          bash $red red-stays-behind native_gate 'the app ended, and the node stayed' || rc=1
+          bash $red red-stays-behind native_races 'still there: [' || rc=1
+          exit $rc
       - name: Sum up
         if: ${{ !cancelled() }}
         run: bash ../.github/windows-native/summary.sh native runtime

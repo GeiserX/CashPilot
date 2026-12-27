@@ -1,0 +1,13 @@
+diff --git a/rust/crates/desktop-runtime/src/process_probe.rs b/rust/crates/desktop-runtime/src/process_probe.rs
+index cf9b8e356..88713461b 100644
+--- a/rust/crates/desktop-runtime/src/process_probe.rs
++++ b/rust/crates/desktop-runtime/src/process_probe.rs
+@@ -1755,7 +1755,7 @@ pub fn windows_gate(
+ 
+     // Never closed here: that would end this process before it could say why.
+     let both = std::mem::ManuallyDrop::new(NativeJob::new()?);
+-    both.ends_with_its_owner(true)?;
++    both.ends_with_its_owner(false)?;
+     both.add(unsafe { GetCurrentProcess() } as _)?;
+ 
+     let child = std::process::Command::new(program)

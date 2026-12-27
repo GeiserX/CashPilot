@@ -9,7 +9,7 @@
 use cashpilot_desktop_app::{BoxFuture, FakeDirectStart};
 use cashpilot_desktop_native::firewall::{FirewallHost, HostFirewall, firewall_rule_name};
 use cashpilot_desktop_native::native::{
-    Downloader, NATIVE_GATE_FLAG, NativeDeploySpec, NativeProvider, NativeService, os_identity,
+    Downloader, Gate, NATIVE_GATE_FLAG, NativeDeploySpec, NativeProvider, NativeService, os_identity,
     run_native_gate,
 };
 use cashpilot_desktop_runtime::process_probe::{is_pid_alive, list_candidate_pids, signal_pid};
@@ -266,7 +266,7 @@ async fn the_real_node(dir: PathBuf) {
         Arc::new(HostFirewall(ThisFirewall)),
         Arc::new(source),
     );
-    engine.set_gate_exe(std::env::current_exe().unwrap());
+    engine.set_gate(Gate::of_this_app());
     let events = Arc::new(Mutex::new(Vec::new()));
     let all = Arc::clone(&events);
     engine.set_event_recorder(move |_, event, detail| {

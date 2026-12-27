@@ -1,0 +1,16 @@
+diff --git a/rust/crates/desktop-runtime/src/process_probe.rs b/rust/crates/desktop-runtime/src/process_probe.rs
+index cf9b8e356..5209c4817 100644
+--- a/rust/crates/desktop-runtime/src/process_probe.rs
++++ b/rust/crates/desktop-runtime/src/process_probe.rs
+@@ -1769,10 +1769,10 @@ pub fn windows_gate(
+         .map_err(|e| format!("spawn {}: {e}", program.display()))?;
+     let (exe_path, create_time_ms) = windows_identity_of(child.as_raw_handle() as _)
+         .map_err(|e| format!("the new process cannot be identified: Win32 error {e}"))?;
++    windows_resume(child.id())?;
+     may_run(child.id(), &exe_path, create_time_ms)?;
+     // In this order: when this process ends in between, the program ends too, and the list of the
+     // app names a program that has ended.
+-    windows_resume(child.id())?;
+     both.ends_with_its_owner(false)
+ }
+ 

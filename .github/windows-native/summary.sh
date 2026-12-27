@@ -9,7 +9,7 @@ set -euo pipefail
     awk '/^test result:/ { p += $4; f += $6; i += $8 }
          END { printf "%d passed, %d failed, %d ignored\n", p, f, i }' "$log"
     echo '```'
-    grep -E "^test .* FAILED$|panicked at |^native_gate|could not compile|^error" "$log" | sort -u || echo "no red test"
+    grep -E "^test .* FAILED$|panicked at |^native_(gate|races|window)|could not compile|^error" "$log" | sort -u || echo "no red test"
     echo '```'
     # A file whose tests are all for another system is green and shows nothing.
     awk '/^ +Running /     { if (file) print "No test ran in " file; file = $2 == "unittests" ? $3 : $2 }
@@ -18,8 +18,8 @@ set -euo pipefail
          /^ +Doc-tests /   { if (file) print "No test ran in " file; file = "" }
          END               { if (file) print "No test ran in " file }' "$log" | sed 's/$/  /'
     if [ "$name" = start ]; then
-      echo "Known before this run: \`tests/fleet.rs:569\` and \`:629\` are unreliable and are being fixed,"
-      echo "\`tests/start.rs:868\` is a real red. They still count as red here."
+      echo "Red in some earlier runs: \`tests/fleet.rs:569\` and \`:629\`, \`tests/start.rs:868\`."
+      echo "They still count as red here."
     fi
   done
 } >> "$GITHUB_STEP_SUMMARY"
