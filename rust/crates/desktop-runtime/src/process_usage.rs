@@ -87,6 +87,10 @@ fn from_stat(line: &str, ticks_a_second: u64, page: u64) -> Option<Used> {
     // The name of the program can have spaces and brackets.
     let (_, rest) = line.rsplit_once(')')?;
     let rest: Vec<&str> = rest.split_whitespace().collect();
+    // It has ended, and only its line is left until its parent asks for the result.
+    if matches!(rest.first(), Some(&("Z" | "X"))) {
+        return None;
+    }
     let number = |at: usize| rest.get(at)?.parse::<u64>().ok();
     let ticks = number(11)? + number(12)?;
     Some(Used {
@@ -154,12 +158,12 @@ mod system {
 #[allow(unsafe_code)]
 mod system {
     use std::time::Duration;
-    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME};
+    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, STILL_ACTIVE};
     use windows_sys::Win32::System::ProcessStatus::{
         K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
     };
     use windows_sys::Win32::System::Threading::{
-        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
     };
 
     fn number(time: FILETIME) -> u64 {
@@ -176,8 +180,14 @@ mod system {
             let [mut start, mut end, mut kernel, mut user]: [FILETIME; 4] = std::mem::zeroed();
             let mut memory: PROCESS_MEMORY_COUNTERS = std::mem::zeroed();
             let size = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+            let mut code = 0;
+            // The system answers for an ended process too, as long as any program has a handle of
+            // it. So this is asked last: the process can end between the questions. One that ends
+            // with the code 259, which is STILL_ACTIVE, still counts as running.
             let done = GetProcessTimes(process, &mut start, &mut end, &mut kernel, &mut user) != 0
-                && K32GetProcessMemoryInfo(process, &mut memory, size) != 0;
+                && K32GetProcessMemoryInfo(process, &mut memory, size) != 0
+                && GetExitCodeProcess(process, &mut code) != 0
+                && code == STILL_ACTIVE as u32;
             CloseHandle(process);
             done.then(|| super::Used {
                 start: number(start),
@@ -247,9 +257,12 @@ mod tests {
         };
         assert_eq!(from_stat(line, 100, 16_384), Some(used));
         assert_eq!(from_stat("42 (a) S 1 40", 100, 4096), None);
+        for ended in ["b) Z 1", "b) X 1"] {
+            assert_eq!(from_stat(&line.replace("b) S 1", ended), 100, 4096), None);
+        }
     }
 
-    /// Read from the real system: this process, and one that ended.
+    /// Read from the real system: this process, and one that ended while its handle is still open.
     #[test]
     fn a_process_is_measured_while_it_runs() {
         let meter = UsageMeter::default();
@@ -273,8 +286,7 @@ mod tests {
             .unwrap();
         let pid = ended.id();
         ended.wait().unwrap();
-        // On Windows a process can be asked as long as somebody has a handle of it.
-        drop(ended);
         assert_eq!(meter.measure(pid), Usage::default());
+        drop(ended);
     }
 }
