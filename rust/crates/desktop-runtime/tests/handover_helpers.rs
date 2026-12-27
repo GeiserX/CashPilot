@@ -430,6 +430,22 @@ fn a_folder_that_a_second_question_gives_proves_the_helper() {
     assert_eq!(case.stop(), Ok(vec![PID]));
 }
 
+/// A drive can be there only for the session of the helper. Its folder is not "another one" then,
+/// also when it does not look like this one.
+#[test]
+fn a_windows_helper_whose_folder_is_not_to_be_found_is_no_stranger() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = r"Q:\Only there\CashPilot Desktop";
+    let table = Table::new([(PID, alive(daemon(Path::new(folder))))]);
+    let (stop, stopped) = Case::windows(tmp.path(), &table).stop().unwrap_err();
+    assert!(stop.cause.contains(folder), "{}", stop.cause);
+    assert_eq!((stopped, table.signals()), (vec![], vec![]));
+    // On the other systems a folder that is gone is another one, as before.
+    let gone = daemon(&tmp.path().join("gone"));
+    table.live.lock().unwrap().insert(PID, alive(gone));
+    assert_eq!(Case::new(tmp.path(), &table).find(), Ok(vec![]));
+}
+
 /// The folder is asked for at the search, before the first stop of all, and once more directly
 /// before the signal. A change at any of them stops nothing.
 #[test]
@@ -588,6 +604,12 @@ mod on_windows {
         assert_eq!(judged(&own, helper()), (Ok(1), true, false));
         // The helper of another folder goes on.
         assert_eq!(judged(&standard, helper()), (Ok(0), false, true));
+        // One whose folder is not to be found goes on too, and the app does not start.
+        let gone = roaming.path().join("gone");
+        let (found, stopped, runs) = judged(&standard, start(&program(), &[(FOLDER, &gone)]));
+        let stop = found.unwrap_err();
+        assert!(stop.cause.contains("cannot be found"), "{}", stop.cause);
+        assert_eq!((stopped, runs), (false, true));
     }
 
     /// A Windows folder can hold `Pilot` and `pilot`. The helper of the other one goes on. Where

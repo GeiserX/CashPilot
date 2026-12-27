@@ -1048,7 +1048,7 @@ pub(crate) fn compare_folders(a: &Path, b: &Path, os: TargetOs) -> FolderCompari
 
 /// What stands at the path of a folder.
 #[derive(Debug)]
-enum FolderSeen {
+pub(crate) enum FolderSeen {
     Missing,
     Is(FolderId),
     /// Something is there, and which folder it is cannot be told.
@@ -1057,26 +1057,32 @@ enum FolderSeen {
 
 /// Which folder it is on this computer.
 #[derive(Debug)]
-struct FolderId {
+pub(crate) struct FolderId {
     volume: u64,
     index: u64,
     /// The longer form, where the file system has it. Only that one tells all folders of a ReFS
     /// volume apart.
     long: Option<(u64, [u8; 16])>,
-    /// Open while two folders are compared, so that neither can be replaced meanwhile.
+    /// Open while two folders are compared: it keeps the number with this folder, so no new one
+    /// gets it. The folder can still be renamed.
     _open: Option<fs::File>,
 }
 
 impl FolderId {
-    fn is(&self, other: &Self) -> bool {
+    /// One folder always has the same short number, so two of them are two folders. When only one
+    /// has the longer form, an equal short number is no proof: `None`.
+    fn is(&self, other: &Self) -> Option<bool> {
+        let same_short = (self.volume, self.index) == (other.volume, other.index);
         match (&self.long, &other.long) {
-            (Some(a), Some(b)) => a == b,
-            _ => (self.volume, self.index) == (other.volume, other.index),
+            (Some(a), Some(b)) => Some(a == b),
+            (None, None) => Some(same_short),
+            _ if same_short => None,
+            _ => Some(false),
         }
     }
 }
 
-fn look_at_folder(path: &Path) -> FolderSeen {
+pub(crate) fn look_at_folder(path: &Path) -> FolderSeen {
     match folder_id(path) {
         Ok(id) if id.index == 0 && id.long.is_none() => {
             FolderSeen::Unknown(format!("{} has no file number", path.display()))
@@ -1150,14 +1156,16 @@ fn compare_windows_folders(a: (&Path, FolderSeen), b: (&Path, FolderSeen)) -> Fo
         FolderComparison::Indeterminate(format!("{} and {}: {why}", a.display(), b.display()))
     };
     match (&a_seen, &b_seen) {
-        (FolderSeen::Is(a), FolderSeen::Is(b)) if !a.is(b) => FolderComparison::Different,
-        (FolderSeen::Is(_), FolderSeen::Is(_)) if same_letters => FolderComparison::Same,
-        // A copy of a whole volume has the numbers of the first one.
-        (FolderSeen::Is(_), FolderSeen::Is(_)) => {
-            unknown("two places with the same file number, which can be one folder or a copy")
-        }
-        (FolderSeen::Unknown(why), FolderSeen::Is(_) | FolderSeen::Unknown(_))
-        | (FolderSeen::Is(_), FolderSeen::Unknown(why)) => unknown(why),
+        (FolderSeen::Is(a), FolderSeen::Is(b)) => match a.is(b) {
+            Some(false) => FolderComparison::Different,
+            Some(true) if same_letters => FolderComparison::Same,
+            // A copy of a whole volume has the numbers of the first one.
+            Some(true) => {
+                unknown("two places with the same file number, which can be one folder or a copy")
+            }
+            None => unknown("only one of them has a long file number"),
+        },
+        (FolderSeen::Unknown(why), _) | (_, FolderSeen::Unknown(why)) => unknown(why),
         // Neither is there, so there is no data that could be mixed up.
         (FolderSeen::Missing, FolderSeen::Missing) if same_letters => FolderComparison::Same,
         _ if same_letters => unknown("only one of them is there"),
@@ -4373,18 +4381,26 @@ mod folder_tests {
             different
         );
         assert_eq!(
-            compare((large, is(1, 7, Some(1))), (small, is(1, 7, None))),
-            same
+            compare((large, is(1, 7, None)), (elsewhere, is(2, 7, None))),
+            different
         );
+        // Only one has a long number, as our folder has and one on a USB stick may not: another
+        // short number is another folder, the same one is no proof.
+        for (a, b) in [(Some(1), None), (None, Some(1))] {
+            let usb_stick = (elsewhere, is(2, 7, b));
+            assert_eq!(compare((large, is(1, 7, a)), usb_stick), different);
+            assert_eq!(
+                compare((large, is(1, 7, a)), (small, is(1, 7, b))),
+                unknown()
+            );
+        }
         // The same number at two places: one folder, or the copy of a volume.
         assert_eq!(
             compare((large, is(1, 7, Some(1))), (elsewhere, is(1, 7, Some(1)))),
             unknown()
         );
-        assert_eq!(
-            compare((large, is(1, 7, None)), (elsewhere, is(2, 7, None))),
-            different
-        );
+        assert_eq!(compare((large, failed()), (elsewhere, Missing)), unknown());
+        assert_eq!(compare((large, Missing), (elsewhere, failed())), unknown());
         for (a, b) in [
             (failed(), is(1, 7, None)),
             (is(1, 7, None), failed()),
