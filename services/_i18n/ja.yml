@@ -2192,8 +2192,8 @@ kryptex-xmr.rating.pros.7.text:
   text: "Kryptex は 2022 年 8 月に、マイニングプールへの直接アクセスを開始しました。"
   source: "3c8d6d513ec6"
 mysterium.description:
-  text: "MystNodes(Mysterium Network)は、ブロックチェーン技術で構築された分散型の VPN およびプロキシネットワークです。ユーザーに VPN、プロキシ、データスクレイピングのサービスを提供するノードを動かして、MYST トークンを獲得します。NET_ADMIN、SETUID、SETGID のケーパビリティと TUN デバイスが必要で、TUN デバイスは、フェンスで囲まれた収益アプリ用ブリッジ上の、ノード自身のネットワーク名前空間の中で使われます。ノード管理用のウェブ UI が組み込まれています。家庭用回線でも VPS でも動作しますが、紹介ボーナスは住宅用 IP のノードにのみ支払われます。\n"
-  source: "7d3687f6edbd"
+  text: "MystNodes(Mysterium Network)は、ブロックチェーン技術で構築された分散型の VPN およびプロキシネットワークです。ユーザーに VPN とプロキシのサービスを提供するノードを動かして、MYST トークンを獲得します。NET_ADMIN、SETUID、SETGID のケーパビリティと TUN デバイスが必要で、TUN デバイスは、フェンスで囲まれた収益アプリ用ブリッジ上の、ノード自身のネットワーク名前空間の中で使われます。ノード管理用のウェブ UI が組み込まれています。家庭用回線でも VPS でも動作しますが、紹介ボーナスは住宅用 IP のノードにのみ支払われます。\n"
+  source: "c2556b63471f"
 mysterium.short_description:
   text: "分散型 VPN ノード - ブロックチェーンベース、VPS で動作"
   source: "ad1413ac81fa"
@@ -2267,8 +2267,8 @@ mysterium.daily_reward.how:
   text: "Rewards ページを開き、毎月の配布から 30 日以内に Claim Rewards を押してください。"
   source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
-  text: "帯域です。あなたの回線は Mysterium ネットワークの出口ノードとして使われ、このネットワークは VPN、プロキシ、そしてデータスクレイピングのサービスを販売しています。住宅用 IP から出ていくスクレイピングのトラフィックは最も苦情を招きやすい用途で、ノードがこの 3 つのどれを運ぶかは選べません。"
-  source: "004fea96f9af"
+  text: "帯域です。あなたの回線は Mysterium ネットワークの出口ノードとして使われ、このネットワークは VPN、プロキシ、そしてデータスクレイピングのサービスを販売しています。既定の起動コマンドでは、ノードは VPN、データ転送、モニタリングを提供し、データスクレイピングは提供しません。"
+  source: "4d9cde02e3f6"
 mysterium.disclosure.third_party_traffic:
   text: "はい。見知らぬ人があなたの IP アドレス経由でトラフィックを送ります — それが商品そのものです。"
   source: "7ba94dcdb6fd"

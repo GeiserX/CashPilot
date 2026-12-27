@@ -2192,8 +2192,8 @@ kryptex-xmr.rating.pros.7.text:
   text: "Kryptex, madencilik havuzlarını Ağustos 2022'de doğrudan erişime açtı."
   source: "3c8d6d513ec6"
 mysterium.description:
-  text: "MystNodes (Mysterium Network), blokzincir teknolojisi üzerine kurulu merkeziyetsiz bir VPN ve proxy ağıdır. Kullanıcılara VPN, proxy ve veri kazıma hizmetleri sunan bir düğüm çalıştırarak MYST token kazanırsınız. NET_ADMIN, SETUID ve SETGID yetkileri ile bir TUN cihazı gerektirir; bunları bariyerli kazanç uygulaması köprüsündeki kendi ağ ad alanı içinde kullanır. Düğüm yönetimi için yerleşik bir web arayüzü içerir. Hem ev hem de VPS bağlantılarında çalışır, ancak referans bonusu yalnızca ev IP'si üzerindeki düğümler için ödenir.\n"
-  source: "7d3687f6edbd"
+  text: "MystNodes (Mysterium Network), blokzincir teknolojisi üzerine kurulu merkeziyetsiz bir VPN ve proxy ağıdır. Kullanıcılara VPN ve proxy hizmetleri sunan bir düğüm çalıştırarak MYST token kazanırsınız. NET_ADMIN, SETUID ve SETGID yetkileri ile bir TUN cihazı gerektirir; bunları bariyerli kazanç uygulaması köprüsündeki kendi ağ ad alanı içinde kullanır. Düğüm yönetimi için yerleşik bir web arayüzü içerir. Hem ev hem de VPS bağlantılarında çalışır, ancak referans bonusu yalnızca ev IP'si üzerindeki düğümler için ödenir.\n"
+  source: "c2556b63471f"
 mysterium.short_description:
   text: "Merkeziyetsiz VPN düğümü - blokzincir tabanlı, VPS'te çalışır"
   source: "ad1413ac81fa"
@@ -2267,8 +2267,8 @@ mysterium.daily_reward.how:
   text: "Rewards sayfasını açın ve aylık dağıtımdan sonraki 30 gün içinde Claim Rewards'a basın."
   source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
-  text: "Bant genişliği. Bağlantınız, VPN, proxy VE veri kazıma hizmetleri satan Mysterium ağı için çıkış düğümü olarak kullanılır. Bir ev IP'sinden çıkan kazıma trafiği, şikâyet çekme olasılığı en yüksek kullanımdır ve düğümünüzün bu üçünden hangisini taşıyacağını seçemezsiniz."
-  source: "004fea96f9af"
+  text: "Bant genişliği. Bağlantınız, VPN, proxy VE veri kazıma hizmetleri satan Mysterium ağı için çıkış düğümü olarak kullanılır. Varsayılan başlatma komutuyla düğümünüz VPN, veri aktarımı ve izleme sunar, veri kazıma sunmaz."
+  source: "4d9cde02e3f6"
 mysterium.disclosure.third_party_traffic:
   text: "Evet. Yabancılar trafiklerini sizin IP adresiniz üzerinden yönlendirir; ürün tam olarak budur."
   source: "7ba94dcdb6fd"

@@ -2192,8 +2192,8 @@ kryptex-xmr.rating.pros.7.text:
   text: "Binuksan ng Kryptex ang mga mining pool nito para sa direktang access noong Agosto 2022."
   source: "3c8d6d513ec6"
 mysterium.description:
-  text: "Ang MystNodes (Mysterium Network) ay isang decentralized na VPN at proxy network na binuo sa blockchain technology. Kumikita ka ng MYST token sa pagpapatakbo ng node na nagbibigay ng VPN, proxy at data scraping service sa mga user. Kailangan nito ang mga capability na NET_ADMIN, SETUID at SETGID at isang TUN device, na ginagamit nito sa loob ng sarili nitong network namespace sa naka-bakod na earner bridge. May kasama itong built-in na web UI para sa pamamahala ng node. Gumagana ito sa parehong residential at VPS na koneksyon, pero binabayaran lang ang referral bonus para sa mga node na nasa residential IP.\n"
-  source: "7d3687f6edbd"
+  text: "Ang MystNodes (Mysterium Network) ay isang decentralized na VPN at proxy network na binuo sa blockchain technology. Kumikita ka ng MYST token sa pagpapatakbo ng node na nagbibigay ng VPN at proxy service sa mga user. Kailangan nito ang mga capability na NET_ADMIN, SETUID at SETGID at isang TUN device, na ginagamit nito sa loob ng sarili nitong network namespace sa naka-bakod na earner bridge. May kasama itong built-in na web UI para sa pamamahala ng node. Gumagana ito sa parehong residential at VPS na koneksyon, pero binabayaran lang ang referral bonus para sa mga node na nasa residential IP.\n"
+  source: "c2556b63471f"
 mysterium.short_description:
   text: "Decentralized VPN node - batay sa blockchain, gumagana sa VPS"
   source: "ad1413ac81fa"
@@ -2267,8 +2267,8 @@ mysterium.daily_reward.how:
   text: "Buksan ang page na Rewards at pindutin ang Claim Rewards sa loob ng 30 araw mula sa buwanang distribusyon."
   source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
-  text: "Bandwidth. Ginagamit ang koneksyon mo bilang exit node ng Mysterium network, na nagbebenta ng VPN, proxy AT data-scraping service. Ang scraping traffic na lumalabas sa residential IP ang paggamit na pinakamalamang na umani ng reklamo, at hindi mo mapipili kung alin sa tatlo ang dadalhin ng node mo."
-  source: "004fea96f9af"
+  text: "Bandwidth. Ginagamit ang koneksyon mo bilang exit node ng Mysterium network, na nagbebenta ng VPN, proxy AT data-scraping service. Sa default na start command, nag-aalok ang node mo ng VPN, data transfer at monitoring, pero hindi ng data scraping."
+  source: "4d9cde02e3f6"
 mysterium.disclosure.third_party_traffic:
   text: "Oo. Idinadaan ng mga estranghero ang traffic nila sa iyong IP address — iyon mismo ang produkto."
   source: "7ba94dcdb6fd"

@@ -2192,8 +2192,8 @@ kryptex-xmr.rating.pros.7.text:
   text: "Kryptex는 2022년 8월에 채굴 풀을 직접 이용할 수 있도록 공개했습니다."
   source: "3c8d6d513ec6"
 mysterium.description:
-  text: "MystNodes(Mysterium Network)는 블록체인 기술 기반의 탈중앙화 VPN 및 프록시 네트워크입니다. 사용자에게 VPN, 프록시, 데이터 스크래핑 서비스를 제공하는 노드를 실행하여 MYST 토큰을 받습니다. NET_ADMIN, SETUID, SETGID 권한(capabilities)과 TUN 장치가 필요하며, 차단벽이 적용된 수익 앱 브리지 위의 자체 네트워크 네임스페이스 안에서 이를 사용합니다. 노드 관리를 위한 웹 UI가 내장되어 있습니다. 가정용과 VPS 연결 모두에서 작동하지만, 추천 보너스는 가정용 IP의 노드에만 지급됩니다.\n"
-  source: "7d3687f6edbd"
+  text: "MystNodes(Mysterium Network)는 블록체인 기술 기반의 탈중앙화 VPN 및 프록시 네트워크입니다. 사용자에게 VPN 및 프록시 서비스를 제공하는 노드를 실행하여 MYST 토큰을 받습니다. NET_ADMIN, SETUID, SETGID 권한(capabilities)과 TUN 장치가 필요하며, 차단벽이 적용된 수익 앱 브리지 위의 자체 네트워크 네임스페이스 안에서 이를 사용합니다. 노드 관리를 위한 웹 UI가 내장되어 있습니다. 가정용과 VPS 연결 모두에서 작동하지만, 추천 보너스는 가정용 IP의 노드에만 지급됩니다.\n"
+  source: "c2556b63471f"
 mysterium.short_description:
   text: "탈중앙화 VPN 노드 - 블록체인 기반, VPS에서 작동"
   source: "ad1413ac81fa"
@@ -2267,8 +2267,8 @@ mysterium.daily_reward.how:
   text: "Rewards 페이지를 열고 매월 분배 후 30일 이내에 Claim Rewards를 누르세요."
   source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
-  text: "대역폭입니다. 사용자의 연결이 Mysterium 네트워크의 출구 노드로 쓰이며, 이 네트워크는 VPN, 프록시, 그리고 데이터 스크래핑 서비스를 판매합니다. 가정용 IP에서 나가는 스크래핑 트래픽이 신고를 가장 많이 받는 용도이며, 노드가 셋 중 어떤 트래픽을 전달할지는 선택할 수 없습니다."
-  source: "004fea96f9af"
+  text: "대역폭입니다. 사용자의 연결이 Mysterium 네트워크의 출구 노드로 쓰이며, 이 네트워크는 VPN, 프록시, 그리고 데이터 스크래핑 서비스를 판매합니다. 기본 시작 명령을 쓰면 노드는 VPN, 데이터 전송, 모니터링을 제공하고 데이터 스크래핑은 제공하지 않습니다."
+  source: "4d9cde02e3f6"
 mysterium.disclosure.third_party_traffic:
   text: "예. 모르는 사람이 사용자의 IP 주소를 통해 트래픽을 보냅니다 — 그것이 바로 이 상품입니다."
   source: "7ba94dcdb6fd"

@@ -10,6 +10,17 @@ Every release, grouped by what changed. Generated from commit history.
 Releases before `1.0.0` were recorded by hand and are kept verbatim in
 [docs/changelog-0.x-handwritten.md](docs/changelog-0.x-handwritten.md).
 
+## [3.7.5] - 2026-12-27
+
+### Catalog
+
+- Mysterium: the start command now selects the service types that the node offers: VPN, data transfer and monitoring. The node no longer offers the data scraping service. The service page and the [Mysterium guide](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/mysterium.md) say the same.
+
+### What to do
+
+- Update CashPilot and its workers to 3.7.5. Then redeploy Mysterium from the dashboard on each machine that runs it. A running node keeps its old start command until you redeploy it. The node keeps its identity and its data volume.
+- If you created the Mysterium container by hand, add `--active-services=data_transfer,dvpn,monitoring` after the word `service` and create the container again with the same data volume.
+
 ## [3.7.4] - 2026-12-25
 
 ### Catalog

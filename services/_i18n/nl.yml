@@ -2192,8 +2192,8 @@ kryptex-xmr.rating.pros.7.text:
   text: "Kryptex heeft zijn miningpools in augustus 2022 opengesteld voor directe toegang."
   source: "3c8d6d513ec6"
 mysterium.description:
-  text: "MystNodes (Mysterium Network) is een gedecentraliseerd VPN- en proxynetwerk op basis van blockchaintechnologie. Je verdient MYST-tokens door een node te draaien die VPN-, proxy- en datascrapingdiensten aan gebruikers levert. Vereist de capabilities NET_ADMIN, SETUID en SETGID en een TUN-apparaat, dat het binnen een eigen netwerknamespace op de afgeschermde bridge voor verdien-apps gebruikt. Bevat een ingebouwde web-UI voor het beheer van de node. Werkt op zowel residentiële als VPS-verbindingen, maar de verwijzingsbonus wordt alleen betaald voor nodes op een residentieel IP-adres.\n"
-  source: "7d3687f6edbd"
+  text: "MystNodes (Mysterium Network) is een gedecentraliseerd VPN- en proxynetwerk op basis van blockchaintechnologie. Je verdient MYST-tokens door een node te draaien die VPN- en proxydiensten aan gebruikers levert. Vereist de capabilities NET_ADMIN, SETUID en SETGID en een TUN-apparaat, dat het binnen een eigen netwerknamespace op de afgeschermde bridge voor verdien-apps gebruikt. Bevat een ingebouwde web-UI voor het beheer van de node. Werkt op zowel residentiële als VPS-verbindingen, maar de verwijzingsbonus wordt alleen betaald voor nodes op een residentieel IP-adres.\n"
+  source: "c2556b63471f"
 mysterium.short_description:
   text: "Gedecentraliseerde VPN-node - op basis van blockchain, werkt op VPS"
   source: "ad1413ac81fa"
@@ -2267,8 +2267,8 @@ mysterium.daily_reward.how:
   text: "Open de pagina Rewards en klik binnen 30 dagen na de maandelijkse verdeling op Claim Rewards."
   source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
-  text: "Bandbreedte. Je verbinding wordt gebruikt als exit-node voor het Mysterium-netwerk, dat VPN-, proxy- EN datascrapingdiensten verkoopt. Scrapingverkeer dat vanaf een residentieel IP-adres vertrekt, levert het vaakst klachten op, en je kunt niet kiezen welke van de drie je node doorgeeft."
-  source: "004fea96f9af"
+  text: "Bandbreedte. Je verbinding wordt gebruikt als exit-node voor het Mysterium-netwerk, dat VPN-, proxy- EN datascrapingdiensten verkoopt. Met de standaard startopdracht biedt je node VPN, gegevensoverdracht en monitoring aan, maar geen datascraping."
+  source: "4d9cde02e3f6"
 mysterium.disclosure.third_party_traffic:
   text: "Ja. Vreemden sturen hun verkeer via jouw IP-adres — dat is het product."
   source: "7ba94dcdb6fd"

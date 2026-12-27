@@ -2192,8 +2192,8 @@ kryptex-xmr.rating.pros.7.text:
   text: "Kryptex mở các pool đào để truy cập trực tiếp vào tháng 8 năm 2022."
   source: "3c8d6d513ec6"
 mysterium.description:
-  text: "MystNodes (Mysterium Network) là một mạng VPN và proxy phi tập trung xây dựng trên công nghệ blockchain. Bạn kiếm token MYST bằng cách chạy một nút cung cấp dịch vụ VPN, proxy và thu thập dữ liệu cho người dùng. Cần các quyền NET_ADMIN, SETUID và SETGID cùng một thiết bị TUN, mà nó dùng bên trong network namespace riêng trên bridge có hàng rào dành cho ứng dụng kiếm tiền. Có sẵn giao diện web để quản lý nút. Chạy được trên cả kết nối dân cư lẫn VPS, nhưng thưởng giới thiệu chỉ được trả cho nút dùng IP dân cư.\n"
-  source: "7d3687f6edbd"
+  text: "MystNodes (Mysterium Network) là một mạng VPN và proxy phi tập trung xây dựng trên công nghệ blockchain. Bạn kiếm token MYST bằng cách chạy một nút cung cấp dịch vụ VPN và proxy cho người dùng. Cần các quyền NET_ADMIN, SETUID và SETGID cùng một thiết bị TUN, mà nó dùng bên trong network namespace riêng trên bridge có hàng rào dành cho ứng dụng kiếm tiền. Có sẵn giao diện web để quản lý nút. Chạy được trên cả kết nối dân cư lẫn VPS, nhưng thưởng giới thiệu chỉ được trả cho nút dùng IP dân cư.\n"
+  source: "c2556b63471f"
 mysterium.short_description:
   text: "Nút VPN phi tập trung - dựa trên blockchain, chạy được trên VPS"
   source: "ad1413ac81fa"
@@ -2267,8 +2267,8 @@ mysterium.daily_reward.how:
   text: "Mở trang Rewards và nhấn Claim Rewards trong vòng 30 ngày sau đợt phân phối hằng tháng."
   source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
-  text: "Băng thông. Kết nối của bạn được dùng làm nút thoát cho mạng Mysterium, mạng này bán dịch vụ VPN, proxy VÀ thu thập dữ liệu. Lưu lượng thu thập dữ liệu đi ra từ IP dân cư là loại dễ bị khiếu nại nhất, và bạn không thể chọn nút của mình chuyển loại nào trong ba loại đó."
-  source: "004fea96f9af"
+  text: "Băng thông. Kết nối của bạn được dùng làm nút thoát cho mạng Mysterium, mạng này bán dịch vụ VPN, proxy VÀ thu thập dữ liệu. Với lệnh khởi động mặc định, nút của bạn cung cấp VPN, truyền dữ liệu và giám sát, không cung cấp thu thập dữ liệu."
+  source: "4d9cde02e3f6"
 mysterium.disclosure.third_party_traffic:
   text: "Có. Người lạ định tuyến lưu lượng của họ qua địa chỉ IP của bạn — đó chính là sản phẩm."
   source: "7ba94dcdb6fd"

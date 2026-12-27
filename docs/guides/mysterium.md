@@ -513,7 +513,6 @@ A missing device (cause 1) looks like this:
 
 ```json
 {"statuses":{"data_transfer":{"tun_device_problem":14},
-             "scraping":{"tun_device_problem":14},
              "monitoring":{"connect_fail":5,"tun_device_problem":1}}}
 ```
 
@@ -522,8 +521,7 @@ only `connect_fail`:
 
 ```json
 {"statuses":{"data_transfer":{"connect_fail":2},
-             "monitoring":{"connect_fail":2},
-             "scraping":{"connect_fail":4}}}
+             "monitoring":{"connect_fail":2}}}
 ```
 
 In both cases `docker exec cashpilot-mysterium wget -qO- http://127.0.0.1:4050/node/monitoring-status` returns
@@ -576,7 +574,8 @@ docker create --name cashpilot-mysterium \
   --ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 \
   --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 \
   --udp.ports=23000:23029 \
-  service --agreed-terms-and-conditions
+  service --active-services=data_transfer,dvpn,monitoring \
+  --agreed-terms-and-conditions
 ```
 
 If a reverse proxy reaches this node's WebUI, add a `-p <address>:4449:4449` for

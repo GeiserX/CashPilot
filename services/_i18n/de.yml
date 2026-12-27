@@ -2192,8 +2192,8 @@ kryptex-xmr.rating.pros.7.text:
   text: "Kryptex hat seine Mining-Pools im August 2022 für den direkten Zugang geöffnet."
   source: "3c8d6d513ec6"
 mysterium.description:
-  text: "MystNodes (Mysterium Network) ist ein dezentrales VPN- und Proxy-Netzwerk auf Blockchain-Basis. Du verdienst MYST-Token, indem du einen Node betreibst, der Nutzern VPN-, Proxy- und Data-Scraping-Dienste anbietet. Benötigt die Capabilities NET_ADMIN, SETUID und SETGID sowie ein TUN-Gerät, das er in seinem eigenen Netzwerk-Namespace auf der abgesperrten Bridge für Verdienst-Apps nutzt. Enthält eine eingebaute Web-Oberfläche zur Node-Verwaltung. Funktioniert sowohl mit privaten Anschlüssen als auch mit VPS, aber der Empfehlungsbonus wird nur für Nodes mit Residential-IP gezahlt.\n"
-  source: "7d3687f6edbd"
+  text: "MystNodes (Mysterium Network) ist ein dezentrales VPN- und Proxy-Netzwerk auf Blockchain-Basis. Du verdienst MYST-Token, indem du einen Node betreibst, der Nutzern VPN- und Proxy-Dienste anbietet. Benötigt die Capabilities NET_ADMIN, SETUID und SETGID sowie ein TUN-Gerät, das er in seinem eigenen Netzwerk-Namespace auf der abgesperrten Bridge für Verdienst-Apps nutzt. Enthält eine eingebaute Web-Oberfläche zur Node-Verwaltung. Funktioniert sowohl mit privaten Anschlüssen als auch mit VPS, aber der Empfehlungsbonus wird nur für Nodes mit Residential-IP gezahlt.\n"
+  source: "c2556b63471f"
 mysterium.short_description:
   text: "Dezentraler VPN-Node - blockchainbasiert, funktioniert auf VPS"
   source: "ad1413ac81fa"
@@ -2267,8 +2267,8 @@ mysterium.daily_reward.how:
   text: "Öffne die Seite Rewards und klicke innerhalb von 30 Tagen nach der monatlichen Verteilung auf Claim Rewards."
   source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
-  text: "Bandbreite. Dein Anschluss wird als Exit-Node für das Mysterium-Netzwerk genutzt, das VPN-, Proxy- UND Data-Scraping-Dienste verkauft. Scraping-Verkehr, der eine Residential-IP verlässt, ist die Nutzung, die am ehesten Beschwerden auslöst, und du kannst nicht wählen, welche der drei dein Node überträgt."
-  source: "004fea96f9af"
+  text: "Bandbreite. Dein Anschluss wird als Exit-Node für das Mysterium-Netzwerk genutzt, das VPN-, Proxy- UND Data-Scraping-Dienste verkauft. Mit dem Standard-Startbefehl bietet dein Node VPN, Datenübertragung und Monitoring an, aber kein Data-Scraping."
+  source: "4d9cde02e3f6"
 mysterium.disclosure.third_party_traffic:
   text: "Ja. Fremde leiten ihren Datenverkehr über deine IP-Adresse — genau das ist das Produkt."
   source: "7ba94dcdb6fd"

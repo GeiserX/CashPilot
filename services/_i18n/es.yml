@@ -2192,8 +2192,8 @@ kryptex-xmr.rating.pros.7.text:
   text: "Kryptex abrió sus pools de minería al acceso directo en agosto de 2022."
   source: "3c8d6d513ec6"
 mysterium.description:
-  text: "MystNodes (Mysterium Network) es una red descentralizada de VPN y proxy basada en tecnología blockchain. Ganas tokens MYST ejecutando un nodo que ofrece servicios de VPN, proxy y extracción de datos a los usuarios. Requiere las capacidades NET_ADMIN, SETUID y SETGID y un dispositivo TUN, que usa dentro de su propio espacio de nombres de red en el puente de apps de ingresos protegido por la barrera. Incluye una interfaz web integrada para gestionar el nodo. Funciona tanto con conexiones residenciales como de VPS, pero el bono de referido solo se paga por nodos con una IP residencial.\n"
-  source: "7d3687f6edbd"
+  text: "MystNodes (Mysterium Network) es una red descentralizada de VPN y proxy basada en tecnología blockchain. Ganas tokens MYST ejecutando un nodo que ofrece servicios de VPN y proxy a los usuarios. Requiere las capacidades NET_ADMIN, SETUID y SETGID y un dispositivo TUN, que usa dentro de su propio espacio de nombres de red en el puente de apps de ingresos protegido por la barrera. Incluye una interfaz web integrada para gestionar el nodo. Funciona tanto con conexiones residenciales como de VPS, pero el bono de referido solo se paga por nodos con una IP residencial.\n"
+  source: "c2556b63471f"
 mysterium.short_description:
   text: "Nodo de VPN descentralizada: basado en blockchain, funciona en VPS"
   source: "ad1413ac81fa"
@@ -2267,8 +2267,8 @@ mysterium.daily_reward.how:
   text: "Abre la página Rewards y pulsa Claim Rewards en los 30 días siguientes al reparto mensual."
   source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
-  text: "Ancho de banda. Tu conexión se usa como nodo de salida de la red Mysterium, que vende servicios de VPN, de proxy Y de extracción de datos (scraping). El tráfico de scraping que sale de una IP residencial es el uso con más probabilidades de provocar denuncias, y no puedes elegir cuál de los tres transporta tu nodo."
-  source: "004fea96f9af"
+  text: "Ancho de banda. Tu conexión se usa como nodo de salida de la red Mysterium, que vende servicios de VPN, de proxy Y de extracción de datos (scraping). Con el comando de inicio predeterminado, tu nodo ofrece VPN, transferencia de datos y monitorización, pero no extracción de datos."
+  source: "4d9cde02e3f6"
 mysterium.disclosure.third_party_traffic:
   text: "Sí. Desconocidos envían su tráfico a través de tu dirección IP: ese es el producto."
   source: "7ba94dcdb6fd"

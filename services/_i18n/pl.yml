@@ -2192,8 +2192,8 @@ kryptex-xmr.rating.pros.7.text:
   text: "Kryptex udostępnił swoje pule do kopania do bezpośredniego dostępu w sierpniu 2022."
   source: "3c8d6d513ec6"
 mysterium.description:
-  text: "MystNodes (Mysterium Network) to zdecentralizowana sieć VPN i proxy oparta na technologii blockchain. Zarabiasz tokeny MYST, uruchamiając węzeł, który świadczy użytkownikom usługi VPN, proxy i scrapingu danych. Wymaga uprawnień NET_ADMIN, SETUID i SETGID oraz urządzenia TUN, którego używa we własnej przestrzeni nazw sieci na odgrodzonym barierą moście aplikacji zarobkowych. Ma wbudowany interfejs WWW do zarządzania węzłem. Działa zarówno na łączach domowych, jak i na VPS, ale bonus za polecenie jest wypłacany tylko za węzły na IP domowym.\n"
-  source: "7d3687f6edbd"
+  text: "MystNodes (Mysterium Network) to zdecentralizowana sieć VPN i proxy oparta na technologii blockchain. Zarabiasz tokeny MYST, uruchamiając węzeł, który świadczy użytkownikom usługi VPN i proxy. Wymaga uprawnień NET_ADMIN, SETUID i SETGID oraz urządzenia TUN, którego używa we własnej przestrzeni nazw sieci na odgrodzonym barierą moście aplikacji zarobkowych. Ma wbudowany interfejs WWW do zarządzania węzłem. Działa zarówno na łączach domowych, jak i na VPS, ale bonus za polecenie jest wypłacany tylko za węzły na IP domowym.\n"
+  source: "c2556b63471f"
 mysterium.short_description:
   text: "Zdecentralizowany węzeł VPN - oparty na blockchainie, działa na VPS"
   source: "ad1413ac81fa"
@@ -2267,8 +2267,8 @@ mysterium.daily_reward.how:
   text: "Otwórz stronę Rewards i kliknij Claim Rewards w ciągu 30 dni od comiesięcznego podziału."
   source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
-  text: "Przepustowość. Twoje łącze służy jako węzeł wyjściowy sieci Mysterium, która sprzedaje usługi VPN, proxy ORAZ scrapingu danych. Ruch scrapingowy wychodzący z IP domowego najczęściej ściąga skargi, a nie możesz wybrać, który z tych trzech rodzajów obsługuje Twój węzeł."
-  source: "004fea96f9af"
+  text: "Przepustowość. Twoje łącze służy jako węzeł wyjściowy sieci Mysterium, która sprzedaje usługi VPN, proxy ORAZ scrapingu danych. Przy domyślnym poleceniu startowym Twój węzeł oferuje VPN, transfer danych i monitorowanie, ale nie scraping danych."
+  source: "4d9cde02e3f6"
 mysterium.disclosure.third_party_traffic:
   text: "Tak. Obcy ludzie kierują swój ruch przez Twój adres IP — to jest właśnie produkt."
   source: "7ba94dcdb6fd"
