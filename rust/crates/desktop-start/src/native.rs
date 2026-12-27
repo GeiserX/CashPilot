@@ -91,7 +91,16 @@ pub(crate) struct Wanted<'a> {
     pub asked: &'a Asked,
 }
 
-type AllAsked = Arc<Mutex<BTreeMap<u64, (String, CancellationToken)>>>;
+type AllAsked = Arc<Mutex<BTreeMap<u64, Pending>>>;
+
+/// A deploy that goes on and can run a program.
+#[derive(Clone)]
+struct Pending {
+    slug: String,
+    /// The image that the user chose for it.
+    image: Option<String>,
+    cancel: CancellationToken,
+}
 
 /// A deploy, from when the user asked for it to its end. A stop or a removal by the user ends it,
 /// and so does the end of the app.
@@ -123,7 +132,7 @@ impl Drop for Asked {
     }
 }
 
-fn lock(all: &AllAsked) -> MutexGuard<'_, BTreeMap<u64, (String, CancellationToken)>> {
+fn lock(all: &AllAsked) -> MutexGuard<'_, BTreeMap<u64, Pending>> {
     all.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -299,14 +308,19 @@ impl Native {
         }
     }
 
-    /// The user asks for a deploy of `service`.
-    pub(crate) fn asked(&self, service: &ServiceRecord) -> Asked {
+    /// The user asks for a deploy of `service`, with `image` when it is one of their choice.
+    pub(crate) fn asked(&self, service: &ServiceRecord, image: Option<String>) -> Asked {
         let app = self.app.cancellation_token();
         let cancel = app.child_token();
         let id = has_program(service, &self.platform).then(|| {
             let mut all = lock(&self.asked);
             let id = all.last_key_value().map_or(0, |(id, _)| id + 1);
-            all.insert(id, (service.slug.clone(), cancel.clone()));
+            let pending = Pending {
+                slug: service.slug.clone(),
+                image,
+                cancel: cancel.clone(),
+            };
+            all.insert(id, pending);
             id
         });
         let all = Arc::clone(&self.asked);
@@ -319,24 +333,22 @@ impl Native {
     }
 
     /// The deploys of `slug` that go on and can run a program.
-    fn deploys_of(&self, slug: &str) -> Vec<CancellationToken> {
+    fn deploys_of(&self, slug: &str) -> Vec<Pending> {
         let all = lock(&self.asked);
-        let of_it = all.values().filter(|(of, _)| of == slug);
-        of_it.map(|(_, cancel)| cancel.clone()).collect()
+        all.values().filter(|d| d.slug == slug).cloned().collect()
     }
 
     /// Where `slug` is, for a stop or a removal by the user. That ends each deploy of it which
     /// has not stopped the old program yet.
     pub(crate) async fn place_to_end(&self, slug: &str) -> Result<Place, String> {
         let deploys = self.deploys_of(slug);
-        deploys.iter().for_each(CancellationToken::cancel);
-        self.place(slug, !deploys.is_empty()).await
+        deploys.iter().for_each(|d| d.cancel.cancel());
+        self.place(slug, &deploys).await
     }
 
     /// `slug`, held for a change by the user, when it is here.
     pub(crate) async fn held_here(&self, slug: &str) -> Result<Option<Alone>, String> {
-        let deployed = !self.deploys_of(slug).is_empty();
-        match self.place(slug, deployed).await? {
+        match self.place(slug, &self.deploys_of(slug)).await? {
             Place::Here(alone) => Ok(Some(alone)),
             _ => Ok(None),
         }
@@ -344,32 +356,39 @@ impl Native {
 
     /// While a deploy goes on, only its end says where the service is. So that is read under the
     /// lock of the service.
-    async fn place(&self, slug: &str, deployed: bool) -> Result<Place, String> {
-        if !deployed && !self.runs_here(slug)? {
+    async fn place(&self, slug: &str, deploys: &[Pending]) -> Result<Place, String> {
+        if deploys.is_empty() && !self.runs_here(slug)? {
             return Ok(Place::Docker);
         }
         let alone = self.alone(slug).await?;
         if self.runs_here(slug)? {
             return Ok(Place::Here(alone));
         }
-        match deployed && self.would_be_here(slug).await? {
+        match self.would_be_here(slug, deploys).await? {
             true => Ok(Place::Nowhere(alone)),
             false => Ok(Place::Docker),
         }
     }
 
-    async fn would_be_here(&self, slug: &str) -> Result<bool, String> {
-        match self.catalog.get(slug) {
-            Some(service) => self.takes(&service, None).await,
-            None => self.runs_here(slug),
+    /// Whether one of `deploys` runs `slug` as a program.
+    async fn would_be_here(&self, slug: &str, deploys: &[Pending]) -> Result<bool, String> {
+        let Some(service) = self.catalog.get(slug) else {
+            return self.runs_here(slug);
+        };
+        for deploy in deploys {
+            if self.takes(&service, deploy.image.as_deref()).await? {
+                return Ok(true);
+            }
         }
+        Ok(false)
     }
 
     /// Whether a removal of `slug` is one of a program, also while its first deploy goes on.
     pub(crate) async fn is_removed_here(&self, slug: &str) -> Result<bool, String> {
-        match self.deploys_of(slug).is_empty() {
+        let deploys = self.deploys_of(slug);
+        match deploys.is_empty() {
             true => self.runs_here(slug),
-            false => self.would_be_here(slug).await,
+            false => self.would_be_here(slug, &deploys).await,
         }
     }
 

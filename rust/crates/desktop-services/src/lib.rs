@@ -479,6 +479,7 @@ impl ServiceManager {
     ) -> Result<Deployed, DeployFailure> {
         // An image update is the app's own, and another run follows.
         let own = opts.expect_image.is_some();
+        let ended = opts.ended.clone();
         let mut so_far = SoFar::default();
         let done = self.deploy_locked(slug, values, opts, &mut so_far).await;
         // Before `so_far` goes: from then on nobody knows what was typed.
@@ -491,7 +492,9 @@ impl ServiceManager {
                 &done.logins
             }
             Err(failed) => {
-                if !own || failed.reached != Reached::Refused {
+                // The user ended it: whoever waits for the deploy reads that, and nobody else.
+                let ended = ended.is_some_and(|ended| ended.is_cancelled());
+                if !(own || ended) || failed.reached != Reached::Refused {
                     self.app.emit_error("deploy", &failed.message);
                 }
                 &failed.logins
@@ -934,6 +937,17 @@ impl ServiceManager {
             Err(ContainerError::NotFound(_)) => None,
             Err(e) => return Err(e.to_string().into()),
         };
+        if opts
+            .ended
+            .as_ref()
+            .is_some_and(CancellationToken::is_cancelled)
+        {
+            let why = match cancel.is_cancelled() {
+                true => "go.runtime.lock.closing",
+                false => "go.runtime.start.stopped",
+            };
+            return Err(say(why, &[]).into());
+        }
         if left_proxy.is_some() {
             so_far.step = Step::LeavesProxy;
             let runtime = &self.app.engines().runtime;

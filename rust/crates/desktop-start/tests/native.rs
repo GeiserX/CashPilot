@@ -1021,6 +1021,60 @@ async fn an_update_that_ends_in_its_download_keeps_the_old_version() {
     assert_eq!(recorded(home.path(), SLUG, "deploy_error"), [""; 0]);
 }
 
+/// A service that could run as a program is in Docker. The user stops it while a deploy of it waits,
+/// and that deploy changes nothing in Docker any more. Nobody reads of a fault.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stop_ends_a_deploy_in_docker_too() {
+    let home = Home::new();
+    home.docker.add(CONTAINER, SLUG, "running", json!({}));
+    let app = home.open();
+    app.in_order().await;
+    app.deploy(Choice::default()).await.unwrap();
+    assert_eq!(home.row().unwrap().0, "docker");
+    let from = home.docker.requests().len();
+    let held = ServiceLocks::new(home.path()).try_lock(SLUG).unwrap();
+    let deploy = app.deploying(Choice::default()).await;
+    app.waits(SLUG).await;
+    let desktop = app.desktop.clone();
+    let stop = tokio::spawn(async move { desktop.stop_service(SLUG).await });
+    app.waits("Program").await;
+    drop(held);
+    let why = soon(deploy).await.unwrap().unwrap_err();
+    assert_eq!(why, say("go.runtime.start.stopped", &[]));
+    soon(stop).await.unwrap().unwrap();
+    assert_eq!(home.docker.status(CONTAINER).unwrap(), "exited");
+    let made = |c: &String| c.contains("/create") || c.contains("/start");
+    let changes = home.docker.changes(from);
+    assert!(!changes.iter().any(made), "{changes:?}");
+    assert_eq!(app.events.errors(), [""; 0]);
+    app.close().await;
+
+    // With an image that the user chose its first deploy is one in Docker, also while it waits.
+    let home = Home::new();
+    let app = home.open();
+    app.in_order().await;
+    let held = ServiceLocks::new(home.path()).try_lock(SLUG).unwrap();
+    let mine = Choice {
+        image: Some("example/mine:1".to_owned()),
+        ..Choice::default()
+    };
+    let deploy = app.deploying(mine).await;
+    app.waits(SLUG).await;
+    let plan = app.desktop.plan_service_removal(SLUG).await;
+    assert!(plan.is_err(), "it is taken for a program: {plan:?}");
+    let desktop = app.desktop.clone();
+    let stop = tokio::spawn(async move { desktop.stop_service(SLUG).await });
+    app.waits("Program").await;
+    drop(held);
+    let why = soon(deploy).await.unwrap().unwrap_err();
+    assert_eq!(why, say("go.runtime.start.stopped", &[]));
+    // There is no container yet, and what that answers is not asked here.
+    let _ = soon(stop).await.unwrap();
+    assert!(home.docker_left_alone());
+    assert_eq!(home.row(), None);
+    app.close().await;
+}
+
 /// Without the catalog, or while the list cannot be read, nobody can say what of the entry is a
 /// login. Then nothing is written and nothing starts, and the next try asks again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

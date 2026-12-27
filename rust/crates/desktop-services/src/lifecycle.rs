@@ -7,6 +7,7 @@ use chrono::Utc;
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use tokio_util::sync::CancellationToken;
 
 /// Result returned by `EnableIsolation` (S25).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +54,8 @@ pub struct DeployOptions {
     /// How many times the user had saved logins of this service when they asked for the deploy
     /// (`lock_explicit_credential_saves`). `None`: when the deploy has its lock.
     pub saves_seen: Option<u64>,
+    /// Cancelled when the user ends the deploy. It changes nothing in Docker after that.
+    pub ended: Option<CancellationToken>,
 }
 
 impl std::fmt::Debug for DeployOptions {
@@ -66,6 +69,7 @@ impl std::fmt::Debug for DeployOptions {
             .field("settle_seconds", &self.settle_seconds)
             .field("expect_image", &self.expect_image)
             .field("saves_seen", &self.saves_seen)
+            .field("ended", &self.ended)
             .field("wallet_mode", &self.wallet_mode)
             .field(
                 "wallet_phrase",

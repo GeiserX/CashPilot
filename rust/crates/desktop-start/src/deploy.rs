@@ -144,7 +144,9 @@ impl Deploys {
     async fn run(&self, slug: &str, typed: &Values, choice: Choice) -> Result<Deployed, Failed> {
         let _work = self.app.running().begin()?;
         self.services.reload_custom_overlay()?;
-        let asked = self.native.asked(&self.service(slug)?);
+        let asked = self
+            .native
+            .asked(&self.service(slug)?, choice.image.clone());
         // Before it waits for another deploy: a save that the user makes meanwhile is newer.
         let saves = self.explicit_saves(slug)?;
         let turn = {
@@ -185,6 +187,7 @@ impl Deploys {
             instances,
             leave_route: choice.leave_route,
             saves_seen: Some(saves),
+            ended: Some(asked.cancel.clone()),
             wallet_mode,
             wallet_phrase,
             ..DeployOptions::default()
