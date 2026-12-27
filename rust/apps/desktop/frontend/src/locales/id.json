@@ -2334,7 +2334,7 @@
   "installer.options.removeEarners": "&Hentikan dan hapus aplikasi penghasil yang dimulai CashPilotClub Desktop",
   "installer.options.removeEarnersHelp": "Hanya kontainer yang dibuat CashPilotClub Desktop, dan aplikasi penghasil native-nya. Kontainer lain tidak disentuh. Volume Docker tetap ada. Jika dibiarkan kosong, kontainer tetap berjalan.",
   "installer.options.deleteData": "&Hapus data CashPilotClub saya",
-  "installer.options.deleteDataHelp": "Pengaturan, database penghasilan, log, dan login tersimpan. Jika dibiarkan kosong, semuanya tetap ada, dan instalasi baru atau exe portabel akan menemukannya lagi.",
+  "installer.options.deleteDataHelp": "Pengaturan, database penghasilan, log, dan login tersimpan. Jika dibiarkan kosong, semuanya tetap ada, dan instalasi baru atau exe portabel akan menemukannya lagi. Kunci aplikasi di Windows Credential Manager tetap ada, karena folder data lain dapat memakainya. Untuk menghapusnya juga, hapus entri di sana yang diawali \"CashPilot Desktop:\".",
   "installer.options.uninstall": "&Copot",
   "installer.cleanupFailed": "Pembersihan aplikasi tidak selesai (hasil: {result}). Baris-baris di atas menyebutkan apa yang tersisa.",
   "installer.somePartsLeft": "Beberapa bagian tidak dapat dihapus. Daftar detail menyebutkan bagian mana.",

@@ -149,6 +149,20 @@ makensis "-DARG_ARCH=amd64" "-DARG_BINARY=<absolute path to the exe>" "-DINFO_PR
 setup accepts only a PC with that processor. On another PC it shows where the
 downloads are, installs nothing and exits 65.
 
+The setup and the uninstaller end with these codes when they stop early:
+
+| Code | What it means |
+| --- | --- |
+| 65 | The setup is for the other processor. |
+| 66 | An earlier Desktop version does something that this one cannot do yet, or the setup could not find out. |
+| 67 | CashPilotClub still runs and could not be closed. Uninstall also: it is open from another folder, and its data were to go. |
+| 68 | A program file could not be written, replaced or removed: a full disk, or another program uses it. |
+
+With 65 and 66 nothing is changed. With 67 the installed version, its entry, its shortcuts and
+its helper task stay. With 68 Windows never lists the new version beside an old program, and
+the uninstaller stays while the program is there. The setup writes its files beside the old ones
+first, so a full disk leaves the old program whole.
+
 Pass absolute paths: makensis works from the script's folder. Setup does not install WebView2 (the Tauri configuration says `skip`), so the
 runtime must already exist.
 
@@ -156,6 +170,8 @@ runtime must already exist.
 Windows runner (it refuses to run without `CI=true`) and uninstalls it twice:
 the default uninstall keeps the data, and `/REMOVEEARNERS /DELETEDATA` removes
 it. Before that, a setup built for the other processor must refuse the runner.
+A copy that cannot be ended must stop the setup and the uninstaller with 67, a program file
+that another program holds with 68, and both must leave everything as it was.
 After the first install the installed application must open and show its page
 ([open.ps1](open.ps1)), as the portable one does.
 Each round checks the files and their processor, both shortcut names, the user entry, the

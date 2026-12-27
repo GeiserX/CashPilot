@@ -23,6 +23,10 @@ install folder, with its entry and its task. The setup must refuse with exit cod
 data uses something that this version cannot do, or cannot be read, and leave every file, the
 process, the task and the entry as they were. Without that it must replace it.
 
+The earlier version is also there as a process that nobody may end, and then as a file that
+another program holds. Setup and uninstall must stop with exit code 67 and 68 and leave everything
+as it was. When the process or the file is free again, the same setup must succeed.
+
 Then a copy of the app in another folder works on the data, as a portable one does, and an
 uninstall with /DELETEDATA must end with exit code 67 and leave the data, the app, its entry and
 the other copy.
@@ -288,6 +292,89 @@ function Check-Refused([string] $why) {
     if ($after -cne $before) { Write-Host "before:`n$before`nafter:`n$after" }
 }
 
+# Setup and uninstall must stop with this code and change nothing. "_?=" keeps the uninstaller in
+# its own process, so its exit code can be read.
+function Check-Blocked([int] $code, [string] $why) {
+    foreach ($run in @(@('setup', $Installer, @('/S')), @('uninstall', $script:realUninstaller, @('/S', "_?=$installDir")))) {
+        $before = (Get-EarlierVersion) -join "`n"
+        $p = Start-Process -FilePath $run[1] -ArgumentList $run[2] -PassThru
+        $null = $p.Handle
+        $ended = $p.WaitForExit(120000)
+        if (-not $ended) { $p.Kill() }
+        Check ($ended -and $p.ExitCode -eq $code) "$($run[0]) while ${why}: it exits $code (got $($p.ExitCode))"
+        $after = (Get-EarlierVersion) -join "`n"
+        Check ($after -ceq $before) "$($run[0]) while ${why}: files, process, task, entry and shortcuts are the same"
+        if ($after -cne $before) { Write-Host "before:`n$before`nafter:`n$after" }
+    }
+}
+
+# A runner is an administrator, and Windows lets an administrator with this privilege end every
+# process. Without it this script, and what it starts, has to follow the rule on the process.
+function Initialize-Guard {
+    Add-Type -Namespace CashPilotCheck -Name Guard -MemberDefinition @'
+[DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+[DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool LookupPrivilegeValueW(string system, string name, out long id);
+[StructLayout(LayoutKind.Sequential, Pack = 4)] struct Privileges { public uint Count; public long Id; public uint Attributes; }
+[DllImport("advapi32.dll", SetLastError = true)] static extern bool AdjustTokenPrivileges(IntPtr token, bool all, ref Privileges wanted, uint size, IntPtr before, IntPtr length);
+[DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string text, uint revision, out IntPtr descriptor, IntPtr size);
+[DllImport("advapi32.dll", SetLastError = true)] static extern bool SetKernelObjectSecurity(IntPtr handle, uint what, IntPtr descriptor);
+[DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+[DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+[DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr memory);
+static void Must(bool ok) { if (!ok) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()); }
+public static void DropDebugPrivilege() {
+    IntPtr token;
+    Must(OpenProcessToken(GetCurrentProcess(), 0x28, out token));
+    try {
+        var wanted = new Privileges { Count = 1, Attributes = 4 };
+        Must(LookupPrivilegeValueW(null, "SeDebugPrivilege", out wanted.Id));
+        Must(AdjustTokenPrivileges(token, false, ref wanted, 0, IntPtr.Zero, IntPtr.Zero));
+    } finally { CloseHandle(token); }
+}
+// An empty list of rules: nobody may open the process. A handle that is open already goes on.
+public static void AllowNobody(IntPtr process) {
+    IntPtr descriptor;
+    Must(ConvertStringSecurityDescriptorToSecurityDescriptorW("D:P", 1, out descriptor, IntPtr.Zero));
+    try { Must(SetKernelObjectSecurity(process, 4, descriptor)); } finally { LocalFree(descriptor); }
+}
+'@
+    [CashPilotCheck.Guard]::DropDebugPrivilege()
+}
+
+function Check-CannotReplace {
+    # The earlier version is a program that only sleeps, so the uninstaller of this setup stands
+    # beside it, from the install before.
+    Copy-Item -Force $script:realUninstaller $uninstaller
+    # Its helper starts again after each refusal, and it would be one more process.
+    Disable-ScheduledTask -TaskPath $taskPath -TaskName $taskName | Out-Null
+    $running = Get-Process -Id (Get-AppProcess)[0].ProcessId
+    $held = $null
+    try {
+        [CashPilotCheck.Guard]::AllowNobody($running.Handle)
+        $refused = $false
+        try { Stop-Process -Id $running.Id -Force -ErrorAction Stop } catch { $refused = $true }
+        Check ($refused -and -not $running.HasExited) 'seeded: a process that nobody may end'
+        Check-Blocked 67 'a copy cannot be ended'
+        Check (-not $running.HasExited) 'the copy that cannot be ended still runs'
+        # The handle from before the rule may still end it.
+        $running.Kill()
+        $running.WaitForExit()
+
+        # Others may read it, as this check does, and nobody may write or remove it.
+        $held = [IO.File]::Open($exe, 'Open', 'Read', 'Read')
+        Check-Blocked 68 'another program holds the file'
+    }
+    finally {
+        if ($held) { $held.Dispose() }
+        if (-not $running.HasExited) { $running.Kill(); $running.WaitForExit() }
+    }
+    Check ((Get-Item $exe).VersionInfo.FileVersion -eq '2.3.0.0') 'the program is still the version 2.3.0'
+    # The next setup replaces a copy that runs and can be ended.
+    Enable-ScheduledTask -TaskPath $taskPath -TaskName $taskName | Out-Null
+    Start-Process -FilePath $exe -ArgumentList '--daemon' -WindowStyle Hidden | Out-Null
+    Check ((Get-AppProcess).Count -eq 1) 'the earlier version runs again'
+}
+
 # The installer asks for no admin rights: its manifest says asInvoker.
 $manifest = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($Installer))
 Check ($manifest -match 'requestedExecutionLevel\s+level="asInvoker"') 'the installer asks for no admin rights (asInvoker)'
@@ -301,6 +388,8 @@ try {
     Seed-OldShortcuts
     Install-App
     Check-Installed
+    $script:realUninstaller = Join-Path $env:TEMP 'cashpilot-uninstall.exe'
+    Copy-Item -Force $uninstaller $script:realUninstaller
     # The installed app shows its page (it throws when it does not).
     & (Join-Path $PSScriptRoot 'open.ps1') -Application $exe
 
@@ -341,6 +430,8 @@ try {
     Set-Content -Path (Join-Path $dataDir 'config.json') -Value '{'
     Check-Refused 'its settings cannot be read'
     Set-Content -Path (Join-Path $dataDir 'config.json') -Value '{"mode":"lead"}'
+    Initialize-Guard
+    Check-CannotReplace
     Install-App
     Check-Installed
     Uninstall-App @('/DELETEDATA')
@@ -358,6 +449,7 @@ try {
 }
 finally {
     Unregister-ScheduledTask -TaskPath $taskPath -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
+    Remove-Item -Force (Join-Path $env:TEMP 'cashpilot-uninstall.exe') -ErrorAction SilentlyContinue
 }
 
 if ($script:failures.Count -gt 0) {

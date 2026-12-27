@@ -13,6 +13,12 @@ ExpectedReturnCodes:
 - InstallerReturnCode: 66
   ReturnResponse: custom
   ReturnResponseUrl: https://github.com/GeiserX/CashPilot/blob/v@VERSION@/UPGRADING.md
+# CashPilotClub still runs and could not be closed.
+- InstallerReturnCode: 67
+  ReturnResponse: packageInUse
+# A program file could not be written or replaced.
+- InstallerReturnCode: 68
+  ReturnResponse: fileInUse
 ProductCode: CashPilotDesktop
 Installers:
 - Architecture: x64

@@ -2334,7 +2334,7 @@
   "installer.options.removeEarners": "&Detener y quitar las apps de ingresos que inició CashPilotClub Desktop",
   "installer.options.removeEarnersHelp": "Solo los contenedores que creó CashPilotClub Desktop y sus apps de ingresos nativas. Los demás contenedores no se tocan. Los volúmenes de Docker se conservan. Si no la marcas, los contenedores siguen funcionando.",
   "installer.options.deleteData": "&Borrar mis datos de CashPilotClub",
-  "installer.options.deleteDataHelp": "Los ajustes, la base de datos de ganancias, los registros y los inicios de sesión guardados. Si no la marcas, se conservan, y una instalación nueva o el exe portable los vuelve a encontrar.",
+  "installer.options.deleteDataHelp": "Los ajustes, la base de datos de ganancias, los registros y los inicios de sesión guardados. Si no la marcas, se conservan, y una instalación nueva o el exe portable los vuelve a encontrar. Las claves de la app en el Administrador de credenciales de Windows se conservan, porque otra carpeta de datos puede usarlas. Para quitarlas también, borra allí las entradas que empiezan por \"CashPilot Desktop:\".",
   "installer.options.uninstall": "&Desinstalar",
   "installer.cleanupFailed": "La limpieza de la app no terminó (resultado: {result}). Las líneas de arriba indican lo que queda.",
   "installer.somePartsLeft": "Algunas partes no se pudieron quitar. La lista de detalles indica cuáles.",

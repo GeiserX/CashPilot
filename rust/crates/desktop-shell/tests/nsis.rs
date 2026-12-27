@@ -22,7 +22,20 @@ fn body(text: &str, header: &str) -> String {
     let text = text
         .strip_prefix('\u{FEFF}')
         .expect("NSIS reads UTF-8 only with a BOM");
-    text.strip_prefix(header).expect("the header").to_owned()
+    let text = text.strip_prefix(header).expect("the header");
+    // Go's setup did not have these, or said less.
+    let new = |group: &&str| {
+        [
+            "FILEBLOCKED",
+            "OPTIONS_DELETEDATAHELP",
+            "STILLRUNNING",
+            "STILLRUNNINGUNINSTALL",
+        ]
+        .iter()
+        .any(|name| group.starts_with(&format!("LangString {name} ")))
+    };
+    let groups = text.trim_end().split("\n\n");
+    groups.filter(|g| !new(g)).collect::<Vec<_>>().join("\n\n")
 }
 
 #[test]
@@ -164,11 +177,17 @@ fn the_setup_asks_before_it_replaces_an_earlier_version() {
         let at = rest.find(step);
         rest = &rest[at.unwrap_or_else(|| panic!("the setup does not do: {step}"))..];
     }
-    let code = "!define EXIT_EARLIER_VERSION_STAYS 66";
-    assert!(nsi.contains(code));
     let winget = "packaging/desktop/manifests/winget/GeiserX.CashPilotDesktop.installer.yaml";
     let winget = std::fs::read_to_string(workspace().join(winget)).unwrap();
-    assert!(winget.contains("- InstallerReturnCode: 66"));
+    for code in [
+        "!define EXIT_EARLIER_VERSION_STAYS 66",
+        "!define EXIT_STILL_OPEN 67",
+        "!define EXIT_FILE_BLOCKED 68",
+    ] {
+        assert!(nsi.contains(code), "project.nsi lost {code}");
+        let number = code.rsplit(' ').next().unwrap();
+        assert!(winget.contains(&format!("- InstallerReturnCode: {number}\n")));
+    }
 }
 
 /// Data that are in use stay, and so does all the rest: the user closes CashPilot and uninstalls

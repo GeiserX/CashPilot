@@ -2334,7 +2334,7 @@
   "installer.options.removeEarners": "&Zatrzymaj i usuń aplikacje zarobkowe uruchomione przez CashPilotClub Desktop",
   "installer.options.removeEarnersHelp": "Tylko kontenery utworzone przez CashPilotClub Desktop i jego natywne aplikacje zarobkowe. Inne kontenery pozostają nietknięte. Wolumeny Dockera zostają. Jeśli pole pozostanie puste, kontenery będą działać dalej.",
   "installer.options.deleteData": "&Usuń moje dane CashPilotClub",
-  "installer.options.deleteDataHelp": "Ustawienia, baza danych zarobków, logi i zapisane dane logowania. Jeśli pole pozostanie puste, zostaną, a nowa instalacja lub przenośny plik exe znajdzie je ponownie.",
+  "installer.options.deleteDataHelp": "Ustawienia, baza danych zarobków, logi i zapisane dane logowania. Jeśli pole pozostanie puste, zostaną, a nowa instalacja lub przenośny plik exe znajdzie je ponownie. Klucze aplikacji w Menedżerze poświadczeń systemu Windows zostają, bo może ich używać inny folder danych. Aby usunąć także je, skasuj tam wpisy zaczynające się od \"CashPilot Desktop:\".",
   "installer.options.uninstall": "&Odinstaluj",
   "installer.cleanupFailed": "Czyszczenie aplikacji nie zostało ukończone (wynik: {result}). Wiersze powyżej mówią, co zostało.",
   "installer.somePartsLeft": "Niektórych części nie udało się usunąć. Lista szczegółów mówi, których.",
