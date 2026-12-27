@@ -13,7 +13,10 @@ mod tests {
     use crate::support::*;
     use cashpilot_desktop_app::BoxFuture;
     use cashpilot_desktop_app::i18n::say;
-    use cashpilot_desktop_native::firewall::{HostFirewall, NoWindowsFirewall};
+    use cashpilot_desktop_native::firewall::fake::FakeFirewallHost;
+    use cashpilot_desktop_native::firewall::{
+        ElevatedError, FirewallHost, FirewallState, HostFirewall, NoWindowsFirewall,
+    };
     use cashpilot_desktop_native::native::{Downloader, go_os_arch};
     use cashpilot_desktop_runtime::fault::set_hook;
     use cashpilot_desktop_runtime::takeover::{
@@ -32,9 +35,9 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
     use std::process::{Child, ChildStdin, Command, Stdio};
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::mpsc::Receiver;
+    use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
     const LIST: &str = include_str!("../../desktop-runtime/tests/support/mysterium_of_2x.json");
@@ -842,6 +845,30 @@ docker:
     /// A program with two versions. Each start notes its version and its process.
     struct TwoVersions {
         dir: tempfile::TempDir,
+        /// It needs a rule there.
+        firewall: Option<SlowFirewall>,
+    }
+
+    type During = Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>;
+
+    /// The firewall of Windows. The work is done once, while a rule is read.
+    #[derive(Clone, Default)]
+    struct SlowFirewall(Arc<FakeFirewallHost>, During);
+
+    impl FirewallHost for SlowFirewall {
+        fn is_windows(&self) -> bool {
+            self.0.is_windows()
+        }
+        fn read_rule(&self, name: &str) -> Result<FirewallState, String> {
+            let during = self.1.lock().unwrap().take();
+            if let Some(during) = during {
+                during();
+            }
+            self.0.read_rule(name)
+        }
+        fn run_elevated(&self, script: &str) -> Result<(), ElevatedError> {
+            self.0.run_elevated(script)
+        }
     }
 
     impl Drop for TwoVersions {
@@ -925,10 +952,14 @@ docker:
             assert_eq!(first.state, TakeoverState::Done, "{}", first.detail);
             let mut parts = our_parts(docker);
             let (os, arch) = go_os_arch();
-            let binary = json!({
+            let mut binary = json!({
                 "os": os, "arch": arch, "url": format!("https://example.com/{version}"),
                 "sha256": digest(&self.body(version)), "archive": "none", "bin": "program",
             });
+            if let Some(firewall) = &self.firewall {
+                binary["firewall_block"] = json!(["100.64.0.0/10"]);
+                parts.native.firewall = Arc::new(HostFirewall(firewall.clone()));
+            }
             only_program(&mut parts, OURS, OURS_YML, binary, &json!([]));
             parts.native.downloader = Arc::new(Bodies([self.body("one"), self.body("two")]));
             parts.each_round = |_, name| {
@@ -970,6 +1001,7 @@ docker:
     async fn an_update_ends_after_the_old_program(how: End, ran: bool) {
         let all = TwoVersions {
             dir: tempfile::tempdir().unwrap(),
+            firewall: None,
         };
         fs::create_dir(all.app()).unwrap();
         let docker = no_docker();
@@ -1154,6 +1186,7 @@ docker:
     async fn a_stop_does_not_wait_for_the_old_program(is_stop: bool) {
         let all = TwoVersions {
             dir: tempfile::tempdir().unwrap(),
+            firewall: None,
         };
         fs::create_dir(all.app()).unwrap();
         let docker = no_docker();
@@ -1214,6 +1247,74 @@ docker:
         }
     }
 
+    /// The user stops an update whose new program is noted and has no "go" yet. The entry of before
+    /// comes back with its wish, and then the firewall answers slowly. The stop is in the list again
+    /// before that answer.
+    async fn a_stop_is_saved_again_after_the_entry_of_before() {
+        let firewall = SlowFirewall::default();
+        let all = TwoVersions {
+            dir: tempfile::tempdir().unwrap(),
+            firewall: Some(firewall.clone()),
+        };
+        fs::create_dir(all.app()).unwrap();
+        let docker = no_docker();
+        let none = BTreeMap::new();
+        let app = all.open(&docker, "one");
+        let deploys = &app.desktop.deploys;
+        let agreed = Choice {
+            approval: Some(deploys.admin_step(OURS).await.unwrap()),
+            ..Choice::default()
+        };
+        deploys.deploy(OURS, &none, agreed).await.unwrap();
+        until("the first version", || all.starts().len() == 1).await;
+        app.close().await;
+
+        let app = all.open(&docker, "two");
+        rounds().await;
+        assert_eq!(all.entry()["desired"], "running");
+        let list = all.app().join(STATE);
+        let wish = move || {
+            let list: Value = serde_json::from_slice(&fs::read(&list).unwrap()).unwrap();
+            list["entries"][OURS]["desired"].clone()
+        };
+        // It has the thread of the deploy.
+        let becomes_stopped = move |limit: Duration| {
+            let late = Instant::now() + limit;
+            while wish() != "stopped" && Instant::now() < late {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            wish()
+        };
+        let (tell, seen) = std::sync::mpsc::channel();
+        let (tell_stop, stopping) = std::sync::mpsc::channel();
+        let (desktop, on) = (app.desktop.clone(), tokio::runtime::Handle::current());
+        set_hook(Some(Box::new(move |point| {
+            if point != "noted program" {
+                return Ok(());
+            }
+            let desktop = desktop.clone();
+            let stop = on.spawn(async move { desktop.stop_service(OURS).await });
+            tell_stop.send(stop).unwrap();
+            assert_eq!(becomes_stopped(LONG), "stopped", "the first save");
+            let (tell, becomes_stopped) = (tell.clone(), becomes_stopped.clone());
+            *firewall.1.lock().unwrap() = Some(Box::new(move || {
+                tell.send(becomes_stopped(Duration::from_secs(5))).unwrap();
+            }));
+            Ok(())
+        })));
+        let done = app.desktop.deploys.deploy(OURS, &none, Choice::default());
+        let done = done.await;
+        set_hook(None);
+        let seen = seen.try_recv().expect("nobody asked the firewall");
+        assert_eq!(seen, "stopped", "while the firewall was asked");
+        assert_eq!(done.unwrap_err(), say("go.runtime.start.stopped", &[]));
+        stopping.try_recv().unwrap().await.unwrap().unwrap();
+        assert_eq!(all.entry()["desired"], "stopped");
+        assert_eq!((all.versions(), all.running()), (vec!["one".into()], 0));
+        assert_eq!(app.events.errors(), [""; 0]);
+        app.close().await;
+    }
+
     pub fn all() {
         let on = tokio::runtime::Runtime::new().unwrap();
         on.block_on(the_list_is_readable_again());
@@ -1236,7 +1337,8 @@ docker:
         on.block_on(an_update_ends_after_the_old_program(End::Close, false));
         on.block_on(a_stop_does_not_wait_for_the_old_program(true));
         on.block_on(a_stop_does_not_wait_for_the_old_program(false));
-        println!("native_gate: 17 passed; 0 failed");
+        on.block_on(a_stop_is_saved_again_after_the_entry_of_before());
+        println!("native_gate: 18 passed; 0 failed");
     }
 }
 

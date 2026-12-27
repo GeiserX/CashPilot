@@ -48,6 +48,8 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 const RUNNING: &str = "running";
+/// How often a deploy that the user stopped looks whether the list still says so.
+const LOOK_AT_THE_WISH: Duration = Duration::from_millis(100);
 const STOPPED: &str = "stopped";
 /// The word of a refresh for a service whose row has nothing behind it any more.
 const MISSING: &str = "missing";
@@ -641,7 +643,7 @@ impl Native {
         record_runtime_event(&self.app, slug, "pull_start", &source);
         let app = Arc::clone(&self.app);
         let progress = |text: String| record_runtime_event(&app, slug, "runtime_progress", &text);
-        let saves = Self::save_a_stop_at_once(provider, &alone.lock, &wanted.asked);
+        let saves = Self::save_a_stop_at_once(provider, &alone.lock, wanted.asked);
         let mut saves = saves.await;
         let done = provider.deploy(&alone.lock, &spec, Some(&progress)).await;
         // From here on nothing else writes, and nothing else has the lock.
@@ -674,8 +676,9 @@ impl Native {
     }
 
     /// The end of the old program and an answer of the firewall can take longer than a close of the
-    /// app waits, so a stop by the user is in the list at once. A new program that cannot start
-    /// brings the wish of before back, so the deploy saves the stop again at its end.
+    /// app waits, so a stop by the user is in the list at once. The deploy can still write another
+    /// wish after that, for a program that was told to run or for one that cannot start. So this
+    /// looks again until the deploy ends it, and the deploy itself saves the stop once more then.
     ///
     /// It is a task of its own, because the firewall of Windows blocks the thread of the deploy. The
     /// task has its first turn before this returns: until then that thread alone could run it. It
@@ -692,8 +695,17 @@ impl Native {
         task.spawn(async move {
             let _ = tell.send(());
             cancel.cancelled().await;
-            if by_user.load(Ordering::SeqCst) {
-                Self::save_the_wish(&provider, &held, held.slug()).await;
+            if !by_user.load(Ordering::SeqCst) {
+                return;
+            }
+            Self::save_the_wish(&provider, &held, held.slug()).await;
+            loop {
+                tokio::time::sleep(LOOK_AT_THE_WISH).await;
+                let list = provider.read_registry().unwrap_or_default();
+                let entry = list.entries.get(held.slug());
+                if entry.is_some_and(|e| e.desired != STOPPED) {
+                    Self::save_the_wish(&provider, &held, held.slug()).await;
+                }
             }
         });
         let _ = has_begun.await;
