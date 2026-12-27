@@ -154,6 +154,7 @@ mod unix_gate_tests {
         test_gate_exec_failure_reports_error_and_leaves_no_process().await;
         test_gate_failed_start_leaves_the_wish_of_before().await;
         test_gate_program_that_cannot_be_read_stays_recoverable().await;
+        test_gate_one_identity_has_one_node().await;
         test_gate_step5_failure_kills_process_and_leaks_no_copies().await;
         test_gate_kill9_at_step2_never_runs_binary().await;
         test_gate_kill9_at_step3_never_runs_binary().await;
@@ -435,6 +436,88 @@ mod unix_gate_tests {
         assert!(!lives, "it runs on");
     }
 
+    /// Whoever looks after the node, in whatever data folder: one identity has one node.
+    async fn test_gate_one_identity_has_one_node() {
+        let home = tempfile::tempdir().unwrap();
+        let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let body = fs::read(std::env::current_exe().unwrap()).unwrap();
+        let url = "https://example.invalid/myst";
+        let of = |home: &Path| {
+            let mut spec = make_spec("mysterium", url, &body);
+            spec.service.binaries[0].bin = "myst".into();
+            spec.service.binaries[0].args = "--test-node-ticker".into();
+            spec.env = BTreeMap::from([("HOME".into(), home.display().to_string())]);
+            spec
+        };
+        let spec = of(home.path());
+        let said = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let first = make_provider(a.path(), &[(url, body.clone())]);
+        let events = Arc::clone(&said);
+        first.set_event_recorder(move |_, event, detail| {
+            events
+                .lock()
+                .unwrap()
+                .push((event.to_owned(), detail.to_owned()));
+        });
+        let second = make_provider(b.path(), &[(url, body.clone())]);
+        let held = first.lock_for_change("mysterium", "", 0).await.unwrap();
+        let info = first.deploy(&held, &spec, None).await.unwrap();
+        let node: i32 = info.container_id.parse().unwrap();
+        drop(held);
+
+        // The other app, while the first one is there and after it has gone.
+        let held_b = second.lock_for_change("mysterium", "", 0).await.unwrap();
+        let beside = second.deploy(&held_b, &spec, None).await;
+        first.detach_all().await;
+        let after = second.deploy(&held_b, &spec, None).await;
+        // Another identity is no reason to refuse, nor is a node with a folder of its own.
+        let elsewhere = tempfile::tempdir().unwrap();
+        let allowed = second.deploy(&held_b, &of(elsewhere.path()), None).await;
+        let stopped = second.stop(&held_b, "mysterium", 0).await;
+
+        // The supervisor asks too. Here a node of somebody else has taken the identity.
+        assert!(first.take_over_slug("mysterium").await.unwrap());
+        let foreign = a.path().join("myst");
+        fs::copy(a.path().join("native/mysterium/myst"), &foreign).unwrap();
+        let start = |folder: Option<&Path>| {
+            let mut node = Command::new(&foreign);
+            node.arg("--test-node-ticker").env("HOME", home.path());
+            if let Some(folder) = folder {
+                node.arg("--data-dir").arg(folder);
+            }
+            node.stdout(Stdio::null()).spawn().unwrap()
+        };
+        let mut other = start(None);
+        let _ = signal_pid(node as u32, true);
+        let refused = wait_until(Duration::from_secs(10), || {
+            let said = said.lock().unwrap();
+            said.iter()
+                .any(|(e, why)| e == "restart_error" && why.contains("same identity"))
+        })
+        .await;
+        let _ = other.kill();
+        let _ = other.wait();
+        // It names another folder, so the first one starts beside it.
+        let mut other = start(Some(elsewhere.path()));
+        let held = first.lock_for_change("mysterium", "", 0).await.unwrap();
+        let again = first.start(&held, "mysterium").await;
+        let running = first.list().unwrap()[0].status.clone();
+        let ended = first.stop(&held, "mysterium", 0).await;
+        let _ = other.kill();
+        let _ = other.wait();
+
+        for (when, result) in [("beside", beside), ("after", after)] {
+            let why = result.expect_err(when).to_string();
+            assert!(why.contains(&format!("({node})")), "{when}: {why}");
+        }
+        allowed.unwrap();
+        stopped.unwrap();
+        assert!(refused, "{:?}", said.lock().unwrap());
+        again.unwrap();
+        assert_eq!(running, "running");
+        ended.unwrap();
+    }
+
     /// Finding #1: If Step 5 fails after "go" (e.g. `child_identity` fails because the child
     /// keeps showing the parent's path), the launched process MUST be killed and confirmed dead
     /// before `deploy` returns `Err` (no leaked live copies).
@@ -696,6 +779,39 @@ mod unix_gate_tests {
             !out.status.success(),
             "gate must refuse symlink binary inside service folder"
         );
+
+        // 8. A program without a checksum refused: nobody can say whether it is the right one.
+        let program = dir.path().join("native/demo/earner");
+        let ran = dir.path().join("ran");
+        fs::write(&program, script(&format!("touch '{}'", ran.display()))).unwrap();
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o700);
+        fs::set_permissions(&program, mode).unwrap();
+        let checksum = "0".repeat(64);
+        fs::write(dir.path().join("native/demo/.verified-sha256"), &checksum).unwrap();
+        for (sha256, runs) in [("", false), (checksum.as_str(), true)] {
+            let payload = serde_json::json!({
+                "version": 1,
+                "app_dir": dir.path().to_string_lossy(),
+                "slug": "demo",
+                "bin_path": program.to_string_lossy(),
+                "args": [],
+                "env": [],
+                "expected_sha256": sha256
+            });
+            let mut child = Command::new(&exe)
+                .arg(NATIVE_GATE_FLAG)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut stdin = child.stdin.take().unwrap();
+            stdin.write_all(payload.to_string().as_bytes()).unwrap();
+            drop(stdin);
+            let out = child.wait_with_output().unwrap();
+            assert_eq!(out.status.success(), runs, "{sha256:?}: {out:?}");
+            assert_eq!(ran.exists(), runs, "{sha256:?}");
+        }
     }
 }
 
@@ -1093,7 +1209,7 @@ fn main() {
             return;
         }
         rt.block_on(unix_gate_tests::run_all());
-        println!("native_gate: 11 passed; 0 failed");
+        println!("native_gate: 12 passed; 0 failed");
     }
     #[cfg(windows)]
     {

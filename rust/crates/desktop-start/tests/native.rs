@@ -24,7 +24,7 @@ use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use support::docker::FakeDocker;
 use support::first_start::Computer;
 use support::*;
@@ -601,10 +601,24 @@ impl Home {
         found().unwrap()
     }
 
-    /// What the health of `slug` was noted as, the last one first.
+    /// What the health of `slug` was noted as, the last one first, after a new look. A look that
+    /// the app makes itself at that moment stands in the way of this one, so it is made again. No
+    /// new note after a while: there is nothing to note.
     async fn health(&self, app: &Started, slug: &str) -> Vec<String> {
-        let all = CancellationToken::new();
-        app.desktop.earnings.collect_all(all).await;
+        let before = self.noted_health(slug).len();
+        let late = Instant::now() + Duration::from_secs(3);
+        loop {
+            let all = CancellationToken::new();
+            app.desktop.earnings.collect_all(all).await;
+            let noted = self.noted_health(slug);
+            if noted.len() > before || Instant::now() >= late {
+                return noted;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    fn noted_health(&self, slug: &str) -> Vec<String> {
         let db = db(self.path());
         let noted = "SELECT event FROM runtime_events
                      WHERE slug = ?1 AND event LIKE 'health%' ORDER BY id DESC";

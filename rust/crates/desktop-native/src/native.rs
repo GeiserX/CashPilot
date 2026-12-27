@@ -17,6 +17,7 @@ use crate::i18n::ts;
 use cashpilot_desktop_app::{DirectStart, RouteError};
 use cashpilot_desktop_runtime::crypto::{NativeRegistry, NativeRegistryEntry};
 use cashpilot_desktop_runtime::fault::reached;
+use cashpilot_desktop_runtime::handover::native_node;
 use cashpilot_desktop_runtime::handover::texts::folder_not_checked;
 use cashpilot_desktop_runtime::native_registry::{self, LIST_WAIT, RegistryError};
 use cashpilot_desktop_runtime::process_probe::{
@@ -32,7 +33,7 @@ use regex::Regex;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
-use std::io::{self, BufRead, Read, Write};
+use std::io::{self, BufRead, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, Weak};
@@ -586,6 +587,8 @@ struct Managed {
     supervised: Mutex<Weak<DropGuard>>,
     /// Whether the event for a lock that does not work was sent. It says so once.
     lock_failure_sent: AtomicBool,
+    /// The same for a log that cannot be cut.
+    log_failure_sent: AtomicBool,
 }
 
 /// The child while its supervisor waits for it. When that ends early, by a panic or with its
@@ -874,6 +877,19 @@ impl NativeProvider {
             .map_err(NativeError::NotDirect)
     }
 
+    /// Whether no other node on this computer has the identity that this one would use. Whoever
+    /// starts it keeps the answer until it runs. `own` is the process that ends for this start.
+    fn alone(
+        &self,
+        slug: &str,
+        bin_path: &str,
+        args: &[String],
+        env: &[String],
+        own: Option<u32>,
+    ) -> Result<Option<native_node::Alone>, NativeError> {
+        native_node::alone(slug, Path::new(bin_path), args, env, own).map_err(NativeError::NotNow)
+    }
+
     pub fn set_platform(&mut self, goos: &str, goarch: &str) {
         self.goos = goos.into();
         self.goarch = goarch.into();
@@ -1130,6 +1146,9 @@ impl NativeProvider {
         };
         // The download can take minutes: a deploy that may not start any more stops nothing.
         self.check_direct(&spec.slug, spec.leaving)?;
+        let vars = env_slice(&env);
+        let own = was_running.then(|| self.pid_of(&spec.slug, prev)).flatten();
+        self.alone(&spec.slug, &bin_path, &args, &vars, own)?;
         let grace = self.grace_for(stop_timeout_seconds(svc));
         self.stop_internal(held, &svc.name, false, grace).await?;
         if let Some(update) = update
@@ -1172,7 +1191,7 @@ impl NativeProvider {
                 held,
                 &bin_path,
                 args,
-                env_slice(&env),
+                vars,
                 svc.resources.clone(),
                 may_elevate && !step.rule_name.is_empty(),
                 desc,
@@ -1268,6 +1287,12 @@ impl NativeProvider {
         .map(|_| ())
     }
 
+    /// The process of `slug`: the child of this app, or the one in the list.
+    fn pid_of(&self, slug: &str, e: Option<&NativeRegistryEntry>) -> Option<u32> {
+        let child = self.procs.lock().unwrap().get(slug).and_then(|mp| mp.pid());
+        child.or_else(|| u32::try_from(e?.pid).ok())
+    }
+
     /// The process of an entry runs and shall go on. A stop that could not be confirmed may
     /// have left the wish "stopped".
     async fn keep_running(
@@ -1288,15 +1313,15 @@ impl NativeProvider {
 
     /// The installed files must be the ones this entry was recorded for: a deploy can
     /// stop between its publish and its new entry, and the old arguments and firewall
-    /// policy do not fit the new files. Every deploy with a checksum, Go's too, leaves
-    /// the mark; an entry without one cannot be compared and passes. Go does not check.
+    /// policy do not fit the new files. Every deploy, Go's too, has a checksum and leaves the
+    /// mark. An entry without a checksum cannot be compared, so nothing starts by it. Go does not
+    /// check.
     fn check_installed(&self, slug: &str, e: &NativeRegistryEntry) -> Result<(), NativeError> {
         let recorded = e.sha256.trim();
-        if recorded.is_empty() {
-            return Ok(());
-        }
         let mark = self.base_dir.join(slug).join(VERIFIED_MARK);
-        if std::fs::read_to_string(mark).is_ok_and(|m| m.trim().eq_ignore_ascii_case(recorded)) {
+        if is_hex_sha256(recorded)
+            && std::fs::read_to_string(mark).is_ok_and(|m| m.trim().eq_ignore_ascii_case(recorded))
+        {
             return Ok(());
         }
         Err(NativeError::Text(format!(
@@ -1388,38 +1413,51 @@ impl NativeProvider {
             && let Some(e) = reg.entries.get(slug)
         {
             self.check_installed(slug, e)?;
-            if !self.is_own_child(slug, e)
-                && let EntryOwnership::Unknown(why) = self.look(e, LOOK_AGAIN, is_certain).await
-            {
-                return Err(not_confirmed(slug, &why));
-            }
+            let runs = match self.is_own_child(slug, e) {
+                true => true,
+                false => match self.look(e, LOOK_AGAIN, is_certain).await {
+                    EntryOwnership::Unknown(why) => return Err(not_confirmed(slug, &why)),
+                    found => found == EntryOwnership::Ours,
+                },
+            };
+            let own = runs.then(|| self.pid_of(slug, Some(e))).flatten();
+            self.alone(slug, &e.bin_path, &e.args, &e.env, own)?;
         }
         self.stop(held, slug, stop_timeout_seconds).await?;
         self.start(held, slug).await
     }
 
-    /// Go `Remove` (native.go:489-512).
+    /// Go `Remove` (native.go:489-512). Go deletes the files first. Here the rule of the firewall
+    /// goes before them, so that a user who refuses that change keeps everything: the program, its
+    /// entry, and a service that runs.
     pub async fn remove(
-        &self,
-        held: &ServiceLock,
+        self: &Arc<Self>,
+        held: &Arc<ServiceLock>,
         slug: &str,
         stop_timeout_seconds: i64,
     ) -> Result<(), NativeError> {
         self.check_held(held, slug)?;
         let reg = self.read_registry()?;
         let e = reg.entries.get(slug).cloned();
+        let ran = match &e {
+            Some(e) if e.desired != "stopped" => self.ownership(e) != EntryOwnership::NotOurs,
+            _ => false,
+        };
         self.stop_internal(held, slug, true, self.grace_for(stop_timeout_seconds))
             .await?;
+        if let Some(e) = &e
+            && !e.firewall_block.is_empty()
+            && let Err(refused) = self.firewall.remove(slug, &e.bin_path, true)
+        {
+            if ran && let Err(e) = self.start(held, slug).await {
+                self.emit(slug, "start_error", &e.to_string());
+            }
+            return Err(refused.into());
+        }
         match std::fs::remove_dir_all(self.base_dir.join(slug)) {
             Ok(()) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(io_text(&e)),
-        }
-        // A rule that could not be deleted keeps the entry, so the next Remove tries again.
-        if let Some(e) = &e
-            && !e.firewall_block.is_empty()
-        {
-            self.firewall.remove(slug, &e.bin_path, true)?;
         }
         self.update_entry(held, |e| *e = None).await.map_err(|e| {
             NativeError::Text(ts(
@@ -1507,6 +1545,7 @@ impl NativeProvider {
             done: CancellationToken::new(),
             supervised: Mutex::default(),
             lock_failure_sent: AtomicBool::new(false),
+            log_failure_sent: AtomicBool::new(false),
         });
         if let Gate::Through(gate) = &self.gate {
             if let Err(e) = self
@@ -1607,6 +1646,7 @@ impl NativeProvider {
         leaving: Option<i64>,
     ) -> Result<(), NativeError> {
         self.check_direct(held.slug(), leaving)?;
+        let _alone = self.alone(held.slug(), &mp.bin_path, &mp.args, &mp.env, None)?;
         let mut g = mp.inner.lock().unwrap();
         if g.stopping {
             return Err(NativeError::StopRequested);
@@ -1616,7 +1656,7 @@ impl NativeProvider {
         if let Some(parent) = mp.log.path.parent() {
             create_dir_all_mode(parent).map_err(|e| io_text(&e))?;
         }
-        let _ = rotate_log_if_needed(&mp.log.path, self.log_cap);
+        self.note_cut(mp, rotate_log_if_needed(&mp.log.path, self.log_cap));
         let out_file = open_append(&mp.log.path).map_err(|e| io_text(&e))?;
         let err_file = out_file.try_clone().map_err(|e| io_text(&e))?;
 
@@ -1781,7 +1821,7 @@ impl NativeProvider {
         let mut last_log_check = Instant::now();
         let leader_exited_on_own = loop {
             if last_log_check.elapsed() >= log_interval {
-                rotate_log_async(mp.log.path.clone(), self.log_cap).await;
+                self.cut_log(mp).await;
                 last_log_check = Instant::now();
             }
             #[cfg(unix)]
@@ -1879,21 +1919,36 @@ impl NativeProvider {
         ChildOutcome::Exited(child.wait().await)
     }
 
-    /// End what the ended process of `entry` left in its own group.
-    ///
-    /// Nothing is sent once another process has the number: the system gives no number away while
-    /// a group has it, so then the group of the service was empty. What is left is a stranger that
-    /// got the number, made a group of its own and ended before its children did, all of it since
-    /// the last look at the process, [`Self::adopt_poll_interval`] ago.
+    /// Say it when a program that this app did not start itself has ended and left others in its
+    /// group. They get no signal: nobody waited for the first one here, so its number can belong
+    /// to somebody else by now, and with it the group.
     #[cfg(unix)]
-    fn sweep_group(&self, entry: &NativeRegistryEntry) {
+    fn note_what_stays(&self, entry: &NativeRegistryEntry) {
+        let group = u32::try_from(entry.pid).unwrap_or_default();
         if is_own_group_entry(entry)
-            && entry.pid > 0
             && matches!((self.probe_fn)(entry.pid), ProcessProbe::NotFound)
+            && cashpilot_desktop_runtime::process_probe::group_has_somebody(group)
         {
-            let _ = cashpilot_desktop_runtime::process_probe::kill_owned_process_group(
-                entry.pid as u32,
-            );
+            let detail = format!("programs that it started may still run (process group {group})");
+            self.emit(&entry.slug, "left_running", &detail);
+        }
+    }
+
+    /// Keep the log small. It says once when that does not work.
+    async fn cut_log(&self, mp: &Managed) {
+        let (path, cap) = (mp.log.path.clone(), self.log_cap);
+        let cut = tokio::task::spawn_blocking(move || rotate_log_if_needed(&path, cap)).await;
+        self.note_cut(mp, cut.unwrap_or_else(|e| Err(io::Error::other(e))));
+    }
+
+    fn note_cut(&self, mp: &Managed, cut: io::Result<bool>) {
+        let failed = cut.err();
+        let known = mp
+            .log_failure_sent
+            .swap(failed.is_some(), Ordering::Relaxed);
+        if let Some(e) = failed.filter(|_| !known) {
+            let detail = format!("its log cannot be cut, so it grows: {}", io_text(&e));
+            self.emit(&mp.slug, "log_error", &detail);
         }
     }
 
@@ -1904,18 +1959,16 @@ impl NativeProvider {
         let mut last_log_check = Instant::now();
         loop {
             if last_log_check.elapsed() >= log_interval {
-                rotate_log_async(mp.log.path.clone(), self.log_cap).await;
+                self.cut_log(mp).await;
                 last_log_check = Instant::now();
             }
             match self.ownership(entry) {
                 EntryOwnership::NotOurs => {
-                    // Adopted process exited/crashed: sweep any remaining helper children in its
-                    // Windows Job Object or dedicated Unix process group before restarting.
                     if let Some(job) = &mp.inner.lock().unwrap().job {
                         let _ = job.terminate();
                     }
                     #[cfg(unix)]
-                    self.sweep_group(entry);
+                    self.note_what_stays(entry);
                     return AdoptedOutcome::Exited;
                 }
                 EntryOwnership::Ours | EntryOwnership::Unknown(_) => {}
@@ -1937,7 +1990,7 @@ impl NativeProvider {
         match self.end_other(entry, false, grace).await {
             Ok(()) => {
                 #[cfg(unix)]
-                self.sweep_group(entry);
+                self.note_what_stays(entry);
                 AdoptedOutcome::Stopped
             }
             Err(_) => AdoptedOutcome::StopFailed,
@@ -2682,7 +2735,6 @@ impl NativeProvider {
             }
         }
         let log_path = self.base_dir.join(&e.slug).join("log");
-        rotate_log_async(log_path.clone(), self.log_cap).await;
         let adopted_pid = u32::try_from(e.pid).ok();
         // On Windows the job has only the leader and the children that it starts from now on.
         let job = NativeJob::of_process(e.pid as u32, &e.exe_path, e.create_time);
@@ -2712,7 +2764,9 @@ impl NativeProvider {
             done: CancellationToken::new(),
             supervised: Mutex::default(),
             lock_failure_sent: AtomicBool::new(false),
+            log_failure_sent: AtomicBool::new(false),
         });
+        self.cut_log(&mp).await;
         self.procs
             .lock()
             .unwrap()
@@ -2800,13 +2854,15 @@ impl NativeProvider {
         leaving: Option<i64>,
     ) -> Result<(), NativeError> {
         self.check_direct(held.slug(), leaving)?;
+        // Until the end of this start: from then on the look at the processes finds the new one.
+        let _alone = self.alone(held.slug(), &mp.bin_path, &mp.args, &mp.env, None)?;
         if mp.inner.lock().unwrap().stopping {
             return Err(NativeError::StopRequested);
         }
         if let Some(parent) = mp.log.path.parent() {
             create_dir_all_mode(parent).map_err(|e| io_text(&e))?;
         }
-        rotate_log_async(mp.log.path.clone(), self.log_cap).await;
+        self.cut_log(mp).await;
         let before = self.read_registry()?.entries.remove(held.slug());
         let noted = mp.inner.lock().unwrap().recorded.clone();
 
@@ -3140,13 +3196,6 @@ fn is_plain_slug(slug: &str) -> bool {
     !slug.is_empty() && slug != "." && slug != ".." && !slug.contains(['/', '\\', ':', '\0'])
 }
 
-async fn rotate_log_async(path: PathBuf, cap: u64) {
-    if cap == 0 {
-        return;
-    }
-    let _ = tokio::task::spawn_blocking(move || rotate_log_if_needed(&path, cap)).await;
-}
-
 fn store_boot_ticks(entry: &mut NativeRegistryEntry, pid: i32) {
     if let LiveProcessProbe::Alive(id) = look_at_pid(pid)
         && let (Some(boot_id), Some(start_ticks)) = (id.boot_id, id.start_ticks)
@@ -3247,15 +3296,15 @@ fn run_native_gate_inner() -> Result<i32, String> {
     let bin_path = PathBuf::from(&msg.bin_path);
     validate_no_symlink_escape(&slug_dir, &canon_slug_dir, &bin_path)?;
 
-    // Validate installed files match VERIFIED_MARK when expected_sha256 is set.
+    // Validate installed files match VERIFIED_MARK. Every program has a checksum.
     let expected = msg.expected_sha256.trim();
-    if !expected.is_empty() {
-        let mark_path = canon_slug_dir.join(VERIFIED_MARK);
-        let mark = std::fs::read_to_string(&mark_path)
-            .map_err(|_| "installed files checksum mark missing".to_owned())?;
-        if !mark.trim().eq_ignore_ascii_case(expected) {
-            return Err("installed files checksum does not match recorded sha256".into());
-        }
+    if !is_hex_sha256(expected) {
+        return Err("refusing a program without a checksum".into());
+    }
+    let mark = std::fs::read_to_string(canon_slug_dir.join(VERIFIED_MARK))
+        .map_err(|_| "installed files checksum mark missing".to_owned())?;
+    if !mark.trim().eq_ignore_ascii_case(expected) {
+        return Err("installed files checksum does not match recorded sha256".into());
     }
 
     // Derive log_path inside the gate from the validated service directory (never trust caller).
@@ -3463,9 +3512,10 @@ fn errno_text(e: &io::Error) -> String {
     }
 }
 
-/// Copy-truncate rotation for a direct-append log file: if `path` exceeds `cap`, copies its
-/// contents into `<path>.1` (mode 0600) and truncates the open `path` in place so any running
-/// child writing with `O_APPEND` keeps writing at offset 0 with no broken pipe.
+/// Copy-truncate rotation for a direct-append log file: if `path` exceeds `cap`, copies the last
+/// `cap` bytes of it into `<path>.1` (mode 0600) and truncates the open `path` in place so any
+/// running child writing with `O_APPEND` keeps writing at offset 0 with no broken pipe. Without
+/// this app nobody cuts it, so it can be far larger than `cap` by then.
 pub fn rotate_log_if_needed(path: &Path, cap: u64) -> io::Result<bool> {
     if cap == 0 {
         return Ok(false);
@@ -3484,7 +3534,8 @@ pub fn rotate_log_if_needed(path: &Path, cap: u64) -> io::Result<bool> {
         .open(path)?;
     let backup = PathBuf::from(format!("{}.1", path.to_string_lossy()));
     let mut dst = open_truncate(&backup)?;
-    io::copy(&mut src, &mut dst)?;
+    src.seek(io::SeekFrom::Start(len - cap))?;
+    io::copy(&mut (&src).take(cap), &mut dst)?;
     dst.flush()?;
     src.set_len(0)?;
     Ok(true)
@@ -3756,8 +3807,7 @@ impl StagedUpdate {
                     .read(true)
                     .write(cfg!(windows))
                     .open(entry.path())?;
-                // Some filesystems cannot flush; the files are still whole.
-                let _ = f.sync_all();
+                reached("flush", &rel).and_then(|()| f.sync_all())?;
                 self.files.push(rel);
             }
         }
@@ -4691,6 +4741,67 @@ mod tests {
         assert!(fw.0.scripts.lock().unwrap()[1].contains("Remove-NetFirewallRule"));
     }
 
+    /// The user says no to the change of the firewall: nothing is removed, and it runs again.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_removal_that_is_refused_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = script(&format!("trap 'exit 0' TERM; {WAIT}"));
+        let fw = Arc::new(HostFirewall(FakeFirewallHost::default()));
+        let mut spec = deploy_spec("https://x/earner", &body, "none");
+        let dl = MapDownloader(
+            Mutex::new([("https://x/earner".to_owned(), body)].into()),
+            Mutex::default(),
+        );
+        let direct = Arc::new(FakeDirectStart::default());
+        let mut p = NativeProvider::new(dir.path(), direct, fw.clone(), Arc::new(dl));
+        let (os, arch) = go_os_arch();
+        p.set_platform(os, arch);
+        let p = Arc::new(p);
+        spec.service.binaries[0].firewall_block = vec!["10.0.0.0/8".into()];
+        spec.admin_approval = Some(p.admin_step(&spec.service, "demo").unwrap());
+        let held = hold(&p, "demo").await;
+        p.deploy(&held, &spec, None).await.unwrap();
+        *fw.0.elevate_error.lock().unwrap() = Some(firewall::ElevatedError {
+            exit_code: Some(firewall::EXIT_CANCELLED),
+            message: "no".into(),
+        });
+        for wish in ["running", "stopped"] {
+            if wish == "stopped" {
+                p.stop(&held, "demo", 1).await.unwrap();
+            }
+            p.remove(&held, "demo", 1).await.unwrap_err();
+            assert!(p.base_dir().join("demo").join("earner").exists(), "{wish}");
+            assert_eq!(p.list().unwrap()[0].status, wish);
+            assert_eq!(p.read_registry().unwrap().entries["demo"].desired, wish);
+        }
+        *fw.0.elevate_error.lock().unwrap() = None;
+        p.remove(&held, "demo", 1).await.unwrap();
+        assert!(!p.base_dir().join("demo").exists());
+        assert!(fw.0.rules.lock().unwrap().is_empty());
+    }
+
+    /// The mark says that the files are whole, so it must not come when the disk did not take them.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_program_that_the_disk_did_not_take_is_not_installed() {
+        use cashpilot_desktop_runtime::fault::set_hook;
+        let dir = tempfile::tempdir().unwrap();
+        let body = script("exit 0");
+        let spec = deploy_spec("https://x/earner", &body, "none");
+        let (p, _) = provider(dir.path(), &[("https://x/earner", body)]);
+        let held = hold(&p, "demo").await;
+        set_hook(Some(Box::new(|point| match point {
+            "flush earner" => Err(io::Error::other("no space left")),
+            _ => Ok(()),
+        })));
+        let deployed = p.deploy(&held, &spec, None).await;
+        set_hook(None);
+        let why = deployed.map(|i| i.status).unwrap_err().to_string();
+        assert!(why.contains("no space left"), "{why}");
+        assert!(!p.base_dir().join("demo").join(VERIFIED_MARK).exists());
+    }
+
     /// Without its own program the app cannot note a service before it runs, so it starts none.
     #[cfg(unix)]
     #[tokio::test]
@@ -4707,6 +4818,42 @@ mod tests {
         let why = deployed.map(|i| i.status).unwrap_err().to_string();
         assert!(why.contains("it is gone"), "{why}");
         assert!(p.read_registry().unwrap().entries.is_empty());
+    }
+
+    /// Without the app nobody cuts the log, so it can be far too long when one comes back.
+    #[test]
+    fn a_long_log_leaves_its_end_and_no_more() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("log");
+        std::fs::write(&log, [vec![b'a'; 5_000], vec![b'b'; 100]].concat()).unwrap();
+        assert!(rotate_log_if_needed(&log, 100).unwrap());
+        assert_eq!(
+            std::fs::read(dir.path().join("log.1")).unwrap(),
+            [b'b'; 100]
+        );
+        assert_eq!(std::fs::metadata(&log).unwrap().len(), 0);
+    }
+
+    /// Something is in the way of the copy. That is said once, and the service runs.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_log_that_cannot_be_cut_is_told_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = script(&format!("trap 'exit 0' TERM; echo 0123456789; {WAIT}"));
+        let spec = deploy_spec("https://x/earner", &body, "none");
+        let (mut p, _) = provider(dir.path(), &[("https://x/earner", body)]);
+        let own = Arc::get_mut(&mut p).unwrap();
+        own.log_cap = 4;
+        own.log_check_interval = Duration::from_millis(10);
+        std::fs::create_dir_all(p.base_dir().join("demo/log.1")).unwrap();
+        let said = Arc::new(Mutex::new(Vec::new()));
+        let events = Arc::clone(&said);
+        p.set_event_recorder(move |_, event, _| events.lock().unwrap().push(event.to_owned()));
+        let held = hold(&p, "demo").await;
+        p.deploy(&held, &spec, None).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        p.stop(&held, "demo", 1).await.unwrap();
+        assert_eq!(*said.lock().unwrap(), ["log_error"]);
     }
 
     /// Waits about a minute at most, so that a failed test leaves no process behind.
@@ -5824,11 +5971,11 @@ mod tests {
     }
 
     // The entries that may start: Go's (its catalog's spelling of the checksum, and no
-    // field of this build) and one with no checksum, mark or not. A running process is
+    // field of this build). One with no checksum may not, mark or not. A running process is
     // left alone, though a restart could not bring it back.
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn start_compares_only_a_recorded_checksum() {
+    async fn a_start_needs_the_checksum_of_what_is_installed() {
         let dir = tempfile::tempdir().unwrap();
         let v1 = earner("v1", "");
         let sha = sha_of(&v1);
@@ -5870,7 +6017,7 @@ mod tests {
         }
         noop.unwrap();
         assert!(refused.is_err() && kept, "stopped with no way back");
-        assert_eq!(got, [true, true, true, true, false, false]);
+        assert_eq!(got, [true, true, false, false, false, false]);
     }
 
     // One step waits 7 times at most, and all steps share 40 waits.
@@ -6071,6 +6218,7 @@ mod tests {
             done: CancellationToken::new(),
             supervised: Mutex::default(),
             lock_failure_sent: AtomicBool::new(false),
+            log_failure_sent: AtomicBool::new(false),
         })
     }
 
