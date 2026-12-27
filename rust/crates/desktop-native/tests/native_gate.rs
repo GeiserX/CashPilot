@@ -795,9 +795,12 @@ mod unix_gate_tests {
                     "remove" => next.deploy(&held, &spec, None).await.map(|_| ()),
                     _ => next.start(&held, "mysterium").await,
                 };
+                let last = match again {
+                    Ok(()) => child_of_the_node(home.path()).await,
+                    Err(_) => 0,
+                };
                 next.stop(&held, "mysterium", 0).await.unwrap();
-                if !is_ours {
-                    let last = child_of_the_node(home.path()).await;
+                if !is_ours && last > 0 {
                     let _ = signal_pid(last as u32, true);
                 }
 

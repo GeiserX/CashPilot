@@ -543,7 +543,7 @@ pub fn folder_not_checked() -> String {
     text("folder_not_checked", &[])
 }
 
-/// Two nodes with one identity never run. `who` is the number of the other process, or CashPilot
+/// Two nodes with one identity never run. `who` is the number of the other process, or the app
 /// while another one of it starts the node.
 pub fn identity_in_use(who: &str, folder: &Path) -> String {
     text(

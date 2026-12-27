@@ -672,7 +672,7 @@ pub fn alone(
     }
     match holders.iter().find_map(|&pid| left_over(&processes, pid)) {
         Some(who) => Err(texts::identity_is_held(&who, &folder.path)),
-        None => used("CashPilot"),
+        None => used("CashPilotClub"),
     }
 }
 
