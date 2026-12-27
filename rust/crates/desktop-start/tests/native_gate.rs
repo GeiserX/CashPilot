@@ -586,14 +586,47 @@ docker:
         assert_eq!(computer.starts().len(), 4);
     }
 
+    /// An unreadable setting blocks a direct start. It does not mean that the user asked to stop.
+    async fn the_setting_is_readable_again() {
+        let computer = Computer2x::new().await;
+        let window = computer.open("the_window");
+        computer.starts_again(2).await;
+        window.rounds().await;
+        let current = computer.the_only_one();
+        let settings = computer.app.join("config.json");
+        let saved = settings.with_extension("saved");
+        fs::rename(&settings, &saved).unwrap();
+        assert!(signal(current, "-KILL"));
+        until("a policy error", || {
+            !recorded(&computer.app, "mysterium", "restart_error").is_empty()
+        })
+        .await;
+        assert_eq!(computer.starts().len(), 2);
+        assert!(computer.running().is_empty());
+        fs::rename(&saved, &settings).unwrap();
+        window.rounds().await;
+        assert_eq!(computer.list()["desired"], "running");
+        computer.starts_again(3).await;
+        window.rounds().await;
+        let again = computer.the_only_one();
+        assert_ne!(again, current);
+        window.close().await;
+        let window = computer.open("the_window");
+        window.rounds().await;
+        assert_eq!(computer.the_only_one(), again);
+        assert_eq!(computer.starts().len(), 3);
+        window.close().await;
+    }
+
     pub fn all() {
         let on = tokio::runtime::Runtime::new().unwrap();
+        on.block_on(the_setting_is_readable_again());
         on.block_on(an_upgrade_keeps_the_service());
         on.block_on(an_upgrade_that_failed_goes_on_at_the_next_start());
         on.block_on(it_was_used_in_the_earlier_version_meanwhile());
         on.block_on(a_second_takeover_that_was_cut_off());
         on.block_on(the_earlier_version_runs_beside_this_one());
-        println!("native_gate: 5 passed; 0 failed");
+        println!("native_gate: 6 passed; 0 failed");
     }
 }
 

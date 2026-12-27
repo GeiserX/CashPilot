@@ -1756,6 +1756,7 @@ impl NativeProvider {
         let mut backoff = self.backoff_min;
         let mut restarts: u32 = 0;
         let mut last_err: Option<NativeError> = None;
+        let mut told = String::new();
         loop {
             let (child, adopted_entry) = {
                 let mut g = mp.inner.lock().unwrap();
@@ -1844,6 +1845,12 @@ impl NativeProvider {
                 // The next round first waits for a child that could not be recorded and has
                 // not ended yet.
                 Err(e) => {
+                    if let NativeError::NotDirect(why) = &e
+                        && told != why.message
+                    {
+                        self.emit(&mp.slug, "restart_error", &why.message);
+                        told.clone_from(&why.message);
+                    }
                     last_err = Some(e);
                     continue;
                 }
@@ -1851,7 +1858,10 @@ impl NativeProvider {
                     self.retire(&mp);
                     return;
                 }
-                Ok(true) => self.emit(&mp.slug, "restarted", "native supervisor respawn"),
+                Ok(true) => {
+                    told.clear();
+                    self.emit(&mp.slug, "restarted", "native supervisor respawn");
+                }
             }
         }
     }
@@ -2164,7 +2174,7 @@ impl NativeProvider {
                 .start_and_record_via_gate(gate, held, mp, &desc, None)
                 .await
             {
-                Err(NativeError::NotDirect(why)) => {
+                Err(NativeError::NotDirect(why)) if !why.is_unknown() => {
                     self.emit(&mp.slug, "restart_error", &format!("kept stopped: {why}"));
                     if let Err(e) = self.update_entry(held, mark_stopped).await {
                         let detail = format!("it is stopped, but that could not be recorded: {e}");
@@ -2178,8 +2188,9 @@ impl NativeProvider {
             return Ok(true);
         }
         match self.start_once(held, mp, None) {
-            // Not a crash that another try can mend: it stays stopped until the user starts it.
-            Err(NativeError::NotDirect(why)) => {
+            // Not a crash that another try can mend: it stays stopped until the user starts it. What
+            // could only not be read says nothing about that, and is asked again.
+            Err(NativeError::NotDirect(why)) if !why.is_unknown() => {
                 self.emit(&mp.slug, "restart_error", &format!("kept stopped: {why}"));
                 if let Err(e) = self.update_entry(held, mark_stopped).await {
                     let detail = format!("it is stopped, but that could not be recorded: {e}");
