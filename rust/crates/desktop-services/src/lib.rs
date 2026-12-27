@@ -2032,16 +2032,26 @@ impl ServiceManager {
     /// container can write its own login there, and the window shows a saved one only when asked.
     async fn logs_of(&self, slug: &str, n: u32, lines: usize) -> Result<String, String> {
         self.app.ready()?;
-        let before = self.secrets_in_logs(slug)?;
         let cancel = self.app.cancellation_token();
         let read = self.app.engines().runtime.logs(slug, n, lines, cancel);
+        let read = async { read.await.map_err(|e| e.to_string()) };
+        self.clean_log(slug, read).await
+    }
+
+    /// What `read` gives, the log of `slug` or why there is none, without the logins of the
+    /// service. An error, and nothing is read, when those cannot be read.
+    pub async fn clean_log(
+        &self,
+        slug: &str,
+        read: impl Future<Output = Result<String, String>>,
+    ) -> Result<String, String> {
+        let before = self.secrets_in_logs(slug)?;
         let read = read.await;
-        // The user can save another login meanwhile. The container still writes the one before.
+        // The user can save another login meanwhile. What runs still writes the one before.
         let mut secrets = self.secrets_in_logs(slug)?;
         secrets.extend(before);
         let clean = |text: &str| self.app.without_hidden(&without_values(text, &secrets));
-        read.map(|text| clean(&text))
-            .map_err(|e| clean(&e.to_string()))
+        read.map(|text| clean(&text)).map_err(|e| clean(&e))
     }
 
     /// What no log of `slug` may show now. An error when its saved logins cannot be read: then

@@ -112,8 +112,8 @@ impl Desktop {
         if !self.native.runs_here(slug)? {
             return self.services.get_logs(slug, lines).await;
         }
-        let log = self.native.logs(slug, lines)?;
-        Ok(self.services.without_secrets(slug, &log))
+        let read = async { self.native.logs(slug, lines) };
+        self.services.clean_log(slug, read).await
     }
 
     /// The user did something with `slug`. A step that failed for it can go now, and what did not

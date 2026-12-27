@@ -523,6 +523,27 @@ async fn a_program_gets_only_what_the_catalog_declares() {
     app.close().await;
 }
 
+/// A program can write its own login into its log. When the saved logins cannot be read, nobody can
+/// find them there, so there is no log, as with a container.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn no_log_is_shown_that_can_have_a_login() {
+    let mut home = Home::new();
+    home.env = json!([{"key": "API_KEY"}]);
+    home.docker.set_down(true);
+    let app = home.open();
+    app.deploy(Choice::default()).await.unwrap();
+    let file = || std::fs::read_to_string(home.path().join("native/program/log"));
+    until("the log", || file().is_ok_and(|log| log.contains(&key()))).await;
+    let log = app.log().await;
+    assert!(log.contains("up with REDACTED"), "it has another text");
+    let spoil = "UPDATE credentials SET value = 'spoiled'";
+    assert!(db(home.path()).execute(spoil, []).unwrap() > 0);
+    let why = app.desktop.get_logs(SLUG, 50).await.map(drop).unwrap_err();
+    assert!(why.contains("read saved credentials for program"), "{why}");
+    assert!(!why.contains(&key()));
+    app.close().await;
+}
+
 /// The entry of a former run has all saved logins. The app takes them out and leaves the program
 /// alone, and the next start does not have them either.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
