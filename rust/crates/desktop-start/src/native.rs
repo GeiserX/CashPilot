@@ -26,7 +26,7 @@ use cashpilot_desktop_native::native::{
     NativeProvider, NativeService, go_os_arch, stop_timeout_seconds,
 };
 use cashpilot_desktop_runtime::crypto::load_native_registry;
-use cashpilot_desktop_runtime::handover::native_node::may_start;
+use cashpilot_desktop_runtime::handover::native_node::{is_of_this_version, may_start};
 use cashpilot_desktop_runtime::handover::texts::folder_not_checked;
 use cashpilot_desktop_runtime::service_lock::ServiceLock;
 use cashpilot_desktop_services::lifecycle::{
@@ -620,12 +620,11 @@ impl Native {
     }
 }
 
-/// The number and the start of each process that an earlier version noted in the list. This version
-/// notes `ownGroup` with its own, and an earlier one drops that when it writes.
+/// The number and the start of each process that an earlier version noted in the list.
 fn left_by_an_earlier_version(app_dir: &Path) -> Result<BTreeSet<(i32, String)>, String> {
     let list = load_native_registry(app_dir)?.unwrap_or_default();
     let all = list.entries.into_values();
-    let others = all.filter(|e| e.pid > 0 && e.extra.get("ownGroup") != Some(&true.into()));
+    let others = all.filter(|e| e.pid > 0 && !is_of_this_version(e));
     Ok(others.map(|e| (e.pid, e.started_at)).collect())
 }
 
@@ -689,6 +688,22 @@ mod tests {
         assert!(!programs.is_empty());
         for program in programs {
             assert!(is_hex_sha256(&program.sha256), "{}", program.url);
+        }
+    }
+
+    /// A program that starts right now is one of this version, also when the list has no more
+    /// about it. Else a start at that moment would say that the folder was not checked.
+    #[test]
+    fn a_program_that_starts_is_not_one_of_an_earlier_version() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("native")).unwrap();
+        for (mark, found) in [("starting", 0), ("ownGroup", 0), ("unknown", 1)] {
+            let list = serde_json::json!({"entries": {"demo": {
+                "slug": "demo", "pid": 7, "desired": "running", mark: true,
+            }}});
+            std::fs::write(dir.path().join("native/state.json"), list.to_string()).unwrap();
+            let others = left_by_an_earlier_version(dir.path()).unwrap();
+            assert_eq!(others.len(), found, "{mark}");
         }
     }
 }

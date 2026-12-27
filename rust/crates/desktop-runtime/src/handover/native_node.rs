@@ -394,7 +394,7 @@ pub(super) enum LeftBehind {
 
 /// This version notes `ownGroup` with each process that it starts, and `starting` before that. An
 /// earlier version knows neither, and it drops them from the whole list when it writes.
-fn is_of_this_version(entry: &NativeRegistryEntry) -> bool {
+pub fn is_of_this_version(entry: &NativeRegistryEntry) -> bool {
     entry.extra.get("ownGroup") == Some(&serde_json::Value::Bool(true))
         || crate::uninstall::may_be_starting(entry)
 }
