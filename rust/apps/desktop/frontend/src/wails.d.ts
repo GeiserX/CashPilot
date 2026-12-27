@@ -1463,8 +1463,9 @@ export interface Deployment {
   image: string;
   status: string;
   runtime: string;
-  cpuPercent: number;
-  memoryMb: number;
+  // What it uses now, null when that is not known.
+  cpuPercent: number | null;
+  memoryMb: number | null;
   // The image the user chose instead of the catalog's; "" when it follows the catalog.
   customImage: string;
   // How many copies of the service this machine runs; this entry is the first.

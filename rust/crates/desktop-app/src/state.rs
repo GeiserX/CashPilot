@@ -16,10 +16,12 @@ pub struct DeploymentRecord {
     pub image: String,
     pub status: String,
     pub runtime: String,
+    /// What it uses now. `None`: not known, which is never 0. The database does not keep it, so a
+    /// row read from there has none until [`crate::DesktopApp::fill_usage`].
     #[serde(default)]
-    pub cpu_percent: f64,
+    pub cpu_percent: Option<f64>,
     #[serde(default)]
-    pub memory_mb: f64,
+    pub memory_mb: Option<f64>,
     #[serde(default)]
     pub custom_image: String,
     #[serde(default = "default_instances")]

@@ -2169,7 +2169,18 @@ impl ServiceManager {
         // No wait of the runtime comes after this, so the locks stay until the write has ended.
         // What it could not save, a later refresh does.
         let _ = lifecycle::save_listed(&self.app, until, &missing, &rows);
-        lifecycle::list_deployments(&self.app)
+        // Another container than the one before, or one that does not run.
+        let same = |row: &&lifecycle::LiveRow| {
+            let before = existing.iter().find(|d| d.slug == row.slug);
+            row.status == "running" && before.is_some_and(|d| d.container_id == row.container_id)
+        };
+        let other = rows.iter().filter(|row| !same(row)).map(|row| &row.slug);
+        for slug in missing.iter().chain(other) {
+            self.app.note_usage(slug, None, None);
+        }
+        let mut now = lifecycle::list_deployments(&self.app)?;
+        self.app.fill_usage(&mut now);
+        Ok(now)
     }
 
     // --- S21–S23: Custom Services ---
@@ -3507,6 +3518,108 @@ requirements:
         refresh(30_000).await;
         assert_eq!(rows()["gone"], "missing");
         assert_ne!(rows()["pawns"], "old");
+    }
+
+    /// What the row of a service that runs would say it uses.
+    fn figures(h: &TestHarness, slug: &str) -> (Option<f64>, Option<f64>) {
+        let mut row = [DeploymentRecord {
+            slug: slug.to_owned(),
+            status: "running".to_owned(),
+            ..DeploymentRecord::default()
+        }];
+        h.app.fill_usage(&mut row);
+        (row[0].cpu_percent, row[0].memory_mb)
+    }
+
+    async fn pawns_runs(h: &TestHarness) {
+        let vals = BTreeMap::from([("PAWNS_EMAIL".to_owned(), "user@example.com".to_owned())]);
+        let done = h
+            .mgr
+            .deploy_service("pawns", &vals, DeployOptions::default());
+        done.await.unwrap();
+    }
+
+    /// The figures are in the state and in the answer of a refresh, and not known is not zero.
+    #[tokio::test]
+    async fn a_row_says_what_its_service_uses_or_that_nobody_knows() {
+        let h = setup_harness();
+        pawns_runs(&h).await;
+        let rows = async || {
+            let refreshed = h.mgr.refresh_deployments().await.unwrap();
+            let state = h.app.get_app_state().await.unwrap().deployments;
+            [refreshed, state].map(|rows| {
+                let row = serde_json::to_value(&rows[0]).unwrap();
+                (row["cpuPercent"].clone(), row["memoryMb"].clone())
+            })
+        };
+        let null = serde_json::Value::Null;
+        assert_eq!(rows().await, [(); 2].map(|()| (null.clone(), null.clone())));
+
+        h.app.note_usage("pawns", Some(28.5), None);
+        let known = (serde_json::json!(28.5), null);
+        assert_eq!(rows().await, [known.clone(), known]);
+        let stored = lifecycle::get_deployment(&h.app, "pawns").unwrap().unwrap();
+        assert_eq!((stored.cpu_percent, stored.memory_mb), (None, None));
+
+        // It is not running, whatever was noted.
+        let mut stopped = [DeploymentRecord {
+            status: "exited".to_owned(),
+            ..stored
+        }];
+        h.app.fill_usage(&mut stopped);
+        assert_eq!(stopped[0].cpu_percent, None);
+    }
+
+    /// No figure is shown for a container that it is not of.
+    #[tokio::test]
+    async fn a_change_of_a_service_forgets_what_it_used() {
+        let h = setup_harness();
+        pawns_runs(&h).await;
+        let noted = (Some(1.5), Some(20.0));
+        let note = || h.app.note_usage("pawns", noted.0, noted.1);
+
+        note();
+        h.mgr.refresh_deployments().await.unwrap();
+        assert_eq!(figures(&h, "pawns"), noted, "the same container");
+        h.mgr.stop_service("pawns").await.unwrap();
+        assert_eq!(figures(&h, "pawns"), (None, None), "stop");
+        note();
+        h.mgr.start_service("pawns").await.unwrap();
+        assert_eq!(figures(&h, "pawns"), (None, None), "start");
+        note();
+        h.mgr.restart_service("pawns").await.unwrap();
+        assert_eq!(figures(&h, "pawns"), (None, None), "restart");
+        note();
+        pawns_runs(&h).await;
+        assert_eq!(figures(&h, "pawns"), (None, None), "deploy");
+
+        // Its row is written again.
+        let row = |id: &str, status: &str| {
+            let app = &h.app;
+            lifecycle::upsert_deployment(app, "pawns", id, "n", "i", status, "docker", "", 1)
+                .unwrap();
+        };
+        row("older", "running");
+        note();
+        row("older", "running");
+        assert_eq!(figures(&h, "pawns"), noted, "the same one runs on");
+        row("older", "exited");
+        assert_eq!(figures(&h, "pawns"), (None, None), "it ended");
+        note();
+        row("newer", "running");
+        assert_eq!(figures(&h, "pawns"), (None, None), "another one");
+
+        // Somebody made it again outside the app.
+        note();
+        h.mgr.refresh_deployments().await.unwrap();
+        assert_eq!(figures(&h, "pawns"), (None, None), "another container");
+        note();
+        h.runtime.vanish("pawns", 1);
+        h.mgr.refresh_deployments().await.unwrap();
+        assert_eq!(figures(&h, "pawns"), (None, None), "gone");
+        note();
+        lifecycle::delete_deployment_record(&h.app, "pawns").unwrap();
+        assert_eq!(figures(&h, "pawns"), (None, None), "removed");
     }
 
     /// A refresh never writes over a removal that holds the service's lock, and still
