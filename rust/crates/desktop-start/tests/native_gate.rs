@@ -576,6 +576,48 @@ docker:
         assert_eq!(computer.starts().len(), 4);
     }
 
+    /// The earlier version ran the program with another home folder, so its identity is there. This
+    /// version starts nothing and leaves the entry as it is. Without that variable the next start
+    /// would make a new identity.
+    async fn an_identity_in_another_home_is_left_alone() {
+        let computer = Computer2x::new().await;
+        assert_eq!(computer.first_start().state, TakeoverState::Done);
+        let theirs = computer.the_earlier_version_starts_it().await;
+        let other = format!("HOME={}", computer.home.join("other").display());
+        computer.change_the_list(|entry| {
+            entry["env"].as_array_mut().unwrap().push(json!(other));
+        });
+        let raw = || fs::read_to_string(computer.app.join(STATE)).unwrap();
+        let before = raw();
+        assert!(before.contains(&other) && before.contains(LOGIN));
+        let why = "it uses another data folder than usual";
+        let refused = computer.first_start();
+        assert_eq!(refused.state, TakeoverState::Refused);
+        assert!(refused.detail.contains(why), "{}", refused.detail);
+
+        // There is nothing to take over once it has ended, and only its start is refused.
+        signal(theirs, "-KILL");
+        until("its end", || computer.running().is_empty()).await;
+        let done = computer.first_start();
+        assert_eq!(done.state, TakeoverState::Done, "{}", done.detail);
+        let docker = no_docker();
+        let app = with_parts(our_parts(&docker));
+        let turn = WorkTurn::for_window(&computer.app, WORK_WAIT, &|| false).unwrap();
+        let on = tokio::runtime::Handle::current();
+        let opts = options(&computer.app, false);
+        app.desktop.start(opts, &on, &turn).unwrap();
+        app.desktop.native.look_after().await;
+        for refused in [
+            app.desktop.start_service("mysterium").await,
+            app.desktop.restart_service("mysterium").await,
+        ] {
+            assert!(refused.unwrap_err().contains(why));
+        }
+        app.close().await;
+        assert!(raw() == before, "the entry changed");
+        assert_eq!(computer.running(), [0; 0]);
+    }
+
     pub fn all() {
         let on = tokio::runtime::Runtime::new().unwrap();
         on.block_on(an_upgrade_keeps_the_service());
@@ -583,7 +625,8 @@ docker:
         on.block_on(it_was_used_in_the_earlier_version_meanwhile());
         on.block_on(a_second_takeover_that_was_cut_off());
         on.block_on(the_earlier_version_runs_beside_this_one());
-        println!("native_gate: 5 passed; 0 failed");
+        on.block_on(an_identity_in_another_home_is_left_alone());
+        println!("native_gate: 6 passed; 0 failed");
     }
 }
 

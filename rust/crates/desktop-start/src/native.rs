@@ -26,7 +26,7 @@ use cashpilot_desktop_native::native::{
     NativeService, go_os_arch, stop_timeout_seconds,
 };
 use cashpilot_desktop_runtime::crypto::load_native_registry;
-use cashpilot_desktop_runtime::handover::native_node::may_start;
+use cashpilot_desktop_runtime::handover::native_node::{has_the_usual_home, may_start};
 use cashpilot_desktop_runtime::handover::texts::folder_not_checked;
 use cashpilot_desktop_runtime::native_registry::{self, LIST_WAIT, RegistryError};
 use cashpilot_desktop_runtime::service_lock::ServiceLock;
@@ -426,6 +426,7 @@ impl Native {
         if entry.is_none_or(|e| e.env.iter().all(keep)) || may_start(held.app_dir()).is_err() {
             return Ok(());
         }
+        entry.map_or(Ok(()), has_the_usual_home)?;
         let deadline = tokio::time::Instant::now() + LIST_WAIT;
         loop {
             let done = native_registry::update_entry(held, |entry| {

@@ -41,6 +41,7 @@ const KEY_PREFIX: &str = "UTC--";
 /// Which of its identities the node uses.
 const REMEMBERED: &str = "remember.json";
 const COPY_PREFIX: &str = "identity-";
+const OTHER_FOLDER: &str = "it uses another data folder than usual";
 
 /// The files of an identity with what is in them.
 type Identity = BTreeMap<String, String>;
@@ -170,22 +171,36 @@ fn home_of(env: &BTreeMap<String, String>, os: TargetOs) -> Option<PathBuf> {
     home.is_absolute().then_some(home)
 }
 
+fn sets_the_home(entry: &NativeRegistryEntry) -> bool {
+    entry.env.iter().any(|var| {
+        let name = var.split('=').next().unwrap_or_default();
+        ["HOME", "USERPROFILE"]
+            .iter()
+            .any(|home| name.eq_ignore_ascii_case(home))
+    })
+}
+
+/// `Err` tells the user that the node of `entry` has its identity in another home folder. A
+/// takeover does not say so while that node is stopped. Without that variable the node would make
+/// a new identity, so who changes the variables of an entry asks first.
+pub fn has_the_usual_home(entry: &NativeRegistryEntry) -> Result<(), String> {
+    if !sets_the_home(entry) {
+        return Ok(());
+    }
+    let stop = stays(&format!("{}: {OTHER_FOLDER}", entry.slug));
+    Err(texts::cause_and_steps(&stop.cause, &stop.next))
+}
+
 /// The node takes its data folder from its arguments, then from its settings, then from the home
 /// folder. The earlier version leaves it to the home folder.
 fn keeps_the_usual_folder(entry: &NativeRegistryEntry, home: &Path) -> Result<(), String> {
-    let other = || Err("it uses another data folder than usual".to_owned());
+    let other = || Err(OTHER_FOLDER.to_owned());
     let names_a_folder = |arg: &String| {
         let flag = arg.trim_start_matches('-');
         flag.len() < arg.len()
             && ["data-dir", "config-dir"].contains(&flag.split('=').next().unwrap_or_default())
     };
-    let sets_the_home = |var: &String| {
-        let name = var.split('=').next().unwrap_or_default();
-        ["HOME", "USERPROFILE"]
-            .iter()
-            .any(|home| name.eq_ignore_ascii_case(home))
-    };
-    if entry.args.iter().any(names_a_folder) || entry.env.iter().any(sets_the_home) {
+    if entry.args.iter().any(names_a_folder) || sets_the_home(entry) {
         return other();
     }
     let settings = home.join(NODE_FOLDER).join(NODE_SETTINGS);
