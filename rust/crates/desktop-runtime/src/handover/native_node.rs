@@ -15,7 +15,8 @@
 use super::helpers::{ended_within, is_name_of};
 use super::{Stop, guard, texts, work};
 use crate::crypto::{
-    NativeRegistry, NativeRegistryEntry, load_native_registry, read_regular_file_nonblocking,
+    NativeRegistry, NativeRegistryEntry, load_native_registry, open_regular_lock_file,
+    read_regular_file_nonblocking,
 };
 use crate::fault::reached;
 use crate::paths::TargetOs;
@@ -782,9 +783,7 @@ fn lock_folder(folder: &Path) -> Result<(PathBuf, Option<Alone>), String> {
         return Err(UNKNOWN_FOLDER.to_owned());
     };
     let file = folder.join(LOCK_FILE);
-    let mut open = fs::OpenOptions::new();
-    let lock = open.create(true).truncate(false).write(true).open(&file);
-    let lock = lock.map_err(|e| failed(&file, e))?;
+    let lock = open_regular_lock_file(&file, true).map_err(|e| failed(&file, e))?;
     match lock.try_lock() {
         Ok(()) => {
             let alone = Alone { lock, folder: text };
@@ -1208,6 +1207,25 @@ mod tests {
         let why = alone(MYSTERIUM, program, &[], &env, None).unwrap_err();
         assert_eq!(why, UNKNOWN_FOLDER);
         assert_eq!(fs::read_dir(&real).unwrap().count(), 0, "it was locked");
+    }
+
+    /// Something else has the name of the lock. The start is refused, and does not wait for it.
+    #[cfg(unix)]
+    #[test]
+    #[allow(unsafe_code)]
+    fn a_lock_that_is_no_file_is_refused_at_once() {
+        use std::os::unix::ffi::OsStrExt;
+        let place = tempfile::tempdir().unwrap();
+        let pipe = place.path().join(LOCK_FILE);
+        let name = std::ffi::CString::new(pipe.as_os_str().as_bytes()).unwrap();
+        // SAFETY: `name` is a text that ends with a zero, and it lives longer than the call.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        let (answer, answers) = std::sync::mpsc::channel();
+        let folder = place.path().to_owned();
+        std::thread::spawn(move || answer.send(lock_folder(&folder).map(|_| ())));
+        let why = answers.recv_timeout(std::time::Duration::from_secs(20));
+        let why = why.expect("it waits for the pipe").unwrap_err();
+        assert!(why.contains(LOCK_FILE), "{why}");
     }
 
     #[test]
