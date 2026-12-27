@@ -1665,7 +1665,8 @@ impl NativeProvider {
                 return Err(e);
             }
         } else {
-            if let Err(e) = self.start_once(held, &mp, leaving) {
+            let ended = cancel.is_cancelled().then_some(NativeError::StopRequested);
+            if let Err(e) = ended.map_or_else(|| self.start_once(held, &mp, leaving), Err) {
                 mp.log.close();
                 return Err(e);
             }
@@ -5445,6 +5446,62 @@ mod tests {
 
     /// A service folder with v1 installed and v2 staged: `a`, `earner` and `new/z`.
     #[cfg(unix)]
+    /// The user ends an update while the old program ends for it, and then the new files cannot take
+    /// their place. The old ones are back, and nothing starts any more.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_failed_publish_of_an_ended_update_starts_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let v1 = earner(
+            "v1",
+            ": > \"$d/ends\"; while [ ! -e \"$d/go\" ]; do sleep 0.05; done; mkdir \"$d/lib\";",
+        );
+        let v2 = targz(&[("earner", &earner("v2", ""), 0o755), ("lib", b"x", 0o644)]);
+        let files = [("https://x/1", v1.clone()), ("https://x/2", v2.clone())];
+        let (mut p, _) = provider(dir.path(), &files);
+        Arc::get_mut(&mut p).unwrap().stop_timeout = Duration::from_secs(20);
+        let held = hold(&p, "demo").await;
+        deploy_ready(&p, &held, &deploy_spec("https://x/1", &v1, "none")).await;
+        let demo = p.base_dir().join("demo");
+        std::fs::remove_file(demo.join("ready")).unwrap();
+        let old = recorded_pid(&p);
+        let spec = deploy_spec("https://x/2", &v2, "tar.gz");
+        let end = async {
+            wait_for(&demo.join("ends")).await;
+            spec.cancel.cancel();
+            std::fs::write(demo.join("go"), "").unwrap();
+        };
+        let (failed, ()) = tokio::join!(p.deploy(&held, &spec, None), end);
+        let now = recorded_pid(&p);
+        let runs = os_stats(now).alive;
+        p.stop(&held, "demo", 5).await.unwrap();
+        let why = failed.expect_err("a folder is never replaced").to_string();
+        assert!(why.contains("something else has that name"), "{why}");
+        assert!(!runs && now == old, "it started a program after its end");
+        assert!(!demo.join("ready").exists());
+        assert_eq!(std::fs::read(demo.join("earner")).unwrap(), v1);
+    }
+
+    /// Without a gate too, a deploy that the user ends before the start of its program starts none.
+    #[tokio::test]
+    async fn an_ended_deploy_without_a_gate_starts_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let v1 = earner("v1", "");
+        let (p, _) = provider(dir.path(), &[("https://x/1", v1.clone())]);
+        let held = hold(&p, "demo").await;
+        let spec = deploy_spec("https://x/1", &v1, "none");
+        let late = |text: String| {
+            if text == ts("go.runtime.native.starting", &[]) {
+                spec.cancel.cancel();
+            }
+        };
+        let done = p.deploy(&held, &spec, Some(&late)).await;
+        assert!(spec.cancel.is_cancelled(), "nobody ended it");
+        let entry = p.read_registry().unwrap().entries.remove("demo");
+        let _ = p.stop(&held, "demo", 5).await;
+        assert!(matches!(done, Err(NativeError::StopRequested)), "{done:?}");
+        assert!(entry.is_none(), "it started a program after its end");
+    }
+
     fn staged(slug_dir: &Path) -> StagedUpdate {
         std::fs::create_dir_all(slug_dir).unwrap();
         for (name, body) in [("a", "a1"), ("earner", "v1"), (".verified-sha256", "one")] {
