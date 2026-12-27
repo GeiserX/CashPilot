@@ -21,7 +21,7 @@ mod unix_gate_tests {
     use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
     use std::time::{Duration, Instant};
 
     pub const KILL9_HELPER_ENV: &str = "CASHPILOT_GATE_KILL9_HELPER";
@@ -147,16 +147,27 @@ mod unix_gate_tests {
                     os_identity(pid)
                 });
             } else if mode_owned == "step3" {
-                // Make Step 3 wait on a locked list so the parent can be kill -9'd at Step 3.
-                p.list_wait = Duration::from_secs(30);
+                // Stop at the write of Step 3, so that the parent can be kill -9'd there.
+                let gate = Arc::new(AtomicI32::new(0));
+                let seen = Arc::clone(&gate);
+                p.set_identity_fn(move |pid| {
+                    if pid != std::process::id() as i32 {
+                        seen.store(pid, Ordering::SeqCst);
+                    }
+                    os_identity(pid)
+                });
+                set_hook(Some(Box::new(move |point| {
+                    if point == "write state.json" {
+                        println!("@@AT_STEP3={}", gate.load(Ordering::SeqCst));
+                        let _ = std::io::stdout().flush();
+                        std::thread::sleep(Duration::from_secs(30));
+                    }
+                    Ok(())
+                })));
             }
         });
         let spec = make_spec("demo", url, &body);
         let held = p.lock_for_change("demo", "Demo", 0).await.unwrap();
-        if mode == "step3" {
-            println!("@@READY_STEP3");
-            let _ = std::io::stdout().flush();
-        }
         let _ = p.deploy(&held, &spec, None).await;
     }
 
@@ -1283,15 +1294,10 @@ mod unix_gate_tests {
         );
     }
 
-    /// Finding #8: Real `kill -9` of CashPilot at Step 3 (while list lock is held):
-    /// the binary never runs, and a subsequent start runs it once.
+    /// A real `kill -9` of the app while it writes the entry of Step 3: the gate ends by itself, and
+    /// the program never runs.
     async fn test_gate_kill9_at_step3_never_runs_binary() {
         let dir = tempfile::tempdir().unwrap();
-        let lock_dir = dir.path().join("data/locks");
-        fs::create_dir_all(&lock_dir).unwrap();
-        let list_lock = fs::File::create(lock_dir.join("_native-list.lock")).unwrap();
-        list_lock.lock().unwrap();
-
         let mut child = Command::new(std::env::current_exe().unwrap())
             .env(KILL9_HELPER_ENV, "step3")
             .env("CASHPILOT_GATE_APP_DIR", dir.path())
@@ -1299,25 +1305,19 @@ mod unix_gate_tests {
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        let mut reader = BufReader::new(child.stdout.take().unwrap());
-        let mut line = String::new();
-        while reader.read_line(&mut line).unwrap() > 0 {
-            if line.trim() == "@@READY_STEP3" {
-                break;
-            }
-            line.clear();
-        }
-        // Give helper a moment to enter Step 3 and block on _native-list.lock.
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        let _ = signal_pid(child.id(), true);
+        let lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        let gate = lines.map_while(Result::ok).find_map(|line| {
+            let gate = line.trim().strip_prefix("@@AT_STEP3=")?;
+            gate.parse::<i32>().ok()
+        });
+        let there = gate.is_some_and(|gate| gate > 0 && is_pid_alive(gate));
+        let _ = child.kill();
         let _ = child.wait();
-        list_lock.unlock().unwrap();
-
-        tokio::time::sleep(Duration::from_millis(150)).await;
-        assert!(
-            !dir.path().join("ran.marker").exists(),
-            "binary must NEVER run when parent is killed at Step 3"
-        );
+        assert!(there, "it did not come to the write with a gate: {gate:?}");
+        let gone = || !is_pid_alive(gate.unwrap());
+        assert!(wait_until(Duration::from_secs(5), gone).await, "{gate:?}");
+        assert!(!dir.path().join("ran.marker").exists(), "it ran");
+        assert!(!dir.path().join("native/state.json").exists());
     }
 
     /// NATIVE-RECORD-RULE + Finding #8 & #11: Gate refuses extra args, non-pipe stdin,
@@ -1510,7 +1510,7 @@ mod windows_gate_tests {
     use cashpilot_desktop_native::firewall::{HostFirewall, NoWindowsFirewall};
     use cashpilot_desktop_native::native::{
         Downloader, Gate, NATIVE_GATE_FLAG, NativeBinary, NativeDeploySpec, NativeProvider,
-        NativeService, go_os_arch,
+        NativeService, go_os_arch, os_identity,
     };
     use cashpilot_desktop_runtime::process_probe::{is_pid_alive, signal_pid};
     use sha2::{Digest, Sha256};
@@ -1520,6 +1520,7 @@ mod windows_gate_tests {
     use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
 
     pub const WIN_PARENT_HELPER_ENV: &str = "CASHPILOT_WIN_GATE_PARENT_HELPER";
@@ -1858,16 +1859,32 @@ mod windows_gate_tests {
         fs::remove_file(&program).unwrap();
     }
 
+    /// The list can be read before the start, and something else has its place once the gate is
+    /// there. The node ends without having run.
     async fn test_windows_unwritable_registry_never_starts_node() {
         let dir = tempfile::tempdir().unwrap();
         let self_exe = std::env::current_exe().unwrap();
         let body = fs::read(&self_exe).unwrap();
         let url = "https://example.invalid/earner.exe";
-        let p = make_provider(dir.path(), self_exe, &[(url, body.clone())]);
+        let mut p = make_provider(dir.path(), self_exe, &[(url, body.clone())]);
+        let list = dir.path().join("native/state.json");
+        let gate_seen = Arc::new(AtomicBool::new(false));
+        let seen = Arc::clone(&gate_seen);
+        Arc::get_mut(&mut p).unwrap().set_identity_fn(move |pid| {
+            if pid != std::process::id() as i32 && !seen.swap(true, Ordering::SeqCst) {
+                fs::create_dir(&list).unwrap();
+            }
+            os_identity(pid)
+        });
         let spec = make_spec("demo", url, &body);
-        fs::create_dir_all(dir.path().join("native/state.json")).unwrap();
         let held = p.lock_for_change("demo", "Demo", 0).await.unwrap();
-        assert!(p.deploy(&held, &spec, None).await.is_err());
+        let why = p.deploy(&held, &spec, None).await.map(|_| ()).unwrap_err();
+        assert!(gate_seen.load(Ordering::SeqCst), "no gate was started");
+        assert!(why.to_string().contains("state.json"), "{why}");
+        // Windows deletes no program that has a process.
+        fs::remove_file(dir.path().join("native/demo/earner.exe")).unwrap();
+        let log = fs::metadata(dir.path().join("native/demo/log"));
+        assert_eq!(log.map_or(0, |log| log.len()), 0, "it ran");
     }
 }
 
