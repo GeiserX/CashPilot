@@ -65,6 +65,10 @@ fn home_env(home: &Path) -> Env {
 
 /// Give the earlier version of `world` such a node, with an identity in a home folder.
 pub fn with_node(world: &World, runs: bool) {
+    // The program has another name there, and the takeover looks for it by that name.
+    if cfg!(windows) {
+        world.set(|is| is.os = Some(TargetOs::Windows));
+    }
     let home = tempfile::tempdir().unwrap();
     let keys = home.path().join(KEYSTORE);
     fs::create_dir_all(&keys).unwrap();
@@ -701,8 +705,10 @@ const DOUBTS_IN_THE_PROCESSES: &[Doubt] = &[
     ("a node with another home", |w| {
         change_process(w, |id| id.env_vars = home_env(&w.app))
     }),
+    // On Windows nothing shows the home, so there the account that runs the node decides.
     ("a node whose home cannot be read", |w| {
-        change_process(w, |id| id.env_known = false)
+        change_process(w, |id| id.env_known = false);
+        w.set(|is| is.owners_unknown = true)
     }),
     ("a node that cannot be read", |w| {
         w.set(|is| is.unreadable = Some(NODE))
