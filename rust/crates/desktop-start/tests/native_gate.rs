@@ -52,6 +52,8 @@ mod tests {
     const CUT_OFF: &str = "CASHPILOT_TEST_CUT_OFF";
     const UNREADABLE: &str = "CASHPILOT_TEST_UNREADABLE_LIST";
     const DATA: &str = "CASHPILOT_TEST_DATA";
+    /// What an order to the window came to.
+    const ANSWER: &str = "answer: ";
     const YML: &str = r#"
 name: MystNodes
 slug: mysterium
@@ -200,8 +202,21 @@ docker:
             set_hook(None);
             assert_eq!(failed.load(Ordering::SeqCst), fails);
             started.unwrap();
-            let order = tokio::task::spawn_blocking(|| std::io::stdin().lines().next());
-            order.await.unwrap();
+            loop {
+                let order = tokio::task::spawn_blocking(|| std::io::stdin().lines().next());
+                let order = order.await.unwrap().and_then(Result::ok);
+                let done = match order.as_deref() {
+                    Some("restart") => app.desktop.restart_service("mysterium").await,
+                    Some("deploy") => {
+                        let deploys = &app.desktop.deploys;
+                        let none = BTreeMap::new();
+                        let done = deploys.deploy("mysterium", &none, Choice::default());
+                        done.await.map(drop)
+                    }
+                    _ => break,
+                };
+                println!("{ANSWER}{done:?}");
+            }
             app.close().await;
         });
     }
@@ -224,6 +239,18 @@ docker:
                 seen.get() >= 3
             })
             .await;
+        }
+
+        async fn ask(&mut self, order: &str) -> String {
+            writeln!(self.to, "{order}").unwrap();
+            let mut answer = None;
+            until("an answer", || {
+                let mut new = self.lines.try_iter();
+                answer = new.find_map(|l| l.strip_prefix(ANSWER).map(str::to_owned));
+                answer.is_some()
+            })
+            .await;
+            answer.unwrap()
         }
 
         async fn close(mut self) {
@@ -716,6 +743,46 @@ docker:
         assert_eq!(computer.running(), [0; 0]);
     }
 
+    /// A start names the identity folder to the node, and the list does not have that. So a node of
+    /// this version is never taken for one with another folder: the user can restart it and deploy
+    /// it again, and the next window goes on with it.
+    async fn a_node_of_this_version_has_the_usual_folder() {
+        let computer = Computer2x::new().await;
+        let mut window = computer.open("the_window");
+        computer.starts_again(&window, 2).await;
+        window.rounds().await;
+        let folder = fs::canonicalize(computer.home.join(".mysterium")).unwrap();
+        let folder = format!("--data-dir={}", folder.display());
+        let check = |when: &str| {
+            let node = computer.the_only_one();
+            let mut ps = Command::new("ps");
+            ps.args(["-ww", "-o", "args=", "-p", &node.to_string()]);
+            let told = String::from_utf8(ps.output().unwrap().stdout).unwrap();
+            assert!(told.contains(&folder), "{when}: {told}");
+            let saved = computer.list()["args"].to_string();
+            assert!(!saved.contains("data-dir"), "{when}: {saved}");
+            node
+        };
+        let first = check("the first start");
+        assert_eq!(window.ask("restart").await, "Ok(())");
+        let second = check("a restart");
+        // The program is there, so the deploy has nothing to download.
+        let mark = computer.app.join("native/mysterium/.verified-sha256");
+        fs::write(mark, "0".repeat(64)).unwrap();
+        assert_eq!(window.ask("deploy").await, "Ok(())");
+        let third = check("a deploy");
+        assert!(first != second && second != third);
+        window.close().await;
+
+        let mut window = computer.open("the_window");
+        window.rounds().await;
+        assert_eq!(check("the next window"), third);
+        assert_eq!(window.ask("restart").await, "Ok(())");
+        check("a restart in the next window");
+        assert_eq!(computer.starts().len(), 5);
+        window.close().await;
+    }
+
     /// A failed read after takeover must not make the same old entry look like a new one.
     async fn the_list_is_readable_again() {
         let computer = Computer2x::new().await;
@@ -998,10 +1065,11 @@ docker:
         on.block_on(a_second_takeover_that_was_cut_off());
         on.block_on(the_earlier_version_runs_beside_this_one());
         on.block_on(an_identity_in_another_folder_is_left_alone());
+        on.block_on(a_node_of_this_version_has_the_usual_folder());
         on.block_on(an_update_ends_after_the_old_program(End::Stop, true));
         on.block_on(an_update_ends_after_the_old_program(End::Close, true));
         on.block_on(an_update_ends_after_the_old_program(End::Close, false));
-        println!("native_gate: 11 passed; 0 failed");
+        println!("native_gate: 12 passed; 0 failed");
     }
 }
 
