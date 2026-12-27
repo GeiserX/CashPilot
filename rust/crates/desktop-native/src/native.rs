@@ -895,26 +895,6 @@ impl NativeProvider {
         native_node::alone(slug, Path::new(bin_path), args, env, own).map_err(NativeError::NotNow)
     }
 
-    /// End what the node of this entry left behind, once it has ended itself. Its identity is free
-    /// only then. Only what is ours for sure gets a signal ([`native_node::programs_it_left`]).
-    async fn end_what_it_left(&self, e: Option<&NativeRegistryEntry>) {
-        let Some(e) = e.filter(|e| is_own_group_entry(e)) else {
-            return;
-        };
-        let node = u32::try_from(e.pid).unwrap_or_default();
-        let deadline = Instant::now() + KILL_WAIT;
-        while node > 0 && Instant::now() < deadline {
-            let left = native_node::programs_it_left(&e.slug, &e.args, &e.env, node);
-            if left.is_empty() {
-                return;
-            }
-            for pid in left {
-                let _ = cashpilot_desktop_runtime::process_probe::signal_pid(pid, true);
-            }
-            tokio::time::sleep(LIST_POLL).await;
-        }
-    }
-
     /// [`Self::alone`], asked again for a moment. A program that just ended with its node can still
     /// have the lock, and so can one that this app starts right now, until it is that program.
     async fn alone_soon(
@@ -1440,7 +1420,7 @@ impl NativeProvider {
         }
         let Some(why) = unconfirmed else {
             if let Ok(list) = self.read_registry() {
-                self.end_what_it_left(list.entries.get(slug)).await;
+                self.note_what_stays(list.entries.get(slug)).await;
             }
             return self.update_entry(held, mark_stopped).await.map_err(|e| {
                 NativeError::Text(ts(
@@ -1985,18 +1965,38 @@ impl NativeProvider {
         ChildOutcome::Exited(child.wait().await)
     }
 
-    /// Say it when a program that this app did not start itself has ended and left others in its
-    /// group. They get no signal: nobody waited for the first one here, so its number can belong
-    /// to somebody else by now, and with it the group.
-    #[cfg(unix)]
-    fn note_what_stays(&self, entry: &NativeRegistryEntry) {
-        let group = u32::try_from(entry.pid).unwrap_or_default();
-        if is_own_group_entry(entry)
-            && matches!((self.probe_fn)(entry.pid), ProcessProbe::NotFound)
-            && cashpilot_desktop_runtime::process_probe::group_has_somebody(group)
-        {
-            let detail = format!("programs that it started may still run (process group {group})");
+    /// Say it when a program has ended and others that it started still run. They get no signal:
+    /// nobody can say for sure that they are its own. Its number can belong to somebody else by
+    /// now, and with it the group, and any program can have the lock of its identity open.
+    async fn note_what_stays(&self, entry: Option<&NativeRegistryEntry>) {
+        let Some(entry) = entry else {
+            return;
+        };
+        // One that just got its signal with the group can still have the lock for a moment.
+        let deadline = Instant::now() + ALONE_WAIT;
+        let named = loop {
+            let named = native_node::who_has_the_lock(&entry.slug, &entry.args, &entry.env);
+            if named.is_empty() || Instant::now() >= deadline {
+                break named;
+            }
+            tokio::time::sleep(POLL_INTERVAL).await;
+        };
+        if !named.is_empty() {
+            let detail = format!("still running with its identity: {}", named.join(", "));
             self.emit(&entry.slug, "left_running", &detail);
+            return;
+        }
+        #[cfg(unix)]
+        {
+            let group = u32::try_from(entry.pid).unwrap_or_default();
+            if is_own_group_entry(entry)
+                && matches!((self.probe_fn)(entry.pid), ProcessProbe::NotFound)
+                && cashpilot_desktop_runtime::process_probe::group_has_somebody(group)
+            {
+                let detail =
+                    format!("programs that it started may still run (process group {group})");
+                self.emit(&entry.slug, "left_running", &detail);
+            }
         }
     }
 
@@ -2033,8 +2033,7 @@ impl NativeProvider {
                     if let Some(job) = &mp.inner.lock().unwrap().job {
                         let _ = job.terminate();
                     }
-                    #[cfg(unix)]
-                    self.note_what_stays(entry);
+                    self.note_what_stays(Some(entry)).await;
                     return AdoptedOutcome::Exited;
                 }
                 EntryOwnership::Ours | EntryOwnership::Unknown(_) => {}
@@ -2054,11 +2053,8 @@ impl NativeProvider {
             let _ = job.terminate();
         }
         match self.end_other(entry, false, grace).await {
-            Ok(()) => {
-                #[cfg(unix)]
-                self.note_what_stays(entry);
-                AdoptedOutcome::Stopped
-            }
+            // The stop that asked for it says what still runs.
+            Ok(()) => AdoptedOutcome::Stopped,
             Err(_) => AdoptedOutcome::StopFailed,
         }
     }
@@ -2274,7 +2270,7 @@ impl NativeProvider {
         self.stop_managed(held, grace)
             .await
             .map_err(|why| not_confirmed(name, &why))?;
-        self.end_what_it_left(e).await;
+        self.note_what_stays(e).await;
         Ok(())
     }
 
@@ -2941,7 +2937,6 @@ impl NativeProvider {
     ) -> Result<(), NativeError> {
         self.check_direct(held.slug(), leaving)?;
         let before = self.read_registry()?.entries.remove(held.slug());
-        self.end_what_it_left(before.as_ref()).await;
         let alone = self
             .alone_soon(held.slug(), &mp.bin_path, &mp.args, &mp.env, None)
             .await?;

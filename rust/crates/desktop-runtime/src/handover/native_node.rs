@@ -690,11 +690,10 @@ fn folder_of_a_start(args: &[String], env: &[String]) -> Option<IdentityFolder> 
     folder_of(folder.as_deref(), &home, TargetOs::current())
 }
 
-/// The programs that a node of this app left behind when it ended, by its number `node`. Each one
-/// is ours for sure: it is in the group of the node, and it has the lock that only our start hands
-/// on ([`Alone::hand_on`]). The system gives the number to nobody else while the group has
-/// somebody.
-pub fn programs_it_left(slug: &str, args: &[String], env: &[String], node: u32) -> Vec<u32> {
+/// Names and numbers of the programs that have the lock of this node's identity and are no
+/// CashPilot. After its end these are, as a rule, programs that the node started. It is no proof:
+/// every program of this account can open the file.
+pub fn who_has_the_lock(slug: &str, args: &[String], env: &[String]) -> Vec<String> {
     let folder = match slug {
         MYSTERIUM => folder_of_a_start(args, env),
         _ => None,
@@ -702,9 +701,11 @@ pub fn programs_it_left(slug: &str, args: &[String], env: &[String], node: u32) 
     let Some(folder) = folder else {
         return Vec::new();
     };
-    let mut left = process_probe::processes_with_open_file(&folder.path.join(LOCK_FILE));
-    left.retain(|&pid| pid != node && process_probe::is_in_group(pid, node));
-    left
+    let processes = OsProcessTable::new();
+    process_probe::processes_with_open_file(&folder.path.join(LOCK_FILE))
+        .into_iter()
+        .filter_map(|pid| left_over(&processes, pid))
+        .collect()
 }
 
 /// The name and the number of a process that has the lock of a node and is no CashPilot: a child

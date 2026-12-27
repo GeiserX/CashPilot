@@ -1456,21 +1456,6 @@ pub fn inherit_file(cmd: &mut std::process::Command, file: &std::fs::File) {
     }
 }
 
-/// Whether a process is in the group that the process `leader` made.
-pub fn is_in_group(pid: u32, leader: u32) -> bool {
-    #[cfg(unix)]
-    #[allow(unsafe_code)]
-    {
-        // SAFETY: it only asks, and an unknown number is an error.
-        leader > 0 && unsafe { libc::getpgid(pid as i32) } == leader as i32
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (pid, leader);
-        false
-    }
-}
-
 /// The processes that have the file at `path` open, of those that this account may look at.
 /// Empty also when the system does not say it.
 pub fn processes_with_open_file(path: &std::path::Path) -> Vec<u32> {

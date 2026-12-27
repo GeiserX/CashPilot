@@ -756,12 +756,13 @@ mod unix_gate_tests {
     }
 
     /// The app that started the node is gone, and then the node ends too, but not a program that it
-    /// started. That one has the lock as well. It ends with a stop or a start when it is ours for
-    /// sure. Any other one goes on, and the start names it and does not wait for it.
+    /// started. That one has the lock as well. It gets no signal, because nobody can say for sure
+    /// whose it is. A stop and a removal end all the same and say what still runs. The start does
+    /// not wait for it either: it names it, and works again once that program has ended.
     async fn test_gate_what_a_node_left_behind() {
-        for (extra, is_ours) in [(CHILD_IN_ITS_GROUP, true), (CHILD_ON_ITS_OWN, false)] {
+        for (extra, group) in [(CHILD_IN_ITS_GROUP, true), (CHILD_ON_ITS_OWN, false)] {
             for first in ["stop", "start", "remove"] {
-                let case = format!("{first}, ours: {is_ours}");
+                let case = format!("{first}, in the group: {group}");
                 let home = tempfile::tempdir().unwrap();
                 let dir = tempfile::tempdir().unwrap();
                 let (spec, body) = node_spec(home.path(), extra);
@@ -769,55 +770,86 @@ mod unix_gate_tests {
                 let held = p.lock_for_change("mysterium", "", 0).await.unwrap();
                 p.deploy(&held, &spec, None).await.unwrap();
                 let child = child_of_the_node(home.path()).await;
-                let node = p.read_registry().unwrap().entries["mysterium"].pid;
+                let node = Program::of(p.read_registry().unwrap().entries["mysterium"].pid);
                 p.detach_all().await;
-                let _ = signal_pid(node as u32, true);
-                wait_until(Duration::from_secs(5), || !is_pid_alive(node)).await;
-                let there = is_pid_alive(child);
+                node.end().await;
+                let there = child.runs();
 
                 let next = make_provider(dir.path(), &[(NODE_URL, body)]);
+                let said = Arc::new(std::sync::Mutex::new(Vec::new()));
+                let events = Arc::clone(&said);
+                next.set_event_recorder(move |_, event, detail| {
+                    let said = (event.to_owned(), detail.to_owned());
+                    events.lock().unwrap().push(said);
+                });
+                let began = Instant::now();
                 let one = match first {
                     "stop" => next.stop(&held, "mysterium", 0).await,
                     "remove" => next.remove(&held, "mysterium", 0).await,
                     _ => Ok(()),
                 };
-                let lives = is_pid_alive(child);
-                let began = Instant::now();
+                let entry = next.read_registry().unwrap().entries.remove("mysterium");
                 let start = match first {
                     "remove" => next.deploy(&held, &spec, None).await.map(|_| ()),
                     _ => next.start(&held, "mysterium").await,
                 };
                 let took = began.elapsed();
-                let lives_on = is_pid_alive(child);
-                let _ = signal_pid(child as u32, true);
-                wait_until(Duration::from_secs(5), || !is_pid_alive(child)).await;
+                let lives_on = child.runs();
+                child.end().await;
                 let again = match first {
                     "remove" => next.deploy(&held, &spec, None).await.map(|_| ()),
                     _ => next.start(&held, "mysterium").await,
                 };
-                let last = match again {
-                    Ok(()) => child_of_the_node(home.path()).await,
-                    Err(_) => 0,
-                };
-                next.stop(&held, "mysterium", 0).await.unwrap();
-                if !is_ours && last > 0 {
-                    let _ = signal_pid(last as u32, true);
+                if again.is_ok() {
+                    let last = child_of_the_node(home.path()).await;
+                    next.stop(&held, "mysterium", 0).await.unwrap();
+                    last.end().await;
                 }
 
                 assert!(there, "{case}: the case needs a program that stays");
                 one.unwrap();
-                assert_eq!(lives, !is_ours || first == "start", "{case}");
-                assert_eq!(lives_on, !is_ours, "{case}");
-                match is_ours {
-                    true => start.unwrap(),
-                    false => {
-                        let why = start.unwrap_err().to_string();
-                        assert!(why.contains(&format!("sleep ({child})")), "{case}: {why}");
-                    }
+                let name = format!("sleep ({})", child.pid);
+                let said = said.lock().unwrap();
+                let tells = |(event, detail): &(String, String)| {
+                    event == "left_running" && detail.contains(&name)
+                };
+                match first {
+                    "stop" => assert_eq!((entry.unwrap().pid, said.iter().any(tells)), (0, true)),
+                    "remove" => assert_eq!((entry, said.iter().any(tells)), (None, true)),
+                    _ => {}
                 }
+                assert!(lives_on, "{case}: it got a signal");
+                let why = start.unwrap_err().to_string();
+                assert!(why.contains(&name), "{case}: {why}");
                 assert!(took < Duration::from_secs(20), "{case}: {took:?}");
                 again.unwrap();
             }
+        }
+    }
+
+    /// A program as it was when the test found it. Its number can be somebody else's later.
+    struct Program {
+        pid: i32,
+        id: (String, i64),
+    }
+
+    impl Program {
+        fn of(pid: i32) -> Self {
+            let id = os_identity(pid).expect("the program does not run");
+            Self { pid, id }
+        }
+
+        fn runs(&self) -> bool {
+            os_identity(self.pid).as_ref() == Some(&self.id)
+        }
+
+        /// Ends it if it still runs, and waits for its end.
+        async fn end(&self) {
+            if self.runs() {
+                let _ = signal_pid(self.pid as u32, true);
+            }
+            let ended = wait_until(Duration::from_secs(5), || !self.runs()).await;
+            assert!(ended, "process {} does not end", self.pid);
         }
     }
 
@@ -827,7 +859,7 @@ mod unix_gate_tests {
         else set -m; sleep 60 &\nfi\necho $! > \"$HOME/child\"\nset +m";
 
     /// The program that the node started, once. The next node writes it again.
-    async fn child_of_the_node(home: &Path) -> i32 {
+    async fn child_of_the_node(home: &Path) -> Program {
         let file = home.join("child");
         let number = || fs::read_to_string(&file).ok()?.trim().parse().ok();
         wait_until(Duration::from_secs(10), || {
@@ -838,7 +870,7 @@ mod unix_gate_tests {
         // It has its own name by now, and does not listen to the first signal.
         tokio::time::sleep(Duration::from_millis(200)).await;
         fs::remove_file(&file).unwrap();
-        child
+        Program::of(child)
     }
 
     fn write_program(dir: &Path, body: &str) -> PathBuf {
