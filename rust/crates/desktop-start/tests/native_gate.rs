@@ -189,14 +189,10 @@ docker:
     impl Process {
         async fn rounds(&self) {
             self.lines.try_iter().for_each(drop);
-            // The third one begins after the second one is over.
-            let seen = std::cell::Cell::new(0);
-            until("three rounds", || {
-                let new = self.lines.try_iter().filter(|l| l == "programs");
-                seen.set(seen.get() + new.count());
-                seen.get() >= 3
-            })
-            .await;
+            // The third one begins after the second one is over. Each has the whole time.
+            for round in ["a round", "a second round", "a third round"] {
+                until(round, || self.lines.try_iter().any(|l| l == "programs")).await;
+            }
         }
 
         async fn close(mut self) {
@@ -354,6 +350,8 @@ docker:
                 .envs(env.iter().copied())
                 .env(DATA, &self.app)
                 .env("HOME", &self.home)
+                // A start looks through the whole folder, and the one of the computer can be full.
+                .env("TMPDIR", &self.home)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .spawn()

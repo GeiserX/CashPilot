@@ -20,10 +20,11 @@ use cashpilot_desktop_runtime::handover::texts::folder_not_checked;
 use cashpilot_desktop_runtime::native_registry::{self, LIST_WAIT, RegistryError};
 use cashpilot_desktop_runtime::process_probe::{
     LiveProcessProbe, NativeJob, PidLiveness, configure_detached_process_group,
-    find_live_process_by_exe_since, is_running_as_root, linux_same_boot_ticks, look_at_pid,
-    parent_exe_path, signal_process_group, signal_verified_pid, signal_verified_pid_with_boot,
-    signal_verified_process_group, stdin_is_pipe,
+    find_live_process_by_exe_since, is_pid_alive, is_running_as_root, linux_same_boot_ticks,
+    look_at_pid, parent_exe_path, signal_process_group, signal_verified_pid,
+    signal_verified_pid_with_boot, signal_verified_process_group, stdin_is_pipe,
 };
+use cashpilot_desktop_runtime::process_usage::{Usage, UsageMeter};
 use cashpilot_desktop_runtime::service_lock::{
     LockError, POLL_INTERVAL, ServiceLock, ServiceLocks, USER_WAIT,
 };
@@ -437,10 +438,8 @@ pub struct NativeInfo {
     pub name: String,
     pub image: String,
     pub status: String,
-    pub cpu_percent: f64,
-    pub memory_mb: f64,
-    pub cpu_known: bool,
-    pub memory_known: bool,
+    /// Only in [`NativeProvider::measured`]. What was not measured is `None`, never 0.
+    pub usage: Usage,
 }
 
 /// What a native deploy needs (Go `DeploySpec`, the fields Deploy reads).
@@ -478,7 +477,7 @@ impl Downloader for NoDownloader {
     }
 }
 
-type StatFn = Arc<dyn Fn(i32) -> Stats + Send + Sync>;
+type AliveFn = Arc<dyn Fn(i32) -> bool + Send + Sync>;
 type IdentityFn = Arc<dyn Fn(i32) -> Option<(String, i64)> + Send + Sync>;
 type SignalFn = Arc<dyn Fn(u32, bool) -> Result<(), String> + Send + Sync>;
 type ProbeFn = Arc<dyn Fn(i32) -> ProcessProbe + Send + Sync>;
@@ -694,7 +693,8 @@ pub struct NativeProvider {
     pub adopt_poll_interval: Duration,
     /// Optional executable path for `--native-gate` pre-record launches.
     gate_exe: Option<PathBuf>,
-    stat_fn: StatFn,
+    alive_fn: AliveFn,
+    meter: UsageMeter,
     identity_fn: IdentityFn,
     /// Only for our own child, and only from the task that owns it: see `run_child`.
     signal_fn: SignalFn,
@@ -742,33 +742,6 @@ pub fn os_identity(pid: i32) -> Option<(String, i64)> {
     }
 }
 
-/// One look at a process. What was not measured is `None`, never 0.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct Stats {
-    pub alive: bool,
-    pub cpu_percent: Option<f64>,
-    pub memory_mb: Option<f64>,
-}
-
-/// The production sample (Go `gopsutilStats`, native.go:1015-1036). Go gives 0 for a reading that
-/// fails; here it stays unknown. Only the memory is read, and only on Linux.
-pub fn os_stats(pid: i32) -> Stats {
-    if !cashpilot_desktop_runtime::process_probe::is_pid_alive(pid) {
-        return Stats::default();
-    }
-    Stats {
-        alive: true,
-        cpu_percent: None,
-        memory_mb: linux_rss_mb(pid),
-    }
-}
-
-fn linux_rss_mb(pid: i32) -> Option<f64> {
-    let statm = std::fs::read_to_string(format!("/proc/{pid}/statm")).ok()?;
-    let pages: f64 = statm.split_whitespace().nth(1)?.parse().ok()?;
-    Some(pages * 4096.0 / 1024.0 / 1024.0)
-}
-
 /// Go `sendSIGTERM` / `Process.Kill` by pid (and its process group on Unix).
 pub fn os_signal(pid: u32, kill: bool) -> Result<(), String> {
     signal_process_group(pid, kill)
@@ -801,7 +774,8 @@ impl NativeProvider {
             log_check_interval: DEFAULT_LOG_CHECK_INTERVAL,
             adopt_poll_interval: DEFAULT_ADOPT_POLL_INTERVAL,
             gate_exe: None,
-            stat_fn: Arc::new(os_stats),
+            alive_fn: Arc::new(is_pid_alive),
+            meter: UsageMeter::default(),
             identity_fn: Arc::new(os_identity),
             signal_fn: Arc::new(os_signal),
             probe_fn: Arc::new(|pid| look_at_pid(pid).into()),
@@ -848,8 +822,8 @@ impl NativeProvider {
     pub fn set_hostname(&mut self, h: &str) {
         self.hostname = h.into();
     }
-    pub fn set_stat_fn(&mut self, f: impl Fn(i32) -> Stats + Send + Sync + 'static) {
-        self.stat_fn = Arc::new(f);
+    pub fn set_alive_fn(&mut self, f: impl Fn(i32) -> bool + Send + Sync + 'static) {
+        self.alive_fn = Arc::new(f);
     }
     pub fn set_identity_fn(
         &mut self,
@@ -1403,8 +1377,24 @@ impl NativeProvider {
         read_log_tail(&self.base_dir.join(slug).join("log"), lines)
     }
 
-    /// Go `List` (native.go:537-588), sorted by slug.
+    /// Go `List` (native.go:537-588), sorted by slug. It measures nothing: see [`Self::measured`].
     pub fn list(&self) -> Result<Vec<NativeInfo>, NativeError> {
+        self.list_with(false)
+    }
+
+    /// The list, with the processor and the memory of each program that runs. The processor is
+    /// the mean since the look before, so the first look at a program has none.
+    pub fn measured(&self) -> Result<Vec<NativeInfo>, NativeError> {
+        let list = self.list_with(true)?;
+        let running = list.iter().filter(|p| p.status == "running");
+        let pids: Vec<u32> = running
+            .filter_map(|p| p.container_id.parse().ok())
+            .collect();
+        self.meter.keep_only(&pids);
+        Ok(list)
+    }
+
+    fn list_with(&self, measure: bool) -> Result<Vec<NativeInfo>, NativeError> {
         let reg = self.read_registry()?;
         let mut out = Vec::with_capacity(reg.entries.len());
         for (slug, e) in &reg.entries {
@@ -1420,12 +1410,15 @@ impl NativeProvider {
                 status: if alive { "running" } else { "stopped" }.into(),
                 ..Default::default()
             };
-            if owner == EntryOwnership::Ours {
-                let stats = (self.stat_fn)(e.pid);
-                info.cpu_percent = stats.cpu_percent.unwrap_or_default();
-                info.memory_mb = stats.memory_mb.unwrap_or_default();
-                info.cpu_known = stats.cpu_percent.is_some();
-                info.memory_known = stats.memory_mb.is_some();
+            if measure
+                && owner == EntryOwnership::Ours
+                && let Ok(pid) = u32::try_from(e.pid)
+            {
+                let usage = self.meter.measure(pid, is_own_group_entry(e));
+                // The number can be somebody else's since the look at the owner.
+                if self.ownership(e) == EntryOwnership::Ours {
+                    info.usage = usage;
+                }
             }
             out.push(info);
         }
@@ -1971,7 +1964,7 @@ impl NativeProvider {
         if mp.inner.lock().unwrap().recorded.as_ref() != Some(e) {
             return Ok(false);
         }
-        if e.create_time == 0 && e.pid > 0 && (self.stat_fn)(e.pid).alive {
+        if e.create_time == 0 && e.pid > 0 && (self.alive_fn)(e.pid) {
             return Ok(false);
         }
         // It runs, or nobody can tell: a second one never starts. Whoever looks after the services
@@ -2122,7 +2115,7 @@ impl NativeProvider {
     /// Go `procAlive` (native.go:891-898).
     fn proc_alive(&self, mp: &Managed) -> bool {
         // Without its supervisor nobody waits for the child, so its pid can be given away.
-        !mp.done.is_cancelled() && mp.pid().is_some_and(|pid| (self.stat_fn)(pid as i32).alive)
+        !mp.done.is_cancelled() && mp.pid().is_some_and(|pid| (self.alive_fn)(pid as i32))
     }
 
     /// Whether the registry names the child that this process supervises, or one that it saw
@@ -4824,7 +4817,7 @@ mod tests {
         let failed = p
             .deploy(&held, &deploy_spec("https://x/2", &bad, "zip"), None)
             .await;
-        let alive = os_stats(pid).alive;
+        let alive = is_pid_alive(pid);
         let demo = p.base_dir().join("demo");
         let installed = std::fs::read(demo.join("earner")).unwrap();
         let left = staging_left(&p);
@@ -4868,7 +4861,7 @@ mod tests {
         let demo = p.base_dir().join("demo");
         let installed = std::fs::read(demo.join("earner")).unwrap();
         let mark = std::fs::read_to_string(demo.join(".verified-sha256")).unwrap();
-        let alive = os_stats(pid).alive;
+        let alive = is_pid_alive(pid);
         let left = staging_left(&p);
         p.stop(&held, "demo", 5).await.unwrap();
         assert!(matches!(
@@ -4903,7 +4896,7 @@ mod tests {
         let installed = std::fs::read(demo.join("earner")).unwrap();
         let mark = std::fs::read_to_string(demo.join(".verified-sha256")).unwrap();
         let now = recorded_pid(&p);
-        let alive = os_stats(now).alive;
+        let alive = is_pid_alive(now);
         let left = staging_left(&p);
         let own = demo.join("lib/mine").exists();
         p.stop(&held, "demo", 5).await.unwrap();
@@ -5132,7 +5125,7 @@ mod tests {
             .await
             .map(|_| ());
         let restarted = p.restart(&held, "demo", 5).await;
-        let same = recorded_pid(&p) == pid && os_stats(pid).alive;
+        let same = recorded_pid(&p) == pid && is_pid_alive(pid);
         let installed = std::fs::read(p.base_dir().join("demo/earner")).unwrap();
         p.stop(&held, "demo", 5).await.unwrap();
         let started = p.start(&held, "demo").await;
@@ -5203,13 +5196,40 @@ mod tests {
         let (p, _) = provider(dir.path(), &[("https://x/1", body.clone())]);
         let held = hold(&p, "demo").await;
         deploy_ready(&p, &held, &deploy_spec("https://x/1", &body, "none")).await;
-        let now = p.list().unwrap().remove(0);
+        let measured = || p.measured().unwrap().remove(0);
+        let now = measured();
+        assert_eq!(
+            (now.status.as_str(), now.usage.cpu_percent),
+            ("running", None)
+        );
+        assert!(now.usage.memory_mb.unwrap() > 0.0);
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        assert!(measured().usage.cpu_percent.is_some());
+        assert_eq!(p.list().unwrap()[0].usage, Usage::default());
+
+        // The number of the program is somebody else's now.
+        let list = std::fs::read(&p.state_path).unwrap();
+        let started = p.read_registry().unwrap().entries["demo"].create_time;
+        let mut other: serde_json::Value = serde_json::from_slice(&list).unwrap();
+        let entry = &mut other["entries"]["demo"];
+        entry["createTime"] = (started - 60_000).into();
+        for by_boot in ["bootId", "startTicks"] {
+            entry.as_object_mut().unwrap().remove(by_boot);
+        }
+        std::fs::write(&p.state_path, other.to_string()).unwrap();
+        let strange = measured();
+        std::fs::write(&p.state_path, list).unwrap();
+        assert_eq!(
+            (strange.status.as_str(), strange.usage),
+            ("stopped", Usage::default())
+        );
+
         p.stop(&held, "demo", 0).await.unwrap();
-        assert_eq!((now.status.as_str(), now.cpu_known), ("running", false));
-        assert_eq!(now.memory_known, now.memory_mb > 0.0);
-        let ended = p.list().unwrap().remove(0);
-        assert_eq!(ended.status, "stopped");
-        assert!(!ended.cpu_known && !ended.memory_known);
+        let ended = measured();
+        assert_eq!(
+            (ended.status.as_str(), ended.usage),
+            ("stopped", Usage::default())
+        );
     }
 
     // The number of an ended service can go to a program of somebody else, which has a group of its
@@ -5326,7 +5346,7 @@ mod tests {
         let nobody = !p.is_supervised("demo");
         yes.store(true, Ordering::SeqCst);
         let after_a_yes = p.take_over_slug("demo").await;
-        let same = recorded_pid(&p) == first && os_stats(first).alive;
+        let same = recorded_pid(&p) == first && is_pid_alive(first);
         let held = hold(&p, "demo").await;
         p.stop(&held, "demo", 5).await.unwrap();
         assert!(matches!(of_ours, Ok(true)), "{of_ours:?}");
@@ -5379,7 +5399,7 @@ mod tests {
                 "{refused:?}"
             );
         }
-        assert!(os_stats(first).alive, "it was ended for nothing");
+        assert!(is_pid_alive(first), "it was ended for nothing");
         assert!(p.is_supervised("demo"));
         let mp = p.procs.lock().unwrap()["demo"].clone();
         drop(held);
@@ -5485,7 +5505,7 @@ mod tests {
                 let looked: Vec<i32> = looks.lock().unwrap().keys().copied().collect();
                 let left = looked
                     .into_iter()
-                    .filter(|pid| *pid != std::process::id() as i32 && os_stats(*pid).alive);
+                    .filter(|pid| *pid != std::process::id() as i32 && is_pid_alive(*pid));
                 assert_eq!(left.count(), 0, "the child runs on");
                 continue;
             }
@@ -5590,7 +5610,7 @@ mod tests {
             }
         };
         let gone = tokio::time::timeout(Duration::from_secs(20), async {
-            while os_stats(pid).alive {
+            while is_pid_alive(pid) {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         });
@@ -5638,7 +5658,7 @@ mod tests {
         let pids = pids.lock().unwrap().clone();
         assert_eq!(pids.len(), 2, "{pids:?}");
         assert_eq!(mp.pid(), None);
-        assert!(!os_stats(pids[1]).alive, "the child runs on");
+        assert!(!is_pid_alive(pids[1]), "the child runs on");
     }
 
     // A broken link where a folder must go is refused while the old process runs.
@@ -5660,7 +5680,7 @@ mod tests {
         let failed = p
             .deploy(&held, &deploy_spec("https://x/2", &v2, "tgz"), None)
             .await;
-        let same = recorded_pid(&p) == pid && os_stats(pid).alive;
+        let same = recorded_pid(&p) == pid && is_pid_alive(pid);
         p.stop(&held, "demo", 5).await.unwrap();
         assert!(same, "the old process was stopped for nothing");
         let err = failed.unwrap_err().to_string();
@@ -5713,12 +5733,12 @@ mod tests {
             raw,
         ] {
             let failed = p.deploy(&held, &spec, None).await.map(|_| ());
-            early.push((failed, recorded_pid(&p) == pid && os_stats(pid).alive));
+            early.push((failed, recorded_pid(&p) == pid && is_pid_alive(pid)));
         }
         let spec = deploy_spec("https://x/late", &stopping, "tgz");
         let last = p.deploy(&held, &spec, None).await.map(|_| ());
         let now = recorded_pid(&p);
-        let again = now != pid && os_stats(now).alive;
+        let again = now != pid && is_pid_alive(now);
         let installed = std::fs::read(demo.join("earner")).unwrap();
         let _ = std::fs::remove_file(demo.join("late"));
         p.stop(&held, "demo", 5).await.unwrap();
@@ -5832,7 +5852,7 @@ mod tests {
         let pid = recorded_pid(&p);
         let noop = p.start(&held, "demo").await;
         let refused = p.restart(&held, "demo", 5).await;
-        let kept = recorded_pid(&p) == pid && os_stats(pid).alive;
+        let kept = recorded_pid(&p) == pid && is_pid_alive(pid);
         p.stop(&held, "demo", 5).await.unwrap();
         let mut got = Vec::new();
         for (recorded, marked) in [
@@ -6028,7 +6048,7 @@ mod tests {
         // From now on a signal works, and the supervisor tries again by itself.
         hangs.store(false, Ordering::SeqCst);
         let held = hold(&p, "demo").await;
-        let alive = os_stats(pid as i32).alive;
+        let alive = is_pid_alive(pid as i32);
         p.stop(&held, "demo", 1).await.unwrap();
         let (hung, locked) = failed.lock().unwrap().unwrap();
         assert!(hung, "the child was meant to hang");
@@ -6131,10 +6151,10 @@ mod tests {
         until("the panic", || mp.done.is_cancelled()).await;
         list.unlock().unwrap();
         let early = p.lock_for_change("demo", "demo", 0).await.map(drop);
-        let alive = os_stats(pid as i32).alive;
+        let alive = is_pid_alive(pid as i32);
         hangs.store(false, Ordering::SeqCst);
         let late = p.lock_for_change("demo", "demo", 0).await;
-        let ended = !os_stats(pid as i32).alive;
+        let ended = !is_pid_alive(pid as i32);
         let _ = os_signal(pid, true);
         assert!(alive, "the child was meant to hang");
         let early = early.unwrap_err().to_string();
@@ -6190,11 +6210,11 @@ mod tests {
         list.unlock().unwrap();
         drop((held, first));
         let pid = *child.lock().unwrap();
-        let alive = os_stats(pid).alive;
+        let alive = is_pid_alive(pid);
         hangs.store(false, Ordering::SeqCst);
         runtime().block_on(async {
             let late = p.lock_for_change("demo", "demo", 0).await;
-            let ended = !os_stats(pid).alive;
+            let ended = !is_pid_alive(pid);
             let _ = os_signal(pid as u32, true);
             assert!(alive, "the child was meant to hang");
             let held = late.expect("locked although nobody waits for the child");
@@ -6232,7 +6252,7 @@ mod tests {
         os_signal(pid, true).unwrap();
         until("the end", || mp.done.is_cancelled()).await;
         assert!(!told, "it was called ended");
-        assert!(mp.pid().is_none() && !os_stats(pid as i32).alive);
+        assert!(mp.pid().is_none() && !is_pid_alive(pid as i32));
     }
 
     // Start and Restart run the earner under the limits it was deployed with.
@@ -6579,16 +6599,9 @@ mod tests {
         let sha = hex::encode(Sha256::digest(&body));
         let (mut p, _) = provider(dir.path(), &[("https://x/earner", body.clone())]);
         let fake_reused_pid = 999_999u32;
-        Arc::get_mut(&mut p).unwrap().set_stat_fn(move |pid| {
-            if pid == fake_reused_pid as i32 {
-                Stats {
-                    alive: true,
-                    ..Stats::default()
-                }
-            } else {
-                os_stats(pid)
-            }
-        });
+        Arc::get_mut(&mut p)
+            .unwrap()
+            .set_alive_fn(move |pid| pid == fake_reused_pid as i32 || is_pid_alive(pid));
         let held = hold(&p, "demo").await;
         p.deploy(
             &held,

@@ -24,8 +24,8 @@ use serde_json::json;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
-use support::docker::FakeDocker;
+use std::time::{Duration, Instant};
+use support::docker::{FakeDocker, LONG};
 use support::first_start::Computer;
 use support::*;
 use tokio::runtime::Handle;
@@ -519,11 +519,11 @@ async fn a_service_stays_where_it_runs() {
     app.close().await;
 }
 
-/// The traffic of a program cannot be measured, and its processor and memory are not read. So the
-/// usage has no number for it, also no zero. Little traffic is never said of it, whatever an
+/// The traffic of a program cannot be measured. So the usage has no number for it, also no zero,
+/// but it has the processor and the memory. Little traffic is never said of it, whatever an
 /// earlier version noted, and Activity calls it a program.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn what_is_not_measured_of_a_program_is_no_zero() {
+async fn the_usage_has_what_can_be_measured_of_a_program() {
     const READ: &str = "cashpilot-earner";
     let mut home = Home::new();
     home.measures = true;
@@ -564,8 +564,12 @@ async fn what_is_not_measured_of_a_program_is_no_zero() {
     assert_eq!(of.container, CONTAINER);
     assert!(of.rx_bytes.iter().chain(&of.tx_bytes).all(Option::is_none));
     assert!(of.rx_rate.iter().chain(&of.tx_rate).all(Option::is_none));
-    let numbers = of.cpu_percent.iter().chain(&of.memory_mb);
-    assert!(numbers.flatten().next().is_none(), "{of:?}");
+    let last = |of: &[Option<f64>]| of.iter().flatten().next_back().copied();
+    assert!(last(&of.memory_mb).unwrap() > 0.0, "{of:?}");
+    until("the processor of the program", || {
+        last(&usage(CONTAINER).cpu_percent).is_some()
+    })
+    .await;
     let mut state = app.get_app_state().await.unwrap();
     app.desktop.fill_stalls(&mut state).unwrap();
     assert_eq!(state.stalls, [json!(null); 0]);
@@ -624,17 +628,21 @@ async fn a_program_is_reported_without_docker() {
 
     let report = home.report(&app, SLUG, "running").await;
     assert_eq!(report.system_info.containers_listed, Some(true));
+    let memory = report.containers[0].memory_mb;
+    assert!(memory.unwrap() > 0.0);
     let expected = HeartbeatContainer {
         slug: SLUG.to_owned(),
         name: CONTAINER.to_owned(),
         status: "running".to_owned(),
         container_id: home.pid(),
         instance: 1,
+        cpu_percent: report.containers[0].cpu_percent,
+        memory_mb: memory,
         ..HeartbeatContainer::default()
     };
     assert_eq!(report.containers, [expected]);
     let sent = serde_json::to_value(&report.containers[0]).unwrap();
-    for figure in ["cpu_percent", "memory_mb", "net_rx_bytes", "net_tx_bytes"] {
+    for figure in ["net_rx_bytes", "net_tx_bytes"] {
         assert_eq!(sent.get(figure), Some(&json!(null)), "{figure}");
     }
     assert_eq!(home.health(&app, SLUG).await[0], "health_up");
@@ -644,9 +652,19 @@ async fn a_program_is_reported_without_docker() {
     })
     .await;
 
+    let late = Instant::now() + LONG;
+    while home.report(&app, SLUG, "running").await.containers[0]
+        .cpu_percent
+        .is_none()
+    {
+        assert!(Instant::now() < late, "the server never got the processor");
+    }
+
     app.desktop.stop_service(SLUG).await.unwrap();
     let report = home.report(&app, SLUG, "stopped").await;
     assert_eq!(report.system_info.containers_listed, Some(true));
+    let stopped = &report.containers[0];
+    assert_eq!((stopped.cpu_percent, stopped.memory_mb), (None, None));
     assert_eq!(home.health(&app, SLUG).await[0], "health_down");
 
     // It ends, and it cannot start again.

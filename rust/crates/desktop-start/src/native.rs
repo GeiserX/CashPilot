@@ -432,7 +432,7 @@ impl Native {
     ) -> Result<Vec<ContainerInfo>, String> {
         let programs = self
             .provider()
-            .and_then(|p| p.list().map_err(|e| e.to_string()));
+            .and_then(|p| p.measured().map_err(|e| e.to_string()));
         if let Ok(docker) = &docker {
             self.docker_had_some
                 .store(!docker.is_empty(), Ordering::Relaxed);
@@ -455,6 +455,10 @@ impl Native {
             image: p.image,
             status: p.status,
             instance: 1,
+            cpu_percent: p.usage.cpu_percent.unwrap_or_default(),
+            cpu_known: p.usage.cpu_percent.is_some(),
+            memory_mb: p.usage.memory_mb.unwrap_or_default(),
+            memory_known: p.usage.memory_mb.is_some(),
             ..ContainerInfo::default()
         }));
         Ok(all)

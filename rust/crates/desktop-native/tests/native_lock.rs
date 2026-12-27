@@ -9,12 +9,14 @@
 use cashpilot_desktop_app::BoxFuture;
 use cashpilot_desktop_native::firewall::{HostFirewall, NoWindowsFirewall};
 use cashpilot_desktop_native::native::{
-    Downloader, NativeBinary, NativeDeploySpec, NativeError, NativeProvider, NativeService, Stats,
-    go_os_arch, os_stats,
+    Downloader, NativeBinary, NativeDeploySpec, NativeError, NativeProvider, NativeService,
+    go_os_arch,
 };
 use cashpilot_desktop_runtime::crypto::NativeRegistryEntry;
 use cashpilot_desktop_runtime::native_registry::update_entry;
-use cashpilot_desktop_runtime::process_probe::{LiveProcessProbe, probe_pid, signal_verified_pid};
+use cashpilot_desktop_runtime::process_probe::{
+    LiveProcessProbe, is_pid_alive, probe_pid, signal_verified_pid,
+};
 use cashpilot_desktop_runtime::service_lock::{ServiceLock, ServiceLocks};
 use cashpilot_desktop_runtime::uninstall::{
     LiveUninstallHooks, ProcessIdentity, ProcessProbe, remove_native_earners_with_hooks,
@@ -404,7 +406,7 @@ fn spec(version: &str) -> NativeDeploySpec {
 }
 
 fn is_alive(pid: i32) -> bool {
-    pid > 0 && os_stats(pid).alive
+    pid > 0 && is_pid_alive(pid)
 }
 
 /// Long enough for many restarts, had there been one to make.
@@ -929,13 +931,8 @@ fn a_start_does_not_trust_the_number_of_a_child_without_a_supervisor() {
         let given_away = Arc::new(AtomicBool::new(false));
         let other_has_it = Arc::clone(&given_away);
         let app = App::with(dir.path(), |native| {
-            native.set_stat_fn(move |pid| match other_has_it.load(Ordering::SeqCst) {
-                true => Stats {
-                    alive: true,
-                    ..Stats::default()
-                },
-                false => os_stats(pid),
-            });
+            native
+                .set_alive_fn(move |pid| other_has_it.load(Ordering::SeqCst) || is_pid_alive(pid));
         });
         let pid = deploy_and_lose_the_supervisor(&app, it_ran);
         let runtime = tokio::runtime::Runtime::new().unwrap();
