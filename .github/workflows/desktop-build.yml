@@ -205,7 +205,14 @@ jobs:
           $files = (Get-ChildItem -Force $folder | Sort-Object Name | ForEach-Object Name) -join ', '
           Assert ($files -eq 'CashPilot Desktop.exe, uninstall.exe') "nothing else is in the folder (got $files)"
 
-          & cmd.exe /s /c "`"$((Get-ItemProperty $key).QuietUninstallString)`"" | Out-Null
+          # One string from here to cmd.exe: PowerShell adds quotes of its own to an argument.
+          $start = [Diagnostics.ProcessStartInfo]::new("$env:SystemRoot\System32\cmd.exe")
+          $start.Arguments = "/d /s /c `"$((Get-ItemProperty $key).QuietUninstallString)`""
+          $start.UseShellExecute = $false
+          $start.CreateNoWindow = $true
+          $p = [Diagnostics.Process]::Start($start)
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); throw 'the registered command does not end' }
+          Assert ($p.ExitCode -eq 0) "the registered command ends with 0 (got $($p.ExitCode))"
           $deadline = (Get-Date).AddMinutes(4)
           while (((Test-Path $key) -or (Test-Path $folder)) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
           Assert (-not (Test-Path $key) -and -not (Test-Path $folder)) 'the registered uninstall removes the program and the entry'
