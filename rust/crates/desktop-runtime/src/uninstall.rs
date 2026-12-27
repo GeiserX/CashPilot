@@ -543,9 +543,9 @@ pub fn delete_current_user_value(subkey: &str, value: &str) -> Result<(), u32> {
     }
 }
 
-/// How long Docker may take to list and remove the containers, both together. A Docker that hangs
-/// would keep the uninstaller open for ever.
-const DOCKER_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+/// How long Docker may take to list and remove the containers, both together, and Windows to look
+/// for or remove one firewall rule. One that hangs would keep the uninstaller open for ever.
+const COMMAND_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
 
 fn remove_containers_with(
     docker: &std::ffi::OsStr,
@@ -624,7 +624,7 @@ impl UninstallHooks for LiveUninstallHooks {
     }
 
     fn remove_containers(&self) -> Result<Vec<String>, String> {
-        remove_containers_with("docker".as_ref(), DOCKER_LIMIT)
+        remove_containers_with("docker".as_ref(), COMMAND_LIMIT)
     }
 
     fn process_identity(&self, pid: i32) -> ProcessProbe {
@@ -2319,16 +2319,17 @@ fn encode_ps_utf16le(script: &str) -> String {
 }
 
 #[cfg(target_os = "windows")]
-fn run_powershell_utf8(script: &str, envs: &[(&str, &str)]) -> Result<String, String> {
+fn run_powershell(script: &str, envs: &[(&str, &str)]) -> Result<std::process::Output, String> {
     let encoded = encode_ps_utf16le(script);
     let mut cmd = std::process::Command::new("powershell.exe");
     cmd.args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded]);
-    for &(k, v) in envs {
-        cmd.env(k, v);
-    }
-    let out = cmd
-        .output()
-        .map_err(|e| format!("failed to launch powershell.exe: {e}"))?;
+    cmd.envs(envs.iter().copied());
+    crate::helper::run_command_with_timeout(cmd, COMMAND_LIMIT, "powershell.exe")
+}
+
+#[cfg(target_os = "windows")]
+fn run_powershell_utf8(script: &str, envs: &[(&str, &str)]) -> Result<String, String> {
+    let out = run_powershell(script, envs)?;
     if !out.status.success() {
         return Err(format!(
             "powershell.exe exited with status {:?}: {}",
@@ -2341,16 +2342,7 @@ fn run_powershell_utf8(script: &str, envs: &[(&str, &str)]) -> Result<String, St
 
 #[cfg(target_os = "windows")]
 fn run_powershell_status(script: &str, envs: &[(&str, &str)]) -> Result<bool, String> {
-    let encoded = encode_ps_utf16le(script);
-    let mut cmd = std::process::Command::new("powershell.exe");
-    cmd.args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded]);
-    for &(k, v) in envs {
-        cmd.env(k, v);
-    }
-    let out = cmd
-        .output()
-        .map_err(|e| format!("failed to launch powershell.exe: {e}"))?;
-    Ok(out.status.success())
+    Ok(run_powershell(script, envs)?.status.success())
 }
 
 #[cfg(test)]
