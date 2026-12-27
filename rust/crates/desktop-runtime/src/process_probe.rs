@@ -1781,45 +1781,31 @@ pub fn windows_gate(
     may_run(child.id(), &exe_path, create_time_ms)?;
     // In this order: when this process ends in between, the program ends too, and the list of the
     // app names a program that has ended.
-    windows_resume(child.id())?;
+    windows_resume(&child)?;
     both.ends_with_its_owner(false)
 }
 
-/// Let a process run that was started suspended. The caller has it open, so the number is its own.
+/// Let a process run that was started suspended. The system gave the handle of its first thread
+/// with the process, so no thread is looked for by its number.
 #[cfg(windows)]
 #[allow(unsafe_code)]
-fn windows_resume(pid: u32) -> Result<(), String> {
-    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, INVALID_HANDLE_VALUE};
-    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
-    };
-    use windows_sys::Win32::System::Threading::{OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
+fn windows_resume(child: &std::process::Child) -> Result<(), String> {
+    use std::os::windows::io::AsRawHandle;
+    use std::os::windows::process::ChildExt;
+    use windows_sys::Win32::Foundation::GetLastError;
+    use windows_sys::Win32::System::Threading::ResumeThread;
 
-    let threads = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
-    if threads == INVALID_HANDLE_VALUE {
-        let e = unsafe { GetLastError() };
-        return Err(format!("the threads cannot be listed: Win32 error {e}"));
-    }
-    let mut entry: THREADENTRY32 = unsafe { std::mem::zeroed() };
-    entry.dwSize = std::mem::size_of::<THREADENTRY32>() as u32;
-    let mut resumed = false;
-    let mut more = unsafe { Thread32First(threads, &mut entry) };
-    while more != 0 {
-        if entry.th32OwnerProcessID == pid {
-            let thread = unsafe { OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID) };
-            if !thread.is_null() {
-                // How often it was suspended before. A thread that another program put there runs.
-                let before = unsafe { ResumeThread(thread) };
-                resumed |= (1..u32::MAX).contains(&before);
-                unsafe { CloseHandle(thread) };
-            }
+    let thread = child.main_thread_handle().as_raw_handle();
+    // How often it was suspended before. More than once: it still does not run.
+    match unsafe { ResumeThread(thread as _) } {
+        1 => Ok(()),
+        u32::MAX => {
+            let e = unsafe { GetLastError() };
+            Err(format!("the new process does not run: Win32 error {e}"))
         }
-        more = unsafe { Thread32Next(threads, &mut entry) };
-    }
-    unsafe { CloseHandle(threads) };
-    match resumed {
-        true => Ok(()),
-        false => Err("the new process does not run".to_owned()),
+        before => Err(format!(
+            "the new process does not run: it was suspended {before} times"
+        )),
     }
 }
 
@@ -3140,6 +3126,29 @@ mod r4_probe_unit_tests {
         assert_eq!(last_look(|| true, || Ok(true)), Ok(Some(true)));
         let unread = || Err("cannot be read".to_owned());
         assert_eq!(last_look(|| true, unread), Err("cannot be read".to_owned()));
+    }
+
+    /// Only a process that runs from now on counts as started.
+    #[cfg(windows)]
+    #[test]
+    #[allow(unsafe_code)]
+    fn a_process_that_is_suspended_twice_does_not_run_yet() {
+        use std::os::windows::io::AsRawHandle;
+        use std::os::windows::process::{ChildExt, CommandExt};
+        use windows_sys::Win32::System::Threading::{CREATE_SUSPENDED, SuspendThread};
+        let mut child = std::process::Command::new("ping")
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .creation_flags(CREATE_SUSPENDED)
+            .spawn()
+            .unwrap();
+        let thread = child.main_thread_handle().as_raw_handle();
+        let before = unsafe { SuspendThread(thread as _) };
+        let answers = [(); 3].map(|()| super::windows_resume(&child).is_ok());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(before, 1);
+        assert_eq!(answers, [false, true, false]);
     }
 
     /// The number was given to another process: that one does not come into the job, and so it
