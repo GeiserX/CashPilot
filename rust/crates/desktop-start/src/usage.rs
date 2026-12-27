@@ -3,6 +3,7 @@
 
 use crate::Desktop;
 use cashpilot_desktop_app::AppState;
+use cashpilot_desktop_app::notifications::DynamicNotification;
 use cashpilot_desktop_earnings::stall::stall_hook;
 use cashpilot_desktop_usage::sampler::now_unix_f64;
 use cashpilot_desktop_usage::{docker_proxied_units_reader, keep_usage, read_containers};
@@ -39,10 +40,20 @@ impl Desktop {
         }
     }
 
-    /// The services of this computer that have almost no traffic now, for the state.
+    /// The services of this computer that have almost no traffic now, for the state. While a server
+    /// gives the alerts for the copies here, only those behind a proxy are left, in the bell too.
+    /// The next reading drops the others, but it can fail for as long as Docker is not there.
     pub fn fill_stalls(&self, state: &mut AppState) -> Result<(), String> {
+        let server = self.fleet.stall_server(chrono::Utc::now().timestamp());
+        // A copy behind a proxy has the number 0.
+        let ours = |copy: i64| server.is_empty() || copy == 0;
+        state.notifications.retain(|n| match &n.dynamic {
+            Some(DynamicNotification::Stall { copy, .. }) => ours(*copy),
+            None => true,
+        });
         let now = self.earnings.stalls().current();
-        let now = now.iter().map(serde_json::to_value);
+        let now = now.iter().filter(|alert| ours(alert.copy));
+        let now = now.map(serde_json::to_value);
         state.stalls = now.collect::<Result<_, _>>().map_err(|e| e.to_string())?;
         Ok(())
     }

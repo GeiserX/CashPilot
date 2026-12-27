@@ -836,6 +836,10 @@ fn which(app: &Arc<DesktopApp>) -> usize {
     Arc::as_ptr(app) as usize
 }
 
+/// How long the end of the app may take while Docker hangs: 1 s for the last answer to a question
+/// and 2 s for a helper container. The rest is for a computer that is busy.
+const SHORT_END: Duration = Duration::from_secs(5);
+
 /// Docker takes the connection of a round of `name` and never answers. The app ends at once all
 /// the same, so the background helper gives way to the window.
 async fn ends_while_a_round_hangs(name: &'static str) {
@@ -865,7 +869,7 @@ async fn ends_while_a_round_hangs(name: &'static str) {
     let began = Instant::now();
     app.close().await;
     let took = began.elapsed();
-    assert!(took < Duration::from_secs(3), "{name}: {took:?}");
+    assert!(took < SHORT_END, "{name}: {took:?}");
     assert_eq!(app.events.errors(), [""; 0]);
 }
 
@@ -877,4 +881,41 @@ async fn a_docker_that_hangs_in_the_order_does_not_hold_up_the_end() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_docker_that_hangs_in_the_deploys_does_not_hold_up_the_end() {
     ends_while_a_round_hangs("deploys").await;
+}
+
+/// Docker hangs from one request of the check of the fence on, which begins right after the first
+/// round, or from a question of the hold, which is a step that goes on to its end.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn no_question_and_no_helper_holds_up_the_end() {
+    let mut all = tokio::task::JoinSet::new();
+    for (only_proxies, at) in [
+        (false, "GET /containers/json"),
+        (false, "GET /networks?"),
+        (false, "POST /networks/create"),
+        (false, "GET /networks/net-1"),
+        (false, "POST /containers/create?name=cashpilot-fence"),
+        (false, "/start"),
+        (false, "/wait?"),
+        (false, "/logs?"),
+        (false, "DELETE /containers/"),
+        (true, "GET /containers/id-cashpilot-earner/json"),
+    ] {
+        all.spawn(async move {
+            let dir = tempfile::tempdir().unwrap();
+            let docker = FakeDocker::new(ENGINE);
+            if only_proxies {
+                docker.add(EARNER, "earner", "running", json!({}));
+            }
+            docker.hang_at(at);
+            let app = start_quick(&docker, dir.path(), only_proxies);
+            docker.wait_for(at).await;
+            let began = Instant::now();
+            app.close().await;
+            (at, began.elapsed())
+        });
+    }
+    let took = all.join_all().await;
+    let late = |(_, took): &&(&str, Duration)| *took >= SHORT_END;
+    let late: Vec<_> = took.iter().filter(late).collect();
+    assert!(late.is_empty(), "{late:?}");
 }

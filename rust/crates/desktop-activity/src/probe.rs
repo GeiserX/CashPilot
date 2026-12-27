@@ -554,13 +554,9 @@ pub fn should_sweep(p: &ProbeRef, worker: &str, now: SystemTime) -> bool {
         if !matches!(p.state.as_str(), "exited" | "dead" | "created") {
             return false;
         }
-        return match p.since {
-            None => true,
-            Some(since) => now
-                .duration_since(since)
-                .map(|age| age > PROBE_TIMEOUT)
-                .unwrap_or(false),
-        };
+        // Without an age its owner can still be about to read the log.
+        let age = p.since.and_then(|since| now.duration_since(since).ok());
+        return age.is_some_and(|age| age > PROBE_TIMEOUT);
     }
     !matches!(p.state.as_str(), "running" | "restarting")
 }

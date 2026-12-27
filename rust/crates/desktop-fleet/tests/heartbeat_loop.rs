@@ -5,6 +5,7 @@ use cashpilot_desktop_app::{
     BoxFuture, DesktopApp, Engines, FakeFirewall, FakeKeychain, JoinRequest, NoopEventSink,
     SaveSettingsOutcome, StartupOptions, UpstreamProvider,
 };
+use cashpilot_desktop_firewall::file_lock;
 use cashpilot_desktop_fleet::mode::{
     UpstreamHealthSnapshot, enrol_pairing, get_mode_state, join_cashpilot, start_as_lead,
     switch_to_lead,
@@ -13,7 +14,9 @@ use cashpilot_desktop_fleet::{
     DesktopUpstreamManager, FakeUpstreamTransport, HeartbeatPayload, HeartbeatResponse,
     PairingStore, TransportError, UpstreamTransport,
 };
-use cashpilot_desktop_runtime::config::{CONFIG_FILE, Pairing, PairingCredential};
+use cashpilot_desktop_runtime::config::{
+    CONFIG_FILE, CONFIG_LOCK_FILE, Pairing, PairingCredential,
+};
 use cashpilot_desktop_runtime::keychain::FALLBACK_PAIRING_ALT;
 use cashpilot_store_desktop::Store;
 use serde_json::{Value, json};
@@ -128,6 +131,29 @@ async fn the_list_of_the_other_computers_follows_the_answers_of_the_server() {
     assert_eq!(on.answered(Some(json!([]))).await, (list(&[]), true, 3));
     on.mgr.stop_upstream().await;
     assert!(!on.mgr.snapshot().fleet_exits_known);
+}
+
+/// A save ends the loop, also while a heartbeat waits for the settings that the save keeps. The
+/// user then does not read that the saved key cannot be read. A key that is gone is still told.
+#[tokio::test]
+async fn a_heartbeat_that_a_save_ended_tells_nothing_about_the_key() {
+    let on = joined();
+    let told = || on.mgr.snapshot().health.last_failure.code;
+    let path = on.dir.path().join(CONFIG_LOCK_FILE);
+    let save = std::fs::File::create(&path).unwrap();
+    save.lock().unwrap();
+    let ends = CancellationToken::new();
+    tokio::join!(on.mgr.send_once(SERVER, ends.clone()), async {
+        while file_lock::contested::count(&path) == 0 {
+            tokio::task::yield_now().await;
+        }
+        ends.cancel();
+    });
+    assert_eq!(told(), "");
+    save.unlock().unwrap();
+    std::fs::remove_file(on.dir.path().join(FALLBACK_PAIRING_ALT)).unwrap();
+    on.mgr.send_once(SERVER, CancellationToken::new()).await;
+    assert_eq!(told(), "keychain");
 }
 
 /// A save starts the heartbeats again. The list stays for the same pairing, so a server that no

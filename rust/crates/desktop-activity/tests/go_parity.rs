@@ -217,6 +217,15 @@ fn joinable_runtimes_and_probe_config_and_sweep_rules() {
         since: Some(now - Duration::from_secs(2)),
         ..ProbeRef::default()
     };
+    let other_unknown = |state: &str| ProbeRef {
+        labels: other_running.labels.clone(),
+        state: state.to_owned(),
+        ..ProbeRef::default()
+    };
+    for state in ["exited", "dead", "created"] {
+        assert!(!should_sweep(&other_unknown(state), "me", now), "{state}");
+        assert!(should_sweep(&other_unknown(state), "other", now), "{state}");
+    }
     assert!(should_sweep(&mine, "me", now));
     assert!(!should_sweep(&other_running, "me", now));
     assert!(should_sweep(&other_stale, "me", now));
@@ -1140,4 +1149,105 @@ async fn a_delete_that_fails_at_the_switch_off_is_told_and_done_later() {
         }
         assert_eq!(left(), 0, "{next_start}");
     }
+}
+
+/// The delete at the switch-off failed, and the user switches it on before the next try. It stays
+/// off until the old addresses are gone, also after a restart, which knows nothing of the failure.
+#[tokio::test]
+async fn it_goes_on_only_after_the_old_addresses_are_gone() {
+    for restarted in [false, true] {
+        let (app, _events, dir) = build_app();
+        let sql = |text: &str| {
+            app.with_store(|s| s.connection().execute_batch(text).unwrap())
+                .unwrap();
+        };
+        let left = || {
+            app.with_store(|s| {
+                let all = "SELECT COUNT(*) FROM activity_dest_raw";
+                let count = s.connection().query_row(all, [], |r| r.get::<_, i64>(0));
+                count.unwrap()
+            })
+            .unwrap()
+        };
+        let engine = Arc::new(FakeActivityEngine::new());
+        let new = || ActivityService::with_geo_url(app.clone(), dir.path(), engine.clone(), "");
+        let mut svc = new();
+        svc.set_activity_enabled(true).await.unwrap();
+        sql(
+            "INSERT INTO activity_dest_raw (container, window_end, dir, proto, ip, port, class)
+             VALUES ('c', 1790000100, 'out', 'tcp', '203.0.113.71', 443, 'public');
+             CREATE TRIGGER held BEFORE DELETE ON activity_dest_raw
+             BEGIN SELECT RAISE(ABORT, 'held by the test'); END;",
+        );
+        svc.set_activity_enabled(false).await.unwrap_err();
+        if restarted {
+            svc = new();
+        }
+
+        let error = svc.set_activity_enabled(true).await.unwrap_err();
+        assert!(error.contains("held by the test"), "{error}");
+        assert!(!error.contains("203.0.113.71"), "{error}");
+        assert!(!svc.get_activity(1).unwrap().enabled, "{restarted}");
+        assert!(!app.live_config().unwrap().activity_enabled);
+        assert_eq!(left(), 1);
+
+        sql("DROP TRIGGER held");
+        // What a round measured before the switch is not kept.
+        let before = svc.activity_gen();
+        assert!(svc.set_activity_enabled(true).await.unwrap().enabled);
+        assert_eq!(left(), 0, "{restarted}");
+        assert_ne!(svc.activity_gen(), before);
+
+        // It is on already: this deletes nothing.
+        sql(
+            "INSERT INTO activity_dest_raw (container, window_end, dir, proto, ip, port, class)
+             VALUES ('c', 1790000400, 'out', 'tcp', '198.51.100.1', 443, 'public')",
+        );
+        svc.set_activity_enabled(true).await.unwrap();
+        assert_eq!(left(), 1, "{restarted}");
+    }
+}
+
+/// The start deletes what is old, and the first round after it still looks for a spike, once in
+/// each hour.
+#[tokio::test]
+async fn the_first_round_after_the_start_looks_for_spikes() {
+    let (app, _events, dir) = build_app();
+    let engine = Arc::new(FakeActivityEngine::new());
+    let svc = ActivityService::with_geo_url(app.clone(), dir.path(), engine, "");
+    svc.set_activity_enabled(true).await.unwrap();
+    let now = 1_790_300_000 / 3600 * 3600 + 60;
+    let last = now / 3600 * 3600 - 3600;
+    let mut rows = Vec::new();
+    for back in 0..=75i64 {
+        rows.push(UsageHour {
+            container: "cashpilot-spike".to_owned(),
+            hour: last - back * 3600,
+            slug: "honeygain".to_owned(),
+            beats: 12,
+            rx_bytes: Some(if back == 0 { 2 * (1 << 30) } else { 1000 }),
+            tx_bytes: Some(1000),
+            net_seconds: 3600.0,
+            ..UsageHour::default()
+        });
+    }
+    app.with_store_mut(|store| record_usage(store, |_| (rows.clone(), BTreeMap::new())))
+        .unwrap()
+        .unwrap();
+    let alerts = || {
+        app.with_store(|s| activity_alerts(s, now - 60).unwrap().len())
+            .unwrap()
+    };
+    let runner = svc.runner();
+    let cancel = CancellationToken::new();
+    svc.begin(&runner, cancel.clone(), now).await;
+    assert_eq!(alerts(), 0);
+    svc.activity_tick(&runner, cancel.clone(), now + 300).await;
+    assert_eq!(alerts(), 1);
+
+    let forget = "DELETE FROM activity_alerts";
+    app.with_store(|s| s.connection().execute_batch(forget).unwrap())
+        .unwrap();
+    svc.activity_tick(&runner, cancel, now + 600).await;
+    assert_eq!(alerts(), 0, "twice in one hour");
 }

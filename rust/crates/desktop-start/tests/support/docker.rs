@@ -23,6 +23,8 @@ struct State {
     down: bool,
     /// A connection is taken, and then nothing comes.
     hangs: bool,
+    /// It hangs from the first request on that has this in it.
+    hangs_at: Option<String>,
     containers: Vec<Value>,
     networks: Vec<Value>,
     volumes: BTreeSet<String>,
@@ -140,7 +142,11 @@ impl FakeDocker {
         let body = req.into_body().collect().await;
         let body = body.map_err(std::io::Error::other)?.to_bytes();
         let line = decoded(&format!("{method} {uri}"));
-        let hangs = self.lock().hangs;
+        let hangs = {
+            let mut s = self.lock();
+            s.hangs |= s.hangs_at.as_ref().is_some_and(|at| line.contains(at));
+            s.hangs
+        };
         if hangs {
             self.lock().requests.push(line);
             return std::future::pending().await;
@@ -248,6 +254,10 @@ impl FakeDocker {
 
     pub fn hang(&self) {
         self.lock().hangs = true;
+    }
+
+    pub fn hang_at(&self, what: &str) {
+        self.lock().hangs_at = Some(what.to_owned());
     }
 
     pub fn set_id(&self, id: &str) {
