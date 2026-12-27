@@ -200,6 +200,8 @@ pub fn activity_worker_id(hostname: &str, data_dir: &str) -> String {
 struct RoundMeta {
     last: ActivityRound,
     last_purge: i64,
+    /// The hour in which a round looked for spikes and old networks. The start only deletes.
+    last_check: i64,
 }
 
 #[derive(Default)]
@@ -432,23 +434,33 @@ impl ActivityService {
     /// It can wait for the settings and the disk, so not on an async worker.
     pub async fn set_activity_enabled(&self, on: bool) -> Result<ActivityView, String> {
         self.app.ready()?;
-        let was = self.activity_on();
+        let told = |error: String| {
+            let key = "go.app.activity.deleteFailed";
+            i18n::t(&self.locale(), key, &[("error", &error)])
+        };
         let mut not_deleted = None;
-        if on {
+        let was;
+        {
             let mut gate = self.write_gate.lock().map_err(|_| "lock poisoned")?;
-            self.save_switch(true)?;
-            gate.delete_pending = false;
-        } else {
-            let mut gate = self.write_gate.lock().map_err(|_| "lock poisoned")?;
-            gate.generation = gate.generation.wrapping_add(1);
-            self.save_switch(false)?;
-            // While it stays off, each round and the next start try a failed delete again.
-            let failed = self.delete_activity_rows(false).err();
-            gate.delete_pending = failed.is_some();
-            not_deleted = failed.map(|error| {
-                let key = "go.app.activity.deleteFailed";
-                i18n::t(&self.locale(), key, &[("error", &error)])
-            });
+            was = self.activity_on();
+            if !on || !was {
+                gate.generation = gate.generation.wrapping_add(1);
+            }
+            if on {
+                // An earlier switch-off can still owe its delete, and after a restart nothing says
+                // so. What it left would be on the page again, so it stays off until that is gone.
+                if !was {
+                    self.delete_activity_rows(false).map_err(told)?;
+                }
+                self.save_switch(true)?;
+                gate.delete_pending = false;
+            } else {
+                self.save_switch(false)?;
+                // While it stays off, each round and the next start try a failed delete again.
+                let failed = self.delete_activity_rows(false).err();
+                gate.delete_pending = failed.is_some();
+                not_deleted = failed.map(told);
+            }
         }
 
         // The settings that the app holds follow. A look that fails keeps the saved ones as written.
@@ -812,7 +824,7 @@ impl ActivityService {
             runner.sweep_once(cancel.clone()).await;
         }
         // Whatever became of the round, and also without one: what is old goes.
-        if cancel.is_cancelled() || !self.purge_if_due(now_unix) {
+        if cancel.is_cancelled() || !self.purge_if_due(now_unix) || !self.check_is_due(now_unix) {
             return;
         }
         // The user can have switched it off during the round.
@@ -823,11 +835,11 @@ impl ActivityService {
     }
 
     /// Once an hour, also while Activity is off, delete the addresses of the day before and what is
-    /// older than the history. `true`: it was due and is done. After a failure it stays due.
+    /// older than the history. `true`: it is done for this hour. After a failure it stays due.
     fn purge_if_due(&self, now_unix: i64) -> bool {
         let hour = now_unix / 3600;
         if self.meta.lock().is_ok_and(|m| hour == m.last_purge) {
-            return false;
+            return true;
         }
         let done = self.app.with_store_mut(|s| purge_activity(s, now_unix));
         match done.and_then(|purged| purged.map_err(|e| e.to_string())) {
@@ -845,6 +857,14 @@ impl ActivityService {
             meta.last_purge = hour;
         }
         true
+    }
+
+    /// `true` once an hour. The deletion at the start does not count, or the alerts of the first
+    /// hour would wait for the next one.
+    fn check_is_due(&self, now_unix: i64) -> bool {
+        let hour = now_unix / 3600;
+        let last = self.meta.lock();
+        last.is_ok_and(|mut m| std::mem::replace(&mut m.last_check, hour) != hour)
     }
 
     /// What the rounds of one loop work with.

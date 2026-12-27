@@ -191,6 +191,7 @@ impl Desktop {
             }
         });
         let (docker, fence, lock, fleet) = made.into_inner().expect("the engines were made");
+        docker.engine.ends_with(app.cancellation_token());
         app.set_native_services(Native::names_in(&catalog, &native));
         let native = Native::new(
             Arc::clone(&app),
