@@ -2270,7 +2270,7 @@ mysterium.daily_reward.how:
   text: "Mở trang Rewards và nhấn Claim Rewards trong vòng 30 ngày sau đợt phân phối hằng tháng."
   source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
-  text: "Băng thông. Kết nối của bạn được dùng làm nút thoát cho mạng Mysterium, mạng này bán dịch vụ VPN, proxy VÀ thu thập dữ liệu. Với lệnh khởi động mặc định, nút của bạn cung cấp VPN, truyền dữ liệu và giám sát, không cung cấp thu thập dữ liệu."
+  text: "Băng thông. Kết nối của bạn được dùng làm nút thoát cho mạng Mysterium, mạng này bán dịch vụ VPN, proxy VÀ thu thập dữ liệu. Với lệnh khởi động mặc định, nút của bạn cung cấp VPN, truyền dữ liệu và giám sát, không cung cấp thu thập dữ liệu (scraping)."
   source: "4d9cde02e3f6"
 mysterium.disclosure.third_party_traffic:
   text: "Có. Người lạ định tuyến lưu lượng của họ qua địa chỉ IP của bạn — đó chính là sản phẩm."

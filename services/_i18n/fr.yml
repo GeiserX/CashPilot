@@ -2270,7 +2270,7 @@ mysterium.daily_reward.how:
   text: "Ouvrez la page Rewards et cliquez sur Claim Rewards dans les 30 jours suivant la distribution mensuelle."
   source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
-  text: "De la bande passante. Votre connexion sert de nœud de sortie au réseau Mysterium, qui vend des services de VPN, de proxy ET de collecte de données. Avec la commande de démarrage par défaut, votre nœud propose le VPN, le transfert de données et la supervision, mais pas la collecte de données."
+  text: "De la bande passante. Votre connexion sert de nœud de sortie au réseau Mysterium, qui vend des services de VPN, de proxy ET de collecte de données. Avec la commande de démarrage par défaut, votre nœud propose le VPN, le transfert de données et la supervision, mais pas la collecte de données (scraping)."
   source: "4d9cde02e3f6"
 mysterium.disclosure.third_party_traffic:
   text: "Oui. Des inconnus font passer leur trafic par votre adresse IP — c'est le produit lui-même."
