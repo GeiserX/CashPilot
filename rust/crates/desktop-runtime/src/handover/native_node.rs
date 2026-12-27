@@ -2,7 +2,7 @@
 //!
 //! The earlier version starts the node without a data folder of its own, so the identity of the
 //! node lies in the home folder of the account: `~/.mysterium/keystore`. This version starts the
-//! same program with the same arguments, and so with the same identity. A takeover therefore moves
+//! same program on the same folder, and so with the same identity. A takeover therefore moves
 //! nothing. Before it stops anything it
 //!
 //! - makes sure that it knows everything about the node: its program, its process, its identity,

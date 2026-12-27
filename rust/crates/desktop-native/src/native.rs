@@ -328,6 +328,12 @@ pub fn launch_args(
     args
 }
 
+/// The service types that a program with these arguments runs, when they choose some.
+fn service_types(args: &[String]) -> Option<&str> {
+    args.iter()
+        .find_map(|arg| arg.strip_prefix("--active-services="))
+}
+
 /// Go `envSlice` (runtime.go:2302-2308). Go walks the map in random order; this
 /// walks it sorted, so state.json is stable.
 pub fn env_slice(env: &BTreeMap<String, String>) -> Vec<String> {
@@ -546,6 +552,7 @@ type SignalFn = Arc<dyn Fn(u32, bool) -> Result<(), String> + Send + Sync>;
 type ProbeFn = Arc<dyn Fn(i32) -> ProcessProbe + Send + Sync>;
 type VerifiedSignalFn = Arc<dyn Fn(u32, &str, i64, bool) -> Result<(), String> + Send + Sync>;
 type MayStartFn = Box<dyn Fn() -> Result<(), String> + Send + Sync>;
+type CatalogFn = Box<dyn Fn(&str) -> Option<NativeService> + Send + Sync>;
 type EventFn = Arc<dyn Fn(&str, &str, &str) + Send + Sync>;
 #[cfg(test)]
 type RespawnedFn = Box<dyn Fn(&Managed) + Send + Sync>;
@@ -821,6 +828,8 @@ pub struct NativeProvider {
     direct: Arc<dyn DirectStart>,
     /// Asked with [`Self::direct`]. See [`Self::set_may_start`].
     may_start: Option<MayStartFn>,
+    /// See [`Self::set_catalog`].
+    catalog: Option<CatalogFn>,
     firewall: Arc<dyn NativeFirewall>,
     downloader: Arc<dyn Downloader>,
     locks: ServiceLocks,
@@ -897,6 +906,7 @@ impl NativeProvider {
             on_event: Mutex::new(None),
             direct,
             may_start: None,
+            catalog: None,
             firewall,
             downloader,
             locks: ServiceLocks::new(app_dir),
@@ -911,6 +921,38 @@ impl NativeProvider {
     /// no. It is asked again for each start, also when an ended service runs again.
     pub fn set_may_start(&mut self, ask: impl Fn() -> Result<(), String> + Send + Sync + 'static) {
         self.may_start = Some(Box::new(ask));
+    }
+
+    /// Set where the catalog is asked for a service. Without it a program keeps the arguments that
+    /// the list has.
+    pub fn set_catalog(
+        &mut self,
+        ask: impl Fn(&str) -> Option<NativeService> + Send + Sync + 'static,
+    ) {
+        self.catalog = Some(Box::new(ask));
+    }
+
+    fn in_the_catalog(&self, slug: &str) -> Option<NativeService> {
+        self.catalog.as_ref()?(slug)
+    }
+
+    /// The arguments of the catalog for the program of `e`, when that one runs other service types
+    /// than the catalog chooses. Any other difference waits for the next deploy, and so does
+    /// another version of the program: it may not know these arguments. The settings of the user
+    /// are in the variables of the entry, and stay.
+    fn arguments_with_other_types(&self, e: &NativeRegistryEntry) -> Option<Vec<String>> {
+        let svc = self.in_the_catalog(&e.slug)?;
+        let bin = svc.native_binary_for(&self.goos, &self.goarch)?;
+        let same_program = bin.sha256 == e.sha256 && bin.firewall_block == e.firewall_block;
+        if !same_program || native_node::has_the_usual_folder(e).is_err() {
+            return None;
+        }
+        let saved = e.env.iter().filter_map(|var| var.split_once('='));
+        let saved = saved.map(|(key, value)| (key.to_owned(), value.to_owned()));
+        let env = build_native_env(&svc, &saved.collect(), &self.hostname);
+        let args = launch_args(bin, &svc, &env);
+        let chosen = service_types(&args)?;
+        (service_types(&e.args) != Some(chosen)).then_some(args)
     }
 
     /// Whether this process looks after `slug`: it starts the service again when that ends.
@@ -1412,10 +1454,11 @@ impl NativeProvider {
             archive: e.archive.clone(),
             firewall_block: e.firewall_block.clone(),
         };
+        let args = self.arguments_with_other_types(e);
         self.launch_process(
             held,
             &e.bin_path.clone(),
-            e.args.clone(),
+            args.unwrap_or_else(|| e.args.clone()),
             e.env.clone(),
             ResourceLimits::load(e),
             false,
@@ -2913,9 +2956,10 @@ impl NativeProvider {
         Ok(())
     }
 
-    /// Take over supervision of every running `desired == "running"` service in `native/state.json`
-    /// without restarting it. Rotates each adopted service's log once if over cap, and returns
-    /// the slugs that were adopted. One locked/failing service does not abort adopting the rest.
+    /// Take over supervision of every running `desired == "running"` service in `native/state.json`,
+    /// each as [`Self::take_over_slug`] does it. Rotates each adopted service's log once if over
+    /// cap, and returns the slugs that were adopted. One locked/failing service does not abort
+    /// adopting the rest.
     pub async fn take_over(self: &Arc<Self>) -> Result<Vec<String>, NativeError> {
         let reg = self.read_registry()?;
         let slugs: Vec<String> = reg
@@ -2937,7 +2981,8 @@ impl NativeProvider {
         Ok(adopted)
     }
 
-    /// Take over supervision of one running service from `native/state.json` without restarting it.
+    /// Take over supervision of one running service from `native/state.json`. It goes on without a
+    /// restart, unless it runs other service types than the catalog chooses.
     /// Acquires the service's [`ServiceLock`], re-reads `native/state.json`, completes any
     /// `starting` entry, rotates the log once if over cap, and starts supervising it.
     /// Returns `true` if the service was running and is now supervised by this provider.
@@ -2968,6 +3013,10 @@ impl NativeProvider {
                 ask().map_err(NativeError::NotNow)?;
             }
             return Err(NativeError::NotNow(folder_not_checked()));
+        }
+        if self.arguments_with_other_types(&e).is_some() {
+            self.change_the_types(&held, &e).await?;
+            return Ok(true);
         }
         let log_path = self.base_dir.join(&e.slug).join("log");
         let adopted_pid = u32::try_from(e.pid).ok();
@@ -3008,6 +3057,31 @@ impl NativeProvider {
             .insert(e.slug.clone(), Arc::clone(&mp));
         self.spawn_supervisor(&mp);
         Ok(true)
+    }
+
+    /// End the program of `e`, which runs and which nobody looks after, and start it with the
+    /// arguments of the catalog. Until the new start is in the list, the list keeps the wish to run
+    /// and the old arguments. So whoever is cut off here leaves a service that the next look starts.
+    async fn change_the_types(
+        self: &Arc<Self>,
+        held: &Arc<ServiceLock>,
+        e: &NativeRegistryEntry,
+    ) -> Result<(), NativeError> {
+        let slug = held.slug();
+        // What would refuse the start ends nothing.
+        self.check_direct(slug, None)?;
+        self.check_installed(slug, e)?;
+        let own = u32::try_from(e.pid).ok();
+        self.alone_soon(slug, &e.bin_path, &e.args, &e.env, own)
+            .await?;
+        let secs = self.in_the_catalog(slug);
+        let secs = secs.map_or(0, |svc| stop_timeout_seconds(&svc));
+        let grace = self.grace_for(secs);
+        self.stop_internal(held, slug, false, grace, &StartEnds::default())
+            .await?;
+        self.start(held, slug).await?;
+        self.emit(slug, "restarted", "");
+        Ok(())
     }
 
     /// Stop supervising one service without signalling its OS process or modifying `state.json`.

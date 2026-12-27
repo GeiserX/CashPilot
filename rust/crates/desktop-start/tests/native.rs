@@ -192,7 +192,7 @@ impl Home {
             binary["firewall_block"] = json!(["100.64.0.0/10"]);
         }
         if self.version.is_some() {
-            only_program(&mut parts, SLUG, YML, binary, &self.env);
+            only_program(&mut parts, SLUG, YML, binary, "run", &self.env);
         }
         let firewall: Arc<dyn NativeFirewall> = match &self.windows {
             Some(windows) => Arc::new(HostFirewall(Shared(

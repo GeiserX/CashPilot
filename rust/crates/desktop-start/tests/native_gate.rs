@@ -53,6 +53,10 @@ mod tests {
     const CUT_OFF: &str = "CASHPILOT_TEST_CUT_OFF";
     const UNREADABLE: &str = "CASHPILOT_TEST_UNREADABLE_LIST";
     const DATA: &str = "CASHPILOT_TEST_DATA";
+    /// The catalog has the program of the earlier version, and chooses its service types.
+    const CHOOSES: &str = "CASHPILOT_TEST_CHOOSES_TYPES";
+    const CHOSEN: &str = "--udp.ports=${UDP_PORTS} service --agreed-terms-and-conditions \
+                          --active-services=data_transfer,dvpn,monitoring";
     /// What an order to the window came to.
     const ANSWER: &str = "answer: ";
     const YML: &str = r#"
@@ -101,11 +105,18 @@ docker:
     fn our_parts(docker: &FakeDocker) -> Parts {
         let mut parts = parts(docker.port, Arc::new(keychain()));
         let (os, arch) = go_os_arch();
-        let binary = json!({
+        let mut binary = json!({
             "os": os, "arch": arch, "url": "https://example.com/myst", "sha256": "0".repeat(64),
             "archive": "none", "bin": "myst",
         });
-        only_program(&mut parts, "mysterium", YML, binary, &json!([]));
+        let (mut command, mut env) = ("run", json!([]));
+        if std::env::var_os(CHOOSES).is_some() {
+            let list: Value = serde_json::from_str(&LIST.replace("@PID@", "0")).unwrap();
+            binary["sha256"] = list["entries"]["mysterium"]["sha256"].clone();
+            command = CHOSEN;
+            env = json!([{"key": "UDP_PORTS", "default": "23000:23029"}]);
+        }
+        only_program(&mut parts, "mysterium", YML, binary, command, &env);
         parts.native = NativeParts {
             platform: (os.to_owned(), arch.to_owned()),
             firewall: Arc::new(HostFirewall(NoWindowsFirewall)),
@@ -515,6 +526,66 @@ docker:
         computer.the_only_one();
         assert_eq!(computer.starts().len(), 4);
         assert_eq!(restarted(), 2);
+    }
+
+    /// Mysterium offers several service types, and the catalog chooses the ones that CashPilot
+    /// supports. A program without that choice is started once with the arguments of the catalog,
+    /// after a takeover and when it runs already. The settings of the user stay. No other
+    /// difference starts it again.
+    async fn a_program_gets_the_service_types_of_the_catalog() {
+        let chosen = |ports: &str| {
+            let args = CHOSEN.replace("${UDP_PORTS}", ports);
+            json!(args.split_whitespace().collect::<Vec<_>>())
+        };
+        let computer = Computer2x::new().await;
+        let old = computer.list()["args"].clone();
+        let restarted = || recorded(&computer.app, "mysterium", "restarted").len();
+        let open = || computer.open_with("the_window", &[(CHOOSES, "1")]);
+
+        let window = open();
+        computer.starts_again(&window, 2).await;
+        window.rounds().await;
+        window.close().await;
+        let first = computer.the_only_one();
+        assert_eq!(computer.list()["args"], chosen("23000:23029"));
+        assert_eq!((computer.starts().len(), restarted()), (2, 0));
+
+        computer.change_the_list(|entry| {
+            entry["args"] = old.clone();
+            entry["env"] = json!(["UDP_PORTS=24000:24029"]);
+        });
+        let window = open();
+        window.rounds().await;
+        window.rounds().await;
+        window.close().await;
+        assert_eq!(
+            computer.list()["args"],
+            chosen("24000:24029"),
+            "it keeps the old arguments"
+        );
+        let second = computer.the_only_one();
+        assert_ne!(second, first);
+        assert_eq!((computer.starts().len(), restarted()), (3, 1));
+
+        // Other ports alone, and another version of the program, which may not know the choice.
+        let ports = chosen("25000:25029");
+        let other = "1".repeat(64);
+        for (args, sum) in [(&ports, None), (&old, Some(&other))] {
+            computer.change_the_list(|entry| {
+                entry["args"] = args.clone();
+                if let Some(sum) = sum {
+                    entry["sha256"] = json!(sum);
+                    let mark = computer.app.join("native/mysterium/.verified-sha256");
+                    fs::write(mark, sum).unwrap();
+                }
+            });
+            let window = open();
+            window.rounds().await;
+            window.close().await;
+            assert_eq!(computer.the_only_one(), second);
+            assert_eq!(&computer.list()["args"], args);
+            assert_eq!((computer.starts().len(), restarted()), (3, 1));
+        }
     }
 
     /// The takeover fails after it ended the program. Until the next start finishes it, nothing
@@ -959,7 +1030,7 @@ docker:
                 "os": os, "arch": arch, "url": format!("https://example.com/{version}"),
                 "sha256": digest(&self.body(version)), "archive": "none", "bin": "program",
             });
-            only_program(&mut parts, OURS, OURS_YML, binary, &json!([]));
+            only_program(&mut parts, OURS, OURS_YML, binary, "run", &json!([]));
             parts.native.downloader = Arc::new(Bodies([self.body("one"), self.body("two")]));
             parts.each_round = |_, name| {
                 if name == "programs" {
@@ -1333,6 +1404,7 @@ docker:
         case!(on, the_list_is_readable_again());
         case!(on, the_setting_is_readable_again());
         case!(on, an_upgrade_keeps_the_service());
+        case!(on, a_program_gets_the_service_types_of_the_catalog());
         case!(on, an_upgrade_that_failed_goes_on_at_the_next_start());
         case!(on, it_was_used_in_the_earlier_version_meanwhile());
         case!(on, a_second_takeover_that_was_cut_off());
@@ -1362,7 +1434,7 @@ docker:
         );
         case!(on, a_stop_is_in_the_next_write(false));
         case!(on, a_stop_is_in_the_next_write(true));
-        println!("native_gate: 20 passed; 0 failed");
+        println!("native_gate: 21 passed; 0 failed");
     }
 }
 

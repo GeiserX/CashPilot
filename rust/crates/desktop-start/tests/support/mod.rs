@@ -155,17 +155,24 @@ pub fn parts(port: u16, keychain: Arc<dyn Keychain>) -> Parts {
     }
 }
 
-/// Give `parts` only the service `yml`, with `binary` as its program for this computer and `env` as
-/// the variables that the catalog declares for that.
+/// Give `parts` only the service `yml`, with `binary` as its program for this computer, `command` as
+/// the arguments of that, and `env` as the variables that the catalog declares for it.
 #[cfg(unix)]
-pub fn only_program(parts: &mut Parts, slug: &str, yml: &str, binary: Value, env: &Value) {
+pub fn only_program(
+    parts: &mut Parts,
+    slug: &str,
+    yml: &str,
+    binary: Value,
+    command: &str,
+    env: &Value,
+) {
     let file = format!("{slug}.yml");
     let files = [(PathBuf::from(&file), yml.as_bytes())];
     let catalog = cashpilot_catalog::Catalog::load_entries(files, None).unwrap();
     assert!(catalog.diagnostics().is_empty());
     let overlay = tempfile::tempdir().unwrap();
     // JSON is YAML too.
-    let native = json!({"native": {"binaries": [binary], "command": "run", "env": env}});
+    let native = json!({"native": {"binaries": [binary], "command": command, "env": env}});
     std::fs::write(overlay.path().join(file), native.to_string()).unwrap();
     let overlay = cashpilot_desktop_earnings::DesktopOverlay::load(overlay.path(), &catalog);
     let catalog = DesktopCatalogProvider::with_overlay(Arc::new(catalog), overlay.unwrap());

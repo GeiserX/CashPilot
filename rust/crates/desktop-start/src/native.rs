@@ -228,6 +228,11 @@ impl Native {
                     false => Err(folder_not_checked()),
                 }
             });
+            let catalog = Arc::clone(&self.catalog);
+            provider.set_catalog(move |slug| {
+                let service = catalog.get(slug).filter(|s| !s.custom)?;
+                Some(NativeService::from_catalog(&service.raw))
+            });
             let app = Arc::downgrade(&self.app);
             provider.set_event_recorder(move |slug, event, detail| {
                 if let Some(app) = app.upgrade() {
@@ -932,9 +937,15 @@ impl Native {
             let before = get_deployment(&self.app, &slug);
             if let Ok(held) = provider.locks().try_lock(&slug) {
                 let left = self.look_after_one(provider, Arc::new(held), &slug).await;
-                if left && let Err(e) = provider.take_over_slug(&slug).await {
-                    let e = self.text_of(&slug, e);
-                    self.failed(&slug, "takeover_error", &e);
+                if left {
+                    if let Err(e) = provider.take_over_slug(&slug).await {
+                        let e = self.text_of(&slug, e);
+                        self.failed(&slug, "takeover_error", &e);
+                    }
+                    // It can have another process now.
+                    if let Ok(_held) = provider.locks().try_lock(&slug) {
+                        let _ = self.write_row(&slug);
+                    }
                 }
             }
             if before != get_deployment(&self.app, &slug) {
