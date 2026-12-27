@@ -21,7 +21,7 @@ on:
     # A push to rust/ci-<lane>-* checks one lane and runs on Linux only. The account has
     # few macOS runners, and lane pushes kept them busy while pull requests waited.
     # macOS and Windows run on pull requests and on rust/ci-train-*, the combined tip.
-    branches: ["rust/ci-**"]
+    branches: ["rust/ci-**", "!rust/ci-desktop-windows-*"]
 
 concurrency:
   group: rust-${{ github.workflow }}-${{ github.ref }}

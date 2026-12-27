@@ -7,7 +7,7 @@ on:
       - ".github/workflows/rust-desktop.yml"
   push:
     # Lanes run on Linux only, trains on every system: see rust.yml.
-    branches: ["rust/ci-**"]
+    branches: ["rust/ci-**", "!rust/ci-desktop-windows-*"]
 
 concurrency:
   group: rust-desktop-${{ github.ref }}

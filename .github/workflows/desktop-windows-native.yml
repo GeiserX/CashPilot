@@ -1,0 +1,93 @@
+# Trial branch only, removed with it. What the runs of a train do not have: the real Mysterium program
+# with the service types of the catalog, without a network, and two tests that have to fail with the
+# code of before. It publishes nothing and has no credentials.
+name: Desktop native services on Windows
+
+on:
+  push:
+    branches: ["rust/ci-desktop-windows-native*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-windows-native-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: rust
+
+env:
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  control-usage:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: See an ended process measured with the read of before
+        shell: bash
+        run: >-
+          bash ../.github/windows-native/red.sh red-ended-is-measured.patch process_usage.rs
+          a_process_is_measured_while_it_runs 'left: Usage { cpu_percent: None, memory_mb: Some('
+
+  # On Linux, because the test needs a pipe with the name of a file, and Windows has none.
+  control-lock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: See a start wait for a pipe with the open of before
+        shell: bash
+        run: >-
+          bash ../.github/windows-native/red.sh red-lock-waits.patch handover/native_node.rs
+          a_lock_that_is_no_file_is_refused_at_once 'it waits for the pipe: Timeout'
+
+  real-node:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the test of the real node
+        id: build
+        timeout-minutes: 30
+        run: |
+          cp ../.github/windows-native/real_node.rs crates/desktop-start/tests/native_gate.rs
+          cargo test --locked -p cashpilot-desktop-start --test native_gate --no-run
+      - name: Block the network of the node, and prove it
+        id: block
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: pwsh
+        run: ../.github/windows-native/block.ps1
+      - name: Start, stop, kill and start the real node, and give a running one its service types
+        if: ${{ !cancelled() && steps.block.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          cargo test --locked -p cashpilot-desktop-start --test native_gate 2>&1 | tee "$RUNNER_TEMP/real.log"
+          grep -qF 'real_node: 2 passed; 0 failed' "$RUNNER_TEMP/real.log"
+          echo "The real node: started, stopped, killed and started again. One identity." >> "$GITHUB_STEP_SUMMARY"
+          echo "A node that ran already: started again once, with the service types of the catalog." >> "$GITHUB_STEP_SUMMARY"
+      - name: Check that the node reached nobody
+        if: ${{ !cancelled() && steps.block.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: pwsh
+        run: ../.github/windows-native/reached.ps1

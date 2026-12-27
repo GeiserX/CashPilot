@@ -1,0 +1,25 @@
+diff --git a/rust/crates/desktop-runtime/src/handover/native_node.rs b/rust/crates/desktop-runtime/src/handover/native_node.rs
+index 759bccde1..e5319e3ac 100644
+--- a/rust/crates/desktop-runtime/src/handover/native_node.rs
++++ b/rust/crates/desktop-runtime/src/handover/native_node.rs
+@@ -15,8 +15,7 @@
+ use super::helpers::{ended_within, is_name_of};
+ use super::{Stop, guard, texts, work};
+ use crate::crypto::{
+-    NativeRegistry, NativeRegistryEntry, load_native_registry, open_regular_lock_file,
+-    read_regular_file_nonblocking,
++    NativeRegistry, NativeRegistryEntry, load_native_registry, read_regular_file_nonblocking,
+ };
+ use crate::fault::reached;
+ use crate::paths::TargetOs;
+@@ -783,7 +782,9 @@ fn lock_folder(folder: &Path) -> Result<(PathBuf, Option<Alone>), String> {
+         return Err(UNKNOWN_FOLDER.to_owned());
+     };
+     let file = folder.join(LOCK_FILE);
+-    let lock = open_regular_lock_file(&file, true).map_err(|e| failed(&file, e))?;
++    let mut open = fs::OpenOptions::new();
++    let lock = open.create(true).truncate(false).write(true).open(&file);
++    let lock = lock.map_err(|e| failed(&file, e))?;
+     match lock.try_lock() {
+         Ok(()) => {
+             let alone = Alone { lock, folder: text };
