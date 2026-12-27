@@ -1244,7 +1244,7 @@ mod tests {
             "other = 1\n[ui]\nport = 2".to_owned(),
             "# data-dir = 'x'".to_owned(),
             "log-dir = '/x/data-dir/logs'".to_owned(),
-            format!("note = \"\"\"\ndata-dir = '{path}'\n\"\"\""),
+            format!("note = \"\"\"\ndata-dir = '{escaped}'\n\"\"\""),
             // The node takes none of these for its folder.
             format!("Data-Dir = '{path}'"),
             format!("node.data-dir = '{path}'"),
