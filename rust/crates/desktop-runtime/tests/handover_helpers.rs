@@ -514,15 +514,7 @@ mod on_windows {
             expected: &ProcIdentity,
             sig: StopSignal,
         ) -> Result<(), String> {
-            self.1.signal_verified(pid, expected, sig)?;
-            // The clock of the test does not wait for a real process.
-            for _ in 0..1_000 {
-                if self.1.look(pid) == ProcProbe::Gone {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            Ok(())
+            self.1.signal_verified(pid, expected, sig)
         }
     }
 

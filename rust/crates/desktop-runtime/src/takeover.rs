@@ -4123,6 +4123,9 @@ impl OsProcessTable {
     }
 }
 
+/// How long an ended Windows process may take until it is really gone.
+const WINDOWS_END_WAIT: Duration = Duration::from_secs(10);
+
 impl ProcessTable for OsProcessTable {
     fn list_pids(&self) -> Result<Vec<u32>, String> {
         let listed = process_probe::list_candidate_pids()?;
@@ -4176,6 +4179,16 @@ impl ProcessTable for OsProcessTable {
         expected: &ProcIdentity,
         sig: StopSignal,
     ) -> Result<(), String> {
+        // Windows has the exit code of a process a moment before the process has ended, and until
+        // then its files can be open. So the end is waited for here, on the process itself.
+        if cfg!(windows) {
+            return process_probe::stop_verified_pid(
+                i32::try_from(pid).map_err(|_| format!("{pid} is no process ID"))?,
+                &expected.exe_path,
+                expected.start_time_ms,
+                WINDOWS_END_WAIT,
+            );
+        }
         process_probe::signal_verified_pid(
             pid,
             &expected.exe_path,
