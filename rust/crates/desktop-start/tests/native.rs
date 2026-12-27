@@ -12,7 +12,7 @@ use cashpilot_desktop_native::firewall::{
     EXIT_CANCELLED, ElevatedError, FirewallHost, FirewallState, HostFirewall, NativeFirewall,
     NoWindowsFirewall,
 };
-use cashpilot_desktop_native::native::{Downloader, go_os_arch};
+use cashpilot_desktop_native::native::{Downloader, Gate, go_os_arch};
 use cashpilot_desktop_runtime::handover::native_node::may_start;
 use cashpilot_desktop_runtime::service_lock::ServiceLocks;
 use cashpilot_desktop_runtime::takeover::{FENCED_FROM_FILE, TAKEOVER_RUN_DIR, TakeoverState};
@@ -107,6 +107,7 @@ struct Home {
     measures: bool,
     /// The server that this computer reports to.
     server: Arc<FakeUpstreamTransport>,
+    gate: Gate,
 }
 
 impl Home {
@@ -120,6 +121,7 @@ impl Home {
             each_round: |_, _| {},
             measures: false,
             server: Arc::default(),
+            gate: Gate::Without,
         }
     }
 
@@ -147,7 +149,7 @@ impl Home {
             firewall,
             downloader: Arc::clone(&self.source) as _,
             // `native_gate.rs` tests with it: `main` has to know its flag.
-            gate: None,
+            gate: self.gate.clone(),
         };
         if self.measures {
             parts.usage_every = Duration::from_millis(50);
@@ -716,6 +718,20 @@ async fn a_change_that_waits_says_so() {
     drop(held);
     stop.await.unwrap().unwrap();
     assert_eq!(home.status(), "stopped");
+    app.close().await;
+}
+
+/// The list must have a program before it runs, and only this app can do that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_app_without_its_own_program_starts_none() {
+    let mut home = Home::new();
+    home.gate = Gate::Missing("it is gone".to_owned());
+    home.docker.set_down(true);
+    let app = home.open();
+    let why = app.deploy(Choice::default()).await.unwrap_err();
+    assert!(why.contains("it is gone"), "{why}");
+    assert_eq!(home.row(), None);
+    assert!(app.desktop.native.names().unwrap().is_empty(), "it ran");
     app.close().await;
 }
 

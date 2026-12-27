@@ -22,8 +22,8 @@ use cashpilot_desktop_native::firewall::{
     AdminStep, HostFirewall, NativeFirewall, name_admin_approval,
 };
 use cashpilot_desktop_native::native::{
-    Downloader, NATIVE_RUNTIME_KIND, NativeDeploySpec, NativeError, NativeInfo, NativeProvider,
-    NativeService, go_os_arch, stop_timeout_seconds,
+    Downloader, Gate, NATIVE_RUNTIME_KIND, NativeDeploySpec, NativeError, NativeInfo,
+    NativeProvider, NativeService, go_os_arch, stop_timeout_seconds,
 };
 use cashpilot_desktop_runtime::crypto::load_native_registry;
 use cashpilot_desktop_runtime::handover::native_node::may_start;
@@ -35,7 +35,7 @@ use cashpilot_desktop_services::lifecycle::{
 };
 use cashpilot_desktop_services::{DesktopCatalogProvider, ServiceRecord};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -59,7 +59,7 @@ pub struct NativeParts {
     pub downloader: Arc<dyn Downloader>,
     /// The program that starts the others: this one, by a flag that `main` handles first. So the
     /// list has a program before it runs.
-    pub gate: Option<PathBuf>,
+    pub gate: Gate,
 }
 
 impl NativeParts {
@@ -69,7 +69,7 @@ impl NativeParts {
             platform: (os.to_owned(), arch.to_owned()),
             firewall: Arc::new(HostFirewall(ThisFirewall)),
             downloader: Arc::new(Download::product()),
-            gate: std::env::current_exe().ok(),
+            gate: Gate::of_this_app(),
         }
     }
 }
@@ -89,7 +89,7 @@ pub struct Native {
     platform: (String, String),
     firewall: Arc<dyn NativeFirewall>,
     downloader: Arc<dyn Downloader>,
-    gate: Option<PathBuf>,
+    gate: Gate,
     provider: OnceLock<Arc<NativeProvider>>,
     /// Whether Docker had something at its last answer.
     docker_had_some: AtomicBool,
@@ -131,9 +131,7 @@ impl Native {
                 Arc::clone(&self.downloader),
             );
             provider.set_platform(&self.platform.0, &self.platform.1);
-            if let Some(gate) = &self.gate {
-                provider.set_gate_exe(gate.clone());
-            }
+            provider.set_gate(self.gate.clone());
             let dir = app_dir.to_owned();
             // An earlier version can come back, so the answer is never kept. It knows nothing of
             // the turn of this process, and can work beside it.
