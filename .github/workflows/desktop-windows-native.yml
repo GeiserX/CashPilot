@@ -1,0 +1,353 @@
+# Trial branch only, removed with it. What #1570 cannot show on Windows, because its test run stops at
+# the first red crate: the tests behind it, Clippy, the portable program, the setup, and the real
+# Mysterium program without a network. Every job goes on after a red. It publishes nothing and has no
+# credentials. As in rust.yml and rust-desktop.yml, a step without a shell runs in PowerShell.
+name: Desktop native services on Windows
+
+on:
+  push:
+    branches: ["rust/ci-desktop-windows-native*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-windows-native-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: rust
+
+env:
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  runtime:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust -> target
+          shared-key: check-windows-latest
+          # Read only: this branch leaves no cache behind.
+          save-if: false
+      - name: Test desktop-runtime
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          cargo test --locked --no-fail-fast --all-targets -p cashpilot-desktop-runtime 2>&1 | ForEach-Object { "$_" } | Tee-Object "$env:RUNNER_TEMP/runtime.log"
+          exit $LASTEXITCODE
+      - name: Count the tests of runtime
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: bash ../.github/windows-native/count.sh runtime cashpilot-desktop-runtime
+
+  runtime-fault-injection:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test desktop-runtime with its faults
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          cargo test --locked --no-fail-fast --all-targets -p cashpilot-desktop-runtime --features fault-injection 2>&1 | ForEach-Object { "$_" } | Tee-Object "$env:RUNNER_TEMP/faults.log"
+          exit $LASTEXITCODE
+      - name: Count the tests of faults
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: bash ../.github/windows-native/count.sh faults cashpilot-desktop-runtime
+
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust -> target
+          shared-key: check-windows-latest
+          # Read only: this branch leaves no cache behind.
+          save-if: false
+      - name: Test the five desktop crates behind it
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          cargo test --locked --no-fail-fast --all-targets -p cashpilot-desktop-services -p cashpilot-desktop-shell -p cashpilot-desktop-start -p cashpilot-desktop-usage -p cashpilot-desktop-winsetup 2>&1 | ForEach-Object { "$_" } | Tee-Object "$env:RUNNER_TEMP/desktop.log"
+          exit $LASTEXITCODE
+      - name: Count the tests of desktop
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: bash ../.github/windows-native/count.sh desktop cashpilot-desktop-services cashpilot-desktop-shell cashpilot-desktop-start cashpilot-desktop-usage cashpilot-desktop-winsetup
+
+  rest:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust -> target
+          shared-key: check-windows-latest
+          # Read only: this branch leaves no cache behind.
+          save-if: false
+      # Cargo goes through the crates by name, so these come after the red one too.
+      - name: Test the other crates behind it
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $first = 'cashpilot-desktop-runtime'
+          $other = 'cashpilot-desktop-services', 'cashpilot-desktop-shell', 'cashpilot-desktop-start', 'cashpilot-desktop-usage', 'cashpilot-desktop-winsetup'
+          $crates = (cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).packages.name |
+              Where-Object { [string]::CompareOrdinal($_, $first) -gt 0 -and $_ -notin $other } | Sort-Object
+          "$($crates.Count) crates: $crates"
+          if ($crates.Count -lt 40) { throw 'the list of the crates is too short' }
+          $named = $crates | ForEach-Object { '-p'; $_ }
+          cargo test --locked --no-fail-fast --all-targets @named 2>&1 | ForEach-Object { "$_" } | Tee-Object "$env:RUNNER_TEMP/rest.log"
+          exit $LASTEXITCODE
+      - name: Count the tests of rest
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: bash ../.github/windows-native/count.sh rest
+      - name: Check the Desktop foreground helper without a window (1)
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked -p cashpilot-desktop --features headless --all-targets -- -D warnings
+      - name: Check the Desktop foreground helper without a window (2)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          cargo test --locked --no-fail-fast -p cashpilot-desktop --features headless 2>&1 | ForEach-Object { "$_" } | Tee-Object "$env:RUNNER_TEMP/headless.log"
+          exit $LASTEXITCODE
+      - name: Count the tests of headless
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: bash ../.github/windows-native/count.sh headless cashpilot-desktop
+      - name: Run documentation tests
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          cargo test --locked --no-fail-fast --workspace --doc 2>&1 | ForEach-Object { "$_" } | Tee-Object "$env:RUNNER_TEMP/doc.log"
+          exit $LASTEXITCODE
+      - name: Count the tests of doc
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: bash ../.github/windows-native/count.sh doc
+      - name: Check the localized dashboard adapter against the shared UI (1)
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked -p cashpilot-dashboard --features view,cashpilot-ui/ssr --all-targets -- -D warnings
+      - name: Check the localized dashboard adapter against the shared UI (2)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          cargo test --locked --no-fail-fast -p cashpilot-dashboard --features view,cashpilot-ui/ssr 2>&1 | ForEach-Object { "$_" } | Tee-Object "$env:RUNNER_TEMP/dashboard.log"
+          exit $LASTEXITCODE
+      - name: Count the tests of dashboard
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: bash ../.github/windows-native/count.sh dashboard cashpilot-dashboard
+      - name: Check all fixture groups on one application
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          cargo test --locked --no-fail-fast -p cashpilot-server-application --all-features 2>&1 | ForEach-Object { "$_" } | Tee-Object "$env:RUNNER_TEMP/application.log"
+          exit $LASTEXITCODE
+      - name: Count the tests of application
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: bash ../.github/windows-native/count.sh application cashpilot-server-application
+
+  clippy:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust -> target
+          shared-key: check-windows-latest
+          # Read only: this branch leaves no cache behind.
+          save-if: false
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      # No package needs its install script here, so none runs.
+      - name: Build the screens once for every native build
+        working-directory: rust/apps/desktop/frontend
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-frontend
+          path: rust/apps/desktop/frontend/dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  native:
+    needs: frontend
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-frontend
+          path: rust/apps/desktop/frontend/dist
+      # The steps of the job "native" in rust-desktop.yml. Its last command here, the tests of
+      # desktop-runtime, is the job runtime-fault-injection.
+      - name: Build the native application
+        id: build
+        shell: bash
+        run: |
+          cargo check --locked -p cashpilot-desktop --features gui,headless
+          cargo build --locked -p cashpilot-desktop --features gui
+      - name: Test the native application
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: |
+          cargo test --locked --no-fail-fast -p cashpilot-desktop --features gui 2>&1 | tee "$RUNNER_TEMP/gui.log"
+          grep -q 'a_copied_key_is_marked_and_removed_only_while_it_is_ours \.\.\. ok' "$RUNNER_TEMP/gui.log"
+      - name: Count the tests of gui
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: bash ../.github/windows-native/count.sh gui cashpilot-desktop
+      - name: Verify the portable Windows executable without installing it
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        env:
+          DESKTOP_RUNNER: ${{ runner.environment }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $arch = @{ X64 = 'amd64'; ARM64 = 'arm64' }[$env:RUNNER_ARCH]
+          $exe = Join-Path $env:RUNNER_TEMP "CashPilot-Desktop-windows-$arch.exe"
+          $version = (cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).packages |
+              Where-Object { $_.name -eq 'cashpilot-desktop' } | Select-Object -ExpandProperty version
+          Copy-Item -LiteralPath target/debug/cashpilot-desktop.exe -Destination $exe
+          try {
+              ./packaging/desktop/windows/check.ps1 -Candidate $exe -ExpectedVersion $version -Arch $arch
+              ./packaging/desktop/windows/open.ps1 -Application $exe
+          } finally {
+              Remove-Item -LiteralPath $exe
+          }
+      - name: Build the Windows setup and check install, uninstall and cleanup
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $makensis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          if (-not (Test-Path $makensis)) {
+              choco install nsis --no-progress -y
+              if ($LASTEXITCODE -ne 0) { throw "choco install nsis exited $LASTEXITCODE" }
+          }
+          cargo run --locked -q -p cashpilot-desktop-shell --bin desktop-nsis-i18n -- --check
+          if ($LASTEXITCODE -ne 0) { throw 'packaging/desktop/windows/installer/i18n.nsh is stale' }
+          $version = (cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).packages |
+              Where-Object { $_.name -eq 'cashpilot-desktop' } | Select-Object -ExpandProperty version
+          $binary = (Resolve-Path target/debug/cashpilot-desktop.exe).Path
+          $arch = @{ X64 = 'amd64'; ARM64 = 'arm64' }[$env:RUNNER_ARCH]
+          $other = @{ amd64 = 'arm64'; arm64 = 'amd64' }[$arch]
+          $setup = Join-Path $env:RUNNER_TEMP "CashPilot-Desktop-windows-$arch-setup.exe"
+          $wrong = Join-Path $env:RUNNER_TEMP 'other-processor-setup.exe'
+          # makensis moves into the script's folder, so ${__FILEDIR__} needs an absolute path.
+          $script = (Resolve-Path packaging/desktop/windows/installer/project.nsi).Path
+          foreach ($target in @(@($arch, $setup), @($other, $wrong))) {
+              & $makensis -V2 "-DARG_ARCH=$($target[0])" "-DARG_BINARY=$binary" "-DINFO_PRODUCTVERSION=$version" "-DOUTFILE=$($target[1])" $script
+              if ($LASTEXITCODE -ne 0) { throw "makensis exited $LASTEXITCODE" }
+          }
+          ./packaging/desktop/windows/installer_check.ps1 -Installer $setup -Arch $arch -WrongInstaller $wrong
+
+  real-node:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the test of the real node
+        id: build
+        timeout-minutes: 30
+        run: |
+          cp ../.github/windows-native/real_node.rs crates/desktop-start/tests/native_gate.rs
+          cargo test --locked -p cashpilot-desktop-start --test native_gate --no-run
+      - name: Block the network of the node, and prove it
+        id: block
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: pwsh
+        run: ../.github/windows-native/block.ps1
+      - name: Start, stop, kill and start the real node
+        if: ${{ !cancelled() && steps.block.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          cargo test --locked -p cashpilot-desktop-start --test native_gate 2>&1 | tee "$RUNNER_TEMP/real.log"
+          grep -qF 'real_node: 1 passed; 0 failed' "$RUNNER_TEMP/real.log"
+          echo "The real node: started, stopped, killed and started again. One identity." >> "$GITHUB_STEP_SUMMARY"
+      - name: Check that the node reached nobody
+        if: ${{ !cancelled() && steps.block.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: pwsh
+        run: ../.github/windows-native/reached.ps1
