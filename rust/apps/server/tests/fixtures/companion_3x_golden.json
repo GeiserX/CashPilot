@@ -1599,7 +1599,7 @@
           "status": "active",
           "priority": 11,
           "website": "https://mystnodes.com",
-          "description": "MystNodes (Mysterium Network) is a decentralized VPN and proxy network built on blockchain technology. You earn MYST tokens by running a node that provides VPN, proxy, and data scraping services to users. Requires NET_ADMIN, SETUID and SETGID capabilities and a TUN device, which it uses inside its own network namespace on the fenced earner bridge. Includes a built-in web UI for node management. Works on both residential and VPS connections, but the referral bonus is paid only for nodes on a residential IP.\n",
+          "description": "MystNodes (Mysterium Network) is a decentralized VPN and proxy network built on blockchain technology. You earn MYST tokens by running a node that provides VPN and proxy services to users. Requires NET_ADMIN, SETUID and SETGID capabilities and a TUN device, which it uses inside its own network namespace on the fenced earner bridge. Includes a built-in web UI for node management. Works on both residential and VPS connections, but the referral bonus is paid only for nodes on a residential IP.\n",
           "short_description": "Decentralized VPN node - blockchain-based, works on VPS",
           "referral": {
             "signup_url": "https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE",
@@ -1665,7 +1665,7 @@
                 "holds": "Node identity keystore. Destroying it creates a brand-new identity: the node loses its reputation and any earnings still held against the old one."
               }
             ],
-            "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=${UDP_PORTS} service --agreed-terms-and-conditions",
+            "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=${UDP_PORTS} service --active-services=data_transfer,dvpn,monitoring --agreed-terms-and-conditions",
             "node_firewall": {
               "flag": "--firewall.protected.networks=",
               "chain": "MYST",
@@ -1774,7 +1774,7 @@
             "credential_hint": "Use your MystNodes account email and password."
           },
           "disclosure": {
-            "sells": "Bandwidth. Your connection is used as an exit node for the Mysterium network, which sells VPN, proxy AND data-scraping services. Scraping traffic leaving a residential IP is the use most likely to draw complaints, and you cannot choose which of the three your node carries.",
+            "sells": "Bandwidth. Your connection is used as an exit node for the Mysterium network, which sells VPN, proxy AND data-scraping services. With the default start command, your node offers VPN, data transfer and monitoring, but not data scraping.",
             "third_party_traffic": "Yes. Strangers route their traffic through your IP address \u2014 that is the product.",
             "data_collected": "Node identity (a blockchain address), your IP, and coarse location (country/city/ISP), which the node publishes to the network so buyers can select it.",
             "isp_risk": "Real and worth understanding. Traffic from other people leaves your connection attributed to you, so anything they do appears to originate from your line. Many consumer ISP contracts prohibit this. Check yours before running it.",
@@ -15040,7 +15040,7 @@
           "status": "active",
           "priority": 11,
           "website": "https://mystnodes.com",
-          "description": "MystNodes (Mysterium Network) es una red descentralizada de VPN y proxy basada en tecnolog\u00eda blockchain. Ganas tokens MYST ejecutando un nodo que ofrece servicios de VPN, proxy y extracci\u00f3n de datos a los usuarios. Requiere las capacidades NET_ADMIN, SETUID y SETGID y un dispositivo TUN, que usa dentro de su propio espacio de nombres de red en el puente de apps de ingresos protegido por la barrera. Incluye una interfaz web integrada para gestionar el nodo. Funciona tanto con conexiones residenciales como de VPS, pero el bono de referido solo se paga por nodos con una IP residencial.\n",
+          "description": "MystNodes (Mysterium Network) es una red descentralizada de VPN y proxy basada en tecnolog\u00eda blockchain. Ganas tokens MYST ejecutando un nodo que ofrece servicios de VPN y proxy a los usuarios. Requiere las capacidades NET_ADMIN, SETUID y SETGID y un dispositivo TUN, que usa dentro de su propio espacio de nombres de red en el puente de apps de ingresos protegido por la barrera. Incluye una interfaz web integrada para gestionar el nodo. Funciona tanto con conexiones residenciales como de VPS, pero el bono de referido solo se paga por nodos con una IP residencial.\n",
           "short_description": "Nodo de VPN descentralizada: basado en blockchain, funciona en VPS",
           "referral": {
             "signup_url": "https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE",
@@ -15106,7 +15106,7 @@
                 "holds": "Almac\u00e9n de claves de la identidad del nodo. Si lo destruyes, se crea una identidad totalmente nueva: el nodo pierde su reputaci\u00f3n y las ganancias que a\u00fan est\u00e9n retenidas en la identidad antigua."
               }
             ],
-            "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=${UDP_PORTS} service --agreed-terms-and-conditions",
+            "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=${UDP_PORTS} service --active-services=data_transfer,dvpn,monitoring --agreed-terms-and-conditions",
             "node_firewall": {
               "flag": "--firewall.protected.networks=",
               "chain": "MYST",
@@ -15215,7 +15215,7 @@
             "credential_hint": "Usa el correo y la contrase\u00f1a de tu cuenta de MystNodes."
           },
           "disclosure": {
-            "sells": "Ancho de banda. Tu conexi\u00f3n se usa como nodo de salida de la red Mysterium, que vende servicios de VPN, de proxy Y de extracci\u00f3n de datos (scraping). El tr\u00e1fico de scraping que sale de una IP residencial es el uso con m\u00e1s probabilidades de provocar denuncias, y no puedes elegir cu\u00e1l de los tres transporta tu nodo.",
+            "sells": "Ancho de banda. Tu conexi\u00f3n se usa como nodo de salida de la red Mysterium, que vende servicios de VPN, de proxy Y de extracci\u00f3n de datos (scraping). Con el comando de inicio predeterminado, tu nodo ofrece VPN, transferencia de datos y monitorizaci\u00f3n, pero no extracci\u00f3n de datos.",
             "third_party_traffic": "S\u00ed. Desconocidos env\u00edan su tr\u00e1fico a trav\u00e9s de tu direcci\u00f3n IP: ese es el producto.",
             "data_collected": "La identidad del nodo (una direcci\u00f3n de blockchain), tu IP y tu ubicaci\u00f3n aproximada (pa\u00eds/ciudad/ISP), que el nodo publica en la red para que los compradores puedan elegirlo.",
             "isp_risk": "Real, y conviene entenderlo. El tr\u00e1fico de otras personas sale por tu conexi\u00f3n atribuido a ti, as\u00ed que todo lo que hagan parece salir de tu l\u00ednea. Muchos contratos de ISP dom\u00e9sticos lo proh\u00edben. Revisa el tuyo antes de ejecutarlo.",
@@ -29788,7 +29788,7 @@
           "status": "active",
           "priority": 11,
           "website": "https://mystnodes.com",
-          "description": "MystNodes (Mysterium Network) is a decentralized VPN and proxy network built on blockchain technology. You earn MYST tokens by running a node that provides VPN, proxy, and data scraping services to users. Requires NET_ADMIN, SETUID and SETGID capabilities and a TUN device, which it uses inside its own network namespace on the fenced earner bridge. Includes a built-in web UI for node management. Works on both residential and VPS connections, but the referral bonus is paid only for nodes on a residential IP.\n",
+          "description": "MystNodes (Mysterium Network) is a decentralized VPN and proxy network built on blockchain technology. You earn MYST tokens by running a node that provides VPN and proxy services to users. Requires NET_ADMIN, SETUID and SETGID capabilities and a TUN device, which it uses inside its own network namespace on the fenced earner bridge. Includes a built-in web UI for node management. Works on both residential and VPS connections, but the referral bonus is paid only for nodes on a residential IP.\n",
           "short_description": "Decentralized VPN node - blockchain-based, works on VPS",
           "referral": {
             "signup_url": "https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE",
@@ -29854,7 +29854,7 @@
                 "holds": "Node identity keystore. Destroying it creates a brand-new identity: the node loses its reputation and any earnings still held against the old one."
               }
             ],
-            "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=${UDP_PORTS} service --agreed-terms-and-conditions",
+            "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=${UDP_PORTS} service --active-services=data_transfer,dvpn,monitoring --agreed-terms-and-conditions",
             "node_firewall": {
               "flag": "--firewall.protected.networks=",
               "chain": "MYST",
@@ -29963,7 +29963,7 @@
             "credential_hint": "Use your MystNodes account email and password."
           },
           "disclosure": {
-            "sells": "Bandwidth. Your connection is used as an exit node for the Mysterium network, which sells VPN, proxy AND data-scraping services. Scraping traffic leaving a residential IP is the use most likely to draw complaints, and you cannot choose which of the three your node carries.",
+            "sells": "Bandwidth. Your connection is used as an exit node for the Mysterium network, which sells VPN, proxy AND data-scraping services. With the default start command, your node offers VPN, data transfer and monitoring, but not data scraping.",
             "third_party_traffic": "Yes. Strangers route their traffic through your IP address \u2014 that is the product.",
             "data_collected": "Node identity (a blockchain address), your IP, and coarse location (country/city/ISP), which the node publishes to the network so buyers can select it.",
             "isp_risk": "Real and worth understanding. Traffic from other people leaves your connection attributed to you, so anything they do appears to originate from your line. Many consumer ISP contracts prohibit this. Check yours before running it.",

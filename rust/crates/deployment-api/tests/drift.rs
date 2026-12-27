@@ -31,7 +31,7 @@ fn catalog_fingerprints_match_3x_oracle() {
     );
     assert_eq!(
         catalog_fingerprint(cat.get("mysterium").unwrap().data()),
-        "36845813b980e11f"
+        "935c2de663905a6b"
     );
     assert_eq!(
         catalog_fingerprint(cat.get("honeygain").unwrap().data()),
