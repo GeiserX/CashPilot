@@ -349,7 +349,7 @@ def test_giving_up_says_why_and_ends_with_a_code():
 
 def test_windows_runs_the_setup_against_a_copy_that_cannot_be_replaced():
     check = (WINDOWS / "installer_check.ps1").read_text(encoding="utf-8")
-    assert re.search(r"(?m)^    Check-CannotReplace\n    Install-App\n    Check-Installed\n    Check-NewFiles$", check)
+    assert re.search(r"(?m)^ +Check-CannotReplace\n +Install-App\n +Check-Installed\n +Check-NewFiles$", check)
     for part in (
         "Check-Blocked 67 'a copy cannot be ended'",
         "Check-Blocked 68 'another program holds the file'",
@@ -358,8 +358,11 @@ def test_windows_runs_the_setup_against_a_copy_that_cannot_be_replaced():
         "Check-Blocked 67 'another setup works'",
         "        Check-EntryBlocked\n",
         "        Check-SecondFileBlocked\n",
-        "    Check-Interrupted\n    Check-TwoSetups\n    Check-HelperTask\n",
-        "    Install-App\n    Check-OtherHelperStays\n",
+        "        Check-NewFiles\n        Check-TwoSetups\n",
+        " {\n        Check-Interrupted\n",
+        " {\n        Check-HelperTask\n",
+        "        Install-App\n        Check-OtherHelperStays\n",
+        "        Reset-Machine\n        & $body\n",
         "QuietUninstallString) + $flags",
     ):
         assert part in check, f"installer_check.ps1 lost {part}"
