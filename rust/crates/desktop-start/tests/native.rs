@@ -1562,6 +1562,56 @@ async fn other_service_types_need_the_rule_of_the_firewall() {
     app.close().await;
 }
 
+/// Somebody deletes the rule of the firewall, and then the program ends. The app does not start it
+/// without the rule, says so once, and starts it when the rule is back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_program_whose_rule_was_deleted_waits_for_it() {
+    let mut home = Home::new();
+    let windows = Arc::new(FakeFirewallHost::default());
+    home.windows = Some(Arc::clone(&windows));
+    home.docker.set_down(true);
+    let app = home.open();
+    let step = app.desktop.deploys.admin_step(SLUG).await.unwrap();
+    let agreed = Choice {
+        approval: Some(step),
+        ..Choice::default()
+    };
+    app.deploy(agreed).await.unwrap();
+    let noted = || recorded(home.path(), SLUG, "start_error").len();
+    let look_until = async |what: &str, is: &dyn Fn() -> bool| {
+        let late = Instant::now() + LONG;
+        while !is() {
+            assert!(Instant::now() < late, "no {what}");
+            app.desktop.native.look_after().await;
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    // The second time is a new failure, although its reason is the same.
+    for times in 1..=2 {
+        let before = home.pid();
+        let rule = std::mem::take(&mut *windows.rules.lock().unwrap());
+        assert_eq!(rule.len(), 1);
+        kill(&before);
+        look_until("word of the rule", &|| noted() >= times).await;
+        let reads = || windows.reads.lock().unwrap().len();
+        let enough = reads() + 3;
+        look_until("further try", &|| reads() >= enough).await;
+        assert_eq!(noted(), times, "each round notes it again");
+        assert!(!alive(&home.pid()), "it runs without the rule");
+        *windows.rules.lock().unwrap() = rule;
+        look_until("new process", &|| {
+            home.pid() != before && home.status() == "running"
+        })
+        .await;
+        look_until("supervisor", &|| alive(&home.pid())).await;
+        app.desktop.native.look_after().await;
+    }
+    assert_eq!(windows.scripts.lock().unwrap().len(), 1, "it asked again");
+    let told = app.events.errors();
+    assert_eq!(told.len(), 1, "{told:?}");
+    app.close().await;
+}
+
 /// The firewall of Windows answers slowly, and the thread of the deploy waits for it. A stop by the
 /// user is in the list all the same before that.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -168,6 +168,8 @@ pub struct Native {
     asked: AllAsked,
     /// Whether Docker had something at its last answer.
     docker_had_some: AtomicBool,
+    /// Why the last round failed, by service and event: see [`Native::failed`].
+    noted: Mutex<BTreeMap<(String, &'static str), String>>,
 }
 
 /// The service is held, and a shutdown waits for the step.
@@ -194,6 +196,7 @@ impl Native {
             provider: OnceLock::new(),
             asked: Arc::default(),
             docker_had_some: AtomicBool::new(false),
+            noted: Mutex::default(),
         }
     }
 
@@ -901,6 +904,7 @@ impl Native {
             };
             match provider.stop(&held, slug, self.stop_secs(slug)).await {
                 Ok(()) => {
+                    self.is_fine(slug, "stop_error");
                     let _ = update_deployment_status(&self.app, slug, STOPPED);
                     let why = self.docker.direct_start_allowed(slug, None).err();
                     let why = why.map(|e| e.to_string()).unwrap_or_default();
@@ -965,6 +969,10 @@ impl Native {
         if !matches!(self.runs_here(slug), Ok(true)) {
             return false;
         }
+        if provider.is_supervised(slug) {
+            self.is_fine(slug, "start_error");
+            self.is_fine(slug, "takeover_error");
+        }
         // What cannot be settled now is looked at again in the next round.
         let _ = provider.settle_start(&held, slug).await;
         // While it may not start, its entry stays as it is, and what runs is looked after.
@@ -1009,11 +1017,24 @@ impl Native {
         }
     }
 
-    /// Each round fails for the same reason, so it is noted once.
-    fn failed(&self, slug: &str, event: &str, why: &str) {
-        if self.app.tell(why) {
+    /// Each round fails for the same reason, so it is noted once. Another reason is noted too, and so
+    /// is the same one after the service was fine in between: see [`Self::is_fine`].
+    fn failed(&self, slug: &str, event: &'static str, why: &str) {
+        if !self.app.tell(why) {
+            return;
+        }
+        let mut noted = self.noted.lock().unwrap_or_else(PoisonError::into_inner);
+        let before = noted.insert((slug.to_owned(), event), why.to_owned());
+        drop(noted);
+        if before.as_deref() != Some(why) {
             record_runtime_event(&self.app, slug, event, why);
         }
+    }
+
+    /// The step behind `event` is done for `slug`, so its next failure is a new one.
+    fn is_fine(&self, slug: &str, event: &'static str) {
+        let mut noted = self.noted.lock().unwrap_or_else(PoisonError::into_inner);
+        noted.remove(&(slug.to_owned(), event));
     }
 }
 
