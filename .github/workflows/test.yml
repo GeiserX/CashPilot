@@ -10,6 +10,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces its older run. Every other run has its own group.
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 # Three jobs. `checks` runs the browser-free harnesses and the real-browser
 # checks. `pytest` runs the whole suite, split into shards that run at once:
 # in one job it took about 17 minutes under coverage, and a PR waited about

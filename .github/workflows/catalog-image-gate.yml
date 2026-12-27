@@ -27,6 +27,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces its older run. Every other run has its own group.
+concurrency:
+  group: catalog-image-gate-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   image-gate:
     # Public repo: GitHub-hosted runners are free, unlimited and ephemeral, and

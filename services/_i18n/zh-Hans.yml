@@ -2195,8 +2195,8 @@ kryptex-xmr.rating.pros.7.text:
   text: "Kryptex 于 2022 年 8 月开放其矿池供直接接入。"
   source: "3c8d6d513ec6"
 mysterium.description:
-  text: "MystNodes（Mysterium Network）是一个基于区块链技术的去中心化 VPN 和代理网络。你运行一个为用户提供 VPN、代理和数据抓取服务的节点，从而赚取 MYST 代币。需要 NET_ADMIN、SETUID 和 SETGID 能力（capabilities）以及一个 TUN 设备，它在隔离墙内的收益应用网桥上，于自己的网络命名空间中使用这些。内置用于管理节点的网页界面。住宅网络和 VPS 均可使用，但推荐奖励只发放给使用住宅 IP 的节点。\n"
-  source: "7d3687f6edbd"
+  text: "MystNodes（Mysterium Network）是一个基于区块链技术的去中心化 VPN 和代理网络。你运行一个为用户提供 VPN 和代理服务的节点，从而赚取 MYST 代币。需要 NET_ADMIN、SETUID 和 SETGID 能力（capabilities）以及一个 TUN 设备，它在隔离墙内的收益应用网桥上，于自己的网络命名空间中使用这些。内置用于管理节点的网页界面。住宅网络和 VPS 均可使用，但推荐奖励只发放给使用住宅 IP 的节点。\n"
+  source: "c2556b63471f"
 mysterium.short_description:
   text: "去中心化 VPN 节点 - 基于区块链，可在 VPS 上运行"
   source: "ad1413ac81fa"
@@ -2270,8 +2270,8 @@ mysterium.daily_reward.how:
   text: "打开 Rewards 页面，在每月分配后的 30 天内点击 Claim Rewards。"
   source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
-  text: "带宽。你的网络连接被用作 Mysterium 网络的出口节点，该网络出售 VPN、代理以及数据抓取服务。从住宅 IP 发出的抓取流量最容易招来投诉，而你无法选择节点承载这三者中的哪一种。"
-  source: "004fea96f9af"
+  text: "带宽。你的网络连接被用作 Mysterium 网络的出口节点，该网络出售 VPN、代理以及数据抓取服务。使用默认启动命令时，你的节点提供 VPN、数据传输和监控，不提供数据抓取。"
+  source: "4d9cde02e3f6"
 mysterium.disclosure.third_party_traffic:
   text: "是。陌生人通过你的 IP 地址转发他们的流量 — 这正是它的产品。"
   source: "7ba94dcdb6fd"

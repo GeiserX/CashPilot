@@ -2195,8 +2195,8 @@ kryptex-xmr.rating.pros.7.text:
   text: "Kryptex membuka pool penambangannya untuk akses langsung pada Agustus 2022."
   source: "3c8d6d513ec6"
 mysterium.description:
-  text: "MystNodes (Mysterium Network) adalah jaringan VPN dan proxy terdesentralisasi yang dibangun dengan teknologi blockchain. Anda mendapatkan token MYST dengan menjalankan node yang menyediakan layanan VPN, proxy, dan pengambilan data (scraping) kepada pengguna. Memerlukan capability NET_ADMIN, SETUID, dan SETGID serta perangkat TUN, yang digunakannya di dalam namespace jaringannya sendiri di bridge aplikasi penghasil yang dipagari. Dilengkapi UI web bawaan untuk mengelola node. Berfungsi di koneksi residensial maupun VPS, tetapi bonus referal hanya dibayar untuk node di IP residensial.\n"
-  source: "7d3687f6edbd"
+  text: "MystNodes (Mysterium Network) adalah jaringan VPN dan proxy terdesentralisasi yang dibangun dengan teknologi blockchain. Anda mendapatkan token MYST dengan menjalankan node yang menyediakan layanan VPN dan proxy kepada pengguna. Memerlukan capability NET_ADMIN, SETUID, dan SETGID serta perangkat TUN, yang digunakannya di dalam namespace jaringannya sendiri di bridge aplikasi penghasil yang dipagari. Dilengkapi UI web bawaan untuk mengelola node. Berfungsi di koneksi residensial maupun VPS, tetapi bonus referal hanya dibayar untuk node di IP residensial.\n"
+  source: "c2556b63471f"
 mysterium.short_description:
   text: "Node VPN terdesentralisasi - berbasis blockchain, berfungsi di VPS"
   source: "ad1413ac81fa"
@@ -2270,8 +2270,8 @@ mysterium.daily_reward.how:
   text: "Buka halaman Rewards dan tekan Claim Rewards dalam 30 hari setelah pembagian bulanan."
   source: "a6f6e5aca1cc"
 mysterium.disclosure.sells:
-  text: "Bandwidth. Koneksi Anda digunakan sebagai exit node untuk jaringan Mysterium, yang menjual layanan VPN, proxy, DAN pengambilan data (scraping). Lalu lintas scraping yang keluar dari IP residensial adalah penggunaan yang paling mungkin mengundang keluhan, dan Anda tidak dapat memilih mana dari ketiganya yang dibawa node Anda."
-  source: "004fea96f9af"
+  text: "Bandwidth. Koneksi Anda digunakan sebagai exit node untuk jaringan Mysterium, yang menjual layanan VPN, proxy, DAN pengambilan data (scraping). Dengan perintah mulai bawaan, node Anda menyediakan VPN, transfer data, dan pemantauan, tetapi tidak menyediakan pengambilan data."
+  source: "4d9cde02e3f6"
 mysterium.disclosure.third_party_traffic:
   text: "Ya. Orang asing meneruskan lalu lintas mereka melalui alamat IP Anda — itulah produknya."
   source: "7ba94dcdb6fd"
