@@ -629,7 +629,17 @@ impl Native {
         record_runtime_event(&self.app, slug, "pull_start", &source);
         let app = Arc::clone(&self.app);
         let progress = |text: String| record_runtime_event(&app, slug, "runtime_progress", &text);
-        let info = match provider.deploy(&alone.lock, &spec, Some(&progress)).await {
+        let done = provider.deploy(&alone.lock, &spec, Some(&progress)).await;
+        // The stop or the removal that ended it waits for the lock, and a round of `look_after` can
+        // get that first. It would start the program from before again.
+        if done.is_err()
+            && spec.cancel.is_cancelled()
+            && !self.app.cancellation_token().is_cancelled()
+            && self.runs_here(slug)?
+        {
+            let _ = provider.stop(&alone.lock, slug, self.stop_secs(slug)).await;
+        }
+        let info = match done {
             Ok(info) => info,
             Err(NativeError::StopRequested) if let Some(why) = wanted.asked.ended() => {
                 return Err(why);

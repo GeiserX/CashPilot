@@ -12,6 +12,7 @@ mod tests {
     use crate::support::first_start::Computer;
     use crate::support::*;
     use cashpilot_desktop_app::BoxFuture;
+    use cashpilot_desktop_app::i18n::say;
     use cashpilot_desktop_native::firewall::{HostFirewall, NoWindowsFirewall};
     use cashpilot_desktop_native::native::{Downloader, go_os_arch};
     use cashpilot_desktop_runtime::fault::set_hook;
@@ -32,7 +33,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::process::{Child, ChildStdin, Command, Stdio};
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::mpsc::Receiver;
     use std::time::{Duration, Instant};
 
@@ -734,6 +735,233 @@ docker:
         window.close().await;
     }
 
+    const OURS: &str = "program";
+    const OURS_YML: &str = r#"
+name: Program
+slug: program
+category: bandwidth
+status: active
+description: Shares bandwidth
+short_description: Shares bandwidth
+docker:
+  image: example/program:1
+"#;
+    static ROUNDS: AtomicUsize = AtomicUsize::new(0);
+
+    /// A program with two versions. Each start notes its version and its process.
+    struct TwoVersions {
+        dir: tempfile::TempDir,
+    }
+
+    impl Drop for TwoVersions {
+        fn drop(&mut self) {
+            for start in self.starts() {
+                signal(start.split_once(' ').unwrap().1.parse().unwrap(), "-KILL");
+            }
+        }
+    }
+
+    struct Bodies([Vec<u8>; 2]);
+
+    impl Downloader for Bodies {
+        fn get<'a>(
+            &'a self,
+            url: &'a str,
+            _: u64,
+        ) -> BoxFuture<'a, Result<(u16, Vec<u8>), String>> {
+            let body = self.0[usize::from(url.ends_with("/two"))].clone();
+            Box::pin(async move { Ok((200, body)) })
+        }
+    }
+
+    fn digest(data: &[u8]) -> String {
+        use sha2::Digest;
+        let digest = sha2::Sha256::digest(data);
+        digest.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    impl TwoVersions {
+        fn app(&self) -> PathBuf {
+            self.dir.path().join("app")
+        }
+
+        /// It stays, but never longer than two minutes. `/bin/sh` of macOS starts another shell.
+        fn body(&self, version: &str) -> Vec<u8> {
+            let shell = if cfg!(target_os = "macos") {
+                "bash"
+            } else {
+                "sh"
+            };
+            let starts = self.dir.path().join("starts");
+            let starts = starts.display();
+            format!(
+                "#!/bin/{shell}\necho \"{version} $$\" >>'{starts}'\ni=0\n\
+                 while [ $i -lt 1200 ]; do sleep 0.1; i=$((i+1)); done\n"
+            )
+            .into_bytes()
+        }
+
+        fn starts(&self) -> Vec<String> {
+            let all = fs::read_to_string(self.dir.path().join("starts")).unwrap_or_default();
+            all.lines().map(str::to_owned).collect()
+        }
+
+        /// Exactly the versions that started until now.
+        fn versions(&self) -> Vec<String> {
+            let all = self.starts().into_iter();
+            all.map(|s| s.split_once(' ').unwrap().0.to_owned())
+                .collect()
+        }
+
+        fn running(&self) -> usize {
+            let all = self.starts().into_iter();
+            all.filter(|s| signal(s.split_once(' ').unwrap().1.parse().unwrap(), "-0"))
+                .count()
+        }
+
+        fn entry(&self) -> Value {
+            let list = fs::read(self.app().join(STATE)).unwrap();
+            let mut list: Value = serde_json::from_slice(&list).unwrap();
+            list["entries"][OURS].take()
+        }
+
+        /// The app whose catalog has `version`.
+        fn open(&self, docker: &FakeDocker, version: &str) -> Started {
+            let first = Computer::default().first_start(&self.app());
+            assert_eq!(first.state, TakeoverState::Done, "{}", first.detail);
+            let mut parts = our_parts(docker);
+            let (os, arch) = go_os_arch();
+            let binary = json!({
+                "os": os, "arch": arch, "url": format!("https://example.com/{version}"),
+                "sha256": digest(&self.body(version)), "archive": "none", "bin": "program",
+            });
+            only_program(&mut parts, OURS, OURS_YML, binary, &json!([]));
+            parts.native.downloader = Arc::new(Bodies([self.body("one"), self.body("two")]));
+            parts.each_round = |_, name| {
+                if name == "programs" {
+                    ROUNDS.fetch_add(1, Ordering::SeqCst);
+                }
+            };
+            let app = with_parts(parts);
+            let on = tokio::runtime::Handle::current();
+            let opts = options(&self.app(), false);
+            app.desktop.start(opts, &on, &a_turn()).unwrap();
+            app
+        }
+    }
+
+    async fn rounds() {
+        let now = ROUNDS.load(Ordering::SeqCst);
+        // The third one begins after the second one is over.
+        let done = || ROUNDS.load(Ordering::SeqCst) >= now + 3;
+        until("three rounds", done).await;
+    }
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum End {
+        Stop,
+        Close,
+    }
+
+    /// The user stops the service or closes the app when an update has ended the old program and
+    /// the new one waits for its "go". Nothing starts any more, and the old version is there again
+    /// with its wish. After a stop no round starts it. After a close the next app does, if it `ran`.
+    async fn an_update_ends_after_the_old_program(how: End, ran: bool) {
+        let all = TwoVersions {
+            dir: tempfile::tempdir().unwrap(),
+        };
+        fs::create_dir(all.app()).unwrap();
+        let docker = no_docker();
+        let deploy = async |app: &Started| {
+            let deploys = &app.desktop.deploys;
+            let none = BTreeMap::new();
+            deploys.deploy(OURS, &none, Choice::default()).await
+        };
+        let app = all.open(&docker, "one");
+        deploy(&app).await.unwrap();
+        until("the first version", || all.starts().len() == 1).await;
+        if !ran {
+            app.desktop.stop_service(OURS).await.unwrap();
+        }
+        app.close().await;
+
+        let app = all.open(&docker, "two");
+        rounds().await;
+        let before = all.entry();
+        assert_eq!(before["desired"], if ran { "running" } else { "stopped" });
+        assert_eq!(all.running(), usize::from(ran));
+        let (tell, ending) = std::sync::mpsc::channel();
+        let (desktop, events) = (app.desktop.clone(), Arc::clone(&app.events));
+        let on = tokio::runtime::Handle::current();
+        set_hook(Some(Box::new(move |point| {
+            if point != "noted program" {
+                return Ok(());
+            }
+            let ends = desktop.clone();
+            let ended = match how {
+                End::Stop => on.spawn(async move { ends.stop_service(OURS).await }),
+                End::Close => on.spawn_blocking(move || ends.app.shutdown()),
+            };
+            tell.send(ended).unwrap();
+            // The stop has ended the deploy before it waits for it.
+            let waiting = say("go.runtime.lock.waiting", &[("name", "Program")]);
+            let late = Instant::now() + LONG;
+            while match how {
+                End::Stop => !events.said().contains(&waiting),
+                End::Close => !desktop.app.cancellation_token().is_cancelled(),
+            } {
+                assert!(Instant::now() < late, "nobody ends it");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Ok(())
+        })));
+        let done = deploy(&app).await;
+        set_hook(None);
+        if how == End::Stop {
+            // A round that gets the service before the stop does, which asks for it only now and then.
+            app.desktop.native.look_after().await;
+        }
+        let ended = ending.try_recv().expect("it never came to the go");
+        assert!(ending.try_recv().is_err(), "it tried a second start");
+        ended.await.unwrap().unwrap();
+        let why = match how {
+            End::Stop => "go.runtime.start.stopped",
+            End::Close => "go.runtime.lock.closing",
+        };
+        assert_eq!(done.unwrap_err(), say(why, &[]));
+        assert_eq!(app.events.errors(), [""; 0]);
+        assert_eq!(all.versions(), ["one"], "something started after the end");
+        assert_eq!(all.running(), 0);
+        let folder = all.app().join("native").join(OURS);
+        assert_eq!(fs::read(folder.join("program")).unwrap(), all.body("one"));
+        let mark = fs::read_to_string(folder.join(".verified-sha256")).unwrap();
+        assert_eq!(mark, digest(&all.body("one")));
+
+        let app = match how {
+            End::Stop => app,
+            End::Close => {
+                assert_eq!(all.entry(), before, "the entry of before");
+                all.open(&docker, "two")
+            }
+        };
+        rounds().await;
+        if how == End::Close && ran {
+            until("the old version", || all.starts().len() == 2).await;
+            rounds().await;
+            assert_eq!(all.entry()["desired"], "running");
+        } else {
+            assert_eq!(all.versions(), ["one"], "a round started it");
+            assert_eq!(all.entry()["desired"], "stopped");
+            app.desktop.start_service(OURS).await.unwrap();
+            until("the old version", || all.starts().len() == 2).await;
+        }
+        assert_eq!(all.versions(), ["one", "one"]);
+        assert_eq!(all.running(), 1);
+        app.desktop.stop_service(OURS).await.unwrap();
+        assert_eq!(all.running(), 0);
+        app.close().await;
+    }
+
     pub fn all() {
         let on = tokio::runtime::Runtime::new().unwrap();
         on.block_on(the_list_is_readable_again());
@@ -744,7 +972,10 @@ docker:
         on.block_on(a_second_takeover_that_was_cut_off());
         on.block_on(the_earlier_version_runs_beside_this_one());
         on.block_on(an_identity_in_another_folder_is_left_alone());
-        println!("native_gate: 8 passed; 0 failed");
+        on.block_on(an_update_ends_after_the_old_program(End::Stop, true));
+        on.block_on(an_update_ends_after_the_old_program(End::Close, true));
+        on.block_on(an_update_ends_after_the_old_program(End::Close, false));
+        println!("native_gate: 11 passed; 0 failed");
     }
 }
 
