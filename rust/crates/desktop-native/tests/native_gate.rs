@@ -676,7 +676,11 @@ mod unix_gate_tests {
             p.detach_all().await;
             let next = make_provider(dir.path(), &[]);
             let done = match way {
-                "start" => next.start(&held, "demo").await.map(|()| true),
+                "start" => {
+                    let done = next.start(&held, "demo").await;
+                    drop(held);
+                    done.map(|()| true)
+                }
                 _ => {
                     drop(held);
                     next.take_over_slug("demo").await
@@ -684,9 +688,10 @@ mod unix_gate_tests {
             };
             let entry = next.read_registry().unwrap().entries["demo"].clone();
             let held = next.lock_for_change("demo", "Demo", 0).await.unwrap();
-            next.stop(&held, "demo", 0).await.unwrap();
+            let stopped = next.stop(&held, "demo", 0).await;
             assert_eq!(done, Ok(true), "{way}");
             assert_eq!((entry.pid, entry.desired.as_str()), (pid, "running"));
+            stopped.unwrap();
             assert!(!entry.extra.contains_key("starting"), "{way}: {entry:?}");
         }
     }
