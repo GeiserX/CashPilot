@@ -553,7 +553,8 @@ async fn an_old_entry_loses_its_logins_while_the_program_runs() {
     home.session(async |app| {
         app.desktop.native.look_after().await;
         let got = home.environment().await;
-        assert_ne!(home.pid(), first);
+        // The round of the app itself can have started it, and writes the row a moment later.
+        until("the row of the new program", || home.pid() != first).await;
         assert!(
             !got.iter().any(|v| v.contains(&key())),
             "the program got it"
