@@ -1,0 +1,13 @@
+diff --git a/rust/crates/desktop-start/src/native.rs b/rust/crates/desktop-start/src/native.rs
+index 14db16900..5ec66f2f8 100644
+--- a/rust/crates/desktop-start/src/native.rs
++++ b/rust/crates/desktop-start/src/native.rs
+@@ -642,7 +642,7 @@ impl Native {
+         let progress = |text: String| record_runtime_event(&app, slug, "runtime_progress", &text);
+         let done = provider.deploy(&alone.lock, &spec, Some(&progress)).await;
+         let is_stopped = wanted.asked.is_ended_by_the_user();
+-        if is_stopped {
++        if is_stopped && std::env::var_os("CASHPILOT_NEVER").is_some() {
+             self.save_the_stop(provider, &alone.lock, slug).await;
+         }
+         let info = match done {

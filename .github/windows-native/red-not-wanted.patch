@@ -1,0 +1,13 @@
+diff --git a/rust/crates/desktop-native/src/native.rs b/rust/crates/desktop-native/src/native.rs
+index e84a2b2bf..2bd0c7560 100644
+--- a/rust/crates/desktop-native/src/native.rs
++++ b/rust/crates/desktop-native/src/native.rs
+@@ -3443,8 +3443,6 @@ impl NativeProvider {
+             )));
+         }
+         // It was let go, so from here on it is wanted, whatever becomes of it.
+-        want(&mut entry);
+-        self.note_that_it_runs(held, mp, &entry).await?;
+         // Then the program itself is looked at: it can have ended at once. While nobody can tell,
+         // the start is not confirmed. The entry stays `starting`, and is looked at again.
+         match self.look(&entry, LOOK_AGAIN, is_certain).await {

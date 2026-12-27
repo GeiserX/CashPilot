@@ -1,0 +1,137 @@
+# Trial branch only, removed with it. Services without Docker on a real Windows computer: the tests
+# of the five crates, tests that have to fail without the guarantees of the start, and the real Mysterium
+# program without a network. It publishes nothing and has no credentials.
+name: Desktop native services on Windows
+
+on:
+  push:
+    branches: ["rust/ci-desktop-windows-native*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-windows-native-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+    working-directory: rust
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  engine:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test cashpilot-desktop-native
+        timeout-minutes: 35
+        run: cargo test --locked --no-fail-fast -p cashpilot-desktop-native 2>&1 | tee "$RUNNER_TEMP/native.log"
+      - name: Test cashpilot-desktop-runtime
+        if: ${{ !cancelled() }}
+        timeout-minutes: 25
+        run: cargo test --locked --no-fail-fast -p cashpilot-desktop-runtime --features fault-injection 2>&1 | tee "$RUNNER_TEMP/runtime.log"
+      - name: Test cashpilot-desktop-firewall
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: |
+          cargo test --locked --no-fail-fast -p cashpilot-desktop-firewall -- --show-output 2>&1 | tee "$RUNNER_TEMP/firewall.log"
+          # Then one of them ended without a look at anything.
+          ! grep -F 'not an administrator' "$RUNNER_TEMP/firewall.log"
+      - name: Check that the tests for Windows ran
+        if: ${{ !cancelled() }}
+        run: |
+          ran=../.github/windows-native/ran.sh
+          rc=0
+          bash $ran native only_an_answer_says_that_a_child_has_ended || rc=1
+          bash $ran runtime \
+            a_process_that_is_suspended_twice_does_not_run_yet \
+            the_first_thread_is_the_oldest_one \
+            only_the_process_that_was_noted_comes_into_the_job \
+            a_job_that_gives_no_answer_has_not_ended \
+            the_folder_that_the_node_really_uses_is_locked \
+            the_node_is_told_the_locked_folder \
+            a_real_path_is_given_as_programs_take_it \
+            the_folder_in_the_settings_is_read_as_the_node_reads_it || rc=1
+          bash $ran firewall \
+            windows_a_path_with_accents_comes_back_as_it_is \
+            windows_an_error_with_accents_comes_back_as_it_is \
+            windows_an_admin_script_with_accents_comes_back_as_it_is || rc=1
+          exit $rc
+      # The tests of the start were green above. Each patch takes one guarantee out of the gate, and
+      # only the assertion for it may be red.
+      - name: See the tests of the start fail without its guarantees
+        if: ${{ !cancelled() }}
+        timeout-minutes: 25
+        run: |
+          red=../.github/windows-native/red.sh
+          rc=0
+          bash $red red-runs-at-once native native_gate 'the app: it did not wait' || rc=1
+          bash $red red-stays-behind native native_gate 'the app ended, and the node stayed' || rc=1
+          bash $red red-stays-behind native native_races 'still there: [' || rc=1
+          bash $red red-not-wanted native native_gate '"stopped")' || rc=1
+          exit $rc
+      - name: Sum up
+        if: ${{ !cancelled() }}
+        run: bash ../.github/windows-native/summary.sh native runtime firewall
+
+  start:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test cashpilot-desktop-start
+        timeout-minutes: 55
+        run: cargo test --locked --no-fail-fast -p cashpilot-desktop-start 2>&1 | tee "$RUNNER_TEMP/start.log"
+      - name: Sum up
+        if: ${{ !cancelled() }}
+        run: bash ../.github/windows-native/summary.sh start
+      - name: Test cashpilot-desktop-services
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: cargo test --locked --no-fail-fast -p cashpilot-desktop-services 2>&1 | tee "$RUNNER_TEMP/services.log"
+      - name: Sum up the services
+        if: ${{ !cancelled() }}
+        run: bash ../.github/windows-native/summary.sh services
+      - name: See a stop during an update get lost without its guarantee
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: bash ../.github/windows-native/red.sh red-stop-unsaved start native_window 'the update did not save the stop'
+      - name: Build the test of the real node
+        id: build
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        run: |
+          cp ../.github/windows-native/real_node.rs crates/desktop-start/tests/native_gate.rs
+          cargo test --locked -p cashpilot-desktop-start --test native_gate --no-run
+      - name: Block the network of the node, and prove it
+        id: block
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: pwsh
+        run: ../.github/windows-native/block.ps1
+      - name: Start, stop, kill and start the real node
+        if: ${{ !cancelled() && steps.block.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          cargo test --locked -p cashpilot-desktop-start --test native_gate 2>&1 | tee "$RUNNER_TEMP/real.log"
+          grep -qF 'real_node: 1 passed; 0 failed' "$RUNNER_TEMP/real.log"
+          echo "The real node: started, stopped, killed and started again. One identity." >> "$GITHUB_STEP_SUMMARY"
+      - name: Check that the node reached nobody
+        if: ${{ !cancelled() && steps.block.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: pwsh
+        run: ../.github/windows-native/reached.ps1
