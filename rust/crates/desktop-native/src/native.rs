@@ -1140,7 +1140,7 @@ impl NativeProvider {
             }
         }
         let slug_dir = self.base_dir.join(&spec.slug);
-        let (bin_path, update) = self.ensure_binary(held, &bin, progress).await?;
+        let (bin_path, mut update) = self.ensure_binary(held, &bin, progress).await?;
         let env = build_native_env(svc, &spec.env, &self.hostname);
         // The binary's own args go first (native.go:354-356).
         let mut args = build_command_args(&bin.args, &env);
@@ -1193,7 +1193,7 @@ impl NativeProvider {
             .await?;
         let grace = self.grace_for(stop_timeout_seconds(svc));
         self.stop_internal(held, &svc.name, false, grace).await?;
-        if let Some(update) = update
+        if let Some(update) = &mut update
             && let Err(failed) = update.publish(held)
         {
             let mut text = failed.error.to_string();
@@ -1210,15 +1210,6 @@ impl NativeProvider {
             }
             return Err(NativeError::Text(text));
         }
-        if !old.is_empty() {
-            self.firewall
-                .remove(
-                    &spec.slug,
-                    &old,
-                    may_elevate && !step.remove_rule_name.is_empty(),
-                )
-                .map_err(|e| NativeError::Firewall(firewall::name_admin_approval(e, &svc.name)))?;
-        }
         if let Some(p) = progress {
             p(ts("go.runtime.native.starting", &[]));
         }
@@ -1228,8 +1219,12 @@ impl NativeProvider {
             archive: bin.archive.clone(),
             firewall_block: bin.firewall_block.clone(),
         };
-        let mp = self
-            .launch_process(
+        let launched = async {
+            if !old.is_empty() {
+                let may_remove = may_elevate && !step.remove_rule_name.is_empty();
+                self.firewall.remove(&spec.slug, &old, may_remove)?;
+            }
+            self.launch_process(
                 held,
                 &bin_path,
                 args,
@@ -1240,12 +1235,33 @@ impl NativeProvider {
                 spec.leaving,
             )
             .await
-            .map_err(|e| match e {
-                NativeError::Firewall(f) => {
-                    NativeError::Firewall(firewall::name_admin_approval(f, &svc.name))
+        };
+        let mp = match launched.await {
+            Ok(mp) => {
+                if let Some(update) = &mut update {
+                    update.keep();
                 }
-                other => other,
-            })?;
+                mp
+            }
+            Err(e) => {
+                if update.as_mut().is_some_and(|update| !update.settle()) {
+                    let kept = slug_dir.join(STAGING_DIR).join("old");
+                    let detail = format!("previous files are kept in {kept:?}");
+                    self.emit(&spec.slug, "start_error", &detail);
+                }
+                // The service that was stopped for this deploy goes on as it was.
+                if was_running && let Err(e) = self.start(held, &spec.slug).await {
+                    let detail = format!("the previous version did not start again: {e}");
+                    self.emit(&spec.slug, "start_error", &detail);
+                }
+                return Err(match e {
+                    NativeError::Firewall(f) => {
+                        NativeError::Firewall(firewall::name_admin_approval(f, &svc.name))
+                    }
+                    other => other,
+                });
+            }
+        };
         Ok(NativeInfo {
             slug: spec.slug.clone(),
             container_id: mp.pid().unwrap_or(0).to_string(),
@@ -3750,7 +3766,8 @@ fn write_mode(p: &Path, data: &[u8], mode: u32) -> io::Result<()> {
     set_mode(p, mode)
 }
 
-/// A verified artifact extracted beside the installed files. Dropping it clears the
+/// A verified artifact extracted beside the installed files. The previous files stay in the
+/// staging folder until its program runs. Dropping it settles which files stay, and clears the
 /// staging folder, except previous files that are not back in their place.
 struct StagedUpdate {
     slug_dir: PathBuf,
@@ -3762,7 +3779,8 @@ struct StagedUpdate {
     /// Files of the artifact, relative, the executable last.
     files: Vec<PathBuf>,
     sha256: String,
-    published: bool,
+    /// It is in place, and whether it stays is not settled.
+    published: Option<Published>,
 }
 
 /// What a publish changed so far, so that it can be taken back.
@@ -3772,6 +3790,8 @@ struct Published {
     moved: Vec<(PathBuf, PathBuf)>,
     dirs: Vec<PathBuf>,
     files: Vec<PathBuf>,
+    /// The mark of the update is in its place.
+    marked: bool,
 }
 
 #[derive(Debug)]
@@ -3797,7 +3817,7 @@ impl StagedUpdate {
             dirs: Vec::new(),
             files: Vec::new(),
             sha256: bin.sha256.trim().to_lowercase(),
-            published: false,
+            published: None,
         };
         let new = update.new_dir();
         create_dir_mode(&new).map_err(|e| io_text(&e))?;
@@ -3890,11 +3910,11 @@ impl StagedUpdate {
 
     /// Puts the update in place of the installed files. On an error the previous files
     /// and their mark are put back.
-    fn publish(mut self, _held: &ServiceLock) -> Result<(), PublishFailed> {
+    fn publish(&mut self, _held: &ServiceLock) -> Result<(), PublishFailed> {
         let mut done = Published::default();
         match self.swap(&mut done) {
             Ok(()) => {
-                self.published = true;
+                self.published = Some(done);
                 Ok(())
             }
             Err(error) => Err(PublishFailed {
@@ -3902,6 +3922,42 @@ impl StagedUpdate {
                 restored: self.undo(&done),
             }),
         }
+    }
+
+    /// The new program runs, so the previous files are no longer needed.
+    fn keep(&mut self) {
+        if self.published.take().is_some() {
+            let _ = remove_tree(&self.staging);
+        }
+    }
+
+    /// The new program does not run. The files that stay are the ones that the list names: a
+    /// start that failed brings the entry of before back, and one that was only cut off leaves
+    /// its own. Without previous files the new ones stay for the next try. Answers whether
+    /// everything is in its place.
+    fn settle(&mut self) -> bool {
+        match &self.published {
+            None => return true,
+            Some(done) if !done.moved.is_empty() && !self.is_in_the_list() => {}
+            Some(_) => {
+                self.keep();
+                return true;
+            }
+        }
+        let done = self.published.take().unwrap_or_default();
+        self.undo(&done)
+    }
+
+    fn is_in_the_list(&self) -> bool {
+        let (Some(slug), Some(app_dir)) = (
+            self.slug_dir.file_name().and_then(|name| name.to_str()),
+            self.slug_dir.parent().and_then(Path::parent),
+        ) else {
+            return false;
+        };
+        let list = native_registry::read(app_dir).unwrap_or_default();
+        let entry = list.entries.get(slug);
+        entry.is_some_and(|e| e.sha256.trim().eq_ignore_ascii_case(&self.sha256))
     }
 
     /// The mark goes first and comes back last, so it never stands beside a mix of old
@@ -3946,20 +4002,23 @@ impl StagedUpdate {
         write_mode(&staged_mark, self.sha256.as_bytes(), 0o600).map_err(|e| io_text(&e))?;
         retry
             .run(|| std::fs::rename(&staged_mark, &mark))
-            .map_err(|e| io_text(&e))
+            .map_err(|e| io_text(&e))?;
+        done.marked = true;
+        Ok(())
     }
 
-    /// Answers whether everything is back. The mark returns only when every file did.
+    /// Answers whether everything is back. The mark returns only when every file did, and the one
+    /// of the update goes before its files.
     fn undo(&self, done: &Published) -> bool {
         let retry = Retries::new();
-        let mut restored = true;
+        let mark = self.slug_dir.join(VERIFIED_MARK);
+        let mut restored = !done.marked || retry.run(|| std::fs::remove_file(&mark)).is_ok();
         for target in &done.files {
             restored &= retry.run(|| std::fs::remove_file(target)).is_ok();
         }
         for dir in done.dirs.iter().rev() {
             let _ = std::fs::remove_dir(dir);
         }
-        let mark = self.slug_dir.join(VERIFIED_MARK);
         for (target, backup) in done.moved.iter().rev() {
             if *target == mark && !restored {
                 continue;
@@ -3972,12 +4031,9 @@ impl StagedUpdate {
 
 impl Drop for StagedUpdate {
     fn drop(&mut self) {
+        self.settle();
         // What stays is cleared by the next deploy.
-        let _ = if self.published {
-            remove_tree(&self.staging)
-        } else {
-            clear_staging(&self.staging)
-        };
+        let _ = clear_staging(&self.staging);
     }
 }
 
@@ -5148,11 +5204,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let demo = dir.path().join("demo");
         let held = Arc::new(ServiceLocks::new(dir.path()).try_lock("demo").unwrap());
-        let update = staged(&demo);
+        let mut update = staged(&demo);
         // The executable is published last; without it every other file is in place.
         std::fs::remove_file(update.new_dir().join("earner")).unwrap();
         let failed = update.publish(&held).expect_err("a staged file is gone");
         assert!(failed.restored, "{}", failed.error);
+        drop(update);
         let mut names: Vec<_> = std::fs::read_dir(&demo)
             .unwrap()
             .map(|e| e.unwrap().file_name().into_string().unwrap())
@@ -5278,7 +5335,7 @@ mod tests {
 
         // A publish that fails and is undone leaves them too, and adds none.
         let bin = &deploy_spec("https://x/3", &v3, "none").service.binaries[0];
-        let update = StagedUpdate::extract(&demo, bin, &v3, 1 << 20).unwrap();
+        let mut update = StagedUpdate::extract(&demo, bin, &v3, 1 << 20).unwrap();
         std::fs::remove_file(update.new_dir().join("earner")).unwrap();
         assert!(update.publish(&held).unwrap_err().restored);
         assert_eq!(kept(&demo), only);
@@ -5966,7 +6023,7 @@ mod tests {
     // now a cache hit, brings the service back.
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn start_refuses_files_its_entry_does_not_describe() {
+    async fn a_redeploy_that_does_not_start_keeps_the_old_version() {
         let dir = tempfile::tempdir().unwrap();
         let (v1, v2) = (earner("v1", ""), earner("v2", ""));
         let dl = Arc::new(MapDownloader(
@@ -6000,27 +6057,93 @@ mod tests {
         let failed = p.deploy(&held, &spec, None).await.map(|_| ());
         let installed = std::fs::read(p.base_dir().join("demo/earner")).unwrap();
         let entry = p.read_registry().unwrap().entries["demo"].clone();
-        let started = p.start(&held, "demo").await;
+        let running = os_stats(recorded_pid(&p)).alive;
         let restarted = p.restart(&held, "demo", 5).await;
-        let running = p.procs.lock().unwrap().contains_key("demo");
-        if running {
-            p.stop(&held, "demo", 5).await.unwrap();
-        }
         *fw.0.elevate_error.lock().unwrap() = None;
         deploy_ready(&p, &held, &spec).await;
         let again = p.restart(&held, "demo", 5).await;
         p.stop(&held, "demo", 5).await.unwrap();
         assert!(failed.is_err());
-        assert!(installed == v2, "the case needs the new files in place");
+        assert!(installed == v1, "the new files stay");
         assert_eq!(entry.sha256, sha_of(&v1));
         assert!(entry.firewall_block.is_empty());
-        for got in [started, restarted] {
-            let err = got.expect_err("ran under the old policy").to_string();
+        assert!(running, "the old version does not run again");
+        restarted.unwrap();
+        again.unwrap();
+    }
+
+    // The app was killed after the new files were in place and before the list had them.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn start_refuses_files_its_entry_does_not_describe() {
+        let dir = tempfile::tempdir().unwrap();
+        let (v1, v2) = (earner("v1", ""), earner("v2", ""));
+        let (p, _) = provider(dir.path(), &[("https://x/1", v1.clone())]);
+        let held = hold(&p, "demo").await;
+        deploy_ready(&p, &held, &deploy_spec("https://x/1", &v1, "none")).await;
+        p.stop(&held, "demo", 5).await.unwrap();
+        let bin = &deploy_spec("https://x/2", &v2, "none").service.binaries[0];
+        let demo = p.base_dir().join("demo");
+        let mut update = StagedUpdate::extract(&demo, bin, &v2, 1 << 20).unwrap();
+        assert!(update.publish(&held).is_ok());
+        std::mem::forget(update);
+        for got in [
+            p.start(&held, "demo").await,
+            p.restart(&held, "demo", 5).await,
+        ] {
+            let err = got
+                .expect_err("it ran files of another version")
+                .to_string();
             assert!(err.contains("deploy it again"), "{err}");
         }
-        assert!(!running);
-        again.unwrap();
-        assert_eq!(dl.1.lock().unwrap().len(), 2, "the retry is a cache hit");
+        assert!(!p.is_supervised("demo"));
+    }
+
+    // Nobody said whether an update that is in place stays. The list does.
+    #[cfg(unix)]
+    #[test]
+    fn an_update_that_was_cut_off_leaves_the_files_of_the_list() {
+        for (listed, stays) in [("", false), ("one", false), ("new", true)] {
+            let dir = tempfile::tempdir().unwrap();
+            let demo = dir.path().join("native/demo");
+            let held = Arc::new(ServiceLocks::new(dir.path()).try_lock("demo").unwrap());
+            let mut update = staged(&demo);
+            let sha256 = match listed {
+                "new" => update.sha256.clone(),
+                other => other.to_owned(),
+            };
+            native_registry::update_entry(&held, |e| {
+                *e = Some(NativeRegistryEntry {
+                    slug: "demo".into(),
+                    sha256: sha256.clone(),
+                    ..Default::default()
+                });
+            })
+            .unwrap();
+            assert!(update.publish(&held).is_ok());
+            assert_eq!(std::fs::read(demo.join("earner")).unwrap(), b"v2");
+            drop(update);
+            let now = ["earner", "a", VERIFIED_MARK]
+                .map(|name| std::fs::read_to_string(demo.join(name)).unwrap());
+            assert_eq!(now[0], if stays { "v2" } else { "v1" }, "{listed}");
+            assert_eq!(now[1], if stays { "a2" } else { "a1" }, "{listed}");
+            assert_eq!(now[2].trim() == "one", !stays, "{listed}");
+            assert_eq!(demo.join("new/z").exists(), stays, "{listed}");
+            assert!(!demo.join(STAGING_DIR).exists());
+        }
+
+        // Nothing was installed before, so the new files stay for the next try.
+        let dir = tempfile::tempdir().unwrap();
+        let demo = dir.path().join("native/demo");
+        let held = Arc::new(ServiceLocks::new(dir.path()).try_lock("demo").unwrap());
+        std::fs::create_dir_all(&demo).unwrap();
+        let bin = &deploy_spec("https://x/1", b"v1", "none").service.binaries[0];
+        let mut update = StagedUpdate::extract(&demo, bin, b"v1", 1 << 20).unwrap();
+        assert!(update.publish(&held).is_ok());
+        drop(update);
+        assert_eq!(std::fs::read(demo.join("earner")).unwrap(), b"v1");
+        assert!(demo.join(VERIFIED_MARK).exists());
+        assert!(!demo.join(STAGING_DIR).exists());
     }
 
     // The entries that may start: Go's (its catalog's spelling of the checksum, and no

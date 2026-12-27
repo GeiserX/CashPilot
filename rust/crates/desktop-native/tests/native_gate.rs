@@ -165,6 +165,7 @@ mod unix_gate_tests {
         test_gate_stop_and_remove_directly_on_starting_entry().await;
         test_gate_exec_failure_reports_error_and_leaves_no_process().await;
         test_gate_failed_start_leaves_the_wish_of_before().await;
+        test_gate_redeploy_that_does_not_start_keeps_the_old_version().await;
         test_gate_program_that_cannot_be_read_stays_recoverable().await;
         test_gate_one_identity_has_one_node().await;
         test_gate_that_is_alone_with_its_orders_keeps_the_identity().await;
@@ -435,6 +436,39 @@ mod unix_gate_tests {
             }
             Ok(())
         })));
+    }
+
+    /// The new version cannot start. The version of before is back, with its files, and it runs
+    /// again when it ran.
+    async fn test_gate_redeploy_that_does_not_start_keeps_the_old_version() {
+        let old = script("while :; do sleep 1; done");
+        let new = b"#!/nonexistent/interpreter\n".to_vec();
+        let (one, two) = ("https://example.invalid/1", "https://example.invalid/2");
+        for ran in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let p = make_provider(dir.path(), &[(one, old.clone()), (two, new.clone())]);
+            let held = p.lock_for_change("demo", "Demo", 0).await.unwrap();
+            p.deploy(&held, &make_spec("demo", one, &old), None)
+                .await
+                .unwrap();
+            if !ran {
+                p.stop(&held, "demo", 0).await.unwrap();
+            }
+            let before = p.read_registry().unwrap().entries["demo"].clone();
+            let failed = p.deploy(&held, &make_spec("demo", two, &new), None).await;
+            let failed = failed.map(|_| ());
+            let now = p.read_registry().unwrap().entries["demo"].clone();
+            let files = fs::read(dir.path().join("native/demo/earner")).unwrap();
+            let runs = now.pid > 0 && is_pid_alive(now.pid);
+            let again = p.restart(&held, "demo", 0).await;
+            p.stop(&held, "demo", 0).await.unwrap();
+            failed.unwrap_err();
+            assert!(files == old, "ran: {ran}: the new files stay");
+            assert_eq!(now.sha256, before.sha256);
+            assert_eq!(now.desired, before.desired);
+            assert_eq!(runs, ran);
+            again.unwrap();
+        }
     }
 
     /// A Mysterium node with its identity in `home`. Each start adds its number to `home/starts`.
@@ -1448,7 +1482,7 @@ fn main() {
             return;
         }
         rt.block_on(unix_gate_tests::run_all());
-        println!("native_gate: 15 passed; 0 failed");
+        println!("native_gate: 16 passed; 0 failed");
     }
     #[cfg(windows)]
     {
