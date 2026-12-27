@@ -11,10 +11,12 @@ use cashpilot_desktop_earnings::history::{
 };
 use cashpilot_desktop_earnings::store::{self, StoredEarnings};
 use cashpilot_desktop_earnings::testing::{Harness, started};
+use cashpilot_desktop_runtime::config::CONFIG_LOCK_FILE;
 use chrono::{Duration, Utc};
 use rusqlite::params;
 use serde_json::{Value, json};
 use server::{Server, secret};
+use std::fs::File;
 use std::sync::Mutex;
 use tempfile::TempDir;
 
@@ -172,11 +174,14 @@ async fn a_new_client_id_neither_doubles_nor_loses_a_day() {
 }
 
 /// The way to the server. It counts the rows of each request, and `before` runs at each of them.
+/// With `cut` the link ends when the server took a request, while a save keeps the settings here.
 struct Route<'t> {
     env: &'t Server,
     key: &'t str,
     requests: Mutex<Vec<usize>>,
     before: Box<dyn Fn() + Send + Sync + 't>,
+    cut: Option<&'t TempDir>,
+    save: Mutex<Option<File>>,
 }
 
 impl<'t> Route<'t> {
@@ -186,6 +191,8 @@ impl<'t> Route<'t> {
             key,
             requests: Mutex::default(),
             before: Box::new(|| ()),
+            cut: None,
+            save: Mutex::default(),
         }
     }
 }
@@ -203,7 +210,14 @@ impl AccountImporter for Route<'_> {
             let sent = serde_json::to_value(payload).unwrap();
             let path = "/api/workers/earnings-import";
             match self.env.try_post(path, self.key, sent).await {
-                (StatusCode::OK, answer) => Ok(serde_json::from_value(answer).unwrap()),
+                (StatusCode::OK, answer) => {
+                    if let Some(dir) = self.cut {
+                        let save = File::create(dir.path().join(CONFIG_LOCK_FILE)).unwrap();
+                        save.lock().unwrap();
+                        *self.save.lock().unwrap() = Some(save);
+                    }
+                    Ok(serde_json::from_value(answer).unwrap())
+                }
                 (StatusCode::UNPROCESSABLE_ENTITY, _) => Err(ImportError::Invalid),
                 (other, _) => Err(ImportError::Other(other.to_string())),
             }
@@ -213,7 +227,7 @@ impl AccountImporter for Route<'_> {
 
 impl PairingGate for Route<'_> {
     fn still_current(&self, _revision: &str) -> bool {
-        true
+        self.save.lock().unwrap().is_none()
     }
 
     fn refused(&self, _revision: &str, _server_url: &str) {}
@@ -320,6 +334,68 @@ async fn a_second_join_to_the_same_server_changes_no_day_and_brings_the_new_ones
         .unwrap();
     hand_over(&h, &dir, &fresh, &key).await;
     assert_eq!(shown(&fresh).await, again);
+}
+
+/// The server took the days, and the link ended before the app could note it. So the next link
+/// sends them again, and the server still has each day once, with its amount.
+#[tokio::test]
+async fn days_that_go_out_again_after_the_link_ended_count_once() {
+    let dir = TempDir::new().unwrap();
+    let h = started(dir.path(), vec![], Utc::now().timestamp_millis(), &[], &[]);
+    let rows = [
+        (6, 10.0, ""),
+        (5, 12.0, ""),
+        (4, 15.0, ""),
+        (3, 17.0, HANDLE),
+        (2, 20.0, HANDLE),
+    ];
+    for (back, balance, handle) in rows {
+        record(&h, back, balance, handle);
+    }
+    let noted = || {
+        let config = std::fs::read(dir.path().join("config.json")).unwrap_or(b"{}".into());
+        let config: Value = serde_json::from_slice(&config).unwrap();
+        config["upstreamHistoryPushedTo"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let (env, key) = joined("desk");
+    let ends = Route {
+        cut: Some(&dir),
+        ..Route::to(&env, &key)
+    };
+    let done = hand_over_by(&h, &dir, &ends).await;
+    assert_eq!(done, [PushOutcome::PairingChanged]);
+    assert_eq!((noted(), arrived(&env).len()), (String::new(), 3));
+    let first = shown(&env).await;
+    assert_eq!((first.total, first.rows), (15.0, 3));
+    drop(ends);
+
+    let next = Route::to(&env, &key);
+    hand_over_by(&h, &dir, &next).await;
+    assert_eq!(*next.requests.lock().unwrap(), [3, 2]);
+    assert_eq!(noted(), "http://server.test");
+    assert_eq!(arrived(&env), rows.map(|(d, b, _)| (day(d), b)));
+    let both = shown(&env).await;
+    let days = [(5, 2.0), (4, 3.0), (2, 3.0)].map(|(d, a)| (label(d), a));
+    assert_eq!(
+        (both.total, both.rows, &both.days[..]),
+        (20.0, 5, &days[..])
+    );
+    assert_eq!(hand_over_by(&h, &dir, &next).await, NOTHING);
+
+    // A server that got every day once shows the same.
+    let (once, key) = joined("desk");
+    for unnamed in [true, false] {
+        let of_step = rows
+            .iter()
+            .filter(|(.., handle)| handle.is_empty() == unnamed);
+        let account = if unnamed { "" } else { ACCOUNT };
+        let sent: Vec<Value> = of_step.map(|&(d, b, _)| reading(d, b, account)).collect();
+        import(&once, &key, "desk", &sent).await;
+    }
+    assert_eq!(shown(&once).await, both);
 }
 
 /// The days that the server has, and their balances: first of the rows without an account.
