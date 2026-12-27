@@ -1548,9 +1548,9 @@ mod windows_gate_tests {
     use cashpilot_desktop_native::firewall::{HostFirewall, NoWindowsFirewall};
     use cashpilot_desktop_native::native::{
         Downloader, Gate, NATIVE_GATE_FLAG, NativeBinary, NativeDeploySpec, NativeProvider,
-        NativeService, go_os_arch, os_identity,
+        NativeService, ProcessProbe, go_os_arch, os_identity,
     };
-    use cashpilot_desktop_runtime::process_probe::{is_pid_alive, signal_pid};
+    use cashpilot_desktop_runtime::process_probe::{is_pid_alive, look_at_pid, signal_pid};
     use sha2::{Digest, Sha256};
     use std::collections::BTreeMap;
     use std::fs;
@@ -1654,6 +1654,7 @@ mod windows_gate_tests {
     pub async fn run_all() {
         test_windows_gate_exits_unlocks_exe_and_node_survives_hard_kill().await;
         test_windows_node_never_runs_without_a_yes().await;
+        test_windows_start_that_nobody_can_confirm_is_looked_at_again().await;
         test_windows_starting_entry_takes_over_nothing_by_its_path().await;
         test_windows_unwritten_entry_never_lets_the_node_run().await;
         test_windows_unwritable_registry_never_starts_node().await;
@@ -1806,6 +1807,52 @@ mod windows_gate_tests {
         let runs_on = wait_until(Duration::from_secs(5), || lines() > at_first).await;
         let _ = signal_pid(made.node as u32, true);
         assert!(gate.success() && ran && runs_on, "{gate} {ran} {runs_on}");
+    }
+
+    /// The gate has said yes, and then nobody can read the program. It runs on, and the start is not
+    /// confirmed. Once it can be read, the start is settled and the program is looked after.
+    async fn test_windows_start_that_nobody_can_confirm_is_looked_at_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let self_exe = std::env::current_exe().unwrap();
+        let body = fs::read(&self_exe).unwrap();
+        let url = "https://example.invalid/earner.exe";
+        let mut p = make_provider(dir.path(), self_exe, &[(url, body.clone())]);
+        let hidden = Arc::new(AtomicBool::new(true));
+        let hides = Arc::clone(&hidden);
+        Arc::get_mut(&mut p)
+            .unwrap()
+            .set_probe_fn(move |pid| match hides.load(Ordering::SeqCst) {
+                true => ProcessProbe::Unreadable {
+                    create_time_ms: None,
+                    reason: "no".into(),
+                },
+                false => look_at_pid(pid).into(),
+            });
+        let entry = || p.read_registry().unwrap().entries["demo"].clone();
+        let held = p.lock_for_change("demo", "Demo", 0).await.unwrap();
+        let spec = make_spec("demo", url, &body);
+        let info = p.deploy(&held, &spec, None).await.unwrap();
+        let node: i32 = info.container_id.parse().unwrap();
+        drop(held);
+        let (open, supervised) = (entry(), p.is_supervised("demo"));
+        let early = p.take_over_slug("demo").await;
+        hidden.store(false, Ordering::SeqCst);
+        let taken = p.take_over_slug("demo").await;
+        let (settled, lives) = (entry(), is_pid_alive(node));
+        let held = p.lock_for_change("demo", "Demo", 0).await.unwrap();
+        let stopped = p.stop(&held, "demo", 0).await;
+        let _ = signal_pid(node as u32, true);
+
+        assert_eq!((open.pid, open.desired.as_str()), (node, "stopped"));
+        for mark in ["starting", "gate"] {
+            assert!(open.extra.contains_key(mark), "{open:?}");
+            assert!(!settled.extra.contains_key(mark), "{settled:?}");
+        }
+        assert!(!supervised, "it was taken for one that runs");
+        assert_eq!((early, taken), (Ok(false), Ok(true)));
+        assert!(lives, "it was ended");
+        assert_eq!((settled.pid, settled.desired.as_str()), (node, "running"));
+        stopped.unwrap();
     }
 
     /// What the list calls starting has never run on Windows. A program with the same path is not
@@ -1972,6 +2019,6 @@ fn main() {
             return;
         }
         rt.block_on(windows_gate_tests::run_all());
-        println!("native_gate (windows): 5 passed; 0 failed");
+        println!("native_gate (windows): 6 passed; 0 failed");
     }
 }
