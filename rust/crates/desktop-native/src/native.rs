@@ -4396,31 +4396,38 @@ impl StagedUpdate {
 
     /// The new program does not run. The files that stay are the ones that the list names: a
     /// start that failed brings the entry of before back, and one that was only cut off leaves
-    /// its own. Without previous files the new ones stay for the next try. Answers whether
-    /// everything is in its place.
+    /// its own. Without previous files the new ones stay for the next try. While the list cannot be
+    /// read, nothing is settled: the new files stay in place and the previous ones where they wait,
+    /// also when this is dropped. Answers whether everything is in its place.
     fn settle(&mut self) -> bool {
-        match &self.published {
+        let stays = match &self.published {
             None => return true,
-            Some(done) if !done.moved.is_empty() && !self.is_in_the_list() => {}
-            Some(_) => {
+            Some(done) if done.moved.is_empty() => Ok(true),
+            Some(_) => self.is_in_the_list(),
+        };
+        match stays {
+            Ok(true) => {
                 self.keep();
                 return true;
             }
+            Ok(false) => {}
+            Err(_) => return false,
         }
         let done = self.published.take().unwrap_or_default();
         self.undo(&done)
     }
 
-    fn is_in_the_list(&self) -> bool {
+    /// `Err`: nobody can say it now.
+    fn is_in_the_list(&self) -> Result<bool, String> {
         let (Some(slug), Some(app_dir)) = (
             self.slug_dir.file_name().and_then(|name| name.to_str()),
             self.slug_dir.parent().and_then(Path::parent),
         ) else {
-            return false;
+            return Ok(false);
         };
-        let list = native_registry::read(app_dir).unwrap_or_default();
+        let list = native_registry::read(app_dir)?;
         let entry = list.entries.get(slug);
-        entry.is_some_and(|e| e.sha256.trim().eq_ignore_ascii_case(&self.sha256))
+        Ok(entry.is_some_and(|e| e.sha256.trim().eq_ignore_ascii_case(&self.sha256)))
     }
 
     /// The mark goes first and comes back last, so it never stands beside a mix of old
@@ -6990,6 +6997,52 @@ mod tests {
         assert_eq!(std::fs::read(demo.join("earner")).unwrap(), b"v1");
         assert!(demo.join(VERIFIED_MARK).exists());
         assert!(!demo.join(STAGING_DIR).exists());
+    }
+
+    /// While the list cannot be read, nobody knows which files it names. So both stay, and the next
+    /// look at the list settles it.
+    #[cfg(unix)]
+    #[test]
+    fn a_list_that_cannot_be_read_settles_no_update() {
+        for (listed, then) in [("one", "v1"), ("new", "v2"), ("one", ""), ("new", "")] {
+            let dir = tempfile::tempdir().unwrap();
+            let demo = dir.path().join("native/demo");
+            let held = Arc::new(ServiceLocks::new(dir.path()).try_lock("demo").unwrap());
+            let mut update = staged(&demo);
+            let sha256 = match listed {
+                "new" => update.sha256.clone(),
+                other => other.to_owned(),
+            };
+            native_registry::update_entry(&held, |e| {
+                *e = Some(NativeRegistryEntry {
+                    slug: "demo".into(),
+                    sha256: sha256.clone(),
+                    ..Default::default()
+                });
+            })
+            .unwrap();
+            let list = dir.path().join("native/state.json");
+            let good = std::fs::read(&list).unwrap();
+            assert!(update.publish(&held).is_ok());
+            std::fs::write(&list, "{").unwrap();
+            assert!(native_registry::read(dir.path()).is_err());
+            let settled = update.settle();
+            let installed = || std::fs::read_to_string(demo.join("earner")).unwrap();
+            assert_eq!(installed(), "v2", "{listed}: the previous files came back");
+            assert!(!settled, "{listed}");
+            assert!(keeps_previous_files(&demo.join(STAGING_DIR)), "{listed}");
+            if then.is_empty() {
+                // Nobody can read it until the end: both stay, and the next deploy installs again.
+                drop(update);
+                assert_eq!(installed(), "v2", "{listed}");
+                assert!(keeps_previous_files(&demo.join(STAGING_DIR)), "{listed}");
+                continue;
+            }
+            std::fs::write(&list, good).unwrap();
+            drop(update);
+            assert_eq!(installed(), then, "{listed}");
+            assert!(!demo.join(STAGING_DIR).exists(), "{listed}");
+        }
     }
 
     // The entries that may start: Go's (its catalog's spelling of the checksum, and no
