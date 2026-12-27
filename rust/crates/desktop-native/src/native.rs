@@ -1555,7 +1555,7 @@ impl NativeProvider {
                 && !e.extra.contains_key(WANTED_FIELD)
                 && let Ok(pid) = u32::try_from(e.pid)
             {
-                let usage = self.meter.measure(pid, is_own_group_entry(e));
+                let usage = self.meter.measure(pid);
                 // The number can be somebody else's since the look at the owner.
                 if self.ownership(e) == EntryOwnership::Ours {
                     info.usage = usage;

@@ -188,14 +188,18 @@ for (const row of table.split("</tr>").filter((r) => r.includes("<td") && !r.inc
   const n = (row.match(/<td[ >]/g) || []).length;
   check("every row has as many cells as the header", n === SERVICE_COLUMNS, `${n}: ${row.slice(0, 200)}`);
 }
+// The cells for the processor and the memory, each with all that is in it.
+const DASH = '<span class="muted">&mdash;</span>';
+const usageCells = (html) => [...html.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].slice(4, 6).map((cell) => cell[1]);
+const sameCells = (html, cpu, memory) => JSON.stringify(usageCells(html)) === JSON.stringify([cpu, memory]);
 for (const runtime of ["docker", "native"]) {
   const row = (figures) => renderServicesTable({ services, deployments: [{ ...dep("mysterium", "running"), runtime, ...figures }], earnings: [], displayCurrency: "USD" });
   const unknown = row({ cpuPercent: null, memoryMb: null });
-  check(`${runtime}: figures that nobody knows are a dash, never zero`, !/\d%|\d MB/.test(unknown) && unknown.includes("&mdash;"), unknown);
+  check(`${runtime}: figures that nobody knows are a dash, never zero`, sameCells(unknown, DASH, DASH), unknown);
   const known = row({ cpuPercent: 28.47, memoryMb: null });
-  check(`${runtime}: a figure that is known shows, also when the other is not`, known.includes("28.5%") && !/\d MB/.test(known), known);
+  check(`${runtime}: a figure that is known shows, also when the other is not`, sameCells(known, "28.5%", DASH), known);
   const idle = row({ cpuPercent: 0, memoryMb: 23.77 });
-  check(`${runtime}: a measured zero is a zero`, idle.includes("0.0%") && idle.includes("24 MB"), idle);
+  check(`${runtime}: a measured zero is a zero`, sameCells(idle, "0.0%", "24 MB"), idle);
 }
 const empty = renderServicesTable({ services, deployments: [], earnings: [], displayCurrency: "USD" });
 check("nothing deployed and nothing read is the empty state", empty.includes("No services deployed yet") && !empty.includes("<table"), empty);

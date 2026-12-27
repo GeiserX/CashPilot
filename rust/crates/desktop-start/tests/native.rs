@@ -433,10 +433,10 @@ async fn a_program_does_not_start_at_a_bad_time() {
         std::fs::write(&note, "").unwrap();
         drop(held);
         d.native.look_after().await;
-        assert_eq!(home.status(), "stopped", "the upgrade is not finished");
-        let told = app.events.errors();
+        // The app's own round can have the service at this moment. Then that one tells it.
         let why = may_start(home.path()).unwrap_err();
-        assert!(told.contains(&why), "{told:?}");
+        until("the reason", || app.events.errors().contains(&why)).await;
+        assert_eq!(home.status(), "stopped", "the upgrade is not finished");
         // The user reads the same, and nothing starts.
         let start = d.start_service(SLUG).await;
         assert_eq!(start.unwrap_err(), why);
@@ -721,6 +721,17 @@ async fn the_table_has_what_a_program_uses() {
     assert!(again.1.unwrap() > 0.0);
     looks_apart().await;
     assert!(figures().await.0.is_some());
+
+    // While the list cannot be read, nobody knows what the program uses.
+    let list = home.path().join("native/state.json");
+    let good = std::fs::read(&list).unwrap();
+    std::fs::write(&list, "broken").unwrap();
+    let _ = app.desktop.refresh_deployments().await;
+    let row = app.get_app_state().await.unwrap().deployments.remove(0);
+    std::fs::write(&list, good).unwrap();
+    assert_eq!(row.status, "running");
+    assert_eq!((row.cpu_percent, row.memory_mb), (None, None));
+
     app.desktop.stop_service(SLUG).await.unwrap();
     assert_eq!(figures().await, (None, None));
     app.close().await;
