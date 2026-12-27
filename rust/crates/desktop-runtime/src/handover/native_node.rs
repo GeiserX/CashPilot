@@ -183,11 +183,19 @@ fn sets_the_home(entry: &NativeRegistryEntry) -> bool {
     })
 }
 
-/// `Err` tells the user that the node of `entry` has its identity in another home folder. A
-/// takeover does not say so while that node is stopped. Without that variable the node would make
-/// a new identity, so who changes the variables of an entry asks first.
-pub fn has_the_usual_home(entry: &NativeRegistryEntry) -> Result<(), String> {
-    if !sets_the_home(entry) {
+fn names_a_folder(entry: &NativeRegistryEntry) -> bool {
+    entry.args.iter().any(|arg| {
+        let flag = arg.trim_start_matches('-');
+        flag.len() < arg.len()
+            && ["data-dir", "config-dir"].contains(&flag.split('=').next().unwrap_or_default())
+    })
+}
+
+/// `Err` tells the user that the node of `entry` has its identity in another folder. A takeover
+/// does not say so while that node is stopped. With other arguments or without that variable the
+/// node would make a new identity, so who changes or replaces an entry asks first.
+pub fn has_the_usual_folder(entry: &NativeRegistryEntry) -> Result<(), String> {
+    if !names_a_folder(entry) && !sets_the_home(entry) {
         return Ok(());
     }
     let stop = stays(&format!("{}: {OTHER_FOLDER}", entry.slug));
@@ -198,12 +206,7 @@ pub fn has_the_usual_home(entry: &NativeRegistryEntry) -> Result<(), String> {
 /// folder. The earlier version leaves it to the home folder.
 fn keeps_the_usual_folder(entry: &NativeRegistryEntry, home: &Path) -> Result<(), String> {
     let other = || Err(OTHER_FOLDER.to_owned());
-    let names_a_folder = |arg: &String| {
-        let flag = arg.trim_start_matches('-');
-        flag.len() < arg.len()
-            && ["data-dir", "config-dir"].contains(&flag.split('=').next().unwrap_or_default())
-    };
-    if entry.args.iter().any(names_a_folder) || sets_the_home(entry) {
+    if names_a_folder(entry) || sets_the_home(entry) {
         return other();
     }
     let settings = home.join(NODE_FOLDER).join(NODE_SETTINGS);

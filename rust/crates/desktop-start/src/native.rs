@@ -27,7 +27,7 @@ use cashpilot_desktop_native::native::{
 };
 use cashpilot_desktop_runtime::crypto::load_native_registry;
 use cashpilot_desktop_runtime::handover::native_node::{
-    has_the_usual_home, is_of_this_version, may_start,
+    has_the_usual_folder, is_of_this_version, may_start,
 };
 use cashpilot_desktop_runtime::handover::texts::folder_not_checked;
 use cashpilot_desktop_runtime::native_registry::{self, LIST_WAIT, RegistryError};
@@ -432,11 +432,16 @@ impl Native {
         let Ok(list) = native_registry::read(held.app_dir()) else {
             return Ok(());
         };
-        let entry = list.entries.get(held.slug());
-        if entry.is_none_or(|e| e.env.iter().all(keep)) || may_start(held.app_dir()).is_err() {
+        let Some(entry) = list.entries.get(held.slug()) else {
+            return Ok(());
+        };
+        if may_start(held.app_dir()).is_err() {
             return Ok(());
         }
-        entry.map_or(Ok(()), has_the_usual_home)?;
+        has_the_usual_folder(entry)?;
+        if entry.env.iter().all(keep) {
+            return Ok(());
+        }
         let deadline = tokio::time::Instant::now() + LIST_WAIT;
         loop {
             let done = native_registry::update_entry(held, |entry| {

@@ -20,6 +20,7 @@ mod tests {
     };
     use cashpilot_desktop_runtime::turn::{HelperLock, WORK_WAIT, WorkTurn};
     use cashpilot_desktop_start::Parts;
+    use cashpilot_desktop_start::deploy::Choice;
     use cashpilot_desktop_start::helper::{EndSignal, LogEvents, wait_for_the_work, work};
     use cashpilot_desktop_start::native::NativeParts;
     use cashpilot_desktop_start::program::{Answer, OwnProgram};
@@ -613,10 +614,10 @@ docker:
         assert_eq!(computer.starts().len(), 4);
     }
 
-    /// The earlier version ran the program with another home folder, so its identity is there. This
-    /// version starts nothing and leaves the entry as it is. Without that variable the next start
-    /// would make a new identity.
-    async fn an_identity_in_another_home_is_left_alone() {
+    /// The earlier version ran the program with another home or data folder, so its identity is
+    /// there. This version starts nothing, says so once, and leaves the entry as it is. Without that
+    /// variable or argument the next deploy would make a new identity.
+    async fn an_identity_in_another_folder_is_left_alone() {
         let computer = Computer2x::new().await;
         assert_eq!(computer.first_start().state, TakeoverState::Done);
         let theirs = computer.the_earlier_version_starts_it().await;
@@ -637,21 +638,54 @@ docker:
         until("its end", || computer.running().is_empty()).await;
         let done = computer.first_start();
         assert_eq!(done.state, TakeoverState::Done, "{}", done.detail);
-        let docker = no_docker();
-        let app = with_parts(our_parts(&docker));
-        let turn = WorkTurn::for_window(&computer.app, WORK_WAIT, &|| false).unwrap();
-        let on = tokio::runtime::Handle::current();
-        let opts = options(&computer.app, false);
-        app.desktop.start(opts, &on, &turn).unwrap();
-        app.desktop.native.look_after().await;
-        for refused in [
-            app.desktop.start_service("mysterium").await,
-            app.desktop.restart_service("mysterium").await,
-        ] {
-            assert!(refused.unwrap_err().contains(why));
+        let elsewhere = computer.home.join("other").display().to_string();
+        let args = |more: &[&str]| {
+            computer.change_the_list(|entry| {
+                entry["env"] = json!([]);
+                entry["args"] = json!(more);
+            });
+        };
+        for case in 0..5 {
+            match case {
+                0 => assert!(raw() == before),
+                1 => args(&[&format!("--data-dir={elsewhere}"), "service"]),
+                2 => args(&["--data-dir", &elsewhere, "service"]),
+                3 => args(&[&format!("--config-dir={elsewhere}"), "service"]),
+                _ => args(&["--config-dir", &elsewhere, "service"]),
+            }
+            let before = raw();
+            let docker = no_docker();
+            let app = with_parts(our_parts(&docker));
+            let turn = WorkTurn::for_window(&computer.app, WORK_WAIT, &|| false).unwrap();
+            let on = tokio::runtime::Handle::current();
+            let opts = options(&computer.app, false);
+            app.desktop.start(opts, &on, &turn).unwrap();
+            let told = || {
+                app.events
+                    .errors()
+                    .iter()
+                    .filter(|e| e.contains(why))
+                    .count()
+            };
+            until("the reason", || told() > 0).await;
+            for _ in 0..3 {
+                app.desktop.native.look_after().await;
+            }
+            assert_eq!(told(), 1, "each round tells it");
+            let deploys = &app.desktop.deploys;
+            for refused in [
+                app.desktop.start_service("mysterium").await,
+                app.desktop.restart_service("mysterium").await,
+                deploys
+                    .deploy("mysterium", &BTreeMap::new(), Choice::default())
+                    .await
+                    .map(drop),
+            ] {
+                assert!(refused.unwrap_err().contains(why), "case {case}");
+            }
+            app.close().await;
+            assert!(raw() == before, "the entry changed, case {case}");
         }
-        app.close().await;
-        assert!(raw() == before, "the entry changed");
         assert_eq!(computer.running(), [0; 0]);
     }
 
@@ -709,7 +743,7 @@ docker:
         on.block_on(it_was_used_in_the_earlier_version_meanwhile());
         on.block_on(a_second_takeover_that_was_cut_off());
         on.block_on(the_earlier_version_runs_beside_this_one());
-        on.block_on(an_identity_in_another_home_is_left_alone());
+        on.block_on(an_identity_in_another_folder_is_left_alone());
         println!("native_gate: 8 passed; 0 failed");
     }
 }
