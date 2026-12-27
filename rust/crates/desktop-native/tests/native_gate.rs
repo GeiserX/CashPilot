@@ -171,6 +171,8 @@ mod unix_gate_tests {
         test_gate_that_answers_late_is_a_start().await;
         test_gate_start_that_failed_on_the_disk_changes_no_wish().await;
         test_gate_start_that_is_in_the_list_is_a_good_one().await;
+        #[cfg(target_os = "linux")]
+        test_gate_start_before_a_clock_change_is_confirmed().await;
         test_gate_start_that_nobody_noted_is_a_good_one().await;
         test_gate_redeploy_that_does_not_start_keeps_the_old_version().await;
         test_gate_program_that_cannot_be_read_stays_recoverable().await;
@@ -567,6 +569,45 @@ mod unix_gate_tests {
                 assert!(!now.extra.contains_key("starting"), "{case}");
                 assert!(!now.extra.contains_key("wantedWhenStarted"), "{case}");
             }
+        }
+    }
+
+    /// Somebody set the clock while a start was not confirmed. On Linux the start time of every
+    /// process moves with it. The program is still known, and it is not started a second time.
+    #[cfg(target_os = "linux")]
+    async fn test_gate_start_before_a_clock_change_is_confirmed() {
+        let url = "https://example.invalid/earner";
+        let body = script("while :; do sleep 1; done");
+        for way in ["take over", "start"] {
+            let dir = tempfile::tempdir().unwrap();
+            let p = make_provider(dir.path(), &[(url, body.clone())]);
+            let held = p.lock_for_change("demo", "Demo", 0).await.unwrap();
+            let info = p.deploy(&held, &make_spec("demo", url, &body), None).await;
+            let pid: i32 = info.unwrap().container_id.parse().unwrap();
+            update_entry(&held, |e| {
+                let e = e.as_mut().unwrap();
+                e.create_time -= 60_000;
+                e.desired = "stopped".into();
+                for mark in ["starting", "wantedWhenStarted"] {
+                    e.extra.insert(mark.into(), true.into());
+                }
+            })
+            .unwrap();
+            p.detach_all().await;
+            let next = make_provider(dir.path(), &[]);
+            let done = match way {
+                "start" => next.start(&held, "demo").await.map(|()| true),
+                _ => {
+                    drop(held);
+                    next.take_over_slug("demo").await
+                }
+            };
+            let entry = next.read_registry().unwrap().entries["demo"].clone();
+            let held = next.lock_for_change("demo", "Demo", 0).await.unwrap();
+            next.stop(&held, "demo", 0).await.unwrap();
+            assert_eq!(done, Ok(true), "{way}");
+            assert_eq!((entry.pid, entry.desired.as_str()), (pid, "running"));
+            assert!(!entry.extra.contains_key("starting"), "{way}: {entry:?}");
         }
     }
 
@@ -1758,7 +1799,8 @@ fn main() {
             return;
         }
         rt.block_on(unix_gate_tests::run_all());
-        println!("native_gate: 22 passed; 0 failed");
+        let count = 22 + usize::from(cfg!(target_os = "linux"));
+        println!("native_gate: {count} passed; 0 failed");
     }
     #[cfg(windows)]
     {

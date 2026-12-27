@@ -2935,7 +2935,15 @@ impl NativeProvider {
         e: &NativeRegistryEntry,
     ) -> Result<(), NativeError> {
         let (exe_path, ct) = self.child_identity(e.pid, &e.bin_path).await?;
-        if exe_path.is_empty() || (e.create_time != 0 && ct != 0 && ct != e.create_time) {
+        // On Linux the start time moves with the clock of the computer, and this mark does not.
+        let same = match (load_boot_ticks(e), look_at_pid(e.pid)) {
+            (Some((boot, ticks)), LiveProcessProbe::Alive(now)) => {
+                linux_same_boot_ticks(boot, ticks, now.boot_id.as_deref(), now.start_ticks)
+            }
+            _ => None,
+        };
+        let same = same.unwrap_or(e.create_time == 0 || ct == 0 || ct == e.create_time);
+        if exe_path.is_empty() || !same {
             return Err(NativeError::Text(format!(
                 "starting process pid={} exited before its identity could be confirmed",
                 e.pid
