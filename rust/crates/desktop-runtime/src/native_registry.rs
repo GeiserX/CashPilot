@@ -62,7 +62,9 @@ fn state_path(app_dir: &Path) -> PathBuf {
 /// The list as it is now. No file is an empty list. A link or a pipe in its place is
 /// refused, because it could name the services of another folder or never end.
 pub fn read(app_dir: &Path) -> Result<NativeRegistry, String> {
-    let Some(raw) = read_native_state_no_follow(app_dir).map_err(|e| e.to_string())? else {
+    let raw = crate::fault::reached("look at", Path::new("the list"))
+        .and_then(|()| read_native_state_no_follow(app_dir));
+    let Some(raw) = raw.map_err(|e| e.to_string())? else {
         return Ok(NativeRegistry::default());
     };
     if raw.trim() == "null" {

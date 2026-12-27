@@ -18,6 +18,7 @@ use cashpilot_desktop_app::{
     ContainerError, ContainerInfo, ContainerRuntime, DeploymentRecord, DesktopApp, DirectStart,
     RemovalPlan, RemovalResult, Work,
 };
+use cashpilot_desktop_earnings::fields::field_secrets;
 use cashpilot_desktop_native::firewall::{
     AdminStep, HostFirewall, NativeFirewall, name_admin_approval,
 };
@@ -417,21 +418,30 @@ impl Native {
         env.into_iter().map(|(key, _)| key).collect()
     }
 
-    /// Take out of the entry of the held service what the catalog does not declare for its
-    /// program. An earlier version wrote all saved logins there, as plain text, and a start again
-    /// gives the program what the entry has. The process that runs is not touched.
+    /// The names of the logins of `slug` that its program does not get: those for its earnings, and
+    /// the secret ones of its container. `None`: the catalog does not know the service.
+    fn logins(&self, slug: &str) -> Option<BTreeSet<String>> {
+        let service = self.catalog.get(slug)?;
+        let secret = service.docker.env.iter().filter(|f| f.secret);
+        let mut names: BTreeSet<String> = secret.map(|f| f.key.clone()).collect();
+        names.extend(
+            field_secrets(slug)
+                .into_iter()
+                .map(|(key, _)| key.to_owned()),
+        );
+        let declared = self.declared(slug);
+        names.retain(|name| !declared.contains(name));
+        Some(names)
+    }
+
+    /// Take the logins out of the entry of the held service that its program does not get. An
+    /// earlier version wrote all saved logins there, as plain text, and a start again gives the
+    /// program what the entry has. The process that runs is not touched, and what else is there
+    /// stays: the user can have set it. `Err`: nothing may start by this entry now.
     ///
     /// Not before the takeover ended: that one sees in the entry which data folder the program has.
-    async fn forget_undeclared(&self, held: &ServiceLock) -> Result<(), String> {
-        let declared = self.declared(held.slug());
-        let keep = |var: &String| {
-            let key = var.split_once('=').map_or(var.as_str(), |(key, _)| key);
-            declared.contains(key)
-        };
-        // Who reads the list next says what is wrong with it.
-        let Ok(list) = native_registry::read(held.app_dir()) else {
-            return Ok(());
-        };
+    async fn forget_logins(&self, held: &ServiceLock) -> Result<(), String> {
+        let list = native_registry::read(held.app_dir()).map_err(|e| e.to_string())?;
         let Some(entry) = list.entries.get(held.slug()) else {
             return Ok(());
         };
@@ -439,6 +449,16 @@ impl Native {
             return Ok(());
         }
         has_the_usual_folder(entry)?;
+        if entry.env.is_empty() {
+            return Ok(());
+        }
+        let logins = self.logins(held.slug());
+        let logins =
+            logins.ok_or_else(|| say("go.services.unknownService", &[("slug", held.slug())]))?;
+        let keep = |var: &String| {
+            let key = var.split_once('=').map_or(var.as_str(), |(key, _)| key);
+            !logins.contains(key)
+        };
         if entry.env.iter().all(keep) {
             return Ok(());
         }
@@ -496,7 +516,7 @@ impl Native {
     pub(crate) async fn start(&self, alone: Alone, slug: &str) -> Result<(), String> {
         let events = ("started", "start_error");
         self.change(alone, slug, events, |p, held, _| async move {
-            let clean = self.forget_undeclared(&held).await;
+            let clean = self.forget_logins(&held).await;
             clean.map_err(NativeError::Text)?;
             p.start(&held, slug).await
         })
@@ -508,7 +528,7 @@ impl Native {
         self.change(alone, slug, events, |p, held, secs| async move {
             let done = p.stop(&held, slug, secs).await;
             // A stop never waits for this, and never fails because of it.
-            let _ = self.forget_undeclared(&held).await;
+            let _ = self.forget_logins(&held).await;
             done
         })
         .await
@@ -517,7 +537,7 @@ impl Native {
     pub(crate) async fn restart(&self, alone: Alone, slug: &str) -> Result<(), String> {
         let events = ("restarted", "restart_error");
         self.change(alone, slug, events, |p, held, secs| async move {
-            let clean = self.forget_undeclared(&held).await;
+            let clean = self.forget_logins(&held).await;
             clean.map_err(NativeError::Text)?;
             p.restart(&held, slug, secs).await
         })
@@ -569,7 +589,7 @@ impl Native {
             return Err(why);
         }
         // When the new program cannot take its place, the one from before starts again.
-        self.forget_undeclared(&alone.lock).await?;
+        self.forget_logins(&alone.lock).await?;
         let declared = self.declared(slug);
         let mut env = wanted.env;
         env.retain(|key, _| declared.contains(key));
@@ -793,8 +813,9 @@ impl Native {
         }
         // What cannot be settled now is looked at again in the next round.
         let _ = provider.settle_start(&held, slug).await;
-        if let Err(e) = self.forget_undeclared(&held).await {
+        if let Err(e) = self.forget_logins(&held).await {
             self.app.tell(&e);
+            let _ = self.write_row(slug);
             return false;
         }
         let list = provider.read_registry();

@@ -1021,6 +1021,60 @@ async fn an_update_that_ends_in_its_download_keeps_the_old_version() {
     assert_eq!(recorded(home.path(), SLUG, "deploy_error"), [""; 0]);
 }
 
+/// Without the catalog, or while the list cannot be read, nobody can say what of the entry is a
+/// login. Then nothing is written and nothing starts, and the next try asks again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn nothing_starts_with_logins_that_nobody_could_take_out() {
+    let mut home = Home::new();
+    home.docker.set_down(true);
+    let first = home.session(async |app| {
+        app.deploy(Choice::default()).await.unwrap();
+        home.pid()
+    });
+    end(&first).await;
+    home.add_the_login();
+    home.add_to_the_entry("OWN_SETTING=mine");
+    let before = home.list();
+    home.version = None;
+    home.session(async |app| {
+        app.desktop.native.look_after().await;
+        let unknown = say("go.services.unknownService", &[("slug", SLUG)]);
+        let why = app.desktop.start_service(SLUG).await.unwrap_err();
+        assert_eq!(why, unknown);
+        assert!(home.list() == before, "the entry changed");
+        assert_ne!(home.status(), "running");
+    });
+
+    home.version = Some("one");
+    // The app must not have cleaned it before the read that fails.
+    home.each_round = |_, _| {};
+    let app = home.open();
+    until("a start", || home.status() == "running").await;
+    let d = &app.desktop;
+    d.stop_service(SLUG).await.unwrap();
+    home.environment().await;
+    home.add_the_login();
+    let before = home.list();
+    let failed = Arc::new(AtomicBool::new(false));
+    let once = Arc::clone(&failed);
+    set_hook(Some(Box::new(move |point| {
+        match point == "look at the list" && !once.swap(true, Ordering::SeqCst) {
+            true => Err(std::io::Error::other("the disk")),
+            false => Ok(()),
+        }
+    })));
+    let why = d.start_service(SLUG).await;
+    set_hook(None);
+    assert!(failed.load(Ordering::SeqCst));
+    assert!(why.unwrap_err().contains("the disk"));
+    assert!(home.list() == before, "the entry changed");
+    d.start_service(SLUG).await.unwrap();
+    let got = home.environment().await;
+    assert_eq!(got, ["OWN_SETTING=mine"]);
+    assert!(!home.list().contains(&key()));
+    app.close().await;
+}
+
 /// Who waits for another change of the service reads that.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_change_that_waits_says_so() {
