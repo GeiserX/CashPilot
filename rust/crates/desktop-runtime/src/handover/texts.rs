@@ -560,6 +560,11 @@ pub fn identity_is_held(who: &str, folder: &Path) -> String {
     )
 }
 
+/// The settings of a node do not say clearly where its identity is.
+pub fn identity_is_unclear(file: &Path) -> String {
+    text("identity_is_unclear", &[("file", &shown(file))])
+}
+
 /// A cause that has no text of its own, and the steps.
 pub fn cause_and_steps(cause: &str, steps: &str) -> String {
     text("cause_and_steps", &[("cause", cause), ("steps", steps)])
@@ -700,6 +705,7 @@ mod tests {
             folder_not_checked(),
             identity_in_use("7", path),
             identity_is_held("helper (7)", path),
+            identity_is_unclear(path),
         ];
         for os in [TargetOs::MacOs, TargetOs::Windows, TargetOs::Linux] {
             all.extend([
