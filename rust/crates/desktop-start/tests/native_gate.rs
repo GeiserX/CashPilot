@@ -53,8 +53,10 @@ mod tests {
     const CUT_OFF: &str = "CASHPILOT_TEST_CUT_OFF";
     const UNREADABLE: &str = "CASHPILOT_TEST_UNREADABLE_LIST";
     const DATA: &str = "CASHPILOT_TEST_DATA";
-    /// The catalog has the program of the earlier version, and chooses its service types.
+    /// The catalog has the program of the earlier version, for this processor or only for
+    /// [`ANOTHER`], and chooses its service types.
     const CHOOSES: &str = "CASHPILOT_TEST_CHOOSES_TYPES";
+    const ANOTHER: &str = "another processor";
     const CHOSEN: &str = "--udp.ports=${UDP_PORTS} service --agreed-terms-and-conditions \
                           --active-services=data_transfer,dvpn,monitoring";
     /// What an order to the window came to.
@@ -110,7 +112,10 @@ docker:
             "archive": "none", "bin": "myst",
         });
         let (mut command, mut env) = ("run", json!([]));
-        if std::env::var_os(CHOOSES).is_some() {
+        if let Ok(processor) = std::env::var(CHOOSES) {
+            if processor == ANOTHER {
+                binary["arch"] = json!(if arch == "arm64" { "amd64" } else { "arm64" });
+            }
             let list: Value = serde_json::from_str(&LIST.replace("@PID@", "0")).unwrap();
             binary["sha256"] = list["entries"]["mysterium"]["sha256"].clone();
             command = CHOSEN;
@@ -530,47 +535,64 @@ docker:
 
     /// Mysterium offers several service types, and the catalog chooses the ones that CashPilot
     /// supports. A program without that choice is started once with the arguments of the catalog,
-    /// after a takeover and when it runs already. The settings of the user stay. No other
-    /// difference starts it again.
+    /// after a takeover and when it runs already. The settings of the user stay, and an empty one
+    /// is the default. No other difference starts it again.
     async fn a_program_gets_the_service_types_of_the_catalog() {
         let chosen = |ports: &str| {
             let args = CHOSEN.replace("${UDP_PORTS}", ports);
             json!(args.split_whitespace().collect::<Vec<_>>())
         };
+        let default = chosen("23000:23029");
         let computer = Computer2x::new().await;
         let old = computer.list()["args"].clone();
         let restarted = || recorded(&computer.app, "mysterium", "restarted").len();
-        let open = || computer.open_with("the_window", &[(CHOOSES, "1")]);
+        let look = async |processor: &str| {
+            let window = computer.open_with("the_window", &[(CHOOSES, processor)]);
+            window.rounds().await;
+            window.rounds().await;
+            window.close().await;
+            computer.list()["args"].clone()
+        };
 
-        let window = open();
+        computer.change_the_list(|entry| {
+            entry["env"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!("UDP_PORTS="));
+        });
+        let window = computer.open_with("the_window", &[(CHOOSES, "")]);
         computer.starts_again(&window, 2).await;
         window.rounds().await;
         window.close().await;
-        let first = computer.the_only_one();
-        assert_eq!(computer.list()["args"], chosen("23000:23029"));
+        assert_eq!(computer.list()["args"], default, "after the takeover");
+        let mut last = computer.the_only_one();
         assert_eq!((computer.starts().len(), restarted()), (2, 0));
 
-        computer.change_the_list(|entry| {
-            entry["args"] = old.clone();
-            entry["env"] = json!(["UDP_PORTS=24000:24029"]);
-        });
-        let window = open();
-        window.rounds().await;
-        window.rounds().await;
-        window.close().await;
-        assert_eq!(
-            computer.list()["args"],
-            chosen("24000:24029"),
-            "it keeps the old arguments"
-        );
-        let second = computer.the_only_one();
-        assert_ne!(second, first);
-        assert_eq!((computer.starts().len(), restarted()), (3, 1));
+        let own = chosen("24000:24029");
+        let runs = [
+            ("UDP_PORTS=", &default, ""),
+            ("UDP_PORTS=24000:24029", &own, ""),
+            ("UDP_PORTS=24000:24029", &own, ANOTHER),
+        ];
+        for (times, (saved, expected, processor)) in (1..).zip(runs) {
+            computer.change_the_list(|entry| {
+                entry["args"] = old.clone();
+                entry["env"] = json!([saved]);
+            });
+            assert_eq!(&look(processor).await, expected, "{saved} {processor}");
+            let now = computer.the_only_one();
+            assert_ne!(now, last);
+            last = now;
+            assert_eq!((computer.starts().len(), restarted()), (2 + times, times));
+        }
 
-        // Other ports alone, and another version of the program, which may not know the choice.
+        // Other ports alone, the same types in another order, and another version of the program,
+        // which may not know the choice.
         let ports = chosen("25000:25029");
+        let mut order = own.clone();
+        order[3] = json!("--active-services=monitoring,data_transfer,dvpn");
         let other = "1".repeat(64);
-        for (args, sum) in [(&ports, None), (&old, Some(&other))] {
+        for (args, sum) in [(&ports, None), (&order, None), (&old, Some(&other))] {
             computer.change_the_list(|entry| {
                 entry["args"] = args.clone();
                 if let Some(sum) = sum {
@@ -579,12 +601,9 @@ docker:
                     fs::write(mark, sum).unwrap();
                 }
             });
-            let window = open();
-            window.rounds().await;
-            window.close().await;
-            assert_eq!(computer.the_only_one(), second);
-            assert_eq!(&computer.list()["args"], args);
-            assert_eq!((computer.starts().len(), restarted()), (3, 1));
+            assert_eq!(&look("").await, args);
+            assert_eq!(computer.the_only_one(), last, "{args}");
+            assert_eq!((computer.starts().len(), restarted()), (5, 3));
         }
     }
 

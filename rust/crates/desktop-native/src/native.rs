@@ -33,7 +33,7 @@ use cashpilot_desktop_runtime::service_lock::{
 use cashpilot_desktop_runtime::uninstall::{EntryOwnership, ProcessProbe, entry_ownership};
 use regex::Regex;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::io::{self, BufRead, Read, Seek, Write};
 use std::path::{Path, PathBuf};
@@ -328,10 +328,12 @@ pub fn launch_args(
     args
 }
 
-/// The service types that a program with these arguments runs, when they choose some.
-fn service_types(args: &[String]) -> Option<&str> {
-    args.iter()
-        .find_map(|arg| arg.strip_prefix("--active-services="))
+/// The service types that a program with these arguments runs, when they choose some. Their order
+/// means nothing.
+fn service_types(args: &[String]) -> Option<BTreeSet<&str>> {
+    let chosen = |arg: &'_ String| arg.starts_with("--active-services=");
+    let (_, types) = args.iter().find(|arg| chosen(arg))?.split_once('=')?;
+    Some(types.split(',').collect())
 }
 
 /// Go `envSlice` (runtime.go:2302-2308). Go walks the map in random order; this
@@ -938,16 +940,21 @@ impl NativeProvider {
 
     /// The arguments of the catalog for the program of `e`, when that one runs other service types
     /// than the catalog chooses. Any other difference waits for the next deploy, and so does
-    /// another version of the program: it may not know these arguments. The settings of the user
-    /// are in the variables of the entry, and stay.
+    /// another version of the program: it may not know these arguments. The program can be the one
+    /// for another processor, from before this app was changed for the one of this computer. The
+    /// settings of the user are in the variables of the entry, and stay. An earlier version also
+    /// saved an empty field there, which is the default, as in a deploy.
     fn arguments_with_other_types(&self, e: &NativeRegistryEntry) -> Option<Vec<String>> {
         let svc = self.in_the_catalog(&e.slug)?;
-        let bin = svc.native_binary_for(&self.goos, &self.goarch)?;
-        let same_program = bin.sha256 == e.sha256 && bin.firewall_block == e.firewall_block;
-        if !same_program || native_node::has_the_usual_folder(e).is_err() {
+        let is_installed = |b: &&NativeBinary| {
+            b.os == self.goos && b.sha256 == e.sha256 && b.firewall_block == e.firewall_block
+        };
+        let bin = svc.binaries.iter().find(is_installed)?;
+        if native_node::has_the_usual_folder(e).is_err() {
             return None;
         }
         let saved = e.env.iter().filter_map(|var| var.split_once('='));
+        let saved = saved.filter(|(_, value)| !value.trim().is_empty());
         let saved = saved.map(|(key, value)| (key.to_owned(), value.to_owned()));
         let env = build_native_env(&svc, &saved.collect(), &self.hostname);
         let args = launch_args(bin, &svc, &env);
