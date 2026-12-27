@@ -1183,21 +1183,39 @@ fn scope_of(helper: &dyn HelperManager, app_dir: &Path, account_wide: bool) -> H
     }
 }
 
-/// Take the lock of the helper. `None`: the registered helper runs and has it, and the cleanup ends
-/// that one itself. An error: somebody else has it, such as a helper started by hand, or
-/// nobody can say. That one stays, and the cleanup ends.
+/// Whether the task of another copy runs a helper. An error: nobody can say. The helper of an
+/// earlier version does not know the lock of the helper, so a free lock alone proves nothing.
+fn task_runs(helper: &dyn HelperManager) -> Result<bool, String> {
+    let status = helper.status_with_timeout(crate::helper::DEFAULT_STOP_TIMEOUT);
+    status.map(|st| st.running)
+}
+
+/// Take the lock of the helper, or keep `mine`. `None`: the registered helper runs and has it, and
+/// the cleanup ends that one itself. An error: somebody else has it, such as a helper started by
+/// hand, or nobody can say. That one stays, and the cleanup ends. So it does while the task of
+/// another copy runs.
 fn look_for_the_helper(
     app_dir: &Path,
+    mine: Option<HelperLock>,
     helper: &dyn HelperManager,
     hooks: &dyn UninstallHooks,
     scope: impl FnOnce() -> HelperScope,
 ) -> Result<Option<HelperLock>, TurnError> {
-    let free = HelperLock::try_take(app_dir)
-        .map_err(|e| TurnError::Failed(format!("cannot lock {HELPER_LOCK_FILE}: {e}")))?;
+    let free = match mine {
+        Some(lock) => Some(lock),
+        None => HelperLock::try_take(app_dir)
+            .map_err(|e| TurnError::Failed(format!("cannot lock {HELPER_LOCK_FILE}: {e}")))?,
+    };
+    let scope = scope();
     if free.is_some() {
-        return Ok(free);
+        return match scope {
+            HelperScope::AnotherCopy(_) if task_runs(helper).map_err(TurnError::Failed)? => {
+                Err(TurnError::HelperStays)
+            }
+            _ => Ok(free),
+        };
     }
-    if scope() != HelperScope::Proceed {
+    if scope != HelperScope::Proceed {
         return Err(TurnError::HelperStays);
     }
     match helper.status_with_timeout(crate::helper::DEFAULT_STOP_TIMEOUT) {
@@ -1300,7 +1318,7 @@ pub fn run_uninstall(
     let (mut free_helper, mut turn) = (None, None);
     if opts.delete_data && lockable && is_there {
         let scope = || scope_of(helper, app_dir, opts.remove_account_helper);
-        match look_for_the_helper(app_dir, helper, hooks, scope) {
+        match look_for_the_helper(app_dir, None, helper, hooks, scope) {
             Ok(free) => free_helper = free,
             Err(why) => return report.stop_because_in_use(app_dir, &why),
         }
@@ -1356,9 +1374,9 @@ pub fn run_uninstall(
     //    anything is stopped.
     if let Some(lock) = &mut installation_lock
         && lock.turn.is_some()
-        && lock.helper.is_none()
     {
-        match look_for_the_helper(app_dir, helper, hooks, || helper_scope.clone()) {
+        let mine = lock.helper.take();
+        match look_for_the_helper(app_dir, mine, helper, hooks, || helper_scope.clone()) {
             Ok(free) => lock.helper = free,
             Err(why) => return report.stop_because_in_use(app_dir, &why),
         }
@@ -1388,11 +1406,23 @@ pub fn run_uninstall(
             report.lines.push(format!(
                 "Kept the background helper: it starts another copy of CashPilotClub ({program}). Pass --remove-account-helper to remove it anyway."
             ));
-            // It serves this folder, so while it runs it could start every earner again.
+            // It serves this folder, so while it runs it could start every earner again. One that
+            // was started by hand has only the lock. A free lock is kept to the end.
             if opts.remove_earners || opts.remove_all_desktop_containers {
-                let still = match helper.status_with_timeout(crate::helper::DEFAULT_STOP_TIMEOUT) {
-                    Ok(st) if !st.running => None,
-                    Ok(_) => Some("it is running".to_owned()),
+                let mut runs = task_runs(helper);
+                if let (Ok(false), Some(lock)) = (&runs, &mut installation_lock)
+                    && lock.helper.is_none()
+                {
+                    runs = HelperLock::try_take(app_dir)
+                        .map(|free| {
+                            lock.helper = free;
+                            lock.helper.is_none()
+                        })
+                        .map_err(|e| format!("cannot lock {HELPER_LOCK_FILE}: {e}"));
+                }
+                let still = match runs {
+                    Ok(false) => None,
+                    Ok(true) => Some("it is running".to_owned()),
                     Err(e) => Some(format!("cannot tell whether it is running ({e})")),
                 };
                 if let Some(why) = still {
@@ -1633,6 +1663,14 @@ pub fn run_uninstall(
     //    Addendum #1: if step 4 failed (e.g. unreadable process identity or corrupt state.json),
     //    SKIP deleting keychain secrets and the app folder so `native/` and `state.json` are kept!
     if opts.delete_data {
+        // The steps before this can take minutes, and Windows can have started the task meanwhile.
+        if installation_lock.is_some() && matches!(helper_scope, HelperScope::AnotherCopy(_)) {
+            match task_runs(helper) {
+                Ok(false) => {}
+                Ok(true) => return report.stop_because_in_use(app_dir, &TurnError::HelperStays),
+                Err(e) => return report.stop_because_in_use(app_dir, &TurnError::Failed(e)),
+            }
+        }
         let skipped = if opts.delete_shared_keychain {
             "the shared keychain entries and data folder"
         } else {
