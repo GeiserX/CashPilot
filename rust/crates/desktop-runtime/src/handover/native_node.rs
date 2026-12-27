@@ -23,7 +23,7 @@ use crate::takeover::{
     ProcIdentity, ProcProbe, StopSignal, TakeoverContext, TakeoverState, read_takeover_record,
     same_path,
 };
-use crate::uninstall::comparable_path;
+use crate::uninstall::{StartMark, comparable_path};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs;
@@ -51,7 +51,7 @@ pub struct Node {
     slug: String,
     entry: NativeRegistryEntry,
     /// The program, also as the system names it when the data folder is behind a link.
-    programs: [PathBuf; 2],
+    programs: Vec<PathBuf>,
     home: PathBuf,
 }
 
@@ -123,12 +123,8 @@ fn node(
         return Err("the list does not say whether it shall run".to_owned());
     }
     let program = Path::new(&entry.bin_path);
-    let name = match os {
-        TargetOs::Windows => "myst.exe",
-        TargetOs::MacOs | TargetOs::Linux => "myst",
-    };
     // Both ways without a link: the program is really the one in this data folder.
-    let place = Path::new("native").join(slug).join(name);
+    let place = place_of_the_program(os);
     let real = fs::canonicalize(app_dir).map(|app| app.join(&place));
     let real = real.map_err(|e| format!("the data folder cannot be read ({e})"))?;
     let found =
@@ -146,7 +142,7 @@ fn node(
     keeps_the_usual_folder(&entry, &home)?;
     let node = Node {
         slug: slug.to_owned(),
-        programs: [program.to_owned(), found],
+        programs: vec![program.to_owned(), found],
         entry,
         home,
     };
@@ -154,8 +150,23 @@ fn node(
     Ok(node)
 }
 
+/// The program in the data folder.
+fn place_of_the_program(os: TargetOs) -> PathBuf {
+    let name = match os {
+        TargetOs::Windows => "myst.exe",
+        TargetOs::MacOs | TargetOs::Linux => "myst",
+    };
+    Path::new("native").join(MYSTERIUM).join(name)
+}
+
+/// Windows does not tell capital letters in the name of a variable from small ones.
 fn home_of(env: &BTreeMap<String, String>, os: TargetOs) -> Option<PathBuf> {
-    let home = PathBuf::from(env.get(home_variable(os))?);
+    let wanted = home_variable(os);
+    let (_, home) = env.iter().find(|(name, _)| match os {
+        TargetOs::Windows => name.eq_ignore_ascii_case(wanted),
+        TargetOs::MacOs | TargetOs::Linux => *name == wanted,
+    })?;
+    let home = PathBuf::from(home);
     home.is_absolute().then_some(home)
 }
 
@@ -253,52 +264,22 @@ impl Node {
         Ok(files)
     }
 
-    fn is_program(&self, exe: &str, os: TargetOs) -> bool {
-        self.programs.iter().any(|program| match os {
-            // The real path of a file has `\\?\` in front there, and that of a process has not.
-            TargetOs::Windows => comparable_path(program) == comparable_path(Path::new(exe)),
-            _ => same_path(exe, &program.display().to_string(), os),
-        })
-    }
-
-    /// Whether a process of which the system tells only this can be the node. Of some it tells the
-    /// file name without its folder, and of others nothing.
-    fn may_be(&self, exe: Option<&str>, is_noted: bool, os: TargetOs) -> bool {
-        let programs = || {
-            self.programs
-                .each_ref()
-                .map(|path| path.display().to_string())
-        };
-        match exe.filter(|exe| !exe.trim().is_empty()) {
-            Some(exe) => self.is_program(exe, os) || is_name_of(os, &programs(), exe),
-            None => is_noted,
-        }
-    }
-
     /// The process of this node. `Err` when something runs that may be it and is not known.
     /// The start time in the list is not asked about: on Linux it moves with the clock of the
     /// computer, and nobody else runs a program out of this data folder.
     fn running(&self, ctx: &TakeoverContext<'_>) -> Result<Option<(u32, ProcIdentity)>, Stop> {
         let doubt = |pid: u32, why: &str| {
-            Stop::new(
-                guard::REASON_UNKNOWN,
+            guard::unknown(
                 format!("{} may run as process {pid}, and {why}", self.slug),
                 texts::unidentified_process(),
             )
         };
-        let noted = u32::try_from(self.entry.pid).ok().filter(|pid| *pid > 0);
+        let noted = noted_pid(&self.entry);
         let mut found = None;
-        let pids = ctx.processes.list_pids().map_err(|e| {
-            Stop::new(
-                guard::REASON_UNKNOWN,
-                format!("cannot list the running programs: {e}"),
-                texts::unidentified_process(),
-            )
-        })?;
-        for pid in pids.into_iter().filter(|pid| *pid != ctx.own_pid) {
+        for pid in other_processes(ctx)? {
             match ctx.processes.probe(pid) {
                 ProcProbe::Gone => {}
-                ProcProbe::Alive(id) if self.is_program(&id.exe_path, ctx.os) => {
+                ProcProbe::Alive(id) if is_program(&self.programs, &id.exe_path, ctx.os) => {
                     if noted != Some(pid) {
                         return Err(doubt(pid, "the earlier version has not noted it"));
                     }
@@ -311,8 +292,10 @@ impl Node {
                     exe_path, reason, ..
                 } => {
                     // The noted start time does not tell: on Linux it moves with the clock.
-                    let may_be = self.may_be(exe_path.as_deref(), noted == Some(pid), ctx.os);
-                    if may_be && !ctx.processes.is_of_another_account(pid) {
+                    let exe = exe_path.as_deref();
+                    if may_be(&self.programs, exe, noted == Some(pid), ctx.os)
+                        && !ctx.processes.is_of_another_account(pid)
+                    {
                         return Err(doubt(pid, &format!("it cannot be read ({reason})")));
                     }
                 }
@@ -330,9 +313,9 @@ impl Node {
         id: &ProcIdentity,
     ) -> Result<(), &'static str> {
         if ctx.os == TargetOs::Windows && !id.env_known {
-            return match ctx.processes.is_of_another_account(pid) {
-                true => Err("another account runs it"),
-                false => Ok(()),
+            return match ctx.processes.is_of_this_account(pid) {
+                true => Ok(()),
+                false => Err("nothing says that this account runs it"),
             };
         }
         if !id.env_known {
@@ -354,6 +337,101 @@ impl Node {
             format!("{}: {why}", self.slug),
             texts::keep_the_earlier_version(),
         )
+    }
+}
+
+fn is_program(programs: &[PathBuf], exe: &str, os: TargetOs) -> bool {
+    programs.iter().any(|program| match os {
+        // The real path of a file has `\\?\` in front there, and that of a process has not.
+        TargetOs::Windows => comparable_path(program) == comparable_path(Path::new(exe)),
+        _ => same_path(exe, &program.display().to_string(), os),
+    })
+}
+
+/// Whether a process of which the system tells only this can be the node. Of some it tells the
+/// file name without its folder, and of others nothing.
+fn may_be(programs: &[PathBuf], exe: Option<&str>, is_noted: bool, os: TargetOs) -> bool {
+    let names = || -> Vec<String> {
+        programs
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect()
+    };
+    match exe.filter(|exe| !exe.trim().is_empty()) {
+        Some(exe) => is_program(programs, exe, os) || is_name_of(os, &names(), exe),
+        None => is_noted,
+    }
+}
+
+fn noted_pid(entry: &NativeRegistryEntry) -> Option<u32> {
+    u32::try_from(entry.pid).ok().filter(|pid| *pid > 0)
+}
+
+fn other_processes(ctx: &TakeoverContext<'_>) -> Result<Vec<u32>, Stop> {
+    let mut pids = ctx.processes.list_pids().map_err(|e| {
+        guard::unknown(
+            format!("cannot list the running programs: {e}"),
+            texts::unidentified_process(),
+        )
+    })?;
+    pids.retain(|pid| *pid != ctx.own_pid);
+    Ok(pids)
+}
+
+/// What an earlier version left in a folder where this one may have worked already.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum LeftBehind {
+    /// Nothing, or the node is one that this version started.
+    Nothing,
+    /// A node that does not run. The earlier version may have given it another identity.
+    Stopped,
+    /// A node that runs, or something that can be it.
+    Runs,
+}
+
+/// This version notes `ownGroup` with each process that it starts, and `starting` before that. An
+/// earlier version knows neither, and it drops them from the whole list when it writes.
+fn is_of_this_version(entry: &NativeRegistryEntry) -> bool {
+    entry.extra.get("ownGroup") == Some(&serde_json::Value::Bool(true))
+        || crate::uninstall::may_be_starting(entry)
+}
+
+/// Ask the list and the running programs, because an earlier version that was opened in between
+/// can have left nothing else. `Err` when a node runs that is not in the list: nothing says then
+/// what it is, and a second one could start beside it. It only reads.
+pub(super) fn left_behind(
+    ctx: &TakeoverContext<'_>,
+    list: &NativeRegistry,
+) -> Result<LeftBehind, Stop> {
+    let entry = list.entries.get(MYSTERIUM);
+    if entry.is_some_and(is_of_this_version) {
+        return Ok(LeftBehind::Nothing);
+    }
+    let folder = fs::symlink_metadata(ctx.app_dir.join("native"));
+    if entry.is_none() && folder.is_err_and(|e| e.kind() == ErrorKind::NotFound) {
+        return Ok(LeftBehind::Nothing);
+    }
+    let place = place_of_the_program(ctx.os);
+    let mut programs = vec![ctx.app_dir.join(&place)];
+    programs.extend(fs::canonicalize(ctx.app_dir).map(|app| app.join(&place)));
+    programs.extend(entry.map(|entry| PathBuf::from(&entry.bin_path)));
+    let noted = entry.and_then(noted_pid);
+    let can_be_it = |pid: &u32| match ctx.processes.probe(*pid) {
+        ProcProbe::Gone => false,
+        ProcProbe::Alive(id) => is_program(&programs, &id.exe_path, ctx.os),
+        ProcProbe::Unreadable { exe_path, .. } => {
+            may_be(&programs, exe_path.as_deref(), noted == Some(*pid), ctx.os)
+                && !ctx.processes.is_of_another_account(*pid)
+        }
+    };
+    match (entry, other_processes(ctx)?.into_iter().find(can_be_it)) {
+        (None, None) => Ok(LeftBehind::Nothing),
+        (Some(_), None) => Ok(LeftBehind::Stopped),
+        (Some(_), Some(_)) => Ok(LeftBehind::Runs),
+        (None, Some(pid)) => Err(guard::unknown(
+            format!("{MYSTERIUM} may run as process {pid}, and it is not in native/state.json"),
+            texts::restart_this_computer(),
+        )),
     }
 }
 
@@ -449,19 +527,58 @@ pub(super) fn none_runs(ctx: &TakeoverContext<'_>, nodes: &[Node]) -> Result<(),
 }
 
 fn end(ctx: &TakeoverContext<'_>, node: &Node, pid: u32, id: &ProcIdentity) -> Result<(), Stop> {
+    // It counts only when the process is still the one that was looked at.
+    let mark = ctx.processes.start_mark(pid).filter(|_| {
+        matches!(ctx.processes.look(pid), ProcProbe::Alive(now)
+            if now.start_time_ms == id.start_time_ms && now.exe_path == id.exe_path)
+    });
+    let mut id = id.clone();
     let asked = u64::try_from(ctx.stop_timeout.as_millis()).unwrap_or(u64::MAX);
     let poll = u64::try_from(ctx.poll_interval.as_millis()).unwrap_or(u64::MAX);
     for (signal, wait) in [
         (StopSignal::Term, asked),
         (StopSignal::Kill, asked.min(2_000).max(poll)),
     ] {
-        let sent = ctx.processes.signal_verified(pid, id, signal);
-        if ended_within(ctx, pid, id.start_time_ms, wait) {
-            return Ok(());
+        // Again only when the clock was set, which nobody does all the time.
+        for _ in 0..3 {
+            let sent = ctx.processes.signal_verified(pid, &id, signal);
+            if !ended_within(ctx, pid, id.start_time_ms, wait) {
+                sent.map_err(|why| does_not_end(node, pid, &why))?;
+                break;
+            }
+            match after_a_clock_change(ctx, node, pid, mark.as_ref())? {
+                Some(now) => id = now,
+                None => return Ok(()),
+            }
         }
-        sent.map_err(|why| does_not_end(node, pid, &why))?;
     }
     Err(does_not_end(node, pid, "it does not end"))
+}
+
+/// On Linux the start time of a process moves with the clock of the computer. So one with another
+/// time under the same number is a new process, or still the same. The mark tells. `None`: the
+/// node ended, and what has its number now is left alone.
+fn after_a_clock_change(
+    ctx: &TakeoverContext<'_>,
+    node: &Node,
+    pid: u32,
+    mark: Option<&StartMark>,
+) -> Result<Option<ProcIdentity>, Stop> {
+    let now = ctx.processes.look(pid);
+    // After the look, so the look was at the process with this mark.
+    if mark.is_none() || ctx.processes.start_mark(pid).as_ref() != mark {
+        return Ok(None);
+    }
+    match now {
+        ProcProbe::Alive(id) if is_program(&node.programs, &id.exe_path, ctx.os) => Ok(Some(id)),
+        // A process that has ended keeps its mark until its parent has asked for it.
+        ProcProbe::Gone | ProcProbe::Alive(_) => Ok(None),
+        ProcProbe::Unreadable { reason, .. } => Err(does_not_end(
+            node,
+            pid,
+            &format!("it can no longer be read ({reason})"),
+        )),
+    }
 }
 
 fn does_not_end(node: &Node, pid: u32, why: &str) -> Stop {
@@ -476,6 +593,9 @@ fn does_not_end(node: &Node, pid: u32, why: &str) -> Stop {
 /// and none is open. While one is open the old node can still run. `Err` tells the user what is the
 /// matter and what to do. Who starts one asks each time, because an earlier version can come back.
 pub fn may_start(app_dir: &Path) -> Result<(), String> {
+    if super::flow::is_not_through(app_dir) {
+        return Err(texts::folder_not_checked());
+    }
     let unread = |cause: &str, next: &str| {
         let cause = texts::one_line(cause);
         texts::cause_and_steps(cause.trim_end_matches('.'), next)
@@ -495,12 +615,20 @@ pub fn may_start(app_dir: &Path) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    fn node_at(programs: [&str; 2]) -> Node {
-        Node {
-            slug: MYSTERIUM.to_owned(),
-            entry: NativeRegistryEntry::default(),
-            programs: programs.map(PathBuf::from),
-            home: PathBuf::new(),
+    /// Windows writes the name in capital letters, and a program may write it in another way.
+    #[test]
+    fn the_home_is_found_as_the_system_finds_it() {
+        let place = std::env::temp_dir();
+        for (name, os, found) in [
+            ("USERPROFILE", TargetOs::Windows, true),
+            ("UserProfile", TargetOs::Windows, true),
+            ("HOME", TargetOs::Windows, false),
+            ("HOME", TargetOs::Linux, true),
+            ("Home", TargetOs::Linux, false),
+        ] {
+            let env = BTreeMap::from([(name.to_owned(), place.display().to_string())]);
+            let home = found.then(|| place.clone());
+            assert_eq!(home_of(&env, os), home, "{name} {os:?}");
         }
     }
 
@@ -508,25 +636,26 @@ mod tests {
     /// place, and the real path of the file has another beginning.
     #[test]
     fn a_program_behind_a_link_is_known_on_windows() {
-        let node = node_at([
+        let programs = [
             r"C:\Users\Me\CashPilot\native\mysterium\myst.exe",
             r"\\?\D:\CashPilot\native\mysterium\myst.exe",
-        ]);
+        ]
+        .map(PathBuf::from);
         for (exe, is) in [
             (r"D:\CashPilot\native\mysterium\myst.exe", true),
             (r"d:\cashpilot\native\mysterium\MYST.exe", true),
             (r"C:\Users\Me\CashPilot\native\mysterium\myst.exe", true),
             (r"D:\Other\native\mysterium\myst.exe", false),
         ] {
-            assert_eq!(node.is_program(exe, TargetOs::Windows), is, "{exe}");
+            assert_eq!(is_program(&programs, exe, TargetOs::Windows), is, "{exe}");
         }
     }
 
     /// Nothing but a name is known of a process with special rights.
     #[test]
     fn a_process_that_hides_its_place_may_be_the_node() {
-        let node = node_at(["/a/native/mysterium/myst"; 2]);
-        for (exe, noted, may_be) in [
+        let programs = [PathBuf::from("/a/native/mysterium/myst")];
+        for (exe, noted, wanted) in [
             (Some("myst"), false, true),
             (Some("/a/native/mysterium/myst"), false, true),
             (None, true, true),
@@ -535,8 +664,8 @@ mod tests {
             (Some("bash"), true, false),
             (Some("/usr/bin/myst"), true, false),
         ] {
-            let answer = node.may_be(exe, noted, TargetOs::Linux);
-            assert_eq!(answer, may_be, "{exe:?} {noted}");
+            let answer = may_be(&programs, exe, noted, TargetOs::Linux);
+            assert_eq!(answer, wanted, "{exe:?} {noted}");
         }
     }
 }

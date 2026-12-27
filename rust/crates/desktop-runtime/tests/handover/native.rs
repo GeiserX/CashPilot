@@ -117,6 +117,28 @@ fn nodes_that_run(world: &World) -> usize {
     })
 }
 
+/// This version notes with each process that it started it.
+fn started_by_this_version(world: &World) {
+    let list = fs::read_to_string(world.app.join(NATIVE)).unwrap();
+    if list.contains(r#""mysterium""#) {
+        change_entry(world, |e| e["ownGroup"] = true.into());
+    }
+}
+
+/// A finished takeover, and then the earlier version starts its node in the same folder again. It
+/// has no background earning, so nothing but the node tells of it.
+fn only_the_node_is_back() -> (tempfile::TempDir, Arc<World>) {
+    let (tmp, world) = node_world(true);
+    world.done();
+    world.set(|is| {
+        is.registration = None;
+        is.events.clear();
+        let running = node_process(&world.app, home(&world));
+        is.processes.insert(NODE, running);
+    });
+    (tmp, world)
+}
+
 fn identity(world: &World) -> BTreeMap<String, Vec<u8>> {
     picture(&home(world).join(KEYSTORE), &|rel| {
         [".DS_Store", "Archive.zip", "old"].contains(&rel)
@@ -194,6 +216,7 @@ fn a_node_of_this_version_is_left_alone() {
     world.done();
     let running = node_process(&world.app, home(&world));
     world.set(|is| is.processes.insert(NODE, running));
+    started_by_this_version(&world);
     assert!(!world.done().migrated);
     assert_eq!(nodes_that_run(&world), 1);
     for (name, make) in DOUBTS_IN_THE_FILES.iter().chain(DOUBTS_IN_THE_PROCESSES) {
@@ -202,6 +225,13 @@ fn a_node_of_this_version_is_left_alone() {
         let running = node_process(&world.app, home(&world));
         world.set(|is| is.processes.insert(NODE, running));
         make(&world);
+        if *name == NO_ENTRY {
+            continue;
+        }
+        // The note of a start says it too, before the start is confirmed.
+        if *name != NOT_CONFIRMED {
+            started_by_this_version(&world);
+        }
         assert!(!world.done().migrated, "{name}");
         assert_eq!(may_start(&world.app), Ok(()), "{name}");
     }
@@ -226,6 +256,12 @@ fn a_node_of_an_earlier_version_that_came_back_is_taken_over_again() {
     assert_eq!((nodes_that_run(&world), kept(&world.app).len()), (0, 2));
     assert_eq!(may_start(&world.app), Ok(()));
 
+    // Also when it has written nothing yet: it looks after the node of the list from now on.
+    let (_tmp, world) = back();
+    started_by_this_version(&world);
+    assert!(world.done().migrated);
+    assert_eq!(nodes_that_run(&world), 0);
+
     for (name, make) in DOUBTS_IN_THE_FILES.iter().chain(DOUBTS_IN_THE_PROCESSES) {
         let (_tmp, world) = back();
         make(&world);
@@ -233,6 +269,295 @@ fn a_node_of_an_earlier_version_that_came_back_is_taken_over_again() {
         world.refused();
         assert_eq!(world.get(|is| is.processes.clone()), processes, "{name}");
         assert!(may_start(&world.app).is_err(), "{name}");
+    }
+}
+
+/// The same without background earning: only the list and the node itself say that the earlier
+/// version was there. Nothing starts a second node while it runs, not even in this process.
+#[test]
+fn a_node_that_came_back_alone_is_taken_over_again() {
+    let (_tmp, world) = only_the_node_is_back();
+    fs::write(key(&world, "UTC--2"), key_of(&"cd".repeat(20))).unwrap();
+    let steps = world.check().planned_steps.join("\n");
+    assert!(steps.contains("stop mysterium"), "{steps}");
+    let (at, points) = (world.clone(), Rc::new(Cell::new(0)));
+    let seen = points.clone();
+    let out = hooked(
+        move |point| {
+            seen.set(seen.get() + 1);
+            assert!(may_start(&at.app).is_err(), "{point}");
+            Ok(())
+        },
+        || world.done(),
+    );
+    assert!(points.get() > 10);
+    assert!(out.migrated);
+    assert_eq!((nodes_that_run(&world), kept(&world.app).len()), (0, 2));
+    assert_eq!(may_start(&world.app), Ok(()));
+    assert!(!world.done().migrated, "once is enough");
+
+    // The earlier version drops what this one notes for a start that is not confirmed.
+    let doubts = DOUBTS_IN_THE_FILES.iter().chain(DOUBTS_IN_THE_PROCESSES);
+    for (name, make) in doubts.filter(|(name, _)| *name != NOT_CONFIRMED) {
+        let (_tmp, world) = only_the_node_is_back();
+        make(&world);
+        let processes = world.get(|is| is.processes.clone());
+        assert_eq!(world.check().exit_code, 1, "{name}");
+        world.refused();
+        assert_eq!(world.get(|is| is.processes.clone()), processes, "{name}");
+        assert!(may_start(&world.app).is_err(), "{name}");
+        // The next process has only the record to go by.
+        let record = read_takeover_record(&world.app).unwrap().unwrap();
+        assert_eq!((record.state, record.ours), (TakeoverState::Refused, true));
+    }
+}
+
+/// The earlier version has started the node and stopped it again, or its process is gone. The
+/// identity can be another one since then, so it gets a copy. Nothing about it locks the user out.
+#[test]
+fn an_identity_of_the_earlier_version_gets_a_copy_also_when_the_node_is_stopped() {
+    for pid in [0, NODE] {
+        let back = || {
+            let (tmp, world) = only_the_node_is_back();
+            world.set(|is| is.processes.remove(&NODE));
+            put(&world, NATIVE, &list_of(&world.app, pid));
+            (tmp, world)
+        };
+        let (_tmp, world) = back();
+        let first = identity(&world);
+        fs::write(key(&world, "UTC--2"), key_of(&"cd".repeat(20))).unwrap();
+        let steps = world.check().planned_steps.join("\n");
+        assert!(steps.contains("identity of mysterium"), "{steps}");
+        for _ in 0..2 {
+            assert!(!world.done().migrated);
+            let copies = kept(&world.app);
+            assert_eq!(copies.len(), 2, "{pid}");
+            assert!(copies.contains(&first) && copies.contains(&identity(&world)));
+            assert_eq!(may_start(&world.app), Ok(()));
+        }
+        for (name, make) in DOUBTS_IN_THE_FILES {
+            let (_tmp, world) = back();
+            make(&world);
+            world.done();
+            assert_eq!(may_start(&world.app), Ok(()), "{name}");
+        }
+
+        // A copy that was not written is no copy.
+        let (_tmp, world) = back();
+        fs::write(key(&world, "UTC--2"), key_of(&"cd".repeat(20))).unwrap();
+        let full = |point: &str| match point.starts_with("publish identity-") {
+            true => Err(Error::new(ErrorKind::StorageFull, "disk full")),
+            false => Ok(()),
+        };
+        hooked(full, || world.refused());
+        assert!(may_start(&world.app).is_err());
+        world.done();
+        assert_eq!(kept(&world.app).len(), 2);
+    }
+}
+
+/// The earlier version removed its service while the node did not end. Nothing says what runs
+/// there, so no second one starts beside it, and a new start of the computer ends it.
+#[test]
+fn a_node_that_is_in_no_list_keeps_the_folder_closed() {
+    let no_entry = |w: &World| put(w, NATIVE, r#"{"entries":{}}"#);
+    let no_list = |w: &World| fs::remove_file(w.app.join(NATIVE)).unwrap();
+    let removed: [&dyn Fn(&World); 2] = [&no_entry, &no_list];
+    for remove in removed {
+        for (taken_over, only_a_name) in
+            [(true, false), (true, true), (false, false), (false, true)]
+        {
+            let (_tmp, world) = match taken_over {
+                true => only_the_node_is_back(),
+                false => node_world(true),
+            };
+            sql(&world, "DELETE FROM deployments");
+            remove(&world);
+            if only_a_name {
+                change_process(&world, |id| id.exe_path = PROGRAM.to_owned());
+                world.set(|is| is.unreadable = Some(NODE));
+            }
+            assert_eq!(world.check().exit_code, 1);
+            let out = world.refused();
+            assert_eq!(out.reason, "feature_unknown", "{}", out.detail);
+            let steps = texts::restart_this_computer();
+            assert!(out.detail.contains(&steps), "{}", out.detail);
+            assert_eq!(
+                world.events().iter().filter(|e| e.ends_with(" 60")).count(),
+                0
+            );
+            assert!(may_start(&world.app).is_err());
+            world.set(|is| is.processes.remove(&NODE));
+            world.done();
+            assert_eq!(may_start(&world.app), Ok(()));
+        }
+    }
+}
+
+/// A folder of this version that is refused says so to everybody who asks later, and the next
+/// start after the repair opens it again with all that its record knew.
+#[test]
+fn a_refused_folder_starts_no_service_until_it_is_repaired() {
+    let (_tmp, world) = node_world(false);
+    world.done();
+    let before = TakeoverRecord {
+        news: true,
+        undecryptable_rows: 3,
+        ..read_takeover_record(&world.app).unwrap().unwrap()
+    };
+    assert!(before.client_id.is_some());
+    put(&world, RECORD, &serde_json::to_string(&before).unwrap());
+    let list = fs::read_to_string(world.app.join(NATIVE)).unwrap();
+    for _ in 0..2 {
+        put(&world, NATIVE, "{");
+        for role in [CallerRole::Window, CallerRole::Daemon] {
+            let out = world.with(role, |ctx| run(ctx).unwrap());
+            assert_eq!(out.state, TakeoverState::Refused);
+            assert!(out.detail.contains("native/state.json"), "{}", out.detail);
+            assert!(may_start(&world.app).is_err());
+            let rec = read_takeover_record(&world.app).unwrap().unwrap();
+            assert_eq!((rec.state, rec.ours), (TakeoverState::Refused, true));
+            assert_eq!(rec.detail, out.detail);
+            assert_eq!(
+                (rec.client_id, rec.news, rec.undecryptable_rows),
+                (before.client_id.clone(), true, 3)
+            );
+        }
+        put(&world, NATIVE, &list);
+        assert!(!world.done().migrated);
+        assert_eq!(may_start(&world.app), Ok(()));
+        let rec = read_takeover_record(&world.app).unwrap().unwrap();
+        assert_eq!(
+            (rec.client_id, rec.news, rec.undecryptable_rows),
+            (before.client_id.clone(), true, 3)
+        );
+    }
+}
+
+/// The folder belongs to a removal that did not finish, so nothing is written there. The process
+/// that was refused starts nothing all the same.
+#[test]
+fn a_folder_that_is_being_removed_is_left_as_it_is_and_starts_nothing() {
+    let (_tmp, world) = node_world(false);
+    world.done();
+    put(
+        &world,
+        cashpilot_desktop_runtime::paths::ERASE_MARKER_FILE,
+        "",
+    );
+    let before = picture(&world.app, &|_| false);
+    assert_eq!(world.refused().reason, "uninstall_in_progress");
+    assert_eq!(picture(&world.app, &|_| false), before);
+    assert!(may_start(&world.app).is_err());
+}
+
+/// The refusal cannot be noted: the record still says that all is well. The process that was
+/// refused knows better.
+#[test]
+fn a_refusal_that_cannot_be_noted_counts_all_the_same() {
+    let (_tmp, world) = node_world(false);
+    world.done();
+    let list = fs::read_to_string(world.app.join(NATIVE)).unwrap();
+    put(&world, NATIVE, "{");
+    let full = |point: &str| match point == "write takeover.json" {
+        true => Err(Error::new(ErrorKind::StorageFull, "disk full")),
+        false => Ok(()),
+    };
+    hooked(full, || world.refused());
+    let state = || read_takeover_record(&world.app).unwrap().unwrap().state;
+    assert_eq!(state(), TakeoverState::Done);
+    assert!(may_start(&world.app).is_err());
+    put(&world, NATIVE, &list);
+    world.done();
+    assert_eq!(may_start(&world.app), Ok(()));
+}
+
+/// The clock is set while the node ends. The system then names another start time, and the stop
+/// leaves the node alone. The mark says that it is still the same one.
+#[test]
+fn a_node_ends_also_when_the_clock_is_set() {
+    for times in [1, 2] {
+        let (_tmp, world) = node_world(true);
+        let at = world.clone();
+        hooked(
+            move |point| {
+                if point.starts_with("end ") {
+                    at.set(|is| {
+                        is.marks.insert(NODE, 1);
+                        is.clock_changes = times;
+                    });
+                }
+                Ok(())
+            },
+            || world.done(),
+        );
+        let stops = |e: &String| e.ends_with(" 60");
+        assert_eq!(world.events().iter().filter(|e| stops(e)).count(), 1);
+        assert_eq!(nodes_that_run(&world), 0);
+        assert_eq!(may_start(&world.app), Ok(()));
+    }
+}
+
+/// The node has ended by itself, and its number has gone to another program, or to a new node. That
+/// one never gets the signal.
+#[test]
+fn what_got_the_number_of_the_node_is_never_ended() {
+    for is_a_node in [false, true] {
+        let (_tmp, world) = node_world(true);
+        let at = world.clone();
+        let out = hooked(
+            move |point| {
+                if point.starts_with("end ") {
+                    let mut other = node_process(&at.app, home(&at));
+                    other.start_time_ms += 1;
+                    if !is_a_node {
+                        other.exe_path = "/usr/bin/other".to_owned();
+                    }
+                    at.set(|is| {
+                        is.marks.insert(NODE, 1);
+                        is.takes_the_number = Some(other);
+                    });
+                }
+                Ok(())
+            },
+            || world.start(),
+        );
+        let signals = world.events();
+        assert!(!signals.iter().any(|e| e.ends_with(" 60")), "{signals:?}");
+        assert!(world.get(|is| is.processes.contains_key(&NODE)));
+        let done = out.state == TakeoverState::Done;
+        assert_eq!(
+            (done, may_start(&world.app).is_ok()),
+            (!is_a_node, !is_a_node)
+        );
+    }
+}
+
+/// Windows does not show the home folder of another program, only who runs it. When it does not
+/// say that either, nobody knows which identity the node uses.
+#[test]
+fn a_node_of_an_unknown_owner_is_not_touched_on_windows() {
+    for unknown in [true, false] {
+        let (tmp, world) = current_folder(false);
+        fs::remove_file(tmp.path().join(RECORD)).unwrap();
+        with_node(&world, true);
+        change_process(&world, |id| id.env_known = false);
+        world.set(|is| {
+            is.os = Some(TargetOs::Windows);
+            is.owners_unknown = unknown;
+        });
+        let out = world.start();
+        let expected = match unknown {
+            true => (TakeoverState::Refused, 1),
+            false => (TakeoverState::Done, 0),
+        };
+        assert_eq!(
+            (out.state, nodes_that_run(&world)),
+            expected,
+            "{}",
+            out.detail
+        );
+        assert_eq!(may_start(&world.app).is_err(), unknown);
     }
 }
 
@@ -266,6 +591,9 @@ fn what_starts_while_the_node_ends_keeps_the_takeover_open() {
         assert_eq!(may_start(&world.app), Ok(()));
     }
 }
+
+const NO_ENTRY: &str = "a service without an entry";
+const NOT_CONFIRMED: &str = "a start that was not confirmed";
 
 type Doubt = (&'static str, fn(&World));
 
@@ -345,7 +673,7 @@ const DOUBTS_IN_THE_FILES: &[Doubt] = &[
     ("no word whether it shall run", |w| {
         change_entry(w, |e| e["desired"] = "".into())
     }),
-    ("a start that was not confirmed", |w| {
+    (NOT_CONFIRMED, |w| {
         change_entry(w, |e| e["starting"] = true.into())
     }),
     ("an entry of another name", |w| {
@@ -354,9 +682,7 @@ const DOUBTS_IN_THE_FILES: &[Doubt] = &[
     ("an entry without a service", |w| {
         sql(w, "DELETE FROM deployments")
     }),
-    ("a service without an entry", |w| {
-        put(w, NATIVE, r#"{"entries":{}}"#)
-    }),
+    (NO_ENTRY, |w| put(w, NATIVE, r#"{"entries":{}}"#)),
     ("one more service", |w| deployment(w, "native")),
 ];
 
@@ -462,7 +788,17 @@ fn moved(world: &World, folder: &Path) -> Computer {
 /// start one by the list, and the next start brings the takeover to its end.
 #[test]
 fn no_kill_ever_leaves_a_list_that_starts_a_second_node() {
-    let (_tmp, world) = node_world(true);
+    kills_at_every_point(node_world(true), true);
+}
+
+/// The same when the node came back after a first takeover. The record of that one says until the
+/// new one has begun that a service may start, so each program takes over before it asks.
+#[test]
+fn no_kill_stops_the_takeover_of_a_node_that_came_back() {
+    kills_at_every_point(only_the_node_is_back(), false);
+}
+
+fn kills_at_every_point((_tmp, world): (tempfile::TempDir, Arc<World>), is_first: bool) {
     let kills = tempfile::tempdir().unwrap();
     let found: Rc<RefCell<Vec<Kill>>> = Rc::default();
     let (seen, at, into) = (found.clone(), world.clone(), kills.path().to_owned());
@@ -477,7 +813,11 @@ fn no_kill_ever_leaves_a_list_that_starts_a_second_node() {
         || world.done(),
     );
     let found = found.take();
-    for wanted in ["fenced", "stopped", "end", "committed", "installed"] {
+    let wanted = ["fenced", "stopped", "end", "committed", "installed"];
+    for wanted in wanted
+        .into_iter()
+        .filter(|w| is_first || !["committed", "installed"].contains(w))
+    {
         let there = found
             .iter()
             .any(|(point, ..)| point.split(' ').next() == Some(wanted));
@@ -491,7 +831,8 @@ fn no_kill_ever_leaves_a_list_that_starts_a_second_node() {
                 while let Some((point, folder, computer)) = take(&found) {
                     let next = World::new(&folder, computer);
                     next.env.set(env.clone()).unwrap();
-                    if nodes_that_run(&next) > 0 {
+                    let begun = is_first || folder.join(".takeover.run/fenced-from.json").exists();
+                    if begun && nodes_that_run(&next) > 0 {
                         assert!(may_start(&folder).is_err(), "{point}: a second node");
                     }
                     next.done();
@@ -619,6 +960,29 @@ fn a_damaged_copy_of_the_identity_is_not_used_again() {
     assert_eq!(copies.len(), 2);
     assert!(copies.contains(&identity(&next)));
     assert!(copies.iter().any(|copy| copy[KEY_FILE] == b"damaged"));
+}
+
+/// A link in `backups/` leads to files that somebody can change or take away. It is no copy.
+#[cfg(unix)]
+#[test]
+fn a_link_is_no_copy_of_the_identity() {
+    let (_tmp, world) = node_world(true);
+    let next = killed_at_node(&world);
+    let (dir, elsewhere) = (
+        copy_folders(&next.app).remove(0),
+        tempfile::tempdir().unwrap(),
+    );
+    let moved = elsewhere.path().join("moved");
+    fs::rename(&dir, &moved).unwrap();
+    std::os::unix::fs::symlink(&moved, &dir).unwrap();
+    next.done();
+    let is_real = |dir: &PathBuf| fs::symlink_metadata(dir).unwrap().is_dir();
+    let real: Vec<_> = copy_folders(&next.app)
+        .into_iter()
+        .filter(|dir| is_real(dir) && dir.display().to_string().contains("identity-mysterium-"))
+        .collect();
+    assert_eq!(real.len(), 1);
+    assert_eq!(picture(&real[0], &|_| false), identity(&next));
 }
 
 /// The same folder, after a first try that ended right after the copy of the identity.

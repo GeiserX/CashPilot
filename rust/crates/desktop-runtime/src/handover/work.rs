@@ -310,11 +310,17 @@ pub(super) fn keep_files(
     name: &str,
     files: &BTreeMap<String, String>,
 ) -> Result<(), Stop> {
+    // A link leads to files that others can change or take away, so it is no copy.
+    let is_real = |folder: &Path| {
+        fs::symlink_metadata(folder)
+            .is_ok_and(|meta| meta.is_dir() && !super::folder::is_link(&meta))
+    };
     let holds_them = |folder: &Path| {
-        files.iter().all(|(name, text)| {
-            crate::crypto::read_regular_file_nonblocking(&folder.join(name))
-                .is_ok_and(|kept| kept == *text)
-        })
+        is_real(folder)
+            && files.iter().all(|(name, text)| {
+                crate::crypto::read_regular_file_nonblocking(&folder.join(name))
+                    .is_ok_and(|kept| kept == *text)
+            })
     };
     let failed = |e: io::Error| write_stop(app_dir, &e);
     let backups = app_dir.join("backups");

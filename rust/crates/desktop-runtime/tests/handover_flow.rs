@@ -26,6 +26,7 @@ use cashpilot_desktop_runtime::takeover::{
     read_takeover_record, run, run_check, run_daemon_with_backoff,
 };
 use cashpilot_desktop_runtime::task_read;
+use cashpilot_desktop_runtime::uninstall::StartMark;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -72,6 +73,14 @@ struct Computer {
     ends_after_a_look: Option<u32>,
     /// Of this process only the program can be read.
     unreadable: Option<u32>,
+    /// The system does not say who owns a process.
+    owners_unknown: bool,
+    /// Which start of each process this is. Only Linux says it.
+    marks: BTreeMap<u32, i64>,
+    /// So many times the clock is set right before a signal. The start times move with it.
+    clock_changes: u32,
+    /// Right before a signal this process has the number of the one that is meant.
+    takes_the_number: Option<ProcIdentity>,
     /// The environment of the processes cannot be read.
     folders_hidden: bool,
     fence_fails: bool,
@@ -375,6 +384,42 @@ impl ProcessTable for World {
             }
         });
         ProcProbe::Alive(id)
+    }
+    fn is_of_this_account(&self, _: u32) -> bool {
+        self.get(|is| !is.owners_unknown)
+    }
+    fn start_mark(&self, pid: u32) -> Option<StartMark> {
+        self.get(|is| is.marks.get(&pid).copied())
+            .map(|start_ticks| StartMark {
+                boot_id: "boot".to_owned(),
+                start_ticks,
+            })
+    }
+    /// As the real one: a process with another start time gets no signal, and that is no error.
+    fn signal_verified(
+        &self,
+        pid: u32,
+        expected: &ProcIdentity,
+        sig: StopSignal,
+    ) -> Result<(), String> {
+        let is_meant = self.set(|is| {
+            if is.clock_changes > 0 {
+                is.clock_changes -= 1;
+                for id in is.processes.values_mut() {
+                    id.start_time_ms += 3_600_000;
+                }
+            }
+            if let Some(other) = is.takes_the_number.take() {
+                is.processes.insert(pid, other);
+                is.marks.insert(pid, 2);
+            }
+            let now = is.processes.get(&pid);
+            now.is_none_or(|now| now.start_time_ms == expected.start_time_ms)
+        });
+        match is_meant {
+            true => self.signal(pid, sig),
+            false => Ok(()),
+        }
     }
     fn signal(&self, pid: u32, sig: StopSignal) -> Result<(), String> {
         self.set(|is| {
@@ -1776,7 +1821,8 @@ fn mode(world: &World, name: &str, mode: u32) {
 }
 
 /// The setup replaces the program, and then the new one must start. So the setup, `--check` and
-/// the start give one answer about each folder. Who is refused keeps everything as it was.
+/// the start give one answer about each folder. Who is refused keeps everything as it was. Only a
+/// folder of this version notes the refusal.
 #[test]
 fn a_setup_and_the_start_give_one_answer_about_every_folder() {
     let next = AtomicUsize::new(0);
@@ -1808,6 +1854,7 @@ fn asked_in_every_way((name, make, refusal): &State) {
         let files = there.then(|| picture(&world.app, &cannot_be_read));
         (computer, files)
     };
+    let ours = read_takeover_record(&world.app).is_ok_and(|rec| rec.is_some_and(|r| r.is_ours()));
     let before = now();
     assert_eq!(world.setup_refusal(), *refusal, "{name}: the setup");
     assert_eq!(before, now(), "{name}: the setup changed something");
@@ -1824,6 +1871,29 @@ fn asked_in_every_way((name, make, refusal): &State) {
     match *refusal {
         None => {}
         Some("backup_failed") => assert_eq!(before.0, now().0, "{name}"),
+        Some(reason)
+            if ours
+                && ![
+                    "unsafe_folder",
+                    "uninstall_in_progress",
+                    "restore_in_progress",
+                ]
+                .contains(&reason) =>
+        {
+            let user_data = |(computer, files): (_, Option<BTreeMap<String, Vec<u8>>>)| {
+                let mut files = files.unwrap();
+                files.retain(|rel, _| rel != RECORD && !rel.starts_with(".takeover."));
+                (computer, files)
+            };
+            let record = read_takeover_record(&world.app).unwrap().unwrap();
+            assert_eq!(record.state, TakeoverState::Refused, "{name}");
+            assert!(record.is_ours(), "{name}");
+            assert_eq!(
+                user_data(before),
+                user_data(now()),
+                "{name}: the start changed data"
+            );
+        }
         Some(_) => assert_eq!(before, now(), "{name}: the start changed something"),
     }
 }

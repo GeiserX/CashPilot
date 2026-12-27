@@ -16,7 +16,7 @@ use super::preflight::{self, Preflight};
 use super::start::{DataState, data_state_and_settings, temp_folder_stop, unfinished_takeover};
 use super::texts;
 use crate::config::DesktopConfig;
-use crate::crypto::load_native_registry;
+use crate::crypto::{NativeRegistry, load_native_registry};
 use crate::helper::helper_args;
 use crate::paths::TargetOs;
 use crate::takeover::{
@@ -117,6 +117,8 @@ pub struct Look {
     /// What runs without Docker, or why it cannot be taken over. In a folder of this version that
     /// matters only when an earlier version was opened again: this one has the same list.
     pub(super) nodes: Result<Vec<Node>, Stop>,
+    /// The list that they are in.
+    pub(super) list: NativeRegistry,
 }
 
 /// Whether this version may work in `app_dir`. It only reads. A folder that no version has used is
@@ -230,7 +232,7 @@ fn look_for(
             }
         }
         let rows = &installation.rows.without_docker;
-        found = nodes(app_dir, env, TargetOs::current(), list, rows);
+        found = nodes(app_dir, env, TargetOs::current(), list.clone(), rows);
         if !ours {
             found = Ok(found?);
         }
@@ -241,6 +243,7 @@ fn look_for(
         data,
         unfinished,
         nodes: found,
+        list,
     })
 }
 
