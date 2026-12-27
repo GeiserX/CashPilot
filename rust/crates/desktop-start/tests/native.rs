@@ -1159,3 +1159,47 @@ async fn the_rule_of_the_firewall_needs_a_yes() {
     assert!(windows.rules.lock().unwrap().is_empty());
     app.close().await;
 }
+
+/// The user says yes to the rule of the firewall, and has stopped the first deploy meanwhile. The
+/// rule is there, so the service stays as a stopped one, and its removal takes the rule away.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_rule_of_the_firewall_never_stays_without_its_service() {
+    let mut home = Home::new();
+    let windows = Arc::new(FakeFirewallHost::default());
+    home.windows = Some(Arc::clone(&windows));
+    home.docker.set_down(true);
+    let app = home.open();
+    let d = &app.desktop;
+    let step = d.deploys.admin_step(SLUG).await.unwrap();
+    let agreed = Choice {
+        approval: Some(step),
+        ..Choice::default()
+    };
+    let (tell, stopping) = std::sync::mpsc::channel();
+    let (desktop, events, on) = (d.clone(), Arc::clone(&app.events), Handle::current());
+    *home.during.lock().unwrap() = Some(Box::new(move || {
+        let stop = on.spawn(async move { desktop.stop_service(SLUG).await });
+        tell.send(stop).unwrap();
+        let waiting = say("go.runtime.lock.waiting", &[("name", "Program")]);
+        let late = Instant::now() + Duration::from_secs(60);
+        while !events.said().contains(&waiting) {
+            assert!(Instant::now() < late, "nobody stops it");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }));
+    let why = app.deploy(agreed).await.unwrap_err();
+    assert_eq!(why, say("go.runtime.start.stopped", &[]));
+    let stop = stopping.try_recv().expect("the user was not asked");
+    stop.await.unwrap().unwrap();
+    assert_eq!(windows.rules.lock().unwrap().len(), 1);
+    assert_eq!(home.status(), "stopped");
+    d.native.look_after().await;
+    assert_eq!(home.status(), "stopped");
+    assert!(!home.path().join("native/program/program.env").exists());
+    assert_eq!(app.events.errors(), [""; 0]);
+    let asked = RemovalRequest::default();
+    d.remove_service_report(SLUG, &asked).await.unwrap();
+    assert!(windows.rules.lock().unwrap().is_empty(), "the rule stays");
+    assert_eq!(home.row(), None);
+    app.close().await;
+}

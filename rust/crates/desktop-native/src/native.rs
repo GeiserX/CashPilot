@@ -1224,6 +1224,22 @@ impl NativeProvider {
             archive: bin.archive.clone(),
             firewall_block: bin.firewall_block.clone(),
         };
+        let mut stopped = NativeRegistryEntry {
+            slug: spec.slug.clone(),
+            bin_path: bin_path.clone(),
+            args: args.clone(),
+            env: vars.clone(),
+            url: bin.url.clone(),
+            sha256: bin.sha256.clone(),
+            archive: bin.archive.clone(),
+            firewall_block: bin.firewall_block.clone(),
+            started_at: rfc3339_now(),
+            desired: "stopped".into(),
+            ..Default::default()
+        };
+        svc.resources.store(&mut stopped);
+        let own = serde_json::Value::Bool(true);
+        stopped.extra.insert(OWN_GROUP_FIELD.into(), own);
         let launched = async {
             if !old.is_empty() {
                 let may_remove = may_elevate && !step.remove_rule_name.is_empty();
@@ -1250,6 +1266,18 @@ impl NativeProvider {
                 mp
             }
             Err(e) => {
+                // A removal takes the rule of the firewall away by the entry, so a rule never stays
+                // without one.
+                if !bin.firewall_block.is_empty()
+                    && self.firewall.exists(&spec.slug, &bin_path).unwrap_or(true)
+                    && let Err(e) = self
+                        .update_entry(held, |entry| {
+                            entry.get_or_insert_with(|| stopped.clone());
+                        })
+                        .await
+                {
+                    self.emit(&spec.slug, "start_error", &e.to_string());
+                }
                 if update.as_mut().is_some_and(|update| !update.settle()) {
                     let kept = slug_dir.join(STAGING_DIR).join("old");
                     let detail = format!("previous files are kept in {kept:?}");
