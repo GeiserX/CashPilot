@@ -29,6 +29,9 @@ as it was. The same goes for a held uninstaller, an entry that nobody may write,
 place already when its uninstaller cannot follow, and a second setup. When all is free again, the
 same setup must succeed, also after files that an interrupted one left.
 
+The helper runs once more, started by its task as at the sign-in. After a refused setup, a refused
+uninstall and an upgrade it runs again, and only once. A task that the user switched off stays off.
+
 Then a copy of the app in another folder works on the data, as a portable one does, and an
 uninstall with /DELETEDATA must end with exit code 67 and leave the data, the app, its entry and
 the other copy.
@@ -266,7 +269,7 @@ function Check-AppGone {
 }
 
 # An earlier version, as its setup and its Settings leave it, and running.
-function Seed-EarlierVersion([string] $config) {
+function Seed-EarlierVersion([string] $config, [switch] $byTask) {
     New-Item -ItemType Directory -Force -Path $installDir, (Join-Path $dataDir 'data') | Out-Null
     Set-Content -Path (Join-Path $dataDir 'config.json') -Value $config
     Set-Content -Path $uninstaller -Value 'the earlier uninstaller'
@@ -281,9 +284,22 @@ function Seed-EarlierVersion([string] $config) {
     Set-ItemProperty -Path $uninstKey -Name 'InstallLocation' -Value $installDir
     $action = New-ScheduledTaskAction -Execute $exe -Argument '--daemon'
     $trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
-    Register-ScheduledTask -TaskPath $taskPath -TaskName $taskName -Action $action -Trigger $trigger -Force | Out-Null
+    # Its task asks Windows for a new start one minute after a failure, three times.
+    $settings = New-ScheduledTaskSettingsSet -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
+    Register-ScheduledTask -TaskPath $taskPath -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
+    if ($byTask) { Start-HelperTask; return }
     Start-Process -FilePath $exe -ArgumentList '--daemon' -WindowStyle Hidden | Out-Null
     Check ((Get-AppProcess).Count -eq 1) 'seeded: the earlier version runs'
+}
+
+# Starts the helper as Windows does at the sign-in.
+function Start-HelperTask {
+    & schtasks.exe /run /tn "$taskPath$taskName" | Out-Null
+    Check ($LASTEXITCODE -eq 0) "schtasks starts the helper task (got $LASTEXITCODE)"
+    $deadline = (Get-Date).AddSeconds(30)
+    while ((Get-AppProcess).Count -eq 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
+    $state = (Get-ScheduledTask -TaskPath $taskPath -TaskName $taskName).State
+    Check ((Get-AppProcess).Count -eq 1 -and $state -eq 'Running') "seeded: the helper runs, started by its task (processes $((Get-AppProcess).Count), task $state)"
 }
 
 # Everything a refused setup must leave alone, as text.
@@ -424,6 +440,72 @@ function Check-TwoSetups {
     Check-NewFiles
 }
 
+# Another helper than $old runs, started by the task, and for so many seconds it is the only one.
+function Check-HelperBack([int] $old, [string] $what, [int] $seconds) {
+    $failedBefore = $script:failures.Count
+    $deadline = (Get-Date).AddSeconds(30)
+    do {
+        Start-Sleep -Milliseconds 200
+        $new = @(Get-AppProcess | Where-Object { $_.ProcessId -ne $old })
+    } while ($new.Count -eq 0 -and (Get-Date) -lt $deadline)
+    Check ($new.Count -eq 1) "${what}: the helper runs again (got $($new.Count))"
+    $first = @($new | ForEach-Object ProcessId) -join ', '
+    $seen = @{ $first = $true }
+    $deadline = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $deadline) {
+        $seen[(@(Get-AppProcess | ForEach-Object ProcessId | Sort-Object) -join ', ')] = $true
+        Start-Sleep -Seconds 1
+    }
+    Check ($seen.Count -eq 1) "${what}: it stays the only one for $seconds seconds (seen: $(($seen.Keys | Sort-Object) -join ' | '))"
+    $state = (Get-ScheduledTask -TaskPath $taskPath -TaskName $taskName).State
+    Check ($state -eq 'Running') "${what}: its task runs (got $state)"
+    if ($script:failures.Count -gt $failedBefore) {
+        Get-AppProcess | ForEach-Object { Write-Host "process $($_.ProcessId) of $($_.ParentProcessId): $($_.CommandLine)" }
+        & schtasks.exe /query /tn "$taskPath$taskName" /v /fo list | Write-Host
+        Get-Content (Join-Path $dataDir 'logs\desktop.log') -ErrorAction SilentlyContinue | Write-Host
+    }
+}
+
+function Check-HelperTask {
+    Seed-EarlierVersion '{"mode":"lead"}' -byTask
+    $held = [IO.File]::Open($exe, 'Open', 'Read', 'Read')
+    try {
+        foreach ($name in 'setup', 'uninstall') {
+            $what = "$name while another program holds the file and the helper runs"
+            $old = (Get-AppProcess)[0].ProcessId
+            # The helper is another process afterwards.
+            $before = (Get-EarlierVersion | Where-Object { $_ -notlike 'process *' }) -join "`n"
+            $got = if ($name -eq 'setup') { Get-ExitCode $Installer @('/S') } else { Get-ExitCode $script:realUninstaller @('/S', "_?=$installDir") }
+            Check ($got -eq 68) "${what}: it exits 68 (got $got)"
+            Check-HelperBack $old $what 5
+            $after = (Get-EarlierVersion | Where-Object { $_ -notlike 'process *' }) -join "`n"
+            Check ($after -ceq $before) "${what}: files, task, entry and shortcuts are the same"
+            if ($after -cne $before) { Write-Host "before:`n$before`nafter:`n$after" }
+        }
+    }
+    finally { $held.Dispose() }
+
+    $old = (Get-AppProcess)[0].ProcessId
+    Install-App
+    Check-NewFiles
+    # Longer than the minute after which Windows starts an ended helper again.
+    Check-HelperBack $old 'after the upgrade' 90
+
+    Stop-ScheduledTask -TaskPath $taskPath -TaskName $taskName
+    $deadline = (Get-Date).AddSeconds(20)
+    while ((Get-AppProcess).Count -gt 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
+    Disable-ScheduledTask -TaskPath $taskPath -TaskName $taskName | Out-Null
+    Check ((Get-AppProcess).Count -eq 0) 'seeded: the user switched the helper task off'
+    Install-App
+    Start-Sleep -Seconds 5
+    $on = (Get-ScheduledTask -TaskPath $taskPath -TaskName $taskName).Settings.Enabled
+    Check (-not $on -and (Get-AppProcess).Count -eq 0) "a helper task that was switched off stays off (switched on: $on, processes $((Get-AppProcess).Count))"
+
+    # The uninstall after this finds a helper that its task has started.
+    Enable-ScheduledTask -TaskPath $taskPath -TaskName $taskName | Out-Null
+    Start-HelperTask
+}
+
 # The files of this setup, whole, and nothing beside them.
 function Check-NewFiles {
     $files = (Get-ChildItem -Force $installDir | Sort-Object Name | ForEach-Object Name) -join ', '
@@ -544,6 +626,7 @@ try {
     Check-Installed
     Check-NewFiles
     Check-TwoSetups
+    Check-HelperTask
     Uninstall-App @('/DELETEDATA')
     Check-AppGone
 

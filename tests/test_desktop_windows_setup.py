@@ -264,7 +264,7 @@ def test_windows_runs_the_setup_against_a_copy_that_cannot_be_replaced():
         "Check-Blocked 67 'another setup works'",
         "        Check-EntryBlocked\n",
         "        Check-SecondFileBlocked\n",
-        "    Check-TwoSetups\n",
+        "    Check-TwoSetups\n    Check-HelperTask\n",
         "QuietUninstallString) + $flags",
     ):
         assert part in check, f"installer_check.ps1 lost {part}"
