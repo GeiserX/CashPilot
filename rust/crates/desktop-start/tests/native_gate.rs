@@ -16,7 +16,7 @@ mod tests {
     use cashpilot_desktop_native::native::{Downloader, go_os_arch};
     use cashpilot_desktop_runtime::fault::set_hook;
     use cashpilot_desktop_runtime::takeover::{
-        OsProcessTable, ProcProbe, ProcessTable, TakeoverState,
+        OsProcessTable, ProcProbe, ProcessTable, TakeoverOutcome, TakeoverState,
     };
     use cashpilot_desktop_runtime::turn::{HelperLock, WORK_WAIT, WorkTurn};
     use cashpilot_desktop_start::Parts;
@@ -41,6 +41,8 @@ mod tests {
     /// The program notes each start here, in the home folder that it sees.
     const STARTS: &str = ".mysterium/starts";
     const ADDRESS: &str = "00112233445566778899aabbccddeeff00112233";
+    /// The process ends hard while it takes over, before it stopped anything.
+    const CUT_OFF: &str = "CASHPILOT_TEST_CUT_OFF";
     const DATA: &str = "CASHPILOT_TEST_DATA";
     const YML: &str = r#"
 name: MystNodes
@@ -107,6 +109,39 @@ docker:
         docker
     }
 
+    /// Every process does this before it opens the folder, as the one of the app does.
+    fn takes_over(dir: &Path) {
+        let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+        let cut_off = std::env::var_os(CUT_OFF).is_some();
+        set_hook(Some(Box::new(move |point| {
+            if cut_off && point.starts_with("write UTC--") {
+                signal(std::process::id(), "-KILL");
+            }
+            Ok(())
+        })));
+        let done = on_this_computer(&home, dir);
+        set_hook(None);
+        assert_eq!(done.state, TakeoverState::Done, "{}", done.detail);
+    }
+
+    fn on_this_computer(home: &Path, dir: &Path) -> TakeoverOutcome {
+        let mut processes = starts(home);
+        processes.retain(|pid| signal(*pid, "-0"));
+        let env = BTreeMap::from([("HOME".to_owned(), home.display().to_string())]);
+        Computer { processes, env }.first_start(dir)
+    }
+
+    /// The process of each start until now. Every one of them saw the identity.
+    fn starts(home: &Path) -> Vec<u32> {
+        let all = fs::read_to_string(home.join(STARTS)).unwrap_or_default();
+        let all = all.lines().map(|line| {
+            let (pid, keys) = line.split_once(' ').unwrap();
+            assert_eq!(keys, "1", "another identity");
+            pid.parse().unwrap()
+        });
+        all.collect()
+    }
+
     fn the_helper(dir: &Path) {
         let on = tokio::runtime::Runtime::new().unwrap();
         let docker = on.block_on(async { no_docker() });
@@ -116,6 +151,7 @@ docker:
         let mut program = OwnProgram::with(program, Duration::ZERO, |_| Answer::Works);
         loop {
             let turn = wait_for_the_work(dir, &lock, &signal, &mut program).unwrap();
+            takes_over(dir);
             let (parts, opts) = (our_parts(&docker), options(dir, false));
             work(
                 turn,
@@ -134,6 +170,7 @@ docker:
         on.block_on(async {
             let docker = no_docker();
             let turn = WorkTurn::for_window(dir, WORK_WAIT, &|| false).unwrap();
+            takes_over(dir);
             let app = with_parts(our_parts(&docker));
             let on = tokio::runtime::Handle::current();
             app.desktop.start(options(dir, false), &on, &turn).unwrap();
@@ -194,6 +231,10 @@ docker:
         }
     }
 
+    fn key_file() -> String {
+        format!("UTC--2025-01-02T03-04-05.000000006Z--{ADDRESS}")
+    }
+
     fn signal(pid: u32, name: &str) -> bool {
         let mut kill = Command::new("/bin/kill");
         let done = kill.args([name, &pid.to_string()]).stderr(Stdio::null());
@@ -206,11 +247,6 @@ docker:
             let root = fs::canonicalize(tmp.path()).unwrap();
             let (app, home) = (root.join("app"), root.join("home"));
             fs::create_dir_all(home.join(KEYS)).unwrap();
-            let key = json!({
-                "address": ADDRESS, "crypto": {"ciphertext": "f".repeat(8)}, "version": 3,
-            });
-            let name = format!("UTC--2025-01-02T03-04-05.000000006Z--{ADDRESS}");
-            fs::write(home.join(KEYS).join(name), key.to_string()).unwrap();
 
             fs::create_dir_all(app.join("data")).unwrap();
             fs::create_dir_all(app.join("native/mysterium")).unwrap();
@@ -233,36 +269,13 @@ docker:
                 app,
                 home,
             };
-            // Not a child of this process, as its end is waited for from outside.
-            let mut shell = Command::new("/bin/sh");
-            shell.args(["-c", "\"$0\" </dev/null >/dev/null 2>&1 &"]);
-            let started = shell.arg(&program).env("HOME", &all.home).status();
-            assert!(started.unwrap().success());
-            until("the program", || all.starts().len() == 1).await;
-            let pid = all.starts()[0];
-            let ProcProbe::Alive(is) = OsProcessTable::new().probe(pid) else {
-                panic!("it ended")
-            };
-            let list = LIST.replace("@APP@", all.app.to_str().unwrap());
-            let mut list: Value =
-                serde_json::from_str(&list.replace("@PID@", &pid.to_string())).unwrap();
-            let entry = &mut list["entries"]["mysterium"];
-            entry["createTime"] = json!(is.start_time_ms);
-            let sum = entry["sha256"].as_str().unwrap().to_owned();
-            fs::write(all.app.join("native/mysterium/.verified-sha256"), sum).unwrap();
-            fs::write(all.app.join(STATE), list.to_string()).unwrap();
+            all.set_identity(&"f".repeat(8));
+            all.the_earlier_version_starts_it().await;
             all
         }
 
-        /// The process of each start until now. Every one of them saw the identity.
         fn starts(&self) -> Vec<u32> {
-            let all = fs::read_to_string(self.home.join(STARTS)).unwrap_or_default();
-            let all = all.lines().map(|line| {
-                let (pid, keys) = line.split_once(' ').unwrap();
-                assert_eq!(keys, "1", "another identity");
-                pid.parse().unwrap()
-            });
-            all.collect()
+            starts(&self.home)
         }
 
         /// The ones that run now.
@@ -286,17 +299,59 @@ docker:
             fs::write(self.app.join(STATE), list.to_string()).unwrap();
         }
 
-        fn first_start(&self) -> cashpilot_desktop_runtime::takeover::TakeoverOutcome {
-            let computer = Computer {
-                processes: self.running(),
-                env: BTreeMap::from([("HOME".to_owned(), self.home.display().to_string())]),
+        fn first_start(&self) -> TakeoverOutcome {
+            on_this_computer(&self.home, &self.app)
+        }
+
+        /// The identity of the node, which has `sealed` in its key.
+        fn set_identity(&self, sealed: &str) {
+            let key = json!({
+                "address": ADDRESS, "crypto": {"ciphertext": sealed}, "version": 3,
+            });
+            fs::write(self.home.join(KEYS).join(key_file()), key.to_string()).unwrap();
+        }
+
+        /// How many copies of the identity with `sealed` are kept.
+        fn copies(&self, sealed: &str) -> usize {
+            let all = fs::read_dir(self.app.join("backups")).into_iter().flatten();
+            let all = all.map(|copy| fs::read_to_string(copy.unwrap().path().join(key_file())));
+            all.filter(|key| key.as_ref().is_ok_and(|key| key.contains(sealed)))
+                .count()
+        }
+
+        /// The earlier version starts the program and writes its list over the one that is there.
+        async fn the_earlier_version_starts_it(&self) -> u32 {
+            let before = self.starts().len();
+            // Not a child of this process, as its end is waited for from outside.
+            let mut shell = Command::new("/bin/sh");
+            shell.args(["-c", "\"$0\" </dev/null >/dev/null 2>&1 &"]);
+            let started = shell.arg(self.app.join(PROGRAM)).env("HOME", &self.home);
+            assert!(started.status().unwrap().success());
+            until("the program", || self.starts().len() > before).await;
+            let pid = self.starts()[before];
+            let ProcProbe::Alive(is) = OsProcessTable::new().probe(pid) else {
+                panic!("it ended")
             };
-            computer.first_start(&self.app)
+            let list = LIST.replace("@APP@", self.app.to_str().unwrap());
+            let mut list: Value =
+                serde_json::from_str(&list.replace("@PID@", &pid.to_string())).unwrap();
+            let entry = &mut list["entries"]["mysterium"];
+            entry["createTime"] = json!(is.start_time_ms);
+            let sum = entry["sha256"].as_str().unwrap().to_owned();
+            let mark = self.app.join("native/mysterium/.verified-sha256");
+            fs::write(mark, sum).unwrap();
+            fs::write(self.app.join(STATE), list.to_string()).unwrap();
+            pid
         }
 
         fn open(&self, who: &str) -> Process {
+            self.open_with(who, &[])
+        }
+
+        fn open_with(&self, who: &str, env: &[(&str, &str)]) -> Process {
             let mut child = Command::new(std::env::current_exe().unwrap())
                 .arg(who)
+                .envs(env.iter().copied())
                 .env(DATA, &self.app)
                 .env("HOME", &self.home)
                 .stdin(Stdio::piped())
@@ -412,11 +467,110 @@ docker:
         assert_eq!(computer.starts().len(), 2);
     }
 
+    /// The user goes back to the earlier version and runs the service there. When this version is
+    /// opened again, it ends that program, keeps a copy of its identity, and starts it once. What
+    /// was stopped there stays stopped.
+    async fn it_was_used_in_the_earlier_version_meanwhile() {
+        for (now, starts) in [("runs", 4), ("ended", 4), ("stopped", 3)] {
+            let computer = Computer2x::new().await;
+            let window = computer.open("the_window");
+            computer.starts_again(2).await;
+            window.rounds().await;
+            window.close().await;
+            signal(computer.the_only_one(), "-KILL");
+
+            let sealed = "e".repeat(8);
+            computer.set_identity(&sealed);
+            let theirs = computer.the_earlier_version_starts_it().await;
+            if now != "runs" {
+                signal(theirs, "-KILL");
+                until("its end", || computer.running().is_empty()).await;
+            }
+            if now == "stopped" {
+                computer.change_the_list(|entry| {
+                    entry["pid"] = json!(0);
+                    entry["desired"] = json!("stopped");
+                });
+            }
+            assert_eq!(computer.copies(&sealed), 0);
+
+            let window = computer.open("the_window");
+            if now != "stopped" {
+                computer.starts_again(4).await;
+            }
+            window.rounds().await;
+            window.close().await;
+            assert_eq!(computer.copies(&sealed), 1, "{now}");
+            assert_eq!(computer.starts().len(), starts, "{now}");
+            match now {
+                "stopped" => assert_eq!(computer.running(), [0; 0]),
+                _ => assert_ne!(computer.the_only_one(), theirs),
+            }
+        }
+    }
+
+    /// The second takeover is cut off before it stopped anything. The last one is still noted as
+    /// done, and the program of the earlier version runs. The next process finds it.
+    async fn a_second_takeover_that_was_cut_off() {
+        let computer = Computer2x::new().await;
+        assert_eq!(computer.first_start().state, TakeoverState::Done);
+        let sealed = "e".repeat(8);
+        computer.set_identity(&sealed);
+        let theirs = computer.the_earlier_version_starts_it().await;
+        let mut window = computer.open_with("the_window", &[(CUT_OFF, "1")]);
+        let ended = tokio::task::spawn_blocking(move || window.child.wait().unwrap());
+        assert!(!ended.await.unwrap().success());
+        let noted = fs::read_to_string(computer.app.join("data/takeover.json"));
+        assert!(noted.unwrap().contains("\"done\""));
+        assert_eq!(computer.running(), [theirs]);
+        assert_eq!(computer.copies(&sealed), 0);
+
+        let helper = computer.open("the_helper");
+        computer.starts_again(3).await;
+        helper.rounds().await;
+        assert_ne!(computer.the_only_one(), theirs);
+        assert_eq!(computer.copies(&sealed), 1);
+        assert_eq!(computer.starts().len(), 3);
+    }
+
+    /// The earlier version is opened while this one runs. It looks after its program itself, so
+    /// this one does not, and starts none beside it. The next start takes over again.
+    async fn the_earlier_version_runs_beside_this_one() {
+        let computer = Computer2x::new().await;
+        let window = computer.open("the_window");
+        computer.starts_again(2).await;
+        window.rounds().await;
+        let ours = computer.the_only_one();
+        let theirs = computer.the_earlier_version_starts_it().await;
+        signal(ours, "-KILL");
+        window.rounds().await;
+        assert_eq!(computer.running(), [theirs]);
+        signal(theirs, "-KILL");
+        window.rounds().await;
+        window.rounds().await;
+        assert_eq!(
+            computer.starts().len(),
+            3,
+            "it started one beside the other"
+        );
+        window.close().await;
+
+        let window = computer.open("the_window");
+        computer.starts_again(4).await;
+        window.rounds().await;
+        computer.the_only_one();
+        window.close().await;
+        assert_eq!(computer.starts().len(), 4);
+    }
+
     pub fn all() {
         let on = tokio::runtime::Runtime::new().unwrap();
         on.block_on(an_upgrade_keeps_the_service());
         on.block_on(an_upgrade_that_failed_goes_on_at_the_next_start());
-        println!("native_gate: 2 passed; 0 failed");
+        on.block_on(it_was_used_in_the_earlier_version_meanwhile());
+        on.block_on(a_second_takeover_that_was_cut_off());
+        on.block_on(the_earlier_version_runs_beside_this_one());
+        println!("native_gate: 5 passed; 0 failed");
     }
 }
 

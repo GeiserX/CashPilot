@@ -25,7 +25,9 @@ use cashpilot_desktop_native::native::{
     Downloader, NATIVE_RUNTIME_KIND, NativeDeploySpec, NativeError, NativeInfo, NativeProvider,
     NativeService, go_os_arch, stop_timeout_seconds,
 };
+use cashpilot_desktop_runtime::crypto::load_native_registry;
 use cashpilot_desktop_runtime::handover::native_node::may_start;
+use cashpilot_desktop_runtime::handover::texts::folder_not_checked;
 use cashpilot_desktop_runtime::service_lock::ServiceLock;
 use cashpilot_desktop_services::lifecycle::{
     RemovalRequest, delete_deployment_record, get_deployment, list_deployments,
@@ -133,8 +135,17 @@ impl Native {
                 provider.set_gate_exe(gate.clone());
             }
             let dir = app_dir.to_owned();
-            // An earlier version can come back, so the answer is never kept.
-            provider.set_may_start(move || may_start(&dir));
+            // An earlier version can come back, so the answer is never kept. It knows nothing of
+            // the turn of this process, and can work beside it.
+            let at_start = left_by_an_earlier_version(&dir).unwrap_or_default();
+            provider.set_may_start(move || {
+                may_start(&dir)?;
+                let now = left_by_an_earlier_version(&dir)?;
+                match now.is_subset(&at_start) {
+                    true => Ok(()),
+                    false => Err(folder_not_checked()),
+                }
+            });
             let app = Arc::downgrade(&self.app);
             provider.set_event_recorder(move |slug, event, detail| {
                 if let Some(app) = app.upgrade() {
@@ -609,6 +620,15 @@ impl Native {
             record_runtime_event(&self.app, slug, event, why);
         }
     }
+}
+
+/// The number and the start of each process that an earlier version noted in the list. This version
+/// notes `ownGroup` with its own, and an earlier one drops that when it writes.
+fn left_by_an_earlier_version(app_dir: &Path) -> Result<BTreeSet<(i32, String)>, String> {
+    let list = load_native_registry(app_dir)?.unwrap_or_default();
+    let all = list.entries.into_values();
+    let others = all.filter(|e| e.pid > 0 && e.extra.get("ownGroup") != Some(&true.into()));
+    Ok(others.map(|e| (e.pid, e.started_at)).collect())
 }
 
 fn has_program(service: &ServiceRecord, (os, arch): &(String, String)) -> bool {

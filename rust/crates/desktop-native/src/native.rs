@@ -16,6 +16,7 @@ use crate::firewall::{self, AdminStep, FirewallError, NativeFirewall};
 use crate::i18n::ts;
 use cashpilot_desktop_app::{DirectStart, RouteError};
 use cashpilot_desktop_runtime::crypto::{NativeRegistry, NativeRegistryEntry};
+use cashpilot_desktop_runtime::handover::texts::folder_not_checked;
 use cashpilot_desktop_runtime::native_registry::{self, LIST_WAIT, RegistryError};
 use cashpilot_desktop_runtime::process_probe::{
     LiveProcessProbe, NativeJob, PidLiveness, configure_detached_process_group,
@@ -2637,11 +2638,13 @@ impl NativeProvider {
         if self.look(&e, LOOK_AGAIN, is_certain).await != EntryOwnership::Ours {
             return Ok(false);
         }
-        // An earlier version started this one, or wrote the list last. It can be at work itself.
-        if !is_own_group_entry(&e)
-            && let Some(ask) = &self.may_start
-        {
-            ask().map_err(NativeError::NotNow)?;
+        // An earlier version started this one, or wrote the list last, and it can be at work
+        // itself. The first look of a start leaves none of these, so only a new start helps.
+        if !is_own_group_entry(&e) {
+            if let Some(ask) = &self.may_start {
+                ask().map_err(NativeError::NotNow)?;
+            }
+            return Err(NativeError::NotNow(folder_not_checked()));
         }
         if is_starting_entry(&e) {
             self.complete_starting_entry(&held, &e).await?;
@@ -5289,11 +5292,11 @@ mod tests {
         assert_eq!(now, first);
     }
 
-    // An entry without the mark of this engine is that of an earlier version. Its process is taken
-    // over only after a yes. One of this engine runs on in any case, so it is looked after.
+    // An entry without the mark of this engine is that of an earlier version. It can be
+    // at work, so its process is left alone. One of this engine is looked after in any case.
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn what_an_earlier_version_started_is_taken_over_only_after_a_yes() {
+    async fn what_an_earlier_version_started_is_not_taken_over() {
         let dir = tempfile::tempdir().unwrap();
         let body = earner("v1", "");
         let (mut p, _) = provider(dir.path(), &[("https://x/1", body.clone())]);
@@ -5332,7 +5335,10 @@ mod tests {
             "{of_the_earlier:?}"
         );
         assert!(nobody);
-        assert!(matches!(after_a_yes, Ok(true)) && same, "{after_a_yes:?}");
+        assert!(
+            matches!(&after_a_yes, Err(NativeError::NotNow(_))) && same,
+            "{after_a_yes:?}"
+        );
     }
 
     // While nothing may start in the data folder, an ended service waits. That is no crash: it is
