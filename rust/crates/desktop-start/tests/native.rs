@@ -145,6 +145,8 @@ struct Home {
     during_a_read: During,
     /// The version in the catalog. `None`: the catalog does not have the service.
     version: Option<&'static str>,
+    /// The arguments that the catalog has for the program.
+    command: &'static str,
     /// The variables that the catalog declares for the program.
     env: serde_json::Value,
     round: Duration,
@@ -166,6 +168,7 @@ impl Home {
             during: During::default(),
             during_a_read: During::default(),
             version: Some("one"),
+            command: "run",
             env: json!([]),
             round: Duration::from_secs(30),
             each_round: |_, _| {},
@@ -192,7 +195,7 @@ impl Home {
             binary["firewall_block"] = json!(["100.64.0.0/10"]);
         }
         if self.version.is_some() {
-            only_program(&mut parts, SLUG, YML, binary, "run", &self.env);
+            only_program(&mut parts, SLUG, YML, binary, self.command, &self.env);
         }
         let firewall: Arc<dyn NativeFirewall> = match &self.windows {
             Some(windows) => Arc::new(HostFirewall(Shared(
@@ -1502,6 +1505,54 @@ async fn the_rule_of_the_firewall_needs_a_yes() {
     let asked = RemovalRequest::default();
     d.remove_service_report(SLUG, &asked).await.unwrap();
     assert!(windows.rules.lock().unwrap().is_empty());
+    app.close().await;
+}
+
+/// A program that needs a rule of the firewall gets the service types of the catalog too, and nobody
+/// is asked for the rule again. While the rule is missing, the program runs on as it is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn other_service_types_need_the_rule_of_the_firewall() {
+    let mut home = Home::new();
+    let windows = Arc::new(FakeFirewallHost::default());
+    home.windows = Some(Arc::clone(&windows));
+    home.docker.set_down(true);
+    let app = home.open();
+    let step = app.desktop.deploys.admin_step(SLUG).await.unwrap();
+    let agreed = Choice {
+        approval: Some(step),
+        ..Choice::default()
+    };
+    app.deploy(agreed).await.unwrap();
+    let first = home.pid();
+    app.close().await;
+
+    let rule = std::mem::take(&mut *windows.rules.lock().unwrap());
+    assert_eq!(rule.len(), 1);
+    home.command = "run --active-services=one,two";
+    let app = home.open();
+    // A look leaves out a service whose lock another one has, as the first round of the app.
+    let look_until = async |what: &str, is: &dyn Fn() -> bool| {
+        let late = Instant::now() + LONG;
+        while !is() {
+            assert!(Instant::now() < late, "no {what}");
+            app.desktop.native.look_after().await;
+        }
+    };
+    let told = || app.events.errors();
+    look_until("word of the rule", &|| !told().is_empty()).await;
+    assert!(told()[0].contains("Firewall"), "{:?}", told());
+    assert!(home.list().contains("firewallBlock"));
+    assert!(!home.list().contains("--active-services"));
+    assert_eq!(
+        (home.status(), home.pid()),
+        ("running".to_owned(), first.clone())
+    );
+
+    *windows.rules.lock().unwrap() = rule;
+    look_until("new process", &|| home.pid() != first).await;
+    assert!(home.list().contains("--active-services=one,two"));
+    assert_eq!(home.status(), "running");
+    assert_eq!(windows.scripts.lock().unwrap().len(), 1, "it asked again");
     app.close().await;
 }
 

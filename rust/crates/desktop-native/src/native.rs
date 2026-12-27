@@ -3078,6 +3078,10 @@ impl NativeProvider {
         // What would refuse the start ends nothing.
         self.check_direct(slug, None)?;
         self.check_installed(slug, e)?;
+        if !e.firewall_block.is_empty() {
+            let nets = &e.firewall_block;
+            self.firewall.ensure(slug, &e.bin_path, nets, false)?;
+        }
         let own = u32::try_from(e.pid).ok();
         self.alone_soon(slug, &e.bin_path, &e.args, &e.env, own)
             .await?;
