@@ -971,7 +971,7 @@ impl NativeProvider {
     fn check_direct(&self, slug: &str, leaving: Option<i64>) -> Result<(), NativeError> {
         if let Gate::Missing(why) = &self.gate {
             return Err(NativeError::Text(format!(
-                "CashPilot does not find its own program, so it cannot start this service: {why}"
+                "CashPilotClub does not find its own program, so it cannot start this service: {why}"
             )));
         }
         if let Some(ask) = &self.may_start {
