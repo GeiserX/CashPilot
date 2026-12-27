@@ -71,6 +71,8 @@ const KILL_POLL: Duration = Duration::from_millis(2);
 const KILL_WAIT: Duration = Duration::from_secs(5);
 /// Why nothing starts beside a killed process that no entry names.
 const STILL_ENDS: &str = "an earlier start has not ended yet";
+/// Why nobody can say yet whether a program runs.
+const STILL_STARTS: &str = "an earlier start has not come to its end yet";
 /// Go deploy_target.go:16.
 pub const NO_CONTAINER: &str = "none";
 /// Names the checksum of the artifact whose files are installed (Go native.go:1096).
@@ -92,6 +94,11 @@ const OWN_GROUP_FIELD: &str = "ownGroup";
 /// The start of a `starting` entry was ordered, so the service is wanted once it is confirmed.
 /// Until then `desired` is the wish of before: when nobody confirms it, nothing starts later.
 const WANTED_FIELD: &str = "wantedWhenStarted";
+/// On Windows: the gate of a `starting` entry, by its number and its start time. While it is there,
+/// the program of the entry may not have run yet.
+const GATE_FIELD: &str = "gate";
+/// How long a program must still run after its gate, before that says that the gate let it run.
+const GATE_ENDS_BOTH: Duration = Duration::from_millis(250);
 /// CLI flag used by the pre-record launch gate (`NATIVE-RECORD-RULE.md`).
 pub const NATIVE_GATE_FLAG: &str = "--native-gate";
 /// How often the supervisor checks whether the direct log file needs copy-truncate rotation.
@@ -1305,6 +1312,9 @@ impl NativeProvider {
             match self.look(e, LOOK_AGAIN, is_certain).await {
                 EntryOwnership::Ours => {
                     if is_starting_entry(e) {
+                        if !self.gate_let_it_run(e).await {
+                            return Err(not_confirmed(slug, STILL_STARTS));
+                        }
                         self.complete_starting_entry(held, e).await?;
                     }
                     return self.keep_running(held, e).await;
@@ -2807,7 +2817,8 @@ impl NativeProvider {
         let Some(e) = reg.entries.get(slug).cloned() else {
             return Ok(false);
         };
-        if e.desired != "running" {
+        // One that still starts is looked at again later.
+        if e.desired != "running" || e.extra.contains_key(GATE_FIELD) {
             return Ok(false);
         }
         if self.look(&e, LOOK_AGAIN, is_certain).await != EntryOwnership::Ours {
@@ -2890,14 +2901,14 @@ impl NativeProvider {
             return Ok(());
         };
         match self.look(&e, LOOK_AGAIN, is_certain).await {
+            EntryOwnership::Ours if !self.gate_let_it_run(&e).await => Ok(()),
             EntryOwnership::Ours => self.complete_starting_entry(held, &e).await,
             EntryOwnership::Unknown(_) => Ok(()),
             EntryOwnership::NotOurs => {
                 self.update_entry(held, |current| {
                     if let Some(e) = current {
                         e.pid = 0;
-                        e.extra.remove(STARTING_FIELD);
-                        e.extra.remove(WANTED_FIELD);
+                        is_not_starting(e);
                     }
                 })
                 .await
@@ -2915,7 +2926,9 @@ impl NativeProvider {
         if !is_starting_entry(&e) {
             return Ok(e);
         }
-        if self.look(&e, LOOK_AGAIN, is_certain).await != EntryOwnership::Ours {
+        if self.look(&e, LOOK_AGAIN, is_certain).await != EntryOwnership::Ours
+            || !self.gate_let_it_run(&e).await
+        {
             return Ok(e);
         }
         self.complete_starting_entry(held, &e).await?;
@@ -2925,6 +2938,36 @@ impl NativeProvider {
             .get(&e.slug)
             .cloned()
             .unwrap_or(e))
+    }
+
+    /// Whether the gate of this entry let its program run. On Windows the program is there before
+    /// that and does not run, so that it is there says nothing. The gate has one of two ends: it lets
+    /// the program run, or Windows ends both. So once the gate is gone, a program that stays runs.
+    /// `false` also while nobody can tell. Without a noted gate the gate itself became the program.
+    async fn gate_let_it_run(&self, e: &NativeRegistryEntry) -> bool {
+        let Some(gate) = e.extra.get(GATE_FIELD) else {
+            return true;
+        };
+        let Ok(gate) = serde_json::from_value::<GateNoted>(gate.clone()) else {
+            return false;
+        };
+        let is_gone = || match (self.probe_fn)(gate.pid) {
+            ProcessProbe::NotFound => true,
+            ProcessProbe::Alive(now) => now.create_time_ms != gate.create_time,
+            ProcessProbe::Unreadable { create_time_ms, .. } => {
+                create_time_ms.is_some_and(|start| start != gate.create_time)
+            }
+        };
+        let deadline = Instant::now() + LOOK_AGAIN;
+        while !is_gone() {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            tokio::time::sleep(POLL_INTERVAL).await;
+        }
+        // Windows ends the program with its gate, and that takes a moment.
+        tokio::time::sleep(GATE_ENDS_BOTH).await;
+        self.ownership(e) == EntryOwnership::Ours
     }
 
     /// Complete a `starting: true` entry whose process runs: the app that started it ended before
@@ -3043,10 +3086,13 @@ impl NativeProvider {
         }
         let steps = async {
             match cfg!(windows) {
-                true => self.start_beside_the_gate(held, mp, entry, pipes).await,
+                true => {
+                    self.start_beside_the_gate(held, mp, entry, pid as i32, pipes)
+                        .await
+                }
                 false => {
-                    let pid = pid as i32;
-                    self.start_in_the_gate(held, mp, entry, pid, pipes).await
+                    self.start_in_the_gate(held, mp, entry, pid as i32, pipes)
+                        .await
                 }
             }
         };
@@ -3137,6 +3183,22 @@ impl NativeProvider {
         .map_err(|e| NativeError::Text(e.to_string()))
     }
 
+    async fn identity_of_the_gate(&self, pid: i32) -> Result<(String, i64), NativeError> {
+        let deadline = Instant::now() + self.identity_wait;
+        loop {
+            let (exe, ct) = self.process_identity(pid);
+            if !exe.is_empty() && ct > 0 {
+                return Ok((exe, ct));
+            }
+            if Instant::now() >= deadline {
+                return Err(NativeError::Text(format!(
+                    "could not read identity of gate process pid={pid}; nothing was started"
+                )));
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
     /// Steps 2 to 5 on Linux and macOS, where the gate itself becomes the program, with the same
     /// number and the same start time.
     async fn start_in_the_gate(
@@ -3150,19 +3212,7 @@ impl NativeProvider {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
         // Step 2: Read the gate's pid, start time and path.
-        let deadline = Instant::now() + self.identity_wait;
-        (entry.exe_path, entry.create_time) = loop {
-            let (exe, ct) = self.process_identity(pid);
-            if !exe.is_empty() && ct > 0 {
-                break (exe, ct);
-            }
-            if Instant::now() >= deadline {
-                return Err(NativeError::Text(format!(
-                    "could not read identity of gate process pid={pid}; nothing was started"
-                )));
-            }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        };
+        (entry.exe_path, entry.create_time) = self.identity_of_the_gate(pid).await?;
 
         // Step 3: Write the entry with gate's pid, create_time and path. It is `starting`.
         entry.pid = pid;
@@ -3220,16 +3270,25 @@ impl NativeProvider {
     /// makes it, and it does not run yet. It runs once the list has it. When this app or the gate
     /// ends before that, Windows ends the process too, so a program that runs is always in the
     /// list, with its own number and start time. The entry is `starting` until the gate has said
-    /// that it runs.
+    /// that it runs, and names the gate, for who finds it without an answer
+    /// ([`Self::gate_let_it_run`]).
     async fn start_beside_the_gate(
         &self,
         held: &ServiceLock,
         mp: &Managed,
         mut entry: NativeRegistryEntry,
+        gate_pid: i32,
         mut gate: GatePipes,
     ) -> Result<(), NativeError> {
         use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
 
+        // First the gate makes the process.
+        let noted = GateNoted {
+            pid: gate_pid,
+            create_time: self.identity_of_the_gate(gate_pid).await?.1,
+        };
+        let noted = serde_json::to_value(noted).map_err(|e| NativeError::Text(e.to_string()))?;
+        entry.extra.insert(GATE_FIELD.into(), noted);
         let no_pipe = |e: io::Error| NativeError::Text(format!("gate pipe write failed: {e}"));
         let mut message = self.message_for_the_gate(&entry)?;
         message.push(b'\n');
@@ -3283,6 +3342,12 @@ impl NativeProvider {
                 said.trim()
             )));
         }
+        // Then the program itself is looked at: it can have ended at once.
+        if self.look(&entry, LOOK_AGAIN, is_certain).await == EntryOwnership::NotOurs {
+            return Err(NativeError::Text(
+                "the program ended before its start could be confirmed".to_owned(),
+            ));
+        }
         confirm(&mut entry);
         self.note_that_it_runs(held, mp, &entry).await?;
         let mut g = mp.inner.lock().unwrap();
@@ -3327,6 +3392,14 @@ struct GatePipes {
 struct GateMade {
     pid: u32,
     exe_path: String,
+    create_time: i64,
+}
+
+/// The gate itself, in an entry that it starts ([`GATE_FIELD`]).
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GateNoted {
+    pid: i32,
     create_time: i64,
 }
 
@@ -3587,17 +3660,22 @@ fn mark_stopped(entry: &mut Option<NativeRegistryEntry>) {
     if let Some(e) = entry {
         e.pid = 0;
         e.desired = "stopped".into();
-        e.extra.remove(STARTING_FIELD);
-        e.extra.remove(WANTED_FIELD);
+        is_not_starting(e);
+    }
+}
+
+fn is_not_starting(entry: &mut NativeRegistryEntry) {
+    for mark in [STARTING_FIELD, WANTED_FIELD, GATE_FIELD] {
+        entry.extra.remove(mark);
     }
 }
 
 /// The start of this entry is confirmed: the service runs, and it shall go on.
 fn confirm(entry: &mut NativeRegistryEntry) {
-    if entry.extra.remove(WANTED_FIELD).is_some() {
+    if entry.extra.contains_key(WANTED_FIELD) {
         entry.desired = "running".into();
     }
-    entry.extra.remove(STARTING_FIELD);
+    is_not_starting(entry);
 }
 
 /// Go `containerName`.

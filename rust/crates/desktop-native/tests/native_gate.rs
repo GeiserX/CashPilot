@@ -171,6 +171,7 @@ mod unix_gate_tests {
         test_gate_that_answers_late_is_a_start().await;
         test_gate_start_that_failed_on_the_disk_changes_no_wish().await;
         test_gate_start_that_is_in_the_list_is_a_good_one().await;
+        test_gate_that_is_still_there_confirms_nothing().await;
         #[cfg(target_os = "linux")]
         test_gate_start_before_a_clock_change_is_confirmed().await;
         test_gate_start_that_nobody_noted_is_a_good_one().await;
@@ -569,6 +570,66 @@ mod unix_gate_tests {
                 assert_eq!((now.pid, &now.desired), (0, &left.desired), "{case}");
                 assert!(!now.extra.contains_key("starting"), "{case}");
                 assert!(!now.extra.contains_key("wantedWhenStarted"), "{case}");
+            }
+        }
+    }
+
+    /// An entry can name the gate of its start. While that gate is there, the program may not have
+    /// run yet, so nobody counts the start and the wish of before stays. A stop ends the program all
+    /// the same. Once the gate is gone and the program is not, the start was a good one.
+    async fn test_gate_that_is_still_there_confirms_nothing() {
+        let url = "https://example.invalid/earner";
+        let body = script("while :; do sleep 1; done");
+        for end in ["stop", "gate", "both"] {
+            let dir = tempfile::tempdir().unwrap();
+            let p = make_provider(dir.path(), &[(url, body.clone())]);
+            let held = p.lock_for_change("demo", "Demo", 0).await.unwrap();
+            let info = p.deploy(&held, &make_spec("demo", url, &body), None).await;
+            let program = Program::of(info.unwrap().container_id.parse().unwrap());
+            p.detach_all().await;
+            let mut gate = Command::new("/bin/sleep").arg("60").spawn().unwrap();
+            let noted = gate.id() as i32;
+            let start = os_identity(noted).unwrap().1;
+            update_entry(&held, |e| {
+                let e = e.as_mut().unwrap();
+                e.desired = "stopped".into();
+                for mark in ["starting", "wantedWhenStarted"] {
+                    e.extra.insert(mark.into(), true.into());
+                }
+                let gate = serde_json::json!({ "pid": noted, "createTime": start });
+                e.extra.insert("gate".into(), gate);
+            })
+            .unwrap();
+            let entry = || p.read_registry().unwrap().entries["demo"].clone();
+            let before = entry();
+
+            p.settle_start(&held, "demo").await.unwrap();
+            let open = entry();
+            let started = p.start(&held, "demo").await;
+            if end == "both" {
+                program.end().await;
+            }
+            let stopped = match end {
+                "stop" => p.stop(&held, "demo", 0).await,
+                _ => Ok(()),
+            };
+            let _ = gate.kill();
+            gate.wait().unwrap();
+            p.settle_start(&held, "demo").await.unwrap();
+            let (now, runs) = (entry(), program.runs());
+            program.end().await;
+
+            assert_eq!(open, before, "{end}: it was counted");
+            started.expect_err("nobody can say that it runs");
+            stopped.unwrap();
+            let wanted = match end {
+                "gate" => (program.pid, "running"),
+                _ => (0, "stopped"),
+            };
+            assert_eq!((now.pid, now.desired.as_str()), wanted, "{end}");
+            assert_eq!(runs, end == "gate", "{end}");
+            for mark in ["starting", "wantedWhenStarted", "gate"] {
+                assert!(!now.extra.contains_key(mark), "{end}: {now:?}");
             }
         }
     }
@@ -1841,7 +1902,7 @@ fn main() {
             return;
         }
         rt.block_on(unix_gate_tests::run_all());
-        let count = 23 + usize::from(cfg!(target_os = "linux"));
+        let count = 24 + usize::from(cfg!(target_os = "linux"));
         println!("native_gate: {count} passed; 0 failed");
     }
     #[cfg(windows)]
