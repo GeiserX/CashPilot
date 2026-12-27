@@ -17,7 +17,6 @@ use cashpilot_desktop_app::ContainerError;
 use http::{Method, StatusCode};
 use serde::Deserialize;
 use std::fmt;
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
@@ -30,31 +29,23 @@ const INFO_TIMEOUT: Duration = Duration::from_secs(5);
 const LAST_ANSWER: Duration = Duration::from_secs(1);
 
 /// The end of the app, for the questions to Docker. A question changes nothing, so none has to be
-/// waited for. The answer to a change is still waited for: Docker carries out what was sent.
+/// waited for, and a new connection is one too. The answer to a change is still waited for: Docker
+/// carries out what was sent. After a question without an answer, a change goes out only over a new
+/// connection, so only to a Docker that answers again.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Closing(Arc<End>);
-
-#[derive(Debug, Default)]
-struct End {
-    app: OnceLock<CancellationToken>,
-    /// A question had no answer after the end. The next ones are not asked.
-    hangs: AtomicBool,
-}
+pub(crate) struct Closing(Arc<OnceLock<CancellationToken>>);
 
 impl Closing {
     /// Only the first call counts.
     pub fn set(&self, app: CancellationToken) {
-        let _ = self.0.app.set(app);
+        let _ = self.0.set(app);
     }
 
     /// The answer to `question`. `None`: the app closes, and Docker does not answer.
     pub async fn ask<T>(&self, question: impl Future<Output = T>) -> Option<T> {
-        let Some(app) = self.0.app.get() else {
+        let Some(app) = self.0.get() else {
             return Some(question.await);
         };
-        if self.0.hangs.load(SeqCst) {
-            return None;
-        }
         let late = async {
             app.cancelled().await;
             tokio::time::sleep(LAST_ANSWER).await;
@@ -62,10 +53,7 @@ impl Closing {
         tokio::select! {
             biased;
             answer = question => Some(answer),
-            () = late => {
-                self.0.hangs.store(true, SeqCst);
-                None
-            }
+            () = late => None,
         }
     }
 
@@ -620,6 +608,80 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+
+    /// The app closes, and Docker stops to answer: before its answer, or in the middle of it. The
+    /// change that follows on the same session does not wait for the connection of that question.
+    /// It goes out when Docker answers again, and not at all when it does not.
+    #[tokio::test]
+    async fn a_change_after_a_question_without_an_answer_does_not_wait_for_it() {
+        let versions = [
+            ("in the middle", true),
+            ("in the middle", false),
+            ("before", true),
+        ];
+        for (hangs, back) in versions.into_iter().chain([("before", false)]) {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let seen = Arc::clone(&asked);
+            let server = tokio::spawn(async move {
+                let mut all = tokio::task::JoinSet::new();
+                loop {
+                    let (mut stream, _) = listener.accept().await.unwrap();
+                    let seen = Arc::clone(&seen);
+                    all.spawn(async move {
+                        let mut buf = [0; 4096];
+                        while let Ok(n @ 1..) = stream.read(&mut buf).await {
+                            let text = String::from_utf8_lossy(&buf[..n]).into_owned();
+                            let line = text.lines().next().unwrap().to_owned();
+                            let hung = seen
+                                .lock()
+                                .unwrap()
+                                .iter()
+                                .any(|l: &String| l.contains("/q"));
+                            seen.lock().unwrap().push(line.clone());
+                            if line.contains("/q") || hung && !back {
+                                if hangs != "before" {
+                                    let part = "HTTP/1.1 200 OK\r\ncontent-length: 99\r\n\r\npart";
+                                    stream.write_all(part.as_bytes()).await.unwrap();
+                                }
+                                std::future::pending::<()>().await;
+                            }
+                            let body = r#"{"ID":"ENGINE-AAA"}"#;
+                            let head = "HTTP/1.1 200 OK\r\napi-version: 1.45\r\ncontent-length:";
+                            let all = format!("{head} {}\r\n\r\n{body}", body.len());
+                            stream.write_all(all.as_bytes()).await.unwrap();
+                        }
+                    });
+                }
+            });
+            let target = EndpointTarget::Tcp {
+                host: "127.0.0.1".to_owned(),
+                port,
+                base_path: String::new(),
+                tls: None,
+            };
+            let (closing, app) = (Closing::default(), CancellationToken::new());
+            closing.set(app.clone());
+            let env = ResolveEnv::default();
+            let session = EngineSession::open_until(&target, "", &env, &closing).await;
+            let session = session.unwrap();
+            app.cancel();
+            let limit = Duration::from_secs(30);
+            let question = session.request(Method::GET, "/q", None, None, limit).await;
+            assert!(question.is_err(), "{hangs}");
+            let began = std::time::Instant::now();
+            let change = session
+                .request(Method::POST, "/change", None, None, limit)
+                .await;
+            let took = began.elapsed();
+            assert!(took < Duration::from_secs(3), "{hangs}, {back}: {took:?}");
+            assert_eq!(change.is_ok(), back, "{hangs}: {change:?}");
+            let sent = asked.lock().unwrap().iter().any(|l| l.contains("POST"));
+            assert_eq!(sent, back, "{hangs}");
+            server.abort();
+        }
+    }
 
     #[tokio::test]
     async fn session_reads_info_twice_and_pins_daemon_id() {

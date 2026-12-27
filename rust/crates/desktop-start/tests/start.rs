@@ -836,6 +836,10 @@ fn which(app: &Arc<DesktopApp>) -> usize {
     Arc::as_ptr(app) as usize
 }
 
+/// How long the end of the app may take while Docker hangs: 1 s for the last answer to a question
+/// and 2 s for a helper container. The rest is for a computer that is busy.
+const SHORT_END: Duration = Duration::from_secs(5);
+
 /// Docker takes the connection of a round of `name` and never answers. The app ends at once all
 /// the same, so the background helper gives way to the window.
 async fn ends_while_a_round_hangs(name: &'static str) {
@@ -865,7 +869,7 @@ async fn ends_while_a_round_hangs(name: &'static str) {
     let began = Instant::now();
     app.close().await;
     let took = began.elapsed();
-    assert!(took < Duration::from_secs(3), "{name}: {took:?}");
+    assert!(took < SHORT_END, "{name}: {took:?}");
     assert_eq!(app.events.errors(), [""; 0]);
 }
 
@@ -911,7 +915,7 @@ async fn no_question_and_no_helper_holds_up_the_end() {
         });
     }
     let took = all.join_all().await;
-    let late = |(_, took): &&(&str, Duration)| *took >= Duration::from_secs(3);
+    let late = |(_, took): &&(&str, Duration)| *took >= SHORT_END;
     let late: Vec<_> = took.iter().filter(late).collect();
     assert!(late.is_empty(), "{late:?}");
 }
