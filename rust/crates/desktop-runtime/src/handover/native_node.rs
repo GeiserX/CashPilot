@@ -865,7 +865,9 @@ fn other_node(
     ];
     let is_node = |exe: &str| is_name_of(os, &names, path_basename(exe));
     let has_it = |id: &ProcIdentity| {
-        if !id.argv_known {
+        // Nobody knows which settings such a node reads, and they can name any data folder. One that
+        // its arguments name wins over them.
+        if !id.argv_known || (id.settings_dir_named && id.data_dir.is_none()) {
             return true;
         }
         // Windows does not show the environment of another program. There every program of an
@@ -1010,6 +1012,7 @@ mod tests {
             role: crate::process_probe::ObservedProcessRole::Other,
             argv_known: true,
             data_dir: None,
+            settings_dir_named: false,
             env_known: true,
             env_vars: of(&home),
         };
@@ -1044,6 +1047,22 @@ mod tests {
                 "a folder that depends",
                 with(&|n| n.data_dir = Some("here".into())),
                 true,
+            ),
+            (
+                "settings in another folder",
+                with(&|n| {
+                    n.settings_dir_named = true;
+                    n.env_vars = of(&other);
+                }),
+                true,
+            ),
+            (
+                "another folder named beside such settings",
+                with(&|n| {
+                    n.settings_dir_named = true;
+                    n.data_dir = text(other.clone());
+                }),
+                false,
             ),
             (
                 "unread arguments",
@@ -1093,6 +1112,55 @@ mod tests {
         });
         let found = other_node(&OneProcess(hidden, false), os, &program, &folder, None);
         assert!(cfg!(windows) || found == Ok(Some(7)), "{found:?}");
+    }
+
+    /// As the node takes the option: with one or two dashes, and the folder behind `=` or after it.
+    #[test]
+    fn a_folder_of_settings_is_seen_in_the_arguments() {
+        for (args, named) in [
+            (vec!["myst", "--config-dir=/a", "service"], true),
+            (vec!["myst", "--config-dir", "/a", "service"], true),
+            (vec!["myst", "-config-dir=/a"], true),
+            (vec!["myst", "service"], false),
+            (vec!["myst", "--config-directory=/a"], false),
+            (vec!["--config-dir=/a"], false),
+            (vec!["myst", "config-dir"], false),
+            (vec!["myst", "--", "--config-dir=/a"], false),
+        ] {
+            assert_eq!(
+                process_probe::names_a_settings_folder(&args),
+                named,
+                "{args:?}"
+            );
+        }
+    }
+
+    /// The system tells it of a process that runs, with the option and without.
+    #[test]
+    fn a_folder_of_settings_is_seen_in_a_process() {
+        for option in ["--config-dir=/a", "--log-dir=/a"] {
+            // Both wait for their input, and take the option as a word of no meaning.
+            let mut cmd = match TargetOs::current() {
+                TargetOs::Windows => std::process::Command::new("cmd.exe"),
+                _ => std::process::Command::new("/bin/sh"),
+            };
+            match TargetOs::current() {
+                TargetOs::Windows => cmd.args(["/K", "rem", option]),
+                _ => cmd.args(["-c", "read x; exit 0", "sh", option]),
+            };
+            cmd.stdin(std::process::Stdio::piped());
+            let mut child = cmd.stdout(std::process::Stdio::null()).spawn().unwrap();
+            let seen = (0..200).find_map(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                match OsProcessTable::new().probe(child.id()) {
+                    ProcProbe::Alive(id) if id.argv_known => Some(id.settings_dir_named),
+                    _ => None,
+                }
+            });
+            let _ = child.kill();
+            let _ = child.wait();
+            assert_eq!(seen, Some(option.starts_with("--config-dir")), "{option}");
+        }
     }
 
     /// Two copies of the app start their node at the same moment, and none is there yet.

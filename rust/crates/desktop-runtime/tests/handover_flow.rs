@@ -327,6 +327,7 @@ fn helper_process(folder: Option<PathBuf>) -> ProcIdentity {
         role: ObservedProcessRole::Daemon,
         argv_known: true,
         data_dir: None,
+        settings_dir_named: false,
         env_known: true,
         env_vars: folder
             .map(|dir| env_of(&dir))

@@ -222,6 +222,8 @@ pub struct ProcIdentity {
     pub argv_known: bool,
     /// Explicit `--data-dir` / `-data-dir` binding parsed from the process's `argv`, if any.
     pub data_dir: Option<String>,
+    /// See [`process_probe::names_a_settings_folder`].
+    pub settings_dir_named: bool,
     /// True when the process's OS environment (`envp`) was read in full, so `env_vars`
     /// is authoritative.
     pub env_known: bool,
@@ -3990,6 +3992,7 @@ impl OsProcessTable {
                 role: id.role,
                 argv_known: id.argv_known,
                 data_dir: id.data_dir,
+                settings_dir_named: id.settings_dir_named,
                 env_known: id.env_known,
                 env_vars: id.env_vars,
             }),

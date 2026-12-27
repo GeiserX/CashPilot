@@ -247,6 +247,7 @@ fn daemon(folder: &Path) -> ProcIdentity {
         role: ObservedProcessRole::Daemon,
         argv_known: true,
         data_dir: None,
+        settings_dir_named: false,
         env_known: true,
         env_vars: BTreeMap::from([(
             "CASHPILOT_DESKTOP_DATA_DIR".to_owned(),

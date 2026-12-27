@@ -481,6 +481,7 @@ fn r1_m00_m09_m21_preflight_refuses_malformed_and_locked_key_without_stopping_or
                     role: ObservedProcessRole::Daemon,
                     argv_known: true,
                     data_dir: None,
+                    settings_dir_named: false,
                     env_known: true,
                     env_vars: serving(&self.folder),
                 })
@@ -1101,6 +1102,7 @@ fn r3_takeover_validates_registration_rewrite_before_stopping_helper() {
                 role: cashpilot_desktop_runtime::takeover::ObservedProcessRole::Daemon,
                 argv_known: true,
                 data_dir: None,
+                settings_dir_named: false,
                 env_known: true,
                 env_vars: serving(&self.folder),
             })
@@ -1229,6 +1231,7 @@ fn r3_unified_lock_and_malformed_client_id_refused_before_stop() {
                 role: cashpilot_desktop_runtime::takeover::ObservedProcessRole::Daemon,
                 argv_known: true,
                 data_dir: None,
+                settings_dir_named: false,
                 env_known: true,
                 env_vars: BTreeMap::new(),
             })
@@ -1375,6 +1378,7 @@ fn r3_helper_stop_propagates_signal_error_verifies_exit_and_serializes_done_repa
                     role: cashpilot_desktop_runtime::takeover::ObservedProcessRole::Daemon,
                     argv_known: true,
                     data_dir: None,
+                    settings_dir_named: false,
                     env_known: true,
                     env_vars: self.0.clone(),
                 })
@@ -3311,6 +3315,7 @@ fn r4_f1_a_new_folder_stays_done_after_30_writes_config_db_and_native_state() {
                     role: ObservedProcessRole::Daemon,
                     argv_known: true,
                     data_dir: None,
+                    settings_dir_named: false,
                     env_known: true,
                     env_vars: serving(Path::new("/srv/another-folder")),
                 })
@@ -3452,6 +3457,7 @@ fn r4_f2_completed_install_refuses_unreadable_files() {
                     role: ObservedProcessRole::Daemon,
                     argv_known: true,
                     data_dir: None,
+                    settings_dir_named: false,
                     env_known: true,
                     env_vars: serving(Path::new("/srv/another-folder")),
                 })
@@ -3763,6 +3769,7 @@ fn r4_f4_pure_wrong_key_refused_before_stop_with_files_untouched() {
                     role: ObservedProcessRole::Daemon,
                     argv_known: true,
                     data_dir: None,
+                    settings_dir_named: false,
                     env_known: true,
                     env_vars: serving(&self.folder),
                 })
@@ -4232,6 +4239,7 @@ fn r5_r4_2_an_old_version_after_a_new_folder_triggers_full_takeover() {
                     role: ObservedProcessRole::Daemon,
                     argv_known: true,
                     data_dir: None,
+                    settings_dir_named: false,
                     env_known: true,
                     env_vars: self.helper_env.clone(),
                 })
@@ -4535,6 +4543,7 @@ fn r6_r5_1_a_moved_program_is_still_ours() {
                     role: ObservedProcessRole::Daemon,
                     argv_known: true,
                     data_dir: None,
+                    settings_dir_named: false,
                     env_known: true,
                     env_vars: serving(&self.folder),
                 })

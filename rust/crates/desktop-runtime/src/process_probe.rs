@@ -181,6 +181,17 @@ pub fn extract_process_data_dir<S: AsRef<str>>(argv: &[S]) -> Option<String> {
     found
 }
 
+/// Whether the arguments of a node name the folder of its settings (`--config-dir`). Those settings
+/// can name a data folder that nothing else tells.
+pub fn names_a_settings_folder<S: AsRef<str>>(argv: &[S]) -> bool {
+    argv.iter()
+        .skip(1)
+        .map(AsRef::as_ref)
+        .take_while(|arg| *arg != "--")
+        .filter_map(|arg| arg.strip_prefix("--").or_else(|| arg.strip_prefix('-')))
+        .any(|flag| flag.split('=').next() == Some("config-dir"))
+}
+
 /// The environment variables Go 2.4.0 `appDataDir` (and the 3.x resolver) read to
 /// choose a data folder. A helper's copy of these decides which folder it serves.
 pub const FOLDER_ENV_KEYS: [&str; 5] = [
@@ -422,6 +433,8 @@ pub struct LiveProcessIdentity {
     pub argv_known: bool,
     /// Explicit `--data-dir` / `-data-dir` binding parsed from `argv`, if any.
     pub data_dir: Option<String>,
+    /// See [`names_a_settings_folder`].
+    pub settings_dir_named: bool,
     /// True when the process's OS environment (`envp`) was read in full, so `env_vars` is authoritative.
     pub env_known: bool,
     /// The folder-locating variables ([`FOLDER_ENV_KEYS`]) from the process's OS
@@ -2236,6 +2249,9 @@ fn macos_probe_pid(pid: i32, ending: &mut bool) -> LiveProcessProbe {
     let data_dir = argv_and_env
         .as_ref()
         .and_then(|(argv, _)| extract_process_data_dir(argv));
+    let settings_dir_named = argv_and_env
+        .as_ref()
+        .is_some_and(|(argv, _)| names_a_settings_folder(argv));
     let env_vars = argv_and_env
         .as_ref()
         .and_then(|(_, env)| env.clone())
@@ -2248,6 +2264,7 @@ fn macos_probe_pid(pid: i32, ending: &mut bool) -> LiveProcessProbe {
         role,
         argv_known,
         data_dir,
+        settings_dir_named,
         env_known,
         env_vars,
         boot_id: None,
@@ -2628,6 +2645,7 @@ fn linux_probe_pid(proc_root: &std::path::Path, pid: i32, ending: &mut bool) -> 
         .map(classify_process_argv)
         .unwrap_or(ObservedProcessRole::Unknown);
     let data_dir = argv.as_deref().and_then(extract_process_data_dir);
+    let settings_dir_named = argv.as_deref().is_some_and(names_a_settings_folder);
     let envp: Option<Vec<String>> = std::fs::read(proc_dir.join("environ")).ok().map(|bytes| {
         bytes
             .split(|&b| b == 0)
@@ -2653,6 +2671,7 @@ fn linux_probe_pid(proc_root: &std::path::Path, pid: i32, ending: &mut bool) -> 
         role,
         argv_known,
         data_dir,
+        settings_dir_named,
         env_known,
         env_vars,
         boot_id,
@@ -3012,6 +3031,7 @@ fn windows_probe_pid(pid: i32, unread: &mut Option<i32>) -> LiveProcessProbe {
         }
     };
     let data_dir = argv.as_deref().and_then(extract_process_data_dir);
+    let settings_dir_named = argv.as_deref().is_some_and(names_a_settings_folder);
     LiveProcessProbe::Alive(LiveProcessIdentity {
         exe_path,
         create_time_ms,
@@ -3019,6 +3039,7 @@ fn windows_probe_pid(pid: i32, unread: &mut Option<i32>) -> LiveProcessProbe {
         role,
         argv_known,
         data_dir,
+        settings_dir_named,
         env_known: false,
         env_vars: BTreeMap::new(),
         boot_id: None,
