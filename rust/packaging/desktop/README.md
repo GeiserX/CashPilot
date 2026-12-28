@@ -80,14 +80,16 @@ made the files. It builds and signs nothing. First it requires that the release 
 public and the newest one, that the server's files on it are intact, that the tag is still
 the commit which the server's release made, that the run was built from the files of the
 tag, and that the `release_gate` test is green. Then
-[desktop-publish.sh](../../../.github/scripts/desktop-publish.sh) adds six files:
+[desktop-publish.sh](../../../.github/scripts/desktop-publish.sh) adds ten files:
 
 | File | What it is |
 | --- | --- |
 | `CashPilot-Desktop-darwin-{amd64,arm64}.zip` | The signed macOS applications |
 | `CashPilot-Desktop-linux-{amd64,arm64}.tar.gz` | The Linux programs |
-| `CashPilot-Desktop-provenance.intoto.jsonl` | The build provenance of the four files and their checksums |
-| `CashPilot-Desktop-SHA256SUMS` | The checksums of the four files. It goes up last: a release that has it is complete. |
+| `CashPilot-Desktop-windows-{amd64,arm64}-setup.exe` | The Windows per-user setups, unsigned |
+| `CashPilot-Desktop-windows-{amd64,arm64}.exe` | The Windows applications as one file, unsigned |
+| `CashPilot-Desktop-provenance.intoto.jsonl` | The build provenance of the eight files and their checksums |
+| `CashPilot-Desktop-SHA256SUMS` | The checksums of the eight files. It goes up last: a release that has it is complete. |
 
 The `SHA256SUMS` of the server and its other files are never changed. The script only
 adds: it skips a file that is there with the same bytes, and stops at one with other
@@ -111,14 +113,15 @@ deletes nothing: it stops and prints the entry and what to do, step by step. Onl
 with size 0 and state `starter` may be removed, and only after you have looked again and it
 still has the same ID, name, size and state.
 
-At the end the workflow downloads all ten files and checks them. From these checked files it
-makes the Homebrew cask, as the artifact `desktop-homebrew-cask`.
+At the end the workflow downloads all fourteen files and checks them. From the checked macOS
+files it makes the Homebrew cask, as the artifact `desktop-homebrew-cask`.
 
-No Windows file is published. The unsigned ones stay artifacts of the build for one day.
+The Windows files are published unsigned, with the shared provenance and checksums. Windows
+code-signing is not set up, so the files go out as the build made them.
 
 The Apple secrets are in the `desktop-release` environment, which admits only
 `main`. Do not copy them to the repository's secrets, where a workflow of any
-branch could read them. The Windows files are not signed.
+branch could read them.
 
 ## Package manifests
 
@@ -136,6 +139,11 @@ packaging/desktop/manifests/render.sh vX.Y.Z [OUT]
 It downloads both macOS files, checks each against `CashPilot-Desktop-SHA256SUMS`
 and the name inside, and writes the filled cask to `OUT`. The templates are never
 rewritten, so no stale version or all-zero checksum is committed.
+
+This check is the checksums and the layout only; it does not re-establish the build or its
+provenance, so it can render a cask even when the publishing run refused the release. Only the
+cask from the publishing run's `desktop-homebrew-cask` artifact is approved for the tap; a cask
+rendered here by hand is for inspection, not delivery.
 
 An earlier version that does something this one cannot do yet must stay (`--check --upgrade`
 answers that). The Windows setup asks before it replaces anything, and winget runs that setup.

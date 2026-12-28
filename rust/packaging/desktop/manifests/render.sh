@@ -3,12 +3,17 @@
 #
 #   packaging/desktop/manifests/render.sh vX.Y.Z [OUT]
 #
-# Only the Homebrew cask: a release has no Windows files yet, and nothing goes to the
-# AUR or to winget. Downloads the two macOS files, checks each against the release's
-# CashPilot-Desktop-SHA256SUMS and that the application is inside, then writes the
-# filled cask to OUT (default: a new folder under /tmp). The templates next to this
-# script are never rewritten, so a placeholder or an all-zero checksum cannot end up
+# Only the Homebrew cask, which is macOS-only: a release's Windows files are published, but there
+# is no Windows package and nothing goes to the AUR or to winget. Downloads the two macOS files,
+# checks each against the release's CashPilot-Desktop-SHA256SUMS and that the application is
+# inside, then writes the filled cask to OUT (default: a new folder under /tmp). The templates
+# next to this script are never rewritten, so a placeholder or an all-zero checksum cannot end up
 # committed.
+#
+# This checks the two macOS files against the checksums and their layout only; it does not
+# re-establish the build or its provenance. So it can render a cask even when the publishing run
+# refused the release. Only the cask from the publishing run's artifact is approved for the tap; a
+# cask rendered here by hand is for inspection, not delivery.
 #
 #   DESKTOP_RENDER_CHECKED=/path/to/files packaging/desktop/manifests/render.sh vX.Y.Z [OUT]
 #

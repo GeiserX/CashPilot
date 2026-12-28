@@ -826,7 +826,7 @@ def test_release_assets_attestation_retries_then_fails_the_job():
     )
 
 
-DESKTOP_RELEASED = [name for name in DESKTOP_FILES if "windows" not in name]
+DESKTOP_RELEASED = list(DESKTOP_FILES)  # all eight, the four Windows builds included
 DESKTOP_RELEASED += ["CashPilot-Desktop-provenance.intoto.jsonl", "CashPilot-Desktop-SHA256SUMS"]
 
 
@@ -859,7 +859,7 @@ def test_a_retry_names_an_unfinished_desktop_publication(tagged_release, missing
     assert retry.returncode != 0 and "The Desktop files of v99.1.0 are not complete" in retry.stdout
 
 
-def test_desktop_files_on_a_draft_or_for_windows_are_refused(tagged_release):
+def test_desktop_files_on_a_draft_or_an_unexpected_asset_are_refused(tagged_release):
     _, remote = tagged_release
     _add_desktop(remote, DESKTOP_RELEASED)
     draft = _ship(tagged_release)
@@ -867,6 +867,7 @@ def test_desktop_files_on_a_draft_or_for_windows_are_refused(tagged_release):
     for name in DESKTOP_RELEASED:
         (remote / "assets" / name).unlink()
     assert _ship(tagged_release).returncode == 0
-    _add_desktop(remote, [*DESKTOP_RELEASED, "CashPilot-Desktop-windows-amd64.exe"])
+    # Every Desktop file is published now, so a stray one that is not on the list is refused.
+    _add_desktop(remote, [*DESKTOP_RELEASED, "CashPilot-Desktop-unexpected.exe"])
     public = _ship(tagged_release)
     assert public.returncode != 0 and "Unexpected assets" in public.stdout

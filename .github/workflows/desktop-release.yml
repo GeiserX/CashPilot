@@ -4,7 +4,8 @@
 #
 # A second run, with "publish" and the number of the first one, adds those files to the
 # public release of the version. It builds and signs nothing, so it can be started again
-# until it passes. Windows files are built and checked, but not published.
+# until it passes. The Windows files are built, checked and published unsigned, with the shared
+# provenance and checksums.
 name: Desktop files for a version
 
 on:

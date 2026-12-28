@@ -37,9 +37,10 @@ DESKTOP_FILES=(
 	CashPilot-Desktop-windows-arm64.exe
 )
 # Desktop has checksums and a provenance of its own, because its files join a release that is
-# already public. The Windows files are built and checked, but this release does not get them.
+# already public. All eight Desktop files are published, the four Windows builds included; the
+# Windows builds are unsigned and carry the shared provenance and checksums.
 DESKTOP_SUMS=CashPilot-Desktop-SHA256SUMS
-DESKTOP_RELEASED=("${DESKTOP_FILES[@]:0:4}" CashPilot-Desktop-provenance.intoto.jsonl "$DESKTOP_SUMS")
+DESKTOP_RELEASED=("${DESKTOP_FILES[@]}" CashPilot-Desktop-provenance.intoto.jsonl "$DESKTOP_SUMS")
 SERVER_RELEASED=("${FILES[@]}" SHA256SUMS attestation.sigstore.json)
 
 render() {
