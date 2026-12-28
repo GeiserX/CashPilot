@@ -31,7 +31,7 @@ pub use container::{
     ContainerRuntime, ContainerShape, ContainerStats, DeploySpec, DirectHold, DirectServices,
     DirectSettled, DirectStart, FenceNetwork, HeldSlug, HoldStep, LocalImage, MarkStopped,
     MountSpec, NOT_ON_NETWORK, PortMapping, RemoveOptions, RouteError, RuntimeStatus,
-    STAND_IN_REASON, SlugLocker, SlugReleaseGuard, StartGate, StopNote,
+    STAND_IN_REASON, SlugLocker, SlugReleaseGuard, StartGate, StartPrograms, StopNote,
     UnavailableContainerRuntime, WalletFile, WalletReport, WalletWords, add_stats, stopped_by_user,
     wait_for_lock,
 };

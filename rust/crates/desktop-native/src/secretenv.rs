@@ -8,10 +8,9 @@
 
 use crate::secretshim::{self, Var};
 use crate::tar;
+use cashpilot_desktop_runtime::start_program::StartPrograms;
 use std::collections::BTreeMap;
 
-/// Go: secretenv.go:54.
-pub const EARNER_SECRETS_ENV: &str = "CASHPILOT_EARNER_SECRETS";
 /// Go: secretenv.go:55-58.
 pub const SECRET_DIR: &str = "/run/cashpilot-secret";
 pub const SECRET_SHIM_NAME: &str = "cashpilot-env";
@@ -24,29 +23,14 @@ pub const LABEL_SECRET_ENTRYPOINT: &str = "cashpilot.secret-env-entrypoint";
 /// Go catalog.CustomPrefix.
 pub const CUSTOM_PREFIX: &str = "custom-";
 
-/// Go `EarnerSecretsMode` (secretenv.go:70-75) for a given value of the setting.
-pub fn earner_secrets_mode_of(value: Option<&str>) -> &'static str {
-    cashpilot_desktop_runtime::config::earner_secrets_mode(value)
-}
-
-/// Go `EarnerSecretsMode`, reading this process's environment.
-pub fn earner_secrets_mode() -> &'static str {
-    earner_secrets_mode_of(std::env::var(EARNER_SECRETS_ENV).ok().as_deref())
-}
-
-/// Go `EarnerSecretsReport` (secretenv.go:79-85): "unavailable" when the mode is on and
-/// this build carries no start program for either family.
-pub fn earner_secrets_report(
-    mode: &str,
-    shim_for: &dyn Fn(&str) -> Option<Vec<u8>>,
-) -> &'static str {
-    if mode == "file" {
-        if shim_for("amd64").is_none() && shim_for("arm64").is_none() {
-            return "unavailable";
-        }
-        return "file";
+/// Go `EarnerSecretsReport` (secretenv.go:79-85): "unavailable" when secrets as a file are
+/// chosen and this build has no start program.
+pub fn earner_secrets_report(chosen: bool, programs: StartPrograms) -> &'static str {
+    match (chosen, programs.any()) {
+        (true, true) => "file",
+        (true, false) => "unavailable",
+        (false, _) => "env",
     }
-    "env"
 }
 
 /// One `docker.env` entry of a catalog service, as far as this file reads it.
@@ -112,8 +96,8 @@ pub fn covers_secrets(svc: &SecretService, slug: &str) -> bool {
     !secret_keys(svc).is_empty()
 }
 
-/// Go `secretPlan` (secretenv.go:111-121).
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Go `secretPlan` (secretenv.go:111-121). `file` has the values, so `Debug` shows only names.
+#[derive(Clone, PartialEq, Eq)]
 pub struct SecretPlan {
     pub env: Vec<String>,
     pub entrypoint: Vec<String>,
@@ -124,6 +108,16 @@ pub struct SecretPlan {
     pub shim: Vec<u8>,
     pub uid: u32,
     pub mode: u32,
+}
+
+impl std::fmt::Debug for SecretPlan {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SecretPlan")
+            .field("keys", &self.keys)
+            .field("uid", &self.uid)
+            .field("mode", &self.mode)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Go `imageRun` (secretenv.go:124-127): what the image runs and as whom.
@@ -145,73 +139,109 @@ pub struct SecretConfig {
 
 /// The inputs of Go `planSecrets` (secretenv.go:132).
 pub struct PlanInput<'a> {
-    pub mode: &'a str,
-    pub svc: &'a SecretService,
     pub slug: &'a str,
+    /// The variables that go into the file: [`keys_in_file`].
+    pub keys: &'a [String],
     pub env: &'a BTreeMap<String, String>,
-    /// `None` keeps the image's command (Go nil), and so does an empty list when the
-    /// entrypoint is `None` or empty too, as Docker reads it.
-    pub cmd: Option<&'a [String]>,
+    /// An empty list keeps the image's command when no entrypoint is set, as Docker reads it.
+    pub cmd: &'a [String],
     /// `None` keeps the image's entrypoint (Go nil).
     pub entrypoint: Option<&'a [String]>,
     pub image: &'a ImageRun,
-    pub family: &'a str,
-    pub shim_for: &'a dyn Fn(&str) -> Option<Vec<u8>>,
+    /// The start program for the machine that Docker runs on.
+    pub shim: Option<&'a [u8]>,
 }
 
-/// Go `planSecrets` (secretenv.go:132-228): the plan for this earner, or `None` to
-/// create it as before. `log` gets Go's log lines.
-pub fn plan_secrets(input: &PlanInput<'_>, log: &mut dyn FnMut(String)) -> Option<SecretPlan> {
-    let slug = input.slug;
-    if input.mode != "file" || !covers_secrets(input.svc, slug) {
-        return None;
+/// Why a service cannot get its logins as a file. No text has a value in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoPlan {
+    /// This build has no start program for the machine.
+    NoProgram,
+    Because(String),
+}
+
+/// The variables of `svc` that go into the file, or none when it is not covered.
+pub fn keys_in_file(svc: &SecretService, slug: &str) -> Vec<String> {
+    if covers_secrets(svc, slug) {
+        secret_keys(svc)
+    } else {
+        Vec::new()
     }
-    let mut vars: Vec<Var> = Vec::new();
-    for key in secret_keys(input.svc) {
-        if let Some(value) = input.env.get(&key).filter(|v| !v.is_empty()) {
-            vars.push(Var::new(&key, value));
-        }
-    }
-    if vars.is_empty() {
-        return None;
-    }
-    let Some(shim) = (input.shim_for)(input.family) else {
-        log(format!(
-            "{EARNER_SECRETS_ENV}=file is set, but this build has no start program for {:?}; {slug} keeps its credentials in its environment",
-            input.family
-        ));
-        return None;
+}
+
+fn holds(text: &str, v: &Var) -> bool {
+    text.as_bytes()
+        .windows(v.value.len())
+        .any(|w| w == v.value.as_slice())
+}
+
+/// The variables with a value among `keys`, unless Docker would keep one of the values after all
+/// or the start program cannot hand it on. It needs no image, so ask before anything is changed.
+pub fn values_for_file(
+    slug: &str,
+    keys: &[String],
+    env: &BTreeMap<String, String>,
+) -> Result<Vec<Var>, String> {
+    let with_value = |key: &String| env.get(key).filter(|v| !v.is_empty());
+    let vars: Vec<Var> = keys
+        .iter()
+        .filter_map(|key| Some(Var::new(key, with_value(key)?)))
+        .collect();
+    let why = |what: String| {
+        format!(
+            "{slug} cannot get its logins as a file: {what}, or set \"Earner secrets delivery\" to env. Nothing was changed"
+        )
     };
-    let mut secret = std::collections::BTreeSet::new();
     for v in &vars {
+        let name = &v.name;
         if v.value.contains(&0) {
-            log(format!(
-                "A credential of {slug} holds a NUL byte; it keeps its credentials in its environment"
-            ));
-            return None;
+            return Err(why(format!(
+                "{name} holds a NUL character. Enter it again without that"
+            )));
         }
-        secret.insert(v.name.clone());
-    }
-    let contains = |hay: &str, v: &Var| {
-        hay.as_bytes()
-            .windows(v.value.len())
-            .any(|w| w == v.value.as_slice())
-    };
-    let mut rest = Vec::new();
-    for (key, value) in input.env {
-        if secret.contains(key) {
-            continue;
-        }
-        for v in &vars {
-            if contains(value, v) {
-                log(format!(
-                    "{key} of {slug} holds a credential; it keeps its credentials in its environment"
-                ));
-                return None;
+        for (key, value) in env {
+            if !vars.iter().any(|v| v.name == *key) && holds(value, v) {
+                return Err(why(format!(
+                    "the text of {name} is also in {key}, which Docker shows to every program that may ask it. Give them different texts"
+                )));
             }
         }
-        rest.push(format!("{key}={value}"));
     }
+    // The start program must read back exactly these variables: with a name it refuses,
+    // too many of them or too large a file, the earner would never start.
+    let file = secretshim::encode(&vars);
+    match secretshim::parse(&file) {
+        Ok(back) if back == vars => Ok(vars),
+        other => {
+            let what = other.err().unwrap_or("a name holds \"=\"".to_owned());
+            Err(why(format!(
+                "the start program cannot read them ({what}). Use shorter texts"
+            )))
+        }
+    }
+}
+
+/// Go `planSecrets` (secretenv.go:132-228): the plan for this earner, or `None` when it has
+/// nothing for the file. Go creates the container with plain variables when there can be no
+/// plan. Here that is an error, because the user chose the file.
+pub fn plan_secrets(input: &PlanInput<'_>) -> Result<Option<SecretPlan>, NoPlan> {
+    let slug = input.slug;
+    let because = |what: String| {
+        NoPlan::Because(format!(
+            "{slug} cannot get its logins as a file: {what}. Set \"Earner secrets delivery\" to env to deploy it. Nothing was changed"
+        ))
+    };
+    let vars = values_for_file(slug, input.keys, input.env).map_err(NoPlan::Because)?;
+    if vars.is_empty() {
+        return Ok(None);
+    }
+    let shim = input.shim.ok_or(NoPlan::NoProgram)?;
+    let mut rest: Vec<String> = input
+        .env
+        .iter()
+        .filter(|(key, _)| !vars.iter().any(|v| v.name == **key))
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect();
     rest.sort();
 
     let mut base: Vec<String> = input.image.entrypoint.clone();
@@ -222,31 +252,21 @@ pub fn plan_secrets(input: &PlanInput<'_>, log: &mut dyn FnMut(String)) -> Optio
             base = Vec::new();
         }
     }
-    let mut tokens: Vec<String> = input.cmd.map(<[String]>::to_vec).unwrap_or_default();
+    let mut tokens: Vec<String> = input.cmd.to_vec();
     if tokens.is_empty() && input.entrypoint.is_none_or(<[String]>::is_empty) {
         // Docker drops the image's CMD when the entrypoint is set on create. It goes by
         // length, so an empty list sets nothing; Go's callers only ever pass nil here.
         tokens = input.image.cmd.clone();
     }
-    for token in base.iter().chain(tokens.iter()) {
-        for v in &vars {
-            if token.contains(&format!("${{{}}}", v.name)) {
-                log(format!(
-                    "The command of {slug} already holds ${{{}}}; it keeps its credentials in its environment",
-                    v.name
-                ));
-                return None;
-            }
+    for v in &vars {
+        let name = &v.name;
+        let written = format!("${{{name}}}");
+        if base.iter().chain(&tokens).any(|t| t.contains(&written)) {
+            // The program would fill it in, changing an argument that is meant as written.
+            return Err(because(format!("its command already holds {written}")));
         }
-    }
-    for token in &base {
-        for v in &vars {
-            if contains(token, v) {
-                log(format!(
-                    "The entrypoint of {slug} holds a credential; it keeps its credentials in its environment"
-                ));
-                return None;
-            }
+        if base.iter().any(|t| holds(t, v)) {
+            return Err(because(format!("its entrypoint holds the text of {name}")));
         }
     }
     for token in tokens.iter_mut() {
@@ -256,38 +276,20 @@ pub fn plan_secrets(input: &PlanInput<'_>, log: &mut dyn FnMut(String)) -> Optio
     let mut argv = base;
     argv.extend(tokens);
     if argv.is_empty() {
-        log(format!(
-            "{slug} has no entrypoint or command to start; it keeps its credentials in its environment"
-        ));
-        return None;
-    }
-    // The start program must read back exactly these variables: with a name it refuses,
-    // too many of them or too large a file, the earner would never start.
-    let file = secretshim::encode(&vars);
-    match secretshim::parse(&file) {
-        Ok(back) if back == vars => {}
-        other => {
-            let why = other
-                .err()
-                .unwrap_or_else(|| "a name holds \"=\"".to_owned());
-            log(format!(
-                "The start program cannot read the credentials of {slug} ({why}); it keeps its credentials in its environment"
-            ));
-            return None;
-        }
+        return Err(because("its image has nothing to start".to_owned()));
     }
     let (uid, mode) = secret_owner(&input.image.user);
-    Some(SecretPlan {
+    Ok(Some(SecretPlan {
         env: rest,
         entrypoint: vec![SECRET_SHIM_PATH.to_owned()],
         cmd: argv,
         keys: vars.iter().map(|v| v.name.clone()).collect(),
         entrypoint_len,
-        file,
-        shim,
+        file: secretshim::encode(&vars),
+        shim: shim.to_vec(),
         uid,
         mode,
-    })
+    }))
 }
 
 /// Go `secretOwner` (secretenv.go:235-246).
@@ -400,10 +402,6 @@ mod tests {
 
     const TEST_SHIM: &[u8] = b"#!fake start program";
 
-    fn shim_on(family: &str) -> Option<Vec<u8>> {
-        (family == "amd64" || family == "arm64").then(|| TEST_SHIM.to_vec())
-    }
-
     // Go: secretenv_test.go:31-41.
     fn honeygain() -> SecretService {
         SecretService {
@@ -453,34 +451,27 @@ mod tests {
         .to_vec()
     }
 
-    // Go's table helper takes each input on its own.
-    #[allow(clippy::too_many_arguments)]
     fn plan(
-        mode: &str,
         svc: &SecretService,
         slug: &str,
         env: &BTreeMap<String, String>,
-        cmd: Option<&[String]>,
+        cmd: &[String],
         entrypoint: Option<&[String]>,
         image: &ImageRun,
-        family: &str,
-    ) -> (Option<SecretPlan>, Vec<String>) {
-        let mut logs = Vec::new();
-        let p = plan_secrets(
-            &PlanInput {
-                mode,
-                svc,
-                slug,
-                env,
-                cmd,
-                entrypoint,
-                image,
-                family,
-                shim_for: &shim_on,
-            },
-            &mut |l| logs.push(l),
-        );
-        (p, logs)
+    ) -> Result<Option<SecretPlan>, String> {
+        let input = PlanInput {
+            slug,
+            keys: &keys_in_file(svc, slug),
+            env,
+            cmd,
+            entrypoint,
+            image,
+            shim: Some(TEST_SHIM),
+        };
+        plan_secrets(&input).map_err(|no| match no {
+            NoPlan::NoProgram => "no program".to_owned(),
+            NoPlan::Because(why) => why,
+        })
     }
 
     fn honeygain_plan(user: &str) -> Option<SecretPlan> {
@@ -490,45 +481,14 @@ mod tests {
             ..Default::default()
         };
         plan(
-            "file",
             &honeygain(),
             "honeygain",
             &honeygain_env(),
-            Some(&honeygain_cmd()),
+            &honeygain_cmd(),
             None,
             &image,
-            "amd64",
         )
-        .0
-    }
-
-    // Go: secretenv_test.go:54-68.
-    #[test]
-    fn nothing_changes_until_the_owner_turns_it_on() {
-        for value in ["", "env", "files", "1"] {
-            assert_eq!(earner_secrets_mode_of(Some(value)), "env");
-        }
-        assert_eq!(earner_secrets_mode_of(None), "env");
-        assert_eq!(earner_secrets_mode_of(Some(" FILE ")), "file");
-        let image = ImageRun {
-            entrypoint: vec!["./honeygain".into()],
-            ..Default::default()
-        };
-        assert!(
-            plan(
-                "env",
-                &honeygain(),
-                "honeygain",
-                &honeygain_env(),
-                Some(&honeygain_cmd()),
-                None,
-                &image,
-                "amd64"
-            )
-            .0
-            .is_none()
-        );
-        assert!(honeygain_plan("").is_some());
+        .unwrap()
     }
 
     // Go: secretenv_test.go:70-104.
@@ -633,134 +593,94 @@ mod tests {
         }
     }
 
-    // Go: secretenv_test.go:170-219, with Go's log line for each refusal.
+    // Go: secretenv_test.go:170-219. Go keeps the plain variables in the first three cases and in
+    // all the others; here the others are refused, and no refusal has a value in it.
     #[test]
-    fn the_earner_keeps_its_environment_when_the_plan_cannot_work() {
+    fn a_login_that_cannot_go_into_the_file_is_refused() {
         let image = ImageRun {
             entrypoint: vec!["./honeygain".into()],
             ..Default::default()
         };
-        let run = |svc: SecretService,
-                   slug: &str,
-                   env: BTreeMap<String, String>,
-                   cmd: Vec<String>,
-                   ep: Option<Vec<String>>,
-                   family: &str| {
-            plan(
-                "file",
-                &svc,
-                slug,
-                &env,
-                Some(&cmd),
-                ep.as_deref(),
-                &image,
-                family,
-            )
+        let run = |svc: &SecretService, slug: &str, env: &BTreeMap<String, String>| {
+            plan(svc, slug, env, &honeygain_cmd(), None, &image)
         };
-        let mut custom = honeygain();
-        custom.custom = true;
-        assert_eq!(
-            run(
-                custom,
-                "custom-honeygain",
-                honeygain_env(),
-                honeygain_cmd(),
-                None,
-                "amd64"
-            ),
-            (None, vec![])
-        );
-        let mut opted = honeygain();
+        let with = |key: &str, value: String| {
+            let mut env = honeygain_env();
+            env.insert(key.to_owned(), value);
+            env
+        };
+        let (mut own, mut opted) = (honeygain(), honeygain());
+        own.custom = true;
         opted.secrets_in_file = Some(false);
-        assert_eq!(
-            run(
-                opted,
-                "honeygain",
-                honeygain_env(),
-                honeygain_cmd(),
-                None,
-                "amd64"
-            ),
-            (None, vec![])
+        let all = honeygain_env();
+        assert_eq!(run(&own, "honeygain", &all), Ok(None));
+        assert_eq!(run(&honeygain(), "custom-honeygain", &all), Ok(None));
+        assert_eq!(run(&opted, "honeygain", &all), Ok(None));
+        let empty = with("HONEYGAIN_PASSWORD", String::new());
+        assert_eq!(run(&honeygain(), "honeygain", &empty), Ok(None));
+        assert!(run(&honeygain(), "honeygain", &all).unwrap().is_some());
+
+        let refused = |got: Result<Option<SecretPlan>, String>, why: &str| {
+            let text = got.unwrap_err();
+            for part in ["honeygain", why, "to env", "Nothing was changed"] {
+                assert!(text.contains(part), "{part}: {text}");
+            }
+            assert!(!text.contains(&pass()), "{text}");
+        };
+        let env = with("HONEYGAIN_PASSWORD", "a\0b".into());
+        refused(
+            run(&honeygain(), "honeygain", &env),
+            "HONEYGAIN_PASSWORD holds a NUL",
         );
-        let mut env = honeygain_env();
-        env.insert("HONEYGAIN_PASSWORD".into(), String::new());
-        assert_eq!(
-            run(
-                honeygain(),
-                "honeygain",
-                env,
-                honeygain_cmd(),
-                None,
-                "amd64"
-            ),
-            (None, vec![])
-        );
-        assert_eq!(
-            run(honeygain(), "honeygain", honeygain_env(), honeygain_cmd(), None, "arm"),
-            (None, vec!["CASHPILOT_EARNER_SECRETS=file is set, but this build has no start program for \"arm\"; honeygain keeps its credentials in its environment".to_owned()])
-        );
-        let mut env = honeygain_env();
-        env.insert("HONEYGAIN_PASSWORD".into(), "a\0b".into());
-        assert_eq!(
-            run(honeygain(), "honeygain", env, honeygain_cmd(), None, "amd64"),
-            (None, vec!["A credential of honeygain holds a NUL byte; it keeps its credentials in its environment".to_owned()])
-        );
+        let both = "HONEYGAIN_PASSWORD is also in HONEYGAIN_DEVICE_NAME";
+        for text in [pass(), format!("box-{}", pass())] {
+            let env = with("HONEYGAIN_DEVICE_NAME", text);
+            refused(run(&honeygain(), "honeygain", &env), both);
+        }
         let mut cmd = honeygain_cmd();
         cmd.push("${HONEYGAIN_PASSWORD}".into());
-        assert_eq!(
-            run(honeygain(), "honeygain", honeygain_env(), cmd, None, "amd64"),
-            (None, vec!["The command of honeygain already holds ${HONEYGAIN_PASSWORD}; it keeps its credentials in its environment".to_owned()])
+        refused(
+            plan(&honeygain(), "honeygain", &all, &cmd, None, &image),
+            "already holds ${HONEYGAIN_PASSWORD}",
         );
-        assert_eq!(
-            run(honeygain(), "honeygain", honeygain_env(), honeygain_cmd(), Some(vec!["/run".into(), pass()]), "amd64"),
-            (None, vec!["The entrypoint of honeygain holds a credential; it keeps its credentials in its environment".to_owned()])
-        );
-        let mut env = honeygain_env();
-        env.insert("HONEYGAIN_DEVICE_NAME".into(), format!("box-{}", pass()));
-        assert_eq!(
-            run(honeygain(), "honeygain", env, honeygain_cmd(), None, "amd64"),
-            (None, vec!["HONEYGAIN_DEVICE_NAME of honeygain holds a credential; it keeps its credentials in its environment".to_owned()])
-        );
-        // The positive control.
-        assert!(
-            run(
-                honeygain(),
+        let ep = ["/run".to_owned(), pass()];
+        refused(
+            plan(
+                &honeygain(),
                 "honeygain",
-                honeygain_env(),
-                honeygain_cmd(),
-                None,
-                "amd64"
-            )
-            .0
-            .is_some()
+                &all,
+                &cmd[..1],
+                Some(&ep),
+                &image,
+            ),
+            "entrypoint holds the text of HONEYGAIN_PASSWORD",
+        );
+        let input = PlanInput {
+            slug: "honeygain",
+            keys: &keys_in_file(&honeygain(), "honeygain"),
+            env: &all,
+            cmd: &honeygain_cmd(),
+            entrypoint: None,
+            image: &image,
+            shim: None,
+        };
+        assert_eq!(plan_secrets(&input), Err(NoPlan::NoProgram));
+        // Without a login there is nothing that needs the program.
+        assert_eq!(
+            plan_secrets(&PlanInput {
+                env: &empty,
+                ..input
+            }),
+            Ok(None)
         );
     }
 
     // A plan the start program cannot read would leave the earner at exit 126.
     #[test]
-    fn credentials_the_start_program_cannot_read_stay_in_the_environment() {
+    fn a_login_that_the_start_program_cannot_read_is_refused() {
         let run = |names: &[String], value: &str| {
-            let svc = SecretService {
-                env: names
-                    .iter()
-                    .map(|n| EnvItem {
-                        key: n.clone(),
-                        secret: true,
-                        seed_file: false,
-                    })
-                    .collect(),
-                ..Default::default()
-            };
-            let env = names
-                .iter()
-                .map(|n| (n.clone(), value.to_owned()))
-                .collect();
-            let image = ImageRun {
-                entrypoint: vec!["/earner".into()],
-                ..Default::default()
-            };
-            plan("file", &svc, "earner", &env, None, None, &image, "amd64")
+            let env = names.iter().map(|n| (n.clone(), value.to_owned()));
+            values_for_file("earner", names, &env.collect())
         };
         let numbered = |n: usize| (0..n).map(|i| format!("K{i}")).collect::<Vec<_>>();
         for (names, value, why) in [
@@ -781,17 +701,20 @@ mod tests {
                 "the env file is too large",
             ),
         ] {
-            let (p, logs) = run(&names, &value);
-            assert!(p.is_none(), "{why}");
-            assert_eq!(
-                logs,
-                [format!(
-                    "The start program cannot read the credentials of earner ({why}); it keeps its credentials in its environment"
-                )]
-            );
+            let text = run(&names, &value).unwrap_err();
+            assert!(text.contains(why) && text.len() < 400, "{why}");
         }
-        let (p, logs) = run(&numbered(secretshim::MAX_VARS), "v");
-        assert!(p.is_some() && logs.is_empty(), "{logs:?}");
+        assert!(run(&numbered(secretshim::MAX_VARS), "v").is_ok());
+    }
+
+    #[test]
+    fn a_plan_never_shows_a_value() {
+        let shown = format!("{:?}", honeygain_plan("").unwrap());
+        assert!(shown.contains("HONEYGAIN_PASSWORD"), "{shown}");
+        assert!(
+            !shown.contains("file") && !shown.contains(&pass()),
+            "{shown}"
+        );
     }
 
     // Go: secretenv_test.go:221-235.
@@ -815,25 +738,14 @@ mod tests {
             cmd: vec!["--serve".into()],
             ..Default::default()
         };
-        let p = plan("file", &svc, "repocket", &env, None, None, &image, "arm64")
-            .0
-            .unwrap();
+        let p = plan(&svc, "repocket", &env, &[], None, &image);
+        let p = p.unwrap().unwrap();
         assert_eq!(p.cmd, ["/usr/local/bin/repocket", "--serve"]);
         assert_eq!(p.entrypoint_len, 1);
         assert!(p.env.is_empty());
         let ep = vec!["/bin/run".to_owned()];
-        let p = plan(
-            "file",
-            &svc,
-            "repocket",
-            &env,
-            None,
-            Some(&ep),
-            &image,
-            "arm64",
-        )
-        .0
-        .unwrap();
+        let p = plan(&svc, "repocket", &env, &[], Some(&ep), &image);
+        let p = p.unwrap().unwrap();
         assert_eq!(p.cmd, ["/bin/run"]);
     }
 
@@ -850,49 +762,36 @@ mod tests {
         let (none, blank, run, flag) = (list(&[]), list(&[""]), list(&["/run"]), list(&["-x"]));
         // (command, entrypoint, the arguments, how many are the entrypoint)
         for (cmd, entrypoint, want, len) in [
-            (None, None, list(&["/earner", "--serve"]), 1),
-            (Some(&none), None, list(&["/earner", "--serve"]), 1),
-            (None, Some(&none), list(&["--serve"]), 0),
-            (Some(&none), Some(&none), list(&["--serve"]), 0),
-            (Some(&flag), None, list(&["/earner", "-x"]), 1),
-            (Some(&flag), Some(&none), list(&["-x"]), 0),
-            (None, Some(&run), list(&["/run"]), 1),
-            (Some(&none), Some(&run), list(&["/run"]), 1),
-            (Some(&flag), Some(&run), list(&["/run", "-x"]), 1),
-            (None, Some(&blank), list(&[]), 0),
-            (Some(&none), Some(&blank), list(&[]), 0),
+            (&none, None, list(&["/earner", "--serve"]), 1),
+            (&none, Some(&none), list(&["--serve"]), 0),
+            (&flag, None, list(&["/earner", "-x"]), 1),
+            (&flag, Some(&none), list(&["-x"]), 0),
+            (&none, Some(&run), list(&["/run"]), 1),
+            (&flag, Some(&run), list(&["/run", "-x"]), 1),
+            (&none, Some(&blank), list(&[]), 0),
         ] {
-            let (p, logs) = plan(
-                "file",
-                &honeygain(),
-                "honeygain",
-                &honeygain_env(),
-                cmd.map(Vec::as_slice),
-                entrypoint.map(Vec::as_slice),
-                &image,
-                "amd64",
+            let entrypoint = entrypoint.map(Vec::as_slice);
+            let env = honeygain_env();
+            let p = plan(&honeygain(), "honeygain", &env, cmd, entrypoint, &image);
+            if want.is_empty() {
+                assert!(p.unwrap_err().contains("nothing to start"));
+                continue;
+            }
+            let p = p.unwrap().unwrap();
+            assert_eq!(
+                (p.cmd, p.entrypoint_len),
+                (want, len),
+                "{cmd:?} {entrypoint:?}"
             );
-            let got = p.map(|p| (p.cmd, p.entrypoint_len));
-            let want = (!want.is_empty()).then_some((want, len));
-            assert_eq!(got, want, "{cmd:?} {entrypoint:?} {logs:?}");
         }
         // An inherited command is still checked and still hides the credential.
         let image = ImageRun {
             cmd: vec!["-pass".into(), pass()],
             ..image
         };
-        let p = plan(
-            "file",
-            &honeygain(),
-            "honeygain",
-            &honeygain_env(),
-            Some(&none),
-            None,
-            &image,
-            "amd64",
-        )
-        .0
-        .unwrap();
+        let env = honeygain_env();
+        let p = plan(&honeygain(), "honeygain", &env, &none, None, &image);
+        let p = p.unwrap().unwrap();
         assert_eq!(p.cmd, ["/earner", "-pass", "${HONEYGAIN_PASSWORD}"]);
     }
 
@@ -904,51 +803,24 @@ mod tests {
             ..Default::default()
         };
         let empty = vec![String::new()];
-        let p = plan(
-            "file",
-            &honeygain(),
-            "honeygain",
-            &honeygain_env(),
-            Some(&honeygain_cmd()),
-            Some(&empty),
-            &image,
-            "amd64",
-        )
-        .0
-        .unwrap();
+        let (env, cmd) = (honeygain_env(), honeygain_cmd());
+        let p = plan(&honeygain(), "honeygain", &env, &cmd, Some(&empty), &image);
+        let p = p.unwrap().unwrap();
         assert_eq!(p.cmd[0], "-tou-accept");
         assert_eq!(p.entrypoint_len, 0);
-        let (p, logs) = plan(
-            "file",
-            &honeygain(),
-            "honeygain",
-            &honeygain_env(),
-            None,
-            Some(&empty),
-            &image,
-            "amd64",
-        );
-        assert!(p.is_none());
-        assert_eq!(
-            logs,
-            [
-                "honeygain has no entrypoint or command to start; it keeps its credentials in its environment"
-            ]
-        );
     }
 
     // Go: secretenv_test.go:251-267.
     #[test]
     fn the_heartbeat_reports_the_setting() {
-        assert_eq!(earner_secrets_report("file", &|_| None), "unavailable");
-        assert_eq!(
-            earner_secrets_report("file", &|_| Some(TEST_SHIM.to_vec())),
-            "file"
-        );
-        assert_eq!(
-            earner_secrets_report("env", &|_| Some(TEST_SHIM.to_vec())),
-            "env"
-        );
+        let one = StartPrograms {
+            arm64: Some(TEST_SHIM),
+            ..StartPrograms::default()
+        };
+        let none = StartPrograms::default();
+        assert_eq!(earner_secrets_report(true, none), "unavailable");
+        assert_eq!(earner_secrets_report(true, one), "file");
+        assert_eq!(earner_secrets_report(false, one), "env");
     }
 
     #[test]
@@ -961,6 +833,6 @@ mod tests {
         let svc = SecretService::from_catalog(&data, false);
         assert_eq!(svc.secrets_in_file, Some(false));
         assert_eq!(secret_keys(&svc), ["A"]);
-        assert!(!covers_secrets(&svc, "x"));
+        assert!(keys_in_file(&svc, "x").is_empty());
     }
 }

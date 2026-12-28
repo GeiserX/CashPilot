@@ -54,7 +54,11 @@ use std::process::ExitCode;
 
 /// This build's version, from its compile-time tag (`""` for an unstamped build).
 fn app_version() -> &'static str {
-    cashpilot_desktop_shell::version_from_tag(option_env!("CASHPILOT_BUILD_TAG"))
+    let tag = option_env!("CASHPILOT_BUILD_TAG");
+    // Without one, a test could not see that a report has no version.
+    #[cfg(test)]
+    let tag = tag.or(Some("v0.0.1-test"));
+    cashpilot_desktop_shell::version_from_tag(tag)
 }
 
 fn current_exe_string() -> String {

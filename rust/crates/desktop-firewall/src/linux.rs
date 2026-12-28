@@ -111,6 +111,7 @@ pub fn parse_nft_chain_output(output: &str, id: &str) -> FirewallRuleState {
             return FirewallRuleState {
                 found: true,
                 program: String::new(),
+                made_for: String::new(),
                 enabled: true,
                 direction: "Inbound".to_owned(),
                 action: action.to_owned(),

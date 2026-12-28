@@ -50,6 +50,7 @@ pub fn parse_listapps_output(output: &str, target_program: &str) -> FirewallRule
                 return FirewallRuleState {
                     found: true,
                     program: prog.clone(),
+                    made_for: prog.clone(),
                     enabled: true,
                     direction: "Inbound".to_owned(),
                     action: "Allow".to_owned(),
@@ -60,6 +61,7 @@ pub fn parse_listapps_output(output: &str, target_program: &str) -> FirewallRule
                 return FirewallRuleState {
                     found: true,
                     program: prog.clone(),
+                    made_for: prog.clone(),
                     enabled: true,
                     direction: "Inbound".to_owned(),
                     action: "Block".to_owned(),

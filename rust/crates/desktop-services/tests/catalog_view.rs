@@ -263,6 +263,7 @@ fn the_record_has_the_fields_of_the_screens() {
         mining: Some(Default::default()),
         device_link: Some(Default::default()),
         daily_reward: Some(Default::default()),
+        custom: true,
         ..Default::default()
     };
     full.docker.env.push(EnvVar {
@@ -275,8 +276,8 @@ fn the_record_has_the_fields_of_the_screens() {
     keys(&serde_json::to_value(full).unwrap(), "", &mut sent);
     let not_sent: Vec<_> = known
         .difference(&sent)
-        // Later parts: programs without Docker, services of the user, a new wallet.
-        .filter(|name| !name.starts_with(".native") && *name != ".custom")
+        // A later part: programs without Docker.
+        .filter(|name| !name.starts_with(".native"))
         .collect();
     let unknown: Vec<_> = sent.difference(&known).collect();
     assert!(

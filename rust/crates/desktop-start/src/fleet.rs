@@ -14,6 +14,7 @@ use cashpilot_desktop_app::{
     first_lan_address,
 };
 use cashpilot_desktop_earnings::{DeviceState, EarningsApp};
+use cashpilot_desktop_firewall::{ServerCommandsFirewall, is_rule_to_go};
 use cashpilot_desktop_fleet::db::{self, DbStep, FleetDb};
 use cashpilot_desktop_fleet::miners::{
     MINER_READ_INTERVAL, MinerProbe, MinerReader, NetworkMinerProbe,
@@ -24,15 +25,15 @@ use cashpilot_desktop_fleet::{
     DEFAULT_CONFIG_SYNC_INTERVAL, DEVICE_LINK_TICK, DesktopAppDeployHost, DesktopUpstreamManager,
     DeviceLinkRegistrar, DeviceLinkRetry, DeviceLinkSpec, FailureExplanation, FleetCopies,
     FleetStateInputs, HeartbeatExtras, HttpUpstreamTransport, HttpWorkerCommandTransport, HubState,
-    LeadServiceMeta, LiveReading, MODE_FOLLOWER, MetricsBalance, MetricsInputs, UpstreamTransport,
-    WorkerCommandTransport, gpu_grants, heartbeat_client_id, list_fleet_devices, removal_was_asked,
-    render_metrics, retry_device_links_once, serve_hub, stored_containers, sweep_fleet,
-    worker_targets,
+    LeadServiceMeta, LiveReading, MODE_FOLLOWER, MODE_LEAD, MetricsBalance, MetricsInputs,
+    PairingStore, UpstreamTransport, WorkerCommandTransport, gpu_grants, heartbeat_client_id,
+    list_fleet_devices, removal_was_asked, render_metrics, retry_device_links_once, serve_hub,
+    stored_containers, sweep_fleet, worker_targets,
 };
 pub use cashpilot_desktop_fleet::{
     FleetState, LiveDeviceLinkRegistrar, WorkerDeployRequest, WorkerDeployResult,
 };
-use cashpilot_desktop_native::secretenv::{earner_secrets_mode, earner_secrets_report};
+use cashpilot_desktop_native::secretenv::earner_secrets_report;
 use cashpilot_desktop_runtime::config::{DesktopConfig, Pairing, load_config};
 use cashpilot_desktop_runtime::crypto::MasterKey;
 use cashpilot_desktop_services::DesktopCatalogProvider;
@@ -245,7 +246,7 @@ impl Fleet {
     }
 
     pub(crate) fn firewall(&self) -> Arc<dyn Firewall> {
-        Arc::clone(&self.firewall) as _
+        Arc::new(Unasked(Arc::clone(&self.firewall)))
     }
 
     fn app(&self) -> Result<Arc<DesktopApp>, String> {
@@ -296,13 +297,17 @@ impl Fleet {
         let programs = self.native.get().cloned().unwrap_or_default();
         let version = self.version.to_owned();
         let grants = gpu_grants(self.catalog.shared_catalog().services());
-        // This build has no start program for them, so it never says that it keeps them in a file.
-        let secrets = earner_secrets_report(earner_secrets_mode(), &|_| None);
         Arc::new(move || {
             let Some(app) = app.upgrade() else {
                 return HeartbeatExtras::default();
             };
             let engines = app.engines();
+            let secrets = app.wants_secret_files().map(|chosen| {
+                json!(earner_secrets_report(
+                    chosen,
+                    engines.runtime.start_programs()
+                ))
+            });
             HeartbeatExtras {
                 stored_containers: db::read(db.as_ref(), stored_containers).unwrap_or_default(),
                 live_containers: Some(with_programs(&engines.runtime, programs.clone())),
@@ -311,7 +316,7 @@ impl Fleet {
                 egress_ip: engines.lan_fence.known_egress_ip().unwrap_or_default(),
                 version: version.clone(),
                 gpu_grants: Some(grants.clone()),
-                earner_secrets: Some(json!(secrets)),
+                earner_secrets: secrets.ok(),
                 miners: miners.snapshot(),
             }
         })
@@ -632,6 +637,46 @@ impl Fleet {
         read.await
     }
 
+    /// Go `recoverServerCommandsFirewall`: an earlier version can have left its rule, also without
+    /// a note. Then it is noted that it must go, and Settings says so until it is gone. This only
+    /// reads the firewall, so the user is asked nothing.
+    pub(crate) async fn look_for_an_old_rule(&self) {
+        let system = self.firewall.inner.as_ref();
+        let (Ok(app), Ok(on)) = (self.app(), self.opened()) else {
+            return;
+        };
+        if !system.rule_needed() {
+            return;
+        }
+        let looked = async {
+            let before = on.saved()?;
+            let keys = PairingStore::new(&on.dir, self.keychain.as_ref());
+            ServerCommandsFirewall::new(&on.dir, system, program())
+                .with_publisher(&keys)
+                .recover_at_start(before.mode == MODE_LEAD, app.cancellation_token())
+                .await?;
+            if on.saved()?.pairing_revision != before.pairing_revision {
+                app.reload_config_off_worker().await?;
+                // Settings can be open already.
+                app.emit_changed();
+            }
+            Ok::<_, String>(())
+        };
+        if let Err(e) = looked.await {
+            eprintln!("cannot look for the firewall rule of an earlier version: {e}");
+        }
+    }
+
+    /// Go `RetryServerCommandsFirewallRemoval`. Windows asks the user before the rule goes.
+    pub async fn retry_firewall_removal(&self) -> Result<(), String> {
+        let (app, on) = (self.app()?, self.opened()?);
+        let keys = PairingStore::new(&on.dir, self.keychain.as_ref());
+        ServerCommandsFirewall::new(&on.dir, self.firewall.as_ref(), program())
+            .with_publisher(&keys)
+            .remove_rule_for_leave(joined(&on.saved()?), app.cancellation_token())
+            .await
+    }
+
     /// Go `StartAsLead`: "Run everything here" in the first run.
     pub async fn start_as_lead(&self) -> Result<(), String> {
         let (app, on) = (self.app()?, self.opened()?);
@@ -927,5 +972,54 @@ impl Firewall for SavedRule {
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), FirewallError>> {
         self.inner.remove_rule(id, guard, cancel)
+    }
+}
+
+/// [`SavedRule`] for what the app does by itself, also at each start. Windows would ask the user
+/// for a removal, so this one only looks whether the rule is gone. Settings has the button.
+struct Unasked(Arc<SavedRule>);
+
+impl Firewall for Unasked {
+    fn stand_in(&self) -> bool {
+        self.0.stand_in()
+    }
+
+    fn rule_needed(&self) -> bool {
+        self.0.rule_needed()
+    }
+
+    fn read_rule<'a>(
+        &'a self,
+        id: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<FirewallRuleState, FirewallError>> {
+        self.0.read_rule(id, cancel)
+    }
+
+    fn ensure_rule<'a>(
+        &'a self,
+        spec: &'a FirewallRuleSpec,
+        guard: Option<&'a FirewallRuleGuard>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), FirewallError>> {
+        self.0.ensure_rule(spec, guard, cancel)
+    }
+
+    fn remove_rule<'a>(
+        &'a self,
+        id: &'a str,
+        _: Option<&'a FirewallRuleGuard>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), FirewallError>> {
+        Box::pin(async move {
+            let rule = self.0.read_rule(id, cancel).await?;
+            match is_rule_to_go(&rule, &program()) {
+                false => Ok(()),
+                true => Err(FirewallError::ElevationRequired(say(
+                    "go.app.firewall.cleanupPending",
+                    &[],
+                ))),
+            }
+        })
     }
 }

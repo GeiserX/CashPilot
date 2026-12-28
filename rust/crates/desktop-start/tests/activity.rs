@@ -272,7 +272,8 @@ fn sweeps(docker: &FakeDocker) -> usize {
 }
 
 /// The user switched it off, so the log of a helper that stayed may not stay either. Also when
-/// Docker comes later, and then nobody looks again.
+/// Docker comes later. While another app has one, each round looks once, because that app can
+/// crash. When it is gone too, nobody looks again.
 #[tokio::test]
 async fn a_left_probe_goes_also_while_it_is_off() {
     static ROUNDS: AtomicUsize = AtomicUsize::new(0);
@@ -283,7 +284,9 @@ async fn a_left_probe_goes_also_while_it_is_off() {
         let docker = docker();
         let (left, other) = (format!("{PROBE}left"), format!("{PROBE}other"));
         docker.add(&left, "", "exited", probe_of(&worker(dir)));
-        docker.add(&other, "", "running", probe_of("somebody else"));
+        let mut others = probe_of("somebody else");
+        others["FinishedAt"] = json!("2026-12-25T00:00:00Z");
+        docker.add(&other, "", "running", others);
         docker.set_down(down);
         let app = start_with(&docker, dir, |_, name| {
             ROUNDS.fetch_add(usize::from(name == "activity"), SeqCst);
@@ -299,10 +302,22 @@ async fn a_left_probe_goes_also_while_it_is_off() {
         }
         until("end of the probe", || probes(&docker) == [other.clone()]).await;
         rounds(2).await;
+        let (round, before) = (ROUNDS.load(SeqCst), sweeps(&docker));
+        rounds(5).await;
+        let looks = sweeps(&docker) - before;
+        let most = ROUNDS.load(SeqCst) - round + 1;
+        assert!(
+            (4..=most).contains(&looks),
+            "{looks} of {most}, down: {down}"
+        );
+        assert_eq!(probes(&docker), [other.as_str()]);
+
+        docker.set_status(&other, "exited");
+        until("end of the other probe", || probes(&docker).is_empty()).await;
+        rounds(2).await;
         let before = sweeps(&docker);
         rounds(5).await;
         assert_eq!(sweeps(&docker), before, "down: {down}");
-        assert_eq!(probes(&docker), [other]);
         assert_eq!(app.events.errors(), [""; 0]);
         app.close().await;
     }

@@ -1,0 +1,50 @@
+{
+    "withPrograms": {
+        "facts": {
+            "supported": false
+        },
+        "runtime": {
+            "available": false,
+            "nativeAvailable": true,
+            "nativeServices": [
+                "MystNodes"
+            ],
+            "kind": "docker",
+            "reason": "not-installed",
+            "message": "No Docker is here.",
+            "version": "",
+            "context": "",
+            "tools": {}
+        },
+        "runtimeNotice": {
+            "level": "warning",
+            "title": "Docker is not ready",
+            "message": "Without Docker only MystNodes can run on this computer. Use Set up Docker on the Dashboard or in Settings.",
+            "runtime": true
+        },
+        "steps": null
+    },
+    "withoutPrograms": {
+        "facts": {
+            "supported": false
+        },
+        "runtime": {
+            "available": false,
+            "nativeAvailable": false,
+            "nativeServices": [],
+            "kind": "docker",
+            "reason": "not-installed",
+            "message": "No Docker is here.",
+            "version": "",
+            "context": "",
+            "tools": {}
+        },
+        "runtimeNotice": {
+            "level": "warning",
+            "title": "Runtime offline",
+            "message": "No Docker is here.",
+            "runtime": true
+        },
+        "steps": null
+    }
+}

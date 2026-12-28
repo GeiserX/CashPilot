@@ -19,10 +19,9 @@ impl Desktop {
         let cancel = self.app.cancellation_token();
         let engine = Arc::new(self.parts.docker.engine.clone());
         let proxied = docker_proxied_units_reader(engine);
-        // The server that watches this computer gives the alerts itself.
-        let fleet = Arc::clone(&self.fleet);
-        let judged = move |now| !fleet.stall_server(now).is_empty();
-        let stalls = stall_hook(Arc::clone(&self.earnings), judged);
+        // Every copy is judged here, also while a server gives its alert: `fill_stalls` leaves that
+        // one out. So the alerts are there and up to date when the server no longer gives them.
+        let stalls = stall_hook(Arc::clone(&self.earnings), |_| false);
         let mut tick = interval(self.parts.usage_every);
         tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
@@ -63,7 +62,6 @@ impl Desktop {
 
     /// The services of this computer that have almost no traffic now, for the state. While a server
     /// gives the alerts for the copies here, only those behind a proxy are left, in the bell too.
-    /// The next reading drops the others, but it can fail for as long as Docker is not there.
     pub fn fill_stalls(&self, state: &mut AppState) -> Result<(), String> {
         let server = self.fleet.stall_server(chrono::Utc::now().timestamp());
         // A copy behind a proxy has the number 0.

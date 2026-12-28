@@ -1309,3 +1309,34 @@ async fn a_check_never_waits_for_a_service() {
         }
     }
 }
+
+/// The line about the fence follows the services between two checks. A check whose list is older
+/// than that decides the mode, but does not bring back what is gone since, and no recount changes
+/// anything in Docker.
+#[tokio::test]
+async fn a_recount_shows_what_runs_now_and_an_older_list_does_not_replace_it() {
+    let (rec, io) = fixture("running");
+    let recount = async || {
+        let line = rec.recount(CancellationToken::new()).await.unwrap();
+        (line.mode, line.inside)
+    };
+    let shown = |mode: &str, inside: &[&str]| {
+        let inside = inside.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        (mode.to_owned(), inside)
+    };
+    // Nobody checked yet.
+    assert_eq!(recount().await, shown("", &[]));
+
+    let older = rec.earners().await.unwrap();
+    io.docker.set_state("node", "exited");
+    assert_eq!(recount().await, shown("", &[]));
+    rec.show(Some(FENCE_MODE_ON), older);
+    let now = rec.snapshot();
+    assert_eq!((&*now.mode, now.inside), (FENCE_MODE_ON, None));
+
+    io.docker.set_state("node", "running");
+    assert_eq!(recount().await, shown("on", &["node"]));
+    io.docker.set_state("node", "exited");
+    assert_eq!(recount().await, shown("on", &[]));
+    assert_eq!(*io.trace.lock().unwrap(), [""; 0]);
+}

@@ -749,6 +749,9 @@ fn the_product_has_the_real_parts() {
             "{part} is a stand-in"
         );
     }
+    // The firewall is only for a rule that an earlier version left.
+    assert!(!engines.firewall.stand_in());
+    assert!(open.iter().any(|name| *name == "serverCommands"));
     let catalog = desktop.services.catalog_provider().list_visible();
     assert!(catalog.len() > 20, "{}", catalog.len());
 }
@@ -916,6 +919,38 @@ async fn no_question_and_no_helper_holds_up_the_end() {
     }
     let took = all.join_all().await;
     let late = |(_, took): &&(&str, Duration)| *took >= SHORT_END;
+    let late: Vec<_> = took.iter().filter(late).collect();
+    assert!(late.is_empty(), "{late:?}");
+}
+
+/// The guard of the network opens a session of its own for what it changes, and the end waits for
+/// that step. Docker hangs right there. An app that does not close waits 5 s for the answer, so the
+/// limit here is below that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn no_step_that_opens_its_own_session_holds_up_the_end() {
+    // The guard asks twice for its network before it creates it, and for the tunnels before it
+    // creates its helper container.
+    let network = ["GET /networks?", "GET /networks?"].as_slice();
+    let helper = ["cashpilot.role=tunnel"].as_slice();
+    let mut all = tokio::task::JoinSet::new();
+    for (step, before) in [("network", network), ("helper", helper)] {
+        for at in ["GET /_ping", "GET /info"] {
+            all.spawn(async move {
+                let dir = tempfile::tempdir().unwrap();
+                let docker = FakeDocker::new(ENGINE);
+                docker.hang_at_the_end_of(&[before, &[at]].concat());
+                let app = start(&docker, dir.path(), false);
+                docker.hung().await;
+                // Another part of the app can be the first that hangs.
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                let began = Instant::now();
+                app.close().await;
+                (step, at, began.elapsed())
+            });
+        }
+    }
+    let took = all.join_all().await;
+    let late = |(_, _, took): &&(&str, &str, Duration)| *took >= Duration::from_secs(4);
     let late: Vec<_> = took.iter().filter(late).collect();
     assert!(late.is_empty(), "{late:?}");
 }

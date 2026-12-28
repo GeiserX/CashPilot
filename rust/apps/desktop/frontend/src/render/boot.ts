@@ -74,11 +74,14 @@ export function renderStarting(waits = ""): string {
 
 /** The failed page, with the error, and a Try again button when that can help. */
 export function renderFailed(error: unknown): string {
-  const text = isStillStarting(error)
+  const slow = isStillStarting(error);
+  const text = slow
     ? t("boot.failed.slow", { seconds: BOOT_WAIT_MS / 1000 })
     : errorText(error);
   const refused = error instanceof StartRefused;
-  return `<main class="center" data-boot="failed"><section class="panel"><h1>${ht("boot.failed.title")}</h1><div role="alert">${refused ? `<p>${ht("boot.refused.body")}</p>` : ""}<pre>${escapeHtml(text)}</pre></div>${refused ? "" : `<div class="gate-actions"><button class="btn btn-primary" type="button" data-boot-retry>${ht("boot.failed.retry")}</button></div>`}</section></main>`;
+  // A slow start has not failed: a user who reads that could close the app in the middle of it.
+  const heading = ht(slow ? "boot.starting.title" : "boot.failed.title");
+  return `<main class="center" data-boot="failed"><section class="panel"><h1>${heading}</h1><div role="alert">${refused ? `<p>${ht("boot.refused.body")}</p>` : ""}<pre>${escapeHtml(text)}</pre></div>${refused ? "" : `<div class="gate-actions"><button class="btn btn-primary" type="button" data-boot-retry>${ht("boot.failed.retry")}</button></div>`}</section></main>`;
 }
 
 export interface BootSteps {

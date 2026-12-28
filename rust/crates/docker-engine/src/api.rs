@@ -3,6 +3,7 @@
 //! Ownership labels, hardening, device allowlist, pull-stream checking, set-aside rollback,
 //! and copy-volume checks mirror Go `internal/runtime/` (`9aeb83bc`).
 
+use crate::drift::normalize_arch_family;
 use crate::drift::{ContainerShape, LABEL_DEPLOYED_BY, cap_names};
 use crate::gpu::{
     DaemonFacts, KFD_DEVICE, is_allowed_device, is_allowed_render_node, is_serial_device,
@@ -20,7 +21,9 @@ use crate::wallet::{
     SeedFileHint, WalletOutcome, check_wallet_request, prepare_wallet, undo_wallet, wallet_stays,
 };
 use bytes::Bytes;
-use cashpilot_desktop_app::i18n::{join, say};
+use cashpilot_desktop_app::i18n::{self, join, say};
+use cashpilot_desktop_app::settings::secret_files_not_built;
+use cashpilot_desktop_app::traits::StartPrograms;
 use cashpilot_desktop_app::{
     AllDeploys, Back, ContainerDetails, ContainerError, ContainerEvent, ContainerInfo,
     ContainerStats, DeploySpec, DirectHold, DirectServices, DirectSettled, HeldSlug, HoldStep,
@@ -29,6 +32,10 @@ use cashpilot_desktop_app::{
     TakenContainer, TakenMount, TakenRole, Unfinished, listed_name, own_name, stopped_by_user,
 };
 pub use cashpilot_desktop_app::{SET_ASIDE_SUFFIX, set_aside_base};
+use cashpilot_desktop_native::secretenv::{
+    ImageRun, NoPlan, PlanInput, SecretConfig, SecretPlan, plan_secrets, secret_logical_view,
+    secret_shaped,
+};
 use http::{Method, StatusCode};
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
 use serde::Deserialize;
@@ -760,8 +767,31 @@ pub(crate) struct ApiInspectConfig {
     pub(crate) labels: BTreeMap<String, String>,
     #[serde(default, rename = "Entrypoint")]
     entrypoint: Option<Vec<String>>,
+    #[serde(default, rename = "Cmd")]
+    cmd: Option<Vec<String>>,
     #[serde(default, rename = "StopTimeout")]
     stop_timeout: Option<i64>,
+}
+
+impl ApiInspectConfig {
+    /// The entrypoint and the names of the variables that the service itself has. One that gets
+    /// its logins from a file is started by our program, and Docker lists neither.
+    fn of_service(&self) -> (Vec<String>, BTreeSet<String>) {
+        let name = |e: &String| e.split_once('=').map_or(e.clone(), |(k, _)| k.to_owned());
+        let mut names: BTreeSet<String> = self.env.iter().map(name).collect();
+        let made = SecretConfig {
+            env: Vec::new(),
+            entrypoint: self.entrypoint.clone(),
+            cmd: self.cmd.clone(),
+            labels: self.labels.clone(),
+        };
+        if !secret_shaped(Some(&made)) {
+            return (made.entrypoint.unwrap_or_default(), names);
+        }
+        let (entrypoint, in_file) = secret_logical_view(&made);
+        names.extend(in_file);
+        (entrypoint, names)
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -875,15 +905,7 @@ pub async fn inspect_container(
 }
 
 fn details_of(raw: ApiInspectResponse, slug: &str) -> ContainerDetails {
-    let mut env_keys: Vec<String> = raw
-        .config
-        .env
-        .iter()
-        .map(|entry| entry.split_once('=').map(|(k, _)| k).unwrap_or(entry))
-        .map(str::to_owned)
-        .collect();
-    env_keys.sort();
-    env_keys.dedup();
+    let env_keys = raw.config.of_service().1.into_iter().collect();
 
     let mounts = raw
         .mounts
@@ -1049,13 +1071,8 @@ pub async fn container_shapes(
 }
 
 fn shape_from_inspect(raw: ApiInspectResponse) -> ContainerShape {
-    let mut env_keys: BTreeSet<String> = BTreeSet::new();
-    for item in &raw.config.env {
-        let key = item.split_once('=').map(|(k, _)| k).unwrap_or(item);
-        if !key.is_empty() {
-            env_keys.insert(key.to_owned());
-        }
-    }
+    let (entrypoint, mut env_keys) = raw.config.of_service();
+    env_keys.remove("");
     let devices: BTreeSet<String> = raw
         .host_config
         .devices
@@ -1100,7 +1117,7 @@ fn shape_from_inspect(raw: ApiInspectResponse) -> ContainerShape {
         ports: ports.into_iter().collect(),
         mounts: mounts.into_iter().collect(),
         env_keys: env_keys.into_iter().collect(),
-        entrypoint: raw.config.entrypoint.unwrap_or_default(),
+        entrypoint,
         gpu: gpu.into_iter().collect(),
     }
 }
@@ -1324,6 +1341,9 @@ struct ImageInspectResp {
     id: String,
     #[serde(default, rename = "Config")]
     config: Option<ImageConfig>,
+    /// Whom the image runs as.
+    #[serde(skip)]
+    user: String,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -1334,6 +1354,8 @@ struct ImageConfig {
     cmd: Option<Vec<String>>,
     #[serde(default, rename = "Labels")]
     labels: Option<BTreeMap<String, String>>,
+    #[serde(default, rename = "User")]
+    user: Option<String>,
 }
 
 /// What a pulled image runs, and its ID. A daemon that cannot describe the image it just
@@ -1366,6 +1388,7 @@ async fn inspect_image_config(
             "image {image} has the label {label}, which only CashPilotClub Desktop may set on a container. Nothing was changed"
         )));
     }
+    parsed.user = cfg.user.unwrap_or_default();
     Ok((
         parsed,
         cfg.entrypoint.unwrap_or_default(),
@@ -1373,10 +1396,94 @@ async fn inspect_image_config(
     ))
 }
 
-/// Pull `image` and check that a deploy takes it, before anything is taken down for that deploy.
-pub async fn prepare_image(session: &EngineSession, image: &str) -> Result<(), ContainerError> {
-    pull_image(session, image).await?;
-    inspect_image_config(session, image).await.map(drop)
+/// Pull the image of `spec` and check that a deploy takes it, before anything is taken down for
+/// that deploy.
+pub async fn prepare_image(
+    session: &EngineSession,
+    spec: &DeploySpec,
+    programs: StartPrograms,
+) -> Result<(), ContainerError> {
+    pull_image(session, &spec.image).await?;
+    let (pulled, entrypoint, cmd) = inspect_image_config(session, &spec.image).await?;
+    let image = ImageRun {
+        entrypoint,
+        cmd,
+        user: pulled.user,
+    };
+    let own = entrypoint_hint(spec.labels.get(LABEL_ENTRYPOINT_HINT))?;
+    if spec.keys_in_file.is_empty() {
+        return Ok(());
+    }
+    // The program runs on Docker's processor, also when the image is for another one: what
+    // translates the image's programs starts only after it.
+    let machine = get_info(session).await?.architecture;
+    let mut env = spec.env.clone();
+    env.retain(|key, _| key != ENV_WALLET_PHRASE && key != ENV_WALLET_STORED);
+    plan_for(spec, &env, &own, &image, &machine, programs).map(drop)
+}
+
+fn entrypoint_hint(hint: Option<&String>) -> Result<Vec<String>, ContainerError> {
+    match hint {
+        Some(v) if !v.trim().is_empty() => serde_json::from_str(v)
+            .map_err(|e| ContainerError::Failed(format!("invalid entrypoint hint: {e}"))),
+        _ => Ok(Vec::new()),
+    }
+}
+
+/// How the container gets its logins as a file, or `None` when `spec` wants none in one. An error
+/// when that cannot be done: the logins never become plain variables instead.
+fn plan_for(
+    spec: &DeploySpec,
+    env: &BTreeMap<String, String>,
+    entrypoint: &[String],
+    image: &ImageRun,
+    machine: &str,
+    programs: StartPrograms,
+) -> Result<Option<SecretPlan>, ContainerError> {
+    if spec.keys_in_file.is_empty() {
+        return Ok(None);
+    }
+    // The program and the owner of the file are of this container, so its own user counts.
+    let image = ImageRun {
+        user: spec.user.clone().unwrap_or_else(|| image.user.clone()),
+        ..image.clone()
+    };
+    let input = PlanInput {
+        slug: &spec.slug,
+        keys: &spec.keys_in_file,
+        env,
+        cmd: &spec.command,
+        entrypoint: (!entrypoint.is_empty()).then_some(entrypoint),
+        image: &image,
+        shim: programs.of(normalize_arch_family(machine)),
+    };
+    plan_secrets(&input).map_err(|no| {
+        ContainerError::Failed(match no {
+            NoPlan::NoProgram => secret_files_not_built(&i18n::current()),
+            NoPlan::Because(why) => why,
+        })
+    })
+}
+
+/// Copy the login file and the start program into a container that was made and never started.
+async fn hand_secrets(
+    session: &EngineSession,
+    id: &str,
+    name: &str,
+    plan: &SecretPlan,
+) -> Result<(), ContainerError> {
+    let path = format!(
+        "/containers/{}/archive?path={}",
+        encode_seg(id),
+        encode_seg("/")
+    );
+    let tar = Bytes::from(plan.archive(unix_now().unsigned_abs()));
+    let mime = Some("application/x-tar");
+    let resp = session
+        .request(Method::PUT, &path, Some(tar), mime, DEFAULT_REQUEST_TIMEOUT)
+        .await
+        .map_err(map_transport_err)?;
+    check_status(&resp, &format!("copy logins to {name}")).map_err(|e| by_name(e, id, name))
 }
 
 /// [`check_status`] for a request by ID, told by the name that the user knows. `gated`: see
@@ -2394,6 +2501,8 @@ pub struct DeployContext<'a> {
     pub timing: &'a SettleTiming,
     /// The lock of the service.
     pub held: &'a HeldSlug,
+    /// What starts a service with its logins from a file.
+    pub programs: StartPrograms,
     /// Asked after the pull and again right before each start of this deploy.
     pub gate: StartGate<'a>,
     /// The caller's cancellation. Checked between steps: before the wallet write and the
@@ -2605,11 +2714,7 @@ async fn deploy_over(
         }
         _ => None,
     };
-    let entrypoint: Vec<String> = match labels.remove(LABEL_ENTRYPOINT_HINT) {
-        Some(v) if !v.trim().is_empty() => serde_json::from_str(&v)
-            .map_err(|e| ContainerError::Failed(format!("invalid entrypoint hint: {e}")))?,
-        _ => Vec::new(),
-    };
+    let entrypoint = entrypoint_hint(labels.remove(LABEL_ENTRYPOINT_HINT).as_ref())?;
     let want_runtime = labels
         .remove(LABEL_RUNTIME_HINT)
         .map(|s| s.trim().to_owned())
@@ -2654,7 +2759,12 @@ async fn deploy_over(
     labels.retain(|k, _| !k.starts_with("cashpilot.internal."));
 
     // 4. Check daemon OSType and runtimes (M6, M7, N3 checkRuntime).
-    let info = get_info(session).await.ok();
+    let info = get_info(session).await;
+    // Without the answer nobody knows which start program the logins need.
+    let info = match info {
+        Err(e) if !spec.keys_in_file.is_empty() => return Err(e),
+        info => info.ok(),
+    };
     let os_type = info
         .as_ref()
         .map(|i| i.os_type.to_ascii_lowercase())
@@ -2714,6 +2824,13 @@ async fn deploy_over(
         )));
     }
     let own_init = disable_init || brings_own_init(&img_ep, &img_cmd, &entrypoint, &spec.command);
+    let image = ImageRun {
+        entrypoint: img_ep,
+        cmd: img_cmd,
+        user: pulled.user,
+    };
+    let machine = info.as_ref().map_or("", |i| i.architecture.as_str());
+    let secrets = plan_for(spec, &env_map, &entrypoint, &image, machine, ctx.programs)?;
 
     ctx.check_cancel()?;
     // The pull can take minutes: a deploy that may not start any more changes nothing.
@@ -2873,6 +2990,7 @@ async fn deploy_over(
             linux_daemon,
             own_init,
             env_map,
+            secrets,
             labels,
             devices,
             entrypoint,
@@ -2901,6 +3019,8 @@ struct ReplaceInput<'a> {
     linux_daemon: bool,
     own_init: bool,
     env_map: BTreeMap<String, String>,
+    /// How it gets its logins as a file.
+    secrets: Option<SecretPlan>,
     labels: BTreeMap<String, String>,
     devices: Vec<Value>,
     entrypoint: Vec<String>,
@@ -3032,6 +3152,7 @@ async fn replace_container(
         linux_daemon,
         own_init,
         env_map,
+        secrets,
         mut labels,
         devices,
         entrypoint,
@@ -3172,6 +3293,17 @@ async fn replace_container(
     }
     if !spec.command.is_empty() {
         body["Cmd"] = json!(spec.command);
+    }
+    if let Some(plan) = &secrets {
+        let mut made = SecretConfig {
+            labels: std::mem::take(&mut labels),
+            ..SecretConfig::default()
+        };
+        plan.apply(&mut made);
+        body["Env"] = json!(made.env);
+        body["Entrypoint"] = json!(made.entrypoint);
+        body["Cmd"] = json!(made.cmd);
+        body["Labels"] = json!(made.labels);
     }
     if let Some(hostname) = &spec.hostname {
         body["Hostname"] = json!(hostname);
@@ -3371,6 +3503,14 @@ async fn replace_container(
     // on a cancelled one (:685).
     if ctx.cancel.is_cancelled() {
         return Err(this.undo(ContainerError::Cancelled).await.0);
+    }
+
+    // Before any start: without the program Docker cannot start it, and without the file the
+    // program refuses to.
+    if let Some(plan) = &secrets
+        && let Err(err) = hand_secrets(session, &created_id, name, plan).await
+    {
+        return Err(this.undo(err).await.0);
     }
 
     // 12. The new container must hold the build that was inspected (Go runtime.go:681-692, for an

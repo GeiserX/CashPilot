@@ -54,13 +54,23 @@ impl Worker {
 
     /// Run the app until a window wants the folder. An error: it did not start.
     pub fn work(&self, app_dir: &Path, turn: WorkTurn) -> Result<(), String> {
+        self.work_with(app_dir, turn, |product| product)
+    }
+
+    /// [`Self::work`]. Only a test changes the parts, so that they reach nothing outside of it.
+    pub(crate) fn work_with(
+        &self,
+        app_dir: &Path,
+        turn: WorkTurn,
+        change: impl FnOnce(Parts) -> Parts,
+    ) -> Result<(), String> {
         let mut opts = StartupOptions::new(app_dir);
         opts.env = crate::gui::startup_env(|key| std::env::var_os(key));
         opts.discontinued = shipped().discontinued();
         opts.os_locales = sys_locale::get_locales().collect();
         work(
             turn,
-            Parts::product(),
+            change(crate::gui::product_parts()),
             opts,
             Arc::new(LogEvents),
             &self.signal,

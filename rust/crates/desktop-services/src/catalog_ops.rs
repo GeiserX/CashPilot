@@ -642,10 +642,22 @@ impl DesktopCatalogProvider {
         Arc::clone(&self.catalog)
     }
 
-    pub fn set_custom(&self, services: Vec<ServiceRecord>) {
-        if let Ok(mut g) = self.custom.write() {
-            *g = services;
-        }
+    /// Whether that changed anything.
+    pub fn set_custom(&self, services: Vec<ServiceRecord>) -> bool {
+        let Ok(mut kept) = self.custom.write() else {
+            return false;
+        };
+        let changed = *kept != services;
+        *kept = services;
+        changed
+    }
+
+    /// The services of the user, without their variables and commands.
+    pub fn own(&self) -> Vec<ServiceRecord> {
+        self.custom
+            .read()
+            .map(|own| own.clone())
+            .unwrap_or_default()
     }
 
     /// S01: List all visible catalog services plus active custom services.

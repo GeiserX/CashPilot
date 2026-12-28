@@ -5,9 +5,9 @@
 use crate::Desktop;
 use crate::docker::LiveDocker;
 use cashpilot_desktop_app::i18n;
-use cashpilot_desktop_app::state::AppState;
+use cashpilot_desktop_app::state::{AppState, ServiceCopy};
 use cashpilot_desktop_app::{
-    BoxFuture, ContainerInfo, DesktopApp, DirectStart, FilteredNetwork, RouteError,
+    BoxFuture, ContainerInfo, DesktopApp, DirectStart, FenceStatus, FilteredNetwork, RouteError,
 };
 use cashpilot_desktop_fence::reconcile::GuardJobs;
 use cashpilot_desktop_health::{
@@ -90,6 +90,14 @@ impl Dashboard {
             *kept = now;
         }
         kept.clone()
+    }
+
+    /// The LAN fence with the services that run now. `None` without an answer: then the line
+    /// about it stays as the last check left it.
+    async fn fence(&self, cancel: &CancellationToken) -> Option<FenceStatus> {
+        let app = self.docker.app().ok()?;
+        let read = app.engines().lan_fence.recount(cancel.clone());
+        tokio::time::timeout(LOOK_LIMIT, read).await.ok()?.ok()
     }
 
     /// What each container was made with, and `None` when that cannot be told: then nothing is
@@ -199,6 +207,29 @@ fn values<T: serde::Serialize>(
     all.map_err(|e| e.to_string())
 }
 
+/// The copies as the window shows them, with what `services` read last of what they use.
+fn shown(copies: Copies, services: &ServiceManager) -> BTreeMap<String, Vec<ServiceCopy>> {
+    let one = |c: ContainerInfo| {
+        let (cpu_percent, memory_mb) = match c.status.as_str() {
+            "running" => services.usage_of_copy(&c.container_id),
+            _ => (None, None),
+        };
+        ServiceCopy {
+            slug: c.slug,
+            container_id: c.container_id,
+            name: c.name,
+            image: c.image,
+            status: c.status,
+            cpu_percent,
+            memory_mb,
+            instance: c.instance,
+        }
+    };
+    let all = copies.into_iter();
+    all.map(|(slug, copies)| (slug, copies.into_iter().map(one).collect()))
+        .collect()
+}
+
 /// What the store and the settings say, for a thread that may wait.
 fn of_store(
     app: &DesktopApp,
@@ -213,7 +244,7 @@ fn of_store(
 
 impl Desktop {
     /// Fill `copies`, `scaling`, `drift`, `health` and `producer_states` of `state`, whose rows
-    /// are there. Each row then says what Docker says now.
+    /// are there. Each row and the line about the LAN fence then say what Docker says now.
     pub async fn fill_dashboard(&self, state: &mut AppState) -> Result<(), String> {
         self.app.ready()?;
         let board = &self.parts.dashboard;
@@ -247,7 +278,11 @@ impl Desktop {
             .await;
             (copies, deployed, reports)
         };
-        let ((copies, deployed, reports), shapes) = tokio::join!(judged, board.shapes(&cancel));
+        let ((copies, deployed, reports), shapes, fence) =
+            tokio::join!(judged, board.shapes(&cancel), board.fence(&cancel));
+        if fence.is_some() {
+            state.isolation = fence;
+        }
 
         let (app, services) = (Arc::clone(&self.app), Arc::clone(&self.services));
         let read = tokio::task::spawn_blocking(move || of_store(&app, &services, shapes));
@@ -259,7 +294,7 @@ impl Desktop {
         let visible = board.docker.catalog.list_visible();
         state.scaling = values(visible.iter().map(|s| (s.slug.clone(), scaling_limit(s))))?;
         state.producer_states = values(reports)?;
-        state.copies = copies;
+        state.copies = shown(copies, &self.services);
         state.health = health;
         state.drift = drift;
         Ok(())

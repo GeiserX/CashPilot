@@ -643,6 +643,7 @@ mod tests {
             move_the_app(),
             setup_with_an_unknown_setting("steps"),
             unidentified_process(),
+            restart_this_computer(),
             hidden_program("steps"),
             wait_for_the_other_program(),
             helper_restarted("steps"),

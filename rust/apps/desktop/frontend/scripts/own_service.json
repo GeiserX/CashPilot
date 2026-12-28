@@ -1,0 +1,76 @@
+{
+  "name": "Box",
+  "slug": "custom-box",
+  "category": "custom",
+  "status": "custom",
+  "website": "",
+  "supportUrl": "",
+  "description": "Added by you from fixture/box:1. CashPilotClub has not reviewed this image.",
+  "shortDescription": "Your image: fixture/box:1",
+  "referral": {
+    "signupUrl": "",
+    "code": "",
+    "codeEntry": "",
+    "bonus": {
+      "referee": ""
+    },
+    "account": null
+  },
+  "docker": {
+    "image": "fixture/box:1",
+    "official": null,
+    "env": [],
+    "volumes": [
+      "cashpilot-custom-box-data:/data"
+    ]
+  },
+  "requirements": {
+    "residentialIp": false,
+    "vpsIp": false,
+    "devicesPerIp": null,
+    "containerProhibited": false,
+    "gpu": false
+  },
+  "payment": {
+    "methods": [],
+    "minimumPayout": "",
+    "currency": "",
+    "frequency": ""
+  },
+  "cashout": {
+    "dashboardUrl": "",
+    "minAmount": null,
+    "minAfterFirst": 0.0,
+    "minExclusive": false,
+    "currency": "",
+    "preferPayoutCurrency": false,
+    "notes": ""
+  },
+  "platforms": [],
+  "collector": {
+    "type": "",
+    "credentialHint": "",
+    "accrual": ""
+  },
+  "payout": {
+    "model": ""
+  },
+  "disclosure": {
+    "sells": "",
+    "thirdPartyTraffic": "",
+    "dataCollected": "",
+    "ispRisk": "",
+    "accountRules": ""
+  },
+  "mining": null,
+  "deviceLink": null,
+  "dailyReward": null,
+  "ratingResult": null,
+  "manualOnly": false,
+  "thisComputer": {
+    "build": "unknown",
+    "arch": "",
+    "builds": []
+  },
+  "custom": true
+}

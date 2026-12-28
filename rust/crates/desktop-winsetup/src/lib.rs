@@ -13,7 +13,6 @@ pub mod cred_session;
 pub mod dockerguide;
 pub mod elevated;
 pub mod engine_local;
-pub mod engine_state;
 pub mod facts;
 pub mod guides;
 pub mod probe;
@@ -28,6 +27,7 @@ pub use bindings::{
     CheckRuntimeResult, ConfigJournalStore, EngineStatusFn, FileExistsFn, FirmwareRestart,
     HostCheckResult, JournalStore, MemoryJournalStore, SetupStepResult, WinSetupService,
 };
+pub use cashpilot_desktop_app::engine_state;
 pub use cred_session::{
     MasterKeySessionView, WIN32_ERROR_NO_SUCH_LOGON_SESSION, WIN32_ERROR_NOT_FOUND,
     resolve_master_key_for_session,

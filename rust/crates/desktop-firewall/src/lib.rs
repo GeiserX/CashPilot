@@ -85,6 +85,22 @@ pub fn same_program(a: &str, b: &str) -> bool {
     clean_path_str(a).eq_ignore_ascii_case(&clean_path_str(b))
 }
 
+/// Whether `program`, which a rule of our name lets in, is this app: the program at `own`, or an
+/// earlier copy of it. Its setup had another folder, and the one without a setup has another name.
+pub fn is_this_app(program: &str, own: &str) -> bool {
+    let cleaned = clean_path_str(program).to_ascii_lowercase();
+    let file = cleaned.rsplit('/').next().unwrap_or_default();
+    same_program(program, own)
+        || file == "cashpilot desktop.exe"
+        || (file.starts_with("cashpilot-desktop-windows-") && file.ends_with(".exe"))
+}
+
+/// Whether the rule of our name that was read is there and is one of this app, at `own` or an
+/// earlier copy. When its program cannot be read, that is not known, and it still has to go.
+pub fn is_rule_to_go(rule: &FirewallRuleState, own: &str) -> bool {
+    rule.found && (rule.made_for.trim().is_empty() || is_this_app(&rule.made_for, own))
+}
+
 fn clean_path_str(raw: &str) -> String {
     let normalized = raw.trim().replace('\\', "/");
     let mut parts: Vec<&str> = Vec::new();
@@ -503,7 +519,7 @@ impl<'a> ServerCommandsFirewall<'a> {
     ///
     /// Matches Go `probeFirewallRemoval`: holds the pairing lock across the firewall read
     /// and pairing update so a failed read retains `remove_firewall = true`, and ONLY a
-    /// confirmed absent rule clears `remove_firewall`.
+    /// confirmed absent rule, or one of another program, clears `remove_firewall`.
     pub async fn probe_removal(
         &self,
         revision: &str,
@@ -524,7 +540,7 @@ impl<'a> ServerCommandsFirewall<'a> {
             .read_rule(SERVER_COMMANDS_RULE_ID, cancel)
             .await;
         let (pending, read_err) = match actual_res {
-            Ok(state) => (state.found, None),
+            Ok(state) => (is_rule_to_go(&state, &self.program_path), None),
             Err(e) => (true, Some(e.to_string())),
         };
 
@@ -783,7 +799,7 @@ impl<'a> ServerCommandsFirewall<'a> {
                 .read_rule(SERVER_COMMANDS_RULE_ID, cancel.clone())
                 .await
             {
-                Ok(state) => state.found,
+                Ok(state) => is_rule_to_go(&state, &self.program_path),
                 // A read stopped by cancellation learned nothing about the rule: the
                 // app is stopping, and the next start inspects it again. Only a read
                 // that failed on its own takes the conservative path below.

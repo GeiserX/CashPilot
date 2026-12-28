@@ -8,6 +8,7 @@
 use crate::SlugLocker;
 use crate::activity_notices::{activity_notifications, now_unix};
 use crate::credentials::{self, CredentialError};
+use crate::engine_state::ThisPc;
 use crate::events::{AppEvent, ERR_SETTINGS_LOCKED, ERR_STILL_STARTING, EventSink};
 use crate::i18n;
 use crate::image_notices::image_update_notifications;
@@ -367,6 +368,8 @@ pub struct DesktopApp {
     due: Due,
     /// See [`Self::set_native_services`].
     native_services: OnceLock<Vec<String>>,
+    /// See [`Self::set_this_pc`].
+    this_pc: OnceLock<Arc<dyn ThisPc>>,
     /// See [`Self::note_usage`].
     usage: Mutex<BTreeMap<String, Usage>>,
 }
@@ -482,6 +485,7 @@ impl DesktopApp {
             due: Due::default(),
             hidden: Arc::default(),
             native_services: OnceLock::new(),
+            this_pc: OnceLock::new(),
             usage: Mutex::default(),
         }
     }
@@ -548,12 +552,24 @@ impl DesktopApp {
         let _ = self.native_services.set(names);
     }
 
-    /// What Docker says, and which services run without it.
-    async fn runtime_status(&self) -> crate::RuntimeStatus {
+    /// Who knows this computer, so that the state of Docker can say what is missing. Said once.
+    pub fn set_this_pc(&self, pc: Arc<dyn ThisPc>) {
+        let _ = self.this_pc.set(pc);
+    }
+
+    /// What Docker says, and which services run without it. All that shows or uses the state of
+    /// Docker takes this one.
+    pub async fn runtime_status(&self) -> crate::RuntimeStatus {
         let cancel = self.cancellation_token();
         let mut status = self.engines.runtime.status(cancel).await;
         status.native_services = self.native_services.get().cloned().unwrap_or_default();
         status.native_available = !status.native_services.is_empty();
+        let locale = self.active_locale().unwrap_or_else(i18n::current);
+        let pc = self.this_pc.get();
+        status.judge(&locale, pc.map(|pc| pc.hints()).unwrap_or_default());
+        if let Some(pc) = pc {
+            status.setup_task = pc.setup_task(&status, &locale);
+        }
         status
     }
 
@@ -1388,7 +1404,8 @@ impl DesktopApp {
 
         // Pre-validate non-pairing settings before touching pairing or disk.
         let mut preview_cfg = snapshot_cfg.clone();
-        let _ = apply_settings(&locale, &mut preview_cfg, env_proxied_only, values)?;
+        let files = self.engines.runtime.start_programs().any();
+        let _ = apply_settings(&locale, &mut preview_cfg, env_proxied_only, files, values)?;
 
         let has_addr = values.contains_key("upstreamUrl");
         let has_key = values.contains_key("upstreamKey");
@@ -1533,7 +1550,8 @@ impl DesktopApp {
                     // delivered, as on the direct publication path; the caller gets the error.
                     let (committed_cfg, _) = load_config(&dir)?;
                     let mut disk_cfg = committed_cfg.clone();
-                    match apply_settings(&locale, &mut disk_cfg, env_proxied_only, &values) {
+                    match apply_settings(&locale, &mut disk_cfg, env_proxied_only, files, &values)
+                    {
                         Ok(outcome) => {
                             // The join is complete, so nothing can take it back.
                             disk_cfg.set_hub_note(None);
@@ -1628,6 +1646,7 @@ impl DesktopApp {
                     &kc_lock,
                     firewall_needed,
                     env_proxied_only,
+                    files,
                     &values,
                     &pairing_plan,
                     write_file_atomic,
@@ -3088,6 +3107,7 @@ fn save_settings_locked_with(
     keychain_lock: &KeychainLockPath,
     firewall_needed: bool,
     env_proxied_only: bool,
+    secret_files: bool,
     values: &BTreeMap<String, String>,
     pairing_plan: &PairingPlan,
     write_pairing: impl FnOnce(&Path, &[u8]) -> Result<(), String>,
@@ -3095,7 +3115,13 @@ fn save_settings_locked_with(
 ) -> Result<LockedSave, String> {
     let (disk_cfg, _) = load_config(app_dir)?;
     let mut next_cfg = disk_cfg.clone();
-    let mut outcome = apply_settings(locale, &mut next_cfg, env_proxied_only, values)?;
+    let mut outcome = apply_settings(
+        locale,
+        &mut next_cfg,
+        env_proxied_only,
+        secret_files,
+        values,
+    )?;
 
     let PairingPlan::Publish {
         expected_revision,
@@ -5884,7 +5910,8 @@ fn outdated_services(deployments: &[DeploymentRecord], meta: &[CatalogEntryMeta]
     let by_slug: BTreeMap<&str, &CatalogEntryMeta> =
         meta.iter().map(|m| (m.slug.as_str(), m)).collect();
     let mut out = Vec::new();
-    for dep in deployments {
+    // A program without Docker has the address of its download where the others have an image.
+    for dep in deployments.iter().filter(|d| d.runtime != "native") {
         let Some(entry) = by_slug.get(dep.slug.as_str()) else {
             continue;
         };
@@ -6487,6 +6514,7 @@ mod tests {
             &Ok(None),
             false,
             false,
+            false,
             &values,
             &plan,
             write_file_atomic,
@@ -6939,6 +6967,7 @@ mod tests {
             "en",
             &backend,
             &Ok(None),
+            false,
             false,
             false,
             &values,

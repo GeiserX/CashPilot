@@ -28,6 +28,7 @@
 import {
   BOOT_WAIT_MS,
   STILL_STARTING,
+  StartRefused,
   createBoot,
   isStillStarting,
   renderFailed,
@@ -285,6 +286,16 @@ for (const first of ["the first read", "a later read"]) {
   check("RULE 4: the starting page is not a failure", !renderStarting().includes("failed"));
   const failed = renderFailed(new Error(`<img src=x onerror=alert(1)>`));
   check("RULE 4: the error text is escaped", !failed.includes("<img") && failed.includes("&lt;img"), failed);
+
+  // A start that only takes long has not failed: its heading must not say so.
+  for (const [name, error, heading] of [
+    ["a slow start", stillStarting(), "Starting CashPilotClub…"],
+    ["a refused start", new StartRefused("busy"), "CashPilotClub failed to start"],
+    ["another error", new Error("store: database is locked"), "CashPilotClub failed to start"],
+  ]) {
+    const shown = /<h1>(.*?)<\/h1>/.exec(renderFailed(error))?.[1];
+    check(`RULE 4: the heading of ${name}`, shown === heading, shown);
+  }
 }
 
 // ---------------------------------------------------------------------------

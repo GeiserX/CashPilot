@@ -2580,3 +2580,130 @@ fn r20h_e_a_1x_pairing_file_without_config_is_refused() {
     assert_eq!(out.reason, "desktop_1x", "{out:?}");
     assert!(!app.join("config.json").exists());
 }
+
+#[test]
+fn earlier_desktop_leave_keeps_empty_files_through_check_and_takeover() {
+    use cashpilot_desktop_runtime::handover::guard::check_upgrade;
+    let dir = TempDir::new().unwrap();
+    let app = dir.path();
+    // Leave in 1.7.0 writes both empty files when there is no keychain.
+    // Opening the folder in 2.3.0 keeps them and the choice to run as lead.
+    fs::write(
+        app.join("config.json"),
+        r#"{"firstRunComplete":true,"mode":"lead"}"#,
+    )
+    .unwrap();
+    let files = [".upstream_worker_key", ".upstream_enrolment_key"];
+    for name in files {
+        fs::write(app.join(name), []).unwrap();
+    }
+    let env = BTreeMap::new();
+    let kc = FakeKeychain::default();
+    let ctx = test_ctx(app, None, &env, &kc);
+    assert_eq!(check_upgrade(app, &env, &NoopRegistrar, &NoVm), Ok(true));
+    let report = check(&ctx);
+    assert_ne!(report.exit_code, 1, "{report:?}");
+    let result = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(result.state, TakeoverState::Done, "{result:?}");
+    for name in files {
+        assert!(fs::read(app.join(name)).unwrap().is_empty());
+    }
+}
+
+#[test]
+fn earlier_desktop_only_blank_regular_files_count_as_cleared() {
+    use cashpilot_desktop_runtime::config::LEGACY_1X_FILES;
+    let dir = TempDir::new().unwrap();
+    let detect = || detect_desktop_1x(dir.path(), &DesktopConfig::default());
+    for name in LEGACY_1X_FILES {
+        let path = dir.path().join(name);
+        fs::write(&path, " \r\n\t").unwrap();
+        assert_eq!(detect(), None);
+        for body in [vec![b'x'], vec![0xff], vec![b' '; 65537]] {
+            fs::write(&path, body).unwrap();
+            assert!(detect().is_some(), "{name}");
+        }
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(detect().is_some(), "{name}");
+        fs::remove_dir(&path).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::write(&path, []).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+            // Root may still be able to open a mode-000 file.
+            if fs::File::open(&path).is_err() {
+                assert!(detect().is_some(), "{name}");
+            }
+            fs::remove_file(&path).unwrap();
+            let empty = dir.path().join("empty");
+            fs::write(&empty, []).unwrap();
+            std::os::unix::fs::symlink(empty, &path).unwrap();
+            assert!(detect().is_some(), "{name}");
+            fs::remove_file(path).unwrap();
+        }
+    }
+}
+
+#[test]
+fn earlier_desktop_current_revision_retires_old_files_even_after_leave() {
+    let dir = TempDir::new().unwrap();
+    let app = dir.path();
+    let old = app.join(".upstream_worker_key");
+    fs::write(&old, "leftover").unwrap();
+    let mut cfg = DesktopConfig {
+        pairing_revision: "current".into(),
+        ..Default::default()
+    };
+    let pairing = app.join("pairing.json");
+    assert!(detect_desktop_1x(app, &cfg).is_some());
+    for raw in ["{", "{}", r#"{"revision":""}"#, r#"{"revision":"other"}"#] {
+        fs::write(&pairing, raw).unwrap();
+        assert!(detect_desktop_1x(app, &cfg).is_some(), "{raw}");
+    }
+    cfg.pairing_revision = "  ".into();
+    fs::write(&pairing, r#"{"revision":"  "}"#).unwrap();
+    assert!(detect_desktop_1x(app, &cfg).is_some());
+    cfg.pairing_revision = "current".into();
+    let valid = r#"{"revision":"current"}"#;
+    fs::write(&pairing, format!("{valid}{}", " ".repeat(65536))).unwrap();
+    assert!(detect_desktop_1x(app, &cfg).is_some());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::write(&pairing, valid).unwrap();
+        fs::set_permissions(&pairing, fs::Permissions::from_mode(0o000)).unwrap();
+        if fs::File::open(&pairing).is_err() {
+            assert!(detect_desktop_1x(app, &cfg).is_some());
+        }
+        fs::remove_file(&pairing).unwrap();
+        let other = app.join("other");
+        fs::write(&other, valid).unwrap();
+        std::os::unix::fs::symlink(other, &pairing).unwrap();
+        assert!(detect_desktop_1x(app, &cfg).is_some());
+        fs::remove_file(&pairing).unwrap();
+    }
+    for server in ["https://example.invalid", ""] {
+        cfg.upstream_url = server.into();
+        cfg.mode = if server.is_empty() {
+            "lead"
+        } else {
+            "follower"
+        }
+        .into();
+        let raw = serde_json::json!({"revision":"current","serverUrl":server});
+        fs::write(&pairing, raw.to_string()).unwrap();
+        assert_eq!(detect_desktop_1x(app, &cfg), None);
+        assert_eq!(fs::read_to_string(&old).unwrap(), "leftover");
+    }
+    cfg.pairing_revision.clear();
+    cfg.upstream_url = "https://example.invalid".into();
+    assert!(detect_desktop_1x(app, &cfg).is_some());
+    fs::remove_file(old).unwrap();
+    assert!(
+        detect_desktop_1x(app, &cfg)
+            .unwrap()
+            .contains("missing pairingRevision")
+    );
+}

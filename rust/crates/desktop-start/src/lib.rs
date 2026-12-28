@@ -33,6 +33,7 @@ use cashpilot_desktop_fence::failed_starts::FailedStartRetrier;
 use cashpilot_desktop_fence::gated::{FENCE_GUARD, GatedStarts};
 use cashpilot_desktop_fence::reconcile::{Reconciler, run_fence};
 use cashpilot_desktop_fence::setaside::{FenceLock, FenceLocks, SetAside, SetAsides};
+use cashpilot_desktop_firewall::OsFirewall;
 use cashpilot_desktop_runtime::turn::WorkTurn;
 use cashpilot_desktop_services::catalog_view::shipped;
 use cashpilot_desktop_services::{DesktopCatalogProvider, ServiceManager};
@@ -90,7 +91,11 @@ impl Parts {
         Self {
             engine: DockerEngine::from_env(),
             catalog: Arc::new(DesktopCatalogProvider::new(shipped().catalog())),
-            others: Engines::product(),
+            others: Engines {
+                // Only for the rule that an earlier version left ([`Fleet::look_for_an_old_rule`]).
+                firewall: Arc::new(OsFirewall),
+                ..Engines::product()
+            },
             lookup: public_ip_now,
             providers: Providers::product(),
             fleet: FleetParts::product(),
@@ -202,8 +207,14 @@ impl Desktop {
         let native = Arc::new(native);
         fleet.programs_of(&native);
         let slugs = app.slug_locker().clone();
-        let (earnings, earnings_catalog) =
-            earnings::put_together(&app, catalog.shared_catalog(), &link, providers, &fleet);
+        let (earnings, earnings_catalog) = earnings::put_together(
+            &app,
+            catalog.shared_catalog(),
+            &link,
+            providers,
+            &fleet,
+            &docker.engine,
+        );
         let services = ServiceManager::with_catalog_provider(Arc::clone(&app), catalog);
         let set_aside = SetAsides::new(
             Arc::new(FenceLocks::new(slugs.clone(), lock)),
@@ -269,10 +280,7 @@ impl Desktop {
         self.app.startup(opts)?;
         self.open_activity(&app_dir);
         // The services of the user are in the store, which is open only now.
-        let own = self.services.reload_custom_overlay();
-        if let Err(e) = own.and_then(|()| self.app.read_catalog_again()) {
-            self.app.emit_error("catalog", &e);
-        }
+        self.services.own_services();
 
         let (first, done) = watch::channel(false);
         // It outlives a round that fails, so that the two loops below still wait for it.
@@ -313,6 +321,7 @@ impl Desktop {
             eprintln!("cannot show what the background helper kept: {e}");
         }
         self.app.deliver_startup_effects().await;
+        self.fleet.look_for_an_old_rule().await;
     }
 
     /// Run a loop until the app closes. A fault in it (a panic) would end it without a word, and

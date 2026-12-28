@@ -30,6 +30,7 @@ use crate::setupsteps::{
     setup_outcome, setup_script, setup_step_for, setup_timeout,
 };
 use crate::wsl_engine::{PROBLEM_WSL_ENGINE, WslDockerEngine, wsl_no_engine_preflight};
+use cashpilot_desktop_app::engine_state::{HostHints, ThisPc};
 use cashpilot_desktop_app::i18n;
 use cashpilot_desktop_app::{Notification, RuntimeStatus, STAND_IN_REASON, runtime_notification};
 use cashpilot_desktop_runtime::config::{load_config, update_config};
@@ -188,6 +189,37 @@ pub struct FirmwareRestart {
     pub reopens: bool,
 }
 
+/// The last reading of this computer (Go `hostCache` and `dockerSteps`, `host_check.go`).
+struct KnownPc {
+    goos: String,
+    docker_host: String,
+    facts: Arc<HostFactsCache>,
+}
+
+impl ThisPc for KnownPc {
+    fn hints(&self) -> HostHints {
+        // Nothing to read elsewhere (Go `wireHostFacts`).
+        if self.goos != "windows" {
+            return HostHints::default();
+        }
+        self.facts.hints()
+    }
+
+    fn setup_task(&self, status: &RuntimeStatus, locale: &str) -> String {
+        let steps = docker_steps(
+            &self.facts.cached(),
+            &status.reason,
+            local_docker_desktop(&self.docker_host, &status.context),
+            status.native_available,
+            locale,
+        );
+        if self.goos == "windows" && steps.is_empty() && status.available {
+            return i18n::t(locale, "go.app.setup.checking", &[]);
+        }
+        docker_setup_task(&steps)
+    }
+}
+
 /// Provider of current runtime status (Docker + native availability) for `WinSetupService`.
 pub type EngineStatusFn = Arc<dyn Fn() -> RuntimeStatus + Send + Sync>;
 
@@ -311,6 +343,25 @@ impl WinSetupService {
         self.locale.lock().unwrap().clone()
     }
 
+    /// What the state of the app takes from here: the reasons why Docker does not run, and the
+    /// next step of its setup.
+    pub fn this_pc(&self) -> Arc<dyn ThisPc> {
+        Arc::new(KnownPc {
+            goos: self.goos.clone(),
+            docker_host: self.docker_host_env.lock().unwrap().clone(),
+            facts: Arc::clone(&self.host_cache),
+        })
+    }
+
+    /// `told` runs after each reading of this computer in the background, so that the window can
+    /// read its state again (Go `runtime:host-checked`).
+    pub fn on_host_read(mut self, told: Arc<dyn Fn() + Send + Sync>) -> Self {
+        if let Some(cache) = Arc::get_mut(&mut self.host_cache) {
+            cache.set_updated_callback(told);
+        }
+        self
+    }
+
     fn local_engine(&self, status: &RuntimeStatus) -> bool {
         let host = self.docker_host_env.lock().unwrap().clone();
         local_docker_desktop(&host, &status.context)
@@ -353,18 +404,7 @@ impl WinSetupService {
         let locale = self.locale();
         let mut status = (self.engine_status)();
         let facts = self.host_cache.cached();
-        let local = self.local_engine(&status);
-        let steps = docker_steps(
-            &facts,
-            &status.reason,
-            local,
-            status.native_available,
-            &locale,
-        );
-        status.setup_task = docker_setup_task(&steps);
-        if self.goos == "windows" && steps.is_empty() && status.available {
-            status.setup_task = i18n::t(&locale, "go.app.setup.checking", &[]);
-        }
+        status.setup_task = self.this_pc().setup_task(&status, &locale);
         self.append_wsl_preflight_if_needed(&mut status, &facts, &locale);
         status
     }

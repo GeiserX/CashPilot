@@ -157,7 +157,7 @@ async fn l01_startup_opens_store_config_logs_and_master_key_scope_is_store() {
     let state = app.get_app_state().await.unwrap();
     assert_eq!(state.config.proxied_only, Some(true));
     assert_eq!(state.config.earner_secrets.as_deref(), Some("file"));
-    let refused = app.refuse_unbuilt_secret_files().unwrap_err();
+    let refused = app.secret_files().unwrap_err();
     assert!(refused.contains("Not available"), "{refused}");
     assert_eq!(state.hostname, "l01-host");
     assert!(events.events().is_empty());
@@ -460,7 +460,7 @@ fn l10_get_settings_state_localized_complete_redacting_and_all_required_keys() {
         .collect();
     let shown = |key: &str| settings.environment.iter().find(|r| r.key == key).unwrap();
     assert_eq!(shown("earnerSecrets").value, "env", "nothing is set");
-    app.refuse_unbuilt_secret_files().unwrap();
+    assert_eq!(app.secret_files(), Ok(false));
     assert!(!keys.contains(&"timezone"));
     assert!(!keys.contains(&"autoUpdate"));
     assert!(!keys.contains(&"CASHPILOT_DATA_DIR"));
@@ -829,6 +829,14 @@ async fn e01_get_app_state_go_image_outdated_json_shapes_and_unavailable_engines
             None,
         ),
         catalog_meta(
+            "program",
+            "Program",
+            "example/node:1.0",
+            "api",
+            vec![],
+            None,
+        ),
+        catalog_meta(
             "custom-pinned",
             "CustomPinned",
             "official/app:1.0",
@@ -851,6 +859,12 @@ async fn e01_get_app_state_go_image_outdated_json_shapes_and_unavailable_engines
             tx.execute(
                 "INSERT INTO deployments(slug, container_id, name, image, status, runtime, created_at, updated_at)
                  VALUES ('migrated', 'cid-2', 'cashpilot-migrated', 'oldorg/app:1.0', 'running', 'docker', '2026-12-14T00:00:00Z', '2026-12-14T00:00:00Z')",
+                [],
+            )?;
+            // A program without Docker has no image to compare -> NOT outdated.
+            tx.execute(
+                "INSERT INTO deployments(slug, container_id, name, image, status, runtime, created_at, updated_at)
+                 VALUES ('program', '', 'program', 'https://example.com/releases/1.0/node.tar.gz', 'running', 'native', '2026-12-14T00:00:00Z', '2026-12-14T00:00:00Z')",
                 [],
             )?;
             // Custom image matches deployed image -> NOT outdated (kills custom_image mutation!).

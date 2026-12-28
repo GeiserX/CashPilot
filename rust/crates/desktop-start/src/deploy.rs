@@ -348,7 +348,6 @@ impl Deploys {
         if self.app.cancellation_token().is_cancelled() {
             return Err(say("go.runtime.lock.closing", &[]));
         }
-        // This engine does not tell apart a Docker that is not installed yet.
         let gap = match status.reason.as_str() {
             "" | "not-installed" => "go.app.dockerGap.notInstalled",
             _ => "go.app.dockerGap.notReady",
@@ -360,10 +359,8 @@ impl Deploys {
 
     /// Nothing is available any more when the app closes.
     async fn status(&self) -> RuntimeStatus {
-        let runtime = &self.app.engines().runtime;
         let cancel = self.app.cancellation_token();
-        let status = runtime.status(cancel.clone());
-        let status = cancel.run_until_cancelled(status).await;
+        let status = cancel.run_until_cancelled(self.app.runtime_status()).await;
         status.unwrap_or_default()
     }
 

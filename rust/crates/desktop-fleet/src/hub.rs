@@ -144,7 +144,7 @@ impl<'de> Deserialize<'de> for WorkerApp {
     }
 }
 
-fn null_to_default<'de, D, T>(de: D) -> Result<T, D::Error>
+pub(crate) fn null_to_default<'de, D, T>(de: D) -> Result<T, D::Error>
 where
     D: Deserializer<'de>,
     T: Default + Deserialize<'de>,

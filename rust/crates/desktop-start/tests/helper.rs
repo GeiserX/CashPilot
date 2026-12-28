@@ -322,15 +322,19 @@ async fn the_traffic_is_counted_once_when_the_work_changes_hands() {
     let window = both.window();
     window.says("works").await;
     until("the reading of the window", || traffic() == (4_000, 2)).await;
-    // This helper begins a reading that has no end before the next window comes.
+    // This helper begins a reading that has no end before the next window comes. It reads twice,
+    // for the usage and for the table, and the one for the usage can be either.
     both.of_helper.set_traffic(name, 0, 9_000);
     both.of_helper.hold("/stats");
+    both.of_helper.hold("/stats?stream");
     window.close().await;
     both.of_helper.arrived("/stats").await;
+    both.of_helper.arrived("/stats?stream").await;
     both.of_window.set_traffic(name, 0, 9_500);
     let window = both.window();
     window.says("works").await;
     both.of_helper.let_go("/stats");
+    both.of_helper.let_go("/stats?stream");
     until("the reading of the second window", || {
         traffic() == (8_500, 3)
     })
@@ -461,10 +465,13 @@ async fn activity_and_usage_go_with_the_work_and_leave_no_probe() {
     };
     const WAIT: &str = "of a probe: /wait?";
     both.of_helper.hold(WAIT);
+    // One is for the usage and one for the table.
     both.of_helper.hold("/stats");
+    both.of_helper.hold("/stats?stream");
     let helper = both.helper();
     both.of_helper.arrived(WAIT).await;
     both.of_helper.arrived("/stats").await;
+    both.of_helper.arrived("/stats?stream").await;
     assert_eq!(probes(&both.of_helper), 1);
     let window = both.window();
     window.says("waits").await;
@@ -477,7 +484,10 @@ async fn activity_and_usage_go_with_the_work_and_leave_no_probe() {
     helper.says("gave way").await;
     let done = both.of_helper.times(PROBE);
     both.of_window.wait_for(PROBE).await;
-    both.of_window.wait_for("/stats").await;
+    until("the usage in the window", || {
+        both.of_window.times("/stats") >= 2
+    })
+    .await;
     window.says("works").await;
     both.quiet(&both.of_helper).await;
     assert_eq!(both.of_helper.times(PROBE), done);
