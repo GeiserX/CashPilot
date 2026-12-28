@@ -30,6 +30,7 @@ mod tray;
 #[cfg(feature = "gui")]
 mod usage;
 
+use cashpilot_desktop_native::native::{NATIVE_GATE_FLAG, run_native_gate};
 use cashpilot_desktop_runtime::{
     handover::{
         folder, guard,
@@ -586,6 +587,15 @@ where
 }
 
 fn main() -> ExitCode {
+    // Before anything else: this process only starts the program of a service, for another process
+    // of this app. It has no window, takes no lock and notes nothing.
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|a| a == NATIVE_GATE_FLAG)
+    {
+        std::process::exit(run_native_gate());
+    }
+
     // Parse CLI arguments once so startup process registration and command dispatch
     // always resolve the exact same `--data-dir` / `-data-dir` directory.
     let parsed = cli::command(std::env::args_os().skip(1));

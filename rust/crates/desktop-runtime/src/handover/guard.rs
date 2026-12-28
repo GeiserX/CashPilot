@@ -10,12 +10,13 @@
 use super::Stop;
 use super::failure::before_a_setup;
 use super::flow;
+use super::native_node::{Node, nodes, own_home};
 use super::old_vm::{self, GuardState, VmHost};
 use super::preflight::{self, Preflight};
 use super::start::{DataState, data_state_and_settings, temp_folder_stop, unfinished_takeover};
 use super::texts;
 use crate::config::DesktopConfig;
-use crate::crypto::load_native_registry;
+use crate::crypto::{NativeRegistry, load_native_registry};
 use crate::helper::helper_args;
 use crate::paths::TargetOs;
 use crate::takeover::{
@@ -83,26 +84,14 @@ pub const FEATURES: &[Feature] = &[
         why: texts::has_an_unfinished_restore,
         next: texts::keep_the_earlier_version_or_switch_off,
     },
-    // Nobody would look after its program, and with Docker the service gets a new identity: the
-    // one it has lies in the home folder of the user, where a container does not read it.
-    Feature {
-        name: "nativeServices",
-        missing: true,
-        used: |i| Ok(i.without_docker || i.rows.without_docker),
-        why: texts::runs_without_docker,
-        next: texts::keep_the_earlier_version,
-    },
 ];
 
 struct Installation<'a> {
-    /// `None`: this version worked here before. Then only the tables and the list of the services
-    /// without Docker are asked, because this version never writes there what is asked for. The
-    /// rest does not tell who made it: a user of this version can join a server too, and has no
-    /// earlier version to go back to.
+    /// `None`: this version worked here before. Then only the tables are asked, because this
+    /// version never writes there what is asked for. The rest does not tell who made it: a user of
+    /// this version can join a server too, and has no earlier version to go back to.
     config: Option<&'a DesktopConfig>,
     rows: Rows,
-    /// A service is on the list of those without Docker. A stopped one stays on it.
-    without_docker: bool,
     vm: &'a dyn VmHost,
 }
 
@@ -113,7 +102,8 @@ struct Rows {
     through_a_proxy: bool,
     service_backup: bool,
     unfinished_restore: bool,
-    without_docker: bool,
+    /// The services that run without Docker. This version has such services too.
+    without_docker: Vec<String>,
 }
 
 /// A folder that this version may open, and what it found there.
@@ -124,6 +114,11 @@ pub struct Look {
     pub(super) data: DataState,
     /// An earlier takeover did not finish.
     pub(super) unfinished: bool,
+    /// What runs without Docker, or why it cannot be taken over. In a folder of this version that
+    /// matters only when an earlier version was opened again: this one has the same list.
+    pub(super) nodes: Result<Vec<Node>, Stop>,
+    /// The list that they are in.
+    pub(super) list: NativeRegistry,
 }
 
 /// Whether this version may work in `app_dir`. It only reads. A folder that no version has used is
@@ -134,7 +129,7 @@ pub fn look(app_dir: &Path, env: &BTreeMap<String, String>, vm: &dyn VmHost) -> 
 
 /// [`look`] for who only needs to know whether this version may write there.
 pub fn check(app_dir: &Path, vm: &dyn VmHost) -> Result<bool, Stop> {
-    look(app_dir, &BTreeMap::new(), vm).map(|found| found.earlier)
+    look(app_dir, &own_home(), vm).map(|found| found.earlier)
 }
 
 /// What a setup asks before it replaces the program of the earlier version. The background helper
@@ -215,10 +210,13 @@ fn look_for(
     let (data, settings) = data_state_and_settings(app_dir, env, recorded_id)?;
     let unfinished = unfinished_takeover(app_dir)?;
     // Also in a folder that looks new: a list that cannot be read does not count as data.
-    let without_docker = any_service_without_docker(app_dir)?;
+    let list = load_native_registry(app_dir)
+        .map_err(|why| unknown(why, texts::keep_the_earlier_version()))?
+        .unwrap_or_default();
     let used = data != DataState::Fresh;
     // This version worked here before.
     let ours = record.as_ref().is_some_and(TakeoverRecord::is_ours);
+    let mut found = Ok(Vec::new());
     if used {
         if !ours {
             known_mode(&settings.config)?;
@@ -226,7 +224,6 @@ fn look_for(
         let installation = Installation {
             config: (!ours).then_some(&settings.config),
             rows: read_rows(app_dir)?,
-            without_docker,
             vm,
         };
         for feature in features.iter().filter(|f| f.missing) {
@@ -234,16 +231,23 @@ fn look_for(
                 return Err(Stop::new(REASON, (feature.why)(), (feature.next)()));
             }
         }
+        let rows = &installation.rows.without_docker;
+        found = nodes(app_dir, env, TargetOs::current(), list.clone(), rows);
+        if !ours {
+            found = Ok(found?);
+        }
     }
     Ok(Look {
         earlier: used && !ours,
         record,
         data,
         unfinished,
+        nodes: found,
+        list,
     })
 }
 
-fn unknown(cause: String, next: String) -> Stop {
+pub(super) fn unknown(cause: String, next: String) -> Stop {
     Stop::new(REASON_UNKNOWN, cause, next)
 }
 
@@ -266,12 +270,6 @@ fn known_mode(config: &DesktopConfig) -> Result<(), Stop> {
     }
 }
 
-fn any_service_without_docker(app_dir: &Path) -> Result<bool, Stop> {
-    let list = load_native_registry(app_dir)
-        .map_err(|why| unknown(why, texts::keep_the_earlier_version()))?;
-    Ok(list.is_some_and(|list| !list.entries.is_empty()))
-}
-
 /// The state of the data was read before this, so what is wrong with the database was found.
 fn read_rows(app_dir: &Path) -> Result<Rows, Stop> {
     let path = app_dir.join("data").join(DATABASE_NAME);
@@ -285,7 +283,7 @@ fn read_rows(app_dir: &Path) -> Result<Rows, Stop> {
             through_a_proxy: any_row(&read, "proxied_copies")? || any_row(&read, "routes")?,
             service_backup: any_service_backup(&read)?,
             unfinished_restore: any_row(&read, "restore_holds")?,
-            without_docker: any_row_that(&read, "deployments", "runtime = 'native'")?,
+            without_docker: services_without_docker(&read)?,
         })
     })
     .map_err(|e| match e {
@@ -309,10 +307,22 @@ fn any_service_backup(conn: &Connection) -> rusqlite::Result<bool> {
     any_row_that(conn, "state_backups", "method IS NOT 'manual'")
 }
 
-fn any_row_that(conn: &Connection, table: &str, holds: &str) -> rusqlite::Result<bool> {
+fn services_without_docker(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+    if !is_there(conn, "deployments")? {
+        return Ok(Vec::new());
+    }
+    let mut rows = conn.prepare("SELECT slug FROM deployments WHERE runtime = 'native'")?;
+    rows.query_map([], |r| r.get(0))?.collect()
+}
+
+fn is_there(conn: &Connection, table: &str) -> rusqlite::Result<bool> {
     let there = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1";
     let there: Option<i64> = conn.query_row(there, [table], |r| r.get(0)).optional()?;
-    if there.is_none() {
+    Ok(there.is_some())
+}
+
+fn any_row_that(conn: &Connection, table: &str, holds: &str) -> rusqlite::Result<bool> {
+    if !is_there(conn, table)? {
         return Ok(false);
     }
     let any = format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE {holds})");
@@ -462,15 +472,20 @@ mod tests {
         assert_eq!(folder.all(), before, "something was written");
         stop.map(|stop| {
             // The user can end what is named, but not what nobody could read.
+            let without_docker = stop.cause.starts_with(&texts::runs_without_docker());
             let next = match stop.reason {
-                REASON if stop.cause == texts::runs_without_docker() => {
-                    texts::keep_the_earlier_version()
-                }
+                REASON if without_docker => texts::keep_the_earlier_version(),
                 REASON => texts::keep_the_earlier_version_or_switch_off(),
                 _ => stop.next.clone(),
             };
             assert!(!next.is_empty() && stop.next == next);
-            (stop.reason, stop.cause)
+            // What is wrong with it stands behind that, in brackets.
+            let cause = if without_docker {
+                texts::runs_without_docker()
+            } else {
+                stop.cause
+            };
+            (stop.reason, cause)
         })
     }
 
@@ -540,14 +555,14 @@ mod tests {
             assert_eq!(why(&folder, &none), answer, "{list}");
         }
         assert_eq!(why(&Folder::new(LEAD, &row("native")), &none), refused);
-        // This version never writes either of them, so its own folder is asked too.
+        // This version has such services too, and looks after them by the same list.
         for sql in ["", &row("native")] {
             let folder = Folder::new(LEAD, sql);
             if sql.is_empty() {
                 native(&folder, r#"{"entries":{"x":{}}}"#);
             }
             note(&folder, TakeoverState::Done, true);
-            assert_eq!(why(&folder, &none), refused, "{sql}");
+            assert_eq!(why(&folder, &none), None, "{sql}");
         }
     }
 

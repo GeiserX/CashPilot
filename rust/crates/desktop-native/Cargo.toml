@@ -28,5 +28,14 @@ tokio-util = "0.7"
 
 [dev-dependencies]
 cashpilot-desktop-app = { path = "../desktop-app", features = ["fakes"] }
+cashpilot-desktop-runtime = { path = "../desktop-runtime", features = ["fault-injection"] }
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time", "process", "io-util", "test-util"] }
+
+[[test]]
+name = "native_gate"
+harness = false
+
+[[test]]
+name = "native_races"
+harness = false

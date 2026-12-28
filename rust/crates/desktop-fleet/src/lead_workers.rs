@@ -1173,6 +1173,24 @@ pub fn after_remote_remove(
     }
 }
 
+/// Whether the user was asked about every copy that a removal of `slug` takes away: `named` are
+/// those of the question. The removal of copy 1 takes the others with it, and the worker can have
+/// reported one more while the question was open.
+pub fn removal_was_asked(
+    db: &(impl FleetDb + ?Sized),
+    worker_id: i64,
+    slug: &str,
+    named: &[i32],
+) -> Result<(), String> {
+    let reports = db::read(db, fleet_reports)?;
+    let copies = reports.get(&worker_id).into_iter();
+    let mut copies = copies.flat_map(|r| &r.containers);
+    if copies.any(|c| c.slug == slug && c.managed && !named.contains(&c.instance.max(1))) {
+        return Err(text("go.services.removalChanged", &[]));
+    }
+    Ok(())
+}
+
 /// **F12**: `CommandWorkerCopy` (Go `lead_workers.go:544-571`).
 ///
 /// `service` is the catalog entry for `slug` when there is one (Go `a.catalog.Get(slug)`;

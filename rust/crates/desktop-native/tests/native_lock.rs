@@ -10,11 +10,13 @@ use cashpilot_desktop_app::BoxFuture;
 use cashpilot_desktop_native::firewall::{HostFirewall, NoWindowsFirewall};
 use cashpilot_desktop_native::native::{
     Downloader, NativeBinary, NativeDeploySpec, NativeError, NativeProvider, NativeService,
-    go_os_arch, os_stats,
+    go_os_arch,
 };
 use cashpilot_desktop_runtime::crypto::NativeRegistryEntry;
 use cashpilot_desktop_runtime::native_registry::update_entry;
-use cashpilot_desktop_runtime::process_probe::{LiveProcessProbe, probe_pid, signal_verified_pid};
+use cashpilot_desktop_runtime::process_probe::{
+    LiveProcessProbe, is_pid_alive, probe_pid, signal_verified_pid,
+};
 use cashpilot_desktop_runtime::service_lock::{ServiceLock, ServiceLocks};
 use cashpilot_desktop_runtime::uninstall::{
     LiveUninstallHooks, ProcessIdentity, ProcessProbe, remove_native_earners_with_hooks,
@@ -404,7 +406,7 @@ fn spec(version: &str) -> NativeDeploySpec {
 }
 
 fn is_alive(pid: i32) -> bool {
-    pid > 0 && os_stats(pid).2
+    pid > 0 && is_pid_alive(pid)
 }
 
 /// Long enough for many restarts, had there been one to make.
@@ -456,6 +458,30 @@ async fn a_restart_after_a_crash_respects_an_update_it_waited_for() {
     let (_dir, app) = crash_during("v2").await;
     assert_eq!(app.starts(), ["v1", "v2"], "the old version ran again");
     assert!(!app.folder().join("overlap").exists());
+}
+
+/// A deploy that is cancelled when its download is over stops and starts nothing, and the version
+/// from before can start again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cancelled_deploy_leaves_the_old_program_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = App::new(dir.path());
+    app.deploy_first().await;
+    let before = app.entry().unwrap();
+    let held = app.lock().await;
+    let next = spec("v2");
+    let late = |text: String| {
+        if text.starts_with("Verified") {
+            next.cancel.cancel();
+        }
+    };
+    let done = app.native.deploy(&held, &next, Some(&late)).await;
+    assert!(matches!(done, Err(NativeError::StopRequested)), "{done:?}");
+    assert!(app.entry().unwrap() == before && is_alive(before.pid));
+    app.change(&held, "restart").await.unwrap();
+    until(|| app.starts().len() == 2).await;
+    assert_eq!(app.starts(), ["v1", "v1"]);
+    app.change(&held, "stop").await.unwrap();
 }
 
 /// Without another change the wait ends with the restart, also when the other process dies.
@@ -665,6 +691,10 @@ impl Named {
             entry.exe_path = exe;
             entry.create_time = created;
             entry.desired = "running".into();
+            // Linux marks of the process before.
+            for mark in ["bootId", "startTicks"] {
+                entry.extra.remove(mark);
+            }
         })
         .unwrap();
         Self(child)
@@ -929,10 +959,8 @@ fn a_start_does_not_trust_the_number_of_a_child_without_a_supervisor() {
         let given_away = Arc::new(AtomicBool::new(false));
         let other_has_it = Arc::clone(&given_away);
         let app = App::with(dir.path(), |native| {
-            native.set_stat_fn(move |pid| match other_has_it.load(Ordering::SeqCst) {
-                true => (0.0, 0.0, true),
-                false => os_stats(pid),
-            });
+            native
+                .set_alive_fn(move |pid| other_has_it.load(Ordering::SeqCst) || is_pid_alive(pid));
         });
         let pid = deploy_and_lose_the_supervisor(&app, it_ran);
         let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -1029,6 +1057,7 @@ async fn a_child_that_is_not_recorded_and_does_not_end_is_not_forgotten() {
             *entry = Some(NativeRegistryEntry {
                 slug: "demo".into(),
                 bin_path: app.folder().join("earner").display().to_string(),
+                sha256: hex::encode(Sha256::digest(earner("v1"))),
                 desired: "stopped".into(),
                 ..Default::default()
             })

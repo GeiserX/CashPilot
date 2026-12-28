@@ -92,30 +92,45 @@ pub async fn sample_usage_once_with_clock<C>(
 ) where
     C: FnOnce() -> f64,
 {
-    let Ok(mut infos) = app.engines().runtime.list(cancel.clone()).await else {
+    let Ok(infos) = read_containers(app, extra_units, &cancel).await else {
         return;
     };
-    if cancel.is_cancelled() {
-        return;
-    }
+    keep_usage(app, infos, stall_hook, clock).await;
+}
+
+/// One reading of every container, with the `extra_units`. It is whole, or it is an error.
+pub async fn read_containers(
+    app: &Arc<DesktopApp>,
+    extra_units: Option<&ExtraUnitsReader>,
+    cancel: &CancellationToken,
+) -> Result<Vec<ContainerInfo>, String> {
+    let stopped = || match cancel.is_cancelled() {
+        true => Err("the reading was cancelled".to_owned()),
+        false => Ok(()),
+    };
+    let list = app.engines().runtime.list(cancel.clone()).await;
+    let mut infos = list.map_err(|e| e.to_string())?;
+    stopped()?;
     // Go's Docker `List` returns every container with its CPU, memory and network
     // reading already sampled (`internal/runtime/runtime.go:1233-1278`,
     // `statsForContainers`). The Rust runtime splits that into `list` and `stats`, so
     // the readings are merged here by container id before folding.
     merge_runtime_stats(app, &mut infos, cancel.clone()).await;
-    if cancel.is_cancelled() {
-        return;
-    }
+    stopped()?;
     if let Some(reader) = extra_units {
-        let Ok(extra) = reader(cancel.clone()).await else {
-            return;
-        };
-        if cancel.is_cancelled() {
-            return;
-        }
-        infos.extend(extra);
+        infos.extend(reader(cancel.clone()).await?);
+        stopped()?;
     }
+    Ok(infos)
+}
 
+/// Fold one reading into the usage and look for copies without traffic. `clock` is called now.
+pub async fn keep_usage(
+    app: &Arc<DesktopApp>,
+    infos: Vec<ContainerInfo>,
+    stall_hook: Option<&StallHook>,
+    clock: impl FnOnce() -> f64,
+) {
     // Taken after list + proxied reads finish (Go `usage_sampler.go:66`).
     let now_secs = clock();
 

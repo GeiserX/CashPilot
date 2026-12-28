@@ -20,6 +20,7 @@ pub mod lock_wait;
 pub mod native_registry;
 pub mod paths;
 pub mod process_probe;
+pub mod process_usage;
 pub mod service_lock;
 pub mod takeover;
 pub mod task_read;

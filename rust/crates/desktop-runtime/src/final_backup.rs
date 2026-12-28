@@ -162,12 +162,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir_all(dir.path().join("data")).unwrap();
         fs::write(dir.path().join("config.json"), b"{}").unwrap();
-        let _held = ServiceLocks::new(dir.path()).try_lock("demo").unwrap();
+        let locks = ServiceLocks::new(dir.path());
+        let _held = locks.try_lock("mysterium").unwrap();
+        let _list = locks.lock_list(std::time::Duration::ZERO).unwrap();
         for file in LOCK_FILES {
             fs::write(dir.path().join(file), b"").unwrap();
         }
         #[cfg(unix)]
-        for file in LOCK_FILES.into_iter().chain(["data/locks/demo.lock"]) {
+        for file in LOCK_FILES
+            .into_iter()
+            .chain(["data/locks/mysterium.lock", "data/locks/_native-list.lock"])
+        {
             use std::os::unix::fs::PermissionsExt;
             let none = fs::Permissions::from_mode(0o000);
             fs::set_permissions(dir.path().join(file), none).unwrap();

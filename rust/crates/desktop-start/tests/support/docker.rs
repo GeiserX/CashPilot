@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 /// Longer than anything here takes, also on a computer that is busy.
-pub const LONG: Duration = Duration::from_secs(60);
+pub const LONG: Duration = Duration::from_secs(180);
 const POLL: Duration = Duration::from_millis(5);
 pub const AFTER: &str = "after ";
 /// Before a part of a request: only when it is about a helper container of Activity.

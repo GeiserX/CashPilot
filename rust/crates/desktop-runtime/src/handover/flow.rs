@@ -7,6 +7,7 @@ use super::Stop;
 use super::failure::{Earning, Failure, Phase};
 use super::guard::{self, Look};
 use super::helpers::{OldHelper, may_end, none_came_back, old_helpers, stop_old_helpers};
+use super::native_node::{self, LeftBehind, Node};
 use super::preflight::{self, Preflight};
 use super::start::{DataState, data_state};
 use super::update::{Update, copy_and_update};
@@ -29,8 +30,10 @@ use crate::takeover::{
 use crate::task_read::Step;
 use cashpilot_backup::{MigrateLock, PreUpgradeError};
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 /// The pauses of a refused daemon between two attempts.
@@ -263,7 +266,7 @@ fn registration_not_written(ctx: &TakeoverContext<'_>, cause: String) -> Stop {
 }
 
 /// What a start has to do.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Plan {
     pub data: DataState,
     /// An earlier takeover passed the fence and did not finish.
@@ -274,6 +277,11 @@ pub struct Plan {
     /// registration may be another one by now, or gone.
     pub loaded_job: Option<String>,
     pub helpers: Vec<OldHelper>,
+    /// What the earlier version runs without Docker.
+    pub nodes: Vec<Node>,
+    /// Services without Docker that do not run, and that an earlier version may have changed since
+    /// the last copy of their identity.
+    pub identities: Vec<Node>,
 }
 
 impl Plan {
@@ -284,6 +292,7 @@ impl Plan {
             && self.old_registration.is_none()
             && self.loaded_job.is_none()
             && self.helpers.is_empty()
+            && self.nodes.is_empty()
     }
 }
 
@@ -306,6 +315,8 @@ pub fn plan(ctx: &TakeoverContext<'_>, found: &Look) -> Result<Plan, Stop> {
         old_registration,
         loaded_job: None,
         helpers,
+        nodes: Vec::new(),
+        identities: Vec::new(),
     };
     if let Some(LoadedJob::Other {
         exe,
@@ -320,6 +331,22 @@ pub fn plan(ctx: &TakeoverContext<'_>, found: &Look) -> Result<Plan, Stop> {
         }
         has_a_lasting_place(ctx)?;
         plan.loaded_job = Some(exe.clone());
+    }
+    // A folder of this version has its own services in the list. They are a node of the earlier
+    // version again when that one was opened in between.
+    let is_back = plan.unfinished
+        || plan.old_registration.is_some()
+        || plan.loaded_job.is_some()
+        || !plan.helpers.is_empty();
+    // It can also have left nothing but the node itself.
+    let left = native_node::left_behind(ctx, &found.list)?;
+    if found.earlier || is_back || left == LeftBehind::Runs {
+        plan.nodes = found.nodes.clone()?;
+        native_node::check(ctx, &plan.nodes)?;
+    } else if left == LeftBehind::Stopped {
+        // Nothing is stopped, so what is wrong with the service is no reason to refuse: who has
+        // removed the identity must be able to open the app.
+        plan.identities = found.nodes.clone().unwrap_or_default();
     }
     if !plan.is_direct() {
         job_makes_room(ctx, job.as_ref(), &registration)?;
@@ -381,19 +408,63 @@ fn job_stays(cause: String) -> Stop {
     Stop::new("registration_failed", cause, texts::unload_the_job())
 }
 
+/// The folders where the last try of this process did not come to its end. The record alone does
+/// not tell: a folder can refuse to be written.
+static NOT_THROUGH: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+/// The folder as it was named, and by its real path once it is there.
+fn names_of(app_dir: &Path) -> impl Iterator<Item = PathBuf> {
+    [Some(app_dir.to_owned()), fs::canonicalize(app_dir).ok()]
+        .into_iter()
+        .flatten()
+}
+
+/// Whether this process tries to take over `app_dir` right now, or was refused there last.
+pub(super) fn is_not_through(app_dir: &Path) -> bool {
+    let open = NOT_THROUGH.lock().unwrap_or_else(PoisonError::into_inner);
+    names_of(app_dir).any(|name| open.contains(&name))
+}
+
 /// Take over the folder, or find that nothing has to be taken over.
 pub fn run(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
+    let open = || NOT_THROUGH.lock().unwrap_or_else(PoisonError::into_inner);
+    open().extend(names_of(ctx.app_dir));
+    let outcome = run_once(ctx)?;
+    if outcome.state == TakeoverState::Done {
+        let mut open = open();
+        for name in names_of(ctx.app_dir) {
+            open.remove(&name);
+        }
+    }
+    Ok(outcome)
+}
+
+/// Whether a refusal is noted in the folder. This version has worked there before, so a record
+/// says that it may start services, and that is not true any more. A folder of the earlier version
+/// stays as it is, and so does one that is not safe to write in.
+fn notes_a_refusal(app_dir: &Path) -> bool {
+    check_folder(app_dir).is_ok()
+        && marker_stop(app_dir).is_none()
+        && read_takeover_record(app_dir)
+            .is_ok_and(|record| record.as_ref().is_some_and(TakeoverRecord::is_ours))
+}
+
+fn run_once(ctx: &TakeoverContext<'_>) -> Result<TakeoverOutcome, String> {
     // It may fill the disk of the temporary folder, where the look can need room.
     crate::upgrade::remove_abandoned_staging();
     // Before the first write: a path in this folder may lead somewhere else, and an earlier
-    // version that stays must find its folder as it was.
-    if let Err(stop) = guard::look(ctx.app_dir, ctx.env, ctx.vm_host) {
-        return Ok(outcome_of(ctx, &stop.into(), false));
+    // version that stays must find its folder as it was. In a folder of this version the refusal is
+    // noted, and that needs the lock.
+    let refused = guard::look(ctx.app_dir, ctx.env, ctx.vm_host).err();
+    if let Some(stop) = &refused
+        && !notes_a_refusal(ctx.app_dir)
+    {
+        return Ok(outcome_of(ctx, &stop.clone().into(), false));
     }
     remove_our_leftovers(ctx.app_dir);
     // Recorded before the wait, so no concurrent takeover takes this process for an old one.
     if let Err(stop) = record_self(ctx) {
-        return Ok(outcome_of(ctx, &stop.into(), false));
+        return Ok(outcome_of(ctx, &refused.unwrap_or(stop).into(), false));
     }
     fs::create_dir_all(ctx.app_dir)
         .map_err(|e| format!("failed to create {}: {e}", ctx.app_dir.display()))?;
@@ -532,10 +603,13 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline: &LockDeadline<'_>) -> Takeove
     // The holder before us, or another program, may have changed anything here meanwhile.
     let found = match guard::look(ctx.app_dir, ctx.env, ctx.vm_host) {
         Ok(found) => found,
+        Err(stop) if notes_a_refusal(ctx.app_dir) => {
+            let record = read_takeover_record(ctx.app_dir).ok().flatten();
+            return refuse(ctx, record.as_ref(), &stop.into());
+        }
         Err(stop) => return outcome_of(ctx, &stop.into(), false),
     };
     let record = found.record.clone();
-    let recorded_id = record.as_ref().and_then(|rec| rec.client_id.clone());
     let done = plan(ctx, &found)
         .map_err(|stop| Box::new(stop.into()))
         .and_then(|plan| {
@@ -546,30 +620,39 @@ fn run_locked(ctx: &TakeoverContext<'_>, deadline: &LockDeadline<'_>) -> Takeove
                 take_over(ctx, deadline, record.as_ref(), &plan)
             }
         });
-    done.unwrap_or_else(|halt| {
-        let daemon_waits = match ctx.role {
-            CallerRole::Daemon => halt.published_copy && ctx.published_last_time,
-            CallerRole::Window => record.as_ref().is_some_and(|rec| rec.daemon_waits),
-        };
-        let outcome = outcome_of(ctx, &halt, daemon_waits);
-        let saved = write_takeover_record(
-            ctx.app_dir,
-            &TakeoverRecord {
-                reason: outcome.reason.clone(),
-                detail: outcome.detail.clone(),
-                client_id: recorded_id,
-                daemon_waits,
-                ours: record.as_ref().is_some_and(TakeoverRecord::is_ours),
-                news: record.is_some_and(|rec| rec.news),
-                ..new_record(ctx, TakeoverState::Refused, outcome.registration)
-            },
-        );
-        // What stopped the takeover is what the user must read, not this.
-        if let Err(err) = saved {
-            eprintln!("CashPilotClub Desktop: {err}");
-        }
-        outcome
-    })
+    done.unwrap_or_else(|halt| refuse(ctx, record.as_ref(), &halt))
+}
+
+/// Note the refusal in the folder, with what the last record says about it.
+fn refuse(
+    ctx: &TakeoverContext<'_>,
+    record: Option<&TakeoverRecord>,
+    halt: &Halt,
+) -> TakeoverOutcome {
+    let daemon_waits = match ctx.role {
+        CallerRole::Daemon => halt.published_copy && ctx.published_last_time,
+        CallerRole::Window => record.is_some_and(|rec| rec.daemon_waits),
+    };
+    let outcome = outcome_of(ctx, halt, daemon_waits);
+    let saved = write_takeover_record(
+        ctx.app_dir,
+        &TakeoverRecord {
+            reason: outcome.reason.clone(),
+            detail: outcome.detail.clone(),
+            client_id: record.and_then(|rec| rec.client_id.clone()),
+            daemon_waits,
+            ours: record.is_some_and(TakeoverRecord::is_ours),
+            news: record.is_some_and(|rec| rec.news),
+            undecryptable_rows: record.map_or(0, |rec| rec.undecryptable_rows),
+            ..new_record(ctx, TakeoverState::Refused, outcome.registration)
+        },
+    );
+    // What stopped the takeover is what the user must read, not this. This process knows of the
+    // refusal all the same.
+    if let Err(err) = saved {
+        eprintln!("CashPilotClub Desktop: {err}");
+    }
+    outcome
 }
 
 fn new_record(
@@ -666,9 +749,11 @@ fn direct_start(
         ClientIdentity::load_or_init_by(ctx.app_dir, None, None, deadline)
             .map_err(|e| super::update::lock_stop(&e))?;
     }
+    native_node::keep_identities(ctx.app_dir, &plan.identities)?;
     let done = record.filter(|rec| rec.state == TakeoverState::Done);
     let mut rec = done.cloned().unwrap_or_else(|| TakeoverRecord {
         news: record.is_some_and(|rec| rec.news),
+        undecryptable_rows: record.map_or(0, |rec| rec.undecryptable_rows),
         ..new_record(ctx, TakeoverState::Done, RegistrationStatus::Unchanged)
     });
     let (registration, settled) = keep_registration(ctx, deadline)?;
@@ -853,6 +938,10 @@ fn take_over(
 
     // The fence can end the helper on macOS, so the proof is read again right before it.
     let helpers = old_helpers(ctx).map_err(early)?;
+    // The identity has its copy before anything is stopped, and nothing about it is in doubt.
+    native_node::check(ctx, &plan.nodes).map_err(early)?;
+    native_node::keep_identities(ctx.app_dir, &plan.nodes).map_err(early)?;
+    native_node::keep_identities(ctx.app_dir, &plan.identities).map_err(early)?;
     write_fence_mark(ctx).map_err(early)?;
     let snapshot = registration_snapshot(ctx);
     let mut unloaded = owed;
@@ -1045,6 +1134,13 @@ fn take_over(
     };
     reached("installed", ctx.app_dir).map_err(|e| last(disk(e), registration))?;
     nothing_came_back(ctx).map_err(|stop| came_back(stop, registration))?;
+    // Last, so only `Done` can still fail once it has ended. This version starts it after that.
+    native_node::stop(ctx, &plan.nodes).map_err(|stop| last(stop, registration))?;
+    if !plan.nodes.is_empty() {
+        // Its end can take seconds, enough to open the earlier version and to start another one.
+        nothing_came_back(ctx).map_err(|stop| came_back(stop, registration))?;
+        native_node::none_runs(ctx, &plan.nodes).map_err(|stop| last(stop, registration))?;
+    }
 
     let mut notes = Vec::new();
     if undecryptable > 0 {

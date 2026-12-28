@@ -183,6 +183,11 @@ fn image_update_undone_detail(err: &cashpilot_desktop_app::ContainerError) -> Op
     }
 }
 
+/// It runs as a program of this computer, not in Docker (Go `NativeRuntimeKind`).
+fn is_program(row: &DeploymentRecord) -> bool {
+    row.runtime == "native"
+}
+
 /// What the user waits at least on top of the stop timeout, and what the app's own work may take
 /// or wait on top of it.
 const USER_ROOM: Duration = Duration::from_secs(180);
@@ -404,14 +409,20 @@ impl ServiceManager {
     // --- S03: Preflight ---
 
     /// S03: Assess pre-deploy findings for `slug` on this machine.
+    /// `in_docker`: it would run there. A program needs no Docker, and has no image to compare.
     pub async fn preflight_service(
         &self,
         slug: &str,
         daemon_arch: &str,
         line: Option<LineScore>,
+        in_docker: bool,
     ) -> Result<PreflightReport, String> {
         self.app.ready()?;
-        let svc = self.get_service(slug)?;
+        let mut svc = self.get_service(slug)?;
+        if !in_docker {
+            svc.docker.image.clear();
+            svc.docker.image_by_arch.clear();
+        }
         let fleet = self.load_fleet_peers()?;
         let status = self
             .app
@@ -419,7 +430,7 @@ impl ServiceManager {
             .runtime
             .status(self.app.cancellation_token())
             .await;
-        let runtime_gap = if status.available {
+        let runtime_gap = if status.available || !in_docker {
             String::new()
         } else if !status.message.is_empty() {
             status.message
@@ -468,6 +479,7 @@ impl ServiceManager {
     ) -> Result<Deployed, DeployFailure> {
         // An image update is the app's own, and another run follows.
         let own = opts.expect_image.is_some();
+        let ended = opts.ended.clone();
         let mut so_far = SoFar::default();
         let done = self.deploy_locked(slug, values, opts, &mut so_far).await;
         // Before `so_far` goes: from then on nobody knows what was typed.
@@ -480,7 +492,9 @@ impl ServiceManager {
                 &done.logins
             }
             Err(failed) => {
-                if !own || failed.reached != Reached::Refused {
+                // The user ended it: whoever waits for the deploy reads that, and nobody else.
+                let ended = ended.is_some_and(|ended| ended.is_cancelled());
+                if !(own || ended) || failed.reached != Reached::Refused {
                     self.app.emit_error("deploy", &failed.message);
                 }
                 &failed.logins
@@ -592,6 +606,26 @@ impl ServiceManager {
             let text = say("go.app.credentials.deployedNotSaved", &[]);
             Logins::NotSaved(without_values(&format!("{text}: {e}"), &so_far.secrets))
         })
+    }
+
+    /// Save the logins `values` that a deploy without Docker ran with. `seen`: how many times the
+    /// user had saved logins before it.
+    pub fn save_deployed_logins(
+        &self,
+        svc: &ServiceRecord,
+        values: &BTreeMap<String, String>,
+        seen: u64,
+    ) -> Logins {
+        if values.is_empty() {
+            return Logins::NotAsked;
+        }
+        let (form, keep_key) = deploy_rules::credentials_to_save(svc, values);
+        let mut done = SoFar {
+            secrets: secrets_of(Some(svc), values),
+            form: Some((form, keep_key, seen)),
+            ..SoFar::default()
+        };
+        self.save_logins(&svc.slug, &mut done)
     }
 
     /// `text` without the logins of `slug`, as they are or encoded.
@@ -755,6 +789,11 @@ impl ServiceManager {
 
         // Resolve image and instance count.
         let existing = lifecycle::get_deployment(&self.app, slug)?;
+        // It would be a second one on this computer, with another identity.
+        if existing.as_ref().is_some_and(is_program) {
+            let name = [("name", svc.name.as_str())];
+            return Err(say("go.runtime.native.noContainer", &name).into());
+        }
         if (svc.custom || is_custom_slug(slug))
             && opts.image.as_ref().is_some_and(|s| !s.trim().is_empty())
         {
@@ -898,6 +937,17 @@ impl ServiceManager {
             Err(ContainerError::NotFound(_)) => None,
             Err(e) => return Err(e.to_string().into()),
         };
+        if opts
+            .ended
+            .as_ref()
+            .is_some_and(CancellationToken::is_cancelled)
+        {
+            let why = match cancel.is_cancelled() {
+                true => "go.runtime.lock.closing",
+                false => "go.runtime.start.stopped",
+            };
+            return Err(say(why, &[]).into());
+        }
         if left_proxy.is_some() {
             so_far.step = Step::LeavesProxy;
             let runtime = &self.app.engines().runtime;
@@ -1982,16 +2032,26 @@ impl ServiceManager {
     /// container can write its own login there, and the window shows a saved one only when asked.
     async fn logs_of(&self, slug: &str, n: u32, lines: usize) -> Result<String, String> {
         self.app.ready()?;
-        let before = self.secrets_in_logs(slug)?;
         let cancel = self.app.cancellation_token();
         let read = self.app.engines().runtime.logs(slug, n, lines, cancel);
+        let read = async { read.await.map_err(|e| e.to_string()) };
+        self.clean_log(slug, read).await
+    }
+
+    /// What `read` gives, the log of `slug` or why there is none, without the logins of the
+    /// service. An error, and nothing is read, when those cannot be read.
+    pub async fn clean_log(
+        &self,
+        slug: &str,
+        read: impl Future<Output = Result<String, String>>,
+    ) -> Result<String, String> {
+        let before = self.secrets_in_logs(slug)?;
         let read = read.await;
-        // The user can save another login meanwhile. The container still writes the one before.
+        // The user can save another login meanwhile. What runs still writes the one before.
         let mut secrets = self.secrets_in_logs(slug)?;
         secrets.extend(before);
         let clean = |text: &str| self.app.without_hidden(&without_values(text, &secrets));
-        read.map(|text| clean(&text))
-            .map_err(|e| clean(&e.to_string()))
+        read.map(|text| clean(&text)).map_err(|e| clean(&e))
     }
 
     /// What no log of `slug` may show now. An error when its saved logins cannot be read: then
@@ -2103,6 +2163,10 @@ impl ServiceManager {
         }
 
         let existing = lifecycle::list_deployments(&self.app)?;
+        // Docker knows nothing about a program. Whoever looks after those writes their rows.
+        for dep in existing.iter().filter(|d| is_program(d)) {
+            guards.remove(&dep.slug);
+        }
         // Go manager.go:1416-1424: only a service whose lock this refresh holds.
         let gone = existing.iter().map(|dep| &dep.slug);
         let gone = gone.filter(|s| guards.contains_key(*s) && !by_slug.contains_key(*s));
@@ -2129,7 +2193,18 @@ impl ServiceManager {
         // No wait of the runtime comes after this, so the locks stay until the write has ended.
         // What it could not save, a later refresh does.
         let _ = lifecycle::save_listed(&self.app, until, &missing, &rows);
-        lifecycle::list_deployments(&self.app)
+        // Another container than the one before, or one that does not run.
+        let same = |row: &&lifecycle::LiveRow| {
+            let before = existing.iter().find(|d| d.slug == row.slug);
+            row.status == "running" && before.is_some_and(|d| d.container_id == row.container_id)
+        };
+        let other = rows.iter().filter(|row| !same(row)).map(|row| &row.slug);
+        for slug in missing.iter().chain(other) {
+            self.app.note_usage(slug, None, None);
+        }
+        let mut now = lifecycle::list_deployments(&self.app)?;
+        self.app.fill_usage(&mut now);
+        Ok(now)
     }
 
     // --- S21–S23: Custom Services ---
@@ -2306,6 +2381,7 @@ impl ServiceManager {
 
         let mut apps: Vec<ImageUpdateApp> = lifecycle::list_deployments(&self.app)?
             .into_iter()
+            .filter(|d| !is_program(d))
             .map(|d| {
                 let name = self
                     .catalog
@@ -2402,6 +2478,7 @@ impl ServiceManager {
 
         let mut slugs: Vec<String> = lifecycle::list_deployments(&self.app)?
             .into_iter()
+            .filter(|d| !is_program(d))
             .map(|d| d.slug)
             .collect();
         slugs.sort();
@@ -3467,6 +3544,108 @@ requirements:
         assert_ne!(rows()["pawns"], "old");
     }
 
+    /// What the row of a service that runs would say it uses.
+    fn figures(h: &TestHarness, slug: &str) -> (Option<f64>, Option<f64>) {
+        let mut row = [DeploymentRecord {
+            slug: slug.to_owned(),
+            status: "running".to_owned(),
+            ..DeploymentRecord::default()
+        }];
+        h.app.fill_usage(&mut row);
+        (row[0].cpu_percent, row[0].memory_mb)
+    }
+
+    async fn pawns_runs(h: &TestHarness) {
+        let vals = BTreeMap::from([("PAWNS_EMAIL".to_owned(), "user@example.com".to_owned())]);
+        let done = h
+            .mgr
+            .deploy_service("pawns", &vals, DeployOptions::default());
+        done.await.unwrap();
+    }
+
+    /// The figures are in the state and in the answer of a refresh, and not known is not zero.
+    #[tokio::test]
+    async fn a_row_says_what_its_service_uses_or_that_nobody_knows() {
+        let h = setup_harness();
+        pawns_runs(&h).await;
+        let rows = async || {
+            let refreshed = h.mgr.refresh_deployments().await.unwrap();
+            let state = h.app.get_app_state().await.unwrap().deployments;
+            [refreshed, state].map(|rows| {
+                let row = serde_json::to_value(&rows[0]).unwrap();
+                (row["cpuPercent"].clone(), row["memoryMb"].clone())
+            })
+        };
+        let null = serde_json::Value::Null;
+        assert_eq!(rows().await, [(); 2].map(|()| (null.clone(), null.clone())));
+
+        h.app.note_usage("pawns", Some(28.5), None);
+        let known = (serde_json::json!(28.5), null);
+        assert_eq!(rows().await, [known.clone(), known]);
+        let stored = lifecycle::get_deployment(&h.app, "pawns").unwrap().unwrap();
+        assert_eq!((stored.cpu_percent, stored.memory_mb), (None, None));
+
+        // It is not running, whatever was noted.
+        let mut stopped = [DeploymentRecord {
+            status: "exited".to_owned(),
+            ..stored
+        }];
+        h.app.fill_usage(&mut stopped);
+        assert_eq!(stopped[0].cpu_percent, None);
+    }
+
+    /// No figure is shown for a container that it is not of.
+    #[tokio::test]
+    async fn a_change_of_a_service_forgets_what_it_used() {
+        let h = setup_harness();
+        pawns_runs(&h).await;
+        let noted = (Some(1.5), Some(20.0));
+        let note = || h.app.note_usage("pawns", noted.0, noted.1);
+
+        note();
+        h.mgr.refresh_deployments().await.unwrap();
+        assert_eq!(figures(&h, "pawns"), noted, "the same container");
+        h.mgr.stop_service("pawns").await.unwrap();
+        assert_eq!(figures(&h, "pawns"), (None, None), "stop");
+        note();
+        h.mgr.start_service("pawns").await.unwrap();
+        assert_eq!(figures(&h, "pawns"), (None, None), "start");
+        note();
+        h.mgr.restart_service("pawns").await.unwrap();
+        assert_eq!(figures(&h, "pawns"), (None, None), "restart");
+        note();
+        pawns_runs(&h).await;
+        assert_eq!(figures(&h, "pawns"), (None, None), "deploy");
+
+        // Its row is written again.
+        let row = |id: &str, status: &str| {
+            let app = &h.app;
+            lifecycle::upsert_deployment(app, "pawns", id, "n", "i", status, "docker", "", 1)
+                .unwrap();
+        };
+        row("older", "running");
+        note();
+        row("older", "running");
+        assert_eq!(figures(&h, "pawns"), noted, "the same one runs on");
+        row("older", "exited");
+        assert_eq!(figures(&h, "pawns"), (None, None), "it ended");
+        note();
+        row("newer", "running");
+        assert_eq!(figures(&h, "pawns"), (None, None), "another one");
+
+        // Somebody made it again outside the app.
+        note();
+        h.mgr.refresh_deployments().await.unwrap();
+        assert_eq!(figures(&h, "pawns"), (None, None), "another container");
+        note();
+        h.runtime.vanish("pawns", 1);
+        h.mgr.refresh_deployments().await.unwrap();
+        assert_eq!(figures(&h, "pawns"), (None, None), "gone");
+        note();
+        lifecycle::delete_deployment_record(&h.app, "pawns").unwrap();
+        assert_eq!(figures(&h, "pawns"), (None, None), "removed");
+    }
+
     /// A refresh never writes over a removal that holds the service's lock, and still
     /// records a free service (Go manager.go:1320-1456).
     #[tokio::test]
@@ -3525,7 +3704,7 @@ requirements:
         // S03 Preflight
         let pre = h
             .mgr
-            .preflight_service("pawns", "amd64", None)
+            .preflight_service("pawns", "amd64", None, true)
             .await
             .unwrap();
         assert!(!pre.blocking);

@@ -106,6 +106,12 @@ fn look(
 ) -> Result<(), Stop> {
     let found = guard::look(ctx.app_dir, ctx.env, ctx.vm_host)?;
     let plan = flow::plan(ctx, &found)?;
+    for node in &plan.identities {
+        steps.push(format!(
+            "keep a copy of the identity of {} in backups/, unless there is one",
+            node.slug()
+        ));
+    }
     if plan.is_direct() {
         steps.push(
             if plan.data == DataState::Fresh {
@@ -158,6 +164,12 @@ fn describe(plan: &Plan, steps: &mut Vec<String>) {
         steps.push(format!(
             "stop the background helper of the earlier version ({}, process {})",
             helper.process.exe_path, helper.pid
+        ));
+    }
+    for node in &plan.nodes {
+        steps.push(format!(
+            "keep a copy of the identity of {0} in backups/, and stop {0} as the last step; this version starts it again unless you had stopped it",
+            node.slug()
         ));
     }
     if plan.data != DataState::Fresh {

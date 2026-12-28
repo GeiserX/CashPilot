@@ -222,6 +222,8 @@ pub struct ProcIdentity {
     pub argv_known: bool,
     /// Explicit `--data-dir` / `-data-dir` binding parsed from the process's `argv`, if any.
     pub data_dir: Option<String>,
+    /// See [`process_probe::names_a_settings_folder`].
+    pub settings_dir_named: bool,
     /// True when the process's OS environment (`envp`) was read in full, so `env_vars`
     /// is authoritative.
     pub env_known: bool,
@@ -266,6 +268,15 @@ pub trait ProcessTable: Send + Sync {
     /// when it does not say.
     fn is_of_another_account(&self, _pid: u32) -> bool {
         false
+    }
+    /// Whether the system says that this account owns the process. `false` also when it does not
+    /// say.
+    fn is_of_this_account(&self, pid: u32) -> bool {
+        !self.is_of_another_account(pid)
+    }
+    /// Which start of the process this is, whatever the clock says.
+    fn start_mark(&self, _pid: u32) -> Option<crate::uninstall::StartMark> {
+        None
     }
     /// Another name of a program whose path cannot be read: what its command line says, or
     /// what the kernel noted.
@@ -603,7 +614,9 @@ impl<'a> TakeoverContext<'a> {
 /// `Err` when it cannot be read at all.
 pub fn read_takeover_record(app_dir: &Path) -> Result<Option<TakeoverRecord>, String> {
     let path = app_dir.join(TAKEOVER_STATE_REL);
-    match crate::crypto::read_regular_file_nonblocking(&path) {
+    let raw = crate::fault::reached("look at", &path)
+        .and_then(|()| crate::crypto::read_regular_file_nonblocking(&path));
+    match raw {
         Ok(raw) => Ok(serde_json::from_str(&raw).ok()),
         Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::InvalidData) => Ok(None),
         Err(e) => Err(format!("cannot read {}: {e}", path.display())),
@@ -3979,6 +3992,7 @@ impl OsProcessTable {
                 role: id.role,
                 argv_known: id.argv_known,
                 data_dir: id.data_dir,
+                settings_dir_named: id.settings_dir_named,
                 env_known: id.env_known,
                 env_vars: id.env_vars,
             }),
@@ -4025,6 +4039,14 @@ impl ProcessTable for OsProcessTable {
 
     fn is_of_another_account(&self, pid: u32) -> bool {
         process_probe::is_of_another_account(pid)
+    }
+
+    fn is_of_this_account(&self, pid: u32) -> bool {
+        process_probe::is_of_this_account(pid)
+    }
+
+    fn start_mark(&self, pid: u32) -> Option<crate::uninstall::StartMark> {
+        crate::uninstall::StartMark::of_process(i32::try_from(pid).ok()?)
     }
 
     fn called_as(&self, pid: u32) -> Option<String> {

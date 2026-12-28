@@ -17,6 +17,7 @@ mod history;
 mod images;
 pub mod ip_checks;
 mod jobs;
+pub mod native;
 pub mod program;
 pub mod unread;
 mod usage;
@@ -46,6 +47,7 @@ use fence::{LiveFence, public_ip_now};
 use fleet::{Fleet, FleetParts};
 use ip_checks::IpChecks;
 use jobs::LiveJobs;
+use native::{Native, NativeParts};
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -70,6 +72,7 @@ pub struct Parts {
     pub providers: Providers,
     pub fleet: FleetParts,
     pub ip_checks: IpChecks,
+    pub native: NativeParts,
     pub activity: ActivityParts,
     /// How often the usage of the containers is read.
     pub usage_every: Duration,
@@ -92,6 +95,7 @@ impl Parts {
             providers: Providers::product(),
             fleet: FleetParts::product(),
             ip_checks: IpChecks::product(),
+            native: NativeParts::product(),
             activity: ActivityParts::product(),
             usage_every: USAGE_SAMPLE_INTERVAL,
             round: FENCE_GUARD,
@@ -110,6 +114,7 @@ pub struct Desktop {
     pub earnings_catalog: Arc<LiveEarningsCatalog>,
     pub fleet: Arc<Fleet>,
     pub deploys: Arc<Deploys>,
+    pub native: Arc<Native>,
     parts: Arc<Loops>,
 }
 
@@ -140,6 +145,7 @@ impl Desktop {
             providers,
             fleet,
             ip_checks,
+            native,
             activity,
             usage_every,
             round,
@@ -186,6 +192,15 @@ impl Desktop {
         });
         let (docker, fence, lock, fleet) = made.into_inner().expect("the engines were made");
         docker.engine.ends_with(app.cancellation_token());
+        app.set_native_services(Native::names_in(&catalog, &native));
+        let native = Native::new(
+            Arc::clone(&app),
+            docker.clone(),
+            Arc::clone(&catalog),
+            native,
+        );
+        let native = Arc::new(native);
+        fleet.programs_of(&native);
         let slugs = app.slug_locker().clone();
         let (earnings, earnings_catalog) =
             earnings::put_together(&app, catalog.shared_catalog(), &link, providers, &fleet);
@@ -207,6 +222,7 @@ impl Desktop {
             Arc::clone(&services),
             Arc::clone(&earnings),
             Arc::clone(&fleet),
+            Arc::clone(&native),
         );
         Self {
             app,
@@ -215,6 +231,7 @@ impl Desktop {
             earnings_catalog,
             fleet,
             deploys: Arc::new(deploys),
+            native,
             parts: Arc::new(Loops {
                 docker,
                 fence,
@@ -246,6 +263,7 @@ impl Desktop {
         let stopped = &self.parts.fence.gated.stopped;
         stopped.set_file(data.join(STOPPED_FILE));
         self.fleet.open(&opts.app_dir, &opts.hostname);
+        self.native.open(&opts.app_dir);
 
         let app_dir = opts.app_dir.clone();
         self.app.startup(opts)?;
@@ -270,6 +288,7 @@ impl Desktop {
         self.keep(on, move |app, _| app.keep_the_images(done.clone()));
         self.keep(on, Self::keep_the_activity);
         self.keep(on, |app, _| app.keep_the_ip_checks());
+        self.keep(on, |app, _| app.keep_the_programs());
         self.keep(on, |app, _| app.keep_the_usage());
         self.keep(on, |this, _| {
             earnings::keep_the_rates(this.app, this.earnings)
@@ -373,6 +392,7 @@ impl Desktop {
             };
             (self.parts.each_round)(&self.app, "hold");
             self.services.hold_direct().await;
+            self.native.hold_direct().await;
         }
     }
 

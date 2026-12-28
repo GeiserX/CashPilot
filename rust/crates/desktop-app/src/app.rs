@@ -365,7 +365,14 @@ pub struct DesktopApp {
     cancel: CancellationToken,
     running: RunningWork,
     due: Due,
+    /// See [`Self::set_native_services`].
+    native_services: OnceLock<Vec<String>>,
+    /// See [`Self::note_usage`].
+    usage: Mutex<BTreeMap<String, Usage>>,
 }
+
+/// The CPU in percent and the memory in MB that a service uses now, each as far as it is known.
+type Usage = (Option<f64>, Option<f64>);
 
 /// Gives a text without the secrets that it knows.
 type TextFilter = Arc<dyn Fn(&str) -> String + Send + Sync>;
@@ -474,6 +481,8 @@ impl DesktopApp {
             running: RunningWork::default(),
             due: Due::default(),
             hidden: Arc::default(),
+            native_services: OnceLock::new(),
+            usage: Mutex::default(),
         }
     }
 
@@ -532,6 +541,20 @@ impl DesktopApp {
 
     pub fn cancellation_token(&self) -> CancellationToken {
         self.cancel.child_token()
+    }
+
+    /// The names of the services that this computer can run without Docker. Said once.
+    pub fn set_native_services(&self, names: Vec<String>) {
+        let _ = self.native_services.set(names);
+    }
+
+    /// What Docker says, and which services run without it.
+    async fn runtime_status(&self) -> crate::RuntimeStatus {
+        let cancel = self.cancellation_token();
+        let mut status = self.engines.runtime.status(cancel).await;
+        status.native_services = self.native_services.get().cloned().unwrap_or_default();
+        status.native_available = !status.native_services.is_empty();
+        status
     }
 
     /// The steps that a shutdown waits for.
@@ -1972,6 +1995,33 @@ impl DesktopApp {
         new.is_ok()
     }
 
+    /// What the first copy of `slug` uses now. `None`: not known. Both `None` forget it, which each
+    /// change of the service does, so that no figure is shown for a copy that it is not of.
+    pub fn note_usage(&self, slug: &str, cpu_percent: Option<f64>, memory_mb: Option<f64>) {
+        let mut usage = self
+            .usage
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if cpu_percent.is_none() && memory_mb.is_none() {
+            usage.remove(slug);
+        } else {
+            usage.insert(slug.to_owned(), (cpu_percent, memory_mb));
+        }
+    }
+
+    /// Put into each row what [`Self::note_usage`] was told. A service that does not run uses
+    /// nothing that anybody measured, so its row has none.
+    pub fn fill_usage(&self, rows: &mut [DeploymentRecord]) {
+        let usage = self
+            .usage
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for row in rows {
+            let known = usage.get(&row.slug).filter(|_| row.status == "running");
+            (row.cpu_percent, row.memory_mb) = known.copied().unwrap_or_default();
+        }
+    }
+
     /// Have the screens read the app state again.
     pub fn emit_changed(&self) {
         self.events.emit(AppEvent::Changed);
@@ -2046,7 +2096,7 @@ impl DesktopApp {
     /// the lifecycle or store mutexes across engine I/O.
     pub async fn notifications(&self) -> Result<Vec<Notification>, String> {
         self.ready()?;
-        let runtime_status = self.engines.runtime.status(self.cancellation_token()).await;
+        let runtime_status = self.runtime_status().await;
 
         let (locale, joined, catalog_meta, ended, unlinked_devices, reminders, master_key) = {
             let guard = self.lock_state()?;
@@ -2117,7 +2167,7 @@ impl DesktopApp {
             Err(error) if error == ERR_SETTINGS_LOCKED => return Err(error),
             _ => {}
         }
-        let runtime_status = self.engines.runtime.status(self.cancellation_token()).await;
+        let runtime_status = self.runtime_status().await;
         let isolation = Some(
             self.engines
                 .lan_fence
@@ -2156,7 +2206,8 @@ impl DesktopApp {
             let store = store_guard
                 .as_ref()
                 .ok_or_else(|| "desktop store is closed".to_owned())?;
-            let deployments = query_deployments(store)?;
+            let mut deployments = query_deployments(store)?;
+            self.fill_usage(&mut deployments);
             let earnings = query_latest_earnings(store, &ended)?;
             let service_details = query_service_details(store)?;
             let pending_links = query_pending_device_links(store)?;
@@ -5853,7 +5904,7 @@ fn query_deployments(store: &Store) -> Result<Vec<DeploymentRecord>, String> {
     let mut stmt = store
         .connection()
         .prepare(
-            "SELECT slug, container_id, name, image, status, runtime, cpu_percent, memory_mb,
+            "SELECT slug, container_id, name, image, status, runtime,
                     custom_image, instances, wallet_address, created_at, updated_at
              FROM deployments ORDER BY slug ASC",
         )
@@ -5867,13 +5918,12 @@ fn query_deployments(store: &Store) -> Result<Vec<DeploymentRecord>, String> {
                 image: row.get(3)?,
                 status: row.get(4)?,
                 runtime: row.get(5)?,
-                cpu_percent: row.get(6)?,
-                memory_mb: row.get(7)?,
-                custom_image: row.get(8)?,
-                instances: row.get(9)?,
-                wallet_address: row.get(10)?,
-                created_at: row.get(11)?,
-                updated_at: row.get(12)?,
+                custom_image: row.get(6)?,
+                instances: row.get(7)?,
+                wallet_address: row.get(8)?,
+                created_at: row.get(9)?,
+                updated_at: row.get(10)?,
+                ..DeploymentRecord::default()
             })
         })
         .map_err(|e| format!("failed to map deployments: {e}"))?;

@@ -53,7 +53,7 @@ pub async fn preflight_service(
 
 #[tauri::command]
 pub async fn deploy_admin_step(local: State<'_, Local>, slug: String) -> Result<AdminStep, String> {
-    off_worker(&local, move |d| d.admin_step(&slug)).await
+    off_worker(&local, move |d| block_on(d.admin_step(&slug))).await
 }
 
 /// `image`: none keeps the image that runs, and an empty one goes back to that of the catalog.
@@ -94,8 +94,7 @@ pub async fn deploy_service_leaving_route(
     change(&local, move |d| block_on(d.deploy(&slug, &values, choice))).await
 }
 
-/// `approval`: the step that the user agreed to. [`deploy_admin_step`] never asks for one, so
-/// nothing is done with it.
+/// `approval`: the step that the user agreed to. The deploy does that one and no other.
 #[tauri::command]
 pub async fn deploy_service_with_admin_approval(
     local: State<'_, Local>,
@@ -104,13 +103,13 @@ pub async fn deploy_service_with_admin_approval(
     image: Option<String>,
     instances: Option<u32>,
     proxy_id: Option<i64>,
-    approval: serde_json::Value,
+    approval: AdminStep,
 ) -> Result<DeploymentRecord, String> {
-    let _ = approval;
     let choice = Choice {
         image,
         instances,
         leave_route: proxy_id,
+        approval: Some(approval),
         ..Choice::default()
     };
     change(&local, move |d| block_on(d.deploy(&slug, &values, choice))).await

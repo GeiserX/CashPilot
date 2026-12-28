@@ -87,7 +87,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     # Full runs take 33 to 50 minutes on Ubuntu and Windows. A limit of 50 cut off runs whose
     # tests had all passed, while they saved the build cache.
-    timeout-minutes: 75
+    # Windows needs about 10 more for the upgrade tests, which end an upgrade at each of its steps.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 90 || 75 }}
     strategy:
       fail-fast: false
       matrix:

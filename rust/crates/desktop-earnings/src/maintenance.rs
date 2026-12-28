@@ -28,8 +28,17 @@ pub trait ContainerLister: Send + Sync {
     ) -> BoxFuture<'a, Result<BTreeSet<String>, String>>;
 }
 
-/// The containers of the app's own runtime (Go `sampleHealth`, `app.go:2564-2596`).
-pub struct RuntimeContainers(pub Arc<dyn ContainerRuntime>);
+type AndPrograms = dyn Fn(&CancellationToken, Result<Vec<ContainerInfo>, String>) -> Result<Vec<ContainerInfo>, String>
+    + Send
+    + Sync;
+
+/// The containers of the app's own runtime, and the programs that run without it (Go
+/// `sampleHealth`, `app.go:2564-2596`).
+pub struct RuntimeContainers {
+    pub runtime: Arc<dyn ContainerRuntime>,
+    /// Puts the programs beside what the runtime answered, which can be that it is missing.
+    pub and_programs: Box<AndPrograms>,
+}
 
 impl ContainerLister for RuntimeContainers {
     fn list_running_copy1_slugs<'a>(
@@ -37,7 +46,8 @@ impl ContainerLister for RuntimeContainers {
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<BTreeSet<String>, String>> {
         Box::pin(async move {
-            let copies = whole_list(&cancel, self.0.list(cancel.clone())).await?;
+            let copies = whole_list(&cancel, self.runtime.list(cancel.clone())).await;
+            let copies = (self.and_programs)(&cancel, copies)?;
             Ok(running_first_copies(copies))
         })
     }

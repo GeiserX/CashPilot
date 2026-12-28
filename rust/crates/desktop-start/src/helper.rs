@@ -239,8 +239,7 @@ pub fn work(
 /// takes too long ends with the process, because the next one may not begin beside it. The service
 /// manager starts the helper again.
 ///
-/// The programs of the native services would be children of this process and end with it. They are
-/// off in this version. Before they go on, a helper that gives way must hand them over.
+/// The programs of the services that run without Docker go on. The next one looks after them.
 fn stop(desktop: Desktop, on: tokio::runtime::Runtime) {
     let (done, ended) = mpsc::channel::<()>();
     let late = std::thread::spawn(move || {

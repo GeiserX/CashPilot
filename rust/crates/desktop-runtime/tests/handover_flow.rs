@@ -7,6 +7,9 @@ use no_vm::NoVm;
 
 mod support;
 
+#[path = "handover/native.rs"]
+mod native;
+
 use cashpilot_backup::verify_backup_readonly;
 use cashpilot_desktop_runtime::fault::set_hook;
 use cashpilot_desktop_runtime::handover::flow::{earning_note, news, news_are_read};
@@ -23,6 +26,7 @@ use cashpilot_desktop_runtime::takeover::{
     read_takeover_record, run, run_check, run_daemon_with_backoff,
 };
 use cashpilot_desktop_runtime::task_read;
+use cashpilot_desktop_runtime::uninstall::StartMark;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -30,7 +34,7 @@ use std::io::{Error, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use support::*;
 
@@ -67,6 +71,16 @@ struct Computer {
     stubborn: bool,
     /// This process ends as soon as it was looked at.
     ends_after_a_look: Option<u32>,
+    /// Of this process only the program can be read.
+    unreadable: Option<u32>,
+    /// The system does not say who owns a process.
+    owners_unknown: bool,
+    /// Which start of each process this is. Only Linux says it.
+    marks: BTreeMap<u32, i64>,
+    /// So many times the clock is set right before a signal. The start times move with it.
+    clock_changes: u32,
+    /// Right before a signal this process has the number of the one that is meant.
+    takes_the_number: Option<ProcIdentity>,
     /// The environment of the processes cannot be read.
     folders_hidden: bool,
     fence_fails: bool,
@@ -129,7 +143,9 @@ impl VmHost for HasVm {
 struct World {
     app: PathBuf,
     is: Mutex<Computer>,
-    env: Env,
+    env: OnceLock<Env>,
+    /// The home folder of the account, when a test needs one.
+    home: OnceLock<tempfile::TempDir>,
     time: Mutex<u64>,
     /// Another program holds this until the given number of waits is over.
     migrate_holder: Mutex<Option<(u32, cashpilot_backup::MigrateLock)>>,
@@ -140,7 +156,8 @@ impl World {
         Arc::new(Self {
             app: app.to_owned(),
             is: Mutex::new(is),
-            env: Env::new(),
+            env: OnceLock::new(),
+            home: OnceLock::new(),
             time: Mutex::new(1_000),
             migrate_holder: Mutex::default(),
         })
@@ -164,12 +181,13 @@ impl World {
             key: self.get(|is| is.key.clone()),
             ..TestKeychain::default()
         };
+        let no_env = Env::new();
         let mut ctx = TakeoverContext::new(
             role,
             self.get(|is| is.os).unwrap_or(TargetOs::MacOs),
             &self.app,
             self.get(|is| is.names_its_folder).then_some(&*self.app),
-            &self.env,
+            self.env.get().unwrap_or(&no_env),
             10,
             Some(11),
             self.get(|is| is.runs_from).unwrap_or(OWN),
@@ -208,7 +226,12 @@ impl World {
 
     /// Why a setup may not replace the earlier program.
     fn setup_refusal(&self) -> Option<&'static str> {
-        let answer = guard::check_upgrade(&self.app, &self.env, self, self.vm());
+        let answer = guard::check_upgrade(
+            &self.app,
+            self.env.get().unwrap_or(&Env::new()),
+            self,
+            self.vm(),
+        );
         answer.err().map(|stop| stop.reason)
     }
 
@@ -304,6 +327,7 @@ fn helper_process(folder: Option<PathBuf>) -> ProcIdentity {
         role: ObservedProcessRole::Daemon,
         argv_known: true,
         data_dir: None,
+        settings_dir_named: false,
         env_known: true,
         env_vars: folder
             .map(|dir| env_of(&dir))
@@ -341,6 +365,13 @@ impl ProcessTable for World {
         let Some(mut id) = self.get(|is| is.processes.get(&pid).cloned()) else {
             return ProcProbe::Gone;
         };
+        if self.get(|is| is.unreadable == Some(pid)) {
+            return ProcProbe::Unreadable {
+                exe_path: Some(id.exe_path),
+                start_time_ms: None,
+                reason: "denied".to_owned(),
+            };
+        }
         if id.env_vars.contains_key("HERE") {
             id.env_vars = env_of(&self.app);
         }
@@ -354,6 +385,42 @@ impl ProcessTable for World {
             }
         });
         ProcProbe::Alive(id)
+    }
+    fn is_of_this_account(&self, _: u32) -> bool {
+        self.get(|is| !is.owners_unknown)
+    }
+    fn start_mark(&self, pid: u32) -> Option<StartMark> {
+        self.get(|is| is.marks.get(&pid).copied())
+            .map(|start_ticks| StartMark {
+                boot_id: "boot".to_owned(),
+                start_ticks,
+            })
+    }
+    /// As the real one: a process with another start time gets no signal, and that is no error.
+    fn signal_verified(
+        &self,
+        pid: u32,
+        expected: &ProcIdentity,
+        sig: StopSignal,
+    ) -> Result<(), String> {
+        let is_meant = self.set(|is| {
+            if is.clock_changes > 0 {
+                is.clock_changes -= 1;
+                for id in is.processes.values_mut() {
+                    id.start_time_ms += 3_600_000;
+                }
+            }
+            if let Some(other) = is.takes_the_number.take() {
+                is.processes.insert(pid, other);
+                is.marks.insert(pid, 2);
+            }
+            let now = is.processes.get(&pid);
+            now.is_none_or(|now| now.start_time_ms == expected.start_time_ms)
+        });
+        match is_meant {
+            true => self.signal(pid, sig),
+            false => Ok(()),
+        }
     }
     fn signal(&self, pid: u32, sig: StopSignal) -> Result<(), String> {
         self.set(|is| {
@@ -1338,9 +1405,8 @@ fn an_earlier_version_that_can_do_more_stays_as_it_is() {
     world.done();
 }
 
-/// Nobody would look after such a service: this version cannot start it, and the identity of a node
-/// is not in a volume of Docker. So the helper does not take over either, and no text tells the
-/// user to remove the service.
+/// What is not known about such a service could be lost. So the helper does not take over either,
+/// and no text tells the user to remove the service.
 #[test]
 fn a_service_without_docker_keeps_the_earlier_version_for_the_helper_too() {
     for role in [CallerRole::Window, CallerRole::Daemon] {
@@ -1548,7 +1614,17 @@ const STATES: &[State] = &[
         None,
     ),
     (
-        "a service without Docker",
+        "a node without Docker",
+        |w| native::with_node(w, true),
+        None,
+    ),
+    (
+        "a node without Docker that is stopped",
+        |w| native::with_node(w, false),
+        None,
+    ),
+    (
+        "a service without Docker that nobody knows",
         |w| put(w, NATIVE, RUNS_WITHOUT_DOCKER),
         Some("feature_missing"),
     ),
@@ -1585,7 +1661,7 @@ const STATES: &[State] = &[
             our_own(w);
             put(w, NATIVE, STOPPED_WITHOUT_DOCKER)
         },
-        Some("feature_missing"),
+        None,
     ),
     (
         "services with Docker, and an empty list of the others",
@@ -1746,7 +1822,8 @@ fn mode(world: &World, name: &str, mode: u32) {
 }
 
 /// The setup replaces the program, and then the new one must start. So the setup, `--check` and
-/// the start give one answer about each folder. Who is refused keeps everything as it was.
+/// the start give one answer about each folder. Who is refused keeps everything as it was. Only a
+/// folder of this version notes the refusal.
 #[test]
 fn a_setup_and_the_start_give_one_answer_about_every_folder() {
     let next = AtomicUsize::new(0);
@@ -1778,6 +1855,7 @@ fn asked_in_every_way((name, make, refusal): &State) {
         let files = there.then(|| picture(&world.app, &cannot_be_read));
         (computer, files)
     };
+    let ours = read_takeover_record(&world.app).is_ok_and(|rec| rec.is_some_and(|r| r.is_ours()));
     let before = now();
     assert_eq!(world.setup_refusal(), *refusal, "{name}: the setup");
     assert_eq!(before, now(), "{name}: the setup changed something");
@@ -1794,6 +1872,29 @@ fn asked_in_every_way((name, make, refusal): &State) {
     match *refusal {
         None => {}
         Some("backup_failed") => assert_eq!(before.0, now().0, "{name}"),
+        Some(reason)
+            if ours
+                && ![
+                    "unsafe_folder",
+                    "uninstall_in_progress",
+                    "restore_in_progress",
+                ]
+                .contains(&reason) =>
+        {
+            let user_data = |(computer, files): (_, Option<BTreeMap<String, Vec<u8>>>)| {
+                let mut files = files.unwrap();
+                files.retain(|rel, _| rel != RECORD && !rel.starts_with(".takeover."));
+                (computer, files)
+            };
+            let record = read_takeover_record(&world.app).unwrap().unwrap();
+            assert_eq!(record.state, TakeoverState::Refused, "{name}");
+            assert!(record.is_ours(), "{name}");
+            assert_eq!(
+                user_data(before),
+                user_data(now()),
+                "{name}: the start changed data"
+            );
+        }
         Some(_) => assert_eq!(before, now(), "{name}: the start changed something"),
     }
 }

@@ -29,7 +29,7 @@ from a server yet.
 | `serverCommands` | always null | worker API |  |
 | `route` | no proxy is read, no data limit of a proxy is enforced, and no alert says that one is reached; `proxied` is not sent | usage and proxy loops | proxiedOnly |
 | `stateRestore` | no backup of a service can be put back | service data backup |  |
-| `nativeServices` | no service can run without Docker, and one of an earlier version cannot be looked after | services without Docker |  |
+| `earlierVersionParts` | of an earlier Desktop version these are missing: own services in the window, the reason why Docker is not ready, logins as a file, the balance from the Mysterium nodes, and the processor and memory of containers in the table | parts of an earlier version |  |
 | `secureVm` | the Secure VM cannot be installed, used or removed | Secure VM |  |
 
 `*`: each item that is there is real, and some can be missing.

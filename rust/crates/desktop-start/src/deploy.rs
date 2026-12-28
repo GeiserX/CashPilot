@@ -7,12 +7,12 @@ use cashpilot_desktop_app::i18n::{join, say};
 use cashpilot_desktop_app::{DeploymentRecord, DesktopApp, RuntimeStatus, WalletReport};
 use cashpilot_desktop_earnings::{EarningsApp, scrub_credentials};
 use cashpilot_desktop_fleet::hub::FleetRateLimiter;
+use cashpilot_desktop_native::native::NATIVE_RUNTIME_KIND;
 use cashpilot_desktop_services::preflight::PreflightReport;
 use cashpilot_desktop_services::{
     DeployFailure, DeployOptions, Deployed, Logins, Reached, ServiceManager, ServiceRecord,
-    deploy_rules, is_custom_slug, lifecycle,
+    UsedLogins, deploy_rules, is_custom_slug, lifecycle,
 };
-use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -26,6 +26,8 @@ use wallet::GENERATE;
 pub use wallet::{NewWallet, WalletChoice, WalletDeploy, WalletOutcome};
 
 use crate::fleet::Fleet;
+use crate::native::{Asked, Native, Wanted};
+pub use cashpilot_desktop_native::firewall::AdminStep;
 
 type Values = BTreeMap<String, String>;
 
@@ -42,6 +44,8 @@ pub struct Choice {
     pub instances: Option<u32>,
     /// The proxy that the user agreed to leave.
     pub leave_route: Option<i64>,
+    /// The change of the firewall that the user agreed to. Only a program needs one.
+    pub approval: Option<AdminStep>,
     /// Only a service that keeps its wallet in a file reads it.
     pub wallet: WalletChoice,
 }
@@ -65,18 +69,12 @@ impl From<String> for Failed {
     }
 }
 
-/// Go `AdminStep`. Only a program that runs without Docker needs a rule of the firewall, and this
-/// build runs none.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub struct AdminStep {
-    pub needed: bool,
-}
-
 pub struct Deploys {
     app: Arc<DesktopApp>,
     services: Arc<ServiceManager>,
     earnings: Arc<EarningsApp>,
     fleet: Arc<Fleet>,
+    native: Arc<Native>,
     /// One deploy of a service at a time, from its logins to its first balance.
     turns: Mutex<BTreeMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// The questions for the words of a wallet.
@@ -91,12 +89,14 @@ impl Deploys {
         services: Arc<ServiceManager>,
         earnings: Arc<EarningsApp>,
         fleet: Arc<Fleet>,
+        native: Arc<Native>,
     ) -> Self {
         Self {
             app,
             services,
             earnings,
             fleet,
+            native,
             turns: Mutex::default(),
             reveals: wallet::reveals(),
             unwritten: Mutex::default(),
@@ -112,13 +112,22 @@ impl Deploys {
         let arch = status.tools.get("daemon.arch").cloned();
         let arch = arch.unwrap_or_default();
         let line = line_to_judge(&self.app);
-        self.services.preflight_service(slug, &arch, line).await
+        let service = self.service(slug)?;
+        let in_docker = !self.native.takes(&service, None).await?;
+        let report = self
+            .services
+            .preflight_service(slug, &arch, line, in_docker);
+        report.await
     }
 
-    pub fn admin_step(&self, slug: &str) -> Result<AdminStep, String> {
+    /// The change of the firewall that a deploy asks the user about before it begins.
+    pub async fn admin_step(&self, slug: &str) -> Result<AdminStep, String> {
         self.services.reload_custom_overlay()?;
-        self.service(slug)?;
-        Ok(AdminStep::default())
+        let service = self.service(slug)?;
+        if !self.native.takes(&service, None).await? {
+            return Ok(AdminStep::default());
+        }
+        self.native.admin_step(&service)
     }
 
     /// Deploy `slug` with the logins that the user typed. None at all means the saved ones.
@@ -135,16 +144,17 @@ impl Deploys {
     async fn run(&self, slug: &str, typed: &Values, choice: Choice) -> Result<Deployed, Failed> {
         let _work = self.app.running().begin()?;
         self.services.reload_custom_overlay()?;
-        self.service(slug)?;
+        let asked = self
+            .native
+            .asked(&self.service(slug)?, choice.image.clone());
         // Before it waits for another deploy: a save that the user makes meanwhile is newer.
         let saves = self.explicit_saves(slug)?;
         let turn = {
             let mut turns = self.turns.lock().unwrap_or_else(PoisonError::into_inner);
             Arc::clone(turns.entry(slug.to_owned()).or_default())
         };
-        let cancel = self.app.cancellation_token();
-        let Some(_turn) = cancel.run_until_cancelled(turn.lock()).await else {
-            return Err(say("go.runtime.lock.closing", &[]).into());
+        let Some(_turn) = asked.cancel.run_until_cancelled(turn.lock()).await else {
+            return Err(asked.ended().unwrap_or_default().into());
         };
         // The user can have changed it meanwhile, and what runs is what is saved now.
         self.services.reload_custom_overlay()?;
@@ -156,8 +166,16 @@ impl Deploys {
         } else {
             self.earnings.with_saved_secrets(slug, typed, true)?
         };
-        let checked = self.refuse(&service, &creds, &choice).await;
+        let program = self.native.takes(&service, choice.image.as_deref()).await;
+        let checked = match &program {
+            Ok(program) => self.refuse(&service, &creds, &choice, *program).await,
+            Err(e) => Err(e.clone()),
+        };
         let instances = checked.inspect_err(|e| self.app.emit_error("deploy", e))?;
+        if program == Ok(true) {
+            let done = self.run_program(&service, creds, typed, choice.approval, saves, &asked);
+            return self.after(slug, done.await?).await;
+        }
 
         let (wallet_mode, wallet_phrase) = choice.wallet.into_parts();
         // Any other service has no wallet to lose.
@@ -169,6 +187,7 @@ impl Deploys {
             instances,
             leave_route: choice.leave_route,
             saves_seen: Some(saves),
+            ended: Some(asked.cancel.clone()),
             wallet_mode,
             wallet_phrase,
             ..DeployOptions::default()
@@ -201,6 +220,55 @@ impl Deploys {
                 });
             }
         };
+        self.after(slug, done).await
+    }
+
+    /// Run `service` without Docker.
+    async fn run_program(
+        &self,
+        service: &ServiceRecord,
+        creds: Values,
+        typed: &Values,
+        approval: Option<AdminStep>,
+        saves: u64,
+        asked: &Asked,
+    ) -> Result<Deployed, String> {
+        // An empty field is the default of the program, as with the ports of a container.
+        let mut env = creds.clone();
+        env.retain(|_, value| !value.trim().is_empty());
+        let wanted = Wanted {
+            service,
+            env,
+            approval,
+            asked,
+        };
+        let done = self.native.deploy(wanted).await.map_err(|e| {
+            let e = scrub_credentials(&e, &creds);
+            // The user ended it: whoever waits for the deploy reads that, and nobody else.
+            if asked.ended().as_ref() != Some(&e) {
+                self.app.emit_error("deploy", &e);
+            }
+            self.app.emit_changed();
+            e
+        });
+        let record = done?;
+        let nothing = Values::new();
+        let values = if typed.is_empty() { &nothing } else { &creds };
+        let logins = self.services.save_deployed_logins(service, values, saves);
+        if let Logins::NotSaved(why) = &logins {
+            self.app.emit_error("credentials", why);
+        }
+        Ok(Deployed {
+            record,
+            logins,
+            volumes_left: Vec::new(),
+            wallet: None,
+            used: UsedLogins(creds),
+        })
+    }
+
+    /// What follows a deploy that runs.
+    async fn after(&self, slug: &str, done: Deployed) -> Result<Deployed, Failed> {
         self.app.emit_changed();
         let mut left = done.volumes_left.clone();
         if let Logins::NotSaved(why) = &done.logins {
@@ -253,10 +321,26 @@ impl Deploys {
         service: &ServiceRecord,
         creds: &Values,
         choice: &Choice,
+        program: bool,
     ) -> Result<Option<u32>, String> {
         let before = lifecycle::get_deployment(&self.app, &service.slug)?;
         let instances = form::check(service, creds, choice, before.as_ref())
             .map_err(|e| scrub_credentials(&e, creds))?;
+        if program {
+            let name = ("name", service.name.as_str());
+            if choice
+                .image
+                .as_deref()
+                .is_some_and(|i| !i.trim().is_empty())
+            {
+                return Err(say("go.runtime.native.noContainer", &[name]));
+            }
+            if instances.is_some_and(|n| n > 1) {
+                let runtime = ("runtime", NATIVE_RUNTIME_KIND);
+                return Err(say("go.services.onceOnRuntime", &[name, runtime]));
+            }
+            return Ok(instances);
+        }
         let status = self.status().await;
         if status.available {
             return Ok(instances);

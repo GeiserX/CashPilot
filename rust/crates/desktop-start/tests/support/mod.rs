@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 pub mod docker;
+pub mod first_start;
 
 use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
 use cashpilot_desktop_app::{
@@ -19,6 +20,7 @@ use cashpilot_desktop_start::activity::ActivityParts;
 use cashpilot_desktop_start::earnings::Providers;
 use cashpilot_desktop_start::fleet::FleetParts;
 use cashpilot_desktop_start::ip_checks::IpChecks;
+use cashpilot_desktop_start::native::NativeParts;
 use cashpilot_desktop_start::{Desktop, Parts};
 use cashpilot_docker_engine::{DockerEngine, EndpointTarget, ResolveEnv, ResolvedEndpoint};
 use docker::{FakeDocker, LONG};
@@ -145,11 +147,36 @@ pub fn parts(port: u16, keychain: Arc<dyn Keychain>) -> Parts {
         providers: asked_at("http://127.0.0.1:9"),
         fleet: fleet_at("http://127.0.0.1:9"),
         ip_checks: no_ip_lists(),
+        native: NativeParts::product(),
         activity: no_network_table(),
         usage_every: Duration::from_secs(5 * 60),
         round: Duration::from_secs(30),
         each_round: |_, _| {},
     }
+}
+
+/// Give `parts` only the service `yml`, with `binary` as its program for this computer, `command` as
+/// the arguments of that, and `env` as the variables that the catalog declares for it.
+#[cfg(unix)]
+pub fn only_program(
+    parts: &mut Parts,
+    slug: &str,
+    yml: &str,
+    binary: Value,
+    command: &str,
+    env: &Value,
+) {
+    let file = format!("{slug}.yml");
+    let files = [(PathBuf::from(&file), yml.as_bytes())];
+    let catalog = cashpilot_catalog::Catalog::load_entries(files, None).unwrap();
+    assert!(catalog.diagnostics().is_empty());
+    let overlay = tempfile::tempdir().unwrap();
+    // JSON is YAML too.
+    let native = json!({"native": {"binaries": [binary], "command": command, "env": env}});
+    std::fs::write(overlay.path().join(file), native.to_string()).unwrap();
+    let overlay = cashpilot_desktop_earnings::DesktopOverlay::load(overlay.path(), &catalog);
+    let catalog = DesktopCatalogProvider::with_overlay(Arc::new(catalog), overlay.unwrap());
+    parts.catalog = Arc::new(catalog);
 }
 
 /// No table is downloaded.

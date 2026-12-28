@@ -3,24 +3,43 @@
 //! wait, the screens read again, and an error goes to the bell too.
 
 use crate::Desktop;
+use crate::native::Place;
 use cashpilot_desktop_app::{DeploymentRecord, RemovalPlan, RemovalResult};
-use cashpilot_desktop_services::lifecycle::{IsolationResult, RemovalRequest};
+use cashpilot_desktop_native::native::NATIVE_RUNTIME_KIND;
+use cashpilot_desktop_services::lifecycle::{self, IsolationResult, RemovalRequest};
 
 impl Desktop {
     pub async fn start_service(&self, slug: &str) -> Result<(), String> {
-        let done = self.services.start_service(slug).await;
+        let done = match self.native.held_here(slug).await {
+            Ok(Some(alone)) => self.native.start(alone, slug).await,
+            Ok(None) => self.services.start_service(slug).await,
+            Err(e) => Err(e),
+        };
         self.by_user("start", slug, done)
     }
 
     pub async fn stop_service(&self, slug: &str) -> Result<(), String> {
         self.parts.dashboard.stopped_by_user(slug, 1);
-        let done = self.services.stop_service(slug).await;
+        let done = match self.native.place_to_end(slug).await {
+            Ok(Place::Here(alone)) => self.native.stop(alone, slug).await,
+            // Its first deploy has ended, and that was all.
+            Ok(Place::Nowhere(_alone)) => {
+                lifecycle::record_runtime_event(&self.app, slug, "stopped", "");
+                Ok(())
+            }
+            Ok(Place::Docker) => self.services.stop_service(slug).await,
+            Err(e) => Err(e),
+        };
         self.by_user("stop", slug, done)
     }
 
     pub async fn restart_service(&self, slug: &str) -> Result<(), String> {
         self.parts.dashboard.stopped_by_user(slug, 1);
-        let done = self.services.restart_service(slug).await;
+        let done = match self.native.held_here(slug).await {
+            Ok(Some(alone)) => self.native.restart(alone, slug).await,
+            Ok(None) => self.services.restart_service(slug).await,
+            Err(e) => Err(e),
+        };
         self.by_user("restart", slug, done)
     }
 
@@ -37,6 +56,9 @@ impl Desktop {
     }
 
     pub async fn plan_service_removal(&self, slug: &str) -> Result<RemovalPlan, String> {
+        if self.native.is_removed_here(slug).await? {
+            return Ok(self.native.plan_removal(slug));
+        }
         self.services.plan_service_removal(slug).await
     }
 
@@ -45,7 +67,13 @@ impl Desktop {
         slug: &str,
         request: &RemovalRequest,
     ) -> Result<RemovalResult, String> {
-        let done = self.services.remove_service_report(slug, request).await;
+        let done = match self.native.place_to_end(slug).await {
+            Ok(Place::Here(alone) | Place::Nowhere(alone)) => {
+                self.remove_program(alone, slug, request).await
+            }
+            Ok(Place::Docker) => self.services.remove_service_report(slug, request).await,
+            Err(e) => Err(e),
+        };
         self.by_user("remove", slug, done)
     }
 
@@ -62,9 +90,30 @@ impl Desktop {
         done
     }
 
-    /// The rows of the services, after a look at what Docker has now.
+    /// The rows of the services, after a look at what runs now.
     pub async fn refresh_deployments(&self) -> Result<Vec<DeploymentRecord>, String> {
-        self.services.refresh_deployments().await
+        let programs = self.native.refresh();
+        // Docker says what its containers do, also while the programs cannot be read. Those keep
+        // their rows, and the user reads why this list is not complete.
+        let seen = self.services.refresh_deployments().await;
+        programs?;
+        let Err(e) = seen else {
+            return seen;
+        };
+        // Nobody who runs only programs needs to read that there is no Docker.
+        let mut rows = lifecycle::list_deployments(&self.app)?;
+        self.app.fill_usage(&mut rows);
+        let programs = !rows.is_empty() && rows.iter().all(|r| r.runtime == NATIVE_RUNTIME_KIND);
+        if programs { Ok(rows) } else { Err(e) }
+    }
+
+    /// The last lines of the log of a service, without its logins.
+    pub async fn get_logs(&self, slug: &str, lines: usize) -> Result<String, String> {
+        if !self.native.runs_here(slug)? {
+            return self.services.get_logs(slug, lines).await;
+        }
+        let read = async { self.native.logs(slug, lines) };
+        self.services.clean_log(slug, read).await
     }
 
     /// The user did something with `slug`. A step that failed for it can go now, and what did not

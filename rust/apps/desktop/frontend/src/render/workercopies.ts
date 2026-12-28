@@ -54,6 +54,13 @@ export function workerCopiesSection(workerId: number, view: WorkerCommandsView |
   `;
 }
 
+/** The copies that a removal of copy `instance` takes away: copy 1 takes the others with it. */
+export function copiesOfCommand(slug: string, instance: number, copies: WorkerCopy[]): number[] {
+  if (instance > 1) return [instance];
+  const others = copies.filter((c) => c.slug === slug && c.managed && c.instance > 1);
+  return [1, ...others.map((c) => c.instance)];
+}
+
 /**
  * The question to put before a command, or null for none. Only Remove asks, as on
  * the web UI. Removing copy 1 removes the service on that worker, its other copies
@@ -62,7 +69,7 @@ export function workerCopiesSection(workerId: number, view: WorkerCommandsView |
 export function copyCommandQuestion(command: string, slug: string, instance: number, workerName: string, copies: WorkerCopy[]): string | null {
   if (command !== "remove") return null;
   if (instance > 1) return t("workercopies.removeCopy", { n: instance, slug, worker: workerName });
-  const others = copies.filter((c) => c.slug === slug && c.managed && c.instance > 1).length;
+  const others = copiesOfCommand(slug, instance, copies).length - 1;
   return others > 0
     ? t("workercopies.removeWithCopies", { slug, worker: workerName, others })
     : t("workercopies.removeService", { slug, worker: workerName });

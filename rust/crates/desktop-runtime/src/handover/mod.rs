@@ -7,6 +7,7 @@ pub mod flow;
 pub mod folder;
 pub mod guard;
 pub mod helpers;
+pub mod native_node;
 pub mod old_vm;
 pub mod preflight;
 pub mod start;

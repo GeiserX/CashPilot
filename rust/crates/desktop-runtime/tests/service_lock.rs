@@ -3,6 +3,7 @@
 //! with a sleep what the other process has done.
 
 use cashpilot_desktop_runtime::crypto::NativeRegistryEntry;
+use cashpilot_desktop_runtime::fault::set_hook;
 use cashpilot_desktop_runtime::helper::{
     HELPER_RUN_RECORD, HelperManager, HelperStatus, RunningHelper,
 };
@@ -22,6 +23,7 @@ use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex};
@@ -1203,6 +1205,38 @@ fn uninstall_ends_although_an_earner_keeps_coming_back() {
         .err()
         .expect("an earner that is still there was reported as removed");
     assert!(error.contains("still changing: demo"), "{error}");
+    assert!(dir.path().join("native/state.json").exists());
+}
+
+/// Another process adds an earner each time right before the list goes, and takes it back before
+/// cleanup reads the list again. So no round ever finds something to do, and cleanup still ends.
+#[test]
+fn uninstall_ends_although_the_list_changes_at_every_last_look() {
+    let (dir, _locks) = setup();
+    write_registry(dir.path(), &[("demo", 0)]);
+    let (app, looks) = (dir.path().to_owned(), Rc::new(Cell::new(0)));
+    let seen = looks.clone();
+    set_hook(Some(Box::new(move |point| {
+        // Without an end of its own, cleanup would go on for ever here.
+        if point == "last look native" && seen.get() < 50 {
+            seen.set(seen.get() + 1);
+            write_registry(&app, &[("demo", 0), ("new", 0)]);
+        } else if point == "looked native" && seen.get() < 50 {
+            write_registry(&app, &[("demo", 0)]);
+        }
+        Ok(())
+    })));
+    let hooks = Hooks {
+        wait: Duration::ZERO,
+        ..Hooks::default()
+    };
+    let removal = remove_native_earners_with_hooks(dir.path(), &hooks);
+    set_hook(None);
+    let error = removal
+        .err()
+        .expect("a list that somebody still changes was reported as removed");
+    assert!(error.contains("still changing"), "{error}");
+    assert_eq!(looks.get(), 2, "one more look after the time is over");
     assert!(dir.path().join("native/state.json").exists());
 }
 

@@ -71,6 +71,15 @@ pub fn ps_encode(script: &str) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
+/// The first line of a script whose text is read. Without it PowerShell writes in the code page of
+/// the computer, and a path with an accent comes back as another one.
+pub const UTF8_OUTPUT: &str = "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)";
+
+/// `script` with [`UTF8_OUTPUT`] before it.
+pub fn in_utf8(script: &str) -> String {
+    format!("{UTF8_OUTPUT}\n{script}")
+}
+
 /// Prefix of the owner tag kept in the Allow rule's Description.
 pub const OWNER_TAG_PREFIX: &str = "CashPilot server commands; folder ";
 
@@ -701,6 +710,7 @@ pub const READ_RULE_TIMEOUT: std::time::Duration = std::time::Duration::from_sec
 /// (or `Win32Exception.NativeErrorCode`, e.g. `1223` on UAC cancel). Matches Go `elevatedLauncher`.
 pub fn elevated_launcher(encoded_script: &str) -> String {
     [
+        UTF8_OUTPUT,
         "$ErrorActionPreference = 'Stop'",
         "$ProgressPreference = 'SilentlyContinue'",
         "$si = [System.Diagnostics.ProcessStartInfo]::new()",
@@ -857,8 +867,43 @@ async fn run_powershell_elevated(
         return Err(FirewallError::Cancelled);
     }
     let elevated = is_process_elevated();
-    let args = elevated_args(script, elevated)?;
+    let args = elevated_args(&in_utf8(script), elevated)?;
     run_powershell_args(&args, None, elevated_run_cancel(elevated, &cancel)).await
+}
+
+/// Run one script to its end on a thread of its own, for a caller that is not async.
+#[cfg(target_os = "windows")]
+fn wait_for<F>(run: impl FnOnce() -> F + Send) -> Result<String, FirewallError>
+where
+    F: Future<Output = Result<String, FirewallError>>,
+{
+    let failed = |why: String| FirewallError::Failed(why);
+    std::thread::scope(|scope| {
+        let done = scope.spawn(|| {
+            let on = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|e| failed(e.to_string()))?;
+            on.block_on(run())
+        });
+        done.join()
+            .unwrap_or_else(|_| Err(failed("the script for the firewall failed".to_owned())))
+    })
+}
+
+/// Run a script that only reads, and answer what it wrote.
+#[cfg(target_os = "windows")]
+pub fn run_script(script: &str) -> Result<String, FirewallError> {
+    let args = ["-EncodedCommand".to_owned(), ps_encode(&in_utf8(script))];
+    let cancel = CancellationToken::new();
+    wait_for(|| async move { run_powershell_args(&args, Some(READ_RULE_TIMEOUT), cancel).await })
+}
+
+/// Run a script with the rights of an administrator. Windows asks the user first. A no is
+/// [`FirewallError::ElevationCancelled`], and then nothing ran.
+#[cfg(target_os = "windows")]
+pub fn run_script_as_admin(script: &str) -> Result<String, FirewallError> {
+    wait_for(|| run_powershell_elevated(script, CancellationToken::new()))
 }
 
 #[cfg(target_os = "windows")]

@@ -2,11 +2,12 @@
 //! (S04, S05, S11–S20, S24, S25). Deploy callers keep copy-volume cleanup
 //! diagnostics attached to later lifecycle errors.
 
-use cashpilot_desktop_app::{DesktopApp, DirectStart, FenceStatus, RouteError};
+use cashpilot_desktop_app::{DeploymentRecord, DesktopApp, DirectStart, FenceStatus, RouteError};
 use chrono::Utc;
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use tokio_util::sync::CancellationToken;
 
 /// Result returned by `EnableIsolation` (S25).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +54,8 @@ pub struct DeployOptions {
     /// How many times the user had saved logins of this service when they asked for the deploy
     /// (`lock_explicit_credential_saves`). `None`: when the deploy has its lock.
     pub saves_seen: Option<u64>,
+    /// Cancelled when the user ends the deploy. It changes nothing in Docker after that.
+    pub ended: Option<CancellationToken>,
 }
 
 impl std::fmt::Debug for DeployOptions {
@@ -66,6 +69,7 @@ impl std::fmt::Debug for DeployOptions {
             .field("settle_seconds", &self.settle_seconds)
             .field("expect_image", &self.expect_image)
             .field("saves_seen", &self.saves_seen)
+            .field("ended", &self.ended)
             .field("wallet_mode", &self.wallet_mode)
             .field(
                 "wallet_phrase",
@@ -124,7 +128,8 @@ pub fn clear_route(app: &DesktopApp, slug: &str, proxy: i64) -> Result<bool, Str
     }
 }
 
-/// Upsert a deployment row in SQLite `deployments`.
+/// Upsert a deployment row in SQLite `deployments`. What it used stays known only while the same
+/// container or process runs on.
 #[allow(clippy::too_many_arguments)]
 pub fn upsert_deployment(
     app: &DesktopApp,
@@ -147,6 +152,11 @@ pub fn upsert_deployment(
         custom_image: custom_image.to_owned(),
         instances,
     };
+    let before = get_deployment(app, slug);
+    let same = |d: DeploymentRecord| d.container_id == container_id && status == "running";
+    if !before.ok().flatten().is_some_and(same) {
+        app.note_usage(slug, None, None);
+    }
     write(app, &format!("upsert deployment {slug}"), |tx| {
         row.save(tx)?;
         read_deployment_conn(tx, slug)
@@ -154,8 +164,10 @@ pub fn upsert_deployment(
     .ok_or_else(|| format!("deployment {slug} missing after upsert"))
 }
 
-/// Update only the `status` column of a deployment row.
+/// Update only the `status` column of a deployment row. It was started or stopped, so what it
+/// used before is not known any more.
 pub fn update_deployment_status(app: &DesktopApp, slug: &str, status: &str) -> Result<(), String> {
+    app.note_usage(slug, None, None);
     write(app, &format!("update deployment status {slug}"), |tx| {
         set_status(tx, slug, status)
     })
@@ -246,6 +258,7 @@ fn set_status(tx: &Transaction<'_>, slug: &str, status: &str) -> rusqlite::Resul
 /// Delete a deployment row and record a tombstone in `removed_services`.
 pub fn delete_deployment_record(app: &DesktopApp, slug: &str) -> Result<(), String> {
     let now = Utc::now().to_rfc3339();
+    app.note_usage(slug, None, None);
     write(app, &format!("delete deployment {slug}"), |tx| {
         tx.execute("DELETE FROM deployments WHERE slug = ?1", [slug])?;
         // Its copies through a proxy went first (Go `DeleteProxiedCopiesOf`).
@@ -275,7 +288,7 @@ pub fn list_deployments(
         let mut stmt = store
             .connection()
             .prepare(
-                "SELECT slug, container_id, name, image, status, runtime, cpu_percent, memory_mb,
+                "SELECT slug, container_id, name, image, status, runtime,
                         custom_image, instances, wallet_address, created_at, updated_at
                  FROM deployments ORDER BY slug",
             )
@@ -325,7 +338,7 @@ fn read_deployment_conn(
     slug: &str,
 ) -> rusqlite::Result<Option<cashpilot_desktop_app::DeploymentRecord>> {
     conn.query_row(
-        "SELECT slug, container_id, name, image, status, runtime, cpu_percent, memory_mb,
+        "SELECT slug, container_id, name, image, status, runtime,
                 custom_image, instances, wallet_address, created_at, updated_at
          FROM deployments WHERE slug = ?1",
         [slug],
@@ -344,12 +357,11 @@ fn map_deployment_row(
         image: row.get(3)?,
         status: row.get(4)?,
         runtime: row.get(5)?,
-        cpu_percent: row.get(6)?,
-        memory_mb: row.get(7)?,
-        custom_image: row.get(8)?,
-        instances: row.get::<_, i64>(9)?.max(1) as i32,
-        wallet_address: row.get(10)?,
-        created_at: row.get(11)?,
-        updated_at: row.get(12)?,
+        custom_image: row.get(6)?,
+        instances: row.get::<_, i64>(7)?.max(1) as i32,
+        wallet_address: row.get(8)?,
+        created_at: row.get(9)?,
+        updated_at: row.get(10)?,
+        ..Default::default()
     })
 }

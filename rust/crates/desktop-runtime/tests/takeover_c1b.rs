@@ -209,6 +209,7 @@ impl ProcessTable for FakeProcessTable {
                 role: *role,
                 argv_known: true,
                 data_dir: None,
+                settings_dir_named: false,
                 env_known: !self.env_unknown,
                 env_vars: if self.env_unknown {
                     BTreeMap::new()
@@ -2112,6 +2113,7 @@ fn n1_relaunched_2x_helper_at_different_path_refuses_old_helper_alive() {
                     role: ObservedProcessRole::Daemon,
                     argv_known: true,
                     data_dir: None,
+                    settings_dir_named: false,
                     env_known: true,
                     env_vars: self.helper_env.clone(),
                 }),
@@ -3252,6 +3254,7 @@ impl ProcessTable for SupervisedTable<'_> {
                 role: ObservedProcessRole::Daemon,
                 argv_known: true,
                 data_dir: None,
+                settings_dir_named: false,
                 env_known: true,
                 env_vars: self.helper_env.clone(),
             }),
@@ -4350,6 +4353,7 @@ fn r10_takeover_leaves_sibling_folder_helper_running_on_same_exe() {
                     role: ObservedProcessRole::Daemon,
                     argv_known: true,
                     data_dir: Some(self.sibling_dir.clone()),
+                    settings_dir_named: false,
                     env_known: true,
                     env_vars: BTreeMap::new(),
                 })
@@ -4451,6 +4455,7 @@ fn r10b_takeover_for_explicit_folder_leaves_default_folder_helper_and_registrati
                     role: ObservedProcessRole::Daemon,
                     argv_known: true,
                     data_dir: None,
+                    settings_dir_named: false,
                     env_known: true,
                     env_vars: self.helper_env.clone(),
                 })
@@ -4569,6 +4574,7 @@ fn r10c_j1_unreadable_argv_refuses_even_on_explicit_folder() {
                     role: self.role,
                     argv_known: false,
                     data_dir: None,
+                    settings_dir_named: false,
                     env_known: false,
                     env_vars: BTreeMap::new(),
                 })
@@ -4662,6 +4668,7 @@ fn r10c_j1_symlinked_data_dir_to_default_folder_stops_bare_helper_and_rewrites_r
                     role: ObservedProcessRole::Daemon,
                     argv_known: true,
                     data_dir: None,
+                    settings_dir_named: false,
                     env_known: true,
                     env_vars: self.helper_env.clone(),
                 })
@@ -4778,6 +4785,7 @@ fn r10c_j1_2x_helper_via_env_is_stopped_and_unknown_env_refuses() {
                     role: ObservedProcessRole::Daemon,
                     argv_known: true,
                     data_dir: None,
+                    settings_dir_named: false,
                     env_known: self.env_known,
                     env_vars: self.env_vars.clone(),
                 })
@@ -5255,6 +5263,7 @@ fn r10d_daemon(
         role,
         argv_known: true,
         data_dir: data_dir.map(|d| d.to_string_lossy().into_owned()),
+        settings_dir_named: false,
         env_known: env.is_some(),
         env_vars: env.unwrap_or_default(),
     }
