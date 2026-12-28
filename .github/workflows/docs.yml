@@ -142,7 +142,8 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Room for three tries, each with the 10-minute limit of deploy-pages, and two 30 s waits.
+    timeout-minutes: 35
     permissions:
       pages: write
       id-token: write
