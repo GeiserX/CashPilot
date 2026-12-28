@@ -2,10 +2,14 @@ use cashpilot_desktop_runtime::handover::guard;
 use cashpilot_desktop_runtime::handover::old_vm::{OsVmHost, VmHost, notice};
 use serde_json::{Value, json};
 use std::process::{Command, Output, Stdio};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// Longer than any command here takes, also on a computer that is busy.
 const LIMIT: Duration = Duration::from_secs(60);
+
+/// The program looks at the other copies of itself, so the tests here start one at a time.
+static RUN_LOCK: Mutex<()> = Mutex::new(());
 
 /// Run the program with what `with` gives it. It has an empty home and data folder and no Docker,
 /// and it is ended after [`LIMIT`].
@@ -14,6 +18,8 @@ const LIMIT: Duration = Duration::from_secs(60);
 /// open the app of whoever runs the tests, and the keychain and the jobs of the system do not
 /// follow `HOME`. So the program is looked at before it starts.
 fn run(with: impl FnOnce(&mut Command) -> &mut Command) -> Output {
+    // First, so that it goes last: the program has ended and its handle is closed by then.
+    let _run_guard = RUN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let program = env!("CARGO_BIN_EXE_cashpilot-desktop");
     if cfg!(not(feature = "gui")) {
         let plain = b"requires the gui feature";
