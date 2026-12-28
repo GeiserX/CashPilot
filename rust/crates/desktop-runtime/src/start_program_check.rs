@@ -10,6 +10,8 @@ pub const PROGRAMS: [(&str, &str, u16); 2] = [
 const LOAD: u32 = 1;
 const DYNAMIC: u32 = 2;
 const INTERP: u32 = 3;
+/// The size of an entry in the program table. Linux starts no program with another one.
+const ENTRY: u64 = 56;
 
 fn number(data: &[u8], at: u64, len: usize) -> Option<u64> {
     let at = usize::try_from(at).ok()?;
@@ -32,9 +34,13 @@ pub fn is_static_program(data: &[u8], machine: u16) -> Result<(), &'static str> 
         return Err("is built for another machine type");
     }
     let (table, size, count) = (long(32)?, half(54)?, half(56)?);
+    if size != ENTRY {
+        return Err("has a program table that Linux does not read");
+    }
     let mut loads = false;
     for i in 0..count {
         let at = table.checked_add(i * size).ok_or(cut)?;
+        number(data, at, ENTRY as usize).ok_or(cut)?;
         let kind = number(data, at, 4).ok_or(cut)? as u32;
         let (from, len) = (long(at + 8)?, long(at + 32)?);
         let end = from

@@ -93,6 +93,17 @@ mod tests {
         let library = program(62, &[(1, &code), (2, &needs)]);
         assert!(wrong(&library, 62).contains("shared library"));
         assert!(wrong(&program(62, &[(4, &code)]), 62).contains("nothing to run"));
+        for size in [0, 55, 57] {
+            let mut data = good.clone();
+            data[54] = size;
+            assert!(wrong(&data, 62).contains("program table"), "{size}");
+        }
+        // The last entry ends 8 bytes after the file does.
+        let mut data = program(62, &[(1, b"")]);
+        data[72] = 64;
+        assert_eq!(is_static_program(&data, 62), Ok(()));
+        data.truncate(112);
+        assert!(wrong(&data, 62).contains("cut off"));
     }
 
     /// A build has both or none, and those that it has can be started.

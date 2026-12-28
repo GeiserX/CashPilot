@@ -29,6 +29,23 @@ pub const LEGACY_1X_FILES: &[&str] = &[
     ".upstream_worker_key.generation",
 ];
 
+/// Remove [`LEGACY_1X_FILES`] before a pairing that already has a revision changes again.
+/// `config.json` names the new revision before `pairing.json` does. A stop between the two
+/// must not leave these files, because the next start would take the folder for one of
+/// Desktop 1.x ([`detect_desktop_1x`]) and never complete the change. So when this fails,
+/// the change must not go on.
+pub fn remove_old_pairing_files(app_dir: &Path) -> Result<(), String> {
+    for name in LEGACY_1X_FILES {
+        match fs::remove_file(app_dir.join(name)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(format!("cannot remove the old pairing file {name}: {e}"));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// The six advanced environment variables carried over into `config.json` when absent (§3.6, §3.7).
 /// Collect the process environment for takeover and `--check` without panicking on a
 /// non-Unicode entry: unrelated entries that are not Unicode are skipped, while a

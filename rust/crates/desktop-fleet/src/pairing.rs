@@ -44,8 +44,8 @@ use cashpilot_desktop_firewall::{PAIRING_LOCK_WAIT, file_lock};
 use cashpilot_desktop_runtime::config::{
     CONFIG_FILE, CONFIG_LOCK_FILE, DesktopConfig, InterruptedPublication, PAIRING_FILE, Pairing,
     PairingCredential, PendingCarryOver, StagedKeychainEntry, UNTAGGED_CREDENTIAL_ORIGIN,
-    decide_interrupted_publication, interrupted_carry_over, pairing_json, staged_by_go,
-    staged_keychain_entry,
+    decide_interrupted_publication, interrupted_carry_over, pairing_json, remove_old_pairing_files,
+    staged_by_go, staged_keychain_entry,
 };
 use cashpilot_desktop_runtime::keychain::{
     ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER, ACCOUNT_PAIRING, ACCOUNT_PAIRING_ALT,
@@ -582,6 +582,10 @@ impl<'a> PairingStore<'a> {
             let current = self.read_pairing()?.unwrap_or_default();
             if current.revision != previous_revision {
                 return Err(PairingStoreError::Changed);
+            }
+            // A first pairing keeps them until it is complete: they can be its source.
+            if !previous_revision.is_empty() {
+                remove_old_pairing_files(&self.app_dir).map_err(PairingStoreError::Io)?;
             }
             let mut next = Pairing {
                 revision: random_revision()?,

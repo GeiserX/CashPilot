@@ -45,6 +45,7 @@ use cashpilot_desktop_runtime::client_id::ClientIdentity;
 use cashpilot_desktop_runtime::config::{
     CONFIG_LOCK_FILE, ConfigSnapshot, DesktopConfig, PAIRING_FILE, PAIRING_LOCK_FILE, Pairing,
     PairingCredential, PendingCarryOver, carry_over_env_into_config, load_config,
+    remove_old_pairing_files,
 };
 #[cfg(test)]
 use cashpilot_desktop_runtime::config::{read_pairing, save_config};
@@ -4037,6 +4038,10 @@ fn publish_pairing_locked_with_report(
             "an earlier pairing change to revision {:?} has not completed (pairing.json is at {:?}); save again to complete it first",
             cfg.pairing_revision, disk_rev
         ));
+    }
+    // A first pairing keeps them until it is complete: they can be its source.
+    if !disk_rev.is_empty() {
+        remove_old_pairing_files(app_dir)?;
     }
 
     let mut rev_bytes = [0u8; 8];
@@ -9523,6 +9528,65 @@ mod tests {
             std::fs::read(dir.path().join(PAIRING_FILE)).unwrap(),
             pairing_before
         );
+    }
+
+    /// A save that joins or leaves removes the old pairing files before it changes
+    /// `config.json`. So the next start can complete a change that stopped in between, and
+    /// when a file cannot be removed nothing has changed.
+    #[test]
+    fn old_pairing_files_never_block_a_start_after_a_stopped_save() {
+        use cashpilot_desktop_runtime::config::LEGACY_1X_FILES;
+        const OLD: &str = "https://old-hub.example.test:8443";
+        const NEW: &str = "https://new-hub.example.test:8443";
+        for (server, key, left) in [(NEW, "enr-new", false), ("", "", true)] {
+            for removable in [true, false] {
+                let case = format!("left {left}, removable {removable}");
+                let dir = tempfile::TempDir::new().unwrap();
+                let mut cfg = seed_pairing(dir.path(), "rev-old", OLD, false);
+                assert!(!pairing_owner_id(dir.path()).is_empty());
+                for name in LEGACY_1X_FILES {
+                    let path = dir.path().join(name);
+                    if removable {
+                        std::fs::write(path, "leftover").unwrap();
+                    } else {
+                        std::fs::create_dir_all(path.join("kept")).unwrap();
+                    }
+                }
+                let (engines, kc, _) = test_engines();
+                let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
+                // It ends like a process that stops right before it writes pairing.json.
+                let saved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    publish_pairing_locked_with(
+                        dir.path(),
+                        &KeychainBackendAdapter(kc.as_ref()),
+                        &Ok(None),
+                        false,
+                        &mut cfg,
+                        "rev-old",
+                        server,
+                        key,
+                        "",
+                        left,
+                        |_path, _bytes| panic!("stopped"),
+                    )
+                }));
+                let started = app.startup(StartupOptions::new(dir.path())).map(|_| ());
+                assert_eq!(started, Ok(()), "{case}");
+                let (cfg, _) = load_config(dir.path()).unwrap();
+                let pairing = read_pairing_file(dir.path()).unwrap().unwrap();
+                assert_eq!(cfg.pairing_revision, pairing.revision, "{case}");
+                assert_eq!(cfg.upstream_url, pairing.server_url, "{case}");
+                if removable {
+                    assert!(saved.is_err(), "{case}");
+                    assert_ne!(pairing.revision, "rev-old", "{case}");
+                    assert_eq!(pairing.server_url, server, "{case}");
+                } else {
+                    assert!(saved.unwrap().is_err(), "{case}");
+                    assert_eq!(pairing.revision, "rev-old", "{case}");
+                    assert_eq!(pairing.server_url, OLD, "{case}");
+                }
+            }
+        }
     }
 
     /// Both pairing.json writers (a publication, and the recovery that completes an
