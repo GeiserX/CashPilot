@@ -6,6 +6,7 @@
 
 pub mod api;
 pub mod drift;
+pub mod exec;
 pub mod fence;
 pub mod gpu;
 pub mod host;
@@ -30,6 +31,8 @@ pub use api::{
     DeployContext, FENCE_DNS, FENCE_NETWORK, LABEL_NETWORK_MODE_HINT, Notes, is_volumes_left,
     only_on_fence, recover_set_aside,
 };
+use cashpilot_desktop_app::traits::StartPrograms;
+pub use cashpilot_desktop_native::secretenv;
 pub use drift::{
     CatalogDockerSpec, CatalogEnvField, CatalogUdpPortRange, CatalogUiPort, ContainerShape,
     DEFAULT_STOP_TIMEOUT_SECS, LABEL_DEPLOYED_BY, OWN_IMAGE_PREFIX, image_for_arch, loose_mounts,
@@ -60,6 +63,7 @@ pub use wallet::{
     check_wallet_request, normalize_phrase, phrase_problem,
 };
 
+use cashpilot_desktop_app::engine_state::{DockerEvidence, EndpointState, HostHints};
 use cashpilot_desktop_app::{
     Back, BoundContainerSession, BoxFuture, ContainerDetails, ContainerError, ContainerEvent,
     ContainerInfo, ContainerRuntime, ContainerStats, DeploySpec, DirectHold, DirectServices,
@@ -83,6 +87,7 @@ pub struct DockerEngine {
     warnings: Arc<Warnings>,
     holds: HoldMarks,
     timing: SettleTiming,
+    programs: StartPrograms,
     /// The ID of the container that the next [`ContainerRuntime::stats`] begins with.
     stats_first: Arc<std::sync::Mutex<Option<String>>>,
     closing: session::Closing,
@@ -166,6 +171,7 @@ impl DockerEngine {
             settling,
             warnings: Arc::new(Warnings::default()),
             timing: SettleTiming::default(),
+            programs: StartPrograms::built(),
             stats_first: Arc::default(),
             closing: session::Closing::default(),
         }
@@ -266,12 +272,25 @@ impl DockerEngine {
         self
     }
 
+    /// Start services with their logins from a file with these programs (tests).
+    pub fn with_start_programs(mut self, programs: StartPrograms) -> Self {
+        self.programs = programs;
+        self
+    }
+
     /// Where Docker is now. An error: the settings of this computer name none that can be used.
     pub fn endpoint(&self) -> Result<ResolvedEndpoint, HostError> {
         match &self.endpoint {
             Some(endpoint) => Ok(endpoint.clone()),
             None => resolve_endpoint_with(&self.env),
         }
+    }
+
+    /// Whether the user named a Docker that is not the usual one of this computer.
+    fn is_named_elsewhere(&self) -> bool {
+        let named = self.env.get("DOCKER_HOST");
+        named.is_some_and(|host| !host.trim().is_empty())
+            || self.endpoint().is_ok_and(|at| at.target.is_remote())
     }
 
     /// The same for a session, where nothing works without it.
@@ -541,6 +560,10 @@ impl BoundContainerSession for DockerBoundSession {
 }
 
 impl ContainerRuntime for DockerEngine {
+    fn start_programs(&self) -> StartPrograms {
+        self.programs
+    }
+
     fn deploy_is_open<'a>(
         &'a self,
         name: &'a str,
@@ -586,13 +609,22 @@ impl ContainerRuntime for DockerEngine {
         Box::pin(async move {
             let endpoint = self.endpoint();
             let context = endpoint.map(|e| e.context).unwrap_or_default();
+            let mut found = EndpointState::Unknown;
             let asked = async {
-                let session = self.open_engine_session().await?;
+                let at = self.place()?;
+                let session = EngineSession::open(&at.target, &at.api_version, &self.env)
+                    .await
+                    .map_err(|e| {
+                        found = host::found_at(&at.target, &e);
+                        api::map_session_err(e)
+                    })?;
+                let session = self.wanted(session).await?;
                 let version = api::get_version(&session).await;
                 let info = api::get_info(&session).await;
                 Ok((session, version, info))
             };
-            match api::cancellable(&cancel, asked).await {
+            let answer = api::cancellable(&cancel, asked).await;
+            let mut status = match answer {
                 Ok((session, version, info)) => {
                     let version = version.map(|v| v.version).unwrap_or_default();
                     let mut tools = BTreeMap::new();
@@ -621,35 +653,45 @@ impl ContainerRuntime for DockerEngine {
                     }
                     session.close().await;
                     RuntimeStatus {
-                        available: true,
-                        native_available: false,
                         kind: "docker".to_owned(),
-                        reason: "ready".to_owned(),
-                        message: "Docker Engine is ready".to_owned(),
                         version,
                         context,
+                        seen: Some(DockerEvidence {
+                            ping_ok: true,
+                            os_type: tools.get("daemon.os_type").cloned().unwrap_or_default(),
+                            ..DockerEvidence::default()
+                        }),
                         tools,
                         ..RuntimeStatus::default()
                     }
                 }
                 Err(ContainerError::Cancelled) => RuntimeStatus {
-                    available: false,
                     kind: "docker".to_owned(),
                     reason: "cancelled".to_owned(),
                     message: "Status check cancelled".to_owned(),
                     context,
                     ..RuntimeStatus::default()
                 },
-                Err(err) => RuntimeStatus {
-                    available: false,
-                    native_available: false,
+                Err(_) => RuntimeStatus {
                     kind: "docker".to_owned(),
-                    reason: "unreachable".to_owned(),
-                    message: err.to_string(),
                     context,
+                    seen: Some(DockerEvidence {
+                        endpoint: found,
+                        host_set: self.is_named_elsewhere(),
+                        tools: host::has_a_tool(&self.env),
+                        install: host::is_installed(&self.env),
+                        ..DockerEvidence::default()
+                    }),
                     ..RuntimeStatus::default()
                 },
+            };
+            if let Some(seen) = &mut status.seen {
+                // As Go names the system.
+                seen.goos = std::env::consts::OS.replace("macos", "darwin");
             }
+            // Whoever has the user's language and knows this computer says it again.
+            status.judge("en", HostHints::default());
+            status
         })
     }
 
@@ -685,6 +727,7 @@ impl ContainerRuntime for DockerEngine {
                 warnings: &self.warnings,
                 timing: &self.timing,
                 held,
+                programs: self.programs,
                 gate,
                 cancel: &cancel,
             };
@@ -745,13 +788,16 @@ impl ContainerRuntime for DockerEngine {
 
     fn prepare_image<'a>(
         &'a self,
-        image: &'a str,
+        spec: &'a DeploySpec,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), ContainerError>> {
         Box::pin(async move {
             check_cancel(&cancel)?;
             let session = self.session_until(&cancel).await?;
-            let res = api::cancellable(&cancel, api::prepare_image(&session, image)).await;
+            let res = {
+                let asked = api::prepare_image(&session, spec, self.programs);
+                api::cancellable(&cancel, asked).await
+            };
             session.close().await;
             res
         })
@@ -1134,6 +1180,10 @@ mod tests {
 
     #[derive(Default)]
     struct MockDaemonState {
+        /// What was copied to `/` of a container, by its ID.
+        handed: Vec<(String, Vec<u8>)>,
+        image_user: String,
+        architecture: Option<String>,
         containers: BTreeMap<String, Value>,
         volumes_deleted: Vec<String>,
         /// The volumes that a look finds. With an answer: that one is given instead.
@@ -1563,6 +1613,9 @@ mod tests {
                     "Architecture": "x86_64",
                     "OSType": "linux"
                 });
+                if let Some(machine) = &st.lock().unwrap().architecture {
+                    info["Architecture"] = json!(machine);
+                }
                 if let Some(rts) = &st.lock().unwrap().runtimes {
                     let map: serde_json::Map<String, Value> =
                         rts.iter().map(|r| (r.clone(), json!({}))).collect();
@@ -1590,6 +1643,7 @@ mod tests {
                     "Config": {
                         "Entrypoint": ["/app/run"],
                         "Cmd": [],
+                        "User": st.lock().unwrap().image_user,
                         "Labels": st.lock().unwrap().image_labels
                     }
                 }),
@@ -1744,6 +1798,8 @@ mod tests {
                         "Config": {
                             "Image": c["Image"],
                             "Env": c["Env"],
+                            "Entrypoint": c["Entrypoint"],
+                            "Cmd": c["Cmd"],
                             "Labels": c["Labels"]
                         },
                         "HostConfig": c["HostConfig"],
@@ -1885,6 +1941,12 @@ mod tests {
                         StatusCode::INTERNAL_SERVER_ERROR,
                         json!({"message": "injected archive failure"}),
                     );
+                }
+                if folder == "/" {
+                    let id = p.trim_start_matches("/containers/");
+                    let id = id.trim_end_matches("/archive").to_owned();
+                    g.handed.push((id, body.to_vec()));
+                    return json_resp(StatusCode::OK, json!({}));
                 }
                 // One file per archive: its header names it.
                 let name_end = body[..100].iter().position(|&b| b == 0).unwrap_or(100);
@@ -2035,6 +2097,77 @@ mod tests {
             }
             _ => json_resp(StatusCode::NOT_FOUND, json!({"message": "unhandled"})),
         }
+    }
+
+    /// What dialling the socket of this computer says is told apart, and a Docker that takes the
+    /// connection and says nothing is never one that is not installed.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_state_of_the_socket_says_why_docker_does_not_answer() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::os::unix::net::UnixListener;
+        // A short path: that of a socket may not be long.
+        let dir = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
+        let reason = async |socket: &str, vars: &[(&str, &str)], places: &[&std::path::Path]| {
+            let path = dir.path().join(socket);
+            let env = ResolveEnv {
+                vars: vars
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect(),
+                known_places: places.iter().map(|place| place.to_path_buf()).collect(),
+                ..ResolveEnv::default()
+            };
+            let at = ResolvedEndpoint {
+                given: format!("unix://{}", path.display()),
+                target: EndpointTarget::Unix { path },
+                context: String::new(),
+                api_version: String::new(),
+                named: false,
+            };
+            let status = DockerEngine::with_endpoint(at, env);
+            let status = status.status(CancellationToken::new()).await;
+            assert!(!status.available, "{socket}: {status:?}");
+            assert_ne!(status.message, "", "{socket}");
+            status.reason
+        };
+
+        let app = dir.path().join("Docker.app");
+        std::fs::create_dir(&app).unwrap();
+        let (nowhere, installed) = ([&*dir.path().join("no.app")], [&*app]);
+        assert_eq!(reason("absent", &[], &nowhere).await, "not-installed");
+        assert_eq!(reason("absent", &[], &installed).await, "not-running");
+        let tools = dir.path().join("tools");
+        std::fs::create_dir(&tools).unwrap();
+        std::fs::write(tools.join("podman"), "").unwrap();
+        let with_tools = [("PATH", tools.to_str().unwrap())];
+        assert_eq!(reason("absent", &with_tools, &nowhere).await, "unreachable");
+        assert_eq!(
+            reason("absent", &with_tools, &installed).await,
+            "not-running"
+        );
+        let named = [("DOCKER_HOST", "unix:///named")];
+        assert_eq!(reason("absent", &named, &[]).await, "unreachable");
+
+        drop(UnixListener::bind(dir.path().join("refused")).unwrap());
+        assert_eq!(reason("refused", &[], &[]).await, "not-running");
+
+        let denied = dir.path().join("denied");
+        let _of_another = UnixListener::bind(&denied).unwrap();
+        std::fs::set_permissions(&denied, PermissionsExt::from_mode(0o000)).unwrap();
+        // The administrator may open everything.
+        if std::os::unix::net::UnixStream::connect(&denied).is_err() {
+            assert_eq!(reason("denied", &[], &[]).await, "access-denied");
+        }
+
+        let quiet = UnixListener::bind(dir.path().join("quiet")).unwrap();
+        std::thread::spawn(move || {
+            for _ in 0..2 {
+                drop(quiet.accept().unwrap());
+            }
+        });
+        assert_eq!(reason("quiet", &[], &nowhere).await, "unreachable");
+        assert_eq!(reason("quiet", &[], &installed).await, "not-running");
     }
 
     #[tokio::test]
@@ -8625,9 +8758,9 @@ mod tests {
     async fn an_image_that_no_deploy_takes_is_refused_before() {
         let (engine, state, _handle) = start_mock_daemon().await;
         let ask = async || {
-            let done = engine
-                .prepare_image("repo:1", CancellationToken::new())
-                .await;
+            let mut spec = DeploySpec::default();
+            spec.image = "repo:1".to_owned();
+            let done = engine.prepare_image(&spec, CancellationToken::new()).await;
             done.map_err(|e| e.to_string())
         };
         assert_eq!(ask().await, Ok(()));
@@ -12055,4 +12188,6 @@ mod tests {
         recover(&engine, open_gate()).await.unwrap();
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
+
+    mod secret_files;
 }

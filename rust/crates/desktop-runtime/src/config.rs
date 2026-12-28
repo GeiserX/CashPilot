@@ -7,6 +7,7 @@ use crate::keychain::{
     ACCOUNT_LEGACY_ENROL, ACCOUNT_LEGACY_WORKER, FALLBACK_PAIRING, FALLBACK_PAIRING_ALT,
     KEYRING_SERVICE, KeychainBackend, KeychainError, Secret, read_secret,
 };
+use cashpilot_config::secrets::{FileError, KEY_FILE_LIMIT, read_regular_file_bounded};
 use cashpilot_config::{Redacted, Shown};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -19,7 +20,7 @@ pub const CONFIG_LOCK_FILE: &str = "config.json.lock";
 pub const PAIRING_FILE: &str = "pairing.json";
 pub const PAIRING_LOCK_FILE: &str = "pairing.json.lock";
 
-/// Legacy 1.x pairing carrier files that Desktop 3.0 refuses instead of carrying over (D5).
+/// An earlier Desktop version can leave these files empty after leaving a fleet.
 /// Note: `server-commands-firewall.json` is NOT in this list because Desktop 2.3 keeps it
 /// as `{}` when re-pairing (Go `internal/config/pairing.go:128-130,347-366`).
 pub const LEGACY_1X_FILES: &[&str] = &[
@@ -27,6 +28,23 @@ pub const LEGACY_1X_FILES: &[&str] = &[
     ".upstream_worker_key",
     ".upstream_worker_key.generation",
 ];
+
+/// Remove [`LEGACY_1X_FILES`] before a pairing that already has a revision changes again.
+/// `config.json` names the new revision before `pairing.json` does. A stop between the two
+/// must not leave these files, because the next start would take the folder for one of
+/// Desktop 1.x ([`detect_desktop_1x`]) and never complete the change. So when this fails,
+/// the change must not go on.
+pub fn remove_old_pairing_files(app_dir: &Path) -> Result<(), String> {
+    for name in LEGACY_1X_FILES {
+        match fs::remove_file(app_dir.join(name)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(format!("cannot remove the old pairing file {name}: {e}"));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
 
 /// The six advanced environment variables carried over into `config.json` when absent (§3.6, §3.7).
 /// Collect the process environment for takeover and `--check` without panicking on a
@@ -730,16 +748,19 @@ impl PendingCarryOver {
     }
 }
 
-/// Whether `pairing.json` holds a revision. One that cannot be read or parsed is an
-/// error.
-fn live_pairing_file(app_dir: &Path) -> Result<bool, String> {
-    match crate::crypto::read_regular_file_nonblocking(&app_dir.join(PAIRING_FILE)) {
+/// The published revision, including the revision that records a Leave.
+fn published_revision(app_dir: &Path) -> Result<Option<String>, String> {
+    match read_regular_file_bounded(&app_dir.join(PAIRING_FILE), KEY_FILE_LIMIT) {
         Ok(raw) => serde_json::from_str::<Pairing>(&raw)
-            .map(|p| !p.revision.is_empty())
+            .map(|p| Some(p.revision).filter(|r| !r.is_empty()))
             .map_err(|e| format!("invalid pairing.json, line {}", e.line())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(FileError::Io(std::io::ErrorKind::NotFound)) => Ok(None),
         Err(e) => Err(format!("failed to read pairing.json: {e}")),
     }
+}
+
+fn live_pairing_file(app_dir: &Path) -> Result<bool, String> {
+    Ok(published_revision(app_dir)?.is_some())
 }
 
 /// One legacy keychain account, or `NotFound` when the shared accounts do not count.
@@ -765,6 +786,16 @@ fn legacy_keychain_refuses(backend: &dyn KeychainBackend, err: &KeychainError) -
     }
 }
 
+/// Leave can clear a credential by writing an empty file. Keep that distinct from
+/// a missing file because an empty enrolment file takes precedence over the keychain.
+fn legacy_file(app_dir: &Path, name: &str) -> Result<Option<String>, FileError> {
+    match read_regular_file_bounded(&app_dir.join(name), KEY_FILE_LIMIT) {
+        Ok(value) => Ok(Some(value)),
+        Err(FileError::Io(std::io::ErrorKind::NotFound)) => Ok(None),
+        Err(err) => Err(err),
+    }
+}
+
 /// Go `LegacyEnrolmentKey` (`internal/config/config.go:712-725`): the file when it can
 /// be read, even empty, otherwise the `upstream-enrolment-key` keychain account. A file
 /// that exists but cannot be read is an error, where Go falls through to the keychain:
@@ -776,15 +807,10 @@ fn legacy_enrolment_key(
     backend: &dyn KeychainBackend,
     shared: bool,
 ) -> Result<String, String> {
-    match fs::read(app_dir.join(LEGACY_1X_FILES[0])) {
-        Ok(raw) => return Ok(String::from_utf8_lossy(&raw).trim().to_owned()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => {
-            return Err(format!(
-                "cannot read the Desktop 1.x enrolment key file ({})",
-                e.kind()
-            ));
-        }
+    if let Some(value) = legacy_file(app_dir, LEGACY_1X_FILES[0])
+        .map_err(|err| format!("cannot read the Desktop 1.x enrolment key file ({err})"))?
+    {
+        return Ok(value.trim().to_owned());
     }
     match legacy_keychain_get(backend, ACCOUNT_LEGACY_ENROL, shared) {
         Ok(secret) => Ok(secret.expose().trim().to_owned()),
@@ -808,35 +834,27 @@ fn legacy_worker_key_present(
     shared: bool,
 ) -> Result<bool, String> {
     const UNAVAILABLE: &str = "the saved Desktop 1.x worker key is unavailable";
-    let generation: u64 = match fs::read(app_dir.join(LEGACY_1X_FILES[2])) {
-        // Go `strconv.ParseUint(s, 10, 64)`: ASCII digits only, no sign, no space.
-        Ok(raw) if !raw.is_empty() && raw.iter().all(u8::is_ascii_digit) => {
-            std::str::from_utf8(&raw)
-                .ok()
-                .and_then(|s| s.parse().ok())
-                .ok_or_else(|| "the Desktop 1.x worker key generation is out of range".to_owned())?
-        }
-        Ok(_) => return Err("the Desktop 1.x worker key generation is not a number".to_owned()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
-        Err(e) => {
-            return Err(format!(
-                "cannot read the Desktop 1.x worker key generation ({})",
-                e.kind()
-            ));
-        }
+    // Repair needs the exact generation. Only a missing file means unversioned.
+    let generation: u64 = match legacy_file(app_dir, LEGACY_1X_FILES[2])
+        .map_err(|err| format!("cannot read the Desktop 1.x worker key generation ({err})"))?
+    {
+        None => 0,
+        Some(raw) if !raw.is_empty() && raw.bytes().all(|b| b.is_ascii_digit()) => raw
+            .parse()
+            .map_err(|_| "the Desktop 1.x worker key generation is out of range")?,
+        Some(_) => return Err("the Desktop 1.x worker key generation is not a number".to_owned()),
     };
     let (stored, store_refused) = match legacy_keychain_get(backend, ACCOUNT_LEGACY_WORKER, shared)
     {
         Ok(secret) => (secret.expose().to_owned(), false),
         Err(err) => (String::new(), legacy_keychain_refuses(backend, &err)),
     };
-    let (fallback, file_failed) = match fs::read(app_dir.join(LEGACY_1X_FILES[1])) {
-        Ok(raw) => (String::from_utf8_lossy(&raw).into_owned(), false),
-        Err(e) => (String::new(), e.kind() != std::io::ErrorKind::NotFound),
-    };
-    if store_refused || file_failed {
+    if store_refused {
         return Err(UNAVAILABLE.to_owned());
     }
+    let fallback = legacy_file(app_dir, LEGACY_1X_FILES[1])
+        .map_err(|_| UNAVAILABLE)?
+        .unwrap_or_default();
     #[derive(Deserialize)]
     struct VersionedKey {
         #[serde(default)]
@@ -1136,12 +1154,20 @@ pub fn detect_desktop_1x(app_dir: &Path, cfg: &DesktopConfig) -> Option<String> 
                 .to_owned(),
         );
     }
-    for name in LEGACY_1X_FILES {
-        if app_dir.join(name).exists() {
-            return Some(format!(
-                "Desktop 1.x pairing file detected ({name}); \
-                 install Desktop 2.3.0 first, open it once, then upgrade to 4.0."
-            ));
+    // Desktop 2.3 publishes the revision before it tries to remove the old files.
+    // With matching markers it never uses them again, even after leaving the server.
+    let current = !cfg.pairing_revision.trim().is_empty()
+        && published_revision(app_dir).is_ok_and(|rev| rev.as_ref() == Some(&cfg.pairing_revision));
+    if !current {
+        for name in LEGACY_1X_FILES {
+            let cleared = legacy_file(app_dir, name)
+                .is_ok_and(|value| value.is_none_or(|s| s.trim().is_empty()));
+            if !cleared {
+                return Some(format!(
+                    "Desktop 1.x pairing file detected ({name}); \
+                     install Desktop 2.3.0 first, open it once, then upgrade to 4.0."
+                ));
+            }
         }
     }
     if !cfg.upstream_url.trim().is_empty() {
@@ -1870,6 +1896,31 @@ mod pairing_shape {
         }
     }
 
+    #[test]
+    fn legacy_repair_stops_when_either_key_file_cannot_be_trusted() {
+        let backend = LegacyKeychain {
+            entries: BTreeMap::new(),
+            always_present: true,
+        };
+        for name in LEGACY_1X_FILES {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(name);
+            let check = || legacy_1x_carry_over_present(dir.path(), &backend, "", true);
+            for bytes in [vec![0xff], vec![b' '; KEY_FILE_LIMIT as usize + 1]] {
+                fs::write(&path, bytes).unwrap();
+                assert!(check().is_err(), "{name}");
+            }
+            #[cfg(unix)]
+            {
+                fs::remove_file(&path).unwrap();
+                let other = dir.path().join("other");
+                fs::write(&other, "0").unwrap();
+                std::os::unix::fs::symlink(other, &path).unwrap();
+                assert!(check().is_err(), "{name}");
+            }
+        }
+    }
+
     /// The carry-over check is Go's `enrol != "" || worker != ""` (`mode.go:431-441`)
     /// over `LegacyEnrolmentKey` (`config.go:712-725`) and `LegacyWorkerKey`
     /// (`worker_key.go:16-50`): values, not file names, and the keychain counts.
@@ -1943,8 +1994,8 @@ mod pairing_shape {
             ),
             Ok(false)
         );
-        // A generation that is not a number, or is empty, fails closed.
-        for body in ["", "x7", "+3", "3\n", "-1", "99999999999999999999"] {
+        // Go cannot repair a publication when the generation exists but is not a number.
+        for body in ["", " \n", "x7", "+3", "3\n", "-1", "99999999999999999999"] {
             assert!(
                 check(&files(&[(generation_file, body)]), &kc(vec![], true)).is_err(),
                 "{body:?}"

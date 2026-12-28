@@ -40,7 +40,10 @@ pub struct FirewallRuleGuard {
 #[serde(rename_all = "camelCase")]
 pub struct FirewallRuleState {
     pub found: bool,
+    /// The program that the rule lets in, empty when the rule is not as this app makes it.
     pub program: String,
+    /// The program that the rule names, whatever else it says. Empty when that cannot be read.
+    pub made_for: String,
     pub enabled: bool,
     pub direction: String,
     pub action: String,
@@ -207,6 +210,7 @@ mod fake {
                     Some(spec) => Ok(FirewallRuleState {
                         found: true,
                         program: spec.program.clone(),
+                        made_for: spec.program.clone(),
                         enabled: true,
                         direction: spec.direction.clone(),
                         action: spec.action.clone(),

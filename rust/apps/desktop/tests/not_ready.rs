@@ -156,7 +156,7 @@ fn every_call_of_the_screens_is_answered_or_waits_for_one_entry() {
     let found = |screens: &str, window: &str, allowed: &str, waiting| {
         unanswered(screens, window, allowed, waiting)
     };
-    assert_eq!(registered(&WINDOW).len(), 83);
+    assert_eq!(registered(&WINDOW).len(), 84);
     assert_eq!(found(&screens, &WINDOW, &allowed, COMMANDS), [""; 0]);
 
     // Each fault is seen.
@@ -192,13 +192,15 @@ fn the_window_uses_the_real_parts_and_fills_its_four_fields() {
         let rest = WINDOW.split_once(head).unwrap().1;
         rest.split_once("\n}").unwrap().0
     };
-    let answer = body("async fn get_app_state(");
+    let command = body("async fn get_app_state(");
+    assert!(command.contains("state_of(&here.0, locale)"));
+    let answer = body("async fn state_of(");
     // `DesktopApp::get_app_state` leaves out the money and the services that ended.
-    assert!(answer.contains("money.earnings.get_app_state()"));
-    assert!(answer.contains("fleet.fill(&mut state)?"));
+    assert!(answer.contains("desktop.earnings.get_app_state()"));
+    assert!(answer.contains("desktop.fleet.fill(&mut state)?"));
     assert!(answer.contains("desktop.fill_stalls(&mut state)?"));
     assert!(answer.contains("with_catalog(state, &locale)"));
-    let answer = [answer, body("fn with_catalog(")].concat();
+    let answer = [command, answer, body("fn with_catalog(")].concat();
     assert!(answer.contains("state.guides ="));
     assert!(answer.contains("state.release_notice ="));
     assert!(answer.contains("state.services ="));

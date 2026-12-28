@@ -58,6 +58,14 @@ pub trait LanFence: Send + Sync {
         false
     }
     fn status(&self, cancel: CancellationToken) -> BoxFuture<'_, FenceStatus>;
+    /// [`Self::status`] with the services that run now, and not those of the last check. It lists
+    /// the containers once and changes nothing (Go `requestRecount`).
+    fn recount(
+        &self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<FenceStatus, FirewallError>> {
+        Box::pin(async move { Ok(self.status(cancel).await) })
+    }
     fn reconcile(
         &self,
         cancel: CancellationToken,

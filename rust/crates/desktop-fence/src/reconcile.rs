@@ -165,12 +165,27 @@ struct Cached {
     ip: String,
 }
 
+/// One list of the containers, with its number.
+type Listed = (u64, Vec<FenceEarner>);
+
+/// The newest list of the containers. A slow one read Docker before a later one did, so it must
+/// not bring back a service that is gone since (Go `setOutsideFrom`).
+#[derive(Default)]
+struct Shown {
+    /// How many lists began.
+    begun: u64,
+    /// Which of them `earners` is.
+    of: u64,
+    earners: Vec<FenceEarner>,
+}
+
 pub struct Reconciler<D: Docker> {
     pub gated: GatedStarts<D>,
     io: Arc<dyn FenceIo>,
     /// The same one as the recovery of deploys has ([`crate::setaside::FenceLocks`]).
     fence: Arc<FenceLock>,
     egress: Mutex<Cached>,
+    shown: Mutex<Shown>,
 }
 
 impl<D: Docker> Reconciler<D> {
@@ -180,6 +195,7 @@ impl<D: Docker> Reconciler<D> {
             io,
             fence,
             egress: Mutex::default(),
+            shown: Mutex::default(),
         }
     }
     /// The fence for one check or change. An error: nothing was changed.
@@ -241,8 +257,32 @@ impl<D: Docker> Reconciler<D> {
             .await
             .map_err(|e| e.to_string())
     }
-    async fn earners(&self) -> Result<Vec<FenceEarner>, String> {
-        Ok(self.list().await?.iter().map(earner).collect())
+    /// The containers, and the number of this list for [`Self::show`].
+    async fn earners(&self) -> Result<Listed, String> {
+        let number = {
+            let mut shown = self.shown.lock().unwrap_or_else(PoisonError::into_inner);
+            shown.begun += 1;
+            shown.begun
+        };
+        let earners = self.list().await?.iter().map(earner).collect();
+        Ok((number, earners))
+    }
+    /// Show what is behind the fence and what is outside, by the newest list. `mode` is what a
+    /// check decided. `None`: it stays, and before the first check nothing is shown yet.
+    fn show(&self, mode: Option<&str>, (number, earners): Listed) {
+        let mut shown = self.shown.lock().unwrap_or_else(PoisonError::into_inner);
+        if number >= shown.of {
+            (shown.of, shown.earners) = (number, earners);
+        }
+        let mut status = self
+            .gated
+            .status
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mode = mode.map_or_else(|| status.mode.clone(), str::to_owned);
+        if !mode.is_empty() {
+            set_outside(&mut status, &mode, &shown.earners);
+        }
     }
     async fn ensure(&self) -> Result<Network, String> {
         let net = match self.io.network().await? {
@@ -530,11 +570,8 @@ impl<D: Docker> Reconciler<D> {
         Ok(())
     }
 
-    async fn mode(
-        &self,
-        setting: &str,
-    ) -> Result<(&'static str, Option<Network>, Vec<FenceEarner>), String> {
-        let earners = self.earners().await?;
+    async fn mode(&self, setting: &str) -> Result<(&'static str, Option<Network>, Listed), String> {
+        let (number, earners) = self.earners().await?;
         let net = self.io.network().await?;
         let managed = net.as_ref().filter(|n| n.managed());
         let was_on = self.io.remembered();
@@ -553,7 +590,7 @@ impl<D: Docker> Reconciler<D> {
             self.io.remember(mode == "on")
         }
 
-        Ok((mode, net.filter(Network::managed), earners))
+        Ok((mode, net.filter(Network::managed), (number, earners)))
     }
 
     /// Go lanfence.go:1049-1078. A new sidecar needs its exception
@@ -643,15 +680,7 @@ impl<D: Docker> Reconciler<D> {
         self.append(start);
         self.gated.refresh_waiting().await;
         if self.chosen() == setting {
-            set_outside(
-                &mut self
-                    .gated
-                    .status
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner),
-                mode,
-                &earners,
-            )
+            self.show(Some(mode), earners)
         }
         Ok(())
     }
@@ -727,6 +756,16 @@ impl<D: Docker> LanFence for Reconciler<D> {
     fn status(&self, _: CancellationToken) -> BoxFuture<'_, AppStatus> {
         Box::pin(async { self.snapshot().into() })
     }
+    fn recount(
+        &self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<AppStatus, FirewallError>> {
+        cancellable(cancel, async {
+            let now = self.earners().await.map_err(FirewallError::Failed)?;
+            self.show(None, now);
+            Ok(self.snapshot().into())
+        })
+    }
     fn reconcile(
         &self,
         cancel: CancellationToken,
@@ -762,15 +801,7 @@ impl<D: Docker> LanFence for Reconciler<D> {
                 self.io.remember(true)
             }
             let earners = self.earners().await.map_err(FirewallError::Failed)?;
-            set_outside(
-                &mut self
-                    .gated
-                    .status
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner),
-                FENCE_MODE_ON,
-                &earners,
-            );
+            self.show(Some(FENCE_MODE_ON), earners);
             Ok(self.snapshot().into())
         })
     }

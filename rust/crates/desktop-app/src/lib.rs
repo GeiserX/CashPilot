@@ -10,6 +10,7 @@
 mod activity_notices;
 pub mod app;
 pub mod credentials;
+pub mod engine_state;
 pub mod events;
 pub mod i18n;
 mod image_notices;
@@ -74,7 +75,7 @@ pub use settings::{
 };
 pub use state::{
     AppState, DeploymentRecord, EarningsRecord, EarningsSummary, NotOffered, PendingDeviceLink,
-    ReminderItem, RemindersView, RouteState,
+    ReminderItem, RemindersView, RouteState, ServiceCopy,
 };
 pub use traits::{
     BoundContainerSession, BoxFuture, CatalogProvider, ContainerDetails, ContainerError,

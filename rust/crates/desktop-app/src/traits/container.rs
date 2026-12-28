@@ -3,6 +3,7 @@
 //! Covers B19b (Docker engine, lifecycle, drift, GPU, image updates), B19c (proxies,
 //! isolation networks), B19f (Secure VM), and B19i (usage stats, runtime events).
 
+use crate::engine_state::DockerEvidence;
 use crate::i18n::say;
 use crate::traits::removal::{RemovalPlan, RemovalResult};
 #[cfg(any(test, feature = "fakes"))]
@@ -12,6 +13,7 @@ use crate::{Back, Recovery};
 use cashpilot_desktop_runtime::service_lock::{
     LockError, POLL_INTERVAL, ServiceLock, ServiceLocks,
 };
+pub use cashpilot_desktop_runtime::start_program::StartPrograms;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 #[cfg(any(test, feature = "fakes"))]
@@ -48,6 +50,9 @@ pub struct RuntimeStatus {
     pub context: String,
     #[serde(default)]
     pub tools: BTreeMap<String, String>,
+    /// What the look at Docker saw, for [`Self::judge`]. The window does not get it.
+    #[serde(skip)]
+    pub seen: Option<DockerEvidence>,
 }
 
 /// What a deploy did with the wallet that a service keeps in a file (Go `runtime.WalletResult`).
@@ -178,6 +183,9 @@ pub struct DeploySpec {
     pub cap_add: Vec<String>,
     pub stop_timeout_secs: Option<u32>,
     pub user: Option<String>,
+    /// The variables of `env` that go into a file in the container, so that Docker does not keep
+    /// them. A deploy that cannot do that is refused.
+    pub keys_in_file: Vec<String>,
 }
 
 impl fmt::Debug for DeploySpec {
@@ -205,6 +213,7 @@ impl fmt::Debug for DeploySpec {
             .field("cap_add", &self.cap_add)
             .field("stop_timeout_secs", &self.stop_timeout_secs)
             .field("user", &self.user)
+            .field("keys_in_file", &self.keys_in_file)
             .finish()
     }
 }
@@ -917,6 +926,12 @@ pub trait ContainerRuntime: Send + Sync {
         false
     }
 
+    /// The programs that start a service with its logins from a file. Without one, a
+    /// [`DeploySpec::keys_in_file`] is refused.
+    fn start_programs(&self) -> StartPrograms {
+        StartPrograms::built()
+    }
+
     /// What went wrong after a step that is done, such as a note that could not be removed. For
     /// the user, and only once: the next call has only what is new.
     fn take_warnings(&self) -> Vec<String> {
@@ -993,10 +1008,10 @@ pub trait ContainerRuntime: Send + Sync {
     /// something down before the deploy.
     fn prepare_image<'a>(
         &'a self,
-        image: &'a str,
+        spec: &'a DeploySpec,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), ContainerError>> {
-        Box::pin(async move { self.pull(image, cancel).await.map(drop) })
+        Box::pin(async move { self.pull(&spec.image, cancel).await.map(drop) })
     }
     /// The build that `image`, a reference or an ID, names on this computer. `None`: none.
     fn local_image<'a>(
@@ -1390,6 +1405,8 @@ mod fake {
         words: Option<WalletWords>,
         create_error: Option<String>,
         open: bool,
+        start_programs: StartPrograms,
+        specs: Vec<DeploySpec>,
     }
 
     type BeforeGate = Arc<dyn Fn(String) -> BoxFuture<'static, ()> + Send + Sync>;
@@ -1525,6 +1542,16 @@ mod fake {
             self.inner.lock().unwrap().fail_with = err;
         }
 
+        /// The start programs that this build has. It has none until then.
+        pub fn set_start_programs(&self, programs: StartPrograms) {
+            self.inner.lock().unwrap().start_programs = programs;
+        }
+
+        /// What was deployed so far.
+        pub fn specs(&self) -> Vec<DeploySpec> {
+            self.inner.lock().unwrap().specs.clone()
+        }
+
         /// What `container_shapes` answers; `None` makes it fail.
         pub fn set_shapes(&self, shapes: Option<Vec<ContainerShape>>) {
             self.inner.lock().unwrap().shapes = shapes;
@@ -1637,6 +1664,16 @@ mod fake {
             let key = (slug.to_owned(), instance);
             st.containers.remove(&key);
             st.details.remove(&key);
+        }
+
+        /// What copy `instance` of `slug` uses from now on.
+        pub fn set_usage(&self, slug: &str, instance: u32, cpu: Option<f64>, memory: Option<f64>) {
+            let mut st = self.inner.lock().unwrap();
+            let c = st.containers.get_mut(&(slug.to_owned(), instance));
+            let c = c.expect("no such container");
+            (c.cpu_known, c.memory_known) = (cpu.is_some(), memory.is_some());
+            c.cpu_percent = cpu.unwrap_or_default();
+            c.memory_mb = memory.unwrap_or_default();
         }
 
         /// Something outside the app changes this container.
@@ -1771,6 +1808,10 @@ mod fake {
     }
 
     impl ContainerRuntime for FakeContainerRuntime {
+        fn start_programs(&self) -> StartPrograms {
+            self.inner.lock().unwrap().start_programs
+        }
+
         fn deploy_is_open<'a>(
             &'a self,
             _name: &'a str,
@@ -1942,6 +1983,7 @@ mod fake {
                     mounts: spec.mounts.clone(),
                     started_at: "at the deploy".to_owned(),
                 };
+                st.specs.push(spec.clone());
                 st.containers.insert(key.clone(), info.clone());
                 st.details.insert(key, details);
                 drop(st);

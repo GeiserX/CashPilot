@@ -5,8 +5,8 @@ pub mod first_start;
 
 use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
 use cashpilot_desktop_app::{
-    AppEvent, BoxFuture, DesktopApp, Engines, EventSink, FakeKeychain, FakeServiceRegistrar,
-    Keychain, SHUTDOWN_WAIT, StartupOptions,
+    AppEvent, BoxFuture, DesktopApp, Engines, EventSink, FakeFirewall, FakeKeychain,
+    FakeServiceRegistrar, Keychain, SHUTDOWN_WAIT, StartupOptions,
 };
 use cashpilot_desktop_earnings::testing::NoRates;
 use cashpilot_desktop_earnings::{LiveCollectorRegistry, reader_slugs};
@@ -134,6 +134,7 @@ pub fn parts(port: u16, keychain: Arc<dyn Keychain>) -> Parts {
     let others = Engines {
         keychain,
         registrar: Arc::new(FakeServiceRegistrar::default()),
+        firewall: Arc::new(FakeFirewall::default()),
         ..Engines::product()
     };
     fn nowhere() -> BoxFuture<'static, String> {
@@ -230,6 +231,7 @@ pub fn asked_at(base: &str) -> Providers {
     Providers {
         balances: LiveCollectorRegistry::new(HttpClient::default(), all),
         rates: Arc::new(NoRates),
+        node: base.to_owned(),
     }
 }
 
@@ -336,9 +338,11 @@ impl Started {
         said
     }
 
-    /// What the bell shows.
+    /// What the bell of the window shows.
     pub async fn bell(&self) -> String {
-        format!("{:?}", self.notifications().await.unwrap())
+        let mut state = self.get_app_state().await.unwrap();
+        self.desktop.fill_stalls(&mut state).unwrap();
+        format!("{:?}", state.notifications)
     }
 
     /// Wait until the bell shows `text`.

@@ -2,7 +2,7 @@
 
 use crate::notifications::Notification;
 use crate::settings::DesktopConfigView;
-use crate::traits::{ContainerInfo, FenceStatus, RuntimeStatus};
+use crate::traits::{FenceStatus, RuntimeStatus};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -36,6 +36,21 @@ pub struct DeploymentRecord {
 
 fn default_instances() -> i32 {
     1
+}
+
+/// A copy of a service beside its first one, as the window shows it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServiceCopy {
+    pub slug: String,
+    pub container_id: String,
+    pub name: String,
+    pub image: String,
+    pub status: String,
+    /// See [`DeploymentRecord::cpu_percent`].
+    pub cpu_percent: Option<f64>,
+    pub memory_mb: Option<f64>,
+    pub instance: u32,
 }
 
 /// One row from the `earnings` table (matches Go `store.EarningsRecord` JSON:
@@ -244,7 +259,7 @@ pub struct AppState {
     /// The services whose balance this computer can read.
     pub balance_readers: Vec<String>,
     pub scaling: BTreeMap<String, serde_json::Value>,
-    pub copies: BTreeMap<String, Vec<ContainerInfo>>,
+    pub copies: BTreeMap<String, Vec<ServiceCopy>>,
     pub added_devices: BTreeMap<String, String>,
     pub retrying_devices: BTreeMap<String, String>,
     pub state_backups: Vec<serde_json::Value>,

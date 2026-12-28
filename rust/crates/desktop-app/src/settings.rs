@@ -1092,7 +1092,7 @@ fn proxied_only_locked(locale: &str) -> String {
 }
 
 /// "Earner secrets delivery: file. Not available in this version yet. Nothing was changed."
-fn secret_files_not_built(locale: &str) -> String {
+pub fn secret_files_not_built(locale: &str) -> String {
     format!(
         "{}: file. {}",
         i18n::t(locale, "go.app.settings.earnerSecrets.label", &[]),
@@ -1107,29 +1107,37 @@ fn secret_files_chosen(saved: Option<&str>, env: Option<&str>) -> bool {
 }
 
 impl crate::DesktopApp {
-    /// Refuses while secrets as a file is chosen, because this version cannot do it: the
-    /// secrets would be in the container's settings, where the user does not want them.
+    /// Whether the user chose secrets as a file.
+    pub fn wants_secret_files(&self) -> Result<bool, String> {
+        let saved = self.live_config()?.earner_secrets;
+        let env = std::env::var(ENV_EARNER_SECRETS).ok();
+        Ok(secret_files_chosen(saved.as_deref(), env.as_deref()))
+    }
+
+    /// [`Self::wants_secret_files`], or an error when they are chosen and this build cannot do
+    /// it: the secrets would be in the container's settings, where the user does not want them.
     /// Ask before creating the container of a catalog service that has a secret value, and
     /// read the settings again first ([`Self::reload_config_off_worker`]): this answers from
     /// memory, and another process may have saved the choice.
-    pub fn refuse_unbuilt_secret_files(&self) -> Result<(), String> {
-        let saved = self.live_config()?.earner_secrets;
-        let env = std::env::var(ENV_EARNER_SECRETS).ok();
-        if secret_files_chosen(saved.as_deref(), env.as_deref()) {
+    pub fn secret_files(&self) -> Result<bool, String> {
+        let chosen = self.wants_secret_files()?;
+        if chosen && !self.engines().runtime.start_programs().any() {
             let locale = self.active_locale().unwrap_or_else(|| "en".to_owned());
             return Err(secret_files_not_built(&locale));
         }
-        Ok(())
+        Ok(chosen)
     }
 }
 
 /// Validate and apply a `SaveSettings` payload onto `cfg` (matches Go `app.go:1455-1595`).
 /// While the environment turns proxy-only on, "off" is refused, and "on" is not stored: the
-/// Settings screen sends the row back as it shows it.
+/// Settings screen sends the row back as it shows it. `secret_files`: this build has a program
+/// that starts a service with its secrets from a file.
 pub fn apply_settings(
     locale: &str,
     cfg: &mut DesktopConfig,
     env_proxied_only: bool,
+    secret_files: bool,
     values: &BTreeMap<String, String>,
 ) -> Result<SaveSettingsOutcome, String> {
     let prev_interval = cfg.collect_interval_minutes;
@@ -1277,10 +1285,13 @@ pub fn apply_settings(
     if let Some(raw) = values.get("earnerSecrets") {
         let norm = raw.trim().to_ascii_lowercase();
         match norm.as_str() {
-            // Nothing delivers secrets as a file yet, so choosing it now would promise a
-            // protection that is not there. A choice made earlier is sent back with every
-            // save and stays; `DesktopApp::refuse_unbuilt_secret_files` answers for it.
-            "file" if earner_secrets_mode(cfg.earner_secrets.as_deref()) != "file" => {
+            // A build without the start program cannot deliver secrets as a file, so choosing it
+            // would promise a protection that is not there. A choice made earlier is sent back
+            // with every save and stays; `DesktopApp::secret_files` answers for it.
+            "file"
+                if !secret_files
+                    && earner_secrets_mode(cfg.earner_secrets.as_deref()) != "file" =>
+            {
                 return Err(secret_files_not_built(locale));
             }
             "env" | "file" => next.earner_secrets = Some(norm),
@@ -1413,11 +1424,19 @@ mod tests {
 
     fn choose(cfg: &mut DesktopConfig, value: &str) -> Result<(), String> {
         let values = BTreeMap::from([("earnerSecrets".to_owned(), value.to_owned())]);
-        apply_settings("en", cfg, false, &values).map(|_| ())
+        apply_settings("en", cfg, false, false, &values).map(|_| ())
     }
 
     #[test]
-    fn secrets_as_a_file_cannot_be_chosen_before_it_is_built() {
+    fn secrets_as_a_file_can_be_chosen_with_a_start_program() {
+        let mut cfg = DesktopConfig::default();
+        let values = BTreeMap::from([("earnerSecrets".to_owned(), " FILE ".to_owned())]);
+        apply_settings("en", &mut cfg, false, true, &values).unwrap();
+        assert_eq!(cfg.earner_secrets.as_deref(), Some("file"));
+    }
+
+    #[test]
+    fn secrets_as_a_file_cannot_be_chosen_without_a_start_program() {
         let mut cfg = DesktopConfig::default();
         let err = choose(&mut cfg, " FILE ").unwrap_err();
         assert!(
@@ -1463,7 +1482,7 @@ mod tests {
                     ("earnerSecrets".to_owned(), sent.to_owned()),
                     ("displayCurrency".to_owned(), "EUR".to_owned()),
                 ]);
-                apply_settings("en", &mut cfg, false, &values).unwrap();
+                apply_settings("en", &mut cfg, false, false, &values).unwrap();
                 assert_eq!(cfg.display_currency, "EUR");
                 assert_eq!(cfg.earner_secrets.as_deref(), Some(mode), "{stored:?}");
                 cfg.earner_secrets = Some(stored.to_owned());

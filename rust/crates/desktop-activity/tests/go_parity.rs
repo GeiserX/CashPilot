@@ -590,6 +590,40 @@ async fn sweep_timeout_keeps_known_failed_removals() {
     assert!(engine.removed_ids().is_empty());
 }
 
+/// The other app can crash and leave its helper. While Activity is off here, it goes as soon as it
+/// may, and after that nobody looks again.
+#[tokio::test]
+async fn a_helper_of_another_folder_is_looked_at_until_it_is_gone() {
+    let now = SystemTime::now();
+    let other = |id: &str, state: &str, since| ProbeRef {
+        id: id.to_owned(),
+        name: format!("probe-{id}"),
+        labels: BTreeMap::from([
+            (PROBE_LABEL.to_owned(), PROBE_KIND.to_owned()),
+            (WORKER_LABEL.to_owned(), "another".to_owned()),
+        ]),
+        state: state.to_owned(),
+        since,
+    };
+    let old = Some(now - Duration::from_secs(60));
+    for (state, since) in [("running", None), ("exited", Some(now)), ("exited", None)] {
+        let engine = Arc::new(FakeActivityEngine::new());
+        let deltas = Arc::new(Deltas::new());
+        let runner = ActivityRunner::new(engine.clone(), "desktop-test".to_owned(), deltas);
+        let look = async |probes| {
+            engine.set_probes(probes);
+            runner.sweep_once(CancellationToken::new()).await;
+            engine.removed_ids()
+        };
+        let none = [""; 0];
+        assert_eq!(look(vec![other("a", state, since)]).await, none, "{state}");
+        let ended = look(vec![other("a", "exited", old)]).await;
+        assert_eq!(ended, ["a"], "{state} {since:?}");
+        let later = look(vec![other("b", "exited", old)]).await;
+        assert_eq!(later, ["a"], "nothing was left");
+    }
+}
+
 #[tokio::test]
 async fn round_timeout_waits_for_its_probe_tasks() {
     // Go `round.go:153`: the round waits for every probe goroutine (`wg.Wait()`)

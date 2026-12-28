@@ -2,15 +2,17 @@
 //!
 //! The command comes from the catalog's `collector.node_read`, never from a
 //! request, and only the matched groups leave this module. Running it inside a
-//! container is B19b's container engine, behind [`ExecRunner`]; a natively run
+//! container is the container engine's, behind [`ExecRunner`]; a natively run
 //! Mysterium node is read over its TequilAPI here.
 
 use crate::EarningsApp;
 use crate::catalog::NodeReadSpec;
 use crate::exchange::RateSource;
+use cashpilot_collectors_live::HttpClient;
 use cashpilot_desktop_app::BoxFuture;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -22,6 +24,8 @@ pub const ERR_NOT_DECLARED: &str = "the catalog declares no node_read for this s
 pub const MYSTERIUM_TEQUILAPI: &str = "http://127.0.0.1:4050";
 /// Go `maxTequilAPIBody`.
 pub const MAX_TEQUILAPI_BODY: usize = 1 << 20;
+/// How long the node has for each answer.
+const NODE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Go `runtime.NativeRuntimeKind`.
 pub const NATIVE_RUNTIME: &str = "native";
 
@@ -202,15 +206,38 @@ pub async fn read_all(
     Ok(outputs.iter().map(|o| r.reading(o)).collect())
 }
 
+/// Reads the figures of the node on this computer, without a proxy.
+pub struct LocalHttp(HttpClient);
+
+impl Default for LocalHttp {
+    fn default() -> Self {
+        Self(HttpClient::new(NODE_TIMEOUT))
+    }
+}
+
+impl RateSource for LocalHttp {
+    fn get(&self, url: String) -> BoxFuture<'_, Result<(u16, Vec<u8>), String>> {
+        self.get_capped(url, MAX_TEQUILAPI_BODY + 1)
+    }
+
+    fn get_capped(&self, url: String, cap: usize) -> BoxFuture<'_, Result<(u16, Vec<u8>), String>> {
+        Box::pin(async move {
+            let client = self.0.clone().with_max_body(cap);
+            let here = IpAddr::V4(Ipv4Addr::LOCALHOST);
+            let resp = client.get_pinned(&url, &[], here).await;
+            let resp = resp.map_err(|e| e.to_string())?;
+            Ok((resp.status, resp.body.to_vec()))
+        })
+    }
+}
+
 async fn tequilapi_get(http: &dyn RateSource, url: String) -> Result<String, String> {
     // Go `tequilapi.go:67`: read at most one byte past the limit while the body
     // streams, so an oversized answer is refused without buffering all of it.
-    let (status, body) = tokio::time::timeout(
-        Duration::from_secs(5),
-        http.get_capped(url, MAX_TEQUILAPI_BODY + 1),
-    )
-    .await
-    .map_err(|_| "TequilAPI request timed out".to_owned())??;
+    let (status, body) =
+        tokio::time::timeout(NODE_TIMEOUT, http.get_capped(url, MAX_TEQUILAPI_BODY + 1))
+            .await
+            .map_err(|_| "TequilAPI request timed out".to_owned())??;
     if !(200..=299).contains(&status) {
         return Err(format!("TequilAPI answered {status}"));
     }
@@ -258,6 +285,8 @@ pub struct NodeReadDeps {
     pub runner: Arc<dyn ExecRunner>,
     /// The loopback HTTP client for a native node's TequilAPI.
     pub local_http: Arc<dyn RateSource>,
+    /// Where the node of this computer gives its figures. The product has [`MYSTERIUM_TEQUILAPI`].
+    pub node_url: String,
 }
 
 impl EarningsApp {
@@ -290,7 +319,7 @@ impl EarningsApp {
             if slug != "mysterium" {
                 return Err(self.t("go.app.node.nativeUnreadable", &[("slug", slug)]));
             }
-            return Ok(read_native(deps.local_http.as_ref(), MYSTERIUM_TEQUILAPI, &reader).await);
+            return Ok(read_native(deps.local_http.as_ref(), &deps.node_url, &reader).await);
         }
         read_all(deps.runner.as_ref(), slug, &reader).await
     }

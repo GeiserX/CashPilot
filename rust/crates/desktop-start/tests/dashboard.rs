@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
-use support::docker::FakeDocker;
+use support::docker::{FakeDocker, uses};
 use support::*;
 use tokio::runtime::Handle;
 use tokio::sync::Notify;
@@ -133,6 +133,232 @@ async fn the_dashboard_says_what_docker_says_now() {
     assert_eq!(state.copies["earner"].len(), 1);
     assert!(state.drift.is_empty());
     docker.set_down(false);
+    app.close().await;
+}
+
+fn figures(row: &impl serde::Serialize) -> (Value, Value) {
+    let row = serde_json::to_value(row).unwrap();
+    (row["cpuPercent"].clone(), row["memoryMb"].clone())
+}
+
+/// The window reads the figures of now for the service and for each copy, in the answer of a
+/// refresh and in the state. One that Docker does not give is not known, which is not zero.
+#[tokio::test]
+async fn the_table_says_what_the_services_use() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new(ENGINE);
+    docker.add("cashpilot-earner", "earner", "running", json!({}));
+    docker.add("cashpilot-earner-2", "earner", "running", copy_2());
+    docker.add("cashpilot-volumes", "volumes", "exited", json!({}));
+    docker.set_stats("cashpilot-earner", uses(25, 23));
+    docker.set_stats("cashpilot-earner-2", uses(50, 11));
+    let app = started(&docker, dir.path());
+    app.in_order().await;
+    let unknown = (Value::Null, Value::Null);
+
+    let rows = app.desktop.refresh_deployments().await.unwrap();
+    let row = |slug: &str| rows.iter().find(|r| r.slug == slug).unwrap();
+    assert_eq!(figures(row("earner")), (json!(25.0), json!(23.0)));
+    assert_eq!(figures(row("volumes")), unknown);
+    let state = app.board_as_it_is().await;
+    assert_eq!(figures(&state.deployments[0]), (json!(25.0), json!(23.0)));
+    assert_eq!(
+        figures(&state.copies["earner"][0]),
+        (json!(50.0), json!(11.0))
+    );
+
+    // Docker has them no more. The rest of the row is there. The look at the logs restarts the
+    // service, and while it holds it nothing is noted.
+    app.desktop.wait_for_checks().await;
+    docker.set_stats("cashpilot-earner", Value::Null);
+    docker.set_stats("cashpilot-earner-2", Value::Null);
+    let state = app.board().await;
+    assert_eq!(status(&state, "earner"), "running");
+    assert_eq!(figures(&state.deployments[0]), unknown);
+    assert_eq!(figures(&state.copies["earner"][0]), unknown);
+    app.close().await;
+}
+
+/// Only copy 2 is left. The row is made from its container, and the figures are those of the copy.
+#[tokio::test]
+async fn the_row_of_a_service_has_no_figures_of_another_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new(ENGINE);
+    docker.add("cashpilot-earner-2", "earner", "running", copy_2());
+    docker.set_stats("cashpilot-earner-2", uses(50, 11));
+    let app = started(&docker, dir.path());
+    app.in_order().await;
+
+    let rows = app.desktop.refresh_deployments().await.unwrap();
+    assert_eq!(rows[0].container_id, "id-cashpilot-earner-2");
+    assert_eq!(rows[0].status, "running");
+    assert_eq!(figures(&rows[0]), (Value::Null, Value::Null));
+    let state = app.board_as_it_is().await;
+    assert_eq!(figures(&state.deployments[0]), (Value::Null, Value::Null));
+    let copy = figures(&state.copies["earner"][0]);
+    assert_eq!(copy, (json!(50.0), json!(11.0)));
+    app.close().await;
+}
+
+/// A refresh whose read is slow ends after a later one. What it read is from before the service was
+/// stopped and started, in the same containers.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_read_does_not_replace_the_figures_of_a_later_one() {
+    const FIRST: &str = "/id-cashpilot-earner/stats";
+    const SECOND: &str = "/id-cashpilot-earner-2/stats";
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new(ENGINE);
+    docker.add("cashpilot-earner", "earner", "running", json!({}));
+    docker.add("cashpilot-earner-2", "earner", "running", copy_2());
+    let use_now = |first, second| {
+        docker.set_stats("cashpilot-earner", first);
+        docker.set_stats("cashpilot-earner-2", second);
+    };
+    use_now(uses(25, 23), uses(25, 5));
+    let app = started(&docker, dir.path());
+    app.in_order().await;
+    // The look of the start and the first one for the usage.
+    until("the first looks", || docker.times(SECOND) >= 2).await;
+
+    docker.hold(FIRST);
+    docker.hold(SECOND);
+    let desktop = app.desktop.clone();
+    let slow = tokio::spawn(async move { desktop.refresh_deployments().await });
+    docker.arrived(FIRST).await;
+    docker.arrived(SECOND).await;
+    app.desktop.stop_service("earner").await.unwrap();
+    app.desktop.start_service("earner").await.unwrap();
+    use_now(uses(50, 11), uses(75, 12));
+    let shown = async || {
+        let state = app.desktop.earnings.get_app_state().await.unwrap();
+        let copy = app.desktop.services.usage_of_copy("id-cashpilot-earner-2");
+        (figures(&state.deployments[0]), copy)
+    };
+    let new = ((json!(50.0), json!(11.0)), (Some(75.0), Some(12.0)));
+    app.desktop.refresh_deployments().await.unwrap();
+    assert_eq!(shown().await, new);
+    assert!(!slow.is_finished());
+
+    use_now(uses(25, 23), uses(25, 5));
+    docker.let_go(FIRST);
+    docker.let_go(SECOND);
+    let rows = slow.await.unwrap().unwrap();
+    assert_eq!(shown().await, new, "the older read came last");
+    assert_eq!(figures(&rows[0]), new.0);
+    app.close().await;
+}
+
+/// Docker lists the containers and then does not say what they use. The status is saved already,
+/// the user can stop the service meanwhile, and the refresh ends well. When the app closes, it
+/// does not wait for the figures.
+#[tokio::test(flavor = "multi_thread")]
+async fn figures_that_do_not_come_hold_up_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new(ENGINE);
+    docker.add("cashpilot-earner", "earner", "running", json!({}));
+    docker.set_stats("cashpilot-earner", uses(25, 23));
+    let app = started(&docker, dir.path());
+    app.in_order().await;
+    // The look of the start and the first one for the usage.
+    until("the first looks", || docker.times("/stats") >= 2).await;
+    let refresh = || {
+        let desktop = app.desktop.clone();
+        tokio::spawn(async move { desktop.refresh_deployments().await })
+    };
+
+    docker.set_status("cashpilot-earner", "exited");
+    app.desktop.refresh_deployments().await.unwrap();
+    docker.set_status("cashpilot-earner", "running");
+    docker.hold("/stats");
+    let held = refresh();
+    docker.arrived("/stats").await;
+    let saved = "SELECT status FROM deployments WHERE slug = 'earner'";
+    let saved: String = db(dir.path()).query_row(saved, [], |r| r.get(0)).unwrap();
+    assert_eq!(saved, "running");
+    let stop = app.desktop.stop_service("earner");
+    let stop = tokio::time::timeout(Duration::from_secs(4), stop).await;
+    stop.expect("the stop waits for the figures").unwrap();
+    assert!(!held.is_finished());
+    docker.let_go("/stats");
+    let rows = held.await.unwrap().unwrap();
+    assert_eq!(figures(&rows[0]), (Value::Null, Value::Null));
+    // Nothing of that look counts for the container that runs again. This reads the rows only: a
+    // look at the logs would restart the service and hold it meanwhile.
+    app.desktop.start_service("earner").await.unwrap();
+    let state = app.desktop.earnings.get_app_state().await.unwrap();
+    assert_eq!(status(&state, "earner"), "running");
+    assert_eq!(figures(&state.deployments[0]), (Value::Null, Value::Null));
+
+    // A refresh of the same container keeps its figures until the new ones are there.
+    app.desktop.refresh_deployments().await.unwrap();
+    docker.set_stats("cashpilot-earner", uses(50, 11));
+    docker.hold("/stats?stream");
+    let next = refresh();
+    docker.arrived("/stats?stream").await;
+    let state = app.desktop.earnings.get_app_state().await.unwrap();
+    assert_eq!(figures(&state.deployments[0]), (json!(25.0), json!(23.0)));
+    docker.let_go("/stats?stream");
+    let rows = next.await.unwrap().unwrap();
+    assert_eq!(figures(&rows[0]), (json!(50.0), json!(11.0)));
+    // Another container of the service never has those of the one before.
+    docker.renew("cashpilot-earner", "id-newer");
+    docker.hold("/stats?stream=");
+    let next = refresh();
+    docker.arrived("/stats?stream=").await;
+    let state = app.desktop.earnings.get_app_state().await.unwrap();
+    assert_eq!(status(&state, "earner"), "running");
+    assert_eq!(figures(&state.deployments[0]), (Value::Null, Value::Null));
+    docker.let_go("/stats?stream=");
+    let rows = next.await.unwrap().unwrap();
+    assert_eq!(figures(&rows[0]), (json!(50.0), json!(11.0)));
+
+    docker.hold("/stats?stream=false");
+    let held = app.closes_during(&docker, "/stats?stream=false", refresh());
+    // Less than the time after which it gives up on a container by itself.
+    let held = tokio::time::timeout(Duration::from_secs(4), held).await;
+    let rows = held.expect("the app waits for the figures").unwrap();
+    assert_eq!(rows[0].status, "running");
+}
+
+/// The line about the LAN fence names what is behind it now, and not what was there at the last
+/// check, which can be five minutes old. Nothing is checked or changed for that.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_line_about_the_fence_says_what_runs_now() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new(ENGINE);
+    let app = started(&docker, dir.path());
+    app.in_order().await;
+    let on = [("isolation".to_owned(), "on".to_owned())];
+    app.save_settings(&on.into()).await.unwrap();
+    app.filtered().await;
+    let inside = async || {
+        let line = app.board_as_it_is().await.isolation.unwrap();
+        assert_eq!((&*line.mode, &*line.state), ("on", "applied"));
+        line.inside
+    };
+    assert_eq!(inside().await, [""; 0]);
+
+    let services = &app.desktop.services;
+    let config = BTreeMap::new();
+    let done = services.deploy("earner", &config, Default::default());
+    done.await.unwrap();
+    let filters = docker.times("/containers/create?name=cashpilot-fence");
+    assert_eq!(inside().await, ["earner"], "deploy");
+    app.desktop.stop_service("earner").await.unwrap();
+    assert_eq!(inside().await, [""; 0], "stop");
+    app.desktop.start_service("earner").await.unwrap();
+    assert_eq!(inside().await, ["earner"], "start");
+
+    // Without an answer the line stays.
+    docker.set_down(true);
+    assert_eq!(inside().await, ["earner"], "no answer");
+    docker.set_down(false);
+    let request = Default::default();
+    let gone = app.desktop.remove_service_report("earner", &request);
+    gone.await.unwrap();
+    assert_eq!(inside().await, [""; 0], "remove");
+    let now = docker.times("/containers/create?name=cashpilot-fence");
+    assert_eq!(now, filters, "the filter was made again");
     app.close().await;
 }
 

@@ -655,6 +655,7 @@ async fn the_link_reads_the_nodes_the_catalog_declares() {
     let read = link.node_reader(Arc::new(NodeReadDeps {
         runner: Arc::clone(&runner) as Arc<_>,
         local_http: Arc::new(NoRates),
+        node_url: String::new(),
     }));
     assert!(read("mysterium".into()).await.is_err(), "no app yet");
     link.attach(&h.earnings);

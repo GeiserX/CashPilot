@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use support::docker::{FakeDocker, LONG};
+use support::docker::{FakeDocker, LONG, uses};
 use support::first_start::Computer;
 use support::*;
 use tokio::runtime::Handle;
@@ -982,6 +982,55 @@ async fn the_table_has_what_a_program_uses() {
 
     app.desktop.stop_service(SLUG).await.unwrap();
     assert_eq!(figures().await, (None, None));
+    app.close().await;
+}
+
+/// A container and a program are in the same table. Each has its own figures, and when those of one
+/// cannot be read, the other keeps its own.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_container_and_a_program_have_each_their_own_figures() {
+    let home = Home::new();
+    let container = "cashpilot-earner";
+    home.docker.add(container, "earner", "running", json!({}));
+    home.docker.set_stats(container, uses(25, 23));
+    let app = home.open();
+    app.in_order().await;
+    app.deploy(Choice::default()).await.unwrap();
+    let state = async || {
+        let rows = app.get_app_state().await.unwrap().deployments;
+        ["earner", SLUG].map(|slug| {
+            let row = rows.iter().find(|r| r.slug == slug).unwrap();
+            assert_eq!(row.status, "running", "{slug}");
+            (row.cpu_percent, row.memory_mb)
+        })
+    };
+    let of_container = (Some(25.0), Some(23.0));
+
+    app.desktop.refresh_deployments().await.unwrap();
+    let [earner, program] = state().await;
+    assert_eq!(earner, of_container);
+    assert_eq!(program.0, None, "the first look");
+    assert!(program.1.is_some_and(|mb| mb > 0.0 && mb != 23.0));
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    app.desktop.refresh_deployments().await.unwrap();
+    let [earner, program] = state().await;
+    assert_eq!(earner, of_container);
+    assert!(program.0.is_some_and(|cpu| cpu != 25.0));
+
+    let list = home.path().join("native/state.json");
+    let good = std::fs::read(&list).unwrap();
+    std::fs::write(&list, "broken").unwrap();
+    let unread = app.desktop.refresh_deployments().await;
+    let without_list = state().await;
+    std::fs::write(&list, good).unwrap();
+    unread.unwrap_err();
+    assert_eq!(without_list, [of_container, (None, None)]);
+
+    home.docker.set_stats(container, json!(null));
+    app.desktop.refresh_deployments().await.unwrap();
+    let [earner, program] = state().await;
+    assert_eq!(earner, (None, None));
+    assert!(program.1.is_some_and(|mb| mb > 0.0));
     app.close().await;
 }
 

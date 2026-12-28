@@ -40,10 +40,11 @@ pub use preflight::{
 use cashpilot_catalog::Catalog;
 use cashpilot_desktop_app::i18n::{join, say};
 use cashpilot_desktop_app::{
-    Back, ContainerError, ContainerRuntime, DeploySpec, DeploymentRecord, DesktopApp, DirectHold,
-    DirectSettled, FenceNetwork, HeldSlug, HiddenTexts, HoldStep, LocalImage, MountSpec,
-    NOT_ON_NETWORK, RemovalPlan, RemovalResult, RemoveOptions, SlugLocker, SlugReleaseGuard,
-    StartGate, StopNote, WalletFile, WalletReport, WalletWords, Work, list_credential_slugs,
+    Back, ContainerError, ContainerRuntime, ContainerStats, DeploySpec, DeploymentRecord,
+    DesktopApp, DirectHold, DirectSettled, FenceNetwork, HeldSlug, HiddenTexts, HoldStep,
+    LocalImage, MountSpec, NOT_ON_NETWORK, RemovalPlan, RemovalResult, RemoveOptions, SlugLocker,
+    SlugReleaseGuard, StartGate, StopNote, WalletFile, WalletReport, WalletWords, Work,
+    list_credential_slugs,
 };
 use cashpilot_desktop_earnings::{redact_url_secrets, scrub_credentials};
 use cashpilot_desktop_runtime::config::{ImageUpdates, load_config};
@@ -52,7 +53,7 @@ use cashpilot_docker_engine::{
     ContainerShape, DEFAULT_STOP_TIMEOUT_SECS, HostGpus, LABEL_CPU_SHARES_HINT, LABEL_CUSTOM,
     LABEL_DISABLE_INIT_HINT, LABEL_ENTRYPOINT_HINT, LABEL_FENCE_GATED, LABEL_MEM_LIMIT_HINT,
     LABEL_MEM_RESERVATION_HINT, LABEL_OOM_SCORE_ADJ_HINT, LABEL_RUNTIME_HINT, build_gpu_resources,
-    container_name, image_for_arch, is_allowed_device, read_host_gpus, shape_drift,
+    container_name, image_for_arch, is_allowed_device, read_host_gpus, secretenv, shape_drift,
     shape_fingerprint,
 };
 use cashpilot_docker_engine::{
@@ -194,6 +195,9 @@ const USER_ROOM: Duration = Duration::from_secs(180);
 const OWN_ROOM: Duration = Duration::from_secs(120);
 /// How long [`ServiceManager::refresh_deployments`] may hold the services.
 const REFRESH_LIMIT: Duration = Duration::from_secs(30);
+/// How long [`ServiceManager::refresh_deployments`] waits for the figures after that. The runtime
+/// gives up on a container earlier and says what it has; this is for one that does not answer.
+const USAGE_LIMIT: Duration = Duration::from_secs(20);
 /// After this time a person who waits for another change reads that.
 const SAY_WAITING: Duration = Duration::from_secs(1);
 
@@ -236,6 +240,11 @@ pub struct ServiceManager {
     /// Containers that the user wants to run, by name, with their service: the note of an earlier
     /// stop could not be removed. The next pass of [`Self::hold_direct`] tries again.
     still_noted: std::sync::Mutex<BTreeMap<String, String>>,
+    /// One reading of the user's own services at a time.
+    own_reload: std::sync::Mutex<()>,
+    /// Why they could not be read the last time, so that it is told once.
+    own_unread: std::sync::Mutex<String>,
+    measured: std::sync::Mutex<Measured>,
     /// Pause after each update deploy (Go `imageupdates.Gap`, 60 s).
     update_gap: std::sync::Mutex<Duration>,
     /// Runs just before a deploy saves its form, so a test can save in between.
@@ -244,6 +253,28 @@ pub struct ServiceManager {
     /// Runs just before a pass records what it stopped, so a test can look at the lock.
     #[cfg(test)]
     before_hold_record: std::sync::Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
+}
+
+/// The CPU in percent and the memory in MB of a container, each as far as it was read.
+type Usage = (Option<f64>, Option<f64>);
+
+/// The newest read of what the containers use. A slow one began before a later one did, so it must
+/// not bring back figures from before a stop.
+#[derive(Default)]
+struct Measured {
+    /// How many reads began.
+    begun: u64,
+    /// Which of them is shown.
+    of: u64,
+    /// What the copies 2 and up used then, by container. [`DesktopApp::note_usage`] has the first.
+    copies: BTreeMap<String, Usage>,
+}
+
+fn usage_of(read: &ContainerStats) -> Usage {
+    (
+        read.cpu_known.then_some(read.cpu_percent),
+        read.memory_known.then_some(read.memory_mb),
+    )
 }
 
 /// The container that a start by the user found, before the fence repaired its network.
@@ -303,6 +334,9 @@ impl ServiceManager {
             update_holds: std::sync::Mutex::new(BTreeMap::new()),
             user_stops: std::sync::Mutex::new(BTreeMap::new()),
             still_noted: std::sync::Mutex::default(),
+            own_reload: std::sync::Mutex::default(),
+            own_unread: std::sync::Mutex::default(),
+            measured: std::sync::Mutex::default(),
             update_gap: std::sync::Mutex::new(image_updates::UPDATE_GAP),
             #[cfg(test)]
             before_deploy_save: std::sync::Mutex::new(None),
@@ -328,6 +362,9 @@ impl ServiceManager {
             update_holds: std::sync::Mutex::new(BTreeMap::new()),
             user_stops: std::sync::Mutex::new(BTreeMap::new()),
             still_noted: std::sync::Mutex::default(),
+            own_reload: std::sync::Mutex::default(),
+            own_unread: std::sync::Mutex::default(),
+            measured: std::sync::Mutex::default(),
             update_gap: std::sync::Mutex::new(image_updates::UPDATE_GAP),
             #[cfg(test)]
             before_deploy_save: std::sync::Mutex::new(None),
@@ -378,16 +415,42 @@ impl ServiceManager {
         Ok((held, alone))
     }
 
-    /// Reload stored custom services from SQLite into the masked catalog overlay.
+    /// Reload stored custom services from SQLite into the masked catalog overlay, and the names and
+    /// images that the app keeps for the bell and for "update available".
     pub fn reload_custom_overlay(&self) -> Result<(), String> {
         self.app.ready()?;
+        // Of two at a time, the one that read the older rows must not be the last to write.
+        let _one = self
+            .own_reload
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let defs = catalog_ops::load_custom_definitions(&self.app)?;
         let masked: Vec<ServiceRecord> = defs
             .into_iter()
             .map(|(slug, def)| custom_as_service(&slug, &def, false))
             .collect();
-        self.catalog.set_custom(masked);
+        if self.catalog.set_custom(masked) {
+            self.app.read_catalog_again()?;
+        }
         Ok(())
+    }
+
+    /// The services of the user for the window, as they are saved now. When they cannot be read,
+    /// the user is told once and what was read before stays, and the next call tries again (Go
+    /// `loadCustom` and `retryCustom`).
+    pub fn own_services(&self) -> Vec<serde_json::Value> {
+        let why = self.reload_custom_overlay().err().unwrap_or_default();
+        let mut told = self
+            .own_unread
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let new = !why.is_empty() && *told != why;
+        told.clone_from(&why);
+        drop(told);
+        if new {
+            self.emit_error("catalog", &why);
+        }
+        self.catalog.own().iter().map(catalog_view::own).collect()
     }
 
     // --- S01 / S02: Catalog ---
@@ -424,12 +487,7 @@ impl ServiceManager {
             svc.docker.image_by_arch.clear();
         }
         let fleet = self.load_fleet_peers()?;
-        let status = self
-            .app
-            .engines()
-            .runtime
-            .status(self.app.cancellation_token())
-            .await;
+        let status = self.app.runtime_status().await;
         let runtime_gap = if status.available || !in_docker {
             String::new()
         } else if !status.message.is_empty() {
@@ -750,14 +808,15 @@ impl ServiceManager {
         let filter = move |text: &str| without_values(text, &secrets);
         so_far.hidden = Some(self.app.hide_in_texts(filter));
         let env = env?;
-        // This build cannot give a container its secrets in a file, and the user asked for that.
-        // They would be plain variables, which Docker shows to anyone who may ask it.
-        let secret = |f: &cashpilot_docker_engine::CatalogEnvField| {
-            f.secret && env.get(&f.key).is_some_and(|v| !v.trim().is_empty())
-        };
-        if svc.docker.env.iter().any(secret) {
+        // The logins that go into a file in the container, if the user chose that.
+        let covered = secretenv::SecretService::from_catalog(&svc.raw, svc.custom);
+        let mut keys_in_file = secretenv::keys_in_file(&covered, slug);
+        keys_in_file.retain(|key| env.get(key).is_some_and(|v| !v.is_empty()));
+        if !keys_in_file.is_empty() {
             self.app.reload_config_off_worker().await?;
-            self.app.refuse_unbuilt_secret_files()?;
+            if !self.app.secret_files()? {
+                keys_in_file.clear();
+            }
         }
         if !values.is_empty() && !is_custom_slug(slug) {
             let (form, keep_key) = deploy_rules::credentials_to_save(&svc, values);
@@ -906,6 +965,8 @@ impl ServiceManager {
             &fence_mode,
             &daemon_facts.os_type,
         )?;
+        spec.keys_in_file.clone_from(&keys_in_file);
+        secretenv::values_for_file(slug, &keys_in_file, &spec.env)?;
         if let Some(hint) = &seed_hint {
             let hint_json =
                 serde_json::to_string(hint).map_err(|e| format!("serialize seed hint: {e}"))?;
@@ -917,7 +978,7 @@ impl ServiceManager {
         }
         let mut copy_specs = Vec::new();
         for inst in 2..=instances {
-            copy_specs.push(build_deploy_spec(
+            let mut copy = build_deploy_spec(
                 &svc,
                 &effective_image,
                 &env,
@@ -927,7 +988,10 @@ impl ServiceManager {
                 fenced,
                 &fence_mode,
                 &daemon_facts.os_type,
-            )?);
+            )?;
+            copy.keys_in_file.clone_from(&keys_in_file);
+            secretenv::values_for_file(slug, &keys_in_file, &copy.env)?;
+            copy_specs.push(copy);
         }
 
         // Without it nobody could say what a deploy that fails has done.
@@ -953,7 +1017,7 @@ impl ServiceManager {
             let runtime = &self.app.engines().runtime;
             // An image that this deploy cannot use must not cost the copy that runs.
             runtime
-                .prepare_image(&spec.image, cancel.clone())
+                .prepare_image(&spec, cancel.clone())
                 .await
                 .map_err(|e| join(&e.to_string(), &say("go.runtime.route.kept", &[])))?;
             // S05: Remove routed/proxied copy first via a bound session before direct deploy.
@@ -1759,6 +1823,7 @@ impl ServiceManager {
         self.app.ready()?;
         let (held, _guard) = self.lock_for_user(slug).await?;
         self.stop_by_user(&held, slug, n, None).await?;
+        self.lock_measured().copies.clear();
         lifecycle::record_runtime_event(&self.app, slug, "copy_stopped", &format!("copy {n}"));
         Ok(())
     }
@@ -1770,6 +1835,7 @@ impl ServiceManager {
         }
         self.app.ready()?;
         let _guard = self.start_by_user(slug, n, false).await?;
+        self.lock_measured().copies.clear();
         lifecycle::record_runtime_event(&self.app, slug, "copy_started", &format!("copy {n}"));
         Ok(())
     }
@@ -2091,13 +2157,77 @@ impl ServiceManager {
     /// service keeps its row and the next refresh records it (Go manager.go:1320-1456).
     ///
     /// It holds many services at once, so it ends after [`REFRESH_LIMIT`], and then each row
-    /// stays as it is. That limit is for Docker and the database together.
+    /// stays as it is. That limit is for Docker and the database together. What the services use
+    /// is read after that, when none is held any more: it takes a second or two, and without it
+    /// the rows are as good.
     pub async fn refresh_deployments(&self) -> Result<Vec<DeploymentRecord>, String> {
         self.app.ready()?;
         let until = tokio::time::Instant::now() + REFRESH_LIMIT;
-        tokio::time::timeout_at(until, self.refresh_held(until))
+        let mut rows = tokio::time::timeout_at(until, self.refresh_held(until))
             .await
-            .map_err(|_| "Docker did not list the containers in time".to_owned())?
+            .map_err(|_| "Docker did not list the containers in time".to_owned())??;
+        self.measure(&rows).await;
+        self.app.fill_usage(&mut rows);
+        Ok(rows)
+    }
+
+    /// Read what the containers of `rows`, and the other copies, use now (Go
+    /// `statsForContainers`). What cannot be read is not known.
+    async fn measure(&self, rows: &[DeploymentRecord]) {
+        let mut rows: Vec<_> = rows.iter().filter(|row| !is_program(row)).collect();
+        if !(rows.iter()).any(|row| row.status == "running" || row.instances > 1) {
+            return;
+        }
+        rows.retain(|row| row.status == "running");
+        let number = {
+            let mut measured = self.lock_measured();
+            measured.begun += 1;
+            measured.begun
+        };
+        // It ends when the app closes, whatever Docker does.
+        let cancel = self.app.cancellation_token();
+        let read = self.app.engines().runtime.stats(cancel);
+        let read = tokio::time::timeout(USAGE_LIMIT, read).await;
+        let read = read.ok().and_then(Result::ok).unwrap_or_default();
+        // Held to the end, so a newer read cannot come between. Whoever has a service can wait for
+        // this lock, and the services below are only tried, so neither waits for the other.
+        let mut measured = self.lock_measured();
+        if number < measured.of {
+            return;
+        }
+        measured.of = number;
+        measured.copies = (read.iter().filter(|c| c.instance > 1))
+            .map(|c| (c.container_id.clone(), usage_of(c)))
+            .collect();
+        for row in rows {
+            // Somebody changes it, or did: the figures can be of the time before.
+            let Ok((_held, _guard)) = self.locker.try_lock(&row.slug) else {
+                continue;
+            };
+            let now = lifecycle::get_deployment(&self.app, &row.slug);
+            if !matches!(&now, Ok(Some(now)) if now.status == "running"
+                && now.container_id == row.container_id)
+            {
+                continue;
+            }
+            // The row can be of a later copy, when the first one is gone. That one has its own.
+            let of_it =
+                (read.iter()).find(|c| c.instance <= 1 && c.container_id == row.container_id);
+            let (cpu, memory) = of_it.map(usage_of).unwrap_or_default();
+            self.app.note_usage(&row.slug, cpu, memory);
+        }
+    }
+
+    /// What copy 2 or up in the container `id` used at the last look.
+    pub fn usage_of_copy(&self, id: &str) -> (Option<f64>, Option<f64>) {
+        let measured = self.lock_measured();
+        measured.copies.get(id).copied().unwrap_or_default()
+    }
+
+    fn lock_measured(&self) -> std::sync::MutexGuard<'_, Measured> {
+        self.measured
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     async fn refresh_held(
@@ -2202,9 +2332,7 @@ impl ServiceManager {
         for slug in missing.iter().chain(other) {
             self.app.note_usage(slug, None, None);
         }
-        let mut now = lifecycle::list_deployments(&self.app)?;
-        self.app.fill_usage(&mut now);
-        Ok(now)
+        lifecycle::list_deployments(&self.app)
     }
 
     // --- S21–S23: Custom Services ---
@@ -3579,7 +3707,7 @@ requirements:
         let null = serde_json::Value::Null;
         assert_eq!(rows().await, [(); 2].map(|()| (null.clone(), null.clone())));
 
-        h.app.note_usage("pawns", Some(28.5), None);
+        h.runtime.set_usage("pawns", 1, Some(28.5), None);
         let known = (serde_json::json!(28.5), null);
         assert_eq!(rows().await, [known.clone(), known]);
         let stored = lifecycle::get_deployment(&h.app, "pawns").unwrap().unwrap();
@@ -3602,9 +3730,13 @@ requirements:
         let noted = (Some(1.5), Some(20.0));
         let note = || h.app.note_usage("pawns", noted.0, noted.1);
 
-        note();
+        h.runtime.set_usage("pawns", 1, noted.0, noted.1);
         h.mgr.refresh_deployments().await.unwrap();
         assert_eq!(figures(&h, "pawns"), noted, "the same container");
+        h.runtime.set_usage("pawns", 1, None, None);
+        h.mgr.refresh_deployments().await.unwrap();
+        assert_eq!(figures(&h, "pawns"), (None, None), "not read this time");
+        note();
         h.mgr.stop_service("pawns").await.unwrap();
         assert_eq!(figures(&h, "pawns"), (None, None), "stop");
         note();
@@ -5215,7 +5347,11 @@ requirements:
         );
         let deployed = |c: &String| c.starts_with("deploy:");
         assert!(!h.runtime.calls()[before..].iter().any(deployed));
-        choose(None);
+        // With the start program the update gives the new container its login as a file.
+        h.runtime.set_start_programs(ct::StartPrograms {
+            amd64: Some(b"for amd64"),
+            arm64: Some(b"for arm64"),
+        });
         // A newer build, because the one before is held.
         h.runtime.set_digests(
             "honeygain/honeygain:0.9.0",
@@ -5227,6 +5363,8 @@ requirements:
             outcomes.get("honeygain").map(String::as_str),
             Some(RESULT_UPDATED)
         );
+        let new = h.runtime.specs().pop().unwrap();
+        assert_eq!(new.keys_in_file, ["HONEYGAIN_PASSWORD"]);
     }
 
     /// The fake runtime, with `deploy` failing the way `DockerEngine` fails an image
@@ -5726,6 +5864,141 @@ requirements:
         assert_eq!(e.unwrap_err().reached, Reached::Refused);
         let calls = h.runtime.calls().split_off(before);
         assert!(!calls.iter().any(|c| c.starts_with("deploy:")), "{calls:?}");
+    }
+
+    fn choose_file(h: &TestHarness) {
+        let dir = image_updates::app_dir_of(&h.app).unwrap();
+        image_updates::update_config_locked(&dir, |cfg| {
+            cfg.earner_secrets = Some("file".to_owned());
+            Ok(())
+        })
+        .unwrap();
+        h.runtime.set_start_programs(ct::StartPrograms {
+            amd64: Some(b"for amd64"),
+            arm64: Some(b"for arm64"),
+        });
+    }
+
+    /// The engine learns which variables go into the file, for every copy.
+    #[tokio::test]
+    async fn every_copy_gets_its_logins_as_a_file() {
+        let h = setup_real_catalog_harness();
+        let hg = honeygain(&sample("hg"));
+        h.mgr.deploy("honeygain", &hg, copies(1)).await.unwrap();
+        assert!(h.runtime.specs()[0].keys_in_file.is_empty(), "not chosen");
+        choose_file(&h);
+        h.mgr.deploy("honeygain", &hg, copies(3)).await.unwrap();
+        let specs = h.runtime.specs().split_off(1);
+        assert_eq!(specs.len(), 3);
+        for spec in &specs {
+            assert_eq!(
+                spec.keys_in_file,
+                ["HONEYGAIN_PASSWORD"],
+                "{}",
+                spec.instance
+            );
+        }
+    }
+
+    /// Two fields with the same text: Docker would show the login under the other name. The text
+    /// says what to do, holds no value, and what runs is not touched.
+    #[tokio::test]
+    async fn one_text_in_two_fields_is_refused_with_the_way_out() {
+        let h = setup_real_catalog_harness();
+        choose_file(&h);
+        let hg = honeygain(&sample("hg"));
+        h.mgr.deploy("honeygain", &hg, copies(1)).await.unwrap();
+        let before = h.runtime.calls().len();
+        let twice = honeygain("a@example.com");
+        let e = h.mgr.deploy("honeygain", &twice, copies(1)).await;
+        let e = e.unwrap_err();
+        assert_eq!(e.reached, Reached::Refused);
+        for part in [
+            "HONEYGAIN_PASSWORD",
+            "HONEYGAIN_EMAIL",
+            "different texts",
+            "delivery\" to env",
+        ] {
+            assert!(e.message.contains(part), "{part}: {}", e.message);
+        }
+        assert!(!e.message.contains("a@example.com"), "{}", e.message);
+        for call in &h.runtime.calls()[before..] {
+            let changes = ["deploy:", "stop:", "remove:", "prepare"];
+            assert!(!changes.iter().any(|c| call.starts_with(c)), "{call}");
+        }
+        assert_eq!(password_of(&h), Some(sample("hg")), "not saved");
+    }
+
+    /// No service of the catalog is refused by its own definition. Every field has its own text,
+    /// also the optional ones, and the first two copies are looked at.
+    #[test]
+    fn every_catalog_service_with_logins_can_have_them_as_a_file() {
+        let h = setup_real_catalog_harness();
+        let programs = ct::StartPrograms {
+            amd64: Some(b"for amd64"),
+            arm64: Some(b"for arm64"),
+        };
+        let image = secretenv::ImageRun {
+            entrypoint: vec!["/app/run".to_owned()],
+            cmd: vec!["serve".to_owned()],
+            user: String::new(),
+        };
+        let mut seen = Vec::new();
+        let all = h.mgr.catalog.shared_catalog();
+        for svc in all.services().iter().map(catalog_ops::service_from_catalog) {
+            let covered = secretenv::SecretService::from_catalog(&svc.raw, svc.custom);
+            let keys = secretenv::keys_in_file(&covered, &svc.slug);
+            if keys.is_empty() || deploy_rules::is_retired_status(&svc.status) {
+                continue;
+            }
+            for optional in [false, true] {
+                let mut env = BTreeMap::new();
+                for (n, field) in svc.docker.env.iter().enumerate() {
+                    let secret = field.secret && !field.has_seed_file;
+                    let text = match (secret, &field.default) {
+                        (true, _) => sample(&format!("{}-{n}", svc.slug)),
+                        (false, preset) if !preset.is_empty() => {
+                            preset.replace("{hostname}", "box")
+                        }
+                        _ => format!("plain{n}"),
+                    };
+                    if field.required || secret || optional {
+                        env.insert(field.key.clone(), text);
+                    }
+                }
+                for copy in 1..=2 {
+                    let mut env = env.clone();
+                    if deploy_rules::apply_copy_env(&svc, &mut env, copy).is_err() {
+                        continue;
+                    }
+                    let template = svc.docker.command.trim();
+                    let cmd = deploy_rules::build_command_args(template, &env);
+                    let entrypoint = &svc.docker.entrypoint;
+                    for machine in ["amd64", "arm64"] {
+                        let at = format!("{} copy {copy} on {machine}", svc.slug);
+                        let plan = secretenv::plan_secrets(&secretenv::PlanInput {
+                            slug: &svc.slug,
+                            keys: &keys,
+                            env: &env,
+                            cmd: &cmd,
+                            entrypoint: (!entrypoint.is_empty()).then_some(entrypoint),
+                            image: &image,
+                            shim: programs.of(machine),
+                        });
+                        let plan = plan.unwrap_or_else(|e| panic!("{at}: {e:?}"));
+                        let plan = plan.unwrap_or_else(|| panic!("{at}: nothing in the file"));
+                        assert_eq!(plan.keys, keys, "{at}");
+                        let kept = format!("{:?} {:?}", plan.env, plan.cmd);
+                        for key in &keys {
+                            assert!(!kept.contains(&env[key]), "{at}: {key}");
+                        }
+                    }
+                }
+            }
+            seen.push(svc.slug);
+        }
+        println!("{} services: {}", seen.len(), seen.join(" "));
+        assert!(seen.len() > 10, "{seen:?}");
     }
 
     /// Docker refuses the first copy. What ran before still runs, so its logins stay.

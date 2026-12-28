@@ -1,8 +1,9 @@
 // Run it with: node scripts/run_dom_checks.mjs wizard_deploy
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { checkPages, openPage } from "./app_page.mjs";
 
-function checkWizard(scenario) {
+function checkWizard({ scenario, own }) {
   const wallet = scenario === "wallet";
   const slug = wallet ? "sia-hostd" : "plain";
   const fieldKey = wallet ? "SIA_STORAGE_DIR" : "DEVICE_NAME";
@@ -23,13 +24,8 @@ function checkWizard(scenario) {
     workerTargets: wallet ? [] : [{ id: 23, name: "garage", online: true, services: [] }],
   };
   const box = { slug: "custom-box", name: "Box", image: "fixture/box:1", env: [], dataPath: "/data" };
-  if (scenario === "custom") {
-    // GetAppState includes the custom catalog overlay as well as ordinary entries.
-    state.services.push({ slug: box.slug, name: box.name, category: "custom", status: "custom", custom: true,
-      docker: { image: box.image, volumes: ["cashpilot-custom-box-data:/data"] } });
-    state.scaling[box.slug] = { max: 1 };
-    state.workerTargets = [];
-  }
+  let kept = [];
+  if (scenario === "custom") state.workerTargets = [];
   const events = {};
   let finishAdminCheck;
   let finishHydration;
@@ -68,7 +64,19 @@ function checkWizard(scenario) {
   window.onListen = (name, send) => { events[name] = send; };
   window.answers = new Proxy({
     async SaveSettings() { return { environment: [] }; },
-    async ListCustomServices() { return scenario === "custom" ? [box] : []; },
+    async ListCustomServices() { return structuredClone(kept); },
+    // From here on GetAppState has it too, as Rust sends it.
+    async SaveCustomService(slug, definition) {
+      if (slug || definition.name !== box.name || definition.image !== box.image) throw Error("Unexpected definition");
+      kept = [box];
+      state.services.push(own);
+      state.scaling[box.slug] = { max: 1 };
+      return structuredClone(box);
+    },
+    async DeleteCustomService(slug) {
+      kept = kept.filter((service) => service.slug !== slug);
+      state.services = state.services.filter((service) => service.slug !== slug);
+    },
     async GetAppState() {
       if (wallet && settings && !finishRefresh) {
         return new Promise(resolve => { finishRefresh = () => resolve(structuredClone(state)); });
@@ -164,13 +172,34 @@ function checkWizard(scenario) {
       const noGuideToast = !q("#toast-stack .notification-item");
       click('[data-view="catalog"]');
       const button = '.custom-services [data-service="custom-box"]';
+      await until(() => q("[data-custom-new]"), "the button for an own service");
+      const before = q(button) !== null;
+      click("[data-custom-new]");
+      for (const field of ["name", "image", "dataPath"]) q(`[data-custom-field="${field}"]`).value = box[field];
+      click("[data-custom-save]");
       await until(() => q(button), "custom catalog entry");
       click(button);
       await until(() => q(deploy), "custom setup");
       const locked = q("[data-wizard-instances]").disabled;
       click(deploy);
       await until(() => status() === "ok", "custom deploy success");
-      return { opened, noGuideToast, locked, attached: q("[data-deploy-notice]").textContent.includes("cashpilot-custom-box-data") };
+      const attached = q("[data-deploy-notice]").textContent.includes("cashpilot-custom-box-data");
+      click('[data-view="catalog"]');
+      const remove = () => q('[data-custom-delete="custom-box"]');
+      await until(remove, "the button to delete it");
+      const heldWhileDeployed = remove().disabled;
+      // It is removed on the dashboard, as Rust then tells.
+      click('[data-view="dashboard"]');
+      await until(() => document.body.textContent.includes(box.name), "its row on the dashboard");
+      state.deployments = [];
+      events["deployment:changed"]();
+      await until(() => !q("main").textContent.includes(box.name), "the dashboard without it");
+      click('[data-view="catalog"]');
+      await until(() => remove()?.disabled === false, "the button after the service was removed");
+      allowReplacement = true;
+      click('[data-custom-delete="custom-box"]');
+      await until(() => !document.querySelector('[data-service="custom-box"]'), "the page without it");
+      return { opened, noGuideToast, before, locked, attached, heldWhileDeployed, asked: questions.length };
     }
     click('[data-view="wizard"]');
     const category = () => q('[data-category="storage"]');
@@ -407,7 +436,7 @@ function checkWizard(scenario) {
 const expected = {
   custom: {
     opened: ["https://geiserx.github.io/CashPilot/income-export/#choose-an-accounting-basis"],
-    noGuideToast: true, locked: true, attached: true,
+    noGuideToast: true, before: false, locked: true, attached: true, heldWhileDeployed: true, asked: 1,
   },
   wallet: {
     settings: {
@@ -442,6 +471,8 @@ const expected = {
     totalFailure: true, partialFailure: true, reopenedUsingSaved: true, partialRetried: true,
   },
 };
+// What Rust sends for an own service: desktop-start's tests/own.rs compares with it.
+const own = JSON.parse(readFileSync(new URL("own_service.json", import.meta.url), "utf8"));
 await checkPages("wizard deploy DOM", expected, async (scenario, wanted) => {
-  assert.deepEqual(await openPage(checkWizard, scenario), wanted);
+  assert.deepEqual(await openPage(checkWizard, { scenario, own }), wanted);
 });

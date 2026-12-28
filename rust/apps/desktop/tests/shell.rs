@@ -2,10 +2,14 @@ use cashpilot_desktop_runtime::handover::guard;
 use cashpilot_desktop_runtime::handover::old_vm::{OsVmHost, VmHost, notice};
 use serde_json::{Value, json};
 use std::process::{Command, Output, Stdio};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// Longer than any command here takes, also on a computer that is busy.
 const LIMIT: Duration = Duration::from_secs(60);
+
+/// The program looks at the other copies of itself, so the tests here start one at a time.
+static RUN_LOCK: Mutex<()> = Mutex::new(());
 
 /// Run the program with what `with` gives it. It has an empty home and data folder and no Docker,
 /// and it is ended after [`LIMIT`].
@@ -14,6 +18,8 @@ const LIMIT: Duration = Duration::from_secs(60);
 /// open the app of whoever runs the tests, and the keychain and the jobs of the system do not
 /// follow `HOME`. So the program is looked at before it starts.
 fn run(with: impl FnOnce(&mut Command) -> &mut Command) -> Output {
+    // First, so that it goes last: the program has ended and its handle is closed by then.
+    let _run_guard = RUN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let program = env!("CARGO_BIN_EXE_cashpilot-desktop");
     if cfg!(not(feature = "gui")) {
         let plain = b"requires the gui feature";
@@ -221,6 +227,7 @@ fn local_permission_exposes_only_the_desktop_commands() {
             "remove_service_report",
             "restart_now",
             "restart_to_firmware",
+            "retry_server_commands_firewall_removal",
             "reveal_wallet_seed",
             "revoke_session_risk",
             "run_image_updates",
@@ -340,6 +347,7 @@ fn every_fleet_command_is_known_here() {
         "get_mode_state() off_worker",
         "start_as_lead() change",
         "switch_to_lead() change",
+        "retry_server_commands_firewall_removal() change",
         "join_cash_pilot(req: JoinRequest) change",
         "deploy_to_worker(slug: String, req: WorkerDeployRequest) change",
         "command_worker_copy(worker_id: i64, slug: String, command: String, instance: i32, named: Vec<i32>) change",

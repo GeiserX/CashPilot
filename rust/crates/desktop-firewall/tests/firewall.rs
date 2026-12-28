@@ -98,6 +98,8 @@ fn windows_parse_named_rule_json_clears_program_on_scope_mismatch() {
             .unwrap();
     assert!(st2.found);
     assert!(st2.program.is_empty());
+    // Whose rule it is is still known.
+    assert_eq!(st2.made_for, "C:\\CashPilot\\cashpilot.exe");
 
     // Wrong subnet -> found stays true, program cleared.
     let any_remote = valid.replace("10.0.0.0/255.0.0.0", "0.0.0.0/0");
@@ -290,6 +292,33 @@ async fn f10_retry_firewall_removal_clears_flag_only_when_absent() {
         .unwrap();
     assert!(!read_pairing(dir.path()).remove_firewall);
     assert_eq!(fw.cleanup_status(cancel).await, FirewallCleanupStatus::None);
+}
+
+/// A rule is ours for this program, and for an earlier copy of the app in any folder.
+#[test]
+fn a_rule_is_only_ours_for_a_copy_of_this_app() {
+    use cashpilot_desktop_firewall::is_this_app;
+    let own = r"C:\Users\me\AppData\Local\CashPilotClub Desktop\CashPilot Desktop.exe";
+    for program in [
+        own,
+        r"C:\Users\me\AppData\Local\Programs\CashPilot Desktop\CashPilot Desktop.exe",
+        r"c:\users\me\appdata\local\programs\cashpilot desktop\cashpilot desktop.EXE",
+        r"D:\Downloads\CashPilot-Desktop-windows-amd64.exe",
+        r"D:\Downloads\CashPilot-Desktop-windows-arm64 (1).exe",
+    ] {
+        assert!(is_this_app(program, own), "{program}");
+    }
+    for program in [
+        "",
+        "Any",
+        r"C:\CashPilot Desktop.exe\other.exe",
+        r"C:\Tools\CashPilot Desktop.exe.exe",
+        r"C:\Tools\not CashPilot Desktop.exe",
+        r"C:\Tools\CashPilot-Desktop-windows-amd64.msi",
+    ] {
+        assert!(!is_this_app(program, own), "{program}");
+    }
+    assert!(is_this_app(r"D:\mine.exe", r"d:\MINE.exe"));
 }
 
 /// F33: Startup firewall recovery detects a leftover rule in lead mode with no pairing

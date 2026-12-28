@@ -73,6 +73,12 @@ pub async fn switch_to_lead(link: State<'_, Link>) -> Result<LeaveResult, String
     change(&link, |f| block_on(f.switch_to_lead())).await
 }
 
+/// Windows asks the user first.
+#[tauri::command]
+pub async fn retry_server_commands_firewall_removal(link: State<'_, Link>) -> Result<(), String> {
+    change(&link, |f| block_on(f.retry_firewall_removal())).await
+}
+
 #[tauri::command]
 pub async fn join_cash_pilot(
     link: State<'_, Link>,

@@ -1,11 +1,19 @@
 //! Startup repair of a publication that stopped between its `config.json` marker and
 //! its `pairing.json` write (Go `internal/config/pairing.go:102-112`, which has none).
 
-use cashpilot_desktop_app::{FakeKeychain, Keychain, KeychainError};
+use cashpilot_desktop_app::traits::{
+    FakeCatalogProvider, FakeContainerRuntime, FakeLanFence, FakePairingEnroller,
+    FakeSchedulerProvider, FakeServiceRegistrar, FakeUpstreamProvider,
+};
+use cashpilot_desktop_app::{
+    DesktopApp, Engines, FakeFirewall, FakeKeychain, Keychain, KeychainError, NoopEventSink,
+    StartupOptions,
+};
 use cashpilot_desktop_fleet::{PairingStore, PairingStoreError, PublicationRepair};
 use cashpilot_desktop_runtime::client_id::ClientIdentity;
 use cashpilot_desktop_runtime::config::{
-    CONFIG_FILE, DesktopConfig, PAIRING_FILE, PairingCredential, detect_desktop_1x, load_config,
+    CONFIG_FILE, DesktopConfig, LEGACY_1X_FILES, PAIRING_FILE, PairingCredential,
+    detect_desktop_1x, load_config,
 };
 use cashpilot_desktop_runtime::keychain::{
     ACCOUNT_LEGACY_ENROL, ACCOUNT_PAIRING, FALLBACK_PAIRING, FALLBACK_PAIRING_ALT, KEYRING_SERVICE,
@@ -14,6 +22,7 @@ use cashpilot_desktop_runtime::keychain::{
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 use tempfile::TempDir;
 
 const OLD: &str = "http://192.168.1.10:8080";
@@ -707,4 +716,115 @@ fn nothing_is_repaired_when_the_marker_agrees_or_is_empty() {
         PublicationRepair::Nothing
     );
     assert_eq!(fs::read(dir.path().join(CONFIG_FILE)).unwrap(), before);
+}
+
+/// A whole start of the app on `dir`.
+fn start(dir: &Path, kc: &Arc<FakeKeychain>) -> Result<(), String> {
+    let app = DesktopApp::new(
+        Engines {
+            runtime: Arc::new(FakeContainerRuntime::default()),
+            lan_fence: Arc::new(FakeLanFence::default()),
+            keychain: Arc::clone(kc) as Arc<dyn Keychain>,
+            registrar: Arc::new(FakeServiceRegistrar::default()),
+            firewall: Arc::new(FakeFirewall::default()),
+            pairing: Arc::new(FakePairingEnroller::default()),
+            catalog: Arc::new(FakeCatalogProvider::default()),
+            scheduler: Arc::new(FakeSchedulerProvider::default()),
+            upstream: Arc::new(FakeUpstreamProvider::default()),
+        },
+        Arc::new(NoopEventSink),
+    );
+    let started = app.startup(StartupOptions::new(dir)).map(|_| ());
+    app.shutdown().unwrap();
+    started
+}
+
+/// The join and the leave that the tests below stop.
+fn changes() -> [(&'static str, PairingCredential); 2] {
+    let none = PairingCredential {
+        revision: String::new(),
+        worker: String::new(),
+        enrolment: String::new(),
+    };
+    [(NEW, cred("wk-2")), ("", none)]
+}
+
+/// An earlier version can leave its pairing files beside a pairing that is complete. The next
+/// join or leave can stop after it marks `config.json`, and the next start completes it.
+#[test]
+fn a_start_completes_a_stopped_change_in_a_folder_that_had_old_files() {
+    for (server, credential) in changes() {
+        let dir = TempDir::new().unwrap();
+        ClientIdentity::load_or_init(dir.path(), Some("pc")).unwrap();
+        let kc = Arc::new(FakeKeychain::new(true));
+        let store = PairingStore::new(dir.path(), kc.as_ref());
+        let old = store.publish_pairing("", OLD, false, cred("wk-1")).unwrap();
+        for name in LEGACY_1X_FILES {
+            fs::write(dir.path().join(name), "leftover").unwrap();
+        }
+        assert_eq!(start(dir.path(), &kc), Ok(()), "{server:?}: before");
+
+        store.set_stop_after_marker(true);
+        let stopped = store.publish_pairing(&old.revision, server, false, credential);
+        assert!(stopped.is_err());
+        let new = marker(dir.path());
+        assert_ne!(new, old.revision);
+        assert_eq!(start(dir.path(), &kc), Ok(()), "{server:?}: after");
+        let now = store.read_pairing().unwrap().unwrap();
+        assert_eq!((now.revision, now.server_url.as_str()), (new, server));
+    }
+}
+
+/// When an old file cannot be removed, the change stops before it marks `config.json`. So the
+/// folder still opens, with the pairing that it had.
+#[test]
+fn an_old_file_that_stays_stops_the_change_and_the_folder_still_opens() {
+    for (server, credential) in changes() {
+        for name in LEGACY_1X_FILES {
+            let dir = TempDir::new().unwrap();
+            ClientIdentity::load_or_init(dir.path(), Some("pc")).unwrap();
+            let kc = Arc::new(FakeKeychain::new(true));
+            let store = PairingStore::new(dir.path(), kc.as_ref());
+            let old = store.publish_pairing("", OLD, false, cred("wk-1")).unwrap();
+            // A folder that is not empty: no system removes it as a file.
+            fs::create_dir_all(dir.path().join(name).join("kept")).unwrap();
+
+            store.set_stop_after_marker(true);
+            let result = store.publish_pairing(&old.revision, server, false, credential.clone());
+            assert_eq!(start(dir.path(), &kc), Ok(()), "{server:?}, {name}");
+            assert!(result.unwrap_err().to_string().contains(name));
+            assert_eq!(marker(dir.path()), old.revision);
+            let (live, key) = store.read_pairing_credential(false).unwrap();
+            assert_eq!((live, key.worker.as_str()), (old, "wk-1"));
+        }
+    }
+}
+
+/// A folder of Desktop 1.x is still refused and stays as it is. So does one whose first
+/// pairing stopped: that pairing keeps the old files until it is complete.
+#[test]
+fn a_start_still_refuses_a_desktop_1x_folder() {
+    for stopped in [false, true] {
+        let dir = TempDir::new().unwrap();
+        let kc = Arc::new(FakeKeychain::new(true));
+        let settings = format!(r#"{{"firstRunComplete":true,"upstreamUrl":"{OLD}"}}"#);
+        fs::write(dir.path().join(CONFIG_FILE), settings).unwrap();
+        for name in LEGACY_1X_FILES {
+            fs::write(dir.path().join(name), "1").unwrap();
+        }
+        if stopped {
+            let store = PairingStore::new(dir.path(), kc.as_ref());
+            store.set_stop_after_marker(true);
+            let result = store.publish_pairing("", NEW, false, cred("wk-1"));
+            assert!(result.is_err());
+            assert_ne!(marker(dir.path()), "");
+        }
+        let before = fs::read(dir.path().join(CONFIG_FILE)).unwrap();
+        let why = start(dir.path(), &kc).unwrap_err();
+        assert!(why.contains("Desktop 1.x"), "{why}");
+        assert_eq!(fs::read(dir.path().join(CONFIG_FILE)).unwrap(), before);
+        for name in LEGACY_1X_FILES {
+            assert_eq!(fs::read_to_string(dir.path().join(name)).unwrap(), "1");
+        }
+    }
 }

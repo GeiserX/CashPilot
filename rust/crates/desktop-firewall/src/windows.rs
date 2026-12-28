@@ -601,6 +601,7 @@ pub fn parse_named_rule_json(
     let mut state = FirewallRuleState {
         found: true,
         program: parsed.program.clone(),
+        made_for: parsed.program.clone(),
         enabled,
         direction: parsed.direction.clone(),
         action: parsed.action.clone(),
@@ -945,11 +946,12 @@ pub(crate) async fn remove_rule_os(
     guard: Option<&FirewallRuleGuard>,
     cancel: CancellationToken,
 ) -> Result<(), FirewallError> {
-    // The untagged rule Go made is recognised only for this program: the trait gives
-    // removal no program, and Go made the rule for the program that runs CashPilot.
-    let program = std::env::current_exe()
-        .ok()
-        .map(|p| p.display().to_string());
+    // The untagged rule Go made is recognised only for a copy of this app. An earlier one
+    // can lie in another folder, so the rule itself says which. The script looks again.
+    let own = std::env::current_exe();
+    let own = own.map_or_else(|_| String::new(), |p| p.display().to_string());
+    let rule = read_rule_os(id, None, None, cancel.clone()).await?;
+    let program = crate::is_rule_to_go(&rule, &own).then_some(rule.made_for);
     let script = match guard {
         Some(g) => guarded_script(
             &remove_rule_script_owned(id, Some(&owner_tag(&g.pairing_path)), program.as_deref()),

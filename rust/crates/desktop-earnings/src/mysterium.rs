@@ -13,6 +13,7 @@ use crate::collect::{Collected, KIND_UNREAD, ProviderError, scrub_credentials};
 use crate::{fields, noderead};
 use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
 use cashpilot_desktop_app::BoxFuture;
+use cashpilot_desktop_app::i18n::say;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -221,8 +222,10 @@ async fn myst_from_nodes(
                 .map(|r| r.error.clone())
         });
         let message = match why {
-            Some(reason) if !reason.is_empty() => format!("Mysterium node unread: {reason}"),
-            _ => "Mysterium node could not be read".to_owned(),
+            Some(reason) if !reason.is_empty() => {
+                say("go.collectors.myst.unreadWhy", &[("reason", &reason)])
+            }
+            _ => say("go.collectors.myst.unread", &[]),
         };
         return Err(ProviderError {
             message,

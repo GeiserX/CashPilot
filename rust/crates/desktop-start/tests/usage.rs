@@ -227,17 +227,36 @@ async fn the_server_gives_the_alert_also_while_docker_is_not_there() {
     };
     let (yes, no) = ((true, true), (false, false));
     assert_eq!(shown().await, (String::new(), yes, yes));
-    let ask = JoinRequest::new(SERVER, "word");
-    let joined = app.desktop.fleet.join_cashpilot(&ask).await;
-    assert!(joined.unwrap().ok);
-    let late = std::time::Instant::now() + Duration::from_secs(30);
-    while shown().await.0.is_empty() {
-        assert!(std::time::Instant::now() < late, "no answer of the server");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    let join = async || {
+        let ask = JoinRequest::new(SERVER, "word");
+        let joined = app.desktop.fleet.join_cashpilot(&ask).await;
+        assert!(joined.unwrap().ok);
+        let late = std::time::Instant::now() + Duration::from_secs(30);
+        while shown().await.0.is_empty() {
+            assert!(std::time::Instant::now() < late, "no answer of the server");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    join().await;
     assert_eq!(shown().await, (SERVER.to_owned(), yes, no));
     app.desktop.fleet.switch_to_lead().await.unwrap();
     assert_eq!(shown().await, (String::new(), yes, yes));
+
+    // The same with readings while the server gives the alerts. What is shown after it is what the
+    // last one of them found, also when that is the end of the alert.
+    for (sent, after) in [(1_000, yes), (90_000_000, no)] {
+        docker.set_down(false);
+        join().await;
+        for back in 0..2 {
+            add_usage(dir.path(), SILENT, hour - back * 3600, sent);
+        }
+        app.read_again(&docker).await;
+        assert_eq!(shown().await, (SERVER.to_owned(), yes, no), "{sent}");
+        docker.set_down(true);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        app.desktop.fleet.switch_to_lead().await.unwrap();
+        assert_eq!(shown().await, (String::new(), yes, after), "{sent}");
+    }
     app.close().await;
 }
 

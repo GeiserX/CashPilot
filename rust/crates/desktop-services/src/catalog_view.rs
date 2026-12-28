@@ -5,7 +5,7 @@
 //! are in the user's language. Every address comes from the English entry, letter by
 //! letter, because it can carry a referral code.
 
-use crate::host_arch_family;
+use crate::{ServiceRecord, host_arch_family};
 pub use cashpilot_catalog::LOCALES;
 use cashpilot_catalog::{Catalog, Overlay, Service};
 use cashpilot_desktop_app::{DesktopApp, NotOffered};
@@ -48,6 +48,9 @@ pub struct ServiceView {
     pub manual_only: bool,
     #[serde(skip_deserializing)]
     pub this_computer: ThisComputer,
+    /// A service of the user, see [`own`]. Those of the catalog do not say it.
+    #[serde(skip_deserializing, skip_serializing_if = "std::ops::Not::not")]
+    pub custom: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -366,6 +369,29 @@ pub fn view(
         reward.site = registrable_domain(&reward.url);
     }
     Ok(view)
+}
+
+/// A service of the user as the screens read it. Its variables and its command stay here, also when
+/// `service` has them: they often are logins. Nobody rated it, and nobody knows its builds.
+pub fn own(service: &ServiceRecord) -> Value {
+    let view = ServiceView {
+        name: service.name.clone(),
+        slug: service.slug.clone(),
+        category: service.category.clone(),
+        status: service.status.clone(),
+        description: service.description.clone(),
+        short_description: service.short_description.clone(),
+        docker: Docker {
+            image: service.docker.image.clone(),
+            volumes: service.docker.volumes.clone(),
+            ..Docker::default()
+        },
+        custom: true,
+        ..ServiceView::default()
+    };
+    let mut sent = serde_json::to_value(view).unwrap_or_default();
+    sent["ratingResult"] = Value::Null;
+    sent
 }
 
 /// The services shipped in this app.

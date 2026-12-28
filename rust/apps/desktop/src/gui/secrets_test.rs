@@ -36,6 +36,7 @@ use cashpilot_desktop_runtime::config::{
 use cashpilot_desktop_runtime::crypto::MasterKey;
 use cashpilot_desktop_runtime::helper::{HelperManager, HelperStatus};
 use cashpilot_desktop_runtime::keychain as kc;
+use cashpilot_desktop_runtime::turn::HelperLock;
 use cashpilot_desktop_services::lifecycle::RemovalRequest;
 use cashpilot_desktop_services::{CustomDefinition, CustomEnv};
 use cashpilot_desktop_shell::{helper, release};
@@ -232,7 +233,7 @@ fn honeygain() -> CatalogEntryMeta {
     entry
 }
 
-fn engines(keychain: Arc<FakeKeychain>) -> Engines {
+pub(super) fn engines(keychain: Arc<FakeKeychain>) -> Engines {
     Engines {
         runtime: Arc::new(FakeContainerRuntime::default()),
         lan_fence: Arc::new(FakeLanFence::default()),
@@ -268,17 +269,10 @@ fn setup_service() -> WinSetupService {
 /// Where no Docker answers. The tests that start the whole app run in a process that has only this.
 const NO_DOCKER: &str = "tcp://127.0.0.1:9";
 
-/// The whole app, as the window has it. The providers that it asks are at `at`.
-fn whole_app(
-    dir: &Path,
-    keychain: Arc<FakeKeychain>,
-    events: Arc<RecordingEventSink>,
-    env: &[(&str, String)],
-    at: &EndpointOverrides,
-) -> Desktop {
+/// The parts of the product, which reach nothing outside of the test. The providers are at `at`.
+fn cut_off(product: Parts, keychain: Arc<FakeKeychain>, at: &EndpointOverrides) -> Parts {
     assert_eq!(std::env::var("DOCKER_HOST").as_deref(), Ok(NO_DOCKER));
-    let product = product_parts();
-    let parts = Parts {
+    Parts {
         others: Engines {
             keychain,
             registrar: Arc::new(FakeServiceRegistrar::default()),
@@ -289,6 +283,7 @@ fn whole_app(
         providers: Providers {
             balances: LiveCollectorRegistry::new(HttpClient::default(), at.clone()),
             rates: Arc::new(NoRates),
+            node: "http://127.0.0.1:9".to_owned(),
         },
         fleet: FleetParts {
             links: LiveDeviceLinkRegistrar::new(HttpClient::default(), at.clone()),
@@ -306,8 +301,18 @@ fn whole_app(
             ..product.activity
         },
         ..product
-    };
-    let desktop = Desktop::new(parts, events);
+    }
+}
+
+/// The whole app, as the window has it. The providers that it asks are at `at`.
+fn whole_app(
+    dir: &Path,
+    keychain: Arc<FakeKeychain>,
+    events: Arc<RecordingEventSink>,
+    env: &[(&str, String)],
+    at: &EndpointOverrides,
+) -> Desktop {
+    let desktop = Desktop::new(cut_off(product_parts(), keychain, at), events);
     let mut opts = StartupOptions::new(dir);
     let env = env.iter().map(|(k, v)| ((*k).to_owned(), v.clone()));
     opts.env = env.collect();
@@ -451,12 +456,41 @@ fn call(command: &str, desk: &Desk, seen: &mut Seen) {
         "takeover_status" => seen.add(at, TakeoverUiStatus::default()),
         "start_note_shown" => seen.add(at, news_are_read(&desk.dir)),
         "get_app_state" => {
-            let mut state = block_on(earnings.get_app_state());
-            if let Ok(state) = &mut state {
-                seen.add(at, fleet.fill(state));
-                seen.add(at, block_on(desk.here.fill_dashboard(state)));
+            // One of the user, with a login. The command is no secret: the editor shows it. The
+            // state has no use for it.
+            let mine = CustomDefinition {
+                name: "Mine".to_owned(),
+                image: "example/mine:1".to_owned(),
+                command: "run --as-typed".to_owned(),
+                env: vec![CustomEnv {
+                    key: "LOGIN".to_owned(),
+                    value: marked("own-login"),
+                    secret: true,
+                }],
+                ..CustomDefinition::default()
+            };
+            let saved = desk.deploys.save_custom_service("", &mine).unwrap();
+            for locale in ["en", "de", "ar"] {
+                let state = block_on(super::state_of(&desk.here, locale.to_owned()));
+                if let Ok(state) = &state {
+                    let sent = |s: &&serde_json::Value| s["slug"] == *saved.slug;
+                    let sent = state.services.iter().find(sent).expect("it is sent");
+                    assert_eq!(sent["custom"], true, "{locale}");
+                    assert!(!sent.to_string().contains("as-typed"), "{locale}");
+                }
+                seen.add(at, state);
             }
-            seen.add(at, state);
+            // One that can be read again is in the whole answer at once, not only in the list.
+            for deleted in [1, 0] {
+                let row = format!("UPDATE custom_services SET deleted = {deleted}");
+                let app = &desk.here.app;
+                let set = app.with_store_mut(|store| store.write(|tx| Ok(tx.execute_batch(&row)?)));
+                set.unwrap().unwrap();
+                let state = block_on(super::state_of(&desk.here, "en".to_owned())).unwrap();
+                let listed = state.services.iter().any(|s| s["slug"] == *saved.slug);
+                let scaled = state.scaling.contains_key(&saved.slug);
+                assert_eq!((listed, scaled), (deleted == 0, deleted == 0));
+            }
             seen.add(at, release::release_notice_at(&desk.dir, "0.0.1"));
         }
         "get_credentials" => {
@@ -663,6 +697,9 @@ fn call(command: &str, desk: &Desk, seen: &mut Seen) {
         }
         "switch_to_lead" => seen.add(at, block_on(fleet.switch_to_lead())),
         "start_as_lead" => seen.add(at, block_on(fleet.start_as_lead())),
+        "retry_server_commands_firewall_removal" => {
+            seen.add(at, block_on(fleet.retry_firewall_removal()));
+        }
         // `a_worker_that_repeats` has a worker for these two.
         "deploy_to_worker" => {
             for slug in ["honeygain", "no-such"] {
@@ -1260,9 +1297,8 @@ fn a_worker_that_repeats() {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     for request in &*asked.lock().unwrap() {
-        // A build without a version sends none.
         let version = &sent_json(request)["system_info"]["version"];
-        assert_eq!(version.as_str().unwrap_or(""), crate::app_version());
+        assert_eq!(version, crate::app_version());
     }
     seen.add("get_mode_state", block_on(fleet.get_mode_state()));
 
@@ -1278,6 +1314,54 @@ fn a_worker_that_repeats() {
     read_logs(dir.path(), &mut seen);
     // Also the key that the hub made for the worker, which has no mark.
     seen.check(&issued);
+}
+
+/// The background helper does the work of the window while no window is open, so a server gets the
+/// same report from both, with the version of this app.
+fn the_helper_reports_what_the_window_reports() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let keychain = Arc::new(FakeKeychain::default());
+    let at = EndpointOverrides::new();
+    let (server, asked) = a_provider_that_repeats("127.0.0.1");
+    // The last one that came after the first `more`.
+    let report = |more: usize| {
+        let late = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while asked.lock().unwrap().len() <= more {
+            assert!(std::time::Instant::now() < late, "no heartbeat came");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let sent = sent_json(asked.lock().unwrap().last().unwrap());
+        sent["system_info"].as_object().unwrap().clone()
+    };
+
+    let events = Arc::new(RecordingEventSink::new());
+    let desktop = whole_app(dir.path(), keychain.clone(), events, &[], &at);
+    let join = serde_json::json!({ "url": server, "key": marked("accepted") });
+    let join = serde_json::from_value(join).unwrap();
+    let joined = block_on(desktop.fleet.join_cashpilot(&join)).unwrap();
+    assert!(joined.ok, "{}", joined.code);
+    // The first request is the join.
+    let window = report(1);
+    desktop.app.shutdown().unwrap();
+    drop(desktop);
+
+    let before = asked.lock().unwrap().len();
+    let lock = HelperLock::try_take(dir.path()).unwrap().unwrap();
+    let turn = WorkTurn::for_helper(dir.path(), &lock).unwrap().unwrap();
+    let worker = crate::helper::Worker::new(dir.path()).unwrap();
+    let folder = dir.path().to_owned();
+    let works = std::thread::spawn(move || {
+        worker.work_with(&folder, turn, |parts| cut_off(parts, keychain, &at))
+    });
+    let helper = report(before);
+    // The helper gives way to a window.
+    let limit = std::time::Duration::from_secs(60);
+    drop(WorkTurn::for_window(dir.path(), limit, &|| false).unwrap());
+    works.join().unwrap().unwrap();
+    assert_eq!(window["version"], crate::app_version());
+    assert_eq!(helper["version"], window["version"]);
+    let names = |report: &serde_json::Map<_, _>| report.keys().cloned().collect::<Vec<String>>();
+    assert_eq!(names(&helper), names(&window));
 }
 
 /// The answer to one heartbeat of a worker.
@@ -1386,7 +1470,7 @@ fn the_search_finds_a_changed_secret() {
     }
 }
 
-/// All three run in a process of their own, because its printed lines are searched too, and
+/// All four run in a process of their own, because its printed lines are searched too, and
 /// because it has no Docker. This process makes the master key, so it can search for it in them.
 #[test]
 fn no_secret_reaches_the_window_or_a_log() {
@@ -1395,6 +1479,7 @@ fn no_secret_reaches_the_window_or_a_log() {
         every_command_without_a_secret(&master);
         a_broken_or_old_file(&master);
         a_worker_that_repeats();
+        the_helper_reports_what_the_window_reports();
         eprintln!("all parts ran");
         return;
     }

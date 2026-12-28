@@ -1140,7 +1140,7 @@ pub struct ActivityRunner {
     pub round_timeout: Duration,
     pub sweep_timeout: Duration,
     busy: tokio::sync::Mutex<()>,
-    /// A sweep found or left no helper, and no round began after it.
+    /// A sweep left no helper of anybody, and no round began after it.
     swept: AtomicBool,
 }
 
@@ -1175,6 +1175,8 @@ impl ActivityRunner {
         let mut targets: Vec<(String, String)> = Vec::new();
         let mut done: usize = 0;
         let mut listed = false;
+        // Another data folder's helper that may not go yet. Its app can have crashed.
+        let mut waits = false;
         let fut = async {
             let Ok(probes) = self.engine.probes(sweep_cancel.clone()).await else {
                 return;
@@ -1182,7 +1184,11 @@ impl ActivityRunner {
             listed = true;
             targets = probes
                 .into_iter()
-                .filter(|p| should_sweep(p, &self.worker, now))
+                .filter(|p| {
+                    let goes = should_sweep(p, &self.worker, now);
+                    waits |= !goes;
+                    goes
+                })
                 .map(|p| (p.id, p.name))
                 .collect();
             while done < targets.len() {
@@ -1197,12 +1203,13 @@ impl ActivityRunner {
             sweep_cancel.cancel();
             left.extend(targets.drain(done..).map(|(_, name)| name));
         }
-        self.swept.store(listed && left.is_empty(), SeqCst);
+        self.swept
+            .store(listed && !waits && left.is_empty(), SeqCst);
         left
     }
 
-    /// While Activity is off: sweep until it succeeds once. A helper that stays keeps a log with
-    /// remote addresses.
+    /// While Activity is off: sweep until no helper is left, also none of another data folder. A
+    /// helper that stays keeps a log with remote addresses.
     pub async fn sweep_once(&self, cancel: CancellationToken) {
         if !self.swept.load(SeqCst) {
             self.sweep(cancel, SystemTime::now()).await;

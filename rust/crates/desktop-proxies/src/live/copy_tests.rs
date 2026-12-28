@@ -202,6 +202,28 @@ async fn a_start_brings_up_the_tunnel_then_the_earner() {
     assert_eq!(s.log(), ["hand tunnel"]);
 }
 
+/// The login of such a copy is a file in the container, so it must stay the same container.
+#[tokio::test]
+async fn a_copy_with_its_login_in_a_file_stops_and_starts_as_it_is() {
+    let s = Scene::new(false).await;
+    let before = {
+        let mut w = s.world();
+        let earner = w.get(EARNER);
+        earner.body["Entrypoint"] = json!(["/run/cashpilot-secret/cashpilot-env"]);
+        earner.body["Cmd"] = json!(["/app/run", "-pass", "${LOGIN}"]);
+        earner.body["Labels"]["cashpilot.secret-env"] = json!("LOGIN");
+        earner.body["Labels"]["cashpilot.secret-env-entrypoint"] = json!("1");
+        (earner.id.clone(), earner.body.clone())
+    };
+    assert!(s.stop().await.unwrap());
+    assert_eq!(s.log(), ["stop tunnel", "stop earner"]);
+    s.start(true, &definition()).await.unwrap();
+    assert_eq!(s.log(), ["hand tunnel", "start tunnel", "start earner"]);
+    let w = s.world();
+    let earner = w.find(EARNER).unwrap();
+    assert_eq!((earner.id.clone(), earner.body.clone()), before);
+}
+
 #[tokio::test]
 async fn an_isolated_copy_starts_on_a_new_gate() {
     let s = Scene::new(true).await;

@@ -2287,3 +2287,37 @@ fn the_commands_can_run_on_any_thread() {
         .await;
     });
 }
+
+#[test]
+fn earlier_desktop_report_keeps_copies_before_the_first_heartbeat() {
+    let (_dir, conn) = open_test_db();
+    let id = device_with_raw_services(&conn, "w", "null");
+    // Desktop 2.3.0 Store.MarkFleetCopy on a worker with no previous report.
+    let row = r#"{"clientId":"","containers":[{"slug":"fixture-a","status":"stopped","instance":1,"managed":true}],"features":null}"#;
+    let save = |raw: &str| {
+        conn.execute(
+            "UPDATE fleet_devices SET report=?1 WHERE id=?2",
+            rusqlite::params![raw, id],
+        )
+        .unwrap();
+    };
+    save(row);
+    let reports = fleet_reports(&conn).unwrap();
+    let report = reports
+        .get(&id)
+        .expect("the worker's report must stay visible");
+    assert!(report.features.is_empty());
+    assert_eq!(report.containers[0].status, "stopped");
+    mark_fleet_copy(&conn, id, "fixture-a", 1, "running").unwrap();
+    assert_eq!(
+        fleet_reports(&conn).unwrap()[&id].containers[0].status,
+        "running"
+    );
+
+    save(r#"{"containers":null,"features":["a"]}"#);
+    let reports = fleet_reports(&conn).unwrap();
+    assert!(reports[&id].containers.is_empty());
+    assert_eq!(reports[&id].features, ["a"]);
+    save(r#"{"containers":false}"#);
+    assert!(!fleet_reports(&conn).unwrap().contains_key(&id));
+}

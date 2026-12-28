@@ -51,9 +51,10 @@ pub struct FleetContainer {
 pub struct FleetReport {
     #[serde(default)]
     pub client_id: String,
-    #[serde(default)]
+    // Go stores a nil slice as null, for example when MarkFleetCopy writes the first report.
+    #[serde(default, deserialize_with = "crate::hub::null_to_default")]
     pub containers: Vec<FleetContainer>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::hub::null_to_default")]
     pub features: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub gpu_grants: BTreeMap<String, Value>,

@@ -22,6 +22,7 @@ pub mod paths;
 pub mod process_probe;
 pub mod process_usage;
 pub mod service_lock;
+pub mod start_program;
 pub mod takeover;
 pub mod task_read;
 pub mod turn;

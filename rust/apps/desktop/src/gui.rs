@@ -174,6 +174,12 @@ async fn win_setup_try<T: Send + 'static>(
         .and_then(|result| result)
 }
 
+/// The state of Docker for the check of this computer: the one that the window has. Called only
+/// from `win_setup`'s spawn_blocking threads, so that blocking here is safe.
+fn engine_status(app: Arc<DesktopApp>) -> EngineStatusFn {
+    Arc::new(move || tauri::async_runtime::block_on(app.runtime_status()))
+}
+
 #[tauri::command]
 async fn host_check(
     setup: State<'_, WinSetupState>,
@@ -322,28 +328,38 @@ async fn start_note_shown(
 #[tauri::command]
 async fn get_app_state(
     app_state: State<'_, DesktopAppState>,
-    money: State<'_, crate::money::Money>,
-    link: State<'_, crate::fleet::Link>,
     here: State<'_, crate::services::Here>,
     shell: State<'_, crate::shell::ShellState>,
     setup: State<'_, WinSetupState>,
 ) -> Result<AppState, String> {
-    let mut state = money.earnings.get_app_state().await?;
-    here.0.fill_dashboard(&mut state).await?;
+    let locale = app_state.0.active_locale().unwrap_or_else(i18n::current);
+    let mut state = state_of(&here.0, locale).await?;
     let guides = win_setup(&setup, &app_state, |s| s.get_runtime_guides()).await?;
     let guides = guides.iter().map(serde_json::to_value);
     state.guides = guides
         .collect::<Result<_, _>>()
         .map_err(|e| e.to_string())?;
     state.release_notice = shell.release_notice();
-    let locale = app_state.0.active_locale().unwrap_or_else(i18n::current);
-    let fleet = Arc::clone(&link.fleet);
-    let desktop = here.0.clone();
+    Ok(state)
+}
+
+/// The state for the window, without the guides and the news of a release.
+async fn state_of(desktop: &Desktop, locale: String) -> Result<AppState, String> {
+    desktop.app.ready()?;
+    // First: the bell, the outdated services and the scaling of this answer come from them.
+    let services = Arc::clone(&desktop.services);
+    let own = tauri::async_runtime::spawn_blocking(move || services.own_services());
+    let own = own.await.map_err(|e| e.to_string())?;
+    let mut state = desktop.earnings.get_app_state().await?;
+    desktop.fill_dashboard(&mut state).await?;
+    let desktop = desktop.clone();
     // The fleet reads the store, and the first call in a language reads its texts.
     let read = tauri::async_runtime::spawn_blocking(move || {
-        fleet.fill(&mut state)?;
+        desktop.fleet.fill(&mut state)?;
         desktop.fill_stalls(&mut state)?;
-        Ok(with_catalog(state, &locale))
+        let mut state = with_catalog(state, &locale);
+        state.services.extend(own);
+        Ok(state)
     });
     read.await.map_err(|e| e.to_string())?
 }
@@ -479,8 +495,8 @@ fn second_launch_action(active: Option<&Path>, launch: &cli::Launch) -> SecondLa
     }
 }
 
-/// The parts of the app that go with this window. A heartbeat names this version.
-fn product_parts() -> Parts {
+/// The parts of the app, for the window and for the helper. A heartbeat names this version.
+pub(crate) fn product_parts() -> Parts {
     let mut parts = Parts::product();
     parts.fleet.version = crate::app_version();
     parts
@@ -567,6 +583,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             crate::fleet::get_mode_state,
             crate::fleet::start_as_lead,
             crate::fleet::switch_to_lead,
+            crate::fleet::retry_server_commands_firewall_removal,
             crate::fleet::join_cash_pilot,
             crate::fleet::deploy_to_worker,
             crate::fleet::command_worker_copy,
@@ -633,7 +650,6 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             });
             app.manage(crate::services::Here(desktop.clone()));
             let desktop_app = Arc::clone(&desktop.app);
-            let setup_runtime = Arc::clone(&desktop_app.engines().runtime);
             app.manage(DesktopAppState(Arc::clone(&desktop_app)));
             app.manage(crate::system::copier(app.handle(), Arc::clone(&desktop_app)));
             // M6: the setup journal lives in this folder's config.json, never in memory.
@@ -642,14 +658,16 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                     cli_data_dir.as_deref(),
                 )
             {
-                // Called only from `win_setup`'s spawn_blocking threads and the host
-                // check, never from an async runtime worker, so blocking here is safe.
-                let engine_status: EngineStatusFn = Arc::new(move || {
-                    tauri::async_runtime::block_on(setup_runtime.status(Default::default()))
+                let engine_status = engine_status(Arc::clone(&desktop_app));
+                let window = app.handle().clone();
+                let read = Arc::new(move || {
+                    let _ = window.emit_to(WINDOW, "runtime:host-checked", ());
                 });
                 let setup = WinSetupService::for_app_dir(app_dir, desktop_locale(), engine_status)
+                    .on_host_read(read)
                     .with_data_dir(chosen_dir)
                     .with_resume_flag(resume_setup_flag);
+                desktop_app.set_this_pc(setup.this_pc());
                 app.manage(WinSetupState(Arc::new(setup)));
             }
 
@@ -1031,6 +1049,8 @@ fn add_note(detail: &mut String, note: &str) {
     detail.push_str(note);
 }
 
+#[cfg(test)]
+mod first_run_test;
 #[cfg(test)]
 pub(crate) mod secrets_test;
 

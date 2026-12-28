@@ -1,6 +1,7 @@
 //! Container engine readiness classification (Go `internal/runtime/engine_state.go:13-175`).
 
-use cashpilot_desktop_app::i18n;
+use crate::i18n;
+use crate::traits::RuntimeStatus;
 use serde::{Deserialize, Serialize};
 
 pub const REASON_RUNNING: &str = "running";
@@ -248,4 +249,28 @@ pub fn access_denied_message(locale: &str, win: bool, h: &HostHints) -> String {
         "go.runtime.engine.deniedWindows",
         &[("group", "docker-users")],
     )
+}
+
+/// What this computer knows about its Docker besides what the engine itself says.
+pub trait ThisPc: Send + Sync {
+    /// What was read last. It returns at once: the state of the app asks this each time.
+    fn hints(&self) -> HostHints;
+
+    /// The next step of the setup of Docker for the user, or `""`.
+    fn setup_task(&self, status: &RuntimeStatus, locale: &str) -> String;
+}
+
+impl RuntimeStatus {
+    /// Say what was seen of Docker: whether it can run the services, why not, and what the user
+    /// can do. Every status of Docker goes through this one, so that an engine which answers but
+    /// runs Windows containers counts nowhere as available. A status without a look at Docker
+    /// stays as it is.
+    pub fn judge(&mut self, locale: &str, host: HostHints) {
+        let Some(seen) = &mut self.seen else { return };
+        seen.host = host;
+        let (reason, message) = classify(locale, seen);
+        self.available = reason == REASON_RUNNING;
+        self.reason = reason.to_owned();
+        self.message = message;
+    }
 }

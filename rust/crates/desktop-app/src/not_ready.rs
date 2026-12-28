@@ -123,7 +123,7 @@ pub const NOT_READY: &[NotReady] = &[
         &["proxiedOnly"]),
     // Work that this build does not do.
     entry("stateRestore", Work, Missing, &[Runtime], "no backup of a service can be put back", "service data backup"),
-    entry("earlierVersionParts", Work, Missing, &[], "of an earlier Desktop version these are missing: own services in the window, the reason why Docker is not ready, logins as a file, the balance from the Mysterium nodes, and the processor and memory of containers in the table", "parts of an earlier version"),
+    entry("earlierVersionParts", Work, Missing, &[], "of an earlier Desktop version this is missing: logins as a file", "parts of an earlier version"),
     entry("secureVm", Work, Missing, &[], "the Secure VM cannot be installed, used or removed", "Secure VM"),
 ];
 
@@ -146,7 +146,7 @@ pub const COMMANDS: &[(&str, &[&str])] = &[
     ("stateRestore", &["choose_restore_file", "restore_state_backup", "unfinished_restores", "discard_partial_restore"]),
     ("secureVm", &["secure_vm_status", "secure_vm_install", "secure_vm_pick_iso", "secure_vm_set_media", "secure_vm_verify", "secure_vm_undo", "secure_vm_place", "secure_vm_undo_plan", "secure_vm_open_screen", "secure_vm_start", "secure_vm_stop", "secure_vm_remove_host_copies"]),
     ("route", &["get_proxies_state", "save_proxy", "delete_proxy", "check_proxy_list", "add_proxy_list", "test_proxy", "deploy_proxied_copy", "stop_proxied_copy", "start_proxied_copy", "remove_proxied_copy", "reset_proxy_usage", "deploy_service_routed"]),
-    ("serverCommands", &["set_server_commands", "allow_server_commands_through_firewall", "retry_server_commands_firewall_removal"]),
+    ("serverCommands", &["set_server_commands", "allow_server_commands_through_firewall"]),
     ("stateBackups", &["confirm_state_backup", "undo_state_backup", "export_state_backup"]),
 ];
 

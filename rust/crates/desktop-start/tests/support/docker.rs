@@ -5,7 +5,7 @@ use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
 use hyper::{Method, Request, Response, StatusCode};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -23,8 +23,10 @@ struct State {
     down: bool,
     /// A connection is taken, and then nothing comes.
     hangs: bool,
-    /// It hangs from the first request on that has this in it.
-    hangs_at: Option<String>,
+    /// It runs Windows containers.
+    windows: bool,
+    /// It hangs once a request had each of these in it, in this order.
+    hangs_at: VecDeque<String>,
     containers: Vec<Value>,
     networks: Vec<Value>,
     volumes: BTreeSet<String>,
@@ -32,6 +34,10 @@ struct State {
     wallet: Option<Vec<u8>>,
     /// What a container that makes a wallet prints, and a helper of Activity.
     prints: String,
+    /// The answer to a command in a container, and its exit code, by the name of the container.
+    execs: BTreeMap<String, (Vec<u8>, i64)>,
+    /// The commands that Docker was asked for: the path and the body.
+    asked_execs: Vec<(String, Value)>,
     /// What each new container was made of, also of those that are gone.
     made_of: Vec<(String, Value)>,
     /// `METHOD path?query` without the version, in the order of their arrival.
@@ -47,6 +53,17 @@ struct State {
     made: usize,
     /// The build that each image name stands for, when it is not the usual one.
     builds: BTreeMap<String, String>,
+}
+
+/// It uses `cpu` percent of four processors, and `memory` MB beside the files that Docker holds.
+pub fn uses(cpu: u64, memory: u64) -> Value {
+    json!({
+        "cpu_stats": {
+            "cpu_usage": {"total_usage": 1_000 + cpu * 25}, "system_cpu_usage": 20_000, "online_cpus": 4,
+        },
+        "precpu_stats": {"cpu_usage": {"total_usage": 1_000}, "system_cpu_usage": 10_000},
+        "memory_stats": {"usage": (memory + 9) << 20, "stats": {"inactive_file": 9 << 20}},
+    })
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -144,7 +161,10 @@ impl FakeDocker {
         let line = decoded(&format!("{method} {uri}"));
         let hangs = {
             let mut s = self.lock();
-            s.hangs |= s.hangs_at.as_ref().is_some_and(|at| line.contains(at));
+            if s.hangs_at.front().is_some_and(|at| line.contains(at)) {
+                s.hangs_at.pop_front();
+                s.hangs |= s.hangs_at.is_empty();
+            }
             s.hangs
         };
         if hangs {
@@ -256,8 +276,23 @@ impl FakeDocker {
         self.lock().hangs = true;
     }
 
+    /// Docker Desktop can be switched between Windows and Linux containers while it runs.
+    pub fn set_windows(&self, windows: bool) {
+        self.lock().windows = windows;
+    }
+
     pub fn hang_at(&self, what: &str) {
-        self.lock().hangs_at = Some(what.to_owned());
+        self.hang_at_the_end_of(&[what]);
+    }
+
+    /// The same, but at the last of `these`, once the others came before it in this order.
+    pub fn hang_at_the_end_of(&self, these: &[&str]) {
+        self.lock().hangs_at = these.iter().map(|what| (*what).to_owned()).collect();
+    }
+
+    /// Wait until it hangs.
+    pub async fn hung(&self) {
+        self.wait("request that hangs", |s| s.hangs).await;
     }
 
     pub fn set_id(&self, id: &str) {
@@ -324,6 +359,20 @@ impl FakeDocker {
         self.lock().prints = text.to_owned();
     }
 
+    /// What a command in the container `name` prints from now on, and its exit code.
+    pub fn answers_in(&self, name: &str, text: &str, code: i64) {
+        self.sends_in(name, framed(text), code);
+    }
+
+    /// The same, but these bytes are the whole answer of Docker.
+    pub fn sends_in(&self, name: &str, answer: Vec<u8>, code: i64) {
+        self.lock().execs.insert(name.to_owned(), (answer, code));
+    }
+
+    pub fn asked_execs(&self) -> Vec<(String, Value)> {
+        self.lock().asked_execs.clone()
+    }
+
     /// The data of the service is gone, and its wallet with it.
     pub fn loses_the_wallet(&self) {
         self.lock().wallet = None;
@@ -354,6 +403,16 @@ impl FakeDocker {
             "networks": {"eth0": {"rx_bytes": received, "tx_bytes": sent}},
             "memory_stats": {"usage": 64 * 1024 * 1024, "limit": 1024 * 1024 * 1024},
         });
+    }
+
+    /// Somebody made this container again.
+    pub fn renew(&self, name: &str, id: &str) {
+        self.lock().find(name).unwrap()["Id"] = json!(id);
+    }
+
+    /// What the container uses, as the engine says it. Without it the engine has no answer.
+    pub fn set_stats(&self, name: &str, stats: Value) {
+        self.lock().find(name).unwrap()["Stats"] = stats;
     }
 
     pub fn id(&self, name: &str) -> Option<String> {
@@ -458,9 +517,17 @@ impl State {
         let body = || serde_json::from_slice::<Value>(sent).unwrap_or(Value::Null);
         let missing = || answer(404, json!({"message": "No such container"}));
         let filters = asked_for(uri, "filters").map_or(Value::Null, |f| f.parse().unwrap());
+        if let ("POST", ["containers", _, "exec"] | ["exec", _, "start"]) =
+            (method.as_str(), parts.as_slice())
+        {
+            self.asked_execs.push((parts.join("/"), body()));
+        }
         match (method.as_str(), parts.as_slice()) {
             ("GET", ["_ping"]) => raw(200, b"OK".to_vec()),
-            ("GET", ["info"]) => answer(200, json!({"ID": self.id, "OSType": "linux"})),
+            ("GET", ["info"]) => {
+                let os = if self.windows { "windows" } else { "linux" };
+                answer(200, json!({"ID": self.id, "OSType": os}))
+            }
             ("GET", ["version"]) => answer(200, json!({"Version": "27.3.1", "ApiVersion": "1.45"})),
             ("GET", ["images", name @ .., "json"]) => {
                 let name = name.join("/");
@@ -533,6 +600,21 @@ impl State {
                 Some(c) if !c["Stats"].is_null() => answer(200, c["Stats"].clone()),
                 _ => missing(),
             },
+            ("POST", ["containers", id, "exec"]) => match self.find(id) {
+                Some(c) => {
+                    let name = c["Name"].as_str().unwrap().trim_start_matches('/');
+                    answer(201, json!({"Id": format!("exec-{name}")}))
+                }
+                None => missing(),
+            },
+            (_, ["exec", id, what]) => {
+                let name = id.strip_prefix("exec-").unwrap();
+                let (said, code) = self.execs.get(name).cloned().unwrap_or_default();
+                match *what {
+                    "start" => raw(200, said),
+                    _ => answer(200, json!({"Running": false, "ExitCode": code})),
+                }
+            }
             (_, ["containers", id, what]) => {
                 self.made += 1;
                 let now = format!("2026-12-25T01:00:00.{:09}Z", self.made);
@@ -573,10 +655,7 @@ impl State {
                             true => prints,
                             false => text.to_string(),
                         };
-                        let mut log = vec![1, 0, 0, 0];
-                        log.extend_from_slice(&(text.len() as u32).to_be_bytes());
-                        log.extend_from_slice(text.as_bytes());
-                        return raw(200, log);
+                        return raw(200, framed(&text));
                     }
                     _ => return answer(404, json!({"message": "unknown to this Docker"})),
                 }
@@ -642,6 +721,14 @@ impl State {
     }
 }
 
+/// `text` as Docker sends what a container printed.
+pub fn framed(text: &str) -> Vec<u8> {
+    let mut all = vec![1, 0, 0, 0];
+    all.extend_from_slice(&(text.len() as u32).to_be_bytes());
+    all.extend_from_slice(text.as_bytes());
+    all
+}
+
 fn listed(c: &Value) -> Value {
     json!({
         "Id": c["Id"], "Names": [c["Name"]], "Image": c["Image"], "Labels": c["Labels"],
@@ -673,6 +760,7 @@ fn inspected(c: &Value) -> Value {
             "Status": c["Status"], "Running": c["Status"] == "running",
             "Error": c.get("Error").cloned().unwrap_or(json!("")),
             "StartedAt": c["StartedAt"], "RestartCount": 0,
+            "FinishedAt": c.get("FinishedAt").cloned().unwrap_or(json!("")),
         },
         "Config": {"Image": c["Image"], "Env": c["Env"], "Labels": c["Labels"]},
         "HostConfig": c["HostConfig"], "NetworkSettings": {"Networks": c["Networks"]},

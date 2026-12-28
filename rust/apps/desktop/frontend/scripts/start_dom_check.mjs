@@ -20,7 +20,7 @@ function scenario(name) {
     deployments: [{ slug: "honeygain", containerId: "honeygain0123", name: "cashpilot-honeygain", image: "example/honeygain:1", status: "running", runtime: "docker", cpuPercent: 0, memoryMb: 0, instances: 1 }],
     earnings: [], notifications: [], guides: [], currencies: ["USD"], outdatedServices: [], workerTargets: [],
   };
-  const says = (active) => ({ preference: "", active, system: active, languages: [{ code: active, name: active }], messages: { "boot.failed.title": `failed in ${active}` } });
+  const says = (active) => ({ preference: "", active, system: active, languages: [{ code: active, name: active }], messages: { "boot.starting.title": `starting in ${active}`, "boot.failed.title": `failed in ${active}` } });
   const resume = (active) => ({ active });
   const answers = {
     TakeoverStatus: () => ({ state: "done", reason: "", detail: "" }),
@@ -136,7 +136,7 @@ function scenario(name) {
       const slow = [document.documentElement.lang, q("h1").textContent];
       held.GetAppState[0].reject("the store is locked");
       await wait(300);
-      return [...slow, document.documentElement.lang, q("[data-boot] pre").textContent];
+      return [...slow, document.documentElement.lang, q("h1").textContent, q("[data-boot] pre").textContent];
     },
     async "a request for the setup that comes late"() {
       hold.TakeSetupResume = true;
@@ -309,7 +309,7 @@ await checkPages("start DOM", {
   "an old language that comes late": ["Dashboard", "es", "Dashboard", "es", "ltr", true],
   "a language that comes while the failed page is shown": [true, "en"],
   "an old language that fails late": ["Dashboard", "es"],
-  "the language of the page that failed": ["es", "failed in es", "es", "the store is locked"],
+  "the language of the page that failed": ["es", "starting in es", "es", "failed in es", "the store is locked"],
   "a request for the setup that comes late": [true, "Runtime"],
   "a request that comes late while the next read hangs": ["Runtime", 0],
   "a request that comes late while a second question for it hangs": ["Dashboard", "Runtime", 0],

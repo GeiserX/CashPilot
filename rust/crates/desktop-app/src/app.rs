@@ -8,6 +8,7 @@
 use crate::SlugLocker;
 use crate::activity_notices::{activity_notifications, now_unix};
 use crate::credentials::{self, CredentialError};
+use crate::engine_state::ThisPc;
 use crate::events::{AppEvent, ERR_SETTINGS_LOCKED, ERR_STILL_STARTING, EventSink};
 use crate::i18n;
 use crate::image_notices::image_update_notifications;
@@ -44,6 +45,7 @@ use cashpilot_desktop_runtime::client_id::ClientIdentity;
 use cashpilot_desktop_runtime::config::{
     CONFIG_LOCK_FILE, ConfigSnapshot, DesktopConfig, PAIRING_FILE, PAIRING_LOCK_FILE, Pairing,
     PairingCredential, PendingCarryOver, carry_over_env_into_config, load_config,
+    remove_old_pairing_files,
 };
 #[cfg(test)]
 use cashpilot_desktop_runtime::config::{read_pairing, save_config};
@@ -367,6 +369,8 @@ pub struct DesktopApp {
     due: Due,
     /// See [`Self::set_native_services`].
     native_services: OnceLock<Vec<String>>,
+    /// See [`Self::set_this_pc`].
+    this_pc: OnceLock<Arc<dyn ThisPc>>,
     /// See [`Self::note_usage`].
     usage: Mutex<BTreeMap<String, Usage>>,
 }
@@ -482,6 +486,7 @@ impl DesktopApp {
             due: Due::default(),
             hidden: Arc::default(),
             native_services: OnceLock::new(),
+            this_pc: OnceLock::new(),
             usage: Mutex::default(),
         }
     }
@@ -548,12 +553,24 @@ impl DesktopApp {
         let _ = self.native_services.set(names);
     }
 
-    /// What Docker says, and which services run without it.
-    async fn runtime_status(&self) -> crate::RuntimeStatus {
+    /// Who knows this computer, so that the state of Docker can say what is missing. Said once.
+    pub fn set_this_pc(&self, pc: Arc<dyn ThisPc>) {
+        let _ = self.this_pc.set(pc);
+    }
+
+    /// What Docker says, and which services run without it. All that shows or uses the state of
+    /// Docker takes this one.
+    pub async fn runtime_status(&self) -> crate::RuntimeStatus {
         let cancel = self.cancellation_token();
         let mut status = self.engines.runtime.status(cancel).await;
         status.native_services = self.native_services.get().cloned().unwrap_or_default();
         status.native_available = !status.native_services.is_empty();
+        let locale = self.active_locale().unwrap_or_else(i18n::current);
+        let pc = self.this_pc.get();
+        status.judge(&locale, pc.map(|pc| pc.hints()).unwrap_or_default());
+        if let Some(pc) = pc {
+            status.setup_task = pc.setup_task(&status, &locale);
+        }
         status
     }
 
@@ -1388,7 +1405,8 @@ impl DesktopApp {
 
         // Pre-validate non-pairing settings before touching pairing or disk.
         let mut preview_cfg = snapshot_cfg.clone();
-        let _ = apply_settings(&locale, &mut preview_cfg, env_proxied_only, values)?;
+        let files = self.engines.runtime.start_programs().any();
+        let _ = apply_settings(&locale, &mut preview_cfg, env_proxied_only, files, values)?;
 
         let has_addr = values.contains_key("upstreamUrl");
         let has_key = values.contains_key("upstreamKey");
@@ -1533,7 +1551,8 @@ impl DesktopApp {
                     // delivered, as on the direct publication path; the caller gets the error.
                     let (committed_cfg, _) = load_config(&dir)?;
                     let mut disk_cfg = committed_cfg.clone();
-                    match apply_settings(&locale, &mut disk_cfg, env_proxied_only, &values) {
+                    match apply_settings(&locale, &mut disk_cfg, env_proxied_only, files, &values)
+                    {
                         Ok(outcome) => {
                             // The join is complete, so nothing can take it back.
                             disk_cfg.set_hub_note(None);
@@ -1628,6 +1647,7 @@ impl DesktopApp {
                     &kc_lock,
                     firewall_needed,
                     env_proxied_only,
+                    files,
                     &values,
                     &pairing_plan,
                     write_file_atomic,
@@ -3088,6 +3108,7 @@ fn save_settings_locked_with(
     keychain_lock: &KeychainLockPath,
     firewall_needed: bool,
     env_proxied_only: bool,
+    secret_files: bool,
     values: &BTreeMap<String, String>,
     pairing_plan: &PairingPlan,
     write_pairing: impl FnOnce(&Path, &[u8]) -> Result<(), String>,
@@ -3095,7 +3116,13 @@ fn save_settings_locked_with(
 ) -> Result<LockedSave, String> {
     let (disk_cfg, _) = load_config(app_dir)?;
     let mut next_cfg = disk_cfg.clone();
-    let mut outcome = apply_settings(locale, &mut next_cfg, env_proxied_only, values)?;
+    let mut outcome = apply_settings(
+        locale,
+        &mut next_cfg,
+        env_proxied_only,
+        secret_files,
+        values,
+    )?;
 
     let PairingPlan::Publish {
         expected_revision,
@@ -4011,6 +4038,10 @@ fn publish_pairing_locked_with_report(
             "an earlier pairing change to revision {:?} has not completed (pairing.json is at {:?}); save again to complete it first",
             cfg.pairing_revision, disk_rev
         ));
+    }
+    // A first pairing keeps them until it is complete: they can be its source.
+    if !disk_rev.is_empty() {
+        remove_old_pairing_files(app_dir)?;
     }
 
     let mut rev_bytes = [0u8; 8];
@@ -5884,7 +5915,8 @@ fn outdated_services(deployments: &[DeploymentRecord], meta: &[CatalogEntryMeta]
     let by_slug: BTreeMap<&str, &CatalogEntryMeta> =
         meta.iter().map(|m| (m.slug.as_str(), m)).collect();
     let mut out = Vec::new();
-    for dep in deployments {
+    // A program without Docker has the address of its download where the others have an image.
+    for dep in deployments.iter().filter(|d| d.runtime != "native") {
         let Some(entry) = by_slug.get(dep.slug.as_str()) else {
             continue;
         };
@@ -6487,6 +6519,7 @@ mod tests {
             &Ok(None),
             false,
             false,
+            false,
             &values,
             &plan,
             write_file_atomic,
@@ -6939,6 +6972,7 @@ mod tests {
             "en",
             &backend,
             &Ok(None),
+            false,
             false,
             false,
             &values,
@@ -9494,6 +9528,65 @@ mod tests {
             std::fs::read(dir.path().join(PAIRING_FILE)).unwrap(),
             pairing_before
         );
+    }
+
+    /// A save that joins or leaves removes the old pairing files before it changes
+    /// `config.json`. So the next start can complete a change that stopped in between, and
+    /// when a file cannot be removed nothing has changed.
+    #[test]
+    fn old_pairing_files_never_block_a_start_after_a_stopped_save() {
+        use cashpilot_desktop_runtime::config::LEGACY_1X_FILES;
+        const OLD: &str = "https://old-hub.example.test:8443";
+        const NEW: &str = "https://new-hub.example.test:8443";
+        for (server, key, left) in [(NEW, "enr-new", false), ("", "", true)] {
+            for removable in [true, false] {
+                let case = format!("left {left}, removable {removable}");
+                let dir = tempfile::TempDir::new().unwrap();
+                let mut cfg = seed_pairing(dir.path(), "rev-old", OLD, false);
+                assert!(!pairing_owner_id(dir.path()).is_empty());
+                for name in LEGACY_1X_FILES {
+                    let path = dir.path().join(name);
+                    if removable {
+                        std::fs::write(path, "leftover").unwrap();
+                    } else {
+                        std::fs::create_dir_all(path.join("kept")).unwrap();
+                    }
+                }
+                let (engines, kc, _) = test_engines();
+                let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
+                // It ends like a process that stops right before it writes pairing.json.
+                let saved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    publish_pairing_locked_with(
+                        dir.path(),
+                        &KeychainBackendAdapter(kc.as_ref()),
+                        &Ok(None),
+                        false,
+                        &mut cfg,
+                        "rev-old",
+                        server,
+                        key,
+                        "",
+                        left,
+                        |_path, _bytes| panic!("stopped"),
+                    )
+                }));
+                let started = app.startup(StartupOptions::new(dir.path())).map(|_| ());
+                assert_eq!(started, Ok(()), "{case}");
+                let (cfg, _) = load_config(dir.path()).unwrap();
+                let pairing = read_pairing_file(dir.path()).unwrap().unwrap();
+                assert_eq!(cfg.pairing_revision, pairing.revision, "{case}");
+                assert_eq!(cfg.upstream_url, pairing.server_url, "{case}");
+                if removable {
+                    assert!(saved.is_err(), "{case}");
+                    assert_ne!(pairing.revision, "rev-old", "{case}");
+                    assert_eq!(pairing.server_url, server, "{case}");
+                } else {
+                    assert!(saved.unwrap().is_err(), "{case}");
+                    assert_eq!(pairing.revision, "rev-old", "{case}");
+                    assert_eq!(pairing.server_url, OLD, "{case}");
+                }
+            }
+        }
     }
 
     /// Both pairing.json writers (a publication, and the recovery that completes an
