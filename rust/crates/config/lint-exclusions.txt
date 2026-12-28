@@ -4,5 +4,6 @@
 CASHPILOT_INSTALL            # README.md: the install script's heredoc delimiter
 CASHPILOT_DAEMON_JSON        # scripts/cashpilot-gvisor: the installer's own input
 CASHPILOT_BUILD_TAG          # build time only, read by option_env! in the Desktop build
+CASHPILOT_START_PROGRAMS     # build time only, read by option_env!/build.rs for the Desktop start programs
 CASHPILOT_URL                # cashpilot-mcp's own setting, in a design mock-up
 CASHPILOT_TOKEN              # cashpilot-mcp's own setting, in a design mock-up
