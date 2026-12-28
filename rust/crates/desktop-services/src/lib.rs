@@ -7627,6 +7627,73 @@ requirements:
         }
     }
 
+    /// A routed service with "logins as a file" on, and Docker rejects the login archive on the
+    /// move to a direct container. The move removes the proxied copy first and this version does
+    /// not bring it back (the set-aside/rollback engine that would is deferred to 4.0.1), so the
+    /// guarantee is narrower and must hold: the user is told the copy is down and how to get it
+    /// back, no half-made direct container is left behind and no login value leaks into the
+    /// message, and the route stays recorded so the service goes on through its proxy.
+    #[tokio::test]
+    async fn a_rejected_file_login_on_a_move_keeps_the_route_and_leaks_nothing() {
+        let pass = sample("hg");
+        let vals = BTreeMap::from([
+            ("HONEYGAIN_EMAIL".to_owned(), "a@example.com".to_owned()),
+            ("HONEYGAIN_PASSWORD".to_owned(), pass.clone()),
+        ]);
+        let h = setup_real_catalog_harness();
+        set_route(&h.app, 7);
+        // "Logins as a file" is the chosen mode and the build carries the start programs, so the
+        // move goes through the file-login path that #1568 turns on.
+        let dir = image_updates::app_dir_of(&h.app).unwrap();
+        image_updates::update_config_locked(&dir, |cfg| {
+            cfg.earner_secrets = Some("file".to_owned());
+            Ok(())
+        })
+        .unwrap();
+        h.runtime.set_start_programs(ct::StartPrograms {
+            amd64: Some(b"for amd64"),
+            arm64: Some(b"for arm64"),
+        });
+        // Docker rejects the login archive: the deploy fails after the proxied copy is removed.
+        h.runtime.set_fail_step("deploy");
+
+        let err = h
+            .mgr
+            .deploy_service_leaving_route("honeygain", &vals, None, Some(1), 7)
+            .await
+            .unwrap_err();
+
+        // The move really ran the leave-route path: the proxied copy was removed before the deploy.
+        let calls = h.runtime.calls();
+        assert!(
+            calls.iter().any(|c| c.contains("remove_all_proxied:honeygain")),
+            "{calls:?}"
+        );
+
+        // 1. The routed copy is reported taken down, with how to get it back (the hint names the
+        // proxy: "Deploy honeygain again, directly or through the proxy").
+        assert!(err.contains("already taken down"), "{err}");
+        assert!(err.contains("Nothing of it runs now"), "{err}");
+        assert!(err.contains("Deploy honeygain again"), "{err}");
+
+        // 2. No half-made direct container was left behind, and the login value is nowhere in the
+        // message.
+        assert!(h.runtime.specs().is_empty(), "a direct container was made");
+        assert!(!err.contains(&pass), "the login value leaked: {err}");
+
+        // 3. The route stays recorded and uncleared, so the service goes on through its proxy, and
+        // a fresh deploy through that proxy works once Docker accepts the login, carrying the file.
+        assert_eq!(h.app.route_of("honeygain"), Ok(Some(7)));
+        assert_eq!(routes_left(&h), 0, "the route was cleared on a failed move");
+        h.runtime.set_fail_step("");
+        h.mgr
+            .deploy_service_leaving_route("honeygain", &vals, None, Some(1), 7)
+            .await
+            .unwrap();
+        let spec = h.runtime.specs().pop().expect("a direct container was made");
+        assert_eq!(spec.keys_in_file, ["HONEYGAIN_PASSWORD"]);
+    }
+
     /// A container that restarts or is paused is not down, and one that nobody could look at may
     /// run.
     #[tokio::test]
