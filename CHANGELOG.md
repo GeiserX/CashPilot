@@ -24,6 +24,7 @@ Releases before `1.0.0` were recorded by hand and are kept verbatim in
 - SIGHUP no longer reloads the catalog. The server and worker ignore the signal.
 - A discontinued service’s balance now excludes confirmed cash-outs dated after the UTC day of its last reading.
 - Desktop 4.0 is part of this release and has the same version as the server. Its files for macOS, Windows and Linux arrive after the server's files.
+- The Windows files are not signed yet, so Windows can show "Windows protected your PC". Check the file first, then choose More info and Run anyway. UPGRADING.md has the steps.
 
 ## [3.7.0] - 2026-12-11
 
