@@ -4,7 +4,8 @@ mod support;
 
 use cashpilot_desktop_app::i18n::say;
 use cashpilot_desktop_app::{
-    AppEvent, AppState, BoxFuture, FakeFirewall, Firewall, FirewallError, JoinRequest, JoinResult,
+    AppEvent, AppState, BoxFuture, FakeFirewall, Firewall, FirewallError, FirewallRuleGuard,
+    FirewallRuleSpec, FirewallRuleState, JoinRequest, JoinResult,
 };
 use cashpilot_desktop_earnings::RecordingEarningsEvents;
 use cashpilot_desktop_firewall::{SERVER_COMMANDS_RULE_ID, server_commands_rule_spec};
@@ -21,7 +22,7 @@ use cashpilot_desktop_services::catalog_view::shipped;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use support::docker::FakeDocker;
@@ -1218,16 +1219,18 @@ async fn a_deploy_and_a_command_reach_the_worker() {
 }
 
 /// This app opens no port for a server. It needs a rule of the firewall only where an earlier
-/// version noted one, so nobody is asked for anything else.
+/// version noted one, or after a leave, so nobody is asked for anything else.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_rule_of_the_firewall_is_needed_only_where_one_was_noted() {
     let docker = FakeDocker::new("ENGINE-1");
-    let noted = json!({"revision": "r", "firewallProgram": "/app/cp"});
+    let noted = json!({"revision": "r", "serverUrl": SERVER, "firewallProgram": "/app/cp"});
     let to_go = json!({"revision": "r", "removeFirewall": true});
-    let none = json!({"revision": "r"});
+    let left = json!({"revision": "r"});
+    let member = json!({"revision": "r", "serverUrl": SERVER});
     for (system, note, needed) in [
         (true, None, false),
-        (true, Some(none.to_string()), false),
+        (true, Some(member.to_string()), false),
+        (true, Some(left.to_string()), true),
         (true, Some(noted.to_string()), true),
         (true, Some(to_go.to_string()), true),
         (true, Some("{".to_owned()), true),
@@ -1446,6 +1449,118 @@ async fn a_rule_that_was_found_has_the_screens_read_again() {
     app.desktop.start_for_the_user(dir.path()).await;
     let news = app.events.0.lock().unwrap().split_off(before);
     assert!(news.contains(&AppEvent::Changed), "{news:?}");
+    app.close().await;
+}
+
+/// The user left a server, the rule of an earlier version is there, and no note names it. Settings
+/// says so when it is open, and only the button there has Windows ask the user.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn after_a_leave_settings_tells_of_a_rule_without_a_note() {
+    let docker = FakeDocker::new("ENGINE-1");
+    let dir = tempfile::tempdir().unwrap();
+    never_joined(dir.path());
+    let config = json!({"mode": "lead", "firstRunComplete": true, "pairingRevision": "r"});
+    std::fs::write(dir.path().join("config.json"), config.to_string()).unwrap();
+    let left = json!({"revision": "r"}).to_string();
+    std::fs::write(dir.path().join("pairing.json"), left).unwrap();
+    let windows = windows_with_a_rule(OLD_PROGRAM).await;
+    let made = windows.calls();
+
+    let app = on_windows(&docker, dir.path(), &windows);
+    app.desktop.start_for_the_user(dir.path()).await;
+    // What the window reads again and again, and a save, do not read the firewall.
+    app.shown().await;
+    app.save("collectIntervalMinutes", "120").await;
+    app.shown().await;
+    assert_eq!(windows.calls(), made);
+
+    let to_go = say("go.app.firewall.cleanupPending", &[]);
+    assert_eq!(app.rule_to_go().await, to_go);
+    assert_eq!(questions(&windows), 0, "{:?}", windows.calls());
+    app.desktop.fleet.retry_firewall_removal().await.unwrap();
+    assert_eq!(app.rule_to_go().await, "");
+    assert!(!is_there(&windows, SERVER_COMMANDS_RULE_ID).await);
+    assert!(is_there(&windows, NATIVE_RULE).await);
+    assert_eq!(questions(&windows), 1, "{:?}", windows.calls());
+    app.close().await;
+}
+
+/// [`FakeFirewall`] whose user says no to Windows, until told otherwise.
+struct SaysNo {
+    windows: Arc<FakeFirewall>,
+    no: AtomicBool,
+}
+
+impl Firewall for SaysNo {
+    fn rule_needed(&self) -> bool {
+        self.windows.rule_needed()
+    }
+
+    fn read_rule<'a>(
+        &'a self,
+        id: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<FirewallRuleState, FirewallError>> {
+        self.windows.read_rule(id, cancel)
+    }
+
+    fn ensure_rule<'a>(
+        &'a self,
+        spec: &'a FirewallRuleSpec,
+        guard: Option<&'a FirewallRuleGuard>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), FirewallError>> {
+        self.windows.ensure_rule(spec, guard, cancel)
+    }
+
+    fn remove_rule<'a>(
+        &'a self,
+        id: &'a str,
+        guard: Option<&'a FirewallRuleGuard>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<(), FirewallError>> {
+        if self.no.load(Ordering::SeqCst) {
+            return Box::pin(async { Err(FirewallError::ElevationCancelled("no".to_owned())) });
+        }
+        self.windows.remove_rule(id, guard, cancel)
+    }
+}
+
+/// The rule of an earlier version is there and the data folder is new. The user joins a server in
+/// the first run, leaves it, and says no to Windows. Settings tells of the rule from then on, also
+/// after a new start, until the button there removes it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_rule_from_before_the_first_run_is_told_after_a_leave() {
+    let docker = FakeDocker::new("ENGINE-1");
+    let dir = tempfile::tempdir().unwrap();
+    let windows = windows_with_a_rule(OLD_PROGRAM).await;
+    let user = Arc::new(SaysNo {
+        windows: Arc::clone(&windows),
+        no: AtomicBool::new(true),
+    });
+    let start = async || {
+        let app = open(&docker, dir.path(), |parts| {
+            parts.others.firewall = Arc::clone(&user) as _;
+        });
+        app.desktop.start_for_the_user(dir.path()).await;
+        app
+    };
+    let to_go = say("go.app.firewall.cleanupPending", &[]);
+
+    let app = start().await;
+    app.join().await;
+    assert_eq!(app.rule_to_go().await, "", "a member of a server");
+    app.desktop.fleet.switch_to_lead().await.unwrap();
+    assert_eq!(app.rule_to_go().await, to_go, "after the leave");
+    app.close().await;
+
+    let app = start().await;
+    assert_eq!(app.rule_to_go().await, to_go, "after a new start");
+    assert_eq!(questions(&windows), 0, "{:?}", windows.calls());
+    user.no.store(false, Ordering::SeqCst);
+    app.desktop.fleet.retry_firewall_removal().await.unwrap();
+    assert_eq!(app.rule_to_go().await, "");
+    assert!(!is_there(&windows, SERVER_COMMANDS_RULE_ID).await);
     app.close().await;
 }
 

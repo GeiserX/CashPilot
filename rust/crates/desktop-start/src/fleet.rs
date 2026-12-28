@@ -917,7 +917,8 @@ impl UpstreamProvider for Fleet {
 }
 
 /// The firewall of this computer. This app opens no port for a server, so it needs a rule only
-/// where an earlier version noted that it made one, or that one still has to go.
+/// where an earlier version noted that it made one, or that one still has to go. After a leave
+/// one can be there without a note, so Settings looks, as in 2.3.0.
 struct SavedRule {
     inner: Arc<dyn Firewall>,
     dir: OnceLock<PathBuf>,
@@ -934,7 +935,7 @@ impl SavedRule {
         };
         // One that cannot be read can name a rule.
         serde_json::from_slice::<Pairing>(&note).map_or(true, |p| {
-            p.remove_firewall || !p.firewall_program.is_empty()
+            p.remove_firewall || !p.firewall_program.is_empty() || p.server_url.is_empty()
         })
     }
 }
