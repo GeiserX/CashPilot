@@ -4,10 +4,11 @@
 //! Ported from CashPilot-Desktop `cmd/provenancecheck/main.go` at `9aeb83bc`. The file
 //! holds one Sigstore bundle per line, the format `gh attestation verify <file>
 //! --bundle <this file>` reads. It passes only when every line is a signed bundle
-//! around an in-toto SLSA provenance statement, and every file listed in `SHA256SUMS`
-//! is a subject of one of them with the same digest. So a release cannot publish a
-//! provenance file that is missing, empty, unsigned, or silent about one of its
-//! downloads. It checks the shape and the coverage, not the signature itself: the
+//! around an in-toto SLSA provenance statement, and every file listed in
+//! `CashPilot-Desktop-SHA256SUMS`, the checksums that Desktop has apart from the
+//! server's, is a subject of one of them with the same digest. So a release cannot
+//! publish a provenance file that is missing, empty, unsigned, or silent about one of
+//! its downloads. It checks the shape and the coverage, not the signature itself: the
 //! release job runs `gh attestation verify` for that.
 
 use std::collections::BTreeMap;
@@ -22,7 +23,7 @@ const STATEMENT_TYPE: &str = "https://in-toto.io/Statement/v1";
 const SLSA_PROVENANCE: &str = "https://slsa.dev/provenance/v1";
 
 /// The usage line every argument error carries.
-pub const USAGE: &str = "usage: desktop-provenancecheck -sums SHA256SUMS <provenance.intoto.jsonl>";
+pub const USAGE: &str = "usage: desktop-provenancecheck -sums CHECKSUMS <provenance.intoto.jsonl>";
 
 #[derive(Deserialize)]
 struct Envelope {

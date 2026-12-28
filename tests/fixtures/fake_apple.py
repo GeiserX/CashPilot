@@ -10,6 +10,7 @@ import json
 import os
 import plistlib
 import re
+import stat
 import sys
 import time
 import zipfile
@@ -63,12 +64,16 @@ def ditto():
         with zipfile.ZipFile(ARGS[-2]) as archive:
             for entry in archive.infolist():
                 target = Path(archive.extract(entry, ARGS[-1]))
-                target.chmod(entry.external_attr >> 16)
+                # The real one restores the mode of an entry only when it names a regular file.
+                mode = entry.external_attr >> 16
+                target.chmod(mode if stat.S_ISREG(mode) else 0o644)
         return
     app, out = Path(ARGS[-2]), ARGS[-1]
+    # Without --keepParent the real one packs what is in the folder, not the folder.
+    top = app.parent if "--keepParent" in ARGS else app
     with zipfile.ZipFile(out, "w") as archive:
         for path in sorted(p for p in app.rglob("*") if p.is_file()):
-            name = path.relative_to(app.parent)
+            name = path.relative_to(top)
             if os.environ.get("FAKE_PACK") != "loses the ticket" or path != app / TICKET:
                 archive.write(path, name)
 

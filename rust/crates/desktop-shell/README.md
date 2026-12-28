@@ -9,6 +9,6 @@ The window-side rules of CashPilotClub Desktop, ported from CashPilot-Desktop 2.
 - `nsis`: the generator for the Windows setup's translated strings
   (`desktop-nsis-i18n`).
 - `provenance`: `desktop-provenancecheck`, which checks that a release's build
-  attestation covers every file in its `SHA256SUMS`.
+  attestation covers every file in its `CashPilot-Desktop-SHA256SUMS`.
 
 `apps/desktop` wires these into its Tauri commands.
