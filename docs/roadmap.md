@@ -6,25 +6,33 @@ This page records the current CashPilotClub product line and the work that takes
 
 CashPilotClub is a self-hosted dashboard for passive-income services. A catalog under `services/` is the source of truth for the UI, deployment path, collectors and documentation. The UI schedules work and stores encrypted credentials. One worker per machine owns the Docker socket, talks through `sockguard`, reports an authenticated heartbeat and applies the catalog definition.
 
-The shipped v1.x–v3.x line includes the YAML-driven catalog with 66 earners, mining promoted out of beta, earnings intelligence, per-worker fleet keys, the socket proxy with LAN/Tailscale fence and isolation check, multi-currency, Home Assistant integration and add-on, the MCP server, n8n nodes, the CashPilot-android companion, and Go/Wails Desktop 2.x with Secure VM support for `macvm`, `winvm` and `linuxvm`. The CashPilotClub brand transition covers docs, catalog, stores and companion clients.
+The shipped v1.x–v3.x line includes the YAML-driven catalog, mining promoted out of beta, earnings intelligence, per-worker fleet keys, the socket proxy with LAN/Tailscale fence and isolation check, multi-currency, Home Assistant integration and add-on, the MCP server, n8n nodes, the CashPilot-android companion, and Go/Wails Desktop 2.x with the Secure VM on macOS. The CashPilotClub brand transition covers docs, catalog, stores and companion clients.
 
 Existing automation remains compatible with `CASHPILOT_*` environment variables, `drumsergio/cashpilot*` images and `https://github.com/GeiserX/CashPilot` repository links. These are migration contracts.
 
 ## v4.0 — Unified Rust Server, Worker & Desktop
 
-**Status: in progress / final parity.** The 4.0.0 release is a lockstep release from one Rust workspace. `apps/server`, `apps/worker` and `apps/desktop` share a Leptos UI. It replaces the Python server and worker and the Go/Wails Desktop after the 3.x and 2.x feature set reaches parity. `.cpbackup` files remain service identity and volume bundles for service backup and restore. The pre-4.0.0 rollback uses the database snapshot and saved configuration described in [UPGRADING.md](upgrading.md). Release images cover `amd64` and `arm64`, while the `:latest` tag remains frozen on 3.x during the transition. Docs, catalog entries and stores use the CashPilotClub name.
+**Status: shipped.** The server, worker and Desktop come from one Rust workspace, under `apps/server`, `apps/worker` and `apps/desktop`, and share one version number. They replace the Python server and worker and the Go/Wails Desktop. The server dashboard uses Leptos. Desktop keeps its TypeScript screens on Tauri. `.cpbackup` files remain service identity and volume bundles for service backup and restore. The pre-4.0.0 rollback uses the database snapshot and saved configuration described in [UPGRADING.md](upgrading.md). Release images cover `amd64` and `arm64`, while the `:latest` tag remains frozen on 3.x during the transition. Later 4.0.x versions restore the Desktop 2.x features that 4.0.0 does not have yet: the macOS Secure VM, commands from the server, services through a proxy, backup and restore of service data, and history retention.
 
-## v4.1 — Fenced Browser Desktops, In-App VNC & Zero-Config Mesh
+## v4.1 — Fenced Chrome Desktops, In-App VNC & Pinned Fleet TLS
 
-Managed Chrome by default and Firefox run in hardened, LAN-fenced Docker containers. Renderer sandboxing is enabled with custom seccomp and AppArmor profiles. WebRTC and Private Network Access are locked, VNC is UDS-only, and the shared Web and Desktop UI embeds an offline `noVNC` viewer. Clipboard auto-sync is disabled and the viewer has a one-way Type drawer. `cashpilot-browser-probe` supplies profile telemetry without CDP. `iroh` pairs installations over zero-config QUIC, upgrades automatically to LAN UDP when possible and can use direct TLS or a self-hosted relay. Desired state is reconciled declaratively from `cashpilot-fleet.yml` and SQLite, with no secrets in YAML.
+Managed Chrome runs in a hardened, LAN-fenced Docker container. Its renderer sandbox stays on through a custom seccomp profile and an optional AppArmor profile. WebRTC local-IP leaks and local file access are blocked, and VNC has no published port. The dashboard embeds an offline `noVNC` viewer. Clipboard auto-sync is off and the viewer has a one-way Type drawer. A probe reads whether an extension is installed and signed in, without remote debugging. Opt-in TLS 1.3 between server and worker pins the key on both sides, on `:8443` and `:8081`, and a remote viewer requires it. Settings gets a Users card to add, remove and reset look-only users. Desktop gets the Linux Secure VM, on KVM.
 
-## v4.1.x / v4.2 — Multi-VM VNC Viewer
+## v4.1.1 — Zero-Config Mesh & Windows Secure VM
 
-Each worker can reconcile N named Secure VMs through the same viewer. `macvm` plugs in Tart, `linuxvm` plugs in KVM with `virtio-vsock` and `cashpilot-guestd`, and `winvm` plugs in Hyper-V with `hv_sock` loopback VNC for Home and Pro. VM-to-VM sibling isolation is proved alongside the reconciler.
+Opt-in `iroh` pairing over QUIC lets a worker or Desktop app behind NAT or CGNAT join a server with a short-lived ticket. It moves to a direct LAN connection when possible, works with a self-hosted relay and uses the existing Ed25519 fleet identity key. Desktop gets the Windows Secure VM, on Hyper-V, once it is proved on real hosts.
+
+## v4.1.x — Firefox Desktops & Companion Telemetry
+
+A Firefox image joins Chrome as an option. An optional companion extension reports the status of providers that leave no marker in local storage.
+
+## v4.2 — Multi-VM Viewer & Declarative Fleet State
+
+Each worker can run N named Secure VMs in the same viewer: `macvm` with Tart, `linuxvm` with KVM and `virtio-vsock`, and `winvm` with Hyper-V and `hv_sock` loopback VNC for Home and Pro. Isolation between sibling VMs is proved before release. Desired state is reconciled from `cashpilot-fleet.yml` and SQLite, with no secrets in YAML.
 
 ## v4.2 / v4.3 — Multi-Brain P2P Federation
 
-CashPilotClub Web servers and Desktop apps can link over one `iroh` identity without a central server. The authoritative owner signs delta snapshots. Per-peer ACLs support presets, granular scopes and 0 ms revocation. The server enforces a view-only VNC guard and never puts secrets on the wire. Active-passive worker leases preserve one authoritative owner during failover.
+CashPilotClub Web servers and Desktop apps can link over one `iroh` identity without a central server. The authoritative owner signs delta snapshots. Per-peer ACLs support presets, granular scopes and immediate revocation. The server enforces a view-only VNC guard and never puts secrets on the wire. Active-passive worker leases preserve one authoritative owner during failover.
 
 ## Mobile — The whole dashboard on iOS and Android
 
@@ -46,4 +54,4 @@ CashPilotClub remains self-hosted. It will not become a hosted service that hold
 - Earnings shown are readings from the user's workers, with no promised rate.
 - Compatibility names remain stable through the 4.0.0 transition.
 
-The release checklist and generated catalog counts live in [ROADMAP.md](https://github.com/GeiserX/CashPilot/blob/main/ROADMAP.md).
+The short version, with the catalog counts, is [ROADMAP.md](https://github.com/GeiserX/CashPilot/blob/main/ROADMAP.md).
