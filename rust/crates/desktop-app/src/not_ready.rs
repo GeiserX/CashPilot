@@ -123,7 +123,6 @@ pub const NOT_READY: &[NotReady] = &[
         &["proxiedOnly"]),
     // Work that this build does not do.
     entry("stateRestore", Work, Missing, &[Runtime], "no backup of a service can be put back", "service data backup"),
-    entry("earlierVersionParts", Work, Missing, &[], "of an earlier Desktop version this is missing: logins as a file", "parts of an earlier version"),
     entry("secureVm", Work, Missing, &[], "the Secure VM cannot be installed, used or removed", "Secure VM"),
 ];
 

@@ -731,15 +731,18 @@ def test_every_published_or_edited_release_is_checked():
     assert '.github/scripts/release-assets.sh pins "$TAG"' in text
 
 
-def test_desktop_files_share_the_one_manifest(tmp_path, desktop_files):
+def test_desktop_files_have_checksums_of_their_own(tmp_path, desktop_files):
     out = tmp_path / "out"
     assert _assets("render", "v0.0.1", out, desktop_files).returncode == 0
-    listed = [line.split()[1] for line in (out / "SHA256SUMS").read_text().splitlines()]
-    assert sorted(listed) == sorted(["docker-compose.yml", "docker-compose.worker.yml", *DESKTOP_FILES])
-    assert _assets("check", out, "desktop").returncode == 0
-    # Without the Desktop files the manifest is not the one a check for them accepts, and
-    # the other way round.
-    assert _assets("check", out).returncode != 0
+    for name, files in [
+        ("SHA256SUMS", ["docker-compose.yml", "docker-compose.worker.yml"]),
+        ("CashPilot-Desktop-SHA256SUMS", DESKTOP_FILES),
+    ]:
+        assert sorted(x.split()[1] for x in (out / name).read_text().splitlines()) == sorted(files)
+    assert _assets("check", out).returncode == _assets("check", out, "desktop").returncode == 0
+    (out / "CashPilot-Desktop-SHA256SUMS").unlink()
+    assert _assets("check", out).returncode == 0
+    assert _assets("check", out, "desktop").returncode != 0
 
 
 @pytest.mark.parametrize("name", DESKTOP_FILES)
@@ -821,3 +824,50 @@ def test_release_assets_attestation_retries_then_fails_the_job():
         " || (steps.attest-2.outcome == 'success' && steps.attest-2.outputs.bundle-path)"
         " || (steps.attest-3.outcome == 'success' && steps.attest-3.outputs.bundle-path) }}"
     )
+
+
+DESKTOP_RELEASED = list(DESKTOP_FILES)  # all eight, the four Windows builds included
+DESKTOP_RELEASED += ["CashPilot-Desktop-provenance.intoto.jsonl", "CashPilot-Desktop-SHA256SUMS"]
+
+
+def _add_desktop(remote, names):
+    for name in names:
+        (remote / "assets" / name).write_text(name)
+
+
+def test_a_public_release_with_the_complete_desktop_files_can_be_retried(tagged_release):
+    _, remote = tagged_release
+    assert _ship(tagged_release).returncode == 0
+    _add_desktop(remote, DESKTOP_RELEASED)
+    before = {f.name: f.read_bytes() for f in (remote / "assets").iterdir()}
+    prior = len(_calls(remote))
+    retry = _ship(tagged_release, bundle_extra="retry")
+    assert retry.returncode == 0, retry.stdout + retry.stderr
+    assert not any("-X" in call for call in _calls(remote)[prior:])
+    assert {f.name: f.read_bytes() for f in (remote / "assets").iterdir()} == before
+    # The server's own files are still checked.
+    (remote / "assets/docker-compose.yml").write_text("changed")
+    assert _ship(tagged_release).returncode != 0
+
+
+@pytest.mark.parametrize("missing", DESKTOP_RELEASED)
+def test_a_retry_names_an_unfinished_desktop_publication(tagged_release, missing):
+    _, remote = tagged_release
+    assert _ship(tagged_release).returncode == 0
+    _add_desktop(remote, [name for name in DESKTOP_RELEASED if name != missing])
+    retry = _ship(tagged_release)
+    assert retry.returncode != 0 and "The Desktop files of v99.1.0 are not complete" in retry.stdout
+
+
+def test_desktop_files_on_a_draft_or_an_unexpected_asset_are_refused(tagged_release):
+    _, remote = tagged_release
+    _add_desktop(remote, DESKTOP_RELEASED)
+    draft = _ship(tagged_release)
+    assert draft.returncode != 0 and "Unexpected assets" in draft.stdout and (remote / "draft").exists()
+    for name in DESKTOP_RELEASED:
+        (remote / "assets" / name).unlink()
+    assert _ship(tagged_release).returncode == 0
+    # Every Desktop file is published now, so a stray one that is not on the list is refused.
+    _add_desktop(remote, [*DESKTOP_RELEASED, "CashPilot-Desktop-unexpected.exe"])
+    public = _ship(tagged_release)
+    assert public.returncode != 0 and "Unexpected assets" in public.stdout

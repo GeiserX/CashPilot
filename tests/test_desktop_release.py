@@ -58,9 +58,10 @@ def test_the_first_step_admits_only_the_exact_branch_main(ref, goes_on):
 
 def test_every_action_is_pinned_and_no_failure_is_ignored():
     for name, job in JOBS.items():
-        assert "continue-on-error" not in job and ("if" in job) == (name == "version"), name
+        assert "continue-on-error" not in job, name
+        assert "always()" not in str(job) and "failure()" not in str(job), name
         for step in job.get("steps", []):
-            assert not step.keys() & {"if", "continue-on-error"}, step
+            assert "continue-on-error" not in step, step
             assert "uses" not in step or re.fullmatch(r"actions/[a-z-]+@[0-9a-f]{40}", step["uses"]), step
     assert JOBS["build"]["uses"] == "./.github/workflows/desktop-build.yml"
     assert set(JOBS["sign-macos"]["needs"]) == {"version", "build"}
@@ -83,6 +84,12 @@ def test_the_apple_secrets_reach_only_the_signing_step():
 def test_the_unsigned_macos_files_never_reach_the_release_files():
     patterns = [s["with"]["pattern"] for s in JOBS["files"]["steps"] if "download-artifact" in s.get("uses", "")]
     assert patterns == ["desktop-file-linux-*", "desktop-file-windows-*", "desktop-signed-darwin-*"]
+    # The signing job reads the unsigned file from one folder and uploads only the other one.
+    moved = [s["with"] for s in JOBS["sign-macos"]["steps"] if "-artifact@" in s.get("uses", "")]
+    assert [(step["name"], step["path"]) for step in moved] == [
+        ("desktop-file-${{ matrix.name }}", "${{ runner.temp }}/unsigned"),
+        ("desktop-signed-${{ matrix.name }}", "${{ runner.temp }}/signed/"),
+    ]
 
 
 def test_both_macos_files_are_signed_and_opened_on_their_own_processor():
@@ -95,20 +102,25 @@ def test_both_macos_files_are_signed_and_opened_on_their_own_processor():
 def test_a_job_that_can_write_is_visible_to_the_release_gate():
     # rust/apps/desktop/tests/release_gate.rs reads workflow files, not scripts. A publishing
     # job that hides its command in a script would ship parts that are not ready.
-    writers = [name for name, job in JOBS.items() if "write" in job["permissions"].values()]
-    assert FLOW["permissions"] == {"contents": "read"}
-    assert not writers or "gh release upload" in TEXT
+    writers = [name for name, job in JOBS.items() if job["permissions"].get("contents") == "write"]
+    assert FLOW["permissions"] == {"contents": "read"} and writers == ["publish"]
+    assert any("gh release " in step.get("run", "") for step in JOBS["publish"]["steps"])
 
 
 @pytest.mark.parametrize(
     ("tag", "version"),
     [
         ("v4.0.0", "4.0.0"),
+        ("v4.0.1", "4.0.1"),
+        ("v10.2.0", "10.2.0"),
+        ("v3.9.9", None),
+        ("v0.4.0", None),
         ("4.0.0", None),
         ("v4.0", None),
         ("v04.0.0", None),
         ("v4.0.0-rc.1", None),
         ("v4.0.0\nx", None),
+        ("v3.0.0\nv4.0.0", None),
     ],
 )
 def test_only_a_version_tag_is_accepted(tmp_path, tag, version):
@@ -179,7 +191,8 @@ class Mac:
                 *((path, "x") for path in extra),
             ]:
                 entry = zipfile.ZipInfo(path)
-                entry.external_attr = 0o755 << 16
+                # The file type counts too: an entry without it is no regular file.
+                entry.external_attr = (0o100755 if "/MacOS/" in path else 0o100644) << 16
                 archive.writestr(entry, data)
 
     def run(self, **env):
@@ -187,7 +200,8 @@ class Mac:
         for step in JOBS["sign-macos"]["steps"]:
             if "upload-artifact" in step.get("uses", ""):
                 return True
-            if "run" not in step:
+            # Asks GitHub, not the Mac: test_desktop_publish.py runs that one.
+            if "run" not in step or step.get("name") == "Stop an accidental second build":
                 continue
             values = {name: self.secrets[name] for name in step.get("env", {})}
             assert all(step["env"][name] == f"${{{{ secrets.{name} }}}}" for name in values)
@@ -222,6 +236,8 @@ def test_the_signing_job_uploads_a_signed_notarized_and_opened_application(tmp_p
     with zipfile.ZipFile(tmp_path / f"signed/CashPilot-Desktop-{name}.zip") as archive:
         signature = json.loads(archive.read("cashpilot-desktop.app/Contents/_CodeSignature/CodeResources"))
         assert archive.read("cashpilot-desktop.app/Contents/CodeResources")  # The ticket.
+        program = archive.getinfo("cashpilot-desktop.app/Contents/MacOS/CashPilot Desktop")
+        assert program.external_attr >> 16 == 0o100755
     signature.pop("files")
     assert signature == {
         "name": OURS[1],

@@ -1,6 +1,11 @@
 # Makes the Desktop files of a version as users get them: desktop-build.yml builds and
 # checks all six systems, then the two macOS files are signed and notarized here. It starts
-# only by hand, on main. The files stay one day as artifacts of the run. None is published.
+# only by hand, on main. The finished files stay 30 days as an artifact of the run.
+#
+# A second run, with "publish" and the number of the first one, adds those files to the
+# public release of the version. It builds and signs nothing, so it can be started again
+# until it passes. The Windows files are built, checked and published unsigned, with the shared
+# provenance and checksums.
 name: Desktop files for a version
 
 on:
@@ -10,10 +15,24 @@ on:
         description: "The version, for example v4.0.0"
         required: true
         type: string
+      publish:
+        description: "Add the files of a finished run to the public release, and build nothing"
+        default: false
+        type: boolean
+      run:
+        description: "With publish: the number of that run, from its address"
+        default: ""
+        type: string
+      sign_again:
+        description: "Build again, although a finished run has the files. Only while the release has no Desktop file"
+        default: false
+        type: boolean
 
 permissions:
   contents: read
 
+# One run at a time, so two publications never run side by side. One more can wait: a third
+# start cancels the one that waits.
 concurrency:
   group: desktop-release
   cancel-in-progress: false
@@ -41,11 +60,26 @@ jobs:
         env:
           TAG: ${{ inputs.tag }}
         run: |
-          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$ ]] || { echo "::error::the tag must look like v4.0.0"; exit 1; }
+          [[ "$TAG" =~ ^v([4-9]|[1-9][0-9]+)(\.(0|[1-9][0-9]*)){2}$ ]] || { echo "::error::the tag must look like v4.0.0, and 4.0.0 is the first version"; exit 1; }
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A second build has other bytes, so it could never finish what the first one began. The
+      # jobs that sign and pack ask again, because each of them can be started again alone. This
+      # is no promise of one build only: publishing takes care that all public files match one.
+      - name: Stop an accidental second build
+        if: "!inputs.publish"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          AGAIN: ${{ inputs.sign_again }}
+        run: bash .github/scripts/desktop-publish.sh may-sign "$TAG" "$AGAIN"
 
+  # Every job below waits for this one, so a run that publishes builds and signs nothing.
   build:
     needs: version
+    if: "!inputs.publish"
     permissions:
       contents: read
     uses: ./.github/workflows/desktop-build.yml
@@ -69,6 +103,7 @@ jobs:
     environment: desktop-release
     permissions:
       contents: read
+      actions: read # Looks for the files of an earlier run.
     env:
       NAME: ${{ matrix.name }}
       VERSION: ${{ needs.version.outputs.version }}
@@ -76,6 +111,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Stop an accidental second build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.version.outputs.version }}
+          AGAIN: ${{ inputs.sign_again }}
+        run: bash .github/scripts/desktop-publish.sh may-sign "$TAG" "$AGAIN"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-file-${{ matrix.name }}
@@ -99,6 +140,7 @@ jobs:
           path: ${{ runner.temp }}/signed/
           if-no-files-found: error
           retention-days: 1
+          overwrite: true # For this job started again alone.
 
   files:
     needs: [version, build, sign-macos]
@@ -106,12 +148,21 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      actions: read # Looks for the files of an earlier run.
+      id-token: write # These two sign and store the build provenance.
+      attestations: write
     env:
       TAG: v${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Stop an accidental second build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.version.outputs.version }}
+          AGAIN: ${{ inputs.sign_again }}
+        run: bash .github/scripts/desktop-publish.sh may-sign "$TAG" "$AGAIN"
       # Never desktop-file-darwin-*: those are the unsigned files, under the same file names.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -129,6 +180,7 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}/files
       # The signed files go through the checks that the unsigned ones passed in the build.
+      # The manifests are only a test here. The cask for the tap comes from the public files.
       - name: Require the exact files and fill the package manifests from them
         env:
           DESKTOP_RENDER_ASSETS: ${{ runner.temp }}/assets
@@ -137,16 +189,104 @@ jobs:
           bash .github/scripts/release-assets.sh check "$DESKTOP_RENDER_ASSETS" desktop
           cp rust/apps/desktop/icons/icon.png "$DESKTOP_RENDER_ASSETS/"
           bash rust/packaging/desktop/manifests/render.sh "$TAG" "$RUNNER_TEMP/manifests"
-          { echo '```'; grep CashPilot-Desktop- "$DESKTOP_RENDER_ASSETS/SHA256SUMS"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the files that a release gets, with their checksums
+        run: |
+          bash .github/scripts/desktop-publish.sh pack "$RUNNER_TEMP/files" "$RUNNER_TEMP/release"
+          { echo '```'; cat "$RUNNER_TEMP/release/CashPilot-Desktop-SHA256SUMS"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Attest the files
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/release/CashPilot-Desktop-*
+      - name: Keep the provenance with the files
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: jq -c . "$BUNDLE" > "$RUNNER_TEMP/release/CashPilot-Desktop-provenance.intoto.jsonl"
+      # The tag is in the name, so these files cannot end up on another version. "overwrite" is
+      # for a job that failed after its upload: the check above lets it pack again.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: desktop-release-files
-          path: ${{ runner.temp }}/files/
+          name: desktop-release-files-${{ env.TAG }}
+          path: ${{ runner.temp }}/release/
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 30
+          overwrite: true
+
+  target:
+    needs: version
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read # Reads the run that made the files.
+    outputs:
+      release: ${{ steps.target.outputs.release }}
+      commit: ${{ steps.target.outputs.commit }}
+      built: ${{ steps.target.outputs.built }}
+      artifact: ${{ steps.target.outputs.artifact }}
+      server: ${{ steps.target.outputs.server }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require the public release and a finished run from the same files
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          RUN: ${{ inputs.run }}
+        run: bash .github/scripts/desktop-publish.sh target "$TAG" "$RUN"
+      - name: Require every part of the application to be ready
+        working-directory: rust
+        run: cargo test --locked -p cashpilot-desktop --test release_gate
+
+  publish:
+    needs: [version, target]
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read # Reads the files of the other run.
+    env:
+      TAG: v${{ needs.version.outputs.version }}
+      BUILT: ${{ needs.target.outputs.built }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          # By ID: the run can be started again, and then the name could mean other files.
+          artifact-ids: ${{ needs.target.outputs.artifact }}
+          path: ${{ runner.temp }}/files
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+      # The release, the tag and the server's files are those of the target job, also when this job runs again.
+      - name: Publish the files, and their checksums last
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ needs.target.outputs.release }}
+          COMMIT: ${{ needs.target.outputs.commit }}
+          SERVER_FILES: ${{ needs.target.outputs.server }}
+        run: bash .github/scripts/desktop-publish.sh publish "$TAG" "$RELEASE" "$COMMIT" "$BUILT" "$SERVER_FILES" "$RUNNER_TEMP/files"
+      # The release gate finds a publishing workflow by the words "gh release". Keep them here.
+      - name: Check the release as a user downloads it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D "$RUNNER_TEMP/downloaded"
+          bash .github/scripts/desktop-publish.sh verify "$TAG" "$BUILT" "$RUNNER_TEMP/files" "$RUNNER_TEMP/downloaded"
+      # From the folder that was just checked, and never from a second download.
+      - name: Make the Homebrew cask from the checked files
+        env:
+          DESKTOP_RENDER_CHECKED: ${{ runner.temp }}/downloaded
+        run: bash rust/packaging/desktop/manifests/render.sh "$TAG" "$RUNNER_TEMP/manifests"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-homebrew-cask
           path: ${{ runner.temp }}/manifests/homebrew/
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 30

@@ -212,6 +212,81 @@ def test_every_target_is_built_and_both_linux_files_open_in_both_debian_versions
     assert set(jobs["collect"]["needs"]) == {"start-program", "native", "open-debian"}
 
 
+FOLDER = 'echo "CASHPILOT_START_PROGRAMS=$RUNNER_TEMP/start-programs" >> "$GITHUB_ENV"'
+
+
+def start_program_problems(text: str) -> list[str]:
+    """What lets an application out without both start programs in it. The build script of
+    cashpilot-desktop-runtime checks the files, and a test of the application looks for them in it."""
+    jobs = yaml.safe_load(text)["jobs"]
+    made, native = jobs["start-program"], jobs["native"]
+    found = []
+    legs = {(leg["name"], leg["target"].split("-")[0]) for leg in made["strategy"]["matrix"]["include"]}
+    if legs != {("linux-amd64", "x86_64"), ("linux-arm64", "aarch64")}:
+        found.append(f"start programs {sorted(legs)}")
+    check, upload = made["steps"][-2:]
+    lines = check.get("run", "").splitlines()
+    if [line.split()[:2] for line in lines] != [
+        ["bash", "packaging/desktop/linux/start_program.sh"],
+        ["cp", '"target/$TARGET/release/cashpilot-env"'],
+    ] or not lines[1].endswith('"$RUNNER_TEMP/cashpilot-env-$NAME"'):
+        found.append("not checked before it is kept")
+    if upload.get("with") != {
+        "name": "desktop-start-program-${{ matrix.name }}",
+        "path": "${{ runner.temp }}/cashpilot-env-${{ matrix.name }}",
+        "if-no-files-found": "error",
+        "retention-days": 1,
+    }:
+        found.append("not kept")
+    if "start-program" not in native["needs"]:
+        found.append("built without waiting for them")
+    steps = native["steps"]
+    takes = {"pattern": "desktop-start-program-*", "merge-multiple": True, "path": "${{ runner.temp }}/start-programs"}
+    order = [
+        [n for n, step in enumerate(steps) if step.get("with") == takes and "if" not in step],
+        [n for n, step in enumerate(steps) if step.get("run") == FOLDER and "if" not in step],
+        [n for n, step in enumerate(steps) if step.get("run", "").startswith("cargo build --locked --release")],
+        [n for n, step in enumerate(steps) if step.get("run", "").startswith("cargo test --locked --release")],
+    ]
+    if [len(places) for places in order] != [1, 1, 1, 1] or order != sorted(order):
+        found.append(f"taken, named, built and tested in steps {order}")
+    if text.count("CASHPILOT_START_PROGRAMS") != 1:
+        found.append("the folder is named again")
+    return found
+
+
+def test_every_application_gets_both_start_programs():
+    assert start_program_problems(WORKFLOW.read_text()) == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "expected"),
+    [
+        (
+            "            target: aarch64-unknown-linux-musl\n",
+            "            target: x86_64-unknown-linux-musl\n",
+            "programs",
+        ),
+        ("          bash packaging/desktop/linux/start_program.sh", "          echo", "not checked"),
+        ("          name: desktop-start-program-", "          name: other-", "not kept"),
+        ("needs: [frontend, start-program]", "needs: [frontend]", "without waiting"),
+        ("          pattern: desktop-start-program-*", "          pattern: other-*", "taken, named"),
+        (
+            "      - name: Name the folder of the start programs\n",
+            "      - name: Name the folder\n        if: runner.os == 'Linux'\n",
+            "taken, named",
+        ),
+        (f"        run: {FOLDER}\n", "        run: echo\n", "taken, named"),
+        ("      NAME: ${{ matrix.name }}\n", '      CASHPILOT_START_PROGRAMS: ""\n', "named again"),
+    ],
+)
+def test_an_application_without_a_start_program_is_refused(old, new, expected):
+    text = WORKFLOW.read_text()
+    assert old in text
+    found = start_program_problems(text.replace(old, new, 1))
+    assert any(expected in problem for problem in found), found
+
+
 def test_the_desktop_build_is_visible_to_the_release_gate():
     # The gate reads workflow files, not scripts: a build moved into a script hides from it.
     assert "cargo build --locked --release -p cashpilot-desktop --features gui" in WORKFLOW.read_text()

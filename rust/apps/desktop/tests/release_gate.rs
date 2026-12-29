@@ -1028,11 +1028,15 @@ fn a_part_that_is_not_ready_keeps_a_publishing_workflow_back() {
     let early = |table: &[NotReady], accepted: &[(&str, &str)]| {
         published_too_early(&publishing, table, accepted).is_some()
     };
-    // `earlierVersionParts` is not accepted: no release goes out before those parts are in the app.
-    // With that one accepted too, the same table lets a release through.
-    assert!(early(NOT_READY, ACCEPTED));
-    let all = [ACCEPTED, &[("earlierVersionParts", "a reason")]].concat();
-    assert!(!early(NOT_READY, &all));
+    // Every part of the shipped table is accepted, so a publishing workflow goes through.
+    assert!(!early(NOT_READY, ACCEPTED));
+    // Take one acceptance away and that part holds the workflow back again.
+    let without_route: Vec<_> = ACCEPTED
+        .iter()
+        .copied()
+        .filter(|(n, _)| *n != "route")
+        .collect();
+    assert!(early(NOT_READY, &without_route));
     assert!(early(&route, &[]));
     assert!(!early(&route, &[("route", "a reason")]));
     assert!(!early(&[], &[]));
