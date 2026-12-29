@@ -5585,18 +5585,24 @@ mod tests {
         handle.abort();
     }
 
-    /// The config file of a node keeps its settings, their text, its comments, its mode and its
-    /// owner when it gets a wallet, and all of it is back when the deploy fails.
+    /// The config file of a node keeps its settings, their text, its comments and its owner when
+    /// it gets a wallet, and then only the owner can read it. When the deploy fails, the file is
+    /// as it was, its mode too.
     #[tokio::test]
     async fn a_wallet_leaves_the_other_settings_of_the_node_as_they_are() {
         const FILE: &str = "/data/hostd.yml";
         let before = "# My node\nname: attic  # the old laptop\n\nstorage:\n  mode: 0644\n  volumes:\n  - /storage\nautoOpen: yes\n";
-        let owner = wallet::FileOwner {
-            mode: 0o640,
-            uid: 1000,
-            gid: 1001,
-        };
-        for fails in [false, true] {
+        for (fails, mode, mode_after) in [
+            (false, 0o644, 0o600),
+            (false, 0o600, 0o600),
+            (false, 0o400, 0o400),
+            (true, 0o644, 0o644),
+        ] {
+            let owner = wallet::FileOwner {
+                mode,
+                uid: 1000,
+                gid: 1001,
+            };
             let (engine, state, handle) = start_mock_daemon().await;
             {
                 let mut g = state.lock().unwrap();
@@ -5620,7 +5626,11 @@ mod tests {
             };
             let g = state.lock().unwrap();
             assert_eq!(String::from_utf8_lossy(&g.files[FILE]), want);
-            assert_eq!(g.owners[FILE], owner);
+            let after = wallet::FileOwner {
+                mode: mode_after,
+                ..owner
+            };
+            assert_eq!(g.owners[FILE], after, "{mode:o}");
             drop(g);
             handle.abort();
         }

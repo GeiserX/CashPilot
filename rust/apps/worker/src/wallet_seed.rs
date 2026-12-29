@@ -463,7 +463,8 @@ pub async fn prepare(
         let tar_bytes = tar::write_files(&[tar::FileEntry {
             name: &format!("{MOUNT_NAME}/{file_name}"),
             data: &content,
-            mode: file.mode,
+            // Only its owner can read a file with a wallet. A stricter mode stays.
+            mode: file.mode & 0o600,
             uid: file.uid,
             gid: file.gid,
             mtime: now,
