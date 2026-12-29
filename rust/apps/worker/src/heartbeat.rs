@@ -1322,6 +1322,18 @@ pub async fn send_heartbeat(state: &Arc<WorkerState>) -> HeartbeatOutcome {
                          enrolled a server. Remove the old row on the fleet dashboard first, then \
                          create a new token and recreate this worker with the new value."
                     );
+                } else if sent_key.is_none() {
+                    let _ = writeln!(
+                        io::stderr(),
+                        "ERROR: Rejected {count} times because this worker has no key yet. It \
+                         still waits for the server's key{}. If the server runs on another \
+                         machine, set CASHPILOT_ENROLL_TOKEN or CASHPILOT_API_KEY and recreate \
+                         this worker.",
+                        state
+                            .awaited_key_file()
+                            .map(|path| format!(" in {}", path.display()))
+                            .unwrap_or_default()
+                    );
                 } else {
                     let _ = writeln!(
                         io::stderr(),
