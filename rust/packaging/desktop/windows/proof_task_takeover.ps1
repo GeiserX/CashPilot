@@ -3,6 +3,9 @@
 # then the old helper is ended with an error. The old definition asks for a new start one minute
 # after a failure, three times. A second task keeps that definition and is ended the same way. When
 # its helper does not come back either, nothing was proved, and this script fails with INCONCLUSIVE.
+# Before that it shows the sign-in (the logon session) of each helper and of itself. The app takes
+# over only from a helper of its own sign-in, so they have to be the same. For this the script has to
+# be started as a user starts the app: from the desktop and not as an administrator.
 # Run it only on a computer or in an account made for the test: it registers tasks, and its clean-up
 # ends processes by their number.
 # Runs under PowerShell 7 and Windows PowerShell 5.1.
@@ -42,6 +45,31 @@ function Get-Code($process) {
     [uint32]$code = 0
     if (-not [CashPilotProof.Native]::GetExitCodeProcess($process.Handle, [ref]$code)) { throw 'a helper cannot be asked for its end' }
     $code
+}
+
+# The authentication ID in the token of a process: which sign-in it belongs to.
+function Get-SignIn($process) {
+    $token = [IntPtr]::Zero
+    # 8 is TOKEN_QUERY.
+    if (-not [CashPilotProof.Native]::OpenProcessToken($process.Handle, 8, [ref]$token)) { throw "the token of process $($process.Id) cannot be opened" }
+    try {
+        # 10 is TokenStatistics: 56 bytes, and the ID is the second value of 8 bytes.
+        $statistics = New-Object byte[] 56
+        $filled = 0
+        if (-not [CashPilotProof.Native]::GetTokenInformation($token, 10, $statistics, 56, [ref]$filled) -or $filled -ne 56) {
+            throw "the token of process $($process.Id) cannot be read"
+        }
+        '0x{0:X}' -f [BitConverter]::ToInt64($statistics, 8)
+    } finally { $null = [CashPilotProof.Native]::CloseHandle($token) }
+}
+
+# The desktop of the same Windows session. It starts what the user opens.
+function Get-DesktopSignIn([int]$session) {
+    try {
+        $desktop = @(Get-Process -Name explorer -ErrorAction Stop | Where-Object { $_.SessionId -eq $session })
+        if ($desktop.Count -eq 0) { return 'no desktop runs' }
+        @($desktop | ForEach-Object { Get-SignIn $_ } | Select-Object -Unique) -join ' '
+    } catch { "not known: $_" }
 }
 
 function Register-Task([string]$name, [string]$xml) {
@@ -144,6 +172,12 @@ try {
 public static extern bool TerminateProcess(IntPtr process, uint code);
 [DllImport("kernel32.dll", SetLastError = true)]
 public static extern bool GetExitCodeProcess(IntPtr process, out uint code);
+[DllImport("advapi32.dll", SetLastError = true)]
+public static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+[DllImport("advapi32.dll", SetLastError = true)]
+public static extern bool GetTokenInformation(IntPtr token, int what, byte[] into, int length, out int filled);
+[DllImport("kernel32.dll", SetLastError = true)]
+public static extern bool CloseHandle(IntPtr handle);
 '@
     $began = Get-Date
     foreach ($name in $tasks.Keys) {
@@ -167,6 +201,19 @@ public static extern bool GetExitCodeProcess(IntPtr process, out uint code);
         }
     }
     Write-Host 'step1: two old helpers run'
+
+    $me = [System.Diagnostics.Process]::GetCurrentProcess()
+    $mine = Get-SignIn $me
+    Write-Host "sign-in: this script $mine (Windows session $($me.SessionId)), the desktop there $(Get-DesktopSignIn $me.SessionId)"
+    $theirs = @{}
+    foreach ($name in $tasks.Keys) {
+        $theirs[$name] = Get-SignIn $old[$name]
+        Write-Host "sign-in: the helper '$name' that its task started $($theirs[$name]) (Windows session $($old[$name].SessionId))"
+    }
+    if (@($theirs.Values | Where-Object { $_ -ne $mine }).Count -ne 0) {
+        throw 'the helpers do not have the sign-in of this script, so an app started like this script would refuse them'
+    }
+    Write-Host 'sign-in: the helpers have the one of this script'
 
     Register-Task 'taken' (Get-NewXml 'new')
     Assert-Definition 'taken' 'new' 0

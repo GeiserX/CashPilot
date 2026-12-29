@@ -283,6 +283,15 @@ pub trait ProcessTable: Send + Sync {
     fn folder_env(&self, _pid: u32, _start_time_ms: i64) -> Option<BTreeMap<String, String>> {
         None
     }
+    /// Which sign-in to the computer a process belongs to, by its ID and start time
+    /// ([`process_probe::sign_in_of`]). `None`: not known.
+    fn sign_in_of(&self, _pid: u32, _start_time_ms: i64) -> Option<u64> {
+        None
+    }
+    /// The sign-in that this program belongs to. `None`: not known.
+    fn own_sign_in(&self) -> Option<u64> {
+        None
+    }
     /// Another name of a program whose path cannot be read: what its command line says, or
     /// what the kernel noted.
     fn called_as(&self, _pid: u32) -> Option<String> {
@@ -4181,6 +4190,14 @@ impl ProcessTable for OsProcessTable {
 
     fn folder_env(&self, pid: u32, start_time_ms: i64) -> Option<BTreeMap<String, String>> {
         process_probe::folder_env_of(pid, start_time_ms)
+    }
+
+    fn sign_in_of(&self, pid: u32, start_time_ms: i64) -> Option<u64> {
+        process_probe::sign_in_of(pid, start_time_ms)
+    }
+
+    fn own_sign_in(&self) -> Option<u64> {
+        process_probe::own_sign_in()
     }
 
     fn called_as(&self, pid: u32) -> Option<String> {

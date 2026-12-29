@@ -2872,6 +2872,96 @@ pub fn folder_env_of(pid: u32, start_time_ms: i64) -> Option<BTreeMap<String, St
     }
 }
 
+/// Which sign-in to Windows the process `pid` that started at `start_time_ms` belongs to: the ID
+/// that Windows gives each logon session. One account can be signed in more than once, and each
+/// sign-in has its own drive letters. `None`: not known, and on every other system.
+pub fn sign_in_of(pid: u32, start_time_ms: i64) -> Option<u64> {
+    #[cfg(target_os = "windows")]
+    {
+        windows_sign_in_of(pid, start_time_ms)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (pid, start_time_ms);
+        None
+    }
+}
+
+/// [`sign_in_of`] for this program.
+pub fn own_sign_in() -> Option<u64> {
+    #[cfg(target_os = "windows")]
+    {
+        windows_own_sign_in()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        None
+    }
+}
+
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+fn windows_sign_in_of(pid: u32, start_time_ms: i64) -> Option<u64> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+
+    // SAFETY: the call takes plain values.
+    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if process.is_null() {
+        return None;
+    }
+    // While this handle is open, no other process gets the ID.
+    let is_the_one =
+        windows_identity_of(process).is_ok_and(|(_, created)| created == start_time_ms);
+    let sign_in = is_the_one.then(|| windows_sign_in(process)).flatten();
+    // SAFETY: the handle is open and is not used after this.
+    unsafe { CloseHandle(process) };
+    sign_in
+}
+
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+fn windows_own_sign_in() -> Option<u64> {
+    // SAFETY: the call takes nothing, and its handle needs no closing.
+    windows_sign_in(unsafe { windows_sys::Win32::System::Threading::GetCurrentProcess() })
+}
+
+/// The authentication ID in the token of an open process.
+#[cfg(target_os = "windows")]
+#[allow(unsafe_code)]
+fn windows_sign_in(process: windows_sys::Win32::Foundation::HANDLE) -> Option<u64> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::Security::{
+        GetTokenInformation, TOKEN_QUERY, TOKEN_STATISTICS, TokenStatistics,
+    };
+    use windows_sys::Win32::System::Threading::OpenProcessToken;
+
+    let mut token = std::ptr::null_mut();
+    // SAFETY: the process handle is open, and the call fills the token handle.
+    if unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) } == 0 {
+        return None;
+    }
+    // SAFETY: the structure has only numbers, so all zeros are a value of it.
+    let mut found: TOKEN_STATISTICS = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<TOKEN_STATISTICS>() as u32;
+    let mut filled = 0;
+    // SAFETY: the token is open, and the buffer is as long as the call is told.
+    let read = unsafe {
+        GetTokenInformation(
+            token,
+            TokenStatistics,
+            (&raw mut found).cast(),
+            size,
+            &mut filled,
+        )
+    };
+    // SAFETY: the token is open and is not used after this.
+    unsafe { CloseHandle(token) };
+    let id = found.AuthenticationId;
+    (read != 0 && filled == size)
+        .then(|| (u64::from(id.HighPart.cast_unsigned()) << 32) | u64::from(id.LowPart))
+}
+
 /// Where a 64-bit Windows keeps the environment of a process, from its process block (PEB) on.
 /// These places have been the same since Windows Vista, on x64 and ARM64.
 #[cfg(any(target_os = "windows", test))]
@@ -3526,6 +3616,8 @@ mod windows_verified_kill_tests {
         };
         let found = folder_env_of(pid, id.create_time_ms);
         let of_another_start = folder_env_of(pid, id.create_time_ms + 1);
+        let sign_in = sign_in_of(pid, id.create_time_ms);
+        let sign_in_of_another_start = sign_in_of(pid, id.create_time_ms + 1);
         child.kill().unwrap();
         child.wait().unwrap();
         let expected = [
@@ -3535,6 +3627,11 @@ mod windows_verified_kill_tests {
         let expected = expected.map(|(key, value)| (key.to_owned(), value.to_owned()));
         assert_eq!(found, Some(BTreeMap::from(expected)));
         assert_eq!(of_another_start, None);
+        // A child belongs to the sign-in of its parent, and the system itself to none of ours.
+        assert!(sign_in.is_some());
+        assert_eq!(sign_in, own_sign_in());
+        assert_eq!(sign_in_of_another_start, None);
+        assert_eq!(sign_in_of(4, 0), None);
         // The handle of the parent keeps the ID, and the process has ended.
         assert_eq!(folder_env_of(pid, id.create_time_ms), None);
         // The system itself.
