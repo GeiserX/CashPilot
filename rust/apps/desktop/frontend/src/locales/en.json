@@ -2372,7 +2372,7 @@
   "installer.options.removeEarners": "&Stop and remove the earning apps CashPilotClub Desktop started",
   "installer.options.removeEarnersHelp": "Only the containers CashPilotClub Desktop made, and its native earning apps. Other containers are not touched. Docker volumes stay. Left empty, the containers keep running.",
   "installer.options.deleteData": "&Delete my CashPilotClub data",
-  "installer.options.deleteDataHelp": "Settings, the earnings database, logs and saved logins. Left empty, they stay, and a new install or the portable exe finds them again. The app's keys in the Windows Credential Manager stay, because another data folder can use them. To remove them too, delete the entries there that start with \"CashPilot Desktop:\".",
+  "installer.options.deleteDataHelp": "Settings, the earnings database, logs and saved logins. Left empty, they stay, and a new install or the portable exe finds them again. The app's keys in the Windows Credential Manager stay, because another data folder can use them. To remove them too, delete the entries there that start with \"CashPilot Desktop:\". Keep those with \"securevm-guest-passwords\" in the name while you keep the Secure VM.",
   "installer.options.uninstall": "&Uninstall",
   "installer.cleanupFailed": "The app's cleanup did not finish (result: {result}). The lines above say what is left.",
   "installer.somePartsLeft": "Some parts could not be removed. The list of details says which.",

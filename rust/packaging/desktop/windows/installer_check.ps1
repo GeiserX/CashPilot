@@ -33,11 +33,16 @@ A setup is then ended right after it replaced the first file. A setup that refus
 leave a program and its uninstaller, and one that may go on must install everything. Files of the
 user that end with .old and .new stay.
 
+A setup that fails after an interrupted one must leave the version that Windows lists: the old one
+when the interrupted setup had not written the entry yet, the new one when it had. When the program
+has no version that can be read, the setup must end with 68 and leave every file.
+
 The helper runs once more, started by its task as at the sign-in. After a refused setup, a refused
 uninstall and an upgrade it runs again, and only once. A task that the user switched off stays off.
 
 The helper task of a copy in another folder must outlive the uninstall, also when both copies use the
-same data folder.
+same data folder. An uninstall with /DELETEDATA must end with exit code 67 then, before the helper
+runs, and leave everything.
 
 Then a copy of the app in another folder works on the data, as a portable one does, and an
 uninstall with /DELETEDATA must end with exit code 67 and leave the data, the app, its entry and
@@ -366,15 +371,17 @@ function Check-AppGone {
     Check (-not (Test-RunOnce)) "the RunOnce value $runOnceValue is gone"
 }
 
-# An earlier version, as its setup and its Settings leave it, and running.
-function Seed-EarlierVersion([string] $config, [switch] $byTask) {
+# An earlier version, as its setup and its Settings leave it, and running. Without a version its
+# program has none.
+function Seed-EarlierVersion([string] $config, [switch] $byTask, [string] $version = '2.3.0') {
     New-Item -ItemType Directory -Force -Path $installDir, (Join-Path $dataDir 'data') | Out-Null
     Set-Content -Path (Join-Path $dataDir 'config.json') -Value $config
     Set-Content -Path $uninstaller -Value 'the earlier uninstaller'
-    New-Program '[assembly: System.Reflection.AssemblyFileVersion("2.3.0.0")] class P { static void Main() { System.Threading.Thread.Sleep(1200000); } }' $exe
-    Check ((Get-Item $exe).VersionInfo.FileVersion -eq '2.3.0.0') 'seeded: a program of the version 2.3.0'
+    New-Program "[assembly: System.Reflection.AssemblyFileVersion(`"$version.0`")] class P { static void Main() { System.Threading.Thread.Sleep(1200000); } }" $exe
+    Check ((Get-Item $exe).VersionInfo.FileVersion -eq "$version.0") "seeded: a program of the version $version"
     New-Item -Path $uninstKey -Force | Out-Null
-    Set-ItemProperty -Path $uninstKey -Name 'DisplayVersion' -Value '2.3.0'
+    Set-ItemProperty -Path $uninstKey -Name 'DisplayVersion' -Value $version
+    Set-ItemProperty -Path $uninstKey -Name 'UninstallString' -Value "`"$uninstaller`""
     Set-ItemProperty -Path $uninstKey -Name 'InstallLocation' -Value $installDir
     $action = New-ScheduledTaskAction -Execute $exe -Argument '--daemon'
     $trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
@@ -582,6 +589,70 @@ function Check-Interrupted {
     Check-NewFiles
 }
 
+# Everything of an earlier version but its process, which a setup ends.
+function Get-EarlierFiles { (Get-EarlierVersion | Where-Object { $_ -notlike 'process *' }) -join "`n" }
+
+# A setup that has tidied up and then cannot replace the uninstaller. It ends with 68 and puts back
+# what it found after the tidying up.
+function Check-SetupRefused([string] $before, [string] $what) {
+    # Only the file of the next setup may be held, not the one that the interrupted setup left.
+    Remove-Item -Force "$uninstaller.$new" -ErrorAction SilentlyContinue
+    $p, $held = Start-SetupThatStopsHalfway
+    if (-not $p.WaitForExit(120000)) { $p.Kill() }
+    if ($held) { $held.Dispose() }
+    Remove-Item -Force "$uninstaller.$new" -ErrorAction SilentlyContinue
+    Check ($p.ExitCode -eq 68) "${what}: the next setup exits 68 (got $($p.ExitCode))"
+    $after = Get-EarlierFiles
+    Check ($after -ceq $before) "${what}: files, task, entry and shortcuts are the right ones"
+    if ($after -cne $before) { Write-Host "before:`n$before`nafter:`n$after" }
+}
+
+# The setup ended before Windows listed its version. The old files come back.
+function Check-InterruptedThenRefused {
+    Seed-EarlierVersion '{"mode":"lead"}'
+    Confirm-StandIn
+    $before = Get-EarlierFiles
+    Stop-SetupHalfway
+    Check-SetupRefused $before 'after a setup that ended before the entry'
+    Install-App
+    Check-NewFiles
+}
+
+# A setup of another version finished, and ended right before it removed the files of 2.3.0. This
+# one is no reason to bring them back.
+function Check-FinishedThenRefused {
+    Seed-EarlierVersion '{"mode":"lead"}' -version '3.9.7'
+    $before = Get-EarlierFiles
+    New-Program '[assembly: System.Reflection.AssemblyFileVersion("2.3.0.0")] class P { static void Main() { } }' "$otherDir.exe"
+    try { Copy-Item "$otherDir.exe" "$exe.$kept" } finally { Remove-Item -Force "$otherDir.exe" -ErrorAction SilentlyContinue }
+    Set-Content -Path "$uninstaller.$kept" -Value 'the uninstaller of 2.3.0'
+    Check ((Get-Item "$exe.$kept").VersionInfo.FileVersion -eq '2.3.0.0') 'seeded: the files of 2.3.0 beside a finished 3.9.7'
+    Check-SetupRefused $before 'after a setup that ended after the entry'
+    Check ((Get-Item $exe).VersionInfo.FileVersion -eq '3.9.7.0') 'the program is still the version 3.9.7'
+    Install-App
+    Check-NewFiles
+}
+
+# Nobody can say which version the program is, so no file goes and none comes back.
+function Check-NoVersion {
+    Seed-EarlierVersion '{"mode":"lead"}'
+    Get-AppProcess | ForEach-Object { Stop-Process -Id $_.ProcessId -Force; Wait-Process -Id $_.ProcessId -Timeout 20 -ErrorAction SilentlyContinue }
+    Copy-Item $exe "$exe.$kept"
+    Set-Content -Path $exe -Value 'a program without a version'
+    Set-Content -Path "$uninstaller.$kept" -Value 'a kept uninstaller'
+    $before = Get-EarlierFiles
+    $got = Get-ExitCode $Installer @('/S')
+    Check ($got -eq 68) "a setup that cannot read the version of the program exits 68 (got $got)"
+    $after = Get-EarlierFiles
+    Check ($after -ceq $before) 'it leaves every file as it was, the kept ones too'
+    if ($after -cne $before) { Write-Host "before:`n$before`nafter:`n$after" }
+    # The way out for the user: an uninstall, and then the setup.
+    $got = Get-ExitCode $script:realUninstaller @('/S', "_?=$installDir")
+    Check ($got -in 0, 2) "an uninstall works there (got $got)"
+    Install-App
+    Check-NewFiles
+}
+
 # Two setups at once: one installs. The other one stops, or comes after it.
 function Check-TwoSetups {
     $both = foreach ($i in 1, 2) { Start-Process -FilePath $Installer -ArgumentList '/S' -PassThru }
@@ -664,6 +735,29 @@ function Check-NewFiles {
     }
 }
 
+# The task of the other copy waits, and Windows can start it at any time. So an uninstall that is to
+# delete the data ends before it removes anything, and says which copy it is.
+function Check-OtherTaskKeepsData([string] $copy) {
+    New-Item -ItemType Directory -Force -Path (Join-Path $dataDir 'data'), (Join-Path $dataDir 'native') | Out-Null
+    Set-Content -Path (Join-Path $dataDir 'config.json') -Value '{}'
+    Set-Content -Path (Join-Path $dataDir 'native\state.json') -Value '{}'
+    Set-Content -Path (Join-Path $dataDir 'data\keep-me.txt') -Value 'user data'
+    $before = Get-DataFiles
+    $answer = Join-Path $portableDir 'answer.txt'
+    $got = Get-ExitCode $exe @('--uninstall-cleanup', '--delete-data', '--answer', "`"$answer`"")
+    Check ($got -eq 4) "the cleanup leaves the data of another copy: it exits 4 (got $got)"
+    $said = Get-Content -Raw -Encoding unicode $answer -ErrorAction SilentlyContinue
+    Check ($said -and $said.Contains($copy)) "it names the other copy (said: $said)"
+    $got = Get-ExitCode $uninstaller @('/S', '/DELETEDATA', "_?=$installDir")
+    Check ($got -eq 67) "the uninstall leaves the data of another copy: it exits 67 (got $got)"
+    $after = Get-DataFiles
+    foreach ($file in $before.Keys) {
+        Check ($after[$file] -eq $before[$file]) "$($file.Substring($dataDir.Length + 1)) stays while the task of another copy uses it"
+    }
+    Check ((Test-Path $exe) -and (Test-Path $uninstKey) -and (Test-Task)) 'the app, its entry and the task of the other copy stay'
+    Remove-Item -Recurse -Force $dataDir
+}
+
 # The task starts a copy in another folder, which uses the same data folder.
 function Check-OtherHelperStays {
     $other = $portableDir
@@ -675,6 +769,7 @@ function Check-OtherHelperStays {
         $action = New-ScheduledTaskAction -Execute $copy -Argument '--daemon'
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
         Register-ScheduledTask -TaskPath $taskPath -TaskName $taskName -Action $action -Settings $settings -Force | Out-Null
+        Check-OtherTaskKeepsData $copy
         & schtasks.exe /run /tn "$taskPath$taskName" | Out-Null
         $deadline = (Get-Date).AddSeconds(30)
         # The database comes last, when the app in the helper has started.
@@ -821,6 +916,18 @@ try {
 
     Start-Section 'a setup that was ended halfway' {
         Check-Interrupted
+    }
+
+    Start-Section 'a setup that was ended halfway, and one that fails after it' {
+        Check-InterruptedThenRefused
+    }
+
+    Start-Section 'a setup that finished and left the old files, and one that fails after it' {
+        Check-FinishedThenRefused
+    }
+
+    Start-Section 'old files beside a program without a version' {
+        Check-NoVersion
     }
 
     Start-Section 'the helper that its task started' {

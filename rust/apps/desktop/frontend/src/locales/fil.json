@@ -2335,7 +2335,7 @@
   "installer.options.removeEarners": "&Ihinto at alisin ang mga earner app na sinimulan ng CashPilotClub Desktop",
   "installer.options.removeEarnersHelp": "Ang mga container lang na ginawa ng CashPilotClub Desktop, at ang mga native earner app nito. Hindi ginagalaw ang ibang container. Mananatili ang mga Docker volume. Kung walang tsek, patuloy na tatakbo ang mga container.",
   "installer.options.deleteData": "&Burahin ang data ko sa CashPilotClub",
-  "installer.options.deleteDataHelp": "Mga setting, ang database ng kita, logs at mga naka-save na login. Kung walang tsek, mananatili ang mga ito, at mahahanap silang muli ng bagong install o ng portable exe. Mananatili ang mga key ng app sa Windows Credential Manager, dahil maaaring gamitin ang mga ito ng ibang folder ng data. Para alisin din ang mga ito, burahin doon ang mga entry na nagsisimula sa \"CashPilot Desktop:\".",
+  "installer.options.deleteDataHelp": "Mga setting, ang database ng kita, logs at mga naka-save na login. Kung walang tsek, mananatili ang mga ito, at mahahanap silang muli ng bagong install o ng portable exe. Mananatili ang mga key ng app sa Windows Credential Manager, dahil maaaring gamitin ang mga ito ng ibang folder ng data. Para alisin din ang mga ito, burahin doon ang mga entry na nagsisimula sa \"CashPilot Desktop:\". Itago ang mga may \"securevm-guest-passwords\" sa pangalan habang itinatago mo ang Secure VM.",
   "installer.options.uninstall": "&I-uninstall",
   "installer.cleanupFailed": "Hindi natapos ang cleanup ng app (resulta: {result}). Sinasabi ng mga linya sa itaas kung ano ang naiwan.",
   "installer.somePartsLeft": "May ilang bahagi na hindi maalis. Sinasabi ng listahan ng mga detalye kung alin.",

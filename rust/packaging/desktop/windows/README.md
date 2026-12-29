@@ -63,8 +63,9 @@ The reference is CashPilot-Desktop at `26eaf87a`, specifically
   architecture and handles WebView2. The default destination is
   `%LOCALAPPDATA%\Programs\CashPilot Desktop`. Installed and portable copies
   share `%APPDATA%\CashPilot Desktop`. Upgrades stop only copies running
-  from the installed executable path and restart an existing
-  `\CashPilot\Helper` task.
+  from the installed executable path. Setup, and an uninstall that stops
+  early, leave a `\CashPilot\Helper` task that starts that executable as it
+  was: it runs again if it ran, and it stays off if the user switched it off.
 - Setup replaces old `CashPilot Desktop` shortcuts with `CashPilotClub Desktop`
   shortcuts on the current user's desktop and Start menu. The 64-bit
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\CashPilotDesktop`
@@ -84,6 +85,10 @@ The reference is CashPilot-Desktop at `26eaf87a`, specifically
   has to be closed first, ends with exit code 67, and leaves the application, its
   shortcuts and its entry in place, so the user can uninstall again. With `/S`
   it shows no window.
+- It ends the same way, before it removes anything, when the helper task starts
+  another copy that uses the same data, whether that helper runs or not: Windows
+  can start it at any time. Closing it does not help. The text names that copy and
+  says to uninstall it first, or to uninstall this one without deleting the data.
 - On any other cleanup failure the uninstaller sets exit code 2 and continues removing
   its files, both shortcut names and the user entry. It removes the install
   directory only if empty. The installed WebView2 cache always goes and the
@@ -156,7 +161,7 @@ The setup and the uninstaller end with these codes when they stop early:
 | --- | --- |
 | 65 | The setup is for the other processor. |
 | 66 | An earlier Desktop version does something that this one cannot do yet, or the setup could not find out. |
-| 67 | CashPilotClub still runs and could not be closed. Uninstall also: it is open from another folder, and its data were to go. |
+| 67 | CashPilotClub still runs and could not be closed. Uninstall also: its data were to go, and it is open from another folder or the helper task starts another copy that uses them. |
 | 68 | A program file could not be written, replaced or removed: a full disk, or another program uses it. |
 
 With 65 and 66 nothing is changed. With 67 the installed version, its entry, its shortcuts and
@@ -164,7 +169,9 @@ its helper task stay. With 68 Windows never lists the new version beside an old 
 the entry stays while the uninstaller could not remove a program file. The setup writes its files
 beside the old ones first, so a full disk leaves the old program whole. The old files go only when
 Windows lists the new version. Until then a fault puts them back, and the next setup tidies up
-after one that was interrupted. A second setup or uninstaller at the same time ends with 67.
+after one that was interrupted: it removes the old files when Windows lists the version that the
+installed program itself has, and puts them back when not. When it cannot read that version, it
+changes nothing and ends with 68. A second setup or uninstaller at the same time ends with 67.
 
 The uninstall command in the Windows entry always ends with 0. NSIS copies the uninstaller to the
 temporary folder, starts the copy and does not wait for it. A script has two ways to know what

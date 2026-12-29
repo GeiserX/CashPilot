@@ -353,20 +353,48 @@ Var HelperOff
 !macroend
 
 # The kept files of an interrupted setup, when no copy runs any more. They go only when that setup
-# had finished: both files are there and Windows lists this version here. Otherwise they come
-# back, so that PutBack never has only half of an earlier version.
+# had finished: both files are there, and Windows lists the version of the program that stands here.
+# The version of this setup says nothing about that: it can be a later one. Otherwise the kept files
+# come back, so that PutBack never has only half of an earlier version. The program comes back
+# last: as long as it is the new one, its version says that the rest has to come back too.
 !macro TidyUp
-    StrCpy $4 ""
-    ReadRegStr $0 ${UNINST_ROOT} "${UNINST_KEY}" "DisplayVersion"
-    ReadRegStr $1 ${UNINST_ROOT} "${UNINST_KEY}" "InstallLocation"
-    ${If} $0 == "${INFO_PRODUCTVERSION}"
-    ${AndIf} $1 == "$INSTDIR"
-    ${AndIf} ${FileExists} "$INSTDIR\${PRODUCT_EXECUTABLE}"
-    ${AndIf} ${FileExists} "$INSTDIR\uninstall.exe"
-        StrCpy $4 "finished"
+    ${If} ${FileExists} "$INSTDIR\${PRODUCT_EXECUTABLE}.${KEPT}"
+    ${OrIf} ${FileExists} "$INSTDIR\uninstall.exe.${KEPT}"
+        StrCpy $4 ""
+        ${If} ${FileExists} "$INSTDIR\${PRODUCT_EXECUTABLE}"
+            !insertmacro InstalledVersion
+            # Nobody can say which files are the right ones, so all of them stay.
+            ${If} $5 == ""
+                !insertmacro HelperAsBefore
+                !insertmacro GiveUp ${EXIT_FILE_BLOCKED} "$(FILEBLOCKED)"
+            ${EndIf}
+            ReadRegStr $0 ${UNINST_ROOT} "${UNINST_KEY}" "DisplayVersion"
+            ReadRegStr $1 ${UNINST_ROOT} "${UNINST_KEY}" "InstallLocation"
+            ${If} $0 == $5
+            ${AndIf} $1 == "$INSTDIR"
+            ${AndIf} ${FileExists} "$INSTDIR\uninstall.exe"
+                StrCpy $4 "finished"
+            ${EndIf}
+        ${EndIf}
+        !insertmacro TidyUpFile "uninstall.exe"
+        !insertmacro TidyUpFile "${PRODUCT_EXECUTABLE}"
     ${EndIf}
-    !insertmacro TidyUpFile "${PRODUCT_EXECUTABLE}"
-    !insertmacro TidyUpFile "uninstall.exe"
+!macroend
+
+# Puts the version of the program in the install folder into $5, as the entry has it: 4.0.0. The
+# file has four numbers, and the last one is always 0. "" when it cannot be read.
+!macro InstalledVersion
+    StrCpy $5 ""
+    ClearErrors
+    GetDLLVersion "$INSTDIR\${PRODUCT_EXECUTABLE}" $0 $1
+    ${IfNot} ${Errors}
+        IntOp $2 $0 >> 16
+        IntOp $2 $2 & 0xFFFF
+        IntOp $3 $0 & 0xFFFF
+        IntOp $1 $1 >> 16
+        IntOp $1 $1 & 0xFFFF
+        StrCpy $5 "$2.$3.$1"
+    ${EndIf}
 !macroend
 
 !macro TidyUpFile NAME
@@ -421,16 +449,17 @@ Var HelperOff
     ${EndIf}
 !macroend
 
-# Everything as it was before this setup: the files, the entry and the helper.
+# Everything as it was before this setup: the entry, the files and the helper. In this order, and
+# the program after its uninstaller, TidyUp goes on with it when it is interrupted.
 !macro PutBackAndGiveUp
-    !insertmacro PutBack "${PRODUCT_EXECUTABLE}"
-    !insertmacro PutBack "uninstall.exe"
     ${If} $OldUninstallString == ""
         DeleteRegKey ${UNINST_ROOT} "${UNINST_KEY}"
     ${Else}
-        !insertmacro EachText TextBack
         !insertmacro TextBack "DisplayVersion"
+        !insertmacro EachText TextBack
     ${EndIf}
+    !insertmacro PutBack "uninstall.exe"
+    !insertmacro PutBack "${PRODUCT_EXECUTABLE}"
     !insertmacro HelperAsBefore
     !insertmacro GiveUp ${EXIT_FILE_BLOCKED} "$(FILEBLOCKED)"
 !macroend
@@ -701,12 +730,12 @@ Section "uninstall"
     ${Else}
         StrCpy $0 "missing"
     ${EndIf}
-    # CashPilot is open from another folder, and it works on the data that were to go. They are
-    # still there, so the application stays too: the user closes it and uninstalls again.
+    # CashPilot is open from another folder, or the helper task of another copy works on the data that
+    # were to go. They are still there, so the application stays too. The answer says what to do.
     ${If} $0 == ${CLEANUP_IN_USE}
         !insertmacro ReadAnswer
         ${If} $1 == ""
-            StrCpy $1 "CashPilotClub is still open, so its data were kept. Close it, also its icon beside the clock, and then uninstall again."
+            StrCpy $1 "CashPilotClub is still open, or another copy of it uses the same data, so the data were kept. Close it, also its icon beside the clock, and uninstall any other copy. Then uninstall again. Or uninstall without deleting the data."
         ${EndIf}
         StrCpy $6 $1
         !insertmacro HelperAsBefore

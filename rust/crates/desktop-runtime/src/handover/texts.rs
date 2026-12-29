@@ -407,6 +407,13 @@ pub fn close_it_and_uninstall_again() -> String {
     text("close_it_and_uninstall_again", &[])
 }
 
+/// The end of a cleanup that was to delete data which the background helper of another copy uses.
+/// It would start again by itself, so closing it is not enough.
+pub fn another_copy_uses_the_data(program: &str) -> String {
+    let text = text("another_copy_uses_the_data", &[("other", program)]);
+    with_plain_paths(&text)
+}
+
 pub fn folder_of_desktop_1x() -> String {
     text("folder_of_desktop_1x", &[])
 }
@@ -677,6 +684,7 @@ mod tests {
             unlock_the_keychain(),
             folder_of_desktop_1x(),
             close_it_and_uninstall_again(),
+            another_copy_uses_the_data("/a/CashPilot"),
             database_of_a_newer_version(),
             another_data_folder(),
             file_with_two_names(),

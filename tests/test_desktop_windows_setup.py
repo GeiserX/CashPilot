@@ -82,20 +82,39 @@ def test_an_interrupted_setup_is_repaired_and_only_by_its_own_names():
         '!insertmacro Rename "${NAME}.${KEPT}" "${NAME}"',
         "${EndIf}",
     ]
-    # A kept file goes only when the setup before had finished.
+    # A kept file goes only when the setup before had finished. The program that stands here says
+    # that, and not the version of the setup that looks. Without an answer every file stays.
     assert block("!macro TidyUp", "!macroend") == [
+        '${If} ${FileExists} "$INSTDIR\\${PRODUCT_EXECUTABLE}.${KEPT}"',
+        '${OrIf} ${FileExists} "$INSTDIR\\uninstall.exe.${KEPT}"',
         'StrCpy $4 ""',
+        '${If} ${FileExists} "$INSTDIR\\${PRODUCT_EXECUTABLE}"',
+        "!insertmacro InstalledVersion",
+        '${If} $5 == ""',
+        "!insertmacro HelperAsBefore",
+        GIVE_UP,
+        "${EndIf}",
         'ReadRegStr $0 ${UNINST_ROOT} "${UNINST_KEY}" "DisplayVersion"',
         'ReadRegStr $1 ${UNINST_ROOT} "${UNINST_KEY}" "InstallLocation"',
-        '${If} $0 == "${INFO_PRODUCTVERSION}"',
+        "${If} $0 == $5",
         '${AndIf} $1 == "$INSTDIR"',
-        '${AndIf} ${FileExists} "$INSTDIR\\${PRODUCT_EXECUTABLE}"',
         '${AndIf} ${FileExists} "$INSTDIR\\uninstall.exe"',
         'StrCpy $4 "finished"',
         "${EndIf}",
-        f"!insertmacro TidyUpFile {PROGRAM}",
+        "${EndIf}",
+        # The program last: as long as the new one is there, the rest comes back too.
         f"!insertmacro TidyUpFile {UNINSTALLER}",
+        f"!insertmacro TidyUpFile {PROGRAM}",
+        "${EndIf}",
     ]
+    version = block("!macro InstalledVersion", "!macroend")
+    assert version[:4] == [
+        'StrCpy $5 ""',
+        "ClearErrors",
+        f'GetDLLVersion "$INSTDIR\\{PROGRAM[1:]} $0 $1',
+        "${IfNot} ${Errors}",
+    ], "a version that cannot be read counts as one"
+    assert version[-2:] == ['StrCpy $5 "$2.$3.$1"', "${EndIf}"]
     assert block("!macro TidyUpFile NAME", "!macroend") == [
         '${If} ${FileExists} "$INSTDIR\\${NAME}.${KEPT}"',
         '${If} $4 == "finished"',
@@ -151,15 +170,16 @@ def test_the_old_entry_comes_back_with_every_value():
         '!insertmacro ReadText "DisplayVersion"',
         f"!insertmacro PutInPlace {PROGRAM}",
     )
+    # In this order the next setup goes on with it when it is interrupted: see TidyUp.
     assert block("!macro PutBackAndGiveUp", "!macroend") == [
-        f"!insertmacro PutBack {PROGRAM}",
-        f"!insertmacro PutBack {UNINSTALLER}",
         '${If} $OldUninstallString == ""',
         'DeleteRegKey ${UNINST_ROOT} "${UNINST_KEY}"',
         "${Else}",
-        "!insertmacro EachText TextBack",
         '!insertmacro TextBack "DisplayVersion"',
+        "!insertmacro EachText TextBack",
         "${EndIf}",
+        f"!insertmacro PutBack {UNINSTALLER}",
+        f"!insertmacro PutBack {PROGRAM}",
         "!insertmacro HelperAsBefore",
         GIVE_UP,
     ]
@@ -360,8 +380,12 @@ def test_windows_runs_the_setup_against_a_copy_that_cannot_be_replaced():
         "        Check-SecondFileBlocked\n",
         "        Check-NewFiles\n        Check-TwoSetups\n",
         " {\n        Check-Interrupted\n",
+        " {\n        Check-InterruptedThenRefused\n",
+        " {\n        Check-FinishedThenRefused\n",
+        " {\n        Check-NoVersion\n",
         " {\n        Check-HelperTask\n",
         "        Install-App\n        Check-OtherHelperStays\n",
+        "        Check-OtherTaskKeepsData $copy\n        & schtasks.exe /run ",
         "        Reset-Machine\n        & $body\n",
         "QuietUninstallString) + $flags",
     ):

@@ -11,6 +11,7 @@ use crate::lock_wait::HeldLock;
 use crate::paths::TargetOs;
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -90,12 +91,24 @@ pub trait HelperManager {
     }
 }
 
-/// `registered`, when it is a program that is there and not `this` one.
-pub fn another_copy(registered: Option<String>, this: &Path) -> Option<String> {
-    let program = registered?;
-    let real = std::fs::canonicalize(program.trim_matches('"')).ok()?;
-    let same = std::fs::canonicalize(this).is_ok_and(|this| this == real);
-    (real.is_file() && !same).then_some(program)
+/// `registered`, when it is a program that is there and not `this` one. A program that is gone can
+/// start nothing. An error: nobody can say, such as while its drive does not answer.
+pub fn another_copy(registered: Option<String>, this: &Path) -> Result<Option<String>, String> {
+    let Some(program) = registered else {
+        return Ok(None);
+    };
+    let failed = |path: &Path, e: std::io::Error| format!("{}: {e}", path.display());
+    let path = Path::new(program.trim_matches('"'));
+    let real = match fs::canonicalize(path) {
+        Ok(real) => real,
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            return Ok(None);
+        }
+        Err(e) => return Err(failed(path, e)),
+    };
+    let is_program = fs::metadata(&real).map_err(|e| failed(path, e))?.is_file();
+    let own = fs::canonicalize(this).map_err(|e| failed(this, e))?;
+    Ok((is_program && real != own).then_some(program))
 }
 
 /// What a service manager says about the helper that it runs.
@@ -2316,7 +2329,7 @@ impl HelperManager for OsHelperManager {
     fn registered_to_another_copy(&self) -> Result<Option<String>, String> {
         let this = std::env::current_exe().map_err(|e| format!("this program: {e}"))?;
         let program = query_windows_task_program(WINDOWS_TASK_NAME, DEFAULT_STOP_TIMEOUT)?;
-        Ok(another_copy(program, &this))
+        another_copy(program, &this)
     }
 
     fn running_helper(&self, timeout: Duration) -> Result<Option<RunningHelper>, String> {

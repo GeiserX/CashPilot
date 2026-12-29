@@ -94,7 +94,8 @@ pub struct UninstallOptions {
 pub const EXIT_REPLACED: u8 = 3;
 
 /// The exit code of `--delete-data` while a window, a background helper or a running takeover has
-/// the folder: no data were deleted. Closing CashPilot and running it again is all it needs.
+/// the folder, or while the background helper of another copy is set up to work on it: no data were
+/// deleted, and the text says what to do before it is run again.
 pub const EXIT_IN_USE: u8 = 4;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -109,13 +110,20 @@ pub struct UninstallReport {
 
 impl UninstallReport {
     /// CashPilot works on the folder, or that cannot be found out: no data go.
-    fn stop_because_in_use(mut self, app_dir: &Path, why: &TurnError) -> Self {
-        let why = match why {
-            TurnError::Failed(why) => why.clone(),
-            _ => app_dir.display().to_string(),
+    fn stop_because_in_use(mut self, app_dir: &Path, why: impl Into<InUse>) -> Self {
+        use crate::handover::texts;
+        let cause = match why.into() {
+            InUse::ByAnotherCopy(program) => {
+                let text = texts::another_copy_uses_the_data(&program);
+                self.failures.push(format!("{text}."));
+                self.exit_code = EXIT_IN_USE;
+                return self;
+            }
+            InUse::Now(TurnError::Failed(why)) => why,
+            InUse::Now(_) => app_dir.display().to_string(),
         };
-        let next = crate::handover::texts::close_it_and_uninstall_again();
-        self.failures.push(format!("{next} ({why})."));
+        let next = texts::close_it_and_uninstall_again();
+        self.failures.push(format!("{next} ({cause})."));
         self.exit_code = EXIT_IN_USE;
         self
     }
@@ -126,6 +134,20 @@ impl UninstallReport {
         self.replaced = true;
         self.failures
             .push(format!("{step}: {}", record_replacement(app_dir)));
+    }
+}
+
+/// Why the data stay.
+enum InUse {
+    /// Somebody works on them now, or nobody can say.
+    Now(TurnError),
+    /// The helper task starts this other program, and that one works on them.
+    ByAnotherCopy(String),
+}
+
+impl From<TurnError> for InUse {
+    fn from(why: TurnError) -> Self {
+        Self::Now(why)
     }
 }
 
@@ -1346,42 +1368,42 @@ fn task_runs(helper: &dyn HelperManager) -> Result<bool, String> {
 
 /// Take the lock of the helper, or keep `mine`. `None`: the registered helper runs and has it, and
 /// the cleanup ends that one itself. An error: somebody else has it, such as a helper started by
-/// hand, or nobody can say. That one stays, and the cleanup ends. So it does while the task of
-/// another copy runs.
+/// hand, or nobody can say. That one stays, and the cleanup ends.
+///
+/// So it does when the task of another copy works on this folder, also while that task waits:
+/// Windows can start it in the middle of the cleanup, and then half of the data would be gone.
 fn look_for_the_helper(
     app_dir: &Path,
     mine: Option<HelperLock>,
     helper: &dyn HelperManager,
     hooks: &dyn UninstallHooks,
     scope: impl FnOnce() -> HelperScope,
-) -> Result<Option<HelperLock>, TurnError> {
+) -> Result<Option<HelperLock>, InUse> {
     let free = match mine {
         Some(lock) => Some(lock),
         None => HelperLock::try_take(app_dir)
             .map_err(|e| TurnError::Failed(format!("cannot lock {HELPER_LOCK_FILE}: {e}")))?,
     };
     let scope = scope();
+    if let HelperScope::AnotherCopy(program) = scope {
+        return Err(InUse::ByAnotherCopy(program));
+    }
     if free.is_some() {
-        return match scope {
-            HelperScope::AnotherCopy(_) if task_runs(helper).map_err(TurnError::Failed)? => {
-                Err(TurnError::HelperStays)
-            }
-            _ => Ok(free),
-        };
+        return Ok(free);
     }
     if scope != HelperScope::Proceed {
-        return Err(TurnError::HelperStays);
+        return Err(TurnError::HelperStays.into());
     }
     match helper.status_with_timeout(crate::helper::DEFAULT_STOP_TIMEOUT) {
         Ok(st) if st.running => {}
-        Ok(_) => return Err(TurnError::HelperStays),
-        Err(e) => return Err(TurnError::Failed(e)),
+        Ok(_) => return Err(TurnError::HelperStays.into()),
+        Err(e) => return Err(TurnError::Failed(e).into()),
     }
     // Another copy can have the lock while the registered one runs and waits for it.
     match helper.running_helper(crate::helper::DEFAULT_STOP_TIMEOUT) {
         Ok(Some(registered)) if has_the_lock(app_dir, &registered, hooks) => Ok(None),
-        Ok(_) => Err(TurnError::HelperStays),
-        Err(e) => Err(TurnError::Failed(e)),
+        Ok(_) => Err(TurnError::HelperStays.into()),
+        Err(e) => Err(TurnError::Failed(e).into()),
     }
 }
 
@@ -1474,12 +1496,12 @@ pub fn run_uninstall(
         let scope = || scope_of(helper, app_dir, opts.remove_account_helper);
         match look_for_the_helper(app_dir, None, helper, hooks, scope) {
             Ok(free) => free_helper = free,
-            Err(why) => return report.stop_because_in_use(app_dir, &why),
+            Err(why) => return report.stop_because_in_use(app_dir, why),
         }
         let limit = hooks.installation_lock_wait();
         match WorkTurn::for_window(app_dir, limit, &|| false) {
             Ok(window) => turn = Some(window),
-            Err(why) => return report.stop_because_in_use(app_dir, &why),
+            Err(why) => return report.stop_because_in_use(app_dir, why),
         }
     }
     let lock_res = if lockable {
@@ -1498,7 +1520,7 @@ pub fn run_uninstall(
     if let Some(lock) = &mut installation_lock {
         // The folder was not there a moment ago: somebody has just opened CashPilot.
         if opts.delete_data && turn.is_none() {
-            return report.stop_because_in_use(app_dir, &TurnError::AnotherWindow);
+            return report.stop_because_in_use(app_dir, TurnError::AnotherWindow);
         }
         lock.turn = turn;
         lock.helper = free_helper;
@@ -1532,7 +1554,7 @@ pub fn run_uninstall(
         let mine = lock.helper.take();
         match look_for_the_helper(app_dir, mine, helper, hooks, || helper_scope.clone()) {
             Ok(free) => lock.helper = free,
-            Err(why) => return report.stop_because_in_use(app_dir, &why),
+            Err(why) => return report.stop_because_in_use(app_dir, why),
         }
     }
     match &helper_scope {
@@ -1670,7 +1692,7 @@ pub fn run_uninstall(
     {
         match HelperLock::after_the_helper(app_dir, hooks.installation_lock_wait()) {
             Ok(helper) => lock.helper = Some(helper),
-            Err(why) => return report.stop_because_in_use(app_dir, &why),
+            Err(why) => return report.stop_because_in_use(app_dir, why),
         }
     }
     // 2. Disarm RunOnce value.
@@ -1817,14 +1839,6 @@ pub fn run_uninstall(
     //    Addendum #1: if step 4 failed (e.g. unreadable process identity or corrupt state.json),
     //    SKIP deleting keychain secrets and the app folder so `native/` and `state.json` are kept!
     if opts.delete_data {
-        // The steps before this can take minutes, and Windows can have started the task meanwhile.
-        if installation_lock.is_some() && matches!(helper_scope, HelperScope::AnotherCopy(_)) {
-            match task_runs(helper) {
-                Ok(false) => {}
-                Ok(true) => return report.stop_because_in_use(app_dir, &TurnError::HelperStays),
-                Err(e) => return report.stop_because_in_use(app_dir, &TurnError::Failed(e)),
-            }
-        }
         let skipped = if opts.delete_shared_keychain {
             "the shared keychain entries and data folder"
         } else {

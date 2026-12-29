@@ -15,7 +15,9 @@
 $ErrorActionPreference = 'Stop'
 
 $rand = -join ((48..57) + (97..122) | Get-Random -Count 8 | ForEach-Object { [char]$_ })
-$workDir = Join-Path $env:RUNNER_TEMP "cp-takeover-$rand"
+# Only a GitHub runner sets RUNNER_TEMP.
+$temp = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
+$workDir = Join-Path $temp "cp-takeover-$rand"
 $user = "$env:USERDOMAIN\$env:USERNAME"
 $tasks = @{ taken = "TakeoverProof-$rand"; kept = "KeptProof-$rand" }
 $old = @{}

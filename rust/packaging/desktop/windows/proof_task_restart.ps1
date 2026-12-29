@@ -6,7 +6,9 @@ $ErrorActionPreference = 'Stop'
 
 $rand = -join ((48..57) + (97..122) | Get-Random -Count 8 | ForEach-Object { [char]$_ })
 $taskName = "CashPilot\RestartProof-$rand"
-$workDir = Join-Path $env:RUNNER_TEMP "cp-restart-$rand"
+# Only a GitHub runner sets RUNNER_TEMP.
+$temp = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
+$workDir = Join-Path $temp "cp-restart-$rand"
 New-Item -ItemType Directory -Path $workDir -Force | Out-Null
 $starts = Join-Path $workDir 'starts.txt'
 $helper = Join-Path $workDir 'helper.ps1'
