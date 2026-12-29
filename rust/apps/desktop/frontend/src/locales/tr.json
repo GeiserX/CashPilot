@@ -271,6 +271,7 @@
   "onboarding.native.next": "Docker'ı aşağıdaki rehberle kurun, ardından Yeniden kontrol et'e tıklayın.",
   "onboarding.native.title": "Çoğu uygulama için Docker gerekli",
   "onboarding.native.body": "Docker olmadan bu bilgisayarda {n, plural, one {yalnızca {names} çalışır} other {yalnızca {names} çalışır}}.",
+  "onboarding.native.macosDocker": "macOS'ta düğümü Docker ile çalıştırmanızı öneririz. Docker olmadan bu sistemde çok az kazanır, çünkü kazanç sağlayan hizmetler Docker'ın ağ yapılandırmasına ihtiyaç duyar. Docker'ı yükleyin ve normal kurulum için Docker seçeneğini kullanın.",
   "onboarding.unknown.title": "Docker durumu bilinmiyor",
   "onboarding.setup.title": "Çalışma ortamı kurulumu gerekli",
   "onboarding.context": "Docker bağlamı: {context}",

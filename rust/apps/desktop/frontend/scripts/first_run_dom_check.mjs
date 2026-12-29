@@ -2,7 +2,8 @@
 //
 // The first run where no Docker answers. The window opens with the state, and the check of this
 // computer comes after it and takes its place. Then the dashboard can be opened when something
-// runs without Docker, and else the step still says what is missing.
+// runs without Docker, and else the step still says what is missing. On macOS the step also
+// recommends Docker when something runs without it.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { checkPages, openPage } from "./app_page.mjs";
@@ -42,7 +43,7 @@ function checkFirstRun(check) {
       q("#continue-btn").click();
       await until(() => !q("#runtime-card-slot"), "the dashboard");
     }
-    return { canOpen, saysWhy: card.includes(check.runtime.message), namesPrograms: check.runtime.nativeServices.every((name) => card.includes(name)) };
+    return { canOpen, saysWhy: card.includes(check.runtime.message), namesPrograms: check.runtime.nativeServices.every((name) => card.includes(name)), recommendsDocker: card.includes("On macOS we recommend running the node with Docker.") };
   }
   addEventListener("load", async () => {
     try {
@@ -55,9 +56,18 @@ function checkFirstRun(check) {
 
 // What Rust answers: src/gui/first_run_test.rs compares with it.
 const answers = JSON.parse(readFileSync(new URL("first_run_host_checks.json", import.meta.url), "utf8"));
+const on = (os, check) => ({ ...check, facts: { ...check.facts, os } });
+answers.macWithPrograms = on("darwin", answers.withPrograms);
+answers.macWithoutPrograms = on("darwin", answers.withoutPrograms);
+answers.linuxWithPrograms = on("linux", answers.withPrograms);
+answers.windowsWithPrograms = on("windows", answers.withPrograms);
 await checkPages("first run DOM", {
-  withPrograms: { canOpen: true, saysWhy: true, namesPrograms: true },
-  withoutPrograms: { canOpen: false, saysWhy: true, namesPrograms: true },
+  withPrograms: { canOpen: true, saysWhy: true, namesPrograms: true, recommendsDocker: false },
+  withoutPrograms: { canOpen: false, saysWhy: true, namesPrograms: true, recommendsDocker: false },
+  macWithPrograms: { canOpen: true, saysWhy: true, namesPrograms: true, recommendsDocker: true },
+  macWithoutPrograms: { canOpen: false, saysWhy: true, namesPrograms: true, recommendsDocker: false },
+  linuxWithPrograms: { canOpen: true, saysWhy: true, namesPrograms: true, recommendsDocker: false },
+  windowsWithPrograms: { canOpen: true, saysWhy: true, namesPrograms: true, recommendsDocker: false },
 }, async (name, wanted) => {
   assert.deepEqual(await openPage(checkFirstRun, answers[name]), wanted);
 });

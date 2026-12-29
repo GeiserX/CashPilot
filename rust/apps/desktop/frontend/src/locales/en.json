@@ -271,6 +271,7 @@
   "onboarding.native.next": "Set up Docker with the guide below, then click Check again.",
   "onboarding.native.title": "Docker needed for most apps",
   "onboarding.native.body": "Without Docker, {n, plural, one {only {names} runs} other {only {names} run}} on this computer.",
+  "onboarding.native.macosDocker": "On macOS we recommend running the node with Docker. Without Docker it earns very little on this system, because the earning services need Docker's network setup. Install Docker and use the Docker option for the normal setup.",
   "onboarding.unknown.title": "Docker status unknown",
   "onboarding.setup.title": "Runtime setup needed",
   "onboarding.context": "Docker context: {context}",

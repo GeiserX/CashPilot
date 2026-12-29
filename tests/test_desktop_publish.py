@@ -367,9 +367,10 @@ def test_the_app_looks_for_the_files_that_the_run_uploads(release):
     assert release.job("publish")
     uploaded = [re.search(r"name=(\S+)", call)[1] for call in release.writes()]
     assert uploaded[-1] == checksums
-    # The app self-updates from the macOS and Linux archives release.rs names; every one of those,
-    # and the checksums, is among the uploads. The release also carries the Windows builds, which
-    # the app does not self-update from (Windows uses its own setup).
+    # The app never downloads or installs anything: it only shows a note about a newer release.
+    # For that it looks for the macOS and Linux archives that release.rs names, and the checksums,
+    # so each of them is among the uploads. The release also carries the Windows builds. The note
+    # does not point at those, because Windows uses its own setup.
     assert set([*archives, checksums]) <= set(uploaded)
     assert sorted(uploaded) == sorted(DESKTOP)
 

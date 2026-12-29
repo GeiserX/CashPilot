@@ -271,6 +271,7 @@
   "onboarding.native.next": "以下のガイドで Docker をセットアップしてから、「再確認」をクリックしてください。",
   "onboarding.native.title": "ほとんどのアプリには Docker が必要です",
   "onboarding.native.body": "Docker がないと、このコンピューターで動作するのは {n, plural, other {{names} のみです}}。",
+  "onboarding.native.macosDocker": "macOS では、Docker を使ってノードを実行することをおすすめします。収益を得るサービスには Docker のネットワーク設定が必要なため、このシステムでは Docker がないと収益はごくわずかです。Docker をインストールし、通常のセットアップには Docker のオプションを使ってください。",
   "onboarding.unknown.title": "Docker の状態は不明です",
   "onboarding.setup.title": "ランタイムのセットアップが必要です",
   "onboarding.context": "Docker コンテキスト: {context}",

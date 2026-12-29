@@ -271,6 +271,7 @@
   "onboarding.native.next": "Stel Docker in met de handleiding hieronder en klik daarna op Opnieuw controleren.",
   "onboarding.native.title": "Docker nodig voor de meeste apps",
   "onboarding.native.body": "Zonder Docker {n, plural, one {draait alleen {names}} other {draaien alleen {names}}} op deze computer.",
+  "onboarding.native.macosDocker": "Op macOS raden we aan de node met Docker te draaien. Zonder Docker verdient hij op dit systeem heel weinig, omdat de diensten die geld verdienen de netwerkconfiguratie van Docker nodig hebben. Installeer Docker en gebruik de Docker-optie voor de normale installatie.",
   "onboarding.unknown.title": "Docker-status onbekend",
   "onboarding.setup.title": "Runtime moet worden ingesteld",
   "onboarding.context": "Docker-context: {context}",
