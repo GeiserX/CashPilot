@@ -440,6 +440,22 @@ fn a_folder_that_a_second_question_gives_proves_the_helper() {
     assert_eq!(case.stop(), Ok(vec![PID]));
 }
 
+/// That question can wait for a program that just starts. So it is only for one that can be an old
+/// helper, and never for every program of the computer.
+#[test]
+fn only_a_program_that_can_be_a_helper_gets_the_second_question() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut id = daemon(tmp.path());
+    (id.env_known, id.env_vars) = (false, BTreeMap::new());
+    for (exe, asked) in [(OLD, vec![(PID, 1_000)]), ("/usr/bin/other", vec![])] {
+        id.exe_path = exe.to_owned();
+        let table = Table::new([(PID, alive(id.clone()))]);
+        let found = Case::new(tmp.path(), &table).find();
+        assert_eq!(found.is_err(), !asked.is_empty(), "{exe}: {found:?}");
+        assert_eq!(*table.env_asked.lock().unwrap(), asked, "{exe}");
+    }
+}
+
 /// One account can be signed in twice, and the same drive letter can be another share there. So the
 /// same path proves nothing about a helper of another sign-in: it goes on, and the user reads how to
 /// end it.

@@ -24,12 +24,20 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, windows-11-arm]
+        # The same tests with the reading of the environment as it was before the fix.
+        code: [with-the-fix, before-the-fix]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Take the reading from before the fix
+        if: matrix.code == 'before-the-fix'
+        run: |
+          git show c9ccda85b349906a5a8f2aa6b4c9475d3c2dc79f:rust/crates/desktop-runtime/src/process_probe.rs > crates/desktop-runtime/src/process_probe.rs
+          git diff --stat | grep process_probe.rs
       - name: Build
         run: |
           cargo test --locked --no-run -p cashpilot-desktop-runtime --features fault-injection --test handover_helpers --message-format=json > "$RUNNER_TEMP/build.json"
@@ -38,22 +46,20 @@ jobs:
           echo "PROBE=$exe" >> "$GITHUB_ENV"
       # Many tests at once in one program, as in the run that failed: with the clock of the tests,
       # which only counts, and with the clock of the product, which waits.
-      - name: The whole test file, 200 times with each clock
+      - name: The whole test file, 150 times
         if: ${{ !cancelled() }}
         working-directory: rust/crates/desktop-runtime
         run: |
-          for clock in counting real; do
-            if [ "$clock" = real ]; then export PROBE_REAL_CLOCK=1; fi
-            failed=0
-            for i in $(seq 1 200); do
-              if ! "$PROBE" > "$RUNNER_TEMP/one.log" 2>&1; then
-                failed=$((failed + 1))
-                echo "== $clock clock, run $i failed"
-                grep -vE '^test .* ok$|^$' "$RUNNER_TEMP/one.log" | cut -c1-900
-              fi
-            done
-            echo "TOTAL whole file, $clock clock: 200 runs, $failed failed"
+          failed=0
+          for i in $(seq 1 150); do
+            if ! "$PROBE" > "$RUNNER_TEMP/one.log" 2>&1; then
+              failed=$((failed + 1))
+              echo "== run $i failed"
+              grep -vE '^test .* ok$|^$' "$RUNNER_TEMP/one.log" | cut -c1-900
+            fi
           done
+          tail -3 "$RUNNER_TEMP/one.log"
+          echo "TOTAL whole file: 150 runs, $failed failed"
       - name: By the age of the program
         if: ${{ !cancelled() }}
         working-directory: rust/crates/desktop-runtime
@@ -63,13 +69,11 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: probe-${{ matrix.os }}
+          name: probe-${{ matrix.os }}-${{ matrix.code }}
           path: ${{ runner.temp }}/probe.log
           retention-days: 7
 
   whole-suite:
-    # The run of the commit before this one has it.
-    if: false
     strategy:
       fail-fast: false
       matrix:
