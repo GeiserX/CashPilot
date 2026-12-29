@@ -7,7 +7,7 @@
 //! account id and the "saved account changed" check) happens here.
 
 use crate::{EarningsApp, fields, payouts, store};
-use cashpilot_desktop_app::{BoxFuture, DesktopApp};
+use cashpilot_desktop_app::{BoxFuture, DesktopApp, ERR_SETTINGS_LOCKED};
 use regex::Regex;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 /// Go `collectConcurrency`.
@@ -44,6 +45,9 @@ pub struct Collected {
     pub pool_address_hash: String,
     /// The provider reported only the part currently available for withdrawal.
     pub withdrawable_only: bool,
+    /// What the window shows beside the balance (JSON). It is saved with the balance or not
+    /// at all, so it is always of the same account.
+    pub detail: Option<String>,
 }
 
 /// A provider failure: the message and Go's error kind (`""`, `unread`,
@@ -111,10 +115,24 @@ impl std::fmt::Display for CollectError {
 #[derive(Default)]
 pub struct SchedulerState {
     collecting: AtomicBool,
-    loop_handle: Mutex<Option<(CancellationToken, JoinHandle<()>)>>,
+    scheduler: Mutex<Scheduler>,
     post_deploy: Mutex<PostDeploy>,
     events: Mutex<Option<Arc<dyn EarningsEvents>>>,
     post_cycle: Mutex<Option<Arc<dyn PostCycle>>>,
+}
+
+/// The latest collection loop. An earlier one ends before it starts to collect.
+#[derive(Default)]
+struct Scheduler {
+    stopped: bool,
+    latest: Option<Loop>,
+}
+
+#[derive(Clone)]
+struct Loop {
+    cancel: CancellationToken,
+    /// Cancelled when the loop is gone.
+    gone: CancellationToken,
 }
 
 #[derive(Default)]
@@ -161,6 +179,11 @@ pub fn scrub_credentials(msg: &str, creds: &BTreeMap<String, String>) -> String 
             pct_encode(value),
             STANDARD.encode(value),
             URL_SAFE_NO_PAD.encode(value),
+            // As a quoted text shows it.
+            serde_json::Value::from(value)
+                .to_string()
+                .trim_matches('"')
+                .to_owned(),
         ]);
     }
     needles.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
@@ -354,7 +377,8 @@ impl EarningsApp {
         }
     }
 
-    fn emit_event(&self, name: &str, payload: Value) {
+    /// Tell the screens. `AppEvent` has only what every process tells.
+    pub fn emit_event(&self, name: &str, payload: Value) {
         let sink = self.sched.events.lock().ok().and_then(|e| e.clone());
         if let Some(sink) = sink {
             sink.emit(name, payload);
@@ -364,12 +388,18 @@ impl EarningsApp {
     /// Go `refreshConfig` then `joined`: every caller is a point where Go reads the
     /// saved config again (`app.go:2138, 2201, 2265`), so a join saved by the other
     /// process holds here too. A failed read keeps the config in memory, as Go does.
-    fn joined(&self) -> bool {
-        let _ = self.app.reload_config();
-        self.app
-            .get_settings_state()
-            .map(|s| s.config.mode == MODE_FOLLOWER)
-            .unwrap_or(false)
+    ///
+    /// An error means that nobody knows it, and then this computer reads no balance. That is
+    /// also so while another program keeps the settings locked: it may be saving a join.
+    async fn joined(&self) -> Result<bool, String> {
+        match self.app.reload_config_off_worker().await {
+            Err(error) if error == ERR_SETTINGS_LOCKED => Err(error),
+            _ => self.joined_in_memory(),
+        }
+    }
+
+    fn joined_in_memory(&self) -> Result<bool, String> {
+        Ok(self.app.live_config()?.mode == MODE_FOLLOWER)
     }
 
     /// Go `collectRecord` (`collectors.go:201-238`).
@@ -378,7 +408,7 @@ impl EarningsApp {
         slug: &str,
         creds: &BTreeMap<String, String>,
         cancel: CancellationToken,
-    ) -> (store::StoredEarnings, bool) {
+    ) -> (store::StoredEarnings, bool, Option<String>) {
         let answer = if self.collectors.supports(slug) {
             self.collectors.collect(slug, creds, cancel).await
         } else {
@@ -396,6 +426,7 @@ impl EarningsApp {
                     currency: "USD".to_owned(),
                     pool_address_hash: String::new(),
                     withdrawable_only: false,
+                    detail: None,
                 },
                 e.message,
                 e.kind,
@@ -424,7 +455,7 @@ impl EarningsApp {
             fx_rate_usd: fx,
             created_at: String::new(),
         };
-        (record, result.withdrawable_only)
+        (record, result.withdrawable_only, result.detail)
     }
 
     /// Go `Registry.CollectSaved` + `Store.SaveEarningsIfCredentialsMatch`
@@ -439,7 +470,7 @@ impl EarningsApp {
             return Err(CollectError::Other(self.discontinued_message(slug)));
         }
         let (hash, pool) = fields::pool_address_hash(slug, Some(creds));
-        let (mut record, withdrawable_only) =
+        let (mut record, withdrawable_only, detail) =
             self.collect_record(slug, creds, cancel.clone()).await;
         if cancel.is_cancelled() {
             return Err(CollectError::Cancelled);
@@ -493,6 +524,9 @@ impl EarningsApp {
                             rec.fx_rate_usd = None;
                         }
                     }
+                    if let Some(detail) = &detail {
+                        store::save_service_detail(tx, slug, detail)?;
+                    }
                     store::insert_earnings(tx, &mut rec)?;
                     Ok(Some(rec))
                 })
@@ -542,7 +576,9 @@ impl EarningsApp {
         slug: &str,
     ) -> Result<cashpilot_desktop_app::EarningsRecord, String> {
         self.app.ready()?;
-        if self.joined() {
+        // The store closes after it.
+        let _work = self.app.running().begin()?;
+        if self.joined().await? {
             return Err(ERR_JOINED_NO_COLLECT.to_owned());
         }
         if self.discontinued(slug) {
@@ -575,7 +611,10 @@ impl EarningsApp {
 
     /// Go `collectOne` (`app.go:2200-2218`).
     async fn collect_one(&self, slug: &str, cancel: CancellationToken) {
-        if self.joined() || self.discontinued(slug) {
+        let Ok(_work) = self.app.running().begin() else {
+            return;
+        };
+        if self.joined().await != Ok(false) || self.discontinued(slug) {
             return;
         }
         let creds = match self.app.get_credentials(slug) {
@@ -663,13 +702,32 @@ impl EarningsApp {
     /// E09: Go `collectAll` (`app.go:2238-2353`): one single-flight cycle over
     /// every supported service that is deployed or has saved settings.
     pub async fn collect_all(self: &Arc<Self>, cancel: CancellationToken) {
+        self.collect_round(Round::of_all(), cancel).await;
+    }
+
+    /// The services whose balance is read here, each once.
+    fn collected_slugs(&self) -> Vec<String> {
+        let mut slugs = self.deployment_slugs();
+        slugs.extend(self.credential_slugs());
+        let mut seen = BTreeSet::new();
+        slugs.retain(|slug| self.collects(slug) && seen.insert(slug.clone()));
+        slugs
+    }
+
+    /// [`Self::collect_all`] for the services of one round. The balance of the others is new enough.
+    /// Returns the time right before the first request, if there was one to make.
+    async fn collect_round(
+        self: &Arc<Self>,
+        whom: Round,
+        cancel: CancellationToken,
+    ) -> Option<Instant> {
         if self
             .sched
             .collecting
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .is_err()
         {
-            return;
+            return None;
         }
         struct Reset<'a>(&'a AtomicBool);
         impl Drop for Reset<'_> {
@@ -678,22 +736,18 @@ impl EarningsApp {
             }
         }
         let _reset = Reset(&self.sched.collecting);
+        // The store closes after it. After a stop nothing begins.
+        let Ok(_work) = self.app.running().begin() else {
+            return None;
+        };
 
         let mut slugs = Vec::new();
-        let mut seen = BTreeSet::new();
-        if !self.joined() {
-            for slug in self
-                .deployment_slugs()
-                .into_iter()
-                .chain(self.credential_slugs())
-            {
-                if seen.contains(&slug) || !self.collects(&slug) {
-                    continue;
-                }
-                seen.insert(slug.clone());
-                slugs.push(slug);
-            }
+        if self.joined().await == Ok(false) {
+            slugs = self.collected_slugs();
+            slugs.retain(|slug| whom.asks(slug));
         }
+        // Only now: another program can keep the settings locked for seconds.
+        let asked = (!slugs.is_empty()).then(Instant::now);
 
         let sem = Arc::new(tokio::sync::Semaphore::new(COLLECT_CONCURRENCY));
         let mut set = tokio::task::JoinSet::new();
@@ -728,26 +782,31 @@ impl EarningsApp {
                 }
             });
         }
-        while set.join_next().await.is_some() {}
-        if aborted {
-            return;
+        while let Some(done) = set.join_next().await {
+            self.tell_a_fault(done);
         }
+        // Also after a stop: these balances are saved, and a new loop may read them much later.
         let n = collected.load(Ordering::Acquire);
         if n > 0 {
             self.emit_event(EVENT_EARNINGS_CHANGED, json!(n));
+        }
+        // Go looks at the first one only. A stop that comes later must not start a step either.
+        if aborted || cancel.is_cancelled() {
+            return asked;
         }
         let hook = self.sched.post_cycle.lock().ok().and_then(|h| h.clone());
         if let Some(hook) = hook {
             hook.after_collect(cancel).await;
         }
+        asked
     }
 
-    /// Go `collectInterval` (`app.go:2412-2421`).
+    /// Go `collectInterval` (`app.go:2412-2421`). It takes no config lock either.
     pub fn collect_interval(&self) -> Duration {
         let minutes = self
             .app
-            .get_settings_state()
-            .map(|s| s.config.collect_interval_minutes)
+            .live_config()
+            .map(|c| c.collect_interval_minutes)
             .unwrap_or(0);
         let minutes = if minutes > 0 {
             minutes
@@ -778,9 +837,28 @@ impl EarningsApp {
         self.run_scheduler(interval);
     }
 
+    /// [`Self::start_scheduler`] for the start of the app. A service that was asked less than an
+    /// interval ago, by whichever process, is not asked again before its time.
+    ///
+    /// Go reads all balances at each start. Here the window and the background helper take turns,
+    /// so each window that opens and closes would be two starts, and a provider can block an
+    /// account that is asked so often.
+    pub fn resume_scheduler(self: &Arc<Self>) {
+        self.schedule(self.collect_interval(), true);
+    }
+
     /// E09: Go `runScheduler` (`app.go:2434-2468`): replace any running loop,
     /// collect once now, then every `interval`.
+    ///
+    /// The new loop waits until the old one has ended. A collection of the old loop that still
+    /// winds down would otherwise make the new one skip its first collection. After
+    /// [`EarningsApp::stop_scheduler`] nothing starts any more: settings that are saved during
+    /// the shutdown must not bring a loop back.
     pub fn run_scheduler(self: &Arc<Self>, interval: Duration) {
+        self.schedule(interval, false);
+    }
+
+    fn schedule(self: &Arc<Self>, interval: Duration, resumed: bool) {
         let Ok(handle) = tokio::runtime::Handle::try_current() else {
             return;
         };
@@ -789,51 +867,219 @@ impl EarningsApp {
         } else {
             interval
         };
-        let cancel = self.app.cancellation_token().child_token();
+        let mut scheduler = self.scheduler();
+        if scheduler.stopped {
+            return;
+        }
+        let new = Loop {
+            cancel: self.app.cancellation_token().child_token(),
+            gone: CancellationToken::new(),
+        };
+        let previous = scheduler.latest.replace(new.clone());
+        if let Some(previous) = &previous {
+            previous.cancel.cancel();
+        }
         let this = Arc::clone(self);
-        let loop_cancel = cancel.clone();
-        let task = handle.spawn(async move {
-            this.collect_all(loop_cancel.clone()).await;
-            let mut ticker =
-                tokio::time::interval_at(tokio::time::Instant::now() + interval, interval);
+        let gone = new.gone.drop_guard();
+        handle.spawn(async move {
+            let _gone = gone;
+            let cancel = new.cancel;
+            // Also when this loop is cancelled already: a stop waits for the last loop only.
+            if let Some(previous) = previous {
+                previous.gone.cancelled().await;
+            }
+            if cancel.is_cancelled() {
+                return;
+            }
+            let mut turns = if resumed {
+                this.turns_after(interval)
+            } else {
+                Turns::all_now()
+            };
             loop {
+                let round = turns.begin(interval);
+                let began = round.began;
+                if let Some(asked) = this.one_round(round, cancel.clone()).await {
+                    turns.asked(began, asked, interval);
+                }
+                // After a sleep of the computer one collection is due, not one per missed interval.
                 tokio::select! {
-                    _ = loop_cancel.cancelled() => return,
-                    _ = ticker.tick() => this.collect_all(loop_cancel.clone()).await,
+                    _ = cancel.cancelled() => return,
+                    _ = tokio::time::sleep_until(turns.next()) => {}
                 }
             }
         });
-        let mut slot = self
-            .sched
-            .loop_handle
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
-        if let Some((prev, _)) = slot.replace((cancel, task)) {
-            prev.cancel();
+    }
+
+    /// A fault in it (a panic) does not end the loop, or no balance would be read any more and
+    /// nobody would know.
+    async fn one_round(
+        self: &Arc<Self>,
+        whom: Round,
+        cancel: CancellationToken,
+    ) -> Option<Instant> {
+        let this = Arc::clone(self);
+        let round = tokio::spawn(async move { this.collect_round(whom, cancel).await });
+        let mut asked = None;
+        self.tell_a_fault(round.await.map(|at| asked = at));
+        asked
+    }
+
+    /// When each service is due that was asked less than `interval` ago, also one that answered
+    /// with an error. All others are due now. A time that cannot be read, or that is still to
+    /// come, is not new. A service that is not read any more does not count.
+    fn turns_after(&self, interval: Duration) -> Turns {
+        let last = self
+            .app
+            .with_store(|s| store::last_asked(s.connection()))
+            .ok();
+        let mut last = last.and_then(Result::ok).unwrap_or_default();
+        let collected = self.collected_slugs();
+        last.retain(|(slug, _)| collected.contains(slug));
+        let now = self.clock.now_ms();
+        let mut left = Vec::new();
+        for (slug, at) in last {
+            let at = chrono::DateTime::parse_from_rfc3339(&at).ok();
+            let ago = at.and_then(|at| u64::try_from(now - at.timestamp_millis()).ok());
+            let Some(ago) = ago.map(Duration::from_millis).filter(|a| *a < interval) else {
+                continue;
+            };
+            left.push((interval - ago, slug));
+        }
+        let all = left.len() == collected.len();
+        Turns::later(left, all, interval)
+    }
+
+    fn tell_a_fault(&self, done: Result<(), tokio::task::JoinError>) {
+        if done.is_err_and(|e| e.is_panic()) {
+            self.app.tell(&self.t("go.runtime.guard.loopFailed", &[]));
         }
     }
 
-    /// E09: Go `stopScheduler` (`app.go:2474-2486`): cancel and join. Idempotent.
+    fn scheduler(&self) -> std::sync::MutexGuard<'_, Scheduler> {
+        let scheduler = self.sched.scheduler.lock();
+        scheduler.unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// E09: Go `stopScheduler` (`app.go:2474-2486`): cancel every loop and wait for its end,
+    /// for good. Idempotent. The shell calls it before it closes the store.
     pub async fn stop_scheduler(&self) {
-        let prev = self
-            .sched
-            .loop_handle
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .take();
-        if let Some((cancel, task)) = prev {
-            cancel.cancel();
-            let _ = task.await;
+        let latest = {
+            let mut scheduler = self.scheduler();
+            scheduler.stopped = true;
+            scheduler.latest.clone()
+        };
+        if let Some(latest) = latest {
+            latest.cancel.cancel();
+            latest.gone.cancelled().await;
         }
     }
 
     /// True while a scheduler loop is installed.
     pub fn scheduler_running(&self) -> bool {
-        self.sched
-            .loop_handle
-            .lock()
-            .map(|s| s.as_ref().is_some_and(|(_, t)| !t.is_finished()))
-            .unwrap_or(false)
+        let scheduler = self.scheduler();
+        let latest = scheduler.latest.as_ref();
+        latest.is_some_and(|l| !l.gone.is_cancelled())
+    }
+
+    /// Go `balanceReaders` (`app.go:2311-2319`): the services whose balance this computer can
+    /// read. Empty while joined, because the server reads them then. The config in memory decides,
+    /// so a caller reads the saved one again before.
+    pub fn balance_readers(&self) -> Vec<String> {
+        if self.joined_in_memory() != Ok(false) {
+            return Vec::new();
+        }
+        crate::legacy_messages::reader_slugs()
+    }
+}
+
+/// When the loop asks which service. Another process can have asked some of them before, each at
+/// its own time, and none is asked again before its interval is over.
+struct Turns {
+    /// The services that were asked before this loop began.
+    own: BTreeMap<String, Instant>,
+    /// All others.
+    rest: Instant,
+}
+
+/// Whom one round asks.
+struct Round {
+    began: Instant,
+    own: BTreeMap<String, bool>,
+    rest: bool,
+}
+
+impl Round {
+    fn of_all() -> Self {
+        Self {
+            began: Instant::now(),
+            own: BTreeMap::new(),
+            rest: true,
+        }
+    }
+
+    fn asks(&self, slug: &str) -> bool {
+        *self.own.get(slug).unwrap_or(&self.rest)
+    }
+}
+
+impl Turns {
+    fn all_now() -> Self {
+        Self {
+            own: BTreeMap::new(),
+            rest: Instant::now(),
+        }
+    }
+
+    /// `left`: how long each service still has to wait. `all`: no other one is collected now.
+    /// Services that are due within a tenth of the interval wait for the last of them, or the
+    /// services of one round would get a round each.
+    fn later(mut left: Vec<(Duration, String)>, all: bool, interval: Duration) -> Self {
+        let mut turns = Self::all_now();
+        let now = turns.rest;
+        left.sort();
+        let mut last = None;
+        for (wait, slug) in left.into_iter().rev() {
+            let with = last.filter(|last| *last - wait <= interval / 10);
+            let wait = *last.insert(with.unwrap_or(wait));
+            turns.own.insert(slug, now + wait);
+        }
+        // One that comes new needs no round of its own.
+        if all && let Some(first) = turns.own.values().min() {
+            turns.rest = *first;
+        }
+        turns
+    }
+
+    /// A round begins now. Whom it asks is due again an interval later.
+    fn begin(&mut self, interval: Duration) -> Round {
+        let now = Instant::now();
+        let is_due = |at: &mut Instant| {
+            let due = *at <= now;
+            if due {
+                *at = now + interval;
+            }
+            due
+        };
+        let own = self.own.iter_mut();
+        Round {
+            began: now,
+            own: own.map(|(slug, at)| (slug.clone(), is_due(at))).collect(),
+            rest: is_due(&mut self.rest),
+        }
+    }
+
+    /// The round that `began` made its requests at `at`. They are due an interval after that.
+    fn asked(&mut self, began: Instant, at: Instant, interval: Duration) {
+        for due in self.own.values_mut().chain([&mut self.rest]) {
+            if *due == began + interval {
+                *due = at + interval;
+            }
+        }
+    }
+
+    fn next(&self) -> Instant {
+        self.own.values().fold(self.rest, |a, b| a.min(*b))
     }
 }
 

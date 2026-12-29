@@ -1,12 +1,12 @@
 //! E12: stall alerts. Go `internal/stall/stall.go` and the alert state of
 //! `stall_alerts.go` at `9aeb83bc`, line by line.
 //!
-//! The usage sampler (B19i) calls [`StallAlerts::check`] after each reading with
-//! the listed copies, the stored usage hours and each service's declaration.
-//! Whether a joined server judges this computer's copies comes from B19e's
-//! upstream state as `server_judges`. It only alerts; nothing is restarted.
+//! The usage sampler calls [`stall_hook`] after each reading. It gives
+//! [`StallAlerts::check`] the listed copies, the stored usage hours and each
+//! service's declaration. It only alerts; nothing is restarted.
 
-use cashpilot_desktop_app::{DesktopApp, Notification, i18n};
+use crate::EarningsApp;
+use cashpilot_desktop_app::{ContainerInfo, DesktopApp, Notification, i18n};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -205,6 +205,16 @@ pub struct ListedCopy {
     pub status: String,
     pub instance: i64,
     pub proxy_id: i64,
+}
+
+fn listed_copy(info: &ContainerInfo) -> ListedCopy {
+    ListedCopy {
+        slug: info.slug.clone(),
+        name: info.name.clone(),
+        status: info.status.clone(),
+        instance: i64::from(info.instance),
+        proxy_id: info.proxy_id,
+    }
 }
 
 /// The data needed to render a stall message. It is kept with the alert so a
@@ -446,11 +456,65 @@ impl StallAlerts {
         });
     }
 
-    /// Go `currentStalls`, by service and copy.
+    /// Go `currentStalls`, by service, copy, proxy and container. Every proxied copy has
+    /// copy 0, so the last two keep one order.
     pub fn current(&self) -> Vec<StallAlert> {
         let alerts = self.alerts.lock().unwrap_or_else(|p| p.into_inner());
         let mut out: Vec<StallAlert> = alerts.values().cloned().collect();
-        out.sort_by(|a, b| a.service.cmp(&b.service).then(a.copy.cmp(&b.copy)));
+        out.sort_by(|a, b| {
+            let key = |al: &StallAlert| (al.copy, al.proxy_id);
+            let by_service = a.service.cmp(&b.service).then_with(|| key(a).cmp(&key(b)));
+            by_service.then_with(|| a.container.cmp(&b.container))
+        });
         out
     }
+}
+
+/// What the usage sampler calls after each reading that was stored, with every unit it read
+/// and the time in Unix seconds.
+pub type ReadingHook = Arc<dyn Fn(&[ContainerInfo], i64) + Send + Sync>;
+
+/// The stall check of one reading.
+///
+/// `server_judges` says whether a joined CashPilot server judges this computer's own copies
+/// at that time (`DesktopUpstreamManager::stall_server` names one).
+pub fn stall_hook(
+    earnings: Arc<EarningsApp>,
+    server_judges: impl Fn(i64) -> bool + Send + Sync + 'static,
+) -> ReadingHook {
+    Arc::new(move |units, now| {
+        let infos: Vec<ListedCopy> = units.iter().map(listed_copy).collect();
+        let (mut specs, mut names) = (BTreeMap::new(), BTreeMap::new());
+        for info in &infos {
+            if specs.contains_key(&info.slug) {
+                continue;
+            }
+            let service = earnings.catalog.get(&info.slug);
+            specs.insert(
+                info.slug.clone(),
+                service.as_ref().and_then(|s| spec_of(s.traffic_stall)),
+            );
+            names.insert(
+                info.slug.clone(),
+                service.map(|s| s.name).unwrap_or_default(),
+            );
+        }
+        let mut rows = None;
+        if specs.values().any(Option::is_some) {
+            let since = last_whole_hour(now) - 3600 * (MAX_HOURS - 1);
+            let read = earnings
+                .app
+                .with_store(|store| usage_hours(store.connection(), since));
+            rows = read.ok().and_then(Result::ok);
+        }
+        earnings.stalls.check(
+            &earnings.locale(),
+            &infos,
+            &specs,
+            &names,
+            rows.as_deref(),
+            server_judges(now),
+            now,
+        );
+    })
 }

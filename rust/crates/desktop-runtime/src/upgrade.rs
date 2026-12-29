@@ -881,7 +881,9 @@ mod tests {
              INSERT INTO credentials SELECT 'old', i, hex(zeroblob(400)) FROM n;",
         )
         .unwrap();
-        w.execute_batch("BEGIN; UPDATE credentials SET slug = 'new';")
+        // All connections of a process share their free pages. With those of the other tests this
+        // one would hold the whole write in memory, and nothing would be on the disk yet.
+        w.execute_batch("PRAGMA shrink_memory; BEGIN; UPDATE credentials SET slug = 'new';")
             .unwrap();
         let data = dir.join("data");
         fs::create_dir_all(&data).unwrap();

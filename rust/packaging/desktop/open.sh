@@ -81,7 +81,8 @@ if [ "$(uname)" = Darwin ]; then
 else
 	size=$(xdotool getdisplaygeometry | tr ' ' x)
 	for ((try = 1; ; try++)); do
-		ffmpeg -nostdin -loglevel error -y -f x11grab -video_size "$size" -i "$DISPLAY" -frames:v 1 "$scratch/window.png"
+		# Without the pointer: it is on the heading, and Tesseract then misreads the name.
+		ffmpeg -nostdin -loglevel error -y -f x11grab -draw_mouse 0 -video_size "$size" -i "$DISPLAY" -frames:v 1 "$scratch/window.png"
 		page=$(bash "$(dirname "$0")/linux/page.sh" "$scratch/window.png") && break
 		[ "$try" -lt 5 ] || exit 1
 		sleep 1

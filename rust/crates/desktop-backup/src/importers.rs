@@ -310,6 +310,10 @@ pub fn catalog_service_from_catalog(catalog: &Catalog, slug: &str) -> Option<Imp
             let Some(key) = item.get("key").and_then(JsonValue::as_str) else {
                 continue;
             };
+            // A wallet seed is never imported: it lives in its own file.
+            if item.get("seed_file").is_some_and(|v| !v.is_null()) {
+                continue;
+            }
             env.push(ImportCatalogEnvVar {
                 key: key.to_owned(),
                 label: item

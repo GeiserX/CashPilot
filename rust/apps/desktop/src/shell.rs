@@ -19,7 +19,7 @@ pub struct ShellState {
 }
 
 impl ShellState {
-    fn dirs(&self) -> Result<&(PathBuf, Option<PathBuf>), String> {
+    pub(crate) fn dirs(&self) -> Result<&(PathBuf, Option<PathBuf>), String> {
         self.dirs
             .get()
             .ok_or_else(|| cashpilot_desktop_app::ERR_STILL_STARTING.to_owned())
@@ -42,9 +42,20 @@ async fn blocking<T: Send + 'static>(
         .map_err(|e| format!("background helper task failed: {e}"))?
 }
 
-// L20 `InstallBackgroundHelper` is no command yet: this version's helper does no work
-// (`NOT-READY.md`, `backgroundHelper`). Only the takeover of an earlier version sets one up,
-// in the place of the helper that was there.
+/// L20 `InstallBackgroundHelper`: the helper starts this copy, for this data folder.
+#[tauri::command]
+pub async fn install_background_helper(
+    app: State<'_, DesktopAppState>,
+    shell: State<'_, ShellState>,
+) -> Result<(), String> {
+    app.0.ready()?;
+    let (dir, custom) = shell.dirs()?.clone();
+    blocking(move || {
+        let exe = crate::current_exe_string();
+        helper::install_background_helper(&OsHelperManager::new(&dir), &exe, custom.as_deref())
+    })
+    .await
+}
 
 /// L21 `RemoveBackgroundHelper`.
 #[tauri::command]
@@ -105,7 +116,7 @@ pub fn after_startup(handle: &AppHandle, cli_data_dir: Option<&std::path::Path>)
         return;
     }
 
-    let fetcher = match release::GithubFetcher::new(release::LATEST_URL) {
+    let fetcher = match release::GithubFetcher::new(release::RELEASES_URL) {
         Ok(f) => f,
         Err(err) => {
             eprintln!("release check: {err}");
@@ -116,7 +127,7 @@ pub fn after_startup(handle: &AppHandle, cli_data_dir: Option<&std::path::Path>)
         .try_state::<DesktopAppState>()
         .map(|s| s.0.cancellation_token());
     let events = handle.clone();
-    let checker = Arc::new(release::ReleaseChecker::new(dir));
+    let checker = Arc::new(release::ReleaseChecker::new(dir, release::own_archive()));
     std::thread::spawn(move || {
         let announce = move || {
             let _ = events.emit_to("main", release::EVENT_RELEASE_CHANGED, ());

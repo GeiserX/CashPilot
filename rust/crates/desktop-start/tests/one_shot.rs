@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use support::docker::{AFTER, FakeDocker, LONG};
 use support::*;
+use tokio_util::sync::CancellationToken;
 
 const NAME: &str = "cashpilot-fence";
 
@@ -26,7 +27,7 @@ fn helper() -> OneShot {
 
 async fn engine(docker: &FakeDocker) -> (DockerEngine, String) {
     let engine = parts(docker.port, Arc::new(keychain())).engine;
-    let (on, _) = engine.engine_now().await.unwrap();
+    let (on, _) = engine.engine_now(&CancellationToken::new()).await.unwrap();
     (engine, on)
 }
 
@@ -197,7 +198,7 @@ async fn a_docker_that_is_chosen_later_is_found() {
         default_socket: home.path().join("no-docker"),
         ..ResolveEnv::default()
     });
-    assert!(engine.engine_now().await.is_err());
+    assert!(engine.engine_now(&CancellationToken::new()).await.is_err());
     let docker = FakeDocker::new("ENGINE-1");
     let config = home.path().join(".docker");
     // Docker names the folder of a context by the SHA-256 of its name.
@@ -209,5 +210,5 @@ async fn a_docker_that_is_chosen_later_is_found() {
     std::fs::write(context.join("meta.json"), meta.to_string()).unwrap();
     let chosen = json!({"currentContext": "trial"});
     std::fs::write(config.join("config.json"), chosen.to_string()).unwrap();
-    engine.engine_now().await.unwrap();
+    engine.engine_now(&CancellationToken::new()).await.unwrap();
 }

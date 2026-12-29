@@ -106,6 +106,13 @@ check("RULE 6: every copy has its own Logs", /data-row-action="logs" data-slug="
 check("RULE 6: a stopped copy is drawn stopped, a restarting one in between", rows.includes("badge-stopped") && copyRows("EarnFM", [{ ...copies[0], status: "restarting" }]).includes("badge-unknown"), rows);
 check("RULE 6: no copy row offers Remove (lowering the count does that)", !rows.includes('data-row-action="remove"'), rows);
 check("RULE 6: the first row is #1 only beside copies", firstCopyLabel(copies) === " #1" && firstCopyLabel([]) === "" && firstCopyLabel(null) === "");
+// The cells for the processor and the memory, each with all that is in it.
+const usageCells = (html) => [...html.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].slice(4, 6).map((cell) => cell[1]).join(" | ");
+const DASH = '<span class="muted">&mdash;</span>';
+const figures = copyRows("EarnFM", [{ ...copies[0], cpuPercent: 0, memoryMb: null }]);
+check("RULE 6: a figure that nobody knows is a dash, and a measured zero is a zero", usageCells(figures) === `0.0% | ${DASH}`, figures);
+const other = copyRows("EarnFM", [{ ...copies[0], cpuPercent: null, memoryMb: 20 }]);
+check("RULE 6: the memory shows also when the processor is not known", usageCells(other) === `${DASH} | 20 MB`, other);
 check("RULE 6: no copies, no rows", copyRows("EarnFM", null) === "");
 
 console.log(`${checks - failures}/${checks} instances checks passed`);

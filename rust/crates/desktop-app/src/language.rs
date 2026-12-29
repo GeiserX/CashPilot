@@ -87,7 +87,8 @@ pub fn validate_language_code(active_locale: &str, code: &str) -> Result<(), Str
     }
 }
 
-/// Build a [`LanguageState`] using the embedded Desktop translations.
+/// Build a [`LanguageState`] using the embedded Desktop translations. A saved `preference`
+/// that is no language of the picker is `""` in it: any other text in the settings stays there.
 pub fn build_language_state(
     preference: &str,
     system: &str,
@@ -100,7 +101,9 @@ pub fn build_language_state(
         override_messages.or_else(|| i18n::messages_for(active))
     };
     LanguageState {
-        preference: preference.to_owned(),
+        preference: cashpilot_i18n::supported(preference)
+            .unwrap_or_default()
+            .to_owned(),
         active: active.to_owned(),
         system: system.to_owned(),
         languages: shipped_languages(),

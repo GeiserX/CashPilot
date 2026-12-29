@@ -23,6 +23,9 @@ use tokio_util::sync::CancellationToken;
 const STOP_TIMEOUT: Duration = Duration::from_secs(330);
 /// How often a helper of another process is looked at again.
 const HELPER_POLL: Duration = Duration::from_millis(250);
+/// How long a helper that nobody waits for any more is still cleaned up. When Docker hangs, it
+/// stays, and the next one removes it first.
+const HELPER_END: Duration = Duration::from_secs(2);
 const MAX_HELPER_LOG: usize = 1 << 20;
 
 /// A container that runs once and is removed, under a name that every process uses.
@@ -164,13 +167,7 @@ impl DockerEngine {
         let Ok(v) = self.get("/version", "version").await else {
             return false;
         };
-        let podman = |name: &Value| {
-            let name = name.as_str().unwrap_or_default();
-            name.to_ascii_lowercase().contains("podman")
-        };
-        let parts = v["Components"].as_array();
-        podman(&v["Platform"]["Name"])
-            || parts.is_some_and(|c| c.iter().any(|c| podman(&c["Name"])))
+        names_podman(&v)
     }
 
     /// The network with exactly this name, first one that has the label `key=value`, and the
@@ -203,7 +200,8 @@ impl DockerEngine {
     }
 
     /// Create the network that `body` describes, and look at it by the ID that Docker gave it. A
-    /// name that is taken is an error.
+    /// name that is taken is an error. When the app closes, the answer is not waited for like that to
+    /// another change: a network that Docker makes all the same is found by the next check.
     pub async fn new_network(&self, body: Value) -> Result<(String, Value), ContainerError> {
         let session = self.open_engine_session().await?;
         let made = async {
@@ -218,10 +216,10 @@ impl DockerEngine {
             let path = format!("/networks/{}", encode_seg(id));
             let net = call(&session, Method::GET, &path, None, what, limit).await?;
             Ok((crate::folder(&session), net))
-        }
-        .await;
+        };
+        let made = self.closing.ask(made).await;
         session.close().await;
-        made
+        made.unwrap_or(Err(ContainerError::Cancelled))
     }
 
     /// Take the container `id` off the network, also when it is stopped.
@@ -248,8 +246,8 @@ impl DockerEngine {
     }
 
     /// Run `one` on the engine `on`, and return what it printed. It is removed on every path,
-    /// also when this is dropped: the work goes on in a task of its own until then, and that keeps
-    /// `work`.
+    /// also when this is dropped: the work goes on in a task of its own until then, for
+    /// [`HELPER_END`] at most, and that keeps `work`.
     pub async fn run_one_shot(
         &self,
         one: OneShot,
@@ -261,7 +259,15 @@ impl DockerEngine {
         let (engine, on) = (self.clone(), on.to_owned());
         let run = tokio::spawn(async move {
             let _work = work;
-            engine.one_shot(&one, &on, &cancel).await
+            let late = async {
+                cancel.cancelled().await;
+                tokio::time::sleep(HELPER_END).await;
+            };
+            tokio::select! {
+                biased;
+                ran = engine.one_shot(&one, &on, &cancel) => ran,
+                () = late => Err(ContainerError::Cancelled),
+            }
         });
         run.await
             .unwrap_or_else(|e| Err(ContainerError::Failed(e.to_string())))
@@ -419,4 +425,14 @@ async fn run(session: &EngineSession, id: &str, limit: Duration) -> Result<Strin
             )))
         }
     }
+}
+/// Whether an engine that says this about its version is Podman.
+pub(crate) fn names_podman(version: &Value) -> bool {
+    let podman = |name: &Value| {
+        let name = name.as_str().unwrap_or_default();
+        name.to_ascii_lowercase().contains("podman")
+    };
+    let parts = version["Components"].as_array();
+    podman(&version["Platform"]["Name"])
+        || parts.is_some_and(|c| c.iter().any(|c| podman(&c["Name"])))
 }

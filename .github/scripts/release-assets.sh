@@ -6,10 +6,13 @@
 #                                          pins them after the release, and SHA256SUMS
 #   release-assets.sh render <tag> <dir> <desktop-dir>
 #                                          the same, plus the Desktop files, which
-#                                          must be exactly the ones in <desktop-dir>
+#                                          must be exactly the ones in <desktop-dir>,
+#                                          and CashPilot-Desktop-SHA256SUMS for them
 #   release-assets.sh check <dir> [desktop]
 #                                          SHA256SUMS must match every file, and a
-#                                          tampered copy must not
+#                                          tampered copy must not. With "desktop", the
+#                                          checksums of the Desktop files too
+#   release-assets.sh names server|desktop the files on a complete release
 #   release-assets.sh pins <tag> <dir>     the compose files a release ships must
 #                                          match its SHA256SUMS, and every CashPilot
 #                                          image in them must be from the tag's version
@@ -33,9 +36,15 @@ DESKTOP_FILES=(
 	CashPilot-Desktop-windows-arm64-setup.exe
 	CashPilot-Desktop-windows-arm64.exe
 )
+# Desktop has checksums and a provenance of its own, because its files join a release that is
+# already public. All eight Desktop files are published, the four Windows builds included; the
+# Windows builds are unsigned and carry the shared provenance and checksums.
+DESKTOP_SUMS=CashPilot-Desktop-SHA256SUMS
+DESKTOP_RELEASED=("${DESKTOP_FILES[@]}" CashPilot-Desktop-provenance.intoto.jsonl "$DESKTOP_SUMS")
+SERVER_RELEASED=("${FILES[@]}" SHA256SUMS attestation.sigstore.json)
 
 render() {
-	local tag=$1 dir=$2 desktop=${3:-} series found files=("${FILES[@]}")
+	local tag=$1 dir=$2 desktop=${3:-} series found
 	series=${tag#v}
 	series=${series%.*} # v3.2.1 -> 3.2
 	[[ "$series" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "::error::cannot read a MAJOR.MINOR series from '$tag'"; exit 1; }
@@ -57,27 +66,34 @@ render() {
 			[[ -f "$desktop/$f" && -s "$desktop/$f" ]] || { echo "::error::$f is empty or not a file"; exit 1; }
 			cp "$desktop/$f" "$dir/$f"
 		done
-		files+=("${DESKTOP_FILES[@]}")
+		(cd "$dir" && sha256sum "${DESKTOP_FILES[@]}" > "$DESKTOP_SUMS")
+		cat "$dir/$DESKTOP_SUMS"
 	fi
-	(cd "$dir" && sha256sum "${files[@]}" > SHA256SUMS)
+	(cd "$dir" && sha256sum "${FILES[@]}" > SHA256SUMS)
 	cat "$dir/SHA256SUMS"
 }
 
-check() {
-	local dir=$1 tmp listed files=("${FILES[@]}")
-	case "${2:-}" in
-	"") ;;
-	desktop) files+=("${DESKTOP_FILES[@]}") ;;
-	*) echo "::error::unknown file set '$2'"; exit 2 ;;
-	esac
-	# Exactly one line per file: a manifest that lists only some of them
-	# would pass sha256sum -c while the others went unchecked.
-	listed=$(awk '{ sub(/^\*/, "", $2); print $2 }' "$dir/SHA256SUMS" | LC_ALL=C sort)
-	if [[ "$listed" != "$(printf '%s\n' "${files[@]}" | LC_ALL=C sort)" ]]; then
-		echo "::error::SHA256SUMS must list exactly ${files[*]}, one line each"
+# Exactly one line per file: a manifest that lists only some of them
+# would pass sha256sum -c while the others went unchecked.
+check_list() {
+	local dir=$1 sums=$2 listed
+	shift 2
+	listed=$(awk '{ sub(/^\*/, "", $2); print $2 }' "$dir/$sums" | LC_ALL=C sort)
+	if [[ "$listed" != "$(printf '%s\n' "$@" | LC_ALL=C sort)" ]]; then
+		echo "::error::$sums must list exactly $*, one line each"
 		exit 1
 	fi
-	(cd "$dir" && sha256sum -c SHA256SUMS)
+	(cd "$dir" && sha256sum -c "$sums")
+}
+
+check() {
+	local dir=$1 tmp
+	case "${2:-}" in
+	"") ;;
+	desktop) check_list "$dir" "$DESKTOP_SUMS" "${DESKTOP_FILES[@]}" ;;
+	*) echo "::error::unknown file set '$2'"; exit 2 ;;
+	esac
+	check_list "$dir" SHA256SUMS "${FILES[@]}"
 	tmp=$(mktemp -d)
 	cp "$dir/SHA256SUMS" "$dir/docker-compose.yml" "$tmp/"
 	printf '\n# tampered\n' >> "$tmp/docker-compose.yml"
@@ -199,7 +215,17 @@ ship() {
 	done
 
 	listing=$(release_assets "$endpoint")
-	expected=$(printf '%s\n' "${subjects[@]}" "$bundle_name" | jq -Rsc 'split("\n")[:-1] | sort')
+	# Desktop adds its files after the release is public. A retry of this step then still
+	# checks the server's files, and accepts the Desktop ones when they are complete.
+	local allowed=("${SERVER_RELEASED[@]}")
+	if [[ "$draft" != true ]] && jq -e 'any(.[]; .name | startswith("CashPilot-Desktop-"))' <<< "$listing" >/dev/null; then
+		allowed+=("${DESKTOP_RELEASED[@]}")
+		if ! jq -e '$ARGS.positional - map(select(.state == "uploaded") | .name) == []' --args "${DESKTOP_RELEASED[@]}" <<< "$listing" >/dev/null; then
+			echo "::error::The Desktop files of $tag are not complete. Finish their publication (desktop-release.yml), then run this again"
+			return 1
+		fi
+	fi
+	expected=$(printf '%s\n' "${allowed[@]}" | jq -Rsc 'split("\n")[:-1] | sort')
 	if ! jq -e --argjson expected "$expected" \
 		'map(.name) == $expected and all(.[]; .state == "uploaded")' <<< "$listing" >/dev/null; then
 		echo "::error::Unexpected assets on release $id ($tag); expected exactly $expected"
@@ -271,5 +297,11 @@ find) release_list | matching_release "$2" ;;
 remote-tag) remote_tag_commit "$2" ;;
 latest) release_list | is_latest "$2" ;;
 ship) ship "$2" "$3" "$4" "$5" ;;
-*) echo "usage: $0 render <tag> <dir> [desktop-dir] | check <dir> [desktop] | pins <tag> <dir> | find <tag> | remote-tag <tag> | latest <tag> | ship <tag> <id> <dir> <bundle>" >&2; exit 2 ;;
+names)
+	case "${2:-}" in
+	server) echo "${SERVER_RELEASED[*]}" ;;
+	desktop) echo "${DESKTOP_RELEASED[*]}" ;;
+	*) echo "usage: $0 names server|desktop" >&2; exit 2 ;;
+	esac ;;
+*) echo "usage: $0 render <tag> <dir> [desktop-dir] | check <dir> [desktop] | names server|desktop | pins <tag> <dir> | find <tag> | remote-tag <tag> | latest <tag> | ship <tag> <id> <dir> <bundle>" >&2; exit 2 ;;
 esac

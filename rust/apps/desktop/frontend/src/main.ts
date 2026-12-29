@@ -20,7 +20,6 @@ import {
   RunSetupStep,
   RestartNow,
   SignOutNow,
-  lacks,
   patiently,
 } from "./bridge/app";
 import { ht, t } from "./render/i18n";
@@ -41,6 +40,7 @@ import { DockerGuide, type DockerGuideDeps } from "./render/dockerguide_wire";
 import { guidesBesideChecklist, loadRuntimePage, unknownRuntime, unknownRuntimeNotice, withRuntimeReading } from "./render/runtimepage";
 import { renderRuntimeSettings, runtimeProviderNote, runtimeState } from "./render/runtime_state";
 import { renderFenceStatusLine } from "./render/fence_status";
+import { offeredFence } from "./render/not_offered";
 import type { AppState, HostCheckResult, InstallGuide, NotificationItem, RuntimeStatus, SetupResumeView } from "./wails";
 import { redrawActivity, renderActivity } from "./screens/activity";
 import { renderSecurityView } from "./screens/security";
@@ -51,14 +51,12 @@ import { wireJoinForm } from "./app/join";
 import { renderCatalog } from "./screens/catalog";
 import { renderImport, renderImportIfShown } from "./screens/import";
 import { hideRevealedSeed, renderDashboard } from "./screens/dashboard";
-import { closeWizardDeployDrafts, dropNewWalletPhrase, openWizard, redrawWizardLinksAll, renderSetupWizard, resetWizardForNav, syncWizardDeviceLinks, wizardPreflightDraws, wizardSelected, wizardStep, wizardSummaryServices } from "./screens/wizard";
+import { closeWizardDeployDrafts, dropNewWalletPhrase, hideNewWalletWords, openWizard, redrawWizardLinksAll, renderSetupWizard, resetWizardForNav, syncWizardDeviceLinks, wizardPreflightDraws, wizardSelected, wizardStep, wizardSummaryServices } from "./screens/wizard";
 let onboardingStep: "welcome" | "mode" | "join" | "providers" | "runtime" = "welcome";
 // The path the first run is on: "lead" (Run everything here), "follower" (Join my
 // CashPilot), or "" before the choice. It decides which steps the bar shows.
-// Whether the app itself is on show, and not the first run. A version that cannot ask how
-// this computer will run opens the app too: the dashboard says so (screens/dashboard.ts).
-// Nothing is stored for it, so a later version still asks.
-const opened = (current: AppState | null | undefined) => Boolean(current && (current.config.firstRunComplete || lacks(StartAsLead)));
+// Whether the app itself is on show, and not the first run.
+const opened = (current: AppState | null | undefined) => Boolean(current?.config.firstRunComplete);
 let firstRunPath: Mode = "";
 // A first run that chose a mode on an earlier start carries on from the runtime step.
 let onboardingResumeChecked = false;
@@ -66,6 +64,7 @@ let onboardingResumeChecked = false;
 // failed), and whether "Check again" is reading now.
 let firstRunHost: HostCheckResult | null = null;
 let firstRunHasChecklist = false;
+let firstRunOs = "";
 let firstRunHostTried = false;
 let firstRunChecking = false;
 // A guided setup a restart interrupted (render/dockerguide.ts), and the checklist
@@ -78,11 +77,21 @@ const boot = createBoot({
   root,
   // Everything it reads stays here until it draws: an older try that ends late, or an
   // event meanwhile, finds no state, so it can neither draw nor switch the language.
-  load: async (beforePage, stillMine) => {
+  load: async (beforePage, stillMine, early) => {
     wireBackendEvents();
     await stillMine(listening());
     const { version } = await stillMine(GetDesktopInfo());
-    const note = startNote(await stillMine(TakeoverStatus()));
+    const start = await stillMine(TakeoverStatus());
+    // startNote ends this try unless the start is done, and the page it leads to needs a
+    // language too.
+    if (start.state !== "done") {
+      await stillMine(early(async () => {
+        const known = await readLanguage();
+        return () => { if (known) applyLanguage(known); };
+      }));
+    }
+    const note = startNote(start);
+    // Asked after the end of the start, so the answer comes from the started app.
     const language = await stillMine(readLanguage());
     beforePage(() => applyLanguage(language));
     const request = ++runtimeCheckStarted;
@@ -219,7 +228,10 @@ async function hostCheck(): Promise<HostCheckResult> {
       if (!state || !completeRuntimeCheck(request)) return false;
       if (!opened(state)) {
         firstRunHost = result;
-        if (result) firstRunHasChecklist = !!result.facts?.supported && !!result.steps?.length;
+        if (result) {
+          firstRunHasChecklist = !!result.facts?.supported && !!result.steps?.length;
+          firstRunOs = result.facts?.os ?? "";
+        }
       }
       if (result && setupFinished(result)) setupResume = null;
       setRuntimeReading(result?.runtime ?? unknownRuntime, result ? result.runtimeNotice : unknownRuntimeNotice);
@@ -430,6 +442,7 @@ function stateKey(value: unknown): string {
       : item);
 }
 document.addEventListener("visibilitychange", refreshOnReturn);
+document.addEventListener("visibilitychange", () => { if (document.hidden) hideNewWalletWords(); });
 window.addEventListener("focus", refreshOnReturn);
 
 function render() {
@@ -518,13 +531,16 @@ function renderOnboarding(current: AppState) {
   const runtime = current.runtime;
   // Until the first reading of this PC lands, the card says it is checking: the
   // generic message would tell a PC with virtualization off to open Docker.
-  const checking = !runtime.available && !firstRunHostTried;
+  // A version that cannot look at Docker refuses every step of the checklist, so it reads
+  // nothing here and offers none.
+  const unseen = runtimeState(runtime).kind === "not-available";
+  const checking = !unseen && !runtime.available && !firstRunHostTried;
   if (checking) void firstRunHostCheck();
-  const checklist = firstRunHasChecklist;
+  const checklist = !unseen && firstRunHasChecklist;
   // Onboarding proceeds when Docker answers, or when the native runtime can run at
   // least one catalog app here. Native-only is never called ready: the card says
   // most apps need Docker and points at its guide (render/onboarding.ts).
-  const card = runtimeCard(runtime, {checking});
+  const card = runtimeCard(runtime, {checking, os: firstRunOs});
   drawStep(gatePage(gateBar(), `
           ${renderGateSteps(firstRunSteps(firstRunPath), "runtime")}
           <h1 class="gate-title">${ht("main.onboarding.title")}</h1>
@@ -532,7 +548,7 @@ function renderOnboarding(current: AppState) {
           <div id="runtime-card-slot">${card.html}</div>
           <div class="gate-actions">
             <button class="btn btn-primary btn-lg" id="continue-btn" ${card.canContinue ? "" : "disabled"}>${ht("main.onboarding.openDashboard")}</button>
-            ${checklist ? "" : checkAgainButton("refresh-runtime", firstRunChecking || checking)}
+            ${checklist || unseen ? "" : checkAgainButton("refresh-runtime", firstRunChecking || checking)}
           </div>
           <div id="docker-guide"></div>
           <div id="install-guides" class="guide-grid"></div>
@@ -766,7 +782,7 @@ function updateRuntimeSurfaces(current: AppState, quiet = false) {
   drawnReadersKey = readersKey(current);
   const slot = document.querySelector("#runtime-card-slot");
   if (slot) {
-    const card = runtimeCard(current.runtime);
+    const card = runtimeCard(current.runtime, opened(current) ? {} : {os: firstRunOs});
     slot.innerHTML = card.html;
     const go = document.querySelector<HTMLButtonElement>("#continue-btn");
     if (go) go.disabled = !card.canContinue;
@@ -805,7 +821,7 @@ function updateRuntimeSurfaces(current: AppState, quiet = false) {
     const provider = document.querySelector("[data-runtime-provider-state]");
     if (provider) provider.outerHTML = runtimeProviderNote(current.runtime);
     const fence = document.querySelector("[data-fence-status]");
-    if (fence) fence.outerHTML = renderFenceStatusLine(current.isolation, current.runtime, "small");
+    if (fence) fence.outerHTML = renderFenceStatusLine(offeredFence(current.isolation, current), current.runtime, "small");
   }
 }
 

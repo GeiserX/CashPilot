@@ -7,7 +7,9 @@ $rand = -join ((48..57) + (97..122) | Get-Random -Count 8 | ForEach-Object { [ch
 $taskPath = "\CashPilot\"
 $taskLeaf = "C1bProof-$rand"
 $taskName = "CashPilot\$taskLeaf"
-$workDir = Join-Path $env:RUNNER_TEMP "cp-c1b-win-$rand"
+# Only a GitHub runner sets RUNNER_TEMP.
+$temp = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
+$workDir = Join-Path $temp "cp-c1b-win-$rand"
 New-Item -ItemType Directory -Path $workDir -Force | Out-Null
 $v1File = Join-Path $workDir "v1.pid"
 $v2File = Join-Path $workDir "v2.pid"

@@ -18,6 +18,7 @@ use crate::final_backup::final_snapshot_spec_for;
 use crate::helper::HELPER_RECORD_FILE;
 use crate::takeover::{TAKEOVER_RUN_DIR, TAKEOVER_STATE_REL, required_takeover_disk_bytes};
 use cashpilot_backup::{BackupManifest, MigrateLock, PreUpgradeError};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -300,6 +301,75 @@ fn write_new_synced(path: &Path, data: &[u8]) -> io::Result<()> {
 /// next start does.
 pub fn private_folder(app_dir: &Path) -> Result<WorkFolder, Stop> {
     WorkFolder::create(app_dir)
+}
+
+/// Keep `files` of the folder `from` in the new folder `backups/<name>`, and read them back. An
+/// equal folder with that name is used again. One with other files is damaged: it stays, and the new
+/// one gets a number.
+pub(super) fn keep_files(
+    app_dir: &Path,
+    name: &str,
+    from: &Path,
+    files: &BTreeMap<String, String>,
+) -> Result<(), Stop> {
+    // A link leads to files that others can change or take away, so it is no copy.
+    let is_real = |folder: &Path| {
+        fs::symlink_metadata(folder)
+            .is_ok_and(|meta| meta.is_dir() && !super::folder::is_link(&meta))
+    };
+    // The same goes for a file in it with a second name, and for one that `from` leads to.
+    let is_its_own = |file: &Path, name: &str| {
+        fs::symlink_metadata(file).is_ok_and(|meta| !super::folder::is_link(&meta))
+            && super::folder::link_count(file).is_ok_and(|names| names <= 1)
+            && fs::canonicalize(file)
+                .is_ok_and(|kept| !fs::canonicalize(from.join(name)).is_ok_and(|used| used == kept))
+    };
+    let holds_them = |folder: &Path| {
+        is_real(folder)
+            && files.iter().all(|(name, text)| {
+                let file = folder.join(name);
+                is_its_own(&file, name)
+                    && crate::crypto::read_regular_file_nonblocking(&file)
+                        .is_ok_and(|kept| kept == *text)
+            })
+    };
+    let failed = |e: io::Error| write_stop(app_dir, &e);
+    let backups = app_dir.join("backups");
+    let mut kept = backups.join(name);
+    let mut number = 1;
+    while fs::symlink_metadata(&kept).is_ok() {
+        if holds_them(&kept) {
+            // An earlier start may have been cut off between the rename and its sync.
+            return sync_folder(&backups).map_err(failed);
+        }
+        number += 1;
+        kept = backups.join(format!("{name}-{number}"));
+    }
+    let work = WorkFolder::create(app_dir)?;
+    let write = || -> io::Result<()> {
+        let staged = work.path.join(RESTORE_ROOT);
+        create_private_dir(&staged).map_err(|e| in_path(&staged, &e))?;
+        for (name, text) in files {
+            write_new_synced(&staged.join(name), text.as_bytes())?;
+        }
+        // It leaves the private work folder, so its access is its own and not that of a parent.
+        crate::crypto::make_folder_private(&staged)?;
+        sync_folder(&staged)?;
+        make_backups_folder(app_dir)?;
+        publish_folder(&staged, &kept).map_err(|e| in_path(&kept, &e))?;
+        sync_folder(&backups)?;
+        match holds_them(&kept) {
+            true => Ok(()),
+            false => Err(io::Error::other(format!(
+                "{} does not hold what was written",
+                kept.display()
+            ))),
+        }
+    };
+    let written = write().map_err(failed);
+    // If it stays, the next start removes it.
+    let removed = work.remove();
+    written.and(removed)
 }
 
 /// Our work folder, with its proof inside.

@@ -10,7 +10,9 @@
 
 use crate::i18n;
 use crate::links::shown_address;
-use cashpilot_desktop_runtime::config::{DesktopConfig, ENV_PROXIED_ONLY, ImageUpdates};
+use cashpilot_desktop_runtime::config::{
+    DesktopConfig, ENV_EARNER_SECRETS, ENV_PROXIED_ONLY, ImageUpdates, earner_secrets_mode,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -142,7 +144,6 @@ pub struct IpChecksView {
     pub mode: String,
     #[serde(default)]
     pub lists: Vec<IpQualityListStatus>,
-    /// Populated by B19i; serialized as `null` until then.
     pub networks: Option<IpGeoStatus>,
 }
 
@@ -449,47 +450,53 @@ pub fn clean_ip_checks_mode(locale: &str, raw: &str) -> Result<String, String> {
     }
 }
 
-/// Inspect `<appDir>/data/ipq-<id>.sqlite` files for Go's 8 IP-quality lists.
-pub fn inspect_ip_quality_lists(data_dir: &Path) -> Vec<IpQualityListStatus> {
-    let now_secs = std::time::SystemTime::now()
+/// The rows and the age in seconds of a table that the IP checks downloaded. `None`: it is not
+/// there, or it cannot be read.
+fn inspect_table(path: &Path) -> Option<(i64, i64)> {
+    let now = std::time::SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
+    let meta = std::fs::metadata(path).ok()?;
+    let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY;
+    let conn = rusqlite::Connection::open_with_flags(path, flags).ok()?;
+    let rows: String = conn
+        .query_row("SELECT v FROM meta WHERE k = 'rows'", [], |r| r.get(0))
+        .ok()?;
+    let built = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(now);
+    Some((rows.parse().ok()?, (now - built).max(0)))
+}
+
+/// Inspect `<appDir>/data/ipq-<id>.sqlite` files for Go's 8 IP-quality lists.
+pub fn inspect_ip_quality_lists(data_dir: &Path) -> Vec<IpQualityListStatus> {
     IP_QUALITY_LISTS
         .iter()
         .map(|&(id, source)| {
-            let mut row = IpQualityListStatus {
+            let table = inspect_table(&data_dir.join(format!("ipq-{id}.sqlite")));
+            IpQualityListStatus {
                 id: id.to_owned(),
                 source: source.to_owned(),
-                present: false,
-                rows: None,
-                age_seconds: None,
-            };
-            let path = data_dir.join(format!("ipq-{id}.sqlite"));
-            if let Ok(meta) = std::fs::metadata(&path)
-                && let Ok(conn) = rusqlite::Connection::open_with_flags(
-                    &path,
-                    rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-                )
-                && let Ok(rows_str) =
-                    conn.query_row("SELECT v FROM meta WHERE k = 'rows'", [], |r| {
-                        r.get::<_, String>(0)
-                    })
-                && let Ok(n) = rows_str.parse::<i64>()
-            {
-                let mtime = meta
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                    .map(|d| d.as_secs() as i64)
-                    .unwrap_or(now_secs);
-                row.present = true;
-                row.rows = Some(n);
-                row.age_seconds = Some((now_secs - mtime).max(0));
+                present: table.is_some(),
+                rows: table.map(|t| t.0),
+                age_seconds: table.map(|t| t.1),
             }
-            row
         })
         .collect()
+}
+
+/// The table of the networks, `<appDir>/data/ipgeo.sqlite`.
+pub fn inspect_network_table(data_dir: &Path) -> IpGeoStatus {
+    let table = inspect_table(&data_dir.join("ipgeo.sqlite"));
+    IpGeoStatus {
+        present: table.is_some(),
+        rows: table.map(|t| t.0),
+        age_seconds: table.map(|t| t.1),
+    }
 }
 
 /// Validate a comma-separated LAN miners target list matching Go `internal/miners/targets.go`.
@@ -667,11 +674,7 @@ pub fn validate_server_url(server_url: &str) -> Result<(), String> {
     let host_raw = parsed
         .host_str()
         .ok_or_else(|| "server URL has no host".to_owned())?;
-    let host = host_raw
-        .trim_start_matches('[')
-        .trim_end_matches(']')
-        .trim_end_matches('.')
-        .to_ascii_lowercase();
+    let host = bare_host(host_raw);
     if host.is_empty() {
         return Err("server URL has no host".to_owned());
     }
@@ -707,7 +710,8 @@ pub fn validate_server_url(server_url: &str) -> Result<(), String> {
     }
 }
 
-fn is_metadata_ip(ip: IpAddr) -> bool {
+/// Whether this address belongs to the metadata service of a cloud, which gives out its keys.
+pub fn is_metadata_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
             v4 == Ipv4Addr::new(169, 254, 169, 254) || v4 == Ipv4Addr::new(169, 254, 170, 2)
@@ -721,7 +725,18 @@ fn is_metadata_ip(ip: IpAddr) -> bool {
     }
 }
 
-fn cleartext_allowed(host: &str) -> bool {
+/// The host of a URL as [`cleartext_allowed`] takes it: lower case, without the brackets of IPv6
+/// and without a dot at the end.
+pub fn bare_host(host: &str) -> String {
+    host.trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_end_matches('.')
+        .to_ascii_lowercase()
+}
+
+/// Whether plain http may carry a key to this [`bare_host`]: only when it cannot be on the public
+/// internet. For the server this computer joins and for the workers that report to it.
+pub fn cleartext_allowed(host: &str) -> bool {
     if !host
         .bytes()
         .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b':' | b'-'))
@@ -1005,10 +1020,7 @@ pub fn build_env_settings(
         EnvSetting {
             key: "earnerSecrets".to_owned(),
             label: i18n::t(locale, "go.app.settings.earnerSecrets.label", &[]),
-            value: cfg
-                .earner_secrets
-                .clone()
-                .unwrap_or_else(|| "file".to_owned()),
+            value: earner_secrets_mode(cfg.earner_secrets.as_deref()).to_owned(),
             source: src_cfg.clone(),
             secret: false,
             read_only: false,
@@ -1066,6 +1078,8 @@ pub struct SaveSettingsOutcome {
     /// Whether services may run from this computer's own IP. The environment can rule it all the
     /// same.
     pub proxied_only_changed: bool,
+    /// The IP checks were turned on or off.
+    pub ip_checks_changed: bool,
     pub pairing_left: bool,
 }
 
@@ -1077,13 +1091,53 @@ fn proxied_only_locked(locale: &str) -> String {
     )
 }
 
+/// "Earner secrets delivery: file. Not available in this version yet. Nothing was changed."
+pub fn secret_files_not_built(locale: &str) -> String {
+    format!(
+        "{}: file. {}",
+        i18n::t(locale, "go.app.settings.earnerSecrets.label", &[]),
+        i18n::t(locale, "bridge.notReady", &[])
+    )
+}
+
+/// Whether the user chose secrets as a file, in the settings or in the environment. Either
+/// one counts, so neither can switch off the choice made in the other.
+fn secret_files_chosen(saved: Option<&str>, env: Option<&str>) -> bool {
+    [saved, env].map(earner_secrets_mode).contains(&"file")
+}
+
+impl crate::DesktopApp {
+    /// Whether the user chose secrets as a file.
+    pub fn wants_secret_files(&self) -> Result<bool, String> {
+        let saved = self.live_config()?.earner_secrets;
+        let env = std::env::var(ENV_EARNER_SECRETS).ok();
+        Ok(secret_files_chosen(saved.as_deref(), env.as_deref()))
+    }
+
+    /// [`Self::wants_secret_files`], or an error when they are chosen and this build cannot do
+    /// it: the secrets would be in the container's settings, where the user does not want them.
+    /// Ask before creating the container of a catalog service that has a secret value, and
+    /// read the settings again first ([`Self::reload_config_off_worker`]): this answers from
+    /// memory, and another process may have saved the choice.
+    pub fn secret_files(&self) -> Result<bool, String> {
+        let chosen = self.wants_secret_files()?;
+        if chosen && !self.engines().runtime.start_programs().any() {
+            let locale = self.active_locale().unwrap_or_else(|| "en".to_owned());
+            return Err(secret_files_not_built(&locale));
+        }
+        Ok(chosen)
+    }
+}
+
 /// Validate and apply a `SaveSettings` payload onto `cfg` (matches Go `app.go:1455-1595`).
 /// While the environment turns proxy-only on, "off" is refused, and "on" is not stored: the
-/// Settings screen sends the row back as it shows it.
+/// Settings screen sends the row back as it shows it. `secret_files`: this build has a program
+/// that starts a service with its secrets from a file.
 pub fn apply_settings(
     locale: &str,
     cfg: &mut DesktopConfig,
     env_proxied_only: bool,
+    secret_files: bool,
     values: &BTreeMap<String, String>,
 ) -> Result<SaveSettingsOutcome, String> {
     let prev_interval = cfg.collect_interval_minutes;
@@ -1115,7 +1169,15 @@ pub fn apply_settings(
 
     if let Some(raw) = values.get("fleetServerEnabled") {
         let joined = next.mode == "follower";
-        next.fleet_server_enabled = raw.trim().eq_ignore_ascii_case("true") && !joined;
+        let on = raw.trim().eq_ignore_ascii_case("true");
+        next.fleet_server_enabled = on && !joined;
+        // The user's own choice counts from now on. "On" waits while a join is not proven yet,
+        // and is what a rollback of that join gives.
+        if on && joined {
+            next.hub_on_if_taken_back();
+        } else {
+            next.set_hub_note(None);
+        }
     }
 
     if let Some(raw) = values.get("driftWarnings") {
@@ -1223,6 +1285,15 @@ pub fn apply_settings(
     if let Some(raw) = values.get("earnerSecrets") {
         let norm = raw.trim().to_ascii_lowercase();
         match norm.as_str() {
+            // A build without the start program cannot deliver secrets as a file, so choosing it
+            // would promise a protection that is not there. A choice made earlier is sent back
+            // with every save and stays; `DesktopApp::secret_files` answers for it.
+            "file"
+                if !secret_files
+                    && earner_secrets_mode(cfg.earner_secrets.as_deref()) != "file" =>
+            {
+                return Err(secret_files_not_built(locale));
+            }
             "env" | "file" => next.earner_secrets = Some(norm),
             "" => next.earner_secrets = None,
             _ => return Err(format!("invalid earnerSecrets mode: {raw:?}")),
@@ -1283,6 +1354,8 @@ pub fn apply_settings(
             || next.fleet_bind_address != prev_fleet_bind,
         isolation_changed: next.isolation != prev_isolation,
         proxied_only_changed: next.proxied_only != cfg.proxied_only,
+        ip_checks_changed: effective_ip_checks_mode(&next.ip_checks)
+            != effective_ip_checks_mode(&cfg.ip_checks),
         pairing_left: false,
     };
 
@@ -1347,5 +1420,89 @@ mod tests {
             },
         ];
         assert_eq!(select_lan_ipv4(&none_eligible), None);
+    }
+
+    fn choose(cfg: &mut DesktopConfig, value: &str) -> Result<(), String> {
+        let values = BTreeMap::from([("earnerSecrets".to_owned(), value.to_owned())]);
+        apply_settings("en", cfg, false, false, &values).map(|_| ())
+    }
+
+    #[test]
+    fn secrets_as_a_file_can_be_chosen_with_a_start_program() {
+        let mut cfg = DesktopConfig::default();
+        let values = BTreeMap::from([("earnerSecrets".to_owned(), " FILE ".to_owned())]);
+        apply_settings("en", &mut cfg, false, true, &values).unwrap();
+        assert_eq!(cfg.earner_secrets.as_deref(), Some("file"));
+    }
+
+    #[test]
+    fn secrets_as_a_file_cannot_be_chosen_without_a_start_program() {
+        let mut cfg = DesktopConfig::default();
+        let err = choose(&mut cfg, " FILE ").unwrap_err();
+        assert!(
+            err.contains("file") && err.contains("Not available"),
+            "{err}"
+        );
+        assert_eq!(cfg.earner_secrets, None);
+        choose(&mut cfg, "env").unwrap();
+        assert!(choose(&mut cfg, "file").is_err());
+
+        // A choice made earlier comes back with every save. It stays and stops none.
+        cfg.earner_secrets = Some("file".to_owned());
+        choose(&mut cfg, "file").unwrap();
+        assert_eq!(cfg.earner_secrets.as_deref(), Some("file"));
+        choose(&mut cfg, "env").unwrap();
+        assert_eq!(cfg.earner_secrets.as_deref(), Some("env"));
+    }
+
+    /// The save, the screen and the deploy agree on what a stored value means.
+    #[test]
+    fn a_stored_choice_counts_however_it_is_written() {
+        for (stored, mode) in [
+            ("FILE", "file"),
+            (" file ", "file"),
+            ("Env", "env"),
+            ("?", "env"),
+        ] {
+            let mut cfg = DesktopConfig {
+                earner_secrets: Some(stored.to_owned()),
+                ..DesktopConfig::default()
+            };
+            assert_eq!(secret_files_chosen(Some(stored), None), mode == "file");
+            let rows = build_env_settings("en", &cfg, false, Path::new("."), None, "", None);
+            let shown = rows.iter().find(|r| r.key == "earnerSecrets").unwrap();
+            assert_eq!(shown.value, mode, "{stored:?}");
+
+            // The screen sends every row back when the user changes another one.
+            for sent in [mode, stored] {
+                if sent == "?" {
+                    continue;
+                }
+                let values = BTreeMap::from([
+                    ("earnerSecrets".to_owned(), sent.to_owned()),
+                    ("displayCurrency".to_owned(), "EUR".to_owned()),
+                ]);
+                apply_settings("en", &mut cfg, false, false, &values).unwrap();
+                assert_eq!(cfg.display_currency, "EUR");
+                assert_eq!(cfg.earner_secrets.as_deref(), Some(mode), "{stored:?}");
+                cfg.earner_secrets = Some(stored.to_owned());
+            }
+        }
+    }
+
+    #[test]
+    fn either_place_can_choose_secrets_as_a_file() {
+        for (saved, env, chosen) in [
+            (None, None, false),
+            (Some("env"), None, false),
+            (Some("env"), Some("env"), false),
+            (None, Some("yes"), false),
+            (Some("file"), None, true),
+            (Some("file"), Some("env"), true),
+            (None, Some(" File "), true),
+            (Some("env"), Some("file"), true),
+        ] {
+            assert_eq!(secret_files_chosen(saved, env), chosen, "{saved:?} {env:?}");
+        }
     }
 }

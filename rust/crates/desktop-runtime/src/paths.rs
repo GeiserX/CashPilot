@@ -134,7 +134,7 @@ fn resolve_explicit_path(p: &Path, os: TargetOs) -> Result<PathBuf, String> {
                 && !(b.len() >= 3 && matches!(b[2], b'\\' | b'/'))
             {
                 return Err(format!(
-                    "data-dir {} is relative to a drive's current folder; pass a full path such as C:\\CashPilot",
+                    "data-dir {} is relative to a drive's current folder; pass a full path such as C:\\CashPilotClub",
                     p.display()
                 ));
             }

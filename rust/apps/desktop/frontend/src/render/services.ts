@@ -181,8 +181,8 @@ export function renderServicesTable(input: ServicesTableInput): string {
         <td>${statusCell(unseen ? t("runtime_state.attention.tag.unknown") : deployment.status, instances)}${tags ? `<div class="cell-tags">${tags}</div>` : ""}</td>
         <td class="c-num">${loop?.looping ? renderLoopBadge(loop) : renderHealthBadge(input.health?.[slug]) || `<span class="muted">&mdash;</span>`}</td>
         <td class="c-num c-bal">${custom ? `<span class="muted" title="${ht("services.custom.title")}">&mdash;</span><div class="cell-sub">${ht("services.custom.noCollector")}</div>` : over ? lastKnownCell(itemBy.get(slug), recordBy.get(slug), displayCurrency) : balanceCell(itemBy.get(slug), recordBy.get(slug), displayCurrency, service?.collector?.accrual === "pool")}</td>
-        <td class="c-num">${unseen ? dash : `${deployment.cpuPercent.toFixed(1)}%`}</td>
-        <td class="c-num">${unseen ? dash : `${deployment.memoryMb.toFixed(0)} MB`}</td>
+        <td class="c-num">${unseen || deployment.cpuPercent === null ? dash : `${deployment.cpuPercent.toFixed(1)}%`}</td>
+        <td class="c-num">${unseen || deployment.memoryMb === null ? dash : `${deployment.memoryMb.toFixed(0)} MB`}</td>
         <td class="c-pay">${payoutCell(itemBy.get(slug))}</td>
         <td class="c-act">
           <div class="action-btns">

@@ -32,6 +32,30 @@ const FILLED_BY_WINDOW: [&str; 7] = [
     "notOffered",
 ];
 
+/// Filled by the earnings app, which the window asks (`desktop-earnings/tests/app_state.rs`).
+const FILLED_BY_EARNINGS: [&str; 5] = [
+    "summary",
+    "reminders",
+    "collectorFields",
+    "credentialChecks",
+    "balanceReaders",
+];
+
+/// Filled by the fleet, which the window asks (`desktop-start/tests/fleet.rs`).
+const FILLED_BY_FLEET: [&str; 5] = [
+    "fleet",
+    "pairing",
+    "workerTargets",
+    "addedDevices",
+    "stallsServer",
+];
+
+/// Filled with what Docker says, which the window asks (`desktop-start/tests/dashboard.rs`).
+const FILLED_BY_DASHBOARD: [&str; 5] = ["scaling", "copies", "drift", "health", "producerStates"];
+
+/// Filled with the readings, which the window asks (`desktop-start/tests/usage.rs`).
+const FILLED_BY_USAGE: [&str; 1] = ["stalls"];
+
 /// Every field with its value. A field that `AppState` gets and this list lacks does
 /// not compile.
 macro_rules! fields {
@@ -54,7 +78,7 @@ fn camel(name: &str) -> String {
 fn all_fields(state: AppState) -> Vec<(String, Value)> {
     fields!(state; config, runtime, services, deployments, outdated_services, earnings,
         guides, notifications, currencies, summary, health, producer_states, service_details,
-        fleet, pairing, server_commands, hostname, collector_fields, credential_checks,
+        fleet, pairing, server_commands, hostname, collector_fields, credential_checks, balance_readers,
         scaling, copies, added_devices, retrying_devices, state_backups, drift, isolation,
         route, reminders, stalls, stalls_server, worker_targets, release_notice, in_use, in_use_unknown,
         in_use_all_unknown, not_offered, not_ready)
@@ -109,7 +133,9 @@ async fn product_state(joined: bool) -> AppState {
                      INSERT INTO service_details(slug, detail, updated_at)
                      VALUES ('pawns', '{\"nodes\":1}', '2026-12-14T00:00:00Z');
                      INSERT INTO pending_device_links(slug, device_id, attempts, first_at, next_at, gave_up)
-                     VALUES ('pawns', 'device', 1, 1, 2, 0);",
+                     VALUES ('pawns', 'device', 1, 1, 2, 0);
+                     INSERT INTO activity_alerts(kind, subject, message, created_at)
+                     VALUES ('activity_mail', 'cashpilot-pawns', 'it sends mail', unixepoch());",
                 )?;
                 Ok(())
             })
@@ -130,7 +156,10 @@ async fn faults(state: AppState) -> Vec<String> {
     let fence = json!(UnavailableLanFence.status(CancellationToken::new()).await);
     let mut out = Vec::new();
     for (name, mut value) in all_fields(state) {
-        if FILLED_BY_WINDOW.contains(&name.as_str()) {
+        let later = FILLED_BY_WINDOW.iter().chain(&FILLED_BY_EARNINGS);
+        let later = later.chain(&FILLED_BY_FLEET).chain(&FILLED_BY_DASHBOARD);
+        let mut later = later.chain(&FILLED_BY_USAGE);
+        if later.any(|n| *n == name) {
             continue;
         }
         if !named.contains(&name) {
@@ -168,14 +197,15 @@ async fn every_field_is_filled_or_named_and_never_both() {
     }
     // The comparison can fail, in both directions.
     let mut hidden = product_state(false).await;
-    hidden.not_ready.retain(|n| n != "summary");
-    // The display currency alone does not count as filled once the name is gone.
-    hidden.summary.display_currency.clear();
-    assert_eq!(faults(hidden).await, ["summary is empty and not named"]);
+    hidden.not_ready.retain(|n| n != "stateBackups");
+    assert_eq!(
+        faults(hidden).await,
+        ["stateBackups is empty and not named"]
+    );
     let mut late = product_state(false).await;
-    late.stalls_server = "https://server.example".to_owned();
+    late.state_backups = vec![json!("a service")];
     let found = faults(late).await;
-    assert!(found[0].starts_with("stallsServer is named and has a value"));
+    assert!(found[0].starts_with("stateBackups is named and has a value"));
 }
 
 #[tokio::test]
@@ -189,10 +219,10 @@ async fn the_filled_parts_of_a_named_field_are_filled() {
             assert!(!empty(e.name, part), "{}.{part} is not filled", e.name);
         }
     }
-    // The real alert is there, and the stand-in for Docker made none.
+    // The real alerts are there, and the stand-in for Docker made none.
     let alerts = lead["notifications"].as_array().unwrap();
-    assert_eq!(alerts.len(), 1, "{alerts:?}");
-    assert_eq!(alerts[0]["message"], "login failed");
+    let alerts: Vec<_> = alerts.iter().map(|a| &a["message"]).collect();
+    assert_eq!(alerts, ["login failed", "it sends mail"]);
 }
 
 #[tokio::test]
@@ -256,7 +286,9 @@ fn a_real_engine_ends_only_the_entries_whose_code_exists() {
             "runtime",
             "isolation",
             "outdatedServices",
-            "retryingDevices"
+            "retryingDevices",
+            "collection",
+            "joining"
         ]
     );
 }
@@ -275,16 +307,30 @@ fn each_command_waits_for_one_entry() {
 
 #[test]
 fn only_an_accepted_name_with_a_reason_lets_a_release_through() {
-    // Decided: nothing is accepted yet, so every name keeps the release back.
-    assert_eq!(ACCEPTED, &[]);
-    assert_eq!(blocks_release(NOT_READY, ACCEPTED).len(), NOT_READY.len());
+    // Decided: these five and no other. Each is in the table, so the screens go on to say it.
+    let accepted: Vec<&str> = ACCEPTED.iter().map(|(name, _)| *name).collect();
+    let decided = [
+        "secureVm",
+        "serverCommands",
+        "route",
+        "stateBackups",
+        "stateRestore",
+    ];
+    assert_eq!(accepted, decided);
+    assert!(
+        ACCEPTED
+            .iter()
+            .all(|(_, why)| why.contains(" Accepted for 4.0.0 by "))
+    );
+    let left = blocks_release(NOT_READY, ACCEPTED).len();
+    assert_eq!(left, NOT_READY.len() - decided.len());
 
-    let drift = [*entry("drift").unwrap()];
-    assert_eq!(blocks_release(&drift, &[]), ["drift"]);
-    assert_eq!(blocks_release(&drift, &[("drift", " ")]), ["drift"]);
-    assert_eq!(blocks_release(&drift, &[("drift", "a reason")]), [""; 0]);
+    let route = [*entry("route").unwrap()];
+    assert_eq!(blocks_release(&route, &[]), ["route"]);
+    assert_eq!(blocks_release(&route, &[("route", " ")]), ["route"]);
+    assert_eq!(blocks_release(&route, &[("route", "a reason")]), [""; 0]);
     for name in NEVER_ACCEPTED {
-        let one = [*entry(name).expect("in the table")];
+        let one = [NotReady { name, ..route[0] }];
         assert_eq!(blocks_release(&one, &[(name, "a reason")]), [*name]);
     }
 }

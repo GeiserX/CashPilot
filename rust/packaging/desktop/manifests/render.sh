@@ -1,20 +1,31 @@
 #!/usr/bin/env bash
-# Fill the winget, Homebrew and AUR templates for a published CashPilotClub release.
+# Fill the package templates for a published CashPilotClub release.
 #
 #   packaging/desktop/manifests/render.sh vX.Y.Z [OUT]
 #
-# Ported from CashPilot-Desktop packaging/render.sh. Downloads the Desktop assets the
-# packages install and the tagged icon, checks each asset against the release's
-# SHA256SUMS and that the file names the packages rely on are inside the archives,
-# then writes the filled manifests to OUT (default: a new folder under /tmp). The
-# templates next to this script are never rewritten, so a placeholder or an
-# all-zero checksum cannot end up committed.
+# Only the Homebrew cask, which is macOS-only: a release's Windows files are published, but there
+# is no Windows package and nothing goes to the AUR or to winget. Downloads the two macOS files,
+# checks each against the release's CashPilot-Desktop-SHA256SUMS and that the application is
+# inside, then writes the filled cask to OUT (default: a new folder under /tmp). The templates
+# next to this script are never rewritten, so a placeholder or an all-zero checksum cannot end up
+# committed.
 #
-# Dry run, before a release exists:
+# This checks the two macOS files against the checksums and their layout only; it does not
+# re-establish the build or its provenance. So it can render a cask even when the publishing run
+# refused the release. Only the cask from the publishing run's artifact is approved for the tap; a
+# cask rendered here by hand is for inspection, not delivery.
+#
+#   DESKTOP_RENDER_CHECKED=/path/to/files packaging/desktop/manifests/render.sh vX.Y.Z [OUT]
+#
+# takes these files from a folder instead: the release workflow has downloaded and checked
+# them there, and a second download could be something else.
+#
+# Dry run of all three package managers, before a release exists:
 #
 #   DESKTOP_RENDER_ASSETS=/path/to/assets packaging/desktop/manifests/render.sh vX.Y.Z
 #
-# reads the assets, SHA256SUMS and icon.png from that folder instead of GitHub.
+# reads all eight assets, CashPilot-Desktop-SHA256SUMS and icon.png from that folder
+# instead of GitHub.
 set -euo pipefail
 
 tag="${1:-}"
@@ -47,11 +58,13 @@ if [ -n "$local_assets" ]; then
   echo "LOCAL ASSETS from $local_assets: a dry run, not $tag as published. Do not publish what this writes." >&2
 fi
 
+from="${local_assets:-${DESKTOP_RENDER_CHECKED:-}}"
+
 # fetch NAME DEST: the release asset NAME (or the icon, NAME icon.png) into $tmp/DEST.
 fetch() {
-  if [ -n "$local_assets" ]; then
-    cp "$local_assets/$1" "$tmp/$2" 2>/dev/null \
-      || { echo "$1 is not in $local_assets" >&2; exit 1; }
+  if [ -n "$from" ]; then
+    cp "$from/$1" "$tmp/$2" 2>/dev/null \
+      || { echo "$1 is not in $from" >&2; exit 1; }
     return
   fi
   local url="$base/$1"
@@ -60,26 +73,25 @@ fetch() {
     || { echo "$tag has no $1. The packages need every one of these files." >&2; exit 1; }
 }
 
-fetch SHA256SUMS sums
-fetch CashPilot-Desktop-darwin-arm64.zip mac.zip
-fetch CashPilot-Desktop-darwin-amd64.zip mac-intel.zip
-fetch CashPilot-Desktop-linux-amd64.tar.gz linux.tar.gz
-fetch CashPilot-Desktop-linux-arm64.tar.gz linux-arm.tar.gz
-# winget installs the NSIS setup (InstallerType nullsoft), not the portable exe.
-fetch CashPilot-Desktop-windows-amd64-setup.exe windows-setup.exe
-fetch CashPilot-Desktop-windows-arm64-setup.exe windows-arm-setup.exe
-fetch icon.png icon.png
+pairs=(CashPilot-Desktop-darwin-arm64.zip:mac.zip CashPilot-Desktop-darwin-amd64.zip:mac-intel.zip)
+if [ -n "$local_assets" ]; then
+  # winget installs the NSIS setup (InstallerType nullsoft), not the portable exe.
+  pairs+=(CashPilot-Desktop-linux-amd64.tar.gz:linux.tar.gz CashPilot-Desktop-linux-arm64.tar.gz:linux-arm.tar.gz
+          CashPilot-Desktop-windows-amd64-setup.exe:windows-setup.exe
+          CashPilot-Desktop-windows-arm64-setup.exe:windows-arm-setup.exe)
+  fetch icon.png icon.png
+fi
 
-# Each installed asset must be the file the release built and listed in SHA256SUMS.
-for pair in CashPilot-Desktop-darwin-arm64.zip:mac.zip CashPilot-Desktop-darwin-amd64.zip:mac-intel.zip \
-            CashPilot-Desktop-linux-amd64.tar.gz:linux.tar.gz CashPilot-Desktop-linux-arm64.tar.gz:linux-arm.tar.gz \
-            CashPilot-Desktop-windows-amd64-setup.exe:windows-setup.exe \
-            CashPilot-Desktop-windows-arm64-setup.exe:windows-arm-setup.exe; do
+# Each installed asset must be the file the release built and listed in its checksums.
+sums=CashPilot-Desktop-SHA256SUMS
+fetch "$sums" sums
+for pair in "${pairs[@]}"; do
   name="${pair%%:*}"
+  fetch "$name" "${pair#*:}"
   want="$(awk -v n="$name" '{f=$2; sub(/^\*/, "", f)} f == n {print tolower($1); exit}' "$tmp/sums")"
-  [ -n "$want" ] || { echo "$name is not in SHA256SUMS" >&2; exit 1; }
+  [ -n "$want" ] || { echo "$name is not in $sums" >&2; exit 1; }
   got="$(sha256 "$tmp/${pair#*:}")"
-  [ "$got" = "$want" ] || { echo "$name sha256 $got != SHA256SUMS $want" >&2; exit 1; }
+  [ "$got" = "$want" ] || { echo "$name sha256 $got != $sums $want" >&2; exit 1; }
 done
 
 # The cask installs "cashpilot-desktop.app" and the PKGBUILD installs the file
@@ -90,7 +102,7 @@ for zip in mac.zip mac-intel.zip; do
   grep -qx 'cashpilot-desktop.app/' <<<"$mac_list" \
     || { echo "darwin zip $zip has no cashpilot-desktop.app/ at its root" >&2; exit 1; }
 done
-for tarball in linux.tar.gz linux-arm.tar.gz; do
+for tarball in ${local_assets:+linux.tar.gz linux-arm.tar.gz}; do
   linux_list="$(tar -tzf "$tmp/$tarball")"
   grep -qx 'CashPilot Desktop' <<<"$linux_list" \
     || { echo "linux tarball $tarball has no 'CashPilot Desktop' file" >&2; exit 1; }
@@ -98,16 +110,21 @@ done
 
 mac_sha="$(sha256 "$tmp/mac.zip")"
 mac_intel_sha="$(sha256 "$tmp/mac-intel.zip")"
-linux_sha="$(sha256 "$tmp/linux.tar.gz")"
-linux_arm_sha="$(sha256 "$tmp/linux-arm.tar.gz")"
-win_sha="$(sha256 "$tmp/windows-setup.exe" | tr 'a-f' 'A-F')"
-win_arm_sha="$(sha256 "$tmp/windows-arm-setup.exe" | tr 'a-f' 'A-F')"
-icon_sha="$(sha256 "$tmp/icon.png")"
-desktop_sha="$(sha256 "$here/aur/cashpilot-desktop.desktop")"
+shas=("$mac_sha" "$mac_intel_sha")
+linux_sha="" linux_arm_sha="" win_sha="" win_arm_sha="" icon_sha="" desktop_sha=""
+if [ -n "$local_assets" ]; then
+  linux_sha="$(sha256 "$tmp/linux.tar.gz")"
+  linux_arm_sha="$(sha256 "$tmp/linux-arm.tar.gz")"
+  win_sha="$(sha256 "$tmp/windows-setup.exe" | tr 'a-f' 'A-F')"
+  win_arm_sha="$(sha256 "$tmp/windows-arm-setup.exe" | tr 'a-f' 'A-F')"
+  icon_sha="$(sha256 "$tmp/icon.png")"
+  desktop_sha="$(sha256 "$here/aur/cashpilot-desktop.desktop")"
+  shas+=("$linux_sha" "$linux_arm_sha" "$win_sha" "$win_arm_sha" "$icon_sha" "$desktop_sha")
+fi
 
 # The all-zero placeholder must never ship: Homebrew would refuse every download.
 zero="0000000000000000000000000000000000000000000000000000000000000000"
-for sha in "$mac_sha" "$mac_intel_sha" "$linux_sha" "$linux_arm_sha" "$win_sha" "$win_arm_sha" "$icon_sha" "$desktop_sha"; do
+for sha in "${shas[@]}"; do
   [[ "$sha" =~ ^[0-9a-fA-F]{64}$ ]] || { echo "a checksum is not 64 hex digits; refusing to write it" >&2; exit 1; }
   [ "$sha" != "$zero" ] || { echo "a checksum came out as all zeros; refusing to write it" >&2; exit 1; }
 done
@@ -130,7 +147,13 @@ fill() {
   if grep -n '@[A-Z_0-9]*@' "$2" >&2; then echo "$2 still has a placeholder" >&2; exit 1; fi
 }
 
-fill "$here/homebrew/cashpilot-desktop.rb" "$out/homebrew/cashpilot-desktop.rb"
+fill "$here/homebrew/cashpilotclub.rb" "$out/homebrew/cashpilotclub.rb"
+if [ -z "$local_assets" ]; then
+  echo "Rendered the Homebrew cask of $tag into $out/homebrew:"
+  echo "  darwin-arm64.zip        $mac_sha"
+  echo "  darwin-amd64.zip        $mac_intel_sha"
+  exit
+fi
 fill "$here/aur/PKGBUILD" "$out/aur/cashpilot-desktop-bin/PKGBUILD"
 cp "$here/aur/cashpilot-desktop.desktop" "$out/aur/cashpilot-desktop-bin/"
 for f in "$here"/winget/*.yaml; do

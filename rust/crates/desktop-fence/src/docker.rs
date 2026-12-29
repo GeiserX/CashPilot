@@ -6,7 +6,7 @@
 
 pub use cashpilot_desktop_app::DirectStart;
 use cashpilot_desktop_app::{
-    BoxFuture, HeldSlug, Listed, OpenDeploys, Settled, StartedBy, listed_name,
+    BoxFuture, FilteredNetwork, HeldSlug, Listed, OpenDeploys, Settled, StartedBy, listed_name,
 };
 use cashpilot_desktop_native::i18n::ts;
 use std::collections::{BTreeMap, BTreeSet};
@@ -95,7 +95,7 @@ pub trait Docker: DirectStart {
     /// use cashpilot_desktop_fence::docker::Docker;
     ///
     /// async fn start(docker: &dyn Docker, settled: Settled<'_>) -> bool {
-    ///     docker.start(settled).await.is_ok()
+    ///     docker.start(settled, None).await.is_ok()
     /// }
     /// ```
     ///
@@ -105,10 +105,17 @@ pub trait Docker: DirectStart {
     /// use cashpilot_desktop_fence::docker::Docker;
     ///
     /// async fn start(docker: &dyn Docker) -> bool {
-    ///     docker.start("id-1").await.is_ok()
+    ///     docker.start("id-1", None).await.is_ok()
     /// }
     /// ```
-    fn start<'a>(&'a self, settled: Settled<'a>) -> BoxFuture<'a, Result<(), DockerError>>;
+    ///
+    /// `net` is the network that the fence just gave for this start. A container that runs only
+    /// behind the filter does not start without it.
+    fn start<'a>(
+        &'a self,
+        settled: Settled<'a>,
+        net: Option<&'a FilteredNetwork>,
+    ) -> BoxFuture<'a, Result<(), DockerError>>;
     /// `ContainerUpdate(id, RestartPolicy{Name: "no"})`.
     fn disable_restart<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Result<(), DockerError>>;
     /// The IDs of the containers that were stopped on purpose while the guard could not be told,
@@ -390,7 +397,11 @@ pub mod fake {
                 })
             })
         }
-        fn start<'a>(&'a self, settled: Settled<'a>) -> BoxFuture<'a, Result<(), DockerError>> {
+        fn start<'a>(
+            &'a self,
+            settled: Settled<'a>,
+            _: Option<&'a FilteredNetwork>,
+        ) -> BoxFuture<'a, Result<(), DockerError>> {
             Box::pin(async move {
                 let id = settled.spend();
                 let id = id.map_err(|e| DockerError::Other(e.to_string()))?;

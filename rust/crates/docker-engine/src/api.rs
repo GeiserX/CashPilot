@@ -3,37 +3,46 @@
 //! Ownership labels, hardening, device allowlist, pull-stream checking, set-aside rollback,
 //! and copy-volume checks mirror Go `internal/runtime/` (`9aeb83bc`).
 
+use crate::drift::normalize_arch_family;
 use crate::drift::{ContainerShape, LABEL_DEPLOYED_BY, cap_names};
 use crate::gpu::{
     DaemonFacts, KFD_DEVICE, is_allowed_device, is_allowed_render_node, is_serial_device,
     stamp_gpu_env, with_gpu_hint,
 };
-use crate::session::{EngineSession, SessionError};
+use crate::host::EndpointTarget;
+use crate::session::{EngineSession, SessionError, versioned_path};
 use crate::settle::{
     HoldMarks, IMAGE_UPDATE_UNDONE_PREFIX, LABEL_HEALTH_SIGNALS_HINT, SettleSignal, SettleTiming,
     Warnings, remove_old_image, settle,
 };
-use crate::transport::{DEFAULT_REQUEST_TIMEOUT, HttpResponse, TransportError};
+use crate::transport::{DEFAULT_REQUEST_TIMEOUT, HttpResponse, PinnedConnection, TransportError};
 use crate::wallet::{
     ENV_WALLET_PHRASE, ENV_WALLET_STORED, LABEL_SEED_FILE_HINT, LABEL_WALLET_MODE_HINT,
     SeedFileHint, WalletOutcome, check_wallet_request, prepare_wallet, undo_wallet, wallet_stays,
 };
 use bytes::Bytes;
-use cashpilot_desktop_app::i18n::{join, say};
+use cashpilot_desktop_app::i18n::{self, join, say};
+use cashpilot_desktop_app::settings::secret_files_not_built;
+use cashpilot_desktop_app::traits::StartPrograms;
 use cashpilot_desktop_app::{
-    Back, ContainerDetails, ContainerError, ContainerEvent, ContainerInfo, ContainerStats,
-    DataMount, DeploySpec, DirectHold, DirectServices, DirectSettled, HeldSlug, HoldStep,
-    LABEL_ATTEMPT, Listed, MountSpec, NOT_ON_NETWORK, OpenDeploy, OpenDeploys, Recovery,
-    RemovalPlan, RemoveOptions, RouteError, Settled, StartGate, StartedBy, StopNote, Unfinished,
-    listed_name, own_name, stopped_by_user,
+    AllDeploys, Back, ContainerDetails, ContainerError, ContainerEvent, ContainerInfo,
+    ContainerStats, DeploySpec, DirectHold, DirectServices, DirectSettled, HeldSlug, HoldStep,
+    LABEL_ATTEMPT, Listed, LocalImage, MountSpec, NOT_ON_NETWORK, OpenDeploy, OpenDeploys,
+    Recovery, RemovalPlan, RemoveOptions, RouteError, Settled, StartGate, StartedBy, StopNote,
+    TakenContainer, TakenMount, TakenRole, Unfinished, listed_name, own_name, stopped_by_user,
 };
 pub use cashpilot_desktop_app::{SET_ASIDE_SUFFIX, set_aside_base};
+use cashpilot_desktop_native::secretenv::{
+    ImageRun, NoPlan, PlanInput, SecretConfig, SecretPlan, plan_secrets, secret_logical_view,
+    secret_shaped,
+};
 use http::{Method, StatusCode};
 use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
@@ -672,7 +681,7 @@ fn not_described(item: &ApiContainerSummary) -> Option<String> {
 #[derive(Debug, Deserialize)]
 pub(crate) struct ApiInspectResponse {
     #[serde(default, rename = "Id")]
-    id: String,
+    pub(crate) id: String,
     #[serde(default, rename = "Name")]
     pub(crate) name: String,
     #[serde(default, rename = "Image")]
@@ -758,8 +767,31 @@ pub(crate) struct ApiInspectConfig {
     pub(crate) labels: BTreeMap<String, String>,
     #[serde(default, rename = "Entrypoint")]
     entrypoint: Option<Vec<String>>,
+    #[serde(default, rename = "Cmd")]
+    cmd: Option<Vec<String>>,
     #[serde(default, rename = "StopTimeout")]
     stop_timeout: Option<i64>,
+}
+
+impl ApiInspectConfig {
+    /// The entrypoint and the names of the variables that the service itself has. One that gets
+    /// its logins from a file is started by our program, and Docker lists neither.
+    fn of_service(&self) -> (Vec<String>, BTreeSet<String>) {
+        let name = |e: &String| e.split_once('=').map_or(e.clone(), |(k, _)| k.to_owned());
+        let mut names: BTreeSet<String> = self.env.iter().map(name).collect();
+        let made = SecretConfig {
+            env: Vec::new(),
+            entrypoint: self.entrypoint.clone(),
+            cmd: self.cmd.clone(),
+            labels: self.labels.clone(),
+        };
+        if !secret_shaped(Some(&made)) {
+            return (made.entrypoint.unwrap_or_default(), names);
+        }
+        let (entrypoint, in_file) = secret_logical_view(&made);
+        names.extend(in_file);
+        (entrypoint, names)
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -873,15 +905,7 @@ pub async fn inspect_container(
 }
 
 fn details_of(raw: ApiInspectResponse, slug: &str) -> ContainerDetails {
-    let mut env_keys: Vec<String> = raw
-        .config
-        .env
-        .iter()
-        .map(|entry| entry.split_once('=').map(|(k, _)| k).unwrap_or(entry))
-        .map(str::to_owned)
-        .collect();
-    env_keys.sort();
-    env_keys.dedup();
+    let env_keys = raw.config.of_service().1.into_iter().collect();
 
     let mounts = raw
         .mounts
@@ -932,6 +956,59 @@ fn details_of(raw: ApiInspectResponse, slug: &str) -> ContainerDetails {
 
 /// Inspect all Desktop-managed containers into `ContainerShape` records for R41 drift detection.
 /// Mirrors Go `internal/runtime/container_drift.go:88-124`.
+/// The service and the environment of each container that a deploy which is not finished is about:
+/// those that `known` names, and each pair with one that was set aside. One that cannot be read is
+/// left out.
+pub(crate) async fn environments_of_unfinished(
+    session: &EngineSession,
+    known: &AllDeploys,
+) -> Result<Vec<(String, BTreeMap<String, String>)>, ContainerError> {
+    let filters = json!({"label": [format!("{LABEL_MANAGED}=true")]}).to_string();
+    let path = format!("/containers/json?all=1&filters={}", encode_seg(&filters));
+    let resp = session
+        .request(Method::GET, &path, None, None, DEFAULT_REQUEST_TIMEOUT)
+        .await
+        .map_err(map_transport_err)?;
+    check_status(&resp, "list containers")?;
+    let items: Vec<ApiContainerSummary> = serde_json::from_slice(&resp.body)
+        .map_err(|e| ContainerError::Failed(format!("invalid container list JSON: {e}")))?;
+    let base = |name: &str| {
+        let name = name.trim_start_matches('/');
+        name.strip_suffix(SET_ASIDE_SUFFIX)
+            .unwrap_or(name)
+            .to_owned()
+    };
+    let names = || items.iter().flat_map(|c| &c.names);
+    let mut open: BTreeSet<String> = names()
+        .filter(|name| name.ends_with(SET_ASIDE_SUFFIX))
+        .map(|name| base(name))
+        .collect();
+    open.extend(known.notes.iter().map(|n| n.name.clone()));
+    let mut out = Vec::new();
+    for item in &items {
+        // A note can name a container that has another name now.
+        let noted = known.notes.iter().any(|n| match &n.note {
+            Unfinished::Open(note) | Unfinished::Done(note) => {
+                note.old == item.id
+                    || (!note.attempt.is_empty()
+                        && item.labels.get(LABEL_ATTEMPT) == Some(&note.attempt))
+            }
+            _ => false,
+        });
+        if !noted && !item.names.iter().any(|name| open.contains(&base(name))) {
+            continue;
+        }
+        let Ok(raw) = inspect_raw(session, &item.id).await else {
+            continue;
+        };
+        let env = raw.config.env.iter().filter_map(|e| e.split_once('='));
+        let env = env.map(|(k, v)| (k.to_owned(), v.to_owned())).collect();
+        let slug = item.labels.get(LABEL_SERVICE).cloned();
+        out.push((slug.unwrap_or_default(), env));
+    }
+    Ok(out)
+}
+
 pub async fn container_shapes(
     session: &EngineSession,
 ) -> Result<Vec<ContainerShape>, ContainerError> {
@@ -994,13 +1071,8 @@ pub async fn container_shapes(
 }
 
 fn shape_from_inspect(raw: ApiInspectResponse) -> ContainerShape {
-    let mut env_keys: BTreeSet<String> = BTreeSet::new();
-    for item in &raw.config.env {
-        let key = item.split_once('=').map(|(k, _)| k).unwrap_or(item);
-        if !key.is_empty() {
-            env_keys.insert(key.to_owned());
-        }
-    }
+    let (entrypoint, mut env_keys) = raw.config.of_service();
+    env_keys.remove("");
     let devices: BTreeSet<String> = raw
         .host_config
         .devices
@@ -1045,7 +1117,7 @@ fn shape_from_inspect(raw: ApiInspectResponse) -> ContainerShape {
         ports: ports.into_iter().collect(),
         mounts: mounts.into_iter().collect(),
         env_keys: env_keys.into_iter().collect(),
-        entrypoint: raw.config.entrypoint.unwrap_or_default(),
+        entrypoint,
         gpu: gpu.into_iter().collect(),
     }
 }
@@ -1165,10 +1237,11 @@ pub fn check_pull_stream_errors(body: &[u8], image: &str) -> Result<(), Containe
     Ok(())
 }
 
-pub async fn local_image_digest(
+/// The build that `image` names on this computer. `None`: there is none.
+pub async fn local_image(
     session: &EngineSession,
     image: &str,
-) -> Result<Option<String>, ContainerError> {
+) -> Result<Option<LocalImage>, ContainerError> {
     let path = format!("/images/{}/json", encode_seg(image));
     let resp = session
         .request(Method::GET, &path, None, None, DEFAULT_REQUEST_TIMEOUT)
@@ -1178,26 +1251,39 @@ pub async fn local_image_digest(
         return Ok(None);
     }
     check_status(&resp, &format!("inspect image {image}"))?;
+    image_of(&resp.body)
+}
+
+fn image_of(body: &[u8]) -> Result<Option<LocalImage>, ContainerError> {
     #[derive(Deserialize)]
+    #[serde(rename_all = "PascalCase")]
     struct ImageInspect {
-        #[serde(default, rename = "Id")]
-        id: String,
-        #[serde(default, rename = "RepoDigests")]
-        repo_digests: Vec<String>,
+        id: Option<String>,
+        repo_digests: Option<Vec<String>>,
+        created: Option<String>,
     }
-    let parsed: ImageInspect = serde_json::from_slice(&resp.body)
+    let read: ImageInspect = serde_json::from_slice(body)
         .map_err(|e| ContainerError::Failed(format!("invalid image inspect JSON: {e}")))?;
-    if let Some(rd) = parsed.repo_digests.first()
-        && let Some((_, digest)) = rd.split_once('@')
-        && !digest.is_empty()
-    {
-        return Ok(Some(digest.to_owned()));
-    }
-    if parsed.id.is_empty() {
-        Ok(None)
-    } else {
-        Ok(Some(parsed.id))
-    }
+    let id = read.id.filter(|id| !id.is_empty());
+    Ok(id.map(|id| LocalImage {
+        id,
+        repo_digests: read.repo_digests.unwrap_or_default(),
+        created: read.created.unwrap_or_default(),
+    }))
+}
+
+/// For what is shown only: it can be the digest of any repository, or the ID when there is none.
+/// Two builds are compared by their [`LocalImage::id`].
+pub async fn local_image_digest(
+    session: &EngineSession,
+    image: &str,
+) -> Result<Option<String>, ContainerError> {
+    let read = local_image(session, image).await?;
+    Ok(read.map(|image| {
+        let mut digests = image.repo_digests.iter().filter_map(|d| d.split_once('@'));
+        let digest = digests.next().map(|(_, digest)| digest.to_owned());
+        digest.filter(|d| !d.is_empty()).unwrap_or(image.id)
+    }))
 }
 
 pub async fn remote_image_digest(
@@ -1253,23 +1339,11 @@ async fn rename_container(
 struct ImageInspectResp {
     #[serde(default, rename = "Id")]
     id: String,
-    #[serde(default, rename = "RepoDigests")]
-    repo_digests: Vec<String>,
     #[serde(default, rename = "Config")]
     config: Option<ImageConfig>,
-}
-
-/// Whether `expect`, the build an update's check found, is this pulled image. Go keeps the
-/// image ID through the check (imageupdate.go:120-134 `LatestID`, app_image_updates.go:281
-/// `ExpectImage: newImage`) and compares IDs (runtime.go:438). The Desktop check only has
-/// what `pull` returns (`local_image_digest`: the registry digest of `RepoDigests`, or the
-/// ID when the image has none), so either names the same build.
-fn is_expected_build(expect: &str, id: &str, repo_digests: &[String]) -> bool {
-    expect == id
-        || repo_digests
-            .iter()
-            .filter_map(|rd| rd.split_once('@'))
-            .any(|(_, digest)| !digest.is_empty() && digest == expect)
+    /// Whom the image runs as.
+    #[serde(skip)]
+    user: String,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -1280,6 +1354,8 @@ struct ImageConfig {
     cmd: Option<Vec<String>>,
     #[serde(default, rename = "Labels")]
     labels: Option<BTreeMap<String, String>>,
+    #[serde(default, rename = "User")]
+    user: Option<String>,
 }
 
 /// What a pulled image runs, and its ID. A daemon that cannot describe the image it just
@@ -1309,9 +1385,10 @@ async fn inspect_image_config(
         .find(|key| labels.get(*key).is_some_and(|v| !v.is_empty()))
     {
         return Err(ContainerError::Failed(format!(
-            "image {image} has the label {label}, which only CashPilot Desktop may set on a container. Nothing was changed"
+            "image {image} has the label {label}, which only CashPilotClub Desktop may set on a container. Nothing was changed"
         )));
     }
+    parsed.user = cfg.user.unwrap_or_default();
     Ok((
         parsed,
         cfg.entrypoint.unwrap_or_default(),
@@ -1319,10 +1396,94 @@ async fn inspect_image_config(
     ))
 }
 
-/// Pull `image` and check that a deploy takes it, before anything is taken down for that deploy.
-pub async fn prepare_image(session: &EngineSession, image: &str) -> Result<(), ContainerError> {
-    pull_image(session, image).await?;
-    inspect_image_config(session, image).await.map(drop)
+/// Pull the image of `spec` and check that a deploy takes it, before anything is taken down for
+/// that deploy.
+pub async fn prepare_image(
+    session: &EngineSession,
+    spec: &DeploySpec,
+    programs: StartPrograms,
+) -> Result<(), ContainerError> {
+    pull_image(session, &spec.image).await?;
+    let (pulled, entrypoint, cmd) = inspect_image_config(session, &spec.image).await?;
+    let image = ImageRun {
+        entrypoint,
+        cmd,
+        user: pulled.user,
+    };
+    let own = entrypoint_hint(spec.labels.get(LABEL_ENTRYPOINT_HINT))?;
+    if spec.keys_in_file.is_empty() {
+        return Ok(());
+    }
+    // The program runs on Docker's processor, also when the image is for another one: what
+    // translates the image's programs starts only after it.
+    let machine = get_info(session).await?.architecture;
+    let mut env = spec.env.clone();
+    env.retain(|key, _| key != ENV_WALLET_PHRASE && key != ENV_WALLET_STORED);
+    plan_for(spec, &env, &own, &image, &machine, programs).map(drop)
+}
+
+fn entrypoint_hint(hint: Option<&String>) -> Result<Vec<String>, ContainerError> {
+    match hint {
+        Some(v) if !v.trim().is_empty() => serde_json::from_str(v)
+            .map_err(|e| ContainerError::Failed(format!("invalid entrypoint hint: {e}"))),
+        _ => Ok(Vec::new()),
+    }
+}
+
+/// How the container gets its logins as a file, or `None` when `spec` wants none in one. An error
+/// when that cannot be done: the logins never become plain variables instead.
+fn plan_for(
+    spec: &DeploySpec,
+    env: &BTreeMap<String, String>,
+    entrypoint: &[String],
+    image: &ImageRun,
+    machine: &str,
+    programs: StartPrograms,
+) -> Result<Option<SecretPlan>, ContainerError> {
+    if spec.keys_in_file.is_empty() {
+        return Ok(None);
+    }
+    // The program and the owner of the file are of this container, so its own user counts.
+    let image = ImageRun {
+        user: spec.user.clone().unwrap_or_else(|| image.user.clone()),
+        ..image.clone()
+    };
+    let input = PlanInput {
+        slug: &spec.slug,
+        keys: &spec.keys_in_file,
+        env,
+        cmd: &spec.command,
+        entrypoint: (!entrypoint.is_empty()).then_some(entrypoint),
+        image: &image,
+        shim: programs.of(normalize_arch_family(machine)),
+    };
+    plan_secrets(&input).map_err(|no| {
+        ContainerError::Failed(match no {
+            NoPlan::NoProgram => secret_files_not_built(&i18n::current()),
+            NoPlan::Because(why) => why,
+        })
+    })
+}
+
+/// Copy the login file and the start program into a container that was made and never started.
+async fn hand_secrets(
+    session: &EngineSession,
+    id: &str,
+    name: &str,
+    plan: &SecretPlan,
+) -> Result<(), ContainerError> {
+    let path = format!(
+        "/containers/{}/archive?path={}",
+        encode_seg(id),
+        encode_seg("/")
+    );
+    let tar = Bytes::from(plan.archive(unix_now().unsigned_abs()));
+    let mime = Some("application/x-tar");
+    let resp = session
+        .request(Method::PUT, &path, Some(tar), mime, DEFAULT_REQUEST_TIMEOUT)
+        .await
+        .map_err(map_transport_err)?;
+    check_status(&resp, &format!("copy logins to {name}")).map_err(|e| by_name(e, id, name))
 }
 
 /// [`check_status`] for a request by ID, told by the name that the user knows. `gated`: see
@@ -1445,7 +1606,7 @@ fn check_filtered(gate: StartGate<'_>, c: &ApiInspectResponse) -> Result<(), Con
             gate.fence_network,
             on.get(FENCE_NETWORK).and_then(Option::as_ref),
         ) {
-            (Some(net), Some(at)) if !net.id.is_empty() && at.network_id == net.id => {
+            (Some(net), Some(at)) if !net.id().is_empty() && at.network_id == net.id() => {
                 return Ok(());
             }
             _ => say(
@@ -2212,64 +2373,37 @@ async fn replace_unsettled(
     }
 }
 
-/// Remove the set-aside container of copy `instance` of `slug`, if a deploy that did not finish
-/// left one beside the one that has its name (Go `removeSetAside`, `setaside.go:201-220`). A
-/// removal of the service calls it, or the next deploy would put it back. One of another service
-/// or copy stays.
-async fn remove_set_aside(
-    session: &EngineSession,
-    slug: &str,
-    instance: u32,
-    volumes: bool,
-) -> Result<(), ContainerError> {
-    let aside = format!("{}{SET_ASIDE_SUFFIX}", container_name(slug, instance));
-    let left = match inspect_raw(session, &aside).await {
-        Ok(c) => c,
-        Err(ContainerError::NotFound(_)) => return Ok(()),
-        Err(err) => return Err(err),
-    };
-    if !is_copy_of(&left.config.labels, slug, instance) {
-        return Ok(());
-    }
-    remove_container_by_name(session, &left.id, true, volumes)
-        .await
-        .map_err(|e| {
-            ContainerError::Failed(format!(
-                "{}: {e}",
-                say("go.runtime.aside.removeAsideFailed", &[("name", &aside)])
-            ))
-        })
-}
-
-/// A removal of `name` by the user begins, after [`not_wanted_by_user`]. First the containers that
-/// only the note knows go, by their IDs: what the last deploy made, under any name, and what it
-/// replaced, while that has a name of this copy. `target` is the one that the user was shown, and
-/// is left to the caller. The volumes of the others stay: nobody asked.
-async fn remove_noted(
+/// The containers that the note about the last deploy of `name` gives to a removal, by ID and
+/// name, and what to tell about the replaced one when that stays.
+async fn noted(
     session: &EngineSession,
     name: &str,
-    target: Option<&str>,
     notes: Notes<'_>,
-) -> Result<(), ContainerError> {
+) -> Result<(Vec<(String, String)>, Option<String>), ContainerError> {
     let (Unfinished::Open(note) | Unfinished::Done(note)) = notes.settling.unfinished(name) else {
-        return Ok(());
+        return Ok((Vec::new(), None));
     };
     let seen = look(session, name, &note).await?;
-    let mut ids: Vec<String> = seen.new.into_iter().map(|(id, _)| id).collect();
+    let (mut goes, mut kept) = (seen.new, None);
     if let Old::Here(c) | Old::Successor(c) = seen.old {
-        if [name, &format!("{name}{SET_ASIDE_SUFFIX}")].contains(&called(&c)) {
-            ids.push(c.id);
+        let its_name = called(&c).to_owned();
+        if [name, &format!("{name}{SET_ASIDE_SUFFIX}")].contains(&its_name.as_str()) {
+            goes.push((c.id, its_name));
         } else {
             let key = match c.state.up() {
                 Some(false) => "go.runtime.recover.oldKeptDown",
                 _ => "go.runtime.recover.oldKept",
             };
-            notes
-                .warnings
-                .say(say(key, &[("name", name), ("other", called(&c))]));
+            kept = Some(say(key, &[("name", name), ("other", &its_name)]));
         }
     }
-    for id in ids.iter().filter(|id| Some(id.as_str()) != target) {
+    Ok((goes, kept))
+}
+
+/// Remove the containers `ids` that only the note about a deploy names (see [`noted`]). The volumes
+/// stay: nobody asked.
+async fn remove_noted(session: &EngineSession, ids: &[String]) -> Result<(), ContainerError> {
+    for id in ids {
         let c = match inspect_raw(session, id).await {
             Err(ContainerError::NotFound(_)) => continue,
             c => c?,
@@ -2367,6 +2501,8 @@ pub struct DeployContext<'a> {
     pub timing: &'a SettleTiming,
     /// The lock of the service.
     pub held: &'a HeldSlug,
+    /// What starts a service with its logins from a file.
+    pub programs: StartPrograms,
     /// Asked after the pull and again right before each start of this deploy.
     pub gate: StartGate<'a>,
     /// The caller's cancellation. Checked between steps: before the wallet write and the
@@ -2578,11 +2714,7 @@ async fn deploy_over(
         }
         _ => None,
     };
-    let entrypoint: Vec<String> = match labels.remove(LABEL_ENTRYPOINT_HINT) {
-        Some(v) if !v.trim().is_empty() => serde_json::from_str(&v)
-            .map_err(|e| ContainerError::Failed(format!("invalid entrypoint hint: {e}")))?,
-        _ => Vec::new(),
-    };
+    let entrypoint = entrypoint_hint(labels.remove(LABEL_ENTRYPOINT_HINT).as_ref())?;
     let want_runtime = labels
         .remove(LABEL_RUNTIME_HINT)
         .map(|s| s.trim().to_owned())
@@ -2612,7 +2744,7 @@ async fn deploy_over(
     let gated = runs_behind_fence(&labels, ctx.gate);
     let fence_id = if gated {
         let net = ctx.gate.fence_network;
-        let id = net.map(|net| net.id).filter(|id| !id.is_empty());
+        let id = net.map(|net| net.id()).filter(|id| !id.is_empty());
         if id.is_none() || spec.network.as_deref() != Some(FENCE_NETWORK) {
             return Err(not_on_network(say(
                 "go.runtime.fence.unknownNetwork",
@@ -2627,7 +2759,12 @@ async fn deploy_over(
     labels.retain(|k, _| !k.starts_with("cashpilot.internal."));
 
     // 4. Check daemon OSType and runtimes (M6, M7, N3 checkRuntime).
-    let info = get_info(session).await.ok();
+    let info = get_info(session).await;
+    // Without the answer nobody knows which start program the logins need.
+    let info = match info {
+        Err(e) if !spec.keys_in_file.is_empty() => return Err(e),
+        info => info.ok(),
+    };
     let os_type = info
         .as_ref()
         .map(|i| i.os_type.to_ascii_lowercase())
@@ -2672,7 +2809,7 @@ async fn deploy_over(
     let (pulled, img_ep, img_cmd) = inspect_image_config(session, &spec.image).await?;
     let pulled_id = pulled.id;
     if let Some(expect) = spec.expect_image.as_deref().filter(|e| !e.is_empty())
-        && !is_expected_build(expect, &pulled_id, &pulled.repo_digests)
+        && expect != pulled_id
     {
         // Go go.runtime.update.moved (runtime.go:435-437).
         return Err(ContainerError::Conflict(say(
@@ -2687,6 +2824,13 @@ async fn deploy_over(
         )));
     }
     let own_init = disable_init || brings_own_init(&img_ep, &img_cmd, &entrypoint, &spec.command);
+    let image = ImageRun {
+        entrypoint: img_ep,
+        cmd: img_cmd,
+        user: pulled.user,
+    };
+    let machine = info.as_ref().map_or("", |i| i.architecture.as_str());
+    let secrets = plan_for(spec, &env_map, &entrypoint, &image, machine, ctx.programs)?;
 
     ctx.check_cancel()?;
     // The pull can take minutes: a deploy that may not start any more changes nothing.
@@ -2846,6 +2990,7 @@ async fn deploy_over(
             linux_daemon,
             own_init,
             env_map,
+            secrets,
             labels,
             devices,
             entrypoint,
@@ -2874,6 +3019,8 @@ struct ReplaceInput<'a> {
     linux_daemon: bool,
     own_init: bool,
     env_map: BTreeMap<String, String>,
+    /// How it gets its logins as a file.
+    secrets: Option<SecretPlan>,
     labels: BTreeMap<String, String>,
     devices: Vec<Value>,
     entrypoint: Vec<String>,
@@ -3005,6 +3152,7 @@ async fn replace_container(
         linux_daemon,
         own_init,
         env_map,
+        secrets,
         mut labels,
         devices,
         entrypoint,
@@ -3145,6 +3293,17 @@ async fn replace_container(
     }
     if !spec.command.is_empty() {
         body["Cmd"] = json!(spec.command);
+    }
+    if let Some(plan) = &secrets {
+        let mut made = SecretConfig {
+            labels: std::mem::take(&mut labels),
+            ..SecretConfig::default()
+        };
+        plan.apply(&mut made);
+        body["Env"] = json!(made.env);
+        body["Entrypoint"] = json!(made.entrypoint);
+        body["Cmd"] = json!(made.cmd);
+        body["Labels"] = json!(made.labels);
     }
     if let Some(hostname) = &spec.hostname {
         body["Hostname"] = json!(hostname);
@@ -3346,6 +3505,14 @@ async fn replace_container(
         return Err(this.undo(ContainerError::Cancelled).await.0);
     }
 
+    // Before any start: without the program Docker cannot start it, and without the file the
+    // program refuses to.
+    if let Some(plan) = &secrets
+        && let Err(err) = hand_secrets(session, &created_id, name, plan).await
+    {
+        return Err(this.undo(err).await.0);
+    }
+
     // 12. The new container must hold the build that was inspected (Go runtime.go:681-692, for an
     // update only): Docker reads the tag again when it creates one. `pulled_id` is that build,
     // and the one that an update expects, so compare image IDs, like Go.
@@ -3498,6 +3665,7 @@ async fn replace_container(
         }
         .to_owned(),
         instance: inst,
+        wallet: wallet.map(|w| w.report.clone()),
         ..ContainerInfo::default()
     })
 }
@@ -4404,10 +4572,55 @@ pub async fn remove_volume(
         .request(Method::DELETE, &path, None, None, DEFAULT_REQUEST_TIMEOUT)
         .await
         .map_err(map_transport_err)?;
-    if resp.status == StatusCode::NOT_FOUND {
+    if volume_gone(&resp) {
         return Ok(());
     }
     check_status(&resp, &format!("remove volume {volume_name}"))
+}
+
+/// Whether the answer says that there is no such volume. Docker answers 404 for a missing volume
+/// driver too, and then the data is still there (Go `volumeGone`).
+fn volume_gone(resp: &HttpResponse) -> bool {
+    let says = || extract_docker_error(&resp.body).to_ascii_lowercase();
+    resp.status == StatusCode::NOT_FOUND && says().contains("no such volume")
+}
+
+/// Which of `names` are volumes now, each once.
+pub async fn volumes_present(
+    session: &EngineSession,
+    names: &[String],
+) -> Result<Vec<String>, ContainerError> {
+    let mut present: Vec<String> = Vec::new();
+    for name in names {
+        if present.contains(name) {
+            continue;
+        }
+        let path = format!("/volumes/{}", encode_seg(name));
+        let resp = session
+            .request(Method::GET, &path, None, None, DEFAULT_REQUEST_TIMEOUT)
+            .await
+            .map_err(map_transport_err)?;
+        if !volume_gone(&resp) {
+            check_status(&resp, &format!("look for volume {name}"))?;
+            present.push(name.clone());
+        }
+    }
+    Ok(present)
+}
+
+/// The command line that this engine is used with: `podman`, `docker`, or empty when it did not
+/// say what it is (Go `containerCLIWith`).
+pub async fn command_line(session: &EngineSession) -> &'static str {
+    let asked = session.request(Method::GET, "/version", None, None, DEFAULT_REQUEST_TIMEOUT);
+    let said = match asked.await {
+        Ok(resp) if resp.status.is_success() => serde_json::from_slice::<Value>(&resp.body).ok(),
+        _ => None,
+    };
+    match said {
+        Some(version) if crate::fence::names_podman(&version) => "podman",
+        Some(_) => "docker",
+        None => "",
+    }
 }
 
 /// Verify that copy `copy_index` (`>= 2`) is a Desktop-owned non-proxied copy of `slug`
@@ -4445,73 +4658,89 @@ pub async fn managed_copy_mounted_volumes(
     Ok((raw.id, mounted, only_aside))
 }
 
-pub async fn plan_container_removal(
+/// What a removal of `slug` takes: its container, its copies, what a deploy set aside beside them,
+/// what only a note names, and the copies through a proxy (Go `planRemovalWith`, `removalTaken`).
+/// An answer that is missing or not clear is an error, so nothing is removed on a guess.
+pub async fn plan_service_removal(
     session: &EngineSession,
     slug: &str,
-    instance: u32,
     critical: Option<&BTreeMap<String, String>>,
+    notes: Notes<'_>,
+    cancel: &CancellationToken,
 ) -> Result<RemovalPlan, ContainerError> {
-    let name = container_name(slug, instance);
-    // N6: verify Desktop ownership before planning removal (Go runtime.go:2103-2113). The ID and
-    // the volumes of the plan are of the container that this look is about.
-    let details = match inspect_container(session, slug, instance).await {
-        Ok(d) => {
-            check_copy_of(&name, &d.labels, slug, instance)?;
-            Some(d)
+    let mut name = container_name(slug, 1);
+    let mut taken = Vec::new();
+    let copies = cancellable(cancel, list_copy_indices(session, slug, notes.settling)).await?;
+    for instance in std::iter::once(1).chain(copies) {
+        let (own, aside) = match instance {
+            1 => (TakenRole::Service, TakenRole::SetAside),
+            _ => (TakenRole::Copy, TakenRole::CopySetAside),
+        };
+        let its_name = container_name(slug, instance);
+        match cancellable(cancel, inspect_raw(session, &its_name)).await {
+            Ok(raw) => {
+                check_copy_of(&its_name, &raw.config.labels, slug, instance)?;
+                taken.push(taken_from(raw, own, instance));
+                let beside = set_aside_of(session, slug, &its_name);
+                if let Some(raw) = cancellable(cancel, beside).await? {
+                    taken.push(taken_from(raw, aside, instance));
+                }
+            }
+            Err(ContainerError::NotFound(_)) => {
+                let left = only_set_aside(session, slug, instance);
+                if let Some(raw) = cancellable(cancel, left).await? {
+                    if instance == 1 {
+                        name = format!("{its_name}{SET_ASIDE_SUFFIX}");
+                    }
+                    taken.push(taken_from(raw, own, instance));
+                }
+            }
+            Err(e) => return Err(e),
         }
-        Err(ContainerError::NotFound(_)) => only_set_aside(session, slug, instance)
+        for (id, _) in cancellable(cancel, noted(session, &its_name, notes))
             .await?
-            .map(|raw| details_of(raw, slug)),
-        Err(err) => return Err(err),
-    };
-    let catalog_known = critical.is_some();
-    let mut volumes = Vec::new();
-    let mut binds = Vec::new();
-    let container_id = details
-        .as_ref()
-        .map(|d| d.container_id.clone())
-        .unwrap_or_default();
-
-    if let Some(det) = details {
-        for m in det.mounts {
-            if m.kind == "volume" {
-                let (is_crit, holds) = match critical {
-                    None => (
-                        true,
-                        "Catalog entry unavailable; volume treated as critical.".to_owned(),
-                    ),
-                    Some(map) => match map.get(&m.target) {
-                        Some(desc) => (true, desc.clone()),
-                        None => (false, String::new()),
-                    },
-                };
-                volumes.push(DataMount {
-                    target: m.target,
-                    source: m.source,
-                    volume: true,
-                    critical: is_crit,
-                    holds,
-                });
-            } else {
-                binds.push(DataMount {
-                    target: m.target,
-                    source: m.source,
-                    volume: false,
-                    critical: false,
-                    holds: String::new(),
-                });
+            .0
+        {
+            if taken.iter().any(|c| c.id == id) {
+                continue;
+            }
+            match cancellable(cancel, inspect_raw(session, &id)).await {
+                Ok(raw) => taken.push(taken_from(raw, TakenRole::Noted, instance)),
+                Err(ContainerError::NotFound(_)) => {}
+                Err(e) => return Err(e),
             }
         }
     }
+    for item in list_proxied(session, slug, cancel).await? {
+        let role = match item.labels.get(LABEL_ROLE).map(String::as_str) {
+            Some(ROLE_TUNNEL) => TakenRole::Tunnel,
+            _ => TakenRole::ProxiedEarner,
+        };
+        match cancellable(cancel, inspect_raw(session, &item.id)).await {
+            Ok(raw) => taken.push(taken_from(raw, role, 1)),
+            Err(ContainerError::NotFound(_)) => {}
+            Err(e) => return Err(e),
+        }
+        if let Some(gate) = cancellable(cancel, gate_of(session, &item.labels)).await? {
+            taken.push(taken_from(gate, TakenRole::Gate, 1));
+        }
+    }
+    Ok(RemovalPlan::of(slug, &name, critical, taken))
+}
 
-    Ok(RemovalPlan {
-        slug: slug.to_owned(),
-        name,
-        container_id,
-        volumes,
-        binds,
-        catalog_known,
-    })
+fn taken_from(raw: ApiInspectResponse, role: TakenRole, instance: u32) -> TakenContainer {
+    let mounts = raw.mounts.into_iter().map(|m| TakenMount {
+        kind: m.kind,
+        name: m.name,
+        source: m.source,
+        target: m.destination,
+    });
+    TakenContainer {
+        role,
+        instance,
+        id: raw.id,
+        mounts: mounts.collect(),
+    }
 }
 
 /// Run one engine step under the caller's cancellation: checked before it starts and
@@ -4541,10 +4770,7 @@ pub async fn remove_container_with_plan(
     cancel: &CancellationToken,
 ) -> Result<(), ContainerError> {
     if opts.delete_data && plan.has_critical() && !opts.allow_critical {
-        return Err(ContainerError::Conflict(format!(
-            "refusing to delete critical volumes for {} without allow_critical",
-            plan.slug
-        )));
+        return Err(ContainerError::Conflict(plan.critical_refusal()));
     }
     let name = container_name(&plan.slug, instance);
     let expected_id = opts
@@ -4557,15 +4783,16 @@ pub async fn remove_container_with_plan(
     // The stop and the delete take the container checked here, by ID, so a rename by
     // another client cannot point them at another one (Go runtime.go:1026-1029, :1057,
     // :1074 address the ID it was given).
+    // A removal by ID takes its one container only (Go runtime.go:1061-1070).
+    let whole = opts.container_id.as_deref().unwrap_or("").is_empty();
     let mut only_aside = false;
+    let mut gone_meanwhile = None;
     let target = match cancellable(cancel, inspect_raw(session, &name)).await {
         Ok(raw) => {
             check_copy_of(&name, &raw.config.labels, &plan.slug, instance)?;
-            if let Some(want_id) = expected_id.filter(|id| *id != raw.id) {
-                return Err(ContainerError::Conflict(format!(
-                    "stale removal plan for {}: expected container {want_id}, found {}",
-                    plan.slug, raw.id
-                )));
+            // Also when the plan found none: nobody was asked about this one.
+            if expected_id != Some(raw.id.as_str()) {
+                return Err(removal_changed());
             }
             Some(raw.id)
         }
@@ -4574,23 +4801,17 @@ pub async fn remove_container_with_plan(
             only_aside = left.is_some();
             match (left, expected_id) {
                 (Some(left), Some(want)) if left.id == want => Some(left.id),
-                // Nothing said which data goes with it.
-                (Some(left), None) if !opts.delete_data => Some(left.id),
-                (Some(left), _) => {
-                    return Err(ContainerError::Conflict(format!(
-                        "stale removal plan for {}: found {} as {name}{SET_ASIDE_SUFFIX}",
-                        plan.slug, left.id
-                    )));
-                }
+                (Some(_), _) => return Err(removal_changed()),
                 (None, None) => None,
-                (None, Some(_)) => return Err(ContainerError::NotFound(gone)),
+                (None, Some(_)) => {
+                    gone_meanwhile = Some(gone);
+                    None
+                }
             }
         }
         Err(err) => return Err(err),
     };
 
-    // A removal by ID takes its one container only (Go runtime.go:1061-1070).
-    let whole = opts.container_id.as_deref().unwrap_or("").is_empty();
     let removal = Removal {
         slug: &plan.slug,
         instance,
@@ -4600,17 +4821,17 @@ pub async fn remove_container_with_plan(
         stop_secs: opts.stop_timeout_secs.unwrap_or(0),
         // m8: pass v=1 when delete_data is true so anonymous volumes are also removed (Go runtime.go:1075-1079).
         volumes: opts.delete_data,
+        confirmed: Some(plan),
     };
     remove_containers(session, removal, notes, cancel).await?;
-
+    // Somebody else removed it. What only its note knows went all the same, and the note with it.
+    if let Some(gone) = gone_meanwhile {
+        return Err(ContainerError::NotFound(gone));
+    }
     if opts.delete_data {
-        // The first volume Docker refuses ends the removal, as Go's Remove does
-        // (runtime.go:1081-1089).
-        for v in &plan.volumes {
-            if v.volume && !v.source.is_empty() {
-                cancellable(cancel, remove_volume(session, &v.source)).await?;
-            }
-        }
+        // The container is gone, so each volume is tried. Go ends at the first that Docker
+        // refuses (runtime.go:1081-1089) and never names the others.
+        remove_volumes(session, &plan.service_volumes(), cancel).await?;
     }
     Ok(())
 }
@@ -4626,12 +4847,22 @@ struct Removal<'a> {
     /// `target` has the set-aside name, and nothing has the copy's own.
     only_aside: bool,
     stop_secs: u32,
-    /// The volumes of the containers go with them, except of those that only the note names.
+    /// The unnamed volumes go with `target`, and with the set-aside one when the plan says so.
     volumes: bool,
+    /// What the user confirmed: no other container goes. `None`: a deploy removes the copy, and
+    /// nobody was asked.
+    confirmed: Option<&'a RemovalPlan>,
+}
+
+/// Something is there that the user did not confirm.
+pub(crate) fn removal_changed() -> ContainerError {
+    ContainerError::Conflict(say("go.services.removalChanged", &[]))
 }
 
 /// Remove the containers of a copy, and then the note about its last deploy: what only that note
 /// names, also when nothing has the copy's name, then the set-aside one, then the copy itself.
+/// Each is found before the first one is touched, and from then on only its ID counts. So one that
+/// the user did not confirm is an error that changed nothing.
 async fn remove_containers(
     session: &EngineSession,
     of: Removal<'_>,
@@ -4639,8 +4870,26 @@ async fn remove_containers(
     cancel: &CancellationToken,
 ) -> Result<(), ContainerError> {
     let name = container_name(of.slug, of.instance);
+    let (mut only_noted, mut aside) = (Vec::new(), None);
     if of.whole {
-        cancellable(cancel, remove_noted(session, &name, of.target, notes)).await?;
+        let (ids, kept) = cancellable(cancel, noted(session, &name, notes)).await?;
+        let ids = ids.into_iter().map(|(id, _)| id);
+        only_noted.extend(ids.filter(|id| Some(id.as_str()) != of.target));
+        if of.target.is_some() && !of.only_aside {
+            let beside = cancellable(cancel, set_aside_of(session, of.slug, &name)).await?;
+            aside = beside.map(|c| c.id).filter(|id| !only_noted.contains(id));
+        }
+        let mut others = only_noted.iter().chain(&aside);
+        if of
+            .confirmed
+            .is_some_and(|plan| others.any(|id| !plan.names(id)))
+        {
+            return Err(removal_changed());
+        }
+        if let Some(told) = kept {
+            notes.warnings.say(told);
+        }
+        cancellable(cancel, remove_noted(session, &only_noted)).await?;
     }
     if let Some(target) = of.target {
         if of.stop_secs > 0 {
@@ -4651,9 +4900,17 @@ async fn remove_containers(
         }
         // The container a deploy that did not finish set aside goes first, so a removal that
         // fails here can be retried.
-        if of.whole && !of.only_aside {
-            let leftover = remove_set_aside(session, of.slug, of.instance, of.volumes);
-            cancellable(cancel, leftover).await?;
+        if let Some(id) = aside {
+            let told = of.confirmed.is_some_and(|plan| plan.names_set_aside(&id));
+            let leftover = remove_container_by_name(session, &id, true, of.volumes && told);
+            cancellable(cancel, leftover).await.map_err(|e| match e {
+                ContainerError::Cancelled => e,
+                e => {
+                    let aside = format!("{name}{SET_ASIDE_SUFFIX}");
+                    let why = say("go.runtime.aside.removeAsideFailed", &[("name", &aside)]);
+                    ContainerError::Failed(format!("{why}: {e}"))
+                }
+            })?;
         }
         let remove = remove_container_by_name(session, target, true, of.volumes);
         cancellable(cancel, remove).await?;
@@ -4673,12 +4930,15 @@ pub fn is_volumes_left(err: &ContainerError) -> bool {
 /// Remove copy `copy_index` of `slug` and the requested volumes it really mounts (Go
 /// `removeCopyWith`, copies.go:254-288): stop it with its grace period, remove its
 /// set-aside leftover, remove it, then its own volumes. Each step runs under `cancel`.
+/// `confirmed`: as in [`Removal`].
+#[allow(clippy::too_many_arguments)]
 pub async fn remove_copy(
     session: &EngineSession,
     slug: &str,
     copy_index: u32,
     stop_timeout_secs: u32,
     volumes: &[String],
+    confirmed: Option<&RemovalPlan>,
     notes: Notes<'_>,
     cancel: &CancellationToken,
 ) -> Result<(), ContainerError> {
@@ -4693,6 +4953,11 @@ pub async fn remove_copy(
         Err(ContainerError::NotFound(_)) => return Err(ContainerError::NotFound(name)),
         copy => copy.map(|(id, mounted, aside)| (Some(id), mounted, aside))?,
     };
+    if let (Some(plan), Some(id)) = (confirmed, &target)
+        && !plan.names(id)
+    {
+        return Err(removal_changed());
+    }
     // Only requested volumes this copy actually mounts (M8, Go ownCopyVolumes, copies.go:333-347).
     let own: Vec<String> = volumes
         .iter()
@@ -4707,15 +4972,16 @@ pub async fn remove_copy(
         only_aside,
         stop_secs: stop_timeout_secs,
         volumes: false,
+        confirmed,
     };
     remove_containers(session, removal, notes, cancel).await?;
-    remove_copy_volumes(session, &own, cancel).await
+    remove_volumes(session, &own, cancel).await
 }
 
-/// Delete the volumes `own` of a copy that is already gone (Go `removeCopyVolumes`,
+/// Delete the volumes `own` of a container that is already gone (Go `removeCopyVolumes`,
 /// copies.go:290-310). Every volume is tried; one already gone is no failure. The ones
 /// Docker refuses are reported together as a volumes-left error ([`is_volumes_left`]).
-pub async fn remove_copy_volumes(
+async fn remove_volumes(
     session: &EngineSession,
     own: &[String],
     cancel: &CancellationToken,
@@ -4724,7 +4990,7 @@ pub async fn remove_copy_volumes(
     for volume in own {
         match cancellable(cancel, remove_volume(session, volume)).await {
             Ok(()) => {}
-            Err(err) => left.push(format!("could not delete volume {volume}: {err}")),
+            Err(err) => left.push(format!("{volume} ({})", reason_of(&err))),
         }
     }
     if left.is_empty() {
@@ -4767,81 +5033,166 @@ pub async fn fetch_container_logs(
     Ok(demux_docker_logs(&resp.body))
 }
 
+/// How many containers are asked for their figures at the same time.
+const STATS_AT_ONCE: usize = 8;
+/// How long one container may take for its figures. Docker needs one to two seconds, because it
+/// compares two readings.
+const ONE_STATS_LIMIT: Duration = Duration::from_secs(6);
+/// How long all of them may take. Well below the minute between two heartbeats.
+const ALL_STATS_LIMIT: Duration = Duration::from_secs(15);
+
+/// The figures of every copy that [`list_managed_containers`] lists. One that runs and did not
+/// answer in time is left out: its figures are not known.
+///
+/// A session has one connection, and Docker holds it until a container has answered. So each
+/// reader has a connection of its own, to the same place. They ask by container ID, which another
+/// engine there would not know.
+///
+/// `first` is the container that the next call begins with: the first one, in the order of this
+/// call, that [`ALL_STATS_LIMIT`] left without its turn. So each gets one after a few calls.
 pub async fn fetch_container_stats(
     session: &EngineSession,
+    first: &std::sync::Mutex<Option<String>>,
 ) -> Result<Vec<ContainerStats>, ContainerError> {
     let containers = list_managed_containers(session).await?;
-    let mut out = Vec::with_capacity(containers.len());
+    let mut out: Vec<Option<ContainerStats>> = Vec::with_capacity(containers.len());
+    let mut running = VecDeque::new();
     for c in containers {
-        if c.status != "running" {
-            out.push(ContainerStats {
-                slug: c.slug,
-                container_id: c.container_id,
-                instance: c.instance,
-                ..ContainerStats::default()
-            });
-            continue;
-        }
-        let path = format!(
-            "/containers/{}/stats?stream=false",
-            encode_seg(&c.container_id)
-        );
-        let Ok(resp) = session
-            .request(Method::GET, &path, None, None, DEFAULT_REQUEST_TIMEOUT)
-            .await
-        else {
-            continue;
-        };
-        if !resp.status.is_success() {
-            continue;
-        }
-        let parsed: Value = serde_json::from_slice(&resp.body).unwrap_or(Value::Null);
-        let mem_usage = parsed["memory_stats"]["usage"].as_f64();
-        // Match Go cgroup v2 memory calculation: subtract inactive_file (falling back to cache).
-        let mem_reclaimable = parsed["memory_stats"]["stats"]["inactive_file"]
-            .as_f64()
-            .or_else(|| parsed["memory_stats"]["stats"]["cache"].as_f64())
-            .unwrap_or(0.0);
-        let (memory_mb, memory_known) = match mem_usage {
-            Some(u) => (((u - mem_reclaimable).max(0.0)) / (1024.0 * 1024.0), true),
-            None => (0.0, false),
-        };
-        let cpu_total = parsed["cpu_stats"]["cpu_usage"]["total_usage"].as_f64();
-        let precpu_total = parsed["precpu_stats"]["cpu_usage"]["total_usage"].as_f64();
-        let sys_cpu = parsed["cpu_stats"]["system_cpu_usage"].as_f64();
-        let presys_cpu = parsed["precpu_stats"]["system_cpu_usage"].as_f64();
-        let online_cpus = parsed["cpu_stats"]["online_cpus"].as_f64().unwrap_or(1.0);
-        let (cpu_percent, cpu_known) = match (cpu_total, precpu_total, sys_cpu, presys_cpu) {
-            (Some(ct), Some(pt), Some(sc), Some(ps)) if sc > ps && ct >= pt => {
-                (((ct - pt) / (sc - ps)) * online_cpus * 100.0, true)
-            }
-            _ => (0.0, false),
-        };
-        let (net_rx_bytes, net_tx_bytes) = match parsed["networks"].as_object() {
-            Some(nets) => {
-                let mut rx = 0u64;
-                let mut tx = 0u64;
-                for net in nets.values() {
-                    rx = rx.saturating_add(net["rx_bytes"].as_u64().unwrap_or(0));
-                    tx = tx.saturating_add(net["tx_bytes"].as_u64().unwrap_or(0));
-                }
-                (Some(rx), Some(tx))
-            }
-            None => (None, None),
-        };
-        out.push(ContainerStats {
+        let known = ContainerStats {
             slug: c.slug,
             container_id: c.container_id,
             instance: c.instance,
-            cpu_percent,
-            cpu_known,
-            memory_mb,
-            memory_known,
-            net_rx_bytes,
-            net_tx_bytes,
+            ..ContainerStats::default()
+        };
+        if c.status == "running" {
+            running.push_back((out.len(), known));
+            out.push(None);
+        } else {
+            out.push(Some(known));
+        }
+    }
+    begin_with(&mut running, first.lock().unwrap().as_deref());
+    let mut waiting: Vec<_> = (running.iter())
+        .map(|(at, c)| (*at, c.container_id.clone()))
+        .collect();
+    let readers = running.len().min(STATS_AT_ONCE);
+    let running = Arc::new(std::sync::Mutex::new(running));
+    let (tell, mut answers) = tokio::sync::mpsc::unbounded_channel();
+    // They end with this call, also when it is dropped.
+    let mut tasks = tokio::task::JoinSet::new();
+    for _ in 0..readers {
+        let (running, tell) = (Arc::clone(&running), tell.clone());
+        let target = session.target().clone();
+        let version = session.engine_ref().api_version.clone();
+        tasks.spawn(async move {
+            let mut conn = None;
+            loop {
+                let next = running.lock().unwrap().pop_front();
+                let Some((at, c)) = next else { return };
+                let path = format!(
+                    "/containers/{}/stats?stream=false",
+                    encode_seg(&c.container_id)
+                );
+                let path = versioned_path(&version, &path);
+                let read = read_stats(&mut conn, &target, &path);
+                let read = tokio::time::timeout(ONE_STATS_LIMIT, read).await;
+                let stats = read.ok().flatten().map(|parsed| stats_of(c, &parsed));
+                if stats.is_none() {
+                    // What is left of the answer must not be taken for the next one.
+                    conn = None;
+                }
+                let _ = tell.send((at, stats));
+            }
         });
     }
-    Ok(out)
+    drop(tell);
+    let _ = tokio::time::timeout(ALL_STATS_LIMIT, async {
+        while let Some((at, stats)) = answers.recv().await {
+            out[at] = stats;
+            // At once, so that it also counts when the caller gives up. One that did not answer
+            // in its own time had its turn.
+            waiting.retain(|(n, _)| *n != at);
+            *first.lock().unwrap() = waiting.first().map(|(_, id)| id.clone());
+        }
+    })
+    .await;
+    Ok(out.into_iter().flatten().collect())
+}
+
+/// Put the container `first` at the front and what was before it at the end. One that is gone
+/// changes nothing.
+fn begin_with(running: &mut VecDeque<(usize, ContainerStats)>, first: Option<&str>) {
+    let at = (running.iter()).position(|(_, c)| Some(c.container_id.as_str()) == first);
+    running.rotate_left(at.unwrap_or(0));
+}
+
+/// One answer over `conn`, which is made when there is none or the engine has closed it.
+async fn read_stats(
+    conn: &mut Option<PinnedConnection>,
+    target: &EndpointTarget,
+    path: &str,
+) -> Option<Value> {
+    loop {
+        let old = conn.is_some();
+        if !old {
+            *conn = Some(PinnedConnection::connect(target).await.ok()?);
+        }
+        let get = conn
+            .as_ref()?
+            .request(Method::GET, path, None, None, &[], ONE_STATS_LIMIT);
+        match get.await {
+            Ok(resp) if resp.status.is_success() => {
+                return Some(serde_json::from_slice(&resp.body).unwrap_or(Value::Null));
+            }
+            // The engine closed it after the answer before this one. Nothing was sent.
+            Err(TransportError::Closed(_)) if old => *conn = None,
+            _ => return None,
+        }
+    }
+}
+
+fn stats_of(c: ContainerStats, parsed: &Value) -> ContainerStats {
+    let mem_usage = parsed["memory_stats"]["usage"].as_f64();
+    // Match Go cgroup v2 memory calculation: subtract inactive_file (falling back to cache).
+    let mem_reclaimable = parsed["memory_stats"]["stats"]["inactive_file"]
+        .as_f64()
+        .or_else(|| parsed["memory_stats"]["stats"]["cache"].as_f64())
+        .unwrap_or(0.0);
+    let (memory_mb, memory_known) = match mem_usage {
+        Some(u) => (((u - mem_reclaimable).max(0.0)) / (1024.0 * 1024.0), true),
+        None => (0.0, false),
+    };
+    let cpu_total = parsed["cpu_stats"]["cpu_usage"]["total_usage"].as_f64();
+    let precpu_total = parsed["precpu_stats"]["cpu_usage"]["total_usage"].as_f64();
+    let sys_cpu = parsed["cpu_stats"]["system_cpu_usage"].as_f64();
+    let presys_cpu = parsed["precpu_stats"]["system_cpu_usage"].as_f64();
+    // An old Docker does not say how many there are, or says 0, but lists each one's use.
+    let cpus = &parsed["cpu_stats"];
+    let listed = cpus["cpu_usage"]["percpu_usage"].as_array();
+    let cpus = (cpus["online_cpus"].as_f64().filter(|n| *n > 0.0))
+        .or_else(|| listed.map(|all| all.len() as f64).filter(|n| *n > 0.0));
+    let (cpu_percent, cpu_known) = match (cpu_total, precpu_total, sys_cpu, presys_cpu, cpus) {
+        (Some(ct), Some(pt), Some(sc), Some(ps), Some(cpus)) if sc > ps && ct >= pt => {
+            (((ct - pt) / (sc - ps)) * cpus * 100.0, true)
+        }
+        _ => (0.0, false),
+    };
+    // Without a network (the host's own, for one) there are no counters. An interface that does
+    // not say its count makes the sum unknown, not smaller.
+    let nets = parsed["networks"].as_object().filter(|n| !n.is_empty());
+    let sum = |key: &str| {
+        let mut all = nets?.values().map(|net| net[key].as_u64());
+        all.try_fold(0u64, |sum, n| Some(sum.saturating_add(n?)))
+    };
+    ContainerStats {
+        cpu_percent,
+        cpu_known,
+        memory_mb,
+        memory_known,
+        net_rx_bytes: sum("rx_bytes"),
+        net_tx_bytes: sum("tx_bytes"),
+        ..c
+    }
 }
 
 pub async fn create_network(
@@ -4945,14 +5296,32 @@ pub async fn remove_network(
     check_status(&resp, &format!("remove network {network}"))
 }
 
-/// Remove a gate container only when its ownership label matches the tunnel tag
-/// (Go `dropGate`, proxied.go:1231-1241).
-async fn remove_gate(session: &EngineSession, tag: &str) {
-    let name = format!("cashpilot-tunnel-gate-{tag}");
-    let Ok(gate) = inspect_raw(session, &name).await else {
+/// The gate of the tunnel with the labels `tunnel`, by its name and its label.
+async fn gate_of(
+    session: &EngineSession,
+    tunnel: &BTreeMap<String, String>,
+) -> Result<Option<ApiInspectResponse>, ContainerError> {
+    let Some(tag) = tunnel.get(LABEL_GATE).filter(|tag| !tag.is_empty()) else {
+        return Ok(None);
+    };
+    match inspect_raw(session, &format!("cashpilot-tunnel-gate-{tag}")).await {
+        Ok(gate) => Ok((gate.config.labels.get(LABEL_GATE_OF) == Some(tag)).then_some(gate)),
+        Err(ContainerError::NotFound(_)) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Remove the gate of the tunnel with the labels `tunnel` (Go `dropGate`, proxied.go:1231-1241).
+/// One that the user did not confirm stays.
+async fn remove_gate(
+    session: &EngineSession,
+    tunnel: &BTreeMap<String, String>,
+    confirmed: Option<&RemovalPlan>,
+) {
+    let Ok(Some(gate)) = gate_of(session, tunnel).await else {
         return;
     };
-    if gate.config.labels.get(LABEL_GATE_OF).map(String::as_str) != Some(tag) {
+    if confirmed.is_some_and(|plan| !plan.names(&gate.id)) {
         return;
     }
     let _ = stop_container_by_name(session, &gate.id, 2).await;
@@ -4990,13 +5359,13 @@ pub async fn list_copy_indices(
     Ok(copies)
 }
 
-/// Remove all proxied copies and tunnel sidecars for `slug` matching Go's `cashpilot.proxy` label
-/// (`internal/runtime/proxied.go:1594`).
-pub async fn remove_all_proxied_for_slug(
+/// The containers of the copies of `slug` through a proxy (Go `proxiedOf`), earners before their
+/// tunnels, so no tunnel is removed under a running earner (Go proxied.go:1603-1605).
+async fn list_proxied(
     session: &EngineSession,
     slug: &str,
     cancel: &CancellationToken,
-) -> Result<Vec<String>, ContainerError> {
+) -> Result<Vec<ApiContainerSummary>, ContainerError> {
     let filters = json!({
         "label": [
             format!("{LABEL_MANAGED}=true"),
@@ -5025,24 +5394,45 @@ pub async fn remove_all_proxied_for_slug(
                 && item.labels.get(LABEL_SERVICE).map(String::as_str) == Some(slug)
         })
         .collect();
-    // Earners go before their tunnel sidecars, so no tunnel is removed under a
-    // running earner (Go proxied.go:1603-1605).
     mine.sort_by_key(|item| item.labels.get(LABEL_ROLE).map(String::as_str) == Some(ROLE_TUNNEL));
+    Ok(mine)
+}
 
+/// Remove all proxied copies and tunnel sidecars for `slug` matching Go's `cashpilot.proxy` label
+/// (`internal/runtime/proxied.go:1594`). `confirmed`: as in [`Removal`]. One that it does not name
+/// is an error, and then nothing is changed.
+pub async fn remove_all_proxied_for_slug(
+    session: &EngineSession,
+    slug: &str,
+    confirmed: Option<&RemovalPlan>,
+    cancel: &CancellationToken,
+) -> Result<Vec<String>, ContainerError> {
+    let mine = list_proxied(session, slug, cancel).await?;
+    if let Some(plan) = confirmed {
+        for item in &mine {
+            let gate = cancellable(cancel, gate_of(session, &item.labels)).await?;
+            if !plan.names(&item.id) || gate.is_some_and(|gate| !plan.names(&gate.id)) {
+                return Err(removal_changed());
+            }
+        }
+    }
     let mut removed = Vec::new();
     for item in mine {
         // Go stops first and deliberately ignores a stop error, then removes
         // the container under the caller's cancellation context.
         let _ = cancellable(cancel, stop_container_by_name(session, &item.id, 10)).await;
+        // The login of the proxy is in an unnamed volume of the tunnel and goes with it. The data
+        // of the earner stays (Go proxied.go:1611).
+        let tunnel = item.labels.get(LABEL_ROLE).map(String::as_str) == Some(ROLE_TUNNEL);
         cancellable(
             cancel,
-            remove_container_by_name(session, &item.id, true, false),
+            remove_container_by_name(session, &item.id, true, tunnel),
         )
         .await
         .map_err(|err| match err {
             ContainerError::Cancelled => err,
             // Its earner went before it, so nothing that earns was left stopped.
-            err if item.labels.get(LABEL_ROLE).map(String::as_str) == Some(ROLE_TUNNEL) => err,
+            err if tunnel => err,
             err => refused(
                 err,
                 &format!("{} may be stopped now", summary_name(&item.names)),
@@ -5053,7 +5443,7 @@ pub async fn remove_all_proxied_for_slug(
             // Gate cleanup is best effort, as Go's dropGate uses its detached
             // cleanup context after the tunnel has been removed.
             let gate = format!("cashpilot-tunnel-gate-{tag}");
-            remove_gate(session, tag).await;
+            remove_gate(session, &item.labels, confirmed).await;
             let _ = remove_network(session, &gate, tag).await;
         }
     }
@@ -5284,5 +5674,273 @@ mod tests {
         worker.insert(LABEL_SERVICE.to_owned(), "pawns".to_owned());
         assert!(!is_desktop_container(&worker));
         assert!(is_other_cashpilot_container(&worker));
+    }
+
+    fn engine_at(target: EndpointTarget) -> crate::DockerEngine {
+        let endpoint = crate::host::ResolvedEndpoint {
+            given: target.display_uri(),
+            target,
+            context: String::new(),
+            api_version: "1.45".to_owned(),
+            named: true,
+        };
+        crate::DockerEngine::with_endpoint(endpoint, crate::host::ResolveEnv::default())
+    }
+
+    /// A Docker with one running container for each of `answers`, by ID. `None`: it says nothing
+    /// when that one is asked for its figures. The rest answer after two seconds, as Docker does.
+    /// Gives back what was read, how long it took, and how many were asked at the same time.
+    async fn read_figures(
+        answers: Vec<(String, Option<Value>)>,
+        close: bool,
+    ) -> (Vec<ContainerStats>, Duration, usize) {
+        let (mut read, most) = read_often(answers, close, 1).await;
+        let (read, took) = read.remove(0);
+        (read, took, most)
+    }
+
+    /// The same `times` times in a row, by one engine object.
+    async fn read_often(
+        answers: Vec<(String, Option<Value>)>,
+        close: bool,
+        times: usize,
+    ) -> (Vec<(Vec<ContainerStats>, Duration)>, usize) {
+        use crate::ContainerRuntime as _;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut listener = crate::memory_net::MemoryListener::bind();
+        let target = EndpointTarget::Tcp {
+            host: listener.host().to_owned(),
+            port: 1,
+            base_path: String::new(),
+            tls: None,
+        };
+        let list = answers.iter().map(|(id, _)| {
+            json!({
+                "Id": id, "Names": [format!("/cashpilot-{id}")], "Image": "i", "State": "running",
+                "Labels": {
+                    LABEL_MANAGED: "true", LABEL_RUNTIME: DESKTOP_RUNTIME_LABEL, LABEL_SERVICE: id,
+                },
+            })
+        });
+        let list = json!(list.collect::<Vec<_>>());
+        let answers = Arc::new(answers.into_iter().collect::<BTreeMap<_, _>>());
+        let (now, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let seen = Arc::clone(&most);
+        let server = tokio::spawn(async move {
+            let mut open = tokio::task::JoinSet::new();
+            loop {
+                let mut stream = listener.accept().await;
+                let (list, answers) = (list.clone(), Arc::clone(&answers));
+                let (now, most) = (Arc::clone(&now), Arc::clone(&most));
+                open.spawn(async move {
+                    let mut buf = [0u8; 1024];
+                    loop {
+                        let mut req = Vec::new();
+                        while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                            match stream.read(&mut buf).await {
+                                Ok(n) if n > 0 => req.extend_from_slice(&buf[..n]),
+                                _ => return,
+                            }
+                        }
+                        let line = String::from_utf8_lossy(&req).into_owned();
+                        let line = line.lines().next().unwrap();
+                        let stats = line.contains("/stats?");
+                        let body = if stats {
+                            let id = line.split('/').nth(3).unwrap();
+                            most.fetch_max(
+                                now.fetch_add(1, Ordering::SeqCst) + 1,
+                                Ordering::SeqCst,
+                            );
+                            let answer = &answers[id];
+                            if answer.is_none() {
+                                // Until the other side hangs up.
+                                let _ = stream.read(&mut buf).await;
+                            }
+                            tokio::time::sleep(Duration::from_secs(2)).await;
+                            now.fetch_sub(1, Ordering::SeqCst);
+                            let Some(answer) = answer else { return };
+                            answer.clone()
+                        } else if line.contains("/containers/json") {
+                            list.clone()
+                        } else {
+                            json!({ "ID": "ENGINE-AAA" })
+                        };
+                        let body = body.to_string();
+                        let (len, close) = (body.len(), close && stats);
+                        let last = if close { "Connection: close\r\n" } else { "" };
+                        let answer =
+                            format!("HTTP/1.1 200 OK\r\n{last}Content-Length: {len}\r\n\r\n{body}");
+                        if stream.write_all(answer.as_bytes()).await.is_err() || close {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        let engine = engine_at(target);
+        let mut all = Vec::new();
+        for _ in 0..times {
+            let start = tokio::time::Instant::now();
+            let read = engine.stats(CancellationToken::new()).await.unwrap();
+            all.push((read, start.elapsed()));
+        }
+        server.abort();
+        (all, seen.load(Ordering::SeqCst))
+    }
+
+    fn sent(bytes: u64) -> Option<Value> {
+        Some(json!({ "networks": { "eth0": { "rx_bytes": bytes, "tx_bytes": bytes } } }))
+    }
+
+    /// Also when the engine closes the connection after each answer.
+    #[tokio::test(start_paused = true)]
+    async fn eight_containers_at_a_time_say_their_figures() {
+        for close in [false, true] {
+            let all = (0..20).map(|n| (format!("c{n:02}"), sent(n)));
+            let (read, took, most) = read_figures(all.collect(), close).await;
+            let got = read.iter().map(|c| (c.slug.clone(), c.net_rx_bytes));
+            let want = (0..20).map(|n| (format!("c{n:02}"), Some(n)));
+            assert_eq!(got.collect::<Vec<_>>(), want.collect::<Vec<_>>());
+            assert_eq!(most, 8);
+            assert!(took < Duration::from_secs(7), "{took:?}");
+        }
+    }
+
+    #[test]
+    fn what_an_engine_leaves_out_about_an_image_is_not_made_up() {
+        let read = |text: &str| image_of(text.as_bytes()).unwrap();
+        let bare = LocalImage {
+            id: "sha256:a".to_owned(),
+            ..LocalImage::default()
+        };
+        assert_eq!(read(r#"{"Id":"sha256:a"}"#), Some(bare.clone()));
+        let nothing = r#"{"Id":"sha256:a","RepoDigests":null,"Created":null}"#;
+        assert_eq!(read(nothing), Some(bare));
+        assert_eq!(read(r#"{"RepoDigests":["repo@sha256:d"]}"#), None);
+        assert!(image_of(b"no JSON").is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_container_that_does_not_answer_holds_up_no_other_one() {
+        let mut all = vec![("a-silent".to_owned(), None)];
+        all.extend((0..10).map(|n| (format!("c{n}"), sent(1))));
+        let (read, took, _) = read_figures(all, false).await;
+        assert_eq!(read.len(), 10);
+        assert!(read.iter().all(|c| c.slug != "a-silent"), "{read:?}");
+        assert!(took <= ONE_STATS_LIMIT + Duration::from_secs(1), "{took:?}");
+    }
+
+    /// What was read until then counts.
+    #[tokio::test(start_paused = true)]
+    async fn all_the_figures_together_have_one_limit() {
+        let mut all: Vec<_> = (0..6).map(|n| (format!("a{n}"), sent(1))).collect();
+        all.extend((0..60).map(|n| (format!("b{n}"), None)));
+        let (read, took, _) = read_figures(all, false).await;
+        assert_eq!(read.len(), 6);
+        assert!(took <= ALL_STATS_LIMIT + Duration::from_secs(1), "{took:?}");
+    }
+
+    /// Neither the ones at the end of the list nor the ones after many that never answer.
+    #[tokio::test(start_paused = true)]
+    async fn each_container_has_its_turn_after_a_few_reads() {
+        let mut all: Vec<_> = (0..30).map(|n| (format!("a{n:02}"), None)).collect();
+        all.extend((0..60).map(|n| (format!("b{n:02}"), sent(n))));
+        let (reads, _) = read_often(all, false, 4).await;
+        let seen: BTreeSet<_> = (reads.iter())
+            .flat_map(|(read, _)| read.iter().map(|c| c.slug.clone()))
+            .collect();
+        let want: BTreeSet<_> = (0..60).map(|n| format!("b{n:02}")).collect();
+        assert_eq!(seen, want);
+    }
+
+    #[test]
+    fn a_read_begins_with_the_container_that_was_left_out() {
+        let order = |ids: &[&str], first: Option<&str>| {
+            let one = |id: &&str| ContainerStats {
+                container_id: (*id).to_owned(),
+                ..ContainerStats::default()
+            };
+            let mut all = ids.iter().map(one).enumerate().collect();
+            begin_with(&mut all, first);
+            let ids = all.into_iter().map(|(_, c)| c.container_id);
+            ids.collect::<Vec<_>>().concat()
+        };
+        assert_eq!(order(&["a", "b", "c", "d"], Some("c")), "cdab");
+        // Another place in the list since then.
+        assert_eq!(order(&["b", "c", "d"], Some("c")), "cdb");
+        // Gone, or none was left out.
+        assert_eq!(order(&["a", "b"], Some("c")), "ab");
+        assert_eq!(order(&["a", "b"], None), "ab");
+        assert_eq!(order(&[], Some("c")), "");
+    }
+
+    /// The engine takes the connection and says nothing.
+    #[tokio::test(start_paused = true)]
+    async fn a_cancel_ends_the_read_while_it_connects() {
+        use crate::ContainerRuntime as _;
+        let listener = crate::memory_net::MemoryListener::bind();
+        let engine = engine_at(EndpointTarget::Tcp {
+            host: listener.host().to_owned(),
+            port: 1,
+            base_path: String::new(),
+            tls: None,
+        });
+        let cancel = CancellationToken::new();
+        let start = tokio::time::Instant::now();
+        let stop = async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            cancel.cancel();
+        };
+        let (read, ()) = tokio::join!(engine.stats(cancel.clone()), stop);
+        assert!(matches!(read, Err(ContainerError::Cancelled)), "{read:?}");
+        assert_eq!(start.elapsed().as_secs(), 1);
+    }
+
+    #[test]
+    fn the_number_of_cpus_is_said_or_counted_or_unknown() {
+        let read = |online: Value, each: Value| {
+            let c = stats_of(
+                ContainerStats::default(),
+                &json!({
+                    "cpu_stats": {
+                        "cpu_usage": { "total_usage": 30, "percpu_usage": each },
+                        "system_cpu_usage": 200, "online_cpus": online,
+                    },
+                    "precpu_stats": {
+                        "cpu_usage": { "total_usage": 10 }, "system_cpu_usage": 100,
+                    },
+                }),
+            );
+            c.cpu_known.then_some(c.cpu_percent.round())
+        };
+        let four = json!([1, 2, 3, 4]);
+        assert_eq!(read(json!(2), four.clone()), Some(40.0));
+        assert_eq!(read(json!(0), four.clone()), Some(80.0));
+        assert_eq!(read(Value::Null, four), Some(80.0));
+        for none in [Value::Null, json!([])] {
+            assert_eq!(read(json!(0), none.clone()), None);
+            assert_eq!(read(Value::Null, none), None);
+        }
+    }
+
+    #[test]
+    fn a_counter_that_docker_does_not_say_is_not_zero() {
+        let read = |networks: Value| {
+            let c = stats_of(ContainerStats::default(), &json!({ "networks": networks }));
+            (c.net_rx_bytes, c.net_tx_bytes)
+        };
+        let both = json!({ "rx_bytes": 1, "tx_bytes": 2 });
+        assert_eq!(read(json!({ "a": both, "b": both })), (Some(2), Some(4)));
+        assert_eq!(
+            read(json!({ "a": both, "b": { "tx_bytes": 3 } })),
+            (None, Some(5))
+        );
+        assert_eq!(
+            read(json!({ "a": both, "b": { "rx_bytes": 3 } })),
+            (Some(4), None)
+        );
+        assert_eq!(read(json!({})), (None, None));
+        assert_eq!(read(Value::Null), (None, None));
     }
 }

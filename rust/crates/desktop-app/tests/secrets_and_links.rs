@@ -6,8 +6,8 @@ use cashpilot_desktop_app::{
     FakeContainerRuntime, FakeFirewall, FakeKeychain, FakeLanFence, FakePairingEnroller,
     FakeSchedulerProvider, FakeServiceRegistrar, FakeUpstreamProvider, KEY_MASK, Keychain,
     KeychainError, LastCopy, NotCopied, RecordingEventSink, SecretClipboard, SecretCopier,
-    SecretName, SettingsState, StartupOptions, check_link, fleet_snippets, server_link,
-    shown_address,
+    SecretName, SettingsState, StartupOptions, address_without_login, check_link, fleet_snippets,
+    server_link, shown_address,
 };
 use cashpilot_desktop_runtime::client_id::ClientIdentity;
 use cashpilot_desktop_runtime::config::{
@@ -622,6 +622,23 @@ fn only_a_plain_server_address_opens() {
     assert!(desk.app.my_server_link().is_err());
 }
 
+/// The settings file can hold anything, and the window waits for the answer.
+#[test]
+fn a_long_coded_address_is_read_in_one_pass() {
+    let (done, is_done) = mpsc::channel();
+    std::thread::spawn(move || {
+        let coded = "25".repeat(300_000);
+        let shown = ["40home", "/home"].map(|end| {
+            let saved = format!("https://hub.example.test/%{coded}{end}");
+            (shown_address(&saved) == saved, shown_address(&saved).len())
+        });
+        done.send(shown)
+    });
+    let shown = is_done.recv_timeout(Duration::from_secs(20)).unwrap();
+    assert_eq!(shown[0], (false, "https://hub.example.test".len()));
+    assert!(shown[1].0);
+}
+
 #[test]
 fn a_shown_address_never_has_a_password() {
     for (saved, shown) in [
@@ -635,7 +652,43 @@ fn a_shown_address_never_has_a_password() {
         ("hub.example.test", "hub.example.test"),
         ("attic:example@hub.example.test", ""),
         ("https://attic:example@", ""),
+        // The parser refuses these, and the login is still in them.
+        ("https://attic:example%40hub.example.test", ""),
+        ("https://attic:example%2540hub.example.test", ""),
+        ("https://attic:example%252540hub.example.test", ""),
+        ("https://attic:example%25252540hub.example.test", ""),
+        ("https://attic%3aexample%40hub.example.test", ""),
+        ("https://attic%3Aexample%2540hub.example.test", ""),
+        ("attic:example%40hub.example.test", ""),
+        ("https://attic:example", ""),
+        ("attic:example", ""),
+        ("other://attic%40hub.example.test", ""),
+        // It takes the name for the server.
+        ("https://attic:12/34@hub.example.test", "https://attic"),
+        ("https://attic:12/34%40hub.example.test", "https://attic"),
+        ("https://attic:12/34%2540hub.example.test", "https://attic"),
+        // These work, so what is shown is never empty.
+        (
+            "https://hub.example.test:8443/u%40home/",
+            "https://hub.example.test",
+        ),
+        ("hub.example.test:8080", "hub.example.test:8080"),
+        (
+            "https://hub.example.test/a%20b",
+            "https://hub.example.test/a%20b",
+        ),
+        // Coded text without an @ is left alone.
+        (
+            "https://hub.example.test/a%252b%2525/40",
+            "https://hub.example.test/a%252b%2525/40",
+        ),
     ] {
         assert_eq!(shown_address(saved), shown, "{saved}");
     }
+    // The connection needs the whole address, without the login only.
+    let login = "attic:example";
+    assert_eq!(
+        address_without_login(&format!("https://{login}@hub.example.test/u%40home")),
+        "https://hub.example.test/u%40home"
+    );
 }

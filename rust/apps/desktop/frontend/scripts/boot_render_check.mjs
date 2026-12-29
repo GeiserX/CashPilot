@@ -28,10 +28,12 @@
 import {
   BOOT_WAIT_MS,
   STILL_STARTING,
+  StartRefused,
   createBoot,
   isStillStarting,
   renderFailed,
   renderStarting,
+  startNote,
 } from "../.harness-build/render/boot.js";
 
 let failures = 0;
@@ -281,9 +283,74 @@ for (const first of ["the first read", "a later read"]) {
 // ---------------------------------------------------------------------------
 {
   check("RULE 4: the starting page says it is starting", renderStarting().includes("Starting CashPilotClub"));
+  // It comes at every start, so it may not speak of the first one.
+  check("RULE 4: the starting page is right at every start", renderStarting().includes('<p role="status">This can take a minute.</p>'), renderStarting());
   check("RULE 4: the starting page is not a failure", !renderStarting().includes("failed"));
   const failed = renderFailed(new Error(`<img src=x onerror=alert(1)>`));
   check("RULE 4: the error text is escaped", !failed.includes("<img") && failed.includes("&lt;img"), failed);
+
+  // A start that only takes long has not failed: its heading must not say so.
+  for (const [name, error, heading] of [
+    ["a slow start", stillStarting(), "Starting CashPilotClub…"],
+    ["a refused start", new StartRefused("busy"), "CashPilotClub failed to start"],
+    ["another error", new Error("store: database is locked"), "CashPilotClub failed to start"],
+  ]) {
+    const shown = /<h1>(.*?)<\/h1>/.exec(renderFailed(error))?.[1];
+    check(`RULE 4: the heading of ${name}`, shown === heading, shown);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// RULE 5: the page says what the start waits for, for as long as it does.
+// ---------------------------------------------------------------------------
+{
+  const says = (start) => { try { return startNote(start); } catch (error) { return error; } };
+  const helper = says({ state: "pending", reason: "waits", detail: "The helper <ends>" });
+  const plain = says({ state: "pending", reason: "in_progress", detail: "in English" });
+  check("RULE 5: a start that waits is still starting", isStillStarting(helper) && isStillStarting(plain));
+  // Longer than the wait for a slow start: Rust ends this one itself.
+  const run = makeBoot((_, clock) => (clock < 1_000 || (clock > 100_000 && clock < 105_000) ? plain : clock <= 100_000 ? helper : "ok"));
+  await run.boot();
+  const waits = run.root.pages.filter((page) => page.includes("The helper &lt;ends&gt;"));
+  check("RULE 5: the reason is shown once, escaped", waits.length === 1 && run.root.pages[1] === waits[0], run.root.pages.join("\n"));
+  check("RULE 5: before and after it the plain page", !run.root.pages.join("").includes("in English") && run.root.pages[0] === renderStarting() && run.root.pages[2] === renderStarting(), run.root.pages.join("\n"));
+  check("RULE 5: no failed page", JSON.stringify(run.log) === JSON.stringify(["starting", "starting", "starting", "first"]), JSON.stringify(run.log));
+
+  // RULE 6: the wait is over, and then a read never answers.
+  const turn = () => new Promise((resolve) => setImmediate(resolve));
+  let end;
+  let asked = 0;
+  const hanging = new Promise((resolve) => { end = resolve; });
+  let hung;
+  hung = makeBoot((_, clock) => (clock < 100_000 ? helper : asked++ ? "ok" : hanging), { sleep: async (ms) => { hung.tick(ms); await turn(); } });
+  const older = hung.boot();
+  for (let i = 0; i < 200 && !asked; i++) await turn();
+  check("RULE 6: the wait itself has no limit", asked === 1 && !hung.log.includes("failed"), JSON.stringify(hung.log));
+  hung.tick(BOOT_WAIT_MS - 5_000);
+  check("RULE 6: the reads after a wait have the whole time", !hung.log.includes("failed"), JSON.stringify(hung.log));
+  hung.tick(5_000);
+  check("RULE 6: a read that hangs after a wait shows the failed page", hung.log.at(-1) === "failed" && hung.root.buttons.length === 1, JSON.stringify(hung.log));
+  hung.root.buttons[0]?.click();
+  await turn();
+  check("RULE 6: Try again works after a wait", hung.log.at(-1) === "first", JSON.stringify(hung.log));
+  end("old");
+  check("RULE 6: the old read after a wait draws nothing", (await older) === false && hung.root.innerHTML === "FIRST SCREEN", hung.root.innerHTML);
+
+  // A read hangs during the wait and answers late: the page says again what it waits for, and
+  // that page has a limit too.
+  let answer;
+  const slow = new Promise((_, reject) => { answer = () => reject(helper); });
+  let late;
+  late = makeBoot((call) => [helper, slow, new Promise(() => {})][call], { sleep: async (ms) => { late.tick(ms); await turn(); } });
+  void late.boot();
+  for (let i = 0; i < 5; i++) await turn();
+  late.tick(BOOT_WAIT_MS);
+  check("RULE 6: a read that hangs during the wait shows the failed page", late.log.at(-1) === "failed", JSON.stringify(late.log));
+  answer();
+  for (let i = 0; i < 5; i++) await turn();
+  check("RULE 6: the page says again what the start waits for", late.root.innerHTML === waits[0], late.root.innerHTML);
+  late.tick(BOOT_WAIT_MS);
+  check("RULE 6: and it still has a way out", late.log.at(-1) === "failed" && late.root.buttons.length === 1, JSON.stringify(late.log));
 }
 
 if (failures > 0) {

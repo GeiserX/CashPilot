@@ -13,7 +13,8 @@
 //! Readers need no lock, because a new list replaces the file in one step.
 
 use crate::crypto::{
-    NativeRegistry, NativeRegistryEntry, read_native_state_no_follow, write_private_atomic,
+    NativeRegistry, NativeRegistryEntry, read_native_state_no_follow,
+    write_private_atomic_report_published,
 };
 use crate::service_lock::{LockError, ServiceLock, ServiceLocks};
 use std::fmt;
@@ -32,8 +33,12 @@ pub enum RegistryError {
     Lock(LockError),
     /// The file is there and cannot be read. It is never written over then.
     Unreadable(String),
-    /// The new list could not be written.
-    Unwritten(String),
+    /// The new list could not be written, or it is not sure to last through a power loss.
+    Unwritten {
+        /// The new list is in its place all the same, and everybody reads it.
+        published: bool,
+        error: String,
+    },
 }
 
 impl fmt::Display for RegistryError {
@@ -41,7 +46,9 @@ impl fmt::Display for RegistryError {
         match self {
             Self::Lock(e) => e.fmt(f),
             Self::Unreadable(e) => write!(f, "native/state.json cannot be read: {e}"),
-            Self::Unwritten(e) => write!(f, "native/state.json cannot be written: {e}"),
+            Self::Unwritten { error, .. } => {
+                write!(f, "native/state.json cannot be written: {error}")
+            }
         }
     }
 }
@@ -55,7 +62,9 @@ fn state_path(app_dir: &Path) -> PathBuf {
 /// The list as it is now. No file is an empty list. A link or a pipe in its place is
 /// refused, because it could name the services of another folder or never end.
 pub fn read(app_dir: &Path) -> Result<NativeRegistry, String> {
-    let Some(raw) = read_native_state_no_follow(app_dir).map_err(|e| e.to_string())? else {
+    let raw = crate::fault::reached("look at", Path::new("the list"))
+        .and_then(|()| read_native_state_no_follow(app_dir));
+    let Some(raw) = raw.map_err(|e| e.to_string())? else {
         return Ok(NativeRegistry::default());
     };
     if raw.trim() == "null" {
@@ -98,12 +107,16 @@ pub fn update_entry(
         list.entries.insert(held.slug().to_owned(), entry);
     }
     let path = state_path(app_dir);
-    let written = |e: io::Error| RegistryError::Unwritten(e.to_string());
     if let Some(dir) = path.parent() {
-        create_private_dir(dir).map_err(written)?;
+        create_private_dir(dir).map_err(|e| unwritten((false, e)))?;
     }
-    let raw = serde_json::to_vec_pretty(&list).map_err(|e| written(e.into()))?;
-    write_private_atomic(&path, &raw).map_err(written)
+    let raw = serde_json::to_vec_pretty(&list).map_err(|e| unwritten((false, e.into())))?;
+    write_private_atomic_report_published(&path, &raw).map_err(unwritten)
+}
+
+fn unwritten((published, e): (bool, io::Error)) -> RegistryError {
+    let error = e.to_string();
+    RegistryError::Unwritten { published, error }
 }
 
 /// Remove the whole list if `done` says that nothing in it is left to do. `done` sees the
@@ -129,7 +142,7 @@ pub fn remove_list(
         match fs::remove_file(state_path(app_dir)) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(true),
             Err(_) if tries > 0 => std::thread::sleep(Duration::from_millis(25)),
-            Err(e) => return Err(RegistryError::Unwritten(e.to_string())),
+            Err(e) => return Err(unwritten((false, e))),
             Ok(()) => return Ok(true),
         }
     }

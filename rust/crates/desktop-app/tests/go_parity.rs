@@ -157,6 +157,8 @@ async fn l01_startup_opens_store_config_logs_and_master_key_scope_is_store() {
     let state = app.get_app_state().await.unwrap();
     assert_eq!(state.config.proxied_only, Some(true));
     assert_eq!(state.config.earner_secrets.as_deref(), Some("file"));
+    let refused = app.secret_files().unwrap_err();
+    assert!(refused.contains("Not available"), "{refused}");
     assert_eq!(state.hostname, "l01-host");
     assert!(events.events().is_empty());
 
@@ -193,7 +195,7 @@ fn startup_saves_no_carried_setting_before_the_takeover_has_decided() {
     let config = old.path().join("config.json");
     std::fs::write(&config, r#"{"deviceName":"mine"}"#).unwrap();
     let err = carried(&old, "CASHPILOT_PIDS_LIMIT", "77").unwrap_err();
-    assert!(err.contains("Open CashPilot again"), "{err}");
+    assert!(err.contains("Open CashPilotClub again"), "{err}");
     assert_eq!(
         std::fs::read_to_string(&config).unwrap(),
         r#"{"deviceName":"mine"}"#
@@ -456,6 +458,9 @@ fn l10_get_settings_state_localized_complete_redacting_and_all_required_keys() {
         .iter()
         .map(|r| r.key.as_str())
         .collect();
+    let shown = |key: &str| settings.environment.iter().find(|r| r.key == key).unwrap();
+    assert_eq!(shown("earnerSecrets").value, "env", "nothing is set");
+    assert_eq!(app.secret_files(), Ok(false));
     assert!(!keys.contains(&"timezone"));
     assert!(!keys.contains(&"autoUpdate"));
     assert!(!keys.contains(&"CASHPILOT_DATA_DIR"));
@@ -824,6 +829,14 @@ async fn e01_get_app_state_go_image_outdated_json_shapes_and_unavailable_engines
             None,
         ),
         catalog_meta(
+            "program",
+            "Program",
+            "example/node:1.0",
+            "api",
+            vec![],
+            None,
+        ),
+        catalog_meta(
             "custom-pinned",
             "CustomPinned",
             "official/app:1.0",
@@ -846,6 +859,12 @@ async fn e01_get_app_state_go_image_outdated_json_shapes_and_unavailable_engines
             tx.execute(
                 "INSERT INTO deployments(slug, container_id, name, image, status, runtime, created_at, updated_at)
                  VALUES ('migrated', 'cid-2', 'cashpilot-migrated', 'oldorg/app:1.0', 'running', 'docker', '2026-12-14T00:00:00Z', '2026-12-14T00:00:00Z')",
+                [],
+            )?;
+            // A program without Docker has no image to compare -> NOT outdated.
+            tx.execute(
+                "INSERT INTO deployments(slug, container_id, name, image, status, runtime, created_at, updated_at)
+                 VALUES ('program', '', 'program', 'https://example.com/releases/1.0/node.tar.gz', 'running', 'native', '2026-12-14T00:00:00Z', '2026-12-14T00:00:00Z')",
                 [],
             )?;
             // Custom image matches deployed image -> NOT outdated (kills custom_image mutation!).
@@ -1366,7 +1385,7 @@ async fn engine_traits_async_fakes_and_cancellation() {
         "ready"
     );
     let plan = runtime
-        .plan_removal("pawns", 1, Some(&BTreeMap::new()), cancel.clone())
+        .plan_removal("pawns", Some(&BTreeMap::new()), cancel.clone())
         .await
         .unwrap();
     runtime
@@ -1773,7 +1792,7 @@ async fn p1_08_removal_plan_mirrors_go_rejects_stale_id_and_enforces_critical_co
 
     // Unknown catalog (critical = None) marks every named volume critical and catalog_known = false.
     let unknown_plan = rt
-        .plan_removal("storj", 1, None, cancel.clone())
+        .plan_removal("storj", None, cancel.clone())
         .await
         .unwrap();
     assert!(!unknown_plan.catalog_known);
@@ -1789,7 +1808,7 @@ async fn p1_08_removal_plan_mirrors_go_rejects_stale_id_and_enforces_critical_co
         "Node identity keypair".to_owned(),
     );
     let plan = rt
-        .plan_removal("storj", 1, Some(&crit), cancel.clone())
+        .plan_removal("storj", Some(&crit), cancel.clone())
         .await
         .unwrap();
     assert!(plan.catalog_known);
@@ -2360,14 +2379,8 @@ async fn p2_14_fleet_url_for_ipv6_wildcard_localhost_and_ip_checks_networks_null
     assert_eq!(ui_url.value, "http://[::1]:8085");
 
     let json = serde_json::to_value(&state).unwrap();
-    assert!(
-        json["ipChecks"].get("networks").is_some(),
-        "ipChecks.networks must be present in JSON"
-    );
-    assert!(
-        json["ipChecks"]["networks"].is_null(),
-        "ipChecks.networks must be null until B19i provides it"
-    );
+    let none = serde_json::json!({ "present": false, "ageSeconds": null, "rows": null });
+    assert_eq!(json["ipChecks"]["networks"], none);
 }
 
 #[tokio::test]
@@ -2638,7 +2651,7 @@ async fn freeze_held_slug_and_bound_session_contract() {
         vec![2]
     );
     session
-        .remove_copy(&held_pawns, "pawns", 2, 10, &[], cancel.clone())
+        .remove_copy(&held_pawns, "pawns", 2, 10, &[], None, cancel.clone())
         .await
         .unwrap();
     assert!(
@@ -2650,13 +2663,13 @@ async fn freeze_held_slug_and_bound_session_contract() {
     );
     assert!(
         session
-            .remove_all_proxied(&held_pawns, "pawns", cancel.clone())
+            .remove_all_proxied(&held_pawns, "pawns", None, cancel.clone())
             .await
             .unwrap()
             .is_empty()
     );
     let plan = rt
-        .plan_removal("pawns", 1, Some(&BTreeMap::new()), cancel.clone())
+        .plan_removal("pawns", Some(&BTreeMap::new()), cancel.clone())
         .await
         .unwrap();
     session

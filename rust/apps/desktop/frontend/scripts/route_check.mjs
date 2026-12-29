@@ -61,8 +61,8 @@ check("RULE 3: proxied-only drops the own-IP choice", !only.includes('value=""')
 check("RULE 4: a proxy id is sent", routeChoice("3") === 3);
 for (const v of ["", null, undefined, "0", "-2", "x"]) check(`RULE 4: ${JSON.stringify(v)} sends null`, routeChoice(v) === null);
 
-check("RULE 5: a recorded route asks", leavesRoute("honeygain", route) === true);
-check("RULE 5: an unrouted service does not", leavesRoute("storj", route) === false && leavesRoute("honeygain", null) === false);
+check("RULE 5: a recorded route asks", leavesRoute("honeygain", route) === 3);
+check("RULE 5: an unrouted service does not", leavesRoute("storj", route) === null && leavesRoute("honeygain", null) === null);
 
 const card = renderWizardServiceSetup(honeygain, {}, "box", null, "", null, null, route);
 check("RULE 6: the setup card carries the box", card.includes('data-wizard-route="honeygain"'), card);
@@ -99,12 +99,12 @@ for (const [image, instances] of [["ghcr.io/me/honeygain:1", null], [null, 3]]) 
 {
   const r = recorder(true);
   const out = await runRouteDeploy("honeygain", null, "ghcr.io/me/honeygain:1", 2, route, r.calls);
-  check("RULE 8: a confirmed switch leaves the route", out.kind === "direct" && r.log.join(",") === "confirm,direct true", r.log.join(","));
+  check("RULE 8: a confirmed switch leaves the route", out.kind === "direct" && r.log.join(",") === "confirm,direct 3", r.log.join(","));
 }
 {
   const r = recorder(true);
   const out = await runRouteDeploy("storj", null, null, null, route, r.calls);
-  check("RULE 8: an unrouted service deploys without asking", out.kind === "direct" && r.log.join(",") === "direct false", r.log.join(","));
+  check("RULE 8: an unrouted service deploys without asking", out.kind === "direct" && r.log.join(",") === "direct null", r.log.join(","));
 }
 
 for (const proxyId of [null, 3]) {

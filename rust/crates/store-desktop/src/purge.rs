@@ -8,6 +8,11 @@
 //!   per `(platform, account_id)`,
 //!   executes `DELETE ... RETURNING id`, and proves exact ID equality before
 //!   pruning `runtime_events` and committing outside the budget.
+//!
+//! **Do not switch the purge on yet.** Its switch is `PURGE_OLD_DATA` in
+//! `desktop-earnings` (`maintenance.rs`). Before that, every direct writer must go through [`Store::write`]: a write that does not
+//! fails while a purge holds the database. Still open are the writers in
+//! `desktop-services` (`lifecycle.rs`, `image_updates.rs` and `catalog_ops.rs`).
 
 use crate::{BUSY_TIMEOUT, Error, RETRY_PAUSE_NS, Store};
 use rusqlite::{Connection, ErrorCode, OpenFlags, params};

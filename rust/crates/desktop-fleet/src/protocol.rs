@@ -8,9 +8,11 @@
 //! `FakeUpstreamTransport` for tests (`feature = "fakes"`). Wiring B17e's mTLS / pinned-cert client later
 //! replaces only the transport implementation.
 
+use crate::plain_http::{Clients, refused, server_address};
 use base64::Engine;
 use cashpilot_desktop_app::{
-    BoxFuture, Keychain, KeychainBackendAdapter, shown_address, validate_server_url,
+    BoxFuture, Keychain, KeychainBackendAdapter, address_without_login, shown_address,
+    validate_server_url,
 };
 use cashpilot_desktop_runtime::keychain::{
     ACCOUNT_FLEET_KEY, FALLBACK_FLEET_KEY, KEYRING_SERVICE, KeychainBackend, KeychainError, Secret,
@@ -275,6 +277,24 @@ pub trait UpstreamTransport: Send + Sync {
         payload: &'a HeartbeatPayload,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<HeartbeatResponse, TransportError>>;
+
+    /// Hand the server a part of the earnings that this computer recorded. Without an own
+    /// version it is as with a server that is too old for them.
+    fn send_history<'a>(
+        &'a self,
+        _server_url: &'a str,
+        _token: &'a str,
+        _payload: &'a Value,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<Value, TransportError>> {
+        Box::pin(async {
+            Err(TransportError::Status {
+                code: 404,
+                body: String::new(),
+                is_json: false,
+            })
+        })
+    }
 }
 
 /// Live HTTP/HTTPS implementation of [`UpstreamTransport`] with redirect refusal (SSRF guard).
@@ -283,7 +303,13 @@ pub trait UpstreamTransport: Send + Sync {
 pub const HEARTBEAT_MAX_REPLY: usize = 1 << 20;
 
 pub struct HttpUpstreamTransport {
-    client: reqwest::Client,
+    clients: Clients,
+}
+
+fn server_client() -> reqwest::ClientBuilder {
+    http_client_builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(30))
 }
 
 impl Default for HttpUpstreamTransport {
@@ -311,12 +337,81 @@ pub fn http_client_builder() -> reqwest::ClientBuilder {
 
 impl HttpUpstreamTransport {
     pub fn new() -> Self {
-        let client = crate::protocol::http_client_builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(std::time::Duration::from_secs(30))
-            .build()
-            .expect("reqwest client builder");
-        Self { client }
+        let clients = Clients::new(server_client, server_address).expect("reqwest client builder");
+        Self { clients }
+    }
+}
+
+impl HttpUpstreamTransport {
+    /// Post `sent` to `path` of the server, and give the body of its 200.
+    async fn post<T: Serialize + Sync>(
+        &self,
+        server_url: &str,
+        path: &str,
+        token: &str,
+        sent: &T,
+        cancel: CancellationToken,
+    ) -> Result<Vec<u8>, TransportError> {
+        if cancel.is_cancelled() {
+            return Err(TransportError::Cancelled);
+        }
+        if let Err(reason) = validate_server_url(server_url) {
+            return Err(TransportError::InvalidAddress(reason));
+        }
+        // An older version accepted an address with a user name and password. Go never
+        // sends them, because the request has its own key. `reqwest` would send both, and
+        // a server could then read the wrong one.
+        let server = address_without_login(server_url.trim());
+        let endpoint = format!("{}{path}", server.trim_end_matches('/'));
+        let req = self
+            .clients
+            .of(&endpoint)
+            .post(&endpoint)
+            .bearer_auth(token)
+            .json(sent)
+            .send();
+
+        // Go `http.NewRequestWithContext` (upstream.go:366): the context covers the
+        // reply body too, so a server that sends its headers and then stalls cannot
+        // keep a cancelled heartbeat (and `stop_upstream`) waiting.
+        let exchange = async {
+            let resp = req.await.map_err(classify_reqwest_error)?;
+            let status = resp.status().as_u16();
+            if (300..400).contains(&status) {
+                return Err(TransportError::Redirect(format!("HTTP {status}")));
+            }
+            let is_json = resp
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|ct| ct.to_ascii_lowercase().contains("application/json"));
+            // Go reads at most 1 MiB of the reply and drops the rest (upstream.go:383-385).
+            let mut resp = resp;
+            let raw = match read_at_most(&mut resp, HEARTBEAT_MAX_REPLY).await {
+                Ok(raw) => raw,
+                // The status already came: a refusal whose body breaks off loses
+                // only its text, and a 401 still suspends the key. A 200 whose
+                // body cannot be read is a failure.
+                Err(_) if status != 200 => Vec::new(),
+                Err(e) => return Err(TransportError::Unreachable(e.to_string())),
+            };
+            Ok((status, is_json, raw))
+        };
+        let (status, is_json, raw) = tokio::select! {
+            _ = cancel.cancelled() => return Err(TransportError::Cancelled),
+            res = exchange => res?,
+        };
+        let body = String::from_utf8_lossy(&raw).into_owned();
+
+        // Go accepts only 200 OK (upstream.go:392); any other status is an error.
+        if status != 200 {
+            return Err(TransportError::Status {
+                code: status,
+                body,
+                is_json,
+            });
+        }
+        Ok(raw)
     }
 }
 
@@ -329,67 +424,23 @@ impl UpstreamTransport for HttpUpstreamTransport {
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<HeartbeatResponse, TransportError>> {
         Box::pin(async move {
-            if cancel.is_cancelled() {
-                return Err(TransportError::Cancelled);
-            }
-            if let Err(reason) = validate_server_url(server_url) {
-                return Err(TransportError::InvalidAddress(reason));
-            }
-            // An older version accepted an address with a user name and password. Go never
-            // sends them, because the request has its own key. `reqwest` would send both, and
-            // a server could then read the wrong one.
-            let server = shown_address(server_url.trim());
-            let endpoint = format!("{}/api/workers/heartbeat", server.trim_end_matches('/'));
-            let req = self
-                .client
-                .post(&endpoint)
-                .bearer_auth(token)
-                .json(payload)
-                .send();
+            let path = "/api/workers/heartbeat";
+            let raw = self.post(server_url, path, token, payload, cancel).await?;
+            serde_json::from_slice(&raw).map_err(|_| TransportError::NotCashPilot)
+        })
+    }
 
-            // Go `http.NewRequestWithContext` (upstream.go:366): the context covers the
-            // reply body too, so a server that sends its headers and then stalls cannot
-            // keep a cancelled heartbeat (and `stop_upstream`) waiting.
-            let exchange = async {
-                let resp = req.await.map_err(classify_reqwest_error)?;
-                let status = resp.status().as_u16();
-                if (300..400).contains(&status) {
-                    return Err(TransportError::Redirect(format!("HTTP {status}")));
-                }
-                let is_json = resp
-                    .headers()
-                    .get(reqwest::header::CONTENT_TYPE)
-                    .and_then(|v| v.to_str().ok())
-                    .is_some_and(|ct| ct.to_ascii_lowercase().contains("application/json"));
-                // Go reads at most 1 MiB of the reply and drops the rest (upstream.go:383-385).
-                let mut resp = resp;
-                let raw = match read_at_most(&mut resp, HEARTBEAT_MAX_REPLY).await {
-                    Ok(raw) => raw,
-                    // The status already came: a refusal whose body breaks off loses
-                    // only its text, and a 401 still suspends the key. A 200 whose
-                    // body cannot be read is a failure.
-                    Err(_) if status != 200 => Vec::new(),
-                    Err(e) => return Err(TransportError::Unreachable(e.to_string())),
-                };
-                Ok((status, is_json, raw))
-            };
-            let (status, is_json, raw) = tokio::select! {
-                _ = cancel.cancelled() => return Err(TransportError::Cancelled),
-                res = exchange => res?,
-            };
-            let body = String::from_utf8_lossy(&raw).into_owned();
-
-            // Go accepts only 200 OK (upstream.go:392); any other status is an error.
-            if status != 200 {
-                return Err(TransportError::Status {
-                    code: status,
-                    body,
-                    is_json,
-                });
-            }
-            let parsed: HeartbeatResponse =
-                serde_json::from_slice(&raw).map_err(|_| TransportError::NotCashPilot)?;
-            Ok(parsed)
+    fn send_history<'a>(
+        &'a self,
+        server_url: &'a str,
+        token: &'a str,
+        payload: &'a Value,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<Value, TransportError>> {
+        Box::pin(async move {
+            let path = "/api/workers/earnings-import";
+            let raw = self.post(server_url, path, token, payload, cancel).await?;
+            serde_json::from_slice(&raw).map_err(|_| TransportError::NotCashPilot)
         })
     }
 }
@@ -417,6 +468,10 @@ pub(crate) async fn read_at_most(
 /// read from the error's causes, never from its own text, which carries the request
 /// URL: a word in the address must not change the kind.
 pub(crate) fn classify_reqwest_error(err: reqwest::Error) -> TransportError {
+    // `explain_address` tells the first by "plain http", as for a written address.
+    if let Some(why) = refused(&err) {
+        return TransportError::InvalidAddress(why.to_string());
+    }
     let msg = err.to_string();
     let mut dns = false;
     let mut certificate = false;
@@ -957,4 +1012,76 @@ pub fn is_public_ipv4(s: &str) -> bool {
         || ip.is_multicast()
         || (o[0] == 100 && (64..=127).contains(&o[1]))
         || o[0] >= 240)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plain_http::testing::{all_public, clients, count, one_at_home, with_https};
+    use std::sync::atomic::Ordering;
+    use tokio::net::TcpListener;
+
+    fn to(answers: &[&[&str]]) -> Clients {
+        clients(server_client, |ip| server_address(one_at_home(ip)), answers)
+    }
+
+    async fn beat(clients: Clients, url: &str) -> TransportError {
+        let sender = HttpUpstreamTransport { clients };
+        let payload = HeartbeatPayload::default();
+        let sent = sender.send_heartbeat(url, "k", &payload, CancellationToken::new());
+        sent.await.err().unwrap()
+    }
+
+    /// The same address is a public computer first and one at home after that.
+    #[tokio::test]
+    async fn no_heartbeat_leaves_for_a_public_address_on_plain_http() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://nas:{}", listener.local_addr().unwrap().port());
+        let reached = count(listener);
+        let to_public = clients(
+            server_client,
+            |ip| server_address(all_public(ip)),
+            &[&["127.0.0.1"]],
+        );
+        let told = explain_error(&beat(to_public, &url).await, "nas", "me");
+        assert_eq!(reached.load(Ordering::SeqCst), 0);
+        assert_eq!(told, explain_address("plain http"));
+
+        let said = beat(to(&[&["127.0.0.1"]]), &url).await;
+        assert!(matches!(said, TransportError::Status { code: 500, .. }));
+        assert_eq!(reached.load(Ordering::SeqCst), 1);
+
+        let metadata = beat(to(&[&["169.254.169.254"]]), &url).await;
+        let told = explain_error(&metadata, "nas", "me");
+        assert_eq!(told, explain_address("not allowed"));
+        let unknown = beat(to(&[&[]]), &url).await;
+        assert!(matches!(unknown, TransportError::Dns(_)), "{unknown:?}");
+    }
+
+    /// The history goes out with the key too. The client for `https://` knows a way to the
+    /// listener here, so a history that took it would arrive.
+    #[tokio::test]
+    async fn no_history_leaves_for_a_public_address_on_plain_http() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let url = format!("http://nas:{}", addr.port());
+        let reached = count(listener);
+        let send = async |rule| {
+            let other = server_client().no_proxy().resolve("nas", addr).build();
+            let clients = clients(server_client, rule, &[&["127.0.0.1"]]);
+            let clients = with_https(clients, other.unwrap());
+            let sender = HttpUpstreamTransport { clients };
+            let days = serde_json::json!({"client_id": "desk", "readings": [1]});
+            let sent = sender.send_history(&url, "k", &days, CancellationToken::new());
+            sent.await.unwrap_err()
+        };
+        let refused = send(|ip| server_address(all_public(ip))).await;
+        assert_eq!(reached.load(Ordering::SeqCst), 0, "{refused:?}");
+        let told = explain_error(&refused, "nas", "me");
+        assert_eq!(told, explain_address("plain http"));
+
+        let said = send(|ip| server_address(one_at_home(ip))).await;
+        assert!(matches!(said, TransportError::Status { code: 500, .. }));
+        assert_eq!(reached.load(Ordering::SeqCst), 1);
+    }
 }

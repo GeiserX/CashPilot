@@ -7,7 +7,8 @@
 //      says most apps need Docker, names what does run, and points at the Docker
 //      guide. The user may still go on.
 //   2. NOTHING RUNS, NOTHING OPENS. A native runtime that runs no catalog app
-//      does not enable "Open the dashboard".
+//      does not enable "Open the dashboard". Only a version that cannot look at Docker
+//      lets the user go on: nothing that the user does would change its answer.
 //   3. EVERY DOCKER STATE SHOWS ITS OWN WORDS. Each reason's message reaches the
 //      card, escaped, and no state but a running Linux engine is called ready.
 //   4. DOCKER READY IS READY.
@@ -16,6 +17,9 @@
 //   6. CHECKING, NOT GENERIC. Until the first reading of the PC lands, the card
 //      says it is checking: a PC with virtualization off must not first be told
 //      to open Docker Desktop.
+//   7. MACOS RECOMMENDS DOCKER. The native-only card on macOS says that the node earns
+//      very little without Docker. No other system and no other card says it, and none
+//      does while the status of Docker is not known.
 //
 //   node scripts/onboarding_render_check.mjs      # against ./.harness-build
 
@@ -55,8 +59,13 @@ check("RULE 1: a service name is escaped", !hostile.html.includes("<img") && hos
 for (const native of [[], null, undefined]) {
   const none = runtimeCard({ available: false, nativeServices: native, message: notInstalled, context: "" });
   check(`RULE 2: native list ${JSON.stringify(native)} does not open the dashboard`, none.canContinue === false);
+  check(`RULE 2: native list ${JSON.stringify(native)} promises no app without Docker`, !/without docker/i.test(text(none.html)), text(none.html));
   check(`RULE 2: native list ${JSON.stringify(native)} says setup is needed`, title(none.html) === "Runtime setup needed" && none.tone === "warn", none.html);
 }
+
+const unseen = [{}, { checking: true }].map((opts) => runtimeCard({ available: false, nativeServices: null, message: "", context: "", reason: "not_implemented" }, opts));
+check("RULE 2: a version that cannot look at Docker opens the dashboard", unseen.every((card) => card.canContinue === true && card.tone === "warn"));
+check("RULE 2: and says so, also at once", unseen.every((card) => title(card.html) === "Not available yet"), unseen[0].html);
 
 // RULE 3
 const reasons = {
@@ -102,6 +111,19 @@ check("RULE 6: while checking, the card is not ready", checking.tone === "warn" 
 check("RULE 6: while checking, the dashboard waits", checking.canContinue === false);
 const readyWhileChecking = runtimeCard({ available: true, nativeServices: [], message: "Connected to a Docker-compatible runtime.", context: "" }, { checking: true });
 check("RULE 6: Docker ready needs no reading", title(readyWhileChecking.html) === "Runtime ready" && readyWhileChecking.canContinue);
+
+// RULE 7
+const recommendation = "On macOS we recommend running the node with Docker. Without Docker it earns very little on this system, because the earning services need Docker's network setup. Install Docker and use the Docker option for the normal setup.";
+const recommends = (runtime, opts) => text(runtimeCard({ available: false, nativeServices: ["Mysterium"], message: notInstalled, context: "", ...runtime }, opts).html).includes(recommendation);
+check("RULE 7: macOS with a native app recommends Docker", recommends({}, { os: "darwin" }));
+check("RULE 7: Windows with a native app does not", !recommends({}, { os: "windows" }));
+check("RULE 7: Linux with a native app does not", !recommends({}, { os: "linux" }));
+check("RULE 7: a system that is not known does not", !recommends({}, {}));
+check("RULE 7: macOS with Docker ready does not", !recommends({ available: true }, { os: "darwin" }));
+for (const nativeServices of [[], null]) check(`RULE 7: macOS with native list ${JSON.stringify(nativeServices)} does not`, !recommends({ nativeServices }, { os: "darwin" }));
+for (const reason of ["", "unreachable", "not_implemented"]) check(`RULE 7: macOS with Docker's reason ${JSON.stringify(reason)} does not`, !recommends({ reason }, { os: "darwin" }));
+check("RULE 7: macOS does not when this version cannot look at Docker", !recommends({ nativeServices: null, message: "", reason: "not_implemented" }, { os: "darwin" }));
+check("RULE 7: macOS waits for the reading", !recommends({}, { os: "darwin", checking: true }));
 
 if (failures > 0) {
   console.error(`\n${failures} of ${checks} onboarding checks failed`);

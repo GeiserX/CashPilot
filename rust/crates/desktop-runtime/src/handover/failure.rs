@@ -72,6 +72,17 @@ impl Failure {
     }
 }
 
+/// The refusal that a setup shows. No window is open there, and nobody asked about the background
+/// helper.
+pub fn before_a_setup(cause: &str, next: &str) -> String {
+    let lines = [
+        texts::how_far(Phase::BeforeChange),
+        texts::why(trimmed(cause)),
+        texts::what_to_do(trimmed(next)),
+    ];
+    texts::with_plain_paths(&lines.join("\n"))
+}
+
 fn trimmed(text: &str) -> &str {
     text.trim().trim_end_matches('.')
 }
@@ -96,12 +107,25 @@ mod tests {
     fn a_copy_that_failed_after_the_stop_says_all_the_user_needs() {
         assert_eq!(
             stopped().message(),
-            "CashPilot stopped the old version. Your data is unchanged.\n\
+            "CashPilotClub stopped the old version. Your data is unchanged.\n\
              Background earning is off.\n\
              Why: cannot write /data/backups (disk full), 12 MB are missing.\n\
              What to do: free 12 MB on this disk.\n\
-             To try again, close the CashPilot window and open CashPilot again."
+             To try again, close the CashPilotClub window and open CashPilotClub again."
         );
+    }
+
+    #[test]
+    fn a_setup_has_no_window_to_close() {
+        for next in [
+            texts::keep_the_earlier_version(),
+            texts::keep_the_earlier_version_or_switch_off(),
+        ] {
+            let text = before_a_setup("the disk is full.", &next);
+            assert_eq!(text.lines().count(), 3, "{text}");
+            assert!(text.starts_with("CashPilotClub has not changed anything.\nWhy: the disk is full.\nWhat to do: Keep using your earlier version. "), "{text}");
+            assert!(!text.to_lowercase().contains("window"), "{text}");
+        }
     }
 
     #[test]

@@ -72,6 +72,7 @@ export function firstCopyLabel(copies: ServiceCopy[] | null | undefined): string
  * A copy is a container: `dockerBlocked` (why Docker cannot run it now) disables Start.
  */
 export function copyRows(serviceName: string, copies: ServiceCopy[] | null | undefined, noStart = false, dockerBlocked = ""): string {
+  const dash = `<span class="muted">&mdash;</span>`;
   return (copies || []).map((copy) => {
     const n = copy.instance;
     const running = copy.status === "running";
@@ -87,8 +88,8 @@ export function copyRows(serviceName: string, copies: ServiceCopy[] | null | und
         <td><span class="badge badge-${cls}"><span class="status-dot ${cls}"></span>${escapeHtml(copy.status)}</span></td>
         <td class="c-num"><span class="muted">&mdash;</span></td>
         <td class="c-num"><span class="muted" title="${ht("instances.copyBalance")}">&mdash;</span></td>
-        <td class="c-num">${copy.cpuPercent.toFixed(1)}%</td>
-        <td class="c-num">${copy.memoryMb.toFixed(0)} MB</td>
+        <td class="c-num">${copy.cpuPercent === null ? dash : `${copy.cpuPercent.toFixed(1)}%`}</td>
+        <td class="c-num">${copy.memoryMb === null ? dash : `${copy.memoryMb.toFixed(0)} MB`}</td>
         <td class="c-pay"></td>
         <td class="c-act">
           <div class="action-btns">

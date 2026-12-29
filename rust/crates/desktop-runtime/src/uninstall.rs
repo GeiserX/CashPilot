@@ -19,14 +19,15 @@
 use crate::crypto::{
     NativeRegistry, NativeRegistryEntry, load_native_registry, write_private_atomic,
 };
-use crate::helper::{HelperManager, RegistrationBinding};
+use crate::helper::{HELPER_RUN_RECORD, HelperManager, RegistrationBinding, RunningHelper};
 use crate::keychain::{KeychainBackend, delete_all_keychain_secrets};
 use crate::lock_wait::HeldLock;
 use crate::native_registry::{self, LIST_WAIT};
 use crate::paths::{ERASE_MARKER_FILE, TargetOs, safe_data_dir, safe_data_dir_for_delete};
 use crate::process_probe::{LiveProcessProbe, PidLiveness};
 use crate::service_lock::{LockError, ServiceLock, ServiceLocks, USER_WAIT};
-use crate::takeover::{TAKEOVER_LOCK_FILE, lock_file_still_linked};
+use crate::takeover::{TAKEOVER_LOCK_FILE, lock_file_still_linked, same_path};
+use crate::turn::{HELPER_LOCK_FILE, HelperLock, LOCK_FILES, TurnError, WorkTurn};
 use crate::vm_roles::{MACVM_ROOT_DIR, WINVM_PRODUCT_DATA_DIR};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,6 +42,17 @@ pub const MANUAL_DOCKER_REMOVE_CMD: &str = r#"for /f "tokens=*" %i in ('docker p
 #[cfg(not(windows))]
 pub const MANUAL_DOCKER_REMOVE_CMD: &str =
     "docker rm -f $(docker ps -aq --filter label=cashpilot.runtime=existing-docker)";
+
+/// Where [`MANUAL_DOCKER_REMOVE_CMD`] works: `for /f` is a mistake in PowerShell.
+#[cfg(windows)]
+const MANUAL_DOCKER_REMOVE_WHERE: &str = " in the Command Prompt";
+#[cfg(not(windows))]
+const MANUAL_DOCKER_REMOVE_WHERE: &str = "";
+
+/// A worker of the CashPilotClub server uses a network of the same name, and people may put
+/// containers of their own on it. Docker removes a network that only stopped containers use,
+/// and these do not start again. So the cleanup leaves it, and says so.
+const KEPT_DOCKER_NETWORK: &str = "Kept the Docker network cashpilot-isolated and its firewall rules, if this Docker has them: other containers may use them.";
 
 /// Return a manual Docker cleanup command compatible with the target OS's default shell
 /// (Windows Command Prompt does not expand `$(...)` and splits unescaped `=` inside `for /f`).
@@ -81,6 +93,11 @@ pub struct UninstallOptions {
 /// must not be run again while that installation is there.
 pub const EXIT_REPLACED: u8 = 3;
 
+/// The exit code of `--delete-data` while a window, a background helper or a running takeover has
+/// the folder, or while the background helper of another copy is set up to work on it: no data were
+/// deleted, and the text says what to do before it is run again.
+pub const EXIT_IN_USE: u8 = 4;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UninstallReport {
     pub exit_code: u8,
@@ -92,12 +109,45 @@ pub struct UninstallReport {
 }
 
 impl UninstallReport {
+    /// CashPilot works on the folder, or that cannot be found out: no data go.
+    fn stop_because_in_use(mut self, app_dir: &Path, why: impl Into<InUse>) -> Self {
+        use crate::handover::texts;
+        let cause = match why.into() {
+            InUse::ByAnotherCopy(program) => {
+                let text = texts::another_copy_uses_the_data(&program);
+                self.failures.push(format!("{text}."));
+                self.exit_code = EXIT_IN_USE;
+                return self;
+            }
+            InUse::Now(TurnError::Failed(why)) => why,
+            InUse::Now(_) => app_dir.display().to_string(),
+        };
+        let next = texts::close_it_and_uninstall_again();
+        self.failures.push(format!("{next} ({cause})."));
+        self.exit_code = EXIT_IN_USE;
+        self
+    }
+
     /// Stop for good: another installation sits at `app_dir`. The note next to the
     /// folder makes a later cleanup of the same path refuse while it is there.
     fn stop_for_replacement(&mut self, app_dir: &Path, step: &str) {
         self.replaced = true;
         self.failures
             .push(format!("{step}: {}", record_replacement(app_dir)));
+    }
+}
+
+/// Why the data stay.
+enum InUse {
+    /// Somebody works on them now, or nobody can say.
+    Now(TurnError),
+    /// The helper task starts this other program, and that one works on them.
+    ByAnotherCopy(String),
+}
+
+impl From<TurnError> for InUse {
+    fn from(why: TurnError) -> Self {
+        Self::Now(why)
     }
 }
 
@@ -151,6 +201,64 @@ pub enum EntryOwnership {
     Ours,
     NotOurs,
     Unknown(String),
+}
+
+/// When a process started, in a way that no change of the clock moves: the boot, and the ticks of
+/// the kernel since then. Only Linux needs it. There the start time of a process is counted from
+/// the boot time, and that moves when the clock is set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartMark {
+    pub boot_id: String,
+    pub start_ticks: i64,
+}
+
+impl StartMark {
+    /// What this version notes in an entry. An earlier version did not.
+    pub fn of_entry(entry: &NativeRegistryEntry) -> Option<Self> {
+        let boot_id = entry.extra.get("bootId")?.as_str()?.trim();
+        let start_ticks = entry.extra.get("startTicks")?.as_i64()?;
+        (!boot_id.is_empty() && start_ticks > 0).then(|| Self {
+            boot_id: boot_id.to_owned(),
+            start_ticks,
+        })
+    }
+
+    /// `None`: another system, no such process, or it cannot be read.
+    pub fn of_process(pid: i32) -> Option<Self> {
+        if !cfg!(target_os = "linux") {
+            return None;
+        }
+        let boot_id = fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
+        let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+        // The name of the program is in brackets and can hold anything. The start is field 22.
+        let start_ticks = stat.rsplit_once(')')?.1.split_whitespace().nth(19)?;
+        Some(Self {
+            boot_id: boot_id.trim().to_owned(),
+            start_ticks: start_ticks.parse().ok()?,
+        })
+    }
+}
+
+/// Whether a process with another start time than the noted one can still be the noted one: the
+/// clock was set. Only on Linux. When the program could be read (`read`), it tells the rest. When
+/// it could not, a process of another account is not the noted one.
+fn start_time_may_move(pid: i32, read: bool) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        if read {
+            return true;
+        }
+        use std::os::unix::fs::MetadataExt;
+        let own = fs::metadata("/proc/self").map(|meta| meta.uid());
+        let other = fs::metadata(format!("/proc/{pid}")).map(|meta| meta.uid());
+        // Unknown counts as "it can".
+        !matches!((own, other), (Ok(own), Ok(other)) if own != other)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (pid, read);
+        false
+    }
 }
 
 /// Outcome of removing an expected Windows Firewall rule for a native earner.
@@ -337,6 +445,15 @@ pub trait UninstallHooks {
             PidLiveness::NotFound
         }
     }
+    /// See [`StartMark`].
+    fn start_mark(&self, _pid: i32) -> Option<StartMark> {
+        None
+    }
+    /// The start time of this process can differ from the noted one although it is the same.
+    /// `read`: its program could be read.
+    fn start_time_may_move(&self, _pid: i32, _read: bool) -> bool {
+        false
+    }
     fn stop_native_process(&self, slug: &str, pid: i32) -> Result<(), String>;
     /// Stop a verified native process instance bound to `(exe_path, create_time_ms)`
     /// and wait for exit. Defaults to `stop_native_process` for test doubles.
@@ -403,6 +520,23 @@ pub fn user_home_dir() -> Option<PathBuf> {
     }
 }
 
+/// A start of the service was under way when the entry was written, and nobody has confirmed the
+/// process yet. It may run without a number in the list, so it never counts as gone.
+pub fn may_be_starting(entry: &NativeRegistryEntry) -> bool {
+    use serde_json::Value;
+    let noted = entry.extra.get("starting");
+    !matches!(noted, None | Some(Value::Null | Value::Bool(false)))
+}
+
+/// Whether a live process is the one that an entry of the list is about, by its start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Started {
+    AsNoted,
+    AtAnotherTime,
+    /// The time differs, but the clock may have been set since.
+    Unclear,
+}
+
 /// Go's `entryIsOurs` check (`internal/runtime/native.go:713-723`) with fail-closed
 /// "can't tell -> refuse" semantics:
 /// - `pid <= 0` -> `NotOurs`.
@@ -410,24 +544,62 @@ pub fn user_home_dir() -> Option<PathBuf> {
 ///   - confirmed absent (`PidLiveness::NotFound`) -> `NotOurs` (eligible for cleanup);
 ///   - live or indeterminate (`PidLiveness::Alive` / `PidLiveness::Unknown`) -> `Unknown`
 ///     (never signals a live PID without verifiable identity).
-/// - `ProcessProbe::Alive(live)` -> `Ours` iff BOTH `exe_path == entry.exe_path` AND `create_time_ms == entry.create_time`.
+/// - `ProcessProbe::Alive(live)` -> `Ours` iff BOTH the program and the start are the noted ones.
+///   With a [`StartMark`] in the entry and of the process, the marks tell the start. Otherwise the
+///   start time does, and where the clock moves that time another one is `Unknown`.
 /// - `ProcessProbe::NotFound` -> `NotOurs` (already exited).
 /// - `ProcessProbe::Unreadable(reason)` -> `Unknown(reason)` (uninstall MUST fail and keep folder + `state.json`).
 pub fn check_entry_ownership(
     entry: &NativeRegistryEntry,
     hooks: &dyn UninstallHooks,
 ) -> EntryOwnership {
-    entry_ownership(entry, &|pid| hooks.process_identity(pid), &|pid| {
-        hooks.process_liveness(pid)
-    })
+    if may_be_starting(entry) {
+        return EntryOwnership::Unknown("a start of it was not confirmed".to_owned());
+    }
+    let started =
+        |live: i64, read: bool| match (StartMark::of_entry(entry), hooks.start_mark(entry.pid)) {
+            (Some(noted), Some(now)) if noted == now => Started::AsNoted,
+            (Some(_), Some(_)) => Started::AtAnotherTime,
+            _ => match started_by_the_clock(entry, live) {
+                Started::AtAnotherTime if hooks.start_time_may_move(entry.pid, read) => {
+                    Started::Unclear
+                }
+                by_the_clock => by_the_clock,
+            },
+        };
+    ownership(
+        entry,
+        &|pid| hooks.process_identity(pid),
+        &|pid| hooks.process_liveness(pid),
+        &started,
+    )
 }
 
-/// The rule of [`check_entry_ownership`]. The app uses it too, before it ends a process
-/// that is not its own child.
+/// The rule of [`check_entry_ownership`] with the start time alone. The app uses it too, before
+/// it ends a process that is not its own child.
 pub fn entry_ownership(
     entry: &NativeRegistryEntry,
     identity: &dyn Fn(i32) -> ProcessProbe,
     liveness: &dyn Fn(i32) -> PidLiveness,
+) -> EntryOwnership {
+    ownership(entry, identity, liveness, &|live, _| {
+        started_by_the_clock(entry, live)
+    })
+}
+
+fn started_by_the_clock(entry: &NativeRegistryEntry, live: i64) -> Started {
+    if live == entry.create_time {
+        Started::AsNoted
+    } else {
+        Started::AtAnotherTime
+    }
+}
+
+fn ownership(
+    entry: &NativeRegistryEntry,
+    identity: &dyn Fn(i32) -> ProcessProbe,
+    liveness: &dyn Fn(i32) -> PidLiveness,
+    started: &dyn Fn(i64, bool) -> Started,
 ) -> EntryOwnership {
     if entry.pid <= 0 {
         return EntryOwnership::NotOurs;
@@ -442,37 +614,42 @@ pub fn entry_ownership(
             PidLiveness::Unknown(reason) => EntryOwnership::Unknown(reason),
         };
     }
+    let unclear = || {
+        EntryOwnership::Unknown(format!(
+            "pid {} may be the noted process: its start time differs, and the clock may have been set since",
+            entry.pid
+        ))
+    };
     match identity(entry.pid) {
         ProcessProbe::Alive(live) => {
             // Only a recorded field that differs proves the PID is someone else's. A
             // matching field with the other one missing cannot prove ownership either.
             let exe_differs = !entry.exe_path.is_empty() && live.exe_path != entry.exe_path;
-            let time_differs = entry.create_time != 0 && live.create_time_ms != entry.create_time;
-            if time_differs {
-                EntryOwnership::NotOurs
-            } else if exe_differs {
-                if entry.create_time != 0 {
-                    EntryOwnership::Unknown(format!(
-                        "pid {} kept creation time {} but changed executable from {} to {}; refusing to signal or remove native state",
-                        entry.pid, entry.create_time, entry.exe_path, live.exe_path
-                    ))
-                } else {
-                    EntryOwnership::NotOurs
-                }
-            } else if entry.exe_path.is_empty() || entry.create_time == 0 {
-                EntryOwnership::Unknown(format!(
+            let start = (entry.create_time != 0).then(|| started(live.create_time_ms, true));
+            match start {
+                Some(Started::AtAnotherTime) => EntryOwnership::NotOurs,
+                Some(Started::AsNoted) if exe_differs => EntryOwnership::Unknown(format!(
+                    "pid {} kept creation time {} but changed executable from {} to {}; refusing to signal or remove native state",
+                    entry.pid, entry.create_time, entry.exe_path, live.exe_path
+                )),
+                _ if exe_differs => EntryOwnership::NotOurs,
+                Some(Started::Unclear) => unclear(),
+                Some(Started::AsNoted) if !entry.exe_path.is_empty() => EntryOwnership::Ours,
+                _ => EntryOwnership::Unknown(format!(
                     "entry for pid {} records only part of its identity; refusing to signal a process that may be ours",
                     entry.pid
-                ))
-            } else {
-                EntryOwnership::Ours
+                )),
             }
         }
         ProcessProbe::NotFound => EntryOwnership::NotOurs,
         ProcessProbe::Unreadable {
-            create_time_ms: Some(live_ct),
-            ..
-        } if entry.create_time != 0 && live_ct != entry.create_time => EntryOwnership::NotOurs,
+            create_time_ms: Some(live),
+            reason,
+        } if entry.create_time != 0 => match started(live, false) {
+            Started::AtAnotherTime => EntryOwnership::NotOurs,
+            Started::Unclear => unclear(),
+            Started::AsNoted => EntryOwnership::Unknown(reason),
+        },
         ProcessProbe::Unreadable { reason, .. } => EntryOwnership::Unknown(reason),
     }
 }
@@ -515,10 +692,77 @@ pub fn delete_current_user_value(subkey: &str, value: &str) -> Result<(), u32> {
     }
 }
 
+/// How long Docker may take to list and remove the containers, both together, and Windows to look
+/// for or remove one firewall rule. One that hangs would keep the uninstaller open for ever.
+const COMMAND_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+
+fn remove_containers_with(
+    docker: &std::ffi::OsStr,
+    limit: std::time::Duration,
+) -> Result<Vec<String>, String> {
+    let deadline = std::time::Instant::now() + limit;
+    let run = |cmd: std::process::Command, what: &str| {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        crate::helper::run_command_with_timeout(cmd, left, what)
+    };
+    let mut cmd = std::process::Command::new(docker);
+    cmd.args([
+        "ps",
+        "-aq",
+        "--filter",
+        "label=cashpilot.runtime=existing-docker",
+    ]);
+    let list = run(cmd, "docker ps").map_err(|e| {
+        format!(
+            "Docker is unreachable ({e}); remove containers manually{MANUAL_DOCKER_REMOVE_WHERE} with: {MANUAL_DOCKER_REMOVE_CMD}"
+        )
+    })?;
+    if !list.status.success() {
+        let stderr = String::from_utf8_lossy(&list.stderr).trim().to_owned();
+        return Err(format!(
+            "Docker is unreachable ({stderr}); remove containers manually{MANUAL_DOCKER_REMOVE_WHERE} with: {MANUAL_DOCKER_REMOVE_CMD}"
+        ));
+    }
+    let ids: Vec<String> = String::from_utf8_lossy(&list.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut cmd = std::process::Command::new(docker);
+    cmd.args(["rm", "-f"]);
+    for id in &ids {
+        cmd.arg(id);
+    }
+    let out = run(cmd, "docker rm").map_err(|e| {
+        format!(
+            "failed to remove Docker containers ({e}); run manually{MANUAL_DOCKER_REMOVE_WHERE}: {MANUAL_DOCKER_REMOVE_CMD}"
+        )
+    })?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+        return Err(format!(
+            "failed to remove Docker containers ({stderr}); run manually{MANUAL_DOCKER_REMOVE_WHERE}: {MANUAL_DOCKER_REMOVE_CMD}"
+        ));
+    }
+    Ok(ids)
+}
+
 /// Default live hooks for `--uninstall-cleanup`.
 pub struct LiveUninstallHooks;
 
 impl UninstallHooks for LiveUninstallHooks {
+    fn start_mark(&self, pid: i32) -> Option<StartMark> {
+        StartMark::of_process(pid)
+    }
+
+    fn start_time_may_move(&self, pid: i32, read: bool) -> bool {
+        start_time_may_move(pid, read)
+    }
+
     fn say_now(&self, line: &str) {
         let mut out = std::io::stdout().lock();
         // Nobody may be reading, which is no reason to stop half way.
@@ -537,51 +781,7 @@ impl UninstallHooks for LiveUninstallHooks {
     }
 
     fn remove_containers(&self) -> Result<Vec<String>, String> {
-        let list = std::process::Command::new("docker")
-            .args([
-                "ps",
-                "-aq",
-                "--filter",
-                "label=cashpilot.runtime=existing-docker",
-            ])
-            .output()
-            .map_err(|e| {
-                format!(
-                    "Docker is unreachable ({e}); remove containers manually with: {MANUAL_DOCKER_REMOVE_CMD}"
-                )
-            })?;
-        if !list.status.success() {
-            let stderr = String::from_utf8_lossy(&list.stderr).trim().to_owned();
-            return Err(format!(
-                "Docker is unreachable ({stderr}); remove containers manually with: {MANUAL_DOCKER_REMOVE_CMD}"
-            ));
-        }
-        let ids: Vec<String> = String::from_utf8_lossy(&list.stdout)
-            .lines()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .collect();
-        if ids.is_empty() {
-            return Ok(Vec::new());
-        }
-        let mut cmd = std::process::Command::new("docker");
-        cmd.args(["rm", "-f"]);
-        for id in &ids {
-            cmd.arg(id);
-        }
-        let out = cmd.output().map_err(|e| {
-            format!(
-                "failed to remove Docker containers ({e}); run manually: {MANUAL_DOCKER_REMOVE_CMD}"
-            )
-        })?;
-        if !out.status.success() {
-            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-            return Err(format!(
-                "failed to remove Docker containers ({stderr}); run manually: {MANUAL_DOCKER_REMOVE_CMD}"
-            ));
-        }
-        Ok(ids)
+        remove_containers_with("docker".as_ref(), COMMAND_LIMIT)
     }
 
     fn process_identity(&self, pid: i32) -> ProcessProbe {
@@ -796,7 +996,11 @@ pub fn remove_native_earners_with_hooks(
                     let mut entries = reg.entries.iter();
                     entries.all(|(slug, entry)| handled.get(slug) == Some(entry))
                 };
-                match native_registry::remove_list(&locks, LIST_WAIT, nothing_new) {
+                // A test changes the list here: another process can do so at any time.
+                let _ = crate::fault::reached("last look", &native_dir);
+                let gone = native_registry::remove_list(&locks, LIST_WAIT, nothing_new);
+                let _ = crate::fault::reached("looked", &native_dir);
+                match gone {
                     Ok(true) => break,
                     // Someone who holds a service may wait for the list, so let go of
                     // everything before waiting for that service.
@@ -911,16 +1115,31 @@ fn remove_native_earner(
         None => handled.remove(slug),
     };
     if let Some(entry) = entry {
-        if entry.pid > 0 {
+        if entry.pid > 0 || may_be_starting(&entry) {
+            // The stop compares the start time as it is now. It is read first: a number that gets
+            // another process after this has another time, and the stop leaves that one alone.
+            // Of a start that was not confirmed nothing is stopped, and it can have no number.
+            let time_now = match may_be_starting(&entry) {
+                true => entry.create_time,
+                false => match hooks.process_identity(entry.pid) {
+                    ProcessProbe::Alive(live) => live.create_time_ms,
+                    _ => entry.create_time,
+                },
+            };
             match check_entry_ownership(&entry, hooks) {
-                EntryOwnership::Ours => hooks
-                    .stop_verified_native_process(
-                        slug,
-                        entry.pid,
-                        &entry.exe_path,
-                        entry.create_time,
-                    )
-                    .map_err(|e| format!("{slug} (stop): {e}"))?,
+                EntryOwnership::Ours => {
+                    hooks
+                        .stop_verified_native_process(slug, entry.pid, &entry.exe_path, time_now)
+                        .map_err(|e| format!("{slug} (stop): {e}"))?;
+                    // The stop leaves a process with another start time alone, and the clock can
+                    // be set right before it.
+                    if check_entry_ownership(&entry, hooks) != EntryOwnership::NotOurs {
+                        return Err(format!(
+                            "{slug} (stop): pid {} may still run; keeping earner folder and state.json",
+                            entry.pid
+                        ));
+                    }
+                }
                 EntryOwnership::NotOurs => notes.push(format!(
                     "Skipped PID {} for native earner {slug} (process exited or identity did not match).",
                     entry.pid
@@ -1080,6 +1299,8 @@ pub(crate) fn path_is_same_or_ancestor(ancestor: &Path, descendant: &Path) -> bo
 enum HelperScope {
     Proceed,
     AnotherFolder(String),
+    /// It serves this folder, but it starts this other program, which is there.
+    AnotherCopy(String),
     Refuse(String),
 }
 
@@ -1104,7 +1325,7 @@ fn helper_scope_for_uninstall(
                 return (
                     None,
                     HelperScope::Refuse(
-                        "another CashPilot process holds the helper registration; run the cleanup again when it finishes".to_owned(),
+                        "another CashPilotClub process holds the helper registration; run the cleanup again when it finishes".to_owned(),
                     ),
                 );
             }
@@ -1116,18 +1337,106 @@ fn helper_scope_for_uninstall(
             }
         }
     };
+    (Some(lock), scope_of(helper, app_dir, account_wide))
+}
+
+/// The answer of [`helper_scope_for_uninstall`] at this moment. Without its lock the registration
+/// can change right after.
+fn scope_of(helper: &dyn HelperManager, app_dir: &Path, account_wide: bool) -> HelperScope {
     if account_wide {
-        return (Some(lock), HelperScope::Proceed);
+        return HelperScope::Proceed;
     }
-    let scope = match helper.registration_binding(app_dir) {
-        Ok(None)
-        | Ok(Some(RegistrationBinding::NotRegistered))
-        | Ok(Some(RegistrationBinding::ThisFolder)) => HelperScope::Proceed,
+    match helper.registration_binding(app_dir) {
+        Ok(None) | Ok(Some(RegistrationBinding::NotRegistered)) => HelperScope::Proceed,
+        Ok(Some(RegistrationBinding::ThisFolder)) => match helper.registered_to_another_copy() {
+            Ok(None) => HelperScope::Proceed,
+            Ok(Some(program)) => HelperScope::AnotherCopy(program),
+            Err(e) => HelperScope::Refuse(format!("cannot read what the helper starts: {e}")),
+        },
         Ok(Some(RegistrationBinding::AnotherFolder(dir))) => HelperScope::AnotherFolder(dir),
         Ok(Some(RegistrationBinding::Unknown(reason))) => HelperScope::Refuse(reason),
         Err(e) => HelperScope::Refuse(format!("cannot read the helper registration: {e}")),
+    }
+}
+
+/// Whether the task of another copy runs a helper. An error: nobody can say. The helper of an
+/// earlier version does not know the lock of the helper, so a free lock alone proves nothing.
+fn task_runs(helper: &dyn HelperManager) -> Result<bool, String> {
+    let status = helper.status_with_timeout(crate::helper::DEFAULT_STOP_TIMEOUT);
+    status.map(|st| st.running)
+}
+
+/// Take the lock of the helper, or keep `mine`. `None`: the registered helper runs and has it, and
+/// the cleanup ends that one itself. An error: somebody else has it, such as a helper started by
+/// hand, or nobody can say. That one stays, and the cleanup ends.
+///
+/// So it does when the task of another copy works on this folder, also while that task waits:
+/// Windows can start it in the middle of the cleanup, and then half of the data would be gone.
+fn look_for_the_helper(
+    app_dir: &Path,
+    mine: Option<HelperLock>,
+    helper: &dyn HelperManager,
+    hooks: &dyn UninstallHooks,
+    scope: impl FnOnce() -> HelperScope,
+) -> Result<Option<HelperLock>, InUse> {
+    let free = match mine {
+        Some(lock) => Some(lock),
+        None => HelperLock::try_take(app_dir)
+            .map_err(|e| TurnError::Failed(format!("cannot lock {HELPER_LOCK_FILE}: {e}")))?,
     };
-    (Some(lock), scope)
+    let scope = scope();
+    if let HelperScope::AnotherCopy(program) = scope {
+        return Err(InUse::ByAnotherCopy(program));
+    }
+    if free.is_some() {
+        return Ok(free);
+    }
+    if scope != HelperScope::Proceed {
+        return Err(TurnError::HelperStays.into());
+    }
+    match helper.status_with_timeout(crate::helper::DEFAULT_STOP_TIMEOUT) {
+        Ok(st) if st.running => {}
+        Ok(_) => return Err(TurnError::HelperStays.into()),
+        Err(e) => return Err(TurnError::Failed(e).into()),
+    }
+    // Another copy can have the lock while the registered one runs and waits for it.
+    match helper.running_helper(crate::helper::DEFAULT_STOP_TIMEOUT) {
+        Ok(Some(registered)) if has_the_lock(app_dir, &registered, hooks) => Ok(None),
+        Ok(_) => Err(TurnError::HelperStays.into()),
+        Err(e) => Err(TurnError::Failed(e).into()),
+    }
+}
+
+/// Whether `registered` is who has the lock of the helper. That one has noted itself. `false` also
+/// when nobody can say, such as when the note is missing or an old one.
+///
+/// Windows names only the program. So a copy of the registered program that somebody started by
+/// hand counts as the registered helper there.
+fn has_the_lock(app_dir: &Path, registered: &RunningHelper, hooks: &dyn UninstallHooks) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Holder {
+        exe: String,
+        pid: i32,
+        started: i64,
+    }
+    let note = crate::crypto::read_regular_file_nonblocking(&app_dir.join(HELPER_RUN_RECORD));
+    let Some(holder) = note
+        .ok()
+        .and_then(|note| serde_json::from_str::<Holder>(&note).ok())
+    else {
+        return false;
+    };
+    let lives = matches!(hooks.process_identity(holder.pid),
+        ProcessProbe::Alive(id) if holder.started > 0 && id.create_time_ms == holder.started);
+    lives
+        && match registered {
+            RunningHelper::Process(pid) => i64::from(*pid) == i64::from(holder.pid),
+            RunningHelper::Program(program) => {
+                let real = |path: &str| fs::canonicalize(path).ok();
+                same_path(&holder.exe, program, TargetOs::current())
+                    || real(program).is_some_and(|path| Some(path) == real(&holder.exe))
+            }
+        }
 }
 
 /// Execute the `--uninstall-cleanup` sequence. Every step runs even if an earlier
@@ -1174,6 +1483,27 @@ pub fn run_uninstall(
     //    An unsafe folder (HOME, a root, a symlink) is never locked: no lock file is
     //    created there, and every destructive step below refuses it anyway.
     let lockable = safe_data_dir(app_dir, hooks.user_home().as_deref()).is_ok();
+    //    Nobody may run the app on data that go. The turn of a window makes the helper give way
+    //    and keeps a new window out until the folder is gone. It comes before every other step,
+    //    so a refusal has changed nothing.
+    let is_there = fs::symlink_metadata(app_dir).is_ok_and(|meta| meta.is_dir());
+    //    Whose helper it is comes first of all: one that gives way may end its process, and
+    //    nobody starts one again that somebody started by hand. Its lock would then be free, as
+    //    if the folder were not in use. A free lock is kept from here to the end, so no helper
+    //    begins meanwhile.
+    let (mut free_helper, mut turn) = (None, None);
+    if opts.delete_data && lockable && is_there {
+        let scope = || scope_of(helper, app_dir, opts.remove_account_helper);
+        match look_for_the_helper(app_dir, None, helper, hooks, scope) {
+            Ok(free) => free_helper = free,
+            Err(why) => return report.stop_because_in_use(app_dir, why),
+        }
+        let limit = hooks.installation_lock_wait();
+        match WorkTurn::for_window(app_dir, limit, &|| false) {
+            Ok(window) => turn = Some(window),
+            Err(why) => return report.stop_because_in_use(app_dir, why),
+        }
+    }
     let lock_res = if lockable {
         lock_installation(app_dir, hooks.installation_lock_wait())
     } else {
@@ -1187,6 +1517,14 @@ pub fn run_uninstall(
             return report;
         }
     };
+    if let Some(lock) = &mut installation_lock {
+        // The folder was not there a moment ago: somebody has just opened CashPilot.
+        if opts.delete_data && turn.is_none() {
+            return report.stop_because_in_use(app_dir, TurnError::AnotherWindow);
+        }
+        lock.turn = turn;
+        lock.helper = free_helper;
+    }
 
     // 1. Stop and uninstall background helper.
     //    Decide whether shutdown is confirmed from `status()` after `stop()` (as Go does),
@@ -1208,6 +1546,17 @@ pub fn run_uninstall(
         hooks.installation_lock_wait(),
         opts.remove_account_helper,
     );
+    //    Look for the helper again, now that the registration cannot change any more, and before
+    //    anything is stopped.
+    if let Some(lock) = &mut installation_lock
+        && lock.turn.is_some()
+    {
+        let mine = lock.helper.take();
+        match look_for_the_helper(app_dir, mine, helper, hooks, || helper_scope.clone()) {
+            Ok(free) => lock.helper = free,
+            Err(why) => return report.stop_because_in_use(app_dir, why),
+        }
+    }
     match &helper_scope {
         HelperScope::Proceed => {}
         HelperScope::AnotherFolder(dir) => {
@@ -1226,6 +1575,37 @@ pub fn run_uninstall(
                             "cannot tell whether the background helper of {dir} is running ({e})"
                         ));
                     }
+                }
+            }
+        }
+        HelperScope::AnotherCopy(program) => {
+            report.lines.push(format!(
+                "Kept the background helper: it starts another copy of CashPilotClub ({program}). Pass --remove-account-helper to remove it anyway."
+            ));
+            // It serves this folder, so while it runs it could start every earner again. One that
+            // was started by hand has only the lock. A free lock is kept to the end.
+            if opts.remove_earners || opts.remove_all_desktop_containers {
+                let mut runs = task_runs(helper);
+                if let (Ok(false), Some(lock)) = (&runs, &mut installation_lock)
+                    && lock.helper.is_none()
+                {
+                    runs = HelperLock::try_take(app_dir)
+                        .map(|free| {
+                            lock.helper = free;
+                            lock.helper.is_none()
+                        })
+                        .map_err(|e| format!("cannot lock {HELPER_LOCK_FILE}: {e}"));
+                }
+                let still = match runs {
+                    Ok(false) => None,
+                    Ok(true) => Some("it is running".to_owned()),
+                    Err(e) => Some(format!("cannot tell whether it is running ({e})")),
+                };
+                if let Some(why) = still {
+                    helper_shutdown_unconfirmed = true;
+                    report.failures.push(format!(
+                        "kept the background helper of {program}: {why}. Quit it, or pass --remove-account-helper to stop and remove it, then run the cleanup again"
+                    ));
                 }
             }
         }
@@ -1303,6 +1683,18 @@ pub fn run_uninstall(
             },
         }
     }
+    //    The registered helper had the lock, or so it seemed: another one beside it stays. The
+    //    report says that the registered one is gone.
+    if let Some(lock) = &mut installation_lock
+        && lock.turn.is_some()
+        && lock.helper.is_none()
+        && !helper_shutdown_unconfirmed
+    {
+        match HelperLock::after_the_helper(app_dir, hooks.installation_lock_wait()) {
+            Ok(helper) => lock.helper = Some(helper),
+            Err(why) => return report.stop_because_in_use(app_dir, why),
+        }
+    }
     // 2. Disarm RunOnce value.
     match hooks.disarm_run_once() {
         Ok(()) => report
@@ -1333,7 +1725,7 @@ pub fn run_uninstall(
             Ok(names) if names.is_empty() => {
                 report
                     .lines
-                    .push("No CashPilot earner containers found.".to_owned());
+                    .push("No CashPilotClub earner containers found.".to_owned());
             }
             Ok(names) => {
                 report.lines.push(format!(
@@ -1346,9 +1738,10 @@ pub fn run_uninstall(
                 .failures
                 .push(format!("failed to remove earner containers: {err}")),
         }
+        report.lines.push(KEPT_DOCKER_NETWORK.to_owned());
     } else if opts.remove_earners {
         report.lines.push(format!(
-            "Kept Docker earner containers: their labels do not name a data folder, so this cleanup cannot tell this folder's containers from another installation's. Pass --remove-all-desktop-containers to remove every CashPilot Desktop container on this Docker daemon, or run: {MANUAL_DOCKER_REMOVE_CMD}"
+            "Kept Docker earner containers: their labels do not name a data folder, so this cleanup cannot tell this folder's containers from another installation's. Pass --remove-all-desktop-containers to remove every CashPilotClub Desktop container on this Docker daemon, or run{MANUAL_DOCKER_REMOVE_WHERE}: {MANUAL_DOCKER_REMOVE_CMD}"
         ));
     } else {
         report
@@ -1496,7 +1889,7 @@ pub fn run_uninstall(
                         // key. A folder-scoped erase never proves it is the last consumer,
                         // so it keeps them and needs no keychain access at all.
                         report.lines.push(
-                            "Kept the shared keychain entries: other CashPilot Desktop data folders of this account may use them. Pass --delete-shared-keychain alongside the initial --delete-data erase to remove them too."
+                            "Kept the shared keychain entries: other CashPilotClub Desktop data folders of this account may use them. Pass --delete-shared-keychain alongside the initial --delete-data erase to remove them too."
                                 .to_owned(),
                         );
                         delete_data_folder(app_dir, hooks, &mut installation_lock, &mut report);
@@ -1577,7 +1970,7 @@ fn erase_shared_keychain_then_folder(
     app_dir: &Path,
     keychain: &dyn KeychainBackend,
     hooks: &dyn UninstallHooks,
-    installation_lock: &mut Option<HeldLock>,
+    installation_lock: &mut Option<HeldFolder>,
     report: &mut UninstallReport,
 ) {
     if installation_lock.is_none() {
@@ -1638,7 +2031,7 @@ fn erase_shared_keychain_then_folder(
         // Keep the folder with its marker: some keys may be gone already, so the folder
         // is never opened again, and a retry deletes the remaining keys and the folder.
         Err(err) => report.failures.push(format!(
-            "could not confirm that the shared keychain entries were removed ({err}); data folder {} is marked for erasing and CashPilot will not open it. Run the same cleanup again (with --delete-shared-keychain) to finish",
+            "could not confirm that the shared keychain entries were removed ({err}); data folder {} is marked for erasing and CashPilotClub will not open it. Run the same cleanup again (with --delete-shared-keychain) to finish",
             app_dir.display()
         )),
     }
@@ -1652,7 +2045,7 @@ fn write_erase_marker(app_dir: &Path, hooks: &dyn UninstallHooks) -> Result<(), 
     match hooks.write_erase_marker(&app_dir.join(ERASE_MARKER_FILE), erase_run_marker()) {
         Ok(()) => Ok(()),
         Err((true, e)) => Err(format!(
-            "{ERASE_MARKER_FILE} was written but its folder could not be synced ({e}); the marker is in place, so CashPilot will not open {} until the same cleanup runs again and finishes",
+            "{ERASE_MARKER_FILE} was written but its folder could not be synced ({e}); the marker is in place, so CashPilotClub will not open {} until the same cleanup runs again and finishes",
             app_dir.display()
         )),
         Err((false, e)) => Err(format!("cannot write {ERASE_MARKER_FILE}: {e}")),
@@ -1665,12 +2058,12 @@ fn write_erase_marker(app_dir: &Path, hooks: &dyn UninstallHooks) -> Result<(), 
 /// nothing may act on it. `None` (no lock) is decided by the callers.
 fn installation_lock_still_current(
     app_dir: &Path,
-    installation_lock: Option<&HeldLock>,
+    installation_lock: Option<&HeldFolder>,
 ) -> Result<(), LockCheck> {
     let Some(lock) = installation_lock else {
         return Ok(());
     };
-    match lock_file_still_linked(&lock.file, &app_dir.join(TAKEOVER_LOCK_FILE)) {
+    match lock_file_still_linked(&lock.takeover.file, &app_dir.join(TAKEOVER_LOCK_FILE)) {
         Ok(true) => Ok(()),
         Ok(false) => Err(LockCheck::Replaced),
         Err(err) => Err(LockCheck::Error(err)),
@@ -1822,13 +2215,23 @@ fn replacement_still_present(app_dir: &Path) -> Option<String> {
     None
 }
 
+/// What cleanup holds on the folder, until the folder is gone.
+struct HeldFolder {
+    /// Only for `--delete-data`: nobody runs the app on the folder, and nobody can begin.
+    #[allow(dead_code)]
+    turn: Option<WorkTurn>,
+    #[allow(dead_code)]
+    helper: Option<HelperLock>,
+    takeover: HeldLock,
+}
+
 /// Lock `<app_dir>/.takeover.lock` (the takeover's lock) and keep it until the returned
 /// handle drops. A missing or non-directory `app_dir` has nothing a takeover could
 /// migrate, so it is not locked; the later safety checks still refuse unsafe folders.
 fn lock_installation(
     app_dir: &Path,
     wait: std::time::Duration,
-) -> Result<Option<HeldLock>, String> {
+) -> Result<Option<HeldFolder>, String> {
     match fs::symlink_metadata(app_dir) {
         Ok(meta) if meta.is_dir() => {}
         Ok(_) => return Ok(None),
@@ -1852,7 +2255,7 @@ fn lock_installation(
             }
             Err(fs::TryLockError::WouldBlock) => {
                 return Err(format!(
-                    "another CashPilot process is taking over {}; nothing was changed. Run the cleanup again when it finishes",
+                    "another CashPilotClub process is taking over {}; nothing was changed. Run the cleanup again when it finishes",
                     app_dir.display()
                 ));
             }
@@ -1861,8 +2264,12 @@ fn lock_installation(
             }
         }
     }
-    let lock = HeldLock::of(file);
-    if !lock_file_still_linked(&lock.file, &lock_path)? {
+    let lock = HeldFolder {
+        turn: None,
+        helper: None,
+        takeover: HeldLock::of(file),
+    };
+    if !lock_file_still_linked(&lock.takeover.file, &lock_path)? {
         return Err(format!(
             "{} was replaced while cleanup waited for it; nothing was changed",
             lock_path.display()
@@ -1874,7 +2281,7 @@ fn lock_installation(
 fn delete_data_folder(
     app_dir: &Path,
     hooks: &dyn UninstallHooks,
-    installation_lock: &mut Option<HeldLock>,
+    installation_lock: &mut Option<HeldFolder>,
     report: &mut UninstallReport,
 ) {
     match erase_data_folder(app_dir, hooks, installation_lock) {
@@ -1975,7 +2382,7 @@ fn is_windows_directory_symlink(ft: &fs::FileType, path: &Path) -> bool {
 fn erase_data_folder(
     app_dir: &Path,
     hooks: &dyn UninstallHooks,
-    installation_lock: &mut Option<HeldLock>,
+    installation_lock: &mut Option<HeldFolder>,
 ) -> Result<(), EraseError> {
     match fs::symlink_metadata(app_dir) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -2019,7 +2426,7 @@ fn erase_data_folder(
 fn clear_and_rename_to_tombstone(
     app_dir: &Path,
     hooks: &dyn UninstallHooks,
-    installation_lock: &mut Option<HeldLock>,
+    installation_lock: &mut Option<HeldFolder>,
 ) -> Result<PathBuf, EraseError> {
     let Some(lock) = installation_lock.take() else {
         // The folder existed when cleanup began only if it was locked then. One that
@@ -2038,14 +2445,17 @@ fn clear_and_rename_to_tombstone(
 fn clear_and_rename_locked(
     app_dir: &Path,
     hooks: &dyn UninstallHooks,
-    lock: HeldLock,
+    lock: HeldFolder,
 ) -> Result<PathBuf, String> {
     write_erase_marker(app_dir, hooks)?;
     let entries = fs::read_dir(app_dir).map_err(|e| e.to_string())?;
     for entry in entries {
         let entry = entry.map_err(|e| e.to_string())?;
         let name = entry.file_name();
-        if name == ERASE_MARKER_FILE || name == TAKEOVER_LOCK_FILE {
+        if name == ERASE_MARKER_FILE
+            || name == TAKEOVER_LOCK_FILE
+            || LOCK_FILES.iter().any(|lock| name == *lock)
+        {
             continue;
         }
         let path = entry.path();
@@ -2115,16 +2525,17 @@ fn encode_ps_utf16le(script: &str) -> String {
 }
 
 #[cfg(target_os = "windows")]
-fn run_powershell_utf8(script: &str, envs: &[(&str, &str)]) -> Result<String, String> {
+fn run_powershell(script: &str, envs: &[(&str, &str)]) -> Result<std::process::Output, String> {
     let encoded = encode_ps_utf16le(script);
     let mut cmd = std::process::Command::new("powershell.exe");
     cmd.args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded]);
-    for &(k, v) in envs {
-        cmd.env(k, v);
-    }
-    let out = cmd
-        .output()
-        .map_err(|e| format!("failed to launch powershell.exe: {e}"))?;
+    cmd.envs(envs.iter().copied());
+    crate::helper::run_command_with_timeout(cmd, COMMAND_LIMIT, "powershell.exe")
+}
+
+#[cfg(target_os = "windows")]
+fn run_powershell_utf8(script: &str, envs: &[(&str, &str)]) -> Result<String, String> {
+    let out = run_powershell(script, envs)?;
     if !out.status.success() {
         return Err(format!(
             "powershell.exe exited with status {:?}: {}",
@@ -2137,21 +2548,255 @@ fn run_powershell_utf8(script: &str, envs: &[(&str, &str)]) -> Result<String, St
 
 #[cfg(target_os = "windows")]
 fn run_powershell_status(script: &str, envs: &[(&str, &str)]) -> Result<bool, String> {
-    let encoded = encode_ps_utf16le(script);
-    let mut cmd = std::process::Command::new("powershell.exe");
-    cmd.args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded]);
-    for &(k, v) in envs {
-        cmd.env(k, v);
-    }
-    let out = cmd
-        .output()
-        .map_err(|e| format!("failed to launch powershell.exe: {e}"))?;
-    Ok(out.status.success())
+    Ok(run_powershell(script, envs)?.status.success())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One process, as the system shows it, and the clock of a Linux computer.
+    struct OneProcess {
+        exe: Option<&'static str>,
+        time: i64,
+        mark: Option<StartMark>,
+        moves: bool,
+        /// The clock is set right before the stop, which then ends nothing.
+        set_again: bool,
+        stopped: std::cell::RefCell<Vec<i64>>,
+    }
+
+    impl UninstallHooks for OneProcess {
+        fn disarm_run_once(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn remove_containers(&self) -> Result<Vec<String>, String> {
+            Ok(Vec::new())
+        }
+        fn process_identity(&self, pid: i32) -> ProcessProbe {
+            assert!(pid > 0, "no process has this number");
+            match self.exe {
+                _ if !self.stopped.borrow().is_empty() && !self.set_again => ProcessProbe::NotFound,
+                Some(exe) => ProcessProbe::Alive(ProcessIdentity {
+                    exe_path: exe.to_owned(),
+                    create_time_ms: self.time,
+                }),
+                None => ProcessProbe::Unreadable {
+                    create_time_ms: Some(self.time),
+                    reason: "denied".to_owned(),
+                },
+            }
+        }
+        fn process_alive(&self, _: i32) -> bool {
+            true
+        }
+        fn start_mark(&self, _: i32) -> Option<StartMark> {
+            self.mark.clone()
+        }
+        fn start_time_may_move(&self, _: i32, read: bool) -> bool {
+            self.moves || read
+        }
+        fn stop_native_process(&self, _: &str, _: i32) -> Result<(), String> {
+            unreachable!("only the checked stop")
+        }
+        fn stop_verified_native_process(
+            &self,
+            _: &str,
+            _: i32,
+            _: &str,
+            time: i64,
+        ) -> Result<(), String> {
+            self.stopped.borrow_mut().push(time);
+            Ok(())
+        }
+        fn remove_native_firewall(&self, _: &str, _: &str) -> Result<FirewallRemoval, String> {
+            Ok(FirewallRemoval::Removed(String::new()))
+        }
+    }
+
+    const NOTED_TIME: i64 = 1_700_000_000_000;
+    const MOVED_TIME: i64 = NOTED_TIME + 3_600_000;
+
+    fn mark(boot_id: &str, start_ticks: i64) -> Option<StartMark> {
+        let boot_id = boot_id.to_owned();
+        Some(StartMark {
+            boot_id,
+            start_ticks,
+        })
+    }
+
+    fn noted(with_mark: bool) -> NativeRegistryEntry {
+        let mut entry = serde_json::json!({
+            "slug": "demo", "pid": 42, "exePath": "/x/demo", "createTime": NOTED_TIME,
+        });
+        if with_mark {
+            entry["bootId"] = "boot-a".into();
+            entry["startTicks"] = 700.into();
+        }
+        serde_json::from_value(entry).unwrap()
+    }
+
+    /// On Linux the start time of a process moves with the clock. The process still runs, so its
+    /// files must not go. The marks tell it for sure; without them it is not known.
+    #[test]
+    fn a_moved_clock_never_makes_a_running_service_look_gone() {
+        let ask = |with_mark, exe, time, mark| {
+            let hooks = OneProcess {
+                exe,
+                time,
+                mark,
+                moves: true,
+                set_again: false,
+                stopped: Default::default(),
+            };
+            match check_entry_ownership(&noted(with_mark), &hooks) {
+                EntryOwnership::Ours => "ours",
+                EntryOwnership::NotOurs => "gone",
+                EntryOwnership::Unknown(_) => "unknown",
+            }
+        };
+        let (demo, now) = (Some("/x/demo"), mark("boot-a", 700));
+        assert_eq!(ask(true, demo, MOVED_TIME, now.clone()), "ours");
+        assert_eq!(ask(true, demo, NOTED_TIME, now.clone()), "ours");
+        assert_eq!(ask(true, None, MOVED_TIME, now.clone()), "unknown");
+        // Another process has the number now, whatever the clock says.
+        for other in [mark("boot-b", 700), mark("boot-a", 701)] {
+            assert_eq!(ask(true, demo, NOTED_TIME, other.clone()), "gone");
+            assert_eq!(ask(true, None, NOTED_TIME, other), "gone");
+        }
+        // An entry of an earlier version has no mark, or the mark cannot be read now.
+        assert_eq!(ask(false, demo, NOTED_TIME, now.clone()), "ours");
+        assert_eq!(ask(false, demo, MOVED_TIME, now.clone()), "unknown");
+        assert_eq!(ask(false, None, MOVED_TIME, now.clone()), "unknown");
+        assert_eq!(ask(true, demo, MOVED_TIME, None), "unknown");
+        assert_eq!(ask(false, Some("/x/other"), MOVED_TIME, now), "gone");
+    }
+
+    /// Somebody else, such as root, runs the uninstall. The program that it can read is the noted
+    /// one, so the service may still run. A program that it cannot read is of another account.
+    #[test]
+    fn a_moved_clock_counts_for_the_service_of_another_account_too() {
+        for (exe, gone) in [
+            (Some("/x/demo"), false),
+            (Some("/x/other"), true),
+            (None, true),
+        ] {
+            let hooks = OneProcess {
+                exe,
+                time: MOVED_TIME,
+                mark: None,
+                moves: false,
+                set_again: false,
+                stopped: Default::default(),
+            };
+            let answer = check_entry_ownership(&noted(false), &hooks);
+            assert_eq!(
+                answer == EntryOwnership::NotOurs,
+                gone,
+                "{exe:?}: {answer:?}"
+            );
+        }
+    }
+
+    /// The clock is set between the look and the stop. The stop then takes the process for another
+    /// one and leaves it, so its files stay.
+    #[test]
+    fn a_clock_set_right_before_the_stop_keeps_the_files() {
+        for with_mark in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let files = dir.path().join("native/demo");
+            fs::create_dir_all(&files).unwrap();
+            let list = serde_json::json!({ "entries": { "demo": noted(with_mark) } });
+            fs::write(dir.path().join("native/state.json"), list.to_string()).unwrap();
+            let hooks = OneProcess {
+                exe: Some("/x/demo"),
+                time: NOTED_TIME,
+                mark: mark("boot-a", 700),
+                moves: true,
+                set_again: true,
+                stopped: Default::default(),
+            };
+            assert!(remove_native_earners_with_hooks(dir.path(), &hooks).is_err());
+            assert_eq!(hooks.stopped.borrow().len(), 1);
+            assert!(files.exists());
+        }
+    }
+
+    /// The uninstall ends that service first, by the start time that the system shows now, and only
+    /// then its files go. What is not known keeps the files.
+    #[test]
+    fn a_moved_clock_never_takes_the_files_of_a_running_service() {
+        for with_mark in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let files = dir.path().join("native/demo");
+            fs::create_dir_all(&files).unwrap();
+            let list = serde_json::json!({ "entries": { "demo": noted(with_mark) } });
+            fs::write(dir.path().join("native/state.json"), list.to_string()).unwrap();
+            let hooks = OneProcess {
+                exe: Some("/x/demo"),
+                time: MOVED_TIME,
+                mark: mark("boot-a", 700),
+                moves: true,
+                set_again: false,
+                stopped: Default::default(),
+            };
+            let removed = remove_native_earners_with_hooks(dir.path(), &hooks);
+            assert_eq!(removed.is_ok(), with_mark, "{:?}", removed.err());
+            assert_eq!(files.exists(), !with_mark);
+            let stops: &[i64] = if with_mark { &[MOVED_TIME] } else { &[] };
+            assert_eq!(*hooks.stopped.borrow(), stops);
+        }
+    }
+
+    /// The app ended in the middle of a start. The service may run although no number is noted, or
+    /// under another one, so its files stay.
+    #[test]
+    fn a_start_that_was_not_confirmed_keeps_the_files() {
+        for (pid, starting, goes) in [
+            (0, serde_json::json!(true), false),
+            (42, serde_json::json!(true), false),
+            (0, serde_json::json!("2026"), false),
+            (0, serde_json::json!(false), true),
+            (0, serde_json::Value::Null, true),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let files = dir.path().join("native/demo");
+            fs::create_dir_all(&files).unwrap();
+            let mut entry = serde_json::to_value(noted(true)).unwrap();
+            entry["pid"] = pid.into();
+            entry["starting"] = starting.clone();
+            let list = serde_json::json!({ "entries": { "demo": entry } });
+            fs::write(dir.path().join("native/state.json"), list.to_string()).unwrap();
+            let hooks = OneProcess {
+                exe: Some("/x/other"),
+                time: NOTED_TIME,
+                mark: mark("boot-b", 1),
+                moves: true,
+                set_again: false,
+                stopped: Default::default(),
+            };
+            let removed = remove_native_earners_with_hooks(dir.path(), &hooks);
+            assert_eq!(
+                removed.is_ok(),
+                goes,
+                "{pid} {starting}: {:?}",
+                removed.err()
+            );
+            assert_eq!(files.exists(), !goes, "{pid} {starting}");
+        }
+    }
+
+    /// The real answer of this system.
+    #[test]
+    fn the_mark_of_a_process_is_known_on_linux_and_stays() {
+        let pid = i32::try_from(std::process::id()).unwrap();
+        let now = StartMark::of_process(pid);
+        assert_eq!(now.is_some(), cfg!(target_os = "linux"));
+        assert_eq!(now, StartMark::of_process(pid));
+        for read in [true, false] {
+            assert_eq!(start_time_may_move(pid, read), cfg!(target_os = "linux"));
+        }
+    }
 
     /// A command (`Verb-Noun`) makes PowerShell look for its module first.
     #[test]
@@ -2253,13 +2898,43 @@ mod tests {
         assert!(!app.join(ERASE_MARKER_FILE).exists());
     }
 
+    /// Docker lists a container and then never comes back. The cleanup says so and goes on.
+    #[cfg(unix)]
+    #[test]
+    fn a_docker_that_hangs_is_given_up() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let docker = tmp.path().join("docker");
+        for (script, step) in [
+            ("exec sleep 60", "docker ps"),
+            (r#"[ "$1" = ps ] && echo abc || exec sleep 60"#, "docker rm"),
+        ] {
+            fs::write(&docker, format!("#!/bin/sh\n{script}\n")).unwrap();
+            fs::set_permissions(&docker, fs::Permissions::from_mode(0o755)).unwrap();
+            let start = std::time::Instant::now();
+            let limit = std::time::Duration::from_secs(2);
+            let err = remove_containers_with(docker.as_os_str(), limit).unwrap_err();
+            assert!(err.contains(&format!("{step} timed out")), "{err}");
+            assert!(err.contains(MANUAL_DOCKER_REMOVE_CMD), "{err}");
+            assert!(start.elapsed().as_secs() < 30);
+        }
+        fs::write(
+            &docker,
+            "#!/bin/sh\n[ $1 = ps ] && printf 'a\\nb\\n'\nexit 0\n",
+        )
+        .unwrap();
+        let limit = std::time::Duration::from_secs(30);
+        let gone = remove_containers_with(docker.as_os_str(), limit).unwrap();
+        assert_eq!(gone, ["a", "b"]);
+    }
+
     /// The second handle stands for the copy a child process has for a moment.
     #[test]
     fn a_finished_cleanup_frees_the_folder_while_a_copy_of_its_handle_is_open() {
         let tmp = tempfile::tempdir().unwrap();
         let lock = || lock_installation(tmp.path(), std::time::Duration::ZERO);
         let held = lock().unwrap().unwrap();
-        let copy = held.file.try_clone().unwrap();
+        let copy = held.takeover.file.try_clone().unwrap();
         assert!(lock().is_err());
         drop(held);
         assert!(lock().unwrap().is_some());

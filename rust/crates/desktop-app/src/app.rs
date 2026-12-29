@@ -6,9 +6,12 @@
 //! (`get_credentials` / `save_credentials` / `save_credentials_keeping` / `decrypt_column`).
 
 use crate::SlugLocker;
+use crate::activity_notices::{activity_notifications, now_unix};
 use crate::credentials::{self, CredentialError};
+use crate::engine_state::ThisPc;
 use crate::events::{AppEvent, ERR_SETTINGS_LOCKED, ERR_STILL_STARTING, EventSink};
 use crate::i18n;
+use crate::image_notices::image_update_notifications;
 use crate::language::{
     LanguageState, build_language_state, resolve_active_locale, tray_labels_for,
     validate_language_code,
@@ -21,8 +24,8 @@ use crate::secret_copy::{SecretName, fleet_snippets};
 use crate::settings::{
     CollectorSetting, DesktopConfigView, IpChecksView, SettingsState, apply_settings,
     build_env_settings, effective_ip_checks_mode, env_proxied_only, first_lan_address,
-    fleet_url_for, inspect_ip_quality_lists, join_host_port, proxied_only, supported_currencies,
-    validate_new_server_url,
+    fleet_url_for, inspect_ip_quality_lists, inspect_network_table, join_host_port, proxied_only,
+    supported_currencies, validate_new_server_url,
 };
 use crate::state::{
     AppState, DeploymentRecord, EarningsRecord, EarningsSummary, PendingDeviceLink, ReminderItem,
@@ -42,6 +45,7 @@ use cashpilot_desktop_runtime::client_id::ClientIdentity;
 use cashpilot_desktop_runtime::config::{
     CONFIG_LOCK_FILE, ConfigSnapshot, DesktopConfig, PAIRING_FILE, PAIRING_LOCK_FILE, Pairing,
     PairingCredential, PendingCarryOver, carry_over_env_into_config, load_config,
+    remove_old_pairing_files,
 };
 #[cfg(test)]
 use cashpilot_desktop_runtime::config::{read_pairing, save_config};
@@ -65,7 +69,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak};
 use tokio_util::sync::CancellationToken;
 
 thread_local! {
@@ -167,7 +171,7 @@ pub struct StartupOptions {
     pub catalog_meta: Vec<CatalogEntryMeta>,
     /// The services that their provider ended (`dead` in the catalog). Which balance of one
     /// still counts depends on the account, so `get_app_state` leaves it to
-    /// `desktop-earnings::summary::with_ended_balances`.
+    /// `EarningsApp::get_app_state` of `desktop-earnings`.
     pub discontinued: BTreeSet<String>,
     /// Optional per-locale translation overrides; when empty, embedded Desktop
     /// translations from `9aeb83bc` are used automatically.
@@ -299,6 +303,10 @@ enum Lifecycle {
 /// How many entries of [`DesktopApp::tell`] the bell keeps.
 const MAX_TOLD: usize = 20;
 
+/// Whether the last check that was made with these saved credentials of a service missed this
+/// device: `(slug, device, credentials)`.
+type DeviceCheck = Box<dyn Fn(&str, &str, &BTreeMap<String, String>) -> bool + Send + Sync>;
+
 type ShutdownHook = Box<dyn FnOnce() + Send>;
 #[cfg(test)]
 type TestPause = (
@@ -324,6 +332,7 @@ type PostSaveHook = Arc<dyn Fn(&crate::settings::SaveSettingsOutcome) + Send + S
 /// `Store` lives behind its own `Mutex<Option<Store>>`, separate from `Mutex<Lifecycle>`,
 /// and async engine calls (`runtime`, `lan_fence`, `firewall`) run with neither lock held.
 pub struct DesktopApp {
+    hidden: Arc<Mutex<Hidden>>,
     engines: Engines,
     /// The one locker of the services: see [`SlugLocker`].
     slugs: SlugLocker,
@@ -349,6 +358,7 @@ pub struct DesktopApp {
     #[cfg(test)]
     test_pause_before_effects: Mutex<Option<TestPause>>,
     post_save_hooks: Mutex<Vec<PostSaveHook>>,
+    device_missing: OnceLock<DeviceCheck>,
     /// Go `App.credentialsMu` with each service's `explicitSaves` (`app.go:91-92`,
     /// `:1821`): how many explicit credential saves each service has had. The earnings
     /// side counts its saves under this lock, and a deploy saves its form under it only
@@ -357,6 +367,44 @@ pub struct DesktopApp {
     cancel: CancellationToken,
     running: RunningWork,
     due: Due,
+    /// See [`Self::set_native_services`].
+    native_services: OnceLock<Vec<String>>,
+    /// See [`Self::set_this_pc`].
+    this_pc: OnceLock<Arc<dyn ThisPc>>,
+    /// See [`Self::note_usage`].
+    usage: Mutex<BTreeMap<String, Usage>>,
+}
+
+/// The CPU in percent and the memory in MB that a service uses now, each as far as it is known.
+type Usage = (Option<f64>, Option<f64>);
+
+/// Gives a text without the secrets that it knows.
+type TextFilter = Arc<dyn Fn(&str) -> String + Send + Sync>;
+
+/// The filters that are at work, and the number of the next one.
+#[derive(Default)]
+struct Hidden {
+    next: u64,
+    filters: BTreeMap<u64, TextFilter>,
+}
+
+/// A filter of [`DesktopApp::hide_in_texts`]. It works until this is dropped.
+#[must_use]
+pub struct HiddenTexts {
+    hidden: Arc<Mutex<Hidden>>,
+    id: u64,
+}
+
+impl Drop for HiddenTexts {
+    fn drop(&mut self) {
+        lock_hidden(&self.hidden).filters.remove(&self.id);
+    }
+}
+
+fn lock_hidden(hidden: &Mutex<Hidden>) -> std::sync::MutexGuard<'_, Hidden> {
+    hidden
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 #[derive(Clone)]
@@ -431,10 +479,15 @@ impl DesktopApp {
             #[cfg(test)]
             test_pause_before_effects: Mutex::new(None),
             post_save_hooks: Mutex::new(Vec::new()),
+            device_missing: OnceLock::new(),
             explicit_credential_saves: Mutex::new(BTreeMap::new()),
             cancel: CancellationToken::new(),
             running: RunningWork::default(),
             due: Due::default(),
+            hidden: Arc::default(),
+            native_services: OnceLock::new(),
+            this_pc: OnceLock::new(),
+            usage: Mutex::default(),
         }
     }
 
@@ -495,6 +548,32 @@ impl DesktopApp {
         self.cancel.child_token()
     }
 
+    /// The names of the services that this computer can run without Docker. Said once.
+    pub fn set_native_services(&self, names: Vec<String>) {
+        let _ = self.native_services.set(names);
+    }
+
+    /// Who knows this computer, so that the state of Docker can say what is missing. Said once.
+    pub fn set_this_pc(&self, pc: Arc<dyn ThisPc>) {
+        let _ = self.this_pc.set(pc);
+    }
+
+    /// What Docker says, and which services run without it. All that shows or uses the state of
+    /// Docker takes this one.
+    pub async fn runtime_status(&self) -> crate::RuntimeStatus {
+        let cancel = self.cancellation_token();
+        let mut status = self.engines.runtime.status(cancel).await;
+        status.native_services = self.native_services.get().cloned().unwrap_or_default();
+        status.native_available = !status.native_services.is_empty();
+        let locale = self.active_locale().unwrap_or_else(i18n::current);
+        let pc = self.this_pc.get();
+        status.judge(&locale, pc.map(|pc| pc.hints()).unwrap_or_default());
+        if let Some(pc) = pc {
+            status.setup_task = pc.setup_task(&status, &locale);
+        }
+        status
+    }
+
     /// The steps that a shutdown waits for.
     pub fn running(&self) -> &RunningWork {
         &self.running
@@ -512,11 +591,49 @@ impl DesktopApp {
         self.cancel.cancel();
     }
 
+    /// From now on no text that any task shows or saves has the secrets that `filter` takes out.
+    /// For secrets that are in use and not saved, so that nobody else could know them.
+    pub fn hide_in_texts(
+        &self,
+        filter: impl Fn(&str) -> String + Send + Sync + 'static,
+    ) -> HiddenTexts {
+        let mut hidden = lock_hidden(&self.hidden);
+        let id = hidden.next;
+        hidden.next += 1;
+        hidden.filters.insert(id, Arc::new(filter));
+        HiddenTexts {
+            hidden: Arc::clone(&self.hidden),
+            id,
+        }
+    }
+
+    /// `text` without the secrets of [`Self::hide_in_texts`].
+    pub fn without_hidden(&self, text: &str) -> String {
+        let filters: Vec<TextFilter> = lock_hidden(&self.hidden)
+            .filters
+            .values()
+            .cloned()
+            .collect();
+        filters
+            .iter()
+            .fold(text.to_owned(), |text, filter| filter(&text))
+    }
+
+    /// Whether `why` is only that the app closes. Nothing is wrong then, so it goes to whoever
+    /// asked, and into no history and no list of errors.
+    pub fn only_closing(&self, why: &str) -> bool {
+        self.cancellation_token().is_cancelled()
+            && why == crate::i18n::say("go.runtime.lock.closing", &[])
+    }
+
     /// Emit an `app:error` event (D12).
     pub fn emit_error(&self, scope: &str, err: &str) {
+        if self.only_closing(err) {
+            return;
+        }
         self.events.emit(AppEvent::Error {
             scope: scope.to_owned(),
-            error: err.to_owned(),
+            error: self.without_hidden(err),
         });
     }
 
@@ -524,7 +641,7 @@ impl DesktopApp {
     pub fn emit_notice(&self, scope: &str, message: &str) {
         self.events.emit(AppEvent::Notice {
             scope: scope.to_owned(),
-            message: message.to_owned(),
+            message: self.without_hidden(message),
         });
     }
 
@@ -970,6 +1087,16 @@ impl DesktopApp {
         })
     }
 
+    /// Say what startup found about an old pairing key. No later start finds it again. The other
+    /// effects stay for [`Self::deliver_startup_effects`].
+    pub fn say_startup_notice(&self) {
+        let recovered = self.startup_recovery.lock().ok();
+        let notice = recovered.and_then(|mut found| found.as_mut()?.legacy_notice.take());
+        if let Some(notice) = notice {
+            self.emit_notice("pairing", &notice);
+        }
+    }
+
     /// Deliver the effects of a pairing publication that startup completed (a Leave's
     /// firewall removal included). The GUI calls this once startup is ready; the next
     /// save also delivers it, whichever runs first.
@@ -1147,6 +1274,15 @@ impl DesktopApp {
         }))
     }
 
+    /// The key of the devices that report here, for the server that checks it. No answer to the
+    /// window may hold it. Empty when none could be read or made.
+    pub fn fleet_key(&self) -> Result<cashpilot_desktop_runtime::keychain::Secret, String> {
+        let guard = self.lock_state()?;
+        Ok(cashpilot_desktop_runtime::keychain::Secret::new(
+            require_ready(&guard)?.fleet_key.clone(),
+        ))
+    }
+
     /// The saved server address, read at the click, as `open_my_server` opens it.
     pub fn my_server_link(&self) -> Result<String, String> {
         let guard = self.lock_state()?;
@@ -1238,7 +1374,7 @@ impl DesktopApp {
         let ip_checks = IpChecksView {
             mode: effective_ip_checks_mode(&cfg.ip_checks).to_owned(),
             lists: inspect_ip_quality_lists(&app_dir.join("data")),
-            networks: None,
+            networks: Some(inspect_network_table(&app_dir.join("data"))),
         };
 
         Ok(SettingsState {
@@ -1269,7 +1405,8 @@ impl DesktopApp {
 
         // Pre-validate non-pairing settings before touching pairing or disk.
         let mut preview_cfg = snapshot_cfg.clone();
-        let _ = apply_settings(&locale, &mut preview_cfg, env_proxied_only, values)?;
+        let files = self.engines.runtime.start_programs().any();
+        let _ = apply_settings(&locale, &mut preview_cfg, env_proxied_only, files, values)?;
 
         let has_addr = values.contains_key("upstreamUrl");
         let has_key = values.contains_key("upstreamKey");
@@ -1414,8 +1551,11 @@ impl DesktopApp {
                     // delivered, as on the direct publication path; the caller gets the error.
                     let (committed_cfg, _) = load_config(&dir)?;
                     let mut disk_cfg = committed_cfg.clone();
-                    match apply_settings(&locale, &mut disk_cfg, env_proxied_only, &values) {
+                    match apply_settings(&locale, &mut disk_cfg, env_proxied_only, files, &values)
+                    {
                         Ok(outcome) => {
+                            // The join is complete, so nothing can take it back.
+                            disk_cfg.set_hub_note(None);
                             match write_config_atomic_report_published(&dir, &disk_cfg) {
                                 Ok(()) => {
                                     let collect_interval = disk_cfg.collect_interval_minutes;
@@ -1507,6 +1647,7 @@ impl DesktopApp {
                     &kc_lock,
                     firewall_needed,
                     env_proxied_only,
+                    files,
                     &values,
                     &pairing_plan,
                     write_file_atomic,
@@ -1626,6 +1767,9 @@ impl DesktopApp {
         }
         if outcome.isolation_changed {
             self.due.fence.notify_one();
+        }
+        if outcome.ip_checks_changed {
+            self.due.ip_checks.notify_one();
         }
         if seq < *delivered {
             // A newer commit superseded this one's pairing effects and hooks, but not a
@@ -1763,6 +1907,32 @@ impl DesktopApp {
         credentials::delete_credentials_with_key(store, &key, slug)
     }
 
+    /// Read the last completed check from the same registry as the device-link retries.
+    pub fn register_device_check(
+        &self,
+        missing: impl Fn(&str, &str, &BTreeMap<String, String>) -> bool + Send + Sync + 'static,
+    ) {
+        let _ = self.device_missing.set(Box::new(missing));
+    }
+
+    /// The device of each service here, and those that the provider misses. A reply for an old
+    /// device or an old account must not offer its claim link after a change.
+    fn checked_devices(
+        &self,
+        logins: BTreeMap<String, (String, BTreeMap<String, String>)>,
+        fallback: BTreeMap<String, Vec<String>>,
+    ) -> (BTreeMap<String, String>, BTreeMap<String, Vec<String>>) {
+        let unlinked = self.device_missing.get().map_or(fallback, |missing| {
+            logins
+                .iter()
+                .filter(|(slug, (id, login))| missing(slug, id, login))
+                .map(|(slug, (id, _))| (slug.clone(), vec![id.clone()]))
+                .collect()
+        });
+        let running = logins.into_iter().map(|(slug, (id, _))| (slug, id));
+        (running.collect(), unlinked)
+    }
+
     /// Set unlinked device IDs reported by collectors (for E14 notification bell).
     pub fn set_unlinked_devices(
         &self,
@@ -1799,6 +1969,22 @@ impl DesktopApp {
         Ok(())
     }
 
+    /// The alerts that other parts of the app give, in the order of the bell (Go
+    /// `App.notifications`): Activity, a copy without traffic, then `images`. A new source gets its
+    /// line here, so that the bell and the state both have it.
+    fn other_alerts(
+        &self,
+        locale: &str,
+        images: Vec<Notification>,
+    ) -> Result<Vec<Notification>, String> {
+        let mut alerts =
+            self.with_store(|store| activity_notifications(store, locale, now_unix()))?;
+        let guard = self.lock_state()?;
+        alerts.extend(require_ready(&guard)?.stalls.iter().cloned());
+        alerts.extend(images);
+        Ok(alerts)
+    }
+
     /// Name the direct containers that are not in line yet with what may run from this
     /// computer's own IP. The bell shows them until this is called without any.
     pub fn set_unsettled(&self, unsettled: Vec<String>) -> Result<(), String> {
@@ -1809,21 +1995,50 @@ impl DesktopApp {
 
     /// Tell the user what the app did in Docker by itself, or could not do. A message on the
     /// screen goes away, and at the start nobody may look yet, so the bell keeps it, once, until
-    /// the app ends.
-    pub fn tell(&self, text: &str) {
-        let new = self.lock_state().is_ok_and(|mut guard| {
-            require_ready_mut(&mut guard).is_ok_and(|core| {
-                let new = !core.told.iter().any(|told| told == text);
-                if new {
-                    core.told.truncate(MAX_TOLD - 1);
-                    core.told.insert(0, text.to_owned());
-                }
-                new
-            })
+    /// the app ends. `false`: the app has no bell now, because it starts or ends, so nobody was
+    /// told.
+    pub fn tell(&self, text: &str) -> bool {
+        let text = &self.without_hidden(text);
+        let new = self.lock_state().and_then(|mut guard| {
+            let core = require_ready_mut(&mut guard)?;
+            let new = !core.told.contains(text);
+            if new {
+                core.told.truncate(MAX_TOLD - 1);
+                core.told.insert(0, text.to_owned());
+            }
+            Ok(new)
         });
-        if new {
+        if new == Ok(true) {
             self.emit_error("containers", text);
             self.events.emit(AppEvent::Changed);
+        }
+        new.is_ok()
+    }
+
+    /// What the first copy of `slug` uses now. `None`: not known. Both `None` forget it, which each
+    /// change of the service does, so that no figure is shown for a copy that it is not of.
+    pub fn note_usage(&self, slug: &str, cpu_percent: Option<f64>, memory_mb: Option<f64>) {
+        let mut usage = self
+            .usage
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if cpu_percent.is_none() && memory_mb.is_none() {
+            usage.remove(slug);
+        } else {
+            usage.insert(slug.to_owned(), (cpu_percent, memory_mb));
+        }
+    }
+
+    /// Put into each row what [`Self::note_usage`] was told. A service that does not run uses
+    /// nothing that anybody measured, so its row has none.
+    pub fn fill_usage(&self, rows: &mut [DeploymentRecord]) {
+        let usage = self
+            .usage
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for row in rows {
+            let known = usage.get(&row.slug).filter(|_| row.status == "running");
+            (row.cpu_percent, row.memory_mb) = known.copied().unwrap_or_default();
         }
     }
 
@@ -1901,7 +2116,7 @@ impl DesktopApp {
     /// the lifecycle or store mutexes across engine I/O.
     pub async fn notifications(&self) -> Result<Vec<Notification>, String> {
         self.ready()?;
-        let runtime_status = self.engines.runtime.status(self.cancellation_token()).await;
+        let runtime_status = self.runtime_status().await;
 
         let (locale, joined, catalog_meta, ended, unlinked_devices, reminders, master_key) = {
             let guard = self.lock_state()?;
@@ -1923,7 +2138,7 @@ impl DesktopApp {
             )
         };
 
-        let (deployments, earnings, pending_links, running_device_ids) = {
+        let (deployments, earnings, pending_links, device_logins, images) = {
             let store_guard = self.lock_store()?;
             let store = store_guard
                 .as_ref()
@@ -1931,20 +2146,19 @@ impl DesktopApp {
             let deployments = query_deployments(store)?;
             let earnings = query_latest_earnings(store, &ended)?;
             let pending_links = query_pending_device_links(store)?;
-            let running =
-                resolve_running_device_ids(store, &master_key, &deployments, &catalog_meta);
-            (deployments, earnings, pending_links, running)
+            let running = resolve_running_devices(store, &master_key, &deployments, &catalog_meta);
+            let images = image_update_notifications(store, &locale, &deployments, &catalog_meta)?;
+            (deployments, earnings, pending_links, running, images)
         };
 
+        let (running_device_ids, unlinked_devices) =
+            self.checked_devices(device_logins, unlinked_devices);
         let outdated = outdated_services(&deployments, &catalog_meta);
-        let (stalls, unsettled, told) = {
+        let stalls = self.other_alerts(&locale, images)?;
+        let (unsettled, told) = {
             let guard = self.lock_state()?;
             let core = require_ready(&guard)?;
-            (
-                core.stalls.clone(),
-                core.unsettled.clone(),
-                core.told.clone(),
-            )
+            (core.unsettled.clone(), core.told.clone())
         };
         Ok(build_notifications(&NotificationInputs {
             locale: &locale,
@@ -1973,7 +2187,7 @@ impl DesktopApp {
             Err(error) if error == ERR_SETTINGS_LOCKED => return Err(error),
             _ => {}
         }
-        let runtime_status = self.engines.runtime.status(self.cancellation_token()).await;
+        let runtime_status = self.runtime_status().await;
         let isolation = Some(
             self.engines
                 .lan_fence
@@ -2007,38 +2221,39 @@ impl DesktopApp {
             )
         };
 
-        let (deployments, earnings, service_details, pending_links, running_device_ids) = {
+        let (deployments, earnings, service_details, pending_links, device_logins, images) = {
             let store_guard = self.lock_store()?;
             let store = store_guard
                 .as_ref()
                 .ok_or_else(|| "desktop store is closed".to_owned())?;
-            let deployments = query_deployments(store)?;
+            let mut deployments = query_deployments(store)?;
+            self.fill_usage(&mut deployments);
             let earnings = query_latest_earnings(store, &ended)?;
             let service_details = query_service_details(store)?;
             let pending_links = query_pending_device_links(store)?;
-            let running =
-                resolve_running_device_ids(store, &master_key, &deployments, &catalog_meta);
+            let running = resolve_running_devices(store, &master_key, &deployments, &catalog_meta);
+            let images = image_update_notifications(store, &locale, &deployments, &catalog_meta)?;
             (
                 deployments,
                 earnings,
                 service_details,
                 pending_links,
                 running,
+                images,
             )
         };
 
+        let (running_device_ids, unlinked_devices) =
+            self.checked_devices(device_logins, unlinked_devices);
         let outdated = outdated_services(&deployments, &catalog_meta);
         let joined = cfg.mode == "follower";
         let active_reminders = if joined { Vec::new() } else { reminders };
 
-        let (stalls, unsettled, told) = {
+        let bell = self.other_alerts(&locale, images)?;
+        let (unsettled, told) = {
             let guard = self.lock_state()?;
             let core = require_ready(&guard)?;
-            (
-                core.stalls.clone(),
-                core.unsettled.clone(),
-                core.told.clone(),
-            )
+            (core.unsettled.clone(), core.told.clone())
         };
         let notifications = build_notifications(&NotificationInputs {
             locale: &locale,
@@ -2052,7 +2267,7 @@ impl DesktopApp {
             running_device_ids: &running_device_ids,
             pending_device_links: &pending_links,
             reminders: &active_reminders,
-            stalls: &stalls,
+            stalls: &bell,
             unsettled: &unsettled,
             told: &told,
         });
@@ -2112,6 +2327,7 @@ impl DesktopApp {
             hostname,
             collector_fields: BTreeMap::new(),
             credential_checks: Vec::new(),
+            balance_readers: Vec::new(),
             scaling: BTreeMap::new(),
             copies: BTreeMap::new(),
             added_devices: BTreeMap::new(),
@@ -2892,6 +3108,7 @@ fn save_settings_locked_with(
     keychain_lock: &KeychainLockPath,
     firewall_needed: bool,
     env_proxied_only: bool,
+    secret_files: bool,
     values: &BTreeMap<String, String>,
     pairing_plan: &PairingPlan,
     write_pairing: impl FnOnce(&Path, &[u8]) -> Result<(), String>,
@@ -2899,7 +3116,13 @@ fn save_settings_locked_with(
 ) -> Result<LockedSave, String> {
     let (disk_cfg, _) = load_config(app_dir)?;
     let mut next_cfg = disk_cfg.clone();
-    let mut outcome = apply_settings(locale, &mut next_cfg, env_proxied_only, values)?;
+    let mut outcome = apply_settings(
+        locale,
+        &mut next_cfg,
+        env_proxied_only,
+        secret_files,
+        values,
+    )?;
 
     let PairingPlan::Publish {
         expected_revision,
@@ -2909,6 +3132,15 @@ fn save_settings_locked_with(
         left,
     } = pairing_plan
     else {
+        // Nothing can take back a join that is complete. A join that goes back to another server
+        // leaves this computer a member, so "on" does not wait there. Only a hub that was on
+        // before that join comes back.
+        if let Ok(Some(live)) = read_pairing_file(app_dir)
+            && (live.revision == next_cfg.pairing_revision
+                || (!live.server_url.is_empty() && disk_cfg.hub_note().is_none()))
+        {
+            next_cfg.set_hub_note(None);
+        }
         return match write_final_config(app_dir, &next_cfg) {
             Ok(()) => Ok(LockedSave {
                 cfg: next_cfg,
@@ -2948,6 +3180,8 @@ fn save_settings_locked_with(
     next_cfg.upstream_url = marker_cfg.upstream_url.clone();
     next_cfg.pairing_revision = marker_cfg.pairing_revision.clone();
     next_cfg.mode = marker_cfg.mode.clone();
+    // The pairing is complete, so nothing can take it back.
+    next_cfg.set_hub_note(None);
     // Go applies this setting after publication, when Leave has switched back to lead.
     if next_cfg.mode == "follower" {
         next_cfg.fleet_server_enabled = false;
@@ -3805,6 +4039,10 @@ fn publish_pairing_locked_with_report(
             cfg.pairing_revision, disk_rev
         ));
     }
+    // A first pairing keeps them until it is complete: they can be its source.
+    if !disk_rev.is_empty() {
+        remove_old_pairing_files(app_dir)?;
+    }
 
     let mut rev_bytes = [0u8; 8];
     getrandom::fill(&mut rev_bytes)
@@ -4153,15 +4391,17 @@ fn publish_pairing_locked_with_report(
     let prev_pairing_revision = cfg.pairing_revision.clone();
     let prev_mode = cfg.mode.clone();
     let prev_fleet_server_enabled = cfg.fleet_server_enabled;
+    let prev_hub_note = cfg.hub_note();
 
-    cfg.upstream_url = server_url.to_owned();
-    cfg.pairing_revision = next_rev.clone();
     if server_url.is_empty() {
         cfg.mode = "lead".to_owned();
+        cfg.set_hub_note(None);
     } else {
         cfg.mode = "follower".to_owned();
-        cfg.fleet_server_enabled = false;
+        cfg.hub_off_for_join(disk_rev, &next_rev, true);
     }
+    cfg.upstream_url = server_url.to_owned();
+    cfg.pairing_revision = next_rev.clone();
 
     match write_config_atomic_report_published(app_dir, cfg) {
         Ok(()) => {}
@@ -4170,6 +4410,7 @@ fn publish_pairing_locked_with_report(
             cfg.pairing_revision = prev_pairing_revision;
             cfg.mode = prev_mode;
             cfg.fleet_server_enabled = prev_fleet_server_enabled;
+            cfg.set_hub_note(prev_hub_note);
             if let Some(slot) = staged.take() {
                 slot.roll_back(app_dir, backend);
             }
@@ -4198,6 +4439,7 @@ fn publish_pairing_locked_with_report(
         cfg.pairing_revision = prev_pairing_revision;
         cfg.mode = prev_mode;
         cfg.fleet_server_enabled = prev_fleet_server_enabled;
+        cfg.set_hub_note(prev_hub_note);
         return Err(match write_config_atomic_report_published(app_dir, cfg) {
             Ok(()) => {
                 // Rollback of config.json is durable: put the shared entry back and
@@ -5640,12 +5882,13 @@ fn creds_configured(creds: &BTreeMap<String, String>, required_keys: &[String]) 
         .all(|k| creds.get(k).is_some_and(|v| !v.trim().is_empty()))
 }
 
-fn resolve_running_device_ids(
+/// The device of each service here, with the saved credentials that name it.
+fn resolve_running_devices(
     store: &Store,
     key: &MasterKey,
     deployments: &[DeploymentRecord],
     meta: &[CatalogEntryMeta],
-) -> BTreeMap<String, String> {
+) -> BTreeMap<String, (String, BTreeMap<String, String>)> {
     let by_slug: BTreeMap<&str, &CatalogEntryMeta> =
         meta.iter().map(|m| (m.slug.as_str(), m)).collect();
     let mut out = BTreeMap::new();
@@ -5659,9 +5902,9 @@ fn resolve_running_device_ids(
         if let Ok(creds) = credentials::get_credentials(store, key, &dep.slug)
             && let Some(id) = creds.get(&link.id_env)
         {
-            let trimmed = id.trim();
+            let trimmed = id.trim().to_owned();
             if !trimmed.is_empty() {
-                out.insert(dep.slug.clone(), trimmed.to_owned());
+                out.insert(dep.slug.clone(), (trimmed, creds));
             }
         }
     }
@@ -5672,7 +5915,8 @@ fn outdated_services(deployments: &[DeploymentRecord], meta: &[CatalogEntryMeta]
     let by_slug: BTreeMap<&str, &CatalogEntryMeta> =
         meta.iter().map(|m| (m.slug.as_str(), m)).collect();
     let mut out = Vec::new();
-    for dep in deployments {
+    // A program without Docker has the address of its download where the others have an image.
+    for dep in deployments.iter().filter(|d| d.runtime != "native") {
         let Some(entry) = by_slug.get(dep.slug.as_str()) else {
             continue;
         };
@@ -5692,7 +5936,7 @@ fn query_deployments(store: &Store) -> Result<Vec<DeploymentRecord>, String> {
     let mut stmt = store
         .connection()
         .prepare(
-            "SELECT slug, container_id, name, image, status, runtime, cpu_percent, memory_mb,
+            "SELECT slug, container_id, name, image, status, runtime,
                     custom_image, instances, wallet_address, created_at, updated_at
              FROM deployments ORDER BY slug ASC",
         )
@@ -5706,13 +5950,12 @@ fn query_deployments(store: &Store) -> Result<Vec<DeploymentRecord>, String> {
                 image: row.get(3)?,
                 status: row.get(4)?,
                 runtime: row.get(5)?,
-                cpu_percent: row.get(6)?,
-                memory_mb: row.get(7)?,
-                custom_image: row.get(8)?,
-                instances: row.get(9)?,
-                wallet_address: row.get(10)?,
-                created_at: row.get(11)?,
-                updated_at: row.get(12)?,
+                custom_image: row.get(6)?,
+                instances: row.get(7)?,
+                wallet_address: row.get(8)?,
+                created_at: row.get(9)?,
+                updated_at: row.get(10)?,
+                ..DeploymentRecord::default()
             })
         })
         .map_err(|e| format!("failed to map deployments: {e}"))?;
@@ -5994,7 +6237,7 @@ mod tests {
         set_hook(None);
         assert_eq!(std::fs::read_to_string(&config).unwrap(), old);
         let why = refused.unwrap_err();
-        assert!(why.contains("Open CashPilot again"), "{why}");
+        assert!(why.contains("Open CashPilotClub again"), "{why}");
     }
 
     /// Settings that appear between the decision and the save were not looked at.
@@ -6016,7 +6259,7 @@ mod tests {
         set_hook(None);
         assert_eq!(std::fs::read_to_string(&config).unwrap(), other);
         let why = refused.unwrap_err();
-        assert!(why.contains("Open CashPilot again"), "{why}");
+        assert!(why.contains("Open CashPilotClub again"), "{why}");
     }
 
     /// A backup of an older config.json comes back between the decision and the recovery of an
@@ -6063,7 +6306,7 @@ mod tests {
             );
             assert_eq!(others(), before, "{what}");
             let why = refused.unwrap_err();
-            assert!(why.contains("Open CashPilot again"), "{what}: {why}");
+            assert!(why.contains("Open CashPilotClub again"), "{what}: {why}");
         }
     }
 
@@ -6274,6 +6517,7 @@ mod tests {
             "en",
             &backend,
             &Ok(None),
+            false,
             false,
             false,
             &values,
@@ -6679,6 +6923,7 @@ mod tests {
         assert_eq!(restored.mode, "lead");
         assert_eq!(restored.upstream_url, "");
         assert!(restored.fleet_server_enabled);
+        assert_eq!(restored.hub_note(), None);
         assert_eq!(cfg.pairing_revision, "rev-old");
     }
 
@@ -6727,6 +6972,7 @@ mod tests {
             "en",
             &backend,
             &Ok(None),
+            false,
             false,
             false,
             &values,
@@ -7700,6 +7946,61 @@ mod tests {
                 .any(|c| c == "remove_rule:CashPilot.Desktop.ServerCommands:rev=rev-left"),
             "{calls:?}"
         );
+    }
+
+    /// The notice about an old key is consumed by the start that finds it. It is said once, and
+    /// the removal of the firewall rule waits for who can answer its question.
+    #[tokio::test]
+    async fn the_startup_notice_is_said_without_the_other_effects() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut opts = start_current(dir.path());
+        opts.other_accounts = |_| None;
+        seed_pairing(dir.path(), "rev-left", "", true);
+        write_firewall_retire_marker(dir.path(), "rev-left", SERVER_COMMANDS_FIREWALL_RULE_ID)
+            .unwrap();
+        write_owned_retire_markers(
+            dir.path(),
+            &[PendingOwnedRetire {
+                account: ACCOUNT_PAIRING.to_owned(),
+                fallback: FALLBACK_PAIRING.to_owned(),
+                revision: "rev-go".to_owned(),
+                owner: pairing_owner_id(dir.path()),
+                check_legacy_notice: true,
+            }],
+        )
+        .unwrap();
+        let untagged = r#"{"revision":"rev-go","worker":"wk-go","enrolment":""}"#;
+        let kc = Arc::new(FakeKeychain::default());
+        crate::traits::Keychain::set(
+            kc.as_ref(),
+            KEYRING_SERVICE,
+            ACCOUNT_PAIRING,
+            &Secret::new(untagged.to_owned()),
+        )
+        .unwrap();
+        let firewall = Arc::new(crate::traits::FakeFirewall::new(true));
+        let mut engines = engines_with(
+            Arc::new(crate::traits::FakeLanFence::default()),
+            Arc::clone(&firewall),
+        );
+        engines.keychain = kc;
+        let events = Arc::new(crate::events::RecordingEventSink::default());
+        let app = DesktopApp::new(engines, Arc::clone(&events) as _);
+        app.startup(opts).unwrap();
+        let said = || {
+            let all = events.events();
+            let old_key = |e: &&AppEvent| matches!(e, AppEvent::Notice { scope, message } if scope == "pairing" && message.contains(ACCOUNT_PAIRING));
+            all.iter().filter(old_key).count()
+        };
+        app.say_startup_notice();
+        assert_eq!(said(), 1);
+        assert_eq!(firewall.calls(), Vec::<String>::new());
+        assert!(read_firewall_retire_marker(dir.path()).unwrap().is_some());
+
+        app.say_startup_notice();
+        app.deliver_startup_effects().await;
+        assert_eq!(said(), 1);
+        assert_eq!(firewall.calls().len(), 1);
     }
 
     /// A start whose account keychain lock fails leaves an interrupted Leave pending.
@@ -8832,6 +9133,100 @@ mod tests {
         }
     }
 
+    /// The app ends between the two writes of a join that Settings saved. The start that takes
+    /// the join back turns the hub on again, unless the user turned it off meanwhile. A join that
+    /// is completed keeps it off.
+    #[tokio::test]
+    async fn a_join_that_is_taken_back_turns_the_hub_on_again() {
+        use crate::traits::{Keychain, KeychainError};
+        let start = |dir: &Path, kc: &Arc<FakeKeychain>| {
+            let (mut engines, _, _) = test_engines();
+            engines.keychain = Arc::clone(kc) as Arc<dyn Keychain>;
+            let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
+            app.startup(start_current(dir)).unwrap();
+            app
+        };
+        const OLD: &str = "https://old.example.test:8443";
+        for (server_before, hub_before, choices, proven, hub_after) in [
+            ("", true, &[][..], false, true),
+            ("", false, &[], false, false),
+            ("", true, &["false"], false, false),
+            ("", true, &["true"], false, true),
+            ("", false, &["true"], false, true),
+            ("", true, &["false", "true"], false, true),
+            ("", false, &["true", "false"], false, false),
+            ("", true, &[], true, false),
+            ("", false, &["true"], true, false),
+            // It goes back to the server from before. A member never becomes a hub by that.
+            (OLD, false, &["true"], false, false),
+            (OLD, false, &["false", "true"], false, false),
+            (OLD, true, &[], false, true),
+        ] {
+            let case = format!(
+                "from {server_before:?}, hub {hub_before}, choices {choices:?}, proven {proven}"
+            );
+            let dir = tempfile::TempDir::new().unwrap();
+            let mut cfg = seed_pairing(dir.path(), "rev-old", server_before, false);
+            cfg.fleet_server_enabled = hub_before;
+            save_config(dir.path(), &cfg).unwrap();
+            let kc = Arc::new(FakeKeychain::new(false));
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                publish_pairing_locked_with(
+                    dir.path(),
+                    &KeychainBackendAdapter(kc.as_ref()),
+                    &Ok(None),
+                    false,
+                    &mut cfg,
+                    "rev-old",
+                    "https://hub.example.test:8443",
+                    "enr",
+                    "",
+                    false,
+                    |_path, _bytes| panic!("crash"),
+                )
+            }));
+            let (now, _) = load_config(dir.path()).unwrap();
+            assert_eq!(now.mode, "follower", "{case}");
+            assert!(!now.fleet_server_enabled, "{case}");
+            assert_eq!(now.hub_note().is_some(), hub_before, "{case}");
+            if !proven {
+                let (account, fallback) = pairing_slot(true);
+                let _ = kc.delete(KEYRING_SERVICE, account);
+                let _ = std::fs::remove_file(dir.path().join(fallback));
+            }
+
+            // Nothing can tell yet whether the join is proven, and the user saves the switch.
+            for &choice in choices {
+                let down = KeychainError::Unavailable("no Secret Service".to_owned());
+                kc.set_get_error(Some(down));
+                let app = start(dir.path(), &kc);
+                let switch = BTreeMap::from([("fleetServerEnabled".to_owned(), choice.to_owned())]);
+                app.save_settings(&switch).await.unwrap();
+                app.shutdown().unwrap();
+                let (now, _) = load_config(dir.path()).unwrap();
+                assert_eq!(now.mode, "follower", "{case}");
+                assert!(!now.fleet_server_enabled, "{case}: a member is no hub");
+                kc.set_get_error(None);
+            }
+
+            let app = start(dir.path(), &kc);
+            let (now, _) = load_config(dir.path()).unwrap();
+            let member = proven || !server_before.is_empty();
+            assert_eq!(now.mode == "follower", member, "{case}");
+            assert_eq!(now.fleet_server_enabled, hub_after, "{case}");
+            assert_eq!(live_config(&app).fleet_server_enabled, hub_after, "{case}");
+            if proven {
+                // The join is complete, so "on" changes nothing and leaves no note.
+                let switch = BTreeMap::from([("fleetServerEnabled".to_owned(), "true".to_owned())]);
+                app.save_settings(&switch).await.unwrap();
+                let (now, _) = load_config(dir.path()).unwrap();
+                assert!(!now.fleet_server_enabled, "{case}: a member is no hub");
+                assert_eq!(now.hub_note(), None, "{case}");
+            }
+            app.shutdown().unwrap();
+        }
+    }
+
     /// Carried row D19, deliberate: while an interrupted join cannot be checked (no
     /// Secret Service, no fallback value), the app starts, but the direct Settings
     /// publications, an address-only join and a Leave, are both refused by the
@@ -9133,6 +9528,65 @@ mod tests {
             std::fs::read(dir.path().join(PAIRING_FILE)).unwrap(),
             pairing_before
         );
+    }
+
+    /// A save that joins or leaves removes the old pairing files before it changes
+    /// `config.json`. So the next start can complete a change that stopped in between, and
+    /// when a file cannot be removed nothing has changed.
+    #[test]
+    fn old_pairing_files_never_block_a_start_after_a_stopped_save() {
+        use cashpilot_desktop_runtime::config::LEGACY_1X_FILES;
+        const OLD: &str = "https://old-hub.example.test:8443";
+        const NEW: &str = "https://new-hub.example.test:8443";
+        for (server, key, left) in [(NEW, "enr-new", false), ("", "", true)] {
+            for removable in [true, false] {
+                let case = format!("left {left}, removable {removable}");
+                let dir = tempfile::TempDir::new().unwrap();
+                let mut cfg = seed_pairing(dir.path(), "rev-old", OLD, false);
+                assert!(!pairing_owner_id(dir.path()).is_empty());
+                for name in LEGACY_1X_FILES {
+                    let path = dir.path().join(name);
+                    if removable {
+                        std::fs::write(path, "leftover").unwrap();
+                    } else {
+                        std::fs::create_dir_all(path.join("kept")).unwrap();
+                    }
+                }
+                let (engines, kc, _) = test_engines();
+                let app = DesktopApp::new(engines, Arc::new(crate::events::NoopEventSink));
+                // It ends like a process that stops right before it writes pairing.json.
+                let saved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    publish_pairing_locked_with(
+                        dir.path(),
+                        &KeychainBackendAdapter(kc.as_ref()),
+                        &Ok(None),
+                        false,
+                        &mut cfg,
+                        "rev-old",
+                        server,
+                        key,
+                        "",
+                        left,
+                        |_path, _bytes| panic!("stopped"),
+                    )
+                }));
+                let started = app.startup(StartupOptions::new(dir.path())).map(|_| ());
+                assert_eq!(started, Ok(()), "{case}");
+                let (cfg, _) = load_config(dir.path()).unwrap();
+                let pairing = read_pairing_file(dir.path()).unwrap().unwrap();
+                assert_eq!(cfg.pairing_revision, pairing.revision, "{case}");
+                assert_eq!(cfg.upstream_url, pairing.server_url, "{case}");
+                if removable {
+                    assert!(saved.is_err(), "{case}");
+                    assert_ne!(pairing.revision, "rev-old", "{case}");
+                    assert_eq!(pairing.server_url, server, "{case}");
+                } else {
+                    assert!(saved.unwrap().is_err(), "{case}");
+                    assert_eq!(pairing.revision, "rev-old", "{case}");
+                    assert_eq!(pairing.server_url, OLD, "{case}");
+                }
+            }
+        }
     }
 
     /// Both pairing.json writers (a publication, and the recovery that completes an

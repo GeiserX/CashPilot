@@ -1,9 +1,15 @@
+use cashpilot_desktop_runtime::handover::guard;
+use cashpilot_desktop_runtime::handover::old_vm::{OsVmHost, VmHost, notice};
 use serde_json::{Value, json};
 use std::process::{Command, Output, Stdio};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// Longer than any command here takes, also on a computer that is busy.
 const LIMIT: Duration = Duration::from_secs(60);
+
+/// The program looks at the other copies of itself, so the tests here start one at a time.
+static RUN_LOCK: Mutex<()> = Mutex::new(());
 
 /// Run the program with what `with` gives it. It has an empty home and data folder and no Docker,
 /// and it is ended after [`LIMIT`].
@@ -12,6 +18,8 @@ const LIMIT: Duration = Duration::from_secs(60);
 /// open the app of whoever runs the tests, and the keychain and the jobs of the system do not
 /// follow `HOME`. So the program is looked at before it starts.
 fn run(with: impl FnOnce(&mut Command) -> &mut Command) -> Output {
+    // First, so that it goes last: the program has ended and its handle is closed by then.
+    let _run_guard = RUN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let program = env!("CARGO_BIN_EXE_cashpilot-desktop");
     if cfg!(not(feature = "gui")) {
         let plain = b"requires the gui feature";
@@ -160,31 +168,90 @@ fn local_permission_exposes_only_the_desktop_commands() {
     assert_eq!(
         commands,
         [
+            "accept_session_risk",
+            "add_fleet_device",
+            "apply_import",
             "background_helper_status",
             "cancel_setup",
+            "collect_service",
+            "command_worker_copy",
             "complete_onboarding",
+            "container_cli",
             "copy_secret",
+            "delete_activity_data",
+            "delete_custom_service",
+            "deploy_admin_step",
+            "deploy_service",
+            "deploy_service_leaving_route",
+            "deploy_service_wallet",
+            "deploy_service_with_admin_approval",
+            "deploy_to_worker",
             "desktop_info",
             "dismiss_release_notice",
             "docker_desktop_engine_ready",
+            "enable_isolation",
+            "export_compose",
+            "export_income_csv",
+            "get_activity",
+            "get_activity_detail",
             "get_app_state",
+            "get_copy_logs",
+            "get_credentials",
+            "get_earnings_summary",
+            "get_fleet_state",
+            "get_image_updates",
             "get_language_state",
+            "get_logs",
+            "get_mode_state",
             "get_settings_state",
+            "get_usage",
             "host_check",
+            "ignore_drift",
+            "install_background_helper",
+            "join_cash_pilot",
+            "list_custom_services",
+            "list_payouts",
             "open_link",
             "open_my_server",
             "open_windows_update",
+            "plan_service_removal",
+            "preflight_service",
+            "preview_import",
+            "record_payout",
+            "refresh_activity_networks",
+            "refresh_deployments",
+            "reminder_action",
             "remove_background_helper",
+            "remove_fleet_device",
+            "remove_payout",
+            "remove_service_report",
             "restart_now",
             "restart_to_firmware",
+            "retry_server_commands_firewall_removal",
+            "reveal_wallet_seed",
+            "revoke_session_risk",
+            "run_image_updates",
             "run_setup_step",
+            "save_credentials",
+            "save_custom_service",
+            "save_image_updates",
             "save_settings",
+            "set_activity_enabled",
             "set_language",
             "setup_resume",
             "sign_out_now",
+            "start_as_lead",
             "start_docker_desktop",
+            "start_note_shown",
+            "start_service",
+            "start_service_copy",
+            "stop_service",
+            "stop_service_copy",
+            "switch_to_lead",
             "take_setup_resume",
             "takeover_status",
+            "test_service_credentials",
+            "wallet_words_written",
         ]
     );
 }
@@ -224,20 +291,360 @@ fn registered_and_permitted_commands_are_the_same_list() {
     assert_eq!(registered, allowed, "gui.rs and permissions/local.toml");
 }
 
-/// As long as this version's helper does no work, only the takeover of an earlier version
-/// sets one up. No command of the window does.
+/// The dialog for a file is opened by Rust alone. The window has no plugin that the page could ask
+/// for one, and the only files that it may ask for are those of `money.rs`, by no path.
 #[test]
-fn only_the_takeover_sets_up_a_helper() {
-    assert!(include_str!("../src/gui.rs").contains("match takeover::run(&ctx) {"));
-    for source in [
-        include_str!("../src/gui.rs"),
-        include_str!("../src/shell.rs"),
-    ] {
-        let code = source.lines().filter(|l| !l.trim_start().starts_with("//"));
-        for line in code {
-            assert!(!line.contains("install_background_helper"), "{line}");
+fn the_page_cannot_open_a_file_dialog_or_name_a_file() {
+    let permission = include_str!("../permissions/local.toml");
+    let config = include_str!("../tauri.conf.json");
+    for text in [permission, config] {
+        for plugin in ["dialog", "fs:", "plugin:"] {
+            assert!(!text.contains(plugin), "{plugin}");
         }
     }
+    let window = include_str!("../src/gui.rs");
+    let plugins: Vec<_> = window.matches(".plugin(").collect();
+    assert_eq!(plugins.len(), 1, "a plugin beside the single instance");
+    let manifest = include_str!("../Cargo.toml");
+    let plugins = manifest.lines().filter(|l| l.starts_with("tauri-plugin-"));
+    let plugins: Vec<_> = plugins.filter_map(|l| l.split(' ').next()).collect();
+    assert_eq!(plugins, ["tauri-plugin-single-instance"]);
+}
+
+/// Every command of `money.rs`: what the page can give it, and whether closing the app waits for it.
+///
+/// A new one, or a new parameter, needs a look first. The page names no file and no folder: the user
+/// does, in the dialog. And what changes something takes `change`, or it could be cut off in the
+/// middle or begin while the app closes. Two of these change something and count it themselves: the
+/// export only while it writes, not while the dialog is open, and a balance in `EarningsApp`.
+#[test]
+fn every_money_command_is_known_here() {
+    let commands = [
+        "get_credentials(slug: String) off_worker",
+        "save_credentials(slug: String, values: Values) change",
+        "test_service_credentials(slug: String, values: Values) -",
+        "get_earnings_summary() off_worker",
+        "list_payouts(slug: String) off_worker",
+        "record_payout(slug: String, amount: f64, currency: String, method: String, date: String) change",
+        "remove_payout(id: i64) change",
+        "reminder_action(slug: String, rule: String, action: String, occurrence: String, days: i64) change",
+        "preview_import(req: ImportRequest) off_worker",
+        "apply_import(req: ImportApplyRequest) change",
+        "collect_service(slug: String) off_worker",
+        "export_income_csv(start: String, end: String, currency: String) off_worker",
+    ];
+    let source = include_str!("../src/money.rs");
+    assert_eq!(commands_of(source, "money: State<'_, Money>"), commands);
+}
+
+/// The same for `fleet.rs`. A deploy and a command change something on the worker.
+#[test]
+fn every_fleet_command_is_known_here() {
+    let commands = [
+        "get_fleet_state() off_worker",
+        "add_fleet_device(values: BTreeMap<String, String>) change",
+        "remove_fleet_device(id: i64) change",
+        "get_mode_state() off_worker",
+        "start_as_lead() change",
+        "switch_to_lead() change",
+        "retry_server_commands_firewall_removal() change",
+        "join_cash_pilot(req: JoinRequest) change",
+        "deploy_to_worker(slug: String, req: WorkerDeployRequest) change",
+        "command_worker_copy(worker_id: i64, slug: String, command: String, instance: i32, named: Vec<i32>) change",
+    ];
+    let source = include_str!("../src/fleet.rs");
+    assert_eq!(commands_of(source, "link: State<'_, Link>"), commands);
+}
+
+/// The same for `deploy.rs`. The two questions change nothing, and the export counts itself, as the
+/// one of the income does.
+#[test]
+fn every_deploy_command_is_known_here() {
+    let form = "slug: String, values: Values, image: Option<String>, instances: Option<u32>";
+    let commands = [
+        "preflight_service(slug: String) off_worker".to_owned(),
+        "deploy_admin_step(slug: String) off_worker".to_owned(),
+        format!("deploy_service({form}) change"),
+        format!("deploy_service_leaving_route({form}, proxy_id: i64) change"),
+        format!(
+            "deploy_service_with_admin_approval({form}, proxy_id: Option<i64>, approval: AdminStep) change"
+        ),
+        format!("deploy_service_wallet({form}, choice: WalletChoice) change"),
+        "reveal_wallet_seed(slug: String, typed_name: String) change".to_owned(),
+        "wallet_words_written(slug: String) off_worker".to_owned(),
+        "accept_session_risk(slug: String, text_version: String) change".to_owned(),
+        "revoke_session_risk(slug: String) change".to_owned(),
+        "list_custom_services() off_worker".to_owned(),
+        "save_custom_service(slug: String, definition: CustomDefinition) change".to_owned(),
+        "delete_custom_service(slug: String) change".to_owned(),
+        "export_compose(slugs: Vec<String>, arch: String) off_worker".to_owned(),
+    ];
+    let source = include_str!("../src/deploy.rs");
+    assert_eq!(commands_of(source, "local: State<'_, Local>"), commands);
+}
+
+/// The same for `services.rs`. What looks at a container only reads, a plan too.
+#[test]
+fn every_service_command_is_known_here() {
+    let commands = [
+        "start_service(slug: String) change",
+        "stop_service(slug: String) change",
+        "start_service_copy(slug: String, n: u32) change",
+        "stop_service_copy(slug: String, n: u32) change",
+        "get_logs(slug: String, lines: usize) off_worker",
+        "get_copy_logs(slug: String, n: u32, lines: usize) off_worker",
+        "container_cli(slug: String) off_worker",
+        "refresh_deployments() change",
+        "enable_isolation() change",
+        "plan_service_removal(slug: String) off_worker",
+        "remove_service_report(slug: String, delete_data: bool, allow_critical: bool, confirmed: String, check_volumes: Vec<String>, has_plan: bool) change",
+        "get_image_updates() off_worker",
+        "save_image_updates(mode: String, hour: i32, apps: BTreeMap<String, String>) change",
+        "run_image_updates() change",
+        "ignore_drift(slug: String) change",
+    ];
+    let source = include_str!("../src/services.rs");
+    assert_eq!(commands_of(source, "here: State<'_, Here>"), commands);
+}
+
+/// The same for `activity.rs`. The download of the networks can take minutes and does not hold the
+/// app open.
+#[test]
+fn every_activity_command_is_known_here() {
+    let commands = [
+        "get_activity(days: i32) off_worker",
+        "get_activity_detail(container: String, days: i32) off_worker",
+        "set_activity_enabled(on: bool) change",
+        "delete_activity_data() change",
+        "refresh_activity_networks() off_worker",
+    ];
+    let source = include_str!("../src/activity.rs");
+    assert_eq!(commands_of(source, "here: State<'_, Here>"), commands);
+}
+
+/// The same for `usage.rs`.
+#[test]
+fn every_usage_command_is_known_here() {
+    let source = include_str!("../src/usage.rs");
+    let commands = ["get_usage(days: i32, container: String) off_worker"];
+    assert_eq!(commands_of(source, "here: State<'_, Here>"), commands);
+}
+
+/// The commands of a file, each with what the page gives it and the way it takes. `held` is what
+/// it gets from Tauri.
+fn commands_of(source: &str, held: &str) -> Vec<String> {
+    let source = source.replace("\r\n", "\n");
+    let (its_name, _) = held.split_once(':').unwrap();
+    source
+        .split("#[tauri::command]\n")
+        .skip(1)
+        .map(|command| {
+            let command = command.split("\n}\n").next().unwrap();
+            let (head, body) = command.split_once(" {\n").unwrap();
+            let head = head.strip_prefix("pub async fn ").unwrap();
+            let (name, asked) = head.split_once('(').unwrap();
+            let asked = asked.split_once(") ->").unwrap().0;
+            let asked = asked.replace(held, "").replace("window: WebviewWindow", "");
+            let asked = asked.split(',').map(str::trim).filter(|p| !p.is_empty());
+            let asked = asked.collect::<Vec<_>>().join(", ");
+            let ways = ["off_worker", "change"].into_iter();
+            let mut ways = ways.filter(|way| body.contains(&format!("{way}(&{its_name}, ")));
+            let way = ways.next().unwrap_or("-");
+            assert_eq!(ways.next(), None, "{name}");
+            format!("{name}({asked}) {way}")
+        })
+        .collect()
+}
+
+/// `rfd` runs GTK on a thread of its own, beside the one of Tauri.
+#[test]
+fn the_linux_window_has_no_second_gtk_thread() {
+    let tree = |target: &str| {
+        let cargo = std::process::Command::new(env!("CARGO"))
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .args(["tree", "--locked", "--features", "gui", "--prefix", "none"])
+            .args(["--format", "{p}", "--target", target])
+            .output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&cargo.stderr);
+        assert!(cargo.status.success(), "{target}: {error}");
+        let names = String::from_utf8(cargo.stdout).unwrap();
+        let names = names.lines().filter_map(|line| line.split(' ').next());
+        names.map(str::to_owned).collect::<Vec<_>>()
+    };
+    let has = |tree: &[String], name: &str| tree.iter().any(|package| package == name);
+    for target in ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"] {
+        let tree = tree(target);
+        assert!(has(&tree, "gtk"), "{target}");
+        assert!(!has(&tree, "rfd"), "{target}");
+    }
+    assert!(has(&tree("aarch64-apple-darwin"), "rfd"));
+}
+
+/// The news of an update are read when the page says that they are on the screen, and nowhere else:
+/// the start is over before the page has drawn anything.
+#[test]
+fn only_the_page_says_that_the_news_were_read() {
+    let window = include_str!("../src/gui.rs");
+    let (_, command) = window.split_once("async fn start_note_shown(").unwrap();
+    let (command, _) = command.split_once("\n}").unwrap();
+    assert_eq!(command.matches("news_are_read(").count(), 1);
+    assert_eq!(window.matches("news_are_read(").count(), 1);
+}
+
+/// Whether an earlier version keeps this computer because of its Secure VM. On Windows only the
+/// folder, the task or the guard tells.
+fn has_a_secure_vm(host: &dyn VmHost) -> bool {
+    host.other_system_vm() != Ok(false) || notice(host).is_some()
+}
+
+/// The test below expects what the program finds on the real computer, also on a system that no
+/// test computer has.
+#[test]
+fn a_test_computer_with_a_secure_vm_is_known_on_every_system() {
+    #[derive(Default)]
+    struct Computer {
+        folder: Option<&'static str>,
+        elsewhere: bool,
+        no_answer: bool,
+    }
+    impl VmHost for Computer {
+        fn folder_exists(&self, path: &str) -> Result<bool, String> {
+            match self.no_answer {
+                true => Err("no access".to_owned()),
+                false => Ok(self.folder.is_some_and(|end| path.ends_with(end))),
+            }
+        }
+        fn task_exists(&self, _: &str) -> Result<bool, String> {
+            self.folder_exists("")
+        }
+        fn is_file(&self, _: &str) -> Result<bool, String> {
+            Ok(false)
+        }
+        fn task_program(&self, _: &str) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn other_system_vm(&self) -> Result<bool, String> {
+            Ok(self.elsewhere)
+        }
+    }
+    let tmp = tempfile::TempDir::new().unwrap();
+    std::fs::write(tmp.path().join("config.json"), r#"{"mode":"lead"}"#).unwrap();
+    let with_folder = |folder| Computer {
+        folder: Some(folder),
+        ..Computer::default()
+    };
+    let elsewhere = Computer {
+        elsewhere: true,
+        ..Computer::default()
+    };
+    let no_answer = Computer {
+        no_answer: true,
+        ..Computer::default()
+    };
+    for (what, computer, has) in [
+        ("none", Computer::default(), false),
+        ("the folder", with_folder(r"ProgramData\CashPilot"), true),
+        ("another system", elsewhere, true),
+        ("no answer", no_answer, true),
+    ] {
+        let refused = guard::check(tmp.path(), &computer).is_err();
+        assert_eq!(refused, has, "{what}: the program");
+        assert_eq!(has_a_secure_vm(&computer), refused, "{what}: the test");
+    }
+}
+
+/// What a setup reads before it replaces an earlier version: the exit code, and the reason in a
+/// file as the Windows setup reads it. The folder stays as it was.
+#[test]
+fn the_question_of_a_setup_has_an_answer_of_its_own() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let (app, answer) = (tmp.path().join("My data"), tmp.path().join("answer.txt"));
+    std::fs::create_dir(&app).unwrap();
+    let ask = |config: &str| {
+        let _ = std::fs::remove_file(&answer);
+        std::fs::remove_dir_all(&app).unwrap();
+        std::fs::create_dir(&app).unwrap();
+        let files: &[&str] = if config.is_empty() {
+            &[]
+        } else {
+            &["config.json"]
+        };
+        for file in files {
+            std::fs::write(app.join(file), config).unwrap();
+        }
+        let out = run(|c| {
+            c.args(["--check", "--upgrade", "--answer"])
+                .arg(&answer)
+                .arg("--data-dir")
+                .arg(&app)
+        });
+        let names = std::fs::read_dir(&app).unwrap();
+        let names: Vec<_> = names.map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(names, files, "something was written");
+        let said = String::from_utf8(out.stdout).unwrap();
+        // Without a text there is no file, so the setup has nothing to show.
+        if !answer.exists() {
+            assert_eq!(said, "");
+            return (out.status.code(), said);
+        }
+        let bytes = std::fs::read(&answer).unwrap();
+        let units: Vec<u16> = bytes
+            .as_chunks()
+            .0
+            .iter()
+            .map(|unit| u16::from_le_bytes(*unit))
+            .collect();
+        let text = String::from_utf16(&units).unwrap();
+        let text = text.strip_prefix('\u{FEFF}').unwrap().to_owned();
+        assert_eq!(text.lines().count(), 1);
+        // The longest text that the setup can hold.
+        assert!(text.encode_utf16().count() < 1024, "{text}");
+        assert_eq!(said.trim().replace(['\r', '\n'], " "), text);
+        (out.status.code(), text)
+    };
+    assert_eq!(ask(""), (Some(0), String::new()), "a new computer");
+    // The program looks at the real computer, and one with a Secure VM keeps the earlier version.
+    let (code, usable) = ask(r#"{"mode":"lead"}"#);
+    if has_a_secure_vm(&OsVmHost) {
+        assert_eq!((code, usable.is_empty()), (Some(3), false));
+    } else {
+        // Who may change reads first what is missing.
+        assert_eq!(code, Some(0));
+        assert!(usable.contains("4.0.1"), "{usable}");
+    }
+    let of_1x = format!(r#"{{"mode":"lead","fleetApiKey":"fixture-{}"}}"#, 7);
+    let (code, text) = ask(r#"{"mode":"follower","pairingRevision":"r1"}"#);
+    assert_eq!((code, text.is_empty()), (Some(3), false));
+    for config in [r#"{"mode":"?"}"#, "{", &of_1x] {
+        let (code, text) = ask(config);
+        assert_eq!(code, Some(3), "{config}");
+        assert!(!text.is_empty(), "{config}");
+        // The folder is the reason, also on a computer with a Secure VM.
+        assert_ne!(text, usable, "{config}");
+    }
+
+    // A service without Docker, on the list of the earlier version. A list that cannot be read is
+    // the reason on every computer.
+    let list = |text: &str| {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("config.json"), r#"{"mode":"lead"}"#).unwrap();
+        std::fs::create_dir(tmp.path().join("native")).unwrap();
+        std::fs::write(tmp.path().join("native/state.json"), text).unwrap();
+        let out = run(|c| {
+            c.args(["--check", "--upgrade", "--data-dir"])
+                .arg(tmp.path())
+        });
+        (out.status.code(), String::from_utf8(out.stdout).unwrap())
+    };
+    let (code, text) = list(r#"{"entries":{"mysterium":{"desired":"stopped"}}}"#);
+    assert_eq!(code, Some(3), "{text}");
+    let (code, text) = list("{");
+    assert_eq!(
+        (code, text.contains("state.json")),
+        (Some(3), true),
+        "{text}"
+    );
 }
 
 #[test]
@@ -247,10 +654,7 @@ fn check_flag_handles_custom_data_dir_with_spaces_and_refuses_1x() {
     std::fs::create_dir_all(&spaced).unwrap();
 
     // Clean folder -> --check --json exits 0
-    let ok = run(|c| {
-        c.args(["--check", "--upgrade", "--json", "--data-dir"])
-            .arg(&spaced)
-    });
+    let ok = run(|c| c.args(["--check", "--json", "--data-dir"]).arg(&spaced));
     check(&ok);
     let parsed: Value = serde_json::from_slice(&ok.stdout).unwrap();
     assert_eq!(parsed["exitCode"], 0);
@@ -267,10 +671,7 @@ fn check_flag_handles_custom_data_dir_with_spaces_and_refuses_1x() {
         serde_json::to_vec(&legacy_cfg).unwrap(),
     )
     .unwrap();
-    let refused = run(|c| {
-        c.args(["--check", "--upgrade", "--json", "--data-dir"])
-            .arg(&spaced)
-    });
+    let refused = run(|c| c.args(["--check", "--json", "--data-dir"]).arg(&spaced));
     assert_eq!(refused.status.code(), Some(1));
     let parsed_refused: Value = serde_json::from_slice(&refused.stdout).unwrap();
     assert_eq!(parsed_refused["exitCode"], 1);
@@ -386,4 +787,53 @@ fn r16_check_json_reports_setup_errors() {
             "{code}"
         );
     }
+}
+
+/// Another process of this app starts the program of a service through this flag. Whoever else uses
+/// it gets a refusal before anything happens: no window, no lock, no folder and no note. It does
+/// not wait for an open window either.
+#[test]
+fn the_flag_that_starts_a_program_is_only_for_this_app() {
+    use cashpilot_desktop_runtime::turn::WorkTurn;
+    let home = tempfile::tempdir().unwrap();
+    let app = home.path().join("app");
+    let refused = |args: &[&str], why: &str| {
+        let output = run(|command| {
+            for name in ["HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"] {
+                command.env(name, home.path());
+            }
+            command.env("CASHPILOT_DESKTOP_DATA_DIR", &app).args(args)
+        });
+        let error = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert_eq!(output.status.code(), Some(2), "{error}");
+        assert!(output.stdout.is_empty());
+        assert!(error.contains(why), "{error}");
+        assert_eq!(error.lines().count(), 1, "{error}");
+    };
+    let cases = [
+        (&["--native-gate"][..], "refusing --native-gate"),
+        (&["--native-gate", "more"], "unexpected arguments"),
+    ];
+    for (args, why) in cases {
+        refused(args, why);
+    }
+    let left = std::fs::read_dir(home.path()).unwrap().count();
+    assert_eq!(left, 0, "it wrote something");
+
+    std::fs::create_dir(&app).unwrap();
+    let window = WorkTurn::for_window(&app, Duration::ZERO, &|| false).unwrap();
+    let files = || {
+        let all = std::fs::read_dir(&app).unwrap().map(Result::unwrap);
+        let mut all: Vec<_> = all
+            .map(|f| (f.file_name(), f.metadata().unwrap().len()))
+            .collect();
+        all.sort();
+        all
+    };
+    let before = files();
+    for (args, why) in cases {
+        refused(args, why);
+    }
+    assert_eq!(files(), before);
+    drop(window);
 }

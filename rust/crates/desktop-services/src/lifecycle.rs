@@ -2,11 +2,12 @@
 //! (S04, S05, S11–S20, S24, S25). Deploy callers keep copy-volume cleanup
 //! diagnostics attached to later lifecycle errors.
 
-use cashpilot_desktop_app::{DesktopApp, DirectStart, FenceStatus, RouteError};
+use cashpilot_desktop_app::{DeploymentRecord, DesktopApp, DirectStart, FenceStatus, RouteError};
 use chrono::Utc;
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use tokio_util::sync::CancellationToken;
 
 /// Result returned by `EnableIsolation` (S25).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,7 +20,20 @@ pub struct IsolationResult {
     pub failed: BTreeMap<String, String>,
 }
 
-/// Options for `deploy_service` / `deploy_service_leaving_route` (S04, S05).
+/// What the user answered to the questions about a removal (S17).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RemovalRequest {
+    pub delete_data: bool,
+    /// The separate yes for data that cannot be made again.
+    pub allow_critical: bool,
+    /// The fingerprint of the plan that the questions named. Empty: no plan could be read, and
+    /// then the data stays.
+    pub confirmed: String,
+    /// The volumes to look for after the removal. `None`: there was no plan.
+    pub check_volumes: Option<Vec<String>>,
+}
+
+/// Options for `ServiceManager::deploy` (S04, S05).
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct DeployOptions {
     pub image: Option<String>,
@@ -37,6 +51,11 @@ pub struct DeployOptions {
     pub wallet_mode: String,
     /// The pasted phrase for `import`. Never printed.
     pub wallet_phrase: String,
+    /// How many times the user had saved logins of this service when they asked for the deploy
+    /// (`lock_explicit_credential_saves`). `None`: when the deploy has its lock.
+    pub saves_seen: Option<u64>,
+    /// Cancelled when the user ends the deploy. It changes nothing in Docker after that.
+    pub ended: Option<CancellationToken>,
 }
 
 impl std::fmt::Debug for DeployOptions {
@@ -49,6 +68,8 @@ impl std::fmt::Debug for DeployOptions {
             .field("expected_container", &self.expected_container)
             .field("settle_seconds", &self.settle_seconds)
             .field("expect_image", &self.expect_image)
+            .field("saves_seen", &self.saves_seen)
+            .field("ended", &self.ended)
             .field("wallet_mode", &self.wallet_mode)
             .field(
                 "wallet_phrase",
@@ -107,7 +128,8 @@ pub fn clear_route(app: &DesktopApp, slug: &str, proxy: i64) -> Result<bool, Str
     }
 }
 
-/// Upsert a deployment row in SQLite `deployments`.
+/// Upsert a deployment row in SQLite `deployments`. What it used stays known only while the same
+/// container or process runs on.
 #[allow(clippy::too_many_arguments)]
 pub fn upsert_deployment(
     app: &DesktopApp,
@@ -130,6 +152,11 @@ pub fn upsert_deployment(
         custom_image: custom_image.to_owned(),
         instances,
     };
+    let before = get_deployment(app, slug);
+    let same = |d: DeploymentRecord| d.container_id == container_id && status == "running";
+    if !before.ok().flatten().is_some_and(same) {
+        app.note_usage(slug, None, None);
+    }
     write(app, &format!("upsert deployment {slug}"), |tx| {
         row.save(tx)?;
         read_deployment_conn(tx, slug)
@@ -137,8 +164,10 @@ pub fn upsert_deployment(
     .ok_or_else(|| format!("deployment {slug} missing after upsert"))
 }
 
-/// Update only the `status` column of a deployment row.
+/// Update only the `status` column of a deployment row. It was started or stopped, so what it
+/// used before is not known any more.
 pub fn update_deployment_status(app: &DesktopApp, slug: &str, status: &str) -> Result<(), String> {
+    app.note_usage(slug, None, None);
     write(app, &format!("update deployment status {slug}"), |tx| {
         set_status(tx, slug, status)
     })
@@ -229,8 +258,11 @@ fn set_status(tx: &Transaction<'_>, slug: &str, status: &str) -> rusqlite::Resul
 /// Delete a deployment row and record a tombstone in `removed_services`.
 pub fn delete_deployment_record(app: &DesktopApp, slug: &str) -> Result<(), String> {
     let now = Utc::now().to_rfc3339();
+    app.note_usage(slug, None, None);
     write(app, &format!("delete deployment {slug}"), |tx| {
         tx.execute("DELETE FROM deployments WHERE slug = ?1", [slug])?;
+        // Its copies through a proxy went first (Go `DeleteProxiedCopiesOf`).
+        tx.execute("DELETE FROM proxied_copies WHERE slug = ?1", [slug])?;
         tx.execute(
             "INSERT OR REPLACE INTO removed_services (slug, removed_at) VALUES (?1, ?2)",
             params![slug, now],
@@ -256,7 +288,7 @@ pub fn list_deployments(
         let mut stmt = store
             .connection()
             .prepare(
-                "SELECT slug, container_id, name, image, status, runtime, cpu_percent, memory_mb,
+                "SELECT slug, container_id, name, image, status, runtime,
                         custom_image, instances, wallet_address, created_at, updated_at
                  FROM deployments ORDER BY slug",
             )
@@ -269,8 +301,23 @@ pub fn list_deployments(
     })?
 }
 
+/// Record the public address of the wallet of `slug` with its row (Go `SetWalletAddress`).
+pub fn set_wallet_address(app: &DesktopApp, slug: &str, address: &str) -> Result<(), String> {
+    write(app, &format!("save the wallet address of {slug}"), |tx| {
+        tx.execute(
+            "UPDATE deployments SET wallet_address = ?1 WHERE slug = ?2",
+            params![address, slug],
+        )
+    })
+    .map(drop)
+}
+
 /// Record an audit event in `runtime_events`.
 pub fn record_runtime_event(app: &DesktopApp, slug: &str, event: &str, detail: &str) {
+    if app.only_closing(detail) {
+        return;
+    }
+    let detail = app.without_hidden(detail);
     let now = Utc::now().to_rfc3339();
     let saved = write(app, &format!("save {event} of {slug}"), |tx| {
         tx.execute(
@@ -291,7 +338,7 @@ fn read_deployment_conn(
     slug: &str,
 ) -> rusqlite::Result<Option<cashpilot_desktop_app::DeploymentRecord>> {
     conn.query_row(
-        "SELECT slug, container_id, name, image, status, runtime, cpu_percent, memory_mb,
+        "SELECT slug, container_id, name, image, status, runtime,
                 custom_image, instances, wallet_address, created_at, updated_at
          FROM deployments WHERE slug = ?1",
         [slug],
@@ -310,12 +357,11 @@ fn map_deployment_row(
         image: row.get(3)?,
         status: row.get(4)?,
         runtime: row.get(5)?,
-        cpu_percent: row.get(6)?,
-        memory_mb: row.get(7)?,
-        custom_image: row.get(8)?,
-        instances: row.get::<_, i64>(9)?.max(1) as i32,
-        wallet_address: row.get(10)?,
-        created_at: row.get(11)?,
-        updated_at: row.get(12)?,
+        custom_image: row.get(6)?,
+        instances: row.get::<_, i64>(7)?.max(1) as i32,
+        wallet_address: row.get(8)?,
+        created_at: row.get(9)?,
+        updated_at: row.get(10)?,
+        ..Default::default()
     })
 }

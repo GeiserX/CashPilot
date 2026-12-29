@@ -110,7 +110,7 @@ assert.notEqual(production, bundle);
 const LACKS = "Not available in this version yet. Nothing was changed.";
 const settings = Object.fromEntries(Object.entries(cases).filter(([, [{ view }]]) => view === "settings"));
 await checkPages("secrets and links DOM, the commands of this version", settings,
-  (_, one) => run(one, production, { "#mode-card-slot": LACKS, "#restore-card": LACKS }));
+  (_, one) => run(one, production, { ...NONE, "#restore-card": LACKS }));
 
 // A command that is there and fails is an error, not a missing one.
 const failing = { UnfinishedRestores: "the disk does not answer", GetModeState: "the settings file is broken" };

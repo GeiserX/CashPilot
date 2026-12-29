@@ -11,11 +11,11 @@ use cashpilot_desktop_app::{
 use cashpilot_desktop_health::{
     AppEventRecorder, CopyRestarter, CopyTarget, CopyWindowReader, DETAIL_NATIVE_RESPAWN, Deployed,
     EVENT_PROCESS_ERROR, EVENT_RESTART_ERROR, EVENT_RESTARTED, ExitOutcome, HealthSignal, Input,
-    LogReader, NATIVE_RUNTIME, NativeEventEmitter, ProxiedCopyStatus, RESTART_EVERY, Restarter,
-    RunLogReader, RuntimeLogAdapter, SIGNAL_ACCOUNT_DISABLED, ServiceLookup, State, WINDOW_EVERY,
-    WindowCache, WindowReader, assess, check_copies, collect, exit_detail, exit_detail_outcome,
-    fill_vars_with, health_scores, list_runtime_events, match_refusal, match_signals, other_copies,
-    remote_docker, tunnel_name, windowed_hit,
+    LogReader, NATIVE_RUNTIME, NativeEventEmitter, ProxiedCopyStatus, RESTART_EVERY, RestartError,
+    Restarted, Restarter, RunLogReader, RuntimeLogAdapter, SIGNAL_ACCOUNT_DISABLED, ServiceLookup,
+    State, WINDOW_EVERY, WindowCache, WindowReader, assess, check_copies, collect, exit_detail,
+    exit_detail_outcome, fill_vars_with, health_scores, list_runtime_events, match_refusal,
+    match_signals, other_copies, remote_docker, tunnel_name, windowed_hit,
 };
 use regex::Regex;
 use std::collections::{BTreeMap, HashMap};
@@ -145,13 +145,13 @@ impl Restarter for FakeWindow {
         _listed_at: SystemTime,
         reason: &'a str,
         _cancel: CancellationToken,
-    ) -> BoxFuture<'a, Result<(), String>> {
+    ) -> BoxFuture<'a, Restarted> {
         Box::pin(async move {
             self.restarts
                 .lock()
                 .unwrap()
                 .push(format!("{slug}: {reason}"));
-            Ok(())
+            Ok(true)
         })
     }
 }
@@ -201,7 +201,7 @@ impl CopyRestarter for FakeWindow {
         _listed_at: SystemTime,
         reason: &'a str,
         _cancel: CancellationToken,
-    ) -> BoxFuture<'a, Result<(), String>> {
+    ) -> BoxFuture<'a, Restarted> {
         Box::pin(async move {
             let label = CopyTarget {
                 slug: slug.to_owned(),
@@ -214,7 +214,7 @@ impl CopyRestarter for FakeWindow {
                 .lock()
                 .unwrap()
                 .push(format!("{label}: {reason}"));
-            Ok(())
+            Ok(true)
         })
     }
 }
@@ -335,6 +335,7 @@ async fn windowed_checks_and_copy_restarts_match_go_vectors() {
         slug: "mysterium".to_owned(),
         container_state: "running".to_owned(),
         runtime: "docker".to_owned(),
+        ..Deployed::default()
     }];
     let cancel = CancellationToken::new();
 
@@ -342,6 +343,7 @@ async fn windowed_checks_and_copy_restarts_match_go_vectors() {
     let _ = collect(
         &cache,
         Some(reader.clone()),
+        None,
         None,
         Some(reader.clone()),
         Some(reader.clone()),
@@ -355,6 +357,7 @@ async fn windowed_checks_and_copy_restarts_match_go_vectors() {
     let got = collect(
         &cache,
         Some(reader.clone()),
+        None,
         None,
         Some(reader.clone()),
         Some(reader.clone()),
@@ -381,6 +384,7 @@ async fn windowed_checks_and_copy_restarts_match_go_vectors() {
         &cache,
         Some(reader.clone()),
         None,
+        None,
         Some(reader.clone()),
         None,
         Some(&lookup),
@@ -393,6 +397,7 @@ async fn windowed_checks_and_copy_restarts_match_go_vectors() {
     let kept = collect(
         &cache,
         Some(reader.clone()),
+        None,
         None,
         Some(reader.clone()),
         None,
@@ -411,6 +416,7 @@ async fn windowed_checks_and_copy_restarts_match_go_vectors() {
         &cache,
         Some(reader.clone()),
         None,
+        None,
         Some(reader.clone()),
         None,
         Some(&lookup),
@@ -423,6 +429,7 @@ async fn windowed_checks_and_copy_restarts_match_go_vectors() {
     let cleared = collect(
         &cache,
         Some(reader.clone()),
+        None,
         None,
         Some(reader.clone()),
         None,
@@ -558,11 +565,13 @@ async fn runtime_log_adapter_and_native_event_recorder_feed_health_scores() {
         Some(Arc::new(FakeRunLogs(String::new()))),
         None,
         None,
+        None,
         Some(&lookup),
         &[Deployed {
             slug: "pawns".to_owned(),
             container_state: "running".to_owned(),
             runtime: "docker".to_owned(),
+            ..Deployed::default()
         }],
         "en",
         CancellationToken::new(),
@@ -671,10 +680,12 @@ async fn m7_shared_window_timeout_and_m12_primary_copy_restart_through_collect()
         slug: "proxybase".to_owned(),
         container_state: "running".to_owned(),
         runtime: "docker".to_owned(),
+        ..Deployed::default()
     }];
     let _ = collect(
         &cache,
         Some(reader.clone()),
+        None,
         None,
         Some(reader.clone()),
         Some(reader.clone()),
@@ -696,6 +707,7 @@ async fn m7_shared_window_timeout_and_m12_primary_copy_restart_through_collect()
     let _ = collect(
         &cache,
         Some(reader.clone()),
+        None,
         None,
         Some(reader.clone()),
         Some(reader.clone()),
@@ -767,10 +779,12 @@ async fn m7_shared_window_timeout_and_m12_primary_copy_restart_through_collect()
         slug: "slow".to_owned(),
         container_state: "running".to_owned(),
         runtime: "docker".to_owned(),
+        ..Deployed::default()
     }];
     let _ = collect(
         &slow_cache,
         Some(slow_reader.clone()),
+        None,
         None,
         Some(slow_reader.clone()),
         None,
@@ -787,6 +801,7 @@ async fn m7_shared_window_timeout_and_m12_primary_copy_restart_through_collect()
         &slow_cache,
         Some(slow_reader.clone()),
         None,
+        None,
         Some(slow_reader),
         None,
         Some(&slow_lookup),
@@ -797,4 +812,136 @@ async fn m7_shared_window_timeout_and_m12_primary_copy_restart_through_collect()
     .await;
     // Because the shared timeout expired during the 2nd read, hits were NOT committed.
     assert_eq!(rep["slow"].state, State::NotChecked);
+}
+
+/// Ends each try with the same answer: at once, or not before it is cancelled.
+struct Tries {
+    count: Mutex<usize>,
+    ends: Restarted,
+    hangs: bool,
+}
+
+impl Tries {
+    async fn next(&self, cancel: CancellationToken) -> Restarted {
+        *self.count.lock().unwrap() += 1;
+        if self.hangs {
+            cancel.cancelled().await;
+        }
+        self.ends.clone()
+    }
+}
+
+impl Restarter for Tries {
+    fn restart_stuck<'a>(
+        &'a self,
+        _: &'a str,
+        _: SystemTime,
+        _: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Restarted> {
+        Box::pin(self.next(cancel))
+    }
+}
+
+impl CopyRestarter for Tries {
+    fn restart_stuck_copy<'a>(
+        &'a self,
+        _: &'a str,
+        _: u32,
+        _: i64,
+        _: SystemTime,
+        _: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Restarted> {
+        Box::pin(self.next(cancel))
+    }
+}
+
+/// The six hours are for a Docker that got the restart, or may have got it. Without that, the
+/// next look tries again. While one try runs, no other one begins.
+#[tokio::test(start_paused = true)]
+async fn only_a_restart_that_docker_never_got_is_tried_at_the_next_look() {
+    let fails = |asked| {
+        let why = "it failed".to_owned();
+        Err(RestartError { why, asked })
+    };
+    let mut wrong = Vec::new();
+    for (case, ends, hangs, again) in [
+        ("refused before it was sent", fails(false), false, true),
+        ("Docker cannot be read", Ok(false), false, true),
+        ("sent, and it failed", fails(true), false, false),
+        ("restarted", Ok(true), false, false),
+        (
+            "no answer in time after it was sent",
+            fails(true),
+            true,
+            false,
+        ),
+        ("no time left before it was sent", fails(false), true, true),
+    ] {
+        for copy in [1, 2] {
+            let time = Arc::new(Mutex::new(UNIX_EPOCH + Duration::from_secs(1_790_000_000)));
+            let clock = time.clone();
+            let cache = WindowCache::with_clock_and_lan(
+                Arc::new(move || *clock.lock().unwrap()),
+                Arc::new(|_| String::new()),
+            );
+            let lookup = FakeLookup(HashMap::from([("proxybase".into(), proxybase_signals())]));
+            let reader = Arc::new(FakeWindow::new(BTreeMap::new()));
+            let target = CopyTarget {
+                slug: "proxybase".to_owned(),
+                instance: 2,
+                proxy_id: 0,
+                state: "running".to_owned(),
+            };
+            let stuck = "relay disconnected\n".repeat(4);
+            reader.set(&stuck, false);
+            reader.set_copy(&target, &stuck);
+            let ends = ends.clone();
+            let count = Mutex::new(0);
+            let tries = Arc::new(Tries { count, ends, hangs });
+            let look = || {
+                if copy == 1 {
+                    let signals = proxybase_signals();
+                    let at = *time.lock().unwrap();
+                    let (reader, tries) = (reader.clone(), tries.clone());
+                    cache.hits(reader, Some(tries), "proxybase", signals, at, "en");
+                } else {
+                    let (reader, tries) = (reader.clone(), tries.clone());
+                    let copies = [target.clone()];
+                    check_copies(
+                        &cache,
+                        Some(reader),
+                        Some(tries),
+                        Some(&lookup),
+                        &copies,
+                        "en",
+                    );
+                }
+            };
+            let count = || *tries.count.lock().unwrap();
+            look();
+            if hangs {
+                while count() == 0 {
+                    tokio::task::yield_now().await;
+                }
+                *time.lock().unwrap() += WINDOW_EVERY;
+                look();
+            }
+            cache.wait_all().await;
+            assert_eq!(count(), 1, "{case}, copy {copy}: while it runs");
+            *time.lock().unwrap() += WINDOW_EVERY;
+            look();
+            cache.wait_all().await;
+            if count() != 1 + usize::from(again) {
+                wrong.push((case, copy, count()));
+            }
+            let before = count();
+            *time.lock().unwrap() += RESTART_EVERY;
+            look();
+            cache.wait_all().await;
+            assert_eq!(count(), before + 1, "{case}, copy {copy}: six hours later");
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
 }

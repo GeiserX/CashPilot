@@ -2,7 +2,7 @@
 
 use crate::notifications::Notification;
 use crate::settings::DesktopConfigView;
-use crate::traits::{ContainerInfo, FenceStatus, RuntimeStatus};
+use crate::traits::{FenceStatus, RuntimeStatus};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -16,10 +16,12 @@ pub struct DeploymentRecord {
     pub image: String,
     pub status: String,
     pub runtime: String,
+    /// What it uses now. `None`: not known, which is never 0. The database does not keep it, so a
+    /// row read from there has none until [`crate::DesktopApp::fill_usage`].
     #[serde(default)]
-    pub cpu_percent: f64,
+    pub cpu_percent: Option<f64>,
     #[serde(default)]
-    pub memory_mb: f64,
+    pub memory_mb: Option<f64>,
     #[serde(default)]
     pub custom_image: String,
     #[serde(default = "default_instances")]
@@ -34,6 +36,21 @@ pub struct DeploymentRecord {
 
 fn default_instances() -> i32 {
     1
+}
+
+/// A copy of a service beside its first one, as the window shows it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServiceCopy {
+    pub slug: String,
+    pub container_id: String,
+    pub name: String,
+    pub image: String,
+    pub status: String,
+    /// See [`DeploymentRecord::cpu_percent`].
+    pub cpu_percent: Option<f64>,
+    pub memory_mb: Option<f64>,
+    pub instance: u32,
 }
 
 /// One row from the `earnings` table (matches Go `store.EarningsRecord` JSON:
@@ -157,6 +174,9 @@ pub struct RemindersView {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EarningsSummary {
+    /// Each account's balance, when a service has more than one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub accounts: Vec<serde_json::Value>,
     pub display_currency: String,
     pub total: f64,
     pub total_known: bool,
@@ -174,7 +194,9 @@ pub struct EarningsSummary {
     pub rates_updated: String,
     pub paid_out: Option<f64>,
     pub earned_all_time: Option<f64>,
-    pub unpriced_payouts: i32,
+    pub unpriced_payouts: i64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fiat_currencies: Vec<String>,
 }
 
 /// Route box slice in `AppState` (matches Go `RouteState`).
@@ -234,8 +256,10 @@ pub struct AppState {
     pub hostname: String,
     pub collector_fields: BTreeMap<String, Vec<serde_json::Value>>,
     pub credential_checks: Vec<String>,
+    /// The services whose balance this computer can read.
+    pub balance_readers: Vec<String>,
     pub scaling: BTreeMap<String, serde_json::Value>,
-    pub copies: BTreeMap<String, Vec<ContainerInfo>>,
+    pub copies: BTreeMap<String, Vec<ServiceCopy>>,
     pub added_devices: BTreeMap<String, String>,
     pub retrying_devices: BTreeMap<String, String>,
     pub state_backups: Vec<serde_json::Value>,

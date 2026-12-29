@@ -22,7 +22,20 @@ fn body(text: &str, header: &str) -> String {
     let text = text
         .strip_prefix('\u{FEFF}')
         .expect("NSIS reads UTF-8 only with a BOM");
-    text.strip_prefix(header).expect("the header").to_owned()
+    let text = text.strip_prefix(header).expect("the header");
+    // Go's setup did not have these, or said less.
+    let new = |group: &&str| {
+        [
+            "FILEBLOCKED",
+            "OPTIONS_DELETEDATAHELP",
+            "STILLRUNNING",
+            "STILLRUNNINGUNINSTALL",
+        ]
+        .iter()
+        .any(|name| group.starts_with(&format!("LangString {name} ")))
+    };
+    let groups = text.trim_end().split("\n\n");
+    groups.filter(|g| !new(g)).collect::<Vec<_>>().join("\n\n")
 }
 
 #[test]
@@ -114,13 +127,111 @@ fn the_installer_names_match_the_app_and_2x() {
     for line in [
         "!define INFO_PRODUCTNAME \"CashPilot Desktop\"",
         "!define UNINST_KEY_NAME \"CashPilotDesktop\"",
-        "!define HELPER_TASK \"CashPilot\\Helper\"",
+        "$$s.GetFolder('\\CashPilot'); $$t = $$f.GetTask('Helper')",
         "InstallDir \"$LOCALAPPDATA\\Programs\\${INFO_PRODUCTNAME}\"",
         "RequestExecutionLevel user",
         "StrCpy $1 '\"$INSTDIR\\${PRODUCT_EXECUTABLE}\" --uninstall-cleanup'",
     ] {
         assert!(nsi.contains(line), "project.nsi lost {line}");
     }
+}
+
+/// The rows `secureVm` and `serverCommands` may stay open in a release only because nobody who
+/// uses these loses them: the setup asks the new application before it stops or writes anything,
+/// and only the answer 0 goes on.
+#[test]
+fn the_setup_asks_before_it_replaces_an_earlier_version() {
+    let nsi = project_nsi().replace('\r', "");
+    let install = nsi.split("\nSection\n").nth(1).unwrap();
+    let install = install.split("\nSectionEnd").next().unwrap();
+    let mut steps =
+        (install.lines().map(str::trim)).filter(|l| !l.is_empty() && !l.starts_with('#'));
+    assert_eq!(steps.next(), Some("SetShellVarContext current"));
+    // Two setups at once would both be told that they may.
+    assert_eq!(
+        steps.next(),
+        Some("!insertmacro OnlyOneAtATime \"$(STILLRUNNING)\"")
+    );
+    // A program that an interrupted setup took away is there again, whatever the answer is.
+    for name in ["\"${PRODUCT_EXECUTABLE}\"", "\"uninstall.exe\""] {
+        assert_eq!(steps.next(), Some(&*format!("!insertmacro Repair {name}")));
+    }
+    assert_eq!(steps.next(), Some("!insertmacro StopUnlessMayReplace"));
+    assert!(steps.any(|l| l == "!insertmacro StopInstalledCopies"));
+
+    let ask = nsi.split("!macro StopUnlessMayReplace\n").nth(1).unwrap();
+    let ask = ask.split("!macroend").next().unwrap();
+    let once = nsi.split("!macro AskIfMayReplace\n").nth(1).unwrap();
+    let once = once.split("!macroend").next().unwrap();
+    let ask = &ask.replace("!insertmacro AskIfMayReplace\n", once);
+    // Always: a program that was never installed has data here too, and nothing tells the setup.
+    assert!(ask.trim_start().starts_with("InitPluginsDir\n    File "));
+    let mut rest = ask.as_str();
+    for step in [
+        "File \"/oname=$PLUGINSDIR\\check.exe\" \"${ARG_BINARY}\"",
+        "nsExec::Exec /TIMEOUT=60000 '\"$PLUGINSDIR\\check.exe\" --check --upgrade --answer",
+        "Pop $0",
+        "${If} $0 != 0",
+        "SetErrorLevel ${EXIT_EARLIER_VERSION_STAYS}",
+        "Abort",
+        // Who goes on reads what is missing, and can still say no.
+        "${EndIf}",
+        "!insertmacro ReadAnswer",
+        "MB_OKCANCEL \"$1\" /SD IDOK IDCANCEL",
+        "Abort",
+        // The earlier version ran meanwhile, so it is asked again.
+        "nsExec::Exec /TIMEOUT=60000 '\"$PLUGINSDIR\\check.exe\" --check --upgrade --answer",
+        "SetErrorLevel ${EXIT_EARLIER_VERSION_STAYS}",
+        "Abort",
+    ] {
+        let at = rest.find(step);
+        rest = &rest[at.unwrap_or_else(|| panic!("the setup does not do: {step}"))..];
+    }
+    let winget = "packaging/desktop/manifests/winget/GeiserX.CashPilotDesktop.installer.yaml";
+    let winget = std::fs::read_to_string(workspace().join(winget)).unwrap();
+    let winget = winget.replace('\r', "");
+    for code in [
+        "!define EXIT_EARLIER_VERSION_STAYS 66",
+        "!define EXIT_STILL_OPEN 67",
+        "!define EXIT_FILE_BLOCKED 68",
+    ] {
+        assert!(nsi.contains(code), "project.nsi lost {code}");
+        let number = code.rsplit(' ').next().unwrap();
+        assert!(winget.contains(&format!("- InstallerReturnCode: {number}\n")));
+    }
+}
+
+/// Data that are in use stay, and so does all the rest: the user closes CashPilot and uninstalls
+/// again.
+#[test]
+fn the_uninstaller_stops_when_cashpilot_is_open_elsewhere() {
+    let nsi = project_nsi().replace('\r', "");
+    let uninstall = nsi.split("\nSection \"uninstall\"\n").nth(1).unwrap();
+    let mut rest = uninstall.split("\nSectionEnd").next().unwrap();
+    for step in [
+        "--delete-data --answer \"$PLUGINSDIR\\answer.txt\"",
+        "nsExec::ExecToLog $1",
+        "${If} $0 == ${CLEANUP_IN_USE}",
+        "!insertmacro ReadAnswer",
+        "SetErrorLevel ${EXIT_STILL_OPEN}",
+        "${IfNot} ${Silent}",
+        "MessageBox",
+        "Abort",
+        // Everything that is removed comes after it.
+        "Delete \"$INSTDIR\\${PRODUCT_EXECUTABLE}\"",
+        "$$f.DeleteTask('Helper', 0)",
+    ] {
+        let at = rest.find(step);
+        let at = at.unwrap_or_else(|| panic!("the uninstaller does not do: {step}"));
+        for removal in ["Delete ", "RMDir ", "DeleteRegKey "] {
+            let early = rest[..at].contains(removal) && !step.contains("DeleteTask");
+            assert!(!early, "{removal}is before {step}");
+        }
+        rest = &rest[at + step.len()..];
+    }
+    assert!(nsi.contains("!define EXIT_STILL_OPEN 67"));
+    let code = cashpilot_desktop_runtime::uninstall::EXIT_IN_USE;
+    assert!(nsi.contains(&format!("!define CLEANUP_IN_USE {code}\n")));
 }
 
 /// Every recursive delete under a profile folder sits inside a check that the

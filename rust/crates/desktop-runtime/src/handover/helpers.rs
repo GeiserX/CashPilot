@@ -13,9 +13,10 @@ use crate::helper::read_helper_record_strict;
 use crate::paths::TargetOs;
 use crate::process_probe::{LINUX_NAME_BYTES, MACOS_NAME_BYTES, strip_linux_deleted_suffix};
 use crate::takeover::{
-    FolderComparison, ObservedProcessRole, ProcIdentity, ProcProbe, ProcessTable, RecordedProcess,
-    StopSignal, TakeoverContext, compare_folders, is_recorded_3x, is_unclassifiable_deleted_exe,
-    known_programs_of_ours, matches_any_target, old_program_paths, path_basename, read_recorded_3x,
+    FolderComparison, FolderSeen, ObservedProcessRole, ProcIdentity, ProcProbe, ProcessTable,
+    RecordedProcess, StopSignal, TakeoverContext, compare_folders, is_recorded_3x,
+    is_unclassifiable_deleted_exe, known_programs_of_ours, look_at_folder, matches_any_target,
+    old_program_paths, path_basename, read_recorded_3x,
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -252,7 +253,7 @@ fn judge(
             },
         ))
     };
-    let Some(id) = id else {
+    let Some(mut id) = id else {
         return Answer::Refuse(Stop::new(
             REASON,
             format!("{exe} (process {pid}) still runs, and what it does cannot be read ({why})"),
@@ -262,8 +263,30 @@ fn judge(
     if start.is_none() {
         return refuse("its start time cannot be read".to_owned());
     }
+    // Windows gives the environment only to a second question. It goes to no other program than
+    // one that is judged here. A drive letter can be another share in another sign-in of the same
+    // account, so the names in there count only when the program belongs to our sign-in.
+    if !id.env_known
+        && id.argv_known
+        && id.data_dir.is_none()
+        && is_of_our_sign_in(ctx, pid, id.start_time_ms)
+        && let Some(vars) = ctx.processes.folder_env(pid, id.start_time_ms)
+    {
+        (id.env_known, id.env_vars) = (true, vars);
+    }
     match folder_of(ctx.os, pid, &id) {
         Err(why) => return refuse(why),
+        // A program that runs has its folder. On Windows a drive can be there only for the
+        // session of that program, and then nothing here says which folder it is.
+        Ok(folder)
+            if ctx.os == TargetOs::Windows
+                && !matches!(look_at_folder(&folder), FolderSeen::Is(_)) =>
+        {
+            return refuse(format!(
+                "its data folder {} cannot be found from here",
+                folder.display()
+            ));
+        }
         Ok(folder) => match compare_folders(&folder, ctx.app_dir, ctx.os) {
             FolderComparison::Different => return Answer::LeaveAlone,
             FolderComparison::Indeterminate(why) => {
@@ -276,13 +299,13 @@ fn judge(
     if !proven && !is_desktop_name(ctx.os, &exe) {
         return Answer::Refuse(Stop::new(
             REASON,
-            format!("process {pid} runs {exe}, and nothing says that this is CashPilot"),
+            format!("process {pid} runs {exe}, and nothing says that this is CashPilotClub"),
             texts::unidentified_process(),
         ));
     }
     match id.role {
         ObservedProcessRole::Daemon if !proven => {
-            refuse("only its name says that it is CashPilot".to_owned())
+            refuse("only its name says that it is CashPilotClub".to_owned())
         }
         // Every helper of an earlier version that has our program's place has noted itself.
         ObservedProcessRole::Daemon if !noted && matches_any_target(&exe, &known.ours, ctx.os) => {
@@ -301,16 +324,22 @@ fn judge(
         }),
         ObservedProcessRole::Window => Answer::Refuse(Stop::new(
             REASON,
-            format!("a CashPilot window of an earlier version is open ({exe}, process {pid})"),
+            format!("a CashPilotClub window of an earlier version is open ({exe}, process {pid})"),
             texts::quit_the_old_window(ctx.os),
         )),
         ObservedProcessRole::Other => Answer::Refuse(Stop::new(
             REASON,
-            format!("another CashPilot program works on this folder ({exe}, process {pid})"),
+            format!("another CashPilotClub program works on this folder ({exe}, process {pid})"),
             texts::wait_for_the_other_program(),
         )),
         ObservedProcessRole::Unknown => refuse("its arguments cannot be read".to_owned()),
     }
+}
+
+/// `false` also when one of the two sign-ins is not known.
+fn is_of_our_sign_in(ctx: &TakeoverContext<'_>, pid: u32, start_time_ms: i64) -> bool {
+    let ours = ctx.processes.own_sign_in();
+    ours.is_some() && ctx.processes.sign_in_of(pid, start_time_ms) == ours
 }
 
 /// The guard of the old Secure VM is no helper: it does not know this folder. It is told by
@@ -374,7 +403,7 @@ fn without_copy_number(name: &str) -> &str {
 
 /// A process that is not ours to read has only a file name. Is it the name of one of `paths`?
 /// On Linux and macOS it may be cut.
-fn is_name_of(os: TargetOs, paths: &[String], exe: &str) -> bool {
+pub(super) fn is_name_of(os: TargetOs, paths: &[String], exe: &str) -> bool {
     let kept = match os {
         TargetOs::Linux => LINUX_NAME_BYTES,
         TargetOs::MacOs => MACOS_NAME_BYTES,
@@ -485,7 +514,7 @@ pub fn may_end(ctx: &TakeoverContext<'_>, helpers: &[OldHelper], pid: u32) -> Re
     Err(Stop::new(
         REASON,
         format!(
-            "the system has started the background helper again since CashPilot looked (process {pid}), and nothing was stopped"
+            "the system has started the background helper again since CashPilotClub looked (process {pid}), and nothing was stopped"
         ),
         texts::helper_restarted(&how_to_end(ctx.os)),
     ))
@@ -556,7 +585,7 @@ fn stop_one(ctx: &TakeoverContext<'_>, helper: &OldHelper) -> Result<bool, Stop>
         if let Err(why) = sent {
             return Err(cannot_stop(ctx, helper, &why));
         }
-        if ended_within(ctx, helper, wait) {
+        if ended_within(ctx, helper.pid, helper.process.start_time_ms, wait) {
             return Ok(true);
         }
     }
@@ -576,13 +605,18 @@ fn cannot_stop(ctx: &TakeoverContext<'_>, helper: &OldHelper, why: &str) -> Stop
 
 /// Whether exactly this process ends in time. Only a gone process, or another start time
 /// under the same ID, counts as ended.
-fn ended_within(ctx: &TakeoverContext<'_>, helper: &OldHelper, wait_ms: u64) -> bool {
+pub(super) fn ended_within(
+    ctx: &TakeoverContext<'_>,
+    pid: u32,
+    start_time_ms: i64,
+    wait_ms: u64,
+) -> bool {
     let from = ctx.clock.monotonic_ms();
     loop {
-        match ctx.processes.look(helper.pid) {
+        match ctx.processes.look(pid) {
             ProcProbe::Gone => return true,
             ProcProbe::Alive(now)
-                if now.start_time_ms > 0 && now.start_time_ms != helper.process.start_time_ms =>
+                if now.start_time_ms > 0 && now.start_time_ms != start_time_ms =>
             {
                 return true;
             }

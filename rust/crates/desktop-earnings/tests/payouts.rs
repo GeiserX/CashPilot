@@ -343,3 +343,94 @@ fn blank_payout_currency_keeps_the_catalog_default() {
         .unwrap();
     assert_eq!(p.currency, "MYST");
 }
+
+#[test]
+fn a_range_has_its_first_and_its_last_day() {
+    let dir = TempDir::new().unwrap();
+    let store = cashpilot_store_desktop::Store::open(dir.path()).unwrap();
+    let conn = store.connection();
+    for day in ["2025-11-14", "2025-11-13", "2025-11-12", "2025-11-11"] {
+        conn.execute(
+            "INSERT INTO payouts(platform, amount, currency, paid_on, created_at) \
+             VALUES('honeygain', 1, 'USD', ?1, ?1)",
+            [day],
+        )
+        .unwrap();
+    }
+    let days = |start: &str, end: &str| -> Vec<String> {
+        let found = cashpilot_desktop_earnings::store::payouts_in_range(conn, start, end);
+        found.unwrap().into_iter().map(|p| p.paid_on).collect()
+    };
+    assert_eq!(
+        days("2025-11-12", "2025-11-13"),
+        ["2025-11-12", "2025-11-13"]
+    );
+    assert_eq!(days("", "2025-11-12"), ["2025-11-11", "2025-11-12"]);
+}
+
+/// A rate that cannot be one is no price: the cash-out is unpriced, not worth nothing.
+#[tokio::test]
+async fn an_impossible_stored_rate_is_no_price() {
+    let dir = TempDir::new().unwrap();
+    let h = app(&dir);
+    save_earnings(&h, "earnapp", 10.0, "USD", "");
+    // Written by another program. 9e999 is what SQLite reads as infinite.
+    let write = |s: &mut cashpilot_store_desktop::Store| {
+        s.write(|tx| {
+            for rate in ["0", "-0.5", "9e999", "NULL", "0.25"] {
+                tx.execute(
+                    &format!(
+                        "INSERT INTO payouts(platform, amount, currency, fx_rate_usd, paid_on, created_at) \
+                         VALUES('mysterium', 100, 'MYST', {rate}, '2026-01-15', '2026-01-15T00:00:00Z')"
+                    ),
+                    [],
+                )?;
+            }
+            Ok(())
+        })
+    };
+    h.desktop.with_store_mut(write).unwrap().unwrap();
+    let stored = || {
+        let read = |s: &cashpilot_store_desktop::Store| {
+            let sql = "SELECT group_concat(quote(fx_rate_usd)) FROM payouts";
+            s.connection().query_row(sql, [], |r| r.get::<_, String>(0))
+        };
+        h.desktop.with_store(read).unwrap().unwrap()
+    };
+    let before = stored();
+
+    let summary = h.earnings.get_earnings_summary().unwrap();
+    assert_eq!(summary.unpriced_payouts, 4);
+    assert_eq!(summary.paid_out, Some(25.0));
+    assert_eq!((summary.total, summary.earned_all_time), (10.0, Some(35.0)));
+    let rates =
+        |list: Vec<store::Payout>| -> Vec<_> { list.iter().map(|p| p.fx_rate_usd).collect() };
+    let shown = rates(h.earnings.list_payouts("mysterium").unwrap());
+    assert_eq!(shown, [Some(0.25), None, None, None, None]);
+    let exported = h
+        .desktop
+        .with_store(|s| store::payouts_in_range(s.connection(), "", "2026-12-31"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(rates(exported), [None, None, None, None, Some(0.25)]);
+
+    assert_eq!(stored(), before, "reading changes no stored rate");
+}
+
+#[test]
+fn daily_readings_without_an_end_are_all_of_them() {
+    let dir = TempDir::new().unwrap();
+    let h = app(&dir);
+    save_earnings(&h, "earnapp", 10.0, "USD", "");
+    let days = |end: &str| {
+        h.desktop
+            .with_store(|s| store::income_daily_readings(s.connection(), end))
+            .unwrap()
+            .unwrap()
+            .len()
+    };
+    assert_eq!(
+        (days(""), days("2026-11-02"), days("2026-11-01")),
+        (1, 1, 0)
+    );
+}

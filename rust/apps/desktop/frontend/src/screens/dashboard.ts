@@ -1,6 +1,6 @@
 // The Dashboard: the earnings, the services running here and their actions, usage,
 // reminders, backups and the wallet details.
-import { NotReady, RefreshDeployments, StartAsLead, lacks, AllowServerCommandsThroughFirewall, CollectService, ConfirmStateBackup, ContainerCLI, DeployService, EnableIsolation, ExportIncomeCSV, ExportStateBackup, GetCopyLogs, GetLogs, GetUsage, IgnoreDrift, PlanServiceRemoval, ReminderAction, RemoveServiceReport, RevealWalletSeed, SetServerCommands, StartService, StartServiceCopy, StopService, StopServiceCopy, UndoStateBackup, orWithout } from "../bridge/app";
+import { NotReady, RefreshDeployments, lacks, AllowServerCommandsThroughFirewall, CollectService, ConfirmStateBackup, ContainerCLI, DeployService, EnableIsolation, ExportIncomeCSV, ExportStateBackup, GetCopyLogs, GetLogs, GetUsage, IgnoreDrift, PlanServiceRemoval, ReminderAction, RemoveServiceReport, RevealWalletSeed, SetServerCommands, StartService, StartServiceCopy, StopService, StopServiceCopy, UndoStateBackup, orWithout } from "../bridge/app";
 import { ask } from "../app/ask";
 import { loadAppState, openWizard, render } from "../app/hooks";
 import { refreshState } from "../app/refresh";
@@ -19,7 +19,7 @@ import { ht, t } from "../render/i18n";
 import { renderIncomeExport } from "../render/income_export";
 import { renderLogLines } from "../render/logs";
 import { lacksLine, missingLine, notReady, notReadyLine } from "../render/not_ready";
-import { discontinuedSlugs, lastKnownDate, serviceName } from "../render/not_offered";
+import { discontinuedSlugs, lastKnownDate, offeredFence, serviceName } from "../render/not_offered";
 import { renderJoinedBanner } from "../render/mode";
 import { renderReminders, withReminders } from "../render/reminders";
 import { deleteDataConfirmText, type RemovalChoice, removalChoice, removeConfirmText, removedText, volumesToCheck } from "../render/removal";
@@ -28,9 +28,9 @@ import { wireServerCommandsFirewall } from "../render/server_commands_wire";
 import { renderServicesTable } from "../render/services";
 import { stallItems } from "../render/stall";
 import { renderStallServerNote } from "../render/stall_server";
-import { allTimeNote, totalCaption, totalText, UNKNOWN_TOTAL } from "../render/total";
+import { allTimeNote, gainText, totalCaption, totalIsKnown, totalText, UNKNOWN_TOTAL } from "../render/total";
 import { renderUsagePanel } from "../render/usage";
-import { phraseWords, renderRevealPanel, type RevealView } from "../render/wallet";
+import { REVEAL_MS, phraseWords, renderRevealPanel, type RevealView } from "../render/wallet";
 import type { AppState, PointsBalance, RemovalPlan, UsageView } from "../wails";
 
 const driftDeploys: Record<string, DeployStatus> = {};
@@ -114,6 +114,7 @@ export function renderDashboard(current: AppState) {
     isolation: current.isolation,
     notOffered: current.notOffered,
     noRemove,
+    noDeploy: lacks(DeployService),
   }).concat(stallItems(current.stalls)), current.reminders);
 
   const noExport = lacks(ExportIncomeCSV);
@@ -126,7 +127,6 @@ export function renderDashboard(current: AppState) {
         ${pageHead(t("main.dashboard.title"), `
           <button class="btn btn-ghost btn-sm" id="refresh">${ht("main.dashboard.refresh")}</button>
         `)}
-        ${!current.config.firstRunComplete && lacks(StartAsLead) ? lacksLine(t("notReady.firstRun")) : ""}
           ${missingLine(current)}
         ${current.pairing ? renderJoinedBanner(current.pairing) : ""}
         ${current.serverCommands ? renderServerCommands(current.serverCommands) : ""}
@@ -141,13 +141,13 @@ export function renderDashboard(current: AppState) {
           </div>
           <div class="stat-card">
             <div class="stat-label">${ht("main.dashboard.today")}</div>
-            ${card(money, escapeHtml(formatBalance(summary?.today ?? 0, disp)), `
-            <div class="stat-change">${escapeHtml(changeCaption(summary?.todayChange ?? 0, "day"))}</div>`)}
+            ${card(money, escapeHtml(gainText(summary, summary?.today, disp)), `
+            <div class="stat-change">${escapeHtml(totalIsKnown(summary) ? changeCaption(summary?.todayChange ?? 0, "day") : totalCaption(summary))}</div>`)}
           </div>
           <div class="stat-card">
             <div class="stat-label">${ht("main.dashboard.month")}</div>
-            ${card(money, escapeHtml(formatBalance(summary?.month ?? 0, disp)), `
-            <div class="stat-change">${escapeHtml(summary?.monthChange ? changeCaption(summary.monthChange, "month") : t("main.dashboard.soFarThisMonth"))}</div>`)}
+            ${card(money, escapeHtml(gainText(summary, summary?.month, disp)), `
+            <div class="stat-change">${escapeHtml(!totalIsKnown(summary) ? totalCaption(summary) : summary?.monthChange ? changeCaption(summary.monthChange, "month") : t("main.dashboard.soFarThisMonth"))}</div>`)}
           </div>
           <div class="stat-card stat-card-ops">
             <div class="stat-label">${ht("main.dashboard.containersUp")}</div>
@@ -155,7 +155,7 @@ export function renderDashboard(current: AppState) {
           </div>
         </section>
 
-        ${renderFenceStatusLine(current.isolation, current.runtime)}
+        ${renderFenceStatusLine(offeredFence(current.isolation, current), current.runtime)}
         ${renderAttention(attention, upCount, containers.length, completedDriftDeploys, current)}
         ${renderStallServerNote(current.stallsServer)}
 
@@ -513,8 +513,6 @@ function renderPointsSection(points: PointsBalance[], current: AppState) {
 // after the dashboard was left finds it gone and drops the phrase instead of drawing it.
 let revealed: { slug: string; view: RevealView; timer: number | null; token?: object } | null = null;
 
-const REVEAL_MS = 60_000;
-
 export function hideRevealedSeed() {
   if (!revealed) return;
   if (revealed.timer !== null) window.clearTimeout(revealed.timer);
@@ -709,7 +707,7 @@ async function runDriftAction(slug: string, action: string) {
 // "Turn on isolation": the fence goes up, then each running earner is redeployed onto
 // the fenced network with the credentials, image and copies it already has.
 async function runEnableIsolation() {
-  const names = state?.isolation?.outside || [];
+  const names = offeredFence(state?.isolation, state)?.outside || [];
   if ((await ask(t("main.isolation.confirm", {n: names.length}))) !== "yes") return;
   setOutput(t("main.isolation.turningOn"));
   void send("[data-isolation-action]", EnableIsolation, (result) => {

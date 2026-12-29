@@ -4,11 +4,13 @@
 //! effective offline grace) and `internal/store/fleet_commands.go` (encrypted
 //! per-worker command keys, fleet reports, `MarkFleetCopy`).
 
+use crate::db::in_transaction;
 use crate::miners::MinerSnapshot;
 use cashpilot_desktop_app::{decrypt_field, encrypt_field};
 use cashpilot_desktop_runtime::crypto::{EncryptedColumn, MasterKey};
+use cashpilot_desktop_runtime::keychain::Secret;
 use chrono::{DateTime, Duration, Utc};
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -49,9 +51,10 @@ pub struct FleetContainer {
 pub struct FleetReport {
     #[serde(default)]
     pub client_id: String,
-    #[serde(default)]
+    // Go stores a nil slice as null, for example when MarkFleetCopy writes the first report.
+    #[serde(default, deserialize_with = "crate::hub::null_to_default")]
     pub containers: Vec<FleetContainer>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::hub::null_to_default")]
     pub features: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub gpu_grants: BTreeMap<String, Value>,
@@ -93,6 +96,16 @@ pub fn effective_fleet_status(
     } else {
         "online".to_owned()
     }
+}
+
+/// Whether a device was silent for longer than [`FLEET_REAP_AFTER_SECS`]. An older version
+/// deletes such a device. Its row stays here because its key is only there, so what must
+/// follow the live fleet asks this. A device that never reported is not silent.
+pub fn long_silent(last_seen: &str, now: DateTime<Utc>) -> bool {
+    DateTime::parse_from_rfc3339(last_seen).is_ok_and(|seen| {
+        now.signed_duration_since(seen.with_timezone(&Utc))
+            > Duration::seconds(FLEET_REAP_AFTER_SECS)
+    })
 }
 
 /// Read a `fleet_devices.services` value as Go's `json.Unmarshal` into a `[]string`
@@ -253,7 +266,7 @@ pub fn delete_fleet_device(conn: &Connection, id: i64) -> Result<(), String> {
 /// so non-timestamp placeholders such as `"not connected yet"` yield `NULL` and are
 /// never swept.
 pub fn sweep_stale_fleet_devices(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     offline_after_secs: i64,
     mobile_offline_after_secs: i64,
     reap_after_secs: i64,
@@ -346,12 +359,28 @@ pub fn confirm_fleet_device_key(conn: &Connection, kind: &str, name: &str) -> Re
     Ok(())
 }
 
-/// Decrypt and return `(key, confirmed)` for sending commands to worker `id`.
+/// What this computer has to sign a command to a worker with.
+#[derive(Debug, Clone)]
+pub enum CommandKey {
+    /// The worker's own key, which one of its heartbeats confirmed.
+    Own(Secret),
+    /// No heartbeat came with the worker's own key yet.
+    Joining,
+    /// It is confirmed, and this computer never kept it.
+    Missing,
+    /// It is confirmed and kept, and cannot be read.
+    Unreadable,
+}
+
+/// The key for a command to worker `id`.
+///
+/// Go also sends the shared fleet key, to a worker whose own key is not confirmed. This does not:
+/// a worker takes the shared key for enrollment only.
 pub fn fleet_command_key(
     conn: &Connection,
     master_key: &[u8; 32],
     id: i64,
-) -> Result<(String, bool), String> {
+) -> Result<CommandKey, String> {
     let row: Option<(String, String, i64)> = conn
         .query_row(
             "SELECT api_key_hash, api_key_enc, key_confirmed FROM fleet_devices WHERE id = ?1",
@@ -360,22 +389,22 @@ pub fn fleet_command_key(
         )
         .optional()
         .map_err(|e| format!("query fleet_command_key: {e}"))?;
-    let Some((hash, sealed, confirmed_int)) = row else {
+    let Some((hash, sealed, confirmed)) = row else {
         return Err(format!("no fleet device {id}"));
     };
-    let confirmed = confirmed_int != 0;
+    if confirmed == 0 {
+        return Ok(CommandKey::Joining);
+    }
     if sealed.is_empty() || hash.is_empty() {
-        return Ok((String::new(), confirmed));
+        return Ok(CommandKey::Missing);
     }
     let mk = MasterKey::from_bytes(master_key).map_err(|e| format!("invalid master key: {e}"))?;
-    let raw_bytes = decrypt_field(&mk, EncryptedColumn::FleetDevicesApiKeyEnc, &sealed)
-        .map_err(|e| format!("the stored key of this worker does not decrypt: {e}"))?;
-    let raw = String::from_utf8(raw_bytes)
-        .map_err(|_| "the stored key of this worker is not valid UTF-8".to_owned())?;
-    if hash_fleet_key(&raw) != hash {
-        return Ok((String::new(), confirmed));
-    }
-    Ok((raw, confirmed))
+    let raw = decrypt_field(&mk, EncryptedColumn::FleetDevicesApiKeyEnc, &sealed).ok();
+    let raw = raw.and_then(|raw| String::from_utf8(raw).ok());
+    Ok(match raw {
+        Some(raw) if hash_fleet_key(&raw) == hash => CommandKey::Own(Secret::new(raw)),
+        _ => CommandKey::Unreadable,
+    })
 }
 
 /// Store the parsed `FleetReport` JSON for `(kind, name)`.
@@ -426,103 +455,103 @@ pub fn mark_fleet_copy(
     instance: i32,
     status: &str,
 ) -> Result<(), String> {
-    let instance = instance.max(1);
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
-        .map_err(|e| format!("mark_fleet_copy begin: {e}"))?;
-    let (raw, raw_services): (String, String) = tx
-        .query_row(
-            "SELECT report, services FROM fleet_devices WHERE id = ?1",
-            params![id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .map_err(|e| format!("mark_fleet_copy select: {e}"))?;
-    let mut report: FleetReport = if raw.is_empty() {
-        FleetReport::default()
-    } else {
-        match serde_json::from_str(&raw) {
-            Ok(r) => r,
-            Err(_) => return Ok(()),
-        }
-    };
-    let mut kept = Vec::with_capacity(report.containers.len() + 1);
-    let mut found = false;
-    for mut c in report.containers {
-        let n = c.instance.max(1);
-        if c.slug == slug && status.is_empty() && (instance == 1 || n == instance) {
-            continue;
-        }
-        if c.slug == slug && n == instance && !status.is_empty() {
-            c.status = status.to_owned();
-            found = true;
-        }
-        kept.push(c);
-    }
-    if !status.is_empty() && !found {
-        kept.push(FleetContainer {
-            slug: slug.to_owned(),
-            status: status.to_owned(),
-            instance,
-            managed: true,
-        });
-    }
-    report.containers = kept;
-    let updated =
-        serde_json::to_string(&report).map_err(|e| format!("encode updated report: {e}"))?;
-    let mut new_services = None;
-    if !status.is_empty() {
-        let mut services: Vec<String> = if raw_services.is_empty() {
-            Vec::new()
+    in_transaction(conn, |tx| {
+        let instance = instance.max(1);
+        let (raw, raw_services): (String, String) = tx
+            .query_row(
+                "SELECT report, services FROM fleet_devices WHERE id = ?1",
+                params![id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(|e| format!("mark_fleet_copy select: {e}"))?;
+        let mut report: FleetReport = if raw.is_empty() {
+            FleetReport::default()
         } else {
-            decode_services(&raw_services).map_err(|e| format!("mark_fleet_copy services: {e}"))?
+            match serde_json::from_str(&raw) {
+                Ok(r) => r,
+                Err(_) => return Ok(()),
+            }
         };
-        if !services.iter().any(|s| s == slug) {
-            services.push(slug.to_owned());
-            new_services = Some(
-                serde_json::to_string(&services).map_err(|e| format!("encode services: {e}"))?,
-            );
+        let mut kept = Vec::with_capacity(report.containers.len() + 1);
+        let mut found = false;
+        for mut c in report.containers {
+            let n = c.instance.max(1);
+            if c.slug == slug && status.is_empty() && (instance == 1 || n == instance) {
+                continue;
+            }
+            if c.slug == slug && n == instance && !status.is_empty() {
+                c.status = status.to_owned();
+                found = true;
+            }
+            kept.push(c);
         }
-    }
-    match new_services {
-        Some(services) => tx.execute(
-            "UPDATE fleet_devices SET report = ?1, services = ?2 WHERE id = ?3",
-            params![updated, services, id],
-        ),
-        None => tx.execute(
-            "UPDATE fleet_devices SET report = ?1 WHERE id = ?2",
-            params![updated, id],
-        ),
-    }
-    .map_err(|e| format!("mark_fleet_copy update: {e}"))?;
-    tx.commit()
-        .map_err(|e| format!("mark_fleet_copy commit: {e}"))
+        if !status.is_empty() && !found {
+            kept.push(FleetContainer {
+                slug: slug.to_owned(),
+                status: status.to_owned(),
+                instance,
+                managed: true,
+            });
+        }
+        report.containers = kept;
+        let updated =
+            serde_json::to_string(&report).map_err(|e| format!("encode updated report: {e}"))?;
+        let mut new_services = None;
+        if !status.is_empty() {
+            let mut services: Vec<String> = if raw_services.is_empty() {
+                Vec::new()
+            } else {
+                decode_services(&raw_services)
+                    .map_err(|e| format!("mark_fleet_copy services: {e}"))?
+            };
+            if !services.iter().any(|s| s == slug) {
+                services.push(slug.to_owned());
+                new_services = Some(
+                    serde_json::to_string(&services)
+                        .map_err(|e| format!("encode services: {e}"))?,
+                );
+            }
+        }
+        match new_services {
+            Some(services) => tx.execute(
+                "UPDATE fleet_devices SET report = ?1, services = ?2 WHERE id = ?3",
+                params![updated, services, id],
+            ),
+            None => tx.execute(
+                "UPDATE fleet_devices SET report = ?1 WHERE id = ?2",
+                params![updated, id],
+            ),
+        }
+        .map_err(|e| format!("mark_fleet_copy update: {e}"))?;
+        Ok(())
+    })
 }
 
 /// Go `Store.DropFleetService` (internal/store/fleet_commands.go:128-160): take `slug`
 /// off device `id`'s services at once, as removing its last copy there did.
 pub fn drop_fleet_service(conn: &Connection, id: i64, slug: &str) -> Result<(), String> {
-    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
-        .map_err(|e| format!("drop_fleet_service begin: {e}"))?;
-    let raw: String = tx
-        .query_row(
-            "SELECT services FROM fleet_devices WHERE id = ?1",
-            params![id],
-            |r| r.get(0),
+    in_transaction(conn, |tx| {
+        let raw: String = tx
+            .query_row(
+                "SELECT services FROM fleet_devices WHERE id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .map_err(|e| format!("drop_fleet_service select: {e}"))?;
+        let services: Vec<String> = if raw.is_empty() {
+            Vec::new()
+        } else {
+            decode_services(&raw).map_err(|e| format!("drop_fleet_service services: {e}"))?
+        };
+        let kept: Vec<&String> = services.iter().filter(|have| *have != slug).collect();
+        let updated = serde_json::to_string(&kept).map_err(|e| format!("encode services: {e}"))?;
+        tx.execute(
+            "UPDATE fleet_devices SET services = ?1 WHERE id = ?2",
+            params![updated, id],
         )
-        .map_err(|e| format!("drop_fleet_service select: {e}"))?;
-    let services: Vec<String> = if raw.is_empty() {
-        Vec::new()
-    } else {
-        decode_services(&raw).map_err(|e| format!("drop_fleet_service services: {e}"))?
-    };
-    let kept: Vec<&String> = services.iter().filter(|have| *have != slug).collect();
-    let updated = serde_json::to_string(&kept).map_err(|e| format!("encode services: {e}"))?;
-    tx.execute(
-        "UPDATE fleet_devices SET services = ?1 WHERE id = ?2",
-        params![updated, id],
-    )
-    .map_err(|e| format!("drop_fleet_service update: {e}"))?;
-    tx.commit()
-        .map_err(|e| format!("drop_fleet_service commit: {e}"))
+        .map_err(|e| format!("drop_fleet_service update: {e}"))?;
+        Ok(())
+    })
 }
 
 /// Go `Store.MarkRemoved` (internal/store/removed.go:54-57): record that the user removed

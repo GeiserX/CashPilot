@@ -431,7 +431,7 @@ fn exact_utf8_guard_and_embedded_newlines_follow_each_writer() {
                 "{}\r\n",
                 "2025-11-15,,payout,\" café\",USD,1,1,1,USD,1,1,\"a,\"\"b\"\"\r\ncd\"\r\n",
                 "2025-11-15,,payout,'＝sum,BTC,2,,,USD,1,,\"'label\"\r\n",
-                "2025-11-15,,payout,' +cmd,'=1+1,3,,,USD,1,,\"'\r\n＠cmd\"\r\n",
+                "2025-11-15,,payout,' +cmd,'=1+1,3,,,USD,1,,\"'\r\n'＠cmd\"\r\n",
                 "2025-11-15,,payout,サービス,USD,4,1,4,USD,1,4,\"\\.\"\r\n",
             ),
             HEADER
@@ -667,4 +667,31 @@ fn same_day_payouts_use_id_order_on_desktop_and_server_keeps_confirmed_points() 
         web.chunks.concat().lines().nth(2),
         Some("2025-11-15,,payout,grass,GRASS,50,,,USD,1,,")
     );
+}
+
+/// A spreadsheet with another list separator splits the line at it. The server's file stays
+/// as it is, byte for byte.
+#[test]
+fn a_formula_behind_a_separator_is_guarded_on_desktop_only() {
+    for (method, web, desktop) in [
+        ("x;=1+1", "x;=1+1", "x;'=1+1"),
+        ("x; ＝1", "x; ＝1", "x;' ＝1"),
+        ("x\t@cmd", "x\t@cmd", "x\t'@cmd"),
+        ("x\n-1", "\"x\n-1\"", "\"x\r\n'-1\""),
+        ("x;\"=1\"", "\"x;\"\"=1\"\"\"", "\"x;'\"\"=1\"\"\""),
+        ("=1;=2", "'=1;=2", "'=1;'=2"),
+        ("a;b-c;\n", "\"a;b-c;\n\"", "\"a;b-c;\r\n\""),
+        ("bank é;é", "bank é;é", "bank é;é"),
+    ] {
+        let p = [payout("service", SATURDAY, "USD", 1., None, method)];
+        let last = |request: Request| {
+            let csv = request.build(&[], &p, no_rates).unwrap().chunks.concat();
+            let row = csv.strip_prefix(HEADER).unwrap().to_owned();
+            let row = row.strip_suffix("\r\n").unwrap();
+            row.splitn(12, ',').last().unwrap().to_owned()
+        };
+        let own = Request::desktop("", "", "", day(MONDAY)).unwrap();
+        assert_eq!(last(server("cashpilot")), web, "{method:?}");
+        assert_eq!(last(own), desktop, "{method:?}");
+    }
 }

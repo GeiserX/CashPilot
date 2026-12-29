@@ -217,8 +217,8 @@ export function renderWizardServiceSetup(
       ${closed ? `${lacksLine(closed)}
       ${minerFee(service)}
       ${serviceFacts(service, balance, used, closed)}
-    </article>` : `${gated ? `<div data-session-slot="${escapeHtml(service.slug)}">${renderSessionSlot(service, consent, false, tracked)}</div>` : ""}
-      <div data-reader-tips="${escapeHtml(service.slug)}">
+    </article>` : `${gated ? `<div data-session-slot="${escapeHtml(service.slug)}" id="setup-how-${escapeHtml(service.slug)}">${renderSessionSlot(service, consent, false, tracked)}</div>` : ""}
+      <div data-reader-tips="${escapeHtml(service.slug)}"${gated ? "" : ` id="setup-how-${escapeHtml(service.slug)}"`}>
       ${gated ? ""
         : pool ? `<p class="tip">${ht(canCollect ? "wizard.poolTip" : joined ? "wizard.poolTipJoined" : "wizard.poolTipSaveOnly")}</p>`
         : service.manualOnly && !externalMiner ? `<p class="tip">${ht(tracked ? "wizard.manualTip" : "wizard.manualTipNoReader")}</p>` : ""}
@@ -246,11 +246,11 @@ export function renderWizardServiceSetup(
       ${routeChoiceSection(service, route, routeDraft)}
       ${imageChoiceSection(service, customImage)}
       ${minerFee(service)}
-      <div data-preflight-slug="${escapeHtml(service.slug)}"></div>
+      <div data-preflight-slug="${escapeHtml(service.slug)}" id="preflight-${escapeHtml(service.slug)}"></div>
       ${thirdPartyAckSection(service)}
       ${externalMiner ? "" : `<div class="actions left" data-wizard-actions="${escapeHtml(service.slug)}">
         ${pool && canCollect ? "" : `<button class="secondary" data-wizard-action="save" data-slug="${escapeHtml(service.slug)}">${ht("wizard.save")}</button>`}
-        <button class="primary" data-wizard-action="deploy" data-slug="${escapeHtml(service.slug)}" ${service.manualOnly ? "disabled" : ""}>${ht("wizard.deploy")}</button>
+        <button class="primary" data-wizard-action="deploy" data-slug="${escapeHtml(service.slug)}" ${service.manualOnly ? `disabled aria-describedby="setup-how-${escapeHtml(service.slug)}"` : ""}>${ht("wizard.deploy")}</button>
         ${canCollect ? `<button class="secondary" data-wizard-action="collect" data-slug="${escapeHtml(service.slug)}">${pool ? ht("wizard.checkPool") : ht("wizard.collect")}</button>` : ""}
       </div>`}
       ${renderDeployPanel(service.slug, deployFeedback)}

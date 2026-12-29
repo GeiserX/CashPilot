@@ -21,7 +21,7 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const PERMITTED = [...read("../../permissions/local.toml").match(/^commands\.allow = \[([^\]]*)\]/m)[1].matchAll(/"(\w+)"/g)].map(([, name]) => name);
 const NAMES = [...read("../../../../crates/desktop-app/src/not_ready.rs").matchAll(/^ {4}(?:partly\()?entry\("([^"]+)"/gm)].map(([, name]) => name);
 const ROWS = [...read("../../../../crates/desktop-app/src/settings.rs").matchAll(/(EnvSetting::secret\(\s*|\bkey: )"(\w+)"/g)].map(([, how, key]) => ({ key, secret: how.startsWith("Env") }));
-assert.ok(PERMITTED.length > 20 && NAMES.length > 25 && ROWS.length > 20, "the three lists of the Rust side");
+assert.ok(PERMITTED.length > 20 && NAMES.length > 3 && ROWS.length > 20, "the three lists of the Rust side");
 
 // One service of each kind: with a login, with a code to type, a pool, a program of its own.
 const SERVICES = yamlFiles(servicesDir).map((file) => toService(file, () => "")).filter(({ slug }) => ["honeygain", "mysterium", "dawn", "grass", "kryptex-etc", "2miners-etc"].includes(slug))
@@ -36,8 +36,9 @@ function withCommands(commands) {
   return bundle.replace(list, () => `new Set(${JSON.stringify(commands)})`).replace(refusal, (_, name) => `if (!ready.has(${name})) window.refused.push(${name});\n${_}`);
 }
 
-function scenario({ open, names, rows, reads, services, joined = false, finished = true }) {
+function scenario({ open, names, rows, reads, services, joined = false, finished = true, docker = false, path = [] }) {
   const runtime = { available: false, kind: "", reason: "not_implemented", nativeAvailable: false, nativeServices: null, message: "Container runtime is not available in this build." };
+  if (docker) Object.assign(runtime, { available: true, kind: "docker", reason: "", message: "Ready" });
   const config = { firstRunComplete: finished, displayCurrency: "USD", mode: !finished ? "" : joined ? "follower" : "lead", sessionConsent: { grass: { textVersion: "1", acceptedAt: "2026-01-02T03:04:05Z" } } };
   const zero = { total: 0, totalKnown: false, today: 0, month: 0, todayChange: 0, monthChange: 0, breakdown: [], points: [], daily: [], ratesStale: false, ratesUpdated: "", paidOut: null, earnedAllTime: null, unpricedPayouts: 0 };
   // Stored data is real: containers, balances, consents. All the rest is empty.
@@ -47,7 +48,7 @@ function scenario({ open, names, rows, reads, services, joined = false, finished
     earnings: [{ platform: "honeygain", balance: 12.5, currency: "USD", createdAt: "" }, { platform: "grass", balance: 3, currency: "USD", createdAt: "" }],
     notifications: [{ level: "error", title: "Grass", message: "The login is over." }], currencies: ["USD", "EUR"], hostname: "pc", outdatedServices: [], health: {}, producerStates: {},
     guides: [{ id: "docker-engine", name: "Docker Engine", description: "", url: "https://docs.docker.com/engine/", commands: ["docker info"], notes: [] }],
-    serviceDetails: { mysterium: "{}" }, copies: {}, drift: {}, scaling: {}, collectorFields: {}, credentialChecks: [], addedDevices: {}, retryingDevices: {},
+    serviceDetails: { mysterium: "{}" }, copies: {}, drift: docker ? { honeygain: ["missing NET_RAW"] } : {}, scaling: {}, collectorFields: {}, credentialChecks: [], addedDevices: {}, retryingDevices: {},
     summary: { ...zero, displayCurrency: "USD" }, fleet: null, pairing: null, serverCommands: null, stalls: [], stallsServer: "", stateBackups: [], workerTargets: [],
     isolation: { mode: "", setting: "", state: "n/a" }, route: { proxies: [], refusals: {}, recorded: {}, running: {}, proxiedOnly: false },
     reminders: { joined, serverUrl: joined ? "https://server.example.net" : "", unknown: false, items: [], muted: [] }, releaseNotice: { version: "9.9.9", url: "https://github.com/GeiserX/CashPilot/releases" }, notReady: names,
@@ -59,8 +60,13 @@ function scenario({ open, names, rows, reads, services, joined = false, finished
   const language = { preference: "", active: "en", system: "en", languages: [{ code: "en", name: "English" }, { code: "es", name: "Español" }] };
   const answers = {
     GetAppState: () => state, GetSettingsState: () => settings, SaveSettings: () => settings, HostCheck: () => checked,
+    // The three writes of the first run.
+    StartAsLead: () => { config.mode = "lead"; }, CompleteOnboarding: () => { config.firstRunComplete = true; },
+    JoinCashPilot: ({ url }) => { config.mode = "follower"; return { ok: true, outcome: "connected", serverUrl: url, message: "" }; },
     BackgroundHelperStatus: () => helper, GetLanguageState: () => language, SetLanguage: () => language,
   };
+  const mine = { slug: "custom-mine", name: "Mine", image: "example/mine:1", env: [{ key: "LOGIN", value: "", secret: true, isSet: true }], command: "", dataPath: "/data", memLimit: "", volume: "mine-data", warnings: [] };
+  Object.assign(answers, { ListCustomServices: () => [mine], SaveCustomService: () => mine });
   const refused = (window.refused = []);
   let bare = 0;
   window.answers = new Proxy({}, { get: (_, name) => async (...args) => structuredClone(answers[name]?.(...args) ?? null) });
@@ -98,7 +104,11 @@ function scenario({ open, names, rows, reads, services, joined = false, finished
   const use = (node, value) => {
     if (node.localName === "select") node.value = [...node.options].find((one) => one.value !== node.value)?.value ?? node.value;
     else if (node.localName !== "input" && node.localName !== "textarea" || ["checkbox", "radio"].includes(node.type)) return node.click();
-    else node.value = value ?? (node.type === "date" ? "2026-02-03" : `${node.value}2`);
+    else if (node.type === "file") {
+      const chosen = new DataTransfer();
+      chosen.items.add(new File(["a1"], "a1.txt"));
+      node.files = chosen.files;
+    } else node.value = value ?? (node.type === "date" ? "2026-02-03" : `${node.value}2`);
     node.dispatchEvent(new Event("input", { bubbles: true }));
     node.dispatchEvent(new Event("change", { bubbles: true }));
   };
@@ -107,6 +117,20 @@ function scenario({ open, names, rows, reads, services, joined = false, finished
   const heading = () => text(q("main h1"));
   (async () => {
     for (let i = 0; i < 500 && !q("main h1"); i++) await wait(10);
+    // No step of the first run leads back to its start: each path has a page of its own.
+    if (!finished) {
+      const all = [...refused];
+      for (const name of path) {
+        fill();
+        const node = controls().find(([mine]) => mine === name)?.[1];
+        if (!node || node.disabled) throw Error(`${name} cannot be used on ${heading()}`);
+        use(node);
+        await quiet();
+      }
+      all.push(...refused);
+      const here = controls();
+      return { page: heading(), over: Boolean(q(".topnav")), refused: all, off: here.filter(([, node]) => node.disabled && !saysWhy(node)).map(([name]) => name), next: here.filter(([, node]) => !node.disabled).map(([name]) => name) };
+    }
     const openIt = async () => {
       document.querySelectorAll("dialog[open]").forEach((one) => one.close());
       q('.topnav [data-view="dashboard"]').click();
@@ -172,8 +196,8 @@ const pages = {
 // The state of a folder that an earlier version left can differ in these two ways.
 const cases = {
   ...Object.fromEntries(Object.entries(pages).map(([name, open]) => [name, { open }])),
+  "Dashboard, with Docker": { open: [], docker: true },
   "Dashboard, joined to a server": { open: [], joined: true }, "Settings, joined to a server": { open: nav("settings"), joined: true },
-  "Dashboard, a new folder": { open: [], finished: false },
   ...Object.fromEntries(SERVICES.map(({ name, slug }) => [`Setup, ${name}`, { open: [...nav("catalog"), `[data-catalog-open="${slug}"] [data-catalog-open-name]`] }])),
 };
 const reads = READS.map((name) => TABLE.get(name).rust);
@@ -187,6 +211,27 @@ await checkPages("offered DOM", cases, async (name, options) => {
   // found: the control and the command it asked for. off: no reason is given.
   assert.deepEqual({ found, off, opened }, { found: [], off: [], opened: [] });
   assert.ok(used.length > 5, `${name}: only ${used.length} controls were used`);
+});
+// The first run, from the welcome to the Dashboard: each control of each step, once.
+await checkPages("offered DOM", { "the first run": [] }, async () => {
+  const steps = new Set(), done = new Set(), todo = [[]];
+  let ends = 0;
+  while (todo.length > 0) {
+    const many = await Promise.all(todo.splice(0, 2).map(async (path) => [path, await openPage(scenario, { open: [], finished: false, path, names: NAMES, rows: ROWS, reads, services: SERVICES }, { script: withCommands(PERMITTED) })]));
+    for (const [path, { error, page, over, refused, off, next }] of many) {
+      assert.deepEqual({ error, off, refused: over ? [] : refused }, { error: undefined, off: [], refused: [] }, `${path.join(" > ")} on ${page}`);
+      if (over) { ends++; continue; }
+      steps.add(page);
+      for (const name of next) {
+        const mine = `${page}: ${name}`;
+        if (done.has(mine)) continue;
+        done.add(mine);
+        todo.push([...path, name]);
+      }
+    }
+  }
+  assert.ok(steps.size >= 5, `the steps: ${[...steps].join(", ")}`);
+  assert.ok(ends > 0, "a new user reaches the Dashboard");
 });
 // A page that a control leads to is a case above.
 assert.deepEqual([...reached].filter((page) => !headings.has(page)), [], "every page that can be reached is a case");

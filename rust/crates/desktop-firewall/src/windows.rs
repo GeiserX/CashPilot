@@ -71,6 +71,15 @@ pub fn ps_encode(script: &str) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
+/// The first line of a script whose text is read. Without it PowerShell writes in the code page of
+/// the computer, and a path with an accent comes back as another one.
+pub const UTF8_OUTPUT: &str = "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)";
+
+/// `script` with [`UTF8_OUTPUT`] before it.
+pub fn in_utf8(script: &str) -> String {
+    format!("{UTF8_OUTPUT}\n{script}")
+}
+
 /// Prefix of the owner tag kept in the Allow rule's Description.
 pub const OWNER_TAG_PREFIX: &str = "CashPilot server commands; folder ";
 
@@ -194,13 +203,13 @@ pub fn add_rule_script_owned(spec: &FirewallRuleSpec, owner: Option<&str>) -> St
     }
     body.push("$others = @($conflicts | Where-Object { $fromPrompt -notcontains $_ })".to_owned());
     body.push(format!(
-        "if ($others.Count -gt 0) {{ throw ('Server commands cannot be turned on: an inbound Block rule covers TCP port {port} for CashPilot, and CashPilot cannot prove it made that rule, so it stays in place. Remove it in Windows Defender Firewall > Inbound Rules, then try again: ' + (($others | ForEach-Object {{ [string]$_.DisplayName }}) -join ', ')) }}"
+        "if ($others.Count -gt 0) {{ throw ('Server commands cannot be turned on: an inbound Block rule covers TCP port {port} for CashPilotClub, and CashPilotClub cannot prove it made that rule, so it stays in place. Remove it in Windows Defender Firewall > Inbound Rules, then try again: ' + (($others | ForEach-Object {{ [string]$_.DisplayName }}) -join ', ')) }}"
     ));
     body.push(
         "$existing = @(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $_.Name -eq $id })".to_owned(),
     );
     body.push(format!(
-        "if ($existing.Count -gt 0 -and -not {}) {{ throw 'The CashPilot server commands firewall rule is not proven to be this data folder''s: it carries another data folder''s tag, or no tag and a scope that is not the rule CashPilot made. It stays as it is. Turn server commands off in the data folder that made it, or remove the rule in Windows Defender Firewall > Inbound Rules, then try again.' }}",
+        "if ($existing.Count -gt 0 -and -not {}) {{ throw 'The CashPilot server commands firewall rule is not proven to be this data folder''s: it carries another data folder''s tag, or no tag and a scope that is not the rule CashPilotClub made. It stays as it is. Turn server commands off in the data folder that made it, or remove the rule in Windows Defender Firewall > Inbound Rules, then try again.' }}",
         owned_rule(owner, "$existing[0]", true)
     ));
     // The Allow rule goes in first. A failed write then leaves the prompt's Block rule
@@ -246,7 +255,7 @@ fn host_serialized(body: Vec<String>) -> Vec<String> {
             ps_literal(HOST_MUTEX)
         ),
         "try { $held = $hostLock.WaitOne(30000) } catch [System.Threading.AbandonedMutexException] { $held = $true }".to_owned(),
-        "if (-not $held) { throw 'Another CashPilot data folder is changing the server commands firewall rule. Try again in a minute.' }".to_owned(),
+        "if (-not $held) { throw 'Another CashPilotClub data folder is changing the server commands firewall rule. Try again in a minute.' }".to_owned(),
         "try {".to_owned(),
     ];
     lines.extend(body.into_iter().map(|l| format!("  {l}")));
@@ -444,7 +453,7 @@ pub fn remove_rule_script_owned(
         ),
         "if ($null -ne $rule) {".to_owned(),
         format!(
-            "  if (-not {}) {{ throw 'The CashPilot server commands firewall rule is not proven to be this data folder''s: it carries another data folder''s tag, or no tag and a scope that is not the rule CashPilot made. It stays in place; remove it in Windows Defender Firewall > Inbound Rules if it is not wanted.' }}",
+            "  if (-not {}) {{ throw 'The CashPilot server commands firewall rule is not proven to be this data folder''s: it carries another data folder''s tag, or no tag and a scope that is not the rule CashPilotClub made. It stays in place; remove it in Windows Defender Firewall > Inbound Rules if it is not wanted.' }}",
             owned_rule(owner, "$rule", legacy_program.is_some())
         ),
         "  $rule | Remove-NetFirewallRule".to_owned(),
@@ -592,6 +601,7 @@ pub fn parse_named_rule_json(
     let mut state = FirewallRuleState {
         found: true,
         program: parsed.program.clone(),
+        made_for: parsed.program.clone(),
         enabled,
         direction: parsed.direction.clone(),
         action: parsed.action.clone(),
@@ -701,6 +711,7 @@ pub const READ_RULE_TIMEOUT: std::time::Duration = std::time::Duration::from_sec
 /// (or `Win32Exception.NativeErrorCode`, e.g. `1223` on UAC cancel). Matches Go `elevatedLauncher`.
 pub fn elevated_launcher(encoded_script: &str) -> String {
     [
+        UTF8_OUTPUT,
         "$ErrorActionPreference = 'Stop'",
         "$ProgressPreference = 'SilentlyContinue'",
         "$si = [System.Diagnostics.ProcessStartInfo]::new()",
@@ -857,8 +868,43 @@ async fn run_powershell_elevated(
         return Err(FirewallError::Cancelled);
     }
     let elevated = is_process_elevated();
-    let args = elevated_args(script, elevated)?;
+    let args = elevated_args(&in_utf8(script), elevated)?;
     run_powershell_args(&args, None, elevated_run_cancel(elevated, &cancel)).await
+}
+
+/// Run one script to its end on a thread of its own, for a caller that is not async.
+#[cfg(target_os = "windows")]
+fn wait_for<F>(run: impl FnOnce() -> F + Send) -> Result<String, FirewallError>
+where
+    F: Future<Output = Result<String, FirewallError>>,
+{
+    let failed = |why: String| FirewallError::Failed(why);
+    std::thread::scope(|scope| {
+        let done = scope.spawn(|| {
+            let on = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|e| failed(e.to_string()))?;
+            on.block_on(run())
+        });
+        done.join()
+            .unwrap_or_else(|_| Err(failed("the script for the firewall failed".to_owned())))
+    })
+}
+
+/// Run a script that only reads, and answer what it wrote.
+#[cfg(target_os = "windows")]
+pub fn run_script(script: &str) -> Result<String, FirewallError> {
+    let args = ["-EncodedCommand".to_owned(), ps_encode(&in_utf8(script))];
+    let cancel = CancellationToken::new();
+    wait_for(|| async move { run_powershell_args(&args, Some(READ_RULE_TIMEOUT), cancel).await })
+}
+
+/// Run a script with the rights of an administrator. Windows asks the user first. A no is
+/// [`FirewallError::ElevationCancelled`], and then nothing ran.
+#[cfg(target_os = "windows")]
+pub fn run_script_as_admin(script: &str) -> Result<String, FirewallError> {
+    wait_for(|| run_powershell_elevated(script, CancellationToken::new()))
 }
 
 #[cfg(target_os = "windows")]
@@ -900,11 +946,12 @@ pub(crate) async fn remove_rule_os(
     guard: Option<&FirewallRuleGuard>,
     cancel: CancellationToken,
 ) -> Result<(), FirewallError> {
-    // The untagged rule Go made is recognised only for this program: the trait gives
-    // removal no program, and Go made the rule for the program that runs CashPilot.
-    let program = std::env::current_exe()
-        .ok()
-        .map(|p| p.display().to_string());
+    // The untagged rule Go made is recognised only for a copy of this app. An earlier one
+    // can lie in another folder, so the rule itself says which. The script looks again.
+    let own = std::env::current_exe();
+    let own = own.map_or_else(|_| String::new(), |p| p.display().to_string());
+    let rule = read_rule_os(id, None, None, cancel.clone()).await?;
+    let program = crate::is_rule_to_go(&rule, &own).then_some(rule.made_for);
     let script = match guard {
         Some(g) => guarded_script(
             &remove_rule_script_owned(id, Some(&owner_tag(&g.pairing_path)), program.as_deref()),
