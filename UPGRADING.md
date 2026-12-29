@@ -218,8 +218,10 @@ These come with a later 4.0 version:
 - Backup and restore of the data of a service. The backup files you have stay on your disk,
   and you can restore them from that version on.
 - Services through a proxy.
-- The Secure VM, and commands from your server.
+- The Secure VM on macOS, and commands from your server.
 - Deleting old history. All of it stays for now, so `retentionDays` in `config.json` has no effect.
+
+The Secure VM on Windows and Linux comes after that.
 
 Your earlier Desktop version stays in use, and nothing in its folder changes, when:
 
