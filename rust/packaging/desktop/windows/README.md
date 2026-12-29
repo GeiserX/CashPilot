@@ -66,6 +66,8 @@ The reference is CashPilot-Desktop at `26eaf87a`, specifically
   from the installed executable path. Setup, and an uninstall that stops
   early, leave a `\CashPilot\Helper` task that starts that executable as it
   was: it runs again if it ran, and it stays off if the user switched it off.
+  One case differs: the uninstall has already removed the task, and then cannot
+  delete the executable (exit code 68). The task does not come back then.
 - Setup replaces old `CashPilot Desktop` shortcuts with `CashPilotClub Desktop`
   shortcuts on the current user's desktop and Start menu. The 64-bit
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\CashPilotDesktop`
@@ -171,7 +173,8 @@ beside the old ones first, so a full disk leaves the old program whole. The old 
 Windows lists the new version. Until then a fault puts them back, and the next setup tidies up
 after one that was interrupted: it removes the old files when Windows lists the version that the
 installed program itself has, and puts them back when not, also when that program was cut off and
-has no version. When another program holds one of these files, it ends with 68. A second setup or uninstaller at the same time ends with 67.
+has no version. When another program holds one of these files, it ends with 68. A second setup or
+uninstaller at the same time ends with 67.
 
 The uninstall command in the Windows entry always ends with 0. NSIS copies the uninstaller to the
 temporary folder, starts the copy and does not wait for it. A script has two ways to know what
