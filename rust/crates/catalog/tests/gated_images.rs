@@ -45,6 +45,11 @@ fn problems(slug: &str, docker: &Value, released: &[(&str, &str)]) -> Vec<String
             out.push(format!("{slug}: add {image} to docker.earlier_images"));
         }
     }
+    for image in earlier.difference(&released) {
+        out.push(format!(
+            "{slug}: {image} in docker.earlier_images was never released"
+        ));
+    }
     out
 }
 
@@ -90,4 +95,9 @@ fn a_new_pin_without_the_old_one_is_reported() {
     );
     let kept = docker("a/b:2@sha256:2", &["a/b:1@sha256:1"]);
     assert_eq!(problems("node", &kept, &both), [""; 0]);
+    let extra = docker("a/b:2@sha256:2", &["a/b:1@sha256:1", "a/b:0@sha256:0"]);
+    assert_eq!(
+        problems("node", &extra, &both),
+        ["node: a/b:0@sha256:0 in docker.earlier_images was never released"]
+    );
 }
