@@ -125,6 +125,12 @@ def template(tmp_path_factory):
     return base, commits
 
 
+# A call that could replace or delete a file, by its arguments: a random folder name may hold "PUT".
+FORBIDDEN_CALL = re.compile(
+    r"(?<!\S)(?:--clobber(?:=\S*)?|delete(?:-asset)?|(?:-X|--method)(?![ =]?(?:GET|POST)(?!\S))[ =]?\S+)(?!\S)"
+)
+
+
 def artifact(id=500, expired=False, created_at="2026-01-01T01:00:00Z", **run):
     run = {"id": 77, "head_branch": "main", "repository_id": 1, "head_repository_id": 1} | run
     return {"id": id, "expired": expired, "created_at": created_at, "workflow_run": run}
@@ -284,7 +290,7 @@ class Release:
     def check(self, complete=None):
         """No state that a user could have seen was wrong, and nothing that was there changed."""
         state, seen = self.state, {}
-        assert not [call for call in state["calls"] if re.search(r"--clobber|PATCH|PUT|DELETE|delete", call)]
+        assert not [call for call in state["calls"] if FORBIDDEN_CALL.search(call)]
         for assets in [*state["history"], state["assets"]]:
             now = {a["name"]: a for a in assets}
             assert [now.get(a["name"]) for a in self.first] == self.first
@@ -464,6 +470,25 @@ def test_a_newer_release_does_not_hide_what_to_do_with_an_unfinished_upload(rele
     newer = {"id": 12, "tag_name": "v99.2.0", "draft": False, "prerelease": False}
     release.change(others=[*release.state["others"], newer])
     assert not release.job("target") and "Look at the entry again" in release.output
+
+
+def test_a_folder_name_is_not_taken_for_a_change():
+    verify = "attestation verify /tmp/tmp.I0ZzBrpPUT/a.zip --bundle /tmp/delete/PATCH/DELETE -R o/r"
+    upload = "https://uploads.test/repos/o/r/releases/10/assets?name=a.zip --input /tmp/tmp.PUT/a.zip"
+    for call in (verify, "api /tmp/x--clobber", *(f"api {post} {upload}" for post in ("-X POST", "--method=POST"))):
+        assert not FORBIDDEN_CALL.search(call), call
+    asset = "repos/o/r/releases/assets/101"
+    flags = [
+        f"{flag}{method}" for flag in ("-X ", "-X", "--method ", "--method=") for method in ("PUT", "PATCH", "DELETE")
+    ]
+    changes = [f"api {flag} {asset}" for flag in flags] + [f"api {asset} {flag}" for flag in flags]
+    changes += [
+        "release upload v99.1.0 a.zip --clobber",
+        "release delete v99.1.0",
+        "release delete-asset v99.1.0 a.zip",
+    ]
+    for call in changes:
+        assert FORBIDDEN_CALL.search(call), call
 
 
 def test_the_script_can_delete_nothing():
