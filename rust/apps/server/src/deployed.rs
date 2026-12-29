@@ -781,23 +781,15 @@ pub(crate) async fn get_services_deployed(
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
     let present_slugs: BTreeSet<String> = statuses.iter().map(|s| s.slug.clone()).collect();
-    let Ok(mut balances) = state
-        .store
-        .current_balances(None, Some(&now.date_naive().to_string()))
-    else {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-    };
     let live_rates = state.rates.snapshot();
-    if crate::store_bridge::adjust_current_balances(
+    let Ok(balances) = crate::store_bridge::current_balances(
         &state.store,
         cat,
         Some(&live_rates),
-        &mut balances,
-    )
-    .is_err()
-    {
+        &now.date_naive().to_string(),
+    ) else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-    }
+    };
     let in_use = compute_eligibility(
         &state.store,
         cat,

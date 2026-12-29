@@ -100,6 +100,7 @@ def test_non_major_notes_are_the_exact_section_body(tmp_path):
 @pytest.mark.parametrize(
     ("tag", "fragment"),
     [
+        ("v4.0.0", "400-back-up-first-and-upgrade-the-server-before-the-workers"),
         ("v3.0.0", "30-upgrade-the-ui-first-then-change-the-image-tags"),
         ("v2.0.0", "20-change-the-image-tags"),
         ("v1.0.0", "v100-per-worker-fleet-keys"),
@@ -150,3 +151,17 @@ def test_a_major_without_an_upgrade_section_fails(tmp_path):
     assert result.returncode == 1
     assert result.stdout == ""
     assert "UPGRADING.md has no '## 9.0:' section" in result.stderr
+
+
+def test_the_rust_release_opens_with_the_upgrade_guide_and_uses_the_published_summary():
+    changelog = ROOT / "CHANGELOG.md"
+    result = notes_for("v4.0.0", changelog)
+    assert result.returncode == 0, result.stderr
+    link, body = result.stdout.split("\n\n", 1)
+    assert (
+        link
+        == f"Upgrading? Read [Upgrading to 4.0]({UPGRADING_URL}#400-back-up-first-and-upgrade-the-server-before-the-workers) first."
+    )
+    assert "Draft. 4.0.0" not in (ROOT / "UPGRADING.md").read_text()
+    assert body.strip() in (ROOT / "cliff.toml").read_text()
+    assert "3.7" in body and "Rust" in body

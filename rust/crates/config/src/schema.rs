@@ -906,6 +906,18 @@ static KEYS: &[Key] = &[
         )
     },
     Key {
+        default: Default::Value("600"),
+        invalid: Invalid::Fallback("600"),
+        doc: "Seconds between two checks that no running tunnel leaves from this box's own public address, from 10 through 3600.",
+        example: "300",
+        ..key_(
+            "CASHPILOT_OWN_IP_CHECK_SECONDS",
+            "Tunnel address check",
+            Worker,
+            Type::Integer,
+        )
+    },
+    Key {
         status: Status::Legacy("CASHPILOT_PROXY_BIND_MOUNTS"),
         invalid: Invalid::Skip,
         platforms: platform::NONE,
@@ -1101,7 +1113,7 @@ static KEYS: &[Key] = &[
         default: Default::Derived("the worker's own image"),
         invalid: Invalid::Fallback("the worker's own image"),
         doc: "The image of short-lived helper containers.",
-        example: "drumsergio/cashpilot-worker:3.7.0",
+        example: "drumsergio/cashpilot-worker:4.0.0",
         platforms: platform::STANDARD | platform::HA,
         ..key_(
             "CASHPILOT_HELPER_IMAGE",
@@ -1114,7 +1126,7 @@ static KEYS: &[Key] = &[
         default: Default::Derived("`drumsergio/cashpilot-tunnel:<version>`"),
         invalid: Invalid::Deferred("proxied copies fail to start"),
         doc: "The image of the proxy tunnel sidecar. It needs a fixed tag or a digest.",
-        example: "drumsergio/cashpilot-tunnel:3.7.0",
+        example: "drumsergio/cashpilot-tunnel:4.0.0",
         ..key_(
             "CASHPILOT_TUNNEL_IMAGE",
             "Tunnel image",

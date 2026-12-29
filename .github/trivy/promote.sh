@@ -112,7 +112,7 @@ while (( $# )); do
 		new_refs+=("$ref")
 		new_tags+=("$exact")
 	elif [[ "$current" != "$digest" ]]; then
-		echo "::error title=Version already published::Another build already published version $version. $exact points to $current, expected $digest. For Auto Release, choose 'Re-run all jobs' or start a new dispatch to allocate the next free version, rebuild, and scan." >&2
+		echo "::error title=Version already published::Another build already published version $version. $exact points to $current, expected $digest. For a partial Auto Release, choose 'Re-run failed jobs' on the original run. After 30 days, stop and ask the owner to verify and recover the original signed digests. Never overwrite an existing tag." >&2
 		exit 1
 	else
 		echo "$exact already resolves to the scanned index $digest"
@@ -125,8 +125,9 @@ while (( $# )); do
 done
 
 # A partial version can only take new digests from the original build set.
-# An attempt that rebuilds an image has a different label. A full release
-# rerun skips any unannounced partial version and builds a new one.
+# Rebuilding changes the label. For a partial 4.0.0, use Re-run failed jobs
+# on the original run. The version guard refuses a full rerun for this cut.
+# Later releases can skip a partial version and build the next free one.
 if [[ -n "${existing_refs[0]:-}" && -n "${new_refs[0]:-}" ]]; then
 	expected=$(build_run "${existing_refs[0]}")
 	for ref in "${existing_refs[@]:1}" "${new_refs[@]}"; do

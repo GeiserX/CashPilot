@@ -1,8 +1,8 @@
-# Disposable Linux image candidates
+# Linux images
 
-These recipes package precompiled Rust binaries for an offline health replay.
-They are experimental and unsuitable for production or upgrades. No image
-build or runtime measurements are included.
+The server and worker images start with `serve`. For the offline health
+replay, `smoke.sh` explicitly runs each binary with `--disposable` instead.
+Only the replay uses the synthetic health snapshots below.
 
 ## Prepare the two local images
 
@@ -51,6 +51,9 @@ context before `docker build`.
     install -m 0755 packaging/docker/compat-python.sh "$stage/$role/"
     if [ "$role" = server ]; then
       cp -R ../services "$stage/$role/services"
+      mkdir -p "$stage/$role/scripts"
+      install -m 0644 ../scripts/cashpilot-gvisor "$stage/$role/scripts/cashpilot-gvisor"
+      install -m 0644 ../scripts/cashpilot-vm "$stage/$role/scripts/cashpilot-vm"
       mkdir -p "$stage/$role/app/i18n" "$stage/$role/web"
       cp ../app/i18n/*.json "$stage/$role/app/i18n/"
       install -m 0644 ../app/themes.json "$stage/$role/app/themes.json"

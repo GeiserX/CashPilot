@@ -527,15 +527,45 @@ pub async fn detect_egress_ip(state: &WorkerState) -> Option<String> {
         }
     }
 
+    let found = lookup_egress_ip(state).await;
+    let mut rt = state
+        .heartbeat_state
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    // A failure does not replace an address that a later lookup found in the meantime.
+    if found.is_none()
+        && let Some((Some(newer), fetched_at)) = &rt.egress_cache
+        && *fetched_at > now
+    {
+        return Some(newer.clone());
+    }
+    rt.egress_cache = Some((found.clone(), now));
+    found
+}
+
+/// Find this worker's public address now, however recent the remembered answer is.
+/// An address found this way replaces the remembered one. A failed lookup returns `None`
+/// and leaves the remembered address as it was.
+pub async fn refresh_egress_ip(state: &WorkerState) -> Option<String> {
+    if state.egress_detect_off {
+        return None;
+    }
+    let now = Instant::now();
+    let found = lookup_egress_ip(state).await?;
+    state
+        .heartbeat_state
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .egress_cache = Some((Some(found.clone()), now));
+    Some(found)
+}
+
+/// The fixed address (`CASHPILOT_EGRESS_IP`), or the first answer of the lookup services.
+async fn lookup_egress_ip(state: &WorkerState) -> Option<String> {
     if let Some(ref override_ip) = state.egress_ip_override
         && !override_ip.trim().is_empty()
     {
         if let Some(confirmed) = public_ip(override_ip) {
-            state
-                .heartbeat_state
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .egress_cache = Some((Some(confirmed.clone()), now));
             return Some(confirmed);
         }
         let _ = writeln!(
@@ -560,20 +590,9 @@ pub async fn detect_egress_ip(state: &WorkerState) -> Option<String> {
         if let Ok(Some(found)) =
             tokio::time::timeout(remaining, fetch_egress_ip(&state.http_client, &url)).await
         {
-            state
-                .heartbeat_state
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .egress_cache = Some((Some(found.clone()), now));
             return Some(found);
         }
     }
-
-    state
-        .heartbeat_state
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .egress_cache = Some((None, now));
     None
 }
 

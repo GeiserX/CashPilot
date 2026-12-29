@@ -7,7 +7,7 @@
 //! - `GET /api/workers/{worker_id}/secure-vm/commands` (`app/routers/secure_vm.py:88`)
 use std::{
     collections::{BTreeMap, BTreeSet},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 use axum::{
@@ -632,9 +632,91 @@ fn layer_workers(store: &ServerStore) -> Result<Vec<WorkerRow>, rusqlite::Error>
         .collect())
 }
 
-/// `layer_scripts.problem(name)`: this build pins no helper command to a release.
-fn pinned_command_problem(tr: Tr) -> Value {
-    json!({ "error": tr.s("layers.cmd.dev_build") })
+/// The server only prints instructions. It never runs a helper on the host.
+/// Keep the filenames, actions and argument order in step with app/layer_scripts.py,
+/// app/layers_ui.py and app/routers/secure_vm.py.
+enum Layer<'a> {
+    Gvisor,
+    InstallVm { ui: &'a str, host: &'a str },
+    ManageVm,
+}
+
+impl Layer<'_> {
+    fn image_commands(&self, tr: Tr) -> Value {
+        static GVISOR: OnceLock<String> = OnceLock::new();
+        static VM: OnceLock<String> = OnceLock::new();
+        let cache = match self {
+            Self::Gvisor => &GVISOR,
+            Self::InstallVm { .. } | Self::ManageVm => &VM,
+        };
+        self.commands(
+            tr,
+            &crate::store_bridge::release().current,
+            std::path::Path::new("/app/scripts"),
+            cache,
+        )
+    }
+
+    fn commands(
+        &self,
+        tr: Tr,
+        version: &str,
+        scripts: &std::path::Path,
+        cache: &OnceLock<String>,
+    ) -> Value {
+        use crate::action_routes::shlex_quote;
+        use sha2::{Digest, Sha256};
+
+        let release = version.strip_prefix('v').unwrap_or(version);
+        if release.split('.').count() != 3
+            || release
+                .split('.')
+                .any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()))
+        {
+            return json!({ "error": tr.s("layers.cmd.dev_build") });
+        }
+        let name = match self {
+            Self::Gvisor => "cashpilot-gvisor",
+            Self::InstallVm { .. } | Self::ManageVm => "cashpilot-vm",
+        };
+        // Cache successful reads of the image's own copy, never the download.
+        let digest = if let Some(digest) = cache.get() {
+            digest
+        } else {
+            let Ok(bytes) = std::fs::read(scripts.join(name)) else {
+                return json!({ "error": tr.t("layers.cmd.not_shipped", json!({ "name": name })) });
+            };
+            cache.get_or_init(|| hex::encode(Sha256::digest(bytes)))
+        };
+        let tag = format!("v{release}");
+        let url =
+            format!("https://raw.githubusercontent.com/GeiserX/CashPilot/{tag}/scripts/{name}");
+        let command = |args: &[&str]| {
+            let run = args
+                .iter()
+                .map(|arg| shlex_quote(arg))
+                .collect::<Vec<_>>()
+                .join(" ");
+            format!(
+                r#"d=$(mktemp -d) && curl -fsSL -o "$d/{name}" {url} && echo "{digest}  $d/{name}" | sha256sum -c - && sudo bash "$d/{name}" {run}"#
+            )
+        };
+        match self {
+            Self::Gvisor => json!({
+                "install": command(&["install"]),
+                "status": command(&["status"]),
+                "undo": command(&["undo"]),
+            }),
+            Self::InstallVm { ui, host } => json!({
+                "install": command(&["install", "--ui", ui, "--host-worker", host, "--ref", &tag]),
+            }),
+            Self::ManageVm => json!({
+                "status": command(&["status"]),
+                "verify": command(&["verify"]),
+                "remove": command(&["remove"]),
+            }),
+        }
+    }
 }
 
 /// Port of `app/routers/layers.py:api_layers`.
@@ -650,7 +732,7 @@ async fn get_layers(State(state): State<ActivityLayersState>, tr: Tr) -> Respons
         };
         views.insert(w.id.to_string(), worker_view(tr, &w, &stored, now));
     }
-    Json(json!({ "workers": views, "commands": pinned_command_problem(tr) })).into_response()
+    Json(json!({ "workers": views, "commands": Layer::Gvisor.image_commands(tr) })).into_response()
 }
 
 /// Port of `app/routers/layers.py:api_runtime_choice`.
@@ -869,17 +951,18 @@ async fn get_secure_vm_commands(
         let found = hosts_named(&named);
         found.len() == 1 && found[0].id == host.id
     });
-    if !has_vm {
-        let (u, hostname) = match ui_url(tr, &raw_url) {
-            Ok(v) => v,
-            Err(resp) => return resp,
-        };
-        if hostname.contains(':') {
-            return detail(StatusCode::BAD_REQUEST, tr.s("secure_vm.cmd.ipv6_ui"));
-        }
-        if !cashpilot_enrollment_api::cleartext::bearer_allowed(&u) {
-            return detail(StatusCode::BAD_REQUEST, tr.s("secure_vm.cmd.public_http"));
-        }
+    if has_vm {
+        return Json(Layer::ManageVm.image_commands(tr)).into_response();
+    }
+    let (u, hostname) = match ui_url(tr, &raw_url) {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    if hostname.contains(':') {
+        return detail(StatusCode::BAD_REQUEST, tr.s("secure_vm.cmd.ipv6_ui"));
+    }
+    if !cashpilot_enrollment_api::cleartext::bearer_allowed(&u) {
+        return detail(StatusCode::BAD_REQUEST, tr.s("secure_vm.cmd.public_http"));
     }
     let name_ok = !host.name.is_empty()
         && host.name.chars().count() <= 64
@@ -887,13 +970,20 @@ async fn get_secure_vm_commands(
             .name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ' ' | '-'));
-    if !has_vm && !name_ok {
+    if !name_ok {
         return Json(json!({
             "error": tr.t("secure_vm.cmd.bad_host_name", json!({ "name": host.name })),
         }))
         .into_response();
     }
-    Json(pinned_command_problem(tr)).into_response()
+    Json(
+        Layer::InstallVm {
+            ui: &u,
+            host: &host.name,
+        }
+        .image_commands(tr),
+    )
+    .into_response()
 }
 
 pub fn routes(store: Arc<ServerStore>, fixed_now: Option<DateTime<Utc>>) -> Router {
@@ -909,4 +999,42 @@ pub fn routes(store: Arc<ServerStore>, fixed_now: Option<DateTime<Utc>>) -> Rout
             get(get_secure_vm_commands),
         )
         .with_state(ActivityLayersState { store, fixed_now })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layer_commands_match_3x() {
+        // Captured from app.layers_ui.commands and app.routers.secure_vm.commands
+        // with a fresh layer_scripts.sha256 cache for each simulated image.
+        let cases: Vec<Value> =
+            serde_json::from_str(include_str!("../tests/fixtures/layer_commands_3x.json")).unwrap();
+        assert_eq!(cases.len(), 4);
+        for case in cases {
+            let dir = tempfile::tempdir().unwrap();
+            if let Some(bytes) = case["script"].as_str() {
+                for file in ["cashpilot-gvisor", "cashpilot-vm"] {
+                    std::fs::write(dir.path().join(file), bytes).unwrap();
+                }
+            }
+            let version = case["version"].as_str().unwrap();
+            let install = Layer::InstallVm {
+                ui: "https://owner's-host:8080",
+                host: "worker one",
+            };
+            for (key, layer) in [
+                ("gvisor", Layer::Gvisor),
+                ("install", install),
+                ("manage", Layer::ManageVm),
+            ] {
+                assert_eq!(
+                    layer.commands(Tr::EN, version, dir.path(), &OnceLock::new()),
+                    case[key],
+                    "{key} {version}"
+                );
+            }
+        }
+    }
 }

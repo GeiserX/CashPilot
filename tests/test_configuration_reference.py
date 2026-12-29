@@ -35,6 +35,10 @@ REFERENCE = ROOT / "docs" / "configuration.md"
 _READ = re.compile(r'(?:getenv|environ\.get|environ\[)\(?\s*["\'](CASHPILOT_[A-Z0-9_]+)["\']')
 
 
+#: Settings only the Rust server or worker reads.
+RUST_ONLY = {"CASHPILOT_OWN_IP_CHECK_SECONDS"}
+
+
 def _read_in_code() -> set[str]:
     names: set[str] = set()
     for path in (ROOT / "app").rglob("*.py"):
@@ -73,8 +77,13 @@ class TestTheReferenceCoversWhatTheCodeReads:
         not by Python, and the reference says so in its own section.
         """
         compose_only = {"CASHPILOT_BIND_ADDR", "CASHPILOT_WORKER_BIND_ADDR", "CASHPILOT_UI_PORT"}
-        ghosts = sorted(_documented() - _read_in_code() - compose_only)
+        ghosts = sorted(_documented() - _read_in_code() - compose_only - RUST_ONLY)
         assert not ghosts, f"documented but read by nothing: {ghosts}"
+
+    @pytest.mark.parametrize("name", sorted(RUST_ONLY))
+    def test_the_rust_only_variables_really_are_read_by_rust(self, name):
+        source = (ROOT / "rust/crates/config/src/worker.rs").read_text(encoding="utf-8")
+        assert f'ctx.value("{name}")' in source
 
     @pytest.mark.parametrize(
         "name",

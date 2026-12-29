@@ -670,10 +670,10 @@ fi""",
     result = run(
         tmp_path,
         promote,
-        VERSION="1.2.3",
-        UI_TAGS="drumsergio/cashpilot:1.2.3",
-        WORKER_TAGS="drumsergio/cashpilot-worker:1.2.3",
-        TUNNEL_TAGS="drumsergio/cashpilot-tunnel:1.2.3",
+        VERSION="4.0.0",
+        UI_TAGS="drumsergio/cashpilot:4.0.0",
+        WORKER_TAGS="drumsergio/cashpilot-worker:4.0.0",
+        TUNNEL_TAGS="drumsergio/cashpilot-tunnel:4.0.0",
         UI_DIGEST=INDEX,
         WORKER_DIGEST=INDEX,
         TUNNEL_DIGEST=INDEX,
@@ -683,11 +683,12 @@ fi""",
     )
     assert result.returncode != 0
     assert "write:" not in result.stdout
-    assert "Another build already published version 1.2.3" in result.stderr
-    assert f"drumsergio/cashpilot:1.2.3 points to {ARM64}, expected {INDEX}" in result.stderr
-    assert "choose 'Re-run all jobs' or start a new dispatch to allocate the next free version, rebuild, and scan" in (
-        result.stderr
-    )
+    assert "Another build already published version 4.0.0" in result.stderr
+    assert f"drumsergio/cashpilot:4.0.0 points to {ARM64}, expected {INDEX}" in result.stderr
+    assert "Re-run failed jobs" in result.stderr
+    assert "30 days" in result.stderr
+    assert "Re-run all jobs" not in result.stderr
+    assert "new dispatch" not in result.stderr
 
 
 @pytest.mark.parametrize(

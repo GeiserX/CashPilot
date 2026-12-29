@@ -2,8 +2,10 @@
 
 CashPilotClub keeps the dashboard on loopback and encrypts stored service
 credentials. In the shipped Docker Compose setup, a socket proxy filters
-the worker's Docker requests. New installs also block connections from
-earners to your private network and the host.
+the worker's Docker requests. On supported Docker setups, new installs
+also block connections from earners to your private network and the host.
+For other installations, check the [LAN fence status](isolation.md#modes)
+on **Fleet** and [test isolation](isolation.md#check-it-from-the-dashboard).
 
 | Task | Guide |
 |---|---|

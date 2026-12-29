@@ -480,6 +480,27 @@ fn proxy_caps(store: &ServerStore, locale: &'static str) -> rusqlite::Result<Vec
     })
 }
 
+fn offline_workers(
+    conn: &rusqlite::Connection,
+) -> rusqlite::Result<BTreeMap<String, (String, String)>> {
+    let mut stmt = conn.prepare(
+        "SELECT name, COALESCE(client_id, ''), last_heartbeat FROM workers \
+         WHERE status = 'offline' AND last_heartbeat IS NOT NULL AND last_heartbeat != '' \
+         ORDER BY id",
+    )?;
+    stmt.query_map([], |r| {
+        let name: String = r.get(0)?;
+        let client_id: String = r.get(1)?;
+        let cid = if client_id.is_empty() {
+            name.clone()
+        } else {
+            client_id
+        };
+        Ok((cid, (name, r.get(2)?)))
+    })?
+    .collect()
+}
+
 /// Port of `app/main.py:14377-14473` (`GET /api/collector-alerts`).
 /// Mounted behind `AccessClass::Auth` (`_require_auth_api`).
 async fn get_collector_alerts(
@@ -507,33 +528,31 @@ async fn get_collector_alerts(
 
     let bell_res = state.store.with_connection_mut(|conn| {
         let ns = NotificationStore::new(conn, masks)?;
-        ns.bell(owner, now, age_seconds, state.collect_interval_minutes)
+        ns.bell_with(
+            owner,
+            now,
+            age_seconds,
+            state.collect_interval_minutes,
+            offline_workers,
+        )
     });
-    let bell = match bell_res {
+    let (bell, offline) = match bell_res {
         Ok(b) => b,
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
 
-    let Ok(mut balances) = state
-        .store
-        .current_balances(None, Some(&now.date_naive().to_string()))
-    else {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-    };
     let live_rates = state
         .rates
         .as_ref()
         .map(cashpilot_server_jobs::LiveRates::snapshot);
-    if crate::store_bridge::adjust_current_balances(
+    let Ok(balances) = crate::store_bridge::current_balances(
         &state.store,
         cat,
         live_rates.as_ref(),
-        &mut balances,
-    )
-    .is_err()
-    {
+        &now.date_naive().to_string(),
+    ) else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-    }
+    };
     let in_use = compute_eligibility(&state.store, cat, None, None, None, &balances);
 
     let live_entries = state
@@ -657,30 +676,7 @@ async fn get_collector_alerts(
         std::collections::BTreeSet::new();
 
     let m = messages_for(locale);
-    let offline_workers: std::collections::BTreeMap<String, (String, String)> = state
-        .store
-        .with_connection(
-            |conn| -> rusqlite::Result<Vec<(String, String, String)>> {
-                let mut stmt = conn.prepare(
-                    "SELECT name, COALESCE(client_id, ''), last_heartbeat FROM workers \
-                     WHERE status = 'offline' AND last_heartbeat IS NOT NULL AND last_heartbeat != '' \
-                     ORDER BY id",
-                )?;
-                stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-                    .collect::<rusqlite::Result<Vec<_>>>()
-            },
-        )
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(name, client_id, last_heartbeat)| {
-            let cid = if client_id.is_empty() {
-                name.clone()
-            } else {
-                client_id
-            };
-            (cid, (name, last_heartbeat))
-        })
-        .collect();
+    let offline_workers = offline.unwrap_or_default();
     let mut emitted_offline_cids: std::collections::BTreeSet<String> =
         std::collections::BTreeSet::new();
 

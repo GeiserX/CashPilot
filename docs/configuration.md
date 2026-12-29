@@ -212,9 +212,10 @@ A script reads it from a file only its user can read, or from a secret store, ne
 | `CASHPILOT_PORT` | `8081` | The port this worker **advertises**; see the note below. | - |
 | `CASHPILOT_WORKER_NETWORK` | detected | `residential` or `hosting`. | - |
 | `CASHPILOT_DRIFT_WARNINGS` | on | `off` stops reporting each container's settings, so the UI judges none of this worker's containers against the catalog. | - |
-| `CASHPILOT_EGRESS_DETECT` | on | Hourly public-IP lookup. `off` disables it. | - |
+| `CASHPILOT_EGRESS_DETECT` | on | Hourly public-IP lookup, plus one for each [tunnel address check](proxies.md#the-tunnel-watchdog) while a proxied copy runs. `off` disables both. | - |
 | `CASHPILOT_EGRESS_IP` | unset | State the public IP directly. A LAN or tailnet address is rejected. | - |
 | `CASHPILOT_EGRESS_IP_URL` | unset | Custom IP-echo endpoint. | - |
+| `CASHPILOT_OWN_IP_CHECK_SECONDS` | `600` | Seconds between two checks that no running [proxy tunnel](proxies.md#the-tunnel-watchdog) leaves from this server's own public IP. From `10` to `3600`. Any other value logs a warning and uses the default, so the check cannot be turned off here. Set it in the worker's own environment: in Compose, add `- CASHPILOT_OWN_IP_CHECK_SECONDS=300` under `environment:` of the worker service. On Unraid, add a variable with this name to the worker container. In a Compose file that runs the UI and the worker together, a value in `.env` alone does not reach the worker. | - |
 | `CASHPILOT_ALLOWED_VOLUME_ROOTS` | unset | Host paths a deploy may bind-mount. | - |
 | `DOCKER_HOST` | set by compose | Where the worker reaches Docker. The shipped compose files point it at the [socket proxy](security-defaults.md#docker-socket-proxy) (`unix:///run/cashpilot-docker/docker.sock`); unset, the worker uses `/var/run/docker.sock`. | - |
 | `CASHPILOT_UPGRADE_MODE` | unset | `announce` makes this worker refuse every update the dashboard asks for, whatever the server's mode in **Settings**, **About and updates** says. Unset, empty or `managed` leaves it to that mode. Any other value also locks ([updates from the dashboard](fleet.md#updates-from-the-dashboard)). | Wins over the dashboard. |
@@ -299,7 +300,7 @@ These are read by the compose files, not by CashPilotClub itself.
 | `policy.digest` (file in `/run/cashpilot-docker`) | written by `cashpilot-socket-proxy` | In 4.0, `drumsergio/cashpilot-socket-proxy` bakes the sockguard policy into the image and writes its 16-hex digest to `/run/cashpilot-docker/policy.digest` at startup (replacing the 3.x inline policy environment variable). The worker compares this file against the digest its catalog expects and warns if the proxy image is out of date ([how](security-defaults.md#docker-socket-proxy)). |
 | `CASHPILOT_MIGRATE_COMPOSE_VOLUMES` | unset (3.x migration only) | Used by the 3.x `owner_migrate` helper to map legacy compose volume names to owner-labelled volumes; unused by 4.0 compose files. |
 
-The UI's web port inside the container is fixed at `8080` (set via the container's `CMD`). `CASHPILOT_UI_PORT` and `CASHPILOT_BIND_ADDR` choose only the host side: which port and which interface it is published on.
+The UI's web port inside the container is fixed at `8080` (set by the server image's `ENTRYPOINT`). `CASHPILOT_UI_PORT` and `CASHPILOT_BIND_ADDR` choose only the host side: which port and which interface it is published on.
 
 Put these in a `.env` file next to the compose file, not on the command line. The **Update** button in **Settings** reads `.env` but never sees your shell. If the published ports came from the command line, it refuses to update rather than move the dashboard back to `127.0.0.1:8080`.
 

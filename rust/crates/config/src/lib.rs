@@ -39,6 +39,8 @@ use std::path::PathBuf;
 /// Defaults in the image commands. Host port mappings are outside this parser.
 pub const SERVER_LISTEN_PORT: u16 = 8080;
 pub const WORKER_LISTEN_PORT: u16 = 8081;
+/// `CASHPILOT_OWN_IP_CHECK_SECONDS` when it is unset or not usable.
+pub const OWN_IP_CHECK_DEFAULT_SECONDS: u64 = 600;
 
 /// Worker image selection uses the binary version, independent of the server release.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

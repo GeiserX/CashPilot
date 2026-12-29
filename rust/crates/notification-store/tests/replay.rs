@@ -380,6 +380,47 @@ fn disabled_evidence_replaces_symptoms_until_a_later_balance() {
 }
 
 #[test]
+fn worker_recovery_cannot_split_the_bell_snapshot() {
+    let (dir, mut db, masks) = database();
+    db.execute(
+        "INSERT INTO workers(client_id,name,status,registered_at)
+         VALUES ('box','Box','offline','2026-01-01 00:00:00')",
+        [],
+    )
+    .unwrap();
+    let writer = Connection::open(dir.path().join("synthetic.db")).unwrap();
+    let mut store = Store::new(&mut db, &masks).unwrap();
+    store
+        .record_alert(&Alert::new("worker", "box", "offline"), start())
+        .unwrap()
+        .unwrap();
+
+    let (bell, status) = store
+        .bell_with(false, start(), 0, 60, |reader| {
+            // A heartbeat commits between the two reads.
+            writer
+                .execute_batch(
+                    "BEGIN;
+                     UPDATE workers SET status='online' WHERE client_id='box';
+                     DELETE FROM alerts WHERE subject='box';
+                     COMMIT;",
+                )
+                .unwrap();
+            reader
+                .query_row(
+                    "SELECT status FROM workers WHERE client_id='box'",
+                    [],
+                    |r| r.get::<_, String>(0),
+                )
+                .unwrap()
+        })
+        .unwrap();
+    assert_eq!(bell.alerts[0].focus_target.as_deref(), Some("box"));
+    assert_eq!(status, "offline");
+    assert!(store.bell(false, start(), 0, 60).unwrap().alerts.is_empty());
+}
+
+#[test]
 fn worker_rename_preserves_distinct_kinds_and_resolves_the_new_name() {
     let (_dir, mut db, masks) = database();
     db.execute("INSERT INTO workers(client_id,name,registered_at) VALUES ('new','Box','2026-01-01 00:00:00')", []).unwrap();

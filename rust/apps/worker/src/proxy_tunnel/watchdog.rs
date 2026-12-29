@@ -1,9 +1,10 @@
 //! Watchdog trip detection, source-tunnel trip checks, and copy holds (`proxy_tunnel` watchdog).
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::io::Write;
+use std::sync::MutexGuard;
 
-use cashpilot_tunnel_spec::{LABEL_SERVICE, redact};
+use cashpilot_tunnel_spec::{LABEL_GATE, LABEL_GATE_OF, LABEL_SERVICE, redact};
 use serde_json::{Value, json};
 
 use crate::guards::{id_of, label, name_of, status_of, stop_timeout};
@@ -45,31 +46,70 @@ pub async fn tripped(state: &WorkerState, tunnel: Option<&Value>) -> Result<bool
     sidecar::tripped(state, tunnel).await
 }
 
+/// What `/run/tripped` in a tunnel or gate says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TripFile {
+    /// `cp-watch` wrote it.
+    Tripped,
+    /// It is not there, or the container does not run.
+    Clean,
+    /// The Docker socket proxy did not let the worker look, and the same run goes on. Not a sign
+    /// of a trip: a tunnel that tripped ends by itself with exit 86.
+    Refused,
+    /// Unreadable for any other reason, or paused, restarting or being removed.
+    Unread,
+}
+
 /// Whether `cp-watch` wrote `/run/tripped` in a running container.
 ///
-/// Returns `Some(true)` if present, `Some(false)` if absent or exited cleanly,
-/// and `None` when unreadable (or paused/restarting/removing).
+/// Returns `Some(true)` if present, `Some(false)` if absent, exited cleanly or refused by the
+/// socket proxy, and `None` when unreadable (or paused/restarting/removing).
 pub async fn trip_file(state: &WorkerState, container: Option<&Value>) -> Option<bool> {
+    match read_trip_file(state, container).await {
+        TripFile::Tripped => Some(true),
+        TripFile::Clean | TripFile::Refused => Some(false),
+        TripFile::Unread => None,
+    }
+}
+
+async fn read_trip_file(state: &WorkerState, container: Option<&Value>) -> TripFile {
     let Some(container) = container else {
-        return Some(false);
+        return TripFile::Clean;
     };
     let status = status_of(container);
     if matches!(status, "created" | "exited" | "dead") {
-        return Some(false);
+        return TripFile::Clean;
     }
     if status != "running" {
-        return None;
+        return TripFile::Unread;
     }
     let cid = id_of(container);
-    let cmd = vec![
-        "test".to_owned(),
-        "-e".to_owned(),
-        "/run/tripped".to_owned(),
-    ];
+    let cmd: Vec<String> = cashpilot_socket_policy::TUNNEL_TRIPPED_COMMAND
+        .iter()
+        .map(|&arg| arg.to_owned())
+        .collect();
     match state.docker.exec_run(cid, &cmd).await {
-        Ok((Some(0), _)) => Some(true),
-        Ok((Some(1), _)) => Some(false),
-        Ok(_) => None,
+        Ok((Some(code @ (0 | 1)), _)) => {
+            refused_trip_reads(state).remove(trip_read_key(container));
+            if code == 0 {
+                TripFile::Tripped
+            } else {
+                TripFile::Clean
+            }
+        }
+        Ok(_) => TripFile::Unread,
+        Err(err) if crate::read_routes::proxy_refusal(&err).is_some() => {
+            log_refused_trip_read(state, container);
+            // The socket proxy also refuses for a container that has just ended.
+            match state.docker.inspect_container(cid).await {
+                Ok(now) if exited_tripped(Some(&now)) => TripFile::Tripped,
+                Ok(now) if status_of(&now) == "running" && same_run(container, &now) => {
+                    TripFile::Refused
+                }
+                // Started again in between: nothing shows how the run before it ended.
+                _ => TripFile::Unread,
+            }
+        }
         Err(err) => {
             let _ = writeln!(
                 std::io::stderr(),
@@ -77,8 +117,40 @@ pub async fn trip_file(state: &WorkerState, container: Option<&Value>) -> Option
                 name_of(container),
                 redact::redact(&err.to_string(), &[])
             );
-            None
+            TripFile::Unread
         }
+    }
+}
+
+/// Whether `a` and `b` are the same container in the same run. Docker starts a tunnel of an
+/// older worker again by itself, and its exit code is gone then.
+fn same_run(a: &Value, b: &Value) -> bool {
+    id_of(a) == id_of(b) && sidecar::started_at(a) == sidecar::started_at(b)
+}
+
+/// The tunnels whose last read the socket proxy refused.
+fn refused_trip_reads(state: &WorkerState) -> MutexGuard<'_, BTreeSet<String>> {
+    let refused = &state.proxied.trip_reads_refused;
+    refused.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// One key for a tunnel and its gate: the gate carries the tag of its tunnel.
+fn trip_read_key(container: &Value) -> &str {
+    label(container, LABEL_GATE)
+        .or_else(|| label(container, LABEL_GATE_OF))
+        .unwrap_or(id_of(container))
+}
+
+/// Say once per tunnel that the socket proxy is older than this worker.
+fn log_refused_trip_read(state: &WorkerState, container: &Value) {
+    if refused_trip_reads(state).insert(trip_read_key(container).to_owned()) {
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: The Docker socket proxy refused to read the watchdog of {}, so only the \
+             exit status of the tunnel shows a trip. Give the socket proxy the same version as \
+             this worker",
+            name_of(container)
+        );
     }
 }
 
@@ -151,12 +223,20 @@ pub async fn trip_seen(
     if exited_tripped(Some(&reloaded)) || exited_tripped(gate_c.as_ref()) {
         return Some(true);
     }
-    let f_tunnel = trip_file(state, Some(&reloaded)).await;
-    let f_gate = trip_file(state, gate_c.as_ref()).await;
-    if f_tunnel == Some(true) || f_gate == Some(true) {
+    let f_tunnel = read_trip_file(state, Some(&reloaded)).await;
+    let f_gate = read_trip_file(state, gate_c.as_ref()).await;
+    if f_tunnel == TripFile::Tripped || f_gate == TripFile::Tripped {
         return Some(true);
     }
-    if f_tunnel.is_some() && f_gate.is_some() && !is_unknown(&reloaded, gate_c.as_ref()) {
+    // A refusal says nothing about a run that ended before this look, or between the two looks.
+    // Docker never starts a gate again by itself.
+    let other_run =
+        |read: TripFile, now: &Value| read == TripFile::Refused && !same_run(initial, now);
+    if f_tunnel != TripFile::Unread
+        && f_gate != TripFile::Unread
+        && !other_run(f_tunnel, &reloaded)
+        && !is_unknown(&reloaded, gate_c.as_ref())
+    {
         return Some(false);
     }
 
@@ -176,17 +256,21 @@ pub async fn trip_seen(
     }
     // A read that failed as its container stopped: exit 0/1 come without /run/tripped,
     // but a kill (e.g. exit 137) can come after that file was written (`pt.py:5637`).
-    if (f_tunnel.is_none() && exited_killed(Some(&reloaded2)))
-        || (f_gate.is_none() && exited_killed(gate_c.as_ref()))
+    if (f_tunnel != TripFile::Clean && exited_killed(Some(&reloaded2)))
+        || (f_gate != TripFile::Clean && exited_killed(gate_c.as_ref()))
     {
         return None;
     }
-    let f2_tunnel = trip_file(state, Some(&reloaded2)).await;
-    let f2_gate = trip_file(state, gate_c.as_ref()).await;
-    if f2_tunnel == Some(true) || f2_gate == Some(true) {
+    let f2_tunnel = read_trip_file(state, Some(&reloaded2)).await;
+    let f2_gate = read_trip_file(state, gate_c.as_ref()).await;
+    if f2_tunnel == TripFile::Tripped || f2_gate == TripFile::Tripped {
         return Some(true);
     }
-    if f2_tunnel.is_some() && f2_gate.is_some() && !is_unknown(&reloaded2, gate_c.as_ref()) {
+    if f2_tunnel != TripFile::Unread
+        && f2_gate != TripFile::Unread
+        && !other_run(f2_tunnel, &reloaded2)
+        && !is_unknown(&reloaded2, gate_c.as_ref())
+    {
         return Some(false);
     }
     None
@@ -376,12 +460,14 @@ pub async fn source_tripped(
         if status_of(sidecar_c) != "running" {
             continue;
         }
-        match trip_file(state, Some(sidecar_c)).await {
-            Some(true) => found = true,
-            Some(false) => {
+        match read_trip_file(state, Some(sidecar_c)).await {
+            TripFile::Tripped => found = true,
+            TripFile::Clean => {
                 clean.insert(id_of(sidecar_c).to_owned());
             }
-            None => unread = true,
+            // Not in `clean`: a kill after it still counts as a trip.
+            TripFile::Refused => {}
+            TripFile::Unread => unread = true,
         }
     }
     let Ok(stopped) = markers::held(&state.proxied, &state.data_dir) else {
@@ -454,6 +540,21 @@ pub async fn source_tripped(
         || exited_tripped(Some(&reloaded2))
         || exited_tripped(last_gate.as_ref())
     {
+        return true;
+    }
+    // `source` is from before the move, so this also holds the copies that moved after a new run
+    // began.
+    let restarted = [source, &reloaded]
+        .iter()
+        .any(|was| status_of(was) == "running" && !same_run(was, &reloaded2));
+    if restarted
+        && !clean.contains(sid)
+        && refused_trip_reads(state).contains(trip_read_key(&reloaded))
+    {
+        let _ = writeln!(
+            std::io::stderr(),
+            "WARNING: {sname} started again and never showed how it stopped; holding its copies"
+        );
         return true;
     }
     for c in [gate_c.as_ref(), Some(&reloaded2), last_gate.as_ref()]
@@ -614,6 +715,60 @@ pub async fn hold_copies_and_stop_gate(
             .cloned()
             .flatten();
         retry_watchdog_gate_stop(state, tunnel, pending.as_deref()).await;
+    }
+}
+
+/// Whether `member` is what a finished move or redeploy left behind: its copy runs elsewhere.
+async fn is_finished_leftover(
+    state: &WorkerState,
+    member: &Value,
+    copy: &str,
+) -> Result<bool, DockerError> {
+    let raw = name_of(member);
+    if raw.ends_with(super::MOVING_SUFFIX) {
+        let holder = sidecar::get_container(state, copy).await?;
+        let moved = super::recovery::committed_move(state, copy, holder.as_ref(), member, false);
+        return Ok(moved.as_deref() == Some("committed"));
+    }
+    Ok(is_committed_leftover_sync(state, member))
+}
+
+/// The copies a trip of the tunnel of `members` holds: all but those that run elsewhere now.
+/// `Err` when Docker cannot tell.
+pub async fn copies_in(state: &WorkerState, members: &[Value]) -> Result<Vec<String>, DockerError> {
+    let mut copies = Vec::new();
+    for member in members {
+        let copy = watchdog_name(member);
+        if !is_finished_leftover(state, member, &copy).await? {
+            copies.push(copy);
+        }
+    }
+    Ok(copies)
+}
+
+/// Trip a tunnel that still runs. Under the proxy lock, hold its `copies` first, so the
+/// holds outlive a worker restart, then stop the tunnel, its gate and its `members`.
+pub async fn trip_running_tunnel(
+    state: &WorkerState,
+    tunnel: &Value,
+    members: &[Value],
+    copies: &[String],
+) {
+    for copy in copies {
+        if let Err(err) = hold_for_trip(state, copy) {
+            let _ = writeln!(
+                std::io::stderr(),
+                "WARNING: Could not hold {copy} after its tunnel tripped: {}",
+                redact::redact(&err.message(), &[])
+            );
+        }
+    }
+    super::move_engine::stop_quietly(state, tunnel).await;
+    if gate::is_isolated(Some(tunnel)) {
+        retry_watchdog_gate_stop(state, tunnel, None).await;
+    }
+    for member in members {
+        super::move_engine::stop_quietly(state, member).await;
     }
 }
 
@@ -919,7 +1074,11 @@ pub async fn stop_and_read_trip(
         Some(g) => settled.contains(&status_of(g)),
         None => !isolated,
     };
-    if tunnel_stopped && gate_stopped && !seen.contains(&None) {
+    // Behind a socket proxy that refused the read, a kill may have come after a trip.
+    let killed = exited_killed(Some(&reloaded)) || exited_killed(gate_after.as_ref());
+    let refused = refused_trip_reads(state).contains(trip_read_key(tunnel));
+    let unknown = seen.contains(&None) || (killed && refused);
+    if tunnel_stopped && gate_stopped && !unknown {
         Some(false)
     } else {
         None

@@ -989,7 +989,19 @@ impl ServerStore {
         platform: Option<&str>,
         day: Option<&str>,
     ) -> Result<Vec<CurrentBalance>, StoreError> {
-        let db = self.connection_lock();
+        Ok(Self::current_balances_on(
+            &self.connection_lock(),
+            platform,
+            day,
+        )?)
+    }
+
+    /// Read holdings inside a caller's snapshot when related rows must agree with them.
+    pub fn current_balances_on(
+        db: &rusqlite::Connection,
+        platform: Option<&str>,
+        day: Option<&str>,
+    ) -> rusqlite::Result<Vec<CurrentBalance>> {
         let mut stmt = db.prepare(
                 "SELECT platform, SUM(balance) AS balance, currency, MAX(date) AS date,
                         CASE WHEN COUNT(fx_rate_usd) = COUNT(*) AND MIN(fx_rate_usd) > 0 THEN
@@ -1048,7 +1060,7 @@ impl ServerStore {
                 fx_rate_usd: row.get(4)?,
             })
         })?;
-        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+        rows.collect()
     }
 
     /// Port of `app/database.py:get_latest_balance`:

@@ -17,9 +17,9 @@ on:
         type: boolean
         default: false
       use_rust_images:
-        description: 'Build Rust 4.0 server and worker images (B18 default flip: set default to true)'
+        description: 'Build Rust server and worker images'
         type: boolean
-        default: false
+        default: true
   workflow_dispatch:
     inputs:
       build_ui:
@@ -31,9 +31,9 @@ on:
         type: boolean
         default: true
       use_rust_images:
-        description: 'Build Rust 4.0 server and worker images (B18 default flip: set default to true)'
+        description: 'Build Rust server and worker images'
         type: boolean
-        default: false
+        default: true
       version:
         description: 'Deprecated. Manual builds publish a run-specific tag.'
         type: string
@@ -183,11 +183,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross
           rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu wasm32-unknown-unknown
-          # Each Rust binary takes its release from the workspace version
-          # (CARGO_PKG_VERSION, cashpilot_config::VERSION); a 0.x build is a
-          # development build, which has no default tunnel image. A release
-          # build carries its own version, as the 3.x image did through
-          # CASHPILOT_VERSION, so the worker pins cashpilot-tunnel:<version>.
+          # Match the compiled workspace version to the image environment.
+          # The server reads CASHPILOT_VERSION, while the worker uses its
+          # compiled version to pin cashpilot-tunnel:<version>.
           if [ "$RELEASE_BUILD" = true ]; then
             python3 - "$VERSION" <<'PY'
           import pathlib, re, sys, tomllib
@@ -215,6 +213,9 @@ jobs:
           install -m 0755 rust/target/x86_64-unknown-linux-gnu/release/cashpilot-server rust/packaging/docker/bin/amd64/cashpilot-server
           install -m 0755 rust/target/aarch64-unknown-linux-gnu/release/cashpilot-server rust/packaging/docker/bin/arm64/cashpilot-server
           cp -R services rust/packaging/docker/services
+          mkdir -p rust/packaging/docker/scripts
+          install -m 0644 scripts/cashpilot-gvisor rust/packaging/docker/scripts/cashpilot-gvisor
+          install -m 0644 scripts/cashpilot-vm rust/packaging/docker/scripts/cashpilot-vm
           cp app/i18n/*.json rust/packaging/docker/app/i18n/
           install -m 0644 app/themes.json rust/packaging/docker/app/themes.json
           cp -R app/static rust/packaging/docker/app/static
@@ -292,11 +293,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross
           rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
-          # Each Rust binary takes its release from the workspace version
-          # (CARGO_PKG_VERSION, cashpilot_config::VERSION); a 0.x build is a
-          # development build, which has no default tunnel image. A release
-          # build carries its own version, as the 3.x image did through
-          # CASHPILOT_VERSION, so the worker pins cashpilot-tunnel:<version>.
+          # Match the compiled workspace version to the image environment.
+          # The server reads CASHPILOT_VERSION, while the worker uses its
+          # compiled version to pin cashpilot-tunnel:<version>.
           if [ "$RELEASE_BUILD" = true ]; then
             python3 - "$VERSION" <<'PY'
           import pathlib, re, sys, tomllib
@@ -320,8 +319,10 @@ jobs:
           for shim in rust/packaging/docker/bin/amd64/cashpilot-env rust/packaging/docker/bin/arm64/cashpilot-env; do
             rc=0
             out=$("$shim" 2>&1) || rc=$?
-            test "$rc" -eq 127 && printf '%s' "$out" | grep -qF "cashpilot-env: no program to run" \
-              || { echo "$shim exited $rc: $out" >&2; exit 1; }
+            if [[ "$rc" != 127 ]] || ! grep -qF "cashpilot-env: no program to run" <<< "$out"; then
+              echo "$shim exited $rc: $out" >&2
+              exit 1
+            fi
           done
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0

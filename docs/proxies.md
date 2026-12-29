@@ -720,8 +720,34 @@ Every tunnel and every gate runs `cp-watch` for as long as it runs:
 An isolated copy may change the firewall of its own tunnel (`cp-inner`), so
 `cp-watch` there runs only the exit check. The firewall check runs in its gate.
 
-When either check fails, it stops the tunnel with exit status 86. The worker
-reads that status on the next heartbeat. It stops every copy in that tunnel
+`cp-watch` compares with the IP the box had when the tunnel started. The worker
+covers a box whose public IP changes later. Every 10 minutes while a proxied
+copy runs, it looks up the box's IP again. For each running tunnel that started
+with another IP, or with none recorded, it asks the tunnel for its exit at that
+moment. An exit equal to the box's IP counts as a failed check: the worker stops
+the tunnel and its copies as described below. When the lookup or the tunnel
+gives no answer, nothing changes and the next check tries again.
+A Docker socket proxy from an older release refuses the question. The worker's
+log then says so and nothing changes: give both images the same version.
+
+`CASHPILOT_OWN_IP_CHECK_SECONDS` sets the time between two checks, from 10 to
+3600 seconds. To change it, add the variable to the worker's own environment. In
+Compose, add this line under `environment:` of the worker service:
+
+```yaml
+- CASHPILOT_OWN_IP_CHECK_SECONDS=300
+```
+
+On Unraid, add a variable with this name to the worker container. In a Compose
+file that runs the UI and the worker together, a value in `.env` alone does not
+reach the worker.
+
+With `CASHPILOT_EGRESS_IP` set, the worker looks nothing up and compares with
+that IP. With `CASHPILOT_EGRESS_DETECT=off` it does not know its IP, so this
+check changes nothing.
+
+When either check of `cp-watch` fails, it stops the tunnel with exit status 86.
+The worker reads that status on the next heartbeat. It stops every copy in that tunnel
 and records each one as stopped, so nothing starts them again. A redeploy of
 one copy before that heartbeat records the others as stopped too. The Fleet page
 says the watchdog stopped the copy, and the gate stops with it. It runs again

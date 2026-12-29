@@ -44,7 +44,7 @@ fn main() -> ExitCode {
     // Bare start without a subcommand stays gated so data_dir stays untouched until B18 default switch.
     if !is_disposable && !is_serve {
         eprintln!(
-            "usage: cashpilot-server <serve [--host IP] [--port PORT]|check|restore-backup|users|backup|--disposable>"
+            "usage: cashpilot <serve [--host IP] [--port PORT]|check|restore-backup|users|backup|--disposable>"
         );
         return ExitCode::from(64);
     }
@@ -112,7 +112,7 @@ fn backup_command() -> Option<ExitCode> {
     let rest: Vec<String> = match args.map(|a| a.into_string()).collect() {
         Ok(v) => v,
         Err(_) => {
-            eprintln!("usage: cashpilot-server backup <keygen | decrypt BUNDLE --out DIR>");
+            eprintln!("usage: cashpilot backup <keygen | decrypt BUNDLE --out DIR>");
             return Some(ExitCode::from(2));
         }
     };
@@ -124,7 +124,7 @@ fn backup_command() -> Option<ExitCode> {
 }
 
 fn parse_serve_args(raw_args: &[OsString]) -> Result<(IpAddr, u16), String> {
-    const SERVE_USAGE: &str = "usage: cashpilot-server serve [--host IP] [--port PORT]";
+    const SERVE_USAGE: &str = "usage: cashpilot serve [--host IP] [--port PORT]";
     let args: Vec<String> = raw_args
         .iter()
         .map(|arg| arg.clone().into_string())
@@ -553,11 +553,11 @@ fn restore_backup_command(env: &Env) -> Option<ExitCode> {
         return None;
     }
     let Some(name) = args.next().and_then(|s| s.into_string().ok()) else {
-        eprintln!("usage: cashpilot-server restore-backup <backup-name>");
+        eprintln!("usage: cashpilot restore-backup <backup-name>");
         return Some(ExitCode::from(64));
     };
     if args.next().is_some() {
-        eprintln!("usage: cashpilot-server restore-backup <backup-name>");
+        eprintln!("usage: cashpilot restore-backup <backup-name>");
         return Some(ExitCode::from(64));
     }
     let data_dir = ServerSettings::read(env).data_dir;
@@ -863,7 +863,7 @@ fn check_command(env: &Env, hostname: &str) -> Option<ExitCode> {
             code
         }
         Err(_) => {
-            eprintln!("usage: cashpilot-server check [--upgrade] [--json]");
+            eprintln!("usage: cashpilot check [--upgrade] [--json]");
             64
         }
     };

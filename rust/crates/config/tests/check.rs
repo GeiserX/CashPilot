@@ -330,7 +330,7 @@ fn check_reports_sources_and_exit_codes() {
     let (out, code) = check::run(Role::Worker, &["--bogus".into()], &host.env(&[]), "n");
     assert_eq!(
         (out.as_str(), code),
-        ("usage: cashpilot-worker check [--upgrade] [--json]\n", 64)
+        ("usage: cashpilot check [--upgrade] [--json]\n", 64)
     );
     let (out, code) = check::run(Role::Server, &[], &host.env(&[]), "n");
     assert_eq!(code, 0);

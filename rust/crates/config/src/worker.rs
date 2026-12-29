@@ -69,6 +69,8 @@ pub struct WorkerSettings {
     pub secure_vm_of: String,
     pub network: NetworkType,
     pub egress: Egress,
+    /// Seconds between two own-address checks of the running tunnels.
+    pub own_ip_check_seconds: u64,
     pub miners: Miners,
     pub isolation: Isolation,
     pub fence_backend: FenceBackend,
@@ -149,6 +151,19 @@ impl WorkerSettings {
             _ => NetworkType::Unknown,
         };
         let egress = Egress::parse(ctx);
+        let own_ip_check_seconds = match ctx.value("CASHPILOT_OWN_IP_CHECK_SECONDS") {
+            None => crate::OWN_IP_CHECK_DEFAULT_SECONDS,
+            Some(raw) => grammar::number::<u64>(raw)
+                .filter(|seconds| (10..=3600).contains(seconds))
+                .unwrap_or_else(|| {
+                    ctx.invalid(
+                        "CASHPILOT_OWN_IP_CHECK_SECONDS",
+                        raw,
+                        "a whole number from 10 through 3600",
+                    );
+                    crate::OWN_IP_CHECK_DEFAULT_SECONDS
+                }),
+        };
         let raw_miners = ctx.value("CASHPILOT_MINERS").unwrap_or_default();
         let miners = Miners::parse(raw_miners);
         let mut skipped = Vec::new();
@@ -252,6 +267,7 @@ impl WorkerSettings {
             secure_vm_of,
             network,
             egress,
+            own_ip_check_seconds,
             miners,
             isolation,
             fence_backend,

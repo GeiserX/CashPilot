@@ -71,9 +71,10 @@ fn defaults_are_python_defaults_before_compose_interpolation() {
     for common in [&s.common, &w.common] {
         assert_eq!(common.data_dir, Path::new("/data"));
         assert_eq!(common.fleet_dir, Path::new("/fleet"));
-        assert_eq!(common.version, "dev");
         assert!(common.drift_warnings);
     }
+    assert_eq!(s.common.version, "dev");
+    assert_eq!(w.common.version, VERSION);
     assert_eq!(s.database_path(), Path::new("/data/cashpilot.db"));
     assert_eq!(s.hostname_prefix, "cashpilot");
     assert_eq!(s.fleet_port, Ok(Some(8443)));
@@ -106,7 +107,10 @@ fn defaults_are_python_defaults_before_compose_interpolation() {
         ["1.1.1.1", "9.9.9.9"]
     );
     assert!(w.containers.local_endpoint() && !w.containers.proxied());
-    assert!(w.containers.tunnel_image.is_err());
+    assert_eq!(
+        w.containers.tunnel_image.unwrap(),
+        format!("drumsergio/cashpilot-tunnel:{VERSION}")
+    );
     assert!(matches!(w.egress, Egress::Detect(ref urls) if urls.len() == 3));
 }
 
@@ -407,6 +411,28 @@ fn worker_fallbacks_and_upgrade_lock() {
     );
 }
 
+#[test]
+fn the_own_address_check_interval_keeps_to_its_range() {
+    const NAME: &str = "CASHPILOT_OWN_IP_CHECK_SECONDS";
+    assert_eq!(worker(&[]).own_ip_check_seconds, 600);
+    for (raw, seconds) in [("10", 10), (" 300 ", 300), ("3600", 3600), ("", 600)] {
+        let loaded = WorkerSettings::read(&Env::from_pairs([(NAME, raw)]), "box");
+        assert!(!loaded.findings.iter().any(|f| f.key == NAME), "{raw:?}");
+        assert_eq!(loaded.settings.unwrap().own_ip_check_seconds, seconds);
+    }
+    // No value turns the check off: each of these warns once and gives the default.
+    for raw in ["0", "9", "3601", "-1", "off", "10.5"] {
+        let loaded = WorkerSettings::read(&Env::from_pairs([(NAME, raw)]), "box");
+        let warnings = loaded.findings.iter().filter(|f| f.key == NAME).count();
+        assert_eq!(warnings, 1, "{raw:?}");
+        assert_eq!(
+            loaded.settings.unwrap().own_ip_check_seconds,
+            600,
+            "{raw:?}"
+        );
+    }
+}
+
 // tests/test_egress.py and app/worker_api.py::_detect_egress_ip.
 #[test]
 fn egress_override_precedes_the_custom_endpoint() {
@@ -474,7 +500,7 @@ fn deployment_errors_leave_the_worker_available() {
 }
 
 // tests/test_proxy_tunnel.py and test_socket_proxy.py. The version is built
-// in, so a development build has no tunnel tag of its own.
+// in, so a server version override cannot redirect the worker to a different tunnel.
 #[test]
 fn helper_and_tunnel_have_distinct_image_rules() {
     let w = worker(&[
@@ -487,14 +513,14 @@ fn helper_and_tunnel_have_distinct_image_rules() {
         Some("registry.example:5000/x:1")
     );
     assert_eq!(
-        w.containers.tunnel_image.unwrap_err().key,
-        "CASHPILOT_TUNNEL_IMAGE"
+        w.containers.tunnel_image.unwrap(),
+        format!("drumsergio/cashpilot-tunnel:{VERSION}")
     );
     let w = worker(&[("CASHPILOT_HELPER_IMAGE", "a/UPPER")]);
     assert_eq!(w.helper_image(None, false), None);
     assert_eq!(
-        w.helper_image(None, true).as_deref(),
-        Some("drumsergio/cashpilot-worker:dev")
+        w.helper_image(None, true),
+        Some(format!("drumsergio/cashpilot-worker:{VERSION}"))
     );
     for tag in ["latest", "STABLE", "main", "edge", "master", ""] {
         assert!(

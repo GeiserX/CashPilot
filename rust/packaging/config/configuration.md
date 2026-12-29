@@ -2,7 +2,7 @@
 
 <!-- Generated from rust/crates/config/src/schema.rs. Do not edit: run `CPTEST_BLESS=1 cargo test -p cashpilot-config --test generated`. -->
 
-Every setting is an environment variable, declared once in the configuration schema. The server and the worker read it with one grammar, and `cashpilot-server check` or `cashpilot-worker check` shows each effective value and where it came from.
+Every setting is an environment variable, declared once in the configuration schema. The server and worker read it the same way. Run `cashpilot check` inside either container to see each effective value and where it came from.
 
 ## Which value wins
 
@@ -87,6 +87,7 @@ Every setting is an environment variable, declared once in the configuration sch
 | `CASHPILOT_EGRESS_DETECT` | `true` | true or false | warns and uses on | Look up this box's public address. |
 | `CASHPILOT_EGRESS_IP` | detected | an IP address | warns and uses detected | This box's public address, when detection should not run. Private addresses are ignored. |
 | `CASHPILOT_EGRESS_IP_URL` | three public lookup services | an http or https URL | warns; the public address lookup fails | One service that returns this box's public address as plain text. |
+| `CASHPILOT_OWN_IP_CHECK_SECONDS` | `600` | a whole number | warns and uses 600 | Seconds between two checks that no running tunnel leaves from this box's own public address, from 10 through 3600. |
 | `CASHPILOT_PROXY_BIND_MOUNTS` | unset | a comma-separated list | warns and skips the bad entries | Host folders, comma-separated, that earners may bind. The socket proxy gets the same list. |
 | `CASHPILOT_COMPOSE_DIR` | the compose project's working_dir label | a path | warns and uses unset | The folder that holds the compose file, as the host sees it. |
 | `CASHPILOT_UPGRADE_MODE` | the dashboard's setting, else `announce` | `managed`, `announce` | warns and uses locked | `managed` lets the dashboard update this box. Any other value locks updates to announcements, spaces alone included. Unset, the dashboard's setting for the box applies. The dashboard also edits it. |

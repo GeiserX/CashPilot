@@ -677,10 +677,7 @@ pub fn run(role: Role, args: &[String], env: &Env, hostname: &str) -> (String, u
             "--upgrade" => upgrade = true,
             _ => {
                 return (
-                    format!(
-                        "usage: cashpilot-{} check [--upgrade] [--json]\n",
-                        role.name()
-                    ),
+                    "usage: cashpilot check [--upgrade] [--json]\n".to_owned(),
                     64,
                 );
             }
