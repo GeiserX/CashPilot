@@ -572,3 +572,77 @@ async fn repocket_refresh_failure_is_returned_as_transient() {
     assert_eq!(out.state, State::Error, "{out:?}");
     assert_eq!(out.error_kind, Some(ErrorKind::Transient), "{out:?}");
 }
+
+/// ProxyRack refuses a request that does not accept JSON by name, so its balance stayed old.
+#[tokio::test]
+async fn proxyrack_asks_for_json_on_every_path() {
+    async fn answer(headers: HeaderMap, ok: serde_json::Value) -> axum::response::Response {
+        if headers.get("accept").is_some_and(|v| v == "application/json") {
+            Json(ok).into_response()
+        } else {
+            let refused = json!({"status": "error", "error": "Invalid headers."});
+            (StatusCode::BAD_REQUEST, Json(refused)).into_response()
+        }
+    }
+    let status_hits = Arc::new(AtomicUsize::new(0));
+    let hits = Arc::clone(&status_hits);
+    let base = spawn_mock(
+        Router::new()
+            .route(
+                "/api/balance",
+                post(|h: HeaderMap| answer(h, json!({"status": "success", "data": {"balance": "$1.83"}}))),
+            )
+            .route(
+                "/api/device/status",
+                post(move |h: HeaderMap| {
+                    if h.get("accept").is_some_and(|v| v == "application/json") {
+                        hits.fetch_add(1, Ordering::SeqCst);
+                    }
+                    answer(h, json!({"status": "success"}))
+                }),
+            )
+            .route(
+                "/api/device/add",
+                post(|h: HeaderMap, Json(body): Json<serde_json::Value>| {
+                    // A device that is there already: the client then asks for its status.
+                    let known = body["device_id"] == "known";
+                    answer(h, json!({"status": if known { "error" } else { "success" }}))
+                }),
+            ),
+    )
+    .await;
+    let client = HttpClient::default();
+    let overrides = EndpointOverrides::new().with_base("proxyrack", &base);
+    let cfg = BTreeMap::from([("proxyrack_api_key".into(), "pr-key".into())]);
+    let ctx = Context {
+        device_ids: BTreeSet::from(["dev-1".into()]),
+        ..Context::default()
+    };
+    let out = collect_one("proxyrack", &cfg, ctx, None, &client, &overrides).await;
+    let added = register_device("pr-key", "new", "box", &client, &overrides).await;
+    let known = register_device("pr-key", "known", "box", &client, &overrides).await;
+    assert_eq!((out.state, out.balance), (State::Reading, Some(1.83)), "{out:?}");
+    assert_eq!(added, DeviceRegisterOutcome::Registered);
+    assert_eq!(known, DeviceRegisterOutcome::Registered);
+    assert_eq!(status_hits.load(Ordering::SeqCst), 2);
+}
+
+/// Every request says what it accepts, as 3.x did, and a provider's own value replaces the default.
+#[tokio::test]
+async fn the_shared_client_always_sends_accept() {
+    let base = spawn_mock(Router::new().fallback(|headers: HeaderMap| async move {
+        let sent: Vec<_> = headers.get_all("accept").iter().map(|v| v.to_str().unwrap().to_owned()).collect();
+        Json(json!({"accept": sent, "agent": headers.contains_key("user-agent")}))
+    }))
+    .await;
+    let client = HttpClient::default();
+    let json_body = json!({});
+    for (own, want) in [(None, "*/*"), (Some(("accept", "text/html")), "text/html")] {
+        let headers: Vec<_> = own.into_iter().collect();
+        let got = client.get(&base, &headers, None, false).await.unwrap();
+        let sent = client.post_json(&base, &headers, &json_body, None).await.unwrap();
+        for resp in [got, sent] {
+            assert_eq!(resp.json(), json!({"accept": [want], "agent": true}));
+        }
+    }
+}

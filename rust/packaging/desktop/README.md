@@ -149,4 +149,4 @@ An earlier version that does something this one cannot do yet must stay (`--chec
 answers that). The Windows setup asks before it replaces anything.
 The answer 0 comes with a text for the user when an earlier version has data here: what this version
 does not have yet. The setup shows it with OK and Cancel, Homebrew prints it before the install.
-A package of the AUR cannot refuse in time, so no 4.0.0 goes there: wait for 4.0.1.
+A package of the AUR cannot refuse in time, so no 4.0.0 goes there: wait for a version that has everything an earlier version has.

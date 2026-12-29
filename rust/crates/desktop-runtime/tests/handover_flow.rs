@@ -1934,7 +1934,7 @@ fn what_is_missing_is_told_once_after_the_change() {
         assert_eq!(news(tmp.path()), None, "nothing was changed yet");
         let out = world.with(role, |ctx| run(ctx).unwrap());
         assert_eq!(out.state, TakeoverState::Done, "{}", out.detail);
-        assert!(news(tmp.path()).unwrap().contains("4.0.1"));
+        assert!(news(tmp.path()).unwrap().contains("a later 4.0 version"));
         // A start that is refused does not lose it, and the folder stays one of this version.
         world.set(|is| is.registration_unreadable = true);
         world.set(|is| is.loaded = Some(job(OLD, None)));
