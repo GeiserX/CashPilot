@@ -1401,6 +1401,17 @@ async fn direct_deploy_accepts_mysterium_when_fence_confirmed_and_refuses_when_o
     on_st.helper_image = Some("drumsergio/cashpilot-worker:test".to_owned());
     on_st.isolation_env = "on".to_owned();
     let on_router = build_worker_router_with_state(Arc::new(on_st));
+    // The image of an earlier release may keep running, but a deploy does not take it.
+    let mut earlier_body = deploy_body.clone();
+    earlier_body["image"] = json!(MYST_3_7_5);
+    let (st_earlier, body_earlier) = send_authed(
+        &on_router,
+        "POST",
+        "/api/containers/mysterium/deploy",
+        Some(earlier_body),
+    )
+    .await;
+    assert_eq!(st_earlier, StatusCode::FORBIDDEN, "body={body_earlier}");
     let (st_ok, body_ok) = send_authed(
         &on_router,
         "POST",
@@ -1417,6 +1428,164 @@ async fn direct_deploy_accepts_mysterium_when_fence_confirmed_and_refuses_when_o
         .expect("mysterium container must be created");
     assert_eq!(created_body["HostConfig"]["RestartPolicy"]["Name"], "no");
     assert_eq!(created_body["HostConfig"]["NetworkMode"], NETWORK_NAME);
+}
+
+/// The image that 3.7.5 pinned for Mysterium.
+const MYST_3_7_5: &str = "mysteriumnetwork/myst:1.39.9-alpine@sha256:f89347d244efeeaf29555e876404cf8aebcd41561c5cbed06c365ba64beb8564";
+
+/// A Docker with a confirmed fence and one Mysterium node that runs `image`.
+fn docker_with_node_on(image: &str, running: bool) -> Arc<Mutex<MockDockerState>> {
+    let mut mock = MockDockerState::with_managed_network("172.18.0.0/16");
+    mock.add_mysterium(running, NETWORK_NAME);
+    for id in ["cashpilot-mysterium", "myst-id-1"] {
+        let node = mock.containers.get_mut(id).unwrap();
+        node["Image"] = json!(image);
+        node["Config"]["Image"] = json!(image);
+    }
+    mock.helper_read_results = vec![json!({
+        "backend": "nft", "ok": true, "present": true, "matches": true, "counters": {"host": 0}
+    })];
+    Arc::new(Mutex::new(mock))
+}
+
+#[tokio::test]
+async fn a_node_of_3_7_5_keeps_running_and_starts_again_after_a_reboot() {
+    // The upgrade: the node runs, and the new worker leaves it alone.
+    let tmp = tempfile::tempdir().unwrap();
+    let mock = docker_with_node_on(MYST_3_7_5, true);
+    let state = make_worker_state(spawn_mock_docker(mock.clone()).await, tmp.path());
+    let held = lan_fence::guard(&state).await;
+    assert!(held.is_empty(), "the node must not be held: {held:?}");
+    assert_eq!(mock.lock().unwrap().stop_calls, [""; 0]);
+
+    // A reboot: Docker does not start the node (restart policy "no"), so the guard does.
+    let tmp = tempfile::tempdir().unwrap();
+    let mock = docker_with_node_on(MYST_3_7_5, false);
+    let state = make_worker_state(spawn_mock_docker(mock.clone()).await, tmp.path());
+    let held = lan_fence::guard(&state).await;
+    assert!(held.is_empty(), "the node must not be held: {held:?}");
+    assert!(
+        mock.lock()
+            .unwrap()
+            .start_calls
+            .contains(&"myst-id-1".to_owned())
+    );
+
+    // The retry loop and the Start button take the same rule.
+    let tmp = tempfile::tempdir().unwrap();
+    let mock = docker_with_node_on(MYST_3_7_5, false);
+    let state = make_worker_state(spawn_mock_docker(mock.clone()).await, tmp.path());
+    let node = mock.lock().unwrap().containers["cashpilot-mysterium"].clone();
+    let blocked = lan_fence::gated_start_block_reason(&state, &node, "mysterium").await;
+    assert_eq!(blocked, None);
+    let router = build_worker_router_with_state(state);
+    let (status, body) =
+        send_authed(&router, "POST", "/api/containers/mysterium/start", None).await;
+    assert_eq!(status, StatusCode::OK, "body={body}");
+    assert!(
+        mock.lock()
+            .unwrap()
+            .start_calls
+            .contains(&"myst-id-1".to_owned())
+    );
+}
+
+#[tokio::test]
+async fn an_image_no_release_pinned_is_still_stopped_and_not_started() {
+    let (tag, digest) = MYST_3_7_5.split_once('@').unwrap();
+    let other_digest = format!("{tag}@sha256:{}", "0".repeat(64));
+    let other_repo = MYST_3_7_5.replace("mysteriumnetwork/", "someone/");
+    let no_tag = format!("mysteriumnetwork/myst@{digest}");
+    for image in [other_digest.as_str(), &other_repo, tag, &no_tag] {
+        let tmp = tempfile::tempdir().unwrap();
+        let mock = docker_with_node_on(image, true);
+        let state = make_worker_state(spawn_mock_docker(mock.clone()).await, tmp.path());
+        let held = lan_fence::guard(&state).await;
+        assert!(held.contains_key("cashpilot-mysterium"), "{image}");
+        assert_eq!(mock.lock().unwrap().stop_calls, ["myst-id-1"], "{image}");
+
+        let tmp = tempfile::tempdir().unwrap();
+        let mock = docker_with_node_on(image, false);
+        let state = make_worker_state(spawn_mock_docker(mock.clone()).await, tmp.path());
+        let node = mock.lock().unwrap().containers["cashpilot-mysterium"].clone();
+        let blocked = lan_fence::gated_start_block_reason(&state, &node, "mysterium").await;
+        assert!(blocked.is_some_and(|why| why.contains(image)), "{image}");
+        let held = lan_fence::guard(&state).await;
+        assert!(held.contains_key("cashpilot-mysterium"), "{image}");
+        let started = mock.lock().unwrap().start_calls.clone();
+        assert!(!started.contains(&"myst-id-1".to_owned()), "{image}");
+    }
+}
+
+#[tokio::test]
+async fn a_deploy_does_not_take_an_earlier_image() {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = make_worker_state(
+        spawn_mock_docker(docker_with_node_on(MYST_3_7_5, true)).await,
+        tmp.path(),
+    );
+    let current = state.catalog.get("mysterium").unwrap().data()["docker"]["image"].clone();
+    let current = current.as_str().unwrap();
+    use cashpilot_worker::deploy::catalog_image_matches;
+    assert!(catalog_image_matches(&state, "mysterium", current));
+    assert!(!catalog_image_matches(&state, "mysterium", MYST_3_7_5));
+}
+
+/// The full shape of a node that 3.7.5 deploys, on the fenced network of the worker and on
+/// one that the operator made: every check after the image passes too.
+#[tokio::test]
+async fn the_whole_shape_of_a_3_7_5_node_passes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let addr = spawn_mock_docker(docker_with_node_on(MYST_3_7_5, true)).await;
+    for (mode, network) in [("on", NETWORK_NAME), ("operator", "my-earners")] {
+        let mut state = WorkerState::new(
+            WorkerAuthConfig {
+                worker_key: Some(Secret::new(TEST_KEY)),
+                fleet_key: None,
+                key_pending: false,
+                worker_name: "box".to_owned(),
+                worker_url: "http://127.0.0.1:8081".to_owned(),
+            },
+            DockerClient::new(DockerEndpoint::Tcp {
+                host: addr.ip().to_string(),
+                port: addr.port(),
+            }),
+        );
+        state.data_dir = tmp.path().to_path_buf();
+        state.container_network = Some(network.to_owned());
+        let mut bindings = json!({"4449/tcp": [{"HostIp": "127.0.0.1", "HostPort": "4449"}]});
+        for p in 23000..=23029 {
+            bindings[format!("{p}/udp")] = json!([{"HostIp": "", "HostPort": p.to_string()}]);
+        }
+        let node = json!({
+            "Id": "myst-id-1",
+            "Name": "/cashpilot-mysterium",
+            "State": {"Status": "running", "Running": true},
+            "Config": {
+                "Image": MYST_3_7_5,
+                "Env": ["UI_ADDRESS=127.0.0.1", "UDP_PORTS=23000:23029", "NVIDIA_VISIBLE_DEVICES=void"],
+                "Labels": {
+                    "cashpilot.category": "bandwidth",
+                    "cashpilot.deployed-by": "worker",
+                    "cashpilot.managed": "true",
+                    "cashpilot.service": "mysterium",
+                    "cashpilot.version": "1",
+                },
+            },
+            "HostConfig": {
+                "NetworkMode": network,
+                "Privileged": false,
+                "CapAdd": ["NET_ADMIN", "SETUID", "SETGID"],
+                "RestartPolicy": {"Name": "no", "MaximumRetryCount": 0},
+                "Runtime": "runc",
+                "Binds": ["mysterium-data:/var/lib/mysterium-node:rw"],
+                "PortBindings": bindings,
+            },
+            "NetworkSettings": {"Networks": {network: {"IPAddress": "172.18.0.10"}}},
+        });
+        let problem = lan_fence::gated_spec_problem(&state, &node, Some(mode));
+        assert_eq!(problem, None, "{mode}");
+    }
 }
 
 #[tokio::test]

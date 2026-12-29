@@ -1744,6 +1744,11 @@ pub fn gated_spec_problem_reason(
             }
         }
     }
+    // An upgrade must not stop a node that an earlier release deployed: it keeps the image
+    // that release pinned until the user redeploys it.
+    if let Some(earlier) = docker_conf.get("earlier_images").and_then(Value::as_array) {
+        pinned.extend(earlier.iter().filter_map(Value::as_str).map(str::to_owned));
+    }
     let actual_img = config.get("Image").and_then(Value::as_str).unwrap_or("");
     if !pinned.is_empty() && !pinned.contains(actual_img) {
         if actual_img.is_empty() {
