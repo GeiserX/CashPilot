@@ -399,6 +399,16 @@ jobs:
             exit 0
           done
 
+      # The publish job makes these files after the images are out and the tag is
+      # pushed. Make them once here, so a failure stops the release before that.
+      - name: Try to render the install files
+        if: steps.version.outputs.new_tag
+        env:
+          NEW_TAG: ${{ steps.version.outputs.new_tag }}
+        run: |
+          .github/scripts/release-assets.sh render "$NEW_TAG" "$RUNNER_TEMP/render-trial"
+          .github/scripts/release-assets.sh check "$RUNNER_TEMP/render-trial"
+
   # Build waits for valid notes before it can publish any image tag. A full
   # re-run also renders notes for a tag this run already pushed.
   notes:

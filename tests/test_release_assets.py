@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -761,6 +762,36 @@ def test_a_tool_that_fails_stops_the_render(tmp_path):
     env = {**RENDER_ENV, "CASHPILOT_TOOLS": "false"}
     result = subprocess.run(["bash", script, "render", "v99.1.0", tmp_path], cwd=ROOT, env=env)
     assert result.returncode != 0 and not (tmp_path / "SHA256SUMS").exists()
+
+
+@pytest.mark.parametrize("broken", ["", "render", "check"])
+def test_the_install_files_are_tried_before_an_image_is_published(tmp_path, broken):
+    """The publish job makes them after the images and the tag, when a failure would come too late."""
+    jobs = _jobs()
+    steps, trial = jobs["release"]["steps"], _step("release", name="Try to render the install files")
+    assert steps.index(trial) > steps.index(_step("release", id="version"))
+    assert trial["if"] == "steps.version.outputs.new_tag" and "continue-on-error" not in trial
+    assert trial["env"] == {"NEW_TAG": "${{ steps.version.outputs.new_tag }}"}
+    assert "release" in jobs["build"]["needs"] and "always()" not in jobs["build"]["if"]
+
+    env = RENDER_ENV | {"NEW_TAG": "v99.1.0", "RUNNER_TEMP": str(tmp_path)}
+    if broken:
+        tool = tmp_path / "tool"
+        tool.write_text("#!/bin/sh\nexit 1\n" if broken == "render" else '#!/bin/sh\ncp "$2" "$3"\n')
+        tool.chmod(0o755)
+        env["CASHPILOT_TOOLS"] = str(tool)
+    if broken == "check":
+        (tmp_path / "bin").mkdir()
+        real = shutil.which("sha256sum")
+        fake = tmp_path / "bin/sha256sum"
+        fake.write_text(f'#!/bin/sh\n[ "$1" != -c ] || exit 1\nexec {real} "$@"\n')
+        fake.chmod(0o755)
+        env["PATH"] = f"{tmp_path / 'bin'}:{env['PATH']}"
+    command = ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", trial["run"]]
+    done = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True)
+    assert (done.returncode == 0) == (not broken), done.stdout + done.stderr
+    if broken != "render":
+        assert {path.name for path in (tmp_path / "render-trial").iterdir()} == set(SUBJECTS)
 
 
 @pytest.mark.parametrize("line", ["", "not-a-hash  docker-compose.fleet.yml\n"])
