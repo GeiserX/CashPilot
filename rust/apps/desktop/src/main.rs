@@ -523,9 +523,8 @@ fn run_uninstall_cmd(
     ExitCode::from(report.exit_code)
 }
 
-/// `--macvm daemon|install|remove` (Go `runMacVMMain`): the root check, flags,
-/// exit codes and stderr text are Go's; off macOS it prints `--macvm runs only
-/// on macOS` and exits 2.
+/// `--macvm daemon|install|remove` (Go `runMacVMMain`): off macOS it prints `--macvm runs
+/// only on macOS` and exits 2. On macOS [`macvm_refusal`] answers first.
 fn run_macvm_cmd(role: &str, args: &[String]) -> ExitCode {
     let rc = cashpilot_securevm_macos::macvm_main(role, args, env!("CARGO_PKG_VERSION"));
     ExitCode::from(u8::try_from(rc).unwrap_or(1))
@@ -544,6 +543,19 @@ fn vm_command_refusal(
         Ok(_) => false,
     };
     (on_windows && is_vm_command).then(|| old_vm::command_refusal(host))
+}
+
+/// The refusal of every `--macvm` command on macOS, for each user and before anything else
+/// happens: this version has no Secure VM there either. `None`: another command, or another
+/// system.
+fn macvm_refusal(
+    parsed: &Result<cli::Command, &'static str>,
+    on_macos: bool,
+) -> Option<&'static str> {
+    let is_macvm = matches!(parsed, Ok(cli::Command::MacVm { .. }) | Err("macvm"));
+    (on_macos && is_macvm).then_some(
+        "This version cannot manage a Secure VM on macOS, and nothing was changed. UPGRADING.md says how to remove the one of an earlier version.",
+    )
 }
 
 /// The folder startup records this process in, or `None` to record nothing: the folder
@@ -605,6 +617,10 @@ fn main() -> ExitCode {
     let parsed = cli::command(std::env::args_os().skip(1));
 
     if let Some(refusal) = vm_command_refusal(&parsed, cfg!(windows), &OsVmHost) {
+        eprintln!("CashPilotClub Desktop: {refusal}");
+        return ExitCode::from(2);
+    }
+    if let Some(refusal) = macvm_refusal(&parsed, cfg!(target_os = "macos")) {
         eprintln!("CashPilotClub Desktop: {refusal}");
         return ExitCode::from(2);
     }
@@ -866,6 +882,33 @@ mod tests {
             vm_command_refusal(&cli::command(["--vm-earner-password"]), false, &host),
             None
         );
+    }
+
+    #[test]
+    fn every_macvm_command_refuses_on_macos_with_one_text() {
+        let commands: [&[&str]; 7] = [
+            &["--macvm", "install"],
+            &["--macvm", "install", "--owner", "alice"],
+            &["--macvm", "daemon"],
+            &["-macvm", "daemon", "--instance", "work"],
+            &["--macvm", "remove"],
+            &["--macvm", "nope"],
+            &["--macvm"],
+        ];
+        for args in commands {
+            let parsed = cli::command(args);
+            let text = macvm_refusal(&parsed, true).unwrap_or_else(|| panic!("{args:?}"));
+            assert!(
+                text.contains("cannot manage a Secure VM on macOS"),
+                "{text}"
+            );
+            assert!(text.contains("nothing was changed"), "{text}");
+            // Other systems still answer it themselves.
+            assert_eq!(macvm_refusal(&parsed, false), None, "{args:?}");
+        }
+        for args in [&["--check"][..], &["--daemon"], &["--vm-setup", "x"]] {
+            assert_eq!(macvm_refusal(&cli::command(args), true), None, "{args:?}");
+        }
     }
 
     /// The second helper of a folder is refused before it writes anything, and works as soon as
