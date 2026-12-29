@@ -250,7 +250,7 @@
   "mode.retryFirewall": "Coba lagi penghapusan firewall",
   "mode.card.title": "Cara komputer ini berjalan",
   "boot.starting.title": "Memulai CashPilotClub…",
-  "boot.starting.body": "Mulai pertama di komputer ini bisa memakan waktu satu menit.",
+  "boot.starting.body": "Ini bisa memakan waktu satu menit.",
   "boot.failed.slow": "CashPilotClub belum selesai dimulai dalam {seconds, plural, other {# detik}}. Aplikasi terus menunggu: halaman ini berlanjut dengan sendirinya saat CashPilotClub siap.",
   "boot.failed.title": "CashPilotClub gagal dimulai",
   "boot.failed.retry": "Coba lagi",

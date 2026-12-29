@@ -247,6 +247,12 @@ pub(super) fn engines(keychain: Arc<FakeKeychain>) -> Engines {
     }
 }
 
+/// An app whose start is not over. Nothing in it reaches this computer.
+pub(super) fn app_that_waits() -> DesktopApp {
+    let keychain = Arc::new(FakeKeychain::default());
+    DesktopApp::new(engines(keychain), Arc::new(RecordingEventSink::new()))
+}
+
 fn setup_service() -> WinSetupService {
     let facts = Arc::new(HostFactsCache::new(Arc::new(|| {
         snapshot(
@@ -796,7 +802,13 @@ fn call(command: &str, desk: &Desk, seen: &mut Seen) {
             let looked = here.check_images().map(block_on);
             seen.add(at, looked);
         }
-        "get_language_state" => seen.add(at, app.get_language_state(&["en".to_owned()])),
+        "get_language_state" => {
+            let webview = ["en".to_owned()];
+            seen.add(at, language_now(app, Some(&desk.dir), &[], &webview));
+            // Before the start it reads the settings itself, and they are full of secrets.
+            let waits = app_that_waits();
+            seen.add(at, language_now(&waits, Some(&desk.dir), &[], &webview));
+        }
         "set_language" => {
             seen.add(at, app.set_language_report_published("es", &[]));
             seen.add(at, app.set_language_report_published("no-such", &[]));
@@ -1412,10 +1424,13 @@ fn a_broken_or_old_file(master: &str) {
         ClientIdentity::load_or_init(dir.path(), None).unwrap();
         let events = Arc::new(RecordingEventSink::new());
         let app = DesktopApp::new(engines(keychain), events.clone());
+        let language = || language_now(&app, Some(dir.path()), &[], &[]);
+        seen.add("get_language_state", language());
         if let Err(error) = app.startup(StartupOptions::new(dir.path())) {
             failed += 1;
             seen.add("takeover_status", startup_failure_takeover_status(error));
         }
+        seen.add("get_language_state", language());
         seen.add("get_settings_state", app.get_settings_state());
         seen.add(
             "save_settings",
@@ -1431,6 +1446,62 @@ fn a_broken_or_old_file(master: &str) {
         "only {failed} of the broken files stopped the start"
     );
     seen.check(master);
+}
+
+/// Before the start the command for the language reads the settings itself. It gives the
+/// language and nothing else of the file, also when the language there is another text.
+#[test]
+fn the_language_before_the_start_is_all_that_leaves_the_settings() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let master = MasterKey::generate().unwrap().to_base64();
+    every_secret(dir.path(), &FakeKeychain::default(), &master);
+    let file = dir.path().join(CONFIG_FILE);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(holds_a_secret(&text, &master), "the file has secrets");
+    let mut settings: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let app = app_that_waits();
+    for (saved, preference, active) in [("es", "es", "es"), (&*marked("language"), "", "en")] {
+        settings["language"] = saved.into();
+        std::fs::write(&file, settings.to_string()).unwrap();
+        let said = language_now(&app, Some(dir.path()), &["fr".to_owned()], &[]);
+        let wanted =
+            cashpilot_desktop_app::language::build_language_state(preference, "fr", active, None);
+        let [said, wanted] = [said, wanted].map(|state| serde_json::to_value(state).unwrap());
+        assert_eq!(said, wanted);
+        assert!(!holds_a_secret(&said.to_string(), &master));
+    }
+}
+
+/// The started app gives a language and no other text either, and it leaves the file alone.
+#[test]
+fn the_language_after_the_start_is_all_that_leaves_the_settings() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let keychain = Arc::new(FakeKeychain::default());
+    let start = || {
+        let events = Arc::new(RecordingEventSink::new());
+        let app = DesktopApp::new(engines(Arc::clone(&keychain)), events);
+        app.startup(StartupOptions::new(dir.path())).unwrap();
+        app
+    };
+    let _ = start().shutdown();
+    let file = dir.path().join(CONFIG_FILE);
+    let text = std::fs::read_to_string(&file).unwrap();
+    let mut settings: serde_json::Value = serde_json::from_str(&text).unwrap();
+    for (saved, preference) in [("", ""), ("es", "es"), (&*marked("language"), "")] {
+        settings["language"] = saved.into();
+        std::fs::write(&file, settings.to_string()).unwrap();
+        let app = start();
+        assert!(app.ready().is_ok());
+        let before = std::fs::read_to_string(&file).unwrap();
+        let said = language_now(&app, Some(dir.path()), &[], &[]);
+        assert_eq!(said.preference, preference, "saved: {saved:?}");
+        assert!(!holds_a_secret(&serde_json::to_string(&said).unwrap(), ""));
+        let after = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(after, before, "the question changed the settings");
+        let kept: serde_json::Value = serde_json::from_str(&after).unwrap();
+        assert_eq!(kept["language"].as_str().unwrap_or_default(), saved);
+        let _ = app.shutdown();
+    }
 }
 
 /// The search finds a value that was changed on its way, and nothing in other text.

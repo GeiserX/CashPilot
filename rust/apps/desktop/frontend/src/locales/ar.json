@@ -250,7 +250,7 @@
   "mode.retryFirewall": "إعادة محاولة إزالة قواعد جدار الحماية",
   "mode.card.title": "طريقة عمل هذا الكمبيوتر",
   "boot.starting.title": "جارٍ بدء CashPilotClub…",
-  "boot.starting.body": "قد يستغرق البدء الأول على هذا الكمبيوتر دقيقة.",
+  "boot.starting.body": "قد يستغرق ذلك دقيقة.",
   "boot.failed.slow": "لم يكتمل بدء CashPilotClub خلال {seconds, plural, zero {# ثانية} one {ثانية واحدة} two {ثانيتين} few {# ثوانٍ} many {# ثانية} other {# ثانية}}. يواصل الانتظار: تنتقل هذه الصفحة تلقائيًا عندما يصبح CashPilotClub جاهزًا.",
   "boot.failed.title": "فشل بدء CashPilotClub",
   "boot.failed.retry": "المحاولة مجددًا",

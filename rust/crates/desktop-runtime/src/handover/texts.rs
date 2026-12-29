@@ -28,16 +28,21 @@ thread_local! {
     static LANGUAGE: std::cell::Cell<&'static str> = const { std::cell::Cell::new(cashpilot_i18n::SOURCE) };
 }
 
-/// Show the texts in the language that is saved in this folder, else in the first one of
-/// `system` that CashPilot has. It only reads. Settings that cannot be read decide nothing,
-/// and a folder that the takeover refuses is not opened for them.
-pub fn use_language_of(app_dir: &Path, system: &[String]) {
-    let saved = check_data_folder(app_dir)
+/// The language that is saved in this folder, "" for none. It only reads. Settings that cannot
+/// be read decide nothing, and a folder that the takeover refuses is not opened for them.
+pub fn saved_language(app_dir: &Path) -> String {
+    check_data_folder(app_dir)
         .ok()
         .and_then(|()| ConfigSnapshot::read(app_dir).ok())
-        .map(|settings| settings.config.language);
+        .map(|settings| settings.config.language)
+        .unwrap_or_default()
+}
+
+/// Show the texts in the language that is saved in this folder, else in the first one of
+/// `system` that CashPilot has.
+pub fn use_language_of(app_dir: &Path, system: &[String]) {
     let system: Vec<_> = system.iter().map(String::as_str).collect();
-    let language = cashpilot_i18n::resolve_desktop(&saved.unwrap_or_default(), &system, &[]);
+    let language = cashpilot_i18n::resolve_desktop(&saved_language(app_dir), &system, &[]);
     #[cfg(not(test))]
     {
         *LANGUAGE.write().unwrap_or_else(|e| e.into_inner()) = language;

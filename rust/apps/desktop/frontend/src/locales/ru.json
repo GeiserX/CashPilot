@@ -250,7 +250,7 @@
   "mode.retryFirewall": "Повторить удаление из брандмауэра",
   "mode.card.title": "Как работает этот компьютер",
   "boot.starting.title": "Запуск CashPilotClub…",
-  "boot.starting.body": "Первый запуск на этом компьютере может занять минуту.",
+  "boot.starting.body": "Это может занять минуту.",
   "boot.failed.slow": "CashPilotClub не завершил запуск за {seconds, plural, one {# секунду} few {# секунды} many {# секунд} other {# секунды}}. Он продолжает ждать: эта страница сама перейдёт дальше, когда CashPilotClub будет готов.",
   "boot.failed.title": "Не удалось запустить CashPilotClub",
   "boot.failed.retry": "Повторить",

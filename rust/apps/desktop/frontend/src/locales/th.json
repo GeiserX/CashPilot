@@ -250,7 +250,7 @@
   "mode.retryFirewall": "ลองนำกฎไฟร์วอลล์ออกอีกครั้ง",
   "mode.card.title": "วิธีที่คอมพิวเตอร์เครื่องนี้ทำงาน",
   "boot.starting.title": "กำลังเริ่ม CashPilotClub…",
-  "boot.starting.body": "การเริ่มครั้งแรกบนคอมพิวเตอร์เครื่องนี้อาจใช้เวลาหนึ่งนาที",
+  "boot.starting.body": "อาจใช้เวลาหนึ่งนาที",
   "boot.failed.slow": "CashPilotClub เริ่มทำงานไม่เสร็จภายใน {seconds, plural, other {# วินาที}} แต่ยังรอต่อไป: หน้านี้จะไปต่อเองเมื่อ CashPilotClub พร้อม",
   "boot.failed.title": "CashPilotClub เริ่มทำงานไม่สำเร็จ",
   "boot.failed.retry": "ลองอีกครั้ง",

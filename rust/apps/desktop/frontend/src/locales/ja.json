@@ -250,7 +250,7 @@
   "mode.retryFirewall": "ファイアウォールの削除を再試行",
   "mode.card.title": "このコンピューターの実行方法",
   "boot.starting.title": "CashPilotClub を起動中…",
-  "boot.starting.body": "このコンピューターでの初回起動には 1 分ほどかかる場合があります。",
+  "boot.starting.body": "1 分ほどかかる場合があります。",
   "boot.failed.slow": "CashPilotClub は {seconds, plural, other {# 秒}}以内に起動を完了しませんでした。引き続き待機しており、CashPilotClub の準備ができるとこのページは自動的に進みます。",
   "boot.failed.title": "CashPilotClub を起動できませんでした",
   "boot.failed.retry": "再試行",

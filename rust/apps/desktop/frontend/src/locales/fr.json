@@ -250,7 +250,7 @@
   "mode.retryFirewall": "Réessayer de supprimer la règle de pare-feu",
   "mode.card.title": "Fonctionnement de cet ordinateur",
   "boot.starting.title": "Démarrage de CashPilotClub…",
-  "boot.starting.body": "Le premier démarrage sur cet ordinateur peut prendre une minute.",
+  "boot.starting.body": "Cela peut prendre une minute.",
   "boot.failed.slow": "CashPilotClub n'a pas fini de démarrer en {seconds, plural, one {# seconde} other {# secondes}}. Il continue d'attendre : cette page avance d'elle-même quand CashPilotClub est prêt.",
   "boot.failed.title": "CashPilotClub n'a pas pu démarrer",
   "boot.failed.retry": "Réessayer",

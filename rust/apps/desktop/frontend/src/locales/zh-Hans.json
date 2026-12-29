@@ -250,7 +250,7 @@
   "mode.retryFirewall": "重试移除防火墙规则",
   "mode.card.title": "这台电脑的运行方式",
   "boot.starting.title": "正在启动 CashPilotClub…",
-  "boot.starting.body": "在这台电脑上首次启动可能需要一分钟。",
+  "boot.starting.body": "这可能需要一分钟。",
   "boot.failed.slow": "CashPilotClub 没有在 {seconds, plural, other {# 秒}}内完成启动。它会继续等待：CashPilotClub 就绪后，此页面会自动继续。",
   "boot.failed.title": "CashPilotClub 启动失败",
   "boot.failed.retry": "重试",

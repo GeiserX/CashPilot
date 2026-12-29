@@ -250,7 +250,7 @@
   "mode.retryFirewall": "Thử gỡ tường lửa lại",
   "mode.card.title": "Cách máy tính này chạy",
   "boot.starting.title": "Đang khởi động CashPilotClub…",
-  "boot.starting.body": "Lần khởi động đầu tiên trên máy tính này có thể mất một phút.",
+  "boot.starting.body": "Việc này có thể mất một phút.",
   "boot.failed.slow": "CashPilotClub chưa khởi động xong trong vòng {seconds, plural, other {# giây}}. Nó vẫn tiếp tục chờ: trang này sẽ tự chuyển tiếp khi CashPilotClub sẵn sàng.",
   "boot.failed.title": "CashPilotClub không khởi động được",
   "boot.failed.retry": "Thử lại",
