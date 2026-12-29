@@ -18,7 +18,7 @@
         "minWidth": 900,
         "minHeight": 640,
         "center": true,
-        "incognito": true,
+        "incognito": false,
         "theme": "Dark",
         "backgroundColor": "#06060f"
       }
