@@ -271,6 +271,7 @@
   "onboarding.native.next": "Skonfiguruj Dockera według przewodnika poniżej, a potem kliknij Sprawdź ponownie.",
   "onboarding.native.title": "Większość aplikacji wymaga Dockera",
   "onboarding.native.body": "Bez Dockera na tym komputerze {n, plural, one {działa tylko {names}} few {działają tylko {names}} many {działa tylko {names}} other {działa tylko {names}}}.",
+  "onboarding.native.macosDocker": "W macOS zalecamy uruchamianie węzła z Dockerem. Bez Dockera zarabia on w tym systemie bardzo mało, ponieważ usługi, które zarabiają, potrzebują konfiguracji sieci Dockera. Zainstaluj Dockera i użyj opcji Docker do normalnej konfiguracji.",
   "onboarding.unknown.title": "Stan Dockera nieznany",
   "onboarding.setup.title": "Wymagana konfiguracja środowiska",
   "onboarding.context": "Kontekst Dockera: {context}",

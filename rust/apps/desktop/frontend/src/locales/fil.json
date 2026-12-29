@@ -271,6 +271,7 @@
   "onboarding.native.next": "I-set up ang Docker gamit ang gabay sa ibaba, saka i-click ang Suriin muli.",
   "onboarding.native.title": "Kailangan ng Docker para sa karamihan ng app",
   "onboarding.native.body": "Kung walang Docker, {n, plural, =1 {ang {names} lang ang tatakbo} other {ang {names} lang ang tatakbo}} sa computer na ito.",
+  "onboarding.native.macosDocker": "Sa macOS, inirerekomenda naming patakbuhin ang node gamit ang Docker. Kung walang Docker, napakaliit ng kinikita nito sa system na ito, dahil kailangan ng mga serbisyong kumikita ang network setup ng Docker. I-install ang Docker at gamitin ang opsyong Docker para sa normal na setup.",
   "onboarding.unknown.title": "Hindi alam ang status ng Docker",
   "onboarding.setup.title": "Kailangang i-set up ang runtime",
   "onboarding.context": "Docker context: {context}",

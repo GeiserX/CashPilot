@@ -271,6 +271,7 @@
   "onboarding.native.next": "أعدّ Docker باتباع الدليل أدناه، ثم انقر على «إعادة الفحص».",
   "onboarding.native.title": "تحتاج معظم التطبيقات إلى Docker",
   "onboarding.native.body": "بدون Docker، {n, plural, zero {يعمل {names} فقط} one {يعمل {names} فقط} two {يعمل {names} فقط} few {تعمل {names} فقط} many {تعمل {names} فقط} other {تعمل {names} فقط}} على هذا الكمبيوتر.",
+  "onboarding.native.macosDocker": "على macOS نوصي بتشغيل العقدة باستخدام Docker. بدون Docker تكسب القليل جدًا على هذا النظام، لأن خدمات الربح تحتاج إلى إعداد الشبكة الخاص بـ Docker. ثبّت Docker واستخدم خيار Docker للإعداد العادي.",
   "onboarding.unknown.title": "حالة Docker غير معروفة",
   "onboarding.setup.title": "يلزم إعداد بيئة التشغيل",
   "onboarding.context": "سياق Docker: {context}",

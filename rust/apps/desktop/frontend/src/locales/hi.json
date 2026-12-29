@@ -271,6 +271,7 @@
   "onboarding.native.next": "नीचे दी गई गाइड से Docker सेट अप करें, फिर 'फिर से जाँचें' पर क्लिक करें।",
   "onboarding.native.title": "ज़्यादातर ऐप के लिए Docker चाहिए",
   "onboarding.native.body": "Docker के बिना, इस कंप्यूटर पर {n, plural, =1 {केवल {names} चलता है} other {केवल {names} चलते हैं}}।",
+  "onboarding.native.macosDocker": "macOS पर हम नोड को Docker के साथ चलाने की सलाह देते हैं। Docker के बिना यह इस सिस्टम पर बहुत कम कमाता है, क्योंकि कमाई करने वाली सेवाओं को Docker के नेटवर्क सेटअप की ज़रूरत होती है। Docker इंस्टॉल करें और सामान्य सेटअप के लिए Docker विकल्प का इस्तेमाल करें।",
   "onboarding.unknown.title": "Docker की स्थिति अज्ञात",
   "onboarding.setup.title": "रनटाइम सेटअप ज़रूरी है",
   "onboarding.context": "Docker context: {context}",

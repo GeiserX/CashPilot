@@ -271,6 +271,7 @@
   "onboarding.native.next": "Налаштуйте Docker за посібником нижче, потім натисніть «Перевірити знову».",
   "onboarding.native.title": "Більшості застосунків потрібен Docker",
   "onboarding.native.body": "Без Docker на цьому комп'ютері {n, plural, =1 {працює лише {names}} few {працюють лише {names}} many {працюють лише {names}} other {працюють лише {names}}}.",
+  "onboarding.native.macosDocker": "У macOS ми рекомендуємо запускати вузол із Docker. Без Docker він заробляє в цій системі дуже мало, бо сервісам, які приносять заробіток, потрібна мережева конфігурація Docker. Встановіть Docker і використовуйте варіант із Docker для звичайного налаштування.",
   "onboarding.unknown.title": "Стан Docker невідомий",
   "onboarding.setup.title": "Потрібне налаштування середовища",
   "onboarding.context": "Контекст Docker: {context}",

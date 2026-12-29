@@ -271,6 +271,7 @@
   "onboarding.native.next": "Configure o Docker com o guia abaixo e clique em Verificar novamente.",
   "onboarding.native.title": "A maioria dos apps precisa do Docker",
   "onboarding.native.body": "Sem o Docker, {n, plural, =1 {só {names} funciona} other {só {names} funcionam}} neste computador.",
+  "onboarding.native.macosDocker": "No macOS, recomendamos executar o nó com o Docker. Sem o Docker, ele ganha muito pouco neste sistema, porque os serviços que geram ganhos precisam da configuração de rede do Docker. Instale o Docker e use a opção Docker para a configuração normal.",
   "onboarding.unknown.title": "Status do Docker desconhecido",
   "onboarding.setup.title": "É preciso configurar o ambiente de execução",
   "onboarding.context": "Contexto do Docker: {context}",

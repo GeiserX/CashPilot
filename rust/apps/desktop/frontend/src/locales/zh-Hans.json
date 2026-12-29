@@ -271,6 +271,7 @@
   "onboarding.native.next": "按照下面的指南设置 Docker，然后点击“重新检查”。",
   "onboarding.native.title": "大多数应用需要 Docker",
   "onboarding.native.body": "没有 Docker，{n, plural, other {只有 {names} 能}}在这台电脑上运行。",
+  "onboarding.native.macosDocker": "在 macOS 上，我们建议使用 Docker 运行节点。没有 Docker，它在此系统上的收益非常少，因为赚取收益的服务需要 Docker 的网络设置。请安装 Docker，并使用 Docker 选项进行常规设置。",
   "onboarding.unknown.title": "Docker 状态未知",
   "onboarding.setup.title": "需要设置运行时",
   "onboarding.context": "Docker 上下文：{context}",

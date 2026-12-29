@@ -271,6 +271,7 @@
   "onboarding.native.next": "ตั้งค่า Docker ตามคู่มือด้านล่าง แล้วคลิก ตรวจสอบอีกครั้ง",
   "onboarding.native.title": "แอปส่วนใหญ่ต้องใช้ Docker",
   "onboarding.native.body": "หากไม่มี Docker {n, plural, other {จะมีเพียง {names} ที่ทำงานได้}}บนคอมพิวเตอร์เครื่องนี้",
+  "onboarding.native.macosDocker": "บน macOS เราแนะนำให้รันโหนดด้วย Docker หากไม่มี Docker โหนดจะสร้างรายได้น้อยมากบนระบบนี้ เพราะบริการที่สร้างรายได้ต้องใช้การตั้งค่าเครือข่ายของ Docker ติดตั้ง Docker และใช้ตัวเลือก Docker สำหรับการตั้งค่าตามปกติ",
   "onboarding.unknown.title": "ไม่ทราบสถานะ Docker",
   "onboarding.setup.title": "ต้องตั้งค่ารันไทม์",
   "onboarding.context": "Docker context: {context}",

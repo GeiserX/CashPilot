@@ -271,6 +271,7 @@
   "onboarding.native.next": "Thiết lập Docker theo hướng dẫn bên dưới, rồi nhấn Kiểm tra lại.",
   "onboarding.native.title": "Hầu hết ứng dụng cần Docker",
   "onboarding.native.body": "Không có Docker thì {n, plural, other {chỉ {names} chạy được}} trên máy tính này.",
+  "onboarding.native.macosDocker": "Trên macOS, chúng tôi khuyên bạn nên chạy nút bằng Docker. Không có Docker, nút kiếm được rất ít trên hệ thống này, vì các dịch vụ kiếm tiền cần thiết lập mạng của Docker. Hãy cài đặt Docker và dùng tùy chọn Docker cho thiết lập thông thường.",
   "onboarding.unknown.title": "Không rõ trạng thái Docker",
   "onboarding.setup.title": "Cần thiết lập môi trường chạy",
   "onboarding.context": "Ngữ cảnh Docker: {context}",

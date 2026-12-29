@@ -271,6 +271,7 @@
   "onboarding.native.next": "아래 가이드에 따라 Docker를 설정한 다음 다시 확인을 클릭하십시오.",
   "onboarding.native.title": "대부분의 앱에 Docker가 필요함",
   "onboarding.native.body": "Docker가 없으면 이 컴퓨터에서는 {n, plural, other {{names}만 실행됩니다}}.",
+  "onboarding.native.macosDocker": "macOS에서는 Docker로 노드를 실행하는 것을 권장합니다. 수익을 내는 서비스에는 Docker의 네트워크 설정이 필요하므로, 이 시스템에서는 Docker가 없으면 수익이 매우 적습니다. Docker를 설치하고 일반적인 설정에는 Docker 옵션을 사용하십시오.",
   "onboarding.unknown.title": "Docker 상태를 알 수 없음",
   "onboarding.setup.title": "런타임 설정 필요",
   "onboarding.context": "Docker 컨텍스트: {context}",

@@ -271,6 +271,7 @@
   "onboarding.native.next": "Siapkan Docker dengan panduan di bawah, lalu klik Periksa lagi.",
   "onboarding.native.title": "Docker dibutuhkan untuk sebagian besar aplikasi",
   "onboarding.native.body": "Tanpa Docker, {n, plural, other {hanya {names} yang berjalan}} di komputer ini.",
+  "onboarding.native.macosDocker": "Di macOS, kami menyarankan menjalankan node dengan Docker. Tanpa Docker, penghasilannya sangat kecil di sistem ini, karena layanan yang menghasilkan uang membutuhkan pengaturan jaringan Docker. Instal Docker dan gunakan opsi Docker untuk penyiapan normal.",
   "onboarding.unknown.title": "Status Docker tidak diketahui",
   "onboarding.setup.title": "Penyiapan runtime diperlukan",
   "onboarding.context": "Konteks Docker: {context}",

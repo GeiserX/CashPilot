@@ -64,6 +64,7 @@ let onboardingResumeChecked = false;
 // failed), and whether "Check again" is reading now.
 let firstRunHost: HostCheckResult | null = null;
 let firstRunHasChecklist = false;
+let firstRunOs = "";
 let firstRunHostTried = false;
 let firstRunChecking = false;
 // A guided setup a restart interrupted (render/dockerguide.ts), and the checklist
@@ -217,7 +218,10 @@ async function hostCheck(): Promise<HostCheckResult> {
       if (!state || !completeRuntimeCheck(request)) return false;
       if (!opened(state)) {
         firstRunHost = result;
-        if (result) firstRunHasChecklist = !!result.facts?.supported && !!result.steps?.length;
+        if (result) {
+          firstRunHasChecklist = !!result.facts?.supported && !!result.steps?.length;
+          firstRunOs = result.facts?.os ?? "";
+        }
       }
       if (result && setupFinished(result)) setupResume = null;
       setRuntimeReading(result?.runtime ?? unknownRuntime, result ? result.runtimeNotice : unknownRuntimeNotice);
@@ -526,7 +530,7 @@ function renderOnboarding(current: AppState) {
   // Onboarding proceeds when Docker answers, or when the native runtime can run at
   // least one catalog app here. Native-only is never called ready: the card says
   // most apps need Docker and points at its guide (render/onboarding.ts).
-  const card = runtimeCard(runtime, {checking});
+  const card = runtimeCard(runtime, {checking, os: firstRunOs});
   drawStep(gatePage(gateBar(), `
           ${renderGateSteps(firstRunSteps(firstRunPath), "runtime")}
           <h1 class="gate-title">${ht("main.onboarding.title")}</h1>
@@ -768,7 +772,7 @@ function updateRuntimeSurfaces(current: AppState, quiet = false) {
   drawnReadersKey = readersKey(current);
   const slot = document.querySelector("#runtime-card-slot");
   if (slot) {
-    const card = runtimeCard(current.runtime);
+    const card = runtimeCard(current.runtime, opened(current) ? {} : {os: firstRunOs});
     slot.innerHTML = card.html;
     const go = document.querySelector<HTMLButtonElement>("#continue-btn");
     if (go) go.disabled = !card.canContinue;
