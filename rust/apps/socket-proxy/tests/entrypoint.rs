@@ -104,6 +104,103 @@ fn build_allowed_bind_mounts_uses_placeholders_when_unset_and_combines_when_set(
 }
 
 #[test]
+fn build_allowed_bind_mounts_refuses_nested_paths_and_allows_disjoint_or_duplicate() {
+    // Nested paths inside CASHPILOT_PROXY_BIND_MOUNTS (both orders).
+    for raw in ["/data,/data/sub", "/data/sub,/data"] {
+        let err = build_allowed_bind_mounts(None, Some(raw))
+            .expect_err("expected nested paths to be refused");
+        assert!(
+            err.contains("/data") && err.contains("/data/sub") && err.contains("keep only one"),
+            "expected both paths and guidance in error for {raw:?}, got: {err}"
+        );
+    }
+
+    // Nested paths across CASHPILOT_COMPOSE_DIR and CASHPILOT_PROXY_BIND_MOUNTS (both orders).
+    for (compose, extra, outer, inner) in [
+        (
+            "/opt/cashpilot",
+            "/opt/cashpilot/data",
+            "/opt/cashpilot",
+            "/opt/cashpilot/data",
+        ),
+        (
+            "/opt/cashpilot/stack",
+            "/opt/cashpilot",
+            "/opt/cashpilot",
+            "/opt/cashpilot/stack",
+        ),
+    ] {
+        let err = build_allowed_bind_mounts(Some(compose), Some(extra))
+            .expect_err("expected nested compose/extra paths to be refused");
+        assert!(
+            err.contains(outer) && err.contains(inner) && err.contains("keep only one"),
+            "expected both paths and guidance in error, got: {err}"
+        );
+    }
+
+    // Trailing slash and `.` / `..` segments are refused before serving.
+    assert!(build_allowed_bind_mounts(None, Some("/data/,/data/sub")).is_err());
+    assert!(build_allowed_bind_mounts(None, Some("/data,/data/./sub")).is_err());
+    assert!(build_allowed_bind_mounts(None, Some("/data,/data/a/../sub")).is_err());
+
+    // The same path listed twice is deduplicated and allowed.
+    assert_eq!(
+        build_allowed_bind_mounts(None, Some("/data,/data")).unwrap(),
+        format!("{COMPOSE_DIR_UNSET},/data")
+    );
+    assert_eq!(
+        build_allowed_bind_mounts(Some("/data"), Some("/data")).unwrap(),
+        "/data"
+    );
+
+    // Names that only share a string prefix are not nested and must be allowed.
+    assert_eq!(
+        build_allowed_bind_mounts(None, Some("/data,/data2")).unwrap(),
+        format!("{COMPOSE_DIR_UNSET},/data,/data2")
+    );
+    assert_eq!(
+        build_allowed_bind_mounts(Some("/data"), Some("/data2")).unwrap(),
+        "/data,/data2"
+    );
+}
+
+#[test]
+fn prepare_refuses_nested_bind_mounts_at_start_and_clears_stale_digest() {
+    let dir = tempfile::tempdir().unwrap();
+    let (policy_path, baked_digest_path, want_digest) = write_valid_policy_files(dir.path());
+    let runtime_digest = dir.path().join("run/policy.digest");
+
+    write_digest_file(&runtime_digest, &want_digest).unwrap();
+    let cfg = LaunchConfig {
+        baked_digest_path,
+        runtime_digest_path: runtime_digest.clone(),
+        policy_path,
+        sockguard_bin: PathBuf::from("/sockguard"),
+        env_vars: vec![
+            (
+                "CASHPILOT_COMPOSE_DIR".to_owned(),
+                "/opt/cashpilot".to_owned(),
+            ),
+            (
+                "CASHPILOT_PROXY_BIND_MOUNTS".to_owned(),
+                "/opt/cashpilot/data".to_owned(),
+            ),
+        ],
+    };
+    let err = prepare(&cfg).expect_err("prepare must refuse nested bind mounts");
+    assert!(
+        err.contains("/opt/cashpilot")
+            && err.contains("/opt/cashpilot/data")
+            && err.contains("keep only one"),
+        "unexpected error: {err}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&runtime_digest).unwrap().trim(),
+        CUSTOM_POLICY_MARKER
+    );
+}
+
+#[test]
 fn finding_2a_and_3_refuse_sockguard_env_vars_and_record_custom_policy() {
     let dir = tempfile::tempdir().unwrap();
     let (policy_path, baked_digest_path, d) = write_valid_policy_files(dir.path());
