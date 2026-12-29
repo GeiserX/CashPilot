@@ -2979,6 +2979,8 @@ mod windows_env {
     const PROGRAM_MEMORY: std::ops::Range<u64> = 0x1_0000..0x7FFF_FFFF_0000;
     /// Far more than any environment has.
     const MOST_BYTES: u64 = 1024 * 1024;
+    /// A program that Windows still starts is read so many times at most.
+    pub(super) const MOST_READINGS: usize = 10;
 
     /// Fills the buffer from an address of the process. `false`: not all of it could be read.
     pub(super) type Read<'a> = &'a dyn Fn(u64, &mut [u8]) -> bool;
@@ -2992,12 +2994,29 @@ mod windows_env {
         program == 0 && matches!(computer, X64 | ARM64)
     }
 
-    /// The folder variables. `None` when a part cannot be read, or when two readings differ.
-    pub(super) fn folder_env(peb: u64, read: Read<'_>) -> Option<BTreeMap<String, String>> {
-        let first = block(peb, read)?;
-        (block(peb, read)? == first)
-            .then(|| variables(&first.units))
-            .flatten()
+    /// The folder variables, from two equal readings one after the other. While Windows starts a
+    /// program, it fills these places and then moves them, so a reading can fail, or differ from
+    /// the one before it. Then `wait` is asked for a moment, and it is read again. `None` when no
+    /// two readings are equal in [`MOST_READINGS`], or when `wait` says that it is of no use.
+    pub(super) fn folder_env(
+        peb: u64,
+        read: Read<'_>,
+        mut wait: impl FnMut() -> bool,
+    ) -> Option<BTreeMap<String, String>> {
+        let mut before = None;
+        for left in (0..MOST_READINGS).rev() {
+            let now = block(peb, read);
+            if now.is_some() && now == before {
+                return variables(&now?.units);
+            }
+            // The first one that worked is compared at once.
+            let is_first = now.is_some() && before.is_none();
+            if left > 0 && !is_first && !wait() {
+                return None;
+            }
+            before = now;
+        }
+        None
     }
 
     #[derive(PartialEq)]
@@ -3085,7 +3104,8 @@ mod windows_env {
 }
 
 /// [`folder_env_of`] on Windows: a 64-bit process of this account that is still the same one
-/// after the reading. The rights are for reading only.
+/// after the reading. The rights are for reading only. What cannot change is asked first, so only
+/// a program that can be read takes the time of [`windows_env::folder_env`]: under a second.
 #[cfg(all(target_os = "windows", target_pointer_width = "64"))]
 #[allow(unsafe_code)]
 fn windows_folder_env(pid: u32, start_time_ms: i64) -> Option<BTreeMap<String, String>> {
@@ -3185,7 +3205,11 @@ fn windows_folder_env(pid: u32, start_time_ms: i64) -> Option<BTreeMap<String, S
         };
         ok != 0 && done == into.len()
     };
-    let found = windows_env::folder_env(basic.peb, &read)?;
+    let wait = || {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        is_the_one(&process)
+    };
+    let found = windows_env::folder_env(basic.peb, &read, wait)?;
     is_the_one(&process).then_some(found)
 }
 
@@ -4138,7 +4162,7 @@ mod r4_probe_unit_tests {
     fn only_the_folder_variables_of_a_windows_process_are_kept() {
         let memory = memory(FOLDERS);
         let read = |at: u64, into: &mut [u8]| read_from(&memory, at, into);
-        let found = windows_env::folder_env(PEB, &read).unwrap();
+        let found = windows_env::folder_env(PEB, &read, || panic!("nothing changes")).unwrap();
         let expected = [
             ("APPDATA", "C:\\Users\\\u{e4}\\Roaming"),
             ("USERPROFILE", "C:\\Users\\\u{e4}"),
@@ -4206,30 +4230,73 @@ mod r4_probe_unit_tests {
                 assert!(at.is_multiple_of(align as u64), "{name}: {at:x}");
                 read_from(&memory, at, into)
             };
-            assert_eq!(windows_env::folder_env(PEB, &read), None, "{name}");
+            assert_eq!(windows_env::folder_env(PEB, &read, || true), None, "{name}");
         }
     }
 
+    /// The same process after Windows moved its environment.
+    fn moved(environment: &str) -> BTreeMap<u64, Vec<u8>> {
+        const TO: u64 = ENVIRONMENT + 0x10_0000;
+        let mut memory = memory(environment);
+        let block = memory[&ENVIRONMENT].clone();
+        memory.insert(TO, block);
+        memory.get_mut(&PARAMETERS).unwrap()[0x80..0x88].copy_from_slice(&TO.to_le_bytes());
+        memory
+    }
+
+    /// What is found when each reading sees the next one of `states`, over and over, and how many
+    /// readings and waits it took. No more is waited for after `waits`.
+    fn read_while_it_starts(
+        states: &[&BTreeMap<u64, Vec<u8>>],
+        waits: usize,
+    ) -> (Option<String>, usize, usize) {
+        let (readings, waited) = (std::cell::Cell::new(0), std::cell::Cell::new(0));
+        let read = |at: u64, into: &mut [u8]| {
+            // Each reading begins there.
+            readings.set(readings.get() + usize::from(at == PEB + 0x20));
+            read_from(states[(readings.get() - 1) % states.len()], at, into)
+        };
+        let found = windows_env::folder_env(PEB, &read, || {
+            waited.set(waited.get() + 1);
+            waited.get() <= waits
+        });
+        let folder = found.map(|vars| vars["APPDATA"].clone());
+        (folder, readings.get(), waited.get())
+    }
+
     #[test]
-    fn a_windows_environment_that_changes_between_two_readings_is_not_known() {
-        let (before, after) = (
-            memory(FOLDERS),
-            memory(&FOLDERS.replace("Roaming", "roaming")),
-        );
-        for changes_at in [2, u32::MAX] {
-            let looks = std::cell::Cell::new(0);
-            let read = |at: u64, into: &mut [u8]| {
-                looks.set(looks.get() + u32::from(at == ENVIRONMENT));
-                let now = if looks.get() < changes_at {
-                    &before
-                } else {
-                    &after
-                };
-                read_from(now, at, into)
-            };
-            let known = windows_env::folder_env(PEB, &read).is_some();
-            assert_eq!(known, changes_at == u32::MAX);
+    fn a_windows_environment_is_read_again_while_the_program_starts() {
+        const MOST: usize = windows_env::MOST_READINGS;
+        let [one, two] = ["C:\\one", "C:\\two"].map(|at| format!("APPDATA={at}\0\0"));
+        let (old, new) = (memory(&one), moved(&one));
+        let (other, other_moved) = (memory(&two), moved(&two));
+        let mut not_filled = memory(&one);
+        not_filled.get_mut(&PEB).unwrap().fill(0);
+        let mut cut = memory(&one);
+        cut.remove(&PARAMETERS);
+        let found = |states: &[_]| read_while_it_starts(states, usize::MAX);
+        let is = |folder: &str, readings, waits| (Some(folder.to_owned()), readings, waits);
+
+        assert_eq!(found(&[&old]), is("C:\\one", 2, 0));
+        assert_eq!(found(&[&old, &new, &new]), is("C:\\one", 3, 1), "moved");
+        for failed in [&not_filled, &cut] {
+            assert_eq!(found(&[failed, &old, &old]), is("C:\\one", 3, 1));
+            assert_eq!(found(&[&old, failed, &new, &new]), is("C:\\one", 4, 1));
+            // The one before a failed reading does not count any more.
+            let states = [&old, failed, &old, &other, &other];
+            assert_eq!(found(&states), is("C:\\two", 5, 2));
         }
+        // Another folder: the one that stays, and never a part of each.
+        assert_eq!(found(&[&old, &other, &other]), is("C:\\two", 3, 1));
+        let states = [&old, &other, &other_moved, &other_moved];
+        assert_eq!(found(&states), is("C:\\two", 4, 2));
+
+        assert_eq!(found(&[&old, &new]), (None, MOST, MOST - 2), "always moves");
+        assert_eq!(found(&[&old, &other]), (None, MOST, MOST - 2));
+        assert_eq!(found(&[&not_filled]), (None, MOST, MOST - 1));
+        // The process has ended.
+        assert_eq!(read_while_it_starts(&[&not_filled], 0), (None, 1, 1));
+        assert_eq!(read_while_it_starts(&[&old, &new], 1), (None, 3, 2));
     }
 
     #[test]
