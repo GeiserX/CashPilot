@@ -8,6 +8,9 @@ use serde_json::json;
 use crate::transport::{EndpointOverrides, HttpClient};
 
 pub const DEFAULT_BASE: &str = "https://dashboard.honeygain.com";
+/// On every request, as 3.x sent them.
+const USER_AGENT: (&str, &str) = ("User-Agent", "Mozilla/5.0");
+const REFERER: (&str, &str) = ("Referer", "https://dashboard.honeygain.com/");
 
 async fn authenticate(
     base: &str,
@@ -19,7 +22,7 @@ async fn authenticate(
     let resp = client
         .post_json(
             &url,
-            &[("Referer", "https://dashboard.honeygain.com/")],
+            &[USER_AGENT, REFERER],
             &json!({"email": email, "password": password}),
             None,
         )
@@ -75,10 +78,7 @@ pub async fn collect(
 
     let url = format!("{base}/api/v1/users/balances");
     let auth = format!("Bearer {token}");
-    let headers = [
-        ("Authorization", auth.as_str()),
-        ("Referer", "https://dashboard.honeygain.com/"),
-    ];
+    let headers = [("Authorization", auth.as_str()), USER_AGENT, REFERER];
     let first = match client.get(&url, &headers, None, false).await {
         Ok(r) => r,
         Err(e) => return e.into_output("Honeygain balance request failed"),
@@ -93,10 +93,7 @@ pub async fn collect(
             Err(out) => return *out,
         };
         let auth2 = format!("Bearer {fresh}");
-        let headers2 = [
-            ("Authorization", auth2.as_str()),
-            ("Referer", "https://dashboard.honeygain.com/"),
-        ];
+        let headers2 = [("Authorization", auth2.as_str()), USER_AGENT, REFERER];
         let second = match client.get(&url, &headers2, None, false).await {
             Ok(r) => r,
             Err(e) => return e.into_output("Honeygain balance request failed after a new login"),

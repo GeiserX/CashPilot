@@ -668,3 +668,50 @@ async fn the_shared_client_always_sends_accept() {
         }
     }
 }
+
+/// Both logins and both balance reads carry the browser headers that 3.x sent.
+#[tokio::test]
+async fn honeygain_sends_its_browser_headers_on_every_request() {
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = Arc::clone(&seen);
+    let base = spawn_mock(Router::new().fallback(
+        move |uri: axum::http::Uri, headers: HeaderMap| async move {
+            let named = |name| headers.get(name).unwrap().to_str().unwrap().to_owned();
+            let mut log = log.lock().unwrap();
+            log.push((uri.path().to_owned(), named("user-agent"), named("referer")));
+            // The first token has run out, so the client signs in once more.
+            match log.len() {
+                1 | 3 => Json(json!({"data": {"access_token": "t"}})).into_response(),
+                2 => StatusCode::UNAUTHORIZED.into_response(),
+                _ => Json(json!({"data": {"payout": {"usd_cents": 1950}}})).into_response(),
+            }
+        },
+    ))
+    .await;
+    let cfg = BTreeMap::from([
+        ("honeygain_email".into(), "a@b.com".into()),
+        ("honeygain_password".into(), "pw".into()),
+    ]);
+    let out = collect_one(
+        "honeygain",
+        &cfg,
+        Context::default(),
+        None,
+        &HttpClient::default(),
+        &EndpointOverrides::new().with_base("honeygain", &base),
+    )
+    .await;
+    assert_eq!(out.balance, Some(19.5), "{out:?}");
+    let call = |path: &str| {
+        (
+            path.to_owned(),
+            "Mozilla/5.0".to_owned(),
+            "https://dashboard.honeygain.com/".to_owned(),
+        )
+    };
+    let (login, balance) = ("/api/v1/users/tokens", "/api/v1/users/balances");
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [call(login), call(balance), call(login), call(balance)]
+    );
+}
