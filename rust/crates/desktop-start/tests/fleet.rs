@@ -297,9 +297,17 @@ async fn the_devices_report_to_the_started_app_while_it_is_a_hub() {
 /// A join of a hub while another process takes the settings right after the write of the join and
 /// keeps them. `broken`: that process also leaves a file that nobody can read. The join turned
 /// the hub off, and what is still in memory does not turn it on again.
-async fn a_join_that_is_not_in_memory(broken: bool) {
-    let docker = FakeDocker::new("ENGINE-1");
-    for _ in 0..5 {
+///
+/// The app reads the settings again only on a thread for blocking work. All of them are taken before
+/// the join, and they are free again when the other process has the settings. So the app always comes
+/// after it, however busy the computer is.
+fn a_join_that_is_not_in_memory(broken: bool) {
+    const THREADS: usize = 4;
+    let mut runtime = tokio::runtime::Builder::new_multi_thread();
+    let runtime = runtime.worker_threads(4).max_blocking_threads(THREADS);
+    let runtime = runtime.enable_all().build().unwrap();
+    runtime.block_on(async {
+        let docker = FakeDocker::new("ENGINE-1");
         let dir = tempfile::tempdir().unwrap();
         let app = open(&docker, dir.path(), |parts| {
             parts.fleet.upstream = server(json!({}));
@@ -312,9 +320,26 @@ async fn a_join_that_is_not_in_memory(broken: bool) {
         let mut lock = std::fs::File::options();
         let lock = lock.read(true).write(true);
         let lock = lock.open(at.join("config.json.lock")).unwrap();
-        let other = std::thread::spawn(move || {
+        let all_taken = Arc::new(std::sync::Barrier::new(THREADS));
+        // Dropped when the other process has the settings, and also when it fails.
+        let (keeps, free) = std::sync::mpsc::channel::<()>();
+        let free = Arc::new(Mutex::new(free));
+        for _ in 1..THREADS {
+            let (all_taken, free) = (Arc::clone(&all_taken), Arc::clone(&free));
+            tokio::task::spawn_blocking(move || {
+                all_taken.wait();
+                let _ = free.lock().unwrap().recv();
+            });
+        }
+        let (begins, begun) = tokio::sync::oneshot::channel();
+        let other = tokio::task::spawn_blocking(move || {
+            let _keeps = keeps;
+            all_taken.wait();
+            begins.send(()).unwrap();
+            let late = std::time::Instant::now() + Duration::from_secs(120);
             while config(&at)["upstreamUrl"].as_str().unwrap_or("").is_empty() {
-                std::thread::yield_now();
+                assert!(std::time::Instant::now() < late, "the join saved nothing");
+                std::thread::sleep(Duration::from_millis(1));
             }
             lock.lock().unwrap();
             if broken {
@@ -322,33 +347,32 @@ async fn a_join_that_is_not_in_memory(broken: bool) {
             }
             lock
         });
+        begun.await.unwrap();
         app.join().await;
-        let kept = other.join().unwrap();
-        // The other process can come too late. Then the join is in memory, and this says nothing.
-        if app.live_config().unwrap().fleet_server_enabled {
-            assert_eq!(app.beat("attic").await.0, 403, "a member is a hub");
-            // A round of the app gives up on the settings after 15 seconds.
-            tokio::time::sleep(Duration::from_secs(17)).await;
-            assert!(app.live_config().unwrap().fleet_server_enabled);
-            assert_eq!(app.beat("attic").await.0, 403, "a member is a hub again");
-            drop(kept);
-            app.close().await;
-            return;
-        }
+        let kept = other.await.unwrap();
+        let in_memory = || app.live_config().unwrap().fleet_server_enabled;
+        assert!(
+            in_memory(),
+            "the app read the settings before the other process had them"
+        );
+        assert_eq!(app.beat("attic").await.0, 403, "a member is a hub");
+        // A round of the app gives up on the settings after 15 seconds.
+        tokio::time::sleep(Duration::from_secs(17)).await;
+        assert!(in_memory());
+        assert_eq!(app.beat("attic").await.0, 403, "a member is a hub again");
         drop(kept);
         app.close().await;
-    }
-    panic!("the other process never had the settings in time");
+    });
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_join_turns_the_hub_off_while_the_settings_are_kept() {
-    a_join_that_is_not_in_memory(false).await;
+#[test]
+fn a_join_turns_the_hub_off_while_the_settings_are_kept() {
+    a_join_that_is_not_in_memory(false);
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_join_turns_the_hub_off_also_when_the_settings_cannot_be_read() {
-    a_join_that_is_not_in_memory(true).await;
+#[test]
+fn a_join_turns_the_hub_off_also_when_the_settings_cannot_be_read() {
+    a_join_that_is_not_in_memory(true);
 }
 
 /// The port is taken. The user reads that, and everything else goes on.
