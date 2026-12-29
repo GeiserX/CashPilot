@@ -869,7 +869,7 @@ def test_only_another_digest_counts_as_refused(release, tmp_path):
 def test_no_build_reads_the_texts_that_may_differ():
     outside = r"[\"/](CHANGELOG\.md|UPGRADING\.md|docs/|contrib/)"
     command = ["git", "grep", "-nE", rf"(include_[a-z]+!|join|rerun-if-changed).*\.\./\.\..*{outside}", "--", "rust"]
-    found = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+    found = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"})
     assert (found.returncode, found.stdout) == (1, "")
 
 
