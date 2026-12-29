@@ -40,6 +40,21 @@ pub fn normalize_phrase(phrase: &str) -> String {
         .join(" ")
 }
 
+/// Why a node gets no new wallet: [`runs_as_root`] says no.
+pub const NOT_ROOT: &str = "The node does not run as root, or CashPilotClub could not read which user it runs as, so the node might not be able to read the file with its wallet. Nothing was deployed.";
+
+/// Whether a container runs as root. The file with a new wallet belongs to root and only its owner
+/// can read it. `setting` is the user that the service sets for its container, and decides when it
+/// names one. `image` is the user of the image: `Some("")` when the image names none, which is
+/// root, and `None` when it could not be read, which is not taken for root.
+pub fn runs_as_root(setting: Option<&str>, image: Option<&str>) -> bool {
+    let Some(user) = setting.filter(|user| !user.is_empty()).or(image) else {
+        return false;
+    };
+    let name = user.split(':').next().unwrap_or_default();
+    name == "root" || name.bytes().all(|b| b == b'0')
+}
+
 /// Structured reason why a BIP-39 seed phrase is invalid. Never contains any word of the phrase.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PhraseProblem {
@@ -143,6 +158,33 @@ mod tests {
         let mut words = vec![word; 11];
         words.push(last);
         words.join(" ")
+    }
+
+    #[test]
+    fn root_has_a_name_a_number_or_nothing() {
+        for user in ["", "root", "0", "0:0", "0:1000", "root:root"] {
+            assert!(runs_as_root(None, Some(user)), "{user:?}");
+            assert!(runs_as_root(Some(user), Some("")), "{user:?}");
+        }
+        for user in ["1000", "1000:1000", "1000:0", "hostd", "rooty", "10", " "] {
+            assert!(!runs_as_root(None, Some(user)), "{user:?}");
+            assert!(!runs_as_root(Some(user), Some("")), "{user:?}");
+        }
+    }
+
+    #[test]
+    fn the_user_of_the_service_comes_before_the_one_of_the_image() {
+        assert!(runs_as_root(Some("0:0"), Some("1000")));
+        assert!(!runs_as_root(Some("1000"), Some("0:0")));
+        // Docker takes an empty setting for none.
+        assert!(!runs_as_root(Some(""), Some("1000")));
+    }
+
+    #[test]
+    fn a_user_that_could_not_be_read_is_not_root() {
+        assert!(!runs_as_root(None, None));
+        assert!(!runs_as_root(Some(""), None));
+        assert!(runs_as_root(Some("root"), None));
     }
 
     #[test]
