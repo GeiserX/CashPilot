@@ -125,9 +125,10 @@ hosts.
    online, with the expected version and running containers. If a worker is
    missing, check its logs, data mount and connection settings. Keep the
    old keys and backups until every host has checked in.
-4. If you come from 3.7.4 or older and run Mysterium, redeploy it once from
-   the dashboard. A running node keeps its old start command until then. The
-   node keeps its identity and its data volume.
+4. If your Mysterium node still has its old start command, redeploy it once
+   from the dashboard, whatever version you come from. The current command has
+   `--active-services=` in it. A running node keeps its old command until you
+   redeploy it. The node keeps its identity and its data volume.
 
 ### Worker enrollment
 
@@ -171,7 +172,7 @@ used a one-time token the first time.
 1. If Desktop is paired, upgrade its server to 4.0 first.
 2. Quit Desktop and stop its background helper. Then copy the whole Desktop data folder, and keep the old installer. The usual folders are `~/Library/Application Support/com.cashpilot.desktop` on macOS, `%APPDATA%\CashPilot Desktop` on Windows and `~/.local/share/cashpilot-desktop` on Linux. Use your actual folder if you set `XDG_DATA_HOME`, `CASHPILOT_DESKTOP_DATA_DIR` or `--data-dir`. The key that opens your saved logins is usually not in this folder. It is in the Windows Credential Manager, the macOS keychain or the Linux keyring, so keep the `CashPilot Desktop` entries there, and put a copy back only on the same user account.
 3. Download the Desktop file for your computer from the release, and check it. On Linux: `sha256sum --ignore-missing -c CashPilot-Desktop-SHA256SUMS`. On macOS, run `shasum -a 256` on the file. On Windows, run `(Get-FileHash .\CashPilot-Desktop-windows-amd64-setup.exe -Algorithm SHA256).Hash` in PowerShell, with the name of your file. On both, compare the result with the file's line in `CashPilot-Desktop-SHA256SUMS`; upper and lower case do not matter. If you have the GitHub CLI, you can also confirm that this project's release workflow built the file: `gh attestation verify CashPilot-Desktop-windows-amd64-setup.exe -R GeiserX/CashPilot --signer-workflow GeiserX/CashPilot/.github/workflows/desktop-release.yml`, with the name of your file. The Desktop files arrive after the server's, and `CashPilot-Desktop-SHA256SUMS` comes last. If it is missing, keep 2.x until it is there.
-4. On Linux, first ask the new version whether it can replace yours: [What the Desktop app cannot do yet](#what-the-desktop-app-cannot-do-yet) has the command. On Windows, the setup asks by itself; before you open the app as one file, run `.\CashPilot-Desktop-windows-amd64.exe --check --upgrade | Out-Host; "answer $LASTEXITCODE"` in PowerShell, with the name of your file: the answers mean the same. Then install it over 2.x, and open it with the same data folder. Allow the first start to finish copying and upgrading your data. If it stops, see [If the update stops](#if-the-desktop-update-stops). The first start takes over the 2.x install: it keeps your data folder, settings, keys and pairing, stops the 2.x background helper and starts the 4.0 one in its place. It then says once what 4.0.0 does not have yet.
+4. On Linux, install the packages the app needs. On Debian, Raspberry Pi OS and Ubuntu: `sudo apt install ca-certificates libwebkit2gtk-4.1-0 libayatana-appindicator3-1`. Then ask the new version whether it can replace yours: [What the Desktop app cannot do yet](#what-the-desktop-app-cannot-do-yet) has the command. On Windows, the setup asks by itself; before you open the app as one file, run `.\CashPilot-Desktop-windows-amd64.exe --check --upgrade | Out-Host; "answer $LASTEXITCODE"` in PowerShell, with the name of your file: the answers mean the same. Then install it over 2.x, and open it with the same data folder. Allow the first start to finish copying and upgrading your data. If it stops, see [If the update stops](#if-the-desktop-update-stops). The first start takes over the 2.x install: it keeps your data folder, settings, keys and pairing, stops the 2.x background helper and starts the 4.0 one in its place. It then says once what 4.0.0 does not have yet.
 5. Check your settings, history and pairing before you remove the old installer or the copy.
 6. Homebrew users: update the cask `cashpilotclub` as usual once 4.0 is there. There is no package for winget or the AUR.
 

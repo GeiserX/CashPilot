@@ -65,8 +65,9 @@ try {
 
     # Wait for a readable positive PID, not just the file: a file that exists but is
     # still empty would read as PID 0, which names the Idle process.
+    # A busy machine can take more than 10 seconds to start PowerShell, so wait up to 60.
     [int]$pidV1 = 0
-    for ($i = 0; $i -lt 40; $i++) {
+    for ($i = 0; $i -lt 240; $i++) {
         $raw = Get-Content -LiteralPath $v1File -Raw -ErrorAction SilentlyContinue
         if ($raw -and [int]::TryParse($raw.Trim(), [ref]$pidV1) -and $pidV1 -gt 0) { break }
         $pidV1 = 0

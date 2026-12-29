@@ -8955,6 +8955,34 @@ async fn a_tunnel_that_started_again_behind_an_older_socket_proxy_holds_its_copi
 }
 
 #[tokio::test]
+async fn a_tunnel_that_started_again_before_the_look_stays_unknown_behind_an_older_socket_proxy() {
+    for (source, after_stop) in [(false, false), (true, false), (false, true)] {
+        let h = OwnAddress::new().await;
+        let t = h.tunnel(
+            7,
+            "9.9.9.9",
+            Some("1.1.1.1"),
+            None,
+            "socks5",
+            &["honeygain"],
+        );
+        h.fake.lock().unwrap().older_socket_proxy = true;
+        let tunnel = h.state.docker.inspect_container(&t.id).await.unwrap();
+        let look = || watchdog::trip_seen(&h.state, Some(&tunnel), source, after_stop, None);
+        assert_eq!(look().await, Some(false), "the same run, source: {source}");
+        {
+            let mut g = h.fake.lock().unwrap();
+            let c = g.containers.get_mut(&t.id).unwrap();
+            c.started_at = "2026-12-23T07:30:00Z".into();
+        }
+        assert_eq!(look().await, None, "another run, source: {source}");
+        // A proxy that lets the worker read the file answers for the run of now.
+        h.fake.lock().unwrap().older_socket_proxy = false;
+        assert_eq!(look().await, Some(false), "readable, source: {source}");
+    }
+}
+
+#[tokio::test]
 async fn an_isolated_tunnel_behind_an_older_socket_proxy_trips_only_with_its_gate() {
     let isolated = |h: &OwnAddress| {
         let slugs = ["mysterium"];
@@ -9363,6 +9391,101 @@ async fn a_round_looks_the_address_up_again_and_shares_it() {
     let shared = heartbeat::detect_egress_ip(&h.state).await;
     assert_eq!(shared.as_deref(), Some("8.8.4.4"));
     assert_eq!(ops::own_egress_ip(&h.state).as_deref(), Some("8.8.4.4"));
+}
+
+#[tokio::test]
+async fn a_tunnel_is_left_alone_when_the_own_address_changed_during_the_probe() {
+    let answer = Arc::new(Mutex::new(Some("8.8.4.4")));
+    let mut h = OwnAddress::new().await;
+    let state = Arc::get_mut(&mut h.state).unwrap();
+    state.egress_ip_url = Some(lookup_service(answer.clone()).await);
+    *state.proxied.egress_ip_override.lock().unwrap() = None;
+    let t = h.tunnel(
+        7,
+        "8.8.4.4",
+        Some("1.1.1.1"),
+        None,
+        "socks5",
+        &["honeygain"],
+    );
+    // A heartbeat records another address while the tunnel answers.
+    let state = h.state.clone();
+    let hook = move |_: &mut FakeDocker| {
+        let mut rt = state.heartbeat_state.lock().unwrap();
+        rt.egress_cache.as_mut().unwrap().0 = Some("9.9.9.9".into());
+    };
+    {
+        let mut g = h.fake.lock().unwrap();
+        g.on_probe.insert(t.id.clone(), Box::new(hook));
+    }
+    h.round().await;
+    assert_eq!(h.probed(), std::slice::from_ref(&t.id));
+    h.assert_untouched(&t);
+    assert!(h.fake.lock().unwrap().stops.is_empty());
+
+    *answer.lock().unwrap() = Some("9.9.9.9");
+    h.round().await;
+    h.assert_untouched(&t);
+
+    // The box is back on the address the tunnel leaves from.
+    *answer.lock().unwrap() = Some("8.8.4.4");
+    h.round().await;
+    h.assert_tripped(&t);
+}
+
+#[tokio::test]
+async fn a_tunnel_that_leaves_from_an_own_ipv6_address_is_stopped() {
+    let own = "2606:4700:4700::1111";
+    let mut h = OwnAddress::new().await;
+    let state = Arc::get_mut(&mut h.state).unwrap();
+    state.egress_ip_url = Some(lookup_service(Arc::new(Mutex::new(Some(own)))).await);
+    *state.proxied.egress_ip_override.lock().unwrap() = None;
+    // The LAN fence remembers an IPv4 address from before, and never an IPv6 one.
+    cashpilot_worker::lan_fence::set_egress_ip(&h.state, Some("1.1.1.1"));
+    let slugs = ["honeygain"];
+    let hit = h.tunnel(7, own, Some("1.1.1.1"), None, "socks5", &slugs);
+    let other = h.tunnel(8, "9.9.9.9", Some("1.1.1.1"), None, "socks5", &slugs);
+    h.round().await;
+    h.assert_tripped(&hit);
+    h.assert_untouched(&other);
+}
+
+#[tokio::test]
+async fn a_slow_failed_lookup_does_not_erase_a_newer_address() {
+    // The first request waits for `release` and fails. The later ones answer at once.
+    let asked = Arc::new(AtomicUsize::new(0));
+    let release = Arc::new(tokio::sync::Notify::new());
+    let app = {
+        let (asked, release) = (asked.clone(), release.clone());
+        Router::new().route(
+            "/",
+            get(move || async move {
+                if asked.fetch_add(1, Ordering::SeqCst) == 0 {
+                    release.notified().await;
+                    return (StatusCode::INTERNAL_SERVER_ERROR, "");
+                }
+                (StatusCode::OK, "8.8.4.4")
+            }),
+        )
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await });
+
+    let mut h = OwnAddress::new().await;
+    Arc::get_mut(&mut h.state).unwrap().egress_ip_url = Some(url);
+    let state = h.state.clone();
+    let slow = tokio::spawn(async move { heartbeat::detect_egress_ip(&state).await });
+    while asked.load(Ordering::SeqCst) == 0 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let newer = heartbeat::refresh_egress_ip(&h.state).await;
+    assert_eq!(newer.as_deref(), Some("8.8.4.4"));
+    release.notify_one();
+    assert_eq!(slow.await.unwrap().as_deref(), Some("8.8.4.4"));
+    let cached = heartbeat::detect_egress_ip(&h.state).await;
+    assert_eq!(cached.as_deref(), Some("8.8.4.4"));
+    assert_eq!(asked.load(Ordering::SeqCst), 2, "the address is remembered");
 }
 
 #[tokio::test]
