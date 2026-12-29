@@ -523,6 +523,9 @@ async fn a_login_that_is_not_saved_adds_no_device_and_reads_no_balance() {
     let app = open(&docker, dir.path(), &provider).await;
     let before = login(&id(1), &key(1));
     let earnings = &app.desktop.earnings;
+    // The app reads all balances once at its start. On a slow computer that would come after the
+    // line below and ask with this login. This test is about what the deploy asks.
+    earnings.stop_scheduler().await;
     earnings.save_credentials("proxyrack", &before).unwrap();
     app.events.0.lock().unwrap().clear();
     let trigger = "CREATE TRIGGER broken BEFORE INSERT ON credentials
