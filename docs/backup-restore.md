@@ -442,6 +442,13 @@ that fails, or the restore is killed while it moves files, the old data stays
 in `.restore-previous`, and the block says so when it can. A later restore
 stops before it changes any data while that folder exists.
 
+Put the old data back only if the UI copy did not finish. If it did finish, the
+dashboard already has the backup, and the old worker data is from a different
+time. If you are not sure and you still have the backup files, delete
+`.restore-previous` and run the full restore again. Then both come from the same
+backup. Without those files, keep the folder: it can be the only copy of the
+worker's data.
+
 To put the old data back, run this while no restore runs. With your own
 `CASHPILOT_DATA_DIR`, use that folder in the first line:
 
@@ -498,6 +505,8 @@ Each copy, the worker's and then the UI's, runs in a container named
 container can keep copying. So the restore removes it before it lets the lock
 go, and a second restore never runs beside it. If the container cannot be
 removed and is still there, the restore keeps the lock, says so and fails.
+A restore also removes a copy container that an earlier one left, before it
+stops anything. If it cannot, it stops there and changes nothing.
 
 ### Clear a leftover lock
 
@@ -586,6 +595,8 @@ docker compose create
       echo "Could not take the restore lock /data/.restore.lock: $err" >&2
       exit 1
     fi' || { lock_help; exit 1; }
+  docker rm -f cashpilot-restore-copy >/dev/null 2>&1 || { left="$(docker ps -aq --filter "name=^cashpilot-restore-copy$")" && [ -z "$left" ]; } ||
+    { echo "Could not remove cashpilot-restore-copy, the copy container an earlier restore left; nothing changed" >&2; exit 1; }
   trap 'trap "" INT HUP TERM
   if docker rm -f cashpilot-restore-copy >/dev/null 2>&1 || { left="$(docker ps -aq --filter "name=^cashpilot-restore-copy$")" && [ -z "$left" ]; }; then
     unlock || exit 1

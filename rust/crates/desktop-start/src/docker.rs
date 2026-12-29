@@ -1,13 +1,15 @@
 //! The Docker of the LAN fence, on the engine that the user has.
 
 use cashpilot_desktop_app::{
-    BoxFuture, ContainerError, DesktopApp, FenceNetwork, RouteError, Settled, StartGate,
+    BoxFuture, ContainerError, DesktopApp, FenceNetwork, FilteredNetwork, RouteError, Settled,
+    StartGate,
 };
 use cashpilot_desktop_fence::docker::{
-    DESKTOP_RUNTIME, DirectStart, Docker, DockerError, Inspect, LABEL_MANAGED, LABEL_RUNTIME,
-    Labels, Summary,
+    DESKTOP_RUNTIME, DirectStart, Docker, DockerError, Inspect, LABEL_FENCE_GATED, LABEL_MANAGED,
+    LABEL_RUNTIME, Labels, Summary,
 };
 use cashpilot_desktop_services::DesktopCatalogProvider;
+use cashpilot_desktop_services::deploy_rules::network_for_start;
 use cashpilot_docker_engine::DockerEngine;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -45,6 +47,25 @@ impl LiveDocker {
     pub fn is_gated(&self, slug: &str) -> bool {
         let service = self.catalog.get(slug);
         service.is_some_and(|s| s.docker.fence_gated)
+    }
+
+    /// The filtered network that the container `name` of `slug` has to start on, `None` when it runs
+    /// also without the filter. The fence is asked now, so the caller holds the service from
+    /// before this to the end of the start: until then no check takes the filter away.
+    pub async fn network_for_start(
+        &self,
+        slug: &str,
+        name: &str,
+        labels: &Labels,
+    ) -> Result<Option<FilteredNetwork>, String> {
+        let app = self.app()?;
+        let marked = labels.get(LABEL_FENCE_GATED).is_some_and(|v| v == "true");
+        if !marked && !self.is_gated(slug) {
+            return Ok(None);
+        }
+        let fence = app.engines().lan_fence.as_ref();
+        let net = network_for_start(fence, name, app.cancellation_token());
+        net.await.map(Some)
     }
 
     /// Do one change of a container or a network to its end, also when nobody waits for it any
@@ -205,16 +226,19 @@ impl Docker for LiveDocker {
         })
     }
 
-    fn start<'a>(&'a self, settled: Settled<'a>) -> BoxFuture<'a, Result<(), DockerError>> {
+    fn start<'a>(
+        &'a self,
+        settled: Settled<'a>,
+        net: Option<&'a FilteredNetwork>,
+    ) -> BoxFuture<'a, Result<(), DockerError>> {
         Box::pin(async move {
             let app = self.ready()?;
             let fence = app.engines().lan_fence.as_ref();
             // The engine looks at the container itself: its network has to be this one.
-            let id = fence.filtered_network();
             let gate = StartGate {
                 direct: app.as_ref(),
                 leaving: None,
-                fence_network: id.as_deref().map(|id| FenceNetwork { id, fence }),
+                fence_network: net.map(|net| FenceNetwork { net, fence }),
                 container: None,
             };
             let gated = self.is_gated(settled.slug());

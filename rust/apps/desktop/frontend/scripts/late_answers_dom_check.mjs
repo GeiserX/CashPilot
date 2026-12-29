@@ -74,6 +74,13 @@ function scenario(name) {
     return answers[command]?.(...args) ?? null;
   } });
   window.onQuestion = () => true;
+  // The start has a note. The page says that it showed the note, and what was on the screen then.
+  const noted = [];
+  if (name.startsWith("Note: ")) {
+    window.start = () => ({ state: "done", reason: "ok", detail: name.endsWith("no note") ? "" : "news of the update" });
+    answers.StartNoteShown = () => { noted.push(document.querySelector(".start-note")?.textContent ?? "no note"); };
+    state.config.firstRunComplete = !name.endsWith("first run");
+  }
 
   const q = (selector) => document.querySelector(selector);
   const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
@@ -213,7 +220,7 @@ function scenario(name) {
   };
   const paid = (id, amount, method = "") => ({ id, platform: "honeygain", amount, currency: "USD", method, paidOn: "2026-01-01", fxRateUsd: 1, createdAt: "" });
   const today = () => q(".stats-grid, main").textContent.match(/(?:111|222|333)/g)?.[0] ?? "";
-  const total = (n) => ({ ...summary, today: n });
+  const total = (n) => ({ ...summary, total: 1, totalKnown: true, today: n });
   const log = (n) => q(`[data-row-action="logs"]${n > 1 ? `[data-copy="${n}"]` : ":not([data-copy])"}`);
   const output = () => q("#service-output").textContent;
   const vm = '[data-securevm-action="undo-ask"]';
@@ -230,7 +237,20 @@ function scenario(name) {
     return [...see("1111", "2222"), said("older")];
   };
 
+  const threePages = async () => {
+    const before = [...noted];
+    await open("catalog", "#catalog-search");
+    await open("settings", "#save-settings");
+    return [before, noted];
+  };
   const cases = {
+    "Note: shown once, however often it is drawn": threePages,
+    "Note: no note": threePages,
+    // It has no place for it, so the note comes again when the app is open.
+    async "Note: first run"() {
+      await settle();
+      return [Boolean(q(".start-note")), noted];
+    },
     "Check: newer works, older works": () => twoChecks(async (older, newer) => { newer.works(found(3)); await settle(); older.works(found(2)); }),
     "Check: older works, newer works": () => twoChecks(async (older, newer) => { older.works(found(2)); await settle(); newer.works(found(3)); }),
     "Check: newer fails, older works": () => twoChecks(async (older, newer) => { newer.fails("newer"); await settle(); older.works(found(2)); }),
@@ -1407,6 +1427,31 @@ function scenario(name) {
       }
       return seen;
     },
+    async "Import: one app is saved and the next one fails"() {
+      rich();
+      await fresh();
+      await importRows();
+      const rows = answers.PreviewImport;
+      answers.ApplyImport = () => Promise.reject("the second app");
+      answers.PreviewImport = () => {
+        const found = rows();
+        found.rows[1].existing = { configured: true, deployed: false };
+        return found;
+      };
+      asked.clear();
+      const says = () => q("#import-preview").textContent.includes("already set up here");
+      const before = says();
+      raw("#import-apply-btn");
+      await settle();
+      await settle();
+      const seen = [before, says(), asked.has("GetAppState"), q("#toast-stack").textContent.includes("the second app")];
+      // What was typed for the app that failed is there for the next try.
+      set(".import-extra", "mine");
+      raw("#import-apply-btn");
+      await settle();
+      await settle();
+      return [...seen, q(".import-extra").value];
+    },
     async "Wizard: the stored values come after a Save that fails"() {
       rich();
       await fresh();
@@ -1660,6 +1705,9 @@ function scenario(name) {
       await settle();
       return [quiet, said("the next page")];
     },
+    "join: refused, on a server already": () => joinAgain(null),
+    "join: it went through to another server": () => joinAgain({ serverUrl: "https://second.example.test", revision: "2" }),
+    "join: it went through to the same server": () => joinAgain({ serverUrl: "https://first.example.test", revision: "2" }),
     async "Import: the rows after they were saved"() {
       rich();
       await fresh();
@@ -1991,7 +2039,7 @@ function scenario(name) {
       pick("[data-wizard-route]", "1");
       pick("[data-wizard-route-ack]", true);
     }, "", { gives: { exitIp: "198.51.100.9" } }),
-    DeployServiceWallet: wizard("node", null, "", { gives: { deployment: { slug: "node", containerId: "c", name: "node", image: "i", status: "running" }, wallet: { address: "abc", phrase: "" } } }),
+    DeployServiceWallet: wizard("node", null, "", { gives: { deployment: { slug: "node", containerId: "c", name: "node", image: "i", status: "running" }, wallet: { address: "abc", newWallet: "no" }, error: "" } }),
     "DeployServiceWithAdminApproval import": { ...click1(importSaved, '[data-import-deploy="honeygain"]'), start: async () => {
       raw('[data-import-deploy="honeygain"]');
       await settle();
@@ -2037,10 +2085,17 @@ function scenario(name) {
       if (q("[name=passphrase]")) q("[name=passphrase]").value = "a long phrase";
     }, lock: "#restore-choose", start: () => submit(".restore-form"), gives: {} },
     RetryServerCommandsFirewallRemoval: click1(settingsPage(), '[data-mode-action="firewall-cleanup"]'),
-    RevealWalletSeed: { open: async () => {
+    "RevealWalletSeed dashboard": { open: async () => {
       await dashboardPage("[data-wallet-reveal-start]")();
       if (q("[data-wallet-reveal-name]")) set("[data-wallet-reveal-name]", "node");
     }, lock: reveal, start: () => raw("[data-wallet-reveal-show]"), typed: "[data-wallet-reveal-name]", gives: "one two" },
+    "RevealWalletSeed wizard": { open: async () => {
+      answers.DeployServiceWallet = () => ({ deployment: null, wallet: { created: true, migrated: false, address: "abc", newWallet: "made" }, error: "" });
+      const made = wizard("node");
+      await made.open();
+      if (!q("[data-wallet-read]")) await made.start();
+      await until(() => q("[data-wallet-read]"), "the step of a new wallet");
+    }, lock: '[data-wallet-panel="node"]', start: () => raw("[data-wallet-read]"), gives: "one two" },
     RevokeSessionRisk: click1(async () => {
       state.config.sessionConsent = consented;
       answers.GetSettingsState = () => settings("local");
@@ -2180,7 +2235,7 @@ function scenario(name) {
     IgnoreDrift: isGone(() => { state.drift = {}; }, "[data-drift-action]"),
     InstallBackgroundHelper: stored(helperIs(true), () => Boolean(q("#bg-helper-toggle:checked") && q("#background-card .is-on"))),
     JoinCashPilot: isGone(() => {
-      state.pairing = { serverUrl: "https://home.example.test", lastHeartbeat: "", lastAttempt: "", lastError: "", errorCode: "" };
+      state.pairing = { serverUrl: "https://home.example.test", revision: `join ${round}`, lastHeartbeat: "", lastAttempt: "", lastError: "", errorCode: "" };
       answers.GetModeState = () => mode("https://home.example.test");
     }, "#join-form"),
     RecordPayout: paidOut, RemovePayout: paidOut,
@@ -2202,6 +2257,28 @@ function scenario(name) {
     StartAsLead: stored(() => { state.config.mode = "lead"; }, () => Boolean(q("#providers-continue"))),
     UndoStateBackup: isGone(() => { for (const row of state.stateBackups) row.state = "none"; }, '[data-backup-action="undo"]'),
   };
+
+  // A join from a computer that has a pairing already, and its answer never comes: whether the
+  // form is still there after Check again, before and after what Rust stored.
+  async function joinAgain(stored) {
+    const none = { lastHeartbeat: "", lastAttempt: "", lastError: "", errorCode: "" };
+    rich();
+    state.pairing = { serverUrl: "https://first.example.test", revision: "1", ...none };
+    await fresh();
+    await settingsPage(...join)();
+    set("#join-form [name=block]", "mine");
+    await reads("JoinCashPilot", () => submit("#join-form"));
+    const open = Boolean(q("#join-form"));
+    await new Promise((resolve) => setTimeout(resolve, 46_000));
+    if (stored) {
+      state.pairing = { ...none, ...stored };
+      answers.GetModeState = () => mode(stored.serverUrl);
+    }
+    click("[data-check-again]");
+    await settle();
+    await settle();
+    return [open, Boolean(q("#join-form")), !q("main [inert], .topbar [inert]")];
+  }
 
   // What the page shows after Check again, and after an answer that comes later still.
   async function readAgain(which) {
@@ -2296,6 +2373,9 @@ function scenario(name) {
 const works = (n) => [n, true, true];
 const nothing = [0, false, true];
 const wanted = {
+  "Note: shown once, however often it is drawn": [["news of the update"], ["news of the update"]],
+  "Note: no note": [[], []],
+  "Note: first run": [false, []],
   "Check: newer works, older works": [...works(3), false, false],
   "Check: older works, newer works": [...works(3), false, false],
   "Check: newer fails, older works": [...nothing, false, true],
@@ -2401,6 +2481,7 @@ const wanted = {
   "Wizard: a Collect that ends after a Deploy": [[1, true, true], [1, true, true], [1, false, false], "Error: the same login"],
   "send: a page that fails while it is wired keeps the lock": [true, true],
   "Wizard: the stored values come after a Save": ["new", "new", "true", "new", "new", "new", "true", "new"],
+  "Import: one app is saved and the next one fails": [false, true, true, true, "mine"],
   "Wizard: the stored values come after a Save that fails": ["stored", "mine"],
   "Wizard: the stored values come while an empty field is saved": [""],
   "consent: an answer while another choice is sent": [false, true],
@@ -2417,6 +2498,9 @@ const wanted = {
   "cash-outs: Check again and a newer list": [true, false],
   "Wizard: a Collect of another address fails": [true, false],
   "first run: StartAsLead": [true, false, true],
+  "join: refused, on a server already": [true, true, true],
+  "join: it went through to another server": [true, false, true],
+  "join: it went through to the same server": [true, false, true],
   "Import: the rows after they were saved": [false, "", true],
 };
 
@@ -2433,12 +2517,12 @@ const NO_LIMIT = `AllowServerCommandsThroughFirewall CollectService CollectServi
   DeployProxiedCopy DeployService:drift DeployService:import DeployService:wizard DeployServiceLeavingRoute
   DeployServiceRouted DeployServiceWallet DeployServiceWithAdminApproval:import DeployServiceWithAdminApproval:wizard
   DeployToWorker EnableIsolation ExportIncomeCSV ExportStateBackup RefreshActivityNetworks RemoveProxiedCopy
-  RemoveServiceReport RestoreStateBackup RetryServerCommandsFirewallRemoval RevealWalletSeed StartProxiedCopy
+  RemoveServiceReport RestoreStateBackup RetryServerCommandsFirewallRemoval RevealWalletSeed:dashboard RevealWalletSeed:wizard StartProxiedCopy
   StartService StartServiceCopy StopProxiedCopy StopService StopServiceCopy SwitchToLead TestProxy`;
 // The page of these has no form with text.
 const NO_FORM = `CompleteOnboarding DeleteActivityData DeleteCustomService SetActivityEnabled:off SetActivityEnabled:on StartAsLead`;
 // These lock nothing. A copy, a file and a link change nothing that is stored.
-const NO_LOCK = `CopySecret DismissReleaseNotice ExportCompose OpenLink OpenMyServer SetLanguage
+const NO_LOCK = `CopySecret DismissReleaseNotice ExportCompose OpenLink OpenMyServer SetLanguage StartNoteShown WalletWordsWritten
   CancelSetup OpenWindowsUpdate RestartNow RestartToFirmware RunSetupStep SignOutNow StartDockerDesktop
   SecureVMInstall SecureVMOpenScreen SecureVMPickISO SecureVMPlace SecureVMRemoveHostCopies SecureVMSetMedia SecureVMStart
   SecureVMStop SecureVMUndo SecureVMVerify`; // the setup guide and the Secure VM page have a state of their own

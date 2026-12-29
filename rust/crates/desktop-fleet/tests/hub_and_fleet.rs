@@ -1,16 +1,18 @@
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use cashpilot_desktop_app::i18n::say;
 use cashpilot_desktop_app::{BoxFuture, FakeKeychain, KeychainError};
 use cashpilot_desktop_fleet::{
     ACTION_CUSTOM_IMAGE, ASK_IDENTITY, ASK_REPLACE, ASK_STEP_UP, ASK_WORKER_CHANGED, CMD_REMOVE,
-    CMD_STOP, FleetAuthAction, FleetCopies, FleetDevice, FleetStateInputs, HubState, KeptMount,
-    LEGACY_DESKTOP_MARKER, LeadDeployHost, LeadServiceMeta, MountSpec, RemoteDeployAnswer,
-    RemoteDeploySpec, RemoteDeployState, WorkerClientError, WorkerCommandTransport,
-    WorkerDeployRequest, WorkerDeployResult, add_fleet_device, after_remote_remove,
-    classify_fleet_auth, command_worker_copy, copies_left, deploy_to_worker, drop_fleet_service,
-    ensure_fleet_api_key, fleet_reach, fleet_reports, fleet_url_for, get_fleet_state,
-    hash_fleet_key, hub_router, list_fleet_devices, mark_fleet_copy, remove_fleet_device,
-    sign_step_up_with_nonce, step_up_deploy_target, upsert_fleet_device, valid_worker_base_url,
+    CMD_RESTART, CMD_START, CMD_STOP, FleetAuthAction, FleetCopies, FleetDevice, FleetStateInputs,
+    HubState, KeptMount, LEGACY_DESKTOP_MARKER, LeadDeployHost, LeadServiceMeta, MountSpec,
+    RemoteDeployAnswer, RemoteDeploySpec, RemoteDeployState, WorkerClientError,
+    WorkerCommandTransport, WorkerDeployRequest, WorkerDeployResult, add_fleet_device,
+    after_remote_remove, classify_fleet_auth, command_worker_copy, copies_left, deploy_to_worker,
+    drop_fleet_service, ensure_fleet_api_key, fleet_reach, fleet_reports, fleet_url_for,
+    get_fleet_state, hash_fleet_key, hub_router, list_fleet_devices, mark_fleet_copy,
+    remove_fleet_device, sign_step_up_with_nonce, step_up_deploy_target, upsert_fleet_device,
+    valid_worker_base_url, worker_targets,
 };
 use cashpilot_desktop_runtime::keychain::{FALLBACK_FLEET_KEY, Secret};
 use cashpilot_store_desktop::Store;
@@ -70,7 +72,8 @@ async fn send_json(
 async fn f13_hub_health_route() {
     let (_dir, conn) = open_test_db();
     let state = Arc::new(
-        HubState::new(conn, [7u8; 32], false, false, None).with_test_remote_addr(lan_peer()),
+        HubState::new(Arc::new(Mutex::new(conn)), [7u8; 32], false, false, None)
+            .with_test_remote_addr(lan_peer()),
     );
     let app = hub_router(state);
 
@@ -90,7 +93,8 @@ async fn f13_hub_health_route() {
 async fn f14_hub_disabled_beats_unconfigured_key_and_rejects_desktop_spoke() {
     let (_dir, conn) = open_test_db();
     let state = Arc::new(
-        HubState::new(conn, [7u8; 32], false, false, None).with_test_remote_addr(lan_peer()),
+        HubState::new(Arc::new(Mutex::new(conn)), [7u8; 32], false, false, None)
+            .with_test_remote_addr(lan_peer()),
     );
     let app = hub_router(Arc::clone(&state));
 
@@ -127,18 +131,18 @@ async fn f14_hub_disabled_beats_unconfigured_key_and_rejects_desktop_spoke() {
 /// enrollment/confirmation cutover (shared key refused once own key is confirmed).
 #[tokio::test]
 async fn f14_d14_android_object_apps_and_per_worker_key_cutover() {
-    let (_dir, conn) = open_test_db();
+    let (dir, conn) = open_test_db();
     let state = Arc::new(
         HubState::new(
-            conn,
+            Arc::new(Mutex::new(conn)),
             [9u8; 32],
             true,
             false,
             Some(Secret::new("shared-secret-key".to_owned())),
         )
+        .with_own_egress_fn(Arc::new(|| "1.1.1.1".to_owned()))
         .with_test_remote_addr(lan_peer()),
     );
-    state.set_own_egress_ip("1.1.1.1");
     let app = hub_router(Arc::clone(&state));
 
     // D14: Android sends object-shaped apps (`{"slug": ..., "running": true, "notification_active": true}`)
@@ -167,7 +171,7 @@ async fn f14_d14_android_object_apps_and_per_worker_key_cutover() {
     // Both app forms reached the inventory (read before the next heartbeat replaces it).
     let id = body["worker_id"].as_i64().unwrap();
     assert_eq!(
-        services_of(&state.conn.lock().unwrap(), id),
+        services_of(&lead_conn(&dir), id),
         vec!["honeygain", "earnapp"]
     );
 
@@ -306,23 +310,26 @@ fn f01_f02_f03_fleet_state_add_and_remove() {
 
     // F02: AddFleetDevice rejects empty name and accepts valid worker.
     let empty = BTreeMap::new();
-    assert!(add_fleet_device(&inputs, &empty).is_err());
+    let copies = FleetCopies::new();
+    assert!(add_fleet_device(&conn, &copies, &empty, inputs.now).is_err());
 
     let mut vals = BTreeMap::new();
     vals.insert("name".to_owned(), "lab-box".to_owned());
     vals.insert("kind".to_owned(), "worker".to_owned());
     vals.insert("endpoint".to_owned(), "http://192.168.1.55:8081".to_owned());
     vals.insert("services".to_owned(), "honeygain, earnapp".to_owned());
-    let st2 = add_fleet_device(&inputs, &vals).unwrap();
+    add_fleet_device(&conn, &copies, &vals, inputs.now).unwrap();
+    let st2 = get_fleet_state(&inputs).unwrap();
     assert_eq!(st2.devices.len(), 2);
     let added_id = st2.devices[1].id;
     assert!(added_id > 0);
     assert_eq!(st2.devices[1].services, vec!["honeygain", "earnapp"]);
 
     // F03: RemoveFleetDevice refuses id <= 0 and deletes remote id.
-    assert!(remove_fleet_device(&inputs, 0).is_err());
-    assert!(remove_fleet_device(&inputs, -1).is_err());
-    let st3 = remove_fleet_device(&inputs, added_id).unwrap();
+    assert!(remove_fleet_device(&conn, &copies, 0).is_err());
+    assert!(remove_fleet_device(&conn, &copies, -1).is_err());
+    remove_fleet_device(&conn, &copies, added_id).unwrap();
+    let st3 = get_fleet_state(&inputs).unwrap();
     assert_eq!(st3.devices.len(), 1);
 }
 
@@ -461,16 +468,19 @@ struct FakeWorkerTransport {
     deploy_error: Mutex<Option<WorkerClientError>>,
     deployed: Mutex<Vec<(String, RemoteDeploySpec, bool, Duration)>>,
     commands: Mutex<Vec<(String, String, i32, Duration)>>,
+    /// The key of every request, also of a question.
+    keys: Mutex<Vec<String>>,
 }
 
 impl WorkerCommandTransport for FakeWorkerTransport {
     fn deploy_state<'a>(
         &'a self,
         _base_url: &'a str,
-        _auth_key: &'a str,
+        auth_key: &'a str,
         _slug: &'a str,
         _cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<RemoteDeployState, WorkerClientError>> {
+        self.keys.lock().unwrap().push(auth_key.to_owned());
         Box::pin(async move {
             let mut state = self.state.lock().unwrap();
             let reply = state.clone();
@@ -485,10 +495,11 @@ impl WorkerCommandTransport for FakeWorkerTransport {
     fn legacy_deploy_target_exists<'a>(
         &'a self,
         _base_url: &'a str,
-        _auth_key: &'a str,
+        auth_key: &'a str,
         _slug: &'a str,
         _cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<bool, WorkerClientError>> {
+        self.keys.lock().unwrap().push(auth_key.to_owned());
         Box::pin(async move {
             if let Some(err) = self.legacy_error.lock().unwrap().take() {
                 return Err(err);
@@ -501,13 +512,14 @@ impl WorkerCommandTransport for FakeWorkerTransport {
     fn deploy<'a>(
         &'a self,
         _base_url: &'a str,
-        _auth_key: &'a str,
+        auth_key: &'a str,
         slug: &'a str,
         spec: &'a RemoteDeploySpec,
         checked: bool,
         timeout: Duration,
         _cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<RemoteDeployAnswer, WorkerClientError>> {
+        self.keys.lock().unwrap().push(auth_key.to_owned());
         Box::pin(async move {
             self.deployed
                 .lock()
@@ -531,13 +543,14 @@ impl WorkerCommandTransport for FakeWorkerTransport {
     fn command<'a>(
         &'a self,
         _base_url: &'a str,
-        _auth_key: &'a str,
+        auth_key: &'a str,
         slug: &'a str,
         command: &'a str,
         instance: i32,
         timeout: Duration,
         _cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), WorkerClientError>> {
+        self.keys.lock().unwrap().push(auth_key.to_owned());
         Box::pin(async move {
             self.commands.lock().unwrap().push((
                 slug.to_owned(),
@@ -607,7 +620,7 @@ async fn seed_worker(client_id: &str, arch: &str) -> (TempDir, Connection, i64) 
     let (dir, conn) = open_test_db();
     let hub = Arc::new(
         HubState::new(
-            conn,
+            Arc::new(Mutex::new(conn)),
             [5u8; 32],
             true,
             false,
@@ -644,12 +657,8 @@ async fn seed_worker(client_id: &str, arch: &str) -> (TempDir, Connection, i64) 
     .await;
     assert_eq!(st, StatusCode::OK);
     drop(app);
-    let conn = Arc::try_unwrap(hub)
-        .ok()
-        .unwrap()
-        .conn
-        .into_inner()
-        .unwrap();
+    drop(hub);
+    let conn = lead_conn(&dir);
     (dir, conn, worker_id)
 }
 
@@ -664,7 +673,6 @@ async fn deploy(
         conn,
         &FleetCopies::new(),
         &[5u8; 32],
-        "shared-key",
         false,
         true,
         svc,
@@ -678,6 +686,190 @@ async fn deploy(
 }
 
 const NAMED: &str = "1122334455667788990011223344556677889900112233445566778899001122";
+
+/// The Fleet page and the questions before a deploy have the address of a worker without a login
+/// in it. The saved address stays, and so does the reason why such a worker gets no command.
+#[tokio::test]
+async fn an_address_is_shown_without_its_login() {
+    let (_dir, conn, id) = seed_worker("cid-w1", "x86_64").await;
+    let typed = ["pass", "word", "12"].concat();
+    let coded = format!("http://me%3A{typed}%40192.168.1.80:8081");
+    // Saved, shown, whether the reason names the login, and whether a deploy goes on to a question.
+    let cases = [
+        (
+            format!("http://me:{typed}@192.168.1.80:8081"),
+            "http://192.168.1.80:8081",
+            true,
+            false,
+        ),
+        // A password with a slash: the host is "me", and the rest is a path.
+        (
+            format!("http://me:12/{typed}@192.168.1.80:8081"),
+            "http://me",
+            false,
+            true,
+        ),
+        (coded, "", false, false),
+        // Without a login, every letter stays. A user can also write a note.
+        (
+            "http://192.168.1.80:8081/".to_owned(),
+            "http://192.168.1.80:8081/",
+            false,
+            true,
+        ),
+        ("in the kitchen".to_owned(), "in the kitchen", false, false),
+    ];
+    for (saved, shown, refused, asks) in cases {
+        conn.execute(
+            "UPDATE fleet_devices SET endpoint = ?1 WHERE id = ?2",
+            rusqlite::params![saved, id],
+        )
+        .unwrap();
+        let st = get_fleet_state(&FleetStateInputs {
+            conn: &conn,
+            master_key: &[5u8; 32],
+            hostname: "my-mac",
+            hostname_prefix: "cashpilot",
+            fleet_bind_address: "0.0.0.0",
+            fleet_port: 8085,
+            fleet_server_enabled: true,
+            joined: false,
+            listen_addr: "0.0.0.0:8085",
+            lan_address: "192.168.1.10",
+            fleet_key: "",
+            visible_services_count: 1,
+            local_miners: None,
+            now: Utc::now(),
+        })
+        .unwrap();
+        let sent = serde_json::to_string(&st).unwrap();
+        assert!(!sent.contains(&typed), "the Fleet page holds the login");
+        assert_eq!(st.devices[1].endpoint, shown);
+        assert_eq!(sent.contains("must not include credentials"), refused);
+        let device = list_fleet_devices(&conn).unwrap().remove(0);
+        assert!(device.endpoint == saved, "the saved address changed");
+
+        let ask = deploy(
+            &conn,
+            &catalog_service("earnapp"),
+            WorkerDeployRequest {
+                worker_id: id,
+                worker_identity: "cid-w1@http://192.168.1.99:8081".to_owned(),
+                ..WorkerDeployRequest::default()
+            },
+            &FakeHost::new("my-mac", "cashpilot"),
+            &FakeWorkerTransport::default(),
+        )
+        .await;
+        assert!(!format!("{ask:?}").contains(&typed), "a question holds it");
+        assert_eq!(ask.is_ok(), asks, "{shown}");
+        if let Ok(ask) = ask {
+            assert_eq!(ask.ask, ASK_WORKER_CHANGED);
+            let digest = ask.worker_identity.strip_prefix("cid-w1@").unwrap();
+            let hex = digest.bytes().all(|b| b.is_ascii_hexdigit());
+            assert!(hex && digest.len() == 64, "the address is in {digest}");
+        }
+    }
+}
+
+/// A yes counts for one address. Another port or another path is another worker, also when the
+/// address that the window shows stays the same.
+#[tokio::test]
+async fn another_port_or_path_needs_a_new_yes() {
+    let (_dir, conn, id) = seed_worker("cid-w1", "x86_64").await;
+    let ask = async |endpoint: &str, identity: &str| {
+        let changed = conn.execute(
+            "UPDATE fleet_devices SET endpoint = ?1 WHERE id = ?2",
+            rusqlite::params![endpoint, id],
+        );
+        assert_eq!(changed.unwrap(), 1);
+        let req = WorkerDeployRequest {
+            worker_id: id,
+            worker_identity: identity.to_owned(),
+            ..WorkerDeployRequest::default()
+        };
+        let host = FakeHost::new("my-mac", "cashpilot");
+        let svc = catalog_service("earnapp");
+        let sent = FakeWorkerTransport::default();
+        deploy(&conn, &svc, req, &host, &sent).await
+    };
+    // The host is "me" in both of the last two, and the window shows only that.
+    let typed = ["pass", "word"].concat();
+    let coded = |port: &str| format!("http://me:{port}/{typed}@192.168.1.80:8081");
+    let paths = (coded("12"), coded("13"));
+    for (before, after) in [
+        ("http://192.168.1.80:8081", "http://192.168.1.80:8082"),
+        ("http://192.168.1.80:8081/a", "http://192.168.1.80:8081/b"),
+        (paths.0.as_str(), paths.1.as_str()),
+    ] {
+        let first = ask(before, "cid-w1@other").await.unwrap();
+        assert_eq!(first.ask, ASK_WORKER_CHANGED);
+        let bound = first.worker_identity;
+        let again = ask(before, &bound).await;
+        // The deploy goes on to the fields of the service, which are empty here.
+        assert_eq!(again.unwrap_err(), "missing required fields: Node UUID");
+        let other = ask(after, &bound).await.unwrap();
+        assert!(other.ask == ASK_WORKER_CHANGED, "the yes went on");
+        assert!(other.worker_identity != bound);
+        assert!(other.message.contains("Your answers so far do not count"));
+    }
+}
+
+/// Plain http to a public address would send the key of the worker in clear text. Nothing is
+/// sent, and the reason says what to do and holds no login, path or key.
+#[tokio::test]
+async fn a_worker_on_plain_http_at_a_public_address_gets_nothing() {
+    let (_dir, conn, id) = seed_worker("cid-w1", "x86_64").await;
+    let use_instead = say("go.upstream.fail.plainHTTP", &[]);
+    for (endpoint, sends) in [
+        ("http://8.8.8.8:8081/attic-path", false),
+        ("http://Worker.Example.com.:8081/attic-path", false),
+        ("https://worker.example.com/attic-path", true),
+        ("http://192.168.1.80:8081/attic-path", true),
+    ] {
+        let changed = conn.execute(
+            "UPDATE fleet_devices SET endpoint = ?1 WHERE id = ?2",
+            rusqlite::params![endpoint, id],
+        );
+        assert_eq!(changed.unwrap(), 1);
+        let targets = worker_targets(&conn, &[5u8; 32], false, true, Utc::now()).unwrap();
+        let reason = &targets[0].reason;
+        let sent = FakeWorkerTransport::default();
+        let req = WorkerDeployRequest {
+            worker_id: id,
+            ..WorkerDeployRequest::default()
+        };
+        let host = FakeHost::new("my-mac", "cashpilot");
+        let deployed = deploy(&conn, &catalog_service("earnapp"), req, &host, &sent).await;
+        let copies = FleetCopies::new();
+        let commanded = command_worker_copy(
+            &conn,
+            &copies,
+            &[5u8; 32],
+            false,
+            true,
+            id,
+            "earnapp",
+            CMD_STOP,
+            1,
+            None,
+            &sent,
+            Utc::now(),
+            CancellationToken::new(),
+        )
+        .await;
+        let asked = sent.keys.lock().unwrap().len();
+        assert_eq!(asked > 0, sends, "{endpoint}: {asked} requests");
+        if sends {
+            assert_eq!(reason, "");
+            commanded.unwrap();
+        } else {
+            assert_eq!(reason, &format!("worker-1: {use_instead}"));
+            assert_eq!(&deployed.unwrap_err(), reason);
+            assert_eq!(&commanded.unwrap_err(), reason);
+        }
+    }
+}
 
 /// F11 & F12 over the real catalog's EarnApp: every ask in Go's order and wording
 /// (`lead_workers.go:297-396`, `frontend/src/locales/en.json` `ask.*`), then a deploy and
@@ -869,7 +1061,6 @@ async fn f11_f12_deploy_to_worker_and_command_worker_copy() {
         &conn,
         &FleetCopies::new(),
         &[5u8; 32],
-        "shared-key",
         false,
         true,
         worker_id,
@@ -895,7 +1086,6 @@ async fn f11_f12_deploy_to_worker_and_command_worker_copy() {
         &conn,
         &FleetCopies::new(),
         &[5u8; 32],
-        "shared-key",
         false,
         true,
         worker_id,
@@ -917,7 +1107,6 @@ async fn f11_f12_deploy_to_worker_and_command_worker_copy() {
         &conn,
         &FleetCopies::new(),
         &[5u8; 32],
-        "shared-key",
         false,
         true,
         worker_id,
@@ -1224,13 +1413,70 @@ fn m1_worker_url_validation() {
     );
 }
 
+/// Plain http only to a host that cannot be on the public internet, however the host is written.
+/// The list is the one of the join form. https goes everywhere, and loopback nowhere.
+#[test]
+fn a_worker_url_is_plain_http_only_at_home() {
+    for good in [
+        "http://192.168.1.5:8086",
+        "http://10.0.0.5:8086",
+        "http://100.100.1.5:8086",
+        "http://attic.tail1234.ts.net:8086",
+        "http://Attic.LOCAL.:8086",
+        "http://attic:8086",
+        "http://[fd00::5]:8086",
+        "http://[::ffff:192.168.1.5]:8086",
+        "https://worker.example.com",
+        "https://8.8.8.8:8086",
+        "https://[2001:4860:4860::8888]:8086",
+    ] {
+        assert_eq!(valid_worker_base_url(good).as_deref(), Ok(good));
+    }
+    let use_instead = say("go.upstream.fail.plainHTTP", &[]);
+    for public in [
+        "http://8.8.8.8:8086",
+        "http://worker.example.com:8086",
+        "HTTP://Worker.Example.COM.:8086",
+        "http://100.128.1.5:8086",
+        "http://134744072:8086",
+        "http://[2001:4860:4860::8888]:8086",
+        "http://[::ffff:8.8.8.8]:8086",
+    ] {
+        let refused = valid_worker_base_url(public).unwrap_err();
+        assert!(refused == use_instead, "{public}: {refused}");
+    }
+    for own in [
+        "http://localhost:8086",
+        "http://LOCALHOST.:8086",
+        "https://localhost.",
+        "http://127.0.0.1.:8086",
+        "https://[::ffff:127.0.0.1]:8086",
+        "http://0.0.0.0:8086",
+        "https://0.0.0.0",
+        "https://[::]:8086",
+    ] {
+        let refused = valid_worker_base_url(own).unwrap_err();
+        assert!(refused.contains("loopback"), "{own}: {refused}");
+    }
+    for metadata in [
+        "http://169.254.169.254",
+        "http://169.254.170.2",
+        "http://[::ffff:169.254.169.254]",
+        "http://[fd00:ec2::254]",
+        "https://169.254.169.254",
+    ] {
+        let refused = valid_worker_base_url(metadata).unwrap_err();
+        assert!(refused.contains("metadata"), "{metadata}: {refused}");
+    }
+}
+
 /// m3: Hub heartbeat accepts explicit JSON nulls for scalar and list fields (200, matching Go).
 #[tokio::test]
 async fn m3_hub_heartbeat_accepts_null_scalars_and_lists() {
     let (_dir, conn) = open_test_db();
     let hub = Arc::new(
         HubState::new(
-            conn,
+            Arc::new(Mutex::new(conn)),
             [8u8; 32],
             true,
             false,
@@ -1263,7 +1509,13 @@ async fn m3_hub_heartbeat_accepts_null_scalars_and_lists() {
 #[tokio::test]
 async fn mg_hub_refuses_a_request_without_a_peer_address() {
     let (_dir, conn) = open_test_db();
-    let state = Arc::new(HubState::new(conn, [7u8; 32], true, false, None));
+    let state = Arc::new(HubState::new(
+        Arc::new(Mutex::new(conn)),
+        [7u8; 32],
+        true,
+        false,
+        None,
+    ));
     let app = hub_router(state);
     let (status, body) = send_json(
         &app,
@@ -1282,7 +1534,13 @@ async fn mg_hub_refuses_a_request_without_a_peer_address() {
 #[tokio::test(flavor = "multi_thread")]
 async fn mg_serve_hub_gives_every_request_its_peer_address() {
     let (_dir, conn) = open_test_db();
-    let state = Arc::new(HubState::new(conn, [7u8; 32], true, false, None));
+    let state = Arc::new(HubState::new(
+        Arc::new(Mutex::new(conn)),
+        [7u8; 32],
+        true,
+        false,
+        None,
+    ));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let cancel = tokio_util::sync::CancellationToken::new();
@@ -1639,7 +1897,7 @@ async fn f12_remote_removal_survives_a_pre_removal_heartbeat() {
     let (copies, _, errors) = counted_copies();
     let hub = Arc::new(
         HubState::new(
-            conn,
+            Arc::new(Mutex::new(conn)),
             [5u8; 32],
             true,
             false,
@@ -1660,7 +1918,6 @@ async fn f12_remote_removal_survives_a_pre_removal_heartbeat() {
                 lead,
                 &copies,
                 &[5u8; 32],
-                "shared-key",
                 false,
                 true,
                 worker_id,
@@ -1678,11 +1935,8 @@ async fn f12_remote_removal_survives_a_pre_removal_heartbeat() {
     };
 
     remove(alpha).await;
-    assert!(!is_marked_removed(
-        &hub.conn.lock().unwrap(),
-        "traffmonetizer"
-    ));
-    assert!(services_of(&hub.conn.lock().unwrap(), alpha).is_empty());
+    assert!(!is_marked_removed(&lead, "traffmonetizer"));
+    assert!(services_of(&lead, alpha).is_empty());
 
     // Alpha's heartbeat from before the removal arrives late, still listing the copy.
     let stale = json!({
@@ -1694,21 +1948,15 @@ async fn f12_remote_removal_survives_a_pre_removal_heartbeat() {
     });
     let (st, _) = heartbeat(&app, &key_alpha, stale.clone()).await;
     assert_eq!(st, StatusCode::OK);
-    {
-        let conn = hub.conn.lock().unwrap();
-        assert!(
-            services_of(&conn, alpha).is_empty(),
-            "the stale heartbeat brought the copy back"
-        );
-        assert!(fleet_reports(&conn).unwrap()[&alpha].containers.is_empty());
-    }
+    assert!(
+        services_of(&lead, alpha).is_empty(),
+        "the stale heartbeat brought the copy back"
+    );
+    assert!(fleet_reports(&lead).unwrap()[&alpha].containers.is_empty());
 
     // Removing the last real copy, on beta, marks the removal.
     remove(beta).await;
-    assert!(is_marked_removed(
-        &hub.conn.lock().unwrap(),
-        "traffmonetizer"
-    ));
+    assert!(is_marked_removed(&lead, "traffmonetizer"));
     assert!(
         errors.lock().unwrap().is_empty(),
         "{:?}",
@@ -1718,10 +1966,113 @@ async fn f12_remote_removal_survives_a_pre_removal_heartbeat() {
     // Only one heartbeat is held back: the next one is the worker's own reading again.
     let (st, _) = heartbeat(&app, &key_alpha, stale).await;
     assert_eq!(st, StatusCode::OK);
-    assert_eq!(
-        services_of(&hub.conn.lock().unwrap(), alpha),
-        vec!["traffmonetizer".to_owned()]
+    assert_eq!(services_of(&lead, alpha), vec!["traffmonetizer".to_owned()]);
+}
+
+/// A deploy and every command for the copy of a service, one after the other.
+async fn everything_asked(
+    conn: &Connection,
+    worker_id: i64,
+    transport: &FakeWorkerTransport,
+) -> Vec<Result<(), String>> {
+    let svc = catalog_service("honeygain");
+    let login = [("HONEYGAIN_EMAIL", "me@example.test")];
+    let login = login.into_iter().chain([("HONEYGAIN_PASSWORD", "typed")]);
+    let req = WorkerDeployRequest {
+        worker_id,
+        values: login.map(|(k, v)| (k.to_owned(), v.to_owned())).collect(),
+        ..WorkerDeployRequest::default()
+    };
+    let host = FakeHost::new("my-mac", "cashpilot");
+    let deployed = deploy(conn, &svc, req, &host, transport).await;
+    let mut all = vec![deployed.map(|done| assert!(done.ask.is_empty(), "{done:?}"))];
+    let copies = FleetCopies::new();
+    for command in [CMD_STOP, CMD_START, CMD_RESTART, CMD_REMOVE] {
+        let done = command_worker_copy(
+            conn,
+            &copies,
+            &[5u8; 32],
+            false,
+            true,
+            worker_id,
+            "honeygain",
+            command,
+            1,
+            Some(&svc),
+            transport,
+            Utc::now(),
+            CancellationToken::new(),
+        );
+        all.push(done.await.map(|_| ()));
+    }
+    all
+}
+
+/// A worker takes the shared key to join, and for everything else only its own. So it is asked
+/// nothing before one of its heartbeats came with its own key, and nothing when this computer
+/// cannot read that key any more.
+#[tokio::test]
+async fn a_command_goes_out_only_with_the_own_key_of_the_worker() {
+    let (dir, conn) = open_test_db();
+    let hub = HubState::new(
+        Arc::new(Mutex::new(conn)),
+        [5u8; 32],
+        true,
+        false,
+        Some(Secret::new("shared-key".to_owned())),
     );
+    let app = hub_router(Arc::new(hub.with_test_remote_addr(lan_peer())));
+    let body = json!({
+        "name": "attic",
+        "url": "http://192.168.1.80:8081",
+        "client_id": "cid-attic",
+        "containers": [],
+        "system_info": {"arch": "x86_64"},
+    });
+    let (status, said) = heartbeat(&app, "shared-key", body.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{said}");
+    let id = said["worker_id"].as_i64().unwrap();
+    let own = said["worker_key"].as_str().unwrap().to_owned();
+    let lead = lead_conn(&dir);
+    let transport = FakeWorkerTransport {
+        state: Mutex::new(RemoteDeployState {
+            checked: true,
+            exists: false,
+            container: "none".to_owned(),
+        }),
+        ..FakeWorkerTransport::default()
+    };
+    let refused = async |text: &str| {
+        let why = say(text, &[("name", "attic"), ("minutes", "10")]);
+        assert_ne!(why, text);
+        let shown = worker_targets(&lead, &[5u8; 32], false, true, Utc::now()).unwrap();
+        assert_eq!(shown[0].reason, why);
+        for asked in everything_asked(&lead, id, &transport).await {
+            assert_eq!(asked.unwrap_err(), why);
+        }
+        let keys = std::mem::take(&mut *transport.keys.lock().unwrap());
+        assert_eq!(keys.len(), 0, "the worker was asked: {text}");
+    };
+
+    refused("go.app.lead.reason.joining").await;
+
+    let (status, said) = heartbeat(&app, &own, body).await;
+    assert_eq!(status, StatusCode::OK, "{said}");
+    for asked in everything_asked(&lead, id, &transport).await {
+        asked.unwrap();
+    }
+    // The question before the deploy, the deploy and the four commands.
+    let keys = std::mem::take(&mut *transport.keys.lock().unwrap());
+    assert_eq!(keys, vec![own; 6]);
+
+    let stored = |sealed: &str| {
+        let sql = "UPDATE fleet_devices SET api_key_enc = ?1 WHERE id = ?2";
+        assert_eq!(lead.execute(sql, (sealed, id)).unwrap(), 1);
+    };
+    stored("not sealed by this computer");
+    refused("go.app.lead.reason.unreadableKey").await;
+    stored("");
+    refused("go.app.lead.reason.oldKey").await;
 }
 
 /// F12: a deploy a worker acknowledged counts as a copy before that worker's next
@@ -1734,7 +2085,7 @@ async fn f12_acknowledged_deploy_counts_before_the_first_heartbeat() {
     let copies = Arc::new(FleetCopies::new());
     let hub = Arc::new(
         HubState::new(
-            conn,
+            Arc::new(Mutex::new(conn)),
             [5u8; 32],
             true,
             false,
@@ -1767,7 +2118,6 @@ async fn f12_acknowledged_deploy_counts_before_the_first_heartbeat() {
         &conn,
         &copies,
         &[5u8; 32],
-        "shared-key",
         false,
         true,
         &svc,
@@ -1791,7 +2141,6 @@ async fn f12_acknowledged_deploy_counts_before_the_first_heartbeat() {
         &conn,
         &copies,
         &[5u8; 32],
-        "shared-key",
         false,
         true,
         alpha,
@@ -1820,7 +2169,7 @@ async fn f14_hub_oversized_heartbeat_returns_400_json_and_ignores_trailing_bytes
     let (_dir, conn) = open_test_db();
     let state = Arc::new(
         HubState::new(
-            conn,
+            Arc::new(Mutex::new(conn)),
             [7u8; 32],
             true,
             false,
@@ -1867,4 +2216,108 @@ async fn f14_hub_oversized_heartbeat_returns_400_json_and_ignores_trailing_bytes
     let (status, body) = send_raw(trailing).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["status"], "ok");
+}
+
+/// Two computers on one device id can cost the account. So a deploy stops when it cannot read
+/// who else runs the service, and it does not take that for "nobody".
+#[tokio::test]
+async fn a_deploy_stops_when_the_other_computers_cannot_be_read() {
+    let (_dir, conn, worker_id) = seed_worker("cid-w1", "x86_64").await;
+    let transport = FakeWorkerTransport {
+        state: Mutex::new(RemoteDeployState {
+            checked: true,
+            exists: false,
+            container: "none".to_owned(),
+        }),
+        ..FakeWorkerTransport::default()
+    };
+    let host = FakeHost::new("my-mac", "cashpilot");
+    conn.execute_batch("ALTER TABLE deployments RENAME TO away")
+        .unwrap();
+    let request = WorkerDeployRequest {
+        worker_id,
+        values: BTreeMap::from([(
+            "EARNAPP_UUID".to_owned(),
+            "sdk-node-0123456789abcdef0123456789abcdef".to_owned(),
+        )]),
+        ..WorkerDeployRequest::default()
+    };
+    let service = catalog_service("earnapp");
+    let refused = deploy(&conn, &service, request.clone(), &host, &transport).await;
+    let refused = refused.unwrap_err();
+    assert!(refused.contains("deployments"), "{refused}");
+    assert!(transport.deployed.lock().unwrap().is_empty());
+
+    conn.execute_batch("ALTER TABLE away RENAME TO deployments")
+        .unwrap();
+    deploy(&conn, &service, request, &host, &transport)
+        .await
+        .unwrap();
+    assert_eq!(transport.deployed.lock().unwrap().len(), 1);
+}
+
+/// The window runs the commands on its runtime, so they must be able to change threads.
+#[test]
+fn the_commands_can_run_on_any_thread() {
+    fn can_move<T: Send>(_: impl Fn(&'static cashpilot_desktop_app::DesktopApp) -> T) {}
+    can_move(|app| async move {
+        let copies = FleetCopies::new();
+        let transport = FakeWorkerTransport::default();
+        let (now, cancel) = (Utc::now(), CancellationToken::new());
+        let host = FakeHost::new("my-mac", "cashpilot");
+        let service = LeadServiceMeta::default();
+        let request = WorkerDeployRequest::default();
+        let _ = deploy_to_worker(
+            app,
+            &copies,
+            &[0; 32],
+            false,
+            true,
+            &service,
+            &request,
+            &host,
+            &transport,
+            now,
+            cancel.clone(),
+        )
+        .await;
+        let _ = command_worker_copy(
+            app, &copies, &[0; 32], false, true, 1, "", CMD_STOP, 1, None, &transport, now, cancel,
+        )
+        .await;
+    });
+}
+
+#[test]
+fn earlier_desktop_report_keeps_copies_before_the_first_heartbeat() {
+    let (_dir, conn) = open_test_db();
+    let id = device_with_raw_services(&conn, "w", "null");
+    // Desktop 2.3.0 Store.MarkFleetCopy on a worker with no previous report.
+    let row = r#"{"clientId":"","containers":[{"slug":"fixture-a","status":"stopped","instance":1,"managed":true}],"features":null}"#;
+    let save = |raw: &str| {
+        conn.execute(
+            "UPDATE fleet_devices SET report=?1 WHERE id=?2",
+            rusqlite::params![raw, id],
+        )
+        .unwrap();
+    };
+    save(row);
+    let reports = fleet_reports(&conn).unwrap();
+    let report = reports
+        .get(&id)
+        .expect("the worker's report must stay visible");
+    assert!(report.features.is_empty());
+    assert_eq!(report.containers[0].status, "stopped");
+    mark_fleet_copy(&conn, id, "fixture-a", 1, "running").unwrap();
+    assert_eq!(
+        fleet_reports(&conn).unwrap()[&id].containers[0].status,
+        "running"
+    );
+
+    save(r#"{"containers":null,"features":["a"]}"#);
+    let reports = fleet_reports(&conn).unwrap();
+    assert!(reports[&id].containers.is_empty());
+    assert_eq!(reports[&id].features, ["a"]);
+    save(r#"{"containers":false}"#);
+    assert!(!fleet_reports(&conn).unwrap().contains_key(&id));
 }

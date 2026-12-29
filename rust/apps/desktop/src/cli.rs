@@ -16,7 +16,10 @@ pub enum Command {
         data_dir: Option<PathBuf>,
     },
     Check {
+        /// Only whether an earlier version has to stay. The setup asks this before it replaces it.
         upgrade: bool,
+        /// The file for the text of that answer, UTF-16 with a mark, as the Windows setup reads it.
+        answer: Option<PathBuf>,
         json: bool,
         data_dir: Option<PathBuf>,
     },
@@ -28,6 +31,8 @@ pub enum Command {
         remove_all_desktop_containers: bool,
         /// Account-wide: the background helper even when it may serve another data folder.
         remove_account_helper: bool,
+        /// The file for the text of a refusal, as with `Check`.
+        answer: Option<PathBuf>,
         data_dir: Option<PathBuf>,
     },
     MacVm {
@@ -140,10 +145,9 @@ fn unicode_args(
         .collect()
 }
 
-/// The operand of `--data-dir <dir>` written as a separate argument. An argument that
-/// looks like an option (`--json`, `-x`, the `--` separator) is a missing operand, not a
-/// folder name; a folder with such a name is passed as `--data-dir=--json` or
-/// `--data-dir ./--json`.
+/// The operand of `--data-dir <dir>` or `--answer <file>` written as a separate argument. An
+/// argument that looks like an option (`--json`, `-x`, the `--` separator) is a missing operand,
+/// not a name; one with such a name is passed as `--data-dir=--json` or `--data-dir ./--json`.
 fn separated_operand(next: Option<&String>) -> Option<String> {
     next.filter(|arg| !arg.starts_with('-')).cloned()
 }
@@ -182,6 +186,7 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
     let mut daemon = false;
     let mut check = false;
     let mut upgrade = false;
+    let mut answer = None;
     let mut json = false;
     let mut uninstall = false;
     let mut remove_earners = false;
@@ -267,6 +272,18 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
                 }
                 "json" => {
                     json = parse_bool_flag(value, "json")?;
+                }
+                "answer" => {
+                    let file = if let Some(v) = value {
+                        v.to_owned()
+                    } else {
+                        i += 1;
+                        separated_operand(raw.get(i)).ok_or("answer")?
+                    };
+                    if file.is_empty() {
+                        return Err("answer");
+                    }
+                    answer = Some(PathBuf::from(file));
                 }
                 "uninstall-cleanup" => {
                     uninstall = parse_bool_flag(value, "uninstall-cleanup")?;
@@ -394,6 +411,7 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
             delete_shared_keychain,
             remove_all_desktop_containers,
             remove_account_helper,
+            answer,
             data_dir: launch.data_dir,
         });
     }
@@ -412,9 +430,13 @@ pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Comm
     if delete_shared_keychain {
         return Err("delete-shared-keychain");
     }
+    if answer.is_some() && !(check && upgrade) {
+        return Err("answer");
+    }
     if check {
         return Ok(Command::Check {
             upgrade,
+            answer,
             json,
             data_dir: launch.data_dir,
         });
@@ -603,6 +625,64 @@ mod tests {
         assert!(matches!(command(["--check"]), Ok(Command::Check { .. })));
     }
 
+    /// The setup's question. An answer file that nobody would write is an error, not silence.
+    #[test]
+    fn the_answer_file_belongs_to_the_question_of_the_setup() {
+        let asked = Command::Check {
+            upgrade: true,
+            answer: Some(PathBuf::from(r"C:\Temp\ns 1\answer.txt")),
+            json: false,
+            data_dir: None,
+        };
+        let file = r"C:\Temp\ns 1\answer.txt";
+        assert_eq!(
+            command(["--check", "--upgrade", "--answer", file]),
+            Ok(asked)
+        );
+        assert!(matches!(
+            command(["--uninstall-cleanup", "--delete-data", "--answer", file]),
+            Ok(Command::UninstallCleanup { answer: Some(to), .. }) if to == std::path::Path::new(file)
+        ));
+        for wrong in [
+            &["--check", "--answer", file][..],
+            &["--answer", file],
+            &["--check", "--upgrade", "--answer"],
+            &["--check", "--upgrade", "--answer="],
+        ] {
+            assert_eq!(command(wrong), Err("answer"), "{wrong:?}");
+        }
+    }
+
+    /// A cleanup that swallows `--check` as the name of the file would delete, although the user
+    /// only wants to look.
+    #[test]
+    fn the_answer_file_is_never_the_next_option() {
+        let cleanup = ["--uninstall-cleanup", "--delete-data"];
+        for next in ["--check", "-check", "--check=true", "--"] {
+            for flag in ["--answer", "-answer"] {
+                let args = [&cleanup[..], &[flag, next]].concat();
+                assert_eq!(command(&args), Err("answer"), "{args:?}");
+            }
+        }
+        for (answer, name) in [
+            (&["--answer=--check"][..], "--check"),
+            (&["--answer", "./--check"], "./--check"),
+        ] {
+            let args = [&cleanup[..], answer].concat();
+            assert!(
+                matches!(
+                    command(&args),
+                    Ok(Command::UninstallCleanup { delete_data: true, answer: Some(to), .. })
+                        if to == std::path::Path::new(name)
+                ),
+                "{args:?}"
+            );
+            // The question beside such a file still refuses the cleanup.
+            let args = [&args[..], &["--check"]].concat();
+            assert_eq!(command(&args), Err("check --uninstall-cleanup"), "{args:?}");
+        }
+    }
+
     #[test]
     fn b17c_supported_flags_and_windows_paths_with_spaces() {
         let win_path = r"C:\Users\Jane Doe\My CashPilot Data";
@@ -626,6 +706,7 @@ mod tests {
                 delete_shared_keychain: false,
                 remove_all_desktop_containers: false,
                 remove_account_helper: false,
+                answer: None,
                 data_dir: Some(PathBuf::from(win_path)),
             })
         );
@@ -641,6 +722,7 @@ mod tests {
                 delete_shared_keychain: false,
                 remove_all_desktop_containers: true,
                 remove_account_helper: false,
+                answer: None,
                 data_dir: None,
             })
         );
@@ -652,6 +734,7 @@ mod tests {
                 delete_shared_keychain: false,
                 remove_all_desktop_containers: false,
                 remove_account_helper: true,
+                answer: None,
                 data_dir: None,
             })
         );
@@ -673,6 +756,7 @@ mod tests {
             command(["--check", "--upgrade", "--json", "--data-dir", win_path]),
             Ok(Command::Check {
                 upgrade: true,
+                answer: None,
                 json: true,
                 data_dir: Some(PathBuf::from(win_path)),
             })
@@ -932,6 +1016,7 @@ mod tests {
                 command(&args),
                 Ok(Command::Check {
                     upgrade: false,
+                    answer: None,
                     json: false,
                     data_dir: Some(PathBuf::from(dir)),
                 }),

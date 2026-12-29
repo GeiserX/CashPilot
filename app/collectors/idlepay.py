@@ -90,7 +90,7 @@ class IdlePayCollector(BaseCollector):
                 balance=0.0,
                 error=(
                     "IdlePay blocked the automatic sign-in with a verification check, "
-                    "so CashPilot can't read the balance. Your email and password are not the problem."
+                    "so CashPilotClub can't read the balance. Your email and password are not the problem."
                 ),
                 error_kind=base.KIND_SHAPE,
             )

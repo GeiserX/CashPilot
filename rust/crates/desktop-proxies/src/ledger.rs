@@ -6,7 +6,7 @@
 use cashpilot_desktop_native::i18n::{Arg, t, ts};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 use std::sync::LazyLock;
 
@@ -134,6 +134,10 @@ pub struct State {
     /// Until when a stop at the cap that got no answer can still take effect, by slug.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub stops_until: BTreeMap<String, i64>,
+    /// The copies that were stopped because Docker gives no counters, so that nothing would
+    /// hold the limit. Unlike a stop at the cap, a new period does not end it.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub no_counters: BTreeSet<String>,
 }
 
 /// Which tunnel a copy runs behind, and the revision of the connection it was given.
@@ -658,7 +662,18 @@ pub fn rfc3339(secs: i64) -> String {
 
 /// Go `Account` (proxies.go:687-729): one reading folded in, and whether it crossed
 /// the cap threshold.
-pub fn account(s: &State, d: &Definition, readings: &[Traffic], now: i64) -> (State, bool) {
+///
+/// `before` are the counters that were stored when the readings were asked for. Where they
+/// changed since, another count was saved while the reading was on its way, and nobody knows
+/// which of the two is older. A counter that is smaller or of another run is no new beginning
+/// then, and is left to the next reading, which has all of it.
+pub fn account(
+    s: &State,
+    d: &Definition,
+    readings: &[Traffic],
+    before: &BTreeMap<String, Counter>,
+    now: i64,
+) -> (State, bool) {
     let mut out = s.clone();
     let mut counters = s.counters.clone();
     let mut used = s.used_bytes;
@@ -670,6 +685,13 @@ pub fn account(s: &State, d: &Definition, readings: &[Traffic], now: i64) -> (St
             continue;
         }
         let prev = counters.get(&r.tunnel_id).cloned();
+        if let Some(p) = prev
+            .as_ref()
+            .filter(|p| before.get(&r.tunnel_id) != Some(p))
+            && (p.started_at != r.started_at || rx < p.rx || tx < p.tx)
+        {
+            continue;
+        }
         let (prx, ptx) = prev.as_ref().map_or((0, 0), |p| (p.rx, p.tx));
         used = used.wrapping_add(cap_delta(prev.as_ref(), rx, prx, &r.started_at));
         used = used.wrapping_add(cap_delta(prev.as_ref(), tx, ptx, &r.started_at));
@@ -1102,6 +1124,9 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(threshold_bytes(&d), Some(900_000_000));
+        // Nothing else was saved while a reading was on its way.
+        let count =
+            |s: &State, d: &Definition, r: &[Traffic], now: i64| account(s, d, r, &s.counters, now);
         let now = 1_766_188_800; // 2025-12-20T00:00:00Z
         let r = |id: &str, rx: u64, tx: u64, start: &str| Traffic {
             tunnel_id: id.into(),
@@ -1111,7 +1136,7 @@ mod tests {
             exit_ip: "203.0.113.9".into(),
             exit_country: "NL".into(),
         };
-        let (s, crossed) = account(&State::default(), &d, &[r("t1", 100, 50, "a")], now);
+        let (s, crossed) = count(&State::default(), &d, &[r("t1", 100, 50, "a")], now);
         assert!(!crossed);
         assert_eq!(
             (
@@ -1121,9 +1146,9 @@ mod tests {
             ),
             (150, "203.0.113.9", "2025-12-20T00:00:00Z")
         );
-        let (s, _) = account(&s, &d, &[r("t1", 150, 70, "a")], now + 60);
+        let (s, _) = count(&s, &d, &[r("t1", 150, 70, "a")], now + 60);
         assert_eq!(s.used_bytes, 220, "the difference on the same start");
-        let (s, _) = account(&s, &d, &[r("t1", 10, 5, "b")], now + 120);
+        let (s, _) = count(&s, &d, &[r("t1", 10, 5, "b")], now + 120);
         assert_eq!(s.used_bytes, 235, "a restart counts from zero");
         let missing = Traffic {
             tunnel_id: "t2".into(),
@@ -1132,28 +1157,28 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            account(&s, &d, &[missing], now).0.used_bytes,
+            count(&s, &d, &[missing], now).0.used_bytes,
             235,
             "a missing counter is unknown, not zero"
         );
-        let (s, crossed) = account(&s, &d, &[r("t1", 900_000_000, 5, "b")], now + 180);
+        let (s, crossed) = count(&s, &d, &[r("t1", 900_000_000, 5, "b")], now + 180);
         assert!(crossed);
         assert_eq!(
             s.cap_reason,
             "Home reached 90% of its 1 GB cap on 2025-12-20; it resets on day 5 of the month"
         );
         assert!(
-            !account(&s, &d, &[r("t1", 900_000_100, 5, "b")], now + 240).1,
+            !count(&s, &d, &[r("t1", 900_000_100, 5, "b")], now + 240).1,
             "crossed once"
         );
-        let (old, _) = account(
+        let (old, _) = count(
             &State::default(),
             &d,
             &[r("t9", 1, 1, "")],
             now - BASELINE_KEEP_SECS,
         );
         assert!(
-            account(&old, &d, &[], now).0.counters.is_empty(),
+            count(&old, &d, &[], now).0.counters.is_empty(),
             "an old baseline goes"
         );
         let manual = Definition {
@@ -1260,5 +1285,66 @@ mod tests {
         );
         assert_eq!(public_ip("100.64.0.1"), "");
         assert_eq!(public_ip("::ffff:203.0.113.9"), "203.0.113.9");
+    }
+
+    /// Two readings of a tunnel can be saved in the other order than they were taken.
+    #[test]
+    fn a_reading_that_was_overtaken_is_counted_once() {
+        let d = Definition::default();
+        let r = |rx: u64, start: &str| Traffic {
+            tunnel_id: "t1".into(),
+            started_at: start.into(),
+            rx: Some(rx),
+            tx: Some(0),
+            ..Default::default()
+        };
+        let count = |s: &State, rx, start, before: &State| {
+            account(s, &d, &[r(rx, start)], &before.counters, 100).0
+        };
+        let none = State::default();
+        let first = count(&none, 40, "a", &none);
+        // A pass reads 100 and waits, a stop saves 160, and the pass goes on.
+        let stopped = count(&first, 160, "a", &first);
+        let late = count(&stopped, 100, "a", &first);
+        assert_eq!((late.used_bytes, late.counters["t1"].rx), (160, 160));
+        // It was started again and has moved 5 before the first run arrives.
+        let again = count(&stopped, 5, "b", &stopped);
+        let late = count(&again, 160, "a", &first);
+        assert_eq!(late.used_bytes, 165);
+        assert_eq!(late.counters, again.counters);
+        // The one that was ahead counts what is new.
+        assert_eq!(count(&stopped, 170, "a", &first).used_bytes, 170);
+        // Nothing came between: also with a clock that was set back it is a new beginning.
+        assert_eq!(count(&again, 6, "a", &again).used_bytes, 171);
+        assert_eq!(count(&stopped, 6, "a", &stopped).used_bytes, 166);
+        // Nothing is lost by leaving one out.
+        let left = count(&stopped, 6, "b", &first);
+        assert_eq!(count(&left, 8, "b", &left).used_bytes, 168);
+    }
+
+    /// One pass reads a run that ends, and the next pass has saved the new run by then.
+    #[test]
+    fn a_reading_of_a_run_that_is_over_adds_nothing() {
+        let d = Definition::default();
+        let count = |s: &State, rx, start: &str, before: &State| {
+            let reading = Traffic {
+                tunnel_id: "t1".into(),
+                started_at: start.into(),
+                rx: Some(rx),
+                tx: Some(0),
+                ..Default::default()
+            };
+            account(s, &d, &[reading], &before.counters, 100).0
+        };
+        let none = State::default();
+        let first = count(&none, 50, "a", &none);
+        // In the second case the new run stands where the old one stood.
+        for moved in [5, 50] {
+            let second = count(&first, moved, "b", &first);
+            assert_eq!(second.used_bytes, 50 + moved);
+            let late = count(&second, 60, "a", &first);
+            assert_eq!(late.used_bytes, second.used_bytes);
+            assert_eq!(late.counters, second.counters);
+        }
     }
 }

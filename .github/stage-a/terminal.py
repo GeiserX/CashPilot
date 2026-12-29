@@ -6,10 +6,10 @@ import fcntl
 import os
 import pty
 import re
-import select
 import signal
 import subprocess
 import termios
+import threading
 import time
 
 
@@ -19,23 +19,38 @@ class Terminal:
     def __init__(self, *args: str, cwd: str | None = None, env: dict[str, str] | None = None) -> None:
         self.master, self.slave = pty.openpty()
         self.text = ""
+        self.seen = 0
+        self.news = threading.Condition()
 
         def own_terminal() -> None:
             os.setsid()
             fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 
         self.proc = subprocess.Popen(args, stdin=self.slave, stdout=self.slave, stderr=self.slave, preexec_fn=own_terminal, cwd=cwd, env={**os.environ, "TERM": "xterm", **(env or {})})
+        threading.Thread(target=self.follow, daemon=True).start()
+
+    def follow(self) -> None:
+        """Read all the time, as a terminal window does. When nobody reads, the terminal gets full after some
+        kilobytes, and then every program in it stops at its next line."""
+        while True:
+            try:
+                piece = os.read(self.master, 65536).decode("utf-8", "replace")
+            except OSError:
+                return
+            with self.news:
+                self.text += piece
+                self.news.notify_all()
 
     def read(self, seconds: float) -> str:
+        """Wait so long for new text; once some is there, only a moment more."""
         end = time.monotonic() + seconds
-        while (left := end - time.monotonic()) > 0:
-            if not select.select([self.master], [], [], left)[0]:
-                break
-            try:
-                self.text += os.read(self.master, 65536).decode("utf-8", "replace")
-            except OSError:  # Linux: the last program in the terminal has ended
-                break
-            end = min(end, time.monotonic() + 0.3)
+        with self.news:
+            while (left := end - time.monotonic()) > 0:
+                if len(self.text) > self.seen:
+                    self.seen = len(self.text)
+                    end = min(end, time.monotonic() + 0.3)
+                else:
+                    self.news.wait(left)
         return self.text
 
     def expect(self, pattern: str, seconds: float) -> None:

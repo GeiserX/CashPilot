@@ -12,6 +12,7 @@ import { closeForm, draw, drawPage, formSaved, pageFoot, pageHead, renderPageErr
 import { Reads, state, visit } from "../app/store";
 import { showErrorToast, showInfoToast } from "../app/toast";
 import { renderFenceStatusLine } from "../render/fence_status";
+import { offeredFence } from "../render/not_offered";
 import { escapeHtml } from "../render/format";
 import { ht, t } from "../render/i18n";
 import { renderImageUpdatesCard } from "../render/imageupdates";
@@ -109,7 +110,7 @@ export async function renderSettings(current: AppState) {
         <main class="page-content">
           ${pageHead(t("main.settings.title"))}
           ${languageState ? renderLanguageCard(languageState) : ""}
-          <div id="mode-card-slot">${modeState ? renderModeCard(modeState, modeCardView, modeLeft) : modeMissing ? renderModeCardMissing(modeMissing) : ""}</div>
+          <div id="mode-card-slot">${modeState ? modeCard(modeState, current) : modeMissing ? renderModeCardMissing(modeMissing) : ""}</div>
           <div id="runtime-settings-slot">${renderRuntimeSettings(runtime)}</div>
           <section class="card" id="settings-variables">
             <div class="card-header">
@@ -120,7 +121,7 @@ export async function renderSettings(current: AppState) {
               <div class="save-row">${saveNoteSlot("save-settings-note")}<button class="primary compact-btn" id="save-settings">${ht("main.settings.env.save")}</button></div>
             </div>
             <div class="settings-list">
-              ${settings.environment.map((item) => renderEnvSetting(item, item.key === "isolation" ? renderFenceStatusLine(current.isolation, runtime, "small") : item.key === "runtimeProvider" ? runtimeProviderNote(runtime) : "")).join("")}
+              ${settings.environment.map((item) => renderEnvSetting(item, item.key === "isolation" ? renderFenceStatusLine(offeredFence(current.isolation, current), runtime, "small") : item.key === "runtimeProvider" ? runtimeProviderNote(runtime) : "")).join("")}
             </div>
           </section>
 
@@ -163,10 +164,6 @@ export async function renderSettings(current: AppState) {
     </div>
   `, (page) => {
     wireSettings(page);
-    // Rust refuses the whole save when one of these two changes.
-    if (notReady(current, "pairing")) {
-      for (const key of ["upstreamUrl", "upstreamKey"]) close(page.querySelector(`[data-setting="${key}"]`)?.closest(".setting-row"), `${key}-closed`, `<small data-not-ready>${ht("notReady.short")}</small>`);
-    }
     const noWithdraw = lacks(RevokeSessionRisk);
     if (noWithdraw && page.querySelector("[data-session-revoke]")) close(page.querySelector("[data-session-consent-card]"), "withdraw-closed", lacksLine(noWithdraw));
   });
@@ -251,10 +248,13 @@ function saveImageUpdates(mode: string) {
 }
 
 // Settings > How this computer runs: each switch shows its confirm screen first.
+const modeCard = (mode: ModeState, app: Parameters<typeof renderModeCard>[3]) =>
+  renderModeCard(mode, modeCardView, modeLeft, app, Date.now(), Boolean(lacks(RetryServerCommandsFirewallRemoval)));
+
 function redrawModeCard() {
   const slot = document.querySelector<HTMLElement>("#mode-card-slot");
   if (!slot || !modeState) return;
-  draw(slot, renderModeCard(modeState, modeCardView, modeLeft), wireModeCard);
+  draw(slot, modeCard(modeState, state), wireModeCard);
 }
 
 function wireModeCard(page: ParentNode) {

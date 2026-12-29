@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use support::docker::{AFTER, FakeDocker};
 use support::*;
 use tokio::runtime::Handle;
@@ -134,7 +134,7 @@ fn start_with_fault(
     parts.round = Duration::from_millis(50);
     let app = with_parts(parts);
     app.desktop
-        .start(options(dir, proxied_only), &Handle::current())
+        .start(options(dir, proxied_only), &Handle::current(), &a_turn())
         .unwrap();
     app
 }
@@ -173,8 +173,7 @@ async fn a_fault_in_the_first_round_keeps_no_loop_down() {
     let app = start_with_fault(&docker, dir.path(), false, ("order", 1));
     app.bell_with(FAULT).await;
     docker.wait_status(OTHER, "running").await;
-    let fence = || app.engines().lan_fence.filtered_network().is_some();
-    until("the filter", fence).await;
+    app.filtered().await;
     // A deploy that the other process did not finish is settled in a later round.
     left_by_a_deploy_of("earner", &docker, dir.path());
     docker.wait_status(EARNER, "running").await;
@@ -196,7 +195,7 @@ async fn a_fault_while_the_app_closes_ends_quietly() {
     };
     let app = with_parts(parts);
     app.desktop
-        .start(options(dir.path(), true), &Handle::current())
+        .start(options(dir.path(), true), &Handle::current(), &a_turn())
         .unwrap();
     let closing = app.cancellation_token();
     until("the close", || closing.is_cancelled()).await;
@@ -253,14 +252,7 @@ async fn a_stop_of_the_user_is_known_at_the_start() {
             _ => {}
         }
         let app = start(&docker, dir.path(), false);
-        let checked = || {
-            let status = app.engines().lan_fence.filtered_network();
-            status.is_some()
-        };
-        until("the filter", checked).await;
-        // It is over when this one has the fence.
-        let cancel = app.cancellation_token();
-        app.engines().lan_fence.reconcile(cancel).await.unwrap();
+        app.filtered().await;
         let starts = docker.asked(&format!("/containers/id-{GATED}/start"));
         assert_eq!(starts, how == "nobody", "{how}: {:#?}", docker.changes(0));
         app.close().await;
@@ -336,9 +328,7 @@ async fn closing_during_a_deploy_leaves_the_version_from_before() {
     let services = Arc::clone(&app.desktop.services);
     let deploy = tokio::spawn(async move {
         let opts = DeployOptions::default();
-        services
-            .deploy_service("earner", &BTreeMap::new(), opts)
-            .await
+        services.deploy("earner", &BTreeMap::new(), opts).await
     });
     docker.arrived(&create).await;
     let release = async {
@@ -445,8 +435,9 @@ async fn one_that_cannot_be_stopped_keeps_only_itself_down() {
     let bell = app.notifications().await.unwrap();
     let open = |n: &&Notification| n.message.starts_with("Could not finish changing: ");
     let named = bell.iter().find(open).unwrap().message.to_lowercase();
+    // The container that Docker did not stop, or the service while another change of it runs.
     assert!(
-        named.contains("earner") && !named.contains("other"),
+        named.contains("earner (") && !named.contains("other ("),
         "{named}"
     );
     let services = &app.desktop.services;
@@ -483,7 +474,7 @@ async fn an_engine_that_changes_during_its_order_is_not_touched() {
     parts.round = Duration::from_secs(2);
     let app = with_parts(parts);
     app.desktop
-        .start(options(dir.path(), true), &Handle::current())
+        .start(options(dir.path(), true), &Handle::current(), &a_turn())
         .unwrap();
     docker.arrived(&first).await;
     docker.set_id("ENGINE-2");
@@ -524,7 +515,7 @@ async fn an_engine_that_answers_late_is_not_touched_before_its_hold() {
     };
     let app = with_parts(parts);
     app.desktop
-        .start(options(dir.path(), true), &Handle::current())
+        .start(options(dir.path(), true), &Handle::current(), &a_turn())
         .unwrap();
     app.in_order().await;
     LATE.lock()
@@ -623,7 +614,7 @@ async fn a_start_that_is_refused_changes_nothing() {
     let app = put_together(docker.port);
     let refused = app
         .desktop
-        .start(options(dir.path(), true), &Handle::current());
+        .start(options(dir.path(), true), &Handle::current(), &a_turn());
     assert!(refused.is_err());
     let cancel = app.cancellation_token();
     let engines = app.engines();
@@ -708,7 +699,7 @@ async fn what_the_user_stopped_is_known_before_the_app_is_ready() {
     let desktop = Desktop::new(parts, events);
     *slot.lock().unwrap() = Arc::downgrade(&desktop.app);
     desktop
-        .start(options(dir.path(), false), &Handle::current())
+        .start(options(dir.path(), false), &Handle::current(), &a_turn())
         .unwrap();
     assert_eq!(seen.lock().unwrap()[0], (false, true, true));
     let app = Arc::clone(&desktop.app);
@@ -750,12 +741,17 @@ fn the_product_has_the_real_parts() {
         "isolation",
         "outdatedServices",
         "retryingDevices",
+        "collection",
+        "joining",
     ] {
         assert!(
             !open.iter().any(|name| name == part),
             "{part} is a stand-in"
         );
     }
+    // The firewall is only for a rule that an earlier version left.
+    assert!(!engines.firewall.stand_in());
+    assert!(open.iter().any(|name| *name == "serverCommands"));
     let catalog = desktop.services.catalog_provider().list_visible();
     assert!(catalog.len() > 20, "{}", catalog.len());
 }
@@ -778,4 +774,183 @@ async fn the_users_own_services_are_there_after_the_start() {
     let all = again.engines().catalog.entries();
     assert!(all.iter().any(|m| m.slug == made.slug), "{all:?}");
     again.close().await;
+}
+
+/// Docker can repeat what it was given. What the start and the rounds tell about a deploy that did
+/// not finish has no saved login, no secret of a service that the user made, and nothing that the
+/// container was started with.
+#[tokio::test]
+async fn what_became_of_a_deploy_is_told_without_a_login() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new(ENGINE);
+    let word = |what: &str| format!("{what}-{}", "x1".repeat(6));
+    let first = start(&docker, dir.path(), false);
+    first.in_order().await;
+    let saved = [("TOKEN".to_owned(), word("saved"))];
+    first.save_credentials("earner", &saved.into()).unwrap();
+    let mine = json!({
+        "name": "Mine", "image": "example/mine:1",
+        "env": [{"key": "WORD", "value": word("own"), "secret": true}],
+    });
+    let mine = serde_json::from_value(mine).unwrap();
+    let services = &first.desktop.services;
+    services.save_custom_service("", &mine).unwrap();
+    first.close().await;
+
+    let given = |round: &str| {
+        let mut c = made_by("attempt-0");
+        c["Env"] = json!([format!("GIVEN={}", word(round)), "LANG=C"]);
+        c
+    };
+    let says = |round: &str| {
+        let words = [word("saved"), word("own"), word(round)].join(" ");
+        docker.refuse_with(&format!("{round}: C cannot rename {words}"));
+    };
+    let unfinished = |slug: &str, round: &str| {
+        let name = format!("cashpilot-{slug}");
+        let aside = format!("{name}-replaced");
+        docker.add(&aside, slug, "exited", given(round));
+        let note = json!({
+            "service": slug, "old": format!("id-{aside}"), "oldAttempt": "attempt-0",
+            "startedAt": "2026-12-25T00:00:00Z", "attempt": "attempt-1",
+        });
+        write_note(dir.path(), ENGINE, &name, note);
+    };
+    docker.refuse("/rename");
+    says("begin");
+    unfinished("other", "begin");
+    let app = start_quick(&docker, dir.path(), false);
+    app.bell_with("begin: C cannot rename REDACTED REDACTED REDACTED")
+        .await;
+    app.in_order().await;
+    says("round");
+    unfinished("earner", "round");
+    app.bell_with("round: C cannot rename REDACTED REDACTED REDACTED")
+        .await;
+    let told = format!("{} {}", app.events.said(), app.bell().await);
+    assert!(!told.contains(&"x1".repeat(6)), "{told}");
+    app.close().await;
+}
+
+/// The loops that began a round, each with its app.
+static BEGAN: Mutex<Vec<(usize, &str)>> = Mutex::new(Vec::new());
+
+fn which(app: &Arc<DesktopApp>) -> usize {
+    Arc::as_ptr(app) as usize
+}
+
+/// How long the end of the app may take while Docker hangs: 1 s for the last answer to a question
+/// and 2 s for a helper container. The rest is for a computer that is busy.
+const SHORT_END: Duration = Duration::from_secs(5);
+
+/// Docker takes the connection of a round of `name` and never answers. The app ends at once all
+/// the same, so the background helper gives way to the window.
+async fn ends_while_a_round_hangs(name: &'static str) {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new(ENGINE);
+    let mut parts = parts(docker.port, Arc::new(keychain()));
+    parts.round = Duration::from_millis(50);
+    parts.each_round = |app, name| BEGAN.lock().unwrap().push((which(app), name));
+    let app = with_parts(parts);
+    let on = tokio::runtime::Handle::current();
+    let opts = options(dir.path(), false);
+    app.desktop.start(opts, &on, &a_turn()).unwrap();
+    app.in_order().await;
+    docker.hang();
+    let here = (which(&app.desktop.app), name);
+    let rounds = || {
+        let all = BEGAN.lock().unwrap();
+        all.iter().filter(|round| **round == here).count()
+    };
+    // The round that runs now can have its answer already, and the next one has none.
+    let before = rounds();
+    let asked = docker.requests().len();
+    until(name, || {
+        rounds() > before && docker.requests().len() > asked
+    })
+    .await;
+    let began = Instant::now();
+    app.close().await;
+    let took = began.elapsed();
+    assert!(took < SHORT_END, "{name}: {took:?}");
+    assert_eq!(app.events.errors(), [""; 0]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_docker_that_hangs_in_the_order_does_not_hold_up_the_end() {
+    ends_while_a_round_hangs("order").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_docker_that_hangs_in_the_deploys_does_not_hold_up_the_end() {
+    ends_while_a_round_hangs("deploys").await;
+}
+
+/// Docker hangs from one request of the check of the fence on, which begins right after the first
+/// round, or from a question of the hold, which is a step that goes on to its end.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn no_question_and_no_helper_holds_up_the_end() {
+    let mut all = tokio::task::JoinSet::new();
+    for (only_proxies, at) in [
+        (false, "GET /containers/json"),
+        (false, "GET /networks?"),
+        (false, "POST /networks/create"),
+        (false, "GET /networks/net-1"),
+        (false, "POST /containers/create?name=cashpilot-fence"),
+        (false, "/start"),
+        (false, "/wait?"),
+        (false, "/logs?"),
+        (false, "DELETE /containers/"),
+        (true, "GET /containers/id-cashpilot-earner/json"),
+    ] {
+        all.spawn(async move {
+            let dir = tempfile::tempdir().unwrap();
+            let docker = FakeDocker::new(ENGINE);
+            if only_proxies {
+                docker.add(EARNER, "earner", "running", json!({}));
+            }
+            docker.hang_at(at);
+            let app = start_quick(&docker, dir.path(), only_proxies);
+            docker.wait_for(at).await;
+            let began = Instant::now();
+            app.close().await;
+            (at, began.elapsed())
+        });
+    }
+    let took = all.join_all().await;
+    let late = |(_, took): &&(&str, Duration)| *took >= SHORT_END;
+    let late: Vec<_> = took.iter().filter(late).collect();
+    assert!(late.is_empty(), "{late:?}");
+}
+
+/// The guard of the network opens a session of its own for what it changes, and the end waits for
+/// that step. Docker hangs right there. An app that does not close waits 5 s for the answer, so the
+/// limit here is below that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn no_step_that_opens_its_own_session_holds_up_the_end() {
+    // The guard asks twice for its network before it creates it, and for the tunnels before it
+    // creates its helper container.
+    let network = ["GET /networks?", "GET /networks?"].as_slice();
+    let helper = ["cashpilot.role=tunnel"].as_slice();
+    let mut all = tokio::task::JoinSet::new();
+    for (step, before) in [("network", network), ("helper", helper)] {
+        for at in ["GET /_ping", "GET /info"] {
+            all.spawn(async move {
+                let dir = tempfile::tempdir().unwrap();
+                let docker = FakeDocker::new(ENGINE);
+                docker.hang_at_the_end_of(&[before, &[at]].concat());
+                let app = start(&docker, dir.path(), false);
+                docker.hung().await;
+                // Another part of the app can be the first that hangs.
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                let began = Instant::now();
+                app.close().await;
+                (step, at, began.elapsed())
+            });
+        }
+    }
+    let took = all.join_all().await;
+    let late = |(_, _, took): &&(&str, &str, Duration)| *took >= Duration::from_secs(4);
+    let late: Vec<_> = took.iter().filter(late).collect();
+    assert!(late.is_empty(), "{late:?}");
 }

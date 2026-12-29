@@ -4,7 +4,7 @@
 
 use crate::store::{purge_usage, record_usage, usage_hours};
 use crate::usage::{UsageView, build, fold, since};
-use cashpilot_desktop_app::{ContainerInfo, ContainerStats, DesktopApp};
+use cashpilot_desktop_app::{ContainerInfo, DesktopApp, add_stats};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -84,7 +84,7 @@ pub fn get_usage(app: &DesktopApp, days: i32, container: &str) -> Result<UsageVi
 /// A runtime or proxied-units read that fails (or a cancelled token) records nothing
 /// and never invokes `stall_hook` (`heartbeat_traffic.go:156-172`).
 pub async fn sample_usage_once_with_clock<C>(
-    app: &DesktopApp,
+    app: &Arc<DesktopApp>,
     extra_units: Option<&ExtraUnitsReader>,
     stall_hook: Option<&StallHook>,
     cancel: CancellationToken,
@@ -92,35 +92,74 @@ pub async fn sample_usage_once_with_clock<C>(
 ) where
     C: FnOnce() -> f64,
 {
-    let Ok(mut infos) = app.engines().runtime.list(cancel.clone()).await else {
+    let Ok(infos) = read_containers(app, extra_units, &cancel).await else {
         return;
     };
-    if cancel.is_cancelled() {
-        return;
-    }
+    keep_usage(app, infos, stall_hook, clock).await;
+}
+
+/// One reading of every container, with the `extra_units`. It is whole, or it is an error.
+pub async fn read_containers(
+    app: &Arc<DesktopApp>,
+    extra_units: Option<&ExtraUnitsReader>,
+    cancel: &CancellationToken,
+) -> Result<Vec<ContainerInfo>, String> {
+    let stopped = || match cancel.is_cancelled() {
+        true => Err("the reading was cancelled".to_owned()),
+        false => Ok(()),
+    };
+    let list = app.engines().runtime.list(cancel.clone()).await;
+    let mut infos = list.map_err(|e| e.to_string())?;
+    stopped()?;
     // Go's Docker `List` returns every container with its CPU, memory and network
     // reading already sampled (`internal/runtime/runtime.go:1233-1278`,
     // `statsForContainers`). The Rust runtime splits that into `list` and `stats`, so
     // the readings are merged here by container id before folding.
     merge_runtime_stats(app, &mut infos, cancel.clone()).await;
-    if cancel.is_cancelled() {
-        return;
-    }
+    stopped()?;
     if let Some(reader) = extra_units {
-        let Ok(extra) = reader(cancel.clone()).await else {
-            return;
-        };
-        if cancel.is_cancelled() {
-            return;
-        }
-        infos.extend(extra);
+        infos.extend(reader(cancel.clone()).await?);
+        stopped()?;
     }
+    Ok(infos)
+}
 
+/// Fold one reading into the usage and look for copies without traffic. `clock` is called now.
+pub async fn keep_usage(
+    app: &Arc<DesktopApp>,
+    infos: Vec<ContainerInfo>,
+    stall_hook: Option<&StallHook>,
+    clock: impl FnOnce() -> f64,
+) {
     // Taken after list + proxied reads finish (Go `usage_sampler.go:66`).
     let now_secs = clock();
 
+    // The store is on the disk, so nothing of it runs on an async worker. The app waits for this
+    // step before it closes, also when nobody waits for the answer here any more.
+    let Ok(step) = app.running().begin() else {
+        return;
+    };
+    let (app, stall_hook) = (Arc::clone(app), stall_hook.cloned());
+    let kept = tokio::task::spawn_blocking(move || {
+        let _step = step;
+        keep_reading(&app, &infos, stall_hook.as_ref(), now_secs);
+    });
+    if let Err(e) = kept.await
+        && e.is_panic()
+    {
+        std::panic::resume_unwind(e.into_panic());
+    }
+}
+
+/// Fold `infos` into the store, then the stall check, then the purge of the old rows.
+fn keep_reading(
+    app: &DesktopApp,
+    infos: &[ContainerInfo],
+    stall_hook: Option<&StallHook>,
+    now_secs: f64,
+) {
     let record_res = app
-        .with_store_mut(|store| record_usage(store, |baselines| fold(&infos, baselines, now_secs)));
+        .with_store_mut(|store| record_usage(store, |baselines| fold(infos, baselines, now_secs)));
     match record_res {
         Ok(Ok(())) => {}
         Ok(Err(err)) => {
@@ -135,7 +174,7 @@ pub async fn sample_usage_once_with_clock<C>(
 
     let now_unix = now_secs.floor() as i64;
     if let Some(hook) = stall_hook {
-        hook(&infos, now_unix);
+        hook(infos, now_unix);
     }
 
     let purge_res = app.with_store_mut(|store| purge_usage(store, now_unix));
@@ -164,33 +203,12 @@ async fn merge_runtime_stats(
     let Ok(stats) = app.engines().runtime.stats(cancel).await else {
         return;
     };
-    let by_id: HashMap<&str, &ContainerStats> = stats
-        .iter()
-        .filter(|s| !s.container_id.is_empty())
-        .map(|s| (s.container_id.as_str(), s))
-        .collect();
-    for info in infos.iter_mut() {
-        let Some(s) = by_id.get(info.container_id.as_str()) else {
-            continue;
-        };
-        if s.cpu_known {
-            info.cpu_percent = s.cpu_percent;
-            info.cpu_known = true;
-        }
-        if s.memory_known {
-            info.memory_mb = s.memory_mb;
-            info.memory_known = true;
-        }
-        if s.net_rx_bytes.is_some() || s.net_tx_bytes.is_some() {
-            info.net_rx_bytes = s.net_rx_bytes;
-            info.net_tx_bytes = s.net_tx_bytes;
-        }
-    }
+    add_stats(infos, &stats);
 }
 
 /// Take one usage reading stamped at fixed `now_secs`.
 pub async fn sample_usage_once(
-    app: &DesktopApp,
+    app: &Arc<DesktopApp>,
     extra_units: Option<&ExtraUnitsReader>,
     stall_hook: Option<&StallHook>,
     cancel: CancellationToken,

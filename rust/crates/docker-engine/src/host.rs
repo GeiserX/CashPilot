@@ -5,6 +5,9 @@
 //! under `contexts/meta/<sha256>/meta.json`, `DOCKER_CERT_PATH`/`DOCKER_TLS_VERIFY`,
 //! and runtime fallback sockets (Colima, Docker Desktop, rootless Docker, Podman).
 
+use crate::session::SessionError;
+use crate::transport::TransportError;
+use cashpilot_desktop_app::engine_state::EndpointState;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -105,6 +108,77 @@ impl EndpointTarget {
             }
         }
     }
+}
+
+/// What a failed session says about the socket or the pipe of `target` (Go `dialState`). It goes by
+/// the kind of the error, never by its text, which Windows translates.
+pub(crate) fn found_at(target: &EndpointTarget, why: &SessionError) -> EndpointState {
+    let local = matches!(
+        target,
+        EndpointTarget::Unix { .. } | EndpointTarget::Npipe { .. }
+    );
+    let SessionError::Transport(TransportError::Io(error)) = why else {
+        return EndpointState::Unknown;
+    };
+    match error.kind() {
+        std::io::ErrorKind::NotFound if local => EndpointState::Absent,
+        std::io::ErrorKind::PermissionDenied if local => EndpointState::Denied,
+        std::io::ErrorKind::ConnectionRefused if local => EndpointState::Refused,
+        _ => EndpointState::Unknown,
+    }
+}
+
+/// Whether the program of a container runtime is on the PATH (Go `detectTools`).
+pub(crate) fn has_a_tool(env: &ResolveEnv) -> bool {
+    let end = if env.is_windows { ".exe" } else { "" };
+    // Windows writes it `Path`.
+    let dirs = env
+        .vars
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("PATH"));
+    dirs.is_some_and(|(_, dirs)| {
+        std::env::split_paths(dirs).any(|dir| {
+            ["docker", "podman", "colima", "limactl", "nerdctl"]
+                .iter()
+                .any(|tool| dir.join(format!("{tool}{end}")).is_file())
+        })
+    })
+}
+
+/// Whether the files of a container runtime are at a place that is known.
+pub(crate) fn is_installed(env: &ResolveEnv) -> bool {
+    env.known_places.iter().any(|place| place.exists())
+}
+
+/// Where the files of a container runtime lie on this kind of computer (Go `knownInstallPath`):
+/// an app that the Finder opened has a short PATH. On Windows [`ThisPc`] knows it.
+///
+/// [`ThisPc`]: cashpilot_desktop_app::engine_state::ThisPc
+fn known_places() -> Vec<PathBuf> {
+    let places: &[&str] = if cfg!(target_os = "macos") {
+        &[
+            "/Applications/Docker.app",
+            "/usr/local/bin/docker",
+            "/opt/homebrew/bin/docker",
+            "/opt/homebrew/bin/colima",
+            "/opt/homebrew/bin/limactl",
+            "/opt/homebrew/bin/podman",
+            "/usr/local/bin/colima",
+            "/usr/local/bin/podman",
+            "/opt/podman/bin/podman",
+        ]
+    } else if cfg!(target_os = "linux") {
+        &[
+            "/usr/bin/docker",
+            "/usr/local/bin/docker",
+            "/usr/bin/podman",
+            "/usr/bin/nerdctl",
+            "/usr/bin/dockerd",
+        ]
+    } else {
+        &[]
+    };
+    places.iter().map(PathBuf::from).collect()
 }
 
 /// The name of the folder with what is noted about one engine. Its ID is the same however it is
@@ -256,6 +330,8 @@ pub struct ResolveEnv {
     pub home: Option<PathBuf>,
     pub default_socket: PathBuf,
     pub is_windows: bool,
+    /// Where the files of a container runtime can lie.
+    pub known_places: Vec<PathBuf>,
 }
 
 impl fmt::Debug for ResolveEnv {
@@ -266,6 +342,7 @@ impl fmt::Debug for ResolveEnv {
             .field("home", &self.home)
             .field("default_socket", &self.default_socket)
             .field("is_windows", &self.is_windows)
+            .field("known_places", &self.known_places)
             .finish()
     }
 }
@@ -282,6 +359,7 @@ impl ResolveEnv {
             home,
             default_socket: PathBuf::from(DEFAULT_UNIX_SOCKET),
             is_windows: cfg!(windows),
+            known_places: known_places(),
         }
     }
 

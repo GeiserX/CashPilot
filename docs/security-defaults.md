@@ -46,7 +46,7 @@ and older installs separately.
 | `allow_delete_critical` (per request) | refuses | Requires the owner's password and signed approval for the exact [critical volumes](#irreplaceable-state). Deletion is permanent. |
 | Alert delivery (ntfy / webhook / Telegram) | inert | Nothing is sent anywhere until you configure a target. |
 | `CASHPILOT_UPDATE_CHECK` | on | A few unauthenticated requests a day to GitHub's public releases endpoints, to tell you a newer CashPilotClub exists and whether one fixes a security problem. `off` stops it and the banner never appears. |
-| `CASHPILOT_EGRESS_DETECT` (worker) | on | One request an hour to a public IP-echo service, so the fleet can warn when two workers share an IP. With `off`, the worker cannot refresh its own [public IP firewall rule](isolation.md#lan-isolation-by-default), even with `CASHPILOT_EGRESS_IP` set. See [Egress IP](fleet.md#egress-ip-and-per-ip-limits). |
+| `CASHPILOT_EGRESS_DETECT` (worker) | on | One request an hour to a public IP-echo service, so the fleet can warn when two workers share an IP. While a proxied copy runs, also one request for each [tunnel address check](proxies.md#the-tunnel-watchdog), every 10 minutes by default. With `off`, the worker cannot refresh its own [public IP firewall rule](isolation.md#lan-isolation-by-default), even with `CASHPILOT_EGRESS_IP` set. See [Egress IP](fleet.md#egress-ip-and-per-ip-limits). |
 | Image selection | Digest pins for active and beta catalog images | A custom image can follow a moving tag. Pin its digest in [Advanced](configuration.md#a-services-image). The shipped Compose files use release series tags for CashPilotClub itself. |
 
 ### Additional operator controls

@@ -7,6 +7,7 @@ use crate::{EarningsApp, fields, store};
 use cashpilot_desktop_app::BoxFuture;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// Go `CredentialView`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,6 +73,9 @@ pub trait CredentialChecker: Send + Sync {
         creds: &'a BTreeMap<String, String>,
     ) -> BoxFuture<'a, CheckResult>;
 }
+
+/// What to ask the provider with, or the answer without asking it.
+type PreparedCheck = Result<(Arc<dyn CredentialChecker>, BTreeMap<String, String>), CheckResult>;
 
 /// Go `isCheckable`.
 pub fn is_checkable(slug: &str) -> bool {
@@ -186,12 +190,20 @@ impl EarningsApp {
     /// (`app_credentials.go:117-120`, `services/wallet.go:44-54`,
     /// `runtime/seedfile.go:149-164`): a typed seed is stripped and the stored
     /// legacy seed is carried over inside the write transaction.
-    fn save_prepared(&self, slug: &str, values: &BTreeMap<String, String>) -> Result<(), String> {
-        let seed = self
-            .catalog
-            .get(slug)
-            .and_then(|svc| svc.seed_key().map(str::to_owned));
-        let (to_save, keep) = match seed {
+    ///
+    /// A service that the catalog does not know is refused: nobody could say which of its
+    /// values is a wallet seed, so a typed seed would be stored.
+    ///
+    /// The caller holds [`cashpilot_desktop_app::DesktopApp::lock_explicit_credential_saves`].
+    pub fn save_credentials_locked(
+        &self,
+        slug: &str,
+        values: &BTreeMap<String, String>,
+    ) -> Result<(), String> {
+        let Some(service) = self.catalog.get(slug) else {
+            return Err(self.t("go.services.unknownService", &[("slug", slug)]));
+        };
+        let (to_save, keep) = match service.seed_key().map(str::to_owned) {
             Some(key) => {
                 let mut stripped = values.clone();
                 stripped.remove(&key);
@@ -206,7 +218,7 @@ impl EarningsApp {
 
     /// Go `ClearRemovedMark` (`services/manager.go:1184-1188`): a failure is
     /// recorded as a `remove_mark_error` event, never returned.
-    pub(crate) fn clear_removed_mark(&self, slug: &str) {
+    pub fn clear_removed_mark(&self, slug: &str) {
         let _ = self.app.with_store_mut(|store| {
             let cleared = store.write(|tx| store::clear_removed(tx, slug).map_err(Into::into));
             if let Err(err) = cleared {
@@ -228,7 +240,7 @@ impl EarningsApp {
         // The lock a deploy's form save also takes (Go `credentialsMu`).
         let mut saves = self.app.lock_explicit_credential_saves()?;
         let creds = self.with_saved_secrets(slug, values, false)?;
-        self.save_prepared(slug, &creds)?;
+        self.save_credentials_locked(slug, &creds)?;
         *saves.entry(slug.to_owned()).or_insert(0) += 1;
         drop(saves);
         self.clear_removed_mark(slug);
@@ -262,26 +274,45 @@ impl EarningsApp {
         Ok(())
     }
 
-    /// K03: Go `TestServiceCredentials` (`app_credential_check.go:57-80`).
-    pub async fn test_service_credentials(
+    /// Everything of a login check before the provider is asked: what to ask it with, or the
+    /// answer when it is not asked.
+    fn prepare_check(
         &self,
         slug: &str,
         values: &BTreeMap<String, String>,
-    ) -> Result<CheckResult, String> {
+    ) -> Result<PreparedCheck, String> {
         self.app.ready()?;
         let Some(checker) = self.checker.clone() else {
-            return Ok(CheckResult::outcome(CHECK_UNSUPPORTED));
+            return Ok(Err(CheckResult::outcome(CHECK_UNSUPPORTED)));
         };
         if !is_checkable(slug) || self.discontinued(slug) {
-            return Ok(CheckResult::outcome(CHECK_UNSUPPORTED));
+            return Ok(Err(CheckResult::outcome(CHECK_UNSUPPORTED)));
         }
         let creds = self.with_saved_secrets(slug, values, false)?;
         if let Err(wait) = self.claim_check(slug) {
-            return Ok(CheckResult {
+            return Ok(Err(CheckResult {
                 outcome: CHECK_COOLDOWN.to_owned(),
                 retry_after: wait,
-            });
+            }));
         }
+        Ok(Ok((checker, creds)))
+    }
+
+    /// K03: Go `TestServiceCredentials` (`app_credential_check.go:57-80`).
+    pub async fn test_service_credentials(
+        self: &Arc<Self>,
+        slug: &str,
+        values: &BTreeMap<String, String>,
+    ) -> Result<CheckResult, String> {
+        // The saved login is on the disk, and another task may hold the database.
+        let (this, name, values) = (Arc::clone(self), slug.to_owned(), values.clone());
+        let prepared = tokio::task::spawn_blocking(move || this.prepare_check(&name, &values))
+            .await
+            .map_err(|e| e.to_string())??;
+        let (checker, creds) = match prepared {
+            Ok(ready) => ready,
+            Err(answer) => return Ok(answer),
+        };
         Ok(self
             .app
             .cancellation_token()

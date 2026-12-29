@@ -1,3 +1,7 @@
+#[path = "support/no_vm.rs"]
+mod no_vm;
+use no_vm::NoVm;
+
 use cashpilot_desktop_runtime::{
     client_id::{ClientIdentity, device_hostname},
     config::{
@@ -112,6 +116,7 @@ fn with_ctx<T>(ctx: &TestContext<'_>, act: impl FnOnce(&TakeoverContext<'_>) -> 
         ctx.keychain,
         &FixedTestClock,
     )
+    .with_vm_host(&NoVm)
     .with_legacy_hostname("my-macbook"))
 }
 
@@ -369,9 +374,12 @@ impl UninstallHooks for FakeUninstallHooks {
                 reason: reason.clone(),
             };
         }
+        let ending = format!(":{pid}");
+        let is_stop = |e: &String| e.starts_with("stop_native:") && e.ends_with(&ending);
+        let stopped = self.events().iter().any(is_stop);
         match self.live_identities.get(&pid) {
-            Some(id) => ProcessProbe::Alive(id.clone()),
-            None => ProcessProbe::NotFound,
+            Some(id) if !stopped => ProcessProbe::Alive(id.clone()),
+            _ => ProcessProbe::NotFound,
         }
     }
 
@@ -441,6 +449,12 @@ fn fixture_pairing_worker() -> String {
     test_fixture_value("pairing-worker-464")
 }
 
+/// What 2.3 leaves of its list when the user removes the last service that runs without Docker.
+fn remove_the_native_service(app_dir: &Path) {
+    fs::write(app_dir.join("native/state.json"), r#"{"entries":{}}"#).unwrap();
+}
+
+/// It has a service that runs without Docker, so this version does not take it over as it is.
 fn build_go_230_fixture(app_dir: &Path) -> (MasterKey, FakeKeychain, String) {
     let master_key = MasterKey::generate().unwrap();
     let cred_plaintext = serde_json::json!({
@@ -482,6 +496,8 @@ fn build_go_230_fixture(app_dir: &Path) -> (MasterKey, FakeKeychain, String) {
         "fleetServerEnabled": false,
         "upstreamUrl": "https://hub.example.com:8443",
         "mode": "follower",
+        // With them on, this version does not take over.
+        "serverCommandsOff": true,
         "pairingRevision": "rev-230-abc"
     });
     fs::write(
@@ -748,8 +764,20 @@ fn c2_no_mint_native_state_env_enc() {
         serde_json::to_vec_pretty(&state).unwrap(),
     )
     .unwrap();
-    assert!(has_any_ciphertext(None, tmp.path()).unwrap());
-    assert_refuses_mint_for_db(&tmp);
+    let needs_its_key = has_any_ciphertext(None, tmp.path()).unwrap();
+    assert!(needs_its_key);
+    let empty_kc = FakeKeychain {
+        always_present: false,
+        ..Default::default()
+    };
+    let why = resolve_master_key(&empty_kc, tmp.path(), needs_its_key, true).unwrap_err();
+    assert!(why.to_string().contains("refusing to mint"), "{why}");
+    // The takeover ends before it asks for a key, because of the service itself.
+    let env = BTreeMap::new();
+    let out = run_takeover_ctx(&test_ctx(tmp.path(), None, &env, &empty_kc)).unwrap();
+    assert_eq!(out.reason, "feature_missing", "{out:?}");
+    assert_eq!(empty_kc.set_count(), 0);
+    assert!(!tmp.path().join(".credential_key").exists());
 }
 
 // =========================================================================
@@ -1002,7 +1030,21 @@ fn row24_daemon_takeover_from_go_230_migrates_data_preserving_keychain_and_crede
         &reg,
         &keychain,
         &clock,
+    )
+    .with_vm_host(&NoVm);
+    // The helper leaves the earlier version alone while a service runs without Docker.
+    let refused = run_takeover(&tk).unwrap();
+    assert_eq!(refused.reason, "feature_missing", "{refused:?}");
+    assert_eq!(refused.registration, RegistrationStatus::Unchanged);
+    // M2: native/state.json stays plaintext in Go's exact {"entries": {...}} format (no envEnc)
+    let list = load_native_registry(tmp.path()).unwrap().unwrap();
+    let earnapp = &list.entries["earnapp"];
+    assert!(earnapp.env_enc.is_none());
+    assert_eq!(
+        read_native_entry_env(earnapp, &master_key).unwrap(),
+        vec![fixture_earnapp_env()]
     );
+    remove_the_native_service(tmp.path());
     let outcome = run_takeover(&tk).unwrap();
     assert_eq!(outcome.state, TakeoverState::Done, "{outcome:?}");
     assert!(outcome.migrated);
@@ -1034,15 +1076,6 @@ fn row24_daemon_takeover_from_go_230_migrates_data_preserving_keychain_and_crede
     assert_eq!(
         String::from_utf8(master_key.decrypt(&enc).unwrap()).unwrap(),
         expected_cred
-    );
-
-    // M2: native/state.json stays plaintext in Go's exact {"entries": {...}} format (no envEnc)
-    let reg = load_native_registry(tmp.path()).unwrap().unwrap();
-    let earnapp = &reg.entries["earnapp"];
-    assert!(earnapp.env_enc.is_none());
-    assert_eq!(
-        read_native_entry_env(earnapp, &master_key).unwrap(),
-        vec![fixture_earnapp_env()]
     );
 
     // Pairing kept (and server-commands-firewall.json `{}` was NOT treated as 1.x!)
@@ -1283,6 +1316,8 @@ fn row30_rollback_to_230_and_reupgrade_to_30() {
             Some(test_fixture_value("repocket-1219").as_str())
         );
     };
+    let native_list = fs::read(tmp.path().join("native/state.json")).unwrap();
+    remove_the_native_service(tmp.path());
     let out1 = run_takeover_ctx(&ctx).unwrap();
     assert_eq!(out1.state, TakeoverState::Done, "{out1:?}");
     let (cfg1, _) = load_config(tmp.path()).unwrap();
@@ -1311,8 +1346,8 @@ fn row30_rollback_to_230_and_reupgrade_to_30() {
     );
     drop(db);
 
-    let reg = load_native_registry(tmp.path()).unwrap().unwrap();
-    assert_eq!(reg.entries["earnapp"].env, vec![fixture_earnapp_env()]);
+    let list = load_native_registry(tmp.path()).unwrap().unwrap();
+    assert!(list.entries.is_empty());
 
     // 2.3.0 rewrites config.json dropping the 6 new 3.0 fields
     let rolled_back_cfg = serde_json::json!({
@@ -1333,6 +1368,10 @@ fn row30_rollback_to_230_and_reupgrade_to_30() {
         serde_json::to_vec_pretty(&rolled_back_cfg).unwrap(),
     )
     .unwrap();
+
+    // In 2.3.0 the user ran a service without Docker again. This version worked here before, so it
+    // looks after that service by the same list.
+    fs::write(tmp.path().join("native/state.json"), &native_list).unwrap();
 
     // Re-upgrade to 3.0 re-carries the 6 env vars cleanly (no marker!) and keeps UUID
     let out2 = run_takeover_ctx(&ctx).unwrap();
@@ -1590,6 +1629,12 @@ fn d11_metrics_requires_fleet_key_and_secrets_never_print() {
             .any(|r| r.label == "Data folder" && r.value == "/custom/folder")
     );
     assert!(rows.iter().all(|r| !r.label.contains("CASHPILOT_")));
+    let secrets = rows.iter().find(|r| r.key == "earnerSecrets").unwrap();
+    assert_eq!(secrets.value, "env", "nothing is set");
+    cfg.earner_secrets = Some(" FILE ".to_owned());
+    let rows_file = settings_rows(&cfg, Path::new("/custom/folder"));
+    let secrets = rows_file.iter().find(|r| r.key == "earnerSecrets").unwrap();
+    assert_eq!(secrets.value, "file", "as the deploy reads it");
     assert!(
         rows.iter()
             .all(|r| r.key != "timezone" && r.key != "autoUpdate")
@@ -1627,9 +1672,9 @@ fn item6_parse_errors_never_echo_secrets() {
 }
 
 #[test]
-fn item7_corrupt_native_state_is_tolerated_with_a_readable_key() {
-    // Corrupt native/state.json is tolerated when a readable master key already exists,
-    //    even with NO encrypted credential row in SQLite (no encrypted-DB shortcut).
+fn item7_corrupt_native_state_refuses_with_a_readable_key_too() {
+    // Nobody knows which services a corrupt native/state.json had, and 2.3 cannot read it either.
+    // A readable master key does not change that.
     let tmp = TempDir::new().unwrap();
     let (_, keychain, _) = build_go_230_fixture(tmp.path());
     {
@@ -1643,9 +1688,9 @@ fn item7_corrupt_native_state_is_tolerated_with_a_readable_key() {
     .unwrap();
     let env = BTreeMap::new();
     let ctx = test_ctx(tmp.path(), None, &env, &keychain);
-    assert_ne!(check(&ctx).exit_code, 1);
+    assert_eq!(check(&ctx).exit_code, 1);
     let out = run_takeover_ctx(&ctx).unwrap();
-    assert_eq!(out.state, TakeoverState::Done, "{out:?}");
+    assert_eq!(out.reason, "feature_unknown", "{out:?}");
 }
 
 #[test]
@@ -2341,6 +2386,7 @@ fn r18_config_lock_wait_stays_within_the_window_takeover_deadline() {
                 &kc,
                 clock_ref,
             )
+            .with_vm_host(&NoVm)
             .with_timeouts(
                 deadline,
                 Duration::from_millis(50),
@@ -2431,6 +2477,7 @@ fn r19_registration_lock_wait_stays_within_the_window_takeover_deadline() {
         &kc,
         &clock,
     )
+    .with_vm_host(&NoVm)
     .with_timeouts(
         Duration::from_millis(3_000),
         Duration::from_millis(50),
@@ -2449,7 +2496,7 @@ fn r19_registration_lock_wait_stays_within_the_window_takeover_deadline() {
 fn r20c_legacy(app: &Path) {
     fs::write(
         app.join("config.json"),
-        r#"{"firstRunComplete":true,"mode":"standalone"}"#,
+        r#"{"firstRunComplete":true,"mode":"lead"}"#,
     )
     .unwrap();
 }
@@ -2532,4 +2579,131 @@ fn r20h_e_a_1x_pairing_file_without_config_is_refused() {
     assert_eq!(out.state, TakeoverState::Refused, "{out:?}");
     assert_eq!(out.reason, "desktop_1x", "{out:?}");
     assert!(!app.join("config.json").exists());
+}
+
+#[test]
+fn earlier_desktop_leave_keeps_empty_files_through_check_and_takeover() {
+    use cashpilot_desktop_runtime::handover::guard::check_upgrade;
+    let dir = TempDir::new().unwrap();
+    let app = dir.path();
+    // Leave in 1.7.0 writes both empty files when there is no keychain.
+    // Opening the folder in 2.3.0 keeps them and the choice to run as lead.
+    fs::write(
+        app.join("config.json"),
+        r#"{"firstRunComplete":true,"mode":"lead"}"#,
+    )
+    .unwrap();
+    let files = [".upstream_worker_key", ".upstream_enrolment_key"];
+    for name in files {
+        fs::write(app.join(name), []).unwrap();
+    }
+    let env = BTreeMap::new();
+    let kc = FakeKeychain::default();
+    let ctx = test_ctx(app, None, &env, &kc);
+    assert_eq!(check_upgrade(app, &env, &NoopRegistrar, &NoVm), Ok(true));
+    let report = check(&ctx);
+    assert_ne!(report.exit_code, 1, "{report:?}");
+    let result = run_takeover_ctx(&ctx).unwrap();
+    assert_eq!(result.state, TakeoverState::Done, "{result:?}");
+    for name in files {
+        assert!(fs::read(app.join(name)).unwrap().is_empty());
+    }
+}
+
+#[test]
+fn earlier_desktop_only_blank_regular_files_count_as_cleared() {
+    use cashpilot_desktop_runtime::config::LEGACY_1X_FILES;
+    let dir = TempDir::new().unwrap();
+    let detect = || detect_desktop_1x(dir.path(), &DesktopConfig::default());
+    for name in LEGACY_1X_FILES {
+        let path = dir.path().join(name);
+        fs::write(&path, " \r\n\t").unwrap();
+        assert_eq!(detect(), None);
+        for body in [vec![b'x'], vec![0xff], vec![b' '; 65537]] {
+            fs::write(&path, body).unwrap();
+            assert!(detect().is_some(), "{name}");
+        }
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(detect().is_some(), "{name}");
+        fs::remove_dir(&path).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::write(&path, []).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+            // Root may still be able to open a mode-000 file.
+            if fs::File::open(&path).is_err() {
+                assert!(detect().is_some(), "{name}");
+            }
+            fs::remove_file(&path).unwrap();
+            let empty = dir.path().join("empty");
+            fs::write(&empty, []).unwrap();
+            std::os::unix::fs::symlink(empty, &path).unwrap();
+            assert!(detect().is_some(), "{name}");
+            fs::remove_file(path).unwrap();
+        }
+    }
+}
+
+#[test]
+fn earlier_desktop_current_revision_retires_old_files_even_after_leave() {
+    let dir = TempDir::new().unwrap();
+    let app = dir.path();
+    let old = app.join(".upstream_worker_key");
+    fs::write(&old, "leftover").unwrap();
+    let mut cfg = DesktopConfig {
+        pairing_revision: "current".into(),
+        ..Default::default()
+    };
+    let pairing = app.join("pairing.json");
+    assert!(detect_desktop_1x(app, &cfg).is_some());
+    for raw in ["{", "{}", r#"{"revision":""}"#, r#"{"revision":"other"}"#] {
+        fs::write(&pairing, raw).unwrap();
+        assert!(detect_desktop_1x(app, &cfg).is_some(), "{raw}");
+    }
+    cfg.pairing_revision = "  ".into();
+    fs::write(&pairing, r#"{"revision":"  "}"#).unwrap();
+    assert!(detect_desktop_1x(app, &cfg).is_some());
+    cfg.pairing_revision = "current".into();
+    let valid = r#"{"revision":"current"}"#;
+    fs::write(&pairing, format!("{valid}{}", " ".repeat(65536))).unwrap();
+    assert!(detect_desktop_1x(app, &cfg).is_some());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::write(&pairing, valid).unwrap();
+        fs::set_permissions(&pairing, fs::Permissions::from_mode(0o000)).unwrap();
+        if fs::File::open(&pairing).is_err() {
+            assert!(detect_desktop_1x(app, &cfg).is_some());
+        }
+        fs::remove_file(&pairing).unwrap();
+        let other = app.join("other");
+        fs::write(&other, valid).unwrap();
+        std::os::unix::fs::symlink(other, &pairing).unwrap();
+        assert!(detect_desktop_1x(app, &cfg).is_some());
+        fs::remove_file(&pairing).unwrap();
+    }
+    for server in ["https://example.invalid", ""] {
+        cfg.upstream_url = server.into();
+        cfg.mode = if server.is_empty() {
+            "lead"
+        } else {
+            "follower"
+        }
+        .into();
+        let raw = serde_json::json!({"revision":"current","serverUrl":server});
+        fs::write(&pairing, raw.to_string()).unwrap();
+        assert_eq!(detect_desktop_1x(app, &cfg), None);
+        assert_eq!(fs::read_to_string(&old).unwrap(), "leftover");
+    }
+    cfg.pairing_revision.clear();
+    cfg.upstream_url = "https://example.invalid".into();
+    assert!(detect_desktop_1x(app, &cfg).is_some());
+    fs::remove_file(old).unwrap();
+    assert!(
+        detect_desktop_1x(app, &cfg)
+            .unwrap()
+            .contains("missing pairingRevision")
+    );
 }

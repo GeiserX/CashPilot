@@ -36,6 +36,14 @@ const HA_SOCKET_GID: u32 = 1001;
 const DEFAULT_SOCKET_GID: u32 = 1000;
 const HA_ALLOWED_DEVICES: &[&str] = &["/dev/net/tun"];
 
+/// Prints a tunnel's exit once it is up.
+pub const TUNNEL_READY_COMMAND: &[&str] = &["cat", "/run/ready"];
+/// Whether `cp-watch` stopped this tunnel.
+pub const TUNNEL_TRIPPED_COMMAND: &[&str] = &["test", "-e", "/run/tripped"];
+/// Asks a tunnel for its exit now. `cp-probe` ends within about 35 s by its own limits;
+/// `timeout` ends a stuck one, so it never stays behind.
+pub const TUNNEL_PROBE_COMMAND: &[&str] = &["timeout", "45", "cp-probe"];
+
 const CHAIN_READ: &str = r#"T=""; command -v timeout >/dev/null 2>&1 && T="timeout 5"; $T iptables-nft -t nat -S {chain} 2>/dev/null; if grep -qx nat /proc/net/ip_tables_names 2>/dev/null; then $T iptables-legacy -t nat -S {chain} 2>/dev/null; $T iptables -t nat -S {chain} 2>/dev/null; else case "$($T iptables -V 2>/dev/null)" in *nf_tables*) $T iptables -t nat -S {chain} 2>/dev/null;; esac; fi"#;
 
 const ALLOWED_CALLS: &[(&str, &str)] = &[
@@ -181,7 +189,14 @@ fn collect_yaml_files(dir: &Path, out: &mut Vec<PathBuf>) -> io::Result<()> {
 fn extract_commands(
     entries: impl IntoIterator<Item = (String, String)>,
 ) -> Result<Vec<Vec<String>>, PolicyError> {
-    let mut found: Vec<Vec<String>> = vec![vec!["cat".to_owned(), "/run/ready".to_owned()]];
+    let mut found: Vec<Vec<String>> = [
+        TUNNEL_READY_COMMAND,
+        TUNNEL_TRIPPED_COMMAND,
+        TUNNEL_PROBE_COMMAND,
+    ]
+    .iter()
+    .map(|argv| argv.iter().map(|&arg| arg.to_owned()).collect())
+    .collect();
 
     for (path, text) in entries {
         let doc: serde_norway::Value =

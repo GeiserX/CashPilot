@@ -41,6 +41,8 @@ pub struct Due {
     pub hold: tokio::sync::Notify,
     /// The setting of the LAN fence changed.
     pub fence: tokio::sync::Notify,
+    /// The IP checks were turned on or off.
+    pub ip_checks: tokio::sync::Notify,
 }
 
 impl RunningWork {
@@ -61,6 +63,19 @@ impl RunningWork {
     /// Let nothing new begin.
     pub(crate) fn close(&self) {
         self.now().closing = true;
+    }
+
+    /// Let nothing new begin, but only when no step runs now. `false`: one runs, and nothing was
+    /// closed.
+    pub fn close_when_idle(&self) -> bool {
+        let mut now = self.now();
+        now.closing |= now.steps == 0;
+        now.steps == 0
+    }
+
+    /// How many steps run now.
+    pub fn count(&self) -> usize {
+        self.now().steps
     }
 
     /// Wait until no step runs, `limit` at most. Answers how many still do. It blocks its thread,
@@ -90,6 +105,17 @@ impl Drop for Work {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_idle_close_leaves_a_step_and_the_door_alone() {
+        let running = RunningWork::default();
+        let step = running.begin().unwrap();
+        assert!(!running.close_when_idle());
+        drop(running.begin().unwrap());
+        drop(step);
+        assert!(running.close_when_idle());
+        assert!(running.begin().is_err());
+    }
 
     #[test]
     fn a_wait_ends_with_the_last_step() {

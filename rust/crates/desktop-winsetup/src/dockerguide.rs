@@ -86,7 +86,15 @@ fn step_after(id: &str) -> &'static [&'static str] {
 
 /// Derive the Windows Docker setup checklist (A1–A12)
 /// (Go `winvm.DockerSteps`, `internal/winvm/dockerguide.go:106-135`).
-pub fn docker_steps(f: &HostFacts, reason: &str, local: bool, locale: &str) -> Vec<Step> {
+///
+/// `without_docker`: this version can run apps without Docker on this computer.
+pub fn docker_steps(
+    f: &HostFacts,
+    reason: &str,
+    local: bool,
+    without_docker: bool,
+    locale: &str,
+) -> Vec<Step> {
     if !f.supported || f.os != "windows" {
         return Vec::new();
     }
@@ -97,7 +105,7 @@ pub fn docker_steps(f: &HostFacts, reason: &str, local: bool, locale: &str) -> V
 
     let mut steps = vec![
         windows_step(f, proven, locale),
-        virtualization_step(f, linux_proven, locale),
+        virtualization_step(f, linux_proven, without_docker, locale),
     ];
     if wsl_backend {
         steps.push(wsl_feature_step(f, linux_proven, locale));
@@ -251,7 +259,7 @@ fn windows_step(f: &HostFacts, proven: bool, locale: &str) -> Step {
     s
 }
 
-fn virtualization_step(f: &HostFacts, proven: bool, locale: &str) -> Step {
+fn virtualization_step(f: &HostFacts, proven: bool, without_docker: bool, locale: &str) -> Step {
     let mut s = Step {
         id: "a2".to_owned(),
         title: i18n::t(locale, "go.winvm.guide.a2.title", &[]),
@@ -275,7 +283,12 @@ fn virtualization_step(f: &HostFacts, proven: bool, locale: &str) -> Step {
         s.help_url = VIRTUALIZATION_HELP_URL.to_owned();
     } else if f.virtualization == Tri::Yes && f.hypervisor_present == Tri::No && f.slat == Tri::No {
         s.state = STEP_NEEDS_YOU.to_owned();
-        s.text = i18n::t(locale, "go.winvm.guide.a2.noSLAT", &[]);
+        let text = if without_docker {
+            "go.winvm.guide.a2.noSLAT"
+        } else {
+            "go.winvm.guide.a2.noSLAT.dockerOnly"
+        };
+        s.text = i18n::t(locale, text, &[]);
     } else if f.virtualization == Tri::Yes {
         s.state = STEP_DONE.to_owned();
         s.text = i18n::t(locale, "go.winvm.guide.a2.on", &[]);

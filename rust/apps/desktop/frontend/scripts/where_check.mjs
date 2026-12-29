@@ -24,7 +24,7 @@
 //   node scripts/where_check.mjs      # against ./.harness-build
 
 import { runWorkerDeploy, whereChoice, whereChoiceSection, workerDeployText } from "../.harness-build/render/where.js";
-import { copyCommandQuestion, workerCopiesSection } from "../.harness-build/render/workercopies.js";
+import { copiesOfCommand, copyCommandQuestion, workerCopiesSection } from "../.harness-build/render/workercopies.js";
 import { renderWizardServiceSetup } from "../.harness-build/render/wizard.js";
 
 let failures = 0;
@@ -166,6 +166,9 @@ const ok = { ask: "", message: "", worker: "attic", containerId: "c1", notes: nu
   check("RULE 6: Remove uses the web UI's words and says the other copy goes",
     copyCommandQuestion("remove", "honeygain", 1, "garage", copies) === "Remove honeygain from garage? This will stop and delete the container. Its other copy goes too. Its data is kept for a later deploy.",
     copyCommandQuestion("remove", "honeygain", 1, "garage", copies));
+  const more = [...copies, { slug: "honeygain", status: "running", instance: 3, managed: false }, { slug: "grass", status: "running", instance: 4, managed: true }];
+  check("RULE 6: a yes covers the copies that the question named, and no other",
+    JSON.stringify([copiesOfCommand("honeygain", 1, more), copiesOfCommand("honeygain", 2, more)]) === "[[1,2],[2]]");
   check("RULE 6: removing copy 2 names it",
     copyCommandQuestion("remove", "honeygain", 2, "garage", copies) === "Remove copy 2 of honeygain from garage? This will stop and delete the container. Its data is kept.");
 }

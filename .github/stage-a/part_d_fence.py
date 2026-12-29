@@ -43,6 +43,7 @@ def fake_lan(run: Run) -> None:
         proc = subprocess.Popen([*prefix, sys.executable, "-m", "http.server", str(port), "--bind", "::", "--directory", str(folder)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         run.on_cleanup("listener", lambda proc=proc: (proc.terminate(), proc.wait(10)))
     wait_for("LAN listener", lambda: sh("curl", "-fsS", "-m", "2", f"http://{LAN4}:{LAN_PORT}/", check=False).returncode == 0, 15)
+    wait_for("listener of this host", lambda: sh("curl", "-fsS", "-m", "2", f"http://127.0.0.1:{HOST_PORT}/", check=False).returncode == 0, 15)
 
 
 def probe(network: str, targets: dict[str, str]) -> dict[str, bool]:

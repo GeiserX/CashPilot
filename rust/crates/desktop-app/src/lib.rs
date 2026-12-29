@@ -7,10 +7,13 @@
 
 #![deny(unsafe_code)]
 
+mod activity_notices;
 pub mod app;
 pub mod credentials;
+pub mod engine_state;
 pub mod events;
 pub mod i18n;
+mod image_notices;
 pub mod language;
 pub mod links;
 pub mod logs;
@@ -30,13 +33,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::path::Path;
 
+pub use activity_notices::activity_notifications;
 pub use app::{
-    CatalogEntryMeta, DesktopApp, DeviceLinkMeta, Engines, PairingSlotClearStatus, StartupOptions,
-    clear_pairing_credential, device_hostname, image_outdated, pairing_slot_owner_id,
-    publish_pairing_credential, read_pairing_owned, split_image,
+    CatalogEntryMeta, DesktopApp, DeviceLinkMeta, Engines, HiddenTexts, PairingSlotClearStatus,
+    StartupOptions, clear_pairing_credential, device_hostname, image_outdated,
+    pairing_slot_owner_id, publish_pairing_credential, read_pairing_owned, split_image,
 };
 pub use credentials::{
-    CredentialError, decode_credentials_blob, decrypt_field, delete_credentials,
+    CredentialError, credentials_on, decode_credentials_blob, decrypt_field, delete_credentials,
     delete_credentials_with_key, encode_credentials_blob, encrypt_field, get_credentials,
     list_credential_slugs, save_credentials, save_credentials_keeping,
 };
@@ -47,7 +51,7 @@ pub use events::{
     EVENT_APP_NOTICE, EventSink, NoopEventSink,
 };
 pub use language::{LanguageOption, LanguageState, shipped_languages, tray_labels_for};
-pub use links::{check_link, server_link, shown_address};
+pub use links::{address_without_login, check_link, server_link, shown_address};
 pub use logs::{
     DEFAULT_LOG_CAP_BYTES, LOGS_SUBDIR, RotatingLogWriter, ensure_logs_dir, logs_dir,
     read_log_tail, rotated_path,
@@ -65,28 +69,29 @@ pub use secret_copy::{
 pub use settings::{
     CollectorSetting, DesktopConfigView, EnvSetting, IP_QUALITY_LISTS, IpChecksView, IpGeoStatus,
     IpQualityListStatus, MAX_MINER_DEVICES, SUPPORTED_CURRENCIES, SaveSettingsOutcome,
-    SettingsState, clean_ip_checks_mode, first_lan_address, fleet_url_for, is_supported_currency,
-    join_host_port, proxied_only, supported_currencies, validate_miners_list,
-    validate_new_server_url, validate_server_url,
+    SettingsState, bare_host, clean_ip_checks_mode, cleartext_allowed, first_lan_address,
+    fleet_url_for, is_metadata_ip, is_supported_currency, join_host_port, proxied_only,
+    supported_currencies, validate_miners_list, validate_new_server_url, validate_server_url,
 };
 pub use state::{
     AppState, DeploymentRecord, EarningsRecord, EarningsSummary, NotOffered, PendingDeviceLink,
-    ReminderItem, RemindersView, RouteState,
+    ReminderItem, RemindersView, RouteState, ServiceCopy,
 };
 pub use traits::{
     BoundContainerSession, BoxFuture, CatalogProvider, ContainerDetails, ContainerError,
     ContainerEvent, ContainerInfo, ContainerRuntime, ContainerShape, ContainerStats, DataMount,
     DeploySpec, DirectHold, DirectServices, DirectSettled, DirectStart, EmptyCatalogProvider,
-    FenceNetwork, FenceStatus, Firewall, FirewallError, FirewallRuleGuard, FirewallRuleSpec,
-    FirewallRuleState, HeldSlug, HoldStep, JoinRequest, JoinResult, Keychain,
-    KeychainBackendAdapter, KeychainError, LanFence, MarkStopped, MountSpec, NOT_ON_NETWORK,
-    NoopSchedulerProvider, NoopUpstreamProvider, OsKeychainEngine, PairingEnroller, PairingError,
-    PortMapping, RegistrarError, RemovalPlan, RemoveOptions, RouteError, RuntimeStatus,
-    STAND_IN_REASON, SchedulerProvider, ServiceDefinition, ServiceRegistrar, ServiceScope,
-    ServiceStatus, ServiceTrigger, SlugLocker, SlugReleaseGuard, StartGate, StopNote,
-    UnavailableContainerRuntime, UnavailableFirewall, UnavailableLanFence,
-    UnavailablePairingEnroller, UnavailableServiceRegistrar, UpstreamProvider, stopped_by_user,
-    wait_for_lock,
+    FenceNetwork, FenceStatus, FilteredNetwork, Firewall, FirewallError, FirewallRuleGuard,
+    FirewallRuleSpec, FirewallRuleState, HeldSlug, HoldStep, JoinRequest, JoinResult, Keychain,
+    KeychainBackendAdapter, KeychainError, LanFence, LocalImage, MarkStopped, MountSpec,
+    NOT_ON_NETWORK, NoopSchedulerProvider, NoopUpstreamProvider, OsKeychainEngine, PairingEnroller,
+    PairingError, PortMapping, RegistrarError, RemovalPlan, RemovalResult, RemoveOptions,
+    RouteError, RuntimeStatus, STAND_IN_REASON, SchedulerProvider, ServiceDefinition,
+    ServiceRegistrar, ServiceScope, ServiceStatus, ServiceTrigger, SlugLocker, SlugReleaseGuard,
+    StartGate, StopNote, TakenContainer, TakenMount, TakenRole, UnavailableContainerRuntime,
+    UnavailableFirewall, UnavailableLanFence, UnavailablePairingEnroller,
+    UnavailableServiceRegistrar, UpstreamProvider, WalletFile, WalletReport, WalletWords,
+    add_stats, stopped_by_user, wait_for_lock,
 };
 #[cfg(any(test, feature = "fakes"))]
 pub use traits::{

@@ -4,6 +4,12 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import threading
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import datetime
 
 from stagea import HARMLESS, NEW, OLD, Run, Stack, docker, guard, inspect, sh, shipped_compose, wait_for
 
@@ -11,7 +17,48 @@ REGISTRY = os.environ.get("STAGE_A_REGISTRY", "127.0.0.1:5000")
 SERIES = ".".join(NEW.split(".")[:2])
 OLD_SERIES = ".".join(OLD.split(".")[:2])
 BOTH = ("cashpilot-ui", "cashpilot-worker")
-run = Run("c", __doc__, {"good-tag": "missing tag: the old containers keep running", "no-new-image": "4.0 update: new worker"})
+#: A worker reports every 60 seconds, so one missed report costs about that long.
+ADDRESS_LIMIT = 75.0
+run = Run(
+    "c", __doc__, {"good-tag": "missing tag: the old containers keep running", "no-new-image": "4.0 update: new worker"},
+    lambda p: p.add_argument("--late-server", type=float, metavar="SECONDS", help="hold each new server until the new worker's first report has failed; the server must have the worker's address after so many seconds"),
+)
+
+
+@contextmanager
+def late_server(run: Run) -> Iterator[None]:
+    """The new server does not listen before the new worker's first report has failed."""
+    if run.args.late_server is None:
+        yield
+        return
+    events = subprocess.Popen(["docker", "events", "--filter", "container=cashpilot-ui", "--filter", "event=start", "--format", "{{.Action}}"], text=True, stdout=subprocess.PIPE)
+    said: list[str] = []
+
+    def refused() -> list[str]:
+        logs = sh("docker", "logs", "cashpilot-worker", check=False)
+        return [x for x in (logs.stdout + logs.stderr).splitlines() if "Heartbeat to" in x and "failed" in x]
+
+    def hold() -> None:
+        assert events.stdout
+        if not events.stdout.readline():
+            return
+        docker("pause", "cashpilot-ui")
+        try:
+            said.extend(wait_for("a failed report", refused, 20, 0.2))
+        except TimeoutError:
+            pass
+        finally:
+            docker("unpause", "cashpilot-ui")
+
+    holder = threading.Thread(target=hold)
+    holder.start()
+    try:
+        yield
+        holder.join(30)
+    finally:
+        events.kill()
+        holder.join(30)
+    run.check("control: the new worker's first report failed", bool(said), (said or [""])[0][:200])
 
 
 def ids() -> dict[str, str]:
@@ -69,11 +116,21 @@ def updated(run: Run, stack: Stack, label: str, earner: dict, version: str = NEW
     run.check(f"{label}: the button leaves the server alone", ids()["cashpilot-ui"] == old["cashpilot-ui"])
     run.attempt(f"{label}: new worker online beside the old server", lambda: wait_for("version", lambda: stack.worker().get("system_info", {}).get("version") == version, 150, 3) and version)
     stack.compose("pull")
-    res = stack.compose("up", "-d", check=False)
+    with late_server(run):
+        res = stack.compose("up", "-d", check=False)
     run.check(f"{label}: docker compose pull and up update the server", res.returncode == 0 and ids()["cashpilot-ui"] not in ("", old["cashpilot-ui"]), res.stderr.strip()[-250:] if res.returncode else "")
     run.attempt(f"{label}: server healthy again", lambda: "version " + stack.wait_healthy())
     run.attempt(f"{label}: sign in", stack.login)
     run.attempt(f"{label}: worker online with the new version", lambda: wait_for("version", lambda: stack.worker().get("system_info", {}).get("version") == version, 150, 3) and version)
+    # `up` made a new worker too, often with another address, while the server still shows the old report.
+    limit = run.args.late_server or ADDRESS_LIMIT
+    began = datetime.fromisoformat((inspect("cashpilot-worker") or {})["State"]["StartedAt"][:19] + "+00:00").timestamp()
+    try:
+        stack.address_known(limit + 60)
+        took = f"{time.time() - began:.0f} s after the worker started"
+    except TimeoutError as exc:
+        took = str(exc)
+    run.check(f"{label}: the server has the new worker's address within {limit:.0f} s", time.time() - began <= limit, took)
     now = inspect(earner["Name"].lstrip("/")) or {}
     run.check(f"{label}: earner untouched", now.get("Id") == earner["Id"] and now["State"]["StartedAt"] == earner["State"]["StartedAt"])
     return True

@@ -121,10 +121,13 @@ await checkPages("catalog DOM, this computer", { yes: "yes", no: "no", unknown: 
   for (const slug of GPU) assert.ok(rows[slug]?.here.includes(MARK.gpu), slug);
 });
 
-await checkPages("catalog DOM, no start", { "every card": offered }, async (_, services) => {
+await checkPages("catalog DOM, the setup", { "every card": offered }, async (_, services) => {
   const { rows, cards } = await open({ services: withBuild(services, "yes") });
   for (const [slug, card] of Object.entries(cards)) {
-    assert.deepEqual({ buttons: card.buttons, fields: card.fields, closed: card.closed, next: card.next }, { buttons: [], fields: 0, closed: [LATER], next: false }, slug);
-    assert.equal(rows[slug].buttons.length, 1, `${slug}: only its name`);
+    const { manualOnly } = services.find((one) => one.slug === slug);
+    assert.deepEqual({ closed: card.closed.filter((one) => one === LATER), next: card.next }, { closed: [], next: true }, slug);
+    if (manualOnly) continue;
+    assert.ok(card.buttons.includes("Deploy"), slug);
+    assert.equal(rows[slug].buttons.length, 2, `${slug}: its name and Add`);
   }
 });

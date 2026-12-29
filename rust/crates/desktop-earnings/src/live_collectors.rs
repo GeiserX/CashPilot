@@ -10,12 +10,13 @@ use crate::credentials::{
 };
 use crate::fields;
 use crate::legacy_messages::has_reader;
-use crate::mysterium::{DetailSaverFn, NodeReaderFn, collect_mysterium};
+use crate::mysterium::{NodeReaderFn, collect_mysterium};
 use cashpilot_collectors::{Context, ErrorKind, Output, State, number, proxyrack_amount};
 use cashpilot_collectors_live::{CookieJar, EndpointOverrides, HttpClient};
 use cashpilot_desktop_app::BoxFuture;
 use regex::Regex;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -28,10 +29,27 @@ pub const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
 /// Bytelixir's exact zero limit).
 pub type PreviousBalanceFn = Arc<dyn Fn(&str) -> Result<Option<f64>, ProviderError> + Send + Sync>;
 
+/// What the provider last said about the device of one service.
+#[derive(Default)]
+struct Device {
+    id: String,
+    linked: bool,
+    /// The [`login_mark`] of the check; `None` before the first one.
+    login: Option<[u8; 32]>,
+}
+
+/// Which account a check was made with, without keeping its login. Only what names the account
+/// counts: a container gets more fields than the saved login has.
+fn login_mark(slug: &str, creds: &BTreeMap<String, String>) -> [u8; 32] {
+    Sha256::digest(crate::collect::account_selector(slug, creds)).into()
+}
+
 /// Shared unlinked-device tracking for EarnApp and ProxyRack.
 #[derive(Default)]
 pub struct DeviceState {
-    inner: Mutex<BTreeMap<String, (String, bool)>>,
+    inner: Mutex<BTreeMap<String, Device>>,
+    /// Per service and [`login_mark`], the device that the app itself added to that account.
+    added: Mutex<BTreeMap<(String, [u8; 32]), String>>,
 }
 
 impl DeviceState {
@@ -43,24 +61,98 @@ impl DeviceState {
         }
         let mut map = self.inner.lock().unwrap_or_else(|p| p.into_inner());
         let entry = map.entry(slug.into()).or_default();
-        if entry.0 != id {
-            *entry = (id.into(), true);
+        if entry.id != id {
+            *entry = Device {
+                id: id.into(),
+                linked: true,
+                login: None,
+            };
         }
     }
 
-    pub fn record_device_check(&self, slug: &str, device_id: &str, linked: bool) {
+    /// A check of `device_id` with the login `creds` begins. What another login or another
+    /// device was told ends here.
+    pub fn begin_check(&self, slug: &str, device_id: &str, creds: &BTreeMap<String, String>) {
+        let (id, login) = (device_id.trim(), Some(login_mark(slug, creds)));
         let mut map = self.inner.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some((id, status)) = map.get_mut(slug)
-            && id == device_id.trim()
-        {
-            *status = linked;
+        let entry = map.entry(slug.into()).or_default();
+        if entry.id != id || entry.login != login {
+            *entry = Device {
+                id: id.into(),
+                linked: true,
+                login,
+            };
         }
+    }
+
+    /// The answer to that check, or to a registration of the device. It is dropped when the last
+    /// check was of another login. Without a check the device counts as linked anyway.
+    pub fn end_check(
+        &self,
+        slug: &str,
+        device_id: &str,
+        creds: &BTreeMap<String, String>,
+        linked: bool,
+    ) {
+        let login = Some(login_mark(slug, creds));
+        let mut map = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(device) = map.get_mut(slug)
+            && device.id == device_id.trim()
+            && device.login == login
+        {
+            device.linked = linked;
+        }
+    }
+
+    /// Whether the provider missed `device_id` when it was asked with the login `creds`.
+    pub fn missing(&self, slug: &str, device_id: &str, creds: &BTreeMap<String, String>) -> bool {
+        let map = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        map.get(slug).is_some_and(|device| {
+            !device.linked
+                && device.id == device_id
+                && device.login == Some(login_mark(slug, creds))
+        })
+    }
+
+    /// Remember that the app added `device_id` to the account of `creds`, or that the last
+    /// registration for `slug` there did not (`None`). Go `setAddedDevice` and `registerDevice`,
+    /// app.go:1036-1072, do not look at the account.
+    pub fn set_added(&self, slug: &str, creds: &BTreeMap<String, String>, device_id: Option<&str>) {
+        let account = (slug.to_owned(), login_mark(slug, creds));
+        let mut added = self.added.lock().unwrap_or_else(|p| p.into_inner());
+        match device_id {
+            Some(id) => added.insert(account, id.trim().to_owned()),
+            None => added.remove(&account),
+        };
+    }
+
+    /// The device that the app added to the account of `creds`.
+    pub fn added_to(&self, slug: &str, creds: &BTreeMap<String, String>) -> Option<String> {
+        let account = (slug.to_owned(), login_mark(slug, creds));
+        let added = self.added.lock().unwrap_or_else(|p| p.into_inner());
+        added.get(&account).cloned()
+    }
+
+    /// The device of each service that needs no manual step: the state of the window. `saved`
+    /// reads the login of a service.
+    pub fn added(
+        &self,
+        saved: impl Fn(&str) -> Option<BTreeMap<String, String>>,
+    ) -> BTreeMap<String, String> {
+        let added = self.added.lock().unwrap_or_else(|p| p.into_inner());
+        let slugs: BTreeSet<String> = added.keys().map(|(slug, _)| slug.clone()).collect();
+        drop(added);
+        let one = |slug: String| {
+            let id = self.added_to(&slug, &saved(&slug)?)?;
+            Some((slug, id))
+        };
+        slugs.into_iter().filter_map(one).collect()
     }
 
     pub fn unlinked(&self, slug: &str) -> Vec<String> {
         let map = self.inner.lock().unwrap_or_else(|p| p.into_inner());
         match map.get(slug) {
-            Some((id, false)) => vec![id.clone()],
+            Some(device) if !device.linked => vec![device.id.clone()],
             _ => vec![],
         }
     }
@@ -72,7 +164,6 @@ pub struct LiveCollectorRegistry {
     overrides: EndpointOverrides,
     devices: Arc<DeviceState>,
     node_reader: Option<NodeReaderFn>,
-    detail_saver: Option<DetailSaverFn>,
     prev_balance: Option<PreviousBalanceFn>,
 }
 
@@ -89,7 +180,6 @@ impl LiveCollectorRegistry {
             overrides,
             devices: Arc::new(DeviceState::default()),
             node_reader: None,
-            detail_saver: None,
             prev_balance: None,
         }
     }
@@ -101,11 +191,6 @@ impl LiveCollectorRegistry {
 
     pub fn with_node_reader(mut self, reader: NodeReaderFn) -> Self {
         self.node_reader = Some(reader);
-        self
-    }
-
-    pub fn with_detail_saver(mut self, saver: DetailSaverFn) -> Self {
-        self.detail_saver = Some(saver);
         self
     }
 
@@ -567,6 +652,7 @@ async fn collect_idlepay_desktop(
             currency: "USD".to_owned(),
             pool_address_hash: String::new(),
             withdrawable_only: false,
+            detail: None,
         }),
         requests,
         overview_resp.status,
@@ -641,6 +727,7 @@ async fn collect_storj_desktop(
         currency: "USD".to_owned(),
         pool_address_hash: String::new(),
         withdrawable_only: false,
+        detail: None,
     })
 }
 
@@ -677,6 +764,7 @@ async fn collect_bytelixir_desktop(
             currency: "USD".to_owned(),
             pool_address_hash: String::new(),
             withdrawable_only: out.warning,
+            detail: None,
         });
     }
 
@@ -744,7 +832,6 @@ impl CollectorRegistry for LiveCollectorRegistry {
                 return collect_mysterium(
                     creds,
                     self.node_reader.as_ref(),
-                    self.detail_saver.as_ref(),
                     &self.client,
                     &self.overrides,
                 )
@@ -779,7 +866,7 @@ impl CollectorRegistry for LiveCollectorRegistry {
                 "earnapp" => {
                     let id = fields::first_credential(creds, &["EARNAPP_UUID"]);
                     if !id.is_empty() {
-                        self.devices.note_device("earnapp", &id);
+                        self.devices.begin_check(slug, &id, creds);
                         context.device_ids.insert(id.clone());
                         Some(id)
                     } else {
@@ -789,7 +876,7 @@ impl CollectorRegistry for LiveCollectorRegistry {
                 "proxyrack" => {
                     let id = fields::first_credential(creds, &["UUID"]);
                     if !id.is_empty() {
-                        self.devices.note_device("proxyrack", &id);
+                        self.devices.begin_check(slug, &id, creds);
                         context.device_ids.insert(id.clone());
                         Some(id)
                     } else {
@@ -823,7 +910,7 @@ impl CollectorRegistry for LiveCollectorRegistry {
             if out.state == State::Reading {
                 if let (Some(id), Some(missing)) = (tracked_device, out.unlinked_devices.as_ref()) {
                     self.devices
-                        .record_device_check(slug, &id, !missing.contains(&id));
+                        .end_check(slug, &id, creds, !missing.contains(&id));
                 }
                 let (pool_hash, _) = fields::pool_address_hash(slug, Some(creds));
                 let currency = out
@@ -836,6 +923,7 @@ impl CollectorRegistry for LiveCollectorRegistry {
                     currency,
                     pool_address_hash: pool_hash,
                     withdrawable_only: false,
+                    detail: None,
                 });
             }
 

@@ -320,7 +320,11 @@ async fn api_proxied_deploy(
             cashpilot_tunnel_spec::earner_name(&slug_task, proxy_id)
         ));
         let _guard = deploying_guard;
-        let own_ip = ops::own_egress_ip_async(&state_task).await;
+        let own_ip = ops::own_egress_ip_for_copy(
+            &state_task,
+            &cashpilot_tunnel_spec::earner_name(&slug_task, proxy_id),
+        )
+        .await;
         let res = if routed {
             ops::deploy_routed(
                 &state_task,
@@ -508,8 +512,11 @@ async fn api_proxied_start(
             "proxied start of {}",
             cashpilot_tunnel_spec::earner_name(&slug_task, proxy_id)
         ));
-        let own_ip = if proxy_owned.is_some() {
-            ops::own_egress_ip_async(&state_task).await
+        let name = cashpilot_tunnel_spec::earner_name(&slug_task, proxy_id);
+        let own_ip = if proxy_owned.is_some()
+            || crate::proxy_tunnel::watchdog::held_by_watchdog(&state_task, &name)
+        {
+            ops::own_egress_ip_for_copy(&state_task, &name).await
         } else {
             None
         };

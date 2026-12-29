@@ -5,23 +5,51 @@
 //! LAN fence its one lock, and everything reads the same notes about deploys that did not finish.
 #![forbid(unsafe_code)]
 
+pub mod activity;
+mod dashboard;
+pub mod deploy;
 mod docker;
+pub mod earnings;
 mod fence;
+pub mod fleet;
+pub mod helper;
+mod history;
+mod images;
+pub mod ip_checks;
 mod jobs;
+pub mod native;
+pub mod program;
+pub mod unread;
+mod usage;
+mod user;
 
+use activity::{ActivityParts, ActivityService};
 use cashpilot_desktop_app::i18n::say;
-use cashpilot_desktop_app::{CatalogProvider, DesktopApp, Engines, EventSink, StartupOptions};
+use cashpilot_desktop_app::{
+    AllDeploys, CatalogProvider, DesktopApp, Engines, EventSink, HiddenTexts, StartupOptions,
+};
+use cashpilot_desktop_earnings::{EarningsApp, EarningsLink, LiveEarningsCatalog};
 use cashpilot_desktop_fence::failed_starts::FailedStartRetrier;
 use cashpilot_desktop_fence::gated::{FENCE_GUARD, GatedStarts};
 use cashpilot_desktop_fence::reconcile::{Reconciler, run_fence};
 use cashpilot_desktop_fence::setaside::{FenceLock, FenceLocks, SetAside, SetAsides};
+use cashpilot_desktop_firewall::OsFirewall;
+use cashpilot_desktop_runtime::turn::WorkTurn;
 use cashpilot_desktop_services::catalog_view::shipped;
 use cashpilot_desktop_services::{DesktopCatalogProvider, ServiceManager};
+use cashpilot_desktop_usage::USAGE_SAMPLE_INTERVAL;
 use cashpilot_docker_engine::{DockerEngine, OneEngine};
+use dashboard::Dashboard;
+use deploy::Deploys;
 use docker::LiveDocker;
+use earnings::Providers;
 pub use fence::EgressLookup;
 use fence::{LiveFence, public_ip_now};
+use fleet::{Fleet, FleetParts};
+use ip_checks::IpChecks;
 use jobs::LiveJobs;
+use native::{Native, NativeParts};
+use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tokio::runtime::Handle;
@@ -42,6 +70,13 @@ pub struct Parts {
     /// Those that this crate does not fill: the keychain and what is not connected yet.
     pub others: Engines,
     pub lookup: EgressLookup,
+    pub providers: Providers,
+    pub fleet: FleetParts,
+    pub ip_checks: IpChecks,
+    pub native: NativeParts,
+    pub activity: ActivityParts,
+    /// How often the usage of the containers is read.
+    pub usage_every: Duration,
     /// How long a round of the hold, the recovery and a new engine takes. Only a test has
     /// another one than [`FENCE_GUARD`].
     pub round: Duration,
@@ -56,8 +91,18 @@ impl Parts {
         Self {
             engine: DockerEngine::from_env(),
             catalog: Arc::new(DesktopCatalogProvider::new(shipped().catalog())),
-            others: Engines::product(),
+            others: Engines {
+                // Only for the rule that an earlier version left ([`Fleet::look_for_an_old_rule`]).
+                firewall: Arc::new(OsFirewall),
+                ..Engines::product()
+            },
             lookup: public_ip_now,
+            providers: Providers::product(),
+            fleet: FleetParts::product(),
+            ip_checks: IpChecks::product(),
+            native: NativeParts::product(),
+            activity: ActivityParts::product(),
+            usage_every: USAGE_SAMPLE_INTERVAL,
             round: FENCE_GUARD,
             each_round: |_, _| {},
         }
@@ -69,6 +114,12 @@ impl Parts {
 pub struct Desktop {
     pub app: Arc<DesktopApp>,
     pub services: Arc<ServiceManager>,
+    pub earnings: Arc<EarningsApp>,
+    /// The catalog that `earnings` was made with.
+    pub earnings_catalog: Arc<LiveEarningsCatalog>,
+    pub fleet: Arc<Fleet>,
+    pub deploys: Arc<Deploys>,
+    pub native: Arc<Native>,
     parts: Arc<Loops>,
 }
 
@@ -77,6 +128,12 @@ struct Loops {
     fence: Arc<Reconciler<LiveDocker>>,
     set_aside: SetAsides,
     jobs: Arc<LiveJobs>,
+    dashboard: Dashboard,
+    ip_checks: IpChecks,
+    activity: ActivityParts,
+    /// Open from the start of the app on.
+    activity_now: OnceLock<Arc<ActivityService>>,
+    usage_every: Duration,
     round: Duration,
     each_round: fn(&Arc<DesktopApp>, &'static str),
 }
@@ -90,14 +147,27 @@ impl Desktop {
             catalog,
             others,
             lookup,
+            providers,
+            fleet,
+            ip_checks,
+            native,
+            activity,
+            usage_every,
             round,
             each_round,
         } = parts;
+        let devices = Arc::clone(providers.balances.devices());
+        let link = EarningsLink::default();
         // From the first moment, so that no command can be faster than the start.
         engine.need_first_pass();
         let settling = engine.open_deploys();
-        let made: OnceLock<(LiveDocker, Arc<Reconciler<LiveDocker>>, Arc<FenceLock>)> =
-            OnceLock::new();
+        type Made = (
+            LiveDocker,
+            Arc<Reconciler<LiveDocker>>,
+            Arc<FenceLock>,
+            Arc<Fleet>,
+        );
+        let made: OnceLock<Made> = OnceLock::new();
         let app = DesktopApp::with_engines(events, |app, slugs| {
             let docker = LiveDocker {
                 app: app.clone(),
@@ -107,37 +177,82 @@ impl Desktop {
             let lock = Arc::new(FenceLock::new(slugs.clone()));
             let mut gated = GatedStarts::new(docker.clone(), slugs.clone(), gated_in(&docker));
             gated.settling = Arc::clone(&settling);
-            let io = Arc::new(LiveFence::new(docker.clone(), lookup));
+            let (keys, wall) = (Arc::clone(&others.keychain), Arc::clone(&others.firewall));
+            let fleet = Fleet::new(app, keys, wall, Arc::clone(&catalog), devices, fleet);
+            let fleet = Arc::new(fleet);
+            let io = LiveFence::new(docker.clone(), lookup, Arc::clone(&fleet));
+            let io = Arc::new(io);
             let fence = Arc::new(Reconciler::new(gated, io, Arc::clone(&lock)));
-            let (docker, fence, _) = made.get_or_init(|| (docker, fence, lock));
+            let (docker, fence, _, fleet) = made.get_or_init(|| (docker, fence, lock, fleet));
             Engines {
                 runtime: Arc::new(docker.engine.clone()),
                 lan_fence: Arc::clone(fence) as _,
                 catalog: Arc::clone(&catalog) as Arc<dyn CatalogProvider>,
+                scheduler: Arc::new(link.clone()),
+                pairing: Arc::clone(fleet) as _,
+                upstream: Arc::clone(fleet) as _,
+                firewall: fleet.firewall(),
                 ..others
             }
         });
-        let (docker, fence, lock) = made.into_inner().expect("the engines were made");
+        let (docker, fence, lock, fleet) = made.into_inner().expect("the engines were made");
+        docker.engine.ends_with(app.cancellation_token());
+        app.set_native_services(Native::names_in(&catalog, &native));
+        let native = Native::new(
+            Arc::clone(&app),
+            docker.clone(),
+            Arc::clone(&catalog),
+            native,
+        );
+        let native = Arc::new(native);
+        fleet.programs_of(&native);
         let slugs = app.slug_locker().clone();
+        let (earnings, earnings_catalog) = earnings::put_together(
+            &app,
+            catalog.shared_catalog(),
+            &link,
+            providers,
+            &fleet,
+            &docker.engine,
+        );
         let services = ServiceManager::with_catalog_provider(Arc::clone(&app), catalog);
         let set_aside = SetAsides::new(
             Arc::new(FenceLocks::new(slugs.clone(), lock)),
             Arc::clone(&settling),
             gated_in(&docker),
         );
+        let dashboard = Dashboard::new(&app, &docker);
         let jobs = Arc::new(LiveJobs {
             docker: docker.clone(),
             settling,
             retrier: FailedStartRetrier::new(slugs),
         });
+        let services = Arc::new(services);
+        let deploys = Deploys::new(
+            Arc::clone(&app),
+            Arc::clone(&services),
+            Arc::clone(&earnings),
+            Arc::clone(&fleet),
+            Arc::clone(&native),
+        );
         Self {
             app,
-            services: Arc::new(services),
+            services,
+            earnings,
+            earnings_catalog,
+            fleet,
+            deploys: Arc::new(deploys),
+            native,
             parts: Arc::new(Loops {
                 docker,
                 fence,
                 set_aside,
                 jobs,
+                dashboard,
+                ip_checks,
+                activity,
+                activity_now: OnceLock::new(),
+                usage_every,
                 round,
                 each_round,
             }),
@@ -146,7 +261,10 @@ impl Desktop {
 
     /// Start the app. When this returns, its settings and its store are open. What changes Docker
     /// goes on in tasks on `on`, and [`DesktopApp::shutdown`] waits for their steps.
-    pub fn start(&self, opts: StartupOptions, on: &Handle) -> Result<(), String> {
+    ///
+    /// Two apps on one folder would both read the balances and change Docker. So this needs the
+    /// turn of the folder, and the caller keeps it until the app has stopped.
+    pub fn start(&self, opts: StartupOptions, on: &Handle, _turn: &WorkTurn) -> Result<(), String> {
         // Before the app is ready: from then on a save can have the fence checked, and that would
         // start what the user stopped. Only the places are said here, nothing is written.
         let data = opts.app_dir.join("data");
@@ -155,13 +273,14 @@ impl Desktop {
         engine.set_holds_dir(&data.join(HOLDS_DIR));
         let stopped = &self.parts.fence.gated.stopped;
         stopped.set_file(data.join(STOPPED_FILE));
+        self.fleet.open(&opts.app_dir, &opts.hostname);
+        self.native.open(&opts.app_dir);
 
+        let app_dir = opts.app_dir.clone();
         self.app.startup(opts)?;
+        self.open_activity(&app_dir);
         // The services of the user are in the store, which is open only now.
-        let own = self.services.reload_custom_overlay();
-        if let Err(e) = own.and_then(|()| self.app.read_catalog_again()) {
-            self.app.emit_error("catalog", &e);
-        }
+        self.services.own_services();
 
         let (first, done) = watch::channel(false);
         // It outlives a round that fails, so that the two loops below still wait for it.
@@ -172,8 +291,37 @@ impl Desktop {
         self.keep(on, move |app, again| {
             app.settle_deploys(after.clone(), again)
         });
-        self.keep(on, move |app, _| app.keep_the_fence(done.clone()));
+        let after = done.clone();
+        self.keep(on, move |app, _| app.keep_the_fence(after.clone()));
+        self.keep(on, move |app, _| app.keep_the_images(done.clone()));
+        self.keep(on, Self::keep_the_activity);
+        self.keep(on, |app, _| app.keep_the_ip_checks());
+        self.keep(on, |app, _| app.keep_the_programs());
+        self.keep(on, |app, _| app.keep_the_usage());
+        self.keep(on, |this, _| {
+            earnings::keep_the_rates(this.app, this.earnings)
+        });
+        if let Some(port) = self.fleet.listen(&self.earnings) {
+            let port = Arc::new(port);
+            self.keep(on, move |this, _| this.fleet.serve(Arc::clone(&port)));
+        }
+        // It reads the balances that are due, and then all of them in the interval of the settings.
+        let _in = on.enter();
+        self.earnings.resume_scheduler();
+        self.keep(on, |this, _| this.fleet.keep_the_links());
+        self.keep(on, |this, _| this.fleet.keep_the_miners());
+        self.keep(on, |this, _| this.fleet.keep_the_link());
         Ok(())
+    }
+
+    /// What a start does only where the user is. The window calls it after [`Self::start`]. The
+    /// helper leaves it for the next window.
+    pub async fn start_for_the_user(&self, app_dir: &Path) {
+        if let Err(e) = unread::show(&self.app, app_dir) {
+            eprintln!("cannot show what the background helper kept: {e}");
+        }
+        self.app.deliver_startup_effects().await;
+        self.fleet.look_for_an_old_rule().await;
     }
 
     /// Run a loop until the app closes. A fault in it (a panic) would end it without a word, and
@@ -253,6 +401,7 @@ impl Desktop {
             };
             (self.parts.each_round)(&self.app, "hold");
             self.services.hold_direct().await;
+            self.native.hold_direct().await;
         }
     }
 
@@ -265,9 +414,11 @@ impl Desktop {
     /// and of the deploys try again, and a start of that service is refused by its own checks.
     async fn put_in_order(&self) -> bool {
         let engine = &self.parts.docker.engine;
-        let new = match engine.engine_now().await {
+        let cancel = self.app.cancellation_token();
+        let new = match engine.engine_now(&cancel).await {
             Ok((_, false)) => return false,
             Ok((new, true)) => new,
+            Err(_) if cancel.is_cancelled() => return false,
             Err(_) => {
                 // The user reads that Docker does not answer.
                 self.services.hold_direct().await;
@@ -281,15 +432,30 @@ impl Desktop {
         if !self.services.hold_direct_on(on.engine()).await.listed {
             return false;
         }
-        let cancel = self.app.cancellation_token();
+        let hidden = self.hide_unfinished(on.engine()).await;
         for text in self.set_aside_on(&on).recover_all(&cancel).await {
-            self.app.tell(&text);
+            self.tell(&text);
         }
-        let still = matches!(engine.engine_now().await, Ok((now, _)) if now == new);
+        drop(hidden);
+        let still = matches!(engine.engine_now(&cancel).await, Ok((now, _)) if now == new);
         if still && !cancel.is_cancelled() {
             engine.first_pass_done(&new);
         }
         still
+    }
+
+    /// Show what became of a deploy. Docker's own words are in it, so no login stays in it.
+    fn tell(&self, text: &str) {
+        self.app.tell(&self.services.without_any_secret(text));
+    }
+
+    /// Until the answer is dropped, no text has what the containers of the unfinished deploys were
+    /// started with. It is read before a step can remove one. When Docker does not say it, the
+    /// saved logins are still taken out.
+    async fn hide_unfinished(&self, engine: &DockerEngine) -> Option<HiddenTexts> {
+        let cancel = self.app.cancellation_token();
+        let started = engine.environments_of_unfinished(&cancel).await.ok()?;
+        Some(self.services.hide_environments(&started))
     }
 
     /// The deploys that are not finished, on `one` only.
@@ -322,19 +488,25 @@ impl Desktop {
             };
             (self.parts.each_round)(&self.app, "deploys");
             let engine = &self.parts.docker.engine;
-            let said = match engine.engine_now().await {
+            let mut hidden = None;
+            let said = match engine.engine_now(&cancel).await {
                 // The hold comes first there.
                 Ok((_, true)) => continue,
                 Ok((on, false)) => {
                     let on = engine.only_on(&on);
+                    if engine.open_deploys().all() != AllDeploys::default() {
+                        hidden = self.hide_unfinished(on.engine()).await;
+                    }
                     self.set_aside_on(&on).guard_pass(&cancel).await
                 }
+                Err(_) if cancel.is_cancelled() => return,
                 // One that answers in a moment can be a new one, so nothing is changed.
                 Err(e) => self.parts.set_aside.without_engine(&e.to_string()),
             };
             for text in &said {
-                self.app.tell(text);
+                self.tell(text);
             }
+            drop(hidden);
         }
     }
 

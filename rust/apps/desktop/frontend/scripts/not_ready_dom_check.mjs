@@ -186,6 +186,16 @@ await checkPages("not ready DOM, a step before a change", orWithout, async (_, [
   assert.ok(!sent.includes(change), "nothing was changed");
 });
 
+// A firewall rule that stayed: without the command there is no button, and the text says what
+// to delete by hand.
+const rule = { place: "[data-firewall-cleanup]", clicks: ['[data-view="settings"]'], fixed: { GetSettingsState: { environment: [], collectors: [] },
+  GetModeState: { mode: "lead", name: "desk", pairing: null, hubOn: false, hubDevices: [], firewallCleanup: "The rule is still there." } } };
+const rules = { "with the command": [[], true], "without it": [["RetryServerCommandsFirewallRemoval"], false] };
+await checkPages("not ready DOM, a firewall rule that stayed", rules, async (_, [names, button]) => {
+  const { text, page, error } = await run(rule, names);
+  assert.deepEqual({ error, button: page.includes("Retry firewall removal"), byHand: text?.includes("delete it in Windows Defender Firewall") }, { error: undefined, button, byHand: !button }, text);
+});
+
 // THE LIST. Every place in the screens that tells a call that is not ready from an error is
 // a case above: a page (renderPageError), a part (instanceof NotReady), and a step before a
 // change (orWithout). The command is the last one that the code before the place names. A
@@ -206,11 +216,12 @@ const part = { ExportIncomeCSV: "dashboard", ListCustomServices: "catalog", Prev
 const step = { PreflightService: "import", ContainerCLI: "fleet" };
 assert.deepEqual(places.sort(), [
   ...Object.values(refreshes).flatMap(([names]) => names).map((name) => `dashboard.ts lacks ${name}`),
-  "dashboard.ts lacks StartAsLead", // the first run: stand_in_dom_check.mjs
   // A button that is off: offered_dom_check.mjs finds these itself.
-  "dashboard.ts lacks GetLogs", "settings.ts lacks RevokeSessionRisk",
+  "settings.ts lacks RetryServerCommandsFirewallRemoval", // rules
+  "dashboard.ts lacks GetLogs", "settings.ts lacks RevokeSessionRisk", "wizard.ts lacks ExportCompose", "wizard.ts lacks AcceptSessionRisk",
   "dashboard.ts lacks RemoveServiceReport", // no Remove in the notice: discontinued_dom_check.mjs
   "catalog.ts lacks DeployService", // no Add in a row: catalog_dom_check.mjs
+  "dashboard.ts lacks DeployService", // Redeploy is off: offered_dom_check.mjs
   ...Object.values(pages).map((name) => `${page[name]}.ts renderPageError ${name}`),
   ...Object.values(parts).map(([[name]]) => `${part[name]}.ts ${["ExportIncomeCSV", "ListCustomServices", "PreviewImport", "SaveCredentials", "DeployService"].includes(name) ? "lacks" : "NotReady"} ${name}`),
   ...Object.values(removals).map((name) => `dashboard.ts orWithout ${name}`),

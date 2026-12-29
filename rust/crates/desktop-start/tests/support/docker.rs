@@ -5,31 +5,65 @@ use http_body_util::{BodyExt, Full};
 use hyper::body::{Bytes, Incoming};
 use hyper::{Method, Request, Response, StatusCode};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 /// Longer than anything here takes, also on a computer that is busy.
-pub const LONG: Duration = Duration::from_secs(60);
+pub const LONG: Duration = Duration::from_secs(180);
 const POLL: Duration = Duration::from_millis(5);
 pub const AFTER: &str = "after ";
+/// Before a part of a request: only when it is about a helper container of Activity.
+pub const OF_PROBE: &str = "of a probe: ";
 
 #[derive(Default)]
 struct State {
     id: String,
     /// Nothing is answered.
     down: bool,
+    /// A connection is taken, and then nothing comes.
+    hangs: bool,
+    /// It runs Windows containers.
+    windows: bool,
+    /// It hangs once a request had each of these in it, in this order.
+    hangs_at: VecDeque<String>,
     containers: Vec<Value>,
     networks: Vec<Value>,
+    volumes: BTreeSet<String>,
+    /// The one file of a wallet, as the archive that was written.
+    wallet: Option<Vec<u8>>,
+    /// What a container that makes a wallet prints, and a helper of Activity.
+    prints: String,
+    /// The answer to a command in a container, and its exit code, by the name of the container.
+    execs: BTreeMap<String, (Vec<u8>, i64)>,
+    /// The commands that Docker was asked for: the path and the body.
+    asked_execs: Vec<(String, Value)>,
+    /// What each new container was made of, also of those that are gone.
+    made_of: Vec<(String, Value)>,
     /// `METHOD path?query` without the version, in the order of their arrival.
     requests: Vec<String>,
     /// Part of a request, and what became of it.
     holds: Vec<(String, Hold)>,
     /// Requests that are answered with an error.
     refused: Vec<String>,
+    /// What such an error says.
+    refusal: Option<String>,
     /// The next request with this in it is, and only that one.
     refused_once: Option<String>,
     made: usize,
+    /// The build that each image name stands for, when it is not the usual one.
+    builds: BTreeMap<String, String>,
+}
+
+/// It uses `cpu` percent of four processors, and `memory` MB beside the files that Docker holds.
+pub fn uses(cpu: u64, memory: u64) -> Value {
+    json!({
+        "cpu_stats": {
+            "cpu_usage": {"total_usage": 1_000 + cpu * 25}, "system_cpu_usage": 20_000, "online_cpus": 4,
+        },
+        "precpu_stats": {"cpu_usage": {"total_usage": 1_000}, "system_cpu_usage": 10_000},
+        "memory_stats": {"usage": (memory + 9) << 20, "stats": {"inactive_file": 9 << 20}},
+    })
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -125,6 +159,18 @@ impl FakeDocker {
         let body = req.into_body().collect().await;
         let body = body.map_err(std::io::Error::other)?.to_bytes();
         let line = decoded(&format!("{method} {uri}"));
+        let hangs = {
+            let mut s = self.lock();
+            if s.hangs_at.front().is_some_and(|at| line.contains(at)) {
+                s.hangs_at.pop_front();
+                s.hangs |= s.hangs_at.is_empty();
+            }
+            s.hangs
+        };
+        if hangs {
+            self.lock().requests.push(line);
+            return std::future::pending().await;
+        }
         let held = {
             let mut s = self.lock();
             if s.down {
@@ -133,10 +179,20 @@ impl FakeDocker {
             s.requests.push(line.clone());
             let once = s.refused_once.take_if(|r| line.contains(r.as_str()));
             if once.is_some() || s.refused.iter().any(|r| line.contains(r)) {
-                return Ok(answer(500, json!({"message": "refused by the test"})));
+                let why = s.refusal.as_deref().unwrap_or("refused by the test");
+                return Ok(answer(500, json!({"message": why})));
             }
+            let of_probe = (s.containers.iter()).any(|c| {
+                let name = c["Name"].as_str().unwrap();
+                let mut parts = line.split(['/', '?']);
+                name.contains("-activity-probe-") && parts.any(|p| c["Id"] == p)
+            });
             let held = (s.holds.iter_mut()).find(|(what, how)| {
-                *how == Hold::Waits && line.contains(what.trim_start_matches(AFTER))
+                let (what, fits) = match what.strip_prefix(OF_PROBE) {
+                    Some(what) => (what, of_probe),
+                    None => (what.trim_start_matches(AFTER), true),
+                };
+                *how == Hold::Waits && fits && line.contains(what)
             });
             held.map(|held| {
                 held.1 = Hold::Arrived;
@@ -199,6 +255,11 @@ impl FakeDocker {
         self.lock().refused.push(what.to_owned());
     }
 
+    /// What Docker says when it refuses.
+    pub fn refuse_with(&self, why: &str) {
+        self.lock().refusal = Some(why.to_owned());
+    }
+
     pub fn refuse_next(&self, what: &str) {
         self.lock().refused_once = Some(what.to_owned());
     }
@@ -209,6 +270,29 @@ impl FakeDocker {
 
     pub fn set_down(&self, down: bool) {
         self.lock().down = down;
+    }
+
+    pub fn hang(&self) {
+        self.lock().hangs = true;
+    }
+
+    /// Docker Desktop can be switched between Windows and Linux containers while it runs.
+    pub fn set_windows(&self, windows: bool) {
+        self.lock().windows = windows;
+    }
+
+    pub fn hang_at(&self, what: &str) {
+        self.hang_at_the_end_of(&[what]);
+    }
+
+    /// The same, but at the last of `these`, once the others came before it in this order.
+    pub fn hang_at_the_end_of(&self, these: &[&str]) {
+        self.lock().hangs_at = these.iter().map(|what| (*what).to_owned()).collect();
+    }
+
+    /// Wait until it hangs.
+    pub async fn hung(&self) {
+        self.wait("request that hangs", |s| s.hangs).await;
     }
 
     pub fn set_id(&self, id: &str) {
@@ -228,6 +312,12 @@ impl FakeDocker {
 
     pub fn asked(&self, what: &str) -> bool {
         self.requests().iter().any(|r| r.contains(what))
+    }
+
+    /// How often it was asked for `what`.
+    pub fn times(&self, what: &str) -> usize {
+        let all = self.requests();
+        all.iter().filter(|r| r.contains(what)).count()
     }
 
     pub async fn wait_for(&self, what: &str) {
@@ -258,6 +348,44 @@ impl FakeDocker {
         self.lock().containers.push(c);
     }
 
+    /// The image `name` is the build `id` from now on.
+    pub fn set_build(&self, name: &str, id: &str) {
+        let mut s = self.lock();
+        s.builds.insert(name.to_owned(), id.to_owned());
+    }
+
+    /// What a container that makes a wallet prints, and a helper of Activity.
+    pub fn prints(&self, text: &str) {
+        self.lock().prints = text.to_owned();
+    }
+
+    /// What a command in the container `name` prints from now on, and its exit code.
+    pub fn answers_in(&self, name: &str, text: &str, code: i64) {
+        self.sends_in(name, framed(text), code);
+    }
+
+    /// The same, but these bytes are the whole answer of Docker.
+    pub fn sends_in(&self, name: &str, answer: Vec<u8>, code: i64) {
+        self.lock().execs.insert(name.to_owned(), (answer, code));
+    }
+
+    pub fn asked_execs(&self) -> Vec<(String, Value)> {
+        self.lock().asked_execs.clone()
+    }
+
+    /// The data of the service is gone, and its wallet with it.
+    pub fn loses_the_wallet(&self) {
+        self.lock().wallet = None;
+    }
+
+    pub fn add_volume(&self, name: &str) {
+        self.lock().volumes.insert(name.to_owned());
+    }
+
+    pub fn volumes(&self) -> Vec<String> {
+        self.lock().volumes.iter().cloned().collect()
+    }
+
     /// The status of the container that has this name now.
     pub fn status(&self, name: &str) -> Option<String> {
         let s = self.lock();
@@ -269,10 +397,43 @@ impl FakeDocker {
         self.lock().find(name).unwrap()["Status"] = json!(status);
     }
 
+    /// What the container has received and sent since its start.
+    pub fn set_traffic(&self, name: &str, received: u64, sent: u64) {
+        self.lock().find(name).unwrap()["Stats"] = json!({
+            "networks": {"eth0": {"rx_bytes": received, "tx_bytes": sent}},
+            "memory_stats": {"usage": 64 * 1024 * 1024, "limit": 1024 * 1024 * 1024},
+        });
+    }
+
+    /// Somebody made this container again.
+    pub fn renew(&self, name: &str, id: &str) {
+        self.lock().find(name).unwrap()["Id"] = json!(id);
+    }
+
+    /// What the container uses, as the engine says it. Without it the engine has no answer.
+    pub fn set_stats(&self, name: &str, stats: Value) {
+        self.lock().find(name).unwrap()["Stats"] = stats;
+    }
+
     pub fn id(&self, name: &str) -> Option<String> {
         let s = self.lock();
         let c = s.containers.iter().find(|c| is(c, name))?;
         c["Id"].as_str().map(str::to_owned)
+    }
+
+    /// The ID of the network that has this name now.
+    pub fn network(&self, name: &str) -> String {
+        let s = self.lock();
+        let n = s.networks.iter().find(|n| n["Name"] == name).unwrap();
+        n["Id"].as_str().unwrap().to_owned()
+    }
+
+    /// The networks that this container is on.
+    pub fn networks(&self, name: &str) -> Vec<String> {
+        let s = self.lock();
+        let c = s.containers.iter().find(|c| is(c, name)).unwrap();
+        let all = c["Networks"].as_object().unwrap();
+        all.keys().cloned().collect()
     }
 
     pub async fn wait_status(&self, name: &str, status: &str) {
@@ -280,6 +441,14 @@ impl FakeDocker {
             (s.containers.iter()).any(|c| is(c, name) && c["Status"] == status)
         })
         .await;
+    }
+
+    /// The environment of each container that was made with this name, the oldest first.
+    pub fn envs(&self, name: &str) -> Vec<Vec<String>> {
+        let s = self.lock();
+        let made = s.made_of.iter().filter(|(n, _)| n == name);
+        let env = |(_, c): &(String, Value)| serde_json::from_value(c["Env"].clone()).unwrap();
+        made.map(env).collect()
     }
 
     pub fn names(&self) -> BTreeMap<String, String> {
@@ -342,20 +511,34 @@ impl State {
         self.containers.iter_mut().find(|c| is(c, wanted))
     }
 
-    fn handle(&mut self, method: &Method, uri: &str, body: &[u8]) -> Answer {
+    fn handle(&mut self, method: &Method, uri: &str, sent: &[u8]) -> Answer {
         let at = decoded(uri.split('?').next().unwrap());
         let parts: Vec<&str> = at.trim_start_matches('/').split('/').collect();
-        let body = || serde_json::from_slice::<Value>(body).unwrap_or(Value::Null);
+        let body = || serde_json::from_slice::<Value>(sent).unwrap_or(Value::Null);
         let missing = || answer(404, json!({"message": "No such container"}));
         let filters = asked_for(uri, "filters").map_or(Value::Null, |f| f.parse().unwrap());
+        if let ("POST", ["containers", _, "exec"] | ["exec", _, "start"]) =
+            (method.as_str(), parts.as_slice())
+        {
+            self.asked_execs.push((parts.join("/"), body()));
+        }
         match (method.as_str(), parts.as_slice()) {
             ("GET", ["_ping"]) => raw(200, b"OK".to_vec()),
-            ("GET", ["info"]) => answer(200, json!({"ID": self.id, "OSType": "linux"})),
+            ("GET", ["info"]) => {
+                let os = if self.windows { "windows" } else { "linux" };
+                answer(200, json!({"ID": self.id, "OSType": os}))
+            }
             ("GET", ["version"]) => answer(200, json!({"Version": "27.3.1", "ApiVersion": "1.45"})),
-            ("GET", ["images", .., "json"]) => answer(
-                200,
-                json!({"Id": "sha256:image", "RepoDigests": ["repo@sha256:d"], "Config": {}}),
-            ),
+            ("GET", ["images", name @ .., "json"]) => {
+                let name = name.join("/");
+                let usual = match name.starts_with("sha256:") {
+                    true => &name,
+                    false => "sha256:image",
+                };
+                let id = self.builds.get(&name).map_or(usual, String::as_str);
+                let digests = ["repo@sha256:d"];
+                answer(200, json!({"Id": id, "RepoDigests": digests, "Config": {}}))
+            }
             ("GET", ["distribution", ..]) => {
                 answer(200, json!({"Descriptor": {"digest": "sha256:d"}}))
             }
@@ -372,6 +555,7 @@ impl State {
                 self.made += 1;
                 let id = format!("made-{}", self.made);
                 let made = body();
+                self.made_of.push((name.clone(), made.clone()));
                 let mut c = json!({
                     "Id": id, "Name": format!("/{name}"), "Status": "created",
                     "Image": made["Image"], "Labels": made["Labels"], "Env": made["Env"],
@@ -403,10 +587,38 @@ impl State {
                 }
                 answer(204, Value::Null)
             }
-            ("GET", ["containers", _, "archive"]) => missing(),
+            ("GET", ["containers", _, "archive"]) => match &self.wallet {
+                Some(wallet) => raw(200, wallet.clone()),
+                None => missing(),
+            },
+            ("PUT", ["containers", _, "archive"]) => {
+                self.wallet = Some(sent.to_vec());
+                answer(200, Value::Null)
+            }
+            // Only a container that has a reading, see `set_traffic`.
+            ("GET", ["containers", id, "stats"]) => match self.find(id) {
+                Some(c) if !c["Stats"].is_null() => answer(200, c["Stats"].clone()),
+                _ => missing(),
+            },
+            ("POST", ["containers", id, "exec"]) => match self.find(id) {
+                Some(c) => {
+                    let name = c["Name"].as_str().unwrap().trim_start_matches('/');
+                    answer(201, json!({"Id": format!("exec-{name}")}))
+                }
+                None => missing(),
+            },
+            (_, ["exec", id, what]) => {
+                let name = id.strip_prefix("exec-").unwrap();
+                let (said, code) = self.execs.get(name).cloned().unwrap_or_default();
+                match *what {
+                    "start" => raw(200, said),
+                    _ => answer(200, json!({"Running": false, "ExitCode": code})),
+                }
+            }
             (_, ["containers", id, what]) => {
                 self.made += 1;
                 let now = format!("2026-12-25T01:00:00.{:09}Z", self.made);
+                let prints = self.prints.clone();
                 let free = asked_for(uri, "name").is_none_or(|n| self.find(&n).is_none());
                 let Some(c) = self.find(id) else {
                     return missing();
@@ -436,15 +648,28 @@ impl State {
                         let text = json!({
                             "backend": "nftables", "ok": true, "present": true, "matches": true,
                         });
-                        let text = text.to_string();
-                        let mut log = vec![1, 0, 0, 0];
-                        log.extend_from_slice(&(text.len() as u32).to_be_bytes());
-                        log.extend_from_slice(text.as_bytes());
-                        return raw(200, log);
+                        let name = c["Name"].as_str().unwrap();
+                        let prints_it =
+                            name.ends_with("-wallet-new") || name.contains("-activity-probe-");
+                        let text = match prints_it {
+                            true => prints,
+                            false => text.to_string(),
+                        };
+                        return raw(200, framed(&text));
                     }
                     _ => return answer(404, json!({"message": "unknown to this Docker"})),
                 }
                 answer(204, Value::Null)
+            }
+            ("GET" | "DELETE", ["volumes", name]) => {
+                let there = match method.as_str() {
+                    "GET" => self.volumes.contains(*name),
+                    _ => self.volumes.remove(*name),
+                };
+                match there {
+                    true => answer(200, json!({ "Name": name })),
+                    false => answer(404, json!({ "message": format!("no such volume: {name}") })),
+                }
             }
             ("GET", ["networks"]) => {
                 let part = filters["name"][0].as_str().unwrap_or_default();
@@ -496,6 +721,14 @@ impl State {
     }
 }
 
+/// `text` as Docker sends what a container printed.
+pub fn framed(text: &str) -> Vec<u8> {
+    let mut all = vec![1, 0, 0, 0];
+    all.extend_from_slice(&(text.len() as u32).to_be_bytes());
+    all.extend_from_slice(text.as_bytes());
+    all
+}
+
 fn listed(c: &Value) -> Value {
     json!({
         "Id": c["Id"], "Names": [c["Name"]], "Image": c["Image"], "Labels": c["Labels"],
@@ -504,15 +737,33 @@ fn listed(c: &Value) -> Value {
     })
 }
 
+/// The volumes that it was made with, as Docker lists them.
+fn mounted(c: &Value) -> Vec<Value> {
+    let volume = |name: &str, at: &str| json!({"Type": "volume", "Name": name, "Destination": at, "RW": true});
+    let of = |key: &str| c["HostConfig"][key].as_array().cloned().unwrap_or_default();
+    let mounts = of("Mounts").into_iter().filter(|m| m["Type"] == "volume");
+    let mounts =
+        mounts.map(|m| volume(m["Source"].as_str().unwrap(), m["Target"].as_str().unwrap()));
+    let binds = of("Binds").into_iter().filter_map(|b| {
+        let mut parts = b.as_str()?.split(':');
+        let (name, at) = (parts.next()?, parts.next()?);
+        (!name.starts_with('/')).then(|| volume(name, at))
+    });
+    mounts.chain(binds).collect()
+}
+
 fn inspected(c: &Value) -> Value {
     json!({
-        "Id": c["Id"], "Name": c["Name"], "Image": "sha256:image", "Created": c["Created"],
+        "Id": c["Id"], "Name": c["Name"], "Created": c["Created"],
+        "Image": c.get("Build").cloned().unwrap_or(json!("sha256:image")),
         "State": {
-            "Status": c["Status"], "Running": c["Status"] == "running", "Error": "",
+            "Status": c["Status"], "Running": c["Status"] == "running",
+            "Error": c.get("Error").cloned().unwrap_or(json!("")),
             "StartedAt": c["StartedAt"], "RestartCount": 0,
+            "FinishedAt": c.get("FinishedAt").cloned().unwrap_or(json!("")),
         },
         "Config": {"Image": c["Image"], "Env": c["Env"], "Labels": c["Labels"]},
         "HostConfig": c["HostConfig"], "NetworkSettings": {"Networks": c["Networks"]},
-        "Mounts": [],
+        "Mounts": c.get("Mounts").cloned().unwrap_or_else(|| mounted(c).into()),
     })
 }

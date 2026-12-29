@@ -80,7 +80,7 @@ pub async fn collect(
         if msg.contains("verification") {
             return Output::with_error(
                 ErrorKind::Shape,
-                "IdlePay blocked the automatic sign-in with a verification check, so CashPilot can't read the balance. Your email and password are not the problem.",
+                "IdlePay blocked the automatic sign-in with a verification check, so CashPilotClub can't read the balance. Your email and password are not the problem.",
             );
         }
         return Output::unclassified("HTTP 400");

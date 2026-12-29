@@ -12,7 +12,7 @@ use cashpilot_desktop_fleet::{
     ProxiedCopyInfo, RegisterOutcome, TransportError, UpstreamHealthSnapshot,
     acquire_heartbeat_turn, apply_live_units, gave_up_notifications, get_fleet_state,
     get_mode_state, go_arch, go_os, join_cashpilot, list_pending_device_links,
-    new_pending_device_link, next_retry_wait, parse_join, parse_target_list,
+    new_pending_device_link, next_retry_wait, pairing_status, parse_join, parse_target_list,
     retry_device_links_once, server_host, short_container_id, start_as_lead, switch_to_lead,
     upsert_pending_device_link,
 };
@@ -171,6 +171,7 @@ async fn f04_f05_f06_f07_mode_lifecycle_and_pairing_enroller() {
         &req,
         "my-pc",
         "cid-1",
+        "",
         cancel.clone(),
     )
     .await
@@ -190,6 +191,7 @@ async fn f04_f05_f06_f07_mode_lifecycle_and_pairing_enroller() {
             &req,
             "my-pc",
             "cid-1",
+            "",
             cancel.clone(),
         )
         .await
@@ -216,7 +218,25 @@ async fn f04_f05_f06_f07_mode_lifecycle_and_pairing_enroller() {
     .unwrap();
     assert_eq!(st2.mode, MODE_FOLLOWER);
     assert!(!st2.hub_on);
-    assert_eq!(st2.pairing.unwrap().last_heartbeat, "2026-12-16T12:00:00Z");
+    let shown = st2.pairing.unwrap();
+    assert_eq!(shown.last_heartbeat, "2026-12-16T12:00:00Z");
+    // The window tells this join from the one before by its number. A pause keeps it.
+    let store = PairingStore::new(dir.path(), kc.as_ref());
+    let stored = store.read_pairing().unwrap().unwrap().revision;
+    assert!(!stored.is_empty() && shown.revision == stored);
+    let paused = store.update_pairing(&stored, |p| {
+        p.suspended = true;
+        Ok(())
+    });
+    paused.unwrap();
+    let raw = fs::read_to_string(dir.path().join(CONFIG_FILE)).unwrap();
+    let cfg: DesktopConfig = serde_json::from_str(&raw).unwrap();
+    let health = UpstreamHealthSnapshot::default();
+    let shown = pairing_status(&cfg, dir.path(), kc.as_ref(), &health).unwrap();
+    assert_eq!(
+        (shown.revision, shown.error_code.as_str()),
+        (stored, "unauthorized")
+    );
 
     // F07: SwitchToLead returns to lead mode.
     let leave = switch_to_lead(
@@ -374,13 +394,28 @@ async fn an_old_address_with_a_password_still_sends_its_heartbeat() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let old = format!("http://attic:example@127.0.0.1:{port}/base");
+    let login = "attic:example";
+    let old = format!("http://{login}@127.0.0.1:{port}/base/u%40home");
     let server = tokio::spawn(async move {
         let (mut sock, _) = listener.accept().await.unwrap();
         let (mut seen, mut buf) = (Vec::new(), [0u8; 4096]);
-        while !seen.windows(4).any(|w| w == b"\r\n\r\n") {
+        // The whole request, also its body: Windows resets a connection that closes with
+        // unread bytes, and then the answer is lost.
+        let whole = |seen: &[u8]| {
+            let text = String::from_utf8_lossy(seen).to_ascii_lowercase();
+            let (head, _) = text.split_once("\r\n\r\n")?;
+            let body: usize = head
+                .lines()
+                .find_map(|l| l.strip_prefix("content-length:"))
+                .expect("a heartbeat says its length")
+                .trim()
+                .parse()
+                .unwrap();
+            Some(head.len() + 4 + body)
+        };
+        while whole(&seen).is_none_or(|len| seen.len() < len) {
             let n = sock.read(&mut buf).await.unwrap();
-            assert!(n > 0, "closed before the headers");
+            assert!(n > 0, "closed before the end of the request");
             seen.extend_from_slice(&buf[..n]);
         }
         let body = r#"{"status":"ok","worker_id":7}"#;
@@ -434,7 +469,7 @@ async fn an_old_address_with_a_password_still_sends_its_heartbeat() {
         .expect("no request reached the server")
         .unwrap();
     assert!(
-        request.starts_with("POST /base/api/workers/heartbeat "),
+        request.starts_with("POST /base/u%40home/api/workers/heartbeat "),
         "{request}"
     );
     let keys: Vec<&str> = request
@@ -449,7 +484,8 @@ async fn an_old_address_with_a_password_still_sends_its_heartbeat() {
     let failed = mgr.send_turn(&old, CancellationToken::new()).await;
     let after = mode().await;
     assert_eq!(after.error_code, "unreachable");
-    assert_eq!(after.server_url, format!("http://127.0.0.1:{port}/base"));
+    // The coded `@` could be the end of a password, so the window gets the server only.
+    assert_eq!(after.server_url, "http://127.0.0.1");
     for text in [
         request,
         format!("{failed:?}"),
@@ -1554,6 +1590,7 @@ async fn join_payload_and_fleet_view_use_go_os_and_arch() {
         &req,
         "my-pc",
         "cid-go-os",
+        "",
         CancellationToken::new(),
     )
     .await
@@ -1645,6 +1682,7 @@ async fn join_keeps_its_receipt_when_config_breaks_after_the_commit() {
             &req,
             "my-pc",
             "cid-receipt",
+            "",
             CancellationToken::new(),
         ),
         breaker
@@ -2012,7 +2050,7 @@ async fn live_device_link_registrar_proxyrack() {
 
     let overrides = EndpointOverrides::new().with_base("proxyrack", &base);
 
-    type DeviceStateLog = Arc<Mutex<Vec<(String, String, Option<bool>)>>>;
+    type DeviceStateLog = Arc<Mutex<Vec<(String, String, BTreeMap<String, String>, Option<bool>)>>>;
     let recorded_states: DeviceStateLog = Arc::new(Mutex::new(Vec::new()));
     let states_ref = Arc::clone(&recorded_states);
 
@@ -2024,11 +2062,13 @@ async fn live_device_link_registrar_proxyrack() {
                 Vec::new()
             }
         }))
-        .with_state_update_fn(Arc::new(move |slug, id, linked| {
-            states_ref
-                .lock()
-                .unwrap()
-                .push((slug.to_owned(), id.to_owned(), linked));
+        .with_state_update_fn(Arc::new(move |slug, id, login, linked| {
+            states_ref.lock().unwrap().push((
+                slug.to_owned(),
+                id.to_owned(),
+                login.clone(),
+                linked,
+            ));
         }));
 
     let creds = BTreeMap::from([
@@ -2077,7 +2117,10 @@ async fn live_device_link_registrar_proxyrack() {
             .lock()
             .unwrap()
             .iter()
-            .any(|(s, id, linked)| s == "proxyrack" && id == "pr-dev-01" && *linked == Some(true))
+            .any(|(s, id, login, linked)| s == "proxyrack"
+                && id == "pr-dev-01"
+                && *login == creds
+                && *linked == Some(true))
     );
 }
 

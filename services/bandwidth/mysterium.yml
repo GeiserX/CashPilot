@@ -6,8 +6,8 @@ priority: 11
 website: https://mystnodes.com
 description: >
   MystNodes (Mysterium Network) is a decentralized VPN and proxy network built on
-  blockchain technology. You earn MYST tokens by running a node that provides VPN,
-  proxy, and data scraping services to users. Requires NET_ADMIN, SETUID and SETGID capabilities and
+  blockchain technology. You earn MYST tokens by running a node that provides VPN
+  and proxy services to users. Requires NET_ADMIN, SETUID and SETGID capabilities and
   a TUN device, which it uses inside its own network namespace on the fenced
   earner bridge. Includes a built-in web UI for node management. Works on both
   residential and VPS connections, but the referral bonus is paid only for nodes
@@ -117,7 +117,9 @@ docker:
   # Its default leaves out 100.64.0.0/10 (CGNAT and Tailscale) and
   # 169.254.0.0/16 (cloud metadata). It stays as a second layer inside the
   # node's namespace; the host's fence is the first.
-  command: "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=${UDP_PORTS} service --agreed-terms-and-conditions"
+  # --active-services: the service types this node offers. It is an option of
+  # `service`, so it goes after that word.
+  command: "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=${UDP_PORTS} service --active-services=data_transfer,dvpn,monitoring --agreed-terms-and-conditions"
   # The node's own firewall for its customers, read by the worker's isolation
   # check: the ranges in this flag of `command` go to the nat chain MYST, which
   # sends each one to the blackhole address.
@@ -343,9 +345,9 @@ collector:
 disclosure:
   sells: >-
     Bandwidth. Your connection is used as an exit node for the Mysterium
-    network, which sells VPN, proxy AND data-scraping services. Scraping
-    traffic leaving a residential IP is the use most likely to draw complaints,
-    and you cannot choose which of the three your node carries.
+    network, which sells VPN, proxy AND data-scraping services. With the
+    default start command, your node offers VPN, data transfer and monitoring,
+    but not data scraping.
   third_party_traffic: >-
     Yes. Strangers route their traffic through your IP address — that is the
     product.

@@ -643,8 +643,9 @@ export interface ServiceCopy {
   name: string;
   image: string;
   status: string;
-  cpuPercent: number;
-  memoryMb: number;
+  // What it uses now, null when that is not known.
+  cpuPercent: number | null;
+  memoryMb: number | null;
   instance: number;
 }
 
@@ -857,6 +858,8 @@ export interface AppConfig {
 // The link to the CashPilot server, as the last heartbeat left it (Rust PairingStatus).
 export interface PairingStatus {
   serverUrl: string;
+  // The join that wrote this pairing; none for one of 1.x, or before the next read.
+  revision?: string;
   // RFC3339 of the last accepted heartbeat; "" never.
   lastHeartbeat: string;
   lastAttempt: string;
@@ -1323,8 +1326,8 @@ export interface Service {
   // builds are processors (amd64, arm64 or arm), and for a manualOnly service the systems
   // of its own app (windows, macos, linux, android or ios). arch is "" when not known.
   thisComputer: { build: "yes" | "no" | "unknown"; arch: string; builds: string[] };
-  // Not sent yet: a service the user added from an image reference, not a reviewed
-  // catalog entry.
+  // A service the user added from an image reference, not a reviewed catalog entry. Only
+  // such a service has it.
   custom?: boolean;
 }
 
@@ -1414,18 +1417,21 @@ export interface WalletChoice {
   phrase: string;
 }
 
-// What the deploy did with the wallet. phrase is set only for a wallet made on this
-// deploy: shown once, checked back, then dropped.
+// What the deploy did with the wallet. newWallet: "made" says that nobody has its words
+// yet, "unknown" that it may be so. The words are in no answer but RevealWalletSeed.
 export interface WalletOutcome {
   created: boolean;
   migrated: boolean;
   address: string;
-  phrase?: string;
+  newWallet: "no" | "made" | "unknown";
 }
 
 export interface WalletDeployResult {
-  deployment: Deployment;
+  /** Null when the deploy failed: see error. */
+  deployment: Deployment | null;
   wallet: WalletOutcome | null;
+  /** A deploy can fail and still leave another wallet. "" when everything worked. */
+  error: string;
 }
 
 // PreflightFinding is one thing that could stop a service earning on this machine,
@@ -1458,8 +1464,9 @@ export interface Deployment {
   image: string;
   status: string;
   runtime: string;
-  cpuPercent: number;
-  memoryMb: number;
+  // What it uses now, null when that is not known.
+  cpuPercent: number | null;
+  memoryMb: number | null;
   // The image the user chose instead of the catalog's; "" when it follows the catalog.
   customImage: string;
   // How many copies of the service this machine runs; this entry is the first.

@@ -11,6 +11,7 @@ use crate::lock_wait::HeldLock;
 use crate::paths::TargetOs;
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -21,6 +22,9 @@ pub const LINUX_UNIT_NAME: &str = "cashpilot-helper.service";
 pub const HELPER_RECORD_FILE: &str = "helper-version";
 pub const HELPER_DESCRIPTION: &str =
     "CashPilotClub Desktop background helper (native earner supervisor)";
+
+/// Who has the lock of the helper: its version, program, process and start time.
+pub const HELPER_RUN_RECORD: &str = "helper-run.json";
 
 pub const DEFAULT_STOP_TIMEOUT: Duration = Duration::from_secs(15);
 pub const DEFAULT_STOP_POLL: Duration = Duration::from_millis(250);
@@ -59,6 +63,11 @@ pub trait HelperManager {
         self.stop()
     }
 
+    /// The helper that the service manager runs now. `None`: it runs none, or nobody can say which.
+    fn running_helper(&self, _timeout: Duration) -> Result<Option<RunningHelper>, String> {
+        Ok(None)
+    }
+
     /// Try to take the account-wide registration lock ([`try_lock_registration_at`]);
     /// `Ok(None)` while another process holds it. Test doubles that do not model it
     /// get an empty guard.
@@ -73,6 +82,41 @@ pub trait HelperManager {
     fn registration_binding(&self, _app_dir: &Path) -> Result<Option<RegistrationBinding>, String> {
         Ok(None)
     }
+
+    /// The program that the registration starts, when it is another copy than this one and it is
+    /// there ([`another_copy`]). Only Windows looks: there the uninstaller of the installed
+    /// program runs the cleanup, and the portable one uses the same data folder.
+    fn registered_to_another_copy(&self) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+}
+
+/// `registered`, when it is a program that is there and not `this` one. A program that is gone can
+/// start nothing. An error: nobody can say, such as while its drive does not answer.
+pub fn another_copy(registered: Option<String>, this: &Path) -> Result<Option<String>, String> {
+    let Some(program) = registered else {
+        return Ok(None);
+    };
+    let failed = |path: &Path, e: std::io::Error| format!("{}: {e}", path.display());
+    let path = Path::new(program.trim_matches('"'));
+    let real = match fs::canonicalize(path) {
+        Ok(real) => real,
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            return Ok(None);
+        }
+        Err(e) => return Err(failed(path, e)),
+    };
+    let is_program = fs::metadata(&real).map_err(|e| failed(path, e))?.is_file();
+    let own = fs::canonicalize(this).map_err(|e| failed(this, e))?;
+    Ok((is_program && real != own).then_some(program))
+}
+
+/// What a service manager says about the helper that it runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunningHelper {
+    Process(u32),
+    /// Windows does not name the process of a task, only the program that the task starts.
+    Program(String),
 }
 
 /// Whether the account's helper registration (one per OS account) serves a data folder.
@@ -1013,17 +1057,25 @@ fn unknown_task_trigger(xml: &str) -> Result<Option<String>, String> {
     };
     let (_, all, _) = parse_xml_element(&xml[from..])?;
     let mut left = inside(all, "Triggers");
-    let mut starts = 0;
+    let mut known = vec!["LogonTrigger", "TimeTrigger"];
     while !skip_xml_trivia(left)?.is_empty() {
         let (tag, trigger, after) = parse_xml_element(skip_xml_trivia(left)?)?;
-        starts += 1;
-        if tag != "LogonTrigger" || starts > 1 {
+        // Each of them once.
+        let Some(at) = known.iter().position(|one| *one == tag) else {
             return Ok(Some(tag.to_owned()));
-        }
+        };
+        let rounds = known.remove(at) == "TimeTrigger";
         let mut parts = inside(trigger, tag);
         while !skip_xml_trivia(parts)?.is_empty() {
-            let (part, _, after) = parse_xml_element(skip_xml_trivia(parts)?)?;
-            if part != "Enabled" && part != "UserId" {
+            let (part, value, after) = parse_xml_element(skip_xml_trivia(parts)?)?;
+            let is_known = match part {
+                "Enabled" => true,
+                "UserId" => !rounds,
+                "Repetition" => rounds && is_our_repetition(value)?,
+                "StartBoundary" => rounds && inside(value, part).starts_with(TASK_ROUNDS_FROM),
+                _ => false,
+            };
+            if !is_known {
                 return Ok(Some(part.to_owned()));
             }
             parts = after;
@@ -1031,6 +1083,41 @@ fn unknown_task_trigger(xml: &str) -> Result<Option<String>, String> {
         left = after;
     }
     Ok(None)
+}
+
+/// Only the rounds that we write. An end of them, for example, would be lost with a new task.
+fn is_our_repetition(repetition: &str) -> Result<bool, String> {
+    let mut parts = inside(repetition, "Repetition");
+    let mut ours = false;
+    while !skip_xml_trivia(parts)?.is_empty() {
+        let (part, value, after) = parse_xml_element(skip_xml_trivia(parts)?)?;
+        match part {
+            "Interval" if value == TASK_ROUND => ours = true,
+            "StopAtDurationEnd" if inside(value, part).trim() == "false" => {}
+            _ => return Ok(false),
+        }
+        parts = after;
+    }
+    Ok(ours)
+}
+
+/// The process that systemd runs for the unit, in the answer to `show -p MainPID`. `None`: none.
+pub fn systemd_main_pid(show: &str) -> Result<Option<u32>, String> {
+    let pid = show.trim().strip_prefix("MainPID=");
+    match pid.and_then(|pid| pid.parse().ok()) {
+        Some(0) => Ok(None),
+        Some(pid) => Ok(Some(pid)),
+        None => Err(format!("systemctl named no process ({})", show.trim())),
+    }
+}
+
+/// Whether the task starts the helper every few minutes. One from before that starts it only at
+/// sign-in, and nobody would start it again after an update.
+pub fn windows_task_has_rounds(xml: &str) -> bool {
+    let rounds = xml.find("<TimeTrigger>").map(|from| &xml[from..]);
+    rounds
+        .and_then(|rounds| rounds.split("</TimeTrigger>").next())
+        .is_some_and(|rounds| rounds.contains(TASK_ROUND))
 }
 
 /// What stands between the opening and the closing tag of `element`.
@@ -1090,12 +1177,13 @@ pub fn keep_windows_task_switches(rendered: &str, current: &str) -> String {
     let (runs, starts) = windows_task_switches(current);
     let mut out = rendered.to_owned();
     for (tag, on) in [("<Settings>", runs), ("<Triggers>", starts)] {
-        if !on
-            && let Some(from) = out.find(tag)
-            && let Some(at) = out[from..].find(TASK_ON)
-        {
-            out.replace_range(from + at..from + at + TASK_ON.len(), TASK_OFF);
-        }
+        let Some(from) = out.find(tag).filter(|_| !on) else {
+            continue;
+        };
+        let end = tag.replace('<', "</");
+        let len = out[from..].find(&end).unwrap_or(0);
+        let off = out[from..from + len].replace(TASK_ON, TASK_OFF);
+        out.replace_range(from..from + len, &off);
     }
     out
 }
@@ -1173,11 +1261,32 @@ pub fn classify_windows_schtasks_query(
 
 /// Parse the language-independent PowerShell `Schedule.Service` task query output:
 /// - `Ok(None)` when the task is confirmed absent (`absent`, from HRESULT 0x80070002/0x80070003),
-/// - `Ok(Some(running))` when the task exists with numeric `TASK_STATE` `0..=4`,
-/// - `Err` on spawn/timeout/non-zero exit or unrecognized output.
+/// - `Ok(Some(running))` when the task exists with numeric `TASK_STATE` `1..=4`,
+/// - `Err` on spawn/timeout/non-zero exit or unrecognized output, and on state `0`: Windows does
+///   not know then whether the task runs, and a caller must not take that for "it does not run".
 pub fn parse_windows_ps_task_query(
     result: Result<(bool, String, String), String>,
 ) -> Result<Option<bool>, String> {
+    use crate::takeover::WindowsTaskState;
+    match windows_task_state_of(result)? {
+        Some(WindowsTaskState::Unknown) => {
+            Err("Windows does not say whether the task of the helper runs (state 0)".to_owned())
+        }
+        state => Ok(state.map(WindowsTaskState::is_running)),
+    }
+}
+
+/// The same answer, for a caller that asks only whether there is such a task. A task whose state
+/// Windows does not know is there.
+pub fn parse_windows_ps_task_exists(
+    result: Result<(bool, String, String), String>,
+) -> Result<bool, String> {
+    windows_task_state_of(result).map(|state| state.is_some())
+}
+
+fn windows_task_state_of(
+    result: Result<(bool, String, String), String>,
+) -> Result<Option<crate::takeover::WindowsTaskState>, String> {
     let (ok, stdout, stderr) = result?;
     if !ok {
         return Err(format!(
@@ -1189,8 +1298,7 @@ pub fn parse_windows_ps_task_query(
     if trimmed.eq_ignore_ascii_case("absent") {
         return Ok(None);
     }
-    let state = crate::takeover::parse_windows_task_state(trimmed)?;
-    Ok(Some(state.is_running()))
+    crate::takeover::parse_windows_task_state(trimmed).map(Some)
 }
 
 /// Resolve Windows task `(installed, running)` from `schtasks /query` and the
@@ -1997,8 +2105,17 @@ pub fn render_systemd_user_unit(exec_path: &str, args: &[String], description: &
     )
 }
 
+/// How often Windows starts the helper again. Only one runs at a time (`IgnoreNew`).
+const TASK_ROUND: &str = "<Interval>PT5M</Interval>";
+/// Any time that is over, so that the rounds run at once.
+const TASK_ROUNDS_FROM: &str = "2026-01-01T00:00:00";
+
 /// Render a Windows Task Scheduler XML definition with properly quoted `<Arguments>`
 /// so `--data-dir` paths containing spaces work cleanly (fixes Go `render.go:95`).
+///
+/// Go asks Windows for a restart after a failure, three times. A helper ends itself after each
+/// update, so this task has a start every few minutes instead. The start at sign-in alone could
+/// not have such rounds: they would begin only with the next sign-in.
 pub fn render_windows_task_xml(
     exec_path: &str,
     args: &[String],
@@ -2027,7 +2144,13 @@ pub fn render_windows_task_xml(
     if !user_id.is_empty() {
         out.push_str(&format!("      <UserId>{uid}</UserId>\n"));
     }
-    out.push_str("    </LogonTrigger>\n  </Triggers>\n");
+    out.push_str("    </LogonTrigger>\n    <TimeTrigger>\n      <Repetition>\n");
+    out.push_str(&format!("        {TASK_ROUND}\n"));
+    out.push_str("        <StopAtDurationEnd>false</StopAtDurationEnd>\n      </Repetition>\n");
+    out.push_str(&format!(
+        "      <StartBoundary>{TASK_ROUNDS_FROM}</StartBoundary>\n"
+    ));
+    out.push_str("      <Enabled>true</Enabled>\n    </TimeTrigger>\n  </Triggers>\n");
     out.push_str("  <Principals>\n    <Principal id=\"Author\">\n");
     if !user_id.is_empty() {
         out.push_str(&format!("      <UserId>{uid}</UserId>\n"));
@@ -2046,9 +2169,6 @@ pub fn render_windows_task_xml(
     out.push_str("    <Enabled>true</Enabled>\n");
     out.push_str("    <Hidden>false</Hidden>\n");
     out.push_str("    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\n");
-    out.push_str(
-        "    <RestartOnFailure>\n      <Interval>PT1M</Interval>\n      <Count>3</Count>\n    </RestartOnFailure>\n",
-    );
     out.push_str("  </Settings>\n");
     out.push_str("  <Actions Context=\"Author\">\n    <Exec>\n");
     out.push_str(&format!("      <Command>{command}</Command>\n"));
@@ -2205,6 +2325,43 @@ impl HelperManager for OsHelperManager {
         }
     }
 
+    #[cfg(target_os = "windows")]
+    fn registered_to_another_copy(&self) -> Result<Option<String>, String> {
+        let this = std::env::current_exe().map_err(|e| format!("this program: {e}"))?;
+        let program = query_windows_task_program(WINDOWS_TASK_NAME, DEFAULT_STOP_TIMEOUT)?;
+        another_copy(program, &this)
+    }
+
+    fn running_helper(&self, timeout: Duration) -> Result<Option<RunningHelper>, String> {
+        #[cfg(target_os = "macos")]
+        {
+            let (loaded, print, _) = launchctl_print_helper(timeout)?;
+            let pid = if loaded {
+                loaded_job_pid(&print)?
+            } else {
+                None
+            };
+            Ok(pid.map(RunningHelper::Process))
+        }
+        #[cfg(target_os = "windows")]
+        {
+            let program = query_windows_task_program(WINDOWS_TASK_NAME, timeout)?;
+            Ok(program.map(RunningHelper::Program))
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            let mut cmd = Command::new("systemctl");
+            cmd.args(["--user", "show", "-p", "MainPID", LINUX_UNIT_NAME]);
+            let out = run_command_with_timeout(cmd, timeout, "systemctl --user show")?;
+            if !out.status.success() {
+                let why = String::from_utf8_lossy(&out.stderr);
+                return Err(format!("systemctl --user show failed: {}", why.trim()));
+            }
+            let pid = systemd_main_pid(&String::from_utf8_lossy(&out.stdout))?;
+            Ok(pid.map(RunningHelper::Process))
+        }
+    }
+
     fn stop(&self) -> Result<(), String> {
         self.stop_with_timeout(DEFAULT_STOP_TIMEOUT)
     }
@@ -2275,11 +2432,11 @@ impl HelperManager for OsHelperManager {
             // An open step must not answer with the task from before this change, whatever
             // comes of it.
             crate::task_read::forget();
-            let out = Command::new("schtasks")
-                .args(["/delete", "/tn", WINDOWS_TASK_NAME, "/f"])
-                .output();
+            let mut cmd = Command::new("schtasks");
+            cmd.args(["/delete", "/tn", WINDOWS_TASK_NAME, "/f"]);
+            let out = run_command_with_timeout(cmd, DEFAULT_STOP_TIMEOUT, "schtasks /delete");
             crate::task_read::forget();
-            let out = out.map_err(|e| format!("failed to run schtasks /delete: {e}"))?;
+            let out = out?;
             if !out.status.success() {
                 let combined = format!(
                     "{}{}",
@@ -2430,11 +2587,16 @@ fn current_uid_string() -> String {
 }
 
 #[cfg(target_os = "windows")]
-pub(crate) fn query_windows_task_state(
+fn query_windows_task_state(task_name: &str, timeout: Duration) -> Result<Option<bool>, String> {
+    parse_windows_ps_task_query(ask_windows_task(task_name, "[string]$task.State", timeout))
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn query_windows_task_exists(
     task_name: &str,
     timeout: Duration,
-) -> Result<Option<bool>, String> {
-    parse_windows_ps_task_query(ask_windows_task(task_name, "[string]$task.State", timeout))
+) -> Result<bool, String> {
+    parse_windows_ps_task_exists(ask_windows_task(task_name, "[string]$task.State", timeout))
 }
 
 /// The program that the task starts, when that is all it does.

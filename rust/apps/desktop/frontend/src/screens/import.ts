@@ -182,6 +182,10 @@ function runImportApply() {
   const before = setUp(importPreview);
   // The rows that are sent stay: a check that still runs would replace them.
   previewReads.end();
+  const readAgain = async () => {
+    const [preview] = await Promise.all([PreviewImport(request), loadAppState()]);
+    if (request === importRequest) importPreview = preview;
+  };
   void send("#import-preview, #import-preview-btn", () => ApplyImport({ ...request, slugs, extra }), async (result) => {
     // A newer preview took over: the result belongs to rows that are gone.
     if (request === importRequest) {
@@ -195,10 +199,12 @@ function runImportApply() {
     renderImportIfShown();
     await loadAppState().catch(importFailed);
     renderImportIfShown();
-  }, importFailed, { readAgain: async () => {
-    const [preview] = await Promise.all([PreviewImport(request), loadAppState()]);
-    if (request === importRequest) importPreview = preview;
-  }, stored: () => {
+  }, async (error) => {
+    importFailed(error);
+    // Each app is saved by itself, so the ones before the one that failed are set up now.
+    await readAgain().catch(importFailed);
+    renderImportIfShown();
+  }, { readAgain, stored: () => {
     // The rows were saved: what was typed in them is done.
     if (setUp(importPreview) && !before) closeForm("#import-preview");
   } });
@@ -258,7 +264,7 @@ async function deployImported(slug: string, statuses: typeof importDeploys): Pro
       },
       say: (kind, text) => setFeedback({ kind, text }),
       deploy: async (approval) => {
-        if (approval) await DeployServiceWithAdminApproval(slug, {}, null, null, false, approval);
+        if (approval) await DeployServiceWithAdminApproval(slug, {}, null, null, null, approval);
         else await DeployService(slug, {}, null, null);
         if (statuses === importDeploys) importDeployed = [...importDeployed, slug];
         return { kind: "ok", text: t("main.deploy.deployed") };

@@ -2,6 +2,7 @@
 //!
 //! The Docker LAN fence lives on its own [`super::LanFence`] trait.
 
+use crate::i18n::say;
 use crate::traits::BoxFuture;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -39,7 +40,10 @@ pub struct FirewallRuleGuard {
 #[serde(rename_all = "camelCase")]
 pub struct FirewallRuleState {
     pub found: bool,
+    /// The program that the rule lets in, empty when the rule is not as this app makes it.
     pub program: String,
+    /// The program that the rule names, whatever else it says. Empty when that cannot be read.
+    pub made_for: String,
     pub enabled: bool,
     pub direction: String,
     pub action: String,
@@ -63,7 +67,8 @@ impl fmt::Display for FirewallError {
             Self::ElevationCancelled(msg) => write!(f, "firewall elevation cancelled: {msg}"),
             Self::ElevationRequired(msg) => write!(f, "firewall elevation required: {msg}"),
             Self::Unsupported(msg) => write!(f, "firewall unsupported: {msg}"),
-            Self::Cancelled => f.write_str("firewall operation cancelled"),
+            // What cancels it is the end of the app.
+            Self::Cancelled => f.write_str(&say("go.runtime.lock.closing", &[])),
             Self::Failed(msg) => write!(f, "firewall operation failed: {msg}"),
         }
     }
@@ -205,6 +210,7 @@ mod fake {
                     Some(spec) => Ok(FirewallRuleState {
                         found: true,
                         program: spec.program.clone(),
+                        made_for: spec.program.clone(),
                         enabled: true,
                         direction: spec.direction.clone(),
                         action: spec.action.clone(),

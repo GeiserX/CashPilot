@@ -378,12 +378,44 @@ async fn a_running_retry_ends_before_the_fence_loop_does() {
 #[tokio::test]
 async fn go_tunnel_needs_an_applied_network_before_and_after_start() {
     let (f, io) = fixture("exited");
-    assert_eq!(f.network_for_deploy(false).await.unwrap(), FENCE_NETWORK);
+    assert!(f.network_for_deploy(false).await.unwrap().is_some());
     io.fail.store(true, SeqCst);
     assert!(f.network_for_deploy(false).await.is_err());
     io.off.store(true, SeqCst);
-    assert_eq!(f.network_for_deploy(false).await.unwrap(), "");
+    assert_eq!(f.network_for_deploy(false).await.unwrap(), None);
     assert_eq!(*io.trace.lock().unwrap(), ["lookup", "apply", "apply"]);
+}
+
+/// No check ran yet. The deploy asks Docker itself, and what stops the fence is said once, with
+/// the advice that helps this service.
+#[tokio::test]
+async fn a_deploy_asks_docker_and_says_what_stops_the_fence() {
+    for gated in [false, true] {
+        let (f, io) = fixture("exited");
+        assert_eq!(f.snapshot().mode, "");
+        let net = f.network_for_deploy(gated).await.unwrap();
+        assert_eq!(net.unwrap().id(), format!("{FENCE_NETWORK}-id"));
+        assert_eq!(f.snapshot().mode, FENCE_MODE_ON);
+        io.fail.store(true, SeqCst);
+        let said = f.network_for_deploy(gated).await.unwrap_err();
+        assert_eq!(said.matches("could not be applied").count(), 1, "{said}");
+        assert!(said.contains("(nft)"), "{said}");
+        assert!(said.contains("was not touched"), "{said}");
+        let advice = said.contains("Set LAN isolation to off");
+        assert_eq!(advice, !gated, "{said}");
+    }
+}
+
+/// A check that does not end holds a deploy up for two minutes, and never lets it through.
+#[tokio::test(start_paused = true)]
+async fn a_deploy_does_not_pass_a_check_that_does_not_end() {
+    let (f, io) = fixture("exited");
+    let _check = f.alone(FENCE_WAIT).await.unwrap();
+    let began = Instant::now();
+    let said = f.network_for_deploy(false).await.unwrap_err();
+    assert!(said.contains("still running"), "{said}");
+    assert_eq!(began.elapsed().as_secs(), FENCE_WAIT.as_secs());
+    assert!(io.trace.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -604,14 +636,15 @@ async fn the_filtered_network_is_named_only_while_nothing_changes_it() {
     const ID: &str = "cashpilot-isolated-id";
     let (f, io) = fixture("exited");
     *io.status.lock().unwrap() = Some(Arc::clone(&f.gated.status));
-    assert_eq!(f.filtered_network(), None, "before the first round");
+    let holds = |id: &str| f.still_filters(&FilteredNetwork::applied(id));
+    assert!(!holds(ID) && !holds(""), "before the first round");
     f.reconcile_once().await;
-    assert_eq!(f.filtered_network().as_deref(), Some(ID));
+    assert!(holds(ID) && !holds(""));
     f.reconcile_once().await;
-    assert_eq!(f.filtered_network().as_deref(), Some(ID));
+    assert!(holds(ID) && !holds(""));
     io.replaced.store(true, SeqCst);
     f.reconcile_once().await;
-    assert_eq!(f.filtered_network().as_deref(), Some("replacement"));
+    assert!(holds("replacement") && !holds(ID));
     let none = String::new;
     assert_eq!(
         *io.named.lock().unwrap(),
@@ -626,7 +659,7 @@ async fn the_filtered_network_is_named_only_while_nothing_changes_it() {
     );
     io.fail.store(true, SeqCst);
     f.reconcile_once().await;
-    assert_eq!(f.filtered_network(), None, "the round failed");
+    assert!(!holds("replacement") && !holds(""), "the round failed");
 }
 
 /// A stopped container leaves the network that Docker shows for it, by its own ID, and then the
@@ -839,7 +872,12 @@ impl RetryHost for Jobs {
         settled: Settled<'a>,
         _: &'a FailedStart,
     ) -> BoxFuture<'a, Result<(), String>> {
-        Box::pin(async { self.docker.start(settled).await.map_err(|e| e.to_string()) })
+        Box::pin(async {
+            self.docker
+                .start(settled, None)
+                .await
+                .map_err(|e| e.to_string())
+        })
     }
     fn record_event(&self, _: &str, _: &str, _: &str) {}
 }
@@ -1054,7 +1092,7 @@ async fn a_network_made_by_another_during_the_creation_is_not_used() {
     let (f, io) = fixture("exited");
     io.absent.store(true, SeqCst);
     *io.race.lock().unwrap() = "taken by us";
-    assert_eq!(f.network_for_deploy(false).await.unwrap(), FENCE_NETWORK);
+    assert!(f.network_for_deploy(false).await.unwrap().is_some());
     assert_eq!(*io.trace.lock().unwrap(), ["create", "lookup", "apply"]);
 }
 
@@ -1270,4 +1308,35 @@ async fn a_check_never_waits_for_a_service() {
             done.expect("it waits for the service");
         }
     }
+}
+
+/// The line about the fence follows the services between two checks. A check whose list is older
+/// than that decides the mode, but does not bring back what is gone since, and no recount changes
+/// anything in Docker.
+#[tokio::test]
+async fn a_recount_shows_what_runs_now_and_an_older_list_does_not_replace_it() {
+    let (rec, io) = fixture("running");
+    let recount = async || {
+        let line = rec.recount(CancellationToken::new()).await.unwrap();
+        (line.mode, line.inside)
+    };
+    let shown = |mode: &str, inside: &[&str]| {
+        let inside = inside.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        (mode.to_owned(), inside)
+    };
+    // Nobody checked yet.
+    assert_eq!(recount().await, shown("", &[]));
+
+    let older = rec.earners().await.unwrap();
+    io.docker.set_state("node", "exited");
+    assert_eq!(recount().await, shown("", &[]));
+    rec.show(Some(FENCE_MODE_ON), older);
+    let now = rec.snapshot();
+    assert_eq!((&*now.mode, now.inside), (FENCE_MODE_ON, None));
+
+    io.docker.set_state("node", "running");
+    assert_eq!(recount().await, shown("on", &["node"]));
+    io.docker.set_state("node", "exited");
+    assert_eq!(recount().await, shown("on", &[]));
+    assert_eq!(*io.trace.lock().unwrap(), [""; 0]);
 }

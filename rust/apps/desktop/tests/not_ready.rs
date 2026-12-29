@@ -156,7 +156,7 @@ fn every_call_of_the_screens_is_answered_or_waits_for_one_entry() {
     let found = |screens: &str, window: &str, allowed: &str, waiting| {
         unanswered(screens, window, allowed, waiting)
     };
-    assert_eq!(registered(&WINDOW).len(), 25);
+    assert_eq!(registered(&WINDOW).len(), 84);
     assert_eq!(found(&screens, &WINDOW, &allowed, COMMANDS), [""; 0]);
 
     // Each fault is seen.
@@ -180,28 +180,30 @@ fn every_call_of_the_screens_is_answered_or_waits_for_one_entry() {
 }
 
 /// The window has the parts that `desktop-start` puts together, whose test knows what is a
-/// stand-in there, fills the seven fields that the state answer leaves to it, and adds the
-/// balances of the services that ended.
+/// stand-in there. It asks the earnings app and the fleet for the state, and fills the four fields
+/// that they leave to it.
 #[test]
-fn the_window_uses_the_real_parts_and_fills_its_seven_fields() {
-    assert!(WINDOW.contains("Desktop::new(Parts::product(), "));
+fn the_window_uses_the_real_parts_and_fills_its_four_fields() {
+    assert!(WINDOW.contains("let mut parts = Parts::product();\n"));
+    assert!(WINDOW.contains("Desktop::new(product_parts(), "));
     assert!(!WINDOW.contains("DesktopApp::new("));
     assert!(!WINDOW.contains("Engines {"));
     let body = |head: &str| {
         let rest = WINDOW.split_once(head).unwrap().1;
         rest.split_once("\n}").unwrap().0
     };
-    let answer = body("async fn get_app_state(");
-    assert!(answer.contains("with_catalog(&app, state, &locale)"));
-    let answer = [answer, body("fn with_catalog(")].concat();
+    let command = body("async fn get_app_state(");
+    assert!(command.contains("state_of(&here.0, locale)"));
+    let answer = body("async fn state_of(");
+    // `DesktopApp::get_app_state` leaves out the money and the services that ended.
+    assert!(answer.contains("desktop.earnings.get_app_state()"));
+    assert!(answer.contains("desktop.fleet.fill(&mut state)?"));
+    assert!(answer.contains("desktop.fill_stalls(&mut state)?"));
+    assert!(answer.contains("with_catalog(state, &locale)"));
+    let answer = [command, answer, body("fn with_catalog(")].concat();
     assert!(answer.contains("state.guides ="));
     assert!(answer.contains("state.release_notice ="));
     assert!(answer.contains("state.services ="));
-    assert!(answer.contains("state.in_use ="));
-    assert!(answer.contains("state.in_use_unknown ="));
-    assert!(answer.contains("state.in_use_all_unknown ="));
     assert!(answer.contains("state.not_offered ="));
-    // The state answer leaves out the services that ended.
-    assert!(answer.contains("state.earnings = with_ended_balances("));
     assert!(WINDOW.contains("opts.discontinued = shipped().discontinued();"));
 }

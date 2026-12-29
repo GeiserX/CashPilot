@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { checkPages, openPage } from "./app_page.mjs";
 
 // steps: a selector is clicked, a [selector, value] is filled in.
-function scenario({ steps = [], trigger, answers: replies, change = {}, broken = false, hold, holdFrom = 1, silent, leave, says, during }) {
+function scenario({ steps = [], trigger, answers: replies, change = {}, broken = false, hold, holdFrom = 1, silent, leave, says, during, panel }) {
   const service = (slug, name) => ({
     slug, name, category: "bandwidth", status: "active", website: `https://${slug}.example`, description: "", shortDescription: "",
     docker: { image: `example/${slug}:1`, env: [], volumes: [], ports: [] }, requirements: {}, manualOnly: false,
@@ -47,7 +47,14 @@ function scenario({ steps = [], trigger, answers: replies, change = {}, broken =
     DeployAdminStep: () => ({ needed: false }),
     DeployService: (slug) => ({ slug, image: "example/honeygain:1", status: "running", instances: 1 }),
     DeployServiceLeavingRoute: (slug) => ({ slug, image: "example/honeygain:1", status: "running", instances: 1 }),
-    DeployServiceWallet: (slug) => ({ slug, image: "example/sia:1", status: "running", instances: 1, wallet: { created: true, address: "example-address", phrase: "one two three four" } }),
+    DeployServiceWallet: (_slug, _values, _image, _instances, { mode }) => {
+      const made = (mode === "import" && change.second) || (change.wallet ?? { newWallet: "made", error: "" });
+      return { deployment: null, wallet: { created: made.created ?? true, migrated: false, address: "example-address", newWallet: made.newWallet }, error: made.error };
+    },
+    RevealWalletSeed: () => {
+      if (change.wallet?.unread) throw "The words cannot be read.";
+      return "one two three four";
+    },
     // The worker asks once, until the deploy carries the yes to its question.
     DeployToWorker: (_, sentWith) => {
       const answered = { step_up_required: sentWith.confirmed, identity_in_use: sentWith.allowSharedIdentity, replace_existing: sentWith.replaceExisting, worker_changed: sentWith.workerIdentity === "box-b" }[change.workerAsks];
@@ -145,6 +152,79 @@ function scenario({ steps = [], trigger, answers: replies, change = {}, broken =
       const focus = document.activeElement === opener ? "the button" : document.activeElement.tagName;
       await wait(500);
       return { gone, open, focus, sent: sent.map(([name]) => name) };
+    }
+    if (panel) {
+      const slot = () => q("[data-wallet-panel]");
+      const drawn = () => slot()?.querySelector("[data-wallet-panel-view]")?.dataset.walletPanelView ?? null;
+      q(trigger).click();
+      await wait(500);
+      const words = () => document.querySelectorAll(".seed-word").length;
+      const seen = { panel: drawn(), text: slot()?.textContent ?? "", note: q("[data-deploy-notice]")?.textContent ?? "" };
+      if (panel === "ask") return seen;
+      // The minute that the words stay is two seconds here. Any other time is not.
+      const later = window.setTimeout;
+      window.setTimeout = (run, ms, ...rest) => later.call(window, run, ms === 60_000 ? 2000 : ms, ...rest);
+      const see = (hidden) => {
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+        document.dispatchEvent(new Event("visibilitychange"));
+      };
+      const hide = () => see(true);
+      (await find("[data-wallet-read]")).click();
+      if (panel === "late") {
+        // The window is hidden while the words are on their way, and back before they come.
+        await until(() => held.length);
+        hide();
+        see(false);
+        held.shift()();
+        await wait(500);
+        const after = [drawn(), words()];
+        (await find("[data-wallet-read]")).click();
+        await until(() => held.length);
+        held.shift()();
+        await until(words);
+        return { after, again: words() };
+      }
+      await until(words);
+      const before = words();
+      if (panel === "next") {
+        // Another deploy, with a wallet that the user has.
+        (await find('[data-wallet-mode][value="import"]')).click();
+        (await find("[data-wallet-phrase]")).value = "four words of mine";
+        q(trigger).click();
+        await until(() => sent.filter(([name]) => name === "DeployServiceWallet").length === 2);
+        await wait(500);
+        return { before, panel: drawn(), words: words(), note: q("[data-deploy-notice]")?.textContent ?? "" };
+      }
+      if (panel !== "left") {
+        if (panel === "hidden") hide();
+        else await wait(1000);
+        const during = words();
+        if (panel !== "hidden") await wait(1500);
+        const after = [drawn(), words()];
+        if (panel === "hidden") see(false);
+        (await find("[data-wallet-read]")).click();
+        await until(words);
+        const again = words();
+        (await find("[data-wallet-written]")).click();
+        if (panel === "hidden") hide();
+        else await wait(2500);
+        return { first: before, during, after, again, checking: drawn(), looks: sent.filter(([name]) => name === "RevealWalletSeed").map(([, , typed]) => typed) };
+      }
+      (await find('[data-view="fleet"]')).click();
+      await until(() => !slot());
+      const away = words();
+      for (const step of steps) (await find(step)).click();
+      await until(slot);
+      await wait(200);
+      if (hold) {
+        // The minute of the first look ends while the second one is under way.
+        (await find("[data-wallet-read]")).click();
+        await until(() => held.length);
+        await wait(2500);
+        held.shift()();
+        await wait(500);
+      }
+      return { before, away, panel: drawn(), words: words() };
     }
     if (says) {
       // While it reads, while it asks and while it removes.
@@ -259,6 +339,8 @@ await checkPages("question DOM", cases, async (name, { then = [], sends, ...page
   assert.deepEqual({ asked: no.asked?.length, sent: no.sent, left: no.left, error: no.error }, { asked: 1, sent: [], left: 0, error: undefined }, `Cancel: ${JSON.stringify(no)}`);
   assert.equal(yes.asked?.length, 1 + then.length, `OK: ${JSON.stringify(yes)}`);
   assert.equal(yes.sent[0]?.[0], sends, `OK: ${JSON.stringify(yes)}`);
+  // Nobody could list the containers, so the question must be true for one and for several.
+  if (page.change?.noPlan) assert.match(yes.asked[0], /deletes every container it has on this computer and keeps any data/);
 });
 
 // A service that keeps an identity has a second question: may its data go too?
@@ -297,10 +379,64 @@ await checkPages("question DOM, deploy to a worker", workerAsks, async (ask, car
   }
 });
 
-// The words of a new wallet are shown once: only a yes takes them off the screen.
+// The words of a new wallet are read when the user asks for them: only a yes takes them off the screen.
 await checkPages("question DOM, the words of a new wallet", { no: true, yes: false }, async (answer, still) => {
-  const result = await openPage(scenario, { steps: ['[data-view="catalog"]', '[data-service="sia-hostd"]', deploy], trigger: "[data-wallet-dismiss]", answers: [answer] });
-  assert.deepEqual({ ...result, asked: result.asked?.length }, { asked: 1, sent: [], left: 0, still });
+  const result = await openPage(scenario, { steps: ['[data-view="catalog"]', '[data-service="sia-hostd"]', deploy, "[data-wallet-read]", "[data-wallet-written]", "[data-wallet-back]"], trigger: "[data-wallet-dismiss]", answers: [answer] });
+  assert.deepEqual({ ...result, asked: result.asked?.length }, { asked: 1, sent: answer === "yes" ? [["WalletWordsWritten", "sia-hostd"]] : [], left: 0, still });
+});
+
+// They go from the screen by themselves, and no name is asked to show them again. While three of
+// them are asked back the check stays.
+await checkPages("question DOM, the words of a new wallet", { "that are left on the screen": 0, "in a window that is hidden": 1 }, async (_, hidden) => {
+  const page = { steps: ['[data-view="catalog"]', '[data-service="sia-hostd"]'], trigger: deploy, panel: hidden ? "hidden" : "timer" };
+  const { first, during, after, again, checking, looks, error } = await openPage(scenario, page);
+  assert.deepEqual({ first, during, after, again, checking, looks, error },
+    { first: 4, during: hidden ? 0 : 4, after: ["ask", 0], again: 4, checking: "check", looks: ["", ""], error: undefined });
+});
+
+// The answer to a look comes after the window was hidden: nothing is drawn, also when the window is
+// back by then. The next look works. The minute of an earlier look ends no later one.
+await checkPages("question DOM, the words of a new wallet", { "that come after the window was hidden": 0 }, async () => {
+  const page = { steps: ['[data-view="catalog"]', '[data-service="sia-hostd"]'], trigger: deploy, hold: "RevealWalletSeed" };
+  assert.deepEqual(await openPage(scenario, { ...page, panel: "late" }), { after: ["ask", 0], again: 4 });
+  assert.deepEqual(await openPage(scenario, { ...page, holdFrom: 2, panel: "left" }), { before: 4, away: 0, panel: "show", words: 4 });
+});
+
+// After a deploy with another wallet, whose words the user has, nothing asks for those of the one
+// before. A deploy that kept the wallet leaves the step as it is.
+const nextWallets = {
+  "another one": [{ newWallet: "no", error: "" }, null],
+  "another one, and the deploy failed": [{ newWallet: "no", error: "The record failed." }, null],
+  "the same one": [{ created: false, newWallet: "no", error: "" }, "show"],
+};
+await checkPages("question DOM, the step of a new wallet, then", nextWallets, async (_, [second, still]) => {
+  const page = { steps: ['[data-view="catalog"]', '[data-service="sia-hostd"]'], trigger: deploy, change: { second } };
+  const { before, panel, words, note, error } = await openPage(scenario, { ...page, panel: "next" });
+  assert.deepEqual({ before, panel, words, failed: note?.includes(second.error || "?"), error },
+    { before: 4, panel: still, words: still ? 4 : 0, failed: Boolean(second.error), error: undefined });
+});
+
+// A deploy that made a wallet asks to write its words down, also when it failed, and it asks
+// again after the user left the page. One that kept a wallet never asks.
+const newWallets = {
+  made: [{ newWallet: "made", error: "" }, true],
+  "made, and the deploy failed": [{ newWallet: "made", error: "The second copy failed." }, true],
+  "perhaps made": [{ newWallet: "unknown", error: "Docker went away." }, true],
+  kept: [{ newWallet: "no", error: "" }, false],
+};
+await checkPages("question DOM, the step of a new wallet", newWallets, async (_, [wallet, asks]) => {
+  const page = { steps: ['[data-view="catalog"]', '[data-service="sia-hostd"]'], trigger: deploy, change: { wallet } };
+  const { panel, note, error } = await openPage(scenario, { ...page, panel: "ask" });
+  assert.deepEqual({ panel, failed: note?.includes(wallet.error || "?"), error }, { panel: asks ? "ask" : null, failed: Boolean(wallet.error), error: undefined });
+  if (!asks) return;
+  const left = await openPage(scenario, { ...page, panel: "left" });
+  assert.deepEqual({ before: left.before, away: left.away, panel: left.panel, words: left.words }, { before: 4, away: 0, panel: "ask", words: 0 });
+});
+await checkPages("question DOM, the words of a new wallet", { "that cannot be read": 0 }, async () => {
+  const page = { steps: ['[data-view="catalog"]', '[data-service="sia-hostd"]', deploy], trigger: "[data-wallet-read]", change: { wallet: { newWallet: "made", error: "", unread: true } } };
+  const { panel, text } = await openPage(scenario, { ...page, panel: "ask" });
+  assert.equal(panel, "ask");
+  assert.ok(text.includes("The words cannot be read."), text);
 });
 
 // The answers a question about a removal waits for come late.

@@ -6,6 +6,7 @@
 
 pub mod api;
 pub mod drift;
+pub mod exec;
 pub mod fence;
 pub mod gpu;
 pub mod host;
@@ -30,10 +31,12 @@ pub use api::{
     DeployContext, FENCE_DNS, FENCE_NETWORK, LABEL_NETWORK_MODE_HINT, Notes, is_volumes_left,
     only_on_fence, recover_set_aside,
 };
+use cashpilot_desktop_app::traits::StartPrograms;
+pub use cashpilot_desktop_native::secretenv;
 pub use drift::{
     CatalogDockerSpec, CatalogEnvField, CatalogUdpPortRange, CatalogUiPort, ContainerShape,
     DEFAULT_STOP_TIMEOUT_SECS, LABEL_DEPLOYED_BY, OWN_IMAGE_PREFIX, image_for_arch, loose_mounts,
-    normalize_arch_family, shape_drift, shape_fingerprint,
+    normalize_arch_family, repo_digest, shape_drift, shape_fingerprint,
 };
 pub use gpu::{
     DaemonFacts, GPU_ENV_PREFIX, GPU_VENDORS, GpuGrant, GpuResources, GpuVendorInfo, HostGpus,
@@ -60,11 +63,12 @@ pub use wallet::{
     check_wallet_request, normalize_phrase, phrase_problem,
 };
 
+use cashpilot_desktop_app::engine_state::{DockerEvidence, EndpointState, HostHints};
 use cashpilot_desktop_app::{
     Back, BoundContainerSession, BoxFuture, ContainerDetails, ContainerError, ContainerEvent,
     ContainerInfo, ContainerRuntime, ContainerStats, DeploySpec, DirectHold, DirectServices,
-    DirectSettled, HeldSlug, OpenDeploys, Recovery, RemovalPlan, RemoveOptions, RuntimeStatus,
-    Settled, StartGate, StopNote,
+    DirectSettled, HeldSlug, LocalImage, OpenDeploys, Recovery, RemovalPlan, RemovalResult,
+    RemoveOptions, RuntimeStatus, Settled, StartGate, StopNote, WalletFile, WalletWords,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -83,6 +87,10 @@ pub struct DockerEngine {
     warnings: Arc<Warnings>,
     holds: HoldMarks,
     timing: SettleTiming,
+    programs: StartPrograms,
+    /// The ID of the container that the next [`ContainerRuntime::stats`] begins with.
+    stats_first: Arc<std::sync::Mutex<Option<String>>>,
+    closing: session::Closing,
 }
 
 /// A [`DockerEngine`] that changes something on one engine only, made by [`DockerEngine::only_on`].
@@ -163,7 +171,16 @@ impl DockerEngine {
             settling,
             warnings: Arc::new(Warnings::default()),
             timing: SettleTiming::default(),
+            programs: StartPrograms::built(),
+            stats_first: Arc::default(),
+            closing: session::Closing::default(),
         }
+    }
+
+    /// When `app` ends, no question to Docker waits longer than a moment for its answer, in no
+    /// step and on no clone of this. A change that was sent is still waited for.
+    pub fn ends_with(&self, app: CancellationToken) {
+        self.closing.set(app);
     }
 
     /// The same Docker, but only while it is `engine`, the name that [`Self::engine_now`] gave.
@@ -203,6 +220,14 @@ impl DockerEngine {
     /// goes by these.
     pub fn open_deploys(&self) -> Arc<OpenDeploys> {
         Arc::clone(&self.settling)
+    }
+
+    /// A session, unless `cancel` comes first: opening one asks Docker, which can hang.
+    pub async fn session_until(
+        &self,
+        cancel: &CancellationToken,
+    ) -> Result<EngineSession, ContainerError> {
+        api::cancellable(cancel, self.open_engine_session()).await
     }
 
     /// The notes for `session`, taken once for all of its steps.
@@ -247,12 +272,25 @@ impl DockerEngine {
         self
     }
 
+    /// Start services with their logins from a file with these programs (tests).
+    pub fn with_start_programs(mut self, programs: StartPrograms) -> Self {
+        self.programs = programs;
+        self
+    }
+
     /// Where Docker is now. An error: the settings of this computer name none that can be used.
     pub fn endpoint(&self) -> Result<ResolvedEndpoint, HostError> {
         match &self.endpoint {
             Some(endpoint) => Ok(endpoint.clone()),
             None => resolve_endpoint_with(&self.env),
         }
+    }
+
+    /// Whether the user named a Docker that is not the usual one of this computer.
+    fn is_named_elsewhere(&self) -> bool {
+        let named = self.env.get("DOCKER_HOST");
+        named.is_some_and(|host| !host.trim().is_empty())
+            || self.endpoint().is_ok_and(|at| at.target.is_remote())
     }
 
     /// The same for a session, where nothing works without it.
@@ -269,9 +307,12 @@ impl DockerEngine {
     }
 
     /// The engine that answers now, by the name of its folder, and whether its first pass is
-    /// still to be done.
-    pub async fn engine_now(&self) -> Result<(String, bool), ContainerError> {
-        let session = self.open_engine_session().await?;
+    /// still to be done. A Docker that hangs is waited for only until `cancel`.
+    pub async fn engine_now(
+        &self,
+        cancel: &CancellationToken,
+    ) -> Result<(String, bool), ContainerError> {
+        let session = self.session_until(cancel).await?;
         let engine = folder(&session);
         session.close().await;
         let new = self.first_pass().as_ref() != Some(&engine);
@@ -289,7 +330,7 @@ impl DockerEngine {
 
     /// Refuses a deploy or a start on an engine without its first pass: there, one could run that
     /// the user stopped, or beside the previous one of a deploy that did not finish.
-    fn may_start(&self, session: &EngineSession) -> Result<(), ContainerError> {
+    pub fn may_start(&self, session: &EngineSession) -> Result<(), ContainerError> {
         let needed = &self.first.needed;
         if needed.load(std::sync::atomic::Ordering::SeqCst)
             && self.first_pass().as_ref() != Some(&folder(session))
@@ -319,9 +360,9 @@ impl DockerEngine {
     /// Open a checked single-connection [`EngineSession`].
     pub async fn open_engine_session(&self) -> Result<EngineSession, ContainerError> {
         let at = self.place()?;
-        let session = EngineSession::open(&at.target, &at.api_version, &self.env)
-            .await
-            .map_err(api::map_session_err)?;
+        let opened =
+            EngineSession::open_until(&at.target, &at.api_version, &self.env, &self.closing);
+        let session = opened.await.map_err(api::map_session_err)?;
         self.wanted(session).await
     }
 
@@ -331,8 +372,23 @@ impl DockerEngine {
         cancel: CancellationToken,
     ) -> Result<Vec<ContainerShape>, ContainerError> {
         check_cancel(&cancel)?;
-        let session = self.open_engine_session().await?;
-        let res = api::container_shapes(&session).await;
+        let session = self.session_until(&cancel).await?;
+        let res = api::cancellable(&cancel, api::container_shapes(&session)).await;
+        session.close().await;
+        res
+    }
+
+    /// The service and the environment of each container of a deploy that is not finished. There
+    /// are secrets in it: it is only for taking them out of a text.
+    pub async fn environments_of_unfinished(
+        &self,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<(String, BTreeMap<String, String>)>, ContainerError> {
+        check_cancel(cancel)?;
+        let session = self.session_until(cancel).await?;
+        let known = self.settling.all();
+        let read = api::environments_of_unfinished(&session, &known);
+        let res = api::cancellable(cancel, read).await;
         session.close().await;
         res
     }
@@ -362,11 +418,56 @@ fn check_cancel(cancel: &CancellationToken) -> Result<(), ContainerError> {
 pub struct DockerBoundSession {
     session: Arc<EngineSession>,
     notes: SessionNotes,
+    /// The Docker context, when the user chose one.
+    context: String,
+}
+
+impl DockerBoundSession {
+    /// Which engine this is, for a command that the user types (Go `formatEngineLabel`).
+    fn label(&self) -> String {
+        let host = self.session.target().display_uri();
+        match self.context.as_str() {
+            "" => host,
+            context => format!("{context} ({host})"),
+        }
+    }
 }
 
 impl BoundContainerSession for DockerBoundSession {
     fn session_id(&self) -> &str {
         self.session.session_id()
+    }
+
+    fn plan_removal<'a>(
+        &'a self,
+        slug: &'a str,
+        critical: Option<&'a BTreeMap<String, String>>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<RemovalPlan, ContainerError>> {
+        Box::pin(async move {
+            let notes = self.notes.all();
+            api::plan_service_removal(&self.session, slug, critical, notes, &cancel).await
+        })
+    }
+
+    fn removal_report<'a>(
+        &'a self,
+        names: &'a [String],
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, RemovalResult> {
+        Box::pin(async move {
+            let present = api::volumes_present(&self.session, names);
+            let present = api::cancellable(&cancel, present).await;
+            let cli = api::cancellable(&cancel, async {
+                Ok(api::command_line(&self.session).await.to_owned())
+            });
+            RemovalResult {
+                checked: present.is_ok(),
+                volumes_present: present.unwrap_or_default(),
+                cli: cli.await.unwrap_or_default(),
+                engine: self.label(),
+            }
+        })
     }
 
     fn remove<'a>(
@@ -423,6 +524,7 @@ impl BoundContainerSession for DockerBoundSession {
         copy_index: u32,
         stop_timeout_secs: u32,
         volumes: &'a [String],
+        confirmed: Option<&'a RemovalPlan>,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), ContainerError>> {
         Box::pin(async move {
@@ -434,6 +536,7 @@ impl BoundContainerSession for DockerBoundSession {
                 copy_index,
                 stop_timeout_secs,
                 volumes,
+                confirmed,
                 self.notes.all(),
                 &cancel,
             )
@@ -445,17 +548,52 @@ impl BoundContainerSession for DockerBoundSession {
         &'a self,
         held: &'a HeldSlug,
         slug: &'a str,
+        confirmed: Option<&'a RemovalPlan>,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<Vec<String>, ContainerError>> {
         Box::pin(async move {
             check_cancel(&cancel)?;
             held.verify(slug)?;
-            api::remove_all_proxied_for_slug(&self.session, slug, &cancel).await
+            api::remove_all_proxied_for_slug(&self.session, slug, confirmed, &cancel).await
         })
     }
 }
 
 impl ContainerRuntime for DockerEngine {
+    fn start_programs(&self) -> StartPrograms {
+        self.programs
+    }
+
+    fn deploy_is_open<'a>(
+        &'a self,
+        name: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            let Ok(session) = self.open_engine_session().await else {
+                return true;
+            };
+            let notes = self.notes(&session, &cancel).await;
+            notes.map_or(true, |notes| notes.settling.pending(name))
+        })
+    }
+
+    fn read_wallet_words<'a>(
+        &'a self,
+        slug: &'a str,
+        file: WalletFile<'a>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<WalletWords, ContainerError>> {
+        Box::pin(async move {
+            let read = async {
+                let session = self.open_engine_session().await?;
+                wallet::read_words(&session, slug, file).await
+            };
+            let read = cancel.run_until_cancelled(read).await;
+            read.unwrap_or(Err(ContainerError::Cancelled))
+        })
+    }
+
     fn take_warnings(&self) -> Vec<String> {
         self.warnings.take()
     }
@@ -471,25 +609,27 @@ impl ContainerRuntime for DockerEngine {
         Box::pin(async move {
             let endpoint = self.endpoint();
             let context = endpoint.map(|e| e.context).unwrap_or_default();
-            if cancel.is_cancelled() {
-                return RuntimeStatus {
-                    available: false,
-                    kind: "docker".to_owned(),
-                    reason: "cancelled".to_owned(),
-                    message: "Status check cancelled".to_owned(),
-                    context,
-                    ..RuntimeStatus::default()
-                };
-            }
-            match self.open_engine_session().await {
-                Ok(session) => {
-                    let version = api::get_version(&session)
-                        .await
-                        .map(|v| v.version)
-                        .unwrap_or_default();
+            let mut found = EndpointState::Unknown;
+            let asked = async {
+                let at = self.place()?;
+                let session = EngineSession::open(&at.target, &at.api_version, &self.env)
+                    .await
+                    .map_err(|e| {
+                        found = host::found_at(&at.target, &e);
+                        api::map_session_err(e)
+                    })?;
+                let session = self.wanted(session).await?;
+                let version = api::get_version(&session).await;
+                let info = api::get_info(&session).await;
+                Ok((session, version, info))
+            };
+            let answer = api::cancellable(&cancel, asked).await;
+            let mut status = match answer {
+                Ok((session, version, info)) => {
+                    let version = version.map(|v| v.version).unwrap_or_default();
                     let mut tools = BTreeMap::new();
                     tools.insert("daemon.host".to_owned(), session.target().display_uri());
-                    if let Ok(info) = api::get_info(&session).await {
+                    if let Ok(info) = info {
                         if !info.architecture.is_empty() {
                             tools.insert("daemon.arch".to_owned(), info.architecture);
                         }
@@ -513,27 +653,45 @@ impl ContainerRuntime for DockerEngine {
                     }
                     session.close().await;
                     RuntimeStatus {
-                        available: true,
-                        native_available: false,
                         kind: "docker".to_owned(),
-                        reason: "ready".to_owned(),
-                        message: "Docker Engine is ready".to_owned(),
                         version,
                         context,
+                        seen: Some(DockerEvidence {
+                            ping_ok: true,
+                            os_type: tools.get("daemon.os_type").cloned().unwrap_or_default(),
+                            ..DockerEvidence::default()
+                        }),
                         tools,
                         ..RuntimeStatus::default()
                     }
                 }
-                Err(err) => RuntimeStatus {
-                    available: false,
-                    native_available: false,
+                Err(ContainerError::Cancelled) => RuntimeStatus {
                     kind: "docker".to_owned(),
-                    reason: "unreachable".to_owned(),
-                    message: err.to_string(),
+                    reason: "cancelled".to_owned(),
+                    message: "Status check cancelled".to_owned(),
                     context,
                     ..RuntimeStatus::default()
                 },
+                Err(_) => RuntimeStatus {
+                    kind: "docker".to_owned(),
+                    context,
+                    seen: Some(DockerEvidence {
+                        endpoint: found,
+                        host_set: self.is_named_elsewhere(),
+                        tools: host::has_a_tool(&self.env),
+                        install: host::is_installed(&self.env),
+                        ..DockerEvidence::default()
+                    }),
+                    ..RuntimeStatus::default()
+                },
+            };
+            if let Some(seen) = &mut status.seen {
+                // As Go names the system.
+                seen.goos = std::env::consts::OS.replace("macos", "darwin");
             }
+            // Whoever has the user's language and knows this computer says it again.
+            status.judge("en", HostHints::default());
+            status
         })
     }
 
@@ -543,8 +701,8 @@ impl ContainerRuntime for DockerEngine {
     ) -> BoxFuture<'_, Result<Vec<ContainerInfo>, ContainerError>> {
         Box::pin(async move {
             check_cancel(&cancel)?;
-            let session = self.open_engine_session().await?;
-            let res = api::list_managed_containers(&session).await;
+            let session = self.session_until(&cancel).await?;
+            let res = api::cancellable(&cancel, api::list_managed_containers(&session)).await;
             session.close().await;
             res
         })
@@ -561,7 +719,7 @@ impl ContainerRuntime for DockerEngine {
         Box::pin(async move {
             check_cancel(&cancel)?;
             held.verify(&spec.slug)?;
-            let session = self.open_engine_session().await?;
+            let session = self.session_until(&cancel).await?;
             self.may_start(&session)?;
             let notes = self.notes(&session, &cancel).await?;
             let ctx = DeployContext {
@@ -569,6 +727,7 @@ impl ContainerRuntime for DockerEngine {
                 warnings: &self.warnings,
                 timing: &self.timing,
                 held,
+                programs: self.programs,
                 gate,
                 cancel: &cancel,
             };
@@ -586,8 +745,9 @@ impl ContainerRuntime for DockerEngine {
     ) -> BoxFuture<'a, Result<ContainerDetails, ContainerError>> {
         Box::pin(async move {
             check_cancel(&cancel)?;
-            let session = self.open_engine_session().await?;
-            let res = api::inspect_container(&session, slug, instance).await;
+            let session = self.session_until(&cancel).await?;
+            let asked = api::inspect_container(&session, slug, instance);
+            let res = api::cancellable(&cancel, asked).await;
             session.close().await;
             res
         })
@@ -599,8 +759,9 @@ impl ContainerRuntime for DockerEngine {
     ) -> BoxFuture<'_, Result<Vec<ContainerStats>, ContainerError>> {
         Box::pin(async move {
             check_cancel(&cancel)?;
-            let session = self.open_engine_session().await?;
-            let res = api::fetch_container_stats(&session).await;
+            let session = api::cancellable(&cancel, self.open_engine_session()).await?;
+            let read = api::fetch_container_stats(&session, &self.stats_first);
+            let res = api::cancellable(&cancel, read).await;
             session.close().await;
             res
         })
@@ -613,7 +774,7 @@ impl ContainerRuntime for DockerEngine {
     ) -> BoxFuture<'a, Result<String, ContainerError>> {
         Box::pin(async move {
             check_cancel(&cancel)?;
-            let session = self.open_engine_session().await?;
+            let session = self.session_until(&cancel).await?;
             // Go ImagePull takes the caller's ctx (runtime.go:1530-1531).
             let res = tokio::select! {
                 biased;
@@ -627,13 +788,30 @@ impl ContainerRuntime for DockerEngine {
 
     fn prepare_image<'a>(
         &'a self,
-        image: &'a str,
+        spec: &'a DeploySpec,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<(), ContainerError>> {
         Box::pin(async move {
             check_cancel(&cancel)?;
-            let session = self.open_engine_session().await?;
-            let res = api::cancellable(&cancel, api::prepare_image(&session, image)).await;
+            let session = self.session_until(&cancel).await?;
+            let res = {
+                let asked = api::prepare_image(&session, spec, self.programs);
+                api::cancellable(&cancel, asked).await
+            };
+            session.close().await;
+            res
+        })
+    }
+
+    fn local_image<'a>(
+        &'a self,
+        image: &'a str,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<Option<LocalImage>, ContainerError>> {
+        Box::pin(async move {
+            check_cancel(&cancel)?;
+            let session = self.session_until(&cancel).await?;
+            let res = api::cancellable(&cancel, api::local_image(&session, image)).await;
             session.close().await;
             res
         })
@@ -721,7 +899,7 @@ impl ContainerRuntime for DockerEngine {
         Box::pin(async move {
             check_cancel(&cancel)?;
             held.verify(slug)?;
-            let session = self.open_engine_session().await?;
+            let session = self.session_until(&cancel).await?;
             self.may_start(&session)?;
             let notes = self.notes(&session, &cancel).await?;
             // Go passes ctx into each engine call of Start (runtime.go:839-853): a cancel
@@ -782,7 +960,7 @@ impl ContainerRuntime for DockerEngine {
         Box::pin(async move {
             check_cancel(&cancel)?;
             held.verify(slug)?;
-            let session = self.open_engine_session().await?;
+            let session = self.session_until(&cancel).await?;
             self.may_start(&session)?;
             let notes = self.notes(&session, &cancel).await?;
             // Go passes ctx into each engine call of Restart (runtime.go:943-957).
@@ -815,7 +993,7 @@ impl ContainerRuntime for DockerEngine {
         Box::pin(async move {
             check_cancel(&cancel)?;
             held.verify(slug)?;
-            let session = self.open_engine_session().await?;
+            let session = self.session_until(&cancel).await?;
             self.may_start(&session)?;
             let notes = self.notes(&session, &cancel).await?;
             let notes = notes.all();
@@ -859,7 +1037,7 @@ impl ContainerRuntime for DockerEngine {
             if !all && self.holds.is_empty() {
                 return Ok(DirectServices::default());
             }
-            let session = self.open_engine_session().await?;
+            let session = self.session_until(&cancel).await?;
             let notes = self.notes(&session, &cancel).await?;
             let res = api::cancellable(&cancel, api::direct_slugs(&session, &notes.holds)).await;
             session.close().await;
@@ -877,7 +1055,7 @@ impl ContainerRuntime for DockerEngine {
         Box::pin(async move {
             check_cancel(&cancel)?;
             held.verify(slug)?;
-            let session = self.open_engine_session().await?;
+            let session = self.session_until(&cancel).await?;
             let notes = self.notes(&session, &cancel).await?;
             let known = notes.all().known();
             let settle = api::settle_direct(&session, slug, hold, &notes.holds, known);
@@ -899,8 +1077,9 @@ impl ContainerRuntime for DockerEngine {
             check_cancel(&cancel)?;
             held.verify(&plan.slug)?;
             let at = self.place()?;
+            let (env, closing) = (&self.env, &self.closing);
             let session =
-                EngineSession::open_cancellable(&at.target, &at.api_version, &self.env, &cancel)
+                EngineSession::open_cancellable(&at.target, &at.api_version, env, closing, &cancel)
                     .await?;
             let session = self.wanted(session).await?;
             let notes = self.notes(&session, &cancel).await?;
@@ -916,14 +1095,15 @@ impl ContainerRuntime for DockerEngine {
     fn plan_removal<'a>(
         &'a self,
         slug: &'a str,
-        instance: u32,
         critical: Option<&'a BTreeMap<String, String>>,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<RemovalPlan, ContainerError>> {
         Box::pin(async move {
             check_cancel(&cancel)?;
             let session = self.open_engine_session().await?;
-            let res = api::plan_container_removal(&session, slug, instance, critical).await;
+            let notes = self.notes(&session, &cancel).await?;
+            let notes = notes.all();
+            let res = api::plan_service_removal(&session, slug, critical, notes, &cancel).await;
             session.close().await;
             res
         })
@@ -953,9 +1133,13 @@ impl ContainerRuntime for DockerEngine {
             check_cancel(&cancel)?;
             let session = self.open_engine_session().await?;
             let notes = self.notes(&session, &cancel).await?;
+            // The context can be another one by now, and then it says nothing about this session.
+            let at = self.endpoint().ok();
+            let at = at.filter(|at| at.target == *session.target());
             let bound: Box<dyn BoundContainerSession> = Box::new(DockerBoundSession {
                 session: Arc::new(session.without_reconnect()),
                 notes,
+                context: at.map(|at| at.context).unwrap_or_default(),
             });
             Ok(bound)
         })
@@ -967,8 +1151,8 @@ mod tests {
     use super::*;
     use bytes::Bytes;
     use cashpilot_desktop_app::{
-        FakeDirectStart, FakeLanFence, FenceNetwork, FenceStatus, HoldStep, NOT_ON_NETWORK,
-        SlugLocker, open_gate,
+        FakeDirectStart, FakeLanFence, FenceNetwork, FenceStatus, FilteredNetwork, HoldStep,
+        NOT_ON_NETWORK, SlugLocker, WalletReport, open_gate,
     };
     use cashpilot_desktop_app::{LABEL_ATTEMPT, OpenDeploy, Unfinished};
     use http::{Method, StatusCode};
@@ -996,8 +1180,16 @@ mod tests {
 
     #[derive(Default)]
     struct MockDaemonState {
+        /// What was copied to `/` of a container, by its ID.
+        handed: Vec<(String, Vec<u8>)>,
+        image_user: String,
+        architecture: Option<String>,
         containers: BTreeMap<String, Value>,
         volumes_deleted: Vec<String>,
+        /// The volumes that a look finds. With an answer: that one is given instead.
+        volumes: BTreeMap<String, Option<(u16, &'static str)>>,
+        /// The containers whose unnamed volumes went with them.
+        deleted_with_volumes: Vec<String>,
         networks: Vec<String>,
         networks_deleted: Vec<String>,
         network_labels: BTreeMap<String, BTreeMap<String, String>>,
@@ -1021,6 +1213,11 @@ mod tests {
         /// The next container delete whose path contains this is refused, and the
         /// container stays (once).
         refuse_delete_once: Option<String>,
+        /// The daemon never removes such a container.
+        refuse_delete: Option<String>,
+        /// What the image prints when it makes a wallet, and how that ends.
+        wallet_output: String,
+        wallet_exit: i64,
         /// ID of the image a pull leaves under any tag (default `sha256:img1`).
         image_id: Option<String>,
         /// A container started from this image ID exits at once.
@@ -1416,6 +1613,9 @@ mod tests {
                     "Architecture": "x86_64",
                     "OSType": "linux"
                 });
+                if let Some(machine) = &st.lock().unwrap().architecture {
+                    info["Architecture"] = json!(machine);
+                }
                 if let Some(rts) = &st.lock().unwrap().runtimes {
                     let map: serde_json::Map<String, Value> =
                         rts.iter().map(|r| (r.clone(), json!({}))).collect();
@@ -1439,9 +1639,11 @@ mod tests {
                 json!({
                     "Id": mock_image_id(&st.lock().unwrap()),
                     "RepoDigests": ["repo@sha256:localdigest"],
+                    "Created": "2026-12-20T00:00:00Z",
                     "Config": {
                         "Entrypoint": ["/app/run"],
                         "Cmd": [],
+                        "User": st.lock().unwrap().image_user,
                         "Labels": st.lock().unwrap().image_labels
                     }
                 }),
@@ -1577,6 +1779,10 @@ mod tests {
                             {"Type": "volume", "Name": v, "Destination": format!("/{v}"), "RW": true}
                         ));
                     }
+                    // One with `Mounts` has these and no other.
+                    if let Some(own) = c["Mounts"].as_array() {
+                        mounts = own.clone();
+                    }
                     let mut inspect = json!({
                         "Id": c["Id"],
                         "Name": c["Name"],
@@ -1592,6 +1798,8 @@ mod tests {
                         "Config": {
                             "Image": c["Image"],
                             "Env": c["Env"],
+                            "Entrypoint": c["Entrypoint"],
+                            "Cmd": c["Cmd"],
                             "Labels": c["Labels"]
                         },
                         "HostConfig": c["HostConfig"],
@@ -1649,6 +1857,10 @@ mod tests {
                     }
                 }
                 json_resp(StatusCode::NOT_FOUND, json!({"message": "not found"}))
+            }
+            (Method::POST, p) if p.starts_with("/containers/") && p.ends_with("/wait") => {
+                let g = st.lock().unwrap();
+                json_resp(StatusCode::OK, json!({ "StatusCode": g.wallet_exit }))
             }
             (Method::POST, p) if p.starts_with("/containers/") && p.ends_with("/stop") => {
                 let target = p
@@ -1730,6 +1942,12 @@ mod tests {
                         json!({"message": "injected archive failure"}),
                     );
                 }
+                if folder == "/" {
+                    let id = p.trim_start_matches("/containers/");
+                    let id = id.trim_end_matches("/archive").to_owned();
+                    g.handed.push((id, body.to_vec()));
+                    return json_resp(StatusCode::OK, json!({}));
+                }
                 // One file per archive: its header names it.
                 let name_end = body[..100].iter().position(|&b| b == 0).unwrap_or(100);
                 let name = String::from_utf8_lossy(&body[..name_end]).to_string();
@@ -1751,6 +1969,13 @@ mod tests {
                     .and_then(|(_, c)| c["ImageId"].as_str())
                     .and_then(|img| g.image_logs.get(img).cloned())
                     .unwrap_or_else(|| "started!\n".to_owned());
+                let c = g.containers.values().find(|c| c["Id"] == target);
+                let makes = |c: &Value| c["Labels"][LABEL_WALLET_HELPER] == "generate";
+                let text = if c.is_some_and(makes) {
+                    g.wallet_output.clone()
+                } else {
+                    text
+                };
                 let mut frame = Vec::new();
                 frame.extend_from_slice(&[1, 0, 0, 0]);
                 frame.extend_from_slice(&(text.len() as u32).to_be_bytes());
@@ -1763,6 +1988,15 @@ mod tests {
             (Method::DELETE, p) if p.starts_with("/containers/") => {
                 let target = p.trim_start_matches("/containers/");
                 let mut g = st.lock().unwrap();
+                let c = g.containers.values().find(|c| c["Id"] == target);
+                let of = c.and_then(|c| c["Name"].as_str()).unwrap_or_default();
+                let stays = g.refuse_delete.as_deref();
+                if stays.is_some_and(|pat| of.contains(pat)) {
+                    return json_resp(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        json!({"message": "it stays"}),
+                    );
+                }
                 if g.refuse_delete_once
                     .as_deref()
                     .is_some_and(|pat| p.contains(pat))
@@ -1787,17 +2021,38 @@ mod tests {
                     let message = "container is running: stop the container before removing";
                     return json_resp(StatusCode::CONFLICT, json!({ "message": message }));
                 }
+                if query.contains("v=1") {
+                    g.deleted_with_volumes.push(target.to_owned());
+                }
                 g.containers.remove(&name);
                 hyper::Response::builder()
                     .status(StatusCode::NO_CONTENT)
                     .body(Full::new(Bytes::new()))
                     .unwrap()
             }
+            (Method::GET, p) if p.starts_with("/volumes/") => {
+                let vol = p.trim_start_matches("/volumes/");
+                match st.lock().unwrap().volumes.get(vol) {
+                    Some(None) => json_resp(StatusCode::OK, json!({ "Name": vol })),
+                    Some(Some((status, says))) => {
+                        let status = StatusCode::from_u16(*status).unwrap();
+                        json_resp(status, json!({ "message": says }))
+                    }
+                    None => {
+                        let says = format!("get {vol}: no such volume");
+                        json_resp(StatusCode::NOT_FOUND, json!({ "message": says }))
+                    }
+                }
+            }
             (Method::DELETE, p) if p.starts_with("/volumes/") => {
                 let vol = p.trim_start_matches("/volumes/").to_owned();
                 let mut g = st.lock().unwrap();
                 if g.refuse_volumes.contains(&vol) {
                     return json_resp(StatusCode::CONFLICT, json!({"message": "volume is in use"}));
+                }
+                if let Some(Some((status, says))) = g.volumes.get(&vol) {
+                    let status = StatusCode::from_u16(*status).unwrap();
+                    return json_resp(status, json!({ "message": says }));
                 }
                 g.volumes_deleted.push(vol);
                 hyper::Response::builder()
@@ -1842,6 +2097,77 @@ mod tests {
             }
             _ => json_resp(StatusCode::NOT_FOUND, json!({"message": "unhandled"})),
         }
+    }
+
+    /// What dialling the socket of this computer says is told apart, and a Docker that takes the
+    /// connection and says nothing is never one that is not installed.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_state_of_the_socket_says_why_docker_does_not_answer() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::os::unix::net::UnixListener;
+        // A short path: that of a socket may not be long.
+        let dir = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
+        let reason = async |socket: &str, vars: &[(&str, &str)], places: &[&std::path::Path]| {
+            let path = dir.path().join(socket);
+            let env = ResolveEnv {
+                vars: vars
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect(),
+                known_places: places.iter().map(|place| place.to_path_buf()).collect(),
+                ..ResolveEnv::default()
+            };
+            let at = ResolvedEndpoint {
+                given: format!("unix://{}", path.display()),
+                target: EndpointTarget::Unix { path },
+                context: String::new(),
+                api_version: String::new(),
+                named: false,
+            };
+            let status = DockerEngine::with_endpoint(at, env);
+            let status = status.status(CancellationToken::new()).await;
+            assert!(!status.available, "{socket}: {status:?}");
+            assert_ne!(status.message, "", "{socket}");
+            status.reason
+        };
+
+        let app = dir.path().join("Docker.app");
+        std::fs::create_dir(&app).unwrap();
+        let (nowhere, installed) = ([&*dir.path().join("no.app")], [&*app]);
+        assert_eq!(reason("absent", &[], &nowhere).await, "not-installed");
+        assert_eq!(reason("absent", &[], &installed).await, "not-running");
+        let tools = dir.path().join("tools");
+        std::fs::create_dir(&tools).unwrap();
+        std::fs::write(tools.join("podman"), "").unwrap();
+        let with_tools = [("PATH", tools.to_str().unwrap())];
+        assert_eq!(reason("absent", &with_tools, &nowhere).await, "unreachable");
+        assert_eq!(
+            reason("absent", &with_tools, &installed).await,
+            "not-running"
+        );
+        let named = [("DOCKER_HOST", "unix:///named")];
+        assert_eq!(reason("absent", &named, &[]).await, "unreachable");
+
+        drop(UnixListener::bind(dir.path().join("refused")).unwrap());
+        assert_eq!(reason("refused", &[], &[]).await, "not-running");
+
+        let denied = dir.path().join("denied");
+        let _of_another = UnixListener::bind(&denied).unwrap();
+        std::fs::set_permissions(&denied, PermissionsExt::from_mode(0o000)).unwrap();
+        // The administrator may open everything.
+        if std::os::unix::net::UnixStream::connect(&denied).is_err() {
+            assert_eq!(reason("denied", &[], &[]).await, "access-denied");
+        }
+
+        let quiet = UnixListener::bind(dir.path().join("quiet")).unwrap();
+        std::thread::spawn(move || {
+            for _ in 0..2 {
+                drop(quiet.accept().unwrap());
+            }
+        });
+        assert_eq!(reason("quiet", &[], &nowhere).await, "unreachable");
+        assert_eq!(reason("quiet", &[], &installed).await, "not-running");
     }
 
     #[tokio::test]
@@ -1909,7 +2235,7 @@ mod tests {
         let mut critical = BTreeMap::new();
         critical.insert("/data".to_owned(), "Node identity".to_owned());
         let plan = engine
-            .plan_removal("pawns", 1, Some(&critical), cancel.clone())
+            .plan_removal("pawns", Some(&critical), cancel.clone())
             .await
             .unwrap();
         assert!(plan.has_critical());
@@ -2014,7 +2340,7 @@ mod tests {
         let (held_pawns, _g1) = locker.try_lock("pawns").unwrap();
         let sess = engine.open_session(cancel.clone()).await.unwrap();
         let removed_proxied = sess
-            .remove_all_proxied(&held_pawns, "pawns", cancel.clone())
+            .remove_all_proxied(&held_pawns, "pawns", None, cancel.clone())
             .await
             .unwrap();
         assert_eq!(removed_proxied, vec!["go-proxied-7"]);
@@ -2125,6 +2451,7 @@ mod tests {
             2,
             10,
             &["primary-secret-vol".to_owned()],
+            None,
             cancel.clone(),
         )
         .await
@@ -2212,13 +2539,14 @@ mod tests {
                 2,
                 10,
                 &["copy2-a".to_owned(), "copy2-b".to_owned()],
+                None,
                 CancellationToken::new(),
             )
             .await
             .unwrap_err();
         assert!(is_volumes_left(&err), "not a volumes-left error: {err}");
         let msg = err.to_string();
-        assert!(msg.contains("could not delete volume copy2-a"), "{msg}");
+        assert!(msg.contains("copy2-a ("), "{msg}");
         assert!(!msg.contains("copy2-b"), "{msg}");
         let g = state.lock().unwrap();
         assert_eq!(
@@ -2258,6 +2586,7 @@ mod tests {
             2,
             10,
             &["copy2-only".to_owned()],
+            None,
             CancellationToken::new(),
         )
         .await
@@ -2280,7 +2609,7 @@ mod tests {
         let cancel = CancellationToken::new();
         let started = std::time::Instant::now();
         let (res, ()) = tokio::join!(
-            sess.remove_copy(&held, "pawns", 2, 10, &[], cancel.clone()),
+            sess.remove_copy(&held, "pawns", 2, 10, &[], None, cancel.clone()),
             cancel_when_seen(&state, "/stop", &cancel),
         );
         assert_eq!(res, Err(ContainerError::Cancelled));
@@ -2309,7 +2638,7 @@ mod tests {
         let (held, _g) = locker.try_lock("pawns").unwrap();
         let sess = deployed_pawns(&engine, &held, 1).await;
         let plan = engine
-            .plan_removal("pawns", 1, None, CancellationToken::new())
+            .plan_removal("pawns", None, CancellationToken::new())
             .await
             .unwrap();
         let verified = state.lock().unwrap().containers["cashpilot-pawns"]["Id"]
@@ -2378,7 +2707,7 @@ mod tests {
         let (held, _g) = locker.try_lock("pawns").unwrap();
         let sess = deployed_pawns(&engine, &held, 1).await;
         let plan = engine
-            .plan_removal("pawns", 1, None, CancellationToken::new())
+            .plan_removal("pawns", None, CancellationToken::new())
             .await
             .unwrap();
         state.lock().unwrap().hold = Some(("/stop".to_owned(), std::time::Duration::from_secs(30)));
@@ -2427,7 +2756,7 @@ mod tests {
         let cancel = CancellationToken::new();
         let volumes = ["copy2-only".to_owned()];
         let (res, ()) = tokio::join!(
-            sess.remove_copy(&held, "pawns", 2, 10, &volumes, cancel.clone()),
+            sess.remove_copy(&held, "pawns", 2, 10, &volumes, None, cancel.clone()),
             cancel_when_seen(&state, "DELETE /v1.45/volumes/", &cancel),
         );
         match res {
@@ -2499,7 +2828,7 @@ mod tests {
         let cancel = CancellationToken::new();
         let started = std::time::Instant::now();
         let (res, ()) = tokio::join!(
-            sess.remove_all_proxied(&held, "pawns", cancel.clone()),
+            sess.remove_all_proxied(&held, "pawns", None, cancel.clone()),
             cancel_when_seen(&state, "DELETE /", &cancel),
         );
         assert_eq!(res, Err(ContainerError::Cancelled));
@@ -2575,7 +2904,7 @@ mod tests {
         let (held, _guard) = locker.try_lock("pawns").unwrap();
         let session = engine.open_session(CancellationToken::new()).await.unwrap();
         let removed = session
-            .remove_all_proxied(&held, "pawns", CancellationToken::new())
+            .remove_all_proxied(&held, "pawns", None, CancellationToken::new())
             .await
             .unwrap();
         assert_eq!(removed, vec!["proxied-earner-id", "proxied-tunnel-id"]);
@@ -2637,7 +2966,7 @@ mod tests {
             let (held, _guard) = locker.try_lock("pawns").unwrap();
             let session = engine.open_session(CancellationToken::new()).await.unwrap();
             let err = session
-                .remove_all_proxied(&held, "pawns", CancellationToken::new())
+                .remove_all_proxied(&held, "pawns", None, CancellationToken::new())
                 .await
                 .unwrap_err()
                 .to_string();
@@ -2712,7 +3041,7 @@ mod tests {
         let (held, _guard) = locker.try_lock("pawns").unwrap();
         let session = engine.open_session(CancellationToken::new()).await.unwrap();
         session
-            .remove_all_proxied(&held, "pawns", CancellationToken::new())
+            .remove_all_proxied(&held, "pawns", None, CancellationToken::new())
             .await
             .unwrap();
         let requests = state.lock().unwrap().requests.clone();
@@ -3125,13 +3454,10 @@ mod tests {
         handle.abort();
     }
 
-    /// R4-1. Go checks the build by image ID (imageupdate.go:120-134 `LatestID` and
-    /// `RunningID`, app_image_updates.go:281 `ExpectImage: newImage`, runtime.go:438 and
-    /// 689). Desktop's check only sees what `pull` returns, which on a registry pull is the
-    /// manifest digest in `RepoDigests`, not the image ID. The engine must accept that
-    /// digest as the same build, or every live update aborts as "moved to another build".
+    /// The check and the deploy name a build by the ID of its image. A digest is not one: it says
+    /// nothing about which build is on this computer.
     #[tokio::test]
-    async fn image_update_accepts_the_digest_the_check_pulled() {
+    async fn image_update_installs_the_build_the_check_found_and_no_digest() {
         let (engine, state, handle) = start_mock_daemon().await;
         let engine = engine.with_settle_timing(fast_timing());
         {
@@ -3142,18 +3468,26 @@ mod tests {
             );
             g.image_id = Some("sha256:new".to_owned());
         }
-        // What `update_service` does: the check's pull gives the build it expects.
-        let checked = engine
-            .pull("ghcr.io/sia/hostd:2", CancellationToken::new())
-            .await
-            .unwrap();
-        assert_eq!(checked, "sha256:localdigest");
-        assert_ne!(
-            checked, "sha256:new",
-            "a registry digest is not the image ID"
-        );
+        // What the check of an update does.
+        let (tag, cancel) = ("ghcr.io/sia/hostd:2", CancellationToken::new());
+        engine.pull(tag, cancel.clone()).await.unwrap();
+        let found = engine.local_image(tag, cancel).await.unwrap().unwrap();
+        assert_eq!(found.id, "sha256:new");
+        assert_eq!(found.repo_digests, ["repo@sha256:localdigest"]);
+        assert_eq!(found.created, "2026-12-20T00:00:00Z");
         let mut spec = update_spec();
-        spec.expect_image = Some(checked);
+        spec.expect_image = Some("sha256:localdigest".to_owned());
+        let locker = SlugLocker::new();
+        let (held, guard) = locker.try_lock("sia-hostd").unwrap();
+        let deploy = engine.deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new());
+        let refused = deploy.await.unwrap_err();
+        assert!(refused.to_string().contains("moved"), "{refused}");
+        assert_eq!(
+            state.lock().unwrap().containers["cashpilot-sia-hostd"]["Id"],
+            json!("old-1")
+        );
+        drop(guard);
+        spec.expect_image = Some(found.id);
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         engine
@@ -3183,7 +3517,7 @@ mod tests {
             g.create_image_id = Some("sha256:newer".to_owned());
         }
         let mut spec = update_spec();
-        spec.expect_image = Some("sha256:localdigest".to_owned());
+        spec.expect_image = Some("sha256:new".to_owned());
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let err = engine
@@ -4012,7 +4346,7 @@ mod tests {
             let cancel = CancellationToken::new();
             drop(deployed_pawns(&engine, &held, 1).await);
             let plan = engine
-                .plan_removal("pawns", 1, None, cancel.clone())
+                .plan_removal("pawns", None, cancel.clone())
                 .await
                 .unwrap();
             state.lock().unwrap().unstable_id = unstable;
@@ -4288,11 +4622,11 @@ mod tests {
             }
             let locker = SlugLocker::new();
             let (held, _g) = locker.try_lock("sia-hostd").unwrap();
-            let plan = RemovalPlan {
-                slug: "sia-hostd".into(),
-                ..RemovalPlan::default()
-            };
             let cancel = CancellationToken::new();
+            let plan = engine
+                .plan_removal("sia-hostd", Some(&BTreeMap::new()), cancel.clone())
+                .await
+                .unwrap();
             engine
                 .remove(&held, &plan, 1, RemoveOptions::default(), cancel)
                 .await
@@ -5091,7 +5425,7 @@ mod tests {
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let plan = engine
-            .plan_removal("sia-hostd", 1, None, cancel.clone())
+            .plan_removal("sia-hostd", None, cancel.clone())
             .await
             .unwrap();
         engine
@@ -5129,7 +5463,10 @@ mod tests {
             .insert("HOSTD_API_PASSWORD".to_owned(), sample("hostd"));
         spec.labels.insert(
             LABEL_SEED_FILE_HINT.to_owned(),
-            json!({"env_key": "HOSTD_WALLET_SEED", "path": "/data/hostd.yml", "key": "recoveryPhrase", "words": 12})
+            json!({"env_key": "HOSTD_WALLET_SEED", "path": "/data/hostd.yml", "key": "recoveryPhrase", "words": 12,
+                "generate": ["seed"], "chain": "sia",
+                "phrase_pattern": "(?m)^Recovery Phrase: ([a-z]+(?: [a-z]+){11})$",
+                "address_pattern": "(?m)^Address ([0-9a-f]{76})$"})
                 .to_string(),
         );
         spec.labels
@@ -5160,10 +5497,13 @@ mod tests {
         spec.env.insert("HOSTD_WALLET_SEED".to_owned(), phrase());
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
-        engine
+        let done = engine
             .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
             .await
             .unwrap();
+        let wallet = done.wallet.unwrap();
+        assert!(wallet.created && wallet.migrated && !wallet.generated);
+        assert_eq!(wallet.address.len(), 76);
         let g = state.lock().unwrap();
         let file = String::from_utf8(g.files["/data/hostd.yml"].clone()).unwrap();
         assert_eq!(file.trim(), format!("recoveryPhrase: {}", phrase()));
@@ -5236,6 +5576,164 @@ mod tests {
         );
         drop(g);
         handle.abort();
+    }
+
+    /// What the image prints.
+    fn wallet_output() -> String {
+        let address = cashpilot_desktop_native::siaseed::address(&phrase()).unwrap();
+        format!("Recovery Phrase: {}\nAddress {address}\n", phrase())
+    }
+
+    async fn deploy_wallet(
+        engine: &DockerEngine,
+        mode: &str,
+        said: &Mutex<String>,
+    ) -> Result<ContainerInfo, ContainerError> {
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let progress = |line: &str| said.lock().unwrap().push_str(line);
+        let spec = sia_wallet_spec(mode);
+        let cancel = CancellationToken::new();
+        let gate = open_gate();
+        engine.deploy(&held, &spec, gate, &progress, cancel).await
+    }
+
+    /// Go `generateWallet` (seedfile.go:474-543): the image makes the wallet offline and without a
+    /// volume, the words go into the file, and only a question for them gives them.
+    #[tokio::test]
+    async fn a_new_wallet_is_made_and_its_words_are_not_told() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        state.lock().unwrap().wallet_output = wallet_output();
+        let said = Mutex::new(String::new());
+        let done = deploy_wallet(&engine, "generate", &said).await.unwrap();
+        let wallet = done.wallet.clone().unwrap();
+        assert!(wallet.created && wallet.generated && !wallet.migrated);
+        let address = cashpilot_desktop_native::siaseed::address(&phrase()).unwrap();
+        assert_eq!(wallet.address, address);
+        let said = said.into_inner().unwrap();
+        assert!(!format!("{done:?}{said}").contains("abandon"));
+        {
+            let g = state.lock().unwrap();
+            let file = String::from_utf8(g.files["/data/hostd.yml"].clone()).unwrap();
+            assert!(file.contains(&phrase()), "{file}");
+            let names: Vec<_> = g.containers.keys().collect();
+            assert_eq!(names, [SIA], "nothing that saw the words is left");
+            assert!(!g.containers[SIA].to_string().contains("abandon"));
+        }
+        let file = WalletFile {
+            service: "Sia",
+            path: "/data/hostd.yml",
+            key: "recoveryPhrase",
+        };
+        let read = || engine.read_wallet_words("sia-hostd", file, CancellationToken::new());
+        let words = read().await.unwrap();
+        assert!(!format!("{words:?}").contains("abandon"), "{words:?}");
+        assert_eq!(words.reveal(), phrase());
+
+        // The next deploy keeps it, and works out its address.
+        let said = Mutex::new(String::new());
+        let again = deploy_wallet(&engine, "generate", &said).await.unwrap();
+        let kept = WalletReport {
+            address,
+            ..WalletReport::default()
+        };
+        assert_eq!(again.wallet, Some(kept));
+
+        // No other container is read, and no file without words.
+        state.lock().unwrap().files.clear();
+        let e = read().await.unwrap_err().to_string();
+        assert!(e.contains("Sia"), "{e}");
+        let labels = |c: &mut Value| c["Labels"][LABEL_SERVICE] = json!("other");
+        labels(state.lock().unwrap().containers.get_mut(SIA).unwrap());
+        let e = read().await.unwrap_err().to_string();
+        assert!(e.contains(SIA), "{e}");
+        state.lock().unwrap().containers.clear();
+        assert!(read().await.is_err());
+        handle.abort();
+    }
+
+    /// The container that makes the wallet has no network, no volume and nothing it can keep.
+    #[tokio::test]
+    async fn a_new_wallet_is_made_offline() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        {
+            let mut g = state.lock().unwrap();
+            g.wallet_output = wallet_output();
+            // So that it can be looked at.
+            g.refuse_delete = Some("-wallet-new".to_owned());
+        }
+        let said = Mutex::new(String::new());
+        let e = deploy_wallet(&engine, "generate", &said).await.unwrap_err();
+        // Its log has the words, so the wallet is not used while it is there.
+        assert!(!e.to_string().contains("abandon"), "{e}");
+        let g = state.lock().unwrap();
+        assert!(g.files.is_empty(), "{e}");
+        assert!(!g.containers.contains_key(SIA));
+        let made = &g.containers["cashpilot-sia-hostd-wallet-new"];
+        assert_eq!(made["Cmd"], json!(["seed"]));
+        assert_eq!(made["NetworkDisabled"], json!(true));
+        let host = &made["HostConfig"];
+        assert_eq!(host["NetworkMode"], json!("none"));
+        assert_eq!(host["Tmpfs"], json!({"/data": "size=16m"}));
+        assert_eq!(host["LogConfig"], json!({"Type": "json-file"}));
+        assert!(host["Binds"].is_null());
+        drop(g);
+        handle.abort();
+    }
+
+    /// A wallet that nobody can read is none, and what the image printed is not repeated.
+    #[tokio::test]
+    async fn a_wallet_that_was_not_made_stops_the_deploy() {
+        for (output, exit) in [
+            (wallet_output(), 3),
+            (wallet_output().replace("about", "abandon"), 0),
+            (String::new(), 0),
+            // A good address that is not the one of these words.
+            (
+                format!(
+                    "Recovery Phrase: {}\nAddress {}\n",
+                    phrase(),
+                    "0a".repeat(38)
+                ),
+                0,
+            ),
+        ] {
+            let (engine, state, handle) = start_mock_daemon().await;
+            {
+                let mut g = state.lock().unwrap();
+                g.wallet_output = output;
+                g.wallet_exit = exit;
+            }
+            let said = Mutex::new(String::new());
+            let e = deploy_wallet(&engine, "generate", &said).await.unwrap_err();
+            assert!(!e.to_string().contains("abandon"), "{e}");
+            let g = state.lock().unwrap();
+            assert!(g.files.is_empty() && g.containers.is_empty(), "{e}");
+            drop(g);
+            handle.abort();
+        }
+    }
+
+    /// Nobody has seen the words of a new wallet whose deploy failed, so it goes again.
+    #[tokio::test]
+    async fn a_new_wallet_goes_when_its_deploy_fails() {
+        let (engine, state, handle) = start_mock_daemon().await;
+        {
+            let mut g = state.lock().unwrap();
+            g.wallet_output = wallet_output();
+            g.fail_create_named = Some(SIA.to_owned());
+        }
+        let said = Mutex::new(String::new());
+        let e = deploy_wallet(&engine, "generate", &said).await.unwrap_err();
+        assert!(e.to_string().contains("injected create failure"), "{e}");
+        let cancel = CancellationToken::new();
+        assert!(!engine.deploy_is_open(SIA, cancel.clone()).await);
+        let file = state.lock().unwrap().files["/data/hostd.yml"].clone();
+        let file = String::from_utf8(file).unwrap();
+        assert!(!file.contains("abandon"), "{file}");
+        handle.abort();
+        // Docker is gone: nobody knows.
+        assert!(engine.deploy_is_open(SIA, cancel).await);
     }
 
     const SIA: &str = "cashpilot-sia-hostd";
@@ -5371,7 +5869,7 @@ mod tests {
                     }
                 }
                 let mut spec = update_spec();
-                spec.expect_image = Some("sha256:localdigest".into());
+                spec.expect_image = Some("sha256:new".into());
                 let err = deploy_gated(&engine, &spec, direct.gate())
                     .await
                     .unwrap_err()
@@ -5486,6 +5984,13 @@ mod tests {
 
     const NET: &str = "net-now";
 
+    /// The answer to a start: the filter is on [`NET`].
+    fn now() -> &'static FilteredNetwork {
+        static NOW: std::sync::LazyLock<FilteredNetwork> =
+            std::sync::LazyLock::new(|| FilteredNetwork::applied(NET));
+        &NOW
+    }
+
     /// The filter holds the network `id`, or none.
     fn filter(id: Option<&str>) -> Arc<FakeLanFence> {
         Arc::new(FakeLanFence::new(FenceStatus {
@@ -5498,7 +6003,7 @@ mod tests {
     /// The gate of a gated service that starts on [`NET`], as `fence` knows it.
     fn on_filtered<'a>(direct: &'a FakeDirectStart, fence: &'a FakeLanFence) -> StartGate<'a> {
         StartGate {
-            fence_network: Some(FenceNetwork { id: NET, fence }),
+            fence_network: Some(FenceNetwork { net: now(), fence }),
             ..direct.gate()
         }
     }
@@ -5564,9 +6069,10 @@ mod tests {
             .insert(LABEL_FENCE_GATED.to_owned(), "true".to_owned());
         for id in [None, Some("")] {
             let fence = filter(id);
+            let net = id.map(FilteredNetwork::applied);
             let gate = StartGate {
-                fence_network: id.map(|id| FenceNetwork {
-                    id,
+                fence_network: net.as_ref().map(|net| FenceNetwork {
+                    net,
                     fence: fence.as_ref(),
                 }),
                 ..direct.gate()
@@ -5639,9 +6145,10 @@ mod tests {
                     g.create_error = Some("no".into());
                 }
                 let fence = filter(*filtered);
+                let net = filtered.map(FilteredNetwork::applied);
                 let gate = StartGate {
-                    fence_network: filtered.map(|id| FenceNetwork {
-                        id,
+                    fence_network: net.as_ref().map(|net| FenceNetwork {
+                        net,
                         fence: fence.as_ref(),
                     }),
                     ..direct.gate()
@@ -6295,6 +6802,59 @@ mod tests {
             }
         }
         Ok(done)
+    }
+
+    /// What the loops of the app ask ends with the app, also on a Docker that takes the connection
+    /// and never answers.
+    #[tokio::test]
+    async fn a_docker_that_hangs_does_not_hold_up_what_the_loops_ask() {
+        let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = ResolvedEndpoint {
+            given: String::new(),
+            target: EndpointTarget::Tcp {
+                host: "127.0.0.1".to_owned(),
+                port: silent.local_addr().unwrap().port(),
+                base_path: String::new(),
+                tls: None,
+            },
+            context: String::new(),
+            api_version: String::new(),
+            named: true,
+        };
+        let engine = DockerEngine::with_endpoint(endpoint, ResolveEnv::default());
+        let direct = FakeDirectStart::default();
+        let mark_stopped = |_: &str, _: bool| Ok(true);
+        let hold = DirectHold {
+            direct: &direct,
+            gated: false,
+            stop_timeout_secs: 1,
+            mark_stopped: &mark_stopped,
+            step: HoldStep::Policy,
+        };
+        let (held, _g) = SlugLocker::new().try_lock("sia-hostd").unwrap();
+        for what in ["the engine", "the services", "one service", "the secrets"] {
+            let cancel = CancellationToken::new();
+            let stop = cancel.clone();
+            let ask = async {
+                match what {
+                    "the engine" => engine.engine_now(&stop).await.is_err(),
+                    "the services" => engine.direct_slugs(true, stop).await.is_err(),
+                    "one service" => {
+                        let done = engine.settle_direct(&held, "sia-hostd", hold, stop);
+                        done.await.is_err()
+                    }
+                    _ => engine.environments_of_unfinished(&stop).await.is_err(),
+                }
+            };
+            let end = async {
+                let open = silent.accept().await.unwrap();
+                cancel.cancel();
+                open
+            };
+            let both = async { tokio::join!(ask, end) };
+            let ended = tokio::time::timeout(Duration::from_secs(2), both).await;
+            assert!(ended.expect(what).0, "{what}");
+        }
     }
 
     /// The engine of the next start of the app, on the same data.
@@ -7144,7 +7704,7 @@ mod tests {
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let cancel = CancellationToken::new();
         let plan = engine
-            .plan_removal("sia-hostd", 1, None, cancel.clone())
+            .plan_removal("sia-hostd", None, cancel.clone())
             .await?;
         let session = engine.open_session(cancel.clone()).await?;
         for n in session.copies("sia-hostd", cancel.clone()).await? {
@@ -7152,7 +7712,7 @@ mod tests {
                 .not_wanted(&held, "sia-hostd", n, note, cancel.clone())
                 .await?;
             session
-                .remove_copy(&held, "sia-hostd", n, 1, &[], cancel.clone())
+                .remove_copy(&held, "sia-hostd", n, 1, &[], None, cancel.clone())
                 .await?;
         }
         let mut opts = RemoveOptions::default();
@@ -7514,7 +8074,7 @@ mod tests {
         let locker = SlugLocker::new();
         let (held, _g) = locker.try_lock("sia-hostd").unwrap();
         let _ = session
-            .remove_copy(&held, "sia-hostd", 2, 1, &[], cancel)
+            .remove_copy(&held, "sia-hostd", 2, 1, &[], None, cancel)
             .await;
         assert_eq!(ids(&state).get(&name).unwrap(), "other-1");
         assert_eq!(state.lock().unwrap().containers[&name]["Status"], "running");
@@ -7673,6 +8233,338 @@ mod tests {
         }
     }
 
+    const UNNAMED: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    /// A container of `sia-hostd` with these labels, and with the volumes `(name, path)` only.
+    fn container_with(
+        id: &str,
+        name: &str,
+        labels: &[(&str, &str)],
+        has: &[(&str, &str)],
+    ) -> Value {
+        let mut c = desktop_container(id, name, "sha256:old", "running");
+        for (label, value) in labels {
+            c["Labels"][label] = json!(value);
+        }
+        let mount = |(name, path): &(&str, &str)| json!({"Type": "volume", "Name": name, "Destination": path, "RW": true});
+        c["Mounts"] = has.iter().map(mount).collect();
+        c
+    }
+
+    /// `sia-hostd` as every kind of container that a removal takes, each with a volume.
+    fn every_kind(state: &Arc<Mutex<MockDaemonState>>) {
+        let copy = [(LABEL_INSTANCE, "2")];
+        let attempt = [(LABEL_ATTEMPT, "attempt-1")];
+        let earner = [(LABEL_PROXY, "7")];
+        let tunnel = [(LABEL_PROXY, "7"), (LABEL_ROLE, ROLE_TUNNEL)];
+        let mut g = state.lock().unwrap();
+        g.containers = [
+            ("svc", SIA, &[][..], ("main", "/data")),
+            (
+                "aside",
+                "cashpilot-sia-hostd-replaced",
+                &[],
+                (UNNAMED, "/keys"),
+            ),
+            ("copy", "cashpilot-sia-hostd-2", &copy, ("main-2", "/data")),
+            (
+                "copy-aside",
+                "cashpilot-sia-hostd-2-replaced",
+                &copy,
+                ("old-2", "/data"),
+            ),
+            ("noted", "elsewhere", &attempt, ("noted-v", "/data")),
+            ("earner", "p-earner", &earner, ("earner-v", "/data")),
+            ("tunnel", "p-tunnel", &tunnel, (&UNNAMED[..63], "/login")),
+        ]
+        .into_iter()
+        .map(|(id, name, labels, has)| (name.to_owned(), container_with(id, name, labels, &[has])))
+        .collect();
+    }
+
+    /// The plan reads each container that the removal takes, so what stays and what goes is said
+    /// for all of them, and an answer about one of them covers no other.
+    #[tokio::test]
+    async fn a_plan_reads_every_container_that_the_removal_takes() {
+        use cashpilot_desktop_app::TakenRole::*;
+        let (engine, state, _handle, _dir) = update_mock().await;
+        every_kind(&state);
+        let mut note = open_deploy(true);
+        note.old = "aside".to_owned();
+        engine.settling.write(SIA, &note).unwrap();
+        let cancel = CancellationToken::new();
+        let keys = BTreeMap::from([("/keys".to_owned(), "the identity".to_owned())]);
+        let session = engine.open_session(cancel.clone()).await.unwrap();
+        let plan = session.plan_removal("sia-hostd", Some(&keys), cancel.clone());
+        let plan = plan.await.unwrap();
+        let taken: Vec<_> = plan.taken.iter().map(|c| (c.id.as_str(), c.role)).collect();
+        assert_eq!(
+            taken,
+            [
+                ("svc", Service),
+                ("aside", SetAside),
+                ("noted", Noted),
+                ("copy", Copy),
+                ("copy-aside", CopySetAside),
+                ("earner", ProxiedEarner),
+                ("tunnel", Tunnel),
+            ]
+        );
+        assert_eq!(plan.container_id, "svc");
+        // The keys are on the set-aside one only.
+        assert!(plan.has_critical(), "{plan:?}");
+        assert_eq!(plan.left_when_kept.len(), 7);
+        assert!(!plan.left_when_deleted.contains(&"main".to_owned()));
+
+        // Each of them is part of what the user confirms.
+        let whole = state.lock().unwrap().containers.clone();
+        for name in whole.keys() {
+            state.lock().unwrap().containers.remove(name);
+            let less = session.plan_removal("sia-hostd", Some(&keys), cancel.clone());
+            assert_ne!(less.await.unwrap().fingerprint, plan.fingerprint, "{name}");
+            state.lock().unwrap().containers = whole.clone();
+        }
+        // An answer that Docker does not give is no answer.
+        for name in whole.values().map(|c| c["Id"].as_str().unwrap()) {
+            let at = match name {
+                "svc" => SIA,
+                "aside" => "cashpilot-sia-hostd-replaced",
+                "copy" => "cashpilot-sia-hostd-2",
+                "copy-aside" => "cashpilot-sia-hostd-2-replaced",
+                id => id,
+            };
+            state.lock().unwrap().refuse_once = Some(format!("GET /v1.45/containers/{at}/json"));
+            let plan = session.plan_removal("sia-hostd", Some(&keys), cancel.clone());
+            assert!(plan.await.is_err(), "{name}");
+            assert!(state.lock().unwrap().refuse_once.is_none(), "{name}");
+        }
+    }
+
+    /// The volumes of a set-aside container go with it when the plan named it. Another one in its
+    /// place stays, and so does the service. A tunnel takes the login of its proxy with it. The
+    /// data of the earner stays.
+    #[tokio::test]
+    async fn unnamed_volumes_go_only_with_a_container_that_the_plan_named() {
+        for named in [true, false] {
+            let (engine, state, _handle, _dir) = update_mock().await;
+            every_kind(&state);
+            let cancel = CancellationToken::new();
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let session = engine.open_session(cancel.clone()).await.unwrap();
+            let none = BTreeMap::new();
+            let plan = session.plan_removal("sia-hostd", Some(&none), cancel.clone());
+            let plan = plan.await.unwrap();
+            if !named {
+                let mut g = state.lock().unwrap();
+                let aside = g.containers.get_mut("cashpilot-sia-hostd-replaced");
+                aside.unwrap()["Id"] = json!("another");
+            }
+            let mut opts = RemoveOptions::default();
+            opts.delete_data = true;
+            let proxied =
+                session.remove_all_proxied(&held, "sia-hostd", Some(&plan), cancel.clone());
+            proxied.await.unwrap();
+            let done = session.remove(&held, &plan, 1, opts, cancel.clone()).await;
+            let g = state.lock().unwrap();
+            if named {
+                done.unwrap();
+                assert_eq!(g.deleted_with_volumes, ["tunnel", "aside", "svc"]);
+                assert_eq!(g.volumes_deleted, ["main"]);
+            } else {
+                assert!(matches!(done, Err(ContainerError::Conflict(_))), "{done:?}");
+                assert_eq!(g.deleted_with_volumes, ["tunnel"]);
+                assert!(g.volumes_deleted.is_empty());
+                assert_eq!(g.containers[SIA]["Status"], json!("running"));
+            }
+        }
+    }
+
+    /// [`every_kind`], and the gate of the tunnel.
+    fn every_kind_and_a_gate(state: &Arc<Mutex<MockDaemonState>>) {
+        every_kind(state);
+        let mut g = state.lock().unwrap();
+        g.containers.get_mut("p-tunnel").unwrap()["Labels"][LABEL_GATE] = json!("t7");
+        let name = "cashpilot-tunnel-gate-t7";
+        let mut gate = desktop_container("gate", name, "sha256:gate", "running");
+        gate["Labels"] = json!({
+            LABEL_MANAGED: "true", LABEL_RUNTIME: DESKTOP_RUNTIME_LABEL, LABEL_GATE_OF: "t7"
+        });
+        g.containers.insert(name.to_owned(), gate);
+    }
+
+    /// Another Docker client replaces a container, or adds one, after the user confirmed. The
+    /// step that would take it is refused before it touches anything, whatever container it is.
+    /// The rest of the plan is still what the user confirmed, and a new look and a new yes finish
+    /// the removal. A deploy asks nobody, and there the same steps go on.
+    #[tokio::test]
+    async fn a_removal_takes_only_the_containers_that_were_confirmed() {
+        let proxied = |id: &str, name: &str| container_with(id, name, &[(LABEL_PROXY, "8")], &[]);
+        let copy = |id: &str, n: &str| {
+            let name = format!("{SIA}-{n}");
+            container_with(id, &name, &[(LABEL_INSTANCE, n)], &[])
+        };
+        let nothing = json!(null);
+        // The container that is replaced or added, by its name, and the step that would take it.
+        for (name, added, step) in [
+            ("", &nothing, 0),
+            ("p-earner", &nothing, 1),
+            ("p-tunnel", &nothing, 1),
+            ("cashpilot-tunnel-gate-t7", &nothing, 1),
+            ("p-new", &proxied("new", "p-new"), 1),
+            ("cashpilot-sia-hostd-2", &nothing, 2),
+            ("cashpilot-sia-hostd-2-replaced", &nothing, 2),
+            ("cashpilot-sia-hostd-3", &copy("new", "3"), 3),
+            ("cashpilot-sia-hostd-replaced", &nothing, 4),
+            ("elsewhere", &nothing, 4),
+            (SIA, &nothing, 4),
+        ] {
+            for confirmed in [true, false] {
+                let (engine, state, _handle, _dir) = update_mock().await;
+                every_kind_and_a_gate(&state);
+                engine.settling.write(SIA, &open_deploy(true)).unwrap();
+                let cancel = CancellationToken::new();
+                let locker = SlugLocker::new();
+                let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+                let session = engine.open_session(cancel.clone()).await.unwrap();
+                let none = BTreeMap::new();
+                let plan = session.plan_removal("sia-hostd", Some(&none), cancel.clone());
+                let plan = plan.await.unwrap();
+                if !name.is_empty() {
+                    let mut g = state.lock().unwrap();
+                    let now = g.containers.entry(name.to_owned()).or_insert(added.clone());
+                    now["Id"] = json!("of-another-client");
+                }
+                let shown = confirmed.then_some(&plan);
+                for at in 1..=4 {
+                    let before = ids(&state);
+                    state.lock().unwrap().requests.clear();
+                    let done = match at {
+                        1 => {
+                            let all = session.remove_all_proxied(
+                                &held,
+                                "sia-hostd",
+                                shown,
+                                cancel.clone(),
+                            );
+                            all.await.map(drop)
+                        }
+                        4 => {
+                            let mut opts = RemoveOptions::default();
+                            opts.stop_timeout_secs = Some(1);
+                            session.remove(&held, &plan, 1, opts, cancel.clone()).await
+                        }
+                        n => {
+                            session
+                                .remove_copy(&held, "sia-hostd", n, 1, &[], shown, cancel.clone())
+                                .await
+                        }
+                    };
+                    let case = format!("{name:?}, confirmed {confirmed}, step {at}");
+                    if at == 3 && step != 3 {
+                        assert!(matches!(done, Err(ContainerError::NotFound(_))), "{case}");
+                    } else if at == step && (confirmed || at == 4) {
+                        assert_eq!(done, Err(api::removal_changed()), "{case}");
+                        assert_eq!(ids(&state), before, "{case}");
+                        for change in ["DELETE /", "/stop"] {
+                            assert_eq!(requests_with(&state, change), 0, "{case}");
+                        }
+                    } else {
+                        assert_eq!(done, Ok(()), "{case}");
+                        assert_ne!(ids(&state), before, "{case}");
+                    }
+                }
+                let left = ids(&state);
+                let new_stays = left.values().any(|id| id == "of-another-client");
+                assert_eq!(new_stays, step > 0 && (confirmed || step == 4), "{name}");
+                if step == 0 {
+                    assert!(left.is_empty(), "{left:?}");
+                    continue;
+                }
+                // The user looks again and says yes to what is there now: that finishes it, also
+                // when the steps before the refusal had removed their part.
+                let plan = session.plan_removal("sia-hostd", Some(&none), cancel.clone());
+                let plan = plan.await.unwrap();
+                let shown = Some(&plan);
+                let all = session.remove_all_proxied(&held, "sia-hostd", shown, cancel.clone());
+                all.await.unwrap();
+                for n in session.copies("sia-hostd", cancel.clone()).await.unwrap() {
+                    session
+                        .remove_copy(&held, "sia-hostd", n, 1, &[], shown, cancel.clone())
+                        .await
+                        .unwrap();
+                }
+                let opts = RemoveOptions::default();
+                let done = session.remove(&held, &plan, 1, opts, cancel.clone()).await;
+                assert!(
+                    matches!(done, Ok(()) | Err(ContainerError::NotFound(_))),
+                    "{name}: {done:?}"
+                );
+                assert!(ids(&state).is_empty(), "{name}: {:?}", ids(&state));
+            }
+        }
+    }
+
+    /// The container is gone when its volumes are deleted. So each one is tried, and those that
+    /// stay are named. A missing volume driver is no proof that the data is gone.
+    #[tokio::test]
+    async fn every_volume_of_the_service_is_tried_and_those_left_are_named() {
+        let (engine, state, _handle, _dir) = update_mock().await;
+        {
+            let mut g = state.lock().unwrap();
+            let has = [("a", "/a"), ("b", "/b"), ("c", "/c"), ("gone", "/d")];
+            g.containers =
+                BTreeMap::from([(SIA.to_owned(), container_with("svc", SIA, &[], &has))]);
+            g.refuse_volumes = vec!["a".to_owned()];
+            let no_driver = "plugin \"nfs\" not found";
+            g.volumes = BTreeMap::from([
+                ("b".to_owned(), Some((404, no_driver))),
+                ("gone".to_owned(), Some((404, "get gone: no such volume"))),
+            ]);
+        }
+        let cancel = CancellationToken::new();
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let session = engine.open_session(cancel.clone()).await.unwrap();
+        let none = BTreeMap::new();
+        let plan = session.plan_removal("sia-hostd", Some(&none), cancel.clone());
+        let plan = plan.await.unwrap();
+        let mut opts = RemoveOptions::default();
+        opts.delete_data = true;
+        let done = session.remove(&held, &plan, 1, opts, cancel).await;
+        let Err(ContainerError::VolumesLeft(left)) = done else {
+            panic!("{done:?}");
+        };
+        assert_eq!(left.len(), 2, "{left:?}");
+        assert!(left[0].starts_with("a (") && left[1].starts_with("b ("));
+        let g = state.lock().unwrap();
+        assert_eq!(g.volumes_deleted, ["c"]);
+        assert!(g.containers.is_empty());
+    }
+
+    /// The report says which volumes are really there and which engine that is, or that nobody
+    /// knows.
+    #[tokio::test]
+    async fn the_report_after_a_removal_is_what_docker_says() {
+        let (engine, state, _handle) = start_mock_daemon().await;
+        let there = BTreeMap::from([("a".to_owned(), None), ("b".to_owned(), None)]);
+        state.lock().unwrap().volumes = there;
+        let cancel = CancellationToken::new();
+        let session = engine.open_session(cancel.clone()).await.unwrap();
+        let ask = ["b", "gone", "a", "b"].map(str::to_owned);
+        let report = session.removal_report(&ask, cancel.clone()).await;
+        assert_eq!((report.checked, report.cli.as_str()), (true, "docker"));
+        assert_eq!(report.volumes_present, ["b", "a"]);
+        assert!(report.engine.starts_with("test-ctx (tcp://"), "{report:?}");
+        state
+            .lock()
+            .unwrap()
+            .volumes
+            .insert("gone".to_owned(), Some((404, "plugin \"nfs\" not found")));
+        let report = session.removal_report(&ask, cancel).await;
+        assert!(!report.checked && report.volumes_present.is_empty());
+    }
+
     /// Only the set-aside container is left. Its data is asked for like that of any other one,
     /// and what goes is what the preview showed.
     #[tokio::test]
@@ -7685,7 +8577,7 @@ mod tests {
             set_aside(&state, "running");
             state.lock().unwrap().containers.remove(SIA);
             let cancel = CancellationToken::new();
-            let plan = engine.plan_removal("sia-hostd", 1, None, cancel.clone());
+            let plan = engine.plan_removal("sia-hostd", None, cancel.clone());
             let plan = plan.await.unwrap();
             assert_eq!(plan.container_id, "old-1");
             assert!(plan.has_critical(), "{plan:?}");
@@ -7728,6 +8620,28 @@ mod tests {
         }
     }
 
+    /// The preview showed no container, or another one. The one that has the name now stays.
+    #[tokio::test]
+    async fn a_container_that_the_plan_did_not_show_stays() {
+        let (engine, state, _handle, _dir) = update_mock().await;
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let before = ids(&state);
+        assert!(before.contains_key(SIA), "{before:?}");
+        for shown in ["", "another-one"] {
+            let plan = RemovalPlan {
+                slug: "sia-hostd".to_owned(),
+                container_id: shown.to_owned(),
+                ..Default::default()
+            };
+            let opts = RemoveOptions::default();
+            let done = engine.remove(&held, &plan, 1, opts, CancellationToken::new());
+            let done = done.await;
+            assert!(matches!(done, Err(ContainerError::Conflict(_))), "{done:?}");
+            assert_eq!(ids(&state), before);
+        }
+    }
+
     /// Copy 2 of one service and the service `…-2` have the same container name. The set-aside
     /// container of the one is not removed for the other, with or without one under the name.
     #[tokio::test]
@@ -7751,12 +8665,13 @@ mod tests {
             let cancel = CancellationToken::new();
             let locker = SlugLocker::new();
             let (held, _g) = locker.try_lock("sia-hostd-2").unwrap();
-            let plan = engine.plan_removal("sia-hostd-2", 1, None, cancel.clone());
-            assert_eq!(plan.await.is_ok(), beside);
-            let plan = RemovalPlan {
+            let plan = engine.plan_removal("sia-hostd-2", None, cancel.clone());
+            let plan = plan.await;
+            assert_eq!(plan.is_ok(), beside);
+            let plan = plan.unwrap_or(RemovalPlan {
                 slug: "sia-hostd-2".to_owned(),
                 ..RemovalPlan::default()
-            };
+            });
             let opts = RemoveOptions::default();
             let done = engine.remove(&held, &plan, 1, opts, cancel.clone()).await;
             assert_eq!(done.is_ok(), beside, "{done:?}");
@@ -7843,9 +8758,9 @@ mod tests {
     async fn an_image_that_no_deploy_takes_is_refused_before() {
         let (engine, state, _handle) = start_mock_daemon().await;
         let ask = async || {
-            let done = engine
-                .prepare_image("repo:1", CancellationToken::new())
-                .await;
+            let mut spec = DeploySpec::default();
+            spec.image = "repo:1".to_owned();
+            let done = engine.prepare_image(&spec, CancellationToken::new()).await;
             done.map_err(|e| e.to_string())
         };
         assert_eq!(ask().await, Ok(()));
@@ -8913,7 +9828,7 @@ mod tests {
                     let done = engine.stop(&held, "sia-hostd", 1, 1, note, cancel).await;
                     assert!(matches!(done, Err(ContainerError::NotFound(_))), "{done:?}");
                 } else {
-                    let plan = engine.plan_removal("sia-hostd", 1, None, cancel.clone());
+                    let plan = engine.plan_removal("sia-hostd", None, cancel.clone());
                     let plan = plan.await.unwrap();
                     let session = engine.open_session(cancel.clone()).await.unwrap();
                     let wish = session.not_wanted(&held, "sia-hostd", 1, note, cancel.clone());
@@ -8984,6 +9899,41 @@ mod tests {
         assert!(ids(&state).is_empty());
         assert_eq!(engine.take_warnings(), Vec::<String>::new());
         assert!(!engine.settling.pending(SIA));
+    }
+
+    /// Somebody removes the container after the user confirmed. What the last deploy made under
+    /// another name goes all the same, and then the note. While it cannot go, this is a failure
+    /// and not "gone", so the service stays on the dashboard.
+    #[tokio::test]
+    async fn a_container_that_vanished_leaves_nothing_of_its_note() {
+        for stays in [false, true] {
+            let (engine, state, _handle, _dir) = update_mock().await;
+            there(
+                &state,
+                &[
+                    ("main-1", SIA, "running", ""),
+                    ("new-1", "elsewhere", "running", NEW),
+                ],
+            );
+            noted(&engine, false);
+            let cancel = CancellationToken::new();
+            let plan = engine.plan_removal("sia-hostd", None, cancel.clone());
+            let plan = plan.await.unwrap();
+            assert_eq!(plan.container_id, "main-1");
+            {
+                let mut g = state.lock().unwrap();
+                g.containers.remove(SIA);
+                g.refuse_delete_once = stays.then(|| "new-1".to_owned());
+            }
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let opts = RemoveOptions::default();
+            let done = engine.remove(&held, &plan, 1, opts, cancel).await;
+            let e = done.unwrap_err();
+            assert_eq!(matches!(e, ContainerError::NotFound(_)), !stays, "{e}");
+            assert_eq!(ids(&state).is_empty(), !stays);
+            assert_eq!(engine.settling.pending(SIA), stays);
+        }
     }
 
     /// The user stops a service whose last deploy is not finished yet. The old one runs again:
@@ -11238,4 +12188,6 @@ mod tests {
         recover(&engine, open_gate()).await.unwrap();
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
+
+    mod secret_files;
 }

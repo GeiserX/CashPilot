@@ -19,7 +19,7 @@ import { minerRows, minersToDraw, minerTick, renderMiners, tickGate, watchesMine
 import { openProxyPasting, proxyListAddInput, proxyListCheckDone, proxyListEdited, type ProxyListInput, proxyListFileRefusal, proxyListValuesFrom, type ProxyPasting, proxyValuesFrom, proxyRoute, renderProxiesSection, renderProxyListPreview } from "../render/proxies";
 import { proxiedCopyPlan, removeConfirmText, removedText } from "../render/removal";
 import { dockerBlocked } from "../render/runtime_state";
-import { copyCommandQuestion, workerCopiesSection } from "../render/workercopies";
+import { copiesOfCommand, copyCommandQuestion, workerCopiesSection } from "../render/workercopies";
 import type { AppState, FleetState, MinerSnapshot, ProxiesState, ProxyView } from "../wails";
 
 let proxyDeployStatus: DeployStatus | undefined;
@@ -536,9 +536,12 @@ async function commandWorkerCopy(button: HTMLButtonElement, fleet: FleetState) {
   const command = button.dataset.workerCopy || "";
   const instance = Number(button.dataset.instance || 1);
   const worker = fleet.devices.find((device) => device.id === workerId);
-  const question = copyCommandQuestion(command, slug, instance, worker?.name || t("main.worker.this"), fleet.workerCommands?.[String(workerId)]?.copies || []);
+  const copies = fleet.workerCommands?.[String(workerId)]?.copies || [];
+  const question = copyCommandQuestion(command, slug, instance, worker?.name || t("main.worker.this"), copies);
+  // What the user says yes to, also when the worker reports another copy meanwhile.
+  const named = copiesOfCommand(slug, instance, copies);
   if (question && (await ask(question)) !== "yes") return;
-  void send(deviceArea(workerId), () => CommandWorkerCopy(workerId, slug, command, instance), async (message) => {
+  void send(deviceArea(workerId), () => CommandWorkerCopy(workerId, slug, command, instance, named), async (message) => {
     showInfoToast({scope: "worker", message});
     // A removal can take the service out of use: read the state again, so its
     // provider links follow (a failed read leaves them unknown, loadAppState).

@@ -43,8 +43,8 @@ This amendment replaces one sentence of the Decision: "Keep CashPilot-Desktop as
 We release the server and Desktop together from `GeiserX/CashPilot`:
 
 - **One version.** Every release is one lockstep `vX.Y.Z` tag in `GeiserX/CashPilot`. The first one is `v4.0.0`. Desktop goes from 2.3.0 straight to 4.0.0. There is no Desktop 3.x release.
-- **One release page.** Each release carries the server and worker images, the compose files and the Desktop installers, named `CashPilot-Desktop-<os>-<arch>.<ext>`. One `SHA256SUMS` file covers every artifact.
-- **One approval.** One release run in `GeiserX/CashPilot` publishes both products. The release hold and its authorization rule are unchanged.
+- **One release page.** Each release carries the server and worker images, the compose files and the Desktop installers, named `CashPilot-Desktop-<os>-<arch>.<ext>`. `SHA256SUMS` covers the server's files. The Desktop files join the public release afterwards, with `CashPilot-Desktop-SHA256SUMS` and a provenance file of their own, so nothing that a server install reads changes after publication.
+- **Two approvals.** The server release goes first. A second run, started by hand, adds the Desktop files to it. The release hold and its authorization rule are unchanged.
 - **CashPilot-Desktop is sunset.** It stays readable as the legacy Go oracle for the upgrade fixtures. It gets no new releases after 2.3.x.
 
 The [Distribution and cutover](#distribution-and-cutover) requirements still apply to the Desktop installers: the same identities, signing, notarization, package formats, upgrade and removal tests. Only the repository that builds and publishes them changes.

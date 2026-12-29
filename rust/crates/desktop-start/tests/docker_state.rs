@@ -1,0 +1,82 @@
+//! A Docker that answers and cannot run the services: Docker Desktop set to Windows containers.
+
+mod support;
+
+use cashpilot_desktop_start::deploy::Choice;
+use support::docker::FakeDocker;
+use support::*;
+
+const EARNER: &str = "cashpilot-earner";
+
+/// It is not ready for the window, the deploy and the look before it, and nothing that was
+/// deployed is given up. After the switch back all is as before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn windows_containers_are_no_docker_that_is_ready() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    let app = start(&docker, dir.path(), false);
+    app.in_order().await;
+    let deploy = async |slug| {
+        let deploys = &app.desktop.deploys;
+        deploys
+            .deploy(slug, &Default::default(), Choice::default())
+            .await
+    };
+    deploy("earner").await.unwrap();
+
+    docker.set_windows(true);
+    let from = docker.requests().len();
+    let state = app.desktop.earnings.get_app_state().await.unwrap();
+    let runtime = &state.runtime;
+    assert!(!runtime.available);
+    assert_eq!(runtime.reason, "windows-containers");
+    assert!(runtime.message.contains("Switch to Linux containers"));
+    let bell = state.notifications.iter().find(|n| n.runtime).unwrap();
+    assert_eq!(bell.message, runtime.message);
+    let before = app.desktop.deploys.preflight("other").await.unwrap();
+    assert!(before.blocking, "{before:?}");
+    let refused = deploy("other").await.unwrap_err();
+    assert!(refused.starts_with("Docker is not ready"), "{refused}");
+    assert!(refused.ends_with("Nothing was deployed."), "{refused}");
+    app.desktop.refresh_deployments().await.unwrap();
+    assert_eq!(docker.changes(from), [""; 0]);
+    assert!(docker.status(EARNER).is_some());
+
+    docker.set_windows(false);
+    app.desktop.refresh_deployments().await.unwrap();
+    let state = app.desktop.earnings.get_app_state().await.unwrap();
+    assert!(state.runtime.available);
+    assert_eq!(state.runtime.reason, "running");
+    let rows: Vec<_> = state.deployments.iter().map(|d| &*d.slug).collect();
+    assert_eq!(rows, ["earner"]);
+    deploy("other").await.unwrap();
+    app.close().await;
+}
+
+/// One that takes the connection and never answers is not one that is not there: what is deployed
+/// stays as it was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_docker_that_does_not_answer_is_not_one_that_is_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    let app = start(&docker, dir.path(), false);
+    app.in_order().await;
+    let deploys = &app.desktop.deploys;
+    let form = Default::default();
+    let done = deploys.deploy("earner", &form, Choice::default());
+    done.await.unwrap();
+    docker.set_down(true);
+    let state = app.desktop.earnings.get_app_state().await.unwrap();
+    assert!(!state.runtime.available);
+    assert_eq!(state.runtime.reason, "unreachable");
+    assert!(app.desktop.refresh_deployments().await.is_err());
+    let state = app.desktop.earnings.get_app_state().await.unwrap();
+    let rows: Vec<_> = state
+        .deployments
+        .iter()
+        .map(|d| (&*d.slug, &*d.status))
+        .collect();
+    assert_eq!(rows, [("earner", "running")]);
+    docker.set_down(false);
+    app.close().await;
+}

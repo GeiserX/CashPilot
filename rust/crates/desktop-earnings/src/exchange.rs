@@ -116,6 +116,15 @@ impl RateSource for HttpRateSource {
     }
 }
 
+/// Why [`Exchange::fetch_daily_fiat_rates`] has no rates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DailyRatesError {
+    /// The source does not know the currency (Go `ErrUnknownFiat`).
+    UnknownFiat,
+    /// No answer, or one that cannot be trusted for the whole range.
+    Unavailable,
+}
+
 /// Go `exchange.Rates`: the JSON snapshot for the window.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -361,6 +370,56 @@ impl Exchange {
     /// Go `IsPoints` (case-insensitive).
     pub fn is_points(&self, currency: &str) -> bool {
         is_points(currency)
+    }
+
+    /// Go `FetchDailyFiatRates`: how much of `currency` one USD was worth, by UTC day since
+    /// 1970, for `start` through `end`. The first rate can be from before `start`, when
+    /// that is a day without a quote. An answer with one wrong part is refused whole.
+    pub async fn fetch_daily_fiat_rates(
+        &self,
+        currency: &str,
+        start: i64,
+        end: i64,
+    ) -> Result<BTreeMap<i64, f64>, DailyRatesError> {
+        use DailyRatesError::{Unavailable, UnknownFiat};
+        let currency = currency.trim().to_uppercase();
+        if currency == "USD" {
+            return Ok(BTreeMap::from([(start, 1.0)]));
+        }
+        let iso = |day: i64| {
+            let at = chrono::DateTime::from_timestamp(day.checked_mul(86_400)?, 0)?;
+            Some(at.format("%Y-%m-%d").to_string())
+        };
+        let (first, last) = iso(start).zip(iso(end)).ok_or(Unavailable)?;
+        let url = format!(
+            "{}/{first}..{last}?from=USD&to={currency}",
+            self.frankfurter_url
+        );
+        let (status, body) = self.source.get(url).await.map_err(|_| Unavailable)?;
+        match status {
+            200 => {}
+            404 => return Err(UnknownFiat),
+            _ => return Err(Unavailable),
+        }
+        let answer: Value = serde_json::from_slice(&body).map_err(|_| Unavailable)?;
+        if answer["base"] != "USD" {
+            return Err(Unavailable);
+        }
+        let mut rates = BTreeMap::new();
+        for (text, quoted) in answer["rates"].as_object().ok_or(Unavailable)? {
+            let date =
+                chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").map_err(|_| Unavailable)?;
+            let day = date.and_time(chrono::NaiveTime::MIN).and_utc().timestamp() / 86_400;
+            let rate = quoted[&currency].as_f64().filter(|r| *r > 0.0);
+            if date.to_string() != *text || day > end {
+                return Err(Unavailable);
+            }
+            rates.insert(day, rate.ok_or(Unavailable)?);
+        }
+        match rates.first_key_value() {
+            Some((opening, _)) if *opening <= start => Ok(rates),
+            _ => Err(Unavailable),
+        }
     }
 
     async fn get_json(&self, url: String) -> Result<Value, String> {

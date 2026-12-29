@@ -2,7 +2,7 @@ name: cashpilot
 
 services:
   cashpilot-ui:
-    image: drumsergio/cashpilot:4.0.0
+    image: drumsergio/cashpilot:3.7.0
     container_name: cashpilot-ui
     deploy:
       resources:
@@ -69,7 +69,7 @@ services:
   # Installs from before 1.73 must step through a 3.x release first so
   # cashpilot-migrate labels existing volumes (see UPGRADING.md).
   cashpilot-socket-proxy:
-    image: drumsergio/cashpilot-socket-proxy:4.0.0
+    image: drumsergio/cashpilot-socket-proxy:3.7.0
     container_name: cashpilot-socket-proxy
     user: "0:0"
     group_add:
@@ -100,7 +100,7 @@ services:
             en_US: Host paths service containers may bind, comma-separated, each only as itself, never a folder under it. Leave empty for none. Put the same list in cashpilot-worker.
 
   cashpilot-worker:
-    image: drumsergio/cashpilot-worker:4.0.0
+    image: drumsergio/cashpilot-worker:3.7.0
     labels:
       cashpilot.deployed-by: worker
     container_name: cashpilot-worker
@@ -181,7 +181,7 @@ volumes:
       cashpilot.deployed-by: worker
 
 x-casaos:
-  version: "4.0.0"
+  version: "3.7.0"
   architectures:
     - amd64
     - arm64

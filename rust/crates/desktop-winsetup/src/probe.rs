@@ -256,6 +256,10 @@ impl HostFactsCache {
         self
     }
 
+    pub(crate) fn set_updated_callback(&mut self, cb: Arc<dyn Fn() + Send + Sync>) {
+        self.updated = Some(cb);
+    }
+
     pub fn with_ttl(mut self, ttl: Duration) -> Self {
         self.ttl = ttl;
         self

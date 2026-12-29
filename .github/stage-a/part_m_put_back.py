@@ -117,6 +117,11 @@ def body(run: Run) -> None:
     answer = block()
     run.check("a link instead of the folder: refused, nothing changed", "exit code 0" not in answer and inside("cat /data/elsewhere/far") == "far" and files().keys() - want.keys() == {"./elsewhere/far"}, answer)
     inside("rm -rf /data/.restore-previous /data/elsewhere")
+    # A press between Docker's create and start leaves the block's container behind: no fixed name, never started.
+    left = docker("ps", "-aq", "--filter", "status=created", "--filter", f"volume={stack.project}_cashpilot_worker_data_owned").split()
+    run.note(f"containers that a press left, created and never started: {len(left)}")
+    if left:
+        docker("rm", *left)
     stack.compose("up", "-d")
     stack.wait_healthy()
     stack.address_known()

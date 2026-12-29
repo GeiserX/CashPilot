@@ -16,7 +16,7 @@
 
 import { focusHeading } from "./focus.js";
 import { escapeHtml } from "./format.js";
-import { ht, t } from "./i18n.js";
+import { currentLocale, ht, t } from "./i18n.js";
 import type { TakeoverStatus } from "../wails";
 
 /**
@@ -28,6 +28,13 @@ export const STILL_STARTING = "app is still starting";
 
 /** How long the window waits for Rust to finish starting. */
 export const BOOT_WAIT_MS = 60_000;
+
+/**
+ * How long a page that is known waits for its language. Rust reads one small file for it,
+ * which takes milliseconds. Longer than this, the folder hangs, and what the page says
+ * matters more than its language.
+ */
+export const EARLY_WAIT_MS = 1_000;
 
 const FIRST_DELAY_MS = 200;
 const MAX_DELAY_MS = 2_000;
@@ -41,6 +48,17 @@ export function isStillStarting(error: unknown): boolean {
   return errorText(error) === STILL_STARTING;
 }
 
+/** Rust is starting and waits for something that the user should know, in their language. */
+export class StillWaiting extends Error {
+  constructor(readonly waitsFor: string) {
+    super(STILL_STARTING);
+  }
+}
+
+function waitsFor(error: unknown): string {
+  return error instanceof StillWaiting ? error.waitsFor : "";
+}
+
 /** Rust will not start with the data it found. Asking again gives the same answer. */
 export class StartRefused extends Error {}
 
@@ -50,22 +68,27 @@ export class StartRefused extends Error {}
  */
 export function startNote(start: TakeoverStatus): string {
   if (start.state === "done") return start.detail;
-  if (start.state === "pending") throw new Error(STILL_STARTING);
+  if (start.state === "pending") {
+    throw start.reason === "waits" ? new StillWaiting(start.detail) : new Error(STILL_STARTING);
+  }
   throw new StartRefused([start.reason, start.detail].filter(Boolean).join(": "));
 }
 
-/** The calm page shown while Rust starts. */
-export function renderStarting(): string {
-  return `<main class="center" data-boot="starting"><section class="panel"><h1>${ht("boot.starting.title")}</h1><p role="status">${ht("boot.starting.body")}</p></section></main>`;
+/** The calm page shown while Rust starts. waits says what for, "" when that is only itself. */
+export function renderStarting(waits = ""): string {
+  return `<main class="center" data-boot="starting"><section class="panel"><h1>${ht("boot.starting.title")}</h1><p role="status">${waits ? escapeHtml(waits) : ht("boot.starting.body")}</p></section></main>`;
 }
 
 /** The failed page, with the error, and a Try again button when that can help. */
 export function renderFailed(error: unknown): string {
-  const text = isStillStarting(error)
+  const slow = isStillStarting(error);
+  const text = slow
     ? t("boot.failed.slow", { seconds: BOOT_WAIT_MS / 1000 })
     : errorText(error);
   const refused = error instanceof StartRefused;
-  return `<main class="center" data-boot="failed"><section class="panel"><h1>${ht("boot.failed.title")}</h1><div role="alert">${refused ? `<p>${ht("boot.refused.body")}</p>` : ""}<pre>${escapeHtml(text)}</pre></div>${refused ? "" : `<div class="gate-actions"><button class="btn btn-primary" type="button" data-boot-retry>${ht("boot.failed.retry")}</button></div>`}</section></main>`;
+  // A slow start has not failed: a user who reads that could close the app in the middle of it.
+  const heading = ht(slow ? "boot.starting.title" : "boot.failed.title");
+  return `<main class="center" data-boot="failed"><section class="panel"><h1>${heading}</h1><div role="alert">${refused ? `<p>${ht("boot.refused.body")}</p>` : ""}<pre>${escapeHtml(text)}</pre></div>${refused ? "" : `<div class="gate-actions"><button class="btn btn-primary" type="button" data-boot-retry>${ht("boot.failed.retry")}</button></div>`}</section></main>`;
 }
 
 export interface BootSteps {
@@ -74,13 +97,22 @@ export interface BootSteps {
    * bindings do. It changes nothing on the page itself: a newer boot can take over while
    * it reads. beforePage takes what must hold before this boot draws any page of its own,
    * such as the language. Each read goes through stillMine: it rejects when a newer boot
-   * took over, so the older one asks for nothing more.
+   * took over, so the older one asks for nothing more. early asks for the language of a page
+   * that comes before the start is done. It waits EARLY_WAIT_MS at most: a later answer
+   * draws the page on screen again, unless that has a Try again button.
    */
-  load(beforePage: (run: () => void) => void, stillMine: <T>(read: Promise<T>) => Promise<T>): Promise<() => void>;
-  /** Draw the starting page. Called once, on the first STILL_STARTING. */
-  showStarting(): void;
-  /** Draw the failed page for error. */
-  showFailed(error: unknown): void;
+  load(
+    beforePage: (run: () => void) => void,
+    stillMine: <T>(read: Promise<T>) => Promise<T>,
+    early: (read: () => Promise<() => void>) => Promise<void>,
+  ): Promise<() => void>;
+  /**
+   * Draw the starting page. Called on the first STILL_STARTING, and when what the start waits
+   * for or the language changes.
+   */
+  showStarting(waits: string): void;
+  /** Draw the failed page for error. Try again runs leave before the newer boot. */
+  showFailed(error: unknown, leave: () => void): void;
   sleep(ms: number): Promise<void>;
   /** Run fn once after ms, whatever the boot waits for then. */
   after(ms: number, fn: () => void): void;
@@ -93,8 +125,8 @@ export interface BootSteps {
 /**
  * Run load until it succeeds, then draw what it read. While it rejects with STILL_STARTING, show the
  * starting page and try again with a backoff. Any other error shows the failed
- * page and stops. After waitMs without an end the failed page shows once, also when a
- * read hangs. The boot goes on behind it, so a start that finishes later still reaches
+ * page and stops. After waitMs without an end, and without a word on what the start waits
+ * for, the failed page shows once, also when a read hangs. The boot goes on behind it, so a start that finishes later still reaches
  * the first screen.
  * Resolves true when the first screen is drawn, false when it stops.
  */
@@ -102,26 +134,64 @@ export async function bootWhenReady(steps: BootSteps): Promise<boolean> {
   const current = steps.isCurrent ?? (() => true);
   let delay = FIRST_DELAY_MS;
   let ended = false;
-  let drawn = false;
+  let shown: "" | "starting" | "failed" = "";
+  let waits = "";
   let prepare = () => {};
   const stillMine = async <T>(read: Promise<T>): Promise<T> => {
     const value = await read;
     if (!current()) throw new Error("a newer start took over"); // never shown: see the catch below
     return value;
   };
+  // Draws the page on screen once more. Null for a page with Try again: the button may be
+  // in use, so that page stays as it is, and the next try begins with the new language.
+  let redraw: (() => void) | null = null;
   const showFailed = (error: unknown) => {
     prepare();
-    steps.showFailed(error);
+    const draw = () => steps.showFailed(error, () => prepare());
+    redraw = error instanceof StartRefused ? draw : null;
+    draw();
   };
-  steps.after(steps.waitMs ?? BOOT_WAIT_MS, () => {
-    if (ended || !current()) return;
-    drawn = true;
-    showFailed(new Error(STILL_STARTING));
-  });
+  // One question at a time: a folder that hangs would hold every further one as well.
+  let question: Promise<void> | null = null;
+  let late = false;
+  let started = false;
+  const early = async (read: () => Promise<() => void>): Promise<void> => {
+    question ??= read().then((run) => {
+      const wasLate = late;
+      question = null;
+      late = false;
+      // The started app has said its language, or a newer boot draws.
+      if (started || !current()) return;
+      prepare = run;
+      if (!wasLate || !redraw) return;
+      const spoken = currentLocale();
+      prepare();
+      if (currentLocale() !== spoken) redraw();
+    });
+    if (late) return;
+    const asked = question;
+    await Promise.race([asked, new Promise<void>((resolve) => steps.after(EARLY_WAIT_MS, resolve))]);
+    late = question === asked;
+  };
+  const beforePage = (run: () => void) => {
+    started = true;
+    prepare = run;
+  };
+  let limits = 0;
+  const limit = () => {
+    const mine = ++limits;
+    steps.after(steps.waitMs ?? BOOT_WAIT_MS, () => {
+      if (ended || !current() || mine !== limits) return;
+      shown = "failed";
+      waits = "";
+      showFailed(new Error(STILL_STARTING));
+    });
+  };
+  limit();
   for (;;) {
     if (!current()) return false;
     try {
-      const draw = await steps.load((run) => { prepare = run; }, stillMine);
+      const draw = await steps.load(beforePage, stillMine, early);
       // Try again started a newer boot during the read: that one draws.
       if (!current()) return false;
       ended = true;
@@ -135,10 +205,19 @@ export async function bootWhenReady(steps: BootSteps): Promise<boolean> {
         showFailed(error);
         return false;
       }
-      if (!drawn) {
-        prepare();
-        steps.showStarting();
-        drawn = true;
+      // The page says what the start waits for, and Rust gives up by itself. So the limit
+      // begins with the last such answer, and what is read after the wait has one too.
+      if (waitsFor(error)) limit();
+      const changed = !shown || waitsFor(error) !== waits;
+      const spoken = currentLocale();
+      // The settings can be read a moment later than the first page is drawn. A failed page
+      // stays as it is, with its button.
+      if (changed || shown === "starting") prepare();
+      if (changed || currentLocale() !== spoken) {
+        waits = waitsFor(error);
+        redraw = () => steps.showStarting(waits);
+        steps.showStarting(waits);
+        shown = "starting";
       }
       await steps.sleep(delay);
       delay = Math.min(delay * 2, MAX_DELAY_MS);
@@ -171,14 +250,17 @@ export function createBoot(page: BootPage): () => Promise<boolean> {
     const mine = ++generation;
     return bootWhenReady({
       load: page.load,
-      showStarting: () => {
-        page.root.innerHTML = renderStarting();
+      showStarting: (waits) => {
+        page.root.innerHTML = renderStarting(waits);
         focusHeading(page.root);
       },
-      showFailed: (error) => {
+      showFailed: (error, leave) => {
         page.root.innerHTML = renderFailed(error);
         focusHeading(page.root);
-        wireBootRetry(page.root, () => void (page.reload?.() || boot()));
+        wireBootRetry(page.root, () => {
+          leave();
+          void (page.reload?.() || boot());
+        });
       },
       sleep: page.sleep,
       after: page.after,

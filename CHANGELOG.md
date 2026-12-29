@@ -10,7 +10,7 @@ Every release, grouped by what changed. Generated from commit history.
 Releases before `1.0.0` were recorded by hand and are kept verbatim in
 [docs/changelog-0.x-handwritten.md](docs/changelog-0.x-handwritten.md).
 
-## [4.0.0] - 2026-12-25
+## [4.0.0] - 2026-12-29
 
 ### What changed
 
@@ -23,7 +23,31 @@ Releases before `1.0.0` were recorded by hand and are kept verbatim in
 - Run `cashpilot users` on the server, `cashpilot retire` on a worker and `cashpilot backup` in either container. The old Python commands for these tasks still work.
 - SIGHUP no longer reloads the catalog. The server and worker ignore the signal.
 - A discontinued service’s balance now excludes confirmed cash-outs dated after the UTC day of its last reading.
-- Desktop 4.0 will be released separately.
+- Desktop 4.0 is part of this release and has the same version as the server. Its files for macOS, Windows and Linux arrive after the server's files.
+- The Windows files are not signed yet, so Windows can show "Windows protected your PC". Check the file first, then choose More info and Run anyway. UPGRADING.md has the steps.
+
+## [3.7.5] - 2026-12-27
+
+### Catalog
+
+- Mysterium: the start command now selects the service types that the node offers: VPN, data transfer and monitoring. The node no longer offers the data scraping service. The service page and the [Mysterium guide](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/mysterium.md) say the same.
+
+### What to do
+
+- Update CashPilot and its workers to 3.7.5. Then redeploy Mysterium from the dashboard on each machine that runs it. A running node keeps its old start command until you redeploy it. The node keeps its identity and its data volume.
+- If you created the Mysterium container by hand, add `--active-services=data_transfer,dvpn,monitoring` after the word `service` and create the container again with the same data volume.
+
+## [3.7.4] - 2026-12-25
+
+### Catalog
+
+- Lower Honeygain's grade from C to D and stop suggesting it first. Its help centre says that an automated system can suspend an account and remove the balance. The guide has a warning. Honeygain still works as a service, and its referral link has not changed.
+- Stop offering Noderr. Its Android app has functions that its website does not explain. Existing records and history stay. The [Noderr guide](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/noderr.md) says what we found and how to stop using the app.
+
+### Install files
+
+- The compose files of this release install the 3.7 images. The files first attached to 3.7.3 installed 3.6. If you downloaded them before 25 December 2026, 13:58 UTC, download the compose file again.
+- Check the install files of a release each time it is published or edited.
 
 ## [3.7.0] - 2026-12-11
 

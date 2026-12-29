@@ -233,7 +233,7 @@ const hgFields = serviceFormFields(hg, {});
     refused: async () => ({ kind: "cancelled", text: "A deploy to a worker runs one copy. Nothing was deployed." }),
     rejected: () => Promise.reject(new Error("boom")),
     // Sia's hostd: what runWalletDeploy answers (render/wallet.ts).
-    "a new Sia wallet": async () => walletDeployAnswer({ created: true, migrated: false, address: "a", phrase: "" }, true),
+    "a new Sia wallet": async () => walletDeployAnswer({ created: true, migrated: false, address: "a", newWallet: "made" }),
     "Sia with no phrase typed": async () => walletChoiceRefusal({ mode: "import", phrase: "  " }),
   };
   for (const [name, deploy] of Object.entries(ends)) {
@@ -254,10 +254,10 @@ const hgFields = serviceFormFields(hg, {});
   check("RULE 8: the no-phrase refusal is the slot's last word, and says nothing ran", noPhrase.said.at(-1)?.kind === "cancelled" && noPhrase.said.at(-1).text.includes("Type the seed phrase") && noPhrase.said.at(-1).text.includes("Nothing was deployed"), JSON.stringify(noPhrase.said));
   check("RULE 8: a phrase typed is no refusal", walletChoiceRefusal({ mode: "import", phrase: "abandon about" }) === null && walletChoiceRefusal({ mode: "generate", phrase: "" }) === null && walletChoiceRefusal({ mode: "keep", phrase: "" }) === null);
   const answers = [
-    walletDeployAnswer({ created: false, migrated: true, address: "" }, false).text,
-    walletDeployAnswer({ created: true, migrated: false, address: "" }, false).text,
-    walletDeployAnswer({ created: false, migrated: false, address: "" }, false).text,
-    walletDeployAnswer(null, false).text,
+    walletDeployAnswer({ created: false, migrated: true, address: "", newWallet: "no" }).text,
+    walletDeployAnswer({ created: true, migrated: false, address: "", newWallet: "no" }).text,
+    walletDeployAnswer({ created: false, migrated: false, address: "", newWallet: "no" }).text,
+    walletDeployAnswer(null).text,
   ];
   check("RULE 8: each wallet outcome says its own thing", new Set(answers).size === 4 && answers[0].includes("data volume") && answers[1].includes("kept no copy") && answers[2].includes("kept its wallet") && answers[3] === "Deployed.", JSON.stringify(answers));
   check("RULE 8: every wallet answer is a success", walletDeployAnswer(null, true).kind === "ok" && walletDeployAnswer({ created: true }, false).kind === "ok");
@@ -352,7 +352,7 @@ for (const continueImport of [false, true]) {
   const trace = [];
   const say = (kind, text) => trace.push([kind, text]);
   const answer = await runDeployWithStatus(BUSY, say, async () => ({
-    ...walletDeployAnswer({ created: true }, true),
+    ...walletDeployAnswer({ created: true, newWallet: "made" }),
     followUp: {
       failure: "CashPilotClub could not refresh the app.",
       run: async () => {

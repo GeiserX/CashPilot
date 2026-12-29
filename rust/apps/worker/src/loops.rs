@@ -104,7 +104,10 @@ pub fn spawn_background_loops(state: Arc<WorkerState>, config: LoopConfig) -> Lo
         config.fence_interval,
     )));
 
-    // 3. LAN miner reader loop (only when CASHPILOT_MINERS has targets or rejected entries).
+    // 3. Own-address check of the running proxy tunnels.
+    tasks.push(tokio::spawn(run_own_address_loop(state.clone())));
+
+    // 4. LAN miner reader loop (only when CASHPILOT_MINERS has targets or rejected entries).
     if state.has_miners_configured() {
         if !state.miner_errors_logged.swap(true, Ordering::AcqRel) {
             for error in &state.miner_errors {
@@ -120,7 +123,7 @@ pub fn spawn_background_loops(state: Arc<WorkerState>, config: LoopConfig) -> Lo
         )));
     }
 
-    // 4. Heartbeat loop (only when CASHPILOT_UI_URL is configured).
+    // 5. Heartbeat loop (only when CASHPILOT_UI_URL is configured).
     if !state.ui_url.trim().is_empty() {
         let host = heartbeat::ui_host(&state.ui_url);
         let _ = writeln!(
@@ -758,6 +761,28 @@ pub async fn run_fence_loop(state: Arc<WorkerState>, interval: Duration) {
             break;
         }
         run_fence_reconcile_isolated(state.clone()).await;
+    }
+}
+
+/// Compare the exits of the running proxy tunnels with this box's current public address
+/// every `proxied.own_ip_check_interval`. A round never overlaps the next one, and a panic
+/// in one round does not end the loop.
+pub async fn run_own_address_loop(state: Arc<WorkerState>) {
+    let mut shutdown_rx = state.shutdown_rx();
+    let interval = state.proxied.own_ip_check_interval;
+    while !sleep_or_shutdown(&mut shutdown_rx, interval).await {
+        let round = state.clone();
+        let mut guard = AbortOnDrop(tokio::spawn(async move {
+            crate::proxy_tunnel::own_address::check_round(&round).await;
+        }));
+        if let Err(join_err) = (&mut guard.0).await
+            && join_err.is_panic()
+        {
+            let _ = writeln!(
+                std::io::stderr(),
+                "ERROR: Own-address check panicked — continuing"
+            );
+        }
     }
 }
 

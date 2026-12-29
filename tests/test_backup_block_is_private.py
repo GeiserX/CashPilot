@@ -201,6 +201,9 @@ docker() {{
 #: kills. A lock released while the copy runs adds "copy-running-at-release".
 #: ``docker ps`` lists the copies still running; with FAIL_RM set, ``docker
 #: rm`` fails and leaves the copy running.
+#: $FAKE_STATE/leftover-<name> is a container that was created and never
+#: started: ``docker run --name`` refuses its name, ``docker ps`` lists it and
+#: ``docker rm -f`` removes it.
 #: A ``docker run`` on the worker's volumes reads $FAKE_WORKER_BACKUP for
 #: /saved and writes $FAKE_WORKER_DATA for its volume at /data (also in its
 #: ``-e DATA=`` folder), logs "worker-copy", and runs $WORKER_HOOK first, so a
@@ -236,6 +239,10 @@ case "$1" in
       if [ "$prev" = -e ]; then case "$arg" in DATA=/data*) export DATA="$FAKE_WORKER_DATA${arg#DATA=/data}";; esac; fi
       prev="$arg"
     done
+    if [ -n "$FAKE_STATE" ] && [ -e "$FAKE_STATE/leftover-$name" ]; then
+      echo "Conflict. The container name \"/$name\" is already in use" >&2
+      exit 125
+    fi
     case "$*" in
       *"--volumes-from cashpilot-worker"*)
         log worker-copy
@@ -309,6 +316,7 @@ $script";;
     log "rm $name"
     f="$FAKE_STATE/container-$name.pid"
     if [ -n "$FAIL_RM" ]; then echo "Error response from daemon: cannot remove container $name" >&2; exit 1; fi
+    if [ -n "$FAKE_STATE" ] && rm "$FAKE_STATE/leftover-$name" 2>/dev/null; then exit 0; fi
     if [ -n "$FAKE_STATE" ] && alive "$f"; then
       pid="$(cat "$f")"
       pkill -9 -P "$pid"
@@ -323,6 +331,7 @@ $script";;
     if [ "$LIVE_COPY" = yes ]; then echo id-cashpilot-restore-copy; exit 0; fi
     want=
     for arg in "$@"; do case "$arg" in "name=^"*"$") want="${arg#name=^}"; want="${want%\$}";; esac; done
+    if [ -n "$FAKE_STATE" ] && [ -n "$want" ] && [ -e "$FAKE_STATE/leftover-$want" ]; then echo "id-$want"; fi
     for f in "$FAKE_STATE"/container-*.pid; do
       name="${f##*/container-}"; name="${name%.pid}"
       if [ -n "$FAKE_STATE" ] && alive "$f" && { [ -z "$want" ] || [ "$name" = "$want" ]; }; then echo "id-$name"; fi
@@ -790,6 +799,68 @@ def _run_full_restore(tmp_path: Path, worker_backup: Path, worker_data: Path, **
     )
     steps = calls.read_text().splitlines() if calls.exists() else []
     return result, data, steps
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="the stand-in for docker needs bash")
+@pytest.mark.parametrize("left", ["none", "removable", "stuck"])
+@pytest.mark.parametrize("shell", ["sh", "bash", "dash", "zsh"])
+def test_a_copy_container_an_earlier_restore_left_is_removed_first(tmp_path, shell, left):
+    """Ctrl-C while Docker still creates the copy container can leave it behind, never started.
+
+    Its name is then taken, so the next restore must remove it before it stops
+    the worker and the UI. If it cannot, it changes nothing.
+    """
+    if shutil.which(shell) is None:
+        pytest.skip(f"needs {shell}")
+    backup = _backup_without_fleet_key(tmp_path)
+    data = tmp_path / "vol"
+    data.mkdir()
+    (data / "cashpilot.db").write_text("old db")
+    worker_backup = _worker_backup(tmp_path)
+    worker_data = _fresh_worker_volume(tmp_path)
+    state = tmp_path / "state"
+    state.mkdir()
+    leftover = state / "leftover-cashpilot-restore-copy"
+    if left != "none":
+        leftover.touch()
+    calls = tmp_path / "calls"
+    env = _restore_env(
+        tmp_path,
+        backup,
+        data,
+        WORKER_OUT=str(worker_backup),
+        FAKE_WORKER_BACKUP=str(worker_backup),
+        FAKE_WORKER_DATA=str(worker_data),
+        FAKE_STATE=str(state),
+        CALLS=str(calls),
+        **({"FAIL_RM": "1"} if left == "stuck" else {}),
+    )
+    before = _volume(data), _volume(worker_data)
+    argv = [shell, "-f", "-c"] if shell == "zsh" else [shell, "-c"]
+    result = subprocess.run(
+        [*argv, _restore_block()], cwd=tmp_path, env=env, capture_output=True, text=True, check=False, timeout=30
+    )
+    steps = calls.read_text().splitlines()
+    assert "take-lock" in steps
+    if left == "stuck":
+        assert not any(s.startswith(("docker stop", "up", "worker-copy")) for s in steps), steps
+        assert result.returncode != 0
+        assert "Could not remove cashpilot-restore-copy" in result.stderr, result.stderr
+        assert "nothing changed" in result.stderr
+        assert (_volume(data), _volume(worker_data)) == before, "the lock or a file stayed"
+        return
+    assert result.returncode == 0, (steps, result.stderr)
+    assert "compose up ran" in result.stdout
+    assert (
+        steps.index("take-lock")
+        < steps.index("rm cashpilot-restore-copy")
+        < steps.index("docker stop cashpilot-worker")
+    )
+    assert "cashpilot-restore-copy" not in result.stderr, result.stderr
+    assert not leftover.exists()
+    assert not (data / ".restore.lock").exists(), "the lock outlived the restore"
+    assert (data / "cashpilot.db").read_text() == "restored db"
+    assert (worker_data / ".worker_id").read_text() == "saved-id"
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")

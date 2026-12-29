@@ -9,50 +9,27 @@ under "Accepted for a release" (`tests/release_gate.rs`).
 
 **Do not run such a build on a computer with live containers of CashPilot Desktop.** It is
 connected to Docker: with only proxies allowed it stops services, it undoes deploys that did
-not finish, and it writes the LAN fence. It has no button yet to start or remove a service.
+not finish, it writes the LAN fence, and it restarts a service that is stuck. It deploys a
+service when the user asks for it, and it can start, stop and remove one.
 Nothing enforces the data limit of a proxied copy of an earlier version either.
+
+It also reads the balances of the services with a saved login, at the start and in the interval
+of the settings. Nothing deletes old readings yet, whatever the setting for the history says: other
+parts of the app still write to the database in a way that a deletion would disturb.
+
+It takes part in a fleet: it opens the port for the devices that report here, it sends commands to
+them, and a computer that is joined to a server reports to it once a minute. It takes no command
+from a server yet.
 
 ## Not ready
 
 | Part | Today | Filled by | Filled already |
 |---|---|---|---|
-| `collectorFields` | always empty | credential commands |  |
-| `credentialChecks` | always empty | credential commands |  |
-| `scaling` | always empty | dashboard data |  |
-| `copies` | always empty | dashboard data |  |
-| `drift` | always empty | dashboard data |  |
-| `health` | always empty | dashboard data |  |
-| `producerStates` | always empty; `looping` is not sent | dashboard data |  |
-| `addedDevices` | always empty | live collectors |  |
 | `stateBackups` | always empty | service data backup |  |
-| `stalls` | always empty | usage and proxy loops |  |
-| `stallsServer` | always empty | usage and proxy loops |  |
-| `fleet` | always null | fleet API |  |
-| `pairing` | always null | fleet API |  |
 | `serverCommands` | always null | worker API |  |
-| `workerTargets` | always empty | fleet API |  |
-| `summary` | every number is zero and none was computed; `accounts` and `fiatCurrencies` are not sent | dashboard data | displayCurrency |
-| `route` | no proxy is read, and no data limit of a proxy is enforced; `proxied` is not sent | usage and proxy loops | proxiedOnly |
-| `reminders` | nothing computes the reminders in the window | dashboard data | joined, serverUrl |
-| `notifications` | only the alerts whose source is real are in the list | dashboard data | * |
-| `balanceReaders` | not sent | live collectors |  |
-| `serviceActions` | no service can be started, stopped or looked at from here | service actions |  |
-| `imageUpdates` | no new build of an image is looked for | service actions |  |
-| `deploy` | no service can be deployed | deploy from the window |  |
-| `wallet` | the wallet of a service cannot be made or shown | deploy from the window |  |
-| `customServices` | no service of your own can be added | deploy from the window |  |
-| `composeExport` | no Compose file can be saved | deploy from the window |  |
-| `sessionConsent` | the risk notice of an app that you run yourself cannot be accepted | credential commands |  |
-| `payouts` | no payout can be recorded or saved to a file | dashboard data |  |
-| `importers` | nothing can be imported | import and export |  |
+| `route` | no proxy is read, no data limit of a proxy is enforced, and no alert says that one is reached; `proxied` is not sent | usage and proxy loops | proxiedOnly |
 | `stateRestore` | no backup of a service can be put back | service data backup |  |
-| `usage` | no processor, memory or traffic is measured | usage and proxy loops |  |
-| `activity` | nothing records what a service talks to | usage and proxy loops |  |
 | `secureVm` | the Secure VM cannot be installed, used or removed | Secure VM |  |
-| `collection` | no balance is collected, and the saved interval has no effect | live collectors |  |
-| `removal` | no service can be removed, so the notice of a discontinued service has no Remove button | service actions |  |
-| `backgroundHelper` | it starts and does no work, also where it replaced a working one of an earlier version | helper shell |  |
-| `helperUpdate` | after an update a running 4.x helper stays until the next sign-in; only the Windows setup program restarts it | helper shell |  |
 
 `*`: each item that is there is real, and some can be missing.
 
@@ -68,7 +45,12 @@ Nothing enforces the data limit of a proxied copy of an earlier version either.
 - **Of another data folder:** it stays.
 
 Later starts follow the same rules, so an earlier version that came back is taken over
-again. Settings can turn a helper off. It cannot turn one on yet.
+again. Settings can turn a helper on and off.
+
+One process at a time works on a data folder: the window while it is open, and the helper
+otherwise. When a window opens, the helper finishes its step and gives way. After an update of
+the files the helper ends itself, and the system starts the new one. On Windows the setup starts
+it, or the next window.
 
 An account has one helper. Turning it off removes it, also when it serves another data
 folder. The version in Settings comes from the record in this data folder, so it is not
@@ -77,6 +59,13 @@ the installed helper yet.
 
 ## Accepted for a release
 
-Nothing is accepted. An entry needs a written reason and a decision of the owner. It goes
-on this page and into the code together. `backgroundHelper` and `helperUpdate` can never
-be accepted.
+An entry needs a written reason and a decision of the owner. It goes on this page and into the
+code together. `backgroundHelper` and `helperUpdate` can never be accepted.
+
+| Part | What it means for a user |
+|---|---|
+| `secureVm` | An earlier version with the Secure VM is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade guard. |
+| `serverCommands` | An earlier version that takes commands from its server is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade guard. |
+| `route` | An earlier version with a copy that uses a proxy is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade guard. |
+| `stateBackups` | No new backup of the data of a service is made. An earlier version with such a backup on record is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade guard. |
+| `stateRestore` | The backups of an earlier version stay on the disk, untouched. An earlier version with a restore that did not finish is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade guard. |

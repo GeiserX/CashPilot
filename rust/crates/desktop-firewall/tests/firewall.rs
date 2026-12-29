@@ -98,6 +98,8 @@ fn windows_parse_named_rule_json_clears_program_on_scope_mismatch() {
             .unwrap();
     assert!(st2.found);
     assert!(st2.program.is_empty());
+    // Whose rule it is is still known.
+    assert_eq!(st2.made_for, "C:\\CashPilot\\cashpilot.exe");
 
     // Wrong subnet -> found stays true, program cleared.
     let any_remote = valid.replace("10.0.0.0/255.0.0.0", "0.0.0.0/0");
@@ -292,6 +294,33 @@ async fn f10_retry_firewall_removal_clears_flag_only_when_absent() {
     assert_eq!(fw.cleanup_status(cancel).await, FirewallCleanupStatus::None);
 }
 
+/// A rule is ours for this program, and for an earlier copy of the app in any folder.
+#[test]
+fn a_rule_is_only_ours_for_a_copy_of_this_app() {
+    use cashpilot_desktop_firewall::is_this_app;
+    let own = r"C:\Users\me\AppData\Local\CashPilotClub Desktop\CashPilot Desktop.exe";
+    for program in [
+        own,
+        r"C:\Users\me\AppData\Local\Programs\CashPilot Desktop\CashPilot Desktop.exe",
+        r"c:\users\me\appdata\local\programs\cashpilot desktop\cashpilot desktop.EXE",
+        r"D:\Downloads\CashPilot-Desktop-windows-amd64.exe",
+        r"D:\Downloads\CashPilot-Desktop-windows-arm64 (1).exe",
+    ] {
+        assert!(is_this_app(program, own), "{program}");
+    }
+    for program in [
+        "",
+        "Any",
+        r"C:\CashPilot Desktop.exe\other.exe",
+        r"C:\Tools\CashPilot Desktop.exe.exe",
+        r"C:\Tools\not CashPilot Desktop.exe",
+        r"C:\Tools\CashPilot-Desktop-windows-amd64.msi",
+    ] {
+        assert!(!is_this_app(program, own), "{program}");
+    }
+    assert!(is_this_app(r"D:\mine.exe", r"d:\MINE.exe"));
+}
+
 /// F33: Startup firewall recovery detects a leftover rule in lead mode with no pairing
 /// revision and publishes a removal revision; also clears `remove_firewall` if the rule
 /// was already removed externally.
@@ -395,6 +424,61 @@ fn m4_windows_elevated_args_wraps_with_runas_when_not_elevated() {
     // Oversized script exceeding CreateProcess 32767 UTF-16 limit is refused.
     let huge = "a".repeat(20_000);
     assert!(windows::elevated_args(&huge, false).is_err());
+}
+
+/// A user folder with an accent, and with a letter that no code page of Western Europe has.
+#[cfg(windows)]
+const ACCENTS: &str = "C:\\Users\\Bego\u{f1}a \u{141}ukasz\\CashPilot\\cashpilot.exe";
+
+/// Without its first line PowerShell writes in the code page of the computer, and the path of a
+/// rule comes back as another one.
+#[cfg(windows)]
+#[test]
+fn windows_a_path_with_accents_comes_back_as_it_is() {
+    let path = windows::ps_literal(ACCENTS);
+    let read = windows::run_script(&format!(
+        "@{{ Program = {path} }} | ConvertTo-Json -Compress"
+    ));
+    let read: serde_json::Value = serde_json::from_str(&read.unwrap()).unwrap();
+    assert_eq!(read["Program"], ACCENTS);
+}
+
+/// The same for what a script says when it fails.
+#[cfg(windows)]
+#[test]
+fn windows_an_error_with_accents_comes_back_as_it_is() {
+    let path = windows::ps_literal(ACCENTS);
+    let failed = windows::run_script(&format!("[Console]::Error.WriteLine({path}); exit 3"));
+    let failed = failed.unwrap_err().to_string();
+    assert!(failed.contains(ACCENTS), "{failed}");
+}
+
+/// The same in the direct run of an administrator, which GitHub's computers are.
+#[cfg(windows)]
+#[test]
+fn windows_an_admin_script_with_accents_comes_back_as_it_is() {
+    let me =
+        "[Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()";
+    let admin = windows::run_script(&format!(
+        "({me}).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)"
+    ));
+    if admin.unwrap().trim() != "True" {
+        eprintln!("not an administrator, and a test must not ask for it");
+        return;
+    }
+    let path = windows::ps_literal(ACCENTS);
+    let read = windows::run_script_as_admin(&format!("[Console]::Out.Write({path})"));
+    assert_eq!(read.unwrap(), ACCENTS);
+}
+
+/// Every text that is read back begins with the line that asks for UTF-8.
+#[test]
+fn windows_scripts_ask_for_utf8_first() {
+    let first = |script: &str| script.starts_with(windows::UTF8_OUTPUT);
+    assert!(first(&windows::in_utf8("exit 0")));
+    assert!(first(&windows::elevated_launcher("AAAA")));
+    let rule = windows::named_firewall_rule_script(SERVER_COMMANDS_RULE_ID);
+    assert!(rule.contains(windows::UTF8_OUTPUT));
 }
 
 /// m4: Linux nft builder rejects invalid protocols and injected subnet tokens.

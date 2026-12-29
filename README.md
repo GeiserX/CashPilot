@@ -68,7 +68,7 @@ Earners are closed-source apps from third parties, so CashPilotClub treats each 
 
 ## Quick Start
 
-- **Desktop:** download CashPilotClub Desktop for Windows, macOS or Linux from [cashpilot.club/download](https://cashpilot.club/download/). It runs the earners on that computer.
+- **Desktop:** download CashPilotClub Desktop for macOS or Linux from [cashpilot.club/download](https://cashpilot.club/download/). For Windows, that page has version 2 until version 4 is ready there. It runs the earners on that computer.
 - **Unraid, TrueNAS SCALE and Umbrel:** install from each one's app store, as [App stores](https://geiserx.github.io/CashPilot/app-stores/) shows. In Unraid Apps, search for CashPilot and install it with the socket proxy and worker. TrueNAS has no socket proxy yet. On Umbrel, add the [community app store](https://github.com/GeiserX/umbrel-app-store). It installs the dashboard, a socket proxy and a worker, so the earners can run on the Umbrel itself.
 - **No Unraid licence yet?** Buy one through our [referral link](https://unraid.net/pricing?via=b4de8c). Referral link: CashPilotClub earns 10% of a licence, at no extra cost to you.
 - **Android:** install the [APK](https://github.com/GeiserX/CashPilot-android/releases/latest) to watch the earning apps on your phone. The phone does not run earners.
@@ -81,8 +81,8 @@ Earners are closed-source apps from third parties, so CashPilotClub treats each 
 ```bash
 bash <<'CASHPILOT_INSTALL'
 set -eu
-release=v4.0.0
-checksum=89c1937394c27b8272aff16e31b95c379657013025b10aeb84081a5f3a9a35cd
+release=v3.7.0
+checksum=5b9945b615b63baecc9ad553e55113859bfc725db0c44d7f94bcaa4d21554a8a
 url="https://github.com/GeiserX/CashPilot/releases/download/$release/docker-compose.yml"
 
 check_compose() {

@@ -16,6 +16,9 @@ use std::sync::OnceLock;
 /// Every text in every language of CashPilot. English is the source, and each language has all.
 const MESSAGES: &str = include_str!("../../locales/takeover_messages.json");
 
+/// The last release of the earlier version. The new ones come from another repository.
+const EARLIER_RELEASE: &str = "https://github.com/GeiserX/CashPilot-Desktop/releases/latest";
+
 /// The language of the texts. Only the window sets it: the daemon's log and the command line
 /// are English. Tests keep it per thread.
 #[cfg(not(test))]
@@ -25,16 +28,21 @@ thread_local! {
     static LANGUAGE: std::cell::Cell<&'static str> = const { std::cell::Cell::new(cashpilot_i18n::SOURCE) };
 }
 
-/// Show the texts in the language that is saved in this folder, else in the first one of
-/// `system` that CashPilot has. It only reads. Settings that cannot be read decide nothing,
-/// and a folder that the takeover refuses is not opened for them.
-pub fn use_language_of(app_dir: &Path, system: &[String]) {
-    let saved = check_data_folder(app_dir)
+/// The language that is saved in this folder, "" for none. It only reads. Settings that cannot
+/// be read decide nothing, and a folder that the takeover refuses is not opened for them.
+pub fn saved_language(app_dir: &Path) -> String {
+    check_data_folder(app_dir)
         .ok()
         .and_then(|()| ConfigSnapshot::read(app_dir).ok())
-        .map(|settings| settings.config.language);
+        .map(|settings| settings.config.language)
+        .unwrap_or_default()
+}
+
+/// Show the texts in the language that is saved in this folder, else in the first one of
+/// `system` that CashPilot has.
+pub fn use_language_of(app_dir: &Path, system: &[String]) {
     let system: Vec<_> = system.iter().map(String::as_str).collect();
-    let language = cashpilot_i18n::resolve_desktop(&saved.unwrap_or_default(), &system, &[]);
+    let language = cashpilot_i18n::resolve_desktop(&saved_language(app_dir), &system, &[]);
     #[cfg(not(test))]
     {
         *LANGUAGE.write().unwrap_or_else(|e| e.into_inner()) = language;
@@ -231,6 +239,11 @@ pub fn unidentified_process() -> String {
     text("unidentified_process", &[])
 }
 
+/// A program of the earlier version that does not end.
+pub fn restart_this_computer() -> String {
+    text("restart_this_computer", &[])
+}
+
 /// A process with the name of CashPilot that this account may not look into.
 pub fn hidden_program(steps: &str) -> String {
     text("hidden_program", &[("steps", steps)])
@@ -389,6 +402,18 @@ pub fn unlock_the_keychain() -> String {
     text("unlock_the_keychain", &[])
 }
 
+/// The end of a cleanup that was to delete the data of a CashPilot that is open.
+pub fn close_it_and_uninstall_again() -> String {
+    text("close_it_and_uninstall_again", &[])
+}
+
+/// The end of a cleanup that was to delete data which the background helper of another copy uses.
+/// It would start again by itself, so closing it is not enough.
+pub fn another_copy_uses_the_data(program: &str) -> String {
+    let text = text("another_copy_uses_the_data", &[("other", program)]);
+    with_plain_paths(&text)
+}
+
 pub fn folder_of_desktop_1x() -> String {
     text("folder_of_desktop_1x", &[])
 }
@@ -465,6 +490,93 @@ pub fn make_room(size: &str, copies: &str, backups: &Path, unknown: &[PathBuf]) 
     })
 }
 
+pub fn uses_the_secure_vm() -> String {
+    text("uses_the_secure_vm", &[])
+}
+
+pub fn takes_server_commands() -> String {
+    text("takes_server_commands", &[])
+}
+
+pub fn uses_proxied_copies() -> String {
+    text("uses_proxied_copies", &[])
+}
+
+pub fn runs_without_docker() -> String {
+    text("runs_without_docker", &[])
+}
+
+pub fn has_service_backups() -> String {
+    text("has_service_backups", &[])
+}
+
+pub fn has_an_unfinished_restore() -> String {
+    text("has_an_unfinished_restore", &[])
+}
+
+/// The earlier version may be gone: a setup or a package manager can have replaced it.
+pub fn keep_the_earlier_version() -> String {
+    text("keep_the_earlier_version", &[("url", EARLIER_RELEASE)])
+}
+
+/// After a cause that the user can end in the earlier version.
+pub fn keep_the_earlier_version_or_switch_off() -> String {
+    text(
+        "keep_the_earlier_version_or_switch_off",
+        &[("url", EARLIER_RELEASE)],
+    )
+}
+
+/// For everybody who changes from an earlier version, before and after it.
+pub fn what_comes_back_later() -> String {
+    text("what_comes_back_later", &[])
+}
+
+pub fn waits_for_the_helper() -> String {
+    text("waits_for_the_helper", &[])
+}
+
+pub fn another_window() -> String {
+    text("another_window", &[])
+}
+
+pub fn helper_stays() -> String {
+    text("helper_stays", &[])
+}
+
+/// No service without Docker starts while a node of the earlier version may still run. A new start
+/// goes on with the takeover, and it shows its own steps when it cannot.
+pub fn takeover_not_finished() -> String {
+    text("takeover_not_finished", &[])
+}
+
+/// The same while no start has found that this version may work in the folder. A new start looks.
+pub fn folder_not_checked() -> String {
+    text("folder_not_checked", &[])
+}
+
+/// Two nodes with one identity never run. `who` is the number of the other process, or the app
+/// while another one of it starts the node.
+pub fn identity_in_use(who: &str, folder: &Path) -> String {
+    text(
+        "identity_in_use",
+        &[("who", who), ("folder", &shown(folder))],
+    )
+}
+
+/// A program that an ended node left behind still has its identity. `who` is its name and number.
+pub fn identity_is_held(who: &str, folder: &Path) -> String {
+    text(
+        "identity_is_held",
+        &[("who", who), ("folder", &shown(folder))],
+    )
+}
+
+/// The settings of a node do not say clearly where its identity is.
+pub fn identity_is_unclear(file: &Path) -> String {
+    text("identity_is_unclear", &[("file", &shown(file))])
+}
+
 /// A cause that has no text of its own, and the steps.
 pub fn cause_and_steps(cause: &str, steps: &str) -> String {
     text("cause_and_steps", &[("cause", cause), ("steps", steps)])
@@ -517,9 +629,8 @@ mod tests {
 
     #[test]
     fn every_text_is_used_and_every_used_text_exists() {
-        let source = include_str!("texts.rs")
-            .split("#[cfg(test)]\nmod tests")
-            .next();
+        let source = include_str!("texts.rs").replace('\r', "");
+        let source = source.split("#[cfg(test)]\nmod tests").next();
         let quoted: std::collections::BTreeSet<_> =
             source.unwrap().split('"').skip(1).step_by(2).collect();
         for key in messages()["en"].keys() {
@@ -543,6 +654,7 @@ mod tests {
             move_the_app(),
             setup_with_an_unknown_setting("steps"),
             unidentified_process(),
+            restart_this_computer(),
             hidden_program("steps"),
             wait_for_the_other_program(),
             helper_restarted("steps"),
@@ -571,6 +683,8 @@ mod tests {
             sign_in_here(),
             unlock_the_keychain(),
             folder_of_desktop_1x(),
+            close_it_and_uninstall_again(),
+            another_copy_uses_the_data("/a/CashPilot"),
             database_of_a_newer_version(),
             another_data_folder(),
             file_with_two_names(),
@@ -588,6 +702,23 @@ mod tests {
             cause_and_steps("cause", "steps"),
             open_again("cause"),
             not_copied_yet("reasons"),
+            uses_the_secure_vm(),
+            takes_server_commands(),
+            uses_proxied_copies(),
+            runs_without_docker(),
+            has_service_backups(),
+            has_an_unfinished_restore(),
+            keep_the_earlier_version(),
+            keep_the_earlier_version_or_switch_off(),
+            what_comes_back_later(),
+            waits_for_the_helper(),
+            another_window(),
+            helper_stays(),
+            takeover_not_finished(),
+            folder_not_checked(),
+            identity_in_use("7", path),
+            identity_is_held("helper (7)", path),
+            identity_is_unclear(path),
         ];
         for os in [TargetOs::MacOs, TargetOs::Windows, TargetOs::Linux] {
             all.extend([
@@ -647,11 +778,11 @@ mod tests {
         };
         assert_eq!(
             refusal.message(),
-            "CashPilot detuvo la versión anterior. Tus datos no han cambiado.\n\
+            "CashPilotClub detuvo la versión anterior. Tus datos no han cambiado.\n\
              Las ganancias en segundo plano están desactivadas.\n\
              Motivo: cannot read /data/a.db.\n\
              Qué hacer: Repara /data/config.json o pon ahí una copia de seguridad.\n\
-             Para intentarlo de nuevo, cierra la ventana de CashPilot y vuelve a abrir CashPilot."
+             Para intentarlo de nuevo, cierra la ventana de CashPilotClub y vuelve a abrir CashPilotClub."
         );
         // Settings that cannot be read decide nothing, and no language is English.
         std::fs::write(&config, "{").unwrap();

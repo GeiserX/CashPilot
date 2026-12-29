@@ -431,29 +431,8 @@ impl Drop for Slot {
     }
 }
 
-/// The lock file of the background helper, beside `.takeover.lock`: a helper takes it before the
-/// takeover, which must not find a `data` folder that we made.
-pub const HELPER_LOCK_FILE: &str = ".helper.lock";
-
-/// The turn of the one background helper of a data folder. The system frees it when the process
-/// ends. The window never takes it. The outermost of all locks.
-#[must_use = "another helper may work on the folder as soon as this is dropped"]
-pub struct HelperLock(#[allow(dead_code)] LockedFile);
-
-impl HelperLock {
-    /// One try. `None`: another helper has the folder.
-    pub fn try_take(app_dir: &Path) -> io::Result<Option<Self>> {
-        let file = open_lock_file(&app_dir.join(HELPER_LOCK_FILE), true)?;
-        match file.try_lock() {
-            Ok(()) => Ok(Some(Self(LockedFile(file)))),
-            Err(TryLockError::WouldBlock) => Ok(None),
-            Err(TryLockError::Error(e)) => Err(e),
-        }
-    }
-}
-
 /// A file with a system lock on it.
-struct LockedFile(File);
+pub(crate) struct LockedFile(pub(crate) File);
 
 impl Drop for LockedFile {
     fn drop(&mut self) {
@@ -464,7 +443,7 @@ impl Drop for LockedFile {
 
 /// Open a lock file, private to this account, and refuse anything but a regular file.
 /// A link is refused too: two services could then share one lock.
-fn open_lock_file(path: &Path, create: bool) -> io::Result<File> {
+pub(crate) fn open_lock_file(path: &Path, create: bool) -> io::Result<File> {
     if create && let Some(dir) = path.parent() {
         let mut builder = fs::DirBuilder::new();
         builder.recursive(true);

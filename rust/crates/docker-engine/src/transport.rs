@@ -106,7 +106,18 @@ pub trait AsyncStream: AsyncRead + AsyncWrite + Send + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> AsyncStream for T {}
 pub type BoxedStream = Box<dyn AsyncStream>;
 
-/// A single pinned HTTP/1.1 connection to one Docker engine.
+/// The task that reads and writes a connection. It ends when this is dropped, also while the
+/// other side takes nothing.
+struct Driver(tokio::task::JoinHandle<()>);
+
+impl Drop for Driver {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// A single pinned HTTP/1.1 connection to one Docker engine. Dropping it closes it: a request
+/// that waits for its answer borrows it, so none is cut off by that.
 ///
 /// Never redials on its own: once the peer closes the connection, the next request fails
 /// with `TransportError::Closed` before anything of it is sent, and `EngineSession` goes on
@@ -115,7 +126,7 @@ pub struct PinnedConnection {
     sender: Mutex<Option<http1::SendRequest<Full<Bytes>>>>,
     host_header: String,
     base_path: String,
-    driver_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    driver_task: Mutex<Option<Driver>>,
 }
 
 impl fmt::Debug for PinnedConnection {
@@ -168,7 +179,7 @@ impl PinnedConnection {
             sender: Mutex::new(Some(sender)),
             host_header,
             base_path,
-            driver_task: Mutex::new(Some(driver)),
+            driver_task: Mutex::new(Some(Driver(driver))),
         })
     }
 
@@ -431,9 +442,9 @@ impl PinnedConnection {
     /// `Closed` before anything of it is sent, as after a close by the engine. The caller
     /// holds the sender lock.
     async fn retire(&self) {
-        if let Some(driver) = self.driver_task.lock().await.take() {
-            driver.abort();
-            let _ = driver.await;
+        if let Some(mut driver) = self.driver_task.lock().await.take() {
+            driver.0.abort();
+            let _ = (&mut driver.0).await;
         }
     }
 
@@ -442,9 +453,6 @@ impl PinnedConnection {
     pub(crate) async fn replace_with(&self, fresh: PinnedConnection) {
         let mut sender = self.sender.lock().await;
         let mut driver = self.driver_task.lock().await;
-        if let Some(old) = driver.take() {
-            old.abort();
-        }
         *sender = fresh.sender.into_inner();
         *driver = fresh.driver_task.into_inner();
     }
@@ -481,9 +489,7 @@ impl PinnedConnection {
     pub async fn close(&self) {
         let mut sender = self.sender.lock().await;
         *sender = None;
-        if let Some(handle) = self.driver_task.lock().await.take() {
-            handle.abort();
-        }
+        *self.driver_task.lock().await = None;
     }
 }
 
@@ -1040,6 +1046,54 @@ mod tests {
         assert_eq!(ping.body.as_ref(), b"OK");
         conn.close().await;
         server.abort();
+    }
+
+    /// A stream that never finishes its shutdown, as TLS or a tunnel does when the other side
+    /// takes nothing.
+    struct NeverShut(tokio::io::DuplexStream);
+
+    impl AsyncRead for NeverShut {
+        fn poll_read(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            buf: &mut ReadBuf<'_>,
+        ) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.0).poll_read(cx, buf)
+        }
+    }
+
+    impl AsyncWrite for NeverShut {
+        fn poll_write(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            buf: &[u8],
+        ) -> Poll<io::Result<usize>> {
+            Pin::new(&mut self.0).poll_write(cx, buf)
+        }
+
+        fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Pin::new(&mut self.0).poll_flush(cx)
+        }
+
+        fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+            Poll::Pending
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_dropped_connection_is_closed() {
+        use tokio::io::AsyncReadExt;
+        let (ours, mut engine) = tokio::io::duplex(1024);
+        let stream: BoxedStream = Box::new(NeverShut(ours));
+        let conn = PinnedConnection::from_stream(stream, "docker".to_owned(), String::new())
+            .await
+            .unwrap();
+        // Its task runs before the connection goes.
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        drop(conn);
+        let end = tokio::time::timeout(Duration::from_secs(60), engine.read_u8()).await;
+        let end = end.expect("the connection is still open").unwrap_err();
+        assert_eq!(end.kind(), io::ErrorKind::UnexpectedEof);
     }
 
     /// A timed-out tail after the bounded prefix closes the connection, so a

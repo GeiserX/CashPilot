@@ -6,6 +6,7 @@ pub mod legacy;
 pub mod markers;
 pub mod move_engine;
 pub mod ops;
+pub mod own_address;
 pub mod recovery;
 pub mod sidecar;
 pub mod status;
@@ -70,6 +71,8 @@ pub struct ProxyTunnelState {
     pub failed_gates: Mutex<HashMap<String, String>>,
     pub pending_gate_stops: Mutex<HashMap<String, Option<String>>>,
     pub unread_trip_passes: Mutex<HashMap<String, usize>>,
+    /// Tunnels whose `/run/tripped` the socket proxy refused to show at the last read.
+    pub trip_reads_refused: Mutex<BTreeSet<String>>,
     pub replace_failed: Mutex<HashMap<String, ReplacementFailure>>,
     pub replace_waiting: Mutex<HashMap<String, String>>,
     pub replacing: Arc<tokio::sync::Mutex<()>>,
@@ -77,6 +80,11 @@ pub struct ProxyTunnelState {
     pub ready_timeout: Duration,
     pub ready_poll_interval: Duration,
     pub replace_pull_timeout: Duration,
+    /// Time between two checks of the running tunnels against this box's current public
+    /// address (`CASHPILOT_OWN_IP_CHECK_SECONDS`).
+    pub own_ip_check_interval: Duration,
+    /// How long one of those checks waits for a tunnel to report its exit.
+    pub own_ip_probe_timeout: Duration,
     pub staged_stale_seconds: u64,
     pub tunnel_image_override: Option<String>,
     pub resolver_override: Mutex<Option<HashMap<String, Result<String, String>>>>,
@@ -97,6 +105,7 @@ impl Default for ProxyTunnelState {
             failed_gates: Mutex::new(HashMap::new()),
             pending_gate_stops: Mutex::new(HashMap::new()),
             unread_trip_passes: Mutex::new(HashMap::new()),
+            trip_reads_refused: Mutex::new(BTreeSet::new()),
             replace_failed: Mutex::new(HashMap::new()),
             replace_waiting: Mutex::new(HashMap::new()),
             replacing: Arc::new(tokio::sync::Mutex::new(())),
@@ -104,6 +113,10 @@ impl Default for ProxyTunnelState {
             ready_timeout: READY_TIMEOUT,
             ready_poll_interval: Duration::from_secs(1),
             replace_pull_timeout: Duration::from_secs(REPLACE_PULL_SECONDS),
+            own_ip_check_interval: Duration::from_secs(
+                cashpilot_config::OWN_IP_CHECK_DEFAULT_SECONDS,
+            ),
+            own_ip_probe_timeout: own_address::PROBE_TIMEOUT,
             staged_stale_seconds: STAGED_STALE_SECONDS,
             tunnel_image_override: std::env::var("CASHPILOT_TUNNEL_IMAGE")
                 .ok()

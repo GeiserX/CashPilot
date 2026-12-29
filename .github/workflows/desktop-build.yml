@@ -59,14 +59,17 @@ jobs:
       matrix:
         include:
           - os: ubuntu-24.04
+            name: linux-amd64
             target: x86_64-unknown-linux-musl
           - os: ubuntu-24.04-arm
+            name: linux-arm64
             target: aarch64-unknown-linux-musl
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     permissions:
       contents: read
     env:
+      NAME: ${{ matrix.name }}
       TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -78,10 +81,18 @@ jobs:
           cargo test --locked --release -p cashpilot-secret-shim --target "$TARGET"
           cargo build --locked --release -p cashpilot-secret-shim --target "$TARGET"
       - name: Check that it is static and starts in an empty root
-        run: bash packaging/desktop/linux/start_program.sh "target/$TARGET/release/cashpilot-env" "${TARGET%%-*}"
+        run: |
+          bash packaging/desktop/linux/start_program.sh "target/$TARGET/release/cashpilot-env" "${TARGET%%-*}"
+          cp "target/$TARGET/release/cashpilot-env" "$RUNNER_TEMP/cashpilot-env-$NAME"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-start-program-${{ matrix.name }}
+          path: ${{ runner.temp }}/cashpilot-env-${{ matrix.name }}
+          if-no-files-found: error
+          retention-days: 1
 
   native:
-    needs: frontend
+    needs: [frontend, start-program]
     strategy:
       fail-fast: false
       matrix:
@@ -114,6 +125,16 @@ jobs:
         with:
           name: desktop-frontend
           path: rust/apps/desktop/frontend/dist
+      # Every application gets both: the Docker that it talks to can run on either processor.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-start-program-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/start-programs
+      # With this name set, a build without one of them, or with a wrong one, fails. A test of
+      # the application then looks for both in the finished program.
+      - name: Name the folder of the start programs
+        run: echo "CASHPILOT_START_PROGRAMS=$RUNNER_TEMP/start-programs" >> "$GITHUB_ENV"
       - name: Install WebKitGTK and a virtual display
         if: runner.os == 'Linux'
         run: |
@@ -235,7 +256,7 @@ jobs:
           pattern: desktop-file-*
           merge-multiple: true
           path: ${{ runner.temp }}/files
-      - name: Require the exact files and write one SHA256SUMS
+      - name: Require the exact files and write their checksums
         working-directory: .
         run: |
           bash .github/scripts/release-assets.sh render "v$VERSION" "$RUNNER_TEMP/assets" "$RUNNER_TEMP/files"

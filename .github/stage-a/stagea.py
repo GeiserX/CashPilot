@@ -7,6 +7,7 @@ a 0600 .env inside the run's own folder, which is removed at the end.
 from __future__ import annotations
 
 import argparse
+import collections
 import http.cookiejar
 import json
 import os
@@ -17,6 +18,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -33,7 +35,7 @@ FIXED_CONTAINERS = {"cashpilot-ui", "cashpilot-worker", "cashpilot-socket-proxy"
 FIXED_NETWORKS = {"cashpilot-owned", "cashpilot-isolated"}
 FIXED_VOLUMES = {"cashpilot-docker-api-owned"}
 
-OLD = os.environ.get("OLD_VERSION", "3.7.4")
+OLD = os.environ.get("OLD_VERSION", "3.7.5")
 NEW = os.environ.get("NEW_VERSION", "4.0.0")
 ALPINE = "alpine:3.22"
 #: What a server says while the key of a new worker is not confirmed yet: its own answer, and the worker's refusal.
@@ -149,6 +151,70 @@ def server_version(http: Http, container: str) -> str:
     return env.get("CASHPILOT_VERSION", "")
 
 
+#: Requests that the socket proxy of 4.0 refuses on purpose while a part runs: a pattern, and why it is right.
+#: Every other refusal makes the part red.
+REFUSED_ON_PURPOSE = {
+    r"^GET /containers/cashpilot-ui/json: owner policy denied access to container \(403\)$": "the worker sees only containers it made itself; the page then says how to update the server by hand",
+    r"^GET /volumes/ID: owner policy denied access to volume \(403\)$": "`cashpilot check` looks at the unnamed volume of the fence's helper container when that is alive just then; it holds nothing, and the answer stays the same warning and exit code",
+}
+
+
+class SocketLog:
+    """Everything the socket proxy says while a part runs. Compose throws a container's log away when it makes the
+    container again, so this follows the log from each start."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder, self.followers = folder, []
+        folder.mkdir()
+        self.events = subprocess.Popen(["docker", "events", "--filter", "type=container", "--filter", "event=start", "--format", "{{json .Actor}}"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        for cid in docker("ps", "-q", "--no-trunc", "--filter", "name=cashpilot-socket-proxy$").split():
+            self.follow(cid, docker("inspect", "-f", "{{.Config.Image}}", cid))
+        self.thread = threading.Thread(target=self.watch, daemon=True)
+        self.thread.start()
+
+    def watch(self) -> None:
+        for line in self.events.stdout or ():
+            actor = json.loads(line)
+            if actor["Attributes"].get("name", "").endswith("cashpilot-socket-proxy"):
+                self.follow(actor["ID"], actor["Attributes"].get("image", ""))
+
+    def follow(self, cid: str, image: str) -> None:
+        # A container that starts again shows its whole log again, so its file starts again too.
+        with (self.folder / f"{cid[:12]} {image.replace('/', '_')}").open("w") as out:
+            self.followers.append(subprocess.Popen(["docker", "logs", "-f", cid], stdout=out, stderr=subprocess.STDOUT))
+
+    def close(self) -> None:
+        self.events.terminate()
+        self.thread.join(5)
+        for proc in self.followers:
+            try:
+                proc.wait(3)
+            except subprocess.TimeoutExpired:
+                proc.terminate()
+
+    def read(self) -> tuple[int, collections.Counter[str], collections.Counter[str]]:
+        """How many requests were let through, what the proxy under test refused, and what an older one refused."""
+        allowed, refused, older = 0, collections.Counter(), collections.Counter()
+        for file in self.folder.iterdir():
+            mine = not re.search(r":3\.|-control$", file.name)
+            for line in file.read_text(errors="replace").splitlines():
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(row, dict) or "decision" not in row:
+                    continue
+                if row["decision"] != "deny":
+                    allowed += 1
+                    continue
+                # The worker asks whether a name is free, and the proxy says 404 without asking Docker: no refusal.
+                if row.get("method") == "GET" and row.get("status") == 404 and "could not resolve" in str(row.get("reason")):
+                    continue
+                path = re.sub(r"[0-9a-f]{64}", "ID", str(row.get("path")))
+                (refused if mine else older)[f"{row.get('method')} {path}: {row.get('reason')} ({row.get('status')})"] += 1
+        return allowed, refused, older
+
+
 class Run:
     """The checks of one part. Exit code 0 only if every check passed and at least one ran."""
 
@@ -186,9 +252,28 @@ class Run:
         self.dir = Path(tempfile.mkdtemp(prefix=f"cp-stage-a-{self.id}-"))
         os.chmod(self.dir, 0o755 if os.geteuid() == 0 else 0o700)
         self.on_cleanup("folder", lambda: shutil.rmtree(self.dir, ignore_errors=True))
+        self.socket_log = SocketLog(self.dir / "socket-log")
+        self.on_cleanup("log of the socket proxy", self.refusals)
 
     def on_cleanup(self, name: str, action: Callable[[], Any]) -> None:
         self.cleanups.append((name, action))
+
+    def refusals(self) -> None:
+        """Runs after the install is gone, so the logs are complete."""
+        self.socket_log.close()
+        if not any(self.socket_log.folder.iterdir()):
+            return
+        allowed, refused, older = self.socket_log.read()
+        for what, number in older.items():
+            self.note(f"an older socket proxy refused {number} x {what}")
+        bad = []
+        for what, number in refused.items():
+            why = next((reason for pattern, reason in REFUSED_ON_PURPOSE.items() if re.search(pattern, what)), None)
+            self.note(f"the socket proxy refused {number} x {what}" + (f" [on purpose: {why}]" if why else ""))
+            if not why:
+                bad.append(f"{number} x {what}")
+        if not self.args.broken:
+            self.check("the socket proxy refused nothing unexpected", allowed and not bad, "; ".join(bad) or f"{allowed} requests let through")
 
     def note(self, text: str) -> None:
         text = redact(text)
@@ -216,6 +301,22 @@ class Run:
     def not_tested(self, name: str, why: str) -> None:
         self.record("NOT TESTED", name, why)
 
+    def keep_logs(self) -> None:
+        """After a red check: the logs of the install, before it goes. Only where STAGE_A_KEEP_LOGS names a folder,
+        because they are not masked."""
+        folder = os.environ.get("STAGE_A_KEEP_LOGS")
+        if not folder or not any(r["status"] == "FAIL" for r in self.results):
+            return
+        place = Path(folder) / f"{self.id}-{self.args.broken or 'good'}"
+        place.mkdir(parents=True)
+        (place / "results").write_text("".join(f"{r['status']} {r['name']}: {r['detail']}\n" for r in self.results))
+        (place / "containers").write_text(sh("docker", "ps", "-a", "--no-trunc", check=False).stdout + Path("/proc/loadavg").read_text())
+        for name in ("cashpilot-ui", "cashpilot-worker", "cashpilot-socket-proxy", "cashpilot-updater"):
+            got = sh("docker", "logs", "-t", name, check=False)
+            (place / name).write_text(got.stdout + got.stderr)
+            (place / f"{name}.json").write_text(sh("docker", "inspect", name, check=False).stdout)
+        self.note(f"logs kept in {place}")
+
     def main(self, body: Callable[["Run"], None]) -> None:
         code = 1
         if self.args.dry_run:
@@ -232,6 +333,7 @@ class Run:
         except Exception as exc:  # noqa: BLE001
             self.record("FAIL", "run finished", f"{type(exc).__name__}: {str(exc)[:500]}")
         finally:
+            self.keep_logs()
             for name, action in reversed(self.cleanups):
                 try:
                     action()
@@ -244,7 +346,7 @@ class Run:
             if self.args.broken:
                 # The fault must turn exactly the check red that watches it, not just something.
                 want = self.breaks[self.args.broken]
-                proved = want in failed
+                proved = want in failed and not any(name.startswith("control: ") for name in failed)
                 print(f"RESULT {self.part} --break {self.args.broken}: {'PASS (went red as it must)' if proved else 'FAIL (the fault was not noticed)'} in {seconds} s")
                 code = 0 if proved else 1
             else:

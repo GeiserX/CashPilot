@@ -526,3 +526,24 @@ fn every_obligation_arrives_with_all_its_fields() {
     assert_eq!((myst.when.on, myst.when.due_days), (1, 30));
     assert_eq!(myst.warn_days, [30, 7]);
 }
+
+/// The stall check of every service file arrives, with its own numbers.
+#[test]
+fn every_traffic_stall_block_arrives() {
+    use cashpilot_desktop_earnings::stall::{TrafficStall, spec_of};
+    let cat = load_live_catalog();
+    let honeygain = cat.get("honeygain").unwrap();
+    assert_eq!(
+        honeygain.traffic_stall,
+        Some(TrafficStall {
+            share: 0.05,
+            peer_min_mb_per_hour: 10.0,
+            hours: 12,
+        })
+    );
+    for svc in cat.shared_catalog().services() {
+        let declared = svc.data().pointer("/docker/traffic_stall").is_some();
+        let read = spec_of(cat.get(svc.slug()).unwrap().traffic_stall).is_some();
+        assert_eq!(read, declared, "{}", svc.slug());
+    }
+}

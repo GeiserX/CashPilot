@@ -149,6 +149,42 @@ def _step_problems(where: str, step: dict) -> list[str]:
     return found
 
 
+# What the Windows legs must run before their files are uploaded: the last lines of a step.
+WINDOWS_CHECKS = {
+    "the check of the portable file": [
+        "./packaging/desktop/windows/check.ps1 -Candidate $exe -ExpectedVersion $env:VERSION"
+        " -Arch ($env:NAME.Split('-')[1])",
+        "./packaging/desktop/windows/open.ps1 -Application $exe",
+    ],
+    "the check of the setup": [
+        "./packaging/desktop/windows/installer_check.ps1 -Installer $setup -Arch $arch -WrongInstaller $wrong",
+    ],
+}
+
+
+def _windows_problems(steps: list[dict]) -> list[str]:
+    """What lets a Windows file through without its check. Unknown step keys are refused elsewhere."""
+    uploads = [n for n, step in enumerate(steps) if str(step.get("uses")).startswith("actions/upload-artifact@")]
+    found = [] if len(uploads) == 1 and "if" not in steps[uploads[0]] else ["native: not one upload for every leg"]
+    for what, commands in WINDOWS_CHECKS.items():
+        # As the last lines, without indentation, they are in no block that can skip them or hide a failure.
+        codes = [_code(step.get("run", ""), True).splitlines() for step in steps]
+        places = [n for n, code in enumerate(codes) if code[-len(commands) :] == commands]
+        if len(places) != 1:
+            found.append(f"native: {what} is missing")
+            continue
+        step, code = steps[places[0]], codes[places[0]]
+        if step.get("if") != "runner.os == 'Windows'":
+            found.append(f"native: {what} has the condition {step.get('if')}")
+        if step.get("shell") != "pwsh" or code[0] != "$ErrorActionPreference = 'Stop'":
+            found.append(f"native: {what} does not stop at an error")
+        if re.search(r"\b(exit|return|trap)\b|ErrorAction", "\n".join(code[1:]), re.I):
+            found.append(f"native: {what} can end early")
+        if any(upload < places[0] for upload in uploads):
+            found.append(f"native: {what} comes after the upload")
+    return found
+
+
 def problems(text: str) -> list[str]:
     """Everything in a workflow text that desktop-build.yml may not do."""
     found = [f"gate word {word}" for word in GATE_WORDS if word in text]
@@ -191,6 +227,7 @@ def problems(text: str) -> list[str]:
             found.append(f"{name}: container {sorted(images - IMAGES)}")
         for number, step in enumerate(job.get("steps", []), 1):
             found += _step_problems(f"{name}, step {number}", step)
+    found += _windows_problems(flow["jobs"]["native"]["steps"])
     # Counted over the whole text, so a mention in `env:` or behind a quote is seen too.
     runs = [_code(step.get("run", ""), False) for job in flow["jobs"].values() for step in job.get("steps", [])]
     calls = sum(len(re.findall(RELEASE_ASSETS_CALL, run)) for run in runs)
@@ -210,6 +247,81 @@ def test_every_target_is_built_and_both_linux_files_open_in_both_debian_versions
     opened = {(leg["name"], leg["image"]) for leg in jobs["open-debian"]["strategy"]["matrix"]["include"]}
     assert opened == {(name, image) for name in ("linux-amd64", "linux-arm64") for image in IMAGES}
     assert set(jobs["collect"]["needs"]) == {"start-program", "native", "open-debian"}
+
+
+FOLDER = 'echo "CASHPILOT_START_PROGRAMS=$RUNNER_TEMP/start-programs" >> "$GITHUB_ENV"'
+
+
+def start_program_problems(text: str) -> list[str]:
+    """What lets an application out without both start programs in it. The build script of
+    cashpilot-desktop-runtime checks the files, and a test of the application looks for them in it."""
+    jobs = yaml.safe_load(text)["jobs"]
+    made, native = jobs["start-program"], jobs["native"]
+    found = []
+    legs = {(leg["name"], leg["target"].split("-")[0]) for leg in made["strategy"]["matrix"]["include"]}
+    if legs != {("linux-amd64", "x86_64"), ("linux-arm64", "aarch64")}:
+        found.append(f"start programs {sorted(legs)}")
+    check, upload = made["steps"][-2:]
+    lines = check.get("run", "").splitlines()
+    if [line.split()[:2] for line in lines] != [
+        ["bash", "packaging/desktop/linux/start_program.sh"],
+        ["cp", '"target/$TARGET/release/cashpilot-env"'],
+    ] or not lines[1].endswith('"$RUNNER_TEMP/cashpilot-env-$NAME"'):
+        found.append("not checked before it is kept")
+    if upload.get("with") != {
+        "name": "desktop-start-program-${{ matrix.name }}",
+        "path": "${{ runner.temp }}/cashpilot-env-${{ matrix.name }}",
+        "if-no-files-found": "error",
+        "retention-days": 1,
+    }:
+        found.append("not kept")
+    if "start-program" not in native["needs"]:
+        found.append("built without waiting for them")
+    steps = native["steps"]
+    takes = {"pattern": "desktop-start-program-*", "merge-multiple": True, "path": "${{ runner.temp }}/start-programs"}
+    order = [
+        [n for n, step in enumerate(steps) if step.get("with") == takes and "if" not in step],
+        [n for n, step in enumerate(steps) if step.get("run") == FOLDER and "if" not in step],
+        [n for n, step in enumerate(steps) if step.get("run", "").startswith("cargo build --locked --release")],
+        [n for n, step in enumerate(steps) if step.get("run", "").startswith("cargo test --locked --release")],
+    ]
+    if [len(places) for places in order] != [1, 1, 1, 1] or order != sorted(order):
+        found.append(f"taken, named, built and tested in steps {order}")
+    if text.count("CASHPILOT_START_PROGRAMS") != 1:
+        found.append("the folder is named again")
+    return found
+
+
+def test_every_application_gets_both_start_programs():
+    assert start_program_problems(WORKFLOW.read_text()) == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "expected"),
+    [
+        (
+            "            target: aarch64-unknown-linux-musl\n",
+            "            target: x86_64-unknown-linux-musl\n",
+            "programs",
+        ),
+        ("          bash packaging/desktop/linux/start_program.sh", "          echo", "not checked"),
+        ("          name: desktop-start-program-", "          name: other-", "not kept"),
+        ("needs: [frontend, start-program]", "needs: [frontend]", "without waiting"),
+        ("          pattern: desktop-start-program-*", "          pattern: other-*", "taken, named"),
+        (
+            "      - name: Name the folder of the start programs\n",
+            "      - name: Name the folder\n        if: runner.os == 'Linux'\n",
+            "taken, named",
+        ),
+        (f"        run: {FOLDER}\n", "        run: echo\n", "taken, named"),
+        ("      NAME: ${{ matrix.name }}\n", '      CASHPILOT_START_PROGRAMS: ""\n', "named again"),
+    ],
+)
+def test_an_application_without_a_start_program_is_refused(old, new, expected):
+    text = WORKFLOW.read_text()
+    assert old in text
+    found = start_program_problems(text.replace(old, new, 1))
+    assert any(expected in problem for problem in found), found
 
 
 def test_the_desktop_build_is_visible_to_the_release_gate():
@@ -349,6 +461,86 @@ def test_every_rule_refuses_its_changed_copy(change):
     found = problems(text.replace(old, new, 1))
     print(f"{change}: {found}")
     assert any(expected in problem for problem in found), found
+
+
+WINDOWS_IF = "        if: runner.os == 'Windows'\n"
+STOP = "          $ErrorActionPreference = 'Stop'\n"
+WINDOWS_CHANGES = {
+    "the step is removed": (lambda step, last: "", "is missing"),
+    "the command is removed": (lambda step, last: step.replace(last, ""), "is missing"),
+    "the command is a comment": (lambda step, last: step.replace(last, f"          # {last.strip()}\n"), "is missing"),
+    "the command never runs": (
+        lambda step, last: step.replace(last, f"          if ($false) {{\n{last}          }}\n"),
+        "is missing",
+    ),
+    "its failure is caught": (
+        lambda step, last: step.replace(last, f"          try {{ {last.strip()} }} catch {{ }}\n"),
+        "is missing",
+    ),
+    "another condition": (
+        lambda step, last: step.replace(WINDOWS_IF, WINDOWS_IF.replace("Windows", "Linux")),
+        "has the condition runner.os == 'Linux'",
+    ),
+    "no condition": (lambda step, last: step.replace(WINDOWS_IF, ""), "has the condition None"),
+    "a condition that is never true": (
+        lambda step, last: step.replace(WINDOWS_IF, "        if: false\n"),
+        "has the condition False",
+    ),
+    "a failure that does not count": (
+        lambda step, last: step.replace(WINDOWS_IF, f"{WINDOWS_IF}        continue-on-error: true\n"),
+        "step key continue-on-error",
+    ),
+    "errors do not stop it": (lambda step, last: step.replace(STOP, ""), "does not stop at an error"),
+    "another shell": (lambda step, last: step.replace("shell: pwsh", "shell: bash"), "does not stop at an error"),
+    "it ends before the command": (lambda step, last: step.replace(STOP, f"{STOP}          exit 0\n"), "can end early"),
+}
+
+
+def _windows_step(what: str) -> tuple[str, str, str]:
+    """The workflow, the text of the step that runs a check, and the last line of that step."""
+    text = WORKFLOW.read_text()
+    last = f"          {WINDOWS_CHECKS[what][-1]}\n"
+    assert text.count(last) == 1, f"{what} is not in the workflow"
+    end = text.index(last) + len(last)
+    return text, text[text.rindex("      - name: ", 0, end) : end], last
+
+
+@pytest.mark.parametrize("change", WINDOWS_CHANGES)
+@pytest.mark.parametrize("what", WINDOWS_CHECKS)
+def test_the_windows_files_cannot_be_uploaded_without_their_checks(what, change):
+    text, step, last = _windows_step(what)
+    edit, expected = WINDOWS_CHANGES[change]
+    assert edit(step, last) != step, f"the change for {change!r} no longer applies"
+    found = problems(text.replace(step, edit(step, last)))
+    assert any(expected in problem for problem in found), found
+
+
+@pytest.mark.parametrize("what", WINDOWS_CHECKS)
+def test_the_windows_checks_come_before_the_upload(what):
+    text, step, _ = _windows_step(what)
+    rest = text.replace(step, "")
+    end = rest.index("\n\n", rest.index("          name: desktop-file-${{ matrix.name }}\n")) + 1
+    assert problems(rest[:end] + step + rest[end:]) == [f"native: {what} comes after the upload"]
+
+
+def test_the_upload_of_the_checked_files_is_the_only_one_in_every_leg():
+    text, step, _ = _windows_step("the check of the portable file")
+    upload = "      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9\n"
+    upload += "        with:\n          name: early\n          path: x\n          retention-days: 1\n"
+    found = problems(text.replace(step, upload + step))
+    assert "native: not one upload for every leg" in found
+    assert "native: the check of the portable file comes after the upload" in found
+
+
+@pytest.mark.parametrize("script", ["check.ps1", "open.ps1", "installer_check.ps1"])
+def test_each_windows_check_is_missed_when_it_is_dropped(script):
+    text = WORKFLOW.read_text()
+    lines = text.splitlines(keepends=True)
+    calls = [line for line in lines if line.startswith(f"          ./packaging/desktop/windows/{script} ")]
+    assert len(calls) == 1, f"{script} is called {len(calls)} times"
+    what = "the check of the setup" if script == "installer_check.ps1" else "the check of the portable file"
+    assert problems(text) == []
+    assert problems(text.replace(calls[0], "")) == [f"native: {what} is missing"]
 
 
 def _set_version(tmp_path, version, cargo):

@@ -3,7 +3,7 @@
 
 use crate::docker::LiveDocker;
 use cashpilot_desktop_app::{BoxFuture, HeldSlug, OpenDeploys, RouteError, Settled};
-use cashpilot_desktop_fence::docker::{DirectStart, Docker, settled};
+use cashpilot_desktop_fence::docker::{DirectStart, Docker, DockerError, settled};
 use cashpilot_desktop_fence::failed_starts::{
     FailedStart, FailedStartRetrier, RetryHost, failed_starts,
 };
@@ -53,7 +53,21 @@ impl RetryHost for LiveJobs {
         failed: &'a FailedStart,
     ) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            let started = self.docker.start(settled).await.map_err(|e| e.to_string());
+            let started = async {
+                let text = |e: DockerError| e.to_string();
+                let labels = self
+                    .docker
+                    .inspect(settled.id())
+                    .await
+                    .map_err(text)?
+                    .labels;
+                let (slug, labels) = (&failed.slug, labels.unwrap_or_default());
+                let net = self.docker.network_for_start(slug, &failed.name, &labels);
+                let net = net.await?;
+                let started = self.docker.start(settled, net.as_ref());
+                started.await.map_err(text)
+            }
+            .await;
             match &started {
                 Ok(()) => {
                     if failed.instance <= 1

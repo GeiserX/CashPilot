@@ -3339,7 +3339,7 @@
               "SETUID",
               "SETGID"
             ],
-            "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23029 service --agreed-terms-and-conditions",
+            "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23029 service --active-services=data_transfer,dvpn,monitoring --agreed-terms-and-conditions",
             "devices": [
               "/dev/net/tun"
             ],
@@ -3415,7 +3415,7 @@
                 "SETUID",
                 "SETGID"
               ],
-              "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23029 service --agreed-terms-and-conditions",
+              "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23029 service --active-services=data_transfer,dvpn,monitoring --agreed-terms-and-conditions",
               "devices": [
                 "/dev/net/tun"
               ],
@@ -3498,7 +3498,7 @@
                 "SETUID",
                 "SETGID"
               ],
-              "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23029 service --agreed-terms-and-conditions",
+              "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23029 service --active-services=data_transfer,dvpn,monitoring --agreed-terms-and-conditions",
               "devices": [
                 "/dev/net/tun"
               ],
@@ -3591,7 +3591,7 @@
               "SETUID",
               "SETGID"
             ],
-            "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23003 service --agreed-terms-and-conditions",
+            "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23003 service --active-services=data_transfer,dvpn,monitoring --agreed-terms-and-conditions",
             "devices": [
               "/dev/net/tun"
             ],
@@ -3641,7 +3641,7 @@
                 "SETUID",
                 "SETGID"
               ],
-              "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23003 service --agreed-terms-and-conditions",
+              "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23003 service --active-services=data_transfer,dvpn,monitoring --agreed-terms-and-conditions",
               "devices": [
                 "/dev/net/tun"
               ],
@@ -3698,7 +3698,7 @@
                 "SETUID",
                 "SETGID"
               ],
-              "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23003 service --agreed-terms-and-conditions",
+              "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23003 service --active-services=data_transfer,dvpn,monitoring --agreed-terms-and-conditions",
               "devices": [
                 "/dev/net/tun"
               ],
@@ -3783,7 +3783,7 @@
               "SETUID",
               "SETGID"
             ],
-            "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23029 service --agreed-terms-and-conditions",
+            "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23029 service --active-services=data_transfer,dvpn,monitoring --agreed-terms-and-conditions",
             "devices": [
               "/dev/net/tun"
             ],
@@ -3859,7 +3859,7 @@
                 "SETUID",
                 "SETGID"
               ],
-              "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23029 service --agreed-terms-and-conditions",
+              "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23029 service --active-services=data_transfer,dvpn,monitoring --agreed-terms-and-conditions",
               "devices": [
                 "/dev/net/tun"
               ],
@@ -3942,7 +3942,7 @@
                 "SETUID",
                 "SETGID"
               ],
-              "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23029 service --agreed-terms-and-conditions",
+              "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23029 service --active-services=data_transfer,dvpn,monitoring --agreed-terms-and-conditions",
               "devices": [
                 "/dev/net/tun"
               ],
@@ -4032,7 +4032,7 @@
               "SETUID",
               "SETGID"
             ],
-            "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23003 service --agreed-terms-and-conditions",
+            "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23003 service --active-services=data_transfer,dvpn,monitoring --agreed-terms-and-conditions",
             "devices": [
               "/dev/net/tun"
             ],
@@ -4082,7 +4082,7 @@
                 "SETUID",
                 "SETGID"
               ],
-              "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23003 service --agreed-terms-and-conditions",
+              "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23003 service --active-services=data_transfer,dvpn,monitoring --agreed-terms-and-conditions",
               "devices": [
                 "/dev/net/tun"
               ],
@@ -4139,7 +4139,7 @@
                 "SETUID",
                 "SETGID"
               ],
-              "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23003 service --agreed-terms-and-conditions",
+              "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23003 service --active-services=data_transfer,dvpn,monitoring --agreed-terms-and-conditions",
               "devices": [
                 "/dev/net/tun"
               ],
@@ -4227,7 +4227,7 @@
               "SETUID",
               "SETGID"
             ],
-            "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23001 service --agreed-terms-and-conditions",
+            "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23001 service --active-services=data_transfer,dvpn,monitoring --agreed-terms-and-conditions",
             "devices": [
               "/dev/net/tun"
             ],
@@ -4281,7 +4281,7 @@
                 "SETUID",
                 "SETGID"
               ],
-              "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23001 service --agreed-terms-and-conditions",
+              "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23001 service --active-services=data_transfer,dvpn,monitoring --agreed-terms-and-conditions",
               "devices": [
                 "/dev/net/tun"
               ],
@@ -4342,7 +4342,7 @@
                 "SETUID",
                 "SETGID"
               ],
-              "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23001 service --agreed-terms-and-conditions",
+              "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23001 service --active-services=data_transfer,dvpn,monitoring --agreed-terms-and-conditions",
               "devices": [
                 "/dev/net/tun"
               ],

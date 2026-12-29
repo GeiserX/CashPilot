@@ -76,12 +76,13 @@ from text, no style in the markup and no address outside. The browser checks
 open the screens with the same policy.
 
 The commands in `permissions/local.toml`, the registered ones and the ones the
-screens call are the same list. Two of them speak for the shell itself:
+screens call are the same list. Three of them speak for the shell itself:
 
 | Command | Contract |
 | --- | --- |
 | `desktop_info` | Returns `name`, `version` and `setupAvailable`. An unstamped build returns an empty version. The optional compile-time tag is `CASHPILOT_BUILD_TAG`. |
 | `take_setup_resume` | Returns and clears the pending `--resume-setup` boolean. Listen for `setup:resume` before the first read and read again on each event. |
+| `start_note_shown` | The page calls it when the note of the start is on the screen. Until then each start gives the news of an update again. |
 
 A resume request opens the Runtime page. The setup of Docker is not available
 yet, so `setupAvailable` remains false.
@@ -99,8 +100,13 @@ has the rule for each kind of helper, and `--check` says what a start would do
 without a change to the data.
 
 When background earning starts another copy of this version, that stays as it is.
-The screens open with a note that names both copies. The helper of this version
-starts and holds its place, but it does no work yet.
+The screens open with a note that names both copies. The helper works while no
+window is open: one process at a time works on a data folder.
+
+`--check --upgrade` answers one question for a setup program: may this version
+replace the earlier one? It exits 0 for yes and 3 for no, with the reason. A
+yes comes with what this version does not have yet, for the user who changes. Any
+other end is no answer, and a setup takes that as a no.
 
 ## Package compatibility
 

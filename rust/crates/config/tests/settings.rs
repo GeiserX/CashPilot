@@ -411,6 +411,28 @@ fn worker_fallbacks_and_upgrade_lock() {
     );
 }
 
+#[test]
+fn the_own_address_check_interval_keeps_to_its_range() {
+    const NAME: &str = "CASHPILOT_OWN_IP_CHECK_SECONDS";
+    assert_eq!(worker(&[]).own_ip_check_seconds, 600);
+    for (raw, seconds) in [("10", 10), (" 300 ", 300), ("3600", 3600), ("", 600)] {
+        let loaded = WorkerSettings::read(&Env::from_pairs([(NAME, raw)]), "box");
+        assert!(!loaded.findings.iter().any(|f| f.key == NAME), "{raw:?}");
+        assert_eq!(loaded.settings.unwrap().own_ip_check_seconds, seconds);
+    }
+    // No value turns the check off: each of these warns once and gives the default.
+    for raw in ["0", "9", "3601", "-1", "off", "10.5"] {
+        let loaded = WorkerSettings::read(&Env::from_pairs([(NAME, raw)]), "box");
+        let warnings = loaded.findings.iter().filter(|f| f.key == NAME).count();
+        assert_eq!(warnings, 1, "{raw:?}");
+        assert_eq!(
+            loaded.settings.unwrap().own_ip_check_seconds,
+            600,
+            "{raw:?}"
+        );
+    }
+}
+
 // tests/test_egress.py and app/worker_api.py::_detect_egress_ip.
 #[test]
 fn egress_override_precedes_the_custom_endpoint() {

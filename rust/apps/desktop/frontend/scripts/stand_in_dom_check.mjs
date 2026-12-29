@@ -7,11 +7,11 @@
 // shows the numbers, so the check can tell the two apart.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { bundle, checkPages, openPage } from "./app_page.mjs";
+import { checkPages, openPage } from "./app_page.mjs";
 
 const table = readFileSync(new URL("../../../../crates/desktop-app/src/not_ready.rs", import.meta.url), "utf8");
 const NAMES = [...table.matchAll(/^ {4}(?:partly\()?entry\("([^"]+)"/gm)].map(([, name]) => name);
-assert.ok(NAMES.length > 25 && NAMES.includes("summary") && NAMES.includes("runtime"), "the names of the Rust table");
+assert.ok(NAMES.length > 3 && NAMES.includes("stateBackups") && NAMES.includes("runtime"), "the names of the Rust table");
 
 function scenario({ notReady, docker, summary = {}, change = {}, view }) {
   const off = { available: false, kind: "", reason: "not_implemented", nativeAvailable: false, nativeServices: null, message: "Container runtime is not available in this build." };
@@ -61,6 +61,7 @@ function scenario({ notReady, docker, summary = {}, change = {}, view }) {
 }
 
 const YET = "Not available yet";
+// No rate was read, so the money is not known. That is not "not available yet".
 const DOCKER = "This version cannot check yet whether Docker is ready on this computer.";
 const money = { total: 42, totalKnown: true, today: 1.25, month: 9.5, paidOut: 0, earnedAllTime: 42 };
 
@@ -69,21 +70,21 @@ await checkPages("stand-in DOM, the shipped window", { "stored as running": "run
   const page = await openPage(scenario, { notReady: NAMES, docker: false, change: stored(status) });
   assert.equal(page.error, undefined);
   assert.deepEqual(page.cards, ["—", "—", "—", "—"]);
-  assert.deepEqual(page.notes, [YET, YET, YET, YET]);
+  assert.deepEqual(page.notes, [null, null, null, YET]);
   assert.equal(page.top, "—");
   assert.equal(page.runtime, "Runtime unknown");
-  assert.equal(page.alerts, YET);
+  assert.equal(page.alerts, "No alerts right now.");
   assert.deepEqual(page.attention, [YET], "one row, about Docker, and none about a stored status");
   assert.ok(page.fence.endsWith(YET), page.fence);
-  assert.equal(page.waiting, YET);
-  assert.deepEqual(page.missing.slice(0, 4), ["Docker", "Balance", "LAN isolation", "Money waiting"]);
+  assert.equal(page.waiting, null, "the reminders are read");
+  assert.deepEqual(page.missing.slice(0, 3), ["Docker", "LAN isolation", "Back these up"]);
   assert.equal(page.status, "Unknown");
   assert.deepEqual(page.figures, ["—", "—"]);
   assert.ok(page.balance.includes("12.5"), "a stored balance is real");
-  assert.deepEqual(page.buttons, { logs: false, start: true, stop: true, remove: true });
+  assert.deepEqual(page.buttons, { collect: false, logs: false, start: true, stop: true, remove: true });
   assert.equal(page.reason, DOCKER);
-  assert.equal(page.chart, YET);
-  assert.equal(page.bars, false);
+  assert.equal(page.chart, null);
+  assert.equal(page.bars, true);
 });
 
 const ready = { cards: ["$42.00", "$1.25", "$9.50", "1"], notes: [null, null, null, null] };
@@ -110,7 +111,7 @@ await checkPages("stand-in DOM, all good", { none: [], notifications: ["notifica
 
 // Settings and the Runtime page of the shipped window. Opening them says nothing went wrong,
 // and offers nothing that Rust refuses.
-function page({ view, notReady, helper, docker, turnOff, setupOpen = false }) {
+function page({ view, notReady, helper, docker, flip, setupOpen = false }) {
   const runtime = docker ? { available: true, kind: "docker", reason: "running", nativeAvailable: false, nativeServices: null, message: "" }
     : { available: false, kind: "", reason: "not_implemented", nativeAvailable: false, nativeServices: null, message: "Container runtime is not available in this build." };
   const steps = [{ id: "docker-desktop", state: "todo", title: "Install Docker Desktop", text: "", action: { kind: "elevated", op: "install-docker" } }];
@@ -120,7 +121,7 @@ function page({ view, notReady, helper, docker, turnOff, setupOpen = false }) {
   const answers = {
     GetAppState: () => structuredClone(state), GetSettingsState: () => ({ environment: [], collectors: [] }),
     HostCheck: () => ({ facts: { supported: true }, runtime, runtimeNotice: null, steps, setupFinished: false }),
-    BackgroundHelperStatus: () => helper, RemoveBackgroundHelper: () => { helper = { installed: false, running: false, label: "", version: "", sameVersion: false }; },
+    BackgroundHelperStatus: () => helper, InstallBackgroundHelper: () => { helper = { installed: true, running: true, label: "helper", version: "4.0.0", sameVersion: true }; }, RemoveBackgroundHelper: () => { helper = { installed: false, running: false, label: "", version: "", sameVersion: false }; },
     SetupResume: () => ({ active: setupOpen, step: "a3", restarted: "no", finish: "restart" }), CancelSetup: () => { setupOpen = false; },
   };
   window.answers = new Proxy({}, { get: (_, name) => async (...args) => { sent.push(name); return answers[name]?.(...args) ?? null; } });
@@ -147,33 +148,36 @@ function page({ view, notReady, helper, docker, turnOff, setupOpen = false }) {
     if (view === "runtime") return { toasts, card: text(q("#runtime-card-slot")), guide: text(q("#docker-guide")), buttons: document.querySelectorAll("#docker-guide button").length, guides: document.querySelectorAll("#install-guides .guide").length };
     if (view !== "settings") return { toasts, page: text(q("main")), forms: document.querySelectorAll("main input, main select, main textarea").length, next: Boolean(q("#wizard-next")) };
     const before = card();
-    if (turnOff) {
+    if (flip) {
       q("#bg-helper-toggle").click();
       await wait(500);
     }
-    return { toasts, ...before, after: turnOff ? { ...card(), sent: sent.filter((name) => name.endsWith("BackgroundHelper")) } : null };
+    return { toasts, ...before, after: flip ? { ...card(), sent: sent.filter((name) => name.endsWith("BackgroundHelper")) } : null };
   })().then((result) => { q("#result").textContent = JSON.stringify(result); }, (error) => { q("#result").textContent = JSON.stringify({ error: String(error) }); });
 }
 const LATER = "This version's background helper does no work yet, so background earning cannot be turned on. A helper that is installed can be turned off.";
 const helper = (installed, version, sameVersion, running = installed) => ({ installed, running, label: "helper", version, sameVersion });
-const none = { toasts: [], on: false, off: true, title: YET, detail: LATER, other: null, after: null };
-const on = { ...none, on: true, off: false, title: "The background helper is installed" };
+const off = { on: false, off: false, title: "Off — earners stop when you quit", detail: "Turn on to keep earning after you close CashPilotClub. Registers a per-user helper the OS keeps alive and restarts — no admin required.", other: null };
+const earns = { ...off, on: true, title: "Earning in the background", detail: "CashPilotClub keeps your earners running after you close the window, and starts them automatically when you sign in." };
+const none = { toasts: [], ...off, after: null };
+const on = { toasts: [], ...earns, after: null };
 await checkPages("stand-in DOM, the background helper", {
   "none is installed": [{ helper: helper(false, "", false) }, none],
   "one of this version": [{ helper: helper(true, "4.0.0", true) }, on],
   "one of another version": [{ helper: helper(true, "2.9.1 <b>", false) }, { ...on, other: "The installed helper has another version than this window: 2.9.1 <b>." }],
   "one that does not tell its version": [{ helper: helper(true, "", false) }, { ...on, other: "The version of the installed helper is not known." }],
   "a computer where its version is not read": [{ helper: helper(true, null, false) }, on],
-  "one that does not run now": [{ helper: helper(true, "", false, false) }, on],
-  "it is turned off": [{ helper: helper(true, "4.0.0", true), turnOff: true },
-    { ...on, after: { on: false, off: true, title: YET, detail: LATER, other: null, sent: ["RemoveBackgroundHelper"] } }],
-  "a version whose helper works": [{ helper: helper(true, "4.0.0", true), notReady: [] },
-    { ...on, title: "Earning in the background", detail: "CashPilotClub keeps your earners running after you close the window, and starts them automatically when you sign in." }],
+  "one that does not run now": [{ helper: helper(true, "", false, false) },
+    { ...on, title: "Starting in the background…", detail: "The helper is registered with your operating system and will start momentarily." }],
+  "it is turned on": [{ helper: helper(false, "", false), flip: true }, { ...none, after: { ...earns, sent: ["InstallBackgroundHelper"] } }],
+  "it is turned off": [{ helper: helper(true, "4.0.0", true), flip: true }, { ...on, after: { ...off, sent: ["RemoveBackgroundHelper"] } }],
+  "a version whose helper does no work": [{ helper: helper(false, "", false), notReady: ["backgroundHelper"] }, { ...none, off: true, title: YET, detail: LATER }],
+  "a version whose helper does no work, installed": [{ helper: helper(true, "4.0.0", true), notReady: ["backgroundHelper"], flip: true },
+    { ...on, title: "The background helper is installed", detail: LATER, after: { ...off, off: true, title: YET, detail: LATER, sent: ["RemoveBackgroundHelper"] } }],
 }, async (_, [options, wanted]) => {
   assert.deepEqual(await openPage(page, { view: "settings", notReady: NAMES, ...options }), wanted);
 });
-// The two rows of the pairing are closed: Rust refuses a whole save that changes one. The
-// others are saved without them. And no collector is known, which is not "none".
+// Every variable can be changed. And no collector is known, which is not "none".
 function variables({ notReady }) {
   const runtime = { available: true, kind: "docker", reason: "running", nativeAvailable: false, nativeServices: null, message: "" };
   const state = { config: { firstRunComplete: true, displayCurrency: "USD", mode: "lead" }, runtime, services: [], deployments: [], earnings: [], notifications: [], guides: [], currencies: ["USD"], outdatedServices: [], workerTargets: [], notReady };
@@ -201,8 +205,8 @@ function variables({ notReady }) {
   })().then((result) => { q("#result").textContent = JSON.stringify(result); }, (error) => { q("#result").textContent = JSON.stringify({ error: String(error) }); });
 }
 await checkPages("stand-in DOM, the variables", {
-  "the shipped window": [NAMES, { rows: { hostnamePrefix: [0, 1, null], upstreamUrl: [1, 1, YET], upstreamKey: [3, 3, YET], repocketFirebaseKey: [0, 3, null] }, collectors: YET,
-    saved: { hostnamePrefix: "new", repocketFirebaseKey: "new" } }],
+  "the shipped window": [NAMES, { rows: { hostnamePrefix: [0, 1, null], upstreamUrl: [0, 1, null], upstreamKey: [0, 3, null], repocketFirebaseKey: [0, 3, null] }, collectors: YET,
+    saved: { hostnamePrefix: "new", upstreamUrl: "new", upstreamKey: "new", repocketFirebaseKey: "new" } }],
   "every part ready": [[], { rows: { hostnamePrefix: [0, 1, null], upstreamUrl: [0, 1, null], upstreamKey: [0, 3, null], repocketFirebaseKey: [0, 3, null] }, collectors: "a list",
     saved: { hostnamePrefix: "new", upstreamUrl: "new", upstreamKey: "new", repocketFirebaseKey: "new" } }],
 }, async (_, [notReady, wanted]) => {
@@ -229,10 +233,8 @@ await checkPages("stand-in DOM, the catalog", { "the catalog": "catalog", "addin
   assert.ok(ready.page && !ready.page.includes(YET), ready.page ?? ready.error);
 });
 
-// A version that cannot ask how this computer will run opens the app and says so once. Who
-// finished the setup, also in an earlier version, is told nothing. Nothing is stored.
-const shipped = bundle.replace(/(new Set\(\[[^\]]*?)"start_as_lead",?/, "$1");
-assert.notEqual(shipped, bundle);
+// A new folder is asked how this computer will run. Who finished the setup, also in an earlier
+// version, is not. Nothing is stored before the answer.
 function start({ finished }) {
   const runtime = { available: false, kind: "", reason: "not_implemented", nativeAvailable: false, nativeServices: null, message: "" };
   const state = { config: { firstRunComplete: finished, displayCurrency: "USD", mode: "" }, runtime, services: [], deployments: [], earnings: [], notifications: [], guides: [], currencies: ["USD"], outdatedServices: [], workerTargets: [], notReady: [] };
@@ -243,15 +245,12 @@ function start({ finished }) {
     for (let i = 0; i < 500 && !q(".services-block, .gate-bar"); i++) await new Promise((resolve) => setTimeout(resolve, 10));
     await new Promise((resolve) => setTimeout(resolve, 300));
     return { app: Boolean(q(".services-block")), gate: Boolean(q(".gate-bar")),
-      lines: [...document.querySelectorAll("main p[data-not-ready]")].map((line) => line.textContent.trim()).filter((line) => line.includes("how this computer will run")).length,
       stored: sent.filter((name) => /^(CompleteOnboarding|StartAsLead|SaveSettings|JoinCashPilot)$/.test(name)) };
   })().then((result) => { q("#result").textContent = JSON.stringify(result); }, (error) => { q("#result").textContent = JSON.stringify({ error: String(error) }); });
 }
 await checkPages("stand-in DOM, the first run", {
-  "a new folder": [false, shipped, { app: true, gate: false, lines: 1, stored: [] }],
-  "a folder whose setup is finished": [true, shipped, { app: true, gate: false, lines: 0, stored: [] }],
-  "a new folder, once it can be asked": [false, bundle, { app: false, gate: true, lines: 0, stored: [] }],
-  "a finished one, once it can be asked": [true, bundle, { app: true, gate: false, lines: 0, stored: [] }],
-}, async (_, [finished, script, wanted]) => {
-  assert.deepEqual(await openPage(start, { finished }, { script }), wanted);
+  "a new folder": [false, { app: false, gate: true, stored: [] }],
+  "a folder whose setup is finished": [true, { app: true, gate: false, stored: [] }],
+}, async (_, [finished, wanted]) => {
+  assert.deepEqual(await openPage(start, { finished }), wanted);
 });

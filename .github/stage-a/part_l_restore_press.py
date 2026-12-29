@@ -25,7 +25,13 @@ PRESSES += [("run", 2, 0.1, False), ("run", 2, 0.4, False), ("run", 3, 0.02, Fal
 PRESSES += [("run", n, d, False) for n in (1, 5) for d in (0.0, 0.1, 0.2, 0.35)]
 PRESSES += [("run", 4, d, False) for d in (0.1, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45)]
 MANY = 30000  # old files, so that removing them takes long enough to be hit
-run = Run("l", __doc__, {"stuck": "stop 1, 20 ms: the prompt comes back", "lost": "stop 1, 20 ms: the old worker data is not lost"})
+COPY = "cashpilot-restore-copy"
+LEFT = {"never started": ("create",), "still running": ("run", "-d")}
+run = Run(
+    "l", __doc__,
+    {"stuck": "stop 1, 20 ms: the prompt comes back", "lost": "stop 1, 20 ms: the old worker data is not lost", "kept": "a copy container is left, never started: the restore works"},
+    lambda p: p.add_argument("--only-leftover", action="store_true", help="only the restores that find a copy container of an earlier one"),
+)
 
 
 def restore_block() -> str:
@@ -54,6 +60,7 @@ def look(name: str, command: str) -> bool:
 def body(run: Run) -> None:
     run.begin([
         f"install {NEW}, two payouts, copy the data of both services, a third payout",
+        "the restore block while a copy container of an earlier restore is left: never started, and still running",
         "the restore block without a press: the third payout is gone, the worker is the same box",
         f"{len(PRESSES)} times one Ctrl+C: in each stop, in a slow stop, in both copies, while the lock is taken and let go, and while the old data is removed. Each time: the prompt comes back, the lock is free, the old worker data is not lost, and the restore works when run again as the page says",
         "the container that removes the old data is killed halfway: nothing to put back, and the next restore clears the rest",
@@ -116,8 +123,10 @@ def body(run: Run) -> None:
             end = time.monotonic() + 60
             while calls.read_text().split().count(call) < nth and "BLOCKEND" not in term.text:
                 if time.monotonic() > end:
-                    raise RuntimeError(f"{call} {nth} was never called: {calls.read_text().split()}")
+                    raise RuntimeError(f"{call} {nth} was never called: {calls.read_text().split()}; programs:\n{term.programs()}")
                 time.sleep(0.002)
+            if calls.read_text().split().count(call) < nth:
+                raise RuntimeError(f"the block ended without {call} {nth}: {calls.read_text().split()}")
             time.sleep(delay)
             began = time.monotonic()
             pressed[0] = time.time()
@@ -179,6 +188,39 @@ def body(run: Run) -> None:
         run.check("deletion killed: no rest of the old data is left", look(WORKER, "test ! -e /data/.restore-previous && test ! -e /data/.restore-incoming && test ! -e /data/old-note && test ! -e /data/many"))
         whole("deletion killed")
 
+    def leftover(kind: str) -> None:
+        """A press can leave the copy container behind. Make one by hand: the next restore must go through."""
+        label = f"a copy container is left, {kind}"
+        old = docker(*LEFT[kind], "--name", COPY, "--volumes-from", WORKER, ALPINE, "sleep", "600")
+        calls.write_text("")
+        path = f"{work / 'bin'}:{os.environ['PATH']}"
+        again = lambda: subprocess.run(["bash", "-c", text], cwd=work, env={**os.environ, **env, "PATH": path}, text=True, capture_output=True, timeout=180)  # noqa: E731
+        res = again()
+        said = (res.stdout + res.stderr).strip()[-300:]
+        status = {name: (inspect(name) or {"State": {"Status": "missing"}})["State"]["Status"] for name in (UI, WORKER)}
+        run.note(f"{label}: exit code {res.returncode}; server {status[UI]}, worker {status[WORKER]}; calls: {' '.join(calls.read_text().split())}")
+        run.check(f"{label}: the restore works", res.returncode == 0 and set(status.values()) == {"running"}, "" if res.returncode == 0 else said)
+        run.check(f"{label}: the restore lock is free", look(UI, "test ! -e /data/.restore.lock"))
+        run.check(f"{label}: that container is gone", inspect(old) is None and inspect(COPY) is None)
+        if res.returncode:
+            res = again()
+            run.note(f"{label}: the same restore once more: exit code {res.returncode} {(res.stdout + res.stderr).strip()[-200:] if res.returncode else ''}")
+            run.check(f"{label}: the restore lock is free after that one too", look(UI, "test ! -e /data/.restore.lock"))
+        whole(label)
+
+    run.on_cleanup("copy container", lambda: docker("rm", "-f", COPY, check=False))
+    if run.args.broken in (None, "kept"):
+        if run.args.broken:  # the early removal does nothing
+            shim = work / "bin" / "docker"
+            shim.write_text(shim.read_text().replace("exec ", f'[ "$1" = rm ] && ! grep -qx stop {calls} && exit 0\nexec '))
+        for kind in LEFT:
+            pay(13)
+            leftover(kind)
+            if run.args.broken:
+                return
+        if run.args.only_leftover:
+            close_stack(run, stack)
+            return
     if not run.args.broken:
         pay(13)
         res = restore()

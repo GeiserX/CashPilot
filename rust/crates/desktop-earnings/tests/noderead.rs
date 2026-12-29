@@ -3,9 +3,9 @@
 
 use cashpilot_desktop_app::BoxFuture;
 use cashpilot_desktop_earnings::catalog::NodeReadSpec;
-use cashpilot_desktop_earnings::exchange::{HttpRateSource, RateSource};
+use cashpilot_desktop_earnings::exchange::RateSource;
 use cashpilot_desktop_earnings::noderead::{
-    ExecRunner, Output, compile, read_all, read_native, tequilapi_output,
+    ExecRunner, LocalHttp, Output, compile, read_all, read_native, tequilapi_output,
 };
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -302,8 +302,31 @@ async fn live_tequilapi_refuses_an_oversized_answer_while_it_streams() {
         let _ = conn.read(&mut buf);
     });
 
-    let err = tequilapi_output(&HttpRateSource::default(), &base)
+    let err = tequilapi_output(&LocalHttp::default(), &base)
         .await
         .unwrap_err();
     assert_eq!(err, "TequilAPI answer over 1048576 bytes");
+}
+
+/// The figures are those of the node on this computer. A redirect is an answer without figures.
+#[tokio::test]
+async fn the_figures_come_from_the_node_on_this_computer() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let asked = std::thread::spawn(move || {
+        let (mut conn, _) = listener.accept().unwrap();
+        let _ = conn.read(&mut [0; 1024]).unwrap();
+        let to = format!("http://127.0.0.1:{port}/other");
+        let head = "HTTP/1.1 302 Found\r\ncontent-length: 0\r\nlocation:";
+        conn.write_all(format!("{head} {to}\r\n\r\n").as_bytes())
+            .unwrap();
+        listener.set_nonblocking(true).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        listener.accept().is_ok()
+    });
+    let base = format!("http://node.invalid:{port}");
+    let got = LocalHttp::default().get(format!("{base}/identities")).await;
+    assert_eq!(got.unwrap().0, 302);
+    assert!(!asked.join().unwrap(), "it went on to the other address");
 }

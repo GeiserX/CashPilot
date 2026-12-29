@@ -268,6 +268,63 @@ pub async fn own_egress_ip_async(state: &WorkerState) -> Option<String> {
     ip
 }
 
+/// Look up this worker's public address now instead of using a remembered one.
+/// `None` when it cannot be told: detection is off, or no lookup answered.
+pub async fn refresh_own_egress_ip(state: &WorkerState) -> Option<String> {
+    if let Some(ov) = state
+        .proxied
+        .egress_ip_override
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+    {
+        return ov;
+    }
+    crate::heartbeat::refresh_egress_ip(state).await
+}
+
+/// The address a start or deploy of `name` compares its exit with. A copy the watchdog
+/// stopped gets a new lookup, because this box's address may have changed since.
+pub async fn own_egress_ip_for_copy(state: &WorkerState, name: &str) -> Option<String> {
+    if super::watchdog::held_by_watchdog(state, name)
+        && let Some(ip) = refresh_own_egress_ip(state).await
+    {
+        return Some(ip);
+    }
+    own_egress_ip_async(state).await
+}
+
+/// Record `own_ip` in a stopped tunnel, so that its next run compares its exit with it.
+/// A running tunnel that no copy wants is stopped first; one that is in use is left alone.
+async fn record_own_ip(
+    state: &WorkerState,
+    tunnel: Value,
+    own_ip: &str,
+) -> Result<Value, ProxyError> {
+    let tid = id_of(&tunnel).to_owned();
+    let recorded = super::sidecar::read_secret_file(state, &tid, "own_ip").await;
+    if recorded.as_deref() == Some(own_ip) {
+        return Ok(tunnel);
+    }
+    let mut tunnel = tunnel;
+    if is_live(&tunnel) {
+        stop_if_unwanted(state, &tunnel).await;
+        tunnel = state
+            .docker
+            .inspect_container(&tid)
+            .await
+            .map_err(ProxyError::Docker)?;
+        if is_live(&tunnel) {
+            return Ok(tunnel);
+        }
+    }
+    let patch = BTreeMap::from([("own_ip".to_owned(), own_ip.to_owned())]);
+    super::sidecar::put_secret_files(state, &tid, &patch)
+        .await
+        .map_err(ProxyError::Docker)?;
+    Ok(tunnel)
+}
+
 /// Read the cached worker egress IP (override for tests, else cached fence egress IP).
 pub fn own_egress_ip(state: &WorkerState) -> Option<String> {
     if let Some(ov) = state
@@ -2112,6 +2169,9 @@ async fn start_unlocked(
             .await
             .map_err(ProxyError::Docker)?
             .unwrap_or(tunnel);
+        if let Some(own) = own_ip.filter(|ip| !ip.is_empty()) {
+            cur_tunnel = record_own_ip(state, cur_tunnel, own).await?;
+        }
         let final_name = shared_tunnel_name(proxy_id, own_key(Some(&cur_tunnel)));
         let needs_replace = is_shared(Some(&cur_tunnel), None)
             && (super::tunnel_mgr::replaced_before_use(&cur_tunnel)

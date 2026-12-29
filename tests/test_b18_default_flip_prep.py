@@ -147,12 +147,13 @@ def test_installer_and_store_templates_follow_the_same_release():
     pin = re.search(r"^release=v(\d+\.\d+\.\d+)\nchecksum=([0-9a-f]{64})$", readme, re.M)
     assert pin
     version, checksum = pin.groups()
-    # The installer names a released asset. Later edits to main need not
-    # match it. Before the first tag exists the working file is the candidate.
+    # The installer names a released asset: the tag's Compose file with its pins
+    # on the tag's series, as release-assets.sh renders it. Tags before 4.0
+    # still carried the pins of the series before them.
     tagged = subprocess.run(["git", "show", f"refs/tags/v{version}:docker-compose.yml"], cwd=ROOT, capture_output=True)
-    if tagged.returncode:
-        assert version == "4.0.0", tagged.stderr
-    compose = tagged.stdout if not tagged.returncode else (ROOT / "docker-compose.yml").read_bytes()
+    assert tagged.returncode == 0, tagged.stderr
+    series = version.rsplit(".", 1)[0].encode()
+    compose = re.sub(rb"(drumsergio/cashpilot(?:-worker|-socket-proxy)?):\d+\.\d+", rb"\g<1>:" + series, tagged.stdout)
     assert checksum == hashlib.sha256(compose).hexdigest()
     stores = ROOT / "contrib/app-stores"
     casa = yaml.safe_load((stores / "casaos/CashPilot/docker-compose.yml").read_text())
