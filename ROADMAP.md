@@ -1,47 +1,81 @@
 # CashPilotClub Roadmap
 
-> Current status as of 2026-12-20. This is the release plan for the self-hosted CashPilotClub platform.
+This page says what CashPilotClub does today and what comes next. Plans can change, and a version gets no date until it is ready.
 
 ## Principles
 
-- **YAML is truth.** The service catalog drives the UI, deployment, documentation and compose export.
-- **The UI never holds the Docker socket.** A worker owns the socket on each machine and reports through an authenticated heartbeat.
-- **Safe defaults.** Workers use the socket proxy (`sockguard`), LAN/Tailscale fencing and an isolation check. Credentials stay encrypted at rest.
-- **D10 compatibility.** `CASHPILOT_*` environment variables, `drumsergio/cashpilot*` image names and `https://github.com/GeiserX/CashPilot` repository links remain stable throughout the transition.
+- **The catalog decides.** One file per earner drives the dashboard, the install and the documentation.
+- **The dashboard never controls Docker directly.** A worker on each machine does that, through a proxy that allows only the actions it needs.
+- **Safe defaults.** Earners are fenced off your home network where Docker allows it, and your saved logins are encrypted.
+- **Your setup keeps working.** The `CASHPILOT_*` settings, the `drumsergio/cashpilot*` images and the `GeiserX/CashPilot` links stay the same.
 
 ## v1.x–v3.x — Shipped ✅
 
-The established CashPilotClub product line is complete. It includes the following capabilities.
+**You run passive-income apps on your own machines and see every balance in one dashboard.**
 
-- YAML-driven catalog with 66 earners, with mining promoted out of beta. Collector and catalog totals remain generated from the catalog (`<!-- n:collectors -->21<!-- /n -->`, `<!-- n:catalogued -->78<!-- /n -->`).
-- Earnings intelligence, balance collection, payout tracking, service health, and per-worker fleet keys.
-- Socket proxy (`sockguard`), LAN/Tailscale fence, isolation check, least-privilege containers and encrypted credentials.
-- Multi-currency earnings, Home Assistant integration and add-on, MCP server, and n8n nodes.
-- CashPilot-android companion.
-- Go/Wails Desktop 2.x with Secure VM support for `macvm`, `winvm` and `linuxvm`.
-- CashPilotClub brand transition across the product, catalog, documentation and distribution stores.
+- A catalog of <!-- n:live -->64<!-- /n --> earners. CashPilotClub starts <!-- n:docker -->31<!-- /n --> of them in Docker and reads balances from <!-- n:collectors_live -->19<!-- /n --> providers.
+- Earnings history, payout tracking and service health for each machine, in the currency you pick.
+- A fence between the earners and your home network, with a check that shows if it works.
+- A desktop app, with a Secure VM on macOS, and an Android companion app.
+- Connections to Home Assistant, n8n and AI assistants.
 
-## v4.0 — Unified Rust Server, Worker & Desktop
+## v4.0 — One app in Rust — Shipped ✅
 
-**Status: In progress / final parity.** A single shared Rust workspace under `apps/server`, `apps/worker` and `apps/desktop` uses a shared Leptos UI. The lockstep 4.0.0 release replaces the Python server and worker and the Go/Wails Desktop while retaining their behavior. It provides a full 3.x/2.x upgrade path. `.cpbackup` files remain service identity and volume bundles for service backup and restore. The pre-4.0.0 rollback uses the database snapshot and saved configuration described in [UPGRADING.md](UPGRADING.md). Release images cover `amd64` and `arm64`, the `:latest` tag stays frozen on the 3.x line, and the release completes `CashPilotClub` branding across docs, catalog entries and stores.
+**The server, the workers and the desktop app are now one project in Rust with one version number, and your data moves over.**
 
-## v4.1 — Fenced Browser Desktops, In-App VNC & Zero-Config Mesh
+- It replaces the Python server and the earlier desktop app. Your history, settings and keys stay. [UPGRADING.md](UPGRADING.md) has the steps.
+- It runs on Intel, AMD and Arm machines.
+- The `:latest` image tag stays on 3.x for now, so nobody moves to 4.0 by accident.
+- Later 4.0.x versions bring back the desktop features that 4.0.0 does not have yet: the Secure VM on macOS, commands from your server, services through a proxy, backup and restore of a service's data, and deleting old history.
 
-Managed Chrome (the default) and Firefox run inside hardened, LAN-fenced Docker containers. Renderer sandboxing stays on through custom seccomp and AppArmor profiles. WebRTC and Private Network Access are locked, and VNC is UDS-only. The shared Web and Desktop UI embeds an offline `noVNC` viewer with clipboard auto-sync off and a one-way Type drawer. Zero-CDP profile telemetry comes from `cashpilot-browser-probe`. `iroh` provides zero-config QUIC pairing with automatic LAN UDP upgrade plus optional direct TLS or self-hosted relay. Declarative desired-state reconciliation uses `cashpilot-fleet.yml` and SQLite, with zero secrets in YAML.
+## v4.1 — Browser earners in a fenced container
 
-## v4.1.x / v4.2 — Multi-VM VNC Viewer
+**Earners that need a browser get their own Chrome in a container, and you open it from your dashboard.**
 
-Secure VM grows from one VM to N named VMs per worker. `macvm` uses Tart, `linuxvm` uses KVM with `virtio-vsock` and `cashpilot-guestd`, and `winvm` uses Hyper-V with `hv_sock` loopback VNC for Home and Pro. Every VM uses the same in-app `noVNC` viewer and declarative reconciler. Sibling VM-to-VM isolation is proven as part of reconciliation.
+- **Fenced Chrome.** It runs apart from your own browser and is fenced off your home network.
+- **Its screen in your dashboard.** You sign in to an earner there, with no extra program and no open port. Your clipboard is never shared by itself.
+- **Status at a glance.** The dashboard shows if an extension is installed and signed in, for the extensions it can read.
+- **Verified connections.** You can turn on encryption between your server and its workers, where each side checks the other. Opening a browser on another machine needs it.
+- **People who only look.** You add and remove them, and reset their passwords, in Settings.
+- **Secure VM on Linux** in the desktop app.
 
-## v4.2 / v4.3 — Multi-Brain P2P Federation
+## v4.1.1 — Connect machines without network setup
 
-Multiple CashPilotClub Web servers and Desktop apps link over the same `iroh` identity without a central server. Authoritative owners sign delta snapshots. Each peer gets configurable ACLs with presets and granular scopes, 0 ms revocation, a server-side view-only VNC guard and a zero-secret wire rule. Workers use active-passive leases so one owner remains authoritative during failover.
+**You pair a machine behind another router with a short-lived code. You open no port.**
 
-## Release guardrails
+- The connection is optional and direct where possible. You can also run your own relay.
+- The desktop app gets the Secure VM on Windows, after tests on real machines.
 
-- Keep existing `CASHPILOT_*` names, `drumsergio/cashpilot*` images and `GeiserX/CashPilot` links compatible during every upgrade.
-- Keep rollback files verifiable before replacing a running installation.
-- Keep catalog counts and generated README tables synchronized with `scripts/generate_readme_tables.py`.
-- Do not claim an earnings figure for a service. The dashboard reports what the user's own workers collect.
+## v4.1.x — Firefox
 
-See [docs/roadmap.md](docs/roadmap.md) for the design rationale and user-facing migration notes.
+**You can choose Firefox instead of Chrome for browser earners.** An optional helper extension shows the status of earners that Chrome alone cannot report.
+
+## v4.2 — Several Secure VMs and one file for your fleet
+
+**You run several Secure VMs on one machine and describe your whole fleet in one file.**
+
+- Every VM opens in the same screen as the browsers, and the VMs cannot reach each other.
+- You write what should run on each machine, and CashPilotClub keeps it that way. The file holds no passwords or keys.
+
+## v4.2 / v4.3 — Link several servers
+
+**You link your own servers and desktop apps, with no central service in between.**
+
+- You decide what each linked server may see or do, and you can end that at once.
+- If one of your servers stops, another one can take over its workers.
+
+## Mobile — The whole dashboard on iOS and Android
+
+**Status: planned, no version set yet.** Everything the web dashboard shows, on your phone, read from your own server.
+
+- **iOS app, new.** It signs in to your CashPilotClub server and shows your balances, earnings, services, fleet, payouts and alerts. It only follows your server: it runs no earners and watches no other app on the iPhone.
+- **Android app, optional full view.** The app keeps watching the earning apps on the phone. Owners who want it can also turn on the full dashboard, with the same content as the web.
+- **Same rules as the web.** Your phone talks to your server directly, with no account or service of ours in between, and the sign-in is kept in the phone's secure storage.
+
+## What we promise in every release
+
+- The names of settings, images and links stay compatible when you upgrade.
+- Your data is backed up before an upgrade changes it. That backup does not hold your Compose files or settings files, so [save those yourself first](UPGRADING.md#back-up-before-changing-anything).
+- We never promise earnings. The dashboard shows what your own machines report.
+
+The technical details are in [docs/roadmap.md](docs/roadmap.md).
