@@ -12,6 +12,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub mod bind_mounts;
 pub mod fix_owner;
 pub mod priv_drop;
 
