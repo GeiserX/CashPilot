@@ -622,9 +622,8 @@ mod tests {
 
     #[test]
     fn every_text_is_used_and_every_used_text_exists() {
-        let source = include_str!("texts.rs")
-            .split("#[cfg(test)]\nmod tests")
-            .next();
+        let source = include_str!("texts.rs").replace('\r', "");
+        let source = source.split("#[cfg(test)]\nmod tests").next();
         let quoted: std::collections::BTreeSet<_> =
             source.unwrap().split('"').skip(1).step_by(2).collect();
         for key in messages()["en"].keys() {

@@ -189,6 +189,7 @@ fn the_setup_asks_before_it_replaces_an_earlier_version() {
     }
     let winget = "packaging/desktop/manifests/winget/GeiserX.CashPilotDesktop.installer.yaml";
     let winget = std::fs::read_to_string(workspace().join(winget)).unwrap();
+    let winget = winget.replace('\r', "");
     for code in [
         "!define EXIT_EARLIER_VERSION_STAYS 66",
         "!define EXIT_STILL_OPEN 67",
