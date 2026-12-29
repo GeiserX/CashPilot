@@ -638,6 +638,10 @@ function Set-CutOffProgram {
     Stop-SetupHalfway
     # The next setup removes this one first of all, so it is no part of what has to stay.
     Remove-Item -Force "$uninstaller.$new" -ErrorAction SilentlyContinue
+    # Depending on the moment, the ended setup had already renamed the old uninstaller. The next setup
+    # gives it its name back before it looks at the program, so that is done here for each run alike.
+    if (-not (Test-Path $uninstaller)) { Move-Item "$uninstaller.$kept" $uninstaller }
+    Check ((Test-Path $uninstaller) -and -not (Test-Path "$uninstaller.$kept")) 'seeded: the old uninstaller has its own name'
     $file = [IO.File]::Open($exe, 'Open', 'ReadWrite', 'None')
     try { $file.SetLength(1MB) } finally { $file.Dispose() }
     $version = (Get-Item $exe).VersionInfo.FileVersion
