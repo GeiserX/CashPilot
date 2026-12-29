@@ -44,6 +44,10 @@ cashpilot-socket-proxy: invalid CASHPILOT_PROXY_BIND_MOUNTS / CASHPILOT_COMPOSE_
 
 **What to do.** Keep Desktop 2.3.0 installed and remove the Secure VM there: open **Security**, press **Remove the Secure VM**, then **Remove it**. macOS asks for your administrator password. This removes the VM, the earners in it and their sign-ins, so save what you need first. Then install the new version.
 
+If you still want the Secure VM, stay on 2.3.0 for now.
+
+If the new version does not start because of the Secure VM, install 2.3.0 again from https://github.com/GeiserX/CashPilot-Desktop/releases/tag/v2.3.0, remove the Secure VM there, and then install the new version again.
+
 ---
 
 ## 4.0.0: Back up first and upgrade the server before the workers

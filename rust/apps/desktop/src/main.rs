@@ -554,7 +554,7 @@ fn macvm_refusal(
 ) -> Option<&'static str> {
     let is_macvm = matches!(parsed, Ok(cli::Command::MacVm { .. }) | Err("macvm"));
     (on_macos && is_macvm).then_some(
-        "This version cannot manage a Secure VM on macOS, and nothing was changed. UPGRADING.md says how to remove the one of an earlier version.",
+        "This version cannot manage a Secure VM on macOS, and nothing was changed. To remove one that an earlier version set up, see https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md",
     )
 }
 
@@ -903,6 +903,10 @@ mod tests {
                 "{text}"
             );
             assert!(text.contains("nothing was changed"), "{text}");
+            assert!(
+                text.ends_with(" see https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md"),
+                "{text}"
+            );
             // Other systems still answer it themselves.
             assert_eq!(macvm_refusal(&parsed, false), None, "{args:?}");
         }
