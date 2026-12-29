@@ -36,7 +36,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::time::Duration;
 
-use cashpilot_wallet_seed::add_phrase;
+use cashpilot_wallet_seed::{NOT_ROOT, add_phrase};
 pub use cashpilot_wallet_seed::{SIA_WORDS, normalize_phrase, phrase_problem};
 
 /// Internal label hint naming the env item whose seed lives in a file, and that file.
@@ -687,8 +687,8 @@ async fn create_file_helper(
 
 /// Put the wallet in its file before the service's container is created (Go
 /// `prepareWallet`, `seedfile.go:220-360`). `live_seed` is the phrase the container being
-/// replaced carries in its env (`""` when none), and `old` its ID. Every refusal comes before any
-/// write.
+/// replaced carries in its env (`""` when none), and `old` its ID. `root`: the
+/// service runs as root, so it can read the file. Every refusal comes before any write.
 #[allow(clippy::too_many_arguments)]
 pub async fn prepare_wallet(
     session: &EngineSession,
@@ -699,6 +699,7 @@ pub async fn prepare_wallet(
     live_seed: &str,
     old: Option<&str>,
     image: &str,
+    root: bool,
     name: &str,
     service_name: &str,
     mounts: &[MountSpec],
@@ -728,7 +729,7 @@ pub async fn prepare_wallet(
         &stored,
         live_seed,
         old,
-        (image, name),
+        (image, root, name),
         service_name,
         progress,
     )
@@ -755,7 +756,7 @@ async fn prepare_with_helper(
     stored: &str,
     live_seed: &str,
     old: Option<&str>,
-    (image, name): (&str, &str),
+    (image, root, name): (&str, bool, &str),
     service_name: &str,
     progress: &(dyn Fn(&str) + Send + Sync),
 ) -> Result<(Option<SeedFile>, WalletReport), ContainerError> {
@@ -780,6 +781,9 @@ async fn prepare_with_helper(
             ..WalletReport::default()
         };
         return Ok((None, report));
+    }
+    if !root {
+        return Err(wallet_err(NOT_ROOT));
     }
 
     // The file has no phrase. What the node ran with before (the replaced container's

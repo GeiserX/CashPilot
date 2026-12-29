@@ -15,7 +15,9 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use bytes::Bytes;
-use cashpilot_wallet_seed::{PhraseProblem, add_phrase, check_phrase, normalize_phrase};
+use cashpilot_wallet_seed::{
+    NOT_ROOT, PhraseProblem, add_phrase, check_phrase, normalize_phrase, runs_as_root,
+};
 use cashpilot_worker_runtime::{DockerClient, DockerError, MAX_RESPONSE_BYTES};
 use regex::Regex;
 use serde_json::{Value, json};
@@ -285,14 +287,24 @@ async fn generate_seed(
     Ok((extracted_phrase, address))
 }
 
+/// The user of an image, `None` when it is not known. Docker leaves the name out when it is empty.
+fn image_user(config: &Value) -> Option<&str> {
+    match config.as_object()?.get("User") {
+        None | Some(Value::Null) => Some(""),
+        Some(user) => user.as_str(),
+    }
+}
+
 /// Put the wallet in its file before the container is created; remove the seed variable from `env`
-/// (`wallet_seed.prepare`).
+/// (`wallet_seed.prepare`). `image_config` is what Docker says about the image: a
+/// container of the worker always runs as the user of its image.
 #[allow(clippy::too_many_arguments)]
 pub async fn prepare(
     docker: &DockerClient,
     svc: Option<&Value>,
     container_name: &str,
     image: &str,
+    image_config: &Value,
     env: &mut BTreeMap<String, String>,
     volumes: &[(String, String, String)],
     wanted: Option<&Value>,
@@ -428,6 +440,13 @@ pub async fn prepare(
                 "address": null,
                 "phrase": null,
             })));
+        }
+        if !runs_as_root(None, image_user(image_config)) {
+            return Err(WalletSeedRefused {
+                status: StatusCode::CONFLICT,
+                code: "wallet_write",
+                message: NOT_ROOT.to_owned(),
+            });
         }
         let mut address: Option<String> = None;
         if mode == "keep" {
