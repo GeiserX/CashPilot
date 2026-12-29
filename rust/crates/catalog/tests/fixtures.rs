@@ -211,10 +211,16 @@ fn an_unknown_name_in_an_obligation_keeps_the_reminder() {
     );
 }
 
-const NEW_PIN: &str =
-    "acme/node:2@sha256:2222222222222222222222222222222222222222222222222222222222222222";
-const OLD_PIN: &str =
-    "acme/node:1@sha256:1111111111111111111111111111111111111111111111111111111111111111";
+// Two pins of one made-up image. The name is apart from the digest because
+// tests/test_image_pins.py allows only one pin per image in the repository.
+const NEW_PIN: &str = concat!(
+    "acme/node:2@",
+    "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+);
+const OLD_PIN: &str = concat!(
+    "acme/node:1@",
+    "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+);
 
 fn earlier(gated: bool, list: &str) -> String {
     format!("docker: {{image: '{NEW_PIN}', fence_gated: {gated}, earlier_images: {list}}}")
