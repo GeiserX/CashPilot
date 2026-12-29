@@ -75,7 +75,7 @@ This page says what CashPilotClub does today and what comes next. Plans can chan
 ## What we promise in every release
 
 - The names of settings, images and links stay compatible when you upgrade.
-- A backup is saved before an upgrade changes your data, so you can go back.
+- Your data is backed up before an upgrade changes it. That backup does not hold your Compose files or settings files, so [save those yourself first](UPGRADING.md#back-up-before-changing-anything).
 - We never promise earnings. The dashboard shows what your own machines report.
 
 The technical details are in [docs/roadmap.md](docs/roadmap.md).
