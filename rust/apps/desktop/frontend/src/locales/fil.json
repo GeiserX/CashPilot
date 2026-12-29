@@ -250,7 +250,7 @@
   "mode.retryFirewall": "Subukang muli ang pag-alis sa firewall",
   "mode.card.title": "Paano tumatakbo ang computer na ito",
   "boot.starting.title": "Sinisimulan ang CashPilotClub…",
-  "boot.starting.body": "Maaaring umabot ng isang minuto ang unang pagsisimula sa computer na ito.",
+  "boot.starting.body": "Maaaring umabot ito ng isang minuto.",
   "boot.failed.slow": "Hindi natapos ang pagsisimula ng CashPilotClub sa loob ng {seconds, plural, one {# segundo} other {# segundo}}. Patuloy itong naghihintay: kusang lilipat ang page na ito kapag handa na ang CashPilotClub.",
   "boot.failed.title": "Hindi nakapagsimula ang CashPilotClub",
   "boot.failed.retry": "Subukang muli",

@@ -250,7 +250,7 @@
   "mode.retryFirewall": "Tentar remover do firewall de novo",
   "mode.card.title": "Como este computador funciona",
   "boot.starting.title": "Iniciando o CashPilotClub…",
-  "boot.starting.body": "A primeira inicialização neste computador pode levar um minuto.",
+  "boot.starting.body": "Isso pode levar um minuto.",
   "boot.failed.slow": "O CashPilotClub não terminou de iniciar em {seconds, plural, one {# segundo} other {# segundos}}. Ele continua aguardando: esta página avança sozinha quando o CashPilotClub estiver pronto.",
   "boot.failed.title": "O CashPilotClub não conseguiu iniciar",
   "boot.failed.retry": "Tentar novamente",

@@ -250,7 +250,7 @@
   "mode.retryFirewall": "Reintentar la limpieza del firewall",
   "mode.card.title": "Cómo funciona este ordenador",
   "boot.starting.title": "Iniciando CashPilotClub…",
-  "boot.starting.body": "El primer inicio en este ordenador puede tardar un minuto.",
+  "boot.starting.body": "Esto puede tardar un minuto.",
   "boot.failed.slow": "CashPilotClub no terminó de iniciarse en {seconds, plural, one {# segundo} other {# segundos}}. Sigue esperando: esta página avanza sola cuando CashPilotClub esté listo.",
   "boot.failed.title": "CashPilotClub no pudo iniciarse",
   "boot.failed.retry": "Reintentar",

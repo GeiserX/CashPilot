@@ -250,7 +250,7 @@
   "mode.retryFirewall": "Verwijderen uit firewall opnieuw proberen",
   "mode.card.title": "Hoe deze computer draait",
   "boot.starting.title": "CashPilotClub wordt gestart…",
-  "boot.starting.body": "De eerste start op deze computer kan een minuut duren.",
+  "boot.starting.body": "Dit kan een minuut duren.",
   "boot.failed.slow": "CashPilotClub is niet binnen {seconds, plural, one {# seconde} other {# seconden}} klaar met starten. Het blijft wachten: deze pagina gaat vanzelf verder als CashPilotClub klaar is.",
   "boot.failed.title": "CashPilotClub kon niet starten",
   "boot.failed.retry": "Opnieuw proberen",

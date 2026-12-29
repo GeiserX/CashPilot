@@ -250,7 +250,7 @@
   "mode.retryFirewall": "Firewall-Entfernung erneut versuchen",
   "mode.card.title": "Wie dieser Computer läuft",
   "boot.starting.title": "CashPilotClub wird gestartet …",
-  "boot.starting.body": "Der erste Start auf diesem Computer kann eine Minute dauern.",
+  "boot.starting.body": "Das kann eine Minute dauern.",
   "boot.failed.slow": "CashPilotClub ist nicht innerhalb von {seconds, plural, one {# Sekunde} other {# Sekunden}} fertig gestartet. Es wartet weiter: Diese Seite geht von selbst weiter, wenn CashPilotClub bereit ist.",
   "boot.failed.title": "CashPilotClub konnte nicht starten",
   "boot.failed.retry": "Erneut versuchen",
