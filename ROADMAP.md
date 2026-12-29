@@ -37,6 +37,14 @@ Secure VM grows from one VM to N named VMs per worker. `macvm` uses Tart, `linux
 
 Multiple CashPilotClub Web servers and Desktop apps link over the same `iroh` identity without a central server. Authoritative owners sign delta snapshots. Each peer gets configurable ACLs with presets and granular scopes, 0 ms revocation, a server-side view-only VNC guard and a zero-secret wire rule. Workers use active-passive leases so one owner remains authoritative during failover.
 
+## Mobile — The whole dashboard on iOS and Android
+
+**Status: planned, no version set yet.** Everything the web dashboard shows, on your phone, read from your own server.
+
+- **iOS app, new.** It signs in to your CashPilotClub server and shows your balances, earnings, services, fleet, payouts and alerts. It only follows your server: it runs no earners and watches no other app on the iPhone.
+- **Android app, optional full view.** The app keeps watching the earning apps on the phone. Owners who want it can also turn on the full dashboard, with the same content as the web.
+- **Same rules as the web.** Your phone talks to your server directly, with no account or service of ours in between, and the sign-in is kept in the phone's secure storage.
+
 ## Release guardrails
 
 - Keep existing `CASHPILOT_*` names, `drumsergio/cashpilot*` images and `GeiserX/CashPilot` links compatible during every upgrade.

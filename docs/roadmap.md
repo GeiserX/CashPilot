@@ -26,6 +26,10 @@ Each worker can reconcile N named Secure VMs through the same viewer. `macvm` pl
 
 CashPilotClub Web servers and Desktop apps can link over one `iroh` identity without a central server. The authoritative owner signs delta snapshots. Per-peer ACLs support presets, granular scopes and 0 ms revocation. The server enforces a view-only VNC guard and never puts secrets on the wire. Active-passive worker leases preserve one authoritative owner during failover.
 
+## Mobile — The whole dashboard on iOS and Android
+
+**Status: planned, no version set yet.** You will be able to check everything the web dashboard shows from your phone. A new iOS app signs in to your CashPilotClub server and shows balances, earnings, services, fleet, payouts and alerts. It only follows your server: it runs no earners and watches no other app on the iPhone. The Android app keeps watching the earning apps on the phone and gains an optional full view with the same content as the web. Both talk to your server directly, with no account or service of ours in between, and keep the sign-in in the phone's secure storage.
+
 ## Backup, migration and trust boundaries
 
 The worker creates and verifies encrypted `.cpbackup` bundles. Passphrase mode keeps the passphrase transient and performs encryption on the worker holding the volume. Public-key mode lets the worker encrypt to an operator-supplied public key without receiving the private key. Neither mode stores a passphrase or private key, and neither mode uploads a bundle to a third party. The private key never leaves the owner's machine. A restore is accepted only after the bundle is verified and the target volume is checked before the service starts.
