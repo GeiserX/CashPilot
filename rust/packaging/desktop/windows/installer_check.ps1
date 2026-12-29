@@ -555,7 +555,8 @@ function Check-SecondFileBlocked {
     Check-Same $before 'setup while the uninstaller cannot follow'
 }
 
-# The setup ends right after it replaced the program. The old uninstaller has its other name then.
+# The setup ends right after it replaced the program and renamed the old uninstaller. When it was
+# ended a moment before the second step, this does that step, so that each run begins alike.
 function Stop-SetupHalfway {
     $p, $held = Start-SetupThatStopsHalfway
     try {
@@ -563,9 +564,11 @@ function Stop-SetupHalfway {
         if (-not $p.HasExited) { $p.Kill(); $p.WaitForExit() }
     }
     finally { if ($held) { $held.Dispose() } }
+    if (Test-Path $uninstaller) { Move-Item -Force $uninstaller "$uninstaller.$kept" }
     $files = (Get-ChildItem -Force $installDir | Sort-Object Name | ForEach-Object Name) -join ', '
     Write-Host "      an ended setup left $files"
     Check ((Test-Path "$exe.$kept") -and (Test-Path "$uninstaller.$new") -and (Get-FileHash $exe).Hash -eq $script:newHash[$exe]) 'seeded: a setup that ended after the first file'
+    Check ((Test-Path "$uninstaller.$kept") -and -not (Test-Path $uninstaller)) 'seeded: the old uninstaller has its other name'
     Check ((Get-ItemProperty $uninstKey).DisplayVersion -eq '2.3.0') 'Windows still lists the version 2.3.0'
 }
 
@@ -633,15 +636,20 @@ function Check-FinishedThenRefused {
     Check-NewFiles
 }
 
+# Whether the file has this name and these bytes.
+function Check-File([string] $path, [string] $hash, [string] $what) {
+    $got = if (Test-Path $path) { (Get-FileHash $path).Hash } else { 'no file' }
+    Check ($got -eq $hash) "$what has its name and the same bytes (SHA-256 $got)"
+}
+
 # A setup that ended while it wrote the program: the first part of the real file, beside the kept one.
-function Set-CutOffProgram {
+function Set-CutOffProgram([string] $oldUninstaller) {
     Stop-SetupHalfway
-    # The next setup removes this one first of all, so it is no part of what has to stay.
+    # The next setup removes this one first of all, so it is no part of what has to stay. It also
+    # gives the old uninstaller its name back before it looks at the program, so that is done here.
     Remove-Item -Force "$uninstaller.$new" -ErrorAction SilentlyContinue
-    # Depending on the moment, the ended setup had already renamed the old uninstaller. The next setup
-    # gives it its name back before it looks at the program, so that is done here for each run alike.
-    if (-not (Test-Path $uninstaller)) { Move-Item "$uninstaller.$kept" $uninstaller }
-    Check ((Test-Path $uninstaller) -and -not (Test-Path "$uninstaller.$kept")) 'seeded: the old uninstaller has its own name'
+    Move-Item "$uninstaller.$kept" $uninstaller
+    Check-File $uninstaller $oldUninstaller 'seeded: the old uninstaller'
     $file = [IO.File]::Open($exe, 'Open', 'ReadWrite', 'None')
     try { $file.SetLength(1MB) } finally { $file.Dispose() }
     $version = (Get-Item $exe).VersionInfo.FileVersion
@@ -665,13 +673,19 @@ function Check-CutOffProgram {
     Seed-EarlierVersion '{"mode":"lead"}'
     Confirm-StandIn
     $before = Get-EarlierFiles
-    Set-CutOffProgram
+    $oldUninstaller = (Get-FileHash $uninstaller).Hash
+    $oldProgram = (Get-FileHash $exe).Hash
+    Set-CutOffProgram $oldUninstaller
     Check-HeldFile $exe 'the program'
     # Here the look at the program is good, and putting back the kept one is what fails.
     Check-HeldFile "$exe.$kept" 'the kept program'
+    Check-File $uninstaller $oldUninstaller 'after both: the old uninstaller'
+    Check-File "$exe.$kept" $oldProgram 'after both: the kept program'
     Check-SetupRefused $before 'after a program that was cut off'
+    Check-File $uninstaller $oldUninstaller 'put back: the old uninstaller'
+    Check-File $exe $oldProgram 'put back: the old program'
 
-    Set-CutOffProgram
+    Set-CutOffProgram $oldUninstaller
     Install-App
     Check-Installed
     Check-NewFiles
