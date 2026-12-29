@@ -79,7 +79,10 @@ A standalone Desktop needs no server.
 1. These steps assume 3.7. If you are on an older release, follow the
    earlier sections on this page to get to 3.7 first. Check the running
    image versions. Some older 3.7 downloads pointed to 3.6. Check that
-   `docker compose version` reports 2.24.0 or later.
+   `docker compose version` reports 2.24.0 or later. That is what
+   `docker-compose.yml` needs. With 2.20.1 to 2.23.3, for example on a
+   Synology NAS, take [the file for older Compose versions](https://geiserx.github.io/CashPilot/older-docker-compose/#existing-install)
+   from release 4.0.4 or later instead.
 2. Record the image versions and the data mounts on each host. Save the old
    Compose files, overrides, `.env`, proxy configuration and any external key
    files in a private folder outside the installation. Keep your original
