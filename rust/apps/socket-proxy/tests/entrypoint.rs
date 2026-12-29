@@ -72,6 +72,7 @@ fn bind_mount_validation_rejects_relative_trailing_slash_double_slash_and_dotdot
         "/srv/./storj",
         "/srv/../etc",
         "/srv/storj\n",
+        "/data,/data/sub",
     ] {
         assert!(
             validate_bind_mount(bad).is_err(),
@@ -103,16 +104,18 @@ fn build_allowed_bind_mounts_uses_placeholders_when_unset_and_combines_when_set(
     assert!(build_allowed_bind_mounts(None, Some("/mnt/../etc")).is_err());
 }
 
+/// The whole message: the inner path contains the outer one, so a part of it proves nothing.
+fn nested(outer: &str, inner: &str) -> String {
+    format!("nested bind mount paths \"{outer}\" and \"{inner}\" are not allowed; keep only one")
+}
+
 #[test]
 fn build_allowed_bind_mounts_refuses_nested_paths_and_allows_disjoint_or_duplicate() {
     // Nested paths inside CASHPILOT_PROXY_BIND_MOUNTS (both orders).
     for raw in ["/data,/data/sub", "/data/sub,/data"] {
         let err = build_allowed_bind_mounts(None, Some(raw))
             .expect_err("expected nested paths to be refused");
-        assert!(
-            err.contains("/data") && err.contains("/data/sub") && err.contains("keep only one"),
-            "expected both paths and guidance in error for {raw:?}, got: {err}"
-        );
+        assert_eq!(err, nested("/data", "/data/sub"), "{raw:?}");
     }
 
     // Nested paths across CASHPILOT_COMPOSE_DIR and CASHPILOT_PROXY_BIND_MOUNTS (both orders).
@@ -132,10 +135,7 @@ fn build_allowed_bind_mounts_refuses_nested_paths_and_allows_disjoint_or_duplica
     ] {
         let err = build_allowed_bind_mounts(Some(compose), Some(extra))
             .expect_err("expected nested compose/extra paths to be refused");
-        assert!(
-            err.contains(outer) && err.contains(inner) && err.contains("keep only one"),
-            "expected both paths and guidance in error, got: {err}"
-        );
+        assert_eq!(err, nested(outer, inner));
     }
 
     // Trailing slash and `.` / `..` segments are refused before serving.
@@ -188,16 +188,64 @@ fn prepare_refuses_nested_bind_mounts_at_start_and_clears_stale_digest() {
         ],
     };
     let err = prepare(&cfg).expect_err("prepare must refuse nested bind mounts");
-    assert!(
-        err.contains("/opt/cashpilot")
-            && err.contains("/opt/cashpilot/data")
-            && err.contains("keep only one"),
-        "unexpected error: {err}"
+    assert_eq!(
+        err,
+        format!(
+            "invalid CASHPILOT_PROXY_BIND_MOUNTS / CASHPILOT_COMPOSE_DIR: {}",
+            nested("/opt/cashpilot", "/opt/cashpilot/data")
+        )
     );
     assert_eq!(
         std::fs::read_to_string(&runtime_digest).unwrap().trim(),
         CUSTOM_POLICY_MARKER
     );
+}
+
+/// `CASHPILOT_COMPOSE_DIR` is one folder. A value with a comma would become several entries in
+/// sockguard's list, so it is left out. The proxy still starts and says what to change.
+#[test]
+fn a_compose_folder_with_a_comma_is_left_out_and_the_proxy_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    let (policy_path, baked_digest_path, _) = write_valid_policy_files(dir.path());
+    for value in ["/data,/data/sub", "/data,/other"] {
+        assert!(build_allowed_bind_mounts(Some(value), None).is_err());
+        for (binds, list) in [
+            (None, BIND_MOUNTS_UNSET),
+            (Some("/mnt/storj"), "/mnt/storj"),
+        ] {
+            // A 3.x Compose file also joins both values itself.
+            for joined in [None, Some(format!("{value},{list}"))] {
+                let vars = [
+                    ("CASHPILOT_COMPOSE_DIR", Some(value.to_owned())),
+                    ("CASHPILOT_PROXY_BIND_MOUNTS", binds.map(str::to_owned)),
+                    (SOCKGUARD_BIND_MOUNTS_ENV, joined),
+                ];
+                let launch = prepare(&LaunchConfig {
+                    baked_digest_path: baked_digest_path.clone(),
+                    runtime_digest_path: dir.path().join("run/policy.digest"),
+                    policy_path: policy_path.clone(),
+                    sockguard_bin: PathBuf::from("/sockguard"),
+                    env_vars: vars
+                        .into_iter()
+                        .filter_map(|(name, value)| Some((name.to_owned(), value?)))
+                        .collect(),
+                })
+                .expect("the proxy must start");
+                assert_eq!(
+                    launch.allowed_bind_mounts,
+                    format!("{COMPOSE_DIR_UNSET},{list}")
+                );
+                assert_eq!(
+                    launch.log_lines,
+                    [format!(
+                        "cashpilot-socket-proxy: CASHPILOT_COMPOSE_DIR={value} is not used, \
+                         because it has a comma and takes one folder. Set it to the folder of your \
+                         Compose file, and list other folders in CASHPILOT_PROXY_BIND_MOUNTS"
+                    )]
+                );
+            }
+        }
+    }
 }
 
 #[test]
