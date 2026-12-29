@@ -3559,25 +3559,37 @@ async fn guard_10_wallet_import_over_existing_different_wallet_refused() {
 /// wallet. It then belongs to root, which the node runs as, and only root can read it.
 #[tokio::test]
 async fn a_wallet_leaves_the_other_settings_of_the_node_as_they_are() {
-    for (mode, mode_after) in [(0o644, 0o600), (0o600, 0o600), (0o400, 0o400)] {
+    for (mode, mode_after) in [
+        (Some(0o644), 0o600),
+        (Some(0o600), 0o600),
+        (Some(0o400), 0o400),
+        // The node could not read these before.
+        (Some(0o200), 0o600),
+        (Some(0o040), 0o400),
+        (Some(0o000), 0o400),
+        // There is no file yet.
+        (None, 0o600),
+    ] {
         let tmp = tempfile::tempdir().unwrap();
         let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
         let phrase = format!("{}about", "abandon ".repeat(11));
-        let before = "# My node\nname: attic  # the old laptop\n\nstorage:\n  mode: 0644\n  volumes:\n  - /storage\nautoOpen: yes\n";
-        docker_state.lock().unwrap().readable_archives.insert(
-            (
-                "cashpilot-sia-hostd.wallet".into(),
-                "/run/cashpilot-secret/wallet/hostd.yml".into(),
-            ),
-            tar::write_files(&[tar::FileEntry {
-                name: "hostd.yml",
-                data: before.as_bytes(),
-                mode,
-                uid: 1000,
-                gid: 1001,
-                mtime: 1_700_000_000,
-            }]),
-        );
+        let before = mode.map_or("", |_| "# My node\nname: attic  # the old laptop\n\nstorage:\n  mode: 0644\n  volumes:\n  - /storage\nautoOpen: yes\n");
+        if let Some(mode) = mode {
+            docker_state.lock().unwrap().readable_archives.insert(
+                (
+                    "cashpilot-sia-hostd.wallet".into(),
+                    "/run/cashpilot-secret/wallet/hostd.yml".into(),
+                ),
+                tar::write_files(&[tar::FileEntry {
+                    name: "hostd.yml",
+                    data: before.as_bytes(),
+                    mode,
+                    uid: 1000,
+                    gid: 1001,
+                    mtime: 1_700_000_000,
+                }]),
+            );
+        }
         let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
         let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
         let (status, body) = post_deploy(
@@ -3602,7 +3614,11 @@ async fn a_wallet_leaves_the_other_settings_of_the_node_as_they_are() {
             panic!("{members:?}");
         };
         assert_eq!(file.name, "wallet/hostd.yml");
-        assert_eq!((file.mode, file.uid, file.gid), (mode_after, 0, 0));
+        assert_eq!(
+            (file.mode, file.uid, file.gid),
+            (mode_after, 0, 0),
+            "{mode:?}"
+        );
         assert_eq!(
             String::from_utf8_lossy(tar::data(archive, file).unwrap()),
             format!("{before}recoveryPhrase: {phrase}\n")

@@ -5606,7 +5606,12 @@ mod tests {
             (false, 0o644, 0o600),
             (false, 0o600, 0o600),
             (false, 0o400, 0o400),
+            // The node could not read these before.
+            (false, 0o200, 0o600),
+            (false, 0o040, 0o400),
+            (false, 0o000, 0o400),
             (true, 0o644, 0o644),
+            (true, 0o200, 0o200),
         ] {
             let owner = wallet::FileOwner {
                 mode,
