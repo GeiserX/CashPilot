@@ -32,6 +32,8 @@ commands, and [Backing up node identities](https://geiserx.github.io/CashPilot/b
 cashpilot-socket-proxy: invalid CASHPILOT_PROXY_BIND_MOUNTS / CASHPILOT_COMPOSE_DIR: nested bind mount paths "<outer>" and "<inner>" are not allowed; keep only one
 ```
 
+`CASHPILOT_COMPOSE_DIR` takes one folder. If its value has a comma, the proxy still starts, but it does not use that value and says so in its log.
+
 **What to do.** Edit `CASHPILOT_PROXY_BIND_MOUNTS` (and `CASHPILOT_COMPOSE_DIR` if set) in `.env` beside your Compose file, or in the **Allowed bind mounts** field on both `cashpilot-socket-proxy` and `cashpilot-worker` on Unraid, so no listed folder sits inside another. List only the exact folders each service mounts (for example, `/mnt/user/storj/identity,/mnt/user/storj/data` without `/mnt/user/storj`). Then restart the stack (`docker compose up -d`, or click **Apply** on Unraid).
 
 ---
