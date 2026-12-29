@@ -605,7 +605,7 @@ fn the_question_of_a_setup_has_an_answer_of_its_own() {
     };
     assert_eq!(ask(""), (Some(0), String::new()), "a new computer");
     // The program looks at the real computer, and one with a Secure VM keeps the earlier version.
-    let (code, usable) = ask(r#"{"mode":"lead"}"#);
+    let (code, usable) = ask(r#"{"mode":"lead","language":"en"}"#);
     if has_a_secure_vm(&OsVmHost) {
         assert_eq!((code, usable.is_empty()), (Some(3), false));
     } else {

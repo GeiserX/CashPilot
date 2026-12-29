@@ -835,7 +835,7 @@
   "uses_the_secure_vm": "versi Anda sebelumnya memakai Secure VM, dan versi ini belum bisa mengelolanya",
   "wait_for_the_program": "Tunggu sampai program ini selesai",
   "waits_for_the_helper": "Helper latar belakang sedang menyelesaikan pekerjaannya. Setelah itu jendela ini mengambil alih. Biasanya hanya beberapa detik",
-  "what_comes_back_later": "Versi ini belum memiliki semua yang ada di versi Anda sebelumnya. File cadangan yang Anda simpan tetap di tempatnya, dan Anda bisa memulihkannya mulai versi 4.0 berikutnya. Layanan Anda tetap berjalan.",
+  "what_comes_back_later": "Versi ini belum memiliki semua yang ada di versi Anda sebelumnya. File cadangan yang Anda simpan tetap di tempatnya, dan Anda bisa memulihkannya mulai dari versi 4.0 yang lebih baru. Layanan Anda tetap berjalan.",
   "what_to_do": "Yang harus dilakukan: {steps}.",
   "why": "Penyebab: {cause}."
  },
