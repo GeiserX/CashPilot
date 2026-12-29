@@ -478,8 +478,8 @@ pub async fn prepare(
             data: &content,
             // Only its owner can read a file with a wallet, so it belongs to root: the node runs
             // as root without capabilities and cannot read such a file of another user. A
-            // stricter mode stays.
-            mode: file.mode & 0o600,
+            // stricter mode stays when the owner can still read the file.
+            mode: (file.mode & 0o600) | 0o400,
             uid: 0,
             gid: 0,
             mtime: now,

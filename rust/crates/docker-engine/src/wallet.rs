@@ -839,9 +839,10 @@ async fn prepare_with_helper(
         owner: FileOwner::default(),
     });
     // Only its owner can read a file with a wallet, so it belongs to root: the node runs as root
-    // without capabilities and cannot read such a file of another user. A stricter mode stays.
+    // without capabilities and cannot read such a file of another user. A stricter mode stays
+    // when the owner can still read the file.
     let owner = FileOwner {
-        mode: prior.owner.mode & 0o600,
+        mode: (prior.owner.mode & 0o600) | 0o400,
         ..FileOwner::default()
     };
     let archive = file_tar(hint.base(), &content, owner);
