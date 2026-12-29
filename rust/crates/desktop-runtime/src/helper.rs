@@ -1248,11 +1248,32 @@ pub fn classify_windows_schtasks_query(
 
 /// Parse the language-independent PowerShell `Schedule.Service` task query output:
 /// - `Ok(None)` when the task is confirmed absent (`absent`, from HRESULT 0x80070002/0x80070003),
-/// - `Ok(Some(running))` when the task exists with numeric `TASK_STATE` `0..=4`,
-/// - `Err` on spawn/timeout/non-zero exit or unrecognized output.
+/// - `Ok(Some(running))` when the task exists with numeric `TASK_STATE` `1..=4`,
+/// - `Err` on spawn/timeout/non-zero exit or unrecognized output, and on state `0`: Windows does
+///   not know then whether the task runs, and a caller must not take that for "it does not run".
 pub fn parse_windows_ps_task_query(
     result: Result<(bool, String, String), String>,
 ) -> Result<Option<bool>, String> {
+    use crate::takeover::WindowsTaskState;
+    match windows_task_state_of(result)? {
+        Some(WindowsTaskState::Unknown) => {
+            Err("Windows does not say whether the task of the helper runs (state 0)".to_owned())
+        }
+        state => Ok(state.map(WindowsTaskState::is_running)),
+    }
+}
+
+/// The same answer, for a caller that asks only whether there is such a task. A task whose state
+/// Windows does not know is there.
+pub fn parse_windows_ps_task_exists(
+    result: Result<(bool, String, String), String>,
+) -> Result<bool, String> {
+    windows_task_state_of(result).map(|state| state.is_some())
+}
+
+fn windows_task_state_of(
+    result: Result<(bool, String, String), String>,
+) -> Result<Option<crate::takeover::WindowsTaskState>, String> {
     let (ok, stdout, stderr) = result?;
     if !ok {
         return Err(format!(
@@ -1264,8 +1285,7 @@ pub fn parse_windows_ps_task_query(
     if trimmed.eq_ignore_ascii_case("absent") {
         return Ok(None);
     }
-    let state = crate::takeover::parse_windows_task_state(trimmed)?;
-    Ok(Some(state.is_running()))
+    crate::takeover::parse_windows_task_state(trimmed).map(Some)
 }
 
 /// Resolve Windows task `(installed, running)` from `schtasks /query` and the
@@ -2554,11 +2574,16 @@ fn current_uid_string() -> String {
 }
 
 #[cfg(target_os = "windows")]
-pub(crate) fn query_windows_task_state(
+fn query_windows_task_state(task_name: &str, timeout: Duration) -> Result<Option<bool>, String> {
+    parse_windows_ps_task_query(ask_windows_task(task_name, "[string]$task.State", timeout))
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn query_windows_task_exists(
     task_name: &str,
     timeout: Duration,
-) -> Result<Option<bool>, String> {
-    parse_windows_ps_task_query(ask_windows_task(task_name, "[string]$task.State", timeout))
+) -> Result<bool, String> {
+    parse_windows_ps_task_exists(ask_windows_task(task_name, "[string]$task.State", timeout))
 }
 
 /// The program that the task starts, when that is all it does.

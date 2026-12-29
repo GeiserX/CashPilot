@@ -1217,6 +1217,8 @@ fn t13_windows_task_state_parses_numeric_codes_never_english_text() {
         parse_windows_task_state("2").unwrap(),
         WindowsTaskState::Queued
     );
+    // Windows starts a queued task by itself, so nothing may take it for one that is off.
+    assert!(parse_windows_task_state("2").unwrap().is_running());
     assert_eq!(
         parse_windows_task_state("1").unwrap(),
         WindowsTaskState::Disabled
