@@ -35,7 +35,8 @@ user that end with .old and .new stay.
 
 A setup that fails after an interrupted one must leave the version that Windows lists: the old one
 when the interrupted setup had not written the entry yet, the new one when it had. When the program
-has no version that can be read, the setup must end with 68 and leave every file.
+was cut off, the old one must come back and the setup must go on. While another program holds one of
+these files, the setup must end with 68 and leave every file.
 
 The helper runs once more, started by its task as at the sign-in. After a refused setup, a refused
 uninstall and an upgrade it runs again, and only once. A task that the user switched off stays off.
@@ -371,8 +372,7 @@ function Check-AppGone {
     Check (-not (Test-RunOnce)) "the RunOnce value $runOnceValue is gone"
 }
 
-# An earlier version, as its setup and its Settings leave it, and running. Without a version its
-# program has none.
+# An earlier version, as its setup and its Settings leave it, and running.
 function Seed-EarlierVersion([string] $config, [switch] $byTask, [string] $version = '2.3.0') {
     New-Item -ItemType Directory -Force -Path $installDir, (Join-Path $dataDir 'data') | Out-Null
     Set-Content -Path (Join-Path $dataDir 'config.json') -Value $config
@@ -633,23 +633,43 @@ function Check-FinishedThenRefused {
     Check-NewFiles
 }
 
-# Nobody can say which version the program is, so no file goes and none comes back.
-function Check-NoVersion {
-    Seed-EarlierVersion '{"mode":"lead"}'
-    Get-AppProcess | ForEach-Object { Stop-Process -Id $_.ProcessId -Force; Wait-Process -Id $_.ProcessId -Timeout 20 -ErrorAction SilentlyContinue }
-    Copy-Item $exe "$exe.$kept"
-    Set-Content -Path $exe -Value 'a program without a version'
-    Set-Content -Path "$uninstaller.$kept" -Value 'a kept uninstaller'
+# A setup that ended while it wrote the program: the first part of the real file, beside the kept one.
+function Set-CutOffProgram {
+    Stop-SetupHalfway
+    # The next setup removes this one first of all, so it is no part of what has to stay.
+    Remove-Item -Force "$uninstaller.$new" -ErrorAction SilentlyContinue
+    $file = [IO.File]::Open($exe, 'Open', 'ReadWrite', 'None')
+    try { $file.SetLength(1MB) } finally { $file.Dispose() }
+    $version = (Get-Item $exe).VersionInfo.FileVersion
+    Check (-not $version) "seeded: a program that was cut off has no version (got '$version')"
+    Check (Test-Path "$exe.$kept") 'seeded: the program of 2.3.0 is beside it'
+}
+
+# A setup cannot use a file that another program holds. It ends with 68 and every file is there.
+function Check-HeldFile([string] $path, [string] $what) {
     $before = Get-EarlierFiles
-    $got = Get-ExitCode $Installer @('/S')
-    Check ($got -eq 68) "a setup that cannot read the version of the program exits 68 (got $got)"
+    $held = [IO.File]::Open($path, 'Open', 'Read', 'None')
+    try { $got = Get-ExitCode $Installer @('/S') } finally { $held.Dispose() }
+    Check ($got -eq 68) "a setup while $what is held exits 68 (got $got)"
     $after = Get-EarlierFiles
-    Check ($after -ceq $before) 'it leaves every file as it was, the kept ones too'
+    Check ($after -ceq $before) "a setup while $what is held loses no file and changes none"
     if ($after -cne $before) { Write-Host "before:`n$before`nafter:`n$after" }
-    # The way out for the user: an uninstall, and then the setup.
-    $got = Get-ExitCode $script:realUninstaller @('/S', "_?=$installDir")
-    Check ($got -in 0, 2) "an uninstall works there (got $got)"
+}
+
+# A program that was cut off never keeps the user from an installation: the kept one comes back.
+function Check-CutOffProgram {
+    Seed-EarlierVersion '{"mode":"lead"}'
+    Confirm-StandIn
+    $before = Get-EarlierFiles
+    Set-CutOffProgram
+    Check-HeldFile $exe 'the program'
+    # Here the look at the program is good, and putting back the kept one is what fails.
+    Check-HeldFile "$exe.$kept" 'the kept program'
+    Check-SetupRefused $before 'after a program that was cut off'
+
+    Set-CutOffProgram
     Install-App
+    Check-Installed
     Check-NewFiles
 }
 
@@ -926,8 +946,8 @@ try {
         Check-FinishedThenRefused
     }
 
-    Start-Section 'old files beside a program without a version' {
-        Check-NoVersion
+    Start-Section 'a program that was cut off, beside the old one' {
+        Check-CutOffProgram
     }
 
     Start-Section 'the helper that its task started' {

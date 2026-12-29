@@ -170,8 +170,8 @@ the entry stays while the uninstaller could not remove a program file. The setup
 beside the old ones first, so a full disk leaves the old program whole. The old files go only when
 Windows lists the new version. Until then a fault puts them back, and the next setup tidies up
 after one that was interrupted: it removes the old files when Windows lists the version that the
-installed program itself has, and puts them back when not. When it cannot read that version, it
-changes nothing and ends with 68. A second setup or uninstaller at the same time ends with 67.
+installed program itself has, and puts them back when not, also when that program was cut off and
+has no version. When another program holds one of these files, it ends with 68. A second setup or uninstaller at the same time ends with 67.
 
 The uninstall command in the Windows entry always ends with 0. NSIS copies the uninstaller to the
 temporary folder, starts the copy and does not wait for it. A script has two ways to know what

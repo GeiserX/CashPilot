@@ -83,20 +83,17 @@ def test_an_interrupted_setup_is_repaired_and_only_by_its_own_names():
         "${EndIf}",
     ]
     # A kept file goes only when the setup before had finished. The program that stands here says
-    # that, and not the version of the setup that looks. Without an answer every file stays.
+    # that, and not the version of the setup that looks. Without an answer the kept files come back.
     assert block("!macro TidyUp", "!macroend") == [
         '${If} ${FileExists} "$INSTDIR\\${PRODUCT_EXECUTABLE}.${KEPT}"',
         '${OrIf} ${FileExists} "$INSTDIR\\uninstall.exe.${KEPT}"',
         'StrCpy $4 ""',
         '${If} ${FileExists} "$INSTDIR\\${PRODUCT_EXECUTABLE}"',
         "!insertmacro InstalledVersion",
-        '${If} $5 == ""',
-        "!insertmacro HelperAsBefore",
-        GIVE_UP,
-        "${EndIf}",
         'ReadRegStr $0 ${UNINST_ROOT} "${UNINST_KEY}" "DisplayVersion"',
         'ReadRegStr $1 ${UNINST_ROOT} "${UNINST_KEY}" "InstallLocation"',
-        "${If} $0 == $5",
+        '${If} $5 != ""',
+        "${AndIf} $0 == $5",
         '${AndIf} $1 == "$INSTDIR"',
         '${AndIf} ${FileExists} "$INSTDIR\\uninstall.exe"',
         'StrCpy $4 "finished"',
@@ -382,7 +379,7 @@ def test_windows_runs_the_setup_against_a_copy_that_cannot_be_replaced():
         " {\n        Check-Interrupted\n",
         " {\n        Check-InterruptedThenRefused\n",
         " {\n        Check-FinishedThenRefused\n",
-        " {\n        Check-NoVersion\n",
+        " {\n        Check-CutOffProgram\n",
         " {\n        Check-HelperTask\n",
         "        Install-App\n        Check-OtherHelperStays\n",
         "        Check-OtherTaskKeepsData $copy\n        & schtasks.exe /run ",

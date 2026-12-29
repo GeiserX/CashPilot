@@ -357,20 +357,18 @@ Var HelperOff
 # The version of this setup says nothing about that: it can be a later one. Otherwise the kept files
 # come back, so that PutBack never has only half of an earlier version. The program comes back
 # last: as long as it is the new one, its version says that the rest has to come back too.
+# A setup that finished leaves a whole program. One without a version was cut off while it was
+# written, so the kept files come back then too.
 !macro TidyUp
     ${If} ${FileExists} "$INSTDIR\${PRODUCT_EXECUTABLE}.${KEPT}"
     ${OrIf} ${FileExists} "$INSTDIR\uninstall.exe.${KEPT}"
         StrCpy $4 ""
         ${If} ${FileExists} "$INSTDIR\${PRODUCT_EXECUTABLE}"
             !insertmacro InstalledVersion
-            # Nobody can say which files are the right ones, so all of them stay.
-            ${If} $5 == ""
-                !insertmacro HelperAsBefore
-                !insertmacro GiveUp ${EXIT_FILE_BLOCKED} "$(FILEBLOCKED)"
-            ${EndIf}
             ReadRegStr $0 ${UNINST_ROOT} "${UNINST_KEY}" "DisplayVersion"
             ReadRegStr $1 ${UNINST_ROOT} "${UNINST_KEY}" "InstallLocation"
-            ${If} $0 == $5
+            ${If} $5 != ""
+            ${AndIf} $0 == $5
             ${AndIf} $1 == "$INSTDIR"
             ${AndIf} ${FileExists} "$INSTDIR\uninstall.exe"
                 StrCpy $4 "finished"
