@@ -91,6 +91,7 @@ body = """
 - Wallets: the node keeps its other settings when a wallet is added.
 - Desktop on macOS: `--macvm install`, `--macvm daemon` and `--macvm remove` now stop with a message and change nothing.
 - Socket proxy: it now refuses nested bind paths in `CASHPILOT_PROXY_BIND_MOUNTS` and `CASHPILOT_COMPOSE_DIR` at startup. It names both paths and exits until only one is kept.
+- Worker: an upgrade no longer stops a Mysterium node that runs the image of an earlier release. If 4.0.0 or 4.0.1 stopped your node, the new worker starts it again.
 {% endif %}\
 {% for group, commits in commits | group_by(attribute="group") %}
 ### {{ group | upper_first }}
