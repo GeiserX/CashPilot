@@ -157,6 +157,10 @@ hosts.
    from the dashboard, whatever version you come from. The current command has
    `--active-services=` in it. A running node keeps its old command until you
    redeploy it. The node keeps its identity and its data volume.
+   A node that runs the image of an earlier CashPilotClub release keeps running
+   after the upgrade. The dashboard shows when the catalog has a newer image.
+   Releases 4.0.0 and 4.0.1 stopped such a node. If yours is stopped, upgrade the
+   server and the worker to 4.0.2 or later, and the worker starts it again.
 
 ### Worker enrollment
 

@@ -37,6 +37,7 @@ pub(crate) fn validate(data: &mut Value) -> Check {
     {
         return Err("invalid docker.image_by_arch");
     }
+    earlier_images(docker)?;
     images(data)?;
     environment(data)?;
     volumes(data)?;
@@ -51,6 +52,37 @@ fn pinned(image: &str) -> bool {
                 .bytes()
                 .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
     })
+}
+
+/// `earlier_images`: pins of earlier releases that a running container may keep. Only for a
+/// fence-gated service, always with a digest, and never the image a deploy uses today.
+fn earlier_images(docker: &Value) -> Check {
+    let Some(earlier) = docker.get("earlier_images") else {
+        return Ok(());
+    };
+    let current = |image: &str| {
+        docker["image"] == image
+            || docker["image_by_arch"]
+                .as_object()
+                .is_some_and(|m| m.values().any(|v| v == image))
+    };
+    let tagged = |image: &str| {
+        let name = image.split('@').next().unwrap_or("");
+        let (_, tag) = name.rsplit_once(':').unwrap_or_default();
+        !tag.is_empty() && !tag.contains('/')
+    };
+    let valid = docker["fence_gated"] == true
+        && earlier.as_array().is_some_and(|images| {
+            images.iter().all(|v| {
+                v.as_str()
+                    .is_some_and(|image| pinned(image) && tagged(image) && !current(image))
+            })
+        });
+    if valid {
+        Ok(())
+    } else {
+        Err("invalid docker.earlier_images")
+    }
 }
 
 fn images(data: &Value) -> Check {
