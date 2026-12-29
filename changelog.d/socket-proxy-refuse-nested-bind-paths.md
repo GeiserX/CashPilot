@@ -1,0 +1,1 @@
+- The socket proxy now refuses nested bind paths in `CASHPILOT_PROXY_BIND_MOUNTS` and `CASHPILOT_COMPOSE_DIR` at startup, naming both paths and exiting until only one is kept.

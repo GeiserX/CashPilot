@@ -22,6 +22,20 @@ commands, and [Backing up node identities](https://geiserx.github.io/CashPilot/b
 
 ---
 
+## 4.0.2: socket proxy refuses nested bind paths
+
+**Affects you if** you set `CASHPILOT_PROXY_BIND_MOUNTS` or `CASHPILOT_COMPOSE_DIR` and one listed folder sits inside another (for example, both `/mnt/user/storj` and `/mnt/user/storj/data`, or a path inside `CASHPILOT_COMPOSE_DIR`). Default installs leave both variables unset and are not affected.
+
+**What changes.** The socket proxy now refuses nested bind paths at startup. If any two listed folders are nested, `cashpilot-socket-proxy` exits before serving with an error that names both paths:
+
+```text
+cashpilot-socket-proxy: invalid CASHPILOT_PROXY_BIND_MOUNTS / CASHPILOT_COMPOSE_DIR: nested bind mount paths "<outer>" and "<inner>" are not allowed; keep only one
+```
+
+**What to do.** Edit `CASHPILOT_PROXY_BIND_MOUNTS` (and `CASHPILOT_COMPOSE_DIR` if set) in `.env` beside your Compose file, or in the **Allowed bind mounts** field on both `cashpilot-socket-proxy` and `cashpilot-worker` on Unraid, so no listed folder sits inside another. List only the exact folders each service mounts (for example, `/mnt/user/storj/identity,/mnt/user/storj/data` without `/mnt/user/storj`). Then restart the stack (`docker compose up -d`, or click **Apply** on Unraid).
+
+---
+
 ## 4.0.0: Back up first and upgrade the server before the workers
 
 ### What changed

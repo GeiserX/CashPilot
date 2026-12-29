@@ -13,8 +13,8 @@
 //! - Atomically writes the verified digest to `/run/cashpilot-docker/policy.digest`.
 
 use cashpilot_socket_policy::{
-    DEFAULT_DIGEST_PATH, Profile, digest as embedded_digest, digest_of, policy as baked_policy,
-    write_custom_policy_marker, write_digest_file,
+    DEFAULT_DIGEST_PATH, Profile, bind_mounts::find_nested_pair, digest as embedded_digest,
+    digest_of, policy as baked_policy, write_custom_policy_marker, write_digest_file,
 };
 use std::{
     env,
@@ -156,6 +156,17 @@ pub fn build_allowed_bind_mounts(
     }
     if extra_count == 0 {
         entries.push(BIND_MOUNTS_UNSET.to_owned());
+    }
+
+    let configured: Vec<&str> = entries
+        .iter()
+        .map(String::as_str)
+        .filter(|p| *p != COMPOSE_DIR_UNSET && *p != BIND_MOUNTS_UNSET)
+        .collect();
+    if let Some((outer, inner)) = find_nested_pair(&configured) {
+        return Err(format!(
+            "nested bind mount paths {outer:?} and {inner:?} are not allowed; keep only one"
+        ));
     }
 
     Ok(entries.join(","))
