@@ -1615,6 +1615,9 @@
           },
           "docker": {
             "image": "mysteriumnetwork/myst:1.42.0-alpine@sha256:2d76ea87229a8cabcebd79cd2fe6bda6b41c45d159d5a710a8c6eda06fc5bd23",
+            "earlier_images": [
+              "mysteriumnetwork/myst:1.39.9-alpine@sha256:f89347d244efeeaf29555e876404cf8aebcd41561c5cbed06c365ba64beb8564"
+            ],
             "runtime": "runc",
             "runtime_reason": "gVisor gives it no iptables-nft and no kernel WireGuard, which it needs to carry traffic.",
             "platforms": [
@@ -15056,6 +15059,9 @@
           },
           "docker": {
             "image": "mysteriumnetwork/myst:1.42.0-alpine@sha256:2d76ea87229a8cabcebd79cd2fe6bda6b41c45d159d5a710a8c6eda06fc5bd23",
+            "earlier_images": [
+              "mysteriumnetwork/myst:1.39.9-alpine@sha256:f89347d244efeeaf29555e876404cf8aebcd41561c5cbed06c365ba64beb8564"
+            ],
             "runtime": "runc",
             "runtime_reason": "gVisor no le da iptables-nft ni WireGuard del kernel, que necesita para transportar tr\u00e1fico.",
             "platforms": [
@@ -29804,6 +29810,9 @@
           },
           "docker": {
             "image": "mysteriumnetwork/myst:1.42.0-alpine@sha256:2d76ea87229a8cabcebd79cd2fe6bda6b41c45d159d5a710a8c6eda06fc5bd23",
+            "earlier_images": [
+              "mysteriumnetwork/myst:1.39.9-alpine@sha256:f89347d244efeeaf29555e876404cf8aebcd41561c5cbed06c365ba64beb8564"
+            ],
             "runtime": "runc",
             "runtime_reason": "gVisor gives it no iptables-nft and no kernel WireGuard, which it needs to carry traffic.",
             "platforms": [
