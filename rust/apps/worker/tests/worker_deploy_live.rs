@@ -3555,8 +3555,8 @@ async fn guard_10_wallet_import_over_existing_different_wallet_refused() {
     handle.abort();
 }
 
-/// The config file of a node keeps its settings, their text, its comments and its owner when it
-/// gets a wallet, and then only the owner can read it.
+/// The config file of a node keeps its settings, their text and its comments when it gets a
+/// wallet. It then belongs to root, which the node runs as, and only root can read it.
 #[tokio::test]
 async fn a_wallet_leaves_the_other_settings_of_the_node_as_they_are() {
     for (mode, mode_after) in [(0o644, 0o600), (0o600, 0o600), (0o400, 0o400)] {
@@ -3602,7 +3602,7 @@ async fn a_wallet_leaves_the_other_settings_of_the_node_as_they_are() {
             panic!("{members:?}");
         };
         assert_eq!(file.name, "wallet/hostd.yml");
-        assert_eq!((file.mode, file.uid, file.gid), (mode_after, 1000, 1001));
+        assert_eq!((file.mode, file.uid, file.gid), (mode_after, 0, 0));
         assert_eq!(
             String::from_utf8_lossy(tar::data(archive, file).unwrap()),
             format!("{before}recoveryPhrase: {phrase}\n")

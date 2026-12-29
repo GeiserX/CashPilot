@@ -5585,9 +5585,9 @@ mod tests {
         handle.abort();
     }
 
-    /// The config file of a node keeps its settings, their text, its comments and its owner when
-    /// it gets a wallet, and then only the owner can read it. When the deploy fails, the file is
-    /// as it was, its mode too.
+    /// The config file of a node keeps its settings, their text and its comments when it gets a
+    /// wallet. It then belongs to root, which the node runs as, and only root can read it. When
+    /// the deploy fails, the file is as it was, its mode and its owner too.
     #[tokio::test]
     async fn a_wallet_leaves_the_other_settings_of_the_node_as_they_are() {
         const FILE: &str = "/data/hostd.yml";
@@ -5626,9 +5626,11 @@ mod tests {
             };
             let g = state.lock().unwrap();
             assert_eq!(String::from_utf8_lossy(&g.files[FILE]), want);
+            let (uid, gid) = if fails { (1000, 1001) } else { (0, 0) };
             let after = wallet::FileOwner {
                 mode: mode_after,
-                ..owner
+                uid,
+                gid,
             };
             assert_eq!(g.owners[FILE], after, "{mode:o}");
             drop(g);
