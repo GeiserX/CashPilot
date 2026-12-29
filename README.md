@@ -15,7 +15,7 @@
   <a href="https://owndata.club/projects/cashpilot/"><img alt="Member of OwnDataClub" src="https://owndata.club/assets/badge/member.svg"></a>
 </p>
 
-<p align="center"><strong>Every earner, every box, one view.</strong><br><a href="https://cashpilot.club">cashpilot.club</a> · <a href="https://x.com/CashPilotClub">@CashPilotClub on X</a></p>
+<p align="center"><strong>Every earner, every box, one view.</strong><br><a href="https://cashpilot.club">cashpilot.club</a> · <a href="https://www.youtube.com/@CashPilotClub">YouTube</a> · <a href="https://www.instagram.com/cashpilot.club/">Instagram</a> · <a href="https://www.tiktok.com/@cashpilot.club">TikTok</a> · <a href="https://x.com/CashPilotClub">X</a> · <a href="https://discord.gg/UzsZYAh2yk">Discord</a> · <a href="https://www.reddit.com/r/CashPilotClub/">Reddit</a></p>
 
 <p align="center"><em>CashPilot is now CashPilotClub. Same project, same images and settings, new name.</em></p><!-- rename-notice -->
 
@@ -70,7 +70,7 @@ Earners are closed-source apps from third parties, so CashPilotClub treats each 
 
 ## Quick Start
 
-- **Desktop:** download CashPilotClub Desktop for macOS or Linux from [cashpilot.club/download](https://cashpilot.club/download/). For Windows, that page has version 2 until version 4 is ready there. It runs the earners on that computer.
+- **Desktop:** download CashPilotClub Desktop for Windows, macOS or Linux from [cashpilot.club/download](https://cashpilot.club/download/). It runs the earners on that computer.
 - **Unraid, TrueNAS SCALE and Umbrel:** install from each one's app store, as [App stores](https://geiserx.github.io/CashPilot/app-stores/) shows. In Unraid Apps, search for CashPilot and install it with the socket proxy and worker. TrueNAS has no socket proxy yet. On Umbrel, add the [community app store](https://github.com/GeiserX/umbrel-app-store). It installs the dashboard, a socket proxy and a worker, so the earners can run on the Umbrel itself.
 - **No Unraid licence yet?** Buy one through our [referral link](https://unraid.net/pricing?via=b4de8c). Referral link: CashPilotClub earns 10% of a licence, at no extra cost to you.
 - **Android:** install the [APK](https://github.com/GeiserX/CashPilot-android/releases/latest) to watch the earning apps on your phone. The phone does not run earners.
