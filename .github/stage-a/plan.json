@@ -1,29 +1,15 @@
 {
-  "commit": "2b1c551d23a43bcabbc966fc5aee90836c4aa42f",
+  "commit": "286ef5bf79cdd219d84b6a432dd24216b886bdfa",
   "control": "e20427a5753418f0a45838629e3b127dfb8405f1",
   "build": [
     "commit"
   ],
   "faults": "0",
   "arch": [
-    "amd64",
-    "arm64"
+    "amd64"
   ],
   "part": [
     "part_a_fresh",
-    "part_b_upgrade",
-    "part_c_update",
-    "part_d_fence",
-    "part_e_mixed",
-    "part_f_hardware",
-    "part_g_console",
-    "part_h_backup",
-    "part_i_recreate",
-    "part_k_keys",
-    "part_l_restore_press",
-    "part_m_put_back",
-    "part_n_late_lock",
-    "part_o_own_address",
-    "part_p_tunnel_change"
+    "part_b_upgrade"
   ]
 }

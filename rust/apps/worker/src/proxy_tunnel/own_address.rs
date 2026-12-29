@@ -131,6 +131,13 @@ async fn check_tunnel(state: &WorkerState, tunnel_id: &str, own: Option<&str>) {
     if status_of(&tunnel) != "running" || started_at(&tunnel) != found.run {
         return;
     }
+    // This box may have another address since: the next round compares with that one.
+    if found.reason == Reason::OwnAddress {
+        let now = ops::last_own_egress_ip(state).and_then(|ip| public_ip(&ip));
+        if now.is_some_and(|now| own != Some(now.as_str())) {
+            return;
+        }
+    }
     let Ok(members) = sidecar::members(state, &tunnel).await else {
         return;
     };

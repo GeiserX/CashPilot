@@ -283,6 +283,25 @@ pub async fn refresh_own_egress_ip(state: &WorkerState) -> Option<String> {
     crate::heartbeat::refresh_egress_ip(state).await
 }
 
+/// The public address the last lookup of this worker found, IPv4 or IPv6, without a new lookup.
+/// The LAN fence remembers IPv4 only.
+pub fn last_own_egress_ip(state: &WorkerState) -> Option<String> {
+    if let Some(ov) = state
+        .proxied
+        .egress_ip_override
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+    {
+        return ov;
+    }
+    let rt = state
+        .heartbeat_state
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    rt.egress_cache.as_ref().and_then(|(ip, _)| ip.clone())
+}
+
 /// The address a start or deploy of `name` compares its exit with. A copy the watchdog
 /// stopped gets a new lookup, because this box's address may have changed since.
 pub async fn own_egress_ip_for_copy(state: &WorkerState, name: &str) -> Option<String> {

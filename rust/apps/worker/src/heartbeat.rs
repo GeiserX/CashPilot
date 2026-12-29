@@ -528,11 +528,18 @@ pub async fn detect_egress_ip(state: &WorkerState) -> Option<String> {
     }
 
     let found = lookup_egress_ip(state).await;
-    state
+    let mut rt = state
         .heartbeat_state
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .egress_cache = Some((found.clone(), now));
+        .unwrap_or_else(|e| e.into_inner());
+    // A failure does not replace an address that a later lookup found in the meantime.
+    if found.is_none()
+        && let Some((Some(newer), fetched_at)) = &rt.egress_cache
+        && *fetched_at > now
+    {
+        return Some(newer.clone());
+    }
+    rt.egress_cache = Some((found.clone(), now));
     found
 }
 

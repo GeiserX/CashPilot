@@ -228,8 +228,13 @@ pub async fn trip_seen(
     if f_tunnel == TripFile::Tripped || f_gate == TripFile::Tripped {
         return Some(true);
     }
+    // A refusal says nothing about a run that ended before this look, or between the two looks.
+    // Docker never starts a gate again by itself.
+    let other_run =
+        |read: TripFile, now: &Value| read == TripFile::Refused && !same_run(initial, now);
     if f_tunnel != TripFile::Unread
         && f_gate != TripFile::Unread
+        && !other_run(f_tunnel, &reloaded)
         && !is_unknown(&reloaded, gate_c.as_ref())
     {
         return Some(false);
@@ -261,13 +266,9 @@ pub async fn trip_seen(
     if f2_tunnel == TripFile::Tripped || f2_gate == TripFile::Tripped {
         return Some(true);
     }
-    // A refusal says nothing about a run that ended between the two looks. Docker never starts
-    // a gate again by itself.
-    if f2_tunnel == TripFile::Refused && !same_run(&reloaded, &reloaded2) {
-        return None;
-    }
     if f2_tunnel != TripFile::Unread
         && f2_gate != TripFile::Unread
+        && !other_run(f2_tunnel, &reloaded2)
         && !is_unknown(&reloaded2, gate_c.as_ref())
     {
         return Some(false);
