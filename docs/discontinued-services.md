@@ -9,7 +9,7 @@ Services that were evaluated but are no longer listed in the catalog due to bein
 | Peer2Profit | Dead | Domain unreachable | Mar 2026 |
 | PacketShare | Dead | Signup process broken, no progress | Mar 2026 |
 | earn.cc | Dead | Signup broke in March 2026 and the site stopped resolving by August 2026 | Sep 2026 |
-| WizardGain | Dead | Indefinite maintenance, then the domain lost its name servers | Sep 2026 |
+| WizardGain | Dead | Closed to individuals: the site now sells proxy bandwidth to companies and offers no public accounts | Dec 2026 |
 | Koii Network | Dead | The domain now serves an unrelated online-casino site | Nov 2026 |
 | Network3 | Dead | network3.io redirects to an unrelated site, and network3.ai no longer answers | Nov 2026 |
 | GagaNode | Dead | The domain is parked and the dashboard no longer answers | Nov 2026 |
