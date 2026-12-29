@@ -92,12 +92,10 @@ struct WalletError {
     message: &'static str,
 }
 
-/// The node's config file: its text, its mode and its owner.
+/// The node's config file: its text and its mode.
 struct ConfigFile<'a> {
     raw: &'a [u8],
     mode: u32,
-    uid: u64,
-    gid: u64,
 }
 
 /// The file in `archive`. When there is none, an empty one that only its owner can read.
@@ -105,8 +103,6 @@ fn config_file(archive: Option<&[u8]>) -> Result<ConfigFile<'_>, ()> {
     let none = ConfigFile {
         raw: b"",
         mode: 0o600,
-        uid: 0,
-        gid: 0,
     };
     let Some(archive) = archive else {
         return Ok(none);
@@ -118,8 +114,6 @@ fn config_file(archive: Option<&[u8]>) -> Result<ConfigFile<'_>, ()> {
     Ok(ConfigFile {
         raw: tar::data(archive, member).map_err(|_| ())?,
         mode: member.mode & 0o7777,
-        uid: u64::try_from(member.uid).unwrap_or_default(),
-        gid: u64::try_from(member.gid).unwrap_or_default(),
     })
 }
 
@@ -463,10 +457,12 @@ pub async fn prepare(
         let tar_bytes = tar::write_files(&[tar::FileEntry {
             name: &format!("{MOUNT_NAME}/{file_name}"),
             data: &content,
-            // Only its owner can read a file with a wallet. A stricter mode stays.
+            // Only its owner can read a file with a wallet, so it belongs to root: the node runs
+            // as root without capabilities and cannot read such a file of another user. A
+            // stricter mode stays.
             mode: file.mode & 0o600,
-            uid: file.uid,
-            gid: file.gid,
+            uid: 0,
+            gid: 0,
             mtime: now,
         }]);
         docker
