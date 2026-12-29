@@ -1,0 +1,122 @@
+# A release-rehearsal check for the Desktop app's "store earner logins as a file" setting.
+# It runs the BUILT linux-amd64 application on throwaway GitHub runners and proves that, with the
+# setting on, a made-up earner login is kept OUT of the Docker container configuration while it
+# still reaches the started program; with the setting at its default, the login is in the container
+# configuration as expected. Two extra runs deliberately break the check to prove it can go red.
+#
+# It starts only on a login-proof/** branch, by a hand-made push; no other workflow starts on such a
+# push. It builds and publishes nothing, holds no write permission and no repository secret: the
+# ambient token is read-only and only reads one earlier build's amd64 package.
+name: Login-file rehearsal (amd64)
+
+on:
+  push:
+    branches: ["login-proof/**"]
+
+permissions:
+  contents: read # check out this branch for the proof script
+  actions: read # read the amd64 package built by an earlier run
+
+concurrency:
+  group: login-proof-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  proof:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The two real runs. Each must pass.
+          - name: file
+            mode: file
+            demo: ""
+            expect: ""
+          - name: control
+            mode: control
+            demo: ""
+            expect: ""
+          # The two deliberate-red runs. Each passes only when the script exits 1 AND prints the
+          # exact line below; any other outcome is red.
+          - name: demo-file-off
+            mode: file
+            demo: REHEARSAL_DEMO_FILE_OFF
+            expect: "the made-up login was found in the container config/volume/log"
+          - name: demo-grep-break
+            mode: file
+            demo: REHEARSAL_DEMO_GREP_BREAK
+            expect: "grep failed (rc=2)"
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # The amd64 package built by the test build at 983feccb2 (web view open to automation).
+      ART_RUN_ID: "52428032741"
+      ART_NAME: desktop-file-linux-amd64
+      PKG_SHA256: 318dffd7ffee140a1f2a166dafc85a376c5eddffd09e4497dc2ee51095802d38
+      # The catalog image:tag for honeygain, pulled first and then cut off from the network.
+      IMAGE: honeygain/honeygain:0.9.0@sha256:159d120caac9f482074d3e8d82d4cc247cd07e65af37bcc8e6b89c60674d5ed4
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the amd64 package from the earlier run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.ART_NAME }}
+          run-id: ${{ env.ART_RUN_ID }}
+          github-token: ${{ github.token }}
+          path: pkg
+
+      - name: Check the package is the exact build under test
+        run: echo "$PKG_SHA256  pkg/CashPilot-Desktop-linux-amd64.tar.gz" | sha256sum -c -
+
+      - name: Install the three documented application packages
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates \
+            libwebkit2gtk-4.1-0 \
+            libayatana-appindicator3-1
+
+      - name: Install the test tools
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            webkit2gtk-driver \
+            xvfb xauth dbus-x11 \
+            libgtk-3-0t64 libgl1-mesa-dri libegl1 libegl-mesa0 libgles2 libgl1 libglx-mesa0 \
+            libgdk-pixbuf-2.0-0 fonts-dejavu-core build-essential pkg-config libssl-dev
+          cargo install tauri-driver --version '=2.2.0' --locked --jobs 2 --root "$RUNNER_TEMP/cargo"
+          sudo install -m 0755 "$RUNNER_TEMP/cargo/bin/tauri-driver" /usr/local/bin/tauri-driver
+          dpkg-query -W libwebkit2gtk-4.1-0 webkit2gtk-driver libayatana-appindicator3-1
+
+      - name: Run the rehearsal (${{ matrix.name }})
+        run: |
+          script=.github/login-proof/rehearsal-file-login-inspect-proof.sh
+          app="$PWD/pkg/CashPilot-Desktop-linux-amd64.tar.gz"
+          run_proof() {
+            sudo env \
+              PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+              CASHPILOT_REHEARSAL_THROWAWAY=1 \
+              APP_TARBALL="$app" \
+              IMAGE="$IMAGE" \
+              "$@" \
+              bash "$script" "${{ matrix.mode }}"
+          }
+          if [ -z "${{ matrix.demo }}" ]; then
+            run_proof
+          else
+            set +e
+            out="$(run_proof "${{ matrix.demo }}=1" 2>&1)"
+            rc=$?
+            set -e
+            printf '%s\n' "$out"
+            if [ "$rc" != 1 ]; then
+              echo "::error::expected a deliberate red (exit 1), got exit $rc"; exit 1
+            fi
+            if ! printf '%s\n' "$out" | grep -qF -- "${{ matrix.expect }}"; then
+              echo "::error::the intended failure line was not printed"; exit 1
+            fi
+            echo "OK: deliberate red reproduced with the intended line"
+          fi
