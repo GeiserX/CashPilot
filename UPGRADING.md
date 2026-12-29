@@ -36,6 +36,16 @@ cashpilot-socket-proxy: invalid CASHPILOT_PROXY_BIND_MOUNTS / CASHPILOT_COMPOSE_
 
 ---
 
+## 4.0.2: keep Desktop 2.3.0 until its Secure VM is off your Mac
+
+**Affects you if** you set up the Secure VM in Desktop 2.3.0 on a Mac.
+
+**What changes.** Desktop 4.0.2 cannot manage that Secure VM. The commands `--macvm install`, `--macvm daemon` and `--macvm remove` stop with a message and change nothing.
+
+**What to do.** Keep Desktop 2.3.0 installed and remove the Secure VM there: open **Security**, press **Remove the Secure VM**, then **Remove it**. macOS asks for your administrator password. This removes the VM, the earners in it and their sign-ins, so save what you need first. Then install the new version.
+
+---
+
 ## 4.0.0: Back up first and upgrade the server before the workers
 
 ### What changed
@@ -268,48 +278,6 @@ the same if the new version is there already. In that case, install
 
 It is the same with the data of Desktop 1.x, which only 2.x can read. Install the last 2.x version,
 open it once, and then install 4.0.0.
-
-#### Remove the Secure VM of Desktop 2.x from a Mac
-
-The current version cannot manage it. The commands `--macvm install`, `--macvm daemon` and
-`--macvm remove` stop with a message and change nothing. Remove the Secure VM in the 2.x app that
-made it. If you cannot, do it in Terminal, signed in as the user who set it up. This deletes the VM
-and everything its services keep in it, so save what you need first. If you use your own
-`TART_HOME`, set it before you begin.
-
-1. Stop its background job, then stop and delete the VM. Go on only when the last command does not
-   list `CashPilot-VM` any more.
-
-   ```bash
-   root="/Library/Application Support/CashPilot/SecureVM"
-   tart="$root/bin/tart.app/Contents/MacOS/tart"
-   sudo launchctl bootout system/org.cashpilot.securevm
-   "$tart" stop CashPilot-VM
-   "$tart" delete CashPilot-VM
-   "$tart" list
-   ```
-
-2. In the same window, put the network settings back as they were:
-
-   ```bash
-   saved="$root/state/internet-sharing.orig"
-   sharing=/Library/Preferences/SystemConfiguration/com.apple.InternetSharing.default.plist
-   sudo pfctl -a com.apple/cashpilot-vm -F all
-   if sudo grep -qx absent "$saved"; then
-     sudo rm -f "$sharing"
-   elif sudo test -f "$saved"; then
-     sudo install -m 644 "$saved" "$sharing"
-   fi
-   ```
-
-3. Delete its files, then restart the Mac:
-
-   ```bash
-   sudo rm -f /Library/LaunchDaemons/org.cashpilot.securevm.plist
-   sudo rm -rf "$root"
-   ```
-
-The macOS download in `~/.tart/cache/IPSWs` stays. Delete it if you do not use Tart yourself.
 
 ### Go back to 3.7
 
