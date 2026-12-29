@@ -48,15 +48,21 @@ impl Started {
         state.stalls
     }
 
-    /// Wait for a reading that began after this call.
-    async fn read_again(&self, docker: &FakeDocker) {
-        let count = || {
-            let all = docker.requests();
-            // Both parts of a reading: the containers of this app, and those behind a proxy.
-            all.iter().filter(|r| r.contains("containers/json")).count()
+    /// Wait for the end of a reading that began after this call and was kept with the numbers of
+    /// each of `containers`, which run. For one of them the first new beat can be of a reading that
+    /// began before, and with the third the second has ended. The requests to Docker do not tell:
+    /// others ask too, and a reading can fail.
+    async fn read_again(&self, dir: &Path, containers: &[&str]) {
+        let beats = |container: &&str| -> f64 {
+            let all = "SELECT total(beats - no_counters) FROM usage_hourly WHERE container = ?1";
+            db(dir).query_row(all, [container], |r| r.get(0)).unwrap()
         };
-        let before = count();
-        until("another reading", || count() > before + 6).await;
+        let before: Vec<_> = containers.iter().map(beats).collect();
+        let kept = || {
+            let mut all = containers.iter().zip(&before);
+            all.all(|(container, was)| beats(container) > was + 2.0)
+        };
+        until("another reading", kept).await;
     }
 }
 
@@ -93,7 +99,7 @@ async fn what_the_containers_use_is_kept_and_answered() {
     docker.set_traffic(tunnel, 40, 70);
     until("the traffic", || app.traffic(name).1 > 0).await;
     until("the traffic of the proxy", || app.traffic(copy).1 > 0).await;
-    app.read_again(&docker).await;
+    app.read_again(dir.path(), &[name, copy]).await;
     assert_eq!(app.traffic(name), (5_000, 7_000));
     assert_eq!(app.traffic(copy), (30, 50));
 
@@ -121,9 +127,11 @@ async fn what_the_containers_use_is_kept_and_answered() {
 async fn a_docker_that_hangs_does_not_hold_up_the_end_of_the_app() {
     let dir = tempfile::tempdir().unwrap();
     let docker = FakeDocker::new(ENGINE);
+    docker.add(BUSY, "earner", "running", json!({}));
+    docker.set_traffic(BUSY, 1_000, 2_000);
     let app = open(&docker, dir.path());
     app.in_order().await;
-    app.read_again(&docker).await;
+    app.read_again(dir.path(), &[BUSY]).await;
     docker.hang();
     let before = docker.requests().len();
     until("a reading that hangs", || docker.requests().len() > before).await;
@@ -209,6 +217,8 @@ async fn the_server_gives_the_alert_also_while_docker_is_not_there() {
         add_usage(dir.path(), PROXIED, hour - back * 3600, 1_000);
     }
     a_silent_copy(&docker, dir.path());
+    docker.set_traffic(SILENT, 1_000, 2_000);
+    docker.set_traffic(&tunnel, 1_000, 2_000);
     app.bell_with(SILENT).await;
     app.bell_with(PROXIED).await;
     docker.set_down(true);
@@ -250,7 +260,7 @@ async fn the_server_gives_the_alert_also_while_docker_is_not_there() {
         for back in 0..2 {
             add_usage(dir.path(), SILENT, hour - back * 3600, sent);
         }
-        app.read_again(&docker).await;
+        app.read_again(dir.path(), &[PROXIED, SILENT]).await;
         assert_eq!(shown().await, (SERVER.to_owned(), yes, no), "{sent}");
         docker.set_down(true);
         tokio::time::sleep(Duration::from_millis(500)).await;
