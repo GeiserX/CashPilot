@@ -1,235 +1,31 @@
-# Builds and checks every Desktop file, and publishes none of them. It has no write
-# permission and no credentials; tests/test_desktop_build.py keeps it that way.
-# A push to desktop-trial/** is a trial: its files are unsigned and kept for one day.
+# TRIAL ONLY: the look at the first page on Debian 13, with the packed application of an earlier run.
 name: Desktop build
 
 on:
-  workflow_dispatch:
-  workflow_call:
-    inputs:
-      version:
-        type: string
-        required: true
   push:
-    branches: ["desktop-trial/**"]
+    branches: ["desktop-trial/debian-look*"]
 
 permissions:
   contents: read
-
-defaults:
-  run:
-    shell: bash
-    working-directory: rust
-
-env:
-  CARGO_INCREMENTAL: "0"
-  VERSION: ${{ inputs.version || format('0.0.{0}', github.run_number) }}
+  actions: read
 
 jobs:
-  frontend:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "26"
-          package-manager-cache: false
-      # No package needs its install script here, so none runs.
-      - name: Build the screens once for every system
-        working-directory: rust/apps/desktop/frontend
-        run: |
-          npm ci --ignore-scripts
-          npm run build
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: desktop-frontend
-          path: rust/apps/desktop/frontend/dist/
-          if-no-files-found: error
-          retention-days: 1
-
-  # cashpilot-env runs inside containers that may have no C library at all.
-  start-program:
+  look:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
-            name: linux-amd64
-            target: x86_64-unknown-linux-musl
-          - os: ubuntu-24.04-arm
-            name: linux-arm64
-            target: aarch64-unknown-linux-musl
+          - { os: ubuntu-24.04, name: linux-amd64 }
+          - { os: ubuntu-24.04-arm, name: linux-arm64 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    env:
-      NAME: ${{ matrix.name }}
-      TARGET: ${{ matrix.target }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build and test the start program
-        run: |
-          rustup target add "$TARGET"
-          cargo test --locked --release -p cashpilot-secret-shim --target "$TARGET"
-          cargo build --locked --release -p cashpilot-secret-shim --target "$TARGET"
-      - name: Check that it is static and starts in an empty root
-        run: |
-          bash packaging/desktop/linux/start_program.sh "target/$TARGET/release/cashpilot-env" "${TARGET%%-*}"
-          cp "target/$TARGET/release/cashpilot-env" "$RUNNER_TEMP/cashpilot-env-$NAME"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: desktop-start-program-${{ matrix.name }}
-          path: ${{ runner.temp }}/cashpilot-env-${{ matrix.name }}
-          if-no-files-found: error
-          retention-days: 1
-
-  native:
-    needs: [frontend, start-program]
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-latest
-            name: darwin-arm64
-          - os: macos-26-intel
-            name: darwin-amd64
-          - os: windows-latest
-            name: windows-amd64
-          - os: windows-11-arm
-            name: windows-arm64
-          # A program needs the glibc it was built with, and Debian 12 has 2.36. This has 2.35.
-          - os: ubuntu-22.04
-            name: linux-amd64
-          - os: ubuntu-22.04-arm
-            name: linux-arm64
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
-    permissions:
-      contents: read
-    env:
-      MACOSX_DEPLOYMENT_TARGET: "12.0"
-      NAME: ${{ matrix.name }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: desktop-frontend
-          path: rust/apps/desktop/frontend/dist
-      # Every application gets both: the Docker that it talks to can run on either processor.
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: desktop-start-program-*
-          merge-multiple: true
-          path: ${{ runner.temp }}/start-programs
-      # With this name set, a build without one of them, or with a wrong one, fails. A test of
-      # the application then looks for both in the finished program.
-      - name: Name the folder of the start programs
-        run: echo "CASHPILOT_START_PROGRAMS=$RUNNER_TEMP/start-programs" >> "$GITHUB_ENV"
-      - name: Install WebKitGTK and a virtual display
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev xvfb xauth dbus-x11 xdotool ffmpeg tesseract-ocr
-      - name: Set the version
-        run: bash packaging/desktop/version.sh "$VERSION"
-      - name: Build the application
-        run: cargo build --locked --release -p cashpilot-desktop --features gui
-      - name: Test the application
-        run: cargo test --locked --release -p cashpilot-desktop --features gui
-      - name: Find the version in the application
-        run: |
-          mkdir "$RUNNER_TEMP/desktop"
-          binary=target/release/cashpilot-desktop
-          if [ "$RUNNER_OS" = Windows ]; then binary=$binary.exe; fi
-          grep -aqF "v$VERSION" "$binary" || { echo "::error::the application does not hold v$VERSION"; exit 1; }
-          if grep -aqF "v$VERSION-other" "$binary"; then echo "::error::the version search matches anything"; exit 1; fi
-      - name: Pack and check the macOS application
-        if: runner.os == 'macOS'
-        run: |
-          python3 -IB packaging/desktop/macos/check.py --out "$RUNNER_TEMP/desktop" target/release/cashpilot-desktop
-          bash packaging/desktop/open.sh "$RUNNER_TEMP/desktop/CashPilot-Desktop-$NAME.zip"
-      - name: Pack and check the Linux application
-        if: runner.os == 'Linux'
-        run: |
-          python3 -IB packaging/desktop/linux/check.py --smoke --out "$RUNNER_TEMP/desktop" target/release/cashpilot-desktop
-          dbus-run-session -- xvfb-run -a -s "-screen 0 1200x800x24" bash packaging/desktop/open.sh "$RUNNER_TEMP/desktop/CashPilot-Desktop-$NAME.tar.gz"
-      - name: Check the portable Windows application
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          DESKTOP_RUNNER: ${{ runner.environment }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $exe = Join-Path $env:RUNNER_TEMP "desktop\CashPilot-Desktop-$env:NAME.exe"
-          Copy-Item -LiteralPath target/release/cashpilot-desktop.exe -Destination $exe
-          ./packaging/desktop/windows/check.ps1 -Candidate $exe -ExpectedVersion $env:VERSION -Arch ($env:NAME.Split('-')[1])
-          ./packaging/desktop/windows/open.ps1 -Application $exe
-      - name: Build and check the Windows setup
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          cargo run --locked --release -q -p cashpilot-desktop-shell --bin desktop-nsis-i18n -- --check
-          if ($LASTEXITCODE -ne 0) { throw 'packaging/desktop/windows/installer/i18n.nsh is stale' }
-          $makensis = ./packaging/desktop/windows/nsis.ps1
-          $out = Join-Path $env:RUNNER_TEMP desktop
-          $arch = $env:NAME.Split('-')[1]
-          $other = @{ amd64 = 'arm64'; arm64 = 'amd64' }[$arch]
-          $setup = Join-Path $out "CashPilot-Desktop-$env:NAME-setup.exe"
-          $portable = Join-Path $out "CashPilot-Desktop-$env:NAME.exe"
-          $wrong = Join-Path $env:RUNNER_TEMP 'other-processor-setup.exe'
-          # makensis moves into the script's folder, so every path is absolute.
-          $script = (Resolve-Path packaging/desktop/windows/installer/project.nsi).Path
-          foreach ($target in @(@($arch, $setup), @($other, $wrong))) {
-              & $makensis -V2 "-DARG_ARCH=$($target[0])" "-DARG_BINARY=$portable" "-DINFO_PRODUCTVERSION=$env:VERSION" "-DOUTFILE=$($target[1])" $script
-              if ($LASTEXITCODE -ne 0) { throw "makensis exited $LASTEXITCODE" }
-          }
-          $found = (Get-Item -LiteralPath $setup).VersionInfo.ProductVersion.Trim()
-          if ($found -cne $env:VERSION) { throw "the setup has version $found, expected $env:VERSION" }
-          ./packaging/desktop/windows/installer_check.ps1 -Installer $setup -Arch $arch -WrongInstaller $wrong
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: desktop-file-${{ matrix.name }}
-          path: ${{ runner.temp }}/desktop/
-          if-no-files-found: error
-          retention-days: 1
-
-  # Raspberry Pi OS is Debian. Its two current versions get only the packages the README names.
-  open-debian:
-    needs: native
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            name: linux-amd64
-            image: debian:12@sha256:b67460dbc208490b4a9bc304fbf64bdbba683ac535343686e2fe5639eeffd9e6
-          - os: ubuntu-24.04
-            name: linux-amd64
-            image: debian:13@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
-          - os: ubuntu-24.04-arm
-            name: linux-arm64
-            image: debian:12@sha256:b67460dbc208490b4a9bc304fbf64bdbba683ac535343686e2fe5639eeffd9e6
-          - os: ubuntu-24.04-arm
-            name: linux-arm64
-            image: debian:13@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
-    runs-on: ${{ matrix.os }}
-    container: ${{ matrix.image }}
+    container: debian:13@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
     timeout-minutes: 20
-    permissions:
-      contents: read
     env:
       NAME: ${{ matrix.name }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -237,40 +33,59 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: desktop-file-${{ matrix.name }}
-          path: files # In the workspace: runner.temp names a folder outside the container.
-      - name: Open the archive with the documented packages only
-        run: bash packaging/desktop/linux/debian.sh "../files/CashPilot-Desktop-$NAME.tar.gz"
-
-  collect:
-    needs: [start-program, native, open-debian]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: desktop-file-*
-          merge-multiple: true
-          path: ${{ runner.temp }}/files
-      - name: Require the exact files and write their checksums
-        working-directory: .
+          path: files
+          run-id: 52428032741
+          github-token: ${{ github.token }}
+      - name: The application passes, and its frame is kept
         run: |
-          bash .github/scripts/release-assets.sh render "v$VERSION" "$RUNNER_TEMP/assets" "$RUNNER_TEMP/files"
-          bash .github/scripts/release-assets.sh check "$RUNNER_TEMP/assets" desktop
-      - name: Fill the package manifests from these files
-        env:
-          DESKTOP_RENDER_ASSETS: ${{ runner.temp }}/manifest-input
+          mkdir ../frames
+          sed -i 's|^\t\tpage=.*linux/page.sh|\t\tcp "$scratch/window.png" "$FRAMES/app.png"\n&|' packaging/desktop/open.sh
+          grep -n -A1 'FRAMES' packaging/desktop/open.sh
+          FRAMES=$(realpath ../frames) bash packaging/desktop/linux/debian.sh "../files/CashPilot-Desktop-$NAME.tar.gz"
+          echo "== control: the earlier check on the same frame has to fail"
+          sed "s/'Welcome to'/'Welcome to CashPilotClub'/" packaging/desktop/linux/page.sh > packaging/desktop/linux/earlier.sh
+          if cmp -s packaging/desktop/linux/page.sh packaging/desktop/linux/earlier.sh; then echo "::error::no control"; exit 1; fi
+          if bash packaging/desktop/linux/earlier.sh ../frames/app.png; then echo "::error::the earlier check passes too"; exit 1; fi
+      - name: An empty window and a page without its style fail
         run: |
-          cp -R "$RUNNER_TEMP/assets" "$DESKTOP_RENDER_ASSETS"
-          cp apps/desktop/icons/icon.png "$DESKTOP_RENDER_ASSETS/"
-          bash packaging/desktop/manifests/render.sh "v$VERSION" "$RUNNER_TEMP/manifests"
+          apt-get install -y -qq --no-install-recommends python3-gi gir1.2-webkit2-4.1 > /dev/null
+          cat > /tmp/show.py <<'P'
+          import subprocess, sys
+          import gi
+          gi.require_version("Gtk", "3.0"); gi.require_version("WebKit2", "4.1")
+          from gi.repository import GLib, Gtk, WebKit2
+          html, picture, display = sys.argv[1:]
+          window = Gtk.Window(decorated=False, default_width=1200, default_height=800)
+          view = WebKit2.WebView(); window.add(view); window.show_all(); window.move(0, 0)
+          view.load_html(html, None)
+          def take():
+              subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "x11grab", "-video_size", "1200x800", "-i", display, "-frames:v", "1", picture], check=True)
+              Gtk.main_quit()
+          GLib.timeout_add_seconds(6, take)
+          Gtk.main()
+          P
+          export GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1
+          page='<h1>Welcome to CashPilotClub</h1><p>Let your spare resources earn in the background.</p><button>Get started</button>'
+          colour=$(sed -nE 's/^ *--bg-primary: *(#[0-9a-f]{6});.*/\1/p' apps/desktop/frontend/src/style.css | head -1)
+          style="<style>body{background:$colour;color:#f0f0f0;font:20px sans-serif;padding:80px}button{font-size:20px}</style>"
+          show() { xvfb-run -a -s "-screen 0 1200x800x24" sh -c 'python3 /tmp/show.py "$1" "$2" "$DISPLAY"' - "$1" "$2"; }
+          show "$style" ../frames/empty-dark.png
+          show "" ../frames/empty-white.png
+          show "$page" ../frames/no-style.png
+          show "$style$page" ../frames/control.png
+          fails() {
+            local said
+            if said=$(bash packaging/desktop/linux/page.sh "../frames/$1.png" 2>&1); then echo "::error::$1 passes: $said"; exit 1; fi
+            echo "$1 is refused: $said"
+            grep -qF -- "$2" <<< "$said" || { echo "::error::$1 is refused for another reason"; exit 1; }
+          }
+          fails empty-dark 'does not show "Welcome to"'
+          fails empty-white 'does not show "Welcome to"'
+          fails no-style 'most of the window has the colour ffffff'
+          echo "control, the same words with the colour: $(bash packaging/desktop/linux/page.sh ../frames/control.png)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
         with:
-          name: desktop-files
-          path: ${{ runner.temp }}/assets/
-          if-no-files-found: error
+          name: frames-${{ matrix.name }}
+          path: frames/
           retention-days: 1
