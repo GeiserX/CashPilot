@@ -3555,31 +3555,32 @@ async fn guard_10_wallet_import_over_existing_different_wallet_refused() {
     handle.abort();
 }
 
-/// The config file of a node keeps its settings, their text, its comments, its mode and its
-/// owner when it gets a wallet.
+/// The config file of a node keeps its settings, their text, its comments and its owner when it
+/// gets a wallet, and then only the owner can read it.
 #[tokio::test]
 async fn a_wallet_leaves_the_other_settings_of_the_node_as_they_are() {
-    let tmp = tempfile::tempdir().unwrap();
-    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
-    let phrase = format!("{}about", "abandon ".repeat(11));
-    let before = "# My node\nname: attic  # the old laptop\n\nstorage:\n  mode: 0644\n  volumes:\n  - /storage\nautoOpen: yes\n";
-    docker_state.lock().unwrap().readable_archives.insert(
-        (
-            "cashpilot-sia-hostd.wallet".into(),
-            "/run/cashpilot-secret/wallet/hostd.yml".into(),
-        ),
-        tar::write_files(&[tar::FileEntry {
-            name: "hostd.yml",
-            data: before.as_bytes(),
-            mode: 0o640,
-            uid: 1000,
-            gid: 1001,
-            mtime: 1_700_000_000,
-        }]),
-    );
-    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
-    let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
-    let (status, body) = post_deploy(
+    for (mode, mode_after) in [(0o644, 0o600), (0o600, 0o600), (0o400, 0o400)] {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        let phrase = format!("{}about", "abandon ".repeat(11));
+        let before = "# My node\nname: attic  # the old laptop\n\nstorage:\n  mode: 0644\n  volumes:\n  - /storage\nautoOpen: yes\n";
+        docker_state.lock().unwrap().readable_archives.insert(
+            (
+                "cashpilot-sia-hostd.wallet".into(),
+                "/run/cashpilot-secret/wallet/hostd.yml".into(),
+            ),
+            tar::write_files(&[tar::FileEntry {
+                name: "hostd.yml",
+                data: before.as_bytes(),
+                mode,
+                uid: 1000,
+                gid: 1001,
+                mtime: 1_700_000_000,
+            }]),
+        );
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+        let (status, body) = post_deploy(
         &router,
         "/api/containers/sia-hostd/deploy-checked",
         json!({
@@ -3590,24 +3591,25 @@ async fn a_wallet_leaves_the_other_settings_of_the_node_as_they_are() {
         }),
     )
     .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["wallet"]["created"], true);
-    let g = docker_state.lock().unwrap();
-    assert_eq!(g.written_archives.len(), 1);
-    let (_, folder, archive) = &g.written_archives[0];
-    assert_eq!(folder, "/run/cashpilot-secret");
-    let members = tar::members(archive, false).unwrap();
-    let [file] = &members[..] else {
-        panic!("{members:?}");
-    };
-    assert_eq!(file.name, "wallet/hostd.yml");
-    assert_eq!((file.mode, file.uid, file.gid), (0o640, 1000, 1001));
-    assert_eq!(
-        String::from_utf8_lossy(tar::data(archive, file).unwrap()),
-        format!("{before}recoveryPhrase: {phrase}\n")
-    );
-    drop(g);
-    handle.abort();
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["wallet"]["created"], true);
+        let g = docker_state.lock().unwrap();
+        assert_eq!(g.written_archives.len(), 1);
+        let (_, folder, archive) = &g.written_archives[0];
+        assert_eq!(folder, "/run/cashpilot-secret");
+        let members = tar::members(archive, false).unwrap();
+        let [file] = &members[..] else {
+            panic!("{members:?}");
+        };
+        assert_eq!(file.name, "wallet/hostd.yml");
+        assert_eq!((file.mode, file.uid, file.gid), (mode_after, 1000, 1001));
+        assert_eq!(
+            String::from_utf8_lossy(tar::data(archive, file).unwrap()),
+            format!("{before}recoveryPhrase: {phrase}\n")
+        );
+        drop(g);
+        handle.abort();
+    }
 }
 
 #[tokio::test]

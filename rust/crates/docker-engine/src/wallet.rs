@@ -834,7 +834,12 @@ async fn prepare_with_helper(
         content: b"{}\n".to_vec(),
         owner: FileOwner::default(),
     });
-    let archive = file_tar(hint.base(), &content, prior.owner);
+    // Only its owner can read a file with a wallet. A stricter mode stays.
+    let owner = FileOwner {
+        mode: prior.owner.mode & 0o600,
+        ..prior.owner
+    };
+    let archive = file_tar(hint.base(), &content, owner);
     progress(&format!(
         "Writing the wallet into {service_name}'s data volume"
     ));
