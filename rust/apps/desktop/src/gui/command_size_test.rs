@@ -5,12 +5,12 @@ use super::*;
 /// The most that the future of a command may take. Larger work goes in a `Box::pin` inside the
 /// command.
 ///
-/// Windows gives the main thread 1 MB. In a release build the future of a command is on that stack
-/// 33 times before it is on the heap: Tauri has it 3 times in its own future, and that one is 11
-/// times in the frames from the handler down to the task (4 + 3 + 2 in the handler and in the two
-/// `spawn`, 1 + 1 where tokio makes the task). The window needs about 51 KB below them. So this
-/// limit takes 51 + 33 * 8 = 315 KB, and more than half of the stack stays free.
-const LIMIT: usize = 8 * 1024;
+/// Windows gives the main thread 1 MB. In a release build the future that Tauri makes for a command
+/// is on that stack before it is on the heap. It takes 6 times the size here and 1.3 KB, and the
+/// frames from the handler down to the task hold it up to 11.5 times. The window needs about 51 KB
+/// below them. So this limit takes 51 + 11.5 * (6 * 6 + 1.3) = 480 KB, and half of the stack stays
+/// free. Measured in the release program for x86_64 with Tauri 2.13.
+const LIMIT: usize = 6 * 1024;
 
 /// The commands that answer at once have no future.
 const AT_ONCE: [&str; 3] = ["desktop_info", "take_setup_resume", "takeover_status"];

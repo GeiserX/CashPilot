@@ -42,10 +42,6 @@ jobs:
           sed -i 's|^\t\tpage=.*linux/page.sh|\t\tcp "$scratch/window.png" "$FRAMES/app.png"\n&|' packaging/desktop/open.sh
           grep -n -A1 'FRAMES' packaging/desktop/open.sh
           FRAMES=$(realpath ../frames) bash packaging/desktop/linux/debian.sh "../files/CashPilot-Desktop-$NAME.tar.gz"
-          echo "== control: the earlier check on the same frame has to fail"
-          sed "s/'Welcome to'/'Welcome to CashPilotClub'/" packaging/desktop/linux/page.sh > packaging/desktop/linux/earlier.sh
-          if cmp -s packaging/desktop/linux/page.sh packaging/desktop/linux/earlier.sh; then echo "::error::no control"; exit 1; fi
-          if bash packaging/desktop/linux/earlier.sh ../frames/app.png; then echo "::error::the earlier check passes too"; exit 1; fi
       - name: An empty window and a page without its style fail
         run: |
           apt-get install -y -qq --no-install-recommends python3-gi gir1.2-webkit2-4.1 > /dev/null
@@ -79,8 +75,8 @@ jobs:
             echo "$1 is refused: $said"
             grep -qF -- "$2" <<< "$said" || { echo "::error::$1 is refused for another reason"; exit 1; }
           }
-          fails empty-dark 'does not show "Welcome to"'
-          fails empty-white 'does not show "Welcome to"'
+          fails empty-dark 'does not show "Welcome to CashPilotClub"'
+          fails empty-white 'does not show "Welcome to CashPilotClub"'
           fails no-style 'most of the window has the colour ffffff'
           echo "control, the same words with the colour: $(bash packaging/desktop/linux/page.sh ../frames/control.png)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
