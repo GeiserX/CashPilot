@@ -19,6 +19,8 @@
 
 <p align="center"><em>CashPilot is now CashPilotClub. Same project, same images and settings, new name.</em></p><!-- rename-notice -->
 
+https://github.com/user-attachments/assets/cc89cce8-1194-4308-846e-62361fb6541b
+
 **Run passive-income apps on your own hardware without opening your home network.** CashPilotClub tracks <!-- n:live -->64<!-- /n --> bandwidth-sharing, DePIN, GPU, mining, storage and sensor earners, and starts <!-- n:docker -->31<!-- /n --> of them in Docker on your servers, NAS and desktops. New Docker installs fence every earner CashPilotClub starts off your LAN. CashPilotClub reads your balances from <!-- n:collectors_live -->19<!-- /n --> providers, and the Android companion watches the earning apps on your phone, so one dashboard shows what each box really earns.
 
 <p align="center">
