@@ -189,10 +189,10 @@ Then turn background earning on again in 4.0 if you used it.
 
 ### What the Desktop app cannot do yet
 
-These come with 4.0.1:
+These come with a later 4.0 version:
 
 - Backup and restore of the data of a service. The backup files you have stay on your disk,
-  and you can restore them from 4.0.1 on.
+  and you can restore them from that version on.
 - Services through a proxy.
 - The Secure VM, and commands from your server.
 - Deleting old history. All of it stays for now, so `retentionDays` in `config.json` has no effect.

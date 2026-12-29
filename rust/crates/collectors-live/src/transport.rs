@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use cashpilot_collectors::{ErrorKind, Output};
-use http::header::{COOKIE, HOST, LOCATION, SET_COOKIE, USER_AGENT};
+use http::header::{ACCEPT, COOKIE, HOST, LOCATION, SET_COOKIE, USER_AGENT};
 use http::{HeaderMap, HeaderName, HeaderValue, Method, Request, Uri};
 use http_body_util::{BodyExt, Full};
 use hyper::client::conn::http1;
@@ -883,6 +883,8 @@ impl HttpClient {
                 .map_err(|e| HttpError::InvalidUrl(e.to_string()))?,
         );
         req_headers.insert(USER_AGENT, HeaderValue::from_static(DEFAULT_USER_AGENT));
+        // As 3.x did. A provider can name its own, which replaces this one.
+        req_headers.insert(ACCEPT, HeaderValue::from_static("*/*"));
         if is_plain_http_via_http_proxy
             && let Some(auth) = parsed_proxy
                 .as_ref()

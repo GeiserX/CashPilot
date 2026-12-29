@@ -69,7 +69,12 @@ pub async fn collect(
     }
 
     let page = match client
-        .get_with_retry(&format!("{base}/"), &[], Some(&jar), true)
+        .get_with_retry(
+            &format!("{base}/"),
+            &[("Accept", "text/html")],
+            Some(&jar),
+            true,
+        )
         .await
     {
         Ok(r) => r,
@@ -106,6 +111,7 @@ pub async fn collect(
     if needs_api {
         let referer = format!("{base}/en");
         let headers = [
+            ("Accept", "application/json"),
             ("X-Requested-With", "XMLHttpRequest"),
             ("Referer", referer.as_str()),
             ("Origin", base),

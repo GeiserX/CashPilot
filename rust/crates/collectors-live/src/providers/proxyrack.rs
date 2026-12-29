@@ -9,6 +9,11 @@ use crate::transport::{EndpointOverrides, HttpClient};
 
 pub const DEFAULT_BASE: &str = "https://peer.proxyrack.com";
 
+/// ProxyRack answers 400 "Invalid headers" unless a request accepts JSON by name.
+fn headers(api_key: &str) -> [(&str, &str); 2] {
+    [("Api-Key", api_key), ("Accept", "application/json")]
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeviceRegisterOutcome {
     Registered,
@@ -25,7 +30,7 @@ pub async fn register_device(
     overrides: &EndpointOverrides,
 ) -> DeviceRegisterOutcome {
     let base = overrides.resolve("proxyrack", DEFAULT_BASE);
-    let headers = [("Api-Key", api_key)];
+    let headers = headers(api_key);
     let Ok(resp) = client
         .post_json(
             &format!("{base}/api/device/add"),
@@ -81,7 +86,7 @@ pub async fn collect(
         return Output::with_error(ErrorKind::Auth, "Authentication failed — check API key");
     }
     let base = overrides.resolve("proxyrack", DEFAULT_BASE);
-    let headers = [("Api-Key", api_key)];
+    let headers = headers(api_key);
     let balance_resp = match client
         .post_json(&format!("{base}/api/balance"), &headers, &json!({}), None)
         .await

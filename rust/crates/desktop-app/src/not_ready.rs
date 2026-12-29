@@ -156,23 +156,23 @@ pub const COMMANDS: &[(&str, &[&str])] = &[
 pub const ACCEPTED: &[(&str, &str)] = &[
     (
         "secureVm",
-        "An earlier version with the Secure VM is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade guard.",
+        "An earlier version with the Secure VM is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to a later 4.0 version behind the 2.x upgrade guard.",
     ),
     (
         "serverCommands",
-        "An earlier version that takes commands from its server is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade guard.",
+        "An earlier version that takes commands from its server is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to a later 4.0 version behind the 2.x upgrade guard.",
     ),
     (
         "route",
-        "An earlier version with a copy that uses a proxy is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade guard.",
+        "An earlier version with a copy that uses a proxy is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to a later 4.0 version behind the 2.x upgrade guard.",
     ),
     (
         "stateBackups",
-        "No new backup of the data of a service is made. An earlier version with such a backup on record is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade guard.",
+        "No new backup of the data of a service is made. An earlier version with such a backup on record is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to a later 4.0 version behind the 2.x upgrade guard.",
     ),
     (
         "stateRestore",
-        "The backups of an earlier version stay on the disk, untouched. An earlier version with a restore that did not finish is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to 4.0.1 behind the 2.x upgrade guard.",
+        "The backups of an earlier version stay on the disk, untouched. An earlier version with a restore that did not finish is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to a later 4.0 version behind the 2.x upgrade guard.",
     ),
 ];
 

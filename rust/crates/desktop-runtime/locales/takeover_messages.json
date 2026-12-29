@@ -100,7 +100,7 @@
   "uses_the_secure_vm": "يستخدم إصدارك السابق Secure VM، ولا يستطيع هذا الإصدار إدارتها بعد",
   "wait_for_the_program": "انتظر حتى ينتهي هذا البرنامج",
   "waits_for_the_helper": "يُنهي المساعد في الخلفية ما يقوم به. بعد ذلك تتولّى هذه النافذة العمل. يستغرق ذلك عادةً بضع ثوانٍ",
-  "what_comes_back_later": "لا يحتوي هذا الإصدار بعد على كل ما في إصدارك السابق. تبقى ملفات النسخ الاحتياطي التي حفظتها في مكانها، ويمكنك استعادتها ابتداءً من 4.0.1. تستمر خدماتك في العمل.",
+  "what_comes_back_later": "لا يحتوي هذا الإصدار بعد على كل ما في إصدارك السابق. تبقى ملفات النسخ الاحتياطي التي حفظتها في مكانها، ويمكنك استعادتها في إصدار لاحق من 4.0. تستمر خدماتك في العمل.",
   "what_to_do": "ما يجب فعله: {steps}.",
   "why": "السبب: {cause}."
  },
@@ -205,7 +205,7 @@
   "uses_the_secure_vm": "deine frühere Version nutzt die Secure VM, und diese Version kann sie noch nicht verwalten",
   "wait_for_the_program": "Warte, bis dieses Programm fertig ist",
   "waits_for_the_helper": "Der Hintergrundhelfer beendet noch, was er gerade tut. Dann übernimmt dieses Fenster. Das dauert meist ein paar Sekunden",
-  "what_comes_back_later": "Diese Version hat noch nicht alles, was deine frühere Version hat. Sicherungsdateien, die du gespeichert hast, bleiben, wo sie sind, und du kannst sie ab 4.0.1 wiederherstellen. Deine Dienste laufen weiter.",
+  "what_comes_back_later": "Diese Version hat noch nicht alles, was deine frühere Version hat. Sicherungsdateien, die du gespeichert hast, bleiben, wo sie sind, und du kannst sie mit einer späteren 4.0-Version wiederherstellen. Deine Dienste laufen weiter.",
   "what_to_do": "Was zu tun ist: {steps}.",
   "why": "Grund: {cause}."
  },
@@ -310,7 +310,7 @@
   "uses_the_secure_vm": "your earlier version uses the Secure VM, and this version cannot manage it yet",
   "wait_for_the_program": "Wait until this program has finished",
   "waits_for_the_helper": "The background helper is finishing what it is doing. Then this window takes over. This usually takes a few seconds",
-  "what_comes_back_later": "This version does not have everything yet that your earlier version has. Backup files that you saved stay where they are, and you can restore them from 4.0.1 on. Your services keep running.",
+  "what_comes_back_later": "This version does not have everything yet that your earlier version has. Backup files that you saved stay where they are, and you can restore them from a later 4.0 version on. Your services keep running.",
   "what_to_do": "What to do: {steps}.",
   "why": "Why: {cause}."
  },
@@ -415,7 +415,7 @@
   "uses_the_secure_vm": "tu versión anterior usa la Secure VM y esta versión todavía no puede gestionarla",
   "wait_for_the_program": "Espera a que este programa termine",
   "waits_for_the_helper": "El asistente en segundo plano está terminando lo que hace. Después, esta ventana toma el relevo. Suele tardar unos segundos",
-  "what_comes_back_later": "Esta versión todavía no tiene todo lo que tiene tu versión anterior. Los archivos de copia de seguridad que guardaste se quedan donde están y podrás restaurarlos a partir de la 4.0.1. Tus servicios siguen funcionando.",
+  "what_comes_back_later": "Esta versión todavía no tiene todo lo que tiene tu versión anterior. Los archivos de copia de seguridad que guardaste se quedan donde están y podrás restaurarlos a partir de una versión 4.0 posterior. Tus servicios siguen funcionando.",
   "what_to_do": "Qué hacer: {steps}.",
   "why": "Motivo: {cause}."
  },
@@ -520,7 +520,7 @@
   "uses_the_secure_vm": "ginagamit ng dati mong bersyon ang Secure VM, at hindi pa ito kayang pamahalaan ng bersyong ito",
   "wait_for_the_program": "Hintaying matapos ang program na ito",
   "waits_for_the_helper": "Tinatapos ng background helper ang ginagawa nito. Pagkatapos, ang window na ito ang hahalili. Karaniwang ilang segundo lang ito",
-  "what_comes_back_later": "Wala pa sa bersyong ito ang lahat ng nasa dati mong bersyon. Mananatili sa kinalalagyan ang mga backup file na na-save mo, at mare-restore mo ang mga ito simula sa 4.0.1. Tuloy ang takbo ng mga serbisyo mo.",
+  "what_comes_back_later": "Wala pa sa bersyong ito ang lahat ng nasa dati mong bersyon. Mananatili sa kinalalagyan ang mga backup file na na-save mo, at mare-restore mo ang mga ito simula sa mas bagong bersyong 4.0. Tuloy ang takbo ng mga serbisyo mo.",
   "what_to_do": "Ang gagawin: {steps}.",
   "why": "Dahilan: {cause}."
  },
@@ -625,7 +625,7 @@
   "uses_the_secure_vm": "votre version précédente utilise la Secure VM, et cette version ne peut pas encore la gérer",
   "wait_for_the_program": "Attendez que ce programme ait terminé",
   "waits_for_the_helper": "L'assistant en arrière-plan termine ce qu'il fait. Ensuite, cette fenêtre prend le relais. Cela prend généralement quelques secondes",
-  "what_comes_back_later": "Cette version n'a pas encore tout ce qu'a votre version précédente. Les fichiers de sauvegarde que vous avez enregistrés restent où ils sont, et vous pourrez les restaurer à partir de la 4.0.1. Vos services continuent de tourner.",
+  "what_comes_back_later": "Cette version n'a pas encore tout ce qu'a votre version précédente. Les fichiers de sauvegarde que vous avez enregistrés restent où ils sont, et vous pourrez les restaurer à partir d'une version 4.0 ultérieure. Vos services continuent de tourner.",
   "what_to_do": "Que faire : {steps}.",
   "why": "Raison : {cause}."
  },
@@ -730,7 +730,7 @@
   "uses_the_secure_vm": "आपका पिछला वर्शन Secure VM इस्तेमाल करता है, और यह वर्शन अभी उसे संभाल नहीं सकता",
   "wait_for_the_program": "इस प्रोग्राम के पूरा होने तक प्रतीक्षा करें",
   "waits_for_the_helper": "बैकग्राउंड हेल्पर अपना मौजूदा काम पूरा कर रहा है। उसके बाद यह विंडो काम सँभालेगी। इसमें आम तौर पर कुछ सेकंड लगते हैं",
-  "what_comes_back_later": "इस वर्शन में अभी वह सब नहीं है जो आपके पिछले वर्शन में है। आपकी सहेजी हुई बैकअप फ़ाइलें अपनी जगह पर रहती हैं, और 4.0.1 से आप उन्हें वापस ला सकेंगे। आपकी सेवाएँ चलती रहती हैं।",
+  "what_comes_back_later": "इस वर्शन में अभी वह सब नहीं है जो आपके पिछले वर्शन में है। आपकी सहेजी हुई बैकअप फ़ाइलें अपनी जगह पर रहती हैं, और बाद के किसी 4.0 वर्शन से आप उन्हें वापस ला सकेंगे। आपकी सेवाएँ चलती रहती हैं।",
   "what_to_do": "क्या करें: {steps}।",
   "why": "कारण: {cause}।"
  },
@@ -835,7 +835,7 @@
   "uses_the_secure_vm": "versi Anda sebelumnya memakai Secure VM, dan versi ini belum bisa mengelolanya",
   "wait_for_the_program": "Tunggu sampai program ini selesai",
   "waits_for_the_helper": "Helper latar belakang sedang menyelesaikan pekerjaannya. Setelah itu jendela ini mengambil alih. Biasanya hanya beberapa detik",
-  "what_comes_back_later": "Versi ini belum memiliki semua yang ada di versi Anda sebelumnya. File cadangan yang Anda simpan tetap di tempatnya, dan Anda bisa memulihkannya mulai 4.0.1. Layanan Anda tetap berjalan.",
+  "what_comes_back_later": "Versi ini belum memiliki semua yang ada di versi Anda sebelumnya. File cadangan yang Anda simpan tetap di tempatnya, dan Anda bisa memulihkannya mulai dari versi 4.0 yang lebih baru. Layanan Anda tetap berjalan.",
   "what_to_do": "Yang harus dilakukan: {steps}.",
   "why": "Penyebab: {cause}."
  },
@@ -940,7 +940,7 @@
   "uses_the_secure_vm": "la tua versione precedente usa la Secure VM e questa versione non può ancora gestirla",
   "wait_for_the_program": "Aspetta che questo programma abbia finito",
   "waits_for_the_helper": "L'helper in background sta finendo ciò che sta facendo. Poi subentra questa finestra. Di solito bastano pochi secondi",
-  "what_comes_back_later": "Questa versione non ha ancora tutto ciò che ha la tua versione precedente. I file di backup che hai salvato restano dove sono e potrai ripristinarli dalla 4.0.1 in poi. I tuoi servizi continuano a funzionare.",
+  "what_comes_back_later": "Questa versione non ha ancora tutto ciò che ha la tua versione precedente. I file di backup che hai salvato restano dove sono e potrai ripristinarli a partire da una versione 4.0 successiva. I tuoi servizi continuano a funzionare.",
   "what_to_do": "Cosa fare: {steps}.",
   "why": "Motivo: {cause}."
  },
@@ -1045,7 +1045,7 @@
   "uses_the_secure_vm": "以前のバージョンがSecure VM を使っていますが、このバージョンではまだ管理できません",
   "wait_for_the_program": "このプログラムが完了するまで待ってください",
   "waits_for_the_helper": "バックグラウンド ヘルパーが作業を終えています。その後、このウィンドウが引き継ぎます。通常は数秒で終わります",
-  "what_comes_back_later": "このバージョンには、以前のバージョンの機能がまだすべてはそろっていません。保存したバックアップファイルは元の場所に残り、4.0.1 以降で復元できます。サービスは動き続けます。",
+  "what_comes_back_later": "このバージョンには、以前のバージョンの機能がまだすべてはそろっていません。保存したバックアップファイルは元の場所に残り、今後の 4.0 バージョンで復元できます。サービスは動き続けます。",
   "what_to_do": "対処方法: {steps}。",
   "why": "原因: {cause}。"
  },
@@ -1150,7 +1150,7 @@
   "uses_the_secure_vm": "이전 버전이 Secure VM을 사용하고 있지만 이 버전은 아직 이를 관리할 수 없습니다",
   "wait_for_the_program": "이 프로그램이 끝날 때까지 기다리십시오",
   "waits_for_the_helper": "백그라운드 도우미가 하던 일을 마치는 중입니다. 그런 다음 이 창이 이어받습니다. 보통 몇 초 걸립니다",
-  "what_comes_back_later": "이 버전에는 아직 이전 버전의 모든 기능이 있지 않습니다. 저장한 백업 파일은 그 자리에 그대로 있으며 4.0.1부터 복원할 수 있습니다. 서비스는 계속 실행됩니다.",
+  "what_comes_back_later": "이 버전에는 아직 이전 버전의 모든 기능이 있지 않습니다. 저장한 백업 파일은 그 자리에 그대로 있으며 이후의 4.0 버전부터 복원할 수 있습니다. 서비스는 계속 실행됩니다.",
   "what_to_do": "해결 방법: {steps}.",
   "why": "원인: {cause}."
  },
@@ -1255,7 +1255,7 @@
   "uses_the_secure_vm": "je eerdere versie gebruikt de Secure VM, en deze versie kan die nog niet beheren",
   "wait_for_the_program": "Wacht tot dit programma klaar is",
   "waits_for_the_helper": "De achtergrondhelper maakt af waar die mee bezig is. Daarna neemt dit venster het over. Dat duurt meestal een paar seconden",
-  "what_comes_back_later": "Deze versie heeft nog niet alles wat je eerdere versie heeft. Back-upbestanden die je hebt opgeslagen blijven staan waar ze staan, en je kunt ze vanaf 4.0.1 terugzetten. Je diensten blijven draaien.",
+  "what_comes_back_later": "Deze versie heeft nog niet alles wat je eerdere versie heeft. Back-upbestanden die je hebt opgeslagen blijven staan waar ze staan, en je kunt ze vanaf een latere 4.0-versie terugzetten. Je diensten blijven draaien.",
   "what_to_do": "Wat je kunt doen: {steps}.",
   "why": "Reden: {cause}."
  },
@@ -1360,7 +1360,7 @@
   "uses_the_secure_vm": "Twoja wcześniejsza wersja używa Secure VM, a ta wersja nie potrafi jej jeszcze obsługiwać",
   "wait_for_the_program": "Poczekaj, aż ten program skończy pracę",
   "waits_for_the_helper": "Pomocnik w tle kończy to, co robi. Potem pracę przejmie to okno. Zwykle trwa to kilka sekund",
-  "what_comes_back_later": "Ta wersja nie ma jeszcze wszystkiego, co ma Twoja wcześniejsza wersja. Zapisane przez Ciebie pliki kopii zapasowych zostają na swoim miejscu i od wersji 4.0.1 będzie można je przywrócić. Twoje usługi działają dalej.",
+  "what_comes_back_later": "Ta wersja nie ma jeszcze wszystkiego, co ma Twoja wcześniejsza wersja. Zapisane przez Ciebie pliki kopii zapasowych zostają na swoim miejscu i od późniejszej wersji 4.0 będzie można je przywrócić. Twoje usługi działają dalej.",
   "what_to_do": "Co zrobić: {steps}.",
   "why": "Przyczyna: {cause}."
  },
@@ -1465,7 +1465,7 @@
   "uses_the_secure_vm": "sua versão anterior usa a Secure VM, e esta versão ainda não consegue gerenciá-la",
   "wait_for_the_program": "Espere este programa terminar",
   "waits_for_the_helper": "O auxiliar em segundo plano está terminando o que está fazendo. Depois, esta janela assume. Isso costuma levar alguns segundos",
-  "what_comes_back_later": "Esta versão ainda não tem tudo o que sua versão anterior tem. Os arquivos de backup que você salvou ficam onde estão, e você poderá restaurá-los a partir da 4.0.1. Seus serviços continuam funcionando.",
+  "what_comes_back_later": "Esta versão ainda não tem tudo o que sua versão anterior tem. Os arquivos de backup que você salvou ficam onde estão, e você poderá restaurá-los a partir de uma versão 4.0 posterior. Seus serviços continuam funcionando.",
   "what_to_do": "O que fazer: {steps}.",
   "why": "Motivo: {cause}."
  },
@@ -1570,7 +1570,7 @@
   "uses_the_secure_vm": "ваша прежняя версия использует Secure VM, а эта версия ещё не умеет ею управлять",
   "wait_for_the_program": "Подождите, пока эта программа закончит работу",
   "waits_for_the_helper": "Фоновый помощник заканчивает то, что делает. Затем работу продолжит это окно. Обычно это занимает несколько секунд",
-  "what_comes_back_later": "В этой версии пока есть не всё, что было в прежней. Сохранённые вами файлы резервных копий остаются на месте, и начиная с 4.0.1 их можно будет восстановить. Ваши сервисы продолжают работать.",
+  "what_comes_back_later": "В этой версии пока есть не всё, что было в прежней. Сохранённые вами файлы резервных копий остаются на месте, и начиная с одной из следующих версий 4.0 их можно будет восстановить. Ваши сервисы продолжают работать.",
   "what_to_do": "Что делать: {steps}.",
   "why": "Причина: {cause}."
  },
@@ -1675,7 +1675,7 @@
   "uses_the_secure_vm": "เวอร์ชันก่อนหน้าของคุณใช้ Secure VM และเวอร์ชันนี้ยังจัดการไม่ได้",
   "wait_for_the_program": "รอจนกว่าโปรแกรมนี้จะทำงานเสร็จ",
   "waits_for_the_helper": "ตัวช่วยเบื้องหลังกำลังทำงานที่ค้างอยู่ให้เสร็จ จากนั้นหน้าต่างนี้จะทำงานต่อ ปกติใช้เวลาไม่กี่วินาที",
-  "what_comes_back_later": "เวอร์ชันนี้ยังไม่มีทุกอย่างที่เวอร์ชันก่อนหน้าของคุณมี ไฟล์สำรองที่คุณบันทึกไว้ยังอยู่ที่เดิม และคุณกู้คืนได้ตั้งแต่ 4.0.1 เป็นต้นไป บริการของคุณยังทำงานต่อไป",
+  "what_comes_back_later": "เวอร์ชันนี้ยังไม่มีทุกอย่างที่เวอร์ชันก่อนหน้าของคุณมี ไฟล์สำรองที่คุณบันทึกไว้ยังอยู่ที่เดิม และคุณกู้คืนได้ตั้งแต่เวอร์ชัน 4.0 ที่ออกภายหลังเป็นต้นไป บริการของคุณยังทำงานต่อไป",
   "what_to_do": "สิ่งที่ต้องทำ: {steps}",
   "why": "สาเหตุ: {cause}"
  },
@@ -1780,7 +1780,7 @@
   "uses_the_secure_vm": "önceki sürümün Secure VM'i kullanıyor ve bu sürüm onu henüz yönetemiyor",
   "wait_for_the_program": "Bu programın işini bitirmesini bekleyin",
   "waits_for_the_helper": "Arka plan yardımcısı yaptığı işi bitiriyor. Ardından işi bu pencere devralacak. Bu genellikle birkaç saniye sürer",
-  "what_comes_back_later": "Bu sürümde, önceki sürümünde olan her şey henüz yok. Kaydettiğin yedek dosyaları oldukları yerde kalır ve 4.0.1'den itibaren onları geri yükleyebilirsin. Hizmetlerin çalışmaya devam eder.",
+  "what_comes_back_later": "Bu sürümde, önceki sürümünde olan her şey henüz yok. Kaydettiğin yedek dosyaları oldukları yerde kalır ve daha sonraki bir 4.0 sürümünden itibaren onları geri yükleyebilirsin. Hizmetlerin çalışmaya devam eder.",
   "what_to_do": "Ne yapmalı: {steps}.",
   "why": "Neden: {cause}."
  },
@@ -1885,7 +1885,7 @@
   "uses_the_secure_vm": "ваша попередня версія використовує Secure VM, а ця версія ще не вміє нею керувати",
   "wait_for_the_program": "Зачекайте, доки ця програма закінчить роботу",
   "waits_for_the_helper": "Фоновий помічник закінчує те, що робить. Потім роботу продовжить це вікно. Зазвичай це триває кілька секунд",
-  "what_comes_back_later": "Ця версія ще не має всього, що має ваша попередня версія. Збережені вами файли резервних копій залишаються на місці, і починаючи з 4.0.1 їх можна буде відновити. Ваші сервіси працюють далі.",
+  "what_comes_back_later": "Ця версія ще не має всього, що має ваша попередня версія. Збережені вами файли резервних копій залишаються на місці, і починаючи з однієї з наступних версій 4.0 їх можна буде відновити. Ваші сервіси працюють далі.",
   "what_to_do": "Що робити: {steps}.",
   "why": "Причина: {cause}."
  },
@@ -1990,7 +1990,7 @@
   "uses_the_secure_vm": "phiên bản trước của bạn dùng Secure VM, và phiên bản này chưa quản lý được nó",
   "wait_for_the_program": "Hãy đợi chương trình này chạy xong",
   "waits_for_the_helper": "Trình trợ giúp chạy nền đang làm nốt việc của nó. Sau đó cửa sổ này sẽ tiếp quản. Thường chỉ mất vài giây",
-  "what_comes_back_later": "Phiên bản này chưa có đủ mọi thứ mà phiên bản trước của bạn có. Các tệp sao lưu bạn đã lưu vẫn ở nguyên chỗ cũ, và bạn có thể khôi phục chúng từ 4.0.1. Các dịch vụ của bạn vẫn tiếp tục chạy.",
+  "what_comes_back_later": "Phiên bản này chưa có đủ mọi thứ mà phiên bản trước của bạn có. Các tệp sao lưu bạn đã lưu vẫn ở nguyên chỗ cũ, và bạn có thể khôi phục chúng từ một phiên bản 4.0 sau này. Các dịch vụ của bạn vẫn tiếp tục chạy.",
   "what_to_do": "Cần làm gì: {steps}.",
   "why": "Lý do: {cause}."
  },
@@ -2095,7 +2095,7 @@
   "uses_the_secure_vm": "你的旧版本正在使用 Secure VM，而此版本还不能管理它",
   "wait_for_the_program": "请等待此程序完成",
   "waits_for_the_helper": "后台助手正在完成手头的工作，随后由此窗口接手。通常只需几秒钟",
-  "what_comes_back_later": "此版本还不具备你的旧版本的全部功能。你保存的备份文件会留在原处，从 4.0.1 起可以恢复它们。你的服务会继续运行。",
+  "what_comes_back_later": "此版本还不具备你的旧版本的全部功能。你保存的备份文件会留在原处，从之后的某个 4.0 版本起可以恢复它们。你的服务会继续运行。",
   "what_to_do": "解决办法：{steps}。",
   "why": "原因：{cause}。"
  }

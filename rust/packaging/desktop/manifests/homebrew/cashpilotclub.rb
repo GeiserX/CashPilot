@@ -61,7 +61,7 @@ cask "cashpilotclub" do
   # which would unload the helper and delete its LaunchAgent each time.
   caveats <<~EOS
     If you come from version 2: backup files that you saved stay where they are,
-    and you can restore them from version 4.0.1 on.
+    and you can restore them from a later 4.0 version on.
 
     If you turned on the background helper, turn it off in Settings before you
     uninstall, or uninstall with --zap.
