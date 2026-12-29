@@ -1,14 +1,17 @@
-# Prove on Windows that the task of the helper of an earlier Desktop version does not bring it back
-# when the app takes over: the task gets the definition of this version while the old helper runs,
-# then the old helper is ended with an error. The old definition asks for a new start one minute
-# after a failure, three times. A second task keeps that definition and is ended the same way. When
-# its helper does not come back either, nothing was proved, and this script fails with INCONCLUSIVE.
+# Look on Windows at what the task of the helper of an earlier Desktop version does after the app
+# takes over: the task gets the definition of this version while the old helper runs, then the old
+# helper is ended with an error. The old definition asks for a new start one minute after a failure,
+# three times. A second task keeps that definition and is ended the same way.
+# It has not proved yet that the new definition keeps the old helper away. In every run so far, on
+# the x64 and ARM64 Windows computers of GitHub Actions, the helper with the old definition did not
+# come back either, so there was nothing to compare with. The script fails with INCONCLUSIVE then.
+# It passes only when that helper comes back and the other one does not.
 # Before that it shows the sign-in (the logon session) of each helper and of itself. The app takes
 # over only from a helper of its own sign-in, so they have to be the same. For this the script has to
 # be started as a user starts the app: from the desktop and not as an administrator.
 # Run it only on a computer or in an account made for the test: it registers tasks, and its clean-up
 # ends processes by their number.
-# Runs under PowerShell 7 and Windows PowerShell 5.1.
+# No workflow runs it. It runs under PowerShell 7 and Windows PowerShell 5.1.
 $ErrorActionPreference = 'Stop'
 
 $rand = -join ((48..57) + (97..122) | Get-Random -Count 8 | ForEach-Object { [char]$_ })
