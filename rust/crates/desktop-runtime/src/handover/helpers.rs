@@ -339,7 +339,11 @@ fn judge(
 /// `false` also when one of the two sign-ins is not known.
 fn is_of_our_sign_in(ctx: &TakeoverContext<'_>, pid: u32, start_time_ms: i64) -> bool {
     let ours = ctx.processes.own_sign_in();
-    ours.is_some() && ctx.processes.sign_in_of(pid, start_time_ms) == ours
+    let its = ctx.processes.sign_in_of(pid, start_time_ms);
+    if ours.is_none() || its != ours {
+        crate::trace::note(format!("sign-in: ours {ours:x?}, its {its:x?}"));
+    }
+    ours.is_some() && its == ours
 }
 
 /// The guard of the old Secure VM is no helper: it does not know this folder. It is told by
@@ -486,18 +490,36 @@ pub fn stop_old_helpers(
 ) -> Result<Vec<u32>, (Stop, Vec<u32>)> {
     let mut stopped = Vec::new();
     for helper in helpers {
-        still_the_same(ctx, helper).map_err(|stop| (stop, Vec::new()))?;
+        still_the_same(ctx, helper).map_err(|stop| {
+            crate::trace::note(format!(
+                "FINAL stop_old_helpers/check before the first stop: {}",
+                stop.cause
+            ));
+            (stop, Vec::new())
+        })?;
     }
     for helper in helpers {
         match stop_one(ctx, helper) {
             Ok(true) => stopped.push(helper.pid),
-            Ok(false) => {}
-            Err(stop) => return Err((stop, stopped)),
+            Ok(false) => crate::trace::note("stop_one: Ok(false), it ended by itself"),
+            Err(stop) => {
+                crate::trace::note(format!("FINAL stop_old_helpers/stop_one: {}", stop.cause));
+                return Err((stop, stopped));
+            }
         }
     }
     match none_came_back(ctx) {
-        Ok(()) => Ok(stopped),
-        Err(stop) => Err((stop, stopped)),
+        Ok(()) => {
+            crate::trace::note(format!("FINAL stop_old_helpers: Ok({stopped:?})"));
+            Ok(stopped)
+        }
+        Err(stop) => {
+            crate::trace::note(format!(
+                "FINAL stop_old_helpers/none_came_back: {}",
+                stop.cause
+            ));
+            Err((stop, stopped))
+        }
     }
 }
 
@@ -544,17 +566,52 @@ fn runs_again(ctx: &TakeoverContext<'_>, helper: &OldHelper) -> Stop {
 fn still_the_same(ctx: &TakeoverContext<'_>, helper: &OldHelper) -> Result<bool, Stop> {
     let probe = ctx.processes.probe_alone(helper.pid);
     match &probe {
-        ProcProbe::Gone => return Ok(false),
+        ProcProbe::Gone => {
+            crate::trace::note("still_the_same: Gone");
+            return Ok(false);
+        }
         ProcProbe::Alive(now)
             if now.start_time_ms > 0 && now.start_time_ms != helper.process.start_time_ms =>
         {
+            crate::trace::note(format!(
+                "still_the_same: START TIME DIFFERS: {} then {}",
+                helper.process.start_time_ms, now.start_time_ms
+            ));
             // The ID belongs to another process now. The look at the end judges that.
             return Ok(false);
         }
         _ => {}
     }
+    let seen = match &probe {
+        ProcProbe::Alive(now) => format!(
+            "start {} then {}, program {}, arguments {}, role {}",
+            helper.process.start_time_ms,
+            now.start_time_ms,
+            same_or(&helper.process.exe_path, &now.exe_path),
+            same_or(
+                &(helper.process.argv_known, &helper.process.data_dir),
+                &(now.argv_known, &now.data_dir)
+            ),
+            same_or(&helper.process.role, &now.role),
+        ),
+        other => format!("{other:?}"),
+    };
     let recorded = read_recorded_3x(ctx.app_dir).map_err(|e| list_stop(ctx, e))?;
-    match judge(ctx, &helper.known, &recorded, helper.pid, probe) {
+    let answer = judge(ctx, &helper.known, &recorded, helper.pid, probe);
+    let (step, environment) = match &answer {
+        Answer::ServesThisFolder(now) if now == helper => ("the same", "same".to_owned()),
+        Answer::ServesThisFolder(now) => (
+            "NO LONGER WHAT IT WAS",
+            // Names and places of folders only.
+            same_or(&helper.process.env_vars, &now.process.env_vars),
+        ),
+        Answer::LeaveAlone => ("NO LONGER WHAT IT WAS (left alone)", "not kept".to_owned()),
+        Answer::Refuse(_) => ("judge REFUSED", "not kept".to_owned()),
+    };
+    crate::trace::note(format!(
+        "still_the_same: {step}: {seen}, environment {environment}"
+    ));
+    match answer {
         Answer::ServesThisFolder(now) if now == *helper => Ok(true),
         Answer::Refuse(stop) => Err(stop),
         Answer::ServesThisFolder(_) | Answer::LeaveAlone => Err(Stop::new(
@@ -565,6 +622,14 @@ fn still_the_same(ctx: &TakeoverContext<'_>, helper: &OldHelper) -> Result<bool,
             ),
             texts::unidentified_process(),
         )),
+    }
+}
+
+fn same_or<T: PartialEq + std::fmt::Debug>(before: &T, now: &T) -> String {
+    if before == now {
+        "same".to_owned()
+    } else {
+        format!("DIFFERENT ({before:?} then {now:?})")
     }
 }
 

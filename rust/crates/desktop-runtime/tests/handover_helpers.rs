@@ -524,12 +524,19 @@ fn a_folder_that_changes_before_the_signal_stops_nothing() {
 mod on_windows {
     use super::*;
     use cashpilot_desktop_runtime::takeover::OsProcessTable;
+    use cashpilot_desktop_runtime::trace;
+    use std::io::BufRead;
     use std::process::{Child, Command, Stdio};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Instant;
 
     const FOLDER: &str = "CASHPILOT_DESKTOP_DATA_DIR";
 
     /// One program of the computer. Only its role is made up.
-    struct OneHelper(u32, OsProcessTable);
+    ///
+    /// Trial branch: the last part says whether a question about this one process has its own
+    /// second, as in the product. Without it all questions share one, as in the tests.
+    struct OneHelper(u32, OsProcessTable, bool);
 
     impl OneHelper {
         fn as_helper(probe: ProcProbe) -> ProcProbe {
@@ -549,6 +556,18 @@ mod on_windows {
         }
         fn probe(&self, pid: u32) -> ProcProbe {
             Self::as_helper(self.1.probe(pid))
+        }
+        fn probe_alone(&self, pid: u32) -> ProcProbe {
+            if self.2 {
+                return Self::as_helper(self.1.probe_alone(pid));
+            }
+            self.probe(pid)
+        }
+        fn look(&self, pid: u32) -> ProcProbe {
+            if self.2 {
+                return Self::as_helper(self.1.look(pid));
+            }
+            self.probe(pid)
         }
         fn folder_env(&self, pid: u32, start: i64) -> Option<BTreeMap<String, String>> {
             self.1.folder_env(pid, start)
@@ -592,7 +611,7 @@ mod on_windows {
 
     /// What the search says about the helper, what the stop does, and whether it still runs.
     fn judged(app: &Path, mut child: Child) -> (Result<usize, Stop>, bool, bool) {
-        let table = OneHelper(child.id(), OsProcessTable::new());
+        let table = OneHelper(child.id(), OsProcessTable::new(), false);
         let ProcProbe::Alive(id) = table.probe(child.id()) else {
             panic!("the helper does not run");
         };
@@ -619,14 +638,283 @@ mod on_windows {
             &clock,
         )
         .with_vm_host(&host);
+        let _ = trace::take();
         let found = old_helpers(&ctx);
-        let stopped = found
-            .as_ref()
-            .is_ok_and(|found| stop_old_helpers(&ctx, found) == Ok(vec![child.id()]));
+        let stop = found.as_ref().map(|found| stop_old_helpers(&ctx, found));
+        eprintln!("judged {}: found {found:?}\n  stop {stop:?}", child.id());
+        for step in trace::take() {
+            eprintln!("  {step}");
+        }
+        let stopped = stop.is_ok_and(|stop| stop == Ok(vec![child.id()]));
         let runs = child.try_wait().unwrap().is_none();
         let _ = child.kill();
         child.wait().unwrap();
         (found.map(|found| found.len()), stopped, runs)
+    }
+
+    /// What one search and stop came to: which function gave the final answer, and everything it
+    /// went by.
+    struct Tried {
+        stopped: bool,
+        last: String,
+        steps: Vec<String>,
+        starts: Vec<i64>,
+    }
+
+    fn try_once(app: &Path, pid: u32, own_looks: bool) -> Tried {
+        let table = OneHelper(pid, OsProcessTable::new(), own_looks);
+        let exe = match table.probe(pid) {
+            ProcProbe::Alive(id) => id.exe_path,
+            other => {
+                return Tried {
+                    stopped: false,
+                    last: format!("the first look: {other:?}"),
+                    steps: trace::take(),
+                    starts: vec![],
+                };
+            }
+        };
+        let (env, keychain, clock) = (
+            BTreeMap::new(),
+            TestKeychain::default(),
+            Ticks(Mutex::new(0)),
+        );
+        let (registration, host) = (Registration(Some(exe)), Windows::default());
+        let ctx = TakeoverContext::new(
+            CallerRole::Window,
+            TargetOs::Windows,
+            app,
+            None,
+            &env,
+            10,
+            Some(11),
+            r"C:\Tools\new\cashpilot-desktop.exe",
+            5_000,
+            &table,
+            &registration,
+            &keychain,
+            &clock,
+        )
+        .with_vm_host(&host);
+        let _ = trace::take();
+        let found = match old_helpers(&ctx) {
+            Ok(found) => found,
+            Err(stop) => {
+                return Tried {
+                    stopped: false,
+                    last: format!("FINAL old_helpers (the first search): {}", stop.cause),
+                    steps: trace::take(),
+                    starts: vec![],
+                };
+            }
+        };
+        let starts = found.iter().map(|one| one.process.start_time_ms).collect();
+        let result = stop_old_helpers(&ctx, &found);
+        let mut steps = trace::take();
+        let last = steps.pop().unwrap_or_default();
+        Tried {
+            stopped: !found.is_empty() && result == Ok(vec![pid]),
+            last: format!("{last} [found {}]", found.len()),
+            steps,
+            starts,
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    enum Settled {
+        /// Nothing is waited for but this many milliseconds.
+        After(u64),
+        /// The program has written its first line.
+        Wrote,
+        /// This many programs are started together and each is judged after this many seconds.
+        Batch(usize, u64),
+    }
+
+    /// Without the process ID, the numbers and the places, so equal answers count together.
+    fn kind(text: &str) -> String {
+        let text = text.split(" [found").next().unwrap_or(text);
+        let mut out = String::new();
+        for c in text.chars() {
+            match (c.is_ascii_digit(), out.ends_with('#')) {
+                (true, true) => {}
+                (true, false) => out.push('#'),
+                (false, _) => out.push(c),
+            }
+        }
+        out
+    }
+
+    /// One way to start and to ask. Prints every run, and the counts at the end.
+    fn round(name: &str, app: &Path, roaming: &Path, runs: usize, own_looks: bool, how: Settled) {
+        let folders = [("APPDATA", roaming)];
+        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+        let mut retried: BTreeMap<String, usize> = BTreeMap::new();
+        let mut ages: Vec<u128> = vec![];
+        let mut done = 0;
+        while done < runs {
+            let mut children: Vec<(Instant, Child)> = vec![];
+            let many = if let Settled::Batch(many, _) = how {
+                many
+            } else {
+                1
+            };
+            for _ in 0..many.min(runs - done) {
+                let from = Instant::now();
+                let child = if matches!(how, Settled::Wrote) {
+                    let mut child = Command::new(program())
+                        .args(["-n", "60", "127.0.0.1"])
+                        .stdout(Stdio::piped())
+                        .env_remove(FOLDER)
+                        .env("APPDATA", roaming)
+                        .spawn()
+                        .unwrap();
+                    let mut said = String::new();
+                    let mut out = std::io::BufReader::new(child.stdout.take().unwrap());
+                    while said.trim().is_empty() {
+                        said.clear();
+                        assert_ne!(out.read_line(&mut said).unwrap(), 0, "it wrote nothing");
+                    }
+                    assert!(
+                        from.elapsed() < Duration::from_secs(20),
+                        "its text came late"
+                    );
+                    child
+                } else {
+                    start(&program(), &folders)
+                };
+                children.push((from, child));
+            }
+            match how {
+                Settled::After(ms) if ms > 0 => std::thread::sleep(Duration::from_millis(ms)),
+                Settled::Batch(_, seconds) => std::thread::sleep(Duration::from_secs(seconds)),
+                _ => {}
+            }
+            for (from, mut child) in children {
+                done += 1;
+                let age = from.elapsed().as_millis();
+                ages.push(age);
+                let tried = try_once(app, child.id(), own_looks);
+                let runs = child.try_wait().unwrap().is_none();
+                let answer = if tried.stopped {
+                    "stopped"
+                } else {
+                    "NOT STOPPED"
+                };
+                println!(
+                    "{name} #{done} age {age} ms: {answer}, runs {runs}, start {:?}: {}",
+                    tried.starts, tried.last
+                );
+                *counts
+                    .entry(format!("{answer}: {}", kind(&tried.last)))
+                    .or_default() += 1;
+                if !tried.stopped {
+                    for step in &tried.steps {
+                        println!("    {step}");
+                        *counts
+                            .entry(format!("  step: {}", step_kind(step)))
+                            .or_default() += 1;
+                    }
+                    // What "Try again" does: the same search and stop, for the same program.
+                    for wait in [0, 1_000] {
+                        std::thread::sleep(Duration::from_millis(wait));
+                        let again = try_once(app, child.id(), own_looks);
+                        let word = if again.stopped {
+                            "stopped"
+                        } else {
+                            "NOT STOPPED"
+                        };
+                        println!("    again after {wait} ms: {word}: {}", again.last);
+                        for step in again.steps.iter().filter(|_| !again.stopped) {
+                            println!("        {step}");
+                        }
+                        *retried
+                            .entry(format!("again after {wait} ms: {word}"))
+                            .or_default() += 1;
+                        if again.stopped {
+                            break;
+                        }
+                    }
+                }
+                let _ = child.kill();
+                child.wait().unwrap();
+            }
+        }
+        ages.sort_unstable();
+        println!(
+            "TOTAL {name}: {runs} runs, age {} / {} / {} ms (least, middle, most)",
+            ages[0],
+            ages[ages.len() / 2],
+            ages[ages.len() - 1]
+        );
+        for (what, count) in counts.iter().chain(&retried) {
+            println!("TOTAL {name}:   {count} x {what}");
+        }
+    }
+
+    fn step_kind(step: &str) -> String {
+        let end = step.find([',', '(']).unwrap_or(step.len());
+        kind(step.get(..end).unwrap_or(step))
+    }
+
+    /// Trial branch only: is a refusal there only right after the start of a program, or also for
+    /// one that has run for a while? It prints and judges nothing.
+    #[test]
+    #[ignore = "a measurement"]
+    fn how_the_stop_answers_by_the_age_of_the_program() {
+        let roaming = tempfile::tempdir().unwrap();
+        let app = roaming.path().join("CashPilot Desktop");
+        fs::create_dir(&app).unwrap();
+        let roaming = roaming.path();
+        let cores = std::thread::available_parallelism().map_or(4, usize::from);
+        println!("cores: {cores}");
+        for (load, busy) in [("quiet", 0), ("busy", cores)] {
+            let stop = AtomicBool::new(false);
+            std::thread::scope(|scope| {
+                for _ in 0..busy {
+                    scope.spawn(|| {
+                        while !stop.load(Ordering::Relaxed) {
+                            std::hint::spin_loop();
+                        }
+                    });
+                }
+                // Also when a round fails, so that the other threads end.
+                struct End<'a>(&'a AtomicBool);
+                impl Drop for End<'_> {
+                    fn drop(&mut self) {
+                        self.0.store(true, Ordering::Relaxed);
+                    }
+                }
+                let _end = End(&stop);
+                let go = |name: &str, runs, own_looks, how| {
+                    round(
+                        &format!("[{load}] {name}"),
+                        &app,
+                        roaming,
+                        runs,
+                        own_looks,
+                        how,
+                    );
+                };
+                go(
+                    "at once, shared second (the test)",
+                    200,
+                    false,
+                    Settled::After(0),
+                );
+                go(
+                    "at once, own second (the product)",
+                    200,
+                    true,
+                    Settled::After(0),
+                );
+                for ms in [1, 5, 20, 50, 100] {
+                    go(&format!("after {ms} ms"), 50, true, Settled::After(ms));
+                }
+                go("after its first text", 200, true, Settled::Wrote);
+                go("after 2 s", 200, true, Settled::Batch(20, 2));
+                go("after 30 s", 20, true, Settled::Batch(20, 30));
+            });
+        }
     }
 
     #[test]

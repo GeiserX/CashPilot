@@ -2994,10 +2994,38 @@ mod windows_env {
 
     /// The folder variables. `None` when a part cannot be read, or when two readings differ.
     pub(super) fn folder_env(peb: u64, read: Read<'_>) -> Option<BTreeMap<String, String>> {
-        let first = block(peb, read)?;
-        (block(peb, read)? == first)
-            .then(|| variables(&first.units))
-            .flatten()
+        let Some(first) = block(peb, read) else {
+            crate::trace::note("folder_env: reading 1 failed");
+            return None;
+        };
+        let Some(second) = block(peb, read) else {
+            crate::trace::note(format!(
+                "folder_env: reading 2 failed, reading 1 was {}",
+                first.places()
+            ));
+            return None;
+        };
+        if second != first {
+            let at = first
+                .units
+                .iter()
+                .zip(&second.units)
+                .position(|(a, b)| a != b);
+            crate::trace::note(format!(
+                "folder_env: THE TWO READINGS DIFFER: {} then {}, first different unit {at:?}",
+                first.places(),
+                second.places()
+            ));
+            return None;
+        }
+        let found = variables(&first.units);
+        if found.is_none() {
+            crate::trace::note(format!(
+                "folder_env: the block says nothing clear, {}",
+                first.places()
+            ));
+        }
+        found
     }
 
     #[derive(PartialEq)]
@@ -3005,6 +3033,17 @@ mod windows_env {
         parameters: u64,
         environment: u64,
         units: Vec<u16>,
+    }
+
+    impl Block {
+        fn places(&self) -> String {
+            format!(
+                "(parameters {:#x}, environment {:#x}, {} units)",
+                self.parameters,
+                self.environment,
+                self.units.len()
+            )
+        }
     }
 
     fn bytes<const N: usize>(at: u64, read: Read<'_>) -> Option<[u8; N]> {
@@ -3022,20 +3061,37 @@ mod windows_env {
     fn block(peb: u64, read: Read<'_>) -> Option<Block> {
         let field = |base: u64, offset: u64| {
             let at = base.checked_add(offset)?;
-            bytes(at, read).map(u64::from_le_bytes)
+            let found = bytes(at, read).map(u64::from_le_bytes);
+            if found.is_none() {
+                crate::trace::note(format!("block: {base:#x}+{offset:#x} cannot be read"));
+            }
+            found
         };
         let parameters = field(peb, PARAMETERS_IN_PEB)?;
-        let length = bytes(parameters.checked_add(LENGTH_IN_PARAMETERS)?, read)?;
+        let Some(length) = bytes(parameters.checked_add(LENGTH_IN_PARAMETERS)?, read) else {
+            crate::trace::note(format!(
+                "block: the length at {parameters:#x} cannot be read"
+            ));
+            return None;
+        };
         if u32::from_le_bytes(length) < LEAST_PARAMETERS {
+            crate::trace::note(format!(
+                "block: the length is {}",
+                u32::from_le_bytes(length)
+            ));
             return None;
         }
         let environment = field(parameters, ENVIRONMENT_IN_PARAMETERS)?;
         let size = field(parameters, ENVIRONMENT_SIZE_IN_PARAMETERS)?;
         if size == 0 || size > MOST_BYTES || size % 2 != 0 || !in_program(environment, size, 2) {
+            crate::trace::note(format!("block: size {size} at {environment:#x} is refused"));
             return None;
         }
         let mut raw = vec![0; usize::try_from(size).ok()?];
         if !read(environment, &mut raw) {
+            crate::trace::note(format!(
+                "block: {size} bytes at {environment:#x} cannot be read"
+            ));
             return None;
         }
         let units = raw.as_chunks::<2>().0.iter().copied();
@@ -3122,6 +3178,12 @@ fn windows_folder_env(pid: u32, start_time_ms: i64) -> Option<BTreeMap<String, S
     let open = |rights: u32| {
         // SAFETY: the call takes plain values.
         let handle = unsafe { OpenProcess(rights, 0, pid) };
+        if handle.is_null() {
+            crate::trace::note(format!(
+                "windows_folder_env: OpenProcess({rights:#x}): {}",
+                std::io::Error::last_os_error()
+            ));
+        }
         (!handle.is_null()).then(|| Process(handle))
     };
     let is_the_one = |process: &Process| {
@@ -3138,12 +3200,24 @@ fn windows_folder_env(pid: u32, start_time_ms: i64) -> Option<BTreeMap<String, S
         };
         let created = (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime);
         let created = (created.saturating_sub(EPOCH_DIFF_100NS) / 10_000) as i64;
+        if !(read && code == STILL_ACTIVE && created == start_time_ms) {
+            crate::trace::note(format!(
+                "windows_folder_env: not the one: read {read}, code {code}, start {created}, asked {start_time_ms}"
+            ));
+        }
         read && code == STILL_ACTIVE && created == start_time_ms
     };
 
     // While this handle is open, no other process gets the ID.
     let known = open(PROCESS_QUERY_LIMITED_INFORMATION)?;
-    if !is_the_one(&known) || windows_is_of_another_account(pid) != Some(false) {
+    if !is_the_one(&known) {
+        return None;
+    }
+    let of_another = windows_is_of_another_account(pid);
+    if of_another != Some(false) {
+        crate::trace::note(format!(
+            "windows_folder_env: of another account: {of_another:?}"
+        ));
         return None;
     }
     let (mut program, mut computer) = (0, 0);
@@ -3151,6 +3225,9 @@ fn windows_folder_env(pid: u32, start_time_ms: i64) -> Option<BTreeMap<String, S
     if unsafe { IsWow64Process2(known.0, &mut program, &mut computer) } == 0
         || !windows_env::is_64_bit(program, computer)
     {
+        crate::trace::note(format!(
+            "windows_folder_env: program {program:#x} on {computer:#x}"
+        ));
         return None;
     }
     let process = open(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ)?;
@@ -3168,6 +3245,10 @@ fn windows_folder_env(pid: u32, start_time_ms: i64) -> Option<BTreeMap<String, S
         )
     };
     if status < 0 || filled != size || basic.pid != u64::from(pid) {
+        crate::trace::note(format!(
+            "windows_folder_env: status {status:#x}, {filled} bytes, process {}",
+            basic.pid
+        ));
         return None;
     }
     let read = |at: u64, into: &mut [u8]| {
@@ -3183,6 +3264,13 @@ fn windows_folder_env(pid: u32, start_time_ms: i64) -> Option<BTreeMap<String, S
                 &mut done,
             )
         };
+        if ok == 0 || done != into.len() {
+            crate::trace::note(format!(
+                "ReadProcessMemory({at:#x}, {}): {done} bytes, {}",
+                into.len(),
+                std::io::Error::last_os_error()
+            ));
+        }
         ok != 0 && done == into.len()
     };
     let found = windows_env::folder_env(basic.peb, &read)?;
@@ -3297,7 +3385,12 @@ fn windows_probe_pid(pid: i32, unread: &mut Option<i32>) -> LiveProcessProbe {
     };
     let cmdline = if got_name != 0 && got_times != 0 {
         windows_query_process_command_line(handle)
-            .map_err(|status| *unread = Some(status))
+            .map_err(|status| {
+                crate::trace::note(format!(
+                    "windows_probe_pid: command line status {status:#x}"
+                ));
+                *unread = Some(status);
+            })
             .ok()
     } else {
         // `STATUS_UNSUCCESSFUL`, for any error. "Access denied" is no lasting refusal here: the

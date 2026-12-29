@@ -72,6 +72,54 @@ function Get-DesktopSignIn([int]$session) {
     } catch { "not known: $_" }
 }
 
+# What kind of sign-in a process has: the logon type of its session, and the groups in its token
+# that say how the program was started. Trial branch only.
+function Get-SignInKind($process) {
+    [long]$id = [Convert]::ToInt64((Get-SignIn $process).Substring(2), 16)
+    $data = [IntPtr]::Zero
+    $status = [CashPilotProof.Native]::LsaGetLogonSessionData([ref]$id, [ref]$data)
+    $kind = if ($status -ne 0) { 'type not known (0x{0:X8})' -f $status } else {
+        try {
+            # SECURITY_LOGON_SESSION_DATA of a 64-bit program: the logon type is at 64.
+            $type = [Runtime.InteropServices.Marshal]::ReadInt32($data, 64)
+            $names = @{ 2 = 'interactive'; 3 = 'network'; 4 = 'batch'; 5 = 'service'; 7 = 'unlock'; 10 = 'remote interactive'; 11 = 'cached interactive' }
+            $name = if ($names.ContainsKey($type)) { $names[$type] } else { 'other' }
+            "$name (type $type)"
+        } finally { $null = [CashPilotProof.Native]::LsaFreeReturnBuffer($data) }
+    }
+    $token = [IntPtr]::Zero
+    # TOKEN_QUERY and TOKEN_DUPLICATE.
+    if (-not [CashPilotProof.Native]::OpenProcessToken($process.Handle, 10, [ref]$token)) { return "$kind, groups not known" }
+    try {
+        $groups = @((New-Object System.Security.Principal.WindowsIdentity $token).Groups | ForEach-Object { $_.Value })
+        $said = @{ 'S-1-5-2' = 'NETWORK'; 'S-1-5-3' = 'BATCH'; 'S-1-5-4' = 'INTERACTIVE'; 'S-1-5-6' = 'SERVICE' }
+        $started = @($said.Keys | Where-Object { $groups -contains $_ } | ForEach-Object { $said[$_] } | Sort-Object) -join '+'
+        # 18 is TokenElevationType: 1 has no second token, 2 is the administrator one, 3 the limited one.
+        $elevation = New-Object byte[] 4
+        $filled = 0
+        $limits = if ([CashPilotProof.Native]::GetTokenInformation($token, 18, $elevation, 4, [ref]$filled)) { [BitConverter]::ToInt32($elevation, 0) } else { 'not known' }
+        "$kind, groups $started, elevation type $limits"
+    } finally { $null = [CashPilotProof.Native]::CloseHandle($token) }
+}
+
+# A program started like the window of the user: the running desktop is asked to open a shortcut.
+function Start-LikeTheWindow {
+    $link = Join-Path $workDir 'window.lnk'
+    $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+    $shortcut.TargetPath = (Get-Command powershell.exe).Source
+    $shortcut.Arguments = Get-Arguments 'window'
+    $shortcut.Save()
+    Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList "`"$link`""
+    $late = (Get-Date).AddSeconds(60)
+    while (@(Get-Starts 'window').Count -lt 1) {
+        if ((Get-Date) -gt $late) { throw 'the program that the desktop had to open did not start' }
+        Start-Sleep -Milliseconds 250
+    }
+    $process = Get-Process -Id @(Get-Starts 'window')[0]
+    $null = $process.Handle
+    $process
+}
+
 function Register-Task([string]$name, [string]$xml) {
     $file = Join-Path $workDir 'task.xml'
     [System.IO.File]::WriteAllText($file, $xml, [System.Text.Encoding]::Unicode)
@@ -178,6 +226,10 @@ public static extern bool OpenProcessToken(IntPtr process, uint access, out IntP
 public static extern bool GetTokenInformation(IntPtr token, int what, byte[] into, int length, out int filled);
 [DllImport("kernel32.dll", SetLastError = true)]
 public static extern bool CloseHandle(IntPtr handle);
+[DllImport("secur32.dll")]
+public static extern uint LsaGetLogonSessionData(ref long id, out IntPtr data);
+[DllImport("secur32.dll")]
+public static extern uint LsaFreeReturnBuffer(IntPtr data);
 '@
     $began = Get-Date
     foreach ($name in $tasks.Keys) {
@@ -210,6 +262,23 @@ public static extern bool CloseHandle(IntPtr handle);
         $theirs[$name] = Get-SignIn $old[$name]
         Write-Host "sign-in: the helper '$name' that its task started $($theirs[$name]) (Windows session $($old[$name].SessionId))"
     }
+    Write-Host "kind: this script: $(Get-SignInKind $me)"
+    foreach ($name in $tasks.Keys) { Write-Host "kind: the helper '$name' that its task started: $(Get-SignInKind $old[$name])" }
+    try {
+        $desktops = @(Get-Process -Name explorer -ErrorAction SilentlyContinue)
+        foreach ($desktop in $desktops) { Write-Host "kind: the desktop $($desktop.Id) in Windows session $($desktop.SessionId): sign-in $(Get-SignIn $desktop), $(Get-SignInKind $desktop)" }
+        $window = Start-LikeTheWindow
+        $its = Get-SignIn $window
+        $parent = (Get-CimInstance Win32_Process -Filter "ProcessId = $($window.Id)").ParentProcessId
+        $byDesktop = @($desktops | ForEach-Object { $_.Id }) -contains $parent
+        Write-Host "kind: the program opened by the desktop: sign-in $its (Windows session $($window.SessionId), parent $parent, the desktop from before: $byDesktop), $(Get-SignInKind $window)"
+        foreach ($name in $tasks.Keys) {
+            $word = if ($theirs[$name] -eq $its) { 'EQUAL' } else { 'NOT EQUAL' }
+            Write-Host "RESULT: the helper '$name' and the program opened like the window: $word ($($theirs[$name]) and $its)"
+        }
+        if (-not $byDesktop) { Write-Host 'RESULT: NOT SHOWN HERE: no desktop of a user ran before, so this is a MUST-PASS for a real computer' }
+        Stop-Process -Id $window.Id -Force
+    } catch { Write-Host "RESULT: NOT SHOWN HERE, a MUST-PASS for a real computer: $_" }
     if (@($theirs.Values | Where-Object { $_ -ne $mine }).Count -ne 0) {
         throw 'the helpers do not have the sign-in of this script, so an app started like this script would refuse them'
     }

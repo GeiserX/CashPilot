@@ -1,0 +1,91 @@
+# Trial branch only. A measurement: what the stop of an earlier helper answers right after the start
+# of that program and later, and which sign-in a helper has that its task started.
+name: Takeover timing probe
+
+on:
+  push:
+    branches: ["desktop-trial/takeover-spawn-timing-probe"]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+    working-directory: rust
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  timing:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          cargo test --locked --no-run -p cashpilot-desktop-runtime --features fault-injection --test handover_helpers --message-format=json > "$RUNNER_TEMP/build.json"
+          exe=$(jq -r 'select(.reason == "compiler-artifact" and .target.name == "handover_helpers" and .executable != null) | .executable' "$RUNNER_TEMP/build.json" | tail -1)
+          test -n "$exe"
+          echo "PROBE=$exe" >> "$GITHUB_ENV"
+      # Many tests at once in one program, as in the run that failed.
+      - name: The whole test file, 150 times
+        if: ${{ !cancelled() }}
+        working-directory: rust/crates/desktop-runtime
+        run: |
+          failed=0
+          for i in $(seq 1 150); do
+            if ! "$PROBE" > "$RUNNER_TEMP/one.log" 2>&1; then
+              failed=$((failed + 1))
+              echo "== run $i failed"
+              grep -vE '^test .* ok$|^$' "$RUNNER_TEMP/one.log" | cut -c1-900
+            fi
+          done
+          echo "TOTAL whole file: 150 runs, $failed failed"
+      - name: By the age of the program
+        if: ${{ !cancelled() }}
+        working-directory: rust/crates/desktop-runtime
+        run: |
+          "$PROBE" on_windows::how_the_stop_answers_by_the_age_of_the_program --exact --ignored --nocapture > "$RUNNER_TEMP/probe.log" 2>&1 || { tail -40 "$RUNNER_TEMP/probe.log"; exit 1; }
+          grep '^TOTAL' "$RUNNER_TEMP/probe.log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: probe-${{ matrix.os }}
+          path: ${{ runner.temp }}/probe.log
+          retention-days: 7
+
+  whole-suite:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo test --locked -p cashpilot-desktop-runtime --features fault-injection --no-fail-fast
+
+  sign-in:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        run: ./packaging/desktop/windows/proof_task_takeover.ps1
