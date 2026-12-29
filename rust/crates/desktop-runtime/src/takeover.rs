@@ -506,8 +506,9 @@ pub enum WindowsTaskState {
 }
 
 impl WindowsTaskState {
+    /// A queued task counts too: Windows starts it as soon as it can, without asking again.
     pub const fn is_running(self) -> bool {
-        matches!(self, Self::Running)
+        matches!(self, Self::Queued | Self::Running)
     }
 }
 

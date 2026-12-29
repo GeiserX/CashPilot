@@ -3893,7 +3893,8 @@ fn r4_f4_pure_wrong_key_refused_before_stop_with_files_untouched() {
 #[test]
 fn r4_f5_windows_schtasks_nonzero_requires_ps_absence_before_uninstall_deletes_data() {
     use cashpilot_desktop_runtime::helper::{
-        HelperManager, HelperStatus, parse_windows_ps_task_query, resolve_windows_schtasks_status,
+        HelperManager, HelperStatus, parse_windows_ps_task_exists, parse_windows_ps_task_query,
+        resolve_windows_schtasks_status,
     };
     use cashpilot_desktop_runtime::uninstall::{UninstallOptions, run_uninstall};
 
@@ -3926,6 +3927,33 @@ fn r4_f5_windows_schtasks_nonzero_requires_ps_absence_before_uninstall_deletes_d
         || parse_windows_ps_task_query(Ok((true, "4\r\n".to_owned(), String::new()))),
     );
     assert_eq!(res_running, Ok((true, true)));
+
+    // Each state that Windows can give. State 0 is no answer, and a queued task starts by itself.
+    let ask = |state: &str| Ok((true, format!("{state}\r\n"), String::new()));
+    for (state, running) in [("1", false), ("2", true), ("3", false), ("4", true)] {
+        assert_eq!(
+            parse_windows_ps_task_query(ask(state)),
+            Ok(Some(running)),
+            "{state}"
+        );
+        assert_eq!(
+            parse_windows_ps_task_exists(ask(state)),
+            Ok(true),
+            "{state}"
+        );
+    }
+    assert!(parse_windows_ps_task_query(ask("0")).is_err());
+    for schtasks_ok in [true, false] {
+        let schtasks = Ok((schtasks_ok, String::new(), String::new()));
+        let status =
+            resolve_windows_schtasks_status(schtasks, || parse_windows_ps_task_query(ask("0")));
+        assert!(status.is_err(), "{status:?}");
+    }
+    // The task is there all the same, for who asks only that.
+    assert_eq!(parse_windows_ps_task_exists(ask("0")), Ok(true));
+    assert_eq!(parse_windows_ps_task_exists(ask("absent")), Ok(false));
+    assert!(parse_windows_ps_task_exists(ask("5")).is_err());
+    assert!(parse_windows_ps_task_exists(Err("timeout".to_owned())).is_err());
 
     // 4. End-to-end uninstall: when Windows helper status returns access-denied Err,
     //    uninstall must NOT delete data or keychain entries.
@@ -3992,6 +4020,83 @@ fn r4_f5_windows_schtasks_nonzero_requires_ps_absence_before_uninstall_deletes_d
         kc.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_ok(),
         "access-denied schtasks must NEVER delete keychain entries"
     );
+}
+
+/// The app's own helper, and Windows does not know whether its task runs, or is about to start it.
+/// Switching the helper off and the normal cleanup end with an error and change nothing, and they
+/// do not wait for another answer.
+#[test]
+fn a_task_state_that_is_not_known_changes_nothing() {
+    use cashpilot_desktop_runtime::helper::{
+        parse_windows_ps_task_query, resolve_windows_schtasks_status, stop_and_wait,
+    };
+    use std::time::Duration;
+    struct Task {
+        state: &'static str,
+        removed: Mutex<bool>,
+    }
+    impl HelperManager for Task {
+        fn status(&self) -> Result<HelperStatus, String> {
+            let answer = |text: &str| Ok((true, format!("{text}\r\n"), String::new()));
+            let (installed, running) = resolve_windows_schtasks_status(answer("found"), || {
+                parse_windows_ps_task_query(answer(self.state))
+            })?;
+            Ok(HelperStatus {
+                installed,
+                running,
+                label: "test-helper".to_owned(),
+            })
+        }
+        fn stop(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn uninstall(&self) -> Result<(), String> {
+            *self.removed.lock().unwrap() = true;
+            Ok(())
+        }
+        fn install(&self, _: &str, _: &[String]) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    let task = |state| Task {
+        state,
+        removed: Mutex::new(false),
+    };
+    let poll = Duration::from_millis(5);
+    let began = std::time::Instant::now();
+    let unknown = stop_and_wait(&task("0"), Duration::from_secs(60), poll).unwrap_err();
+    assert!(unknown.contains("state 0"), "{unknown}");
+    assert!(began.elapsed() < Duration::from_secs(30), "it waited");
+    // A queued task that stays is one that did not stop, after the time for it.
+    assert!(stop_and_wait(&task("2"), Duration::from_millis(50), poll).is_err());
+    assert_eq!(
+        stop_and_wait(&task("3"), Duration::from_secs(60), poll),
+        Ok(())
+    );
+
+    for (state, stays) in [("0", true), ("3", false)] {
+        let tmp = TempDir::new().unwrap();
+        let app = tmp.path().join("CashPilot");
+        fs::create_dir_all(app.join("native")).unwrap();
+        fs::write(app.join("config.json"), b"{}").unwrap();
+        fs::write(app.join("native/state.json"), b"{}").unwrap();
+        let helper = task(state);
+        let hooks = R15Hooks::new(tmp.path().join("home"));
+        let opts = UninstallOptions {
+            remove_earners: true,
+            delete_data: true,
+            ..UninstallOptions::default()
+        };
+        let report = run_uninstall(&app, &opts, &helper, &MemKeychain::default(), &hooks);
+        assert_eq!(report.exit_code, u8::from(stays), "{state}: {report:?}");
+        let there = [app.join("config.json"), app.join("native/state.json")].map(|f| f.exists());
+        assert_eq!(there, [stays; 2], "{state}: {report:?}");
+        assert_eq!(
+            *helper.removed.lock().unwrap(),
+            !stays,
+            "{state}: {report:?}"
+        );
+    }
 }
 
 #[test]
@@ -6457,13 +6562,21 @@ fn r15_daemon_wide_docker_removal_waits_for_a_sibling_helper() {
 /// started by hand has the lock while its task does not run.
 #[test]
 fn the_helper_of_another_copy_stays() {
-    use cashpilot_desktop_runtime::helper::{RegistrationBinding, another_copy};
+    use cashpilot_desktop_runtime::helper::{
+        RegistrationBinding, another_copy, parse_windows_ps_task_query,
+        resolve_windows_schtasks_status,
+    };
     use cashpilot_desktop_runtime::turn::HelperLock;
     #[derive(Clone, Copy, PartialEq)]
     enum Task {
         Runs,
         Ready,
+        /// Windows starts it by itself in a moment.
+        Queued,
+        /// Windows does not know whether it runs.
         Unknown,
+        /// Windows refuses the question.
+        Denied,
         /// Windows starts it after the cleanup has looked twice.
         StartsLater,
     }
@@ -6476,15 +6589,23 @@ fn the_helper_of_another_copy_stays() {
         fn status(&self) -> Result<HelperStatus, String> {
             let mut looks = self.looks.lock().unwrap();
             *looks += 1;
-            let running = match self.task {
-                Task::Runs => true,
-                Task::Ready => false,
-                Task::Unknown => return Err("denied".to_owned()),
-                Task::StartsLater => *looks > 2,
+            // What Windows writes, read as the app reads it.
+            let state = match self.task {
+                _ if *self.removed.lock().unwrap() => "absent",
+                Task::Unknown => "0",
+                Task::Queued => "2",
+                Task::Ready => "3",
+                Task::StartsLater if *looks <= 2 => "3",
+                Task::Runs | Task::StartsLater => "4",
+                Task::Denied => "",
             };
+            let answer = |text: &str| Ok((!text.is_empty(), format!("{text}\r\n"), String::new()));
+            let (installed, running) = resolve_windows_schtasks_status(answer("found"), || {
+                parse_windows_ps_task_query(answer(state))
+            })?;
             Ok(HelperStatus {
-                installed: true,
-                running: running && !*self.removed.lock().unwrap(),
+                installed,
+                running,
                 label: "test-helper".to_owned(),
             })
         }
@@ -6544,8 +6665,12 @@ fn the_helper_of_another_copy_stays() {
         (Task::Runs, true, true),
         (Task::Runs, false, true),
         (Task::Ready, true, true),
+        (Task::Queued, false, true),
+        (Task::Queued, true, true),
         (Task::Unknown, false, true),
         (Task::Unknown, true, true),
+        (Task::Denied, false, true),
+        (Task::Denied, true, true),
         (Task::Ready, false, false),
     ] {
         let default = UninstallOptions::default();

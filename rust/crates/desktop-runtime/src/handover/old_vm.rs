@@ -164,7 +164,7 @@ impl VmHost for OsVmHost {
     fn task_exists(&self, name: &str) -> Result<bool, String> {
         #[cfg(windows)]
         {
-            crate::helper::query_windows_task_state(name, TASK_WAIT).map(|state| state.is_some())
+            crate::helper::query_windows_task_exists(name, TASK_WAIT)
         }
         #[cfg(not(windows))]
         {
