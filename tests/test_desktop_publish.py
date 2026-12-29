@@ -43,7 +43,8 @@ ARCHIVES = [
     "CashPilot-Desktop-windows-arm64.exe",
 ]
 DESKTOP = [*ARCHIVES, PROVENANCE, SUMS]
-SERVER = ["SHA256SUMS", "attestation.sigstore.json", "docker-compose.worker.yml", "docker-compose.yml"]
+OLD_COMPOSE = ["docker-compose.old-compose.yml", "docker-compose.worker.old-compose.yml"]
+SERVER = ["SHA256SUMS", "attestation.sigstore.json", "docker-compose.worker.yml", "docker-compose.yml", *OLD_COMPOSE]
 MANIFESTS = "rust/packaging/desktop/manifests"
 PINNED = ["docker-compose.yml", "docker-compose.worker.yml", "scripts/cashpilot-vm"]
 PINNED += [f"unraid/cashpilot{x}.xml" for x in ("", "-worker", "-socket-proxy")]
@@ -117,7 +118,8 @@ def template(tmp_path_factory):
     (base / "files" / PROVENANCE).write_text(bundle)
 
     render = ["bash", ".github/scripts/release-assets.sh", "render", TAG, str(base / "server")]
-    subprocess.run(render, cwd=repo, check=True, capture_output=True)
+    tools = {**os.environ, "CASHPILOT_TOOLS": str(ROOT / "tests/fixtures/fake_tools.sh")}
+    subprocess.run(render, cwd=repo, env=tools, check=True, capture_output=True)
     bundle = _bundle(base / "server", SERVER[:1] + SERVER[2:], "release.yml", commits["below the tag"])
     (base / "server" / SERVER[1]).write_text(bundle)
     return base, commits
@@ -727,6 +729,35 @@ def _server(release, **files):
         release.put(name, (folder / name).read_bytes())
 
 
+def _sums(server):
+    return "".join(f"{_sha(data)}  {name}\n" for name, data in server.items() if name.endswith(".yml")).encode()
+
+
+@pytest.mark.parametrize("since", ["99.1.0", "99.1.1"])
+def test_a_release_from_before_the_old_compose_files_still_gets_its_desktop_files(release, since):
+    """The same release without them is complete below the version that first ships them, and only there."""
+    script = release.tmp / "repo/.github/scripts/release-assets.sh"
+    text, count = re.subn(r"(?m)^OLD_COMPOSE_SINCE=.*$", f"OLD_COMPOSE_SINCE={since}", script.read_text())
+    assert count == 1
+    script.write_text(text)
+    server = {name: data for name, data in release.server.items() if name not in OLD_COMPOSE}
+    server["SHA256SUMS"] = _sums(server)
+    folder = release.tmp / "older"
+    folder.mkdir()
+    for name, data in server.items():
+        (folder / name).write_bytes(data)
+    names = [name for name in server if name != SERVER[1]]
+    server[SERVER[1]] = _bundle(folder, names, "release.yml", release.commits["below the tag"]).encode()
+    release.change(assets=[])
+    for name, data in server.items():
+        release.put(name, data)
+    if since == "99.1.0":
+        assert not release.job("target") and f"no complete {OLD_COMPOSE[0]}" in release.output
+    else:
+        assert release.job("target") and release.job("publish")
+        assert release.published().keys() == {*server, *DESKTOP}
+
+
 @pytest.mark.parametrize(
     "case", ["same", "checksums", "pins", "bytes", "workflow", "commit", "unknown", "broken", "branch"]
 )
@@ -738,13 +769,11 @@ def test_the_server_files_are_checked_before_the_start(release, case):
         files, reason = {"SHA256SUMS": b"0" * 64 + b"  docker-compose.yml\n"}, "do not match their checksums"
     elif case == "pins":
         other = compose.replace(b":99.1", b":98.0")
-        sums = [_sha(other) + "  docker-compose.yml", _sha(release.server[SERVER[2]]) + f"  {SERVER[2]}", ""]
-        files = {"docker-compose.yml": other, "SHA256SUMS": "\n".join(sums).encode()}
+        files = {"docker-compose.yml": other, "SHA256SUMS": _sums(release.server | {"docker-compose.yml": other})}
         reason = "are for another version"
     elif case == "bytes":
         other = compose + b"# more\n"
-        sums = [_sha(other) + "  docker-compose.yml", _sha(release.server[SERVER[2]]) + f"  {SERVER[2]}", ""]
-        files = {"docker-compose.yml": other, "SHA256SUMS": "\n".join(sums).encode()}
+        files = {"docker-compose.yml": other, "SHA256SUMS": _sums(release.server | {"docker-compose.yml": other})}
         files[SERVER[1]] = release.server[SERVER[1]]
         reason = "no provenance of the server's release"
     elif case == "workflow":

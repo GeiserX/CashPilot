@@ -14,7 +14,10 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/release.yml"
-SUBJECTS = ("docker-compose.yml", "docker-compose.worker.yml", "SHA256SUMS")
+MAIN = ("docker-compose.yml", "docker-compose.worker.yml")
+OLD_COMPOSE = ("docker-compose.old-compose.yml", "docker-compose.worker.old-compose.yml")
+SUBJECTS = (*MAIN, *OLD_COMPOSE, "SHA256SUMS")
+RENDER_ENV = {**os.environ, "CASHPILOT_TOOLS": str(ROOT / "tests/fixtures/fake_tools.sh")}
 BUNDLE = "attestation.sigstore.json"
 
 FAKE_GH = """#!/usr/bin/env python3
@@ -418,6 +421,7 @@ def _ship(release, *, fail_upload="", bundle_extra="first", bundle_sha=None, bui
     subprocess.run(
         ["bash", ".github/scripts/release-assets.sh", "render", "v99.1.0", str(assets)],
         cwd=ROOT,
+        env=RENDER_ENV,
         check=True,
         capture_output=True,
     )
@@ -606,12 +610,13 @@ def test_a_draft_marked_as_a_prerelease_is_published_without_latest(tagged_relea
     assert patches and "make_latest=false" in patches[-1]
 
 
-@pytest.mark.parametrize("dropped", ["docker-compose.yml", "docker-compose.worker.yml"])
+@pytest.mark.parametrize("dropped", [*MAIN, *OLD_COMPOSE])
 def test_a_manifest_that_skips_a_compose_file_is_refused(tmp_path, dropped):
     assets = tmp_path / "assets"
     subprocess.run(
         ["bash", ".github/scripts/release-assets.sh", "render", "v99.1.0", str(assets)],
         cwd=ROOT,
+        env=RENDER_ENV,
         check=True,
         capture_output=True,
     )
@@ -642,7 +647,7 @@ DESKTOP_FILES = (
 
 def _assets(*args):
     script = ROOT / ".github/scripts/release-assets.sh"
-    result = subprocess.run(["bash", script, *args], cwd=ROOT, capture_output=True, text=True)
+    result = subprocess.run(["bash", script, *args], cwd=ROOT, env=RENDER_ENV, capture_output=True, text=True)
     print(result.stdout, result.stderr)
     return result
 
@@ -707,11 +712,55 @@ def test_other_spellings_of_a_wrong_image_are_refused(rendered, line):
     assert result.returncode != 0 and "docker-compose.yml of v99.1.0 names drumsergio/cashpilot" in result.stdout
 
 
-@pytest.mark.parametrize("missing", ["docker-compose.yml", "docker-compose.worker.yml", "SHA256SUMS"])
+@pytest.mark.parametrize("missing", SUBJECTS)
 def test_a_release_without_its_install_files_is_refused(rendered, missing):
     (rendered / missing).unlink()
     result = _assets("pins", "v99.1.0", str(rendered))
     assert result.returncode != 0 and f"has no {missing}" in result.stdout
+
+
+def _without_old_compose(folder):
+    for name in OLD_COMPOSE:
+        (folder / name).unlink()
+    _resum(folder)
+
+
+def test_only_a_release_before_the_old_compose_files_is_complete_without_them(rendered):
+    """v4.0.3 and older never had them. From v4.0.4 on, a release without them is refused by name."""
+    _without_old_compose(rendered)
+    for name in MAIN:
+        path = rendered / name
+        path.write_text(path.read_text().replace(":99.1", ":4.0"))
+    _resum(rendered)
+    assert _assets("check", str(rendered)).returncode == 0
+    assert _assets("pins", "v4.0.3", str(rendered)).returncode == 0
+    refused = _assets("pins", "v4.0.4", str(rendered))
+    assert refused.returncode != 0 and f"v4.0.4 has no {OLD_COMPOSE[0]}" in refused.stdout
+
+
+@pytest.mark.parametrize(
+    ("tag", "has"),
+    [("v3.99.99", 0), ("v4.0.3", 0), ("v4.0.4", 1), ("v4.0.10", 1), ("v4.1.0", 1), ("v5.0.0", 1)],
+)
+def test_the_version_decides_which_files_are_rendered_and_expected(tmp_path, tag, has):
+    files = {*MAIN, "SHA256SUMS", *(OLD_COMPOSE if has else ())}
+    assert _assets("render", tag, str(tmp_path)).returncode == 0
+    assert {path.name for path in tmp_path.iterdir()} == files
+    assert _assets("check", str(tmp_path)).returncode == _assets("pins", tag, str(tmp_path)).returncode == 0
+    assert set(_assets("names", "server", tag).stdout.split()) == {*files, BUNDLE}
+
+
+def test_the_copies_have_the_pins_of_the_rendered_files(rendered):
+    for main, copy in zip(MAIN, OLD_COMPOSE, strict=True):
+        assert (rendered / copy).read_text() == (rendered / main).read_text()
+        assert "drumsergio/cashpilot-worker:99.1" in (rendered / copy).read_text()
+
+
+def test_a_tool_that_fails_stops_the_render(tmp_path):
+    script = ROOT / ".github/scripts/release-assets.sh"
+    env = {**RENDER_ENV, "CASHPILOT_TOOLS": "false"}
+    result = subprocess.run(["bash", script, "render", "v99.1.0", tmp_path], cwd=ROOT, env=env)
+    assert result.returncode != 0 and not (tmp_path / "SHA256SUMS").exists()
 
 
 @pytest.mark.parametrize("line", ["", "not-a-hash  docker-compose.fleet.yml\n"])
