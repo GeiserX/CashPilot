@@ -43,6 +43,17 @@ pub const MANUAL_DOCKER_REMOVE_CMD: &str = r#"for /f "tokens=*" %i in ('docker p
 pub const MANUAL_DOCKER_REMOVE_CMD: &str =
     "docker rm -f $(docker ps -aq --filter label=cashpilot.runtime=existing-docker)";
 
+/// Where [`MANUAL_DOCKER_REMOVE_CMD`] works: `for /f` is a mistake in PowerShell.
+#[cfg(windows)]
+const MANUAL_DOCKER_REMOVE_WHERE: &str = " in the Command Prompt";
+#[cfg(not(windows))]
+const MANUAL_DOCKER_REMOVE_WHERE: &str = "";
+
+/// A worker of the CashPilotClub server uses a network of the same name, and people may put
+/// containers of their own on it. Docker removes a network that only stopped containers use,
+/// and these do not start again. So the cleanup leaves it, and says so.
+const KEPT_DOCKER_NETWORK: &str = "Kept the Docker network cashpilot-isolated and its firewall rules, if this Docker has them: other containers may use them.";
+
 /// Return a manual Docker cleanup command compatible with the target OS's default shell
 /// (Windows Command Prompt does not expand `$(...)` and splits unescaped `=` inside `for /f`).
 pub const fn manual_docker_remove_cmd_for(os: TargetOs) -> &'static str {
@@ -659,6 +670,65 @@ pub fn delete_current_user_value(subkey: &str, value: &str) -> Result<(), u32> {
     }
 }
 
+/// How long Docker may take to list and remove the containers, both together, and Windows to look
+/// for or remove one firewall rule. One that hangs would keep the uninstaller open for ever.
+const COMMAND_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+
+fn remove_containers_with(
+    docker: &std::ffi::OsStr,
+    limit: std::time::Duration,
+) -> Result<Vec<String>, String> {
+    let deadline = std::time::Instant::now() + limit;
+    let run = |cmd: std::process::Command, what: &str| {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        crate::helper::run_command_with_timeout(cmd, left, what)
+    };
+    let mut cmd = std::process::Command::new(docker);
+    cmd.args([
+        "ps",
+        "-aq",
+        "--filter",
+        "label=cashpilot.runtime=existing-docker",
+    ]);
+    let list = run(cmd, "docker ps").map_err(|e| {
+        format!(
+            "Docker is unreachable ({e}); remove containers manually{MANUAL_DOCKER_REMOVE_WHERE} with: {MANUAL_DOCKER_REMOVE_CMD}"
+        )
+    })?;
+    if !list.status.success() {
+        let stderr = String::from_utf8_lossy(&list.stderr).trim().to_owned();
+        return Err(format!(
+            "Docker is unreachable ({stderr}); remove containers manually{MANUAL_DOCKER_REMOVE_WHERE} with: {MANUAL_DOCKER_REMOVE_CMD}"
+        ));
+    }
+    let ids: Vec<String> = String::from_utf8_lossy(&list.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut cmd = std::process::Command::new(docker);
+    cmd.args(["rm", "-f"]);
+    for id in &ids {
+        cmd.arg(id);
+    }
+    let out = run(cmd, "docker rm").map_err(|e| {
+        format!(
+            "failed to remove Docker containers ({e}); run manually{MANUAL_DOCKER_REMOVE_WHERE}: {MANUAL_DOCKER_REMOVE_CMD}"
+        )
+    })?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+        return Err(format!(
+            "failed to remove Docker containers ({stderr}); run manually{MANUAL_DOCKER_REMOVE_WHERE}: {MANUAL_DOCKER_REMOVE_CMD}"
+        ));
+    }
+    Ok(ids)
+}
+
 /// Default live hooks for `--uninstall-cleanup`.
 pub struct LiveUninstallHooks;
 
@@ -689,51 +759,7 @@ impl UninstallHooks for LiveUninstallHooks {
     }
 
     fn remove_containers(&self) -> Result<Vec<String>, String> {
-        let list = std::process::Command::new("docker")
-            .args([
-                "ps",
-                "-aq",
-                "--filter",
-                "label=cashpilot.runtime=existing-docker",
-            ])
-            .output()
-            .map_err(|e| {
-                format!(
-                    "Docker is unreachable ({e}); remove containers manually with: {MANUAL_DOCKER_REMOVE_CMD}"
-                )
-            })?;
-        if !list.status.success() {
-            let stderr = String::from_utf8_lossy(&list.stderr).trim().to_owned();
-            return Err(format!(
-                "Docker is unreachable ({stderr}); remove containers manually with: {MANUAL_DOCKER_REMOVE_CMD}"
-            ));
-        }
-        let ids: Vec<String> = String::from_utf8_lossy(&list.stdout)
-            .lines()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .collect();
-        if ids.is_empty() {
-            return Ok(Vec::new());
-        }
-        let mut cmd = std::process::Command::new("docker");
-        cmd.args(["rm", "-f"]);
-        for id in &ids {
-            cmd.arg(id);
-        }
-        let out = cmd.output().map_err(|e| {
-            format!(
-                "failed to remove Docker containers ({e}); run manually: {MANUAL_DOCKER_REMOVE_CMD}"
-            )
-        })?;
-        if !out.status.success() {
-            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-            return Err(format!(
-                "failed to remove Docker containers ({stderr}); run manually: {MANUAL_DOCKER_REMOVE_CMD}"
-            ));
-        }
-        Ok(ids)
+        remove_containers_with("docker".as_ref(), COMMAND_LIMIT)
     }
 
     fn process_identity(&self, pid: i32) -> ProcessProbe {
@@ -1251,6 +1277,8 @@ pub(crate) fn path_is_same_or_ancestor(ancestor: &Path, descendant: &Path) -> bo
 enum HelperScope {
     Proceed,
     AnotherFolder(String),
+    /// It serves this folder, but it starts this other program, which is there.
+    AnotherCopy(String),
     Refuse(String),
 }
 
@@ -1297,30 +1325,51 @@ fn scope_of(helper: &dyn HelperManager, app_dir: &Path, account_wide: bool) -> H
         return HelperScope::Proceed;
     }
     match helper.registration_binding(app_dir) {
-        Ok(None)
-        | Ok(Some(RegistrationBinding::NotRegistered))
-        | Ok(Some(RegistrationBinding::ThisFolder)) => HelperScope::Proceed,
+        Ok(None) | Ok(Some(RegistrationBinding::NotRegistered)) => HelperScope::Proceed,
+        Ok(Some(RegistrationBinding::ThisFolder)) => match helper.registered_to_another_copy() {
+            Ok(None) => HelperScope::Proceed,
+            Ok(Some(program)) => HelperScope::AnotherCopy(program),
+            Err(e) => HelperScope::Refuse(format!("cannot read what the helper starts: {e}")),
+        },
         Ok(Some(RegistrationBinding::AnotherFolder(dir))) => HelperScope::AnotherFolder(dir),
         Ok(Some(RegistrationBinding::Unknown(reason))) => HelperScope::Refuse(reason),
         Err(e) => HelperScope::Refuse(format!("cannot read the helper registration: {e}")),
     }
 }
 
-/// Take the lock of the helper. `None`: the registered helper runs and has it, and the cleanup ends
-/// that one itself. An error: somebody else has it, such as a helper started by hand, or
-/// nobody can say. That one stays, and the cleanup ends.
+/// Whether the task of another copy runs a helper. An error: nobody can say. The helper of an
+/// earlier version does not know the lock of the helper, so a free lock alone proves nothing.
+fn task_runs(helper: &dyn HelperManager) -> Result<bool, String> {
+    let status = helper.status_with_timeout(crate::helper::DEFAULT_STOP_TIMEOUT);
+    status.map(|st| st.running)
+}
+
+/// Take the lock of the helper, or keep `mine`. `None`: the registered helper runs and has it, and
+/// the cleanup ends that one itself. An error: somebody else has it, such as a helper started by
+/// hand, or nobody can say. That one stays, and the cleanup ends. So it does while the task of
+/// another copy runs.
 fn look_for_the_helper(
     app_dir: &Path,
+    mine: Option<HelperLock>,
     helper: &dyn HelperManager,
     hooks: &dyn UninstallHooks,
     scope: impl FnOnce() -> HelperScope,
 ) -> Result<Option<HelperLock>, TurnError> {
-    let free = HelperLock::try_take(app_dir)
-        .map_err(|e| TurnError::Failed(format!("cannot lock {HELPER_LOCK_FILE}: {e}")))?;
+    let free = match mine {
+        Some(lock) => Some(lock),
+        None => HelperLock::try_take(app_dir)
+            .map_err(|e| TurnError::Failed(format!("cannot lock {HELPER_LOCK_FILE}: {e}")))?,
+    };
+    let scope = scope();
     if free.is_some() {
-        return Ok(free);
+        return match scope {
+            HelperScope::AnotherCopy(_) if task_runs(helper).map_err(TurnError::Failed)? => {
+                Err(TurnError::HelperStays)
+            }
+            _ => Ok(free),
+        };
     }
-    if scope() != HelperScope::Proceed {
+    if scope != HelperScope::Proceed {
         return Err(TurnError::HelperStays);
     }
     match helper.status_with_timeout(crate::helper::DEFAULT_STOP_TIMEOUT) {
@@ -1423,7 +1472,7 @@ pub fn run_uninstall(
     let (mut free_helper, mut turn) = (None, None);
     if opts.delete_data && lockable && is_there {
         let scope = || scope_of(helper, app_dir, opts.remove_account_helper);
-        match look_for_the_helper(app_dir, helper, hooks, scope) {
+        match look_for_the_helper(app_dir, None, helper, hooks, scope) {
             Ok(free) => free_helper = free,
             Err(why) => return report.stop_because_in_use(app_dir, &why),
         }
@@ -1479,9 +1528,9 @@ pub fn run_uninstall(
     //    anything is stopped.
     if let Some(lock) = &mut installation_lock
         && lock.turn.is_some()
-        && lock.helper.is_none()
     {
-        match look_for_the_helper(app_dir, helper, hooks, || helper_scope.clone()) {
+        let mine = lock.helper.take();
+        match look_for_the_helper(app_dir, mine, helper, hooks, || helper_scope.clone()) {
             Ok(free) => lock.helper = free,
             Err(why) => return report.stop_because_in_use(app_dir, &why),
         }
@@ -1504,6 +1553,37 @@ pub fn run_uninstall(
                             "cannot tell whether the background helper of {dir} is running ({e})"
                         ));
                     }
+                }
+            }
+        }
+        HelperScope::AnotherCopy(program) => {
+            report.lines.push(format!(
+                "Kept the background helper: it starts another copy of CashPilotClub ({program}). Pass --remove-account-helper to remove it anyway."
+            ));
+            // It serves this folder, so while it runs it could start every earner again. One that
+            // was started by hand has only the lock. A free lock is kept to the end.
+            if opts.remove_earners || opts.remove_all_desktop_containers {
+                let mut runs = task_runs(helper);
+                if let (Ok(false), Some(lock)) = (&runs, &mut installation_lock)
+                    && lock.helper.is_none()
+                {
+                    runs = HelperLock::try_take(app_dir)
+                        .map(|free| {
+                            lock.helper = free;
+                            lock.helper.is_none()
+                        })
+                        .map_err(|e| format!("cannot lock {HELPER_LOCK_FILE}: {e}"));
+                }
+                let still = match runs {
+                    Ok(false) => None,
+                    Ok(true) => Some("it is running".to_owned()),
+                    Err(e) => Some(format!("cannot tell whether it is running ({e})")),
+                };
+                if let Some(why) = still {
+                    helper_shutdown_unconfirmed = true;
+                    report.failures.push(format!(
+                        "kept the background helper of {program}: {why}. Quit it, or pass --remove-account-helper to stop and remove it, then run the cleanup again"
+                    ));
                 }
             }
         }
@@ -1636,9 +1716,10 @@ pub fn run_uninstall(
                 .failures
                 .push(format!("failed to remove earner containers: {err}")),
         }
+        report.lines.push(KEPT_DOCKER_NETWORK.to_owned());
     } else if opts.remove_earners {
         report.lines.push(format!(
-            "Kept Docker earner containers: their labels do not name a data folder, so this cleanup cannot tell this folder's containers from another installation's. Pass --remove-all-desktop-containers to remove every CashPilotClub Desktop container on this Docker daemon, or run: {MANUAL_DOCKER_REMOVE_CMD}"
+            "Kept Docker earner containers: their labels do not name a data folder, so this cleanup cannot tell this folder's containers from another installation's. Pass --remove-all-desktop-containers to remove every CashPilotClub Desktop container on this Docker daemon, or run{MANUAL_DOCKER_REMOVE_WHERE}: {MANUAL_DOCKER_REMOVE_CMD}"
         ));
     } else {
         report
@@ -1736,6 +1817,14 @@ pub fn run_uninstall(
     //    Addendum #1: if step 4 failed (e.g. unreadable process identity or corrupt state.json),
     //    SKIP deleting keychain secrets and the app folder so `native/` and `state.json` are kept!
     if opts.delete_data {
+        // The steps before this can take minutes, and Windows can have started the task meanwhile.
+        if installation_lock.is_some() && matches!(helper_scope, HelperScope::AnotherCopy(_)) {
+            match task_runs(helper) {
+                Ok(false) => {}
+                Ok(true) => return report.stop_because_in_use(app_dir, &TurnError::HelperStays),
+                Err(e) => return report.stop_because_in_use(app_dir, &TurnError::Failed(e)),
+            }
+        }
         let skipped = if opts.delete_shared_keychain {
             "the shared keychain entries and data folder"
         } else {
@@ -2422,16 +2511,17 @@ fn encode_ps_utf16le(script: &str) -> String {
 }
 
 #[cfg(target_os = "windows")]
-fn run_powershell_utf8(script: &str, envs: &[(&str, &str)]) -> Result<String, String> {
+fn run_powershell(script: &str, envs: &[(&str, &str)]) -> Result<std::process::Output, String> {
     let encoded = encode_ps_utf16le(script);
     let mut cmd = std::process::Command::new("powershell.exe");
     cmd.args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded]);
-    for &(k, v) in envs {
-        cmd.env(k, v);
-    }
-    let out = cmd
-        .output()
-        .map_err(|e| format!("failed to launch powershell.exe: {e}"))?;
+    cmd.envs(envs.iter().copied());
+    crate::helper::run_command_with_timeout(cmd, COMMAND_LIMIT, "powershell.exe")
+}
+
+#[cfg(target_os = "windows")]
+fn run_powershell_utf8(script: &str, envs: &[(&str, &str)]) -> Result<String, String> {
+    let out = run_powershell(script, envs)?;
     if !out.status.success() {
         return Err(format!(
             "powershell.exe exited with status {:?}: {}",
@@ -2444,16 +2534,7 @@ fn run_powershell_utf8(script: &str, envs: &[(&str, &str)]) -> Result<String, St
 
 #[cfg(target_os = "windows")]
 fn run_powershell_status(script: &str, envs: &[(&str, &str)]) -> Result<bool, String> {
-    let encoded = encode_ps_utf16le(script);
-    let mut cmd = std::process::Command::new("powershell.exe");
-    cmd.args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded]);
-    for &(k, v) in envs {
-        cmd.env(k, v);
-    }
-    let out = cmd
-        .output()
-        .map_err(|e| format!("failed to launch powershell.exe: {e}"))?;
-    Ok(out.status.success())
+    Ok(run_powershell(script, envs)?.status.success())
 }
 
 #[cfg(test)]
@@ -2801,6 +2882,36 @@ mod tests {
             b"{\"new\":true}"
         );
         assert!(!app.join(ERASE_MARKER_FILE).exists());
+    }
+
+    /// Docker lists a container and then never comes back. The cleanup says so and goes on.
+    #[cfg(unix)]
+    #[test]
+    fn a_docker_that_hangs_is_given_up() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let docker = tmp.path().join("docker");
+        for (script, step) in [
+            ("exec sleep 60", "docker ps"),
+            (r#"[ "$1" = ps ] && echo abc || exec sleep 60"#, "docker rm"),
+        ] {
+            fs::write(&docker, format!("#!/bin/sh\n{script}\n")).unwrap();
+            fs::set_permissions(&docker, fs::Permissions::from_mode(0o755)).unwrap();
+            let start = std::time::Instant::now();
+            let limit = std::time::Duration::from_secs(2);
+            let err = remove_containers_with(docker.as_os_str(), limit).unwrap_err();
+            assert!(err.contains(&format!("{step} timed out")), "{err}");
+            assert!(err.contains(MANUAL_DOCKER_REMOVE_CMD), "{err}");
+            assert!(start.elapsed().as_secs() < 30);
+        }
+        fs::write(
+            &docker,
+            "#!/bin/sh\n[ $1 = ps ] && printf 'a\\nb\\n'\nexit 0\n",
+        )
+        .unwrap();
+        let limit = std::time::Duration::from_secs(30);
+        let gone = remove_containers_with(docker.as_os_str(), limit).unwrap();
+        assert_eq!(gone, ["a", "b"]);
     }
 
     /// The second handle stands for the copy a child process has for a moment.
