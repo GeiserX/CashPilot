@@ -13,9 +13,10 @@ use crate::helper::read_helper_record_strict;
 use crate::paths::TargetOs;
 use crate::process_probe::{LINUX_NAME_BYTES, MACOS_NAME_BYTES, strip_linux_deleted_suffix};
 use crate::takeover::{
-    FolderComparison, ObservedProcessRole, ProcIdentity, ProcProbe, ProcessTable, RecordedProcess,
-    StopSignal, TakeoverContext, compare_folders, is_recorded_3x, is_unclassifiable_deleted_exe,
-    known_programs_of_ours, matches_any_target, old_program_paths, path_basename, read_recorded_3x,
+    FolderComparison, FolderSeen, ObservedProcessRole, ProcIdentity, ProcProbe, ProcessTable,
+    RecordedProcess, StopSignal, TakeoverContext, compare_folders, is_recorded_3x,
+    is_unclassifiable_deleted_exe, known_programs_of_ours, look_at_folder, matches_any_target,
+    old_program_paths, path_basename, read_recorded_3x,
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -252,7 +253,7 @@ fn judge(
             },
         ))
     };
-    let Some(id) = id else {
+    let Some(mut id) = id else {
         return Answer::Refuse(Stop::new(
             REASON,
             format!("{exe} (process {pid}) still runs, and what it does cannot be read ({why})"),
@@ -262,8 +263,28 @@ fn judge(
     if start.is_none() {
         return refuse("its start time cannot be read".to_owned());
     }
+    // Windows gives the environment only to a second question. It goes to no other program than
+    // one that is judged here.
+    if !id.env_known
+        && id.argv_known
+        && id.data_dir.is_none()
+        && let Some(vars) = ctx.processes.folder_env(pid, id.start_time_ms)
+    {
+        (id.env_known, id.env_vars) = (true, vars);
+    }
     match folder_of(ctx.os, pid, &id) {
         Err(why) => return refuse(why),
+        // A program that runs has its folder. On Windows a drive can be there only for the
+        // session of that program, and then nothing here says which folder it is.
+        Ok(folder)
+            if ctx.os == TargetOs::Windows
+                && !matches!(look_at_folder(&folder), FolderSeen::Is(_)) =>
+        {
+            return refuse(format!(
+                "its data folder {} cannot be found from here",
+                folder.display()
+            ));
+        }
         Ok(folder) => match compare_folders(&folder, ctx.app_dir, ctx.os) {
             FolderComparison::Different => return Answer::LeaveAlone,
             FolderComparison::Indeterminate(why) => {
