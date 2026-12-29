@@ -397,8 +397,8 @@ def test_the_screens_and_rust_use_the_same_names_for_secrets():
         assert f'"{name}"' in settings.replace("`", '"'), f"Rust does not know {name}"
 
 
-def test_the_look_at_the_first_page_allows_a_blank_in_a_word_and_nothing_else(tmp_path):
-    """Tesseract 4 reads the heading as "Welcome to Cash PilotClub"."""
+def test_the_look_at_the_first_page_allows_a_misread_name_and_nothing_else(tmp_path):
+    """Tesseract reads the heading as "Welcome to Cash PilotClub" or "Welcome to CashPilptClub"."""
     page = tmp_path / "page.txt"
     # The tools of the display. The colour is the one of the style sheet, or another one.
     tools = {
@@ -427,9 +427,10 @@ def test_the_look_at_the_first_page_allows_a_blank_in_a_word_and_nothing_else(tm
 
     assert look("Welcome to CashPilotClub\nLet it earn\nGet started\n") == ""
     assert look("Welcome to Cash PilotClub\nLet it earn\nGet\nstart ed\n") == ""
-    assert 'does not show "Welcome to CashPilotClub"' in look("Welcome to Cash Pilot\nGet started\n")
+    assert look("Welcome to CashPilptClub\nLet it earn\nGet started\n") == ""
+    assert 'does not show "Welcome to"' in look("CashPilotClub\nWelcome\nGet started\n")
     assert 'does not show "Get started"' in look("Welcome to Cash PilotClub\nLet it earn\n")
-    assert 'does not show "Welcome to CashPilotClub"' in look("")
+    assert 'does not show "Welcome to"' in look("")
     assert "has the colour ffffff" in look("Welcome to CashPilotClub\nGet started\n", "ff ff ff")
 
 
