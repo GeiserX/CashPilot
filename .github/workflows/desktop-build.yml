@@ -1,5 +1,4 @@
-# DIAGNOSIS ONLY, on a trial branch: where does the release program use up its stack at the
-# start on Windows? It publishes nothing, and it is not for a merge.
+# DIAGNOSIS ONLY, on a trial branch: how much of its stack does the release program use on Windows?
 name: Desktop build
 
 on:
@@ -9,136 +8,151 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: pwsh
+    working-directory: rust
+
 env:
   CARGO_INCREMENTAL: "0"
-  # The same code as the release, with the names and the lines of the functions beside it.
+  CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
 
 jobs:
-  windows-stack:
-    runs-on: windows-latest
-    timeout-minutes: 75
-    defaults:
-      run:
-        shell: pwsh
-        working-directory: rust
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # First, because the build is long.
-      - name: Find the debugger and the tools of the linker
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $cdb = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Debuggers\x64\cdb.exe'
-          if (-not (Test-Path $cdb)) {
-              $sdk = Get-ChildItem "$env:ProgramData\Package Cache" -Recurse -Filter winsdksetup.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-              if ($sdk) {
-                  Write-Host "installing the debuggers with $($sdk.FullName)"
-                  $p = Start-Process $sdk.FullName -ArgumentList '/features OptionId.WindowsDesktopDebuggers /quiet /norestart' -Wait -PassThru
-                  Write-Host "winsdksetup: $($p.ExitCode)"
-              }
-          }
-          if (-not (Test-Path $cdb)) { choco install windows-sdk-10-version-2004-windbg --no-progress -y }
-          if (-not (Test-Path $cdb)) { throw 'no cdb.exe' }
-          $vs = & (Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe') -latest -products * -property installationPath
-          $bin = Get-ChildItem "$vs\VC\Tools\MSVC" -Recurse -Filter dumpbin.exe | Where-Object FullName -like '*Hostx64\x64*' | Select-Object -First 1
-          if (-not $bin) { throw 'no dumpbin.exe' }
-          "CDB=$cdb" >> $env:GITHUB_ENV
-          "VCBIN=$($bin.DirectoryName)" >> $env:GITHUB_ENV
-          Write-Host $cdb; Write-Host $bin.DirectoryName
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"
           package-manager-cache: false
-      - name: Build the screens
-        shell: bash
+      # No package needs its install script here, so none runs.
+      - name: Build the screens once for every native build
         working-directory: rust/apps/desktop/frontend
         run: |
           npm ci --ignore-scripts
           npm run build
-      - name: Set the version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-frontend
+          path: rust/apps/desktop/frontend/dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  sizes:
+    needs: frontend
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-frontend
+          path: rust/apps/desktop/frontend/dist
+      - name: The size of every command
         shell: bash
-        run: bash packaging/desktop/version.sh 0.0.1
+        run: |
+          python - <<'P'
+          p = "apps/desktop/src/gui/command_size_test.rs"
+          t = open(p, encoding="utf-8").read()
+          a = "    let source = include_str!"
+          assert t.count(a) == 1
+          show = """    let mut all: Vec<_> = sizes.iter().collect();
+              all.sort_by_key(|(_, size)| std::cmp::Reverse(*size));
+              for (name, size) in all { println!("SIZE {size:>7} {name}"); }
+          """
+          open(p, "w", encoding="utf-8", newline="").write(t.replace(a, show + a))
+          P
+          cargo test --locked -p cashpilot-desktop --features gui --bin cashpilot-desktop command_size -- --nocapture
+
+  stack:
+    needs: frontend
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-frontend
+          path: rust/apps/desktop/frontend/dist
       - name: Build the application
         run: cargo build --locked --release -p cashpilot-desktop --features gui
-      - name: The call stack of the plain start
+      - name: The most that the main thread used
         run: |
+          $ErrorActionPreference = 'Stop'
           $exe = (Resolve-Path target/release/cashpilot-desktop.exe).Path
-          & "$env:VCBIN\dumpbin.exe" /headers $exe | Select-String 'stack'
-          $dumps = Join-Path $env:RUNNER_TEMP dumps
-          $null = New-Item -ItemType Directory -Force $dumps
-          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\cashpilot-desktop.exe'
-          $null = New-Item -Path $key -Force
-          $null = New-ItemProperty -Path $key -Name DumpFolder -Value $dumps -PropertyType ExpandString
-          $null = New-ItemProperty -Path $key -Name DumpType -Value 2 -PropertyType DWord
-          $clock = [Diagnostics.Stopwatch]::StartNew()
-          $app = Start-Process $exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP\err.txt"
-          $null = $app.Handle
-          if ($app.WaitForExit(60000)) { Write-Host "ENDED after $($clock.Elapsed.TotalSeconds) s, exit code $($app.ExitCode)" }
-          else { Write-Host 'STILL OPEN after 60 s'; $app.Kill($true) }
-          Write-Host '--- its error output'; Get-Content "$env:RUNNER_TEMP\err.txt" -Tail 40
-          Start-Sleep 5
-          $env:_NT_SYMBOL_PATH = "$(Split-Path $exe);srv*C:\sym*https://msdl.microsoft.com/download/symbols"
-          $dump = Get-ChildItem $dumps -Filter *.dmp | Select-Object -First 1
-          $ask = '.lines; .lastevent; .echo ==FAULTING-THREAD; ~.; !teb; .ecxr; kf 300; .echo ==WITH-LINES; .ecxr; kn 300; .echo ==REGISTERS; r; u @rip-20 L12; .echo ==ANALYZE; !analyze -v; .echo ==ALL-THREADS; ~*k 40; q'
-          if ($dump) {
-              Write-Host "dump: $($dump.Length) bytes"
-              & $env:CDB -z $dump.FullName -c $ask | Tee-Object "$env:RUNNER_TEMP\stack.txt"
-          } else {
-              Write-Host 'no dump: the same start in the debugger'
-              $env:_NO_DEBUG_HEAP = '1'
-              & $env:CDB -G -c "sxd av; sxe -c `"$($ask -replace '"','\"')`" c00000fd; g; q" $exe | Tee-Object "$env:RUNNER_TEMP\stack.txt"
+          $cdb = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Debuggers\x64\cdb.exe'
+          function Show-Used($App, $When) {
+              $out = & $cdb -pv -p $App.Id -c '~0s; !teb; qd'
+              $n = foreach ($k in 'StackBase', 'StackLimit') {
+                  [Convert]::ToInt64((($out | Select-String "^\s*${k}:\s+([0-9a-f]+)").Matches[0].Groups[1].Value), 16)
+              }
+              Write-Host "MAIN THREAD ${When}: $($n[0] - $n[1]) bytes used of 1048576"
           }
-          exit 0
-      # Endless recursion uses up any stack. One that ends here says how much it needs.
-      - name: The same program with a stack of 64 MB
-        if: ${{ !cancelled() }}
-        run: |
-          $dir = Join-Path $env:RUNNER_TEMP big
-          $null = New-Item -ItemType Directory -Force $dir
-          $exe = Join-Path $dir cashpilot-desktop.exe
-          Copy-Item target/release/cashpilot-desktop.exe $exe
-          & "$env:VCBIN\editbin.exe" /STACK:67108864 $exe
+          $policy = 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          $null = New-Item -Path $policy -Force
+          $null = New-ItemProperty -LiteralPath $policy -Name cashpilot-desktop.exe -Value '--remote-debugging-port=9333'
           $app = Start-Process $exe -PassThru
-          $null = $app.Handle
-          if ($app.WaitForExit(40000)) { Write-Host "ENDED, exit code $($app.ExitCode)" }
-          else {
-              Write-Host 'STILL OPEN after 40 s'
-              $env:_NT_SYMBOL_PATH = Resolve-Path target/release
-              & $env:CDB -pv -p $app.Id -c '.echo ==USED-IS-StackBase-MINUS-StackLimit; ~*e .echo ==; ~*e ?? (unsigned int64)@$teb->NtTib.StackBase - (unsigned int64)@$teb->NtTib.StackLimit; ~0e !teb; ~0kf 60; qd'
-              $app.Kill($true)
-          }
-          $env:DESKTOP_RUNNER = 'github-hosted'
-          Start-Sleep 3
-          try { ./packaging/desktop/windows/open.ps1 -Application $exe } catch { Write-Host "open.ps1: $_" }
-          exit 0
-      - name: The largest frames of the program
+          Start-Sleep 25
+          if ($app.HasExited) { throw "ended: $($app.ExitCode)" }
+          Show-Used $app 'after the start'
+          # Calls that change nothing outside of this runner. Each one passes the handler.
+          $calls = @'
+          (async () => { const out = []; for (const [name, args] of [
+            ["get_app_state", {}], ["save_settings", { values: {} }], ["get_settings_state", {}], ["host_check", {}], ["setup_resume", {}],
+            ["get_fleet_state", {}], ["get_mode_state", {}], ["get_earnings_summary", {}], ["list_custom_services", {}], ["get_activity", { days: 1 }],
+            ["get_usage", { days: 1, container: "" }], ["get_image_updates", {}], ["refresh_deployments", {}], ["open_link", { url: "x" }], ["open_my_server", {}],
+            ["export_compose", { slugs: [], arch: "" }], ["test_service_credentials", { slug: "x", values: {} }],
+            ["deploy_service", { slug: "x", values: {}, image: null, instances: null }],
+            ["deploy_service_leaving_route", { slug: "x", values: {}, image: null, instances: null, proxyId: 1 }],
+            ["background_helper_status", {}], ["start_service", { slug: "x" }],
+          ]) { try { await Promise.race([window.__TAURI_INTERNALS__.invoke(name, args), new Promise((_, no) => setTimeout(() => no("late"), 5000))]); out.push(name + ": ok"); } catch (e) { out.push(name + ": " + String(e).slice(0, 90)); } } return out.join("\n"); })()
+          '@
+          $page = (Invoke-RestMethod http://127.0.0.1:9333/json/list) | Where-Object type -eq page | Select-Object -First 1
+          $limit = [Threading.CancellationTokenSource]::new(120000)
+          $socket = [Net.WebSockets.ClientWebSocket]::new()
+          $null = $socket.ConnectAsync($page.webSocketDebuggerUrl, $limit.Token).GetAwaiter().GetResult()
+          $ask = @{ id = 1; method = 'Runtime.evaluate'; params = @{ expression = $calls; returnByValue = $true; awaitPromise = $true } } | ConvertTo-Json -Depth 5 -Compress
+          $null = $socket.SendAsync([ArraySegment[byte]]::new([Text.Encoding]::UTF8.GetBytes($ask)), 'Text', $true, $limit.Token).GetAwaiter().GetResult()
+          $buffer = [byte[]]::new(262144)
+          $part = $socket.ReceiveAsync([ArraySegment[byte]]::new($buffer), $limit.Token).GetAwaiter().GetResult()
+          Write-Host ([Text.Encoding]::UTF8.GetString($buffer, 0, $part.Count) -replace '\\n', "`n")
+          Show-Used $app 'after the calls'
+          $app.Kill($true); Start-Sleep 3
+          $helper = Start-Process $exe -ArgumentList '--daemon' -PassThru
+          Start-Sleep 25
+          if ($helper.HasExited) { Write-Host "helper ended: $($helper.ExitCode)" } else { Show-Used $helper 'of the background helper'; $helper.Kill($true) }
+      - name: The frames of the commands and of the spawns
         if: ${{ !cancelled() }}
         shell: bash
         run: |
-          cat > "$RUNNER_TEMP/frames.py" <<'E'
+          cat > "$RUNNER_TEMP/frames.py" <<'P'
           import re, subprocess, sys
           p = subprocess.Popen([sys.argv[1], "/disasm:nobytes", sys.argv[2]], stdout=subprocess.PIPE, text=True, errors="replace")
           name, size, seen = "", 0, {}
           for line in p.stdout:
               if line[:1] not in " \r\n" and line.rstrip().endswith(":"):
-                  name = line.rstrip()[:-1]
+                  name, size = line.rstrip()[:-1], 0
               elif m := re.search(r"mov\s+eax,([0-9A-F]+)h?\s*$", line):
                   size = int(m[1], 16)
               elif "call" in line and "chkstk" in line:
                   seen[name] = max(seen.get(name, 0), size)
           top = sorted(seen.items(), key=lambda x: -x[1])
-          print(len(top), "functions with a frame over one page")
-          for name, size in top[:80]:
-              print(f"{size:>9}  {name[:260]}")
-          E
-          python -I "$RUNNER_TEMP/frames.py" "$VCBIN/dumpbin.exe" target/release/cashpilot-desktop.exe
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
-        with:
-          name: win-stack-program
-          path: |
-            rust/target/release/cashpilot-desktop.exe
-            rust/target/release/cashpilot_desktop.pdb
-          retention-days: 1
+          print("== the largest of the program")
+          for name, size in top[:40]:
+              print(f"{size:>9}  {name[:330]}")
+          print("== of the commands")
+          for name, size in [x for x in top if "gui::run::closure" in x[0] or "3gui3run" in x[0]][:70]:
+              print(f"{size:>9}  {name[:330]}")
+          P
+          vs=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -property installationPath)
+          bin=$(find "$(cygpath -u "$vs")/VC/Tools/MSVC" -path '*Hostx64/x64/dumpbin.exe' | head -1)
+          python -I "$RUNNER_TEMP/frames.py" "$(cygpath -w "$bin")" target/release/cashpilot-desktop.exe

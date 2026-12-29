@@ -333,7 +333,9 @@ async fn get_app_state(
     setup: State<'_, WinSetupState>,
 ) -> Result<AppState, String> {
     let locale = app_state.0.active_locale().unwrap_or_else(i18n::current);
-    let mut state = state_of(&here.0, locale).await?;
+    // On the heap: a release build puts the whole future of a command on the stack of the main
+    // thread, several times. Windows gives that thread 1 MB.
+    let mut state = Box::pin(state_of(&here.0, locale)).await?;
     let guides = win_setup(&setup, &app_state, |s| s.get_runtime_guides()).await?;
     let guides = guides.iter().map(serde_json::to_value);
     state.guides = guides
@@ -1049,6 +1051,8 @@ fn add_note(detail: &mut String, note: &str) {
     detail.push_str(note);
 }
 
+#[cfg(test)]
+mod command_size_test;
 #[cfg(test)]
 mod first_run_test;
 #[cfg(test)]

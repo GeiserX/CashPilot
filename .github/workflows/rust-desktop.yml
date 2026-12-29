@@ -196,6 +196,29 @@ jobs:
           }
           ./packaging/desktop/windows/installer_check.ps1 -Installer $setup -Arch $arch -WrongInstaller $wrong
 
+  # The jobs above start the debug program. Only the release program has the frames of the release:
+  # what fits there on the stack of the main thread, which is 1 MB on Windows, is seen here.
+  windows-release-start:
+    needs: frontend
+    # Like the Windows builds above: for pull requests and trains, not for lanes.
+    if: ${{ !cancelled() && needs.frontend.result == 'success' && (!startsWith(github.ref, 'refs/heads/rust/ci-') || startsWith(github.ref, 'refs/heads/rust/ci-train-')) }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-frontend
+          path: rust/apps/desktop/frontend/dist
+      - name: Build the release program
+        shell: bash
+        run: cargo build --locked --release -p cashpilot-desktop --features gui
+      - name: Start the release program
+        shell: pwsh
+        run: ./packaging/desktop/windows/open.ps1 -Application (Resolve-Path target/release/cashpilot-desktop.exe).Path
+
   windows-task-proof:
     needs: dedup
     if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' && (!startsWith(github.ref, 'refs/heads/rust/ci-') || startsWith(github.ref, 'refs/heads/rust/ci-train-')) }}
