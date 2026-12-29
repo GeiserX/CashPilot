@@ -240,8 +240,9 @@ async fn handle(State(policy): State<Arc<Policy>>, mut request: Request, next: N
     } else {
         format!("frame-src 'self'{frames}; ")
     };
+    // Fonts and Chart.js come from /static. Only the sign-in CAPTCHA above adds a host.
     let policy = format!(
-        "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js 'nonce-{nonce}'{scripts}; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'{styles}; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'{connects}; {frame_src}frame-ancestors {ancestors}; base-uri 'none'; object-src 'none'; form-action 'self'"
+        "default-src 'self'; script-src 'self' 'nonce-{nonce}'{scripts}; style-src 'self' 'unsafe-inline'{styles}; font-src 'self'; img-src 'self' data:; connect-src 'self'{connects}; {frame_src}frame-ancestors {ancestors}; base-uri 'none'; object-src 'none'; form-action 'self'"
     );
     let headers = response.headers_mut();
     headers.insert(
