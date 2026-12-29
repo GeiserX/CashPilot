@@ -2335,7 +2335,7 @@
   "installer.options.removeEarners": "CashPilotClub Desktop'un başlattığı kazanç uygulamalarını &durdur ve kaldır",
   "installer.options.removeEarnersHelp": "Yalnızca CashPilotClub Desktop'un oluşturduğu konteynerler ve yerel kazanç uygulamaları. Diğer konteynerlere dokunulmaz. Docker birimleri kalır. Boş bırakılırsa konteynerler çalışmaya devam eder.",
   "installer.options.deleteData": "CashPilotClub &verilerimi sil",
-  "installer.options.deleteDataHelp": "Ayarlar, kazanç veritabanı, günlükler ve kayıtlı girişler. Boş bırakılırsa kalırlar ve yeni bir kurulum veya taşınabilir exe onları yeniden bulur.",
+  "installer.options.deleteDataHelp": "Ayarlar, kazanç veritabanı, günlükler ve kayıtlı girişler. Boş bırakılırsa kalırlar ve yeni bir kurulum veya taşınabilir exe onları yeniden bulur. Uygulamanın Windows Kimlik Bilgileri Yöneticisi'ndeki anahtarları kalır, çünkü başka bir veri klasörü onları kullanabilir. Onları da kaldırmak için orada \"CashPilot Desktop:\" ile başlayan girdileri sil.",
   "installer.options.uninstall": "&Kaldır",
   "installer.cleanupFailed": "Uygulamanın temizliği tamamlanmadı (sonuç: {result}). Yukarıdaki satırlar neyin kaldığını söylüyor.",
   "installer.somePartsLeft": "Bazı bölümler kaldırılamadı. Ayrıntı listesi hangilerinin olduğunu söylüyor.",

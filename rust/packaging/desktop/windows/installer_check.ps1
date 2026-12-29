@@ -23,6 +23,22 @@ install folder, with its entry and its task. The setup must refuse with exit cod
 data uses something that this version cannot do, or cannot be read, and leave every file, the
 process, the task and the entry as they were. Without that it must replace it.
 
+The earlier version is also there as a process that nobody may end, and then as a file that
+another program holds. Setup and uninstall must stop with exit code 67 and 68 and leave everything
+as it was. The same goes for a held uninstaller, an entry that nobody may write, a program that is in
+place already when its uninstaller cannot follow, and a second setup. When all is free again, the
+same setup must succeed.
+
+A setup is then ended right after it replaced the first file. A setup that refuses after that must
+leave a program and its uninstaller, and one that may go on must install everything. Files of the
+user that end with .old and .new stay.
+
+The helper runs once more, started by its task as at the sign-in. After a refused setup, a refused
+uninstall and an upgrade it runs again, and only once. A task that the user switched off stays off.
+
+The helper task of a copy in another folder must outlive the uninstall, also when both copies use the
+same data folder.
+
 Then a copy of the app in another folder works on the data, as a portable one does, and an
 uninstall with /DELETEDATA must end with exit code 67 and leave the data, the app, its entry and
 the other copy.
@@ -33,6 +49,9 @@ data folder must be gone too.
 The Go check also seeds Docker containers and a native earner's firewall rule.
 They are left out here until the Rust container engine (B19b) and native earners
 (B19c) land; the uninstall cleanup's own tests cover their rules meanwhile.
+
+The script has sections. Before each one it removes everything of the app by itself, so a section
+that fails does not spoil the next one.
 
 It changes this user's profile, so it is for a throwaway CI runner. It exits 1
 when any check fails.
@@ -63,6 +82,8 @@ $WrongInstaller = (Resolve-Path $WrongInstaller).Path
 $installDir = Join-Path $env:LOCALAPPDATA 'Programs\CashPilot Desktop'
 $exe = Join-Path $installDir 'CashPilot Desktop.exe'
 $uninstaller = Join-Path $installDir 'uninstall.exe'
+$kept = 'cashpilot-setup-old'
+$new = 'cashpilot-setup-new'
 $startMenuLink = Join-Path ([Environment]::GetFolderPath('Programs')) 'CashPilotClub Desktop.lnk'
 $desktopLink = Join-Path ([Environment]::GetFolderPath('Desktop')) 'CashPilotClub Desktop.lnk'
 # Installs before the rename named the shortcuts CashPilot Desktop.
@@ -75,6 +96,11 @@ $runOnceKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce'
 $runOnceValue = '!CashPilotResumeSetup'
 $taskPath = '\CashPilot\'
 $taskName = 'Helper'
+# Two copies of the app in other folders. Not in %TEMP%: a runner has a short name (RUNNER~1) in that
+# path, and Windows may show the long one for a process.
+$otherDir = Join-Path $env:LOCALAPPDATA 'cashpilot other copy'
+$portableDir = Join-Path $env:LOCALAPPDATA 'cashpilot portable copy'
+$script:realUninstaller = Join-Path $env:TEMP 'cashpilot-uninstall.exe'
 
 function Test-Task { $null -ne (Get-ScheduledTask -TaskPath $taskPath -TaskName $taskName -ErrorAction SilentlyContinue) }
 function Test-RunOnce { $null -ne (Get-ItemProperty -Path $runOnceKey -Name $runOnceValue -ErrorAction SilentlyContinue) }
@@ -85,10 +111,103 @@ function Install-App {
     Check ($p.ExitCode -eq 0) "the installer exits 0 (got $($p.ExitCode))"
 }
 
-# The uninstaller copies itself to %TEMP% and runs from there, so the process
-# started here ends at once. Wait for the copy's work: the entry goes last.
+# Compiles a small program. Only Windows PowerShell can write a program file from source.
+function New-Program([string] $source, [string] $file) {
+    $env:CPD_CHECK_SOURCE = $source
+    $env:CPD_CHECK_EXE = $file
+    & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command 'Add-Type -TypeDefinition $env:CPD_CHECK_SOURCE -OutputAssembly $env:CPD_CHECK_EXE -OutputType ConsoleApplication'
+}
+
+# Runs a command line as it is written in the registry, and gives its exit code. It is one string
+# from here to cmd.exe: PowerShell adds quotes of its own to an argument.
+function Invoke-CommandLine([string] $command) {
+    $start = [Diagnostics.ProcessStartInfo]::new("$env:SystemRoot\System32\cmd.exe")
+    $start.Arguments = "/d /s /c `"$command`""
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $p = [Diagnostics.Process]::Start($start)
+    try {
+        if ($p.WaitForExit(240000)) { return $p.ExitCode }
+        $p.Kill()
+        'no end'
+    }
+    finally { $p.Dispose() }
+}
+
+# Without this no uninstall below would mean anything, so the script ends here when it fails.
+function Check-CommandLine {
+    $folder = Join-Path $env:TEMP 'cashpilot command line'
+    New-Item -ItemType Directory -Force -Path $folder | Out-Null
+    try {
+        $program = Join-Path $folder 'say flags.exe'
+        New-Program 'class P { static int Main(string[] flags) { System.IO.File.WriteAllLines(System.Reflection.Assembly.GetExecutingAssembly().Location + ".txt", flags); return 7; } }' $program
+        $got = Invoke-CommandLine "`"$program`" /S /DELETEDATA"
+        $flags = (Get-Content "$program.txt" -ErrorAction SilentlyContinue) -join '|'
+        $ok = $got -eq 7 -and $flags -ceq '/S|/DELETEDATA'
+        Check $ok "a registered command in a folder with a space runs with its two flags (exit code $got, flags $flags)"
+        if (-not $ok) { throw 'this script cannot run a registered command' }
+    }
+    finally { Remove-Item -Recurse -Force $folder }
+}
+
+# Runs the silent command that Windows has for the entry, as winget and other programs do. The
+# uninstaller copies itself to %TEMP% and runs from there, so the command ends at once, with 0
+# whatever comes of it. The entry tells it.
+function Start-RegisteredUninstall([string[]] $flags) {
+    $command = (@((Get-ItemProperty $uninstKey).QuietUninstallString) + $flags) -join ' '
+    $got = Invoke-CommandLine $command
+    Check ($got -eq 0) "the registered command ends with 0: $command (got $got)"
+}
+
+# The copy in %TEMP% gets the install folder as "_?=".
+function Get-UninstallerCopy { @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains("_?=$installDir") }) }
+
+# Nothing of the app is there, whatever the section before left. The uninstaller has no part in it.
+function Reset-Machine {
+    Unregister-ScheduledTask -TaskPath $taskPath -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
+    $folders = $installDir, $otherDir, $portableDir
+    $paths = @($folders) + $dataDir, $uninstKey, $startMenuLink, $desktopLink, $oldStartMenuLink, $oldDesktopLink
+    $deadline = (Get-Date).AddSeconds(30)
+    do {
+        $ours = @(Get-CimInstance Win32_Process | Where-Object {
+                $file = $_.ExecutablePath
+                ($file -and ($file -ieq $Installer -or @($folders | Where-Object { $file.StartsWith("$_\", 'OrdinalIgnoreCase') }).Count -gt 0)) -or
+                ($_.CommandLine -and $_.CommandLine.Contains("_?=$installDir"))
+            })
+        $ours | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        Remove-ItemProperty -Path $runOnceKey -Name $runOnceValue -ErrorAction SilentlyContinue
+        $paths | Where-Object { Test-Path $_ } | ForEach-Object { Remove-Item -Recurse -Force $_ -ErrorAction SilentlyContinue }
+        $left = @($paths | Where-Object { Test-Path $_ })
+        if ($ours.Count -eq 0 -and $left.Count -eq 0 -and -not (Test-Task) -and -not (Test-RunOnce)) { return }
+        Start-Sleep -Milliseconds 300
+    } while ((Get-Date) -lt $deadline)
+    throw "the machine is not clean: processes $($ours.ProcessId -join ', '), left $($left -join ', '), task $(Test-Task), RunOnce $(Test-RunOnce)"
+}
+
+# What runs, and the end of the log of the app, to read after a failure.
+function Show-State {
+    Get-AppProcess | ForEach-Object { Write-Host "process $($_.ProcessId) of $($_.ParentProcessId), since $($_.CreationDate): $($_.CommandLine)" }
+    if (Test-Task) { & schtasks.exe /query /tn "$taskPath$taskName" /v /fo list | Write-Host }
+    Get-Content (Join-Path $dataDir 'logs\desktop.log') -Tail 40 -ErrorAction SilentlyContinue | Write-Host
+}
+
+# One part of the check. What it throws is a failure, and the next section begins from nothing.
+function Start-Section([string] $name, [scriptblock] $body) {
+    Write-Host "--- $name"
+    $failedBefore = $script:failures.Count
+    try {
+        Reset-Machine
+        & $body
+    }
+    catch { Check $false "the section ends early: $name. $_ $($_.InvocationInfo.PositionMessage)" }
+    if ($script:failures.Count -gt $failedBefore) {
+        try { Show-State } catch { Write-Host "the state cannot be shown: $_" }
+    }
+}
+
+# Wait for the copy's work: the entry goes last.
 function Uninstall-App([string[]] $flags) {
-    Start-Process -FilePath $uninstaller -ArgumentList (@('/S') + $flags) -Wait | Out-Null
+    Start-RegisteredUninstall $flags
     $deadline = (Get-Date).AddMinutes(4)
     while (((Test-Path $uninstKey) -or (Test-Path $installDir)) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
 }
@@ -116,7 +235,7 @@ function Get-FileList($files) { ($files.Keys | Sort-Object) -join "`n" }
 # process, so its exit code can be read.
 function Check-StaysWhileOpen {
     $failedBefore = $script:failures.Count
-    $other = Join-Path $env:TEMP 'cashpilot other copy'
+    $other = $otherDir
     New-Item -ItemType Directory -Force -Path $other | Out-Null
     $copy = Join-Path $other 'CashPilot Desktop.exe'
     Copy-Item $exe $copy
@@ -194,7 +313,6 @@ function Check-StaysWhileOpen {
             Write-Host '--- log of the app'
             Get-Content (Join-Path $dataDir 'logs\desktop.log') -ErrorAction SilentlyContinue | Write-Host
         }
-        Remove-Item -Recurse -Force $other
     }
 }
 
@@ -249,33 +367,54 @@ function Check-AppGone {
 }
 
 # An earlier version, as its setup and its Settings leave it, and running.
-function Seed-EarlierVersion([string] $config) {
+function Seed-EarlierVersion([string] $config, [switch] $byTask) {
     New-Item -ItemType Directory -Force -Path $installDir, (Join-Path $dataDir 'data') | Out-Null
     Set-Content -Path (Join-Path $dataDir 'config.json') -Value $config
     Set-Content -Path $uninstaller -Value 'the earlier uninstaller'
-    # Only Windows PowerShell can write a program file from source.
-    $source = '[assembly: System.Reflection.AssemblyFileVersion("2.3.0.0")] class P { static void Main() { System.Threading.Thread.Sleep(600000); } }'
-    $env:CPD_CHECK_SOURCE = $source
-    $env:CPD_CHECK_EXE = $exe
-    & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command 'Add-Type -TypeDefinition $env:CPD_CHECK_SOURCE -OutputAssembly $env:CPD_CHECK_EXE -OutputType ConsoleApplication'
+    New-Program '[assembly: System.Reflection.AssemblyFileVersion("2.3.0.0")] class P { static void Main() { System.Threading.Thread.Sleep(1200000); } }' $exe
     Check ((Get-Item $exe).VersionInfo.FileVersion -eq '2.3.0.0') 'seeded: a program of the version 2.3.0'
     New-Item -Path $uninstKey -Force | Out-Null
     Set-ItemProperty -Path $uninstKey -Name 'DisplayVersion' -Value '2.3.0'
     Set-ItemProperty -Path $uninstKey -Name 'InstallLocation' -Value $installDir
     $action = New-ScheduledTaskAction -Execute $exe -Argument '--daemon'
     $trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
-    Register-ScheduledTask -TaskPath $taskPath -TaskName $taskName -Action $action -Trigger $trigger -Force | Out-Null
+    # Its task asks Windows for a new start one minute after a failure, three times.
+    $settings = New-ScheduledTaskSettingsSet -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
+    Register-ScheduledTask -TaskPath $taskPath -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
+    if ($byTask) { Start-HelperTask; return }
     Start-Process -FilePath $exe -ArgumentList '--daemon' -WindowStyle Hidden | Out-Null
     Check ((Get-AppProcess).Count -eq 1) 'seeded: the earlier version runs'
+}
+
+# Starts the helper as Windows does at the sign-in.
+function Start-HelperTask {
+    & schtasks.exe /run /tn "$taskPath$taskName" | Out-Null
+    Check ($LASTEXITCODE -eq 0) "schtasks starts the helper task (got $LASTEXITCODE)"
+    $deadline = (Get-Date).AddSeconds(30)
+    while ((Get-AppProcess).Count -eq 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
+    $state = (Get-ScheduledTask -TaskPath $taskPath -TaskName $taskName).State
+    Check ((Get-AppProcess).Count -eq 1 -and $state -eq 'Running') "seeded: the helper runs, started by its task (processes $((Get-AppProcess).Count), task $state)"
+}
+
+# The checks after this are about the stand-in. With another program there they would say nothing.
+function Confirm-StandIn {
+    $version = (Get-Item $exe).VersionInfo.FileVersion
+    $running = @(Get-AppProcess).Count
+    $ok = $version -eq '2.3.0.0' -and $running -eq 1
+    Check $ok "the stand-in for the version 2.3.0 is installed and runs (version $version, processes $running)"
+    if (-not $ok) { throw 'the stand-in is not there' }
 }
 
 # Everything a refused setup must leave alone, as text.
 function Get-EarlierVersion {
     Get-ChildItem -Recurse -Force -File $installDir, $dataDir | Sort-Object FullName |
-        ForEach-Object { "$($_.FullName) $((Get-FileHash $_.FullName).Hash)" }
+        ForEach-Object { "$($_.FullName) $((Get-FileHash $_.FullName).Hash) $($_.Attributes)" }
     Get-AppProcess | ForEach-Object { "process $($_.ProcessId)" }
-    Export-ScheduledTask -TaskPath $taskPath -TaskName $taskName
-    "entry $((Get-ItemProperty $uninstKey).DisplayVersion)"
+    # Windows writes "Enabled" only after somebody has set it.
+    (Export-ScheduledTask -TaskPath $taskPath -TaskName $taskName) -replace '\s*<Enabled>true</Enabled>'
+    "task switched on: $((Get-ScheduledTask -TaskPath $taskPath -TaskName $taskName).Settings.Enabled)"
+    $entry = Get-Item $uninstKey
+    $entry.GetValueNames() | Sort-Object | ForEach-Object { "entry $_ $($entry.GetValue($_))" }
     "shortcuts $(Test-Path $startMenuLink) $(Test-Path $desktopLink)"
 }
 
@@ -288,76 +427,428 @@ function Check-Refused([string] $why) {
     if ($after -cne $before) { Write-Host "before:`n$before`nafter:`n$after" }
 }
 
+# Runs a program and waits for its exit code.
+function Get-ExitCode([string] $file, [string[]] $arguments) {
+    $p = Start-Process -FilePath $file -ArgumentList $arguments -PassThru
+    $null = $p.Handle
+    if ($p.WaitForExit(120000)) { return $p.ExitCode }
+    $p.Kill()
+    'no end'
+}
+
+function Check-Same([string] $before, [string] $what) {
+    $after = (Get-EarlierVersion) -join "`n"
+    Check ($after -ceq $before) "${what}: files, process, task, entry and shortcuts are the same"
+    if ($after -cne $before) { Write-Host "before:`n$before`nafter:`n$after" }
+}
+
+# These must stop with this code and change nothing. "_?=" keeps the uninstaller in its own
+# process, so its exit code can be read.
+function Check-Blocked([int] $code, [string] $why, [string[]] $what = @('setup', 'uninstall')) {
+    foreach ($name in $what) {
+        $before = (Get-EarlierVersion) -join "`n"
+        $got = if ($name -eq 'setup') { Get-ExitCode $Installer @('/S') } else { Get-ExitCode $script:realUninstaller @('/S', "_?=$installDir") }
+        Check ($got -eq $code) "$name while ${why}: it exits $code (got $got)"
+        Check-Same $before "$name while $why"
+    }
+}
+
+# The registered command says 0, but the entry stays.
+function Check-RegisteredBlocked([string] $why) {
+    $before = (Get-EarlierVersion) -join "`n"
+    Start-RegisteredUninstall @()
+    # It tries for several seconds. Without this look, one that never ran would pass too.
+    $deadline = (Get-Date).AddSeconds(15)
+    while ((Get-UninstallerCopy).Count -eq 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
+    Check ((Get-UninstallerCopy).Count -gt 0) "the registered uninstall while ${why}: it runs"
+    $deadline = (Get-Date).AddMinutes(2)
+    while ((Get-UninstallerCopy).Count -gt 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+    Check ((Get-UninstallerCopy).Count -eq 0) "the registered uninstall while ${why}: it ends"
+    Check-Same $before "the registered uninstall while $why"
+}
+
+# A runner is an administrator, and Windows lets an administrator with this privilege end every
+# process. Without it this script, and what it starts, has to follow the rule on the process.
+function Initialize-Guard {
+    Add-Type -Namespace CashPilotCheck -Name Guard -MemberDefinition @'
+[DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+[DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool LookupPrivilegeValueW(string system, string name, out long id);
+[StructLayout(LayoutKind.Sequential, Pack = 4)] struct Privileges { public uint Count; public long Id; public uint Attributes; }
+[DllImport("advapi32.dll", SetLastError = true)] static extern bool AdjustTokenPrivileges(IntPtr token, bool all, ref Privileges wanted, uint size, IntPtr before, IntPtr length);
+[DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string text, uint revision, out IntPtr descriptor, IntPtr size);
+[DllImport("advapi32.dll", SetLastError = true)] static extern bool SetKernelObjectSecurity(IntPtr handle, uint what, IntPtr descriptor);
+[DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+[DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+[DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr memory);
+static void Must(bool ok) { if (!ok) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()); }
+public static void DropDebugPrivilege() {
+    IntPtr token;
+    Must(OpenProcessToken(GetCurrentProcess(), 0x28, out token));
+    try {
+        var wanted = new Privileges { Count = 1, Attributes = 4 };
+        Must(LookupPrivilegeValueW(null, "SeDebugPrivilege", out wanted.Id));
+        Must(AdjustTokenPrivileges(token, false, ref wanted, 0, IntPtr.Zero, IntPtr.Zero));
+    } finally { CloseHandle(token); }
+}
+// An empty list of rules: nobody may open the process. A handle that is open already goes on.
+public static void AllowNobody(IntPtr process) {
+    IntPtr descriptor;
+    Must(ConvertStringSecurityDescriptorToSecurityDescriptorW("D:P", 1, out descriptor, IntPtr.Zero));
+    try { Must(SetKernelObjectSecurity(process, 4, descriptor)); } finally { LocalFree(descriptor); }
+}
+'@
+    [CashPilotCheck.Guard]::DropDebugPrivilege()
+}
+
+# Nobody may write the entry. The files are in place by then and have to go back.
+function Check-EntryBlocked {
+    $key = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\CashPilotDesktop'
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $rule = [Security.AccessControl.RegistryAccessRule]::new($me, 'SetValue, CreateSubKey, Delete', 'Deny')
+    $entry = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($key, 'ReadWriteSubTree', 'ReadPermissions, ChangePermissions')
+    try {
+        $rules = $entry.GetAccessControl('Access')
+        $rules.AddAccessRule($rule)
+        $entry.SetAccessControl($rules)
+        try {
+            $refused = $false
+            try { Set-ItemProperty -Path $uninstKey -Name 'DisplayVersion' -Value '2.3.0' -ErrorAction Stop } catch { $refused = $true }
+            Check $refused 'seeded: an entry that nobody may write'
+            Check-Blocked 68 'nobody may write the entry' @('setup')
+        }
+        finally {
+            $rules.RemoveAccessRuleSpecific($rule)
+            $entry.SetAccessControl($rules)
+        }
+    }
+    finally { $entry.Dispose() }
+}
+
+# A setup that puts its new program in place and then cannot do the same with its uninstaller,
+# because this check holds that file. It tries for about two seconds and then puts all back.
+function Start-SetupThatStopsHalfway {
+    $p = Start-Process -FilePath $Installer -ArgumentList '/S' -PassThru
+    $null = $p.Handle
+    $held = $null
+    while (-not $held -and -not $p.HasExited) {
+        try { $held = [IO.File]::Open("$uninstaller.$new", 'Open', 'Read', 'Read') } catch { Start-Sleep -Milliseconds 5 }
+    }
+    Check ($null -ne $held) 'seeded: the new uninstaller cannot take its place'
+    $p, $held
+}
+
+function Check-SecondFileBlocked {
+    $before = (Get-EarlierVersion) -join "`n"
+    $p, $held = Start-SetupThatStopsHalfway
+    if (-not $p.WaitForExit(120000)) { $p.Kill() }
+    if ($held) { $held.Dispose() }
+    # The setup could not remove it while this check held it.
+    Remove-Item -Force "$uninstaller.$new" -ErrorAction SilentlyContinue
+    Check ($p.ExitCode -eq 68) "setup while the uninstaller cannot follow: it exits 68 (got $($p.ExitCode))"
+    Check-Same $before 'setup while the uninstaller cannot follow'
+}
+
+# The setup ends right after it replaced the program. The old uninstaller has its other name then.
+function Stop-SetupHalfway {
+    $p, $held = Start-SetupThatStopsHalfway
+    try {
+        while (-not ((Test-Path "$exe.$kept") -and (Test-Path $exe)) -and -not $p.HasExited) { Start-Sleep -Milliseconds 5 }
+        if (-not $p.HasExited) { $p.Kill(); $p.WaitForExit() }
+    }
+    finally { if ($held) { $held.Dispose() } }
+    $files = (Get-ChildItem -Force $installDir | Sort-Object Name | ForEach-Object Name) -join ', '
+    Write-Host "      an ended setup left $files"
+    Check ((Test-Path "$exe.$kept") -and (Test-Path "$uninstaller.$new") -and (Get-FileHash $exe).Hash -eq $script:newHash[$exe]) 'seeded: a setup that ended after the first file'
+    Check ((Get-ItemProperty $uninstKey).DisplayVersion -eq '2.3.0') 'Windows still lists the version 2.3.0'
+}
+
+function Check-Interrupted {
+    Seed-EarlierVersion '{"mode":"lead"}'
+    Confirm-StandIn
+    Stop-SetupHalfway
+    # The next setup refuses for another reason, and still leaves something that starts.
+    Set-Content -Path (Join-Path $dataDir 'config.json') -Value '{'
+    $got = Get-ExitCode $Installer @('/S')
+    Check ($got -eq 66) "a setup that refuses after an interrupted one exits 66 (got $got)"
+    Check ((Test-Path $exe) -and (Test-Path $uninstaller)) 'it leaves a program and its uninstaller'
+    Set-Content -Path (Join-Path $dataDir 'config.json') -Value '{"mode":"lead"}'
+
+    $mine = @("$exe.old", "$exe.new", "$uninstaller.old", "$uninstaller.new")
+    Set-Content -Path $mine -Value 'a file of the user'
+    Install-App
+    Check-Installed
+    Check (@($mine | Where-Object { (Get-Content $_ -ErrorAction SilentlyContinue) -eq 'a file of the user' }).Count -eq 4) 'files of the user with .old and .new stay'
+    Remove-Item $mine -ErrorAction SilentlyContinue
+    Check-NewFiles
+}
+
+# Two setups at once: one installs. The other one stops, or comes after it.
+function Check-TwoSetups {
+    $both = foreach ($i in 1, 2) { Start-Process -FilePath $Installer -ArgumentList '/S' -PassThru }
+    $both | ForEach-Object { $null = $_.Handle }
+    $both | ForEach-Object { if (-not $_.WaitForExit(180000)) { $_.Kill() } }
+    $codes = @($both | ForEach-Object { $_.ExitCode })
+    Check ($codes -contains 0 -and @($codes | Where-Object { $_ -notin 0, 67 }).Count -eq 0) "two setups at once: one exits 0, the other 0 or 67 (got $($codes -join ' and '))"
+    Check-NewFiles
+}
+
+# Another helper than $old runs, started by the task, and for so many seconds it is the only one.
+function Check-HelperBack([int] $old, [string] $what, [int] $seconds) {
+    $failedBefore = $script:failures.Count
+    $deadline = (Get-Date).AddSeconds(30)
+    do {
+        Start-Sleep -Milliseconds 200
+        $new = @(Get-AppProcess | Where-Object { $_.ProcessId -ne $old })
+    } while ($new.Count -eq 0 -and (Get-Date) -lt $deadline)
+    Check ($new.Count -eq 1) "${what}: the helper runs again (got $($new.Count))"
+    $first = @($new | ForEach-Object ProcessId) -join ', '
+    $seen = @{ $first = $true }
+    $deadline = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $deadline) {
+        $seen[(@(Get-AppProcess | ForEach-Object ProcessId | Sort-Object) -join ', ')] = $true
+        Start-Sleep -Seconds 1
+    }
+    Check ($seen.Count -eq 1) "${what}: it stays the only one for $seconds seconds (seen: $(($seen.Keys | Sort-Object) -join ' | '))"
+    $state = (Get-ScheduledTask -TaskPath $taskPath -TaskName $taskName).State
+    Check ($state -eq 'Running') "${what}: its task runs (got $state)"
+    if ($script:failures.Count -gt $failedBefore) { Show-State }
+}
+
+function Check-HelperTask {
+    Seed-EarlierVersion '{"mode":"lead"}' -byTask
+    Confirm-StandIn
+    $held = [IO.File]::Open($exe, 'Open', 'Read', 'Read')
+    try {
+        foreach ($name in 'setup', 'uninstall') {
+            $what = "$name while another program holds the file and the helper runs"
+            $old = (Get-AppProcess)[0].ProcessId
+            # The helper is another process afterwards.
+            $before = (Get-EarlierVersion | Where-Object { $_ -notlike 'process *' }) -join "`n"
+            $got = if ($name -eq 'setup') { Get-ExitCode $Installer @('/S') } else { Get-ExitCode $script:realUninstaller @('/S', "_?=$installDir") }
+            Check ($got -eq 68) "${what}: it exits 68 (got $got)"
+            Check-HelperBack $old $what 5
+            $after = (Get-EarlierVersion | Where-Object { $_ -notlike 'process *' }) -join "`n"
+            Check ($after -ceq $before) "${what}: files, task, entry and shortcuts are the same"
+            if ($after -cne $before) { Write-Host "before:`n$before`nafter:`n$after" }
+        }
+    }
+    finally { $held.Dispose() }
+
+    $old = (Get-AppProcess)[0].ProcessId
+    Install-App
+    Check-NewFiles
+    # Longer than the minute after which Windows starts an ended helper again.
+    Check-HelperBack $old 'after the upgrade' 90
+
+    Stop-ScheduledTask -TaskPath $taskPath -TaskName $taskName
+    $deadline = (Get-Date).AddSeconds(20)
+    while ((Get-AppProcess).Count -gt 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
+    Disable-ScheduledTask -TaskPath $taskPath -TaskName $taskName | Out-Null
+    Check ((Get-AppProcess).Count -eq 0) 'seeded: the user switched the helper task off'
+    Install-App
+    Start-Sleep -Seconds 5
+    $on = (Get-ScheduledTask -TaskPath $taskPath -TaskName $taskName).Settings.Enabled
+    Check (-not $on -and (Get-AppProcess).Count -eq 0) "a helper task that was switched off stays off (switched on: $on, processes $((Get-AppProcess).Count))"
+
+    # The uninstall after this finds a helper that its task has started.
+    Enable-ScheduledTask -TaskPath $taskPath -TaskName $taskName | Out-Null
+    Start-HelperTask
+}
+
+# The files of this setup, whole, and nothing beside them.
+function Check-NewFiles {
+    $files = (Get-ChildItem -Force $installDir | Sort-Object Name | ForEach-Object Name) -join ', '
+    Check ($files -eq 'CashPilot Desktop.exe, uninstall.exe') "only the program and its uninstaller are in the folder (got $files)"
+    foreach ($file in $exe, $uninstaller) {
+        Check ((Get-FileHash $file).Hash -eq $script:newHash[$file]) "$(Split-Path -Leaf $file) is the one of this setup"
+    }
+}
+
+# The task starts a copy in another folder, which uses the same data folder.
+function Check-OtherHelperStays {
+    $other = $portableDir
+    New-Item -ItemType Directory -Force -Path $other | Out-Null
+    $copy = Join-Path $other 'CashPilot Desktop.exe'
+    Copy-Item $exe $copy
+    function Get-Copy { @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath -ieq $copy } | ForEach-Object ProcessId) }
+    try {
+        $action = New-ScheduledTaskAction -Execute $copy -Argument '--daemon'
+        $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
+        Register-ScheduledTask -TaskPath $taskPath -TaskName $taskName -Action $action -Settings $settings -Force | Out-Null
+        & schtasks.exe /run /tn "$taskPath$taskName" | Out-Null
+        $deadline = (Get-Date).AddSeconds(30)
+        # The database comes last, when the app in the helper has started.
+        $database = Join-Path $dataDir 'data\cashpilot-desktop.db'
+        while (-not ((Test-HelperLock) -and (Test-Path $database)) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
+        $before = (Get-Copy) -join ', '
+        Check ($before -and (Test-HelperLock)) 'seeded: the helper of a copy in another folder runs'
+        Uninstall-App @()
+        Check (-not (Test-Path $installDir) -and -not (Test-Path $uninstKey)) 'the installed app is gone'
+        Check (Test-Task) 'the helper task of the other copy stays'
+        $after = (Get-Copy) -join ', '
+        Check ($after -eq $before) "the helper of the other copy still runs (before $before, now $after)"
+    }
+    finally {
+        Unregister-ScheduledTask -TaskPath $taskPath -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
+        Get-Copy | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue; Wait-Process -Id $_ -Timeout 20 -ErrorAction SilentlyContinue }
+    }
+}
+
+function Check-CannotReplace {
+    # The earlier version is a program that only sleeps, so the uninstaller of this setup stands
+    # beside it, from the install before.
+    Copy-Item -Force $script:realUninstaller $uninstaller
+    Set-ItemProperty -Path $uninstKey -Name 'UninstallString' -Value "`"$uninstaller`""
+    Set-ItemProperty -Path $uninstKey -Name 'QuietUninstallString' -Value "`"$uninstaller`" /S"
+    # Its task is there and switched on, but it did not start the program that runs. So nobody may
+    # start the helper after a refusal: it would be one more process.
+    $running = Get-Process -Id (Get-AppProcess)[0].ProcessId
+    $held = $null
+    try {
+        [CashPilotCheck.Guard]::AllowNobody($running.Handle)
+        $refused = $false
+        try { Stop-Process -Id $running.Id -Force -ErrorAction Stop } catch { $refused = $true }
+        Check ($refused -and -not $running.HasExited) 'seeded: a process that nobody may end'
+        $failedBefore = $script:failures.Count
+        Check-Blocked 67 'a copy cannot be ended'
+        Check (-not $running.HasExited) 'the copy that cannot be ended still runs'
+        if ($script:failures.Count -gt $failedBefore) {
+            $end = if ($running.HasExited) { "ended with $($running.ExitCode) at $($running.ExitTime.ToString('HH:mm:ss.fff'))" } else { 'still runs' }
+            Write-Host "the copy that cannot be ended: process $($running.Id) $end. It is $(Get-Date -Format 'HH:mm:ss.fff')"
+            Show-State
+        }
+        # The handle from before the rule may still end it.
+        $running.Kill()
+        $running.WaitForExit()
+
+        # Others may read it, as this check does, and nobody may write or remove it.
+        $held = [IO.File]::Open($exe, 'Open', 'Read', 'Read')
+        Check-Blocked 68 'another program holds the file'
+        Check-RegisteredBlocked 'another program holds the file'
+        $held.Dispose()
+
+        $held = [IO.File]::Open($uninstaller, 'Open', 'Read', 'Read')
+        Check-Blocked 68 'another program holds the uninstaller'
+        $held.Dispose()
+
+        $held = [Threading.Mutex]::new($false, 'CashPilotDesktopSetup')
+        Check-Blocked 67 'another setup works'
+        $held.Dispose()
+        $held = $null
+        Check-EntryBlocked
+        Check-SecondFileBlocked
+    }
+    finally {
+        if ($held) { $held.Dispose() }
+        if (-not $running.HasExited) { $running.Kill(); $running.WaitForExit() }
+    }
+    Check ((Get-Item $exe).VersionInfo.FileVersion -eq '2.3.0.0') 'the program is still the version 2.3.0'
+    # The next setup replaces a copy that runs and can be ended.
+    Start-Process -FilePath $exe -ArgumentList '--daemon' -WindowStyle Hidden | Out-Null
+    Check ((Get-AppProcess).Count -eq 1) 'the earlier version runs again'
+}
+
 # The installer asks for no admin rights: its manifest says asInvoker.
 $manifest = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($Installer))
 Check ($manifest -match 'requestedExecutionLevel\s+level="asInvoker"') 'the installer asks for no admin rights (asInvoker)'
 
-try {
-    Write-Host '--- round 1: install, then the default uninstall (keep earners and data)'
-    Check (-not (Test-Path $uninstKey)) 'nothing is installed before the test'
-    $p = Start-Process -FilePath $WrongInstaller -ArgumentList '/S' -Wait -PassThru
-    Check ($p.ExitCode -eq 65) "the setup for the other processor exits 65 (got $($p.ExitCode))"
-    Check (-not (Test-Path $installDir) -and -not (Test-Path $uninstKey)) 'the setup for the other processor installs nothing'
-    Seed-OldShortcuts
-    Install-App
-    Check-Installed
-    # The installed app shows its page (it throws when it does not).
-    & (Join-Path $PSScriptRoot 'open.ps1') -Application $exe
+Check-CommandLine
 
-    New-Item -ItemType Directory -Force -Path (Join-Path $dataDir 'data') | Out-Null
-    Set-Content -Path (Join-Path $dataDir 'config.json') -Value '{"firstRunComplete":true}'
-    Set-Content -Path (Join-Path $dataDir 'data\keep-me.txt') -Value 'user data'
-    # A fresh profile may have no RunOnce key yet; the app creates it the same way.
-    if (-not (Test-Path $runOnceKey)) { New-Item -Path $runOnceKey -Force | Out-Null }
-    Set-ItemProperty -Path $runOnceKey -Name $runOnceValue -Value "`"$exe`" --resume-setup"
-    $action = New-ScheduledTaskAction -Execute $exe -Argument '--daemon'
-    $trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
-    Register-ScheduledTask -TaskPath $taskPath -TaskName $taskName -Action $action -Trigger $trigger -Force | Out-Null
-    Start-ScheduledTask -TaskPath $taskPath -TaskName $taskName
-    $deadline = (Get-Date).AddSeconds(20)
-    while ((Get-AppProcess).Count -eq 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
-    if ((Get-AppProcess).Count -eq 0) {
-        # A logon task may not start in a CI session with no desktop. What the
-        # uninstaller must deal with is the helper process itself, so start it the
-        # way the task would.
-        Write-Host 'note  the task did not start here; starting the helper directly'
-        Start-Process -FilePath $exe -ArgumentList '--daemon' | Out-Null
+try {
+    Start-Section 'round 1: install, then the default uninstall (keep earners and data)' {
+        Check (-not (Test-Path $uninstKey)) 'nothing is installed before the test'
+        $p = Start-Process -FilePath $WrongInstaller -ArgumentList '/S' -Wait -PassThru
+        Check ($p.ExitCode -eq 65) "the setup for the other processor exits 65 (got $($p.ExitCode))"
+        Check (-not (Test-Path $installDir) -and -not (Test-Path $uninstKey)) 'the setup for the other processor installs nothing'
+        Seed-OldShortcuts
+        Install-App
+        Check-Installed
+        Copy-Item -Force $uninstaller $script:realUninstaller
+        $script:newHash = @{ $exe = (Get-FileHash $exe).Hash; $uninstaller = (Get-FileHash $uninstaller).Hash }
+        # The installed app shows its page (it throws when it does not).
+        & (Join-Path $PSScriptRoot 'open.ps1') -Application $exe
+
+        New-Item -ItemType Directory -Force -Path (Join-Path $dataDir 'data') | Out-Null
+        Set-Content -Path (Join-Path $dataDir 'config.json') -Value '{"firstRunComplete":true}'
+        Set-Content -Path (Join-Path $dataDir 'data\keep-me.txt') -Value 'user data'
+        # A fresh profile may have no RunOnce key yet; the app creates it the same way.
+        if (-not (Test-Path $runOnceKey)) { New-Item -Path $runOnceKey -Force | Out-Null }
+        Set-ItemProperty -Path $runOnceKey -Name $runOnceValue -Value "`"$exe`" --resume-setup"
+        $action = New-ScheduledTaskAction -Execute $exe -Argument '--daemon'
+        $trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+        Register-ScheduledTask -TaskPath $taskPath -TaskName $taskName -Action $action -Trigger $trigger -Force | Out-Null
+        Start-ScheduledTask -TaskPath $taskPath -TaskName $taskName
         $deadline = (Get-Date).AddSeconds(20)
         while ((Get-AppProcess).Count -eq 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+        if ((Get-AppProcess).Count -eq 0) {
+            # A logon task may not start in a CI session with no desktop. What the
+            # uninstaller must deal with is the helper process itself, so start it the
+            # way the task would.
+            Write-Host 'note  the task did not start here; starting the helper directly'
+            Start-Process -FilePath $exe -ArgumentList '--daemon' | Out-Null
+            $deadline = (Get-Date).AddSeconds(20)
+            while ((Get-AppProcess).Count -eq 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+        }
+        Check (Test-Task) 'seeded: the background helper task'
+        Check ((Get-AppProcess).Count -gt 0) 'seeded: the helper runs from the install folder'
+        Check (Test-RunOnce) "seeded: the RunOnce value $runOnceValue"
+
+        Uninstall-App @()
+        Check-AppGone
+        Check (Test-Path (Join-Path $dataDir 'config.json')) 'the settings stay (the default keeps the data)'
+        Check (Test-Path (Join-Path $dataDir 'data\keep-me.txt')) 'the data folder stays'
     }
-    Check (Test-Task) 'seeded: the background helper task'
-    Check ((Get-AppProcess).Count -gt 0) 'seeded: the helper runs from the install folder'
-    Check (Test-RunOnce) "seeded: the RunOnce value $runOnceValue"
 
-    Uninstall-App @()
-    Check-AppGone
-    Check (Test-Path (Join-Path $dataDir 'config.json')) 'the settings stay (the default keeps the data)'
-    Check (Test-Path (Join-Path $dataDir 'data\keep-me.txt')) 'the data folder stays'
+    Start-Section 'an earlier version stays when the new one cannot do everything' {
+        Seed-EarlierVersion '{"mode":"follower","pairingRevision":"r1"}'
+        Confirm-StandIn
+        Check-Refused 'its server gives it commands'
+        Set-Content -Path (Join-Path $dataDir 'config.json') -Value '{'
+        Confirm-StandIn
+        Check-Refused 'its settings cannot be read'
+    }
 
-    Write-Host '--- an earlier version is there'
-    Remove-Item -Recurse -Force $dataDir
-    Seed-EarlierVersion '{"mode":"follower","pairingRevision":"r1"}'
-    Check-Refused 'its server gives it commands'
-    Set-Content -Path (Join-Path $dataDir 'config.json') -Value '{'
-    Check-Refused 'its settings cannot be read'
-    Set-Content -Path (Join-Path $dataDir 'config.json') -Value '{"mode":"lead"}'
-    Install-App
-    Check-Installed
-    Uninstall-App @('/DELETEDATA')
-    Check-AppGone
+    Start-Section 'an earlier version that cannot be replaced, and then can' {
+        Seed-EarlierVersion '{"mode":"lead"}'
+        Confirm-StandIn
+        Initialize-Guard
+        Check-CannotReplace
+        Install-App
+        Check-Installed
+        Check-NewFiles
+        Check-TwoSetups
+    }
 
-    Write-Host '--- round 2: install again, then uninstall with /REMOVEEARNERS /DELETEDATA'
-    Seed-OldShortcuts
-    Install-App
-    Check-Installed
+    Start-Section 'a setup that was ended halfway' {
+        Check-Interrupted
+    }
 
-    Check-StaysWhileOpen
-    Uninstall-App @('/REMOVEEARNERS', '/DELETEDATA')
-    Check-AppGone
-    Check (-not (Test-Path $dataDir)) 'the data folder is gone (asked to delete the data)'
+    Start-Section 'the helper that its task started' {
+        Check-HelperTask
+        Uninstall-App @('/DELETEDATA')
+        Check-AppGone
+    }
+
+    Start-Section 'the helper of a copy in another folder' {
+        Install-App
+        Check-OtherHelperStays
+    }
+
+    Start-Section 'round 2: install again, then uninstall with /REMOVEEARNERS /DELETEDATA' {
+        Seed-OldShortcuts
+        Install-App
+        Check-Installed
+
+        Check-StaysWhileOpen
+        Uninstall-App @('/REMOVEEARNERS', '/DELETEDATA')
+        Check-AppGone
+        Check (-not (Test-Path $dataDir)) 'the data folder is gone (asked to delete the data)'
+    }
 }
 finally {
-    Unregister-ScheduledTask -TaskPath $taskPath -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
+    # The next step of the job begins from nothing too.
+    try { Reset-Machine } catch { Check $false "after the last section: $_" }
+    Remove-Item -Force $script:realUninstaller -ErrorAction SilentlyContinue
 }
 
 if ($script:failures.Count -gt 0) {

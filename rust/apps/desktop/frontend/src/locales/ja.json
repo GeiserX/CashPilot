@@ -2335,7 +2335,7 @@
   "installer.options.removeEarners": "CashPilotClub Desktop が起動した収益アプリを停止して削除する(&S)",
   "installer.options.removeEarnersHelp": "CashPilotClub Desktop が作成したコンテナと、そのネイティブの収益アプリのみが対象です。他のコンテナには触れません。Docker ボリュームは残ります。チェックを外したままにすると、コンテナは動作し続けます。",
   "installer.options.deleteData": "CashPilotClub のデータを削除する(&D)",
-  "installer.options.deleteDataHelp": "設定、収益データベース、ログ、保存済みのログイン情報。チェックを外したままにすると残り、新しくインストールしたアプリやポータブル版の exe が再び読み込みます。",
+  "installer.options.deleteDataHelp": "設定、収益データベース、ログ、保存済みのログイン情報。チェックを外したままにすると残り、新しくインストールしたアプリやポータブル版の exe が再び読み込みます。Windows 資格情報マネージャーにあるアプリのキーは、別のデータフォルダーが使う可能性があるため残ります。これも削除するには、そこで \"CashPilot Desktop:\" で始まる項目を削除してください。",
   "installer.options.uninstall": "アンインストール(&U)",
   "installer.cleanupFailed": "アプリのクリーンアップが完了しませんでした (結果: {result})。残っているものは上の行に表示されています。",
   "installer.somePartsLeft": "一部を削除できませんでした。詳細の一覧に表示されています。",

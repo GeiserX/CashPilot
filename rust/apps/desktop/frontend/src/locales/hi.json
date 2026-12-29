@@ -2335,7 +2335,7 @@
   "installer.options.removeEarners": "&CashPilotClub Desktop के शुरू किए कमाई ऐप बंद करें और हटाएँ",
   "installer.options.removeEarnersHelp": "केवल CashPilotClub Desktop के बनाए कंटेनर, और इसके नेटिव कमाई ऐप। दूसरे कंटेनरों को छुआ नहीं जाता। Docker वॉल्यूम बने रहते हैं। खाली छोड़ने पर कंटेनर चलते रहते हैं।",
   "installer.options.deleteData": "&मेरा CashPilotClub डेटा मिटाएँ",
-  "installer.options.deleteDataHelp": "सेटिंग्स, कमाई डेटाबेस, लॉग और सहेजे गए लॉगिन। खाली छोड़ने पर ये बने रहते हैं, और नया इंस्टॉल या पोर्टेबल exe इन्हें फिर से ढूँढ लेता है।",
+  "installer.options.deleteDataHelp": "सेटिंग्स, कमाई डेटाबेस, लॉग और सहेजे गए लॉगिन। खाली छोड़ने पर ये बने रहते हैं, और नया इंस्टॉल या पोर्टेबल exe इन्हें फिर से ढूँढ लेता है। Windows Credential Manager में ऐप की कुंजियाँ बनी रहती हैं, क्योंकि कोई दूसरा डेटा फ़ोल्डर उनका इस्तेमाल कर सकता है। उन्हें भी हटाने के लिए, वहाँ \"CashPilot Desktop:\" से शुरू होने वाली एंट्री मिटाएँ।",
   "installer.options.uninstall": "&अनइंस्टॉल करें",
   "installer.cleanupFailed": "ऐप की सफ़ाई पूरी नहीं हुई (परिणाम: {result})। ऊपर की पंक्तियाँ बताती हैं कि क्या बचा है।",
   "installer.somePartsLeft": "कुछ हिस्से हटाए नहीं जा सके। विवरण की सूची बताती है कि कौन-से।",

@@ -81,6 +81,21 @@ pub trait HelperManager {
     fn registration_binding(&self, _app_dir: &Path) -> Result<Option<RegistrationBinding>, String> {
         Ok(None)
     }
+
+    /// The program that the registration starts, when it is another copy than this one and it is
+    /// there ([`another_copy`]). Only Windows looks: there the uninstaller of the installed
+    /// program runs the cleanup, and the portable one uses the same data folder.
+    fn registered_to_another_copy(&self) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+}
+
+/// `registered`, when it is a program that is there and not `this` one.
+pub fn another_copy(registered: Option<String>, this: &Path) -> Option<String> {
+    let program = registered?;
+    let real = std::fs::canonicalize(program.trim_matches('"')).ok()?;
+    let same = std::fs::canonicalize(this).is_ok_and(|this| this == real);
+    (real.is_file() && !same).then_some(program)
 }
 
 /// What a service manager says about the helper that it runs.
@@ -2277,6 +2292,13 @@ impl HelperManager for OsHelperManager {
         }
     }
 
+    #[cfg(target_os = "windows")]
+    fn registered_to_another_copy(&self) -> Result<Option<String>, String> {
+        let this = std::env::current_exe().map_err(|e| format!("this program: {e}"))?;
+        let program = query_windows_task_program(WINDOWS_TASK_NAME, DEFAULT_STOP_TIMEOUT)?;
+        Ok(another_copy(program, &this))
+    }
+
     fn running_helper(&self, timeout: Duration) -> Result<Option<RunningHelper>, String> {
         #[cfg(target_os = "macos")]
         {
@@ -2377,11 +2399,11 @@ impl HelperManager for OsHelperManager {
             // An open step must not answer with the task from before this change, whatever
             // comes of it.
             crate::task_read::forget();
-            let out = Command::new("schtasks")
-                .args(["/delete", "/tn", WINDOWS_TASK_NAME, "/f"])
-                .output();
+            let mut cmd = Command::new("schtasks");
+            cmd.args(["/delete", "/tn", WINDOWS_TASK_NAME, "/f"]);
+            let out = run_command_with_timeout(cmd, DEFAULT_STOP_TIMEOUT, "schtasks /delete");
             crate::task_read::forget();
-            let out = out.map_err(|e| format!("failed to run schtasks /delete: {e}"))?;
+            let out = out?;
             if !out.status.success() {
                 let combined = format!(
                     "{}{}",

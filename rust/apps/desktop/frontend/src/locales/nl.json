@@ -2335,7 +2335,7 @@
   "installer.options.removeEarners": "&Stop en verwijder de verdien-apps die CashPilotClub Desktop heeft gestart",
   "installer.options.removeEarnersHelp": "Alleen de containers die CashPilotClub Desktop heeft gemaakt, en de native verdien-apps. Andere containers worden niet aangeraakt. Docker-volumes blijven. Als je het leeg laat, blijven de containers draaien.",
   "installer.options.deleteData": "&Mijn CashPilotClub-gegevens verwijderen",
-  "installer.options.deleteDataHelp": "Instellingen, de database met inkomsten, logboeken en opgeslagen logins. Als je het leeg laat, blijven ze staan, en een nieuwe installatie of de draagbare exe vindt ze terug.",
+  "installer.options.deleteDataHelp": "Instellingen, de database met inkomsten, logboeken en opgeslagen logins. Als je het leeg laat, blijven ze staan, en een nieuwe installatie of de draagbare exe vindt ze terug. De sleutels van de app in Windows Referentiebeheer blijven staan, omdat een andere gegevensmap ze kan gebruiken. Wil je die ook verwijderen, wis daar dan de items die beginnen met \"CashPilot Desktop:\".",
   "installer.options.uninstall": "&Verwijderen",
   "installer.cleanupFailed": "Het opruimen door de app is niet voltooid (resultaat: {result}). De regels hierboven zeggen wat er over is.",
   "installer.somePartsLeft": "Sommige onderdelen konden niet worden verwijderd. De lijst met details zegt welke.",

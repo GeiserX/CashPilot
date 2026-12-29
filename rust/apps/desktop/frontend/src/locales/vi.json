@@ -2335,7 +2335,7 @@
   "installer.options.removeEarners": "&Dừng và gỡ các ứng dụng kiếm tiền mà CashPilotClub Desktop đã khởi động",
   "installer.options.removeEarnersHelp": "Chỉ các container do CashPilotClub Desktop tạo, và các ứng dụng kiếm tiền dạng gốc của nó. Các container khác không bị động đến. Volume Docker vẫn được giữ. Nếu để trống, các container vẫn tiếp tục chạy.",
   "installer.options.deleteData": "&Xóa dữ liệu CashPilotClub của tôi",
-  "installer.options.deleteDataHelp": "Cài đặt, cơ sở dữ liệu thu nhập, nhật ký và thông tin đăng nhập đã lưu. Nếu để trống, chúng vẫn được giữ, và một bản cài đặt mới hoặc bản exe di động sẽ tìm thấy chúng lại.",
+  "installer.options.deleteDataHelp": "Cài đặt, cơ sở dữ liệu thu nhập, nhật ký và thông tin đăng nhập đã lưu. Nếu để trống, chúng vẫn được giữ, và một bản cài đặt mới hoặc bản exe di động sẽ tìm thấy chúng lại. Các khóa của ứng dụng trong Trình quản lý Thông tin xác thực Windows vẫn được giữ, vì một thư mục dữ liệu khác có thể dùng chúng. Để xóa cả chúng, hãy xóa ở đó các mục bắt đầu bằng \"CashPilot Desktop:\".",
   "installer.options.uninstall": "&Gỡ cài đặt",
   "installer.cleanupFailed": "Việc dọn dẹp của ứng dụng chưa hoàn tất (kết quả: {result}). Các dòng ở trên cho biết những gì còn lại.",
   "installer.somePartsLeft": "Một số phần không thể gỡ. Danh sách chi tiết cho biết đó là những phần nào.",
