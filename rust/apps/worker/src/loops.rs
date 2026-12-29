@@ -31,8 +31,9 @@ pub const START_RETRY_SECONDS: Duration = Duration::from_secs(300);
 pub const KEY_FILE_POLL: Duration = Duration::from_secs(2);
 /// Pause before a worker that has not joined yet tries a server it could not reach again.
 pub const JOIN_RETRY: Duration = Duration::from_secs(3);
-/// How many times in a row it does so before it falls back to the normal interval.
-pub const JOIN_RETRIES: u32 = 20;
+/// How long it does so before it falls back to the normal interval. A time and not a number of
+/// tries, because a server that accepts a connection and does not answer makes each try slow.
+pub const JOIN_WINDOW: Duration = Duration::from_secs(60);
 
 const LABEL_VERSION: &str = "cashpilot.version";
 
@@ -157,6 +158,7 @@ pub fn spawn_background_loops(state: Arc<WorkerState>, config: LoopConfig) -> Lo
         tasks.push(tokio::spawn(run_heartbeat_loop(
             state.clone(),
             config.heartbeat_interval,
+            JOIN_WINDOW,
         )));
         tasks.push(tokio::spawn(run_activity_loop(state.clone())));
     } else {
@@ -329,10 +331,15 @@ pub async fn run_activity_loop(state: Arc<WorkerState>) {
 ///
 /// A worker that has not joined yet does not wait a full interval for a server that is still
 /// starting: it looks for the server's key every [`KEY_FILE_POLL`], and it retries a failed
-/// connection every [`JOIN_RETRY`], at most [`JOIN_RETRIES`] times.
-pub async fn run_heartbeat_loop(state: Arc<WorkerState>, interval: Duration) {
+/// connection every [`JOIN_RETRY`] until `join_window` has passed since the start, or since the
+/// key arrived.
+pub async fn run_heartbeat_loop(
+    state: Arc<WorkerState>,
+    interval: Duration,
+    join_window: Duration,
+) {
     let mut shutdown_rx = state.shutdown_rx();
-    let mut join_retries = JOIN_RETRIES;
+    let mut join_until = Instant::now() + join_window;
     loop {
         if *shutdown_rx.borrow() {
             break;
@@ -350,11 +357,10 @@ pub async fn run_heartbeat_loop(state: Arc<WorkerState>, interval: Duration) {
             .await;
         }
         if outcome == Some(HeartbeatOutcome::Failed)
-            && join_retries > 0
             && JOIN_RETRY < interval
+            && Instant::now() + JOIN_RETRY < join_until
             && retry_join_soon(&state)
         {
-            join_retries -= 1;
             if sleep_or_shutdown(&mut shutdown_rx, JOIN_RETRY).await {
                 break;
             }
@@ -362,7 +368,7 @@ pub async fn run_heartbeat_loop(state: Arc<WorkerState>, interval: Duration) {
         }
         match wait_for_next_heartbeat(&state, &mut shutdown_rx, interval).await {
             NextHeartbeat::Due => {}
-            NextHeartbeat::KeyArrived => join_retries = JOIN_RETRIES,
+            NextHeartbeat::KeyArrived => join_until = Instant::now() + join_window,
             NextHeartbeat::Stop => break,
         }
     }
