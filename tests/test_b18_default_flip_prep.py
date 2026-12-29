@@ -129,7 +129,7 @@ def test_workspace_and_package_versions_match_their_locks():
         return tomllib.loads((ROOT / name).read_text(encoding="utf-8"))
 
     version = read_toml("rust/Cargo.toml")["workspace"]["package"]["version"]
-    assert version == "4.0.0"
+    assert version == "4.0.1"
     packages = read_toml("rust/Cargo.lock")["package"]
     local = {p["name"]: p["version"] for p in packages if "source" not in p}
     assert {"cashpilot-server", "cashpilot-worker", "cashpilot-socket-proxy", "cashpilot-desktop"} <= local.keys()
