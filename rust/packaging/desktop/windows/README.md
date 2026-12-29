@@ -63,8 +63,11 @@ The reference is CashPilot-Desktop at `26eaf87a`, specifically
   architecture and handles WebView2. The default destination is
   `%LOCALAPPDATA%\Programs\CashPilot Desktop`. Installed and portable copies
   share `%APPDATA%\CashPilot Desktop`. Upgrades stop only copies running
-  from the installed executable path and restart an existing
-  `\CashPilot\Helper` task.
+  from the installed executable path. Setup, and an uninstall that stops
+  early, leave a `\CashPilot\Helper` task that starts that executable as it
+  was: it runs again if it ran, and it stays off if the user switched it off.
+  One case differs: the uninstall has already removed the task, and then cannot
+  delete the executable (exit code 68). The task does not come back then.
 - Setup replaces old `CashPilot Desktop` shortcuts with `CashPilotClub Desktop`
   shortcuts on the current user's desktop and Start menu. The 64-bit
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\CashPilotDesktop`
@@ -84,6 +87,10 @@ The reference is CashPilot-Desktop at `26eaf87a`, specifically
   has to be closed first, ends with exit code 67, and leaves the application, its
   shortcuts and its entry in place, so the user can uninstall again. With `/S`
   it shows no window.
+- It ends the same way, before it removes anything, when the helper task starts
+  another copy that uses the same data, whether that helper runs or not: Windows
+  can start it at any time. Closing it does not help. The text names that copy and
+  says to uninstall it first, or to uninstall this one without deleting the data.
 - On any other cleanup failure the uninstaller sets exit code 2 and continues removing
   its files, both shortcut names and the user entry. It removes the install
   directory only if empty. The installed WebView2 cache always goes and the
@@ -95,8 +102,9 @@ The Rust executable accepts the same cleanup call, with these differences
 from the reference.
 
 - The helper task is one per Windows user. Cleanup removes it only when it
-  is proven to serve the cleaned data folder. `--remove-account-helper`
-  removes it whichever folder it serves.
+  is proven to serve the cleaned data folder and starts no other copy that
+  exists, such as the portable one. `--remove-account-helper` removes it
+  whichever folder it serves and whatever it starts.
 - A task can start the executable that the uninstaller deletes and still
   serve a sibling data folder. Plain cleanup keeps that task. An installer
   that adopts this contract must keep or rebind the task, or remove it on
@@ -149,6 +157,38 @@ makensis "-DARG_ARCH=amd64" "-DARG_BINARY=<absolute path to the exe>" "-DINFO_PR
 setup accepts only a PC with that processor. On another PC it shows where the
 downloads are, installs nothing and exits 65.
 
+The setup and the uninstaller end with these codes when they stop early:
+
+| Code | What it means |
+| --- | --- |
+| 65 | The setup is for the other processor. |
+| 66 | An earlier Desktop version does something that this one cannot do yet, or the setup could not find out. |
+| 67 | CashPilotClub still runs and could not be closed. Uninstall also: its data were to go, and it is open from another folder or the helper task starts another copy that uses them. |
+| 68 | A program file could not be written, replaced or removed: a full disk, or another program uses it. |
+
+With 65 and 66 nothing is changed. With 67 the installed version, its entry, its shortcuts and
+its helper task stay. With 68 Windows never lists the new version beside an old program, and
+the entry stays while the uninstaller could not remove a program file. The setup writes its files
+beside the old ones first, so a full disk leaves the old program whole. The old files go only when
+Windows lists the new version. Until then a fault puts them back, and the next setup tidies up
+after one that was interrupted: it removes the old files when Windows lists the version that the
+installed program itself has, and puts them back when not, also when that program was cut off and
+has no version. When another program holds one of these files, it ends with 68. A second setup or
+uninstaller at the same time ends with 67.
+
+The uninstall command in the Windows entry always ends with 0. NSIS copies the uninstaller to the
+temporary folder, starts the copy and does not wait for it. A script has two ways to know what
+came of it:
+
+- Wait until the entry `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\CashPilotDesktop`
+  is gone. When the uninstaller stopped early, the entry stays.
+- Start `"<folder>\uninstall.exe" /S _?=<folder>`, with `_?=` last and no quotes around it. It ends
+  with the codes above, or with 2 when it removed the app but some other parts are left.
+  `uninstall.exe` itself stays in the folder then.
+
+The setup and the uninstaller take at most 30 seconds to stop the running copies. The clean-up gives
+Docker two minutes to remove the containers. After that it goes on and says that some parts are left.
+
 Pass absolute paths: makensis works from the script's folder. Setup does not install WebView2 (the Tauri configuration says `skip`), so the
 runtime must already exist.
 
@@ -156,6 +196,10 @@ runtime must already exist.
 Windows runner (it refuses to run without `CI=true`) and uninstalls it twice:
 the default uninstall keeps the data, and `/REMOVEEARNERS /DELETEDATA` removes
 it. Before that, a setup built for the other processor must refuse the runner.
+A copy that cannot be ended must stop the setup and the uninstaller with 67, a program file
+that another program holds with 68, and both must leave everything as it was.
+So must a second setup, and a fault while the new files are in place already. The uninstalls run
+the command from the Windows entry and wait until the entry is gone.
 After the first install the installed application must open and show its page
 ([open.ps1](open.ps1)), as the portable one does.
 Each round checks the files and their processor, both shortcut names, the user entry, the

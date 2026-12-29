@@ -2,6 +2,7 @@
  "ar": {
   "another_copy": "الربح في الخلفية مُعد لتشغيل نسخة أخرى من CashPilotClub: {other}. هذه النسخة هي {own}. لاستخدام هذه النسخة، أغلق CashPilotClub، وضع هذه النسخة في مكان النسخة الأخرى بالاسم نفسه تمامًا، وأعد تشغيل هذا الكمبيوتر",
   "another_copy_is_gone": "الربح في الخلفية مُعد لتشغيل CashPilotClub من {other}، وهو غير موجود هناك الآن. هذه النسخة هي {own}. لإصلاح الربح في الخلفية، أغلق CashPilotClub، وانقل هذه النسخة إلى ذلك المكان بالاسم نفسه تمامًا، وأعد تشغيل هذا الكمبيوتر",
+  "another_copy_uses_the_data": "لم يُحذف أي شيء، لأن البرنامج المساعد في الخلفية لنسخة أخرى من CashPilotClub يستخدم البيانات نفسها: {other}. ألغِ تثبيت تلك النسخة أولًا. إذا لم يكن لها برنامج إلغاء تثبيت، فأنهِها في «إدارة المهام» واحذف ملفها. أو أعد إلغاء التثبيت من دون حذف البيانات",
   "another_copy_windows": "الربح في الخلفية مُعد لتشغيل نسخة أخرى من CashPilotClub: {other}. هذه النسخة هي {own}. لاستخدام هذه النسخة، أغلق CashPilotClub، وأنهِ البرنامج المساعد في الخلفية الخاص بالنسخة الأخرى في «إدارة المهام» إذا كان يعمل، وضع هذه النسخة في مكان النسخة الأخرى بالاسم نفسه تمامًا، وأعد تشغيل هذا الكمبيوتر",
   "another_data_folder": "اختر مجلد بيانات آخر، ثم افتح CashPilotClub من جديد",
   "another_window": "تعمل نافذة أخرى من CashPilotClub على مجلد البيانات هذا بالفعل. أغلق هذه النافذة واستخدم الأخرى",
@@ -106,6 +107,7 @@
  "de": {
   "another_copy": "Das Verdienen im Hintergrund ist so eingerichtet, dass es eine andere Kopie von CashPilotClub startet: {other}. Diese Kopie ist {own}. Um diese Kopie dafür zu verwenden, schließe CashPilotClub, lege diese Kopie mit genau diesem Namen an die Stelle der anderen und starte diesen Computer neu",
   "another_copy_is_gone": "Das Verdienen im Hintergrund ist so eingerichtet, dass es CashPilotClub von {other} startet, und dort ist es jetzt nicht. Diese Kopie ist {own}. Um das Verdienen im Hintergrund zu reparieren, schließe CashPilotClub, verschiebe diese Kopie mit genau diesem Namen an diesen Ort und starte diesen Computer neu",
+  "another_copy_uses_the_data": "Es wurde nichts entfernt, weil das Hintergrund-Hilfsprogramm einer anderen Kopie von CashPilotClub dieselben Daten benutzt: {other}. Deinstalliere zuerst die andere Kopie. Hat sie kein Deinstallationsprogramm, beende sie im Task-Manager und lösche ihre Datei. Oder starte die Deinstallation erneut, ohne die Daten zu löschen",
   "another_copy_windows": "Das Verdienen im Hintergrund ist so eingerichtet, dass es eine andere Kopie von CashPilotClub startet: {other}. Diese Kopie ist {own}. Um diese Kopie dafür zu verwenden, schließe CashPilotClub, beende das Hintergrund-Hilfsprogramm der anderen Kopie im Task-Manager, falls es läuft, lege diese Kopie mit genau diesem Namen an die Stelle der anderen und starte diesen Computer neu",
   "another_data_folder": "Wähle einen anderen Datenordner und öffne CashPilotClub dann erneut",
   "another_window": "Ein anderes Fenster von CashPilotClub arbeitet schon mit diesem Datenordner. Schließe dieses Fenster und nutze das andere",
@@ -210,6 +212,7 @@
  "en": {
   "another_copy": "Background earning is set up to start another copy of CashPilotClub: {other}. This copy is {own}. To use this copy for it, close CashPilotClub, put this copy in the place of the other one with exactly that name, and restart this computer",
   "another_copy_is_gone": "Background earning is set up to start CashPilotClub from {other}, and it is not there now. This copy is {own}. To repair background earning, close CashPilotClub, move this copy to that place with exactly that name, and restart this computer",
+  "another_copy_uses_the_data": "Nothing was removed, because the background helper of another copy of CashPilotClub uses the same data: {other}. Uninstall that copy first. If it has no uninstaller, end it in Task Manager and delete its file. Or uninstall again without deleting the data",
   "another_copy_windows": "Background earning is set up to start another copy of CashPilotClub: {other}. This copy is {own}. To use this copy for it, close CashPilotClub, end the background helper of the other copy in Task Manager if it runs, put this copy in the place of the other one with exactly that name, and restart this computer",
   "another_data_folder": "Choose another data folder, then open CashPilotClub again",
   "another_window": "Another CashPilotClub window works on this data folder already. Close this window and use the other one",
@@ -314,6 +317,7 @@
  "es": {
   "another_copy": "Las ganancias en segundo plano están configuradas para iniciar otra copia de CashPilotClub: {other}. Esta copia es {own}. Para usar esta copia, cierra CashPilotClub, pon esta copia en el lugar de la otra con exactamente ese nombre y reinicia este equipo",
   "another_copy_is_gone": "Las ganancias en segundo plano están configuradas para iniciar CashPilotClub desde {other}, y ahora no está ahí. Esta copia es {own}. Para reparar las ganancias en segundo plano, cierra CashPilotClub, mueve esta copia a ese lugar con exactamente ese nombre y reinicia este equipo",
+  "another_copy_uses_the_data": "No se ha quitado nada, porque el programa auxiliar en segundo plano de otra copia de CashPilotClub usa los mismos datos: {other}. Desinstala primero esa copia. Si no tiene desinstalador, finalízala en el Administrador de tareas y borra su archivo. O vuelve a desinstalar sin borrar los datos",
   "another_copy_windows": "Las ganancias en segundo plano están configuradas para iniciar otra copia de CashPilotClub: {other}. Esta copia es {own}. Para usar esta copia, cierra CashPilotClub, finaliza en el Administrador de tareas el programa auxiliar en segundo plano de la otra copia si está en marcha, pon esta copia en el lugar de la otra con exactamente ese nombre y reinicia este equipo",
   "another_data_folder": "Elige otra carpeta de datos y vuelve a abrir CashPilotClub",
   "another_window": "Otra ventana de CashPilotClub ya trabaja con esta carpeta de datos. Cierra esta ventana y usa la otra",
@@ -418,6 +422,7 @@
  "fil": {
   "another_copy": "Naka-set up ang pagkita sa background na magsimula ng ibang kopya ng CashPilotClub: {other}. Ang kopyang ito ay {own}. Para ang kopyang ito ang gamitin, isara ang CashPilotClub, ilagay ang kopyang ito sa lugar ng isa pa nang may eksaktong ganoong pangalan, at i-restart ang computer na ito",
   "another_copy_is_gone": "Naka-set up ang pagkita sa background na simulan ang CashPilotClub mula sa {other}, at wala ito roon ngayon. Ang kopyang ito ay {own}. Para ayusin ang pagkita sa background, isara ang CashPilotClub, ilipat ang kopyang ito sa lugar na iyon nang may eksaktong ganoong pangalan, at i-restart ang computer na ito",
+  "another_copy_uses_the_data": "Walang inalis, dahil ginagamit ng background helper ng ibang kopya ng CashPilotClub ang parehong data: {other}. I-uninstall muna ang kopyang iyon. Kung wala itong uninstaller, tapusin ito sa Task Manager at i-delete ang file nito. O mag-uninstall ulit nang hindi binubura ang data",
   "another_copy_windows": "Naka-set up ang pagkita sa background na magsimula ng ibang kopya ng CashPilotClub: {other}. Ang kopyang ito ay {own}. Para ang kopyang ito ang gamitin, isara ang CashPilotClub, tapusin sa Task Manager ang background helper ng isa pang kopya kung tumatakbo ito, ilagay ang kopyang ito sa lugar ng isa pa nang may eksaktong ganoong pangalan, at i-restart ang computer na ito",
   "another_data_folder": "Pumili ng ibang data folder, at saka buksan muli ang CashPilotClub",
   "another_window": "May ibang window ng CashPilotClub na gumagamit na ng data folder na ito. Isara ang window na ito at gamitin ang isa",
@@ -522,6 +527,7 @@
  "fr": {
   "another_copy": "Les gains en arrière-plan sont configurés pour démarrer une autre copie de CashPilotClub : {other}. Cette copie est {own}. Pour utiliser cette copie, fermez CashPilotClub, mettez cette copie à la place de l'autre avec exactement ce nom, et redémarrez cet ordinateur",
   "another_copy_is_gone": "Les gains en arrière-plan sont configurés pour démarrer CashPilotClub depuis {other}, et il ne s'y trouve pas actuellement. Cette copie est {own}. Pour réparer les gains en arrière-plan, fermez CashPilotClub, déplacez cette copie à cet endroit avec exactement ce nom, et redémarrez cet ordinateur",
+  "another_copy_uses_the_data": "Rien n'a été supprimé, car le programme auxiliaire en arrière-plan d'une autre copie de CashPilotClub utilise les mêmes données : {other}. Désinstallez d'abord cette autre copie. Si elle n'a pas de programme de désinstallation, arrêtez-la dans le Gestionnaire des tâches et supprimez son fichier. Ou relancez la désinstallation sans supprimer les données",
   "another_copy_windows": "Les gains en arrière-plan sont configurés pour démarrer une autre copie de CashPilotClub : {other}. Cette copie est {own}. Pour utiliser cette copie, fermez CashPilotClub, arrêtez dans le Gestionnaire des tâches le programme auxiliaire en arrière-plan de l'autre copie s'il est en cours d'exécution, mettez cette copie à la place de l'autre avec exactement ce nom, et redémarrez cet ordinateur",
   "another_data_folder": "Choisissez un autre dossier de données, puis rouvrez CashPilotClub",
   "another_window": "Une autre fenêtre de CashPilotClub travaille déjà sur ce dossier de données. Fermez cette fenêtre et utilisez l'autre",
@@ -626,6 +632,7 @@
  "hi": {
   "another_copy": "बैकग्राउंड कमाई CashPilotClub की किसी दूसरी कॉपी को शुरू करने के लिए सेट है: {other}। यह कॉपी {own} है। इस कॉपी का उपयोग करने के लिए, CashPilotClub बंद करें, इस कॉपी को दूसरी कॉपी की जगह ठीक उसी नाम से रखें और इस कंप्यूटर को रीस्टार्ट करें",
   "another_copy_is_gone": "बैकग्राउंड कमाई CashPilotClub को {other} से शुरू करने के लिए सेट है, और वह अभी वहाँ नहीं है। यह कॉपी {own} है। बैकग्राउंड कमाई को ठीक करने के लिए, CashPilotClub बंद करें, इस कॉपी को ठीक उसी नाम से उस जगह ले जाएँ और इस कंप्यूटर को रीस्टार्ट करें",
+  "another_copy_uses_the_data": "कुछ भी नहीं हटाया गया, क्योंकि CashPilotClub की दूसरी कॉपी का बैकग्राउंड सहायक प्रोग्राम इसी डेटा का उपयोग करता है: {other}। पहले उस कॉपी को अनइंस्टॉल करें। अगर उसका अनइंस्टॉलर नहीं है, तो उसे टास्क मैनेजर (Task Manager) में समाप्त करें और उसकी फ़ाइल मिटाएँ। या डेटा मिटाए बिना फिर से अनइंस्टॉल करें",
   "another_copy_windows": "बैकग्राउंड कमाई CashPilotClub की किसी दूसरी कॉपी को शुरू करने के लिए सेट है: {other}। यह कॉपी {own} है। इस कॉपी का उपयोग करने के लिए, CashPilotClub बंद करें, अगर दूसरी कॉपी का बैकग्राउंड सहायक प्रोग्राम चल रहा हो तो उसे टास्क मैनेजर (Task Manager) में समाप्त करें, इस कॉपी को दूसरी कॉपी की जगह ठीक उसी नाम से रखें और इस कंप्यूटर को रीस्टार्ट करें",
   "another_data_folder": "कोई दूसरा डेटा फ़ोल्डर चुनें, फिर CashPilotClub को दोबारा खोलें",
   "another_window": "CashPilotClub की एक और विंडो पहले से इस डेटा फ़ोल्डर पर काम कर रही है। यह विंडो बंद करें और दूसरी इस्तेमाल करें",
@@ -730,6 +737,7 @@
  "id": {
   "another_copy": "Menghasilkan di latar belakang diatur untuk memulai salinan CashPilotClub yang lain: {other}. Salinan ini adalah {own}. Untuk memakai salinan ini, tutup CashPilotClub, letakkan salinan ini di tempat salinan yang lain dengan nama yang persis sama, dan mulai ulang komputer ini",
   "another_copy_is_gone": "Menghasilkan di latar belakang diatur untuk memulai CashPilotClub dari {other}, dan sekarang CashPilotClub tidak ada di sana. Salinan ini adalah {own}. Untuk memperbaikinya, tutup CashPilotClub, pindahkan salinan ini ke tempat itu dengan nama yang persis sama, dan mulai ulang komputer ini",
+  "another_copy_uses_the_data": "Tidak ada yang dihapus, karena program pembantu latar belakang milik salinan CashPilotClub yang lain memakai data yang sama: {other}. Copot pemasangan salinan itu dahulu. Jika salinan itu tidak punya program pencopot, akhiri di Pengelola Tugas dan hapus filenya. Atau copot pemasangan lagi tanpa menghapus data",
   "another_copy_windows": "Menghasilkan di latar belakang diatur untuk memulai salinan CashPilotClub yang lain: {other}. Salinan ini adalah {own}. Untuk memakai salinan ini, tutup CashPilotClub, akhiri program pembantu latar belakang milik salinan yang lain di Pengelola Tugas jika sedang berjalan, letakkan salinan ini di tempat salinan yang lain dengan nama yang persis sama, dan mulai ulang komputer ini",
   "another_data_folder": "Pilih folder data lain, lalu buka CashPilotClub lagi",
   "another_window": "Jendela CashPilotClub lain sudah bekerja dengan folder data ini. Tutup jendela ini dan gunakan yang lain",
@@ -834,6 +842,7 @@
  "it": {
   "another_copy": "Il guadagno in background è configurato per avviare un'altra copia di CashPilotClub: {other}. Questa copia è {own}. Per usare questa copia, chiudi CashPilotClub, metti questa copia al posto dell'altra con esattamente quel nome e riavvia questo computer",
   "another_copy_is_gone": "Il guadagno in background è configurato per avviare CashPilotClub da {other}, e ora non è lì. Questa copia è {own}. Per riparare il guadagno in background, chiudi CashPilotClub, sposta questa copia in quel posto con esattamente quel nome e riavvia questo computer",
+  "another_copy_uses_the_data": "Non è stato rimosso nulla, perché il programma di supporto in background di un'altra copia di CashPilotClub usa gli stessi dati: {other}. Disinstalla prima quella copia. Se non ha un programma di disinstallazione, terminala in Gestione attività ed elimina il suo file. Oppure ripeti la disinstallazione senza eliminare i dati",
   "another_copy_windows": "Il guadagno in background è configurato per avviare un'altra copia di CashPilotClub: {other}. Questa copia è {own}. Per usare questa copia, chiudi CashPilotClub, termina in Gestione attività il programma di supporto in background dell'altra copia se è in esecuzione, metti questa copia al posto dell'altra con esattamente quel nome e riavvia questo computer",
   "another_data_folder": "Scegli un'altra cartella dati, poi riapri CashPilotClub",
   "another_window": "Un'altra finestra di CashPilotClub lavora già su questa cartella dei dati. Chiudi questa finestra e usa l'altra",
@@ -938,6 +947,7 @@
  "ja": {
   "another_copy": "バックグラウンドでの収益は、別の CashPilotClub を起動するように設定されています: {other}。こちらの CashPilotClub は {own} です。こちらを使用するには、CashPilotClub を閉じ、こちらをまったく同じ名前で別の CashPilotClub の場所に置き、このコンピュータを再起動してください",
   "another_copy_is_gone": "バックグラウンドでの収益は {other} から CashPilotClub を起動するように設定されていますが、現在そこにありません。こちらの CashPilotClub は {own} です。バックグラウンドでの収益を修復するには、CashPilotClub を閉じ、こちらをまったく同じ名前でその場所に移動し、このコンピュータを再起動してください",
+  "another_copy_uses_the_data": "別の CashPilotClub のバックグラウンド補助プログラムが同じデータを使用するため、何も削除していません: {other}。先にその CashPilotClub をアンインストールしてください。アンインストーラーがない場合は、タスク マネージャーで終了し、そのファイルを削除してください。または、データを削除せずにもう一度アンインストールしてください",
   "another_copy_windows": "バックグラウンドでの収益は、別の CashPilotClub を起動するように設定されています: {other}。こちらの CashPilotClub は {own} です。こちらを使用するには、CashPilotClub を閉じ、別の CashPilotClub のバックグラウンド補助プログラムが動作していればタスク マネージャーで終了し、こちらをまったく同じ名前で別の CashPilotClub の場所に置き、このコンピュータを再起動してください",
   "another_data_folder": "別のデータフォルダを選択し、CashPilotClub を開き直してください",
   "another_window": "別の CashPilotClub ウィンドウがすでにこのデータフォルダーを使っています。このウィンドウを閉じて、もう一方を使ってください",
@@ -1042,6 +1052,7 @@
  "ko": {
   "another_copy": "백그라운드 수익이 다른 CashPilotClub 사본을 시작하도록 설정되어 있습니다: {other}. 현재 사본: {own}. 현재 사본을 사용하려면 CashPilotClub을 닫고, 현재 사본을 정확히 같은 이름으로 다른 사본의 위치에 넣은 다음 이 컴퓨터를 다시 시작하십시오",
   "another_copy_is_gone": "백그라운드 수익이 다음 위치에서 CashPilotClub을 시작하도록 설정되어 있지만 지금은 그곳에 없습니다: {other}. 현재 사본: {own}. 백그라운드 수익을 복구하려면 CashPilotClub을 닫고, 현재 사본을 정확히 같은 이름으로 그 위치로 옮긴 다음 이 컴퓨터를 다시 시작하십시오",
+  "another_copy_uses_the_data": "다른 CashPilotClub 사본의 백그라운드 도우미가 같은 데이터를 사용하므로 아무것도 제거하지 않았습니다: {other}. 먼저 그 사본을 제거하십시오. 제거 프로그램이 없으면 작업 관리자에서 끝내고 해당 파일을 삭제하십시오. 또는 데이터를 삭제하지 않고 다시 제거하십시오",
   "another_copy_windows": "백그라운드 수익이 다른 CashPilotClub 사본을 시작하도록 설정되어 있습니다: {other}. 현재 사본: {own}. 현재 사본을 사용하려면 CashPilotClub을 닫고, 다른 사본의 백그라운드 도우미가 실행 중이면 작업 관리자에서 끝내고, 현재 사본을 정확히 같은 이름으로 다른 사본의 위치에 넣은 다음 이 컴퓨터를 다시 시작하십시오",
   "another_data_folder": "다른 데이터 폴더를 선택한 다음 CashPilotClub을 다시 여십시오",
   "another_window": "다른 CashPilotClub 창이 이미 이 데이터 폴더로 작업하고 있습니다. 이 창을 닫고 다른 창을 사용하세요",
@@ -1146,6 +1157,7 @@
  "nl": {
   "another_copy": "Verdienen op de achtergrond is ingesteld om een andere kopie van CashPilotClub te starten: {other}. Deze kopie is {own}. Wil je deze kopie gebruiken, sluit dan CashPilotClub, zet deze kopie met precies die naam op de plaats van de andere en start deze computer opnieuw op",
   "another_copy_is_gone": "Verdienen op de achtergrond is ingesteld om CashPilotClub te starten vanaf {other}, en daar staat het nu niet. Deze kopie is {own}. Sluit CashPilotClub, verplaats deze kopie met precies die naam naar die plaats en start deze computer opnieuw op om verdienen op de achtergrond te herstellen",
+  "another_copy_uses_the_data": "Er is niets verwijderd, omdat het hulpprogramma op de achtergrond van een andere kopie van CashPilotClub dezelfde gegevens gebruikt: {other}. Verwijder eerst die kopie. Heeft die geen verwijderprogramma, beëindig de kopie dan in Taakbeheer en wis het bestand. Of verwijder opnieuw zonder de gegevens te wissen",
   "another_copy_windows": "Verdienen op de achtergrond is ingesteld om een andere kopie van CashPilotClub te starten: {other}. Deze kopie is {own}. Wil je deze kopie gebruiken, sluit dan CashPilotClub, beëindig in Taakbeheer het hulpprogramma op de achtergrond van de andere kopie als het actief is, zet deze kopie met precies die naam op de plaats van de andere en start deze computer opnieuw op",
   "another_data_folder": "Kies een andere gegevensmap en open CashPilotClub opnieuw",
   "another_window": "Een ander venster van CashPilotClub werkt al met deze gegevensmap. Sluit dit venster en gebruik het andere",
@@ -1250,6 +1262,7 @@
  "pl": {
   "another_copy": "Zarabianie w tle jest skonfigurowane tak, że uruchamia inną kopię CashPilotClub: {other}. Ta kopia to {own}. Aby używać do tego tej kopii, zamknij CashPilotClub, umieść tę kopię w miejscu tamtej, z dokładnie tą samą nazwą, i uruchom ten komputer ponownie",
   "another_copy_is_gone": "Zarabianie w tle jest skonfigurowane tak, że uruchamia CashPilotClub z {other}, a teraz go tam nie ma. Ta kopia to {own}. Aby naprawić zarabianie w tle, zamknij CashPilotClub, przenieś tę kopię w tamto miejsce, z dokładnie tą samą nazwą, i uruchom ten komputer ponownie",
+  "another_copy_uses_the_data": "Niczego nie usunięto, ponieważ program pomocniczy innej kopii CashPilotClub używa w tle tych samych danych: {other}. Najpierw odinstaluj tamtą kopię. Jeśli nie ma ona dezinstalatora, zakończ ją w Menedżerze zadań i usuń jej plik. Możesz też odinstalować ponownie bez usuwania danych",
   "another_copy_windows": "Zarabianie w tle jest skonfigurowane tak, że uruchamia inną kopię CashPilotClub: {other}. Ta kopia to {own}. Aby używać do tego tej kopii, zamknij CashPilotClub, zakończ w Menedżerze zadań program pomocniczy tamtej kopii, jeśli działa w tle, umieść tę kopię w miejscu tamtej, z dokładnie tą samą nazwą, i uruchom ten komputer ponownie",
   "another_data_folder": "Wybierz inny folder danych, a potem otwórz CashPilotClub ponownie",
   "another_window": "Inne okno CashPilotClub pracuje już na tym folderze danych. Zamknij to okno i korzystaj z tamtego",
@@ -1354,6 +1367,7 @@
  "pt-BR": {
   "another_copy": "A renda em segundo plano está configurada para iniciar outra cópia do CashPilotClub: {other}. Esta cópia é {own}. Para usar esta cópia, feche o CashPilotClub, coloque esta cópia no lugar da outra com exatamente esse nome e reinicie este computador",
   "another_copy_is_gone": "A renda em segundo plano está configurada para iniciar o CashPilotClub a partir de {other}, e ele não está lá agora. Esta cópia é {own}. Para reparar a renda em segundo plano, feche o CashPilotClub, mova esta cópia para esse lugar com exatamente esse nome e reinicie este computador",
+  "another_copy_uses_the_data": "Nada foi removido, porque o programa auxiliar em segundo plano de outra cópia do CashPilotClub usa os mesmos dados: {other}. Desinstale primeiro essa cópia. Se ela não tiver desinstalador, finalize-a no Gerenciador de Tarefas e exclua o arquivo dela. Ou desinstale de novo sem excluir os dados",
   "another_copy_windows": "A renda em segundo plano está configurada para iniciar outra cópia do CashPilotClub: {other}. Esta cópia é {own}. Para usar esta cópia, feche o CashPilotClub, finalize no Gerenciador de Tarefas o programa auxiliar em segundo plano da outra cópia se ele estiver em execução, coloque esta cópia no lugar da outra com exatamente esse nome e reinicie este computador",
   "another_data_folder": "Escolha outra pasta de dados e abra o CashPilotClub de novo",
   "another_window": "Outra janela do CashPilotClub já trabalha com esta pasta de dados. Feche esta janela e use a outra",
@@ -1458,6 +1472,7 @@
  "ru": {
   "another_copy": "Заработок в фоне настроен на запуск другой копии CashPilotClub: {other}. Эта копия — {own}. Чтобы использовать эту копию, закройте CashPilotClub, поместите эту копию на место другой точно с тем же именем и перезагрузите этот компьютер",
   "another_copy_is_gone": "Заработок в фоне настроен на запуск CashPilotClub из {other}, а сейчас его там нет. Эта копия — {own}. Чтобы восстановить заработок в фоне, закройте CashPilotClub, переместите эту копию на то место точно с тем же именем и перезагрузите этот компьютер",
+  "another_copy_uses_the_data": "Ничего не удалено, потому что фоновая вспомогательная программа другой копии CashPilotClub использует те же данные: {other}. Сначала удалите ту копию. Если у неё нет программы удаления, завершите её в «Диспетчере задач» и удалите её файл. Или запустите удаление снова, не удаляя данные",
   "another_copy_windows": "Заработок в фоне настроен на запуск другой копии CashPilotClub: {other}. Эта копия — {own}. Чтобы использовать эту копию, закройте CashPilotClub, завершите в «Диспетчере задач» фоновую вспомогательную программу другой копии, если она работает, поместите эту копию на место другой точно с тем же именем и перезагрузите этот компьютер",
   "another_data_folder": "Выберите другую папку данных, затем откройте CashPilotClub снова",
   "another_window": "С этой папкой данных уже работает другое окно CashPilotClub. Закройте это окно и пользуйтесь другим",
@@ -1562,6 +1577,7 @@
  "th": {
   "another_copy": "การหารายได้ในเบื้องหลังตั้งค่าให้เริ่ม CashPilotClub อีกชุดหนึ่ง: {other} ชุดนี้คือ {own} หากต้องการใช้ชุดนี้ ให้ปิด CashPilotClub วางชุดนี้แทนที่อีกชุดหนึ่งโดยใช้ชื่อเดียวกันทุกประการ แล้วรีสตาร์ทคอมพิวเตอร์เครื่องนี้",
   "another_copy_is_gone": "การหารายได้ในเบื้องหลังตั้งค่าให้เริ่ม CashPilotClub จาก {other} แต่ตอนนี้ไม่มีอยู่ที่นั่น ชุดนี้คือ {own} หากต้องการซ่อมการหารายได้ในเบื้องหลัง ให้ปิด CashPilotClub ย้ายชุดนี้ไปยังตำแหน่งนั้นโดยใช้ชื่อเดียวกันทุกประการ แล้วรีสตาร์ทคอมพิวเตอร์เครื่องนี้",
+  "another_copy_uses_the_data": "ไม่มีสิ่งใดถูกลบ เพราะโปรแกรมช่วยเบื้องหลังของ CashPilotClub อีกชุดหนึ่งใช้ข้อมูลเดียวกัน: {other} ถอนการติดตั้งชุดนั้นก่อน หากไม่มีโปรแกรมถอนการติดตั้ง ให้สิ้นสุดใน Task Manager แล้วลบไฟล์ของชุดนั้น หรือถอนการติดตั้งอีกครั้งโดยไม่ลบข้อมูล",
   "another_copy_windows": "การหารายได้ในเบื้องหลังตั้งค่าให้เริ่ม CashPilotClub อีกชุดหนึ่ง: {other} ชุดนี้คือ {own} หากต้องการใช้ชุดนี้ ให้ปิด CashPilotClub หากโปรแกรมช่วยเบื้องหลังของอีกชุดหนึ่งกำลังทำงาน ให้สิ้นสุดโปรแกรมนั้นใน Task Manager วางชุดนี้แทนที่อีกชุดหนึ่งโดยใช้ชื่อเดียวกันทุกประการ แล้วรีสตาร์ทคอมพิวเตอร์เครื่องนี้",
   "another_data_folder": "เลือกโฟลเดอร์ข้อมูลอื่น แล้วเปิด CashPilotClub อีกครั้ง",
   "another_window": "หน้าต่าง CashPilotClub อีกบานกำลังทำงานกับโฟลเดอร์ข้อมูลนี้อยู่แล้ว ปิดหน้าต่างนี้แล้วใช้บานนั้น",
@@ -1666,6 +1682,7 @@
  "tr": {
   "another_copy": "Arka planda kazanç, başka bir CashPilotClub kopyasını başlatacak şekilde kurulmuş: {other}. Bu kopya: {own}. Bunun için bu kopyayı kullanmak isterseniz CashPilotClub'u kapatın, bu kopyayı tam olarak o adla diğerinin yerine koyun ve bu bilgisayarı yeniden başlatın",
   "another_copy_is_gone": "Arka planda kazanç, CashPilotClub'u {other} konumundan başlatacak şekilde kurulmuş, ancak CashPilotClub şu anda orada değil. Bu kopya: {own}. Arka planda kazancı onarmak için CashPilotClub'u kapatın, bu kopyayı tam olarak o adla oraya taşıyın ve bu bilgisayarı yeniden başlatın",
+  "another_copy_uses_the_data": "Hiçbir şey kaldırılmadı, çünkü başka bir CashPilotClub kopyasının arka plan yardımcı programı aynı verileri kullanıyor: {other}. Önce o kopyayı kaldırın. Kaldırma programı yoksa onu Görev Yöneticisi'nde sonlandırın ve dosyasını silin. Ya da verileri silmeden yeniden kaldırın",
   "another_copy_windows": "Arka planda kazanç, başka bir CashPilotClub kopyasını başlatacak şekilde kurulmuş: {other}. Bu kopya: {own}. Bunun için bu kopyayı kullanmak isterseniz CashPilotClub'u kapatın, diğer kopyanın arka plan yardımcı programı çalışıyorsa Görev Yöneticisi'nde sonlandırın, bu kopyayı tam olarak o adla diğerinin yerine koyun ve bu bilgisayarı yeniden başlatın",
   "another_data_folder": "Başka bir veri klasörü seçin, ardından CashPilotClub'u yeniden açın",
   "another_window": "Başka bir CashPilotClub penceresi zaten bu veri klasöründe çalışıyor. Bu pencereyi kapat ve diğerini kullan",
@@ -1770,6 +1787,7 @@
  "uk": {
   "another_copy": "Заробіток у фоні налаштовано на запуск іншої копії CashPilotClub: {other}. Ця копія — {own}. Щоб використовувати цю копію, закрийте CashPilotClub, помістіть цю копію на місце іншої точно з тим самим іменем і перезавантажте цей комп'ютер",
   "another_copy_is_gone": "Заробіток у фоні налаштовано на запуск CashPilotClub із {other}, а зараз його там немає. Ця копія — {own}. Щоб відновити заробіток у фоні, закрийте CashPilotClub, перемістіть цю копію на те місце точно з тим самим іменем і перезавантажте цей комп'ютер",
+  "another_copy_uses_the_data": "Нічого не видалено, бо фонова допоміжна програма іншої копії CashPilotClub використовує ті самі дані: {other}. Спочатку видаліть ту копію. Якщо в неї немає програми видалення, завершіть її в «Диспетчері завдань» і видаліть її файл. Або запустіть видалення знову, не видаляючи дані",
   "another_copy_windows": "Заробіток у фоні налаштовано на запуск іншої копії CashPilotClub: {other}. Ця копія — {own}. Щоб використовувати цю копію, закрийте CashPilotClub, завершіть у «Диспетчері завдань» фонову допоміжну програму іншої копії, якщо вона працює, помістіть цю копію на місце іншої точно з тим самим іменем і перезавантажте цей комп'ютер",
   "another_data_folder": "Виберіть іншу папку даних, а потім відкрийте CashPilotClub знову",
   "another_window": "З цією текою даних уже працює інше вікно CashPilotClub. Закрийте це вікно й користуйтеся іншим",
@@ -1874,6 +1892,7 @@
  "vi": {
   "another_copy": "Chế độ kiếm tiền chạy nền được thiết lập để khởi động một bản CashPilotClub khác: {other}. Bản này là {own}. Để dùng bản này, hãy đóng CashPilotClub, đặt bản này vào chỗ của bản kia với đúng tên đó và khởi động lại máy tính này",
   "another_copy_is_gone": "Chế độ kiếm tiền chạy nền được thiết lập để khởi động CashPilotClub từ {other}, nhưng hiện CashPilotClub không có ở đó. Bản này là {own}. Để sửa chế độ kiếm tiền chạy nền, hãy đóng CashPilotClub, chuyển bản này đến chỗ đó với đúng tên đó và khởi động lại máy tính này",
+  "another_copy_uses_the_data": "Chưa có gì bị gỡ, vì chương trình hỗ trợ chạy nền của một bản CashPilotClub khác dùng cùng dữ liệu: {other}. Hãy gỡ cài đặt bản đó trước. Nếu bản đó không có trình gỡ cài đặt, hãy kết thúc nó trong Trình quản lý tác vụ (Task Manager) và xóa tệp của nó. Hoặc gỡ cài đặt lại mà không xóa dữ liệu",
   "another_copy_windows": "Chế độ kiếm tiền chạy nền được thiết lập để khởi động một bản CashPilotClub khác: {other}. Bản này là {own}. Để dùng bản này, hãy đóng CashPilotClub, kết thúc chương trình hỗ trợ chạy nền của bản kia trong Trình quản lý tác vụ (Task Manager) nếu nó đang chạy, đặt bản này vào chỗ của bản kia với đúng tên đó và khởi động lại máy tính này",
   "another_data_folder": "Chọn thư mục dữ liệu khác, rồi mở lại CashPilotClub",
   "another_window": "Một cửa sổ CashPilotClub khác đang làm việc với thư mục dữ liệu này. Đóng cửa sổ này và dùng cửa sổ kia",
@@ -1978,6 +1997,7 @@
  "zh-Hans": {
   "another_copy": "后台赚取收益被设置为启动另一份 CashPilotClub：{other}。当前这一份是 {own}。要改用当前这一份，请关闭 CashPilotClub，将当前这一份放到另一份的位置并使用完全相同的名称，然后重新启动此计算机",
   "another_copy_is_gone": "后台赚取收益被设置为从 {other} 启动 CashPilotClub，但它现在不在那里。当前这一份是 {own}。要修复后台赚取收益，请关闭 CashPilotClub，将当前这一份移到该位置并使用完全相同的名称，然后重新启动此计算机",
+  "another_copy_uses_the_data": "未移除任何内容，因为另一份 CashPilotClub 的后台辅助程序使用相同的数据：{other}。请先卸载那一份。如果它没有卸载程序，请在“任务管理器”中结束它并删除其文件。或者重新卸载，但不删除数据",
   "another_copy_windows": "后台赚取收益被设置为启动另一份 CashPilotClub：{other}。当前这一份是 {own}。要改用当前这一份，请关闭 CashPilotClub，如果另一份的后台辅助程序正在运行，请在“任务管理器”中结束它，将当前这一份放到另一份的位置并使用完全相同的名称，然后重新启动此计算机",
   "another_data_folder": "请选择其他数据文件夹，然后重新打开 CashPilotClub",
   "another_window": "另一个 CashPilotClub 窗口已在使用此数据文件夹。请关闭此窗口，使用另一个",

@@ -77,11 +77,21 @@ const boot = createBoot({
   root,
   // Everything it reads stays here until it draws: an older try that ends late, or an
   // event meanwhile, finds no state, so it can neither draw nor switch the language.
-  load: async (beforePage, stillMine) => {
+  load: async (beforePage, stillMine, early) => {
     wireBackendEvents();
     await stillMine(listening());
     const { version } = await stillMine(GetDesktopInfo());
-    const note = startNote(await stillMine(TakeoverStatus()));
+    const start = await stillMine(TakeoverStatus());
+    // startNote ends this try unless the start is done, and the page it leads to needs a
+    // language too.
+    if (start.state !== "done") {
+      await stillMine(early(async () => {
+        const known = await readLanguage();
+        return () => { if (known) applyLanguage(known); };
+      }));
+    }
+    const note = startNote(start);
+    // Asked after the end of the start, so the answer comes from the started app.
     const language = await stillMine(readLanguage());
     beforePage(() => applyLanguage(language));
     const request = ++runtimeCheckStarted;

@@ -33,6 +33,10 @@ on and how many earners still keep their credentials in Docker's config.
 
 Turn it off the same way: remove the variable, recreate the worker, redeploy.
 
+In CashPilotClub Desktop, set **Earner secrets delivery** to `file` in the settings.
+Services that already run keep their logins in Docker's settings until you deploy
+them again.
+
 ## What changes in the earner
 
 For an earner whose catalog entry marks a variable as secret:

@@ -347,8 +347,10 @@ async fn activity_major2_switchoff_stops_new_probes_and_drops_spanning_round() {
                     let n = c.fetch_add(1, Ordering::SeqCst) + 1;
                     // Once the first batch of 4 starts, switch Activity OFF (then ON again to
                     // also test Break 2: a round spanning off->on is still dropped).
+                    // Only in the first round: the second one counts from 0 again, and the test
+                    // switches that one itself.
                     if n == 4
-                        && let Some(st) = slot.lock().unwrap().clone()
+                        && let Some(st) = slot.lock().unwrap().take()
                     {
                         activity::apply_activity_reply(
                             &st,

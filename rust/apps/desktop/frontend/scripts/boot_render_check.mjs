@@ -283,6 +283,8 @@ for (const first of ["the first read", "a later read"]) {
 // ---------------------------------------------------------------------------
 {
   check("RULE 4: the starting page says it is starting", renderStarting().includes("Starting CashPilotClub"));
+  // It comes at every start, so it may not speak of the first one.
+  check("RULE 4: the starting page is right at every start", renderStarting().includes('<p role="status">This can take a minute.</p>'), renderStarting());
   check("RULE 4: the starting page is not a failure", !renderStarting().includes("failed"));
   const failed = renderFailed(new Error(`<img src=x onerror=alert(1)>`));
   check("RULE 4: the error text is escaped", !failed.includes("<img") && failed.includes("&lt;img"), failed);

@@ -3,11 +3,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use cashpilot_desktop_app::language::{build_language_state, resolve_active_locale};
 use cashpilot_desktop_app::{
     AppEvent, AppState, DesktopApp, EventSink, LanguageState, SecretCopier, SettingsState,
     StartupOptions, i18n,
 };
 use cashpilot_desktop_runtime::handover::flow::{self, news_are_read};
+use cashpilot_desktop_runtime::handover::texts::saved_language;
 use cashpilot_desktop_runtime::turn::WorkTurn;
 use cashpilot_desktop_services::catalog_view::shipped;
 use cashpilot_desktop_start::{Desktop, Parts};
@@ -379,11 +381,34 @@ fn with_catalog(mut state: AppState, locale: &str) -> AppState {
 async fn get_language_state(
     webview: Vec<String>,
     app_state: State<'_, DesktopAppState>,
+    folder: State<'_, DataFolder>,
 ) -> Result<LanguageState, String> {
     let app = Arc::clone(&app_state.0);
-    tauri::async_runtime::spawn_blocking(move || app.get_language_state(&webview))
-        .await
-        .map_err(|e| format!("language state task failed: {e}"))?
+    let folder = folder.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let system: Vec<String> = sys_locale::get_locales().collect();
+        language_now(&app, folder.as_deref(), &system, &webview)
+    })
+    .await
+    .map_err(|e| format!("language state task failed: {e}"))
+}
+
+/// The folder this window was opened for, `None` when there is no such folder.
+struct DataFolder(Option<PathBuf>);
+
+/// What the app says. Before it has started, and when it cannot start, the page needs a language
+/// too: the saved one, else that of the system. This waits for no lock and changes nothing.
+fn language_now(
+    app: &DesktopApp,
+    folder: Option<&Path>,
+    system: &[String],
+    webview: &[String],
+) -> LanguageState {
+    app.get_language_state(webview).unwrap_or_else(|_| {
+        let saved = folder.map(saved_language).unwrap_or_default();
+        let (system, active) = resolve_active_locale(&saved, system, webview);
+        build_language_state(&saved, &system, &active, None)
+    })
 }
 
 /// Relabel the tray in the app's active language. The labels are applied on the UI
@@ -516,6 +541,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
         .manage(TakeoverStateStore(Mutex::new(TakeoverUiStatus::default())))
         .manage(StartupThreadHandle(Mutex::new(None)))
         .manage(crate::shell::ShellState::default())
+        .manage(DataFolder(active_dir.clone()))
         .plugin(
             tauri_plugin_single_instance::Builder::new()
                 .dbus_id(INSTANCE_ID)
@@ -1070,6 +1096,61 @@ mod tests {
             reason: "of the test".to_owned(),
             detail: String::new(),
         }
+    }
+
+    /// The page that waits needs its language before the app has started, and the page of a
+    /// failed start too. A user's choice counts from the moment the app is ready.
+    #[test]
+    fn the_language_is_known_before_the_start_and_comes_from_the_app_after_it() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let dir = tmp.path();
+        let save = |text: &str| std::fs::write(dir.join("config.json"), text).unwrap();
+        let app = secrets_test::app_that_waits();
+        let tags = |code: &str| vec![code.to_owned()];
+        let known = |folder: Option<&Path>| {
+            let said = language_now(&app, folder, &tags("fr-FR"), &tags("de-DE"));
+            // The words come with it, so the page can be drawn.
+            let title = said
+                .messages
+                .as_ref()
+                .map(|all| &all["boot.starting.title"]);
+            let all = i18n::messages_for(&said.active);
+            assert_eq!(title, all.as_ref().map(|all| &all["boot.starting.title"]));
+            (said.preference, said.active)
+        };
+        let is = |saved: &str, active: &str| (saved.to_owned(), active.to_owned());
+
+        assert_eq!(known(Some(dir)), is("", "fr"), "no settings yet");
+        assert_eq!(known(None), is("", "fr"), "no folder");
+        let of_webview = language_now(&app, None, &[], &tags("de-DE")).active;
+        assert_eq!(of_webview, "de", "the system does not say");
+        assert_eq!(language_now(&app, None, &[], &[]).active, "en");
+        save(r#"{"language":"ar"}"#);
+        assert_eq!(known(Some(dir)), is("ar", "ar"));
+        // The takeover writes the file at this moment.
+        save(r#"{"language":"a"#);
+        assert_eq!(known(Some(dir)), is("", "fr"), "half a file");
+        std::fs::remove_file(dir.join("config.json")).unwrap();
+        assert_eq!(known(Some(dir)), is("", "fr"), "no file for a moment");
+        save(r#"{"language":"es"}"#);
+        assert_eq!(known(Some(dir)), is("es", "es"), "the next answer");
+        assert!(app.ready().is_err(), "a question starts nothing");
+        // The takeover refuses such a folder, so it is not opened for its language either.
+        std::fs::write(dir.join("data"), "").unwrap();
+        assert_eq!(known(Some(dir)), is("", "fr"), "a refused folder");
+        std::fs::remove_file(dir.join("data")).unwrap();
+
+        app.fail_start("test", "the store is locked");
+        assert_eq!(known(Some(dir)), is("es", "es"), "after a failed start");
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let app = secrets_test::app_that_waits();
+        app.startup(StartupOptions::new(tmp.path())).unwrap();
+        app.set_language("ja", &[]).unwrap();
+        std::fs::write(tmp.path().join("config.json"), r#"{"language":"es"}"#).unwrap();
+        let said = language_now(&app, Some(tmp.path()), &tags("fr-FR"), &[]);
+        assert_eq!(said.active, "ja", "the app is ready: the file is not asked");
+        let _ = app.shutdown();
     }
 
     /// The window finds a folder that it may not write in, and the user repairs it before the

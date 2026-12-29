@@ -28,16 +28,21 @@ thread_local! {
     static LANGUAGE: std::cell::Cell<&'static str> = const { std::cell::Cell::new(cashpilot_i18n::SOURCE) };
 }
 
-/// Show the texts in the language that is saved in this folder, else in the first one of
-/// `system` that CashPilot has. It only reads. Settings that cannot be read decide nothing,
-/// and a folder that the takeover refuses is not opened for them.
-pub fn use_language_of(app_dir: &Path, system: &[String]) {
-    let saved = check_data_folder(app_dir)
+/// The language that is saved in this folder, "" for none. It only reads. Settings that cannot
+/// be read decide nothing, and a folder that the takeover refuses is not opened for them.
+pub fn saved_language(app_dir: &Path) -> String {
+    check_data_folder(app_dir)
         .ok()
         .and_then(|()| ConfigSnapshot::read(app_dir).ok())
-        .map(|settings| settings.config.language);
+        .map(|settings| settings.config.language)
+        .unwrap_or_default()
+}
+
+/// Show the texts in the language that is saved in this folder, else in the first one of
+/// `system` that CashPilot has.
+pub fn use_language_of(app_dir: &Path, system: &[String]) {
     let system: Vec<_> = system.iter().map(String::as_str).collect();
-    let language = cashpilot_i18n::resolve_desktop(&saved.unwrap_or_default(), &system, &[]);
+    let language = cashpilot_i18n::resolve_desktop(&saved_language(app_dir), &system, &[]);
     #[cfg(not(test))]
     {
         *LANGUAGE.write().unwrap_or_else(|e| e.into_inner()) = language;
@@ -402,6 +407,13 @@ pub fn close_it_and_uninstall_again() -> String {
     text("close_it_and_uninstall_again", &[])
 }
 
+/// The end of a cleanup that was to delete data which the background helper of another copy uses.
+/// It would start again by itself, so closing it is not enough.
+pub fn another_copy_uses_the_data(program: &str) -> String {
+    let text = text("another_copy_uses_the_data", &[("other", program)]);
+    with_plain_paths(&text)
+}
+
 pub fn folder_of_desktop_1x() -> String {
     text("folder_of_desktop_1x", &[])
 }
@@ -617,9 +629,8 @@ mod tests {
 
     #[test]
     fn every_text_is_used_and_every_used_text_exists() {
-        let source = include_str!("texts.rs")
-            .split("#[cfg(test)]\nmod tests")
-            .next();
+        let source = include_str!("texts.rs").replace('\r', "");
+        let source = source.split("#[cfg(test)]\nmod tests").next();
         let quoted: std::collections::BTreeSet<_> =
             source.unwrap().split('"').skip(1).step_by(2).collect();
         for key in messages()["en"].keys() {
@@ -673,6 +684,7 @@ mod tests {
             unlock_the_keychain(),
             folder_of_desktop_1x(),
             close_it_and_uninstall_again(),
+            another_copy_uses_the_data("/a/CashPilot"),
             database_of_a_newer_version(),
             another_data_folder(),
             file_with_two_names(),

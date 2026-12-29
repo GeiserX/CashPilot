@@ -368,9 +368,9 @@ def test_the_app_looks_for_the_files_that_the_run_uploads(release):
     uploaded = [re.search(r"name=(\S+)", call)[1] for call in release.writes()]
     assert uploaded[-1] == checksums
     # The app never downloads or installs anything: it only shows a note about a newer release.
-    # For that it looks for the macOS and Linux archives that release.rs names, and the checksums,
-    # so each of them is among the uploads. The release also carries the Windows builds. The note
-    # does not point at those, because Windows uses its own setup.
+    # For that each app looks for the checksums and for the one file that release.rs names for its
+    # system and processor. So all six files have to be among the uploads.
+    assert len(set(archives)) == 6, archives
     assert set([*archives, checksums]) <= set(uploaded)
     assert sorted(uploaded) == sorted(DESKTOP)
 
@@ -869,7 +869,7 @@ def test_only_another_digest_counts_as_refused(release, tmp_path):
 def test_no_build_reads_the_texts_that_may_differ():
     outside = r"[\"/](CHANGELOG\.md|UPGRADING\.md|docs/|contrib/)"
     command = ["git", "grep", "-nE", rf"(include_[a-z]+!|join|rerun-if-changed).*\.\./\.\..*{outside}", "--", "rust"]
-    found = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+    found = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"})
     assert (found.returncode, found.stdout) == (1, "")
 
 

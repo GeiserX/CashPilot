@@ -22,7 +22,20 @@ fn body(text: &str, header: &str) -> String {
     let text = text
         .strip_prefix('\u{FEFF}')
         .expect("NSIS reads UTF-8 only with a BOM");
-    text.strip_prefix(header).expect("the header").to_owned()
+    let text = text.strip_prefix(header).expect("the header");
+    // Go's setup did not have these, or said less.
+    let new = |group: &&str| {
+        [
+            "FILEBLOCKED",
+            "OPTIONS_DELETEDATAHELP",
+            "STILLRUNNING",
+            "STILLRUNNINGUNINSTALL",
+        ]
+        .iter()
+        .any(|name| group.starts_with(&format!("LangString {name} ")))
+    };
+    let groups = text.trim_end().split("\n\n");
+    groups.filter(|g| !new(g)).collect::<Vec<_>>().join("\n\n")
 }
 
 #[test]
@@ -114,7 +127,7 @@ fn the_installer_names_match_the_app_and_2x() {
     for line in [
         "!define INFO_PRODUCTNAME \"CashPilot Desktop\"",
         "!define UNINST_KEY_NAME \"CashPilotDesktop\"",
-        "!define HELPER_TASK \"CashPilot\\Helper\"",
+        "$$s.GetFolder('\\CashPilot'); $$t = $$f.GetTask('Helper')",
         "InstallDir \"$LOCALAPPDATA\\Programs\\${INFO_PRODUCTNAME}\"",
         "RequestExecutionLevel user",
         "StrCpy $1 '\"$INSTDIR\\${PRODUCT_EXECUTABLE}\" --uninstall-cleanup'",
@@ -131,8 +144,18 @@ fn the_setup_asks_before_it_replaces_an_earlier_version() {
     let nsi = project_nsi().replace('\r', "");
     let install = nsi.split("\nSection\n").nth(1).unwrap();
     let install = install.split("\nSectionEnd").next().unwrap();
-    let mut steps = install.lines().map(str::trim).filter(|l| !l.is_empty());
+    let mut steps =
+        (install.lines().map(str::trim)).filter(|l| !l.is_empty() && !l.starts_with('#'));
     assert_eq!(steps.next(), Some("SetShellVarContext current"));
+    // Two setups at once would both be told that they may.
+    assert_eq!(
+        steps.next(),
+        Some("!insertmacro OnlyOneAtATime \"$(STILLRUNNING)\"")
+    );
+    // A program that an interrupted setup took away is there again, whatever the answer is.
+    for name in ["\"${PRODUCT_EXECUTABLE}\"", "\"uninstall.exe\""] {
+        assert_eq!(steps.next(), Some(&*format!("!insertmacro Repair {name}")));
+    }
     assert_eq!(steps.next(), Some("!insertmacro StopUnlessMayReplace"));
     assert!(steps.any(|l| l == "!insertmacro StopInstalledCopies"));
 
@@ -164,11 +187,18 @@ fn the_setup_asks_before_it_replaces_an_earlier_version() {
         let at = rest.find(step);
         rest = &rest[at.unwrap_or_else(|| panic!("the setup does not do: {step}"))..];
     }
-    let code = "!define EXIT_EARLIER_VERSION_STAYS 66";
-    assert!(nsi.contains(code));
     let winget = "packaging/desktop/manifests/winget/GeiserX.CashPilotDesktop.installer.yaml";
     let winget = std::fs::read_to_string(workspace().join(winget)).unwrap();
-    assert!(winget.contains("- InstallerReturnCode: 66"));
+    let winget = winget.replace('\r', "");
+    for code in [
+        "!define EXIT_EARLIER_VERSION_STAYS 66",
+        "!define EXIT_STILL_OPEN 67",
+        "!define EXIT_FILE_BLOCKED 68",
+    ] {
+        assert!(nsi.contains(code), "project.nsi lost {code}");
+        let number = code.rsplit(' ').next().unwrap();
+        assert!(winget.contains(&format!("- InstallerReturnCode: {number}\n")));
+    }
 }
 
 /// Data that are in use stay, and so does all the rest: the user closes CashPilot and uninstalls
@@ -188,12 +218,14 @@ fn the_uninstaller_stops_when_cashpilot_is_open_elsewhere() {
         "MessageBox",
         "Abort",
         // Everything that is removed comes after it.
-        "!insertmacro RemoveTaskOnThisCopy",
+        "Delete \"$INSTDIR\\${PRODUCT_EXECUTABLE}\"",
+        "$$f.DeleteTask('Helper', 0)",
     ] {
         let at = rest.find(step);
         let at = at.unwrap_or_else(|| panic!("the uninstaller does not do: {step}"));
         for removal in ["Delete ", "RMDir ", "DeleteRegKey "] {
-            assert!(!rest[..at].contains(removal), "{removal}is before {step}");
+            let early = rest[..at].contains(removal) && !step.contains("DeleteTask");
+            assert!(!early, "{removal}is before {step}");
         }
         rest = &rest[at + step.len()..];
     }

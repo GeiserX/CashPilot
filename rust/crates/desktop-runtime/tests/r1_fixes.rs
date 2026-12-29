@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tempfile::TempDir;
 
 /// The environment of a helper that works on `folder`.
@@ -3893,7 +3894,8 @@ fn r4_f4_pure_wrong_key_refused_before_stop_with_files_untouched() {
 #[test]
 fn r4_f5_windows_schtasks_nonzero_requires_ps_absence_before_uninstall_deletes_data() {
     use cashpilot_desktop_runtime::helper::{
-        HelperManager, HelperStatus, parse_windows_ps_task_query, resolve_windows_schtasks_status,
+        HelperManager, HelperStatus, parse_windows_ps_task_exists, parse_windows_ps_task_query,
+        resolve_windows_schtasks_status,
     };
     use cashpilot_desktop_runtime::uninstall::{UninstallOptions, run_uninstall};
 
@@ -3926,6 +3928,33 @@ fn r4_f5_windows_schtasks_nonzero_requires_ps_absence_before_uninstall_deletes_d
         || parse_windows_ps_task_query(Ok((true, "4\r\n".to_owned(), String::new()))),
     );
     assert_eq!(res_running, Ok((true, true)));
+
+    // Each state that Windows can give. State 0 is no answer, and a queued task starts by itself.
+    let ask = |state: &str| Ok((true, format!("{state}\r\n"), String::new()));
+    for (state, running) in [("1", false), ("2", true), ("3", false), ("4", true)] {
+        assert_eq!(
+            parse_windows_ps_task_query(ask(state)),
+            Ok(Some(running)),
+            "{state}"
+        );
+        assert_eq!(
+            parse_windows_ps_task_exists(ask(state)),
+            Ok(true),
+            "{state}"
+        );
+    }
+    assert!(parse_windows_ps_task_query(ask("0")).is_err());
+    for schtasks_ok in [true, false] {
+        let schtasks = Ok((schtasks_ok, String::new(), String::new()));
+        let status =
+            resolve_windows_schtasks_status(schtasks, || parse_windows_ps_task_query(ask("0")));
+        assert!(status.is_err(), "{status:?}");
+    }
+    // The task is there all the same, for who asks only that.
+    assert_eq!(parse_windows_ps_task_exists(ask("0")), Ok(true));
+    assert_eq!(parse_windows_ps_task_exists(ask("absent")), Ok(false));
+    assert!(parse_windows_ps_task_exists(ask("5")).is_err());
+    assert!(parse_windows_ps_task_exists(Err("timeout".to_owned())).is_err());
 
     // 4. End-to-end uninstall: when Windows helper status returns access-denied Err,
     //    uninstall must NOT delete data or keychain entries.
@@ -3992,6 +4021,83 @@ fn r4_f5_windows_schtasks_nonzero_requires_ps_absence_before_uninstall_deletes_d
         kc.get(KEYRING_SERVICE, ACCOUNT_MASTER_KEY).is_ok(),
         "access-denied schtasks must NEVER delete keychain entries"
     );
+}
+
+/// The app's own helper, and Windows does not know whether its task runs, or is about to start it.
+/// Switching the helper off and the normal cleanup end with an error and change nothing, and they
+/// do not wait for another answer.
+#[test]
+fn a_task_state_that_is_not_known_changes_nothing() {
+    use cashpilot_desktop_runtime::helper::{
+        parse_windows_ps_task_query, resolve_windows_schtasks_status, stop_and_wait,
+    };
+    use std::time::Duration;
+    struct Task {
+        state: &'static str,
+        removed: Mutex<bool>,
+    }
+    impl HelperManager for Task {
+        fn status(&self) -> Result<HelperStatus, String> {
+            let answer = |text: &str| Ok((true, format!("{text}\r\n"), String::new()));
+            let (installed, running) = resolve_windows_schtasks_status(answer("found"), || {
+                parse_windows_ps_task_query(answer(self.state))
+            })?;
+            Ok(HelperStatus {
+                installed,
+                running,
+                label: "test-helper".to_owned(),
+            })
+        }
+        fn stop(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn uninstall(&self) -> Result<(), String> {
+            *self.removed.lock().unwrap() = true;
+            Ok(())
+        }
+        fn install(&self, _: &str, _: &[String]) -> Result<(), String> {
+            Ok(())
+        }
+    }
+    let task = |state| Task {
+        state,
+        removed: Mutex::new(false),
+    };
+    let poll = Duration::from_millis(5);
+    let began = std::time::Instant::now();
+    let unknown = stop_and_wait(&task("0"), Duration::from_secs(60), poll).unwrap_err();
+    assert!(unknown.contains("state 0"), "{unknown}");
+    assert!(began.elapsed() < Duration::from_secs(30), "it waited");
+    // A queued task that stays is one that did not stop, after the time for it.
+    assert!(stop_and_wait(&task("2"), Duration::from_millis(50), poll).is_err());
+    assert_eq!(
+        stop_and_wait(&task("3"), Duration::from_secs(60), poll),
+        Ok(())
+    );
+
+    for (state, stays) in [("0", true), ("3", false)] {
+        let tmp = TempDir::new().unwrap();
+        let app = tmp.path().join("CashPilot");
+        fs::create_dir_all(app.join("native")).unwrap();
+        fs::write(app.join("config.json"), b"{}").unwrap();
+        fs::write(app.join("native/state.json"), b"{}").unwrap();
+        let helper = task(state);
+        let hooks = R15Hooks::new(tmp.path().join("home"));
+        let opts = UninstallOptions {
+            remove_earners: true,
+            delete_data: true,
+            ..UninstallOptions::default()
+        };
+        let report = run_uninstall(&app, &opts, &helper, &MemKeychain::default(), &hooks);
+        assert_eq!(report.exit_code, u8::from(stays), "{state}: {report:?}");
+        let there = [app.join("config.json"), app.join("native/state.json")].map(|f| f.exists());
+        assert_eq!(there, [stays; 2], "{state}: {report:?}");
+        assert_eq!(
+            *helper.removed.lock().unwrap(),
+            !stays,
+            "{state}: {report:?}"
+        );
+    }
 }
 
 #[test]
@@ -6252,6 +6358,8 @@ struct R15Hooks {
     /// `remove_containers` records whether this registration lock was free then.
     registration_lock: Option<PathBuf>,
     containers: std::sync::Mutex<Vec<bool>>,
+    /// Set when the native earners are about to go.
+    native_step: std::sync::Arc<AtomicBool>,
 }
 
 impl R15Hooks {
@@ -6262,11 +6370,15 @@ impl R15Hooks {
             appear: None,
             registration_lock: None,
             containers: std::sync::Mutex::new(Vec::new()),
+            native_step: std::sync::Arc::default(),
         }
     }
 }
 
 impl UninstallHooks for R15Hooks {
+    fn before_native_removal(&self) {
+        self.native_step.store(true, Ordering::SeqCst);
+    }
     fn disarm_run_once(&self) -> Result<(), String> {
         if let Some(dir) = &self.appear {
             fs::create_dir_all(dir.join("data")).unwrap();
@@ -6449,6 +6561,360 @@ fn r15_daemon_wide_docker_removal_waits_for_a_sibling_helper() {
         vec![false],
         "removed once, with the registration lock still held: {report:?}"
     );
+}
+
+/// The installed program is removed while the portable one, which uses the same data folder, has the
+/// helper: that helper stays as it is. What it would start again stays too while it runs. The data
+/// that it works on stay in any case, because Windows can start it at any time. The helper of an
+/// earlier version runs without the lock, and one that was started by hand has the lock while its
+/// task does not run.
+#[test]
+fn the_helper_of_another_copy_stays() {
+    use cashpilot_desktop_runtime::helper::{
+        RegistrationBinding, another_copy, parse_windows_ps_task_query,
+        resolve_windows_schtasks_status,
+    };
+    use cashpilot_desktop_runtime::turn::HelperLock;
+    #[derive(Clone, Copy, PartialEq)]
+    enum Task {
+        Runs,
+        Ready,
+        /// Windows starts it by itself in a moment.
+        Queued,
+        /// Windows does not know whether it runs.
+        Unknown,
+        /// Windows refuses the question.
+        Denied,
+    }
+    struct PortableHelper {
+        task: Task,
+        removed: Mutex<bool>,
+    }
+    impl HelperManager for PortableHelper {
+        fn status(&self) -> Result<HelperStatus, String> {
+            // What Windows writes, read as the app reads it.
+            let state = match self.task {
+                _ if *self.removed.lock().unwrap() => "absent",
+                Task::Unknown => "0",
+                Task::Queued => "2",
+                Task::Ready => "3",
+                Task::Runs => "4",
+                Task::Denied => "",
+            };
+            let answer = |text: &str| Ok((!text.is_empty(), format!("{text}\r\n"), String::new()));
+            let (installed, running) = resolve_windows_schtasks_status(answer("found"), || {
+                parse_windows_ps_task_query(answer(state))
+            })?;
+            Ok(HelperStatus {
+                installed,
+                running,
+                label: "test-helper".to_owned(),
+            })
+        }
+        fn stop(&self) -> Result<(), String> {
+            *self.removed.lock().unwrap() = true;
+            Ok(())
+        }
+        fn uninstall(&self) -> Result<(), String> {
+            *self.removed.lock().unwrap() = true;
+            Ok(())
+        }
+        fn install(&self, _: &str, _: &[String]) -> Result<(), String> {
+            Ok(())
+        }
+        fn registration_binding(&self, _: &Path) -> Result<Option<RegistrationBinding>, String> {
+            Ok(Some(RegistrationBinding::ThisFolder))
+        }
+        fn registered_to_another_copy(&self) -> Result<Option<String>, String> {
+            Ok(Some("portable.exe".to_owned()))
+        }
+    }
+    let run = |task: Task, locked: bool, opts: UninstallOptions| {
+        let tmp = TempDir::new().unwrap();
+        let app = tmp.path().join("CashPilot");
+        fs::create_dir_all(app.join("data")).unwrap();
+        fs::write(app.join("config.json"), b"{}").unwrap();
+        fs::create_dir_all(app.join("native")).unwrap();
+        fs::write(app.join("native/state.json"), b"{}").unwrap();
+        let _held = locked.then(|| HelperLock::try_take(&app).unwrap().unwrap());
+        let helper = PortableHelper {
+            task,
+            removed: Mutex::new(false),
+        };
+        let hooks = R15Hooks::new(tmp.path().join("home"));
+        let report = run_uninstall(&app, &opts, &helper, &MemKeychain::default(), &hooks);
+        let containers = hooks.containers.lock().unwrap().len();
+        let removed = *helper.removed.lock().unwrap();
+        (
+            report,
+            removed,
+            containers,
+            app.join("config.json").exists(),
+            app.join("native/state.json").exists(),
+        )
+    };
+    let earners = || UninstallOptions {
+        remove_earners: true,
+        remove_all_desktop_containers: true,
+        ..UninstallOptions::default()
+    };
+    let data = || UninstallOptions {
+        delete_data: true,
+        ..UninstallOptions::default()
+    };
+    for (task, locked, runs) in [
+        (Task::Runs, true, true),
+        (Task::Runs, false, true),
+        (Task::Ready, true, true),
+        (Task::Queued, false, true),
+        (Task::Queued, true, true),
+        (Task::Unknown, false, true),
+        (Task::Unknown, true, true),
+        (Task::Denied, false, true),
+        (Task::Denied, true, true),
+        (Task::Ready, false, false),
+    ] {
+        let default = UninstallOptions::default();
+        // options, exit code, containers removed, the data are there
+        for (opts, code, containers, stays) in [
+            (default, 0, 0, true),
+            (earners(), u8::from(runs), usize::from(!runs), true),
+            (data(), 4, 0, true),
+        ] {
+            let deletes = opts.delete_data;
+            let (report, removed, gone, there, native) = run(task, locked, opts);
+            assert!(
+                !removed,
+                "the helper of another copy was touched: {report:?}"
+            );
+            assert_eq!(report.exit_code, code, "{report:?}");
+            assert_eq!((gone, there), (containers, stays), "{report:?}");
+            let keeps = runs || deletes;
+            assert!(native || !keeps, "the native earners went: {report:?}");
+        }
+    }
+    let asked = UninstallOptions {
+        remove_account_helper: true,
+        ..UninstallOptions::default()
+    };
+    assert!(
+        run(Task::Runs, true, asked).1,
+        "asked to remove the helper of the account"
+    );
+
+    let tmp = TempDir::new().unwrap();
+    let (this, other) = (tmp.path().join("this.exe"), tmp.path().join("other.exe"));
+    fs::write(&this, b"x").unwrap();
+    let name = |path: &Path| path.to_str().unwrap().to_owned();
+    assert_eq!(another_copy(None, &this), Ok(None));
+    assert_eq!(another_copy(Some(name(&this)), &this), Ok(None));
+    // A program that is gone can start nothing, so its registration goes.
+    assert_eq!(another_copy(Some(name(&other)), &this), Ok(None));
+    let below_a_file = this.join("other.exe");
+    assert_eq!(another_copy(Some(name(&below_a_file)), &this), Ok(None));
+    fs::write(&other, b"x").unwrap();
+    let found = another_copy(Some(name(&other)), &this);
+    assert_eq!(found, Ok(Some(name(&other))));
+}
+
+/// The system gives an error for this path, and not the one for a file that is not there.
+fn a_program_that_cannot_be_read(folder: &Path) -> PathBuf {
+    #[cfg(unix)]
+    {
+        let path = folder.join("unread.exe");
+        if fs::symlink_metadata(&path).is_err() {
+            std::os::unix::fs::symlink(&path, &path).unwrap();
+        }
+        path
+    }
+    #[cfg(windows)]
+    folder.join("unread|.exe")
+}
+
+/// When Windows starts the waiting helper of another copy.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Starts {
+    Never,
+    /// It runs already.
+    Before,
+    /// After the cleanup has looked twice.
+    AfterTwoLooks,
+    /// While the native earners go.
+    InTheNativeStep,
+}
+
+/// The helper task of another copy, `program`, which works on the same folder as this one.
+struct TaskOfAnotherCopy {
+    starts: Starts,
+    program: PathBuf,
+    this: PathBuf,
+    looks: Mutex<u32>,
+    native_step: std::sync::Arc<AtomicBool>,
+}
+
+impl HelperManager for TaskOfAnotherCopy {
+    fn status(&self) -> Result<HelperStatus, String> {
+        let mut looks = self.looks.lock().unwrap();
+        *looks += 1;
+        let running = match self.starts {
+            Starts::Never => false,
+            Starts::Before => true,
+            Starts::AfterTwoLooks => *looks > 2,
+            Starts::InTheNativeStep => self.native_step.load(Ordering::SeqCst),
+        };
+        Ok(HelperStatus {
+            installed: true,
+            running,
+            label: "test-helper".to_owned(),
+        })
+    }
+    fn stop(&self) -> Result<(), String> {
+        panic!("the helper of another copy is never stopped")
+    }
+    fn uninstall(&self) -> Result<(), String> {
+        panic!("the task of another copy is never removed")
+    }
+    fn install(&self, _: &str, _: &[String]) -> Result<(), String> {
+        unreachable!("a cleanup installs nothing")
+    }
+    fn registration_binding(
+        &self,
+        _: &Path,
+    ) -> Result<Option<cashpilot_desktop_runtime::helper::RegistrationBinding>, String> {
+        Ok(Some(
+            cashpilot_desktop_runtime::helper::RegistrationBinding::ThisFolder,
+        ))
+    }
+    fn registered_to_another_copy(&self) -> Result<Option<String>, String> {
+        let program = self.program.to_str().unwrap().to_owned();
+        cashpilot_desktop_runtime::helper::another_copy(Some(program), &self.this)
+    }
+}
+
+/// Uninstall and delete the data, while the task of another copy uses them. The settings, the
+/// logins, the readings and the native earners have to be there afterwards, byte for byte.
+fn delete_the_data_of_another_copy(
+    starts: Starts,
+    remove_earners: bool,
+    program: impl Fn(&Path) -> PathBuf,
+) -> cashpilot_desktop_runtime::uninstall::UninstallReport {
+    fn files(folder: &Path, found: &mut BTreeMap<PathBuf, String>) {
+        for entry in fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                files(&path, found);
+            } else if !path.extension().is_some_and(|end| end == "lock") {
+                found.insert(path.clone(), fs::read_to_string(&path).unwrap());
+            }
+        }
+    }
+    let all = |folder: &Path| {
+        let mut found = BTreeMap::new();
+        files(folder, &mut found);
+        found
+    };
+    let tmp = TempDir::new().unwrap();
+    let app = tmp.path().join("CashPilot");
+    let earner = app.join("native").join("earnapp").join("earnapp");
+    fs::create_dir_all(earner.parent().unwrap()).unwrap();
+    fs::create_dir_all(app.join("data")).unwrap();
+    let list = serde_json::json!({ "entries": { "earnapp": {
+        "slug": "earnapp", "pid": 900, "exePath": earner, "createTime": 5, "binPath": earner,
+    }}});
+    for (file, text) in [
+        ("config.json", "{}".to_owned()),
+        ("credentials.json", "logins".to_owned()),
+        ("data/cashpilot-desktop.db", "readings".to_owned()),
+        ("native/state.json", list.to_string()),
+        ("native/earnapp/earnapp", "program".to_owned()),
+    ] {
+        fs::write(app.join(file), text).unwrap();
+    }
+    let this = tmp.path().join("installed.exe");
+    fs::write(&this, "x").unwrap();
+    let before = all(&app);
+    assert_eq!(before.len(), 5);
+    let hooks = R15Hooks::new(tmp.path().join("home"));
+    let helper = TaskOfAnotherCopy {
+        starts,
+        program: program(tmp.path()),
+        this,
+        looks: Mutex::new(0),
+        native_step: hooks.native_step.clone(),
+    };
+    let opts = UninstallOptions {
+        delete_data: true,
+        remove_earners,
+        remove_all_desktop_containers: remove_earners,
+        ..UninstallOptions::default()
+    };
+    let report = run_uninstall(&app, &opts, &helper, &MemKeychain::default(), &hooks);
+    assert_eq!(all(&app), before, "{starts:?}: {report:?}");
+    assert!(hooks.containers.lock().unwrap().is_empty(), "{report:?}");
+    assert!(!hooks.native_step.load(Ordering::SeqCst), "{report:?}");
+    report
+}
+
+/// The answer names the other copy: closing it would not help, because Windows starts it again.
+fn refused_for_another_copy(starts: Starts, remove_earners: bool) {
+    let report = delete_the_data_of_another_copy(starts, remove_earners, |folder| {
+        let program = folder.join("portable.exe");
+        fs::write(&program, "x").unwrap();
+        program
+    });
+    assert_eq!(report.exit_code, 4, "{report:?}");
+    assert!(report.lines.is_empty(), "something was done: {report:?}");
+    let [said] = &report.failures[..] else {
+        panic!("one answer for the user: {report:?}");
+    };
+    assert!(said.contains("portable.exe"), "{said}");
+    assert!(said.contains("without deleting the data"), "{said}");
+    assert!(!said.contains("Close it"), "closing does not help: {said}");
+}
+
+#[test]
+fn the_data_stay_while_the_task_of_another_copy_waits() {
+    refused_for_another_copy(Starts::Never, false);
+    refused_for_another_copy(Starts::Never, true);
+}
+
+#[test]
+fn the_data_stay_while_the_task_of_another_copy_runs() {
+    refused_for_another_copy(Starts::Before, false);
+    refused_for_another_copy(Starts::Before, true);
+}
+
+/// Windows starts the task between the looks and the removal. The native earners stay too.
+#[test]
+fn nothing_is_half_removed_when_the_task_of_another_copy_starts_late() {
+    refused_for_another_copy(Starts::AfterTwoLooks, false);
+}
+
+#[test]
+fn nothing_is_half_removed_when_the_task_of_another_copy_starts_in_the_native_step() {
+    refused_for_another_copy(Starts::InTheNativeStep, false);
+    refused_for_another_copy(Starts::InTheNativeStep, true);
+}
+
+/// The program of the task can be there, on a drive that does not answer now. So its task stays,
+/// and so do the data.
+#[test]
+fn a_program_that_cannot_be_looked_at_counts_as_another_copy() {
+    let report = delete_the_data_of_another_copy(Starts::Never, false, |folder| {
+        a_program_that_cannot_be_read(folder)
+    });
+    assert_eq!(report.exit_code, 1, "{report:?}");
+    let why = "cannot read what the helper starts";
+    assert!(report.failures[0].contains(why), "{report:?}");
+
+    use cashpilot_desktop_runtime::helper::another_copy;
+    let tmp = TempDir::new().unwrap();
+    let this = tmp.path().join("this.exe");
+    fs::write(&this, "x").unwrap();
+    let unread = a_program_that_cannot_be_read(tmp.path());
+    let name = |path: &Path| Some(path.to_str().unwrap().to_owned());
+    assert!(another_copy(name(&unread), &this).is_err());
+    assert!(another_copy(name(&this), &unread).is_err());
 }
 
 /// helper.rs:900: the checked LaunchAgent renderer parses the whole plist, nested
@@ -7942,6 +8408,10 @@ fn r11_containers_go_only_with_the_daemon_wide_flag() {
     let (all, calls) = run(&NoopHelper, true);
     assert_eq!(calls, 1, "{all:?}");
     assert_eq!(all.exit_code, 0, "{all:?}");
+    // Containers that are not ours can use the network, so it stays, and the user reads that.
+    let network = |l: &String| l.starts_with("Kept the Docker network cashpilot-isolated");
+    assert!(all.lines.iter().any(network), "{all:?}");
+    assert!(!only_earners.lines.iter().any(network), "{only_earners:?}");
 }
 
 /// R12 item 2: the helper registration is account-wide. Cleanup for one data folder
