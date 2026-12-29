@@ -36,20 +36,24 @@ jobs:
           exe=$(jq -r 'select(.reason == "compiler-artifact" and .target.name == "handover_helpers" and .executable != null) | .executable' "$RUNNER_TEMP/build.json" | tail -1)
           test -n "$exe"
           echo "PROBE=$exe" >> "$GITHUB_ENV"
-      # Many tests at once in one program, as in the run that failed.
-      - name: The whole test file, 150 times
+      # Many tests at once in one program, as in the run that failed: with the clock of the tests,
+      # which only counts, and with the clock of the product, which waits.
+      - name: The whole test file, 200 times with each clock
         if: ${{ !cancelled() }}
         working-directory: rust/crates/desktop-runtime
         run: |
-          failed=0
-          for i in $(seq 1 150); do
-            if ! "$PROBE" > "$RUNNER_TEMP/one.log" 2>&1; then
-              failed=$((failed + 1))
-              echo "== run $i failed"
-              grep -vE '^test .* ok$|^$' "$RUNNER_TEMP/one.log" | cut -c1-900
-            fi
+          for clock in counting real; do
+            if [ "$clock" = real ]; then export PROBE_REAL_CLOCK=1; fi
+            failed=0
+            for i in $(seq 1 200); do
+              if ! "$PROBE" > "$RUNNER_TEMP/one.log" 2>&1; then
+                failed=$((failed + 1))
+                echo "== $clock clock, run $i failed"
+                grep -vE '^test .* ok$|^$' "$RUNNER_TEMP/one.log" | cut -c1-900
+              fi
+            done
+            echo "TOTAL whole file, $clock clock: 200 runs, $failed failed"
           done
-          echo "TOTAL whole file: 150 runs, $failed failed"
       - name: By the age of the program
         if: ${{ !cancelled() }}
         working-directory: rust/crates/desktop-runtime
@@ -64,6 +68,8 @@ jobs:
           retention-days: 7
 
   whole-suite:
+    # The run of the commit before this one has it.
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -77,6 +83,8 @@ jobs:
       - run: cargo test --locked -p cashpilot-desktop-runtime --features fault-injection --no-fail-fast
 
   sign-in:
+    # The run of the commit before this one has it.
+    if: false
     strategy:
       fail-fast: false
       matrix:

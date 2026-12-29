@@ -523,7 +523,7 @@ fn a_folder_that_changes_before_the_signal_stops_nothing() {
 #[cfg(windows)]
 mod on_windows {
     use super::*;
-    use cashpilot_desktop_runtime::takeover::OsProcessTable;
+    use cashpilot_desktop_runtime::takeover::{OsProcessTable, SystemClock};
     use cashpilot_desktop_runtime::trace;
     use std::io::BufRead;
     use std::process::{Child, Command, Stdio};
@@ -635,7 +635,7 @@ mod on_windows {
             &table,
             &registration,
             &keychain,
-            &clock,
+            clock_of(std::env::var_os("PROBE_REAL_CLOCK").is_some(), &clock),
         )
         .with_vm_host(&host);
         let _ = trace::take();
@@ -652,6 +652,18 @@ mod on_windows {
         (found.map(|found| found.len()), stopped, runs)
     }
 
+    /// How a round asks. `own_looks`: see [`OneHelper`]. `real_clock`: the clock of the product,
+    /// which waits, and not the one of the tests, which only counts.
+    #[derive(Clone, Copy)]
+    struct Way {
+        own_looks: bool,
+        real_clock: bool,
+    }
+
+    fn clock_of(real: bool, ticks: &Ticks) -> &dyn Clock {
+        if real { &SystemClock } else { ticks }
+    }
+
     /// What one search and stop came to: which function gave the final answer, and everything it
     /// went by.
     struct Tried {
@@ -661,8 +673,8 @@ mod on_windows {
         starts: Vec<i64>,
     }
 
-    fn try_once(app: &Path, pid: u32, own_looks: bool) -> Tried {
-        let table = OneHelper(pid, OsProcessTable::new(), own_looks);
+    fn try_once(app: &Path, pid: u32, way: Way) -> Tried {
+        let table = OneHelper(pid, OsProcessTable::new(), way.own_looks);
         let exe = match table.probe(pid) {
             ProcProbe::Alive(id) => id.exe_path,
             other => {
@@ -693,7 +705,7 @@ mod on_windows {
             &table,
             &registration,
             &keychain,
-            &clock,
+            clock_of(way.real_clock, &clock),
         )
         .with_vm_host(&host);
         let _ = trace::take();
@@ -745,7 +757,7 @@ mod on_windows {
     }
 
     /// One way to start and to ask. Prints every run, and the counts at the end.
-    fn round(name: &str, app: &Path, roaming: &Path, runs: usize, own_looks: bool, how: Settled) {
+    fn round(name: &str, app: &Path, roaming: &Path, runs: usize, way: Way, how: Settled) {
         let folders = [("APPDATA", roaming)];
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         let mut retried: BTreeMap<String, usize> = BTreeMap::new();
@@ -793,7 +805,7 @@ mod on_windows {
                 done += 1;
                 let age = from.elapsed().as_millis();
                 ages.push(age);
-                let tried = try_once(app, child.id(), own_looks);
+                let tried = try_once(app, child.id(), way);
                 let runs = child.try_wait().unwrap().is_none();
                 let answer = if tried.stopped {
                     "stopped"
@@ -817,7 +829,7 @@ mod on_windows {
                     // What "Try again" does: the same search and stop, for the same program.
                     for wait in [0, 1_000] {
                         std::thread::sleep(Duration::from_millis(wait));
-                        let again = try_once(app, child.id(), own_looks);
+                        let again = try_once(app, child.id(), way);
                         let word = if again.stopped {
                             "stopped"
                         } else {
@@ -885,34 +897,25 @@ mod on_windows {
                     }
                 }
                 let _end = End(&stop);
-                let go = |name: &str, runs, own_looks, how| {
-                    round(
-                        &format!("[{load}] {name}"),
-                        &app,
-                        roaming,
-                        runs,
-                        own_looks,
-                        how,
-                    );
-                };
-                go(
-                    "at once, shared second (the test)",
-                    200,
-                    false,
-                    Settled::After(0),
-                );
-                go(
-                    "at once, own second (the product)",
-                    200,
-                    true,
-                    Settled::After(0),
-                );
-                for ms in [1, 5, 20, 50, 100] {
-                    go(&format!("after {ms} ms"), 50, true, Settled::After(ms));
+                for (clock, real_clock) in [("counting clock", false), ("REAL CLOCK", true)] {
+                    let go = |name: &str, runs, own_looks, how| {
+                        let name = format!("[{load}, {clock}] {name}");
+                        let way = Way {
+                            own_looks,
+                            real_clock,
+                        };
+                        round(&name, &app, roaming, runs, way, how);
+                    };
+                    let at_once = Settled::After(0);
+                    go("at once, shared second (the test)", 200, false, at_once);
+                    go("at once, own second (the product)", 200, true, at_once);
+                    for ms in [1, 5, 20, 50, 100] {
+                        go(&format!("after {ms} ms"), 50, true, Settled::After(ms));
+                    }
+                    go("after its first text", 200, true, Settled::Wrote);
+                    go("after 2 s", 200, true, Settled::Batch(20, 2));
+                    go("after 30 s", 20, true, Settled::Batch(20, 30));
                 }
-                go("after its first text", 200, true, Settled::Wrote);
-                go("after 2 s", 200, true, Settled::Batch(20, 2));
-                go("after 30 s", 20, true, Settled::Batch(20, 30));
             });
         }
     }
