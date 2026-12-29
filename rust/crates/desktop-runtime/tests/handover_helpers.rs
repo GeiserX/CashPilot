@@ -46,6 +46,8 @@ struct Table {
     folder_env: Mutex<Vec<Option<BTreeMap<String, String>>>>,
     /// The processes that this was asked about, by ID and start.
     env_asked: Mutex<Vec<(u32, i64)>>,
+    /// The sign-in of every process here, and the one of this program.
+    sign_ins: (Option<u64>, Option<u64>),
 }
 
 impl Table {
@@ -64,6 +66,7 @@ impl Table {
             called: None,
             folder_env: Mutex::default(),
             env_asked: Mutex::default(),
+            sign_ins: (Some(0x1_0002), Some(0x1_0002)),
         }
     }
     fn signals(&self) -> Vec<(u32, StopSignal)> {
@@ -103,6 +106,12 @@ impl ProcessTable for Table {
         } else {
             answers.first().cloned().flatten()
         }
+    }
+    fn sign_in_of(&self, _: u32, _: i64) -> Option<u64> {
+        self.sign_ins.0
+    }
+    fn own_sign_in(&self) -> Option<u64> {
+        self.sign_ins.1
     }
     fn called_as(&self, _: u32) -> Option<String> {
         self.called.clone()
@@ -431,6 +440,44 @@ fn a_folder_that_a_second_question_gives_proves_the_helper() {
     assert_eq!(case.stop(), Ok(vec![PID]));
 }
 
+/// One account can be signed in twice, and the same drive letter can be another share there. So the
+/// same path proves nothing about a helper of another sign-in: it goes on, and the user reads how to
+/// end it.
+#[test]
+fn a_helper_of_another_sign_in_goes_on() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut id = daemon(tmp.path());
+    let folder = std::mem::take(&mut id.env_vars);
+    id.env_known = false;
+    let (ours, other) = (Some(0x1_0002), Some(0x2_0001));
+    for (sign_ins, is_ours) in [
+        ((ours, ours), true),
+        ((other, ours), false),
+        ((None, ours), false),
+        ((ours, None), false),
+        ((None, None), false),
+    ] {
+        let mut table = Table::new([(PID, alive(id.clone()))]);
+        table.sign_ins = sign_ins;
+        *table.folder_env.lock().unwrap() = vec![Some(folder.clone())];
+        let stopped = Case::windows(tmp.path(), &table).stop();
+        if is_ours {
+            assert_eq!(stopped, Ok(vec![PID]), "{sign_ins:?}");
+            continue;
+        }
+        let Err((stop, stopped)) = stopped else {
+            panic!("{sign_ins:?}: the helper was stopped: {stopped:?}");
+        };
+        assert_eq!((stopped, table.signals()), (vec![], vec![]), "{sign_ins:?}");
+        assert_eq!(*table.env_asked.lock().unwrap(), [], "{sign_ins:?}");
+        let cause = "which data folder it uses cannot be read";
+        assert!(stop.cause.contains(cause), "{}", stop.cause);
+        for step in ["Task Scheduler", "Helper", "End"] {
+            assert!(stop.next.contains(step), "{step}: {}", stop.next);
+        }
+    }
+}
+
 /// A drive can be there only for the session of the helper. Its folder is not "another one" then,
 /// also when it does not look like this one.
 #[test]
@@ -505,6 +552,12 @@ mod on_windows {
         }
         fn folder_env(&self, pid: u32, start: i64) -> Option<BTreeMap<String, String>> {
             self.1.folder_env(pid, start)
+        }
+        fn sign_in_of(&self, pid: u32, start: i64) -> Option<u64> {
+            self.1.sign_in_of(pid, start)
+        }
+        fn own_sign_in(&self) -> Option<u64> {
+            self.1.own_sign_in()
         }
         fn signal(&self, _: u32, _: StopSignal) -> Result<(), String> {
             panic!("a signal without a proof")

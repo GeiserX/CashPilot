@@ -264,10 +264,12 @@ fn judge(
         return refuse("its start time cannot be read".to_owned());
     }
     // Windows gives the environment only to a second question. It goes to no other program than
-    // one that is judged here.
+    // one that is judged here. A drive letter can be another share in another sign-in of the same
+    // account, so the names in there count only when the program belongs to our sign-in.
     if !id.env_known
         && id.argv_known
         && id.data_dir.is_none()
+        && is_of_our_sign_in(ctx, pid, id.start_time_ms)
         && let Some(vars) = ctx.processes.folder_env(pid, id.start_time_ms)
     {
         (id.env_known, id.env_vars) = (true, vars);
@@ -332,6 +334,12 @@ fn judge(
         )),
         ObservedProcessRole::Unknown => refuse("its arguments cannot be read".to_owned()),
     }
+}
+
+/// `false` also when one of the two sign-ins is not known.
+fn is_of_our_sign_in(ctx: &TakeoverContext<'_>, pid: u32, start_time_ms: i64) -> bool {
+    let ours = ctx.processes.own_sign_in();
+    ours.is_some() && ctx.processes.sign_in_of(pid, start_time_ms) == ours
 }
 
 /// The guard of the old Secure VM is no helper: it does not know this folder. It is told by
