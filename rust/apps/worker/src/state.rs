@@ -194,6 +194,11 @@ impl IsolationState {
 pub struct WorkerState {
     pub auth: RwLock<WorkerAuthConfig>,
     pub enroll_token: Option<Secret>,
+    /// `<fleet_dir>/.fleet_key`, for a worker that has neither an enrollment token nor an
+    /// explicit shared key. The server writes this file on its first start, which can be after
+    /// this worker has started.
+    pub shared_key_file: Option<PathBuf>,
+    pub shared_key_error_logged: AtomicBool,
     pub docker: DockerClient,
     pub docker_host: String,
     pub worker_port: u16,
@@ -453,6 +458,8 @@ impl WorkerState {
         Self {
             auth: RwLock::new(auth),
             enroll_token: None,
+            shared_key_file: None,
+            shared_key_error_logged: AtomicBool::new(false),
             docker,
             docker_host: DEFAULT_DOCKER_HOST.to_owned(),
             worker_port: DEFAULT_WORKER_PORT,
@@ -959,6 +966,55 @@ impl WorkerState {
             .clone()
             .or_else(|| self.enroll_token.clone())
             .or_else(|| auth.fleet_key.clone())
+    }
+
+    /// The file this worker waits for, while it has no key at all.
+    pub fn awaited_key_file(&self) -> Option<&std::path::Path> {
+        self.shared_key_file
+            .as_deref()
+            .filter(|_| self.heartbeat_key().is_none())
+    }
+
+    /// Take the shared key from the awaited file once the server has written it, and go on as
+    /// after a normal start. Returns true when this call picked it up. The key is for joining
+    /// only: calls from the server use the key it then issues. This worker never writes the file.
+    pub fn pick_up_shared_key(&self) -> bool {
+        use std::io::Write;
+        let Some(path) = self.awaited_key_file() else {
+            return false;
+        };
+        let key = match crate::read_shared_key(path) {
+            Ok(Some(key)) => key,
+            Ok(None) => return false,
+            Err(error) => {
+                if !self.shared_key_error_logged.swap(true, Ordering::AcqRel) {
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "ERROR: The server's key in {} cannot be read ({error}). Fix the \
+                         permissions of that file; this worker keeps trying.",
+                        path.display()
+                    );
+                }
+                return false;
+            }
+        };
+        {
+            let mut auth = self.auth.write().unwrap_or_else(|e| e.into_inner());
+            if auth.worker_key.is_some() || auth.fleet_key.is_some() {
+                return false;
+            }
+            auth.fleet_key = Some(key);
+        }
+        self.heartbeat_state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .consecutive_auth_failures = 0;
+        let _ = writeln!(
+            std::io::stderr(),
+            "INFO: Found the server's key in {}. Joining now.",
+            path.display()
+        );
+        true
     }
 
     pub fn own_worker_key(&self) -> Option<Secret> {

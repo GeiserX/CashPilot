@@ -372,6 +372,30 @@ fn explicit_file(env: &Env, name: &str) -> Result<Option<String>, String> {
     }
 }
 
+/// `CASHPILOT_API_KEY_FILE`, else `CASHPILOT_API_KEY`: the shared key this worker was given
+/// directly. `None` means that only `<fleet_dir>/.fleet_key` can supply one.
+fn explicit_fleet_key(env: &Env) -> Result<Option<String>, String> {
+    Ok(explicit_file(env, "CASHPILOT_API_KEY_FILE")?.or_else(|| {
+        env.raw("CASHPILOT_API_KEY")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    }))
+}
+
+/// Read the shared key the server keeps in `<fleet_dir>/.fleet_key`. An empty file is one the
+/// server has created and not filled yet, so it is `Ok(None)`, like a missing file.
+pub(crate) fn read_shared_key(path: &Path) -> Result<Option<Secret>, FileError> {
+    match read_key_file(path) {
+        Ok(text) => {
+            let text = text.trim();
+            Ok((!text.is_empty()).then(|| Secret::new(text)))
+        }
+        Err(FileError::Io(std::io::ErrorKind::NotFound)) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 /// Resolve worker credentials from `<data_dir>/.worker_key` and `CASHPILOT_API_KEY` / `<fleet_dir>/.fleet_key`.
 ///
 /// Honours `CASHPILOT_ENROLL_TOKEN` matching `app/worker_api.py:107-111`: when an enrollment
@@ -395,23 +419,15 @@ pub fn resolve_worker_auth(
             .raw("CASHPILOT_ENROLL_TOKEN")
             .map(str::trim)
             .is_some_and(|s| !s.is_empty());
-    let env_fleet_key = explicit_file(env, "CASHPILOT_API_KEY_FILE")?.or_else(|| {
-        env.raw("CASHPILOT_API_KEY")
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-    });
+    let env_fleet_key = explicit_fleet_key(env)?.map(Secret::new);
     let fleet_key = if has_enroll_token && env_fleet_key.is_none() {
         None
     } else {
-        env_fleet_key
-            .or_else(|| {
-                read_key_file(&fleet_dir.join(".fleet_key"))
-                    .ok()
-                    .map(|s| s.trim().to_owned())
-                    .filter(|s| !s.is_empty())
-            })
-            .map(Secret::new)
+        env_fleet_key.or_else(|| {
+            read_shared_key(&fleet_dir.join(".fleet_key"))
+                .ok()
+                .flatten()
+        })
     };
     Ok(WorkerAuthConfig {
         worker_key,
@@ -500,6 +516,9 @@ pub async fn bind(
                 .map(str::to_owned)
         })
         .map(Secret::new);
+    // Only a worker without a key of its own choice may take the stored shared key, now or later.
+    let shared_key_file = (enroll_token.is_none() && explicit_fleet_key(env)?.is_none())
+        .then(|| fleet_dir.join(".fleet_key"));
     let docker_host = env
         .raw("DOCKER_HOST")
         .map(str::trim)
@@ -517,6 +536,7 @@ pub async fn bind(
     let mut state = WorkerState::new(auth_cfg, docker);
     state.http_client = http_client;
     state.enroll_token = enroll_token;
+    state.shared_key_file = shared_key_file;
     state.docker_host = docker_host.to_owned();
     state.worker_port = u16::try_from(settings.advertised_port()).unwrap_or(port);
     state.data_dir = data_dir.clone();
