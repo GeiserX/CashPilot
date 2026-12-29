@@ -1229,6 +1229,8 @@ mod tests {
         runtimes: Option<Vec<String>>,
         /// Files in the one data volume, by path in the container.
         files: BTreeMap<String, Vec<u8>>,
+        /// The mode and the owner of a file in `files`. One without is a new wallet file.
+        owners: BTreeMap<String, wallet::FileOwner>,
         /// Archive writes refused.
         fail_archive_put: bool,
         /// Creating a container of exactly this name fails.
@@ -1922,8 +1924,10 @@ mod tests {
                         let name = path.rsplit('/').next().unwrap_or("");
                         hyper::Response::builder()
                             .status(StatusCode::OK)
-                            .body(Full::new(Bytes::from(wallet::secret_file_tar(
-                                name, content,
+                            .body(Full::new(Bytes::from(wallet::file_tar(
+                                name,
+                                content,
+                                g.owners.get(&path).copied().unwrap_or_default(),
                             ))))
                             .unwrap()
                     }
@@ -1951,10 +1955,13 @@ mod tests {
                 // One file per archive: its header names it.
                 let name_end = body[..100].iter().position(|&b| b == 0).unwrap_or(100);
                 let name = String::from_utf8_lossy(&body[..name_end]).to_string();
-                let content = wallet::first_regular_file(body)
+                let (content, owner) = wallet::first_file(body)
                     .unwrap()
+                    .map(|file| (file.content, file.owner))
                     .unwrap_or_default();
-                g.files.insert(format!("{folder}/{name}"), content);
+                let path = format!("{folder}/{name}");
+                g.owners.insert(path.clone(), owner);
+                g.files.insert(path, content);
                 json_resp(StatusCode::OK, json!({}))
             }
             (Method::GET, p) if p.starts_with("/containers/") && p.ends_with("/logs") => {
@@ -5576,6 +5583,47 @@ mod tests {
         );
         drop(g);
         handle.abort();
+    }
+
+    /// The config file of a node keeps its settings, their text, its comments, its mode and its
+    /// owner when it gets a wallet, and all of it is back when the deploy fails.
+    #[tokio::test]
+    async fn a_wallet_leaves_the_other_settings_of_the_node_as_they_are() {
+        const FILE: &str = "/data/hostd.yml";
+        let before = "# My node\nname: attic  # the old laptop\n\nstorage:\n  mode: 0644\n  volumes:\n  - /storage\nautoOpen: yes\n";
+        let owner = wallet::FileOwner {
+            mode: 0o640,
+            uid: 1000,
+            gid: 1001,
+        };
+        for fails in [false, true] {
+            let (engine, state, handle) = start_mock_daemon().await;
+            {
+                let mut g = state.lock().unwrap();
+                g.files.insert(FILE.to_owned(), before.into());
+                g.owners.insert(FILE.to_owned(), owner);
+                g.fail_create_named = fails.then(|| SIA.to_owned());
+            }
+            let mut spec = sia_wallet_spec("import");
+            spec.env.insert(ENV_WALLET_PHRASE.to_owned(), phrase());
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let done = engine
+                .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
+                .await;
+            let want = if fails {
+                assert!(done.is_err());
+                before.to_owned()
+            } else {
+                assert!(done.unwrap().wallet.unwrap().created);
+                format!("{before}recoveryPhrase: {}\n", phrase())
+            };
+            let g = state.lock().unwrap();
+            assert_eq!(String::from_utf8_lossy(&g.files[FILE]), want);
+            assert_eq!(g.owners[FILE], owner);
+            drop(g);
+            handle.abort();
+        }
     }
 
     /// What the image prints.
