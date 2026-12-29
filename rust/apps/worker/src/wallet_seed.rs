@@ -15,7 +15,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use bytes::Bytes;
-use cashpilot_wallet_seed::{PhraseProblem, check_phrase, normalize_phrase};
+use cashpilot_wallet_seed::{PhraseProblem, add_phrase, check_phrase, normalize_phrase};
 use cashpilot_worker_runtime::{DockerClient, DockerError, MAX_RESPONSE_BYTES};
 use regex::Regex;
 use serde_json::{Value, json};
@@ -92,49 +92,68 @@ struct WalletError {
     message: &'static str,
 }
 
-fn parse_yaml_and_phrase(
-    archive: Option<&[u8]>,
-    key: &str,
-) -> Result<Result<(serde_norway::Mapping, String), WalletError>, ()> {
-    let raw = match archive {
-        None => None,
-        Some(archive) => {
-            let members = tar::members(archive, false).map_err(|_| ())?;
-            match members.iter().find(|m| m.is_file()) {
-                Some(m) => Some(tar::data(archive, m).map_err(|_| ())?),
-                None => None,
-            }
-        }
+/// The node's config file: its text, its mode and its owner.
+struct ConfigFile<'a> {
+    raw: &'a [u8],
+    mode: u32,
+    uid: u64,
+    gid: u64,
+}
+
+/// The file in `archive`. When there is none, an empty one that only its owner can read.
+fn config_file(archive: Option<&[u8]>) -> Result<ConfigFile<'_>, ()> {
+    let none = ConfigFile {
+        raw: b"",
+        mode: 0o600,
+        uid: 0,
+        gid: 0,
     };
-    let Some(raw) = raw.filter(|r| !r.trim_ascii().is_empty()) else {
-        return Ok(Ok((serde_norway::Mapping::new(), String::new())));
+    let Some(archive) = archive else {
+        return Ok(none);
     };
+    let members = tar::members(archive, false).map_err(|_| ())?;
+    let Some(member) = members.iter().find(|m| m.is_file()) else {
+        return Ok(none);
+    };
+    Ok(ConfigFile {
+        raw: tar::data(archive, member).map_err(|_| ())?,
+        mode: member.mode & 0o7777,
+        uid: u64::try_from(member.uid).unwrap_or_default(),
+        gid: u64::try_from(member.gid).unwrap_or_default(),
+    })
+}
+
+/// The phrase under `key` in the node's config file. Empty when it has none.
+fn phrase_in(raw: &[u8], key: &str) -> Result<String, WalletError> {
+    if raw.trim_ascii().is_empty() {
+        return Ok(String::new());
+    }
     let parsed = match serde_norway::from_slice::<serde_norway::Value>(raw) {
         Ok(v) => v,
         Err(_) => {
-            return Ok(Err(WalletError {
+            return Err(WalletError {
                 status: StatusCode::CONFLICT,
                 code: "wallet_file_invalid",
                 message: "The node's config file is not valid YAML, so CashPilotClub did not change it. Fix or remove it, then deploy again. Nothing was deployed.",
-            }));
+            });
         }
     };
     let serde_norway::Value::Mapping(map) = parsed else {
-        return Ok(Err(WalletError {
+        return Err(WalletError {
             status: StatusCode::CONFLICT,
             code: "wallet_file_invalid",
             message: "The node's config file is not a YAML mapping, so CashPilotClub did not change it. Nothing was deployed.",
-        }));
+        });
     };
     let val_json = map
         .get(serde_norway::Value::String(key.to_owned()))
         .and_then(|v| serde_json::to_value(v).ok());
-    Ok(Ok((map, normalize(val_json.as_ref()))))
+    Ok(normalize(val_json.as_ref()))
 }
 
 /// The phrase in the file `spec` names (`wallet_seed._read_file` and `_parse`).
 fn phrase(archive: Option<&[u8]>, key: &str) -> Result<Result<String, WalletError>, ()> {
-    parse_yaml_and_phrase(archive, key).map(|res| res.map(|(_, p)| p))
+    config_file(archive).map(|file| phrase_in(file.raw, key))
 }
 
 fn mount_source_for_folder(volumes: &[(String, String, String)], folder: &str) -> Option<String> {
@@ -392,23 +411,16 @@ pub async fn prepare(
                 });
             }
         };
-        let (mut data, current) = match parse_yaml_and_phrase(archive.as_deref(), yaml_key) {
-            Ok(Ok(pair)) => pair,
-            Ok(Err(e)) => {
-                return Err(WalletSeedRefused {
-                    status: e.status,
-                    code: e.code,
-                    message: e.message.to_owned(),
-                });
-            }
-            Err(()) => {
-                return Err(WalletSeedRefused {
-                    status: StatusCode::INTERNAL_SERVER_ERROR,
-                    code: "wallet_write",
-                    message: t("err.wallet_seed.docker_did_not_write_wallet", json!({})),
-                });
-            }
-        };
+        let file = config_file(archive.as_deref()).map_err(|()| WalletSeedRefused {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            code: "wallet_write",
+            message: t("err.wallet_seed.docker_did_not_write_wallet", json!({})),
+        })?;
+        let current = phrase_in(file.raw, yaml_key).map_err(|e| WalletSeedRefused {
+            status: e.status,
+            code: e.code,
+            message: e.message.to_owned(),
+        })?;
         if !current.is_empty() {
             if mode == "import" && seed_phrase != current {
                 return Err(WalletSeedRefused {
@@ -437,17 +449,13 @@ pub async fn prepare(
             seed_phrase = gen_phrase;
             address = gen_addr;
         }
-        data.insert(
-            serde_norway::Value::String(yaml_key.to_owned()),
-            serde_norway::Value::String(seed_phrase.clone()),
-        );
-        let content = serde_norway::to_string(&data)
-            .map_err(|_| WalletSeedRefused {
-                status: StatusCode::INTERNAL_SERVER_ERROR,
-                code: "wallet_write",
-                message: t("err.wallet_seed.docker_did_not_write_wallet", json!({})),
-            })?
-            .into_bytes();
+        let content = add_phrase(file.raw, yaml_key, &seed_phrase).ok_or_else(|| {
+            WalletSeedRefused {
+                status: StatusCode::CONFLICT,
+                code: "wallet_file_invalid",
+                message: "The wallet cannot be added to the node's config file without changing its other settings, so CashPilotClub did not change it. Nothing was deployed.".to_owned(),
+            }
+        })?;
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
@@ -455,9 +463,9 @@ pub async fn prepare(
         let tar_bytes = tar::write_files(&[tar::FileEntry {
             name: &format!("{MOUNT_NAME}/{file_name}"),
             data: &content,
-            mode: 0o600,
-            uid: 0,
-            gid: 0,
+            mode: file.mode,
+            uid: file.uid,
+            gid: file.gid,
             mtime: now,
         }]);
         docker

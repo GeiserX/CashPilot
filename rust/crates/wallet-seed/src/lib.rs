@@ -1,8 +1,12 @@
-//! Pure BIP-39 English wordlist and wallet seed phrase validation shared by
-//! `cashpilot-docker-engine` and `cashpilot-worker`.
+//! Pure BIP-39 English wordlist, wallet seed phrase validation and the phrase's place in a
+//! node's config file, shared by `cashpilot-docker-engine` and `cashpilot-worker`.
 //!
 //! Nothing here ever logs or repeats a word of a seed phrase.
 #![forbid(unsafe_code)]
+
+mod file;
+
+pub use file::add_phrase;
 
 use std::{collections::BTreeMap, sync::OnceLock};
 
