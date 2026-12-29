@@ -11,8 +11,8 @@
 //! CashPilot's own release, and some releases are for the server only. So the check
 //! reads the list of the newest releases and takes the highest version whose Desktop
 //! checksum file and archive for exactly this system and processor are completely
-//! uploaded. The checksum file goes up last. A system without an archive, such as
-//! Windows, asks for nothing and never gets a note.
+//! uploaded. The checksum file goes up last. A system without a download asks for
+//! nothing and never gets a note.
 //!
 //! A list that was read is the truth: when no release in it qualifies, the stored one is
 //! forgotten. Any other answer changes nothing.
@@ -42,13 +42,15 @@ pub const RELEASES_PREFIX: &str = "https://github.com/GeiserX/CashPilot/releases
 pub const DESKTOP_CHECKSUMS: &str = "CashPilot-Desktop-SHA256SUMS";
 
 /// The download for a system and processor, named as in [`std::env::consts`]. `None`
-/// where a release has none: Windows, and everything that is not listed here.
+/// where a release has none. Windows also has a portable program beside this setup.
 pub fn archive_for(os: &str, arch: &str) -> Option<&'static str> {
     match (os, arch) {
         ("macos", "aarch64") => Some("CashPilot-Desktop-darwin-arm64.zip"),
         ("macos", "x86_64") => Some("CashPilot-Desktop-darwin-amd64.zip"),
         ("linux", "aarch64") => Some("CashPilot-Desktop-linux-arm64.tar.gz"),
         ("linux", "x86_64") => Some("CashPilot-Desktop-linux-amd64.tar.gz"),
+        ("windows", "aarch64") => Some("CashPilot-Desktop-windows-arm64-setup.exe"),
+        ("windows", "x86_64") => Some("CashPilot-Desktop-windows-amd64-setup.exe"),
         _ => None,
     }
 }
