@@ -12,9 +12,6 @@ use super::*;
 /// free. Measured in the release program for x86_64 with Tauri 2.13.
 const LIMIT: usize = 6 * 1024;
 
-/// The commands that answer at once have no future.
-const AT_ONCE: [&str; 3] = ["desktop_info", "take_setup_resume", "takeover_status"];
-
 /// An async function, with the types of its parameters in `Args`.
 trait Command<Args> {
     const SIZE: usize;
@@ -46,6 +43,21 @@ fn size<Args, C: Command<Args>>(_: C) -> usize {
 macro_rules! sizes {
     ($($command:path),* $(,)?) => {
         [$((stringify!($command), size($command))),*]
+    };
+}
+
+/// A command that answers at once. An async one does not compile here: a future is not `Serialize`.
+trait AtOnce<Args> {}
+impl<F: Fn() -> R, R: serde::Serialize> AtOnce<()> for F {}
+impl<F: Fn(A) -> R, A, R: serde::Serialize> AtOnce<(A,)> for F {}
+
+fn at_once<Args>(_: impl AtOnce<Args>, name: &'static str) -> &'static str {
+    name
+}
+
+macro_rules! at_once {
+    ($($command:path),* $(,)?) => {
+        [$(at_once($command, stringify!($command))),*]
     };
 }
 
@@ -136,12 +148,15 @@ fn every_command_fits_on_the_stack_of_the_main_thread() {
         crate::system::open_link,
     ];
 
+    // They have no future.
+    let at_once = at_once![desktop_info, take_setup_resume, takeover_status];
+
     let source = include_str!("../gui.rs");
     let (_, list) = source.split_once("tauri::generate_handler![").unwrap();
     let (list, _) = list.split_once(']').unwrap();
     let registered = list.split(',').map(str::trim);
     let registered: Vec<_> = registered
-        .filter(|name| !name.is_empty() && !AT_ONCE.contains(name))
+        .filter(|name| !name.is_empty() && !at_once.contains(name))
         .collect();
     let named: Vec<_> = sizes.iter().map(|(name, _)| *name).collect();
     assert_eq!(named, registered, "the commands here and in gui.rs");
