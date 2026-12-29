@@ -162,7 +162,8 @@ mod tests {
 
     #[test]
     fn root_has_a_name_a_number_or_nothing() {
-        for user in ["", "root", "0", "0:0", "0:1000", "root:root"] {
+        // Docker takes an empty name for user 0, also with a group behind it.
+        for user in ["", "root", "0", "0:0", "0:1000", "root:root", ":", ":1000"] {
             assert!(runs_as_root(None, Some(user)), "{user:?}");
             assert!(runs_as_root(Some(user), Some("")), "{user:?}");
         }
