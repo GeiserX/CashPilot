@@ -40,10 +40,8 @@ _HEROMINERS_ADDRESS_PARAM_RE = re.compile(r"(\baddress=)(?:kaspa(?::|%3a)|prl1|q
 # without its parameter name, and with text right before or after it (``502prl1...``).
 # Matched by prefix and length alone: Kaspa, Pearl and Quantus, in any case. Words, hex
 # ids and digests never have that shape.
-_HEROMINERS_ADDRESS_RE = re.compile(
-    r"kaspa(?::|%3a)[a-z0-9]{61,}|prl1[pz][a-z0-9]{58,}|qz[a-z0-9]{47,}",
-    re.IGNORECASE,
-)
+_KASPA_ADDRESS_RE = re.compile(r"kaspa(?::|%3a)[a-z0-9]{61,}", re.IGNORECASE)
+_PEARL_QUANTUS_ADDRESS_RE = re.compile(r"prl1[pz][a-z0-9]{58,}|qz[a-z0-9]{47,}", re.IGNORECASE)
 _ONCHAIN_ADDRESS_RE = re.compile(
     r"(/address/)(bc1[a-z0-9]{11,87}|[13][a-z0-9]{13,34})(?=[^a-z0-9]|$)"
     r"|(/addresses/)kaspa(?::|%3a)([a-z0-9]{61,63})(?=/balance)",
@@ -133,7 +131,8 @@ def redact(text: str) -> str:
     for address in onchain:
         text = re.sub(rf"(?:kaspa(?::|%3a))?{re.escape(address)}", _REDACTED, text, flags=re.IGNORECASE)
     # After the on-chain rules: they read the address from the path to find its echoes.
-    text = _HEROMINERS_ADDRESS_RE.sub(_REDACTED, text)
+    # Before unMineable's rule: that one ends at the colon and would leave the address.
+    text = _KASPA_ADDRESS_RE.sub(_REDACTED, text)
     text = _AXEOS_REQUEST_RE.sub(rf'\1{_REDACTED}\2"', text)
     # HTTPX logs the reason phrase on the same line. It can repeat the address.
     for address in _ETHERSCAN_ADDRESS_RE.findall(text):
@@ -145,7 +144,10 @@ def redact(text: str) -> str:
     # Bech32 is case-insensitive, so an echo in the reason phrase may differ in case.
     for _, address in _OCEAN_ADDRESS_RE.findall(text):
         text = re.sub(re.escape(address), _REDACTED, text, flags=re.IGNORECASE)
-    return _SECRET_PARAM_RE.sub(rf"\1{_REDACTED}", text)
+    text = _SECRET_PARAM_RE.sub(rf"\1{_REDACTED}", text)
+    # Last: a longer address of another coin can contain this shape. Its own rule must see
+    # it whole, or the part in front would stay.
+    return _PEARL_QUANTUS_ADDRESS_RE.sub(_REDACTED, text)
 
 
 # A URL scheme is case-insensitive, and Docker may quote one as written.

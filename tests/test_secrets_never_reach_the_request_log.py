@@ -211,6 +211,35 @@ async def test_ocean_request_logs_omit_the_payout_address(redacting, caplog, add
     assert "https://api.ocean.xyz/v1/statsnap/<redacted>" in caplog.text
 
 
+# Synthetic addresses of other coins with the shape of a Quantus address inside them.
+QZ_TAIL = "qz" + "8gf2tvdw0s3jn54khce6mua7l" + "qpzry9x8gf2tvdw0s3jn54"
+BITCOIN_WITH_QZ = "bc1qw508d6qej" + QZ_TAIL
+MONERO_WITH_QZ = "4" + "A" * 45 + QZ_TAIL.replace("0", "9")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("endpoint", "address"),
+    [
+        ("https://api.ocean.xyz/v1/statsnap/", BITCOIN_WITH_QZ),
+        ("https://mempool.space/api/address/", BITCOIN_WITH_QZ),
+        ("https://api.unminable.com/v4/address/", MONERO_WITH_QZ),
+        # The path rule of unMineable ends at a colon.
+        ("https://api.unminable.com/v4/address/", HEROMINERS_POOLS[0][1]),
+        ("https://api.unminable.com/v4/address/", HEROMINERS_POOLS[1][1]),
+        ("https://api.unminable.com/v4/address/", HEROMINERS_POOLS[2][1]),
+    ],
+)
+async def test_no_part_of_an_address_is_left_when_two_rules_match_it(redacting, caplog, endpoint, address):
+    reason = f"Unknown {address}".encode()
+    transport = httpx.MockTransport(lambda _: httpx.Response(502, extensions={"reason_phrase": reason}))
+    with caplog.at_level(logging.INFO, logger="httpx"):
+        async with httpx.AsyncClient(transport=transport) as client:
+            await client.get(f"{endpoint}{address}")
+
+    assert f'{endpoint}<redacted> "HTTP/1.1 502 Unknown <redacted>"' in caplog.text
+
+
 def test_an_ocean_path_without_an_address_stays_readable(redacting, caplog):
     line = 'HTTP Request: GET https://api.ocean.xyz/v1/blocks/1 "HTTP/1.1 200 OK" took 1.21s'
     with caplog.at_level(logging.INFO):
