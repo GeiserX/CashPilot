@@ -369,8 +369,7 @@ pub(crate) fn first_file(raw: &[u8]) -> Result<Option<SeedFile>, String> {
             return Ok(Some(SeedFile {
                 content: raw[data_start..data_end].to_vec(),
                 owner: FileOwner {
-                    mode: parse_octal(&header[100..108])
-                        .map_or(0o600, |mode| mode as u64 & 0o7777),
+                    mode: parse_octal(&header[100..108]).map_or(0o600, |mode| mode as u64 & 0o7777),
                     uid: pax
                         .0
                         .or_else(|| parse_owner(&header[108..116]))
