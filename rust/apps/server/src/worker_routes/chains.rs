@@ -280,10 +280,9 @@ async fn read(
     if matches!(chain, "bitcoin" | "kaspa") && response.status() != 200 {
         return Err(("ValueError", 120));
     }
-    let v = response
-        .json()
+    let v = crate::outside::explorer_json(response)
         .await
-        .map_err(|_| ("JSONDecodeError", 120))?;
+        .ok_or(("JSONDecodeError", 120))?;
     parse(chain, a, &v).ok_or(("ValueError", 120))
 }
 

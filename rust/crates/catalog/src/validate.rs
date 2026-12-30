@@ -170,7 +170,30 @@ pub(crate) fn service(data: &mut Value, warn: &mut impl FnMut(&'static str)) -> 
         warn("invalid daily_reward dropped");
         data.as_object_mut().unwrap().shift_remove("daily_reward");
     }
+    // A bad link must not take the service away: only the link goes.
+    if !drop_other_link(Some(data), "website")
+        | !drop_other_link(data.get_mut("referral"), "signup_url")
+        | !drop_other_link(data.get_mut("cashout"), "dashboard_url")
+    {
+        warn("link that is not a web address dropped");
+    }
     Ok(())
+}
+
+/// Keep a link only when it opens a web page. Plain http stays: some dashboards run on the
+/// user's own network. True when nothing had to go.
+fn drop_other_link(owner: Option<&mut Value>, key: &str) -> bool {
+    let Some(map) = owner.and_then(Value::as_object_mut) else {
+        return true;
+    };
+    let bad = map.get(key).and_then(Value::as_str).is_some_and(|link| {
+        let link = link.trim().to_ascii_lowercase();
+        !link.is_empty() && !link.starts_with("https://") && !link.starts_with("http://")
+    });
+    if bad {
+        map.shift_remove(key);
+    }
+    !bad
 }
 
 fn payouts(data: &Value) -> Check {

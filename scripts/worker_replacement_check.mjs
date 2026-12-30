@@ -31,7 +31,7 @@ function dashboard(action, { accepts = true, fresh = false, mixed = false } = {}
     api,
     CP: { api, askConfirm },
     askConfirm,
-    document: { getElementById: () => ({ value: 'image:2', style: {}, dataset: {} }), querySelectorAll: () => [] },
+    document: { getElementById: () => ({ value: 'image:2', style: {}, dataset: {}, querySelectorAll: () => [] }), querySelectorAll: () => [] },
     _routeChoice: () => undefined,
     _routeAcks: () => [],
     _confirmPreflight: async () => true,
@@ -47,6 +47,9 @@ function dashboard(action, { accepts = true, fresh = false, mixed = false } = {}
     _identityRows: { 7: { label: 'id', service: 'Demo', worker: 'box' } },
     _identityChangeOpen: null,
     _detailWorkers: [worker],
+    _detailSvc: null,
+    _setupServices: new Map(),
+    CSS: { escape: v => String(v) },
     _movedBehindFence: new Set(),
     _fenceSwitch: {},
     wizardState: { deployed: [] },
@@ -64,7 +67,7 @@ function dashboard(action, { accepts = true, fresh = false, mixed = false } = {}
   const source = ['moveBehindFence', 'enableFence'].includes(action) ? fleet : app;
   const run = new Function(
     ...Object.keys(globals),
-    `${extract(app, '_applyDeployAnswer')}\n${extract(app, '_deployToWorkers')}\n${extract(source, action)}\nreturn ${action};`,
+    `${extract(app, '_walletBox')}\n${extract(app, '_applyDeployAnswer')}\n${extract(app, '_deployToWorkers')}\n${extract(source, action)}\nreturn ${action};`,
   )(...Object.values(globals));
   return { run, posted, prompts };
 }

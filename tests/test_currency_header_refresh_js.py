@@ -36,6 +36,7 @@ const env = {
   localStorage: { setItem() {} },
   loadExchangeRates: async () => {},
   partitionFiatCodes: () => [['USD', 'EUR'], []],
+  escapeHtml: String,
   toast() {},
   renderStaleRateNotice() {},
   loadTopbarEarnings: () => calls.push('loadTopbarEarnings'),

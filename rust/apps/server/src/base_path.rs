@@ -209,7 +209,7 @@ async fn handle(State(policy): State<Arc<Policy>>, mut request: Request, next: N
         Some(cashpilot_pages_api::layout::ScriptNonce(nonce)) => nonce,
         None => {
             let mut raw = [0u8; 16];
-            let _ = SystemRandom::new().fill(&mut raw);
+            SystemRandom::new().fill(&mut raw).expect("CSPRNG failed");
             URL_SAFE_NO_PAD.encode(raw)
         }
     };

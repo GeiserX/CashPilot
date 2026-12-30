@@ -294,6 +294,7 @@ struct ParsedInstance {
     instance: i64,
     fatal: Option<String>,
     fatal_at: Option<String>,
+    finished_at: Option<String>,
     held: Value,
     shape: Option<Value>,
     route: Option<Value>,
@@ -407,6 +408,10 @@ fn parse_worker_containers(workers: &[WorkerRecord], locale: &'static str) -> Ve
                     instance,
                     fatal: c.get("fatal").and_then(Value::as_str).map(str::to_owned),
                     fatal_at: c.get("fatal_at").and_then(Value::as_str).map(str::to_owned),
+                    finished_at: c
+                        .get("finished_at")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
                     held: cashpilot_server_jobs::notify::reword_reason_value(
                         c.get("held"),
                         c.get("held_reason"),
@@ -465,6 +470,7 @@ fn parse_worker_containers(workers: &[WorkerRecord], locale: &'static str) -> Ve
                     instance: 1,
                     fatal: None,
                     fatal_at: None,
+                    finished_at: None,
                     held: Value::Null,
                     shape: None,
                     route: Some(json!({
@@ -512,6 +518,7 @@ fn parse_worker_containers(workers: &[WorkerRecord], locale: &'static str) -> Ve
                     instance: 1,
                     fatal: None,
                     fatal_at: None,
+                    finished_at: None,
                     held: Value::Null,
                     shape: None,
                     route: None,
@@ -539,6 +546,34 @@ fn parse_docker_time(raw: Option<&str>) -> Option<DateTime<Utc>> {
         .ok()
         .map(|dt| dt.with_timezone(&Utc))
         .or_else(|| sqlite_time(Some(s)))
+}
+
+/// Whether the user stopped this copy: the record of their Stop is the last thing the server
+/// did to it (the bell's own rule), and the container is known not to have ended again after
+/// that Stop, as one started another way that then crashed would. Without a known end time
+/// (a copy behind a proxy) the answer is no: a listed stop is better than a hidden crash.
+/// A worker's guard leaves no record.
+fn stopped_by_user(store: &ServerStore, inst: &ParsedInstance) -> bool {
+    if inst.is_android
+        || inst.deployed_by == "external"
+        || !matches!(inst.status.as_str(), "exited" | "stopped")
+    {
+        return false;
+    }
+    let Ok(Some((event, at))) =
+        store.get_last_lifecycle_event(&inst.slug, Some(inst.worker_id), inst.instance)
+    else {
+        return false;
+    };
+    // A minute, for clocks of two boxes that do not agree.
+    event == "stop"
+        && match (
+            parse_docker_time(inst.finished_at.as_deref()),
+            sqlite_time(Some(&at)),
+        ) {
+            (Some(ended), Some(stopped)) => ended <= stopped + chrono::TimeDelta::minutes(1),
+            _ => false,
+        }
 }
 
 fn status_priority(status: &str) -> u8 {
@@ -973,6 +1008,9 @@ pub(crate) async fn get_services_deployed(
             detail.insert("hints".to_owned(), json!(hints));
             detail.insert("fatal".to_owned(), json!(inst.fatal));
             detail.insert("held".to_owned(), inst.held.clone());
+            if stopped_by_user(&state.store, inst) {
+                detail.insert("stopped_by_user".to_owned(), json!(true));
+            }
             detail.insert(
                 "layers".to_owned(),
                 if inst.deployed_by == "external" {

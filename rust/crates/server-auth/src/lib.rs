@@ -155,21 +155,26 @@ fn parse_forwarded_host(value: &str) -> &str {
     value
 }
 
+/// All `X-Forwarded-For` lines as one list, in order (RFC 9110, 5.3): a proxy may add its
+/// entry to the line it received or send its own line after it.
+fn forwarded_for(headers: &HeaderMap) -> Option<String> {
+    let lines: Vec<String> = headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .map(decode_header_latin1)
+        .collect();
+    (!lines.is_empty()).then(|| lines.join(", "))
+}
+
+/// Read one address: an IPv6 zone (`fe80::1%eth0`) only names a local interface.
+pub fn parse_client_ip(raw: &str) -> Option<IpAddr> {
+    raw.split('%').next()?.parse().ok()
+}
+
 /// Port of uvicorn `ProxyHeadersMiddleware` `X-Forwarded-For` extraction for
 /// local proxy peers (`127.0.0.1` and `::1`).
 fn uvicorn_forwarded_client(headers: &HeaderMap) -> Option<String> {
-    let mut joined = String::new();
-    let mut any = false;
-    for val in headers.get_all("x-forwarded-for") {
-        if any {
-            joined.push_str(", ");
-        }
-        joined.push_str(&decode_header_latin1(val));
-        any = true;
-    }
-    if !any {
-        return None;
-    }
+    let joined = forwarded_for(headers)?;
     let hosts: Vec<&str> = joined.split(',').map(str::trim).collect();
     for item in hosts.iter().rev() {
         let host = parse_forwarded_host(item);
@@ -186,8 +191,12 @@ fn uvicorn_forwarded_client(headers: &HeaderMap) -> Option<String> {
 /// Resolve the real client IP matching `app/deps.py:client_ip` plus uvicorn's
 /// default local-proxy `X-Forwarded-For` handling.
 ///
-/// Behind a trusted reverse proxy (`CASHPILOT_TRUSTED_PROXY=1`), uses the right-most
-/// non-empty entry of the first `X-Forwarded-For` header line (decoded as latin-1).
+/// Behind a trusted reverse proxy (`CASHPILOT_TRUSTED_PROXY=1`), uses the last entry of all
+/// `X-Forwarded-For` lines (decoded as latin-1): the one that proxy added. A port and the
+/// brackets of an IPv6 address are removed. An entry that is not an IP address is returned as
+/// the proxy wrote it (`unknown` when it is blank), so a caller that needs an address sees
+/// that there is none; it never falls back to an earlier entry or to the proxy's own address.
+/// Without the header, the direct peer is the client.
 /// When `CASHPILOT_TRUSTED_PROXY` is off, trusts `X-Forwarded-For` only from a direct
 /// local proxy peer (`127.0.0.1` or `::1`, matching uvicorn's default) and ignores
 /// `X-Forwarded-For` from any other peer.
@@ -197,13 +206,15 @@ pub fn client_ip(
     trusted_proxy: bool,
 ) -> Option<String> {
     if trusted_proxy {
-        if let Some(val) = headers.get("x-forwarded-for") {
-            let raw = decode_header_latin1(val);
-            if let Some(last) = raw.split(',').map(str::trim).rfind(|s| !s.is_empty()) {
-                return Some(last.to_owned());
-            }
-        }
-        return peer.map(|addr| addr.ip().to_string());
+        let Some(joined) = forwarded_for(headers) else {
+            return peer.map(|addr| addr.ip().to_string());
+        };
+        let last = parse_forwarded_host(joined.rsplit(',').next().unwrap_or("").trim());
+        return Some(match parse_client_ip(last) {
+            Some(ip) => ip.to_string(),
+            None if last.is_empty() => "unknown".to_owned(),
+            None => last.to_owned(),
+        });
     }
     if peer.is_some_and(|addr| is_trusted_local_proxy(addr.ip()))
         && let Some(forwarded) = uvicorn_forwarded_client(headers)
@@ -543,12 +554,18 @@ pub async fn require_worker_auth(
     next: Next,
 ) -> Response {
     request.extensions_mut().remove::<WorkerPrincipal>();
-    let Some(worker) =
-        authenticate_worker_headers(request.headers(), &auth.store, auth.bearer.fleet.as_ref())
-    else {
-        return unauthorized_api(
-            &request_messages(request.headers()).t("api.invalid_api_key", &json!({})),
-        );
+    let worker = match authenticate_worker_headers(
+        request.headers(),
+        &auth.store,
+        auth.bearer.fleet.as_ref(),
+    ) {
+        Ok(Some(worker)) => worker,
+        Ok(None) => {
+            return unauthorized_api(
+                &request_messages(request.headers()).t("api.invalid_api_key", &json!({})),
+            );
+        }
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
     request.extensions_mut().insert(worker);
     next.run(request).await
@@ -633,13 +650,13 @@ pub async fn enforce_server_auth(
         AccessClass::Page => {
             let Some(p) = principal else {
                 if path == "/" {
-                    let has_users = auth.store.with_connection(|conn| {
+                    let Ok(has_users) = auth.store.with_connection(|conn| {
                         conn.query_row("SELECT EXISTS(SELECT 1 FROM users)", [], |r| {
-                            r.get::<_, i64>(0)
+                            r.get::<_, bool>(0)
                         })
-                        .unwrap_or(1)
-                            != 0
-                    });
+                    }) else {
+                        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                    };
                     if !has_users {
                         let mut resp = StatusCode::SEE_OTHER.into_response();
                         if let Ok(val) = HeaderValue::from_str(&format!("{base_path}/onboarding")) {
@@ -814,6 +831,58 @@ mod local_proxy_tests {
                 client_ip(&headers_with_xff(&[spoof]), Some(remote), false).as_deref(),
                 Some("192.168.1.5"),
                 "remote peer spoofing `{spoof}` must keep its own IP"
+            );
+        }
+    }
+
+    /// The header lines each proxy sends for a visitor at 203.0.113.5 whose own request
+    /// already named 192.168.1.9 (or nothing).
+    #[test]
+    fn client_ip_uses_the_entry_the_trusted_proxy_added() {
+        let proxy: SocketAddr = "172.18.0.2:50000".parse().unwrap();
+        for (proxy_and_setting, lines, want) in [
+            // Caddy `reverse_proxy` and Traefik: a value from an untrusted client is replaced.
+            ("caddy, traefik", &["203.0.113.5"][..], "203.0.113.5"),
+            ("nginx $remote_addr", &["203.0.113.5"], "203.0.113.5"),
+            // nginx `$proxy_add_x_forwarded_for`, Caddy and Traefik with trusted sources.
+            ("nginx append", &["192.168.1.9, 203.0.113.5"], "203.0.113.5"),
+            (
+                "nginx append, two lines in",
+                &["192.168.1.9, 10.0.0.1, 203.0.113.5"],
+                "203.0.113.5",
+            ),
+            // HAProxy `option forwardfor`: its own line after the one it received.
+            ("own line", &["192.168.1.9", "203.0.113.5"], "203.0.113.5"),
+            (
+                "own line after two",
+                &["192.168.1.9", "10.0.0.1", "203.0.113.5"],
+                "203.0.113.5",
+            ),
+            // Visitors at home, over IPv4 and IPv6.
+            ("home visitor", &["192.168.1.20"], "192.168.1.20"),
+            ("ipv6", &["2001:db8::5"], "2001:db8::5"),
+            // Proxies that add the port, and an IPv6 zone.
+            ("port", &["192.168.1.9, 203.0.113.5:51234"], "203.0.113.5"),
+            ("brackets", &["[2001:db8::5]"], "2001:db8::5"),
+            (
+                "brackets and port",
+                &["192.168.1.9", "[2001:db8::5]:51234"],
+                "2001:db8::5",
+            ),
+            ("zone", &["fe80::1%eth0"], "fe80::1"),
+            // Not an address: kept as it is, never an earlier entry or the proxy.
+            ("not an address", &["192.168.1.9, unknown"], "unknown"),
+            ("hidden name", &["192.168.1.9", "_proxy1"], "_proxy1"),
+            ("bad port", &["192.168.1.9:port"], "192.168.1.9:port"),
+            ("blank entry", &["192.168.1.9, "], "unknown"),
+            ("blank line", &["192.168.1.9", ""], "unknown"),
+            // The proxy sends no header.
+            ("no header", &[], "172.18.0.2"),
+        ] {
+            assert_eq!(
+                client_ip(&headers_with_xff(lines), Some(proxy), true).as_deref(),
+                Some(want),
+                "{proxy_and_setting}: {lines:?}"
             );
         }
     }

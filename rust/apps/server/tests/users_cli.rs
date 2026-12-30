@@ -345,6 +345,41 @@ fn preserves_db_permissions_and_works_via_compat_python_script() {
     assert_eq!(mode_after, 0o640, "db permissions must stay unchanged");
 }
 
+/// The way back in after a lost password asks for no password at all, for an owner too.
+#[cfg(unix)]
+#[test]
+fn compat_python_command_resets_a_lost_owner_password() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = make_db(tmp.path(), &[("alice", "owner"), ("bob", "owner")]);
+    let script_src =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../packaging/docker/compat-python.sh");
+    let shim = tmp.path().join("compat-python.sh");
+    let text = fs::read_to_string(script_src).unwrap();
+    fs::write(&shim, text.replace("/app/cashpilot-server", server_bin())).unwrap();
+    let out = Command::new("sh")
+        .arg(&shim)
+        .args(["-m", "app.users", "reset-password", "bob"])
+        .env("CASHPILOT_DATA_DIR", tmp.path())
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("run compat-python.sh");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "stderr: {stderr}");
+    let new_pw = stdout
+        .lines()
+        .find_map(|l| l.strip_prefix("New password for bob: "))
+        .expect("printed password line")
+        .trim();
+    let (_, hash, role, _) = read_user_row(&db, "bob").expect("bob row");
+    assert!(
+        verify_password(new_pw, &hash),
+        "the printed password must sign in"
+    );
+    assert_eq!(role, "owner");
+    assert_eq!(read_user_row(&db, "alice").unwrap().1, "x");
+}
+
 #[test]
 fn works_while_server_is_running_and_reset_invalidates_sessions_on_restart() {
     use cashpilot_config::secrets::Secret;
