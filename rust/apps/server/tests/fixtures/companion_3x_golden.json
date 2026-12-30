@@ -8423,8 +8423,7 @@
             "browser-extension",
             "windows",
             "macos",
-            "linux",
-            "android"
+            "linux"
           ],
           "collector": {
             "type": "manual",
@@ -21868,8 +21867,7 @@
             "browser-extension",
             "windows",
             "macos",
-            "linux",
-            "android"
+            "linux"
           ],
           "collector": {
             "type": "manual",
@@ -40483,8 +40481,7 @@
             "browser-extension",
             "windows",
             "macos",
-            "linux",
-            "android"
+            "linux"
           ],
           "collector": {
             "type": "manual",
