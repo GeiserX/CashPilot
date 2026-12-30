@@ -7572,8 +7572,8 @@
     "source": "a3188d23d503"
   },
   "err.orchestrator.install_reads_settings_outside_your": {
-    "text": "Bản cài đặt này đọc thiết lập từ {outside}, nằm ngoài thư mục compose của bạn, và Docker socket proxy sẽ không cho trình trợ giúp cập nhật đọc nó. Hãy thêm thư mục của file đó vào {bind_mounts_env} trong file thiết lập đó, rồi chạy docker compose up -d một lần, hoặc cập nhật thủ công: {manual_update}",
-    "source": "246ae058294e"
+    "text": "Bản cài đặt này đọc thiết lập từ {outside}, nằm ngoài thư mục compose của bạn, và Docker socket proxy sẽ không cho trình trợ giúp cập nhật đọc nó. Hãy thêm đường dẫn đầy đủ của file thiết lập (ví dụ /opt/stack/.env), không phải thư mục của nó, vào {bind_mounts_env} trong file thiết lập đó, rồi chạy docker compose up -d một lần, hoặc cập nhật thủ công: {manual_update}",
+    "source": "6145d1e387ab"
   },
   "err.orchestrator.install_reads_settings_path_update": {
     "text": "Bản cài đặt này đọc thiết lập từ {env_files}, một đường dẫn mà trình trợ giúp cập nhật không thể gắn. Hãy cập nhật từ thư mục compose của bạn: {manual_update}",

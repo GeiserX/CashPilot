@@ -7572,8 +7572,8 @@
     "source": "a3188d23d503"
   },
   "err.orchestrator.install_reads_settings_outside_your": {
-    "text": "このインストールは、Compose フォルダーの外にある {outside} から設定を読み込んでいますが、Docker ソケットプロキシは更新ヘルパーにそれを読ませません。その設定ファイルの {bind_mounts_env} にファイルのフォルダーを追加してから docker compose up -d を 1 回実行するか、手動で更新してください: {manual_update}",
-    "source": "246ae058294e"
+    "text": "このインストールは、Compose フォルダーの外にある {outside} から設定を読み込んでいますが、Docker ソケットプロキシは更新ヘルパーにそれを読ませません。その設定ファイルの {bind_mounts_env} に、フォルダーではなく設定ファイルのフルパス (例: /opt/stack/.env) を追加してから docker compose up -d を 1 回実行するか、手動で更新してください: {manual_update}",
+    "source": "6145d1e387ab"
   },
   "err.orchestrator.install_reads_settings_path_update": {
     "text": "このインストールは {env_files} から設定を読み込んでいますが、これは更新ヘルパーがマウントできないパスです。代わりに Compose フォルダーから更新してください: {manual_update}",

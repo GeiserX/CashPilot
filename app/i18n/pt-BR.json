@@ -7572,8 +7572,8 @@
     "source": "a3188d23d503"
   },
   "err.orchestrator.install_reads_settings_outside_your": {
-    "text": "Esta instalação lê suas configurações de {outside}, fora da sua pasta do compose, e o proxy do socket do Docker não deixa o auxiliar de atualização lê-lo. Adicione a pasta do arquivo a {bind_mounts_env} nesse arquivo de configurações e execute docker compose up -d uma vez, ou atualize manualmente: {manual_update}",
-    "source": "246ae058294e"
+    "text": "Esta instalação lê suas configurações de {outside}, fora da sua pasta do compose, e o proxy do socket do Docker não deixa o auxiliar de atualização lê-lo. Adicione o caminho completo do arquivo de configurações (por exemplo, /opt/stack/.env), não a pasta dele, a {bind_mounts_env} nesse arquivo de configurações e execute docker compose up -d uma vez, ou atualize manualmente: {manual_update}",
+    "source": "6145d1e387ab"
   },
   "err.orchestrator.install_reads_settings_path_update": {
     "text": "Esta instalação lê suas configurações de {env_files}, um caminho que o auxiliar de atualização não consegue montar. Atualize a partir da sua pasta do compose: {manual_update}",
