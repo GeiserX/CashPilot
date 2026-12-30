@@ -3088,8 +3088,9 @@ fn collect_live_docker_record_paths(
         }
         let mut stack = vec![(path, name)];
         while let Some((dir_path, rel_prefix)) = stack.pop() {
-            for child in fs::read_dir(&dir_path)? {
-                let child = child?;
+            let unreadable = |e| record_folder_unreadable(&dir_path, &e);
+            for child in fs::read_dir(&dir_path).map_err(unreadable)? {
+                let child = child.map_err(unreadable)?;
                 let Ok(child_name) = child.file_name().into_string() else {
                     continue;
                 };
@@ -3098,7 +3099,7 @@ fn collect_live_docker_record_paths(
                 let child_meta = match fs::symlink_metadata(&child_path) {
                     Ok(m) => m,
                     Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-                    Err(e) => return Err(PreUpgradeError::Io(e)),
+                    Err(e) => return Err(unreadable(e)),
                 };
                 if is_symlink_or_reparse(&child_meta) {
                     out.insert(child_rel);
@@ -3111,6 +3112,17 @@ fn collect_live_docker_record_paths(
         }
     }
     Ok(())
+}
+
+/// The restore stops: a folder that cannot be read may hold a record that it must keep.
+fn record_folder_unreadable(dir: &Path, e: &io::Error) -> PreUpgradeError {
+    let dir = dir.display();
+    PreUpgradeError::Io(io::Error::new(
+        e.kind(),
+        format!(
+            "this run restored nothing, because the folder {dir} cannot be read ({e}). It may hold records of containers that must be kept. Give the user that runs CashPilotClub read, write and search permission on it (chmod u+rwx), and make that user its owner if it is not, then run restore-backup again"
+        ),
+    ))
 }
 
 fn target_matches_rel_path(canonical_root: &Path, target: &Path, rel_key: &str) -> bool {
@@ -4607,6 +4619,36 @@ mod tests {
         let spec = BackupSpec::worker(dir, PRE_4_0_BACKUP_NAME);
         let lock = MigrateLock::try_acquire(dir).unwrap();
         create_pre_upgrade_backup(&spec, &lock).unwrap();
+    }
+
+    /// #1457: the restore stops at a record folder it cannot read, and says which and what to do.
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_record_folder_is_named_and_nothing_is_restored() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("settings.json"), b"old").unwrap();
+        worker_snapshot(root);
+        fs::write(root.join("settings.json"), b"new").unwrap();
+        let locked = root.join(".fence_gated_identity/x");
+        fs::create_dir_all(&locked).unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        let root_reads_all = fs::read_dir(&locked).is_ok();
+
+        let result = restore_backup_keeping_live(root, PRE_4_0_BACKUP_NAME, &[]);
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+        if root_reads_all {
+            return;
+        }
+        let said = result.unwrap_err().to_string();
+        assert!(said.contains(".fence_gated_identity/x"), "{said}");
+        assert!(said.contains("chmod u+rwx"), "{said}");
+        assert_eq!(fs::read(root.join("settings.json")).unwrap(), b"new");
+        assert!(!root.join(".restore-in-progress").exists());
+
+        restore_backup_keeping_live(root, PRE_4_0_BACKUP_NAME, &[]).unwrap();
+        assert_eq!(fs::read(root.join("settings.json")).unwrap(), b"old");
     }
 
     /// CodeRabbit (#1451, round 2 architecture Major): the LAN-fence guard's stop and
