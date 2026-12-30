@@ -3902,6 +3902,33 @@ fn query_windows_task_xml() -> Result<Option<String>, String> {
     crate::task_read::read(read_windows_task_xml)
 }
 
+/// How long one try of the scheduled task query may take. There are two tries at most, so both
+/// together take less than a minute.
+#[cfg(target_os = "windows")]
+const TASK_QUERY_TRY: Duration = Duration::from_secs(20);
+
+/// Run a query, and once more only when the first try did not end within `limit`. A busy computer
+/// can take that long to start the first one. Any other failure is the answer at once.
+#[cfg(any(target_os = "windows", test))]
+fn try_again_after_a_timeout<T>(
+    what: &str,
+    limit: Duration,
+    mut query: impl FnMut(&str, Duration) -> Result<T, String>,
+) -> Result<T, String> {
+    use std::io::Write;
+    let mut timed = |number: u8| {
+        let began = std::time::Instant::now();
+        let answer = query(what, limit);
+        let took = began.elapsed().as_millis();
+        let _ = writeln!(std::io::stderr(), "{what}: try {number} took {took}ms");
+        answer
+    };
+    match timed(1) {
+        Err(e) if e == crate::helper::command_timed_out(what, limit) => timed(2),
+        answer => answer,
+    }
+}
+
 #[cfg(target_os = "windows")]
 fn read_windows_task_xml() -> Result<Option<String>, String> {
     use base64::Engine;
@@ -3936,12 +3963,14 @@ fn read_windows_task_xml() -> Result<Option<String>, String> {
         utf16_bytes.extend_from_slice(&unit.to_le_bytes());
     }
     let encoded = STANDARD.encode(utf16_bytes);
-    let mut cmd = std::process::Command::new("powershell.exe");
-    cmd.args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded]);
-    let out = crate::helper::run_command_with_timeout(
-        cmd,
-        SUPERVISOR_COMMAND_TIMEOUT,
+    let out = try_again_after_a_timeout(
         "the PowerShell scheduled task query",
+        TASK_QUERY_TRY,
+        |what, limit| {
+            let mut cmd = std::process::Command::new("powershell.exe");
+            cmd.args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded]);
+            crate::helper::run_command_with_timeout(cmd, limit, what)
+        },
     )?;
     if !out.status.success() {
         return Err(format!(
@@ -4279,6 +4308,71 @@ mod r18_macos_fence {
             *calls.borrow(),
             ["unload"],
             "a failed unload wrote the plist"
+        );
+    }
+}
+
+#[cfg(test)]
+mod second_try {
+    use super::*;
+    use crate::helper::run_command_with_timeout;
+    use std::process::Command;
+
+    const LIMIT: Duration = Duration::from_millis(1500);
+
+    /// It runs for a minute when nobody ends it.
+    fn hangs(what: &str, limit: Duration) -> Result<bool, String> {
+        let mut command = Command::new(if cfg!(windows) { "ping" } else { "sleep" });
+        command.args(if cfg!(windows) {
+            &["-n", "60", "127.0.0.1"][..]
+        } else {
+            &["60"]
+        });
+        run_command_with_timeout(command, limit, what).map(|out| out.status.success())
+    }
+
+    /// The answer, and how many tries it took.
+    fn ask(
+        answers: impl Fn(u8, &str, Duration) -> Result<bool, String>,
+    ) -> (Result<bool, String>, u8) {
+        let mut tries = 0;
+        let answer = try_again_after_a_timeout("the query", LIMIT, |what, limit| {
+            tries += 1;
+            answers(tries, what, limit)
+        });
+        (answer, tries)
+    }
+
+    #[test]
+    fn the_second_try_can_answer_after_the_first_one_hangs() {
+        let answer = ask(|number, what, limit| match number {
+            1 => hangs(what, limit),
+            _ => Ok(true),
+        });
+        assert_eq!(answer, (Ok(true), 2));
+    }
+
+    #[test]
+    fn two_tries_that_hang_are_a_timeout() {
+        let refused = Err("the query timed out after 1500ms".to_owned());
+        assert_eq!(ask(|_, what, limit| hangs(what, limit)), (refused, 2));
+    }
+
+    #[test]
+    fn an_answer_or_another_failure_gets_no_second_try() {
+        assert_eq!(ask(|_, _, _| Ok(true)), (Ok(true), 1));
+        let missing = |_: u8, what: &str, limit| {
+            run_command_with_timeout(Command::new("cashpilot-no-such-program"), limit, what)
+                .map(|out| out.status.success())
+        };
+        let (answer, tries) = ask(missing);
+        assert!(answer.unwrap_err().starts_with("failed to run the query: "));
+        assert_eq!(tries, 1);
+        // The output of a program that has ended is another failure, though it names a limit too.
+        let open = "the query exited but its output was not closed within 1500ms";
+        assert_eq!(
+            ask(|_, _, _| Err(open.to_owned())),
+            (Err(open.to_owned()), 1)
         );
     }
 }
