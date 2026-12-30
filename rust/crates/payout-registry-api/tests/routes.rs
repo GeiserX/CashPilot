@@ -305,6 +305,14 @@ async fn the_all_zero_address_is_no_address() {
     assert_eq!(node["address_missing"], true);
     assert_eq!(node["address_missing_on"], json!(["A"]));
 
+    // One node without an address and one that did not answer: the row says both.
+    let mut mixed = f.clone();
+    mixed["workers"][1]["reads"] = json!([]);
+    let registry = get(&app, &mixed, REGISTRY).await;
+    let node = &registry["entries"][1];
+    assert_eq!(node["address_missing"], true);
+    assert_eq!(node["address_unchecked"], "outside");
+
     // A node that did not answer stays "not checked".
     f["workers"][0]["reads"] = json!([]);
     let registry = get(&app, &f, REGISTRY).await;

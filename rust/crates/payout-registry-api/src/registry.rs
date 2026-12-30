@@ -154,8 +154,9 @@ fn address_view(
     if external && source == "collector" {
         if settings.is_some_and(Value::is_null) {
             unchecked = Some("settings");
-        } else if let Some(label) =
-            settings.and_then(|cfg| trimmed(&cfg[format!("{slug}_address")])).filter(|a| !is_zero(a))
+        } else if let Some(label) = settings
+            .and_then(|cfg| trimmed(&cfg[format!("{slug}_address")]))
+            .filter(|a| !is_zero(a))
         {
             by_address.insert(label, Vec::new());
         } else {
@@ -210,8 +211,7 @@ fn address_view(
         }
         if external && source == "env" {
             if by_address.is_empty() && empty.is_empty() {
-                if env
-                    && let Some(label) = trimmed(&deployment["address"]).filter(|a| !is_zero(a))
+                if env && let Some(label) = trimmed(&deployment["address"]).filter(|a| !is_zero(a))
                 {
                     by_address.insert(label, Vec::new());
                 }
@@ -224,10 +224,7 @@ fn address_view(
             }
         } else if external {
             missing = !empty.is_empty();
-            if unread
-                || (by_address.is_empty() && !missing)
-                || hosts.iter().any(|s| s.android)
-            {
+            if unread || (by_address.is_empty() && !missing) || hosts.iter().any(|s| s.android) {
                 unchecked = Some(if source == "app" { "app" } else { "outside" });
             }
         }
