@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import re
 import time
 from datetime import UTC, date, datetime
 from typing import Any
@@ -153,6 +154,11 @@ async def _fetch_crypto(client: httpx.AsyncClient) -> None:
         logger.warning("exchange rate fetch got HTTP %s from %s", resp.status_code, "CoinGecko")
 
 
+#: A currency code as the product writes them: letters and digits, with the
+#: separators a token or network name can carry. Matches the earnings-import rule.
+_FIAT_CODE = re.compile(r"[A-Za-z0-9$][A-Za-z0-9$._-]{0,31}")
+
+
 async def _fetch_fiat(client: httpx.AsyncClient) -> None:
     """Fetch USD→fiat from Frankfurter (free, no key). Updates fiat state in place."""
     global _fiat_rates, _fiat_last_fetch
@@ -166,6 +172,10 @@ async def _fetch_fiat(client: httpx.AsyncClient) -> None:
         data = resp.json()
         new_rates: dict[str, float] = {"USD": 1.0}
         for code, rate in data.get("rates", {}).items():
+            # The code becomes a currency key the dashboard shows, so a value
+            # from the rate provider that is not a currency code is dropped here.
+            if not _FIAT_CODE.fullmatch(code):
+                continue
             new_rates[code] = float(rate)
         _fiat_rates = new_rates
         _fiat_last_fetch = time.time()

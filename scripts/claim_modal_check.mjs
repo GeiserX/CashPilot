@@ -130,7 +130,7 @@ const claimNodes = {'claim-modal-title': {}, 'claim-modal-body': {}};
 const readingAgeSrc = src.slice(src.indexOf('  const STALE_READING_DAYS'), src.indexOf('  function readingAge(')) + grab('readingAge');
 const openClaimModal = new Function(
   'api', 'escapeHtml', 'formatCurrency', 'openModal', 'document',
-  `${readingAgeSrc}; ${grab('openClaimModal')}; return openClaimModal;`,
+  `${readingAgeSrc}; ${grab('webLink')}; ${grab('openClaimModal')}; return openClaimModal;`,
 )(async () => [mixedPayout], escapeHtml, (amount, currency) => `${amount} ${currency}`, () => {}, {
   getElementById: id => claimNodes[id],
 });

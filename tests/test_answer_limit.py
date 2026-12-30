@@ -95,3 +95,47 @@ def test_a_collector_client_has_the_limit():
     client = StorjCollector(api_url="http://node.test")._get_client()
     assert client.event_hooks["response"]
     asyncio.run(client.aclose())
+
+
+def test_an_oversized_reputation_answer_falls_back(monkeypatch):
+    import json
+
+    from app import ipgeo
+
+    ipgeo.clear_reputation_cache()
+    monkeypatch.setattr(http_client, "MAX_PROVIDER_ANSWER", 120)
+
+    def make_client(body: bytes):
+        def chunks():
+            for i in range(0, len(body), 32):
+                yield body[i : i + 32]
+
+        transport = httpx.MockTransport(lambda req: httpx.Response(200, content=chunks(), request=req))
+        real_client = httpx.Client
+
+        def factory(*args, **kwargs):
+            return real_client(*args, transport=transport, **kwargs)
+
+        return factory
+
+    small = json.dumps({"is_datacenter": False, "is_proxy": False, "is_vpn": False, "asn": {"type": "isp"}}).encode()
+    assert len(small) <= 120
+    big = json.dumps(
+        {"is_datacenter": False, "is_proxy": False, "is_vpn": False, "asn": {"type": "isp"}, "pad": "x" * 200}
+    ).encode()
+    assert len(big) > 120
+
+    try:
+        with patch.object(httpx, "Client", side_effect=make_client(small)):
+            ok = ipgeo.classify_ip("81.61.1.9", force=True)
+        assert ok["checked"] is True
+        assert ok["ip_type"] == "residential"
+
+        ipgeo.clear_reputation_cache()
+        with patch.object(httpx, "Client", side_effect=make_client(big)):
+            over = ipgeo.classify_ip("81.61.1.9", force=True)
+        assert over["checked"] is False
+        assert over["ip_type"] == "unknown"
+        assert over["source"] == "fallback"
+    finally:
+        ipgeo.clear_reputation_cache()

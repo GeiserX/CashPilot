@@ -291,6 +291,12 @@ const CP = (() => {
       .replaceAll("'", '&#39;');
   }
 
+  // A link from a catalog or an answer opens a web page, or it is left out.
+  function webLink(url) {
+    const text = String(url || '').trim();
+    return /^https?:\/\/[^\/\s]/i.test(text) ? text : '';
+  }
+
   const _pollMarkup = new WeakMap();
 
   function pollKey(...parts) {
@@ -362,6 +368,9 @@ const CP = (() => {
 
   function capFirst(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; }
 
+  const PLATFORM_NAMES = { macos: 'macOS', ios: 'iOS', 'browser-extension': 'Browser extension' };
+  function platformName(p) { return PLATFORM_NAMES[p] || capFirst(p); }
+
   // A container status as a label. The states Docker names are translated; any
   // other status shows as it came, capitalised.
   function statusLabelOf(s) {
@@ -395,10 +404,11 @@ const CP = (() => {
   }
 
   function fmtNetBytes(b) {
-    if (!b || b < 1024) return (b || 0) + ' B';
-    if (b < 1048576) return (b / 1024).toFixed(1) + ' KB';
-    if (b < 1073741824) return (b / 1048576).toFixed(1) + ' MB';
-    return (b / 1073741824).toFixed(2) + ' GB';
+    const n = Number(b);
+    if (!Number.isFinite(n) || n < 1024) return (Number.isFinite(n) ? n : 0) + ' B';
+    if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+    if (n < 1073741824) return (n / 1048576).toFixed(1) + ' MB';
+    return (n / 1073741824).toFixed(2) + ' GB';
   }
 
   // -----------------------------------------------------------
@@ -1035,14 +1045,15 @@ const CP = (() => {
   };
 
   function obligationRulesLink(item) {
-    if (!item.source) return '';
+    const href = webLink(item.source);
+    if (!href) return '';
     let host = '';
-    try { host = new URL(item.source).hostname; } catch (_) { return ''; }
+    try { host = new URL(href).hostname; } catch (_) { return ''; }
     const label = (OBLIGATION_RULES[item.action] || (h => t('app.obl.rules.act', { host: h })))(`<span class="mw-host">${escapeHtml(host)}</span>`);
     const text = item.checked
       ? t('app.obl.rules_checked', { rules: label, date: `<span class="mw-date">${escapeHtml(obligationDate(item.checked))}</span>` })
       : label;
-    return `<a class="mw-rules" href="${escapeHtml(item.source)}" target="_blank" rel="noopener noreferrer">${text}<span aria-hidden="true"> ↗</span><span class="sr-only"> ${t('app.obl.new_tab')}</span></a>`;
+    return `<a class="mw-rules" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${text}<span aria-hidden="true"> ↗</span><span class="sr-only"> ${t('app.obl.new_tab')}</span></a>`;
   }
 
   // Every action sits on one line under the row text on a desktop: Open, the
@@ -1084,8 +1095,9 @@ const CP = (() => {
     if (meta.length) parts.push(`<div class="mw-meta">${meta.join('')}</div>`);
 
     const bar = [];
-    if (item.url) {
-      bar.push(`<span class="mw-c-open"><a class="btn btn-primary btn-sm" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${t('app.obl.open', { name })}</a></span>`);
+    const openUrl = webLink(item.url);
+    if (openUrl) {
+      bar.push(`<span class="mw-c-open"><a class="btn btn-primary btn-sm" href="${escapeHtml(openUrl)}" target="_blank" rel="noopener noreferrer">${t('app.obl.open', { name })}</a></span>`);
     }
     if (_canWrite) {
       if (item.can_done) {
@@ -1429,6 +1441,7 @@ const CP = (() => {
         </div>`;
     }
     if (mining) {
+      const feeSource = webLink(mining.dev_fee_source);
       html += `
         <div class="deploy-risk-block deploy-risk-info">
           <div class="deploy-risk-headline">${t('app.risk.miner_fee', { pct: escapeHtml(String(mining.dev_fee_percent)) })}</div>
@@ -1436,7 +1449,7 @@ const CP = (() => {
           <div class="deploy-risk-body-text">${mining.payout_model === 'internal'
             ? t('app.risk.pool_internal')
             : t('app.risk.pool_external')}</div>
-          ${mining.dev_fee_source ? `<div class="deploy-risk-source"><a href="${escapeHtml(mining.dev_fee_source)}" target="_blank" rel="noopener noreferrer">${t('app.risk.fee_source')}</a></div>` : ''}
+          ${feeSource ? `<div class="deploy-risk-source"><a href="${escapeHtml(feeSource)}" target="_blank" rel="noopener noreferrer">${t('app.risk.fee_source')}</a></div>` : ''}
         </div>`;
     }
     card.style.display = '';
@@ -2420,8 +2433,9 @@ const CP = (() => {
     if (_canWrite && !svc.unmanaged && stoppableCopies(svc).length) {
       actions += `<button class="btn btn-ghost btn-sm" data-action="stopEverywhere" data-a1="${escapeHtml(svc.slug)}">${t('app.attn.stop_everywhere')}</button>`;
     }
-    if (/^https:\/\//.test(String(svc.support_url || ''))) {
-      actions += ` <a class="btn btn-ghost btn-sm" href="${escapeHtml(svc.support_url)}" target="_blank" rel="noopener noreferrer">${t('app.attn.contact', { name })}</a>`;
+    const supportUrl = webLink(svc.support_url);
+    if (supportUrl && /^https:\/\//i.test(supportUrl)) {
+      actions += ` <a class="btn btn-ghost btn-sm" href="${escapeHtml(supportUrl)}" target="_blank" rel="noopener noreferrer">${t('app.attn.contact', { name })}</a>`;
     }
     // The Services table keeps showing the last balance read, so say that
     // figure here too: "no balance can be read" next to "$7.62" read as a
@@ -2517,7 +2531,7 @@ const CP = (() => {
       // Never a text box: the seed goes to the node, not into CashPilot.
       if (env.seed_file) return walletSeedField(svc, env);
       const inputType = env.secret ? 'password' : 'text';
-      const id = withId ? `env-${svc.slug}-${env.key}` : '';
+      const id = withId ? `env-${escapeHtml(svc.slug)}-${escapeHtml(env.key)}` : '';
       const label = withId
         ? `<label class="form-label" for="${id}">${escapeHtml(env.label)}</label>`
         : `<label class="form-label">${escapeHtml(env.label)}</label>`;
@@ -2537,7 +2551,7 @@ const CP = (() => {
       <div class="form-group">
         ${label}${identityPickButton(svc, env)}
         <input class="form-input" type="${inputType}"${withId ? ` id="${id}"` : ''}
-               data-slug="${svc.slug}" data-key="${env.key}"
+               data-slug="${escapeHtml(svc.slug)}" data-key="${escapeHtml(env.key)}"
                placeholder="${escapeHtml(showPlaceholder ? String(env.default) : (env.description || ''))}"
                value="${escapeHtml(showPlaceholder ? '' : (env.default || ''))}"
                ${env.secret ? 'autocomplete="new-password"' : ''}
@@ -2767,7 +2781,7 @@ const CP = (() => {
       }
       rows += `
       <label class="worker-pick">
-        <input type="checkbox" class="${checkboxClass}" data-slug="${svc.slug}" data-wid="${w.id}"${routed ? ' data-routed="1"' : ''}${keepNeeds ? ' data-keep-needs="1"' : ''} ${deployed && !keepNeeds ? 'disabled checked' : (onlyChoice && !deployed ? 'checked' : '')}>
+        <input type="checkbox" class="${checkboxClass}" data-slug="${escapeHtml(svc.slug)}" data-wid="${w.id}"${routed ? ' data-routed="1"' : ''}${keepNeeds ? ' data-keep-needs="1"' : ''} ${deployed && !keepNeeds ? 'disabled checked' : (onlyChoice && !deployed ? 'checked' : '')}>
         <span class="worker-pick-name${deployed ? ' is-deployed' : ''}">${escapeHtml(w.name)}</span>
         ${isDesktopWorker(w) ? `<span class="badge" title="${t('app.dep.desktop_title')}">Desktop</span>` : ''}
         ${proxiedOnly ? `<span class="badge" title="${t('app.dep.proxy_only_title')}">${t('app.dep.proxy_only')}</span>` : ''}
@@ -2826,7 +2840,7 @@ const CP = (() => {
     // Every row here is deployed or marked external, so its user nearly always has an account;
     // one who deployed first (MystNodes) still finds Sign Up in the service's detail dialog.
     const name = escapeHtml(svc.name);
-    const dashUrl = (svc.cashout && svc.cashout.dashboard_url) || svc.website || '';
+    const dashUrl = webLink((svc.cashout && svc.cashout.dashboard_url) || svc.website);
     const nameLink = dashUrl;
     const nameTitle = t('app.row.open_dashboard');
     const nameHtml = nameLink
@@ -3669,21 +3683,22 @@ const CP = (() => {
       };
       const extIcon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>';
 
+      const dashboardUrl = webLink(co.dashboard_url);
       let actionSection = '';
       if (co.method === 'auto') {
         // Auto-settle services — always show the dashboard link (e.g. rewards page)
         actionSection = `<div class="claim-action">
              <p class="claim-why">${methodLabel.auto}</p>
-             ${co.dashboard_url ? `<a href="${escapeHtml(co.dashboard_url)}" target="_blank" rel="noopener" class="btn btn-primary">${extIcon} ${t('app.claim.open_rewards')}</a>` : ''}
+             ${dashboardUrl ? `<a href="${escapeHtml(dashboardUrl)}" target="_blank" rel="noopener" class="btn btn-primary">${extIcon} ${t('app.claim.open_rewards')}</a>` : ''}
            </div>`;
-      } else if (eligible && co.dashboard_url) {
+      } else if (eligible && dashboardUrl) {
         actionSection = `<div class="claim-action">
              <p class="claim-why">${methodLabel[co.method] || methodLabel.redirect}</p>
-             <a href="${escapeHtml(co.dashboard_url)}" target="_blank" rel="noopener" class="btn btn-primary">${extIcon} ${t('app.claim.open_dashboard')}</a>
+             <a href="${escapeHtml(dashboardUrl)}" target="_blank" rel="noopener" class="btn btn-primary">${extIcon} ${t('app.claim.open_dashboard')}</a>
            </div>`;
       } else if (eligibilityUnknown) {
-        actionSection = co.dashboard_url
-          ? `<div class="claim-action"><a href="${escapeHtml(co.dashboard_url)}" target="_blank" rel="noopener" class="btn btn-ghost">${extIcon} ${t('app.claim.open_dashboard')}</a></div>`
+        actionSection = dashboardUrl
+          ? `<div class="claim-action"><a href="${escapeHtml(dashboardUrl)}" target="_blank" rel="noopener" class="btn btn-ghost">${extIcon} ${t('app.claim.open_dashboard')}</a></div>`
           : '';
       } else if (!eligible) {
         actionSection = `<p class="claim-why">${t('app.claim.keep_running')}</p>`;
@@ -4389,7 +4404,7 @@ const CP = (() => {
       // A pool tracked by payout address: there is no app to install.
       manualNotice = `<div class="manual-notice">${t('app.wiz.pool_notice')}</div>`;
     } else if (isManual) {
-      const platforms = (svc.platforms || []).map(p => p.charAt(0).toUpperCase() + p.slice(1)).join('/');
+      const platforms = (svc.platforms || []).map(p => escapeHtml(platformName(p))).join('/');
       manualNotice = `<div class="manual-notice">${t('app.wiz.platform_only', { platforms: platforms || 'Desktop' })}</div>`;
     }
 
@@ -4526,15 +4541,13 @@ const CP = (() => {
 
   function renderServiceSetupForm(svc, workers) {
     const accountRequired = hasAccount(svc);
-    const signupUrl = svc.referral && svc.referral.signup_url
-      ? svc.referral.signup_url
-      : svc.website || '#';
+    const signupUrl = webLink((svc.referral && svc.referral.signup_url) || svc.website);
 
     // A mining pool with no image is tracked by its payout address: CashPilot
     // runs nothing, and the address goes in Settings, where the collector reads it.
     if (svc.manual_only && svc.category === 'mining') {
       return `
-      <div class="card setup-card" id="setup-${svc.slug}">
+      <div class="card setup-card" id="setup-${escapeHtml(svc.slug)}">
         <div class="card-header">
           <h3 class="section-title">${escapeHtml(svc.name)}</h3>
           <span class="badge badge-category">${escapeHtml(categoryLabel(svc.category))}</span>
@@ -4544,11 +4557,11 @@ const CP = (() => {
             ${t('app.wiz.pool_html')}
           </p>
           <a href="${globalThis.CP_BASE || ''}/settings#collector-${escapeHtml(svc.slug)}" class="btn btn-primary btn-sm">${t('app.wiz.add_payout_address')}</a>
-          <a href="${escapeHtml(signupUrl)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
+          ${signupUrl ? `<a href="${escapeHtml(signupUrl)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
             ${t('app.wiz.start_mining', { name: escapeHtml(svc.name) })}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-          </a>
-          <a href="https://geiserx.github.io/CashPilot/guides/${svc.slug}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
+          </a>` : ''}
+          <a href="https://geiserx.github.io/CashPilot/guides/${encodeURIComponent(svc.slug)}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
             ${t('app.wiz.setup_guide')}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
           </a>
@@ -4559,11 +4572,11 @@ const CP = (() => {
 
     // Manual-only services: show signup link + earnings tracking notice + any env fields
     if (svc.manual_only) {
-      const platforms = (svc.platforms || []).map(p => p.charAt(0).toUpperCase() + p.slice(1)).join(', ');
+      const platforms = (svc.platforms || []).map(p => escapeHtml(platformName(p))).join(', ');
       const manualEnvFields = envInputFields(svc, svc.docker && svc.docker.env);
       const manualBtnLabel = accountRequired ? t('app.wiz.sign_up_for', { name: escapeHtml(svc.name) }) : t('app.wiz.visit_name', { name: escapeHtml(svc.name) });
       return `
-      <div class="card setup-card" id="setup-${svc.slug}">
+      <div class="card setup-card" id="setup-${escapeHtml(svc.slug)}">
         <div class="card-header">
           <h3 class="section-title">${escapeHtml(svc.name)}</h3>
           <span class="badge badge-category">${escapeHtml(categoryLabel(svc.category))}</span>
@@ -4575,11 +4588,11 @@ const CP = (() => {
           <p class="setup-line">
             ${t('app.wiz.install_app')}
           </p>
-          <a href="${escapeHtml(signupUrl)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">
+          ${signupUrl ? `<a href="${escapeHtml(signupUrl)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">
             ${manualBtnLabel}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-          </a>
-          <a href="https://geiserx.github.io/CashPilot/guides/${svc.slug}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
+          </a>` : ''}
+          <a href="https://geiserx.github.io/CashPilot/guides/${encodeURIComponent(svc.slug)}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
             ${t('app.wiz.setup_guide')}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
           </a>
@@ -4593,7 +4606,7 @@ const CP = (() => {
     const needsThirdPartyAck = requiresThirdPartySecretAck(svc);
 
     return `
-    <div class="card setup-card" id="setup-${svc.slug}">
+    <div class="card setup-card" id="setup-${escapeHtml(svc.slug)}">
       <div class="card-header">
         <h3 class="section-title">${escapeHtml(svc.name)}</h3>
         <span class="badge badge-category">${escapeHtml(categoryLabel(svc.category))}</span>
@@ -4603,11 +4616,11 @@ const CP = (() => {
       <div class="setup-body">
         <p class="setup-line setup-links">
           <span>${t('app.wiz.new_to', { name: escapeHtml(svc.name) })}</span>
-          <a href="${escapeHtml(signupUrl)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">
+          ${signupUrl ? `<a href="${escapeHtml(signupUrl)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">
             ${accountRequired ? t('app.wiz.sign_up') : t('app.wiz.visit')}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-          </a>
-          <a href="https://geiserx.github.io/CashPilot/guides/${svc.slug}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
+          </a>` : ''}
+          <a href="https://geiserx.github.io/CashPilot/guides/${encodeURIComponent(svc.slug)}/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
             ${t('app.wiz.setup_guide')}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/></svg>
           </a>
@@ -4641,15 +4654,15 @@ const CP = (() => {
         return `
         <div class="setup-workers">
           <div class="form-label">${t('app.wiz.deploy_to')}</div>
-          <div id="setup-worker-list-${svc.slug}">${workerRows}</div>
+          <div id="setup-worker-list-${escapeHtml(svc.slug)}">${workerRows}</div>
           ${svc.custom ? '' : routeChoiceSection(svc)}
         </div>
         ${thirdPartySecretAckSection(svc)}
         <div class="setup-deploy">
-          <button class="btn btn-primary" data-action="deployService" data-a1="${svc.slug}"${needsThirdPartyAck ? ` data-third-party-ack-btn="${escapeHtml(svc.slug)}"` : ''}${!_isOwner ? ` disabled title="${t('app.owner_required')}"` : needsThirdPartyAck ? ` disabled title="${escapeHtml(t('app.dep.third_party_secret_ack_required'))}"` : ''}>
+          <button class="btn btn-primary" data-action="deployService" data-a1="${escapeHtml(svc.slug)}"${needsThirdPartyAck ? ` data-third-party-ack-btn="${escapeHtml(svc.slug)}"` : ''}${!_isOwner ? ` disabled title="${t('app.owner_required')}"` : needsThirdPartyAck ? ` disabled title="${escapeHtml(t('app.dep.third_party_secret_ack_required'))}"` : ''}>
             ${t('app.wiz.deploy_name', { name: escapeHtml(svc.name) })}
           </button>
-          <span class="deploy-status" id="deploy-status-${svc.slug}"></span>
+          <span class="deploy-status" id="deploy-status-${escapeHtml(svc.slug)}"></span>
         </div>`;
       })()}
     </div>`;
@@ -4768,7 +4781,7 @@ const CP = (() => {
 
   function walletSeedField(svc, env) {
     const n = ++_walletFieldSeq;
-    const name = `wallet-${svc.slug}-${n}`;
+    const name = `wallet-${escapeHtml(svc.slug)}-${n}`;
     return `
       <div class="form-group wallet-seed" data-wallet-slug="${escapeHtml(svc.slug)}">
         <div class="form-label">${escapeHtml(env.label || t('app.wallet.label'))}</div>
@@ -5081,7 +5094,7 @@ const CP = (() => {
   // nothing else on screen says so. The deploy API returns the step from the
   // catalog's `device_link` block, so it is shown right where the deploy succeeded.
   function _showDeviceLink(slug, statusEl, links) {
-    const id = `device-link-${slug}`;
+    const id = `device-link-${escapeHtml(slug)}`;
     document.getElementById(id)?.remove();
     const row = statusEl && statusEl.parentElement;
     if (!row || !links.length) return;
@@ -5089,12 +5102,15 @@ const CP = (() => {
     // nothing left to do, so say so instead of asking for a manual step.
     const todo = links.filter(l => !l.registered);
     const done = links.filter(l => l.registered);
-    const item = (l, linkBtn) => `
+    const item = (l, linkBtn) => {
+      const href = webLink(l.url);
+      return `
       <div class="device-link-item">
         <code class="device-link-id">${escapeHtml(l.id)}</code>
         <button class="btn btn-ghost btn-sm" data-action="copyText" data-a1="${escapeHtml(l.id)}">${t('app.ref.copy')}</button>
-        ${linkBtn && l.url ? `<a href="${escapeHtml(l.url)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">${t('app.link.open')}</a>` : ''}
+        ${linkBtn && href ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener" class="btn btn-primary btn-sm">${t('app.link.open')}</a>` : ''}
       </div>`;
+    };
     row.insertAdjacentHTML('afterend', `
       <div class="device-link${todo.length ? '' : ' device-link-done'}" id="${id}">
         ${todo.length ? `
@@ -5275,26 +5291,26 @@ const CP = (() => {
     const addLink = (title) => _isOwner
       ? `<a href="${globalThis.CP_BASE || ''}/setup?service=${encodeURIComponent(svc.slug)}" class="btn btn-ghost btn-sm" title="${escapeHtml(title)}">${t('app.cat.add')}</a>`
       : '';
-    const detailsBtn = `<button class="btn btn-link btn-sm" data-action="openServiceDetail" data-a1="${svc.slug}">${t('app.cat.details')}</button>`;
+    const detailsBtn = `<button class="btn btn-link btn-sm" data-action="openServiceDetail" data-a1="${escapeHtml(svc.slug)}">${t('app.cat.details')}</button>`;
     if (isDeployed) {
       // The wizard can only add boxes that do not run it yet. On every online
       // target already, Add would only open a form with nothing to deploy.
       const everywhere = catalogOnlineWorkers && catalogOnlineWorkers.length > 0
         && catalogOnlineWorkers.every(w => runsOn(w, svc.slug));
       actionBtn = [
-        `<button class="btn btn-secondary btn-sm" data-action="openServiceDetail" data-a1="${svc.slug}">${t('app.cat.manage')}</button>`,
+        `<button class="btn btn-secondary btn-sm" data-action="openServiceDetail" data-a1="${escapeHtml(svc.slug)}">${t('app.cat.manage')}</button>`,
         hasDocker && !everywhere ? addLink(t('app.cat.run_another', { name: svc.name })) : '',
       ].filter(Boolean).join(' ');
     } else if (hasDocker) {
       actionBtn = [addLink(t('app.cat.add_name', { name: svc.name })), detailsBtn].filter(Boolean).join(' ');
     } else {
-      const url = (svc.referral && svc.referral.signup_url) || svc.website || '#';
+      const url = webLink((svc.referral && svc.referral.signup_url) || svc.website);
       // Visit opens the signup page. Where the signup never reads the code from
       // the link (Dawn's extension), the code sits right beside it, or a user
       // who signs up from this row credits nobody.
       const code = svc.referral && svc.referral.code_entry;
       actionBtn = [
-        `<a href="${escapeHtml(url)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">${t('app.wiz.visit')}</a>`,
+        url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">${t('app.wiz.visit')}</a>` : '',
         // On its own line: the action cell does not wrap, and both buttons on one
         // line push a phone-width table past the screen edge.
         code ? `<span class="cat-act-code">${codeEntryCopy(svc, t('app.cat.code', { code: escapeHtml(code) }))}</span>` : '',
@@ -5304,7 +5320,7 @@ const CP = (() => {
     // Platform list — add Docker if service has a Docker image
     const allPlatforms = [...(svc.platforms || [])];
     if (hasDocker && !allPlatforms.includes('docker')) allPlatforms.unshift('docker');
-    const platforms = allPlatforms.map(p => escapeHtml(p)).join(', ');
+    const platforms = allPlatforms.map(p => escapeHtml(platformName(p))).join(', ');
 
     const needs = [];
     // A service that also pays on a VPS (vps_ip true) prefers a home IP; it does not need one.
@@ -5317,7 +5333,7 @@ const CP = (() => {
       : '';
 
     return `
-    <tr class="service-card cat-row${isDeployed ? ' service-card-deployed' : ''}" data-slug="${svc.slug}">
+    <tr class="service-card cat-row${isDeployed ? ' service-card-deployed' : ''}" data-slug="${escapeHtml(svc.slug)}">
       <td class="cat-svc">
         <span class="service-name">${escapeHtml(svc.name)}</span>${state}${thirdPartyBadge(svc)}
         <span class="service-desc">${escapeHtml(svc.short_description || '')}</span>
@@ -5351,8 +5367,9 @@ const CP = (() => {
         <p class="muted">${t('app.rating.not_yet')} <a href="https://geiserx.github.io/CashPilot/ratings/" target="_blank" rel="noopener">${t('app.rating.how')}</a></p></div>`;
     }
     const cited = (item) => {
-      const source = item.source
-        ? `<span class="sd-rating-src">${t('app.rating.cited_html', { url: escapeHtml(item.source), date: escapeHtml(item.checked_on) })}</span>`
+      const srcUrl = webLink(item.source);
+      const source = srcUrl
+        ? `<span class="sd-rating-src">${t('app.rating.cited_html', { url: escapeHtml(srcUrl), date: escapeHtml(item.checked_on) })}</span>`
         : item.checked_on
           ? `<span class="sd-rating-src">${t('app.rating.checked', { date: escapeHtml(item.checked_on) })}</span>`
           : '';
@@ -5622,7 +5639,7 @@ const CP = (() => {
 
   function detailEstimate(svc) {
     return svc.earnings
-      ? t('app.detail.estimate', { low: estimateAmount(svc.earnings.monthly_low), high: estimateAmount(svc.earnings.monthly_high), per: svc.earnings.per || t('app.cat.month') })
+      ? t('app.detail.estimate', { low: estimateAmount(svc.earnings.monthly_low), high: estimateAmount(svc.earnings.monthly_high), per: escapeHtml(svc.earnings.per || t('app.cat.month')) })
       : t('app.detail.varies');
   }
 
@@ -5630,9 +5647,7 @@ const CP = (() => {
     const earning = detailEstimate(svc);
 
     const isDeployed = svc.deployed || false;
-    const signupUrl = svc.referral && svc.referral.signup_url
-      ? svc.referral.signup_url
-      : svc.website || '#';
+    const signupUrl = webLink((svc.referral && svc.referral.signup_url) || svc.website);
 
     // --- Info grid (no referral bonus) ---
     let html = `
@@ -5670,12 +5685,12 @@ const CP = (() => {
       ${svc.payout_verified ? `
       <div class="detail-item">
         <div class="detail-label">${t('service_detail.payout_verified_label')}</div>
-        <div class="detail-value">${t('service_detail.payout_verified_value', { quarter: escapeHtml(svc.payout_verified.quarter || ''), method: t('service_detail.payout_method.' + svc.payout_verified.method) })}</div> <!-- i18n-keys: service_detail.payout_method.crypto, service_detail.payout_method.fiat -->
+        <div class="detail-value">${t('service_detail.payout_verified_value', { quarter: escapeHtml(svc.payout_verified.quarter || ''), method: escapeHtml(t('service_detail.payout_method.' + svc.payout_verified.method)) })}</div> <!-- i18n-keys: service_detail.payout_method.crypto, service_detail.payout_method.fiat -->
       </div>` : ''}
     </div>`;
 
     // --- Setup guide link ---
-    const guideUrl = `https://geiserx.github.io/CashPilot/guides/${svc.slug}/`;
+    const guideUrl = `https://geiserx.github.io/CashPilot/guides/${encodeURIComponent(svc.slug)}/`;
     html += `
     <div class="sd-links">
       <a href="${guideUrl}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">
@@ -5683,10 +5698,13 @@ const CP = (() => {
       </a>`;
 
     // A deployed service may still need a signup link (for example, MystNodes).
-    html += `
+    if (signupUrl) {
+      html += `
         <a href="${escapeHtml(signupUrl)}" target="_blank" rel="noopener" class="btn ${isDeployed ? 'btn-ghost' : 'btn-primary'} btn-sm">
           ${!hasAccount(svc) ? t('app.wiz.visit_name', { name: escapeHtml(svc.name) }) : isDeployed ? t('app.detail.new_sign_up', { name: escapeHtml(svc.name) }) : t('app.detail.sign_up_or_in', { name: escapeHtml(svc.name) })}
-        </a>
+        </a>`;
+    }
+    html += `
         ${referralNote(svc)}`;
     html += `</div>`;
 
@@ -5738,8 +5756,8 @@ const CP = (() => {
         </div>
         ${thirdPartySecretAckSection(svc)}
         <div class="sd-actions">
-          <button class="btn btn-primary" data-action="deployServiceToWorkers" data-a1="${svc.slug}"${needsThirdPartyAck ? ` data-third-party-ack-btn="${escapeHtml(svc.slug)}"` : ''}${!_isOwner ? ` disabled title="${t('app.owner_required')}"` : needsThirdPartyAck ? ` disabled title="${escapeHtml(t('app.dep.third_party_secret_ack_required'))}"` : ''}>${t('app.detail.deploy')}</button>
-          <span id="deploy-status-${svc.slug}" class="sd-status"></span>
+          <button class="btn btn-primary" data-action="deployServiceToWorkers" data-a1="${escapeHtml(svc.slug)}"${needsThirdPartyAck ? ` data-third-party-ack-btn="${escapeHtml(svc.slug)}"` : ''}${!_isOwner ? ` disabled title="${t('app.owner_required')}"` : needsThirdPartyAck ? ` disabled title="${escapeHtml(t('app.dep.third_party_secret_ack_required'))}"` : ''}>${t('app.detail.deploy')}</button>
+          <span id="deploy-status-${escapeHtml(svc.slug)}" class="sd-status"></span>
         </div>`;
       }
     }
@@ -5776,14 +5794,14 @@ const CP = (() => {
           ${routeBadge(inst.container)}
           ${(svc.custom_images || {})[String(inst.worker.id)] ? `<span class="muted" title="${escapeHtml(svc.custom_images[String(inst.worker.id)])}">${t('app.detail.custom_image')}</span>` : ''}
           ${_canWrite ? `<div class="sd-inst-actions">
-            <button class="btn btn-secondary btn-sm" data-action="workerAction" data-a1="${svc.slug}" data-a2="restart" data-a3="${inst.worker.id}" data-a4="${copy}">${t('app.row.restart')}</button>
-            <button class="btn btn-secondary btn-sm" data-action="workerAction" data-a1="${svc.slug}" data-a2="stop" data-a3="${inst.worker.id}" data-a4="${copy}">${t('app.row.stop')}</button>
-            <button class="btn btn-ghost btn-sm" data-action="loadWorkerLogs" data-a1="${svc.slug}" data-a2="${inst.worker.id}" data-a3="logs-${svc.slug}-${inst.worker.id}-${copy}" data-a4="${copy}">${t('app.logs')}</button>
+            <button class="btn btn-secondary btn-sm" data-action="workerAction" data-a1="${escapeHtml(svc.slug)}" data-a2="restart" data-a3="${inst.worker.id}" data-a4="${copy}">${t('app.row.restart')}</button>
+            <button class="btn btn-secondary btn-sm" data-action="workerAction" data-a1="${escapeHtml(svc.slug)}" data-a2="stop" data-a3="${inst.worker.id}" data-a4="${copy}">${t('app.row.stop')}</button>
+            <button class="btn btn-ghost btn-sm" data-action="loadWorkerLogs" data-a1="${escapeHtml(svc.slug)}" data-a2="${inst.worker.id}" data-a3="logs-${escapeHtml(svc.slug)}-${inst.worker.id}-${copy}" data-a4="${copy}">${t('app.logs')}</button>
             ${_isOwner && copy === 1 && ((svc.docker && svc.docker.env) || []).some(e => e.seed_file) ? `<button class="btn btn-ghost btn-sm" data-action="revealWalletSeed" data-a1="${escapeHtml(svc.slug)}" data-a2="${inst.worker.id}" data-a3="${escapeHtml(inst.worker.name)}">${t('app.detail.show_seed')}</button>` : ''}
             ${copy === 1 ? `<button class="btn btn-danger btn-sm" data-action="${svc.custom ? 'removeCustomFromBox' : 'removeService'}" data-a1="${escapeHtml(svc.slug)}" data-a2="${inst.worker.id}" data-a3="${escapeHtml(inst.worker.name)}">${t('app.detail.remove_box')}</button>` : ''}
           </div>` : ''}
         </div>
-        <div class="log-viewer log-viewer-inline" id="logs-${svc.slug}-${inst.worker.id}-${copy}" style="display:none;"></div>`;
+        <div class="log-viewer log-viewer-inline" id="logs-${escapeHtml(svc.slug)}-${inst.worker.id}-${copy}" style="display:none;"></div>`;
       }
       html += `</div>`;
     }
@@ -8254,7 +8272,7 @@ const CP = (() => {
       : '';
     const hintOpen = state === 'configured' ? '' : ' open';
     return `
-      <details class="collector-section" id="collector-${col.slug}">
+      <details class="collector-section" id="collector-${escapeHtml(col.slug)}">
         <summary class="collector-header">
           <span class="collector-name">${escapeHtml(col.name)}</span>
           <span class="hdr-r"><span class="collector-expiry"></span>${statusBadge}</span>
@@ -8577,7 +8595,9 @@ const CP = (() => {
     } else {
       // Unknown token with no rate — show raw value, in full: toFixed(2)
       // showed 0.000613902892 XMR as "0.00 XMR" whenever XMR had no price.
-      return formatAmount(amount, nativeCurrency) + ' ' + nativeCurrency;
+      // A code shows only the characters that the server accepts in one.
+      const safeNative = String(nativeCurrency).replace(/[^A-Za-z0-9$._-]/g, '').slice(0, 32);
+      return formatAmount(amount, nativeCurrency) + ' ' + safeNative;
     }
 
     // Convert USD to the display currency — but ONLY label it as the display
@@ -8614,7 +8634,9 @@ const CP = (() => {
       }).format(displayAmount);
     } catch {
       const text = displayAmount.toFixed(fractionDigits);
-      return (whole ? text.replace(/\.00$/, '') : text) + ' ' + currency;
+      // A code shows only the characters that the server accepts in one.
+      const safeCode = String(currency).replace(/[^A-Za-z0-9$._-]/g, '').slice(0, 32);
+      return (whole ? text.replace(/\.00$/, '') : text) + ' ' + safeCode;
     }
   }
 
@@ -8813,7 +8835,8 @@ const CP = (() => {
   function notifyDevicesHtml(a) {
     if (!_isOwner || !Array.isArray(a.devices) || a.devices.length === 0) return '';
     const rows = a.devices.map(d => {
-      const url = typeof d.url === 'string' && /^https:\/\//i.test(d.url) ? d.url : '';
+      const candidate = webLink(d.url);
+      const url = /^https:\/\//i.test(candidate) ? candidate : '';
       const link = url
         ? ` <a data-poll-key="${pollKey(a.kind || 'collector', a.platform, d.id)}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${t('app.bell.add_to_account')}</a>`
         : '';
@@ -9001,9 +9024,10 @@ const CP = (() => {
             <div class="notify-item-msg" title="${escapeHtml(msg)}">${escapeHtml(msg)}</div>
             ${notifyDevicesHtml(a)}
           </div>
-          ${isDeadline && a.url ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(a.url)}" target="_blank" rel="noopener noreferrer">${t('app.obl.open', { name: escapeHtml(a.platform) })}</a>` : ''}
+          ${isDeadline && webLink(a.url) ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(webLink(a.url))}" target="_blank" rel="noopener noreferrer">${t('app.obl.open', { name: escapeHtml(a.platform) })}</a>` : ''}
           ${isDeadline && a.can_done && _canWrite ? `<button class="btn btn-ghost btn-sm" data-action="obligationDone" data-stop="1" data-a1="${escapeHtml(a.slug)}" data-a2="${escapeHtml(a.rule)}" data-a3="${escapeHtml(a.occurrence)}">${t('app.obl.done')}</button>` : ''}
-          ${isTaxExport ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml((globalThis.CP_URL || (p => p))(a.url))}">${t('app.bell.tax_open')}</a><a class="btn btn-ghost btn-sm" href="${escapeHtml(a.doc)}" target="_blank" rel="noopener">${t('app.bell.tax_guide')}</a>` : ''}
+          ${isTaxExport ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml((globalThis.CP_URL || (p => p))(a.url))}">${t('app.bell.tax_open')}</a>` : ''}
+          ${isTaxExport && webLink(a.doc) ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(webLink(a.doc))}" target="_blank" rel="noopener">${t('app.bell.tax_guide')}</a>` : ''}
           ${isTaxExport && _isOwner ? `<button class="btn btn-ghost btn-sm" data-action="taxReminderDone" data-stop="1">${t('app.bell.dismiss')}</button>` : ''}
           ${showFix ? `<button class="btn btn-ghost btn-sm" data-action="openCredentialModal" data-stop="1" data-a1="${escapeHtml(a.platform)}">${isAuth ? t('app.bell.fix_credential') : t('app.credh.update')}</button>` : ''}
           ${collectorAction === 'dashboard' ? `<a class="btn btn-ghost btn-sm" href="${globalThis.CP_BASE || ''}/#${disabledAccountAnchor(a.platform)}">${t('app.es.open_dashboard')}</a>` : ''}

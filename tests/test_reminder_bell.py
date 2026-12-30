@@ -490,6 +490,7 @@ const fns = new Function('document', 'escapeHtml', 'api', '_isOwner', '_canWrite
    const renderPollRegion = (region, html) => { region.innerHTML = html; };
    function refreshAttentionOnAlertChange() { return null; }
    function notifyDevicesHtml() { return ''; }
+   ${grab('function webLink')}
    ${grab('function pollKey')}
    ${grab('function isCollectorFailure')}
    ${grab('function isCollectorProblem')}

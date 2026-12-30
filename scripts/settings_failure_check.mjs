@@ -23,7 +23,7 @@ import {readFileSync} from 'node:fs';
 
 const src = readFileSync('app/static/js/app.js', 'utf8');
 const grab = name => {
-  const i = src.indexOf(`function ${name}(`);
+  const i = src.search(new RegExp(`(?:function ${name}\\(|const ${name} =)`));
   if (i < 0) {
     console.error(`FAIL: ${name} is not defined in app/static/js/app.js`);
     process.exit(1);
@@ -138,6 +138,7 @@ const healthRun = new Function('document', `
   let _badgeOffSeen = null;
   ${src.slice(statusStart, statusEnd)}
   ${grab('escapeHtml')}
+  ${grab('_pollMarkup')}
   ${grab('pollKey')}
   ${grab('disabledAccountAnchor')}
   ${grab('joinAnd')}

@@ -145,7 +145,7 @@ const env = new Proxy(stubs, {
   has: (t, k) => typeof k === 'string' && !(k in globalThis),
   get: (t, k) => (k in t ? t[k] : () => ''),
 });
-const names = ['hasAccount', 'referralNote', 'renderServiceSetupForm', 'renderServiceDetail'];
+const names = ['hasAccount', 'webLink', 'referralNote', 'renderServiceSetupForm', 'renderServiceDetail'];
 const fns = new Function('env', `with (env) { ${names.map(grab).join('\n')}\nreturn { ${names.join(', ')} }; }`)(env);
 console.log(JSON.stringify({
   setup: fns.renderServiceSetupForm(setup, []),

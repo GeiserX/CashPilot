@@ -29,12 +29,14 @@ import {readFileSync} from 'node:fs';
 const src = readFileSync('app/static/js/app.js', 'utf8');
 
 function grab(sig) {
-  const i = src.indexOf(`  ${sig}(`);
+  const isConst = sig.startsWith('const ');
+  const i = src.indexOf(`  ${sig}${isConst ? ' =' : '('}`);
   if (i < 0) {
     console.error(`FAIL: ${sig} is not defined in app/static/js/app.js; this harness is testing nothing.`);
     process.exit(1);
   }
   const rest = src.slice(i);
+  if (isConst) return rest.slice(0, rest.indexOf('\n'));
   return rest.slice(0, rest.indexOf('\n  }\n') + 4);
 }
 
@@ -85,7 +87,8 @@ const run = new Function(
    ${grab('function copyWords')}
    ${grab('function attentionAlertItems')}
    ${grab('function attentionItemHtml')}
-   const _pollMarkup = new WeakMap();
+   ${grab('function webLink')}
+   ${grab('const _pollMarkup')}
    ${grab('function pollKey')}
    ${grab('function disabledAccountAnchor')}
    ${grab('function accountDisabledItem')}

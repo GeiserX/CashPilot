@@ -284,7 +284,7 @@ def test_no_other_role_reads_per_node_earnings(client, user):
 
 _HARNESS = r"""
 const src = require('fs').readFileSync(process.argv[process.argv.length - 3], 'utf8');
-const key = src.slice(src.indexOf('  function pollKey('), src.indexOf('  function pollControlKey('));
+const key = src.slice(src.indexOf('  function webLink('), src.indexOf('  function pollControlKey('));
 const from = src.indexOf('  function notifyDevicesHtml(a) {');
 const to = src.indexOf('  async function loadCollectorAlerts(opts = {}) {');
 if (from < 0 || to <= from) { console.log(JSON.stringify({error: 'block moved'})); process.exit(0); }

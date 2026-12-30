@@ -642,8 +642,10 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
             errors.append(f"{path.name}: device_link.id_shape_unique must be a boolean")
 
     support = data.get("support_url")
-    if support is not None and (not isinstance(support, str) or not support.startswith("https://")):
+    if support is not None and not _https_link(support):
         errors.append(f"{path.name}: support_url must be an https:// link")
+
+    _drop_non_web_links(data, path.name)
 
     priority = data.get("priority")
     if priority is not None and (isinstance(priority, bool) or not isinstance(priority, int) or priority < 1):
@@ -1103,6 +1105,50 @@ def _https_link(value: object) -> bool:
         return isinstance(value, str) and value.startswith("https://") and bool(urlsplit(value).hostname)
     except ValueError:
         return False
+
+
+def _web_link(value: object) -> bool:
+    """True when ``value`` is an http:// or https:// address with a host."""
+    if not isinstance(value, str):
+        return False
+    text = value.strip()
+    if not text or any(ch.isspace() for ch in text):
+        return False
+    try:
+        parsed = urlsplit(text)
+    except ValueError:
+        return False
+    return parsed.scheme.lower() in ("http", "https") and bool(parsed.hostname)
+
+
+def _drop_non_web_links(data: dict[str, Any], name: str) -> None:
+    """Drop any service address field that is not an http(s) link with a host."""
+    website = data.get("website")
+    if website not in (None, "") and not _web_link(website):
+        logger.warning("Validation: %s: website must be an http(s) link (dropped)", name)
+        data.pop("website", None)
+    referral = data.get("referral")
+    if isinstance(referral, dict):
+        signup_url = referral.get("signup_url")
+        if signup_url not in (None, "") and not _web_link(signup_url):
+            logger.warning("Validation: %s: referral.signup_url must be an http(s) link (dropped)", name)
+            referral.pop("signup_url", None)
+    cashout = data.get("cashout")
+    if isinstance(cashout, dict):
+        dashboard_url = cashout.get("dashboard_url")
+        if dashboard_url not in (None, "") and not _web_link(dashboard_url):
+            logger.warning("Validation: %s: cashout.dashboard_url must be an http(s) link (dropped)", name)
+            cashout.pop("dashboard_url", None)
+    incidents = data.get("incidents")
+    if isinstance(incidents, list):
+        for i, item in enumerate(incidents):
+            if isinstance(item, dict):
+                source_url = item.get("source_url")
+                if source_url not in (None, "") and not _web_link(source_url):
+                    logger.warning(
+                        "Validation: %s: incidents[%d].source_url must be an http(s) link (dropped)", name, i
+                    )
+                    item.pop("source_url", None)
 
 
 def _auto_claim_error(block: object) -> str | None:

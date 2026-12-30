@@ -22,6 +22,9 @@ HARNESS = ROOT / "tests/render_matrix_harness.cjs"
 
 ODD = '<b title="x">\'&'
 ODD_TEXT = "&lt;b title=&quot;x&quot;&gt;&#39;&amp;"
+# ODD reduced to its [A-Za-z0-9$._-] characters, as a currency unit is before it
+# labels an amount.
+ODD_CODE = "btitlex"
 
 
 def _draw(tmp_path, call, args, api=None):
@@ -129,8 +132,10 @@ def test_a_currency_without_a_price_shows_as_text_in_the_row(tmp_path, balance):
     }
     html = _draw(tmp_path, "renderServiceRow", [_service([_instance()]), breakdown])
     assert "<b title" not in html
-    # The change, the balance, the bonus and both ends of the payout bar.
-    assert html.count(ODD_TEXT) == 5
+    # Five amount units carry the code as plain text (the change, the balance,
+    # the bonus and both ends of the payout bar); the label shows it once.
+    assert html.count(ODD_CODE) == 5
+    assert html.count(ODD_TEXT) == 1
 
 
 def test_a_currency_without_a_price_shows_as_text_in_the_payout_window(tmp_path):
@@ -143,7 +148,9 @@ def test_a_currency_without_a_price_shows_as_text_in_the_payout_window(tmp_path)
     }
     html = _draw(tmp_path, "openClaimModal", ["storj"], {"/api/earnings/breakdown": [entry]})
     assert "<b title" not in html
-    assert html.count(ODD_TEXT) == 3
+    # Three amount units carry the code as plain text.
+    assert html.count(ODD_CODE) == 3
+    assert ODD_TEXT not in html
 
 
 def test_the_currency_list_shows_each_code_as_text(tmp_path):

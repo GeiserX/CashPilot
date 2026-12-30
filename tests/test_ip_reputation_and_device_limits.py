@@ -28,20 +28,31 @@ def _make_worker(wid: int, name: str, ip: str | None = None, running: tuple[str,
     }
 
 
-def _mock_response(payload: dict, *, scheme: str = "https", status_code: int = 200) -> MagicMock:
-    resp = MagicMock()
-    resp.status_code = status_code
-    resp.url = httpx.URL(f"{scheme}://api.ipapi.is/?q=81.61.1.9")
-    resp.json.return_value = payload
-    if status_code >= 400:
-        resp.raise_for_status.side_effect = httpx.HTTPStatusError(
-            f"HTTP {status_code}",
-            request=httpx.Request("GET", str(resp.url)),
-            response=httpx.Response(status_code),
-        )
-    else:
-        resp.raise_for_status.return_value = None
-    return resp
+def _mock_client(
+    payload: dict,
+    *,
+    scheme: str = "https",
+    status_code: int = 200,
+    side_effect: Exception | None = None,
+):
+    """Build an httpx.Client factory backed by MockTransport for reputation tests."""
+    seen_urls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_urls.append(str(request.url))
+        if side_effect is not None:
+            raise side_effect
+        if scheme != "https" and request.url.scheme == "https":
+            downgraded = str(request.url).replace("https://", f"{scheme}://", 1)
+            return httpx.Response(302, headers={"location": downgraded}, request=request)
+        return httpx.Response(status_code, json=payload, request=request)
+
+    real_client = httpx.Client
+
+    def factory(*args, **kwargs):
+        return real_client(*args, transport=httpx.MockTransport(handler), **kwargs)
+
+    return factory, seen_urls
 
 
 class TestHttpsIpReputation:
@@ -76,10 +87,11 @@ class TestHttpsIpReputation:
             ),
         ]
         for ip, payload, expected_type, expected_quality, expected_res in cases:
-            with patch.object(ipgeo.httpx, "get", return_value=_mock_response(payload)) as mock_get:
+            factory, seen = _mock_client(payload)
+            with patch.object(ipgeo.httpx, "Client", side_effect=factory):
                 out = ipgeo.classify_ip(ip)
-            assert mock_get.call_count == 1
-            assert mock_get.call_args[0][0].startswith("https://")
+            assert len(seen) == 1
+            assert seen[0].startswith("https://")
             assert out["ip_type"] == expected_type
             assert out["quality"] == expected_quality
             assert out["is_residential"] is expected_res
@@ -87,46 +99,50 @@ class TestHttpsIpReputation:
             assert out["checked"] is True
 
     def test_refuses_plain_http_url_without_making_request(self):
-        with patch.object(ipgeo.httpx, "get") as mock_get:
+        with patch.object(ipgeo.httpx, "Client") as mock_client:
             out = ipgeo.classify_ip("81.61.1.9", url_template="http://insecure.example/?q={ip}")
-        mock_get.assert_not_called()
+        mock_client.assert_not_called()
         assert out["ip_type"] == "unknown"
         assert out["source"] == "fallback"
         assert out["checked"] is False
 
     def test_refuses_https_to_http_redirect_downgrade(self):
-        resp = _mock_response({"is_datacenter": False, "is_proxy": False, "is_vpn": False}, scheme="http")
-        with patch.object(ipgeo.httpx, "get", return_value=resp):
+        factory, _ = _mock_client({"is_datacenter": False, "is_proxy": False, "is_vpn": False}, scheme="http")
+        with patch.object(ipgeo.httpx, "Client", side_effect=factory):
             out = ipgeo.classify_ip("81.61.1.9")
         assert out["ip_type"] == "unknown"
         assert out["source"] == "fallback"
         assert out["checked"] is False
 
     def test_caches_successful_lookup_and_avoids_duplicate_requests(self):
-        resp = _mock_response({"is_datacenter": False, "is_proxy": False, "is_vpn": False, "asn": {"type": "isp"}})
-        with patch.object(ipgeo.httpx, "get", return_value=resp) as mock_get:
+        factory, seen = _mock_client(
+            {"is_datacenter": False, "is_proxy": False, "is_vpn": False, "asn": {"type": "isp"}}
+        )
+        with patch.object(ipgeo.httpx, "Client", side_effect=factory):
             first = ipgeo.classify_ip("81.61.1.9")
             second = ipgeo.classify_ip("81.61.1.9")
-        assert mock_get.call_count == 1
+        assert len(seen) == 1
         assert first == second
         assert second["ip_type"] == "residential"
 
     def test_graceful_fallback_on_timeout_and_rate_limit(self):
-        with patch.object(ipgeo.httpx, "get", side_effect=httpx.TimeoutException("timed out")):
+        factory, _ = _mock_client({}, side_effect=httpx.TimeoutException("timed out"))
+        with patch.object(ipgeo.httpx, "Client", side_effect=factory):
             out_timeout = ipgeo.classify_ip("81.61.1.9")
         assert out_timeout["ip_type"] == "unknown"
         assert out_timeout["checked"] is False
 
         ipgeo.clear_reputation_cache()
-        with patch.object(ipgeo.httpx, "get", return_value=_mock_response({}, status_code=429)):
+        factory_429, _ = _mock_client({}, status_code=429)
+        with patch.object(ipgeo.httpx, "Client", side_effect=factory_429):
             out_429 = ipgeo.classify_ip("81.61.1.9")
         assert out_429["ip_type"] == "unknown"
         assert out_429["checked"] is False
 
     def test_private_ips_never_leave_the_host(self):
-        with patch.object(ipgeo.httpx, "get") as mock_get:
+        with patch.object(ipgeo.httpx, "Client") as mock_client:
             out = ipgeo.classify_ip("192.168.1.10")
-        mock_get.assert_not_called()
+        mock_client.assert_not_called()
         assert out["ip_type"] == "unknown"
 
     def test_egress_classify_uses_cached_https_or_local_dmi_fallback(self):
@@ -137,8 +153,8 @@ class TestHttpsIpReputation:
         assert local_hosting["source"] == "local"
 
         # Cached HTTPS result overrides local fallback
-        resp = _mock_response({"is_datacenter": False, "is_proxy": False, "is_vpn": False, "asn": {"type": "isp"}})
-        with patch.object(ipgeo.httpx, "get", return_value=resp):
+        factory, _ = _mock_client({"is_datacenter": False, "is_proxy": False, "is_vpn": False, "asn": {"type": "isp"}})
+        with patch.object(ipgeo.httpx, "Client", side_effect=factory):
             ipgeo.classify_ip("81.61.1.9")
         cached = egress.classify_egress_ip("81.61.1.9", fallback_network_type=egress.UNKNOWN, lookup=False)
         assert cached["ip_type"] == "residential"
@@ -237,3 +253,41 @@ class TestDevicesPerAccountValidationAndPreflight:
         assert egress.devices_per_account_limit(catalog.get_service("repocket")) is None
         assert egress.devices_per_account_limit(catalog.get_service("iproyal")) == 0
         assert egress.devices_per_account_limit(catalog.get_service("mysterium")) == 0
+
+
+def test_an_oversized_redirect_answer_falls_back():
+    from app import http_client
+
+    ipgeo.clear_reputation_cache()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/final":
+            return httpx.Response(
+                200,
+                json={"is_datacenter": False, "is_proxy": False, "is_vpn": False, "asn": {"type": "isp"}},
+                request=request,
+            )
+        # A redirect whose own body is larger than the limit.
+        return httpx.Response(
+            302,
+            headers={"location": "https://reputation.example/final"},
+            content=b"x" * 400,
+            request=request,
+        )
+
+    real_client = httpx.Client
+
+    def factory(*args, **kwargs):
+        return real_client(*args, transport=httpx.MockTransport(handler), **kwargs)
+
+    try:
+        with (
+            patch.object(http_client, "MAX_PROVIDER_ANSWER", 120),
+            patch.object(ipgeo.httpx, "Client", side_effect=factory),
+        ):
+            out = ipgeo.classify_ip("81.61.1.9", force=True)
+        assert out["ip_type"] == "unknown"
+        assert out["source"] == "fallback"
+        assert out["checked"] is False
+    finally:
+        ipgeo.clear_reputation_cache()

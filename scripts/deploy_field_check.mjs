@@ -13,11 +13,11 @@ const grab = name => {
   const offset = src.search(new RegExp(`  (?:async )?function ${name}\\(`));
   assert.ok(offset >= 0, name);
   const rest = src.slice(offset);
-  const next = rest.search(/\n  (?:async )?function /);
+  const next = rest.search(/\n  (?:(?:async )?function |const )/);
   return next >= 0 ? rest.slice(0, next) : rest;
 };
 
-const fillDeployRisk = new Function('api', 'escapeHtml', `${grab('fillDeployRisk')}\nreturn fillDeployRisk;`)(
+const fillDeployRisk = new Function('api', 'escapeHtml', `${grab('webLink')}\n${grab('fillDeployRisk')}\nreturn fillDeployRisk;`)(
   async () => ({
     mining: { dev_fee_percent: 0, dev_fee_source: 'https://example.com/?a=1&b=2', pool_fee_note: '<untrusted>' },
   }),
@@ -33,7 +33,7 @@ assert.match(riskBody.innerHTML, /https:\/\/example.com\/\?a=1&amp;b=2/);
 assert.match(riskBody.innerHTML, /CashPilot lists tracked pool balances as accrued/);
 console.log('A miner shows its fee, source and pool note before deploy.');
 
-const fillInternalRisk = new Function('api', 'escapeHtml', `${grab('fillDeployRisk')}\nreturn fillDeployRisk;`)(
+const fillInternalRisk = new Function('api', 'escapeHtml', `${grab('webLink')}\n${grab('fillDeployRisk')}\nreturn fillDeployRisk;`)(
   async () => ({
     mining: { dev_fee_percent: 0, dev_fee_source: 'https://example.com/', payout_model: 'internal' },
   }),
@@ -46,7 +46,7 @@ assert.doesNotMatch(internalBody.innerHTML, /Payouts arrive in your wallet/);
 console.log('A pool that holds the balance does not promise wallet payouts.');
 
 const failedRisk = new Function('api', 'escapeHtml', 'console',
-  `${grab('fillDeployRisk')}\nreturn fillDeployRisk;`)(
+  `${grab('webLink')}\n${grab('fillDeployRisk')}\nreturn fillDeployRisk;`)(
   async () => { throw new Error('unavailable'); }, escapeHtml, {warn() {}},
 );
 const failedBody = {innerHTML: ''};
@@ -268,7 +268,7 @@ assert.deepEqual(shownLinks.at(-1), [], 'no device_link, nothing to link');
 // The step itself: the id, a copy button and the link, after the status row.
 let inserted = '';
 const docStub = { getElementById: () => null };
-const show = new Function('document', 'escapeHtml', `${grab('_showDeviceLink')}\nreturn _showDeviceLink;`)(docStub, escapeHtml);
+const show = new Function('document', 'escapeHtml', `${grab('webLink')}\n${grab('_showDeviceLink')}\nreturn _showDeviceLink;`)(docStub, escapeHtml);
 show('earnapp', { parentElement: { insertAdjacentHTML: (where, html) => { inserted = `${where}|${html}`; } } }, [link]);
 assert.match(inserted, /^afterend\|/);
 assert.match(inserted, /Link this device to your account/);

@@ -11,12 +11,11 @@ import { readFileSync } from 'node:fs';
 
 const src = readFileSync('app/static/js/app.js', 'utf8');
 const escapeHtml = value => String(value).replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
-const capFirst = s => s ? s[0].toUpperCase() + s.slice(1) : '';
 const grab = name => {
-  const offset = src.search(new RegExp(`  (?:async )?function ${name}\\(`));
+  const offset = src.search(new RegExp(`  (?:(?:async )?function ${name}\\(|const ${name} =)`));
   assert.ok(offset >= 0, `${name} is in app.js`);
   const rest = src.slice(offset);
-  const next = rest.search(/\n  (?:async )?function /);
+  const next = rest.search(/\n  (?:(?:async )?function |const )/);
   return next >= 0 ? rest.slice(0, next) : rest;
 };
 
@@ -31,10 +30,11 @@ const services = [
 const box = (id, slugs, status = 'online') => ({ id, name: `box${id}`, status, containers: slugs.map(slug => ({ slug })) });
 
 // ---- The catalog row --------------------------------------------------------
+const helpers = [grab('capFirst'), grab('PLATFORM_NAMES'), grab('platformName'), grab('webLink')].join('\n');
 const renderAs = (isOwner, onlineWorkers) => new Function(
-  'escapeHtml', 'capFirst', '_isOwner', 'catalogOnlineWorkers',
-  `${grab('categoryLabel')}\n${grab('runsOn')}\n${grab('workerCopies')}\n${grab('gradeBadge')}\n${grab('isThirdPartyImage')}\n${grab('thirdPartyBadge')}\n${grab('renderCatalogCard')}\nreturn renderCatalogCard;`,
-)(escapeHtml, capFirst, isOwner, onlineWorkers);
+  'escapeHtml', '_isOwner', 'catalogOnlineWorkers',
+  `${helpers}\n${grab('categoryLabel')}\n${grab('runsOn')}\n${grab('workerCopies')}\n${grab('gradeBadge')}\n${grab('isThirdPartyImage')}\n${grab('thirdPartyBadge')}\n${grab('renderCatalogCard')}\nreturn renderCatalogCard;`,
+)(escapeHtml, isOwner, onlineWorkers);
 const row = (slug, { owner = true, workers = null } = {}) => renderAs(owner, workers)(services.find(s => s.slug === slug));
 const addHref = html => (html.match(/<a href="(\/setup\?[^"]*)"/) || [])[1];
 
@@ -169,8 +169,8 @@ console.log('/setup?service=<slug> starts the wizard at the setup step with that
     referral: { account: false, signup_url: 'https://ocean.xyz/getstarted' }, cashout: { dashboard_url: 'https://ocean.xyz/stats' } };
   const app = { manual_only: true, slug: 'grass', name: 'Grass', category: 'depin', platforms: ['desktop'], docker: { image: '' } };
   const referralNote = () => '';
-  const form = new Function('escapeHtml', 'capFirst', 'referralNote', 'envInputFields',
-    `${grab('categoryLabel')}\n${grab('hasAccount')}\n${grab('renderServiceSetupForm')}\nreturn renderServiceSetupForm;`)(escapeHtml, capFirst, referralNote, () => '');
+  const form = new Function('escapeHtml', 'referralNote', 'envInputFields',
+    `${helpers}\n${grab('categoryLabel')}\n${grab('hasAccount')}\n${grab('renderServiceSetupForm')}\nreturn renderServiceSetupForm;`)(escapeHtml, referralNote, () => '');
   const html = form(pool, []);
   assert.match(html, /<a href="\/settings#collector-ocean"[^>]*>Add your payout address<\/a>/, 'the pool step links to its Settings field');
   assert.match(html, /CashPilot runs no miner for it/);

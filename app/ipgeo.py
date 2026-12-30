@@ -18,6 +18,7 @@ from __future__ import annotations
 import contextlib
 import gzip
 import ipaddress
+import json
 import logging
 import os
 import sqlite3
@@ -30,7 +31,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from app import database
+from app import database, http_client
 from app.i18n import t
 
 logger = logging.getLogger(__name__)
@@ -365,6 +366,22 @@ def cached_ip_quality(ip: str | None) -> dict[str, Any] | None:
     return None
 
 
+def _limit_reputation_answer(response: httpx.Response) -> None:
+    """Response hook: read at most ``MAX_PROVIDER_ANSWER`` bytes of every response.
+
+    It runs for a redirect too, as ``http_client.limit_answer`` does for an async client.
+    """
+    body = bytearray()
+    for chunk in response.iter_bytes():
+        body += chunk
+        if len(body) > http_client.MAX_PROVIDER_ANSWER:
+            raise http_client.AnswerTooLarge(
+                f"the answer is larger than {http_client.MAX_PROVIDER_ANSWER} bytes",
+                request=getattr(response, "request", None),
+            )
+    response._content = bytes(body)
+
+
 def classify_ip(
     ip: str | None,
     *,
@@ -397,12 +414,17 @@ def classify_ip(
         return _unknown_quality("fallback")
 
     try:
-        resp = httpx.get(url, timeout=REPUTATION_TIMEOUT, follow_redirects=True)
-        final_scheme = str(getattr(resp.url, "scheme", "")).lower()
-        if final_scheme != "https":
-            raise ValueError(f"IP reputation lookup redirected off HTTPS to {final_scheme!r}")
-        resp.raise_for_status()
-        payload = resp.json()
+        with httpx.Client(
+            timeout=REPUTATION_TIMEOUT,
+            follow_redirects=True,
+            event_hooks={"response": [_limit_reputation_answer]},
+        ) as client:
+            resp = client.get(url)
+            final_scheme = str(getattr(resp.url, "scheme", "")).lower()
+            if final_scheme != "https":
+                raise ValueError(f"IP reputation lookup redirected off HTTPS to {final_scheme!r}")
+            resp.raise_for_status()
+        payload = json.loads(resp.content)
         if not isinstance(payload, dict):
             raise ValueError("IP reputation payload must be a JSON object")
         result = _parse_reputation_payload(payload)

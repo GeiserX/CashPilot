@@ -395,3 +395,68 @@ def test_payout_unverified_must_be_a_real_boolean(tmp_path):
         data["payout_unverified"] = bad
         errors = catalog._validate(data, tmp_path / "idlepay.yml")
         assert any("payout_unverified" in e for e in errors), bad
+
+
+def test_shipped_catalog_addresses_survive_unchanged():
+    """Every web address in the shipped catalog — above all referral signup_url — loads byte-for-byte unchanged."""
+    from app import catalog
+
+    loaded = {svc["slug"]: svc for svc in catalog.load_services()}
+    referral_count = 0
+    for yml_path in ALL_YAMLS:
+        raw = yaml.safe_load(yml_path.read_text(encoding="utf-8"))
+        slug = raw["slug"]
+        assert slug in loaded, f"{slug} was dropped by load_services()"
+        svc = loaded[slug]
+        assert svc.get("website") == raw.get("website"), slug
+        raw_ref = (raw.get("referral") or {}).get("signup_url")
+        if raw_ref:
+            referral_count += 1
+            assert (svc.get("referral") or {}).get("signup_url") == raw_ref, slug
+        raw_dash = (raw.get("cashout") or {}).get("dashboard_url")
+        if raw_dash:
+            assert (svc.get("cashout") or {}).get("dashboard_url") == raw_dash, slug
+        if raw.get("support_url"):
+            assert svc.get("support_url") == raw["support_url"], slug
+        raw_sources = [inc.get("source_url") for inc in raw.get("incidents") or []]
+        loaded_sources = [inc.get("source_url") for inc in svc.get("incidents") or []]
+        assert loaded_sources == raw_sources, slug
+    assert referral_count > 10
+
+
+@pytest.mark.parametrize("bad_url", ["app:open", "//example.org/x", "ftp://example.org/x"])
+def test_non_web_service_addresses_are_dropped(tmp_path, monkeypatch, bad_url):
+    """Addresses without an http/https scheme and host are dropped at load time."""
+    from app import catalog
+
+    entry = {
+        "name": "Demo",
+        "slug": "demo-links",
+        "category": "bandwidth",
+        "status": "active",
+        "description": "Demo service",
+        "website": bad_url,
+        "referral": {"signup_url": bad_url},
+        "cashout": {"dashboard_url": bad_url},
+        "docker": {"image": ""},
+    }
+    (tmp_path / "demo-links.yml").write_text(yaml.safe_dump(entry), encoding="utf-8")
+    monkeypatch.setattr(catalog, "SERVICES_DIR", tmp_path)
+    services = catalog.load_services()
+    assert len(services) == 1
+    svc = services[0]
+    assert not svc.get("website")
+    assert not (svc.get("referral") or {}).get("signup_url")
+    assert not (svc.get("cashout") or {}).get("dashboard_url")
+
+    good_url = "https://example.com/x"
+    entry["website"] = good_url
+    entry["referral"] = {"signup_url": good_url}
+    entry["cashout"] = {"dashboard_url": good_url}
+    (tmp_path / "demo-links.yml").write_text(yaml.safe_dump(entry), encoding="utf-8")
+    services = catalog.load_services()
+    assert len(services) == 1
+    svc = services[0]
+    assert svc["website"] == good_url
+    assert svc["referral"]["signup_url"] == good_url
+    assert svc["cashout"]["dashboard_url"] == good_url
