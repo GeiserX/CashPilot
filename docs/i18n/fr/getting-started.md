@@ -65,7 +65,7 @@ Ouvrez [http://localhost:8080](http://localhost:8080) dans votre navigateur. Com
     docker compose up -d
     ```
 
-    Ouvrez ensuite http://localhost:8088. Gardez la valeur dans `.env`, car la
+    Ouvrez ensuite `http://localhost:8088`. Gardez la valeur dans `.env`, car la
     mise à jour depuis l'application lit ce fichier et pas votre shell. (`printf` commence par un
     saut de ligne pour que la ligne ne se colle jamais à la dernière ligne d'un `.env` existant.)
 

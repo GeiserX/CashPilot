@@ -64,7 +64,7 @@ source_hash: 394dce27a20d
     docker compose up -d
     ```
 
-    然后打开 http://localhost:8088 。把这个值保留在 `.env` 中，因为
+    然后打开 `http://localhost:8088` 。把这个值保留在 `.env` 中，因为
     应用内更新读取的是这个文件，而不是你的 shell。（`printf` 以换行开头，
     这样这一行永远不会和已有 `.env` 的最后一行连在一起。）
 

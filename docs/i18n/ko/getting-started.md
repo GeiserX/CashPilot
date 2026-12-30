@@ -64,7 +64,7 @@ Bash에서 [파일을 검증하는 Docker 설치 명령](https://github.com/Geis
     docker compose up -d
     ```
 
-    그런 다음 http://localhost:8088 주소를 엽니다. 앱 내 업데이트는 셸이 아니라
+    그런 다음 `http://localhost:8088` 주소를 엽니다. 앱 내 업데이트는 셸이 아니라
     그 파일을 읽으므로 값을 `.env`에 그대로 두십시오. (`printf`가 줄바꿈으로
     시작하므로, 이 줄이 기존 `.env`의 마지막 줄에 붙는 일이 없습니다.)
 

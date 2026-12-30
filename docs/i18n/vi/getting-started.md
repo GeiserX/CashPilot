@@ -65,7 +65,7 @@ Mở [http://localhost:8080](http://localhost:8080) trong trình duyệt. Vì ch
     docker compose up -d
     ```
 
-    Sau đó mở http://localhost:8088. Hãy giữ giá trị này trong `.env`, vì
+    Sau đó mở `http://localhost:8088`. Hãy giữ giá trị này trong `.env`, vì
     bản cập nhật trong ứng dụng đọc file đó chứ không đọc shell của bạn. (`printf` bắt đầu bằng
     một ký tự xuống dòng để dòng mới không bao giờ dính vào dòng cuối của một `.env` đã có.)
 

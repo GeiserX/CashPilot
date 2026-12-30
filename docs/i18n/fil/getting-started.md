@@ -65,7 +65,7 @@ Pumunta sa [http://localhost:8080](http://localhost:8080) sa iyong browser. Dahi
     docker compose up -d
     ```
 
-    Pagkatapos, buksan ang http://localhost:8088. Panatilihin ang value sa `.env`, dahil
+    Pagkatapos, buksan ang `http://localhost:8088`. Panatilihin ang value sa `.env`, dahil
     ang in-app update ay bumabasa sa file na iyon at hindi sa iyong shell. (Nagsisimula ang `printf` sa
     newline para hindi kailanman madugtong ang linya sa huling linya ng dati nang `.env`.)
 

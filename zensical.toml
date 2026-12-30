@@ -346,6 +346,8 @@ admonition = {}
 "pymdownx.snippets".base_path = [".", "docs"]
 "pymdownx.snippets".check_paths = true
 "pymdownx.mark" = {}
+# Autolink bare http(s):// addresses without shorthand (@mention, #issue) or shortening.
+"pymdownx.magiclink" = {}
 attr_list = {}
 md_in_html = {}
 # Renders :material-xxx: shortcodes as real icons. Without this the feature

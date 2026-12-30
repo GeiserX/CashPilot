@@ -65,7 +65,7 @@ Ga in je browser naar [http://localhost:8080](http://localhost:8080). Omdat er n
     docker compose up -d
     ```
 
-    Open daarna http://localhost:8088. Laat de waarde in `.env` staan, want de
+    Open daarna `http://localhost:8088`. Laat de waarde in `.env` staan, want de
     update in de app leest dat bestand en niet je shell. (`printf` begint met een
     nieuwe regel, zodat de regel nooit aan de laatste regel van een bestaande `.env` vastplakt.)
 
