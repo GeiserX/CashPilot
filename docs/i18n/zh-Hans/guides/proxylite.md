@@ -1,5 +1,5 @@
 ---
-source_hash: 34eb91a7bc73
+source_hash: 2613f24ce585
 ---
 # ProxyLite { #proxylite }
 
@@ -11,7 +11,7 @@ source_hash: 34eb91a7bc73
 
 ## 说明 { #description }
 
-ProxyLite 通过与经过验证的组织共享带宽，将你的互联网流量变现。可在住宅连接以及 VPS/数据中心连接上运行。设置简单，只需要仪表板中的用户 ID。提供可观的 15% 终身推荐佣金。
+ProxyLite 通过与经过验证的组织共享带宽，将你的互联网流量变现。可在住宅连接以及 VPS/数据中心连接上运行。设置简单，只需要仪表板中的用户 ID。
 
 ## 收益估算 { #earning-estimates }
 

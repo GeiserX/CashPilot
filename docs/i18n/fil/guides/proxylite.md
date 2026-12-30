@@ -1,5 +1,5 @@
 ---
-source_hash: 34eb91a7bc73
+source_hash: 2613f24ce585
 ---
 # ProxyLite { #proxylite }
 
@@ -11,7 +11,7 @@ source_hash: 34eb91a7bc73
 
 ## Paglalarawan { #description }
 
-Binibigyan ka ng ProxyLite ng kita mula sa iyong internet traffic sa pamamagitan ng pagbabahagi ng bandwidth sa mga beripikadong organisasyon. Gumagana sa residential at VPS/datacenter connection. Simpleng setup na nangangailangan lang ng user ID mula sa dashboard. Nag-aalok ito ng mapagbigay na 15% na lifetime referral commission.
+Binibigyan ka ng ProxyLite ng kita mula sa iyong internet traffic sa pamamagitan ng pagbabahagi ng bandwidth sa mga beripikadong organisasyon. Gumagana sa residential at VPS/datacenter connection. Simpleng setup na nangangailangan lang ng user ID mula sa dashboard.
 
 ## Mga tantya ng kita { #earning-estimates }
 

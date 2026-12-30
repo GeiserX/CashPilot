@@ -1,5 +1,5 @@
 ---
-source_hash: 34eb91a7bc73
+source_hash: 2613f24ce585
 ---
 # ProxyLite { #proxylite }
 
@@ -11,7 +11,7 @@ source_hash: 34eb91a7bc73
 
 ## Mô tả { #description }
 
-ProxyLite kiếm tiền từ lưu lượng internet của bạn bằng cách chia sẻ băng thông với các tổ chức đã được xác minh. Hoạt động trên cả kết nối dân cư lẫn VPS/trung tâm dữ liệu. Thiết lập đơn giản, chỉ cần ID người dùng từ bảng điều khiển. Hoa hồng giới thiệu trọn đời hào phóng ở mức 15%.
+ProxyLite kiếm tiền từ lưu lượng internet của bạn bằng cách chia sẻ băng thông với các tổ chức đã được xác minh. Hoạt động trên cả kết nối dân cư lẫn VPS/trung tâm dữ liệu. Thiết lập đơn giản, chỉ cần ID người dùng từ bảng điều khiển.
 
 ## Ước tính thu nhập { #earning-estimates }
 

@@ -1,5 +1,5 @@
 ---
-source_hash: 34eb91a7bc73
+source_hash: 2613f24ce585
 ---
 # ProxyLite { #proxylite }
 
@@ -11,7 +11,7 @@ source_hash: 34eb91a7bc73
 
 ## Deskripsi { #description }
 
-ProxyLite memonetisasi lalu lintas internet Anda dengan berbagi bandwidth kepada organisasi terverifikasi. Berfungsi pada koneksi residensial maupun VPS/pusat data. Penyiapannya sederhana, hanya memerlukan ID pengguna dari dasbor. Menawarkan komisi referal seumur hidup sebesar 15% yang menguntungkan.
+ProxyLite memonetisasi lalu lintas internet Anda dengan berbagi bandwidth kepada organisasi terverifikasi. Berfungsi pada koneksi residensial maupun VPS/pusat data. Penyiapannya sederhana, hanya memerlukan ID pengguna dari dasbor.
 
 ## Perkiraan penghasilan { #earning-estimates }
 
