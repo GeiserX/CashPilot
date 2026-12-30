@@ -7572,8 +7572,8 @@
     "source": "a3188d23d503"
   },
   "err.orchestrator.install_reads_settings_outside_your": {
-    "text": "此安装从 {outside} 读取设置，该位置在你的 compose 文件夹之外，而 Docker 套接字代理不允许更新助手读取它。请在该设置文件的 {bind_mounts_env} 中添加该文件所在的文件夹，然后运行一次 docker compose up -d，或者手动更新：{manual_update}",
-    "source": "246ae058294e"
+    "text": "此安装从 {outside} 读取设置，该位置在你的 compose 文件夹之外，而 Docker 套接字代理不允许更新助手读取它。请在该设置文件的 {bind_mounts_env} 中添加该设置文件的完整路径（例如 /opt/stack/.env），而不是它所在的文件夹，然后运行一次 docker compose up -d，或者手动更新：{manual_update}",
+    "source": "6145d1e387ab"
   },
   "err.orchestrator.install_reads_settings_path_update": {
     "text": "此安装从 {env_files} 读取设置，这是更新助手无法挂载的路径。请改为在你的 compose 文件夹中更新：{manual_update}",

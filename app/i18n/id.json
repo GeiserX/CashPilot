@@ -7572,8 +7572,8 @@
     "source": "a3188d23d503"
   },
   "err.orchestrator.install_reads_settings_outside_your": {
-    "text": "Instalasi ini membaca pengaturannya dari {outside}, di luar folder compose Anda, dan proxy soket Docker tidak akan mengizinkan helper pembaruan membacanya. Tambahkan folder file itu ke {bind_mounts_env} di file pengaturan tersebut, lalu jalankan docker compose up -d sekali, atau perbarui secara manual: {manual_update}",
-    "source": "246ae058294e"
+    "text": "Instalasi ini membaca pengaturannya dari {outside}, di luar folder compose Anda, dan proxy soket Docker tidak akan mengizinkan helper pembaruan membacanya. Tambahkan path lengkap file pengaturan (misalnya /opt/stack/.env), bukan foldernya, ke {bind_mounts_env} di file pengaturan tersebut, lalu jalankan docker compose up -d sekali, atau perbarui secara manual: {manual_update}",
+    "source": "6145d1e387ab"
   },
   "err.orchestrator.install_reads_settings_path_update": {
     "text": "Instalasi ini membaca pengaturannya dari {env_files}, jalur yang tidak dapat di-mount oleh helper pembaruan. Perbarui dari folder compose Anda saja: {manual_update}",

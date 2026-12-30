@@ -7572,8 +7572,8 @@
     "source": "a3188d23d503"
   },
   "err.orchestrator.install_reads_settings_outside_your": {
-    "text": "이 설치는 compose 폴더 밖에 있는 {outside}에서 설정을 읽는데, Docker 소켓 프록시는 업데이트 도우미가 이를 읽도록 허용하지 않습니다. 해당 설정 파일의 {bind_mounts_env}에 그 파일의 폴더를 추가한 다음 docker compose up -d를 한 번 실행하거나, 직접 업데이트하십시오: {manual_update}",
-    "source": "246ae058294e"
+    "text": "이 설치는 compose 폴더 밖에 있는 {outside}에서 설정을 읽는데, Docker 소켓 프록시는 업데이트 도우미가 이를 읽도록 허용하지 않습니다. 해당 설정 파일의 {bind_mounts_env}에 폴더가 아니라 설정 파일의 전체 경로(예: /opt/stack/.env)를 추가한 다음 docker compose up -d를 한 번 실행하거나, 직접 업데이트하십시오: {manual_update}",
+    "source": "6145d1e387ab"
   },
   "err.orchestrator.install_reads_settings_path_update": {
     "text": "이 설치는 업데이트 도우미가 마운트할 수 없는 경로인 {env_files}에서 설정을 읽습니다. 대신 compose 폴더에서 업데이트하십시오: {manual_update}",

@@ -7572,8 +7572,8 @@
     "source": "a3188d23d503"
   },
   "err.orchestrator.install_reads_settings_outside_your": {
-    "text": "Diese Installation liest ihre Einstellungen aus {outside}, außerhalb deines Compose-Ordners, und der Docker-Socket-Proxy lässt den Update-Helfer diese Datei nicht lesen. Füge den Ordner der Datei zu {bind_mounts_env} in dieser Einstellungsdatei hinzu und führe dann einmal docker compose up -d aus, oder aktualisiere von Hand: {manual_update}",
-    "source": "246ae058294e"
+    "text": "Diese Installation liest ihre Einstellungen aus {outside}, außerhalb deines Compose-Ordners, und der Docker-Socket-Proxy lässt den Update-Helfer diese Datei nicht lesen. Füge den vollständigen Pfad der Einstellungsdatei (zum Beispiel /opt/stack/.env), nicht ihren Ordner, zu {bind_mounts_env} in dieser Einstellungsdatei hinzu und führe dann einmal docker compose up -d aus, oder aktualisiere von Hand: {manual_update}",
+    "source": "6145d1e387ab"
   },
   "err.orchestrator.install_reads_settings_path_update": {
     "text": "Diese Installation liest ihre Einstellungen aus {env_files}, einem Pfad, den der Update-Helfer nicht einbinden kann. Aktualisiere stattdessen aus deinem Compose-Ordner: {manual_update}",

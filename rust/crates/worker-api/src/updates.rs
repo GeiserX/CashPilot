@@ -339,7 +339,7 @@ fn check_project(proxy: &Value, dir: &str, files: &[&str]) -> Result<(), Failure
     }
     if !outside.is_empty() {
         return Err(Failure::Refused(format!(
-            "This install reads its settings from {}, outside your compose folder, and the Docker socket proxy will not let the update helper read it. Add the file's folder to CASHPILOT_PROXY_BIND_MOUNTS in that settings file, then run docker compose up -d once, or update by hand: {MANUAL}",
+            "This install reads its settings from {}, outside your compose folder, and the Docker socket proxy will not let the update helper read it. Add the settings file's full path (for example /opt/stack/.env), not its folder, to CASHPILOT_PROXY_BIND_MOUNTS in that settings file, then run docker compose up -d once, or update by hand: {MANUAL}",
             outside.join(", ")
         )));
     }

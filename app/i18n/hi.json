@@ -7572,8 +7572,8 @@
     "source": "a3188d23d503"
   },
   "err.orchestrator.install_reads_settings_outside_your": {
-    "text": "यह इंस्टॉल अपनी सेटिंग्स {outside} से पढ़ता है, जो आपके compose फ़ोल्डर के बाहर है, और Docker सॉकेट प्रॉक्सी अपडेट हेल्पर को इसे पढ़ने नहीं देगा। उस सेटिंग्स फ़ाइल में {bind_mounts_env} में फ़ाइल का फ़ोल्डर जोड़ें, फिर एक बार docker compose up -d चलाएँ, या ख़ुद अपडेट करें: {manual_update}",
-    "source": "246ae058294e"
+    "text": "यह इंस्टॉल अपनी सेटिंग्स {outside} से पढ़ता है, जो आपके compose फ़ोल्डर के बाहर है, और Docker सॉकेट प्रॉक्सी अपडेट हेल्पर को इसे पढ़ने नहीं देगा। उस सेटिंग्स फ़ाइल में {bind_mounts_env} में सेटिंग्स फ़ाइल का पूरा पाथ (जैसे /opt/stack/.env) जोड़ें, उसका फ़ोल्डर नहीं, फिर एक बार docker compose up -d चलाएँ, या ख़ुद अपडेट करें: {manual_update}",
+    "source": "6145d1e387ab"
   },
   "err.orchestrator.install_reads_settings_path_update": {
     "text": "यह इंस्टॉल अपनी सेटिंग्स {env_files} से पढ़ता है, एक ऐसा पाथ जिसे अपडेट हेल्पर माउंट नहीं कर सकता। इसके बजाय अपने compose फ़ोल्डर से अपडेट करें: {manual_update}",

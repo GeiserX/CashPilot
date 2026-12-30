@@ -7572,8 +7572,8 @@
     "source": "a3188d23d503"
   },
   "err.orchestrator.install_reads_settings_outside_your": {
-    "text": "Ta instalacja czyta ustawienia z {outside}, spoza twojego folderu compose, a proxy gniazda Docker nie pozwoli pomocnikowi aktualizacji go odczytać. Dodaj folder tego pliku do {bind_mounts_env} w tym pliku ustawień, a potem raz uruchom docker compose up -d, albo zaktualizuj ręcznie: {manual_update}",
-    "source": "246ae058294e"
+    "text": "Ta instalacja czyta ustawienia z {outside}, spoza twojego folderu compose, a proxy gniazda Docker nie pozwoli pomocnikowi aktualizacji go odczytać. Dodaj pełną ścieżkę pliku ustawień (na przykład /opt/stack/.env), a nie jego folder, do {bind_mounts_env} w tym pliku ustawień, a potem raz uruchom docker compose up -d, albo zaktualizuj ręcznie: {manual_update}",
+    "source": "6145d1e387ab"
   },
   "err.orchestrator.install_reads_settings_path_update": {
     "text": "Ta instalacja czyta ustawienia z {env_files}, czyli ze ścieżki, której pomocnik aktualizacji nie może zamontować. Zamiast tego zaktualizuj z folderu compose: {manual_update}",

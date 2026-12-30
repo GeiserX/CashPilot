@@ -7572,8 +7572,8 @@
     "source": "a3188d23d503"
   },
   "err.orchestrator.install_reads_settings_outside_your": {
-    "text": "Ця інсталяція читає налаштування з {outside}, поза вашою папкою compose, а проксі сокета Docker не дозволить помічнику оновлення прочитати цей файл. Додайте папку файлу до {bind_mounts_env} у цьому файлі налаштувань, потім один раз виконайте docker compose up -d, або оновіть вручну: {manual_update}",
-    "source": "246ae058294e"
+    "text": "Ця інсталяція читає налаштування з {outside}, поза вашою папкою compose, а проксі сокета Docker не дозволить помічнику оновлення прочитати цей файл. Додайте повний шлях до файлу налаштувань (наприклад, /opt/stack/.env), а не його папку, до {bind_mounts_env} у цьому файлі налаштувань, потім один раз виконайте docker compose up -d, або оновіть вручну: {manual_update}",
+    "source": "6145d1e387ab"
   },
   "err.orchestrator.install_reads_settings_path_update": {
     "text": "Ця інсталяція читає налаштування з {env_files} — це шлях, який помічник оновлення не може змонтувати. Оновіть із вашої папки compose: {manual_update}",

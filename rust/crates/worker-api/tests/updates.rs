@@ -383,6 +383,7 @@ async fn proxy_checks_paths_before_resolved_services() {
     refused(f.clone(), "CASHPILOT_COMPOSE_DIR=/sample").await;
     f["proxy"]["compose_dir"] = json!("/sample/");
     refused(f.clone(), "from /outside, outside").await;
+    refused(f.clone(), "Add the settings file's full path").await;
     f["proxy"]["bind_mounts"] = json!("/outside,/sample-data");
     f["resolved"]["w"] = json!({"security_opt":["no-new-privileges=true"],"volumes":[{"type":"bind","source":"/sample-data/sub"}]});
     refused(
@@ -391,6 +392,9 @@ async fn proxy_checks_paths_before_resolved_services() {
     )
     .await;
     f["resolved"]["w"]["volumes"][0]["source"] = json!("/sample-data");
+    assert_eq!(call("POST", UPDATE, f.clone(), "").await.0, 200);
+    // The settings file's full path is enough; its folder does not have to be listed.
+    f["proxy"]["bind_mounts"] = json!("/outside/settings,/sample-data");
     assert_eq!(call("POST", UPDATE, f.clone(), "").await.0, 200);
     f["resolved"]["w"] = json!({"privileged":true,"cap_add":["CAP_SYS_ADMIN"],"pid":"host"});
     refused(f,"privileged mode, the capabilities SYS_ADMIN, the PID namespace of the host, running without no-new-privileges").await;

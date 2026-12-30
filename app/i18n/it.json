@@ -7572,8 +7572,8 @@
     "source": "a3188d23d503"
   },
   "err.orchestrator.install_reads_settings_outside_your": {
-    "text": "Questa installazione legge le impostazioni da {outside}, fuori dalla tua cartella compose, e il proxy del socket Docker non permette all'helper di aggiornamento di leggerlo. Aggiungi la cartella del file a {bind_mounts_env} in quel file di impostazioni, poi esegui una volta docker compose up -d, oppure aggiorna a mano: {manual_update}",
-    "source": "246ae058294e"
+    "text": "Questa installazione legge le impostazioni da {outside}, fuori dalla tua cartella compose, e il proxy del socket Docker non permette all'helper di aggiornamento di leggerlo. Aggiungi il percorso completo del file di impostazioni (per esempio /opt/stack/.env), non la sua cartella, a {bind_mounts_env} in quel file di impostazioni, poi esegui una volta docker compose up -d, oppure aggiorna a mano: {manual_update}",
+    "source": "6145d1e387ab"
   },
   "err.orchestrator.install_reads_settings_path_update": {
     "text": "Questa installazione legge le impostazioni da {env_files}, un percorso che l'helper di aggiornamento non può montare. Aggiorna invece dalla tua cartella compose: {manual_update}",

@@ -7572,8 +7572,8 @@
     "source": "a3188d23d503"
   },
   "err.orchestrator.install_reads_settings_outside_your": {
-    "text": "Binabasa ng install na ito ang mga setting nito mula sa {outside}, sa labas ng compose folder mo, at hindi papayagan ng Docker socket proxy na basahin ito ng update helper. Idagdag ang folder ng file sa {bind_mounts_env} sa settings file na iyon, saka patakbuhin nang isang beses ang docker compose up -d, o mag-update nang mano-mano: {manual_update}",
-    "source": "246ae058294e"
+    "text": "Binabasa ng install na ito ang mga setting nito mula sa {outside}, sa labas ng compose folder mo, at hindi papayagan ng Docker socket proxy na basahin ito ng update helper. Idagdag ang buong path ng settings file (halimbawa, /opt/stack/.env), hindi ang folder nito, sa {bind_mounts_env} sa settings file na iyon, saka patakbuhin nang isang beses ang docker compose up -d, o mag-update nang mano-mano: {manual_update}",
+    "source": "6145d1e387ab"
   },
   "err.orchestrator.install_reads_settings_path_update": {
     "text": "Binabasa ng install na ito ang mga setting nito mula sa {env_files}, isang path na hindi ma-mount ng update helper. Mag-update na lang mula sa compose folder mo: {manual_update}",

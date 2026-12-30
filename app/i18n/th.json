@@ -7572,8 +7572,8 @@
     "source": "a3188d23d503"
   },
   "err.orchestrator.install_reads_settings_outside_your": {
-    "text": "การติดตั้งนี้อ่านการตั้งค่าจาก {outside} ซึ่งอยู่นอกโฟลเดอร์ compose ของคุณ และพร็อกซีซ็อกเก็ต Docker จะไม่อนุญาตให้ตัวช่วยอัปเดตอ่านไฟล์นั้น โปรดเพิ่มโฟลเดอร์ของไฟล์ลงใน {bind_mounts_env} ในไฟล์การตั้งค่านั้น แล้วรัน docker compose up -d หนึ่งครั้ง หรืออัปเดตด้วยตนเอง: {manual_update}",
-    "source": "246ae058294e"
+    "text": "การติดตั้งนี้อ่านการตั้งค่าจาก {outside} ซึ่งอยู่นอกโฟลเดอร์ compose ของคุณ และพร็อกซีซ็อกเก็ต Docker จะไม่อนุญาตให้ตัวช่วยอัปเดตอ่านไฟล์นั้น โปรดเพิ่มพาธเต็มของไฟล์การตั้งค่า (เช่น /opt/stack/.env) ไม่ใช่โฟลเดอร์ของไฟล์ ลงใน {bind_mounts_env} ในไฟล์การตั้งค่านั้น แล้วรัน docker compose up -d หนึ่งครั้ง หรืออัปเดตด้วยตนเอง: {manual_update}",
+    "source": "6145d1e387ab"
   },
   "err.orchestrator.install_reads_settings_path_update": {
     "text": "การติดตั้งนี้อ่านการตั้งค่าจาก {env_files} ซึ่งเป็นพาธที่ตัวช่วยอัปเดตเมานต์ไม่ได้ โปรดอัปเดตจากโฟลเดอร์ compose ของคุณแทน: {manual_update}",

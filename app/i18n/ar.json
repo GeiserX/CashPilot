@@ -7572,8 +7572,8 @@
     "source": "a3188d23d503"
   },
   "err.orchestrator.install_reads_settings_outside_your": {
-    "text": "يقرأ هذا التثبيت إعداداته من {outside}، خارج مجلد compose الخاص بك، ولن يسمح وكيل مقبس Docker لأداة التحديث المساعدة بقراءته. أضف مجلد الملف إلى {bind_mounts_env} في ملف الإعدادات ذاك، ثم شغّل docker compose up -d مرة واحدة، أو حدّث يدويًا: {manual_update}",
-    "source": "246ae058294e"
+    "text": "يقرأ هذا التثبيت إعداداته من {outside}، خارج مجلد compose الخاص بك، ولن يسمح وكيل مقبس Docker لأداة التحديث المساعدة بقراءته. أضف المسار الكامل لملف الإعدادات (مثلًا /opt/stack/.env)، وليس مجلده، إلى {bind_mounts_env} في ملف الإعدادات ذاك، ثم شغّل docker compose up -d مرة واحدة، أو حدّث يدويًا: {manual_update}",
+    "source": "6145d1e387ab"
   },
   "err.orchestrator.install_reads_settings_path_update": {
     "text": "يقرأ هذا التثبيت إعداداته من {env_files}، وهو مسار لا تستطيع أداة التحديث المساعدة ربطه. حدّث من مجلد compose الخاص بك بدلًا من ذلك: {manual_update}",

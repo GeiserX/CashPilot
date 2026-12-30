@@ -7572,8 +7572,8 @@
     "source": "a3188d23d503"
   },
   "err.orchestrator.install_reads_settings_outside_your": {
-    "text": "Deze installatie leest haar instellingen uit {outside}, buiten je compose-map, en de Docker-socketproxy laat de updatehulp dat niet lezen. Voeg de map van het bestand toe aan {bind_mounts_env} in dat instellingenbestand en voer daarna één keer docker compose up -d uit, of werk met de hand bij: {manual_update}",
-    "source": "246ae058294e"
+    "text": "Deze installatie leest haar instellingen uit {outside}, buiten je compose-map, en de Docker-socketproxy laat de updatehulp dat niet lezen. Voeg het volledige pad van het instellingenbestand (bijvoorbeeld /opt/stack/.env), niet de map ervan, toe aan {bind_mounts_env} in dat instellingenbestand en voer daarna één keer docker compose up -d uit, of werk met de hand bij: {manual_update}",
+    "source": "6145d1e387ab"
   },
   "err.orchestrator.install_reads_settings_path_update": {
     "text": "Deze installatie leest haar instellingen uit {env_files}, een pad dat de updatehulp niet kan koppelen. Werk in plaats daarvan bij vanuit je compose-map: {manual_update}",
