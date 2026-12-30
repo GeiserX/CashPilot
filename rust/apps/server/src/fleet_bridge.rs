@@ -257,6 +257,15 @@ enum PersistErr {
     Internal,
 }
 
+/// Whether an enrollment token enrolled `client_id`. A read that fails is an error, never "no".
+fn enrolled_by_token(conn: &rusqlite::Connection, client_id: &str) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM enrollment_tokens WHERE client_id = ?1)",
+        [client_id],
+        |r| r.get(0),
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 fn persist_enroll_tx(
     store: &ServerStore,
@@ -277,13 +286,8 @@ fn persist_enroll_tx(
     conn.execute_batch("BEGIN IMMEDIATE")
         .map_err(|_| PersistErr::Internal)?;
     let tx_res = (|| -> Result<(i64, Option<String>), PersistErr> {
-        let token_bound = conn
-            .query_row(
-                "SELECT 1 FROM enrollment_tokens WHERE client_id = ?1 LIMIT 1",
-                [effective_cid],
-                |_| Ok(true),
-            )
-            .unwrap_or(false);
+        let token_bound =
+            enrolled_by_token(conn, effective_cid).map_err(|_| PersistErr::Internal)?;
         if token_bound {
             return Err(PersistErr::Unauthorized(
                 "Invalid or missing per-worker API key",
@@ -298,7 +302,6 @@ fn persist_enroll_tx(
                     rusqlite::params![row_id, effective_cid],
                     |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
                 )
-                .ok()
             } else {
                 conn.query_row(
                     "SELECT id, api_key_enc, COALESCE(key_confirmed, 0), key_issued_at \
@@ -306,8 +309,9 @@ fn persist_enroll_tx(
                     [effective_cid],
                     |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
                 )
-                .ok()
-            };
+            }
+            .optional()
+            .map_err(|_| PersistErr::Internal)?;
 
         match (existing_row_id, current_row) {
             (Some(_), None) => Err(PersistErr::Unauthorized(
@@ -452,6 +456,55 @@ fn is_valid_heartbeat_entry(item: &Value) -> bool {
         .is_some_and(|s| !s.trim().is_empty())
 }
 
+/// Every state a worker reports for a container: Docker's seven, Podman's own three,
+/// `stopped` and `unknown` from the phone and Desktop apps, and `missing` for a proxied
+/// copy or its tunnel.
+const CONTAINER_STATUSES: [&str; 13] = [
+    "created",
+    "running",
+    "paused",
+    "restarting",
+    "removing",
+    "exited",
+    "dead",
+    "configured",
+    "initialized",
+    "stopping",
+    "stopped",
+    "unknown",
+    "missing",
+];
+
+/// Keep the fields the pages show in the form they expect: a known status word (any
+/// other becomes `unknown`), and numbers for the stats and the copy number (anything
+/// else becomes null, which reads as not measured, or as the first copy). A number
+/// sent as text stays a number.
+fn normalize_container_entry(item: &mut Value) {
+    let Some(entry) = item.as_object_mut() else {
+        return;
+    };
+    for key in ["status", "tunnel_status"] {
+        if let Some(value) = entry.get_mut(key).filter(|v| !v.is_null()) {
+            let word = value.as_str().unwrap_or("unknown").trim();
+            let word = word.to_ascii_lowercase();
+            // An empty word is a container Docker gave no state for.
+            let known = word.is_empty() || CONTAINER_STATUSES.contains(&word.as_str());
+            *value = json!(if known { word.as_str() } else { "unknown" });
+        }
+    }
+    for key in ["cpu_percent", "memory_mb"] {
+        if let Some(value) = entry.get_mut(key).filter(|v| !v.is_number()) {
+            let number = value.as_str().and_then(|s| s.trim().parse::<f64>().ok());
+            // `json!` writes null for a number that is not finite.
+            *value = json!(number);
+        }
+    }
+    if let Some(value) = entry.get_mut("instance").filter(|v| !v.is_number()) {
+        let number = value.as_str().and_then(|s| s.trim().parse::<i64>().ok());
+        *value = json!(number);
+    }
+}
+
 fn sanitize_heartbeat_payload(payload: &mut Value) {
     let Some(obj) = payload.as_object_mut() else {
         return;
@@ -467,6 +520,14 @@ fn sanitize_heartbeat_payload(payload: &mut Value) {
 
     if let Some(arr) = obj.get_mut("containers").and_then(Value::as_array_mut) {
         arr.retain(is_valid_heartbeat_entry);
+        arr.iter_mut().for_each(normalize_container_entry);
+    }
+    if let Some(arr) = obj
+        .get_mut("system_info")
+        .and_then(|info| info.get_mut("proxied"))
+        .and_then(Value::as_array_mut)
+    {
+        arr.iter_mut().for_each(normalize_container_entry);
     }
     if let Some(arr) = obj.get_mut("apps").and_then(Value::as_array_mut) {
         arr.retain(is_valid_heartbeat_entry);
@@ -605,24 +666,22 @@ fn authenticate_heartbeat_for_cid(
         });
     }
 
-    let (row, enrolled_by_token) = auth.store.with_connection(|conn| {
-        let row: Option<(i64, Option<String>, i64, Option<String>)> = conn
+    type KeyRow = (i64, Option<String>, i64, Option<String>);
+    let read = auth.store.with_connection(|conn| -> rusqlite::Result<_> {
+        let row: Option<KeyRow> = conn
             .query_row(
                 "SELECT id, api_key_enc, COALESCE(key_confirmed, 0), key_issued_at \
                  FROM workers WHERE client_id = ?1",
                 [cid],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
-            .ok();
-        let token_bound = conn
-            .query_row(
-                "SELECT 1 FROM enrollment_tokens WHERE client_id = ?1 LIMIT 1",
-                [cid],
-                |_| Ok(true),
-            )
-            .unwrap_or(false);
-        (row, token_bound)
+            .optional()?;
+        Ok((row, enrolled_by_token(conn, cid)?))
     });
+    // A worker drops its key on 401 only, so a failed read must not look like one.
+    let Ok((row, enrolled_by_token)) = read else {
+        return Err(StatusCode::INTERNAL_SERVER_ERROR.into_response());
+    };
 
     match principal {
         WorkerPrincipal::OwnKey {
@@ -763,12 +822,14 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
     let (identity, move_to) = if !candidate_move.is_empty() {
         let old_exists = auth.store.with_connection(|conn| {
             conn.query_row(
-                "SELECT 1 FROM workers WHERE client_id = ?1 LIMIT 1",
+                "SELECT EXISTS(SELECT 1 FROM workers WHERE client_id = ?1)",
                 [base_identity],
-                |_| Ok(true),
+                |r| r.get::<_, bool>(0),
             )
-            .unwrap_or(false)
         });
+        let Ok(old_exists) = old_exists else {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        };
         if !old_exists {
             (candidate_move, "")
         } else {
@@ -955,7 +1016,8 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
                                 ))
                             },
                         )
-                        .ok();
+                        .optional()
+                        .map_err(|_| PersistErr::Internal)?;
                     let Some((token_id, upgrade_mode, used_at, bound_cid, revoked_at, expires_at)) =
                         token_row
                     else {
@@ -972,7 +1034,8 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
                             [effective_cid],
                             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
                         )
-                        .ok();
+                        .optional()
+                        .map_err(|_| PersistErr::Internal)?;
 
                     // Lost-reply reissue for the same token and same client_id inside confirm window.
                     // Match 3.x `app/database.py:claim_enrollment_token`: never update the worker
@@ -1497,6 +1560,16 @@ struct EarningsImportInput {
     readings: Vec<EarningsReadingInput>,
 }
 
+/// A currency code as the product writes them: letters and digits (`USD`, `P2P`, `POINTS`),
+/// with the separators a token or a network name can carry.
+fn is_currency_code(code: &str) -> bool {
+    code.len() <= 32
+        && code.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '$')
+        && code
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "$._-".contains(c))
+}
+
 /// Authenticated `POST /api/workers/earnings-import` (mounted on both 8080 and 8443 TLS).
 /// Port of `app/main.py:15886-15970`.
 struct ImportRow {
@@ -1709,6 +1782,10 @@ async fn handle_earnings_import(
             .filter(|s| !s.is_empty())
             .unwrap_or("USD")
             .to_ascii_uppercase();
+        if !is_currency_code(&currency) {
+            skipped.insert(slug.to_owned());
+            continue;
+        }
         let account_id = match r.account_id {
             AccountIdField::Value(v) => v,
             AccountIdField::Omitted | AccountIdField::ExplicitNull => String::new(),
@@ -1723,6 +1800,8 @@ async fn handle_earnings_import(
             account_id,
         });
     }
+    // Desktop counts each reading of a skipped service as not imported, so none of them is.
+    rows.retain(|row| !skipped.contains(&row.platform));
 
     // The row this key authenticated; the import re-reads its client_id inside the
     // write transaction, so a concurrent move to a new client_id cannot leave
@@ -1809,14 +1888,18 @@ async fn handle_worker_retire(
             [worker_row_id],
             |r| r.get::<_, String>(0),
         )
-        .ok()
+        .optional()
     });
-    let Some(raw) = sys_info_raw else {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(json!({ "detail": "Worker not found" })),
-        )
-            .into_response();
+    let raw = match sys_info_raw {
+        Ok(Some(raw)) => raw,
+        Ok(None) => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "detail": "Worker not found" })),
+            )
+                .into_response();
+        }
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
     let info: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
     let is_secure_vm = info
@@ -1845,6 +1928,39 @@ async fn handle_worker_retire(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn enrollment_stops_when_a_lookup_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(
+            dir.path(),
+            cashpilot_store_server::OpenOptions {
+                allow_ephemeral_key: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let now = Utc::now();
+        let now_sql = now.format("%Y-%m-%d %H:%M:%S").to_string();
+        let enroll = |existing| {
+            store.with_connection_mut(|conn| {
+                persist_enroll_tx(
+                    &store, conn, existing, "box", "box", "", now, &now_sql, "[]", "[]", "{}",
+                )
+            })
+        };
+        store.with_connection(|conn| {
+            conn.execute_batch("INSERT INTO workers (id, name, url, client_id, key_confirmed) VALUES (1, 'box', '', 'box', 'x')")
+                .unwrap();
+        });
+        assert_eq!(enroll(Some(1)), Err(PersistErr::Internal));
+        assert_eq!(enroll(None), Err(PersistErr::Internal));
+        store.with_connection(|conn| {
+            conn.execute_batch("DELETE FROM workers; DROP TABLE enrollment_tokens")
+                .unwrap();
+        });
+        assert_eq!(enroll(None), Err(PersistErr::Internal));
+    }
 
     #[test]
     fn concurrent_bootstrap_enroll_issues_single_key_for_existing_and_new_rows() {

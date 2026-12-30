@@ -117,6 +117,9 @@
   </footer>
   {% include "_i18n_scripts.html" %}
   <script src="{{ base }}/static/js/delegate.js"></script>
+  {%- if mode == "login" %}
+  <script src="{{ base }}/static/js/session.js?v={{ app_version() }}"></script>
+  {%- endif %}
   {%- if mode == "login" and captcha %}
   <script src="{{ captcha.provider.script_url }}" nonce="{{ csp_nonce(request) }}" async defer></script>
   {%- endif %}

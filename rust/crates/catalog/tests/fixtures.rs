@@ -569,3 +569,33 @@ fn storj_setup_template_extraction_substitution_and_placeholder_guards() {
         assert_eq!(overlay.localized(storj)["docker"]["setup"], english);
     }
 }
+
+#[test]
+fn a_link_that_is_not_a_web_address_goes_and_its_service_stays() {
+    let links = |url: &str| {
+        format!(
+            "website: \"{url}\"\nreferral: {{signup_url: \"{url}\"}}\ncashout: {{dashboard_url: \"{url}\"}}\n"
+        )
+    };
+    for (url, stays) in [
+        ("https://example.org/", true),
+        ("http://192.168.1.9:8080", true),
+        ("", true),
+        ("app:open", false),
+        (" App:open", false),
+        ("ftp://example.org/x", false),
+    ] {
+        let dir = tempdir().unwrap();
+        write(dir.path(), "ok.yml", &service("ok", "active", &links(url)));
+        let catalog = Catalog::load(dir.path()).unwrap();
+        let data = catalog.get("ok").unwrap().data();
+        for link in [
+            data.get("website"),
+            data["referral"].get("signup_url"),
+            data["cashout"].get("dashboard_url"),
+        ] {
+            assert_eq!(link.is_some(), stays, "{url}");
+        }
+        assert_eq!(catalog.diagnostics().len(), usize::from(!stays), "{url}");
+    }
+}

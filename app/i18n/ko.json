@@ -3103,6 +3103,10 @@
     "text": "사용 가능",
     "source": "e674447337e8"
   },
+  "app.dep.change_setting_remove": {
+    "text": "설정을 변경하려면 이 머신에서 {name}을(를) 제거한 뒤 다시 배포하세요. {name}을(를) 제거하면 저장된 설정, 로그인 정보, 프록시 경로가 지워지므로 먼저 기록해 두세요.",
+    "source": "b9ca51897e63"
+  },
   "app.dep.copy_old_name": {
     "text": "• {box}: {copy}에 아직 이전 기기 이름 또는 ID가 있습니다",
     "source": "8485f602d286"
@@ -3134,6 +3138,10 @@
   "app.dep.fill_required": {
     "text": "필수 필드를 모두 입력하십시오",
     "source": "05390cdedaec"
+  },
+  "app.dep.form_no_edit_running": {
+    "text": "복사본 수를 변경하지 않는 한, 이 양식은 이미 {name}을(를) 실행 중인 머신을 변경하지 않습니다.",
+    "source": "c94adbcbb15e"
   },
   "app.dep.instances": {
     "text": "인스턴스",

@@ -1708,6 +1708,111 @@ async fn start_toggleable_ntfy() -> (
     (format!("http://{addr}/alerts"), status, hits)
 }
 
+/// The bell alert of one platform's collector.
+async fn collector_alert(app: &Router, key: &str, platform: &str) -> Value {
+    fetch_bell_alerts(app.clone(), key)
+        .await
+        .into_iter()
+        .find(|a| a["kind"] == "collector" && a["platform"] == platform)
+        .unwrap_or_else(|| panic!("no collector alert for {platform}"))
+}
+
+/// A login that never worked is refused, not expired: `never_read` says so until this
+/// server's collector has read the service once, and never again after that.
+#[tokio::test]
+async fn a_refused_login_is_never_read_until_it_worked_once() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let dir = tempfile::tempdir().unwrap();
+    let accepts = Arc::new(AtomicBool::new(false));
+    let accepts_c = accepts.clone();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let provider = Router::new().route(
+        "/api/app_user/get_balance",
+        get(move || {
+            let ok = accepts_c.load(Ordering::SeqCst);
+            async move {
+                if ok {
+                    (StatusCode::OK, Json(json!({"data": {"balance": 5.5}})))
+                } else {
+                    (StatusCode::UNAUTHORIZED, Json(json!({})))
+                }
+            }
+        }),
+    );
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, provider).await;
+    });
+    let overrides = EndpointOverrides::new().with_base("traffmonetizer", format!("http://{addr}"));
+    let (store, jobs, app, key) = build_live_app(dir.path(), overrides);
+    // Containers run, and no balance was ever read.
+    store
+        .save_deployment("traffmonetizer", "running", "{}")
+        .unwrap();
+    store.set_config("traffmonetizer_token", "made-up").unwrap();
+    // A worker's own reading does not show that the login here ever worked.
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO earnings (platform, balance, currency, date, source) \
+                 VALUES ('traffmonetizer', 1.0, 'USD', '2026-12-01', 'worker-1')",
+                [],
+            )
+        })
+        .unwrap();
+
+    run_collect(&jobs, None).await;
+    let refused = collector_alert(&app, &key, "traffmonetizer").await;
+    assert_eq!(refused["category"], "auth", "{refused}");
+    assert_eq!(refused["never_read"], true, "{refused}");
+
+    accepts.store(true, Ordering::SeqCst);
+    run_collect(&jobs, None).await;
+    assert!(
+        fetch_bell_alerts(app.clone(), &key)
+            .await
+            .iter()
+            .all(|a| a["platform"] != "traffmonetizer")
+    );
+
+    // The same login stops working, then a changed one, which retires the old balance.
+    accepts.store(false, Ordering::SeqCst);
+    for token in ["made-up", "renewed"] {
+        store.set_config("traffmonetizer_token", token).unwrap();
+        run_collect(&jobs, None).await;
+        let expired = collector_alert(&app, &key, "traffmonetizer").await;
+        assert_eq!(expired["category"], "auth", "{expired}");
+        assert!(expired.get("never_read").is_none(), "{token}: {expired}");
+    }
+
+    // Only a refused login carries it: an outage says nothing about the login.
+    let mut outage = LiveBellEntry::simple("collector", "honeygain", "timeout");
+    outage.category = Some("transient".to_owned());
+    jobs.fleet
+        .set_collector_alerts_with_disabled(vec![outage], &jobs.catalog);
+    let outage = collector_alert(&app, &key, "honeygain").await;
+    assert!(outage.get("never_read").is_none(), "{outage}");
+}
+
+/// After a restart the bell is restored from the alerts table and says the same.
+#[tokio::test]
+async fn a_restored_refused_login_says_never_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _jobs, app, key) = build_live_app(dir.path(), EndpointOverrides::new());
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO alerts (kind, subject, message, category, created_at) \
+                 VALUES ('collector', 'honeygain', '401', 'auth', datetime('now'))",
+                [],
+            )
+        })
+        .unwrap();
+    let refused = collector_alert(&app, &key, "honeygain").await;
+    assert_eq!(refused["never_read"], true, "{refused}");
+}
+
 async fn fetch_bell_alerts(app: Router, admin_key: &str) -> Vec<Value> {
     let resp = app
         .oneshot(

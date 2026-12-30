@@ -83,7 +83,7 @@ Earners are closed-source apps from third parties, so CashPilotClub treats each 
 ```bash
 bash <<'CASHPILOT_INSTALL'
 set -eu
-release=v4.0.2
+release=v4.0.3
 checksum=89c1937394c27b8272aff16e31b95c379657013025b10aeb84081a5f3a9a35cd
 url="https://github.com/GeiserX/CashPilot/releases/download/$release/docker-compose.yml"
 
@@ -136,6 +136,13 @@ fi
 
 docker compose -f docker-compose.yml pull --quiet
 docker compose -f docker-compose.yml up -d --pull missing
+
+address=$(docker compose -f docker-compose.yml port cashpilot-ui 8080 2>/dev/null | head -n 1) || address=
+address=${address:-localhost:8080}
+address=${address/#0.0.0.0:/localhost:}
+printf '\nDashboard: http://%s\n' "${address/#\[::\]:/localhost:}"
+echo "On a first install, the setup token is in the server's log. Read it with:"
+echo "  docker logs cashpilot-ui 2>&1 | grep 'Setup token'"
 CASHPILOT_INSTALL
 ```
 

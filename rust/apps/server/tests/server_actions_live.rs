@@ -1417,3 +1417,6 @@ mod deploy_parity;
 
 #[path = "server_actions_live/disconnect_and_proxy_flows.rs"]
 mod disconnect_and_proxy_flows;
+
+#[path = "server_actions_live/status_after_action.rs"]
+mod status_after_action;

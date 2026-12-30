@@ -3103,6 +3103,10 @@
     "text": "Kullanılabilir",
     "source": "e674447337e8"
   },
+  "app.dep.change_setting_remove": {
+    "text": "Bir ayarı değiştirmek için {name} hizmetini bu makineden kaldırıp yeniden dağıtın. {name} kaldırıldığında kayıtlı ayarlar, giriş bilgileri ve proxy rotası silinir; önce bunları not edin.",
+    "source": "b9ca51897e63"
+  },
   "app.dep.copy_old_name": {
     "text": "• {box}: {copy} hâlâ eski cihaz adını veya ID'sini kullanıyor",
     "source": "8485f602d286"
@@ -3134,6 +3138,10 @@
   "app.dep.fill_required": {
     "text": "Tüm zorunlu alanları doldurun",
     "source": "05390cdedaec"
+  },
+  "app.dep.form_no_edit_running": {
+    "text": "Kopya sayısını değiştirmediğiniz sürece bu form, {name} hizmetini zaten çalıştıran bir makineyi değiştirmez.",
+    "source": "c94adbcbb15e"
   },
   "app.dep.instances": {
     "text": "Örnekler",

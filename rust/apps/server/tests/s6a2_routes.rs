@@ -29,6 +29,7 @@ struct Fake {
     block: std::sync::atomic::AtomicBool,
     captcha: std::sync::atomic::AtomicBool,
     unavailable: std::sync::atomic::AtomicBool,
+    listed: std::sync::Mutex<Option<Vec<Value>>>,
     started: tokio::sync::Notify,
     release: tokio::sync::Notify,
     download_body: std::sync::Mutex<Option<Vec<u8>>>,
@@ -69,7 +70,8 @@ impl Client for Fake {
         if self.unavailable.load(Ordering::SeqCst) {
             return Err(Failure::Unavailable);
         }
-        Ok(vec![json!({"name":"one"}), json!({"name":"two"})])
+        let listed = self.listed.lock().unwrap().clone();
+        Ok(listed.unwrap_or_else(|| vec![json!({"name":"one"}), json!({"name":"two"})]))
     }
     async fn download(&self, _: &str) -> Result<Vec<u8>, Failure> {
         if self.download_block.load(Ordering::SeqCst) {
@@ -955,6 +957,35 @@ async fn missing_node_login_is_fallible() {
             Err(Failure::Unavailable)
         ));
     }
+}
+
+/// The provider's list has no lifetime. The node that a worker read shows its own one.
+#[tokio::test]
+async fn the_lifetime_of_the_node_itself_wins_over_the_list_of_the_provider() {
+    let env = setup();
+    let row = |id: &str, amount: Value| {
+        json!({"identity": id, "earnings_myst": 1.75, "lifetime_myst": amount,
+            "lifetime_settled_myst": amount, "lifetime_unsettled_myst": amount})
+    };
+    let unread = row("0xa2", json!(null));
+    *env.fake.listed.lock().unwrap() = Some(vec![
+        row("0xAA", json!(null)),
+        row("0xa1", json!(0.0)),
+        unread.clone(),
+    ]);
+    let own = |id: &str| json!({"node": id, "balance": 3.25, "lifetime": 13.25});
+    env.store
+        .record_node_figures("mysterium", &[own("0xaa"), own("0xa1")], "MYST")
+        .unwrap();
+    let path = "/api/services/mysterium/per-node-earnings";
+    let owner = Some(env.owner_cookie.as_str());
+    let (status, body) = send_json(&env.app, Method::GET, path, owner, None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let read = |id: &str| {
+        json!({"identity": id, "earnings_myst": 1.75, "lifetime_myst": 13.25,
+            "lifetime_settled_myst": 10.0, "lifetime_unsettled_myst": 3.25})
+    };
+    assert_eq!(body, json!([read("0xAA"), read("0xa1"), unread]));
 }
 
 fn incomplete_logins() -> [Config; 3] {

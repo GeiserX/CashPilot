@@ -283,6 +283,7 @@
 
   {% if user %}
   <script nonce="{{ csp_nonce(request) }}">window._userRole = '{{ user.r }}';</script>
+  <script src="{{ base }}/static/js/session.js?v={{ app_version() }}"></script>
   {% endif %}
   <script async src="{{ base }}/static/vendor/chart.js/chart.umd.js?v={{ app_version() }}"></script>
   {% include "_i18n_scripts.html" %}

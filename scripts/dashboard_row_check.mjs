@@ -57,7 +57,7 @@ const build = new Function(
    const capFirst = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '');
    ${grab('statusLabelOf')}
    ${src.slice(src.indexOf('  const STALE_READING_DAYS'), src.indexOf('  function readingAge('))}${grab('readingAge')}
-   ${grab('hasReferral')}${grab('accountLink')}${grab('dashboardLink')}
+   ${grab('hasReferral')}${grab('webLink')}${grab('accountLink')}${grab('dashboardLink')}
    ${grab('renderServiceRow')}
    ${grab('sortServices')}
    return {renderServiceRow, sortServices, setSort: (c, a) => { _sortCol = c; _sortAsc = a; }};`,
@@ -118,14 +118,14 @@ check('blank cashout notes count as no notes', /\sdisabled/.test(claimButton(bla
 
 const modal = {};
 const claim = new Function('api','document','openModal','readingAge','formatCurrency','escapeHtml','t',
-  `${grab('openClaimModal')}; return openClaimModal;`,
+  `${grab('webLink')}; ${grab('openClaimModal')}; return openClaimModal;`,
 )(async () => [pooled], {getElementById: () => modal}, () => {}, () => null, formatCurrency, escapeHtml, en);
 await claim('pooled');
 check('claim shows 60% and $4 remaining', /width:60%/.test(modal.innerHTML) && modal.innerHTML.includes('USD 4.00'), modal.innerHTML);
 const notesModal = {};
 const notesBk = {...breakdown('nodash', 6, 5), cashout: {...breakdown('nodash', 6, 5).cashout, method: 'manual', dashboard_url: '', notes: 'Run the CLI.'}};
 await new Function('api','document','openModal','readingAge','formatCurrency','escapeHtml','t',
-  `${grab('openClaimModal')}; return openClaimModal;`,
+  `${grab('webLink')}; ${grab('openClaimModal')}; return openClaimModal;`,
 )(async () => [notesBk], {getElementById: () => notesModal}, () => {}, () => null, formatCurrency, escapeHtml, en)('nodash');
 check('the payout modal shows the steps and no dashboard button without a URL',
   notesModal.innerHTML.includes('Run the CLI.') && !/<a [^>]*href=/.test(notesModal.innerHTML), notesModal.innerHTML);
@@ -178,7 +178,7 @@ const routedRows = new Function(
    const capFirst = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '');
    ${grab('statusLabelOf')}
    ${src.slice(src.indexOf('  const STALE_READING_DAYS'), src.indexOf('  function readingAge('))}${grab('readingAge')}
-   ${grab('hasReferral')}${grab('accountLink')}${grab('dashboardLink')}
+   ${grab('hasReferral')}${grab('webLink')}${grab('accountLink')}${grab('dashboardLink')}
    ${grab('renderServiceRow')}
    return renderServiceRow;`,
 )(escapeHtml, formatCurrency, () => '', () => '', () => '', () => '', () => '', () => [], () => '', true, true, '', '', '', en);
