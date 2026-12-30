@@ -86,10 +86,9 @@ jobs:
     needs: dedup
     if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' }}
     runs-on: ${{ matrix.os }}
-    # Full runs take 33 to 50 minutes on Ubuntu and Windows. A limit of 50 cut off runs whose
-    # tests had all passed, while they saved the build cache.
-    # Windows needs about 10 more for the upgrade tests, which end an upgrade at each of its steps.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 90 || 75 }}
+    # A full run without a build cache takes up to 75 minutes on Windows, 65 on macOS and 55 on
+    # Ubuntu, and a slow runner needs more. A tighter limit cut off runs whose tests had all passed.
+    timeout-minutes: 110
     strategy:
       fail-fast: false
       matrix:
