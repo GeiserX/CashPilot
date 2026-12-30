@@ -26,9 +26,9 @@ DEFAULT_ROOT = Path(__file__).resolve().parents[3]
 # old answer for this one case.
 IDLEPAY_REFUSED = "IdlePay refused the balance request"
 BEFORE_1440 = {("idlepay", "denied"): {"error_kind": "auth"}}
-# Collectors 3.x gained after the pinned references. A source without one has
-# nothing to replay, so its cases are skipped there. Any other mismatch still fails.
-ADDED_LATER = {"herominers-prl"}
+# Collectors added after both pinned references. A pinned reference has none of
+# them, and every newer source has all of them. Anything else is a mismatch.
+ADDED_LATER = {"herominers-prl", "herominers-quantus"}
 
 
 def require(ok, message):
@@ -125,6 +125,7 @@ def load_web(files):
         RequestError=OSError,
     )
     module("app", __path__=[])
+    module("app.catalog", get_service=lambda slug: None)
     module("app.i18n", t=lambda key, **kwargs: key)
     module("app.database")
     module("app.notify", redact=lambda _: "")
@@ -210,7 +211,8 @@ def check_desktop(files, fixtures):
     go = files["internal/collectors/collectors.go"]
     dispatch = go.split("var collectorDispatch = map[string]collectorFunc{", 1)[1].split("\n}", 1)[0]
     slugs = set(re.findall(r'"([^"]+)":\s*\(\*Registry\)\.', dispatch))
-    expected = fixtures.keys() - (ADDED_LATER - slugs)
+    # The Go app gets no new collectors.
+    expected = fixtures.keys() - ADDED_LATER
     require(slugs == expected, f"desktop dispatch mismatch: {slugs ^ expected}")
     tests = files["internal/collectors/collectors_http_test.go"]
     blocks = re.split(r'\n\s*name:\s*"', tests)[1:]
@@ -303,7 +305,7 @@ async def main():
     require("vast-ai" in fixtures, "missing desktop fixture")
     require(
         {slug for slug, doc in fixtures.items() if any(c["expected"]["state"] == "unknown" for c in doc["cases"])}
-        == {"ocean", "supportxmr", "herominers-kas", "herominers-prl", "2miners-etc", "unmineable"},
+        == {"ocean", "supportxmr", "herominers-kas", "2miners-etc", "unmineable"} | ADDED_LATER,
         "pool unknown-address coverage changed",
     )
     if args.desktop:
@@ -325,9 +327,12 @@ async def main():
     files = read_source(args.source, args.revision, "app/collectors", "app/onchain.py")
     registry = load_web(files)
     web = {slug for slug, doc in fixtures.items() if doc["source"] == "web"}
-    web -= ADDED_LATER - registry.COLLECTOR_MAP.keys()
+    pinned = IDLEPAY_REFUSED not in files["app/collectors/idlepay.py"]
+    if pinned:
+        web -= ADDED_LATER
+        print(f"Not in this older reference, so not replayed: {', '.join(sorted(ADDED_LATER))}")
     require(web == registry.COLLECTOR_MAP.keys(), f"web dispatch mismatch: {web ^ registry.COLLECTOR_MAP.keys()}")
-    older = {} if IDLEPAY_REFUSED in files["app/collectors/idlepay.py"] else BEFORE_1440
+    older = BEFORE_1440 if pinned else {}
     count = 0
     for slug in sorted(web):
         for case in fixtures[slug]["cases"]:
