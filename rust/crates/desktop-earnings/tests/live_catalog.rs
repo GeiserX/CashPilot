@@ -103,8 +103,8 @@ fn every_referral_link_and_code_matches_yaml() {
         );
     }
     assert_eq!(
-        service_count, 79,
-        "expected 79 service YAML files, found {service_count}"
+        service_count, 80,
+        "expected 80 service YAML files, found {service_count}"
     );
 }
 
@@ -118,8 +118,8 @@ fn referral_fixture_matches_catalog() {
         serde_json::from_str(fixture_raw).expect("parse referrals.json");
     assert_eq!(
         fixture.len(),
-        79,
-        "expected 79 services in referral fixture"
+        80,
+        "expected 80 services in referral fixture"
     );
 
     let live_list = cat.list();

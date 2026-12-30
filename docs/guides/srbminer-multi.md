@@ -23,8 +23,7 @@ payout address. Keep your wallet keys and recovery phrase in your wallet.
   [HeroMiners Pearl pool configuration](https://pearl.herominers.com/api/stats)
 - The pool holds the balance until it pays your wallet. If you mine Pearl on
   HeroMiners, add [HeroMiners Pearl](herominers-prl.md) to track that balance.
-  CashPilotClub Desktop does not read it yet. There, and for any other pool,
-  check the balance on the pool's site.
+  For any other pool, check the balance on the pool's site.
 - Check your hosting contract before mining on a rented server. Hetzner Cloud,
   for example, prohibits mining. [Hetzner Cloud terms](https://www.hetzner.com/legal/cloud-server/)
 

@@ -91,6 +91,10 @@
     "signup_url": "https://pearl.herominers.com/",
     "code": ""
   },
+  "herominers-quantus": {
+    "signup_url": "https://quantus.herominers.com/",
+    "code": ""
+  },
   "honeygain": {
     "signup_url": "https://dashboard.honeygain.com/ref/SERGIB4014",
     "code": "SERGIB4014"

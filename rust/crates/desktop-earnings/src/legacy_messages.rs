@@ -2,7 +2,7 @@
 //!
 //! Saved missing-setting messages are matched in their original language.
 
-/// All 22 desktop balance reader slugs in sorted order.
+/// All 24 desktop balance reader slugs in sorted order.
 pub const DESKTOP_READER_SLUGS: &[&str] = &[
     "2miners-etc",
     "anyone-protocol",
@@ -12,6 +12,8 @@ pub const DESKTOP_READER_SLUGS: &[&str] = &[
     "earnfm",
     "grass",
     "herominers-kas",
+    "herominers-prl",
+    "herominers-quantus",
     "honeygain",
     "idlepay",
     "iproyal",

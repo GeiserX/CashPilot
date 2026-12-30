@@ -47,9 +47,9 @@ Existing server settlement counters flow into `Reading::earned`.
 
 ## Desktop pools
 
-Both layouts support `2miners-etc`, `herominers-kas`, `ocean`, `supportxmr`
-and `unmineable`. For these slugs, `write_desktop` still refuses a successful
-reading. Use `write_desktop_pool(&mut store, &stream, &output, unix_seconds,
+Both layouts support `2miners-etc`, `herominers-kas`, `herominers-prl`,
+`herominers-quantus`, `ocean`, `supportxmr` and `unmineable`. For these
+slugs, `write_desktop` still refuses a successful reading. Use `write_desktop_pool(&mut store, &stream, &output, unix_seconds,
 fx_rate_usd, pool_hash)` with a nonblank, already-resolved `&str` from the
 trusted caller. It appends through the same validation and writer lock,
 persists the supplied string verbatim in `pool_address_hash` and ignores
