@@ -68,6 +68,19 @@ check('its text is escaped', list.innerHTML.includes('&lt;192.168.50.100&gt;') &
 await run.renderAttention([svc([])], workers);
 check('no hint, no row', !list.innerHTML.includes('Needs fixing') && run.count() === 0);
 
+// A copy the person stopped is no fault; one that ended by itself, or that the
+// worker holds back, is.
+const ended = extra => [{
+  slug: 'mysterium', name: 'MystNodes',
+  instance_details: [{node: 'nas', worker_id: 7, status: 'exited', instance: 1, hints: [], ...extra}],
+}];
+await run.renderAttention(ended({stopped_by_user: true}), workers);
+check('a copy the person stopped is not listed', !list.innerHTML.includes('MystNodes') && run.count() === 0);
+await run.renderAttention(ended({}), workers);
+check('a copy that ended by itself is listed as Down', list.innerHTML.includes('>Down<') && run.count() === 1);
+await run.renderAttention(ended({held: true, held_reason: 'no fence'}), workers);
+check('a copy the worker holds back is listed', list.innerHTML.includes('MystNodes') && run.count() === 1);
+
 if (bad) {
   console.error(`${bad} check(s) failed`);
   process.exit(1);

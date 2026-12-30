@@ -11,6 +11,7 @@
 
 use crate::collect::{Collected, KIND_UNREAD, ProviderError, scrub_credentials};
 use crate::{fields, noderead};
+use cashpilot_collectors::number;
 use cashpilot_collectors_live::{EndpointOverrides, HttpClient};
 use cashpilot_desktop_app::BoxFuture;
 use cashpilot_desktop_app::i18n::say;
@@ -25,7 +26,8 @@ pub const DEFAULT_BASE: &str = "https://my.mystnodes.com";
 pub type NodeReaderFn =
     Arc<dyn Fn(String) -> BoxFuture<'static, Result<Vec<noderead::Reading>, String>> + Send + Sync>;
 
-/// Node identity, status and earnings saved in the service details.
+/// Node identity, status and earnings saved in the service details. An amount is `None`,
+/// `null` in the JSON, when it is not known. It is never 0 for that reason.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MystNode {
@@ -35,10 +37,10 @@ pub struct MystNode {
     pub country: String,
     pub version: String,
     pub online: bool,
-    pub earnings30d_myst: f64,
-    pub lifetime_myst: f64,
-    pub lifetime_settled_myst: f64,
-    pub lifetime_unsettled_myst: f64,
+    pub earnings30d_myst: Option<f64>,
+    pub lifetime_myst: Option<f64>,
+    pub lifetime_settled_myst: Option<f64>,
+    pub lifetime_unsettled_myst: Option<f64>,
 }
 
 fn round_dp(v: f64, places: i32) -> f64 {
@@ -57,9 +59,9 @@ pub fn with_node_readings(mut nodes: Vec<MystNode>, read: &[noderead::Reading]) 
         let mut found = false;
         for node in &mut nodes {
             if node.identity.eq_ignore_ascii_case(&reading.node) {
-                node.lifetime_myst = lifetime;
-                node.lifetime_unsettled_myst = unsettled;
-                node.lifetime_settled_myst = settled;
+                node.lifetime_myst = Some(lifetime);
+                node.lifetime_unsettled_myst = Some(unsettled);
+                node.lifetime_settled_myst = Some(settled);
                 found = true;
             }
         }
@@ -67,9 +69,9 @@ pub fn with_node_readings(mut nodes: Vec<MystNode>, read: &[noderead::Reading]) 
             nodes.push(MystNode {
                 identity: reading.node.clone(),
                 online: true,
-                lifetime_myst: lifetime,
-                lifetime_unsettled_myst: unsettled,
-                lifetime_settled_myst: settled,
+                lifetime_myst: Some(lifetime),
+                lifetime_unsettled_myst: Some(unsettled),
+                lifetime_settled_myst: Some(settled),
                 ..Default::default()
             });
         }
@@ -174,7 +176,7 @@ pub async fn collect_mysterium(
     let total = total_resp
         .json()
         .get("earningsTotal")
-        .and_then(|v| v.as_f64())
+        .and_then(number)
         .ok_or_else(|| ProviderError {
             message: "MystNodes total earnings response missing earningsTotal".to_owned(),
             kind: String::new(),
@@ -269,24 +271,22 @@ async fn collect_myst_per_node(
     let mut nodes = Vec::new();
     if let Some(arr) = body.get("nodes").and_then(|v| v.as_array()) {
         for n in arr {
-            let earnings30d: f64 = n
+            // The list has one entry per service, so an empty one means nothing was earned.
+            // Without the list, or with an entry that cannot be read, the sum is not known.
+            let earnings30d = n
                 .get("earnings")
                 .and_then(|v| v.as_array())
-                .map(|earns| {
+                .and_then(|earns| {
                     earns
                         .iter()
-                        .filter_map(|e| e.get("etherAmount").and_then(|x| x.as_f64()))
-                        .sum()
-                })
-                .unwrap_or(0.0);
-            let lt = n.get("lifetimeEarnings");
-            let num = |k: &str| {
-                lt.and_then(|obj| obj.get(k))
-                    .and_then(|v| {
-                        v.as_f64()
-                            .or_else(|| v.as_str().and_then(|s| s.parse::<f64>().ok()))
-                    })
-                    .unwrap_or(0.0)
+                        .map(|e| e.get("etherAmount").and_then(number))
+                        .sum::<Option<f64>>()
+                });
+            let lifetime = |k: &str| {
+                n.get("lifetimeEarnings")
+                    .and_then(|obj| obj.get(k))
+                    .and_then(number)
+                    .map(|v| round_dp(v, 6))
             };
             nodes.push(MystNode {
                 identity: n
@@ -318,10 +318,10 @@ async fn collect_myst_per_node(
                     .pointer("/nodeStatus/online")
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false),
-                earnings30d_myst: round_dp(earnings30d, 6),
-                lifetime_myst: round_dp(num("totalEther"), 6),
-                lifetime_settled_myst: round_dp(num("settledEther"), 6),
-                lifetime_unsettled_myst: round_dp(num("unsettledEther"), 6),
+                earnings30d_myst: earnings30d.map(|v| round_dp(v, 6)),
+                lifetime_myst: lifetime("totalEther"),
+                lifetime_settled_myst: lifetime("settledEther"),
+                lifetime_unsettled_myst: lifetime("unsettledEther"),
             });
         }
     }

@@ -22,6 +22,31 @@ commands, and [Backing up node identities](https://geiserx.github.io/CashPilot/b
 
 ---
 
+## 4.0.3: confirm an owner's password change and a new owner
+
+**What changes.** Two changes now ask the signed-in owner for their own current
+password: setting the password of an owner account with
+`POST /api/users/{id}/password`, and making somebody an owner with
+`PATCH /api/users/{id}`.
+
+- The request takes the password in a new field, `step_up_password`. Without it,
+  the answer is 403 and `detail.error` is `step_up_required`. With a wrong
+  password, `detail.error` is `step_up_failed`.
+- After five wrong passwords in five minutes, the answer is 429 with a
+  `Retry-After` header. `POST /api/users/me/password`, the change of your own
+  password, now has the same limit.
+- Nothing changes for viewer and writer accounts: an owner still sets their
+  password and role without a confirmation. The admin API key still cannot set an
+  owner's password or make an owner.
+
+**What to do.** Nothing if you use the dashboard. If a script signs in as an
+owner and makes one of these two changes, send that owner's current password as
+`step_up_password`. If you lost the owner's password,
+`docker exec cashpilot-ui python -m app.users reset-password <name>` works as before and
+does not ask for the old one.
+
+---
+
 ## 4.0.2: socket proxy refuses nested bind paths
 
 **Affects you if** you set `CASHPILOT_PROXY_BIND_MOUNTS` or `CASHPILOT_COMPOSE_DIR` and one listed folder sits inside another (for example, both `/mnt/user/storj` and `/mnt/user/storj/data`, or a path inside `CASHPILOT_COMPOSE_DIR`). Default installs leave both variables unset and are not affected.

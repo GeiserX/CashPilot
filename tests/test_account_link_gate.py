@@ -41,7 +41,7 @@ const grab = (name, optional) => {
 };
 const constsStart = src.indexOf('  const CLAIM_TAGS = {');
 const constsEnd = src.indexOf('\n', src.indexOf('  const CLAIM_RESULTS = ['));
-const fns = [['hasReferral', true], ['accountLink', true], ['citationLink', true], ['claimTime'], ['claimWindow'], ['claimResult'],
+const fns = [['hasReferral', true], ['webLink', true], ['accountLink', true], ['citationLink', true], ['claimTime'], ['claimWindow'], ['claimResult'],
   ['claimAmount'], ['claimAutoReason'], ['claimPausedText'], ['claimResumeButton'], ['claimAutoSwitch'],
   ['claimAutoState'], ['loadDailyRewardCard']].map(([n, o]) => grab(n, o)).join('\n');
 const el = { 'daily-reward-card': { style: {} }, 'daily-reward-body': { innerHTML: '' } };

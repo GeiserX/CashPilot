@@ -9,7 +9,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use axum::{Json, Router, http::StatusCode, middleware, response::IntoResponse};
+use axum::{
+    Json, Router,
+    http::{HeaderValue, StatusCode, header},
+    middleware,
+    response::IntoResponse,
+};
 use cashpilot_config::secrets::Secret;
 use cashpilot_contracts::VersionInfo;
 use cashpilot_health::{Server as HealthServer, version_routes};
@@ -123,6 +128,26 @@ async fn not_found() -> impl IntoResponse {
         StatusCode::NOT_FOUND,
         Json(json!({ "detail": "Not Found" })),
     )
+}
+
+/// Pages and API answers are never stored by a cache, unless the route set its own
+/// `Cache-Control`. Static files, script bundles, health and version stay as they are.
+async fn set_cache_headers(
+    request: axum::extract::Request,
+    next: middleware::Next,
+) -> axum::response::Response {
+    let path = request.uri().path();
+    let public = path.starts_with("/static/")
+        || path.starts_with("/i18n/")
+        || matches!(path, "/api/health" | "/api/version");
+    let mut response = next.run(request).await;
+    if !public {
+        response
+            .headers_mut()
+            .entry(header::CACHE_CONTROL)
+            .or_insert(HeaderValue::from_static("no-store"));
+    }
+    response
 }
 
 /// Mirror 3.x `app/main.py:_validation_error_handler` (lines 4237-4247): strip `input` and `ctx`
@@ -637,6 +662,7 @@ fn build_routers_inner(
     // 1. base_path::apply (strips trusted proxy prefix & inserts RequestBasePath)
     // 2. enforce_server_auth (CSRF, Bearer/Session/Worker/Metrics auth, role guards)
     // 3. inject_verified_callers (bridges verified Principal -> crate Caller types)
+    // set_cache_headers wraps 2 and 3, so refusals and redirects get the header too.
     let mut authenticated_ui = primary
         .layer(middleware::from_fn(store_bridge::inject_verified_callers))
         .layer(middleware::from_fn(crate::worker_routes::validate))
@@ -644,7 +670,8 @@ fn build_routers_inner(
         .layer(middleware::from_fn_with_state(
             auth.clone(),
             enforce_server_auth,
-        ));
+        ))
+        .layer(middleware::from_fn(set_cache_headers));
     if cfg.metrics_enabled {
         // Outside the auth layer, so route-level 401/403 answers are counted as in 3.x.
         authenticated_ui =
@@ -683,4 +710,44 @@ fn build_routers_inner(
         image_tick,
         restore_sweep,
     })
+}
+
+#[cfg(test)]
+mod cache_header_tests {
+    use super::*;
+    use axum::{
+        body::Body,
+        http::{Method, Request},
+        routing::get,
+    };
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn a_route_keeps_its_own_cache_control() {
+        let app = Router::new()
+            .route(
+                "/own",
+                get(|| async { ([(header::CACHE_CONTROL, "private, max-age=60")], "own") }),
+            )
+            .route("/none", get(|| async { "none" }).post(|| async { "form" }))
+            .layer(middleware::from_fn(set_cache_headers));
+        for (method, path, want) in [
+            (Method::GET, "/own", Some("private, max-age=60")),
+            (Method::GET, "/none", Some("no-store")),
+            (Method::POST, "/none", Some("no-store")),
+        ] {
+            let request = Request::builder()
+                .method(method)
+                .uri(path)
+                .body(Body::empty())
+                .unwrap();
+            let response = app.clone().oneshot(request).await.unwrap();
+            let values: Vec<_> = response
+                .headers()
+                .get_all(header::CACHE_CONTROL)
+                .iter()
+                .collect();
+            assert_eq!(values, Vec::from_iter(want), "{path}");
+        }
+    }
 }

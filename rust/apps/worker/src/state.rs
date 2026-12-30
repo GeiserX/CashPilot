@@ -451,8 +451,8 @@ impl WorkerState {
         );
         let client_id = auth.worker_name.clone();
         let mut proxy_start_key = [0u8; 32];
-        let _ =
-            ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut proxy_start_key);
+        ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut proxy_start_key)
+            .expect("CSPRNG failed");
         let http_client = heartbeat::build_http_client()
             .expect("production worker TLS HTTP client must build cleanly");
         Self {

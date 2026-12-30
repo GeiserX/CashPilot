@@ -7,6 +7,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
+use cashpilot_collectors_live::providers::mysterium;
 use cashpilot_fleet_summary_api::egress::quality;
 use cashpilot_server_auth::{GuardDeferred, Principal, Role, request_messages};
 use serde_json::{Value, json};
@@ -598,9 +599,10 @@ async fn nodes(State(ctx): State<Ctx>, Path(slug): Path<String>) -> Answer {
         .get(&slug)
         .is_some_and(|svc| svc.data()["collector"]["per_node_earnings"] == true);
     if can_query_nodes(&slug, declared, &config) {
-        return Ok(Json(Value::Array(
-            ctx.client.nodes(&slug, &config).await.map_err(failed)?,
-        )));
+        let mut nodes = ctx.client.nodes(&slug, &config).await.map_err(failed)?;
+        let readings = ctx.store.list_node_readings(&slug).map_err(failed)?;
+        mysterium::with_node_readings(&mut nodes, &readings);
+        return Ok(Json(Value::Array(nodes)));
     }
     Ok(Json(json!([])))
 }

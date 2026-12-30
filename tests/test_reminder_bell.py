@@ -506,7 +506,7 @@ const fns = new Function('document', 'escapeHtml', 'api', '_isOwner', '_canWrite
    function refreshAttentionOnAlertChange() { return null; }
    function notifyDevicesHtml() { return ''; }
    ${grab('function hasReferral')}
-   ${grab('function accountLink')}
+   ${grab('function webLink')}${grab('function accountLink')}
    ${grab('function pollKey')}
    ${grab('function isCollectorFailure')}
    ${grab('function isCollectorProblem')}
@@ -686,3 +686,39 @@ class TestBellRenderer:
 
     def test_only_the_owner_dismisses_the_tax_reminder(self):
         assert "taxReminderDone" not in _render([TAX], owner=False, write=True)["html"]
+
+
+def test_a_login_that_never_worked_is_refused_not_expired():
+    alert = {"kind": "collector", "category": "auth", "platform": "honeygain", "error": "401"}
+    refused = _render([{**alert, "never_read": True}])["html"]
+    assert "honeygain — Login refused" in refused
+    assert "expired" not in refused
+    # Once the login has worked, the server drops the flag.
+    assert "honeygain — credential expired" in _render([alert])["html"]
+
+
+@pytest.mark.parametrize(
+    ("doc", "shown"),
+    [
+        ("https://example.org/income-export/", 1),
+        ("", 0),
+        ("https://", 0),
+        ("//example.org/x", 0),
+        ("app:open", 0),
+    ],
+)
+def test_the_tax_guide_button_needs_a_web_address(doc, shown):
+    tax = {
+        "kind": "reminder",
+        "category": "tax_export",
+        "platform": "CashPilotClub",
+        "error": "Download it",
+        "year": 2026,
+        "phase": "closed",
+        "url": "/payouts#income-export-title",
+        "doc": doc,
+    }
+    drawn = json.dumps(_render([tax]))
+    assert drawn.count("/payouts#income-export-title") == 1
+    assert drawn.count("noopener") == shown
+    assert 'href=\\"\\"' not in drawn

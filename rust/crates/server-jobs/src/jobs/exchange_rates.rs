@@ -403,6 +403,17 @@ async fn fetch_crypto(client: &HttpClient, base: &str) -> CryptoFetch {
     out
 }
 
+/// A currency code as the product writes them: letters and digits, with the
+/// separators a token or network name can carry. Matches the earnings-import rule.
+fn is_fiat_code(code: &str) -> bool {
+    !code.is_empty()
+        && code.len() <= 32
+        && code.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '$')
+        && code
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "$._-".contains(c))
+}
+
 /// Port of `app/exchange_rates.py:_fetch_fiat` (`151-169`).
 /// Returns `Some(new_rates)` (`"USD": 1.0` plus every Frankfurter rate as `float()`
 /// gives it, zeros and negatives included; `to_usd` ignores rates that are not
@@ -421,6 +432,11 @@ async fn fetch_fiat(client: &HttpClient, base: &str) -> Option<BTreeMap<String, 
     new_rates.insert("USD".to_owned(), 1.0);
     if let Some(raw_rates) = obj.get("rates") {
         for (code, raw_rate) in raw_rates.as_object()? {
+            // The code becomes a currency key the dashboard shows, so a value
+            // from the rate provider that is not a currency code is dropped here.
+            if !is_fiat_code(code) {
+                continue;
+            }
             new_rates.insert(code.clone(), py_float(raw_rate)?);
         }
     }
@@ -584,5 +600,21 @@ mod tests {
             quote_bases(&only_fiat),
             (DEFAULT_COINGECKO_BASE, "http://fiat")
         );
+    }
+}
+
+#[cfg(test)]
+mod fiat_code_tests {
+    use super::is_fiat_code;
+
+    #[test]
+    fn a_currency_code_is_accepted_and_other_text_is_not() {
+        assert!(is_fiat_code("USD"));
+        assert!(is_fiat_code("EUR"));
+        assert!(is_fiat_code("P2P"));
+        assert!(!is_fiat_code(""));
+        assert!(!is_fiat_code("<b>"));
+        assert!(!is_fiat_code("a b"));
+        assert!(!is_fiat_code(&"X".repeat(33)));
     }
 }
