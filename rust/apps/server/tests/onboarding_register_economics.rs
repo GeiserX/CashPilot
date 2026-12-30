@@ -979,9 +979,9 @@ async fn security_headers_match_3x_across_pages_api_static_errors_redirects_and_
             .unwrap_or("");
         for part in [
             "default-src 'self'",
-            "script-src 'self' https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js 'nonce-",
-            "style-src 'self' https://fonts.googleapis.com 'unsafe-inline'",
-            "font-src 'self' https://fonts.gstatic.com",
+            "script-src 'self' 'nonce-",
+            "style-src 'self' 'unsafe-inline'",
+            "font-src 'self'",
             "img-src 'self' data:",
             "connect-src 'self'",
             if framed {

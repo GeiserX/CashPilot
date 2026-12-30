@@ -33,6 +33,8 @@ REASON_CALL = re.compile(r"""(?<![\w$])_?[Rr]eason\(\s*(['"])(reason\.[^'"]+)\1\
 RUST_REASON_CALL = re.compile(r"""HeldReason::coded\(\s*"(reason\.[^"]+)"\s*,""")
 # Nested API keys share a prefix with the two provider hostnames in ip_checks.rs.
 RUST_SERVER_API_KEY = re.compile(r'"(api\.(?!(?:ipapi\.is|abuseipdb\.com)")[a-z0-9_]+(?:\.[a-z0-9_]+)*)"')
+# Keys the Rust worker's isolation check asks for.
+RUST_ISOLATION_KEY = re.compile(r'"(isolation_check\.[a-z0-9_]+(?:\.[a-z0-9_]+)*)"')
 # Any t( that is not a lone literal key: t(key), t(`a.${b}`), t('a.' ~ b), t('a' + b).
 ANY_CALL = re.compile(r"""(?<![\w$])t\((?!\s*\))(?!\s*(['"])[^'"]+\1\s*[,)])""")
 LISTED = re.compile(r"i18n-keys:\s*([\w.\-]+(?:\s*,\s*[\w.\-]+)*)")
@@ -79,6 +81,7 @@ def _scan() -> tuple[set[str], list[str]]:
     for path in sorted((ROOT / "rust/apps/worker/src").rglob("*.rs")):
         text = path.read_text(encoding="utf-8")
         used.update(m.group(1) for m in RUST_REASON_CALL.finditer(text))
+        used.update(m.group(1) for m in RUST_ISOLATION_KEY.finditer(text))
     for path in sorted((ROOT / "rust/apps/server/src").rglob("*.rs")):
         text = path.read_text(encoding="utf-8")
         used.update(m.group(1) for m in RUST_SERVER_API_KEY.finditer(text))

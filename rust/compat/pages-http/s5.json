@@ -411,9 +411,9 @@
       "/i18n/en.js",
       "identity",
       200,
-      327691,
+      328042,
       {
-        "etag": "\"7772825e10033e86\"",
+        "etag": "\"aba910d326cdcb50\"",
         "last-modified": null,
         "content-encoding": null,
         "vary": "Accept-Encoding"
@@ -424,9 +424,9 @@
       "/i18n/en.js",
       "gzip",
       200,
-      327691,
+      328042,
       {
-        "etag": "\"7772825e10033e86\"",
+        "etag": "\"aba910d326cdcb50\"",
         "last-modified": null,
         "content-encoding": "gzip",
         "vary": "Accept-Encoding"
@@ -450,27 +450,27 @@
         "/": [
           200,
           null,
-          "071330d5d56514f660d8ee15285bc745264c7584d8d5ba1a12bad0a95fe48721"
+          "5e9b11dbc5af0692831ae494d237de1a4b9a5dc8970a5bebd8aa8e438e1a2b65"
         ],
         "/setup": [
           200,
           null,
-          "5912cdc850bec20a48881bbe77f2f34a13aa8c1b5afb400ee2c01fd97aa94266"
+          "654376492b066a412a87b56a0df403d70bcbb603b90438fe85de386909c1dcf1"
         ],
         "/catalog": [
           200,
           null,
-          "b5c35d51aa11997d06c88fc18dd9ad8d86be15228177cc277a3bea47ac1abcd0"
+          "228eb2247ae97b652e064aab1ab41c414136b62bddd942224b48e2c108f46728"
         ],
         "/fleet": [
           200,
           null,
-          "e08ad35720bed9b6dd7af878f566bb33b703a536e9cf0e142b458f35a8b2b206"
+          "c7bc8ed876d71125b28422256c44c2034d5c8cab05cab30eb02311f5c264941c"
         ],
         "/settings": [
           200,
           null,
-          "645da775ad273f047d15353c651ea7556d025e006de5915e2a63f2861779ae61"
+          "ff1887959e0c3f5fe68b5900e6be665fb2253a2128dc25c59510f2109ab24f35"
         ],
         "/import": [
           307,
@@ -480,39 +480,39 @@
         "/payouts": [
           200,
           null,
-          "f0de3e4b9e54d725fa9903c918b958602ef640ac5bebd4d6cbf1fd7a22bd0dea"
+          "5eb6b5fef055753027c3ce166d7263a7b518f321e6f0237c021e94bfbb29171d"
         ],
         "/activity": [
           200,
           null,
-          "3094e35a55d0066bebf68b70719cac355819aef8bdfe1b6b6529cdd58c22549e"
+          "6b299bab66572897a236fa82d5698551768b2f86453d5c3353ecb000dc276695"
         ],
         "/api/docs": [
           200,
           null,
-          "dd60dd803ac5fef81ee2ea47cf26b93728c35d7392c8cf08000b0b63e473efc4"
+          "79fa03b324ea7e2c3017836c6cfb9f8dc38a7d0bb6049d423c0a1125ace98b17"
         ]
       },
       "writer": {
         "/": [
           200,
           null,
-          "2f4b6db3af5804de0f44ebf8b25081cb9e42e1654361a3b56583bc4182661310"
+          "6b17390b86d8b30cedc4a8e3adb0a513329e0c2562500b469afdf9eb6af0948f"
         ],
         "/setup": [
           200,
           null,
-          "5ee8d3b8b291c6c2a06140e6683bc19bb006b98bd5969f03fd95f46db13c79be"
+          "a2cc721ca13200fb74864b26f12b7a1a459856a8a9263fa541b5f8010eae4248"
         ],
         "/catalog": [
           200,
           null,
-          "c9347f6a69d961d4f490bb7757336fbae9380d7e075c5c36478935f9ef362016"
+          "40a4366040029f283c6ed8109a38f6a7f77495ca2787f172b8161f429c786ea4"
         ],
         "/fleet": [
           200,
           null,
-          "de3c5508cbcdba432a88b945e8a681217edce7f54ff1740f9483322e31e6fb8e"
+          "6ce9b61644a3a7cbe26003aff6efebbd7a0c98c81cdbeb0eb13312b39d7eda48"
         ],
         "/settings": [
           403,
@@ -544,22 +544,22 @@
         "/": [
           200,
           null,
-          "e4e5e14084d90f66ec139ff7700698e8052c70efd6f8efdfb2e89a7d0b19b899"
+          "7e01629a00b71a521259ef91a9d1c3e8c19e66b14b3e7a1ba5bd053f31118d4c"
         ],
         "/setup": [
           200,
           null,
-          "868d7ca2b30b3bd27c405332dd2b9c1aac64d2eed00f5c1d85853a9b8e761c61"
+          "6f8835e7649063325b77d77adea86c89c2241cd96be39ce71c2b1dc2bd1544c3"
         ],
         "/catalog": [
           200,
           null,
-          "5754255f3cb9b1e20e5311c73b6a6830208fe96c1a0716c81c9cca0449afa160"
+          "71d44f9ef754e05264843a83e59a6fb3b4d19acfc326fb5b106045a36c2e618b"
         ],
         "/fleet": [
           200,
           null,
-          "6277b57387f57840f21ce35caf21dc68a84f64755a37efde1c497d3fd955e4bb"
+          "53f3ab2649ef61bf0dda2e3ea866ea2454a6e8158b5870bed9442f4832328b13"
         ],
         "/settings": [
           403,
@@ -591,22 +591,22 @@
         "/": [
           200,
           null,
-          "e7ec145d5f236659c5ac20be2acd129aea6f9c8f07454f6a6466f949d0324ffa"
+          "d641f7d8d8ecc538f88ea8754408759f4f3cef7b239bf1c74655142e0ba389e2"
         ],
         "/setup": [
           200,
           null,
-          "0e9e5505f3621d24a0236f49c7474f87cb09024c1a5bb00f6d366631f5b6e80e"
+          "70c5a86f3bb74b47fe4bdd3138aa3be24fd88139fd7e3736ef82843e4f00b4a9"
         ],
         "/catalog": [
           200,
           null,
-          "de553cf33be9f2d7548fb93b9dd89f011ecc9bbd8df2d1a877b3539093a51af2"
+          "7f3737b2b3d14487c3c5a22e539363cdf5984ef96b90e5bdab1b9bf7cf1d9cb5"
         ],
         "/fleet": [
           200,
           null,
-          "d572cac87dcbfcf234cd6814fb4aa65cd797151b9f7268b0838b3ff1ca341c23"
+          "16edc53d9d9f739d3f66df69f8780e4d0564a94391ff255c39492275499baca8"
         ],
         "/settings": [
           403,
@@ -638,22 +638,22 @@
         "/": [
           200,
           null,
-          "6796d8590e886a1ee54142892389f1cf556310f6dae53c8b3ea6bb5d31634b7e"
+          "1011f0ecca34b4486d5b949f19be7e0711e486549b7063a89bb887d5f680d8f8"
         ],
         "/setup": [
           200,
           null,
-          "01ec9f530c1587f1ca54be57b21f3b4c3757f86fd05d5e5fec2aa18e75bb060b"
+          "4ade5844a9cef9cb7c1cb026dd11e5e8353be0676a075b63852bdc112ff03207"
         ],
         "/catalog": [
           200,
           null,
-          "ef9f245dd88c225ac86812306d8b97cde1ae5924b19cd284bfeded6c0e89c1ea"
+          "2a1ae3f8cd80056e77e8804f8c6f6cec8092c1ccd1370f64e56e18b3a616954a"
         ],
         "/fleet": [
           200,
           null,
-          "2edb629c9c75d8c62f6ec819a2b9345ee6d1e531f3c714b4c39259f969c463b9"
+          "198f7faf575d5752cf296a8405b671ed49492aec322551277c0614f1e2313e7e"
         ],
         "/settings": [
           403,
@@ -685,27 +685,27 @@
         "/": [
           200,
           null,
-          "d91480ecc772dde6016ea1f89d0bf45e01ff73638f70e9c633bf2aecc83f1fa5"
+          "b873b7e6bc34368e942594ced9e366dd1286c5844ac80f89db356c55141094db"
         ],
         "/setup": [
           200,
           null,
-          "51128c0aedbdc7d7389adb07b10d06168d53f00569f4ff0f4a3c5af9e21ce88a"
+          "cc1ec2192001c5d1d133f9b57d2ec90f23af1878cab93534e67ee5f00b978e9b"
         ],
         "/catalog": [
           200,
           null,
-          "735bad58ffa1f95b6bf42a5db0ef3a5cda5a80e3c2b00f7157ab84317e47e0e5"
+          "c9bd23dbbd482528ef6fb17860f7844307ca2279e0df4410f9bb2be494664b72"
         ],
         "/fleet": [
           200,
           null,
-          "cffbd8fb0afcdb7d0d3d243037c4ce83bd2c0e3661d7ad41a08ad18788f3869d"
+          "dbee49780eea853b9543f494e969472bd0f3376b2ecb870257ec34728abbba1f"
         ],
         "/settings": [
           200,
           null,
-          "266743aba545babfd813ed2e671742d78203104af30683b5f57c0810f48b6c6b"
+          "f1f79ffbca31738c52026e3dab39f04a4e49792dc03252e88c88f18078261279"
         ],
         "/import": [
           307,
@@ -715,17 +715,17 @@
         "/payouts": [
           200,
           null,
-          "53a606e00fe948e41cd27550402bf07aa21cdb13f9ba9655e52cbbe2206acc62"
+          "093e0be6817e2abd484f5a589b85aed63a06605b8e500ac798d01c5063064d27"
         ],
         "/activity": [
           200,
           null,
-          "e6d6c48f91a6a80243b784872da9c7ad07b014637119ec98583aa687b55d6153"
+          "68f8166fcdb3764018e3538aebf7f5ef1be49b75273e66ba1c4e9dbe91379ef3"
         ],
         "/api/docs": [
           200,
           null,
-          "e72887b703569f3fa976cf7b19c0a1364fb0a83447fe7056d4f9bf5674407ff2"
+          "03c2ecbe821e9dc55ccebdde53a4fbb971d842c505af87d4610f0499faa764a2"
         ]
       },
       "anonymous": {
@@ -781,27 +781,27 @@
         "/": [
           200,
           null,
-          "7b7ef53d6b7f7014f0a6a97fbe052697e19f2547a28875012aaa90a5ca9ead02"
+          "170631a9f015a27f8ba8c0aac3467e26969ca18310dc3139db11e35a8c7d3945"
         ],
         "/setup": [
           200,
           null,
-          "c9a5ca3115f3a1c6c7d6f9e3d09c8b34aed129ea8de7d49cd23a6ad785b81a37"
+          "7852a9bb9060d115552562eb602f333e7419872b4b811ac388c51863f6b6228f"
         ],
         "/catalog": [
           200,
           null,
-          "8028b7d365786e3d4499e63c551578f49e748d5a00b1acea7dcec819ce85b953"
+          "ac67719329cab351eedd5a161c376fae262ded1abe6bd8fb810d2f89ce910300"
         ],
         "/fleet": [
           200,
           null,
-          "97ec30ede3261a82137786224a694b08401efdc6e1e8ef80fbe5cf5379d54223"
+          "7ea0e0b4da3b66e30752a994b3ac9a0fcc90fa7c51d4646ede1fd74e97c35030"
         ],
         "/settings": [
           200,
           null,
-          "1db2306d749abc13a8835c163538bc0f8f3f0eeb80d35cb1f8726a624e516cc2"
+          "06fb206beb5010165caa75e40a7c6fe025fb6c686df6a8c5512debd298910d4d"
         ],
         "/import": [
           307,
@@ -811,39 +811,39 @@
         "/payouts": [
           200,
           null,
-          "049db60d1aa8f560d68794f73f1d60437cf258b8dcc6e64c78420e6429c73cf6"
+          "72489b98e8a4ca41e72c3265cd3d10d70186eb04627eab3b7663a2906aa8e793"
         ],
         "/activity": [
           200,
           null,
-          "33d27ff2b6f89309226cfa2a079497d45eeb34291cd810008b0b2ceb8d56af25"
+          "3ce1b5724f53253f304cfdf530059183b4673cb0c7ea04db82b5b8ad7c48b4dc"
         ],
         "/api/docs": [
           200,
           null,
-          "28668a09f41f3ee559fb59ec1a682576e8b73168b45d484e3557f5e1781657f8"
+          "36bf4bf6314edb4e2117c8fce3db4eee424185ca69693d21614d6c2e4ec331d5"
         ]
       },
       "writer": {
         "/": [
           200,
           null,
-          "c8a7bc212cd4c8047264a02b3d21ad231f57b70c8bb0e788e34e92e822958f9a"
+          "b0069525aeed4ec12a9d49cd570829d0332ab4b447c0e69cfb3e90db8ede7c0e"
         ],
         "/setup": [
           200,
           null,
-          "8b3c67695d3e04ce92ed9b5845aea19b4a54ac7c92a5e3a4272affc06aef45dd"
+          "9bcff1a3c647b363ecd589a76a95e872b853eda768ee070ebb751aac8bbd541c"
         ],
         "/catalog": [
           200,
           null,
-          "c3becca9e35fec9a5d31311a1d1ca70dd93fc8d6c8029be60939af0709ddea9d"
+          "e30d6411354ed27f2f637587c1e710932d94f74a63c19e62c103573ba077c205"
         ],
         "/fleet": [
           200,
           null,
-          "d2ea98d23df3648324705a775d6520b2ff5d51f69ce8bcd059fb324239b9c099"
+          "51c7c7955097457191d568746783915837d2521e5c125ba2bbedc60db2daad97"
         ],
         "/settings": [
           403,
@@ -875,22 +875,22 @@
         "/": [
           200,
           null,
-          "897896755881511b6e3c8e4e8f2a9de0f91644ee1c09b96f3adf88bb7cbc01db"
+          "02d12e8c6baf5af6208aab7b710bbaf59ac0ef2fd1aa827a71005ebd63a876d9"
         ],
         "/setup": [
           200,
           null,
-          "bd8e9afc168c3079d97a49d5832fb4d9d1dbdd8b5ea21725a5a709bf37a4ce99"
+          "80afa0e1c4550a9eb14f5576fbfe87d575d501e734e2d375599f33609ffc04ff"
         ],
         "/catalog": [
           200,
           null,
-          "cf464bb5c5a3c165d399800243f4684aac0150dbb135ee1fd4fc5d2dfd990908"
+          "77ad96b8dd7944ad09615ee807c4f3a784adcf58289debbb4dd51b9c414cb7b2"
         ],
         "/fleet": [
           200,
           null,
-          "6e70193673af24cfe39450fc942c2237feed3a4cfdf11b7282e30b30957bf91e"
+          "ca4aa156fe658196aa56065b7301524c1296bbe5402d127ba930f10b20deb9c1"
         ],
         "/settings": [
           403,
@@ -922,22 +922,22 @@
         "/": [
           200,
           null,
-          "71814101ca26df7ffbe6de327fc54e0d85eb419013040219063b602b31c5bf9d"
+          "a2f9cd677e6aa70f2175c77f7df282f9a8a44151a00ce47652eb1580323b7ee6"
         ],
         "/setup": [
           200,
           null,
-          "0dc3fd1e516a04dd622d5ab592089130679c04d06865e46c8463e5cba308e8a8"
+          "5642942c3ffc94feb1b0d7067742da937f9ab3495db765c94b155ac47cfaec50"
         ],
         "/catalog": [
           200,
           null,
-          "c9248b6674bf54792ea6d478081c0ae272cf43b0778ccbbedd4b43f8210b9160"
+          "297b7aa862d9278f7e2be68a7769c10377424d0ae2c4d0a6de58a39a2165a2f0"
         ],
         "/fleet": [
           200,
           null,
-          "aa913ce0459963893e0026c6d7a43d8997ebaf9ea9290ebd96d8c4abc7829b08"
+          "57eddac1b396c8e24b2c7841c0f12673d31d9e4d17ebc4149265f952541031c0"
         ],
         "/settings": [
           403,
@@ -969,22 +969,22 @@
         "/": [
           200,
           null,
-          "ce3e68d50ff12e2c6051e0b6383bbf909d35875c98cf916ab882f2f8bf0b65db"
+          "4f096829749efd687e938d5b4de8baffbefffae73be36e10e42deb0efc888d77"
         ],
         "/setup": [
           200,
           null,
-          "093b8f0a173044468a958d69b6e68407f4f325cde1f73ff8858ceac90e369c8c"
+          "3c3872dbbd5b01eb7ff074c28df8ec995de9d14322b672163bef3213211b7b05"
         ],
         "/catalog": [
           200,
           null,
-          "ae489b7a4089d2d756dd9479ae36c9dab9f45febb122de44199d058ffc9e8c52"
+          "e0c60a46c3ea734da66996ed07f79640fd21af6686ba59822efea3914955214e"
         ],
         "/fleet": [
           200,
           null,
-          "1c1b3385f91e13285ecf68cde07349346b779d6e8600ee701122463f8ff7b493"
+          "0c15cf20ed71980953e9c8e9bdb38c92147e32c418f84ed39a9cbb1133feea7f"
         ],
         "/settings": [
           403,
@@ -1016,27 +1016,27 @@
         "/": [
           200,
           null,
-          "a67fbedbb70e2413c025e231961086fd5db475408cb61b6d58afd1de1eb58d92"
+          "5cab317c758558f43e05e4b86bac670f1d35354462bc0f8942c91bf6abc35e73"
         ],
         "/setup": [
           200,
           null,
-          "215694950deb066f924bbbdf59336c6d552a688157a80bc331ce54a9cffbb3bd"
+          "d9fbebce87177cdae0f4075e19fbc5517393c880be1616d4d34c08323c30e296"
         ],
         "/catalog": [
           200,
           null,
-          "d57667d5caec5c4c608b170ba827995708888f1932f89575b4c264b0a4e31dee"
+          "7964dd504642b6bba206b4d85e2b242e259d1c293aba2c9b0aa4c5aa5805de00"
         ],
         "/fleet": [
           200,
           null,
-          "d529146bc2679a07ff6bcde05cd5535e51266a5504ea3e9cd71b67e69d5b9eed"
+          "467dbd7dd7e660d04675a5c39465c85aed8c2aee9d63b52b9fcc1d9eca314e22"
         ],
         "/settings": [
           200,
           null,
-          "9ee0e4670630c29336a3a9dde49fc3dfcb8aeae0422bde5eb6e8160879b98dac"
+          "568232e29d15c7d05b6353b9f325e8994176e08740ee3986cbd990f123b8987a"
         ],
         "/import": [
           307,
@@ -1046,17 +1046,17 @@
         "/payouts": [
           200,
           null,
-          "28264fb5934151edb5532043f32d7d0e66045252aabf975ec05f9451ec29e563"
+          "1dec4d1c459d45abd9c1d57e4ea5bbe1592aab7c6c499ac094719e7ea7730db8"
         ],
         "/activity": [
           200,
           null,
-          "fdb5f8c1e4667c4a14de8af94216c159c57000bcb65c4cf36a8c03373938d740"
+          "e8c6df5e5705a44f81032e16274bc77b80a9dcff6fdec14f512321fef5c73cb1"
         ],
         "/api/docs": [
           200,
           null,
-          "b194d534c269f733e07ab4d33faf69ab3603995946ac824388e0fdeca62ed959"
+          "2cfe620f045e7fd81acf36d23b415f6aa988278a498fb8058e62fc6828e36a75"
         ]
       },
       "anonymous": {
@@ -1119,8 +1119,8 @@
     ]
   },
   "fleet_listener": {
-    "off": "55f767a3f26a7d6a1a9171be277525cdf49807cee6858ca692bc3704b6ad2062",
-    "running": "343a7734afe04cf1d8384218ba79c1570cab25dc3f115ee422dacd7c0cb4c3e7"
+    "off": "e5ad197bdb0c085953be322ea89e4953562b161bbb84fa1872b6cf4d1728bfa7",
+    "running": "d21ce01ea087049ea052f946144f9425d0d42d0dc00bbc050d3aacb573ba333d"
   },
   "wildcard": 200,
   "docs": [
@@ -1137,6 +1137,6 @@
     "<script src=\"/static/js/app.js?v=v0.1.0\"></script>",
     "<script src=\"/static/js/delegate.js?v=v0.1.0\"></script>"
   ],
-  "csp": "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js 'nonce-{nonce}'; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'",
-  "nonce_count": 3
+  "csp": "default-src 'self'; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'",
+  "nonce_count": 2
 }

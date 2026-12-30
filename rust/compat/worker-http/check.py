@@ -24,14 +24,15 @@ OUTAGE = "synthetic outage"
 # 3.x renamed the product to CashPilotClub after this pin. Only these exact texts
 # may differ, each on its own operation, so any other difference still fails.
 RENAMED = {
-    "GET /docs": ("<title>CashPilot Worker - ", "<title>CashPilotClub Worker - "),
-    "GET /redoc": ("<title>CashPilot Worker - ", "<title>CashPilotClub Worker - "),
     "GET /": ("CashPilot Worker", "CashPilotClub Worker"),
     f"POST {DIRECT}/backup/verify": (
         "That file is not a CashPilot backup bundle",
         "That file is not a CashPilotClub backup bundle",
     ),
 }
+# FastAPI's pages load Swagger UI and ReDoc from a CDN. Ours load nothing, so only
+# the status and the Content-Type can match. worker-api/tests/docs.rs checks the body.
+OWN_PAGES = {"GET /docs", "GET /redoc"}
 
 
 @dataclass(frozen=True)
@@ -272,6 +273,10 @@ def compare(tests, reference, replies):
                 0,
             ):
                 failures.append(f"{name} unexpected worker identity or inventory")
+        if test.operation in OWN_PAGES:
+            if "<title>CashPilotClub Worker - API</title>" not in (actual["body"] or ""):
+                failures.append(f"{name} did not serve the worker's own page")
+            expected = {**expected, "body": actual["body"]}
         diff = difference(expected, actual)
         if (
             diff
