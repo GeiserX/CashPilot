@@ -5,7 +5,7 @@ source_hash: 394dce27a20d
 
 ## 前提条件 { #prerequisites }
 
-- **Docker** と **Compose v2 プラグインのバージョン 2.23.1 以降**。
+- **Docker** と **Compose v2 プラグインのバージョン 2.24.0 以降**。
   `docker compose version` で確認してください。これより古いバージョンは、compose
   ファイル内のインライン設定を読み込めません。Docker Desktop にはこのプラグインが含まれています。
   Linux の素の Docker Engine では、Docker のパッケージリポジトリからインストールしてください

@@ -1415,14 +1415,21 @@ async fn nothing_starts_while_nobody_can_tell_that_it_may() {
     home.round = Duration::from_millis(100);
     home.each_round = |_, what| {
         if what == "programs" && ROUNDS.fetch_add(1, Ordering::SeqCst) == 1 {
-            let late = Instant::now() + Duration::from_secs(60);
-            while !FREE.load(Ordering::SeqCst) && Instant::now() < late {
+            while !FREE.load(Ordering::SeqCst) {
                 std::thread::sleep(Duration::from_millis(5));
             }
         }
     };
     let held = ServiceLocks::new(home.path()).try_lock(SLUG).unwrap();
     let app = home.open();
+    // The round goes on when the test ends, also when it fails.
+    struct GoOn;
+    impl Drop for GoOn {
+        fn drop(&mut self) {
+            FREE.store(true, Ordering::SeqCst);
+        }
+    }
+    let go_on = GoOn;
     until("the second round", || ROUNDS.load(Ordering::SeqCst) == 2).await;
     drop(held);
     let d = &app.desktop;
@@ -1468,7 +1475,7 @@ async fn nothing_starts_while_nobody_can_tell_that_it_may() {
     d.native.look_after().await;
     set_hook(None);
     assert!(alive(&pid) && home.status() == "running");
-    FREE.store(true, Ordering::SeqCst);
+    drop(go_on);
     app.close().await;
 }
 

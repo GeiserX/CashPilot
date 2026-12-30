@@ -5,7 +5,7 @@ source_hash: 394dce27a20d
 
 ## Yêu cầu { #prerequisites }
 
-- **Docker** với **plugin Compose v2, phiên bản 2.23.1 trở lên**. Kiểm tra
+- **Docker** với **plugin Compose v2, phiên bản 2.24.0 trở lên**. Kiểm tra
   bằng `docker compose version`. Các phiên bản cũ hơn không đọc được cấu hình
   nội tuyến trong file compose. Docker Desktop đã có sẵn plugin này. Trên Docker
   Engine thuần trên Linux, hãy cài nó từ kho gói của Docker

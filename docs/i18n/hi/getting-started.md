@@ -5,7 +5,7 @@ source_hash: 394dce27a20d
 
 ## पूर्वापेक्षाएँ { #prerequisites }
 
-- **Docker**, साथ में **Compose v2 plugin, संस्करण 2.23.1 या नया**। इसे
+- **Docker**, साथ में **Compose v2 plugin, संस्करण 2.24.0 या नया**। इसे
   `docker compose version` से जाँचें। पुराने संस्करण compose फ़ाइल में दी गई इनलाइन
   config नहीं पढ़ पाते। Docker Desktop में यह plugin शामिल है। Linux पर केवल Docker
   Engine हो, तो इसे Docker के पैकेज रिपॉज़िटरी से इंस्टॉल करें

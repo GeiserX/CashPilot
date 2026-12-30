@@ -5,7 +5,7 @@ source_hash: 394dce27a20d
 
 ## Wymagania wstępne { #prerequisites }
 
-- **Docker** z **wtyczką Compose v2 w wersji 2.23.1 lub nowszej**. Sprawdź to
+- **Docker** z **wtyczką Compose v2 w wersji 2.24.0 lub nowszej**. Sprawdź to
   poleceniem `docker compose version`. Starsze wersje nie potrafią odczytać konfiguracji
   wpisanej bezpośrednio w pliku compose. Docker Desktop zawiera tę wtyczkę. Na samym Docker
   Engine w Linuksie zainstaluj ją z repozytorium pakietów Dockera

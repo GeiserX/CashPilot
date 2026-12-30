@@ -544,16 +544,22 @@ async fn claims_tick_never_double_sends_rechecks_consent_stops_on_login_clear_an
     let crash_runner = CrashMidClaimRunner {
         claim_calls: AtomicUsize::new(0),
     };
-    let aborted = tokio::time::timeout(
-        Duration::from_millis(80),
-        run_claims_tick_with(&jobs, now, &crash_runner),
-    )
-    .await;
-    assert!(aborted.is_err(), "simulated crash must abort mid-POST");
+    // The tick is dropped as soon as the claim is in flight, however slow this machine is.
+    let in_flight = async {
+        while crash_runner.claim_calls.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::select! {
+        done = run_claims_tick_with(&jobs, now, &crash_runner) => {
+            panic!("simulated crash must abort mid-POST: {done:?}")
+        }
+        () = in_flight => {}
+    }
     assert_eq!(crash_runner.claim_calls.load(Ordering::SeqCst), 1);
     // Next tick after restart MUST NOT send a second claim because pre-send hold_until persisted!
     let retry_res = tokio::time::timeout(
-        Duration::from_secs(2),
+        Duration::from_secs(60),
         run_claims_tick_with(&jobs, now + chrono::Duration::minutes(10), &crash_runner),
     )
     .await

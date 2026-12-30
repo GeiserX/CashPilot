@@ -6,7 +6,7 @@ source_hash: 394dce27a20d
 
 ## ข้อกำหนดเบื้องต้น { #prerequisites }
 
-- **Docker** พร้อม **ปลั๊กอิน Compose v2 เวอร์ชัน 2.23.1 ขึ้นไป** ตรวจสอบได้
+- **Docker** พร้อม **ปลั๊กอิน Compose v2 เวอร์ชัน 2.24.0 ขึ้นไป** ตรวจสอบได้
   ด้วย `docker compose version` เวอร์ชันที่เก่ากว่านี้อ่านการกำหนดค่าแบบ inline
   ในไฟล์ compose ไม่ได้ Docker Desktop มีปลั๊กอินนี้มาให้แล้ว หากใช้ Docker
   Engine เปล่า ๆ บน Linux ให้ติดตั้งจากที่เก็บแพ็กเกจของ Docker

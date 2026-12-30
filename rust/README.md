@@ -29,7 +29,7 @@ no reading. No real account, database or provider is used. The standalone
 The offline CLI shares `cashpilot-contracts` with the desktop shell.
 The version checker uses only the Rust standard library.
 
-Run these commands from this directory with stable Rust and rustfmt.
+Run these commands from this directory. rustup installs the Rust version of `rust-toolchain.toml`.
 The workspace uses edition 2024 and Cargo resolver 3.
 
 ```sh

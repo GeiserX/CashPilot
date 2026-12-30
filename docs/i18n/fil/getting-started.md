@@ -5,7 +5,7 @@ source_hash: 394dce27a20d
 
 ## Mga kailangan { #prerequisites }
 
-- **Docker** na may **Compose v2 plugin, bersyon 2.23.1 o mas bago**. Tingnan
+- **Docker** na may **Compose v2 plugin, bersyon 2.24.0 o mas bago**. Tingnan
   gamit ang `docker compose version`. Hindi mabasa ng mas lumang bersyon ang inline na config
   sa compose file. Kasama na ang plugin sa Docker Desktop. Sa purong Docker
   Engine sa Linux, i-install ito mula sa package repository ng Docker

@@ -5,7 +5,7 @@ source_hash: 394dce27a20d
 
 ## Ön koşullar { #prerequisites }
 
-- **Compose v2 eklentisi, sürüm 2.23.1 veya daha yenisi** ile birlikte **Docker**. Bunu
+- **Compose v2 eklentisi, sürüm 2.24.0 veya daha yenisi** ile birlikte **Docker**. Bunu
   `docker compose version` ile kontrol edin. Eski sürümler compose dosyasındaki satır içi
   yapılandırmayı okuyamaz. Docker Desktop eklentiyi içerir. Linux'ta yalın bir Docker
   Engine üzerinde eklentiyi Docker'ın paket deposundan kurun

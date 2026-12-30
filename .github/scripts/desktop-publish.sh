@@ -32,8 +32,12 @@ fail() { echo "::error::$*" >&2; exit 1; }
 
 names=$("$here/release-assets.sh" names desktop)
 read -r -a DESKTOP <<< "$names" # The checksums are the last name.
-names=$("$here/release-assets.sh" names server)
-read -r -a SERVER <<< "$names"
+SERVER=() # The files of the server's release <tag>. "pack" has no tag and does not need them.
+case "${1:-}" in
+target | publish | verify)
+	names=$("$here/release-assets.sh" names server "${2:-}") || fail "${names#::error::}"
+	read -r -a SERVER <<< "$names" ;;
+esac
 SUMS=${DESKTOP[${#DESKTOP[@]} - 1]}
 PROVENANCE=${DESKTOP[${#DESKTOP[@]} - 2]}
 ARCHIVES=("${DESKTOP[@]:0:${#DESKTOP[@]} - 2}")

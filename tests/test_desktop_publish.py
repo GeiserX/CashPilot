@@ -43,7 +43,8 @@ ARCHIVES = [
     "CashPilot-Desktop-windows-arm64.exe",
 ]
 DESKTOP = [*ARCHIVES, PROVENANCE, SUMS]
-SERVER = ["SHA256SUMS", "attestation.sigstore.json", "docker-compose.worker.yml", "docker-compose.yml"]
+OLD_COMPOSE = ["docker-compose.old-compose.yml", "docker-compose.worker.old-compose.yml"]
+SERVER = ["SHA256SUMS", "attestation.sigstore.json", "docker-compose.worker.yml", "docker-compose.yml", *OLD_COMPOSE]
 MANIFESTS = "rust/packaging/desktop/manifests"
 PINNED = ["docker-compose.yml", "docker-compose.worker.yml", "scripts/cashpilot-vm"]
 PINNED += [f"unraid/cashpilot{x}.xml" for x in ("", "-worker", "-socket-proxy")]
@@ -117,10 +118,17 @@ def template(tmp_path_factory):
     (base / "files" / PROVENANCE).write_text(bundle)
 
     render = ["bash", ".github/scripts/release-assets.sh", "render", TAG, str(base / "server")]
-    subprocess.run(render, cwd=repo, check=True, capture_output=True)
+    tools = {**os.environ, "CASHPILOT_TOOLS": str(ROOT / "tests/fixtures/fake_tools.sh")}
+    subprocess.run(render, cwd=repo, env=tools, check=True, capture_output=True)
     bundle = _bundle(base / "server", SERVER[:1] + SERVER[2:], "release.yml", commits["below the tag"])
     (base / "server" / SERVER[1]).write_text(bundle)
     return base, commits
+
+
+# A call that could replace or delete a file, by its arguments: a random folder name may hold "PUT".
+FORBIDDEN_CALL = re.compile(
+    r"(?<!\S)(?:--clobber(?:=\S*)?|delete(?:-asset)?|(?:-X|--method)(?![ =]?(?:GET|POST)(?!\S))[ =]?\S+)(?!\S)"
+)
 
 
 def artifact(id=500, expired=False, created_at="2026-01-01T01:00:00Z", **run):
@@ -282,7 +290,7 @@ class Release:
     def check(self, complete=None):
         """No state that a user could have seen was wrong, and nothing that was there changed."""
         state, seen = self.state, {}
-        assert not [call for call in state["calls"] if re.search(r"--clobber|PATCH|PUT|DELETE|delete", call)]
+        assert not [call for call in state["calls"] if FORBIDDEN_CALL.search(call)]
         for assets in [*state["history"], state["assets"]]:
             now = {a["name"]: a for a in assets}
             assert [now.get(a["name"]) for a in self.first] == self.first
@@ -462,6 +470,25 @@ def test_a_newer_release_does_not_hide_what_to_do_with_an_unfinished_upload(rele
     newer = {"id": 12, "tag_name": "v99.2.0", "draft": False, "prerelease": False}
     release.change(others=[*release.state["others"], newer])
     assert not release.job("target") and "Look at the entry again" in release.output
+
+
+def test_a_folder_name_is_not_taken_for_a_change():
+    verify = "attestation verify /tmp/tmp.I0ZzBrpPUT/a.zip --bundle /tmp/delete/PATCH/DELETE -R o/r"
+    upload = "https://uploads.test/repos/o/r/releases/10/assets?name=a.zip --input /tmp/tmp.PUT/a.zip"
+    for call in (verify, "api /tmp/x--clobber", *(f"api {post} {upload}" for post in ("-X POST", "--method=POST"))):
+        assert not FORBIDDEN_CALL.search(call), call
+    asset = "repos/o/r/releases/assets/101"
+    flags = [
+        f"{flag}{method}" for flag in ("-X ", "-X", "--method ", "--method=") for method in ("PUT", "PATCH", "DELETE")
+    ]
+    changes = [f"api {flag} {asset}" for flag in flags] + [f"api {asset} {flag}" for flag in flags]
+    changes += [
+        "release upload v99.1.0 a.zip --clobber",
+        "release delete v99.1.0",
+        "release delete-asset v99.1.0 a.zip",
+    ]
+    for call in changes:
+        assert FORBIDDEN_CALL.search(call), call
 
 
 def test_the_script_can_delete_nothing():
@@ -727,6 +754,35 @@ def _server(release, **files):
         release.put(name, (folder / name).read_bytes())
 
 
+def _sums(server):
+    return "".join(f"{_sha(data)}  {name}\n" for name, data in server.items() if name.endswith(".yml")).encode()
+
+
+@pytest.mark.parametrize("since", ["99.1.0", "99.1.1"])
+def test_a_release_from_before_the_old_compose_files_still_gets_its_desktop_files(release, since):
+    """The same release without them is complete below the version that first ships them, and only there."""
+    script = release.tmp / "repo/.github/scripts/release-assets.sh"
+    text, count = re.subn(r"(?m)^OLD_COMPOSE_SINCE=.*$", f"OLD_COMPOSE_SINCE={since}", script.read_text())
+    assert count == 1
+    script.write_text(text)
+    server = {name: data for name, data in release.server.items() if name not in OLD_COMPOSE}
+    server["SHA256SUMS"] = _sums(server)
+    folder = release.tmp / "older"
+    folder.mkdir()
+    for name, data in server.items():
+        (folder / name).write_bytes(data)
+    names = [name for name in server if name != SERVER[1]]
+    server[SERVER[1]] = _bundle(folder, names, "release.yml", release.commits["below the tag"]).encode()
+    release.change(assets=[])
+    for name, data in server.items():
+        release.put(name, data)
+    if since == "99.1.0":
+        assert not release.job("target") and f"no complete {OLD_COMPOSE[0]}" in release.output
+    else:
+        assert release.job("target") and release.job("publish")
+        assert release.published().keys() == {*server, *DESKTOP}
+
+
 @pytest.mark.parametrize(
     "case", ["same", "checksums", "pins", "bytes", "workflow", "commit", "unknown", "broken", "branch"]
 )
@@ -738,13 +794,11 @@ def test_the_server_files_are_checked_before_the_start(release, case):
         files, reason = {"SHA256SUMS": b"0" * 64 + b"  docker-compose.yml\n"}, "do not match their checksums"
     elif case == "pins":
         other = compose.replace(b":99.1", b":98.0")
-        sums = [_sha(other) + "  docker-compose.yml", _sha(release.server[SERVER[2]]) + f"  {SERVER[2]}", ""]
-        files = {"docker-compose.yml": other, "SHA256SUMS": "\n".join(sums).encode()}
+        files = {"docker-compose.yml": other, "SHA256SUMS": _sums(release.server | {"docker-compose.yml": other})}
         reason = "are for another version"
     elif case == "bytes":
         other = compose + b"# more\n"
-        sums = [_sha(other) + "  docker-compose.yml", _sha(release.server[SERVER[2]]) + f"  {SERVER[2]}", ""]
-        files = {"docker-compose.yml": other, "SHA256SUMS": "\n".join(sums).encode()}
+        files = {"docker-compose.yml": other, "SHA256SUMS": _sums(release.server | {"docker-compose.yml": other})}
         files[SERVER[1]] = release.server[SERVER[1]]
         reason = "no provenance of the server's release"
     elif case == "workflow":
