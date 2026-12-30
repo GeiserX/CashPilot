@@ -1,6 +1,6 @@
 ARG BIN_LAYOUT=flat
 
-FROM codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a AS sockguard
+FROM codeswhat/sockguard:3.5.16@sha256:720e23ed105e3db27ef5cf2e14634b9d2c776c1b8de76ec9c419b2027273cd58 AS sockguard
 
 FROM scratch AS bin-flat
 COPY cashpilot-socket-proxy /cashpilot-socket-proxy
