@@ -869,7 +869,15 @@
           "daily_reward": {
             "exists": false,
             "checked": "2026-12-09"
-          }
+          },
+          "incidents": [
+            {
+              "date": "2026-11-02",
+              "title": "Google names EarnFM's Fleet SDK in the XCPE TV-box botnet",
+              "source_url": "https://cloud.google.com/blog/topics/threat-intelligence/shutting-the-door-on-the-xcpe-botnet",
+              "summary": "Google's threat intelligence team found EarnFM's Fleet SDK loaded on infected Android TV boxes by another proxy SDK, turning them into proxy exit nodes. The report names the box maker Videostrong as the operator; it does not say EarnFM ran the botnet."
+            }
+          ]
         },
         {
           "name": "Traffmonetizer",
@@ -1104,7 +1112,15 @@
           "daily_reward": {
             "exists": false,
             "checked": "2026-12-09"
-          }
+          },
+          "incidents": [
+            {
+              "date": "2026-11-02",
+              "title": "Google names the Traffmonetizer SDK in the XCPE TV-box botnet",
+              "source_url": "https://cloud.google.com/blog/topics/threat-intelligence/shutting-the-door-on-the-xcpe-botnet",
+              "summary": "Google's threat intelligence team found the Traffmonetizer SDK started on infected Android TV boxes, turning them into proxy exit nodes. The report names the box maker Videostrong as the operator; it does not say Traffmonetizer ran the botnet."
+            }
+          ]
         },
         {
           "name": "EarnApp",
@@ -3544,7 +3560,15 @@
               "clause": "access your account using any method not established in this Agreement, Dashboard, or Honeygain\u2019s website",
               "checked": "2026-12-09"
             }
-          }
+          },
+          "incidents": [
+            {
+              "date": "2026-11-02",
+              "title": "Google names Honeygain's AppSalt SDK in the XCPE TV-box botnet",
+              "source_url": "https://cloud.google.com/blog/topics/threat-intelligence/shutting-the-door-on-the-xcpe-botnet",
+              "summary": "Google's threat intelligence team found Honeygain's AppSalt proxy SDK started on infected Android TV boxes without a consent screen, turning them into proxy exit nodes. The report names the box maker Videostrong as the operator; it does not say Honeygain ran the botnet."
+            }
+          ]
         },
         {
           "name": "IdlePay",
@@ -4100,7 +4124,15 @@
           "payout": {
             "model": "unknown",
             "notes": "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."
-          }
+          },
+          "incidents": [
+            {
+              "date": "2026-01-28",
+              "title": "Google links PacketShare software to the IPIDEA proxy network it disrupted",
+              "source_url": "https://cloud.google.com/blog/topics/threat-intelligence/disrupting-largest-residential-proxy-network",
+              "summary": "Google's threat intelligence team found that some Windows programs contacting IPIDEA's control servers were PacketShare's proxy software. The report does not say PacketShare is part of IPIDEA, and says IPIDEA's operators did not distribute these programs directly."
+            }
+          ]
         },
         {
           "name": "Peer2Profit",
@@ -14313,7 +14345,15 @@
           "daily_reward": {
             "exists": false,
             "checked": "2026-12-09"
-          }
+          },
+          "incidents": [
+            {
+              "date": "2026-11-02",
+              "title": "Google se\u00f1ala el Fleet SDK de EarnFM en la botnet XCPE de cajas de TV",
+              "source_url": "https://cloud.google.com/blog/topics/threat-intelligence/shutting-the-door-on-the-xcpe-botnet",
+              "summary": "El equipo de inteligencia de amenazas de Google encontr\u00f3 el Fleet SDK de EarnFM cargado por otro SDK de proxy en cajas Android TV infectadas, que se convert\u00edan en nodos de salida de proxy. El informe se\u00f1ala como operador al fabricante de las cajas, Videostrong; no dice que EarnFM gestionara la botnet."
+            }
+          ]
         },
         {
           "name": "Traffmonetizer",
@@ -14548,7 +14588,15 @@
           "daily_reward": {
             "exists": false,
             "checked": "2026-12-09"
-          }
+          },
+          "incidents": [
+            {
+              "date": "2026-11-02",
+              "title": "Google se\u00f1ala el SDK de Traffmonetizer en la botnet XCPE de cajas de TV",
+              "source_url": "https://cloud.google.com/blog/topics/threat-intelligence/shutting-the-door-on-the-xcpe-botnet",
+              "summary": "El equipo de inteligencia de amenazas de Google encontr\u00f3 el SDK de Traffmonetizer iniciado en cajas Android TV infectadas, que se convert\u00edan en nodos de salida de proxy. El informe se\u00f1ala como operador al fabricante de las cajas, Videostrong; no dice que Traffmonetizer gestionara la botnet."
+            }
+          ]
         },
         {
           "name": "EarnApp",
@@ -16988,7 +17036,15 @@
               "clause": "access your account using any method not established in this Agreement, Dashboard, or Honeygain\u2019s website",
               "checked": "2026-12-09"
             }
-          }
+          },
+          "incidents": [
+            {
+              "date": "2026-11-02",
+              "title": "Google se\u00f1ala el SDK AppSalt de Honeygain en la botnet XCPE de cajas de TV",
+              "source_url": "https://cloud.google.com/blog/topics/threat-intelligence/shutting-the-door-on-the-xcpe-botnet",
+              "summary": "El equipo de inteligencia de amenazas de Google encontr\u00f3 el SDK de proxy AppSalt de Honeygain iniciado sin pantalla de consentimiento en cajas Android TV infectadas, que se convert\u00edan en nodos de salida de proxy. El informe se\u00f1ala como operador al fabricante de las cajas, Videostrong; no dice que Honeygain gestionara la botnet."
+            }
+          ]
         },
         {
           "name": "IdlePay",
@@ -17544,7 +17600,15 @@
           "payout": {
             "model": "unknown",
             "notes": "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."
-          }
+          },
+          "incidents": [
+            {
+              "date": "2026-01-28",
+              "title": "Google links PacketShare software to the IPIDEA proxy network it disrupted",
+              "source_url": "https://cloud.google.com/blog/topics/threat-intelligence/disrupting-largest-residential-proxy-network",
+              "summary": "Google's threat intelligence team found that some Windows programs contacting IPIDEA's control servers were PacketShare's proxy software. The report does not say PacketShare is part of IPIDEA, and says IPIDEA's operators did not distribute these programs directly."
+            }
+          ]
         },
         {
           "name": "Peer2Profit",
@@ -28274,6 +28338,14 @@
             "exists": false,
             "checked": "2026-12-09"
           },
+          "incidents": [
+            {
+              "date": "2026-11-02",
+              "title": "Google names EarnFM's Fleet SDK in the XCPE TV-box botnet",
+              "source_url": "https://cloud.google.com/blog/topics/threat-intelligence/shutting-the-door-on-the-xcpe-botnet",
+              "summary": "Google's threat intelligence team found EarnFM's Fleet SDK loaded on infected Android TV boxes by another proxy SDK, turning them into proxy exit nodes. The report names the box maker Videostrong as the operator; it does not say EarnFM ran the botnet."
+            }
+          ],
           "deployed": false,
           "in_use": null,
           "manual_only": false,
@@ -28687,6 +28759,14 @@
             "exists": false,
             "checked": "2026-12-09"
           },
+          "incidents": [
+            {
+              "date": "2026-11-02",
+              "title": "Google names the Traffmonetizer SDK in the XCPE TV-box botnet",
+              "source_url": "https://cloud.google.com/blog/topics/threat-intelligence/shutting-the-door-on-the-xcpe-botnet",
+              "summary": "Google's threat intelligence team found the Traffmonetizer SDK started on infected Android TV boxes, turning them into proxy exit nodes. The report names the box maker Videostrong as the operator; it does not say Traffmonetizer ran the botnet."
+            }
+          ],
           "deployed": false,
           "in_use": null,
           "manual_only": false,
@@ -32939,6 +33019,14 @@
               "checked": "2026-12-09"
             }
           },
+          "incidents": [
+            {
+              "date": "2026-11-02",
+              "title": "Google names Honeygain's AppSalt SDK in the XCPE TV-box botnet",
+              "source_url": "https://cloud.google.com/blog/topics/threat-intelligence/shutting-the-door-on-the-xcpe-botnet",
+              "summary": "Google's threat intelligence team found Honeygain's AppSalt proxy SDK started on infected Android TV boxes without a consent screen, turning them into proxy exit nodes. The report names the box maker Videostrong as the operator; it does not say Honeygain ran the botnet."
+            }
+          ],
           "deployed": true,
           "in_use": true,
           "manual_only": false,
@@ -50973,6 +51061,14 @@
             "checked": "2026-12-09"
           }
         },
+        "incidents": [
+          {
+            "date": "2026-11-02",
+            "title": "Google names Honeygain's AppSalt SDK in the XCPE TV-box botnet",
+            "source_url": "https://cloud.google.com/blog/topics/threat-intelligence/shutting-the-door-on-the-xcpe-botnet",
+            "summary": "Google's threat intelligence team found Honeygain's AppSalt proxy SDK started on infected Android TV boxes without a consent screen, turning them into proxy exit nodes. The report names the box maker Videostrong as the operator; it does not say Honeygain ran the botnet."
+          }
+        ],
         "deployed": true,
         "in_use": true,
         "third_party_image": false,
