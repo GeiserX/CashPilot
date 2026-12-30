@@ -173,7 +173,7 @@ class TestThirdPartyImageUI:
         harness = r"""
         const src = require('fs').readFileSync(process.argv[process.argv.length - 1], 'utf8');
         const from = src.indexOf('  async function _deployToWorkers(');
-        const to = src.indexOf('    const wallet = rescaleOnly ? undefined : _walletRequest(slug, workerIds);', from);
+        const to = src.indexOf('    const wallet = rescaleOnly ? undefined : _walletRequest(slug, workerIds, routeRoot);', from);
         if (from < 0 || to <= from) {
           console.log(JSON.stringify({ error: 'block not found' }));
           process.exit(0);

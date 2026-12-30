@@ -22,20 +22,30 @@ use ring::{
     hmac,
     rand::{SecureRandom, SystemRandom},
 };
+use rusqlite::OptionalExtension;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::{fleet_bridge::is_phone_system_info, live_routes::load_catalog};
+use crate::{
+    fleet_bridge::is_phone_system_info,
+    live_routes::load_catalog,
+    outside::{ReadError, read_capped},
+};
 
 pub const APPROVAL_HEADER: &str = "X-CashPilot-Step-Up";
 pub const ACTION_CUSTOM_IMAGE: &str = "deploy-custom-image";
 pub const ACTION_RESTORE: &str = "restore-backup";
 pub const ACTION_LEAVE_ROUTE: &str = "leave-route";
 pub const ACTION_DELETE_CRITICAL: &str = "delete-critical-volumes";
+pub const ACTION_SET_OWNER_PASSWORD: &str = "set-owner-password";
+pub const ACTION_MAKE_OWNER: &str = "make-owner";
 pub const APPROVAL_TTL_SECONDS: i64 = 300;
 const KEY_LABEL: &[u8] = b"cashpilot-step-up-v1";
 const CRITICAL_SET_MAX: usize = 4096;
 const WORKER_TEXT_MAX: usize = 400;
+/// The largest answer read from a worker. The largest it sends is a backup bundle: 64 MiB of
+/// archive in base64, below 87 MiB. Container logs stop at 32 MiB before JSON escaping.
+const MAX_WORKER_ANSWER: usize = 128 * 1024 * 1024;
 const MASK_MIN_LEN: usize = 8;
 const START_SETTLE_SECONDS: u64 = 120;
 const SIDECAR_STOP_SECONDS: u64 = 10;
@@ -206,7 +216,6 @@ pub(crate) fn try_worker(
     store: &ServerStore,
     worker_id: i64,
 ) -> Result<Option<WorkerRecord>, ApiError> {
-    use rusqlite::OptionalExtension;
     store.with_connection(|conn| {
         conn.query_row(
             "SELECT id, client_id, COALESCE(name, ''), COALESCE(url, ''), \
@@ -1260,9 +1269,15 @@ pub async fn proxy_to_worker_with_options(
     let status_u16 = resp.status().as_u16();
     let status = StatusCode::from_u16(status_u16).unwrap_or(StatusCode::BAD_GATEWAY);
     let is_success = (200..300).contains(&status_u16);
-    let body_bytes = match resp.bytes().await {
+    let body_bytes = match read_capped(resp, MAX_WORKER_ANSWER).await {
         Ok(b) => b,
-        Err(err) => {
+        Err(ReadError::TooLarge) => {
+            return Err(ApiError::no_answer(
+                StatusCode::BAD_GATEWAY,
+                "The worker's answer was too large to read. It may have done what you asked; check the worker.",
+            ));
+        }
+        Err(ReadError::Transport(err)) => {
             if err.is_timeout() {
                 return Err(ApiError::no_answer(
                     StatusCode::GATEWAY_TIMEOUT,
@@ -1360,8 +1375,7 @@ fn derive_step_up_key(worker_key: &str) -> hmac::Key {
 
 fn random_nonce_hex() -> String {
     let mut buf = [0u8; 16];
-    let rng = SystemRandom::new();
-    let _ = rng.fill(&mut buf);
+    SystemRandom::new().fill(&mut buf).expect("CSPRNG failed");
     hex::encode(buf)
 }
 
@@ -1551,6 +1565,25 @@ pub(crate) fn audit(
         .map(|_|()).map_err(|_|ApiError::new(StatusCode::INTERNAL_SERVER_ERROR,"Internal Server Error"))
 }
 
+/// Count one try to confirm a password: inside the login's budget for `ip`, with a bucket per
+/// account for all confirmations. Clear the returned key once the password is right.
+pub(crate) fn reserve_step_up(
+    auth: &AuthState,
+    ip: &str,
+    username: &str,
+) -> Result<String, ApiError> {
+    let key = format!("step-up:{username}");
+    if let Err(wait) = auth.rate_limiter.reserve_attempt(ip, &key) {
+        let mut e = ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many login attempts. Try again in a few minutes.",
+        );
+        e.retry_after = Some(wait);
+        return Err(e);
+    }
+    Ok(key)
+}
+
 /// app/deps.py:274-312. Share the login IP budget, but keep the account
 /// bucket distinct. Confirmation is never granted if its audit write fails.
 pub(crate) async fn verify_owner_step_up_password(
@@ -1588,23 +1621,16 @@ pub(crate) async fn verify_owner_step_up_password(
             "api.needs_owner_s_password_cannot",
         ));
     }
-    let key = format!("step-up:{}", p.username);
-    if let Err(wait) = auth.rate_limiter.reserve_attempt(ip, &key) {
-        let mut e = ApiError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            "Too many login attempts. Try again in a few minutes.",
-        );
-        e.retry_after = Some(wait);
-        return Err(e);
-    }
+    let key = reserve_step_up(auth, ip, &p.username)?;
     let hash = auth
         .store
         .with_connection(|c| {
             c.query_row("SELECT password FROM users WHERE id=?", [p.uid], |r| {
                 r.get::<_, String>(0)
             })
+            .optional()
         })
-        .ok();
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error"))?;
     let pw = password.to_owned();
     let valid = tokio::task::spawn_blocking(move || {
         !pw.is_empty() && hash.is_some_and(|h| verify_password(&pw, &h))

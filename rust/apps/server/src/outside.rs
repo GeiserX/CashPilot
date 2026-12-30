@@ -113,7 +113,7 @@ pub async fn download_with_roots(
 ) -> Result<Vec<u8>, Failure> {
     let secure = url.to_ascii_lowercase().starts_with("https:");
     let client = download_client_with_roots(secure, roots)?;
-    let mut resp = client
+    let resp = client
         .get(url)
         .send()
         .await
@@ -121,14 +121,39 @@ pub async fn download_with_roots(
     if !resp.status().is_success() {
         return Err(Failure::Unavailable);
     }
+    read_capped(resp, 64 * 1024 * 1024)
+        .await
+        .map_err(|_| Failure::Unavailable)
+}
+
+#[derive(Debug)]
+pub(crate) enum ReadError {
+    TooLarge,
+    Transport(reqwest::Error),
+}
+
+/// Read an answer into memory, and stop with an error once it passes `max` bytes.
+pub(crate) async fn read_capped(
+    mut resp: reqwest::Response,
+    max: usize,
+) -> Result<Vec<u8>, ReadError> {
     let mut buf = vec![];
-    while let Some(chunk) = resp.chunk().await.map_err(|_| Failure::Unavailable)? {
-        if buf.len() + chunk.len() > 64 * 1024 * 1024 {
-            return Err(Failure::Unavailable);
+    while let Some(chunk) = resp.chunk().await.map_err(ReadError::Transport)? {
+        if buf.len() + chunk.len() > max {
+            return Err(ReadError::TooLarge);
         }
         buf.extend_from_slice(&chunk);
     }
     Ok(buf)
+}
+
+/// The largest JSON answer read from a block explorer.
+pub(crate) const MAX_EXPLORER_ANSWER: usize = 8 * 1024 * 1024;
+
+/// [`read_capped`] and parse a block explorer's answer.
+pub(crate) async fn explorer_json(resp: reqwest::Response) -> Option<Value> {
+    let body = read_capped(resp, MAX_EXPLORER_ANSWER).await.ok()?;
+    serde_json::from_slice(&body).ok()
 }
 
 #[derive(Default)]
@@ -242,7 +267,31 @@ impl Client for Live {
 
 #[cfg(test)]
 mod tests {
-    use super::download_roots_from;
+    use super::*;
+
+    async fn answer(body: Vec<u8>) -> reqwest::Response {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let app = axum::Router::new().fallback(move || async move { body });
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let client = crate::worker_routes::chains::chain_http_client(false).unwrap();
+        client.get(url).send().await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_answer_is_read_whole_up_to_its_limit_only() {
+        let body = vec![b'x'; 300_000];
+        let read = read_capped(answer(body.clone()).await, body.len()).await;
+        assert_eq!(read.unwrap(), body);
+        let read = read_capped(answer(body.clone()).await, body.len() - 1).await;
+        assert!(matches!(read, Err(ReadError::TooLarge)));
+
+        let mut json = b"{\"ok\":1}".to_vec();
+        json.resize(MAX_EXPLORER_ANSWER, b' ');
+        assert!(explorer_json(answer(json.clone()).await).await.is_some());
+        json.push(b' ');
+        assert!(explorer_json(answer(json).await).await.is_none());
+    }
 
     #[test]
     fn system_ca_bundle_is_loaded_when_ssl_cert_file_is_unset() {

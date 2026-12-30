@@ -112,6 +112,7 @@ pub(super) async fn remove_extra_copies(
             Err(e) => return Err(e),
         };
         deleted.insert(n);
+        report::removed(&state.store, worker_id, slug, report::Which::Direct(n));
         if let Some(failed) = removed
             .as_ref()
             .and_then(|v| v.get("failed_volumes"))

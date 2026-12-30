@@ -6,6 +6,7 @@
 //! - `POST /api/users/me/password` (`app/main.py:15499`)
 //! - `POST /api/users/{user_id}/password` (`app/main.py:15527`)
 use std::{
+    net::SocketAddr,
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -13,14 +14,14 @@ use std::{
 use axum::{
     Extension, Json, Router,
     body::Bytes,
-    extract::{Path, State},
+    extract::{ConnectInfo, Path, State},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
     routing::{get, patch, post},
 };
 use cashpilot_server_auth::{
-    AuthMethod, AuthState, GuardDeferred, Principal, RequestBasePath, Role, hash_password,
-    verify_password,
+    AuthMethod, AuthState, GuardDeferred, Principal, RequestBasePath, Role, client_ip,
+    hash_password, verify_password,
 };
 use cashpilot_store_server::ServerStore;
 use rusqlite::OptionalExtension;
@@ -28,7 +29,8 @@ use serde_json::{Value, json};
 
 use crate::{
     metadata_routes::t_detail,
-    pycompat::{Body, Dict, Errors, Model, internal_server_error, json_body, path_int},
+    pycompat::{Body, Dict, Errors, Model, PyVal, internal_server_error, json_body, path_int},
+    worker_proxy::{ACTION_MAKE_OWNER, ACTION_SET_OWNER_PASSWORD},
 };
 
 const SESSION_MAX_AGE_SECONDS: f64 = 60.0 * 60.0 * 24.0 * 30.0;
@@ -47,6 +49,12 @@ struct UsersState {
 
 fn error_json(status: StatusCode, detail: &str) -> Response {
     (status, Json(json!({ "detail": detail }))).into_response()
+}
+
+type Peer = Option<Extension<ConnectInfo<SocketAddr>>>;
+
+fn request_ip(auth: &AuthState, headers: &HeaderMap, peer: Peer) -> String {
+    client_ip(headers, peer.map(|p| p.0.0), auth.trusted_proxy).unwrap_or_else(|| "unknown".into())
 }
 
 fn is_signed_in_user(principal: Option<&Principal>) -> bool {
@@ -79,19 +87,63 @@ pub(crate) fn issue_session(
 fn change_account(
     state: &UsersState,
     headers: &HeaderMap,
+    prefix: &str,
     user_id: i64,
     current: Option<&Principal>,
     role: Option<&str>,
 ) -> Response {
-    let result = state
-        .store
-        .with_connection_mut(|conn| write_account(conn, &state.auth, user_id, current, role));
+    let session = (headers, prefix);
+    let result = state.store.with_connection_mut(|conn| {
+        write_account(conn, &state.auth, user_id, current, role, session)
+    });
 
     match result {
         Ok(Ok(status)) => Json(json!({"status":status})).into_response(),
-        Ok(Err((status, key))) => t_err(headers, status, key),
+        Ok(Err((status, key))) => refused(headers, status, key),
         Err(_) => internal_server_error(),
     }
+}
+
+/// Prompt of a request that needs the signed-in owner's password (`step_up_password`).
+const CONFIRM_PROMPT: &str = "app.stepup.default";
+
+fn step_up_required(headers: &HeaderMap) -> Response {
+    let message = crate::metadata_routes::tr(headers, CONFIRM_PROMPT, &json!({}));
+    let detail = json!({"error": "step_up_required", "message": message});
+    (StatusCode::FORBIDDEN, Json(json!({ "detail": detail }))).into_response()
+}
+
+/// The signed-in owner confirms, with their own current password, a change that gives
+/// somebody an owner's access. The web page asks for it and sends the request again.
+async fn confirm_owner(
+    state: &UsersState,
+    headers: &HeaderMap,
+    peer: Peer,
+    actor: Option<&Principal>,
+    body: Option<&Dict>,
+    action: &str,
+    user_id: i64,
+) -> Result<(), Response> {
+    let password = body
+        .into_iter()
+        .flatten()
+        .find_map(|(name, value)| match value {
+            PyVal::Str(s) if name == "step_up_password" && !s.is_empty() => Some(s.as_str()),
+            _ => None,
+        })
+        .ok_or_else(|| step_up_required(headers))?;
+    let ip = request_ip(&state.auth, headers, peer);
+    crate::worker_proxy::verify_owner_step_up_password(
+        &state.auth,
+        actor,
+        password,
+        action,
+        &format!("user {user_id}"),
+        &ip,
+        cashpilot_server_auth::resolve_locale(headers),
+    )
+    .await
+    .map_err(IntoResponse::into_response)
 }
 
 type AccountResult = Result<&'static str, (StatusCode, &'static str)>;
@@ -102,8 +154,16 @@ fn write_account(
     user_id: i64,
     current: Option<&Principal>,
     role: Option<&str>,
+    session: (&HeaderMap, &str),
 ) -> rusqlite::Result<AccountResult> {
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    // Checking the password took time: the caller must still be a signed-in owner.
+    if role == Some("owner")
+        && let Some(actor) = current.filter(|p| is_signed_in_user(Some(p)))
+        && !session_holds(&tx, auth, actor, session.0, session.1)?
+    {
+        return Ok(Err((StatusCode::UNAUTHORIZED, "api.not_authenticated")));
+    }
     let exists: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM users WHERE id=?1)",
         [user_id],
@@ -190,6 +250,27 @@ fn t_err(headers: &HeaderMap, status: StatusCode, key: &str) -> Response {
     t_detail(headers, status, key, &json!({}))
 }
 
+/// [`t_err`], with the challenge header a 401 carries.
+fn refused(headers: &HeaderMap, status: StatusCode, key: &str) -> Response {
+    let mut response = t_err(headers, status, key);
+    if status == StatusCode::UNAUTHORIZED {
+        response.headers_mut().insert(
+            header::WWW_AUTHENTICATE,
+            axum::http::HeaderValue::from_static("Bearer"),
+        );
+    }
+    response
+}
+
+fn target_role(store: &ServerStore, user_id: i64) -> rusqlite::Result<Option<String>> {
+    store.with_connection(|conn| {
+        conn.query_row("SELECT role FROM users WHERE id = ?1", [user_id], |r| {
+            r.get(0)
+        })
+        .optional()
+    })
+}
+
 /// The JSON body of a single-model 3.x route, or the response FastAPI gives.
 fn read_model(
     headers: &HeaderMap,
@@ -205,10 +286,13 @@ fn read_model(
 
 /// Port of `app/routers/users.py:api_update_user_role` (`PATCH /api/users/{user_id}`).
 /// FastAPI validates the path and body before the in-handler owner guard.
+#[allow(clippy::too_many_arguments)]
 async fn update_user_role(
     State(state): State<UsersState>,
     deferred: Option<Extension<GuardDeferred>>,
     principal: Option<Extension<Principal>>,
+    base_path: Option<Extension<RequestBasePath>>,
+    peer: Peer,
     headers: HeaderMap,
     Path(raw_id): Path<String>,
     bytes: Bytes,
@@ -240,7 +324,28 @@ async fn update_user_role(
     };
 
     let current = principal.as_ref().map(|Extension(p)| p);
-    change_account(&state, &headers, user_id, current, Some(&role))
+    if role == "owner" && is_signed_in_user(current) {
+        match target_role(&state.store, user_id) {
+            Ok(Some(_)) => {}
+            Ok(None) => return t_err(&headers, StatusCode::NOT_FOUND, "api.user_not_found"),
+            Err(_) => return internal_server_error(),
+        }
+        if let Err(resp) = confirm_owner(
+            &state,
+            &headers,
+            peer,
+            current,
+            body.as_ref(),
+            ACTION_MAKE_OWNER,
+            user_id,
+        )
+        .await
+        {
+            return resp;
+        }
+    }
+    let prefix = base_path.map(|Extension(p)| p.0).unwrap_or_default();
+    change_account(&state, &headers, &prefix, user_id, current, Some(&role))
 }
 
 /// Port of `app/routers/users.py:api_delete_user` (`DELETE /api/users/{user_id}`).
@@ -271,7 +376,7 @@ async fn delete_user(
     let Some(user_id) = user_id.small else {
         return internal_server_error();
     };
-    change_account(&state, &headers, user_id, None, None)
+    change_account(&state, &headers, "", user_id, None, None)
 }
 
 /// Port of `app/main.py:api_change_own_password` (`POST /api/users/me/password`).
@@ -279,6 +384,7 @@ async fn delete_user(
 async fn change_own_password(
     State(state): State<UsersState>,
     headers: HeaderMap,
+    peer: Peer,
     base_path: Option<Extension<RequestBasePath>>,
     principal: Option<Extension<Principal>>,
     bytes: Bytes,
@@ -322,6 +428,11 @@ async fn change_own_password(
     let Some(stored_hash) = record else {
         return t_err(&headers, StatusCode::NOT_FOUND, "api.user_not_found");
     };
+    let ip = request_ip(&state.auth, &headers, peer);
+    let attempt = match crate::worker_proxy::reserve_step_up(&state.auth, &ip, &caller.username) {
+        Ok(key) => key,
+        Err(e) => return e.into_response(),
+    };
     let Ok((verified, current_password, stored_hash)) = tokio::task::spawn_blocking(move || {
         (
             verify_password(&current_password, &stored_hash),
@@ -340,6 +451,7 @@ async fn change_own_password(
             "api.current_password_incorrect",
         );
     }
+    state.auth.rate_limiter.clear(&ip, &attempt);
     if new_password.chars().count() < 10 {
         return t_err(
             &headers,
@@ -358,40 +470,39 @@ async fn change_own_password(
     else {
         return internal_server_error();
     };
+    let prefix = base_path.map(|Extension(p)| p.0).unwrap_or_default();
     let result = state
         .store
         .with_connection_mut(|conn| -> rusqlite::Result<_> {
             let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+            // The password check takes time: a sign-out in the meantime ends this request too.
+            if !session_holds(&tx, &state.auth, &caller, &headers, &prefix)? {
+                return Ok(Err((StatusCode::UNAUTHORIZED, "api.not_authenticated")));
+            }
+            let refused = (StatusCode::FORBIDDEN, "api.current_password_incorrect");
             let changed_at = now_unix_f64();
             let changed = tx.execute(
                 "UPDATE users SET password=?1, password_changed_at=?2 WHERE id=?3 AND password=?4",
                 rusqlite::params![hashed, changed_at, caller.uid, stored_hash],
             )?;
             if changed == 0 {
-                return Ok(None);
+                return Ok(Err(refused));
             }
             let Some(token) = issue_session(&tx, &state.auth, caller.uid, &hashed)? else {
-                return Ok(None);
+                return Ok(Err(refused));
             };
             state
                 .auth
                 .sessions
                 .set_user_pwd_epoch(caller.uid, changed_at);
             tx.commit()?;
-            Ok(Some(token))
+            Ok(Ok(token))
         });
     let token = match result {
-        Ok(Some(token)) => token,
-        Ok(None) => {
-            return t_err(
-                &headers,
-                StatusCode::FORBIDDEN,
-                "api.current_password_incorrect",
-            );
-        }
+        Ok(Ok(token)) => token,
+        Ok(Err((status, key))) => return t_err(&headers, status, key),
         Err(_) => return internal_server_error(),
     };
-    let prefix = base_path.map(|Extension(p)| p.0).unwrap_or_default();
     let cookie = state
         .auth
         .sessions
@@ -407,7 +518,7 @@ async fn change_own_password(
 
 /// Revalidate the signed cookie against both durable cutoffs and the in-memory
 /// session state while the reset transaction excludes concurrent account writes.
-fn current_owner(
+fn session_holds(
     tx: &rusqlite::Transaction<'_>,
     auth: &AuthState,
     actor: &Principal,
@@ -418,8 +529,8 @@ fn current_owner(
         .query_row(
             "SELECT MAX(COALESCE(u.password_changed_at, 0), COALESCE(r.revoked_before, 0))
              FROM users u LEFT JOIN session_revocations r ON r.user_id=u.id
-             WHERE u.id=?1 AND u.role='owner'",
-            [actor.uid],
+             WHERE u.id=?1 AND u.role=?2",
+            rusqlite::params![actor.uid, actor.role.as_str()],
             |row| row.get(0),
         )
         .optional()?;
@@ -435,6 +546,7 @@ async fn admin_set_password(
     State(state): State<UsersState>,
     Extension(actor): Extension<Principal>,
     base_path: Option<Extension<RequestBasePath>>,
+    peer: Peer,
     headers: HeaderMap,
     Path(raw_id): Path<String>,
     bytes: Bytes,
@@ -454,14 +566,7 @@ async fn admin_set_password(
     let Some(user_id) = user_id.small else {
         return internal_server_error();
     };
-    let Ok(target_role): rusqlite::Result<Option<String>> = state.store.with_connection(|conn| {
-        conn.query_row(
-            "SELECT role FROM users WHERE id = ?1",
-            rusqlite::params![user_id],
-            |r| r.get(0),
-        )
-        .optional()
-    }) else {
+    let Ok(target_role) = target_role(&state.store, user_id) else {
         return internal_server_error();
     };
     let Some(role) = target_role else {
@@ -482,6 +587,21 @@ async fn admin_set_password(
             "api.password_must_least_10_characters",
         );
     }
+    let owner_confirmed = role == "owner";
+    if owner_confirmed
+        && let Err(resp) = confirm_owner(
+            &state,
+            &headers,
+            peer,
+            Some(&actor),
+            body.as_ref(),
+            ACTION_SET_OWNER_PASSWORD,
+            user_id,
+        )
+        .await
+    {
+        return resp;
+    }
     let Ok(Ok(hashed)) = tokio::task::spawn_blocking(move || hash_password(&new_password)).await
     else {
         return internal_server_error();
@@ -490,14 +610,14 @@ async fn admin_set_password(
     let result = state.store.with_connection_mut(|conn| -> rusqlite::Result<AccountResult> {
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         if actor.method == AuthMethod::Session
-            && !current_owner(&tx, &state.auth, &actor, &headers, &prefix)?
+            && !session_holds(&tx, &state.auth, &actor, &headers, &prefix)?
         {
             return Ok(Err((StatusCode::UNAUTHORIZED, "api.not_authenticated")));
         }
         let changed_at = now_unix_f64();
         let changed = tx.execute(
             "UPDATE users SET password=?1, password_changed_at=?2 WHERE id=?3 AND (?4 OR role!='owner')",
-            rusqlite::params![hashed, changed_at, user_id, !admin_key],
+            rusqlite::params![hashed, changed_at, user_id, owner_confirmed],
         )?;
         if changed == 0 {
             let exists: bool = tx.query_row(
@@ -505,10 +625,11 @@ async fn admin_set_password(
                 [user_id],
                 |r| r.get(0),
             )?;
-            return Ok(Err(if exists {
-                (StatusCode::FORBIDDEN, "api.sign_dashboard_set_owner_s")
-            } else {
-                (StatusCode::NOT_FOUND, "api.user_not_found")
+            // The account became an owner after the role was read.
+            return Ok(Err(match (exists, admin_key) {
+                (true, true) => (StatusCode::FORBIDDEN, "api.sign_dashboard_set_owner_s"),
+                (true, false) => (StatusCode::FORBIDDEN, CONFIRM_PROMPT),
+                (false, _) => (StatusCode::NOT_FOUND, "api.user_not_found"),
             }));
         }
         state.auth.sessions.set_user_pwd_epoch(user_id, changed_at);
@@ -517,16 +638,8 @@ async fn admin_set_password(
     });
     match result {
         Ok(Ok(status)) => Json(json!({"status":status})).into_response(),
-        Ok(Err((status, key))) => {
-            let mut response = t_err(&headers, status, key);
-            if status == StatusCode::UNAUTHORIZED {
-                response.headers_mut().insert(
-                    header::WWW_AUTHENTICATE,
-                    axum::http::HeaderValue::from_static("Bearer"),
-                );
-            }
-            response
-        }
+        Ok(Err((_, CONFIRM_PROMPT))) => step_up_required(&headers),
+        Ok(Err((status, key))) => refused(&headers, status, key),
         Err(_) => internal_server_error(),
     }
 }

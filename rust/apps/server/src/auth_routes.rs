@@ -1,8 +1,5 @@
 //! Real SQLite-backed `/login`, `/logout`, `/register`, and `/onboarding` routes.
-use std::{
-    net::{IpAddr, SocketAddr},
-    sync::Arc,
-};
+use std::{net::SocketAddr, sync::Arc};
 
 use axum::{
     Json, Router,
@@ -15,8 +12,9 @@ use axum::{
 use cashpilot_pages_api::layout::RegisterHeading;
 use cashpilot_server_auth::{
     AuthState, DUMMY_HASH, Principal, RequestBasePath, Role, client_ip, ct_eq_secret,
-    hash_password, is_private_or_loopback, is_same_origin, verify_password,
+    hash_password, is_private_or_loopback, is_same_origin, parse_client_ip, verify_password,
 };
+use rusqlite::OptionalExtension;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -614,24 +612,22 @@ fn render_register_page(
     response
 }
 
-fn has_any_users(auth: &AuthState) -> bool {
-    auth.store.with_connection(|conn| {
-        conn.query_row("SELECT EXISTS(SELECT 1 FROM users)", [], |r| {
-            r.get::<_, i64>(0)
+/// First-run setup opens only when the database answered that there are no users.
+/// A failed read is a 500.
+fn has_any_users(auth: &AuthState) -> Result<bool, Response> {
+    auth.store
+        .with_connection(|conn| {
+            conn.query_row("SELECT EXISTS(SELECT 1 FROM users)", [], |r| r.get(0))
         })
-        .unwrap_or(0)
-            != 0
-    })
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
+/// First-run setup is for a visitor on a private network.
 fn require_private_network(headers: &HeaderMap, ip_str: Option<&str>) -> Result<(), Response> {
     let Some(raw) = ip_str else {
         return Ok(());
     };
-    let Ok(ip) = raw.parse::<IpAddr>() else {
-        return Ok(());
-    };
-    if !is_private_or_loopback(ip) {
+    if !parse_client_ip(raw).is_some_and(is_private_or_loopback) {
         return Err(t_detail(
             headers,
             StatusCode::FORBIDDEN,
@@ -667,7 +663,11 @@ async fn get_login(
     base: Option<Extension<RequestBasePath>>,
 ) -> Response {
     let prefix = base.map(|b| b.0.0).unwrap_or_default();
-    if !has_any_users(&auth) {
+    let has_users = match has_any_users(&auth) {
+        Ok(has) => has,
+        Err(resp) => return resp,
+    };
+    if !has_users {
         return redirect(&format!("{prefix}/onboarding"));
     }
     let back = safe_next(query.next.as_deref());
@@ -770,8 +770,11 @@ async fn post_login(
             [&form.username],
             |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
         )
-        .ok()
+        .optional()
     });
+    let Ok(user_row) = user_row else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
 
     let verified = match user_row {
         Some((uid, hash)) => {
@@ -781,16 +784,24 @@ async fn post_login(
                     .await
                     .ok()
                     .flatten();
-            verified_hash.and_then(|hash| {
-                auth.store.with_connection_mut(|conn| {
-                    let tx = conn
-                        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-                        .ok()?;
-                    let token = crate::users_routes::issue_session(&tx, &auth, uid, &hash).ok()?;
-                    tx.commit().ok()?;
-                    token
-                })
-            })
+            let issued = verified_hash.map_or(Ok(None), |hash| {
+                auth.store
+                    .with_connection_mut(|conn| -> rusqlite::Result<_> {
+                        let tx = conn
+                            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                        let token = crate::users_routes::issue_session(&tx, &auth, uid, &hash)?;
+                        tx.commit()?;
+                        Ok(token)
+                    })
+            });
+            // The password was right: a store that fails here is not a wrong password.
+            match issued {
+                Ok(token) => token,
+                Err(_) => {
+                    auth.rate_limiter.clear(&resolved_ip, &form.username);
+                    return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                }
+            }
         }
         None => {
             let pw = form.password.clone();
@@ -874,7 +885,10 @@ async fn get_register(
     base: Option<Extension<RequestBasePath>>,
 ) -> Response {
     let prefix = base.map(|b| b.0.0).unwrap_or_default();
-    let is_first = !has_any_users(&auth);
+    let is_first = match has_any_users(&auth) {
+        Ok(has) => !has,
+        Err(resp) => return resp,
+    };
     if !is_first && principal.as_ref().map(|p| p.role) != Some(Role::Owner) {
         return redirect(&format!("{prefix}/login"));
     }
@@ -908,7 +922,10 @@ async fn post_register(
         Err(resp) => return resp,
     };
     let prefix = base.map(|b| b.0.0).unwrap_or_default();
-    let is_first = !has_any_users(&auth);
+    let is_first = match has_any_users(&auth) {
+        Ok(has) => !has,
+        Err(resp) => return resp,
+    };
 
     if !is_first && principal.as_ref().map(|p| p.role) != Some(Role::Owner) {
         return t_detail(
@@ -944,7 +961,11 @@ async fn post_register(
                     &json!({}),
                 );
             }
-            if has_any_users(&auth) {
+            let has_users = match has_any_users(&auth) {
+                Ok(has) => has,
+                Err(resp) => return resp,
+            };
+            if has_users {
                 let _ = auth.store.delete_config("_setup_token");
                 return t_detail(
                     &headers,
@@ -1037,12 +1058,12 @@ async fn post_register(
             if conn.execute_batch("BEGIN IMMEDIATE").is_err() {
                 return FirstOwnerOutcome::DbError;
             }
-            let exists = conn
-                .query_row("SELECT EXISTS(SELECT 1 FROM users)", [], |r| {
-                    r.get::<_, i64>(0)
-                })
-                .unwrap_or(1)
-                != 0;
+            let Ok(exists) = conn.query_row("SELECT EXISTS(SELECT 1 FROM users)", [], |r| {
+                r.get::<_, bool>(0)
+            }) else {
+                let _ = conn.execute_batch("ROLLBACK");
+                return FirstOwnerOutcome::DbError;
+            };
             if exists {
                 let _ = conn.execute_batch("ROLLBACK");
                 return FirstOwnerOutcome::AlreadyExists;
@@ -1119,7 +1140,11 @@ async fn get_onboarding(
     base: Option<Extension<RequestBasePath>>,
 ) -> Response {
     let prefix = base.map(|b| b.0.0).unwrap_or_default();
-    if has_any_users(&auth) {
+    let has_users = match has_any_users(&auth) {
+        Ok(has) => has,
+        Err(resp) => return resp,
+    };
+    if has_users {
         return redirect(&format!("{prefix}/login"));
     }
     let fixture = json!({"base_path": prefix, "version": crate::store_bridge::release().display});

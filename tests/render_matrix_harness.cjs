@@ -28,6 +28,7 @@ const EXPORTS = [
   "loadCollectorAlerts", "renderAttention", "signupLink", "accountLink",
   "loadMoneyWaiting", "loadDailyRewards", "loadServicesTable", "refreshAccountLinks", "dropUsedSignups", "_applyDeployAnswer",
   "accountDisabledItem", "loadCatalog", "filterCatalog", "openServiceDetail", "refreshOpenServiceDetail",
+  "populateCurrencyDropdown", "collectorHtml",
 ];
 let src = fs.readFileSync(appPath, "utf8");
 const marker = "'use strict';";

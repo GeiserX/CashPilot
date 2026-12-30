@@ -107,7 +107,8 @@ async fn handle(
 
     let input = if save {
         let (parts, body) = request.into_parts();
-        let bytes = to_bytes(body, usize::MAX)
+        // The size the server's other JSON routes accept (axum's default).
+        let bytes = to_bytes(body, 2 * 1024 * 1024)
             .await
             .map_err(|_| Failure::bad_request("There was an error parsing the body"))?;
         Some(validation::body(&parts.headers, &bytes)?)
