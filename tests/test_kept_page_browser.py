@@ -1,6 +1,6 @@
-"""Chromium: a page that is shown again checks its session (app/static/js/session.js).
+"""Chrome or Chromium: a page that is shown again checks its session (app/static/js/session.js).
 
-Playwright starts Chromium with its page cache off, so these tests turn it on and
+Playwright starts the browser with its page cache off, so these tests turn it on and
 check first that the page really came back from it. The demo server sends no
 ``Cache-Control`` on pages, so the script is what is tested here; the header has
 its own test in rust/apps/server/tests/s5_ui_pages.rs.
@@ -8,9 +8,11 @@ its own test in rust/apps/server/tests/s5_ui_pages.rs.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
-from tests.ui_browser import DEMO_PASSWORD, DEMO_USER, _unavailable, demo_url  # noqa: F401 -- fixture
+from tests.ui_browser import _CHROME, DEMO_PASSWORD, DEMO_USER, _unavailable, demo_url  # noqa: F401 -- fixture
 
 pytestmark = pytest.mark.timeout(600)
 
@@ -25,8 +27,9 @@ def context():
         _unavailable("playwright is not installed (uv sync --extra dev)")
     with sync_playwright() as pw:
         try:
-            # The full Chromium: the headless shell has no page cache.
-            browser = pw.chromium.launch(channel="chromium", ignore_default_args=["--disable-back-forward-cache"])
+            # A full browser: the headless shell has no page cache.
+            channel = "chrome" if any(Path(p).exists() for p in _CHROME) else "chromium"
+            browser = pw.chromium.launch(channel=channel, ignore_default_args=["--disable-back-forward-cache"])
         except Error as err:
             _unavailable(f"no Chromium could start ({err}); run: uv run playwright install chromium")
         context = browser.new_context()
