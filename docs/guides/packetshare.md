@@ -4,7 +4,7 @@
 > **Dead:** the catalog marks PacketShare as dead. Deployment is blocked. This guide is kept for reference only.
 
 !!! warning
-    **2026-01-28:** Google's threat intelligence team found that some Windows programs contacting the control servers of IPIDEA, the residential proxy network it disrupted, were PacketShare's proxy software. The report does not say PacketShare is part of IPIDEA, and says IPIDEA's operators did not distribute these programs directly. [Source](https://cloud.google.com/blog/topics/threat-intelligence/disrupting-largest-residential-proxy-network)
+    **2026-01-28:** Google's threat intelligence team found that some Windows programs contacting the control servers of IPIDEA, the residential proxy network it disrupted, were PacketShare's proxy software. The report does not say PacketShare is part of IPIDEA. [Source](https://cloud.google.com/blog/topics/threat-intelligence/disrupting-largest-residential-proxy-network)
 
 > **Category:** Bandwidth Sharing | **Status:** Dead
 >

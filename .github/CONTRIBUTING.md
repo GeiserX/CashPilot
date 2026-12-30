@@ -25,7 +25,7 @@ Collectors fetch balance/earnings from service APIs. See `app/collectors/` for e
 
 1. Fork the repo and create a branch (`fix/description` or `feature/description`)
 2. Make your changes
-3. Add tests. New features need tests in the same PR, including at least one test that fails without your change. A bug fix needs a test that fails on the bug. Run Python tests with `uv run pytest tests/` and Rust tests with `cargo test`.
+3. Add tests. New features need tests in the same PR, including at least one test that fails without your change. A bug fix needs a test that fails on the bug. For the Python tests, run `uv sync --frozen --extra dev` once and then `uv run pytest tests/`. For the Rust tests, run `cargo test` in the `rust/` folder.
 4. Run linting: `ruff check . && ruff format --check .`
 5. Submit a PR with a clear description
 

@@ -62,8 +62,8 @@ To claim directly, use an EVM gas key funded with TAO. SN25α goes to your coldk
 
 The URnetwork Android app starts as a VPN client with **Provide mode** set to **Never**. Installing it and signing in shares nothing and earns nothing until you turn providing on:
 
-1. Open **Account > Settings > Provide mode** and choose **Always**. (**Auto** shares publicly only while your own VPN is connected; **Network** shares only with your own devices.)
-2. Under **Settings > General**, turn on **Ignore battery optimizations** so Android does not stop background sharing. Leave **Allow providing on cellular network** off unless you want to spend mobile data.
+1. Open **Account > Settings > Provide mode** and choose **Always**. (**Auto** shares publicly only while your own VPN is connected; **Network** shares only with your own devices.) Directly below it, leave **Allow providing on cellular network** off unless you want to spend mobile data.
+2. Under **Settings > General**, turn on **Ignore battery optimizations** so Android does not stop background sharing.
 3. Open **Earnings** and link a Bittensor wallet so payouts can be sent.
 
 Turning Provide mode on routes other people's traffic through your connection.
