@@ -2975,6 +2975,7 @@ async fn deploy_locked(
         spec["labels"] = json!({"cashpilot.custom":"true"})
     }
     let actor = principal.as_ref().map(|Extension(p)| p);
+    let session = actor.is_some_and(|p| p.method == AuthMethod::Session && p.uid > 0);
     if !body.allow_shared_identity
         && let Err(e) =
             deployment::shared(&state.store, data, &slug, worker_id, &spec["env"], locale)
@@ -3040,6 +3041,7 @@ async fn deploy_locked(
             locale,
             approve,
             divergence,
+            session,
         )
         .await
         {
@@ -3323,8 +3325,16 @@ async fn deploy_locked(
     let mut response = json!({
         "status": "deployed",
         "container_id": container_id,
-        "in_use": deploy_in_use(&state, &slug),
     });
+    copies::add_device_step(
+        &state,
+        &slug,
+        data,
+        &stored_spec["env"],
+        session,
+        &mut response,
+    )
+    .await;
     if let Some(kept) = result.get("kept_mounts").and_then(Value::as_array) {
         for k in kept.iter().filter_map(Value::as_object) {
             divergence.push(format!(
