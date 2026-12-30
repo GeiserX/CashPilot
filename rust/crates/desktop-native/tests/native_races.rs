@@ -66,9 +66,27 @@ fn the_program() {
     let mut ran = fs::OpenOptions::new();
     let mut ran = ran.create(true).append(true).open(folder.join(RAN));
     let version = std::env::args().nth(2).unwrap_or_default();
-    let line = format!("{} {version}\n", std::process::id());
+    let own = std::process::id() as i32;
+    let line = format!("{own} {version} {}\n", start_time(own).unwrap_or_default());
     ran.as_mut().unwrap().write_all(line.as_bytes()).unwrap();
     std::thread::sleep(Duration::from_secs(120));
+}
+
+/// When the system started this process, or `None` when it does not say.
+fn start_time(pid: i32) -> Option<i64> {
+    match look_at_pid(pid) {
+        LiveProcessProbe::Alive(id) => Some(id.create_time_ms),
+        LiveProcessProbe::Unreadable { create_time_ms, .. } => create_time_ms,
+        LiveProcessProbe::NotFound => None,
+    }
+}
+
+/// Whether the process that began at `start` is still there. Windows soon gives the number of an
+/// ended process to another one, and only the time of its start tells the two apart. A `start` of
+/// 0 is one that the system did not say.
+fn still_there(pid: i32, start: i64) -> bool {
+    let is_another = || start != 0 && start_time(pid).is_some_and(|now| now != start);
+    is_pid_alive(pid) && !(cfg!(windows) && is_another())
 }
 
 /// The app starts itself as the gate, so a test can hold each start there.
@@ -265,10 +283,20 @@ impl Home {
 
     /// The processes that ran, with their version.
     fn ran(&self) -> Vec<(i32, String)> {
+        let ran = self.ran_since().into_iter();
+        ran.map(|(pid, version, _)| (pid, version)).collect()
+    }
+
+    /// The same, each with the time of its start, or 0 when the system did not say it.
+    fn ran_since(&self) -> Vec<(i32, String, i64)> {
         let text = fs::read_to_string(self.path().join(RAN)).unwrap_or_default();
         text.lines()
-            .filter_map(|line| line.split_once(' '))
-            .map(|(pid, version)| (pid.parse().unwrap(), version.to_owned()))
+            .filter_map(|line| {
+                let (pid, rest) = line.split_once(' ')?;
+                let (version, start) = rest.split_once(' ')?;
+                let (pid, start) = (pid.parse().unwrap(), start.parse().ok()?);
+                Some((pid, version.to_owned(), start))
+            })
             .collect()
     }
 
@@ -300,8 +328,9 @@ impl Home {
             .map(|(pid, _)| pid as i32)
             .filter(is_it)
             .collect();
-        let ran = self.ran().into_iter().map(|(pid, _)| pid);
-        found.extend(ran.filter(|pid| is_pid_alive(*pid)));
+        let ran = self.ran_since().into_iter();
+        let ran = ran.filter(|(pid, _, start)| still_there(*pid, *start));
+        found.extend(ran.map(|(pid, ..)| pid));
         found.sort_unstable();
         found.dedup();
         found
@@ -314,8 +343,10 @@ impl Home {
         assert!(ended, "still there: {:?}", self.there());
         let since = self.ran().len();
         tokio::time::sleep(Duration::from_millis(700)).await;
-        assert_eq!(self.there(), [0; 0], "it came back");
-        assert_eq!(self.ran().len(), since, "it came back");
+        let (there, ran) = (self.there(), self.ran_since());
+        let who: Vec<_> = there.iter().map(|pid| look_at_pid(*pid)).collect();
+        assert_eq!(there, [0; 0], "it came back: {who:?} of {ran:?}");
+        assert_eq!(ran.len(), since, "it came back: {ran:?}");
     }
 
     /// Exactly one runs, of this version, and the list has this one.
@@ -328,7 +359,8 @@ impl Home {
         let (there, ran) = (self.there(), self.ran());
         assert!(runs_alone, "wanted one {version}: {there:?} of {ran:?}");
         tokio::time::sleep(Duration::from_millis(300)).await;
-        assert_eq!(self.there(), there, "it did not stay the only one");
+        let (now, ran) = (self.there(), self.ran_since());
+        assert_eq!(now, there, "it did not stay the only one of {ran:?}");
         let entry = p.read_registry().unwrap().entries.remove(SLUG).unwrap();
         assert_eq!(
             ([entry.pid].as_slice(), &*entry.desired),
@@ -345,7 +377,10 @@ impl Home {
         if cfg!(windows) || moment != "gate" {
             assert_eq!(entry.pid > 0, moment == "noted demo", "{moment}: {entry:?}");
         }
-        assert!(entry.pid == 0 || !is_pid_alive(entry.pid), "{moment}");
+        assert!(
+            !still_there(entry.pid, entry.create_time),
+            "{moment}: {entry:?}"
+        );
         assert_eq!(entry.desired, wish, "{moment}: another wish");
     }
 
