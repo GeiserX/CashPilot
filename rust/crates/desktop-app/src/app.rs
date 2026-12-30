@@ -3589,7 +3589,8 @@ struct SlotCredentialRead {
 /// Pick this data folder's credential for `alternate`'s slot at `revision`. Every reader
 /// of the pairing credential uses these rules, so they agree on which credential wins:
 /// - a shared keychain entry tagged as ours (exact owner or verified folder move) wins,
-///   unless it has no worker key and this folder's same-revision fallback has one;
+///   unless this folder's same-revision fallback has a worker key: a key issued after the
+///   join is saved only there (`PairingStore` in `desktop-fleet` reads it the same way);
 /// - an untagged legacy shared entry is read-only; this folder's same-revision fallback
 ///   takes precedence over it;
 /// - a shared entry tagged for another data folder is ignored;
@@ -3650,19 +3651,16 @@ fn read_slot_credential(
                     } else if !owner.is_empty()
                         && (entry_owner == owner || tag_folder_left(&entry_owner, &owner))
                     {
-                        // If the owned shared entry has no worker key yet while a same-revision
-                        // owned fallback holds a post-join worker key, prefer the worker key.
-                        if parsed.worker.trim().is_empty() {
-                            match read_matching_fallback() {
-                                Ok(Some(fb)) if !fb.worker.trim().is_empty() => Some(fb),
-                                Ok(_) => Some(parsed),
-                                Err(err) => {
+                        match read_matching_fallback() {
+                            Ok(Some(fb)) if !fb.worker.trim().is_empty() => Some(fb),
+                            Ok(_) => Some(parsed),
+                            Err(err) => {
+                                // A worker key in the shared entry still works on its own.
+                                if parsed.worker.trim().is_empty() {
                                     override_err = Some(err);
-                                    Some(parsed)
                                 }
+                                Some(parsed)
                             }
-                        } else {
-                            Some(parsed)
                         }
                     } else {
                         // Foreign-tagged shared entry (or tagged entry while local owner is
@@ -4718,9 +4716,11 @@ fn recover_single_owned_retirement(
                         true
                     }
                     Err(_) => {
-                        // Unparseable shared entry: keep retrying if we still need to check
-                        // whether an untagged legacy entry needs manual-removal guidance.
-                        !record.check_legacy_notice
+                        // What does not parse is no credential of any revision, so there is
+                        // nothing to delete and nothing to tell the user about: a retry would
+                        // read the same bytes for ever.
+                        legacy_checked = record.check_legacy_notice;
+                        true
                     }
                 }
             }
@@ -9990,6 +9990,177 @@ mod tests {
         let (p, cred) = read_pairing(&dir, &kc).unwrap().unwrap();
         assert_eq!(p.revision, rev3);
         assert_eq!(cred.expect("credential").worker, "wk-3");
+    }
+
+    /// #1460: the file of an earlier pairing is not this pairing's credential.
+    #[test]
+    fn a_fallback_of_another_revision_is_not_read() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let dir = dir.path();
+        seed_pairing(dir, "rev-new", "https://hub.example.test:8443", false);
+        let owner = pairing_owner_id(dir);
+        let file = dir.join(FALLBACK_PAIRING);
+        let kc = SharedSlots::default();
+        std::fs::write(
+            &file,
+            r14_tagged_credential("rev-old", "wk-old", "", &owner),
+        )
+        .unwrap();
+        assert!(
+            read_pairing_owned_with_backend(dir, &kc)
+                .unwrap()
+                .unwrap()
+                .1
+                .is_none()
+        );
+        std::fs::write(
+            &file,
+            r14_tagged_credential("rev-new", "wk-new", "", &owner),
+        )
+        .unwrap();
+        let read = read_pairing_owned_with_backend(dir, &kc)
+            .unwrap()
+            .unwrap()
+            .1;
+        assert_eq!(read.expect("this pairing's file").worker, "wk-new");
+    }
+
+    /// #1460: the file goes with a folder that moves, still tagged with the old path. It is
+    /// read once nothing with this folder's ID is at that path, and not before.
+    #[test]
+    fn a_moved_folder_still_reads_its_fallback() {
+        let parent = tempfile::TempDir::new().unwrap();
+        let old = parent.path().join("old");
+        std::fs::create_dir_all(&old).unwrap();
+        seed_pairing(&old, "rev-1", "https://hub.example.test:8443", false);
+        let owner = pairing_owner_id(&old);
+        std::fs::write(
+            old.join(FALLBACK_PAIRING),
+            r14_tagged_credential("rev-1", "wk-1", "", &owner),
+        )
+        .unwrap();
+        let new = parent.path().join("new");
+        std::fs::create_dir(&new).unwrap();
+        copy_tree(&old, &new);
+        let kc = SharedSlots::default();
+        let read = || {
+            read_pairing_owned_with_backend(&new, &kc)
+                .unwrap()
+                .unwrap()
+                .1
+        };
+        assert!(read().is_none(), "a copy read the original's credential");
+        std::fs::remove_dir_all(&old).unwrap();
+        assert_eq!(read().expect("the moved folder's file").worker, "wk-1");
+    }
+
+    /// #1460: a worker key issued after the join is saved only in this folder's file, so that
+    /// file wins over this folder's shared entry, as in `PairingStore`. Another folder's file,
+    /// or one that cannot be read, does not.
+    #[test]
+    fn a_newer_worker_key_in_the_file_wins_over_the_own_shared_entry() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let dir = dir.path();
+        seed_pairing(dir, "rev-1", "https://hub.example.test:8443", false);
+        let owner = pairing_owner_id(dir);
+        let shared = r14_tagged_credential("rev-1", "wk-shared", "", &owner);
+        let kc = SharedSlots::with(ACCOUNT_PAIRING, &shared);
+        for (file, worker) in [
+            (
+                r14_tagged_credential("rev-1", "wk-file", "", &owner),
+                "wk-file",
+            ),
+            (r14_tagged_credential("rev-1", "", "", &owner), "wk-shared"),
+            (
+                r14_tagged_credential("rev-0", "wk-file", "", &owner),
+                "wk-shared",
+            ),
+            (
+                r14_tagged_credential("rev-1", "wk-file", "", "id@/x"),
+                "wk-shared",
+            ),
+            ("{not-json".to_owned(), "wk-shared"),
+        ] {
+            std::fs::write(dir.join(FALLBACK_PAIRING), &file).unwrap();
+            let read = read_pairing_owned_with_backend(dir, &kc)
+                .unwrap()
+                .unwrap()
+                .1;
+            assert_eq!(read.expect("credential").worker, worker, "{file}");
+        }
+    }
+
+    /// #1460: a replacement that stopped after the config marker records the slot it leaves,
+    /// so a keychain that refuses the deletion now is asked again at the next start.
+    #[test]
+    fn an_interrupted_replacement_records_the_old_slot_until_it_is_deleted() {
+        struct NoDelete<'a>(&'a SharedSlots);
+        impl cashpilot_desktop_runtime::keychain::KeychainBackend for NoDelete<'_> {
+            fn get(&self, service: &str, account: &str) -> Result<Secret, KeychainError> {
+                self.0.get(service, account)
+            }
+            fn set(&self, service: &str, account: &str, s: &Secret) -> Result<(), KeychainError> {
+                self.0.set(service, account, s)
+            }
+            fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
+                Err(KeychainError::LockedOrDenied("locked".to_owned()))
+            }
+            fn is_always_present(&self) -> bool {
+                true
+            }
+        }
+        let dir = tempfile::TempDir::new().unwrap();
+        let dir = dir.path();
+        let mut cfg = seed_pairing(dir, "rev-old", "https://a.example.test:8443", false);
+        cfg.pairing_revision = "rev-new".to_owned();
+        cfg.upstream_url = "https://b.example.test:8443".to_owned();
+        save_config(dir, &cfg).unwrap();
+        let owner = pairing_owner_id(dir);
+        let old = r14_tagged_credential("rev-old", "wk-old", "", &owner);
+        let kc = SharedSlots::with(ACCOUNT_PAIRING, &old);
+        let new = Secret::new(r14_tagged_credential("rev-new", "wk-new", "", &owner));
+        cashpilot_desktop_runtime::keychain::KeychainBackend::set(
+            &kc,
+            KEYRING_SERVICE,
+            ACCOUNT_PAIRING_ALT,
+            &new,
+        )
+        .unwrap();
+
+        complete_interrupted_publication_locked(dir, &NoDelete(&kc), &Ok(None), false).unwrap();
+        let live = read_pairing_file(dir).unwrap().unwrap();
+        assert_eq!(live.revision, "rev-new", "the replacement completed");
+        let records = read_owned_retire_markers(dir).unwrap();
+        assert_eq!(records.len(), 1, "the old slot is not recorded");
+        assert_eq!(records[0].account, ACCOUNT_PAIRING);
+        assert_eq!(records[0].revision, "rev-old");
+        assert_eq!(records[0].owner, owner);
+
+        complete_interrupted_publication_locked(dir, &kc, &Ok(None), false).unwrap();
+        assert_eq!(kc.entry(ACCOUNT_PAIRING), None, "the old key stayed");
+        assert!(read_owned_retire_markers(dir).unwrap().is_empty());
+        assert!(kc.entry(ACCOUNT_PAIRING_ALT).is_some());
+    }
+
+    /// #1460: what does not parse in a shared slot is no credential to retire, so the record
+    /// that waited for it goes. The slot itself is not touched.
+    #[test]
+    fn a_record_does_not_wait_for_a_slot_that_holds_no_credential() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let dir = dir.path();
+        seed_pairing(dir, "rev-new", "", true);
+        let record = PendingOwnedRetire {
+            account: ACCOUNT_PAIRING.to_owned(),
+            fallback: FALLBACK_PAIRING.to_owned(),
+            revision: "rev-old".to_owned(),
+            owner: pairing_owner_id(dir),
+            check_legacy_notice: true,
+        };
+        write_owned_retire_markers(dir, &[record]).unwrap();
+        let kc = SharedSlots::with(ACCOUNT_PAIRING, "{not-json");
+        complete_interrupted_publication_locked(dir, &kc, &Ok(None), false).unwrap();
+        assert!(read_owned_retire_markers(dir).unwrap().is_empty());
+        assert_eq!(kc.entry(ACCOUNT_PAIRING).as_deref(), Some("{not-json"));
     }
 
     /// A data folder moved to another path reclaims the credential it left under its
