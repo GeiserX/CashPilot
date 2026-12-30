@@ -149,4 +149,4 @@ Konversikan baris penghasilan ke format CSV reguler CoinTracking. Custom Importe
 
 Setel Type ke Income atau Mining sesuai kebutuhan. Petakan amount ke Buy Amount, coin ke Buy Currency, dan service ke Comment. Biarkan kolom Sell kosong. Format Date sebagai DD.MM.YYYY HH:MM:SS. Ekspor menyediakan hari UTC, jadi gunakan 00:00:00 untuk jamnya. Gunakan label jenis sesuai bahasa akun Anda. [Format CSV reguler CoinTracking](https://cointracking.freshdesk.com/en/support/solutions/articles/29000038366-how-can-i-import-2gether-csv-data-into-cointracking-)
 
-Belum punya akun CoinTracking? Tautan pendaftaran ini memberi Anda diskon 10% untuk setiap paket berbayar: https://cointracking.info?ref=G962413. Ini tautan referal. CoinTracking membayar proyek CashPilotClub 20% dari yang Anda bayar, dan Anda tidak membayar lebih mahal.
+Belum punya akun CoinTracking? Tautan pendaftaran ini memberi Anda diskon 10% untuk setiap paket berbayar: https://cointracking.info?ref=G962413. Tautan referal: CashPilotClub bisa mendapat komisi tanpa biaya tambahan bagi Anda.

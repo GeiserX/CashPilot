@@ -149,4 +149,4 @@ I-convert ang mga income row sa regular na CSV format ng CoinTracking. Kailangan
 
 Itakda ang Type sa Income o Mining ayon sa angkop. I-map ang amount sa Buy Amount, ang coin sa Buy Currency at ang service sa Comment. Iwanang blangko ang mga field na Sell. I-format ang Date bilang DD.MM.YYYY HH:MM:SS. Ang araw (UTC) ang ibinibigay ng export, kaya gamitin ang 00:00:00 para sa oras. Gamitin ang mga label ng type para sa wika ng iyong account. [Regular na CSV format ng CoinTracking](https://cointracking.freshdesk.com/en/support/solutions/articles/29000038366-how-can-i-import-2gether-csv-data-into-cointracking-)
 
-Wala ka pang CoinTracking account? Binibigyan ka ng signup link na ito ng 10% diskwento sa bawat bayad na plan: https://cointracking.info?ref=G962413. Referral link ito. Binabayaran ng CoinTracking ang proyektong CashPilotClub ng 20% ng ibinabayad mo, at hindi ka nito pinagbabayad nang mas malaki.
+Wala ka pang CoinTracking account? Binibigyan ka ng signup link na ito ng 10% diskwento sa bawat bayad na plan: https://cointracking.info?ref=G962413. Referral link: maaaring makatanggap ng komisyon ang CashPilotClub nang walang dagdag na gastos sa iyo.
