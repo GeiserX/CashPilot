@@ -270,6 +270,49 @@ async fn placement_and_distinct_missing_unreadable_and_tracked_rows() {
     assert_eq!(fallback["entries"][2]["deployed"], false);
 }
 
+/// A Mysterium node without a payout address answers with the all-zero one.
+#[tokio::test]
+async fn the_all_zero_address_is_no_address() {
+    const ZERO: &str = "0x0000000000000000000000000000000000000000";
+    const REAL: &str = "0x00000000000000000000000000000000000000a1";
+    let app = routes();
+    let mut f = json!({
+        "services":[{"slug":"node","payout":{"model":"external","chain":"polygon",
+                "address_source":"manual","address_read":{}}},
+            {"slug":"env","payout":{"model":"external","address_env":"DEST"}}],
+        "workers":[
+            {"id":1,"name":"A","status":"online","reads":[{"slug":"node","address":ZERO}],
+             "records":{"env":ZERO},
+             "containers":[{"slug":"node","status":"running"},{"slug":"env","status":"running"}]},
+            {"id":2,"name":"B","status":"online","reads":[{"slug":"node","address":ZERO}],
+             "containers":[{"slug":"node","status":"running"}]}]
+    });
+    let registry = get(&app, &f, REGISTRY).await;
+    assert_eq!(registry["summary"]["needs_an_address"], 2);
+    for row in registry["entries"].as_array().unwrap() {
+        assert_eq!(row["address"], Value::Null, "{row}");
+        assert_eq!(row["addresses"], json!([]), "{row}");
+        assert_eq!(row["address_missing"], true, "{row}");
+        assert_eq!(row["address_unchecked"], Value::Null, "{row}");
+    }
+    assert_eq!(get(&app, &f, BALANCES).await["checked"], 0);
+
+    // One node has an address. The row names the other one.
+    f["workers"][1]["reads"][0]["address"] = json!(REAL);
+    let registry = get(&app, &f, REGISTRY).await;
+    let node = &registry["entries"][1];
+    assert_eq!(node["address"], REAL);
+    assert_eq!(node["address_missing"], true);
+    assert_eq!(node["address_missing_on"], json!(["A"]));
+
+    // A node that did not answer stays "not checked".
+    f["workers"][0]["reads"] = json!([]);
+    let registry = get(&app, &f, REGISTRY).await;
+    let node = &registry["entries"][1];
+    assert_eq!(node["address_missing"], false);
+    assert_eq!(node["address_unchecked"], "outside");
+}
+
 #[tokio::test]
 async fn minted_reads_are_deduplicated_and_ambiguous_rows_are_skipped() {
     let app = routes();
