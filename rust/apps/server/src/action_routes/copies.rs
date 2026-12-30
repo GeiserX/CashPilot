@@ -765,23 +765,38 @@ async fn add_inner(
     };
     t.settle(pid, &record, &earner)?;
     let mut response = t.response(pid, &result)?;
-    if let Some(step) = t
-        .link(
-            &earner["env"],
-            actor.method == AuthMethod::Session && actor.uid > 0,
-        )
-        .await
-    {
+    let session = actor.method == AuthMethod::Session && actor.uid > 0;
+    add_device_step(
+        t.state,
+        t.slug,
+        t.svc,
+        &earner["env"],
+        session,
+        &mut response,
+    )
+    .await;
+    Ok(Json(response))
+}
+/// Every deploy answer ends here: what the owner must still do for the device, and whether
+/// the service is in use, which decides if the account link shows.
+pub(super) async fn add_device_step(
+    state: &ActionState,
+    slug: &str,
+    svc: &Value,
+    env: &Value,
+    session: bool,
+    response: &mut Value,
+) {
+    if let Some(step) = spec::device_step(&state.store, slug, svc, env, session).await {
         response["device_link"] = step;
     }
     crate::eligibility::stamp_in_use(
-        t.store(),
-        &t.state.rates.snapshot(),
+        &state.store,
+        &state.rates.snapshot(),
         load_catalog(),
-        t.slug,
-        &mut response,
+        slug,
+        response,
     );
-    Ok(Json(response))
 }
 pub(super) fn record(
     state: &ActionState,

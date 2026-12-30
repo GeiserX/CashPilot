@@ -1415,9 +1415,14 @@ async fn nothing_starts_while_nobody_can_tell_that_it_may() {
     home.round = Duration::from_millis(100);
     home.each_round = |_, what| {
         if what == "programs" && ROUNDS.fetch_add(1, Ordering::SeqCst) == 1 {
-            while !FREE.load(Ordering::SeqCst) {
-                std::thread::sleep(Duration::from_millis(5));
-            }
+            // Another thread takes over the timers and the other tasks of this one. Without that
+            // the test could wait for a timer that nobody looks at.
+            tokio::task::block_in_place(|| {
+                let late = Instant::now() + LONG;
+                while !FREE.load(Ordering::SeqCst) && Instant::now() < late {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            });
         }
     };
     let held = ServiceLocks::new(home.path()).try_lock(SLUG).unwrap();
