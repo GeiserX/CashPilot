@@ -108,7 +108,7 @@ Giữ dải dưới 32.768. Các cổng 32.768 đến 60.999 là dải ephemeral
 Mỗi phiên chiếm khoảng hai cổng, nên 30 cổng mặc định phục vụ được khoảng 15
 phiên cùng lúc, nhiều hơn mức một nút gia đình nhận được. Một dải từ 20 đến 30 cổng là
 đủ. Dải rộng hơn tốn nhiều tài nguyên hơn mà không giải quyết được gì. Với userland proxy mặc định
-củc Docker, mỗi cổng được công bố tốn khoảng 2,5 MB bộ nhớ (Docker
+của Docker, mỗi cổng được công bố tốn khoảng 2,5 MB bộ nhớ (Docker
 khởi động hai tiến trình proxy nhỏ cho mỗi cổng; 101 cổng đo được khoảng 250 MB);
 với `"userland-proxy": false` không có các tiến trình như vậy. Dù theo cách nào,
 việc khởi động và xóa nút cũng lâu hơn với mỗi cổng: 101 cổng mất 3,7 giây để
@@ -280,7 +280,7 @@ từ bên ngoài đến P, mọi luồng đi ra sau đó từ P tới một
 gói tin có đến được đâu đó hay không: các cổng bị tường lửa máy chủ chặn cũng bị ảnh hưởng.
 
 Mọi phiên Mysterium đều diễn ra đúng như vậy. Trước một phiên, bước kiểm tra cổng
-củc nút nhờ echo server gửi một gói tin vào cổng phiên, nên cổng đó
+của nút nhờ echo server gửi một gói tin vào cổng phiên, nên cổng đó
 đã được đánh dấu. Sau đó nút trả lời bên mua từ cổng đó, router
 ghi lại cổng nguồn của câu trả lời, và ứng dụng khách của bên mua loại bỏ nó vì nó
 đến từ một cổng mà nút chưa từng đề xuất. Phiên được thiết lập nhưng không truyền
@@ -388,7 +388,7 @@ hãy giữ nó ngoài `UDP_PORTS`, dải có các cổng do nút giữ.
 trên máy chủ trước khi đến router. NAT đó giữ cổng nguồn
 trừ khi hai luồng xung đột trên nó, điều hiếm xảy ra, nhưng khi đó nó chọn cổng khác và
 script báo `REWRITTEN` dù router hoạt động tốt. Việc ghi lại
-củc router lặp lại, còn xung đột thì không, nên hãy chạy script hai lần. (Phép thử quyết định
+của router lặp lại, còn xung đột thì không, nên hãy chạy script hai lần. (Phép thử quyết định
 ở trên chạy trên mạng máy chủ và hoàn toàn không đi qua NAT của Docker.)
 Để xem trực tiếp, hãy xem bảng kết nối của máy chủ trong vòng một phút sau một
 lần chạy (với quyền root trên máy chủ và đã cài công cụ `conntrack`):
@@ -584,7 +584,7 @@ mỗi địa chỉ mà nó kết nối tới. Cơ chế bảo vệ của worker 
 triển khai, nên container thủ công này được tạo chứ không khởi động và không có
 chính sách khởi động lại: Docker không được khởi động nó trước khi worker đã dựng
 hàng rào. Chỉ khởi động nó, bây giờ và sau mỗi lần khởi động lại máy, khi quy tắc máy chủ
-củc hàng rào đã có (backend nftables; với backend `iptables-legacy`, hãy thử
+của hàng rào đã có (backend nftables; với backend `iptables-legacy`, hãy thử
 `sudo iptables-legacy -t mangle -S CP-IN | grep -q host` thay thế):
 
 ```bash
