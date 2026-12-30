@@ -147,6 +147,55 @@ async def test_a_malformed_herominers_answer_leaks_the_address_nowhere(redacting
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("change", [str, str.upper])
+@pytest.mark.parametrize("line", ["HTTP/1.1 502 Unknown{}", "HTTP/1.1 502{}", "HTTP/1.1 502 qz{}Failed"])
+@pytest.mark.parametrize(("cls", "address"), HEROMINERS_POOLS)
+async def test_a_herominers_status_line_with_the_address_glued_to_it_leaks_it_nowhere(
+    redacting, caplog, monkeypatch, cls, address, line, change
+):
+    """Sent over a real socket, so the HTTP library itself writes the log line and the error."""
+
+    async def answer(reader, writer):
+        await reader.readuntil(b"\r\n\r\n")
+        writer.write(f"{line.format(change(address))}\r\nContent-Length: 0\r\n\r\n".encode())
+        await writer.drain()
+        writer.close()
+
+    class ToLocalServer(httpx.AsyncHTTPTransport):
+        async def handle_async_request(self, request):
+            url = request.url.copy_with(scheme="http", host="127.0.0.1", port=port)
+            return await super().handle_async_request(httpx.Request(request.method, url))
+
+    collector = cls(address)
+    server = await asyncio.start_server(answer, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    async with server, httpx.AsyncClient(transport=ToLocalServer()) as client:
+        monkeypatch.setattr(collector, "_get_client", lambda **kwargs: client)
+        with caplog.at_level(logging.INFO):
+            result = await collector.collect()
+
+    assert result.error and "502" in result.error
+    assert "app.collectors.herominers" in {record.name for record in caplog.records}
+    shown = (result.error + caplog.text).lower()
+    # The start and the end are checked apart, so no part of the address may be left over.
+    assert address[6:16].lower() not in shown
+    assert address[-10:].lower() not in shown
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "pulled image sha256:" + "0123456789abcdef" * 4,
+        "container " + "9f" * 32 + " started",
+        "Unknown quiz prl1 kaspa: qz",
+        "GET /api/services/herominers-prl qzip " + "word " * 20,
+    ],
+)
+def test_a_line_without_a_herominers_address_stays_readable(line):
+    assert log_redaction.redact(line) == line
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "address", ["bc1q4efd2vns8qwawg3nt4xxzs9053shh0q3x0tuu9", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"]
 )

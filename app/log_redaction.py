@@ -37,10 +37,11 @@ _SECRET_PARAM_RE = re.compile(
 # The public payout address in a HeroMiners request identifies this installation's wallet.
 _HEROMINERS_ADDRESS_PARAM_RE = re.compile(r"(\baddress=)(?:kaspa(?::|%3a)|prl1|qz)[a-z0-9]+", re.IGNORECASE)
 # The pool's answer (a reason phrase, a malformed status line) can repeat the address
-# without its parameter name. Matched by shape: Kaspa, Pearl and Quantus, in any case.
+# without its parameter name, and with text right before or after it (``502prl1...``).
+# Matched by prefix and length alone: Kaspa, Pearl and Quantus, in any case. Words, hex
+# ids and digests never have that shape.
 _HEROMINERS_ADDRESS_RE = re.compile(
-    r"(?:(?<![a-z0-9])|(?<=%[0-9a-f]{2}))"
-    r"(?:kaspa(?::|%3a)[a-z0-9]{61}(?:[a-z0-9]{2})?|prl1[pz][a-z0-9]{58}|qz[a-z0-9]{47})",
+    r"kaspa(?::|%3a)[a-z0-9]{61,}|prl1[pz][a-z0-9]{58,}|qz[a-z0-9]{47,}",
     re.IGNORECASE,
 )
 _ONCHAIN_ADDRESS_RE = re.compile(
