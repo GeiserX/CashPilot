@@ -92,7 +92,10 @@ pub const FENCED_FROM_FILE: &str = "fenced-from.json";
 /// so a takeover that stops in between still owes the replacement on its next run.
 pub const REPLACE_UNLOADED_JOB_FILE: &str = "replace-unloaded-job";
 const PROCESSES_3X_LOCK: &str = "3x-processes.lock";
-pub const DEFAULT_LOCK_WAIT_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long a second copy waits for the one that is at work. On Windows that one reads the
+/// scheduled task again before each change, and one read can take 50 s on a slow computer.
+pub const DEFAULT_LOCK_WAIT_TIMEOUT: Duration =
+    Duration::from_secs(if cfg!(windows) { 300 } else { 120 });
 pub const DEFAULT_HELPER_STOP_TIMEOUT: Duration = Duration::from_secs(10);
 pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_millis(250);
 /// Minimum free disk headroom required before migrating (16 MiB).

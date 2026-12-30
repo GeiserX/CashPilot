@@ -8568,8 +8568,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "Su un computer con <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>, scegli <strong>Unisciti al mio CashPilotClub</strong> (al primo avvio, oppure in Impostazioni sotto <strong>Come funziona questo computer</strong>). Premi <strong>Copia</strong> qui sotto e incolla il blocco in <strong>Incolla da Aggiungi una macchina</strong>. In Desktop 1.7.0 l’opzione per unirsi al server si chiama «Join my CashPilot».",
-    "source": "70fd9b0e69cb"
+    "text": "Su un computer con <a href=\"https://cashpilot.club/download/\">CashPilotClub Desktop</a>, scegli <strong>Unisciti al mio CashPilotClub</strong> (al primo avvio, oppure in Impostazioni sotto <strong>Come funziona questo computer</strong>). Premi <strong>Copia</strong> qui sotto e incolla il blocco in <strong>Incolla da Aggiungi una macchina</strong>. In Desktop 1.7.0 l’opzione per unirsi al server si chiama «Join my CashPilot».",
+    "source": "0c998ef6e8f3"
   },
   "fleet.add.docker_env": {
     "text": "Per i worker Docker, imposta queste variabili d'ambiente:",
@@ -9766,6 +9766,14 @@
   "fleet.iso.not_caught": {
     "text": "non intercettato",
     "source": "5dc401f885e4"
+  },
+  "fleet.iso.not_tested": {
+    "text": "non testato",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "L'app di guadagno non aveva modo di inviare nulla a questo indirizzo, per esempio perché la sua rete non ha IPv6. Questa riga non dimostra nulla, né in un senso né nell'altro.",
+    "source": "4d8ed3648181"
   },
   "fleet.iso.nothing": {
     "text": "niente",
@@ -11338,6 +11346,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "La connessione di prova di un'app di guadagno non è stata fermata dalla regola di CashPilotClub per {ranges}. Qualcosa su questo host instrada quel traffico aggirando la barriera.",
     "source": "04424739c4cc"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "Un'app di guadagno non ha potuto inviare la sua connessione di prova per {ranges}, quindi nulla dimostra che la barriera di CashPilotClub scarti quel traffico.",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "Questo host",

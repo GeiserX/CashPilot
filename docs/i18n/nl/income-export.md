@@ -149,4 +149,4 @@ Zet rijen met inkomsten om naar het gewone CSV-formaat van CoinTracking. De Cust
 
 Zet Type op Income of Mining, wat van toepassing is. Koppel amount aan Buy Amount, coin aan Buy Currency en service aan Comment. Laat de Sell-velden leeg. Noteer Date als DD.MM.YYYY HH:MM:SS. De export geeft de UTC-dag, dus gebruik 00:00:00 voor de tijd. Gebruik de typelabels voor de taal van je account. [Gewoon CSV-formaat van CoinTracking](https://cointracking.freshdesk.com/en/support/solutions/articles/29000038366-how-can-i-import-2gether-csv-data-into-cointracking-)
 
-Nog geen CoinTracking-account? Deze aanmeldlink geeft je 10% korting op elk betaald abonnement: https://cointracking.info?ref=G962413. Het is een doorverwijzingslink. CoinTracking betaalt het CashPilotClub-project 20% van wat jij betaalt, en het kost jou niet meer.
+Nog geen CoinTracking-account? Deze aanmeldlink geeft je 10% korting op elk betaald abonnement: https://cointracking.info?ref=G962413. Doorverwijzingslink: CashPilotClub kan een commissie ontvangen zonder extra kosten voor jou.

@@ -143,7 +143,8 @@ def test_every_unmineable_worker_carries_the_referral_code(unmineable):
     assert unmineable["docker"]["image"] == catalog.get_service("xmrig")["docker"]["image"]
     assert "#cashpilot-club" in unmineable["mining"]["pool_fee_note"]
     guide = (Path(__file__).parents[1] / "docs/guides/unmineable.md").read_text()
-    assert f"#{code}" in guide and "0.25%" in guide and "0.75%" in guide
+    assert f"#{code}" in guide and "0.75%" in guide
+    assert "unMineable pays CashPilotClub's maintainer a commission" in guide
 
 
 @pytest.mark.parametrize(

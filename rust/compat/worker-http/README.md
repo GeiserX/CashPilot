@@ -62,7 +62,10 @@ means no request bytes. Each expected status is pinned independently. The
 checker compares status, Content-Type and the complete body, preserving JSON scalar
 types, keys and array order, raw UTF-8 HTML including whitespace, and null
 for empty responses. It reports the first differing field or character per
-failed request. No timestamps, IDs or response fields are discarded.
+failed request. No timestamps, IDs or response fields are discarded. The one
+exception is the body of `GET /docs` and `GET /redoc`: FastAPI's pages load
+scripts from other sites and the worker's own page does not, so the checker
+compares only their status and Content-Type.
 
 ## Isolation and gaps
 

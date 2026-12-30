@@ -149,4 +149,4 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 根据情况把 Type 设为 Income 或 Mining。把 amount 映射到 Buy Amount，coin 映射到 Buy Currency，service 映射到 Comment。Sell 字段留空。把 Date 格式化为 DD.MM.YYYY HH:MM:SS。导出提供的是 UTC 日期，所以时间使用 00:00:00。请使用与你账户语言对应的类型标签。[CoinTracking 常规 CSV 格式](https://cointracking.freshdesk.com/en/support/solutions/articles/29000038366-how-can-i-import-2gether-csv-data-into-cointracking-)
 
-还没有 CoinTracking 账户？这个注册链接让你在每个付费方案上享受 10% 折扣：<https://cointracking.info?ref=G962413> 。这是一个推荐链接。CoinTracking 会把你所付金额的 20% 支付给 CashPilotClub 项目，而你不需要多付钱。
+还没有 CoinTracking 账户？这个注册链接让你在每个付费方案上享受 10% 折扣：<https://cointracking.info?ref=G962413> 。推荐链接：CashPilotClub 可能会获得佣金，你无需支付额外费用。

@@ -8568,8 +8568,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "Na komputerze z <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a> wybierz <strong>Dołącz do mojego CashPilotClub</strong> (przy pierwszym uruchomieniu albo na ekranie Ustawienia, w sekcji <strong>Jak działa ten komputer</strong>). Naciśnij <strong>Kopiuj</strong> poniżej i wklej blok w <strong>Wklej z okna Dodaj maszynę</strong>. W wersji Desktop 1.7.0 opcja dołączania nosi nazwę „Join my CashPilot”.",
-    "source": "70fd9b0e69cb"
+    "text": "Na komputerze z <a href=\"https://cashpilot.club/download/\">CashPilotClub Desktop</a> wybierz <strong>Dołącz do mojego CashPilotClub</strong> (przy pierwszym uruchomieniu albo na ekranie Ustawienia, w sekcji <strong>Jak działa ten komputer</strong>). Naciśnij <strong>Kopiuj</strong> poniżej i wklej blok w <strong>Wklej z okna Dodaj maszynę</strong>. W wersji Desktop 1.7.0 opcja dołączania nosi nazwę „Join my CashPilot”.",
+    "source": "0c998ef6e8f3"
   },
   "fleet.add.docker_env": {
     "text": "Dla workerów Docker ustaw te zmienne środowiskowe:",
@@ -9766,6 +9766,14 @@
   "fleet.iso.not_caught": {
     "text": "nie przechwycono",
     "source": "5dc401f885e4"
+  },
+  "fleet.iso.not_tested": {
+    "text": "nie testowano",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "Aplikacja zarobkowa nie mogła nic wysłać pod ten adres, na przykład dlatego, że jej sieć nie ma IPv6. Ten wiersz niczego nie dowodzi, ani w jedną, ani w drugą stronę.",
+    "source": "4d8ed3648181"
   },
   "fleet.iso.nothing": {
     "text": "nic",
@@ -11338,6 +11346,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "Testowe połączenie aplikacji zarobkowej nie zostało zatrzymane przez własną regułę CashPilotClub dla {ranges}. Coś na tym hoście kieruje ten ruch z pominięciem bariery.",
     "source": "04424739c4cc"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "Aplikacja zarobkowa nie mogła wysłać połączenia testowego dla {ranges}, więc nic nie pokazuje, że bariera CashPilotClub odrzuca ten ruch.",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "Ten host",

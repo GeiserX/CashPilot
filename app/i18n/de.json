@@ -8568,8 +8568,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "Wähle auf einem Computer mit <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a> <strong>Mit meinem CashPilotClub verbinden</strong> (beim ersten Start oder in den Einstellungen unter <strong>Wie dieser Computer läuft</strong>). Drücke unten auf <strong>Kopieren</strong> und füge den Block in <strong>Aus Rechner hinzufügen einfügen</strong> ein. In Desktop 1.7.0 heißt die Option „Join my CashPilot“.",
-    "source": "70fd9b0e69cb"
+    "text": "Wähle auf einem Computer mit <a href=\"https://cashpilot.club/download/\">CashPilotClub Desktop</a> <strong>Mit meinem CashPilotClub verbinden</strong> (beim ersten Start oder in den Einstellungen unter <strong>Wie dieser Computer läuft</strong>). Drücke unten auf <strong>Kopieren</strong> und füge den Block in <strong>Aus Rechner hinzufügen einfügen</strong> ein. In Desktop 1.7.0 heißt die Option „Join my CashPilot“.",
+    "source": "0c998ef6e8f3"
   },
   "fleet.add.docker_env": {
     "text": "Setze für Docker-Worker diese Umgebungsvariablen:",
@@ -9766,6 +9766,14 @@
   "fleet.iso.not_caught": {
     "text": "nicht abgefangen",
     "source": "5dc401f885e4"
+  },
+  "fleet.iso.not_tested": {
+    "text": "nicht getestet",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "Die Verdienst-App konnte nichts an diese Adresse senden, zum Beispiel weil ihr Netzwerk kein IPv6 hat. Diese Zeile beweist weder das eine noch das andere.",
+    "source": "4d8ed3648181"
   },
   "fleet.iso.nothing": {
     "text": "nichts",
@@ -11338,6 +11346,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "Die Testverbindung einer Verdienst-App wurde von der eigenen Regel von CashPilotClub für {ranges} nicht gestoppt. Etwas auf diesem Host leitet diesen Traffic an der Sperre vorbei.",
     "source": "04424739c4cc"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "Eine Verdienst-App konnte ihre Testverbindung für {ranges} nicht senden, daher zeigt nichts, dass die Sperre von CashPilotClub diesen Verkehr verwirft.",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "Dieser Host",

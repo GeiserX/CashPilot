@@ -8568,8 +8568,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "在装有 <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a> 的电脑上，选择<strong>加入我的 CashPilotClub</strong>（首次运行时，或在“设置”的<strong>这台电脑的运行方式</strong>下）。按下方的<strong>复制</strong>，然后将这段内容粘贴到<strong>粘贴“添加机器”中的内容</strong>中。在 Desktop 1.7.0 中，加入选项名为“Join my CashPilot”。",
-    "source": "70fd9b0e69cb"
+    "text": "在装有 <a href=\"https://cashpilot.club/download/\">CashPilotClub Desktop</a> 的电脑上，选择<strong>加入我的 CashPilotClub</strong>（首次运行时，或在“设置”的<strong>这台电脑的运行方式</strong>下）。按下方的<strong>复制</strong>，然后将这段内容粘贴到<strong>粘贴“添加机器”中的内容</strong>中。在 Desktop 1.7.0 中，加入选项名为“Join my CashPilot”。",
+    "source": "0c998ef6e8f3"
   },
   "fleet.add.docker_env": {
     "text": "对于 Docker 工作节点，请设置以下环境变量：",
@@ -9766,6 +9766,14 @@
   "fleet.iso.not_caught": {
     "text": "未拦截",
     "source": "5dc401f885e4"
+  },
+  "fleet.iso.not_tested": {
+    "text": "未测试",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "收益应用无法向这个地址发送任何内容，例如因为它的网络没有 IPv6。这一行无论哪种结论都证明不了。",
+    "source": "4d8ed3648181"
   },
   "fleet.iso.nothing": {
     "text": "无",
@@ -11338,6 +11346,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "收益应用的测试连接没有被 CashPilotClub 自己针对 {ranges} 的规则阻止。此主机上有东西让这些流量绕过了隔离墙。",
     "source": "04424739c4cc"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "一个收益应用无法为 {ranges} 发送测试连接，所以没有任何证据表明 CashPilotClub 的隔离墙会丢弃这些流量。",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "此主机",

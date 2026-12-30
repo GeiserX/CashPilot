@@ -293,7 +293,7 @@ pub async fn gate_up(
     let bridge_net = container_network_bridge(state).await?;
     let dns = container_dns(state, bridge_net.as_deref())?;
 
-    if let Some(old) = get_container(state, &gname).await.map_err(&map_gate_err)? {
+    if let Some(old) = get_container(state, &gname).await.map_err(map_gate_err)? {
         if label(&old, LABEL_GATE_OF) != Some(tag) {
             return Err(ProxyError::tunnel(t(
                 "err.proxy_tunnel.container_named_cashpilot_did_not",
@@ -318,7 +318,7 @@ pub async fn gate_up(
         let reloaded = if preserve_trip {
             get_container(state, old_id)
                 .await
-                .map_err(&map_gate_err)?
+                .map_err(map_gate_err)?
                 .unwrap_or(old.clone())
         } else {
             old.clone()
@@ -345,7 +345,7 @@ pub async fn gate_up(
             .docker
             .remove_container_and_anonymous_volumes(old_id)
             .await
-            .map_err(&map_gate_err)?;
+            .map_err(map_gate_err)?;
     }
 
     let net_name = gate_network(state, tag).await?;
@@ -368,7 +368,7 @@ pub async fn gate_up(
         .docker
         .create_container(&gname, &body)
         .await
-        .map_err(&map_gate_err)?;
+        .map_err(map_gate_err)?;
     state
         .proxied
         .pending_gate_stops
@@ -381,7 +381,7 @@ pub async fn gate_up(
             .docker
             .connect_network(&net_name, &gate_id, &json!({}))
             .await
-            .map_err(&map_gate_err)?;
+            .map_err(map_gate_err)?;
         put_secret_files(state, &gate_id, &files)
             .await
             .map_err(|_| {
@@ -394,11 +394,11 @@ pub async fn gate_up(
             .docker
             .start_container(&gate_id)
             .await
-            .map_err(&map_gate_err)?;
+            .map_err(map_gate_err)?;
         wait_ready(state, &gate_id, state.proxied.ready_timeout).await?;
         let gate_inspected = get_container(state, &gate_id)
             .await
-            .map_err(&map_gate_err)?
+            .map_err(map_gate_err)?
             .ok_or_else(|| {
                 ProxyError::tunnel(t("err.proxy_tunnel.gate_got_no_address", json!({})))
             })?;

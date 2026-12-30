@@ -498,6 +498,8 @@ Var HelperOff
 !macroend
 
 !macro AskIfMayReplace
+    # The wait below can be long, and nothing else in the list says what happens.
+    DetailPrint "$(CHECKING)"
     nsExec::Exec /TIMEOUT=120000 '"$PLUGINSDIR\check.exe" --check --upgrade --answer "$PLUGINSDIR\answer.txt"'
     Pop $0
     ${If} $0 != 0

@@ -8568,8 +8568,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "Trên máy tính có <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>, chọn <strong>Tham gia CashPilotClub của tôi</strong> (ở lần chạy đầu tiên, hoặc trong Cài đặt, mục <strong>Cách máy tính này chạy</strong>). Nhấn <strong>Sao chép</strong> bên dưới và dán khối văn bản vào <strong>Dán từ Thêm máy</strong>. Trong Desktop 1.7.0, tùy chọn tham gia có tên là “Join my CashPilot”.",
-    "source": "70fd9b0e69cb"
+    "text": "Trên máy tính có <a href=\"https://cashpilot.club/download/\">CashPilotClub Desktop</a>, chọn <strong>Tham gia CashPilotClub của tôi</strong> (ở lần chạy đầu tiên, hoặc trong Cài đặt, mục <strong>Cách máy tính này chạy</strong>). Nhấn <strong>Sao chép</strong> bên dưới và dán khối văn bản vào <strong>Dán từ Thêm máy</strong>. Trong Desktop 1.7.0, tùy chọn tham gia có tên là “Join my CashPilot”.",
+    "source": "0c998ef6e8f3"
   },
   "fleet.add.docker_env": {
     "text": "Với worker Docker, hãy đặt các biến môi trường sau:",
@@ -9766,6 +9766,14 @@
   "fleet.iso.not_caught": {
     "text": "không chặn được",
     "source": "5dc401f885e4"
+  },
+  "fleet.iso.not_tested": {
+    "text": "chưa kiểm tra",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "Ứng dụng kiếm tiền không có cách nào gửi gì tới địa chỉ này, ví dụ vì mạng của nó không có IPv6. Dòng này không chứng minh được điều gì, theo chiều nào cũng vậy.",
+    "source": "4d8ed3648181"
   },
   "fleet.iso.nothing": {
     "text": "không có gì",
@@ -11338,6 +11346,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "Kết nối thử của một ứng dụng kiếm tiền không bị chặn bởi quy tắc riêng của CashPilotClub cho {ranges}. Có thứ gì đó trên máy chủ này định tuyến lưu lượng đó vòng qua hàng rào.",
     "source": "04424739c4cc"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "Một ứng dụng kiếm tiền không gửi được kết nối thử cho {ranges}, nên không có gì cho thấy hàng rào của CashPilotClub chặn lưu lượng đó.",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "Máy chủ này",

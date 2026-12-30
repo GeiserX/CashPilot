@@ -8568,8 +8568,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "<a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>이 설치된 컴퓨터에서 <strong>내 CashPilotClub에 연결</strong>을 선택하십시오(처음 실행할 때 또는 설정의 <strong>이 컴퓨터의 실행 방식</strong>에서). 아래의 <strong>복사</strong>를 누른 다음 블록을 <strong>머신 추가에서 복사한 내용 붙여 넣기</strong>에 붙여 넣으십시오. Desktop 1.7.0에서는 연결 옵션이 “Join my CashPilot”으로 표시됩니다.",
-    "source": "70fd9b0e69cb"
+    "text": "<a href=\"https://cashpilot.club/download/\">CashPilotClub Desktop</a>이 설치된 컴퓨터에서 <strong>내 CashPilotClub에 연결</strong>을 선택하십시오(처음 실행할 때 또는 설정의 <strong>이 컴퓨터의 실행 방식</strong>에서). 아래의 <strong>복사</strong>를 누른 다음 블록을 <strong>머신 추가에서 복사한 내용 붙여 넣기</strong>에 붙여 넣으십시오. Desktop 1.7.0에서는 연결 옵션이 “Join my CashPilot”으로 표시됩니다.",
+    "source": "0c998ef6e8f3"
   },
   "fleet.add.docker_env": {
     "text": "Docker 워커에는 다음 환경 변수를 설정하십시오:",
@@ -9766,6 +9766,14 @@
   "fleet.iso.not_caught": {
     "text": "잡히지 않음",
     "source": "5dc401f885e4"
+  },
+  "fleet.iso.not_tested": {
+    "text": "테스트 안 됨",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "수익 앱이 이 주소로 아무것도 보낼 방법이 없었습니다. 예를 들어 해당 네트워크에 IPv6가 없기 때문입니다. 이 행은 어느 쪽으로도 아무것도 증명하지 않습니다.",
+    "source": "4d8ed3648181"
   },
   "fleet.iso.nothing": {
     "text": "없음",
@@ -11338,6 +11346,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "수익 앱의 테스트 연결이 {ranges}에 대한 CashPilotClub 자체 규칙에 의해 차단되지 않았습니다. 이 호스트의 무언가가 그 트래픽을 차단벽을 우회하도록 라우팅하고 있습니다.",
     "source": "04424739c4cc"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "수익 앱이 {ranges}에 대한 테스트 연결을 보내지 못했습니다. 그래서 CashPilotClub의 차단벽이 그 트래픽을 버린다는 것을 보여 주는 것이 없습니다.",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "이 호스트",

@@ -1,0 +1,6 @@
+# The Rust that every build and check uses, here and in CI. Without it CI takes the newest one of its
+# runner image, and new lints turn every pull request red on the day the image moves.
+[toolchain]
+channel = "1.101.0"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

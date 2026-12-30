@@ -20,7 +20,7 @@ socket，那就相当于主机上的 root。
 
 ### Unraid Community Applications { #unraid-community-applications }
 
-Unraid 需要许可证。如果你还没有，可以通过我们的[推荐链接](https://unraid.net/pricing?via=b4de8c)购买。推荐链接：CashPilotClub 会获得许可证价格的 10%，不会让你多花任何钱。
+Unraid 需要许可证。如果你还没有，可以通过我们的[推荐链接](https://unraid.net/pricing?via=b4de8c)购买。推荐链接：CashPilotClub 可能会获得佣金，你无需支付额外费用。
 
 在 Apps 标签页中搜索 **CashPilot**，并安装三个模板：
 `cashpilot`（仪表板）、`cashpilot-socket-proxy` 和 `cashpilot-worker`。

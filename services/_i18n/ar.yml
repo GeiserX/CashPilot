@@ -2308,51 +2308,6 @@ mysterium.rating.pros.4.text:
 mysterium.rating.pros.5.text:
   text: "أتمّت إحدى عقدنا ثماني تسويات تلقائية من سبتمبر إلى نوفمبر 2026، دون أي إخفاق."
   source: "1d8ce67189d4"
-nodepay.description:
-  text: "يجمع Nodepay V2 توقعات السوق وآراء المستخدمين. يكسب المشاركون نقاطًا ومكافآت بالرموز عبر الإشارات والحملات.\n"
-  source: "0dd6d5136c0a"
-nodepay.short_description:
-  text: "إشارات آراء السوق والتوقعات"
-  source: "d36c6ad6cc43"
-nodepay.payment.frequency:
-  text: "دورات المشاركة"
-  source: "7cf3a711108d"
-nodepay.cashout.notes:
-  text: "تحقّق من الأهلية الحالية للمكافآت في Nodepay V2."
-  source: "432a7c5ca989"
-nodepay.payout.notes:
-  text: "لم يُحدَّد بعد: لم يتحقق CashPilotClub بعد من المكان الذي تحتفظ فيه هذه الخدمة بأرباحك."
-  source: "35306ed1b582"
-nodepay.daily_reward.what:
-  text: "تسجيل حضور يومي في تطبيق Nodepay."
-  source: "5d284d5194d1"
-nodepay.daily_reward.how:
-  text: "افتح تطبيق Nodepay وأكمل تسجيل الحضور اليومي."
-  source: "14b23e661d9d"
-nodepay.referral.bonus.referrer:
-  text: "لا شيء منشور"
-  source: "93cfc7b8043f"
-nodepay.referral.bonus.referee:
-  text: "لا شيء منشور"
-  source: "93cfc7b8043f"
-nodepay.rating.cons.0.text:
-  text: "تربط وثائق Nodepay الحالية مكافآت الإشارات بالمساهمات النشطة مثل الإجابة عن الأسئلة ومشاركة الإشارات."
-  source: "dd770aea7b63"
-nodepay.rating.cons.1.text:
-  text: "في مراجعة الموسم الأول أزالت Nodepay أكثر من 300,000 حساب رأت أنها روبوتات وألغت 17 مليار نقطة."
-  source: "d97fddce3502"
-nodepay.rating.cons.2.text:
-  text: "تعطي Nodepay أمثلة على البيانات الشخصية التي قد تجمعها، وتقول إنها تقيس عرض النطاق المُشارَك. ولا تصف حركة المرور التي توجّهها."
-  source: "f803f818d24c"
-nodepay.rating.cons.3.text:
-  text: "تتحول مكافآت الإشارات إلى NC بعد فحوصات شهرية للنشاط والتحقق. ويتم السحب عبر محفظة Solana."
-  source: "4251bb75fc83"
-nodepay.rating.cons.4.text:
-  text: "أعادت Nodepay الإطلاق بمنصة لإشارات السوق وطرق جديدة للكسب."
-  source: "71e80f356492"
-nodepay.rating.cons.5.text:
-  text: "لم نجد شروطًا تتناول الخوادم أو الحاويات."
-  source: "13a8bac3d69f"
 nodle.description:
   text: "يستخدم Nodle تقنية Bluetooth في الهواتف الذكية لإنشاء بنية تحتية لإنترنت الأشياء (IoT). يكتشف التطبيق في الخلفية البيانات من أجهزة IoT القريبة وينقلها، ويكسب رموز NODL. ظهر في Forbes، وله شراكات مؤسسية مع Vivendi وHayden AI. للهواتف المحمولة فقط (iOS وAndroid).\n"
   source: "1bdb28d21b76"
