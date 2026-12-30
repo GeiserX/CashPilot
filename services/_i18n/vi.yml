@@ -2308,51 +2308,6 @@ mysterium.rating.pros.4.text:
 mysterium.rating.pros.5.text:
   text: "Một nút của chúng tôi đã hoàn tất tám lần quyết toán tự động từ tháng 9 đến tháng 11 năm 2026, không lần nào thất bại."
   source: "1d8ce67189d4"
-nodepay.description:
-  text: "Nodepay V2 thu thập dự đoán thị trường và tâm lý người dùng. Người tham gia kiếm điểm và phần thưởng token qua các tín hiệu và chiến dịch.\n"
-  source: "0dd6d5136c0a"
-nodepay.short_description:
-  text: "Tín hiệu tâm lý và dự đoán thị trường"
-  source: "d36c6ad6cc43"
-nodepay.payment.frequency:
-  text: "Theo chu kỳ tham gia"
-  source: "7cf3a711108d"
-nodepay.cashout.notes:
-  text: "Hãy kiểm tra điều kiện nhận thưởng hiện tại trong Nodepay V2."
-  source: "432a7c5ca989"
-nodepay.payout.notes:
-  text: "Chưa xác định: CashPilotClub chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
-  source: "35306ed1b582"
-nodepay.daily_reward.what:
-  text: "Điểm danh hằng ngày trong ứng dụng Nodepay."
-  source: "5d284d5194d1"
-nodepay.daily_reward.how:
-  text: "Mở ứng dụng Nodepay và hoàn tất điểm danh hằng ngày."
-  source: "14b23e661d9d"
-nodepay.referral.bonus.referrer:
-  text: "Không công bố"
-  source: "93cfc7b8043f"
-nodepay.referral.bonus.referee:
-  text: "Không công bố"
-  source: "93cfc7b8043f"
-nodepay.rating.cons.0.text:
-  text: "Tài liệu hiện tại của Nodepay gắn phần thưởng tín hiệu với các đóng góp chủ động như trả lời câu hỏi và chia sẻ tín hiệu."
-  source: "dd770aea7b63"
-nodepay.rating.cons.1.text:
-  text: "Trong đợt rà soát mùa đầu tiên, Nodepay đã xóa hơn 300.000 tài khoản mà họ cho là bot và hủy 17 tỷ điểm."
-  source: "d97fddce3502"
-nodepay.rating.cons.2.text:
-  text: "Nodepay đưa ra ví dụ về dữ liệu cá nhân mà họ có thể thu thập và cho biết họ đo lượng băng thông được chia sẻ. Họ không mô tả lưu lượng mà họ định tuyến."
-  source: "f803f818d24c"
-nodepay.rating.cons.3.text:
-  text: "Phần thưởng tín hiệu được quy đổi sang NC sau các đợt kiểm tra hoạt động và xác minh hằng tháng. Việc rút tiền dùng ví Solana."
-  source: "4251bb75fc83"
-nodepay.rating.cons.4.text:
-  text: "Nodepay đã ra mắt lại với nền tảng tín hiệu thị trường và các cách kiếm tiền mới."
-  source: "71e80f356492"
-nodepay.rating.cons.5.text:
-  text: "Chúng tôi không tìm thấy điều khoản nào đề cập đến máy chủ hoặc container."
-  source: "13a8bac3d69f"
 nodle.description:
   text: "Nodle dùng Bluetooth của điện thoại thông minh để tạo hạ tầng IoT. Ứng dụng âm thầm phát hiện và chuyển tiếp dữ liệu từ các thiết bị IoT gần đó, kiếm token NODL. Từng xuất hiện trên Forbes, có quan hệ đối tác doanh nghiệp với Vivendi và Hayden AI. Chỉ trên di động (iOS và Android).\n"
   source: "1bdb28d21b76"

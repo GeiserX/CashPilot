@@ -4,7 +4,7 @@ This file says who runs CashPilotClub, how decisions are made, how security repo
 
 ## Maintainer
 
-CashPilotClub has one maintainer today: Sergio Fernández ([@GeiserX](https://github.com/GeiserX)). The maintainer owns this repository, the companion repositories (CashPilot-Desktop, CashPilot-android, CashPilot-web, cashpilot-mcp, cashpilot-ha), the `drumsergio/cashpilot*` images on Docker Hub and the cashpilot.club domain.
+CashPilotClub has one maintainer today: Sergio Fernández ([@GeiserX](https://github.com/GeiserX)). The maintainer owns this repository, the companion repositories (CashPilot-android, CashPilot-web, cashpilot-mcp, cashpilot-ha), the `drumsergio/cashpilot*` images on Docker Hub and the cashpilot.club domain.
 
 There are no other maintainers with merge rights yet. We will add one when a regular contributor wants the role and has a track record of reviewed changes here.
 

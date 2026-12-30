@@ -2308,51 +2308,6 @@ mysterium.rating.pros.4.text:
 mysterium.rating.pros.5.text:
   text: "Einer unserer Nodes hat von September bis November 2026 acht automatische Settlements ohne Fehlschlag abgeschlossen."
   source: "1d8ce67189d4"
-nodepay.description:
-  text: "Nodepay V2 sammelt Marktprognosen und Nutzerstimmungen. Teilnehmende verdienen Punkte und Token-Belohnungen über Signale und Kampagnen.\n"
-  source: "0dd6d5136c0a"
-nodepay.short_description:
-  text: "Signale zu Marktstimmung und Prognosen"
-  source: "d36c6ad6cc43"
-nodepay.payment.frequency:
-  text: "Teilnahmezyklen"
-  source: "7cf3a711108d"
-nodepay.cashout.notes:
-  text: "Prüfe die aktuelle Berechtigung für Belohnungen in Nodepay V2."
-  source: "432a7c5ca989"
-nodepay.payout.notes:
-  text: "Noch nicht ermittelt: CashPilotClub hat noch nicht geprüft, wo dieser Dienst deine Einnahmen aufbewahrt."
-  source: "35306ed1b582"
-nodepay.daily_reward.what:
-  text: "Täglicher Check-in in der Nodepay-App."
-  source: "5d284d5194d1"
-nodepay.daily_reward.how:
-  text: "Öffne die Nodepay-App und erledige den täglichen Check-in."
-  source: "14b23e661d9d"
-nodepay.referral.bonus.referrer:
-  text: "Nichts veröffentlicht"
-  source: "93cfc7b8043f"
-nodepay.referral.bonus.referee:
-  text: "Nichts veröffentlicht"
-  source: "93cfc7b8043f"
-nodepay.rating.cons.0.text:
-  text: "Laut der aktuellen Dokumentation von Nodepay sind Signal-Belohnungen an aktive Beiträge gebunden, etwa das Beantworten von Fragen und das Teilen von Signalen."
-  source: "dd770aea7b63"
-nodepay.rating.cons.1.text:
-  text: "Bei der Prüfung der ersten Saison entfernte Nodepay mehr als 300.000 Konten, die es für Bots hielt, und strich 17 Milliarden Punkte."
-  source: "d97fddce3502"
-nodepay.rating.cons.2.text:
-  text: "Nodepay nennt Beispiele für personenbezogene Daten, die es erheben kann, und gibt an, die geteilte Bandbreite zu messen. Den Datenverkehr, den es weiterleitet, beschreibt es nicht."
-  source: "f803f818d24c"
-nodepay.rating.cons.3.text:
-  text: "Signal-Belohnungen werden nach monatlichen Aktivitäts- und Verifizierungsprüfungen in NC umgewandelt. Zum Auszahlen wird eine Solana-Wallet verwendet."
-  source: "4251bb75fc83"
-nodepay.rating.cons.4.text:
-  text: "Nodepay ist mit einer Plattform für Marktsignale und neuen Verdienstmöglichkeiten neu gestartet."
-  source: "71e80f356492"
-nodepay.rating.cons.5.text:
-  text: "Wir konnten keine Bedingungen finden, die Server oder Container behandeln."
-  source: "13a8bac3d69f"
 nodle.description:
   text: "Nodle nutzt das Bluetooth von Smartphones, um IoT-Infrastruktur aufzubauen. Die App erkennt passiv IoT-Geräte in der Nähe, leitet ihre Daten weiter und verdient dafür NODL-Token. Bekannt aus Forbes, Unternehmenspartnerschaften mit Vivendi und Hayden AI. Nur mobil (iOS und Android).\n"
   source: "1bdb28d21b76"

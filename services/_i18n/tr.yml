@@ -2308,51 +2308,6 @@ mysterium.rating.pros.4.text:
 mysterium.rating.pros.5.text:
   text: "Düğümlerimizden biri, Eylül-Kasım 2026 arasında hiç başarısız olmadan sekiz otomatik mutabakat tamamladı."
   source: "1d8ce67189d4"
-nodepay.description:
-  text: "Nodepay V2, piyasa tahminlerini ve kullanıcı duyarlılığını toplar. Katılımcılar sinyaller ve kampanyalar aracılığıyla puan ve token ödülleri kazanır.\n"
-  source: "0dd6d5136c0a"
-nodepay.short_description:
-  text: "Piyasa duyarlılığı ve tahmin sinyalleri"
-  source: "d36c6ad6cc43"
-nodepay.payment.frequency:
-  text: "Katılım döngüleri"
-  source: "7cf3a711108d"
-nodepay.cashout.notes:
-  text: "Güncel ödül uygunluğunu Nodepay V2'de kontrol edin."
-  source: "432a7c5ca989"
-nodepay.payout.notes:
-  text: "Henüz belirlenmedi: CashPilotClub bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
-  source: "35306ed1b582"
-nodepay.daily_reward.what:
-  text: "Nodepay uygulamasında günlük check-in."
-  source: "5d284d5194d1"
-nodepay.daily_reward.how:
-  text: "Nodepay uygulamasını açın ve günlük check-in'i tamamlayın."
-  source: "14b23e661d9d"
-nodepay.referral.bonus.referrer:
-  text: "Yayımlanmış bir bilgi yok"
-  source: "93cfc7b8043f"
-nodepay.referral.bonus.referee:
-  text: "Yayımlanmış bir bilgi yok"
-  source: "93cfc7b8043f"
-nodepay.rating.cons.0.text:
-  text: "Nodepay'in güncel belgeleri, sinyal ödüllerini istemleri yanıtlamak ve sinyal paylaşmak gibi etkin katkılara bağlar."
-  source: "dd770aea7b63"
-nodepay.rating.cons.1.text:
-  text: "Nodepay, ilk sezon incelemesinde bot olarak değerlendirdiği 300.000'den fazla hesabı kaldırdı ve 17 milyar puanı iptal etti."
-  source: "d97fddce3502"
-nodepay.rating.cons.2.text:
-  text: "Nodepay, toplayabileceği kişisel verilere örnekler verir ve paylaşılan bant genişliğini ölçtüğünü söyler. Yönlendirdiği trafiği açıklamaz."
-  source: "f803f818d24c"
-nodepay.rating.cons.3.text:
-  text: "Sinyal ödülleri, aylık etkinlik ve doğrulama kontrollerinden sonra NC'ye dönüşür. Para çekmek için bir Solana cüzdanı kullanılır."
-  source: "4251bb75fc83"
-nodepay.rating.cons.4.text:
-  text: "Nodepay, bir piyasa sinyalleri platformu ve yeni kazanç yollarıyla yeniden kullanıma sunuldu."
-  source: "71e80f356492"
-nodepay.rating.cons.5.text:
-  text: "Sunucuları veya konteynerleri ele alan şartlar bulamadık."
-  source: "13a8bac3d69f"
 nodle.description:
   text: "Nodle, IoT altyapısı oluşturmak için akıllı telefonların Bluetooth'unu kullanır. Uygulama yakındaki IoT cihazlarını pasif olarak algılar ve onlardan gelen verileri aktararak NODL token kazanır. Forbes'ta yer aldı; Vivendi ve Hayden AI ile kurumsal ortaklıkları var. Yalnızca mobil (iOS ve Android).\n"
   source: "1bdb28d21b76"

@@ -1,19 +1,20 @@
 name: Nodepay
 slug: nodepay
 category: depin
-status: beta
-website: "https://nodepay.ai/ref/0wzzyznen64j9zx"
+status: dropped
+# Dropped on 2026-12-30. Why: the description below and docs/guides/nodepay.md.
+# The entry stays so that existing records keep their name. It has no website
+# and no sign-up link on purpose: the app must not point anyone to Nodepay.
+website: ""
 description: >
-  Nodepay V2 gathers market predictions and user sentiment. Participants earn
-  points and token rewards through signals and campaigns.
-short_description: Market sentiment and prediction signals
+  CashPilotClub no longer offers Nodepay. Its announcements channel now
+  promotes Nodeplay, a platform where you play games with Nodecoin (NC) for
+  multipliers and jackpots. We found no iPhone app of Nodepay in the App Store
+  on 30 December 2026.
+short_description: No longer offered - it now promotes games that you play with its coin
 
 referral:
-  signup_url: "https://nodepay.ai/ref/0wzzyznen64j9zx"
-  code: "0wzzyznen64j9zx"
-  bonus:
-    referrer: "None published"
-    referee: "None published"
+  signup_url: ""
 
 docker:
   image: ""
@@ -34,107 +35,22 @@ payment:
   methods: [crypto]
   minimum_payout: ""
   currency: NC
-  frequency: "Participation cycles"
-
+  frequency: "Unknown"
 
 cashout:
   method: manual
-  # Undocumented: the provider does not publish a minimum. NOT 0 —
-  # 0 means 'no minimum, cash out anything', which would tell the
-  # user they can withdraw now and disables payout detection.
+  # Undocumented: the provider does not publish a minimum. NOT 0, which would mean
+  # "no minimum, cash out anything".
   min_amount: null
   currency: NC
-  notes: "Check current reward eligibility in Nodepay V2."
-
-platforms: [web, android, ios]
-
-collector:
-  type: manual
-  notes: "Check rewards in Nodepay V2. CashPilotClub has no Nodepay collector."
+  notes: "CashPilotClub never read a Nodepay balance."
 
 payout:
   model: unknown
-  notes: "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."
+  notes: "CashPilotClub did not check where Nodepay keeps your earnings."
 
-# Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
-# published at docs/ratings.md). The grade itself is computed, never written here.
-rating:
-  reviewed_on: "2026-12-03"
-  verdicts:
-    payout_record: unknown
-    payout_terms: fair
-    account_safety: fair
-    terms_fit: fair
-    traffic_transparency: unknown
-    privacy: fair
-    identity_checks: unknown
-    support: unknown
-    earnings_realism: poor
-    longevity: fair
-  notes:
-    payout_record: The NC token launched in January 2025; we found no pattern of reports about claims
-      either way.
-    payout_terms: Signal rewards use NC on Solana. Monthly checks determine who can claim a share of the
-      pool.
-    account_safety: Removed 300,000+ bot accounts, cancelled 17 billion points
-    terms_fit: Nodepay V2 runs on the web, Android, and iOS. CashPilotClub cannot deploy or update it.
-      We could not find current terms covering servers or containers.
-    traffic_transparency: The privacy policy mentions bandwidth shared, and the docs say Node Collect
-      gathers public market and social data, but neither says who uses your connection.
-    privacy: The privacy policy gives examples of personal data and reports bandwidth collected as a usage
-      measure. We found no public source for the client.
-    identity_checks: Claims go to a Solana wallet. The reward docs refer to monthly verification, and
-      the relaunch mentions Verification Pro. We did not confirm what identification claiming requires.
-    support: No pattern found.
-    earnings_realism: Signal rewards require active contributions. The current docs list bandwidth provision
-      as a future role.
-    longevity: Nodepay announced a relaunched platform for predictive market signals. Its privacy policy
-      names Nodepay Network.
-  cons:
-  - text: Nodepay’s current documentation ties signal rewards to active contributions such as answering
-      prompts and sharing signals.
-    criterion: earnings_realism
-    kind: terms
-    source: https://docs.nodepay.ai/nodecoin-usdnc/utility-of-usdnc
-    checked_on: "2026-12-03"
-  - text: In its first season review Nodepay removed more than 300,000 accounts it judged to be bots and
-      cancelled 17 billion points.
-    criterion: account_safety
-    kind: press
-    source: https://coinmarketcap.com/academy/article/nodepay-airdrop-guide-everything-you-need-to-know
-    checked_on: "2026-11-04"
-  - text: Nodepay gives examples of personal data it may collect and says it measures bandwidth shared.
-      It does not describe the traffic it routes.
-    criterion: privacy
-    kind: terms
-    source: https://nodepay.ai/privacy-policy
-    checked_on: "2026-12-03"
-  - text: Signal rewards convert to NC after monthly activity and verification checks. Cashing out uses
-      a Solana wallet.
-    criterion: payout_terms
-    kind: terms
-    source: https://docs.nodepay.ai/nodecoin-usdnc/utility-of-usdnc
-    checked_on: "2026-12-03"
-  - text: Nodepay relaunched with a market-signals platform and new ways to earn.
-    criterion: longevity
-    kind: terms
-    source: https://t.me/s/nodepayannoucements?before=104
-    checked_on: "2026-12-03"
-  - text: We could not find terms that address servers or containers.
-    criterion: terms_fit
-    kind: terms
-    checked_on: "2026-12-03"
+platforms: [web, android]
 
-# A reward the user must act to collect (services/_schema.yml daily_reward).
-daily_reward:
-  exists: true
-  what: "Daily check-in in the Nodepay app."
-  how: "Open the Nodepay app and complete the daily check-in."
-  window: day
-  claim: app
-  checked: "2026-12-09"
-  auto_claim:
-    # Cloudflare answered 403 to every terms URL on 2026-12-09: unread is unknown.
-    verdict: unknown
-    source: https://nodepay.ai/terms-and-conditions
-    checked: "2026-12-09"
+collector:
+  type: manual
+  notes: "CashPilotClub never collected Nodepay balances."

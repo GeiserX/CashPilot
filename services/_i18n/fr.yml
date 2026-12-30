@@ -2308,51 +2308,6 @@ mysterium.rating.pros.4.text:
 mysterium.rating.pros.5.text:
   text: "L'un de nos nœuds a effectué huit règlements automatiques de septembre à novembre 2026, sans aucun échec."
   source: "1d8ce67189d4"
-nodepay.description:
-  text: "Nodepay V2 recueille des prédictions de marché et le sentiment des utilisateurs. Les participants gagnent des points et des récompenses en jetons grâce aux signaux et aux campagnes.\n"
-  source: "0dd6d5136c0a"
-nodepay.short_description:
-  text: "Signaux de sentiment et de prédiction du marché"
-  source: "d36c6ad6cc43"
-nodepay.payment.frequency:
-  text: "Cycles de participation"
-  source: "7cf3a711108d"
-nodepay.cashout.notes:
-  text: "Vérifiez l'éligibilité actuelle aux récompenses dans Nodepay V2."
-  source: "432a7c5ca989"
-nodepay.payout.notes:
-  text: "Pas encore déterminé : CashPilotClub n'a pas encore vérifié où ce service conserve vos gains."
-  source: "35306ed1b582"
-nodepay.daily_reward.what:
-  text: "Check-in quotidien dans l'application Nodepay."
-  source: "5d284d5194d1"
-nodepay.daily_reward.how:
-  text: "Ouvrez l'application Nodepay et faites le check-in quotidien."
-  source: "14b23e661d9d"
-nodepay.referral.bonus.referrer:
-  text: "Rien de publié"
-  source: "93cfc7b8043f"
-nodepay.referral.bonus.referee:
-  text: "Rien de publié"
-  source: "93cfc7b8043f"
-nodepay.rating.cons.0.text:
-  text: "La documentation actuelle de Nodepay lie les récompenses de signaux à des contributions actives, comme répondre à des questions et partager des signaux."
-  source: "dd770aea7b63"
-nodepay.rating.cons.1.text:
-  text: "Lors du bilan de sa première saison, Nodepay a supprimé plus de 300 000 comptes qu'il jugeait être des bots et annulé 17 milliards de points."
-  source: "d97fddce3502"
-nodepay.rating.cons.2.text:
-  text: "Nodepay donne des exemples de données personnelles qu'il peut collecter et indique qu'il mesure la bande passante partagée. Il ne décrit pas le trafic qu'il achemine."
-  source: "f803f818d24c"
-nodepay.rating.cons.3.text:
-  text: "Les récompenses de signaux sont converties en NC après des contrôles mensuels d'activité et de vérification. Le retrait passe par un portefeuille Solana."
-  source: "4251bb75fc83"
-nodepay.rating.cons.4.text:
-  text: "Nodepay a été relancé avec une plateforme de signaux de marché et de nouvelles façons de gagner."
-  source: "71e80f356492"
-nodepay.rating.cons.5.text:
-  text: "Nous n'avons trouvé aucune condition concernant les serveurs ou les conteneurs."
-  source: "13a8bac3d69f"
 nodle.description:
   text: "Nodle utilise le Bluetooth des smartphones pour créer une infrastructure IoT. L'app détecte et relaie passivement les données des objets IoT à proximité, et gagne des jetons NODL. Cité par Forbes, avec des partenariats d'entreprise avec Vivendi et Hayden AI. Mobile uniquement (iOS et Android).\n"
   source: "1bdb28d21b76"

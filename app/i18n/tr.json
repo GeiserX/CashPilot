@@ -8568,8 +8568,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "<a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a> yüklü bir bilgisayarda <strong>CashPilotClub'uma katıl</strong> seçeneğini seçin (ilk çalıştırmada ya da Ayarlar'da <strong>Bu bilgisayar nasıl çalışır</strong> altında). Aşağıdaki <strong>Kopyala</strong> düğmesine basın ve bloğu <strong>Makine ekle'den yapıştır</strong> alanına yapıştırın. Desktop 1.7.0 sürümünde katılma seçeneği “Join my CashPilot” olarak görünür.",
-    "source": "70fd9b0e69cb"
+    "text": "<a href=\"https://cashpilot.club/download/\">CashPilotClub Desktop</a> yüklü bir bilgisayarda <strong>CashPilotClub'uma katıl</strong> seçeneğini seçin (ilk çalıştırmada ya da Ayarlar'da <strong>Bu bilgisayar nasıl çalışır</strong> altında). Aşağıdaki <strong>Kopyala</strong> düğmesine basın ve bloğu <strong>Makine ekle'den yapıştır</strong> alanına yapıştırın. Desktop 1.7.0 sürümünde katılma seçeneği “Join my CashPilot” olarak görünür.",
+    "source": "0c998ef6e8f3"
   },
   "fleet.add.docker_env": {
     "text": "Docker worker'ları için şu ortam değişkenlerini ayarlayın:",
