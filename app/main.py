@@ -4264,8 +4264,10 @@ from app.deps import (  # noqa: E402
     _require_reader,
     _require_writer,
     client_ip,  # noqa: F401  (re-exported for app.main.* router surface)
+    confirm_owner,
     require_step_up,
     reserve_step_up,
+    step_up_required,
     templates,  # noqa: F401  (re-exported for app.main.* router/test surface)
 )
 
@@ -14621,6 +14623,8 @@ class PasswordChange(BaseModel):
 
 class AdminPasswordSet(BaseModel):
     new_password: str
+    # The signed-in owner's password, needed to set the password of an owner account.
+    step_up_password: str | None = None
 
 
 @app.post("/api/users/me/password")
@@ -14657,7 +14661,7 @@ async def api_change_own_password(
 async def api_admin_set_password(
     request: Request, user_id: int, body: AdminPasswordSet, _auth: dict[str, Any] = Depends(_require_owner)
 ) -> dict[str, str]:
-    """Owner resets another user's password (no current-password check, no re-mint)."""
+    """Owner resets a user's password (no re-mint). For an owner account, the caller's own password confirms it."""
     target = await database.get_user_by_id(user_id)
     if not target:
         raise HTTPException(status_code=404, detail=t("api.user_not_found"))
@@ -14671,13 +14675,17 @@ async def api_admin_set_password(
         raise owner_refused
     if len(body.new_password) < 10:
         raise HTTPException(status_code=400, detail=t("api.password_must_least_10_characters"))
+    owner_confirmed = target.get("role") == "owner"
+    if owner_confirmed:
+        await confirm_owner(request, body.step_up_password, action=step_up.ACTION_SET_OWNER_PASSWORD, user_id=user_id)
     hashed = await auth.hash_password_async(body.new_password)
     # The check above ran before the bcrypt await; an owner may have promoted the
-    # account since. The write itself refuses an owner row for the key (issue #762).
-    if not await database.update_user_password(user_id, hashed, unless_owner=admin_key):
+    # account since. The write itself refuses an owner row for the key (issue #762)
+    # and for an owner who has not confirmed it.
+    if not await database.update_user_password(user_id, hashed, unless_owner=not owner_confirmed):
         if await database.get_user_by_id(user_id) is None:
             raise HTTPException(status_code=404, detail=t("api.user_not_found"))
-        raise owner_refused
+        raise owner_refused if admin_key else step_up_required()
     changed = await database.get_user_by_id(user_id)
     auth.set_user_pwd_epoch(user_id, changed["password_changed_at"])
     return {"status": "password_set"}

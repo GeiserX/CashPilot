@@ -229,9 +229,8 @@ def _require_first_run_access(request: Request, setup_token_value: str | None = 
 def reserve_step_up(request: Request, user: dict[str, Any]) -> str:
     """Count one try to confirm a password; raises 429 when the budget is spent.
 
-    Its own bucket per user, inside the login's per-IP budget: a session must not
-    get more tries at the password here than at /login. Clear the returned key
-    (login_rate_limit.clear) once the password is right.
+    Its own bucket per user, inside the login's per-IP budget. Clear the returned
+    key (login_rate_limit.clear) once the password is right.
     """
     ip = client_ip(request) or "unknown"
     rate_key = login_rate_limit.key_for(ip, f"step-up:{user.get('u') or user.get('uid')}")
@@ -275,3 +274,20 @@ async def require_step_up(request: Any, password: str | None, *, action: str, ta
     login_rate_limit.clear(rate_key)
     await database.add_audit_event(action, target, "confirmed", actor=user)
     return user
+
+
+async def confirm_owner(request: Request, password: str | None, *, action: str, user_id: int) -> None:
+    """The signed-in owner confirms a change that gives account ``user_id`` an owner's access.
+
+    Without a password the answer is 403 ``step_up_required``: the web page asks
+    for it and sends the request again. The check takes time, so the caller must
+    still be a signed-in owner after it.
+    """
+    if not password:
+        raise step_up_required()
+    await require_step_up(request, password, action=action, target=f"user {user_id}")
+    _require_owner(request)
+
+
+def step_up_required() -> HTTPException:
+    return HTTPException(status_code=403, detail={"error": "step_up_required", "message": t("app.stepup.default")})

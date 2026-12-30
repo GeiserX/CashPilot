@@ -14,7 +14,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from app import auth as auth_module
-from app import database, deps
+from app import database, deps, step_up
 from app.i18n import t
 
 router = APIRouter()
@@ -34,6 +34,8 @@ async def api_list_users(request: Request) -> list[dict[str, Any]]:
 
 class UserRoleUpdate(BaseModel):
     role: str
+    # The signed-in owner's password, needed to make somebody an owner.
+    step_up_password: str | None = None
 
 
 @router.patch("/api/users/{user_id}")
@@ -49,6 +51,8 @@ async def api_update_user_role(request: Request, user_id: int, body: UserRoleUpd
         # claimable device ids and passes the password step-ups, which the key
         # alone is refused (issue #740). Promote someone from the dashboard.
         raise HTTPException(status_code=403, detail=t("api.sign_dashboard_owner_make_someone"))
+    if body.role == "owner":
+        await deps.confirm_owner(request, body.step_up_password, action=step_up.ACTION_MAKE_OWNER, user_id=user_id)
     if current["uid"] == user_id and body.role != "owner":
         raise HTTPException(status_code=400, detail=t("api.cannot_demote_yourself"))
     if user["role"] == "owner" and body.role != "owner":

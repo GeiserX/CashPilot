@@ -78,6 +78,11 @@ ACTION_REVEAL_ENCRYPTION_KEY = "reveal-encryption-key"
 #: outside it. The UI checks the password alone. Target as above.
 ACTION_REMOVE_KEY_COPY = "remove-key-copy"
 
+#: Setting the password of an owner account, and making somebody an owner. The
+#: UI checks the password alone: no worker takes part. Target: ``user <id>``.
+ACTION_SET_OWNER_PASSWORD = "set-owner-password"
+ACTION_MAKE_OWNER = "make-owner"
+
 #: The request header that carries an approval on a request with no JSON body
 #: (the DELETE of a service with its critical data).
 APPROVAL_HEADER = "X-CashPilot-Step-Up"

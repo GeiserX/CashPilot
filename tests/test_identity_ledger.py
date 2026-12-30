@@ -717,8 +717,12 @@ class TestTheAdminKeyCannotMintAnOwner:
         self._user("owner")
         uid = self._user("viewer")
         client = TestClient(main.app)
-        with patch.object(auth, "get_current_user", return_value=OWNER):
-            assert client.patch(f"/api/users/{uid}", json={"role": "owner"}).status_code == 200
+        with (
+            patch.object(auth, "get_current_user", return_value=OWNER),
+            patch.object(auth, "verify_password", return_value=True),
+        ):
+            body = {"role": "owner", "step_up_password": "the owner's own"}
+            assert client.patch(f"/api/users/{uid}", json=body).status_code == 200
 
 
 # ---------------------------------------------------------------------------
