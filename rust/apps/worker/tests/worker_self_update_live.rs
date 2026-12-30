@@ -1706,27 +1706,36 @@ async fn proxied_compose_dir_and_env_file_bind_checks() {
     );
     assert!(mock.lock().unwrap().creates.is_empty());
 
-    // 3. Env file outside allowed folders refused naming file's folder
+    // 3. Env files outside allowed folders refused, each with its full path
     let mut env_labels = compose_labels();
     env_labels["com.docker.compose.project.environment_file"] = json!("/etc/cashpilot/prod.env");
-    let mut m = MockDocker::default();
-    m.containers.insert(
-        "cashpilot-worker".into(),
-        worker_container(env_labels.clone()),
-    );
-    let mock = Arc::new(Mutex::new(m));
-    let (_s, app) = build_worker(mock.clone(), |ws| {
-        ws.docker_proxied = true;
-        ws.docker_host = PROXY_SOCKET.into();
-        ws.compose_dir_env = "/srv/cashpilot".into();
-        ws.proxy_bind_mounts_env = "/srv/other".into();
-    })
-    .await;
-    let (status, body) = post_update_self(&app, Some("fixture-worker-key")).await;
-    assert_eq!(status, StatusCode::CONFLICT);
-    let msg = body["detail"]["message"].as_str().unwrap();
-    assert!(msg.contains("CASHPILOT_PROXY_BIND_MOUNTS") && msg.contains("/etc/cashpilot"));
-    assert!(mock.lock().unwrap().creates.is_empty());
+    for (files, shown) in [
+        ("/etc/cashpilot/prod.env", "/etc/cashpilot/prod.env"),
+        (
+            "/etc/cashpilot/prod.env,/etc/cashpilot/more.env",
+            "/etc/cashpilot/prod.env, /etc/cashpilot/more.env",
+        ),
+    ] {
+        let mut labels = env_labels.clone();
+        labels["com.docker.compose.project.environment_file"] = json!(files);
+        let mut m = MockDocker::default();
+        m.containers
+            .insert("cashpilot-worker".into(), worker_container(labels));
+        let mock = Arc::new(Mutex::new(m));
+        let (_s, app) = build_worker(mock.clone(), |ws| {
+            ws.docker_proxied = true;
+            ws.docker_host = PROXY_SOCKET.into();
+            ws.compose_dir_env = "/srv/cashpilot".into();
+            ws.proxy_bind_mounts_env = "/srv/other".into();
+        })
+        .await;
+        let (status, body) = post_update_self(&app, Some("fixture-worker-key")).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        let msg = body["detail"]["message"].as_str().unwrap();
+        assert!(msg.contains("CASHPILOT_PROXY_BIND_MOUNTS"), "{msg}");
+        assert!(msg.contains(&format!("from {shown}, outside")), "{msg}");
+        assert!(mock.lock().unwrap().creates.is_empty());
+    }
 
     // 4. Nearest listed path mounted for env file
     for (bind_mounts, mounted) in [

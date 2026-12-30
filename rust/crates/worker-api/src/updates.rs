@@ -332,9 +332,9 @@ fn check_project(proxy: &Value, dir: &str, files: &[&str]) -> Result<(), Failure
         if !roots.iter().any(|&root| {
             root == folder
                 || (root != "/" && file.strip_prefix(root).is_some_and(|s| s.starts_with('/')))
-        }) && !outside.contains(&folder)
+        }) && !outside.contains(&file)
         {
-            outside.push(folder);
+            outside.push(file);
         }
     }
     if !outside.is_empty() {

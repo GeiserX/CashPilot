@@ -382,7 +382,10 @@ async fn proxy_checks_paths_before_resolved_services() {
     f["worker"]["env_files"] = json!("/outside/settings");
     refused(f.clone(), "CASHPILOT_COMPOSE_DIR=/sample").await;
     f["proxy"]["compose_dir"] = json!("/sample/");
-    refused(f.clone(), "from /outside, outside").await;
+    refused(f.clone(), "from /outside/settings, outside").await;
+    f["worker"]["env_files"] = json!("/outside/settings,/outside/more");
+    refused(f.clone(), "from /outside/settings, /outside/more, outside").await;
+    f["worker"]["env_files"] = json!("/outside/settings");
     refused(f.clone(), "Add the settings file's full path").await;
     f["proxy"]["bind_mounts"] = json!("/outside,/sample-data");
     f["resolved"]["w"] = json!({"security_opt":["no-new-privileges=true"],"volumes":[{"type":"bind","source":"/sample-data/sub"}]});
