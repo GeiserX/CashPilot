@@ -149,4 +149,4 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 Задайте Type равным Income или Mining, как уместно. Сопоставьте amount с Buy Amount, coin с Buy Currency и service с Comment. Оставьте поля Sell пустыми. Записывайте Date в формате DD.MM.YYYY HH:MM:SS. Экспорт даёт день в UTC, поэтому в качестве времени используйте 00:00:00. Используйте названия типов на языке вашего аккаунта. [Обычный формат CSV в CoinTracking](https://cointracking.freshdesk.com/en/support/solutions/articles/29000038366-how-can-i-import-2gether-csv-data-into-cointracking-)
 
-Ещё нет аккаунта CoinTracking? По этой ссылке для регистрации вы получаете скидку 10% на любой платный тариф: https://cointracking.info?ref=G962413. Это реферальная ссылка. CoinTracking платит проекту CashPilotClub 20% от того, что платите вы, и вам это не обходится дороже.
+Ещё нет аккаунта CoinTracking? По этой ссылке для регистрации вы получаете скидку 10% на любой платный тариф: https://cointracking.info?ref=G962413. Реферальная ссылка: CashPilotClub может получить комиссию без дополнительных затрат для вас.

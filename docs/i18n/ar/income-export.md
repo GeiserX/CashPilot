@@ -149,4 +149,4 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 اضبط Type على Income أو Mining حسب الاقتضاء. اربط amount بـ Buy Amount، وcoin بـ Buy Currency، وservice بـ Comment. واترك حقول Sell فارغة. نسّق Date بالشكل DD.MM.YYYY HH:MM:SS. يوفّر التصدير يوم UTC، لذلك استخدم 00:00:00 للوقت. واستخدم تسميات الأنواع الخاصة بلغة حسابك. [تنسيق CSV العادي في CoinTracking](https://cointracking.freshdesk.com/en/support/solutions/articles/29000038366-how-can-i-import-2gether-csv-data-into-cointracking-)
 
-ألا تملك حسابًا في CoinTracking بعد؟ يمنحك رابط التسجيل هذا خصمًا بنسبة 10% على كل خطة مدفوعة: https://cointracking.info?ref=G962413. إنه رابط إحالة. يدفع CoinTracking لمشروع CashPilotClub نسبة 20% مما تدفعه، ولا يكلّفك ذلك أكثر.
+ألا تملك حسابًا في CoinTracking بعد؟ يمنحك رابط التسجيل هذا خصمًا بنسبة 10% على كل خطة مدفوعة: https://cointracking.info?ref=G962413. رابط إحالة: قد تحصل CashPilotClub على عمولة دون أي تكلفة إضافية عليك.

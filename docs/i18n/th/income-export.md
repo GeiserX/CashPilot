@@ -150,4 +150,4 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 ตั้ง Type เป็น Income หรือ Mining ตามความเหมาะสม แมป amount ไปที่ Buy Amount, coin ไปที่ Buy Currency และ service ไปที่ Comment เว้นฟิลด์ Sell ว่างไว้ จัดรูปแบบ Date เป็น DD.MM.YYYY HH:MM:SS การส่งออกให้เพียงวันแบบ UTC จึงใช้ 00:00:00 เป็นเวลา ใช้ป้ายประเภทตามภาษาของบัญชี [รูปแบบ CSV ปกติของ CoinTracking](https://cointracking.freshdesk.com/en/support/solutions/articles/29000038366-how-can-i-import-2gether-csv-data-into-cointracking-)
 
-ยังไม่มีบัญชี CoinTracking ใช่ไหม ลิงก์สมัครนี้ให้ส่วนลด 10% สำหรับแพ็กเกจแบบชำระเงินทุกแพ็กเกจ: https://cointracking.info?ref=G962413 นี่คือลิงก์แนะนำ CoinTracking จ่ายให้โปรเจกต์ CashPilotClub 20% ของยอดที่คุณจ่าย และคุณไม่ต้องจ่ายเพิ่ม
+ยังไม่มีบัญชี CoinTracking ใช่ไหม ลิงก์สมัครนี้ให้ส่วนลด 10% สำหรับแพ็กเกจแบบชำระเงินทุกแพ็กเกจ: https://cointracking.info?ref=G962413 ลิงก์แนะนำ: CashPilotClub อาจได้รับค่าคอมมิชชัน โดยคุณไม่ต้องจ่ายเพิ่ม

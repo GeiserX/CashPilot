@@ -149,4 +149,4 @@ Date는 UTC 기준 YYYY-MM-DD HH:mm:ss 형식으로 쓰십시오. Received Amoun
 
 Type은 상황에 맞게 Income 또는 Mining으로 설정하십시오. amount는 Buy Amount에, coin은 Buy Currency에, service는 Comment에 대응시키십시오. Sell 필드는 비워 두십시오. Date는 DD.MM.YYYY HH:MM:SS 형식으로 쓰십시오. 내보내기는 UTC 날짜만 제공하므로 시간에는 00:00:00을 사용하십시오. 계정 언어에 맞는 유형 레이블을 사용하십시오. [CoinTracking 일반 CSV 형식](https://cointracking.freshdesk.com/en/support/solutions/articles/29000038366-how-can-i-import-2gether-csv-data-into-cointracking-)
 
-아직 CoinTracking 계정이 없습니까? 이 가입 링크를 쓰면 모든 유료 요금제가 10% 할인됩니다: https://cointracking.info?ref=G962413 이 링크는 추천 링크입니다. CoinTracking은 사용자가 지불하는 금액의 20%를 CashPilotClub 프로젝트에 지급하며, 사용자가 더 많이 내지는 않습니다.
+아직 CoinTracking 계정이 없습니까? 이 가입 링크를 쓰면 모든 유료 요금제가 10% 할인됩니다: https://cointracking.info?ref=G962413 추천 링크: CashPilotClub이 수수료를 받을 수 있으며, 사용자에게 추가 비용은 발생하지 않습니다.
