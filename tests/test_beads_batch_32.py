@@ -116,16 +116,20 @@ class TestTheDevExtraCoversWhatTheSuiteNeeds:
 class TestThereIsOneDependencySourceOfTruth:
     """A second list of the app's dependencies is a second resolution.
 
-    ``docs/requirements-docs.txt`` is deliberately exempt. It is genuinely
-    installed — docs.yml pip-installs it to run Zensical — and it must stay OUT
-    of uv.lock, because release.yml treats uv.lock as a release trigger and a
-    docs-tool bump would otherwise cut an app release that changes nothing in
-    the app.
+    The docs tools and the uv that CI installs are deliberately exempt. Both are
+    genuinely installed, and both must stay OUT of uv.lock, because release.yml
+    treats uv.lock as a release trigger and a bump of either would otherwise cut
+    an app release that changes nothing in the app.
     """
 
     #: Install surfaces that are real, separate toolchains rather than a copy of
-    #: what uv.lock already pins.
-    EXEMPT = {"docs/requirements-docs.txt"}
+    #: what uv.lock already pins. Each .txt is compiled, with hashes, from its .in.
+    EXEMPT = {
+        "docs/requirements-docs.in",
+        "docs/requirements-docs.txt",
+        ".github/requirements-uv.in",
+        ".github/requirements-uv.txt",
+    }
 
     def _tracked(self):
         result = subprocess.run(
@@ -172,7 +176,7 @@ class TestDependabotUpdatesWhatShips:
         return [u for u in config["updates"] if u["package-ecosystem"] in self.PYTHON_ECOSYSTEMS]
 
     def _app_update(self):
-        app = [u for u in self._updates() if u["directory"] == "/"]
+        app = [u for u in self._updates() if u.get("directory") == "/"]
         assert len(app) == 1, f"expected exactly one Python update config for the app, found {len(app)}"
         return app[0]
 
@@ -203,19 +207,15 @@ class TestDependabotUpdatesWhatShips:
             for entry in ignored
         ), "major updates are no longer ignored"
 
-    def test_the_docs_toolchain_still_has_a_watcher(self):
-        """`uv` cannot see docs/requirements-docs.txt, and pip could.
+    @pytest.mark.parametrize("directory", ["/docs", "/.github"])
+    def test_each_hash_file_has_a_watcher(self, directory):
+        """The app's entry reads uv.lock only, so these files need one of their own.
 
-        Dependabot's pip ecosystem opened #125 for mkdocs-material. Switching the
-        app to uv without this entry would have frozen the docs build's only
-        dependency without anything saying so.
+        It must be `uv`: Dependabot's pip updater runs pip-compile, which drops
+        the `--universal` these files were written with.
         """
-        docs = [u for u in self._updates() if u["directory"].rstrip("/") == "/docs" and u["package-ecosystem"] == "pip"]
-        assert len(docs) == 1, (
-            "nothing that can read a requirements file watches docs/requirements-docs.txt. "
-            "docs.yml pip-installs it, and `uv` does not see requirements files at all, so "
-            f"a uv entry here would leave the docs build frozen: {self._updates()}"
-        )
+        watchers = [u["package-ecosystem"] for u in self._updates() if directory in u.get("directories", [])]
+        assert watchers == ["uv"], f"{directory} is watched by {watchers}"
 
     def test_the_docs_deps_stay_out_of_the_app_lock(self):
         """Otherwise every docs-tool bump would cut an app release."""

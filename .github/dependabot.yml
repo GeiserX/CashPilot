@@ -36,30 +36,31 @@ updates:
       - dependency-name: '*'
         update-types:
           - version-update:semver-major
-  # The docs toolchain is a separate install and needs its own watcher: docs.yml
-  # pip-installs docs/requirements-docs.txt to run Zensical, and `uv` does not
-  # see that file. Dependabot's pip ecosystem did (it opened #125 for
-  # mkdocs-material), so dropping pip entirely would have quietly frozen the
-  # docs build. Monthly: Zensical releases every week or two, and the strict
-  # build and site-check in the Docs workflow prove each bump.
+  # Two small Python installs that are not in uv.lock: the docs tools, and the
+  # uv that CI installs. Each is a .in file with the version we chose and a .txt
+  # file with every hash. `uv` and not `pip`: uv wrote the .txt files, and only
+  # that updater keeps their hashes for every Python version.
   #
-  # These deps stay OUT of uv.lock on purpose. release.yml treats uv.lock as a
+  # They stay OUT of uv.lock on purpose. release.yml treats uv.lock as a
   # release trigger, so a docs-tool bump would otherwise cut an app release
-  # that changes nothing in the app.
-  - package-ecosystem: pip
-    directory: /docs
+  # that changes nothing in the app. Monthly: Zensical releases every week or
+  # two, and the strict build and site-check in the Docs workflow prove each bump.
+  - package-ecosystem: uv
+    directories:
+      - /docs
+      - /.github
     schedule:
       interval: monthly
     commit-message:
-      prefix: docs
+      prefix: ci
     labels:
-      - documentation
+      - ci
       - automated
     groups:
-      docs_toolchain:
+      ci_tools:
         patterns:
           - '*'
-      docs_security:
+      ci_tools_security:
         applies-to: security-updates
         patterns:
           - '*'
