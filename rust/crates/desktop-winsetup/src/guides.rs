@@ -160,24 +160,56 @@ pub fn install_guides_for_os(os_name: &str, locale: &str) -> Vec<InstallGuide> {
     guides.into_iter().filter(|g| g.supports(os_name)).collect()
 }
 
-/// `podman system service` runs only in a Linux Podman. On macOS and Windows the host
-/// has the remote client, which lacks it: the machine serves the API by itself.
+/// A machine is the Linux that Podman needs on macOS and Windows. On Linux it runs by
+/// itself, and the app looks for the socket of the user's own Podman.
 fn podman_commands(os_name: &str) -> Vec<String> {
-    let mut commands = vec!["podman machine init --now".to_owned()];
-    if os_name == "linux" {
-        commands.push("podman system service --time=0".to_owned());
+    if os_name != "linux" {
+        return vec!["podman machine init --now".to_owned()];
     }
-    commands
+    vec![
+        "# Ubuntu, Debian\nsudo apt-get install podman".to_owned(),
+        "# Fedora\nsudo dnf install podman".to_owned(),
+        "# Arch\nsudo pacman -S podman".to_owned(),
+        "# After the installation\nsystemctl --user enable --now podman.socket".to_owned(),
+    ]
 }
 
+/// Each entry is one box that a person copies whole, so its label is a comment. Ubuntu,
+/// Debian and Fedora have no `docker-ce` of their own: Docker's source comes first, as
+/// <https://docs.docker.com/engine/install/> says.
 fn linux_commands(os_name: &str) -> Option<Vec<String>> {
     if os_name != "linux" {
         return None;
     }
+    const PACKAGES: &str =
+        "docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin";
+    let apt = |label: &str, distro: &str, codename: &str| {
+        [
+            format!("# {label}\nsudo apt-get update"),
+            "sudo apt-get install -y ca-certificates curl".to_owned(),
+            "sudo install -m 0755 -d /etc/apt/keyrings".to_owned(),
+            format!("sudo curl -fsSL https://download.docker.com/linux/{distro}/gpg -o /etc/apt/keyrings/docker.asc"),
+            "sudo chmod a+r /etc/apt/keyrings/docker.asc".to_owned(),
+            format!(
+                "echo \"deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/{distro} $(. /etc/os-release && echo \"{codename}\") stable\" | sudo tee /etc/apt/sources.list.d/docker.list"
+            ),
+            "sudo apt-get update".to_owned(),
+            format!("sudo apt-get install {PACKAGES}"),
+        ]
+        .join(" &&\n")
+    };
     Some(vec![
-        "Ubuntu/Debian: sudo apt-get install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin".to_owned(),
-        "Fedora: sudo dnf install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin".to_owned(),
-        "Arch: sudo pacman -S docker docker-compose".to_owned(),
+        apt("Ubuntu", "ubuntu", "${UBUNTU_CODENAME:-$VERSION_CODENAME}"),
+        apt("Debian", "debian", "$VERSION_CODENAME"),
+        [
+            "# Fedora\nsudo dnf config-manager addrepo --from-repofile https://download.docker.com/linux/fedora/docker-ce.repo",
+            &format!("sudo dnf install {PACKAGES}"),
+            "sudo systemctl enable --now docker",
+        ]
+        .join(" &&\n"),
+        "# Arch\nsudo pacman -S docker docker-compose &&\nsudo systemctl enable --now docker"
+            .to_owned(),
+        "# After the installation\nsudo usermod -aG docker $USER".to_owned(),
     ])
 }
 
