@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "rust/**"
+      - "rust-toolchain.toml"
       # The Rust build embeds the web translations, themes, static assets and service catalog.
       - "app/i18n/**"
       - "app/themes.json"
