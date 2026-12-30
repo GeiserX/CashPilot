@@ -3103,6 +3103,10 @@
     "text": "Dostępna",
     "source": "e674447337e8"
   },
+  "app.dep.change_setting_remove": {
+    "text": "Aby zmienić ustawienie, usuń {name} z tej maszyny i wdróż {name} ponownie. Usunięcie {name} powoduje utratę zapisanych ustawień, danych logowania i trasy proxy, więc zapisz je wcześniej.",
+    "source": "b9ca51897e63"
+  },
   "app.dep.copy_old_name": {
     "text": "• {box}: {copy} nadal ma starą nazwę lub identyfikator urządzenia",
     "source": "8485f602d286"
@@ -3134,6 +3138,10 @@
   "app.dep.fill_required": {
     "text": "Wypełnij wszystkie wymagane pola",
     "source": "05390cdedaec"
+  },
+  "app.dep.form_no_edit_running": {
+    "text": "Dopóki nie zmienisz liczby kopii, ten formularz nie zmienia maszyny, na której {name} już działa.",
+    "source": "c94adbcbb15e"
   },
   "app.dep.instances": {
     "text": "Instancje",

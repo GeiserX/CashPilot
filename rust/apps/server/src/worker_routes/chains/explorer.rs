@@ -248,7 +248,7 @@ async fn get(req: reqwest::RequestBuilder) -> Result<Value, Failure> {
         )
     })?;
     match r.status().as_u16() {
-        200 => r.json().await.map_err(|_| bad()),
+        200 => crate::outside::explorer_json(r).await.ok_or_else(bad),
         429 => Err((
             LIMITED,
             "The explorer is limiting requests; trying again later.".into(),

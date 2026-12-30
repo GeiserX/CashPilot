@@ -398,7 +398,7 @@ pub struct HttpClient {
     tls: Arc<ClientConfig>,
     root_count: usize,
     retry_backoff: Duration,
-    /// Stop reading a response body after this many bytes (`None`: read it all).
+    /// Stop reading a response body after this many bytes ([`DEFAULT_MAX_BODY`] unless set).
     max_body: Option<usize>,
     probe: Option<Probe>,
     pub(crate) desktop: bool,
@@ -472,7 +472,7 @@ impl HttpClient {
             tls: Arc::new(config),
             root_count,
             retry_backoff: DEFAULT_RETRY_BACKOFF,
-            max_body: None,
+            max_body: Some(DEFAULT_MAX_BODY),
             probe: None,
             desktop: false,
             proxy_override: None,
@@ -547,7 +547,7 @@ impl HttpClient {
             tls: Arc::new(config),
             root_count,
             retry_backoff,
-            max_body: None,
+            max_body: Some(DEFAULT_MAX_BODY),
             probe: None,
             desktop: false,
             proxy_override: None,
@@ -994,6 +994,10 @@ impl HttpClient {
         })
     }
 }
+
+/// The most read of one answer unless [`HttpClient::with_max_body`] says otherwise. Provider
+/// answers are far smaller; this only keeps a broken one from filling the memory.
+pub const DEFAULT_MAX_BODY: usize = 32 << 20;
 
 /// Read a response body, stopping once `max` bytes are in hand when a cap is set,
 /// and enforcing `idle_timeout` per frame when set.

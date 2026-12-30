@@ -148,12 +148,24 @@ fn reject_known_sqlite_sidecar_for_backup<S: AsRef<str>>(
     Ok(())
 }
 
-/// Refuse any snapshot manifest entry whose name matches a known or declared SQLite sidecar.
+/// True for a `-wal`, `-shm` or `-journal` of a database the server downloads or rebuilds
+/// (`ipgeo.sqlite`, `ipq-*.sqlite`). A server backup never holds these files.
+fn is_rebuilt_database_sidecar(rel_key: &str) -> bool {
+    strip_sqlite_sidecar_suffix(rel_key).is_some_and(|main| {
+        let leaf = main.rsplit('/').next().unwrap_or(main).to_ascii_lowercase();
+        leaf == "ipgeo.sqlite" || (leaf.starts_with("ipq-") && leaf.ends_with(".sqlite"))
+    })
+}
+
+/// Refuse any snapshot manifest entry whose name matches a known or declared SQLite sidecar,
+/// or one of a database the server rebuilds.
 fn reject_known_sqlite_sidecar_for_restore<S: AsRef<str>>(
     rel_key: &str,
     declared_sqlite_files: &[S],
 ) -> Result<(), PreUpgradeError> {
-    if is_known_sqlite_sidecar(rel_key, declared_sqlite_files) {
+    if is_known_sqlite_sidecar(rel_key, declared_sqlite_files)
+        || is_rebuilt_database_sidecar(rel_key)
+    {
         return Err(PreUpgradeError::CorruptBackup(format!(
             "the snapshot lists '{rel_key}', a name reserved for a SQLite sidecar; restore never writes a sidecar"
         )));
@@ -7356,6 +7368,44 @@ mod tests {
                 fs::read_link(root.join(".fernet_key")).unwrap(),
                 PathBuf::from(link_target)
             );
+        }
+    }
+
+    /// A snapshot folder that lists a sidecar is refused before anything is written, also for
+    /// a database that no manifest declares.
+    #[test]
+    fn restore_never_writes_a_sidecar_of_a_rebuilt_database() {
+        for name in [
+            "ipgeo.sqlite-wal",
+            "ipq-cache.sqlite-journal",
+            "IPQ-Cache.sqlite-SHM",
+            "cashpilot.db-wal",
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            Connection::open(root.join("cashpilot.db"))
+                .unwrap()
+                .execute_batch("PRAGMA user_version = 10; CREATE TABLE t (v TEXT);")
+                .unwrap();
+            {
+                let lock = MigrateLock::try_acquire(root).unwrap();
+                let spec = BackupSpec::server(root, "snap");
+                create_pre_upgrade_backup(&spec, &lock).unwrap();
+            }
+            let backup_dir = root.join("backups/snap");
+            fs::write(backup_dir.join(name), b"extra").unwrap();
+            let (sha, _) = sha256_file(&backup_dir.join(name)).unwrap();
+            let mut manifest = read_manifest(&backup_dir, "snap").unwrap();
+            manifest.files.insert(name.to_owned(), sha);
+            fs::write(
+                backup_dir.join(MANIFEST_FILENAME),
+                serde_json::to_vec(&manifest).unwrap(),
+            )
+            .unwrap();
+
+            let err = restore_backup(root, "snap").expect_err(name);
+            assert!(err.to_string().contains("sidecar"), "{name}: {err}");
+            assert!(!root.join(name).exists(), "{name}");
         }
     }
 

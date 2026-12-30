@@ -682,7 +682,7 @@ export interface FleetViewPlatform {
 // MystNode mirrors Rust's mystNode struct: one Mysterium node's per-node
 // earnings, flattened from the MystNodes cloud API. The backend marshals an
 // array of these to JSON and stashes it in serviceDetails under the "mysterium"
-// slug, alongside the flat total-earnings balance.
+// slug, alongside the flat total-earnings balance. A null amount is not known.
 export interface MystNode {
   identity: string;
   name: string;
@@ -690,10 +690,10 @@ export interface MystNode {
   country: string;
   version: string;
   online: boolean;
-  earnings30dMyst: number;
-  lifetimeMyst: number;
-  lifetimeSettledMyst: number;
-  lifetimeUnsettledMyst: number;
+  earnings30dMyst: number | null;
+  lifetimeMyst: number | null;
+  lifetimeSettledMyst: number | null;
+  lifetimeUnsettledMyst: number | null;
 }
 
 /**

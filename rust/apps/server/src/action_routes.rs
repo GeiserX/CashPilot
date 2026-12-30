@@ -17,6 +17,7 @@ mod merge;
 pub use images::Job as ImageUpdateJob;
 pub(crate) use merge::shlex_quote;
 mod removal;
+pub(crate) mod report;
 pub(crate) mod restore;
 pub(crate) mod routed;
 mod runtime;
@@ -487,6 +488,57 @@ fn collect_worker_containers(workers: &[WorkerRecord]) -> Vec<(String, String)> 
     out
 }
 
+/// Per service that a box reports: whether a copy runs.
+///
+/// Only `running` counts. A restarting, paused, created, exited or dead container does
+/// not earn right now. `None`: no copy is known to run, but the state of one is unknown (a
+/// phone that may not look at the app, a box that is offline). A service no box reports has
+/// no entry. `deployed` stays "installed".
+fn running_slugs(workers: &[WorkerRecord]) -> HashMap<String, Option<bool>> {
+    let mut out: HashMap<String, Option<bool>> = HashMap::new();
+    for w in workers {
+        let raw = if w.is_android() {
+            &w.apps_raw
+        } else {
+            &w.containers_raw
+        };
+        let reported = serde_json::from_str::<Value>(raw).unwrap_or(Value::Null);
+        let routed = rows(&w.system_info["proxied"])
+            .iter()
+            .filter(|e| !w.is_android() && e["routed"] == true);
+        for row in rows(&reported).iter().chain(routed) {
+            let slug = row
+                .as_object()
+                .map(crate::placement::container_slug)
+                .unwrap_or_default();
+            let runs = if w.is_android() {
+                row["running"].as_bool()
+            } else {
+                match text(&row["status"]) {
+                    "missing" => continue,
+                    "" | "unknown" => None,
+                    status => Some(status == "running"),
+                }
+            };
+            if slug.is_empty() {
+                continue;
+            }
+            // The last report of an offline box says nothing about now.
+            let runs = runs.filter(|_| w.status == "online");
+            out.entry(slug)
+                .and_modify(|seen| {
+                    *seen = match (*seen, runs) {
+                        (Some(true), _) | (_, Some(true)) => Some(true),
+                        (Some(false), Some(false)) => Some(false),
+                        _ => None,
+                    }
+                })
+                .or_insert(runs);
+        }
+    }
+    out
+}
+
 fn list_deployed_slugs(store: &ServerStore) -> HashSet<String> {
     store.with_connection(|conn| {
         let Ok(mut stmt) = conn.prepare("SELECT slug FROM deployments") else {
@@ -593,6 +645,76 @@ fn custom_images_map(specs: &[(String, i64, Value)]) -> Map<String, Value> {
     out
 }
 
+fn has_url_userinfo(val: &str) -> bool {
+    let Some((_, rest)) = val.split_once("://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    authority
+        .split_once('@')
+        .is_some_and(|(userinfo, _)| !userinfo.is_empty())
+}
+
+fn saved_env_maps(
+    svc: &Value,
+    specs: &[(String, i64, Value)],
+    session_owner: bool,
+) -> (Map<String, Value>, Map<String, Value>) {
+    let mut saved_env = Map::new();
+    let mut saved_secrets = Map::new();
+    if !session_owner || svc.get("custom").and_then(Value::as_bool) == Some(true) {
+        return (saved_env, saved_secrets);
+    }
+    let declared: Vec<(&str, bool)> = svc
+        .get("docker")
+        .and_then(|d| d.get("env"))
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|var| {
+                    let key = var.get("key").and_then(Value::as_str)?;
+                    let is_secret = var.get("secret").and_then(Value::as_bool) == Some(true)
+                        || var.get("per_device").and_then(Value::as_bool) == Some(true)
+                        || var
+                            .get("seed_file")
+                            .is_some_and(|v| !v.is_null() && v != &Value::Bool(false))
+                        || key.to_ascii_lowercase().contains("password");
+                    Some((key, is_secret))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if declared.is_empty() {
+        return (saved_env, saved_secrets);
+    }
+    for (_, wid, spec) in specs {
+        let Some(env_obj) = spec.get("env").and_then(Value::as_object) else {
+            continue;
+        };
+        let mut plain = Map::new();
+        let mut secrets = Vec::new();
+        for &(key, is_secret) in &declared {
+            let Some(val) = env_obj
+                .get(key)
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+            else {
+                continue;
+            };
+            if is_secret || has_url_userinfo(val) {
+                secrets.push(Value::String(key.to_owned()));
+            } else {
+                plain.insert(key.to_owned(), Value::String(val.to_owned()));
+            }
+        }
+        saved_env.insert(wid.to_string(), Value::Object(plain));
+        if !secrets.is_empty() {
+            saved_secrets.insert(wid.to_string(), Value::Array(secrets));
+        }
+    }
+    (saved_env, saved_secrets)
+}
+
 // ---------------------------------------------------------------------------
 // GET /api/services/available & GET /api/services/{slug}
 // ---------------------------------------------------------------------------
@@ -618,6 +740,8 @@ async fn api_services_available(State(state): State<ActionState>, headers: Heade
     let recorded_routes = recorded_routes_map(&specs);
     let deployed_slugs = list_deployed_slugs(&state.store);
     let eligibility = state.eligibility(cat);
+
+    let running = running_slugs(&workers);
 
     let mut available = Vec::new();
     for svc in cat.services() {
@@ -646,6 +770,9 @@ async fn api_services_available(State(state): State<ActionState>, headers: Heade
 
         if let Some(map) = obj.as_object_mut() {
             map.insert("deployed".into(), json!(is_deployed));
+            if let Some(Some(runs)) = running.get(&slug) {
+                map.insert("running".into(), json!(runs));
+            }
             map.insert("in_use".into(), json!(in_use));
             map.insert("manual_only".into(), json!(!has_image));
             map.insert("third_party_image".into(), json!(third_party));
@@ -680,6 +807,9 @@ async fn api_get_service(
     let owner = principal
         .as_ref()
         .is_some_and(|Extension(p)| p.role == Role::Owner);
+    let session_owner = principal
+        .as_ref()
+        .is_some_and(|Extension(p)| p.role == Role::Owner && p.method == AuthMethod::Session);
     let Some(mut obj) = cat
         .get(&slug)
         .map(|svc| overlay.localized(svc))
@@ -712,6 +842,10 @@ async fn api_get_service(
     let (max_inst, max_reason) = scaling_limit(&obj, locale);
     let copy_vols = volume_per_copy(&obj);
     let custom_imgs = custom_images_map(&specs);
+    // A deleted server leaves its deployment record behind.
+    let mut current = specs.clone();
+    current.retain(|(_, id, _)| workers.iter().any(|w| w.id == *id));
+    let (saved_env, saved_secrets) = saved_env_maps(&obj, &current, session_owner);
     let refusal = route_refusal(&obj, true, locale);
     let needs = route_acknowledgements(&obj);
     let udp = route_udp(&docker_val);
@@ -723,6 +857,9 @@ async fn api_get_service(
 
     if let Some(map) = obj.as_object_mut() {
         map.insert("deployed".into(), json!(is_deployed));
+        if let Some(Some(runs)) = running_slugs(&workers).get(&slug) {
+            map.insert("running".into(), json!(runs));
+        }
         map.insert("in_use".into(), json!(in_use));
         map.insert("third_party_image".into(), json!(third_party));
         map.insert(
@@ -735,6 +872,12 @@ async fn api_get_service(
         map.insert("max_instances_reason".into(), json!(max_reason));
         map.insert("copies_need_volumes".into(), json!(copy_vols));
         map.insert("custom_images".into(), Value::Object(custom_imgs));
+        if !saved_env.is_empty() {
+            map.insert("saved_env".into(), Value::Object(saved_env));
+        }
+        if !saved_secrets.is_empty() {
+            map.insert("saved_secrets".into(), Value::Object(saved_secrets));
+        }
         map.insert(
             "rating_result".into(),
             cat.get(&slug)
@@ -1052,6 +1195,7 @@ async fn run_lifecycle_command_validated(
     )
     .await;
 
+    let mut answered = report::Which::Direct(copy);
     let result = match direct {
         Ok(v) => Ok(v),
         Err(err) => {
@@ -1059,6 +1203,7 @@ async fn run_lifecycle_command_validated(
                 && copy == 1
                 && let Some(pid) = route_on(&state.store, worker_id, slug)
             {
+                answered = report::Which::Proxied(pid);
                 let _copy_lock = routed::copy_lock(pid, worker_id, slug).await;
                 let pending_removal = if matches!(command, "start" | "restart") {
                     state
@@ -1245,6 +1390,7 @@ async fn run_lifecycle_command_validated(
                 let now_unix = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
                 f.record_owner_stop(slug, worker_id, copy, now_unix);
             }
+            report::confirmed(&state.store, worker_id, slug, answered, command);
             record_health_event_best_effort(&state.store, slug, command, "", worker_id, copy);
             crate::metrics_bridge::record_container_lifecycle(&state.store, command, slug);
             (StatusCode::OK, Json(v)).into_response()
@@ -3197,6 +3343,10 @@ async fn deploy_locked(
     {
         return internal(err).into_response();
     }
+    // Only now: saving the records reads the reports to find whose a legacy wallet is.
+    let direct = report::Which::Direct;
+    let image = text(&deploy_spec["image"]);
+    report::deployed(&state.store, worker_id, &slug, direct(1), image, &result);
     record_health_event_best_effort(
         &state.store,
         &slug,
@@ -3229,16 +3379,21 @@ async fn deploy_locked(
             worker_id,
             n,
         );
-        if let Err(e) = send_worker_deploy_locked(
+        let answer = match send_worker_deploy_locked(
             &state, worker_id, &slug, &copy_spec, exp_n, locale, None, approve,
         )
         .await
         {
-            if !e.outcome_unknown {
-                let _ = held.finish(false);
+            Ok(v) => v,
+            Err(e) => {
+                if !e.outcome_unknown {
+                    let _ = held.finish(false);
+                }
+                return e.into_response();
             }
-            return e.into_response();
-        }
+        };
+        let image = text(&copy_spec["image"]);
+        report::deployed(&state.store, worker_id, &slug, direct(n), image, &answer);
         if let Err(e) = held.finish(true) {
             return e.into_response();
         }
@@ -3684,6 +3839,9 @@ async fn api_worker_command_inner(
         {
             return e.into_response();
         }
+        let image = text(&clean_spec["image"]);
+        let which = report::Which::Direct(copy);
+        report::deployed(&state.store, worker_id, slug, which, image, &result);
         record_health_event_best_effort(
             &state.store,
             slug,

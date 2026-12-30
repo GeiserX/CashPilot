@@ -579,6 +579,23 @@ async fn get_collector_alerts(
         }
     };
 
+    // A refused login that never gave this server a reading did not expire: it never worked.
+    // The whole history counts, because changing a login retires its balances.
+    let never_read = |kind: &str, platform: &str, category: Option<&str>| {
+        matches!(kind, "" | "collector")
+            && category == Some("auth")
+            && state
+                .store
+                .with_connection(|conn| {
+                    conn.query_row(
+                        "SELECT NOT EXISTS(SELECT 1 FROM earnings WHERE platform = ?1 AND source = 'server')",
+                        [platform],
+                        |r| r.get(0),
+                    )
+                })
+                .unwrap_or(false)
+    };
+
     let disabled_slugs: std::collections::BTreeSet<&str> = bell
         .alerts
         .iter()
@@ -623,6 +640,9 @@ async fn get_collector_alerts(
             }
             if let Some(category) = &entry.category {
                 row["category"] = json!(category);
+            }
+            if never_read(kind, &entry.platform, entry.category.as_deref()) {
+                row["never_read"] = json!(true);
             }
             if signed_in_owner && !entry.devices.is_empty() {
                 let shown = in_use.link_shown(&entry.platform, cat);
@@ -730,6 +750,9 @@ async fn get_collector_alerts(
         }
         if let Some(category) = &entry.category {
             row["category"] = json!(category);
+        }
+        if never_read(&entry.kind, &entry.platform, entry.category.as_deref()) {
+            row["never_read"] = json!(true);
         }
         if entry.kind == "missing"
             && let Some(scope) = missing_scope.get(&entry.platform)

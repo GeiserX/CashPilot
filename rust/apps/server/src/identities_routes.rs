@@ -380,7 +380,7 @@ fn json_body(body: &[u8]) -> serde_json::Map<String, Value> {
 /// 300 s for this user, inside the login's per-IP budget): a refused attempt
 /// costs nothing and answers 429 even for the right password. Every outcome but
 /// the rate limit is an audit row, and a failed audit write is a 500.
-fn require_step_up(
+async fn require_step_up(
     state: &IdentitiesState,
     tr: Tr,
     principal: &Principal,
@@ -428,10 +428,12 @@ fn require_step_up(
         )
         .optional()
     }))?;
-    let ok = !password.is_empty()
-        && stored
-            .as_deref()
-            .is_some_and(|h| verify_password(password, h));
+    let password = password.to_owned();
+    let ok = tokio::task::spawn_blocking(move || {
+        !password.is_empty() && stored.is_some_and(|h| verify_password(&password, &h))
+    })
+    .await
+    .unwrap_or(false);
     if !ok {
         or_500(add_audit_event(
             &state.store,
@@ -666,7 +668,9 @@ async fn export_identities(
         &password,
         ACTION_EXPORT_IDENTITIES,
         "device ids",
-    ) {
+    )
+    .await
+    {
         return resp;
     }
     let ctx = match identity_context(&state.store) {

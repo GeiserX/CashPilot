@@ -438,3 +438,17 @@ fn login_fingerprint_uses_unicode_lowercasing() {
         login_fingerprint("honeygain", &cfg_lower)
     );
 }
+
+/// A client reads 32 MiB of an answer at most, unless its caller set another limit.
+#[tokio::test]
+async fn an_answer_is_cut_at_the_default_limit() {
+    let base =
+        spawn_mock(Router::new().route("/", get(|| async { vec![b'x'; (32 << 20) + 1] }))).await;
+    let read = |http: HttpClient| {
+        let base = base.clone();
+        async move { http.get(&base, &[], None, false).await.unwrap().body.len() }
+    };
+    let http = HttpClient::new(Duration::from_secs(30));
+    assert_eq!(read(http.clone()).await, 32 << 20);
+    assert_eq!(read(http.with_max_body(64 << 20)).await, (32 << 20) + 1);
+}

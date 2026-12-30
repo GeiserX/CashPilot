@@ -136,6 +136,13 @@ fi
 
 docker compose -f docker-compose.yml pull --quiet
 docker compose -f docker-compose.yml up -d --pull missing
+
+address=$(docker compose -f docker-compose.yml port cashpilot-ui 8080 2>/dev/null | head -n 1) || address=
+address=${address:-localhost:8080}
+address=${address/#0.0.0.0:/localhost:}
+printf '\nDashboard: http://%s\n' "${address/#\[::\]:/localhost:}"
+echo "On a first install, the setup token is in the server's log. Read it with:"
+echo "  docker logs cashpilot-ui 2>&1 | grep 'Setup token'"
 CASHPILOT_INSTALL
 ```
 
