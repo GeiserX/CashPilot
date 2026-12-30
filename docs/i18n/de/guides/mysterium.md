@@ -86,8 +86,8 @@ Bereich weiter. Lege eine einzige Regel auf deinem Router an:
 Bevor du einen Bereich auswählst, lies
 [Den UDP-Portbereich wählen](../mysterium-fence.md#choosing-the-udp-port-range):
 Ein einziger Port darin, den ein anderes Programm belegt, verhindert den Start des Nodes, und ein
-Bereich innerhalb der ephemeren Ports von Linux kann zufällig belegt werden. Du hast einen
-Node über Version 2.0.6 bereitgestellt? Folge der Anleitung
+Bereich innerhalb der ephemeren Ports von Linux kann zufällig belegt werden. Du verlegst einen
+Node, der mit Version 2.0.6 oder älter bereitgestellt wurde? Folge der Anleitung
 [Deinen Mysterium-Node hinter die Sperre verlegen](../mysterium-fence.md).
 
 Gib dieser Maschine eine feste LAN-Adresse (eine DHCP-Reservierung), sonst verweist
@@ -587,7 +587,7 @@ sudo nft list table ip cashpilot 2>/dev/null | grep -q 'comment "host"' \
   && docker start cashpilot-mysterium || echo "fence not in place: node left stopped"
 ```
 
-Dies prüft wie der Worker, ob die Tabelle vorhanden ist, nicht jede Regel darin.
+Dies prüft nur, ob die Tabelle vorhanden ist. Der Worker prüft dagegen jede Regel darin.
 Eine erneute Bereitstellung über das Dashboard übernimmt diesen Container nicht: Hinter
 dem Docker-Socket-Proxy kann der Worker einen Container, den er nicht gestartet hat, weder stoppen noch entfernen.
 Daher scheitert die erneute Bereitstellung, bis du diesen Container selbst entfernst. Ein vom

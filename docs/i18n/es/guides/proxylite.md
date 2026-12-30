@@ -1,5 +1,5 @@
 ---
-source_hash: 34eb91a7bc73
+source_hash: 2613f24ce585
 ---
 # ProxyLite { #proxylite }
 
@@ -11,7 +11,7 @@ source_hash: 34eb91a7bc73
 
 ## Descripción { #description }
 
-ProxyLite monetiza tu tráfico de internet compartiendo ancho de banda con organizaciones verificadas. Funciona tanto con conexiones residenciales como con conexiones de VPS o centros de datos. Su configuración es sencilla y solo requiere un ID de usuario del panel. Ofrece una generosa comisión de referidos del 15 % de por vida.
+ProxyLite monetiza tu tráfico de internet compartiendo ancho de banda con organizaciones verificadas. Funciona tanto con conexiones residenciales como con conexiones de VPS o centros de datos. Su configuración es sencilla y solo requiere un ID de usuario del panel.
 
 ## Estimaciones de ganancias { #earning-estimates }
 

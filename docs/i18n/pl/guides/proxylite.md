@@ -1,5 +1,5 @@
 ---
-source_hash: 34eb91a7bc73
+source_hash: 2613f24ce585
 ---
 # ProxyLite { #proxylite }
 
@@ -11,7 +11,7 @@ source_hash: 34eb91a7bc73
 
 ## Opis { #description }
 
-ProxyLite pozwala zarabiać na ruchu internetowym przez udostępnianie przepustowości zweryfikowanym organizacjom. Działa zarówno na łączach domowych, jak i na łączach VPS/centrów danych. Konfiguracja jest prosta i wymaga tylko identyfikatora użytkownika z panelu. Oferuje hojną, dożywotnią prowizję 15% od poleceń.
+ProxyLite pozwala zarabiać na ruchu internetowym przez udostępnianie przepustowości zweryfikowanym organizacjom. Działa zarówno na łączach domowych, jak i na łączach VPS/centrów danych. Konfiguracja jest prosta i wymaga tylko identyfikatora użytkownika z panelu.
 
 ## Szacowane zarobki { #earning-estimates }
 

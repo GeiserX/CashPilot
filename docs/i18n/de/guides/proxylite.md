@@ -1,5 +1,5 @@
 ---
-source_hash: 34eb91a7bc73
+source_hash: 2613f24ce585
 ---
 # ProxyLite { #proxylite }
 
@@ -11,7 +11,7 @@ source_hash: 34eb91a7bc73
 
 ## Beschreibung { #description }
 
-ProxyLite macht deinen Internetverkehr zu Geld, indem du Bandbreite mit geprüften Organisationen teilst. Funktioniert sowohl mit Residential- als auch mit VPS- und Rechenzentrumsverbindungen. Die Einrichtung ist einfach und erfordert nur eine Benutzer-ID aus dem Dashboard. Der Dienst bietet eine großzügige lebenslange Empfehlungsprovision von 15 %.
+ProxyLite macht deinen Internetverkehr zu Geld, indem du Bandbreite mit geprüften Organisationen teilst. Funktioniert sowohl mit Residential- als auch mit VPS- und Rechenzentrumsverbindungen. Die Einrichtung ist einfach und erfordert nur eine Benutzer-ID aus dem Dashboard.
 
 ## Einnahmen-Schätzung { #earning-estimates }
 

@@ -559,7 +559,7 @@ sudo nft list table ip cashpilot 2>/dev/null | grep -q 'comment "host"' \
   && docker start cashpilot-mysterium || echo "fence not in place: node left stopped"
 ```
 
-Net als bij de worker controleert dit dat de tabel aanwezig is, niet elke regel erin. Opnieuw uitrollen
+Dit controleert alleen of de tabel aanwezig is. De worker controleert wel elke regel erin. Opnieuw uitrollen
 vanaf het dashboard neemt deze container niet over: achter de Docker-socketproxy kan de worker een
 container die hij niet zelf heeft gestart niet stoppen of verwijderen, dus het opnieuw uitrollen mislukt
 totdat je deze zelf verwijdert. Een node die de worker uitrolt, behoudt zijn identiteit op het volume
