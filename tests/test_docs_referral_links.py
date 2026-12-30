@@ -55,6 +55,8 @@ _PAYMENT = re.compile(
     r"|\b(?:CashPilot(?:Club)?|maintainer|author|project|we)\s+(?:(?:may|can|will)\s+)?(?:earns?|receives?|gets?|keeps?)\b",
     re.I,
 )
+_REFERRAL_COMMISSION = re.compile(r"\breferral commissions?\b", re.I)
+_DISCLOSED_LINK = re.compile(r"https?://(?:[\w-]+\.)*(?:unraid\.net|cointracking\.info)(?![\w.-])", re.I)
 
 
 def _publishes_commission(text: str) -> bool:
@@ -64,7 +66,7 @@ def _publishes_commission(text: str) -> bool:
     for paragraph in re.split(r"\n\s*\n|\n(?=[|*-])", text):
         if not _AMOUNT.search(paragraph):
             continue
-        linked = "unraid.net/" in paragraph or "cointracking.info" in paragraph
+        linked = _DISCLOSED_LINK.search(paragraph)
         for sentence in re.split(r"https?://[^\s)>]+|\.(?!\d)|[!?。！？।]", paragraph):
             sentence = re.sub(
                 rf"(?:{_UNIT}\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s*{_UNIT})\s+"
@@ -73,8 +75,17 @@ def _publishes_commission(text: str) -> bool:
                 sentence,
                 flags=re.I,
             )
+            sentence = re.sub(
+                rf"\byou (?:get|receive) (?:an? )?(?:{_UNIT}\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s*{_UNIT})\s+"
+                r"(?:starting balance|(?:sign-?up |starting |welcome )?bonus)\b",
+                "",
+                sentence,
+                flags=re.I,
+            )
             if not _AMOUNT.search(sentence):
                 continue
+            if _REFERRAL_COMMISSION.search(sentence):
+                return True
             if re.search(r"\b(?:referrer|the person who referred you)\b", sentence, re.I):
                 return True
             if _RECIPIENT.search(sentence) and (linked or _COMMISSION.search(sentence) or _PAYMENT.search(sentence)):
@@ -106,6 +117,8 @@ def test_public_disclosures_do_not_publish_commission_amounts():
         "The provider pays the maintainer 0.25% of your rewards.",
         "The referrer gets 5% of each deposit.",
         "| The person who referred you | 10% of your points |",
+        "Offers a generous 15% lifetime referral commission.",
+        "You get a $5 starting balance and CashPilotClub earns a 10% commission.",
     ],
 )
 def test_commission_amounts_are_detected(text):
@@ -121,6 +134,7 @@ def test_commission_amounts_are_detected(text):
         "You get 10% off: https://cointracking.info?ref=example CashPilotClub may earn a commission.",
         "With CashPilotClub's referral code it charges a 0.75% platform fee.",
         "The maintainer gets a reward. You get a $5 starting balance.",
+        "You get a $5 starting balance and CashPilotClub may earn a commission.",
     ],
 )
 def test_buyer_discounts_bonuses_and_pool_fees_are_allowed(text):
