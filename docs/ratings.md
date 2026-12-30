@@ -128,7 +128,6 @@ What evidence a con or pro can use:
 | <a href="#2miners-etc">2Miners ETC</a> | F | 5 of 20 | 5 | <span class="ratings-con" title="The pool charges a 1% fee and holds payouts until your threshold is reached.">The pool charges a 1% fee and holds payouts until your threshold is reached.</span> | 2026-12-03 |
 | <a href="#dawn">Dawn Internet</a> | F | 5 of 20 | 3 | <span class="ratings-con" title="Dawn&#x27;s terms give validator points no guaranteed path to redemption or a token distribution.">Dawn's terms give validator points no guaranteed path to redemption or a token distribution.</span> | 2026-12-03 |
 | <a href="#deeper-network">Deeper Network</a> | F | 5 of 20 | 5 | <span class="ratings-con" title="Mining rewards are in DPR and depend on a credit score that grows slowly or by staking DPR.">Mining rewards are in DPR and depend on a credit score that grows slowly or by staking DPR.</span> | 2026-12-03 |
-| <a href="#nodepay">Nodepay</a> | F | 5 of 20 | 4 | <span class="ratings-con" title="Nodepay’s current documentation ties signal rewards to active contributions such as answering prompts and sharing signals.">Nodepay’s current documentation ties signal rewards to active contributions such as answering prompts and sharing signals.</span> | 2026-12-03 |
 | <a href="#passiveapp">PassiveApp</a> | F | 5 of 20 | 3 | <span class="ratings-con" title="The terms allow Passive App to cancel accrued earnings over inaccurate, outdated or incomplete account information.">The terms allow Passive App to cancel accrued earnings over inaccurate, outdated or incomplete account information.</span> | 2026-12-03 |
 | <a href="#supportxmr">SupportXMR</a> | F | 5 of 20 | 6 | <span class="ratings-con" title="Paid in Monero only, with a 0.6% pool fee and a 0.1 XMR default threshold before an automatic payout.">Paid in Monero only, with a 0.6% pool fee and a 0.1 XMR default threshold before an automatic payout.</span> | 2026-12-03 |
 | <a href="#teneo">Teneo Protocol</a> | F | 5 of 20 | 3 | <span class="ratings-con" title="The Beacon&#x27;s Fragments pay USDC only as prizes in seasonal draws, so running it does not earn a set amount.">The Beacon's Fragments pay USDC only as prizes in seasonal draws, so running it does not earn a set amount.</span> | 2026-12-03 |
@@ -2065,38 +2064,6 @@ What evidence a con or pro can use:
 
 - Deeper Network Inc. was founded in 2018 and released the Deeper Connect Lite in 2019. [Source](https://deeper.io/pages/aboutus), checked 2026-12-03.
 - Deeper Network continued to report work on its hardware and rewards in late 2026. [Source](https://shop.deeper.network/blogs/newsletters/deeper-network-bi-monthly-newsletter-2026-9-01-2026-10-31), checked 2026-12-03.
-
-<a id="nodepay"></a>
-
-### Nodepay
-
-**Grade F**, 5 of 20 points, 4 of 10 criteria unchecked, reviewed 2026-12-03. Setup guide: [Nodepay](guides/nodepay.md).
-
-| Criterion | Verdict | Note |
-|---|---|---|
-| Payout record | Unknown | The NC token launched in January 2025; we found no pattern of reports about claims either way. |
-| Payout terms | Fair | Signal rewards use NC on Solana. Monthly checks determine who can claim a share of the pool. |
-| Account safety | Fair | Removed 300,000+ bot accounts, cancelled 17 billion points |
-| Fit with how CashPilotClub runs it | Fair | Nodepay V2 runs on the web, Android, and iOS. CashPilotClub cannot deploy or update it. We could not find current terms covering servers or containers. |
-| Traffic transparency | Unknown | The privacy policy mentions bandwidth shared, and the docs say Node Collect gathers public market and social data, but neither says who uses your connection. |
-| Privacy | Fair | The privacy policy gives examples of personal data and reports bandwidth collected as a usage measure. We found no public source for the client. |
-| Identity checks | Unknown | Claims go to a Solana wallet. The reward docs refer to monthly verification, and the relaunch mentions Verification Pro. We did not confirm what identification claiming requires. |
-| Support | Unknown | No pattern found. |
-| Earnings realism | Poor | Signal rewards require active contributions. The current docs list bandwidth provision as a future role. |
-| Longevity | Fair | Nodepay announced a relaunched platform for predictive market signals. Its privacy policy names Nodepay Network. |
-
-**Cons**
-
-- Nodepay’s current documentation ties signal rewards to active contributions such as answering prompts and sharing signals. [Source](https://docs.nodepay.ai/nodecoin-usdnc/utility-of-usdnc), checked 2026-12-03.
-- In its first season review Nodepay removed more than 300,000 accounts it judged to be bots and cancelled 17 billion points. [Source](https://coinmarketcap.com/academy/article/nodepay-airdrop-guide-everything-you-need-to-know), checked 2026-11-04.
-- Nodepay gives examples of personal data it may collect and says it measures bandwidth shared. It does not describe the traffic it routes. [Source](https://nodepay.ai/privacy-policy), checked 2026-12-03.
-- Signal rewards convert to NC after monthly activity and verification checks. Cashing out uses a Solana wallet. [Source](https://docs.nodepay.ai/nodecoin-usdnc/utility-of-usdnc), checked 2026-12-03.
-- Nodepay relaunched with a market-signals platform and new ways to earn. [Source](https://t.me/s/nodepayannoucements?before=104), checked 2026-12-03.
-- We could not find terms that address servers or containers. Checked 2026-12-03.
-
-**Pros**
-
-- None found.
 
 <a id="passiveapp"></a>
 

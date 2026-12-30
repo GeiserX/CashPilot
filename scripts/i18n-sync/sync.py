@@ -157,19 +157,6 @@ REPOS: dict[str, dict] = {
             "python3 -I scripts/i18n_check.py services/_i18n/en.yml services/_i18n/*.yml",
         ],
     },
-    "CashPilot-Desktop": {
-        "surfaces": [
-            Surface(
-                "Desktop",
-                "json",
-                "CashPilot Desktop, the desktop app that runs CashPilot's earners on the user's computer",
-                "frontend/src/locales/en.json",
-                "frontend/src/locales/*.json",
-                "i18n/source-hashes",
-            ),
-        ],
-        "checks": ["go test ./internal/i18n/"],
-    },
     "CashPilot-android": {
         "surfaces": [
             Surface(

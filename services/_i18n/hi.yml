@@ -2320,51 +2320,6 @@ mysterium.rating.pros.4.text:
 mysterium.rating.pros.5.text:
   text: "हमारे एक नोड ने सितंबर से नवंबर 2026 तक आठ स्वचालित सेटलमेंट पूरे किए, एक भी विफलता के बिना।"
   source: "1d8ce67189d4"
-nodepay.description:
-  text: "Nodepay V2 बाज़ार के पूर्वानुमान और उपयोगकर्ताओं का रुझान (सेंटिमेंट) इकट्ठा करता है। प्रतिभागी सिग्नल और कैंपेन के ज़रिए पॉइंट और टोकन इनाम कमाते हैं।\n"
-  source: "0dd6d5136c0a"
-nodepay.short_description:
-  text: "बाज़ार सेंटिमेंट और पूर्वानुमान सिग्नल"
-  source: "d36c6ad6cc43"
-nodepay.payment.frequency:
-  text: "भागीदारी चक्र"
-  source: "7cf3a711108d"
-nodepay.cashout.notes:
-  text: "Nodepay V2 में मौजूदा इनाम पात्रता जाँचें।"
-  source: "432a7c5ca989"
-nodepay.payout.notes:
-  text: "अभी तय नहीं: CashPilotClub ने अभी तक यह नहीं जाँचा है कि यह सेवा आपकी कमाई कहाँ रखती है।"
-  source: "35306ed1b582"
-nodepay.daily_reward.what:
-  text: "Nodepay ऐप में रोज़ाना चेक-इन।"
-  source: "5d284d5194d1"
-nodepay.daily_reward.how:
-  text: "Nodepay ऐप खोलें और रोज़ाना चेक-इन पूरा करें।"
-  source: "14b23e661d9d"
-nodepay.referral.bonus.referrer:
-  text: "कुछ प्रकाशित नहीं"
-  source: "93cfc7b8043f"
-nodepay.referral.bonus.referee:
-  text: "कुछ प्रकाशित नहीं"
-  source: "93cfc7b8043f"
-nodepay.rating.cons.0.text:
-  text: "Nodepay के मौजूदा दस्तावेज़ सिग्नल इनाम को सक्रिय योगदान से जोड़ते हैं, जैसे प्रॉम्प्ट के जवाब देना और सिग्नल शेयर करना।"
-  source: "dd770aea7b63"
-nodepay.rating.cons.1.text:
-  text: "अपने पहले सीज़न की समीक्षा में Nodepay ने 3,00,000 से ज़्यादा खाते हटा दिए जिन्हें उसने बॉट माना, और 17 अरब पॉइंट रद्द कर दिए।"
-  source: "d97fddce3502"
-nodepay.rating.cons.2.text:
-  text: "Nodepay उस निजी डेटा के उदाहरण देता है जो वह इकट्ठा कर सकता है, और कहता है कि वह शेयर की गई बैंडविड्थ मापता है। वह जिस ट्रैफ़िक को रूट करता है उसका वर्णन नहीं करता।"
-  source: "f803f818d24c"
-nodepay.rating.cons.3.text:
-  text: "सिग्नल इनाम मासिक गतिविधि और सत्यापन जाँच के बाद NC में बदलते हैं। निकासी के लिए Solana वॉलेट इस्तेमाल होता है।"
-  source: "4251bb75fc83"
-nodepay.rating.cons.4.text:
-  text: "Nodepay ने बाज़ार-सिग्नल प्लेटफ़ॉर्म और कमाई के नए तरीकों के साथ दोबारा लॉन्च किया।"
-  source: "71e80f356492"
-nodepay.rating.cons.5.text:
-  text: "हमें सर्वर या कंटेनर से जुड़ी कोई शर्तें नहीं मिलीं।"
-  source: "13a8bac3d69f"
 nodle.description:
   text: "Nodle IoT इंफ्रास्ट्रक्चर बनाने के लिए स्मार्टफ़ोन का Bluetooth इस्तेमाल करता है। ऐप चुपचाप आसपास के IoT डिवाइस का पता लगाता है और उनका डेटा आगे भेजता है, जिससे NODL टोकन मिलते हैं। Forbes में चर्चा, Vivendi और Hayden AI के साथ एंटरप्राइज़ साझेदारी। सिर्फ़ मोबाइल (iOS और Android)।\n"
   source: "1bdb28d21b76"

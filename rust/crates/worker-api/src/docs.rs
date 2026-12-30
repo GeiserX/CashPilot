@@ -1,13 +1,15 @@
 //! FastAPI's public documentation routes, separate from the dashboard app.
+use std::fmt::Write;
+
 use axum::{
     Extension, Json, Router,
-    http::{StatusCode, Uri},
+    http::{StatusCode, Uri, header},
     response::{Html, IntoResponse, Response},
     routing::get,
 };
 use serde_json::{Value, json};
 
-use crate::Fixture;
+use crate::{Fixture, landing::escape};
 
 pub fn routes() -> Router {
     // Axum's implicit HEAD keeps the corresponding GET representation length.
@@ -37,11 +39,11 @@ async fn document(uri: Uri, Extension(Fixture(fixture)): Extension<Fixture>) -> 
         .trim_end_matches('/');
     let redirect = enabled("swagger_ui_oauth2_redirect_url");
     match uri.path() {
-        "/docs" if enabled("docs_url") => Html(swagger(root, redirect)).into_response(),
+        "/docs" if enabled("docs_url") => reference(root),
         "/docs/oauth2-redirect" if enabled("docs_url") && redirect => {
             Html(REDIRECT).into_response()
         }
-        "/redoc" if enabled("redoc_url") => Html(redoc(root)).into_response(),
+        "/redoc" if enabled("redoc_url") => reference(root),
         "/openapi.json" => {
             let version = settings["version"]
                 .as_str()
@@ -845,85 +847,113 @@ passphrase mode if that is not acceptable."#
     schemas
 }
 
-// FastAPI 0.165.0 openapi/docs.py. Preserve the generated whitespace, including
-// the final indentation, because it contributes to Content-Length on HEAD.
-fn swagger(root: &str, with_redirect: bool) -> String {
-    let redirect = if with_redirect {
-        format!("oauth2RedirectUrl: window.location.origin + '{root}/docs/oauth2-redirect',")
-    } else {
-        String::new()
-    };
-    format!(
-        r##"
-    <!DOCTYPE html>
-    <html>
-    <head>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link type="text/css" rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css">
-    <link rel="shortcut icon" href="https://fastapi.tiangolo.com/img/favicon.png">
-    <title>CashPilotClub Worker - Swagger UI</title>
-    </head>
-    <body>
-    <div id="swagger-ui">
-    </div>
-    <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
-    <!-- `SwaggerUIBundle` is now available on the page -->
-    <script>
-    const ui = SwaggerUIBundle({{
-        url: '{root}/openapi.json',
-    "dom_id": "#swagger-ui",
-"layout": "BaseLayout",
-"deepLinking": true,
-"showExtensions": true,
-"showCommonExtensions": true,
-{redirect}
-    presets: [
-        SwaggerUIBundle.presets.apis,
-        SwaggerUIBundle.SwaggerUIStandalonePreset
-        ],
-    }})
-    </script>
-    </body>
-    </html>
-    "##
-    )
+// The type of one schema: "string or null", "array of string", or a model name.
+fn kind(schema: &Value) -> String {
+    if let Some(model) = schema["$ref"].as_str() {
+        return model.rsplit('/').next().unwrap_or_default().to_owned();
+    }
+    if let Some(any) = schema["anyOf"].as_array() {
+        return any.iter().map(kind).collect::<Vec<_>>().join(" or ");
+    }
+    match schema["type"].as_str() {
+        Some("array") => format!("array of {}", kind(&schema["items"])),
+        Some(name) => name.to_owned(),
+        None => "any".to_owned(),
+    }
 }
 
-fn redoc(root: &str) -> String {
-    let indent = "    ";
-    format!(
-        r##"
-    <!DOCTYPE html>
-    <html>
-    <head>
-    <title>CashPilotClub Worker - ReDoc</title>
-    <!-- needed for adaptive design -->
-    <meta charset="utf-8"/>
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-{indent}
-    <link href="https://fonts.googleapis.com/css?family=Montserrat:300,400,700|Roboto:300,400,700" rel="stylesheet">
-{indent}
-    <link rel="shortcut icon" href="https://fastapi.tiangolo.com/img/favicon.png">
-    <!--
-    ReDoc doesn't change outer page styles
-    -->
-    <style>
-      body {{
-        margin: 0;
-        padding: 0;
-      }}
-    </style>
-    </head>
-    <body>
-    <noscript>
-        ReDoc requires Javascript to function. Please enable it to browse the documentation.
-    </noscript>
-    <redoc spec-url="{root}/openapi.json"></redoc>
-    <script src="https://cdn.jsdelivr.net/npm/redoc@2/bundles/redoc.standalone.js"> </script>
-    </body>
-    </html>
-    "##
-    )
+fn field(html: &mut String, name: &str, note: &str, schema: &Value, required: bool) {
+    let need = if required { ", required" } else { "" };
+    let default = schema
+        .get("default")
+        .map(|value| format!(", default {value}"))
+        .unwrap_or_default();
+    let detail = escape(&format!("{note}{}{need}{default}", kind(schema)));
+    write!(html, "<li><code>{}</code> {detail}</li>", escape(name)).unwrap();
+}
+
+/// `/docs` and `/redoc`: the same plain page, written from the schema that
+/// `/openapi.json` serves. It has no script and loads nothing.
+fn reference(root: &str) -> Response {
+    let mut body = String::new();
+    for (path, item) in paths().as_object().into_iter().flatten() {
+        for (method, op) in item.as_object().into_iter().flatten() {
+            write!(
+                body,
+                "<details><summary><b>{}</b> <code>{}</code> {}</summary>",
+                method.to_uppercase(),
+                escape(path),
+                escape(op["summary"].as_str().unwrap_or_default())
+            )
+            .unwrap();
+            if let Some(text) = op["description"].as_str() {
+                write!(body, "<p>{}</p>", escape(text)).unwrap();
+            }
+            body.push_str("<ul>");
+            for param in op["parameters"].as_array().into_iter().flatten() {
+                field(
+                    &mut body,
+                    param["name"].as_str().unwrap_or_default(),
+                    &format!("{}, ", param["in"].as_str().unwrap_or_default()),
+                    &param["schema"],
+                    param["required"] == true,
+                );
+            }
+            if let Some(request) = op.get("requestBody") {
+                let schema = &request["content"]["application/json"]["schema"];
+                field(
+                    &mut body,
+                    "body",
+                    "JSON, ",
+                    schema,
+                    request["required"] == true,
+                );
+            }
+            body.push_str("</ul></details>\n");
+        }
+    }
+    body.push_str("<h2>Models</h2>\n");
+    for (name, model) in schemas().as_object().into_iter().flatten() {
+        write!(
+            body,
+            "<details><summary><code>{}</code></summary><ul>",
+            escape(name)
+        )
+        .unwrap();
+        let required = model["required"].as_array();
+        for (key, schema) in model["properties"].as_object().into_iter().flatten() {
+            let need = required.is_some_and(|keys| keys.iter().any(|k| k == key));
+            field(&mut body, key, "", schema, need);
+        }
+        body.push_str("</ul></details>\n");
+    }
+    let root = escape(root);
+    let html = format!(
+        r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CashPilotClub Worker - API</title>
+<style>
+body {{ font-family:-apple-system,BlinkMacSystemFont,sans-serif; background:#0f1117; color:#e5e7eb; padding:2rem; }}
+a, b {{ color:#3b82f6; }}
+details {{ background:#1a1d26; border-radius:8px; padding:.75rem 1rem; margin-bottom:.5rem; }}
+summary {{ cursor:pointer; overflow-wrap:anywhere; }}
+p {{ white-space:pre-line; }}
+code {{ background:#2d3748; padding:.125rem .375rem; border-radius:3px; }}
+</style>
+</head>
+<body>
+<h1>CashPilotClub Worker API</h1>
+<p>The full schema is <a href="{root}/openapi.json">openapi.json</a>.</p>
+{body}</body>
+</html>
+"#
+    );
+    // The browser itself refuses any load, should one ever be added.
+    let policy = "default-src 'none'; style-src 'unsafe-inline'";
+    ([(header::CONTENT_SECURITY_POLICY, policy)], Html(html)).into_response()
 }
 
 // The static redirect document is returned as inert bytes in the replay.

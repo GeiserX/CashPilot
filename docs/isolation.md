@@ -465,7 +465,14 @@ no firewall rule.
    not stopped. The host's IPv6 link-local address on the bridge joins when
    the table holds its drop. For these targets, a refused connection also
    counts as reaching, since the drop answers nothing. An earner with no IPv6
-   sends nothing to the link-local address, which is not a finding.
+   (Docker 26 and later turn it off on the fenced network) cannot send to the
+   link-local address at all. That row then says "not tested", not "not
+   caught", and it is not a finding. The same goes for any other address the
+   earner has no way to send to: it reads "not tested", never "blocked". One
+   of the fence's IPv4 test addresses that the earner cannot send to still
+   makes the result "Not isolated", with a line that says so: nothing then
+   shows that the fence drops that traffic. A worker that is too old to tell
+   the difference reads "unknown" on those IPv6 rows until you update it.
 
 ### Reading the result
 
@@ -489,8 +496,10 @@ no firewall rule.
       name and the blackhole address come from the service's catalog entry
       (`docker.node_firewall`), not from CashPilotClub's code.
 - **Could not test.** Nothing answered from the host, the earner could not
-  reach the internet either, or a probe could not run at all: a Docker error,
-  no running earner on a bridge and no `CASHPILOT_CONTAINER_NETWORK` to test
+  reach the internet either, or, without CashPilotClub's own fence, the earner had
+  no way to send to any address that answered. Or a probe could not run at all:
+  a Docker error, no running earner on a bridge and no
+  `CASHPILOT_CONTAINER_NETWORK` to test
   from, a network name that does not exist, or a Docker daemon that did not
   answer within 10 s. A "blocked" line would prove
   nothing then, so the check does not claim isolation, and the result shows

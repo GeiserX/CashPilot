@@ -25,7 +25,10 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "cashpilot-vm"
 
-pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+# The script runs on Linux hosts only: it reads /proc and needs bash 4, flock and
+# the GNU tools. Off Linux a failure here says nothing about it, and marks on
+# single tests did not keep up: 145 tests failed on macOS on 2026-12-30.
+pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="scripts/cashpilot-vm runs on Linux only")
 needs_flock = pytest.mark.skipif(shutil.which("flock") is None, reason="the link lock needs util-linux flock")
 
 # The script kills processes by PID, and the tests hand it made-up ones (4242,
@@ -2454,6 +2457,7 @@ cat "$CALLS"
         # The unit under the fence lock, then the watcher's start after it,
         # under no lock: no pass connects the guest until the watcher counts.
         "systemctl show -p LoadState --value cashpilot-vm.service",
+        "systemctl show -p ActiveState --value cashpilot-vm-net.service",
         "systemctl show -p ActiveState --value cashpilot-vm.service",
         "systemctl show -p UnitFileState --value cashpilot-vm.service",
         "systemctl enable -q --now --no-block cashpilot-vm.service",
@@ -10022,20 +10026,24 @@ echo "rc=$rc"
 def test_start_guest_wait_derives_from_unit_restart_sec_and_covers_two_retries():
     # start_guest_wait derives 2*RestartSec + margin from cashpilot-vm.service
     # (never a second hardcoded constant), so Start survives two RestartSec
-    # gate retries before QEMU comes up.
+    # gate retries before QEMU comes up. A net unit that is not up yet adds the
+    # 80 s it may wait for the guard lock: the guest's unit starts after it.
     body = r"""
 mkdir -p "$UNIT_DIR"
 units_write
+NET=active
+systemctl() { case "$*" in *"-p ActiveState"*cashpilot-vm-net.service) echo "$NET" ;; esac; }
 rsec=$(sed -n 's/^RestartSec=\([0-9][0-9]*\)$/\1/p' "$UNIT_DIR/cashpilot-vm.service")
 w1=$(start_guest_wait)
 echo "DEFAULT rsec=$rsec wait=$w1"
 sed -i.bak 's/^RestartSec=.*/RestartSec=35/' "$UNIT_DIR/cashpilot-vm.service"
 w2=$(start_guest_wait)
 echo "CUSTOM wait=$w2"
+for NET in inactive activating ""; do echo "NET_DOWN wait=$(start_guest_wait)"; done
+NET=active
 sed -i.bak "s/^RestartSec=.*/RestartSec=$rsec/" "$UNIT_DIR/cashpilot-vm.service"
 write_status() { :; }
 guard_pass() { echo guard_pass >>"$T/calls"; }
-systemctl() { return 0; }
 echo 0 >"$T/ticks"
 sleep() {
   local n; n=$(cat "$T/ticks")
@@ -10052,7 +10060,8 @@ cat "$T/calls"
     out = _ok(_desktop(body)).splitlines()
     assert out[0] == "DEFAULT rsec=20 wait=55", out
     assert out[1] == "CUSTOM wait=85", out
-    assert out[2] == "rc=0 ticks=42", out
+    assert out[2:5] == ["NET_DOWN wait=165"] * 3, out
+    assert out[5] == "rc=0 ticks=42", out
     assert "guard_pass" in out, out
 
 
@@ -10202,6 +10211,7 @@ units_write
 if [ "$SOURCE" = systemctl-show ]; then
   systemctl() {
     case "$*" in
+      *cashpilot-vm-net.service) echo "active" ;;
       *"-p LoadState"*) echo "loaded" ;;
       *"-p RestartUSec"*) echo "1min" ;;
       *) return 0 ;;
@@ -10210,7 +10220,7 @@ if [ "$SOURCE" = systemctl-show ]; then
 else
   mkdir -p "$UNIT_DIR/cashpilot-vm.service.d"
   printf '[Service]\nRestartSec=60s\n' >"$UNIT_DIR/cashpilot-vm.service.d/override.conf"
-  systemctl() { return 0; }
+  systemctl() { case "$*" in *cashpilot-vm-net.service) echo active ;; esac; }
 fi
 w=$(start_guest_wait)
 echo "WAIT=$w"
@@ -12109,3 +12119,136 @@ esac
             "PIDFILE_AFTER=absent",
             "STOP_PATH=no",
         ], out
+
+
+@needs_flock
+@pytest.mark.parametrize("case", ["disabled", "disabled-with-stop", "enabled", "undo-fails"])
+def test_a_start_whose_enable_fails_leaves_the_unit_as_it_was(case):
+    # `systemctl enable --now` writes the boot links first, so one that fails
+    # can leave them. A guest that did not start at boot must not start to.
+    body = r"""
+CASE=$1
+START_GUEST_WAIT=1
+write_status() { :; }
+case "$CASE" in disabled-with-stop | undo-fails) : >"$STATE/stopped"; : >"$RUN_DIR/stopped" ;; esac
+[ "$CASE" = enabled ] && echo enabled >"$T/unit" || echo disabled >"$T/unit"
+systemctl() {
+  case "$*" in
+    show*ActiveState*) echo inactive ;;
+    show*UnitFileState*) cat "$T/unit" ;;
+    enable*) echo enabled >"$T/unit"; return 1 ;;
+    disable*) [ "$CASE" != undo-fails ] || return 1; echo disabled >"$T/unit" ;;
+  esac
+}
+rc=0; (desktop_start) >/dev/null 2>"$T/err" || rc=$?
+echo "rc=$rc"
+echo "unit=$(cat "$T/unit")"
+stop_held && echo stop=kept || echo stop=none
+cat "$T/err"
+"""
+    out = _ok(_desktop(body, case)).splitlines()
+    assert out[0] == "rc=1", out
+    assert out[1] == ("unit=disabled" if case.startswith("disabled") else "unit=enabled"), out
+    assert out[2] == ("stop=kept" if case in ("disabled-with-stop", "undo-fails") else "stop=none"), out
+    err = "\n".join(out[3:])
+    assert ("cashpilot-vm.service remains enabled" in err) == (case == "undo-fails"), out
+
+
+@needs_flock
+@pytest.mark.parametrize("undo", ["works", "fails"])
+def test_a_leak_found_while_the_guest_starts_puts_the_stopped_state_back(undo):
+    body = r"""
+UNDO=$1
+START_GUEST_WAIT=1 START_STOP_WAIT=1
+echo 3 >"$RUN_DIR/gen"
+: >"$STATE/stopped"; : >"$RUN_DIR/stopped"
+write_status() { :; }; sleep() { :; }
+guard_pass() { echo guard_pass >>"$T/calls"; }
+guest_confirmed_running() { [ -e "$T/live" ]; }
+guest_pid() { return 1; }; guest_qemu_pids() { :; }
+systemctl() {
+  case "$1" in
+    show) [ -e "$T/live" ] && echo active || echo inactive ;;
+    enable) touch "$T/live"; : >"$STATE/leak"; : >"$RUN_DIR/leak" ;;
+    disable) [ "$UNDO" = works ] || return 1; rm -f "$T/live"; echo disable >>"$T/calls" ;;
+  esac
+}
+rc=0; (desktop_start) >/dev/null 2>"$T/err" || rc=$?
+echo "rc=$rc"
+stop_held && echo stop=kept || echo stop=none
+leak_held && echo leak=kept || echo leak=none
+[ -e "$T/live" ] && echo guest=up || echo guest=stopped
+cat "$T/calls" 2>/dev/null || true
+cat "$T/err"
+"""
+    out = _ok(_desktop(body, undo)).splitlines()
+    assert out[:3] == ["rc=1", "stop=kept", "leak=kept"], out
+    text = "\n".join(out[4:])
+    assert "guard_pass" not in text and "a leak hold appeared" in text, out
+    if undo == "works":
+        assert out[3] == "guest=stopped" and "the prior state was restored" in text, out
+    else:
+        assert "restored" not in text and "remains enabled" in text, out
+
+
+def test_a_remove_that_leaves_a_guest_keeps_the_uid_its_qemu_launched_with():
+    # Without the record, and with the account gone, the next remove cannot
+    # tell that the QEMU it finds is the guest's, and never stops it.
+    r = _remove_run(
+        _DESKTOP_INSTALLED
+        + r"""
+mkdir -p "$RUN_DIR"; echo 4242 >"$RUN_DIR/qemu.uid"
+echo 5151 >"$T/qpids"; guest_qemu_pids() { cat "$T/qpids"; }; guest_qemu_proc() { return 0; }
+link_cut() { :; }
+""",
+        after=r"""
+echo "UID1=$(cat "$RUN_DIR/qemu.uid" 2>/dev/null || echo lost)"
+: >"$T/qpids"
+rc=0; (cmd_remove --yes --json) >"$T/out2" 2>/dev/null || rc=$?
+echo "RC2=$rc"; [ -e "$RUN_DIR" ] && echo RUN2=kept || echo RUN2=gone
+""",
+    )
+    assert "RC=1" in r["lines"] and "a running guest" in r["json"]["left"], r
+    assert "UID1=4242" in r["lines"], r["lines"]
+    assert {"RC2=0", "RUN2=gone"} <= set(r["lines"]), r["lines"]
+
+
+@pytest.mark.parametrize("which", ["WRAPPER", "BIN"])
+@pytest.mark.parametrize("denied", [False, True])
+def test_undo_takes_or_names_an_entry_point_that_is_a_link_to_nothing(which, denied):
+    r = _remove_run(
+        _ENTRY_POINTS
+        + f'rm -f "${which}"; ln -s "$T/nowhere" "${which}"\n'
+        + (f'touch "$T/deny-{which.lower()}"\n' if denied else ""),
+        after=f'[ -L "${which}" ] && echo LINK=there || echo LINK=gone',
+    )
+    name = which.lower()
+    left = [item.rsplit("/", 1)[-1] for item in r["json"]["left"]]
+    removed = [item.rsplit("/", 1)[-1] for item in r["json"]["removed"]]
+    if denied:
+        assert "RC=1" in r["lines"] and "LINK=there" in r["lines"], r
+        assert name in left and "desktop" in left and name not in removed, r["json"]
+    else:
+        assert "RC=0" in r["lines"] and "LINK=gone" in r["lines"], r
+        assert left == [] and name in removed, r["json"]
+
+
+@needs_flock
+def test_an_unraid_start_records_the_start_before_a_remove_may_run():
+    # A remove between the check and the record says down, and the record
+    # would then say up again: the guard would start what was just removed.
+    body = r"""
+is_unraid() { :; }; is_desktop() { return 1; }; need_root() { :; }; load_conf() { :; }
+lock() { command flock -n "$RUN_DIR.install.lock" true && echo free || echo held; }
+eval "real_$(declare -f desired_set)"
+desired_set() { echo "record: $(lock)"; real_desired_set "$@"; }
+guard_pass() {
+  echo "guard: $(lock)"
+  # What the guard starts must not inherit the lock.
+  command sleep 5 & echo $! >"$T/child"
+}
+main start
+echo "after: $(lock)"; cat "$RUN_DIR/desired"
+kill "$(cat "$T/child")"
+"""
+    assert _ok(_desktop(body)).splitlines() == ["record: held", "guard: free", "after: free", "up"]

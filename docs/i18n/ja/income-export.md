@@ -151,4 +151,4 @@ Type は場合に応じて Income または Mining に設定します。amount �
 
 まだ CoinTracking のアカウントがない場合は、この登録リンクですべての有料プランが 10% 割引になります:
 https://cointracking.info?ref=G962413
-これは紹介リンクです。CoinTracking は、あなたが支払う額の 20% を CashPilotClub プロジェクトに支払います。あなたの支払う額が増えることはありません。
+紹介リンクです。CashPilotClub が紹介料を受け取る場合がありますが、追加の費用はかかりません。

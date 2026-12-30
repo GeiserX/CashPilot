@@ -149,4 +149,4 @@ Chuyển các hàng thu nhập sang định dạng CSV thông thường của Co
 
 Đặt Type là Income hoặc Mining tùy trường hợp. Ánh xạ amount sang Buy Amount, coin sang Buy Currency và service sang Comment. Để trống các trường Sell. Định dạng Date là DD.MM.YYYY HH:MM:SS. Bản xuất cung cấp ngày UTC, nên hãy dùng 00:00:00 cho giờ. Dùng nhãn loại theo ngôn ngữ tài khoản của bạn. [Định dạng CSV thông thường của CoinTracking](https://cointracking.freshdesk.com/en/support/solutions/articles/29000038366-how-can-i-import-2gether-csv-data-into-cointracking-)
 
-Chưa có tài khoản CoinTracking? Liên kết đăng ký này giảm 10% cho mọi gói trả phí: https://cointracking.info?ref=G962413. Đây là liên kết giới thiệu. CoinTracking trả cho dự án CashPilotClub 20% số tiền bạn trả, và bạn không phải trả thêm.
+Chưa có tài khoản CoinTracking? Liên kết đăng ký này giảm 10% cho mọi gói trả phí: https://cointracking.info?ref=G962413. Liên kết giới thiệu: CashPilotClub có thể nhận hoa hồng mà bạn không phải trả thêm phí.

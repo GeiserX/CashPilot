@@ -1,7 +1,7 @@
 # CLAUDE.md — CashPilotClub
 
 ## Overview
-Self-hosted passive income platform with a web UI that guides setup, deploys Docker containers for <!-- n:docker -->31<!-- /n --> services, and tracks <!-- n:tracked -->30<!-- /n --> more (browser extensions, desktop apps, self-managed nodes, GPU compute and mining pools) across bandwidth sharing, DePIN, storage, compute and mining. Collectors read the balances of <!-- n:collectors -->21<!-- /n --> providers into one earnings history. `scripts/generate_readme_tables.py` writes every count marked `<!-- n:... -->` in this file, and its `--check` fails when one is stale.
+Self-hosted passive income platform with a web UI that guides setup, deploys Docker containers for <!-- n:docker -->31<!-- /n --> services, and tracks <!-- n:tracked -->29<!-- /n --> more (browser extensions, desktop apps, self-managed nodes, GPU compute and mining pools) across bandwidth sharing, DePIN, storage, compute and mining. Collectors read the balances of <!-- n:collectors -->21<!-- /n --> providers into one earnings history. `scripts/generate_readme_tables.py` writes every count marked `<!-- n:... -->` in this file, and its `--check` fails when one is stale.
 
 ## Tech Stack
 
@@ -34,7 +34,7 @@ uv run pytest tests/
 # Run dev environment
 docker compose up -d
 
-# Build docs (separate install: python -m pip install -r docs/requirements-docs.txt)
+# Build docs (separate install: python -m pip install --require-hashes -r docs/requirements-docs.txt)
 python -m zensical serve
 # What CI runs: the strict build, then the checks it does not make
 python -m zensical build --clean --strict
@@ -83,7 +83,7 @@ cashpilot/
   services/             # YAML service definitions (SINGLE SOURCE OF TRUTH)
     _schema.yml         # Schema documentation
     bandwidth/          # <!-- n:bandwidth -->18<!-- /n --> live services (honeygain, earnapp, etc.)
-    depin/              # <!-- n:depin -->16<!-- /n --> live services (grass, teneo, nodepay, etc.)
+    depin/              # <!-- n:depin -->15<!-- /n --> live services (grass, teneo, dawn, etc.)
     storage/            # <!-- n:storage -->3<!-- /n --> live services (storj, sia-hostd)
     compute/            # <!-- n:compute -->7<!-- /n --> live services (vast-ai, salad, nosana, golem, etc.)
     mining/             # <!-- n:mining -->19<!-- /n --> live services (xmrig, unmineable, kryptex-pearl, etc.)
@@ -291,7 +291,6 @@ Working collectors (15 total, in `app/collectors/__init__.py` `COLLECTOR_MAP`):
 |---------|-------|
 | **PacketStream** | CAPTCHA blocks login. Need manual JWT from browser. |
 | **ProxyRack** | Cloudflare-protected dashboard. Need API key from browser. |
-| **Nodepay** | Behind Cloudflare. Requires browser session cookies. |
 | **Grass** | Token from browser localStorage at `app.grass.io`. |
 | **Bytelixir** | hCaptcha blocks login. Manually extract cookie. "Remember Me" sessions last days/weeks. |
 
@@ -309,9 +308,8 @@ Per-status and per-category counts come from `services/*/*.yml`; `scripts/genera
 | Gradient | Browser extension | `?referralCode=` param (camelCase) |
 | Teneo | Beacon app (Android, iOS, macOS, Windows, Linux) | No collector yet; Points and Fragments show in the Expedition Hub |
 | Dawn | Chrome extension / hardware | Community Python bots (HTTP API) exist, containerizable |
-| Nodepay | Browser extension | Behind Cloudflare |
 | Wipter | Desktop/mobile only | No web login/dashboard |
-| Titan | Desktop/mobile | WebUI cannot generate device ID |
+| Titan | Browser extension, desktop apps | WebUI cannot generate device ID. Android is left out on purpose: `docs/discontinued-services.md` |
 | Golem | Provider node | Complex setup |
 | Nosana | Solana-based | Requires Solana wallet + GPU |
 | Salad | Desktop app | Requires GPU passthrough |
@@ -344,17 +342,11 @@ Base URL: `https://api.bringyour.com`
 - Keep Docker image under 100 MB
 - All Python code must pass `ruff` linting
 
-## CashPilot-Desktop mirrors this repo
+## The desktop app lives in this repo
 
-[CashPilot-Desktop](https://github.com/GeiserX/CashPilot-Desktop) is the same product as a Go and TypeScript app. It vendors `services/` byte for byte (`make catalog-sync SRC=../CashPilot` over there, with the Desktop-only digest pins in `catalog-overlay/image-pins.yml`), and it re-implements the deploy form, the deploy validation and the catalog's facts in its own code. A fix that lands here alone is a fix half the users never get.
+CashPilotClub Desktop is in `rust/apps/desktop`, and its shared code is in the `rust/crates/desktop-*` crates. It reads the same `services/` folder as the server. The old [CashPilot-Desktop](https://github.com/GeiserX/CashPilot-Desktop) repository is archived: it holds the 2.x releases, and some compatibility tests read it. Send no change there.
 
-Every PR here that touches one of these gets a Desktop follow-up in the same session, and the follow-up's link goes in the report next to this repo's:
-
-- `services/`: sync the catalog in Desktop. A new live service with a floating image needs a digest pin there first, or the sync refuses.
-- The deploy route or the deploy form (`api_deploy` in `app/main.py`; `envInputFields` and `_deployToWorkers` in `app/static/js/app.js`): port the behaviour to `internal/services` and `frontend/src/render` in Desktop, with its test.
-- `docs/guides/`: Desktop has no guides, but a fact that changed there (a payout rate, a caution, a recovery step) usually also sits in the catalog text, which the sync carries.
-
-When Desktop needs nothing, the PR body says so and why. The PR template asks for it. Desktop's weekly drift check (`catalog-drift.yml`, the standing "Catalog drift" issue) is the backstop, not the plan: it sees the catalog and never a behaviour change.
+The desktop app has its own deploy form, screens and texts. A change to the deploy route, the deploy form or a page of the web app often needs the same change in `rust/apps/desktop` in the same PR. When the desktop app needs nothing, the PR says so and why.
 
 ## What NOT to Build Yet
 

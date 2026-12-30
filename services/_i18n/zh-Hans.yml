@@ -2320,51 +2320,6 @@ mysterium.rating.pros.4.text:
 mysterium.rating.pros.5.text:
   text: "我们的一个节点在 2026 年 9 月至 11 月间完成了八次自动结算，没有一次失败。"
   source: "1d8ce67189d4"
-nodepay.description:
-  text: "Nodepay V2 收集市场预测和用户情绪。参与者通过信号和活动赚取积分和代币奖励。\n"
-  source: "0dd6d5136c0a"
-nodepay.short_description:
-  text: "市场情绪与预测信号"
-  source: "d36c6ad6cc43"
-nodepay.payment.frequency:
-  text: "参与周期"
-  source: "7cf3a711108d"
-nodepay.cashout.notes:
-  text: "请在 Nodepay V2 中查看当前的奖励资格。"
-  source: "432a7c5ca989"
-nodepay.payout.notes:
-  text: "尚未确定：CashPilotClub 尚未核实此服务把你的收益存放在哪里。"
-  source: "35306ed1b582"
-nodepay.daily_reward.what:
-  text: "在 Nodepay 应用中每日签到。"
-  source: "5d284d5194d1"
-nodepay.daily_reward.how:
-  text: "打开 Nodepay 应用并完成每日签到。"
-  source: "14b23e661d9d"
-nodepay.referral.bonus.referrer:
-  text: "未公布"
-  source: "93cfc7b8043f"
-nodepay.referral.bonus.referee:
-  text: "未公布"
-  source: "93cfc7b8043f"
-nodepay.rating.cons.0.text:
-  text: "Nodepay 当前的文档将信号奖励与主动贡献挂钩，例如回答提示和分享信号。"
-  source: "dd770aea7b63"
-nodepay.rating.cons.1.text:
-  text: "在第一季审查中，Nodepay 删除了 300,000 多个它认定为机器人的账户，并作废了 170 亿积分。"
-  source: "d97fddce3502"
-nodepay.rating.cons.2.text:
-  text: "Nodepay 举例说明了它可能收集的个人数据，并表示会统计共享的带宽。它没有说明所转发的流量。"
-  source: "f803f818d24c"
-nodepay.rating.cons.3.text:
-  text: "信号奖励在通过每月活跃度和验证检查后兑换为 NC。提现需使用 Solana 钱包。"
-  source: "4251bb75fc83"
-nodepay.rating.cons.4.text:
-  text: "Nodepay 以市场信号平台和新的赚取方式重新上线。"
-  source: "71e80f356492"
-nodepay.rating.cons.5.text:
-  text: "我们找不到涉及服务器或容器的条款。"
-  source: "13a8bac3d69f"
 nodle.description:
   text: "Nodle 利用智能手机的蓝牙构建物联网基础设施。应用会被动检测并转发附近物联网设备的数据，赚取 NODL 代币。曾被 Forbes 报道，与 Vivendi 和 Hayden AI 有企业合作。仅限手机（iOS 和 Android）。\n"
   source: "1bdb28d21b76"

@@ -2320,51 +2320,6 @@ mysterium.rating.pros.4.text:
 mysterium.rating.pros.5.text:
   text: "私たちのノードの 1 つは、2026 年 9 月から 11 月にかけて 8 回の自動精算を、失敗なく完了しました。"
   source: "1d8ce67189d4"
-nodepay.description:
-  text: "Nodepay V2 は、市場予測とユーザーのセンチメントを収集します。参加者は、シグナルやキャンペーンを通じてポイントとトークン報酬を獲得します。\n"
-  source: "0dd6d5136c0a"
-nodepay.short_description:
-  text: "市場センチメントと予測シグナル"
-  source: "d36c6ad6cc43"
-nodepay.payment.frequency:
-  text: "参加サイクル"
-  source: "7cf3a711108d"
-nodepay.cashout.notes:
-  text: "現在の報酬の受給資格は Nodepay V2 で確認してください。"
-  source: "432a7c5ca989"
-nodepay.payout.notes:
-  text: "まだ確定していません。このサービスが収益をどこで保管しているかを、CashPilotClub はまだ確認していません。"
-  source: "35306ed1b582"
-nodepay.daily_reward.what:
-  text: "Nodepay アプリでの毎日のチェックインです。"
-  source: "5d284d5194d1"
-nodepay.daily_reward.how:
-  text: "Nodepay アプリを開き、毎日のチェックインを完了してください。"
-  source: "14b23e661d9d"
-nodepay.referral.bonus.referrer:
-  text: "公表なし"
-  source: "93cfc7b8043f"
-nodepay.referral.bonus.referee:
-  text: "公表なし"
-  source: "93cfc7b8043f"
-nodepay.rating.cons.0.text:
-  text: "Nodepay の現在のドキュメントでは、シグナル報酬は、プロンプトへの回答やシグナルの共有といった能動的な貢献に結び付けられています。"
-  source: "dd770aea7b63"
-nodepay.rating.cons.1.text:
-  text: "最初のシーズンの審査で、Nodepay はボットと判断した 300,000 を超えるアカウントを削除し、170 億ポイントを無効にしました。"
-  source: "d97fddce3502"
-nodepay.rating.cons.2.text:
-  text: "Nodepay は、収集する可能性のある個人データの例を挙げ、共有された帯域を計測するとしています。中継するトラフィックについては説明していません。"
-  source: "f803f818d24c"
-nodepay.rating.cons.3.text:
-  text: "シグナル報酬は、毎月のアクティビティと認証のチェックを経て NC に換算されます。出金には Solana ウォレットを使います。"
-  source: "4251bb75fc83"
-nodepay.rating.cons.4.text:
-  text: "Nodepay は、市場シグナルのプラットフォームと新しい獲得方法を備えて再ローンチしました。"
-  source: "71e80f356492"
-nodepay.rating.cons.5.text:
-  text: "サーバーやコンテナについて定めた規約は見つかりませんでした。"
-  source: "13a8bac3d69f"
 nodle.description:
   text: "Nodle はスマートフォンの Bluetooth を使って IoT インフラを構築します。アプリは近くの IoT デバイスを受動的に検出してそのデータを中継し、NODL トークンを獲得します。Forbes で紹介され、Vivendi や Hayden AI と企業提携しています。モバイルのみです(iOS と Android)。\n"
   source: "1bdb28d21b76"

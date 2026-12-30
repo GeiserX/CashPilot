@@ -205,12 +205,16 @@ def test_weekly_scan_scans_each_platform_by_digest(tmp_path):
     stub(tmp_path, "curl", """echo '{"results":[{"name":"1.2.3"}]}'""")
     stub(tmp_path, "docker", 'printf "%s\\n" "$MANIFEST"')
     stub(tmp_path, "trivy", 'printf "scan: %s\\n" "$*"')
-    result = run(tmp_path, weekly_step(), REPO=REPO, MANIFEST=image_index(("amd64", AMD64), ("arm64", ARM64)))
+    env_file = tmp_path / "env"
+    index = image_index(("amd64", AMD64), ("arm64", ARM64))
+    result = run(tmp_path, weekly_step(), REPO=REPO, MANIFEST=index, GITHUB_ENV=str(env_file))
     assert result.returncode == 0, result.stderr
     scans = [log for log in result.stdout.splitlines() if log.startswith("scan: ")]
     assert len(scans) == 2
     assert "--platform linux/amd64" in scans[0] and scans[0].endswith(f"{REPO}@{AMD64}")
     assert "--platform linux/arm64" in scans[1] and scans[1].endswith(f"{REPO}@{ARM64}")
+    # The signature step after it checks this same tag.
+    assert env_file.read_text() == f"REF={REPO}:1.2.3\n"
 
 
 def test_release_scan_rejects_an_index_without_arm64(tmp_path):

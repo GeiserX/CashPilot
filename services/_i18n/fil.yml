@@ -2320,51 +2320,6 @@ mysterium.rating.pros.4.text:
 mysterium.rating.pros.5.text:
   text: "Nakumpleto ng isa sa mga node namin ang walong awtomatikong settlement mula Setyembre hanggang Nobyembre 2026, nang walang pumalya."
   source: "1d8ce67189d4"
-nodepay.description:
-  text: "Nangangalap ang Nodepay V2 ng mga market prediction at sentimyento ng mga user. Kumikita ang mga kalahok ng points at token reward sa pamamagitan ng mga signal at campaign.\n"
-  source: "0dd6d5136c0a"
-nodepay.short_description:
-  text: "Mga signal ng market sentiment at prediction"
-  source: "d36c6ad6cc43"
-nodepay.payment.frequency:
-  text: "Mga participation cycle"
-  source: "7cf3a711108d"
-nodepay.cashout.notes:
-  text: "Tingnan ang kasalukuyang eligibility sa reward sa Nodepay V2."
-  source: "432a7c5ca989"
-nodepay.payout.notes:
-  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilotClub kung saan itinatago ng serbisyong ito ang kita mo."
-  source: "35306ed1b582"
-nodepay.daily_reward.what:
-  text: "Daily check-in sa Nodepay app."
-  source: "5d284d5194d1"
-nodepay.daily_reward.how:
-  text: "Buksan ang Nodepay app at kumpletuhin ang daily check-in."
-  source: "14b23e661d9d"
-nodepay.referral.bonus.referrer:
-  text: "Walang nakalathala"
-  source: "93cfc7b8043f"
-nodepay.referral.bonus.referee:
-  text: "Walang nakalathala"
-  source: "93cfc7b8043f"
-nodepay.rating.cons.0.text:
-  text: "Sa kasalukuyang dokumentasyon ng Nodepay, nakatali ang signal rewards sa aktibong kontribusyon gaya ng pagsagot sa mga prompt at pag-share ng mga signal."
-  source: "dd770aea7b63"
-nodepay.rating.cons.1.text:
-  text: "Sa review ng unang season nito, tinanggal ng Nodepay ang mahigit 300,000 account na itinuring nitong bot at kinansela ang 17 bilyong points."
-  source: "d97fddce3502"
-nodepay.rating.cons.2.text:
-  text: "Nagbibigay ang Nodepay ng mga halimbawa ng personal data na maaari nitong kolektahin at sinasabi nitong sinusukat nito ang bandwidth na na-share. Hindi nito inilalarawan ang traffic na idinadaan nito."
-  source: "f803f818d24c"
-nodepay.rating.cons.3.text:
-  text: "Kino-convert sa NC ang signal rewards pagkatapos ng buwanang activity at verification check. Gumagamit ng Solana wallet ang cash-out."
-  source: "4251bb75fc83"
-nodepay.rating.cons.4.text:
-  text: "Muling inilunsad ang Nodepay na may market-signals platform at mga bagong paraan para kumita."
-  source: "71e80f356492"
-nodepay.rating.cons.5.text:
-  text: "Wala kaming nakitang tuntunin na tumutukoy sa mga server o container."
-  source: "13a8bac3d69f"
 nodle.description:
   text: "Ginagamit ng Nodle ang Bluetooth ng smartphone para bumuo ng IoT infrastructure. Pasibong nade-detect at ipinapasa ng app ang data mula sa mga kalapit na IoT device, at kumikita ng NODL token. Itinampok sa Forbes, may mga enterprise partnership sa Vivendi at Hayden AI. Mobile lang (iOS at Android).\n"
   source: "1bdb28d21b76"

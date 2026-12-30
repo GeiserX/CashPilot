@@ -25,7 +25,7 @@ Teneo Protocol gives AI agents access to the live web through a network of Beaco
 | Who | What they get |
 |-----|---------------|
 | You, when you sign up with the link or the code | +100 Fragments at signup, then +150 Fragments once you reach 480 Fragments |
-| The person who referred you | 8% of your Fragments, and 2% of the Fragments of the people you refer. Teneo starts this reward once you sign up within 7 days and earn 480 Fragments. |
+| The person who referred you | A bonus based on your Fragments and those of the people you refer. The bonus starts once you sign up within 7 days and earn 480 Fragments. |
 
 The bonus never reduces your own earnings. Datacentre machines get no referral bonus. Source: The referral page in Teneo's Expedition Hub.
 

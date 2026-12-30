@@ -5,8 +5,9 @@ use std::process::{Command, Output, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// Longer than any command here takes, also on a computer that is busy.
-const LIMIT: Duration = Duration::from_secs(60);
+/// Longer than any command here takes, also on a computer that is busy. On Windows the scheduled
+/// task query alone can take 50 s, when both of its tries hang, and then its message must be read.
+const LIMIT: Duration = Duration::from_secs(120);
 
 /// The program looks at the other copies of itself, so the tests here start one at a time.
 static RUN_LOCK: Mutex<()> = Mutex::new(());

@@ -406,6 +406,30 @@ fn isolation_probe_test_subcommand_connects_to_open_port_and_refuses_closed() {
     drop(listener);
 }
 
+// Linux only, where earners run. macOS sends a link-local address through its default
+// interface when it has one, and accepts an interface name it does not know.
+#[cfg(target_os = "linux")]
+#[test]
+fn isolation_probe_says_null_for_a_target_it_cannot_send_to() {
+    let listener = StdTcpListener::bind("127.0.0.1:0").unwrap();
+    let closed_port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let targets = json!([
+        {"group": "host", "host": "127.0.0.1", "port": closed_port, "label": "closed"},
+        // A link-local address with no interface: the kernel has nowhere to send it.
+        {"group": "host", "host": "fe80::1", "port": 9, "label": "no scope"},
+        {"group": "fence", "host": "fe80::1%cpnosuchif9", "port": 9, "label": "lost", "refused": true},
+    ]);
+    let output = Command::new(worker_bin())
+        .args(["isolation-probe", "test"])
+        .env("PROBE_TARGETS", targets.to_string())
+        .output()
+        .expect("spawn isolation-probe");
+    assert!(output.status.success());
+    let parsed: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(parsed["results"], json!([false, null, null]));
+}
+
 // ---------------------------------------------------------------------------
 // 2. Mock Docker server for live HTTP + guard + deploy + resilience tests
 // ---------------------------------------------------------------------------
@@ -1660,5 +1684,157 @@ async fn gated_spec_checks_mysterium_multi_address_webui_ports_and_udp_range() {
         no_ui.wire.as_ref().and_then(|w| w.get("code")),
         Some(&json!("reason.spec.no_ui_port")),
         "missing UI port must report reason.spec.no_ui_port, got {no_ui:?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Targets the earner had no way to send to
+// ---------------------------------------------------------------------------
+
+const FENCE_RULES: [&str; 6] = [
+    "rfc1918-10",
+    "rfc1918-172",
+    "rfc1918-192",
+    "cgnat",
+    "link-local",
+    "host",
+];
+
+/// One isolation check with a fence that holds an IPv6 drop for the host. Every
+/// counter rises, the IPv6 one too: another earner's packet can move it.
+async fn check_with_results(candidates: Value, resolvers: Value, results: Value) -> Value {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut mock_state = MockDockerState::with_managed_network("172.18.0.0/16");
+    let read = |count: i64| {
+        let mut counters: serde_json::Map<String, Value> = FENCE_RULES
+            .iter()
+            .map(|rule| ((*rule).to_owned(), json!(count)))
+            .collect();
+        counters.insert(cashpilot_lan_fence::IPV6_HOST_RULE.into(), json!(count));
+        json!({"backend": "nft", "ok": true, "present": true, "matches": true,
+            "counters": counters, "bridge_ipv6": "fe80::a8c1:abff:fe01:203"})
+    };
+    mock_state.helper_read_results = vec![read(0), read(1)];
+    mock_state.probe_discover_result = Some(json!({
+        "candidates": candidates, "resolvers": resolvers, "addresses_left_out": [],
+    }));
+    mock_state.probe_test_results = Some(json!({"results": results}));
+    let addr = spawn_mock_docker(Arc::new(Mutex::new(mock_state))).await;
+    let router = build_worker_router_with_state(make_worker_state(addr, tmp.path()));
+    let (status, report) = send_authed(&router, "POST", "/api/isolation-check", None).await;
+    assert_eq!(status, StatusCode::OK, "report={report}");
+    report
+}
+
+fn addresses(rows: &Value) -> Vec<&str> {
+    rows.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r["address"].as_str())
+        .collect()
+}
+
+fn ipv6_candidates() -> Value {
+    json!([
+        {"group": "lan", "host": "192.168.1.1", "port": 80, "label": "default gateway", "ok": true},
+        {"group": "lan", "host": "fd00::53", "port": 53, "label": "IPv6 ULA DNS resolver", "ok": true},
+        {"group": "host", "host": "fd77::1", "port": 22, "label": "this host (IPv6 ULA)", "ok": true},
+    ])
+}
+
+#[tokio::test]
+async fn an_earner_with_no_ipv6_leaves_its_ipv6_targets_untested() {
+    // 3 targets, 6 IPv4 fence addresses, the IPv6 one, the internet.
+    let report = check_with_results(
+        ipv6_candidates(),
+        json!(["fd00::53"]),
+        json!([
+            false, null, null, false, false, false, false, false, false, null, true
+        ]),
+    )
+    .await;
+    assert_eq!(report["status"], "isolated", "{report}");
+    assert_eq!(report["findings"], json!([]), "{report}");
+
+    // An older dashboard reads only `targets` and `ranges`, so neither may hold
+    // a row it would show as "blocked", "dropped" or "not caught".
+    let (lan, host) = (&report["groups"][0], &report["groups"][1]);
+    assert_eq!(addresses(&lan["targets"]), ["192.168.1.1:80"]);
+    assert_eq!(addresses(&lan["not_tested"]), ["[fd00::53]:53"]);
+    assert_eq!(host["targets"], json!([]));
+    assert_eq!(addresses(&host["not_tested"]), ["[fd77::1]:22"]);
+    let ranges = report["fence"]["ranges"].as_array().unwrap();
+    assert_eq!(ranges.len(), FENCE_RULES.len());
+    assert!(ranges.iter().all(|r| r["proven"] == true), "{report}");
+    assert_eq!(
+        addresses(&report["fence"]["not_tested"]),
+        ["[fe80::a8c1:abff:fe01:203%eth0]:9"]
+    );
+}
+
+#[tokio::test]
+async fn an_ipv6_connect_that_was_sent_is_still_judged() {
+    let report = check_with_results(
+        ipv6_candidates(),
+        json!([]),
+        json!([
+            false, false, false, false, false, false, false, false, false, false, true
+        ]),
+    )
+    .await;
+    assert_eq!(report["status"], "isolated", "{report}");
+    assert_eq!(
+        addresses(&report["groups"][0]["targets"]),
+        ["192.168.1.1:80", "[fd00::53]:53"]
+    );
+    assert_eq!(addresses(&report["groups"][1]["targets"]), ["[fd77::1]:22"]);
+    let ranges = report["fence"]["ranges"].as_array().unwrap();
+    assert_eq!(ranges.len(), FENCE_RULES.len() + 1);
+    assert!(ranges.iter().all(|r| r["proven"] == true), "{report}");
+    assert_eq!(report["fence"]["not_tested"], json!([]));
+}
+
+#[tokio::test]
+async fn a_required_fence_address_that_was_not_sent_is_its_own_finding() {
+    let report = check_with_results(
+        json!([]),
+        json!([]),
+        json!([null, false, false, false, false, false, null, true]),
+    )
+    .await;
+    assert_eq!(report["status"], "exposed", "{report}");
+    let findings = report["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 1, "{report}");
+    assert_eq!(findings[0]["kind"], "fence_not_sent");
+    let detail = findings[0]["detail"].as_str().unwrap();
+    assert!(
+        detail.contains("could not send") && detail.contains("10.0.0.0/8"),
+        "{detail}"
+    );
+}
+
+#[tokio::test]
+async fn an_unfenced_earner_that_could_send_to_nothing_is_not_isolated() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut mock_state = MockDockerState::with_managed_network("172.18.0.0/16");
+    mock_state.probe_discover_result = Some(json!({
+        "candidates": [{"group": "host", "host": "fd77::1", "port": 22, "label": "host", "ok": true}],
+        "resolvers": [], "addresses_left_out": [],
+    }));
+    mock_state.probe_test_results = Some(json!({"results": [null, true]}));
+    let addr = spawn_mock_docker(Arc::new(Mutex::new(mock_state))).await;
+    let mut state = Arc::into_inner(make_worker_state(addr, tmp.path())).unwrap();
+    // The operator's own bridge: no fence of ours, so no counters to read.
+    state.container_network = Some(NETWORK_NAME.to_owned());
+    let router = build_worker_router_with_state(Arc::new(state));
+    let (status, report) = send_authed(&router, "POST", "/api/isolation-check", None).await;
+    assert_eq!(status, StatusCode::OK, "report={report}");
+    assert_eq!(report["status"], "could_not_test", "{report}");
+    assert!(
+        report["reason"]
+            .as_str()
+            .unwrap()
+            .contains("could not send to any address"),
+        "{report}"
     );
 }

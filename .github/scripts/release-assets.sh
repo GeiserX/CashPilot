@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # The compose files a release ships as assets, and their SHA256SUMS.
 #
-#   release-assets.sh render <tag> <dir>   write the three compose files, pinned
+#   release-assets.sh render <tag> <dir>   write the compose files, pinned
 #                                          to the tag's MAJOR.MINOR series as main
-#                                          pins them after the release, and SHA256SUMS
+#                                          pins them after the release, their copies
+#                                          for older Compose versions, and SHA256SUMS
 #   release-assets.sh render <tag> <dir> <desktop-dir>
 #                                          the same, plus the Desktop files, which
 #                                          must be exactly the ones in <desktop-dir>,
@@ -12,7 +13,8 @@
 #                                          SHA256SUMS must match every file, and a
 #                                          tampered copy must not. With "desktop", the
 #                                          checksums of the Desktop files too
-#   release-assets.sh names server|desktop the files on a complete release
+#   release-assets.sh names server <tag> | names desktop
+#                                          the files on a complete release
 #   release-assets.sh pins <tag> <dir>     the compose files a release ships must
 #                                          match its SHA256SUMS, and every CashPilot
 #                                          image in them must be from the tag's version
@@ -25,7 +27,14 @@
 # releases/latest, then `sha256sum --ignore-missing -c SHA256SUMS`.
 set -euo pipefail
 
-FILES=(docker-compose.yml docker-compose.worker.yml)
+MAIN_FILES=(docker-compose.yml docker-compose.worker.yml)
+# The same two files for Docker Compose 2.20.1 to 2.23.3. cashpilot-tools makes them from the
+# rendered main files, so they have the same image pins.
+OLD_COMPOSE_FILES=(docker-compose.old-compose.yml docker-compose.worker.old-compose.yml)
+# The first version that ships them. A release below it is complete without them, and every
+# release from it on is refused without them. This is a version and not a look into the tag's
+# tree, because the callers read releases without a checkout of their tag.
+OLD_COMPOSE_SINCE=4.0.4
 DESKTOP_FILES=(
 	CashPilot-Desktop-darwin-amd64.zip
 	CashPilot-Desktop-darwin-arm64.zip
@@ -41,19 +50,44 @@ DESKTOP_FILES=(
 # Windows builds are unsigned and carry the shared provenance and checksums.
 DESKTOP_SUMS=CashPilot-Desktop-SHA256SUMS
 DESKTOP_RELEASED=("${DESKTOP_FILES[@]}" CashPilot-Desktop-provenance.intoto.jsonl "$DESKTOP_SUMS")
-SERVER_RELEASED=("${FILES[@]}" SHA256SUMS attestation.sigstore.json)
+
+# The compose files of a release, in FILES.
+set_files() {
+	local version='^v([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.-]+)?$' since=() part
+	[[ "$1" =~ $version ]] || { echo "::error::'$1' is not a release version"; exit 1; }
+	local numbers=("${BASH_REMATCH[@]:1:3}")
+	IFS=. read -r -a since <<< "$OLD_COMPOSE_SINCE"
+	FILES=("${MAIN_FILES[@]}" "${OLD_COMPOSE_FILES[@]}")
+	for part in 0 1 2; do
+		if ((10#${numbers[part]} > since[part])); then return; fi
+		if ((10#${numbers[part]} < since[part])); then FILES=("${MAIN_FILES[@]}"); return; fi
+	done
+}
+
+# rust/tools: the binary in CASHPILOT_TOOLS, or else built from this checkout.
+tools() {
+	if [[ -n "${CASHPILOT_TOOLS:-}" ]]; then
+		"$CASHPILOT_TOOLS" "$@"
+	else
+		cargo run --quiet --locked --manifest-path rust/Cargo.toml -p cashpilot-tools -- "$@"
+	fi
+}
 
 render() {
 	local tag=$1 dir=$2 desktop=${3:-} series found
 	series=${tag#v}
 	series=${series%.*} # v3.2.1 -> 3.2
 	[[ "$series" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "::error::cannot read a MAJOR.MINOR series from '$tag'"; exit 1; }
+	set_files "$tag"
 	mkdir -p "$dir"
-	for f in "${FILES[@]}"; do
+	for f in "${MAIN_FILES[@]}"; do
 		sed -E "s#(drumsergio/cashpilot(-worker|-socket-proxy)?):[0-9]+\.[0-9]+#\1:$series#g" "$f" > "$dir/$f"
 		# The same rule the release applies to main: every pin on the series.
 		if grep -ohE 'drumsergio/cashpilot(-worker|-socket-proxy)?:[0-9]+\.[0-9]+' "$dir/$f" | cut -d: -f2 | grep -vqx "$series"; then
 			echo "::error::$f has a cashpilot pin that is not on $series"; exit 1
+		fi
+		if [[ " ${FILES[*]} " == *" ${f%.yml}.old-compose.yml "* ]]; then
+			tools old-compose "$dir/$f" "$dir/${f%.yml}.old-compose.yml"
 		fi
 	done
 	if [[ -n "$desktop" ]]; then
@@ -93,7 +127,11 @@ check() {
 	desktop) check_list "$dir" "$DESKTOP_SUMS" "${DESKTOP_FILES[@]}" ;;
 	*) echo "::error::unknown file set '$2'"; exit 2 ;;
 	esac
-	check_list "$dir" SHA256SUMS "${FILES[@]}"
+	# No tag here, so the folder says which set it is. "pins" knows the version, and refuses a
+	# release that lacks the files for older Compose versions.
+	local files=("${MAIN_FILES[@]}")
+	if compgen -G "$dir/docker-compose*.old-compose.yml" > /dev/null; then files+=("${OLD_COMPOSE_FILES[@]}"); fi
+	check_list "$dir" SHA256SUMS "${files[@]}"
 	tmp=$(mktemp -d)
 	cp "$dir/SHA256SUMS" "$dir/docker-compose.yml" "$tmp/"
 	printf '\n# tampered\n' >> "$tmp/docker-compose.yml"
@@ -114,7 +152,8 @@ pins() {
 	[[ "$tag" =~ ^v([0-9]+\.[0-9]+)\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "::error::'$tag' is not a release version"; return 1; }
 	series=${BASH_REMATCH[1]}
 	version=${tag#v}
-	for f in docker-compose.yml docker-compose.worker.yml SHA256SUMS; do
+	set_files "$tag"
+	for f in "${FILES[@]}" SHA256SUMS; do
 		[[ -s "$dir/$f" ]] || { echo "::error::$tag has no $f"; return 1; }
 	done
 	for f in "$dir"/docker-compose*.yml; do
@@ -176,6 +215,7 @@ remote_tag_commit() {
 ship() {
 	local tag=$1 id=$2 assets=$3 bundle=$4
 	local release draft upload_url listing got f entry asset_id state expected
+	set_files "$tag"
 	local subjects=("${FILES[@]}" SHA256SUMS)
 	local bundle_name=attestation.sigstore.json
 	[[ "$id" =~ ^[0-9]+$ ]] || { echo "::error::Missing release ID for $tag"; return 1; }
@@ -217,7 +257,7 @@ ship() {
 	listing=$(release_assets "$endpoint")
 	# Desktop adds its files after the release is public. A retry of this step then still
 	# checks the server's files, and accepts the Desktop ones when they are complete.
-	local allowed=("${SERVER_RELEASED[@]}")
+	local allowed=("${subjects[@]}" "$bundle_name")
 	if [[ "$draft" != true ]] && jq -e 'any(.[]; .name | startswith("CashPilot-Desktop-"))' <<< "$listing" >/dev/null; then
 		allowed+=("${DESKTOP_RELEASED[@]}")
 		if ! jq -e '$ARGS.positional - map(select(.state == "uploaded") | .name) == []' --args "${DESKTOP_RELEASED[@]}" <<< "$listing" >/dev/null; then
@@ -299,9 +339,9 @@ latest) release_list | is_latest "$2" ;;
 ship) ship "$2" "$3" "$4" "$5" ;;
 names)
 	case "${2:-}" in
-	server) echo "${SERVER_RELEASED[*]}" ;;
+	server) set_files "${3:-}"; echo "${FILES[*]} SHA256SUMS attestation.sigstore.json" ;;
 	desktop) echo "${DESKTOP_RELEASED[*]}" ;;
-	*) echo "usage: $0 names server|desktop" >&2; exit 2 ;;
+	*) echo "usage: $0 names server <tag> | names desktop" >&2; exit 2 ;;
 	esac ;;
-*) echo "usage: $0 render <tag> <dir> [desktop-dir] | check <dir> [desktop] | names server|desktop | pins <tag> <dir> | find <tag> | remote-tag <tag> | latest <tag> | ship <tag> <id> <dir> <bundle>" >&2; exit 2 ;;
+*) echo "usage: $0 render <tag> <dir> [desktop-dir] | check <dir> [desktop] | names server <tag> | names desktop | pins <tag> <dir> | find <tag> | remote-tag <tag> | latest <tag> | ship <tag> <id> <dir> <bundle>" >&2; exit 2 ;;
 esac

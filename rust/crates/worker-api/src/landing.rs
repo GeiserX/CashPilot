@@ -23,7 +23,7 @@ pub fn routes() -> Router {
     Router::new().route("/", get(status_page))
 }
 
-fn escape(s: &str) -> String {
+pub(crate) fn escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")

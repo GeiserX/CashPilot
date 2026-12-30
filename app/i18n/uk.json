@@ -8568,8 +8568,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "На комп'ютері з <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a> виберіть <strong>Приєднатися до мого CashPilotClub</strong> (під час першого запуску або в Налаштуваннях, у розділі <strong>Як працює цей комп'ютер</strong>). Натисніть <strong>Копіювати</strong> нижче й вставте блок у <strong>Вставити з «Додати машину»</strong>. У Desktop 1.7.0 пункт приєднання має назву «Join my CashPilot».",
-    "source": "70fd9b0e69cb"
+    "text": "На комп'ютері з <a href=\"https://cashpilot.club/download/\">CashPilotClub Desktop</a> виберіть <strong>Приєднатися до мого CashPilotClub</strong> (під час першого запуску або в Налаштуваннях, у розділі <strong>Як працює цей комп'ютер</strong>). Натисніть <strong>Копіювати</strong> нижче й вставте блок у <strong>Вставити з «Додати машину»</strong>. У Desktop 1.7.0 пункт приєднання має назву «Join my CashPilot».",
+    "source": "0c998ef6e8f3"
   },
   "fleet.add.docker_env": {
     "text": "Для воркерів Docker задайте ці змінні середовища:",
@@ -9766,6 +9766,14 @@
   "fleet.iso.not_caught": {
     "text": "не перехоплено",
     "source": "5dc401f885e4"
+  },
+  "fleet.iso.not_tested": {
+    "text": "не перевірено",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "Застосунок для заробітку не міг нічого надіслати на цю адресу, наприклад тому, що в його мережі немає IPv6. Цей рядок нічого не доводить ні в той, ні в інший бік.",
+    "source": "4d8ed3648181"
   },
   "fleet.iso.nothing": {
     "text": "нічого",
@@ -11338,6 +11346,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "Тестове з'єднання застосунку для заробітку не було зупинено власним правилом CashPilotClub для {ranges}. Щось на цьому хості спрямовує цей трафік в обхід бар'єра.",
     "source": "04424739c4cc"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "Застосунок для заробітку не зміг надіслати тестове з'єднання для {ranges}, тож ніщо не показує, що бар'єр CashPilotClub відкидає цей трафік.",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "Цей хост",

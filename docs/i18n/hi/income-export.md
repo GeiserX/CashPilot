@@ -149,4 +149,4 @@ Date को UTC में YYYY-MM-DD HH:mm:ss फ़ॉर्मेट में
 
 जैसा उचित हो, Type को Income या Mining पर सेट करें। amount को Buy Amount से, coin को Buy Currency से और service को Comment से मिलाएँ। Sell फ़ील्ड खाली छोड़ दें। Date को DD.MM.YYYY HH:MM:SS फ़ॉर्मेट में लिखें। export UTC दिन देता है, इसलिए समय के लिए 00:00:00 इस्तेमाल करें। अपने खाते की भाषा के type लेबल इस्तेमाल करें। [CoinTracking का सामान्य CSV फ़ॉर्मेट](https://cointracking.freshdesk.com/en/support/solutions/articles/29000038366-how-can-i-import-2gether-csv-data-into-cointracking-)
 
-अभी तक CoinTracking खाता नहीं है? यह साइन अप लिंक आपको हर paid plan पर 10% छूट देता है: <https://cointracking.info?ref=G962413>। यह एक रेफ़रल लिंक है। आप जो भुगतान करते हैं, उसका 20% CoinTracking CashPilotClub प्रोजेक्ट को देता है, और इससे आपको ज़्यादा ख़र्च नहीं होता।
+अभी तक CoinTracking खाता नहीं है? यह साइन अप लिंक आपको हर paid plan पर 10% छूट देता है: <https://cointracking.info?ref=G962413>। रेफ़रल लिंक: CashPilotClub को कमीशन मिल सकता है। इससे आपको कोई अतिरिक्त ख़र्च नहीं होगा।

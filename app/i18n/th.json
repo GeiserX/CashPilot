@@ -8568,8 +8568,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "บนคอมพิวเตอร์ที่มี <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a> ให้เลือก <strong>เข้าร่วม CashPilotClub ของฉัน</strong> (เมื่อเปิดใช้ครั้งแรก หรือใน การตั้งค่า ใต้ <strong>วิธีที่คอมพิวเตอร์เครื่องนี้ทำงาน</strong>) กด <strong>คัดลอก</strong> ด้านล่าง แล้ววางบล็อกข้อความลงใน <strong>วางจาก เพิ่มเครื่อง</strong> ใน Desktop 1.7.0 ตัวเลือกสำหรับเข้าร่วมมีชื่อว่า “Join my CashPilot”",
-    "source": "70fd9b0e69cb"
+    "text": "บนคอมพิวเตอร์ที่มี <a href=\"https://cashpilot.club/download/\">CashPilotClub Desktop</a> ให้เลือก <strong>เข้าร่วม CashPilotClub ของฉัน</strong> (เมื่อเปิดใช้ครั้งแรก หรือใน การตั้งค่า ใต้ <strong>วิธีที่คอมพิวเตอร์เครื่องนี้ทำงาน</strong>) กด <strong>คัดลอก</strong> ด้านล่าง แล้ววางบล็อกข้อความลงใน <strong>วางจาก เพิ่มเครื่อง</strong> ใน Desktop 1.7.0 ตัวเลือกสำหรับเข้าร่วมมีชื่อว่า “Join my CashPilot”",
+    "source": "0c998ef6e8f3"
   },
   "fleet.add.docker_env": {
     "text": "สำหรับเวิร์กเกอร์ Docker ให้ตั้งค่าตัวแปรสภาพแวดล้อมเหล่านี้:",
@@ -9766,6 +9766,14 @@
   "fleet.iso.not_caught": {
     "text": "ไม่ถูกดักไว้",
     "source": "5dc401f885e4"
+  },
+  "fleet.iso.not_tested": {
+    "text": "ไม่ได้ทดสอบ",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "แอปหารายได้ไม่มีทางส่งอะไรไปยังที่อยู่นี้ได้ เช่น เพราะเครือข่ายของแอปไม่มี IPv6 แถวนี้จึงไม่ได้พิสูจน์อะไรเลยไม่ว่าทางใด",
+    "source": "4d8ed3648181"
   },
   "fleet.iso.nothing": {
     "text": "ไม่มี",
@@ -11338,6 +11346,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "กฎของ CashPilotClub เองสำหรับ {ranges} ไม่ได้หยุดการเชื่อมต่อทดสอบของแอปหารายได้ มีบางอย่างบนโฮสต์นี้ส่งทราฟฟิกนั้นอ้อมรั้วกั้น",
     "source": "04424739c4cc"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "แอปหารายได้ส่งการเชื่อมต่อทดสอบสำหรับ {ranges} ไม่ได้ จึงไม่มีอะไรแสดงว่ารั้วกั้นของ CashPilotClub ทิ้งทราฟฟิกนั้น",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "โฮสต์นี้",

@@ -2320,51 +2320,6 @@ mysterium.rating.pros.4.text:
 mysterium.rating.pros.5.text:
   text: "Один із наших вузлів виконав вісім автоматичних розрахунків із вересня по листопад 2026 року без жодного збою."
   source: "1d8ce67189d4"
-nodepay.description:
-  text: "Nodepay V2 збирає ринкові прогнози та настрої користувачів. Учасники заробляють бали й винагороди в токенах через сигнали та кампанії.\n"
-  source: "0dd6d5136c0a"
-nodepay.short_description:
-  text: "Сигнали ринкових настроїв і прогнозів"
-  source: "d36c6ad6cc43"
-nodepay.payment.frequency:
-  text: "Цикли участі"
-  source: "7cf3a711108d"
-nodepay.cashout.notes:
-  text: "Перевірте поточне право на винагороди в Nodepay V2."
-  source: "432a7c5ca989"
-nodepay.payout.notes:
-  text: "Ще не визначено: CashPilotClub ще не перевірив, де цей сервіс зберігає ваш заробіток."
-  source: "35306ed1b582"
-nodepay.daily_reward.what:
-  text: "Щоденний чек-ін у застосунку Nodepay."
-  source: "5d284d5194d1"
-nodepay.daily_reward.how:
-  text: "Відкрийте застосунок Nodepay і виконайте щоденний чек-ін."
-  source: "14b23e661d9d"
-nodepay.referral.bonus.referrer:
-  text: "Нічого не опубліковано"
-  source: "93cfc7b8043f"
-nodepay.referral.bonus.referee:
-  text: "Нічого не опубліковано"
-  source: "93cfc7b8043f"
-nodepay.rating.cons.0.text:
-  text: "Поточна документація Nodepay пов'язує винагороди за сигнали з активним внеском, як-от відповіді на запити та поширення сигналів."
-  source: "dd770aea7b63"
-nodepay.rating.cons.1.text:
-  text: "Під час огляду першого сезону Nodepay видалив понад 300 000 акаунтів, які вважав ботами, і анулював 17 мільярдів балів."
-  source: "d97fddce3502"
-nodepay.rating.cons.2.text:
-  text: "Nodepay наводить приклади персональних даних, які може збирати, і зазначає, що вимірює наданий трафік. Він не описує трафік, який маршрутизує."
-  source: "f803f818d24c"
-nodepay.rating.cons.3.text:
-  text: "Винагороди за сигнали конвертуються в NC після щомісячних перевірок активності та верифікації. Для виведення використовується гаманець Solana."
-  source: "4251bb75fc83"
-nodepay.rating.cons.4.text:
-  text: "Nodepay перезапустився з платформою ринкових сигналів і новими способами заробітку."
-  source: "71e80f356492"
-nodepay.rating.cons.5.text:
-  text: "Нам не вдалося знайти умов, які стосуються серверів чи контейнерів."
-  source: "13a8bac3d69f"
 nodle.description:
   text: "Nodle використовує Bluetooth смартфонів для створення інфраструктури IoT. Застосунок пасивно виявляє дані від IoT-пристроїв поблизу й передає їх далі, заробляючи токени NODL. Згадувався у Forbes, має корпоративні партнерства з Vivendi та Hayden AI. Лише для мобільних пристроїв (iOS і Android).\n"
   source: "1bdb28d21b76"

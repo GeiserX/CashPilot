@@ -28,14 +28,13 @@ The same links appear in four places. The README and the app read them from the 
 
 ## Read a catalog entry
 
-The `referral` block of a catalog entry holds every referral fact. This is the block from `services/depin/teneo.yml`:
+The `referral` block of a catalog entry holds every referral fact. Here are the signup fields from `services/depin/teneo.yml`:
 
 ```yaml
 referral:
   signup_url: "https://hub.teneo.pro/signup?ref=PSA3BHPJ"
   code: "PSA3BHPJ"
   bonus:
-    referrer: "8% of each referred friend's Fragments and 2% of their referrals' Fragments, once the friend signs up within 7 days and earns 480 Fragments"
     referee: "+100 Fragments at signup, and +150 more once you reach 480 Fragments"
 ```
 
@@ -45,7 +44,7 @@ referral:
 | `code` | The project's referral code. When it is set, `signup_url` contains it. When it is missing, `signup_url` is a plain link. |
 | `code_entry` | Set only where the signup page does not read the code from the link. The person must type this code in the signup form for the referral to count. |
 | `bonus.referee` | What the new user gets for signing up through the link. This is the only field that supports a claim of a signup bonus. |
-| `bonus.referrer` | What the project gets for the referral. Use it to tell the person what the link pays the project. |
+| `bonus.referrer` | If the provider rewards the project, disclose the reward without quoting a rate or amount. |
 | `program` | `true`: the provider runs a referral programme. `false`: it runs none, so a plain link is correct. Missing: nobody has checked. |
 | `account` | `false`: the service needs no account, so there is nothing to sign up for. |
 

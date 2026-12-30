@@ -31,7 +31,7 @@ Open the CashPilotClub web UI, go to **Catalog**, and add each service you want 
 | URnetwork | Account email and password | CashPilotClub signs in directly rather than using a pre-extracted session token. |
 | MystNodes | Node keystore (optional) | Settle pending earnings first, or follow the [Mysterium backup guide](../guides/mysterium.md) to carry your node identity over. |
 
-For browser-extension or desktop-only earners (such as Grass, Dawn, Nodepay, or Teneo), CashPilotClub tracks them without deploying a container. Add their tracking credentials under **Settings → Earnings collection**.
+For browser-extension or desktop-only earners (such as Grass, Dawn or Teneo), CashPilotClub tracks them without deploying a container. Add their tracking credentials under **Settings → Earnings collection**.
 
 ## Moving proxies
 

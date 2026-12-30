@@ -73,7 +73,11 @@ jobs:
         # imports app.gpu, which words its refusals through app.i18n. docker:
         # the README counts ask app.proxies which images refuse a proxy, and
         # app.proxies imports app.orchestrator, which imports the Docker SDK.
-        run: pip install pyyaml httpx markupsafe docker==7.2.0
+        # They come from uv.lock, by hash.
+        run: |
+          pip install --require-hashes -r .github/requirements-uv.txt
+          uv sync --frozen --no-dev --no-build
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Every service entry loads under the strict validator
         run: |

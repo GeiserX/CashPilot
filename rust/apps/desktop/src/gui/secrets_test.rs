@@ -249,8 +249,11 @@ pub(super) fn engines(keychain: Arc<FakeKeychain>) -> Engines {
 
 /// An app whose start is not over. Nothing in it reaches this computer.
 pub(super) fn app_that_waits() -> DesktopApp {
-    let keychain = Arc::new(FakeKeychain::default());
-    DesktopApp::new(engines(keychain), Arc::new(RecordingEventSink::new()))
+    app_that_tells(Arc::new(RecordingEventSink::new()))
+}
+
+pub(super) fn app_that_tells(events: Arc<RecordingEventSink>) -> DesktopApp {
+    DesktopApp::new(engines(Arc::new(FakeKeychain::default())), events)
 }
 
 fn setup_service() -> WinSetupService {

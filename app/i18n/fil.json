@@ -8568,8 +8568,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "Sa computer na may <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>, piliin ang <strong>Sumali sa CashPilotClub ko</strong> (sa unang pagtakbo, o sa Settings sa ilalim ng <strong>Paano tumatakbo ang computer na ito</strong>). Pindutin ang <strong>Kopyahin</strong> sa ibaba at i-paste ang block sa <strong>I-paste mula sa Magdagdag ng makina</strong>. Sa Desktop 1.7.0, “Join my CashPilot” ang tawag sa opsyon para sumali.",
-    "source": "70fd9b0e69cb"
+    "text": "Sa computer na may <a href=\"https://cashpilot.club/download/\">CashPilotClub Desktop</a>, piliin ang <strong>Sumali sa CashPilotClub ko</strong> (sa unang pagtakbo, o sa Settings sa ilalim ng <strong>Paano tumatakbo ang computer na ito</strong>). Pindutin ang <strong>Kopyahin</strong> sa ibaba at i-paste ang block sa <strong>I-paste mula sa Magdagdag ng makina</strong>. Sa Desktop 1.7.0, “Join my CashPilot” ang tawag sa opsyon para sumali.",
+    "source": "0c998ef6e8f3"
   },
   "fleet.add.docker_env": {
     "text": "Para sa mga Docker worker, i-set ang mga environment variable na ito:",
@@ -9766,6 +9766,14 @@
   "fleet.iso.not_caught": {
     "text": "hindi nahuli",
     "source": "5dc401f885e4"
+  },
+  "fleet.iso.not_tested": {
+    "text": "hindi nasubukan",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "Walang paraan ang earner app para magpadala sa address na ito, halimbawa dahil walang IPv6 ang network nito. Walang pinapatunayan ang row na ito, alinmang direksyon.",
+    "source": "4d8ed3648181"
   },
   "fleet.iso.nothing": {
     "text": "wala",
@@ -11338,6 +11346,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "Hindi napigilan ng sariling rule ng CashPilotClub para sa {ranges} ang test connection ng isang earner app. May bagay sa host na ito na nagpapadaan sa traffic na iyon nang palusot sa bakod.",
     "source": "04424739c4cc"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "Hindi naipadala ng isang earner app ang test connection nito para sa {ranges}, kaya walang nagpapakita na hinaharang ng bakod ng CashPilotClub ang trapikong iyon.",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "Ang host na ito",

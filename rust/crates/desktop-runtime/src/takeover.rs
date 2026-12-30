@@ -92,7 +92,10 @@ pub const FENCED_FROM_FILE: &str = "fenced-from.json";
 /// so a takeover that stops in between still owes the replacement on its next run.
 pub const REPLACE_UNLOADED_JOB_FILE: &str = "replace-unloaded-job";
 const PROCESSES_3X_LOCK: &str = "3x-processes.lock";
-pub const DEFAULT_LOCK_WAIT_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long a second copy waits for the one that is at work. On Windows that one reads the
+/// scheduled task again before each change, and one read can take 50 s on a slow computer.
+pub const DEFAULT_LOCK_WAIT_TIMEOUT: Duration =
+    Duration::from_secs(if cfg!(windows) { 300 } else { 120 });
 pub const DEFAULT_HELPER_STOP_TIMEOUT: Duration = Duration::from_secs(10);
 pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_millis(250);
 /// Minimum free disk headroom required before migrating (16 MiB).
@@ -2131,13 +2134,21 @@ fn systemd_unspecify(var: &str, value: &str) -> Result<String, String> {
     Ok(value.replace("%%", "%"))
 }
 
-/// The assignments of one `Environment=` line, split and unquoted as systemd does it.
+/// The assignments of one `Environment=` line, split and unquoted as systemd does it. A
+/// backslash and the character after it stay as they are, so `\"` ends no quote.
 pub(crate) fn systemd_environment_words(rest: &str) -> Result<Vec<String>, String> {
     let mut words = Vec::new();
     let mut word = String::new();
     let mut in_word = false;
     let mut quote: Option<char> = None;
-    for ch in rest.chars() {
+    let mut chars = rest.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            word.push(ch);
+            word.extend(chars.next());
+            in_word = true;
+            continue;
+        }
         match quote {
             Some(q) if ch == q => quote = None,
             Some(_) => word.push(ch),
@@ -2215,16 +2226,21 @@ fn systemd_folder_env_assignments(unit: &str) -> Result<Vec<Option<(String, Stri
             out.push(None);
             continue;
         }
-        // systemd decodes C escapes in `Environment=`, in names as well as values, so
-        // an escaped line may set a folder variable this reader cannot see: any
-        // backslash fails (r15c re-check F6).
-        if rest.contains('\\') {
+        let words = systemd_environment_words(rest)?;
+        // systemd decodes C escapes in `Environment=`, in names as well as values, and it
+        // drops the rest of a line with an escape it does not know. So a line with a
+        // backslash passes only when no name on it is escaped or is a folder variable.
+        let may_set_a_folder = |word: &String| {
+            let name = word.split_once('=').map_or(word.as_str(), |(name, _)| name);
+            name.contains('\\') || FOLDER_ENV_KEYS.contains(&name)
+        };
+        if rest.contains('\\') && words.iter().any(may_set_a_folder) {
             return Err(
                 "the systemd unit escapes characters in an Environment= line, which takeover does not decode"
                     .to_owned(),
             );
         }
-        for word in systemd_environment_words(rest)? {
+        for word in words {
             let Some((var, value)) = word.split_once('=') else {
                 continue;
             };

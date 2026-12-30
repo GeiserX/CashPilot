@@ -2320,51 +2320,6 @@ mysterium.rating.pros.4.text:
 mysterium.rating.pros.5.text:
   text: "저희 노드 중 하나는 2026년 9월부터 11월까지 자동 정산 8회를 실패 없이 완료했습니다."
   source: "1d8ce67189d4"
-nodepay.description:
-  text: "Nodepay V2는 시장 예측과 사용자 심리를 수집합니다. 참여자는 시그널과 캠페인을 통해 포인트와 토큰 보상을 받습니다.\n"
-  source: "0dd6d5136c0a"
-nodepay.short_description:
-  text: "시장 심리 및 예측 시그널"
-  source: "d36c6ad6cc43"
-nodepay.payment.frequency:
-  text: "참여 주기"
-  source: "7cf3a711108d"
-nodepay.cashout.notes:
-  text: "현재 보상 자격은 Nodepay V2에서 확인하십시오."
-  source: "432a7c5ca989"
-nodepay.payout.notes:
-  text: "아직 정해지지 않았습니다. CashPilotClub이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
-  source: "35306ed1b582"
-nodepay.daily_reward.what:
-  text: "Nodepay 앱의 일일 출석 체크입니다."
-  source: "5d284d5194d1"
-nodepay.daily_reward.how:
-  text: "Nodepay 앱을 열고 일일 출석 체크를 완료하십시오."
-  source: "14b23e661d9d"
-nodepay.referral.bonus.referrer:
-  text: "공개된 내용 없음"
-  source: "93cfc7b8043f"
-nodepay.referral.bonus.referee:
-  text: "공개된 내용 없음"
-  source: "93cfc7b8043f"
-nodepay.rating.cons.0.text:
-  text: "Nodepay의 현재 문서는 시그널 보상을 프롬프트 응답, 시그널 공유 같은 능동적인 기여와 연결합니다."
-  source: "dd770aea7b63"
-nodepay.rating.cons.1.text:
-  text: "첫 시즌 검토에서 Nodepay는 봇으로 판단한 300,000개가 넘는 계정을 삭제하고 170억 포인트를 취소했습니다."
-  source: "d97fddce3502"
-nodepay.rating.cons.2.text:
-  text: "Nodepay는 수집할 수 있는 개인 데이터의 예를 들고 공유된 대역폭을 측정한다고 밝힙니다. 자신이 전달하는 트래픽에 대해서는 설명하지 않습니다."
-  source: "f803f818d24c"
-nodepay.rating.cons.3.text:
-  text: "시그널 보상은 월간 활동 및 인증 확인을 거친 뒤 NC로 전환됩니다. 출금에는 Solana 지갑을 사용합니다."
-  source: "4251bb75fc83"
-nodepay.rating.cons.4.text:
-  text: "Nodepay는 시장 시그널 플랫폼과 새로운 수익 방식으로 재출시했습니다."
-  source: "71e80f356492"
-nodepay.rating.cons.5.text:
-  text: "서버나 컨테이너를 다루는 약관은 찾을 수 없었습니다."
-  source: "13a8bac3d69f"
 nodle.description:
   text: "Nodle은 스마트폰의 Bluetooth를 사용해 IoT 인프라를 만듭니다. 앱이 근처 IoT 기기를 백그라운드에서 감지하고 데이터를 중계하여 NODL 토큰을 받습니다. Forbes에 소개되었으며, Vivendi 및 Hayden AI와 기업 파트너십을 맺고 있습니다. 모바일 전용입니다(iOS 및 Android).\n"
   source: "1bdb28d21b76"
