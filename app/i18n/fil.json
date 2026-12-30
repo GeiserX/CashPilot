@@ -5939,6 +5939,10 @@
     "text": "I-install ang app sa device mo, pagkatapos ay awtomatikong susubaybayan ng CashPilotClub ang kita mo.",
     "source": "d4e3415006ef"
   },
+  "app.wiz.install_no_reader": {
+    "text": "Set it up with the provider's own instructions. CashPilotClub cannot read its balance, so check your earnings on the provider's dashboard.",
+    "source": "000000000000"
+  },
   "app.wiz.load_failed": {
     "text": "Hindi ma-load ang mga serbisyo. Tumatakbo ba ang API?",
     "source": "0145550acbc6"
@@ -5998,6 +6002,10 @@
   "app.wiz.platform_only": {
     "text": "Sa {platforms} lang — may pagsubaybay sa kita",
     "source": "32e4c4d21017"
+  },
+  "app.wiz.platform_only_no_reader": {
+    "text": "{platforms} only — check your earnings on the provider's dashboard",
+    "source": "000000000000"
   },
   "app.wiz.pool_html": {
     "text": "<strong>Sinusubaybayang pool.</strong> Walang pinapatakbong miner ang CashPilotClub para dito. Ituro ang sarili mong miner sa pool, saka i-save ang payout address mo at babasahin ng CashPilotClub ang balanseng hawak ng pool para sa iyo.",

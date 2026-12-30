@@ -30,7 +30,9 @@ Exit codes: 1 on inconsistencies (always -- these are regressions), and with
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import pathlib
+import re
 import sys
 from urllib.parse import parse_qsl, urlsplit
 
@@ -82,6 +84,33 @@ def code_attributes_url(code: str, url: str) -> bool:
     return code in parts.path.split("/")
 
 
+PLACEHOLDERS = {"PENDING", "TODO", "TBD", "PLACEHOLDER", "PROMO-CODE-PENDING"}
+
+
+def is_https_url(value: object) -> bool:
+    if not isinstance(value, str) or re.search(r"\s", value.strip()):
+        return False
+    try:
+        parts = urlsplit(value.strip())
+        parts.port  # noqa: B018  (raises on a port that is no port)
+        host = parts.hostname or ""
+        if re.search(r"\.(\d+|0x[0-9a-f]*)$", host):  # browsers read this as an IPv4 address
+            ipaddress.IPv4Address(host)  # raises on one that does not exist
+    except ValueError:
+        return False
+    label = r"[a-z0-9]([a-z0-9-]*[a-z0-9])?"
+    return parts.scheme == "https" and bool(re.fullmatch(rf"{label}(\.{label})+", host))
+
+
+def placeholder_problems(ref: dict) -> list[str]:
+    """A code that nobody replaced with the real one."""
+    return [
+        f"referral.{key} is a placeholder ({ref[key]!r}): record the real code"
+        for key in ("code", "code_entry")
+        if str(ref.get(key) or "").strip().upper() in PLACEHOLDERS
+    ]
+
+
 def audit(services: list[dict]) -> dict[str, list[str]]:
     """Returns findings grouped as errors / actions / unknowns."""
     errors: list[str] = []
@@ -108,6 +137,8 @@ def audit(services: list[dict]) -> dict[str, list[str]]:
             errors.append(f"{slug}: referral.program must be true, false, or absent -- got {program!r}")
             continue
 
+        errors.extend(f"{slug}: {problem}" for problem in placeholder_problems(ref))
+
         if code is not None:
             if not isinstance(code, str):
                 # An unquoted YAML scalar: 0071234 arrives as the int 29340
@@ -121,6 +152,8 @@ def audit(services: list[dict]) -> dict[str, list[str]]:
                 )
             elif not signup:
                 errors.append(f"{slug}: has a referral.code but no referral.signup_url to carry it")
+            elif not is_https_url(signup):
+                errors.append(f"{slug}: referral.signup_url {signup!r} is not a usable https:// link")
             elif not code_attributes_url(str(code), signup):
                 errors.append(
                     f"{slug}: referral.code {code!r} is not anchored in "

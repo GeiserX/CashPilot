@@ -485,6 +485,29 @@ check("external miner: the guide is available immediately", externalMiner.includ
 check("external miner: no bandwidth-sharing consent", !externalMiner.includes("data-session-disclosure"));
 check("external miner: no automatic collection or credential saving", !/data-wizard-action="(?:save|collect)"/.test(externalMiner));
 
+// A GPU marketplace runs on its own Linux host, not in this session (Vast.ai's entry).
+const LOCAL_APP = /data-session-|Install this provider's native app|data-wizard-action="deploy"/;
+const gpuHost = (slug, name, over = {}) => renderWizardServiceSetup(service({
+  slug, name, category: "compute", manualOnly: true, platforms: ["linux"], requirements: { gpu: true }, docker: { env: [] }, ...over,
+}), {}, "devbox");
+const vast = gpuHost("vast-ai", "Vast.ai");
+check("RULE 7: a GPU marketplace shows its guide at once (Vast.ai)", vast.includes('data-url="https://geiserx.github.io/CashPilot/guides/vast-ai/"'), vast);
+check("RULE 7: and no session question, local install tip or Run button", !LOCAL_APP.test(vast), vast);
+const vastKey = renderWizardServiceSetup(service({
+  slug: "vast-ai", name: "Vast.ai", category: "compute", manualOnly: true, platforms: ["linux"], requirements: { gpu: true }, docker: { env: [] },
+}), { "vast-ai": [{ key: "VAST_API_KEY", label: "API Key", secret: true, required: true }] }, "devbox");
+check("RULE 7: and it can still save its API key", vastKey.includes('data-wizard-action="save"') && !LOCAL_APP.test(vastKey), vastKey);
+for (const [name, over] of [
+  ["a Windows GPU app (Salad)", { platforms: ["windows"] }],
+  ["a GPU app for Windows and Linux", { platforms: ["windows", "linux"] }],
+  ["a compute app with no platform list", { platforms: [] }],
+  ["a compute app that needs no GPU (Golem)", { requirements: { gpu: false } }],
+  ["a GPU app of another category", { category: "depin" }],
+]) {
+  const asked = gpuHost("salad", "Salad", over);
+  check(`RULE 7: ${name} asks first`, asked.includes('data-session-disclosure="salad"') && !asked.includes("/guides/salad/") && asked.includes('data-wizard-action="deploy" data-slug="salad" disabled'), asked);
+}
+
 const phoneApp = renderWizardServiceSetup(service({ slug: "nodle", name: "Nodle", manualOnly: true, platforms: ["ios", "android"], docker: { env: [] } }), {}, "devbox");
 check("RULE 7: a phone-only manual app keeps the plain install tip", phoneApp.includes("Install this provider's native app") && !phoneApp.includes("data-session-"), phoneApp);
 check("RULE 7: and its setup guide", phoneApp.includes('data-url="https://geiserx.github.io/CashPilot/guides/nodle/"'), phoneApp);

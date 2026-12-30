@@ -332,7 +332,7 @@ its redeploy; see UPGRADING.md.
 
 ## What CashPilotClub tells you per service { #what-cashpilot-tells-you-per-service }
 
-`GET /api/fleet/isolation-guide` lists the network exceptions each service needs.
+`GET /api/fleet/isolation-guide` lists the network exceptions of each service that runs in Docker.
 
 ## The three answers
 

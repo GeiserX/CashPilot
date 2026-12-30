@@ -32,7 +32,7 @@ import { routeChoiceSection } from "./route.js";
 import { whereChoiceSection } from "./where.js";
 import { renderDeployPanel, type DeployFeedback } from "./deploy_consent.js";
 import { renderCustomServiceCard } from "./custom.js";
-import { isExternalMiner, needsSessionConsent, renderSessionSlot } from "./session.js";
+import { isExternalMiner, isGpuHosting, needsSessionConsent, renderSessionSlot } from "./session.js";
 import { walletChoiceSection } from "./wallet.js";
 import { minerFee } from "./preflight.js";
 import { lacksLine } from "./not_ready.js";
@@ -183,6 +183,7 @@ export function renderWizardServiceSetup(
   const fields = serviceFormFields(service, collectorFields);
   const pool = service.collector?.accrual === "pool";
   const externalMiner = isExternalMiner(service);
+  const gpuHosting = isGpuHosting(service);
   const gated = needsSessionConsent(service);
   const consent = sessionConsent?.[service.slug];
   // A service whose balance cannot be read gets no promise to track it: its install
@@ -221,7 +222,7 @@ export function renderWizardServiceSetup(
       <div data-reader-tips="${escapeHtml(service.slug)}"${gated ? "" : ` id="setup-how-${escapeHtml(service.slug)}"`}>
       ${gated ? ""
         : pool ? `<p class="tip">${ht(canCollect ? "wizard.poolTip" : joined ? "wizard.poolTipJoined" : "wizard.poolTipSaveOnly")}</p>`
-        : service.manualOnly && !externalMiner ? `<p class="tip">${ht(tracked ? "wizard.manualTip" : "wizard.manualTipNoReader")}</p>` : ""}
+        : service.manualOnly && !externalMiner && !gpuHosting ? `<p class="tip">${ht(tracked ? "wizard.manualTip" : "wizard.manualTipNoReader")}</p>` : ""}
       ${credentialHint(service)}
       ${tracked ? "" : noBalanceReaderNote(service)}
       </div>
@@ -248,9 +249,9 @@ export function renderWizardServiceSetup(
       ${minerFee(service)}
       <div data-preflight-slug="${escapeHtml(service.slug)}" id="preflight-${escapeHtml(service.slug)}"></div>
       ${thirdPartyAckSection(service)}
-      ${externalMiner ? "" : `<div class="actions left" data-wizard-actions="${escapeHtml(service.slug)}">
+      ${externalMiner || (gpuHosting && !fields.length && !canCollect) ? "" : `<div class="actions left" data-wizard-actions="${escapeHtml(service.slug)}">
         ${pool && canCollect ? "" : `<button class="secondary" data-wizard-action="save" data-slug="${escapeHtml(service.slug)}">${ht("wizard.save")}</button>`}
-        <button class="primary" data-wizard-action="deploy" data-slug="${escapeHtml(service.slug)}" ${service.manualOnly ? `disabled aria-describedby="setup-how-${escapeHtml(service.slug)}"` : ""}>${ht("wizard.deploy")}</button>
+        ${gpuHosting ? "" : `<button class="primary" data-wizard-action="deploy" data-slug="${escapeHtml(service.slug)}" ${service.manualOnly ? `disabled aria-describedby="setup-how-${escapeHtml(service.slug)}"` : ""}>${ht("wizard.deploy")}</button>`}
         ${canCollect ? `<button class="secondary" data-wizard-action="collect" data-slug="${escapeHtml(service.slug)}">${pool ? ht("wizard.checkPool") : ht("wizard.collect")}</button>` : ""}
       </div>`}
       ${renderDeployPanel(service.slug, deployFeedback)}

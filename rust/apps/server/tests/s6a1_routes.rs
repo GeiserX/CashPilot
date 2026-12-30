@@ -742,7 +742,9 @@ async fn group4_fleet_insights_and_env_info() {
     assert_eq!(st, StatusCode::OK, "isolation-guide: {guide}");
     assert_eq!(guide["network_name"], "cashpilot-isolated");
     assert!(guide["blocked_destinations"].is_array());
-    assert!(guide["isolatable"].is_array());
+    let isolatable = guide["isolatable"].as_array().unwrap();
+    assert!(isolatable.contains(&json!("honeygain")));
+    assert!(!isolatable.contains(&json!("vast-ai")), "it has no image");
     let (st, _) = send_json(
         &env.app,
         Method::GET,
