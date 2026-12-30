@@ -152,8 +152,8 @@ fn as_a_program(dir: &Path) {
     db(dir).execute(row, []).unwrap();
 }
 
-/// The nodes in the window: which one, and what it earned until now.
-fn shown(dir: &Path) -> Vec<(String, f64)> {
+/// The nodes in the window: which one, and what it earned until now, if that is known.
+fn shown(dir: &Path) -> Vec<(String, Option<f64>)> {
     let row = "SELECT detail FROM service_details WHERE slug = 'mysterium'";
     let detail: String = db(dir).query_row(row, [], |r| r.get(0)).unwrap();
     let all: Vec<Value> = serde_json::from_str(&detail).unwrap();
@@ -163,10 +163,7 @@ fn shown(dir: &Path) -> Vec<(String, f64)> {
             n["lifetimeMyst"].as_f64(),
         )
     };
-    all.iter()
-        .map(one)
-        .map(|(id, l)| (id, l.unwrap()))
-        .collect()
+    all.iter().map(one).collect()
 }
 
 #[tokio::test]
@@ -206,7 +203,10 @@ async fn with_docker_each_copy_is_asked_in_its_container() {
         "{read:?}"
     );
     assert_eq!(read.error, "");
-    assert_eq!(shown(dir.path()), [(node(1), 9.5), (node(2), 3.0)]);
+    assert_eq!(
+        shown(dir.path()),
+        [(node(1), Some(9.5)), (node(2), Some(3.0))]
+    );
     let all = shipped().catalog();
     let command = &all.get(SLUG).unwrap().data()["collector"]["node_read"];
     let made = json!({"AttachStdout": true, "AttachStderr": true, "Cmd": command["command"]});
@@ -236,7 +236,7 @@ async fn with_docker_each_copy_is_asked_in_its_container() {
     assert!(read.error.contains("no figures"), "{read:?}");
     assert_eq!(read.error_kind, "unread");
     assert_eq!(earnings.get_earnings_summary().unwrap().total, 1.25);
-    assert_eq!(shown(dir.path())[0], (node(1), 9.75));
+    assert_eq!(shown(dir.path())[0], (node(1), Some(9.75)));
     // An answer that breaks off is none, though a figure is in it and the command ended well.
     let mut part = framed(&format!("{:160}", figures(1, 9.0, 9.0)));
     part.truncate(part.len() - 16);
@@ -264,7 +264,8 @@ async fn without_docker_the_program_is_asked_at_its_own_address() {
     let earnings = &app.desktop.earnings;
     let read = earnings.collect_service(SLUG).await.unwrap();
     assert_eq!((read.balance, read.error.as_str()), (1.5, ""));
-    assert!(shown(dir.path()).contains(&(node(2), 4.0)));
+    // The account names the first node without a lifetime, which is no 0.
+    assert_eq!(shown(dir.path()), [(node(1), None), (node(2), Some(4.0))]);
 
     program.says(&of, "{}".to_owned());
     let read = earnings.collect_service(SLUG).await.unwrap();

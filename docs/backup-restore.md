@@ -318,25 +318,24 @@ the saved key alone, outside the backup folder. If you wrote
 `CASHPILOT_ENCRYPTION_KEY` to a temporary file, delete that file after
 the check, even if it fails. Keep the original in your secret store.
 
-Use the **3.7.0 UI image** (or another 3.x release >= 3.7.0) for this check.
-On 4.0+, the UI image has no Python interpreter, so set
-`IMAGE=drumsergio/cashpilot:3.7.0` instead of inspecting `cashpilot-ui`.
-2.10.0 lacks `_stored_ciphertexts`, so an `AttributeError` there tells you
-the image is too old. If the installed UI is older, replace the `IMAGE=`
-line with `IMAGE=drumsergio/cashpilot:3.7.0`. The block uses that tag
-automatically if the UI container is gone. For a newer 3.x backup, change the
-fallback tag to the release that made it. The check mounts both files
-read-only and uses Python and SQLite on a temporary copy.
+The check runs in the **3.7.5 UI image**, because 4.x images have no Python and
+no command that checks a backup folder. Docker downloads that image once. It
+reads backups made by 3.x and by 4.x, and it does not touch your installed
+version. The check mounts both files read-only and uses Python and SQLite on a
+temporary copy.
 
 ```bash
 KEY="$OUT/.fernet_key"
-IMAGE=$(docker inspect -f '{{.Image}}' cashpilot-ui 2>/dev/null) || IMAGE=drumsergio/cashpilot:3.7.0
-test -s "$KEY" && test -s "$OUT/cashpilot.db" &&
+( unset CDPATH
+[ -n "$OUT" ] || { echo "OUT is empty. Set it to the backup folder first, for example OUT=cashpilot-backup-20261111" >&2; exit 1; }
+for file in "$KEY" "$OUT/cashpilot.db"; do
+  [ -s "$file" ] || { echo "Missing or empty file: $file" >&2; exit 1; }
+done
 docker run --rm --network none --entrypoint python \
   -v "$(cd "$OUT" && pwd):/saved:ro" \
   -v "$(cd "$(dirname "$KEY")" && pwd)/$(basename "$KEY"):/key:ro" \
   -e CASHPILOT_ENCRYPTION_KEY_FILE=/key \
-  "$IMAGE" -c '
+  drumsergio/cashpilot:3.7.5 -c '
 import shutil, sqlite3
 from pathlib import Path
 from app import database as db
@@ -355,14 +354,15 @@ for value in db._stored_ciphertexts(copy):
     count += 1
 if not count:
     raise SystemExit("No encrypted values. Key match unproven.")
-print("Encrypted values verified:", count)'
+print("Encrypted values verified:", count)' )
 ```
 
 Look for **Encrypted values verified** and a positive count. The check tries
 every encrypted value the UI checks at startup without printing any secrets.
 `InvalidToken` means at least one failed. Check the key source and backup
-date before restoring. With no encrypted values, you can check the database
-and key format but cannot prove the pair matches.
+date before restoring. `database disk image is malformed` means the database
+file is damaged. Use another backup. With no encrypted values, you can check the
+database and key format but cannot prove the pair matches.
 
 ---
 
@@ -736,33 +736,47 @@ docker exec cashpilot-ui python -m app.users rotate-session-key && docker restar
 
 ### What the logs should say
 
-Check the schema version and look for a key error. When you also restored a local
+Look for the ready line and for a startup error. When you also restored a local
 worker backup, open **Fleet** after `docker compose up -d` and confirm that the
 worker reports **Online** (proving the restored UI and worker backups share the
 same enrollment) before treating recovery as complete.
 
-The schema line reports the version and any migration that ran. Expect a
-migration if the backup came from an older release, and none if it did not.
-`<N>` is the schema version of the release you run, and it grows with releases:
+A good start ends with this line:
 
 ```
-Schema at version <N>; no migration needed this boot.
-Schema now at version <N> (was 0). Migrations applied this boot: earnings.source
+cashpilot-server ready on 0.0.0.0:8080
 ```
 
-By default the UI stops if the key decrypts none of the stored credentials.
-When the original key is missing you may see this error.
+A backup from an older release is migrated before that line. The log does not
+print the schema version or the migrations. If the UI cannot use the database, it
+stops and says why. This backup came from a newer release than the one you run:
 
 ```
-RuntimeError: The credential-encryption key in use comes from a new key,
-because no key was found (/data/.fernet_key is missing), and it decrypts none
-of the 1 stored credentials checked. This database was encrypted with another
-key.
+server startup failed: unsupported schema version <N>
+```
+
+This database file is damaged:
+
+```
+server startup failed: SQLite operation failed (DatabaseCorrupt)
+```
+
+By default the UI also stops if the key decrypts none of the stored credentials.
+This is the error when the key belongs to another install:
+
+```
+server startup failed: credential-encryption key from data decrypts none of the 1 stored credential(s)
+```
+
+This is the error when the key is missing:
+
+```
+server startup failed: database already holds 1 encrypted credential(s), but no key was found in CASHPILOT_ENCRYPTION_KEY_FILE, /data/.fernet_key, or CASHPILOT_ENCRYPTION_KEY; refusing to mint a new key (set CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS=true to start anyway)
 ```
 
 Restore the original `.fernet_key` or supply the original external key.
-**The credentials cannot be recovered any other way.** The key CashPilotClub made on that start is deleted
-again, so the next start with the right key works.
+**The credentials cannot be recovered any other way.** CashPilotClub makes no new
+key on that start, so the next start with the right key works.
 
 ### Restoring the key from a secret instead
 

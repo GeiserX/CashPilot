@@ -116,27 +116,41 @@ class TestTheQuotedLogLinesAreReal:
     """The page tells the reader what to look for in `docker logs`. If those
     strings drift, the reader is hunting for something that never appears."""
 
-    def test_the_decrypt_error_is_quoted_accurately(self):
-        """A restore without its key now stops the start; the page quotes that refusal."""
-        db = DATABASE.read_text(encoding="utf-8")
-        for line in ("decrypts none of the", "This database was encrypted with another"):
-            assert line in db
-            assert line in page()
+    def test_every_quoted_log_line_is_one_the_rust_server_writes(self):
+        """The 4.x server is Rust. The page once quoted lines only app/database.py writes."""
+        logs = page()[page().index("### What the logs should say") :]
+        logs = logs[: logs.index("### Restoring the key from a secret instead")]
+        quoted = re.findall(r"^```\n(.*?)\n```$", logs, re.MULTILINE | re.DOTALL)
+        assert len(quoted) == 5, quoted
+        store = ROOT / "rust/crates/store-server/src"
+        sources = "".join(
+            path.read_text(encoding="utf-8")
+            for path in (
+                ROOT / "rust/apps/server/src/main.rs",
+                *sorted(store.glob("*.rs")),
+                *sorted((ROOT / "rust/crates/account-schema/src").glob("*.rs")),
+            )
+        )
+        # A `\\` at a line end joins a Rust string to its next line.
+        sources = re.sub(r"\\\n\s*", "", sources)
+        for fragment in (
+            "cashpilot-server ready on ",
+            "server startup failed: ",
+            "unsupported schema version ",
+            "SQLite operation failed",
+            "credential-encryption key from ",
+            " decrypts none of the ",
+            " encrypted credential(s), but no key was found in CASHPILOT_ENCRYPTION_KEY_FILE, ",
+            ", or CASHPILOT_ENCRYPTION_KEY; refusing to mint a new key "
+            "(set CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS=true to start anyway)",
+        ):
+            assert fragment in sources, fragment
+            assert any(fragment in line for line in quoted), fragment
 
-    def test_the_schema_lines_are_quoted_accurately(self):
-        db = DATABASE.read_text(encoding="utf-8")
-        assert "Schema now at version %d (was %d)" in db
-        assert "Schema at version %d; no migration needed this boot." in db
-        text = page()
-        assert "Schema now at version" in text
-        assert "no migration needed this boot" in text
-
-    def test_the_schema_lines_quote_no_stale_version(self):
-        """The page once quoted version 12 while the code was at 17, so a
-        reader checking a good restore saw a number that did not match."""
-        versions = re.findall(r"Schema (?:at|now at) version (\S+?)[;\s]", page())
-        assert versions
-        assert set(versions) == {"<N>"}, versions
+    def test_the_page_quotes_no_python_log_line(self):
+        assert "no migration needed this boot" not in page()
+        assert "Schema now at version" not in page()
+        assert "RuntimeError" not in page()
 
 
 class TestTheCommandsAreShapedidempotently:

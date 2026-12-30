@@ -1263,7 +1263,6 @@ async fn push_cap_alert(
             };
             if let Ok(resp) = req.send().await
                 && resp.status().is_success()
-                && resp.bytes().await.is_ok()
             {
                 count += 1;
             } else {
