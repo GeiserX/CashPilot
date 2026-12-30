@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import re
 from typing import Any
 
 from fastapi import HTTPException, Request
@@ -163,16 +164,35 @@ def client_ip(request: Request) -> str | None:
     """Best-effort real client IP.
 
     Behind a trusted reverse proxy (opt-in via ``CASHPILOT_TRUSTED_PROXY``) the
-    real peer is the right-most ``X-Forwarded-For`` entry — the value appended by
-    the trusted proxy, which a client cannot forge by prepending its own. Without
-    that opt-in we never trust the header and use the direct peer.
+    real peer is the last entry of all ``X-Forwarded-For`` lines: the one that
+    proxy added. A port and the brackets of an IPv6 address are removed. An entry
+    that is not an IP address comes back as the proxy wrote it (``unknown`` when
+    it is blank), never an earlier entry or the proxy's own address. Without the
+    header, or without that opt-in, the direct peer is the client.
     """
-    if _TRUST_PROXY:
-        xff = request.headers.get("x-forwarded-for", "")
-        parts = [p.strip() for p in xff.split(",") if p.strip()]
-        if parts:
-            return parts[-1]
+    lines = request.headers.getlist("x-forwarded-for") if _TRUST_PROXY else []
+    if lines:
+        last = _without_port(",".join(lines).rsplit(",", 1)[-1].strip())
+        ip = _parse_ip(last)
+        return str(ip) if ip else last or "unknown"
     return request.client.host if request.client else None
+
+
+def _without_port(value: str) -> str:
+    """``1.2.3.4:5``, ``[2001:db8::1]`` or ``[2001:db8::1]:5`` as the address alone."""
+    if match := re.fullmatch(r"\[([^\]]*)\](?::.*)?", value):
+        return match[1]
+    if match := re.fullmatch(r"([^:]*):\d+", value, re.ASCII):
+        return match[1]
+    return value
+
+
+def _parse_ip(value: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """Read one address: an IPv6 zone (``fe80::1%eth0``) only names a local interface."""
+    try:
+        return ipaddress.ip_address(value.split("%", 1)[0])
+    except ValueError:
+        return None
 
 
 def _require_private_network(request: Request) -> None:
@@ -180,11 +200,8 @@ def _require_private_network(request: Request) -> None:
     ip_str = client_ip(request)
     if not ip_str:
         return
-    try:
-        ip = ipaddress.ip_address(ip_str)
-    except ValueError:
-        return
-    if not (ip.is_loopback or ip.is_private):
+    ip = _parse_ip(ip_str)
+    if ip is None or not (ip.is_loopback or ip.is_private):
         raise HTTPException(status_code=403, detail=t("api.first_run_setup_only_allowed"))
 
 

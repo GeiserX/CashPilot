@@ -33,7 +33,8 @@ async def _noop_lifespan(a):
 @pytest.fixture
 def client():
     app.router.lifespan_context = _noop_lifespan
-    with TestClient(app, raise_server_exceptions=False) as c:
+    # First-run setup is for a private address, and "testclient" is not one.
+    with TestClient(app, raise_server_exceptions=False, client=("127.0.0.1", 50000)) as c:
         yield c
 
 

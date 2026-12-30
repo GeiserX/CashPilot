@@ -4,23 +4,22 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi import HTTPException
+from starlette.datastructures import Headers
 
 from app import deps, setup_token
 
 
 def _req(host="127.0.0.1", xff=None, query=None, headers=None):
-    """A minimal fake Request: real dicts for headers/query_params so .get works."""
+    """A minimal fake Request. ``xff``: one X-Forwarded-For line, or a list of them."""
     req = MagicMock()
     if host is None:
         req.client = None
     else:
         req.client.host = host
-    h = {}
-    if xff is not None:
-        h["x-forwarded-for"] = xff
-    if headers:
-        h.update(headers)
-    req.headers = h
+    lines = [xff] if isinstance(xff, str) else xff or []
+    req.headers = Headers(
+        raw=[(k.encode(), v.encode()) for k, v in [("x-forwarded-for", x) for x in lines] + [*(headers or {}).items()]]
+    )
     req.query_params = query or {}
     return req
 
@@ -64,6 +63,53 @@ class TestClientIp:
     def test_trusted_proxy_falls_back_to_peer_without_xff(self):
         with patch.object(deps, "_TRUST_PROXY", True):
             assert deps.client_ip(_req("10.0.0.1")) == "10.0.0.1"
+
+    @pytest.mark.parametrize(
+        ("lines", "want"),
+        [
+            # Caddy, Traefik and nginx $remote_addr send one entry; nginx
+            # $proxy_add_x_forwarded_for adds one to the line it received.
+            (["203.0.113.5"], "203.0.113.5"),
+            (["192.168.1.9, 203.0.113.5"], "203.0.113.5"),
+            # HAProxy forwardfor: its own line after the ones it received.
+            (["192.168.1.9", "203.0.113.5"], "203.0.113.5"),
+            (["192.168.1.9", "10.0.0.1", "203.0.113.5"], "203.0.113.5"),
+            (["2001:db8::5"], "2001:db8::5"),
+            # Proxies that add the port, and an IPv6 zone.
+            (["192.168.1.9, 203.0.113.5:51234"], "203.0.113.5"),
+            (["[2001:db8::5]"], "2001:db8::5"),
+            (["192.168.1.9", "[2001:db8::5]:51234"], "2001:db8::5"),
+            (["fe80::1%eth0"], "fe80::1"),
+            # Not an address: kept as it is, never an earlier entry or the proxy.
+            (["192.168.1.9, unknown"], "unknown"),
+            (["192.168.1.9:port"], "192.168.1.9:port"),
+            (["192.168.1.9, "], "unknown"),
+            (["192.168.1.9", ""], "unknown"),
+        ],
+    )
+    def test_the_entry_the_trusted_proxy_added_is_the_client(self, lines, want):
+        with patch.object(deps, "_TRUST_PROXY", True):
+            assert deps.client_ip(_req("172.18.0.2", xff=lines)) == want
+
+    @pytest.mark.parametrize(
+        ("lines", "allowed"),
+        [
+            (["192.168.1.20"], True),
+            (["192.168.1.20:51234"], True),
+            (["fe80::1%eth0"], True),
+            (["8.8.8.8:51234"], False),
+            (["192.168.1.9", "8.8.8.8"], False),
+            (["unknown"], False),
+        ],
+    )
+    def test_first_run_setup_needs_a_private_address(self, lines, allowed):
+        with patch.object(deps, "_TRUST_PROXY", True):
+            if allowed:
+                deps._require_private_network(_req("172.18.0.2", xff=lines))
+                return
+            with pytest.raises(HTTPException) as ei:
+                deps._require_private_network(_req("172.18.0.2", xff=lines))
+        assert ei.value.status_code == 403
 
     def test_no_client_returns_none(self):
         with patch.object(deps, "_TRUST_PROXY", False):

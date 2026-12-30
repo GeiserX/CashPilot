@@ -76,7 +76,8 @@ def _no_auth():
 @pytest.fixture
 def client():
     """TestClient with no-op lifespan to avoid scheduler/DB issues."""
-    with TestClient(app, raise_server_exceptions=False) as c:
+    # First-run setup is for a private address, and "testclient" is not one.
+    with TestClient(app, raise_server_exceptions=False, client=("127.0.0.1", 50000)) as c:
         yield c
 
 
