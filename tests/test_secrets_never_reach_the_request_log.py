@@ -27,7 +27,7 @@ import httpx  # noqa: E402
 import pytest  # noqa: E402
 
 from app import log_redaction, network_stats, notify, onchain  # noqa: E402
-from app.collectors import base, twominers  # noqa: E402
+from app.collectors import base, herominers, twominers  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -91,6 +91,59 @@ async def test_herominers_request_logs_omit_the_payout_address(redacting, caplog
 
     assert address[6:] not in caplog.text
     assert f"{endpoint}?address=<redacted>&longpoll=false" in caplog.text
+
+
+HEROMINERS_POOLS = [
+    (herominers.HeroMinersKaspaCollector, "kaspa:qp5y3dq23g8nts03peqhvlq9xx4asd2mr84r22zqxqglkle7jf5qvrjsw5lkd"),
+    (herominers.HeroMinersPearlCollector, "prl1ppcpm8s8f78yt90tupdfhmtmefncaru4sl07qp8d5c5wwehe82yjqg9v5gu"),
+    (herominers.HeroMinersQuantusCollector, "qzjmcQVrYPcP4dUSCJuB7ASpoMbTqnphm2a9VwTbi45v1A3i6"),
+]
+
+
+async def _herominers_answers(monkeypatch, collector, handler):
+    async def no_sleep(_seconds):
+        return None
+
+    monkeypatch.setattr(base.asyncio, "sleep", no_sleep)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        monkeypatch.setattr(collector, "_get_client", lambda **kwargs: client)
+        return await collector.collect()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("echo", ["{}", "Bad address={}", "GET%20{}%20failed"])
+@pytest.mark.parametrize("change", [str, str.upper])
+@pytest.mark.parametrize(("cls", "address"), HEROMINERS_POOLS)
+async def test_herominers_502_that_echoes_the_address_leaks_it_nowhere(
+    redacting, caplog, monkeypatch, cls, address, change, echo
+):
+    reason = echo.format(change(address)).encode()
+    with caplog.at_level(logging.DEBUG):
+        result = await _herominers_answers(
+            monkeypatch, cls(address), lambda _: httpx.Response(502, extensions={"reason_phrase": reason})
+        )
+
+    assert result.error == "HeroMiners returned HTTP 502."
+    assert result.error_kind == base.KIND_TRANSIENT
+    assert {"httpx", "app.collectors.herominers"} <= {record.name for record in caplog.records}
+    assert address[6:].lower() not in caplog.text.lower()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("cls", "address"), HEROMINERS_POOLS)
+async def test_a_malformed_herominers_answer_leaks_the_address_nowhere(redacting, caplog, monkeypatch, cls, address):
+    """The HTTP library quotes a malformed status line in its error."""
+
+    def malformed(request):
+        raise httpx.RemoteProtocolError(f"illegal status line: bytearray(b'{address}')", request=request)
+
+    with caplog.at_level(logging.DEBUG):
+        result = await _herominers_answers(monkeypatch, cls(address), malformed)
+
+    assert result.error and "illegal status line" in result.error
+    assert address[6:] not in result.error
+    assert "HeroMiners collection failed" in caplog.text
+    assert address[6:] not in caplog.text
 
 
 @pytest.mark.asyncio

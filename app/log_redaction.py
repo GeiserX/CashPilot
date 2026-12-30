@@ -36,6 +36,13 @@ _SECRET_PARAM_RE = re.compile(
 )
 # The public payout address in a HeroMiners request identifies this installation's wallet.
 _HEROMINERS_ADDRESS_PARAM_RE = re.compile(r"(\baddress=)(?:kaspa(?::|%3a)|prl1|qz)[a-z0-9]+", re.IGNORECASE)
+# The pool's answer (a reason phrase, a malformed status line) can repeat the address
+# without its parameter name. Matched by shape: Kaspa, Pearl and Quantus, in any case.
+_HEROMINERS_ADDRESS_RE = re.compile(
+    r"(?:(?<![a-z0-9])|(?<=%[0-9a-f]{2}))"
+    r"(?:kaspa(?::|%3a)[a-z0-9]{61}(?:[a-z0-9]{2})?|prl1[pz][a-z0-9]{58}|qz[a-z0-9]{47})",
+    re.IGNORECASE,
+)
 _ONCHAIN_ADDRESS_RE = re.compile(
     r"(/address/)(bc1[a-z0-9]{11,87}|[13][a-z0-9]{13,34})(?=[^a-z0-9]|$)"
     r"|(/addresses/)kaspa(?::|%3a)([a-z0-9]{61,63})(?=/balance)",
@@ -124,6 +131,8 @@ def redact(text: str) -> str:
     text = _ONCHAIN_ADDRESS_RE.sub(rf"\1\3{_REDACTED}", text)
     for address in onchain:
         text = re.sub(rf"(?:kaspa(?::|%3a))?{re.escape(address)}", _REDACTED, text, flags=re.IGNORECASE)
+    # After the on-chain rules: they read the address from the path to find its echoes.
+    text = _HEROMINERS_ADDRESS_RE.sub(_REDACTED, text)
     text = _AXEOS_REQUEST_RE.sub(rf'\1{_REDACTED}\2"', text)
     # HTTPX logs the reason phrase on the same line. It can repeat the address.
     for address in _ETHERSCAN_ADDRESS_RE.findall(text):
