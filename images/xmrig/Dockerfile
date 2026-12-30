@@ -1,7 +1,7 @@
 # CashPilot's XMRig image: upstream XMRig, built from source at the release
 # commit pinned in COMMIT, unmodified (its 1% dev fee stays). See README.md.
 #
-# alpine:3.24, pinned to its multi-arch index (amd64, arm64).
+# alpine:3.25, pinned to its multi-arch index (amd64, arm64).
 FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS build
 
 RUN apk add --no-cache build-base cmake git hwloc-dev libuv-dev linux-headers openssl-dev
