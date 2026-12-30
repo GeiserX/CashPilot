@@ -104,15 +104,26 @@ updates:
         applies-to: security-updates
         patterns:
           - '*'
-  # The root Dockerfiles and every image under images/. Each image pins its
-  # base by digest. A base bump changes what goes into an image whose revision
-  # tag is already published, so the image's workflow fails the PR with "Raise
+  # Every Dockerfile: the root ones, images/ and the 4.x images in
+  # rust/packaging/docker. `group-by: dependency-name` moves one base image in
+  # all of them in one PR, because tests/test_image_pins.py fails when two
+  # copies differ. Dependabot is the only updater here, and the images in
+  # services/ are reported by the weekly Catalog Liveness issue instead:
+  # each of those needs a person to test it and to move its copies.
+  #
+  # images/: a base bump changes what goes into an image whose revision tag is
+  # already published, so the image's workflow fails the PR with "Raise
   # REVISION". Raise images/<name>/REVISION by one in the PR; the workflow then
   # tests the new base and publishes the new revision after the merge.
+  #
+  # sockguard, the Docker socket proxy: tests/test_image_pins.py fails until
+  # SECURITY.md and docs/security-defaults.md name the new version, so a bump
+  # is reviewed against the policy rather than merged on green.
   - package-ecosystem: docker
     directories:
       - /
       - /images/*
+      - /rust/packaging/docker
     schedule:
       interval: weekly
       day: monday
@@ -122,32 +133,11 @@ updates:
       - docker
       - automated
     groups:
+      base_images:
+        group-by: dependency-name
+        patterns:
+          - '*'
       docker_security:
         applies-to: security-updates
         patterns:
           - '*'
-  # sockguard, the Docker socket proxy, is pinned by tag and digest in every
-  # compose file, which the `docker` entry above does not read. One grouped PR
-  # moves all six pins together; tests fail when any file is left behind, and
-  # tests/test_socket_proxy.py fails until SECURITY.md and
-  # docs/security-defaults.md name the new version, so a bump is reviewed
-  # against the policy rather than merged on green.
-  - package-ecosystem: docker-compose
-    directories:
-      - /
-      - /contrib/app-stores/casaos/CashPilot
-      - /contrib/app-stores/runtipi/cashpilot
-    schedule:
-      interval: weekly
-      day: monday
-    allow:
-      - dependency-name: codeswhat/sockguard
-    commit-message:
-      prefix: deps
-    labels:
-      - docker
-      - automated
-    groups:
-      sockguard:
-        patterns:
-          - codeswhat/sockguard
