@@ -167,7 +167,7 @@ fn podman_commands(os_name: &str) -> Vec<String> {
         return vec!["podman machine init --now".to_owned()];
     }
     vec![
-        "# Ubuntu, Debian\nsudo apt-get install podman".to_owned(),
+        "# Ubuntu, Debian\nsudo apt-get update &&\nsudo apt-get install podman".to_owned(),
         "# Fedora\nsudo dnf install podman".to_owned(),
         "# Arch\nsudo pacman -S podman".to_owned(),
         "# After the installation\nsystemctl --user enable --now podman.socket".to_owned(),

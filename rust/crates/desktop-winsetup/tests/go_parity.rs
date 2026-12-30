@@ -569,7 +569,7 @@ fn r23_get_runtime_guides_matches_go_per_os() {
     let linux_podman = podman(&linux);
     assert!(!linux_podman.iter().any(|c| c.contains("podman machine")));
     for install in [
-        "apt-get install podman",
+        "sudo apt-get update &&\nsudo apt-get install podman",
         "dnf install podman",
         "pacman -S podman",
     ] {
