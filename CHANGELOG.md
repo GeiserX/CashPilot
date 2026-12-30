@@ -10,6 +10,24 @@ Every release, grouped by what changed. Generated from commit history.
 Releases before `1.0.0` were recorded by hand and are kept verbatim in
 [docs/changelog-0.x-handwritten.md](docs/changelog-0.x-handwritten.md).
 
+## [4.0.2] - 2026-12-30
+
+### What changed
+
+- Wallets: the node keeps its other settings when a wallet is added.
+- Desktop on macOS: `--macvm install`, `--macvm daemon` and `--macvm remove` now stop with a message and change nothing.
+- Socket proxy: it now refuses nested bind paths in `CASHPILOT_PROXY_BIND_MOUNTS` and `CASHPILOT_COMPOSE_DIR` at startup. It names both paths and exits until only one is kept.
+- Worker: an upgrade no longer stops a Mysterium node that runs the image of an earlier release. If 4.0.0 or 4.0.1 stopped your node, the new worker starts it again.
+- Worker: a fresh install now always connects to the dashboard. Before, a worker that started faster than the dashboard could stay disconnected until it was restarted.
+
+### Documentation
+
+- Show the film and every account first, and say what each version brings (#1589)
+
+### Fixes
+
+- Keep node settings when a wallet is added, and keep nodes running after an upgrade (#1591)
+
 ## [4.0.1] - 2026-12-29
 
 ### Fixes
