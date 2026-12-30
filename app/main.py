@@ -14840,6 +14840,57 @@ def _android_app_status(running: object) -> str:
     return "running" if running else "stopped"
 
 
+#: Every state a worker reports for a container: Docker's seven, Podman's own three,
+#: ``stopped`` and ``unknown`` from the phone and Desktop apps, and ``missing`` for a
+#: proxied copy or its tunnel. Empty: a container Docker gave no state for.
+_CONTAINER_STATUSES = frozenset(
+    {
+        "",
+        "created",
+        "running",
+        "paused",
+        "restarting",
+        "removing",
+        "exited",
+        "dead",
+        "configured",
+        "initialized",
+        "stopping",
+        "stopped",
+        "unknown",
+        "missing",
+    }
+)
+
+
+def _reported_number(value: Any, kind: type[int] | type[float]) -> int | float | None:
+    """A number as it came, or sent as text; None for anything else."""
+    try:
+        if isinstance(value, str):
+            value = kind(value)
+        return value if type(value) in (int, float) and math.isfinite(value) else None
+    except (ValueError, OverflowError):
+        return None
+
+
+def _normalize_container_entry(entry: Any) -> None:
+    """Keep the fields the pages show in the form they expect.
+
+    A status is a known word (any other becomes ``unknown``). The stats and the
+    copy number are numbers (anything else becomes None, which reads as not
+    measured, or as the first copy).
+    """
+    if not isinstance(entry, dict):
+        return
+    for key in ("status", "tunnel_status"):
+        if entry.get(key) is not None:
+            word = entry[key].strip().lower() if isinstance(entry[key], str) else "unknown"
+            entry[key] = word if word in _CONTAINER_STATUSES else "unknown"
+    for key, kind in (("cpu_percent", float), ("memory_mb", float), ("instance", int)):
+        if key in entry:
+            entry[key] = _reported_number(entry[key], kind)
+
+
 async def _earnings_for_worker(body: WorkerHeartbeat, days: int = 30) -> dict[str, Any] | None:
     """What the platforms on THIS worker have earned, for the client to display.
 
@@ -14924,6 +14975,11 @@ async def _earnings_for_worker(body: WorkerHeartbeat, days: int = 30) -> dict[st
 #: so the readings either side of it difference against the wrong neighbour --
 #: silently, and only for the client that sent it.
 _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+#: A currency code as the product writes them: letters and digits (USD, P2P, POINTS),
+#: with the separators a token or a network name can carry.
+_IMPORT_CURRENCY = re.compile(r"[A-Za-z0-9$][A-Za-z0-9$._-]{0,31}")
 
 
 class EarningsReading(BaseModel):
@@ -15022,16 +15078,23 @@ async def api_worker_earnings_import(request: Request, body: EarningsImport) -> 
         if not slug or slug not in known:
             skipped.add(slug or "(blank)")
             continue
+        currency = (reading.currency or "").strip() or "USD"
+        if not _IMPORT_CURRENCY.fullmatch(currency):
+            skipped.add(slug)
+            continue
         rows.append(
             {
                 "platform": slug,
                 "balance": float(reading.balance),
-                "currency": (reading.currency or "USD").upper(),
+                "currency": currency.upper(),
                 "date": reading.date,
                 "fx_rate_usd": reading.fx_rate_usd,
                 "source": cid,
             }
         )
+
+    # Desktop counts each reading of a skipped service as not imported, so none of them is.
+    rows = [row for row in rows if row["platform"] not in skipped]
 
     # ONE transaction for the whole batch. Writing row by row committed once per
     # reading, and every commit is an fsync that takes SQLite's write lock -- so
@@ -15043,7 +15106,7 @@ async def api_worker_earnings_import(request: Request, body: EarningsImport) -> 
     written = await database.upsert_earnings_many(rows)
 
     logger.info(
-        "Imported %d earnings reading(s) from worker '%s' (%d unknown platform(s) skipped)",
+        "Imported %d earnings reading(s) from worker '%s' (%d platform(s) skipped)",
         written,
         cid,
         len(skipped),
@@ -15213,6 +15276,9 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
         matched_row = request.state.auth_row
     if move_to and state == "ok" and matched_row is not None:
         cid = await _move_phone(matched_row, cid, move_to)
+    proxied = body.system_info.get("proxied")
+    for entry in [*body.containers, *(proxied if isinstance(proxied, list) else [])]:
+        _normalize_container_entry(entry)
     if "miners" in body.system_info:
         body.system_info["miners"] = miner_read.sanitize_snapshot(body.system_info["miners"])
     # Pre-upsert state: upsert_worker unconditionally writes 'online', so the
