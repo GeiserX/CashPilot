@@ -40,6 +40,10 @@ fn setup(seed_users: bool) -> TestEnv {
 }
 
 fn setup_router(seed_users: bool) -> TestEnv {
+    setup_behind(seed_users, Vec::new())
+}
+
+fn setup_behind(seed_users: bool, base_path_proxies: Vec<ipnet::IpNet>) -> TestEnv {
     let dir = tempfile::tempdir().unwrap();
     let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
     let store = Arc::new(store);
@@ -76,7 +80,7 @@ fn setup_router(seed_users: bool) -> TestEnv {
         },
         session_epoch: 0.0,
         secure_cookie: SecureCookiePolicy::Never,
-        base_path_proxies: Vec::new(),
+        base_path_proxies,
         metrics_enabled: false,
         fleet_tls_enabled: false,
         collect_interval_minutes: 60,
@@ -957,4 +961,153 @@ async fn runtime_version_matches_3x() {
             "{path}"
         );
     }
+}
+
+/// Pages and API answers carry `no-store`; static files, bundles, health and version keep
+/// their own caching, and a route's own header wins.
+#[tokio::test]
+async fn cache_headers_on_pages_api_answers_and_static_files() {
+    let env = setup(true);
+    let cache = async |path: &str, cookie: Option<&str>, auth: Option<&str>| {
+        let (status, headers, _) = send(&env.app, Method::GET, path, cookie, auth, &[]).await;
+        let values: Vec<_> = headers.get_all(header::CACHE_CONTROL).iter().collect();
+        assert!(values.len() <= 1, "{path} {values:?}");
+        (
+            status,
+            values.first().map(|v| v.to_str().unwrap().to_owned()),
+        )
+    };
+    let no_store = Some("no-store".to_owned());
+    let owner = Some(env.owner_cookie.as_str());
+    let mut wrong = Vec::new();
+    for path in [
+        "/",
+        "/setup",
+        "/catalog",
+        "/settings",
+        "/payouts",
+        "/activity",
+        "/fleet",
+        "/api/docs",
+        "/api/mode",
+        "/api/preferences",
+        "/api/earnings/summary",
+        "/api/workers",
+    ] {
+        let (status, value) = cache(path, owner, None).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        if value != no_store {
+            wrong.push(format!("owner {path}: {value:?}"));
+        }
+    }
+    let key = format!("Bearer {READONLY_KEY}");
+    for (path, auth, want) in [
+        ("/api/earnings/summary", Some(key.as_str()), StatusCode::OK),
+        ("/api/mode", None, StatusCode::UNAUTHORIZED),
+        ("/fleet", None, StatusCode::SEE_OTHER),
+        ("/login", None, StatusCode::OK),
+    ] {
+        let (status, value) = cache(path, None, auth).await;
+        assert_eq!(status, want, "{path}");
+        if value != no_store {
+            wrong.push(format!("{want} {path}: {value:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+
+    for (path, want) in [
+        ("/static/js/app.js", None),
+        ("/static/js/session.js", None),
+        ("/i18n/en.js", Some("no-cache")),
+        ("/api/health", None),
+        ("/api/version", None),
+    ] {
+        let (status, value) = cache(path, None, None).await;
+        // The test server has no running scheduler, so health answers 503 here.
+        assert_ne!(status, StatusCode::NOT_FOUND, "{path}");
+        assert_eq!(value.as_deref(), want, "{path}");
+    }
+}
+
+/// Behind a trusted proxy the prefix is stripped first, so the same rule applies.
+#[tokio::test]
+async fn cache_headers_behind_a_trusted_base_path() {
+    let env = setup_behind(true, vec!["127.0.0.1/32".parse().unwrap()]);
+    let cookie = env
+        .owner_cookie
+        .replace("cashpilot_session=", "cashpilot_session_ingress=");
+    for (path, want) in [
+        ("/fleet", Some("no-store")),
+        ("/api/mode", Some("no-store")),
+        ("/static/js/app.js", None),
+    ] {
+        let peer = std::net::SocketAddr::from(([127, 0, 0, 1], 44444));
+        let request = Request::builder()
+            .uri(format!("/cash{path}"))
+            .extension(axum::extract::ConnectInfo(peer))
+            .header(header::HOST, "testserver")
+            .header("x-forwarded-prefix", "/cash")
+            .header(header::COOKIE, &cookie)
+            .body(Body::empty())
+            .unwrap();
+        let response = env.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+        let value = response.headers().get(header::CACHE_CONTROL);
+        assert_eq!(value.map(|v| v.to_str().unwrap()), want, "{path}");
+    }
+}
+
+/// A form that comes back with an error carries the header too.
+#[tokio::test]
+async fn cache_headers_on_forms_with_an_error() {
+    let post = async |env: &TestEnv, path: &str, form: String| {
+        let mut request = Request::builder()
+            .method(Method::POST)
+            .uri(path)
+            .header(header::HOST, "testserver")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(form))
+            .unwrap();
+        let peer: std::net::SocketAddr = "127.0.0.1:40000".parse().unwrap();
+        request
+            .extensions_mut()
+            .insert(axum::extract::ConnectInfo(peer));
+        let response = env.app.clone().oneshot(request).await.unwrap();
+        let (parts, body) = response.into_parts();
+        let body = to_bytes(body, 4 * 1024 * 1024).await.unwrap();
+        let cache: Vec<_> = parts
+            .headers
+            .get_all(header::CACHE_CONTROL)
+            .iter()
+            .map(|v| v.to_str().unwrap().to_owned())
+            .collect();
+        (
+            parts.status,
+            cache,
+            String::from_utf8(body.to_vec()).unwrap(),
+        )
+    };
+    let typed = ["Typed", "Here", "987"].concat();
+
+    let env = setup(false);
+    let code = env
+        .store
+        .get_config("_setup_token")
+        .unwrap()
+        .expect("a server without users has a setup token");
+    let form = format!(
+        "setup_token={code}&username=alice&password={typed}&password_confirm={typed}-other"
+    );
+    let (status, cache, body) = post(&env, "/register", form).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body.contains(&code), "the form keeps the setup token");
+    assert!(!body.contains(&typed));
+    assert_eq!(cache, ["no-store"]);
+
+    let env = setup(true);
+    let form = format!("username=alice&password={typed}");
+    let (status, cache, body) = post(&env, "/login", form).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(!body.contains(&typed));
+    assert_eq!(cache, ["no-store"]);
 }

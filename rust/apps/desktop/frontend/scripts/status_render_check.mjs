@@ -134,6 +134,15 @@ const nonFinite = renderMystNodes(
   JSON.stringify([{ name: "n", identity: "0xaaaaaaaaaaaaaaaaaaaa", online: true, earnings30dMyst: null, lifetimeMyst: "x" }])
 );
 check("a non-numeric amount does not render NaN", !nonFinite.includes("NaN"), nonFinite);
+check("an unknown 30-day amount is a dash", nonFinite.includes("— · 30d"), nonFinite);
+check("an unknown lifetime amount is a dash", nonFinite.includes("— lifetime"), nonFinite);
+check("an unknown amount is never a zero", !nonFinite.includes("0.0000"), nonFinite);
+
+// The provider names a node without a lifetime.
+const noLifetime = renderMystNodes(
+  JSON.stringify([{ name: "n", identity: "0xaaaaaaaaaaaaaaaaaaaa", online: true, earnings30dMyst: 1.5, lifetimeMyst: null }])
+);
+check("a null lifetime is a dash next to a known 30-day amount", noLifetime.includes("1.5000 MYST · 30d") && noLifetime.includes("— lifetime"), noLifetime);
 
 const hostileNode = renderMystNodes(
   JSON.stringify([{ name: "<img src=x onerror=alert(1)>", identity: "0xaaaaaaaaaaaaaaaaaaaa", online: true, earnings30dMyst: 1, lifetimeMyst: 1 }])

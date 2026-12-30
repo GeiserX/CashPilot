@@ -10,6 +10,7 @@
 // Pure: takes the raw JSON string (or undefined), returns an HTML string.
 
 import type { MystNode } from "../wails";
+import { UNKNOWN } from "./details.js";
 import { escapeHtml } from "./format.js"; // .js so the emitted ESM resolves in Node; Vite maps it back to .ts
 import { ht, t } from "./i18n.js";
 
@@ -50,11 +51,11 @@ export function renderMystNodes(json: string | undefined): string {
 }
 
 // formatMyst renders a MYST amount to a few decimals. MYST is a reward token,
-// not an ISO currency, so Intl currency formatting can't be used; non-finite
-// values degrade to 0 rather than showing NaN.
-function formatMyst(value: number) {
-  const amount = Number.isFinite(value) ? value : 0;
-  return `${amount.toFixed(4)} MYST`;
+// not an ISO currency, so Intl currency formatting can't be used. An amount that
+// is not known (null, or not a number) is a dash, never 0 or NaN.
+function formatMyst(value: number | null) {
+  if (value === null || !Number.isFinite(value)) return UNKNOWN;
+  return `${value.toFixed(4)} MYST`;
 }
 
 // shortenIdentity collapses a long Mysterium identity (a 0x… hash) to
