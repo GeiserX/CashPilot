@@ -201,6 +201,7 @@ fn replay_all_collectors() {
                 "2miners-etc"
                     | "herominers-kas"
                     | "herominers-prl"
+                    | "herominers-quantus"
                     | "ocean"
                     | "supportxmr"
                     | "unmineable"

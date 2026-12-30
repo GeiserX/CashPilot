@@ -252,6 +252,7 @@ pub const PROVIDERS: &[Provider] = &[
     provider("grass", Fixed("GRASS"), devices::parse),
     provider("herominers-kas", Fixed("KAS"), pools::parse),
     provider("herominers-prl", Fixed("PRL"), pools::parse),
+    provider("herominers-quantus", Fixed("QTC"), pools::parse),
     provider("honeygain", Fixed("USD"), devices::parse),
     provider("idlepay", Fixed("USD"), devices::parse),
     provider("iproyal", Fixed("USD"), bandwidth::parse),

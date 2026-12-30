@@ -1,4 +1,4 @@
-//! Dispatch table for all 22 live server collectors.
+//! Dispatch table for all 23 live server collectors.
 
 pub mod anyone;
 pub mod bitping;
@@ -107,6 +107,17 @@ pub async fn collect(
         "herominers-prl" => {
             herominers::collect(
                 &herominers::PEARL,
+                kwargs,
+                context,
+                now_unix,
+                client,
+                overrides,
+            )
+            .await
+        }
+        "herominers-quantus" => {
+            herominers::collect(
+                &herominers::QUANTUS,
                 kwargs,
                 context,
                 now_unix,

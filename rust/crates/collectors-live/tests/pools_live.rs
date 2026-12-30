@@ -142,6 +142,7 @@ async fn live_pool_collectors_match_python_parity() {
         .with_base("supportxmr", &base)
         .with_base("herominers-kas", &base)
         .with_base("herominers-prl", &base)
+        .with_base("herominers-quantus", &base)
         .with_base("2miners-etc", &base)
         .with_base("unmineable", &base);
 
@@ -208,6 +209,24 @@ async fn live_pool_collectors_match_python_parity() {
     assert_eq!(out.state, State::Reading, "{out:?}");
     assert_eq!(out.balance, Some(15.0));
     assert_eq!(out.currency.as_deref(), Some("PRL"));
+
+    // herominers-quantus
+    let cfg = BTreeMap::from([(
+        "herominers-quantus_address".into(),
+        "qzjmcQVrYPcP4dUSCJuB7ASpoMbTqnphm2a9VwTbi45v1A3i6".into(),
+    )]);
+    let out = collect_one(
+        "herominers-quantus",
+        &cfg,
+        Context::default(),
+        now,
+        &client,
+        &overrides,
+    )
+    .await;
+    assert_eq!(out.state, State::Reading, "{out:?}");
+    assert_eq!(out.balance, Some(0.0015));
+    assert_eq!(out.currency.as_deref(), Some("QTC"));
 
     // 4. 2miners-etc
     let cfg = BTreeMap::from([(
@@ -305,4 +324,46 @@ async fn ocean_retries_connection_reset_before_reading() {
     assert_eq!(out.state, State::Reading, "{out:?}");
     assert_eq!(out.balance, Some(0.0025), "{out:?}");
     assert_eq!(hits.load(Ordering::SeqCst), 2, "{out:?}");
+}
+
+/// Nothing in Rust logs a request, so an address could only reach a log inside an
+/// error text. No HeroMiners failure may name it, in any encoding.
+#[tokio::test]
+async fn herominers_errors_never_name_the_payout_address() {
+    let wallets = [
+        (
+            "herominers-kas",
+            "kaspa:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+        ),
+        (
+            "herominers-prl",
+            "prl1ppcpm8s8f78yt90tupdfhmtmefncaru4sl07qp8d5c5wwehe82yjqg9v5gu",
+        ),
+        (
+            "herominers-quantus",
+            "qzjmcQVrYPcP4dUSCJuB7ASpoMbTqnphm2a9VwTbi45v1A3i6",
+        ),
+    ];
+    // Echoes the whole request, as a proxy's error page may.
+    let echo = spawn_mock(Router::new().fallback(|uri: axum::http::Uri| async move {
+        (axum::http::StatusCode::BAD_GATEWAY, uri.to_string())
+    }))
+    .await;
+    for base in [echo, "http://127.0.0.1:1".to_owned()] {
+        for (slug, address) in wallets {
+            let out = collect_one(
+                slug,
+                &BTreeMap::from([(format!("{slug}_address"), address.to_owned())]),
+                Context::default(),
+                Some(1_766_000_000),
+                &HttpClient::default(),
+                &EndpointOverrides::new().with_base(slug, &base),
+            )
+            .await;
+            assert_eq!(out.state, State::Error, "{slug} {out:?}");
+            assert!(!out.error.is_empty(), "{slug}");
+            let body = address.trim_start_matches("kaspa:");
+            assert!(!format!("{out:?}").contains(body), "{slug} {out:?}");
+        }
+    }
 }

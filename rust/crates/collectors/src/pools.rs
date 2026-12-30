@@ -14,6 +14,7 @@ pub fn parse(slug: &str, input: &Input) -> Output {
         "2miners-etc" => two_miners(input, address),
         "herominers-kas" => hero_miners(input, "KAS", 8, hero_address(slug, address)),
         "herominers-prl" => hero_miners(input, "PRL", 8, hero_address(slug, address)),
+        "herominers-quantus" => hero_miners(input, "QTC", 12, hero_address(slug, address)),
         "ocean" => ocean(input, address),
         "supportxmr" => support_xmr(input, address),
         "unmineable" => unmineable(input, address),
@@ -148,11 +149,19 @@ fn pearl_address(address: &str) -> bool {
         .is_some_and(|s| s.len() == 58 && bech32(s))
 }
 
+// Quantus mainnet is SS58 with prefix 189, so an address is 49 base58 characters from "qz".
+fn quantus_address(address: &str) -> bool {
+    address
+        .strip_prefix("qz")
+        .is_some_and(|s| s.len() == 47 && base58(s))
+}
+
 /// Whether this is a payout address of that HeroMiners pool's coin.
 pub fn hero_address(slug: &str, address: &str) -> bool {
     match slug {
         "herominers-kas" => kaspa_address(address),
         "herominers-prl" => pearl_address(address),
+        "herominers-quantus" => quantus_address(address),
         _ => false,
     }
 }

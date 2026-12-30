@@ -181,6 +181,18 @@ fn readers() -> Vec<Reader> {
             &[],
         ),
         reader(
+            "herominers-quantus",
+            &[(
+                "address",
+                "qzjmcQVrYPcP4dUSCJuB7ASpoMbTqnphm2a9VwTbi45v1A3i6",
+            )],
+            vec![(
+                "/api/stats_address",
+                json!({"stats":{"balance":"250000000"}}),
+            )],
+            &[],
+        ),
+        reader(
             "honeygain",
             EMAIL,
             vec![

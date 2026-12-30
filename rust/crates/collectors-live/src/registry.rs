@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use cashpilot_store_server::is_secret_config_key;
 use sha2::{Digest, Sha256};
 
-/// All 22 server collectors matching `app/collectors/__init__.py:COLLECTOR_MAP`.
+/// All 23 server collectors matching `app/collectors/__init__.py:COLLECTOR_MAP`.
 pub const COLLECTOR_SLUGS: &[&str] = &[
     "anyone-protocol",
     "honeygain",
@@ -27,6 +27,7 @@ pub const COLLECTOR_SLUGS: &[&str] = &[
     "supportxmr",
     "herominers-kas",
     "herominers-prl",
+    "herominers-quantus",
     "2miners-etc",
     "unmineable",
     "idlepay",
@@ -63,6 +64,7 @@ pub fn collector_args(slug: &str) -> Option<&'static [&'static str]> {
         "supportxmr" => &["address"],
         "herominers-kas" => &["address"],
         "herominers-prl" => &["address"],
+        "herominers-quantus" => &["address"],
         "2miners-etc" => &["address"],
         "unmineable" => &["address", "coin"],
         _ => return None,

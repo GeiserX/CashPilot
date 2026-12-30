@@ -56,6 +56,7 @@ const COLLECTOR_ARGS: &[(&str, &[&str])] = &[
     ("supportxmr", &["address"]),
     ("herominers-kas", &["address"]),
     ("herominers-prl", &["address"]),
+    ("herominers-quantus", &["address"]),
     ("2miners-etc", &["address"]),
     ("unmineable", &["address", "coin"]),
 ];

@@ -1,4 +1,4 @@
-//! Live HTTP collector transport, registry, and all 22 server provider collectors
+//! Live HTTP collector transport, registry, and all 23 server provider collectors
 //! ported at parity from `app/collectors/*.py`.
 #![forbid(unsafe_code)]
 

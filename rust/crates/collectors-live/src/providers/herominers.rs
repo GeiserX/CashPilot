@@ -26,6 +26,12 @@ pub const PEARL: Pool = Pool {
     currency: "PRL",
 };
 
+pub const QUANTUS: Pool = Pool {
+    slug: "herominers-quantus",
+    base: "https://quantus.herominers.com",
+    currency: "QTC",
+};
+
 pub async fn collect(
     pool: &Pool,
     kwargs: &BTreeMap<String, String>,

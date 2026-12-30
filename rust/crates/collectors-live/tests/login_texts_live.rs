@@ -97,6 +97,18 @@ async fn live_missing_credentials_texts_match_3x() {
             "Enter the full PRL payout address your miner uses on HeroMiners.",
         ),
         (
+            "herominers-quantus",
+            &[("herominers-quantus_address", " ")],
+            Some(ErrorKind::Auth),
+            "Enter the full QTC payout address your miner uses on HeroMiners.",
+        ),
+        (
+            "herominers-quantus",
+            &[("herominers-quantus_address", "qzbad")],
+            Some(ErrorKind::Auth),
+            "Enter the full QTC payout address your miner uses on HeroMiners.",
+        ),
+        (
             "idlepay",
             &[("idlepay_email", " "), ("idlepay_password", "pw")],
             None,
