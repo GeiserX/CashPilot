@@ -368,7 +368,7 @@ class TestTheForm:
         assert "body.instances = instances" in self.JS
 
     def test_copy_actions_carry_the_instance(self):
-        assert 'data-a4="${inst.container.instance || 1}"' in self.JS
+        assert 'data-a4="${copy}"' in self.JS
         assert "function _instanceQuery(" in self.JS
 
     def test_the_dispatcher_passes_a_fourth_argument(self):

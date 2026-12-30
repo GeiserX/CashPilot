@@ -958,6 +958,14 @@ class TestAttentionList:
         assert tags.count("Degraded") == 3
         assert "No reading" in tags
 
+    def test_no_last_figure_is_promised_when_none_was_ever_read(self):
+        svc = _pawns(account_disabled=False)
+        shown = _attention({**svc, "balance_known": True})["html"]
+        assert "The figure shown is the last one it read" in shown
+        never = _attention({**svc, "balance_known": False})["html"]
+        assert "the last one it read" not in never
+        assert "read this balance — check the earnings-tracking credentials" in never
+
     def test_stopped_everywhere_offers_no_stop(self):
         svc = _pawns(account_disabled=True)
         for inst in svc["instance_details"]:

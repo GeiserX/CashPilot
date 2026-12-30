@@ -1537,7 +1537,10 @@ CASHPILOT_WORKER_NAME=server-name</code>
       html += `<div class="iso-group"><span class="iso-label">${t('fleet.iso.internet')}</span><span class="iso-target ${r.internet.reachable ? 'iso-ok' : 'iso-fail'}"><span class="mono">${esc(r.internet.address)}</span> <span class="iso-state">${r.internet.reachable ? t('fleet.iso.works') : t('fleet.iso.internet_failed')}</span></span></div>`;
     }
     for (const f of r.findings || []) {
-      html += `<div class="iso-line ${f.exposure ? 'text-fail' : 'text-warn'}">${esc(f.detail)} <a href="${esc(f.docs)}" target="_blank" rel="noopener noreferrer">${t('fleet.iso.how_to_fix')}</a></div>`;
+      // Link only an https:// page; show the finding without a link otherwise.
+      const docs = typeof f.docs === 'string' && /^https:\/\//i.test(f.docs) ? f.docs : '';
+      const docsLink = docs ? ` <a href="${esc(docs)}" target="_blank" rel="noopener noreferrer">${t('fleet.iso.how_to_fix')}</a>` : '';
+      html += `<div class="iso-line ${f.exposure ? 'text-fail' : 'text-warn'}">${esc(f.detail)}${docsLink}</div>`;
     }
     const m = r.node_firewall;
     if (m) {
@@ -1581,10 +1584,11 @@ CASHPILOT_WORKER_NAME=server-name</code>
   }
 
   function fmtBytes(b) {
-    if (!b || b < 1024) return (b || 0) + ' B';
-    if (b < 1048576) return (b / 1024).toFixed(1) + ' KB';
-    if (b < 1073741824) return (b / 1048576).toFixed(1) + ' MB';
-    return (b / 1073741824).toFixed(2) + ' GB';
+    const n = Number(b);
+    if (!Number.isFinite(n) || n < 1024) return (Number.isFinite(n) ? n : 0) + ' B';
+    if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+    if (n < 1073741824) return (n / 1048576).toFixed(1) + ' MB';
+    return (n / 1073741824).toFixed(2) + ' GB';
   }
 
   function renderApps(apps, isOnline, lastSeen) {

@@ -946,7 +946,7 @@ async fn check_bell(case: &str, sql: &str) {
         } else {
             &env.owner_cookie
         };
-        let (status, body) = send(
+        let (status, mut body) = send(
             &env.app,
             Method::GET,
             "/api/collector-alerts",
@@ -957,6 +957,12 @@ async fn check_bell(case: &str, sql: &str) {
         )
         .await;
         assert_eq!(status, StatusCode::OK);
+        if case == "tax_payout" {
+            // No reading is left, so the refused login was never read. 3.x has no such field.
+            let honeygain = body["alerts"][2].as_object_mut().unwrap();
+            assert_eq!(honeygain["platform"], "honeygain");
+            assert_eq!(honeygain.remove("never_read"), Some(json!(true)));
+        }
         assert_eq!(&body, expected, "{case}/{role}");
     }
     env.shutdown().await;

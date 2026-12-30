@@ -89,7 +89,7 @@ const run = new Function(
    ${grab('function pollKey')}
    ${grab('function disabledAccountAnchor')}
    ${grab('function hasReferral')}
-   ${grab('function accountLink')}
+   ${grab('function webLink')}${grab('function accountLink')}
    ${grab('function accountDisabledItem')}
    ${grab('function stoppableCopies')}
    ${grab('function pollControlKey')}
