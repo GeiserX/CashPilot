@@ -3902,30 +3902,41 @@ fn query_windows_task_xml() -> Result<Option<String>, String> {
     crate::task_read::read(read_windows_task_xml)
 }
 
-/// How long one try of the scheduled task query may take. There are two tries at most, so both
-/// together take less than a minute.
+/// How long the first and the second try of the scheduled task query may take. The second one has
+/// as long as every other command, so a computer that is only slow still gets its answer.
 #[cfg(target_os = "windows")]
-const TASK_QUERY_TRY: Duration = Duration::from_secs(20);
+const TASK_QUERY_TRIES: [Duration; 2] = [Duration::from_secs(20), SUPERVISOR_COMMAND_TIMEOUT];
 
-/// Run a query, and once more only when the first try did not end within `limit`. A busy computer
-/// can take that long to start the first one. Any other failure is the answer at once.
+/// A try of that query that takes longer than this says so.
+#[cfg(target_os = "windows")]
+const TASK_QUERY_SLOW: Duration = Duration::from_secs(5);
+
+/// Run a query, and once more only when the first try did not end within its limit. A busy
+/// computer can take that long to start the first one. Any other failure is the answer at once.
+/// `log` gets a line about a try that did not end in time or took longer than `slow`.
 #[cfg(any(target_os = "windows", test))]
 fn try_again_after_a_timeout<T>(
     what: &str,
-    limit: Duration,
+    limits: [Duration; 2],
+    slow: Duration,
+    mut log: impl FnMut(String),
     mut query: impl FnMut(&str, Duration) -> Result<T, String>,
 ) -> Result<T, String> {
-    use std::io::Write;
-    let mut timed = |number: u8| {
+    let mut timed = |number: u8, limit: Duration| {
         let began = std::time::Instant::now();
         let answer = query(what, limit);
-        let took = began.elapsed().as_millis();
-        let _ = writeln!(std::io::stderr(), "{what}: try {number} took {took}ms");
-        answer
+        let took = began.elapsed();
+        let too_long = crate::helper::command_timed_out(what, limit);
+        let timed_out = matches!(&answer, Err(e) if *e == too_long);
+        if timed_out || took > slow {
+            log(format!("{what}: try {number} took {}ms", took.as_millis()));
+        }
+        (answer, timed_out)
     };
-    match timed(1) {
-        Err(e) if e == crate::helper::command_timed_out(what, limit) => timed(2),
-        answer => answer,
+    let [first, second] = limits;
+    match timed(1, first) {
+        (_, true) => timed(2, second).0,
+        (answer, false) => answer,
     }
 }
 
@@ -3965,7 +3976,12 @@ fn read_windows_task_xml() -> Result<Option<String>, String> {
     let encoded = STANDARD.encode(utf16_bytes);
     let out = try_again_after_a_timeout(
         "the PowerShell scheduled task query",
-        TASK_QUERY_TRY,
+        TASK_QUERY_TRIES,
+        TASK_QUERY_SLOW,
+        |line| {
+            use std::io::Write;
+            let _ = writeln!(std::io::stderr(), "{line}");
+        },
         |what, limit| {
             let mut cmd = std::process::Command::new("powershell.exe");
             cmd.args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded]);
@@ -4318,7 +4334,9 @@ mod second_try {
     use crate::helper::run_command_with_timeout;
     use std::process::Command;
 
-    const LIMIT: Duration = Duration::from_millis(1500);
+    const LIMITS: [Duration; 2] = [Duration::from_millis(500), Duration::from_millis(900)];
+    /// No try here takes this long.
+    const NEVER: Duration = Duration::from_secs(3600);
 
     /// It runs for a minute when nobody ends it.
     fn hangs(what: &str, limit: Duration) -> Result<bool, String> {
@@ -4331,49 +4349,95 @@ mod second_try {
         run_command_with_timeout(command, limit, what).map(|out| out.status.success())
     }
 
-    /// The answer, and how many tries it took.
+    struct Asked {
+        answer: Result<bool, String>,
+        /// The limit of each try.
+        limits: Vec<Duration>,
+        /// The start of each line, without the time.
+        lines: Vec<String>,
+    }
+
     fn ask(
-        answers: impl Fn(u8, &str, Duration) -> Result<bool, String>,
-    ) -> (Result<bool, String>, u8) {
-        let mut tries = 0;
-        let answer = try_again_after_a_timeout("the query", LIMIT, |what, limit| {
-            tries += 1;
-            answers(tries, what, limit)
-        });
-        (answer, tries)
+        slow: Duration,
+        answers: impl Fn(usize, &str, Duration) -> Result<bool, String>,
+    ) -> Asked {
+        let (mut limits, mut lines) = (Vec::new(), Vec::new());
+        let answer = try_again_after_a_timeout(
+            "the query",
+            LIMITS,
+            slow,
+            |line| {
+                let (start, time) = line.split_once(" took ").unwrap();
+                assert!(time.strip_suffix("ms").unwrap().parse::<u64>().is_ok());
+                lines.push(start.to_owned());
+            },
+            |what, limit| {
+                limits.push(limit);
+                answers(limits.len(), what, limit)
+            },
+        );
+        Asked {
+            answer,
+            limits,
+            lines,
+        }
     }
 
     #[test]
-    fn the_second_try_can_answer_after_the_first_one_hangs() {
-        let answer = ask(|number, what, limit| match number {
+    fn the_second_try_has_longer_and_can_answer_after_the_first_one_hangs() {
+        let asked = ask(NEVER, |number, what, limit| match number {
             1 => hangs(what, limit),
             _ => Ok(true),
         });
-        assert_eq!(answer, (Ok(true), 2));
+        assert_eq!(asked.answer, Ok(true));
+        assert_eq!(asked.limits, LIMITS);
+        assert_eq!(asked.lines, ["the query: try 1"]);
     }
 
     #[test]
     fn two_tries_that_hang_are_a_timeout() {
-        let refused = Err("the query timed out after 1500ms".to_owned());
-        assert_eq!(ask(|_, what, limit| hangs(what, limit)), (refused, 2));
+        let asked = ask(NEVER, |_, what, limit| hangs(what, limit));
+        let refused = "the query timed out after 900ms".to_owned();
+        assert_eq!(asked.answer, Err(refused));
+        assert_eq!(asked.limits, LIMITS);
+        assert_eq!(asked.lines, ["the query: try 1", "the query: try 2"]);
     }
 
     #[test]
-    fn an_answer_or_another_failure_gets_no_second_try() {
-        assert_eq!(ask(|_, _, _| Ok(true)), (Ok(true), 1));
-        let missing = |_: u8, what: &str, limit| {
+    fn an_answer_or_another_failure_gets_no_second_try_and_no_line() {
+        let once = |answer: &dyn Fn(&str, Duration) -> Result<bool, String>| {
+            let asked = ask(NEVER, |_, what, limit| answer(what, limit));
+            assert_eq!(asked.limits, LIMITS[..1]);
+            assert!(asked.lines.is_empty(), "{:?}", asked.lines);
+            asked.answer
+        };
+        assert_eq!(once(&|_, _| Ok(true)), Ok(true));
+        let missing = once(&|what, limit| {
             run_command_with_timeout(Command::new("cashpilot-no-such-program"), limit, what)
                 .map(|out| out.status.success())
-        };
-        let (answer, tries) = ask(missing);
-        assert!(answer.unwrap_err().starts_with("failed to run the query: "));
-        assert_eq!(tries, 1);
-        // The output of a program that has ended is another failure, though it names a limit too.
-        let open = "the query exited but its output was not closed within 1500ms";
-        assert_eq!(
-            ask(|_, _, _| Err(open.to_owned())),
-            (Err(open.to_owned()), 1)
+        });
+        assert!(
+            missing
+                .unwrap_err()
+                .starts_with("failed to run the query: ")
         );
+        // The output of a program that has ended is another failure, though it names a limit too.
+        let open = Err("the query exited but its output was not closed within 500ms".to_owned());
+        assert_eq!(once(&|_, _| open.clone()), open);
+        // This is not the limit of the first try.
+        let other = Err("the query timed out after 900ms".to_owned());
+        assert_eq!(once(&|_, _| other.clone()), other);
+    }
+
+    #[test]
+    fn a_slow_answer_gets_a_line_and_no_second_try() {
+        let asked = ask(Duration::from_millis(10), |_, _, _| {
+            std::thread::sleep(Duration::from_millis(50));
+            Ok(true)
+        });
+        assert_eq!(asked.answer, Ok(true));
+        assert_eq!(asked.limits, LIMITS[..1]);
+        assert_eq!(asked.lines, ["the query: try 1"]);
     }
 }
 
