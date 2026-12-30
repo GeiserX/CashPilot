@@ -66,7 +66,7 @@ secrets supplied separately. Neither `/data` backup captures these settings.
 For example, if you use `CASHPILOT_UI_PORT=8088`, losing `.env` puts the
 dashboard back on port 8080. Restore the files together **before** running
 Compose. Check `CASHPILOT_BIND_ADDR` and any host paths against the new
-machine. With the default loopback address, open http://localhost:8088
+machine. With the default loopback address, open `http://localhost:8088`
 after the restore.
 
 With the standard compose file, the UI and local worker also share

@@ -65,7 +65,7 @@ Tarayıcınızda [http://localhost:8080](http://localhost:8080) adresine gidin. 
     docker compose up -d
     ```
 
-    Ardından http://localhost:8088 adresini açın. Değeri `.env` içinde tutun, çünkü
+    Ardından `http://localhost:8088` adresini açın. Değeri `.env` içinde tutun, çünkü
     uygulama içi güncelleme kabuğunuzu değil o dosyayı okur. (`printf` yeni satırla
     başlar, böylece satır mevcut bir `.env` dosyasının son satırına asla eklenmez.)
 

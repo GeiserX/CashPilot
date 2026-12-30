@@ -65,7 +65,7 @@ Das startet drei dauerhaft laufende Container. Vor ihnen läuft bei jedem `up` e
     docker compose up -d
     ```
 
-    Öffne dann http://localhost:8088. Lass den Wert in `.env` stehen, denn das
+    Öffne dann `http://localhost:8088`. Lass den Wert in `.env` stehen, denn das
     In-App-Update liest diese Datei und nicht deine Shell. (`printf` beginnt mit einem
     Zeilenumbruch, damit die Zeile nie an die letzte Zeile einer vorhandenen `.env` angehängt wird.)
 

@@ -65,7 +65,7 @@ Otwórz w przeglądarce [http://localhost:8080](http://localhost:8080). Poniewa�
     docker compose up -d
     ```
 
-    Potem otwórz http://localhost:8088. Zostaw tę wartość w `.env`, ponieważ
+    Potem otwórz `http://localhost:8088`. Zostaw tę wartość w `.env`, ponieważ
     aktualizacja z poziomu aplikacji czyta ten plik, a nie twoją powłokę. (`printf` zaczyna się od
     znaku nowej linii, żeby wpis nigdy nie skleił się z ostatnią linią istniejącego `.env`.)
 

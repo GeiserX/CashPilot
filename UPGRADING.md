@@ -148,7 +148,8 @@ upgrading the guest will follow. The steps below are for ordinary Docker
 hosts.
 
 1. The server steps above already upgraded the proxy and the worker on the
-   server host. Check that this worker is online in **Fleet** before you go on.
+   server host. Check that this worker is online in **Fleet** and
+   shows no Docker warning before you go on.
    On each additional host, download `docker-compose.worker.yml`
    and `SHA256SUMS` from the same release. Check the file as above,
    using `shasum -a 256 docker-compose.worker.yml` on macOS. Put it in the old install directory and keep the worker's

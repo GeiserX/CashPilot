@@ -50,7 +50,7 @@ This starts three long-running containers.
 
 Navigate to [http://localhost:8080](http://localhost:8080) in your browser. Since no account exists yet, you land on the welcome page, which creates the owner account.
 
-On a headless server, the dashboard listens on the server's loopback only. Open a tunnel from your own computer first, then browse http://localhost:8080 there: `ssh -L 8080:localhost:8080 <your-server>`.
+On a headless server, the dashboard listens on the server's loopback only. Open a tunnel from your own computer first, then browse `http://localhost:8080` there: `ssh -L 8080:localhost:8080 <your-server>`.
 
 !!! tip "Port 8080 already in use?"
     Choose another host port in a `.env` file next to `docker-compose.yml`,
@@ -61,7 +61,7 @@ On a headless server, the dashboard listens on the server's loopback only. Open 
     docker compose up -d
     ```
 
-    Then open http://localhost:8088. Keep the value in `.env`, because the
+    Then open `http://localhost:8088`. Keep the value in `.env`, because the
     in-app update reads that file and not your shell. (`printf` starts with a
     newline so the line never joins the last one of an existing `.env`.)
 

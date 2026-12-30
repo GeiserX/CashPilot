@@ -65,7 +65,7 @@ Buka [http://localhost:8080](http://localhost:8080) di browser Anda. Karena belu
     docker compose up -d
     ```
 
-    Lalu buka http://localhost:8088. Simpan nilai itu di `.env`, karena
+    Lalu buka `http://localhost:8088`. Simpan nilai itu di `.env`, karena
     pembaruan dari dalam aplikasi membaca file tersebut, bukan shell Anda. (`printf` diawali
     baris baru agar baris itu tidak pernah menyambung ke baris terakhir dari `.env` yang sudah ada.)
 

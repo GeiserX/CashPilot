@@ -5,7 +5,7 @@
 
 > **Category:** Bandwidth Sharing | **Status:** Dead
 >
-> **Website:** www.packetshare.io (now a parked domain, not linked)
+> **Website:** `www.packetshare.io` (now a parked domain, not linked)
 
 > **What to run instead.** PacketShare no longer pays. These bandwidth-sharing apps are live in the catalog and start in Docker: [EarnFM](https://earn.fm/ref/GEISYB91) ([guide](earnfm.md)), [PacketStream](https://packetstream.io/?psr=7xgZ) ([guide](packetstream.md)) and [Traffmonetizer](https://traffmonetizer.io/?aff=2111758) ([guide](traffmonetizer.md)). CashPilotClub (formerly CashPilot) is free and open source. It starts them from one dashboard and reads their balances into one history. On a new Docker install it fences the apps it starts off your home network. [Get CashPilotClub](https://cashpilot.club/) or see [every live service](index.md).
 >
