@@ -108,7 +108,7 @@ pub fn node_totals_from_conn(
         let net_val = net.unwrap_or(0.0);
         let fees_val = fees.unwrap_or(0.0);
         let history = net_val + fees_val;
-        let fee_share = (history > 0.0).then(|| fees_val / history);
+        let fee_share = (history > 0.0).then_some(fees_val / history);
         totals.insert(
             platform,
             NodeTotal {

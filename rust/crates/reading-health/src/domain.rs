@@ -21,7 +21,7 @@ fn tenth(value: f64) -> f64 {
 impl HealthCounts {
     fn uptime(&self) -> Option<f64> {
         (self.total_checks > 0)
-            .then(|| self.uptime_checks as f64 / self.total_checks as f64 * 100.0)
+            .then_some(self.uptime_checks as f64 / self.total_checks as f64 * 100.0)
     }
 
     pub fn uptime_pct(&self) -> Option<f64> {
