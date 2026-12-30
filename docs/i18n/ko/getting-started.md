@@ -5,7 +5,7 @@ source_hash: 394dce27a20d
 
 ## 사전 요구 사항 { #prerequisites }
 
-- **Docker**와 **Compose v2 플러그인 2.23.1 이상 버전**이 필요합니다.
+- **Docker**와 **Compose v2 플러그인 2.24.0 이상 버전**이 필요합니다.
   `docker compose version`으로 확인합니다. 이전 버전은 compose 파일 안의 인라인 설정을
   읽지 못합니다. Docker Desktop에는 이 플러그인이 포함되어 있습니다. Linux의 기본
   Docker Engine에서는 Docker의 패키지 저장소에서 설치합니다

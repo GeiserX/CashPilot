@@ -3,8 +3,10 @@
 ## Prerequisites
 
 - **Docker** with the **Compose v2 plugin, version 2.24.0 or newer**. Check
-  with `docker compose version`. Older versions cannot read the inline config
-  in the compose file. Docker Desktop includes the plugin. On a bare Docker
+  with `docker compose version`. Older versions stop at the lines that make the
+  `.env` file optional. If you have 2.20.1 to 2.23.3, for example on a Synology
+  NAS, use [the file for older versions](older-docker-compose.md).
+  Docker Desktop includes the plugin. On a bare Docker
   Engine on Linux, install it from Docker's package repository
   (<https://docs.docker.com/compose/install/linux/>). On macOS with Colima,
   install it with Homebrew and link it as a Docker plugin:

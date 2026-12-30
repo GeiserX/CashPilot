@@ -5,7 +5,7 @@ source_hash: 394dce27a20d
 
 ## Prasyarat { #prerequisites }
 
-- **Docker** dengan **plugin Compose v2, versi 2.23.1 atau lebih baru**. Periksa
+- **Docker** dengan **plugin Compose v2, versi 2.24.0 atau lebih baru**. Periksa
   dengan `docker compose version`. Versi yang lebih lama tidak dapat membaca konfigurasi
   inline di file compose. Docker Desktop sudah menyertakan plugin ini. Pada Docker
   Engine biasa di Linux, pasang plugin dari repositori paket Docker

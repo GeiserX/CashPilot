@@ -5,7 +5,7 @@ source_hash: 394dce27a20d
 
 ## Pré-requisitos { #prerequisites }
 
-- **Docker** com o **plugin Compose v2, versão 2.23.1 ou mais recente**. Verifique
+- **Docker** com o **plugin Compose v2, versão 2.24.0 ou mais recente**. Verifique
   com `docker compose version`. Versões mais antigas não conseguem ler a configuração
   inline do arquivo compose. O Docker Desktop já inclui o plugin. Em um Docker
   Engine puro no Linux, instale-o pelo repositório de pacotes do Docker

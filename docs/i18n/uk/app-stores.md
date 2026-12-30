@@ -20,7 +20,7 @@ CashPilotClub можна встановити з магазину застосу
 
 ### Unraid Community Applications { #unraid-community-applications }
 
-Для Unraid потрібна ліцензія. Якщо у вас її ще немає, ви можете купити її за нашим [реферальним посиланням](https://unraid.net/pricing?via=b4de8c). Реферальне посилання: CashPilotClub отримує 10% вартості ліцензії, без додаткових витрат для вас.
+Для Unraid потрібна ліцензія. Якщо у вас її ще немає, ви можете купити її за нашим [реферальним посиланням](https://unraid.net/pricing?via=b4de8c). Реферальне посилання: CashPilotClub може отримати комісію без додаткових витрат для вас.
 
 Знайдіть **CashPilot** на вкладці Apps і встановіть три шаблони:
 `cashpilot` (панель), `cashpilot-socket-proxy` і `cashpilot-worker`.

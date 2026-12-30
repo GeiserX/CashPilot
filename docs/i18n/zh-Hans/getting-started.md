@@ -5,7 +5,7 @@ source_hash: 394dce27a20d
 
 ## 前提条件 { #prerequisites }
 
-- **Docker**，并带有 **Compose v2 插件，版本 2.23.1 或更高**。用
+- **Docker**，并带有 **Compose v2 插件，版本 2.24.0 或更高**。用
   `docker compose version` 检查。旧版本无法读取 compose 文件中的内联配置。
   Docker Desktop 已包含该插件。在 Linux 上只装了 Docker Engine 时，请从 Docker
   的软件包仓库安装它

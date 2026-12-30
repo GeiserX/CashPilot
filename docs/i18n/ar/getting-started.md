@@ -5,7 +5,7 @@ source_hash: 394dce27a20d
 
 ## المتطلبات المسبقة { #prerequisites }
 
-- **Docker** مع **إضافة Compose v2، الإصدار 2.23.1 أو أحدث**. تحقّق من ذلك
+- **Docker** مع **إضافة Compose v2، الإصدار 2.24.0 أو أحدث**. تحقّق من ذلك
   بالأمر `docker compose version`. لا تستطيع الإصدارات الأقدم قراءة الإعدادات
   المضمّنة في ملف compose. يتضمّن Docker Desktop هذه الإضافة. على Docker
   Engine مجرّد على Linux، ثبّتها من مستودع حزم Docker

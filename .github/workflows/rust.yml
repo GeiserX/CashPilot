@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "rust/**"
+      - "rust-toolchain.toml"
       # The Rust build embeds the web translations, themes, static assets and service catalog.
       - "app/i18n/**"
       - "app/themes.json"
@@ -85,10 +86,9 @@ jobs:
     needs: dedup
     if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' }}
     runs-on: ${{ matrix.os }}
-    # Full runs take 33 to 50 minutes on Ubuntu and Windows. A limit of 50 cut off runs whose
-    # tests had all passed, while they saved the build cache.
-    # Windows needs about 10 more for the upgrade tests, which end an upgrade at each of its steps.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 90 || 75 }}
+    # A full run without a build cache takes up to 75 minutes on Windows, 65 on macOS and 55 on
+    # Ubuntu, and a slow runner needs more. A tighter limit cut off runs whose tests had all passed.
+    timeout-minutes: 110
     strategy:
       fail-fast: false
       matrix:
@@ -666,9 +666,9 @@ jobs:
           stage=$(mktemp -d)
           trap 'rm -rf -- "$stage"' EXIT
           export HOME="$stage" DOCKER_CONFIG="$stage/config"
-          docker pull debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+          docker pull debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
           docker pull codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a
-          docker image inspect --format '{{.Id}}' debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+          docker image inspect --format '{{.Id}}' debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
           for role in server worker; do
             recipe=Dockerfile
             if [ "$role" = worker ]; then recipe=Dockerfile.worker; fi

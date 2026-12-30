@@ -5,7 +5,7 @@ source_hash: 394dce27a20d
 
 ## Требования { #prerequisites }
 
-- **Docker** с **плагином Compose v2 версии 2.23.1 или новее**. Проверьте
+- **Docker** с **плагином Compose v2 версии 2.24.0 или новее**. Проверьте
   командой `docker compose version`. Более старые версии не умеют читать встроенную конфигурацию
   в файле compose. Docker Desktop уже включает этот плагин. На голом Docker
   Engine в Linux установите его из репозитория пакетов Docker

@@ -1,11 +1,11 @@
 # WizardGain
 
 > [!CAUTION]
-> **Dead:** the site went into indefinite maintenance in March 2026 and the domain has had no name servers since at least August 2026. Deployment is blocked. This guide is kept for reference only.
+> **Dead:** the site went into indefinite maintenance in March 2026. It answers again, but it now sells proxy bandwidth to companies and offers no public accounts (checked in December 2026). Deployment is blocked. This guide is kept for reference only.
 
 > **Category:** Bandwidth Sharing | **Status:** Dead
 >
-> **Website:** wizardgain.com (no longer resolves, not linked)
+> **Website:** wizardgain.com (a different offer now, not linked)
 
 > **What to run instead.** WizardGain no longer pays. These bandwidth-sharing apps are live in the catalog and start in Docker: [EarnFM](https://earn.fm/ref/GEISYB91) ([guide](earnfm.md)), [PacketStream](https://packetstream.io/?psr=7xgZ) ([guide](packetstream.md)) and [Traffmonetizer](https://traffmonetizer.io/?aff=2111758) ([guide](traffmonetizer.md)). CashPilotClub (formerly CashPilot) is free and open source. It starts them from one dashboard and reads their balances into one history. On a new Docker install it fences the apps it starts off your home network. [Get CashPilotClub](https://cashpilot.club/) or see [every live service](index.md).
 >
@@ -39,7 +39,7 @@ WizardGain turns your unused internet bandwidth into a recurring revenue stream.
 
 ### 1. Create an account
 
-Not possible: wizardgain.com no longer resolves.
+Not possible: wizardgain.com offers no public accounts.
 
 ### 2. Deploy with CashPilotClub
 

@@ -4827,9 +4827,10 @@
           "slug": "wizardgain",
           "category": "bandwidth",
           "status": "dead",
+          "resurrection_checked": "2026-12-29",
           "website": "https://wizardgain.com",
           "description": "WizardGain turns your unused internet bandwidth into a recurring revenue stream. Uses email-based authentication. Pays in cryptocurrency. Official Docker image available as wizardgain/worker.\n",
-          "short_description": "Bandwidth sharing - SITE GONE, domain has no name servers",
+          "short_description": "Bandwidth sharing - CLOSED, the site offers no accounts to individuals",
           "referral": {
             "signup_url": "https://wizardgain.com"
           },
@@ -8333,8 +8334,7 @@
             "browser-extension",
             "windows",
             "macos",
-            "linux",
-            "android"
+            "linux"
           ],
           "collector": {
             "type": "manual",
@@ -18182,9 +18182,10 @@
           "slug": "wizardgain",
           "category": "bandwidth",
           "status": "dead",
+          "resurrection_checked": "2026-12-29",
           "website": "https://wizardgain.com",
           "description": "WizardGain turns your unused internet bandwidth into a recurring revenue stream. Uses email-based authentication. Pays in cryptocurrency. Official Docker image available as wizardgain/worker.\n",
-          "short_description": "Bandwidth sharing - SITE GONE, domain has no name servers",
+          "short_description": "Bandwidth sharing - CLOSED, the site offers no accounts to individuals",
           "referral": {
             "signup_url": "https://wizardgain.com"
           },
@@ -21688,8 +21689,7 @@
             "browser-extension",
             "windows",
             "macos",
-            "linux",
-            "android"
+            "linux"
           ],
           "collector": {
             "type": "manual",
@@ -40005,8 +40005,7 @@
             "browser-extension",
             "windows",
             "macos",
-            "linux",
-            "android"
+            "linux"
           ],
           "collector": {
             "type": "manual",

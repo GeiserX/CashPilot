@@ -21,8 +21,8 @@ keeps its old referral code until you redeploy it.
 
 - With the code, unMineable lowers your platform fee from 1% to 0.75%. You keep
   99.25% of your mining rewards.
-- unMineable pays the code's owner, CashPilotClub's maintainer, 0.25% of your
-  mining rewards. That money funds CashPilotClub.
+- unMineable pays CashPilotClub's maintainer a commission for the referral.
+  That money funds CashPilotClub.
 - See [unMineable's referral terms](https://unmineable.com/referrals) for the fee schedule and how to apply a code.
 
 If you do not want to use the code, run XMRig yourself instead of this entry.

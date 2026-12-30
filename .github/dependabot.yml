@@ -63,6 +63,17 @@ updates:
         applies-to: security-updates
         patterns:
           - '*'
+  # The Rust version in rust-toolchain.toml. A new one brings new lints, so the PR
+  # can need changes in the code before it is green.
+  - package-ecosystem: rust-toolchain
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: deps
+    labels:
+      - dependencies
+      - automated
   # The two development packages (typescript, vite) that check and build the
   # Desktop screens. None of them ships in the app.
   - package-ecosystem: npm

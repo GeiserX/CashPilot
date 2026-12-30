@@ -5,7 +5,7 @@ source_hash: 394dce27a20d
 
 ## Vereisten { #prerequisites }
 
-- **Docker** met de **Compose v2-plugin, versie 2.23.1 of nieuwer**. Controleer
+- **Docker** met de **Compose v2-plugin, versie 2.24.0 of nieuwer**. Controleer
   dat met `docker compose version`. Oudere versies kunnen de inline configuratie
   in het compose-bestand niet lezen. Docker Desktop bevat de plugin. Op een kale Docker
   Engine op Linux installeer je hem uit de pakketrepository van Docker

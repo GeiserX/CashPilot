@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "rust/**"
+      - "rust-toolchain.toml"
       - ".github/workflows/rust-desktop.yml"
   push:
     # Lanes run on Linux only, trains on every system: see rust.yml.
