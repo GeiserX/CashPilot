@@ -1383,8 +1383,18 @@ async fn client_disconnect_mid_deploy_still_completes_cleanly() {
         drop(stream); // Client disconnects mid-deploy!
     }
 
-    // Wait for the spawned deploy task to finish cleanly.
-    tokio::time::sleep(Duration::from_millis(450)).await;
+    // The deploy goes on without its client. Wait until the replaced container is gone and the
+    // new one runs; how long that takes depends on how busy the machine is.
+    let finished = |g: &FakeDockerState| {
+        g.find_id("cashpilot-honeygain-replaced").is_none()
+            && g.find_id("cashpilot-honeygain").is_some_and(|id| {
+                id != "old-hg-dc" && g.containers[&id]["State"]["Status"] == "running"
+            })
+    };
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    while !finished(&docker_state.lock().unwrap()) && std::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     let g = docker_state.lock().unwrap();
     assert!(
         g.find_id("cashpilot-honeygain-replaced").is_none(),
