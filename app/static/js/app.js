@@ -322,10 +322,11 @@ const CP = (() => {
   }
 
   function sanitizeHint(html) {
-    const el = document.createElement('div');
+    // Parse the hint in a template, then filter it.
+    const el = document.createElement('template');
     el.innerHTML = html;
     const allowedSchemes = ['http:', 'https:', 'mailto:'];
-    el.querySelectorAll('*').forEach(node => {
+    el.content.querySelectorAll('*').forEach(node => {
       if (!['A', 'B', 'CODE'].includes(node.tagName)) {
         node.replaceWith(document.createTextNode(node.textContent));
         return;
@@ -2814,8 +2815,9 @@ const CP = (() => {
   function renderServiceRow(svc, bk) {
     const isExternal = svc.container_status === 'external';
     const isMissing = svc.container_status === 'missing';
-    const statusClass = isExternal ? 'external' : (svc.container_status || 'stopped').toLowerCase();
-    const statusLabel = isExternal ? t('app.status.external') : statusLabelOf(statusClass);
+    const status = isExternal ? 'external' : (svc.container_status || 'stopped').toLowerCase();
+    const statusClass = escapeHtml(status);
+    const statusLabel = isExternal ? t('app.status.external') : escapeHtml(statusLabelOf(status));
     const instances = svc.instances || 0;
     const details = svc.instance_details || [];
     const isMulti = details.length > 1;
@@ -2865,11 +2867,11 @@ const CP = (() => {
     const deltaSign = delta > 0 ? '+' : '';
     // Money deltas are deliberately uncoloured: colour on this page means state
     // (ok / warn / fail) only, so a rise or dip carries just its sign.
-    const deltaStr = delta !== 0 ? `${deltaSign}${formatCurrency(delta, currency)}` : '<span class="muted">&mdash;</span>';
+    const deltaStr = delta !== 0 ? `${deltaSign}${escapeHtml(formatCurrency(delta, currency))}` : '<span class="muted">&mdash;</span>';
     const displayBalance = signupBonus > 0 ? balanceAdj : balance;
     const nativeLabel = formatNative(displayBalance, currency);
     const bonusLabel = signupBonus > 0
-      ? `<div class="cell-sub">${t('app.row.promo', { amount: `\u2212${formatCurrency(signupBonus, currency)}` })}</div>`
+      ? `<div class="cell-sub">${t('app.row.promo', { amount: `\u2212${escapeHtml(formatCurrency(signupBonus, currency))}` })}</div>`
       : '';
     // Image drift: the running container no longer matches the catalog image
     // (provider migrated or re-pinned). Prompt a re-deploy — otherwise a retired
@@ -2920,11 +2922,11 @@ const CP = (() => {
     } else if (nativeLabel && formatCurrency(displayBalance, currency).includes(currency)) {
       // No price for this unit, so the "converted" figure already IS the
       // native one. Printing it twice read as two different numbers.
-      balanceHtml = `${formatCurrency(displayBalance, currency)}<div class="cell-sub">${t('app.row.no_price')}${cashOutHtml}</div>${ageLabel}${bonusLabel}${disconnectedLabel}`;
+      balanceHtml = `${escapeHtml(formatCurrency(displayBalance, currency))}<div class="cell-sub">${t('app.row.no_price')}${cashOutHtml}</div>${ageLabel}${bonusLabel}${disconnectedLabel}`;
     } else if (nativeLabel) {
-      balanceHtml = `${formatCurrency(displayBalance, currency)}<div class="cell-sub">${nativeLabel}${cashOutHtml}</div>${ageLabel}${bonusLabel}${disconnectedLabel}`;
+      balanceHtml = `${escapeHtml(formatCurrency(displayBalance, currency))}<div class="cell-sub">${escapeHtml(nativeLabel)}${cashOutHtml}</div>${ageLabel}${bonusLabel}${disconnectedLabel}`;
     } else {
-      balanceHtml = `${formatCurrency(displayBalance, currency)}${cashOutHtml}${ageLabel}${bonusLabel}${disconnectedLabel}`;
+      balanceHtml = `${escapeHtml(formatCurrency(displayBalance, currency))}${cashOutHtml}${ageLabel}${bonusLabel}${disconnectedLabel}`;
     }
 
     // CPU/Memory — skip for external and missing; show avg for multi-instance
@@ -2952,8 +2954,8 @@ const CP = (() => {
       cpuStr = `<span title="${avgTitle}">~${avgCpu}%</span>`;
       memStr = `<span title="${avgTitle}">~${avgMem} MB</span>`;
     } else {
-      cpuStr = `${svc.cpu}%`;
-      memStr = svc.memory;
+      cpuStr = `${escapeHtml(svc.cpu)}%`;
+      memStr = escapeHtml(svc.memory);
     }
 
     // Payout progress
@@ -2975,7 +2977,7 @@ const CP = (() => {
     const eligible = co.eligible === true;
     const pctToMin = comparable && minAmount > 0 ? Math.min(100, (balance / minAmount) * 100) : 0;
     const progressBar = comparable && minAmount > 0 ? `
-      <div class="payout-progress" title="${formatCurrency(balance, currency)} / ${formatCurrency(minAmount, currency)}">
+      <div class="payout-progress" title="${escapeHtml(formatCurrency(balance, currency))} / ${escapeHtml(formatCurrency(minAmount, currency))}">
         <div class="payout-progress-bar ${eligible ? 'eligible' : ''}" style="width:${pctToMin.toFixed(0)}%"></div>
       </div>
       <span class="payout-label">${pctToMin.toFixed(0)}%</span>
@@ -3079,13 +3081,15 @@ const CP = (() => {
     // Sub-rows for multi-instance (hidden by default)
     if (isMulti) {
       for (const inst of details) {
-        const iStatus = (inst.status || 'unknown').toLowerCase();
-        const iStatusLabel = statusLabelOf(iStatus);
-        const copyLabel = (inst.instance || 1) > 1 || details.some(d => d !== inst && d.worker_id === inst.worker_id)
-          ? ` #${inst.instance || 1}` : '';
+        const status = (inst.status || 'unknown').toLowerCase();
+        const iStatus = escapeHtml(status);
+        const iStatusLabel = escapeHtml(statusLabelOf(status));
+        const copy = Number(inst.instance) || 1;
+        const copyLabel = copy > 1 || details.some(d => d !== inst && d.worker_id === inst.worker_id)
+          ? ` #${copy}` : '';
         const nodeLabel = (inst.node === 'local' ? t('app.row.local') : escapeHtml(inst.node)) + copyLabel;
         const wParam = inst.worker_id != null
-          ? ` data-a2="${inst.worker_id}"${(inst.instance || 1) > 1 ? ` data-a3="${inst.instance}"` : ''}`
+          ? ` data-a2="${inst.worker_id}"${copy > 1 ? ` data-a3="${copy}"` : ''}`
           : '';
         const iNoDocker = !inst.can_command || inst.is_android;
         // The mixed case this whole change is built around. The ROW keeps its
@@ -3105,10 +3109,10 @@ const CP = (() => {
         // dash is the only honest rendering of that (CashPilot-zdi).
         const cpuCell = inst.is_android
           ? `↑ ${fmtNetBytes(inst.net_tx_24h)}`
-          : (inst.cpu == null ? `<span title="${t('app.row.no_container_stats')}">—</span>` : `${inst.cpu}%`);
+          : (inst.cpu == null ? `<span title="${t('app.row.no_container_stats')}">—</span>` : `${escapeHtml(inst.cpu)}%`);
         const memCell = inst.is_android
           ? `↓ ${fmtNetBytes(inst.net_rx_24h)}`
-          : (inst.memory == null ? `<span title="${t('app.row.no_container_stats')}">—</span>` : inst.memory);
+          : (inst.memory == null ? `<span title="${t('app.row.no_container_stats')}">—</span>` : escapeHtml(inst.memory));
         html += `
         <tr class="instance-row" data-parent="${escapeHtml(svc.slug)}" style="display:none;">
           <td class="c-name">
@@ -3638,7 +3642,7 @@ const CP = (() => {
       // unconverted minimum compares two currencies.
       const claimAmount = (value) => co.min_amount_exclusive
         ? `${escapeHtml(formatAmount(value, currency))} ${escapeHtml(currency)}`
-        : formatCurrency(value, currency);
+        : escapeHtml(formatCurrency(value, currency));
       const minimumLabel = co.min_amount_exclusive ? `&gt; ${claimAmount(minAmount)}` : claimAmount(minAmount);
 
       const progressSection = comparable && minAmount > 0 && !eligibilityUnknown ? `
@@ -5763,22 +5767,23 @@ const CP = (() => {
       for (const inst of instances) {
         const s = inst.container.status || 'unknown';
         const st = instanceState(s);
+        const copy = Number(inst.container.instance) || 1;
         html += `
         <div class="sd-inst">
           <span class="cell cell-${st}"></span>
-          <strong class="sd-inst-box">${escapeHtml(inst.worker.name)}${inst.several ? ` #${inst.container.instance || 1}` : ''}</strong>
+          <strong class="sd-inst-box">${escapeHtml(inst.worker.name)}${inst.several ? ` #${copy}` : ''}</strong>
           <span class="state state-${st}">${escapeHtml(s)}</span>
           ${routeBadge(inst.container)}
           ${(svc.custom_images || {})[String(inst.worker.id)] ? `<span class="muted" title="${escapeHtml(svc.custom_images[String(inst.worker.id)])}">${t('app.detail.custom_image')}</span>` : ''}
           ${_canWrite ? `<div class="sd-inst-actions">
-            <button class="btn btn-secondary btn-sm" data-action="workerAction" data-a1="${svc.slug}" data-a2="restart" data-a3="${inst.worker.id}" data-a4="${inst.container.instance || 1}">${t('app.row.restart')}</button>
-            <button class="btn btn-secondary btn-sm" data-action="workerAction" data-a1="${svc.slug}" data-a2="stop" data-a3="${inst.worker.id}" data-a4="${inst.container.instance || 1}">${t('app.row.stop')}</button>
-            <button class="btn btn-ghost btn-sm" data-action="loadWorkerLogs" data-a1="${svc.slug}" data-a2="${inst.worker.id}" data-a3="logs-${svc.slug}-${inst.worker.id}-${inst.container.instance || 1}" data-a4="${inst.container.instance || 1}">${t('app.logs')}</button>
-            ${_isOwner && (inst.container.instance || 1) === 1 && ((svc.docker && svc.docker.env) || []).some(e => e.seed_file) ? `<button class="btn btn-ghost btn-sm" data-action="revealWalletSeed" data-a1="${escapeHtml(svc.slug)}" data-a2="${inst.worker.id}" data-a3="${escapeHtml(inst.worker.name)}">${t('app.detail.show_seed')}</button>` : ''}
-            ${(inst.container.instance || 1) === 1 ? `<button class="btn btn-danger btn-sm" data-action="${svc.custom ? 'removeCustomFromBox' : 'removeService'}" data-a1="${escapeHtml(svc.slug)}" data-a2="${inst.worker.id}" data-a3="${escapeHtml(inst.worker.name)}">${t('app.detail.remove_box')}</button>` : ''}
+            <button class="btn btn-secondary btn-sm" data-action="workerAction" data-a1="${svc.slug}" data-a2="restart" data-a3="${inst.worker.id}" data-a4="${copy}">${t('app.row.restart')}</button>
+            <button class="btn btn-secondary btn-sm" data-action="workerAction" data-a1="${svc.slug}" data-a2="stop" data-a3="${inst.worker.id}" data-a4="${copy}">${t('app.row.stop')}</button>
+            <button class="btn btn-ghost btn-sm" data-action="loadWorkerLogs" data-a1="${svc.slug}" data-a2="${inst.worker.id}" data-a3="logs-${svc.slug}-${inst.worker.id}-${copy}" data-a4="${copy}">${t('app.logs')}</button>
+            ${_isOwner && copy === 1 && ((svc.docker && svc.docker.env) || []).some(e => e.seed_file) ? `<button class="btn btn-ghost btn-sm" data-action="revealWalletSeed" data-a1="${escapeHtml(svc.slug)}" data-a2="${inst.worker.id}" data-a3="${escapeHtml(inst.worker.name)}">${t('app.detail.show_seed')}</button>` : ''}
+            ${copy === 1 ? `<button class="btn btn-danger btn-sm" data-action="${svc.custom ? 'removeCustomFromBox' : 'removeService'}" data-a1="${escapeHtml(svc.slug)}" data-a2="${inst.worker.id}" data-a3="${escapeHtml(inst.worker.name)}">${t('app.detail.remove_box')}</button>` : ''}
           </div>` : ''}
         </div>
-        <div class="log-viewer log-viewer-inline" id="logs-${svc.slug}-${inst.worker.id}-${inst.container.instance || 1}" style="display:none;"></div>`;
+        <div class="log-viewer log-viewer-inline" id="logs-${svc.slug}-${inst.worker.id}-${copy}" style="display:none;"></div>`;
       }
       html += `</div>`;
     }
@@ -9056,13 +9061,13 @@ const CP = (() => {
     const options = [];
 
     for (const code of popular) {
-      options.push(`<option value="${code}"${code === _displayCurrency ? ' selected' : ''}>${code}</option>`);
+      options.push(`<option value="${escapeHtml(code)}"${code === _displayCurrency ? ' selected' : ''}>${escapeHtml(code)}</option>`);
     }
 
     if (remaining.length > 0) {
       options.push('<option disabled>──────────</option>');
       for (const code of remaining) {
-        options.push(`<option value="${code}"${code === _displayCurrency ? ' selected' : ''}>${code}</option>`);
+        options.push(`<option value="${escapeHtml(code)}"${code === _displayCurrency ? ' selected' : ''}>${escapeHtml(code)}</option>`);
       }
     }
 
