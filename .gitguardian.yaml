@@ -14,3 +14,5 @@ secret:
   ignored-paths:
     - "tests/**"
     - "rust/crates/desktop-fleet/tests/vectors/**"
+    # Placeholder values in the deploy tests, not real secrets.
+    - "rust/apps/worker/tests/worker_deploy_live.rs"
