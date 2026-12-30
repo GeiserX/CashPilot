@@ -10,6 +10,33 @@ Every release, grouped by what changed. Generated from commit history.
 Releases before `1.0.0` were recorded by hand and are kept verbatim in
 [docs/changelog-0.x-handwritten.md](docs/changelog-0.x-handwritten.md).
 
+## [4.0.3] - 2026-12-30
+
+We recommend this update to everyone.
+
+### What changed
+
+- Owner accounts: setting an owner's password, or making somebody an owner, now asks for your own current password. Scripts that do this need one more field, see the [upgrade notes](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md).
+- Manage window: the form shows the saved settings of a running service, and says so when a change is not applied.
+- Dashboard: a stop, start or redeploy shows right away. A service that you stopped no longer asks for attention, and the catalog lists it under Not running.
+- Setup wizard: a deploy uses the wallet and the fields of its own window, also when a service window is open for the same service.
+- Names and amounts: unusual characters in reported names are drawn correctly, and longer currency codes show in full.
+- Mysterium: an amount that the provider does not send shows as unknown, not as zero.
+- Install: the installer ends with the address of your dashboard and how to read the setup token.
+- Reverse proxy: with `CASHPILOT_TRUSTED_PROXY=1`, a visitor's address with a port or IPv6 brackets is read correctly.
+- Sign-in: when the database cannot be read, the server says so and no longer calls the password wrong.
+- Backup guide: the check of a backup also works on 4.x.
+
+### Documentation
+
+- Turn bare web addresses into clickable links across the docs site
+- Start all services together so the dashboard comes up
+
+### Fixes
+
+- Show saved settings and service states correctly, and confirm owner account changes (#1604)
+- Show Mysterium amounts, the install address and the backup check correctly (#1594)
+
 ## [4.0.2] - 2026-12-30
 
 ### What changed
