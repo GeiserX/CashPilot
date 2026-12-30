@@ -13,8 +13,8 @@
 //! - Atomically writes the verified digest to `/run/cashpilot-docker/policy.digest`.
 
 use cashpilot_socket_policy::{
-    DEFAULT_DIGEST_PATH, Profile, digest as embedded_digest, digest_of, policy as baked_policy,
-    write_custom_policy_marker, write_digest_file,
+    DEFAULT_DIGEST_PATH, Profile, bind_mounts::find_nested_pair, digest as embedded_digest,
+    digest_of, policy as baked_policy, write_custom_policy_marker, write_digest_file,
 };
 use std::{
     env,
@@ -93,7 +93,7 @@ pub fn reject_sockguard_env(vars: &[(String, String)]) -> Result<(), String> {
 
 /// Validate a host bind-mount path using sockguard's exact spelling rules:
 /// absolute path, no trailing slash, no `//`, no `.` or `..` segments, no
-/// control characters.
+/// control characters. A comma would split the path in sockguard's list.
 pub fn validate_bind_mount(path: &str) -> Result<(), String> {
     if path.is_empty() {
         return Err("bind mount path must not be empty".to_owned());
@@ -108,6 +108,9 @@ pub fn validate_bind_mount(path: &str) -> Result<(), String> {
     }
     if path.contains("//") {
         return Err(format!("bind mount path {path:?} must not contain '//'"));
+    }
+    if path.contains(',') {
+        return Err(format!("bind mount path {path:?} must not contain ','"));
     }
     if path.chars().any(|c| c.is_control()) {
         return Err(format!(
@@ -156,6 +159,17 @@ pub fn build_allowed_bind_mounts(
     }
     if extra_count == 0 {
         entries.push(BIND_MOUNTS_UNSET.to_owned());
+    }
+
+    let configured: Vec<&str> = entries
+        .iter()
+        .map(String::as_str)
+        .filter(|p| *p != COMPOSE_DIR_UNSET && *p != BIND_MOUNTS_UNSET)
+        .collect();
+    if let Some((outer, inner)) = find_nested_pair(&configured) {
+        return Err(format!(
+            "nested bind mount paths {outer:?} and {inner:?} are not allowed; keep only one"
+        ));
     }
 
     Ok(entries.join(","))
@@ -474,7 +488,15 @@ pub fn prepare_with_args(
         .filter(|s| !s.is_empty())
         .map(ToOwned::to_owned);
 
+    // One folder, so a value with a comma is not used. The proxy goes on without it: the worker
+    // needs the proxy, and it binds this folder only for an update from the dashboard.
+    let one_folder = explicit_compose.as_deref().filter(|dir| !dir.contains(','));
     match &explicit_compose {
+        Some(dir) if one_folder.is_none() => log_lines.push(format!(
+            "cashpilot-socket-proxy: CASHPILOT_COMPOSE_DIR={dir} is not used, because it has a \
+             comma and takes one folder. Set it to the folder of your Compose file, and list \
+             other folders in CASHPILOT_PROXY_BIND_MOUNTS"
+        )),
         Some(dir) => log_lines.push(format!(
             "cashpilot-socket-proxy: using explicit CASHPILOT_COMPOSE_DIR={dir}"
         )),
@@ -485,7 +507,7 @@ pub fn prepare_with_args(
     }
 
     let allowed_bind_mounts = match build_allowed_bind_mounts(
-        explicit_compose.as_deref(),
+        one_folder,
         config.env_get("CASHPILOT_PROXY_BIND_MOUNTS"),
     ) {
         Ok(v) => v,
@@ -502,8 +524,14 @@ pub fn prepare_with_args(
     // saved 3.x Unraid template's lone unset placeholder and no user bind paths
     // are configured.
     let default_unset = format!("{COMPOSE_DIR_UNSET},{BIND_MOUNTS_UNSET}");
+    // A 3.x Compose file joins the two variables itself, so its value still has the folder that
+    // is not used here.
+    let joined = explicit_compose
+        .as_deref()
+        .map(|dir| allowed_bind_mounts.replacen(COMPOSE_DIR_UNSET, dir, 1));
     if let Some(existing) = config.env_get(SOCKGUARD_BIND_MOUNTS_ENV)
         && existing != allowed_bind_mounts
+        && Some(existing) != joined.as_deref()
         && !(existing == BIND_MOUNTS_UNSET && allowed_bind_mounts == default_unset)
     {
         return Err(refuse_with_custom_policy(

@@ -420,7 +420,7 @@ fn env_file_source(state: &WorkerState, path: &str) -> String {
 fn check_proxy_binds(
     state: &WorkerState,
     working_dir: &str,
-    extra_paths: &[String],
+    env_sources: &[(String, String)],
 ) -> Result<(), SelfUpdateError> {
     let compose_dir = state.compose_dir_env.trim().trim_end_matches('/');
     if compose_dir != working_dir.trim_end_matches('/') {
@@ -433,10 +433,11 @@ fn check_proxy_binds(
         )));
     }
     let roots = proxy_bind_roots(state);
-    let outside: Vec<&str> = extra_paths
+    // The files themselves, not the folders they are in: the message asks for their full path.
+    let outside: Vec<&str> = env_sources
         .iter()
-        .map(String::as_str)
-        .filter(|p| !roots.iter().any(|r| r == p))
+        .filter(|(_, source)| !roots.contains(source))
+        .map(|(file, _)| file.as_str())
         .collect();
     if !outside.is_empty() {
         return Err(SelfUpdateError::Unavailable(t(
@@ -1060,6 +1061,8 @@ async fn spawn_self_update_locked(
     }
 
     let mut env_mounts: Vec<String> = Vec::new();
+    // Each settings file outside the Compose folder, with what is mounted to read it.
+    let mut env_sources: Vec<(String, String)> = Vec::new();
     let env_files: Vec<String> = project
         .env_files
         .split(',')
@@ -1086,14 +1089,18 @@ async fn spawn_self_update_locked(
                     f.clone()
                 };
                 if !env_mounts.contains(&source) {
-                    env_mounts.push(source);
+                    env_mounts.push(source.clone());
+                }
+                let pair = (f.clone(), source);
+                if !env_sources.contains(&pair) {
+                    env_sources.push(pair);
                 }
             }
         }
     }
 
     if state.docker_proxied {
-        check_proxy_binds(state, &working_dir, &env_mounts)?;
+        check_proxy_binds(state, &working_dir, &env_sources)?;
     }
 
     // Only one update at a time; checked before the preflight so a second click

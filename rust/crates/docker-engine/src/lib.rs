@@ -1183,6 +1183,8 @@ mod tests {
         /// What was copied to `/` of a container, by its ID.
         handed: Vec<(String, Vec<u8>)>,
         image_user: String,
+        /// The answer about an image in place of a description, once it is pulled.
+        image_answer: Option<(StatusCode, Value)>,
         architecture: Option<String>,
         containers: BTreeMap<String, Value>,
         volumes_deleted: Vec<String>,
@@ -1229,6 +1231,8 @@ mod tests {
         runtimes: Option<Vec<String>>,
         /// Files in the one data volume, by path in the container.
         files: BTreeMap<String, Vec<u8>>,
+        /// The mode and the owner of a file in `files`. One without is a new wallet file.
+        owners: BTreeMap<String, wallet::FileOwner>,
         /// Archive writes refused.
         fail_archive_put: bool,
         /// Creating a container of exactly this name fails.
@@ -1634,6 +1638,14 @@ mod tests {
                     json_resp(StatusCode::OK, json!({"status": "ok"}))
                 }
             }
+            (Method::GET, p)
+                if p.starts_with("/images/")
+                    && p.ends_with("/json")
+                    && st.lock().unwrap().image_answer.is_some() =>
+            {
+                let (status, body) = st.lock().unwrap().image_answer.clone().unwrap();
+                json_resp(status, body)
+            }
             (Method::GET, p) if p.starts_with("/images/") && p.ends_with("/json") => json_resp(
                 StatusCode::OK,
                 json!({
@@ -1922,8 +1934,10 @@ mod tests {
                         let name = path.rsplit('/').next().unwrap_or("");
                         hyper::Response::builder()
                             .status(StatusCode::OK)
-                            .body(Full::new(Bytes::from(wallet::secret_file_tar(
-                                name, content,
+                            .body(Full::new(Bytes::from(wallet::file_tar(
+                                name,
+                                content,
+                                g.owners.get(&path).copied().unwrap_or_default(),
                             ))))
                             .unwrap()
                     }
@@ -1951,10 +1965,13 @@ mod tests {
                 // One file per archive: its header names it.
                 let name_end = body[..100].iter().position(|&b| b == 0).unwrap_or(100);
                 let name = String::from_utf8_lossy(&body[..name_end]).to_string();
-                let content = wallet::first_regular_file(body)
+                let (content, owner) = wallet::first_file(body)
                     .unwrap()
+                    .map(|file| (file.content, file.owner))
                     .unwrap_or_default();
-                g.files.insert(format!("{folder}/{name}"), content);
+                let path = format!("{folder}/{name}");
+                g.owners.insert(path.clone(), owner);
+                g.files.insert(path, content);
                 json_resp(StatusCode::OK, json!({}))
             }
             (Method::GET, p) if p.starts_with("/containers/") && p.ends_with("/logs") => {
@@ -5574,6 +5591,251 @@ mod tests {
             !file.contains("abandon"),
             "the pasted wallet was taken back: {file}"
         );
+        drop(g);
+        handle.abort();
+    }
+
+    /// The config file of a node keeps its settings, their text and its comments when it gets a
+    /// wallet. It then belongs to root, which the node runs as, and only root can read it. When
+    /// the deploy fails, the file is as it was, its mode and its owner too.
+    #[tokio::test]
+    async fn a_wallet_leaves_the_other_settings_of_the_node_as_they_are() {
+        const FILE: &str = "/data/hostd.yml";
+        let before = "# My node\nname: attic  # the old laptop\n\nstorage:\n  mode: 0644\n  volumes:\n  - /storage\nautoOpen: yes\n";
+        for (fails, mode, mode_after) in [
+            (false, 0o644, 0o600),
+            (false, 0o600, 0o600),
+            (false, 0o400, 0o400),
+            // The node could not read these before.
+            (false, 0o200, 0o600),
+            (false, 0o040, 0o400),
+            (false, 0o000, 0o400),
+            (true, 0o644, 0o644),
+            (true, 0o200, 0o200),
+        ] {
+            let owner = wallet::FileOwner {
+                mode,
+                uid: 1000,
+                gid: 1001,
+            };
+            let (engine, state, handle) = start_mock_daemon().await;
+            {
+                let mut g = state.lock().unwrap();
+                g.files.insert(FILE.to_owned(), before.into());
+                g.owners.insert(FILE.to_owned(), owner);
+                g.fail_create_named = fails.then(|| SIA.to_owned());
+            }
+            let mut spec = sia_wallet_spec("import");
+            spec.env.insert(ENV_WALLET_PHRASE.to_owned(), phrase());
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let done = engine
+                .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
+                .await;
+            let want = if fails {
+                assert!(done.is_err());
+                before.to_owned()
+            } else {
+                assert!(done.unwrap().wallet.unwrap().created);
+                format!("{before}recoveryPhrase: {}\n", phrase())
+            };
+            let g = state.lock().unwrap();
+            assert_eq!(String::from_utf8_lossy(&g.files[FILE]), want);
+            let (uid, gid) = if fails { (1000, 1001) } else { (0, 0) };
+            let after = wallet::FileOwner {
+                mode: mode_after,
+                uid,
+                gid,
+            };
+            assert_eq!(g.owners[FILE], after, "{mode:o}");
+            drop(g);
+            handle.abort();
+        }
+    }
+
+    /// With its wallet, the config file can be as large as the largest one that is read back. One
+    /// byte more, and it stays as it is.
+    #[tokio::test]
+    async fn a_wallet_is_added_only_when_the_whole_file_can_be_read_back() {
+        const FILE: &str = "/data/hostd.yml";
+        const LARGEST: usize = 64 << 10;
+        let line = format!("recoveryPhrase: {}\n", phrase());
+        for size in [LARGEST, LARGEST + 1] {
+            let start = "name: attic\n#";
+            let rest = size - line.len() - start.len() - 1;
+            let before = format!("{start}{}\n", "x".repeat(rest));
+            let (engine, state, handle) = start_mock_daemon().await;
+            state
+                .lock()
+                .unwrap()
+                .files
+                .insert(FILE.to_owned(), before.clone().into());
+            let mut spec = sia_wallet_spec("import");
+            spec.env.insert(ENV_WALLET_PHRASE.to_owned(), phrase());
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let done = engine
+                .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
+                .await;
+            let g = state.lock().unwrap();
+            let after = String::from_utf8_lossy(&g.files[FILE]);
+            let puts = g.requests.iter().filter(|r| r.starts_with("PUT ")).count();
+            if size == LARGEST {
+                assert!(done.unwrap().wallet.unwrap().created);
+                assert_eq!(after.len(), LARGEST);
+                assert!(after == format!("{before}{line}"), "other text");
+            } else {
+                let why = done.unwrap_err().to_string();
+                assert!(why.contains("larger than CashPilotClub can read"), "{why}");
+                assert!(why.contains("Nothing was deployed."), "{why}");
+                assert!(after == before, "the file was changed");
+                assert_eq!(puts, 0);
+                assert!(!g.containers.contains_key(SIA));
+            }
+            drop(g);
+            handle.abort();
+        }
+    }
+
+    /// One deploy with a new wallet. `None`: it is done and the wallet is in its file. Otherwise why
+    /// it was refused, and then nothing was written and there is no container.
+    async fn new_wallet(
+        setting: Option<&str>,
+        image_user: &str,
+        image_answer: Option<(StatusCode, Value)>,
+    ) -> Option<String> {
+        const FILE: &str = "/data/hostd.yml";
+        let (engine, state, handle) = start_mock_daemon().await;
+        {
+            let mut g = state.lock().unwrap();
+            g.image_user = image_user.to_owned();
+            g.image_answer = image_answer;
+        }
+        let mut spec = sia_wallet_spec("import");
+        spec.user = setting.map(str::to_owned);
+        spec.env.insert(ENV_WALLET_PHRASE.to_owned(), phrase());
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let done = engine
+            .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
+            .await;
+        let g = state.lock().unwrap();
+        let there = (g.files.contains_key(FILE), g.containers.contains_key(SIA));
+        let puts = g.requests.iter().filter(|r| r.starts_with("PUT ")).count();
+        let refused = done.err().map(|e| e.to_string());
+        if refused.is_some() {
+            assert_eq!((there, puts), ((false, false), 0), "{refused:?}");
+        } else {
+            assert_eq!(there, (true, true));
+            assert_eq!((g.owners[FILE].uid, g.owners[FILE].mode), (0, 0o600));
+        }
+        drop(g);
+        handle.abort();
+        refused
+    }
+
+    #[tokio::test]
+    async fn the_user_of_the_service_decides_about_a_new_wallet_before_the_one_of_the_image() {
+        assert_eq!(new_wallet(Some("0:0"), "1000", None).await, None);
+        // Docker takes an empty setting for none, so the image decides.
+        for (setting, image) in [(Some("1000"), "0:0"), (Some(""), "1000"), (None, "1000")] {
+            let why = new_wallet(setting, image, None).await.unwrap();
+            assert!(why.contains(cashpilot_wallet_seed::NOT_ROOT), "{why}");
+        }
+    }
+
+    #[tokio::test]
+    async fn only_a_node_that_runs_as_root_gets_a_new_wallet() {
+        for user in ["root", "0", "0:0", "0:1000", ""] {
+            assert_eq!(new_wallet(None, user, None).await, None, "{user:?}");
+        }
+        for user in ["1000", "1000:1000", "hostd"] {
+            let why = new_wallet(None, user, None).await.unwrap();
+            assert!(why.contains(cashpilot_wallet_seed::NOT_ROOT), "{why}");
+        }
+        // Docker 29 leaves the name out when it is empty.
+        let unnamed = json!({"Id": "sha256:img1", "Config": {"Entrypoint": ["/app/run"]}});
+        assert_eq!(
+            new_wallet(None, "", Some((StatusCode::OK, unnamed))).await,
+            None
+        );
+    }
+
+    /// Nothing is written and no container is made in any of these ([`new_wallet`]).
+    #[tokio::test]
+    async fn an_image_that_cannot_be_read_gets_no_new_wallet() {
+        let not_root = cashpilot_wallet_seed::NOT_ROOT;
+        let said = |body: Value| Some((StatusCode::OK, body));
+        // Docker describes the image, and nobody can say whom it runs as.
+        for body in [
+            json!({"Id": "sha256:img1"}),
+            json!({"Id": "sha256:img1", "Config": null}),
+            json!({"Id": "sha256:img1", "Config": {"User": 0}}),
+        ] {
+            for setting in [None, Some("")] {
+                let why = new_wallet(setting, "", said(body.clone())).await.unwrap();
+                assert!(why.contains(not_root), "{body}: {why}");
+            }
+        }
+        // The image is not there, Docker has an error, or its answer is no description.
+        for (status, body, text) in [
+            (404, json!({"message": "No such image"}), "No such image"),
+            (500, json!({"message": "busy"}), "busy"),
+            (200, json!("nothing"), "invalid image inspect JSON"),
+        ] {
+            let answer = Some((StatusCode::from_u16(status).unwrap(), body));
+            let why = new_wallet(None, "", answer).await.unwrap();
+            assert!(why.contains(text) && !why.contains(not_root), "{why}");
+        }
+    }
+
+    /// A service without a wallet gets the reason itself, and is still not deployed.
+    #[tokio::test]
+    async fn an_image_without_a_readable_user_stops_every_deploy() {
+        for (body, text) in [
+            (json!({"Id": "sha256:img1"}), "did not describe image"),
+            (
+                json!({"Id": "sha256:img1", "Config": {"User": 0}}),
+                "is not a text",
+            ),
+        ] {
+            let (engine, state, handle) = start_mock_daemon().await;
+            state.lock().unwrap().image_answer = Some((StatusCode::OK, body));
+            let mut spec = sia_wallet_spec("keep");
+            spec.labels.clear();
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let done = engine
+                .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
+                .await;
+            let why = done.unwrap_err().to_string();
+            assert!(why.contains(text), "{why}");
+            assert!(!state.lock().unwrap().containers.contains_key(SIA));
+            handle.abort();
+        }
+    }
+
+    /// A wallet that is there already does not stop the deploy of a node that is not root.
+    #[tokio::test]
+    async fn a_node_that_is_not_root_keeps_the_wallet_it_has() {
+        const FILE: &str = "/data/hostd.yml";
+        let (engine, state, handle) = start_mock_daemon().await;
+        let file = format!("recoveryPhrase: {}\n", phrase());
+        {
+            let mut g = state.lock().unwrap();
+            g.image_user = "1000".to_owned();
+            g.files.insert(FILE.to_owned(), file.clone().into());
+        }
+        let locker = SlugLocker::new();
+        let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+        let spec = sia_wallet_spec("keep");
+        engine
+            .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
+            .await
+            .unwrap();
+        let g = state.lock().unwrap();
+        assert_eq!(String::from_utf8_lossy(&g.files[FILE]), file);
+        assert!(g.containers.contains_key(SIA));
         drop(g);
         handle.abort();
     }

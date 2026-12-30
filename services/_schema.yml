@@ -96,6 +96,10 @@
 #     falls back to `image`.
 #     arm64: traffmonetizer/cli_v2:arm64v8
 #     arm: traffmonetizer/cli_v2:arm32v7
+#   earlier_images: (optional, fence_gated services only) the images that earlier CashPilotClub
+#     releases pinned for this service, each with its tag and @sha256: digest. The worker lets a
+#     running container keep one of these after an upgrade. A deploy uses only `image`. When the
+#     pin changes, add the old one here: rust/crates/catalog/tests/gated_images.rs checks it.
 #   platforms: [linux/amd64, linux/arm64]   # what the registry PUBLISHES for this image, nothing
 #     more: the preflight warns an ARM worker off an entry that lacks its family, and the
 #     weekly liveness check compares this list with the manifest. Families: linux/amd64,

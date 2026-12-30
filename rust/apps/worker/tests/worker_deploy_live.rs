@@ -1383,8 +1383,18 @@ async fn client_disconnect_mid_deploy_still_completes_cleanly() {
         drop(stream); // Client disconnects mid-deploy!
     }
 
-    // Wait for the spawned deploy task to finish cleanly.
-    tokio::time::sleep(Duration::from_millis(450)).await;
+    // The deploy goes on without its client. Wait until the replaced container is gone and the
+    // new one runs; how long that takes depends on how busy the machine is.
+    let finished = |g: &FakeDockerState| {
+        g.find_id("cashpilot-honeygain-replaced").is_none()
+            && g.find_id("cashpilot-honeygain").is_some_and(|id| {
+                id != "old-hg-dc" && g.containers[&id]["State"]["Status"] == "running"
+            })
+    };
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
+    while !finished(&docker_state.lock().unwrap()) && std::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     let g = docker_state.lock().unwrap();
     assert!(
         g.find_id("cashpilot-honeygain-replaced").is_none(),
@@ -3553,6 +3563,162 @@ async fn guard_10_wallet_import_over_existing_different_wallet_refused() {
             .contains_key("cashpilot-sia-hostd")
     );
     handle.abort();
+}
+
+/// The config file of a node keeps its settings, their text and its comments when it gets a
+/// wallet. It then belongs to root, which the node runs as, and only root can read it.
+#[tokio::test]
+async fn a_wallet_leaves_the_other_settings_of_the_node_as_they_are() {
+    for (mode, mode_after) in [
+        (Some(0o644), 0o600),
+        (Some(0o600), 0o600),
+        (Some(0o400), 0o400),
+        // The node could not read these before.
+        (Some(0o200), 0o600),
+        (Some(0o040), 0o400),
+        (Some(0o000), 0o400),
+        // There is no file yet.
+        (None, 0o600),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+        let phrase = format!("{}about", "abandon ".repeat(11));
+        let before = mode.map_or("", |_| "# My node\nname: attic  # the old laptop\n\nstorage:\n  mode: 0644\n  volumes:\n  - /storage\nautoOpen: yes\n");
+        if let Some(mode) = mode {
+            docker_state.lock().unwrap().readable_archives.insert(
+                (
+                    "cashpilot-sia-hostd.wallet".into(),
+                    "/run/cashpilot-secret/wallet/hostd.yml".into(),
+                ),
+                tar::write_files(&[tar::FileEntry {
+                    name: "hostd.yml",
+                    data: before.as_bytes(),
+                    mode,
+                    uid: 1000,
+                    gid: 1001,
+                    mtime: 1_700_000_000,
+                }]),
+            );
+        }
+        let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+        let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+        let (status, body) = post_deploy(
+        &router,
+        "/api/containers/sia-hostd/deploy-checked",
+        json!({
+            "image": "ghcr.io/siafoundation/hostd:2.12.2@sha256:afcc8d5dfd9b168d8d00e8118857d1fcfb9b283ece7081a3cca3ddf239d51722",
+            "volumes": {"sia-hostd-data": {"bind": "/data", "mode": "rw"}},
+            "env": {},
+            "wallet_seed": {"mode": "import", "phrase": phrase}
+        }),
+    )
+    .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["wallet"]["created"], true);
+        let g = docker_state.lock().unwrap();
+        assert_eq!(g.written_archives.len(), 1);
+        let (_, folder, archive) = &g.written_archives[0];
+        assert_eq!(folder, "/run/cashpilot-secret");
+        let members = tar::members(archive, false).unwrap();
+        let [file] = &members[..] else {
+            panic!("{members:?}");
+        };
+        assert_eq!(file.name, "wallet/hostd.yml");
+        assert_eq!(
+            (file.mode, file.uid, file.gid),
+            (mode_after, 0, 0),
+            "{mode:?}"
+        );
+        assert_eq!(
+            String::from_utf8_lossy(tar::data(archive, file).unwrap()),
+            format!("{before}recoveryPhrase: {phrase}\n")
+        );
+        drop(g);
+        handle.abort();
+    }
+}
+
+/// One deploy with a new wallet of an image that Docker describes with `config`, or not at all with
+/// `fault`. `None`: it is done and the wallet is in its file. Otherwise the refusal, and then
+/// nothing was written and there is no container.
+async fn new_wallet(config: Option<Value>, fault: Option<u16>) -> Option<(StatusCode, Value)> {
+    const IMAGE: &str = "ghcr.io/siafoundation/hostd:2.12.2@sha256:afcc8d5dfd9b168d8d00e8118857d1fcfb9b283ece7081a3cca3ddf239d51722";
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    {
+        let mut g = docker_state.lock().unwrap();
+        let image = g.images.get_mut(IMAGE).unwrap().as_object_mut().unwrap();
+        image.remove("Config");
+        if let Some(config) = config {
+            image.insert("Config".to_owned(), config);
+        }
+        if let Some(code) = fault {
+            g.faults
+                .insert("inspect_image".into(), (code, "no answer".into()));
+        }
+    }
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/sia-hostd/deploy-checked",
+        json!({
+            "image": IMAGE,
+            "volumes": {"sia-hostd-data": {"bind": "/data", "mode": "rw"}},
+            "env": {},
+            "wallet_seed": {"mode": "import", "phrase": format!("{}about", "abandon ".repeat(11))}
+        }),
+    )
+    .await;
+    let g = docker_state.lock().unwrap();
+    let there = (
+        !g.written_archives.is_empty(),
+        g.find_id("cashpilot-sia-hostd").is_some(),
+    );
+    let done = status == StatusCode::OK;
+    assert_eq!(there, (done, done), "{body}");
+    drop(g);
+    handle.abort();
+    (!done).then_some((status, body))
+}
+
+/// The container of the worker runs as the user of its image. Only root can read the file with a
+/// new wallet.
+#[tokio::test]
+async fn only_a_node_that_runs_as_root_gets_a_new_wallet() {
+    for user in ["root", "0", "0:0", "0:1000", ""] {
+        assert_eq!(new_wallet(Some(json!({"User": user})), None).await, None);
+    }
+    // Docker 29 leaves the name out when it is empty.
+    assert_eq!(new_wallet(Some(json!({})), None).await, None);
+    for user in ["1000", "1000:1000", "hostd"] {
+        let (status, body) = new_wallet(Some(json!({"User": user})), None).await.unwrap();
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(body["detail"]["error"], "wallet_write");
+        assert!(
+            body.to_string().contains(cashpilot_wallet_seed::NOT_ROOT),
+            "{body}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_image_that_cannot_be_read_gets_no_new_wallet() {
+    // Docker answers without the part that names the user, or with a user that is no text.
+    for config in [None, Some(Value::Null), Some(json!({"User": 0}))] {
+        let (_, body) = new_wallet(config, None).await.unwrap();
+        assert!(
+            body.to_string().contains(cashpilot_wallet_seed::NOT_ROOT),
+            "{body}"
+        );
+    }
+    // The image is not there, or Docker does not answer: the deploy stops before that.
+    for code in [404, 500] {
+        let (_, body) = new_wallet(Some(json!({})), Some(code)).await.unwrap();
+        let text = body.to_string();
+        assert!(text.contains("is not available on this worker"), "{body}");
+        assert!(!text.contains(cashpilot_wallet_seed::NOT_ROOT), "{body}");
+    }
 }
 
 #[tokio::test]

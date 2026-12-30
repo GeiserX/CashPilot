@@ -7572,8 +7572,8 @@
     "source": "a3188d23d503"
   },
   "err.orchestrator.install_reads_settings_outside_your": {
-    "text": "Esta instalación lee sus ajustes de {outside}, fuera de tu carpeta de compose, y el proxy del socket de Docker no dejará que el asistente de actualización lo lea. Añade la carpeta del archivo a {bind_mounts_env} en ese archivo de ajustes y ejecuta docker compose up -d una vez, o actualiza a mano: {manual_update}",
-    "source": "246ae058294e"
+    "text": "Esta instalación lee sus ajustes de {outside}, fuera de tu carpeta de compose, y el proxy del socket de Docker no dejará que el asistente de actualización lo lea. Añade la ruta completa del archivo de ajustes (por ejemplo, /opt/stack/.env), no su carpeta, a {bind_mounts_env} en ese archivo de ajustes y ejecuta docker compose up -d una vez, o actualiza a mano: {manual_update}",
+    "source": "6145d1e387ab"
   },
   "err.orchestrator.install_reads_settings_path_update": {
     "text": "Esta instalación lee sus ajustes de {env_files}, una ruta que el asistente de actualización no puede montar. Actualiza desde tu carpeta de compose: {manual_update}",

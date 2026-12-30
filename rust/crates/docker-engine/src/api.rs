@@ -1355,15 +1355,33 @@ struct ImageConfig {
     #[serde(default, rename = "Labels")]
     labels: Option<BTreeMap<String, String>>,
     #[serde(default, rename = "User")]
-    user: Option<String>,
+    user: Option<Value>,
+}
+
+/// Whether a wallet may have to go into a file that the user of the image reads.
+fn wallet_needs_image_user(spec: &DeploySpec) -> bool {
+    normalize_instance(spec.instance) == 1
+        && spec.user.as_deref().unwrap_or_default().is_empty()
+        && spec
+            .labels
+            .get(LABEL_SEED_FILE_HINT)
+            .is_some_and(|hint| !hint.trim().is_empty())
 }
 
 /// What a pulled image runs, and its ID. A daemon that cannot describe the image it just
 /// pulled stops the deploy (Go `runtime.go:417-427`).
 async fn inspect_image_config(
     session: &EngineSession,
-    image: &str,
+    spec: &DeploySpec,
 ) -> Result<(ImageInspectResp, Vec<String>, Vec<String>), ContainerError> {
+    let image = &spec.image;
+    let no_user = |why: String| {
+        ContainerError::Failed(if wallet_needs_image_user(spec) {
+            cashpilot_wallet_seed::NOT_ROOT.to_owned()
+        } else {
+            why
+        })
+    };
     let path = format!("/images/{}/json", encode_seg(image));
     let resp = session
         .request(Method::GET, &path, None, None, DEFAULT_REQUEST_TIMEOUT)
@@ -1373,7 +1391,7 @@ async fn inspect_image_config(
     let mut parsed: ImageInspectResp = serde_json::from_slice(&resp.body)
         .map_err(|e| ContainerError::Failed(format!("invalid image inspect JSON: {e}")))?;
     let Some(cfg) = parsed.config.take() else {
-        return Err(ContainerError::Failed(format!(
+        return Err(no_user(format!(
             "the container runtime did not describe image {image}"
         )));
     };
@@ -1388,7 +1406,16 @@ async fn inspect_image_config(
             "image {image} has the label {label}, which only CashPilotClub Desktop may set on a container. Nothing was changed"
         )));
     }
-    parsed.user = cfg.user.unwrap_or_default();
+    // Docker leaves the name out when it is empty.
+    parsed.user = match cfg.user {
+        None => String::new(),
+        Some(Value::String(user)) => user,
+        Some(_) => {
+            return Err(no_user(format!(
+                "invalid image inspect JSON: the user of image {image} is not a text"
+            )));
+        }
+    };
     Ok((
         parsed,
         cfg.entrypoint.unwrap_or_default(),
@@ -1404,7 +1431,7 @@ pub async fn prepare_image(
     programs: StartPrograms,
 ) -> Result<(), ContainerError> {
     pull_image(session, &spec.image).await?;
-    let (pulled, entrypoint, cmd) = inspect_image_config(session, &spec.image).await?;
+    let (pulled, entrypoint, cmd) = inspect_image_config(session, spec).await?;
     let image = ImageRun {
         entrypoint,
         cmd,
@@ -2806,7 +2833,7 @@ async fn deploy_over(
         () = ctx.cancel.cancelled() => return Err(ContainerError::Cancelled),
         pulled = pull_image(session, &spec.image) => pulled?,
     };
-    let (pulled, img_ep, img_cmd) = inspect_image_config(session, &spec.image).await?;
+    let (pulled, img_ep, img_cmd) = inspect_image_config(session, spec).await?;
     let pulled_id = pulled.id;
     if let Some(expect) = spec.expect_image.as_deref().filter(|e| !e.is_empty())
         && expect != pulled_id
@@ -2966,6 +2993,7 @@ async fn deploy_over(
                     &live_seed,
                     existing.as_ref().map(|ex| ex.id.as_str()),
                     &spec.image,
+                    cashpilot_wallet_seed::runs_as_root(spec.user.as_deref(), Some(&image.user)),
                     &name,
                     &spec.slug,
                     &spec.mounts,

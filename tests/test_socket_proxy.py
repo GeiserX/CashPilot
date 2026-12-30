@@ -767,14 +767,16 @@ def test_proxied_an_env_file_is_read_through_the_nearest_listed_path(monkeypatch
     assert not {"/etc", "/etc/cashpilot", "/etc/cashpilot/prod.env"} - {mounted} & set(volumes)
 
 
-def test_proxied_an_env_file_with_no_listed_path_above_it_is_refused(monkeypatch):
-    """The refusal names the file's own folder as the entry to add."""
+@pytest.mark.parametrize("files", [["/etc/cashpilot/prod.env"], ["/etc/cashpilot/prod.env", "/etc/cashpilot/more.env"]])
+def test_proxied_an_env_file_with_no_listed_path_above_it_is_refused(monkeypatch, files):
+    """The refusal names each file by its full path, the entry to add."""
     _proxied_env(monkeypatch, bind_mounts="/srv/other")
-    client = tuf._fake_docker(me=tuf._fake_container(labels=ENV_FILE_LABELS))
+    labels = {**ENV_FILE_LABELS, "com.docker.compose.project.environment_file": ",".join(files)}
+    client = tuf._fake_docker(me=tuf._fake_container(labels=labels))
     tuf._wire_runs(client)
     with (
         patch.object(orchestrator, "_get_client", return_value=client),
-        pytest.raises(orchestrator.SelfUpdateUnavailable, match="/etc/cashpilot"),
+        pytest.raises(orchestrator.SelfUpdateUnavailable, match=f"from {', '.join(files)}, outside"),
     ):
         orchestrator.spawn_self_update()
     client.containers.run.assert_not_called()
@@ -1515,7 +1517,7 @@ class TestEnvFileSource:
     def test_the_nearest_listed_folder_above_the_file(self):
         assert orchestrator._env_file_source("/srv/cashpilot/conf/station.env") == "/srv/cashpilot"
 
-    def test_an_unlisted_file_names_its_own_folder(self):
+    def test_an_unlisted_file_gives_its_own_folder(self):
         assert orchestrator._env_file_source("/opt/other/station.env") == "/opt/other"
 
     @pytest.mark.timeout(5)

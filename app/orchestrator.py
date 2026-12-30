@@ -6337,8 +6337,8 @@ def _env_file_source(path: str) -> str:
 
     The proxy lets a container bind only a path listed exactly (sockguard
     2.4.10), so the file itself when it is listed, else the nearest listed
-    folder above it, else the file's own folder, which _check_proxy_binds
-    then names as the entry to add.
+    folder above it, else the file's own folder, which is not listed, so
+    _check_proxy_binds then refuses the update and names the file.
     """
     roots = _proxy_bind_roots()
     if path in roots:
@@ -6356,8 +6356,12 @@ def _env_file_source(path: str) -> str:
     return os.path.dirname(path)
 
 
-def _check_proxy_binds(working_dir: str, extra_paths: list[str]) -> None:
-    """Refuse, with the line to paste, an update the proxy would not let bind its folders."""
+def _check_proxy_binds(working_dir: str, env_sources: dict[str, str]) -> None:
+    """Refuse, with the line to paste, an update the proxy would not let bind its folders.
+
+    ``env_sources``: each settings file outside the project dir, with what is
+    mounted to read it. The refusal names the files, not their folders.
+    """
     compose_dir = os.getenv("CASHPILOT_COMPOSE_DIR", "").strip().rstrip("/")
     if compose_dir != working_dir.rstrip("/"):
         # working_dir is the path Compose itself ran in. Under a webhook or a
@@ -6372,7 +6376,7 @@ def _check_proxy_binds(working_dir: str, extra_paths: list[str]) -> None:
             )
         )
     roots = _proxy_bind_roots()
-    outside = [p for p in extra_paths if p not in roots]
+    outside = [file for file, source in env_sources.items() if source not in roots]
     if outside:
         raise SelfUpdateUnavailable(
             t(
@@ -6529,6 +6533,7 @@ def _spawn_self_update() -> dict[str, Any]:
     # mount any that live outside the project dir, read-only, at their paths.
     project_mount = {working_dir: {"bind": working_dir}}
     env_mounts: dict[str, dict[str, str]] = {}
+    env_sources: dict[str, str] = {}
     env_files = [f for f in project["env_files"].split(",") if f]
     if env_files:
         if not all(f.startswith("/") for f in env_files):
@@ -6545,9 +6550,10 @@ def _spawn_self_update() -> dict[str, Any]:
             if not f.startswith(root):
                 source = _env_file_source(f) if proxied() else f
                 env_mounts[source] = {"bind": source, "mode": "ro"}
+                env_sources[f] = source
 
     if proxied():
-        _check_proxy_binds(working_dir, list(env_mounts))
+        _check_proxy_binds(working_dir, env_sources)
 
     # Only one update at a time; checked before the preflight so a second
     # click does not even resolve the config.

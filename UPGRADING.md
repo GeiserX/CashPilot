@@ -22,6 +22,38 @@ commands, and [Backing up node identities](https://geiserx.github.io/CashPilot/b
 
 ---
 
+## 4.0.2: socket proxy refuses nested bind paths
+
+**Affects you if** you set `CASHPILOT_PROXY_BIND_MOUNTS` or `CASHPILOT_COMPOSE_DIR` and one listed folder sits inside another (for example, both `/mnt/user/storj` and `/mnt/user/storj/data`, or a path inside `CASHPILOT_COMPOSE_DIR`). Default installs leave both variables unset and are not affected.
+
+**What changes.** The socket proxy now refuses nested bind paths at startup. If any two listed folders are nested, `cashpilot-socket-proxy` exits before serving with an error that names both paths:
+
+```text
+cashpilot-socket-proxy: invalid CASHPILOT_PROXY_BIND_MOUNTS / CASHPILOT_COMPOSE_DIR: nested bind mount paths "<outer>" and "<inner>" are not allowed; keep only one
+```
+
+`CASHPILOT_COMPOSE_DIR` takes one folder. If its value has a comma, the proxy still starts, but it does not use that value and says so in its log.
+
+**What to do.** Edit `CASHPILOT_PROXY_BIND_MOUNTS` (and `CASHPILOT_COMPOSE_DIR` if set) in `.env` beside your Compose file, or in the **Allowed bind mounts** field on both `cashpilot-socket-proxy` and `cashpilot-worker` on Unraid, so no listed folder sits inside another. List only the exact folders each service mounts (for example, `/mnt/user/storj/identity,/mnt/user/storj/data` without `/mnt/user/storj`). Then restart the stack (`docker compose up -d`, or click **Apply** on Unraid).
+
+**If your settings file is outside your Compose folder**, list the settings file's full path (for example `/opt/stack/.env`), not its folder. Versions before 4.0.2 asked for the folder. Take a Compose folder `/opt/stack/cashpilot` and a settings file `/opt/stack/.env`. If `CASHPILOT_PROXY_BIND_MOUNTS` lists `/opt/stack`, the proxy refuses to start, because the Compose folder sits inside it. Open that settings file, not an `.env` beside your Compose file. In `CASHPILOT_PROXY_BIND_MOUNTS`, replace `/opt/stack` with `/opt/stack/.env`, and keep `CASHPILOT_COMPOSE_DIR=/opt/stack/cashpilot`. If the proxy starts and a listed folder already holds the settings file, do not add the file as well. Then start the stack again with the command you normally use.
+
+---
+
+## 4.0.2: keep Desktop 2.3.0 until its Secure VM is off your Mac
+
+**Affects you if** you set up the Secure VM in Desktop 2.3.0 on a Mac.
+
+**What changes.** Desktop 4.0.2 cannot manage that Secure VM. The commands `--macvm install`, `--macvm daemon` and `--macvm remove` stop with a message and change nothing.
+
+**What to do.** Keep Desktop 2.3.0 installed and remove the Secure VM there: open **Security**, press **Remove the Secure VM**, then **Remove it**. macOS asks for your administrator password. This removes the VM, the earners in it and their sign-ins, so save what you need first. Then install the new version.
+
+If you still want the Secure VM, stay on 2.3.0 for now.
+
+If the new version does not start because of the Secure VM, install 2.3.0 again from https://github.com/GeiserX/CashPilot-Desktop/releases/tag/v2.3.0, remove the Secure VM there, and then install the new version again.
+
+---
+
 ## 4.0.0: Back up first and upgrade the server before the workers
 
 ### What changed
@@ -129,6 +161,10 @@ hosts.
    from the dashboard, whatever version you come from. The current command has
    `--active-services=` in it. A running node keeps its old command until you
    redeploy it. The node keeps its identity and its data volume.
+   A node that runs the image of an earlier CashPilotClub release keeps running
+   after the upgrade. The dashboard shows when the catalog has a newer image.
+   Releases 4.0.0 and 4.0.1 stopped such a node. If yours is stopped, upgrade the
+   server and the worker to 4.0.2 or later, and the worker starts it again.
 
 ### Worker enrollment
 
@@ -194,8 +230,10 @@ These come with a later 4.0 version:
 - Backup and restore of the data of a service. The backup files you have stay on your disk,
   and you can restore them from that version on.
 - Services through a proxy.
-- The Secure VM, and commands from your server.
+- The Secure VM on macOS, and commands from your server.
 - Deleting old history. All of it stays for now, so `retentionDays` in `config.json` has no effect.
+
+The Secure VM on Windows and Linux comes after that.
 
 Your earlier Desktop version stays in use, and nothing in its folder changes, when:
 

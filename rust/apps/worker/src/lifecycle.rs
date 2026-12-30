@@ -25,6 +25,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
 };
+use cashpilot_socket_policy::bind_mounts::path_inside;
 use cashpilot_worker_runtime::{DockerError, MANAGED_LABEL};
 use serde_json::{Map, Value, json};
 
@@ -1640,10 +1641,6 @@ fn bind_source_untidy(source: &str) -> bool {
             .split('/')
             .skip(1)
             .any(|p| matches!(p, "" | "." | ".."))
-}
-
-fn path_inside(path: &str, folder: &str) -> bool {
-    path != folder && (folder == "/" || path.starts_with(&format!("{folder}/")))
 }
 
 /// `orchestrator.proxy_bind_refusal`: why a host path may not be bound through the socket proxy.

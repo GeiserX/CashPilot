@@ -8,11 +8,13 @@ use std::marker::PhantomData;
 
 /// The text of the task, or `None` when there is no such task.
 type Task = Option<String>;
+/// What one read gave: the task, or why it cannot be read.
+type Answer = Result<Task, String>;
 
 thread_local! {
     /// `None`: no step is open on this thread. `Some(None)`: one is, and nothing was read yet.
     /// Each thread has its own, so a step never answers a question of another thread.
-    static STEP: RefCell<Option<Option<Task>>> = const { RefCell::new(None) };
+    static STEP: RefCell<Option<Option<Answer>>> = const { RefCell::new(None) };
 }
 
 /// An open step. The text is forgotten when this is dropped, however the step ends. A step
@@ -45,14 +47,16 @@ impl Drop for Step {
     }
 }
 
-/// What this step has read already, or else what `query` reads now. An error is never kept.
-pub fn read(query: impl FnOnce() -> Result<Task, String>) -> Result<Task, String> {
-    if let Some(Some(task)) = STEP.with_borrow(Clone::clone) {
-        return Ok(task);
+/// What this step has read already, or else what `query` reads now. An error is kept as well: a
+/// computer that gives no answer takes the whole limit, and one step waits for that only once.
+/// Whoever writes calls [`forget`] first, so it never acts on something that was kept.
+pub fn read(query: impl FnOnce() -> Answer) -> Answer {
+    if let Some(Some(answer)) = STEP.with_borrow(Clone::clone) {
+        return answer;
     }
-    let task = query()?;
-    forget_or_keep(Some(task.clone()));
-    Ok(task)
+    let answer = query();
+    forget_or_keep(Some(answer.clone()));
+    answer
 }
 
 /// The next question reads again. For a program that is about to change the task.
@@ -60,10 +64,10 @@ pub fn forget() {
     forget_or_keep(None);
 }
 
-fn forget_or_keep(task: Option<Task>) {
+fn forget_or_keep(answer: Option<Answer>) {
     STEP.with_borrow_mut(|step| {
         if let Some(known) = step {
-            *known = task;
+            *known = answer;
         }
     });
 }
@@ -106,12 +110,25 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_task_is_an_answer_and_an_error_is_none() {
-        let _step = Step::open();
-        assert!(read(|| Err("access denied".to_owned())).is_err());
-        assert_eq!(ask("a").as_deref(), Some("a"));
+    fn a_missing_task_and_an_error_are_answers_of_their_step_only() {
+        let denied = || Err("access denied".to_owned());
+        assert_eq!(read(denied), denied());
+        assert_eq!(ask("a").as_deref(), Some("a"), "outside a step");
+        let step = Step::open();
+        assert_eq!(read(denied), denied());
+        let again = read(|| panic!("this step has asked already"));
+        assert_eq!(again, denied());
+        // Before a write the task is read again, and that answer counts.
+        forget();
+        assert_eq!(ask("b").as_deref(), Some("b"));
         forget();
         assert_eq!(read(|| Ok(None)), Ok(None));
-        assert_eq!(ask("b"), None);
+        assert_eq!(ask("c"), None);
+        forget();
+        assert_eq!(read(denied), denied());
+        drop(step);
+        assert_eq!(ask("d").as_deref(), Some("d"), "after the step");
+        let _next = Step::open();
+        assert_eq!(ask("e").as_deref(), Some("e"), "in the next step");
     }
 }

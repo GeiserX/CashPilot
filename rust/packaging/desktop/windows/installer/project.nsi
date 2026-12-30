@@ -476,7 +476,7 @@ Var HelperOff
 # An earlier version keeps this PC when it does something that this one cannot do yet. The
 # application itself knows that, so it is asked from the setup's own temporary folder, before a
 # copy is stopped and before anything is written. No answer counts as "no": a crash, a start
-# that fails, a minute without an end. It is asked each time, because this setup cannot see an
+# that fails, two minutes without an end. It is asked each time, because this setup cannot see an
 # earlier version that was never installed: somebody can open its program from any folder.
 !macro StopUnlessMayReplace
     InitPluginsDir
@@ -498,7 +498,7 @@ Var HelperOff
 !macroend
 
 !macro AskIfMayReplace
-    nsExec::Exec /TIMEOUT=60000 '"$PLUGINSDIR\check.exe" --check --upgrade --answer "$PLUGINSDIR\answer.txt"'
+    nsExec::Exec /TIMEOUT=120000 '"$PLUGINSDIR\check.exe" --check --upgrade --answer "$PLUGINSDIR\answer.txt"'
     Pop $0
     ${If} $0 != 0
         StrCpy $1 ""

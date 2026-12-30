@@ -291,6 +291,11 @@ pub fn stop_and_wait(
     }
 }
 
+/// What [`run_command_with_timeout`] says about a command that did not end in time.
+pub(crate) fn command_timed_out(desc: &str, timeout: Duration) -> String {
+    format!("{desc} timed out after {}ms", timeout.as_millis())
+}
+
 /// Run a subprocess with a hard wall-clock timeout, killing and reaping the child
 /// if it stalls past `timeout`.
 ///
@@ -352,7 +357,7 @@ pub(crate) fn run_command_with_timeout(
                 if now >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(format!("{desc} timed out after {}ms", timeout.as_millis()));
+                    return Err(command_timed_out(desc, timeout));
                 }
                 std::thread::sleep(Duration::from_millis(25).min(deadline - now));
             }

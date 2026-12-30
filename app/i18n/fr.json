@@ -7572,8 +7572,8 @@
     "source": "a3188d23d503"
   },
   "err.orchestrator.install_reads_settings_outside_your": {
-    "text": "Cette installation lit ses paramètres depuis {outside}, hors de votre dossier Compose, et le proxy du socket Docker ne laissera pas l'auxiliaire de mise à jour le lire. Ajoutez le dossier du fichier à {bind_mounts_env} dans ce fichier de paramètres, puis lancez docker compose up -d une fois, ou mettez à jour à la main : {manual_update}",
-    "source": "246ae058294e"
+    "text": "Cette installation lit ses paramètres depuis {outside}, hors de votre dossier Compose, et le proxy du socket Docker ne laissera pas l'auxiliaire de mise à jour le lire. Ajoutez le chemin complet du fichier de paramètres (par exemple /opt/stack/.env), et non son dossier, à {bind_mounts_env} dans ce fichier de paramètres, puis lancez docker compose up -d une fois, ou mettez à jour à la main : {manual_update}",
+    "source": "6145d1e387ab"
   },
   "err.orchestrator.install_reads_settings_path_update": {
     "text": "Cette installation lit ses paramètres depuis {env_files}, un chemin que l'auxiliaire de mise à jour ne peut pas monter. Mettez à jour depuis votre dossier Compose à la place : {manual_update}",

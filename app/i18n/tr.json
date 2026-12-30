@@ -7572,8 +7572,8 @@
     "source": "a3188d23d503"
   },
   "err.orchestrator.install_reads_settings_outside_your": {
-    "text": "Bu kurulum ayarlarını compose klasörünüzün dışındaki {outside} konumundan okuyor ve Docker soket proxy'si güncelleme yardımcısının onu okumasına izin vermiyor. Dosyanın klasörünü o ayar dosyasındaki {bind_mounts_env} değişkenine ekleyin, sonra bir kez docker compose up -d çalıştırın ya da elle güncelleyin: {manual_update}",
-    "source": "246ae058294e"
+    "text": "Bu kurulum ayarlarını compose klasörünüzün dışındaki {outside} konumundan okuyor ve Docker soket proxy'si güncelleme yardımcısının onu okumasına izin vermiyor. Ayar dosyasının klasörünü değil, tam yolunu (örneğin /opt/stack/.env) o ayar dosyasındaki {bind_mounts_env} değişkenine ekleyin, sonra bir kez docker compose up -d çalıştırın ya da elle güncelleyin: {manual_update}",
+    "source": "6145d1e387ab"
   },
   "err.orchestrator.install_reads_settings_path_update": {
     "text": "Bu kurulum ayarlarını {env_files} konumundan okuyor; güncelleme yardımcısı bu yolu bağlayamıyor. Bunun yerine compose klasörünüzden güncelleyin: {manual_update}",

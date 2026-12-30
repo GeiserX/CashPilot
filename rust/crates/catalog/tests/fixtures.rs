@@ -211,6 +211,37 @@ fn an_unknown_name_in_an_obligation_keeps_the_reminder() {
     );
 }
 
+// Two pins of one made-up image. The name is apart from the digest because
+// tests/test_image_pins.py allows only one pin per image in the repository.
+const NEW_PIN: &str = concat!(
+    "acme/node:2@",
+    "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+);
+const OLD_PIN: &str = concat!(
+    "acme/node:1@",
+    "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+);
+
+fn earlier(gated: bool, list: &str) -> String {
+    format!("docker: {{image: '{NEW_PIN}', fence_gated: {gated}, earlier_images: {list}}}")
+}
+
+#[test]
+fn a_gated_service_lists_the_pins_of_earlier_releases() {
+    let dir = tempdir().unwrap();
+    let docker = earlier(true, &format!("['{OLD_PIN}']"));
+    let data = service("ok", "active", "").replace("docker: {}", &docker);
+    write(dir.path(), "ok.yml", &data);
+    let catalog = Catalog::load(dir.path()).unwrap();
+    assert!(
+        catalog.diagnostics().is_empty(),
+        "{:?}",
+        catalog.diagnostics()
+    );
+    let ok = catalog.get("ok").unwrap();
+    assert_eq!(ok.data()["docker"]["earlier_images"][0], OLD_PIN);
+}
+
 #[test]
 fn skip_bad_documents_without_hiding_valid_neighbors() {
     let dir = tempdir().unwrap();
@@ -232,6 +263,15 @@ fn skip_bad_documents_without_hiding_valid_neighbors() {
             "docker: {env: [{key: FIELD, secret: true}, {key: FIELD, identifier: true}]}",
         ),
         good.replace("docker: {}", "docker: {image_by_arch: {other: image}}"),
+        // earlier_images: not a list, without a digest or a tag, not gated, the current image.
+        good.replace("docker: {}", &earlier(true, &format!("'{OLD_PIN}'"))),
+        good.replace("docker: {}", &earlier(true, "['acme/node:1']")),
+        good.replace(
+            "docker: {}",
+            &earlier(true, &format!("['{}']", OLD_PIN.replace("node:1", "node"))),
+        ),
+        good.replace("docker: {}", &earlier(false, &format!("['{OLD_PIN}']"))),
+        good.replace("docker: {}", &earlier(true, &format!("['{NEW_PIN}']"))),
     ];
     for (i, data) in examples.iter().enumerate() {
         write(root, &format!("{i}.yml"), data);

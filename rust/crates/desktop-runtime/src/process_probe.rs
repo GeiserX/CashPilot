@@ -1907,18 +1907,44 @@ fn windows_resume(pid: u32) -> Result<(), String> {
 /// The first thread of a process that the caller has open. The list of threads gives only numbers,
 /// and the system can give the number of an ended thread to one of another program. So each one is
 /// opened first, and then the handle says whose it is. The oldest is the first one: a thread that
-/// another program put there is younger.
+/// another program put there is younger. A listed thread that has ended is left out.
+#[cfg(windows)]
+fn windows_main_thread(pid: u32) -> Result<std::os::windows::io::OwnedHandle, String> {
+    windows_main_thread_with(pid, windows_open_thread)
+}
+
+/// A thread by its number, or the Win32 error.
 #[cfg(windows)]
 #[allow(unsafe_code)]
-fn windows_main_thread(pid: u32) -> Result<std::os::windows::io::OwnedHandle, String> {
+fn windows_open_thread(id: u32) -> Result<std::os::windows::io::OwnedHandle, u32> {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Foundation::GetLastError;
+    use windows_sys::Win32::System::Threading::{
+        OpenThread, THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME,
+    };
+    let rights = THREAD_SUSPEND_RESUME | THREAD_QUERY_LIMITED_INFORMATION;
+    let thread = unsafe { OpenThread(rights, 0, id) };
+    if thread.is_null() {
+        return Err(unsafe { GetLastError() });
+    }
+    Ok(unsafe { OwnedHandle::from_raw_handle(thread) })
+}
+
+/// [`windows_main_thread`], with `open` for [`windows_open_thread`].
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn windows_main_thread_with(
+    pid: u32,
+    open: impl Fn(u32) -> Result<std::os::windows::io::OwnedHandle, u32>,
+) -> Result<std::os::windows::io::OwnedHandle, String> {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-    use windows_sys::Win32::Foundation::{ERROR_NO_MORE_FILES, GetLastError, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Foundation::{
+        ERROR_INVALID_PARAMETER, ERROR_NO_MORE_FILES, GetLastError, INVALID_HANDLE_VALUE,
+    };
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
     };
-    use windows_sys::Win32::System::Threading::{
-        GetProcessIdOfThread, OpenThread, THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME,
-    };
+    use windows_sys::Win32::System::Threading::GetProcessIdOfThread;
 
     let threads = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
     if threads == INVALID_HANDLE_VALUE {
@@ -1931,12 +1957,19 @@ fn windows_main_thread(pid: u32) -> Result<std::os::windows::io::OwnedHandle, St
     let mut more = unsafe { Thread32First(threads.as_raw_handle(), &mut entry) };
     while more != 0 {
         if entry.th32OwnerProcessID == pid {
-            let rights = THREAD_SUSPEND_RESUME | THREAD_QUERY_LIMITED_INFORMATION;
-            let thread = unsafe { OpenThread(rights, 0, entry.th32ThreadID) };
-            if thread.is_null() {
-                return Err(win32_failed("a thread of the new process cannot be opened"));
-            }
-            let thread = unsafe { OwnedHandle::from_raw_handle(thread) };
+            let thread = match open(entry.th32ThreadID) {
+                Ok(thread) => thread,
+                // No thread has this number any more: it has ended since the list was made.
+                Err(ERROR_INVALID_PARAMETER) => {
+                    more = unsafe { Thread32Next(threads.as_raw_handle(), &mut entry) };
+                    continue;
+                }
+                Err(e) => {
+                    return Err(format!(
+                        "a thread of the new process cannot be opened: Win32 error {e}"
+                    ));
+                }
+            };
             match unsafe { GetProcessIdOfThread(thread.as_raw_handle()) } {
                 0 => return Err(win32_failed("the process of a thread cannot be read")),
                 its if its == pid => {
@@ -3750,6 +3783,47 @@ mod r4_probe_unit_tests {
         let _ = younger.join();
         let first = id(&first.unwrap());
         assert!(![0, own, younger_id].contains(&first));
+    }
+
+    /// A listed thread can end before it is opened. Only that is left out.
+    #[cfg(windows)]
+    #[test]
+    #[allow(unsafe_code)]
+    fn a_listed_thread_that_has_ended_is_left_out() {
+        use super::{windows_main_thread, windows_main_thread_with, windows_open_thread};
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER};
+        use windows_sys::Win32::System::Threading::{GetCurrentThreadId, GetThreadId};
+        let pid = std::process::id();
+        let own = unsafe { GetCurrentThreadId() };
+        let first = windows_main_thread(pid).unwrap();
+        let first = unsafe { GetThreadId(first.as_raw_handle()) };
+        // What the system says about a number that no thread has.
+        assert_eq!(windows_open_thread(0).unwrap_err(), ERROR_INVALID_PARAMETER);
+
+        let without = |number: u32, error: u32| {
+            windows_main_thread_with(pid, move |id| {
+                if id == number {
+                    Err(error)
+                } else {
+                    windows_open_thread(id)
+                }
+            })
+            .map(|thread| unsafe { GetThreadId(thread.as_raw_handle()) })
+        };
+        // This test runs in a younger thread than the first one.
+        assert_eq!(without(own, ERROR_INVALID_PARAMETER), Ok(first));
+        let next = without(first, ERROR_INVALID_PARAMETER).unwrap();
+        assert!(![0, first].contains(&next));
+        assert_eq!(
+            without(own, ERROR_ACCESS_DENIED).unwrap_err(),
+            "a thread of the new process cannot be opened: Win32 error 5"
+        );
+        let none = windows_main_thread_with(pid, |_| Err(ERROR_INVALID_PARAMETER));
+        assert_eq!(
+            none.unwrap_err(),
+            "the new process does not run: it has no thread"
+        );
     }
 
     /// A question that fails, here because the handle is one of a process, is no end.

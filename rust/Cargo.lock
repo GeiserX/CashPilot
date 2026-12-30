@@ -2952,6 +2952,7 @@ name = "cashpilot-wallet-seed"
 version = "4.0.1"
 dependencies = [
  "hex",
+ "serde_norway",
  "sha2 0.10.9",
 ]
 
