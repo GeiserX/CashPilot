@@ -149,4 +149,4 @@ Convertissez les lignes de revenus au format CSV standard de CoinTracking. Le Cu
 
 Mettez Type sur Income ou Mining selon le cas. Associez amount à Buy Amount, coin à Buy Currency et service à Comment. Laissez les champs Sell vides. Formatez Date en DD.MM.YYYY HH:MM:SS. L'export fournit le jour UTC, donc utilisez 00:00:00 pour l'heure. Utilisez les libellés de type correspondant à la langue de votre compte. [Format CSV standard de CoinTracking](https://cointracking.freshdesk.com/en/support/solutions/articles/29000038366-how-can-i-import-2gether-csv-data-into-cointracking-)
 
-Pas encore de compte CoinTracking ? Ce lien d'inscription vous donne 10 % de réduction sur chaque formule payante : https://cointracking.info?ref=G962413. C'est un lien de parrainage. CoinTracking verse au projet CashPilotClub 20 % de ce que vous payez, et cela ne vous coûte pas plus cher.
+Pas encore de compte CoinTracking ? Ce lien d'inscription vous donne 10 % de réduction sur chaque formule payante : https://cointracking.info?ref=G962413. Lien de parrainage : CashPilotClub peut toucher une commission, sans frais supplémentaires pour vous.

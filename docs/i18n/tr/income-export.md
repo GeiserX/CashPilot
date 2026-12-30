@@ -149,4 +149,4 @@ Gelir satırlarını CoinTracking'in normal CSV biçimine dönüştürün. Custo
 
 Type'ı uygun olduğu şekilde Income veya Mining olarak ayarlayın. amount'u Buy Amount'a, coin'i Buy Currency'ye ve service'i Comment'e eşleyin. Sell alanlarını boş bırakın. Date'i DD.MM.YYYY HH:MM:SS biçiminde yazın. Dışa aktarım UTC gününü verir, bu yüzden saat için 00:00:00 kullanın. Hesabınızın dilindeki tür etiketlerini kullanın. [CoinTracking normal CSV biçimi](https://cointracking.freshdesk.com/en/support/solutions/articles/29000038366-how-can-i-import-2gether-csv-data-into-cointracking-)
 
-Henüz CoinTracking hesabınız yok mu? Bu kayıt bağlantısı size her ücretli planda %10 indirim sağlar: https://cointracking.info?ref=G962413. Bu bir referans bağlantısıdır. CoinTracking, ödediğiniz tutarın %20'sini CashPilotClub projesine öder ve bu size daha fazlasına mal olmaz.
+Henüz CoinTracking hesabınız yok mu? Bu kayıt bağlantısı size her ücretli planda %10 indirim sağlar: https://cointracking.info?ref=G962413. Referans bağlantısı: CashPilotClub komisyon alabilir. Bunun size ek bir maliyeti yoktur.
