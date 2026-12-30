@@ -1,0 +1,2 @@
+# The uv that CI installs. After an edit, run the command on the first lines of requirements-uv.txt.
+uv==0.14.0

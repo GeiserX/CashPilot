@@ -25,7 +25,7 @@ def _workflow(name: str) -> dict:
     return yaml.safe_load((WORKFLOWS / f"{name}.yml").read_text(encoding="utf-8"))
 
 
-def test_rust_dockerfiles_and_rust_yml_pin_the_same_trixie_base():
+def test_rust_dockerfiles_pin_the_same_trixie_base():
     pins: dict[str, str] = {}
     for df in RUST_DOCKERFILES:
         text = df.read_text(encoding="utf-8")
@@ -34,9 +34,28 @@ def test_rust_dockerfiles_and_rust_yml_pin_the_same_trixie_base():
         assert len(matches) == 1, f"{df.name} must pin debian:trixie-slim by digest"
         pins[df.name] = matches[0]
     assert len(set(pins.values())) == 1, pins
-    (pin,) = set(pins.values())
-    rust_yml = (WORKFLOWS / "rust.yml").read_text(encoding="utf-8")
-    assert f"docker pull {pin}" in rust_yml
+
+
+def test_rust_yml_pulls_the_bases_the_dockerfiles_pin(tmp_path):
+    """The probe reads the pins from the Dockerfiles, so a base bump cannot leave it on the old one."""
+    script = next(
+        step["run"]
+        for step in _workflow("rust")["jobs"]["images"]["steps"]
+        if step.get("name") == "Probe isolated images without publishing"
+    )
+    head = script[: script.index("for role in")]
+    docker = tmp_path / "docker"
+    docker.write_text('#!/bin/sh\n[ "$1" != pull ] || echo "PULL $2"\n')
+    docker.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}"}
+    out = subprocess.run(["bash", "-c", head], cwd=ROOT / "rust", env=env, capture_output=True, text=True, check=True)
+    wanted = {
+        m
+        for df in RUST_DOCKERFILES
+        for m in re.findall(r"^FROM (\S+@sha256:\S+)", df.read_text(encoding="utf-8"), re.M)
+    }
+    assert len(wanted) == 2
+    assert {line.removeprefix("PULL ") for line in out.stdout.splitlines() if line.startswith("PULL ")} == wanted
 
 
 @pytest.mark.parametrize(

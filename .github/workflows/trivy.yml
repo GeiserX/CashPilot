@@ -3,7 +3,8 @@ name: Trivy
 # Pull requests and pushes build each image on native amd64 and arm64
 # runners. For releases and manual publishing, build.yml scans the actual
 # image by digest before tagging it. The weekly scan covers the newest
-# published tag of every image and checks every platform in that tag.
+# published tag of every image, checks every platform in that tag, and looks up
+# its signature and provenance the way a user does.
 #
 # Both first scan a fixture that must fail (log4j-core 2.14.1, CVE-2021-44228).
 # If it passes, the scanner or its database is broken and a green result below
@@ -103,15 +104,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        repo:
-          - drumsergio/cashpilot
-          - drumsergio/cashpilot-worker
-          - drumsergio/cashpilot-tunnel
-          - drumsergio/cashpilot-xmrig
-          - drumsergio/cashpilot-earnapp
-          - drumsergio/cashpilot-anyone
-          - drumsergio/cashpilot-krig
-          - drumsergio/cashpilot-srbminer-multi
+        # Every image of the table in SECURITY.md, with the workflow that signs it.
+        include:
+          - { repo: drumsergio/cashpilot, signer: build.yml }
+          - { repo: drumsergio/cashpilot-worker, signer: build.yml }
+          - { repo: drumsergio/cashpilot-tunnel, signer: build.yml }
+          - { repo: drumsergio/cashpilot-socket-proxy, signer: build.yml }
+          - { repo: drumsergio/cashpilot-xmrig, signer: xmrig-image.yml }
+          - { repo: drumsergio/cashpilot-earnapp, signer: earnapp-image.yml }
+          - { repo: drumsergio/cashpilot-anyone, signer: anyone-image.yml }
+          - { repo: drumsergio/cashpilot-krig, signer: krig-image.yml }
+          - { repo: drumsergio/cashpilot-srbminer-multi, signer: srbminer-multi-image.yml }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -128,4 +131,27 @@ jobs:
           set -euo pipefail
           tag=$(curl -fsS --retry 3 "https://hub.docker.com/v2/repositories/$REPO/tags?page_size=25&ordering=last_updated" |
             jq -er '[.results[].name | select(startswith("sha256-") | not)][0] | select(length > 0)')
+          echo "REF=$REPO:$tag" >> "$GITHUB_ENV"
           .github/trivy/scan.sh "$REPO:$tag"
+      # The release checks the signature it just made from a local copy, so it
+      # cannot see that Docker Hub never listed it. This looks it up the way
+      # SECURITY.md tells users to, with no copy and no login.
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        if: ${{ !cancelled() }}
+        with:
+          cosign-release: v3.1.6
+      - name: Users can find its signature and its provenance
+        if: ${{ !cancelled() }}
+        env:
+          IMAGE: ${{ matrix.repo }}
+          WORKFLOW: .github/workflows/${{ matrix.signer }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          DIGEST=$(docker buildx imagetools inspect "$REF" --format '{{.Manifest.Digest}}')
+          # Images are signed on main, also when this runs from another branch.
+          export DIGEST GITHUB_REF=refs/heads/main
+          if ! .github/scripts/image-signing.sh verify; then
+            echo "::error::Users cannot verify $REF ($DIGEST): its signature or provenance is not on Docker Hub"
+            exit 1
+          fi
