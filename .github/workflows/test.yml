@@ -108,6 +108,9 @@ jobs:
       - name: Fleet Start confirmation
         run: node scripts/fleet_start_check.mjs
 
+      - name: Isolation check result card
+        run: node scripts/isolation_card_check.mjs
+
       - name: Enrollment token expiry
         run: node scripts/enroll_token_check.mjs
 

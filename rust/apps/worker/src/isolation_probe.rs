@@ -5,8 +5,8 @@
 //! `app/isolation_check.py:PROBE_SCRIPT`.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::ErrorKind;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs};
+use std::io::{self, ErrorKind};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -464,37 +464,97 @@ fn host_ipv4_interfaces() -> BTreeMap<String, String> {
     found
 }
 
-pub fn reach(target: &ProbeTarget) -> bool {
-    let Ok(addrs) = (target.host.as_str(), target.port).to_socket_addrs() else {
-        return false;
-    };
-    let addrs: Vec<SocketAddr> = addrs.collect();
-    if addrs.is_empty() {
-        return false;
+/// Whether a local connect error means the kernel has no way to send to the address
+/// at all: no IPv6 on the interface, no route, or an unknown scope. A policy error
+/// (`EACCES`, `EPERM`) is a block, so it is not one of these.
+fn is_unsendable(err: &io::Error) -> bool {
+    #[cfg(unix)]
+    {
+        use rustix::io::Errno;
+        matches!(
+            Errno::from_io_error(err),
+            Some(
+                Errno::NETUNREACH
+                    | Errno::HOSTUNREACH
+                    | Errno::AFNOSUPPORT
+                    | Errno::PROTONOSUPPORT
+                    | Errno::ADDRNOTAVAIL
+                    | Errno::INVAL
+                    | Errno::NODEV
+            )
+        )
     }
-    let refused_counts = target.refused.unwrap_or(false);
-    for addr in addrs {
-        match TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT) {
-            Ok(_) => return true,
-            Err(err) if err.kind() == ErrorKind::ConnectionRefused => {
-                if refused_counts {
-                    return true;
-                }
-            }
-            Err(_) => {}
-        }
+    #[cfg(not(unix))]
+    {
+        matches!(
+            err.kind(),
+            ErrorKind::NetworkUnreachable
+                | ErrorKind::HostUnreachable
+                | ErrorKind::AddrNotAvailable
+        )
     }
-    false
 }
 
-fn probe_all(targets: &[ProbeTarget]) -> Vec<bool> {
+/// A UDP connect only looks up the route and sends nothing, so it never sees a
+/// firewall's ICMP reject. It fails this way only when nothing can be sent.
+fn udp_connect(addr: &SocketAddr) -> io::Result<()> {
+    let any: SocketAddr = if addr.is_ipv6() {
+        (Ipv6Addr::UNSPECIFIED, 0).into()
+    } else {
+        (Ipv4Addr::UNSPECIFIED, 0).into()
+    };
+    UdpSocket::bind(any)?.connect(addr)
+}
+
+/// What one TCP connect proves. `Some(true)`: it got there. `Some(false)`: it was sent
+/// and got nowhere. `None`: nothing was sent. The TCP result comes first, so a UDP
+/// error can never hide an address the earner does reach.
+fn judge_connect(
+    tcp: io::Result<()>,
+    refused_counts: bool,
+    udp: impl FnOnce() -> io::Result<()>,
+) -> Option<bool> {
+    let Err(err) = tcp else {
+        return Some(true);
+    };
+    match err.kind() {
+        // A reset came back, so the packet got there. For a fence sentinel on a
+        // closed port that is the exposure; elsewhere a closed port is not.
+        ErrorKind::ConnectionRefused => Some(refused_counts),
+        ErrorKind::TimedOut | ErrorKind::WouldBlock => Some(false),
+        _ => match udp() {
+            Err(err) if is_unsendable(&err) => None,
+            _ => Some(false),
+        },
+    }
+}
+
+/// `Some(true)`: reached. `Some(false)`: sent, and it got nowhere. `None`: this
+/// namespace has no way to send to the target, so the result proves nothing.
+pub fn reach(target: &ProbeTarget) -> Option<bool> {
+    // The targets are addresses, so a failed lookup is a scope this namespace lacks.
+    let addrs = (target.host.as_str(), target.port).to_socket_addrs().ok()?;
+    let refused_counts = target.refused.unwrap_or(false);
+    let mut outcome = None;
+    for addr in addrs {
+        let tcp = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT).map(drop);
+        match judge_connect(tcp, refused_counts, || udp_connect(&addr)) {
+            Some(true) => return Some(true),
+            Some(false) => outcome = Some(false),
+            None => {}
+        }
+    }
+    outcome
+}
+
+fn probe_all(targets: &[ProbeTarget]) -> Vec<Option<bool>> {
     if targets.is_empty() {
         return Vec::new();
     }
     let n = targets.len();
     let workers = PROBE_WORKERS.min(n);
     let next_idx = Arc::new(Mutex::new(0usize));
-    let results = Arc::new(Mutex::new(vec![false; n]));
+    let results = Arc::new(Mutex::new(vec![None; n]));
     let shared_targets = Arc::new(targets.to_vec());
 
     std::thread::scope(|scope| {
@@ -571,7 +631,7 @@ pub fn run_cli(mode: &str) -> ExitCode {
             candidates.extend(extra);
             let outcomes = probe_all(&candidates);
             for (t, ok) in candidates.iter_mut().zip(outcomes) {
-                t.ok = Some(ok);
+                t.ok = Some(ok == Some(true));
             }
             println!(
                 "{}",
@@ -600,5 +660,62 @@ pub fn run_cli(mode: &str) -> ExitCode {
             eprintln!("usage: cashpilot-worker isolation-probe <discover|test>");
             ExitCode::from(64)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn failed(kind: ErrorKind) -> io::Result<()> {
+        Err(kind.into())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_target_the_kernel_cannot_send_to_is_untested() {
+        use rustix::io::Errno;
+        for errno in [
+            Errno::NETUNREACH,
+            Errno::HOSTUNREACH,
+            Errno::AFNOSUPPORT,
+            Errno::ADDRNOTAVAIL,
+            Errno::INVAL,
+            Errno::NODEV,
+        ] {
+            let tcp = || Err(Errno::NETUNREACH.into());
+            assert_eq!(judge_connect(tcp(), false, || Err(errno.into())), None);
+            // A firewall that answers "unreachable": the kernel could send.
+            assert_eq!(
+                judge_connect(Err(errno.into()), false, || Ok(())),
+                Some(false)
+            );
+        }
+        for errno in [Errno::ACCESS, Errno::PERM] {
+            let err = || Err(errno.into());
+            assert_eq!(
+                judge_connect(err(), false, err),
+                Some(false),
+                "a policy block"
+            );
+            assert_eq!(judge_connect(Ok(()), false, err), Some(true), "a real leak");
+        }
+    }
+
+    #[test]
+    fn a_refused_or_silent_connect_was_sent() {
+        let never = || -> io::Result<()> { panic!("a sent connect needs no second look") };
+        assert_eq!(
+            judge_connect(failed(ErrorKind::ConnectionRefused), false, never),
+            Some(false)
+        );
+        assert_eq!(
+            judge_connect(failed(ErrorKind::ConnectionRefused), true, never),
+            Some(true)
+        );
+        assert_eq!(
+            judge_connect(failed(ErrorKind::TimedOut), true, never),
+            Some(false)
+        );
     }
 }
