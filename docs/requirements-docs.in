@@ -1,0 +1,2 @@
+# The docs toolchain. After an edit, run the command on the first lines of requirements-docs.txt.
+zensical==0.1.8

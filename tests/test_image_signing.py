@@ -330,7 +330,7 @@ def test_every_image_publisher_signs_or_security_md_says_it_does_not():
     assert "every image this repository publishes" not in security
 
 
-def _verify(tmp_path, *, signature_after, attestation_after, extra_env=None):
+def _verify(tmp_path, *, signature_after, attestation_after, extra_env=None, script=None):
     """Run `image-signing.sh verify` against a registry that shows each bundle on the Nth read."""
     for name, after in (("cosign", signature_after), ("gh", attestation_after)):
         command = tmp_path / name
@@ -354,8 +354,8 @@ def _verify(tmp_path, *, signature_after, attestation_after, extra_env=None):
         "VERIFY_RETRY_SECONDS": "0",
         **(extra_env or {}),
     }
-    script = ROOT / ".github/scripts/image-signing.sh"
-    return subprocess.run(["bash", str(script), "verify"], env=env, capture_output=True, text=True)
+    command = script or ["bash", ".github/scripts/image-signing.sh", "verify"]
+    return subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True)
 
 
 def test_verify_waits_for_bundles_the_registry_shows_late(tmp_path):
@@ -712,3 +712,41 @@ def test_verify_runs_normally_on_resume_when_signing_was_skipped(tmp_path):
     assert proc.returncode == 0, proc.stderr
     assert (tmp_path / "cosign.calls").read_text().splitlines()[0].startswith("verify --certificate-identity")
     assert "--bundle-from-oci" in (tmp_path / "gh.calls").read_text().splitlines()[0]
+
+
+def _published_job():
+    return yaml.safe_load((WORKFLOWS / "trivy.yml").read_text(encoding="utf-8"))["jobs"]["published"]
+
+
+def test_the_weekly_check_covers_every_image_security_md_tells_users_to_verify():
+    """cashpilot-socket-proxy joined the table in 4.0 and the weekly job never looked at it."""
+    table = {}
+    for line in (ROOT / "SECURITY.md").read_text(encoding="utf-8").splitlines():
+        if re.match(r"\| `drumsergio/", line):
+            images, workflow = line.strip("| ").split(" | ")
+            table |= dict.fromkeys(re.findall(r"`([^`]+)`", images), workflow.strip("` "))
+    assert len(table) >= 9
+    assert {row["repo"]: row["signer"] for row in _published_job()["strategy"]["matrix"]["include"]} == table
+
+
+@pytest.mark.parametrize(("sig", "att", "code"), [(1, 1, 0), (99, 1, 1), (1, 99, 1)])
+def test_the_weekly_check_fails_when_users_cannot_find_a_bundle(tmp_path, sig, att, code):
+    """It runs from any branch, reads the registry only, and says which image users cannot verify."""
+    step = next(s for s in _published_job()["steps"] if s.get("name", "").startswith("Users can find"))
+    # Runs even when the scan before it found something.
+    assert step["if"] == "${{ !cancelled() }}"
+    docker = tmp_path / "docker"
+    docker.write_text(f"#!/bin/sh\necho {A}\n")
+    docker.chmod(0o755)
+    proc = _verify(
+        tmp_path,
+        signature_after=sig,
+        attestation_after=att,
+        extra_env={"REF": "owner/test:1", "DIGEST": "", "GITHUB_REF": "refs/heads/some-branch"},
+        script=["bash", "-c", step["run"]],
+    )
+    assert proc.returncode == code, proc.stdout + proc.stderr
+    assert ("::error::Users cannot verify owner/test:1" in proc.stdout) is bool(code)
+    first = (tmp_path / "cosign.calls").read_text().splitlines()[0]
+    assert "build.yml@refs/heads/main " in first and "--bundle" not in first
+    assert "--bundle-from-oci" in (tmp_path / "gh.calls").read_text()

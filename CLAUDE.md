@@ -34,7 +34,7 @@ uv run pytest tests/
 # Run dev environment
 docker compose up -d
 
-# Build docs (separate install: python -m pip install -r docs/requirements-docs.txt)
+# Build docs (separate install: python -m pip install --require-hashes -r docs/requirements-docs.txt)
 python -m zensical serve
 # What CI runs: the strict build, then the checks it does not make
 python -m zensical build --clean --strict

@@ -25,7 +25,10 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "scripts" / "cashpilot-vm"
 
-pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+# The script runs on Linux hosts only: it reads /proc and needs bash 4, flock and
+# the GNU tools. Off Linux a failure here says nothing about it, and marks on
+# single tests did not keep up: 145 tests failed on macOS on 2026-12-30.
+pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="scripts/cashpilot-vm runs on Linux only")
 needs_flock = pytest.mark.skipif(shutil.which("flock") is None, reason="the link lock needs util-linux flock")
 
 # The script kills processes by PID, and the tests hand it made-up ones (4242,

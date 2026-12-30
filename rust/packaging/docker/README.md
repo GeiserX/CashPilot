@@ -8,8 +8,8 @@ Only the replay uses the synthetic health snapshots below.
 
 Use a clean Linux machine with Bash, GNU coreutils, `gcc`, a local Docker
 Engine on the default Unix endpoint and a local builder with a cached,
-trusted `debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979` base and a cached, trusted
-`codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a` base for the socket proxy. Use a clean machine with no registry
+trusted copy of each base image that the Dockerfiles here pin by digest
+(`debian`, and `codeswhat/sockguard` for the socket proxy). Use a clean machine with no registry
 credentials or remote builders. The server and socket-proxy images build with
 `--network=none`, while the worker image uses `--network=default` so
 `Dockerfile.worker` can install `nftables`, `iptables` and `ca-certificates`
@@ -38,8 +38,8 @@ context before `docker build`.
   trap 'rm -rf -- "$stage"' EXIT
   export HOME="$stage" DOCKER_CONFIG="$stage/config"
   unset DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH BUILDX_BUILDER BUILDKIT_HOST
-  docker image inspect --format '{{.Id}}' debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
-  docker image inspect --format '{{.Id}}' codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a
+  awk '$1 == "FROM" && $2 ~ /@sha256:/ { print $2 }' packaging/docker/Dockerfile* | sort -u |
+    xargs -n 1 docker image inspect --format '{{.Id}}'
   for role in server worker; do
     recipe=Dockerfile
     if [ "$role" = worker ]; then recipe=Dockerfile.worker; fi
