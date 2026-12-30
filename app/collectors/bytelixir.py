@@ -87,6 +87,7 @@ class BytelixirCollector(BaseCollector):
                 follow_redirects=True,
                 verify=http_client.default_ssl_context(),
                 limits=http_client.COLLECTOR_LIMITS,
+                event_hooks=http_client.limit_answer(),
             )
         return self._client
 

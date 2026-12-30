@@ -46,7 +46,7 @@ from typing import Any
 
 import httpx
 
-from app import onchain
+from app import http_client, onchain
 
 logger = logging.getLogger(__name__)
 
@@ -503,7 +503,9 @@ async def receipts(
     owns_client = client is None
     if owns_client:
         try:
-            client = httpx.AsyncClient(timeout=TIMEOUT)
+            client = httpx.AsyncClient(
+                timeout=TIMEOUT, event_hooks=http_client.limit_answer(http_client.MAX_EXPLORER_ANSWER)
+            )
         except Exception as exc:  # noqa: BLE001 - e.g. a proxy setting httpx cannot use
             logger.warning("Could not set up the %s explorer client: %s", slug, type(exc).__name__)
             return _result(UNREACHABLE, slug, detail=NO_ANSWER, reason="explorer_failed")
@@ -561,7 +563,9 @@ async def for_entries(entries: list[dict[str, Any]]) -> dict[str, dict[str, Any]
     if not wanted:
         return {}
     try:
-        client = httpx.AsyncClient(timeout=TIMEOUT)
+        client = httpx.AsyncClient(
+            timeout=TIMEOUT, event_hooks=http_client.limit_answer(http_client.MAX_EXPLORER_ANSWER)
+        )
     except Exception as exc:  # noqa: BLE001 - e.g. a proxy setting httpx cannot use
         logger.warning("Could not set up the explorer client: %s", type(exc).__name__)
         failed = {

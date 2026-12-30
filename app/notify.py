@@ -168,7 +168,9 @@ async def send(title: str, message: str, *, kind: str = "alert", subject: str = 
     delivered = 0
     from app import http_client
 
-    async with httpx.AsyncClient(timeout=_TIMEOUT, verify=http_client.default_ssl_context()) as client:
+    async with httpx.AsyncClient(
+        timeout=_TIMEOUT, verify=http_client.default_ssl_context(), event_hooks=http_client.limit_answer()
+    ) as client:
         for target in targets:
             try:
                 if target == "ntfy":

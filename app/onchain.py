@@ -43,6 +43,7 @@ from typing import Any
 
 import httpx
 
+from app import http_client
 from app.i18n import t
 
 logger = logging.getLogger(__name__)
@@ -426,7 +427,9 @@ async def balance(chain: str, address: str, *, client: httpx.AsyncClient | None 
             return _result(UNREACHABLE, slug, detail="Backing off after a recent failure from this endpoint.")
 
         owns_client = client is None
-        client = client or httpx.AsyncClient(timeout=TIMEOUT)
+        client = client or httpx.AsyncClient(
+            timeout=TIMEOUT, event_hooks=http_client.limit_answer(http_client.MAX_EXPLORER_ANSWER)
+        )
         try:
             amount, pending = await _read(spec, address, resolved, client)
         except Exception as exc:  # noqa: BLE001 - every failure means the balance is unknown
@@ -449,7 +452,9 @@ async def balances(pairs: list[tuple[str, str]]) -> list[dict[str, Any]]:
     """Read several addresses with one client and at most two requests per host."""
     if not pairs:
         return []
-    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+    async with httpx.AsyncClient(
+        timeout=TIMEOUT, event_hooks=http_client.limit_answer(http_client.MAX_EXPLORER_ANSWER)
+    ) as client:
         return list(await asyncio.gather(*(balance(c, a, client=client) for c, a in pairs)))
 
 

@@ -102,7 +102,10 @@ async def refresh() -> None:
         from app import http_client
 
         async with httpx.AsyncClient(
-            timeout=15, follow_redirects=True, verify=http_client.default_ssl_context()
+            timeout=15,
+            follow_redirects=True,
+            verify=http_client.default_ssl_context(),
+            event_hooks=http_client.limit_answer(),
         ) as client:
             # Fetch both sources concurrently — they update independent state, so a slow
             # provider no longer serializes behind the other. This roughly halves the
@@ -197,7 +200,10 @@ async def fetch_daily_usd_prices(currency: str) -> dict[str, float]:
         from app import http_client
 
         async with httpx.AsyncClient(
-            timeout=15, follow_redirects=True, verify=http_client.default_ssl_context()
+            timeout=15,
+            follow_redirects=True,
+            verify=http_client.default_ssl_context(),
+            event_hooks=http_client.limit_answer(),
         ) as client:
             resp = await client.get(
                 f"https://api.coingecko.com/api/v3/coins/{coin}/market_chart",
@@ -233,7 +239,9 @@ async def fetch_daily_fiat_rates(currency: str, start: str, end: str) -> dict[st
     try:
         from app import http_client
 
-        async with httpx.AsyncClient(timeout=15, verify=http_client.default_ssl_context()) as client:
+        async with httpx.AsyncClient(
+            timeout=15, verify=http_client.default_ssl_context(), event_hooks=http_client.limit_answer()
+        ) as client:
             response = await client.get(
                 f"https://api.frankfurter.dev/v1/{start}..{end}",
                 params={"from": "USD", "to": currency},

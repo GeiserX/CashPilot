@@ -108,7 +108,9 @@ async def bitcoin(*, client: httpx.AsyncClient | None = None) -> dict[str, Any]:
     owns_client = client is None
     from app import http_client
 
-    client = client or httpx.AsyncClient(timeout=TIMEOUT, verify=http_client.default_ssl_context())
+    client = client or httpx.AsyncClient(
+        timeout=TIMEOUT, verify=http_client.default_ssl_context(), event_hooks=http_client.limit_answer()
+    )
     try:
         difficulty, reward = await _read(base, client)
     except Exception as exc:  # noqa: BLE001 - every failure means no estimate

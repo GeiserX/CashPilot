@@ -111,7 +111,9 @@ COPY app/activity.py ./app/
 COPY app/procnet.py ./app/
 # Reads a payout address set inside a container (Mysterium, Anyone) or in a
 # minted wallet keyfile (validated against onchain.address_looks_valid).
+# onchain.py reads the size limits of http_client.py.
 COPY app/onchain.py ./app/
+COPY app/http_client.py ./app/
 COPY app/payout_read.py ./app/
 # Keeps a catalog seed_file wallet in the node's own volume (Sia), with the
 # BIP-39 word list it checks a pasted phrase against.

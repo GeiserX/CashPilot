@@ -8799,7 +8799,8 @@ async def _proxy_to_worker(
     try:
         from app import http_client
 
-        async with http_client.async_client(httpx.AsyncClient, timeout=timeout) as client:
+        limit = http_client.limit_answer(http_client.MAX_WORKER_ANSWER)
+        async with http_client.async_client(httpx.AsyncClient, timeout=timeout, event_hooks=limit) as client:
             verb = method.upper()
             if verb == "GET":
                 resp = await client.get(f"{url}{path}", params=params, headers=headers, **tls)
@@ -8835,6 +8836,12 @@ async def _proxy_to_worker(
                 err.worker_text = bool(safe)
                 raise err
             return resp.json()
+    except http_client.AnswerTooLarge as exc:
+        logger.warning("worker proxy error: %s", exc)
+        raise _WorkerNoAnswer(
+            status_code=502,
+            detail="The worker's answer was too large to read. It may have done what you asked; check the worker.",
+        )
     except (
         httpx.ConnectError,
         httpx.ConnectTimeout,

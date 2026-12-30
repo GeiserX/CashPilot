@@ -165,6 +165,7 @@ class BaseCollector(abc.ABC):
             defaults: dict[str, Any] = {
                 "timeout": 30,
                 "limits": http_client.COLLECTOR_LIMITS,
+                "event_hooks": http_client.limit_answer(),
             }
             if "verify" not in kwargs and "cert" not in kwargs:
                 defaults["verify"] = http_client.default_ssl_context()
