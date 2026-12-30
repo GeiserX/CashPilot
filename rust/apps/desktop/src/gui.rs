@@ -522,6 +522,14 @@ fn second_launch_action(active: Option<&Path>, launch: &cli::Launch) -> SecondLa
     }
 }
 
+/// Tells the user in the window why the folder they asked for did not open: a Windows build
+/// has no console to say it on.
+fn say_other_folder(app: &DesktopApp, requested: &Path) {
+    let folder = requested.display().to_string();
+    let text = i18n::say("go.runtime.start.otherFolder", &[("folder", &folder)]);
+    app.emit_notice("", &text);
+}
+
 /// The parts of the app, for the window and for the helper. A heartbeat names this version.
 pub(crate) fn product_parts() -> Parts {
     let mut parts = Parts::product();
@@ -561,13 +569,18 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
                                 let _ = app.emit_to(WINDOW, "setup:resume", ());
                             }
                         }
-                        SecondLaunch::Conflict { requested } => eprintln!(
-                            "CashPilotClub Desktop: a second launch asked for data folder {}, but this window serves {}. Quit it to open that folder.",
-                            requested.display(),
-                            active_dir
-                                .as_deref()
-                                .map_or_else(|| "another folder".into(), |d| d.display().to_string())
-                        ),
+                        SecondLaunch::Conflict { requested } => {
+                            eprintln!(
+                                "CashPilotClub Desktop: a second launch asked for data folder {}, but this window serves {}. Quit it to open that folder.",
+                                requested.display(),
+                                active_dir
+                                    .as_deref()
+                                    .map_or_else(|| "another folder".into(), |d| d.display().to_string())
+                            );
+                            if let Some(desktop) = app.try_state::<DesktopAppState>() {
+                                say_other_folder(&desktop.0, &requested);
+                            }
+                        }
                     }
                     show_window(app);
                 })
@@ -1087,6 +1100,7 @@ pub(crate) mod secrets_test;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cashpilot_desktop_app::RecordingEventSink;
     use cashpilot_desktop_runtime::turn::HelperLock;
     use std::cell::Cell;
 
@@ -1095,6 +1109,23 @@ mod tests {
             state: state.to_owned(),
             reason: "of the test".to_owned(),
             detail: String::new(),
+        }
+    }
+
+    /// #1459: on Windows the window is the only place where the user can read it.
+    #[test]
+    fn a_launch_for_another_folder_is_told_in_the_window() {
+        let events = Arc::new(RecordingEventSink::new());
+        let app = secrets_test::app_that_tells(Arc::clone(&events));
+        say_other_folder(&app, Path::new("/srv/other"));
+        let told = events.events();
+        assert!(
+            matches!(&told[..], [AppEvent::Notice { message, .. }] if message.contains("/srv/other")),
+            "{told:?}"
+        );
+        for (code, _) in cashpilot_i18n::LANGUAGES {
+            let text = i18n::t(code, "go.runtime.start.otherFolder", &[("folder", "/x")]);
+            assert!(text.contains("/x"), "{code}: {text}");
         }
     }
 
