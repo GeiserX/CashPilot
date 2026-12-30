@@ -224,8 +224,39 @@ pub(crate) fn secret_file_tar(name: &str, content: &[u8]) -> Vec<u8> {
     file_tar(name, content, FileOwner::default())
 }
 
-/// A tar holding one file.
+/// The largest number that the owner fields of a tar header hold in octal.
+const MAX_OCTAL_OWNER: u64 = 0o777_7777;
+
+/// A tar holding one file. An owner that does not fit in the header is written in a PAX
+/// header before the file, as Docker does it.
 pub(crate) fn file_tar(name: &str, content: &[u8], owner: FileOwner) -> Vec<u8> {
+    let mut records = Vec::new();
+    for (key, id) in [("uid", owner.uid), ("gid", owner.gid)] {
+        if id > MAX_OCTAL_OWNER {
+            records.extend(pax_record(key, &id.to_string()));
+        }
+    }
+    let mut out = Vec::with_capacity(content.len() + 3072);
+    if !records.is_empty() {
+        tar_entry(&mut out, name, b'x', &records, FileOwner::default());
+    }
+    tar_entry(&mut out, name, b'0', content, owner);
+    out.extend_from_slice(&[0u8; 1024]);
+    out
+}
+
+/// One PAX record, `<length> <key>=<value>\n`. The length counts its own digits.
+fn pax_record(key: &str, value: &str) -> Vec<u8> {
+    let rest = key.len() + value.len() + 3;
+    let mut len = rest;
+    while len != rest + len.to_string().len() {
+        len = rest + len.to_string().len();
+    }
+    format!("{len} {key}={value}\n").into_bytes()
+}
+
+/// Add one entry and its data, filled up to whole blocks.
+fn tar_entry(out: &mut Vec<u8>, name: &str, typeflag: u8, content: &[u8], owner: FileOwner) {
     let mut header = [0u8; 512];
     let name_bytes = name.as_bytes();
     let n = name_bytes.len().min(100);
@@ -237,15 +268,17 @@ pub(crate) fn file_tar(name: &str, content: &[u8], owner: FileOwner) -> Vec<u8> 
         field[width] = 0;
     };
     octal(&mut header[100..108], owner.mode);
-    octal(&mut header[108..116], owner.uid);
-    octal(&mut header[116..124], owner.gid);
+    // As in Go: 0 here when the PAX header holds the number.
+    let short = |id: u64| if id > MAX_OCTAL_OWNER { 0 } else { id };
+    octal(&mut header[108..116], short(owner.uid));
+    octal(&mut header[116..124], short(owner.gid));
     octal(&mut header[124..136], content.len() as u64);
     let mtime = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
     octal(&mut header[136..148], mtime);
-    header[156] = b'0';
+    header[156] = typeflag;
     header[257..263].copy_from_slice(b"ustar\0");
     header[263..265].copy_from_slice(b"00");
     header[148..156].copy_from_slice(b"        ");
@@ -253,12 +286,9 @@ pub(crate) fn file_tar(name: &str, content: &[u8], owner: FileOwner) -> Vec<u8> 
     let text = format!("{sum:06o}\0 ");
     header[148..156].copy_from_slice(text.as_bytes());
 
-    let mut out = Vec::with_capacity(512 + content.len() + 1536);
     out.extend_from_slice(&header);
     out.extend_from_slice(content);
     out.resize(out.len().div_ceil(512) * 512, 0);
-    out.extend_from_slice(&[0u8; 1024]);
-    out
 }
 
 fn parse_octal(field: &[u8]) -> Option<usize> {
@@ -274,12 +304,49 @@ fn parse_octal(field: &[u8]) -> Option<usize> {
     usize::from_str_radix(text, 8).ok()
 }
 
+/// The user or group of a header field: octal, or base-256 when its first bit is set.
+fn parse_owner(field: &[u8]) -> Option<u64> {
+    if field[0] & 0x80 == 0 {
+        return parse_octal(field).map(|n| n as u64);
+    }
+    // The second bit is the sign.
+    if field[0] & 0x40 != 0 {
+        return None;
+    }
+    field.iter().enumerate().try_fold(0u64, |n, (i, &b)| {
+        let b = if i == 0 { b & 0x3f } else { b };
+        n.checked_mul(256)?.checked_add(u64::from(b))
+    })
+}
+
+/// The user and the group in the records of a PAX header, `None` when they are not valid.
+fn pax_owner(mut records: &[u8]) -> Option<(Option<u64>, Option<u64>)> {
+    let (mut uid, mut gid) = (None, None);
+    while !records.is_empty() {
+        let space = records.iter().position(|&b| b == b' ')?;
+        let len: usize = std::str::from_utf8(&records[..space]).ok()?.parse().ok()?;
+        let record = records.get(space + 1..len)?.strip_suffix(b"\n")?;
+        records = &records[len..];
+        let equals = record.iter().position(|&b| b == b'=')?;
+        let slot = match &record[..equals] {
+            b"uid" => &mut uid,
+            b"gid" => &mut gid,
+            _ => continue,
+        };
+        let id = std::str::from_utf8(&record[equals + 1..]).ok()?;
+        *slot = Some(id.parse().ok()?);
+    }
+    Some((uid, gid))
+}
+
 /// The first regular file in a tar stream, `None` when it holds none
 /// (Go `readContainerFile`, `seedfile.go:568-596`). `None` lets a new wallet be written,
 /// so it takes an archive read to its end: one without its end block, cut between two
 /// entries, is an error.
 pub(crate) fn first_file(raw: &[u8]) -> Result<Option<SeedFile>, String> {
     let mut pos = 0usize;
+    // What a PAX header says is about the entry after it.
+    let mut pax = (None, None);
     while pos + 512 <= raw.len() {
         let header = &raw[pos..pos + 512];
         if header.iter().all(|&b| b == 0) {
@@ -299,16 +366,28 @@ pub(crate) fn first_file(raw: &[u8]) -> Result<Option<SeedFile>, String> {
             .filter(|&e| e <= raw.len())
             .ok_or("the archive ends early")?;
         if regular {
-            let number = |field: &[u8]| parse_octal(field).map(|n| n as u64);
             return Ok(Some(SeedFile {
                 content: raw[data_start..data_end].to_vec(),
                 owner: FileOwner {
-                    mode: number(&header[100..108]).map_or(0o600, |mode| mode & 0o7777),
-                    uid: number(&header[108..116]).unwrap_or_default(),
-                    gid: number(&header[116..124]).unwrap_or_default(),
+                    mode: parse_octal(&header[100..108])
+                        .map_or(0o600, |mode| mode as u64 & 0o7777),
+                    uid: pax
+                        .0
+                        .or_else(|| parse_owner(&header[108..116]))
+                        .unwrap_or_default(),
+                    gid: pax
+                        .1
+                        .or_else(|| parse_owner(&header[116..124]))
+                        .unwrap_or_default(),
                 },
             }));
         }
+        pax = match typeflag {
+            b'x' => {
+                pax_owner(&raw[data_start..data_end]).ok_or("the archive is not a valid tar")?
+            }
+            _ => (None, None),
+        };
         pos = data_start + size.div_ceil(512) * 512;
     }
     Err("the archive ends early".to_owned())
@@ -1074,6 +1153,57 @@ mod tests {
         let there = format!("recoveryPhrase: {}\n", legal());
         assert_eq!(phrase_of(&there).unwrap(), legal());
         assert!(parse_seed_file(Some(b"- a\n- b\n"), "recoveryPhrase").is_err());
+    }
+
+    #[test]
+    fn a_large_owner_is_kept() {
+        for (uid, gid) in [
+            (1000, 1000),
+            (0o777_7777, 0o1000_0000),
+            (1_000_000_000, 1000),
+            (1_000_000_000, 1_000_000_001),
+            (u64::from(u32::MAX), 0),
+        ] {
+            let owner = FileOwner {
+                mode: 0o640,
+                uid,
+                gid,
+            };
+            let archive = file_tar("hostd.yml", b"a: 1\n", owner);
+            let file = first_file(&archive).unwrap().unwrap();
+            assert_eq!((file.owner, &file.content[..]), (owner, &b"a: 1\n"[..]));
+            // Only a number that does not fit needs the header before the file.
+            assert_eq!(archive[156] == b'x', uid.max(gid) > MAX_OCTAL_OWNER);
+        }
+        // The two examples of the PAX format with a length that counts its own digits.
+        assert_eq!(pax_record("uid", "1000000000"), b"18 uid=1000000000\n");
+        assert_eq!(pax_record("k", "vvv"), b"8 k=vvv\n");
+        assert_eq!(pax_record("k", "vvvvv"), b"11 k=vvvvv\n");
+    }
+
+    #[test]
+    fn an_owner_is_read_as_other_programs_write_it() {
+        let owner_of = |raw: &[u8]| first_file(raw).map(|file| file.unwrap().owner);
+        // Base-256, as GNU tar writes it.
+        let mut gnu = secret_file_tar("hostd.yml", b"x");
+        gnu[108..116].copy_from_slice(&(0x8000_0000_0000_0000 | 1_000_000_000u64).to_be_bytes());
+        assert_eq!(owner_of(&gnu).unwrap().uid, 1_000_000_000);
+        // Other records do not matter, and a header counts for the next entry only.
+        let mut raw = Vec::new();
+        let records = [pax_record("mtime", "1.5"), pax_record("gid", "3000000")].concat();
+        tar_entry(&mut raw, "x", b'x', &records, FileOwner::default());
+        let alone = [&raw[..], &secret_file_tar("hostd.yml", b"x")].concat();
+        let owner = owner_of(&alone).unwrap();
+        assert_eq!((owner.uid, owner.gid), (0, 3_000_000));
+        tar_entry(&mut raw, "data", b'5', b"", FileOwner::default());
+        raw.extend(secret_file_tar("hostd.yml", b"x"));
+        assert_eq!(owner_of(&raw).unwrap().gid, 0);
+        for bad in [&b"9 uid=1\n"[..], b"8 uid=x\n", b"uid=1\n", b"99 uid=1\n"] {
+            let mut raw = Vec::new();
+            tar_entry(&mut raw, "x", b'x', bad, FileOwner::default());
+            raw.extend(secret_file_tar("hostd.yml", b"x"));
+            assert!(owner_of(&raw).is_err(), "{bad:?}");
+        }
     }
 
     #[test]
