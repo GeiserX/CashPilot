@@ -5653,6 +5653,50 @@ mod tests {
         }
     }
 
+    /// With its wallet, the config file can be as large as the largest one that is read back. One
+    /// byte more, and it stays as it is.
+    #[tokio::test]
+    async fn a_wallet_is_added_only_when_the_whole_file_can_be_read_back() {
+        const FILE: &str = "/data/hostd.yml";
+        const LARGEST: usize = 64 << 10;
+        let line = format!("recoveryPhrase: {}\n", phrase());
+        for size in [LARGEST, LARGEST + 1] {
+            let start = "name: attic\n#";
+            let rest = size - line.len() - start.len() - 1;
+            let before = format!("{start}{}\n", "x".repeat(rest));
+            let (engine, state, handle) = start_mock_daemon().await;
+            state
+                .lock()
+                .unwrap()
+                .files
+                .insert(FILE.to_owned(), before.clone().into());
+            let mut spec = sia_wallet_spec("import");
+            spec.env.insert(ENV_WALLET_PHRASE.to_owned(), phrase());
+            let locker = SlugLocker::new();
+            let (held, _g) = locker.try_lock("sia-hostd").unwrap();
+            let done = engine
+                .deploy(&held, &spec, open_gate(), &|_| {}, CancellationToken::new())
+                .await;
+            let g = state.lock().unwrap();
+            let after = String::from_utf8_lossy(&g.files[FILE]);
+            let puts = g.requests.iter().filter(|r| r.starts_with("PUT ")).count();
+            if size == LARGEST {
+                assert!(done.unwrap().wallet.unwrap().created);
+                assert_eq!(after.len(), LARGEST);
+                assert!(after == format!("{before}{line}"), "other text");
+            } else {
+                let why = done.unwrap_err().to_string();
+                assert!(why.contains("larger than CashPilotClub can read"), "{why}");
+                assert!(why.contains("Nothing was deployed."), "{why}");
+                assert!(after == before, "the file was changed");
+                assert_eq!(puts, 0);
+                assert!(!g.containers.contains_key(SIA));
+            }
+            drop(g);
+            handle.abort();
+        }
+    }
+
     /// One deploy with a new wallet. `None`: it is done and the wallet is in its file. Otherwise why
     /// it was refused, and then nothing was written and there is no container.
     async fn new_wallet(

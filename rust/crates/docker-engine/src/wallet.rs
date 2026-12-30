@@ -834,6 +834,12 @@ async fn prepare_with_helper(
             "The wallet cannot be added to the node's config file without changing its other settings, so CashPilotClub did not change it. Nothing was deployed.",
         )
     })?;
+    // A larger file could not be read back, here or at the next deploy.
+    if content.len() > MAX_SEED_FILE_BYTES {
+        return Err(wallet_err(
+            "With the wallet, the node's config file would be larger than CashPilotClub can read, so CashPilotClub did not change it. Nothing was deployed.",
+        ));
+    }
     let prior = file.unwrap_or_else(|| SeedFile {
         content: b"{}\n".to_vec(),
         owner: FileOwner::default(),
