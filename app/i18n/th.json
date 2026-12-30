@@ -8560,8 +8560,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "บนคอมพิวเตอร์ที่มี <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a> ให้เลือก <strong>เข้าร่วม CashPilotClub ของฉัน</strong> (เมื่อเปิดใช้ครั้งแรก หรือใน การตั้งค่า ใต้ <strong>วิธีที่คอมพิวเตอร์เครื่องนี้ทำงาน</strong>) กด <strong>คัดลอก</strong> ด้านล่าง แล้ววางบล็อกข้อความลงใน <strong>วางจาก เพิ่มเครื่อง</strong> ใน Desktop 1.7.0 ตัวเลือกสำหรับเข้าร่วมมีชื่อว่า “Join my CashPilot”",
-    "source": "70fd9b0e69cb"
+    "text": "บนคอมพิวเตอร์ที่มี <a href=\"https://cashpilot.club/download/\">CashPilotClub Desktop</a> ให้เลือก <strong>เข้าร่วม CashPilotClub ของฉัน</strong> (เมื่อเปิดใช้ครั้งแรก หรือใน การตั้งค่า ใต้ <strong>วิธีที่คอมพิวเตอร์เครื่องนี้ทำงาน</strong>) กด <strong>คัดลอก</strong> ด้านล่าง แล้ววางบล็อกข้อความลงใน <strong>วางจาก เพิ่มเครื่อง</strong> ใน Desktop 1.7.0 ตัวเลือกสำหรับเข้าร่วมมีชื่อว่า “Join my CashPilot”",
+    "source": "0c998ef6e8f3"
   },
   "fleet.add.docker_env": {
     "text": "สำหรับเวิร์กเกอร์ Docker ให้ตั้งค่าตัวแปรสภาพแวดล้อมเหล่านี้:",

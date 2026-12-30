@@ -20,7 +20,7 @@ hide:
 
 ---
 
-**Every earner, every box, one view.** CashPilotClub is a self-hosted dashboard for the software that earns from your spare bandwidth, compute and disk: bandwidth sharing, DePIN nodes, crypto mining, GPU compute and storage. A worker on each server starts the earners in Docker (through a socket proxy with the shipped compose files). CashPilotClub can fence the apps it runs off your home network, so they reach the internet and nothing else. The dashboard holds the catalog, the credentials and the earnings history, and shows every box: Docker workers, [CashPilotClub Desktop](https://github.com/GeiserX/CashPilot-Desktop) and [Android phones](https://github.com/GeiserX/CashPilot-android). Start with [Getting started](getting-started.md), then pick services in the [Service guides](guides/index.md).
+**Every earner, every box, one view.** CashPilotClub is a self-hosted dashboard for the software that earns from your spare bandwidth, compute and disk: bandwidth sharing, DePIN nodes, crypto mining, GPU compute and storage. A worker on each server starts the earners in Docker (through a socket proxy with the shipped compose files). CashPilotClub can fence the apps it runs off your home network, so they reach the internet and nothing else. The dashboard holds the catalog, the credentials and the earnings history, and shows every box: Docker workers, [CashPilotClub Desktop](https://cashpilot.club/download/) and [Android phones](https://github.com/GeiserX/CashPilot-android). Start with [Getting started](getting-started.md), then pick services in the [Service guides](guides/index.md).
 
 Upgrading from 2.x? Upgrade the UI first, then every worker: [UPGRADING.md](upgrading.md) has the steps.
 

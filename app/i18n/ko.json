@@ -8560,8 +8560,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "<a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>이 설치된 컴퓨터에서 <strong>내 CashPilotClub에 연결</strong>을 선택하십시오(처음 실행할 때 또는 설정의 <strong>이 컴퓨터의 실행 방식</strong>에서). 아래의 <strong>복사</strong>를 누른 다음 블록을 <strong>머신 추가에서 복사한 내용 붙여 넣기</strong>에 붙여 넣으십시오. Desktop 1.7.0에서는 연결 옵션이 “Join my CashPilot”으로 표시됩니다.",
-    "source": "70fd9b0e69cb"
+    "text": "<a href=\"https://cashpilot.club/download/\">CashPilotClub Desktop</a>이 설치된 컴퓨터에서 <strong>내 CashPilotClub에 연결</strong>을 선택하십시오(처음 실행할 때 또는 설정의 <strong>이 컴퓨터의 실행 방식</strong>에서). 아래의 <strong>복사</strong>를 누른 다음 블록을 <strong>머신 추가에서 복사한 내용 붙여 넣기</strong>에 붙여 넣으십시오. Desktop 1.7.0에서는 연결 옵션이 “Join my CashPilot”으로 표시됩니다.",
+    "source": "0c998ef6e8f3"
   },
   "fleet.add.docker_env": {
     "text": "Docker 워커에는 다음 환경 변수를 설정하십시오:",

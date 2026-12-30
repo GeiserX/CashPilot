@@ -8560,8 +8560,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "<a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a> वाले कंप्यूटर पर <strong>मेरे CashPilotClub से जुड़ें</strong> चुनें (पहली बार चलाने पर, या सेटिंग्स में <strong>यह कंप्यूटर कैसे चलता है</strong> के अंतर्गत)। नीचे <strong>कॉपी करें</strong> दबाएँ और ब्लॉक को <strong>'मशीन जोड़ें' से पेस्ट करें</strong> में पेस्ट करें। Desktop 1.7.0 में जुड़ने के विकल्प का नाम “Join my CashPilot” है।",
-    "source": "70fd9b0e69cb"
+    "text": "<a href=\"https://cashpilot.club/download/\">CashPilotClub Desktop</a> वाले कंप्यूटर पर <strong>मेरे CashPilotClub से जुड़ें</strong> चुनें (पहली बार चलाने पर, या सेटिंग्स में <strong>यह कंप्यूटर कैसे चलता है</strong> के अंतर्गत)। नीचे <strong>कॉपी करें</strong> दबाएँ और ब्लॉक को <strong>'मशीन जोड़ें' से पेस्ट करें</strong> में पेस्ट करें। Desktop 1.7.0 में जुड़ने के विकल्प का नाम “Join my CashPilot” है।",
+    "source": "0c998ef6e8f3"
   },
   "fleet.add.docker_env": {
     "text": "Docker वर्करों के लिए, ये एनवायरनमेंट वेरिएबल सेट करें:",

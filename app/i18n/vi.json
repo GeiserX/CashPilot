@@ -8560,8 +8560,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "Trên máy tính có <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>, chọn <strong>Tham gia CashPilotClub của tôi</strong> (ở lần chạy đầu tiên, hoặc trong Cài đặt, mục <strong>Cách máy tính này chạy</strong>). Nhấn <strong>Sao chép</strong> bên dưới và dán khối văn bản vào <strong>Dán từ Thêm máy</strong>. Trong Desktop 1.7.0, tùy chọn tham gia có tên là “Join my CashPilot”.",
-    "source": "70fd9b0e69cb"
+    "text": "Trên máy tính có <a href=\"https://cashpilot.club/download/\">CashPilotClub Desktop</a>, chọn <strong>Tham gia CashPilotClub của tôi</strong> (ở lần chạy đầu tiên, hoặc trong Cài đặt, mục <strong>Cách máy tính này chạy</strong>). Nhấn <strong>Sao chép</strong> bên dưới và dán khối văn bản vào <strong>Dán từ Thêm máy</strong>. Trong Desktop 1.7.0, tùy chọn tham gia có tên là “Join my CashPilot”.",
+    "source": "0c998ef6e8f3"
   },
   "fleet.add.docker_env": {
     "text": "Với worker Docker, hãy đặt các biến môi trường sau:",
