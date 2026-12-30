@@ -168,14 +168,17 @@ first and make its backup.
    `touch .env`, or upload an empty `env.txt` and rename it. Do not add
    `CASHPILOT_EARNER_SECRETS=file` now: it changes how earners get their
    passwords, and those that you have need [a redeploy](earner-secrets.md) for it.
-5. Run `docker compose pull` and `docker compose up -d`. In Container Manager,
-   deploy the project with the new text.
+5. Run `docker compose pull` and `docker compose up -d`. If you started
+   CashPilotClub with `docker compose -p <name>`, add the same `-p <name>` to both
+   commands, because another name gives you a new, empty install. In Container
+   Manager, deploy the project with the new text.
 
 ## Only a worker
 
 Use `docker-compose.worker.old-compose.yml` in the same way. In a terminal, save it
 as `docker-compose.worker.yml`, because the commands in [Fleet](fleet.md) use that
-name. For Container Manager, save it as `docker-compose.yml`. The `.env` file holds
+name, and add `-f docker-compose.worker.yml` to every `docker compose` command, for
+example `docker compose -f docker-compose.worker.yml up -d`. For Container Manager, save it as `docker-compose.yml`. The `.env` file holds
 the address of your dashboard and the enrolment token, as Fleet explains.
 
 ## Update later
