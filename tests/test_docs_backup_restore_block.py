@@ -584,3 +584,46 @@ def test_the_worker_volume_check_parses_in_the_bash_of_macos() -> None:
     text = BACKUP_RESTORE_DOC.read_text(encoding="utf-8")
     check = text.split('ON_VOLUME="$(', 1)[1].split("done)", 1)[0]
     assert re.findall(r"\bcase .*? in (\S)", check) == ["("]
+
+
+def _run_verify_block(tmp_path: Path, shell: str, out: str) -> tuple[subprocess.CompletedProcess, list[str]]:
+    blocks = re.findall(r"^```bash\n(.*?)^```$", BACKUP_RESTORE_DOC.read_text(encoding="utf-8"), re.M | re.S)
+    (block,) = [b for b in blocks if "Encrypted values verified:" in b]
+    bin_dir = tmp_path / "verify-bin"
+    bin_dir.mkdir()
+    log = tmp_path / "docker-args"
+    fake = bin_dir / "docker"
+    fake.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" >> "{log}"\n', encoding="utf-8")
+    fake.chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "OUT": out}
+    # -f skips ~/.zshenv, which may put the real docker back in front of the fake one.
+    command = [shell, *(["-f"] if shell == "zsh" else []), "-c", f"{block}echo still-here"]
+    result = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True, text=True, check=False)
+    return result, log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+
+
+@pytest.mark.parametrize("shell", _shells())
+def test_verify_block_needs_no_installed_image(tmp_path: Path, shell: str) -> None:
+    """4.x images have no Python, so the block names the 3.x image itself."""
+    backup = tmp_path / "saved"
+    backup.mkdir()
+    (backup / ".fernet_key").write_text("k", encoding="utf-8")
+    (backup / "cashpilot.db").write_text("d", encoding="utf-8")
+    result, args = _run_verify_block(tmp_path, shell, "saved")
+    assert result.stderr == ""
+    assert args[0] == "run"
+    assert "inspect" not in args
+    image = args[args.index("-c") - 1]
+    assert re.fullmatch(r"drumsergio/cashpilot:3\.\d+\.\d+", image), image
+
+
+@pytest.mark.parametrize("shell", _shells())
+def test_verify_block_says_what_is_missing(tmp_path: Path, shell: str) -> None:
+    for name, out, said in (("a", "", "OUT is empty"), ("b", "gone", "Missing or empty file: gone/.fernet_key")):
+        root = tmp_path / name
+        root.mkdir()
+        result, args = _run_verify_block(root, shell, out)
+        assert said in result.stderr
+        assert args == []
+        # The block must not close the shell it was pasted into.
+        assert result.stdout.strip() == "still-here"

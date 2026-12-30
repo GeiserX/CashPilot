@@ -204,7 +204,6 @@ impl PushTargets {
             };
             if let Ok(resp) = request.send().await
                 && resp.status().is_success()
-                && resp.bytes().await.is_ok()
             {
                 delivered += 1;
             }
@@ -710,5 +709,25 @@ mod tests {
         }
 
         server.abort();
+    }
+
+    #[tokio::test]
+    async fn a_push_counts_by_its_status_and_the_body_is_not_read() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let targets = PushTargets {
+            webhook: format!("http://{}/hook", listener.local_addr().unwrap()),
+            ..Default::default()
+        };
+        // A success status, then a body that never comes whole.
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let _ = socket.read(&mut [0; 4096]).await;
+            let head = b"HTTP/1.1 200 OK\r\ncontent-length: 1000000000\r\n\r\nx";
+            socket.write_all(head).await.unwrap();
+        });
+        let payloads = [Payload::Webhook(json!({"message": "hello"}))];
+        assert_eq!(targets.deliver(&payloads).await, 1);
+        server.await.unwrap();
     }
 }
