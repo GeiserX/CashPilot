@@ -78,3 +78,11 @@ def test_the_tracking_record_can_be_removed_and_the_history_stays(client):
     assert response.status_code == 200, response.text
     assert "noderr" not in {r["slug"] for r in _json(client, "/api/services/deployed")}
     assert any(r["platform"] == "noderr" for r in _json(client, "/api/earnings"))
+
+
+def test_nodepay_is_dropped_too(client):
+    """It now promotes games that you play with its coin."""
+    assert "nodepay" not in {s["slug"] for s in _json(client, "/api/services/available")}
+    assert client.post("/api/deploy/nodepay", json={"env": {}}).status_code == 410
+    assert "nodepay.ai" not in json.dumps(_json(client, "/api/services/nodepay"))
+    assert catalog.get_service("nodepay")["name"] == "Nodepay"

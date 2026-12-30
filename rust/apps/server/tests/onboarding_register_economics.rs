@@ -158,7 +158,6 @@ const EXPECTED_PROVIDERS: &[(&str, &str, &str)] = &[
         "",
     ),
     ("helium", "https://helium.com", ""),
-    ("nodepay", "https://nodepay.ai/ref/0wzzyznen64j9zx", ""),
     (
         "nodle",
         "https://join.nodle.com/p/YDFoLA4iO08LI7igSskPjw",

@@ -35,7 +35,6 @@ The catalog records the reward in each service's `daily_reward` block
 | [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ) | Daily gift | Every 24 hours | Opens the bonus page | No: the terms do not clearly allow it |
 | [Teneo](https://hub.teneo.pro/signup?ref=PSA3BHPJ) | Claim and Boost | Every 8 hours | In the Teneo app | No: the terms forbid it |
 | [UpRock](https://link.uprock.com/i/33e8492e) | Daily check-in | Every 24 hours | In the UpRock app | No: the terms forbid scripts and bots |
-| [Nodepay](https://nodepay.ai/ref/0wzzyznen64j9zx) | Daily check-in | Once a day | In the Nodepay app | No: the terms do not clearly allow it |
 | [Clore.ai](https://clore.ai/register?ref_id=hq5z8kvc) | Proof of Holding | Every 7 days | Opens the Proof of Holding page | No: the terms do not clearly allow it |
 
 A service with `exists: false` was checked and has no reward you must claim.

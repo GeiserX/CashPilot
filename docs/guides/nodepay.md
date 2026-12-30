@@ -1,11 +1,21 @@
 # Nodepay
 
-> **Category:** DePIN | **Status:** Beta
+> **Category:** DePIN | **Status:** Dropped
 >
-> **Website:** [Nodepay](https://nodepay.ai/ref/0wzzyznen64j9zx)
->
-> <small>Referral link: the CashPilotClub maintainer may earn a commission from it.</small>
+> CashPilotClub no longer offers Nodepay. The catalog hides it since December 2026.
 
-Nodepay V2 gathers market predictions and user sentiment. Participants can earn points and token rewards for responding to signals and joining campaigns. See [Nodepay's rewards documentation](https://docs.nodepay.ai/user-participation-and-rewards/rewards-system).
+## Why we dropped it
 
-Sign up through the link above with a Google or X account. If you already use Nodepay V2, check your rewards in your Nodepay account. CashPilotClub does not install Nodepay or collect its earnings.
+Nodepay's [announcements channel](https://t.me/s/nodepayannoucements) now promotes Nodeplay. Nodeplay is a platform by the same team where you play games with Nodecoin (NC) for multipliers and jackpots. The catalog lists services that pay you for your hardware or your connection, and a game that you play with a coin is neither.
+
+On 30 December 2026 we also found no iPhone app of Nodepay in the App Store. Its Android app was still in the Play Store.
+
+## If you already use it
+
+CashPilotClub only listed Nodepay. It never installed it, ran it or read its balance, so there is no container to remove. Anything that you recorded for it in CashPilotClub stays in your history.
+
+CashPilotClub does not change your Nodepay account. Check your rewards there.
+
+## What to run instead
+
+See [every live service](index.md).

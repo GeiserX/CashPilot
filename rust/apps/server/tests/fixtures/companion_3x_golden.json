@@ -7337,17 +7337,12 @@
           "name": "Nodepay",
           "slug": "nodepay",
           "category": "depin",
-          "status": "beta",
-          "website": "https://nodepay.ai/ref/0wzzyznen64j9zx",
-          "description": "Nodepay V2 gathers market predictions and user sentiment. Participants earn points and token rewards through signals and campaigns.\n",
-          "short_description": "Market sentiment and prediction signals",
+          "status": "dropped",
+          "website": "",
+          "description": "CashPilotClub no longer offers Nodepay. Its announcements channel now promotes Nodeplay, a platform where you play games with Nodecoin (NC) for multipliers and jackpots. We found no iPhone app of Nodepay in the App Store on 30 December 2026.\n",
+          "short_description": "No longer offered - it now promotes games that you play with its coin",
           "referral": {
-            "signup_url": "https://nodepay.ai/ref/0wzzyznen64j9zx",
-            "code": "0wzzyznen64j9zx",
-            "bonus": {
-              "referrer": "None published",
-              "referee": "None published"
-            }
+            "signup_url": ""
           },
           "docker": {
             "image": "",
@@ -7370,109 +7365,25 @@
             ],
             "minimum_payout": "",
             "currency": "NC",
-            "frequency": "Participation cycles"
+            "frequency": "Unknown"
           },
           "cashout": {
             "method": "manual",
             "min_amount": null,
             "currency": "NC",
-            "notes": "Check current reward eligibility in Nodepay V2."
-          },
-          "platforms": [
-            "web",
-            "android",
-            "ios"
-          ],
-          "collector": {
-            "type": "manual",
-            "notes": "Check rewards in Nodepay V2. CashPilotClub has no Nodepay collector."
+            "notes": "CashPilotClub never read a Nodepay balance."
           },
           "payout": {
             "model": "unknown",
-            "notes": "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."
+            "notes": "CashPilotClub did not check where Nodepay keeps your earnings."
           },
-          "rating": {
-            "reviewed_on": "2026-12-03",
-            "verdicts": {
-              "payout_record": "unknown",
-              "payout_terms": "fair",
-              "account_safety": "fair",
-              "terms_fit": "fair",
-              "traffic_transparency": "unknown",
-              "privacy": "fair",
-              "identity_checks": "unknown",
-              "support": "unknown",
-              "earnings_realism": "poor",
-              "longevity": "fair"
-            },
-            "notes": {
-              "payout_record": "The NC token launched in January 2025; we found no pattern of reports about claims either way.",
-              "payout_terms": "Signal rewards use NC on Solana. Monthly checks determine who can claim a share of the pool.",
-              "account_safety": "Removed 300,000+ bot accounts, cancelled 17 billion points",
-              "terms_fit": "Nodepay V2 runs on the web, Android, and iOS. CashPilotClub cannot deploy or update it. We could not find current terms covering servers or containers.",
-              "traffic_transparency": "The privacy policy mentions bandwidth shared, and the docs say Node Collect gathers public market and social data, but neither says who uses your connection.",
-              "privacy": "The privacy policy gives examples of personal data and reports bandwidth collected as a usage measure. We found no public source for the client.",
-              "identity_checks": "Claims go to a Solana wallet. The reward docs refer to monthly verification, and the relaunch mentions Verification Pro. We did not confirm what identification claiming requires.",
-              "support": "No pattern found.",
-              "earnings_realism": "Signal rewards require active contributions. The current docs list bandwidth provision as a future role.",
-              "longevity": "Nodepay announced a relaunched platform for predictive market signals. Its privacy policy names Nodepay Network."
-            },
-            "cons": [
-              {
-                "text": "Nodepay\u2019s current documentation ties signal rewards to active contributions such as answering prompts and sharing signals.",
-                "criterion": "earnings_realism",
-                "kind": "terms",
-                "source": "https://docs.nodepay.ai/nodecoin-usdnc/utility-of-usdnc",
-                "checked_on": "2026-12-03"
-              },
-              {
-                "text": "In its first season review Nodepay removed more than 300,000 accounts it judged to be bots and cancelled 17 billion points.",
-                "criterion": "account_safety",
-                "kind": "press",
-                "source": "https://coinmarketcap.com/academy/article/nodepay-airdrop-guide-everything-you-need-to-know",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "Nodepay gives examples of personal data it may collect and says it measures bandwidth shared. It does not describe the traffic it routes.",
-                "criterion": "privacy",
-                "kind": "terms",
-                "source": "https://nodepay.ai/privacy-policy",
-                "checked_on": "2026-12-03"
-              },
-              {
-                "text": "Signal rewards convert to NC after monthly activity and verification checks. Cashing out uses a Solana wallet.",
-                "criterion": "payout_terms",
-                "kind": "terms",
-                "source": "https://docs.nodepay.ai/nodecoin-usdnc/utility-of-usdnc",
-                "checked_on": "2026-12-03"
-              },
-              {
-                "text": "Nodepay relaunched with a market-signals platform and new ways to earn.",
-                "criterion": "longevity",
-                "kind": "terms",
-                "source": "https://t.me/s/nodepayannoucements?before=104",
-                "checked_on": "2026-12-03"
-              },
-              {
-                "text": "We could not find terms that address servers or containers.",
-                "criterion": "terms_fit",
-                "kind": "terms",
-                "checked_on": "2026-12-03"
-              }
-            ]
-          },
-          "daily_reward": {
-            "exists": true,
-            "what": "Daily check-in in the Nodepay app.",
-            "how": "Open the Nodepay app and complete the daily check-in.",
-            "window": "day",
-            "claim": "app",
-            "checked": "2026-12-09",
-            "auto_claim": {
-              "verdict": "unknown",
-              "source": "https://nodepay.ai/terms-and-conditions",
-              "checked": "2026-12-09"
-            }
+          "platforms": [
+            "web",
+            "android"
+          ],
+          "collector": {
+            "type": "manual",
+            "notes": "CashPilotClub never collected Nodepay balances."
           }
         },
         {
@@ -20781,17 +20692,12 @@
           "name": "Nodepay",
           "slug": "nodepay",
           "category": "depin",
-          "status": "beta",
-          "website": "https://nodepay.ai/ref/0wzzyznen64j9zx",
-          "description": "Nodepay V2 recopila predicciones de mercado y el sentimiento de los usuarios. Los participantes ganan puntos y recompensas en tokens mediante se\u00f1ales y campa\u00f1as.\n",
-          "short_description": "Se\u00f1ales de sentimiento y predicci\u00f3n del mercado",
+          "status": "dropped",
+          "website": "",
+          "description": "CashPilotClub no longer offers Nodepay. Its announcements channel now promotes Nodeplay, a platform where you play games with Nodecoin (NC) for multipliers and jackpots. We found no iPhone app of Nodepay in the App Store on 30 December 2026.\n",
+          "short_description": "No longer offered - it now promotes games that you play with its coin",
           "referral": {
-            "signup_url": "https://nodepay.ai/ref/0wzzyznen64j9zx",
-            "code": "0wzzyznen64j9zx",
-            "bonus": {
-              "referrer": "Nada publicado",
-              "referee": "Nada publicado"
-            }
+            "signup_url": ""
           },
           "docker": {
             "image": "",
@@ -20814,109 +20720,25 @@
             ],
             "minimum_payout": "",
             "currency": "NC",
-            "frequency": "Ciclos de participaci\u00f3n"
+            "frequency": "Unknown"
           },
           "cashout": {
             "method": "manual",
             "min_amount": null,
             "currency": "NC",
-            "notes": "Consulta en Nodepay V2 los requisitos actuales para recibir recompensas."
-          },
-          "platforms": [
-            "web",
-            "android",
-            "ios"
-          ],
-          "collector": {
-            "type": "manual",
-            "notes": "Check rewards in Nodepay V2. CashPilotClub has no Nodepay collector."
+            "notes": "CashPilotClub never read a Nodepay balance."
           },
           "payout": {
             "model": "unknown",
-            "notes": "A\u00fan sin determinar: CashPilotClub todav\u00eda no ha comprobado d\u00f3nde guarda este servicio tus ganancias."
+            "notes": "CashPilotClub did not check where Nodepay keeps your earnings."
           },
-          "rating": {
-            "reviewed_on": "2026-12-03",
-            "verdicts": {
-              "payout_record": "unknown",
-              "payout_terms": "fair",
-              "account_safety": "fair",
-              "terms_fit": "fair",
-              "traffic_transparency": "unknown",
-              "privacy": "fair",
-              "identity_checks": "unknown",
-              "support": "unknown",
-              "earnings_realism": "poor",
-              "longevity": "fair"
-            },
-            "notes": {
-              "payout_record": "The NC token launched in January 2025; we found no pattern of reports about claims either way.",
-              "payout_terms": "Signal rewards use NC on Solana. Monthly checks determine who can claim a share of the pool.",
-              "account_safety": "Removed 300,000+ bot accounts, cancelled 17 billion points",
-              "terms_fit": "Nodepay V2 runs on the web, Android, and iOS. CashPilotClub cannot deploy or update it. We could not find current terms covering servers or containers.",
-              "traffic_transparency": "The privacy policy mentions bandwidth shared, and the docs say Node Collect gathers public market and social data, but neither says who uses your connection.",
-              "privacy": "The privacy policy gives examples of personal data and reports bandwidth collected as a usage measure. We found no public source for the client.",
-              "identity_checks": "Claims go to a Solana wallet. The reward docs refer to monthly verification, and the relaunch mentions Verification Pro. We did not confirm what identification claiming requires.",
-              "support": "No pattern found.",
-              "earnings_realism": "Signal rewards require active contributions. The current docs list bandwidth provision as a future role.",
-              "longevity": "Nodepay announced a relaunched platform for predictive market signals. Its privacy policy names Nodepay Network."
-            },
-            "cons": [
-              {
-                "text": "La documentaci\u00f3n actual de Nodepay vincula las recompensas por se\u00f1ales a contribuciones activas, como responder preguntas y compartir se\u00f1ales.",
-                "criterion": "earnings_realism",
-                "kind": "terms",
-                "source": "https://docs.nodepay.ai/nodecoin-usdnc/utility-of-usdnc",
-                "checked_on": "2026-12-03"
-              },
-              {
-                "text": "En la revisi\u00f3n de su primera temporada, Nodepay elimin\u00f3 m\u00e1s de 300.000 cuentas que consider\u00f3 bots y anul\u00f3 17 mil millones de puntos.",
-                "criterion": "account_safety",
-                "kind": "press",
-                "source": "https://coinmarketcap.com/academy/article/nodepay-airdrop-guide-everything-you-need-to-know",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "Nodepay da ejemplos de los datos personales que puede recopilar y dice que mide el ancho de banda compartido. No describe el tr\u00e1fico que enruta.",
-                "criterion": "privacy",
-                "kind": "terms",
-                "source": "https://nodepay.ai/privacy-policy",
-                "checked_on": "2026-12-03"
-              },
-              {
-                "text": "Las recompensas por se\u00f1ales se convierten a NC tras comprobaciones mensuales de actividad y verificaci\u00f3n. Para retirar se usa una billetera de Solana.",
-                "criterion": "payout_terms",
-                "kind": "terms",
-                "source": "https://docs.nodepay.ai/nodecoin-usdnc/utility-of-usdnc",
-                "checked_on": "2026-12-03"
-              },
-              {
-                "text": "Nodepay se relanz\u00f3 con una plataforma de se\u00f1ales de mercado y nuevas formas de ganar.",
-                "criterion": "longevity",
-                "kind": "terms",
-                "source": "https://t.me/s/nodepayannoucements?before=104",
-                "checked_on": "2026-12-03"
-              },
-              {
-                "text": "No encontramos condiciones que traten sobre servidores o contenedores.",
-                "criterion": "terms_fit",
-                "kind": "terms",
-                "checked_on": "2026-12-03"
-              }
-            ]
-          },
-          "daily_reward": {
-            "exists": true,
-            "what": "Check-in diario en la app de Nodepay.",
-            "how": "Abre la app de Nodepay y completa el check-in diario.",
-            "window": "day",
-            "claim": "app",
-            "checked": "2026-12-09",
-            "auto_claim": {
-              "verdict": "unknown",
-              "source": "https://nodepay.ai/terms-and-conditions",
-              "checked": "2026-12-09"
-            }
+          "platforms": [
+            "web",
+            "android"
+          ],
+          "collector": {
+            "type": "manual",
+            "notes": "CashPilotClub never collected Nodepay balances."
           }
         },
         {
@@ -38538,304 +38360,6 @@
               }
             ],
             "summary": "D, 7 of 20, thin evidence: 4 of 10 criteria unchecked"
-          },
-          "route_refusal": null,
-          "route_needs": [],
-          "route_udp": false,
-          "routes": {},
-          "route_acks_missing": {}
-        },
-        {
-          "name": "Nodepay",
-          "slug": "nodepay",
-          "category": "depin",
-          "status": "beta",
-          "website": "https://nodepay.ai/ref/0wzzyznen64j9zx",
-          "description": "Nodepay V2 gathers market predictions and user sentiment. Participants earn points and token rewards through signals and campaigns.\n",
-          "short_description": "Market sentiment and prediction signals",
-          "referral": {
-            "signup_url": "https://nodepay.ai/ref/0wzzyznen64j9zx",
-            "code": "0wzzyznen64j9zx",
-            "bonus": {
-              "referrer": "None published",
-              "referee": "None published"
-            }
-          },
-          "docker": {
-            "image": "",
-            "platforms": [],
-            "env": [],
-            "ports": [],
-            "volumes": [],
-            "command": "",
-            "network_mode": ""
-          },
-          "requirements": {
-            "residential_ip": false,
-            "min_bandwidth": "",
-            "gpu": false,
-            "min_storage": ""
-          },
-          "payment": {
-            "methods": [
-              "crypto"
-            ],
-            "minimum_payout": "",
-            "currency": "NC",
-            "frequency": "Participation cycles"
-          },
-          "cashout": {
-            "method": "manual",
-            "min_amount": null,
-            "currency": "NC",
-            "notes": "Check current reward eligibility in Nodepay V2."
-          },
-          "platforms": [
-            "web",
-            "android",
-            "ios"
-          ],
-          "collector": {
-            "type": "manual",
-            "notes": "Check rewards in Nodepay V2. CashPilotClub has no Nodepay collector."
-          },
-          "payout": {
-            "model": "unknown",
-            "notes": "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."
-          },
-          "rating": {
-            "reviewed_on": "2026-12-03",
-            "verdicts": {
-              "payout_record": "unknown",
-              "payout_terms": "fair",
-              "account_safety": "fair",
-              "terms_fit": "fair",
-              "traffic_transparency": "unknown",
-              "privacy": "fair",
-              "identity_checks": "unknown",
-              "support": "unknown",
-              "earnings_realism": "poor",
-              "longevity": "fair"
-            },
-            "notes": {
-              "payout_record": "The NC token launched in January 2025; we found no pattern of reports about claims either way.",
-              "payout_terms": "Signal rewards use NC on Solana. Monthly checks determine who can claim a share of the pool.",
-              "account_safety": "Removed 300,000+ bot accounts, cancelled 17 billion points",
-              "terms_fit": "Nodepay V2 runs on the web, Android, and iOS. CashPilotClub cannot deploy or update it. We could not find current terms covering servers or containers.",
-              "traffic_transparency": "The privacy policy mentions bandwidth shared, and the docs say Node Collect gathers public market and social data, but neither says who uses your connection.",
-              "privacy": "The privacy policy gives examples of personal data and reports bandwidth collected as a usage measure. We found no public source for the client.",
-              "identity_checks": "Claims go to a Solana wallet. The reward docs refer to monthly verification, and the relaunch mentions Verification Pro. We did not confirm what identification claiming requires.",
-              "support": "No pattern found.",
-              "earnings_realism": "Signal rewards require active contributions. The current docs list bandwidth provision as a future role.",
-              "longevity": "Nodepay announced a relaunched platform for predictive market signals. Its privacy policy names Nodepay Network."
-            },
-            "cons": [
-              {
-                "text": "Nodepay\u2019s current documentation ties signal rewards to active contributions such as answering prompts and sharing signals.",
-                "criterion": "earnings_realism",
-                "kind": "terms",
-                "source": "https://docs.nodepay.ai/nodecoin-usdnc/utility-of-usdnc",
-                "checked_on": "2026-12-03"
-              },
-              {
-                "text": "In its first season review Nodepay removed more than 300,000 accounts it judged to be bots and cancelled 17 billion points.",
-                "criterion": "account_safety",
-                "kind": "press",
-                "source": "https://coinmarketcap.com/academy/article/nodepay-airdrop-guide-everything-you-need-to-know",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "Nodepay gives examples of personal data it may collect and says it measures bandwidth shared. It does not describe the traffic it routes.",
-                "criterion": "privacy",
-                "kind": "terms",
-                "source": "https://nodepay.ai/privacy-policy",
-                "checked_on": "2026-12-03"
-              },
-              {
-                "text": "Signal rewards convert to NC after monthly activity and verification checks. Cashing out uses a Solana wallet.",
-                "criterion": "payout_terms",
-                "kind": "terms",
-                "source": "https://docs.nodepay.ai/nodecoin-usdnc/utility-of-usdnc",
-                "checked_on": "2026-12-03"
-              },
-              {
-                "text": "Nodepay relaunched with a market-signals platform and new ways to earn.",
-                "criterion": "longevity",
-                "kind": "terms",
-                "source": "https://t.me/s/nodepayannoucements?before=104",
-                "checked_on": "2026-12-03"
-              },
-              {
-                "text": "We could not find terms that address servers or containers.",
-                "criterion": "terms_fit",
-                "kind": "terms",
-                "checked_on": "2026-12-03"
-              }
-            ]
-          },
-          "daily_reward": {
-            "exists": true,
-            "what": "Daily check-in in the Nodepay app.",
-            "how": "Open the Nodepay app and complete the daily check-in.",
-            "window": "day",
-            "claim": "app",
-            "checked": "2026-12-09",
-            "auto_claim": {
-              "verdict": "unknown",
-              "source": "https://nodepay.ai/terms-and-conditions",
-              "checked": "2026-12-09"
-            }
-          },
-          "deployed": false,
-          "in_use": false,
-          "manual_only": true,
-          "third_party_image": false,
-          "requires_third_party_secret_ack": false,
-          "node_count": 0,
-          "has_collector": false,
-          "rating_result": {
-            "rated": true,
-            "grade": "F",
-            "band_grade": "F",
-            "score": 5,
-            "max": 20,
-            "percent": 25.0,
-            "caps": [],
-            "unknown_count": 4,
-            "thin_evidence": true,
-            "reviewed_on": "2026-12-03",
-            "verdicts": [
-              {
-                "key": "payout_record",
-                "title": "Payout record",
-                "verdict": "unknown"
-              },
-              {
-                "key": "payout_terms",
-                "title": "Payout terms",
-                "verdict": "fair"
-              },
-              {
-                "key": "account_safety",
-                "title": "Account safety",
-                "verdict": "fair"
-              },
-              {
-                "key": "terms_fit",
-                "title": "Fit with how CashPilotClub runs it",
-                "verdict": "fair"
-              },
-              {
-                "key": "traffic_transparency",
-                "title": "Traffic transparency",
-                "verdict": "unknown"
-              },
-              {
-                "key": "privacy",
-                "title": "Privacy",
-                "verdict": "fair"
-              },
-              {
-                "key": "identity_checks",
-                "title": "Identity checks",
-                "verdict": "unknown"
-              },
-              {
-                "key": "support",
-                "title": "Support",
-                "verdict": "unknown"
-              },
-              {
-                "key": "earnings_realism",
-                "title": "Earnings realism",
-                "verdict": "poor"
-              },
-              {
-                "key": "longevity",
-                "title": "Longevity",
-                "verdict": "fair"
-              }
-            ],
-            "notes": {
-              "payout_record": "The NC token launched in January 2025; we found no pattern of reports about claims either way.",
-              "payout_terms": "Signal rewards use NC on Solana. Monthly checks determine who can claim a share of the pool.",
-              "account_safety": "Removed 300,000+ bot accounts, cancelled 17 billion points",
-              "terms_fit": "Nodepay V2 runs on the web, Android, and iOS. CashPilotClub cannot deploy or update it. We could not find current terms covering servers or containers.",
-              "traffic_transparency": "The privacy policy mentions bandwidth shared, and the docs say Node Collect gathers public market and social data, but neither says who uses your connection.",
-              "privacy": "The privacy policy gives examples of personal data and reports bandwidth collected as a usage measure. We found no public source for the client.",
-              "identity_checks": "Claims go to a Solana wallet. The reward docs refer to monthly verification, and the relaunch mentions Verification Pro. We did not confirm what identification claiming requires.",
-              "support": "No pattern found.",
-              "earnings_realism": "Signal rewards require active contributions. The current docs list bandwidth provision as a future role.",
-              "longevity": "Nodepay announced a relaunched platform for predictive market signals. Its privacy policy names Nodepay Network."
-            },
-            "cons": [
-              {
-                "text": "Nodepay\u2019s current documentation ties signal rewards to active contributions such as answering prompts and sharing signals.",
-                "criterion": "earnings_realism",
-                "kind": "terms",
-                "source": "https://docs.nodepay.ai/nodecoin-usdnc/utility-of-usdnc",
-                "checked_on": "2026-12-03"
-              },
-              {
-                "text": "In its first season review Nodepay removed more than 300,000 accounts it judged to be bots and cancelled 17 billion points.",
-                "criterion": "account_safety",
-                "kind": "press",
-                "source": "https://coinmarketcap.com/academy/article/nodepay-airdrop-guide-everything-you-need-to-know",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "Nodepay gives examples of personal data it may collect and says it measures bandwidth shared. It does not describe the traffic it routes.",
-                "criterion": "privacy",
-                "kind": "terms",
-                "source": "https://nodepay.ai/privacy-policy",
-                "checked_on": "2026-12-03"
-              },
-              {
-                "text": "Signal rewards convert to NC after monthly activity and verification checks. Cashing out uses a Solana wallet.",
-                "criterion": "payout_terms",
-                "kind": "terms",
-                "source": "https://docs.nodepay.ai/nodecoin-usdnc/utility-of-usdnc",
-                "checked_on": "2026-12-03"
-              },
-              {
-                "text": "Nodepay relaunched with a market-signals platform and new ways to earn.",
-                "criterion": "longevity",
-                "kind": "terms",
-                "source": "https://t.me/s/nodepayannoucements?before=104",
-                "checked_on": "2026-12-03"
-              },
-              {
-                "text": "We could not find terms that address servers or containers.",
-                "criterion": "terms_fit",
-                "kind": "terms",
-                "checked_on": "2026-12-03"
-              }
-            ],
-            "pros": [],
-            "top_cons": [
-              {
-                "text": "Nodepay\u2019s current documentation ties signal rewards to active contributions such as answering prompts and sharing signals.",
-                "criterion": "earnings_realism",
-                "kind": "terms",
-                "source": "https://docs.nodepay.ai/nodecoin-usdnc/utility-of-usdnc",
-                "checked_on": "2026-12-03"
-              },
-              {
-                "text": "In its first season review Nodepay removed more than 300,000 accounts it judged to be bots and cancelled 17 billion points.",
-                "criterion": "account_safety",
-                "kind": "press",
-                "source": "https://coinmarketcap.com/academy/article/nodepay-airdrop-guide-everything-you-need-to-know",
-                "checked_on": "2026-11-04"
-              },
-              {
-                "text": "Nodepay gives examples of personal data it may collect and says it measures bandwidth shared. It does not describe the traffic it routes.",
-                "criterion": "privacy",
-                "kind": "terms",
-                "source": "https://nodepay.ai/privacy-policy",
-                "checked_on": "2026-12-03"
-              }
-            ],
-            "summary": "F, 5 of 20, thin evidence: 4 of 10 criteria unchecked"
           },
           "route_refusal": null,
           "route_needs": [],
