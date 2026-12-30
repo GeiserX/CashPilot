@@ -1,5 +1,5 @@
 ---
-source_hash: 34eb91a7bc73
+source_hash: 2613f24ce585
 ---
 # ProxyLite { #proxylite }
 
@@ -11,7 +11,7 @@ source_hash: 34eb91a7bc73
 
 ## Açıklama { #description }
 
-ProxyLite, doğrulanmış kuruluşlarla bant genişliği paylaşarak internet trafiğinizden para kazanmanızı sağlar. Hem konut hem de VPS/veri merkezi bağlantılarında çalışır. Panodan yalnızca bir kullanıcı kimliği gerektiren basit bir kurulumu vardır. Cömert, ömür boyu %15 referans komisyonu sunar.
+ProxyLite, doğrulanmış kuruluşlarla bant genişliği paylaşarak internet trafiğinizden para kazanmanızı sağlar. Hem konut hem de VPS/veri merkezi bağlantılarında çalışır. Panodan yalnızca bir kullanıcı kimliği gerektiren basit bir kurulumu vardır.
 
 ## Kazanç tahminleri { #earning-estimates }
 
