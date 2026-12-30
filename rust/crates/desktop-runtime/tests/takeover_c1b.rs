@@ -5572,6 +5572,18 @@ fn r10d_m3_env_readers_refuse_forms_they_do_not_read() {
         Ok(Some("/a%b".to_owned()))
     );
     assert_eq!(ok("[Service]\nExecStart=/x --daemon\n"), Ok(None));
+    // An escape in a variable that locates no folder changes nothing that is read here.
+    for line in [
+        r#""FOO=a\nb""#,
+        r#""FOO=a\" HOME=/x""#,
+        r"FOO=a\\ BAR=b",
+        r"FOO='it\'s'",
+    ] {
+        let unit = format!(
+            "[Service]\nEnvironment={line}\nEnvironment=CASHPILOT_DESKTOP_DATA_DIR=/srv/a\n"
+        );
+        assert_eq!(ok(&unit), Ok(Some("/srv/a".to_owned())), "{line}");
+    }
     // systemd: forms it does not read.
     for (label, unit) in [
         (
@@ -5589,6 +5601,22 @@ fn r10d_m3_env_readers_refuse_forms_they_do_not_read() {
         (
             "backslash escape",
             "[Service]\nEnvironment=\"CASHPILOT_DESKTOP_DATA_DIR=/srv/a\\x20b\"\n",
+        ),
+        (
+            "an escape beside a folder variable",
+            "[Service]\nEnvironment=\"FOO=a\\nb\" CASHPILOT_DESKTOP_DATA_DIR=/srv/a\n",
+        ),
+        (
+            "an escaped quote before a folder variable",
+            "[Service]\nEnvironment=\"FOO=a\\\"\" HOME=/srv/home\n",
+        ),
+        (
+            "an escaped name",
+            "[Service]\nEnvironment=\"\\x48OME=/srv/home\"\n",
+        ),
+        (
+            "an escaped equals sign",
+            "[Service]\nEnvironment=\"HOME\\x3d/srv/home\"\n",
         ),
         (
             "line continuation",
