@@ -666,9 +666,14 @@ jobs:
           stage=$(mktemp -d)
           trap 'rm -rf -- "$stage"' EXIT
           export HOME="$stage" DOCKER_CONFIG="$stage/config"
-          docker pull debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
-          docker pull codeswhat/sockguard:3.0.0@sha256:5c30287664fe38b127bf244bee21fe86dc70d8f4beb7c21690627daef3b5ed7a
-          docker image inspect --format '{{.Id}}' debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+          # The bases the Dockerfiles pin, so a bump there needs no edit here.
+          bases=$(awk '$1 == "FROM" && $2 ~ /@sha256:/ { print $2 }' packaging/docker/Dockerfile*)
+          grep -q '^debian:' <<< "$bases"
+          grep -q '^codeswhat/sockguard:' <<< "$bases"
+          for base in $(sort -u <<< "$bases"); do
+            docker pull "$base"
+            docker image inspect --format '{{.Id}}' "$base"
+          done
           for role in server worker; do
             recipe=Dockerfile
             if [ "$role" = worker ]; then recipe=Dockerfile.worker; fi
