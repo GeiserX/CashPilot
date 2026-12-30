@@ -226,6 +226,19 @@ def _require_first_run_access(request: Request, setup_token_value: str | None = 
         )
 
 
+def reserve_step_up(request: Request, user: dict[str, Any]) -> str:
+    """Count one try to confirm a password; raises 429 when the budget is spent.
+
+    Its own bucket per user, inside the login's per-IP budget: a session must not
+    get more tries at the password here than at /login. Clear the returned key
+    (login_rate_limit.clear) once the password is right.
+    """
+    ip = client_ip(request) or "unknown"
+    rate_key = login_rate_limit.key_for(ip, f"step-up:{user.get('u') or user.get('uid')}")
+    login_rate_limit.reserve_attempt(rate_key, ip=ip)
+    return rate_key
+
+
 async def require_step_up(request: Any, password: str | None, *, action: str, target: str) -> dict[str, Any]:
     """Password step-up: check the signed-in owner's password for ``action`` on ``target``.
 
@@ -251,11 +264,7 @@ async def require_step_up(request: Any, password: str | None, *, action: str, ta
                 "message": t("api.needs_owner_s_password_cannot"),
             },
         )
-    ip = client_ip(request) or "unknown"
-    # Its own bucket per user, inside the login's per-IP budget: a stolen
-    # session must not get more guesses at the password here than at /login.
-    rate_key = login_rate_limit.key_for(ip, f"step-up:{user.get('u') or uid}")
-    login_rate_limit.reserve_attempt(rate_key, ip=ip)
+    rate_key = reserve_step_up(request, user)
     record = await database.get_user_by_id(uid)
     if not password or not record or not await auth.verify_password_async(password, record["password"]):
         await database.add_audit_event(action, target, "failed", actor=user, detail="wrong password")

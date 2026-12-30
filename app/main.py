@@ -4265,6 +4265,7 @@ from app.deps import (  # noqa: E402
     _require_writer,
     client_ip,  # noqa: F401  (re-exported for app.main.* router surface)
     require_step_up,
+    reserve_step_up,
     templates,  # noqa: F401  (re-exported for app.main.* router/test surface)
 )
 
@@ -14633,8 +14634,10 @@ async def api_change_own_password(
     record = await database.get_user_by_id(uid)
     if not record:
         raise HTTPException(status_code=404, detail=t("api.user_not_found"))
+    rate_key = reserve_step_up(request, user)
     if not await auth.verify_password_async(body.current_password, record["password"]):
         raise HTTPException(status_code=403, detail=t("api.current_password_incorrect"))
+    login_rate_limit.clear(rate_key)
     if len(body.new_password) < 10:
         raise HTTPException(status_code=400, detail=t("api.password_must_least_10_characters"))
     if body.new_password == body.current_password:
