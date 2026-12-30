@@ -2647,6 +2647,10 @@ async fn review_bcrypt_yields_to_executor() {
             "/api/users/2/password",
             json!({"new_password":"NewPassword123!"}),
         ),
+        (
+            "/api/identities/export",
+            json!({"step_up_password":"StrongPass123!"}),
+        ),
     ] {
         let request = send(&e.app, "POST", url, Who::Cookie(&e.owner), Some(body));
         tokio::pin!(request);
@@ -3979,5 +3983,9 @@ async fn forget_last_placement_matches_3x_matrix_with_other_worker() {
     }
 }
 
+#[path = "s4_review_fixes/account_passwords.rs"]
+mod account_passwords;
+#[path = "s4_review_fixes/failed_reads.rs"]
+mod failed_reads;
 #[path = "s4_review_fixes/s7b.rs"]
 mod s7b;

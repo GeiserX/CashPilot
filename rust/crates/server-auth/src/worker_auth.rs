@@ -3,6 +3,7 @@ use cashpilot_config::secrets::Secret;
 use cashpilot_store_server::ServerStore;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use ring::digest::{SHA256, digest};
+use rusqlite::OptionalExtension;
 
 use crate::bearer::{ct_eq_secret, latin1, parse_bearer};
 
@@ -61,27 +62,33 @@ pub enum WorkerPrincipal {
 /// 1. Per-worker encrypted keys in `workers.api_key_enc` (decrypted via `store.fernet()`),
 /// 2. The shared fleet key,
 /// 3. Active unrevoked, unused, unexpired `enrollment_tokens` (by SHA-256 hex digest).
+///
+/// `Ok(None)` means no credential matched. A database read that failed is an `Err`: a worker
+/// drops its key when it is told the key is unknown, so the two must stay apart. One stored
+/// key that cannot be read does not stop the other workers; it is an `Err` only when nothing
+/// else matched.
 pub fn authenticate_worker_headers(
     headers: &axum::http::HeaderMap,
     store: &ServerStore,
     fleet_key: Option<&Secret>,
-) -> Option<WorkerPrincipal> {
+) -> rusqlite::Result<Option<WorkerPrincipal>> {
     let mut iter = headers.get_all(axum::http::header::AUTHORIZATION).iter();
-    let first = iter.next()?;
-    if iter.next().is_some() {
-        return None;
-    }
+    let (Some(first), None) = (iter.next(), iter.next()) else {
+        return Ok(None);
+    };
     let raw = latin1(first.as_bytes());
-    let token = parse_bearer(&raw)?;
+    let Some(token) = parse_bearer(&raw) else {
+        return Ok(None);
+    };
 
     // 1. Check per-worker keys stored in `workers.api_key_enc`
     let fernet = store.fernet();
-    let own_match = store.with_connection(|conn| {
+    let mut unreadable = None;
+    let own_match = store.with_connection(|conn| -> rusqlite::Result<_> {
         let mut stmt = conn
             .prepare(
                 "SELECT id, client_id, api_key_enc FROM workers WHERE api_key_enc IS NOT NULL AND api_key_enc != ''",
-            )
-            .ok()?;
+            )?;
         let rows = stmt
             .query_map([], |row| {
                 Ok((
@@ -89,31 +96,36 @@ pub fn authenticate_worker_headers(
                     row.get::<_, String>(1)?,
                     row.get::<_, String>(2)?,
                 ))
-            })
-            .ok()?;
-        for row in rows.flatten() {
-            let (id, client_id, enc) = row;
+            })?;
+        for row in rows {
+            let (id, client_id, enc) = match row {
+                Ok(row) => row,
+                Err(e) => {
+                    unreadable = Some(e);
+                    continue;
+                }
+            };
             let decrypted = fernet.decrypt_value(&enc).ok();
             if let Some(plain) = decrypted
                 && ct_eq_secret(token, &plain)
             {
-                return Some(WorkerPrincipal::OwnKey {
+                return Ok(Some(WorkerPrincipal::OwnKey {
                     worker_row_id: id,
                     client_id,
-                });
+                }));
             }
         }
-        None
-    });
-    if let Some(principal) = own_match {
-        return Some(principal);
+        Ok(None)
+    })?;
+    if own_match.is_some() {
+        return Ok(own_match);
     }
 
     // 2. Check shared fleet key
     if let Some(fk) = fleet_key
         && ct_eq_secret(token, fk.expose())
     {
-        return Some(WorkerPrincipal::SharedFleetKey);
+        return Ok(Some(WorkerPrincipal::SharedFleetKey));
     }
 
     // 3. Check unrevoked enrollment tokens by SHA-256 hex digest.
@@ -122,7 +134,7 @@ pub fn authenticate_worker_headers(
     // so lost-reply reissue for the same client_id inside the confirm window works even after
     // the token's 1-hour TTL, while any other reuse fails closed with 401.
     let token_hash = hex::encode(digest(&SHA256, token.as_bytes()).as_ref());
-    store.with_connection(|conn| {
+    let enrolling = store.with_connection(|conn| -> rusqlite::Result<_> {
         let row: Option<(i64, String, Option<String>, String)> = conn
             .query_row(
                 "SELECT id, COALESCE(upgrade_mode, ''), used_at, expires_at \
@@ -131,19 +143,23 @@ pub fn authenticate_worker_headers(
                 rusqlite::params![&token_hash],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
-            .ok();
-        let (token_id, upgrade_mode, used_at, expires_at) = row?;
-        if used_at.is_none() {
-            let exp = parse_utc_timestamp(&expires_at)?;
-            // Read the clock after the row: a wait on the store mutex must not stretch the TTL.
-            if exp <= Utc::now() {
-                return None;
-            }
+            .optional()?;
+        let Some((token_id, upgrade_mode, used_at, expires_at)) = row else {
+            return Ok(None);
+        };
+        // Read the clock after the row: a wait on the store mutex must not stretch the TTL.
+        if used_at.is_none() && parse_utc_timestamp(&expires_at).is_none_or(|exp| exp <= Utc::now())
+        {
+            return Ok(None);
         }
-        Some(WorkerPrincipal::EnrollmentToken {
+        Ok(Some(WorkerPrincipal::EnrollmentToken {
             token_id,
             token_hash,
             upgrade_mode,
-        })
-    })
+        }))
+    })?;
+    match (enrolling, unreadable) {
+        (None, Some(e)) => Err(e),
+        (found, _) => Ok(found),
+    }
 }

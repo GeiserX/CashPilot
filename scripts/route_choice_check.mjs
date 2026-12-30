@@ -65,6 +65,7 @@ console.log('Routed copies: counted on their box, badged with their exit, and th
 // A form root: its Route box is found inside it, never by a document-wide id.
 const formRoot = select => ({
   querySelector: sel => (sel === 'select[id="route-select-honeygain"]' ? select : null),
+  querySelectorAll: () => [],
 });
 // Another form's box, which a document-wide lookup by id would find instead.
 const elsewhere = { getElementById: () => ({ value: '9' }) };
@@ -440,7 +441,7 @@ console.log('Device names: a box that runs only the routed service is checked to
       : { status: 'stopped', durable: false, warning });
     const { [name]: fn } = fns(
       [name],
-      ['api', 'toast', 'loadServicesTable', 'openServiceDetail', '_instanceQuery', 'stoppableCopies', 'askConfirm'],
+      ['api', 'toast', 'refreshAccountLinks', 'openServiceDetail', '_instanceQuery', 'stoppableCopies', 'askConfirm'],
       [api, (msg, kind) => toasts.push([kind, msg]), () => {}, () => {}, () => '',
         () => [{ worker_id: 1, instance: 1, node: 'box1' }], async () => true],
     );

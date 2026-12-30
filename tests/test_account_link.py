@@ -29,7 +29,7 @@ function lift(name) {
   if (i < 0) throw new Error(`${name} is not in app.js`);
   return src.slice(i, src.indexOf('\n  }\n', i) + 4);
 }
-const body = ['hasReferral', 'accountLink', 'dashboardLink'].map(lift).join('\n');
+const body = ['hasReferral', 'webLink', 'accountLink', 'dashboardLink'].map(lift).join('\n');
 const dashboardLink = new Function(`${body}\nreturn dashboardLink;`)();
 const services = JSON.parse(fs.readFileSync(0, 'utf8'));
 // Every row on the dashboard is a service in use.

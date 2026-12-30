@@ -559,8 +559,7 @@ const env = {
   _removingSlugs: new Set(),
   askConfirm: async (opts) => { confirms.push(opts); return true; },
   toast: (msg, kind) => toasts.push([msg, kind]),
-  loadServicesTable: () => {},
-  loadCollectorAlerts: () => {},
+  refreshAccountLinks: () => {},
   api: async (path, opts) => {
     if (path === '/api/services/deployed') return deployed;
     if (path === '/api/workers') {
@@ -935,8 +934,7 @@ const env = {
   formatCurrency: (v, c) => `${v} ${c}`,
   askConfirm: async () => true,
   toast: (msg, kind) => toasts.push([msg, kind]),
-  loadServicesTable: () => {},
-  loadCollectorAlerts: () => {},
+  refreshAccountLinks: () => {},
   api: async (path, opts) => {
     if (path === '/api/services/deployed') return deployed;
     if (path === '/api/workers') return workers;

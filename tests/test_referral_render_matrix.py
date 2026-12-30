@@ -567,12 +567,12 @@ MUTATIONS = {
     ),
     # The signup button kept once the service is in use.
     "signup kept in use": (
-        "    if (hasReferral(svc)) return svc.in_use === false ? svc.referral.signup_url : '';",
+        "    if (hasReferral(svc)) return svc.in_use === false ? webLink(svc.referral.signup_url) : '';",
         "    if (hasReferral(svc)) return svc.referral.signup_url;",
     ),
     # Account links shown before use (the pre-use reward link).
     "account link before use": (
-        "    return hasReferral(svc) && svc.in_use !== true ? '' : String(url || '');",
+        "    return hasReferral(svc) && svc.in_use !== true ? '' : webLink(url);",
         "    return String(url || '');",
     ),
     # The row falls back to the website for a referral provider with no dashboard.
@@ -598,13 +598,13 @@ MUTATIONS = {
     ),
     # Unknown read as not in use: the signup shows when nothing is known.
     "unknown shows the signup": (
-        "    if (hasReferral(svc)) return svc.in_use === false ? svc.referral.signup_url : '';",
+        "    if (hasReferral(svc)) return svc.in_use === false ? webLink(svc.referral.signup_url) : '';",
         "    if (hasReferral(svc)) return svc.in_use !== true ? svc.referral.signup_url : '';",
     ),
     # Unknown read as in use: the account links show when nothing is known.
     "unknown shows the account links": (
-        "    return hasReferral(svc) && svc.in_use !== true ? '' : String(url || '');",
-        "    return hasReferral(svc) && svc.in_use === false ? '' : String(url || '');",
+        "    return hasReferral(svc) && svc.in_use !== true ? '' : webLink(url);",
+        "    return hasReferral(svc) && svc.in_use === false ? '' : webLink(url);",
     ),
     # A citation drawn as a primary button.
     "primary citation": (
@@ -838,7 +838,7 @@ def test_the_live_pages_hold_what_they_test():
 
 # Each change has a break of app.js that leaves the old links on the page:
 # {label: (change, old, new)}.
-REFRESH = "    return Promise.all([loadServicesTable(), loadCollectorAlerts(), loadMoneyWaiting(), loadDailyRewards(), dropUsedSignups(), refreshOpenServiceDetail()]);"
+REFRESH = "    return Promise.all([loadServicesTable(), loadCollectorAlerts(), loadMoneyWaiting(), loadDailyRewards(), dropUsedSignups(), reopens ? null : refreshOpenServiceDetail()]);"
 STALE = "remove, an older read landing last"
 LIVE_MUTATIONS = {
     "deploy keeps the signup": ("deploy", "    if (ok > 0) dropSignupLinks(slug, inUse);\n", ""),
@@ -964,7 +964,7 @@ def test_each_action_that_can_put_a_service_in_use_redraws_the_links(action):
     src = APP_JS.read_text(encoding="utf-8")
     start = src.index(f"  async function {action}(")
     body = src[start : src.index("\n  }\n", start)]
-    assert "refreshAccountLinks()" in body, f"{action} leaves the panels on the old in-use state"
+    assert "refreshAccountLinks(" in body, f"{action} leaves the panels on the old in-use state"
 
 
 def test_a_restore_waiting_for_the_fence_redraws_the_links_too():

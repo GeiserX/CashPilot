@@ -330,3 +330,14 @@ async fn methods_and_slashes_follow_the_server_routes() {
     assert_eq!(redirect.status(), StatusCode::TEMPORARY_REDIRECT);
     assert_eq!(redirect.headers()[header::LOCATION], "/api/preferences?x=1");
 }
+
+#[tokio::test]
+async fn a_body_over_two_mebibytes_is_refused() {
+    let (_dir, db) = fixture();
+    let app = as_user(&routes(db), 7, "owner");
+    let mut body = "{}".to_owned();
+    body.push_str(&" ".repeat(2 * 1024 * 1024 - body.len()));
+    assert_eq!(send(&app, "POST", PREFS, &body).await.status(), 200);
+    body.push(' ');
+    assert_eq!(send(&app, "POST", PREFS, &body).await.status(), 400);
+}
