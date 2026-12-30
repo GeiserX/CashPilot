@@ -21,7 +21,7 @@ const CODES = Object.entries(REFERRALS).filter(([, one]) => one.code);
 const every = yamlFiles(servicesDir).map((file) => toService(file, () => ""));
 const offered = every.filter((one) => ["active", "beta"].includes(one.status));
 const GPU = ["conflux", "ergo", "etc", "nexa", "pearl", "quai", "quantus", "ravencoin", "tari-cuckaroo29", "xelis"].map((coin) => `kryptex-${coin}`).concat("srbminer-multi");
-assert.equal(CODES.length, 48);
+assert.equal(CODES.length, 47);
 assert.ok(offered.length > 60, `${offered.length} services`);
 // The codes that no page shows, as in the older app: these services are not on offer. A
 // service that leaves the offer takes its code with it, so it needs a line here.
