@@ -1091,8 +1091,8 @@ herominers-prl.disclosure.third_party_traffic:
   text: "否。你的矿机向矿池发送挖矿工作。"
   source: "2e13888ee2d6"
 herominers-prl.disclosure.data_collected:
-  text: "矿池的公开统计会显示每个收款地址及其挖矿活动。"
-  source: "672cec455360"
+  text: "矿池的公开页面会隐藏每个收款地址的一部分。任何拥有完整地址的人都可以查看其挖矿活动。"
+  source: "c27e58fb81a7"
 herominers-prl.disclosure.account_rules:
   text: "矿池用你的收款地址代替账户。"
   source: "93ed10865cd2"
@@ -1100,8 +1100,8 @@ herominers-prl.rating.cons.0.text:
   text: "矿池收取 1% 的费用，并在达到你的门槛之前暂扣付款。"
   source: "b47e2ed1a2ed"
 herominers-prl.rating.cons.1.text:
-  text: "如果 HeroMiners 怀疑存在滥用，可以暂扣未付奖励。除其公布的跳池（pool-hopping）和僵尸网络处理流程外，是否付款以及何时付款都由矿池决定。"
-  source: "b956642404c5"
+  text: "如果 HeroMiners 怀疑存在滥用，可以暂扣未付奖励。除其公布的僵尸网络处理流程外，是否付款以及何时付款都由矿池决定。"
+  source: "c8f3723c34d5"
 herominers-prl.rating.cons.2.text:
   text: "当大批租用的矿机直接连接时，HeroMiners 可能暂扣付款。它在文档中说明这类矿机群应使用挖矿代理。"
   source: "069653a1c471"
@@ -1145,8 +1145,8 @@ herominers-quantus.disclosure.third_party_traffic:
   text: "否。你的矿机向矿池发送挖矿工作。"
   source: "2e13888ee2d6"
 herominers-quantus.disclosure.data_collected:
-  text: "矿池的公开统计会显示每个收款地址及其挖矿活动。"
-  source: "672cec455360"
+  text: "矿池的公开页面会隐藏每个收款地址的一部分。任何拥有完整地址的人都可以查看其挖矿活动。"
+  source: "c27e58fb81a7"
 herominers-quantus.disclosure.account_rules:
   text: "矿池用你的收款地址代替账户。"
   source: "93ed10865cd2"

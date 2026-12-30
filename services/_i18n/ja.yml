@@ -1091,8 +1091,8 @@ herominers-prl.disclosure.third_party_traffic:
   text: "いいえ。マイナーはマイニング作業をプールに送信します。"
   source: "2e13888ee2d6"
 herominers-prl.disclosure.data_collected:
-  text: "プールの公開統計には、各支払いアドレスとそのマイニング活動が表示されます。"
-  source: "672cec455360"
+  text: "プールの公開ページでは、各支払いアドレスの一部が隠されます。完全なアドレスを知っている人は誰でも、そのマイニング活動を見ることができます。"
+  source: "c27e58fb81a7"
 herominers-prl.disclosure.account_rules:
   text: "プールはアカウントの代わりに支払いアドレスを使います。"
   source: "93ed10865cd2"
@@ -1100,8 +1100,8 @@ herominers-prl.rating.cons.0.text:
   text: "プールは 1% の手数料を取り、しきい値に達するまで支払いを保留します。"
   source: "b47e2ed1a2ed"
 herominers-prl.rating.cons.1.text:
-  text: "HeroMiners は不正を疑った場合、未払いの報酬を保留できます。明示されているプールホッピングとボットネットの手続き以外では、支払うかどうか、いつ支払うかはプールが判断します。"
-  source: "b956642404c5"
+  text: "HeroMiners は不正を疑った場合、未払いの報酬を保留できます。明示されているボットネットの手続き以外では、支払うかどうか、いつ支払うかはプールが判断します。"
+  source: "c8f3723c34d5"
 herominers-prl.rating.cons.2.text:
   text: "HeroMiners は、レンタルしたマイナーの大規模なグループが直接接続した場合に支払いを保留できます。そうしたグループにはマイニングプロキシを使う方法を文書化しています。"
   source: "069653a1c471"
@@ -1145,8 +1145,8 @@ herominers-quantus.disclosure.third_party_traffic:
   text: "いいえ。マイナーはマイニング作業をプールに送信します。"
   source: "2e13888ee2d6"
 herominers-quantus.disclosure.data_collected:
-  text: "プールの公開統計には、各支払いアドレスとそのマイニング活動が表示されます。"
-  source: "672cec455360"
+  text: "プールの公開ページでは、各支払いアドレスの一部が隠されます。完全なアドレスを知っている人は誰でも、そのマイニング活動を見ることができます。"
+  source: "c27e58fb81a7"
 herominers-quantus.disclosure.account_rules:
   text: "プールはアカウントの代わりに支払いアドレスを使います。"
   source: "93ed10865cd2"

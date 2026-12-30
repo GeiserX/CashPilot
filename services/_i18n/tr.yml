@@ -1091,8 +1091,8 @@ herominers-prl.disclosure.third_party_traffic:
   text: "Hayır. Madenciniz madencilik işini havuza gönderir."
   source: "2e13888ee2d6"
 herominers-prl.disclosure.data_collected:
-  text: "Havuzun herkese açık istatistikleri her ödeme adresini ve madencilik etkinliğini gösterir."
-  source: "672cec455360"
+  text: "Havuzun herkese açık sayfaları her ödeme adresinin bir kısmını gizler. Adresin tamamını bilen herkes madencilik etkinliğini görebilir."
+  source: "c27e58fb81a7"
 herominers-prl.disclosure.account_rules:
   text: "Havuz, hesap yerine ödeme adresinizi kullanır."
   source: "93ed10865cd2"
@@ -1100,8 +1100,8 @@ herominers-prl.rating.cons.0.text:
   text: "Havuz %1 ücret alır ve eşiğinize ulaşılana kadar ödemeleri bekletir."
   source: "b47e2ed1a2ed"
 herominers-prl.rating.cons.1.text:
-  text: "HeroMiners kötüye kullanımdan şüphelenirse ödenmemiş ödülleri bekletebilir. Belirttiği havuz atlama (pool-hopping) ve botnet prosedürleri dışında, ödeme yapılıp yapılmayacağına ve ne zaman yapılacağına havuz karar verir."
-  source: "b956642404c5"
+  text: "HeroMiners kötüye kullanımdan şüphelenirse ödenmemiş ödülleri bekletebilir. Belirttiği botnet prosedürü dışında, ödeme yapılıp yapılmayacağına ve ne zaman yapılacağına havuz karar verir."
+  source: "c8f3723c34d5"
 herominers-prl.rating.cons.2.text:
   text: "HeroMiners, büyük kiralık madenci grupları doğrudan bağlandığında ödemeleri bekletebilir. Bu gruplar için bir madencilik proxy'si kullanılmasını belgeler."
   source: "069653a1c471"
@@ -1145,8 +1145,8 @@ herominers-quantus.disclosure.third_party_traffic:
   text: "Hayır. Madenciniz madencilik işini havuza gönderir."
   source: "2e13888ee2d6"
 herominers-quantus.disclosure.data_collected:
-  text: "Havuzun herkese açık istatistikleri her ödeme adresini ve madencilik etkinliğini gösterir."
-  source: "672cec455360"
+  text: "Havuzun herkese açık sayfaları her ödeme adresinin bir kısmını gizler. Adresin tamamını bilen herkes madencilik etkinliğini görebilir."
+  source: "c27e58fb81a7"
 herominers-quantus.disclosure.account_rules:
   text: "Havuz, hesap yerine ödeme adresinizi kullanır."
   source: "93ed10865cd2"

@@ -1091,8 +1091,8 @@ herominers-prl.disclosure.third_party_traffic:
   text: "아니요. 채굴기가 채굴 작업을 풀로 보냅니다."
   source: "2e13888ee2d6"
 herominers-prl.disclosure.data_collected:
-  text: "풀의 공개 통계에 각 지급 주소와 그 채굴 활동이 표시됩니다."
-  source: "672cec455360"
+  text: "풀의 공개 페이지는 각 지급 주소의 일부를 가립니다. 전체 주소를 아는 사람은 누구나 그 채굴 활동을 볼 수 있습니다."
+  source: "c27e58fb81a7"
 herominers-prl.disclosure.account_rules:
   text: "풀은 계정 대신 지급 주소를 사용합니다."
   source: "93ed10865cd2"
@@ -1100,8 +1100,8 @@ herominers-prl.rating.cons.0.text:
   text: "풀은 1% 수수료를 부과하며 기준액에 도달할 때까지 지급을 보류합니다."
   source: "b47e2ed1a2ed"
 herominers-prl.rating.cons.1.text:
-  text: "HeroMiners는 악용이 의심되면 미지급 보상을 보류할 수 있습니다. 명시된 풀 호핑 및 봇넷 절차 외에는 지급 여부와 시기를 풀이 결정합니다."
-  source: "b956642404c5"
+  text: "HeroMiners는 악용이 의심되면 미지급 보상을 보류할 수 있습니다. 명시된 봇넷 절차 외에는 지급 여부와 시기를 풀이 결정합니다."
+  source: "c8f3723c34d5"
 herominers-prl.rating.cons.2.text:
   text: "대규모로 임대한 채굴기 그룹이 직접 연결하면 HeroMiners가 지급을 보류할 수 있습니다. 이런 그룹에는 채굴 프록시를 사용하도록 문서에 안내되어 있습니다."
   source: "069653a1c471"
@@ -1145,8 +1145,8 @@ herominers-quantus.disclosure.third_party_traffic:
   text: "아니요. 채굴기가 채굴 작업을 풀로 보냅니다."
   source: "2e13888ee2d6"
 herominers-quantus.disclosure.data_collected:
-  text: "풀의 공개 통계에 각 지급 주소와 그 채굴 활동이 표시됩니다."
-  source: "672cec455360"
+  text: "풀의 공개 페이지는 각 지급 주소의 일부를 가립니다. 전체 주소를 아는 사람은 누구나 그 채굴 활동을 볼 수 있습니다."
+  source: "c27e58fb81a7"
 herominers-quantus.disclosure.account_rules:
   text: "풀은 계정 대신 지급 주소를 사용합니다."
   source: "93ed10865cd2"

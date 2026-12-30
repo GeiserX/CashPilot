@@ -1091,8 +1091,8 @@ herominers-prl.disclosure.third_party_traffic:
   text: "لا. يرسل برنامج التعدين أعمال التعدين إلى المجمّع."
   source: "2e13888ee2d6"
 herominers-prl.disclosure.data_collected:
-  text: "تعرض الإحصاءات العامة للمجمّع كل عنوان دفع ونشاط التعدين الخاص به."
-  source: "672cec455360"
+  text: "تُخفي الصفحات العامة للمجمّع جزءًا من كل عنوان دفع. ويمكن لأي شخص لديه العنوان الكامل رؤية نشاط التعدين الخاص به."
+  source: "c27e58fb81a7"
 herominers-prl.disclosure.account_rules:
   text: "يستخدم المجمّع عنوان الدفع الخاص بك بدلًا من الحساب."
   source: "93ed10865cd2"
@@ -1100,8 +1100,8 @@ herominers-prl.rating.cons.0.text:
   text: "يفرض المجمّع رسومًا بنسبة 1% ويحتجز الدفعات حتى تصل إلى الحد الذي اخترته."
   source: "b47e2ed1a2ed"
 herominers-prl.rating.cons.1.text:
-  text: "إذا اشتبه HeroMiners في إساءة الاستخدام، يمكنه احتجاز المكافآت غير المدفوعة. وخارج إجراءاته المعلنة بشأن التنقل بين المجمّعات (pool-hopping) وشبكات البوت، يقرر المجمّع ما إذا كان سيدفع ومتى."
-  source: "b956642404c5"
+  text: "إذا اشتبه HeroMiners في إساءة الاستخدام، يمكنه احتجاز المكافآت غير المدفوعة. وخارج إجرائه المعلن بشأن شبكات البوت، يقرر المجمّع ما إذا كان سيدفع ومتى."
+  source: "c8f3723c34d5"
 herominers-prl.rating.cons.2.text:
   text: "يمكن لـ HeroMiners احتجاز الدفعات عندما تتصل مجموعات كبيرة من أجهزة التعدين المستأجرة مباشرة. ويوثّق استخدام بروكسي تعدين لتلك المجموعات."
   source: "069653a1c471"
@@ -1145,8 +1145,8 @@ herominers-quantus.disclosure.third_party_traffic:
   text: "لا. يرسل برنامج التعدين أعمال التعدين إلى المجمّع."
   source: "2e13888ee2d6"
 herominers-quantus.disclosure.data_collected:
-  text: "تعرض الإحصاءات العامة للمجمّع كل عنوان دفع ونشاط التعدين الخاص به."
-  source: "672cec455360"
+  text: "تُخفي الصفحات العامة للمجمّع جزءًا من كل عنوان دفع. ويمكن لأي شخص لديه العنوان الكامل رؤية نشاط التعدين الخاص به."
+  source: "c27e58fb81a7"
 herominers-quantus.disclosure.account_rules:
   text: "يستخدم المجمّع عنوان الدفع الخاص بك بدلًا من الحساب."
   source: "93ed10865cd2"

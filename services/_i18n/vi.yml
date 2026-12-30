@@ -1091,8 +1091,8 @@ herominers-prl.disclosure.third_party_traffic:
   text: "Không. Máy đào của bạn gửi công việc đào tới pool."
   source: "2e13888ee2d6"
 herominers-prl.disclosure.data_collected:
-  text: "Thống kê công khai của pool hiển thị từng địa chỉ nhận thanh toán và hoạt động đào của nó."
-  source: "672cec455360"
+  text: "Các trang công khai của pool ẩn một phần của mỗi địa chỉ nhận thanh toán. Bất kỳ ai có địa chỉ đầy đủ đều có thể xem hoạt động đào của địa chỉ đó."
+  source: "c27e58fb81a7"
 herominers-prl.disclosure.account_rules:
   text: "Pool dùng địa chỉ nhận thanh toán của bạn thay cho tài khoản."
   source: "93ed10865cd2"
@@ -1100,8 +1100,8 @@ herominers-prl.rating.cons.0.text:
   text: "Pool thu phí 1% và giữ khoản thanh toán cho đến khi bạn đạt ngưỡng."
   source: "b47e2ed1a2ed"
 herominers-prl.rating.cons.1.text:
-  text: "Nếu HeroMiners nghi ngờ lạm dụng, họ có thể giữ lại phần thưởng chưa thanh toán. Ngoài các quy trình đã nêu về pool-hopping và botnet, pool tự quyết định có trả hay không và khi nào trả."
-  source: "b956642404c5"
+  text: "Nếu HeroMiners nghi ngờ lạm dụng, họ có thể giữ lại phần thưởng chưa thanh toán. Ngoài quy trình đã nêu về botnet, pool tự quyết định có trả hay không và khi nào trả."
+  source: "c8f3723c34d5"
 herominers-prl.rating.cons.2.text:
   text: "HeroMiners có thể giữ khoản thanh toán khi các nhóm lớn máy đào thuê kết nối trực tiếp. Họ có tài liệu hướng dẫn dùng proxy đào cho các nhóm đó."
   source: "069653a1c471"
@@ -1145,8 +1145,8 @@ herominers-quantus.disclosure.third_party_traffic:
   text: "Không. Máy đào của bạn gửi công việc đào tới pool."
   source: "2e13888ee2d6"
 herominers-quantus.disclosure.data_collected:
-  text: "Thống kê công khai của pool hiển thị từng địa chỉ nhận thanh toán và hoạt động đào của nó."
-  source: "672cec455360"
+  text: "Các trang công khai của pool ẩn một phần của mỗi địa chỉ nhận thanh toán. Bất kỳ ai có địa chỉ đầy đủ đều có thể xem hoạt động đào của địa chỉ đó."
+  source: "c27e58fb81a7"
 herominers-quantus.disclosure.account_rules:
   text: "Pool dùng địa chỉ nhận thanh toán của bạn thay cho tài khoản."
   source: "93ed10865cd2"

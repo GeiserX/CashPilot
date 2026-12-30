@@ -1091,8 +1091,8 @@ herominers-prl.disclosure.third_party_traffic:
   text: "नहीं। आपका माइनर माइनिंग का काम पूल को भेजता है।"
   source: "2e13888ee2d6"
 herominers-prl.disclosure.data_collected:
-  text: "पूल के सार्वजनिक आँकड़े हर भुगतान पता और उसकी माइनिंग गतिविधि दिखाते हैं।"
-  source: "672cec455360"
+  text: "पूल के सार्वजनिक पेज हर भुगतान पते का कुछ हिस्सा छिपाते हैं। जिसके पास पूरा पता हो, वह उसकी माइनिंग गतिविधि देख सकता है।"
+  source: "c27e58fb81a7"
 herominers-prl.disclosure.account_rules:
   text: "पूल खाते की जगह आपके भुगतान पते का इस्तेमाल करता है।"
   source: "93ed10865cd2"
@@ -1100,8 +1100,8 @@ herominers-prl.rating.cons.0.text:
   text: "पूल 1% शुल्क लेता है और आपकी सीमा पूरी होने तक भुगतान रोक कर रखता है।"
   source: "b47e2ed1a2ed"
 herominers-prl.rating.cons.1.text:
-  text: "अगर HeroMiners को दुरुपयोग का संदेह हो, तो वह बिना भुगतान वाले इनाम रोक सकता है। pool-hopping और botnet के लिए बताई गई प्रक्रियाओं के अलावा, पूल ही तय करता है कि भुगतान करना है या नहीं और कब।"
-  source: "b956642404c5"
+  text: "अगर HeroMiners को दुरुपयोग का संदेह हो, तो वह बिना भुगतान वाले इनाम रोक सकता है। botnet के लिए बताई गई प्रक्रिया के अलावा, पूल ही तय करता है कि भुगतान करना है या नहीं और कब।"
+  source: "c8f3723c34d5"
 herominers-prl.rating.cons.2.text:
   text: "जब किराए के माइनरों के बड़े समूह सीधे जुड़ते हैं, तो HeroMiners भुगतान रोक सकता है। वह ऐसे समूहों के लिए माइनिंग प्रॉक्सी इस्तेमाल करने का तरीका दस्तावेज़ में बताता है।"
   source: "069653a1c471"
@@ -1145,8 +1145,8 @@ herominers-quantus.disclosure.third_party_traffic:
   text: "नहीं। आपका माइनर माइनिंग का काम पूल को भेजता है।"
   source: "2e13888ee2d6"
 herominers-quantus.disclosure.data_collected:
-  text: "पूल के सार्वजनिक आँकड़े हर भुगतान पता और उसकी माइनिंग गतिविधि दिखाते हैं।"
-  source: "672cec455360"
+  text: "पूल के सार्वजनिक पेज हर भुगतान पते का कुछ हिस्सा छिपाते हैं। जिसके पास पूरा पता हो, वह उसकी माइनिंग गतिविधि देख सकता है।"
+  source: "c27e58fb81a7"
 herominers-quantus.disclosure.account_rules:
   text: "पूल खाते की जगह आपके भुगतान पते का इस्तेमाल करता है।"
   source: "93ed10865cd2"

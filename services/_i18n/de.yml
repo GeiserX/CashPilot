@@ -1091,8 +1091,8 @@ herominers-prl.disclosure.third_party_traffic:
   text: "Nein. Dein Miner sendet Mining-Arbeit an den Pool."
   source: "2e13888ee2d6"
 herominers-prl.disclosure.data_collected:
-  text: "Die öffentlichen Statistiken des Pools zeigen jede Auszahlungsadresse und ihre Mining-Aktivität."
-  source: "672cec455360"
+  text: "Die öffentlichen Seiten des Pools verbergen einen Teil jeder Auszahlungsadresse. Wer die vollständige Adresse kennt, kann ihre Mining-Aktivität sehen."
+  source: "c27e58fb81a7"
 herominers-prl.disclosure.account_rules:
   text: "Der Pool verwendet deine Auszahlungsadresse anstelle eines Kontos."
   source: "93ed10865cd2"
@@ -1100,8 +1100,8 @@ herominers-prl.rating.cons.0.text:
   text: "Der Pool berechnet eine Gebühr von 1% und hält Auszahlungen zurück, bis deine Schwelle erreicht ist."
   source: "b47e2ed1a2ed"
 herominers-prl.rating.cons.1.text:
-  text: "Wenn HeroMiners Missbrauch vermutet, kann es nicht ausgezahlte Belohnungen zurückhalten. Außerhalb seiner angegebenen Verfahren für Pool-Hopping und Botnetze entscheidet der Pool, ob und wann er auszahlt."
-  source: "b956642404c5"
+  text: "Wenn HeroMiners Missbrauch vermutet, kann es nicht ausgezahlte Belohnungen zurückhalten. Außerhalb seines angegebenen Verfahrens für Botnetze entscheidet der Pool, ob und wann er auszahlt."
+  source: "c8f3723c34d5"
 herominers-prl.rating.cons.2.text:
   text: "HeroMiners kann Auszahlungen zurückhalten, wenn sich große Gruppen gemieteter Miner direkt verbinden. Für solche Gruppen dokumentiert es die Nutzung eines Mining-Proxys."
   source: "069653a1c471"
@@ -1145,8 +1145,8 @@ herominers-quantus.disclosure.third_party_traffic:
   text: "Nein. Dein Miner sendet Mining-Arbeit an den Pool."
   source: "2e13888ee2d6"
 herominers-quantus.disclosure.data_collected:
-  text: "Die öffentlichen Statistiken des Pools zeigen jede Auszahlungsadresse und ihre Mining-Aktivität."
-  source: "672cec455360"
+  text: "Die öffentlichen Seiten des Pools verbergen einen Teil jeder Auszahlungsadresse. Wer die vollständige Adresse kennt, kann ihre Mining-Aktivität sehen."
+  source: "c27e58fb81a7"
 herominers-quantus.disclosure.account_rules:
   text: "Der Pool verwendet deine Auszahlungsadresse anstelle eines Kontos."
   source: "93ed10865cd2"

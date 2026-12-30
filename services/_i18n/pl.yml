@@ -1091,8 +1091,8 @@ herominers-prl.disclosure.third_party_traffic:
   text: "Nie. Twój miner wysyła do puli wyniki kopania."
   source: "2e13888ee2d6"
 herominers-prl.disclosure.data_collected:
-  text: "Publiczne statystyki puli pokazują każdy adres wypłat i jego aktywność kopania."
-  source: "672cec455360"
+  text: "Publiczne strony puli ukrywają część każdego adresu wypłat. Każdy, kto ma pełny adres, może zobaczyć jego aktywność kopania."
+  source: "c27e58fb81a7"
 herominers-prl.disclosure.account_rules:
   text: "Pula używa Twojego adresu wypłat zamiast konta."
   source: "93ed10865cd2"
@@ -1100,8 +1100,8 @@ herominers-prl.rating.cons.0.text:
   text: "Pula pobiera prowizję 1% i wstrzymuje wypłaty do osiągnięcia Twojego progu."
   source: "b47e2ed1a2ed"
 herominers-prl.rating.cons.1.text:
-  text: "Jeśli HeroMiners podejrzewa nadużycie, może wstrzymać niewypłacone nagrody. Poza opisanymi procedurami dotyczącymi pool-hoppingu i botnetów pula sama decyduje, czy i kiedy zapłacić."
-  source: "b956642404c5"
+  text: "Jeśli HeroMiners podejrzewa nadużycie, może wstrzymać niewypłacone nagrody. Poza opisaną procedurą dotyczącą botnetów pula sama decyduje, czy i kiedy zapłacić."
+  source: "c8f3723c34d5"
 herominers-prl.rating.cons.2.text:
   text: "HeroMiners może wstrzymać wypłaty, gdy duże grupy wynajętych minerów łączą się bezpośrednio. W dokumentacji opisuje użycie proxy do kopania dla takich grup."
   source: "069653a1c471"
@@ -1145,8 +1145,8 @@ herominers-quantus.disclosure.third_party_traffic:
   text: "Nie. Twój miner wysyła do puli wyniki kopania."
   source: "2e13888ee2d6"
 herominers-quantus.disclosure.data_collected:
-  text: "Publiczne statystyki puli pokazują każdy adres wypłat i jego aktywność kopania."
-  source: "672cec455360"
+  text: "Publiczne strony puli ukrywają część każdego adresu wypłat. Każdy, kto ma pełny adres, może zobaczyć jego aktywność kopania."
+  source: "c27e58fb81a7"
 herominers-quantus.disclosure.account_rules:
   text: "Pula używa Twojego adresu wypłat zamiast konta."
   source: "93ed10865cd2"

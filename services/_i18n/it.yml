@@ -1091,8 +1091,8 @@ herominers-prl.disclosure.third_party_traffic:
   text: "No. Il tuo miner invia al pool il lavoro di mining."
   source: "2e13888ee2d6"
 herominers-prl.disclosure.data_collected:
-  text: "Le statistiche pubbliche del pool mostrano ogni indirizzo di pagamento e la sua attività di mining."
-  source: "672cec455360"
+  text: "Le pagine pubbliche del pool nascondono parte di ogni indirizzo di pagamento. Chiunque abbia l'indirizzo completo può vederne l'attività di mining."
+  source: "c27e58fb81a7"
 herominers-prl.disclosure.account_rules:
   text: "Il pool usa il tuo indirizzo di pagamento al posto di un account."
   source: "93ed10865cd2"
@@ -1100,8 +1100,8 @@ herominers-prl.rating.cons.0.text:
   text: "Il pool trattiene una commissione dell'1% e non paga finché non raggiungi la tua soglia."
   source: "b47e2ed1a2ed"
 herominers-prl.rating.cons.1.text:
-  text: "Se HeroMiners sospetta un abuso, può trattenere le ricompense non pagate. Al di fuori delle procedure dichiarate per il pool-hopping e le botnet, è il pool a decidere se e quando pagare."
-  source: "b956642404c5"
+  text: "Se HeroMiners sospetta un abuso, può trattenere le ricompense non pagate. Al di fuori della procedura dichiarata per le botnet, è il pool a decidere se e quando pagare."
+  source: "c8f3723c34d5"
 herominers-prl.rating.cons.2.text:
   text: "HeroMiners può trattenere i pagamenti quando grandi gruppi di miner noleggiati si collegano direttamente. Per questi gruppi documenta l'uso di un proxy di mining."
   source: "069653a1c471"
@@ -1145,8 +1145,8 @@ herominers-quantus.disclosure.third_party_traffic:
   text: "No. Il tuo miner invia al pool il lavoro di mining."
   source: "2e13888ee2d6"
 herominers-quantus.disclosure.data_collected:
-  text: "Le statistiche pubbliche del pool mostrano ogni indirizzo di pagamento e la sua attività di mining."
-  source: "672cec455360"
+  text: "Le pagine pubbliche del pool nascondono parte di ogni indirizzo di pagamento. Chiunque abbia l'indirizzo completo può vederne l'attività di mining."
+  source: "c27e58fb81a7"
 herominers-quantus.disclosure.account_rules:
   text: "Il pool usa il tuo indirizzo di pagamento al posto di un account."
   source: "93ed10865cd2"

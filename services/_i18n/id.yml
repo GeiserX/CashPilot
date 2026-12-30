@@ -1091,8 +1091,8 @@ herominers-prl.disclosure.third_party_traffic:
   text: "Tidak. Miner Anda mengirim hasil kerja penambangan ke pool."
   source: "2e13888ee2d6"
 herominers-prl.disclosure.data_collected:
-  text: "Statistik publik pool menampilkan setiap alamat pembayaran dan aktivitas penambangannya."
-  source: "672cec455360"
+  text: "Halaman publik pool menyembunyikan sebagian dari setiap alamat pembayaran. Siapa pun yang memiliki alamat lengkapnya dapat melihat aktivitas penambangannya."
+  source: "c27e58fb81a7"
 herominers-prl.disclosure.account_rules:
   text: "Pool menggunakan alamat pembayaran Anda sebagai pengganti akun."
   source: "93ed10865cd2"
@@ -1100,8 +1100,8 @@ herominers-prl.rating.cons.0.text:
   text: "Pool mengenakan biaya 1% dan menahan pembayaran sampai ambang Anda tercapai."
   source: "b47e2ed1a2ed"
 herominers-prl.rating.cons.1.text:
-  text: "Jika HeroMiners mencurigai penyalahgunaan, pool dapat menahan reward yang belum dibayar. Di luar prosedur pool-hopping dan botnet yang dinyatakannya, pool yang memutuskan apakah dan kapan membayar."
-  source: "b956642404c5"
+  text: "Jika HeroMiners mencurigai penyalahgunaan, pool dapat menahan reward yang belum dibayar. Di luar prosedur botnet yang dinyatakannya, pool yang memutuskan apakah dan kapan membayar."
+  source: "c8f3723c34d5"
 herominers-prl.rating.cons.2.text:
   text: "HeroMiners dapat menahan pembayaran saat sekelompok besar miner sewaan terhubung langsung. Pool ini mendokumentasikan penggunaan proxy penambangan untuk kelompok tersebut."
   source: "069653a1c471"
@@ -1145,8 +1145,8 @@ herominers-quantus.disclosure.third_party_traffic:
   text: "Tidak. Miner Anda mengirim hasil kerja penambangan ke pool."
   source: "2e13888ee2d6"
 herominers-quantus.disclosure.data_collected:
-  text: "Statistik publik pool menampilkan setiap alamat pembayaran dan aktivitas penambangannya."
-  source: "672cec455360"
+  text: "Halaman publik pool menyembunyikan sebagian dari setiap alamat pembayaran. Siapa pun yang memiliki alamat lengkapnya dapat melihat aktivitas penambangannya."
+  source: "c27e58fb81a7"
 herominers-quantus.disclosure.account_rules:
   text: "Pool menggunakan alamat pembayaran Anda sebagai pengganti akun."
   source: "93ed10865cd2"

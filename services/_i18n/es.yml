@@ -1091,8 +1091,8 @@ herominers-prl.disclosure.third_party_traffic:
   text: "No. Tu minero envía trabajo de minería al pool."
   source: "2e13888ee2d6"
 herominers-prl.disclosure.data_collected:
-  text: "Las estadísticas públicas del pool muestran cada dirección de pago y su actividad de minería."
-  source: "672cec455360"
+  text: "Las páginas públicas del pool ocultan parte de cada dirección de pago. Quien tenga la dirección completa puede ver su actividad de minería."
+  source: "c27e58fb81a7"
 herominers-prl.disclosure.account_rules:
   text: "El pool usa tu dirección de pago en lugar de una cuenta."
   source: "93ed10865cd2"
@@ -1100,8 +1100,8 @@ herominers-prl.rating.cons.0.text:
   text: "El pool cobra una comisión del 1% y retiene los pagos hasta que alcanzas tu umbral."
   source: "b47e2ed1a2ed"
 herominers-prl.rating.cons.1.text:
-  text: "Si HeroMiners sospecha de un abuso, puede retener las recompensas pendientes de pago. Fuera de sus procedimientos declarados para pool-hopping y botnets, el pool decide si paga y cuándo."
-  source: "b956642404c5"
+  text: "Si HeroMiners sospecha de un abuso, puede retener las recompensas pendientes de pago. Fuera de su procedimiento declarado para botnets, el pool decide si paga y cuándo."
+  source: "c8f3723c34d5"
 herominers-prl.rating.cons.2.text:
   text: "HeroMiners puede retener los pagos cuando grandes grupos de mineros alquilados se conectan directamente. Documenta el uso de un proxy de minería para esos grupos."
   source: "069653a1c471"
@@ -1145,8 +1145,8 @@ herominers-quantus.disclosure.third_party_traffic:
   text: "No. Tu minero envía trabajo de minería al pool."
   source: "2e13888ee2d6"
 herominers-quantus.disclosure.data_collected:
-  text: "Las estadísticas públicas del pool muestran cada dirección de pago y su actividad de minería."
-  source: "672cec455360"
+  text: "Las páginas públicas del pool ocultan parte de cada dirección de pago. Quien tenga la dirección completa puede ver su actividad de minería."
+  source: "c27e58fb81a7"
 herominers-quantus.disclosure.account_rules:
   text: "El pool usa tu dirección de pago en lugar de una cuenta."
   source: "93ed10865cd2"

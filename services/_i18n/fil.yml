@@ -1091,8 +1091,8 @@ herominers-prl.disclosure.third_party_traffic:
   text: "Hindi. Ang miner mo ang nagpapadala ng mining work sa pool."
   source: "2e13888ee2d6"
 herominers-prl.disclosure.data_collected:
-  text: "Ipinapakita ng public stats ng pool ang bawat payout address at ang mining activity nito."
-  source: "672cec455360"
+  text: "Itinatago ng mga public page ng pool ang bahagi ng bawat payout address. Makikita ng sinumang may buong address ang mining activity nito."
+  source: "c27e58fb81a7"
 herominers-prl.disclosure.account_rules:
   text: "Ginagamit ng pool ang iyong payout address bilang kapalit ng account."
   source: "93ed10865cd2"
@@ -1100,8 +1100,8 @@ herominers-prl.rating.cons.0.text:
   text: "Naniningil ang pool ng 1% na fee at hindi nagbabayad hangga't hindi naaabot ang iyong threshold."
   source: "b47e2ed1a2ed"
 herominers-prl.rating.cons.1.text:
-  text: "Kapag may hinala ang HeroMiners na may pang-aabuso, puwede nitong pigilan ang mga hindi pa nababayarang reward. Labas sa mga nakasaad nitong pamamaraan para sa pool-hopping at botnet, ang pool ang nagpapasya kung magbabayad ito at kung kailan."
-  source: "b956642404c5"
+  text: "Kapag may hinala ang HeroMiners na may pang-aabuso, puwede nitong pigilan ang mga hindi pa nababayarang reward. Labas sa nakasaad nitong pamamaraan para sa botnet, ang pool ang nagpapasya kung magbabayad ito at kung kailan."
+  source: "c8f3723c34d5"
 herominers-prl.rating.cons.2.text:
   text: "Puwedeng pigilan ng HeroMiners ang mga payout kapag direktang kumonekta ang malalaking grupo ng mga nirentahang miner. Idinodokumento nito ang paggamit ng mining proxy para sa mga grupong iyon."
   source: "069653a1c471"
@@ -1145,8 +1145,8 @@ herominers-quantus.disclosure.third_party_traffic:
   text: "Hindi. Ang miner mo ang nagpapadala ng mining work sa pool."
   source: "2e13888ee2d6"
 herominers-quantus.disclosure.data_collected:
-  text: "Ipinapakita ng public stats ng pool ang bawat payout address at ang mining activity nito."
-  source: "672cec455360"
+  text: "Itinatago ng mga public page ng pool ang bahagi ng bawat payout address. Makikita ng sinumang may buong address ang mining activity nito."
+  source: "c27e58fb81a7"
 herominers-quantus.disclosure.account_rules:
   text: "Ginagamit ng pool ang iyong payout address bilang kapalit ng account."
   source: "93ed10865cd2"

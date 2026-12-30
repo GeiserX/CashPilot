@@ -12,18 +12,19 @@ short_description: Pearl mining pool, tracked by your payout address
 
 # The Visit link opens the pool dashboard. No referral programme: HeroMiners has
 # no accounts to carry a code ("There is no account and no KYC on any of the
-# pools", https://herominers.com/about/, checked 2026-12-25).
+# pools", https://herominers.com/about/, checked 2026-12-30).
 referral:
   account: false
   program: false
   signup_url: https://pearl.herominers.com/
 
-# The terms (updated 25 November 2026) do not mention virtual machines or
+# The terms (updated 23 December 2026) do not mention virtual machines or
 # containers. Mining one address from a very large number of rented machines
-# needs a mining proxy of your own, which is not a VM ban.
+# needs a mining proxy of your own, which is not a VM ban. Their pool-hopping rule
+# covers coins paid under PROP. Pearl pays PPS+, so it does not apply here.
 terms:
   url: "https://herominers.com/terms/"
-  checked: "2026-12-25"
+  checked: "2026-12-30"
   vm: allowed
 
 docker:
@@ -78,11 +79,11 @@ payout:
 disclosure:
   sells: compute
   third_party_traffic: "No. Your miner sends mining work to the pool."
-  data_collected: "The pool's public stats show each payout address and its mining activity."
+  data_collected: "The pool's public pages hide part of each payout address. Anyone with the full address can see its mining activity."
   account_rules: "The pool uses your payout address in place of an account."
 
 rating:
-  reviewed_on: "2026-12-25"
+  reviewed_on: "2026-12-30"
   verdicts:
     payout_record: unknown
     payout_terms: fair
@@ -99,17 +100,17 @@ rating:
       payout from this pool.
     payout_terms: HeroMiners lists a 1% pool fee, an hourly payment interval, and a minimum threshold
       of 1 PRL.
-    account_safety: The terms define ways to release pool-hopping and botnet holds. For other abuse, release
-      is at the pool’s discretion.
+    account_safety: The terms define how to release a botnet hold. For other abuse, release is at the pool’s
+      discretion.
     terms_fit: You run the miner and CashPilotClub tracks it. The pool documents conditions for using rented
       GPU fleets.
     traffic_transparency: HeroMiners describes how its mining pool uses and verifies work. Its terms set
-      rules against pool hopping and botnet mining.
+      rules against botnet mining.
     privacy: The published policy identifies mining and browser data and optional alert identifiers. It
       requires no personal identity information.
     identity_checks: The pool sends mining rewards directly to the configured payout address.
-    support: HeroMiners documents Discord, Telegram, and a ticket workflow. We found no reliable recent
-      record of how quickly it answers tickets.
+    support: HeroMiners offers help on Discord and Telegram. We found no reliable recent record of how
+      quickly it answers.
     earnings_realism: The pool documents its rewards and estimator. We found no reliable measured comparison
       at a stated hashrate and power cost.
     longevity: The project site dates back several years. Its public terms and About page do not name
@@ -119,34 +120,34 @@ rating:
     criterion: payout_terms
     kind: terms
     source: https://pearl.herominers.com/api/stats
-    checked_on: "2026-12-25"
-  - text: If HeroMiners suspects abuse, it can hold unpaid rewards. Outside its stated pool-hopping and
-      botnet procedures, the pool decides whether and when to pay.
+    checked_on: "2026-12-30"
+  - text: If HeroMiners suspects abuse, it can hold unpaid rewards. Outside its stated botnet procedure,
+      the pool decides whether and when to pay.
     criterion: account_safety
     kind: terms
     source: https://herominers.com/terms/
-    checked_on: "2026-12-03"
+    checked_on: "2026-12-30"
   - text: HeroMiners can hold payouts when large groups of rented miners connect directly. It documents
       using a mining proxy for those groups.
     criterion: terms_fit
     kind: terms
     source: https://herominers.com/terms/
-    checked_on: "2026-12-03"
+    checked_on: "2026-12-30"
   pros:
   - text: The pool combines your work with other miners’ to find blocks and checks every submitted share.
     criterion: traffic_transparency
     kind: terms
     source: https://herominers.com/about/
-    checked_on: "2026-12-03"
+    checked_on: "2026-12-30"
   - text: The policy lists the technical mining data the pool needs. It describes alerts as optional and
       says it does not sell or rent user data.
     criterion: privacy
     kind: terms
     source: https://herominers.com/privacy/
-    checked_on: "2026-12-03"
+    checked_on: "2026-12-30"
   - text: A payout address is enough to mine and receive payments. HeroMiners requires no account or identity
       check.
     criterion: identity_checks
     kind: terms
     source: https://herominers.com/about/
-    checked_on: "2026-12-03"
+    checked_on: "2026-12-30"

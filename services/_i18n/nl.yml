@@ -1091,8 +1091,8 @@ herominers-prl.disclosure.third_party_traffic:
   text: "Nee. Je miner stuurt miningwerk naar de pool."
   source: "2e13888ee2d6"
 herominers-prl.disclosure.data_collected:
-  text: "De openbare statistieken van de pool tonen elk uitbetalingsadres en de bijbehorende miningactiviteit."
-  source: "672cec455360"
+  text: "De openbare pagina's van de pool verbergen een deel van elk uitbetalingsadres. Iedereen met het volledige adres kan de bijbehorende miningactiviteit zien."
+  source: "c27e58fb81a7"
 herominers-prl.disclosure.account_rules:
   text: "De pool gebruikt je uitbetalingsadres in plaats van een account."
   source: "93ed10865cd2"
@@ -1100,8 +1100,8 @@ herominers-prl.rating.cons.0.text:
   text: "De pool rekent 1% kosten en houdt uitbetalingen vast tot je drempel is bereikt."
   source: "b47e2ed1a2ed"
 herominers-prl.rating.cons.1.text:
-  text: "Als HeroMiners misbruik vermoedt, kan het onbetaalde beloningen vasthouden. Buiten de vermelde procedures voor pool-hopping en botnets beslist de pool of en wanneer er wordt betaald."
-  source: "b956642404c5"
+  text: "Als HeroMiners misbruik vermoedt, kan het onbetaalde beloningen vasthouden. Buiten de vermelde procedure voor botnets beslist de pool of en wanneer er wordt betaald."
+  source: "c8f3723c34d5"
 herominers-prl.rating.cons.2.text:
   text: "HeroMiners kan uitbetalingen vasthouden wanneer grote groepen gehuurde miners rechtstreeks verbinding maken. Het documenteert het gebruik van een mining-proxy voor die groepen."
   source: "069653a1c471"
@@ -1145,8 +1145,8 @@ herominers-quantus.disclosure.third_party_traffic:
   text: "Nee. Je miner stuurt miningwerk naar de pool."
   source: "2e13888ee2d6"
 herominers-quantus.disclosure.data_collected:
-  text: "De openbare statistieken van de pool tonen elk uitbetalingsadres en de bijbehorende miningactiviteit."
-  source: "672cec455360"
+  text: "De openbare pagina's van de pool verbergen een deel van elk uitbetalingsadres. Iedereen met het volledige adres kan de bijbehorende miningactiviteit zien."
+  source: "c27e58fb81a7"
 herominers-quantus.disclosure.account_rules:
   text: "De pool gebruikt je uitbetalingsadres in plaats van een account."
   source: "93ed10865cd2"
