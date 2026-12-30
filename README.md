@@ -10,7 +10,7 @@
   <a href="https://hub.docker.com/r/drumsergio/cashpilot"><img alt="Docker Pulls" src="https://img.shields.io/docker/pulls/drumsergio/cashpilot?style=flat-square&logo=docker"></a>
   <a href="https://github.com/GeiserX/CashPilot/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/GeiserX/CashPilot?style=flat-square&logo=github"></a>
 <!-- BEGIN GENERATED: earners-badge -->
-<a href="#supported-services"><img alt="63 earners" src="https://img.shields.io/badge/earners-63-2ea44f?style=flat-square"></a>
+<a href="#supported-services"><img alt="64 earners" src="https://img.shields.io/badge/earners-64-2ea44f?style=flat-square"></a>
 <!-- END GENERATED: earners-badge -->
   <a href="https://owndata.club/projects/cashpilot/"><img alt="Member of OwnDataClub" src="https://owndata.club/assets/badge/member.svg"></a>
 </p>
@@ -21,7 +21,7 @@
 
 https://github.com/user-attachments/assets/cc89cce8-1194-4308-846e-62361fb6541b
 
-**Run passive-income apps on your own hardware without opening your home network.** CashPilotClub tracks <!-- n:live -->63<!-- /n --> bandwidth-sharing, DePIN, GPU, mining, storage and sensor earners, and starts <!-- n:docker -->31<!-- /n --> of them in Docker on your servers, NAS and desktops. New Docker installs fence every earner CashPilotClub starts off your LAN. CashPilotClub reads your balances from <!-- n:collectors_live -->19<!-- /n --> providers, and the Android companion watches the earning apps on your phone, so one dashboard shows what each box really earns.
+**Run passive-income apps on your own hardware without opening your home network.** CashPilotClub tracks <!-- n:live -->64<!-- /n --> bandwidth-sharing, DePIN, GPU, mining, storage and sensor earners, and starts <!-- n:docker -->31<!-- /n --> of them in Docker on your servers, NAS and desktops. New Docker installs fence every earner CashPilotClub starts off your LAN. CashPilotClub reads your balances from <!-- n:collectors_live -->19<!-- /n --> providers, and the Android companion watches the earning apps on your phone, so one dashboard shows what each box really earns.
 
 <p align="center">
   <a href="https://cashpilot.club/download/"><b>Desktop app</b></a> (Windows, macOS, Linux) ·
@@ -30,7 +30,7 @@ https://github.com/user-attachments/assets/cc89cce8-1194-4308-846e-62361fb6541b
   <a href="https://github.com/GeiserX/CashPilot-android/releases/latest">Android</a>
 </p>
 
-| <!-- n:live -->63<!-- /n --> earners in <!-- n:groups -->6<!-- /n --> groups | <!-- n:docker -->31<!-- /n --> start with one click | <!-- n:collectors_live -->19<!-- /n --> balances read for you | 0 telemetry, 0 fees |
+| <!-- n:live -->64<!-- /n --> earners in <!-- n:groups -->6<!-- /n --> groups | <!-- n:docker -->31<!-- /n --> start with one click | <!-- n:collectors_live -->19<!-- /n --> balances read for you | 0 telemetry, 0 fees |
 |---|---|---|---|
 
 ![The CashPilotClub dashboard with sample data: the balance first, money waiting to be claimed or cashed out, what needs attention (an outdated app image, a payout to confirm), which earner runs on which of three fenced boxes across bandwidth, storage, mining, sensor and compute apps, earnings per day, resource use, and the services table](https://raw.githubusercontent.com/GeiserX/CashPilot/main/docs/images/screenshots/dashboard.png)
@@ -156,7 +156,7 @@ After creating your owner account, open `/import` on your local CashPilotClub da
 
 ## Supported Services
 
-CashPilotClub supports <!-- n:active -->57<!-- /n --> active services and <!-- n:beta -->6<!-- /n --> in beta, <!-- n:catalogued -->78<!-- /n --> catalogued. Each has a [guide](https://geiserx.github.io/CashPilot/guides/) with what it needs, whether it runs in Docker, the payout method and the minimum payout. Each guide also says whether the service needs a residential IP, runs on a VPS or needs your own hardware, such as onocoy's GNSS receiver. Where the provider documents neither, the guide says so.
+CashPilotClub supports <!-- n:active -->57<!-- /n --> active services and <!-- n:beta -->7<!-- /n --> in beta, <!-- n:catalogued -->79<!-- /n --> catalogued. Each has a [guide](https://geiserx.github.io/CashPilot/guides/) with what it needs, whether it runs in Docker, the payout method and the minimum payout. Each guide also says whether the service needs a residential IP, runs on a VPS or needs your own hardware, such as onocoy's GNSS receiver. Where the provider documents neither, the guide says so.
 
 <sub>Most signup links below, and the Sign Up buttons in CashPilotClub, are referral links: the maintainer may earn a commission, at no extra cost to you.</sub>
 
@@ -169,7 +169,7 @@ CashPilotClub supports <!-- n:active -->57<!-- /n --> active services and <!-- n
 <!-- END GENERATED: extension-services -->
 
 <!-- BEGIN GENERATED: gpu-services -->
-**GPU compute, tracked (7):** [Clore.ai](https://clore.ai/register?ref_id=hq5z8kvc), [Flux](https://runonflux.io), [Golem Network](https://golem.network), [io.net](https://io.net), [Nosana](https://nosana.com), [Salad](https://salad.io), [Vast.ai](https://cloud.vast.ai/?ref_id=452772)
+**GPU compute, tracked (8):** [CapaCloud](https://www.capa.cloud/join?code=GPU-CTMYWQC) †, [Clore.ai](https://clore.ai/register?ref_id=hq5z8kvc), [Flux](https://runonflux.io), [Golem Network](https://golem.network), [io.net](https://io.net), [Nosana](https://nosana.com), [Salad](https://salad.io), [Vast.ai](https://cloud.vast.ai/?ref_id=452772)
 <!-- END GENERATED: gpu-services -->
 
 <!-- BEGIN GENERATED: mining-services -->
@@ -177,6 +177,8 @@ CashPilotClub supports <!-- n:active -->57<!-- /n --> active services and <!-- n
 <!-- END GENERATED: mining-services -->
 
 > Dawn Internet's link does not pass the code on. Create the account in the DAWN Validator extension and enter referral code `2QLQV97F` when it asks.
+>
+> CapaCloud's link opens a page with our promo code. After you press **Use this code and continue**, that browser remembers the code for 30 days. On another device, enter `GPU-CTMYWQC` in **Promo code (optional)** when you add the GPU. The code works only for a GPU that is new to CapaCloud.
 >
 > \* EarnApp's help centre **prohibits** Docker containers, VMs, hosting services and home servers, with account termination and cancellation of pending payments as the stated penalty, which is exactly how CashPilotClub deploys it. Read the [guide](https://geiserx.github.io/CashPilot/guides/earnapp/) before deploying.
 >

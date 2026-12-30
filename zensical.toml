@@ -123,6 +123,7 @@ nav = [
           { Wipter = "guides/wipter.md" },
         ] },
       { "GPU Compute" = [
+          { CapaCloud = "guides/capacloud.md" },
           { "Clore.ai" = "guides/clore-ai.md" },
           { Flux = "guides/flux.md" },
           { "Golem Network" = "guides/golem.md" },

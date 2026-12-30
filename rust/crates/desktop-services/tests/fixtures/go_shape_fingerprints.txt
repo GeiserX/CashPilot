@@ -6,6 +6,7 @@ blockcast 11d141eab3604e99
 blockmesh 11d141eab3604e99
 bytebenefit 11d141eab3604e99
 bytelixir 89988629f68606ad
+capacloud 11d141eab3604e99
 clore-ai 11d141eab3604e99
 dawn 11d141eab3604e99
 deeper-network 11d141eab3604e99

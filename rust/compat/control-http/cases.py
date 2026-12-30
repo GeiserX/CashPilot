@@ -344,6 +344,7 @@ SLUGS = [
     "blockmesh",
     "bytebenefit",
     "bytelixir",
+    "capacloud",
     "clore-ai",
     "dawn",
     "deeper-network",

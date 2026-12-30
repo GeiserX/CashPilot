@@ -98,6 +98,7 @@ What evidence a con or pro can use:
 | <a href="#salad">Salad</a> | D | 10 of 20 | 1 | <span class="ratings-con" title="Salad requires written permission to run its earning app in a virtual machine or emulator.">Salad requires written permission to run its earning app in a virtual machine or emulator.</span> | 2026-12-03 |
 | <a href="#sentinel-dvpn">Sentinel dVPN</a> | D | 10 of 20 | 3 | <span class="ratings-con" title="Payments are in the P2P token, and 20% of every bandwidth payment goes to stakers rather than the node host.">Payments are in the P2P token, and 20% of every bandwidth payment goes to stakers rather than the node host.</span> | 2026-12-03 |
 | <a href="#trees-app">Trees App</a> | D | 10 of 20 | 1 | <span class="ratings-con" title="Each withdrawal pays a processing fee that is not fixed and depends on the method and region.">Each withdrawal pays a processing fee that is not fixed and depends on the method and region.</span> | 2026-12-09 |
+| <a href="#capacloud">CapaCloud</a> | D | 9 of 20 | 2 | <span class="ratings-con" title="If any software except the agent (such as a backup, antivirus or indexing tool) reads the decoy disk image in the rental directory, the account is banned permanently without prior human review. Frozen earnings are forfeited if no appeal is filed within 14 days or the appeal is refused.">If any software except the agent (such as a backup, antivirus or indexing tool) reads the decoy disk image in the rental directory, the account is banned permanently without prior human review. Frozen earnings are forfeited if no appeal is filed within 14 days or the appeal is refused.</span> | 2026-12-30 |
 | <a href="#ebesucher">Ebesucher</a> | D | 9 of 20 | 2 | <span class="ratings-con" title="The terms let eBesucher freeze earnings or reclaim paid credits if it finds a rule violation.">The terms let eBesucher freeze earnings or reclaim paid credits if it finds a rule violation.</span> | 2026-12-03 |
 | <a href="#golem">Golem Network</a> | D | 9 of 20 | 4 | <span class="ratings-con" title="Golem pays only in GLM. It documents payments on Polygon and Ethereum.">Golem pays only in GLM. It documents payments on Polygon and Ethereum.</span> | 2026-12-03 |
 | <a href="#herominers-kas">HeroMiners Kaspa</a> | D | 9 of 20 | 4 | <span class="ratings-con" title="The pool charges a 0.9% fee and holds payouts until your threshold is reached.">The pool charges a 0.9% fee and holds payouts until your threshold is reached.</span> | 2026-12-03 |
@@ -1056,6 +1057,42 @@ What evidence a con or pro can use:
 - The terms name the buyer, Proxidize Ltd, and its customers' uses, such as market research, price comparison and search-results monitoring. [Source](https://www.trees.app/terms-of-service), checked 2026-12-09.
 - The terms name the operator, Trees Research Inc., a Delaware corporation with an address in New York. [Source](https://www.trees.app/terms-of-service), checked 2026-12-09.
 - Cash-outs start at $5. [Source](https://help.trees.app/en/articles/12470776-when-can-i-request-my-cash-out), checked 2026-12-11.
+
+<a id="capacloud"></a>
+
+### CapaCloud
+
+**Grade D**, 9 of 20 points, 2 of 10 criteria unchecked, reviewed 2026-12-30. Setup guide: [CapaCloud](guides/capacloud.md).
+
+| Criterion | Verdict | Note |
+|---|---|---|
+| Payout record | Unknown | We searched Reddit and the web for independent CapaCloud host payout reports on 2026-12-30 and found none that we could verify. We have no payout of our own. |
+| Payout terms | Fair | Weekly bank payouts via Stripe Connect with no minimum, but a 7-day hold after each rental that lasts longer while a security event or dispute is open, 14-day notice for share changes, up to 4 hours per GPU per month of unpaid security test rentals, and Stripe country limits. |
+| Account safety | Fair | Automatic permanent ban without prior human review if anything except the agent reads the decoy disk image, connects to the decoy console or uses a decoy credential. Frozen earnings are forfeited if no appeal is filed within 14 days or the appeal is refused. We found no pattern of unfair host bans. |
+| Fit with how CashPilotClub runs it | Fair | CashPilotClub does not deploy CapaCloud. You install CapaCloud's root agent on a dedicated Ubuntu host; Provider Terms section 7 requires the machine to be used only for CapaCloud rentals while listed, so it cannot share a host with a CashPilotClub worker or other earners. |
+| Traffic transparency | Good | Names renters as mostly AI users, verifies each one with Stripe Identity, blocks port 25, and suspends a renter after repeated network abuse until it reviews the evidence. Separately, the public pages do not say whether outbound rental traffic exits through the host's ISP IP or a CapaCloud tunnel. |
+| Privacy | Fair | The root agent monitors processes, user names, loaded kernel modules and log-ins and sends security event records to CapaCloud. The privacy policy documents what is collected and states personal data is not sold. |
+| Identity checks | Fair | Payouts need Stripe Connect onboarding, where Stripe checks your identity, bank account and tax information. CapaCloud asks renters, not hosts, for a government ID and a selfie. |
+| Support | Unknown | Email support and a 5-business-day appeal review window are documented in the terms. We have no ticket of our own and found no independent pattern of host support outcomes. |
+| Earnings realism | Fair | Paid only for rented minutes at a published rate card; site examples are labelled as examples rather than promises, but community demand is unverified and up to 4 hours per month per GPU can be unpaid security test rentals. |
+| Longevity | Fair | CapaCloud Corp is a named Wyoming corporation. The platform is in beta (Community tier only), and an earlier blockchain payment option was retired. |
+
+**Cons**
+
+- If any software except the agent (such as a backup, antivirus or indexing tool) reads the decoy disk image in the rental directory, the account is banned permanently without prior human review. Frozen earnings are forfeited if no appeal is filed within 14 days or the appeal is refused. [Source](https://www.capa.cloud/legal/provider-terms), checked 2026-12-30.
+- Hosts must complete Stripe Connect onboarding (identity, bank account and tax information) before receiving payouts. [Source](https://www.capa.cloud/legal/provider-terms), checked 2026-12-30.
+- While listed, the machine must be used only for CapaCloud rentals, so it cannot share a host with a CashPilotClub worker or other earning software. [Source](https://www.capa.cloud/legal/provider-terms), checked 2026-12-30.
+- The agent runs with administrator rights, updates itself automatically, monitors processes, user names, loaded kernel modules and log-ins, and sends security event records to CapaCloud. [Source](https://www.capa.cloud/legal/provider-terms), checked 2026-12-30.
+- Earnings are held for 7 days after each rental, or longer while a dispute is open. Host shares can change with 14 days' notice, and CapaCloud may run up to 4 hours per GPU per calendar month of unpaid security test rentals. [Source](https://www.capa.cloud/legal/provider-terms), checked 2026-12-30.
+- Renters have outbound internet inside the rental VM, and the public pages do not describe whether that outbound traffic exits through the host's IP address or a CapaCloud tunnel. [Source](https://www.capa.cloud/legal/renter-terms), checked 2026-12-30.
+- Hosts are paid only for rented minutes, community demand is unverified, and up to 4 hours per GPU each month can be unpaid security test rentals. [Source](https://www.capa.cloud/legal/provider-terms), checked 2026-12-30.
+- The platform is still in beta and offers only the Community tier. [Source](https://www.capa.cloud/legal/terms), checked 2026-12-30.
+
+**Pros**
+
+- Weekly payouts to a bank account through Stripe Connect with no minimum payout for hosts. [Source](https://www.capa.cloud/legal/provider-terms), checked 2026-12-30.
+- Terms name the operator, CapaCloud Corp, a Wyoming corporation with a published street address. [Source](https://www.capa.cloud/legal/terms), checked 2026-12-30.
+- Renters must pass a one-time Stripe Identity check before their first rental, port 25 is blocked, and repeated network abuse triggers automatic suspension. [Source](https://www.capa.cloud/legal/renter-terms), checked 2026-12-30.
 
 <a id="ebesucher"></a>
 

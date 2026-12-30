@@ -13,7 +13,7 @@ This page says what CashPilotClub does today and what comes next. Plans can chan
 
 **You run passive-income apps on your own machines and see every balance in one dashboard.**
 
-- A catalog of <!-- n:live -->63<!-- /n --> earners. CashPilotClub starts <!-- n:docker -->31<!-- /n --> of them in Docker and reads balances from <!-- n:collectors_live -->19<!-- /n --> providers.
+- A catalog of <!-- n:live -->64<!-- /n --> earners. CashPilotClub starts <!-- n:docker -->31<!-- /n --> of them in Docker and reads balances from <!-- n:collectors_live -->19<!-- /n --> providers.
 - Earnings history, payout tracking and service health for each machine, in the currency you pick.
 - A fence between the earners and your home network, with a check that shows if it works.
 - A desktop app, with a Secure VM on macOS, and an Android companion app.

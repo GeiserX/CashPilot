@@ -36,7 +36,7 @@ Upgrading from 2.x? Upgrade the UI first, then every worker: [UPGRADING.md](upgr
 
     ---
 
-    <!-- n:catalogued -->78<!-- /n --> services: what each one needs, whether it runs in Docker, the payout minimum, and a setup guide.
+    <!-- n:catalogued -->79<!-- /n --> services: what each one needs, whether it runs in Docker, the payout minimum, and a setup guide.
 
 -   :material-server-network: **[Fleet management](fleet.md)**
 
@@ -107,9 +107,9 @@ The dashboard is what you look at every day: the balances, a 7-day or 30-day ear
 - **<!-- n:docker -->31<!-- /n --> services run in Docker**, started by the worker from the catalog: no compose file to write. Bandwidth sharing (EarnApp, Earn.fm, PacketStream, Traffmonetizer, ProxyRack, and more), MystNodes, Anyone Protocol, Storj and Sia (hostd).
 - **<!-- n:extension -->18<!-- /n --> services run as browser extensions, apps, or self-managed nodes** (Grass, Dawn, Helium, Blockcast BEACON, and more). CashPilotClub lists them with signup links and reads their balances where a collector exists.
 - **Proxied copies**: an extra copy of a deployed service that leaves through a SOCKS5, HTTP CONNECT or Tailscale exit-node proxy, so one box earns on several IPs ([Proxied copies](proxies.md)).
-- **<!-- n:gpu -->7<!-- /n --> GPU compute services** (Salad, Vast.ai, Clore.ai, io.net, Nosana, Golem, Flux) run on their own software, and Salad, Vast.ai, Clore.ai, io.net and Nosana need a GPU. CashPilotClub lists them with signup links and reads balances only where a collector exists (Salad on the server; the other GPU marketplaces have no server collector, so check their own dashboards).
+- **<!-- n:gpu -->8<!-- /n --> GPU compute services** (CapaCloud, Salad, Vast.ai, Clore.ai, io.net, Nosana, Golem, Flux) run on their own software, and CapaCloud, Salad, Vast.ai, Clore.ai, io.net and Nosana need a GPU. CashPilotClub lists them with signup links and reads balances only where a collector exists (Salad on the server; the other GPU marketplaces have no server collector, so check their own dashboards).
 - **Mining** includes CPU mining with [XMRig](guides/xmrig.md), [unMineable](guides/unmineable.md), and Kryptex Pool ([Monero](guides/kryptex-xmr.md) and [Tari RandomX](guides/kryptex-tari-randomx.md)), two GPU miners, [SRBMiner-Multi](guides/srbminer-multi.md) and KRig for Kryptex Pool ([Pearl](guides/kryptex-pearl.md) or [Quantus](guides/kryptex-quantus.md)), and **<!-- n:mining_pools -->4<!-- /n --> tracked pools**. Enter your pool payout address in CashPilotClub to read the unpaid balance. See [Mining](mining.md).
-- <!-- n:active -->57<!-- /n --> active services and <!-- n:beta -->6<!-- /n --> in beta, <!-- n:catalogued -->78<!-- /n --> catalogued. The other <!-- n:retired -->15<!-- /n --> died, broke or were dropped; [Discontinued services](discontinued-services.md) says why, so nobody re-adds them.
+- <!-- n:active -->57<!-- /n --> active services and <!-- n:beta -->7<!-- /n --> in beta, <!-- n:catalogued -->79<!-- /n --> catalogued. The other <!-- n:retired -->15<!-- /n --> died, broke or were dropped; [Discontinued services](discontinued-services.md) says why, so nobody re-adds them.
 
 The [Service guides](guides/index.md) table shows, for every service, what it needs (residential IP, GPU, disk), how it runs, the minimum payout and its status. Services marked residential-only do not pay a datacenter IP; the rest run on a VPS, except those that need your own hardware, such as onocoy's GNSS receiver.
 

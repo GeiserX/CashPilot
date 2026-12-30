@@ -4087,10 +4087,10 @@ requirements:
             }
             checked += 1;
         }
-        assert_eq!(checked, 78, "expected all 78 real catalog services");
+        assert_eq!(checked, 79, "expected all 79 real catalog services");
         assert!(
             mismatches.is_empty(),
-            "Go ShapeFingerprint mismatches ({}/78):\n{}",
+            "Go ShapeFingerprint mismatches ({}/79):\n{}",
             mismatches.len(),
             mismatches.join("\n")
         );
