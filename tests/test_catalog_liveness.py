@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import httpx
 import pytest
 
 _SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "check_catalog_liveness.py"
@@ -781,3 +782,79 @@ class TestAnAcknowledgedDeadSiteIsNotReflaggedForAYear:
         for svc in carriers:
             assert svc.get("status") == "dead", f"{svc['slug']} is {svc.get('status')} but carries {liveness.ACK_FIELD}"
             date.fromisoformat(str(svc[liveness.ACK_FIELD]))
+
+
+A, B = "sha256:" + "a" * 64, "sha256:" + "b" * 64
+
+
+class TestPinsBehindTheRegistry:
+    """Our own krig, srbminer-multi and xmrig images had an -r2 for weeks while the catalog pinned -r1."""
+
+    @staticmethod
+    def _registry(tags=(), digest=A, status=200):
+        """A registry that wants a token first and lists its tags two to a page."""
+
+        def answer(request):
+            if request.url.path == "/token":
+                assert request.url.params["scope"] == "repository:own/app:pull"
+                return httpx.Response(200, json={"token": "t"})
+            if "authorization" not in request.headers:
+                ask = 'Bearer realm="https://auth.test/token",service="registry.test"'
+                return httpx.Response(401, headers={"www-authenticate": ask})
+            if status != 200:
+                return httpx.Response(status)
+            if "/manifests/" in request.url.path:
+                return httpx.Response(200, headers={"docker-content-digest": digest})
+            start = int(request.url.params.get("last", 0))
+            more = (
+                {"link": f'</v2/own/app/tags/list?n=2&last={start + 2}>; rel="next"'} if start + 2 < len(tags) else {}
+            )
+            return httpx.Response(200, json={"tags": list(tags[start : start + 2])}, headers=more)
+
+        return httpx.Client(transport=httpx.MockTransport(answer))
+
+    @pytest.mark.parametrize(
+        ("tag", "tags", "newest"),
+        [
+            ("6.27.0-r1", ["6.27.0", "6.27.0-r1", "6.27.0-r2"], "6.27.0-r2"),
+            ("1.9.0", ["1.10.0", "1.9.0"], "1.10.0"),
+            ("1.42.0-alpine", ["1.42.0-alpine", "1.43.0", "1.43.0-rc1-alpine"], "1.42.0-alpine"),
+            ("v2.0.3", ["2.9.9", "v2.0.2", "v3.0.0"], "v3.0.0"),
+            ("0.9.0", [], "0.9.0"),
+        ],
+    )
+    def test_newest_like_compares_only_builds_of_the_same_shape(self, tag, tags, newest):
+        assert liveness.newest_like(tag, tags) == newest
+
+    def test_a_newer_version_on_the_last_page_is_found(self):
+        client = self._registry(tags=["1.0.0", "latest", "0.9.0", "nightly", "1.2.0"])
+        assert liveness.check_pin(client, f"reg.test/own/app:1.0.0@{A}") == (liveness.OUTDATED, "1.2.0 is out")
+        assert liveness.check_pin(client, f"own/app:1.2.0@{A}") == (liveness.OK, "newest version")
+
+    def test_a_floating_tag_is_judged_by_its_digest(self):
+        assert liveness.check_pin(self._registry(digest=A), f"own/app:latest@{A}")[0] == liveness.OK
+        status, detail = liveness.check_pin(self._registry(digest=B), f"own/app:latest@{A}")
+        assert status == liveness.OUTDATED and B in detail
+
+    @pytest.mark.parametrize("tag", ["1.0.0", "latest"])
+    @pytest.mark.parametrize("code", [403, 404, 429, 500])
+    def test_a_registry_that_does_not_answer_is_inconclusive_never_up_to_date(self, tag, code):
+        assert liveness.check_pin(self._registry(status=code), f"own/app:{tag}@{A}")[0] == liveness.UNREACHABLE
+
+    def test_every_image_of_a_service_is_checked_and_the_report_asks_for_action(self, monkeypatch):
+        monkeypatch.setattr(liveness, "check_image", lambda image: (liveness.OK, ""))
+        monkeypatch.setattr(liveness, "check_platforms", lambda svc: [])
+        monkeypatch.setattr(liveness, "check_url", lambda client, url: (liveness.OK, ""))
+        docker = {"image": f"own/app:latest@{A}", "image_by_arch": {"arm64": f"own/app:arm64v8@{A}"}}
+        findings = [
+            f
+            for slug in ("one", "two")
+            for f in liveness.check_service(
+                self._registry(digest=B), {"slug": slug, "docker": docker}, check_images=True
+            )
+        ]
+        report = liveness.build_report(findings)
+        assert not build_starts_ok(report)
+        assert report.count("| `own/app:latest` |") == 1 and "| `one`, `two` |" in report
+        assert "| `own/app:arm64v8` |" in report
+        assert "## Websites and images" not in report

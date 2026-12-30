@@ -15,6 +15,9 @@ For each ``services/**/*.yml`` it checks:
 * every ``docker.platforms`` entry has a build behind it, from the image's own
   manifest or an ``image_by_arch`` override -- a declared arm64 with no arm64
   build sends a Raspberry Pi user a container that dies with "exec format error"
+* a newer build than the pinned one: a higher version of the same tag, or a tag
+  such as ``latest`` that moved to another digest. Nothing else watches these
+  pins, because Dependabot does not read ``services/``
 * dead services get the OPPOSITE probe: is the site alive again on its own
   domain? Liveness used to skip them entirely, which made it structurally
   blind to resurrections -- Bytebenefit ran for ~5 months while the catalog
@@ -52,6 +55,7 @@ DEAD = "dead"
 RESURRECTED = "resurrected"
 UNREACHABLE = "unreachable"
 SKIPPED = "skipped"
+OUTDATED = "outdated"
 
 # Some providers answer a bare HEAD with a guard rather than the page. These prove
 # the host is alive, which is all this check claims to establish.
@@ -64,7 +68,7 @@ _UA = "Mozilla/5.0 (compatible; CashPilot-catalog-check/1.0; +https://github.com
 @dataclass
 class Finding:
     slug: str
-    kind: str  # "website" | "referral" | "image" | "platforms"
+    kind: str  # "website" | "referral" | "image" | "platforms" | "pin"
     target: str
     status: str
     detail: str = ""
@@ -82,8 +86,11 @@ class Finding:
         RESURRECTED counts: a service the catalog says is dead answered alive
         on its own domain, which is lost revenue every week it stays unlisted.
         Bytebenefit did exactly this for ~5 months (CashPilot-lv8v).
+
+        OUTDATED counts too: a pin moves only when somebody moves it, and on
+        2026-12-30 the first run found 18 of 24 behind, five of our own among them.
         """
-        return self.status in (DEAD, RESURRECTED)
+        return self.status in (DEAD, RESURRECTED, OUTDATED)
 
     @property
     def is_inconclusive(self) -> bool:
@@ -198,6 +205,71 @@ def check_image(image: str) -> tuple[str, str]:
         return UNREACHABLE, "registry rate-limited or auth-gated"
     lines = stderr.splitlines()
     return DEAD, lines[-1][:160] if lines else "manifest not found"
+
+
+_MANIFEST_TYPES = ", ".join(
+    f"application/vnd.{kind}+json"
+    for kind in (
+        "oci.image.index.v1",
+        "docker.distribution.manifest.list.v2",
+        "oci.image.manifest.v1",
+        "docker.distribution.manifest.v2",
+    )
+)
+
+
+def _registry(client: httpx.Client, method: str, host: str, repo: str, path: str) -> httpx.Response:
+    """One anonymous read from a registry, with the token its 401 asks for."""
+    url, headers = f"https://{host}/v2/{repo}/{path}", {"Accept": _MANIFEST_TYPES}
+    resp = client.request(method, url, headers=headers)
+    if resp.status_code == 401:
+        ask = dict(re.findall(r'(\w+)="([^"]*)"', resp.headers.get("www-authenticate", "")))
+        params = {"service": ask.get("service", ""), "scope": f"repository:{repo}:pull"}
+        token = client.get(ask.get("realm", ""), params=params).raise_for_status().json()["token"]
+        resp = client.request(method, url, headers=headers | {"Authorization": f"Bearer {token}"})
+    return resp.raise_for_status()
+
+
+def newest_like(tag: str, tags: list[str]) -> str:
+    """The highest of ``tags`` that differs from ``tag`` in its numbers only.
+
+    ``6.27.0-r1`` can move to ``6.27.0-r2``, and ``1.42.0-alpine`` never to
+    ``1.43.0`` or ``1.43.0-rc1``: those are other builds.
+    """
+
+    def numbers(t: str) -> list[int]:
+        return [int(n) for n in re.findall(r"\d+", t)]
+
+    shape = re.sub(r"\d+", "#", tag)
+    return max((t for t in [tag, *tags] if re.sub(r"\d+", "#", t) == shape), key=numbers)
+
+
+def check_pin(client: httpx.Client, image: str) -> tuple[str, str]:
+    """Is there a newer build than this ``repo:tag@sha256:...`` pin?"""
+    name, _, digest = image.partition("@")
+    repo, _, tag = name.rpartition(":")
+    if not digest or not repo:
+        return SKIPPED, "not pinned by tag and digest"
+    host, _, rest = repo.partition("/")
+    if "." not in host:
+        host, rest = "registry-1.docker.io", repo
+    try:
+        if re.search(r"\d+\.\d+", tag):
+            tags: list[str] = []
+            path = "tags/list?n=1000"
+            while path:
+                resp = _registry(client, "GET", host, rest, path)
+                tags += resp.json().get("tags") or []
+                more = re.search(r"<[^>]*/(tags/list\?[^>]+)>", resp.headers.get("link", ""))
+                path = more[1] if more else ""
+            newest = newest_like(tag, tags)
+            return (OK, "newest version") if newest == tag else (OUTDATED, f"{newest} is out")
+        now = _registry(client, "HEAD", host, rest, f"manifests/{tag}").headers.get("docker-content-digest")
+    except (httpx.HTTPError, ValueError, KeyError) as exc:
+        return UNREACHABLE, f"could not ask the registry for newer builds: {type(exc).__name__}"
+    if not now:
+        return UNREACHABLE, "the registry gave no digest"
+    return (OK, "newest build") if now == digest else (OUTDATED, f"`{tag}` is now another build, {now}")
 
 
 #: Docker's default variant for a bare ``linux/arm``.
@@ -542,12 +614,15 @@ def check_service(client: httpx.Client, svc: dict, *, check_images: bool) -> lis
         status, detail = check_image(image)
         findings.append(Finding(slug, "image", image, status, detail))
         findings.extend(check_platforms(svc))
+        for pin in filter(None, [image, *((svc.get("docker") or {}).get("image_by_arch") or {}).values()]):
+            status, detail = check_pin(client, str(pin))
+            findings.append(Finding(slug, "pin", str(pin).partition("@")[0], status, detail))
 
     return findings
 
 
 # One legend, rendered by every report shape so the two can never drift apart.
-_LEGEND = "_`unreachable` means we could not tell -- a transient provider outage, a registry rate-limit, or a referral link that redirected somewhere its code is no longer visible (which is also what a working session-capture link looks like). Reported, but not counted as a problem. `dead` means the reference answered with a client error, or a catalog file could not be read. `resurrected` means a service the catalog marks dead/dropped answered alive on its own domain -- verify by hand; nothing is flipped automatically._"
+_LEGEND = "_`unreachable` means we could not tell -- a transient provider outage, a registry rate-limit, or a referral link that redirected somewhere its code is no longer visible (which is also what a working session-capture link looks like). Reported, but not counted as a problem. `dead` means the reference answered with a client error, or a catalog file could not be read. `resurrected` means a service the catalog marks dead/dropped answered alive on its own domain -- verify by hand; nothing is flipped automatically. `outdated` means the registry has a newer build than the one pinned._"
 
 
 def build_report(findings: list[Finding]) -> str:
@@ -610,7 +685,24 @@ def build_report(findings: list[Finding]) -> str:
         lines += [f"| `{f.slug}` | {f.detail} | {f.target} |" for f in resurrected]
         lines += [""]
 
-    rest = [f for f in problems if f.kind not in ("referral", "catalog", "resurrection")]
+    outdated: dict[tuple[str, str], list[str]] = {}
+    for f in problems:
+        if f.kind == "pin":
+            outdated.setdefault((f.target, f.detail), []).append(f"`{f.slug}`")
+    if outdated:
+        lines += [
+            "## Images with a newer build",
+            "",
+            "Test the new build, then move the tag and the digest in the service file and in every "
+            "copy: `tests/test_image_pins.py` names the ones that were left.",
+            "",
+            "| Pinned | Newer | Services |",
+            "|---|---|---|",
+        ]
+        lines += [f"| `{image}` | {detail} | {', '.join(slugs)} |" for (image, detail), slugs in outdated.items()]
+        lines += [""]
+
+    rest = [f for f in problems if f.kind not in ("referral", "catalog", "resurrection", "pin")]
     if rest:
         lines += [
             "## Websites and images",

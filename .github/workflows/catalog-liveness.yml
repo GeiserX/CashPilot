@@ -2,7 +2,8 @@ name: Catalog Liveness
 
 # Catalog rot is the most common user-facing failure in this project: a provider
 # changes its backend, drops its image or ends its referral programme, and a user
-# finds out before the maintainer does. This checks every service's external
+# finds out before the maintainer does. An image pin also ages here in silence,
+# because Dependabot does not read services/. This checks every service's external
 # references weekly and keeps ONE rollup issue up to date.
 
 on:
@@ -75,7 +76,7 @@ jobs:
             echo "Updated issue #$existing"
           else
             gh issue create \
-              --title "Catalog liveness: action needed (dead or resurrected references)" \
+              --title "Catalog liveness: action needed (dead references or old image pins)" \
               --label catalog-liveness \
               --body-file report.md
           fi
