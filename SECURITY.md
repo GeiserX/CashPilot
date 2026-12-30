@@ -308,6 +308,17 @@ below in `--certificate-identity` and `--signer-workflow`.
 | `drumsergio/cashpilot-krig` | `krig-image.yml` |
 | `drumsergio/cashpilot-srbminer-multi` | `srbminer-multi-image.yml` |
 
+Versions 3.7.5 and 3.7.6 of `drumsergio/cashpilot`, `drumsergio/cashpilot-worker`
+and `drumsergio/cashpilot-tunnel` were each built by their own workflow, from
+their own branch. For these two versions, use the values below in place of
+`build.yml@refs/heads/main` in `--certificate-identity` and `build.yml` in
+`--signer-workflow`.
+
+| Version | `--certificate-identity` ends with | `--signer-workflow` ends with |
+|---|---|---|
+| 3.7.6 | `release-3.7.6.yml@refs/heads/release/3.7.6` | `release-3.7.6.yml` |
+| 3.7.5 | `publish-v375.yml@refs/heads/publish/v3.7.5` | `publish-v375.yml` |
+
 Read the SBOM for the same dashboard digest on Linux amd64.
 
 ```sh
