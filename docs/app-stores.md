@@ -5,8 +5,8 @@ Packages with a local worker install the dashboard (`drumsergio/cashpilot`) and 
 (`drumsergio/cashpilot-worker`), which starts and stops the service
 containers. The Unraid templates, the Umbrel app and the CasaOS and Runtipi
 packages also install the Docker socket proxy from `docker-compose.yml`, so
-their worker never holds the raw Docker socket. The TrueNAS app and the package in the open
-CasaOS app store pull request still mount the Docker socket in the worker
+their worker never holds the raw Docker socket. The TrueNAS app, the Cosmos listing and the
+package in the open CasaOS app store pull request still mount the Docker socket in the worker
 directly.
 
 Whichever store you use, keep the dashboard on your LAN or VPN. It can command
@@ -31,7 +31,7 @@ Search for **CashPilot** in the Apps tab and install three templates:
    `/var/run/cashpilot-docker`, where the proxy serves the filtered socket and
    writes `policy.digest`.
 
-The worker fences its earners off your LAN by default (**LAN isolation** is
+On a new install, the worker fences its earners off your LAN by default (**LAN isolation** is
 `auto`). Set **Settings**, **Docker**, **Preserve user defined networks** to
 **Yes**, or the earners stay down after each reboot until the worker moves
 them back.
@@ -93,9 +93,33 @@ CashPilotClub is in the TrueNAS **community** train. Open Apps, then Discover Ap
 and search for **CashPilot**.
 
 The app definition is maintained at
-https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot and pins
+[truenas/apps](https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot) and pins
 an exact image digest. TrueNAS's own bots move it to new releases, so it can be
 a few releases behind the newest CashPilotClub.
+
+Today its worker mounts the Docker socket directly, with no socket proxy. The
+TrueNAS catalogue declined a proxy for this one app
+([truenas/apps#6861](https://github.com/truenas/apps/pull/6861)): it wants one socket proxy design
+for every app in the catalogue that uses the Docker socket. Until that exists,
+install with Docker Compose if you want the proxy
+([Getting started](getting-started.md)).
+
+### Cosmos
+
+CashPilotClub is in the Cosmos ServApps market under the name **CashPilot**.
+The listing lives in the market's own repository, at
+[cosmos-servapps-official](https://github.com/azukaar/cosmos-servapps-official/tree/master/servapps/CashPilot),
+and it is behind our other installs today:
+
+- It runs `drumsergio/cashpilot:latest` and `drumsergio/cashpilot-worker:latest`,
+  so an install gets whatever build those tags point to at the time.
+- It mounts `/var/run/docker.sock` in the worker directly, with no socket
+  proxy. There the worker holds root on the host.
+
+A pull request that adds the socket proxy and pins the image tags is waiting
+for review ([cosmos-servapps-official#357](https://github.com/azukaar/cosmos-servapps-official/pull/357)).
+Until it is merged, install with Docker Compose
+instead ([Getting started](getting-started.md)).
 
 ### Umbrel
 

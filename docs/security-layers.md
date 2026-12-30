@@ -8,7 +8,7 @@ lists what the worker enforces at deployment.
 | Layer | Coverage | Setup and cost |
 |---|---|---|
 | [Socket proxy](#the-socket-proxy) | Filters Docker requests and restricts which containers the worker can manage | Included in the shipped Compose files |
-| [LAN fence](#the-lan-fence) | Blocks connections from earners to the host, LAN, tailnet and cloud metadata | Automatic on new Docker installs. Check legacy workers in Fleet. |
+| [LAN fence](#the-lan-fence) | Blocks connections from earners to the host, LAN, tailnet and cloud metadata | Automatic on new Docker installs. Check legacy workers in Fleet. Podman gets no fence. |
 | [gVisor](#gvisor) | Handles system calls in a user-space kernel for each compatible earner | Optional. Network passthrough used about [six times the CPU per byte in tests](home-network-security.md#what-it-costs). |
 | [Secure VM](#the-secure-vm) | Runs a worker in a separate guest kernel with a host firewall | Optional on x86_64 Linux with KVM. [Check memory and disk requirements](secure-vm.md#what-you-need). |
 
@@ -31,8 +31,8 @@ The worker never holds the raw Docker socket in the shipped compose files. It
 talks to a proxy that refuses privileged containers, binds of `/` and of the
 socket, and access to containers without the worker's owner label
 ([security defaults](security-defaults.md)). The Fleet page shows **Socket
-proxy: off** for a worker that holds the raw socket, as the TrueNAS listing and
-an Unraid worker installed before the proxy template still do.
+proxy: off** for a worker that holds the raw socket, as the TrueNAS and Cosmos
+listings and an Unraid worker installed before the proxy template still do.
 
 ## The LAN fence
 
