@@ -35,14 +35,14 @@ Bright Data'nın EarnApp'i, kullanmadığınız bant genişliğini satarak pasif
 | Ölçüt | Değer |
 |--------|-------|
 | Asgari ödeme | $10 |
-| Ödeme sıklığı | Talep üzerine (otomatik kullanım mevcuttur: PayPal asgari $10, Wise asgari $10, Amazon asgari $50) |
+| Ödeme sıklığı | Talep üzerine (otomatik ödeme mevcuttur: PayPal asgari $10, Wise asgari $10, Amazon asgari $50) |
 | Ödeme yöntemleri | PayPal, Amazon Hediye Kartı, Wise |
 
 > Büyük ölçüde konuma bağlıdır. ABD/AB IP'leri en çok kazandırır. Kazançlar tüketilen bant genişliğiyle ölçeklenir.
 
 ## Para çekme { #cashing-out }
 
-Otomatik kullanımı bir kez açın; bakiye yöntemin asgari tutarına her ulaştığında EarnApp kendiliğinden ödeme yapar: PayPal $10, Wise $10, Amazon $50. PayPal ödemeleri Bright Data Ltd.'den gelir. Ekim 2026'da bir PayPal ödemesi, kullanılan bakiyenin yaklaşık %2 altında ulaştı.
+Otomatik ödemeyi bir kez açın; bakiye yöntemin asgari tutarına her ulaştığında EarnApp kendiliğinden ödeme yapar: PayPal $10, Wise $10, Amazon $50. PayPal ödemeleri Bright Data Ltd.'den gelir. Ekim 2026'da bir PayPal ödemesi, kullanılan bakiyenin yaklaşık %2 altında ulaştı.
 
 ## Gereksinimler { #requirements }
 

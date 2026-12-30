@@ -25,7 +25,7 @@ MystNodes (Mysterium Network) blockchain तकनीक पर बना वि
 
 > **हर सार्वजनिक IP पर एक node।** Mysterium हर सार्वजनिक IP पते पर एक active node सख्ती से लागू करता है। उसी IP पर अतिरिक्त nodes offline दिखते हैं और कुछ नहीं कमाते। अगर उसी नेटवर्क पर Docker node पहले से चल रहा है तो फ़ोन पर न चलाएँ। अतिरिक्त nodes के लिए अलग सार्वजनिक IP इस्तेमाल करें (जैसे dual WAN, अलग स्थान)। किसी ऐसे पते के पीछे दूसरा node डिप्लॉय होने से पहले Fleet चेतावनी देता है जिस पर पहले से एक node है।
 
-> **पोर्ट फ़ॉरवर्डिंग की सिफ़ारिश की जाती है।** कमाई अधिकतम करने के लिए node की UDP सीमा फ़ॉरवर्ड करें; नीचे **Port forwarding** देखें। इसके बिना कई VPN और proxy sessions कनेक्ट नहीं हो पाते, जिससे आय घटती है। node CashPilotClub के fenced bridge पर, या आपके अपने नेटवर्क (`CASHPILOT_CONTAINER_NETWORK`) पर चलता है, जहाँ firewall नियम आपको देने होते हैं ([Isolation](../isolation.md) देखें), साथ में `NET_ADMIN`, `SETUID` और `SETGID` capabilities होती हैं।
+> **पोर्ट फ़ॉरवर्डिंग की सिफ़ारिश की जाती है।** कमाई अधिकतम करने के लिए node की UDP सीमा फ़ॉरवर्ड करें; नीचे **पोर्ट फ़ॉरवर्डिंग** देखें। इसके बिना कई VPN और proxy sessions कनेक्ट नहीं हो पाते, जिससे आय घटती है। node CashPilotClub के fenced bridge पर, या आपके अपने नेटवर्क (`CASHPILOT_CONTAINER_NETWORK`) पर चलता है, जहाँ firewall नियम आपको देने होते हैं ([Isolation](../isolation.md) देखें), साथ में `NET_ADMIN`, `SETUID` और `SETGID` capabilities होती हैं।
 
 ## निकासी { #cashing-out }
 
@@ -568,7 +568,7 @@ docker logs cashpilot-mysterium 2>&1 | grep -i wireguard | tail -3   # expect "W
 `modprobe tun` से module load करें।
 
 सुधार के बाद MystNodes की अपनी monitoring को node को फिर score करने में समय लगता है।
-डैशबोर्ड के बजाय node के अपने `monitoring-agent-statuses` से निर्णय करने से पहले कई घंटे दें।
+node के अपने `monitoring-agent-statuses` के बजाय डैशबोर्ड से निर्णय करने से पहले कई घंटे दें।
 
 > **कैटलॉग में सुधार हो चुका है।** v1.5.1 से इसमें `/dev/net/tun` घोषित है और
 > v1.36.6 से `SETUID` तथा `SETGID` capabilities, इसलिए CashPilotClub द्वारा डिप्लॉय किया कंटेनर

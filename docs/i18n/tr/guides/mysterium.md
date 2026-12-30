@@ -21,11 +21,11 @@ MystNodes (Mysterium Network), blok zinciri teknolojisi üzerine kurulu merkeziy
 | Ödeme sıklığı | Bir düğümde her 5 MYST ödenmemiş bakiye biriktiğinde otomatik zincir üstü uzlaştırma |
 | Ödeme yöntemleri | Kripto |
 
-> Kazançlar MYST token'ıdır. Konut IP'leri önemli ölçüde daha fazla kazandırır. Yönetim için 4449 portundaki düğüm WebUI'si yalnızca üzerinde çalıştığı makinede yayımlanır (127.0.0.1); başka bir makineden önce bir SSH tüneli açın (`ssh -L 4449:127.0.0.1:4449 <host>`, ardından `http://127.0.0.1:4449` adresine gidin) veya önüne bir ters proxy koyun (aşağıdaki **WebUI address** bölümüne bakın). VPS kabul edilir. Önemli: ilk çalıştırmadan sonra, zincir üstü kazançları bulut panonuza bağlamak için hak sahibi (settlement) cüzdanınızı düğüm WebUI'si veya CLI üzerinden MystNodes hesabınızla eşleşecek şekilde ayarlayın.
+> Kazançlar MYST token'ıdır. Konut IP'leri önemli ölçüde daha fazla kazandırır. Yönetim için 4449 portundaki düğüm WebUI'si yalnızca üzerinde çalıştığı makinede yayımlanır (127.0.0.1); başka bir makineden önce bir SSH tüneli açın (`ssh -L 4449:127.0.0.1:4449 <host>`, ardından `http://127.0.0.1:4449` adresine gidin) veya önüne bir ters proxy koyun (aşağıdaki **WebUI adresi** bölümüne bakın). VPS kabul edilir. Önemli: ilk çalıştırmadan sonra, zincir üstü kazançları bulut panonuza bağlamak için hak sahibi (settlement) cüzdanınızı düğüm WebUI'si veya CLI üzerinden MystNodes hesabınızla eşleşecek şekilde ayarlayın.
 
 > **Genel IP başına bir düğüm.** Mysterium, genel IP adresi başına yalnızca bir etkin düğüme kesin olarak izin verir. Aynı IP'deki ek düğümler çevrimdışı görünür ve hiçbir şey kazandırmaz. Aynı ağda zaten bir Docker düğümü çalışıyorsa telefonda çalıştırmayın. Ek düğümler için ayrı genel IP'leri kullanın (ör. çift WAN, farklı konumlar). Fleet, zaten bir düğüm bulunan bir adresin arkasına ikinci düğüm dağıtılmadan önce uyarır.
 
-> **Port yönlendirme önerilir.** Kazancı en üst düzeye çıkarmak için düğümün UDP aralığını yönlendirin; aşağıdaki **Port forwarding** bölümüne bakın. Yönlendirme olmadan birçok VPN ve proxy oturumu bağlanamaz, bu da geliri azaltır. Düğüm, CashPilotClub'ın bariyerli köprüsünde ya da güvenlik duvarı kurallarını sizin sağlamanız gereken kendi ağınızda (`CASHPILOT_CONTAINER_NETWORK`) çalışır (bkz. [Yalıtım](../isolation.md)) ve `NET_ADMIN`, `SETUID` ile `SETGID` yetkilerini kullanır.
+> **Port yönlendirme önerilir.** Kazancı en üst düzeye çıkarmak için düğümün UDP aralığını yönlendirin; aşağıdaki **Port yönlendirme** bölümüne bakın. Yönlendirme olmadan birçok VPN ve proxy oturumu bağlanamaz, bu da geliri azaltır. Düğüm, CashPilotClub'ın bariyerli köprüsünde ya da güvenlik duvarı kurallarını sizin sağlamanız gereken kendi ağınızda (`CASHPILOT_CONTAINER_NETWORK`) çalışır (bkz. [Yalıtım](../isolation.md)) ve `NET_ADMIN`, `SETUID` ile `SETGID` yetkilerini kullanır.
 
 ## Para çekme { #cashing-out }
 
@@ -67,7 +67,7 @@ CashPilotClub web arayüzünde **Catalog** (Katalog) sayfasını açın ve **Mys
 | Değişken | Varsayılan | İşlevi |
 |---|---|---|
 | `UI_ADDRESS` | `127.0.0.1` | Düğümün WebUI'sinin (4449 portu) yayımlandığı ana makine adresleri. Virgülle ayrılır, boşluk içermez. |
-| `UDP_PORTS` | `23000:23029` | Düğümün oturumlar için kullandığı UDP portları, `start:end` biçiminde. Aynı aralığı yönlendirin. 32768'in altında tutun (bkz. *Port forwarding*). Değiştirdikten sonra varsayılana dönmek için hizmeti o makineden kaldırın (veri birimi kalır) ve yeniden dağıtın. |
+| `UDP_PORTS` | `23000:23029` | Düğümün oturumlar için kullandığı UDP portları, `start:end` biçiminde. Aynı aralığı yönlendirin. 32768'in altında tutun (bkz. *Port yönlendirme*). Değiştirdikten sonra varsayılana dönmek için hizmeti o makineden kaldırın (veri birimi kalır) ve yeniden dağıtın. |
 
 ### Port yönlendirme { #port-forwarding }
 
