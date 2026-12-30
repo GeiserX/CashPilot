@@ -106,8 +106,8 @@ changing the worker to the same version.
 
 ### Upgrade the server
 
-1. Download `docker-compose.yml` and `SHA256SUMS` from the
-   [4.0.0 release](https://github.com/GeiserX/CashPilot/releases/tag/v4.0.0)
+1. Download `docker-compose.yml` and `SHA256SUMS` from the newest 4.0 release
+   on the [releases page](https://github.com/GeiserX/CashPilot/releases)
    into an empty folder. Check the file with
    `sha256sum --ignore-missing -c SHA256SUMS`. On macOS, run
    `shasum -a 256 docker-compose.yml` and compare the result with the
@@ -116,6 +116,8 @@ changing the worker to the same version.
    to `docker-compose.yml`.
 2. Carry over your mounts, private addresses and settings. Read the
    [Compose changes](#compose-settings-to-carry-over) before starting.
+   Check the [Docker host settings](#docker-hosts-docker_host-and-tls-variables)
+   if your worker connects to Docker over the network.
    Put the server settings in `.env`. Remove any `CASHPILOT_VERSION`
    override so the server reports the version supplied by the image.
    The worker uses its built-in version. Remove any old `command:` or
@@ -123,10 +125,14 @@ changing the worker to the same version.
    now start their own service.
 3. Run `docker compose config --images`. Check for
    `drumsergio/cashpilot:4.0`, `drumsergio/cashpilot-socket-proxy:4.0`
-   and `drumsergio/cashpilot-worker:4.0` or their exact `4.0.0` tags.
+   and `drumsergio/cashpilot-worker:4.0` or the exact tags of your 4.0 release.
    Compare the volume names and paths in `docker compose config` with
    your records. Keep that output private because it can include secrets.
-4. Run `docker compose pull`, then `docker compose up -d cashpilot-ui`.
+4. Run `docker compose pull`, then `docker compose up -d`. Start all services
+   together, never only the dashboard. Version 4 renames a Docker network, and
+   the old worker still uses the old one. If the dashboard is already down with
+   `network ... has active endpoints`, the same `docker compose up -d` repairs
+   it. Your earners keep running.
    Read `docker compose logs cashpilot-ui` and run
    `docker compose exec cashpilot-ui cashpilot check`. Sign in and check
    your earnings history and saved accounts. If the setup screen appears
@@ -141,16 +147,15 @@ a 4.0 server. Leave the guest and its data in place. Instructions for
 upgrading the guest will follow. The steps below are for ordinary Docker
 hosts.
 
-1. Start on the server host with its new file. On each additional host,
-   download `docker-compose.worker.yml` and `SHA256SUMS` from the same
-   release. Check the file as above, using `shasum -a 256 docker-compose.worker.yml`
-   on macOS. Put it in the old install directory and keep the worker's
+1. The server steps above already upgraded the proxy and the worker on the
+   server host. Check that this worker is online in **Fleet** before you go on.
+   On each additional host, download `docker-compose.worker.yml`
+   and `SHA256SUMS` from the same release. Check the file as above,
+   using `shasum -a 256 docker-compose.worker.yml` on macOS. Put it in the old install directory and keep the worker's
    own `.env` and data mount. Check the server URL, worker name and private address.
    Check [Docker host settings](#docker-hosts-docker_host-and-tls-variables)
    if you connect to Docker over the network.
-2. On the server host, run
-   `docker compose up -d cashpilot-socket-proxy cashpilot-worker`.
-   On a worker-only host, run
+2. On each additional host, run
    `docker compose -f docker-compose.worker.yml pull` followed by
    `docker compose -f docker-compose.worker.yml up -d`.
 3. Check **Fleet** before moving to the next host. Look for the same worker
