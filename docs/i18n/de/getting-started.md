@@ -5,7 +5,7 @@ source_hash: 394dce27a20d
 
 ## Voraussetzungen { #prerequisites }
 
-- **Docker** mit dem **Compose-v2-Plugin, Version 2.23.1 oder neuer**. Prüfe das
+- **Docker** mit dem **Compose-v2-Plugin, Version 2.24.0 oder neuer**. Prüfe das
   mit `docker compose version`. Ältere Versionen können die Inline-Konfiguration
   in der Compose-Datei nicht lesen. Docker Desktop enthält das Plugin. Bei einer reinen
   Docker Engine unter Linux installierst du es aus dem Paket-Repository von Docker
@@ -331,16 +331,16 @@ Prüfe den freien Platz auf dem Dateisystem, das das zutreffende Verzeichnis ent
 
 ## Unterstützte Dienste { #supported-services }
 
-CashPilotClub unterstützt **<!-- n:live -->64<!-- /n --> Dienste**, die aktiv oder in der Beta sind, in sechs Kategorien:
+CashPilotClub unterstützt **<!-- n:live -->63<!-- /n --> Dienste**, die aktiv oder in der Beta sind, in sechs Kategorien:
 
 - **Bandbreite teilen** (<!-- n:bandwidth -->18<!-- /n -->): Teile deine Internet-Bandbreite für passives Einkommen
-- **DePIN** (<!-- n:depin -->16<!-- /n -->): dezentrale physische Infrastrukturnetzwerke
+- **DePIN** (<!-- n:depin -->15<!-- /n -->): dezentrale physische Infrastrukturnetzwerke
 - **GPU-Rechenleistung** (<!-- n:compute -->7<!-- /n -->): Vermiete deine GPU für KI- und Rechenaufgaben
 - **Speicher** (<!-- n:storage -->3<!-- /n -->): Teile Festplattenplatz in dezentralen Speichernetzwerken
 - **Mining** (<!-- n:mining -->19<!-- /n -->): Stelle einen Miner bereit oder verfolge einen Pool anhand der Auszahlungsadresse ([Mining](mining.md))
 - **Sensoren**: Streame GNSS-Korrekturdaten von einer [onocoy-Station](guides/onocoy.md)
 
-Davon lassen sich **<!-- n:docker -->31<!-- /n -->** automatisch über Docker bereitstellen und verwalten. Der Katalog führt außerdem <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> Browser-Erweiterungen, Apps oder selbst verwaltete Nodes, <!-- n:gpu -->7<!-- /n --> GPU-Nodes, <!-- n:mining_pools -->4<!-- /n --> Mining-Pools). CashPilotClub liest ihr Guthaben, wo ein Collector existiert. Für <!-- n:manual_miners -->3<!-- /n --> weitere Mining-Dienste verlinkt der Katalog Anleitungen für die externe Einrichtung und die Dashboards der Anbieter.
+Davon lassen sich **<!-- n:docker -->31<!-- /n -->** automatisch über Docker bereitstellen und verwalten. Der Katalog führt außerdem <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> Browser-Erweiterungen, Apps oder selbst verwaltete Nodes, <!-- n:gpu -->7<!-- /n --> GPU-Nodes, <!-- n:mining_pools -->4<!-- /n --> Mining-Pools). CashPilotClub liest ihr Guthaben, wo ein Collector existiert. Für <!-- n:manual_miners -->3<!-- /n --> weitere Mining-Dienste verlinkt der Katalog Anleitungen für die externe Einrichtung und die Dashboards der Anbieter.
 
 Den vollständigen Katalog findest du im Abschnitt [Dienst-Anleitungen](guides/index.md).
 

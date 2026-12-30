@@ -17,7 +17,7 @@ the socket itself, that is root on the host.
 
 ### Unraid Community Applications
 
-Unraid needs a licence. If you do not have one yet, you can buy it through our [referral link](https://unraid.net/pricing?via=b4de8c). Referral link: CashPilotClub earns 10% of a licence, at no extra cost to you.
+Unraid needs a licence. If you do not have one yet, you can buy it through our [referral link](https://unraid.net/pricing?via=b4de8c). Referral link: CashPilotClub may earn a commission, at no extra cost to you.
 
 Search for **CashPilot** in the Apps tab and install three templates:
 `cashpilot` (the dashboard), `cashpilot-socket-proxy` and `cashpilot-worker`.

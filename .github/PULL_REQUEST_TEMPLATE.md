@@ -19,4 +19,4 @@
 - [ ] Guide page added in `docs/guides/` (if new service)
 - [ ] README service table updated (if new service)
 - [ ] No credentials or secrets committed
-- [ ] CashPilot-Desktop follow-up linked, or the Summary says why Desktop needs nothing (catalog, deploy form, deploy validation and guide facts all have a counterpart there)
+- [ ] The desktop app (`rust/apps/desktop`) got the same change, or the Summary says why it needs nothing

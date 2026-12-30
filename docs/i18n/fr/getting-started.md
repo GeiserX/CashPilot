@@ -5,7 +5,7 @@ source_hash: 394dce27a20d
 
 ## Prérequis { #prerequisites }
 
-- **Docker** avec le **plugin Compose v2, version 2.23.1 ou plus récente**. Vérifiez
+- **Docker** avec le **plugin Compose v2, version 2.24.0 ou plus récente**. Vérifiez
   avec `docker compose version`. Les versions plus anciennes ne savent pas lire la configuration
   intégrée au fichier compose. Docker Desktop inclut le plugin. Avec un Docker
   Engine seul sous Linux, installez-le depuis le dépôt de paquets de Docker
@@ -331,16 +331,16 @@ Vérifiez l'espace libre du système de fichiers qui contient le répertoire con
 
 ## Services pris en charge { #supported-services }
 
-CashPilotClub prend en charge **<!-- n:live -->64<!-- /n --> services** actifs ou en bêta, répartis en six catégories :
+CashPilotClub prend en charge **<!-- n:live -->63<!-- /n --> services** actifs ou en bêta, répartis en six catégories :
 
 - **Partage de bande passante** (<!-- n:bandwidth -->18<!-- /n -->) : partagez votre bande passante internet pour des revenus passifs
-- **DePIN** (<!-- n:depin -->16<!-- /n -->) : réseaux d'infrastructure physique décentralisés
+- **DePIN** (<!-- n:depin -->15<!-- /n -->) : réseaux d'infrastructure physique décentralisés
 - **Calcul GPU** (<!-- n:compute -->7<!-- /n -->) : louez votre GPU pour des charges d'IA et de calcul
 - **Stockage** (<!-- n:storage -->3<!-- /n -->) : partagez de l'espace disque sur des réseaux de stockage décentralisés
 - **Minage** (<!-- n:mining -->19<!-- /n -->) : déployez un mineur ou suivez un pool par son adresse de paiement ([Minage](mining.md))
 - **Capteurs** : diffusez des données de correction GNSS depuis une [station onocoy](guides/onocoy.md)
 
-Parmi eux, **<!-- n:docker -->31<!-- /n -->** peuvent être déployés et gérés automatiquement via Docker. Le catalogue suit les <!-- n:tracked -->30<!-- /n --> services externes (<!-- n:extension -->19<!-- /n --> extensions de navigateur, apps ou nœuds autogérés, <!-- n:gpu -->7<!-- /n --> nœuds GPU, <!-- n:mining_pools -->4<!-- /n --> pools de minage). CashPilotClub lit leurs soldes là où un collecteur existe. <!-- n:manual_miners -->3<!-- /n --> autres entrées de minage renvoient à des guides de configuration externe et aux tableaux de bord des fournisseurs.
+Parmi eux, **<!-- n:docker -->31<!-- /n -->** peuvent être déployés et gérés automatiquement via Docker. Le catalogue suit les <!-- n:tracked -->29<!-- /n --> services externes (<!-- n:extension -->18<!-- /n --> extensions de navigateur, apps ou nœuds autogérés, <!-- n:gpu -->7<!-- /n --> nœuds GPU, <!-- n:mining_pools -->4<!-- /n --> pools de minage). CashPilotClub lit leurs soldes là où un collecteur existe. <!-- n:manual_miners -->3<!-- /n --> autres entrées de minage renvoient à des guides de configuration externe et aux tableaux de bord des fournisseurs.
 
 Parcourez le catalogue complet dans la section [Guides des services](guides/index.md).
 

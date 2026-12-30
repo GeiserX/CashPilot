@@ -15,8 +15,9 @@ concurrency:
   group: test-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
-# Three jobs. `checks` runs the browser-free harnesses and the real-browser
-# checks. `pytest` runs the whole suite, split into shards that run at once:
+# `checks` runs the browser-free harnesses and the real-browser checks.
+# `install-files` reads the release's compose files with Docker Compose.
+# `pytest` runs the whole suite, split into shards that run at once:
 # in one job it took about 17 minutes under coverage, and a PR waited about
 # 23. `test` is the check branch protection requires: it passes only when
 # every other job passed, every collected test ran in exactly one shard, and
@@ -325,8 +326,39 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # The files for Docker Compose 2.20.1 to 2.23.3 are made at release time, from the
+  # main ones. Render them as the release does, and read them with the real 2.20.1
+  # (Synology's version) and with the runner's current one.
+  install-files:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      COMPOSE_2_20_1: ${{ github.workspace }}/../docker-compose-2.20.1
+      INSTALL_FILES: ${{ github.workspace }}/../install-files
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Docker Compose 2.20.1 beside the runner's own
+        run: |
+          curl -fsSL --retry 3 -o "$COMPOSE_2_20_1" \
+            https://github.com/docker/compose/releases/download/v2.20.1/docker-compose-linux-x86_64
+          echo "804aa825c58b375901ba9dc9d0aa1648ce305d903a58f2a5c42bb5c6873b02bf  $COMPOSE_2_20_1" | sha256sum -c -
+          chmod +x "$COMPOSE_2_20_1"
+
+      # Any version that has the files. Its images need not exist: nothing is pulled.
+      - name: Render the install files as a release does
+        run: |
+          .github/scripts/release-assets.sh render v99.0.0 "$INSTALL_FILES"
+          .github/scripts/release-assets.sh check "$INSTALL_FILES"
+
+      - name: Read them with Docker Compose 2.20.1 and with the current one
+        working-directory: rust
+        run: cargo test --locked -p cashpilot-tools -- --include-ignored --nocapture
+
   test:
-    needs: [checks, pytest]
+    needs: [checks, pytest, install-files]
     # Runs when a shard failed too, so the required check is red, never
     # skipped: a skipped required check can read as passed.
     if: always()
@@ -337,9 +369,10 @@ jobs:
         env:
           CHECKS: ${{ needs.checks.result }}
           SHARDS: ${{ needs.pytest.result }}
+          INSTALL_FILES: ${{ needs.install-files.result }}
         run: |
-          echo "checks: $CHECKS, shards: $SHARDS"
-          [ "$CHECKS" = success ] && [ "$SHARDS" = success ]
+          echo "checks: $CHECKS, shards: $SHARDS, install files: $INSTALL_FILES"
+          [ "$CHECKS" = success ] && [ "$SHARDS" = success ] && [ "$INSTALL_FILES" = success ]
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

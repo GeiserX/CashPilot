@@ -8568,8 +8568,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "Sur un ordinateur équipé de <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>, choisissez <strong>Rejoindre mon CashPilotClub</strong> (au premier lancement, ou dans Paramètres sous <strong>Fonctionnement de cet ordinateur</strong>). Appuyez sur <strong>Copier</strong> ci-dessous et collez le bloc dans <strong>Coller depuis Ajouter une machine</strong>. Dans Desktop 1.7.0, l’option pour rejoindre le serveur s’appelle « Join my CashPilot ».",
-    "source": "70fd9b0e69cb"
+    "text": "Sur un ordinateur équipé de <a href=\"https://cashpilot.club/download/\">CashPilotClub Desktop</a>, choisissez <strong>Rejoindre mon CashPilotClub</strong> (au premier lancement, ou dans Paramètres sous <strong>Fonctionnement de cet ordinateur</strong>). Appuyez sur <strong>Copier</strong> ci-dessous et collez le bloc dans <strong>Coller depuis Ajouter une machine</strong>. Dans Desktop 1.7.0, l’option pour rejoindre le serveur s’appelle « Join my CashPilot ».",
+    "source": "0c998ef6e8f3"
   },
   "fleet.add.docker_env": {
     "text": "Pour les workers Docker, définissez ces variables d'environnement :",

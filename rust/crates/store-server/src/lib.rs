@@ -153,36 +153,6 @@ fn replace_nonfinite_json_tokens(raw: &str, replacement: &str) -> String {
     out
 }
 
-#[cfg(test)]
-mod parse_json_object_lossy_tests {
-    use super::parse_json_object_lossy;
-
-    #[test]
-    fn nonfinite_proxied_names_stay_malformed() {
-        let raw = r#"{"load":NaN,"proxied":[{"slug":NaN},{"service":-Infinity},{"slug":null},{"service":"Infinity","rx":Infinity}]}"#;
-        let parsed = parse_json_object_lossy(raw);
-        let entries = &parsed["proxied"];
-        for value in [&entries[0]["slug"], &entries[1]["service"]] {
-            assert!(!value.is_null() && !value.is_string());
-        }
-        assert!(entries[2]["slug"].is_null());
-        assert_eq!(entries[3]["service"], "Infinity");
-        assert!(entries[3]["rx"].is_null());
-        assert!(parsed["load"].is_null());
-    }
-
-    #[test]
-    fn replaces_bare_nonfinite_tokens_without_touching_strings() {
-        let raw = r#"{"device_type":"android","a":NaN,"b":Infinity,"c":-Infinity,"label":"NaN Infinity -Infinity"}"#;
-        let parsed = parse_json_object_lossy(raw);
-        assert_eq!(parsed["device_type"], "android");
-        assert!(parsed["a"].is_null());
-        assert!(parsed["b"].is_null());
-        assert!(parsed["c"].is_null());
-        assert_eq!(parsed["label"], "NaN Infinity -Infinity");
-    }
-}
-
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 
 /// CashPilot 4.0.0 production schema version (strict additive superset of 21 and 22).
@@ -673,4 +643,34 @@ pub(crate) fn migrate_columns(db: &Connection, previous: i32) -> rusqlite::Resul
         }
     }
     Ok(applied)
+}
+
+#[cfg(test)]
+mod parse_json_object_lossy_tests {
+    use super::parse_json_object_lossy;
+
+    #[test]
+    fn nonfinite_proxied_names_stay_malformed() {
+        let raw = r#"{"load":NaN,"proxied":[{"slug":NaN},{"service":-Infinity},{"slug":null},{"service":"Infinity","rx":Infinity}]}"#;
+        let parsed = parse_json_object_lossy(raw);
+        let entries = &parsed["proxied"];
+        for value in [&entries[0]["slug"], &entries[1]["service"]] {
+            assert!(!value.is_null() && !value.is_string());
+        }
+        assert!(entries[2]["slug"].is_null());
+        assert_eq!(entries[3]["service"], "Infinity");
+        assert!(entries[3]["rx"].is_null());
+        assert!(parsed["load"].is_null());
+    }
+
+    #[test]
+    fn replaces_bare_nonfinite_tokens_without_touching_strings() {
+        let raw = r#"{"device_type":"android","a":NaN,"b":Infinity,"c":-Infinity,"label":"NaN Infinity -Infinity"}"#;
+        let parsed = parse_json_object_lossy(raw);
+        assert_eq!(parsed["device_type"], "android");
+        assert!(parsed["a"].is_null());
+        assert!(parsed["b"].is_null());
+        assert!(parsed["c"].is_null());
+        assert_eq!(parsed["label"], "NaN Infinity -Infinity");
+    }
 }

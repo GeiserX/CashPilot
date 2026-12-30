@@ -26,6 +26,7 @@ fn body(text: &str, header: &str) -> String {
     // Go's setup did not have these, or said less.
     let new = |group: &&str| {
         [
+            "CHECKING",
             "FILEBLOCKED",
             "OPTIONS_DELETEDATAHELP",
             "STILLRUNNING",
@@ -169,6 +170,7 @@ fn the_setup_asks_before_it_replaces_an_earlier_version() {
     let mut rest = ask.as_str();
     for step in [
         "File \"/oname=$PLUGINSDIR\\check.exe\" \"${ARG_BINARY}\"",
+        "DetailPrint \"$(CHECKING)\"",
         "nsExec::Exec /TIMEOUT=120000 '\"$PLUGINSDIR\\check.exe\" --check --upgrade --answer",
         "Pop $0",
         "${If} $0 != 0",
@@ -180,6 +182,7 @@ fn the_setup_asks_before_it_replaces_an_earlier_version() {
         "MB_OKCANCEL \"$1\" /SD IDOK IDCANCEL",
         "Abort",
         // The earlier version ran meanwhile, so it is asked again.
+        "DetailPrint \"$(CHECKING)\"",
         "nsExec::Exec /TIMEOUT=120000 '\"$PLUGINSDIR\\check.exe\" --check --upgrade --answer",
         "SetErrorLevel ${EXIT_EARLIER_VERSION_STAYS}",
         "Abort",

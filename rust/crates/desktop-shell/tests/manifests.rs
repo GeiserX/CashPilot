@@ -58,7 +58,7 @@ fn templates_point_at_the_cashpilot_release() {
     ));
     assert!(cask.contains("app \"cashpilot-desktop.app\""));
     // The name of the cask that installed the earlier version: another one would not update it.
-    assert!(cask.contains("\ncask \"cashpilotclub\" do\n"));
+    assert!(cask.starts_with("cask \"cashpilotclub\" do\n"));
     let pkgbuild = &templates()[1].1;
     // Each processor gets its own file and its own checksum.
     for (arch, file, token) in [
