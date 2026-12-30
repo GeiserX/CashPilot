@@ -58,9 +58,9 @@ pub async fn collect(
         .append_pair("longpoll", "false")
         .finish();
     let url = format!("{base}/api/stats_address?{encoded}");
-    let resp = match client.get(&url, &[], None, false).await {
+    let resp = match client.get_with_retry(&url, &[], None, false).await {
         Ok(r) => r,
-        Err(e) => return Output::unclassified(format!("HeroMiners request failed: {e}")),
+        Err(e) => return e.into_output("HeroMiners request failed"),
     };
     let input = Input::new(
         json!({"address": address}),

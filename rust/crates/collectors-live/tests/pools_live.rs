@@ -326,41 +326,111 @@ async fn ocean_retries_connection_reset_before_reading() {
     assert_eq!(hits.load(Ordering::SeqCst), 2, "{out:?}");
 }
 
+const HEROMINERS_WALLETS: [(&str, &str); 3] = [
+    (
+        "herominers-kas",
+        "kaspa:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+    ),
+    (
+        "herominers-prl",
+        "prl1ppcpm8s8f78yt90tupdfhmtmefncaru4sl07qp8d5c5wwehe82yjqg9v5gu",
+    ),
+    (
+        "herominers-quantus",
+        "qzjmcQVrYPcP4dUSCJuB7ASpoMbTqnphm2a9VwTbi45v1A3i6",
+    ),
+];
+
+async fn read_herominers(
+    slug: &str,
+    address: &str,
+    base: &str,
+    timeout: Duration,
+) -> cashpilot_collectors_live::Output {
+    collect_one(
+        slug,
+        &BTreeMap::from([(format!("{slug}_address"), address.to_owned())]),
+        Context::default(),
+        Some(1_766_000_000),
+        &HttpClient::new(timeout).with_retry_backoff(Duration::ZERO),
+        &EndpointOverrides::new().with_base(slug, base),
+    )
+    .await
+}
+
+/// Counts connections. Drops the first `drops` of them, then sends `response`,
+/// or holds the connection open without an answer when there is none.
+async fn spawn_raw_server(drops: usize, response: Option<String>) -> (String, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let hits = Arc::new(AtomicUsize::new(0));
+    let task_hits = Arc::clone(&hits);
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let dropped = task_hits.fetch_add(1, Ordering::SeqCst) < drops;
+            let response = response.clone();
+            tokio::spawn(async move {
+                if dropped || !read_http_request(&stream).await {
+                    return;
+                }
+                match response {
+                    Some(response) => write_http_response(stream, response.as_bytes()).await,
+                    None => std::future::pending().await,
+                }
+            });
+        }
+    });
+    (format!("http://{addr}"), hits)
+}
+
+#[tokio::test]
+async fn herominers_retries_dropped_connections_before_reading() {
+    let body = r#"{"stats":{"balance":"250000000","lastShare":"1766000000"}}"#;
+    for (slug, address) in HEROMINERS_WALLETS {
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let (base, hits) = spawn_raw_server(2, Some(response)).await;
+        let out = read_herominers(slug, address, &base, Duration::from_secs(5)).await;
+        assert_eq!(out.state, State::Reading, "{slug} {out:?}");
+        assert_eq!(hits.load(Ordering::SeqCst), 3, "{slug} {out:?}");
+    }
+}
+
+#[tokio::test]
+async fn herominers_timeout_is_transient_after_three_attempts() {
+    for (slug, address) in HEROMINERS_WALLETS {
+        let (base, hits) = spawn_raw_server(0, None).await;
+        let out = read_herominers(slug, address, &base, Duration::from_millis(300)).await;
+        assert_eq!(out.state, State::Error, "{slug} {out:?}");
+        assert_eq!(out.error_kind, Some(ErrorKind::Transient), "{slug} {out:?}");
+        assert_eq!(hits.load(Ordering::SeqCst), 3, "{slug} {out:?}");
+    }
+}
+
 /// Nothing in Rust logs a request, so an address could only reach a log inside an
-/// error text. No HeroMiners failure may name it, in any encoding.
+/// error text. No HeroMiners failure may name it, whatever the server sends back.
 #[tokio::test]
 async fn herominers_errors_never_name_the_payout_address() {
-    let wallets = [
-        (
-            "herominers-kas",
-            "kaspa:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
-        ),
-        (
-            "herominers-prl",
-            "prl1ppcpm8s8f78yt90tupdfhmtmefncaru4sl07qp8d5c5wwehe82yjqg9v5gu",
-        ),
-        (
-            "herominers-quantus",
-            "qzjmcQVrYPcP4dUSCJuB7ASpoMbTqnphm2a9VwTbi45v1A3i6",
-        ),
-    ];
-    // Echoes the whole request, as a proxy's error page may.
-    let echo = spawn_mock(Router::new().fallback(|uri: axum::http::Uri| async move {
-        (axum::http::StatusCode::BAD_GATEWAY, uri.to_string())
-    }))
-    .await;
-    for base in [echo, "http://127.0.0.1:1".to_owned()] {
-        for (slug, address) in wallets {
-            let out = collect_one(
-                slug,
-                &BTreeMap::from([(format!("{slug}_address"), address.to_owned())]),
-                Context::default(),
-                Some(1_766_000_000),
-                &HttpClient::default(),
-                &EndpointOverrides::new().with_base(slug, &base),
+    for (slug, address) in HEROMINERS_WALLETS {
+        let echo = |head: String| {
+            format!(
+                "{head}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{address}",
+                address.len()
             )
-            .await;
+        };
+        let (bad_gateway, _) =
+            spawn_raw_server(0, Some(echo(format!("HTTP/1.1 502 Unknown {address}")))).await;
+        let (malformed, _) = spawn_raw_server(0, Some(echo(address.to_owned()))).await;
+        for base in [
+            bad_gateway.as_str(),
+            malformed.as_str(),
+            "http://127.0.0.1:1",
+        ] {
+            let out = read_herominers(slug, address, base, Duration::from_secs(5)).await;
             assert_eq!(out.state, State::Error, "{slug} {out:?}");
+            assert_eq!(out.error_kind, Some(ErrorKind::Transient), "{slug} {out:?}");
             assert!(!out.error.is_empty(), "{slug}");
             let body = address.trim_start_matches("kaspa:");
             assert!(!format!("{out:?}").contains(body), "{slug} {out:?}");
