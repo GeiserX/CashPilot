@@ -650,7 +650,7 @@ jobs:
             --field "tag_name=$TAG" \
             --field "body=@$RUNNER_TEMP/release-notes.md" --silent
 
-      # The three compose files as release assets, so an install can take
+      # The compose files as release assets, so an install can take
       # them from releases/latest/download/ and check them against SHA256SUMS.
       # Pinned to this release's series, as main pins them after the last step.
       # One signed provenance attestation covers all of them: it is stored on
