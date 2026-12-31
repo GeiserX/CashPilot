@@ -93,7 +93,7 @@ def is_https_url(value: object) -> bool:
     try:
         parts = urlsplit(value.strip())
         parts.port  # noqa: B018  (raises on a port that is no port)
-        host = parts.hostname or ""
+        host = (parts.hostname or "").removesuffix(".").encode("idna").decode()
         if re.search(r"\.(\d+|0x[0-9a-f]*)$", host):  # browsers read this as an IPv4 address
             ipaddress.IPv4Address(host)  # raises on one that does not exist
     except ValueError:

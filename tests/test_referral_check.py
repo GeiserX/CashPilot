@@ -323,6 +323,8 @@ BAD_ADDRESSES = {
     "a space in the host": "https://exam ple.com",
 }
 GOOD_ADDRESSES = {
+    "an international name": "https://bücher.example",
+    "a trailing dot": "https://example.com.",
     "a port": "https://example.com:8443",
     "an IPv4 address": "https://192.0.2.1",
     "digits and hyphens in the host": "https://4-you.example2.com",

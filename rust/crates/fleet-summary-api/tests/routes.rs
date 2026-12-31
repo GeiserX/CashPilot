@@ -193,6 +193,7 @@ async fn isolation_uses_catalog_order_and_registered_collector_arguments() {
         {"slug":"bridge","docker":{"image":"i","ports":["123:456/udp"],"udp_port_range":{"env":"RANGE"},"env":[{"key":"RANGE","default":"70:80"}]}}
     ],"collector_args":{"bridge":["?dashboard_url","other"]}})).await;
     assert_eq!(out["isolatable"], json!(["z", "a"]));
+    assert!(!out.to_string().contains("manual"), "it has no image");
     assert_eq!(
         out["not_isolatable"][0]["exceptions"][0]["kind"],
         "host_network"
