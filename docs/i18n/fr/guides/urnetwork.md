@@ -1,5 +1,5 @@
 ---
-source_hash: 0f10b9c0d6f2
+source_hash: 42c60b5d878d
 ---
 # URnetwork { #urnetwork }
 
@@ -60,6 +60,16 @@ URnetwork paie les fournisseurs en SN25α, le jeton du sous-réseau 25 de Bitten
 Pour réclamer directement, utilisez une clé de gaz EVM approvisionnée en TAO. Les SN25α sont versés sur votre coldkey. [API de règlement URnetwork](https://ur.io/docs/api/other)
 
 > **Vous avez déjà déployé URnetwork et il n’a jamais rien rapporté ?** Les versions de CashPilotClub antérieures à ce correctif demandaient une variable `UR_AUTH_TOKEN` que le binaire du fournisseur n’a jamais lue, si bien que le conteneur fonctionnait simplement sans authentification (problème n° 344). Mettez CashPilotClub à jour, puis redéployez URnetwork avec **Deploy** (Déployer) depuis le catalogue, en utilisant votre e-mail et votre mot de passe.
+
+## Application Android { #android-app }
+
+L’application Android URnetwork démarre comme un client VPN, avec **Provide mode** (Mode de partage) réglé sur **Never** (Jamais). L’installer et vous y connecter ne partage rien et ne rapporte rien tant que vous n’activez pas le partage :
+
+1. Ouvrez **Account > Settings > Provide mode** (Compte > Paramètres > Mode de partage) et choisissez **Always** (Toujours). (**Auto** (Automatique) ne partage publiquement que lorsque votre propre VPN est connecté ; **Network** (Réseau) ne partage qu’avec vos propres appareils.) Juste en dessous, laissez **Allow providing on cellular network** (Autoriser le partage sur le réseau cellulaire) désactivé, sauf si vous voulez consommer des données mobiles.
+2. Sous **Settings > General** (Paramètres > Général), activez **Ignore battery optimizations** (Ignorer les optimisations de la batterie) pour qu’Android n’interrompe pas le partage en arrière-plan.
+3. Ouvrez **Earnings** (Gains) et associez un portefeuille Bittensor afin que les paiements puissent être envoyés.
+
+Activer Provide mode fait passer le trafic d’autres personnes par votre connexion.
 
 ## Configuration Docker { #docker-configuration }
 

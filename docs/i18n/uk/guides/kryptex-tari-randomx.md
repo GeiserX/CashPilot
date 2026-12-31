@@ -1,15 +1,15 @@
 ---
-source_hash: 9ef2e3b24524
+source_hash: ec806657413b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
 [Створіть обліковий запис Kryptex](https://pool.kryptex.com/?ref=2444cca8). Використайте ім’я майнера з розділу Profile.
 
-<small>Реферальне посилання: супровідник CashPilot може отримувати з нього комісію, що допомагає зберігати CashPilot безкоштовним і підтримуваним.</small>
+<small>Реферальне посилання: супровідник CashPilotClub може отримувати з нього комісію.</small>
 
 Запустіть XMRig на CPU, щоб майнити Tari RandomX.
 
-У CashPilotClub відкрийте каталог, виберіть Майнінг, а потім Kryptex Pool (Tari RandomX). Введіть ім’я майнера й ім’я воркера та запустіть майнер.
+У CashPilotClub відкрийте каталог, виберіть Майнінг, а потім Kryptex Pool (Tari RandomX). Введіть ім’я майнера й ім’я воркера та розгорніть майнер.
 
 Перевірте прийняті шари у статистиці Kryptex Pool за своїм іменем користувача для майнінгу.
 

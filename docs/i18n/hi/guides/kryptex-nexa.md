@@ -1,11 +1,11 @@
 ---
-source_hash: 81a67329abcc
+source_hash: d3a69c07169d
 ---
 # Kryptex Pool (Nexa) { #kryptex-pool-nexa }
 
 [Kryptex खाता बनाएँ](https://pool.kryptex.com/?ref=2444cca8). Profile से अपना माइनिंग यूज़रनेम लें।
 
-<small>रेफ़रल लिंक: CashPilot के मेंटेनर को इससे कमीशन मिल सकता है, जो CashPilot को मुफ़्त रखने और उसका रखरखाव जारी रखने में मदद करता है।</small>
+<small>रेफ़रल लिंक: CashPilotClub के मेंटेनर को इससे कमीशन मिल सकता है।</small>
 
 Nexa माइन करने के लिए अपने GPU पर lolMiner चलाएँ। Kryptex डैशबोर्ड में अपना बैलेंस देखें।
 

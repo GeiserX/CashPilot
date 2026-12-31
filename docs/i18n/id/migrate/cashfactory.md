@@ -1,5 +1,5 @@
 ---
-source_hash: 304924c8c3b7
+source_hash: ce200964a96f
 ---
 # Pindah dari CashFactory { #moving-from-cashfactory }
 
@@ -74,6 +74,11 @@ Untuk Honeygain dan IPRoyal Pawns, login kontainer juga merupakan login akun,
 sehingga CashPilotClub juga mengisi kredensial penghasilannya, kecuali Anda sudah menyetelnya
 di **Settings** (Pengaturan). Untuk setiap layanan lain, tambahkan login penghasilan di
 **Settings > Earnings collection** (Pengaturan > Pengumpulan penghasilan).
+
+Login yang diimpor disimpan tetapi belum digunakan, karena belum ada yang memeriksanya.
+Pengumpulan dimulai saat Anda menerapkan layanan itu, atau saat Anda menekan **Save** (Simpan) di
+kartunya di **Settings > Earnings collection** (Pengaturan > Pengumpulan penghasilan). Sampai saat itu, kartunya menampilkan
+**Imported, waiting** (Diimpor, menunggu).
 
 ## Keamanan { #safety }
 

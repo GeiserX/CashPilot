@@ -1,5 +1,5 @@
 ---
-source_hash: 0f10b9c0d6f2
+source_hash: 42c60b5d878d
 ---
 # URnetwork { #urnetwork }
 
@@ -60,6 +60,16 @@ URnetwork betaalt providers in SN25α, de token van Bittensor-subnet 25. Settlem
 Wil je rechtstreeks claimen, gebruik dan een EVM-gassleutel met TAO erop. SN25α gaat naar je coldkey. [URnetwork-settlement-API](https://ur.io/docs/api/other)
 
 > **Heb je URnetwork al eerder uitgerold en nooit iets verdiend?** Releases van CashPilotClub van vóór deze oplossing vroegen om een variabele `UR_AUTH_TOKEN` die het providerprogramma nooit heeft gelezen, waardoor de container gewoon zonder authenticatie draaide (issue #344). Werk CashPilotClub bij en rol URnetwork daarna opnieuw uit vanuit de catalogus met je e-mailadres en wachtwoord.
+
+## Android-app { #android-app }
+
+De Android-app van URnetwork start als VPN-client met **Provide mode** (Levermodus) ingesteld op **Never** (Nooit). Met alleen installeren en inloggen deel je niets en verdien je niets, totdat je het leveren inschakelt:
+
+1. Open **Account > Settings > Provide mode** (Account > Instellingen > Levermodus) en kies **Always** (Altijd). (**Auto** (Automatisch) deelt alleen openbaar zolang je eigen VPN verbonden is; **Network** (Netwerk) deelt alleen met je eigen apparaten.) Laat direct daaronder **Allow providing on cellular network** (Leveren via mobiel netwerk toestaan) uitgeschakeld, tenzij je mobiele data wilt verbruiken.
+2. Schakel onder **Settings > General** (Instellingen > Algemeen) **Ignore battery optimizations** (Batterijoptimalisaties negeren) in, zodat Android het delen op de achtergrond niet stopt.
+3. Open **Earnings** (Inkomsten) en koppel een Bittensor-wallet, zodat uitbetalingen kunnen worden verzonden.
+
+Als je Provide mode inschakelt, wordt verkeer van andere mensen via jouw verbinding geleid.
 
 ## Docker-configuratie { #docker-configuration }
 

@@ -1,11 +1,11 @@
 ---
-source_hash: 750fb3d0ee9e
+source_hash: 2a9c016f08e5
 ---
 # Kryptex Pool (Conflux) { #kryptex-pool-conflux }
 
 [أنشئ حسابًا في Kryptex](https://pool.kryptex.com/?ref=2444cca8). استخدم اسم مستخدم التعدين من Profile.
 
-<small>رابط إحالة: قد يحصل القائم على صيانة CashPilot على عمولة منه، وهذا يساعد على إبقاء CashPilot مجانيًا ومُصانًا.</small>
+<small>رابط إحالة: قد يحصل القائم على صيانة CashPilotClub على عمولة منه.</small>
 
 شغّل lolMiner على GPU لتعدين Conflux. تحقق من رصيدك في لوحة تحكم Kryptex.
 

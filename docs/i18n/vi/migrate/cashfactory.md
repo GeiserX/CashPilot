@@ -1,5 +1,5 @@
 ---
-source_hash: 304924c8c3b7
+source_hash: ce200964a96f
 ---
 # Chuyển từ CashFactory { #moving-from-cashfactory }
 
@@ -74,6 +74,11 @@ Với Honeygain và IPRoyal Pawns, thông tin đăng nhập của container cũn
 nên CashPilotClub cũng điền luôn thông tin thu thập thu nhập của chúng, trừ khi bạn đã đặt
 chúng trong **Settings** (Cài đặt). Với mọi dịch vụ khác, hãy thêm thông tin đăng nhập để thu thập thu nhập trong
 **Settings > Earnings collection** (Cài đặt > Thu thập thu nhập).
+
+Thông tin đăng nhập đã nhập được lưu nhưng chưa được sử dụng, vì chưa có gì kiểm tra nó.
+Việc thu thập bắt đầu khi bạn triển khai dịch vụ, hoặc khi bạn nhấn **Save** (Lưu) trên
+thẻ của dịch vụ đó trong **Settings > Earnings collection** (Cài đặt > Thu thập thu nhập). Cho đến lúc đó, thẻ hiển thị
+**Imported, waiting** (Đã nhập, đang chờ).
 
 ## An toàn { #safety }
 

@@ -1,5 +1,5 @@
 ---
-source_hash: 304924c8c3b7
+source_hash: ce200964a96f
 ---
 # Przejście z CashFactory { #moving-from-cashfactory }
 
@@ -74,6 +74,11 @@ W Honeygain i IPRoyal Pawns dane logowania kontenera są zarazem danymi logowani
 więc CashPilotClub uzupełnia też ich dane do zbierania zarobków, chyba że już ustawiłeś
 je w **Settings** (Ustawienia). Dla każdej innej usługi dodaj dane logowania do zbierania zarobków w
 **Settings > Earnings collection** (Ustawienia > Zbieranie zarobków).
+
+Zaimportowane dane logowania są zapisane, ale jeszcze nieużywane, bo nic ich nie sprawdziło.
+Zbieranie zaczyna się, gdy wdrożysz usługę albo gdy naciśniesz **Save** (Zapisz) na
+jej karcie w **Settings > Earnings collection** (Ustawienia > Zbieranie zarobków). Do tego czasu karta pokazuje
+**Imported, waiting** (Zaimportowane, czeka).
 
 ## Bezpieczeństwo { #safety }
 
