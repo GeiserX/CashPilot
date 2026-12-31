@@ -1891,6 +1891,10 @@
     "text": "Máy chủ này chưa tham gia xong đội máy của bạn nên chưa có khóa được xác nhận. Hãy đợi nhịp tim tiếp theo của nó rồi thử lại.",
     "source": "fedf7aa32bed"
   },
+  "api.worker_still_starting": {
+    "text": "Worker này vẫn đang khởi động và chưa kết nối được với Docker, nên chưa có gì được triển khai. Hãy thử lại sau một phút.",
+    "source": "d574f506aef4"
+  },
   "api.worker_too_old_deploy_service": {
     "text": "Worker này quá cũ để triển khai dịch vụ qua proxy, hoặc không có Docker socket. Hãy cập nhật nó trước.",
     "source": "3b867dab7607"
@@ -2236,8 +2240,8 @@
     "source": "a1794783aab7"
   },
   "app.attn.tag.outdated": {
-    "text": "Lỗi thời",
-    "source": "c759f42e4568"
+    "text": "Có bản cập nhật",
+    "source": "ff8b555d818f"
   },
   "app.attn.tag.proxied_down": {
     "text": "Bản sao qua proxy ngừng hoạt động",
@@ -2682,6 +2686,10 @@
   "app.claim.payout_for": {
     "text": "Khoản thanh toán {name}",
     "source": "a0f5d1b820e5"
+  },
+  "app.claim.payout_unverified": {
+    "text": "Mức thanh toán tối thiểu của nhà cung cấp này chưa được xác minh, nên ở đây không thể biết bạn đã rút tiền được hay chưa. Hãy kiểm tra bảng điều khiển của chính nhà cung cấp.",
+    "source": "5d254e4da7a0"
   },
   "app.claim.remaining": {
     "text": "Còn {amount} nữa để đạt mức tối thiểu.",
@@ -5738,6 +5746,14 @@
   "app.usage.memory": {
     "text": "Bộ nhớ",
     "source": "c3963aedaac6"
+  },
+  "app.usage.not_running_one": {
+    "text": "Docker không cho số liệu lưu lượng khi container này không chạy hoặc không phản hồi, nên đường biểu diễn mạng của nó có khoảng trống.",
+    "source": "3addef379c84"
+  },
+  "app.usage.not_running_some": {
+    "text": "Mạng không tính {names} trong thời gian không chạy hoặc không phản hồi, nên đường biểu diễn mạng là mức tối thiểu.",
+    "source": "9880783e1b66"
   },
   "app.usage.refresh_failed": {
     "text": "Lần làm mới gần nhất thất bại",
@@ -9759,6 +9775,10 @@
     "text": "Docker không chịu xóa {n, plural, =1 {container đầu dò này} one {các container đầu dò này} other {các container đầu dò này}}, nên {n, plural, =1 {nó vẫn còn} one {chúng vẫn còn} other {chúng vẫn còn}} trên máy chủ: {list}. Hãy xóa {n, plural, =1 {nó} one {chúng} other {chúng}} bằng <code>docker rm -fv {names}</code>.",
     "source": "e31845e0ff41"
   },
+  "fleet.iso.no_ipv6": {
+    "text": "chưa kiểm tra: ứng dụng kiếm tiền không có IPv6",
+    "source": "a0c5a218ccbc"
+  },
   "fleet.iso.node": {
     "text": "Nút",
     "source": "e93372533f32"
@@ -11678,6 +11698,10 @@
   "layers.runtime.runc": {
     "text": "Tiêu chuẩn (runc)",
     "source": "a0d00a354bd0"
+  },
+  "layers.starting": {
+    "text": "vẫn đang khởi động",
+    "source": "2b2a9208480f"
   },
   "layers.title": {
     "text": "Các lớp bảo mật",

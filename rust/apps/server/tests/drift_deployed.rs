@@ -481,3 +481,76 @@ async fn drift_ignore_validates_roles_then_query_then_slug() {
     );
     assert!(env.store.get_drift_ignored().unwrap().is_empty());
 }
+
+/// The first copy of the only service on a box whose heartbeat reported it with this image.
+async fn deployed_mysterium(image: &str, caps: Value) -> Value {
+    let env = setup_env();
+    let catalog = cashpilot_catalog::Catalog::load_entries(
+        cashpilot_bundled_assets::service_entries().map(|(p, b)| (std::path::PathBuf::from(p), b)),
+        cashpilot_bundled_assets::ratings_yml(),
+    )
+    .expect("bundled catalog");
+    let docker = &catalog.get("mysterium").unwrap().data()["docker"];
+    let wanted = docker["image"].as_str().unwrap();
+    let image = image.replace("WANTED", wanted.split('@').next().unwrap());
+    let env_keys: Vec<&str> = docker["env"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v["key"].as_str())
+        .collect();
+    let containers = json!([{
+        "slug": "mysterium", "name": "cashpilot-mysterium", "container_id": "c1",
+        "status": "running", "image": image, "deployed_by": "cashpilot", "instance": 1,
+        "network": "cashpilot-isolated",
+        "shape": {
+            "image": image, "cap_add": caps, "devices": ["/dev/net/tun"], "privileged": false,
+            "network_mode": "cashpilot-isolated", "restart_policy": "no", "gpu": [],
+            "mounts": ["/var/lib/mysterium-node"], "env_keys": env_keys,
+            "ports": ["4449/tcp"],
+        },
+    }]);
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO workers (id, client_id, name, url, status, containers, system_info, last_heartbeat) \
+             VALUES (1, 'cid', 'box', 'http://10.0.0.1:8081', 'online', ?1, ?2, '2026-12-20 12:00:00')",
+            [
+                containers.to_string(),
+                json!({"docker_available": true, "containers_listed": true}).to_string(),
+            ],
+        )
+        .unwrap()
+    });
+    let uri = "/api/services/deployed";
+    let (status, body) = send(&env.app, Method::GET, uri, Some(&env.reader_key), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let rows: Value = serde_json::from_str(&body).unwrap();
+    rows[0].clone()
+}
+
+#[tokio::test]
+async fn an_older_image_alone_is_an_update_and_not_a_mismatch() {
+    let caps = || json!(["NET_ADMIN", "SETGID", "SETUID"]);
+    let older = format!("WANTED@sha256:{}", "a".repeat(64));
+
+    let row = deployed_mysterium(&older, caps()).await;
+    let drift = &row["instance_details"][0]["drift"];
+    assert_eq!(row["image_outdated"], true, "{row}");
+    assert!(drift.is_null(), "{drift}");
+
+    // A missing capability is a fault, with or without a newer image.
+    let row = deployed_mysterium(&older, json!(["NET_ADMIN"])).await;
+    let drift = row["instance_details"][0]["drift"].as_array().unwrap();
+    assert_eq!(drift.len(), 1, "{drift:?}");
+    assert!(
+        drift[0]
+            .as_str()
+            .unwrap()
+            .contains("missing SETGID, SETUID")
+    );
+
+    // Somebody else's image is no older build of ours.
+    let row = deployed_mysterium("example/other:1", caps()).await;
+    let drift = row["instance_details"][0]["drift"].as_array().unwrap();
+    assert!(drift[0].as_str().unwrap().contains("runs example/other:1"));
+}

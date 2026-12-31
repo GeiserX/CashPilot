@@ -1891,6 +1891,10 @@
     "text": "Dieser Server ist deiner Flotte noch nicht vollständig beigetreten und hat noch keinen bestätigten Schlüssel. Warte auf seinen nächsten Heartbeat und versuche es erneut.",
     "source": "fedf7aa32bed"
   },
+  "api.worker_still_starting": {
+    "text": "Dieser Worker startet noch und erreicht Docker noch nicht, daher wurde nichts bereitgestellt. Versuche es in einer Minute erneut.",
+    "source": "d574f506aef4"
+  },
   "api.worker_too_old_deploy_service": {
     "text": "Dieser Worker ist zu alt, um einen Dienst über einen Proxy bereitzustellen, oder hat keinen Docker-Socket. Aktualisiere ihn zuerst.",
     "source": "3b867dab7607"
@@ -2236,8 +2240,8 @@
     "source": "a1794783aab7"
   },
   "app.attn.tag.outdated": {
-    "text": "Veraltet",
-    "source": "c759f42e4568"
+    "text": "Update verfügbar",
+    "source": "ff8b555d818f"
   },
   "app.attn.tag.proxied_down": {
     "text": "Proxy-Kopie ausgefallen",
@@ -2682,6 +2686,10 @@
   "app.claim.payout_for": {
     "text": "Auszahlung bei {name}",
     "source": "a0f5d1b820e5"
+  },
+  "app.claim.payout_unverified": {
+    "text": "Die Mindestauszahlung dieses Anbieters ist nicht geprüft, daher lässt sich hier nicht sagen, ob du auszahlen kannst. Prüfe das Dashboard des Anbieters.",
+    "source": "5d254e4da7a0"
   },
   "app.claim.remaining": {
     "text": "Noch {amount} bis zum Minimum.",
@@ -5738,6 +5746,14 @@
   "app.usage.memory": {
     "text": "Arbeitsspeicher",
     "source": "c3963aedaac6"
+  },
+  "app.usage.not_running_one": {
+    "text": "Docker lieferte keinen Traffic-Wert, während dieser Container nicht lief oder nicht antwortete, daher hat seine Netzwerklinie Lücken.",
+    "source": "3addef379c84"
+  },
+  "app.usage.not_running_some": {
+    "text": "„Netzwerk“ lässt {names} aus, solange der Container nicht läuft oder nicht antwortet, daher ist die Netzwerklinie ein Mindestwert.",
+    "source": "9880783e1b66"
   },
   "app.usage.refresh_failed": {
     "text": "Letzte Aktualisierung fehlgeschlagen",
@@ -9759,6 +9775,10 @@
     "text": "Docker wollte {n, plural, =1 {diesen Prüf-Container} one {diesen Prüf-Container} other {diese Prüf-Container}} nicht entfernen, daher {n, plural, =1 {ist er} one {ist er} other {sind sie}} noch auf dem Host: {list}. Entferne {n, plural, =1 {ihn} one {ihn} other {sie}} mit <code>docker rm -fv {names}</code>.",
     "source": "e31845e0ff41"
   },
+  "fleet.iso.no_ipv6": {
+    "text": "nicht getestet: Die Verdienst-App hat kein IPv6",
+    "source": "a0c5a218ccbc"
+  },
   "fleet.iso.node": {
     "text": "Node",
     "source": "e93372533f32"
@@ -11678,6 +11698,10 @@
   "layers.runtime.runc": {
     "text": "Standard (runc)",
     "source": "a0d00a354bd0"
+  },
+  "layers.starting": {
+    "text": "startet noch",
+    "source": "2b2a9208480f"
   },
   "layers.title": {
     "text": "Sicherheitsschichten",

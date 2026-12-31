@@ -1891,6 +1891,10 @@
     "text": "Ten serwer nie zakończył jeszcze dołączania do floty, więc nie ma jeszcze potwierdzonego klucza. Poczekaj na jego następny heartbeat i spróbuj ponownie.",
     "source": "fedf7aa32bed"
   },
+  "api.worker_still_starting": {
+    "text": "Ten worker wciąż się uruchamia i nie ma jeszcze dostępu do Dockera, więc niczego nie wdrożono. Spróbuj ponownie za minutę.",
+    "source": "d574f506aef4"
+  },
   "api.worker_too_old_deploy_service": {
     "text": "Ten worker jest za stary, by wdrożyć usługę przez proxy, albo nie ma gniazda Dockera. Najpierw go zaktualizuj.",
     "source": "3b867dab7607"
@@ -2236,8 +2240,8 @@
     "source": "a1794783aab7"
   },
   "app.attn.tag.outdated": {
-    "text": "Nieaktualna",
-    "source": "c759f42e4568"
+    "text": "Dostępna aktualizacja",
+    "source": "ff8b555d818f"
   },
   "app.attn.tag.proxied_down": {
     "text": "Kopia przez proxy nie działa",
@@ -2682,6 +2686,10 @@
   "app.claim.payout_for": {
     "text": "Wypłata {name}",
     "source": "a0f5d1b820e5"
+  },
+  "app.claim.payout_unverified": {
+    "text": "Minimalna wypłata tego dostawcy nie jest zweryfikowana, więc nie da się tu stwierdzić, czy możesz wypłacić środki. Sprawdź własny panel dostawcy.",
+    "source": "5d254e4da7a0"
   },
   "app.claim.remaining": {
     "text": "Brakuje {amount} do minimum.",
@@ -5738,6 +5746,14 @@
   "app.usage.memory": {
     "text": "Pamięć",
     "source": "c3963aedaac6"
+  },
+  "app.usage.not_running_one": {
+    "text": "Docker nie podał odczytu ruchu, gdy ten kontener nie działał lub nie odpowiadał, więc jego linia sieci ma przerwy.",
+    "source": "3addef379c84"
+  },
+  "app.usage.not_running_some": {
+    "text": "Sieć pomija {names} w czasie, gdy kontener nie działa lub nie odpowiada, więc linia sieci to wartość minimalna.",
+    "source": "9880783e1b66"
   },
   "app.usage.refresh_failed": {
     "text": "Ostatnie odświeżenie nie powiodło się",
@@ -9759,6 +9775,10 @@
     "text": "Docker nie chciał usunąć {n, plural, =1 {tego kontenera sondy} one {tego kontenera sondy} few {tych kontenerów sond} many {tych kontenerów sond} other {tych kontenerów sond}}, więc {n, plural, =1 {nadal jest} one {nadal jest} few {nadal są} many {nadal są} other {nadal są}} na hoście: {list}. Usuń {n, plural, =1 {go} one {go} few {je} many {je} other {je}} poleceniem <code>docker rm -fv {names}</code>.",
     "source": "e31845e0ff41"
   },
+  "fleet.iso.no_ipv6": {
+    "text": "nie sprawdzono: aplikacja zarobkowa nie ma IPv6",
+    "source": "a0c5a218ccbc"
+  },
   "fleet.iso.node": {
     "text": "Węzeł",
     "source": "e93372533f32"
@@ -11678,6 +11698,10 @@
   "layers.runtime.runc": {
     "text": "Standard (runc)",
     "source": "a0d00a354bd0"
+  },
+  "layers.starting": {
+    "text": "wciąż się uruchamia",
+    "source": "2b2a9208480f"
   },
   "layers.title": {
     "text": "Warstwy bezpieczeństwa",

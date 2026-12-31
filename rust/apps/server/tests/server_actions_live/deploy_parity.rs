@@ -3209,6 +3209,23 @@ async fn redeploy_mysterium_note_order_network_mode_before_command() {
 }
 
 #[tokio::test]
+async fn a_starting_worker_is_not_called_too_old() {
+    let deploy = |info: Value| async move {
+        let (env, log, id) = boxed(true, 0, info, json!([])).await;
+        let uri = format!("/api/deploy/mysterium?worker_id={id}");
+        let (code, body) = call(&env, Method::POST, &uri, json!({"env": {}})).await;
+        assert_eq!(posted(&log), Value::Null, "nothing may reach the worker");
+        assert_eq!(code, StatusCode::CONFLICT, "{body}");
+        body["detail"].as_str().unwrap().to_owned()
+    };
+    let starting = json!({"docker_available": false, "starting": true, "features": []});
+    let said = deploy(starting).await;
+    assert!(said.contains("still starting"), "{said}");
+    let said = deploy(json!({"docker_available": true, "features": []})).await;
+    assert!(said.contains("too old"), "{said}");
+}
+
+#[tokio::test]
 async fn viewer_worker_command_deploy_gets_owner_access_required() {
     let (env, _log, id) = boxed(true, 0, json!({"docker_available": true}), json!([])).await;
 

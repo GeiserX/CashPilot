@@ -81,6 +81,14 @@ check('a copy that ended by itself is listed as Down', list.innerHTML.includes('
 await run.renderAttention(ended({held: true, held_reason: 'no fence'}), workers);
 check('a copy the worker holds back is listed', list.innerHTML.includes('MystNodes') && run.count() === 1);
 
+// An older image is one line, not in red. Any other mismatch stays red.
+const aged = drift => [{...svc([])[0], image_outdated: true,
+  instance_details: [{node: 'nas', worker_id: 7, status: 'running', instance: 1, hints: [], drift_has_record: true, ...(drift && {drift})}]}];
+await run.renderAttention(aged(), workers);
+check('an older image is one Update available row', run.count() === 1 && list.innerHTML.includes('>Update available<') && !list.innerHTML.includes('attn-fail'));
+await run.renderAttention(aged(['missing NET_ADMIN']), workers);
+check('a real mismatch is still red', list.innerHTML.includes('attn-fail') && list.innerHTML.includes('missing NET_ADMIN'));
+
 if (bad) {
   console.error(`${bad} check(s) failed`);
   process.exit(1);

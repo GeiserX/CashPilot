@@ -1043,6 +1043,11 @@ check('an offline worker shows its stale proxy, fence and gVisor as unknown, nev
   !offlineLayers.includes('flag-ok') && offlineLayers.includes('Socket proxy: unknown')
   && offlineLayers.includes('LAN fence: unknown') && offlineLayers.includes('gVisor: unknown')
   && onlineLayers.includes('gVisor: installed'), offlineLayers);
+const earlyInfo = {docker_available: false, isolation: {mode: 'on', fence: {state: 'n/a'}}};
+const startingLayers = renderLayers({id: 7}, {...earlyInfo, starting: true}, true);
+check('a worker that is still starting says so for the fence', startingLayers.includes('LAN fence: still starting'), startingLayers);
+check('a started worker with no fence answer is still unknown', renderLayers({id: 7}, earlyInfo, true).includes('LAN fence: unknown')
+  && renderLayers({id: 7}, {...earlyInfo, starting: true}, false).includes('LAN fence: unknown'), '');
 check('an offline worker shows each earner\'s fence as unknown, not its last report',
   onlineLayers.includes('Honeygain</strong>: fenced') && !offlineLayers.includes('Honeygain</strong>: fenced')
   && offlineLayers.includes('Honeygain</strong>: fence unknown'), offlineLayers);
