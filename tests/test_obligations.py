@@ -616,7 +616,7 @@ class TestPushJob:
         items = [_item(slug=f"s{n}") for n in range(4)]
         send = _job(items)
         assert send.await_count == 1
-        assert send.await_args.args[0] == "CashPilotClub: 4 things to do before you lose money"
+        assert send.await_args.args[0] == "CashPilot Club: 4 things to do before you lose money"
         assert len(self._alerts()) == 4
 
     def test_three_go_out_one_by_one(self):
@@ -660,7 +660,7 @@ class TestPushJob:
 class TestPushText:
     def test_title_says_who_and_how_long(self):
         title, body = obligations.push_text(_item(days_left=7))
-        assert title == "CashPilotClub: Acme, claim within 7 days"
+        assert title == "CashPilot Club: Acme, claim within 7 days"
         assert "It is lost." in body and "https://acme.example/claim" in body
 
     def test_overdue_says_it_may_be_gone(self):

@@ -3,26 +3,26 @@
     "version": "dev",
     "script": "script\n",
     "gvisor": {
-      "error": "This CashPilotClub UI is a development build, so it cannot pin the command to a release. Run a released image to get it."
+      "error": "This CashPilot Club UI is a development build, so it cannot pin the command to a release. Run a released image to get it."
     },
     "install": {
-      "error": "This CashPilotClub UI is a development build, so it cannot pin the command to a release. Run a released image to get it."
+      "error": "This CashPilot Club UI is a development build, so it cannot pin the command to a release. Run a released image to get it."
     },
     "manage": {
-      "error": "This CashPilotClub UI is a development build, so it cannot pin the command to a release. Run a released image to get it."
+      "error": "This CashPilot Club UI is a development build, so it cannot pin the command to a release. Run a released image to get it."
     }
   },
   {
     "version": "4.0.0",
     "script": null,
     "gvisor": {
-      "error": "This CashPilotClub UI image does not carry cashpilot-gvisor, so it cannot check the download."
+      "error": "This CashPilot Club UI image does not carry cashpilot-gvisor, so it cannot check the download."
     },
     "install": {
-      "error": "This CashPilotClub UI image does not carry cashpilot-vm, so it cannot check the download."
+      "error": "This CashPilot Club UI image does not carry cashpilot-vm, so it cannot check the download."
     },
     "manage": {
-      "error": "This CashPilotClub UI image does not carry cashpilot-vm, so it cannot check the download."
+      "error": "This CashPilot Club UI image does not carry cashpilot-vm, so it cannot check the download."
     }
   },
   {

@@ -30183,7 +30183,7 @@
             ],
             "summary": "C, 13 of 20"
           },
-          "route_refusal": "EarnApp's terms forbid running it in Docker, a virtual machine or a hosting service, so CashPilotClub does not run it through a proxy.",
+          "route_refusal": "EarnApp's terms forbid running it in Docker, a virtual machine or a hosting service, so CashPilot Club does not run it through a proxy.",
           "route_needs": [],
           "route_udp": false,
           "routes": {},
