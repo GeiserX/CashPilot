@@ -1485,6 +1485,13 @@ fn portable(world: &World) {
 
 type State = (&'static str, fn(&World), Option<&'static str>);
 
+/// This version manages the Secure VM on Linux, so there it never keeps the app from a start.
+const USES_THE_SECURE_VM: Option<&str> = if cfg!(target_os = "linux") {
+    None
+} else {
+    Some("feature_missing")
+};
+
 /// Every state of a folder, and why this version may not work there.
 const STATES: &[State] = &[
     (
@@ -1559,7 +1566,25 @@ const STATES: &[State] = &[
     (
         "a Secure VM is installed",
         |w| w.set(|is| is.secure_vm = true),
-        Some("feature_missing"),
+        USES_THE_SECURE_VM,
+    ),
+    (
+        "this version, with the Secure VM and without its record",
+        |w| {
+            our_own(w);
+            w.set(|is| is.secure_vm = true);
+            fs::remove_file(w.app.join(RECORD)).unwrap()
+        },
+        USES_THE_SECURE_VM,
+    ),
+    (
+        "this version, with the Secure VM and a damaged record",
+        |w| {
+            our_own(w);
+            w.set(|is| is.secure_vm = true);
+            put(w, RECORD, "{")
+        },
+        USES_THE_SECURE_VM,
     ),
     (
         "a service in the Secure VM",
@@ -1569,7 +1594,7 @@ const STATES: &[State] = &[
                 "INSERT INTO securevm_placements(slug,state,install_id) VALUES ('x','placed','i')",
             )
         },
-        Some("feature_missing"),
+        USES_THE_SECURE_VM,
     ),
     (
         "a proxied copy",

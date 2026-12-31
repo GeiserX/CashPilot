@@ -528,8 +528,12 @@ fn only_the_page_says_that_the_news_were_read() {
 }
 
 /// Whether an earlier version keeps this computer because of its Secure VM. On Windows only the
-/// folder, the task or the guard tells.
+/// folder, the task or the guard tells. On Linux this version manages the VM.
 fn has_a_secure_vm(host: &dyn VmHost) -> bool {
+    !cfg!(target_os = "linux") && keeps_a_secure_vm(host)
+}
+
+fn keeps_a_secure_vm(host: &dyn VmHost) -> bool {
     host.other_system_vm() != Ok(false) || notice(host).is_some()
 }
 
@@ -584,7 +588,7 @@ fn a_test_computer_with_a_secure_vm_is_known_on_every_system() {
         ("no answer", no_answer, true),
     ] {
         let refused = guard::check(tmp.path(), &computer).is_err();
-        assert_eq!(refused, has, "{what}: the program");
+        assert_eq!(keeps_a_secure_vm(&computer), has, "{what}: the computer");
         assert_eq!(has_a_secure_vm(&computer), refused, "{what}: the test");
     }
 }

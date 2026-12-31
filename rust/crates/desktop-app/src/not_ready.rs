@@ -156,7 +156,7 @@ pub const COMMANDS: &[(&str, &[&str])] = &[
 pub const ACCEPTED: &[(&str, &str)] = &[
     (
         "secureVm",
-        "An earlier version with the Secure VM is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; on macOS deferred to a later 4.0 version behind the 2.x upgrade guard, on Windows and Linux to a version after that.",
+        "An earlier version with the Secure VM is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; on macOS deferred to a later 4.0 version behind the 2.x upgrade guard. On Linux this version manages the Secure VM, so nothing is kept back there.",
     ),
     (
         "serverCommands",
