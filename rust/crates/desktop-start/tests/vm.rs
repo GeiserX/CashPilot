@@ -9,7 +9,7 @@ use cashpilot_desktop_start::deploy::Choice;
 use cashpilot_desktop_start::vm::VmEarner;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use support::docker::FakeDocker;
 use support::*;
@@ -130,7 +130,7 @@ async fn the_deploy_for_the_vm_comes_from_what_is_saved() {
     app.save_credentials("proxylite", &login(&key)).unwrap();
     assert!(refused("proxylite").contains("no longer available"));
     let made = deploy("proxyrack").unwrap();
-    assert_eq!(made.hide, [key.clone()]);
+    assert_eq!(made.hide, std::slice::from_ref(&key));
     let body: Value = serde_json::from_slice(&made.body).unwrap();
     assert_eq!(body["image"], "example/rack:1");
     assert_eq!(body["env"]["API_KEY"], key);

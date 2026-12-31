@@ -196,8 +196,8 @@ fn flock_held(locks: &str, major: u32, minor: u32, inode: u64) -> bool {
 fn main_default(routes: &str) -> Option<Route> {
     let words: Vec<&str> = routes.lines().next()?.split_whitespace().collect();
     let after = |name: &str| {
-        let pairs = words.windows(2).skip(1).filter(|pair| pair[0] == name);
-        pairs.last().map_or("", |pair| pair[1])
+        let mut pairs = words.windows(2).skip(1).filter(|pair| pair[0] == name);
+        pairs.next_back().map_or("", |pair| pair[1])
     };
     // The shell drops a blank in front: without a device, the gateway is read as the device.
     let read = format!("{} {}", after("dev"), after("via"));
