@@ -13,6 +13,8 @@ RUN test "$(dpkg --print-architecture)" = amd64 \
         liblastlog2-2 libsmartcols1 libmount1 libblkid1 libuuid1 libsqlite3-0 \
     && install -d -o 10001 -g 10001 -m 0750 /var/lib/krig
 
+RUN rm /usr/lib/x86_64-linux-gnu/libgssapi_krb5.so.2* && ldconfig
+
 COPY VERSION ARCHIVE_SHA256 BINARY_SHA256 /usr/local/share/krig/
 COPY --chmod=0555 entrypoint.sh /usr/local/bin/krig-entrypoint
 
