@@ -1,11 +1,11 @@
 ---
-source_hash: 9ef2e3b24524
+source_hash: ec806657413b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
 [Gumawa ng Kryptex account](https://pool.kryptex.com/?ref=2444cca8). Gamitin ang mining username sa Profile.
 
-<small>Referral link: maaaring kumita ng komisyon mula rito ang maintainer ng CashPilot, na tumutulong para manatiling libre at maalagaan ang CashPilot.</small>
+<small>Referral link: maaaring kumita ng komisyon mula rito ang maintainer ng CashPilotClub.</small>
 
 Patakbuhin ang XMRig sa iyong CPU para magmina ng Tari RandomX.
 

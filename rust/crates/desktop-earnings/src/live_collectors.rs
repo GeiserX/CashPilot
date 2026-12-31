@@ -1,5 +1,5 @@
 //! Live Desktop collector registry (`LiveCollectorRegistry`), shared
-//! `DeviceState`, and `CredentialChecker` for all 22 Desktop readers.
+//! `DeviceState`, and `CredentialChecker` for all 24 Desktop readers.
 //!
 //! Maps saved desktop credentials to live readers and tracks device links.
 
@@ -11,7 +11,9 @@ use crate::credentials::{
 use crate::fields;
 use crate::legacy_messages::has_reader;
 use crate::mysterium::{NodeReaderFn, collect_mysterium};
-use cashpilot_collectors::{Context, ErrorKind, Output, State, number, proxyrack_amount};
+use cashpilot_collectors::{
+    Context, ErrorKind, Output, State, hero_address, number, proxyrack_amount,
+};
 use cashpilot_collectors_live::{CookieJar, EndpointOverrides, HttpClient};
 use cashpilot_desktop_app::BoxFuture;
 use regex::Regex;
@@ -158,7 +160,7 @@ impl DeviceState {
     }
 }
 
-/// Live Desktop collector registry covering all 22 Desktop readers.
+/// Live Desktop collector registry covering all 24 Desktop readers.
 pub struct LiveCollectorRegistry {
     client: HttpClient,
     overrides: EndpointOverrides,
@@ -209,14 +211,6 @@ fn evm_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"^0x[0-9a-fA-F]{40}$").expect("valid regex"))
 }
 
-fn kaspa_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r"^kaspa:[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{61}(?:[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{2})?$")
-            .expect("valid regex")
-    })
-}
-
 fn btc_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
@@ -259,6 +253,8 @@ fn default_currency(slug: &str, creds: &BTreeMap<String, String>) -> String {
         "anyone-protocol" => "ANYONE".to_owned(),
         "grass" => "GRASS".to_owned(),
         "herominers-kas" => "KAS".to_owned(),
+        "herominers-prl" => "PRL".to_owned(),
+        "herominers-quantus" => "QTC".to_owned(),
         "mysterium" => "MYST".to_owned(),
         "ocean" => "BTC".to_owned(),
         "supportxmr" => "XMR".to_owned(),
@@ -318,6 +314,8 @@ fn desktop_to_live_kwargs(
         }
         "grass" => put("access_token", &["GRASS_ACCESS_TOKEN", "access_token"]),
         "herominers-kas" => put("address", &["HEROMINERS_KAS_ADDRESS", "address"]),
+        "herominers-prl" => put("address", &["HEROMINERS_PRL_ADDRESS", "address"]),
+        "herominers-quantus" => put("address", &["HEROMINERS_QUANTUS_ADDRESS", "address"]),
         "honeygain" => {
             put("email", &["HONEYGAIN_EMAIL", "email"]);
             put("password", &["HONEYGAIN_PASSWORD", "password"]);
@@ -373,12 +371,22 @@ fn validate_pool_creds(slug: &str, creds: &BTreeMap<String, String>) -> Result<(
                 });
             }
         }
-        "herominers-kas" => {
-            let addr = fields::first_credential(creds, &["HEROMINERS_KAS_ADDRESS", "address"]);
-            if !kaspa_re().is_match(&addr) {
+        "herominers-kas" | "herominers-prl" | "herominers-quantus" => {
+            let (key, wanted) = match slug {
+                "herominers-prl" => ("HEROMINERS_PRL_ADDRESS", "Pearl address starting with prl1"),
+                "herominers-quantus" => (
+                    "HEROMINERS_QUANTUS_ADDRESS",
+                    "Quantus address starting with qz",
+                ),
+                _ => (
+                    "HEROMINERS_KAS_ADDRESS",
+                    "Kaspa address starting with kaspa:",
+                ),
+            };
+            let addr = fields::first_credential(creds, &[key, "address"]);
+            if !hero_address(slug, &addr) {
                 return Err(ProviderError {
-                    message: "Enter a valid HeroMiners Kaspa address starting with kaspa:"
-                        .to_owned(),
+                    message: format!("Enter a valid HeroMiners {wanted}"),
                     kind: "auth".to_owned(),
                 });
             }
@@ -419,7 +427,7 @@ fn validate_pool_creds(slug: &str, creds: &BTreeMap<String, String>) -> Result<(
 fn pool_provider_label(slug: &str) -> Option<&'static str> {
     match slug {
         "2miners-etc" => Some("2Miners"),
-        "herominers-kas" => Some("HeroMiners"),
+        "herominers-kas" | "herominers-prl" | "herominers-quantus" => Some("HeroMiners"),
         "ocean" => Some("Ocean"),
         "supportxmr" => Some("SupportXMR"),
         "unmineable" => Some("unMineable"),

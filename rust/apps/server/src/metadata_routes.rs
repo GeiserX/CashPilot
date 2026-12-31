@@ -49,6 +49,8 @@ const COLLECTOR_ARGS: &[(&str, &[&str])] = &[
     ("earnfm", &["email", "password"]),
     ("grass", &["access_token"]),
     ("herominers-kas", &["address"]),
+    ("herominers-prl", &["address"]),
+    ("herominers-quantus", &["address"]),
     ("honeygain", &["email", "password"]),
     ("idlepay", &["email", "password"]),
     ("iproyal", &["email", "password"]),

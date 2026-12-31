@@ -1,11 +1,11 @@
 ---
-source_hash: 9ef2e3b24524
+source_hash: ec806657413b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
 [أنشئ حسابًا في Kryptex](https://pool.kryptex.com/?ref=2444cca8). استخدم اسم مستخدم التعدين من Profile.
 
-<small>رابط إحالة: قد يحصل القائم على صيانة CashPilot على عمولة منه، وهذا يساعد على إبقاء CashPilot مجانيًا ومُصانًا.</small>
+<small>رابط إحالة: قد يحصل القائم على صيانة CashPilotClub على عمولة منه.</small>
 
 شغّل XMRig على CPU لتعدين Tari RandomX.
 

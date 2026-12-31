@@ -1,0 +1,16 @@
+{
+  "slug": "herominers-prl",
+  "currency": "PRL",
+  "fields": ["stats.balance", "stats.lastShare"],
+  "note": "Shape of a HeroMiners Pearl API reply on 2026-12-25, with made-up figures so no miner is identified. The unpaid balance is in atomic units, 100 million per PRL. The other balance and payout fields are unused.",
+  "parsed": 0.73512846,
+  "sample": {
+    "stats": {
+      "balance": "73512846",
+      "unconfirmedBalance": "0",
+      "minPayoutLevel": "100000000",
+      "lastShare": "1798179600",
+      "hashrate": 412000000000000
+    }
+  }
+}

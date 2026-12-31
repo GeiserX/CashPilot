@@ -1,5 +1,5 @@
 ---
-source_hash: 304924c8c3b7
+source_hash: ce200964a96f
 ---
 # Passare da CashFactory { #moving-from-cashfactory }
 
@@ -74,6 +74,11 @@ Per Honeygain e IPRoyal Pawns l'accesso del container è anche l'accesso all'acc
 quindi CashPilotClub compila anche le loro credenziali per i guadagni, a meno che tu non le abbia già impostate
 nelle impostazioni. Per ogni altro servizio, aggiungi l'accesso per i guadagni in
 **Settings > Earnings collection** (Impostazioni > Raccolta dei guadagni).
+
+Un accesso importato viene salvato ma non ancora usato, perché nulla lo ha verificato.
+La raccolta inizia quando distribuisci il servizio, o quando premi **Save** (Salva) sulla
+sua scheda in **Settings > Earnings collection** (Impostazioni > Raccolta dei guadagni). Fino ad allora la scheda mostra
+**Imported, waiting** (Importato, in attesa).
 
 ## Sicurezza { #safety }
 

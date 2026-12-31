@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 
 pub const TWO_MINERS_ETC_ADDRESS_KEY: &str = "TWOMINERS_ETC_ADDRESS";
 pub const HERO_MINERS_KASPA_ADDRESS_KEY: &str = "HEROMINERS_KAS_ADDRESS";
+pub const HERO_MINERS_PEARL_ADDRESS_KEY: &str = "HEROMINERS_PRL_ADDRESS";
+pub const HERO_MINERS_QUANTUS_ADDRESS_KEY: &str = "HEROMINERS_QUANTUS_ADDRESS";
 pub const OCEAN_ADDRESS_KEY: &str = "OCEAN_ADDRESS";
 pub const SUPPORT_XMR_ADDRESS_KEY: &str = "SUPPORTXMR_ADDRESS";
 pub const UNMINEABLE_ADDRESS_KEY: &str = "WALLET";
@@ -226,6 +228,26 @@ fn table() -> Vec<(&'static str, Vec<Spec>)> {
             vec![spec(
                 HERO_MINERS_KASPA_ADDRESS_KEY,
                 ("go.collectors.field.payoutAddress", &[("coin", "Kaspa")]),
+                None,
+                false,
+                true,
+            )],
+        ),
+        (
+            "herominers-prl",
+            vec![spec(
+                HERO_MINERS_PEARL_ADDRESS_KEY,
+                ("go.collectors.field.payoutAddress", &[("coin", "Pearl")]),
+                None,
+                false,
+                true,
+            )],
+        ),
+        (
+            "herominers-quantus",
+            vec![spec(
+                HERO_MINERS_QUANTUS_ADDRESS_KEY,
+                ("go.collectors.field.payoutAddress", &[("coin", "Quantus")]),
                 None,
                 false,
                 true,
@@ -454,6 +476,8 @@ pub fn pool_address_hash(
         }
         "supportxmr" => first_credential(creds, &[SUPPORT_XMR_ADDRESS_KEY]),
         "herominers-kas" => first_credential(creds, &[HERO_MINERS_KASPA_ADDRESS_KEY]),
+        "herominers-prl" => first_credential(creds, &[HERO_MINERS_PEARL_ADDRESS_KEY]),
+        "herominers-quantus" => first_credential(creds, &[HERO_MINERS_QUANTUS_ADDRESS_KEY]),
         // twominers.go:24-26
         "2miners-etc" => first_credential(creds, &[TWO_MINERS_ETC_ADDRESS_KEY]).to_lowercase(),
         // unmineable.go:39-46

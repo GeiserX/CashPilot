@@ -17,6 +17,8 @@ const REGISTRY: &[(&str, &[&str])] = &[
     ("earnfm", LOGIN),
     ("grass", &["access_token"]),
     ("herominers-kas", &["address"]),
+    ("herominers-prl", &["address"]),
+    ("herominers-quantus", &["address"]),
     ("honeygain", LOGIN),
     ("idlepay", LOGIN),
     ("iproyal", LOGIN),

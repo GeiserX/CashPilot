@@ -1,5 +1,5 @@
 ---
-source_hash: 0f10b9c0d6f2
+source_hash: 42c60b5d878d
 ---
 # URnetwork { #urnetwork }
 
@@ -60,6 +60,16 @@ URnetwork 以 Bittensor 子网 25 的代币 SN25α 向提供商付款。Settleme
 如需直接领取，请使用一个存有 TAO、可用于支付 EVM gas 的密钥。SN25α 会发送到你的 coldkey。[URnetwork 结算 API](https://ur.io/docs/api/other)
 
 > **以前部署过 URnetwork，却从未赚到钱？** 此修复之前的 CashPilotClub 版本要求填写 `UR_AUTH_TOKEN` 变量，但提供商二进制程序从未读取过它，因此容器只是在未通过身份验证的状态下运行（问题 #344）。升级 CashPilotClub，然后使用你的邮箱和密码，从目录中再次 **Deploy** URnetwork。
+
+## Android 应用 { #android-app }
+
+URnetwork Android 应用初始时是一个 VPN 客户端，**Provide mode**（提供模式）设为 **Never**（从不）。在你开启提供功能之前，仅安装并登录该应用不会共享任何内容，也不会赚取任何收益：
+
+1. 打开 **Account > Settings > Provide mode**，选择 **Always**（始终）。（**Auto** 仅在你自己的 VPN 处于连接状态时公开共享；**Network** 仅与你自己的设备共享。）在其正下方，除非你愿意消耗移动数据流量，否则请让 **Allow providing on cellular network**（允许通过蜂窝网络提供）保持关闭。
+2. 在 **Settings > General** 下，开启 **Ignore battery optimizations**（忽略电池优化），以免 Android 停止后台共享。
+3. 打开 **Earnings**（收益）并绑定一个 Bittensor 钱包，以便向你发送付款。
+
+开启 Provide mode 后，其他人的流量会通过你的网络连接传输。
 
 ## Docker 配置 { #docker-configuration }
 

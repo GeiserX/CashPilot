@@ -1,5 +1,5 @@
 ---
-source_hash: 304924c8c3b7
+source_hash: ce200964a96f
 ---
 # Umstieg von CashFactory { #moving-from-cashfactory }
 
@@ -74,6 +74,11 @@ Bei Honeygain und IPRoyal Pawns ist der Login des Containers auch der Login des 
 daher füllt CashPilotClub auch ihre Zugangsdaten für die Einnahmen aus, außer du hast
 sie bereits in **Settings** (Einstellungen) gesetzt. Bei jedem anderen Dienst fügst du den Login für die Einnahmen unter
 **Settings > Earnings collection** (Einstellungen > Erfassung der Einnahmen) hinzu.
+
+Ein importierter Login ist gespeichert, wird aber noch nicht verwendet, weil ihn noch nichts geprüft hat.
+Die Erfassung beginnt, wenn du den Dienst bereitstellst oder wenn du auf seiner Karte unter
+**Settings > Earnings collection** (Einstellungen > Erfassung der Einnahmen) **Save** (Speichern) drückst.
+Bis dahin steht auf der Karte **Imported, waiting** (Importiert, wartet).
 
 ## Sicherheit { #safety }
 

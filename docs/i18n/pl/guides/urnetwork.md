@@ -1,5 +1,5 @@
 ---
-source_hash: 0f10b9c0d6f2
+source_hash: 42c60b5d878d
 ---
 # URnetwork { #urnetwork }
 
@@ -60,6 +60,16 @@ URnetwork płaci dostawcom w SN25α, tokenie podsieci 25 Bittensor. Naliczone ś
 Aby odebrać wypłatę bezpośrednio, użyj klucza EVM do opłat gas zasilonego w TAO. SN25α trafia na twój coldkey. [API rozliczeń URnetwork](https://ur.io/docs/api/other)
 
 > **Wdrożyłeś URnetwork wcześniej i nigdy nic nie zarobiło?** Wydania CashPilotClub sprzed tej poprawki prosiły o zmienną `UR_AUTH_TOKEN`, której program dostawcy nigdy nie odczytywał, więc kontener po prostu działał bez uwierzytelnienia (zgłoszenie #344). Zaktualizuj CashPilotClub, a następnie ponownie kliknij **Deploy** (Wdróż) dla URnetwork w katalogu, podając adres e-mail i hasło.
+
+## Aplikacja na Androida { #android-app }
+
+Aplikacja URnetwork na Androida zaczyna jako klient VPN z opcją **Provide mode** (Tryb udostępniania) ustawioną na **Never** (Nigdy). Samo zainstalowanie jej i zalogowanie się niczego nie udostępnia i nic nie zarabia, dopóki nie włączysz udostępniania:
+
+1. Otwórz **Account > Settings > Provide mode** (Konto > Ustawienia > Tryb udostępniania) i wybierz **Always** (Zawsze). (**Auto** (Automatycznie) udostępnia publicznie tylko wtedy, gdy twój własny VPN jest połączony; **Network** (Sieć) udostępnia tylko twoim własnym urządzeniom). Bezpośrednio poniżej pozostaw opcję **Allow providing on cellular network** (Zezwalaj na udostępnianie w sieci komórkowej) wyłączoną, chyba że chcesz zużywać dane komórkowe.
+2. W **Settings > General** (Ustawienia > Ogólne) włącz **Ignore battery optimizations** (Ignoruj optymalizację baterii), aby Android nie zatrzymywał udostępniania w tle.
+3. Otwórz **Earnings** (Zarobki) i połącz portfel Bittensor, aby można było wysyłać wypłaty.
+
+Włączenie opcji Provide mode (Tryb udostępniania) kieruje ruch innych osób przez twoje łącze.
 
 ## Konfiguracja Dockera { #docker-configuration }
 

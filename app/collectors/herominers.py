@@ -54,16 +54,19 @@ class _HeroMinersCollector(BaseCollector):
             response = await self._retry(fetch)
             response.raise_for_status()
         except httpx.HTTPStatusError as exc:
-            # The request URL contains the payout address.
+            # The request URL contains the payout address, and the reason phrase can repeat it.
             status = exc.response.status_code
-            error = f"HeroMiners returned HTTP {status} {exc.response.reason_phrase}."
+            error = f"HeroMiners returned HTTP {status}."
             logger.warning("%s", error)
             # This endpoint is public. Only its JSON can reject an address.
             kind = base.KIND_TRANSIENT if status in (401, 403) else base.classify_exception(exc)
             return self._fail(error, kind)
         except httpx.RequestError as exc:
             base.log_failure(logger, "HeroMiners", exc)
-            return self._fail(base.describe_exception(exc), base.classify_exception(exc))
+            # A protocol error quotes the server's line, which can repeat the address.
+            from app import log_redaction
+
+            return self._fail(log_redaction.redact(base.describe_exception(exc)), base.classify_exception(exc))
 
         try:
             payload = response.json()
@@ -109,3 +112,21 @@ class HeroMinersKaspaCollector(_HeroMinersCollector):
     address_pattern = re.compile(
         r"kaspa:[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{61}(?:[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{2})?"
     )
+
+
+class HeroMinersPearlCollector(_HeroMinersCollector):
+    platform = "herominers-prl"
+    coin = "pearl"
+    currency = "PRL"
+    units = 100_000_000
+    # Pearl mainnet is bech32m: witness version 1 or 2 with a 32-byte program. No version 0.
+    address_pattern = re.compile(r"prl1[pz][qpzry9x8gf2tvdw0s3jn54khce6mua7l]{58}")
+
+
+class HeroMinersQuantusCollector(_HeroMinersCollector):
+    platform = "herominers-quantus"
+    coin = "quantus"
+    currency = "QTC"
+    units = 1_000_000_000_000
+    # Quantus mainnet is SS58 with prefix 189, so an address is 49 base58 characters from "qz".
+    address_pattern = re.compile(r"qz[1-9A-HJ-NP-Za-km-z]{47}")

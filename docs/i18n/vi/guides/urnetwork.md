@@ -1,5 +1,5 @@
 ---
-source_hash: 0f10b9c0d6f2
+source_hash: 42c60b5d878d
 ---
 # URnetwork { #urnetwork }
 
@@ -60,6 +60,16 @@ URnetwork trả cho nhà cung cấp bằng SN25α, token của subnet 25 Bittens
 Để nhận trực tiếp, hãy dùng khóa gas EVM có nạp TAO. SN25α được chuyển vào coldkey của bạn. [API quyết toán URnetwork](https://ur.io/docs/api/other)
 
 > **Đã triển khai URnetwork trước đây nhưng không bao giờ kiếm được gì?** Các bản phát hành CashPilotClub trước bản sửa này yêu cầu biến `UR_AUTH_TOKEN` mà tệp nhị phân của nhà cung cấp chưa từng đọc, nên container chỉ chạy mà không xác thực (issue #344). Hãy nâng cấp CashPilotClub, rồi **Deploy** (Triển khai) lại URnetwork từ danh mục bằng email và mật khẩu của bạn.
+
+## Ứng dụng Android { #android-app }
+
+Ứng dụng URnetwork trên Android ban đầu chỉ là một ứng dụng khách VPN, với **Provide mode** (Chế độ cung cấp) đặt là **Never** (Không bao giờ). Việc cài đặt và đăng nhập không chia sẻ gì và cũng không kiếm được gì cho đến khi bạn bật tính năng cung cấp:
+
+1. Mở **Account > Settings > Provide mode** (Tài khoản > Cài đặt > Chế độ cung cấp) và chọn **Always** (Luôn luôn). (**Auto** (Tự động) chỉ chia sẻ công khai khi VPN của chính bạn đang kết nối; **Network** (Mạng) chỉ chia sẻ với các thiết bị của riêng bạn.) Ngay bên dưới, hãy để **Allow providing on cellular network** (Cho phép cung cấp qua mạng di động) ở trạng thái tắt, trừ khi bạn muốn tiêu tốn dữ liệu di động.
+2. Trong **Settings > General** (Cài đặt > Chung), bật **Ignore battery optimizations** (Bỏ qua tối ưu hóa pin) để Android không dừng việc chia sẻ trong nền.
+3. Mở **Earnings** (Thu nhập) và liên kết một ví Bittensor để có thể nhận các khoản thanh toán.
+
+Khi bật Provide mode, lưu lượng của người khác sẽ được định tuyến qua kết nối của bạn.
 
 ## Cấu hình Docker { #docker-configuration }
 
