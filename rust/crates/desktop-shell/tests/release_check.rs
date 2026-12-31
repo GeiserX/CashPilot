@@ -223,22 +223,34 @@ async fn this_build_asks_for_its_own_archive_or_not_at_all() {
 }
 
 #[test]
-fn parse_never_keeps_a_link_outside_the_releases() {
+fn parse_refuses_releases_from_another_repository() {
     for link in [
         "https://evil.example/releases/",
         "https://github.com/GeiserX/CashPilot/issues/1",
         "https://github.com/GeiserX/CashPilot-evil/releases/",
         "https://github.com/GeiserX/CashPilot-Desktop/releases/tag/v2.4.0",
+        "https://github.com/GeiserX/CashPilot-Club.evil/releases/tag/v2.4.0",
+        "https://github.com/GeiserX/CashPilot-Club/releases/../../other/releases/1",
         "javascript:alert(1)",
         "https://github.com/GeiserX/CashPilot/releases/x\" onclick=\"y",
         "",
     ] {
         let mut release = complete("v2.4.0");
         release["html_url"] = link.into();
-        let r = parse(list(&[release]).as_bytes(), ARCHIVE)
-            .unwrap()
-            .unwrap();
-        assert_eq!(r.url, PAGE, "html_url {link:?} kept");
+        assert!(
+            parse(list(&[release]).as_bytes(), ARCHIVE).is_err(),
+            "{link}"
+        );
+        assert_eq!(release::page_url("v2.4.0", link), PAGE);
+    }
+    for api in [
+        serde_json::json!("https://api.github.com/repos/other/CashPilot/releases/1"),
+        serde_json::json!("https://api.github.com/repos/GeiserX/CashPilot-Clubx/releases/1"),
+        serde_json::Value::Null,
+    ] {
+        let mut wrong = server_only("v2.3.0");
+        wrong["url"] = api;
+        assert!(parse(list(&[complete("v2.4.0"), wrong]).as_bytes(), ARCHIVE).is_err());
     }
 }
 
@@ -295,7 +307,7 @@ fn due_matches_go() {
 fn the_check_reads_the_list_of_releases() {
     assert_eq!(
         release::RELEASES_URL,
-        "https://api.github.com/repos/GeiserX/CashPilot/releases?per_page=30"
+        "https://api.github.com/repositories/1191597368/releases?per_page=30"
     );
 }
 
@@ -436,22 +448,27 @@ async fn an_offer_that_was_taken_back_goes_away() {
 /// After a rename GitHub answers the old name with a 301 to the repository's ID.
 #[tokio::test(flavor = "current_thread")]
 async fn fetch_follows_a_renamed_repository() {
-    let reply = list(&[complete("v2.4.0")]);
+    let page = PAGE.replace("CashPilot", "CashPilot-Club");
+    let mut renamed = complete("v2.4.0");
+    renamed["html_url"] = page.clone().into();
+    renamed["url"] = "https://api.github.com/repos/GeiserX/CashPilot-Club/releases/1".into();
+    let reply = list(&[renamed]);
     let size = reply.len();
     let (new, second) = serve_once("200 OK", reply, size).await;
-    let moved: &'static str =
-        format!("301 Moved Permanently\r\nLocation: {new}/repositories/1/releases?per_page=30")
-            .leak();
+    let moved: &'static str = format!(
+        "301 Moved Permanently\r\nLocation: {new}/repositories/1191597368/releases?per_page=30"
+    )
+    .leak();
     let (old, first) = serve_once(moved, String::new(), 0).await;
     let client = release::http_client().unwrap();
     let r = release::fetch(&client, &old, ARCHIVE).await.unwrap();
-    assert_eq!(r, Some(release_of("v2.4.0")));
+    assert_eq!(r.unwrap().url, page);
     first.await.unwrap();
     assert!(
         second
             .await
             .unwrap()
-            .starts_with("GET /repositories/1/releases?per_page=30 ")
+            .starts_with("GET /repositories/1191597368/releases?per_page=30 ")
     );
 }
 
