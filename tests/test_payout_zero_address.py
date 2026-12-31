@@ -130,3 +130,7 @@ class TestAllZeroAddressIsNoAddress:
         assert row["address"] is None
         assert row["addresses"] == []
         assert row["address_missing"] is True
+
+    def test_a_worker_answer_that_is_not_text_does_not_break_the_page(self):
+        reg = _run_registry([_worker(1, "A", ["mysterium"])], {1: [{"slug": "mysterium", "address": 7}]})
+        assert {e["slug"]: e for e in reg["entries"]}["mysterium"]["address_missing"] is False

@@ -47,10 +47,10 @@ logger = logging.getLogger(__name__)
 MODELS = ("external", "internal", "minted", "unknown")
 
 
-def _is_zero_address(address: str) -> bool:
+def _is_zero_address(address: Any) -> bool:
     """The address nobody owns. A Mysterium node names it when no payout
     address is set, and what is sent there is lost."""
-    text = address.strip()
+    text = str(address).strip()  # a worker's reply is JSON: it can hold a number
     return len(text) == 42 and text[:2] in ("0x", "0X") and all(ch == "0" for ch in text[2:])
 
 
