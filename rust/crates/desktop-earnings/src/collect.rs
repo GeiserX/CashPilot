@@ -33,6 +33,8 @@ pub const ERR_BALANCE_ACCOUNT_CHANGED: &str =
     "The saved account settings changed during the balance check. Check the balance again.";
 /// Go `collectors.KindUnread`.
 pub const KIND_UNREAD: &str = "unread";
+/// An error that an earlier version saved because it had no key for the service. This version has it.
+pub const KIND_EARLIER_VERSION: &str = "earlier_version";
 /// The event the window refreshes earnings on.
 pub const EVENT_EARNINGS_CHANGED: &str = "earnings:changed";
 
@@ -712,6 +714,11 @@ impl EarningsApp {
         let mut seen = BTreeSet::new();
         slugs.retain(|slug| self.collects(slug) && seen.insert(slug.clone()));
         slugs
+    }
+
+    /// Whether the next check reads the balance of this service on this computer.
+    pub(crate) fn will_read(&self, slug: &str) -> bool {
+        self.joined_in_memory() == Ok(false) && self.collected_slugs().iter().any(|s| s == slug)
     }
 
     /// [`Self::collect_all`] for the services of one round. The balance of the others is new enough.

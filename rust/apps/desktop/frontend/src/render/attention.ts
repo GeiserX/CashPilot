@@ -17,7 +17,7 @@ import { accountLink, type UseSnapshot, useStateOf } from "./domain.js";
 import { ht, t } from "./i18n.js";
 import { notReady, notReadyLine } from "./not_ready.js";
 import { discontinuedSlugs, lastKnownBalance, offeredFence, serviceName } from "./not_offered.js";
-import { dockerBlocked, dockerBlockedNote, runtimeAttention, runtimeState, type RuntimeInput } from "./runtime_state.js";
+import { dockerBlocked, dockerBlockedNote, dockerIsOff, runtimeAttention, runtimeState, type RuntimeInput } from "./runtime_state.js";
 
 export interface AttentionInput {
   runtime: RuntimeInput;
@@ -237,6 +237,17 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
       });
       continue;
     }
+    if (record.errorKind === "earlier_version") {
+      // An old reading of a version that could not do it. The login was never tried.
+      items.push({
+        level: "warn",
+        tag: t("attention.tag.noReading"),
+        what: nameOf(record.platform),
+        why: escapeHtml(record.error),
+        actions: retry,
+      });
+      continue;
+    }
     items.push({
       level: "warn",
       tag: t("attention.tag.noReading"),
@@ -273,8 +284,11 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
   }
 
   // The LAN fence. With isolation off nothing is said: that is the user's choice in
-  // Settings, and the Settings help names what it costs.
-  if (fence && !fence.mode && fence.setting !== "off" && fence.state === "failed") {
+  // Settings, and the Settings help names what it costs. Without Docker a check cannot work, so
+  // a failed one is no fault of the fence: the Docker row says what is missing.
+  if (fence && fence.state === "failed" && dockerIsOff(input.runtime)) {
+    // No row.
+  } else if (fence && !fence.mode && fence.setting !== "off" && fence.state === "failed") {
     // The check itself failed (Docker did not answer), so no mode was settled.
     items.push({
       level: "fail",

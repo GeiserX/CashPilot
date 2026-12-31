@@ -60,7 +60,15 @@ function waitsFor(error: unknown): string {
 }
 
 /** Rust will not start with the data it found. Asking again gives the same answer. */
-export class StartRefused extends Error {}
+export class StartRefused extends Error {
+  /** cannotReplace: this version leaves the folder to the earlier one, on purpose. */
+  constructor(message: string, readonly cannotReplace = false) {
+    super(message);
+  }
+}
+
+/** The reasons of a refusal on purpose (handover/guard.rs). Their text says everything. */
+const CANNOT_REPLACE = ["feature_missing", "feature_unknown"];
 
 /**
  * The start has three ends. Still running: the boot waits and asks again, so no event
@@ -71,6 +79,7 @@ export function startNote(start: TakeoverStatus): string {
   if (start.state === "pending") {
     throw start.reason === "waits" ? new StillWaiting(start.detail) : new Error(STILL_STARTING);
   }
+  if (CANNOT_REPLACE.includes(start.reason) && start.detail) throw new StartRefused(start.detail, true);
   throw new StartRefused([start.reason, start.detail].filter(Boolean).join(": "));
 }
 
@@ -87,7 +96,8 @@ export function renderFailed(error: unknown): string {
     : errorText(error);
   const refused = error instanceof StartRefused;
   // A slow start has not failed: a user who reads that could close the app in the middle of it.
-  const heading = ht(slow ? "boot.starting.title" : "boot.failed.title");
+  const cannotReplace = error instanceof StartRefused && error.cannotReplace;
+  const heading = ht(slow ? "boot.starting.title" : cannotReplace ? "boot.refused.cannotReplace" : "boot.failed.title");
   return `<main class="center" data-boot="failed"><section class="panel"><h1>${heading}</h1><div role="alert">${refused ? `<p>${ht("boot.refused.body")}</p>` : ""}<pre>${escapeHtml(text)}</pre></div>${refused ? "" : `<div class="gate-actions"><button class="btn btn-primary" type="button" data-boot-retry>${ht("boot.failed.retry")}</button></div>`}</section></main>`;
 }
 
