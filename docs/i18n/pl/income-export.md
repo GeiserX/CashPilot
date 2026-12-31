@@ -1,5 +1,5 @@
 ---
-source_hash: 345ff0f4f61d
+source_hash: b8e19091a168
 ---
 # Eksport dochodów do celów podatkowych { #income-export-for-taxes }
 
@@ -81,7 +81,7 @@ Przykład używa zmyślonych kwot.
 | Fee Amount, Fee Currency | Puste. CashPilotClub nie zapisuje opłat. |
 | Net Worth Amount, Net Worth Currency | Wartość w wybranej walucie. Jeśli brakuje tego kursu, wartość jest w USD. Oba pola są puste, gdy coin nie miał ceny, a Koinly używa wtedy własnej ceny. Wiersz miesięczny ma wartość tylko wtedy, gdy każdy odczyt w nim ma wartość w tej samej walucie. |
 | Tag | mining dla usług kopania, reward dla usług DePIN oraz other income dla usług przepustowości, przestrzeni dyskowej i mocy obliczeniowej. Koinly liczy wszystkie trzy jako dochód. |
-| Description | CashPilot, identyfikator usługi oraz metoda wypłaty albo miesiąc, który obejmuje wiersz, od jego pierwszego do ostatniego dnia. |
+| Description | `CashPilot:`, identyfikator usługi oraz metoda wypłaty albo miesiąc, który obejmuje wiersz, od jego pierwszego do ostatniego dnia. |
 | TxHash | Puste. CashPilotClub nie zapisuje hashy transakcji. |
 
 Koinly wycenia raport podatkowy według liczby transakcji w roku podatkowym: do 100, 1000, 3000 lub 10 000. [Plany podatkowe Koinly](https://support.koinly.io/en/articles/9856841-tax-plans) Odczyty zarobków przychodzą mniej więcej raz dziennie dla każdej usługi, więc jeden wiersz na odczyt daje dla 10 usług około 3650 wierszy rocznie. Dlatego plik memoriałowy ma jeden wiersz na każdy miesiąc, usługę, coin i rodzaj: około 120 wierszy rocznie dla 10 usług. Każdy odczyt dostaje wartość ze swojego dnia, zanim CashPilotClub doda go do miesiąca. Gdy każdy odczyt ma wartość, łączna wartość miesiąca jest więc taka sama jak w CashPilotClub CSV. Ceną jest data: Koinly widzi, że coiny wpływają ostatniego dnia miesiąca. Użyj CashPilotClub CSV, jeśli musisz zgłosić każdy wpływ w jego własnym dniu.
@@ -149,4 +149,4 @@ Przekonwertuj wiersze dochodów do zwykłego formatu CSV CoinTracking. Custom Im
 
 Ustaw Type na Income lub Mining, zależnie od przypadku. Przypisz amount do Buy Amount, coin do Buy Currency, a service do Comment. Pola Sell zostaw puste. Sformatuj Date jako DD.MM.YYYY HH:MM:SS. Eksport podaje dzień UTC, więc jako godzinę użyj 00:00:00. Używaj etykiet typów w języku swojego konta. [Zwykły format CSV CoinTracking](https://cointracking.freshdesk.com/en/support/solutions/articles/29000038366-how-can-i-import-2gether-csv-data-into-cointracking-)
 
-Nie masz jeszcze konta CoinTracking? Ten link rejestracyjny daje 10% zniżki na każdy płatny plan: https://cointracking.info?ref=G962413. To link polecający. CoinTracking płaci projektowi CashPilotClub 20% tego, co zapłacisz, a ciebie nie kosztuje to więcej.
+Nie masz jeszcze konta CoinTracking? Ten link rejestracyjny daje 10% zniżki na każdy płatny plan: <https://cointracking.info?ref=G962413>. Link polecający: CashPilotClub może otrzymać prowizję bez dodatkowych kosztów dla Ciebie.

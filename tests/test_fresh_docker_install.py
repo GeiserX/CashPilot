@@ -29,7 +29,7 @@ def installer(tmp_path):
     tools.mkdir()
     for name, content in {
         "curl": 'printf "%s" "$COMPOSE_FIXTURE" > "${@: -1}"',
-        "docker": 'if [ "$1" = "compose" ] && [ "$2" = "version" ]; then echo "v2.33.0"; exit 0; fi\nif [ "$1" = "volume" ] && [ "$2" = "ls" ]; then exit 0; fi\nprintf "%s\\n" "$*" >> "$INSTALL_LOG"',
+        "docker": 'if [ "$1" = "compose" ] && [ "$2" = "version" ]; then echo "v2.33.0"; exit 0; fi\nif [ "$1" = "volume" ] && [ "$2" = "ls" ]; then exit 0; fi\nif [ "$4" = "port" ]; then [ -n "${PUBLISHED:-}" ] || exit 1; echo "$PUBLISHED"; exit 0; fi\nprintf "%s\\n" "$*" >> "$INSTALL_LOG"',
     }.items():
         executable = tools / name
         executable.write_text(f"#!/usr/bin/env bash\n{content}\n", encoding="utf-8")
@@ -61,6 +61,26 @@ def test_fresh_install_can_be_rerun_without_fetching_or_overwriting_compose(inst
         "compose -f docker-compose.yml up -d --pull missing",
         "compose -f docker-compose.yml pull --quiet",
         "compose -f docker-compose.yml up -d --pull missing",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("published", "shown"),
+    [
+        ("127.0.0.1:8088", "http://127.0.0.1:8088"),
+        ("0.0.0.0:8080", "http://localhost:8080"),
+        ("[::]:8080", "http://localhost:8080"),
+        ("0.0.0.0:8088\n[::]:8088", "http://localhost:8088"),
+        ("", "http://localhost:8080"),
+    ],
+)
+def test_install_ends_with_the_address_and_how_to_read_the_token(installer, published, shown):
+    result = installer(PUBLISHED=published)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.decode().splitlines()[-3:] == [
+        f"Dashboard: {shown}",
+        "On a first install, the setup token is in the server's log. Read it with:",
+        "  docker logs cashpilot-ui 2>&1 | grep 'Setup token'",
     ]
 
 

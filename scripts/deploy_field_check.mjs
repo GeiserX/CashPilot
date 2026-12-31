@@ -38,7 +38,7 @@ const lift = (params, names, prelude = '', unreached = []) => {
   return new Function(...params, `${code}\nreturn ${names.at(-1)};`);
 };
 
-const fillDeployRisk = lift(['api', 'escapeHtml'], ['citationLink', 'fillDeployRisk'])(
+const fillDeployRisk = lift(['api', 'escapeHtml'], ['webLink', 'citationLink', 'fillDeployRisk'])(
   async () => ({
     mining: { dev_fee_percent: 0, dev_fee_source: 'https://example.com/?a=1&b=2', pool_fee_note: '<untrusted>' },
   }),
@@ -54,7 +54,7 @@ assert.match(riskBody.innerHTML, /https:\/\/example.com\/\?a=1&amp;b=2/);
 assert.match(riskBody.innerHTML, /CashPilotClub lists tracked pool balances as accrued/);
 console.log('A miner shows its fee, source and pool note before deploy.');
 
-const fillInternalRisk = lift(['api', 'escapeHtml'], ['citationLink', 'fillDeployRisk'])(
+const fillInternalRisk = lift(['api', 'escapeHtml'], ['webLink', 'citationLink', 'fillDeployRisk'])(
   async () => ({
     mining: { dev_fee_percent: 0, dev_fee_source: 'https://example.com/', payout_model: 'internal' },
   }),
@@ -66,7 +66,7 @@ assert.match(internalBody.innerHTML, /keeps your balance in its account until yo
 assert.doesNotMatch(internalBody.innerHTML, /Payouts arrive in your wallet/);
 console.log('A pool that holds the balance does not promise wallet payouts.');
 
-const failedRisk = lift(['api', 'escapeHtml', 'console'], ['citationLink', 'fillDeployRisk'])(
+const failedRisk = lift(['api', 'escapeHtml', 'console'], ['webLink', 'citationLink', 'fillDeployRisk'])(
   async () => { throw new Error('unavailable'); }, escapeHtml, {warn() {}},
 );
 const failedBody = {innerHTML: ''};
@@ -76,6 +76,24 @@ test('a failed risk request leaves a visible warning', async () => {
   assert.equal(failedCard.style.display, '');
   assert.match(failedBody.innerHTML, /deploy-risk-unknown/);
   assert.match(failedBody.innerHTML, /Could not check deployment risks/);
+});
+
+test('network advice is only for a service that runs in Docker', async () => {
+  const advice = {attribution: {headline: 'Traffic notice'}, isolation: {summary: 'Use a bridge'}};
+  const shown = async (dataset, risk) => {
+    const body = {innerHTML: ''};
+    const card = {dataset: {slug: 'sample', ...dataset}, style: {display: 'none'}, querySelector: () => body};
+    await lift(['api', 'escapeHtml', 'console'], ['webLink', 'citationLink', 'fillDeployRisk'])(
+      async () => { if (!risk) throw new Error('unavailable'); return risk; }, escapeHtml, {warn() {}},
+    )(card);
+    return card.style.display === 'none' ? '' : body.innerHTML;
+  };
+  assert.match(await shown({}, advice), /Traffic notice[^]*Use a bridge/);
+  assert.equal(await shown({noImage: ''}, advice), '');
+  assert.equal(await shown({noImage: ''}, null), '', 'no warning about risks that do not apply');
+  const miner = await shown({noImage: ''}, {...advice, mining: {dev_fee_percent: 1, payout_model: 'internal'}});
+  assert.match(miner, /Miner fee: 1%/);
+  assert.doesNotMatch(miner, /Traffic notice|Use a bridge/);
 });
 
 const warnings = [];
@@ -173,7 +191,12 @@ test('an Instances edit during preflight does not change the deployed count', as
 
 // A secret field with a pattern renders the pattern and asks the browser for
 // a new secret, never a saved one; a plain field renders neither.
-const render = lift(['escapeHtml', '_isOwner'], ['isIdentityField', 'identityPickButton', 'envInputFields'], '', ['walletSeedField'])(escapeHtml, true);
+const render = lift(
+  ['escapeHtml', '_isOwner'],
+  ['isIdentityField', 'identityPickButton', 'onlineDeployWorkers', 'workerCopies', 'runsOn', '_skipRemoveAdvice', '_changeSettingHint', 'envInputFields'],
+  'const _detailSvc = null;\nconst _detailWorkers = [];\nconst _setupServices = new Map();\nconst _NO_REMOVE_ADVICE_SLUGS = new Set();',
+  ['walletSeedField'],
+)(escapeHtml, true);
 const envs = [
   { key: 'API_KEY', label: 'API key', secret: true, required: true, pattern: '[a-f0-9-]+' },
   { key: 'EMAIL', label: 'Email', secret: false, required: true },
@@ -276,7 +299,7 @@ assert.deepEqual(shownLinks.at(-1), [], 'no device_link, nothing to link');
 // The step itself: the id, a copy button and the link, after the status row.
 let inserted = '';
 const docStub = { getElementById: () => null };
-const show = lift(['document', 'escapeHtml', '_deviceLinkUrls'], ['hasReferral', 'accountLink', '_showDeviceLink'])(docStub, escapeHtml, new Map());
+const show = lift(['document', 'escapeHtml', '_deviceLinkUrls'], ['hasReferral', 'webLink', 'accountLink', '_showDeviceLink'])(docStub, escapeHtml, new Map());
 show('earnapp', { parentElement: { insertAdjacentHTML: (where, html) => { inserted = `${where}|${html}`; } } }, [link]);
 assert.match(inserted, /^afterend\|/);
 assert.match(inserted, /Link this device to your account/);

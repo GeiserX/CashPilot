@@ -3103,6 +3103,10 @@
     "text": "Disponibile",
     "source": "e674447337e8"
   },
+  "app.dep.change_setting_remove": {
+    "text": "Per cambiare un’impostazione, rimuovi {name} da questa macchina e distribuisci di nuovo {name}. Rimuovendo {name} si perdono impostazioni salvate, accesso e rotta proxy, quindi annotali prima.",
+    "source": "b9ca51897e63"
+  },
   "app.dep.copy_old_name": {
     "text": "• {box}: {copy} ha ancora il vecchio nome o id del dispositivo",
     "source": "8485f602d286"
@@ -3134,6 +3138,10 @@
   "app.dep.fill_required": {
     "text": "Compila tutti i campi obbligatori",
     "source": "05390cdedaec"
+  },
+  "app.dep.form_no_edit_running": {
+    "text": "A meno che tu non cambi il numero di copie, questo modulo non modifica una macchina che esegue già {name}.",
+    "source": "c94adbcbb15e"
   },
   "app.dep.instances": {
     "text": "Istanze",
@@ -5608,12 +5616,12 @@
     "source": "b721dd13bb26"
   },
   "app.update.proxy_copy": {
-    "text": "Oppure copia le righe da \"# BEGIN socket proxy policy\" a \"# END socket proxy policy\", e le righe CASHPILOT_PROXY_POLICY, da",
-    "source": "663da6cdd44f"
+    "text": "Consulta il file compose della release per l'immagine del proxy del socket corrispondente:",
+    "source": "e3cd1884a181"
   },
   "app.update.proxy_policy": {
-    "text": "La policy del socket proxy è più vecchia di quanto questo worker ({release}) richieda, quindi alcune chiamate Docker potrebbero essere rifiutate. Un aggiornamento dell'immagine non la cambia mai: si trova nel tuo file compose. Esegui questo accanto al tuo file compose, controlla il diff, usa il nuovo file al posto del tuo, poi esegui il secondo comando (con il tuo -f se ne usi uno):",
-    "source": "b2ee26fdf77a"
+    "text": "L'immagine del proxy del socket è più vecchia di quella richiesta da questo worker ({release}), quindi alcune chiamate Docker potrebbero essere rifiutate. Sostituisci l'intero servizio cashpilot-socket-proxy nel tuo file compose con quello del file compose della release qui sotto. Una definizione 3.x (immagine codeswhat/sockguard, policy in configs:, riga di bind mount SOCKGUARD_*) non può avviarsi con la nuova immagine; i passaggi sono in UPGRADING.md. Poi scarica le immagini e ricrea entrambi i container:",
+    "source": "38385f41bb36"
   },
   "app.update.proxy_policy_unraid": {
     "text": "L'immagine del proxy del socket è più vecchia di quella richiesta da questo worker ({release}), quindi alcune chiamate Docker potrebbero essere rifiutate. In Unraid, modifica il container del proxy del socket CashPilotClub, imposta Repository sul valore qui sotto, rimuovi eventuali Post Arguments 3.x e fai clic su Apply:",
@@ -5931,6 +5939,10 @@
     "text": "Installa l'app sul tuo dispositivo, poi CashPilotClub monitorerà automaticamente i tuoi guadagni.",
     "source": "d4e3415006ef"
   },
+  "app.wiz.install_no_reader": {
+    "text": "Set it up with the provider's own instructions. CashPilotClub cannot read its balance, so check your earnings on the provider's dashboard.",
+    "source": "000000000000"
+  },
   "app.wiz.load_failed": {
     "text": "Impossibile caricare i servizi. L'API è in esecuzione?",
     "source": "0145550acbc6"
@@ -5990,6 +6002,10 @@
   "app.wiz.platform_only": {
     "text": "Solo {platforms}: monitoraggio dei guadagni disponibile",
     "source": "32e4c4d21017"
+  },
+  "app.wiz.platform_only_no_reader": {
+    "text": "{platforms} only — check your earnings on the provider's dashboard",
+    "source": "000000000000"
   },
   "app.wiz.pool_html": {
     "text": "<strong>Pool monitorato.</strong> CashPilotClub non esegue alcun miner per questo servizio. Punta il tuo miner al pool, poi salva il tuo indirizzo di pagamento e CashPilotClub leggerà il saldo che il pool tiene per te.",
@@ -7572,8 +7588,8 @@
     "source": "a3188d23d503"
   },
   "err.orchestrator.install_reads_settings_outside_your": {
-    "text": "Questa installazione legge le impostazioni da {outside}, fuori dalla tua cartella compose, e il proxy del socket Docker non permette all'helper di aggiornamento di leggerlo. Aggiungi la cartella del file a {bind_mounts_env} in quel file di impostazioni, poi esegui una volta docker compose up -d, oppure aggiorna a mano: {manual_update}",
-    "source": "246ae058294e"
+    "text": "Questa installazione legge le impostazioni da {outside}, fuori dalla tua cartella compose, e il proxy del socket Docker non permette all'helper di aggiornamento di leggerlo. Aggiungi il percorso completo del file di impostazioni (per esempio /opt/stack/.env), non la sua cartella, a {bind_mounts_env} in quel file di impostazioni, poi esegui una volta docker compose up -d, oppure aggiorna a mano: {manual_update}",
+    "source": "6145d1e387ab"
   },
   "err.orchestrator.install_reads_settings_path_update": {
     "text": "Questa installazione legge le impostazioni da {env_files}, un percorso che l'helper di aggiornamento non può montare. Aggiorna invece dalla tua cartella compose: {manual_update}",
@@ -8560,8 +8576,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "Su un computer con <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>, scegli <strong>Unisciti al mio CashPilotClub</strong> (al primo avvio, oppure in Impostazioni sotto <strong>Come funziona questo computer</strong>). Premi <strong>Copia</strong> qui sotto e incolla il blocco in <strong>Incolla da Aggiungi una macchina</strong>. In Desktop 1.7.0 l’opzione per unirsi al server si chiama «Join my CashPilot».",
-    "source": "70fd9b0e69cb"
+    "text": "Su un computer con <a href=\"https://cashpilot.club/download/\">CashPilotClub Desktop</a>, scegli <strong>Unisciti al mio CashPilotClub</strong> (al primo avvio, oppure in Impostazioni sotto <strong>Come funziona questo computer</strong>). Premi <strong>Copia</strong> qui sotto e incolla il blocco in <strong>Incolla da Aggiungi una macchina</strong>. In Desktop 1.7.0 l’opzione per unirsi al server si chiama «Join my CashPilot».",
+    "source": "0c998ef6e8f3"
   },
   "fleet.add.docker_env": {
     "text": "Per i worker Docker, imposta queste variabili d'ambiente:",
@@ -9758,6 +9774,14 @@
   "fleet.iso.not_caught": {
     "text": "non intercettato",
     "source": "5dc401f885e4"
+  },
+  "fleet.iso.not_tested": {
+    "text": "non testato",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "L'app di guadagno non aveva modo di inviare nulla a questo indirizzo, per esempio perché la sua rete non ha IPv6. Questa riga non dimostra nulla, né in un senso né nell'altro.",
+    "source": "4d8ed3648181"
   },
   "fleet.iso.nothing": {
     "text": "niente",
@@ -11096,12 +11120,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "Dimenticare le impostazioni importate per {slug}? I container in esecuzione non vengono toccati. Importando di nuovo lo stesso file tornano indietro.",
-    "source": "36276ae72fbf"
+    "text": "Dimenticare le impostazioni importate per {slug}? I container in esecuzione non vengono toccati. Importando di nuovo lo stesso file torna ciò che proveniva dal file, ma i valori che hai inserito a mano vanno digitati di nuovo.",
+    "source": "b26538bfde63"
   },
   "import.forget.done": {
-    "text": "Impostazioni importate per {slug} dimenticate. Importa di nuovo lo stesso file per recuperarle.",
-    "source": "74083b28d036"
+    "text": "Impostazioni importate per {slug} dimenticate. Importa di nuovo lo stesso file per recuperare ciò che proveniva dal file; i valori che hai inserito a mano vanno digitati di nuovo.",
+    "source": "9493b6d06394"
   },
   "import.none": {
     "text": "Questi file non configurano alcun servizio che CashPilotClub possa trasferire.",
@@ -11330,6 +11354,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "La connessione di prova di un'app di guadagno non è stata fermata dalla regola di CashPilotClub per {ranges}. Qualcosa su questo host instrada quel traffico aggirando la barriera.",
     "source": "04424739c4cc"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "Un'app di guadagno non ha potuto inviare la sua connessione di prova per {ranges}, quindi nulla dimostra che la barriera di CashPilotClub scarti quel traffico.",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "Questo host",

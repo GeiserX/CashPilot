@@ -1,13 +1,15 @@
 ---
-source_hash: 394dce27a20d
+source_hash: e458c584526e
 ---
 # Bắt đầu { #getting-started }
 
 ## Yêu cầu { #prerequisites }
 
-- **Docker** với **plugin Compose v2, phiên bản 2.23.1 trở lên**. Kiểm tra
-  bằng `docker compose version`. Các phiên bản cũ hơn không đọc được cấu hình
-  nội tuyến trong file compose. Docker Desktop đã có sẵn plugin này. Trên Docker
+- **Docker** với **plugin Compose v2, phiên bản 2.24.0 trở lên**. Kiểm tra
+  bằng `docker compose version`. Các phiên bản cũ hơn dừng lại ở những dòng khiến
+  file `.env` trở thành tùy chọn. Nếu bạn có phiên bản từ 2.20.1 đến 2.23.3, ví dụ trên một
+  NAS Synology, hãy dùng [file dành cho các phiên bản cũ hơn](older-docker-compose.md).
+  Docker Desktop đã có sẵn plugin này. Trên Docker
   Engine thuần trên Linux, hãy cài nó từ kho gói của Docker
   (<https://docs.docker.com/compose/install/linux/>). Trên macOS dùng Colima,
   hãy cài nó bằng Homebrew rồi liên kết nó thành plugin của Docker:
@@ -41,20 +43,19 @@ source_hash: 394dce27a20d
 
 Chạy [lệnh cài đặt Docker có xác minh tệp](https://github.com/GeiserX/CashPilot#quick-start) trong Bash. Lệnh tạo thư mục `cashpilot` và khởi động ứng dụng. Chạy các lệnh Compose sau đó từ thư mục này.
 
-Lệnh này khởi động ba container chạy lâu dài. Trước chúng, container chạy một lần
-`cashpilot-migrate` chạy và thoát với mã 0 ở mỗi lần `up`, nên
-`docker compose ps -a` hiển thị nó là `Exited (0)`. Điều đó là bình thường.
+Lệnh này khởi động ba container chạy lâu dài.
 
 | Container | Cổng | Mục đích |
 |-----------|------|---------|
-| **cashpilot-migrate** | không có | Chạy một lần rồi thoát. Nó chuyển dữ liệu mà một bản phát hành cũ đã tạo sang các volume mà socket proxy chấp nhận, và không có gì để làm trên bản cài mới |
-| **cashpilot-ui** | 8080 | Bảng điều khiển web, thu thập thu nhập, danh mục dịch vụ |
+| **cashpilot-ui** | 8080 (8443 tùy chọn bật) | Bảng điều khiển web, thu thập thu nhập, danh mục dịch vụ. Cổng 8443 là [cổng đội máy](fleet.md#the-fleet-port) tùy chọn bật (bỏ dấu chú thích trong `docker-compose.yml` cho các máy từ xa): chỉ TLS, không bao giờ là bảng điều khiển |
 | **cashpilot-worker** | 8081 | Agent Docker triển khai và giám sát container của các dịch vụ |
 | **cashpilot-socket-proxy** | không có | Giữ Docker socket và đưa cho worker một bản đã lọc ([Mặc định bảo mật](security-defaults.md)) |
 
 ### 2. Mở bảng điều khiển { #2-open-the-dashboard }
 
 Mở [http://localhost:8080](http://localhost:8080) trong trình duyệt. Vì chưa có tài khoản nào, bạn sẽ đến trang chào mừng, nơi tạo tài khoản chủ sở hữu.
+
+Trên một máy chủ không có màn hình, bảng điều khiển chỉ lắng nghe trên loopback của máy chủ đó. Trước tiên hãy mở một đường hầm từ máy tính của bạn, rồi truy cập `http://localhost:8080` trên máy tính đó: `ssh -L 8080:localhost:8080 <your-server>`.
 
 !!! tip "Cổng 8080 đã bị dùng?"
     Chọn một cổng khác trên máy chủ trong file `.env` nằm cạnh `docker-compose.yml`,
@@ -65,7 +66,7 @@ Mở [http://localhost:8080](http://localhost:8080) trong trình duyệt. Vì ch
     docker compose up -d
     ```
 
-    Sau đó mở http://localhost:8088. Hãy giữ giá trị này trong `.env`, vì
+    Sau đó mở `http://localhost:8088`. Hãy giữ giá trị này trong `.env`, vì
     bản cập nhật trong ứng dụng đọc file đó chứ không đọc shell của bạn. (`printf` bắt đầu bằng
     một ký tự xuống dòng để dòng mới không bao giờ dính vào dòng cuối của một `.env` đã có.)
 
@@ -73,6 +74,10 @@ Mở [http://localhost:8080](http://localhost:8080) trong trình duyệt. Vì ch
     `${CASHPILOT_UI_PORT:-8080}:8080`. File của v1.61 trở về trước ghi cứng
     `8080:8080` và bỏ qua biến này. Hãy tải file hiện tại, hoặc
     giữ ánh xạ cổng bạn đã tự sửa: bản cập nhật trong ứng dụng cũng chấp nhận cách đó.
+
+Với một thiết bị khác trên mạng của bạn, xem [Bind bảng điều khiển vào một địa chỉ
+LAN](configuration.md#bind-the-dashboard-to-a-lan-address) hoặc
+[HTTPS cho bảng điều khiển với Caddy hoặc nginx](configuration.md#dashboard-https-with-caddy-or-nginx).
 
 !!! warning "Cần mã thiết lập cho lần chạy đầu"
     Ở lần khởi động đầu tiên, CashPilotClub tạo một mã thiết lập dùng một lần và in nó ra nhật ký của container **cashpilot-ui**:
@@ -84,9 +89,10 @@ Mở [http://localhost:8080](http://localhost:8080) trong trình duyệt. Vì ch
     Tìm một dòng giống như:
 
     ```
-    FIRST-RUN SETUP: no account exists yet. Open /register and enter this
-    one-time setup token to create the owner account: <token>
+    Setup token to create the owner account: <token>  (first run: ...)
     ```
+
+    Để chỉ in dòng đó: `docker compose logs cashpilot-ui | grep "Setup token"`.
 
     Sao chép mã đó vào trường **Setup token** (Mã thiết lập) ở bước **Owner account** (Tài khoản chủ sở hữu) của trang chào mừng, cùng với tên người dùng và mật khẩu, để tạo tài khoản đầu tiên (chủ sở hữu). Mã này chỉ hiện trong nhật ký, không bao giờ trong URL, và bị hủy vĩnh viễn khi tài khoản chủ sở hữu đã tồn tại.
 
@@ -149,7 +155,7 @@ Cổng web của UI bên trong container cố định là `8080` (đặt qua `CM
 | `CASHPILOT_API_KEY` | -- | Phải khớp với khóa ghi danh của UI. Chỉ cần để ghi danh; sau đó worker dùng khóa riêng của nó |
 | `CASHPILOT_WORKER_NAME` | *(hostname)* | Tên hiển thị của worker này trong bảng điều khiển đội máy |
 | `CASHPILOT_WORKER_URL` | *(tự phát hiện)* | URL mà UI dùng để kết nối tới worker này, ví dụ `http://192.168.1.50:8081`. Hãy đặt rõ cho đội máy trải trên nhiều máy chủ: việc tự phát hiện có thể báo một IP nội bộ của container mà UI không kết nối được |
-| `CASHPILOT_WORKER_BIND_ADDR` | `127.0.0.1` | **Chỉ dành cho compose của đội máy và worker từ xa** (`docker-compose.fleet.yml`): giao diện mạng của máy chủ mà cổng API Docker-socket của worker được công bố, mặc định là loopback. `docker-compose.yml` mặc định hoàn toàn không công bố cổng 8081. API của worker có thể triển khai/dừng bất kỳ container nào (= quyền root trên máy chủ), nên với worker từ xa hãy bind vào một giao diện riêng/VPN (ví dụ một IP Tailscale), **không bao giờ** vào IP công khai |
+| `CASHPILOT_WORKER_BIND_ADDR` | `127.0.0.1` | **Compose của worker từ xa (`docker-compose.worker.yml`)**: giao diện mạng của máy chủ mà cổng API Docker-socket của worker được công bố, mặc định là loopback. `docker-compose.yml` mặc định hoàn toàn không công bố cổng 8081. API của worker có thể triển khai/dừng bất kỳ container nào (= quyền root trên máy chủ), nên với worker từ xa hãy bind vào một giao diện riêng/VPN (ví dụ một IP Tailscale), **không bao giờ** vào IP công khai |
 | `CASHPILOT_PORT` | `8081` | Cổng mà worker **thông báo** cho UI. Nó *không* thay đổi cổng lắng nghe, vốn cố định bởi `CMD` của image; xem [tài liệu tham khảo cấu hình](configuration.md) |
 
 ### Ví dụ Docker Compose { #docker-compose-example }
@@ -190,13 +196,14 @@ những container có image thay đổi. Các file compose được phát hành 
 image mới nhất trước.
 
 **Từ bảng điều khiển.** **Settings** (Cài đặt), **About and updates** (Giới thiệu và cập nhật) chạy cùng hai
-lệnh đó cho bạn từ một container trợ giúp tồn tại trong thời gian ngắn. Container trợ giúp đọc các
+lệnh đó cho bạn từ một container trợ giúp tồn tại trong thời gian ngắn. Mỗi máy chủ bắt đầu ở
+**Announce only** (Chỉ thông báo): CashPilotClub hiển thị các bản phát hành mới của nó và không bao giờ cập nhật máy chủ đó. Đặt
+**Updates from CashPilotClub** (Cập nhật từ CashPilotClub) thành **Allowed** (Cho phép) cho máy chủ đó trong cùng thẻ để
+có nút. Container trợ giúp đọc các
 file compose của bạn và `.env` nằm cạnh chúng (hoặc các file bạn đã truyền bằng
 `--env-file`), không bao giờ đọc shell mà bạn dùng để khởi động CashPilotClub. Giả sử bạn khởi động nó bằng `CASHPILOT_UI_PORT=8088 docker compose up -d`.
 Bản cập nhật sẽ đưa bảng điều khiển về lại cổng 8080, nên nó dừng lại và cho bạn biết lý do
 thay vì làm vậy. Hãy đưa giá trị đó vào `.env` và nút sẽ hoạt động.
-
-Mỗi máy chủ bắt đầu ở **Announce only** (Chỉ thông báo): CashPilotClub hiển thị các bản phát hành mới của nó và không bao giờ cập nhật nó. Đặt **Updates from CashPilotClub** (Cập nhật từ CashPilotClub) thành **Allowed** (Cho phép) cho máy chủ đó trong cùng thẻ để có nút.
 
 !!! note "Bạn **không** cần build lại"
     CashPilotClub phát hành sẵn các image đa kiến trúc trên Docker Hub
@@ -216,8 +223,8 @@ cả hai), và xóa `pull_policy: always`. Xem các tag trên
 
 Để chuyển sang một dòng phiên bản mới hơn, hãy sửa cả hai tag: trên máy chủ UI trước, rồi trên
 mọi máy chủ worker. Hãy đọc
-[UPGRADING.md](upgrading.md)
-trước, vì một bản phát hành lớn như 3.0 có các bước riêng.
+[các bước phát hành trong UPGRADING.md](upgrading.md) trước. Ngay cả một lần nâng cấp
+phiên bản nhỏ cũng có thể đòi hỏi thay đổi trong file compose của bạn.
 
 ### Tự động cập nhật (tùy chọn) { #automating-updates-optional }
 
@@ -291,8 +298,10 @@ sau khi bạn chuyển sang phiên bản mới hơn, nên `prune` bỏ qua nó. 
 | `drumsergio/cashpilot-earnapp` | Mục EarnApp trong danh mục |
 | `drumsergio/cashpilot-anyone` | Mục Anyone Protocol trong danh mục |
 
-Image cũ được ghim theo digest có thể trở thành image lơ lửng trong kho image cổ điển.
-Kho image containerd có thể giữ lại tham chiếu cũ. Tìm tham chiếu bằng `docker image ls --digests`, kiểm tra rằng không có container nào dùng nó, rồi xóa đúng tham chiếu đó
+Điều tương tự áp dụng cho image của một dịch vụ bạn đã gỡ bỏ: tag của nó vẫn còn cho đến khi bạn
+xóa. Một image trong danh mục được ghim theo digest, như MystNodes hoặc ProxyBase,
+có thể trở thành image lơ lửng trong kho image cổ điển và bị xóa ở bước 1.
+Kho image containerd có thể giữ lại tham chiếu digest cũ sau khi bạn đổi digest. Tìm tham chiếu bằng `docker image ls --digests`, kiểm tra rằng không có container nào dùng nó, rồi xóa đúng tham chiếu đó
 bằng `docker image rm repo@sha256:<old-digest>`.
 
 Giữ tag hiện tại và tag trước đó để có thể quay lại.
@@ -305,7 +314,7 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
-Kiểm tra xem container nào sử dụng image ngay trước khi xóa tag. Lệnh chỉ xóa tag nếu Docker không tìm thấy container nào sử dụng image đó:
+Kiểm tra xem container nào sử dụng image ngay trước khi xóa từng tag cũ. Lệnh chỉ xóa tag nếu Docker không tìm thấy container nào sử dụng image đó:
 
 ```bash
 old_tag=X.Y.Z
@@ -317,7 +326,7 @@ fi
 
 Bỏ qua `-f` và giữ image nếu Docker
 báo xung đột. Docker có thể xóa tag trong khi container vẫn dùng image nếu còn tham
-chiếu khác. Bạn có thể phải tải lại image nếu tạo lại container bằng tag đã xóa.
+chiếu khác giữ dữ liệu image. Bạn có thể phải tải lại image nếu tạo lại container bằng tag đã xóa.
 
 Cột **Host disk** (Đĩa máy chủ) của bảng điều khiển hiển thị dung lượng trống trên hệ thống file
 chứa `/data` của worker. Image thường nằm trên cùng hệ thống file đó, dưới
@@ -330,16 +339,16 @@ Hãy kiểm tra dung lượng trống trên hệ thống file chứa thư mục 
 
 ## Các dịch vụ được hỗ trợ { #supported-services }
 
-CashPilotClub hỗ trợ **<!-- n:live -->64<!-- /n --> dịch vụ** đang hoạt động hoặc ở giai đoạn beta, trong sáu nhóm:
+CashPilotClub hỗ trợ **<!-- n:live -->63<!-- /n --> dịch vụ** đang hoạt động hoặc ở giai đoạn beta, trong sáu nhóm:
 
 - **Chia sẻ băng thông** (<!-- n:bandwidth -->18<!-- /n -->): chia sẻ băng thông internet của bạn để có thu nhập thụ động
-- **DePIN** (<!-- n:depin -->16<!-- /n -->): các mạng hạ tầng vật lý phi tập trung
+- **DePIN** (<!-- n:depin -->15<!-- /n -->): các mạng hạ tầng vật lý phi tập trung
 - **Điện toán GPU** (<!-- n:compute -->7<!-- /n -->): cho thuê GPU của bạn cho các tác vụ AI và điện toán
 - **Lưu trữ** (<!-- n:storage -->3<!-- /n -->): chia sẻ dung lượng đĩa trên các mạng lưu trữ phi tập trung
 - **Đào coin** (<!-- n:mining -->19<!-- /n -->): triển khai một trình đào hoặc theo dõi một pool theo địa chỉ nhận thanh toán ([Đào coin](mining.md))
 - **Cảm biến**: truyền dữ liệu hiệu chỉnh GNSS từ một [trạm onocoy](guides/onocoy.md)
 
-Trong số đó, **<!-- n:docker -->31<!-- /n -->** có thể được triển khai và quản lý tự động qua Docker. Danh mục theo dõi <!-- n:tracked -->30<!-- /n --> dịch vụ bên ngoài (<!-- n:extension -->19<!-- /n --> tiện ích mở rộng trình duyệt, ứng dụng hoặc nút tự quản lý, <!-- n:gpu -->7<!-- /n --> nút GPU, <!-- n:mining_pools -->4<!-- /n --> pool đào coin). CashPilotClub đọc số dư của chúng ở những nơi có bộ thu thập. <!-- n:manual_miners -->3<!-- /n --> mục đào coin khác có liên kết đến hướng dẫn thiết lập bên ngoài và trang tổng quan của nhà cung cấp.
+Trong số đó, **<!-- n:docker -->31<!-- /n -->** có thể được triển khai và quản lý tự động qua Docker. Danh mục cũng theo dõi <!-- n:tracked -->29<!-- /n --> dịch vụ bên ngoài (<!-- n:extension -->18<!-- /n --> tiện ích mở rộng trình duyệt, ứng dụng hoặc nút tự quản lý, <!-- n:gpu -->7<!-- /n --> nút GPU, <!-- n:mining_pools -->4<!-- /n --> pool đào coin). CashPilotClub đọc số dư của chúng ở những nơi có bộ thu thập. <!-- n:manual_miners -->3<!-- /n --> mục đào coin khác có liên kết đến hướng dẫn thiết lập bên ngoài và trang tổng quan của nhà cung cấp.
 
 Xem toàn bộ danh mục trong mục [Hướng dẫn dịch vụ](guides/index.md).
 

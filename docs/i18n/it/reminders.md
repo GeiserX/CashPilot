@@ -1,5 +1,5 @@
 ---
-source_hash: abde8791195b
+source_hash: 52ef696e0271
 ---
 # Soldi in attesa: promemoria prima di perdere guadagni { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -12,7 +12,11 @@ i tuoi canali di notifica ricevono una notifica push prima di ogni scadenza. Un 
 data fissa, come una finestra per riscuotere, compare anche nella campanella della dashboard.
 
 CashPilotClub non riscuote né preleva mai nulla al posto tuo. Ogni promemoria porta
-alla pagina del fornitore, e sei tu ad agire lì.
+alla pagina del fornitore, e sei tu ad agire lì. Ci sono due eccezioni, entrambe
+solo dove i termini del fornitore lo consentono ed entrambe descritte in
+[Ricompense giornaliere](daily-rewards.md): una ricompensa che il proprietario riscuote dal pannello
+Daily rewards (Ricompense giornaliere), e una ricompensa che CashPilotClub riscuote da solo dopo che il
+proprietario ha attivato la riscossione automatica per quel servizio.
 
 ## Di cosa ti avvisa { #what-it-reminds-you-about }
 

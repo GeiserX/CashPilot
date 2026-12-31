@@ -22,6 +22,63 @@ commands, and [Backing up node identities](https://geiserx.github.io/CashPilot/b
 
 ---
 
+## 4.0.3: confirm an owner's password change and a new owner
+
+**What changes.** Two changes now ask the signed-in owner for their own current
+password: setting the password of an owner account with
+`POST /api/users/{id}/password`, and making somebody an owner with
+`PATCH /api/users/{id}`.
+
+- The request takes the password in a new field, `step_up_password`. Without it,
+  the answer is 403 and `detail.error` is `step_up_required`. With a wrong
+  password, `detail.error` is `step_up_failed`.
+- After five wrong passwords in five minutes, the answer is 429 with a
+  `Retry-After` header. `POST /api/users/me/password`, the change of your own
+  password, now has the same limit.
+- Nothing changes for viewer and writer accounts: an owner still sets their
+  password and role without a confirmation. The admin API key still cannot set an
+  owner's password or make an owner.
+
+**What to do.** Nothing if you use the dashboard. If a script signs in as an
+owner and makes one of these two changes, send that owner's current password as
+`step_up_password`. If you lost the owner's password,
+`docker exec cashpilot-ui python -m app.users reset-password <name>` works as before and
+does not ask for the old one.
+
+---
+
+## 4.0.2: socket proxy refuses nested bind paths
+
+**Affects you if** you set `CASHPILOT_PROXY_BIND_MOUNTS` or `CASHPILOT_COMPOSE_DIR` and one listed folder sits inside another (for example, both `/mnt/user/storj` and `/mnt/user/storj/data`, or a path inside `CASHPILOT_COMPOSE_DIR`). Default installs leave both variables unset and are not affected.
+
+**What changes.** The socket proxy now refuses nested bind paths at startup. If any two listed folders are nested, `cashpilot-socket-proxy` exits before serving with an error that names both paths:
+
+```text
+cashpilot-socket-proxy: invalid CASHPILOT_PROXY_BIND_MOUNTS / CASHPILOT_COMPOSE_DIR: nested bind mount paths "<outer>" and "<inner>" are not allowed; keep only one
+```
+
+`CASHPILOT_COMPOSE_DIR` takes one folder. If its value has a comma, the proxy still starts, but it does not use that value and says so in its log.
+
+**What to do.** Edit `CASHPILOT_PROXY_BIND_MOUNTS` (and `CASHPILOT_COMPOSE_DIR` if set) in `.env` beside your Compose file, or in the **Allowed bind mounts** field on both `cashpilot-socket-proxy` and `cashpilot-worker` on Unraid, so no listed folder sits inside another. List only the exact folders each service mounts (for example, `/mnt/user/storj/identity,/mnt/user/storj/data` without `/mnt/user/storj`). Then restart the stack (`docker compose up -d`, or click **Apply** on Unraid).
+
+**If your settings file is outside your Compose folder**, list the settings file's full path (for example `/opt/stack/.env`), not its folder. Versions before 4.0.2 asked for the folder. Take a Compose folder `/opt/stack/cashpilot` and a settings file `/opt/stack/.env`. If `CASHPILOT_PROXY_BIND_MOUNTS` lists `/opt/stack`, the proxy refuses to start, because the Compose folder sits inside it. Open that settings file, not an `.env` beside your Compose file. In `CASHPILOT_PROXY_BIND_MOUNTS`, replace `/opt/stack` with `/opt/stack/.env`, and keep `CASHPILOT_COMPOSE_DIR=/opt/stack/cashpilot`. If the proxy starts and a listed folder already holds the settings file, do not add the file as well. Then start the stack again with the command you normally use.
+
+---
+
+## 4.0.2: keep Desktop 2.3.0 until its Secure VM is off your Mac
+
+**Affects you if** you set up the Secure VM in Desktop 2.3.0 on a Mac.
+
+**What changes.** Desktop 4.0.2 cannot manage that Secure VM. The commands `--macvm install`, `--macvm daemon` and `--macvm remove` stop with a message and change nothing.
+
+**What to do.** Keep Desktop 2.3.0 installed and remove the Secure VM there: open **Security**, press **Remove the Secure VM**, then **Remove it**. macOS asks for your administrator password. This removes the VM, the earners in it and their sign-ins, so save what you need first. Then install the new version.
+
+If you still want the Secure VM, stay on 2.3.0 for now.
+
+If the new version does not start because of the Secure VM, install 2.3.0 again from https://github.com/GeiserX/CashPilot-Desktop/releases/tag/v2.3.0, remove the Secure VM there, and then install the new version again.
+
+---
+
 ## 4.0.0: Back up first and upgrade the server before the workers
 
 ### What changed
@@ -47,7 +104,10 @@ A standalone Desktop needs no server.
 1. These steps assume 3.7. If you are on an older release, follow the
    earlier sections on this page to get to 3.7 first. Check the running
    image versions. Some older 3.7 downloads pointed to 3.6. Check that
-   `docker compose version` reports 2.24.0 or later.
+   `docker compose version` reports 2.24.0 or later. That is what
+   `docker-compose.yml` needs. With 2.20.1 to 2.23.3, for example on a
+   Synology NAS, take [the file for older Compose versions](https://geiserx.github.io/CashPilot/older-docker-compose/#existing-install)
+   from release 4.0.4 or later instead.
 2. Record the image versions and the data mounts on each host. Save the old
    Compose files, overrides, `.env`, proxy configuration and any external key
    files in a private folder outside the installation. Keep your original
@@ -74,8 +134,8 @@ changing the worker to the same version.
 
 ### Upgrade the server
 
-1. Download `docker-compose.yml` and `SHA256SUMS` from the
-   [4.0.0 release](https://github.com/GeiserX/CashPilot/releases/tag/v4.0.0)
+1. Download `docker-compose.yml` and `SHA256SUMS` from the newest 4.0 release
+   on the [releases page](https://github.com/GeiserX/CashPilot/releases)
    into an empty folder. Check the file with
    `sha256sum --ignore-missing -c SHA256SUMS`. On macOS, run
    `shasum -a 256 docker-compose.yml` and compare the result with the
@@ -84,6 +144,8 @@ changing the worker to the same version.
    to `docker-compose.yml`.
 2. Carry over your mounts, private addresses and settings. Read the
    [Compose changes](#compose-settings-to-carry-over) before starting.
+   Check the [Docker host settings](#docker-hosts-docker_host-and-tls-variables)
+   if your worker connects to Docker over the network.
    Put the server settings in `.env`. Remove any `CASHPILOT_VERSION`
    override so the server reports the version supplied by the image.
    The worker uses its built-in version. Remove any old `command:` or
@@ -91,10 +153,14 @@ changing the worker to the same version.
    now start their own service.
 3. Run `docker compose config --images`. Check for
    `drumsergio/cashpilot:4.0`, `drumsergio/cashpilot-socket-proxy:4.0`
-   and `drumsergio/cashpilot-worker:4.0` or their exact `4.0.0` tags.
+   and `drumsergio/cashpilot-worker:4.0` or the exact tags of your 4.0 release.
    Compare the volume names and paths in `docker compose config` with
    your records. Keep that output private because it can include secrets.
-4. Run `docker compose pull`, then `docker compose up -d cashpilot-ui`.
+4. Run `docker compose pull`, then `docker compose up -d`. Start all services
+   together, never only the dashboard. Version 4 renames a Docker network, and
+   the old worker still uses the old one. If the dashboard is already down with
+   `network ... has active endpoints`, the same `docker compose up -d` repairs
+   it. Your earners keep running.
    Read `docker compose logs cashpilot-ui` and run
    `docker compose exec cashpilot-ui cashpilot check`. Sign in and check
    your earnings history and saved accounts. If the setup screen appears
@@ -109,16 +175,18 @@ a 4.0 server. Leave the guest and its data in place. Instructions for
 upgrading the guest will follow. The steps below are for ordinary Docker
 hosts.
 
-1. Start on the server host with its new file. On each additional host,
-   download `docker-compose.worker.yml` and `SHA256SUMS` from the same
-   release. Check the file as above, using `shasum -a 256 docker-compose.worker.yml`
-   on macOS. Put it in the old install directory and keep the worker's
+1. The server steps above already upgraded the proxy and the worker on the
+   server host. Open **Fleet** and wait until this worker shows the new
+   version, is online and shows no Docker warning before you go on. **Fleet**
+   can show the old worker's status for up to 3 minutes, so check the version
+   first instead of trusting an older green row.
+   On each additional host, download `docker-compose.worker.yml`
+   and `SHA256SUMS` from the same release. Check the file as above,
+   using `shasum -a 256 docker-compose.worker.yml` on macOS. Put it in the old install directory and keep the worker's
    own `.env` and data mount. Check the server URL, worker name and private address.
    Check [Docker host settings](#docker-hosts-docker_host-and-tls-variables)
    if you connect to Docker over the network.
-2. On the server host, run
-   `docker compose up -d cashpilot-socket-proxy cashpilot-worker`.
-   On a worker-only host, run
+2. On each additional host, run
    `docker compose -f docker-compose.worker.yml pull` followed by
    `docker compose -f docker-compose.worker.yml up -d`.
 3. Check **Fleet** before moving to the next host. Look for the same worker
@@ -129,6 +197,10 @@ hosts.
    from the dashboard, whatever version you come from. The current command has
    `--active-services=` in it. A running node keeps its old command until you
    redeploy it. The node keeps its identity and its data volume.
+   A node that runs the image of an earlier CashPilotClub release keeps running
+   after the upgrade. The dashboard shows when the catalog has a newer image.
+   Releases 4.0.0 and 4.0.1 stopped such a node. If yours is stopped, upgrade the
+   server and the worker to 4.0.2 or later, and the worker starts it again.
 
 ### Worker enrollment
 
@@ -194,8 +266,10 @@ These come with a later 4.0 version:
 - Backup and restore of the data of a service. The backup files you have stay on your disk,
   and you can restore them from that version on.
 - Services through a proxy.
-- The Secure VM, and commands from your server.
+- The Secure VM on macOS, and commands from your server.
 - Deleting old history. All of it stays for now, so `retentionDays` in `config.json` has no effect.
+
+The Secure VM on Windows and Linux comes after that.
 
 Your earlier Desktop version stays in use, and nothing in its folder changes, when:
 
@@ -255,7 +329,19 @@ the same if the new version is there already. In that case, install
 It is the same with the data of Desktop 1.x, which only 2.x can read. Install the last 2.x version,
 open it once, and then install 4.0.0.
 
+### Go back from 4.0.2 to 4.0.1
+
+Going back from 4.0.2 to 4.0.1 uses the same data and database schema, so you do not restore the `pre-4.0.0` backup and you keep your readings and settings.
+
+1. In `docker-compose.yml`, set all three images (`drumsergio/cashpilot`, `drumsergio/cashpilot-socket-proxy` and `drumsergio/cashpilot-worker`) to `:4.0.1`. On any worker-only host, set `drumsergio/cashpilot-socket-proxy` and `drumsergio/cashpilot-worker` in `docker-compose.worker.yml` to `:4.0.1`.
+2. Run `docker compose up -d` on the server host, and `docker compose -f docker-compose.worker.yml up -d` on each worker-only host. Keep the same `.env`, project name and volumes.
+3. Check **Fleet** for the worker version (`4.0.1`) and your running containers.
+
+**Mysterium note.** As worker step 4 above explains, 4.0.1 stops a Mysterium node that still runs the image of an earlier CashPilotClub release. If you have such a node, redeploy it on the current catalog image first or stay on 4.0.2.
+
 ### Go back to 3.7
+
+To go back from 4.0.2 to 4.0.1 instead, follow [Go back from 4.0.2 to 4.0.1](#go-back-from-402-to-401): your data stays in place and you do not restore a backup.
 
 If the server fails to start, history is missing or workers cannot reconnect,
 stop the upgrade. Going back restores the old database. **You lose readings

@@ -1,5 +1,5 @@
 ---
-source_hash: 304924c8c3b7
+source_hash: ce200964a96f
 ---
 # Migrar do CashFactory { #moving-from-cashfactory }
 
@@ -74,6 +74,11 @@ No Honeygain e no IPRoyal Pawns, o login do contêiner também é o login da con
 então o CashPilotClub preenche também as credenciais de ganhos deles, a menos que você já
 as tenha definido em **Settings** (Configurações). Para todos os outros serviços, adicione o login de ganhos em
 **Settings > Earnings collection** (Configurações > Coleta de ganhos).
+
+Um login importado é salvo, mas ainda não é usado, porque nada o verificou.
+A coleta começa quando você implanta o serviço ou quando clica em **Save** (Salvar) no
+cartão dele em **Settings > Earnings collection** (Configurações > Coleta de ganhos). Até lá, o cartão mostra
+**Imported, waiting** (Importado, aguardando).
 
 ## Segurança { #safety }
 

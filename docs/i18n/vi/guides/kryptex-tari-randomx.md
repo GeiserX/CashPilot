@@ -1,11 +1,11 @@
 ---
-source_hash: 9ef2e3b24524
+source_hash: ec806657413b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
 [Tạo tài khoản Kryptex](https://pool.kryptex.com/?ref=2444cca8). Dùng tên người dùng đào coin trong Profile.
 
-<small>Liên kết giới thiệu: người duy trì CashPilot có thể nhận hoa hồng từ liên kết này, khoản này giúp CashPilot tiếp tục miễn phí và được duy trì.</small>
+<small>Liên kết giới thiệu: người duy trì CashPilotClub có thể nhận hoa hồng từ liên kết này.</small>
 
 Chạy XMRig trên CPU để đào Tari RandomX.
 

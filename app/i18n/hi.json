@@ -3103,6 +3103,10 @@
     "text": "उपलब्ध",
     "source": "e674447337e8"
   },
+  "app.dep.change_setting_remove": {
+    "text": "सेटिंग बदलने के लिए, इस मशीन से {name} को हटाएँ और फिर से डिप्लॉय करें। {name} को हटाने पर इसकी सहेजी गई सेटिंग्स, लॉगिन और प्रॉक्सी रूट हट जाते हैं, इसलिए उन्हें पहले नोट कर लें।",
+    "source": "b9ca51897e63"
+  },
   "app.dep.copy_old_name": {
     "text": "• {box}: {copy} में अब भी पुराना डिवाइस नाम या ID है",
     "source": "8485f602d286"
@@ -3134,6 +3138,10 @@
   "app.dep.fill_required": {
     "text": "सभी ज़रूरी फ़ील्ड भरें",
     "source": "05390cdedaec"
+  },
+  "app.dep.form_no_edit_running": {
+    "text": "जब तक आप कॉपियों की संख्या नहीं बदलते, यह फ़ॉर्म उस मशीन को नहीं बदलता जो पहले से {name} चला रही है।",
+    "source": "c94adbcbb15e"
   },
   "app.dep.instances": {
     "text": "इंस्टेंस",
@@ -5608,12 +5616,12 @@
     "source": "b721dd13bb26"
   },
   "app.update.proxy_copy": {
-    "text": "या \"# BEGIN socket proxy policy\" से \"# END socket proxy policy\" तक की पंक्तियाँ, और CASHPILOT_PROXY_POLICY वाली पंक्तियाँ, यहाँ से कॉपी करें:",
-    "source": "663da6cdd44f"
+    "text": "मेल खाती socket-proxy इमेज के लिए रिलीज़ की compose फ़ाइल देखें:",
+    "source": "e3cd1884a181"
   },
   "app.update.proxy_policy": {
-    "text": "सॉकेट प्रॉक्सी की नीति उससे पुरानी है जितनी इस वर्कर ({release}) को चाहिए, इसलिए कुछ Docker कॉल अस्वीकार हो सकते हैं। इमेज अपडेट इसे कभी नहीं बदलता: यह आपकी compose फ़ाइल में रहती है। इसे अपनी compose फ़ाइल के पास चलाएँ, diff जाँचें, अपनी फ़ाइल की जगह नई फ़ाइल इस्तेमाल करें, फिर दूसरी कमांड चलाएँ (अगर आप -f इस्तेमाल करते हैं तो उसके साथ):",
-    "source": "b2ee26fdf77a"
+    "text": "सॉकेट प्रॉक्सी इमेज उससे पुरानी है जितनी इस वर्कर ({release}) को चाहिए, इसलिए कुछ Docker कॉल अस्वीकार की जा सकती हैं। अपनी compose फ़ाइल में पूरी cashpilot-socket-proxy सेवा को नीचे दी गई रिलीज़ की compose फ़ाइल वाली सेवा से बदलें। 3.x वाली परिभाषा (codeswhat/sockguard इमेज, configs: नीति, SOCKGUARD_* bind-mount पंक्ति) नई इमेज पर शुरू नहीं हो सकती; चरण UPGRADING.md में दिए गए हैं। फिर दोनों कंटेनरों के लिए पुल करें और उन्हें फिर से बनाएँ:",
+    "source": "38385f41bb36"
   },
   "app.update.proxy_policy_unraid": {
     "text": "सॉकेट प्रॉक्सी इमेज उससे पुरानी है जितनी इस वर्कर ({release}) को चाहिए, इसलिए कुछ Docker कॉल अस्वीकार की जा सकती हैं। Unraid में CashPilotClub सॉकेट प्रॉक्सी कंटेनर संपादित करें, Repository को नीचे दिए मान पर सेट करें, किसी भी 3.x Post Arguments को हटाएँ, और Apply पर क्लिक करें:",
@@ -5931,6 +5939,10 @@
     "text": "अपने डिवाइस पर ऐप इंस्टॉल करें, फिर CashPilotClub अपने-आप आपकी कमाई ट्रैक करेगा।",
     "source": "d4e3415006ef"
   },
+  "app.wiz.install_no_reader": {
+    "text": "Set it up with the provider's own instructions. CashPilotClub cannot read its balance, so check your earnings on the provider's dashboard.",
+    "source": "000000000000"
+  },
   "app.wiz.load_failed": {
     "text": "सेवाएँ लोड नहीं हो सकीं। क्या API चल रही है?",
     "source": "0145550acbc6"
@@ -5990,6 +6002,10 @@
   "app.wiz.platform_only": {
     "text": "सिर्फ़ {platforms} — कमाई की ट्रैकिंग उपलब्ध है",
     "source": "32e4c4d21017"
+  },
+  "app.wiz.platform_only_no_reader": {
+    "text": "{platforms} only — check your earnings on the provider's dashboard",
+    "source": "000000000000"
   },
   "app.wiz.pool_html": {
     "text": "<strong>ट्रैक किया गया पूल।</strong> CashPilotClub इसके लिए कोई माइनर नहीं चलाता। अपने माइनर को पूल की ओर लगाएँ, फिर अपना भुगतान पता सहेजें, और CashPilotClub वह बैलेंस पढ़ता है जो पूल आपके लिए रखता है।",
@@ -7572,8 +7588,8 @@
     "source": "a3188d23d503"
   },
   "err.orchestrator.install_reads_settings_outside_your": {
-    "text": "यह इंस्टॉल अपनी सेटिंग्स {outside} से पढ़ता है, जो आपके compose फ़ोल्डर के बाहर है, और Docker सॉकेट प्रॉक्सी अपडेट हेल्पर को इसे पढ़ने नहीं देगा। उस सेटिंग्स फ़ाइल में {bind_mounts_env} में फ़ाइल का फ़ोल्डर जोड़ें, फिर एक बार docker compose up -d चलाएँ, या ख़ुद अपडेट करें: {manual_update}",
-    "source": "246ae058294e"
+    "text": "यह इंस्टॉल अपनी सेटिंग्स {outside} से पढ़ता है, जो आपके compose फ़ोल्डर के बाहर है, और Docker सॉकेट प्रॉक्सी अपडेट हेल्पर को इसे पढ़ने नहीं देगा। उस सेटिंग्स फ़ाइल में {bind_mounts_env} में सेटिंग्स फ़ाइल का पूरा पाथ (जैसे /opt/stack/.env) जोड़ें, उसका फ़ोल्डर नहीं, फिर एक बार docker compose up -d चलाएँ, या ख़ुद अपडेट करें: {manual_update}",
+    "source": "6145d1e387ab"
   },
   "err.orchestrator.install_reads_settings_path_update": {
     "text": "यह इंस्टॉल अपनी सेटिंग्स {env_files} से पढ़ता है, एक ऐसा पाथ जिसे अपडेट हेल्पर माउंट नहीं कर सकता। इसके बजाय अपने compose फ़ोल्डर से अपडेट करें: {manual_update}",
@@ -8560,8 +8576,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "<a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a> वाले कंप्यूटर पर <strong>मेरे CashPilotClub से जुड़ें</strong> चुनें (पहली बार चलाने पर, या सेटिंग्स में <strong>यह कंप्यूटर कैसे चलता है</strong> के अंतर्गत)। नीचे <strong>कॉपी करें</strong> दबाएँ और ब्लॉक को <strong>'मशीन जोड़ें' से पेस्ट करें</strong> में पेस्ट करें। Desktop 1.7.0 में जुड़ने के विकल्प का नाम “Join my CashPilot” है।",
-    "source": "70fd9b0e69cb"
+    "text": "<a href=\"https://cashpilot.club/download/\">CashPilotClub Desktop</a> वाले कंप्यूटर पर <strong>मेरे CashPilotClub से जुड़ें</strong> चुनें (पहली बार चलाने पर, या सेटिंग्स में <strong>यह कंप्यूटर कैसे चलता है</strong> के अंतर्गत)। नीचे <strong>कॉपी करें</strong> दबाएँ और ब्लॉक को <strong>'मशीन जोड़ें' से पेस्ट करें</strong> में पेस्ट करें। Desktop 1.7.0 में जुड़ने के विकल्प का नाम “Join my CashPilot” है।",
+    "source": "0c998ef6e8f3"
   },
   "fleet.add.docker_env": {
     "text": "Docker वर्करों के लिए, ये एनवायरनमेंट वेरिएबल सेट करें:",
@@ -9758,6 +9774,14 @@
   "fleet.iso.not_caught": {
     "text": "पकड़ा नहीं गया",
     "source": "5dc401f885e4"
+  },
+  "fleet.iso.not_tested": {
+    "text": "जाँचा नहीं गया",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "कमाई ऐप के पास इस पते पर कुछ भी भेजने का कोई तरीका नहीं था, उदाहरण के लिए क्योंकि उसके नेटवर्क में IPv6 नहीं है। यह पंक्ति किसी भी तरफ़ कुछ साबित नहीं करती।",
+    "source": "4d8ed3648181"
   },
   "fleet.iso.nothing": {
     "text": "कुछ नहीं",
@@ -11096,12 +11120,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "{slug} की इंपोर्ट की गई सेटिंग्स भूल जाएँ? चल रहे कंटेनरों को छुआ नहीं जाता। वही फ़ाइल फिर से इंपोर्ट करने पर वे वापस आ जाती हैं।",
-    "source": "36276ae72fbf"
+    "text": "{slug} की इंपोर्ट की गई सेटिंग्स भूल जाएँ? चल रहे कंटेनरों को छुआ नहीं जाता। वही फ़ाइल फिर से इंपोर्ट करने पर फ़ाइल से आई सेटिंग्स वापस आ जाती हैं, लेकिन जो मान आपने हाथ से डाले थे, उन्हें फिर से टाइप करना होगा।",
+    "source": "b26538bfde63"
   },
   "import.forget.done": {
-    "text": "{slug} की इंपोर्ट की गई सेटिंग्स भुला दी गईं। उन्हें वापस लाने के लिए वही फ़ाइल फिर से इंपोर्ट करें।",
-    "source": "74083b28d036"
+    "text": "{slug} की इंपोर्ट की गई सेटिंग्स भुला दी गईं। फ़ाइल से आई सेटिंग्स वापस लाने के लिए वही फ़ाइल फिर से इंपोर्ट करें; जो मान आपने हाथ से डाले थे, उन्हें फिर से टाइप करना होगा।",
+    "source": "9493b6d06394"
   },
   "import.none": {
     "text": "ये फ़ाइलें ऐसी कोई सेवा सेट अप नहीं करतीं जिसे CashPilotClub ला सके।",
@@ -11330,6 +11354,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "एक कमाई ऐप के परीक्षण कनेक्शन को {ranges} के लिए CashPilotClub के अपने नियम ने नहीं रोका। इस होस्ट पर कोई चीज़ उस ट्रैफ़िक को सुरक्षा घेरे से बचाकर भेज देती है।",
     "source": "04424739c4cc"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "एक कमाई ऐप {ranges} के लिए अपना टेस्ट कनेक्शन नहीं भेज सका, इसलिए कुछ भी यह नहीं दिखाता कि CashPilotClub का सुरक्षा घेरा उस ट्रैफ़िक को रोकता है।",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "यह होस्ट",

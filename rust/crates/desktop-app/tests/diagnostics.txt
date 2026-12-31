@@ -24,6 +24,7 @@ invalid container list JSON: {e}
 invalid cpu_shares {shares}: must be between 2 and 262144
 invalid health signals hint: {e}
 invalid image inspect JSON: {e}
+invalid image inspect JSON: the user of image {image} is not a text
 invalid network inspect JSON: {e}
 invalid proxied list JSON: {e}
 not from this IP: {code}

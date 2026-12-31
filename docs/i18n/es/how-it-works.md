@@ -1,5 +1,5 @@
 ---
-source_hash: 658d0230d184
+source_hash: 4d6a914398b7
 ---
 # Cómo funciona { #how-it-works }
 
@@ -10,17 +10,17 @@ CashPilotClub usa una arquitectura dividida en **UI + worker**. La UI nunca toca
 | Componente | Imagen | Puerto | Acceso a Docker | Función |
 |-----------|-------|:----:|:-------------:|---------|
 | **CashPilotClub UI** | `drumsergio/cashpilot` | 8080 | No | Panel web, recolección de ganancias, catálogo de servicios, almacenamiento de credenciales, programación |
-| **CashPilotClub Worker** | `drumsergio/cashpilot-worker` | 8081 | A través de `cashpilot-socket-proxy` | Ciclo de vida de los contenedores de Docker, informe del estado de salud, señales de vida a la UI |
+| **CashPilotClub Worker** | `drumsergio/cashpilot-worker` | 8081 | A través de `cashpilot-socket-proxy` | Ciclo de vida de los contenedores de Docker, informe de salud, señales de vida a la UI |
 
 **No existe un modo independiente**. Cada servidor que ejecuta contenedores de Docker necesita un worker. La UI es solo un panel y un programador: puede funcionar en cualquier máquina, incluso en una sin Docker.
 
 ## Principios de diseño { #design-principles }
 
-1. **Separación de responsabilidades.** La UI se encarga del panel, la recolección de ganancias, la programación y la autenticación de usuarios. Los workers se encargan del ciclo de vida de los contenedores de Docker y del informe del estado de salud. Nunca se solapan.
-2. **Los workers necesitan Docker, a través del proxy del socket.** Un worker sin acceso a Docker no sirve para nada. Con los archivos compose que se distribuyen nunca recibe el socket directo: llega a Docker a través de `cashpilot-socket-proxy`. Las plantillas de Unraid ejecutan el mismo proxy. La ficha de TrueNAS sigue montando el socket directo ([tiendas de apps](app-stores.md)). Si no necesitas gestionar Docker, ejecuta solo la UI para seguir tus ganancias.
+1. **Separación de responsabilidades.** La UI se encarga del panel, la recolección de ganancias, la programación y la autenticación de usuarios. Los workers se encargan del ciclo de vida de los contenedores de Docker y del informe de salud. Nunca se solapan.
+2. **Los workers necesitan Docker, a través del proxy del socket.** Un worker sin acceso a Docker no sirve para nada. Con los archivos compose que se distribuyen nunca recibe el socket directo: llega a Docker a través de `cashpilot-socket-proxy`. Las plantillas de Unraid ejecutan el mismo proxy. Las fichas de TrueNAS y Cosmos siguen montando el socket directo ([tiendas de apps](app-stores.md)). Si no necesitas gestionar Docker, ejecuta solo la UI para seguir tus ganancias.
 3. **Una única fuente de verdad.** La instancia de la UI es la única que recoge ganancias, guarda el historial y sirve el panel. Los workers nunca recogen ganancias.
 4. **Las ganancias nunca se duplican.** Como solo recoge la UI, no hay riesgo de contar dos veces la misma cuenta.
-5. **Los workers son satélites sin estado.** Un worker sabe qué contenedores mantener en marcha y la URL de la UI a la que informar. Solo guarda en archivos locales su propio id y su clave de flota (`.worker_id`, `.worker_key`; sin base de datos ni datos de ganancias).
+5. **Los workers son satélites sin estado.** Un worker sabe qué contenedores mantener en marcha y la URL de la UI a la que informar. Guarda su propio id y su clave (`.worker_id`, `.worker_key`), un id de cuenta por cada copia de un servicio (`.node-accounts.db`) y los marcadores de estado que se enumeran en [Copia de seguridad y restauración](backup-restore.md#the-workers-data). No guarda datos de ganancias.
 6. **El YAML es la verdad.** Cada servicio vive en `services/{category}/{slug}.yml`. La UI, el despliegue, la documentación y la exportación a compose salen todos de estos archivos.
 
 ## Estructura de directorios { #directory-structure }
@@ -31,7 +31,7 @@ cashpilot/
     main.py                 # App entrypoint, lifespan, container/fleet/earnings routes
     deps.py                 # Shared auth guards + Jinja2 template environment
     routers/                # Route groups split out of main.py: auth, pages, users
-    catalog.py              # Loads YAML service definitions, caches, SIGHUP reload
+    catalog.py              # Loads YAML service definitions and caches them (3.x also reloads on SIGHUP; 4.0 compiles the catalog in and ignores SIGHUP)
     orchestrator.py         # Docker SDK: deploy, stop, restart, remove, logs
     database.py             # Async SQLite: earnings, config, deployments, users, workers
     worker_api.py           # Worker REST API: heartbeat, container commands, mini-UI
@@ -58,7 +58,7 @@ cashpilot/
   Dockerfile                # UI image: multi-stage python:3.15-alpine, su-exec, non-root
   Dockerfile.worker         # Worker image: minimal deps, no collectors/templates
   docker-compose.yml        # Single-server deployment
-  docker-compose.fleet.yml  # Multi-server fleet deployment
+  docker-compose.yml        # Main server (UI + local worker + optional fleet TLS)
 ```
 
 ## Flujo de datos { #data-flow }

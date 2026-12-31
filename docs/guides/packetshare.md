@@ -3,9 +3,12 @@
 > [!CAUTION]
 > **Dead:** the catalog marks PacketShare as dead. Deployment is blocked. This guide is kept for reference only.
 
+!!! warning
+    **2026-01-28:** Google's threat intelligence team found that some Windows programs contacting the control servers of IPIDEA, the residential proxy network it disrupted, were PacketShare's proxy software. The report does not say PacketShare is part of IPIDEA. [Source](https://cloud.google.com/blog/topics/threat-intelligence/disrupting-largest-residential-proxy-network)
+
 > **Category:** Bandwidth Sharing | **Status:** Dead
 >
-> **Website:** www.packetshare.io (now a parked domain, not linked)
+> **Website:** `www.packetshare.io` (now a parked domain, not linked)
 
 > **What to run instead.** PacketShare no longer pays. These bandwidth-sharing apps are live in the catalog and start in Docker: [EarnFM](https://earn.fm/ref/GEISYB91) ([guide](earnfm.md)), [PacketStream](https://packetstream.io/?psr=7xgZ) ([guide](packetstream.md)) and [Traffmonetizer](https://traffmonetizer.io/?aff=2111758) ([guide](traffmonetizer.md)). CashPilotClub (formerly CashPilot) is free and open source. It starts them from one dashboard and reads their balances into one history. On a new Docker install it fences the apps it starts off your home network. [Get CashPilotClub](https://cashpilot.club/) or see [every live service](index.md).
 >

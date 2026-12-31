@@ -3322,3 +3322,90 @@ async fn deploy_and_routed_deploy_db_error_returns_plain_text_500() {
         assert_eq!(raw.as_ref(), b"Internal Server Error");
     }
 }
+
+const NODE: &str = "sdk-node-0123456789abcdef0123456789abcdef";
+
+fn assert_claim_step(reply: &Value, id: &str, says: &str) {
+    let link = &reply["device_link"];
+    assert_eq!(link["id"], id, "{reply}");
+    let steps = link["steps"].as_str().unwrap_or_default();
+    assert!(steps.contains(says), "{reply}");
+    assert_eq!(link["registered"], false, "{reply}");
+}
+
+/// 3.x `test_an_earnapp_deploy_returns_the_link_with_its_uuid` and
+/// `test_a_blank_redeploy_links_the_recorded_uuid`. Without the step nobody claims the
+/// node, and it earns for nobody.
+#[tokio::test]
+async fn a_deploy_says_how_to_claim_the_device() {
+    let (env, _log, _id) = boxed(false, 0, json!({}), json!([])).await;
+    for value in [NODE, ""] {
+        let (code, reply) = call(
+            &env,
+            Method::POST,
+            "/api/deploy/earnapp",
+            json!({"env":{"EARNAPP_UUID":value}}),
+        )
+        .await;
+        assert_eq!(code, 200, "{reply}");
+        assert_claim_step(&reply, NODE, "signed in");
+        // The account link shows only while the service is surely in use.
+        let url = reply["device_link"]["url"].as_str().unwrap();
+        let shown = format!("https://earnapp.com/r/{NODE}");
+        assert_eq!(url, if reply["in_use"] == true { &shown } else { "" });
+    }
+    let (code, reply) = call(&env, Method::POST, "/api/deploy/honeygain", honey()).await;
+    assert_eq!(code, 200, "{reply}");
+    assert!(reply["device_link"].is_null(), "{reply}");
+}
+
+#[tokio::test]
+async fn a_deploy_through_a_proxy_says_how_to_claim_the_device() {
+    let env = setup_server();
+    let worker = Router::new().route(
+        "/api/proxied/proxyrack/1/deploy",
+        get(|| async { Json(json!({"expected_container":"none"})) }).post(|| async {
+            Json(json!({"container_id":"routed","exit":{"ip":"1.1.1.1","country":"AU"}}))
+        }),
+    );
+    let listener = TcpListener::bind((local_ip(), 0)).await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, worker).await.unwrap() });
+    insert_worker(
+        &env.store,
+        "box-id",
+        "Box",
+        &url,
+        "online",
+        Some(&runtime_secret("wk", 88)),
+        "[]",
+    );
+    let definition = json!({"name":"Home","kind":"http","host":"example.org","port":8080});
+    let enc = env
+        .store
+        .fernet()
+        .encrypt_value(&definition.to_string())
+        .unwrap();
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO proxies(definition_encrypted,state) VALUES(?,'{}')",
+            [enc],
+        )
+        .unwrap();
+        c.execute(
+            "UPDATE workers SET system_info=?",
+            [json!({"features":["route_at_deploy","proxied_isolation"]}).to_string()],
+        )
+        .unwrap()
+    });
+    let id = "ab".repeat(32);
+    let (code, reply) = call(
+        &env,
+        Method::POST,
+        "/api/deploy/proxyrack",
+        json!({"env":{"UUID":id},"route":1,"route_acknowledged":["account_risk","shared_bandwidth"]}),
+    )
+    .await;
+    assert_eq!(code, 200, "{reply}");
+    assert_claim_step(&reply, &id, "Add device");
+}

@@ -681,7 +681,16 @@ pub fn fence_targets(gateway: Option<&str>, fence: Option<&FenceResult>) -> Vec<
     found
 }
 
+fn is_untested(entry: &Value) -> bool {
+    entry.get("untested").and_then(Value::as_bool) == Some(true)
+}
+
 /// Judge fence counter deltas before and after the earner probe (`app/isolation_check.py:judge_fence`).
+///
+/// A connect the earner could not send at all (an earner with no IPv6, for the IPv6
+/// target) proves nothing, whatever the counter did: a rise was someone else's packet.
+/// It goes in `not_tested`, not in `ranges`, because a dashboard older than
+/// `not_tested` shows every range that is not proven as "not caught".
 pub fn judge_fence(
     targets: &[Value],
     before: Option<&FenceResult>,
@@ -692,7 +701,9 @@ pub fn judge_fence(
     let a = after.map(|f| &f.counters).unwrap_or(&empty);
 
     let mut ranges = Vec::new();
+    let mut not_tested = Vec::new();
     let mut missed = Vec::new();
+    let mut not_sent = Vec::new();
     for entry in targets {
         let name = entry.get("label").and_then(Value::as_str).unwrap_or("");
         let range = entry.get("range").and_then(Value::as_str).unwrap_or("");
@@ -711,6 +722,21 @@ pub fn judge_fence(
             _ => false,
         };
         let address = format_address(host, port);
+        if is_untested(entry) {
+            if !optional {
+                not_sent.push(t(
+                    "isolation_check.missed",
+                    json!({"range": range, "address": address}),
+                ));
+            }
+            not_tested.push(json!({
+                "rule": name,
+                "range": range,
+                "address": address,
+                "optional": optional,
+            }));
+            continue;
+        }
         if !proven && (reachable || !optional) {
             missed.push((range.to_owned(), address.clone(), reachable));
         }
@@ -735,6 +761,7 @@ pub fn judge_fence(
         "backend": backend,
         "matches_expected": matches_expected,
         "ranges": ranges,
+        "not_tested": not_tested,
     });
 
     let mut findings = Vec::new();
@@ -780,6 +807,19 @@ pub fn judge_fence(
             "docs": ISOLATION_PAGE,
         }));
     }
+    // A required target the earner could not send to is no bypass, and no proof
+    // either, so it gets a finding of its own that names the true cause.
+    if present && !not_sent.is_empty() {
+        findings.push(json!({
+            "kind": "fence_not_sent",
+            "exposure": true,
+            "detail": t(
+                "isolation_check.fence_not_sent",
+                json!({"ranges": not_sent.join(", ")}),
+            ),
+            "docs": ISOLATION_PAGE,
+        }));
+    }
     (fence, findings)
 }
 
@@ -810,6 +850,7 @@ pub fn apply_dns_notes(outcome: &mut [Value]) {
             .filter(|o| {
                 o.get("host").and_then(Value::as_str) == Some(host.as_str())
                     && o.get("port").and_then(Value::as_u64) != Some(53)
+                    && !is_untested(o)
             })
             .collect();
         if let Some(obj) = entry.as_object_mut() {
@@ -1280,6 +1321,10 @@ async fn run_probes(
             if let Some(obj) = entry.as_object_mut() {
                 obj.insert("reachable".into(), json!(r.as_bool().unwrap_or(false)));
                 obj.insert("address".into(), json!(addr));
+                // null: the earner had no way to send there, so nothing was blocked.
+                if r.is_null() {
+                    obj.insert("untested".into(), json!(true));
+                }
             }
             entry
         })
@@ -1294,6 +1339,11 @@ async fn run_probes(
         "address": internet.get("address").cloned().unwrap_or(Value::Null),
         "reachable": internet_reachable,
     });
+
+    if !fenced && outcome.iter().all(is_untested) {
+        return "The earner could not send to any address that answered from the host, so there is nothing to compare against. A blocked result here would prove nothing."
+            .to_owned();
+    }
 
     if !sentinels.is_empty() {
         let hit = outcome.split_off(kept.len());
@@ -1312,6 +1362,7 @@ async fn run_probes(
                     "reachable".into(),
                     h.get("reachable").cloned().unwrap_or(json!(false)),
                 );
+                obj.insert("untested".into(), json!(is_untested(&h)));
             }
         }
         let (fence_report, fence_findings) =
@@ -1328,9 +1379,14 @@ async fn run_probes(
     let mut new_findings = Vec::new();
     for &(group, label_key, docs) in GROUPS {
         let grp_label = t(label_key, json!({}));
-        let rows: Vec<Value> = outcome
+        // Rows the earner could not send to stay out of `targets`: a dashboard older
+        // than `not_tested` shows every unreached target as "blocked".
+        let (untested, tested): (Vec<&Value>, Vec<&Value>) = outcome
             .iter()
             .filter(|e| e.get("group").and_then(Value::as_str) == Some(group))
+            .partition(|e| is_untested(e));
+        let rows: Vec<Value> = tested
+            .into_iter()
             .map(|e| {
                 let mut row = Map::new();
                 for k in ["address", "label", "reachable", "expected", "note"] {
@@ -1341,13 +1397,18 @@ async fn run_probes(
                 Value::Object(row)
             })
             .collect();
-        if rows.is_empty() {
+        let not_tested: Vec<Value> = untested
+            .into_iter()
+            .map(|e| json!({"address": e["address"], "label": e["label"]}))
+            .collect();
+        if rows.is_empty() && not_tested.is_empty() {
             continue;
         }
         groups_out.push(json!({
             "group": group,
             "label": grp_label,
             "targets": rows,
+            "not_tested": not_tested,
         }));
         let exposed_addrs: Vec<String> = outcome
             .iter()
@@ -1381,6 +1442,7 @@ async fn run_probes(
         .filter(|e| {
             e.get("port").and_then(Value::as_u64) == Some(53)
                 && e.get("reachable").and_then(Value::as_bool) == Some(false)
+                && !is_untested(e)
         })
         .filter_map(|e| e.get("host").and_then(Value::as_str).map(ToOwned::to_owned))
         .collect();

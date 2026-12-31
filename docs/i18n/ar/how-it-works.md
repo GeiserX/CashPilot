@@ -1,5 +1,5 @@
 ---
-source_hash: 658d0230d184
+source_hash: 4d6a914398b7
 ---
 # كيف يعمل { #how-it-works }
 
@@ -17,10 +17,10 @@ source_hash: 658d0230d184
 ## مبادئ التصميم { #design-principles }
 
 1. **فصل المسؤوليات.** تتولى الواجهة: لوحة التحكم، وجمع الأرباح، والجدولة، والتحقق من هوية المستخدمين. ويتولى العمّال: دورة حياة حاويات Docker، والإبلاغ عن السلامة. ولا تتداخل هذه المهام أبدًا.
-2. **يحتاج العمّال إلى Docker، عبر وكيل المقبس.** العامل الذي لا يصل إلى Docker لا فائدة منه. ومع ملفات compose المرفقة لا يحصل أبدًا على المقبس الخام: بل يصل إلى Docker عبر `cashpilot-socket-proxy`. وتشغّل قوالب Unraid الوكيل نفسه. أما إدراج TrueNAS فلا يزال يركّب المقبس الخام ([متاجر التطبيقات](app-stores.md)). إذا لم تكن بحاجة إلى إدارة Docker، فشغّل الواجهة وحدها لتتبّع الأرباح.
+2. **يحتاج العمّال إلى Docker، عبر وكيل المقبس.** العامل الذي لا يصل إلى Docker لا فائدة منه. ومع ملفات compose المرفقة لا يحصل أبدًا على المقبس الخام: بل يصل إلى Docker عبر `cashpilot-socket-proxy`. وتشغّل قوالب Unraid الوكيل نفسه. أما إدراجا TrueNAS وCosmos فلا يزالان يركّبان المقبس الخام ([متاجر التطبيقات](app-stores.md)). إذا لم تكن بحاجة إلى إدارة Docker، فشغّل الواجهة وحدها لتتبّع الأرباح.
 3. **مصدر واحد للحقيقة.** نسخة الواجهة هي الوحيدة التي تجمع الأرباح، وتخزّن البيانات التاريخية، وتقدّم لوحة التحكم. لا يجمع العمّال الأرباح أبدًا.
 4. **لا تتكرر الأرباح أبدًا.** بما أن الواجهة وحدها هي التي تجمع، فلا يوجد خطر احتساب الحساب نفسه مرتين.
-5. **العمّال توابع عديمة الحالة.** يعرف العامل الحاويات التي عليه إبقاؤها قيد التشغيل وعنوان URL الخاص بالواجهة الذي يبلّغه. ولا يحفظ إلا معرّفه ومفتاح الأسطول الخاص به في ملفات محلية (`.worker_id`، `.worker_key`؛ بلا قاعدة بيانات وبلا بيانات أرباح).
+5. **العمّال توابع عديمة الحالة.** يعرف العامل الحاويات التي عليه إبقاؤها قيد التشغيل وعنوان URL الخاص بالواجهة الذي يبلّغه. ويحفظ معرّفه ومفتاحه الخاصين به (`.worker_id`، `.worker_key`)، ومعرّف حساب لكل نسخة من الخدمة (`.node-accounts.db`)، وعلامات الحالة المذكورة في [النسخ الاحتياطي والاستعادة](backup-restore.md#the-workers-data). ولا يحتفظ بأي بيانات أرباح.
 6. **ملفات YAML هي الحقيقة.** تعيش كل خدمة في `services/{category}/{slug}.yml`. وتُشتق منها الواجهة والنشر والوثائق وتصدير compose.
 
 ## بنية المجلدات { #directory-structure }
@@ -31,7 +31,7 @@ cashpilot/
     main.py                 # App entrypoint, lifespan, container/fleet/earnings routes
     deps.py                 # Shared auth guards + Jinja2 template environment
     routers/                # Route groups split out of main.py: auth, pages, users
-    catalog.py              # Loads YAML service definitions, caches, SIGHUP reload
+    catalog.py              # Loads YAML service definitions and caches them (3.x also reloads on SIGHUP; 4.0 compiles the catalog in and ignores SIGHUP)
     orchestrator.py         # Docker SDK: deploy, stop, restart, remove, logs
     database.py             # Async SQLite: earnings, config, deployments, users, workers
     worker_api.py           # Worker REST API: heartbeat, container commands, mini-UI
@@ -58,7 +58,7 @@ cashpilot/
   Dockerfile                # UI image: multi-stage python:3.15-alpine, su-exec, non-root
   Dockerfile.worker         # Worker image: minimal deps, no collectors/templates
   docker-compose.yml        # Single-server deployment
-  docker-compose.fleet.yml  # Multi-server fleet deployment
+  docker-compose.yml        # Main server (UI + local worker + optional fleet TLS)
 ```
 
 ## تدفق البيانات { #data-flow }

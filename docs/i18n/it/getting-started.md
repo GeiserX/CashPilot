@@ -1,13 +1,15 @@
 ---
-source_hash: 394dce27a20d
+source_hash: e458c584526e
 ---
 # Primi passi { #getting-started }
 
 ## Prerequisiti { #prerequisites }
 
-- **Docker** con il **plugin Compose v2, versione 2.23.1 o successiva**. Controlla
-  con `docker compose version`. Le versioni più vecchie non sanno leggere la
-  configurazione inline del file compose. Docker Desktop include il plugin. Su un
+- **Docker** con il **plugin Compose v2, versione 2.24.0 o successiva**. Controlla
+  con `docker compose version`. Le versioni più vecchie si fermano alle righe che rendono
+  facoltativo il file `.env`. Se hai una versione dalla 2.20.1 alla 2.23.3, per esempio su un
+  NAS Synology, usa [il file per le versioni più vecchie](older-docker-compose.md).
+  Docker Desktop include il plugin. Su un
   Docker Engine senza extra su Linux, installalo dal repository dei pacchetti di Docker
   (<https://docs.docker.com/compose/install/linux/>). Su macOS con Colima,
   installalo con Homebrew e collegalo come plugin di Docker:
@@ -41,20 +43,19 @@ source_hash: 394dce27a20d
 
 Esegui in Bash il [comando di installazione Docker con verifica](https://github.com/GeiserX/CashPilot#quick-start). Crea la cartella `cashpilot` e avvia l’app. Esegui i comandi Compose successivi da quella cartella.
 
-Questo avvia tre container di lunga durata. Prima di loro, un `cashpilot-migrate`
-monouso viene eseguito ed esce con codice 0 a ogni `up`, quindi
-`docker compose ps -a` lo mostra come `Exited (0)`. È normale.
+Questo avvia tre container di lunga durata.
 
 | Container | Porta | Scopo |
 |-----------|------|---------|
-| **cashpilot-migrate** | nessuna | Viene eseguito una volta ed esce. Sposta i dati che una release precedente aveva messo su volumi che il socket proxy accetta, e su una nuova installazione non trova nulla da fare |
-| **cashpilot-ui** | 8080 | Dashboard web, raccolta dei guadagni, catalogo dei servizi |
+| **cashpilot-ui** | 8080 (8443 facoltativa) | Dashboard web, raccolta dei guadagni, catalogo dei servizi. La porta 8443 è la [porta della flotta](fleet.md#the-fleet-port) facoltativa (togli il commento in `docker-compose.yml` per le macchine remote): solo TLS, mai la dashboard |
 | **cashpilot-worker** | 8081 | Agente Docker che distribuisce e monitora i container dei servizi |
 | **cashpilot-socket-proxy** | nessuna | Tiene il socket Docker e dà al worker una copia filtrata ([Impostazioni di sicurezza predefinite](security-defaults.md)) |
 
 ### 2. Apri la dashboard { #2-open-the-dashboard }
 
 Apri [http://localhost:8080](http://localhost:8080) nel browser. Poiché non esiste ancora nessun account, arrivi alla pagina di benvenuto, che crea l'account proprietario.
+
+Su un server senza schermo, la dashboard ascolta solo sul loopback del server. Apri prima un tunnel dal tuo computer, poi visita lì `http://localhost:8080`: `ssh -L 8080:localhost:8080 <your-server>`.
 
 !!! tip "La porta 8080 è già occupata?"
     Scegli un'altra porta dell'host in un file `.env` accanto a `docker-compose.yml`,
@@ -65,7 +66,7 @@ Apri [http://localhost:8080](http://localhost:8080) nel browser. Poiché non esi
     docker compose up -d
     ```
 
-    Poi apri http://localhost:8088. Lascia il valore in `.env`, perché
+    Poi apri `http://localhost:8088`. Lascia il valore in `.env`, perché
     l'aggiornamento dall'app legge quel file e non la tua shell. (`printf` inizia con
     un a capo, così la riga non si unisce mai all'ultima di un `.env` esistente.)
 
@@ -73,6 +74,10 @@ Apri [http://localhost:8080](http://localhost:8080) nel browser. Poiché non esi
     `${CASHPILOT_UI_PORT:-8080}:8080`. Il file della v1.61 e precedenti ha scritto fisso
     `8080:8080` e la ignora. Scarica il file attuale, oppure
     tieni la tua mappatura delle porte modificata: anche quella è accettata dall'aggiornamento dall'app.
+
+Per un altro dispositivo sulla tua rete, vedi [Collegare la dashboard a un indirizzo
+LAN](configuration.md#bind-the-dashboard-to-a-lan-address) o
+[HTTPS per la dashboard con Caddy o nginx](configuration.md#dashboard-https-with-caddy-or-nginx).
 
 !!! warning "Serve il token di configurazione del primo avvio"
     Al primo avvio CashPilotClub genera un token di configurazione monouso e lo stampa nei log del container **cashpilot-ui**:
@@ -84,9 +89,10 @@ Apri [http://localhost:8080](http://localhost:8080) nel browser. Poiché non esi
     Cerca una riga come questa:
 
     ```
-    FIRST-RUN SETUP: no account exists yet. Open /register and enter this
-    one-time setup token to create the owner account: <token>
+    Setup token to create the owner account: <token>  (first run: ...)
     ```
+
+    Per stampare solo quella riga: `docker compose logs cashpilot-ui | grep "Setup token"`.
 
     Copia quel token nel campo **Setup token** (Token di configurazione) del passaggio **Owner account** (Account proprietario) della pagina di benvenuto, insieme a un nome utente e una password, per creare il primo account (proprietario). Viene mostrato solo nei log, mai in un URL, e viene scartato per sempre non appena l'account proprietario esiste.
 
@@ -149,7 +155,7 @@ La porta web della UI dentro il container è fissa a `8080` (impostata dal `CMD`
 | `CASHPILOT_API_KEY` | -- | Deve corrispondere alla chiave di registrazione della UI. Serve solo per registrarsi; poi il worker usa la propria chiave |
 | `CASHPILOT_WORKER_NAME` | *(nome host)* | Nome visualizzato di questo worker nella dashboard della flotta |
 | `CASHPILOT_WORKER_URL` | *(rilevato automaticamente)* | URL che la UI usa per raggiungere questo worker, ad es. `http://192.168.1.50:8081`. Impostalo esplicitamente per flotte su più host: il rilevamento automatico può riportare un IP interno al container non raggiungibile |
-| `CASHPILOT_WORKER_BIND_ADDR` | `127.0.0.1` | **Solo compose della flotta e del worker remoto** (`docker-compose.fleet.yml`): interfaccia dell'host su cui è pubblicata la porta dell'API del worker con il socket Docker, loopback per impostazione predefinita. Il `docker-compose.yml` predefinito non pubblica affatto la porta 8081. L'API del worker può distribuire/fermare qualsiasi container (= root sull'host), quindi per un worker remoto collegala a un'interfaccia privata/VPN (ad es. un IP Tailscale), **mai** a un IP pubblico |
+| `CASHPILOT_WORKER_BIND_ADDR` | `127.0.0.1` | **Compose del worker remoto (`docker-compose.worker.yml`)**: interfaccia dell'host su cui è pubblicata la porta dell'API del worker con il socket Docker, loopback per impostazione predefinita. Il `docker-compose.yml` predefinito non pubblica affatto la porta 8081. L'API del worker può distribuire/fermare qualsiasi container (= root sull'host), quindi per un worker remoto collegala a un'interfaccia privata/VPN (ad es. un IP Tailscale), **mai** a un IP pubblico |
 | `CASHPILOT_PORT` | `8081` | Porta che il worker **annuncia** alla UI. *Non* cambia la porta di ascolto, che è fissata dal `CMD` dell'immagine; vedi il [riferimento della configurazione](configuration.md) |
 
 ### Esempio di Docker Compose { #docker-compose-example }
@@ -216,8 +222,8 @@ entrambi), e rimuovi `pull_policy: always`. Sfoglia i tag su
 
 Per passare a una serie più recente, modifica entrambi i tag: prima sull'host della UI, poi su
 ogni host dei worker. Leggi prima
-[UPGRADING.md](upgrading.md),
-perché una release major come la 3.0 ha i suoi passaggi.
+[i passaggi per ogni release in UPGRADING.md](upgrading.md). Anche un aggiornamento
+minor può richiedere modifiche al tuo file compose.
 
 ### Automatizzare gli aggiornamenti (facoltativo) { #automating-updates-optional }
 
@@ -291,8 +297,10 @@ fissate:
 | `drumsergio/cashpilot-earnapp` | La voce del catalogo di EarnApp |
 | `drumsergio/cashpilot-anyone` | La voce del catalogo di Anyone Protocol |
 
-Un’immagine precedente fissata per digest può diventare orfana nell’archivio classico.
-L’archivio containerd può mantenere il vecchio riferimento. Cercalo con `docker image ls --digests`, verifica che nessun container lo usi e rimuovi quel riferimento con
+Lo stesso vale per l'immagine di un servizio che hai rimosso: il suo tag resta finché non lo
+rimuovi. Un'immagine del catalogo fissata per digest, come MystNodes o ProxyBase, può diventare
+orfana nell’archivio classico ed essere rimossa dal passaggio 1.
+L’archivio containerd può mantenere il vecchio riferimento dopo che cambi digest. Cercalo con `docker image ls --digests`, verifica che nessun container lo usi e rimuovi quel riferimento con
 `docker image rm repo@sha256:<old-digest>`.
 
 Conserva il tag attuale e quello precedente per tornare indietro.
@@ -330,16 +338,16 @@ Controlla lo spazio libero sul filesystem che contiene la directory che ti rigua
 
 ## Servizi supportati { #supported-services }
 
-CashPilotClub supporta **<!-- n:live -->64<!-- /n --> servizi** attivi o in beta, in sei categorie:
+CashPilotClub supporta **<!-- n:live -->63<!-- /n --> servizi** attivi o in beta, in sei categorie:
 
 - **Condivisione di banda** (<!-- n:bandwidth -->18<!-- /n -->): condividi la banda della tua connessione internet per un reddito passivo
-- **DePIN** (<!-- n:depin -->16<!-- /n -->): reti decentralizzate di infrastrutture fisiche
+- **DePIN** (<!-- n:depin -->15<!-- /n -->): reti decentralizzate di infrastrutture fisiche
 - **Calcolo su GPU** (<!-- n:compute -->7<!-- /n -->): noleggia la tua GPU per carichi di lavoro di IA e di calcolo
 - **Archiviazione** (<!-- n:storage -->3<!-- /n -->): condividi spazio su disco su reti di archiviazione decentralizzate
 - **Mining** (<!-- n:mining -->19<!-- /n -->): distribuisci un miner o segui un pool tramite l'indirizzo di pagamento ([Mining](mining.md))
 - **Sensori**: trasmetti dati di correzione GNSS da una [stazione onocoy](guides/onocoy.md)
 
-Di questi, **<!-- n:docker -->31<!-- /n -->** si possono distribuire e gestire automaticamente tramite Docker. Il catalogo segue anche <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> estensioni per browser, app o nodi autogestiti, <!-- n:gpu -->7<!-- /n --> nodi GPU, <!-- n:mining_pools -->4<!-- /n --> pool di mining). CashPilotClub legge i loro saldi dove esiste un collettore. Altre <!-- n:manual_miners -->3<!-- /n --> voci di mining rimandano alle guide per la configurazione esterna e alle dashboard dei fornitori.
+Di questi, **<!-- n:docker -->31<!-- /n -->** si possono distribuire e gestire automaticamente tramite Docker. Il catalogo segue anche <!-- n:tracked -->29<!-- /n --> servizi esterni (<!-- n:extension -->18<!-- /n --> estensioni per browser, app o nodi autogestiti, <!-- n:gpu -->7<!-- /n --> nodi GPU, <!-- n:mining_pools -->4<!-- /n --> pool di mining). CashPilotClub legge i loro saldi dove esiste un collettore. Altre <!-- n:manual_miners -->3<!-- /n --> voci di mining rimandano alle guide per la configurazione esterna e alle dashboard dei fornitori.
 
 Sfoglia il catalogo completo nella sezione [Guide dei servizi](guides/index.md).
 

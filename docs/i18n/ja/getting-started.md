@@ -1,13 +1,15 @@
 ---
-source_hash: 394dce27a20d
+source_hash: e458c584526e
 ---
 # はじめに { #getting-started }
 
 ## 前提条件 { #prerequisites }
 
-- **Docker** と **Compose v2 プラグインのバージョン 2.23.1 以降**。
-  `docker compose version` で確認してください。これより古いバージョンは、compose
-  ファイル内のインライン設定を読み込めません。Docker Desktop にはこのプラグインが含まれています。
+- **Docker** と **Compose v2 プラグインのバージョン 2.24.0 以降**。
+  `docker compose version` で確認してください。これより古いバージョンは、
+  `.env` ファイルを任意にする行で停止します。2.20.1 から 2.23.3 を使っている場合(Synology
+  NAS など)は、[古いバージョン用のファイル](older-docker-compose.md)を使ってください。
+  Docker Desktop にはこのプラグインが含まれています。
   Linux の素の Docker Engine では、Docker のパッケージリポジトリからインストールしてください
   (<https://docs.docker.com/compose/install/linux/>)。macOS で Colima を使う場合は、
   Homebrew でインストールし、Docker プラグインとしてリンクします。
@@ -41,20 +43,19 @@ source_hash: 394dce27a20d
 
 Bash で[ファイルを検証する Docker インストールコマンド](https://github.com/GeiserX/CashPilot#quick-start)を実行します。コマンドは `cashpilot` フォルダーを作成してアプリを起動します。以降の Compose コマンドはそのフォルダーで実行します。
 
-これで常駐するコンテナが 3 つ起動します。その前に、1 回だけ動く
-`cashpilot-migrate` が `up` のたびに実行され、コード 0 で終了します。そのため
-`docker compose ps -a` では `Exited (0)` と表示されます。これは正常です。
+これで常駐するコンテナが 3 つ起動します。
 
 | コンテナ | ポート | 役割 |
 |-----------|------|---------|
-| **cashpilot-migrate** | なし | 1 回だけ実行されて終了します。古いリリースが作ったデータを、ソケットプロキシが受け入れるボリュームへ移します。新規インストールでは何もすることがありません |
-| **cashpilot-ui** | 8080 | Web ダッシュボード、収益の収集、サービスカタログ |
+| **cashpilot-ui** | 8080(8443 はオプトイン) | Web ダッシュボード、収益の収集、サービスカタログ。ポート 8443 はオプトインの[フリートポート](fleet.md#the-fleet-port)です(リモートのマシン用に `docker-compose.yml` でコメントを外します)。TLS 専用で、ダッシュボードを提供することはありません |
 | **cashpilot-worker** | 8081 | サービスのコンテナをデプロイして監視する Docker エージェント |
 | **cashpilot-socket-proxy** | なし | Docker ソケットを保持し、ワーカーにはフィルターをかけたコピーを渡します([セキュリティの既定値](security-defaults.md)) |
 
 ### 2. ダッシュボードを開く { #2-open-the-dashboard }
 
 ブラウザーで [http://localhost:8080](http://localhost:8080) を開いてください。まだアカウントがないので、ウェルカムページが表示されます。このページでオーナーアカウントを作成します。
+
+ヘッドレスサーバーでは、ダッシュボードはサーバーのループバックでのみ待ち受けます。先に自分のコンピューターからトンネルを開き、そのコンピューターで `http://localhost:8080` を開いてください: `ssh -L 8080:localhost:8080 <your-server>`。
 
 !!! tip "ポート 8080 がすでに使われている場合"
     compose ファイルを編集する代わりに、`docker-compose.yml` と同じ場所にある `.env`
@@ -65,7 +66,7 @@ Bash で[ファイルを検証する Docker インストールコマンド](http
     docker compose up -d
     ```
 
-    その後、http://localhost:8088 を開きます。値は `.env` に残しておいてください。
+    その後、`http://localhost:8088` を開きます。値は `.env` に残しておいてください。
     アプリ内の更新はシェルではなくこのファイルを読むからです。(`printf` が
     改行から始まるのは、既存の `.env` の最後の行とつながらないようにするためです。)
 
@@ -73,6 +74,10 @@ Bash で[ファイルを検証する Docker インストールコマンド](http
     `${CASHPILOT_UI_PORT:-8080}:8080` となっている `docker-compose.yml` が必要です。v1.61 以前のファイルは
     `8080:8080` を固定で書いており、この変数を無視します。最新のファイルをダウンロードするか、
     自分で編集したポートの対応付けをそのまま使ってください。アプリ内の更新はそれも受け入れます。
+
+ネットワーク上の別のデバイスから使う場合は、[ダッシュボードを LAN
+アドレスにバインドする](configuration.md#bind-the-dashboard-to-a-lan-address)または
+[Caddy か nginx によるダッシュボードの HTTPS 化](configuration.md#dashboard-https-with-caddy-or-nginx)を参照してください。
 
 !!! warning "初回起動時のセットアップトークンが必要です"
     初回起動時に、CashPilotClub は 1 回限りのセットアップトークンを生成し、**cashpilot-ui** コンテナのログに出力します。
@@ -84,9 +89,10 @@ Bash で[ファイルを検証する Docker インストールコマンド](http
     次のような行を探してください。
 
     ```
-    FIRST-RUN SETUP: no account exists yet. Open /register and enter this
-    one-time setup token to create the owner account: <token>
+    Setup token to create the owner account: <token>  (first run: ...)
     ```
+
+    その行だけを表示するには: `docker compose logs cashpilot-ui | grep "Setup token"`。
 
     ウェルカムページの **Owner account** (オーナーアカウント)ステップにある **Setup token** (セットアップトークン)欄にこのトークンをコピーし、ユーザー名とパスワードも入力して、最初の(オーナーの)アカウントを作成します。トークンはログにだけ表示され、URL に出ることはありません。オーナーアカウントができた時点で完全に破棄されます。
 
@@ -149,7 +155,7 @@ graph LR
 | `CASHPILOT_API_KEY` | -- | UI の参加用キーと一致する必要があります。必要なのは参加時だけで、その後ワーカーは自分専用のキーを使います |
 | `CASHPILOT_WORKER_NAME` | *(ホスト名)* | フリートのダッシュボードに表示されるこのワーカーの名前 |
 | `CASHPILOT_WORKER_URL` | *(自動検出)* | UI がこのワーカーに接続するための URL。例: `http://192.168.1.50:8081`。ホストをまたぐフリートでは明示的に設定してください。自動検出では、到達できないコンテナ内部の IP が報告されることがあります |
-| `CASHPILOT_WORKER_BIND_ADDR` | `127.0.0.1` | **フリートとリモートワーカーの compose のみ**(`docker-compose.fleet.yml`): ワーカーの Docker ソケット API ポートを公開するホストのインターフェース。既定はループバックです。既定の `docker-compose.yml` はポート 8081 をまったく公開しません。ワーカー API は任意のコンテナをデプロイ・停止できる(= ホストの root 権限)ため、リモートワーカーではプライベートまたは VPN のインターフェース(Tailscale の IP など)にバインドし、パブリック IP には**絶対に**バインドしないでください |
+| `CASHPILOT_WORKER_BIND_ADDR` | `127.0.0.1` | **リモートワーカーの compose(`docker-compose.worker.yml`)**: ワーカーの Docker ソケット API ポートを公開するホストのインターフェース。既定はループバックです。既定の `docker-compose.yml` はポート 8081 をまったく公開しません。ワーカー API は任意のコンテナをデプロイ・停止できる(= ホストの root 権限)ため、リモートワーカーではプライベートまたは VPN のインターフェース(Tailscale の IP など)にバインドし、パブリック IP には**絶対に**バインドしないでください |
 | `CASHPILOT_PORT` | `8081` | ワーカーが UI に**通知する**ポート。待ち受けポートは変わり*ません*。待ち受けポートはイメージの `CMD` で固定されています。[設定リファレンス](configuration.md)を参照してください |
 
 ### Docker Compose の例 { #docker-compose-example }
@@ -214,8 +220,8 @@ CashPilotClub を起動したシェルは読みません。たとえば `CASHPIL
 
 新しいシリーズに移るには、両方のタグを編集します。まず UI のホストで、次に
 すべてのワーカーのホストで行います。先に
-[UPGRADING.md](upgrading.md)
-を読んでください。3.0 のようなメジャーリリースには独自の手順があるからです。
+[UPGRADING.md のリリース別の手順](upgrading.md)
+を読んでください。マイナーアップグレードでも、compose ファイルの変更が必要になることがあります。
 
 ### 更新の自動化(任意) { #automating-updates-optional }
 
@@ -323,16 +329,16 @@ containerd イメージストアでは、イメージは代わりに containerd 
 
 ## 対応サービス { #supported-services }
 
-CashPilotClub は、稼働中またはベータ版の **<!-- n:live -->64<!-- /n --> のサービス**に対応しています。カテゴリーは 6 つです。
+CashPilotClub は、稼働中またはベータ版の **<!-- n:live -->63<!-- /n --> のサービス**に対応しています。カテゴリーは 6 つです。
 
 - **帯域共有**(<!-- n:bandwidth -->18<!-- /n -->): インターネットの帯域を共有して不労所得を得ます
-- **DePIN**(<!-- n:depin -->16<!-- /n -->): 分散型物理インフラネットワーク
+- **DePIN**(<!-- n:depin -->15<!-- /n -->): 分散型物理インフラネットワーク
 - **GPU コンピュート**(<!-- n:compute -->7<!-- /n -->): AI やコンピュートの処理向けに GPU を貸し出します
 - **ストレージ**(<!-- n:storage -->3<!-- /n -->): 分散型ストレージネットワークでディスク容量を共有します
 - **マイニング**(<!-- n:mining -->19<!-- /n -->): マイナーをデプロイするか、支払い先アドレスでプールを追跡します([マイニング](mining.md))
 - **センサー**: [onocoy ステーション](guides/onocoy.md)から GNSS 補正データを配信します
 
-このうち **<!-- n:docker -->31<!-- /n -->** は、Docker で自動的にデプロイ・管理できます。さらに <!-- n:tracked -->30<!-- /n --> はカタログで追跡します(ブラウザー拡張機能、アプリ、または自分で管理するノードが <!-- n:extension -->19<!-- /n -->、GPU ノードが <!-- n:gpu -->7<!-- /n -->、マイニングプールが <!-- n:mining_pools -->4<!-- /n -->)。コレクターがあるものは、CashPilotClub がその残高を読み取ります。 別途、外部でのセットアップガイドやプロバイダーのダッシュボードへのリンクがあるマイニング項目が <!-- n:manual_miners -->3<!-- /n --> 件あります。
+このうち **<!-- n:docker -->31<!-- /n -->** は、Docker で自動的にデプロイ・管理できます。さらに <!-- n:tracked -->29<!-- /n --> はカタログで追跡します(ブラウザー拡張機能、アプリ、または自分で管理するノードが <!-- n:extension -->18<!-- /n -->、GPU ノードが <!-- n:gpu -->7<!-- /n -->、マイニングプールが <!-- n:mining_pools -->4<!-- /n -->)。コレクターがあるものは、CashPilotClub がその残高を読み取ります。 別途、外部でのセットアップガイドやプロバイダーのダッシュボードへのリンクがあるマイニング項目が <!-- n:manual_miners -->3<!-- /n --> 件あります。
 
 カタログ全体は[サービスガイド](guides/index.md)のセクションで見られます。
 

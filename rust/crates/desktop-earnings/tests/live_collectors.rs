@@ -208,6 +208,106 @@ async fn all_22_collectors_happy_path_with_desktop_keys() {
     );
 }
 
+/// The field types were checked against a real account on 2026-12-30: the amounts are text, a
+/// node that earned nothing has an empty list, and `lifetimeEarnings` is null. The values are
+/// invented. An amount that cannot be read is `null`, not 0, and so is a sum with one in it.
+#[tokio::test]
+async fn mysterium_amounts_as_text_are_read_and_unreadable_ones_are_unknown() {
+    let life =
+        |v: serde_json::Value| json!({"totalEther": v, "settledEther": v, "unsettledEther": v});
+    let account = json!({"nodes": [
+        // What the provider sends today.
+        {"identity": "0xa1", "lifetimeEarnings": null, "earnings": [
+            {"service": "wireguard", "etherAmount": "1.25"},
+            {"service": "scraping", "etherAmount": "0.5000004"}]},
+        {"identity": "0xa2", "lifetimeEarnings": null, "earnings": []},
+        // The same, and this computer reads the node itself.
+        {"identity": "0xa3", "lifetimeEarnings": null, "earnings": [{"etherAmount": "1.75"}]},
+        // Other forms.
+        {"identity": "0xa4", "lifetimeEarnings": life(json!(10.5)), "earnings": [
+            {"etherAmount": 1.25}, {"etherAmount": 0.5}]},
+        {"identity": "0xa5", "lifetimeEarnings": life(json!("10.5")), "earnings": null},
+        {"identity": "0xa6", "lifetimeEarnings": life(json!("n/a")), "earnings": [
+            {"etherAmount": "1.25"}, {"etherAmount": "n/a"}]},
+        {"identity": "0xa7", "lifetimeEarnings": life(json!("NaN")), "earnings": [
+            {"etherAmount": "1.25"}, {"service": "scraping"}]},
+        {"identity": "0xa8"},
+    ]});
+    let router = Router::new()
+        .route(
+            "/api/v2/auth/login",
+            post(|| async { Json(json!({"accessToken": "t"})) }),
+        )
+        .route(
+            "/api/v2/node/total-earnings",
+            get(|| async { Json(json!({"earningsTotal": "4.25"})) }),
+        )
+        .route(
+            "/api/v2/node",
+            get(move || {
+                let account = account.clone();
+                async move { Json(account) }
+            }),
+        );
+    let base = spawn_router(router).await;
+    let creds = BTreeMap::from([
+        ("MYSTNODES_EMAIL".to_owned(), "member-alpha".to_owned()),
+        ("MYSTNODES_PASSWORD".to_owned(), "marker-pass-01".to_owned()),
+    ]);
+    let nodes = |answer: &Collected| -> Vec<serde_json::Value> {
+        serde_json::from_str(answer.detail.as_deref().unwrap()).unwrap()
+    };
+
+    // Of the two nodes of this computer, the account does not name the last one.
+    let own = |node: &str| noderead::Reading {
+        instance: 1,
+        node: node.to_owned(),
+        balance: 3.25,
+        lifetime: 13.25,
+        ..noderead::Reading::default()
+    };
+    let own = vec![own("0xA3"), own("0xb1")];
+    let reg = LiveCollectorRegistry::new(HttpClient::default(), all_overrides(&base))
+        .with_node_reader(Arc::new(move |_| {
+            let own = own.clone();
+            Box::pin(async move { Ok(own) })
+        }));
+    let read = reg.collect("mysterium", &creds, CancellationToken::new());
+    let read = nodes(&read.await.unwrap());
+    let of = |key: &str| -> Vec<Option<f64>> { read.iter().map(|n| n[key].as_f64()).collect() };
+    let (sum, life) = (Some(1.75), Some(10.5));
+    assert_eq!(
+        of("earnings30dMyst"),
+        [sum, Some(0.0), sum, sum, None, None, None, None, None]
+    );
+    for (key, own) in [
+        ("lifetimeMyst", Some(13.25)),
+        ("lifetimeSettledMyst", Some(10.0)),
+        ("lifetimeUnsettledMyst", Some(3.25)),
+    ] {
+        assert_eq!(
+            of(key),
+            [None, None, own, life, life, None, None, None, own],
+            "{key}"
+        );
+    }
+    assert!(read[0]["lifetimeMyst"].is_null());
+
+    // The sum of the account can be text too.
+    let reg = LiveCollectorRegistry::new(HttpClient::default(), all_overrides(&base));
+    let read = reg.collect("mysterium", &creds, CancellationToken::new());
+    assert_eq!(read.await.expect("a sum as text").balance, 4.25);
+}
+
+/// What an older version saved has only numbers, and it still reads.
+#[test]
+fn saved_mysterium_nodes_of_an_older_version_still_read() {
+    let old = r#"[{"identity":"0xa1","name":"","localIp":"","country":"","version":"","online":true,"earnings30dMyst":1.5,"lifetimeMyst":12.25,"lifetimeSettledMyst":12.0,"lifetimeUnsettledMyst":0.25}]"#;
+    let nodes: Vec<cashpilot_desktop_earnings::MystNode> = serde_json::from_str(old).unwrap();
+    assert_eq!(nodes[0].earnings30d_myst, Some(1.5));
+    assert_eq!(serde_json::to_string(&nodes).unwrap(), old);
+}
+
 /// Mysterium prefers local node unsettled earnings over cloud `earningsTotal`,
 /// saves `service_details`, reports `KIND_UNREAD` on zero nodes, still saves local
 /// readings when cloud `/api/v2/node` fails, and falls back to cloud on `ERR_NOT_DECLARED`.

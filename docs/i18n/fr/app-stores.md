@@ -1,14 +1,14 @@
 ---
-source_hash: 66d4fbfd102f
+source_hash: 0aca8b8904ef
 ---
 # Boutiques d'applications { #app-stores }
 
 Vous pouvez installer CashPilotClub depuis la boutique d'applications de plusieurs systèmes de serveur domestique.
 Les paquets dotés d’un worker local installent le tableau de bord (`drumsergio/cashpilot`) et le worker
 (`drumsergio/cashpilot-worker`), qui démarre et arrête les conteneurs
-des services. Les modèles Unraid et les paquets CasaOS et Runtipi installent aussi
+des services. Les modèles Unraid, l'application Umbrel et les paquets CasaOS et Runtipi installent aussi
 le proxy de socket Docker de `docker-compose.yml`, de sorte que leur worker
-ne détient jamais le socket Docker brut. L'application TrueNAS et
+ne détient jamais le socket Docker brut. L'application TrueNAS, la fiche Cosmos et
 le paquet de la pull request ouverte sur la boutique d'applications CasaOS montent encore le socket
 Docker directement dans le worker.
 
@@ -20,15 +20,15 @@ lui-même le socket, cela équivaut à root sur l'hôte.
 
 ### Unraid Community Applications { #unraid-community-applications }
 
-Unraid nécessite une licence. Si vous n'en avez pas encore, vous pouvez l'acheter via notre [lien de parrainage](https://unraid.net/pricing?via=b4de8c). Lien de parrainage : CashPilotClub touche 10 % du prix de la licence, sans surcoût pour vous.
+Unraid nécessite une licence. Si vous n'en avez pas encore, vous pouvez l'acheter via notre [lien de parrainage](https://unraid.net/pricing?via=b4de8c). Lien de parrainage : CashPilotClub peut toucher une commission, sans frais supplémentaires pour vous.
 
 Cherchez **CashPilot** dans l'onglet Apps et installez les trois modèles :
 `cashpilot` (le tableau de bord), `cashpilot-socket-proxy` et `cashpilot-worker`.
 
-1. Installe `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`). C'est le seul conteneur qui monte `/var/run/docker.sock`, en lecture seule ; il n'a pas de réseau et embarque la politique sockguard et son empreinte dans l'image.
-2. Installe `cashpilot`, puis `cashpilot-worker`. Mets le même `CASHPILOT_API_KEY` sur les deux. Le worker et le proxy partagent le dossier hôte `/var/run/cashpilot-docker`, où le proxy sert le socket filtré et écrit `policy.digest`.
+1. Installez `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`). C'est le seul conteneur qui monte `/var/run/docker.sock`, en lecture seule ; il n'a pas de réseau et embarque la politique sockguard et son empreinte dans l'image.
+2. Installez `cashpilot`, puis `cashpilot-worker`. Mettez le même `CASHPILOT_API_KEY` sur les deux. Le worker et le proxy partagent le dossier hôte `/var/run/cashpilot-docker`, où le proxy sert le socket filtré et écrit `policy.digest`.
 
-Par défaut, le worker isole ses apps de gains de votre réseau local par une barrière (**LAN isolation** vaut
+Sur une nouvelle installation, le worker isole par défaut ses apps de gains de votre réseau local par une barrière (**LAN isolation** vaut
 `auto`). Réglez **Settings**, **Docker**, **Preserve user defined networks** sur
 **Yes**, sinon les apps de gains restent arrêtées après chaque redémarrage jusqu'à ce que le worker les
 y replace.
@@ -40,7 +40,9 @@ Community Applications ne modifie jamais un conteneur installé. Pour la migrer 
 2. Étiquetez ce que l'ancien worker a créé, afin que le worker puisse encore le gérer derrière
    le proxy. Ceci s'exécute une seule fois avec le socket brut, puis se termine :
 
-   Cette étape utilise l'outil de migration de 3.x, donc le tag `3` du worker (la dernière version 3.x). Les images 4.x du worker ne le contiennent pas.
+   Cet exemple utilise le worker 3.x pour la migration avant la mise à jour.
+   Le worker 4.0 exécute aussi cette migration. Sa commande `python -m app.owner_migrate`
+   appelle `cashpilot migrate-owners`.
 
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
@@ -66,14 +68,16 @@ Community Applications ne modifie jamais un conteneur installé. Pour la migrer 
    indique *Migration complete*. Un élément que vous laissez tel quel continue de fonctionner, mais
    le worker ne peut pas le gérer derrière le proxy.
 3. Installez `cashpilot-socket-proxy` comme ci-dessus.
-4. Modifie `cashpilot-worker` : retire le chemin **Docker Socket** et ajoute, depuis le modèle actuel, le chemin **Filtered socket**, `DOCKER_HOST` et le paramètre supplémentaire `--label cashpilot.deployed-by=worker`. Ou supprime le conteneur et réinstalle le modèle avec le même dossier **Data**. Règle **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) sur la même version `X.Y.Z` que le proxy. Règle le **Repository** du tableau de bord sur `drumsergio/cashpilot:X.Y.Z`.
+4. Modifiez `cashpilot-worker` : retirez le chemin **Docker Socket** et ajoutez, depuis le modèle actuel, le chemin **Filtered socket**, `DOCKER_HOST` et le paramètre supplémentaire `--label cashpilot.deployed-by=worker`. Ou supprimez le conteneur et réinstallez le modèle avec le même dossier **Data**. Réglez **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) sur la même version `X.Y.Z` que le proxy. Réglez le **Repository** du tableau de bord sur `drumsergio/cashpilot:X.Y.Z`.
 
 Les modèles sur https://github.com/GeiserX/CashPilot/tree/main/unraid fixent le tableau de bord, le proxy du socket et le worker sur une version exacte. Les conteneurs installés gardent leurs tags d'image enregistrés. Pour mettre à jour :
 
-1. Arrête `cashpilot-worker`.
-2. Modifie `cashpilot-socket-proxy`, règle **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) sur la version cible, puis clique sur **Apply**. Si tu viens de 3.x, vide aussi **Post Arguments** (`serve --config /config/sockguard.yaml`) et retire le chemin `/config` **Policy**, devenu inutile. Les étapes sont dans UPGRADING.md : https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#unraid-saved-cashpilot-socket-proxy-template
-3. Modifie `cashpilot-worker`, règle **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) sur la même version, puis clique sur **Apply**.
-4. Règle le **Repository** du tableau de bord (`drumsergio/cashpilot:X.Y.Z`) sur la même version et clique sur **Apply**.
+1. Faites d'abord une sauvegarde. Suivez [Sauvegarder avant toute modification](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#back-up-before-changing-anything). La sauvegarde automatique se trouve sur le même disque que les données, elle ne remplace donc pas celle-ci. Sur Unraid, le conteneur du tableau de bord s'appelle `cashpilot` : là où une commande de sauvegarde indique `cashpilot-ui`, écrivez `cashpilot`. Là où une étape utilise `docker compose stop`, arrêtez plutôt les conteneurs sur la page **Docker**.
+2. Arrêtez `cashpilot-worker`.
+3. Réglez le **Repository** du tableau de bord (`drumsergio/cashpilot:X.Y.Z`) sur la version cible et cliquez sur **Apply**.
+4. Modifiez `cashpilot-socket-proxy` et réglez **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) sur la version cible, puis cliquez sur **Apply**. (Si vous venez de 3.x, videz aussi **Post Arguments** `serve --config /config/sockguard.yaml` et retirez le chemin `/config` **Policy**, devenu inutile ; voir `UPGRADING.md`.)
+5. Modifiez `cashpilot-worker` et réglez **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) sur la même version, puis cliquez sur **Apply**.
+6. Si vous avez des workers sur d'autres hôtes, la sauvegarde les a arrêtés aussi. Mettez-les à jour et redémarrez-les : [Mettre à jour chaque worker et son proxy de socket](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#upgrade-each-worker-and-its-socket-proxy).
 
 ### TrueNAS SCALE { #truenas-scale }
 
@@ -81,9 +85,54 @@ CashPilotClub fait partie du train **community** de TrueNAS. Ouvrez Apps, puis D
 et cherchez **CashPilot**.
 
 La définition de l'application est maintenue sur
-https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot et épingle
+[truenas/apps](https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot) et épingle
 un digest d'image exact. Les bots de TrueNAS la font passer aux nouvelles versions, elle peut donc avoir
 quelques versions de retard sur le CashPilotClub le plus récent.
+
+Aujourd'hui, son worker monte directement le socket Docker, sans proxy de socket. Le
+catalogue TrueNAS a refusé un proxy pour cette seule application
+([truenas/apps#6861](https://github.com/truenas/apps/pull/6861)) : il veut une conception unique de proxy de socket
+pour toutes les applications du catalogue qui utilisent le socket Docker. En attendant qu'elle existe,
+installez avec Docker Compose si vous voulez le proxy
+([Premiers pas](getting-started.md)).
+
+### Cosmos { #cosmos }
+
+CashPilotClub est dans le market ServApps de Cosmos sous le nom **CashPilot**.
+La fiche se trouve dans le dépôt propre au market, sur
+[cosmos-servapps-official](https://github.com/azukaar/cosmos-servapps-official/tree/master/servapps/CashPilot),
+et elle est aujourd'hui en retard sur nos autres installations :
+
+- Elle exécute `drumsergio/cashpilot:latest` et `drumsergio/cashpilot-worker:latest`,
+  de sorte qu'une installation reçoit le build vers lequel ces tags pointent à ce moment-là.
+- Elle monte `/var/run/docker.sock` directement dans le worker, sans proxy
+  de socket. Le worker y détient root sur l'hôte.
+
+Une pull request qui ajoute le proxy de socket et épingle les tags d'image est en attente
+de validation ([cosmos-servapps-official#357](https://github.com/azukaar/cosmos-servapps-official/pull/357)).
+En attendant sa fusion, installez plutôt avec Docker Compose
+([Premiers pas](getting-started.md)).
+
+### Umbrel { #umbrel }
+
+Ajoutez la boutique d'applications communautaire GeiserX dans umbrelOS : ouvrez l'App Store, cliquez sur
+le menu **⋯**, sélectionnez **Community App Stores**, et collez
+https://github.com/GeiserX/umbrel-app-store
+
+Installez ensuite CashPilotClub depuis cette boutique. Cela installe le tableau de bord, le proxy de socket
+Docker et un worker nommé `umbrel`, ce qui vous permet de déployer des apps de gains sur
+l'Umbrel lui-même. Seul le proxy monte le socket Docker d'umbrelOS, en lecture seule, et
+une barrière isole les apps de gains de votre réseau local et de l'Umbrel. Umbrel met à jour le
+worker en même temps que l'application. Des workers sur d'autres machines peuvent rejoindre le parc depuis la
+page Parc.
+
+Au premier lancement, utilisez le mot de passe affiché par Umbrel comme jeton de configuration
+de CashPilotClub. Choisissez ensuite votre propre mot de passe propriétaire CashPilotClub.
+
+Avant de désinstaller l'application, supprimez chaque app de gains depuis le tableau de bord.
+umbrelOS désinstalle une application sans étape qui pourrait supprimer les apps de gains ; elles
+continueraient donc de tourner sans le worker qui maintient leur barrière en place.
+[Supprimer complètement CashPilotClub](uninstall.md#umbrel) supprime celles qui restent.
 
 ## En attente de validation { #waiting-for-review }
 
@@ -96,21 +145,11 @@ En attendant sa fusion, installez-le comme application personnalisée : dans Cas
 puis Custom Install, puis Import, et collez le contenu de
 https://github.com/GeiserX/CashPilot/blob/main/contrib/app-stores/casaos/CashPilot/docker-compose.yml
 
-Il faut CasaOS 0.4.5 ou plus récent : depuis cette version, son gestionnaire d'applications repose sur
-Docker Compose 2.23, qui lit dans le fichier la politique du proxy de socket.
-Les versions plus anciennes l'ignorent, et le worker ne peut alors pas joindre Docker.
+Utilisez CasaOS 0.4.5 ou plus récent.
 
-Ce fichier épingle une version exacte. Avant de l'importer, réglez les deux tags d'image
-(`drumsergio/cashpilot` et `drumsergio/cashpilot-worker`) sur la version la plus récente
-de https://github.com/GeiserX/CashPilot/releases. La politique du proxy
-dans le fichier suit `main` ; si la page d'état du worker indique que sa politique n'est
-plus à jour, importez à nouveau le fichier.
-
-### Umbrel { #umbrel }
-
-https://github.com/getumbrel/umbrel-apps/pull/6469
-
-Le paquet CashPilotClub pour Umbrel installe le tableau de bord via la passerelle d’applications d’Umbrel. Au premier lancement, utilisez le mot de passe affiché par Umbrel comme jeton de configuration de CashPilotClub. Choisissez votre propre mot de passe propriétaire. Pour exécuter des services, connectez depuis la page Parc un worker hébergé sur une autre machine Linux ou une machine virtuelle.
+Le fichier épingle le tableau de bord, le proxy de socket et le worker sur la même version
+exacte. Gardez les trois tags alignés. L'image du proxy inclut la politique
+destinée à ce worker.
 
 ## Préparé, pas encore soumis { #prepared-not-yet-submitted }
 

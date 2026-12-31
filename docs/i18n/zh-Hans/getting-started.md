@@ -1,12 +1,14 @@
 ---
-source_hash: 394dce27a20d
+source_hash: e458c584526e
 ---
 # 快速入门 { #getting-started }
 
 ## 前提条件 { #prerequisites }
 
-- **Docker**，并带有 **Compose v2 插件，版本 2.23.1 或更高**。用
-  `docker compose version` 检查。旧版本无法读取 compose 文件中的内联配置。
+- **Docker**，并带有 **Compose v2 插件，版本 2.24.0 或更高**。用
+  `docker compose version` 检查。旧版本会在把 `.env` 文件设为可选的那几行处停止。
+  如果你的版本是 2.20.1 到 2.23.3，例如在 Synology NAS 上，
+  请使用[适用于旧版本的文件](older-docker-compose.md)。
   Docker Desktop 已包含该插件。在 Linux 上只装了 Docker Engine 时，请从 Docker
   的软件包仓库安装它
   (<https://docs.docker.com/compose/install/linux/>)。在使用 Colima 的 macOS 上，
@@ -40,20 +42,19 @@ source_hash: 394dce27a20d
 
 在 Bash 中运行[验证文件的 Docker 安装命令](https://github.com/GeiserX/CashPilot#quick-start)。该命令将创建 `cashpilot` 文件夹并启动应用。请在该文件夹中运行后续 Compose 命令。
 
-这会启动三个长期运行的容器。在它们之前，一次性的
-`cashpilot-migrate` 会在每次 `up` 时运行并以代码 0 退出，所以
-`docker compose ps -a` 显示它为 `Exited (0)`。这是正常的。
+这会启动三个长期运行的容器。
 
 | 容器 | 端口 | 用途 |
 |-----------|------|---------|
-| **cashpilot-migrate** | 无 | 运行一次后退出。它把旧版本放置的数据移到 socket 代理接受的卷上，在新安装中则无事可做 |
-| **cashpilot-ui** | 8080 | Web 仪表板、收益采集、服务目录 |
+| **cashpilot-ui** | 8080（8443 需主动开启） | Web 仪表板、收益采集、服务目录。8443 端口是需要主动开启的[机群端口](fleet.md#the-fleet-port)（要连接远程机器时，在 `docker-compose.yml` 中取消注释）：仅限 TLS，从不提供仪表板 |
 | **cashpilot-worker** | 8081 | Docker 代理程序，负责部署和监控服务容器 |
 | **cashpilot-socket-proxy** | 无 | 持有 Docker socket，并给工作节点一个经过过滤的副本（[安全默认设置](security-defaults.md)） |
 
 ### 2. 打开仪表板 { #2-open-the-dashboard }
 
 在浏览器中打开 [http://localhost:8080](http://localhost:8080)。由于还没有任何账户，你会进入欢迎页，它用来创建所有者账户。
+
+在无显示器的服务器上，仪表板只监听该服务器的回环地址。请先从你自己的电脑打开一条隧道，然后在那台电脑上访问 `http://localhost:8080`：`ssh -L 8080:localhost:8080 <your-server>`。
 
 !!! tip "8080 端口已被占用？"
     在 `docker-compose.yml` 旁边的 `.env` 文件中选择另一个主机端口，
@@ -64,7 +65,7 @@ source_hash: 394dce27a20d
     docker compose up -d
     ```
 
-    然后打开 http://localhost:8088 。把这个值保留在 `.env` 中，因为
+    然后打开 `http://localhost:8088` 。把这个值保留在 `.env` 中，因为
     应用内更新读取的是这个文件，而不是你的 shell。（`printf` 以换行开头，
     这样这一行永远不会和已有 `.env` 的最后一行连在一起。）
 
@@ -72,6 +73,9 @@ source_hash: 394dce27a20d
     `${CASHPILOT_UI_PORT:-8080}:8080` 的 `docker-compose.yml`。v1.61 及更早版本的文件把
     `8080:8080` 写死了，会忽略它。请下载当前的文件，或者
     保留你自己修改过的端口映射：应用内更新也接受它。
+
+要从网络上的其他设备访问，请见[把仪表板绑定到 LAN 地址](configuration.md#bind-the-dashboard-to-a-lan-address)或
+[用 Caddy 或 nginx 为仪表板启用 HTTPS](configuration.md#dashboard-https-with-caddy-or-nginx)。
 
 !!! warning "首次运行需要设置令牌"
     首次启动时，CashPilotClub 会生成一个一次性设置令牌，并把它打印到 **cashpilot-ui** 容器的日志中：
@@ -83,9 +87,10 @@ source_hash: 394dce27a20d
     找到类似这样的一行：
 
     ```
-    FIRST-RUN SETUP: no account exists yet. Open /register and enter this
-    one-time setup token to create the owner account: <token>
+    Setup token to create the owner account: <token>  (first run: ...)
     ```
+
+    只打印这一行：`docker compose logs cashpilot-ui | grep "Setup token"`。
 
     把这个令牌复制到欢迎页 **Owner account** (所有者账户) 步骤的 **Setup token** (设置令牌) 字段中，再填上用户名和密码，即可创建第一个（所有者）账户。它只会出现在日志中，从不出现在 URL 里，所有者账户创建后就会被永久丢弃。
 
@@ -148,7 +153,7 @@ UI 在容器内的 Web 端口固定为 `8080`（通过容器的 `CMD` 设置）�
 | `CASHPILOT_API_KEY` | -- | 必须与 UI 的接入密钥一致。只在接入时需要；之后工作节点使用自己的密钥 |
 | `CASHPILOT_WORKER_NAME` | *（主机名）* | 该工作节点在机群仪表板中的显示名称 |
 | `CASHPILOT_WORKER_URL` | *（自动检测）* | UI 用来访问该工作节点的 URL，例如 `http://192.168.1.50:8081`。跨主机的机群请明确设置：自动检测可能报告一个无法访问的容器内部 IP |
-| `CASHPILOT_WORKER_BIND_ADDR` | `127.0.0.1` | **仅适用于机群和远程工作节点的 compose**（`docker-compose.fleet.yml`）：工作节点的 Docker-socket API 端口发布到的主机网络接口，默认是回环地址。默认的 `docker-compose.yml` 完全不发布 8081 端口。工作节点 API 可以部署/停止任何容器（= 主机上的 root），所以对远程工作节点，请绑定私有/VPN 网络接口（例如 Tailscale IP），**绝不要**绑定公网 IP |
+| `CASHPILOT_WORKER_BIND_ADDR` | `127.0.0.1` | **远程工作节点的 compose（`docker-compose.worker.yml`）**：工作节点的 Docker-socket API 端口发布到的主机网络接口，默认是回环地址。默认的 `docker-compose.yml` 完全不发布 8081 端口。工作节点 API 可以部署/停止任何容器（= 主机上的 root），所以对远程工作节点，请绑定私有/VPN 网络接口（例如 Tailscale IP），**绝不要**绑定公网 IP |
 | `CASHPILOT_PORT` | `8081` | 工作节点向 UI **通告**的端口。它*不会*改变监听端口，监听端口由镜像的 `CMD` 固定；见[配置参考](configuration.md) |
 
 ### Docker Compose 示例 { #docker-compose-example }
@@ -214,8 +219,8 @@ compose 文件以及它们旁边的 `.env`（或你通过
 
 要换到更新的系列，请修改两个标签：先在 UI 主机上改，再在
 每台工作节点主机上改。请先阅读
-[UPGRADING.md](upgrading.md)，
-因为像 3.0 这样的主版本有自己的步骤。
+[UPGRADING.md 中的版本升级步骤](upgrading.md)。即使是次版本升级，
+也可能需要修改你的 compose 文件。
 
 ### 自动更新（可选） { #automating-updates-optional }
 
@@ -288,7 +293,8 @@ docker image prune
 | `drumsergio/cashpilot-earnapp` | EarnApp 的目录条目 |
 | `drumsergio/cashpilot-anyone` | Anyone Protocol 的目录条目 |
 
-在经典镜像存储中，按摘要固定的旧镜像可能成为悬空镜像。containerd 镜像存储可能保留旧引用。使用 `docker image ls --digests`
+你已移除的服务的镜像也是如此：它的标签会一直保留，直到你删除它。
+在经典镜像存储中，按摘要固定的目录镜像（例如 MystNodes 或 ProxyBase）可能成为悬空镜像，并被第 1 步删除。更换摘要后，containerd 镜像存储可能保留旧引用。使用 `docker image ls --digests`
 找到它，确认没有容器使用它，再用 `docker image rm repo@sha256:<old-digest>` 删除这个引用。
 
 请保留当前和上一个标签以便回滚。
@@ -325,16 +331,16 @@ Docker 的数据根目录下，但并不总是如此。`docker info --format '{{
 
 ## 支持的服务 { #supported-services }
 
-CashPilotClub 支持 **<!-- n:live -->64<!-- /n --> 个**处于活跃或测试阶段的服务，分为六个类别：
+CashPilotClub 支持 **<!-- n:live -->63<!-- /n --> 个**处于活跃或测试阶段的服务，分为六个类别：
 
 - **带宽共享**（<!-- n:bandwidth -->18<!-- /n -->）：共享你的互联网带宽，获得被动收入
-- **DePIN**（<!-- n:depin -->16<!-- /n -->）：去中心化物理基础设施网络
+- **DePIN**（<!-- n:depin -->15<!-- /n -->）：去中心化物理基础设施网络
 - **GPU 算力**（<!-- n:compute -->7<!-- /n -->）：把你的 GPU 出租给 AI 和计算任务
 - **存储**（<!-- n:storage -->3<!-- /n -->）：在去中心化存储网络上共享磁盘空间
 - **挖矿**（<!-- n:mining -->19<!-- /n -->）：部署矿机程序，或按付款地址跟踪矿池（[挖矿](mining.md)）
 - **传感器**：从 [onocoy 基站](guides/onocoy.md)流式传输 GNSS 校正数据
 
-其中，**<!-- n:docker -->31<!-- /n -->** 个可以通过 Docker 自动部署和管理。目录还跟踪 <!-- n:tracked -->30<!-- /n --> 个（<!-- n:extension -->19<!-- /n --> 个浏览器扩展、应用或自行管理的节点、<!-- n:gpu -->7<!-- /n --> 个 GPU 节点、<!-- n:mining_pools -->4<!-- /n --> 个矿池）。在有采集器的地方，CashPilotClub 会读取它们的余额。 另外有 <!-- n:manual_miners -->3<!-- /n --> 个挖矿条目提供外部配置指南和服务商面板的链接。
+其中，**<!-- n:docker -->31<!-- /n -->** 个可以通过 Docker 自动部署和管理。目录还跟踪 <!-- n:tracked -->29<!-- /n --> 个外部服务（<!-- n:extension -->18<!-- /n --> 个浏览器扩展、应用或自行管理的节点、<!-- n:gpu -->7<!-- /n --> 个 GPU 节点、<!-- n:mining_pools -->4<!-- /n --> 个矿池）。在有采集器的地方，CashPilotClub 会读取它们的余额。另外有 <!-- n:manual_miners -->3<!-- /n --> 个挖矿条目提供外部配置指南和提供商仪表板的链接。
 
 在[服务指南](guides/index.md)部分浏览完整目录。
 

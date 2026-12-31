@@ -3,8 +3,10 @@
 ## Prerequisites
 
 - **Docker** with the **Compose v2 plugin, version 2.24.0 or newer**. Check
-  with `docker compose version`. Older versions cannot read the inline config
-  in the compose file. Docker Desktop includes the plugin. On a bare Docker
+  with `docker compose version`. Older versions stop at the lines that make the
+  `.env` file optional. If you have 2.20.1 to 2.23.3, for example on a Synology
+  NAS, use [the file for older versions](older-docker-compose.md).
+  Docker Desktop includes the plugin. On a bare Docker
   Engine on Linux, install it from Docker's package repository
   (<https://docs.docker.com/compose/install/linux/>). On macOS with Colima,
   install it with Homebrew and link it as a Docker plugin:
@@ -50,7 +52,7 @@ This starts three long-running containers.
 
 Navigate to [http://localhost:8080](http://localhost:8080) in your browser. Since no account exists yet, you land on the welcome page, which creates the owner account.
 
-On a headless server, the dashboard listens on the server's loopback only. Open a tunnel from your own computer first, then browse http://localhost:8080 there: `ssh -L 8080:localhost:8080 <your-server>`.
+On a headless server, the dashboard listens on the server's loopback only. Open a tunnel from your own computer first, then browse `http://localhost:8080` there: `ssh -L 8080:localhost:8080 <your-server>`.
 
 !!! tip "Port 8080 already in use?"
     Choose another host port in a `.env` file next to `docker-compose.yml`,
@@ -61,7 +63,7 @@ On a headless server, the dashboard listens on the server's loopback only. Open 
     docker compose up -d
     ```
 
-    Then open http://localhost:8088. Keep the value in `.env`, because the
+    Then open `http://localhost:8088`. Keep the value in `.env`, because the
     in-app update reads that file and not your shell. (`printf` starts with a
     newline so the line never joins the last one of an existing `.env`.)
 
@@ -339,16 +341,16 @@ Check free space on the filesystem that holds the directory that applies.
 
 ## Supported Services
 
-CashPilotClub supports **<!-- n:live -->64<!-- /n --> services** that are active or in beta, across six categories:
+CashPilotClub supports **<!-- n:live -->63<!-- /n --> services** that are active or in beta, across six categories:
 
 - **Bandwidth Sharing** (<!-- n:bandwidth -->18<!-- /n -->): share your internet bandwidth for passive income
-- **DePIN** (<!-- n:depin -->16<!-- /n -->): decentralized physical infrastructure networks
+- **DePIN** (<!-- n:depin -->15<!-- /n -->): decentralized physical infrastructure networks
 - **GPU Compute** (<!-- n:compute -->7<!-- /n -->): rent out your GPU for AI and compute workloads
 - **Storage** (<!-- n:storage -->3<!-- /n -->): share disk space on decentralized storage networks
 - **Mining** (<!-- n:mining -->19<!-- /n -->): deploy a miner or track a pool by payout address ([Mining](mining.md))
 - **Sensors**: stream GNSS correction data from an [onocoy station](guides/onocoy.md)
 
-Of these, **<!-- n:docker -->31<!-- /n -->** can be deployed and managed automatically via Docker. The catalog also tracks <!-- n:tracked -->30<!-- /n --> external services (<!-- n:extension -->19<!-- /n --> browser extensions, apps, or self-managed nodes, <!-- n:gpu -->7<!-- /n --> GPU nodes, <!-- n:mining_pools -->4<!-- /n --> mining pools). CashPilotClub reads their balances where a collector exists. A further <!-- n:manual_miners -->3<!-- /n --> mining entries link to external setup guides and provider dashboards.
+Of these, **<!-- n:docker -->31<!-- /n -->** can be deployed and managed automatically via Docker. The catalog also tracks <!-- n:tracked -->29<!-- /n --> external services (<!-- n:extension -->18<!-- /n --> browser extensions, apps, or self-managed nodes, <!-- n:gpu -->7<!-- /n --> GPU nodes, <!-- n:mining_pools -->4<!-- /n --> mining pools). CashPilotClub reads their balances where a collector exists. A further <!-- n:manual_miners -->3<!-- /n --> mining entries link to external setup guides and provider dashboards.
 
 Browse the full catalog in the [Service Guides](guides/index.md) section.
 

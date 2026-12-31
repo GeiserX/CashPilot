@@ -1,5 +1,5 @@
 ---
-source_hash: 0b24b192910a
+source_hash: c9e79b95d679
 ---
 # الانتقال من InternetIncome { #moving-from-internetincome }
 
@@ -110,6 +110,11 @@ sudo bash internetIncome.sh --delete
 تسجيل الدخول إلى الحساب، لذلك يملأ CashPilotClub بيانات اعتماد الأرباح لها أيضًا، إلا إذا كنت
 قد ضبطتها بالفعل في **Settings** (الإعدادات). ولكل خدمة أخرى، أضف بيانات تسجيل الدخول للأرباح
 في **Settings > Earnings collection** (الإعدادات > جمع الأرباح).
+
+تُحفظ بيانات تسجيل الدخول المستوردة لكنها لا تُستخدم بعد، لأن شيئًا لم يتحقق منها.
+يبدأ الجمع عندما تنشر الخدمة، أو عندما تضغط **Save** (حفظ) في
+بطاقتها ضمن **Settings > Earnings collection** (الإعدادات > جمع الأرباح). وحتى ذلك الحين تعرض البطاقة
+**Imported, waiting** (مستوردة، في الانتظار).
 
 ## Mysterium { #mysterium }
 

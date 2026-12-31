@@ -31,6 +31,7 @@ exclude_docs = """
 design/
 notes/
 requirements-docs.txt
+requirements-docs.in
 GOAL.md
 AUTOPILOT-WORKLOG.md
 DEFERRED-QUESTIONS.md
@@ -51,6 +52,7 @@ nav = [
   { Home = "index.md" },
   { "Get started" = [
       { "Getting started" = "getting-started.md" },
+      { "Older Docker Compose (Synology)" = "older-docker-compose.md" },
       { "App stores" = "app-stores.md" },
       { "How it works" = "how-it-works.md" },
       { "Money waiting: reminders" = "reminders.md" },
@@ -346,6 +348,8 @@ admonition = {}
 "pymdownx.snippets".base_path = [".", "docs"]
 "pymdownx.snippets".check_paths = true
 "pymdownx.mark" = {}
+# Autolink bare http(s):// addresses without shorthand (@mention, #issue) or shortening.
+"pymdownx.magiclink" = {}
 attr_list = {}
 md_in_html = {}
 # Renders :material-xxx: shortcodes as real icons. Without this the feature

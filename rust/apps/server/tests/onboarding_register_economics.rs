@@ -158,7 +158,6 @@ const EXPECTED_PROVIDERS: &[(&str, &str, &str)] = &[
         "",
     ),
     ("helium", "https://helium.com", ""),
-    ("nodepay", "https://nodepay.ai/ref/0wzzyznen64j9zx", ""),
     (
         "nodle",
         "https://join.nodle.com/p/YDFoLA4iO08LI7igSskPjw",
@@ -980,9 +979,9 @@ async fn security_headers_match_3x_across_pages_api_static_errors_redirects_and_
             .unwrap_or("");
         for part in [
             "default-src 'self'",
-            "script-src 'self' https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js 'nonce-",
-            "style-src 'self' https://fonts.googleapis.com 'unsafe-inline'",
-            "font-src 'self' https://fonts.gstatic.com",
+            "script-src 'self' 'nonce-",
+            "style-src 'self' 'unsafe-inline'",
+            "font-src 'self'",
             "img-src 'self' data:",
             "connect-src 'self'",
             if framed {
@@ -1655,7 +1654,8 @@ async fn two_visitors_behind_local_proxy_have_separate_login_limits() {
     );
 }
 
-async fn assert_first_run_register_refuses_non_ascii_xff(trusted_proxy: bool) {
+/// `GET /register` on a new install, from a proxy on this host that sends these lines.
+async fn first_run_register(trusted_proxy: bool, forwarded_for: &[&[u8]]) -> StatusCode {
     use axum::extract::ConnectInfo;
     use axum::http::HeaderValue;
     use std::net::SocketAddr;
@@ -1685,19 +1685,41 @@ async fn assert_first_run_register_refuses_non_ascii_xff(trusted_proxy: bool) {
     })
     .unwrap();
 
-    let mut req = Request::get("/register")
-        .header(
-            "x-forwarded-for",
-            HeaderValue::from_bytes(b"\xff, 8.8.8.8").unwrap(),
-        )
-        .body(Body::empty())
-        .unwrap();
+    let mut req = Request::get("/register").body(Body::empty()).unwrap();
+    for line in forwarded_for {
+        req.headers_mut()
+            .append("x-forwarded-for", HeaderValue::from_bytes(line).unwrap());
+    }
     req.extensions_mut().insert(ConnectInfo(
         "127.0.0.1:50000".parse::<SocketAddr>().unwrap(),
     ));
-    let resp = routers.ui.oneshot(req).await.unwrap();
+    routers.ui.oneshot(req).await.unwrap().status()
+}
+
+/// Setup is for private networks.
+#[tokio::test]
+async fn first_run_register_reads_the_address_the_proxy_added() {
+    for (lines, want) in [
+        (&[&b"192.168.1.20"[..]][..], 200),
+        (&[b"192.168.1.20:51234"], 200),
+        (&[b"[fd00::5]:51234"], 200),
+        (&[b"fe80::1%eth0"], 200),
+        (&[], 200),
+        (&[b"192.168.1.20", b"8.8.8.8"], 403),
+        (&[b"192.168.1.20, 8.8.8.8:51234"], 403),
+        (&[b"192.168.1.20, unknown"], 403),
+        (&[b"192.168.1.20", b"_hidden"], 403),
+        (&[b"192.168.1.20", b""], 403),
+    ] {
+        let shown: Vec<_> = lines.iter().map(|l| String::from_utf8_lossy(l)).collect();
+        assert_eq!(first_run_register(true, lines).await, want, "{shown:?}");
+    }
+    assert_eq!(first_run_register(false, &[b"unknown"]).await, 403);
+}
+
+async fn assert_first_run_register_refuses_non_ascii_xff(trusted_proxy: bool) {
     assert_eq!(
-        resp.status(),
+        first_run_register(trusted_proxy, &[b"\xff, 8.8.8.8"]).await,
         StatusCode::FORBIDDEN,
         "first-run /register with non-ASCII XFF byte + public IP must return 403 (trusted_proxy={trusted_proxy})"
     );

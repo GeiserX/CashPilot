@@ -15,8 +15,9 @@
 
 - [ ] `ruff check app/` passes
 - [ ] `ruff format --check app/` passes
+- [ ] Tests added or updated, including a test that fails without this change
 - [ ] Service YAML follows `services/_schema.yml`
 - [ ] Guide page added in `docs/guides/` (if new service)
 - [ ] README service table updated (if new service)
 - [ ] No credentials or secrets committed
-- [ ] CashPilot-Desktop follow-up linked, or the Summary says why Desktop needs nothing (catalog, deploy form, deploy validation and guide facts all have a counterpart there)
+- [ ] The desktop app (`rust/apps/desktop`) got the same change, or the Summary says why it needs nothing

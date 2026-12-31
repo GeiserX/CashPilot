@@ -181,9 +181,9 @@ impl ClientIdentity {
             Err(e) => return Err(format!("failed to read data/.client_id: {e}")),
         }
 
+        // As Go sends it (`os.Hostname()`): the server knows the device by this exact name.
         let legacy = legacy_hostname
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
+            .filter(|s| !s.trim().is_empty())
             .map(str::to_owned);
         let identity = Self {
             id: recorded_id
@@ -441,10 +441,7 @@ fn os_hostname() -> Option<String> {
         return None;
     }
     let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
-    std::str::from_utf8(&buf[..len])
-        .ok()
-        .map(str::trim)
-        .map(str::to_owned)
+    std::str::from_utf8(&buf[..len]).ok().map(str::to_owned)
 }
 
 #[cfg(windows)]
@@ -471,9 +468,7 @@ fn os_hostname() -> Option<String> {
     if ok == 0 {
         return None;
     }
-    String::from_utf16(&buf[..len as usize])
-        .ok()
-        .map(|s| s.trim().to_owned())
+    String::from_utf16(&buf[..len as usize]).ok()
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -514,6 +509,18 @@ mod tests {
         );
         assert_eq!(id.heartbeat_identity().client_id, id.id.replace('-', ""));
         assert!(id.heartbeat_identity().new_client_id.is_none());
+    }
+
+    /// The server finds the 2.x device by the name Go sent, spaces and all.
+    #[test]
+    fn a_legacy_hostname_is_kept_as_go_sends_it() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let id = ClientIdentity::load_or_init(tmp.path(), Some(" my pc ")).unwrap();
+        assert_eq!(id.heartbeat_identity().client_id, " my pc ");
+
+        let blank = tempfile::TempDir::new().unwrap();
+        let id = ClientIdentity::load_or_init(blank.path(), Some("  ")).unwrap();
+        assert!(id.legacy_hostname.is_none() && id.merged);
     }
 
     /// CodeRabbit #1434 client_id.rs:80: a new identity whose rename succeeded but whose

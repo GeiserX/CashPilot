@@ -1,13 +1,15 @@
 ---
-source_hash: 394dce27a20d
+source_hash: e458c584526e
 ---
 # Pierwsze kroki { #getting-started }
 
 ## Wymagania wstępne { #prerequisites }
 
-- **Docker** z **wtyczką Compose v2 w wersji 2.23.1 lub nowszej**. Sprawdź to
-  poleceniem `docker compose version`. Starsze wersje nie potrafią odczytać konfiguracji
-  wpisanej bezpośrednio w pliku compose. Docker Desktop zawiera tę wtyczkę. Na samym Docker
+- **Docker** z **wtyczką Compose v2 w wersji 2.24.0 lub nowszej**. Sprawdź to
+  poleceniem `docker compose version`. Starsze wersje zatrzymują się na liniach, dzięki którym
+  plik `.env` jest opcjonalny. Jeśli masz wersję od 2.20.1 do 2.23.3, na przykład na
+  NAS-ie Synology, użyj [pliku dla starszych wersji](older-docker-compose.md).
+  Docker Desktop zawiera tę wtyczkę. Na samym Docker
   Engine w Linuksie zainstaluj ją z repozytorium pakietów Dockera
   (<https://docs.docker.com/compose/install/linux/>). Na macOS z Colimą
   zainstaluj ją przez Homebrew i podlinkuj jako wtyczkę Dockera:
@@ -41,20 +43,19 @@ source_hash: 394dce27a20d
 
 Uruchom w Bashu [polecenie instalacji Docker ze sprawdzaniem pliku](https://github.com/GeiserX/CashPilot#quick-start). Tworzy ono folder `cashpilot` i uruchamia aplikację. Kolejne polecenia Compose wykonuj w tym folderze.
 
-To polecenie uruchamia trzy długo działające kontenery. Przed nimi jednorazowy
-`cashpilot-migrate` uruchamia się i kończy z kodem 0 przy każdym `up`, więc
-`docker compose ps -a` pokazuje go jako `Exited (0)`. To normalne.
+To polecenie uruchamia trzy długo działające kontenery.
 
 | Kontener | Port | Zadanie |
 |-----------|------|---------|
-| **cashpilot-migrate** | brak | Uruchamia się raz i kończy. Przenosi dane, które starsze wydanie zapisało, na wolumeny akceptowane przez socket proxy; przy nowej instalacji nie ma nic do zrobienia |
-| **cashpilot-ui** | 8080 | Panel webowy, zbieranie zarobków, katalog usług |
+| **cashpilot-ui** | 8080 (8443 opcjonalnie) | Panel webowy, zbieranie zarobków, katalog usług. Port 8443 to opcjonalny [port floty](fleet.md#the-fleet-port) (odkomentuj go w `docker-compose.yml` dla zdalnych maszyn): tylko TLS, nigdy panel |
 | **cashpilot-worker** | 8081 | Agent Dockera, który wdraża i monitoruje kontenery usług |
 | **cashpilot-socket-proxy** | brak | Trzyma gniazdo Dockera i daje workerowi przefiltrowaną kopię ([Domyślne ustawienia bezpieczeństwa](security-defaults.md)) |
 
 ### 2. Otwórz panel { #2-open-the-dashboard }
 
 Otwórz w przeglądarce [http://localhost:8080](http://localhost:8080). Ponieważ nie ma jeszcze żadnego konta, trafiasz na stronę powitalną, która tworzy konto właściciela.
+
+Na serwerze bez monitora panel nasłuchuje tylko na interfejsie loopback serwera. Najpierw otwórz tunel z własnego komputera, a potem otwórz na nim `http://localhost:8080`: `ssh -L 8080:localhost:8080 <your-server>`.
 
 !!! tip "Port 8080 jest już zajęty?"
     Wybierz inny port hosta w pliku `.env` obok `docker-compose.yml`,
@@ -65,7 +66,7 @@ Otwórz w przeglądarce [http://localhost:8080](http://localhost:8080). Poniewa�
     docker compose up -d
     ```
 
-    Potem otwórz http://localhost:8088. Zostaw tę wartość w `.env`, ponieważ
+    Potem otwórz `http://localhost:8088`. Zostaw tę wartość w `.env`, ponieważ
     aktualizacja z poziomu aplikacji czyta ten plik, a nie twoją powłokę. (`printf` zaczyna się od
     znaku nowej linii, żeby wpis nigdy nie skleił się z ostatnią linią istniejącego `.env`.)
 
@@ -73,6 +74,10 @@ Otwórz w przeglądarce [http://localhost:8080](http://localhost:8080). Poniewa�
     `${CASHPILOT_UI_PORT:-8080}:8080`. Plik z wersji v1.61 i starszych ma na sztywno wpisane
     `8080:8080` i ją ignoruje. Pobierz aktualny plik albo
     zachowaj własne, edytowane mapowanie portu: aktualizacja z poziomu aplikacji to też akceptuje.
+
+Jeśli chcesz korzystać z innego urządzenia w swojej sieci, zobacz [Powiązanie panelu z adresem
+LAN](configuration.md#bind-the-dashboard-to-a-lan-address) lub
+[HTTPS dla panelu z Caddy lub nginx](configuration.md#dashboard-https-with-caddy-or-nginx).
 
 !!! warning "Przy pierwszym uruchomieniu wymagany jest token konfiguracji"
     Przy pierwszym starcie CashPilotClub generuje jednorazowy token konfiguracji i wypisuje go w logach kontenera **cashpilot-ui**:
@@ -84,9 +89,10 @@ Otwórz w przeglądarce [http://localhost:8080](http://localhost:8080). Poniewa�
     Szukaj linii podobnej do tej:
 
     ```
-    FIRST-RUN SETUP: no account exists yet. Open /register and enter this
-    one-time setup token to create the owner account: <token>
+    Setup token to create the owner account: <token>  (first run: ...)
     ```
+
+    Aby wypisać tylko tę linię: `docker compose logs cashpilot-ui | grep "Setup token"`.
 
     Skopiuj ten token do pola **Setup token** (Token konfiguracji) w kroku **Owner account** (Konto właściciela) strony powitalnej, razem z nazwą użytkownika i hasłem, aby utworzyć pierwsze konto (właściciela). Token pojawia się wyłącznie w logach, nigdy w adresie URL, i zostaje trwale usunięty, gdy tylko konto właściciela istnieje.
 
@@ -149,7 +155,7 @@ Port webowy UI wewnątrz kontenera jest stały i wynosi `8080` (ustawiony przez 
 | `CASHPILOT_API_KEY` | -- | Musi pasować do klucza dołączania UI. Potrzebny tylko do dołączenia; potem worker używa własnego klucza |
 | `CASHPILOT_WORKER_NAME` | *(nazwa hosta)* | Wyświetlana nazwa tego workera w panelu floty |
 | `CASHPILOT_WORKER_URL` | *(wykrywany automatycznie)* | URL, pod którym UI łączy się z tym workerem, np. `http://192.168.1.50:8081`. Ustaw go jawnie we flotach na wielu hostach: automatyczne wykrywanie może zgłosić nieosiągalny wewnętrzny IP kontenera |
-| `CASHPILOT_WORKER_BIND_ADDR` | `127.0.0.1` | **Tylko compose floty i zdalnego workera** (`docker-compose.fleet.yml`): interfejs hosta, na którym publikowany jest port API workera z dostępem do gniazda Dockera, domyślnie loopback. Domyślny `docker-compose.yml` w ogóle nie publikuje portu 8081. API workera może wdrożyć/zatrzymać dowolny kontener (= root na hoście), więc dla zdalnego workera powiąż go z prywatnym interfejsem lub interfejsem VPN (np. IP Tailscale), **nigdy** z publicznym IP |
+| `CASHPILOT_WORKER_BIND_ADDR` | `127.0.0.1` | **Compose zdalnego workera (`docker-compose.worker.yml`)**: interfejs hosta, na którym publikowany jest port API workera z dostępem do gniazda Dockera, domyślnie loopback. Domyślny `docker-compose.yml` w ogóle nie publikuje portu 8081. API workera może wdrożyć/zatrzymać dowolny kontener (= root na hoście), więc dla zdalnego workera powiąż go z prywatnym interfejsem lub interfejsem VPN (np. IP Tailscale), **nigdy** z publicznym IP |
 | `CASHPILOT_PORT` | `8081` | Port, który worker **ogłasza** UI. *Nie* zmienia portu nasłuchu, który jest ustalony przez `CMD` obrazu; zobacz [dokumentację konfiguracji](configuration.md) |
 
 ### Przykład Docker Compose { #docker-compose-example }
@@ -190,13 +196,14 @@ tylko te kontenery, których obraz się zmienił. Dostarczane pliki compose usta
 najnowszy obraz.
 
 **Z panelu.** **Settings** (Ustawienia), **About and updates** (Informacje i aktualizacje) uruchamia za ciebie te same dwa
-polecenia z krótko żyjącego kontenera pomocniczego. Kontener pomocniczy czyta twoje
+polecenia z krótko żyjącego kontenera pomocniczego. Każdy serwer zaczyna w trybie
+**Announce only** (Tylko powiadamiaj): CashPilotClub pokazuje jego nowe wydania i nigdy go nie aktualizuje. Ustaw
+**Updates from CashPilotClub** (Aktualizacje z CashPilotClub) na **Allowed** (Dozwolone) dla tego serwera w tej samej karcie,
+aby dostać przycisk. Kontener pomocniczy czyta twoje
 pliki compose i plik `.env` obok nich (albo pliki przekazane przez
 `--env-file`), nigdy powłokę, z której uruchomiłeś CashPilotClub. Załóżmy, że uruchomiłeś go poleceniem `CASHPILOT_UI_PORT=8088 docker compose up -d`.
 Aktualizacja przeniosłaby panel z powrotem na 8080, więc zamiast tego zatrzymuje się i mówi ci dlaczego.
 Wpisz tę wartość do `.env`, a przycisk zadziała.
-
-Każdy serwer zaczyna w trybie **Announce only** (Tylko powiadamiaj): CashPilotClub pokazuje jego nowe wydania i nigdy go nie aktualizuje. Ustaw **Updates from CashPilotClub** (Aktualizacje z CashPilotClub) na **Allowed** (Dozwolone) dla tego serwera w tej samej karcie, aby dostać przycisk.
 
 !!! note "**Nie** musisz niczego budować od nowa"
     CashPilotClub dostarcza gotowe obrazy wieloarchitekturowe na Docker Hub
@@ -216,8 +223,8 @@ obu) i usuń `pull_policy: always`. Tagi przejrzysz na
 
 Aby przejść na nowszą serię, zmień oba tagi: najpierw na hoście UI, potem na
 każdym hoście workera. Najpierw przeczytaj
-[UPGRADING.md](upgrading.md),
-ponieważ wydanie główne, takie jak 3.0, ma własne kroki.
+[kroki dla poszczególnych wydań w UPGRADING.md](upgrading.md). Nawet przejście na nowszą wersję minor
+może wymagać zmian w twoim pliku compose.
 
 ### Automatyzacja aktualizacji (opcjonalnie) { #automating-updates-optional }
 
@@ -291,8 +298,10 @@ przypięte:
 | `drumsergio/cashpilot-earnapp` | Wpis EarnApp w katalogu |
 | `drumsergio/cashpilot-anyone` | Wpis Anyone Protocol w katalogu |
 
-Stary obraz przypięty do skrótu może stać się wiszący w klasycznym magazynie obrazów.
-Magazyn containerd może zachować starą referencję. Znajdź ją za pomocą `docker image ls --digests`, sprawdź, czy żaden kontener jej nie używa, i usuń konkretną referencję
+To samo dotyczy obrazu usługi, którą usunięto: jego tag zostaje, dopóki go nie
+usuniesz. Obraz z katalogu przypięty do skrótu, np. MystNodes lub ProxyBase,
+może stać się wiszący w klasycznym magazynie obrazów i zostać usunięty w kroku 1.
+Magazyn containerd może zachować starą referencję po zmianie skrótu. Znajdź ją za pomocą `docker image ls --digests`, sprawdź, czy żaden kontener jej nie używa, i usuń konkretną referencję
 poleceniem `docker image rm repo@sha256:<old-digest>`.
 
 Zachowaj obecny i poprzedni tag, by móc przywrócić poprzednią wersję.
@@ -330,16 +339,16 @@ Sprawdź wolne miejsce w systemie plików, na którym leży właściwy katalog.
 
 ## Obsługiwane usługi { #supported-services }
 
-CashPilotClub obsługuje **<!-- n:live -->64<!-- /n --> usług**, aktywnych lub w wersji beta, w sześciu kategoriach:
+CashPilotClub obsługuje **<!-- n:live -->63<!-- /n --> usług**, aktywnych lub w wersji beta, w sześciu kategoriach:
 
 - **Udostępnianie przepustowości** (<!-- n:bandwidth -->18<!-- /n -->): udostępniaj przepustowość swojego internetu, aby uzyskać dochód pasywny
-- **DePIN** (<!-- n:depin -->16<!-- /n -->): zdecentralizowane sieci infrastruktury fizycznej
+- **DePIN** (<!-- n:depin -->15<!-- /n -->): zdecentralizowane sieci infrastruktury fizycznej
 - **Moc obliczeniowa GPU** (<!-- n:compute -->7<!-- /n -->): wynajmuj swoje GPU do zadań AI i obliczeniowych
 - **Przestrzeń dyskowa** (<!-- n:storage -->3<!-- /n -->): udostępniaj miejsce na dysku w zdecentralizowanych sieciach przechowywania
 - **Kopanie** (<!-- n:mining -->19<!-- /n -->): wdróż koparkę albo śledź pulę po adresie wypłat ([Kopanie](mining.md))
 - **Czujniki**: przesyłaj dane korekcyjne GNSS ze [stacji onocoy](guides/onocoy.md)
 
-Spośród nich **<!-- n:docker -->31<!-- /n -->** można wdrażać i zarządzać nimi automatycznie przez Dockera. Katalog śledzi też <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> rozszerzeń przeglądarki, aplikacji lub samodzielnie zarządzanych węzłów, <!-- n:gpu -->7<!-- /n --> węzłów GPU, <!-- n:mining_pools -->4<!-- /n --> pule wydobywcze). CashPilotClub odczytuje ich salda tam, gdzie istnieje kolektor. Kolejne <!-- n:manual_miners -->3<!-- /n --> pozycje dotyczące wydobycia zawierają linki do instrukcji zewnętrznej konfiguracji i paneli dostawców.
+Spośród nich **<!-- n:docker -->31<!-- /n -->** można wdrażać i zarządzać nimi automatycznie przez Dockera. Katalog śledzi też <!-- n:tracked -->29<!-- /n --> usług zewnętrznych (<!-- n:extension -->18<!-- /n --> rozszerzeń przeglądarki, aplikacji lub samodzielnie zarządzanych węzłów, <!-- n:gpu -->7<!-- /n --> węzłów GPU, <!-- n:mining_pools -->4<!-- /n --> pule wydobywcze). CashPilotClub odczytuje ich salda tam, gdzie istnieje kolektor. Kolejne <!-- n:manual_miners -->3<!-- /n --> pozycje dotyczące wydobycia zawierają linki do instrukcji zewnętrznej konfiguracji i paneli dostawców.
 
 Pełny katalog przejrzysz w sekcji [Przewodniki po usługach](guides/index.md).
 

@@ -117,6 +117,8 @@ struct Computer {
     reads: usize,
     /// Somebody puts this setup there just before the lock for it is taken.
     changed_before_the_lock: Option<Job>,
+    /// The setup cannot be read any more from just before the lock for it is taken.
+    unreadable_before_the_lock: bool,
     /// A Secure VM is installed.
     secure_vm: bool,
     /// What happened, in order.
@@ -449,6 +451,7 @@ impl HelperRegistrar for World {
             if let Some(job) = is.changed_before_the_lock.take() {
                 is.registration = Some(job);
             }
+            is.registration_unreadable |= is.unreadable_before_the_lock;
         });
         Ok(Some(RegistrationLock::unmodelled()))
     }
@@ -3319,7 +3322,7 @@ fn a_start_reads_the_setup_only_once_per_step() {
             reads(&|| start(CallerRole::Daemon)),
         );
         assert_eq!(counted, (window, check, daemon), "{what}");
-        // The Windows setup waits a minute for its answer.
+        // The Windows setup waits two minutes for its answer.
         let setup = reads(&|| assert_eq!(world.setup_refusal(), None));
         assert_eq!(setup, 1, "{what}: the setup");
     }
@@ -3345,6 +3348,55 @@ fn a_setup_changed_before_the_lock_is_left_alone() {
     world.done();
     assert_eq!(world.get(|is| is.registration.clone()), others);
     assert_eq!(world.events(), [""; 0]);
+}
+
+/// The start could read the setup when it made its plan, and cannot any more once it has the lock.
+/// It writes nothing from what it has read before.
+#[test]
+fn a_setup_that_cannot_be_read_after_the_plan_is_left_alone() {
+    for current in [false, true] {
+        let tmp = old_folder();
+        let world = World::old(tmp.path());
+        if current {
+            world.done();
+        }
+        let before = world.set(|is| {
+            is.events.clear();
+            is.unreadable_before_the_lock = true;
+            is.registration.clone()
+        });
+        assert!(before.is_some());
+        let out = world.start();
+        assert!(world.get(|is| is.registration_unreadable), "no lock taken");
+        assert_eq!(world.get(|is| is.registration.clone()), before);
+        assert_eq!(world.events(), [""; 0]);
+        if !current {
+            assert_eq!(out.state, TakeoverState::Refused);
+            assert!(world.old_runs());
+        }
+    }
+}
+
+/// On Windows a computer that gives no answer takes the whole limit of each read.
+#[test]
+fn a_check_asks_once_for_a_setup_that_cannot_be_read() {
+    for current in [false, true] {
+        let tmp = old_folder();
+        let world = World::old(tmp.path());
+        if current {
+            world.done();
+        }
+        world.set(|is| {
+            is.registration_unreadable = true;
+            is.reads = 0;
+        });
+        let report = world.check();
+        assert_eq!(report.exit_code, 1, "{report:?}");
+        assert_eq!(world.get(|is| is.reads), 1, "current: {current}");
+        world.set(|is| is.reads = 0);
+        assert!(world.setup_refusal().is_some());
+        assert_eq!(world.get(|is| is.reads), 1, "the setup, current: {current}");
+    }
 }
 
 /// The steps of the note replace a program, so the setup must surely serve this folder.

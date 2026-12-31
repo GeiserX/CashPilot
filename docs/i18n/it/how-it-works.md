@@ -1,5 +1,5 @@
 ---
-source_hash: 658d0230d184
+source_hash: 4d6a914398b7
 ---
 # Come funziona { #how-it-works }
 
@@ -17,10 +17,10 @@ Non esiste **nessuna modalità autonoma**. Ogni server che esegue container Dock
 ## Principi di progettazione { #design-principles }
 
 1. **Separazione delle responsabilità.** La UI si occupa di: dashboard, raccolta dei guadagni, pianificazione, autenticazione degli utenti. I worker si occupano di: ciclo di vita dei container Docker, segnalazione dell'integrità. Non si sovrappongono mai.
-2. **I worker hanno bisogno di Docker, tramite il socket proxy.** Un worker senza accesso a Docker è inutile. Con i file compose forniti non riceve mai il socket grezzo: raggiunge Docker tramite `cashpilot-socket-proxy`. I modelli di Unraid eseguono lo stesso proxy. La scheda di TrueNAS monta ancora il socket grezzo ([app store](app-stores.md)). Se non ti serve la gestione di Docker, esegui solo la UI per seguire i guadagni.
+2. **I worker hanno bisogno di Docker, tramite il socket proxy.** Un worker senza accesso a Docker è inutile. Con i file compose forniti non riceve mai il socket grezzo: raggiunge Docker tramite `cashpilot-socket-proxy`. I modelli di Unraid eseguono lo stesso proxy. Le schede di TrueNAS e Cosmos montano ancora il socket grezzo ([app store](app-stores.md)). Se non ti serve la gestione di Docker, esegui solo la UI per seguire i guadagni.
 3. **Un'unica fonte di verità.** L'istanza della UI è l'unica che raccoglie i guadagni, conserva i dati storici e serve la dashboard. I worker non raccolgono mai guadagni.
 4. **I guadagni non vengono mai duplicati.** Poiché raccoglie solo la UI, non c'è rischio che lo stesso account venga contato due volte.
-5. **I worker sono satelliti senza stato.** Un worker sa quali container tenere in esecuzione e a quale URL della UI riferire. Salva in file locali solo il proprio id e la propria chiave di flotta (`.worker_id`, `.worker_key`; niente database, niente dati sui guadagni).
+5. **I worker sono satelliti senza stato.** Un worker sa quali container tenere in esecuzione e a quale URL della UI riferire. Salva il proprio id e la propria chiave (`.worker_id`, `.worker_key`), un id account per ogni copia di un servizio (`.node-accounts.db`) e i marcatori di stato elencati in [Backup e ripristino](backup-restore.md#the-workers-data). Non conserva dati sui guadagni.
 6. **Lo YAML è la verità.** Ogni servizio sta in `services/{category}/{slug}.yml`. La UI, la distribuzione, la documentazione e l'esportazione compose derivano tutte da questi file.
 
 ## Struttura delle directory { #directory-structure }
@@ -31,7 +31,7 @@ cashpilot/
     main.py                 # App entrypoint, lifespan, container/fleet/earnings routes
     deps.py                 # Shared auth guards + Jinja2 template environment
     routers/                # Route groups split out of main.py: auth, pages, users
-    catalog.py              # Loads YAML service definitions, caches, SIGHUP reload
+    catalog.py              # Loads YAML service definitions and caches them (3.x also reloads on SIGHUP; 4.0 compiles the catalog in and ignores SIGHUP)
     orchestrator.py         # Docker SDK: deploy, stop, restart, remove, logs
     database.py             # Async SQLite: earnings, config, deployments, users, workers
     worker_api.py           # Worker REST API: heartbeat, container commands, mini-UI
@@ -58,7 +58,7 @@ cashpilot/
   Dockerfile                # UI image: multi-stage python:3.15-alpine, su-exec, non-root
   Dockerfile.worker         # Worker image: minimal deps, no collectors/templates
   docker-compose.yml        # Single-server deployment
-  docker-compose.fleet.yml  # Multi-server fleet deployment
+  docker-compose.yml        # Main server (UI + local worker + optional fleet TLS)
 ```
 
 ## Flusso dei dati { #data-flow }

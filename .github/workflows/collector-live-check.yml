@@ -39,7 +39,7 @@ jobs:
       # reasons that have nothing to do with the provider it is checking.
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip uv
+          python -m pip install --require-hashes -r .github/requirements-uv.txt
           uv sync --frozen --extra dev
 
       - name: Run live collector checks

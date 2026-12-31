@@ -3103,6 +3103,10 @@
     "text": "可用",
     "source": "e674447337e8"
   },
+  "app.dep.change_setting_remove": {
+    "text": "要更改设置，请从这台机器移除 {name} 后重新部署 {name}。移除 {name} 会清除其已保存的设置、登录信息和代理路由，请先记录。",
+    "source": "b9ca51897e63"
+  },
   "app.dep.copy_old_name": {
     "text": "• {box}：{copy} 仍使用旧的设备名称或 ID",
     "source": "8485f602d286"
@@ -3134,6 +3138,10 @@
   "app.dep.fill_required": {
     "text": "请填写所有必填字段",
     "source": "05390cdedaec"
+  },
+  "app.dep.form_no_edit_running": {
+    "text": "除非更改副本数量，否则此表单不会更改已运行 {name} 的机器。",
+    "source": "c94adbcbb15e"
   },
   "app.dep.instances": {
     "text": "实例数",
@@ -5608,12 +5616,12 @@
     "source": "b721dd13bb26"
   },
   "app.update.proxy_copy": {
-    "text": "或者，复制从“# BEGIN socket proxy policy”到“# END socket proxy policy”的行以及 CASHPILOT_PROXY_POLICY 行，来源：",
-    "source": "663da6cdd44f"
+    "text": "匹配的套接字代理镜像请参见该版本的 compose 文件：",
+    "source": "e3cd1884a181"
   },
   "app.update.proxy_policy": {
-    "text": "套接字代理的策略比此工作节点（{release}）所需的旧，因此某些 Docker 调用可能会被拒绝。镜像更新永远不会更改它：它位于你的 compose 文件中。请在你的 compose 文件旁边运行此命令，检查差异，用新文件替换你的文件，然后运行第二条命令（如果你使用 -f，请加上它）：",
-    "source": "b2ee26fdf77a"
+    "text": "套接字代理镜像比此工作节点（{release}）所需的旧，因此某些 Docker 调用可能会被拒绝。请将你的 compose 文件中的整个 cashpilot-socket-proxy 服务替换为下方该版本 compose 文件中的对应服务。3.x 的定义（codeswhat/sockguard 镜像、configs: 策略、SOCKGUARD_* 绑定挂载行）无法在新镜像上启动；具体步骤见 UPGRADING.md。然后拉取并重新创建这两个容器：",
+    "source": "38385f41bb36"
   },
   "app.update.proxy_policy_unraid": {
     "text": "套接字代理镜像比此 worker({release})所需的旧，因此部分 Docker 调用可能会被拒绝。在 Unraid 中编辑 CashPilotClub 套接字代理容器，将 Repository 设为下方的值，删除所有 3.x 的 Post Arguments，然后点击 Apply：",
@@ -5931,6 +5939,10 @@
     "text": "在你的设备上安装应用，之后 CashPilotClub 会自动跟踪你的收益。",
     "source": "d4e3415006ef"
   },
+  "app.wiz.install_no_reader": {
+    "text": "Set it up with the provider's own instructions. CashPilotClub cannot read its balance, so check your earnings on the provider's dashboard.",
+    "source": "000000000000"
+  },
   "app.wiz.load_failed": {
     "text": "无法加载服务。API 是否在运行？",
     "source": "0145550acbc6"
@@ -5990,6 +6002,10 @@
   "app.wiz.platform_only": {
     "text": "仅限 {platforms}——可跟踪收益",
     "source": "32e4c4d21017"
+  },
+  "app.wiz.platform_only_no_reader": {
+    "text": "{platforms} only — check your earnings on the provider's dashboard",
+    "source": "000000000000"
   },
   "app.wiz.pool_html": {
     "text": "<strong>跟踪的矿池。</strong>CashPilotClub 不为它运行矿机程序。请将你自己的矿机程序指向该矿池，然后保存你的付款地址，CashPilotClub 就会读取矿池为你持有的余额。",
@@ -7572,8 +7588,8 @@
     "source": "a3188d23d503"
   },
   "err.orchestrator.install_reads_settings_outside_your": {
-    "text": "此安装从 {outside} 读取设置，该位置在你的 compose 文件夹之外，而 Docker 套接字代理不允许更新助手读取它。请在该设置文件的 {bind_mounts_env} 中添加该文件所在的文件夹，然后运行一次 docker compose up -d，或者手动更新：{manual_update}",
-    "source": "246ae058294e"
+    "text": "此安装从 {outside} 读取设置，该位置在你的 compose 文件夹之外，而 Docker 套接字代理不允许更新助手读取它。请在该设置文件的 {bind_mounts_env} 中添加该设置文件的完整路径（例如 /opt/stack/.env），而不是它所在的文件夹，然后运行一次 docker compose up -d，或者手动更新：{manual_update}",
+    "source": "6145d1e387ab"
   },
   "err.orchestrator.install_reads_settings_path_update": {
     "text": "此安装从 {env_files} 读取设置，这是更新助手无法挂载的路径。请改为在你的 compose 文件夹中更新：{manual_update}",
@@ -8560,8 +8576,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "在装有 <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a> 的电脑上，选择<strong>加入我的 CashPilotClub</strong>（首次运行时，或在“设置”的<strong>这台电脑的运行方式</strong>下）。按下方的<strong>复制</strong>，然后将这段内容粘贴到<strong>粘贴“添加机器”中的内容</strong>中。在 Desktop 1.7.0 中，加入选项名为“Join my CashPilot”。",
-    "source": "70fd9b0e69cb"
+    "text": "在装有 <a href=\"https://cashpilot.club/download/\">CashPilotClub Desktop</a> 的电脑上，选择<strong>加入我的 CashPilotClub</strong>（首次运行时，或在“设置”的<strong>这台电脑的运行方式</strong>下）。按下方的<strong>复制</strong>，然后将这段内容粘贴到<strong>粘贴“添加机器”中的内容</strong>中。在 Desktop 1.7.0 中，加入选项名为“Join my CashPilot”。",
+    "source": "0c998ef6e8f3"
   },
   "fleet.add.docker_env": {
     "text": "对于 Docker 工作节点，请设置以下环境变量：",
@@ -9758,6 +9774,14 @@
   "fleet.iso.not_caught": {
     "text": "未拦截",
     "source": "5dc401f885e4"
+  },
+  "fleet.iso.not_tested": {
+    "text": "未测试",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "收益应用无法向这个地址发送任何内容，例如因为它的网络没有 IPv6。这一行无论哪种结论都证明不了。",
+    "source": "4d8ed3648181"
   },
   "fleet.iso.nothing": {
     "text": "无",
@@ -11096,12 +11120,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "忘记 {slug} 的导入设置？正在运行的容器不受影响。再次导入同一文件即可恢复。",
-    "source": "36276ae72fbf"
+    "text": "忘记 {slug} 的导入设置？正在运行的容器不受影响。再次导入同一文件即可恢复来自该文件的内容，但你手动输入的所有值都必须重新输入。",
+    "source": "b26538bfde63"
   },
   "import.forget.done": {
-    "text": "已忘记 {slug} 的导入设置。再次导入同一文件即可恢复。",
-    "source": "74083b28d036"
+    "text": "已忘记 {slug} 的导入设置。再次导入同一文件即可恢复来自该文件的内容；你手动输入的所有值都必须重新输入。",
+    "source": "9493b6d06394"
   },
   "import.none": {
     "text": "这些文件没有设置任何 CashPilotClub 能迁移的服务。",
@@ -11330,6 +11354,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "收益应用的测试连接没有被 CashPilotClub 自己针对 {ranges} 的规则阻止。此主机上有东西让这些流量绕过了隔离墙。",
     "source": "04424739c4cc"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "一个收益应用无法为 {ranges} 发送测试连接，所以没有任何证据表明 CashPilotClub 的隔离墙会丢弃这些流量。",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "此主机",

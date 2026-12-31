@@ -1,5 +1,5 @@
 ---
-source_hash: 304924c8c3b7
+source_hash: ce200964a96f
 ---
 # CashFactory からの移行 { #moving-from-cashfactory }
 
@@ -71,6 +71,11 @@ Docker Compose はこのファイルを読み、一重引用符で囲まれて�
 Honeygain と IPRoyal Pawns では、コンテナのログイン情報がアカウントのログイン情報でもあるので、
 すでに **Settings** (設定)で設定していない限り、CashPilotClub が収益用の認証情報も入力します。ほかのすべてのサービスでは、
 **Settings** (設定) > **Earnings collection** (収益の収集)で収益用のログイン情報を追加してください。
+
+インポートしたログイン情報は保存されますが、まだ何によっても確認されていないため、この時点では使われません。
+収集が始まるのは、そのサービスをデプロイしたとき、または **Settings** (設定) > **Earnings collection** (収益の収集)にある
+そのサービスのカードで **Save** (保存)を押したときです。それまで、カードには
+**Imported, waiting** (インポート済み・待機中)と表示されます。
 
 ## 安全性 { #safety }
 

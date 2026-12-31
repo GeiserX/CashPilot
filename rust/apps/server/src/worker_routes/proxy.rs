@@ -452,6 +452,13 @@ async fn command_inner(
         }
         out
     };
+    crate::action_routes::report::confirmed(
+        api.store(),
+        wid,
+        &slug,
+        crate::action_routes::report::Which::Proxied(pid),
+        &cmd,
+    );
     clear_mark(api.store(), pid, wid, &slug)?;
     if let Some(reason) = crate::worker_proxy::reason(lang, &result["warning_wire"]) {
         result["warning"] = json!(reason);

@@ -1,5 +1,5 @@
 ---
-source_hash: 345ff0f4f61d
+source_hash: b8e19091a168
 ---
 # Export des revenus pour les impôts { #income-export-for-taxes }
 
@@ -81,7 +81,7 @@ L'exemple utilise des montants inventés.
 | Fee Amount, Fee Currency | Vides. CashPilotClub n'enregistre pas les frais. |
 | Net Worth Amount, Net Worth Currency | La valeur dans la devise que vous avez choisie. Si ce taux manque, la valeur est en USD. Les deux sont vides quand le coin n'avait pas de prix, et Koinly utilise alors son propre prix. Une ligne mensuelle n'a une valeur que si chaque relevé qu'elle contient a une valeur dans la même devise. |
 | Tag | mining pour les services de minage, reward pour les services DePIN, et other income pour les services de bande passante, de stockage et de calcul. Koinly compte les trois comme des revenus. |
-| Description | CashPilot, l'identifiant du service, et la méthode de paiement ou le mois que couvre la ligne, de son premier à son dernier jour. |
+| Description | `CashPilot:`, l'identifiant du service, et la méthode de paiement ou le mois que couvre la ligne, de son premier à son dernier jour. |
 | TxHash | Vide. CashPilotClub n'enregistre pas les hachages de transaction. |
 
 Koinly fixe le prix d'un rapport fiscal selon le nombre de transactions dans une année fiscale : jusqu'à 100, 1 000, 3 000 ou 10 000. [Formules fiscales de Koinly](https://support.koinly.io/en/articles/9856841-tax-plans) Les relevés de gains arrivent environ une fois par jour pour chaque service, donc une ligne par relevé donne environ 3 650 lignes par an pour 10 services. C'est pourquoi le fichier d'engagement contient une ligne par mois, service, coin et type : environ 120 lignes par an pour 10 services. Chaque relevé reçoit la valeur de son propre jour avant que CashPilotClub l'ajoute au mois. Quand chaque relevé a une valeur, la valeur totale du mois est donc la même que dans le CSV CashPilotClub. La contrepartie est la date : Koinly voit les coins arriver le dernier jour du mois. Utilisez le CSV CashPilotClub si vous devez déclarer chaque encaissement à son propre jour.
@@ -149,4 +149,4 @@ Convertissez les lignes de revenus au format CSV standard de CoinTracking. Le Cu
 
 Mettez Type sur Income ou Mining selon le cas. Associez amount à Buy Amount, coin à Buy Currency et service à Comment. Laissez les champs Sell vides. Formatez Date en DD.MM.YYYY HH:MM:SS. L'export fournit le jour UTC, donc utilisez 00:00:00 pour l'heure. Utilisez les libellés de type correspondant à la langue de votre compte. [Format CSV standard de CoinTracking](https://cointracking.freshdesk.com/en/support/solutions/articles/29000038366-how-can-i-import-2gether-csv-data-into-cointracking-)
 
-Pas encore de compte CoinTracking ? Ce lien d'inscription vous donne 10 % de réduction sur chaque formule payante : https://cointracking.info?ref=G962413. C'est un lien de parrainage. CoinTracking verse au projet CashPilotClub 20 % de ce que vous payez, et cela ne vous coûte pas plus cher.
+Pas encore de compte CoinTracking ? Ce lien d'inscription vous donne 10 % de réduction sur chaque formule payante : <https://cointracking.info?ref=G962413>. Lien de parrainage : CashPilotClub peut toucher une commission, sans frais supplémentaires pour vous.

@@ -202,70 +202,82 @@ impl Target<'_> {
         Ok(out)
     }
     pub(super) async fn link(&self, env: &Value, session: bool) -> Option<Value> {
-        let link = &self.svc["device_link"];
-        let id = env[link["id_env"].as_str()?].as_str()?.trim();
-        if id.is_empty() {
-            return None;
-        }
-        let name = text(&env["DEVICE_NAME"]).trim();
-        let name = if name.is_empty() || name.contains("${") {
-            format!("cashpilot-{}", id.chars().take(8).collect::<String>())
-        } else {
-            name.into()
-        };
-        let mut outcome = DeviceRegisterOutcome::Failed;
-        if self.slug == "proxyrack"
-            && let Ok(config) = self.store().get_all_config()
-            && let Some(key) = config.get("proxyrack_api_key").filter(|v| !v.is_empty())
-        {
-            let timeout = Duration::from_secs(20);
-            outcome = tokio::time::timeout(
-                timeout,
-                collectors::providers::proxyrack::register_device(
-                    key,
-                    id,
-                    &name,
-                    &collectors::HttpClient::new(timeout),
-                    &collectors::EndpointOverrides::new(),
-                ),
-            )
-            .await
-            .unwrap_or(DeviceRegisterOutcome::Failed);
-            if outcome==DeviceRegisterOutcome::RetryLater && self.store().with_connection(|c|c.execute("INSERT INTO pending_device_links(slug,device_id,name,next_at) VALUES(?,?,?,datetime('now','+6 minutes')) ON CONFLICT(slug,device_id) DO UPDATE SET name=excluded.name,gave_up=0,first_at=CASE WHEN gave_up THEN datetime('now') ELSE first_at END,attempts=CASE WHEN gave_up THEN 0 ELSE attempts END,next_at=CASE WHEN gave_up THEN excluded.next_at ELSE min(next_at,excluded.next_at) END",params![self.slug,id,name])).is_err(){
+        device_step(self.store(), self.slug, self.svc, env, session).await
+    }
+}
+/// What the owner must do so that a deployed device earns for their account (3.x
+/// `catalog.device_link_step` with `_register_device` and `_device_link_for`). `None`: the
+/// service needs no such step, or `env` has no device ID.
+pub(in crate::action_routes) async fn device_step(
+    store: &cashpilot_store_server::ServerStore,
+    slug: &str,
+    svc: &Value,
+    env: &Value,
+    session: bool,
+) -> Option<Value> {
+    let link = &svc["device_link"];
+    let id = env[link["id_env"].as_str()?].as_str()?.trim();
+    if id.is_empty() {
+        return None;
+    }
+    let name = text(&env["DEVICE_NAME"]).trim();
+    let name = if name.is_empty() || name.contains("${") {
+        format!("cashpilot-{}", id.chars().take(8).collect::<String>())
+    } else {
+        name.into()
+    };
+    let mut outcome = DeviceRegisterOutcome::Failed;
+    if slug == "proxyrack"
+        && let Ok(config) = store.get_all_config()
+        && let Some(key) = config.get("proxyrack_api_key").filter(|v| !v.is_empty())
+    {
+        let timeout = Duration::from_secs(20);
+        outcome = tokio::time::timeout(
+            timeout,
+            collectors::providers::proxyrack::register_device(
+                key,
+                id,
+                &name,
+                &collectors::HttpClient::new(timeout),
+                &collectors::EndpointOverrides::new(),
+            ),
+        )
+        .await
+        .unwrap_or(DeviceRegisterOutcome::Failed);
+        if outcome==DeviceRegisterOutcome::RetryLater && store.with_connection(|c|c.execute("INSERT INTO pending_device_links(slug,device_id,name,next_at) VALUES(?,?,?,datetime('now','+6 minutes')) ON CONFLICT(slug,device_id) DO UPDATE SET name=excluded.name,gave_up=0,first_at=CASE WHEN gave_up THEN datetime('now') ELSE first_at END,attempts=CASE WHEN gave_up THEN 0 ELSE attempts END,next_at=CASE WHEN gave_up THEN excluded.next_at ELSE min(next_at,excluded.next_at) END",params![slug,id,name])).is_err(){
                 eprintln!("Could not store the device registration to retry");
                 outcome=DeviceRegisterOutcome::Failed;
             }
-        }
-        let mut step = json!({"steps":text(&link["steps"]).trim(),"registered":outcome==DeviceRegisterOutcome::Registered,"retrying":outcome==DeviceRegisterOutcome::RetryLater});
-        if session {
-            step["id"] = json!(id);
-            step["url"] = json!(var_placeholder_re().replace_all(
-                text(&link["url"]),
-                |cap: &regex::Captures<'_>| {
-                    text(&env[&cap[1]])
-                        .bytes()
-                        .map(|b| {
-                            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
-                                (b as char).to_string()
-                            } else {
-                                format!("%{b:02X}")
-                            }
-                        })
-                        .collect::<String>()
-                }
-            ));
-        } else {
-            step["id"] = json!(if id.chars().count() > 8 {
-                format!(
-                    "...{}",
-                    id.chars().skip(id.chars().count() - 4).collect::<String>()
-                )
-            } else {
-                "...".into()
-            });
-        }
-        Some(step)
     }
+    let mut step = json!({"steps":text(&link["steps"]).trim(),"registered":outcome==DeviceRegisterOutcome::Registered,"retrying":outcome==DeviceRegisterOutcome::RetryLater});
+    if session {
+        step["id"] = json!(id);
+        step["url"] = json!(var_placeholder_re().replace_all(
+            text(&link["url"]),
+            |cap: &regex::Captures<'_>| {
+                text(&env[&cap[1]])
+                    .bytes()
+                    .map(|b| {
+                        if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                            (b as char).to_string()
+                        } else {
+                            format!("%{b:02X}")
+                        }
+                    })
+                    .collect::<String>()
+            }
+        ));
+    } else {
+        step["id"] = json!(if id.chars().count() > 8 {
+            format!(
+                "...{}",
+                id.chars().skip(id.chars().count() - 4).collect::<String>()
+            )
+        } else {
+            "...".into()
+        });
+    }
+    Some(step)
 }
 pub(super) fn matches_pattern(var: &Value, value: &str) -> bool {
     let pattern = text(&var["pattern"]);

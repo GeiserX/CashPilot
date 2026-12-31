@@ -270,6 +270,7 @@ pub(super) async fn deploy(
     lang: &str,
     approve: bool,
     mut divergence: Vec<String>,
+    session: bool,
 ) -> Result<Value, ApiError> {
     let pid = route.proxy.id;
     let _proxy_lock = state.proxies.lock(pid).await;
@@ -379,6 +380,9 @@ pub(super) async fn deploy(
     super::save_records(&state.store, slug, wid, cid, &spec, rename_copies)?;
     state.store.with_connection(|c|c.execute("UPDATE proxied_copies SET rename_pending=0 WHERE proxy_id=? AND worker_id=? AND slug=?",params![pid,wid,slug])).map_err(internal)?;
     hold.finish(true)?;
+    let which = super::report::Which::Proxied(pid);
+    let image = text(&body["earner"]["image"]);
+    super::report::deployed(&state.store, wid, slug, which, image, &result);
     record_health_event_best_effort(
         &state.store,
         slug,
@@ -406,8 +410,8 @@ pub(super) async fn deploy(
     }
     crate::metrics_bridge::record_container_lifecycle(&state.store, "deploy", slug);
     super::spawn_collection(&state.scheduler);
-    let in_use = deploy_in_use(state, slug);
-    let mut out = json!({"status":"deployed","container_id":cid,"route":{"proxy_id":pid,"name":text(&p.definition["name"]),"exit_ip":crate::fleet_bridge::public_ipv4(result["exit"].get("ip")),"country":result["exit"]["country"].as_str().filter(|s|!s.is_empty())},"in_use":in_use});
+    let mut out = json!({"status":"deployed","container_id":cid,"route":{"proxy_id":pid,"name":text(&p.definition["name"]),"exit_ip":crate::fleet_bridge::public_ipv4(result["exit"].get("ip")),"country":result["exit"]["country"].as_str().filter(|s|!s.is_empty())}});
+    super::copies::add_device_step(state, slug, svc, &spec["env"], session, &mut out).await;
     if !divergence.is_empty() {
         out["kept_from_previous_deployment"] = json!(divergence);
     }

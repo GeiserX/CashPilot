@@ -47,7 +47,7 @@ and older installs separately.
 | Alert delivery (ntfy / webhook / Telegram) | inert | Nothing is sent anywhere until you configure a target. |
 | `CASHPILOT_UPDATE_CHECK` | on | A few unauthenticated requests a day to GitHub's public releases endpoints, to tell you a newer CashPilotClub exists and whether one fixes a security problem. `off` stops it and the banner never appears. |
 | `CASHPILOT_EGRESS_DETECT` (worker) | on | One request an hour to a public IP-echo service, so the fleet can warn when two workers share an IP. While a proxied copy runs, also one request for each [tunnel address check](proxies.md#the-tunnel-watchdog), every 10 minutes by default. With `off`, the worker cannot refresh its own [public IP firewall rule](isolation.md#lan-isolation-by-default), even with `CASHPILOT_EGRESS_IP` set. See [Egress IP](fleet.md#egress-ip-and-per-ip-limits). |
-| Image selection | Digest pins for active and beta catalog images | A custom image can follow a moving tag. Pin its digest in [Advanced](configuration.md#a-services-image). The shipped Compose files use release series tags for CashPilotClub itself. |
+| Image selection | Digest pins for active and beta catalog images | Every catalog image the worker can deploy (<!-- n:digest_pinned -->31<!-- /n --> of <!-- n:docker -->31<!-- /n -->) is pinned by digest, checked by `tests/test_catalog_image_pins.py`, so an upstream push under the same tag does not change what runs. A CashPilotClub release moves the pins. A [custom service](custom-services.md) can follow a moving tag; pin its digest in [Advanced](configuration.md#a-services-image). The shipped Compose files use release series tags for CashPilotClub itself. |
 
 ### Additional operator controls
 
@@ -233,7 +233,7 @@ See [SECURITY.md](https://github.com/GeiserX/CashPilot/blob/main/SECURITY.md). P
 
 The shipped Compose files run `drumsergio/cashpilot-socket-proxy` between
 the worker and Docker. In 4.0 the Rust proxy launcher checks its built-in
-policy and starts [sockguard](https://github.com/CodesWhat/sockguard) 3.0.0,
+policy and starts [sockguard](https://github.com/CodesWhat/sockguard) 3.6.3,
 pinned by digest in `rust/packaging/docker/Dockerfile.socket-proxy`.
 
 Only the proxy mounts the host socket. A read-only socket mount still
@@ -335,7 +335,7 @@ refuses it for earners. The proxy blocks the host cgroup namespace.
 Network permissions cover the bridge settings and forced disconnects
 needed to move earners, including networks labeled during migration.
 [Proxied copies](proxies.md#copies-that-need-net_admin-or-net_raw) also use
-a private macvlan network without a parent. Sockguard 3.0.0 cannot restrict
+a private macvlan network without a parent. Sockguard 3.6.3 cannot restrict
 network creation to these cases. It permits aliases but blocks custom
 drivers, swarm scope, custom address plans and other endpoint settings.
 
@@ -400,13 +400,12 @@ through the latest 3.x release first, as they describe. A volume another contain
 options, is left as it was with a warning; the worker still controls the earner
 but refuses to redeploy it on that volume until you move the data yourself.
 
-Two upstream gaps are not exploitable on current Docker: sockguard does not
-decode `HostConfig.Capabilities` (Docker 29 drops that field), and a lowercase
-HTTP method skips body inspection (Docker's router answers 404 to it).
+One upstream gap is not exploitable on current Docker: sockguard does not
+check `HostConfig.Capabilities`, a field that Docker 29 drops.
 
 **Without the proxy.** An install whose compose file predates it, an Unraid
-worker installed before the proxy template, the TrueNAS app and a worker
-started with `docker run` still mount
+worker installed before the proxy template, the TrueNAS app, the Cosmos
+listing and a worker started with `docker run` still mount
 `/var/run/docker.sock` into the worker, so the worker is root on the host.
 [UPGRADING.md](upgrading.md)
 says how to move an existing install, and

@@ -6,8 +6,8 @@
   "dynamic_config": true,
   "port": 8514,
   "id": "cashpilot",
-  "tipi_version": 12,
-  "version": "4.0.1",
+  "tipi_version": 15,
+  "version": "4.0.4",
   "categories": [
     "finance"
   ],

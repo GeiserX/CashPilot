@@ -1,5 +1,5 @@
 ---
-source_hash: 345ff0f4f61d
+source_hash: b8e19091a168
 ---
 # 税金用の収入エクスポート { #income-export-for-taxes }
 
@@ -81,7 +81,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee 
 | Fee Amount, Fee Currency | 空。CashPilotClub は手数料を記録しません。 |
 | Net Worth Amount, Net Worth Currency | 選んだ通貨での評価額。そのレートがない場合、評価額は USD になります。coin に価格がなかった場合はどちらも空で、Koinly は自身の価格を使います。月ごとの行に評価額が入るのは、その行に含まれるすべての読み取り値に、同じ通貨での評価額がある場合だけです。 |
 | Tag | マイニングのサービスには mining、DePIN のサービスには reward、帯域、ストレージ、コンピュートのサービスには other income。Koinly はこの 3 つをすべて収入として数えます。 |
-| Description | CashPilot、サービス ID、そして支払い方法か、その行が対象とする月(初日から最終日まで)。 |
+| Description | `CashPilot:`、サービス ID、そして支払い方法か、その行が対象とする月(初日から最終日まで)。 |
 | TxHash | 空。CashPilotClub はトランザクションハッシュを記録しません。 |
 
 Koinly は税務レポートの料金を、1 課税年度のトランザクション数で決めます。上限は 100、1,000、3,000、10,000 件です。[Koinly の税務プラン](https://support.koinly.io/en/articles/9856841-tax-plans) 収益の読み取り値はサービスごとにおよそ 1 日 1 回届くので、読み取り値 1 つにつき 1 行にすると、10 サービスで年に約 3,650 行になります。そのため、発生主義のファイルは、月、サービス、coin、kind の組み合わせごとに 1 行にしています。10 サービスで年に約 120 行です。各読み取り値は、CashPilotClub が月に合算する前に、それぞれの日の評価額を受け取ります。そのため、すべての読み取り値に評価額がある場合、その月の評価額の合計は CashPilotClub CSV と同じになります。その代わりに日付が変わります。Koinly からは、coin が月の最終日に届いたように見えます。受け取りをそれぞれの日ごとに申告しなければならない場合は、CashPilotClub CSV を使ってください。
@@ -149,6 +149,4 @@ Date は UTC で YYYY-MM-DD HH:mm:ss の形式にします。Received Amount に
 
 Type は場合に応じて Income または Mining に設定します。amount を Buy Amount に、coin を Buy Currency に、service を Comment に対応させます。Sell の欄は空のままにします。Date は DD.MM.YYYY HH:MM:SS の形式にします。エクスポートには UTC の日しかないので、時刻には 00:00:00 を使ってください。種類のラベルは、あなたのアカウントの言語のものを使います。[CoinTracking の通常の CSV 形式](https://cointracking.freshdesk.com/en/support/solutions/articles/29000038366-how-can-i-import-2gether-csv-data-into-cointracking-)
 
-まだ CoinTracking のアカウントがない場合は、この登録リンクですべての有料プランが 10% 割引になります:
-https://cointracking.info?ref=G962413
-これは紹介リンクです。CoinTracking は、あなたが支払う額の 20% を CashPilotClub プロジェクトに支払います。あなたの支払う額が増えることはありません。
+まだ CoinTracking のアカウントがない場合は、この登録リンクですべての有料プランが 10% 割引になります: <https://cointracking.info?ref=G962413>。紹介リンクです。CashPilotClub が紹介料を受け取る場合がありますが、追加の費用はかかりません。

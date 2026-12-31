@@ -130,6 +130,7 @@ CITATIONS = {
     "requirements.proxy_risk.source",
     "requirements.proxy_prohibited.source",
     "requirements.container_prohibited.source",
+    "incidents[].source_url",
 }
 #: Rating lines may cite their source in their text, in the service file
 #: ("rating.cons[].text") and in a translation ("rating.cons.2.text").

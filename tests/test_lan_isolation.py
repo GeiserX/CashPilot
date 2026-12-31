@@ -202,6 +202,9 @@ class TestEndpoints:
         assert any(s["slug"] == "mysterium" for s in out["needs_exceptions"])
         assert not out["not_isolatable"], "no catalog service shares the host's network"
         assert any(s["slug"] == "storj" for s in out["needs_exceptions"])
+        # The user installs Vast.ai on its own machine: no container to isolate.
+        everything = out["isolatable"] + [s["slug"] for s in out["needs_exceptions"] + out["not_isolatable"]]
+        assert "vast-ai" not in everything
 
     def test_the_guide_hands_back_a_pasteable_snippet(self):
         from app import main

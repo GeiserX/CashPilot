@@ -1,5 +1,5 @@
 ---
-source_hash: 658d0230d184
+source_hash: 4d6a914398b7
 ---
 # Cách hoạt động { #how-it-works }
 
@@ -17,10 +17,10 @@ CashPilotClub **không có chế độ độc lập**. Mọi máy chủ chạy c
 ## Nguyên tắc thiết kế { #design-principles }
 
 1. **Tách biệt trách nhiệm.** UI đảm nhận: bảng điều khiển, thu thập thu nhập, lập lịch, xác thực người dùng. Worker đảm nhận: vòng đời container Docker, báo cáo sức khỏe. Chúng không bao giờ chồng lấn.
-2. **Worker cần Docker, qua socket proxy.** Một worker không có quyền truy cập Docker thì vô dụng. Với các file compose được phát hành, nó không bao giờ nhận socket gốc: nó kết nối tới Docker qua `cashpilot-socket-proxy`. Các template Unraid chạy cùng proxy đó. Gói TrueNAS vẫn mount socket gốc ([kho ứng dụng](app-stores.md)). Nếu bạn không cần quản lý Docker, chỉ cần chạy riêng UI để theo dõi thu nhập.
+2. **Worker cần Docker, qua socket proxy.** Một worker không có quyền truy cập Docker thì vô dụng. Với các file compose được phát hành, nó không bao giờ nhận socket gốc: nó kết nối tới Docker qua `cashpilot-socket-proxy`. Các template Unraid chạy cùng proxy đó. Các gói TrueNAS và Cosmos vẫn mount socket gốc ([kho ứng dụng](app-stores.md)). Nếu bạn không cần quản lý Docker, chỉ cần chạy riêng UI để theo dõi thu nhập.
 3. **Một nguồn sự thật duy nhất.** Phiên bản UI là nơi duy nhất thu thập thu nhập, lưu dữ liệu lịch sử và phục vụ bảng điều khiển. Worker không bao giờ thu thập thu nhập.
 4. **Thu nhập không bao giờ bị trùng lặp.** Vì chỉ UI thu thập, không có nguy cơ cùng một tài khoản bị tính hai lần.
-5. **Worker là vệ tinh không trạng thái.** Một worker biết những container nào cần giữ chạy và URL của UI để báo cáo. Nó chỉ lưu id và khóa đội máy của chính nó vào các file cục bộ (`.worker_id`, `.worker_key`; không có cơ sở dữ liệu, không có dữ liệu thu nhập).
+5. **Worker là vệ tinh không trạng thái.** Một worker biết những container nào cần giữ chạy và URL của UI để báo cáo. Nó lưu id và khóa của chính nó (`.worker_id`, `.worker_key`), một id tài khoản cho mỗi bản sao dịch vụ (`.node-accounts.db`) và các file đánh dấu dữ liệu được liệt kê trong [Sao lưu và khôi phục](backup-restore.md#the-workers-data). Nó không lưu dữ liệu thu nhập nào.
 6. **YAML là sự thật.** Mọi dịch vụ nằm trong `services/{category}/{slug}.yml`. UI, việc triển khai, tài liệu và bản xuất compose đều bắt nguồn từ các file này.
 
 ## Cấu trúc thư mục { #directory-structure }
@@ -31,7 +31,7 @@ cashpilot/
     main.py                 # App entrypoint, lifespan, container/fleet/earnings routes
     deps.py                 # Shared auth guards + Jinja2 template environment
     routers/                # Route groups split out of main.py: auth, pages, users
-    catalog.py              # Loads YAML service definitions, caches, SIGHUP reload
+    catalog.py              # Loads YAML service definitions and caches them (3.x also reloads on SIGHUP; 4.0 compiles the catalog in and ignores SIGHUP)
     orchestrator.py         # Docker SDK: deploy, stop, restart, remove, logs
     database.py             # Async SQLite: earnings, config, deployments, users, workers
     worker_api.py           # Worker REST API: heartbeat, container commands, mini-UI
@@ -58,7 +58,7 @@ cashpilot/
   Dockerfile                # UI image: multi-stage python:3.15-alpine, su-exec, non-root
   Dockerfile.worker         # Worker image: minimal deps, no collectors/templates
   docker-compose.yml        # Single-server deployment
-  docker-compose.fleet.yml  # Multi-server fleet deployment
+  docker-compose.yml        # Main server (UI + local worker + optional fleet TLS)
 ```
 
 ## Luồng dữ liệu { #data-flow }

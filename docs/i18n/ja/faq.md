@@ -1,5 +1,5 @@
 ---
-source_hash: 19f0780235eb
+source_hash: cf632c905cb4
 ---
 # よくある質問 { #faq }
 
@@ -30,7 +30,7 @@ source_hash: 19f0780235eb
 docker exec cashpilot-ui cat /data/.fernet_key
 
 # Restore onto a fresh volume: save the value in the .env file beside your
-# compose file, so every start reads it, then start CashPilotClub.
+# compose file, so every start reads it, then start CashPilot.
 echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
 docker compose up -d
 ```
@@ -47,7 +47,7 @@ docker compose up -d
 
 CashPilotClub にはメールによるリセットはありません。サーバーを運用している人が、CashPilotClub UI コンテナのコンソールからパスワードをリセットします。サービス、収益、保存した認証情報には影響しません。これらはパスワードではなく `/data/.fernet_key` で暗号化されているからです。
 
-`python -m app.users` コマンドには CashPilotClub 2.3 以降が必要です。2.2 以前では `No module named app.users` で失敗します。先に更新してください。Docker Compose では、`drumsergio/cashpilot` と `drumsergio/cashpilot-worker` のタグを `2.3` 以降に変え(`2.2` や `2.2.9` のような固定はそのリリースにとどまります)、`docker compose up -d` を実行します([CashPilotClub の更新](getting-started.md#updating-cashpilot))。Unraid では、コンテナを更新してください。
+`python -m app.users` コマンドには CashPilotClub 2.3 以降が必要です(4.0 以降では `cashpilot users` がネイティブのコマンドで、`python -m app.users` も互換用のエイリアスとして引き続き使えます)。2.2 以前では `No module named app.users` で失敗します。先に更新してください。Docker Compose では、`drumsergio/cashpilot` と `drumsergio/cashpilot-worker` のタグを `2.3` 以降に変え(`2.2` や `2.2.9` のような固定はそのリリースにとどまります)、`docker compose up -d` を実行します([CashPilotClub の更新](getting-started.md#updating-cashpilot))。Unraid では、コンテナを更新してください。
 
 1. アカウントを一覧表示します。忘れたユーザー名もこれでわかります。ユーザー名は大文字と小文字を区別します。
 
@@ -92,7 +92,7 @@ docker exec -it cashpilot-ui python -m app.users rename OLD NEW
 docker exec cashpilot-ui python -m app.users rotate-session-key && docker restart cashpilot-ui
 ```
 
-再起動後はすべてのブラウザーがサインアウトされ、全員が自分のパスワードでもう一度サインインします。保存した認証情報には影響しません。`CASHPILOT_SECRET_KEY` を自分で設定している場合、コマンドは拒否します。代わりに、その変数に新しいランダムな値を入れて、コンテナを作り直してください。イメージから `docker run` で実行したものはその変数を見られず、拒否できないので、UI コンテナに対して `docker exec` を使ってください。
+再起動後はすべてのブラウザーがサインアウトされ、全員が自分のパスワードでもう一度サインインします。保存した認証情報には影響しません。`CASHPILOT_SECRET_KEY` または `CASHPILOT_SECRET_KEY_FILE` を自分で設定している場合、コマンドは拒否し、何も書き込みません。代わりに、`CASHPILOT_SECRET_KEY` か、`CASHPILOT_SECRET_KEY_FILE` が示すファイルの中に新しいランダムな値を入れて、コンテナを作り直してください。イメージから `docker run` で実行したものはこれらの変数を見られず、拒否できないので、UI コンテナに対して `docker exec` を使ってください。
 
 新しい鍵は偽造された Cookie を無効にしますが、攻撃者が中にいる間にしたことは元に戻りません。さらに 2 つの手順があります。
 
@@ -125,7 +125,7 @@ docker run --rm -v "<folder>:/data" --entrypoint python drumsergio/cashpilot:<sa
 
 **セキュリティはどうですか?**
 
-CashPilotClub がデプロイするサービスは、それぞれ専用のコンテナで動き、Linux のケーパビリティはすべて外されています(いくつかのサービスは、自分で宣言したものだけを戻します)。また `--security-opt no-new-privileges` が設定されているので、中のプロセスが権限を得ることはできません。コンテナからは、サービスが宣言したボリューム以外のホストのファイルシステムは見えません。新規インストールでは、ワーカーがコンテナをフェンスで LAN、ホスト、tailnet、クラウドのメタデータから切り離すので、コンテナが届くのはインターネットだけで、ローカルのものには届きません([ネットワークの分離](isolation.md))。Podman ではフェンスを使えません。収益アプリは Podman の既定のネットワークで動き、LAN に届いてしまいます。**Fleet** (フリート)ページにもそう表示されます([ネットワークの分離](isolation.md)に選択肢があります)。1.70 より前のリリースからアップグレードしたインストールでは、**Fleet** (フリート)ページで **Turn on isolation** (分離をオンにする)をクリックするまで、収益アプリは LAN に届く Docker の既定のブリッジにとどまります。2.0.7 以降は Mysterium もフェンスの内側で動きます。2.0.6 までにデプロイしたノードは、再デプロイするまでホストのネットワークにとどまります([Mysterium ノードをフェンスの内側へ移す](mysterium-fence.md))。代わりに自分のブリッジにファイアウォールを設定する方法は、[ホームネットワークを守る](home-network-security.md)で説明しています。サービスの認証情報は、Fernet の対称暗号で保存時に暗号化されます。UI は Docker にアクセスできません。配布している compose ファイルでは、ワーカーに生の Docker ソケットが渡されることはありません。ワーカーは `cashpilot-socket-proxy` を通じて Docker に接続し、このプロキシは特権コンテナと、`/` またはソケットのバインドを拒否します(ただし、そのどちらか、またはソケットより上のフォルダーを `CASHPILOT_PROXY_BIND_MOUNTS` か `CASHPILOT_COMPOSE_DIR` に入れた場合は別で、プロキシはそれをそのまま受け入れます)。さらに、ワーカーが扱えるのを、オーナーのラベルが付いたコンテナ、ボリューム、ネットワークに限ります([セキュリティの既定値](security-defaults.md))。TrueNAS のアプリと、プロキシのテンプレートより前にインストールした Unraid のワーカーは、今もワーカーに生のソケットをマウントします。これはホストの root 権限と同じです([アプリストア](app-stores.md))。
+CashPilotClub がデプロイするサービスは、それぞれ専用のコンテナで動き、Linux のケーパビリティはすべて外されています(いくつかのサービスは、自分で宣言したものだけを戻します)。また `--security-opt no-new-privileges` が設定されているので、中のプロセスが権限を得ることはできません。コンテナからは、サービスが宣言したボリューム以外のホストのファイルシステムは見えません。Docker での新規インストールでは、ワーカーがコンテナをフェンスで LAN、ホスト、tailnet、クラウドのメタデータから切り離すので、コンテナが届くのはインターネットだけで、ローカルのものには届きません([ネットワークの分離](isolation.md))。Podman ではフェンスを使えません。収益アプリは Podman の既定のネットワークで動き、LAN に届いてしまいます。**Fleet** (フリート)ページにもそう表示されます([ネットワークの分離](isolation.md)に選択肢があります)。1.70 より前のリリースからアップグレードしたインストールでは、**Fleet** (フリート)ページで **Turn on isolation** (分離をオンにする)をクリックするまで、収益アプリは LAN に届く Docker の既定のブリッジにとどまります。2.0.7 以降は Mysterium もフェンスの内側で動きます。2.0.6 までにデプロイしたノードは、再デプロイするまでホストのネットワークにとどまります([Mysterium ノードをフェンスの内側へ移す](mysterium-fence.md))。代わりに自分のブリッジにファイアウォールを設定する方法は、[ホームネットワークを守る](home-network-security.md)で説明しています。サービスの認証情報は、Fernet の対称暗号で保存時に暗号化されます。UI は Docker にアクセスできません。配布している compose ファイルでは、ワーカーに生の Docker ソケットが渡されることはありません。ワーカーは `cashpilot-socket-proxy` を通じて Docker に接続し、このプロキシは特権コンテナと、`/` またはソケットのバインドを拒否します(ただし、そのどちらか、またはソケットより上のフォルダーを `CASHPILOT_PROXY_BIND_MOUNTS` か `CASHPILOT_COMPOSE_DIR` に入れた場合は別で、プロキシはそれをそのまま受け入れます)。さらに、ワーカーが扱えるのを、オーナーのラベルが付いたコンテナ、ボリューム、ネットワークに限ります([セキュリティの既定値](security-defaults.md))。TrueNAS のアプリ、Cosmos の掲載アプリ、プロキシのテンプレートより前にインストールした Unraid のワーカーは、今もワーカーに生のソケットをマウントします。これはホストの root 権限と同じです([アプリストア](app-stores.md))。
 
 とはいえ、完全に安全な構成はありません。外部のトラフィックを自分のネットワーク経由で流すサードパーティーのソフトウェアを動かしていることに変わりはありません。Docker による分離は、これらのサービスをホストで直接動かす場合に比べて攻撃対象領域を大きく減らしますが、すべてのリスクをなくすわけではありません。CashPilotClub は専用のマシンか VLAN で動かし、Docker とホストの OS を最新に保ち、デプロイする前に各サービスのオープンソースのコードを確認することをおすすめします。
 
@@ -159,7 +159,7 @@ CashPilotClub はコンテナの正常性を常に監視しています。サー
 docker restart cashpilot-socket-proxy
 ```
 
-再起動すると新しいソケットがバインドされ、ワーカーは次のハートビートで再び Docker を見つけます。ワーカーを再起動する必要はありません。Unraid では、同じように `cashpilot-socket-proxy` コンテナを再起動してください。TrueNAS と、プロキシのテンプレートより前にインストールした Unraid のワーカーでは、ワーカー自身がソケットを持つので、ワーカーを再起動してください。
+再起動すると新しいソケットがバインドされ、ワーカーは次のハートビートで再び Docker を見つけます。ワーカーを再起動する必要はありません。Unraid では、同じように `cashpilot-socket-proxy` コンテナを再起動してください。TrueNAS、Cosmos、プロキシのテンプレートより前にインストールした Unraid のワーカーでは、ワーカー自身がソケットを持つので、ワーカーを再起動してください。
 
 **恒久的な対処。** ソケットファイルではなく、ソケットのフォルダーをバインドします。フォルダーのバインドでは、置き換えられたソケットがすぐに見えます。compose ファイルの `cashpilot-socket-proxy` サービスで、`- /var/run/docker.sock:/var/run/docker.sock:ro` の行を下のバインドに置き換え、その `environment` に `SOCKGUARD_UPSTREAM_SOCKET` の行を追加します。
 
@@ -173,15 +173,14 @@ docker restart cashpilot-socket-proxy
           recursive: disabled
       - cashpilot_docker_api:/run/cashpilot-docker
     environment:
-      # Keep the lines that are already there, and add this one:
+      # Keep any existing CASHPILOT_* variables, and add this one:
       - SOCKGUARD_UPSTREAM_SOCKET=/host-run/docker.sock
 ```
 
-その後、`docker compose up -d` を実行します。同じ変更は `docker-compose.worker.yml` と `docker-compose.fleet.yml` でも使えます。Compose がこれらのファイルを読むのは名前を指定したときだけなので、`COMPOSE_FILE` ですでにそのファイルを指定している場合を除き、`docker compose -f docker-compose.worker.yml up -d` または `docker compose -f docker-compose.fleet.yml up -d` を実行してください。
+その後、`docker compose up -d` を実行します。同じ変更は `docker-compose.worker.yml` でも使えます(`COMPOSE_FILE` ですでにそのファイルを指定している場合を除き、Compose がこのファイルを読むのは、`docker compose -f docker-compose.worker.yml up -d` のように名前を指定したときだけです)。
 
 - `recursive: disabled` は必須です。`/var/run` にはほかのマウントもあります。たとえば `/run/docker/netns` にある Docker のネットワーク名前空間や `/run/user/...` です。再帰的なバインドは、それらをすべてプロキシに持ち込みます。再帰的でないバインドは、フォルダーそのものだけを見せます。
-- `SOCKGUARD_UPSTREAM_SOCKET` はプロキシに新しいパスを使わせます。ポリシーのブロックとそのフィンガープリントはそのままです。環境変数がポリシーの `upstream.socket` を上書きするからです。この変数がないとプロキシは起動しません(`upstream socket not found (/var/run/docker.sock)`)。
-- `cashpilot-migrate` はファイルのバインドのままでかまいません。`docker compose up` のたびに起動し直すので、常に最新のソケットを受け取ります。同じフォルダーのバインドを使わせる場合は、その `environment` に `DOCKER_HOST=unix:///host-run/docker.sock` を追加してください。ワーカー 2.8.4 以降はこの変数を読みます。プロキシのソケットを指定してはいけません。マイグレーターにはホスト自身のソケットが必要です。
+- `SOCKGUARD_UPSTREAM_SOCKET` は `cashpilot-socket-proxy` で明示的に許可されていて、組み込みのポリシーやそのダイジェストを変えずに、プロキシに新しいパスを使わせます。この変数がないとプロキシは起動しません(`upstream socket not found (/var/run/docker.sock)`)。
 - フォルダーのバインドは、Docker のものだけでなく、`/var/run` にあるすべてのソケットをプロキシに渡します。一般的なサーバーでは、systemd 自身のソケット、D-Bus、Tailscale や snapd などのツールのソケットが含まれます。`read_only` は、プログラムがソケットに接続するのを止めません。また、プロキシは root で動きます。Docker ソケットへのアクセスはすでにホストの root 権限を与えるので、侵害されたプロキシが新たに得るものはわずかです。プロキシに Docker ソケットだけを持たせたい場合は、ファイルのバインドのままにして、Docker の更新後にプロキシを再起動してください。そのタイミングは上のアラートが知らせます。
 - Docker Compose 2.30.0 以降が必要です。それより古いリリースは `Additional property recursive is not allowed` でファイル全体を拒否します。確認するには `docker compose version` を実行してください。Debian 13 がパッケージにしている Compose は 2.26.1 なので、Debian では Docker 自身のリポジトリから Compose をインストールしてください。アプリ内の更新は独自の Compose 2.33 を使うので、変更したファイルを読めます。
 - Linux でしか動きません。macOS と Windows の Docker Desktop が仮想マシンに対応付けるのは `/var/run/docker.sock` だけです。そこでは `/var/run` は Mac や PC 上のフォルダーで、中に Docker ソケットはありません。

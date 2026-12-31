@@ -36,6 +36,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::time::Duration;
 
+use cashpilot_wallet_seed::{NOT_ROOT, add_phrase};
 pub use cashpilot_wallet_seed::{SIA_WORDS, normalize_phrase, phrase_problem};
 
 /// Internal label hint naming the env item whose seed lives in a file, and that file.
@@ -136,9 +137,9 @@ impl SeedFileHint {
 #[derive(Debug, Default)]
 pub struct WalletOutcome {
     pub(crate) report: WalletReport,
-    /// The file's bytes before this deploy wrote a new or pasted wallet, for undo.
+    /// The file before this deploy wrote a new or pasted wallet, for undo.
     /// `None` when nothing needs undoing (kept, or moved from the old env or store).
-    undo_prior: Option<Vec<u8>>,
+    undo_prior: Option<SeedFile>,
     volume_source: String,
     image: String,
     name: String,
@@ -192,8 +193,70 @@ pub fn check_wallet_request(
 
 // --- tar (one file) ---
 
-/// A tar holding one file, owned by root and readable by root only (Go `secretFileTar`).
+/// The mode and the owner of a file. A new one belongs to root, and only root can read it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FileOwner {
+    pub(crate) mode: u64,
+    pub(crate) uid: u64,
+    pub(crate) gid: u64,
+}
+
+impl Default for FileOwner {
+    fn default() -> Self {
+        Self {
+            mode: 0o600,
+            uid: 0,
+            gid: 0,
+        }
+    }
+}
+
+/// A file as it is in the volume.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct SeedFile {
+    pub(crate) content: Vec<u8>,
+    pub(crate) owner: FileOwner,
+}
+
+/// A tar holding one new file (Go `secretFileTar`).
+#[cfg(test)]
 pub(crate) fn secret_file_tar(name: &str, content: &[u8]) -> Vec<u8> {
+    file_tar(name, content, FileOwner::default())
+}
+
+/// The largest number that the owner fields of a tar header hold in octal.
+const MAX_OCTAL_OWNER: u64 = 0o777_7777;
+
+/// A tar holding one file. An owner that does not fit in the header is written in a PAX
+/// header before the file, as Docker does it.
+pub(crate) fn file_tar(name: &str, content: &[u8], owner: FileOwner) -> Vec<u8> {
+    let mut records = Vec::new();
+    for (key, id) in [("uid", owner.uid), ("gid", owner.gid)] {
+        if id > MAX_OCTAL_OWNER {
+            records.extend(pax_record(key, &id.to_string()));
+        }
+    }
+    let mut out = Vec::with_capacity(content.len() + 3072);
+    if !records.is_empty() {
+        tar_entry(&mut out, name, b'x', &records, FileOwner::default());
+    }
+    tar_entry(&mut out, name, b'0', content, owner);
+    out.extend_from_slice(&[0u8; 1024]);
+    out
+}
+
+/// One PAX record, `<length> <key>=<value>\n`. The length counts its own digits.
+fn pax_record(key: &str, value: &str) -> Vec<u8> {
+    let rest = key.len() + value.len() + 3;
+    let mut len = rest;
+    while len != rest + len.to_string().len() {
+        len = rest + len.to_string().len();
+    }
+    format!("{len} {key}={value}\n").into_bytes()
+}
+
+/// Add one entry and its data, filled up to whole blocks.
+fn tar_entry(out: &mut Vec<u8>, name: &str, typeflag: u8, content: &[u8], owner: FileOwner) {
     let mut header = [0u8; 512];
     let name_bytes = name.as_bytes();
     let n = name_bytes.len().min(100);
@@ -204,16 +267,18 @@ pub(crate) fn secret_file_tar(name: &str, content: &[u8]) -> Vec<u8> {
         field[..width].copy_from_slice(&text.as_bytes()[text.len() - width..]);
         field[width] = 0;
     };
-    octal(&mut header[100..108], 0o600);
-    octal(&mut header[108..116], 0);
-    octal(&mut header[116..124], 0);
+    octal(&mut header[100..108], owner.mode);
+    // As in Go: 0 here when the PAX header holds the number.
+    let short = |id: u64| if id > MAX_OCTAL_OWNER { 0 } else { id };
+    octal(&mut header[108..116], short(owner.uid));
+    octal(&mut header[116..124], short(owner.gid));
     octal(&mut header[124..136], content.len() as u64);
     let mtime = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
     octal(&mut header[136..148], mtime);
-    header[156] = b'0';
+    header[156] = typeflag;
     header[257..263].copy_from_slice(b"ustar\0");
     header[263..265].copy_from_slice(b"00");
     header[148..156].copy_from_slice(b"        ");
@@ -221,12 +286,9 @@ pub(crate) fn secret_file_tar(name: &str, content: &[u8]) -> Vec<u8> {
     let text = format!("{sum:06o}\0 ");
     header[148..156].copy_from_slice(text.as_bytes());
 
-    let mut out = Vec::with_capacity(512 + content.len() + 1536);
     out.extend_from_slice(&header);
     out.extend_from_slice(content);
     out.resize(out.len().div_ceil(512) * 512, 0);
-    out.extend_from_slice(&[0u8; 1024]);
-    out
 }
 
 fn parse_octal(field: &[u8]) -> Option<usize> {
@@ -242,12 +304,49 @@ fn parse_octal(field: &[u8]) -> Option<usize> {
     usize::from_str_radix(text, 8).ok()
 }
 
+/// The user or group of a header field: octal, or base-256 when its first bit is set.
+fn parse_owner(field: &[u8]) -> Option<u64> {
+    if field[0] & 0x80 == 0 {
+        return parse_octal(field).map(|n| n as u64);
+    }
+    // The second bit is the sign.
+    if field[0] & 0x40 != 0 {
+        return None;
+    }
+    field.iter().enumerate().try_fold(0u64, |n, (i, &b)| {
+        let b = if i == 0 { b & 0x3f } else { b };
+        n.checked_mul(256)?.checked_add(u64::from(b))
+    })
+}
+
+/// The user and the group in the records of a PAX header, `None` when they are not valid.
+fn pax_owner(mut records: &[u8]) -> Option<(Option<u64>, Option<u64>)> {
+    let (mut uid, mut gid) = (None, None);
+    while !records.is_empty() {
+        let space = records.iter().position(|&b| b == b' ')?;
+        let len: usize = std::str::from_utf8(&records[..space]).ok()?.parse().ok()?;
+        let record = records.get(space + 1..len)?.strip_suffix(b"\n")?;
+        records = &records[len..];
+        let equals = record.iter().position(|&b| b == b'=')?;
+        let slot = match &record[..equals] {
+            b"uid" => &mut uid,
+            b"gid" => &mut gid,
+            _ => continue,
+        };
+        let id = std::str::from_utf8(&record[equals + 1..]).ok()?;
+        *slot = Some(id.parse().ok()?);
+    }
+    Some((uid, gid))
+}
+
 /// The first regular file in a tar stream, `None` when it holds none
 /// (Go `readContainerFile`, `seedfile.go:568-596`). `None` lets a new wallet be written,
 /// so it takes an archive read to its end: one without its end block, cut between two
 /// entries, is an error.
-pub(crate) fn first_regular_file(raw: &[u8]) -> Result<Option<Vec<u8>>, String> {
+pub(crate) fn first_file(raw: &[u8]) -> Result<Option<SeedFile>, String> {
     let mut pos = 0usize;
+    // What a PAX header says is about the entry after it.
+    let mut pax = (None, None);
     while pos + 512 <= raw.len() {
         let header = &raw[pos..pos + 512];
         if header.iter().all(|&b| b == 0) {
@@ -267,23 +366,45 @@ pub(crate) fn first_regular_file(raw: &[u8]) -> Result<Option<Vec<u8>>, String> 
             .filter(|&e| e <= raw.len())
             .ok_or("the archive ends early")?;
         if regular {
-            return Ok(Some(raw[data_start..data_end].to_vec()));
+            return Ok(Some(SeedFile {
+                content: raw[data_start..data_end].to_vec(),
+                owner: FileOwner {
+                    mode: parse_octal(&header[100..108]).map_or(0o600, |mode| mode as u64 & 0o7777),
+                    uid: pax
+                        .0
+                        .or_else(|| parse_owner(&header[108..116]))
+                        .unwrap_or_default(),
+                    gid: pax
+                        .1
+                        .or_else(|| parse_owner(&header[116..124]))
+                        .unwrap_or_default(),
+                },
+            }));
         }
+        pax = match typeflag {
+            b'x' => {
+                pax_owner(&raw[data_start..data_end]).ok_or("the archive is not a valid tar")?
+            }
+            _ => (None, None),
+        };
         pos = data_start + size.div_ceil(512) * 512;
     }
     Err("the archive ends early".to_owned())
 }
 
+/// The bytes of [`first_file`].
+#[cfg(test)]
+pub(crate) fn first_regular_file(raw: &[u8]) -> Result<Option<Vec<u8>>, String> {
+    Ok(first_file(raw)?.map(|file| file.content))
+}
+
 // --- the file ---
 
-/// The file's YAML mapping and the phrase under `key` (`""` when absent). A file that is
-/// not a YAML mapping is refused rather than overwritten (Go `parseSeedFile`).
-pub(crate) fn parse_seed_file(
-    raw: Option<&[u8]>,
-    key: &str,
-) -> Result<(Option<serde_norway::Mapping>, String), ContainerError> {
+/// The phrase under `key` in the file (`""` when absent). A file that is not a YAML mapping
+/// is refused rather than overwritten (Go `parseSeedFile`).
+pub(crate) fn parse_seed_file(raw: Option<&[u8]>, key: &str) -> Result<String, ContainerError> {
     let Some(raw) = raw.filter(|r| !r.trim_ascii().is_empty()) else {
-        return Ok((None, String::new()));
+        return Ok(String::new());
     };
     let not_mapping = || {
         wallet_err(
@@ -293,35 +414,14 @@ pub(crate) fn parse_seed_file(
     let value: serde_norway::Value = serde_norway::from_slice(raw).map_err(|_| not_mapping())?;
     let map = match value {
         serde_norway::Value::Mapping(m) => m,
-        serde_norway::Value::Null => return Ok((None, String::new())),
+        serde_norway::Value::Null => return Ok(String::new()),
         _ => return Err(not_mapping()),
     };
-    let phrase = map
+    Ok(map
         .get(key)
         .and_then(serde_norway::Value::as_str)
         .map(normalize_phrase)
-        .unwrap_or_default();
-    Ok((Some(map), phrase))
-}
-
-/// The mapping with `key` set to `phrase`, keys sorted as Go's yaml.v3 writes a map.
-fn render_seed_file(data: Option<serde_norway::Mapping>, key: &str, phrase: &str) -> Vec<u8> {
-    let mut entries: Vec<(serde_norway::Value, serde_norway::Value)> =
-        data.unwrap_or_default().into_iter().collect();
-    entries.retain(|(k, _)| k.as_str() != Some(key));
-    entries.push((
-        serde_norway::Value::String(key.to_owned()),
-        serde_norway::Value::String(phrase.to_owned()),
-    ));
-    entries.sort_by(|(a, _), (b, _)| {
-        serde_norway::to_string(a)
-            .unwrap_or_default()
-            .cmp(&serde_norway::to_string(b).unwrap_or_default())
-    });
-    let sorted: serde_norway::Mapping = entries.into_iter().collect();
-    serde_norway::to_string(&sorted)
-        .unwrap_or_default()
-        .into_bytes()
+        .unwrap_or_default())
 }
 
 async fn request(
@@ -337,12 +437,22 @@ async fn request(
         .map_err(map_transport_err)
 }
 
-/// Read the file at `path` in container `id`, `None` when there is none.
+/// The bytes of the file at `path` in container `id`, `None` when there is none.
 pub(crate) async fn read_container_file(
     session: &EngineSession,
     id: &str,
     path: &str,
 ) -> Result<Option<Vec<u8>>, String> {
+    let file = read_seed_file(session, id, path).await?;
+    Ok(file.map(|file| file.content))
+}
+
+/// The file at `path` in container `id`, `None` when there is none.
+async fn read_seed_file(
+    session: &EngineSession,
+    id: &str,
+    path: &str,
+) -> Result<Option<SeedFile>, String> {
     let url = format!(
         "/containers/{}/archive?path={}",
         encode_seg(id),
@@ -365,7 +475,7 @@ pub(crate) async fn read_container_file(
     if !resp.status.is_success() {
         return Err(format!("Docker answered {}", resp.status));
     }
-    first_regular_file(&resp.body)
+    first_file(&resp.body)
 }
 
 async fn write_container_file(
@@ -608,7 +718,7 @@ pub(crate) async fn read_words(
         let text = say("go.runtime.wallet.reveal.readFailed", &of_service);
         wallet_err(format!("{text}: {e}"))
     })?;
-    let (_, words) = parse_seed_file(raw.as_deref(), file.key)?;
+    let words = parse_seed_file(raw.as_deref(), file.key)?;
     if words.is_empty() {
         return Err(wallet_err(say("go.runtime.wallet.noFileYet", &of_service)));
     }
@@ -655,8 +765,8 @@ async fn create_file_helper(
 
 /// Put the wallet in its file before the service's container is created (Go
 /// `prepareWallet`, `seedfile.go:220-360`). `live_seed` is the phrase the container being
-/// replaced carries in its env (`""` when none), and `old` its ID. Every refusal comes before any
-/// write.
+/// replaced carries in its env (`""` when none), and `old` its ID. `root`: the
+/// service runs as root, so it can read the file. Every refusal comes before any write.
 #[allow(clippy::too_many_arguments)]
 pub async fn prepare_wallet(
     session: &EngineSession,
@@ -667,6 +777,7 @@ pub async fn prepare_wallet(
     live_seed: &str,
     old: Option<&str>,
     image: &str,
+    root: bool,
     name: &str,
     service_name: &str,
     mounts: &[MountSpec],
@@ -696,7 +807,7 @@ pub async fn prepare_wallet(
         &stored,
         live_seed,
         old,
-        (image, name),
+        (image, root, name),
         service_name,
         progress,
     )
@@ -723,18 +834,19 @@ async fn prepare_with_helper(
     stored: &str,
     live_seed: &str,
     old: Option<&str>,
-    (image, name): (&str, &str),
+    (image, root, name): (&str, bool, &str),
     service_name: &str,
     progress: &(dyn Fn(&str) + Send + Sync),
-) -> Result<(Option<Vec<u8>>, WalletReport), ContainerError> {
-    let raw = read_container_file(session, helper, &hint.path)
+) -> Result<(Option<SeedFile>, WalletReport), ContainerError> {
+    let file = read_seed_file(session, helper, &hint.path)
         .await
         .map_err(|e| {
             wallet_err(format!(
                 "could not read {service_name}'s wallet file ({e}). Nothing was deployed"
             ))
         })?;
-    let (data, current) = parse_seed_file(raw.as_deref(), &hint.key)?;
+    let raw = file.as_ref().map(|file| file.content.as_slice());
+    let current = parse_seed_file(raw, &hint.key)?;
     if !current.is_empty() {
         check_phrase(&current, hint.words)?;
         if mode == WALLET_IMPORT && pasted != current {
@@ -747,6 +859,9 @@ async fn prepare_with_helper(
             ..WalletReport::default()
         };
         return Ok((None, report));
+    }
+    if !root {
+        return Err(wallet_err(NOT_ROOT));
     }
 
     // The file has no phrase. What the node ran with before (the replaced container's
@@ -792,12 +907,32 @@ async fn prepare_with_helper(
     if report.address.is_empty() {
         report.address = hint.address_of(&phrase);
     }
-    let content = render_seed_file(data, &hint.key, &phrase);
-    let archive = secret_file_tar(hint.base(), &content);
+    let content = add_phrase(raw.unwrap_or_default(), &hint.key, &phrase).ok_or_else(|| {
+        wallet_err(
+            "The wallet cannot be added to the node's config file without changing its other settings, so CashPilotClub did not change it. Nothing was deployed.",
+        )
+    })?;
+    // A larger file could not be read back, here or at the next deploy.
+    if content.len() > MAX_SEED_FILE_BYTES {
+        return Err(wallet_err(
+            "With the wallet, the node's config file would be larger than CashPilotClub can read, so CashPilotClub did not change it. Nothing was deployed.",
+        ));
+    }
+    let prior = file.unwrap_or_else(|| SeedFile {
+        content: b"{}\n".to_vec(),
+        owner: FileOwner::default(),
+    });
+    // Only its owner can read a file with a wallet, so it belongs to root: the node runs as root
+    // without capabilities and cannot read such a file of another user. A stricter mode stays
+    // when the owner can still read the file.
+    let owner = FileOwner {
+        mode: (prior.owner.mode & 0o600) | 0o400,
+        ..FileOwner::default()
+    };
+    let archive = file_tar(hint.base(), &content, owner);
     progress(&format!(
         "Writing the wallet into {service_name}'s data volume"
     ));
-    let prior = raw.unwrap_or_else(|| b"{}\n".to_vec());
     let written = async {
         write_container_file(session, helper, hint.folder(), archive)
             .await
@@ -810,7 +945,7 @@ async fn prepare_with_helper(
                 format!("The wallet file could not be read back ({e}). Nothing was deployed.")
             })?;
         match parse_seed_file(back.as_deref(), &hint.key) {
-            Ok((_, got)) if got == phrase => Ok(()),
+            Ok(got) if got == phrase => Ok(()),
             _ => Err(
                 "The wallet file did not read back as written. Nothing was deployed.".to_owned(),
             ),
@@ -845,9 +980,9 @@ async fn restore_seed_file(
     session: &EngineSession,
     helper: &str,
     hint: &SeedFileHint,
-    prior: &[u8],
+    prior: &SeedFile,
 ) -> bool {
-    let archive = secret_file_tar(hint.base(), prior);
+    let archive = file_tar(hint.base(), &prior.content, prior.owner);
     if write_container_file(session, helper, hint.folder(), archive)
         .await
         .is_ok()
@@ -864,7 +999,7 @@ async fn has_phrase(session: &EngineSession, helper: &str, hint: &SeedFileHint) 
         .ok()?;
     Some(matches!(
         parse_seed_file(raw.as_deref(), &hint.key),
-        Ok((_, ref phrase)) if phrase_problem(phrase, hint.words).is_empty()
+        Ok(ref phrase) if phrase_problem(phrase, hint.words).is_empty()
     ))
 }
 
@@ -997,24 +1132,77 @@ mod tests {
     }
 
     #[test]
-    fn seed_file_tar_round_trips_and_yaml_keeps_other_settings() {
+    fn seed_file_tar_round_trips_and_its_phrase_is_read() {
         let archive = secret_file_tar("hostd.yml", b"recoveryPhrase: x\n");
         assert_eq!(archive.len() % 512, 0);
         assert_eq!(
             first_regular_file(&archive).unwrap().as_deref(),
             Some(&b"recoveryPhrase: x\n"[..])
         );
-        let (data, phrase) = parse_seed_file(
-            Some(b"http:\n  address: :9980\nrecoveryPhrase: ''\n"),
-            "recoveryPhrase",
-        )
-        .unwrap();
-        assert_eq!(phrase, "");
-        let out = String::from_utf8(render_seed_file(data, "recoveryPhrase", &legal())).unwrap();
-        assert!(out.contains("address: :9980"), "{out}");
-        let (_, back) = parse_seed_file(Some(out.as_bytes()), "recoveryPhrase").unwrap();
-        assert_eq!(back, legal());
+        let owner = FileOwner {
+            mode: 0o640,
+            uid: 1000,
+            gid: 1001,
+        };
+        let archive = file_tar("hostd.yml", b"a: 1\n", owner);
+        assert_eq!(first_file(&archive).unwrap().unwrap().owner, owner);
+        let phrase_of = |raw: &str| parse_seed_file(Some(raw.as_bytes()), "recoveryPhrase");
+        let empty = "http:\n  address: :9980\nrecoveryPhrase: ''\n";
+        assert_eq!(phrase_of(empty).unwrap(), "");
+        let there = format!("recoveryPhrase: {}\n", legal());
+        assert_eq!(phrase_of(&there).unwrap(), legal());
         assert!(parse_seed_file(Some(b"- a\n- b\n"), "recoveryPhrase").is_err());
+    }
+
+    #[test]
+    fn a_large_owner_is_kept() {
+        for (uid, gid) in [
+            (1000, 1000),
+            (0o777_7777, 0o1000_0000),
+            (1_000_000_000, 1000),
+            (1_000_000_000, 1_000_000_001),
+            (u64::from(u32::MAX), 0),
+        ] {
+            let owner = FileOwner {
+                mode: 0o640,
+                uid,
+                gid,
+            };
+            let archive = file_tar("hostd.yml", b"a: 1\n", owner);
+            let file = first_file(&archive).unwrap().unwrap();
+            assert_eq!((file.owner, &file.content[..]), (owner, &b"a: 1\n"[..]));
+            // Only a number that does not fit needs the header before the file.
+            assert_eq!(archive[156] == b'x', uid.max(gid) > MAX_OCTAL_OWNER);
+        }
+        // The two examples of the PAX format with a length that counts its own digits.
+        assert_eq!(pax_record("uid", "1000000000"), b"18 uid=1000000000\n");
+        assert_eq!(pax_record("k", "vvv"), b"8 k=vvv\n");
+        assert_eq!(pax_record("k", "vvvvv"), b"11 k=vvvvv\n");
+    }
+
+    #[test]
+    fn an_owner_is_read_as_other_programs_write_it() {
+        let owner_of = |raw: &[u8]| first_file(raw).map(|file| file.unwrap().owner);
+        // Base-256, as GNU tar writes it.
+        let mut gnu = secret_file_tar("hostd.yml", b"x");
+        gnu[108..116].copy_from_slice(&(0x8000_0000_0000_0000 | 1_000_000_000u64).to_be_bytes());
+        assert_eq!(owner_of(&gnu).unwrap().uid, 1_000_000_000);
+        // Other records do not matter, and a header counts for the next entry only.
+        let mut raw = Vec::new();
+        let records = [pax_record("mtime", "1.5"), pax_record("gid", "3000000")].concat();
+        tar_entry(&mut raw, "x", b'x', &records, FileOwner::default());
+        let alone = [&raw[..], &secret_file_tar("hostd.yml", b"x")].concat();
+        let owner = owner_of(&alone).unwrap();
+        assert_eq!((owner.uid, owner.gid), (0, 3_000_000));
+        tar_entry(&mut raw, "data", b'5', b"", FileOwner::default());
+        raw.extend(secret_file_tar("hostd.yml", b"x"));
+        assert_eq!(owner_of(&raw).unwrap().gid, 0);
+        for bad in [&b"9 uid=1\n"[..], b"8 uid=x\n", b"uid=1\n", b"99 uid=1\n"] {
+            let mut raw = Vec::new();
+            tar_entry(&mut raw, "x", b'x', bad, FileOwner::default());
+            raw.extend(secret_file_tar("hostd.yml", b"x"));
+            assert!(owner_of(&raw).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

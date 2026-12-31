@@ -499,7 +499,7 @@ fn worker_auth_distinguishes_own_key_fleet_key_and_enrollment_token() {
         format!("Bearer {own_secret}").parse().unwrap(),
     );
     assert_eq!(
-        authenticate_worker_headers(&own_hdr, &store, Some(&fleet_key)),
+        authenticate_worker_headers(&own_hdr, &store, Some(&fleet_key)).unwrap(),
         Some(WorkerPrincipal::OwnKey {
             worker_row_id: 1,
             client_id: "cid-a".to_owned(),
@@ -512,14 +512,14 @@ fn worker_auth_distinguishes_own_key_fleet_key_and_enrollment_token() {
         "Bearer shared-fleet-key-999".parse().unwrap(),
     );
     assert_eq!(
-        authenticate_worker_headers(&fleet_hdr, &store, Some(&fleet_key)),
+        authenticate_worker_headers(&fleet_hdr, &store, Some(&fleet_key)).unwrap(),
         Some(WorkerPrincipal::SharedFleetKey)
     );
 
     let mut bad_hdr = axum::http::HeaderMap::new();
     bad_hdr.insert(header::AUTHORIZATION, "Bearer wrong".parse().unwrap());
     assert_eq!(
-        authenticate_worker_headers(&bad_hdr, &store, Some(&fleet_key)),
+        authenticate_worker_headers(&bad_hdr, &store, Some(&fleet_key)).unwrap(),
         None
     );
 
@@ -539,7 +539,7 @@ fn worker_auth_distinguishes_own_key_fleet_key_and_enrollment_token() {
         axum::http::HeaderValue::from_bytes(b"Bearer caf\xe9-key").unwrap(),
     );
     assert_eq!(
-        authenticate_worker_headers(&latin1_hdr, &store, None),
+        authenticate_worker_headers(&latin1_hdr, &store, None).unwrap(),
         Some(WorkerPrincipal::OwnKey {
             worker_row_id: 2,
             client_id: "cid-b".to_owned(),
@@ -551,7 +551,8 @@ fn worker_auth_distinguishes_own_key_fleet_key_and_enrollment_token() {
             &latin1_hdr,
             &store,
             Some(&Secret::new(latin1_key.to_owned()))
-        ),
+        )
+        .unwrap(),
         Some(WorkerPrincipal::OwnKey {
             worker_row_id: 2,
             client_id: "cid-b".to_owned(),
@@ -568,7 +569,8 @@ fn worker_auth_distinguishes_own_key_fleet_key_and_enrollment_token() {
             &latin1_fleet_hdr,
             &store,
             Some(&Secret::new("caf\u{00e9}-fleet".to_owned()))
-        ),
+        )
+        .unwrap(),
         Some(WorkerPrincipal::SharedFleetKey),
         "latin-1 non-ASCII header must match shared fleet key"
     );
@@ -596,11 +598,67 @@ fn worker_auth_distinguishes_own_key_fleet_key_and_enrollment_token() {
             axum::http::HeaderValue::from_bytes(raw_hdr).unwrap(),
         );
         assert_eq!(
-            authenticate_worker_headers(&h, &store, Some(&Secret::new(padded_key.to_owned()))),
+            authenticate_worker_headers(&h, &store, Some(&Secret::new(padded_key.to_owned())))
+                .unwrap(),
             None,
             "padded worker/fleet key {padded_key:?} must be rejected on worker_auth"
         );
     }
+}
+
+/// Only an answered lookup may say that a key is unknown.
+#[test]
+fn worker_auth_reports_a_failed_read_apart_from_an_unknown_key() {
+    let bearer = |key: &str| {
+        let mut h = axum::http::HeaderMap::new();
+        h.insert(
+            header::AUTHORIZATION,
+            format!("Bearer {key}").parse().unwrap(),
+        );
+        h
+    };
+    let fleet = Secret::new("shared-fleet-key-999");
+    let auth = |store: &ServerStore, key: &str| {
+        authenticate_worker_headers(&bearer(key), store, Some(&fleet))
+    };
+
+    let (_dir, store) = test_store();
+    let enc = store.fernet().encrypt_value("good-worker-key").unwrap();
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (name, url, client_id, api_key_enc) VALUES ('good', '', 'cid-good', ?1)",
+            [&enc],
+        )
+        .unwrap();
+    });
+    assert_eq!(auth(&store, "unknown").unwrap(), None);
+
+    // One row with a key of the wrong type: the others still sign in, the unknown one is unsure.
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO workers (id, name, url, client_id, api_key_enc) VALUES (-1, 'bad', '', 'cid-bad', x'ff')",
+            [],
+        )
+        .unwrap();
+    });
+    assert!(matches!(
+        auth(&store, "good-worker-key"),
+        Ok(Some(WorkerPrincipal::OwnKey { .. }))
+    ));
+    assert_eq!(
+        auth(&store, "shared-fleet-key-999").unwrap(),
+        Some(WorkerPrincipal::SharedFleetKey)
+    );
+    assert!(auth(&store, "unknown").is_err());
+
+    let (_dir, store) = test_store();
+    store.with_connection(|conn| conn.execute_batch("DROP TABLE enrollment_tokens").unwrap());
+    assert!(auth(&store, "unknown").is_err());
+    store.with_connection(|conn| {
+        conn.execute_batch("PRAGMA foreign_keys=OFF; DROP TABLE workers")
+            .unwrap();
+    });
+    assert!(auth(&store, "unknown").is_err());
 }
 
 #[test]

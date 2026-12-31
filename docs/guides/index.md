@@ -77,7 +77,7 @@ Setup and configuration for every service CashPilotClub supports.
 | [Helium](helium.md) | Residential IP | App only | — | active |
 | [Koii Network](koii.md) | — | App only | — | dead |
 | [Network3](network3.md) | — | App only | — | dead |
-| [Nodepay](nodepay.md) | — | App only | — | beta |
+| [Nodepay](nodepay.md) | — | App only | — | dropped |
 | [Noderr Micronodes](noderr.md) | — | App only | — | dropped |
 | [Nodle](nodle.md) | — | App only | — | active |
 | [PassiveApp](passiveapp.md) | Residential IP | App only | $5 | active |

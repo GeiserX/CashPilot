@@ -61,30 +61,46 @@ async fn public_head_preserves_get_headers_without_a_body() {
     }
 }
 
+/// `/docs` and `/redoc` used to load a script, a style, fonts and an icon from
+/// other sites. They now show the schema as plain HTML.
 #[tokio::test(flavor = "current_thread")]
-async fn pinned_html_includes_exact_default_assets_and_whitespace() {
-    // Digests from static FastAPI 0.165.0 templates with the worker's title and URLs.
-    for (path, digest) in [
-        (
-            "/docs",
-            "9a9f3378fe85aac952ebb5e8df469a6e6b1ee01eb697bc0f106cdbcceac8b0d4",
-        ),
-        (
-            "/docs/oauth2-redirect",
-            "f45d60bb9f054b1712b3f9e60547eb9e1d523afd6472a4137b89eb503b37f058",
-        ),
-        (
-            "/redoc",
-            "44161dd8533cff62a7417f3ed378bc9fe50a96c275cab5c4d8c0906daebe4bd5",
-        ),
-    ] {
-        let (_, _, body) = send("GET", &format!("{path}?ignored=true"), json!({})).await;
+async fn reference_pages_show_the_schema_and_load_nothing() {
+    let document = schema(json!({})).await;
+    for path in ["/docs", "/redoc"] {
+        let (_, headers, body) = send("GET", &format!("{path}?ignored=true"), json!({})).await;
         assert_eq!(
-            format!("{:x}", Sha256::digest(body.as_bytes())),
-            digest,
-            "{path}"
+            headers[header::CONTENT_SECURITY_POLICY],
+            "default-src 'none'; style-src 'unsafe-inline'"
         );
+        for load in ["src=", "<link", "<script", "@import", "url("] {
+            assert!(!body.contains(load), "{path} has {load}");
+        }
+        for (route, item) in document["paths"].as_object().unwrap() {
+            for method in item.as_object().unwrap().keys() {
+                let row = format!("<b>{}</b> <code>{route}</code>", method.to_uppercase());
+                assert!(body.contains(&row), "{path} misses {row}");
+            }
+        }
+        for model in document["components"]["schemas"]
+            .as_object()
+            .unwrap()
+            .keys()
+        {
+            assert!(body.contains(&format!("<summary><code>{model}</code>")));
+        }
+        for detail in [
+            "<li><code>slug</code> path, string, required</li>",
+            "<li><code>lines</code> query, integer, default 50</li>",
+            "<li><code>body</code> JSON, CheckedDeploySpec, required</li>",
+        ] {
+            assert!(body.contains(detail), "{path} misses {detail}");
+        }
     }
+    let (_, _, body) = send("GET", "/docs/oauth2-redirect", json!({})).await;
+    assert_eq!(
+        format!("{:x}", Sha256::digest(body.as_bytes())),
+        "f45d60bb9f054b1712b3f9e60547eb9e1d523afd6472a4137b89eb503b37f058"
+    );
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -105,12 +121,6 @@ async fn disabled_routes_follow_fastapi_setup_dependencies() {
                 assert_eq!(headers[header::CONTENT_LENGTH], "22");
             } else {
                 assert_eq!(status, StatusCode::OK, "{path}");
-                if path == "/docs" {
-                    assert_eq!(
-                        body.contains("oauth2RedirectUrl:"),
-                        !disabled.contains(&PAGES[1])
-                    );
-                }
             }
             assert_eq!(
                 send("HEAD", path, fixture).await,
@@ -127,9 +137,6 @@ async fn mounted_urls_and_version_are_request_local() {
         let (_, headers, body) = send("GET", path, json!({"docs":settings})).await;
         assert!(body.contains("/worker/ñ/openapi.json"));
         assert_eq!(headers[header::CONTENT_LENGTH], body.len().to_string());
-        if path == "/docs" {
-            assert!(body.contains("window.location.origin + '/worker/ñ/docs/oauth2-redirect'"));
-        }
     }
     let mounted = schema(settings).await;
     assert_eq!(mounted["servers"], json!([{"url":"/worker/ñ"}]));

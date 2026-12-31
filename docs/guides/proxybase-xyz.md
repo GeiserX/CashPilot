@@ -16,7 +16,7 @@ The link above opens the ProxyBase console with referral code `cashpilot`. It is
 
 - A buyer who opens the link and then connects a wallet in the console is linked to the code. Each wallet keeps the first code it uses.
 - The buyer gets 10% extra on their first deposit.
-- The referrer gets 15% of every deposit that buyer makes, as credit to spend on their own proxy sessions.
+- Each time that buyer makes a deposit, ProxyBase gives the referrer credit to spend on proxy sessions.
 
 Source: [ProxyBase's referral program rules](https://proxybase.xyz/referrals).
 
@@ -71,6 +71,15 @@ docker run --rm -v proxybase-data:/home/proxybase/.proxybase \
 ```
 
 This saves the upstream config to the volume. Subsequent starts without `--upstream` will reuse the saved config.
+
+## Android app
+
+The ProxyBase Markets Android app (direct APK from GitHub Releases) opens on the buyer market after you create a wallet and sign in, with selling turned off. Installing it and signing in shares nothing until you start the seller:
+
+1. Open the **Seller** tab and tap **Start Seller**.
+2. Keep **Include direct (sell own bandwidth)** on and **Volunteer Mode** off (**Volunteer Mode** donates bandwidth without earnings).
+
+Starting the seller routes other people's traffic through your connection. Use Wi-Fi unless you want to spend mobile data.
 
 ## Docker Configuration
 

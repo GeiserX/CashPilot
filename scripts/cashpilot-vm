@@ -173,6 +173,9 @@ PROC_DIR=/proc
 # Margin (seconds) added above 2 * RestartSec (read from cashpilot-vm.service /
 # units_write) when deriving Start's liveness wait.
 readonly START_GUEST_MARGIN=15
+# How long net-up waits for the guard lock. The guest's unit starts after the
+# net unit, so a Start that brings the net unit up waits this long too.
+readonly NET_UP_LOCK_WAIT=80
 is_desktop() { [ "${DESKTOP:-0}" = 1 ]; }
 
 # ---------------------------------------------------------------------------
@@ -3315,11 +3318,15 @@ units_need_reload() {
   grep -qx yes <<<"$out"
 }
 
+unraid_record_start() {
+  desired_set_locked up || die "the start could not be recorded under the fence lock, so the guard would not start the guest; run cashpilot-vm start again"
+}
+
 svc_start() {
   if is_unraid; then
     # An explicit start: up, so the guard starts the guest on its first pass
     # that finds the fence as it should be.
-    desired_set_locked up || die "the start could not be recorded under the fence lock, so the guard would not start the guest; run cashpilot-vm start again"
+    [ "${1:-}" = recorded ] || unraid_record_start
     # One way to start the guest on Unraid: the guard's, the pass the cron
     # line runs every minute. This one runs it now. A pass that fails (the
     # namespace or the public IP is not there yet at boot) starts nothing,
@@ -5418,9 +5425,12 @@ start_guest_wait() {
     echo "$START_GUEST_WAIT"
     return 0
   fi
-  local rsec
+  local rsec net_wait=0
   rsec=$(_unit_timespan RestartUSec RestartSec 20)
-  echo $((rsec * 2 + START_GUEST_MARGIN))
+  if [ "$(systemctl show -p ActiveState --value cashpilot-vm-net.service 2>/dev/null)" != active ]; then
+    net_wait=$NET_UP_LOCK_WAIT
+  fi
+  echo $((rsec * 2 + START_GUEST_MARGIN + net_wait))
 }
 _start_stop_wait() {
   local tsec
@@ -5602,7 +5612,12 @@ _start_submit_commit() {
   fi
 }
 _start_submit_rollback() {
-  if link_lock_held; then
+  link_lock_held || return 1
+  # An enable that failed may have written its links first, and they would
+  # start the guest at the next boot.
+  if [ "$_ST_FAIL" = enable ]; then
+    _start_rollback_unit
+  else
     _start_restore_stopped
   fi
 }
@@ -5631,7 +5646,7 @@ _start_finalize_commit() {
 }
 _start_finalize_rollback() {
   case "$_ST_FAIL" in
-    not-running | unhold) _start_rollback_unit ;;
+    not-running | unhold | new-leak) _start_rollback_unit ;;
   esac
 }
 
@@ -5727,6 +5742,13 @@ _desktop_start_body() {
 
   _ST_LEAK=$leak
   if ! state_transition --locked _start_submit_prepare _start_submit_commit "" _start_submit_rollback; then
+    if [ "$_ST_FAIL" = enable ] && [ "$_ST_ROLLBACK_OK" = 0 ]; then
+      local msg
+      msg=$(_start_rollback_fail_msg "the guest's unit could not be started" "putting back the unit or stop markers failed")
+      link_unlock
+      [ "$leak" = 0 ] || exec 7>&-
+      die "$msg"
+    fi
     link_unlock
     [ "$leak" = 0 ] || exec 7>&-
     if [ "$leak" = 1 ]; then
@@ -5814,7 +5836,10 @@ _desktop_start_body() {
         warn "Start was superseded by Stop, so the guest stays stopped"
         return 1 ;;
       new-leak)
-        die "a leak hold appeared while the guest started, so it stays; try Start again in a minute" ;;
+        if [ "$rb_ok" = 1 ]; then
+          die "a leak hold appeared while the guest started, so the prior state was restored and the leak's hold stays; try Start again in a minute"
+        fi
+        die "$(_start_rollback_fail_msg "a leak hold appeared while the guest started" "rolling back the unit or stop markers failed")" ;;
       *)
         if [ "$leak" = 1 ]; then
           die "the fence lock was lost, so the leak's hold stays; try Start again in a minute"
@@ -5864,6 +5889,12 @@ pidfile_guest_left() {
   done
   return 1
 }
+# True only when the process list was read and holds no QEMU of the guest, and
+# no PID its PID file named is one.
+remove_guest_gone() {
+  local pids
+  pids=$(guest_qemu_pids 2>/dev/null) && [ -z "$pids" ] && ! pidfile_guest_left
+}
 leftovers() {
   local left=() u units=(cashpilot-vm.service cashpilot-vm-net.service cashpilot-vm-guard.service cashpilot-vm-guard.timer cashpilot-vm-proof.service)
   is_desktop && units+=(cashpilot-vm-netwatch.service)
@@ -5890,7 +5921,7 @@ leftovers() {
   [ -e "$CONF_DIR" ] && left+=("folder $CONF_DIR")
   # Desktop mode: the wrapper, $BIN and $DESKTOP_DIR are how the next Undo
   # runs, so remove takes them only once nothing else is left.
-  if ! is_desktop; then [ -e "$BIN" ] && left+=("file $BIN"); fi
+  if ! is_desktop; then there "$BIN" && left+=("file $BIN"); fi
   is_desktop && [ -e "$NETNS_ETC/$NS" ] && left+=("folder $NETNS_ETC/$NS")
   [ -e "$RUN_DIR" ] && left+=("folder $RUN_DIR")
   [ -e "$RUN_DIR.seed" ] && left+=("folder $RUN_DIR.seed")
@@ -5993,6 +6024,8 @@ desktop_remove_result() {
 # When anything stays, recreates $DESKTOP_DIR so Undo can run again.
 # What stays is in ENTRY_LEFT, one per line; fails when anything stays.
 ENTRY_LEFT=""
+# True for a file, a folder, and a symlink whose target is gone, which -e misses.
+there() { [ -e "$1" ] || [ -L "$1" ]; }
 _EP_HAD_W=0 _EP_HAD_B=0 _EP_HAD_KEEP=0 _EP_CREATED_KEEP=0 _EP_KEEP=""
 _ep_remove_prepare() {
   local f
@@ -6000,10 +6033,11 @@ _ep_remove_prepare() {
   _EP_KEEP="$WRAPPER.keep"
   ENTRY_LEFT=""
   rm -f "$WRAPPER.new" 2>/dev/null || true
-  if [ -e "$WRAPPER" ]; then _EP_HAD_W=1; fi
-  if [ -e "$BIN" ]; then _EP_HAD_B=1; fi
+  if there "$WRAPPER"; then _EP_HAD_W=1; fi
+  if there "$BIN"; then _EP_HAD_B=1; fi
   if [ -f "$_EP_KEEP" ] && [ ! -L "$_EP_KEEP" ]; then _EP_HAD_KEEP=1; fi
-  if [ "$_EP_HAD_W" = 1 ]; then
+  # A wrapper that is a link to nothing has no content to copy or put back.
+  if [ -e "$WRAPPER" ]; then
     # Remove any stale regular backup before taking a fresh copy; a directory
     # at $_EP_KEEP stays so cp -pT refuses it.
     if [ "$_EP_HAD_KEEP" = 1 ]; then rm -f "$_EP_KEEP" 2>/dev/null || true; fi
@@ -6011,7 +6045,7 @@ _ep_remove_prepare() {
       warn "no copy of $WRAPPER could be made to put back, so the commands of the next Undo stay as they are"
       [ ! -e "$DESKTOP_DIR" ] || ENTRY_LEFT="folder $DESKTOP_DIR"
       for f in "$WRAPPER" "$BIN"; do
-        [ ! -e "$f" ] || ENTRY_LEFT+="${ENTRY_LEFT:+$'\n'}file $f"
+        ! there "$f" || ENTRY_LEFT+="${ENTRY_LEFT:+$'\n'}file $f"
       done
       return 1
     fi
@@ -6030,14 +6064,14 @@ _ep_remove_commit() {
     return 1
   fi
   REMOVED+=("folder $DESKTOP_DIR")
-  if [ -e "$WRAPPER" ]; then
+  if there "$WRAPPER"; then
     rm -f "$WRAPPER" 2>/dev/null || true
   fi
-  if [ ! -e "$WRAPPER" ]; then
-    if [ -e "$BIN" ]; then
+  if ! there "$WRAPPER"; then
+    if there "$BIN"; then
       rm -f "$BIN" 2>/dev/null || true
     fi
-    if [ -e "$BIN" ] && { [ "$_EP_HAD_W" = 1 ] || [ "$_EP_HAD_KEEP" = 1 ]; } && [ -f "$_EP_KEEP" ]; then
+    if there "$BIN" && { [ "$_EP_HAD_W" = 1 ] || [ "$_EP_HAD_KEEP" = 1 ]; } && [ -f "$_EP_KEEP" ]; then
       if ! mv -fT "$_EP_KEEP" "$WRAPPER" 2>/dev/null; then
         warn "$BIN could not be deleted, and the wrapper could not be put back beside it; backup kept at $_EP_KEEP"
       fi
@@ -6050,7 +6084,7 @@ _ep_remove_release() {
   # Release the backup ONLY when both $WRAPPER and $BIN are confirmed gone,
   # OR when $WRAPPER is still in place and we freshly created the backup.
   # Never delete a backup when $WRAPPER is missing and $BIN still exists!
-  if [ ! -e "$WRAPPER" ] && [ ! -e "$BIN" ]; then
+  if ! there "$WRAPPER" && ! there "$BIN"; then
     if [ -e "$_EP_KEEP" ] || [ -L "$_EP_KEEP" ]; then
       if rm -f "$_EP_KEEP" 2>/dev/null && [ ! -e "$_EP_KEEP" ] && [ ! -L "$_EP_KEEP" ]; then
         if [ "$_EP_HAD_W" = 0 ] && [ "$_EP_HAD_KEEP" = 1 ]; then
@@ -6060,11 +6094,11 @@ _ep_remove_release() {
         warn "could not delete backup $_EP_KEEP"
       fi
     fi
-  elif [ -e "$WRAPPER" ] && [ "$_EP_CREATED_KEEP" = 1 ]; then
+  elif there "$WRAPPER" && [ "$_EP_CREATED_KEEP" = 1 ]; then
     rm -f "$_EP_KEEP" 2>/dev/null || true
   fi
   for f in "$WRAPPER" "$BIN"; do
-    if [ -e "$f" ]; then
+    if there "$f"; then
       ENTRY_LEFT+="${ENTRY_LEFT:+$'\n'}file $f"
     elif { [ "$f" = "$WRAPPER" ] && [ "$_EP_HAD_W" = 1 ]; } || { [ "$f" = "$BIN" ] && [ "$_EP_HAD_B" = 1 ]; }; then
       REMOVED+=("file $f")
@@ -6086,7 +6120,7 @@ _ep_remove_release() {
   [ -z "$ENTRY_LEFT" ]
 }
 _ep_remove_rollback() {
-  if [ "$_EP_CREATED_KEEP" = 1 ] && [ -e "$WRAPPER" ]; then
+  if [ "$_EP_CREATED_KEEP" = 1 ] && there "$WRAPPER"; then
     rm -f "$_EP_KEEP" 2>/dev/null || true
   fi
 }
@@ -6291,7 +6325,14 @@ cmd_remove() {
     say "Could not delete $STATE or $RUN_DIR.seed. Run \"sudo $BIN remove\" again once it can be written: it still knows where the disk is."
   fi
   qemu_pf_note
-  rm -rf "$RUN_DIR" "$RUN_DIR.lock"
+  # A guest not known to be gone keeps this folder: it holds the UID and the
+  # PID QEMU runs under, and only they prove to the next run that the QEMU it
+  # finds is the guest's, so that it may stop it.
+  local guest_left=1
+  if remove_guest_gone; then
+    guest_left=0
+    rm -rf "$RUN_DIR" "$RUN_DIR.lock"
+  fi
   # The domains share's folder is the user's: install never makes it, so remove never takes it.
   if is_unraid; then unraid_remove; fi
   if is_desktop; then
@@ -6314,8 +6355,7 @@ cmd_remove() {
   # The gate in Desktop opens at removed: once the disk is gone and no guest
   # process is left. install.json keeps its id, network and ledger, so a
   # later run can still read them.
-  local guest_left=1 qpids
-  if qpids=$(guest_qemu_pids 2>/dev/null) && [ -z "$qpids" ] && ! pidfile_guest_left; then guest_left=0; fi
+  if [ "$guest_left" = 0 ] && ! remove_guest_gone; then guest_left=1; fi
   if is_desktop && [ "$have_ij" = 1 ] && [ "$disk_gone" = 1 ] && [ "$guest_left" = 0 ]; then
     INSTALL_PHASE=removed
     write_install_json || warn "could not write $DESKTOP_DIR/install.json"
@@ -6378,7 +6418,7 @@ main() {
       # this setup's cut and its raise, and the fence lock that net_up takes
       # is never held while waiting for the guard lock. Under systemd's 90 s.
       exec 9>"$RUN_DIR.lock"
-      flock -w 80 9 || die "a guard pass or red test still holds its lock after 80 s"
+      flock -w "$NET_UP_LOCK_WAIT" 9 || die "a guard pass or red test still holds its lock after $NET_UP_LOCK_WAIT s"
       GUARD_LOCKED=1
       net_up
       # A failed first pass (the public IP cannot be read yet at boot) must not
@@ -6421,9 +6461,11 @@ main() {
     start)
       need_root
       # Shared install lock before load_conf, so the config is read while no
-      # install or remove runs. It is closed before svc_start and for
-      # desktop_start, so the guard and QEMU never hold it; desktop_start takes
-      # it again, shared, on its own fd, to stay whole for direct callers.
+      # install or remove runs. On Unraid it also covers the record of the
+      # start: a remove in between would leave the guest wanted up after it
+      # said down. It is closed before svc_start and for desktop_start, so the
+      # guard and QEMU never hold it; desktop_start takes it again, shared, on
+      # its own fd, to stay whole for direct callers.
       local start_install_fd=""
       exec {start_install_fd}>"$RUN_DIR.install.lock" || die "the install lock could not be opened"
       if ! flock -n -s "$start_install_fd"; then
@@ -6437,6 +6479,10 @@ main() {
       if is_desktop; then
         desktop_start {start_install_fd}>&-
         exec {start_install_fd}>&-
+      elif is_unraid; then
+        unraid_record_start {start_install_fd}>&-
+        exec {start_install_fd}>&-
+        svc_start recorded
       else
         exec {start_install_fd}>&-
         svc_start

@@ -3103,6 +3103,10 @@
     "text": "利用可能",
     "source": "e674447337e8"
   },
+  "app.dep.change_setting_remove": {
+    "text": "設定を変更するには、このマシンから {name} を削除して再度デプロイしてください。{name} を削除すると保存済みの設定、ログイン情報、プロキシ経路が消えるため、先に控えてください。",
+    "source": "b9ca51897e63"
+  },
   "app.dep.copy_old_name": {
     "text": "• {box}: {copy} はまだ古いデバイス名または ID を使っています",
     "source": "8485f602d286"
@@ -3134,6 +3138,10 @@
   "app.dep.fill_required": {
     "text": "必須フィールドをすべて入力してください",
     "source": "05390cdedaec"
+  },
+  "app.dep.form_no_edit_running": {
+    "text": "コピー数を変更しない限り、このフォームはすでに {name} を実行しているマシンを変更しません。",
+    "source": "c94adbcbb15e"
   },
   "app.dep.instances": {
     "text": "インスタンス数",
@@ -5608,12 +5616,12 @@
     "source": "b721dd13bb26"
   },
   "app.update.proxy_copy": {
-    "text": "または、\"# BEGIN socket proxy policy\" から \"# END socket proxy policy\" までの行と、CASHPILOT_PROXY_POLICY の行を、次の場所からコピーしてください:",
-    "source": "663da6cdd44f"
+    "text": "対応するソケットプロキシのイメージについては、リリースの compose ファイルを参照してください:",
+    "source": "e3cd1884a181"
   },
   "app.update.proxy_policy": {
-    "text": "ソケット プロキシのポリシーが、このワーカー ({release}) が必要とするものより古いため、一部の Docker の呼び出しが拒否される可能性があります。イメージを更新してもポリシーは変わりません。ポリシーは compose ファイルの中にあるためです。compose ファイルと同じ場所でこれを実行し、差分を確認して、新しいファイルを今のファイルの代わりに使ってから、2 つ目のコマンドを実行してください (-f を使っている場合はそれも付けてください):",
-    "source": "b2ee26fdf77a"
+    "text": "ソケットプロキシのイメージが、このワーカー ({release}) が必要とするものより古いため、一部の Docker 呼び出しが拒否される場合があります。compose ファイル内の cashpilot-socket-proxy サービス全体を、下記のリリースの compose ファイルにあるものに置き換えてください。3.x の定義 (codeswhat/sockguard イメージ、configs: のポリシー、SOCKGUARD_* のバインドマウント行) は新しいイメージでは起動できません。手順は UPGRADING.md にあります。その後、両方のコンテナのイメージを取得して再作成してください:",
+    "source": "38385f41bb36"
   },
   "app.update.proxy_policy_unraid": {
     "text": "ソケットプロキシのイメージが、このワーカー({release})が必要とするものより古いため、一部の Docker 呼び出しが拒否される場合があります。Unraid で CashPilotClub ソケットプロキシコンテナを編集し、Repository に下の値を設定して、3.x の Post Arguments を削除し、Apply をクリックしてください:",
@@ -5931,6 +5939,10 @@
     "text": "デバイスにアプリをインストールしてください。その後、CashPilotClub が収益を自動的に追跡します。",
     "source": "d4e3415006ef"
   },
+  "app.wiz.install_no_reader": {
+    "text": "Set it up with the provider's own instructions. CashPilotClub cannot read its balance, so check your earnings on the provider's dashboard.",
+    "source": "000000000000"
+  },
   "app.wiz.load_failed": {
     "text": "サービスを読み込めませんでした。API は動作していますか?",
     "source": "0145550acbc6"
@@ -5990,6 +6002,10 @@
   "app.wiz.platform_only": {
     "text": "{platforms} のみ — 収益の追跡は可能",
     "source": "32e4c4d21017"
+  },
+  "app.wiz.platform_only_no_reader": {
+    "text": "{platforms} only — check your earnings on the provider's dashboard",
+    "source": "000000000000"
   },
   "app.wiz.pool_html": {
     "text": "<strong>追跡対象のプール。</strong>CashPilotClub はこのプール用のマイナーを実行しません。ご自身のマイナーをプールに接続し、支払い先アドレスを保存すると、プールが保持している残高を CashPilotClub が読み取ります。",
@@ -7572,8 +7588,8 @@
     "source": "a3188d23d503"
   },
   "err.orchestrator.install_reads_settings_outside_your": {
-    "text": "このインストールは、Compose フォルダーの外にある {outside} から設定を読み込んでいますが、Docker ソケットプロキシは更新ヘルパーにそれを読ませません。その設定ファイルの {bind_mounts_env} にファイルのフォルダーを追加してから docker compose up -d を 1 回実行するか、手動で更新してください: {manual_update}",
-    "source": "246ae058294e"
+    "text": "このインストールは、Compose フォルダーの外にある {outside} から設定を読み込んでいますが、Docker ソケットプロキシは更新ヘルパーにそれを読ませません。その設定ファイルの {bind_mounts_env} に、フォルダーではなく設定ファイルのフルパス (例: /opt/stack/.env) を追加してから docker compose up -d を 1 回実行するか、手動で更新してください: {manual_update}",
+    "source": "6145d1e387ab"
   },
   "err.orchestrator.install_reads_settings_path_update": {
     "text": "このインストールは {env_files} から設定を読み込んでいますが、これは更新ヘルパーがマウントできないパスです。代わりに Compose フォルダーから更新してください: {manual_update}",
@@ -8560,8 +8576,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "<a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a> があるコンピューターで、<strong>自分の CashPilotClub に参加</strong>を選びます (初回起動時、または「設定」の <strong>このコンピューターの実行方法</strong>で)。下の<strong>コピー</strong>を押し、そのブロックを<strong>「マシンを追加」から貼り付け</strong>に貼り付けてください。Desktop 1.7.0 では、参加する項目は「Join my CashPilot」と表示されます。",
-    "source": "70fd9b0e69cb"
+    "text": "<a href=\"https://cashpilot.club/download/\">CashPilotClub Desktop</a> があるコンピューターで、<strong>自分の CashPilotClub に参加</strong>を選びます (初回起動時、または「設定」の <strong>このコンピューターの実行方法</strong>で)。下の<strong>コピー</strong>を押し、そのブロックを<strong>「マシンを追加」から貼り付け</strong>に貼り付けてください。Desktop 1.7.0 では、参加する項目は「Join my CashPilot」と表示されます。",
+    "source": "0c998ef6e8f3"
   },
   "fleet.add.docker_env": {
     "text": "Docker のワーカーでは、次の環境変数を設定してください:",
@@ -9758,6 +9774,14 @@
   "fleet.iso.not_caught": {
     "text": "捕捉されず",
     "source": "5dc401f885e4"
+  },
+  "fleet.iso.not_tested": {
+    "text": "未テスト",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "収益アプリはこのアドレスに何も送れませんでした。たとえば、そのネットワークに IPv6 がないためです。この行はどちらの結論も証明しません。",
+    "source": "4d8ed3648181"
   },
   "fleet.iso.nothing": {
     "text": "なし",
@@ -11096,12 +11120,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "{slug} のインポートした設定を破棄しますか? 実行中のコンテナには影響しません。同じファイルをもう一度インポートすると元に戻ります。",
-    "source": "36276ae72fbf"
+    "text": "{slug} のインポートした設定を破棄しますか? 実行中のコンテナには影響しません。同じファイルをもう一度インポートすると、ファイルから取り込んだ内容は元に戻りますが、手動で入力した値は再入力が必要です。",
+    "source": "b26538bfde63"
   },
   "import.forget.done": {
-    "text": "{slug} のインポートした設定を破棄しました。元に戻すには、同じファイルをもう一度インポートしてください。",
-    "source": "74083b28d036"
+    "text": "{slug} のインポートした設定を破棄しました。ファイルから取り込んだ内容を元に戻すには、同じファイルをもう一度インポートしてください。手動で入力した値は再入力が必要です。",
+    "source": "9493b6d06394"
   },
   "import.none": {
     "text": "これらのファイルには、CashPilotClub が引き継げるサービスの設定がありません。",
@@ -11330,6 +11354,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "収益アプリのテスト接続が、{ranges} に対する CashPilotClub 自身のルールで止められませんでした。このホスト上の何かが、そのトラフィックをフェンスを迂回してルーティングしています。",
     "source": "04424739c4cc"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "収益アプリは {ranges} へのテスト接続を送れませんでした。そのため、CashPilotClub のフェンスがその通信を破棄することを示すものはありません。",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "このホスト",

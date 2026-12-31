@@ -1,13 +1,15 @@
 ---
-source_hash: 394dce27a20d
+source_hash: e458c584526e
 ---
 # Pagsisimula { #getting-started }
 
 ## Mga kailangan { #prerequisites }
 
-- **Docker** na may **Compose v2 plugin, bersyon 2.23.1 o mas bago**. Tingnan
-  gamit ang `docker compose version`. Hindi mabasa ng mas lumang bersyon ang inline na config
-  sa compose file. Kasama na ang plugin sa Docker Desktop. Sa purong Docker
+- **Docker** na may **Compose v2 plugin, bersyon 2.24.0 o mas bago**. Tingnan
+  gamit ang `docker compose version`. Humihinto ang mas lumang bersyon sa mga linyang ginagawang
+  opsyonal ang `.env` file. Kung mayroon kang 2.20.1 hanggang 2.23.3, halimbawa sa isang Synology
+  NAS, gamitin ang [file para sa mga mas lumang bersyon](older-docker-compose.md).
+  Kasama na ang plugin sa Docker Desktop. Sa purong Docker
   Engine sa Linux, i-install ito mula sa package repository ng Docker
   (<https://docs.docker.com/compose/install/linux/>). Sa macOS na may Colima,
   i-install ito gamit ang Homebrew at i-link ito bilang Docker plugin:
@@ -41,20 +43,19 @@ source_hash: 394dce27a20d
 
 Patakbuhin ang [Docker install command na sumusuri sa file](https://github.com/GeiserX/CashPilot#quick-start) sa Bash. Gagawa ito ng folder na `cashpilot` at sisimulan ang app. Patakbuhin ang susunod na mga Compose command mula sa folder na iyon.
 
-Nagsisimula ito ng tatlong container na tuloy-tuloy na tumatakbo. Bago sila, tumatakbo nang isang beses ang
-`cashpilot-migrate` at lumalabas ito nang may code 0 sa bawat `up`, kaya
-ipinapakita ito ng `docker compose ps -a` bilang `Exited (0)`. Normal iyon.
+Nagsisimula ito ng tatlong container na tuloy-tuloy na tumatakbo.
 
 | Container | Port | Layunin |
 |-----------|------|---------|
-| **cashpilot-migrate** | wala | Tumatakbo nang isang beses at lumalabas. Inililipat nito ang data na ginawa ng mas lumang release papunta sa mga volume na tinatanggap ng socket proxy, at wala itong ginagawa sa bagong install |
-| **cashpilot-ui** | 8080 | Web dashboard, pagkolekta ng kita, katalogo ng serbisyo |
+| **cashpilot-ui** | 8080 (8443 opt-in) | Web dashboard, pagkolekta ng kita, katalogo ng serbisyo. Ang port 8443 ang opt-in na [fleet port](fleet.md#the-fleet-port) (i-uncomment sa `docker-compose.yml` para sa mga remote na makina): TLS lang, hindi kailanman ang dashboard |
 | **cashpilot-worker** | 8081 | Docker agent na nagde-deploy at nagbabantay sa mga container ng serbisyo |
 | **cashpilot-socket-proxy** | wala | Hawak ang Docker socket at binibigyan ang worker ng sinalang kopya ([Mga default sa seguridad](security-defaults.md)) |
 
 ### 2. Buksan ang dashboard { #2-open-the-dashboard }
 
 Pumunta sa [http://localhost:8080](http://localhost:8080) sa iyong browser. Dahil wala pang account, mapupunta ka sa welcome page, na gumagawa ng account ng may-ari.
+
+Sa isang headless server, sa loopback lang ng server nakikinig ang dashboard. Magbukas muna ng tunnel mula sa sarili mong computer, pagkatapos ay buksan doon ang `http://localhost:8080`: `ssh -L 8080:localhost:8080 <your-server>`.
 
 !!! tip "Gamit na ang port 8080?"
     Pumili ng ibang host port sa isang `.env` file katabi ng `docker-compose.yml`,
@@ -65,7 +66,7 @@ Pumunta sa [http://localhost:8080](http://localhost:8080) sa iyong browser. Dahi
     docker compose up -d
     ```
 
-    Pagkatapos, buksan ang http://localhost:8088. Panatilihin ang value sa `.env`, dahil
+    Pagkatapos, buksan ang `http://localhost:8088`. Panatilihin ang value sa `.env`, dahil
     ang in-app update ay bumabasa sa file na iyon at hindi sa iyong shell. (Nagsisimula ang `printf` sa
     newline para hindi kailanman madugtong ang linya sa huling linya ng dati nang `.env`.)
 
@@ -73,6 +74,10 @@ Pumunta sa [http://localhost:8080](http://localhost:8080) sa iyong browser. Dahi
     `${CASHPILOT_UI_PORT:-8080}:8080`. Ang file mula v1.61 at mas luma ay naka-hard-code na
     `8080:8080` at hindi ito pinapansin. I-download ang kasalukuyang file, o
     panatilihin ang sarili mong in-edit na port mapping: tinatanggap din iyon ng in-app update.
+
+Para sa ibang device sa iyong network, tingnan ang [I-bind ang dashboard sa isang LAN
+address](configuration.md#bind-the-dashboard-to-a-lan-address) o ang
+[HTTPS ng dashboard gamit ang Caddy o nginx](configuration.md#dashboard-https-with-caddy-or-nginx).
 
 !!! warning "Kailangan ang setup token sa unang takbo"
     Sa unang pagsisimula, gumagawa ang CashPilotClub ng isang beses na setup token at ipinapakita ito sa logs ng container na **cashpilot-ui**:
@@ -84,9 +89,10 @@ Pumunta sa [http://localhost:8080](http://localhost:8080) sa iyong browser. Dahi
     Hanapin ang linyang ganito:
 
     ```
-    FIRST-RUN SETUP: no account exists yet. Open /register and enter this
-    one-time setup token to create the owner account: <token>
+    Setup token to create the owner account: <token>  (first run: ...)
     ```
+
+    Para ipakita ang linyang iyon lang: `docker compose logs cashpilot-ui | grep "Setup token"`.
 
     Kopyahin ang token na iyon sa field na **Setup token** (Setup token) sa hakbang na **Owner account** (Account ng may-ari) ng welcome page, kasama ang username at password, para gawin ang unang account (ang may-ari). Sa logs lang ito ipinapakita, hindi kailanman sa URL, at permanente itong itinatapon kapag may account na ng may-ari.
 
@@ -149,7 +155,7 @@ Nakapirmi sa `8080` ang web port ng UI sa loob ng container (itinakda sa `CMD` n
 | `CASHPILOT_API_KEY` | -- | Dapat tumugma sa enrolment key ng UI. Kailangan lang para mag-enroll; pagkatapos, sariling key na ang ginagamit ng worker |
 | `CASHPILOT_WORKER_NAME` | *(hostname)* | Pangalang ipinapakita para sa worker na ito sa fleet dashboard |
 | `CASHPILOT_WORKER_URL` | *(awtomatikong natutukoy)* | URL na ginagamit ng UI para maabot ang worker na ito, hal. `http://192.168.1.50:8081`. Itakda ito nang tahasan para sa mga fleet na tumatawid ng host: maaaring mag-ulat ang awtomatikong pagtukoy ng IP na panloob sa container na hindi maaabot |
-| `CASHPILOT_WORKER_BIND_ADDR` | `127.0.0.1` | **Sa fleet at remote-worker compose lang** (`docker-compose.fleet.yml`): host interface kung saan inilalathala ang API port ng worker na may Docker socket, loopback bilang default. Hindi talaga inilalathala ng default na `docker-compose.yml` ang port 8081. Kayang i-deploy/ihinto ng worker API ang kahit anong container (= root sa host), kaya para sa remote worker, i-bind sa pribado/VPN na interface (hal. Tailscale IP), **hindi kailanman** sa pampublikong IP |
+| `CASHPILOT_WORKER_BIND_ADDR` | `127.0.0.1` | **Remote-worker compose (`docker-compose.worker.yml`)**: host interface kung saan inilalathala ang API port ng worker na may Docker socket, loopback bilang default. Hindi talaga inilalathala ng default na `docker-compose.yml` ang port 8081. Kayang i-deploy/ihinto ng worker API ang kahit anong container (= root sa host), kaya para sa remote worker, i-bind sa pribado/VPN na interface (hal. Tailscale IP), **hindi kailanman** sa pampublikong IP |
 | `CASHPILOT_PORT` | `8081` | Port na **inaanunsyo** ng worker sa UI. *Hindi* nito binabago ang listen port, na nakapirmi sa `CMD` ng image; tingnan ang [sanggunian sa configuration](configuration.md) |
 
 ### Halimbawa ng Docker Compose { #docker-compose-example }
@@ -216,8 +222,8 @@ dalawa), at alisin ang `pull_policy: always`. Tingnan ang mga tag sa
 
 Para lumipat sa mas bagong serye, i-edit ang parehong tag: sa host ng UI muna, pagkatapos sa
 bawat host ng worker. Basahin muna ang
-[UPGRADING.md](upgrading.md),
-dahil may sariling mga hakbang ang isang major release gaya ng 3.0.
+[mga hakbang sa release sa UPGRADING.md](upgrading.md). Kahit ang isang minor
+upgrade ay maaaring mangailangan ng mga pagbabago sa iyong compose file.
 
 ### Pag-automate ng mga update (opsyonal) { #automating-updates-optional }
 
@@ -331,16 +337,16 @@ Tingnan ang bakanteng espasyo sa filesystem na naglalaman ng directory na angkop
 
 ## Mga suportadong serbisyo { #supported-services }
 
-Sinusuportahan ng CashPilotClub ang **<!-- n:live -->64<!-- /n --> serbisyo** na aktibo o nasa beta, sa anim na kategorya:
+Sinusuportahan ng CashPilotClub ang **<!-- n:live -->63<!-- /n --> serbisyo** na aktibo o nasa beta, sa anim na kategorya:
 
 - **Bandwidth Sharing** (<!-- n:bandwidth -->18<!-- /n -->): ibahagi ang iyong internet bandwidth para sa passive income
-- **DePIN** (<!-- n:depin -->16<!-- /n -->): mga decentralized physical infrastructure network
+- **DePIN** (<!-- n:depin -->15<!-- /n -->): mga decentralized physical infrastructure network
 - **GPU Compute** (<!-- n:compute -->7<!-- /n -->): paupahan ang iyong GPU para sa AI at compute na trabaho
 - **Storage** (<!-- n:storage -->3<!-- /n -->): ibahagi ang espasyo sa disk sa mga decentralized storage network
 - **Mining** (<!-- n:mining -->19<!-- /n -->): mag-deploy ng miner o subaybayan ang isang pool ayon sa payout address ([Mining](mining.md))
 - **Sensors**: mag-stream ng GNSS correction data mula sa isang [onocoy station](guides/onocoy.md)
 
-Sa mga ito, **<!-- n:docker -->31<!-- /n -->** ang maaaring i-deploy at pamahalaan nang awtomatiko sa pamamagitan ng Docker. Sinusubaybayan ng katalogo ang <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> browser extension, app o self-managed node, <!-- n:gpu -->7<!-- /n --> GPU node, <!-- n:mining_pools -->4<!-- /n --> mining pool). Binabasa ng CashPilotClub ang mga balanse nila kung saan may collector. May <!-- n:manual_miners -->3<!-- /n --> pang entry sa pagmimina na may gabay para sa external na pag-setup at link sa dashboard ng provider.
+Sa mga ito, **<!-- n:docker -->31<!-- /n -->** ang maaaring i-deploy at pamahalaan nang awtomatiko sa pamamagitan ng Docker. Sinusubaybayan din ng katalogo ang <!-- n:tracked -->29<!-- /n --> external na serbisyo (<!-- n:extension -->18<!-- /n --> browser extension, app o self-managed node, <!-- n:gpu -->7<!-- /n --> GPU node, <!-- n:mining_pools -->4<!-- /n --> mining pool). Binabasa ng CashPilotClub ang mga balanse nila kung saan may collector. May <!-- n:manual_miners -->3<!-- /n --> pang entry sa pagmimina na may gabay para sa external na pag-setup at link sa dashboard ng provider.
 
 Tingnan ang buong katalogo sa seksyong [Mga gabay sa serbisyo](guides/index.md).
 

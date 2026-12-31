@@ -1,5 +1,5 @@
 ---
-source_hash: 19f0780235eb
+source_hash: cf632c905cb4
 ---
 # SSS { #faq }
 
@@ -30,7 +30,7 @@ Kimlik bilgilerinizi kurtarabilmeniz tamamen `/data/.fernet_key` dosyasına bağ
 docker exec cashpilot-ui cat /data/.fernet_key
 
 # Restore onto a fresh volume: save the value in the .env file beside your
-# compose file, so every start reads it, then start CashPilotClub.
+# compose file, so every start reads it, then start CashPilot.
 echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
 docker compose up -d
 ```
@@ -47,7 +47,7 @@ CashPilotClub anahtarı diske hiç yazamazsa (`/data` yazılamaz veya bağlanmam
 
 CashPilotClub'ta e-postayla sıfırlama yoktur. Parolayı, sunucuyu çalıştıran kişi CashPilotClub UI konteynerinin konsolundan sıfırlar. Hizmetleriniz, kazançlarınız ve kaydedilmiş kimlik bilgileriniz etkilenmez: bunlar parolanızla değil, `/data/.fernet_key` ile şifrelenir.
 
-`python -m app.users` komutu CashPilotClub 2.3 veya daha yenisini gerektirir. 2.2 veya daha eski sürümlerde `No module named app.users` hatasıyla başarısız olur. Önce güncelleyin: Docker Compose ile `drumsergio/cashpilot` ve `drumsergio/cashpilot-worker` etiketlerini `2.3` veya daha yenisine değiştirin (`2.2` ya da `2.2.9` gibi bir sabitleme o sürümde kalır), ardından `docker compose up -d` çalıştırın ([CashPilotClub'u güncelleme](getting-started.md#updating-cashpilot)). Unraid'de konteyneri güncelleyin.
+`python -m app.users` komutu CashPilotClub 2.3 veya daha yenisini gerektirir (4.0 ve sonrasında yerel komut `cashpilot users` komutudur ve `python -m app.users` uyumluluk takma adı olarak çalışmaya devam eder). 2.2 veya daha eski sürümlerde `No module named app.users` hatasıyla başarısız olur. Önce güncelleyin: Docker Compose ile `drumsergio/cashpilot` ve `drumsergio/cashpilot-worker` etiketlerini `2.3` veya daha yenisine değiştirin (`2.2` ya da `2.2.9` gibi bir sabitleme o sürümde kalır), ardından `docker compose up -d` çalıştırın ([CashPilotClub'u güncelleme](getting-started.md#updating-cashpilot)). Unraid'de konteyneri güncelleyin.
 
 1. Hesapları listeleyin. Bu, unuttuğunuz bir kullanıcı adını da gösterir. Kullanıcı adları büyük/küçük harfe duyarlıdır.
 
@@ -92,7 +92,7 @@ Yeni ad kayıt kuralına uyar: 3 ila 32 harf, rakam, `_` veya `-`. Görmek için
 docker exec cashpilot-ui python -m app.users rotate-session-key && docker restart cashpilot-ui
 ```
 
-Yeniden başlatmadan sonra her tarayıcının oturumu kapanır ve herkes parolasıyla yeniden oturum açar. Kaydedilmiş kimlik bilgileri etkilenmez. `CASHPILOT_SECRET_KEY` değerini kendiniz ayarladıysanız komut reddeder: bunun yerine o değişkene yeni bir rastgele değer koyun ve konteyneri yeniden oluşturun. İmajdan çalıştırılan bir `docker run` bu değişkeni görmez ve reddedemez, bu yüzden UI konteynerinde `docker exec` kullanın.
+Yeniden başlatmadan sonra her tarayıcının oturumu kapanır ve herkes parolasıyla yeniden oturum açar. Kaydedilmiş kimlik bilgileri etkilenmez. `CASHPILOT_SECRET_KEY` veya `CASHPILOT_SECRET_KEY_FILE` değerini kendiniz ayarladıysanız komut reddeder ve hiçbir şey yazmaz: bunun yerine `CASHPILOT_SECRET_KEY` değişkenine ya da `CASHPILOT_SECRET_KEY_FILE` değişkeninin gösterdiği dosyanın içine yeni bir rastgele değer koyun ve konteyneri yeniden oluşturun. İmajdan çalıştırılan bir `docker run` bu değişkenleri görmez ve reddedemez, bu yüzden UI konteynerinde `docker exec` kullanın.
 
 Yeni bir anahtar sahte çerezleri sona erdirir, ama saldırganın içerideyken yaptıklarını geri almaz. İki adım daha:
 
@@ -125,7 +125,7 @@ Veri birimini **silmeyin**: bu, `/data/.fernet_key` dosyasını ve onunla birlik
 
 **Güvenlik ne durumda?**
 
-CashPilotClub'un dağıttığı her hizmet, tüm Linux yetkileri (capabilities) kaldırılmış olarak (birkaç hizmet yalnızca bildirdiklerini geri ekler) ve `--security-opt no-new-privileges` ayarlanmış olarak kendi konteynerinde çalışır; böylece içerideki bir süreç ayrıcalık kazanamaz. Konteynerler, bir hizmetin bildirdiği birimlerin ötesinde ana makinenizin dosya sistemini göremez. Yeni bir kurulumda worker ayrıca onları LAN'ınızdan, ana makineden, tailnet'inizden ve bulut meta verilerinden bariyerle ayırır; böylece internete ulaşırlar ama yerel hiçbir şeye ulaşmazlar ([Ağ yalıtımı](isolation.md)). Podman'da bariyer kullanılamaz: kazanç uygulamaları LAN'ınıza ulaşabilen Podman'ın varsayılan ağında çalışır ve **Fleet** (Filo) sayfası bunu belirtir (seçenekleri [Ağ yalıtımı](isolation.md) listeler). 1.70'ten önceki bir sürümden yükseltilmiş bir kurulum, **Fleet** (Filo) sayfasında **Turn on isolation** (Yalıtımı aç) düğmesine tıklayana kadar kazanç uygulamalarını LAN'ınıza ulaşabilen Docker'ın varsayılan köprüsünde tutar. 2.0.7'den beri Mysterium da bariyerin arkasında çalışır; 2.0.6 ve öncesiyle dağıtılmış bir düğüm, siz onu yeniden dağıtana kadar ana makinenin ağında kalır ([Mysterium düğümünüzü bariyerin arkasına taşıma](mysterium-fence.md)). [Ev ağınızı koruma](home-network-security.md) sayfası bunun yerine kendi köprünüzü güvenlik duvarıyla korumayı anlatır. Hizmet kimlik bilgileri diskte Fernet simetrik şifrelemesiyle şifrelenir. Arayüzün Docker erişimi yoktur. Birlikte gelen compose dosyalarıyla worker'a ham Docker soketi hiçbir zaman verilmez: Docker'a `cashpilot-socket-proxy` üzerinden ulaşır. Proxy ayrıcalıklı konteynerleri ve `/` ya da soketin bağlanmasını reddeder (bunlardan birini ya da soketin üstündeki bir klasörü `CASHPILOT_PROXY_BIND_MOUNTS` veya `CASHPILOT_COMPOSE_DIR` içine koymadığınız sürece: proxy bunları verildiği gibi kabul eder) ve worker'ı sahip etiketini taşıyan konteynerler, birimler ve ağlarla sınırlar ([varsayılan güvenlik ayarları](security-defaults.md)). TrueNAS uygulaması ve proxy şablonundan önce kurulmuş bir Unraid worker'ı ise ham soketi hâlâ worker'a bağlar; bu da ana makinede root demektir ([uygulama mağazaları](app-stores.md)).
+CashPilotClub'un dağıttığı her hizmet, tüm Linux yetkileri (capabilities) kaldırılmış olarak (birkaç hizmet yalnızca bildirdiklerini geri ekler) ve `--security-opt no-new-privileges` ayarlanmış olarak kendi konteynerinde çalışır; böylece içerideki bir süreç ayrıcalık kazanamaz. Konteynerler, bir hizmetin bildirdiği birimlerin ötesinde ana makinenizin dosya sistemini göremez. Yeni bir Docker kurulumunda worker ayrıca onları LAN'ınızdan, ana makineden, tailnet'inizden ve bulut meta verilerinden bariyerle ayırır; böylece internete ulaşırlar ama yerel hiçbir şeye ulaşmazlar ([Ağ yalıtımı](isolation.md)). Podman'da bariyer kullanılamaz: kazanç uygulamaları LAN'ınıza ulaşabilen Podman'ın varsayılan ağında çalışır ve **Fleet** (Filo) sayfası bunu belirtir (seçenekleri [Ağ yalıtımı](isolation.md) listeler). 1.70'ten önceki bir sürümden yükseltilmiş bir kurulum, **Fleet** (Filo) sayfasında **Turn on isolation** (Yalıtımı aç) düğmesine tıklayana kadar kazanç uygulamalarını LAN'ınıza ulaşabilen Docker'ın varsayılan köprüsünde tutar. 2.0.7'den beri Mysterium da bariyerin arkasında çalışır; 2.0.6 ve öncesiyle dağıtılmış bir düğüm, siz onu yeniden dağıtana kadar ana makinenin ağında kalır ([Mysterium düğümünüzü bariyerin arkasına taşıma](mysterium-fence.md)). [Ev ağınızı koruma](home-network-security.md) sayfası bunun yerine kendi köprünüzü güvenlik duvarıyla korumayı anlatır. Hizmet kimlik bilgileri diskte Fernet simetrik şifrelemesiyle şifrelenir. Arayüzün Docker erişimi yoktur. Birlikte gelen compose dosyalarıyla worker'a ham Docker soketi hiçbir zaman verilmez: Docker'a `cashpilot-socket-proxy` üzerinden ulaşır. Proxy ayrıcalıklı konteynerleri ve `/` ya da soketin bağlanmasını reddeder (bunlardan birini ya da soketin üstündeki bir klasörü `CASHPILOT_PROXY_BIND_MOUNTS` veya `CASHPILOT_COMPOSE_DIR` içine koymadığınız sürece: proxy bunları verildiği gibi kabul eder) ve worker'ı sahip etiketini taşıyan konteynerler, birimler ve ağlarla sınırlar ([varsayılan güvenlik ayarları](security-defaults.md)). TrueNAS uygulaması, Cosmos listelemesi ve proxy şablonundan önce kurulmuş bir Unraid worker'ı ise ham soketi hâlâ worker'a bağlar; bu da ana makinede root demektir ([uygulama mağazaları](app-stores.md)).
 
 Yine de hiçbir kurulum kusursuz değildir. Dış trafiği ağınız üzerinden yönlendiren üçüncü taraf yazılımları çalıştırmaya devam ediyorsunuz. Docker yalıtımı, bu hizmetleri doğrudan ana makinenizde çalıştırmaya kıyasla saldırı yüzeyini önemli ölçüde azaltır, ancak tüm riski ortadan kaldırmaz. CashPilotClub'u ayrı bir makinede veya VLAN'da çalıştırmanızı, Docker'ı ve ana makinenizin işletim sistemini güncel tutmanızı ve herhangi bir hizmeti dağıtmadan önce açık kaynak kodunu incelemenizi öneririz.
 
@@ -159,7 +159,7 @@ En çok kaynağı depolama düğümleri, relay'ler ve VPN çıkışları ile GPU
 docker restart cashpilot-socket-proxy
 ```
 
-Yeniden başlatma yeni soketi bağlar ve worker bir sonraki yaşam sinyalinde Docker'ı yeniden bulur. Worker'ı yeniden başlatmanız gerekmez. Unraid'de `cashpilot-socket-proxy` konteynerini aynı şekilde yeniden başlatın. TrueNAS'ta ve proxy şablonundan önce kurulmuş bir Unraid worker'ında soketi worker'ın kendisi tutar, bu yüzden worker'ı yeniden başlatın.
+Yeniden başlatma yeni soketi bağlar ve worker bir sonraki yaşam sinyalinde Docker'ı yeniden bulur. Worker'ı yeniden başlatmanız gerekmez. Unraid'de `cashpilot-socket-proxy` konteynerini aynı şekilde yeniden başlatın. TrueNAS'ta, Cosmos'ta ve proxy şablonundan önce kurulmuş bir Unraid worker'ında soketi worker'ın kendisi tutar, bu yüzden worker'ı yeniden başlatın.
 
 **Kalıcı çözüm.** Soket dosyasını değil, soketin klasörünü bağlayın. Bir klasör bağlaması, değiştirilen bir soketi hemen gösterir. Compose dosyanızın `cashpilot-socket-proxy` hizmetinde `- /var/run/docker.sock:/var/run/docker.sock:ro` satırını aşağıdaki bağlamayla değiştirin ve `environment` bölümüne `SOCKGUARD_UPSTREAM_SOCKET` satırını ekleyin:
 
@@ -173,15 +173,14 @@ Yeniden başlatma yeni soketi bağlar ve worker bir sonraki yaşam sinyalinde Do
           recursive: disabled
       - cashpilot_docker_api:/run/cashpilot-docker
     environment:
-      # Keep the lines that are already there, and add this one:
+      # Keep any existing CASHPILOT_* variables, and add this one:
       - SOCKGUARD_UPSTREAM_SOCKET=/host-run/docker.sock
 ```
 
-Ardından `docker compose up -d` çalıştırın. Aynı değişiklik `docker-compose.worker.yml` ve `docker-compose.fleet.yml` içinde de çalışır. Compose bu dosyaları yalnızca adlarını verdiğinizde okur, bu yüzden `COMPOSE_FILE` dosyayı zaten belirtmiyorsa `docker compose -f docker-compose.worker.yml up -d` veya `docker compose -f docker-compose.fleet.yml up -d` çalıştırın.
+Ardından `docker compose up -d` çalıştırın. Aynı değişiklik `docker-compose.worker.yml` içinde de çalışır (`COMPOSE_FILE` dosyayı zaten belirtmiyorsa Compose bu dosyayı yalnızca `docker compose -f docker-compose.worker.yml up -d` ile adını verdiğinizde okur).
 
 - `recursive: disabled` gereklidir. `/var/run` başka bağlamaları da barındırır, örneğin `/run/docker/netns` altındaki Docker ağ ad alanlarını ve `/run/user/...` dizinini. Özyinelemeli bir bağlama bunların hepsini proxy'ye getirir. Özyinelemesiz bir bağlama yalnızca klasörün kendisini gösterir.
-- `SOCKGUARD_UPSTREAM_SOCKET` proxy'yi yeni yola yönlendirir. Politika bloğu ve parmak izi olduğu gibi kalır, çünkü ortam değişkeni politikadaki `upstream.socket` değerini geçersiz kılar. Değişken olmadan proxy başlamaz (`upstream socket not found (/var/run/docker.sock)`).
-- `cashpilot-migrate` dosya bağlamasını koruyabilir. Her `docker compose up` işleminde yeniden başlar, bu yüzden her zaman güncel soketi alır. Ona da aynı klasör bağlamasını verirseniz `environment` bölümüne `DOCKER_HOST=unix:///host-run/docker.sock` ekleyin. Worker 2.8.4 ve sonrası bu değişkeni okur. Onu asla proxy'nin soketine yönlendirmeyin: taşıyıcının ana makinenin kendi soketine ihtiyacı vardır.
+- `SOCKGUARD_UPSTREAM_SOCKET` değişkenine `cashpilot-socket-proxy` açıkça izin verir; bu değişken, imaja gömülü politikayı veya onun özetini (digest) değiştirmeden proxy'yi yeni yola yönlendirir. Değişken olmadan proxy başlamaz (`upstream socket not found (/var/run/docker.sock)`).
 - Klasör bağlaması proxy'ye yalnızca Docker'ınkini değil, `/var/run` içindeki her soketi verir. Tipik bir sunucuda buna systemd'nin kendi soketi, D-Bus ve Tailscale veya snapd gibi araçların soketleri dahildir. `read_only` bir programın bir sokete bağlanmasını engellemez ve proxy root olarak çalışır. Docker soketine erişim zaten ana makinede root yetkisi verir, bu yüzden ele geçirilmiş bir proxy zaten sahip olmadığı pek bir şey kazanmaz. Proxy'nin yalnızca Docker soketini tutmasını istiyorsanız dosya bağlamasını koruyun ve bir Docker güncellemesinden sonra proxy'yi yeniden başlatın: yukarıdaki uyarı size ne zaman gerektiğini söyler.
 - Docker Compose 2.30.0 veya daha yenisi gerekir. Eski sürümler dosyanın tamamını `Additional property recursive is not allowed` ile reddeder. Kontrol etmek için `docker compose version` çalıştırın. Debian 13, Compose 2.26.1 paketler, bu yüzden Debian'da Compose'u Docker'ın kendi deposundan kurun. Uygulama içi güncelleme kendi Compose 2.33 sürümünü kullanır, bu yüzden değiştirilmiş dosyayı okur.
 - Yalnızca Linux'ta çalışır. macOS ve Windows'taki Docker Desktop, sanal makinesine yalnızca `/var/run/docker.sock` dosyasını eşler. Orada `/var/run`, Mac'inizde veya PC'nizde içinde Docker soketi olmayan bir klasördür.

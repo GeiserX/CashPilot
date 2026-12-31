@@ -1,5 +1,5 @@
 ---
-source_hash: 2613ea1f8131
+source_hash: 535b9e46d0c9
 ---
 # Paglipat mula sa money4band { #moving-from-money4band }
 
@@ -115,6 +115,11 @@ Para sa Honeygain, IPRoyal Pawns at Bitping, ang login ng container ay siya ring
 login ng account, kaya pinupunan din ng CashPilotClub ang kanilang mga credential para sa kita, maliban kung
 naitakda mo na sila sa **Settings** (Mga setting). Para sa bawat ibang serbisyo, idagdag ang login para sa kita
 sa **Settings > Earnings collection** (Mga setting > Pagkolekta ng kita).
+
+Naka-save ang na-import na login pero hindi pa ginagamit, dahil wala pang sumusuri rito.
+Nagsisimula ang pagkolekta kapag in-deploy mo ang serbisyo, o kapag pinindot mo ang **Save** (I-save) sa
+card nito sa **Settings > Earnings collection** (Mga setting > Pagkolekta ng kita). Hanggang sa panahong iyon, ang nakasulat sa card ay
+**Imported, waiting** (Na-import, naghihintay).
 
 ## Mysterium { #mysterium }
 

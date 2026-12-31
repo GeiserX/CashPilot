@@ -10,7 +10,7 @@
   <a href="https://hub.docker.com/r/drumsergio/cashpilot"><img alt="Docker Pulls" src="https://img.shields.io/docker/pulls/drumsergio/cashpilot?style=flat-square&logo=docker"></a>
   <a href="https://github.com/GeiserX/CashPilot/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/GeiserX/CashPilot?style=flat-square&logo=github"></a>
 <!-- BEGIN GENERATED: earners-badge -->
-<a href="#supported-services"><img alt="64 earners" src="https://img.shields.io/badge/earners-64-2ea44f?style=flat-square"></a>
+<a href="#supported-services"><img alt="63 earners" src="https://img.shields.io/badge/earners-63-2ea44f?style=flat-square"></a>
 <!-- END GENERATED: earners-badge -->
   <a href="https://owndata.club/projects/cashpilot/"><img alt="Member of OwnDataClub" src="https://owndata.club/assets/badge/member.svg"></a>
 </p>
@@ -21,7 +21,7 @@
 
 https://github.com/user-attachments/assets/cc89cce8-1194-4308-846e-62361fb6541b
 
-**Run passive-income apps on your own hardware without opening your home network.** CashPilotClub tracks <!-- n:live -->64<!-- /n --> bandwidth-sharing, DePIN, GPU, mining, storage and sensor earners, and starts <!-- n:docker -->31<!-- /n --> of them in Docker on your servers, NAS and desktops. New Docker installs fence every earner CashPilotClub starts off your LAN. CashPilotClub reads your balances from <!-- n:collectors_live -->19<!-- /n --> providers, and the Android companion watches the earning apps on your phone, so one dashboard shows what each box really earns.
+**Run passive-income apps on your own hardware without opening your home network.** CashPilotClub tracks <!-- n:live -->63<!-- /n --> bandwidth-sharing, DePIN, GPU, mining, storage and sensor earners, and starts <!-- n:docker -->31<!-- /n --> of them in Docker on your servers, NAS and desktops. New Docker installs fence every earner CashPilotClub starts off your LAN. CashPilotClub reads your balances from <!-- n:collectors_live -->19<!-- /n --> providers, and the Android companion watches the earning apps on your phone, so one dashboard shows what each box really earns.
 
 <p align="center">
   <a href="https://cashpilot.club/download/"><b>Desktop app</b></a> (Windows, macOS, Linux) ·
@@ -30,7 +30,7 @@ https://github.com/user-attachments/assets/cc89cce8-1194-4308-846e-62361fb6541b
   <a href="https://github.com/GeiserX/CashPilot-android/releases/latest">Android</a>
 </p>
 
-| <!-- n:live -->64<!-- /n --> earners in <!-- n:groups -->6<!-- /n --> groups | <!-- n:docker -->31<!-- /n --> start with one click | <!-- n:collectors_live -->19<!-- /n --> balances read for you | 0 telemetry, 0 fees |
+| <!-- n:live -->63<!-- /n --> earners in <!-- n:groups -->6<!-- /n --> groups | <!-- n:docker -->31<!-- /n --> start with one click | <!-- n:collectors_live -->19<!-- /n --> balances read for you | 0 telemetry, 0 fees |
 |---|---|---|---|
 
 ![The CashPilotClub dashboard with sample data: the balance first, money waiting to be claimed or cashed out, what needs attention (an outdated app image, a payout to confirm), which earner runs on which of three fenced boxes across bandwidth, storage, mining, sensor and compute apps, earnings per day, resource use, and the services table](https://raw.githubusercontent.com/GeiserX/CashPilot/main/docs/images/screenshots/dashboard.png)
@@ -72,7 +72,7 @@ Earners are closed-source apps from third parties, so CashPilotClub treats each 
 
 - **Desktop:** download CashPilotClub Desktop for Windows, macOS or Linux from [cashpilot.club/download](https://cashpilot.club/download/). It runs the earners on that computer.
 - **Unraid, TrueNAS SCALE and Umbrel:** install from each one's app store, as [App stores](https://geiserx.github.io/CashPilot/app-stores/) shows. In Unraid Apps, search for CashPilot and install it with the socket proxy and worker. TrueNAS has no socket proxy yet. On Umbrel, add the [community app store](https://github.com/GeiserX/umbrel-app-store). It installs the dashboard, a socket proxy and a worker, so the earners can run on the Umbrel itself.
-- **No Unraid licence yet?** Buy one through our [referral link](https://unraid.net/pricing?via=b4de8c). Referral link: CashPilotClub earns 10% of a licence, at no extra cost to you.
+- **No Unraid licence yet?** Buy one through our [referral link](https://unraid.net/pricing?via=b4de8c). Referral link: CashPilotClub may earn a commission, at no extra cost to you.
 - **Android:** install the [APK](https://github.com/GeiserX/CashPilot-android/releases/latest) to watch the earning apps on your phone. The phone does not run earners.
 
 **Docker on any Linux, macOS or Windows host (amd64 or arm64).** One Bash command downloads the release's Compose file, checks its published SHA-256 before Docker reads it, and starts CashPilotClub in a `cashpilot` folder. You need Docker with the Compose v2 plugin, version 2.24.0 or newer, and a folder that supports hard links, such as your home folder (on Windows, your WSL home folder). Run one CashPilotClub per Docker host.
@@ -83,7 +83,7 @@ Earners are closed-source apps from third parties, so CashPilotClub treats each 
 ```bash
 bash <<'CASHPILOT_INSTALL'
 set -eu
-release=v4.0.1
+release=v4.0.4
 checksum=89c1937394c27b8272aff16e31b95c379657013025b10aeb84081a5f3a9a35cd
 url="https://github.com/GeiserX/CashPilot/releases/download/$release/docker-compose.yml"
 
@@ -136,6 +136,13 @@ fi
 
 docker compose -f docker-compose.yml pull --quiet
 docker compose -f docker-compose.yml up -d --pull missing
+
+address=$(docker compose -f docker-compose.yml port cashpilot-ui 8080 2>/dev/null | head -n 1) || address=
+address=${address:-localhost:8080}
+address=${address/#0.0.0.0:/localhost:}
+printf '\nDashboard: http://%s\n' "${address/#\[::\]:/localhost:}"
+echo "On a first install, the setup token is in the server's log. Read it with:"
+echo "  docker logs cashpilot-ui 2>&1 | grep 'Setup token'"
 CASHPILOT_INSTALL
 ```
 
@@ -149,7 +156,7 @@ After creating your owner account, open `/import` on your local CashPilotClub da
 
 ## Supported Services
 
-CashPilotClub supports <!-- n:active -->57<!-- /n --> active services and <!-- n:beta -->7<!-- /n --> in beta, <!-- n:catalogued -->78<!-- /n --> catalogued. Each has a [guide](https://geiserx.github.io/CashPilot/guides/) with what it needs, whether it runs in Docker, the payout method and the minimum payout. Each guide also says whether the service needs a residential IP, runs on a VPS or needs your own hardware, such as onocoy's GNSS receiver. Where the provider documents neither, the guide says so.
+CashPilotClub supports <!-- n:active -->57<!-- /n --> active services and <!-- n:beta -->6<!-- /n --> in beta, <!-- n:catalogued -->78<!-- /n --> catalogued. Each has a [guide](https://geiserx.github.io/CashPilot/guides/) with what it needs, whether it runs in Docker, the payout method and the minimum payout. Each guide also says whether the service needs a residential IP, runs on a VPS or needs your own hardware, such as onocoy's GNSS receiver. Where the provider documents neither, the guide says so.
 
 <sub>Most signup links below, and the Sign Up buttons in CashPilotClub, are referral links: the maintainer may earn a commission, at no extra cost to you.</sub>
 
@@ -158,7 +165,7 @@ CashPilotClub supports <!-- n:active -->57<!-- /n --> active services and <!-- n
 <!-- END GENERATED: docker-services -->
 
 <!-- BEGIN GENERATED: extension-services -->
-**Browser extensions, apps, and self-managed nodes, tracked (19):** [Bytelixir](https://bytelixir.com/r/OYEIRE0VSZBZ), [Bytebenefit](https://bytebenefit.io/invited?ref=Brl4z3), [Blockcast (BEACON)](https://app.blockcast.network/?referral-code=GQ5pYd), [Dawn Internet](https://infrastructure.finance/validator-extension?code=2QLQV97F), [Deeper Network](https://shop.deeper.network?sca_ref=12020100.q8Vxm3SliA), [Ebesucher](https://www.ebesucher.com/?ref=geiserx), [Grass](https://app.grass.io/register?referralCode=kn8FNEPnUr2tMqE), [Helium](https://helium.com), [Nodepay](https://nodepay.ai/ref/0wzzyznen64j9zx), [Nodle](https://join.nodle.com/p/YDFoLA4iO08LI7igSskPjw), [PassiveApp](https://passiveapp.com/i/bqpC4M), [Sentinel dVPN](https://sentinel.co), [Spide](https://spide.network/register.html?f3bc51), [Teneo Protocol](https://hub.teneo.pro/signup?ref=PSA3BHPJ), [Theta Edge Node](https://thetatoken.org), [Titan Network](https://edge.titannet.info/signup?inviteCode=2GKKJ495), [Trees App](https://api.trees.app/invite/?invite_code=Q73XKFB3), [Uprock](https://link.uprock.com/i/33e8492e), [Wipter](https://wipter.com/register?via=FB1373FBDA)
+**Browser extensions, apps, and self-managed nodes, tracked (18):** [Bytelixir](https://bytelixir.com/r/OYEIRE0VSZBZ), [Bytebenefit](https://bytebenefit.io/invited?ref=Brl4z3), [Blockcast (BEACON)](https://app.blockcast.network/?referral-code=GQ5pYd), [Dawn Internet](https://infrastructure.finance/validator-extension?code=2QLQV97F), [Deeper Network](https://shop.deeper.network?sca_ref=12020100.q8Vxm3SliA), [Ebesucher](https://www.ebesucher.com/?ref=geiserx), [Grass](https://app.grass.io/register?referralCode=kn8FNEPnUr2tMqE), [Helium](https://helium.com), [Nodle](https://join.nodle.com/p/YDFoLA4iO08LI7igSskPjw), [PassiveApp](https://passiveapp.com/i/bqpC4M), [Sentinel dVPN](https://sentinel.co), [Spide](https://spide.network/register.html?f3bc51), [Teneo Protocol](https://hub.teneo.pro/signup?ref=PSA3BHPJ), [Theta Edge Node](https://thetatoken.org), [Titan Network](https://edge.titannet.info/signup?inviteCode=2GKKJ495), [Trees App](https://api.trees.app/invite/?invite_code=Q73XKFB3), [Uprock](https://link.uprock.com/i/33e8492e), [Wipter](https://wipter.com/register?via=FB1373FBDA)
 <!-- END GENERATED: extension-services -->
 
 <!-- BEGIN GENERATED: gpu-services -->

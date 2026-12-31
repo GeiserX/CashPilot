@@ -26,6 +26,15 @@ pub const GUARD_INTERVAL: Duration = Duration::from_secs(30);
 /// Cooldown between retries of the same failed-start container (`orchestrator.START_RETRY_SECONDS`).
 pub const START_RETRY_SECONDS: Duration = Duration::from_secs(300);
 
+/// How often a worker without any key looks for the one the server writes on its first start.
+/// It is one local file read; heartbeats keep their normal interval.
+pub const KEY_FILE_POLL: Duration = Duration::from_secs(2);
+/// Pause before a worker that has not joined yet tries a server it could not reach again.
+pub const JOIN_RETRY: Duration = Duration::from_secs(3);
+/// How long it does so before it falls back to the normal interval. A time and not a number of
+/// tries, because a server that accepts a connection and does not answer makes each try slow.
+pub const JOIN_WINDOW: Duration = Duration::from_secs(60);
+
 const LABEL_VERSION: &str = "cashpilot.version";
 
 /// Interval between periodic LAN fence checks (`lan_fence.RECHECK_SECONDS`).
@@ -131,7 +140,16 @@ pub fn spawn_background_loops(state: Arc<WorkerState>, config: LoopConfig) -> Lo
             "INFO: Heartbeat enabled -> {host} (every {}s)",
             config.heartbeat_interval.as_secs()
         );
-        if state.heartbeat_key().is_none() {
+        if let Some(path) = state.awaited_key_file() {
+            let _ = writeln!(
+                std::io::stderr(),
+                "INFO: No key yet. Waiting for the server to write {} (looking every {}s). If the \
+                 server runs on another machine, set CASHPILOT_ENROLL_TOKEN or CASHPILOT_API_KEY \
+                 instead.",
+                path.display(),
+                KEY_FILE_POLL.as_secs()
+            );
+        } else if state.heartbeat_key().is_none() {
             let _ = writeln!(
                 std::io::stderr(),
                 "WARNING: CASHPILOT_API_KEY not set — heartbeats sent without auth"
@@ -140,6 +158,7 @@ pub fn spawn_background_loops(state: Arc<WorkerState>, config: LoopConfig) -> Lo
         tasks.push(tokio::spawn(run_heartbeat_loop(
             state.clone(),
             config.heartbeat_interval,
+            JOIN_WINDOW,
         )));
         tasks.push(tokio::spawn(run_activity_loop(state.clone())));
     } else {
@@ -309,12 +328,23 @@ pub async fn run_activity_loop(state: Arc<WorkerState>) {
 /// Heartbeat loop (`app/worker_api.py:_heartbeat_loop`): sends immediately, confirms new
 /// enrolments at once without waiting for the next interval, survives errors/panics, and
 /// stops cleanly on shutdown.
-pub async fn run_heartbeat_loop(state: Arc<WorkerState>, interval: Duration) {
+///
+/// A worker that has not joined yet does not wait a full interval for a server that is still
+/// starting: it looks for the server's key every [`KEY_FILE_POLL`], and it retries a failed
+/// connection every [`JOIN_RETRY`] until `join_window` has passed since the start, or since the
+/// key arrived.
+pub async fn run_heartbeat_loop(
+    state: Arc<WorkerState>,
+    interval: Duration,
+    join_window: Duration,
+) {
     let mut shutdown_rx = state.shutdown_rx();
+    let mut join_until = Instant::now() + join_window;
     loop {
         if *shutdown_rx.borrow() {
             break;
         }
+        state.pick_up_shared_key();
         let outcome = run_round_isolated(state.clone(), |s| async move {
             heartbeat::send_heartbeat(&s).await
         })
@@ -326,8 +356,65 @@ pub async fn run_heartbeat_loop(state: Arc<WorkerState>, interval: Duration) {
             })
             .await;
         }
-        if sleep_or_shutdown(&mut shutdown_rx, interval).await {
-            break;
+        if outcome == Some(HeartbeatOutcome::Failed)
+            && JOIN_RETRY < interval
+            && Instant::now() + JOIN_RETRY < join_until
+            && retry_join_soon(&state)
+        {
+            if sleep_or_shutdown(&mut shutdown_rx, JOIN_RETRY).await {
+                break;
+            }
+            continue;
+        }
+        match wait_for_next_heartbeat(&state, &mut shutdown_rx, interval).await {
+            NextHeartbeat::Due => {}
+            NextHeartbeat::KeyArrived => join_until = Instant::now() + join_window,
+            NextHeartbeat::Stop => break,
+        }
+    }
+}
+
+/// Whether the heartbeat that just failed is worth an early retry: this worker holds a key to
+/// join with, has not joined yet, and could not reach the server. That failure is tried again at
+/// once, so it does not count as a missed interval for `/api/health`.
+fn retry_join_soon(state: &WorkerState) -> bool {
+    if state.own_worker_key().is_some() || state.heartbeat_key().is_none() {
+        return false;
+    }
+    let mut health = state.health.lock().unwrap_or_else(|e| e.into_inner());
+    if !matches!(health.last_error, Some(HeartbeatError::Connection)) {
+        return false;
+    }
+    health.consecutive_heartbeat_failures = health.consecutive_heartbeat_failures.saturating_sub(1);
+    true
+}
+
+enum NextHeartbeat {
+    Due,
+    KeyArrived,
+    Stop,
+}
+
+/// Wait one interval, or less when the key this worker waits for arrives.
+async fn wait_for_next_heartbeat(
+    state: &WorkerState,
+    shutdown_rx: &mut tokio::sync::watch::Receiver<bool>,
+    interval: Duration,
+) -> NextHeartbeat {
+    let due = tokio::time::Instant::now() + interval;
+    loop {
+        let mut pause = due.saturating_duration_since(tokio::time::Instant::now());
+        if pause.is_zero() {
+            return NextHeartbeat::Due;
+        }
+        if state.awaited_key_file().is_some() {
+            pause = pause.min(KEY_FILE_POLL);
+        }
+        if sleep_or_shutdown(shutdown_rx, pause).await {
+            return NextHeartbeat::Stop;
+        }
+        if state.pick_up_shared_key() {
+            return NextHeartbeat::KeyArrived;
         }
     }
 }

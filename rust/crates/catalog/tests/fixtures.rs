@@ -211,6 +211,37 @@ fn an_unknown_name_in_an_obligation_keeps_the_reminder() {
     );
 }
 
+// Two pins of one made-up image. The name is apart from the digest because
+// tests/test_image_pins.py allows only one pin per image in the repository.
+const NEW_PIN: &str = concat!(
+    "acme/node:2@",
+    "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+);
+const OLD_PIN: &str = concat!(
+    "acme/node:1@",
+    "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+);
+
+fn earlier(gated: bool, list: &str) -> String {
+    format!("docker: {{image: '{NEW_PIN}', fence_gated: {gated}, earlier_images: {list}}}")
+}
+
+#[test]
+fn a_gated_service_lists_the_pins_of_earlier_releases() {
+    let dir = tempdir().unwrap();
+    let docker = earlier(true, &format!("['{OLD_PIN}']"));
+    let data = service("ok", "active", "").replace("docker: {}", &docker);
+    write(dir.path(), "ok.yml", &data);
+    let catalog = Catalog::load(dir.path()).unwrap();
+    assert!(
+        catalog.diagnostics().is_empty(),
+        "{:?}",
+        catalog.diagnostics()
+    );
+    let ok = catalog.get("ok").unwrap();
+    assert_eq!(ok.data()["docker"]["earlier_images"][0], OLD_PIN);
+}
+
 #[test]
 fn skip_bad_documents_without_hiding_valid_neighbors() {
     let dir = tempdir().unwrap();
@@ -232,6 +263,15 @@ fn skip_bad_documents_without_hiding_valid_neighbors() {
             "docker: {env: [{key: FIELD, secret: true}, {key: FIELD, identifier: true}]}",
         ),
         good.replace("docker: {}", "docker: {image_by_arch: {other: image}}"),
+        // earlier_images: not a list, without a digest or a tag, not gated, the current image.
+        good.replace("docker: {}", &earlier(true, &format!("'{OLD_PIN}'"))),
+        good.replace("docker: {}", &earlier(true, "['acme/node:1']")),
+        good.replace(
+            "docker: {}",
+            &earlier(true, &format!("['{}']", OLD_PIN.replace("node:1", "node"))),
+        ),
+        good.replace("docker: {}", &earlier(false, &format!("['{OLD_PIN}']"))),
+        good.replace("docker: {}", &earlier(true, &format!("['{NEW_PIN}']"))),
     ];
     for (i, data) in examples.iter().enumerate() {
         write(root, &format!("{i}.yml"), data);
@@ -527,5 +567,35 @@ fn storj_setup_template_extraction_substitution_and_placeholder_guards() {
         let overlay = Overlay::load(root, locale).unwrap();
         assert_eq!(overlay.translate("storj.docker.setup", english), english);
         assert_eq!(overlay.localized(storj)["docker"]["setup"], english);
+    }
+}
+
+#[test]
+fn a_link_that_is_not_a_web_address_goes_and_its_service_stays() {
+    let links = |url: &str| {
+        format!(
+            "website: \"{url}\"\nreferral: {{signup_url: \"{url}\"}}\ncashout: {{dashboard_url: \"{url}\"}}\n"
+        )
+    };
+    for (url, stays) in [
+        ("https://example.org/", true),
+        ("http://192.168.1.9:8080", true),
+        ("", true),
+        ("app:open", false),
+        (" App:open", false),
+        ("ftp://example.org/x", false),
+    ] {
+        let dir = tempdir().unwrap();
+        write(dir.path(), "ok.yml", &service("ok", "active", &links(url)));
+        let catalog = Catalog::load(dir.path()).unwrap();
+        let data = catalog.get("ok").unwrap().data();
+        for link in [
+            data.get("website"),
+            data["referral"].get("signup_url"),
+            data["cashout"].get("dashboard_url"),
+        ] {
+            assert_eq!(link.is_some(), stays, "{url}");
+        }
+        assert_eq!(catalog.diagnostics().len(), usize::from(!stays), "{url}");
     }
 }

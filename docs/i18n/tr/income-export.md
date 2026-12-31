@@ -1,5 +1,5 @@
 ---
-source_hash: 345ff0f4f61d
+source_hash: b8e19091a168
 ---
 # Vergi için gelir dışa aktarımı { #income-export-for-taxes }
 
@@ -81,7 +81,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee 
 | Fee Amount, Fee Currency | Boş. CashPilotClub ücretleri kaydetmez. |
 | Net Worth Amount, Net Worth Currency | Seçtiğiniz para birimindeki değer. O kur eksikse değer USD cinsindendir. Coin'in fiyatı yoksa ikisi de boştur ve Koinly bu durumda kendi fiyatını kullanır. Aylık bir satırın değeri yalnızca içindeki her okumanın aynı para biriminde bir değeri olduğunda vardır. |
 | Tag | Madencilik hizmetleri için mining, DePIN hizmetleri için reward, bant genişliği, depolama ve işlem gücü hizmetleri için other income. Koinly üçünü de gelir olarak sayar. |
-| Description | CashPilot, hizmet kimliği ve ödeme yöntemi ya da satırın kapsadığı ay (ilk gününden son gününe). |
+| Description | `CashPilot:`, hizmet kimliği ve ödeme yöntemi ya da satırın kapsadığı ay (ilk gününden son gününe). |
 | TxHash | Boş. CashPilotClub işlem hash'lerini kaydetmez. |
 
 Koinly bir vergi raporunu, bir vergi yılındaki işlem sayısına göre fiyatlandırır: 100, 1.000, 3.000 veya 10.000'e kadar. [Koinly vergi planları](https://support.koinly.io/en/articles/9856841-tax-plans) Kazanç okumaları her hizmet için yaklaşık günde bir kez gelir, bu yüzden okuma başına bir satır, 10 hizmeti yılda yaklaşık 3.650 satıra çıkarır. Bu nedenle tahakkuk dosyasında her ay, hizmet, coin ve tür için bir satır bulunur: 10 hizmet için yılda yaklaşık 120 satır. CashPilotClub her okumayı aya eklemeden önce ona kendi gününün değerini verir. Bu yüzden her okumanın bir değeri olduğunda, ayın toplam değeri CashPilotClub CSV'dekiyle aynıdır. Bedeli tarihtir: Koinly coin'lerin ayın son gününde geldiğini görür. Her alımı kendi gününde beyan etmeniz gerekiyorsa CashPilotClub CSV'yi kullanın.
@@ -149,4 +149,4 @@ Gelir satırlarını CoinTracking'in normal CSV biçimine dönüştürün. Custo
 
 Type'ı uygun olduğu şekilde Income veya Mining olarak ayarlayın. amount'u Buy Amount'a, coin'i Buy Currency'ye ve service'i Comment'e eşleyin. Sell alanlarını boş bırakın. Date'i DD.MM.YYYY HH:MM:SS biçiminde yazın. Dışa aktarım UTC gününü verir, bu yüzden saat için 00:00:00 kullanın. Hesabınızın dilindeki tür etiketlerini kullanın. [CoinTracking normal CSV biçimi](https://cointracking.freshdesk.com/en/support/solutions/articles/29000038366-how-can-i-import-2gether-csv-data-into-cointracking-)
 
-Henüz CoinTracking hesabınız yok mu? Bu kayıt bağlantısı size her ücretli planda %10 indirim sağlar: https://cointracking.info?ref=G962413. Bu bir referans bağlantısıdır. CoinTracking, ödediğiniz tutarın %20'sini CashPilotClub projesine öder ve bu size daha fazlasına mal olmaz.
+Henüz CoinTracking hesabınız yok mu? Bu kayıt bağlantısı size her ücretli planda %10 indirim sağlar: <https://cointracking.info?ref=G962413>. Referans bağlantısı: CashPilotClub komisyon alabilir. Bunun size ek bir maliyeti yoktur.

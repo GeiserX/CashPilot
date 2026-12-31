@@ -1,13 +1,15 @@
 ---
-source_hash: 394dce27a20d
+source_hash: e458c584526e
 ---
 # Memulai { #getting-started }
 
 ## Prasyarat { #prerequisites }
 
-- **Docker** dengan **plugin Compose v2, versi 2.23.1 atau lebih baru**. Periksa
-  dengan `docker compose version`. Versi yang lebih lama tidak dapat membaca konfigurasi
-  inline di file compose. Docker Desktop sudah menyertakan plugin ini. Pada Docker
+- **Docker** dengan **plugin Compose v2, versi 2.24.0 atau lebih baru**. Periksa
+  dengan `docker compose version`. Versi yang lebih lama berhenti pada baris yang membuat
+  file `.env` opsional. Jika Anda memiliki versi 2.20.1 sampai 2.23.3, misalnya di NAS
+  Synology, gunakan [file untuk versi lama](older-docker-compose.md).
+  Docker Desktop sudah menyertakan plugin ini. Pada Docker
   Engine biasa di Linux, pasang plugin dari repositori paket Docker
   (<https://docs.docker.com/compose/install/linux/>). Di macOS dengan Colima,
   pasang dengan Homebrew lalu tautkan sebagai plugin Docker:
@@ -41,20 +43,19 @@ source_hash: 394dce27a20d
 
 Jalankan [perintah instalasi Docker terverifikasi](https://github.com/GeiserX/CashPilot#quick-start) di Bash. Perintah ini membuat folder `cashpilot` dan menjalankan aplikasi. Jalankan perintah Compose berikutnya dari folder tersebut.
 
-Perintah ini menjalankan tiga kontainer yang terus berjalan. Sebelum itu, kontainer sekali jalan
-`cashpilot-migrate` berjalan dan keluar dengan kode 0 pada setiap `up`, sehingga
-`docker compose ps -a` menampilkannya sebagai `Exited (0)`. Itu normal.
+Perintah ini menjalankan tiga kontainer yang terus berjalan.
 
 | Kontainer | Port | Fungsi |
 |-----------|------|---------|
-| **cashpilot-migrate** | tidak ada | Berjalan sekali lalu keluar. Kontainer ini memindahkan data yang dibuat rilis lama ke volume yang diterima socket proxy, dan pada instalasi baru tidak menemukan apa pun untuk dikerjakan |
-| **cashpilot-ui** | 8080 | Dasbor web, pengumpulan penghasilan, katalog layanan |
+| **cashpilot-ui** | 8080 (8443 opsional) | Dasbor web, pengumpulan penghasilan, katalog layanan. Port 8443 adalah [port armada](fleet.md#the-fleet-port) opsional (hapus tanda komentarnya di `docker-compose.yml` untuk mesin jarak jauh): hanya TLS, tidak pernah dasbor |
 | **cashpilot-worker** | 8081 | Agen Docker yang menerapkan dan memantau kontainer layanan |
 | **cashpilot-socket-proxy** | tidak ada | Memegang socket Docker dan memberi worker salinan yang sudah difilter ([Pengaturan keamanan bawaan](security-defaults.md)) |
 
 ### 2. Buka dasbor { #2-open-the-dashboard }
 
 Buka [http://localhost:8080](http://localhost:8080) di browser Anda. Karena belum ada akun, Anda akan masuk ke halaman sambutan, yang membuat akun pemilik.
+
+Di server tanpa layar, dasbor hanya mendengarkan di loopback server itu. Buka terowongan dari komputer Anda sendiri terlebih dahulu, lalu buka `http://localhost:8080` di komputer itu: `ssh -L 8080:localhost:8080 <your-server>`.
 
 !!! tip "Port 8080 sudah dipakai?"
     Pilih port host lain di file `.env` di samping `docker-compose.yml`,
@@ -65,7 +66,7 @@ Buka [http://localhost:8080](http://localhost:8080) di browser Anda. Karena belu
     docker compose up -d
     ```
 
-    Lalu buka http://localhost:8088. Simpan nilai itu di `.env`, karena
+    Lalu buka `http://localhost:8088`. Simpan nilai itu di `.env`, karena
     pembaruan dari dalam aplikasi membaca file tersebut, bukan shell Anda. (`printf` diawali
     baris baru agar baris itu tidak pernah menyambung ke baris terakhir dari `.env` yang sudah ada.)
 
@@ -73,6 +74,10 @@ Buka [http://localhost:8080](http://localhost:8080) di browser Anda. Karena belu
     `${CASHPILOT_UI_PORT:-8080}:8080`. File dari v1.61 dan yang lebih lama menulis langsung
     `8080:8080` dan mengabaikannya. Unduh file terbaru, atau
     pertahankan pemetaan port hasil edit Anda sendiri: pembaruan dari dalam aplikasi juga menerimanya.
+
+Untuk perangkat lain di jaringan Anda, lihat [Mengikat dasbor ke alamat
+LAN](configuration.md#bind-the-dashboard-to-a-lan-address) atau
+[HTTPS dasbor dengan Caddy atau nginx](configuration.md#dashboard-https-with-caddy-or-nginx).
 
 !!! warning "Token penyiapan untuk proses pertama wajib ada"
     Saat pertama kali dijalankan, CashPilotClub membuat token penyiapan sekali pakai dan mencetaknya ke log kontainer **cashpilot-ui**:
@@ -84,9 +89,10 @@ Buka [http://localhost:8080](http://localhost:8080) di browser Anda. Karena belu
     Cari baris seperti:
 
     ```
-    FIRST-RUN SETUP: no account exists yet. Open /register and enter this
-    one-time setup token to create the owner account: <token>
+    Setup token to create the owner account: <token>  (first run: ...)
     ```
+
+    Untuk mencetak baris itu saja: `docker compose logs cashpilot-ui | grep "Setup token"`.
 
     Salin token itu ke kolom **Setup token** (Token penyiapan) pada langkah **Owner account** (Akun pemilik) di halaman sambutan, bersama nama pengguna dan kata sandi, untuk membuat akun pertama (pemilik). Token ini hanya pernah ditampilkan di log, tidak pernah di URL, dan dibuang selamanya begitu akun pemilik ada.
 
@@ -149,7 +155,7 @@ Port web UI di dalam kontainer tetap di `8080` (diatur melalui `CMD` kontainer).
 | `CASHPILOT_API_KEY` | -- | Harus sama dengan kunci pendaftaran UI. Hanya diperlukan untuk mendaftar; setelah itu worker memakai kuncinya sendiri |
 | `CASHPILOT_WORKER_NAME` | *(hostname)* | Nama tampilan worker ini di dasbor armada |
 | `CASHPILOT_WORKER_URL` | *(terdeteksi otomatis)* | URL yang dipakai UI untuk menjangkau worker ini, mis. `http://192.168.1.50:8081`. Setel secara eksplisit untuk armada lintas host: deteksi otomatis bisa melaporkan IP internal kontainer yang tidak dapat dijangkau |
-| `CASHPILOT_WORKER_BIND_ADDR` | `127.0.0.1` | **Hanya untuk compose armada dan worker jarak jauh** (`docker-compose.fleet.yml`): antarmuka host tempat port API worker yang memegang socket Docker dipublikasikan, loopback secara bawaan. `docker-compose.yml` bawaan sama sekali tidak memublikasikan port 8081. API worker dapat menerapkan/menghentikan kontainer apa pun (= root di host), jadi untuk worker jarak jauh, ikat ke antarmuka privat/VPN (mis. IP Tailscale), **jangan pernah** ke IP publik |
+| `CASHPILOT_WORKER_BIND_ADDR` | `127.0.0.1` | **Compose worker jarak jauh (`docker-compose.worker.yml`)**: antarmuka host tempat port API worker yang memegang socket Docker dipublikasikan, loopback secara bawaan. `docker-compose.yml` bawaan sama sekali tidak memublikasikan port 8081. API worker dapat menerapkan/menghentikan kontainer apa pun (= root di host), jadi untuk worker jarak jauh, ikat ke antarmuka privat/VPN (mis. IP Tailscale), **jangan pernah** ke IP publik |
 | `CASHPILOT_PORT` | `8081` | Port yang **diumumkan** worker ke UI. Variabel ini *tidak* mengubah port tempat worker mendengarkan, yang ditetapkan oleh `CMD` image; lihat [referensi konfigurasi](configuration.md) |
 
 ### Contoh Docker Compose { #docker-compose-example }
@@ -216,8 +222,8 @@ keduanya), lalu hapus `pull_policy: always`. Telusuri tag di
 
 Untuk pindah ke seri yang lebih baru, edit kedua tag: pertama di host UI, lalu di
 setiap host worker. Baca
-[UPGRADING.md](upgrading.md)
-terlebih dahulu, karena rilis major seperti 3.0 punya langkahnya sendiri.
+[langkah-langkah rilis di UPGRADING.md](upgrading.md) terlebih dahulu. Peningkatan
+minor pun bisa mengharuskan perubahan pada file compose Anda.
 
 ### Mengotomatiskan pembaruan (opsional) { #automating-updates-optional }
 
@@ -331,16 +337,16 @@ Periksa ruang kosong pada sistem file yang menyimpan direktori yang berlaku.
 
 ## Layanan yang didukung { #supported-services }
 
-CashPilotClub mendukung **<!-- n:live -->64<!-- /n --> layanan** yang aktif atau dalam beta, dalam enam kategori:
+CashPilotClub mendukung **<!-- n:live -->63<!-- /n --> layanan** yang aktif atau dalam beta, dalam enam kategori:
 
 - **Berbagi bandwidth** (<!-- n:bandwidth -->18<!-- /n -->): bagikan bandwidth internet Anda untuk penghasilan pasif
-- **DePIN** (<!-- n:depin -->16<!-- /n -->): jaringan infrastruktur fisik terdesentralisasi
+- **DePIN** (<!-- n:depin -->15<!-- /n -->): jaringan infrastruktur fisik terdesentralisasi
 - **Komputasi GPU** (<!-- n:compute -->7<!-- /n -->): sewakan GPU Anda untuk beban kerja AI dan komputasi
 - **Penyimpanan** (<!-- n:storage -->3<!-- /n -->): bagikan ruang disk di jaringan penyimpanan terdesentralisasi
 - **Penambangan** (<!-- n:mining -->19<!-- /n -->): terapkan penambang atau lacak pool berdasarkan alamat pembayaran ([Penambangan](mining.md))
 - **Sensor**: alirkan data koreksi GNSS dari [stasiun onocoy](guides/onocoy.md)
 
-Dari jumlah itu, **<!-- n:docker -->31<!-- /n -->** dapat diterapkan dan dikelola otomatis melalui Docker. Katalog melacak <!-- n:tracked -->30<!-- /n --> layanan eksternal (<!-- n:extension -->19<!-- /n --> ekstensi browser, aplikasi, atau node yang dikelola sendiri, <!-- n:gpu -->7<!-- /n --> node GPU, <!-- n:mining_pools -->4<!-- /n --> pool penambangan). CashPilotClub membaca saldonya jika kolektor untuknya tersedia. <!-- n:manual_miners -->3<!-- /n --> entri penambangan lainnya menautkan panduan penyiapan eksternal dan dasbor penyedia.
+Dari jumlah itu, **<!-- n:docker -->31<!-- /n -->** dapat diterapkan dan dikelola otomatis melalui Docker. Katalog juga melacak <!-- n:tracked -->29<!-- /n --> layanan eksternal (<!-- n:extension -->18<!-- /n --> ekstensi browser, aplikasi, atau node yang dikelola sendiri, <!-- n:gpu -->7<!-- /n --> node GPU, <!-- n:mining_pools -->4<!-- /n --> pool penambangan). CashPilotClub membaca saldonya jika kolektor untuknya tersedia. <!-- n:manual_miners -->3<!-- /n --> entri penambangan lainnya menautkan panduan penyiapan eksternal dan dasbor penyedia.
 
 Jelajahi katalog lengkap di bagian [Panduan layanan](guides/index.md).
 

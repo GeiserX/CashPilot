@@ -77,6 +77,12 @@ check(
 );
 check('internal explains the balance is held', /held by the service/i.test(internal), internal);
 
+// A box without an address must not hide that another box did not answer.
+const both = payoutAddressCell({model: 'external', address: null, address_missing: true, address_unchecked: 'outside'});
+check('"Not set" keeps "Not checked on every box" beside it', /not set/i.test(both) && /not checked on every box/i.test(both), both);
+const onlyMissing = payoutAddressCell({model: 'external', address: null, address_missing: true, address_unchecked: null});
+check('"Not set" alone claims no unchecked box', !/not checked/i.test(onlyMissing), onlyMissing);
+
 check('minted does not claim an address', !/0x/.test(minted) && !/not set/i.test(minted), minted);
 check('minted says the container generates one', /generates its own/i.test(minted), minted);
 

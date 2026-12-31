@@ -221,7 +221,7 @@ async fn live_node_collectors_and_mysterium_claim_match_python_parity() {
         nodes,
         vec![
             json!({"identity":"0xnode1","name":"","local_ip":"","online":true,
-        "country":"","version":"","earnings_myst":0.0,"lifetime_myst":10.5,
+        "country":"","version":"","earnings_myst":null,"lifetime_myst":10.5,
         "lifetime_settled_myst":8.0,"lifetime_unsettled_myst":2.5})
         ]
     );
@@ -272,6 +272,43 @@ async fn live_node_collectors_and_mysterium_claim_match_python_parity() {
     assert_eq!(out.state, State::Reading, "{out:?}");
     assert_eq!(out.balance, Some(3.0));
     assert_eq!(out.currency.as_deref(), Some("USD"));
+}
+
+/// The field types were checked against a real account on 2026-12-30. The values are invented.
+#[tokio::test]
+async fn a_mysterium_amount_that_is_not_known_is_null_and_keeps_the_other_nodes() {
+    let account = json!({"nodes": [
+        {"identity": "0xa1", "lifetimeEarnings": null, "earnings": [
+            {"etherAmount": "1.25"}, {"etherAmount": "0.5000004"}]},
+        {"identity": "0xa2", "lifetimeEarnings": null, "earnings": []},
+        {"identity": "0xa3", "nodeStatus": null, "country": null, "earnings": [
+            {"etherAmount": 1.75}, {"etherAmount": "n/a"}],
+         "lifetimeEarnings": {"totalEther": 10.5, "settledEther": "n/a"}},
+        {"identity": "0xa4", "earnings": null},
+        {"identity": "0xa5", "earnings": [{"service": "scraping"}]},
+    ]});
+    let router = Router::new()
+        .route(
+            "/auth/login",
+            post(|| async { Json(json!({"accessToken": "t"})) }),
+        )
+        .route("/node", get(move || async move { Json(account) }));
+    let overrides = EndpointOverrides::new().with_base("mysterium", spawn_mock(router).await);
+    let cfg = BTreeMap::from([
+        ("mysterium_email".into(), "a@b.com".into()),
+        ("mysterium_password".into(), "pw".into()),
+    ]);
+    let nodes = providers::per_node("mysterium", &cfg, &HttpClient::default(), &overrides).await;
+    let nodes = nodes.unwrap();
+    let of = |key: &str| -> Vec<Option<f64>> { nodes.iter().map(|n| n[key].as_f64()).collect() };
+    assert_eq!(
+        of("earnings_myst"),
+        [Some(1.75), Some(0.0), None, None, None]
+    );
+    assert_eq!(of("lifetime_myst"), [None, None, Some(10.5), None, None]);
+    assert_eq!(of("lifetime_settled_myst"), [None; 5]);
+    assert_eq!(of("lifetime_unsettled_myst"), [None; 5]);
+    assert!(nodes[0]["lifetime_myst"].is_null());
 }
 
 #[tokio::test]

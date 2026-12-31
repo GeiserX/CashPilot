@@ -106,6 +106,18 @@ class TestBothGroups:
         assert groups["Running in your fleet"] == ["mu", "zeta", "alpha"]
         assert groups["Not running"] == ["omega", "beta"]
 
+    def test_an_installed_service_that_does_not_run_is_not_listed_as_running(self):
+        """`running` is absent when no box can say, and the service then stays where `deployed` puts it."""
+        rows = [
+            {"slug": "up", "name": "Up", "category": "bandwidth", "deployed": True, "running": True},
+            {"slug": "stopped", "name": "Stopped", "category": "bandwidth", "deployed": True, "running": False},
+            {"slug": "unseen", "name": "Unseen", "category": "bandwidth", "deployed": True},
+            {"slug": "absent", "name": "Absent", "category": "bandwidth", "deployed": False},
+        ]
+        groups = _groups(rows)
+        assert groups["Running in your fleet"] == ["unseen", "up"]
+        assert groups["Not running"] == ["absent", "stopped"]
+
     def test_entries_without_a_priority_follow_by_name_whatever_the_case(self):
         assert _groups(self.ROWS)["Not running"] == ["mu", "zeta", "omega", "alpha", "beta"]
 

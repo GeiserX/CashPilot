@@ -1,5 +1,5 @@
 ---
-source_hash: b0d5b699815b
+source_hash: 4eb0eb15c543
 ---
 # Zincir üstü ödeme bakiyeleri { #on-chain-payout-balances }
 
@@ -12,7 +12,7 @@ RPC düğümleri kullanır. CashPilotClub bu adresleri bir anahtar olmadan okuya
 |---|---|
 | Bir tutar | Gezgin bir bakiye bildirdi. Bildirilen sıfır, sıfır olarak görünür. Kaynağı görmek için imleci tutarın üzerine getirin. |
 | Bekliyor | Bitcoin'de gezgin onaylanmamış bir değişiklik görüyor. Artı, gelen fon anlamına gelir. Eksi, fonların harcandığı anlamına gelir. Onaylanmış tutar ayrıca gösterilir. |
-| Kontrol edilemedi | Gezgin yanıt vermedi veya CashPilotClub'un okuyamadığı veriler gönderdi. |
+| Kontrol edilemedi | Gezgin yanıt vermedi veya CashPilotClub tarafından okunamayan veriler gönderdi. |
 | Adres geçerli değil | Adres biçim kontrolünden geçemedi. CashPilotClub isteği atladı. |
 | Gizli zincir | Bir Monero bakiyesini okumak için özel görüntüleme anahtarınız gerekir. Bakiyeyi cüzdanınızda kontrol edin. CashPilotClub bu anahtarı sizden hiçbir zaman istemez. |
 | Bir tire | Bu satır için bir adres veya okuyucu yok ya da sorgu kapalı. Sorguyu bir ayar kapattığında, hangisi olduğunu görmek için imleci tirenin üzerine getirin. |
@@ -68,9 +68,10 @@ dört koşulun tümü doğru olduğunda gösterir:
   minimumunun üzerinde kalabilir.
 - Ödeme adresine şimdiye kadar hiçbir şey ulaşmadı ve gezgin adresin tüm geçmişini
   listeledi.
-- En yeni okumaya kadar en az 7 takvim günü (UTC) boyunca, CashPilotClub'un her gün okuduğu en düşük
-  bakiye bu minimumun üzerindeydi. Bu, art arda 8 günlük okuma demektir: ilki sayımı
-  başlatır. Tam olarak minimumda olan bir gün sayılmaz. En yeni okuma bugünden veya dünden
+- Koşulu sağlayan okumalar, ilk okumanın tarihinden en yeni okumanın tarihine kadar
+  ölçüldüğünde en az 7 takvim gününe (UTC) yayılır. Her tarihte CashPilotClub tarafından
+  okunan en düşük bakiye bu minimumun üzerindeydi. Bunun için art arda en az 8 günlük okuma
+  gerekir. Tam olarak minimumda olan bir gün sayılmaz. En yeni okuma bugünden veya dünden
   olmalıdır.
 - Bakiye bu günler boyunca arttı. Yalnızca olduğu yerde kalan bir bakiye yeni kazanç
   göstermez, bu yüzden CashPilotClub bir ödemenin vadesinin gelip gelmediğini anlayamaz.
@@ -79,8 +80,8 @@ CashPilotClub en yeni okumadan geriye doğru sayar. Okuma olmayan bir gün, baş
 bir okuma, başka bir para biriminde bir okuma veya bakiyede bir düşüş sayımı bitirir ve o
 noktadan öncesinin hiçbir önemi kalmaz. Bakiye, para çıkana kadar yalnızca artar; bu yüzden
 bir düşüşten sonra hafta yeniden başlar. Yalnızca bu sunucunun kendi okumaları sayılır:
-worker'lardan içe aktarılan bakiyeler sayılmaz. CashPilotClub'un adresi ve günün en düşük
-bakiyesini kaydetmeye başlamasından önceki okumalar da sayılmaz; bu yüzden uyarı ancak bir
+worker'lardan içe aktarılan bakiyeler sayılmaz. CashPilotClub adresi ve günün en düşük
+bakiyesini kaydetmeye başlamadan önceki okumalar da sayılmaz; bu yüzden uyarı ancak bir
 haftalık yeni okumadan sonra görünebilir. Aynı veriler üzerinde daha eski bir CashPilotClub
 çalıştırıp ardından yeniden yükselttiğinizde de aynısı geçerlidir: eski sürüm bu kayıtları
 tutmaz, bu yüzden CashPilotClub onları unutur ve haftayı yeniden başlatır.

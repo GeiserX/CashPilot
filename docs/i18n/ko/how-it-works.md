@@ -1,5 +1,5 @@
 ---
-source_hash: 658d0230d184
+source_hash: 4d6a914398b7
 ---
 # 작동 방식 { #how-it-works }
 
@@ -17,10 +17,10 @@ CashPilotClub은 **UI + 워커** 분리 아키텍처를 사용합니다. UI는 D
 ## 설계 원칙 { #design-principles }
 
 1. **관심사의 분리.** UI가 담당하는 것: 대시보드, 수익 수집, 일정 관리, 사용자 인증. 워커가 담당하는 것: Docker 컨테이너 수명 주기, 헬스 보고. 둘은 절대 겹치지 않습니다.
-2. **워커에는 소켓 프록시를 통한 Docker 접근이 필요합니다.** Docker에 접근할 수 없는 워커는 쓸모가 없습니다. 배포되는 compose 파일에서 워커는 원시 소켓을 절대 받지 않으며, `cashpilot-socket-proxy`를 통해 Docker에 접근합니다. Unraid 템플릿도 같은 프록시를 실행합니다. TrueNAS 등록 항목은 여전히 원시 소켓을 마운트합니다([앱 스토어](app-stores.md)). Docker 관리가 필요 없다면 수익 추적용으로 UI만 실행하면 됩니다.
+2. **워커에는 소켓 프록시를 통한 Docker 접근이 필요합니다.** Docker에 접근할 수 없는 워커는 쓸모가 없습니다. 배포되는 compose 파일에서 워커는 원시 소켓을 절대 받지 않으며, `cashpilot-socket-proxy`를 통해 Docker에 접근합니다. Unraid 템플릿도 같은 프록시를 실행합니다. TrueNAS와 Cosmos 등록 항목은 여전히 원시 소켓을 마운트합니다([앱 스토어](app-stores.md)). Docker 관리가 필요 없다면 수익 추적용으로 UI만 실행하면 됩니다.
 3. **단일 진실 공급원.** 수익을 수집하고, 과거 데이터를 저장하고, 대시보드를 제공하는 것은 UI 인스턴스뿐입니다. 워커는 수익을 절대 수집하지 않습니다.
 4. **수익은 절대 중복되지 않습니다.** UI만 수집하므로 같은 계정이 두 번 집계될 위험이 없습니다.
-5. **워커는 상태가 없는 위성입니다.** 워커는 계속 실행할 컨테이너와 보고할 UI URL을 압니다. 로컬 파일에는 자신의 id와 플릿 키만 저장합니다(`.worker_id`, `.worker_key`; 데이터베이스도, 수익 데이터도 없습니다).
+5. **워커는 상태가 없는 위성입니다.** 워커는 계속 실행할 컨테이너와 보고할 UI URL을 압니다. 워커는 자신의 id와 키(`.worker_id`, `.worker_key`), 서비스 사본별 계정 id(`.node-accounts.db`), 그리고 [백업 및 복원](backup-restore.md#the-workers-data)에 나열된 데이터 마커를 저장합니다. 수익 데이터는 보관하지 않습니다.
 6. **YAML이 진실입니다.** 모든 서비스는 `services/{category}/{slug}.yml`에 있습니다. UI, 배포, 문서, compose 내보내기는 모두 이 파일에서 파생됩니다.
 
 ## 디렉터리 구조 { #directory-structure }
@@ -31,7 +31,7 @@ cashpilot/
     main.py                 # App entrypoint, lifespan, container/fleet/earnings routes
     deps.py                 # Shared auth guards + Jinja2 template environment
     routers/                # Route groups split out of main.py: auth, pages, users
-    catalog.py              # Loads YAML service definitions, caches, SIGHUP reload
+    catalog.py              # Loads YAML service definitions and caches them (3.x also reloads on SIGHUP; 4.0 compiles the catalog in and ignores SIGHUP)
     orchestrator.py         # Docker SDK: deploy, stop, restart, remove, logs
     database.py             # Async SQLite: earnings, config, deployments, users, workers
     worker_api.py           # Worker REST API: heartbeat, container commands, mini-UI
@@ -58,7 +58,7 @@ cashpilot/
   Dockerfile                # UI image: multi-stage python:3.15-alpine, su-exec, non-root
   Dockerfile.worker         # Worker image: minimal deps, no collectors/templates
   docker-compose.yml        # Single-server deployment
-  docker-compose.fleet.yml  # Multi-server fleet deployment
+  docker-compose.yml        # Main server (UI + local worker + optional fleet TLS)
 ```
 
 ## 데이터 흐름 { #data-flow }

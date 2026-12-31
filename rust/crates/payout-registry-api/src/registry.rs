@@ -125,6 +125,13 @@ fn readable(payout: &Value) -> bool {
     }
 }
 
+/// The address nobody owns. A Mysterium node names it when no payout address is set, and
+/// what is sent there is lost.
+fn is_zero(label: &str) -> bool {
+    let digits = label.strip_prefix("0x").or(label.strip_prefix("0X"));
+    digits.is_some_and(|d| d.len() == 40 && d.bytes().all(|b| b == b'0'))
+}
+
 // A present but empty record and an absent record have different meanings.
 // Only pre-extracted synthetic public labels are accepted here.
 fn address_view(
@@ -147,8 +154,9 @@ fn address_view(
     if external && source == "collector" {
         if settings.is_some_and(Value::is_null) {
             unchecked = Some("settings");
-        } else if let Some(label) =
-            settings.and_then(|cfg| trimmed(&cfg[format!("{slug}_address")]))
+        } else if let Some(label) = settings
+            .and_then(|cfg| trimmed(&cfg[format!("{slug}_address")]))
+            .filter(|a| !is_zero(a))
         {
             by_address.insert(label, Vec::new());
         } else {
@@ -163,7 +171,7 @@ fn address_view(
             if external && env {
                 match host.worker["records"].get(slug) {
                     None => unread = true,
-                    Some(value) => match trimmed(value) {
+                    Some(value) => match trimmed(value).filter(|a| !is_zero(a)) {
                         Some(label) => by_address.entry(label).or_default().push(&host.name),
                         None => empty.push(host.name.as_str()),
                     },
@@ -171,6 +179,7 @@ fn address_view(
                 continue;
             }
             let mut labels = BTreeSet::new();
+            let mut unset = false;
             if external && payout["recorded_address"] == true {
                 if let Some(label) = nonempty(&host.worker["records"][slug]) {
                     labels.insert(label);
@@ -182,18 +191,28 @@ fn address_view(
                         && nonempty(&row["error"]).is_none()
                         && let Some(label) = nonempty(&row["address"])
                     {
-                        labels.insert(label);
+                        if is_zero(label) {
+                            unset = true;
+                        } else {
+                            labels.insert(label);
+                        }
                     }
                 }
             }
-            unread |= labels.is_empty();
+            // The node answered, and its answer is that no address is set.
+            if external && unset {
+                empty.push(host.name.as_str());
+            } else {
+                unread |= labels.is_empty();
+            }
             for label in labels {
                 by_address.entry(label).or_default().push(&host.name);
             }
         }
         if external && source == "env" {
             if by_address.is_empty() && empty.is_empty() {
-                if env && let Some(label) = trimmed(&deployment["address"]) {
+                if env && let Some(label) = trimmed(&deployment["address"]).filter(|a| !is_zero(a))
+                {
                     by_address.insert(label, Vec::new());
                 }
                 missing = by_address.is_empty();
@@ -203,13 +222,11 @@ fn address_view(
             if unread && (!by_address.is_empty() || !empty.is_empty()) {
                 unchecked = Some("record");
             }
-        } else if external
-            && (by_address.is_empty()
-                || unread
-                || !empty.is_empty()
-                || hosts.iter().any(|s| s.android))
-        {
-            unchecked = Some(if source == "app" { "app" } else { "outside" });
+        } else if external {
+            missing = !empty.is_empty();
+            if unread || (by_address.is_empty() && !missing) || hosts.iter().any(|s| s.android) {
+                unchecked = Some(if source == "app" { "app" } else { "outside" });
+            }
         }
     }
     let addresses: Vec<_> = by_address
@@ -223,7 +240,7 @@ fn address_view(
         "address":(addresses.len()==1).then(||&addresses[0]["address"]),
         "addresses":addresses, "address_missing":missing, "address_unchecked":unchecked
     });
-    if external && source == "env" && !hosts.is_empty() {
+    if external && !hosts.is_empty() && (source == "env" || missing) {
         empty.sort_unstable();
         view["address_missing_on"] = json!(empty);
     }

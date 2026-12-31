@@ -406,6 +406,30 @@ fn isolation_probe_test_subcommand_connects_to_open_port_and_refuses_closed() {
     drop(listener);
 }
 
+// Linux only, where earners run. macOS sends a link-local address through its default
+// interface when it has one, and accepts an interface name it does not know.
+#[cfg(target_os = "linux")]
+#[test]
+fn isolation_probe_says_null_for_a_target_it_cannot_send_to() {
+    let listener = StdTcpListener::bind("127.0.0.1:0").unwrap();
+    let closed_port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let targets = json!([
+        {"group": "host", "host": "127.0.0.1", "port": closed_port, "label": "closed"},
+        // A link-local address with no interface: the kernel has nowhere to send it.
+        {"group": "host", "host": "fe80::1", "port": 9, "label": "no scope"},
+        {"group": "fence", "host": "fe80::1%cpnosuchif9", "port": 9, "label": "lost", "refused": true},
+    ]);
+    let output = Command::new(worker_bin())
+        .args(["isolation-probe", "test"])
+        .env("PROBE_TARGETS", targets.to_string())
+        .output()
+        .expect("spawn isolation-probe");
+    assert!(output.status.success());
+    let parsed: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(parsed["results"], json!([false, null, null]));
+}
+
 // ---------------------------------------------------------------------------
 // 2. Mock Docker server for live HTTP + guard + deploy + resilience tests
 // ---------------------------------------------------------------------------
@@ -1401,6 +1425,17 @@ async fn direct_deploy_accepts_mysterium_when_fence_confirmed_and_refuses_when_o
     on_st.helper_image = Some("drumsergio/cashpilot-worker:test".to_owned());
     on_st.isolation_env = "on".to_owned();
     let on_router = build_worker_router_with_state(Arc::new(on_st));
+    // The image of an earlier release may keep running, but a deploy does not take it.
+    let mut earlier_body = deploy_body.clone();
+    earlier_body["image"] = json!(MYST_3_7_5);
+    let (st_earlier, body_earlier) = send_authed(
+        &on_router,
+        "POST",
+        "/api/containers/mysterium/deploy",
+        Some(earlier_body),
+    )
+    .await;
+    assert_eq!(st_earlier, StatusCode::FORBIDDEN, "body={body_earlier}");
     let (st_ok, body_ok) = send_authed(
         &on_router,
         "POST",
@@ -1417,6 +1452,164 @@ async fn direct_deploy_accepts_mysterium_when_fence_confirmed_and_refuses_when_o
         .expect("mysterium container must be created");
     assert_eq!(created_body["HostConfig"]["RestartPolicy"]["Name"], "no");
     assert_eq!(created_body["HostConfig"]["NetworkMode"], NETWORK_NAME);
+}
+
+/// The image that 3.7.5 pinned for Mysterium.
+const MYST_3_7_5: &str = "mysteriumnetwork/myst:1.39.9-alpine@sha256:f89347d244efeeaf29555e876404cf8aebcd41561c5cbed06c365ba64beb8564";
+
+/// A Docker with a confirmed fence and one Mysterium node that runs `image`.
+fn docker_with_node_on(image: &str, running: bool) -> Arc<Mutex<MockDockerState>> {
+    let mut mock = MockDockerState::with_managed_network("172.18.0.0/16");
+    mock.add_mysterium(running, NETWORK_NAME);
+    for id in ["cashpilot-mysterium", "myst-id-1"] {
+        let node = mock.containers.get_mut(id).unwrap();
+        node["Image"] = json!(image);
+        node["Config"]["Image"] = json!(image);
+    }
+    mock.helper_read_results = vec![json!({
+        "backend": "nft", "ok": true, "present": true, "matches": true, "counters": {"host": 0}
+    })];
+    Arc::new(Mutex::new(mock))
+}
+
+#[tokio::test]
+async fn a_node_of_3_7_5_keeps_running_and_starts_again_after_a_reboot() {
+    // The upgrade: the node runs, and the new worker leaves it alone.
+    let tmp = tempfile::tempdir().unwrap();
+    let mock = docker_with_node_on(MYST_3_7_5, true);
+    let state = make_worker_state(spawn_mock_docker(mock.clone()).await, tmp.path());
+    let held = lan_fence::guard(&state).await;
+    assert!(held.is_empty(), "the node must not be held: {held:?}");
+    assert_eq!(mock.lock().unwrap().stop_calls, [""; 0]);
+
+    // A reboot: Docker does not start the node (restart policy "no"), so the guard does.
+    let tmp = tempfile::tempdir().unwrap();
+    let mock = docker_with_node_on(MYST_3_7_5, false);
+    let state = make_worker_state(spawn_mock_docker(mock.clone()).await, tmp.path());
+    let held = lan_fence::guard(&state).await;
+    assert!(held.is_empty(), "the node must not be held: {held:?}");
+    assert!(
+        mock.lock()
+            .unwrap()
+            .start_calls
+            .contains(&"myst-id-1".to_owned())
+    );
+
+    // The retry loop and the Start button take the same rule.
+    let tmp = tempfile::tempdir().unwrap();
+    let mock = docker_with_node_on(MYST_3_7_5, false);
+    let state = make_worker_state(spawn_mock_docker(mock.clone()).await, tmp.path());
+    let node = mock.lock().unwrap().containers["cashpilot-mysterium"].clone();
+    let blocked = lan_fence::gated_start_block_reason(&state, &node, "mysterium").await;
+    assert_eq!(blocked, None);
+    let router = build_worker_router_with_state(state);
+    let (status, body) =
+        send_authed(&router, "POST", "/api/containers/mysterium/start", None).await;
+    assert_eq!(status, StatusCode::OK, "body={body}");
+    assert!(
+        mock.lock()
+            .unwrap()
+            .start_calls
+            .contains(&"myst-id-1".to_owned())
+    );
+}
+
+#[tokio::test]
+async fn an_image_no_release_pinned_is_still_stopped_and_not_started() {
+    let (tag, digest) = MYST_3_7_5.split_once('@').unwrap();
+    let other_digest = format!("{tag}@sha256:{}", "0".repeat(64));
+    let other_repo = MYST_3_7_5.replace("mysteriumnetwork/", "someone/");
+    let no_tag = format!("mysteriumnetwork/myst@{digest}");
+    for image in [other_digest.as_str(), &other_repo, tag, &no_tag] {
+        let tmp = tempfile::tempdir().unwrap();
+        let mock = docker_with_node_on(image, true);
+        let state = make_worker_state(spawn_mock_docker(mock.clone()).await, tmp.path());
+        let held = lan_fence::guard(&state).await;
+        assert!(held.contains_key("cashpilot-mysterium"), "{image}");
+        assert_eq!(mock.lock().unwrap().stop_calls, ["myst-id-1"], "{image}");
+
+        let tmp = tempfile::tempdir().unwrap();
+        let mock = docker_with_node_on(image, false);
+        let state = make_worker_state(spawn_mock_docker(mock.clone()).await, tmp.path());
+        let node = mock.lock().unwrap().containers["cashpilot-mysterium"].clone();
+        let blocked = lan_fence::gated_start_block_reason(&state, &node, "mysterium").await;
+        assert!(blocked.is_some_and(|why| why.contains(image)), "{image}");
+        let held = lan_fence::guard(&state).await;
+        assert!(held.contains_key("cashpilot-mysterium"), "{image}");
+        let started = mock.lock().unwrap().start_calls.clone();
+        assert!(!started.contains(&"myst-id-1".to_owned()), "{image}");
+    }
+}
+
+#[tokio::test]
+async fn a_deploy_does_not_take_an_earlier_image() {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = make_worker_state(
+        spawn_mock_docker(docker_with_node_on(MYST_3_7_5, true)).await,
+        tmp.path(),
+    );
+    let current = state.catalog.get("mysterium").unwrap().data()["docker"]["image"].clone();
+    let current = current.as_str().unwrap();
+    use cashpilot_worker::deploy::catalog_image_matches;
+    assert!(catalog_image_matches(&state, "mysterium", current));
+    assert!(!catalog_image_matches(&state, "mysterium", MYST_3_7_5));
+}
+
+/// The full shape of a node that 3.7.5 deploys, on the fenced network of the worker and on
+/// one that the operator made: every check after the image passes too.
+#[tokio::test]
+async fn the_whole_shape_of_a_3_7_5_node_passes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let addr = spawn_mock_docker(docker_with_node_on(MYST_3_7_5, true)).await;
+    for (mode, network) in [("on", NETWORK_NAME), ("operator", "my-earners")] {
+        let mut state = WorkerState::new(
+            WorkerAuthConfig {
+                worker_key: Some(Secret::new(TEST_KEY)),
+                fleet_key: None,
+                key_pending: false,
+                worker_name: "box".to_owned(),
+                worker_url: "http://127.0.0.1:8081".to_owned(),
+            },
+            DockerClient::new(DockerEndpoint::Tcp {
+                host: addr.ip().to_string(),
+                port: addr.port(),
+            }),
+        );
+        state.data_dir = tmp.path().to_path_buf();
+        state.container_network = Some(network.to_owned());
+        let mut bindings = json!({"4449/tcp": [{"HostIp": "127.0.0.1", "HostPort": "4449"}]});
+        for p in 23000..=23029 {
+            bindings[format!("{p}/udp")] = json!([{"HostIp": "", "HostPort": p.to_string()}]);
+        }
+        let node = json!({
+            "Id": "myst-id-1",
+            "Name": "/cashpilot-mysterium",
+            "State": {"Status": "running", "Running": true},
+            "Config": {
+                "Image": MYST_3_7_5,
+                "Env": ["UI_ADDRESS=127.0.0.1", "UDP_PORTS=23000:23029", "NVIDIA_VISIBLE_DEVICES=void"],
+                "Labels": {
+                    "cashpilot.category": "bandwidth",
+                    "cashpilot.deployed-by": "worker",
+                    "cashpilot.managed": "true",
+                    "cashpilot.service": "mysterium",
+                    "cashpilot.version": "1",
+                },
+            },
+            "HostConfig": {
+                "NetworkMode": network,
+                "Privileged": false,
+                "CapAdd": ["NET_ADMIN", "SETUID", "SETGID"],
+                "RestartPolicy": {"Name": "no", "MaximumRetryCount": 0},
+                "Runtime": "runc",
+                "Binds": ["mysterium-data:/var/lib/mysterium-node:rw"],
+                "PortBindings": bindings,
+            },
+            "NetworkSettings": {"Networks": {network: {"IPAddress": "172.18.0.10"}}},
+        });
+        let problem = lan_fence::gated_spec_problem(&state, &node, Some(mode));
+        assert_eq!(problem, None, "{mode}");
+    }
 }
 
 #[tokio::test]
@@ -1491,5 +1684,157 @@ async fn gated_spec_checks_mysterium_multi_address_webui_ports_and_udp_range() {
         no_ui.wire.as_ref().and_then(|w| w.get("code")),
         Some(&json!("reason.spec.no_ui_port")),
         "missing UI port must report reason.spec.no_ui_port, got {no_ui:?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Targets the earner had no way to send to
+// ---------------------------------------------------------------------------
+
+const FENCE_RULES: [&str; 6] = [
+    "rfc1918-10",
+    "rfc1918-172",
+    "rfc1918-192",
+    "cgnat",
+    "link-local",
+    "host",
+];
+
+/// One isolation check with a fence that holds an IPv6 drop for the host. Every
+/// counter rises, the IPv6 one too: another earner's packet can move it.
+async fn check_with_results(candidates: Value, resolvers: Value, results: Value) -> Value {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut mock_state = MockDockerState::with_managed_network("172.18.0.0/16");
+    let read = |count: i64| {
+        let mut counters: serde_json::Map<String, Value> = FENCE_RULES
+            .iter()
+            .map(|rule| ((*rule).to_owned(), json!(count)))
+            .collect();
+        counters.insert(cashpilot_lan_fence::IPV6_HOST_RULE.into(), json!(count));
+        json!({"backend": "nft", "ok": true, "present": true, "matches": true,
+            "counters": counters, "bridge_ipv6": "fe80::a8c1:abff:fe01:203"})
+    };
+    mock_state.helper_read_results = vec![read(0), read(1)];
+    mock_state.probe_discover_result = Some(json!({
+        "candidates": candidates, "resolvers": resolvers, "addresses_left_out": [],
+    }));
+    mock_state.probe_test_results = Some(json!({"results": results}));
+    let addr = spawn_mock_docker(Arc::new(Mutex::new(mock_state))).await;
+    let router = build_worker_router_with_state(make_worker_state(addr, tmp.path()));
+    let (status, report) = send_authed(&router, "POST", "/api/isolation-check", None).await;
+    assert_eq!(status, StatusCode::OK, "report={report}");
+    report
+}
+
+fn addresses(rows: &Value) -> Vec<&str> {
+    rows.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r["address"].as_str())
+        .collect()
+}
+
+fn ipv6_candidates() -> Value {
+    json!([
+        {"group": "lan", "host": "192.168.1.1", "port": 80, "label": "default gateway", "ok": true},
+        {"group": "lan", "host": "fd00::53", "port": 53, "label": "IPv6 ULA DNS resolver", "ok": true},
+        {"group": "host", "host": "fd77::1", "port": 22, "label": "this host (IPv6 ULA)", "ok": true},
+    ])
+}
+
+#[tokio::test]
+async fn an_earner_with_no_ipv6_leaves_its_ipv6_targets_untested() {
+    // 3 targets, 6 IPv4 fence addresses, the IPv6 one, the internet.
+    let report = check_with_results(
+        ipv6_candidates(),
+        json!(["fd00::53"]),
+        json!([
+            false, null, null, false, false, false, false, false, false, null, true
+        ]),
+    )
+    .await;
+    assert_eq!(report["status"], "isolated", "{report}");
+    assert_eq!(report["findings"], json!([]), "{report}");
+
+    // An older dashboard reads only `targets` and `ranges`, so neither may hold
+    // a row it would show as "blocked", "dropped" or "not caught".
+    let (lan, host) = (&report["groups"][0], &report["groups"][1]);
+    assert_eq!(addresses(&lan["targets"]), ["192.168.1.1:80"]);
+    assert_eq!(addresses(&lan["not_tested"]), ["[fd00::53]:53"]);
+    assert_eq!(host["targets"], json!([]));
+    assert_eq!(addresses(&host["not_tested"]), ["[fd77::1]:22"]);
+    let ranges = report["fence"]["ranges"].as_array().unwrap();
+    assert_eq!(ranges.len(), FENCE_RULES.len());
+    assert!(ranges.iter().all(|r| r["proven"] == true), "{report}");
+    assert_eq!(
+        addresses(&report["fence"]["not_tested"]),
+        ["[fe80::a8c1:abff:fe01:203%eth0]:9"]
+    );
+}
+
+#[tokio::test]
+async fn an_ipv6_connect_that_was_sent_is_still_judged() {
+    let report = check_with_results(
+        ipv6_candidates(),
+        json!([]),
+        json!([
+            false, false, false, false, false, false, false, false, false, false, true
+        ]),
+    )
+    .await;
+    assert_eq!(report["status"], "isolated", "{report}");
+    assert_eq!(
+        addresses(&report["groups"][0]["targets"]),
+        ["192.168.1.1:80", "[fd00::53]:53"]
+    );
+    assert_eq!(addresses(&report["groups"][1]["targets"]), ["[fd77::1]:22"]);
+    let ranges = report["fence"]["ranges"].as_array().unwrap();
+    assert_eq!(ranges.len(), FENCE_RULES.len() + 1);
+    assert!(ranges.iter().all(|r| r["proven"] == true), "{report}");
+    assert_eq!(report["fence"]["not_tested"], json!([]));
+}
+
+#[tokio::test]
+async fn a_required_fence_address_that_was_not_sent_is_its_own_finding() {
+    let report = check_with_results(
+        json!([]),
+        json!([]),
+        json!([null, false, false, false, false, false, null, true]),
+    )
+    .await;
+    assert_eq!(report["status"], "exposed", "{report}");
+    let findings = report["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 1, "{report}");
+    assert_eq!(findings[0]["kind"], "fence_not_sent");
+    let detail = findings[0]["detail"].as_str().unwrap();
+    assert!(
+        detail.contains("could not send") && detail.contains("10.0.0.0/8"),
+        "{detail}"
+    );
+}
+
+#[tokio::test]
+async fn an_unfenced_earner_that_could_send_to_nothing_is_not_isolated() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut mock_state = MockDockerState::with_managed_network("172.18.0.0/16");
+    mock_state.probe_discover_result = Some(json!({
+        "candidates": [{"group": "host", "host": "fd77::1", "port": 22, "label": "host", "ok": true}],
+        "resolvers": [], "addresses_left_out": [],
+    }));
+    mock_state.probe_test_results = Some(json!({"results": [null, true]}));
+    let addr = spawn_mock_docker(Arc::new(Mutex::new(mock_state))).await;
+    let mut state = Arc::into_inner(make_worker_state(addr, tmp.path())).unwrap();
+    // The operator's own bridge: no fence of ours, so no counters to read.
+    state.container_network = Some(NETWORK_NAME.to_owned());
+    let router = build_worker_router_with_state(Arc::new(state));
+    let (status, report) = send_authed(&router, "POST", "/api/isolation-check", None).await;
+    assert_eq!(status, StatusCode::OK, "report={report}");
+    assert_eq!(report["status"], "could_not_test", "{report}");
+    assert!(
+        report["reason"]
+            .as_str()
+            .unwrap()
+            .contains("could not send to any address"),
+        "{report}"
     );
 }

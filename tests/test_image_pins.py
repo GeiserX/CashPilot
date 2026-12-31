@@ -1,8 +1,9 @@
 """Every Docker image pin in the repository must agree on one digest.
 
 When a service image or base image is bumped in one place, a forgotten copy in a
-Rust fallback, a test literal, or a lab script silently drifts behind. Renovate
-can only keep every reference in sync if each image has one consistent pin.
+Rust fallback, a test literal, or a lab script silently drifts behind.
+Dependabot moves the Dockerfiles; the other copies are moved by hand, and this
+test names each one that was left.
 
 Rules enforced across all tracked files (skipping historical changelogs and the
 frozen ``rust/compat/`` parity fixtures):
@@ -17,9 +18,12 @@ from __future__ import annotations
 
 import collections
 import dataclasses
+import fnmatch
 import pathlib
 import re
 import subprocess
+
+import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -31,6 +35,7 @@ SKIP_PREFIXES = ("changelog.d/", "rust/compat/")
 ALLOWED_MULTI_TAG_REPOS: dict[str, str] = {
     "alpine": "lab/test scripts pin 3.22 while images/xmrig/Dockerfile pins 3.25",
     "debian": "service images pin bookworm-slim while Rust/tunnel/earnapp pin trixie-slim",
+    "mysteriumnetwork/myst": "earlier_images keeps the pins of earlier releases (gated_images.rs checks the list)",
     "traffmonetizer/cli_v2": "separate per-architecture tags (latest, arm64v8, arm32v7)",
 }
 
@@ -214,3 +219,37 @@ def test_storj_pin_refresh_keeps_translations_and_inserts_the_current_command():
         translated = catalog.translate("storj.docker.setup", docker["setup"], locale)
         assert translated != docker["setup"], locale
         assert translated.split("docker run ")[1] == docker["setup"].split("docker run ")[1]
+
+
+def unwatched_dockerfiles(files: list[str], watched: list[str]) -> list[str]:
+    """The Dockerfiles in no directory that Dependabot's docker entry names."""
+    return [
+        f
+        for f in files
+        if "dockerfile" in pathlib.PurePosixPath(f).name.lower()
+        and not any(fnmatch.fnmatchcase("/" + f.rpartition("/")[0], w) for w in watched)
+    ]
+
+
+def test_dependabot_watches_every_dockerfile_and_moves_all_copies_together():
+    """The 4.0 images sat in a folder nothing watched, and one base image got one PR per folder."""
+    updates = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8"))["updates"]
+    docker = [u for u in updates if u["package-ecosystem"] == "docker"]
+    assert len(docker) == 1
+    files = tracked_files()
+    assert "rust/packaging/docker/Dockerfile.socket-proxy" in files
+    assert unwatched_dockerfiles(files, docker[0]["directories"]) == []
+    assert unwatched_dockerfiles(files, ["/", "/images/*"]), "the check no longer sees a missing folder"
+    versions = [g for g in docker[0]["groups"].values() if g.get("applies-to") != "security-updates"]
+    assert versions == [{"group-by": "dependency-name", "patterns": ["*"]}]
+
+
+def test_the_docs_name_the_sockguard_version_we_ship():
+    """A bump changes what guards the Docker socket, so it must pass by the pages that describe it."""
+    dockerfile = (ROOT / "rust" / "packaging" / "docker" / "Dockerfile.socket-proxy").read_text(encoding="utf-8")
+    (version,) = re.findall(r"^FROM codeswhat/sockguard:([0-9.]+)@", dockerfile, re.M)
+    for page in ("SECURITY.md", "docs/security-defaults.md"):
+        named = re.findall(
+            r"\[sockguard\]\([^)]+\) ([0-9]+\.[0-9]+\.[0-9]+)", (ROOT / page).read_text(encoding="utf-8")
+        )
+        assert named == [version], f"{page} names sockguard {named}, the image ships {version}"

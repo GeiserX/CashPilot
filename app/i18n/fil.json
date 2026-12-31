@@ -3103,6 +3103,10 @@
     "text": "Available",
     "source": "e674447337e8"
   },
+  "app.dep.change_setting_remove": {
+    "text": "Para magbago ng setting, alisin ang {name} sa makinang ito at i-deploy ulit ang {name}. Binubura ng pag-alis sa {name} ang mga naka-save na setting, login, at proxy route nito, kaya isulat muna ang mga ito.",
+    "source": "b9ca51897e63"
+  },
   "app.dep.copy_old_name": {
     "text": "• {box}: nasa {copy} pa ang lumang device name o id",
     "source": "8485f602d286"
@@ -3134,6 +3138,10 @@
   "app.dep.fill_required": {
     "text": "Punan ang lahat ng kinakailangang field",
     "source": "05390cdedaec"
+  },
+  "app.dep.form_no_edit_running": {
+    "text": "Maliban kung baguhin mo ang bilang ng mga kopya, hindi binabago ng form na ito ang makinang nagpapatakbo na ng {name}.",
+    "source": "c94adbcbb15e"
   },
   "app.dep.instances": {
     "text": "Mga instance",
@@ -5608,12 +5616,12 @@
     "source": "b721dd13bb26"
   },
   "app.update.proxy_copy": {
-    "text": "O kopyahin ang mga linya mula \"# BEGIN socket proxy policy\" hanggang \"# END socket proxy policy\", at ang mga linyang CASHPILOT_PROXY_POLICY, mula sa",
-    "source": "663da6cdd44f"
+    "text": "Tingnan ang compose file ng release para sa katugmang socket-proxy image:",
+    "source": "e3cd1884a181"
   },
   "app.update.proxy_policy": {
-    "text": "Mas luma ang policy ng socket proxy kaysa sa kailangan ng worker na ito ({release}), kaya maaaring tanggihan ang ilang Docker call. Hindi ito kailanman binabago ng isang image update: nasa compose file mo ito. Patakbuhin ito sa tabi ng compose file mo, suriin ang diff, gamitin ang bagong file kapalit ng sa iyo, pagkatapos ay patakbuhin ang ikalawang command (kasama ang -f mo kung gumagamit ka nito):",
-    "source": "b2ee26fdf77a"
+    "text": "Mas luma ang image ng socket proxy kaysa sa kailangan ng worker na ito ({release}), kaya maaaring tanggihan ang ilang Docker call. Palitan ang buong serbisyong cashpilot-socket-proxy sa compose file mo ng nasa compose file ng release sa ibaba. Hindi makakapagsimula sa bagong image ang isang 3.x na definition (codeswhat/sockguard image, configs: policy, SOCKGUARD_* bind-mount line); nasa UPGRADING.md ang mga hakbang. Pagkatapos ay i-pull at gawin muli ang parehong container:",
+    "source": "38385f41bb36"
   },
   "app.update.proxy_policy_unraid": {
     "text": "Mas luma ang imahe ng socket proxy kaysa sa kailangan ng worker na ito ({release}), kaya maaaring tanggihan ang ilang Docker call. Sa Unraid, i-edit ang CashPilotClub socket proxy container, itakda ang Repository sa halaga sa ibaba, alisin ang anumang 3.x Post Arguments, at i-click ang Apply:",
@@ -5931,6 +5939,10 @@
     "text": "I-install ang app sa device mo, pagkatapos ay awtomatikong susubaybayan ng CashPilotClub ang kita mo.",
     "source": "d4e3415006ef"
   },
+  "app.wiz.install_no_reader": {
+    "text": "Set it up with the provider's own instructions. CashPilotClub cannot read its balance, so check your earnings on the provider's dashboard.",
+    "source": "000000000000"
+  },
   "app.wiz.load_failed": {
     "text": "Hindi ma-load ang mga serbisyo. Tumatakbo ba ang API?",
     "source": "0145550acbc6"
@@ -5990,6 +6002,10 @@
   "app.wiz.platform_only": {
     "text": "Sa {platforms} lang — may pagsubaybay sa kita",
     "source": "32e4c4d21017"
+  },
+  "app.wiz.platform_only_no_reader": {
+    "text": "{platforms} only — check your earnings on the provider's dashboard",
+    "source": "000000000000"
   },
   "app.wiz.pool_html": {
     "text": "<strong>Sinusubaybayang pool.</strong> Walang pinapatakbong miner ang CashPilotClub para dito. Ituro ang sarili mong miner sa pool, saka i-save ang payout address mo at babasahin ng CashPilotClub ang balanseng hawak ng pool para sa iyo.",
@@ -7572,8 +7588,8 @@
     "source": "a3188d23d503"
   },
   "err.orchestrator.install_reads_settings_outside_your": {
-    "text": "Binabasa ng install na ito ang mga setting nito mula sa {outside}, sa labas ng compose folder mo, at hindi papayagan ng Docker socket proxy na basahin ito ng update helper. Idagdag ang folder ng file sa {bind_mounts_env} sa settings file na iyon, saka patakbuhin nang isang beses ang docker compose up -d, o mag-update nang mano-mano: {manual_update}",
-    "source": "246ae058294e"
+    "text": "Binabasa ng install na ito ang mga setting nito mula sa {outside}, sa labas ng compose folder mo, at hindi papayagan ng Docker socket proxy na basahin ito ng update helper. Idagdag ang buong path ng settings file (halimbawa, /opt/stack/.env), hindi ang folder nito, sa {bind_mounts_env} sa settings file na iyon, saka patakbuhin nang isang beses ang docker compose up -d, o mag-update nang mano-mano: {manual_update}",
+    "source": "6145d1e387ab"
   },
   "err.orchestrator.install_reads_settings_path_update": {
     "text": "Binabasa ng install na ito ang mga setting nito mula sa {env_files}, isang path na hindi ma-mount ng update helper. Mag-update na lang mula sa compose folder mo: {manual_update}",
@@ -8560,8 +8576,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "Sa computer na may <a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>, piliin ang <strong>Sumali sa CashPilotClub ko</strong> (sa unang pagtakbo, o sa Settings sa ilalim ng <strong>Paano tumatakbo ang computer na ito</strong>). Pindutin ang <strong>Kopyahin</strong> sa ibaba at i-paste ang block sa <strong>I-paste mula sa Magdagdag ng makina</strong>. Sa Desktop 1.7.0, “Join my CashPilot” ang tawag sa opsyon para sumali.",
-    "source": "70fd9b0e69cb"
+    "text": "Sa computer na may <a href=\"https://cashpilot.club/download/\">CashPilotClub Desktop</a>, piliin ang <strong>Sumali sa CashPilotClub ko</strong> (sa unang pagtakbo, o sa Settings sa ilalim ng <strong>Paano tumatakbo ang computer na ito</strong>). Pindutin ang <strong>Kopyahin</strong> sa ibaba at i-paste ang block sa <strong>I-paste mula sa Magdagdag ng makina</strong>. Sa Desktop 1.7.0, “Join my CashPilot” ang tawag sa opsyon para sumali.",
+    "source": "0c998ef6e8f3"
   },
   "fleet.add.docker_env": {
     "text": "Para sa mga Docker worker, i-set ang mga environment variable na ito:",
@@ -9758,6 +9774,14 @@
   "fleet.iso.not_caught": {
     "text": "hindi nahuli",
     "source": "5dc401f885e4"
+  },
+  "fleet.iso.not_tested": {
+    "text": "hindi nasubukan",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "Walang paraan ang earner app para magpadala sa address na ito, halimbawa dahil walang IPv6 ang network nito. Walang pinapatunayan ang row na ito, alinmang direksyon.",
+    "source": "4d8ed3648181"
   },
   "fleet.iso.nothing": {
     "text": "wala",
@@ -11096,12 +11120,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "Kalimutan ang mga na-import na setting para sa {slug}? Hindi gagalawin ang mga tumatakbong container. Maibabalik ang mga ito kapag in-import mo ulit ang parehong file.",
-    "source": "36276ae72fbf"
+    "text": "Kalimutan ang mga na-import na setting para sa {slug}? Hindi gagalawin ang mga tumatakbong container. Kapag in-import mo ulit ang parehong file, maibabalik ang mga nanggaling sa file, pero kailangang i-type muli ang anumang value na mano-mano mong inilagay.",
+    "source": "b26538bfde63"
   },
   "import.forget.done": {
-    "text": "Nakalimutan na ang mga na-import na setting para sa {slug}. I-import ulit ang parehong file para maibalik ang mga ito.",
-    "source": "74083b28d036"
+    "text": "Nakalimutan na ang mga na-import na setting para sa {slug}. I-import ulit ang parehong file para maibalik ang mga nanggaling sa file; kailangang i-type muli ang anumang value na mano-mano mong inilagay.",
+    "source": "9493b6d06394"
   },
   "import.none": {
     "text": "Walang sine-set up na serbisyo ang mga file na ito na kayang ilipat ng CashPilotClub.",
@@ -11330,6 +11354,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "Hindi napigilan ng sariling rule ng CashPilotClub para sa {ranges} ang test connection ng isang earner app. May bagay sa host na ito na nagpapadaan sa traffic na iyon nang palusot sa bakod.",
     "source": "04424739c4cc"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "Hindi naipadala ng isang earner app ang test connection nito para sa {ranges}, kaya walang nagpapakita na hinaharang ng bakod ng CashPilotClub ang trapikong iyon.",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "Ang host na ito",

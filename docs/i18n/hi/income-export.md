@@ -1,5 +1,5 @@
 ---
-source_hash: 345ff0f4f61d
+source_hash: b8e19091a168
 ---
 # टैक्स के लिए आय का export { #income-export-for-taxes }
 
@@ -81,7 +81,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee 
 | Fee Amount, Fee Currency | खाली। CashPilotClub शुल्क दर्ज नहीं करता। |
 | Net Worth Amount, Net Worth Currency | आपकी चुनी गई मुद्रा में मूल्य। अगर वह दर मौजूद नहीं है, तो मूल्य USD में होता है। जब coin की कोई कीमत नहीं थी, तो दोनों खाली रहते हैं, और तब Koinly अपनी कीमत इस्तेमाल करता है। मासिक पंक्ति में मूल्य केवल तब होता है जब उसकी हर रीडिंग का मूल्य एक ही मुद्रा में हो। |
 | Tag | माइनिंग सेवाओं के लिए mining, DePIN सेवाओं के लिए reward, और बैंडविड्थ, स्टोरेज और कंप्यूट सेवाओं के लिए other income। Koinly तीनों को आय गिनता है। |
-| Description | CashPilot, सेवा ID, और भुगतान का तरीका या वह महीना जिसे पंक्ति कवर करती है, उसके पहले दिन से आख़िरी दिन तक। |
+| Description | `CashPilot:`, सेवा ID, और भुगतान का तरीका या वह महीना जिसे पंक्ति कवर करती है, उसके पहले दिन से आख़िरी दिन तक। |
 | TxHash | खाली। CashPilotClub transaction hash दर्ज नहीं करता। |
 
 Koinly टैक्स रिपोर्ट की कीमत एक टैक्स वर्ष में transactions की संख्या से तय करता है: 100, 1,000, 3,000 या 10,000 तक। [Koinly tax plans](https://support.koinly.io/en/articles/9856841-tax-plans) कमाई की रीडिंग हर सेवा के लिए लगभग दिन में एक बार आती हैं, इसलिए हर रीडिंग के लिए एक पंक्ति से 10 सेवाओं की साल में लगभग 3,650 पंक्तियाँ बनती हैं। इसी कारण, उपार्जन फ़ाइल में हर महीने, सेवा, coin और kind के लिए एक पंक्ति होती है: 10 सेवाओं के लिए साल में लगभग 120 पंक्तियाँ। CashPilotClub किसी रीडिंग को महीने में जोड़ने से पहले उसे उसके अपने दिन का मूल्य देता है। इसलिए जब हर रीडिंग का मूल्य हो, तो महीने का कुल मूल्य वही होता है जो CashPilotClub CSV में है। इसकी क़ीमत तारीख़ है: Koinly को coins महीने के आख़िरी दिन आते दिखते हैं। अगर आपको हर प्राप्ति उसके अपने दिन पर रिपोर्ट करनी है, तो CashPilotClub CSV इस्तेमाल करें।
@@ -149,4 +149,4 @@ Date को UTC में YYYY-MM-DD HH:mm:ss फ़ॉर्मेट में
 
 जैसा उचित हो, Type को Income या Mining पर सेट करें। amount को Buy Amount से, coin को Buy Currency से और service को Comment से मिलाएँ। Sell फ़ील्ड खाली छोड़ दें। Date को DD.MM.YYYY HH:MM:SS फ़ॉर्मेट में लिखें। export UTC दिन देता है, इसलिए समय के लिए 00:00:00 इस्तेमाल करें। अपने खाते की भाषा के type लेबल इस्तेमाल करें। [CoinTracking का सामान्य CSV फ़ॉर्मेट](https://cointracking.freshdesk.com/en/support/solutions/articles/29000038366-how-can-i-import-2gether-csv-data-into-cointracking-)
 
-अभी तक CoinTracking खाता नहीं है? यह साइन अप लिंक आपको हर paid plan पर 10% छूट देता है: https://cointracking.info?ref=G962413। यह एक रेफ़रल लिंक है। आप जो भुगतान करते हैं, उसका 20% CoinTracking CashPilotClub प्रोजेक्ट को देता है, और इससे आपको ज़्यादा ख़र्च नहीं होता।
+अभी तक CoinTracking खाता नहीं है? यह साइन अप लिंक आपको हर paid plan पर 10% छूट देता है: <https://cointracking.info?ref=G962413>। रेफ़रल लिंक: CashPilotClub को कमीशन मिल सकता है। इससे आपको कोई अतिरिक्त ख़र्च नहीं होगा।

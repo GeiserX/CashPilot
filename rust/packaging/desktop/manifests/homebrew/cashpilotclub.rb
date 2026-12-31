@@ -1,4 +1,3 @@
-# Template. packaging/desktop/manifests/render.sh writes the rendered cask; copy that to the tap's Casks/.
 cask "cashpilotclub" do
   arch arm: "arm64", intel: "amd64"
 
@@ -9,7 +8,7 @@ cask "cashpilotclub" do
   url "https://github.com/GeiserX/CashPilot/releases/download/v#{version}/CashPilot-Desktop-darwin-#{arch}.zip"
   name "CashPilotClub Desktop"
   desc "Deploy and track bandwidth sharing, DePIN, mining, GPU and storage earners"
-  homepage "https://github.com/GeiserX/CashPilot"
+  homepage "https://cashpilot.club/"
 
   livecheck do
     url :url
@@ -47,6 +46,7 @@ cask "cashpilotclub" do
         "~/.tart/cache/IPSWs/UniversalMac_26.6.2_25G83_Restore.ipsw.part",
         "~/.tart/vms/CashPilot-VM",
         "~/Library/Application Support/com.cashpilot.desktop",
+        "~/Library/Application Support/com.cashpilot.desktop.keychain.lock",
         "~/Library/Application Support/com.wails.cashpilot-desktop",
         "~/Library/Caches/CashPilot",
         "~/Library/Caches/com.wails.cashpilot-desktop",

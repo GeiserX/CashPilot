@@ -5,8 +5,9 @@ use std::process::{Command, Output, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// Longer than any command here takes, also on a computer that is busy.
-const LIMIT: Duration = Duration::from_secs(60);
+/// Longer than any command here takes, also on a computer that is busy. On Windows the scheduled
+/// task query alone can take 50 s, when both of its tries hang, and then its message must be read.
+const LIMIT: Duration = Duration::from_secs(120);
 
 /// The program looks at the other copies of itself, so the tests here start one at a time.
 static RUN_LOCK: Mutex<()> = Mutex::new(());
@@ -65,8 +66,9 @@ fn run(with: impl FnOnce(&mut Command) -> &mut Command) -> Output {
     child.wait_with_output().unwrap()
 }
 
-/// What every command of a Secure VM prints on Windows. The text also says what this computer
-/// has of the Secure VM of an earlier version, and a test computer can have one.
+/// What every command of a Secure VM prints on Windows, and `--macvm` on macOS. On Windows the
+/// text also says what this computer has of the Secure VM of an earlier version, and a test
+/// computer can have one.
 fn is_secure_vm_refusal(error: &str) -> bool {
     error.starts_with("CashPilotClub Desktop: ")
         && error.contains("This version cannot manage ")
@@ -682,13 +684,12 @@ fn macvm_and_vm_guard_flags_are_dispatched_before_gui_and_fail_closed() {
     let macvm = run(|c| c.args(["--macvm", "daemon"]));
     assert_eq!(macvm.status.code(), Some(2));
     assert!(macvm.stdout.is_empty());
-    // Go's runMacVMMain: the root check on macOS, the platform refusal elsewhere.
-    let want = if cfg!(target_os = "macos") {
-        "the Secure VM's admin step must run as root\n"
+    let merr = String::from_utf8(macvm.stderr).unwrap();
+    if cfg!(target_os = "macos") {
+        assert!(is_secure_vm_refusal(&merr), "{merr}");
     } else {
-        "--macvm runs only on macOS\n"
-    };
-    assert_eq!(String::from_utf8(macvm.stderr).unwrap(), want);
+        assert_eq!(merr, "--macvm runs only on macOS\n");
+    }
 
     // Single-dash `-data-dir` must register the process in that custom directory,
     // using the exact same CLI parser as command dispatch.
@@ -720,6 +721,31 @@ fn macvm_and_vm_guard_flags_are_dispatched_before_gui_and_fail_closed() {
     // Invalid boolean value on --delete-data exits 2 (Minor 7)
     let bad_bool = run(|c| c.args(["--uninstall-cleanup", "--delete-data=bogus"]));
     assert_eq!(bad_bool.status.code(), Some(2));
+}
+
+/// Root gets the same refusal of `--macvm` on macOS as everybody else. Build the tests as
+/// yourself and start only this one as root, from the folder `rust`:
+///
+/// ```sh
+/// bin=$(cargo test --locked -p cashpilot-desktop --test shell --no-run --message-format=json |
+///   jq -r 'select(.target.name == "shell") | .executable // empty')
+/// sudo "$bin" --ignored --exact macvm_is_refused_for_root_too
+/// ```
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "needs root"]
+fn macvm_is_refused_for_root_too() {
+    let user = Command::new("/usr/bin/id").arg("-u").output().unwrap();
+    assert_eq!(user.stdout, b"0\n", "start this test as root");
+    for role in ["install", "daemon", "remove"] {
+        // No version takes this instance name. One that reads the arguments of the role stops
+        // there, so this test changes nothing on the computer in any version.
+        let out = run(|c| c.args(["--macvm", role, "--instance", "Bad_Slug"]));
+        let error = String::from_utf8(out.stderr).unwrap();
+        assert!(is_secure_vm_refusal(&error), "{role}: {error}");
+        assert_eq!(out.status.code(), Some(2), "{role}");
+        assert!(out.stdout.is_empty(), "{role}");
+    }
 }
 
 /// CodeRabbit #1434 main.rs:289: the `--macvm` and `--vm-guard` stubs never use a

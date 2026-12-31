@@ -268,7 +268,7 @@ fn update(u: &Update<'_>, copy: &CheckedCopy) -> Result<Done, Attempt> {
                 .map_err(std::io::Error::other)
             };
             let same = same_inputs(u, copy, &has_tables, &live).map_err(StoreError::Io)?;
-            *settings.borrow_mut() = Some(same.map_err(&refuse)?);
+            *settings.borrow_mut() = Some(same.map_err(refuse)?);
             reached("compared", &database).map_err(StoreError::Io)?;
             (u.before_change)().map_err(|stop| {
                 let err = StoreError::Unsupported(stop.cause.clone());

@@ -3103,6 +3103,10 @@
     "text": "사용 가능",
     "source": "e674447337e8"
   },
+  "app.dep.change_setting_remove": {
+    "text": "설정을 변경하려면 이 머신에서 {name}을(를) 제거한 뒤 다시 배포하세요. {name}을(를) 제거하면 저장된 설정, 로그인 정보, 프록시 경로가 지워지므로 먼저 기록해 두세요.",
+    "source": "b9ca51897e63"
+  },
   "app.dep.copy_old_name": {
     "text": "• {box}: {copy}에 아직 이전 기기 이름 또는 ID가 있습니다",
     "source": "8485f602d286"
@@ -3134,6 +3138,10 @@
   "app.dep.fill_required": {
     "text": "필수 필드를 모두 입력하십시오",
     "source": "05390cdedaec"
+  },
+  "app.dep.form_no_edit_running": {
+    "text": "복사본 수를 변경하지 않는 한, 이 양식은 이미 {name}을(를) 실행 중인 머신을 변경하지 않습니다.",
+    "source": "c94adbcbb15e"
   },
   "app.dep.instances": {
     "text": "인스턴스",
@@ -5608,12 +5616,12 @@
     "source": "b721dd13bb26"
   },
   "app.update.proxy_copy": {
-    "text": "또는 \"# BEGIN socket proxy policy\"부터 \"# END socket proxy policy\"까지의 줄과 CASHPILOT_PROXY_POLICY 줄을 다음에서 복사하십시오:",
-    "source": "663da6cdd44f"
+    "text": "일치하는 소켓 프록시 이미지는 릴리스 compose 파일을 참조하십시오:",
+    "source": "e3cd1884a181"
   },
   "app.update.proxy_policy": {
-    "text": "소켓 프록시의 정책이 이 워커({release})에 필요한 것보다 오래되어 일부 Docker 호출이 거부될 수 있습니다. 이미지 업데이트로는 정책이 절대 바뀌지 않습니다. 정책은 compose 파일 안에 있습니다. compose 파일이 있는 곳에서 다음을 실행하고, diff를 확인한 후, 기존 파일 대신 새 파일을 사용한 다음 두 번째 명령을 실행하십시오(-f를 사용한다면 그 옵션도 함께):",
-    "source": "b2ee26fdf77a"
+    "text": "소켓 프록시 이미지가 이 워커({release})에 필요한 것보다 오래되어 일부 Docker 호출이 거부될 수 있습니다. compose 파일의 cashpilot-socket-proxy 서비스 전체를 아래 릴리스 compose 파일에 있는 것으로 교체하십시오. 3.x 정의(codeswhat/sockguard 이미지, configs: 정책, SOCKGUARD_* 바인드 마운트 줄)는 새 이미지에서 시작할 수 없습니다. 단계는 UPGRADING.md에 있습니다. 그런 다음 두 컨테이너의 이미지를 가져와 컨테이너를 다시 만드십시오:",
+    "source": "38385f41bb36"
   },
   "app.update.proxy_policy_unraid": {
     "text": "소켓 프록시 이미지가 이 워커({release})가 필요로 하는 것보다 오래되어 일부 Docker 호출이 거부될 수 있습니다. Unraid에서 CashPilotClub 소켓 프록시 컨테이너를 편집하고, Repository를 아래 값으로 설정한 뒤 3.x Post Arguments를 제거하고 Apply를 클릭하세요:",
@@ -5931,6 +5939,10 @@
     "text": "기기에 앱을 설치하면 CashPilotClub이 수익을 자동으로 추적합니다.",
     "source": "d4e3415006ef"
   },
+  "app.wiz.install_no_reader": {
+    "text": "Set it up with the provider's own instructions. CashPilotClub cannot read its balance, so check your earnings on the provider's dashboard.",
+    "source": "000000000000"
+  },
   "app.wiz.load_failed": {
     "text": "서비스를 불러올 수 없습니다. API가 실행 중입니까?",
     "source": "0145550acbc6"
@@ -5990,6 +6002,10 @@
   "app.wiz.platform_only": {
     "text": "{platforms} 전용 — 수익 추적 가능",
     "source": "32e4c4d21017"
+  },
+  "app.wiz.platform_only_no_reader": {
+    "text": "{platforms} only — check your earnings on the provider's dashboard",
+    "source": "000000000000"
   },
   "app.wiz.pool_html": {
     "text": "<strong>추적 풀입니다.</strong> CashPilotClub은 이 풀용 채굴기를 실행하지 않습니다. 직접 운영하는 채굴기를 풀에 연결한 다음 지급 주소를 저장하면 CashPilotClub이 풀에 보관된 잔액을 읽습니다.",
@@ -7572,8 +7588,8 @@
     "source": "a3188d23d503"
   },
   "err.orchestrator.install_reads_settings_outside_your": {
-    "text": "이 설치는 compose 폴더 밖에 있는 {outside}에서 설정을 읽는데, Docker 소켓 프록시는 업데이트 도우미가 이를 읽도록 허용하지 않습니다. 해당 설정 파일의 {bind_mounts_env}에 그 파일의 폴더를 추가한 다음 docker compose up -d를 한 번 실행하거나, 직접 업데이트하십시오: {manual_update}",
-    "source": "246ae058294e"
+    "text": "이 설치는 compose 폴더 밖에 있는 {outside}에서 설정을 읽는데, Docker 소켓 프록시는 업데이트 도우미가 이를 읽도록 허용하지 않습니다. 해당 설정 파일의 {bind_mounts_env}에 폴더가 아니라 설정 파일의 전체 경로(예: /opt/stack/.env)를 추가한 다음 docker compose up -d를 한 번 실행하거나, 직접 업데이트하십시오: {manual_update}",
+    "source": "6145d1e387ab"
   },
   "err.orchestrator.install_reads_settings_path_update": {
     "text": "이 설치는 업데이트 도우미가 마운트할 수 없는 경로인 {env_files}에서 설정을 읽습니다. 대신 compose 폴더에서 업데이트하십시오: {manual_update}",
@@ -8560,8 +8576,8 @@
     "source": "634f07844c78"
   },
   "fleet.add.desktop_html": {
-    "text": "<a href=\"https://github.com/GeiserX/CashPilot-Desktop\">CashPilotClub Desktop</a>이 설치된 컴퓨터에서 <strong>내 CashPilotClub에 연결</strong>을 선택하십시오(처음 실행할 때 또는 설정의 <strong>이 컴퓨터의 실행 방식</strong>에서). 아래의 <strong>복사</strong>를 누른 다음 블록을 <strong>머신 추가에서 복사한 내용 붙여 넣기</strong>에 붙여 넣으십시오. Desktop 1.7.0에서는 연결 옵션이 “Join my CashPilot”으로 표시됩니다.",
-    "source": "70fd9b0e69cb"
+    "text": "<a href=\"https://cashpilot.club/download/\">CashPilotClub Desktop</a>이 설치된 컴퓨터에서 <strong>내 CashPilotClub에 연결</strong>을 선택하십시오(처음 실행할 때 또는 설정의 <strong>이 컴퓨터의 실행 방식</strong>에서). 아래의 <strong>복사</strong>를 누른 다음 블록을 <strong>머신 추가에서 복사한 내용 붙여 넣기</strong>에 붙여 넣으십시오. Desktop 1.7.0에서는 연결 옵션이 “Join my CashPilot”으로 표시됩니다.",
+    "source": "0c998ef6e8f3"
   },
   "fleet.add.docker_env": {
     "text": "Docker 워커에는 다음 환경 변수를 설정하십시오:",
@@ -9758,6 +9774,14 @@
   "fleet.iso.not_caught": {
     "text": "잡히지 않음",
     "source": "5dc401f885e4"
+  },
+  "fleet.iso.not_tested": {
+    "text": "테스트 안 됨",
+    "source": "45b162d4052f"
+  },
+  "fleet.iso.not_tested_tip": {
+    "text": "수익 앱이 이 주소로 아무것도 보낼 방법이 없었습니다. 예를 들어 해당 네트워크에 IPv6가 없기 때문입니다. 이 행은 어느 쪽으로도 아무것도 증명하지 않습니다.",
+    "source": "4d8ed3648181"
   },
   "fleet.iso.nothing": {
     "text": "없음",
@@ -11096,12 +11120,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "{slug}에 대해 가져온 설정을 지우시겠습니까? 실행 중인 컨테이너는 건드리지 않습니다. 같은 파일을 다시 가져오면 복원됩니다.",
-    "source": "36276ae72fbf"
+    "text": "{slug}에 대해 가져온 설정을 지우시겠습니까? 실행 중인 컨테이너는 건드리지 않습니다. 같은 파일을 다시 가져오면 파일에서 가져온 내용은 복원되지만, 직접 입력한 값은 다시 입력해야 합니다.",
+    "source": "b26538bfde63"
   },
   "import.forget.done": {
-    "text": "{slug}에 대해 가져온 설정을 지웠습니다. 되돌리려면 같은 파일을 다시 가져오세요.",
-    "source": "74083b28d036"
+    "text": "{slug}에 대해 가져온 설정을 지웠습니다. 파일에서 가져온 내용을 되돌리려면 같은 파일을 다시 가져오세요. 직접 입력한 값은 다시 입력해야 합니다.",
+    "source": "9493b6d06394"
   },
   "import.none": {
     "text": "이 파일들에는 CashPilotClub이 가져올 수 있는 서비스 설정이 없습니다.",
@@ -11330,6 +11354,10 @@
   "isolation_check.earner_s_test_connection_not": {
     "text": "수익 앱의 테스트 연결이 {ranges}에 대한 CashPilotClub 자체 규칙에 의해 차단되지 않았습니다. 이 호스트의 무언가가 그 트래픽을 차단벽을 우회하도록 라우팅하고 있습니다.",
     "source": "04424739c4cc"
+  },
+  "isolation_check.fence_not_sent": {
+    "text": "수익 앱이 {ranges}에 대한 테스트 연결을 보내지 못했습니다. 그래서 CashPilotClub의 차단벽이 그 트래픽을 버린다는 것을 보여 주는 것이 없습니다.",
+    "source": "dc8eddeec209"
   },
   "isolation_check.group.host": {
     "text": "이 호스트",

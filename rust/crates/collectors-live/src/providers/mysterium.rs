@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use cashpilot_collectors::{Context, ErrorKind, Input, Output, parse};
+use cashpilot_collectors::{Context, ErrorKind, Input, Output, number, parse};
 use http::Method;
 use serde_json::{Value, json};
 
@@ -612,8 +612,7 @@ pub async fn collect(
     parse("mysterium", input).unwrap_or_else(Output::unclassified)
 }
 
-/// Owner-only MystNodes breakdown. As in 3.x a malformed numeric field
-/// invalidates the whole breakdown, without discarding the account total.
+/// Owner-only MystNodes breakdown. An amount that is not known is null.
 pub async fn per_node(
     email: &str,
     password: &str,
@@ -632,9 +631,8 @@ pub async fn per_node(
                     .as_array()
                     .into_iter()
                     .flatten()
-                    .map(node_view)
-                    .collect::<Option<Vec<_>>>()
-                    .unwrap_or_default();
+                    .filter_map(node_view)
+                    .collect();
             }
             Err(error) if error.is_transient() && attempt < 2 => {
                 tokio::time::sleep(client.retry_backoff() * (1 << attempt)).await;
@@ -718,40 +716,41 @@ impl NodeTokens {
         Ok(None)
     }
 }
+/// An amount that the provider does not send, or that cannot be read, is null and never 0.
+/// The 30-day list has one entry per service, so an empty one is 0.
 fn node_view(node: &Value) -> Option<Value> {
-    if !node.is_object()
-        || ["nodeStatus", "country"]
-            .iter()
-            .any(|k| node.get(k).is_some_and(|v| !v.is_object()))
-    {
-        return None;
-    }
-    fn number(v: &Value, key: &str) -> Option<f64> {
-        if !(v.is_object() || v.is_null()) {
-            return None;
-        }
-        let Some(raw) = v.get(key) else {
-            return Some(0.);
-        };
-        raw.as_f64()
-            .or_else(|| raw.as_str()?.trim().parse().ok())
-            .filter(|n| n.is_finite())
-    }
+    node.as_object()?;
     let round = |n: f64| format!("{n:.6}").parse::<f64>().ok();
-    let mut total = 0.;
-    if let Some(entries) = node.get("earnings") {
-        for e in entries.as_array()? {
-            total += number(e, "etherAmount")?
-        }
-    }
-    let life = &node["lifetimeEarnings"];
+    let earned = node["earnings"].as_array().and_then(|entries| {
+        let mut entries = entries.iter().map(|e| number(&e["etherAmount"]));
+        entries.try_fold(0., |sum, amount| Some(sum + amount?))
+    });
+    let life = |key: &str| number(&node["lifetimeEarnings"][key]).and_then(round);
     Some(
         json!({"identity":node.get("identity").cloned().unwrap_or(json!("")),"name":node["name"].as_str().unwrap_or(""),
  "local_ip":node.get("localIp").cloned().unwrap_or(json!("")),"online":node["nodeStatus"].get("online").cloned().unwrap_or(json!(false)),
  "country":node["country"].get("code").cloned().unwrap_or(json!("")),"version":node.get("version").cloned().unwrap_or(json!("")),
- "earnings_myst":round(total)?,"lifetime_myst":round(number(life,"totalEther")?)?,
- "lifetime_settled_myst":round(number(life,"settledEther")?)?,"lifetime_unsettled_myst":round(number(life,"unsettledEther")?)?}),
+ "earnings_myst":earned.and_then(round),"lifetime_myst":life("totalEther"),
+ "lifetime_settled_myst":life("settledEther"),"lifetime_unsettled_myst":life("unsettledEther")}),
     )
+}
+
+/// What a node said about itself wins over the provider's list. `readings` are the stored ones.
+pub fn with_node_readings(nodes: &mut [Value], readings: &[Value]) {
+    let same = |a: &Value, b: &Value| matches!((a.as_str(), b.as_str()), (Some(a), Some(b)) if a.eq_ignore_ascii_case(b));
+    let round = |n: f64| format!("{n:.6}").parse::<f64>().ok();
+    for node in nodes {
+        if let Some(own) = readings
+            .iter()
+            .find(|r| same(&r["node"], &node["identity"]))
+            && let (Some(lifetime), Some(balance)) =
+                (number(&own["lifetime"]), number(&own["balance"]))
+        {
+            node["lifetime_myst"] = json!(round(lifetime));
+            node["lifetime_unsettled_myst"] = json!(round(balance));
+            node["lifetime_settled_myst"] = json!(round(lifetime - balance));
+        }
+    }
 }
 
 #[cfg(test)]

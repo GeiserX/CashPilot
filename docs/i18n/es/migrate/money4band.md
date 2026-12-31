@@ -1,5 +1,5 @@
 ---
-source_hash: 2613ea1f8131
+source_hash: 535b9e46d0c9
 ---
 # Migrar desde money4band { #moving-from-money4band }
 
@@ -115,6 +115,11 @@ En Honeygain, IPRoyal Pawns y Bitping, el inicio de sesión del contenedor es ta
 cuenta, así que CashPilotClub rellena también sus credenciales de ganancias, salvo que
 ya las hayas configurado en Settings. Para cualquier otro servicio, añade el inicio de sesión de ganancias
 en **Settings > Earnings collection** (Ajustes > Recolección de ganancias).
+
+Un inicio de sesión importado se guarda, pero todavía no se usa, porque nada lo ha comprobado.
+La recolección empieza cuando despliegas el servicio o cuando pulsas **Save** (Guardar) en
+su tarjeta de **Settings > Earnings collection** (Ajustes > Recolección de ganancias). Hasta entonces, la tarjeta muestra
+**Imported, waiting** (Importado, en espera).
 
 ## Mysterium { #mysterium }
 

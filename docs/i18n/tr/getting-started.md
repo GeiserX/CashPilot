@@ -1,13 +1,15 @@
 ---
-source_hash: 394dce27a20d
+source_hash: e458c584526e
 ---
 # Başlarken { #getting-started }
 
 ## Ön koşullar { #prerequisites }
 
-- **Compose v2 eklentisi, sürüm 2.23.1 veya daha yenisi** ile birlikte **Docker**. Bunu
-  `docker compose version` ile kontrol edin. Eski sürümler compose dosyasındaki satır içi
-  yapılandırmayı okuyamaz. Docker Desktop eklentiyi içerir. Linux'ta yalın bir Docker
+- **Compose v2 eklentisi, sürüm 2.24.0 veya daha yenisi** ile birlikte **Docker**. Bunu
+  `docker compose version` ile kontrol edin. Eski sürümler, `.env` dosyasını isteğe bağlı
+  yapan satırlarda durur. Örneğin bir Synology NAS üzerinde 2.20.1 ile 2.23.3 arası bir sürümünüz varsa
+  [eski sürümler için olan dosyayı](older-docker-compose.md) kullanın.
+  Docker Desktop eklentiyi içerir. Linux'ta yalın bir Docker
   Engine üzerinde eklentiyi Docker'ın paket deposundan kurun
   (<https://docs.docker.com/compose/install/linux/>). Colima kullanan macOS'ta
   eklentiyi Homebrew ile kurun ve bir Docker eklentisi olarak bağlayın:
@@ -41,20 +43,19 @@ source_hash: 394dce27a20d
 
 [Dosyayı doğrulayan Docker kurulum komutunu](https://github.com/GeiserX/CashPilot#quick-start) Bash’te çalıştırın. Komut `cashpilot` klasörünü oluşturur ve uygulamayı başlatır. Sonraki Compose komutlarını bu klasörde çalıştırın.
 
-Bu komut sürekli çalışan üç konteyner başlatır. Onlardan önce tek seferlik
-`cashpilot-migrate` her `up` işleminde çalışır ve 0 koduyla çıkar, bu yüzden
-`docker compose ps -a` onu `Exited (0)` olarak gösterir. Bu normaldir.
+Bu komut sürekli çalışan üç konteyner başlatır.
 
 | Konteyner | Port | Amaç |
 |-----------|------|---------|
-| **cashpilot-migrate** | yok | Bir kez çalışır ve çıkar. Eski bir sürümün oluşturduğu verileri soket proxy'sinin kabul ettiği birimlere taşır; yeni bir kurulumda yapacak bir şey bulmaz |
-| **cashpilot-ui** | 8080 | Web panosu, kazanç toplama, hizmet kataloğu |
+| **cashpilot-ui** | 8080 (8443 isteğe bağlı) | Web panosu, kazanç toplama, hizmet kataloğu. 8443 portu isteğe bağlı [filo portudur](fleet.md#the-fleet-port) (uzak makineler için `docker-compose.yml` içinde yorum işaretini kaldırın): yalnızca TLS, asla pano değil |
 | **cashpilot-worker** | 8081 | Hizmet konteynerlerini dağıtan ve izleyen Docker ajanı |
 | **cashpilot-socket-proxy** | yok | Docker soketini tutar ve worker'a filtrelenmiş bir kopyasını verir ([Varsayılan güvenlik ayarları](security-defaults.md)) |
 
 ### 2. Panoyu açın { #2-open-the-dashboard }
 
 Tarayıcınızda [http://localhost:8080](http://localhost:8080) adresine gidin. Henüz hiçbir hesap olmadığı için sahip hesabını oluşturan karşılama sayfasına ulaşırsınız.
+
+Ekransız bir sunucuda pano yalnızca sunucunun loopback arayüzünü dinler. Önce kendi bilgisayarınızdan bir tünel açın, ardından orada `http://localhost:8080` adresine gidin: `ssh -L 8080:localhost:8080 <your-server>`.
 
 !!! tip "8080 portu zaten kullanımda mı?"
     Compose dosyasını düzenlemek yerine `docker-compose.yml` dosyasının yanındaki bir
@@ -65,7 +66,7 @@ Tarayıcınızda [http://localhost:8080](http://localhost:8080) adresine gidin. 
     docker compose up -d
     ```
 
-    Ardından http://localhost:8088 adresini açın. Değeri `.env` içinde tutun, çünkü
+    Ardından `http://localhost:8088` adresini açın. Değeri `.env` içinde tutun, çünkü
     uygulama içi güncelleme kabuğunuzu değil o dosyayı okur. (`printf` yeni satırla
     başlar, böylece satır mevcut bir `.env` dosyasının son satırına asla eklenmez.)
 
@@ -73,6 +74,10 @@ Tarayıcınızda [http://localhost:8080](http://localhost:8080) adresine gidin. 
     `${CASHPILOT_UI_PORT:-8080}:8080` olan bir `docker-compose.yml` gerektirir. v1.61 ve daha eski sürümlerin dosyası
     `8080:8080` değerini sabit yazar ve değişkeni yok sayar. Güncel dosyayı indirin ya da
     kendi düzenlediğiniz port eşlemesini koruyun: uygulama içi güncelleme bunu da kabul eder.
+
+Ağınızdaki başka bir cihaz için [Panoyu bir LAN adresine
+bağlama](configuration.md#bind-the-dashboard-to-a-lan-address) veya
+[Caddy ya da nginx ile pano HTTPS'i](configuration.md#dashboard-https-with-caddy-or-nginx) bölümüne bakın.
 
 !!! warning "İlk çalıştırma kurulum belirteci gerekir"
     İlk başlatmada CashPilotClub tek kullanımlık bir kurulum belirteci üretir ve bunu **cashpilot-ui** konteynerinin günlüklerine yazar:
@@ -84,9 +89,10 @@ Tarayıcınızda [http://localhost:8080](http://localhost:8080) adresine gidin. 
     Şuna benzer bir satır arayın:
 
     ```
-    FIRST-RUN SETUP: no account exists yet. Open /register and enter this
-    one-time setup token to create the owner account: <token>
+    Setup token to create the owner account: <token>  (first run: ...)
     ```
+
+    Yalnızca o satırı yazdırmak için: `docker compose logs cashpilot-ui | grep "Setup token"`.
 
     İlk hesabı (sahip hesabını) oluşturmak için bu belirteci, bir kullanıcı adı ve parolayla birlikte, karşılama sayfasının **Owner account** (Sahip hesabı) adımındaki **Setup token** (Kurulum belirteci) alanına kopyalayın. Belirteç yalnızca günlüklerde gösterilir, hiçbir zaman bir URL'de gösterilmez ve sahip hesabı oluştuğu anda kalıcı olarak atılır.
 
@@ -149,7 +155,7 @@ Arayüzün konteyner içindeki web portu `8080` olarak sabittir (konteynerin `CM
 | `CASHPILOT_API_KEY` | -- | Arayüzün kayıt anahtarıyla eşleşmelidir. Yalnızca kayıt için gerekir; worker daha sonra kendi anahtarını kullanır |
 | `CASHPILOT_WORKER_NAME` | *(ana makine adı)* | Bu worker'ın filo panosundaki görünen adı |
 | `CASHPILOT_WORKER_URL` | *(otomatik algılanır)* | Arayüzün bu worker'a ulaşmak için kullandığı URL, ör. `http://192.168.1.50:8081`. Farklı ana makinelere yayılan filolarda açıkça ayarlayın: otomatik algılama, ulaşılamayan bir konteyner içi IP bildirebilir |
-| `CASHPILOT_WORKER_BIND_ADDR` | `127.0.0.1` | **Yalnızca filo ve uzak worker compose dosyası** (`docker-compose.fleet.yml`): worker'ın Docker soketine erişen API portunun yayımlandığı ana makine arayüzü, varsayılan olarak loopback. Varsayılan `docker-compose.yml` 8081 portunu hiç yayımlamaz. Worker API'si herhangi bir konteyneri dağıtabilir veya durdurabilir (= ana makinede root), bu yüzden uzak bir worker için özel/VPN arayüzüne (ör. bir Tailscale IP'si) bağlayın, **asla** genel bir IP'ye bağlamayın |
+| `CASHPILOT_WORKER_BIND_ADDR` | `127.0.0.1` | **Uzak worker compose dosyası (`docker-compose.worker.yml`)**: worker'ın Docker soketine erişen API portunun yayımlandığı ana makine arayüzü, varsayılan olarak loopback. Varsayılan `docker-compose.yml` 8081 portunu hiç yayımlamaz. Worker API'si herhangi bir konteyneri dağıtabilir veya durdurabilir (= ana makinede root), bu yüzden uzak bir worker için özel/VPN arayüzüne (ör. bir Tailscale IP'si) bağlayın, **asla** genel bir IP'ye bağlamayın |
 | `CASHPILOT_PORT` | `8081` | Worker'ın arayüze **bildirdiği** port. Dinleme portunu *değiştirmez*; o port imajın `CMD` komutuyla sabittir; bkz. [yapılandırma başvurusu](configuration.md) |
 
 ### Docker Compose örneği { #docker-compose-example }
@@ -216,8 +222,8 @@ etiket) ve `pull_policy: always` satırını kaldırın. Etiketlere
 
 Daha yeni bir seriye geçmek için iki etiketi de düzenleyin: önce arayüzün ana makinesinde,
 sonra her worker ana makinesinde. Önce
-[UPGRADING.md](upgrading.md)
-dosyasını okuyun, çünkü 3.0 gibi büyük bir sürümün kendi adımları vardır.
+[UPGRADING.md içindeki sürüm adımlarını](upgrading.md) okuyun. Küçük bir sürüm
+yükseltmesi bile compose dosyanızda değişiklik gerektirebilir.
 
 ### Güncellemeleri otomatikleştirme (isteğe bağlı) { #automating-updates-optional }
 
@@ -292,9 +298,11 @@ sabitlenmiştir:
 | `drumsergio/cashpilot-earnapp` | EarnApp katalog girdisi |
 | `drumsergio/cashpilot-anyone` | Anyone Protocol katalog girdisi |
 
-Özetle sabitlenmiş eski bir imaj, klasik imaj deposunda sarkan bir imaja dönüşebilir.
-containerd deposu eski referansı tutabilir. `docker image ls --digests` ile referansı
-bulun, hiçbir konteynerin kullanmadığını doğrulayın ve `docker image rm repo@sha256:<old-digest>` ile o referansı kaldırın.
+Aynısı kaldırdığınız bir hizmetin imajı için de geçerlidir: siz kaldırana kadar etiketi kalır.
+MystNodes veya ProxyBase gibi özetle (digest) sabitlenmiş bir katalog imajı, klasik imaj deposunda
+sarkan bir imaja dönüşebilir ve 1. adımda kaldırılabilir. Özeti değiştirdikten sonra
+containerd imaj deposu eski özet referansını tutabilir. `docker image ls --digests` ile referansı
+bulun, hiçbir konteynerin kullanmadığını doğrulayın ve `docker image rm repo@sha256:<old-digest>` ile tam olarak o referansı kaldırın.
 
 Geri dönebilmek için geçerli ve önceki etiketi saklayın.
 Kaldırmayı değerlendirebileceğiniz etiketleri listeleyin. Bir konteyner imajı hâlâ kimliğiyle veya başka bir etiketle kullanıyor olabilir. Bu örnek worker imajı içindir.
@@ -331,16 +339,16 @@ Geçerli olan dizini barındıran dosya sistemindeki boş alanı kontrol edin.
 
 ## Desteklenen hizmetler { #supported-services }
 
-CashPilotClub, altı kategoride etkin veya beta durumundaki **<!-- n:live -->64<!-- /n --> hizmeti** destekler:
+CashPilotClub, altı kategoride etkin veya beta durumundaki **<!-- n:live -->63<!-- /n --> hizmeti** destekler:
 
 - **Bant genişliği paylaşımı** (<!-- n:bandwidth -->18<!-- /n -->): pasif gelir için internet bant genişliğinizi paylaşın
-- **DePIN** (<!-- n:depin -->16<!-- /n -->): merkeziyetsiz fiziksel altyapı ağları
+- **DePIN** (<!-- n:depin -->15<!-- /n -->): merkeziyetsiz fiziksel altyapı ağları
 - **GPU işlem gücü** (<!-- n:compute -->7<!-- /n -->): GPU'nuzu yapay zeka ve işlem yükleri için kiraya verin
 - **Depolama** (<!-- n:storage -->3<!-- /n -->): merkeziyetsiz depolama ağlarında disk alanı paylaşın
 - **Madencilik** (<!-- n:mining -->19<!-- /n -->): bir madenci dağıtın veya bir havuzu ödeme adresine göre izleyin ([Madencilik](mining.md))
 - **Sensörler**: bir [onocoy istasyonundan](guides/onocoy.md) GNSS düzeltme verisi aktarın
 
-Bunlardan **<!-- n:docker -->31<!-- /n -->** tanesi Docker ile otomatik olarak dağıtılabilir ve yönetilebilir. Katalog ayrıca <!-- n:tracked -->30<!-- /n --> hizmeti de izler (<!-- n:extension -->19<!-- /n --> tarayıcı uzantısı, uygulama veya kendi yönettiğiniz düğüm, <!-- n:gpu -->7<!-- /n --> GPU düğümü, <!-- n:mining_pools -->4<!-- /n --> madencilik havuzu). CashPilotClub, bir toplayıcının bulunduğu yerlerde bunların bakiyelerini okur. Diğer <!-- n:manual_miners -->3<!-- /n --> madencilik kaydı harici kurulum kılavuzlarına ve sağlayıcı panolarına bağlantı verir.
+Bunlardan **<!-- n:docker -->31<!-- /n -->** tanesi Docker ile otomatik olarak dağıtılabilir ve yönetilebilir. Katalog ayrıca <!-- n:tracked -->29<!-- /n --> harici hizmeti de izler (<!-- n:extension -->18<!-- /n --> tarayıcı uzantısı, uygulama veya kendi yönettiğiniz düğüm, <!-- n:gpu -->7<!-- /n --> GPU düğümü, <!-- n:mining_pools -->4<!-- /n --> madencilik havuzu). CashPilotClub, bir toplayıcının bulunduğu yerlerde bunların bakiyelerini okur. Diğer <!-- n:manual_miners -->3<!-- /n --> madencilik kaydı harici kurulum kılavuzlarına ve sağlayıcı panolarına bağlantı verir.
 
 Kataloğun tamamına [Hizmet rehberleri](guides/index.md) bölümünden göz atın.
 

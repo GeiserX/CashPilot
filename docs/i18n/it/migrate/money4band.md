@@ -1,5 +1,5 @@
 ---
-source_hash: 2613ea1f8131
+source_hash: 535b9e46d0c9
 ---
 # Passare da money4band { #moving-from-money4band }
 
@@ -116,6 +116,11 @@ Per Honeygain, IPRoyal Pawns e Bitping l'accesso del container è anche l'access
 all'account, quindi CashPilotClub compila anche le loro credenziali per i guadagni, a meno che tu
 non le abbia già impostate nelle impostazioni. Per ogni altro servizio, aggiungi l'accesso per i guadagni
 in **Settings > Earnings collection** (Impostazioni > Raccolta dei guadagni).
+
+Un accesso importato viene salvato ma non ancora usato, perché nulla lo ha verificato.
+La raccolta inizia quando distribuisci il servizio, oppure quando premi **Save** (Salva) nella
+sua scheda in **Settings > Earnings collection** (Impostazioni > Raccolta dei guadagni). Fino ad allora la scheda riporta
+**Imported, waiting** (Importato, in attesa).
 
 ## Mysterium { #mysterium }
 

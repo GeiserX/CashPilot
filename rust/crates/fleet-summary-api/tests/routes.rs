@@ -188,11 +188,12 @@ async fn cached_observations_respect_mode_and_freshness() {
 #[tokio::test]
 async fn isolation_uses_catalog_order_and_registered_collector_arguments() {
     let out=get("/api/fleet/isolation-guide",json!({"services":[
-        {"slug":"z","docker":{"ports":["0:99","bad"]}},{"slug":"a","docker":{"env":[{"key":"URL"}]}},
-        {"slug":"host","docker":{"network_mode":" HOST ","ports":["90:90"]}},
-        {"slug":"bridge","docker":{"ports":["123:456/udp"],"udp_port_range":{"env":"RANGE"},"env":[{"key":"RANGE","default":"70:80"}]}}
+        {"slug":"manual","docker":{"image":""}},{"slug":"z","docker":{"image":"i","ports":["0:99","bad"]}},{"slug":"a","docker":{"image":"i","env":[{"key":"URL"}]}},
+        {"slug":"host","docker":{"image":"i","network_mode":" HOST ","ports":["90:90"]}},
+        {"slug":"bridge","docker":{"image":"i","ports":["123:456/udp"],"udp_port_range":{"env":"RANGE"},"env":[{"key":"RANGE","default":"70:80"}]}}
     ],"collector_args":{"bridge":["?dashboard_url","other"]}})).await;
     assert_eq!(out["isolatable"], json!(["z", "a"]));
+    assert!(!out.to_string().contains("manual"), "it has no image");
     assert_eq!(
         out["not_isolatable"][0]["exceptions"][0]["kind"],
         "host_network"

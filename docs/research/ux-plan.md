@@ -502,7 +502,7 @@ Effort: S is up to a day, M is a few days, L is a week or more. An item marked "
 **L1. WireGuard egress, then OpenVPN, with provider presets**
 
 - Change: add a `wireguard` tunnel kind with an endpoint-only nft rule, so it fails closed the same way proxies do. Accept a dropped or pasted `.conf`, with the private key stored write-only. Add provider presets with a country picker. The leak test covers the new kind before release.
-- Evidence: `app/proxies.py:24`; `tunnel/cp-tunnel:44-69`. Providers elsewhere: https://github.com/qdm12/gluetun and https://github.com/qdm12/gluetun-wiki/blob/main/setup/providers/custom.md
+- Evidence: `app/proxies.py:24`; `tunnel/cp-tunnel:44-69`. Providers elsewhere: https://github.com/qdm12/gluetun and https://github.com/qdm12/gluetun-wiki/blob/latest/setup/providers/custom.md
 - Effort: L. Dependencies: X3, X4 (datacenter warning).
 
 **L2. Finish a Mysterium node inside the app**

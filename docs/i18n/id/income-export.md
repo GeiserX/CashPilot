@@ -1,5 +1,5 @@
 ---
-source_hash: 345ff0f4f61d
+source_hash: b8e19091a168
 ---
 # Ekspor penghasilan untuk pajak { #income-export-for-taxes }
 
@@ -81,7 +81,7 @@ Contoh ini memakai jumlah rekaan.
 | Fee Amount, Fee Currency | Kosong. CashPilotClub tidak mencatat biaya. |
 | Net Worth Amount, Net Worth Currency | Nilai dalam mata uang yang Anda pilih. Jika kurs itu tidak ada, nilainya dalam USD. Keduanya kosong jika koin tidak memiliki harga, dan Koinly lalu memakai harganya sendiri. Baris bulanan hanya memiliki nilai jika setiap pembacaan di dalamnya memiliki nilai dalam mata uang yang sama. |
 | Tag | mining untuk layanan penambangan, reward untuk layanan DePIN, dan other income untuk layanan bandwidth, penyimpanan, dan komputasi. Koinly menghitung ketiganya sebagai penghasilan. |
-| Description | CashPilot, ID layanan, dan metode pembayaran atau bulan yang dicakup baris itu, dari hari pertama sampai hari terakhirnya. |
+| Description | `CashPilot:`, ID layanan, dan metode pembayaran atau bulan yang dicakup baris itu, dari hari pertama sampai hari terakhirnya. |
 | TxHash | Kosong. CashPilotClub tidak mencatat hash transaksi. |
 
 Koinly menetapkan harga laporan pajak berdasarkan jumlah transaksi dalam satu tahun pajak: hingga 100, 1.000, 3.000, atau 10.000. [Paket pajak Koinly](https://support.koinly.io/en/articles/9856841-tax-plans) Pembacaan penghasilan masuk sekitar sekali sehari untuk setiap layanan, sehingga satu baris per pembacaan membuat 10 layanan menghasilkan sekitar 3.650 baris setahun. Karena itu, file akrual memiliki satu baris untuk setiap bulan, layanan, koin, dan jenis: sekitar 120 baris setahun untuk 10 layanan. Setiap pembacaan mendapat nilai dari harinya sendiri sebelum CashPilotClub menambahkannya ke bulan itu. Karena itu, jika setiap pembacaan memiliki nilai, total nilai bulan itu sama dengan di CSV CashPilotClub. Konsekuensinya ada pada tanggal: Koinly melihat koin masuk pada hari terakhir bulan itu. Gunakan CSV CashPilotClub jika Anda wajib melaporkan setiap penerimaan pada harinya sendiri.
@@ -149,4 +149,4 @@ Konversikan baris penghasilan ke format CSV reguler CoinTracking. Custom Importe
 
 Setel Type ke Income atau Mining sesuai kebutuhan. Petakan amount ke Buy Amount, coin ke Buy Currency, dan service ke Comment. Biarkan kolom Sell kosong. Format Date sebagai DD.MM.YYYY HH:MM:SS. Ekspor menyediakan hari UTC, jadi gunakan 00:00:00 untuk jamnya. Gunakan label jenis sesuai bahasa akun Anda. [Format CSV reguler CoinTracking](https://cointracking.freshdesk.com/en/support/solutions/articles/29000038366-how-can-i-import-2gether-csv-data-into-cointracking-)
 
-Belum punya akun CoinTracking? Tautan pendaftaran ini memberi Anda diskon 10% untuk setiap paket berbayar: https://cointracking.info?ref=G962413. Ini tautan referal. CoinTracking membayar proyek CashPilotClub 20% dari yang Anda bayar, dan Anda tidak membayar lebih mahal.
+Belum punya akun CoinTracking? Tautan pendaftaran ini memberi Anda diskon 10% untuk setiap paket berbayar: <https://cointracking.info?ref=G962413>. Tautan referal: CashPilotClub bisa mendapat komisi tanpa biaya tambahan bagi Anda.

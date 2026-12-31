@@ -1,13 +1,15 @@
 ---
-source_hash: 394dce27a20d
+source_hash: e458c584526e
 ---
 # Aan de slag { #getting-started }
 
 ## Vereisten { #prerequisites }
 
-- **Docker** met de **Compose v2-plugin, versie 2.23.1 of nieuwer**. Controleer
-  dat met `docker compose version`. Oudere versies kunnen de inline configuratie
-  in het compose-bestand niet lezen. Docker Desktop bevat de plugin. Op een kale Docker
+- **Docker** met de **Compose v2-plugin, versie 2.24.0 of nieuwer**. Controleer
+  dat met `docker compose version`. Oudere versies stoppen bij de regels die het
+  `.env`-bestand optioneel maken. Heb je 2.20.1 tot en met 2.23.3, bijvoorbeeld op een Synology
+  NAS, gebruik dan [het bestand voor oudere versies](older-docker-compose.md).
+  Docker Desktop bevat de plugin. Op een kale Docker
   Engine op Linux installeer je hem uit de pakketrepository van Docker
   (<https://docs.docker.com/compose/install/linux/>). Op macOS met Colima
   installeer je hem met Homebrew en koppel je hem als Docker-plugin:
@@ -41,20 +43,19 @@ source_hash: 394dce27a20d
 
 Voer de [Docker-installatieopdracht met verificatie](https://github.com/GeiserX/CashPilot#quick-start) uit in Bash. De opdracht maakt de map `cashpilot` en start de app. Voer latere Compose-opdrachten vanuit die map uit.
 
-Dit start drie containers die blijven draaien. Daarvoor draait een eenmalige
-`cashpilot-migrate`, die bij elke `up` stopt met code 0, dus
-`docker compose ps -a` toont hem als `Exited (0)`. Dat is normaal.
+Dit start drie containers die blijven draaien.
 
 | Container | Poort | Doel |
 |-----------|------|---------|
-| **cashpilot-migrate** | geen | Draait één keer en stopt. Hij verplaatst gegevens die een oudere release maakte naar volumes die de socket-proxy accepteert, en vindt op een nieuwe installatie niets te doen |
-| **cashpilot-ui** | 8080 | Webdashboard, verzamelen van inkomsten, dienstencatalogus |
+| **cashpilot-ui** | 8080 (8443 opt-in) | Webdashboard, verzamelen van inkomsten, dienstencatalogus. Poort 8443 is de opt-in [vlootpoort](fleet.md#the-fleet-port) (haal in `docker-compose.yml` het commentaarteken weg voor machines op afstand): alleen TLS, nooit het dashboard |
 | **cashpilot-worker** | 8081 | Docker-agent die dienstcontainers uitrolt en bewaakt |
 | **cashpilot-socket-proxy** | geen | Houdt de Docker-socket vast en geeft de worker een gefilterde kopie ([Standaard beveiligingsinstellingen](security-defaults.md)) |
 
 ### 2. Open het dashboard { #2-open-the-dashboard }
 
 Ga in je browser naar [http://localhost:8080](http://localhost:8080). Omdat er nog geen account bestaat, kom je op de welkomstpagina, die het eigenaarsaccount aanmaakt.
+
+Op een server zonder beeldscherm luistert het dashboard alleen op de loopback van de server. Open eerst een tunnel vanaf je eigen computer en ga daar dan naar `http://localhost:8080`: `ssh -L 8080:localhost:8080 <your-server>`.
 
 !!! tip "Poort 8080 al in gebruik?"
     Kies een andere hostpoort in een `.env`-bestand naast `docker-compose.yml`,
@@ -65,7 +66,7 @@ Ga in je browser naar [http://localhost:8080](http://localhost:8080). Omdat er n
     docker compose up -d
     ```
 
-    Open daarna http://localhost:8088. Laat de waarde in `.env` staan, want de
+    Open daarna `http://localhost:8088`. Laat de waarde in `.env` staan, want de
     update in de app leest dat bestand en niet je shell. (`printf` begint met een
     nieuwe regel, zodat de regel nooit aan de laatste regel van een bestaande `.env` vastplakt.)
 
@@ -73,6 +74,10 @@ Ga in je browser naar [http://localhost:8080](http://localhost:8080). Omdat er n
     `${CASHPILOT_UI_PORT:-8080}:8080`. Het bestand van v1.61 en ouder zet vast
     `8080:8080` en negeert hem. Download het huidige bestand, of
     houd je eigen aangepaste poorttoewijzing: de update in de app accepteert die ook.
+
+Voor een ander apparaat in je netwerk, zie [Bind het dashboard aan een
+LAN-adres](configuration.md#bind-the-dashboard-to-a-lan-address) of
+[Dashboard via HTTPS met Caddy of nginx](configuration.md#dashboard-https-with-caddy-or-nginx).
 
 !!! warning "Installatietoken voor de eerste start vereist"
     Bij de eerste start maakt CashPilotClub een eenmalig installatietoken en schrijft het naar de logboeken van de container **cashpilot-ui**:
@@ -84,9 +89,10 @@ Ga in je browser naar [http://localhost:8080](http://localhost:8080). Omdat er n
     Zoek een regel zoals:
 
     ```
-    FIRST-RUN SETUP: no account exists yet. Open /register and enter this
-    one-time setup token to create the owner account: <token>
+    Setup token to create the owner account: <token>  (first run: ...)
     ```
+
+    Alleen die regel tonen: `docker compose logs cashpilot-ui | grep "Setup token"`.
 
     Kopieer dat token in het veld **Setup token** (Installatietoken) bij de stap **Owner account** (Eigenaarsaccount) van de welkomstpagina, samen met een gebruikersnaam en wachtwoord, om het eerste account (de eigenaar) aan te maken. Het staat alleen in de logboeken, nooit in een URL, en wordt voorgoed weggegooid zodra het eigenaarsaccount bestaat.
 
@@ -149,7 +155,7 @@ De webpoort van de UI in de container staat vast op `8080` (ingesteld via de `CM
 | `CASHPILOT_API_KEY` | -- | Moet overeenkomen met de aanmeldsleutel van de UI. Alleen nodig om zich aan te melden; daarna gebruikt de worker zijn eigen sleutel |
 | `CASHPILOT_WORKER_NAME` | *(hostnaam)* | Weergavenaam van deze worker in het vlootdashboard |
 | `CASHPILOT_WORKER_URL` | *(automatisch gedetecteerd)* | URL waarmee de UI deze worker bereikt, bijv. `http://192.168.1.50:8081`. Stel hem expliciet in voor vloten over meerdere hosts: automatische detectie kan een onbereikbaar IP-adres binnen de container melden |
-| `CASHPILOT_WORKER_BIND_ADDR` | `127.0.0.1` | **Alleen voor de compose van de vloot en van workers op afstand** (`docker-compose.fleet.yml`): hostinterface waarop de API-poort met de Docker-socket van de worker wordt gepubliceerd, standaard loopback. De standaard `docker-compose.yml` publiceert poort 8081 helemaal niet. De worker-API kan elke container uitrollen en stoppen (= root op de host), dus bind voor een worker op afstand een privé-/VPN-interface (bijv. een Tailscale-IP-adres), **nooit** een publiek IP-adres |
+| `CASHPILOT_WORKER_BIND_ADDR` | `127.0.0.1` | **Compose voor workers op afstand (`docker-compose.worker.yml`)**: hostinterface waarop de API-poort met de Docker-socket van de worker wordt gepubliceerd, standaard loopback. De standaard `docker-compose.yml` publiceert poort 8081 helemaal niet. De worker-API kan elke container uitrollen en stoppen (= root op de host), dus bind voor een worker op afstand een privé-/VPN-interface (bijv. een Tailscale-IP-adres), **nooit** een publiek IP-adres |
 | `CASHPILOT_PORT` | `8081` | Poort die de worker aan de UI **doorgeeft**. Hij verandert de luisterpoort *niet*; die ligt vast in de `CMD` van de image; zie de [configuratiereferentie](configuration.md) |
 
 ### Voorbeeld van Docker Compose { #docker-compose-example }
@@ -216,8 +222,8 @@ beide), en verwijder `pull_policy: always`. Blader door de tags op
 
 Wil je naar een nieuwere reeks, bewerk dan beide tags: eerst op de UI-host, daarna op
 elke worker-host. Lees eerst
-[UPGRADING.md](upgrading.md),
-want een major release zoals 3.0 heeft eigen stappen.
+[de releasestappen in UPGRADING.md](upgrading.md). Zelfs een kleine (minor)
+upgrade kan wijzigingen in je compose-bestand vereisen.
 
 ### Updates automatiseren (optioneel) { #automating-updates-optional }
 
@@ -291,8 +297,9 @@ gepind:
 | `drumsergio/cashpilot-earnapp` | De catalogusvermelding van EarnApp |
 | `drumsergio/cashpilot-anyone` | De catalogusvermelding van Anyone Protocol |
 
-Een oude image die op een digest is vastgezet, kan zwevend worden in de klassieke
-imageopslag. De containerd-imageopslag kan de oude referentie bewaren. Zoek die met
+Hetzelfde geldt voor de image van een dienst die je hebt verwijderd: de tag blijft staan tot je
+hem verwijdert. Een catalogusimage die op een digest is vastgezet, zoals MystNodes of ProxyBase, kan zwevend worden in de klassieke
+imageopslag en door stap 1 worden verwijderd. De containerd-imageopslag kan de oude digestreferentie bewaren nadat je van digest wisselt. Zoek die met
 `docker image ls --digests`, controleer of geen container ze gebruikt en verwijder die
 specifieke referentie met `docker image rm repo@sha256:<old-digest>`.
 
@@ -331,16 +338,16 @@ Controleer de vrije ruimte op het bestandssysteem dat de map bevat die van toepa
 
 ## Ondersteunde diensten { #supported-services }
 
-CashPilotClub ondersteunt **<!-- n:live -->64<!-- /n --> diensten** die actief of in bèta zijn, verdeeld over zes categorieën:
+CashPilotClub ondersteunt **<!-- n:live -->63<!-- /n --> diensten** die actief of in bèta zijn, verdeeld over zes categorieën:
 
 - **Bandbreedte delen** (<!-- n:bandwidth -->18<!-- /n -->): deel je internetbandbreedte voor passief inkomen
-- **DePIN** (<!-- n:depin -->16<!-- /n -->): gedecentraliseerde fysieke infrastructuurnetwerken
+- **DePIN** (<!-- n:depin -->15<!-- /n -->): gedecentraliseerde fysieke infrastructuurnetwerken
 - **GPU-rekenkracht** (<!-- n:compute -->7<!-- /n -->): verhuur je GPU voor AI- en rekenwerk
 - **Opslag** (<!-- n:storage -->3<!-- /n -->): deel schijfruimte op gedecentraliseerde opslagnetwerken
 - **Mining** (<!-- n:mining -->19<!-- /n -->): rol een miner uit of volg een pool via het uitbetalingsadres ([Mining](mining.md))
 - **Sensoren**: stream GNSS-correctiegegevens vanaf een [onocoy-station](guides/onocoy.md)
 
-Daarvan kunnen er **<!-- n:docker -->31<!-- /n -->** automatisch via Docker worden uitgerold en beheerd. De catalogus volgt ook <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> browserextensies, apps of zelfbeheerde nodes, <!-- n:gpu -->7<!-- /n --> GPU-nodes, <!-- n:mining_pools -->4<!-- /n --> miningpools). CashPilotClub leest hun saldo waar een collector bestaat. Nog eens <!-- n:manual_miners -->3<!-- /n --> miningvermeldingen linken naar externe installatiehandleidingen en dashboards van aanbieders.
+Daarvan kunnen er **<!-- n:docker -->31<!-- /n -->** automatisch via Docker worden uitgerold en beheerd. De catalogus volgt ook <!-- n:tracked -->29<!-- /n --> externe diensten (<!-- n:extension -->18<!-- /n --> browserextensies, apps of zelfbeheerde nodes, <!-- n:gpu -->7<!-- /n --> GPU-nodes, <!-- n:mining_pools -->4<!-- /n --> miningpools). CashPilotClub leest hun saldo waar een collector bestaat. Nog eens <!-- n:manual_miners -->3<!-- /n --> miningvermeldingen linken naar externe installatiehandleidingen en dashboards van aanbieders.
 
 Blader door de volledige catalogus in het onderdeel [Handleidingen per dienst](guides/index.md).
 

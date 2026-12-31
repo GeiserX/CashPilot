@@ -35,6 +35,9 @@ Exit 1 on any of these, each printed as one ERROR line:
     <plaintext>, in a page's article outside inline SVG and MathML: a browser's HTML parser
     treats everything after it as text, so the rest of the page disappears (Markdown passes
     `<title>` written in prose through as a real tag; Telegram-Archive shipped that way);
+  - a plain http(s):// web address in visible article text outside <a>, <code>, <pre>,
+    <script>, <style> or <noscript>: readers see an unclickable URL instead of a link
+    (example addresses belong in code marks);
   - a "Copy as Markdown" button (data-md-copy-url) whose Markdown copy does not exist in the
     site: the llmstxt plugin writes the copies, and only for pages its `sections` globs match.
   - a link that cannot be resolved to a file (a %00 in its path): an error, not a traceback;
@@ -69,6 +72,8 @@ from urllib.parse import unquote, urlparse
 SWALLOW = {"title", "textarea", "xmp", "plaintext", "noembed", "noframes"}
 # HTML ignores the slash in <x/> except on these and in SVG/MathML: <textarea/> opens a textarea.
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+SKIP_PLAIN_URL = {"a", "code", "pre", "script", "style", "noscript"}
+PLAIN_URL = re.compile(r"https?://[^\s<>\"'`]+", re.IGNORECASE)
 TOKEN = re.compile(r"<!--\s*n:(?:proyectos|categorias|retirados)\s*-->")
 STUB = "Redirecting..."  # the <title> of a Zensical redirect stub
 
@@ -120,11 +125,13 @@ class Page(HTMLParser):
         self.content = False  # carries the theme's md-content block: a page, not a copied asset
         self.swallowed: list[str] = []  # raw tags that hide the rest of the page
         self.tokens: list[str] = []
+        self.plain_urls: list[str] = []  # unlinked http(s):// addresses in visible article text
         self.in_head = True
         self.article = 0
         self.template = 0
         self.context = ["html"]  # "foreign" inside <svg>/<math>, back to "html" in <foreignObject>
         self.open: list[str] = []  # swallowing tags waiting for their end tag
+        self.skip_url: list[str] = []  # ancestor tags whose text may hold a plain http(s):// address
         self.feed(text)
         self.close()
         self.swallowed += self.open
@@ -156,6 +163,8 @@ class Page(HTMLParser):
                 self.context.append("foreign")
             elif tag == "foreignobject" and self.context[-1] == "foreign":
                 self.context.append("html")
+            if tag in SKIP_PLAIN_URL:
+                self.skip_url.append(tag)
         if not self.template:  # ids inside <template> are not in the document
             for key in ("id", "name") if tag == "a" else ("id",):
                 if a.get(key):
@@ -186,9 +195,14 @@ class Page(HTMLParser):
                 self.open.append(tag)
 
     def handle_data(self, data):
-        """Collect the <head> title text."""
+        """Collect the <head> title text and flag unlinked http(s):// addresses in article text."""
         if self.in_title:
             self.title += data
+        if self.article and not self.template and self.context[-1] == "html" and not self.skip_url:
+            for m in PLAIN_URL.finditer(data):
+                url = m.group(0).rstrip(".,;:!?)]}>\"'")
+                if url.split("://", 1)[1]:
+                    self.plain_urls.append(url)
 
     def handle_endtag(self, tag):
         """Close what the matching start tag opened."""
@@ -200,6 +214,11 @@ class Page(HTMLParser):
             self.template -= 1
         elif len(self.context) > 1 and self.context[-1] == {"svg": "foreign", "math": "foreign", "foreignobject": "html"}.get(tag):
             self.context.pop()
+        if tag in SKIP_PLAIN_URL:
+            for i in range(len(self.skip_url) - 1, -1, -1):
+                if self.skip_url[i] == tag:
+                    del self.skip_url[i]
+                    break
         if tag in self.open:
             self.open.remove(tag)
 
@@ -380,6 +399,8 @@ def main(site_dir: str, config_path: str) -> int:
             errors.add(f"{rel}: raw <{tag}> in the page body hides everything after it in a browser")
         for tok in doc.tokens:
             errors.add(f"{rel}: build token {tok} was not filled in (extension not loaded?)")
+        for url in doc.plain_urls:
+            errors.add(f"{rel}: plain web address {url} is not a link (link it or put example addresses in code marks)")
         for tag, url, in_head in doc.urls:
             t = resolve(page, url)
             if t is None:

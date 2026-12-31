@@ -749,10 +749,11 @@ function Check-HelperTask {
     # Longer than the minute after which Windows starts an ended helper again.
     Check-HelperBack $old 'after the upgrade' 90
 
+    # First off, then stopped: Windows starts a task that is on again after its helper has ended.
+    Disable-ScheduledTask -TaskPath $taskPath -TaskName $taskName | Out-Null
     Stop-ScheduledTask -TaskPath $taskPath -TaskName $taskName
     $deadline = (Get-Date).AddSeconds(20)
     while ((Get-AppProcess).Count -gt 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
-    Disable-ScheduledTask -TaskPath $taskPath -TaskName $taskName | Out-Null
     Check ((Get-AppProcess).Count -eq 0) 'seeded: the user switched the helper task off'
     Install-App
     Start-Sleep -Seconds 5

@@ -7,9 +7,7 @@
   <meta name="color-scheme" content="dark light">
   <title>{{ title }} - CashPilotClub</title>
   <link rel="icon" type="image/svg+xml" href="{{ base }}/static/favicon.svg">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ base }}/static/css/fonts.css">
   <link rel="stylesheet" href="{{ base }}/static/css/style.css">
   <script nonce="{{ csp_nonce(request) }}">
     {% include "_theme_prepaint.html" %}
@@ -119,6 +117,9 @@
   </footer>
   {% include "_i18n_scripts.html" %}
   <script src="{{ base }}/static/js/delegate.js"></script>
+  {%- if mode == "login" %}
+  <script src="{{ base }}/static/js/session.js?v={{ app_version() }}"></script>
+  {%- endif %}
   {%- if mode == "login" and captcha %}
   <script src="{{ captcha.provider.script_url }}" nonce="{{ csp_nonce(request) }}" async defer></script>
   {%- endif %}

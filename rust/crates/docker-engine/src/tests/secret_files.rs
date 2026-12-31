@@ -275,11 +275,18 @@ async fn one_without_its_file_is_removed_after_a_hard_end() {
     state.lock().unwrap().hold = hold;
     let value = login(3);
     let spec = spec(&value);
-    let ended = tokio::time::timeout(
-        std::time::Duration::from_millis(500),
-        deploy_gated(&engine, &spec, open_gate()),
-    );
-    assert!(ended.await.is_err(), "the copy was not waited for");
+    // The deploy is dropped as soon as the copy is asked for, however slow this machine is.
+    let copying = async {
+        while requests_with(&state, "/archive") == 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    };
+    tokio::select! {
+        done = deploy_gated(&engine, &spec, open_gate()) => {
+            panic!("the copy was not waited for: {done:?}")
+        }
+        () = copying => {}
+    }
     state.lock().unwrap().hold = None;
     assert_eq!(state.lock().unwrap().containers[SIA]["Status"], "created");
     assert!(!readable(&state, dir.path()).contains(&value));

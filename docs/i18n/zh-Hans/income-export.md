@@ -1,5 +1,5 @@
 ---
-source_hash: 345ff0f4f61d
+source_hash: b8e19091a168
 ---
 # 用于报税的收入导出 { #income-export-for-taxes }
 
@@ -81,7 +81,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee 
 | Fee Amount, Fee Currency | 留空。CashPilotClub 不记录手续费。 |
 | Net Worth Amount, Net Worth Currency | 以你所选货币计的价值。如果缺少该汇率，价值以 USD 计。当该币种没有价格时，两者都留空，Koinly 随后会使用它自己的价格。只有当月度行中的每条读数都有以同一货币计的价值时，该行才有价值。 |
 | Tag | 挖矿服务为 mining，DePIN 服务为 reward，带宽、存储和算力服务为 other income。Koinly 把这三种都计为收入。 |
-| Description | CashPilot、服务 ID，以及付款方式或该行涵盖的月份（从第一天到最后一天）。 |
+| Description | `CashPilot:`、服务 ID，以及付款方式或该行涵盖的月份（从第一天到最后一天）。 |
 | TxHash | 留空。CashPilotClub 不记录交易哈希。 |
 
 Koinly 按一个纳税年度内的交易数量为税务报告定价：最多 100、1,000、3,000 或 10,000 笔。[Koinly 税务方案](https://support.koinly.io/en/articles/9856841-tax-plans) 每个服务大约每天产生一条收益读数，所以如果每条读数占一行，10 个服务一年约有 3,650 行。因此，权责发生制文件为每个月、服务、币种和类型各生成一行：10 个服务一年约 120 行。每条读数先按其当天的价值计价，然后 CashPilotClub 再把它加到该月。因此，当每条读数都有价值时，该月的总价值与 CashPilotClub CSV 中的相同。代价是日期：Koinly 看到的是这些币在该月最后一天到账。如果你必须按每笔收款各自的日期申报，请使用 CashPilotClub CSV。
@@ -100,7 +100,7 @@ Koinly 按一个纳税年度内的交易数量为税务报告定价：最多 100
 
 如果重新创建一笔已经导入的付款，而 Koinly 中的原行已被永久删除，请从新导出的文件中重新导入该付款。如果原行仍在，请比较两行的全部内容，包括 Description 和 Tag 列。如果两行一致，请保留或恢复原行。如果两行有差异，请确认新导出的文件包含更正后的付款。然后在导入更正后的行之前，从 Koinly 永久删除旧行。如果只有估值改变，普通删除仍可能导致 Koinly 跳过更正后的行。
 
-每个 Koinly 文件采用一种会计基础。收付实现制文件包含付款，权责发生制文件包含收益。请勿将两份文件都导入同一个 Koinly 账户。如果多个来源读取了同一个服务商账户，请检查权责发生制文件是否重复计算了收益。
+每个 Koinly 文件采用一种会计基础。收付实现制文件包含付款，权责发生制文件包含收益。请勿将两份文件都导入同一个 Koinly 账户。如果多个来源读取了同一个提供商账户，请检查权责发生制文件是否重复计算了收益。
 
 导入收付实现制文件前，请根据 Description 列中的服务 ID 找出发往 Koinly 已同步钱包的付款。将每笔付款与一条独立的已同步存入记录核对。比较 UTC 日期和时间、币种及金额。如果匹配不确定、Koinly 将其显示为转账，或存入金额不同，请保留 CSV 行，并在导入前核对记录、处理差异。
 
@@ -149,4 +149,4 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 根据情况把 Type 设为 Income 或 Mining。把 amount 映射到 Buy Amount，coin 映射到 Buy Currency，service 映射到 Comment。Sell 字段留空。把 Date 格式化为 DD.MM.YYYY HH:MM:SS。导出提供的是 UTC 日期，所以时间使用 00:00:00。请使用与你账户语言对应的类型标签。[CoinTracking 常规 CSV 格式](https://cointracking.freshdesk.com/en/support/solutions/articles/29000038366-how-can-i-import-2gether-csv-data-into-cointracking-)
 
-还没有 CoinTracking 账户？这个注册链接让你在每个付费方案上享受 10% 折扣：https://cointracking.info?ref=G962413 。这是一个推荐链接。CoinTracking 会把你所付金额的 20% 支付给 CashPilotClub 项目，而你不需要多付钱。
+还没有 CoinTracking 账户？这个注册链接让你在每个付费方案上享受 10% 折扣：<https://cointracking.info?ref=G962413> 。推荐链接：CashPilotClub 可能会获得佣金，你无需支付额外费用。
