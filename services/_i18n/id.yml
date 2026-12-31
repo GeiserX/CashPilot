@@ -3122,8 +3122,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "CLI penjual menyatakan lisensi MIT."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite memonetisasi lalu lintas internet Anda dengan berbagi bandwidth kepada organisasi terverifikasi. Berfungsi di koneksi residensial maupun VPS/pusat data. Penyiapan sederhana, hanya memerlukan user ID dari dasbor. Menawarkan komisi referal seumur hidup yang besar, 15%.\n"
-  source: "9d0fe8c60b32"
+  text: "ProxyLite memonetisasi lalu lintas internet Anda dengan berbagi bandwidth kepada organisasi terverifikasi. Berfungsi di koneksi residensial maupun VPS/pusat data. Penyiapan sederhana, hanya memerlukan user ID dari dasbor. Menawarkan komisi referal seumur hidup yang besar, 15%. Periksa opsi penarikan sebelum memasang. Daftar ini berasal dari satu akun yang tidak menawarkan PayPal atau kripto. Jumlah minimum belum dikonfirmasi.\n"
+  source: "dbfc0486ea9a"
 proxylite.short_description:
   text: "Berbagi bandwidth - referal seumur hidup 15%, berfungsi di VPS"
   source: "25e7184f582e"

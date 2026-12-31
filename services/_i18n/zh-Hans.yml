@@ -3122,8 +3122,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "卖方 CLI 声明采用 MIT 许可证。"
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite 通过与经过验证的机构共享带宽，让你的网络流量变现。住宅网络和 VPS/数据中心网络均可使用。设置简单，只需仪表板中的用户 ID。提供丰厚的 15% 终身推荐佣金。\n"
-  source: "9d0fe8c60b32"
+  text: "ProxyLite 通过与经过验证的机构共享带宽，让你的网络流量变现。住宅网络和 VPS/数据中心网络均可使用。设置简单，只需仪表板中的用户 ID。提供丰厚的 15% 终身推荐佣金。 部署前请检查提现选项。列表仅依据一个账户的页面，该账户没有 PayPal 或加密货币选项。最低提现金额尚未核实。\n"
+  source: "dbfc0486ea9a"
 proxylite.short_description:
   text: "带宽共享 - 15% 终身推荐佣金，可在 VPS 上运行"
   source: "25e7184f582e"

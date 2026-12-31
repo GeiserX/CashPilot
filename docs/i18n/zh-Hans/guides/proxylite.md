@@ -21,6 +21,8 @@ ProxyLite 通过与经过验证的组织共享带宽，将你的互联网流量�
 | 付款频率 | 按需申请 |
 | 付款方式 | Sberbank, 手机充值 (RU/CIS), YooMoney, Visa/Mastercard/Belcard (BY) |
 
+> 部署前请检查提现选项。列表仅依据一个账户的页面，该账户没有 PayPal 或加密货币选项。最低提现金额尚未核实。
+
 > 住宅 IP 的收益更高。接受 VPS/数据中心连接，但费率较低。
 
 ## 要求 { #requirements }

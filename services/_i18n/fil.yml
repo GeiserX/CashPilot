@@ -3122,8 +3122,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "Idinedeklara ng seller CLI ang MIT license."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "Pinagkakakitaan ng ProxyLite ang iyong internet traffic sa pag-share ng bandwidth sa mga verified na organisasyon. Gumagana ito sa parehong residential at VPS/datacenter na koneksyon. Simpleng setup na user ID lang mula sa dashboard ang kailangan. Nag-aalok ng mapagbigay na 15% na lifetime referral commission.\n"
-  source: "9d0fe8c60b32"
+  text: "Pinagkakakitaan ng ProxyLite ang iyong internet traffic sa pag-share ng bandwidth sa mga verified na organisasyon. Gumagana ito sa parehong residential at VPS/datacenter na koneksyon. Simpleng setup na user ID lang mula sa dashboard ang kailangan. Nag-aalok ng mapagbigay na 15% na lifetime referral commission. Suriin ang Withdrawals bago mag-deploy. Iisang account ang batayan ng listahan. Walang PayPal o crypto sa account na iyon. Hindi pa kumpirmado ang minimum.\n"
+  source: "dbfc0486ea9a"
 proxylite.short_description:
   text: "Bandwidth sharing - 15% lifetime referral, gumagana sa VPS"
   source: "25e7184f582e"

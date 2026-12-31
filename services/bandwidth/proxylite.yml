@@ -9,6 +9,7 @@ description: >
   organizations. Works on both residential and VPS/datacenter connections. Simple
   setup requiring only a user ID from the dashboard. Offers a generous 15% lifetime
   referral commission.
+  Check Withdrawals before deploying. One account showed only Sberbank, phone top-ups in Russia and selected CIS countries, YooMoney and Belarusian cards. PayPal and crypto were absent. The minimum is unverified.
 short_description: Bandwidth sharing - 15% lifetime referral, works on VPS
 
 referral:
@@ -58,7 +59,7 @@ earnings:
   monthly_high: 3
   currency: USD
   per: "device"
-  notes: "Residential IPs earn more. VPS/datacenter connections accepted at lower rates. Check Withdrawals before deploying. One account showed only Sberbank, phone top-ups (Russia and selected CIS countries), YooMoney and Belarusian cards (Visa, Mastercard or Belcard). No PayPal or crypto option was visible. The minimum is unverified."
+  notes: "Residential IPs earn more. VPS/datacenter connections accepted at lower rates."
 
 cashout:
   method: redirect

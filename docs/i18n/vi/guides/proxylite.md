@@ -21,6 +21,8 @@ ProxyLite kiếm tiền từ lưu lượng internet của bạn bằng cách chi
 | Tần suất rút tiền | Khi có yêu cầu |
 | Phương thức thanh toán | Sberbank, nạp tiền điện thoại (RU/CIS), YooMoney, Visa/Mastercard/Belcard (BY) |
 
+> Kiểm tra các cách rút tiền trước khi triển khai. Danh sách dựa trên một tài khoản không có tùy chọn PayPal hay tiền mã hóa. Số tiền tối thiểu chưa được xác minh.
+
 > IP dân cư kiếm được nhiều hơn. Kết nối VPS/trung tâm dữ liệu được chấp nhận với mức trả thấp hơn.
 
 ## Yêu cầu { #requirements }
