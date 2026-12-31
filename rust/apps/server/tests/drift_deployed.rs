@@ -492,7 +492,12 @@ async fn deployed_mysterium(image: &str, caps: Value) -> Value {
     .expect("bundled catalog");
     let docker = &catalog.get("mysterium").unwrap().data()["docker"];
     let wanted = docker["image"].as_str().unwrap();
-    let image = image.replace("WANTED", wanted.split('@').next().unwrap());
+    let earlier = docker["earlier_images"][0].as_str().unwrap();
+    let image = image
+        .replace("WANTED", wanted.split('@').next().unwrap())
+        .replace("EARLIER", earlier);
+    let mut ports = vec!["4449/tcp".to_owned()];
+    ports.extend((23000..=23029).map(|port| format!("{port}/udp")));
     let env_keys: Vec<&str> = docker["env"]
         .as_array()
         .unwrap()
@@ -507,7 +512,7 @@ async fn deployed_mysterium(image: &str, caps: Value) -> Value {
             "image": image, "cap_add": caps, "devices": ["/dev/net/tun"], "privileged": false,
             "network_mode": "cashpilot-isolated", "restart_policy": "no", "gpu": [],
             "mounts": ["/var/lib/mysterium-node"], "env_keys": env_keys,
-            "ports": ["4449/tcp"],
+            "ports": ports,
         },
     }]);
     env.store.with_connection(|c| {
@@ -531,15 +536,14 @@ async fn deployed_mysterium(image: &str, caps: Value) -> Value {
 #[tokio::test]
 async fn an_older_image_alone_is_an_update_and_not_a_mismatch() {
     let caps = || json!(["NET_ADMIN", "SETGID", "SETUID"]);
-    let older = format!("WANTED@sha256:{}", "a".repeat(64));
 
-    let row = deployed_mysterium(&older, caps()).await;
+    let row = deployed_mysterium("EARLIER", caps()).await;
     let drift = &row["instance_details"][0]["drift"];
     assert_eq!(row["image_outdated"], true, "{row}");
     assert!(drift.is_null(), "{drift}");
 
     // A missing capability is a fault, with or without a newer image.
-    let row = deployed_mysterium(&older, json!(["NET_ADMIN"])).await;
+    let row = deployed_mysterium("EARLIER", json!(["NET_ADMIN"])).await;
     let drift = row["instance_details"][0]["drift"].as_array().unwrap();
     assert_eq!(drift.len(), 1, "{drift:?}");
     assert!(
@@ -548,6 +552,13 @@ async fn an_older_image_alone_is_an_update_and_not_a_mismatch() {
             .unwrap()
             .contains("missing SETGID, SETUID")
     );
+
+    // This service holds NET_ADMIN, so a build that no release pinned stays a fault.
+    let unknown = format!("WANTED@sha256:{}", "a".repeat(64));
+    let row = deployed_mysterium(&unknown, caps()).await;
+    let drift = row["instance_details"][0]["drift"].as_array().unwrap();
+    assert_eq!(drift.len(), 1, "{drift:?}");
+    assert!(drift[0].as_str().unwrap().contains("the catalog pins"));
 
     // Somebody else's image is no older build of ours.
     let row = deployed_mysterium("example/other:1", caps()).await;
