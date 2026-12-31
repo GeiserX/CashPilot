@@ -1,5 +1,5 @@
 ---
-source_hash: 79c9191017ea
+source_hash: ddd5dbada4cc
 ---
 # الأسئلة الشائعة { #faq }
 
@@ -65,7 +65,7 @@ docker compose up -d
 
     يطبع الأمر كلمة المرور الجديدة مرة واحدة.
 
-3. إذا كان من المحتمل أن شخصًا آخر وصل إلى الحساب، فأعد تشغيل حاوية الواجهة الآن (`docker restart cashpilot-ui`). فالمتصفحات التي كانت لا تزال مسجّلة الدخول بذلك المستخدم لا تُسجَّل خروجها إلا بعد إعادة التشغيل. وإذا كنت قد نسيت كلمة المرور فقط، فإعادة التشغيل اختيارية.
+3. تؤدي إعادة التعيين إلى تسجيل خروج ذلك المستخدم من كل المتصفحات فورًا. ولا تحتاج إلى إعادة تشغيل الحاوية.
 4. سجّل الدخول بكلمة المرور الجديدة، ثم غيّرها من قائمة الصورة الرمزية (أعلى اليمين)، **Change password** (تغيير كلمة المرور).
 
 يعتمد اسم الحاوية على طريقة تثبيتك لـ CashPilotClub:
@@ -96,7 +96,7 @@ docker exec cashpilot-ui python -m app.users rotate-session-key && docker restar
 
 ينهي المفتاح الجديد ملفات تعريف الارتباط المزوّرة، لكنه لا يلغي ما فعله المهاجم أثناء وجوده. خطوتان إضافيتان:
 
-1. شغّل `docker exec cashpilot-ui python -m app.users list`. لا توجد في لوحة التحكم شاشة لحذف الحسابات. لكل حساب لا تعرفه، شغّل `docker exec cashpilot-ui python -m app.users reset-password NAME` مع وضع اسم المستخدم مكان `NAME`، فتتوقف كلمة مروره عن العمل. ثم شغّل `docker restart cashpilot-ui` مرة أخرى لإنهاء جلساته. ولحذف الحساب أيضًا، عيّن `CASHPILOT_ADMIN_API_KEY` على الخادم (توضح صفحة [الإعدادات](configuration.md#the-api-schema) طريقة استخدامه) وشغّل `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID` مع وضع الرقم من عمود `ID` في القائمة مكان `ID`.
+1. شغّل `docker exec cashpilot-ui python -m app.users list`. لا توجد في لوحة التحكم شاشة لحذف الحسابات. لكل حساب لا تعرفه، شغّل `docker exec cashpilot-ui python -m app.users reset-password NAME` مع وضع اسم المستخدم مكان `NAME`، فتتوقف كلمة مروره عن العمل وتنتهي جلساته المفتوحة فورًا. ولحذف الحساب أيضًا، عيّن `CASHPILOT_ADMIN_API_KEY` على الخادم (توضح صفحة [الإعدادات](configuration.md#the-api-schema) طريقة استخدامه) وشغّل `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID` مع وضع الرقم من عمود `ID` في القائمة مكان `ID`.
 2. إذا كانت النسخة المفقودة تحتوي على `/data` بالكامل، فغيّر كلمات مرور حساباتك لدى المزوّدين. فالملفان `.fernet_key` و`cashpilot.db` معًا يفكّان تشفير كل بيانات الاعتماد المحفوظة.
 
 إذا استعدت لاحقًا نسخة احتياطية أُخذت قبل تدوير المفتاح، فاستبعد منها `.secret_key` ([النسخ الاحتياطي والاستعادة](backup-restore.md#restore))، أو دوّر المفتاح وأعد التشغيل مرة أخرى. وإلا فسيعود المفتاح القديم. كما تعيد قاعدة البيانات المستعادة الحسابات وكلمات المرور التي كانت تحتويها، لذلك كرّر فحص الحسابات وأي إعادة تعيين لكلمات المرور.
