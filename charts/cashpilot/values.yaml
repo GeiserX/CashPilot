@@ -1,0 +1,19 @@
+# A Secret in the release namespace with CASHPILOT_SECRET_KEY and CASHPILOT_API_KEY.
+# Leave empty to generate both on install. Back up the Secret with the data.
+existingSecret: ""
+
+persistence:
+  # Set this to use a pre-provisioned or restored claim.
+  existingClaim: ""
+  size: 1Gi
+  # Leave empty for the cluster's default StorageClass.
+  storageClass: ""
+
+resources: {}
+
+# Use an internal controller and a certificate the Docker workers trust.
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  tlsSecretName: ""

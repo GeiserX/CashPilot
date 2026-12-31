@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "cashpilot.name" . }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "cashpilot.selector" . | nindent 4 }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
