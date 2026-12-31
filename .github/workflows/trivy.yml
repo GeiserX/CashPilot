@@ -110,7 +110,8 @@ jobs:
           - { repo: drumsergio/cashpilot-worker, signer: build.yml }
           - { repo: drumsergio/cashpilot-tunnel, signer: build.yml }
           - { repo: drumsergio/cashpilot-socket-proxy, signer: build.yml }
-          - { repo: drumsergio/cashpilot-browser-chrome, signer: browser-image.yml }
+          # No image until 4.1.0 is out. Remove `first_release` after that.
+          - { repo: drumsergio/cashpilot-browser-chrome, signer: browser-image.yml, first_release: 4.1.0 }
           - { repo: drumsergio/cashpilot-xmrig, signer: xmrig-image.yml }
           - { repo: drumsergio/cashpilot-earnapp, signer: earnapp-image.yml }
           - { repo: drumsergio/cashpilot-anyone, signer: anyone-image.yml }
@@ -120,12 +121,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Is this image out yet
+        id: out
+        if: matrix.first_release
+        env:
+          REPO: ${{ matrix.repo }}
+          FIRST: ${{ matrix.first_release }}
+        run: |
+          set -euo pipefail
+          tags=$(.github/scripts/hub-repository.sh "$REPO")
+          if [[ "$tags" == missing || "$tags" == 0 ]]; then
+            echo "::notice::$REPO has no image yet: $FIRST is its first release. Nothing to scan."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Install Trivy
+        if: "!steps.out.outputs.skip"
         run: .github/trivy/install.sh
       - name: The control fixture must fail
+        if: "!steps.out.outputs.skip"
         run: .github/trivy/control.sh
       # The newest tag on Docker Hub, skipping signature tags (sha256-...).
       - name: Scan the newest published tag on every platform
+        if: "!steps.out.outputs.skip"
         env:
           REPO: ${{ matrix.repo }}
         run: |
@@ -138,11 +155,11 @@ jobs:
       # cannot see that Docker Hub never listed it. This looks it up the way
       # SECURITY.md tells users to, with no copy and no login.
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !steps.out.outputs.skip }}
         with:
           cosign-release: v3.1.6
       - name: Users can find its signature and its provenance
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !steps.out.outputs.skip }}
         env:
           IMAGE: ${{ matrix.repo }}
           WORKFLOW: .github/workflows/${{ matrix.signer }}

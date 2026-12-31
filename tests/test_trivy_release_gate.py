@@ -782,6 +782,79 @@ def test_the_browser_image_is_started_and_scanned_before_any_tag():
     assert browser["publish"]["steps"][found[-1]]["if"] == "needs.plan.outputs.series != ''"
 
 
+def hub(tmp_path, status, body="{}"):
+    """A curl that answers for the browser image as given, and 200 with 7 tags for the rest."""
+    stub(
+        tmp_path,
+        "curl",
+        """while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift ;; http*) url=$1 ;; esac; shift; done
+case "$url" in
+    *cashpilot-browser-chrome*) printf '%s' "$HUB_BODY" >"$out"; printf '%s' "$HUB_STATUS" ;;
+    *) printf '{"count":7}' >"$out"; printf 200 ;;
+esac""",
+    )
+    return {"HUB_STATUS": status, "HUB_BODY": body, "GITHUB_OUTPUT": str(tmp_path / "output")}
+
+
+def test_the_release_names_a_missing_docker_hub_repository(tmp_path):
+    steps = workflow("release")["jobs"]["release"]["steps"]
+    ids = [step.get("id") for step in steps]
+    assert ids.index("repositories") < ids.index("version")
+    check = steps[ids.index("repositories")]["run"]
+    missing = run(tmp_path, check, **hub(tmp_path, "404"))
+    assert missing.returncode != 0
+    assert "Docker Hub has no public repository drumsergio/cashpilot-browser-chrome" in missing.stdout
+    assert run(tmp_path, check, **hub(tmp_path, "200", '{"count":0}')).returncode == 0
+    unclear = run(tmp_path, check, **hub(tmp_path, "503"))
+    assert unclear.returncode != 0
+    assert "answered 503" in unclear.stderr
+
+
+def test_weekly_jobs_skip_the_browser_image_until_its_first_tag(tmp_path):
+    published = workflow("trivy")["jobs"]["published"]
+    first = [image["repo"] for image in published["strategy"]["matrix"]["include"] if "first_release" in image]
+    assert first == ["drumsergio/cashpilot-browser-chrome"]
+    out = next(step for step in published["steps"] if step.get("id") == "out")
+    after = published["steps"][published["steps"].index(out) + 1 :]
+    assert after and all("!steps.out.outputs.skip" in step["if"] for step in after)
+
+    plan = next(step["run"] for step in workflow("browser-image")["jobs"]["plan"]["steps"] if step.get("id") == "plan")
+    stub(tmp_path, "gh", "echo v4.0.5")
+    stub(tmp_path, "docker", "echo unexpected registry read >&2; exit 1")
+    repo = {
+        "REPO": first[0],
+        "FIRST": "4.1.0",
+        "VERSION": "",
+        "GITHUB_REF": "refs/heads/main",
+        "GITHUB_REPOSITORY": "x/y",
+    }
+    for status, body in [("404", "{}"), ("200", '{"count":0}')]:
+        for script in (out["run"], plan):
+            (tmp_path / "output").write_text("")
+            result = run(tmp_path, script, **hub(tmp_path, status, body), **repo)
+            assert result.returncode == 0, result.stderr
+            assert "has no image yet" in result.stdout
+            assert (tmp_path / "output").read_text() == ("skip=true\n" if script is out["run"] else "")
+    # With a tag, or without a clear answer, nothing is skipped.
+    (tmp_path / "output").write_text("")
+    assert run(tmp_path, out["run"], **hub(tmp_path, "200", '{"count":3}'), **repo).returncode == 0
+    assert (tmp_path / "output").read_text() == ""
+    for script in (out["run"], plan):
+        assert run(tmp_path, script, **hub(tmp_path, "503"), **repo).returncode != 0
+
+
+def test_a_pull_request_builds_the_browser_image_without_a_login():
+    browser = workflow("browser-image")
+    assert all("rust/" in path or "browser-image" in path for path in browser["on"]["pull_request"]["paths"])
+    jobs = browser["jobs"]
+    assert jobs["plan"]["if"] == "github.event_name != 'pull_request'"
+    job = jobs["pull-request"]
+    assert job["if"] == "github.event_name == 'pull_request'"
+    text = str(job)
+    assert "secrets." not in text and "push" not in text
+    assert "live-check.sh" in text
+
+
 @pytest.mark.parametrize("version", ["", "v1.2.3", "v1.2.3-rc.1", "invalid"])
 def test_manual_dispatch_only_publishes_run_tags(tmp_path, version):
     jobs = workflow("build")["jobs"]

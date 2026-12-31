@@ -328,6 +328,21 @@ jobs:
         with:
           driver: docker
 
+      # Docker Hub makes no public repository by itself, and the registry only says
+      # "unauthorized" for one that is missing.
+      - name: Every image has its public repository
+        id: repositories
+        if: steps.changes.outputs.ui == 'true' || steps.changes.outputs.worker == 'true'
+        run: |
+          set -euo pipefail
+          for repo in cashpilot-tunnel cashpilot-socket-proxy cashpilot-browser-chrome cashpilot-worker cashpilot; do
+            tags=$(.github/scripts/hub-repository.sh "drumsergio/$repo")
+            if [ "$tags" = missing ]; then
+              echo "::error::Docker Hub has no public repository drumsergio/$repo. Create it, then run this release again."
+              exit 1
+            fi
+          done
+
       - name: Get latest version tag
         id: version
         if: steps.changes.outputs.ui == 'true' || steps.changes.outputs.worker == 'true'
