@@ -354,7 +354,7 @@ These come with a later 4.0 version:
 - The Secure VM on macOS, and commands from your server.
 - Deleting old history. All of it stays for now, so `retentionDays` in `config.json` has no effect.
 
-The Secure VM on Windows and Linux comes after that.
+The Secure VM on Linux is planned for 4.1.
 
 Your earlier Desktop version stays in use, and nothing in its folder changes, when:
 
