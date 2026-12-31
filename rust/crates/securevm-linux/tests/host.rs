@@ -231,7 +231,7 @@ impl Lab {
         };
         let apps = move || -> Vec<LinuxAppSpec> {
             let here = listed.lock().unwrap().clone().unwrap_or_default();
-            let all = [("earnfm", "Earn.fm"), ("proxylite", "ProxyLite")];
+            let all = [("packetstream", "PacketStream"), ("proxylite", "ProxyLite")];
             let all = all.map(|(slug, name)| LinuxAppSpec {
                 slug: slug.to_owned(),
                 name: name.to_owned(),
@@ -626,7 +626,7 @@ fn held_needs_every_fact() {
         // The proof saw no earner, and there is one.
         (
             "an earner",
-            |f| f.worker = answer(&["earnfm"], true),
+            |f| f.worker = answer(&["packetstream"], true),
             "unproven",
         ),
     ];
@@ -639,7 +639,7 @@ fn held_needs_every_fact() {
     }
     let lab = Lab::installed();
     lab.report(|r| r["proof"]["earners"] = json!(1));
-    lab.facts().worker = answer(&["earnfm"], true);
+    lab.facts().worker = answer(&["packetstream"], true);
     assert_eq!(lab.status().fence, "held");
 }
 
@@ -854,13 +854,13 @@ fn the_page_shows_what_the_users_own_removal_did() {
 #[test]
 fn the_question_before_a_removal_names_what_goes_and_what_stays() {
     let lab = Lab::installed();
-    lab.facts().worker = answer(&["earnfm"], true);
+    lab.facts().worker = answer(&["packetstream"], true);
     lab.runs(|argv| match argv.last().map(String::as_str) {
         Some("qemu-system-x86") => ended(0, "install ok installed", ""),
         _ => ended(1, "", ""),
     });
     let plan = lab.app.secure_vm_undo_plan(&Ctx::background()).unwrap();
-    assert_eq!(plan.earners, ["Earn.fm"]);
+    assert_eq!(plan.earners, ["PacketStream"]);
     let pkgs = say("go.linuxvm.kept.pkgs", &[("pkgs", "qemu-system-x86")]);
     assert_eq!(
         plan.kept,
@@ -926,14 +926,20 @@ fn an_earner_goes_in_and_comes_out() {
     assert_eq!(
         placed(&lab),
         [
-            row("earnfm", Placement::None, Tri::No),
+            row("packetstream", Placement::None, Tri::No),
             row("proxylite", Placement::None, Tri::No)
         ]
     );
-    lab.place("earnfm", "vm").unwrap();
-    assert_eq!(lab.calls(), ["ask earnfm", "deploy earnfm for client-1"]);
+    lab.place("packetstream", "vm").unwrap();
+    assert_eq!(
+        lab.calls(),
+        ["ask packetstream", "deploy packetstream for client-1"]
+    );
     let st = lab.status();
-    assert_eq!(placed(&lab)[0], row("earnfm", Placement::Vm, Tri::Unknown));
+    assert_eq!(
+        placed(&lab)[0],
+        row("packetstream", Placement::Vm, Tri::Unknown)
+    );
     let layers = st.apps.unwrap()[0].layers.clone().unwrap();
     assert_eq!(layers, ["secure-vm", "vm-fence"]);
     // The last proof saw no earner, so it says nothing about this one.
@@ -941,15 +947,18 @@ fn an_earner_goes_in_and_comes_out() {
     lab.report(|r| r["proof"]["earners"] = json!(1));
     assert_eq!(lab.status().fence, "held");
     let plan = lab.app.secure_vm_undo_plan(&Ctx::background()).unwrap();
-    assert_eq!(plan.earners, ["Earn.fm"]);
+    assert_eq!(plan.earners, ["PacketStream"]);
 
     // Again: it is there, so nothing is sent.
-    lab.place("earnfm", "vm").unwrap();
-    assert_eq!(lab.calls(), ["ask earnfm"]);
+    lab.place("packetstream", "vm").unwrap();
+    assert_eq!(lab.calls(), ["ask packetstream"]);
 
-    lab.place("earnfm", "host").unwrap();
-    assert_eq!(lab.calls(), ["remove earnfm", "ask earnfm"]);
-    assert_eq!(placed(&lab)[0], row("earnfm", Placement::None, Tri::No));
+    lab.place("packetstream", "host").unwrap();
+    assert_eq!(lab.calls(), ["remove packetstream", "ask packetstream"]);
+    assert_eq!(
+        placed(&lab)[0],
+        row("packetstream", Placement::None, Tri::No)
+    );
     let plan = lab.app.secure_vm_undo_plan(&Ctx::background()).unwrap();
     assert_eq!(plan.earners, [""; 0]);
     // Nothing of that is written anywhere: it could keep a later start back.
@@ -965,12 +974,18 @@ fn an_earner_goes_in_and_comes_out() {
 #[test]
 fn an_old_list_does_not_bring_an_earner_back() {
     let lab = Lab::installed();
-    lab.facts().worker = answer(&["earnfm"], true);
-    lab.facts().inside = vec!["earnfm".into()];
+    lab.facts().worker = answer(&["packetstream"], true);
+    lab.facts().inside = vec!["packetstream".into()];
     lab.report(|r| r["proof"]["earners"] = json!(1));
-    assert_eq!(placed(&lab)[0], row("earnfm", Placement::Vm, Tri::Yes));
-    lab.place("earnfm", "host").unwrap();
-    assert_eq!(placed(&lab)[0], row("earnfm", Placement::None, Tri::No));
+    assert_eq!(
+        placed(&lab)[0],
+        row("packetstream", Placement::Vm, Tri::Yes)
+    );
+    lab.place("packetstream", "host").unwrap();
+    assert_eq!(
+        placed(&lab)[0],
+        row("packetstream", Placement::None, Tri::No)
+    );
 }
 
 /// What is not sure keeps an earner out, each with its own sentence, and nothing is sent.
@@ -1004,7 +1019,7 @@ fn an_earner_goes_in_only_when_everything_is_sure() {
             say("go.linuxvm.notInstalled", &[]),
         ),
         (
-            |lab| *lab.copies.lock().unwrap() = Ok(vec!["earnfm".into()]),
+            |lab| *lab.copies.lock().unwrap() = Ok(vec!["packetstream".into()]),
             say("go.linuxvm.runsHere", &[]),
         ),
         (
@@ -1024,7 +1039,7 @@ fn an_earner_goes_in_only_when_everything_is_sure() {
     for (change, why) in changes {
         let lab = Lab::installed();
         change(&lab);
-        assert_eq!(lab.place("earnfm", "vm").unwrap_err(), why);
+        assert_eq!(lab.place("packetstream", "vm").unwrap_err(), why);
         let calls = lab.calls();
         assert!(!calls.iter().any(|c| c.starts_with("deploy")), "{calls:?}");
     }
@@ -1033,7 +1048,7 @@ fn an_earner_goes_in_only_when_everything_is_sure() {
     assert_eq!(refused, say("go.linuxvm.notAllowed", &[]));
     // A copy of another earner on this computer is no reason.
     *lab.copies.lock().unwrap() = Ok(vec!["proxylite".into()]);
-    lab.place("earnfm", "vm").unwrap();
+    lab.place("packetstream", "vm").unwrap();
     assert_eq!(
         placed(&lab)[1],
         row("proxylite", Placement::Host, Tri::No),
@@ -1047,22 +1062,25 @@ fn a_deploy_without_an_answer_settles_with_the_next_press() {
     for ran in [true, false] {
         let lab = Lab::installed();
         lab.facts().deploy = Some(DeployError::Unknown("no answer in time".into()));
-        let why = lab.place("earnfm", "vm").unwrap_err();
+        let why = lab.place("packetstream", "vm").unwrap_err();
         let placing = say("go.linuxvm.app.placing", &[]);
         assert_eq!(why, format!("{placing} (no answer in time)"));
         lab.calls();
         lab.facts().deploy = None;
         if ran {
-            lab.facts().inside.push("earnfm".into());
+            lab.facts().inside.push("packetstream".into());
         }
-        lab.place("earnfm", "vm").unwrap();
+        lab.place("packetstream", "vm").unwrap();
         let sent = lab.calls().iter().any(|c| c.starts_with("deploy"));
         assert_eq!(sent, !ran, "it is never made twice");
         assert_eq!(placed(&lab)[0].1, Placement::Vm);
     }
     let lab = Lab::installed();
     lab.facts().deploy = Some(DeployError::Refused("no such image".into()));
-    assert_eq!(lab.place("earnfm", "vm").unwrap_err(), "no such image");
+    assert_eq!(
+        lab.place("packetstream", "vm").unwrap_err(),
+        "no such image"
+    );
     assert_eq!(placed(&lab)[0].1, Placement::None);
 }
 
@@ -1070,8 +1088,8 @@ fn a_deploy_without_an_answer_settles_with_the_next_press() {
 #[test]
 fn an_earner_is_out_only_when_the_vm_says_so() {
     let lab = Lab::installed();
-    lab.facts().worker = answer(&["earnfm"], true);
-    lab.facts().inside = vec!["earnfm".into()];
+    lab.facts().worker = answer(&["packetstream"], true);
+    lab.facts().inside = vec!["packetstream".into()];
     for (answer, why) in [
         (
             Ok(Removal::Partly("a copy".into())),
@@ -1088,13 +1106,13 @@ fn an_earner_is_out_only_when_the_vm_says_so() {
         ),
     ] {
         lab.facts().remove = Some(answer);
-        assert_eq!(lab.place("earnfm", "host").unwrap_err(), why);
+        assert_eq!(lab.place("packetstream", "host").unwrap_err(), why);
         assert_eq!(placed(&lab)[0].1, Placement::Vm);
     }
     // It was gone already.
     lab.facts().inside.clear();
     lab.facts().remove = Some(Ok(Removal::Code(404)));
-    lab.place("earnfm", "host").unwrap();
+    lab.place("packetstream", "host").unwrap();
     assert_eq!(placed(&lab)[0].1, Placement::None);
 }
 
@@ -1103,16 +1121,19 @@ fn an_earner_is_out_only_when_the_vm_says_so() {
 #[test]
 fn a_cut_vm_keeps_its_earners_on_the_page() {
     let lab = Lab::installed();
-    lab.facts().worker = answer(&["earnfm"], true);
-    lab.facts().inside = vec!["earnfm".into()];
+    lab.facts().worker = answer(&["packetstream"], true);
+    lab.facts().inside = vec!["packetstream".into()];
     lab.status();
     lab.report(|r| r["tap"] = json!("down"));
-    assert_eq!(placed(&lab)[0], row("earnfm", Placement::Vm, Tri::Unknown));
-    let refused = lab.place("earnfm", "host").unwrap_err();
+    assert_eq!(
+        placed(&lab)[0],
+        row("packetstream", Placement::Vm, Tri::Unknown)
+    );
+    let refused = lab.place("packetstream", "host").unwrap_err();
     assert_eq!(refused, say("go.linuxvm.cut", &[]));
     assert_eq!(lab.calls(), [""; 0]);
     let plan = lab.app.secure_vm_undo_plan(&Ctx::background()).unwrap();
-    assert_eq!(plan.earners, ["Earn.fm"]);
+    assert_eq!(plan.earners, ["PacketStream"]);
 }
 
 /// Until a setup is done or undone, each row is locked and says how to go on.
@@ -1130,15 +1151,23 @@ fn an_unfinished_setup_locks_every_row() {
     assert!(placed(&lab).iter().all(|(_, _, _, locked)| !locked));
 }
 
-/// The provider ended a service that is in the VM: it is not on offer, and it can be taken out.
+/// An earner in the VM that is not on offer any more, because the service ended or the terms of the
+/// provider are not clear, can be taken out and never put in again.
 #[test]
 fn an_earner_that_is_not_on_offer_can_still_be_taken_out() {
-    let lab = Lab::installed();
-    lab.facts().worker = answer(&["repocket"], true);
-    lab.facts().inside = vec!["repocket".into()];
-    assert_eq!(placed(&lab)[2], row("repocket", Placement::Vm, Tri::Yes));
-    lab.place("repocket", "host").unwrap();
-    assert_eq!(placed(&lab).len(), 2);
+    for slug in ["earnfm", "proxybase", "repocket"] {
+        let lab = Lab::installed();
+        lab.facts().worker = answer(&[slug], true);
+        lab.facts().inside = vec![slug.into()];
+        assert_eq!(placed(&lab)[2], row(slug, Placement::Vm, Tri::Yes));
+        lab.place(slug, "host").unwrap();
+        assert_eq!(placed(&lab).len(), 2);
+        let sent = lab.calls();
+        let refused = lab.place(slug, "vm").unwrap_err();
+        assert_eq!(refused, say("go.linuxvm.notAllowed", &[]));
+        assert_eq!(sent, [format!("remove {slug}"), format!("ask {slug}")]);
+        assert!(lab.calls().is_empty(), "nothing is sent for {slug}");
+    }
 }
 
 #[test]
@@ -1271,19 +1300,20 @@ fn the_worker_is_asked_with_the_key_and_only_a_clean_answer_counts() {
     let ok =
         |body: &str| format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n{body}");
     let me = ok(r#"{"name": "x", "client_id": "c", "docker_available": true}"#);
-    let list = ok(r#"[{"slug": "earnfm", "name": "cashpilot-earnfm", "status": "running"}]"#);
+    let list =
+        ok(r#"[{"slug": "packetstream", "name": "cashpilot-packetstream", "status": "running"}]"#);
 
     let (target, served) = worker(vec![me.clone(), list]);
     let got = client::ask(&target, &key, uid).unwrap();
     assert!(got.status.docker);
-    assert_eq!(got.containers.unwrap()[0].slug, "earnfm");
+    assert_eq!(got.containers.unwrap()[0].slug, "packetstream");
     let asked = served.join().unwrap();
     assert!(asked[0].starts_with("GET /api/status HTTP/1.0\r\n"));
     assert!(asked[1].starts_with("GET /api/containers HTTP/1.0\r\n"));
     let bearer = format!("\r\nAuthorization: Bearer {fixture}\r\n");
     assert!(asked.iter().all(|a| a.contains(&bearer)));
 
-    let odd = ok(r#"[{"slug": "earnfm", "name": "other"}]"#);
+    let odd = ok(r#"[{"slug": "packetstream", "name": "other"}]"#);
     let (target, served) = worker(vec![me, odd]);
     assert!(client::ask(&target, &key, uid).unwrap().containers.is_err());
     served.join().unwrap();
@@ -1334,10 +1364,12 @@ fn an_earner_is_asked_for_made_and_removed_over_the_wire() {
         (503, json!({}), None),
     ] {
         let (target, served) = worker(vec![say_now(code, &body.to_string())]);
-        let got = client::presence(&target, &key, uid, "earnfm");
+        let got = client::presence(&target, &key, uid, "packetstream");
         assert_eq!(got.ok(), found, "{body}");
         let asked = served.join().unwrap();
-        assert!(asked[0].starts_with("GET /api/containers/earnfm/deploy-checked HTTP/1.0\r\n"));
+        assert!(
+            asked[0].starts_with("GET /api/containers/packetstream/deploy-checked HTTP/1.0\r\n")
+        );
     }
 
     let login = format!("fixture-{}", 7);
@@ -1380,20 +1412,22 @@ fn an_earner_is_asked_for_made_and_removed_over_the_wire() {
     ] {
         let (target, served) = worker(vec![say_now(code, &body.to_string())]);
         assert_eq!(
-            client::deploy(&target, &key, uid, "earnfm", &deploy),
+            client::deploy(&target, &key, uid, "packetstream", &deploy),
             end,
             "{body}"
         );
         let asked = served.join().unwrap();
-        assert!(asked[0].starts_with("POST /api/containers/earnfm/deploy-checked HTTP/1.0\r\n"));
+        assert!(
+            asked[0].starts_with("POST /api/containers/packetstream/deploy-checked HTTP/1.0\r\n")
+        );
         assert!(asked[0].ends_with(&format!("\r\n\r\n{}", json!({"env": {"LOGIN": login}}))));
     }
     // The worker took it and went away: it may run. Nobody was there: it does not.
     let (target, served) = worker(vec![String::new()]);
-    let lost = client::deploy(&target, &key, uid, "earnfm", &deploy);
+    let lost = client::deploy(&target, &key, uid, "packetstream", &deploy);
     assert!(matches!(lost, Err(DeployError::Unknown(_))), "{lost:?}");
     served.join().unwrap();
-    let closed = client::deploy(&target, &key, uid, "earnfm", &deploy);
+    let closed = client::deploy(&target, &key, uid, "packetstream", &deploy);
     assert!(matches!(closed, Err(DeployError::Refused(_))), "{closed:?}");
 
     for (code, body, end) in [
@@ -1412,10 +1446,10 @@ fn an_earner_is_asked_for_made_and_removed_over_the_wire() {
         (404, json!({}), Removal::Code(404)),
     ] {
         let (target, served) = worker(vec![say_now(code, &body.to_string())]);
-        let got = client::remove(&target, &key, uid, "earnfm").unwrap();
+        let got = client::remove(&target, &key, uid, "packetstream").unwrap();
         assert_eq!(got, end, "{body}");
         let asked = served.join().unwrap();
-        assert!(asked[0].starts_with("DELETE /api/containers/earnfm HTTP/1.0\r\n"));
+        assert!(asked[0].starts_with("DELETE /api/containers/packetstream HTTP/1.0\r\n"));
     }
 }
 

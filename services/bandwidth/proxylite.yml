@@ -17,6 +17,15 @@ referral:
   bonus:
     referrer: "15% of their earnings for life"
 
+# The provider's own user agreement (in Russian, of 2 September 2022), read in
+# full on 2026-12-31. No ban on virtual machines or emulators. It describes only
+# the Windows and Android programs, not the Docker client that the home page
+# offers, and it is open only to people in the CIS countries or India.
+terms:
+  url: "https://app.proxylite.ru/legal/proxylite_android_user_agreement.pdf"
+  checked: "2026-12-31"
+  vm: allowed
+
 docker:
   image: proxylite/proxyservice:latest@sha256:e6da7e1793a0777b2c4aea2fe69ed7d7aa664777857271b19dc3d72405b86133
   platforms: [linux/amd64]

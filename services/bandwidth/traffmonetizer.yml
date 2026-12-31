@@ -18,6 +18,14 @@ referral:
   bonus:
     referrer: "10% of every payout they request"
 
+# The provider's own terms, read in full on 2026-12-31. No ban on virtual
+# machines. They ask for a residential IP address and a device you own, and
+# they do not allow "any servers, VPNs, or proxy services with the Application".
+terms:
+  url: "https://traffmonetizer.io/terms-of-service"
+  checked: "2026-12-31"
+  vm: allowed
+
 docker:
   image: traffmonetizer/cli_v2:latest@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4
   # Docker Hub labels every tag of this image linux/amd64, including the two

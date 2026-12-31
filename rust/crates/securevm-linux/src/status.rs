@@ -7,7 +7,7 @@ use crate::files::{
     GuardProof, GuardState, GuardStatus, Guest, GuestPath, Install, Phase, Route, Rules,
     STEP_GUEST_FENCE, STEP_PROOF, Tap, proof_steps,
 };
-use crate::{LinuxAppSpec, is_allowed, linux_cost};
+use crate::{LinuxAppSpec, can_leave, is_allowed, linux_cost};
 use cashpilot_desktop_app::i18n;
 use cashpilot_desktop_app::securevm::{
     Placement, SecureVmApp, SecureVmCut, SecureVmNetCheck, SecureVmStatus, Tri, guest_layers,
@@ -375,7 +375,9 @@ pub fn rows(
         name: c.slug.clone(),
         ..LinuxAppSpec::default()
     });
-    let all = apps.iter().cloned().chain(others);
+    let others = others.filter(|app| can_leave(&app.slug));
+    let on_offer = apps.iter().filter(|app| is_allowed(&app.slug));
+    let all = on_offer.cloned().chain(others);
     let row = |app: LinuxAppSpec| {
         let inside = listed.iter().find(|c| c.slug == app.slug);
         let (installed, running) = match (now, inside) {
@@ -409,7 +411,7 @@ pub fn rows(
             ..SecureVmApp::default()
         }
     };
-    all.filter(|app| is_allowed(&app.slug)).map(row).collect()
+    all.map(row).collect()
 }
 
 /// The three facts that the network rests on, each for itself. What was not asked is unknown,

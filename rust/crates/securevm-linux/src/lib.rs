@@ -19,8 +19,8 @@ pub mod status;
 
 use cashpilot_desktop_app::i18n::{self, say};
 use cashpilot_desktop_app::securevm::{
-    PlaceError, Placement, ProgressFn, SecureVmApp, SecureVmCost, SecureVmCut, SecureVmEngine,
-    SecureVmNetCheck, SecureVmStatus, Tri, guest_layers,
+    LINUX_VM_TAKE_OUT_ONLY, PlaceError, Placement, ProgressFn, SecureVmApp, SecureVmCost,
+    SecureVmCut, SecureVmEngine, SecureVmNetCheck, SecureVmStatus, Tri, guest_layers,
 };
 use cashpilot_desktop_app::securevm_sweep::{HostCopySweeper, HostScan};
 use cashpilot_securevm_core::types::{FENCE_UNPROVEN, NET_ABSENT, Proof, RemoveResult, UndoPlan};
@@ -31,9 +31,6 @@ use std::sync::{Arc, Mutex};
 
 /// `allow.go:22 Slugs`: earners allowed in the Linux Secure VM.
 pub use cashpilot_desktop_app::securevm::LINUX_VM_SLUGS as ALLOW_SLUGS;
-
-/// `allow.go:52 Collisions`: catalog slugs that start with an allowlisted slug + `-`.
-pub const COLLISIONS: &[&str] = &["proxybase-xyz"];
 
 /// `allow.go:56-61` container labels.
 pub const LABEL_SERVICE: &str = "cashpilot.service";
@@ -46,15 +43,17 @@ pub fn is_allowed(slug: &str) -> bool {
     ALLOW_SLUGS.contains(&slug)
 }
 
+/// Whether an earner in the VM shows there and can be taken out.
+pub fn can_leave(slug: &str) -> bool {
+    is_allowed(slug) || LINUX_VM_TAKE_OUT_ONLY.contains(&slug)
+}
+
 /// `allow.go:38 Images`.
 pub fn allow_image(slug: &str) -> Option<&'static str> {
     match slug {
-        "earnfm" => Some("earnfm/earnfm-client"),
         "packetstream" => Some("packetstream/psclient"),
-        "proxybase" => Some("ghcr.io/proxybaseorg/peer-cli"),
         "proxylite" => Some("proxylite/proxyservice"),
         "proxyrack" => Some("proxyrack/pop"),
-        "repocket" => Some("repocket/repocket"),
         "traffmonetizer" => Some("traffmonetizer/cli_v2"),
         _ => None,
     }
@@ -520,7 +519,11 @@ impl SecureVmEngine for LinuxVmEngine {
         where_: Placement,
         progress: &ProgressFn<'_>,
     ) -> Result<(), PlaceError> {
-        if !is_allowed(slug) {
+        let known = match where_ {
+            Placement::Vm => is_allowed(slug),
+            Placement::Host | Placement::None => can_leave(slug),
+        };
+        if !known {
             return Err(PlaceError::Other(say("go.linuxvm.notAllowed", &[])));
         }
         if where_ == Placement::Vm {

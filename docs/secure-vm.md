@@ -250,11 +250,12 @@ installs the VM. It then shows the state of the fence and its last proof, and it
 can start, stop and remove the VM.
 
 When the fence holds, the same page can put an earner in the VM. It offers only
-the services that Desktop allows in the VM, and it needs their login saved in
-Desktop. While the VM is installed, those services run in the VM or nowhere:
-Desktop does not start them on the computer itself. **Take it out of the VM**
-removes an earner from the VM. After you remove the VM, Desktop can start them
-on the computer again.
+PacketStream, ProxyLite, ProxyRack and Traffmonetizer: a service gets on that
+list only after a person read its terms and found no ban on virtual machines.
+The earner's login must be saved in Desktop. While the VM is installed, those
+services run in the VM or nowhere: Desktop does not start them on the computer
+itself. **Take it out of the VM** removes an earner from the VM. After you
+remove the VM, Desktop can start them on the computer again.
 
 The guest comes back by itself after a crash, and after the guard kills it.
 The guard kills the guest only when it cannot take the guest's link down. It

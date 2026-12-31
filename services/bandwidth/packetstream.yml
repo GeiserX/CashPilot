@@ -19,6 +19,14 @@ referral:
     referrer: "20% of their bandwidth earnings (limited-time Packeter bonus)"
     referee: "10% bonus credit on your first card or PayPal deposit (proxy customers)"
 
+# The provider's own terms, read in full on 2026-12-31. No ban on virtual
+# machines: on Linux the app "runs in Docker", "only on a device and internet
+# connection you own or are authorized to use".
+terms:
+  url: "https://packetstream.io/terms-of-service/"
+  checked: "2026-12-31"
+  vm: allowed
+
 docker:
   image: packetstream/psclient:v2.5.2@sha256:d606cb554996f6d08952bf102f46f48c13776d5fc70f05e5292b5d9bf1e1a522
   platforms: [linux/amd64, linux/arm64, linux/arm/v7, linux/arm/v6]

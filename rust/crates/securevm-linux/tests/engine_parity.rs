@@ -16,14 +16,14 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 #[test]
 fn allowlist_repository_and_names_match_go() {
-    assert_eq!(ALLOW_SLUGS.len(), 7);
-    assert!(is_allowed("earnfm"));
+    assert_eq!(ALLOW_SLUGS.len(), 4);
+    assert!(is_allowed("packetstream"));
     assert!(is_allowed("traffmonetizer"));
-    assert!(!is_allowed("proxybase-xyz"));
-    assert_eq!(allow_image("earnfm"), Some("earnfm/earnfm-client"));
+    assert!(!is_allowed("proxybase"));
+    assert_eq!(allow_image("packetstream"), Some("packetstream/psclient"));
     assert_eq!(
-        repository("docker.io/earnfm/earnfm-client:latest"),
-        "earnfm/earnfm-client"
+        repository("docker.io/packetstream/psclient:latest"),
+        "packetstream/psclient"
     );
     assert_eq!(
         repository("ghcr.io/ProxyBaseOrg/peer-cli@sha256:abcd"),
@@ -58,7 +58,7 @@ fn linux_engine_status_place_refusal_undo_plan_and_remove_host_copies() {
             Box::new(move |_| {
                 let copies = if *hhc1.lock().unwrap() {
                     vec![HostCopy {
-                        slug: "earnfm".into(),
+                        slug: "packetstream".into(),
                         container_id: "cid-1".into(),
                         managed: true,
                         engine: checked_engine(),
@@ -100,7 +100,7 @@ fn linux_engine_status_place_refusal_undo_plan_and_remove_host_copies() {
         Box::new(move |_| {
             let copies = if *hhc3.lock().unwrap() {
                 vec![HostCopy {
-                    slug: "earnfm".into(),
+                    slug: "packetstream".into(),
                     container_id: "cid-1".into(),
                     managed: true,
                     engine: checked_engine(),
@@ -116,7 +116,7 @@ fn linux_engine_status_place_refusal_undo_plan_and_remove_host_copies() {
         }),
         Box::new(|| {
             vec![LinuxAppSpec {
-                slug: "earnfm".into(),
+                slug: "packetstream".into(),
                 name: "EarnFM".into(),
                 on_host: true,
                 placement_record: String::new(),
@@ -135,7 +135,7 @@ fn linux_engine_status_place_refusal_undo_plan_and_remove_host_copies() {
         }),
         Box::new(|_| {
             Ok(cashpilot_securevm_core::types::UndoPlan {
-                earners: vec!["earnfm".into()],
+                earners: vec!["packetstream".into()],
                 kept: vec!["settings: kept".into()],
             })
         }),
@@ -151,25 +151,28 @@ fn linux_engine_status_place_refusal_undo_plan_and_remove_host_copies() {
     // R07: Place into VM refused while host copy exists.
     assert!(
         engine
-            .place(&ctx, "earnfm", Placement::Vm, &|_, _| {})
+            .place(&ctx, "packetstream", Placement::Vm, &|_, _| {})
             .is_err()
     );
 
     // R12: RemoveHostCopies removes the managed host copy.
-    assert_eq!(engine.remove_host_copies(&ctx).unwrap(), vec!["earnfm"]);
+    assert_eq!(
+        engine.remove_host_copies(&ctx).unwrap(),
+        vec!["packetstream"]
+    );
     assert!(!engine.status(&ctx).remove_host_copies);
 
     // Now Place into VM succeeds.
     engine
-        .place(&ctx, "earnfm", Placement::Vm, &|_, _| {})
+        .place(&ctx, "packetstream", Placement::Vm, &|_, _| {})
         .unwrap();
 
     // R08: UndoPlan returns preview.
     let up = engine.undo_plan(&ctx).unwrap();
-    assert_eq!(up.earners, vec!["earnfm"]);
+    assert_eq!(up.earners, vec!["packetstream"]);
 
     // R09: OpenScreen refused because Linux VM has no screen.
-    assert!(engine.open_screen(&ctx, "earnfm").is_err());
+    assert!(engine.open_screen(&ctx, "packetstream").is_err());
 }
 
 fn checked_engine() -> EngineRef {
@@ -246,7 +249,7 @@ fn removing_the_host_copies_runs_install_once_the_locks_are_free() {
             };
             if listed.load(Ordering::SeqCst) {
                 scan.copies.push(HostCopy {
-                    slug: "earnfm".into(),
+                    slug: "packetstream".into(),
                     container_id: "cid-1".into(),
                     managed: true,
                     engine: checked_engine(),
@@ -284,7 +287,7 @@ fn removing_the_host_copies_runs_install_once_the_locks_are_free() {
         bindings
             .secure_vm_remove_host_copies(&Ctx::background())
             .unwrap(),
-        ["earnfm"]
+        ["packetstream"]
     );
     assert!(!present.load(Ordering::SeqCst));
     assert_eq!(installs.load(Ordering::SeqCst), 1);
@@ -344,7 +347,9 @@ fn the_status_shows_the_progress_of_every_action() {
     idle();
     engine.undo(&ctx, &sink).1.unwrap();
     idle();
-    engine.place(&ctx, "earnfm", Placement::Vm, &sink).unwrap();
+    engine
+        .place(&ctx, "packetstream", Placement::Vm, &sink)
+        .unwrap();
     idle();
 
     let want = [

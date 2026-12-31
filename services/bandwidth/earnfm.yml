@@ -17,6 +17,14 @@ referral:
     referrer: "10% of their earnings for life"
     referee: "$5 starting balance"
 
+# The provider's own terms (of 30 July 2023), read in full in a browser on
+# 2026-12-31. They say nothing about virtual machines, containers, servers or
+# emulators.
+terms:
+  url: "https://earn.fm/en/terms"
+  checked: "2026-12-31"
+  vm: allowed
+
 docker:
   image: earnfm/earnfm-client:latest@sha256:9c125237983539f2e7b898be9d7c2432735b08a41e74149f8310a0c6973a75bd
   platforms: [linux/amd64, linux/arm64, linux/arm/v7]

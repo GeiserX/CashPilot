@@ -3,7 +3,7 @@
 mod support;
 
 use cashpilot_desktop_app::i18n::say;
-use cashpilot_desktop_app::securevm::LinuxVmRecord;
+use cashpilot_desktop_app::securevm::{LINUX_VM_SLUGS, LINUX_VM_TAKE_OUT_ONLY, LinuxVmRecord};
 use cashpilot_desktop_services::DesktopCatalogProvider;
 use cashpilot_desktop_start::deploy::Choice;
 use cashpilot_desktop_start::vm::VmEarner;
@@ -41,7 +41,7 @@ fn open(docker: &FakeDocker, dir: &Path) -> Started {
     let mut parts = parts(docker.port, Arc::new(keychain()));
     let gone = RACK
         .replace("Rack", "Gone")
-        .replace("proxyrack", "repocket")
+        .replace("proxyrack", "proxylite")
         .replace("status: active", "status: dead");
     let other = RACK
         .replace("Rack", "Other")
@@ -58,6 +58,24 @@ fn open(docker: &FakeDocker, dir: &Path) -> Started {
         .start(options(dir, false), &Handle::current(), &a_turn())
         .unwrap();
     app
+}
+
+/// A provider goes into the VM only after a person read its terms and found no ban: the catalog says
+/// which page, on which day, and `allowed`. "Ambiguous" and "refused" keep it out.
+#[test]
+fn every_earner_of_the_vm_has_terms_that_allow_it() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../services");
+    let catalog = cashpilot_catalog::Catalog::load(&root).unwrap();
+    for slug in LINUX_VM_SLUGS {
+        let terms = &catalog.get(slug).expect(slug).data()["terms"];
+        assert_eq!(terms["vm"], "allowed", "{slug}");
+        let url = terms["url"].as_str().unwrap_or_default();
+        assert!(url.starts_with("https://"), "{slug} has no link");
+        let read = terms["checked"].as_str().unwrap_or_default();
+        let day = read.parse::<chrono::NaiveDate>();
+        assert!(day.is_ok(), "{slug} has no day");
+        assert!(!LINUX_VM_TAKE_OUT_ONLY.contains(slug), "{slug} is in both");
+    }
 }
 
 fn login(key: &str) -> BTreeMap<String, String> {
@@ -105,11 +123,12 @@ async fn the_deploy_for_the_vm_comes_from_what_is_saved() {
     assert_eq!(refused("proxyrack"), say("go.linuxvm.saveSettings", &[]));
     assert_eq!(refused("honeygain"), say("go.linuxvm.notAllowed", &[]));
     assert_eq!(refused("nobody"), say("go.linuxvm.notAllowed", &[]));
+    assert_eq!(refused("earnfm"), say("go.linuxvm.notAllowed", &[]));
 
     let key = format!("fixture-{}", 7);
     app.save_credentials("proxyrack", &login(&key)).unwrap();
-    app.save_credentials("repocket", &login(&key)).unwrap();
-    assert!(refused("repocket").contains("no longer available"));
+    app.save_credentials("proxylite", &login(&key)).unwrap();
+    assert!(refused("proxylite").contains("no longer available"));
     let made = deploy("proxyrack").unwrap();
     assert_eq!(made.hide, [key.clone()]);
     let body: Value = serde_json::from_slice(&made.body).unwrap();

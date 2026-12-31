@@ -2817,7 +2817,7 @@ fn refusal(app: &DesktopApp, slug: &str, leaving: Option<i64>) -> Option<&'stati
 /// other service starts as before.
 #[tokio::test]
 async fn an_earner_of_the_secure_vm_does_not_start_on_this_computer() {
-    use cashpilot_desktop_app::securevm::{LINUX_VM_SLUGS, LinuxVmRecord};
+    use cashpilot_desktop_app::securevm::{LINUX_VM_SLUGS, LINUX_VM_TAKE_OUT_ONLY, LinuxVmRecord};
     let dir = TempDir::new().unwrap();
     let (app, _) = started_app(&dir);
     let root = TempDir::new().unwrap();
@@ -2826,7 +2826,7 @@ async fn an_earner_of_the_secure_vm_does_not_start_on_this_computer() {
         path: path.clone(),
         uid: 1000,
     });
-    assert_eq!(refusal(&app, "earnfm", None), None, "there is no VM");
+    assert_eq!(refusal(&app, "packetstream", None), None, "there is no VM");
     for (record, kept) in [
         (r#"{"owner_uid":1000,"phase":"installing"}"#, true),
         (r#"{"owner_uid":1000,"phase":"ready"}"#, true),
@@ -2845,17 +2845,22 @@ async fn an_earner_of_the_secure_vm_does_not_start_on_this_computer() {
             let code = refusal(&app, slug, None);
             assert_eq!(code, kept.then_some("in_secure_vm"), "{record} {slug}");
         }
-        assert_eq!(refusal(&app, "honeygain", None), None, "{record}");
+        // Those that can only be taken out of the VM would run nowhere else.
+        for slug in LINUX_VM_TAKE_OUT_ONLY.iter().chain(&["honeygain"]) {
+            assert_eq!(refusal(&app, slug, None), None, "{record} {slug}");
+        }
     }
     // No confirmed way out of a route lets it start here either, and the user reads why.
-    set_route(&app, "earnfm", 3);
-    let refused = app.direct_start_allowed("earnfm", Some(3)).unwrap_err();
+    set_route(&app, "packetstream", 3);
+    let refused = app
+        .direct_start_allowed("packetstream", Some(3))
+        .unwrap_err();
     assert!(!refused.is_unknown());
     assert!(refused.message.contains("Secure VM"), "{}", refused.message);
     // A folder in its place cannot be read as a file.
     std::fs::remove_file(&path).unwrap();
     std::fs::create_dir(&path).unwrap();
-    assert_eq!(refusal(&app, "earnfm", None), Some("in_secure_vm"));
+    assert_eq!(refusal(&app, "packetstream", None), Some("in_secure_vm"));
 }
 
 /// Proxy-only is on when the environment or the saved setting says so, and the start check,
