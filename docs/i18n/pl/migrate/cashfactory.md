@@ -78,7 +78,7 @@ je w **Settings** (Ustawienia). Dla każdej innej usługi dodaj dane logowania d
 Zaimportowane dane logowania są zapisane, ale jeszcze nieużywane, bo nic ich nie sprawdziło.
 Zbieranie zaczyna się, gdy wdrożysz usługę albo gdy naciśniesz **Save** (Zapisz) na
 jej karcie w **Settings > Earnings collection** (Ustawienia > Zbieranie zarobków). Do tego czasu karta pokazuje
-**Imported, waiting** (Zaimportowane, oczekuje).
+**Imported, waiting** (Zaimportowane, czeka).
 
 ## Bezpieczeństwo { #safety }
 

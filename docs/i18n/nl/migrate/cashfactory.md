@@ -77,7 +77,7 @@ dus CashPilotClub vult ook hun inloggegevens voor de inkomsten in, tenzij je die
 Een geïmporteerde login wordt opgeslagen maar nog niet gebruikt, omdat niets hem heeft gecontroleerd.
 Het verzamelen begint wanneer je de dienst uitrolt, of wanneer je op **Save** (Opslaan) drukt op
 de kaart ervan in **Settings > Earnings collection** (Instellingen > Inkomsten verzamelen). Tot die tijd toont de kaart
-**Imported, waiting** (Geïmporteerd, in afwachting).
+**Imported, waiting** (Geïmporteerd, wacht).
 
 ## Veiligheid { #safety }
 
