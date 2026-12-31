@@ -2654,6 +2654,10 @@ proof_due() {
   [[ "$pj" =~ \"gen\":\ *([0-9]+) ]] && pgen=${BASH_REMATCH[1]}
   [[ "$pj" =~ \"checked_at\":\ *([0-9]+) ]] && pat=${BASH_REMATCH[1]}
   [[ "$pj" =~ \"ok\":\ *(true|false) ]] && pok=${BASH_REMATCH[1]}
+  # A time still to come was written before the clock went back: it says
+  # nothing about how old the run is, so it counts as long ago.
+  [ "$at" -le "$now" ] || at=0
+  [ "$pat" -le "$now" ] || pat=0
   # Started for this gen and never finished (it timed out): again after 5 minutes.
   if [ "$agen" = "$gen" ] && { [ "$pgen" != "$gen" ] || [ "$pat" -lt "$at" ]; }; then
     [ $((now - at)) -ge 300 ]

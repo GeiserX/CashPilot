@@ -5498,6 +5498,10 @@ touch "$T/vpn"; rc=0; guard_pass || rc=$?; echo "then rc=$rc"; cat "$CALLS"; sed
         ("proof 2 true 0; attempt 100 3", False),  # timed out for this gen: wait
         ("proof 2 true 0; attempt 400 3", True),
         ("proof 2 true 0; attempt 100 2", True),  # dropped for an old gen
+        # The clock went back since: the time says nothing about the age.
+        ("proof 3 true -4000", True),
+        ("proof 3 false -4000", True),
+        ("proof 2 true 0; attempt -4000 3", True),
     ],
 )
 def test_when_the_guard_starts_a_proof(setup, due):
