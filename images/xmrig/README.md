@@ -27,7 +27,7 @@ docker run -d --name xmrig \
   --cap-drop ALL --security-opt no-new-privileges:true --pids-limit 512 --init \
   --dns 1.1.1.1 \
   --restart unless-stopped \
-  drumsergio/cashpilot-xmrig:6.27.0-r3 \
+  drumsergio/cashpilot-xmrig:6.27.0-r4 \
   -o pool.supportxmr.com:3333 -u <your Monero address> -p <worker name> \
   --donate-level=1 --randomx-wrmsr=-1 --http-port=18088 --threads=2
 ```
@@ -40,7 +40,7 @@ The health check passes while XMRig's local HTTP API answers and its pool connec
 
 ## Tags
 
-- `<xmrig version>-r<revision>`, for example `6.27.0-r3`: never changes once pushed. Pin this one.
+- `<xmrig version>-r<revision>`, for example `6.27.0-r4`: never changes once pushed. Pin this one.
 - `<xmrig version>`, for example `6.27.0`: the newest revision of that XMRig version.
 
 There is no `latest` tag. Platforms: `linux/amd64`, `linux/arm64`. Each one is compiled on a runner of its own architecture, with no emulation.

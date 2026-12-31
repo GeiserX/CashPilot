@@ -912,7 +912,7 @@ async fn runtime_version_matches_3x() {
         );
         if path != "/login" {
             assert!(
-                html.contains(&format!("CashPilotClub {display}</span>")),
+                html.contains(&format!("CashPilot Club {display}</span>")),
                 "{path} {display}"
             );
         }

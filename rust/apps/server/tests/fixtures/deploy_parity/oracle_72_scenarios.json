@@ -1084,7 +1084,7 @@
         [
           409,
           {
-            "detail": "Sia (hostd) runs only on the machine that holds its wallet. Deploy it from CashPilotClub Desktop on that machine. CashPilotClub cleared the saved seed phrase that you supplied."
+            "detail": "Sia (hostd) runs only on the machine that holds its wallet. Deploy it from CashPilot Club Desktop on that machine. CashPilotClub cleared the saved seed phrase that you supplied."
           }
         ]
       ]
@@ -1105,7 +1105,7 @@
         [
           409,
           {
-            "detail": "Sia (hostd) runs only on the machine that holds its wallet. Deploy it from CashPilotClub Desktop on that machine."
+            "detail": "Sia (hostd) runs only on the machine that holds its wallet. Deploy it from CashPilot Club Desktop on that machine."
           }
         ]
       ]
@@ -1261,7 +1261,7 @@
         [
           409,
           {
-            "detail": "Sia (hostd) runs only on the machine that holds its wallet. Deploy it from CashPilotClub Desktop on that machine. CashPilotClub cleared the saved seed phrase that you supplied."
+            "detail": "Sia (hostd) runs only on the machine that holds its wallet. Deploy it from CashPilot Club Desktop on that machine. CashPilotClub cleared the saved seed phrase that you supplied."
           }
         ]
       ]
@@ -1307,7 +1307,7 @@
         [
           409,
           {
-            "detail": "Sia (hostd) solo se ejecuta en la m\u00e1quina que guarda su billetera. Despli\u00e9galo desde CashPilotClub Desktop en esa m\u00e1quina. CashPilotClub cleared the saved seed phrase that you supplied."
+            "detail": "Sia (hostd) solo se ejecuta en la m\u00e1quina que guarda su billetera. Despli\u00e9galo desde CashPilot Club Desktop en esa m\u00e1quina. CashPilotClub cleared the saved seed phrase that you supplied."
           }
         ]
       ]
@@ -1355,7 +1355,7 @@
         [
           409,
           {
-            "detail": "Sia (hostd) runs only on the machine that holds its wallet. Deploy it from CashPilotClub Desktop on that machine. CashPilotClub kept a saved seed phrase because it could be your only copy. If the wallet is in CashPilotClub Desktop, use \"Reveal seed phrase\" there to see it. To clear the saved copy, choose \"Use a wallet I already have\" and enter the phrase."
+            "detail": "Sia (hostd) runs only on the machine that holds its wallet. Deploy it from CashPilot Club Desktop on that machine. CashPilotClub kept a saved seed phrase because it could be your only copy. If the wallet is in CashPilotClub Desktop, use \"Reveal seed phrase\" there to see it. To clear the saved copy, choose \"Use a wallet I already have\" and enter the phrase."
           }
         ]
       ]
@@ -1403,7 +1403,7 @@
         [
           409,
           {
-            "detail": "Sia (hostd) solo se ejecuta en la m\u00e1quina que guarda su billetera. Despli\u00e9galo desde CashPilotClub Desktop en esa m\u00e1quina. CashPilotClub kept a saved seed phrase because it could be your only copy. If the wallet is in CashPilotClub Desktop, use \"Reveal seed phrase\" there to see it. To clear the saved copy, choose \"Use a wallet I already have\" and enter the phrase."
+            "detail": "Sia (hostd) solo se ejecuta en la m\u00e1quina que guarda su billetera. Despli\u00e9galo desde CashPilot Club Desktop en esa m\u00e1quina. CashPilotClub kept a saved seed phrase because it could be your only copy. If the wallet is in CashPilotClub Desktop, use \"Reveal seed phrase\" there to see it. To clear the saved copy, choose \"Use a wallet I already have\" and enter the phrase."
           }
         ]
       ]
@@ -1430,7 +1430,7 @@
         [
           422,
           {
-            "detail": "Solicitud de despliegue de CashPilotClub Desktop no v\u00e1lida."
+            "detail": "Solicitud de despliegue de CashPilot Club Desktop no v\u00e1lida."
           }
         ]
       ]
@@ -1527,7 +1527,7 @@
         [
           409,
           {
-            "detail": "This service solo se ejecuta en la m\u00e1quina que guarda su billetera. Despli\u00e9galo desde CashPilotClub Desktop en esa m\u00e1quina. Words in environment variable NOTE match a recovery phrase. Change that field and try again."
+            "detail": "This service solo se ejecuta en la m\u00e1quina que guarda su billetera. Despli\u00e9galo desde CashPilot Club Desktop en esa m\u00e1quina. Words in environment variable NOTE match a recovery phrase. Change that field and try again."
           }
         ]
       ]
@@ -1554,7 +1554,7 @@
         [
           409,
           {
-            "detail": "This service solo se ejecuta en la m\u00e1quina que guarda su billetera. Despli\u00e9galo desde CashPilotClub Desktop en esa m\u00e1quina. Words in environment variable NOTE match a recovery phrase. Change that field and try again."
+            "detail": "This service solo se ejecuta en la m\u00e1quina que guarda su billetera. Despli\u00e9galo desde CashPilot Club Desktop en esa m\u00e1quina. Words in environment variable NOTE match a recovery phrase. Change that field and try again."
           }
         ]
       ]
@@ -1651,7 +1651,7 @@
         [
           409,
           {
-            "detail": "Sia (hostd) solo se ejecuta en la m\u00e1quina que guarda su billetera. Despli\u00e9galo desde CashPilotClub Desktop en esa m\u00e1quina."
+            "detail": "Sia (hostd) solo se ejecuta en la m\u00e1quina que guarda su billetera. Despli\u00e9galo desde CashPilot Club Desktop en esa m\u00e1quina."
           }
         ]
       ]
@@ -1705,7 +1705,7 @@
         [
           409,
           {
-            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilotClub Desktop on that machine."
+            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilot Club Desktop on that machine."
           }
         ]
       ]
@@ -1732,7 +1732,7 @@
         [
           409,
           {
-            "detail": "This service solo se ejecuta en la m\u00e1quina que guarda su billetera. Despli\u00e9galo desde CashPilotClub Desktop en esa m\u00e1quina. Words in environment variable NOTE match a recovery phrase. Change that field and try again."
+            "detail": "This service solo se ejecuta en la m\u00e1quina que guarda su billetera. Despli\u00e9galo desde CashPilot Club Desktop en esa m\u00e1quina. Words in environment variable NOTE match a recovery phrase. Change that field and try again."
           }
         ]
       ]
@@ -2159,7 +2159,7 @@
         [
           409,
           {
-            "detail": "Sia (hostd) runs only on the machine that holds its wallet. Deploy it from CashPilotClub Desktop on that machine. CashPilotClub kept a saved seed phrase because it could be your only copy. If the wallet is in CashPilotClub Desktop, use \"Reveal seed phrase\" there to see it. To clear the saved copy, choose \"Use a wallet I already have\" and enter the phrase."
+            "detail": "Sia (hostd) runs only on the machine that holds its wallet. Deploy it from CashPilot Club Desktop on that machine. CashPilotClub kept a saved seed phrase because it could be your only copy. If the wallet is in CashPilotClub Desktop, use \"Reveal seed phrase\" there to see it. To clear the saved copy, choose \"Use a wallet I already have\" and enter the phrase."
           }
         ]
       ]
@@ -2934,7 +2934,7 @@
         [
           409,
           {
-            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilotClub Desktop on that machine."
+            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilot Club Desktop on that machine."
           }
         ]
       ]
@@ -2967,7 +2967,7 @@
         [
           409,
           {
-            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilotClub Desktop on that machine."
+            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilot Club Desktop on that machine."
           }
         ]
       ]
@@ -3021,7 +3021,7 @@
         [
           409,
           {
-            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilotClub Desktop on that machine."
+            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilot Club Desktop on that machine."
           }
         ]
       ]
@@ -4416,7 +4416,7 @@
         [
           409,
           {
-            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilotClub Desktop on that machine. Words in environment variable N match a recovery phrase. Change that field and try again."
+            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilot Club Desktop on that machine. Words in environment variable N match a recovery phrase. Change that field and try again."
           }
         ]
       ]
@@ -4443,7 +4443,7 @@
         [
           409,
           {
-            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilotClub Desktop on that machine. Words in environment variable HONEYGAIN_DEVICE_NAME match a recovery phrase. Change that field and try again."
+            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilot Club Desktop on that machine. Words in environment variable HONEYGAIN_DEVICE_NAME match a recovery phrase. Change that field and try again."
           }
         ]
       ]
@@ -4470,7 +4470,7 @@
         [
           409,
           {
-            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilotClub Desktop on that machine. Words in environment variable N match a recovery phrase. Change that field and try again."
+            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilot Club Desktop on that machine. Words in environment variable N match a recovery phrase. Change that field and try again."
           }
         ]
       ]
@@ -4497,7 +4497,7 @@
         [
           409,
           {
-            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilotClub Desktop on that machine. Words in environment variable HONEYGAIN_DEVICE_NAME match a recovery phrase. Change that field and try again."
+            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilot Club Desktop on that machine. Words in environment variable HONEYGAIN_DEVICE_NAME match a recovery phrase. Change that field and try again."
           }
         ]
       ]
@@ -4524,7 +4524,7 @@
         [
           409,
           {
-            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilotClub Desktop on that machine. Words in environment variable N match a recovery phrase. Change that field and try again."
+            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilot Club Desktop on that machine. Words in environment variable N match a recovery phrase. Change that field and try again."
           }
         ]
       ]
@@ -4551,7 +4551,7 @@
         [
           409,
           {
-            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilotClub Desktop on that machine. Words in environment variable HONEYGAIN_DEVICE_NAME match a recovery phrase. Change that field and try again."
+            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilot Club Desktop on that machine. Words in environment variable HONEYGAIN_DEVICE_NAME match a recovery phrase. Change that field and try again."
           }
         ]
       ]
@@ -4578,7 +4578,7 @@
         [
           409,
           {
-            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilotClub Desktop on that machine. Words in environment variable N match a recovery phrase. Change that field and try again."
+            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilot Club Desktop on that machine. Words in environment variable N match a recovery phrase. Change that field and try again."
           }
         ]
       ]
@@ -4605,7 +4605,7 @@
         [
           409,
           {
-            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilotClub Desktop on that machine. Words in environment variable HONEYGAIN_DEVICE_NAME match a recovery phrase. Change that field and try again."
+            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilot Club Desktop on that machine. Words in environment variable HONEYGAIN_DEVICE_NAME match a recovery phrase. Change that field and try again."
           }
         ]
       ]
@@ -4632,7 +4632,7 @@
         [
           409,
           {
-            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilotClub Desktop on that machine. Words in environment variable N match a recovery phrase. Change that field and try again."
+            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilot Club Desktop on that machine. Words in environment variable N match a recovery phrase. Change that field and try again."
           }
         ]
       ]
@@ -4659,7 +4659,7 @@
         [
           409,
           {
-            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilotClub Desktop on that machine. Words in environment variable HONEYGAIN_DEVICE_NAME match a recovery phrase. Change that field and try again."
+            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilot Club Desktop on that machine. Words in environment variable HONEYGAIN_DEVICE_NAME match a recovery phrase. Change that field and try again."
           }
         ]
       ]
@@ -4686,7 +4686,7 @@
         [
           409,
           {
-            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilotClub Desktop on that machine."
+            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilot Club Desktop on that machine."
           }
         ]
       ]
@@ -4713,7 +4713,7 @@
         [
           409,
           {
-            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilotClub Desktop on that machine."
+            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilot Club Desktop on that machine."
           }
         ]
       ]
@@ -5274,7 +5274,7 @@
           200,
           {
             "containers": [],
-            "note": "The worker has not confirmed yet. CashPilotClub asks it again with each of its heartbeats and drops the copy once it confirms.",
+            "note": "The worker has not confirmed yet. CashPilot Club asks it again with each of its heartbeats and drops the copy once it confirms.",
             "status": "removing"
           }
         ]
@@ -7150,7 +7150,7 @@
         [
           409,
           {
-            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilotClub Desktop on that machine. Words in environment variable N match a recovery phrase. Change that field and try again."
+            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilot Club Desktop on that machine. Words in environment variable N match a recovery phrase. Change that field and try again."
           }
         ]
       ]
@@ -7177,7 +7177,7 @@
         [
           409,
           {
-            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilotClub Desktop on that machine. Words in environment variable HONEYGAIN_DEVICE_NAME match a recovery phrase. Change that field and try again."
+            "detail": "This service runs only on the machine that holds its wallet. Deploy it from CashPilot Club Desktop on that machine. Words in environment variable HONEYGAIN_DEVICE_NAME match a recovery phrase. Change that field and try again."
           }
         ]
       ]

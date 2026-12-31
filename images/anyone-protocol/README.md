@@ -8,8 +8,8 @@ The vendor's multi-arch image, `ghcr.io/anyone-protocol/ator-protocol:latest`, w
 
 ## What it is
 
-- Debian bookworm slim, pinned by digest.
-- The vendor's own `anon` package at the version in `VERSION`, installed from their signed apt repository https://deb.en.anyone.tech (`anon-live-bookworm`). The signing key is committed as `anon.asc`; its fingerprint is `DC73B31AA1F797B180A87CBC7571AA42A0CBEFE9`, the one published in https://github.com/anyone-protocol/ator-protocol/blob/main/README.md, and the build checks it.
+- Debian 13 (trixie) slim, pinned by digest, without apt and the util-linux tools (`mount`, `login`). A relay does not use them, and they carry most of the known CVEs of that base.
+- The vendor's own `anon` package at the version in `VERSION`, installed from their signed apt repository https://deb.en.anyone.tech (`anon-live-trixie`). The signing key is committed as `anon.asc`; its fingerprint is `DC73B31AA1F797B180A87CBC7571AA42A0CBEFE9`, the one published in https://github.com/anyone-protocol/ator-protocol/blob/main/README.md, and the build checks it.
 - The `anond` user baked in as uid 100, gid 101: the same ids as in the vendor image. A volume that image wrote, identity keys included, is readable here without a chown.
 - A small entrypoint that never changes ownership or permissions. It checks that `/etc/anon/anonrc` is readable and `/var/lib/anon` is writable, says how to fix it when not, then runs `anon -f /etc/anon/anonrc --User ""` as PID 1.
 
@@ -41,7 +41,7 @@ docker run -d --name anyone-relay \
   -p 9001:9001 \
   -v anon-data:/var/lib/anon -v anon-config:/etc/anon -v anon-run:/run/anon \
   --restart unless-stopped \
-  drumsergio/cashpilot-anyone:0.4.11.1-r2
+  drumsergio/cashpilot-anyone:0.4.11.1-r3
 ```
 
 `docker kill -s HUP <container>` reloads anonrc. `docker stop` shuts the relay down at once and cleanly.
@@ -54,7 +54,7 @@ Stop the old container and start this image on the same three volumes or directo
 
 ## Tags
 
-- `<anon version>-r<revision>`, for example `0.4.11.1-r2`: never changes once pushed. Pin this one.
+- `<anon version>-r<revision>`, for example `0.4.11.1-r3`: never changes once pushed. Pin this one.
 - `<anon version>`, for example `0.4.11.1`: the newest revision of that anon version.
 
 There is no `latest` tag. Platforms: `linux/amd64`, `linux/arm64`. The vendor publishes no 32-bit ARM package.
