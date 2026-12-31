@@ -1,5 +1,5 @@
 ---
-source_hash: cf632c905cb4
+source_hash: 79c9191017ea
 ---
 # Tanya jawab { #faq }
 
@@ -17,7 +17,7 @@ Sebagian layanan memerlukan IP residensial dan tidak akan membayar (atau akan me
 
 **Bagaimana kredensial disimpan?**
 
-Semua kredensial layanan dienkripsi saat diam di database SQLite menggunakan kunci Fernet yang disimpan di `/data/.fernet_key`, yang dibuat otomatis saat pertama kali dijalankan. File database berada di volume Docker yang dipasang (`cashpilot_data:/data`). Kredensial tidak pernah dikirim ke mana pun kecuali ke kontainer layanan itu sendiri.
+Semua kredensial layanan dienkripsi saat diam di database SQLite menggunakan kunci Fernet yang disimpan di `/data/.fernet_key`, yang dibuat otomatis saat pertama kali dijalankan. File database berada di volume Docker yang dipasang (`cashpilot_data:/data`). Kontainer layanan menerima kredensial yang dibutuhkannya, dan server sendiri masuk ke beberapa penyedia dengan kredensial yang Anda simpan (misalnya Honeygain, Earn.fm, dan Bitping) untuk membaca saldo Anda.
 
 Perhatikan bahwa kunci ini berbeda dari `CASHPILOT_SECRET_KEY`, yang hanya menandatangani sesi login.
 
@@ -96,7 +96,7 @@ Setelah restart, setiap browser dikeluarkan, dan semua orang login lagi dengan k
 
 Kunci baru mengakhiri cookie palsu, tetapi tidak membatalkan apa yang dilakukan penyerang selama berada di dalam. Ada dua langkah lagi:
 
-1. Jalankan `docker exec cashpilot-ui python -m app.users list`. Hapus dari dasbor setiap akun yang tidak Anda kenali.
+1. Jalankan `docker exec cashpilot-ui python -m app.users list`. Dasbor tidak memiliki layar untuk menghapus akun. Untuk setiap akun yang tidak Anda kenali, jalankan `docker exec cashpilot-ui python -m app.users reset-password NAME` dengan nama penggunanya sebagai pengganti `NAME`, agar kata sandinya tidak berlaku lagi. Lalu jalankan `docker restart cashpilot-ui` sekali lagi, yang mengakhiri sesinya. Untuk menghapus akunnya juga, atur `CASHPILOT_ADMIN_API_KEY` di server ([Konfigurasi](configuration.md#the-api-schema) menjelaskan cara memakainya) dan jalankan `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`, dengan nomor dari kolom `ID` pada daftar sebagai pengganti `ID`.
 2. Jika salinan yang hilang memuat seluruh `/data`, ubah kata sandi akun-akun penyedia Anda. `.fernet_key` dan `cashpilot.db` bersama-sama dapat mendekripsi setiap kredensial tersimpan.
 
 Jika nanti Anda memulihkan cadangan yang dibuat sebelum rotasi, jangan sertakan `.secret_key`-nya ([Mencadangkan dan memulihkan](backup-restore.md#restore)), atau lakukan rotasi dan restart lagi. Jika tidak, kunci lama akan kembali. Database yang dipulihkan juga mengembalikan akun dan kata sandi yang dimuatnya, jadi ulangi pemeriksaan akun dan reset kata sandi yang diperlukan.

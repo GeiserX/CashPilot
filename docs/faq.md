@@ -14,7 +14,7 @@ Some services require a residential IP and will not pay (or will ban) VPS/datace
 
 **How are credentials stored?**
 
-All service credentials are encrypted at rest in the SQLite database using a Fernet key stored at `/data/.fernet_key`, which is generated automatically on first run. The database file lives in the mounted Docker volume (`cashpilot_data:/data`). No credentials are ever sent anywhere except to the service containers themselves.
+All service credentials are encrypted at rest in the SQLite database using a Fernet key stored at `/data/.fernet_key`, which is generated automatically on first run. The database file lives in the mounted Docker volume (`cashpilot_data:/data`). A service's container gets the credentials it needs, and the server itself signs in to some providers with the ones you saved (for example Honeygain, Earn.fm and Bitping) to read your balance.
 
 Note that this is a different key from `CASHPILOT_SECRET_KEY`, which only signs login sessions.
 
@@ -93,7 +93,7 @@ After the restart every browser is signed out, and everyone signs in again with 
 
 A new key ends forged cookies, but not what the attacker did while they were in. Two more steps:
 
-1. Run `docker exec cashpilot-ui python -m app.users list`. Delete any account you do not recognise from the dashboard.
+1. Run `docker exec cashpilot-ui python -m app.users list`. The dashboard has no screen that deletes an account. For each account you do not recognise, run `docker exec cashpilot-ui python -m app.users reset-password NAME` with its username in place of `NAME`, so its password stops working. Then run `docker restart cashpilot-ui` again, which ends its sessions. To delete the account as well, set `CASHPILOT_ADMIN_API_KEY` on the server ([Configuration](configuration.md#the-api-schema) shows how to use it) and run `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`, with the number from the `ID` column of the list in place of `ID`.
 2. If the lost copy held all of `/data`, change the passwords of your provider accounts. `.fernet_key` and `cashpilot.db` together decrypt every saved credential.
 
 If you later restore a backup taken before the rotation, leave out its `.secret_key` ([Backup and restore](backup-restore.md#restore)), or rotate and restart again. Otherwise the old key comes back. The restored database also brings back the accounts and passwords it held, so repeat the account check and any password reset.
