@@ -1,5 +1,5 @@
 ---
-source_hash: ddd5dbada4cc
+source_hash: 331c46c21abe
 ---
 # Mga madalas itanong { #faq }
 
@@ -65,7 +65,7 @@ Kailangan ng command na `python -m app.users` ang CashPilotClub 2.3 o mas bago (
 
     Ipinapakita ng command ang bagong password nang isang beses.
 
-3. Agad na sina-sign out ng pag-reset ang user na iyon sa lahat ng browser. Hindi mo kailangang i-restart ang container.
+3. Agad na sina-sign out ng pag-reset ang user na iyon sa lahat ng browser. Hindi mo kailangang i-restart ang container. Sa mga bersyong mas luma sa 4.0.5, patakbuhin ang `docker restart cashpilot-ui` pagkatapos ng pag-reset para matapos ang mga session.
 4. Mag-sign in gamit ang bagong password, pagkatapos palitan ito mula sa avatar menu (kanang itaas), **Change password** (Palitan ang password).
 
 Nakadepende ang pangalan ng container sa kung paano mo in-install ang CashPilotClub:
@@ -96,7 +96,7 @@ Pagkatapos ng restart, nasa-sign out ang bawat browser, at muling nagsa-sign in 
 
 Tinatapos ng bagong key ang mga pekeng cookie, pero hindi ang ginawa ng umaatake habang nasa loob siya. Dalawa pang hakbang:
 
-1. Patakbuhin ang `docker exec cashpilot-ui python -m app.users list`. Walang screen sa dashboard na nagbubura ng account. Para sa bawat account na hindi mo kilala, patakbuhin ang `docker exec cashpilot-ui python -m app.users reset-password NAME` na ang username nito ang kapalit ng `NAME`, para hindi na gumana ang password nito at agad na matapos ang mga bukas na session nito. Para burahin din ang account, itakda ang `CASHPILOT_ADMIN_API_KEY` sa server (ipinapakita sa [Configuration](configuration.md#the-api-schema) kung paano ito gamitin) at patakbuhin ang `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`, na ang numero mula sa column na `ID` ng listahan ang kapalit ng `ID`.
+1. Patakbuhin ang `docker exec cashpilot-ui python -m app.users list`. Walang screen sa dashboard na nagbubura ng account. Para sa bawat account na hindi mo kilala, patakbuhin ang `docker exec cashpilot-ui python -m app.users reset-password NAME` na ang username nito ang kapalit ng `NAME`, para hindi na gumana ang password nito at agad na matapos ang mga bukas na session nito. Sa mga bersyong mas luma sa 4.0.5, patakbuhin ang `docker restart cashpilot-ui` pagkatapos ng pag-reset para matapos ang mga session. Para burahin din ang account, itakda ang `CASHPILOT_ADMIN_API_KEY` sa server (ipinapakita sa [Configuration](configuration.md#the-api-schema) kung paano ito gamitin) at patakbuhin ang `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`, na ang numero mula sa column na `ID` ng listahan ang kapalit ng `ID`.
 2. Kung buong `/data` ang laman ng nawalang kopya, palitan ang mga password ng iyong mga account sa provider. Magkasamang nagde-decrypt ng bawat naka-save na credential ang `.fernet_key` at `cashpilot.db`.
 
 Kung sa kalaunan ay magre-restore ka ng backup na kinuha bago ang rotation, huwag isama ang `.secret_key` nito ([Pag-backup at pag-restore](backup-restore.md#restore)), o mag-rotate at mag-restart muli. Kung hindi, babalik ang lumang key. Ibinabalik din ng na-restore na database ang mga account at password na hawak nito, kaya ulitin ang pagsusuri sa mga account at anumang pag-reset ng password.

@@ -1,5 +1,5 @@
 ---
-source_hash: ddd5dbada4cc
+source_hash: 331c46c21abe
 ---
 # 자주 묻는 질문 { #faq }
 
@@ -65,7 +65,7 @@ CashPilotClub에는 이메일 재설정이 없습니다. 서버를 운영하는 
 
     명령은 새 비밀번호를 한 번 출력합니다.
 
-3. 재설정하면 그 사용자는 모든 브라우저에서 즉시 로그아웃됩니다. 컨테이너를 재시작할 필요가 없습니다.
+3. 재설정하면 그 사용자는 모든 브라우저에서 즉시 로그아웃됩니다. 컨테이너를 재시작할 필요가 없습니다. 4.0.5 이전 버전에서는 재설정한 뒤 `docker restart cashpilot-ui`를 실행해야 세션이 종료됩니다.
 4. 새 비밀번호로 로그인한 다음, 아바타 메뉴(오른쪽 위)의 **Change password** (비밀번호 변경)에서 비밀번호를 바꾸십시오.
 
 컨테이너 이름은 CashPilotClub을 설치한 방법에 따라 다릅니다:
@@ -96,7 +96,7 @@ docker exec cashpilot-ui python -m app.users rotate-session-key && docker restar
 
 새 키는 위조된 쿠키를 무효로 만들지만, 공격자가 접근해 있는 동안 한 일까지 되돌리지는 않습니다. 두 단계가 더 필요합니다:
 
-1. `docker exec cashpilot-ui python -m app.users list`를 실행하십시오. 대시보드에는 계정을 삭제하는 화면이 없습니다. 알아보지 못하는 계정마다 `NAME` 자리에 해당 사용자 이름을 넣어 `docker exec cashpilot-ui python -m app.users reset-password NAME`를 실행하면 그 비밀번호를 더 이상 쓸 수 없고 열려 있던 세션도 즉시 종료됩니다. 계정도 삭제하려면 서버에 `CASHPILOT_ADMIN_API_KEY`를 설정하고(사용 방법은 [구성](configuration.md#the-api-schema) 참조) `ID` 자리에 목록의 `ID` 열에 있는 번호를 넣어 `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`를 실행하십시오.
+1. `docker exec cashpilot-ui python -m app.users list`를 실행하십시오. 대시보드에는 계정을 삭제하는 화면이 없습니다. 알아보지 못하는 계정마다 `NAME` 자리에 해당 사용자 이름을 넣어 `docker exec cashpilot-ui python -m app.users reset-password NAME`를 실행하면 그 비밀번호를 더 이상 쓸 수 없고 열려 있던 세션도 즉시 종료됩니다. 4.0.5 이전 버전에서는 재설정한 뒤 `docker restart cashpilot-ui`를 실행해야 세션이 종료됩니다. 계정도 삭제하려면 서버에 `CASHPILOT_ADMIN_API_KEY`를 설정하고(사용 방법은 [구성](configuration.md#the-api-schema) 참조) `ID` 자리에 목록의 `ID` 열에 있는 번호를 넣어 `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`를 실행하십시오.
 2. 잃어버린 사본에 `/data` 전체가 들어 있었다면 제공업체 계정의 비밀번호를 바꾸십시오. `.fernet_key`와 `cashpilot.db`가 함께 있으면 저장된 모든 자격 증명을 복호화할 수 있습니다.
 
 나중에 교체 전에 만든 백업을 복원한다면 그 백업의 `.secret_key`는 빼거나([백업 및 복원](backup-restore.md#restore)), 다시 교체하고 재시작하십시오. 그렇지 않으면 이전 키가 돌아옵니다. 복원된 데이터베이스는 그 안에 있던 계정과 비밀번호도 되살리므로, 계정 확인과 필요한 비밀번호 재설정을 다시 하십시오.

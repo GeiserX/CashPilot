@@ -1,5 +1,5 @@
 ---
-source_hash: ddd5dbada4cc
+source_hash: 331c46c21abe
 ---
 # FAQ { #faq }
 
@@ -65,7 +65,7 @@ La commande `python -m app.users` nécessite CashPilotClub 2.3 ou plus récent (
 
     La commande affiche le nouveau mot de passe une seule fois.
 
-3. La réinitialisation déconnecte aussitôt cet utilisateur de tous les navigateurs. Vous n'avez pas besoin de redémarrer le conteneur.
+3. La réinitialisation déconnecte aussitôt cet utilisateur de tous les navigateurs. Vous n'avez pas besoin de redémarrer le conteneur. Avant la version 4.0.5, exécutez `docker restart cashpilot-ui` après la réinitialisation pour mettre fin aux sessions.
 4. Connectez-vous avec le nouveau mot de passe, puis changez-le depuis le menu de l'avatar (en haut à droite), **Change password** (Changer le mot de passe).
 
 Le nom du conteneur dépend de la façon dont vous avez installé CashPilotClub :
@@ -96,7 +96,7 @@ Après le redémarrage, tous les navigateurs sont déconnectés et chacun se rec
 
 Une nouvelle clé met fin aux cookies falsifiés, mais pas à ce que l'attaquant a fait pendant qu'il avait accès. Deux étapes de plus :
 
-1. Exécutez `docker exec cashpilot-ui python -m app.users list`. Le tableau de bord n'a aucun écran pour supprimer un compte. Pour chaque compte que vous ne reconnaissez pas, exécutez `docker exec cashpilot-ui python -m app.users reset-password NAME` avec son nom d'utilisateur à la place de `NAME`, afin que son mot de passe ne fonctionne plus et que ses sessions ouvertes prennent fin aussitôt. Pour supprimer aussi le compte, définissez `CASHPILOT_ADMIN_API_KEY` sur le serveur ([Configuration](configuration.md#the-api-schema) explique comment l'utiliser) et exécutez `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`, avec le numéro de la colonne `ID` de la liste à la place de `ID`.
+1. Exécutez `docker exec cashpilot-ui python -m app.users list`. Le tableau de bord n'a aucun écran pour supprimer un compte. Pour chaque compte que vous ne reconnaissez pas, exécutez `docker exec cashpilot-ui python -m app.users reset-password NAME` avec son nom d'utilisateur à la place de `NAME`, afin que son mot de passe ne fonctionne plus et que ses sessions ouvertes prennent fin aussitôt. Avant la version 4.0.5, exécutez `docker restart cashpilot-ui` après la réinitialisation pour mettre fin aux sessions. Pour supprimer aussi le compte, définissez `CASHPILOT_ADMIN_API_KEY` sur le serveur ([Configuration](configuration.md#the-api-schema) explique comment l'utiliser) et exécutez `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`, avec le numéro de la colonne `ID` de la liste à la place de `ID`.
 2. Si la copie perdue contenait tout `/data`, changez les mots de passe de vos comptes chez les fournisseurs. `.fernet_key` et `cashpilot.db` ensemble déchiffrent chaque identifiant enregistré.
 
 Si vous restaurez plus tard une sauvegarde faite avant la rotation, laissez de côté son `.secret_key` ([Sauvegarde et restauration](backup-restore.md#restore)), ou refaites une rotation et un redémarrage. Sinon, l'ancienne clé revient. La base de données restaurée ramène aussi les comptes et mots de passe qu'elle contenait, donc refaites la vérification des comptes et toute réinitialisation de mot de passe.

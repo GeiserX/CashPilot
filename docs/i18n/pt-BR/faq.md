@@ -1,5 +1,5 @@
 ---
-source_hash: ddd5dbada4cc
+source_hash: 331c46c21abe
 ---
 # Perguntas frequentes { #faq }
 
@@ -65,7 +65,7 @@ O comando `python -m app.users` precisa do CashPilotClub 2.3 ou mais recente (na
 
     O comando imprime a nova senha uma única vez.
 
-3. A redefinição desconecta esse usuário de todos os navegadores na hora. Você não precisa reiniciar o contêiner.
+3. A redefinição desconecta esse usuário de todos os navegadores na hora. Você não precisa reiniciar o contêiner. Em versões anteriores à 4.0.5, rode `docker restart cashpilot-ui` depois da redefinição para encerrar as sessões.
 4. Entre com a nova senha e depois altere-a pelo menu do avatar (canto superior direito), **Change password** (Alterar senha).
 
 O nome do contêiner depende de como você instalou o CashPilotClub:
@@ -96,7 +96,7 @@ Depois da reinicialização, todos os navegadores são desconectados, e todo mun
 
 Uma chave nova acaba com os cookies forjados, mas não com o que o invasor fez enquanto estava dentro. Mais dois passos:
 
-1. Rode `docker exec cashpilot-ui python -m app.users list`. O painel não tem uma tela para apagar contas. Para cada conta que você não reconheça, rode `docker exec cashpilot-ui python -m app.users reset-password NAME` com o nome de usuário dela no lugar de `NAME`, para que a senha dela pare de funcionar e as sessões abertas dela terminem na hora. Para apagar a conta também, defina `CASHPILOT_ADMIN_API_KEY` no servidor ([Configuração](configuration.md#the-api-schema) mostra como usar) e rode `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`, com o número da coluna `ID` da lista no lugar de `ID`.
+1. Rode `docker exec cashpilot-ui python -m app.users list`. O painel não tem uma tela para apagar contas. Para cada conta que você não reconheça, rode `docker exec cashpilot-ui python -m app.users reset-password NAME` com o nome de usuário dela no lugar de `NAME`, para que a senha dela pare de funcionar e as sessões abertas dela terminem na hora. Em versões anteriores à 4.0.5, rode `docker restart cashpilot-ui` depois da redefinição para encerrar as sessões. Para apagar a conta também, defina `CASHPILOT_ADMIN_API_KEY` no servidor ([Configuração](configuration.md#the-api-schema) mostra como usar) e rode `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`, com o número da coluna `ID` da lista no lugar de `ID`.
 2. Se a cópia perdida continha todo o `/data`, mude as senhas das suas contas nos provedores. `.fernet_key` e `cashpilot.db` juntos descriptografam todas as credenciais salvas.
 
 Se mais tarde você restaurar um backup feito antes da rotação, deixe de fora o `.secret_key` dele ([Backup e restauração](backup-restore.md#restore)), ou faça a rotação e reinicie de novo. Caso contrário, a chave antiga volta. O banco de dados restaurado também traz de volta as contas e senhas que continha, então repita a verificação das contas e qualquer redefinição de senha.
