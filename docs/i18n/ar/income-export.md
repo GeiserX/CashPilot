@@ -1,5 +1,5 @@
 ---
-source_hash: 345ff0f4f61d
+source_hash: b8e19091a168
 ---
 # تصدير الدخل للضرائب { #income-export-for-taxes }
 
@@ -81,7 +81,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee 
 | Fee Amount, Fee Currency | فارغان. لا يسجّل CashPilotClub الرسوم. |
 | Net Worth Amount, Net Worth Currency | القيمة بالعملة التي اخترتها. وإذا كان ذلك السعر مفقودًا، فالقيمة بـ USD. ويكون كلاهما فارغًا عندما لم يكن للعملة سعر، وعندها يستخدم Koinly سعره الخاص. ولا تكون لصف شهري قيمة إلا عندما تكون لكل قراءة فيه قيمة بالعملة نفسها. |
 | Tag | mining لخدمات التعدين، وreward لخدمات DePIN، وother income لخدمات عرض النطاق والتخزين والحوسبة. ويحتسب Koinly الثلاثة كلها دخلًا. |
-| Description | CashPilot، ومعرّف الخدمة، وطريقة الدفع أو الشهر الذي يغطيه الصف، من أول يوم فيه إلى آخر يوم. |
+| Description | `CashPilot:`، ومعرّف الخدمة، وطريقة الدفع أو الشهر الذي يغطيه الصف، من أول يوم فيه إلى آخر يوم. |
 | TxHash | فارغ. لا يسجّل CashPilotClub تجزئات المعاملات (transaction hashes). |
 
 يسعّر Koinly تقرير الضرائب حسب عدد المعاملات في السنة الضريبية: حتى 100 أو 1,000 أو 3,000 أو 10,000. [خطط Koinly الضريبية](https://support.koinly.io/en/articles/9856841-tax-plans) تصل قراءات الأرباح نحو مرة واحدة يوميًا لكل خدمة، لذلك فإن صفًا واحدًا لكل قراءة يعني نحو 3,650 صفًا في السنة لـ 10 خدمات. ولهذا يحتوي ملف الاستحقاق على صف واحد لكل شهر وخدمة وعملة ونوع: نحو 120 صفًا في السنة لـ 10 خدمات. وتحصل كل قراءة على قيمة يومها قبل أن يضيفها CashPilotClub إلى الشهر. لذلك، عندما تكون لكل قراءة قيمة، تكون القيمة الإجمالية للشهر مطابقة لما في ملف CSV من CashPilotClub. والثمن هو التاريخ: يرى Koinly وصول العملات في اليوم الأخير من الشهر. استخدم ملف CSV من CashPilotClub إذا كان عليك الإبلاغ عن كل مقبوض في يومه.
@@ -149,4 +149,4 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 اضبط Type على Income أو Mining حسب الاقتضاء. اربط amount بـ Buy Amount، وcoin بـ Buy Currency، وservice بـ Comment. واترك حقول Sell فارغة. نسّق Date بالشكل DD.MM.YYYY HH:MM:SS. يوفّر التصدير يوم UTC، لذلك استخدم 00:00:00 للوقت. واستخدم تسميات الأنواع الخاصة بلغة حسابك. [تنسيق CSV العادي في CoinTracking](https://cointracking.freshdesk.com/en/support/solutions/articles/29000038366-how-can-i-import-2gether-csv-data-into-cointracking-)
 
-ألا تملك حسابًا في CoinTracking بعد؟ يمنحك رابط التسجيل هذا خصمًا بنسبة 10% على كل خطة مدفوعة: https://cointracking.info?ref=G962413. رابط إحالة: قد تحصل CashPilotClub على عمولة دون أي تكلفة إضافية عليك.
+ألا تملك حسابًا في CoinTracking بعد؟ يمنحك رابط التسجيل هذا خصمًا بنسبة 10% على كل خطة مدفوعة: <https://cointracking.info?ref=G962413>. رابط إحالة: قد يحصل CashPilotClub على عمولة دون أي تكلفة إضافية عليك.

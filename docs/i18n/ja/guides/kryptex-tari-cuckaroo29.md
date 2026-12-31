@@ -1,11 +1,11 @@
 ---
-source_hash: 1a166efa0926
+source_hash: e40ca450e141
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
 [Kryptex アカウントを作成](https://pool.kryptex.com/?ref=2444cca8). Profile に表示されるマイニングユーザー名を使います。
 
-<small>紹介リンク: CashPilot のメンテナーはこのリンクから手数料を得る場合があり、それが CashPilot を無料で維持・保守する助けになります。</small>
+<small>紹介リンク: CashPilotClub のメンテナーはこのリンクから手数料を得る場合があります。</small>
 
 GPU で lolMiner を実行して Tari Cuckaroo29 をマイニングします。 Kryptex のダッシュボードで残高を確認します。
 

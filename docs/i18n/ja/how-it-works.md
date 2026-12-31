@@ -1,5 +1,5 @@
 ---
-source_hash: 658d0230d184
+source_hash: 4d6a914398b7
 ---
 # 仕組み { #how-it-works }
 
@@ -17,10 +17,10 @@ CashPilotClub は **UI とワーカー** に分けたアーキテクチャを採
 ## 設計の原則 { #design-principles }
 
 1. **関心の分離。** UI が担当するのは、ダッシュボード、収益の収集、スケジュール、ユーザー認証です。ワーカーが担当するのは、Docker コンテナのライフサイクルと正常性の報告です。両者が重なることはありません。
-2. **ワーカーには Docker が必要で、ソケットプロキシを通じて使います。** Docker にアクセスできないワーカーは役に立ちません。配布している compose ファイルでは、ワーカーが生のソケットを受け取ることはなく、`cashpilot-socket-proxy` を通じて Docker に接続します。Unraid のテンプレートも同じプロキシを動かします。TrueNAS のリスティングは今も生のソケットをマウントします([アプリストア](app-stores.md))。Docker の管理が必要なければ、UI だけを動かして収益を追跡できます。
+2. **ワーカーには Docker が必要で、ソケットプロキシを通じて使います。** Docker にアクセスできないワーカーは役に立ちません。配布している compose ファイルでは、ワーカーが生のソケットを受け取ることはなく、`cashpilot-socket-proxy` を通じて Docker に接続します。Unraid のテンプレートも同じプロキシを動かします。TrueNAS と Cosmos のリスティングは今も生のソケットをマウントします([アプリストア](app-stores.md))。Docker の管理が必要なければ、UI だけを動かして収益を追跡できます。
 3. **唯一の信頼できる情報源。** 収益を収集し、履歴データを保存し、ダッシュボードを提供するのは UI のインスタンスだけです。ワーカーが収益を収集することはありません。
 4. **収益が重複することはありません。** 収集するのは UI だけなので、同じアカウントが 2 回数えられるおそれはありません。
-5. **ワーカーは状態を持たない衛星です。** ワーカーが知っているのは、動かし続けるコンテナと、報告先の UI の URL だけです。ローカルファイルに保存するのは自分の ID とフリートキーだけです(`.worker_id`、`.worker_key`。データベースも収益データもありません)。
+5. **ワーカーは状態を持たない衛星です。** ワーカーが知っているのは、動かし続けるコンテナと、報告先の UI の URL だけです。保存するのは、自分の ID とキー(`.worker_id`、`.worker_key`)、サービスのコピーごとのアカウント ID(`.node-accounts.db`)、および[バックアップと復元](backup-restore.md#the-workers-data)に記載されている状態マーカーです。収益データは保持しません。
 6. **YAML が信頼できる情報源です。** すべてのサービスは `services/{category}/{slug}.yml` にあります。UI、デプロイ、ドキュメント、compose のエクスポートは、すべてこれらのファイルから作られます。
 
 ## ディレクトリ構成 { #directory-structure }
@@ -31,7 +31,7 @@ cashpilot/
     main.py                 # App entrypoint, lifespan, container/fleet/earnings routes
     deps.py                 # Shared auth guards + Jinja2 template environment
     routers/                # Route groups split out of main.py: auth, pages, users
-    catalog.py              # Loads YAML service definitions, caches, SIGHUP reload
+    catalog.py              # Loads YAML service definitions and caches them (3.x also reloads on SIGHUP; 4.0 compiles the catalog in and ignores SIGHUP)
     orchestrator.py         # Docker SDK: deploy, stop, restart, remove, logs
     database.py             # Async SQLite: earnings, config, deployments, users, workers
     worker_api.py           # Worker REST API: heartbeat, container commands, mini-UI
@@ -58,7 +58,7 @@ cashpilot/
   Dockerfile                # UI image: multi-stage python:3.15-alpine, su-exec, non-root
   Dockerfile.worker         # Worker image: minimal deps, no collectors/templates
   docker-compose.yml        # Single-server deployment
-  docker-compose.fleet.yml  # Multi-server fleet deployment
+  docker-compose.yml        # Main server (UI + local worker + optional fleet TLS)
 ```
 
 ## データの流れ { #data-flow }

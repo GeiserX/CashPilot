@@ -1,5 +1,5 @@
 ---
-source_hash: 19f0780235eb
+source_hash: 0f13c54725d8
 ---
 
 # คำถามที่พบบ่อย { #faq }
@@ -31,7 +31,7 @@ source_hash: 19f0780235eb
 docker exec cashpilot-ui cat /data/.fernet_key
 
 # Restore onto a fresh volume: save the value in the .env file beside your
-# compose file, so every start reads it, then start CashPilotClub.
+# compose file, so every start reads it, then start CashPilot.
 echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
 docker compose up -d
 ```
@@ -48,7 +48,7 @@ docker compose up -d
 
 CashPilotClub ไม่มีการรีเซ็ตผ่านอีเมล ผู้ที่ดูแลเซิร์ฟเวอร์จะรีเซ็ตรหัสผ่านจากคอนโซลของคอนเทนเนอร์ CashPilotClub UI บริการ รายได้ และข้อมูลรับรองที่บันทึกไว้จะไม่ได้รับผลกระทบ เพราะเข้ารหัสด้วย `/data/.fernet_key` ไม่ใช่ด้วยรหัสผ่าน
 
-คำสั่ง `python -m app.users` ต้องใช้ CashPilotClub 2.3 ขึ้นไป บน 2.2 หรือเก่ากว่าจะล้มเหลวด้วย `No module named app.users` ให้อัปเดตก่อน: สำหรับ Docker Compose ให้เปลี่ยนแท็ก `drumsergio/cashpilot` และ `drumsergio/cashpilot-worker` เป็น `2.3` หรือใหม่กว่า (การปักหมุดอย่าง `2.2` หรือ `2.2.9` จะอยู่กับรุ่นนั้น) แล้วรัน `docker compose up -d` ([การอัปเดต CashPilotClub](getting-started.md#updating-cashpilot)) บน Unraid ให้อัปเดตคอนเทนเนอร์
+คำสั่ง `python -m app.users` ต้องใช้ CashPilotClub 2.3 ขึ้นไป (บน 4.0+ คำสั่งหลักคือ `cashpilot users` และ `python -m app.users` ยังใช้ได้ในฐานะชื่อแทนเพื่อความเข้ากันได้) บน 2.2 หรือเก่ากว่าจะล้มเหลวด้วย `No module named app.users` ให้อัปเดตก่อน: สำหรับ Docker Compose ให้เปลี่ยนแท็ก `drumsergio/cashpilot` และ `drumsergio/cashpilot-worker` เป็น `2.3` หรือใหม่กว่า (การปักหมุดอย่าง `2.2` หรือ `2.2.9` จะอยู่กับรุ่นนั้น) แล้วรัน `docker compose up -d` ([การอัปเดต CashPilotClub](getting-started.md#updating-cashpilot)) บน Unraid ให้อัปเดตคอนเทนเนอร์
 
 1. แสดงรายการบัญชี ซึ่งจะแสดงชื่อผู้ใช้ที่ลืมไปด้วย ชื่อผู้ใช้แยกตัวพิมพ์เล็กและใหญ่
 
@@ -93,7 +93,7 @@ docker exec -it cashpilot-ui python -m app.users rename OLD NEW
 docker exec cashpilot-ui python -m app.users rotate-session-key && docker restart cashpilot-ui
 ```
 
-หลังการรีสตาร์ต ทุกเบราว์เซอร์จะออกจากระบบ และทุกคนต้องเข้าสู่ระบบใหม่ด้วยรหัสผ่านของตัวเอง ข้อมูลรับรองที่บันทึกไว้ไม่ได้รับผลกระทบ หากตั้ง `CASHPILOT_SECRET_KEY` เอง คำสั่งจะปฏิเสธ: ให้ใส่ค่าสุ่มใหม่ในตัวแปรนั้นแล้วสร้างคอนเทนเนอร์ใหม่แทน `docker run` จากอิมเมจไม่เห็นตัวแปรนั้นและปฏิเสธไม่ได้ จึงต้องใช้ `docker exec` กับคอนเทนเนอร์ UI
+หลังการรีสตาร์ต ทุกเบราว์เซอร์จะออกจากระบบ และทุกคนต้องเข้าสู่ระบบใหม่ด้วยรหัสผ่านของตัวเอง ข้อมูลรับรองที่บันทึกไว้ไม่ได้รับผลกระทบ หากตั้ง `CASHPILOT_SECRET_KEY` หรือ `CASHPILOT_SECRET_KEY_FILE` เอง คำสั่งจะปฏิเสธและไม่เขียนอะไรเลย: ให้ใส่ค่าสุ่มใหม่ที่นั่นแล้วสร้างคอนเทนเนอร์ใหม่แทน `docker run` จากอิมเมจไม่เห็นตัวแปรเหล่านั้นและปฏิเสธไม่ได้ จึงต้องใช้ `docker exec` กับคอนเทนเนอร์ UI
 
 คีย์ใหม่หยุดคุกกี้ปลอมได้ แต่ไม่ได้ย้อนสิ่งที่ผู้โจมตีทำไปแล้วระหว่างที่อยู่ในระบบ มีอีกสองขั้นตอน:
 
@@ -126,7 +126,7 @@ docker run --rm -v "<folder>:/data" --entrypoint python drumsergio/cashpilot:<sa
 
 **แล้วเรื่องความปลอดภัยล่ะ**
 
-ทุกบริการที่ CashPilotClub ติดตั้งใช้งานจะรันในคอนเทนเนอร์ของตัวเองโดยตัด Linux capability ทั้งหมดออก (มีบางบริการที่เพิ่มกลับเฉพาะ capability ที่ประกาศไว้) และตั้ง `--security-opt no-new-privileges` ไว้ โปรเซสข้างในจึงยกระดับสิทธิ์ไม่ได้ คอนเทนเนอร์มองไม่เห็นระบบไฟล์ของโฮสต์ นอกเหนือจาก volume ที่บริการประกาศไว้ ในการติดตั้งใหม่ เวิร์กเกอร์ยังกั้นคอนเทนเนอร์ออกจาก LAN โฮสต์ tailnet และ cloud metadata ด้วย คอนเทนเนอร์จึงเข้าถึงอินเทอร์เน็ตได้แต่เข้าถึงสิ่งใดในเครื่องไม่ได้ ([การแยกเครือข่าย](isolation.md)) บน Podman ไม่มีรั้วกั้นให้ใช้: แอปหารายได้รันบนเครือข่ายเริ่มต้นของ Podman ซึ่งเข้าถึง LAN ได้ และหน้า **Fleet** (กลุ่มเครื่อง) แจ้งเรื่องนี้ไว้ ([การแยกเครือข่าย](isolation.md) มีรายการทางเลือก) การติดตั้งที่อัปเกรดจากรุ่นก่อน 1.70 จะให้แอปหารายได้อยู่บน bridge เริ่มต้นของ Docker ซึ่งเข้าถึง LAN ได้ จนกว่าจะคลิก **Turn on isolation** (เปิดการแยก) ในหน้า **Fleet** (กลุ่มเครื่อง) ตั้งแต่ 2.0.7 Mysterium ก็รันหลังรั้วกั้นด้วย โหนดที่ติดตั้งใช้งานด้วย 2.0.6 หรือก่อนหน้าจะอยู่บนเครือข่ายของโฮสต์จนกว่าจะติดตั้งใช้งานใหม่ ([การย้ายโหนด Mysterium ไปอยู่หลังรั้วกั้น](mysterium-fence.md)) [การปกป้องเครือข่ายในบ้าน](home-network-security.md) อธิบายการตั้งไฟร์วอลล์ให้ bridge ของคุณเองแทน ข้อมูลรับรองของบริการเข้ารหัสขณะจัดเก็บด้วยการเข้ารหัสแบบสมมาตร Fernet UI ไม่มีสิทธิ์เข้าถึง Docker เมื่อใช้ไฟล์ compose ที่มาพร้อมกัน เวิร์กเกอร์จะไม่ได้ Docker socket ดิบเลย: เข้าถึง Docker ผ่าน `cashpilot-socket-proxy` ซึ่งปฏิเสธคอนเทนเนอร์แบบ privileged และการ bind `/` หรือ socket (เว้นแต่จะใส่อย่างใดอย่างหนึ่ง หรือโฟลเดอร์ที่อยู่เหนือ socket ไว้ใน `CASHPILOT_PROXY_BIND_MOUNTS` หรือ `CASHPILOT_COMPOSE_DIR` ซึ่ง proxy จะยอมรับตามที่ระบุ) และจำกัดเวิร์กเกอร์ไว้กับคอนเทนเนอร์ volume และเครือข่ายที่มีป้ายกำกับเจ้าของของเวิร์กเกอร์ ([ค่าเริ่มต้นด้านความปลอดภัย](security-defaults.md)) แอป TrueNAS และเวิร์กเกอร์ Unraid ที่ติดตั้งไว้ก่อนมีเทมเพลต proxy ยังคง mount socket ดิบเข้าเวิร์กเกอร์ ซึ่งเท่ากับเป็น root บนโฮสต์ ([ร้านแอป](app-stores.md))
+ทุกบริการที่ CashPilotClub ติดตั้งใช้งานจะรันในคอนเทนเนอร์ของตัวเองโดยตัด Linux capability ทั้งหมดออก (มีบางบริการที่เพิ่มกลับเฉพาะ capability ที่ประกาศไว้) และตั้ง `--security-opt no-new-privileges` ไว้ โปรเซสข้างในจึงยกระดับสิทธิ์ไม่ได้ คอนเทนเนอร์มองไม่เห็นระบบไฟล์ของโฮสต์ นอกเหนือจาก volume ที่บริการประกาศไว้ ในการติดตั้งใหม่บน Docker เวิร์กเกอร์ยังกั้นคอนเทนเนอร์ออกจาก LAN โฮสต์ tailnet และ cloud metadata ด้วย คอนเทนเนอร์จึงเข้าถึงอินเทอร์เน็ตได้แต่เข้าถึงสิ่งใดในเครื่องไม่ได้ ([การแยกเครือข่าย](isolation.md)) บน Podman ไม่มีรั้วกั้นให้ใช้: แอปหารายได้รันบนเครือข่ายเริ่มต้นของ Podman ซึ่งเข้าถึง LAN ได้ และหน้า **Fleet** (กลุ่มเครื่อง) แจ้งเรื่องนี้ไว้ ([การแยกเครือข่าย](isolation.md) มีรายการทางเลือก) การติดตั้งที่อัปเกรดจากรุ่นก่อน 1.70 จะให้แอปหารายได้อยู่บน bridge เริ่มต้นของ Docker ซึ่งเข้าถึง LAN ได้ จนกว่าจะคลิก **Turn on isolation** (เปิดการแยก) ในหน้า **Fleet** (กลุ่มเครื่อง) ตั้งแต่ 2.0.7 Mysterium ก็รันหลังรั้วกั้นด้วย โหนดที่ติดตั้งใช้งานด้วย 2.0.6 หรือก่อนหน้าจะอยู่บนเครือข่ายของโฮสต์จนกว่าจะติดตั้งใช้งานใหม่ ([การย้ายโหนด Mysterium ไปอยู่หลังรั้วกั้น](mysterium-fence.md)) [การปกป้องเครือข่ายในบ้าน](home-network-security.md) อธิบายการตั้งไฟร์วอลล์ให้ bridge ของคุณเองแทน ข้อมูลรับรองของบริการเข้ารหัสขณะจัดเก็บด้วยการเข้ารหัสแบบสมมาตร Fernet UI ไม่มีสิทธิ์เข้าถึง Docker เมื่อใช้ไฟล์ compose ที่มาพร้อมกัน เวิร์กเกอร์จะไม่ได้ Docker socket ดิบเลย: เข้าถึง Docker ผ่าน `cashpilot-socket-proxy` ซึ่งปฏิเสธคอนเทนเนอร์แบบ privileged และการ bind `/` หรือ socket (เว้นแต่จะใส่อย่างใดอย่างหนึ่ง หรือโฟลเดอร์ที่อยู่เหนือ socket ไว้ใน `CASHPILOT_PROXY_BIND_MOUNTS` หรือ `CASHPILOT_COMPOSE_DIR` ซึ่ง proxy จะยอมรับตามที่ระบุ) และจำกัดเวิร์กเกอร์ไว้กับคอนเทนเนอร์ volume และเครือข่ายที่มีป้ายกำกับเจ้าของของเวิร์กเกอร์ ([ค่าเริ่มต้นด้านความปลอดภัย](security-defaults.md)) แอป TrueNAS รายการใน Cosmos และเวิร์กเกอร์ Unraid ที่ติดตั้งไว้ก่อนมีเทมเพลต proxy ยังคง mount socket ดิบเข้าเวิร์กเกอร์ ซึ่งเท่ากับเป็น root บนโฮสต์ ([ร้านแอป](app-stores.md))
 
 อย่างไรก็ตาม ไม่มีการตั้งค่าใดที่ปลอดภัยสมบูรณ์ คุณยังคงรันซอฟต์แวร์ของบุคคลที่สามที่ส่งทราฟฟิกภายนอกผ่านเครือข่ายของคุณ การแยกด้วย Docker ลดพื้นผิวการโจมตีได้มากเมื่อเทียบกับการรันบริการเหล่านี้บนโฮสต์โดยตรง แต่ไม่ได้ขจัดความเสี่ยงทั้งหมด เราแนะนำให้รัน CashPilotClub บนเครื่องหรือ VLAN เฉพาะ อัปเดต Docker และระบบปฏิบัติการของโฮสต์ให้ทันสมัยอยู่เสมอ และตรวจสอบโค้ดโอเพนซอร์สของบริการใดก็ตามก่อนติดตั้งใช้งาน
 
@@ -160,7 +160,7 @@ CashPilotClub เฝ้าดูสุขภาพของคอนเทนเ
 docker restart cashpilot-socket-proxy
 ```
 
-การรีสตาร์ตจะ bind socket ใหม่ และเวิร์กเกอร์จะพบ Docker อีกครั้งในสัญญาณชีพถัดไป ไม่ต้องรีสตาร์ตเวิร์กเกอร์ บน Unraid ให้รีสตาร์ตคอนเทนเนอร์ `cashpilot-socket-proxy` ด้วยวิธีเดียวกัน บน TrueNAS และบนเวิร์กเกอร์ Unraid ที่ติดตั้งไว้ก่อนมีเทมเพลต proxy เวิร์กเกอร์ถือ socket เอง จึงให้รีสตาร์ตเวิร์กเกอร์แทน
+การรีสตาร์ตจะ bind socket ใหม่ และเวิร์กเกอร์จะพบ Docker อีกครั้งในสัญญาณชีพถัดไป ไม่ต้องรีสตาร์ตเวิร์กเกอร์ บน Unraid ให้รีสตาร์ตคอนเทนเนอร์ `cashpilot-socket-proxy` ด้วยวิธีเดียวกัน บน TrueNAS บน Cosmos และบนเวิร์กเกอร์ Unraid ที่ติดตั้งไว้ก่อนมีเทมเพลต proxy เวิร์กเกอร์ถือ socket เอง จึงให้รีสตาร์ตเวิร์กเกอร์แทน
 
 **วิธีแก้ถาวร** ให้ bind โฟลเดอร์ของ socket ไม่ใช่ไฟล์ socket การ bind โฟลเดอร์จะเห็น socket ที่ถูกแทนที่ทันที ในบริการ `cashpilot-socket-proxy` ของไฟล์ compose ให้แทนบรรทัด `- /var/run/docker.sock:/var/run/docker.sock:ro` ด้วยการ bind ด้านล่าง และเพิ่มบรรทัด `SOCKGUARD_UPSTREAM_SOCKET` ลงใน `environment`:
 
@@ -174,15 +174,14 @@ docker restart cashpilot-socket-proxy
           recursive: disabled
       - cashpilot_docker_api:/run/cashpilot-docker
     environment:
-      # Keep the lines that are already there, and add this one:
+      # Keep any existing CASHPILOT_* variables, and add this one:
       - SOCKGUARD_UPSTREAM_SOCKET=/host-run/docker.sock
 ```
 
-จากนั้นรัน `docker compose up -d` การเปลี่ยนแปลงเดียวกันใช้ได้ใน `docker-compose.worker.yml` และ `docker-compose.fleet.yml` ด้วย Compose อ่านไฟล์เหล่านั้นเฉพาะเมื่อระบุชื่อ จึงต้องรัน `docker compose -f docker-compose.worker.yml up -d` หรือ `docker compose -f docker-compose.fleet.yml up -d` เว้นแต่ `COMPOSE_FILE` จะระบุไฟล์นั้นไว้อยู่แล้ว
+จากนั้นรัน `docker compose up -d` การเปลี่ยนแปลงเดียวกันใช้ได้ใน `docker-compose.worker.yml` ด้วย (Compose อ่านไฟล์นั้นเฉพาะเมื่อระบุชื่อด้วย `docker compose -f docker-compose.worker.yml up -d` เว้นแต่ `COMPOSE_FILE` จะระบุไฟล์นั้นไว้อยู่แล้ว)
 
 - `recursive: disabled` จำเป็น `/var/run` มี mount อื่นอยู่ด้วย เช่น network namespace ของ Docker ใต้ `/run/docker/netns` และ `/run/user/...` การ bind แบบ recursive จะนำทั้งหมดเข้าไปใน proxy ส่วนการ bind แบบไม่ recursive จะแสดงเฉพาะตัวโฟลเดอร์เอง
-- `SOCKGUARD_UPSTREAM_SOCKET` ชี้ proxy ไปยังพาธใหม่ บล็อกนโยบายและ fingerprint ของบล็อกยังคงเหมือนเดิม เพราะตัวแปรสภาพแวดล้อมนี้มีผลเหนือ `upstream.socket` ในนโยบาย หากไม่มีตัวแปรนี้ proxy จะไม่เริ่มทำงาน (`upstream socket not found (/var/run/docker.sock)`)
-- `cashpilot-migrate` ใช้การ bind ไฟล์ต่อไปได้ เพราะเริ่มใหม่ทุกครั้งที่ `docker compose up` จึงได้ socket ปัจจุบันเสมอ หากให้การ bind โฟลเดอร์แบบเดียวกัน ให้เพิ่ม `DOCKER_HOST=unix:///host-run/docker.sock` ลงใน `environment` ของ `cashpilot-migrate` เวิร์กเกอร์ 2.8.4 ขึ้นไปอ่านตัวแปรนั้น อย่าชี้ไปที่ socket ของ proxy เด็ดขาด เพราะตัวย้ายข้อมูลต้องใช้ socket ของโฮสต์เอง
+- `SOCKGUARD_UPSTREAM_SOCKET` ได้รับอนุญาตอย่างชัดเจนจาก `cashpilot-socket-proxy` และชี้ proxy ไปยังพาธใหม่โดยไม่เปลี่ยนนโยบายที่ฝังมาในอิมเมจหรือ digest ของนโยบายนั้น หากไม่มีตัวแปรนี้ proxy จะไม่เริ่มทำงาน (`upstream socket not found (/var/run/docker.sock)`)
 - การ bind โฟลเดอร์ให้ proxy เข้าถึงทุก socket ใน `/var/run` ไม่ใช่เฉพาะของ Docker บนเซิร์ฟเวอร์ทั่วไป ซึ่งรวมถึง socket ของ systemd เอง D-Bus และ socket ของเครื่องมืออย่าง Tailscale หรือ snapd `read_only` ไม่ได้ห้ามโปรแกรมเชื่อมต่อกับ socket และ proxy รันเป็น root การเข้าถึง Docker socket ให้สิทธิ์ root บนโฮสต์อยู่แล้ว proxy ที่ถูกเจาะจึงได้สิทธิ์เพิ่มเพียงเล็กน้อย หากต้องการให้ proxy ถือเฉพาะ Docker socket ให้ใช้การ bind ไฟล์ต่อไป และรีสตาร์ต proxy หลังอัปเดต Docker การแจ้งเตือนด้านบนจะบอกว่าเมื่อใด
 - ต้องใช้ Docker Compose 2.30.0 ขึ้นไป รุ่นเก่ากว่าจะปฏิเสธทั้งไฟล์ด้วย `Additional property recursive is not allowed` รัน `docker compose version` เพื่อตรวจสอบ Debian 13 มีแพ็กเกจ Compose 2.26.1 ดังนั้นบน Debian ให้ติดตั้ง Compose จากที่เก็บของ Docker เอง การอัปเดตจากในแอปใช้ Compose 2.33 ของตัวเอง จึงอ่านไฟล์ที่เปลี่ยนแล้วได้
 - ใช้ได้บน Linux เท่านั้น Docker Desktop บน macOS และ Windows แมปเฉพาะ `/var/run/docker.sock` เข้าไปในเครื่องเสมือน ที่นั่น `/var/run` เป็นโฟลเดอร์บน Mac หรือ PC ซึ่งไม่มี Docker socket อยู่

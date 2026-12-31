@@ -1,5 +1,5 @@
 ---
-source_hash: 2613ea1f8131
+source_hash: 535b9e46d0c9
 ---
 # Chuyển từ money4band { #moving-from-money4band }
 
@@ -116,6 +116,11 @@ Với Honeygain, IPRoyal Pawns và Bitping, thông tin đăng nhập của conta
 thông tin đăng nhập tài khoản, nên CashPilotClub cũng điền luôn thông tin thu thập thu nhập của chúng, trừ khi bạn
 đã đặt chúng trong **Settings** (Cài đặt). Với mọi dịch vụ khác, hãy thêm thông tin đăng nhập để thu thập thu nhập
 trong **Settings > Earnings collection** (Cài đặt > Thu thập thu nhập).
+
+Thông tin đăng nhập đã nhập từ công cụ khác được lưu nhưng chưa được sử dụng, vì chưa có gì kiểm tra nó.
+Việc thu thập bắt đầu khi bạn triển khai dịch vụ, hoặc khi bạn nhấn **Save** (Lưu) trên
+thẻ của dịch vụ đó trong **Settings > Earnings collection** (Cài đặt > Thu thập thu nhập). Cho đến lúc đó, thẻ hiển thị
+**Imported, waiting** (Đã nhập, đang chờ).
 
 ## Mysterium { #mysterium }
 

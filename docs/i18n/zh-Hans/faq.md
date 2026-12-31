@@ -1,5 +1,5 @@
 ---
-source_hash: 19f0780235eb
+source_hash: 0f13c54725d8
 ---
 # 常见问题 { #faq }
 
@@ -30,7 +30,7 @@ source_hash: 19f0780235eb
 docker exec cashpilot-ui cat /data/.fernet_key
 
 # Restore onto a fresh volume: save the value in the .env file beside your
-# compose file, so every start reads it, then start CashPilotClub.
+# compose file, so every start reads it, then start CashPilot.
 echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
 docker compose up -d
 ```
@@ -47,7 +47,7 @@ docker compose up -d
 
 CashPilotClub 没有通过电子邮件重置的功能。由运行服务器的人从 CashPilotClub UI 容器的控制台重置密码。你的服务、收益和已保存的凭据不受影响：它们是用 `/data/.fernet_key` 加密的，而不是用你的密码。
 
-`python -m app.users` 命令需要 CashPilotClub 2.3 或更高版本。在 2.2 或更早版本上，它会以 `No module named app.users` 失败。请先更新：使用 Docker Compose 时，把 `drumsergio/cashpilot` 和 `drumsergio/cashpilot-worker` 的标签改为 `2.3` 或更高（像 `2.2` 或 `2.2.9` 这样的固定标签会一直停留在那个版本），然后运行 `docker compose up -d`（[更新 CashPilotClub](getting-started.md#updating-cashpilot)）。在 Unraid 上，更新该容器。
+`python -m app.users` 命令需要 CashPilotClub 2.3 或更高版本（在 4.0+ 上，`cashpilot users` 是原生命令，`python -m app.users` 作为兼容别名仍然可用）。在 2.2 或更早版本上，它会以 `No module named app.users` 失败。请先更新：使用 Docker Compose 时，把 `drumsergio/cashpilot` 和 `drumsergio/cashpilot-worker` 的标签改为 `2.3` 或更高（像 `2.2` 或 `2.2.9` 这样的固定标签会一直停留在那个版本），然后运行 `docker compose up -d`（[更新 CashPilotClub](getting-started.md#updating-cashpilot)）。在 Unraid 上，更新该容器。
 
 1. 列出账户。这也会显示你忘记的用户名。用户名区分大小写。
 
@@ -92,7 +92,7 @@ docker exec -it cashpilot-ui python -m app.users rename OLD NEW
 docker exec cashpilot-ui python -m app.users rotate-session-key && docker restart cashpilot-ui
 ```
 
-重启后，所有浏览器都会退出登录，每个人都要用自己的密码重新登录。已保存的凭据不受影响。如果你自己设置了 `CASHPILOT_SECRET_KEY`，该命令会拒绝执行：请改为在该变量中放入一个新的随机值，然后重建容器。从镜像执行的 `docker run` 看不到该变量，因而无法拒绝，所以请对 UI 容器使用 `docker exec`。
+重启后，所有浏览器都会退出登录，每个人都要用自己的密码重新登录。已保存的凭据不受影响。如果你自己设置了 `CASHPILOT_SECRET_KEY` 或 `CASHPILOT_SECRET_KEY_FILE`，该命令会拒绝执行，并且不写入任何内容：请改为在那里放入一个新的随机值，然后重建容器。从镜像执行的 `docker run` 看不到这些变量，因而无法拒绝，所以请对 UI 容器使用 `docker exec`。
 
 新密钥能终结伪造的 cookie，但无法撤销攻击者在入侵期间做过的事。还要做两步：
 
@@ -125,7 +125,7 @@ docker run --rm -v "<folder>:/data" --entrypoint python drumsergio/cashpilot:<sa
 
 **安全性如何？**
 
-CashPilotClub 部署的每个服务都运行在自己的容器中，所有 Linux capability 都被移除（少数服务只加回它们声明的那些），并设置了 `--security-opt no-new-privileges`，所以容器内的进程无法提升权限。除了服务声明的卷之外，容器看不到你的主机文件系统。在新安装中，工作节点还会用隔离墙把它们与你的 LAN、主机、tailnet 和云元数据隔开，因此它们只能访问互联网，访问不到任何本地资源（[网络隔离](isolation.md)）。在 Podman 上没有隔离墙：收益应用运行在 Podman 的默认网络上，可以访问你的 LAN，**Fleet** (机群) 页面会对此给出提示（[网络隔离](isolation.md)列出了可选方案）。从 1.70 之前的版本升级而来的安装，会把收益应用留在 Docker 的默认网桥上，可以访问你的 LAN，直到你在 **Fleet** (机群) 页面上点击 **Turn on isolation** (开启隔离)。自 2.0.7 起，Mysterium 也运行在隔离墙之后；通过 2.0.6 及更早版本部署的节点会一直留在主机网络上，直到你重新部署它（[把你的 Mysterium 节点移到隔离墙之后](mysterium-fence.md)）。[保护你的家庭网络](home-network-security.md)介绍了另一种做法：为你自己的网桥设置防火墙。服务凭据使用 Fernet 对称加密进行静态加密。UI 没有 Docker 访问权限。使用随附的 compose 文件时，工作节点从不会拿到原始的 Docker socket：它通过 `cashpilot-socket-proxy` 访问 Docker，该代理拒绝特权容器以及对 `/` 或 socket 的绑定（除非你把其中之一，或 socket 之上的某个文件夹，写进 `CASHPILOT_PROXY_BIND_MOUNTS` 或 `CASHPILOT_COMPOSE_DIR`：代理会照单全收），并把工作节点限制在带有其所有者标签的容器、卷和网络上（[安全默认设置](security-defaults.md)）。TrueNAS 应用，以及在代理模板推出之前安装的 Unraid 工作节点，仍然在工作节点中挂载原始 socket，这相当于主机上的 root（[应用商店](app-stores.md)）。
+CashPilotClub 部署的每个服务都运行在自己的容器中，所有 Linux capability 都被移除（少数服务只加回它们声明的那些），并设置了 `--security-opt no-new-privileges`，所以容器内的进程无法提升权限。除了服务声明的卷之外，容器看不到你的主机文件系统。在新的 Docker 安装中，工作节点还会用隔离墙把它们与你的 LAN、主机、tailnet 和云元数据隔开，因此它们只能访问互联网，访问不到任何本地资源（[网络隔离](isolation.md)）。在 Podman 上没有隔离墙：收益应用运行在 Podman 的默认网络上，可以访问你的 LAN，**Fleet** (机群) 页面会对此给出提示（[网络隔离](isolation.md)列出了可选方案）。从 1.70 之前的版本升级而来的安装，会把收益应用留在 Docker 的默认网桥上，可以访问你的 LAN，直到你在 **Fleet** (机群) 页面上点击 **Turn on isolation** (开启隔离)。自 2.0.7 起，Mysterium 也运行在隔离墙之后；通过 2.0.6 及更早版本部署的节点会一直留在主机网络上，直到你重新部署它（[把你的 Mysterium 节点移到隔离墙之后](mysterium-fence.md)）。[保护你的家庭网络](home-network-security.md)介绍了另一种做法：为你自己的网桥设置防火墙。服务凭据使用 Fernet 对称加密进行静态加密。UI 没有 Docker 访问权限。使用随附的 compose 文件时，工作节点从不会拿到原始的 Docker socket：它通过 `cashpilot-socket-proxy` 访问 Docker，该代理拒绝特权容器以及对 `/` 或 socket 的绑定（除非你把其中之一，或 socket 之上的某个文件夹，写进 `CASHPILOT_PROXY_BIND_MOUNTS` 或 `CASHPILOT_COMPOSE_DIR`：代理会照单全收），并把工作节点限制在带有其所有者标签的容器、卷和网络上（[安全默认设置](security-defaults.md)）。TrueNAS 应用、Cosmos 上架版本，以及在代理模板推出之前安装的 Unraid 工作节点，仍然在工作节点中挂载原始 socket，这相当于主机上的 root（[应用商店](app-stores.md)）。
 
 尽管如此，没有任何配置是万无一失的。你运行的仍然是会把外部流量转发经过你网络的第三方软件。与直接在主机上运行这些服务相比，Docker 隔离大大缩小了攻击面，但并不能消除所有风险。我们建议在专用机器或 VLAN 上运行 CashPilotClub，及时更新 Docker 和主机操作系统，并在部署任何服务之前审查其开源代码。
 
@@ -159,7 +159,7 @@ CashPilotClub 会持续监控容器健康状况。如果服务容器意外退出
 docker restart cashpilot-socket-proxy
 ```
 
-重启会绑定新的 socket，工作节点会在下一次心跳时重新找到 Docker。你不必重启工作节点。在 Unraid 上，用同样的方式重启 `cashpilot-socket-proxy` 容器。在 TrueNAS 上，以及在代理模板推出之前安装的 Unraid 工作节点上，工作节点自己持有 socket，所以要重启工作节点。
+重启会绑定新的 socket，工作节点会在下一次心跳时重新找到 Docker。你不必重启工作节点。在 Unraid 上，用同样的方式重启 `cashpilot-socket-proxy` 容器。在 TrueNAS 上、在 Cosmos 上，以及在代理模板推出之前安装的 Unraid 工作节点上，工作节点自己持有 socket，所以要重启工作节点。
 
 **长期修复。** 绑定 socket 所在的文件夹，而不是 socket 文件。文件夹绑定会立即反映被替换的 socket。在 compose 文件的 `cashpilot-socket-proxy` 服务中，把 `- /var/run/docker.sock:/var/run/docker.sock:ro` 这一行替换为下面的绑定，并在它的 `environment` 中添加 `SOCKGUARD_UPSTREAM_SOCKET` 这一行：
 
@@ -173,15 +173,14 @@ docker restart cashpilot-socket-proxy
           recursive: disabled
       - cashpilot_docker_api:/run/cashpilot-docker
     environment:
-      # Keep the lines that are already there, and add this one:
+      # Keep any existing CASHPILOT_* variables, and add this one:
       - SOCKGUARD_UPSTREAM_SOCKET=/host-run/docker.sock
 ```
 
-然后运行 `docker compose up -d`。同样的修改也适用于 `docker-compose.worker.yml` 和 `docker-compose.fleet.yml`。Compose 只有在你指定这些文件时才会读取它们，所以请运行 `docker compose -f docker-compose.worker.yml up -d` 或 `docker compose -f docker-compose.fleet.yml up -d`，除非 `COMPOSE_FILE` 已经指定了该文件。
+然后运行 `docker compose up -d`。同样的修改也适用于 `docker-compose.worker.yml`（Compose 只有在你用 `docker compose -f docker-compose.worker.yml up -d` 指定该文件时才会读取它，除非 `COMPOSE_FILE` 已经指定了它）。
 
 - `recursive: disabled` 是必需的。`/var/run` 中还有其他挂载，例如 `/run/docker/netns` 下 Docker 的网络命名空间以及 `/run/user/...`。递归绑定会把它们全部带进代理。非递归绑定只显示该文件夹本身。
-- `SOCKGUARD_UPSTREAM_SOCKET` 让代理使用新路径。策略块及其指纹保持不变，因为该环境变量会覆盖策略中的 `upstream.socket`。没有这个变量，代理就无法启动（`upstream socket not found (/var/run/docker.sock)`）。
-- `cashpilot-migrate` 可以保留它的文件绑定。它在每次 `docker compose up` 时都会重新启动，所以总能拿到当前的 socket。如果你给它同样的文件夹绑定，请在它的 `environment` 中添加 `DOCKER_HOST=unix:///host-run/docker.sock`。工作节点 2.8.4 及更高版本会读取这个变量。永远不要把它指向代理的 socket：迁移程序需要的是主机自己的 socket。
+- `SOCKGUARD_UPSTREAM_SOCKET` 是 `cashpilot-socket-proxy` 明确允许的变量，它让代理使用新路径，而不会改变内置的策略或其摘要。没有这个变量，代理就无法启动（`upstream socket not found (/var/run/docker.sock)`）。
 - 文件夹绑定会把 `/var/run` 中的每个 socket 都交给代理，而不只是 Docker 的。在典型的服务器上，这包括 systemd 自己的 socket、D-Bus，以及 Tailscale 或 snapd 等工具的 socket。`read_only` 并不能阻止程序连接到 socket，而且代理以 root 身份运行。访问 Docker socket 本来就等于拥有主机上的 root，所以被攻破的代理也得不到多少它原本没有的东西。如果你希望代理只持有 Docker socket，请保留文件绑定，并在 Docker 更新后重启代理：上面的警报会告诉你何时需要这样做。
 - 它需要 Docker Compose 2.30.0 或更高版本。更早的版本会以 `Additional property recursive is not allowed` 拒绝整个文件。运行 `docker compose version` 来检查。Debian 13 打包的是 Compose 2.26.1，所以在 Debian 上请从 Docker 自己的仓库安装 Compose。应用内更新使用它自带的 Compose 2.33，所以能读取修改后的文件。
 - 它只在 Linux 上有效。macOS 和 Windows 上的 Docker Desktop 只把 `/var/run/docker.sock` 映射进它的虚拟机。在那里，`/var/run` 是你 Mac 或 PC 上的一个文件夹，里面没有 Docker socket。

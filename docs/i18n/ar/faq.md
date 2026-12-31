@@ -1,5 +1,5 @@
 ---
-source_hash: 19f0780235eb
+source_hash: 0f13c54725d8
 ---
 # الأسئلة الشائعة { #faq }
 
@@ -30,7 +30,7 @@ source_hash: 19f0780235eb
 docker exec cashpilot-ui cat /data/.fernet_key
 
 # Restore onto a fresh volume: save the value in the .env file beside your
-# compose file, so every start reads it, then start CashPilotClub.
+# compose file, so every start reads it, then start CashPilot.
 echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
 docker compose up -d
 ```
@@ -47,7 +47,7 @@ docker compose up -d
 
 لا يوفّر CashPilotClub إعادة تعيين عبر البريد الإلكتروني. فمن يشغّل الخادم يعيد تعيين كلمة المرور من وحدة التحكم (console) الخاصة بحاوية واجهة CashPilotClub. ولا تتأثر خدماتك وأرباحك وبيانات اعتمادك المحفوظة: فهي مشفّرة بالملف `/data/.fernet_key`، وليس بكلمة مرورك.
 
-يحتاج الأمر `python -m app.users` إلى CashPilotClub 2.3 أو أحدث. وعلى الإصدار 2.2 أو ما قبله يفشل برسالة `No module named app.users`. حدّث أولًا: مع Docker Compose، غيّر وسمَي `drumsergio/cashpilot` و`drumsergio/cashpilot-worker` إلى `2.3` أو أحدث (فالتثبيت على وسم مثل `2.2` أو `2.2.9` يبقى على ذلك الإصدار)، ثم شغّل `docker compose up -d` ([تحديث CashPilotClub](getting-started.md#updating-cashpilot)). وعلى Unraid، حدّث الحاوية.
+يحتاج الأمر `python -m app.users` إلى CashPilotClub 2.3 أو أحدث (على الإصدار 4.0 وما بعده، `cashpilot users` هو الأمر الأصلي، ويظل `python -m app.users` يعمل كاسم بديل للتوافق). وعلى الإصدار 2.2 أو ما قبله يفشل برسالة `No module named app.users`. حدّث أولًا: مع Docker Compose، غيّر وسمَي `drumsergio/cashpilot` و`drumsergio/cashpilot-worker` إلى `2.3` أو أحدث (فالتثبيت على وسم مثل `2.2` أو `2.2.9` يبقى على ذلك الإصدار)، ثم شغّل `docker compose up -d` ([تحديث CashPilotClub](getting-started.md#updating-cashpilot)). وعلى Unraid، حدّث الحاوية.
 
 1. اسرد الحسابات. يعرض هذا أيضًا اسم المستخدم الذي نسيته. أسماء المستخدمين حساسة لحالة الأحرف.
 
@@ -92,7 +92,7 @@ docker exec -it cashpilot-ui python -m app.users rename OLD NEW
 docker exec cashpilot-ui python -m app.users rotate-session-key && docker restart cashpilot-ui
 ```
 
-بعد إعادة التشغيل يُسجَّل خروج كل متصفح، ويسجّل الجميع الدخول مجددًا بكلمات مرورهم. ولا تتأثر بيانات الاعتماد المحفوظة. وإذا كنت قد ضبطت `CASHPILOT_SECRET_KEY` بنفسك، فإن الأمر يرفض التنفيذ: ضع قيمة عشوائية جديدة في ذلك المتغير وأعد إنشاء الحاوية بدلًا من ذلك. أما `docker run` من صورة الحاوية فلا يرى ذلك المتغير ولا يستطيع الرفض، لذلك استخدم `docker exec` على حاوية الواجهة.
+بعد إعادة التشغيل يُسجَّل خروج كل متصفح، ويسجّل الجميع الدخول مجددًا بكلمات مرورهم. ولا تتأثر بيانات الاعتماد المحفوظة. وإذا كنت قد ضبطت `CASHPILOT_SECRET_KEY` أو `CASHPILOT_SECRET_KEY_FILE` بنفسك، فإن الأمر يرفض التنفيذ ولا يكتب شيئًا: ضع قيمة عشوائية جديدة هناك وأعد إنشاء الحاوية بدلًا من ذلك. أما `docker run` من صورة الحاوية فلا يرى هذين المتغيرين ولا يستطيع الرفض، لذلك استخدم `docker exec` على حاوية الواجهة.
 
 ينهي المفتاح الجديد ملفات تعريف الارتباط المزوّرة، لكنه لا يلغي ما فعله المهاجم أثناء وجوده. خطوتان إضافيتان:
 
@@ -125,7 +125,7 @@ docker run --rm -v "<folder>:/data" --entrypoint python drumsergio/cashpilot:<sa
 
 **ماذا عن الأمان؟**
 
-كل خدمة ينشرها CashPilotClub تعمل في حاويتها الخاصة مع إسقاط كل صلاحيات Linux (capabilities) (تعيد بعض الخدمات فقط الصلاحيات التي تعلنها) ومع ضبط `--security-opt no-new-privileges`، لذلك لا تستطيع أي عملية في الداخل اكتساب صلاحيات. ولا تستطيع الحاويات رؤية نظام ملفات المضيف خارج وحدات التخزين التي تعلنها الخدمة. وفي التثبيت الجديد يعزلها العامل أيضًا بحاجز عن شبكتك المحلية (LAN)، والمضيف، وشبكة tailnet الخاصة بك، والبيانات الوصفية السحابية، لذلك تصل إلى الإنترنت ولا شيء محلي ([عزل الشبكة](isolation.md)). وعلى Podman لا يتوفر الحاجز: تعمل تطبيقات الربح على شبكة Podman الافتراضية، التي تستطيع الوصول إلى شبكتك المحلية، وتذكر صفحة **Fleet** (الأسطول) ذلك (تسرد صفحة [عزل الشبكة](isolation.md) الخيارات). والتثبيت الذي رُقّي من إصدار سابق للإصدار 1.70 يُبقي تطبيقات الربح على الجسر الافتراضي لـ Docker، الذي يستطيع الوصول إلى شبكتك المحلية، إلى أن تنقر **Turn on isolation** (تشغيل العزل) في صفحة **Fleet** (الأسطول). ومنذ الإصدار 2.0.7 يعمل Mysterium خلف الحاجز أيضًا؛ أما العقدة المنشورة حتى الإصدار 2.0.6 فتبقى على شبكة المضيف إلى أن تعيد نشرها ([نقل عقدة Mysterium خلف الحاجز](mysterium-fence.md)). وتشرح صفحة [حماية شبكتك المنزلية](home-network-security.md) بديلًا هو وضع جدار حماية على الجسر الخاص بك. تُشفَّر بيانات اعتماد الخدمات في حالة السكون باستخدام تشفير Fernet المتماثل. ولا تصل الواجهة إلى Docker. ومع ملفات compose المرفقة لا يُعطى العامل أبدًا مقبس Docker الخام: بل يصل إلى Docker عبر `cashpilot-socket-proxy`، الذي يرفض الحاويات ذات الامتيازات وربط `/` أو المقبس (إلا إذا وضعت أحدهما، أو مجلدًا فوق المقبس، في `CASHPILOT_PROXY_BIND_MOUNTS` أو `CASHPILOT_COMPOSE_DIR`: فالوكيل يقبلها كما هي)، ويقصر العامل على الحاويات ووحدات التخزين والشبكات التي تحمل تسمية المالك الخاصة به ([الإعدادات الأمنية الافتراضية](security-defaults.md)). أما تطبيق TrueNAS، وعامل Unraid المثبّت قبل قالب الوكيل، فلا يزالان يركّبان المقبس الخام في العامل، وهذا يعني صلاحيات root على المضيف ([متاجر التطبيقات](app-stores.md)).
+كل خدمة ينشرها CashPilotClub تعمل في حاويتها الخاصة مع إسقاط كل صلاحيات Linux (capabilities) (تعيد بعض الخدمات فقط الصلاحيات التي تعلنها) ومع ضبط `--security-opt no-new-privileges`، لذلك لا تستطيع أي عملية في الداخل اكتساب صلاحيات. ولا تستطيع الحاويات رؤية نظام ملفات المضيف خارج وحدات التخزين التي تعلنها الخدمة. وفي التثبيت الجديد على Docker يعزلها العامل أيضًا بحاجز عن شبكتك المحلية (LAN)، والمضيف، وشبكة tailnet الخاصة بك، والبيانات الوصفية السحابية، لذلك تصل إلى الإنترنت ولا شيء محلي ([عزل الشبكة](isolation.md)). وعلى Podman لا يتوفر الحاجز: تعمل تطبيقات الربح على شبكة Podman الافتراضية، التي تستطيع الوصول إلى شبكتك المحلية، وتذكر صفحة **Fleet** (الأسطول) ذلك (تسرد صفحة [عزل الشبكة](isolation.md) الخيارات). والتثبيت الذي رُقّي من إصدار سابق للإصدار 1.70 يُبقي تطبيقات الربح على الجسر الافتراضي لـ Docker، الذي يستطيع الوصول إلى شبكتك المحلية، إلى أن تنقر **Turn on isolation** (تشغيل العزل) في صفحة **Fleet** (الأسطول). ومنذ الإصدار 2.0.7 يعمل Mysterium خلف الحاجز أيضًا؛ أما العقدة المنشورة حتى الإصدار 2.0.6 فتبقى على شبكة المضيف إلى أن تعيد نشرها ([نقل عقدة Mysterium خلف الحاجز](mysterium-fence.md)). وتشرح صفحة [حماية شبكتك المنزلية](home-network-security.md) بديلًا هو وضع جدار حماية على الجسر الخاص بك. تُشفَّر بيانات اعتماد الخدمات في حالة السكون باستخدام تشفير Fernet المتماثل. ولا تصل الواجهة إلى Docker. ومع ملفات compose المرفقة لا يُعطى العامل أبدًا مقبس Docker الخام: بل يصل إلى Docker عبر `cashpilot-socket-proxy`، الذي يرفض الحاويات ذات الامتيازات وربط `/` أو المقبس (إلا إذا وضعت أحدهما، أو مجلدًا فوق المقبس، في `CASHPILOT_PROXY_BIND_MOUNTS` أو `CASHPILOT_COMPOSE_DIR`: فالوكيل يقبلها كما هي)، ويقصر العامل على الحاويات ووحدات التخزين والشبكات التي تحمل تسمية المالك الخاصة به ([الإعدادات الأمنية الافتراضية](security-defaults.md)). أما تطبيق TrueNAS، وإدراج Cosmos، وعامل Unraid المثبّت قبل قالب الوكيل، فلا تزال تركّب المقبس الخام في العامل، وهذا يعني صلاحيات root على المضيف ([متاجر التطبيقات](app-stores.md)).
 
 ومع ذلك، لا يوجد إعداد منيع تمامًا. فأنت لا تزال تشغّل برامج من جهات خارجية توجّه حركة مرور خارجية عبر شبكتك. يقلّل عزل Docker سطح الهجوم كثيرًا مقارنةً بتشغيل هذه الخدمات مباشرةً على مضيفك، لكنه لا يزيل كل المخاطر. نوصي بتشغيل CashPilotClub على جهاز مخصّص أو VLAN، وإبقاء Docker ونظام تشغيل المضيف محدّثين، ومراجعة الكود مفتوح المصدر لأي خدمة قبل نشرها.
 
@@ -159,7 +159,7 @@ docker run --rm -v "<folder>:/data" --entrypoint python drumsergio/cashpilot:<sa
 docker restart cashpilot-socket-proxy
 ```
 
-تربط إعادة التشغيل المقبس الجديد، ويجد العامل Docker مجددًا عند نبضة الاتصال التالية. لا تحتاج إلى إعادة تشغيل العامل. وعلى Unraid، أعد تشغيل الحاوية `cashpilot-socket-proxy` بالطريقة نفسها. أما على TrueNAS، وعلى عامل Unraid المثبّت قبل قالب الوكيل، فيحتجز العامل المقبس بنفسه، لذلك أعد تشغيل العامل.
+تربط إعادة التشغيل المقبس الجديد، ويجد العامل Docker مجددًا عند نبضة الاتصال التالية. لا تحتاج إلى إعادة تشغيل العامل. وعلى Unraid، أعد تشغيل الحاوية `cashpilot-socket-proxy` بالطريقة نفسها. أما على TrueNAS، وعلى Cosmos، وعلى عامل Unraid المثبّت قبل قالب الوكيل، فيحتجز العامل المقبس بنفسه، لذلك أعد تشغيل العامل.
 
 **إصلاح دائم.** اربط مجلد المقبس، لا ملف المقبس. فربط المجلد يُظهر المقبس المستبدَل فورًا. في الخدمة `cashpilot-socket-proxy` في ملف compose الخاص بك، استبدل السطر `- /var/run/docker.sock:/var/run/docker.sock:ro` بالربط أدناه، وأضف السطر `SOCKGUARD_UPSTREAM_SOCKET` إلى `environment` الخاص بها:
 
@@ -173,15 +173,14 @@ docker restart cashpilot-socket-proxy
           recursive: disabled
       - cashpilot_docker_api:/run/cashpilot-docker
     environment:
-      # Keep the lines that are already there, and add this one:
+      # Keep any existing CASHPILOT_* variables, and add this one:
       - SOCKGUARD_UPSTREAM_SOCKET=/host-run/docker.sock
 ```
 
-ثم شغّل `docker compose up -d`. ويعمل التغيير نفسه في `docker-compose.worker.yml` و`docker-compose.fleet.yml`. لا يقرأ Compose هذين الملفين إلا عندما تسمّيهما، لذلك شغّل `docker compose -f docker-compose.worker.yml up -d` أو `docker compose -f docker-compose.fleet.yml up -d`، إلا إذا كان `COMPOSE_FILE` يسمّي الملف بالفعل.
+ثم شغّل `docker compose up -d`. ويعمل التغيير نفسه في `docker-compose.worker.yml` (لا يقرأ Compose هذا الملف إلا عندما تسمّيه بالأمر `docker compose -f docker-compose.worker.yml up -d`، إلا إذا كان `COMPOSE_FILE` يسمّيه بالفعل).
 
 - `recursive: disabled` ضروري. يحتوي `/var/run` على نقاط تركيب أخرى، مثل نطاقات أسماء الشبكة (network namespaces) الخاصة بـ Docker تحت `/run/docker/netns` و`/run/user/...`. والربط التكراري يُدخلها كلها إلى الوكيل. أما الربط غير التكراري فلا يُظهر إلا المجلد نفسه.
-- يوجّه `SOCKGUARD_UPSTREAM_SOCKET` الوكيل إلى المسار الجديد. وتبقى كتلة السياسة وبصمتها كما هي، لأن متغير البيئة يتجاوز `upstream.socket` في السياسة. وبدون المتغير لا يبدأ الوكيل (`upstream socket not found (/var/run/docker.sock)`).
-- يمكن أن يحتفظ `cashpilot-migrate` بربط الملف. فهو يبدأ من جديد عند كل `docker compose up`، لذلك يحصل دائمًا على المقبس الحالي. وإذا أعطيته ربط المجلد نفسه، فأضف `DOCKER_HOST=unix:///host-run/docker.sock` إلى `environment` الخاص به. يقرأ العامل 2.8.4 وما بعده هذا المتغير. ولا توجّهه أبدًا إلى مقبس الوكيل: فأداة الترحيل تحتاج إلى مقبس المضيف نفسه.
+- يسمح `cashpilot-socket-proxy` صراحةً بالمتغير `SOCKGUARD_UPSTREAM_SOCKET`، الذي يوجّه الوكيل إلى المسار الجديد دون تغيير السياسة المضمّنة أو بصمتها. وبدون المتغير لا يبدأ الوكيل (`upstream socket not found (/var/run/docker.sock)`).
 - يعطي ربط المجلد الوكيل كل مقبس في `/var/run`، لا مقبس Docker وحده. وعلى خادم نموذجي يشمل ذلك مقبس systemd نفسه، وD-Bus، ومقابس أدوات مثل Tailscale أو snapd. ولا يمنع `read_only` برنامجًا من الاتصال بمقبس، والوكيل يعمل بصلاحيات root. والوصول إلى مقبس Docker يعطي بالفعل صلاحيات root على المضيف، لذلك لا يكسب الوكيل المخترَق إلا القليل مما لم يكن لديه. إذا أردت ألا يحتجز الوكيل إلا مقبس Docker، فاحتفظ بربط الملف وأعد تشغيل الوكيل بعد كل تحديث لـ Docker: فالتنبيه أعلاه يخبرك بالموعد.
 - يحتاج إلى Docker Compose 2.30.0 أو أحدث. فالإصدارات الأقدم ترفض الملف كله برسالة `Additional property recursive is not allowed`. شغّل `docker compose version` للتحقق. يحزم Debian 13 الإصدار Compose 2.26.1، لذلك ثبّت Compose على Debian من مستودع Docker نفسه. ويستخدم التحديث من داخل التطبيق إصداره الخاص Compose 2.33، لذلك يقرأ الملف المعدَّل.
 - لا يعمل إلا على Linux. فـ Docker Desktop على macOS وWindows لا يربط إلا `/var/run/docker.sock` داخل آلته الافتراضية. وهناك يكون `/var/run` مجلدًا على جهاز Mac أو PC الخاص بك، بلا مقبس Docker فيه.

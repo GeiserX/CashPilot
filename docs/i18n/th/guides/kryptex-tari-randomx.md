@@ -1,15 +1,15 @@
 ---
-source_hash: 9ef2e3b24524
+source_hash: ec806657413b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
 [สร้างบัญชี Kryptex](https://pool.kryptex.com/?ref=2444cca8). ใช้ชื่อผู้ใช้สำหรับขุดจาก Profile
 
-<small>ลิงก์แนะนำ: ผู้ดูแล CashPilot อาจได้รับค่าคอมมิชชันจากลิงก์นี้ ซึ่งช่วยให้ CashPilot ยังคงฟรีและได้รับการดูแลต่อไป</small>
+<small>ลิงก์แนะนำ: ผู้ดูแล CashPilotClub อาจได้รับค่าคอมมิชชันจากลิงก์นี้</small>
 
 เรียกใช้ XMRig บน CPU ของคุณเพื่อขุด Tari RandomX
 
-ใน CashPilotClub เปิดแค็ตตาล็อก เลือกการขุด แล้วเลือก Kryptex Pool (Tari RandomX) ใส่ชื่อผู้ใช้สำหรับขุดและชื่อ worker แล้วเริ่มใช้งาน
+ใน CashPilotClub เปิดแคตตาล็อก เลือกการขุด แล้วเลือก Kryptex Pool (Tari RandomX) ใส่ชื่อผู้ใช้สำหรับขุดและชื่อเวิร์กเกอร์ แล้วติดตั้งใช้งาน
 
 ตรวจสอบแชร์ที่ยอมรับแล้วในสถิติ Kryptex Pool ของชื่อผู้ใช้สำหรับการขุดของคุณ
 

@@ -1,5 +1,5 @@
 ---
-source_hash: 304924c8c3b7
+source_hash: ce200964a96f
 ---
 # CashFactory'den geçiş { #moving-from-cashfactory }
 
@@ -72,6 +72,11 @@ Honeygain ve IPRoyal Pawns için konteyner oturum bilgileri aynı zamanda hesap 
 bu yüzden CashPilotClub, siz onları **Settings** (Ayarlar) içinde zaten ayarlamadıysanız, bunların kazanç
 kimlik bilgilerini de doldurur. Diğer tüm hizmetler için kazanç oturum bilgilerini
 **Settings > Earnings collection** (Ayarlar > Kazanç toplama) içinde ekleyin.
+
+İçe aktarılan oturum bilgileri kaydedilir ancak henüz kullanılmaz, çünkü onları hiçbir şey kontrol
+etmemiştir. Toplama, hizmeti dağıttığınızda ya da **Settings > Earnings collection** (Ayarlar > Kazanç toplama)
+içindeki kartında **Save** (Kaydet) düğmesine bastığınızda başlar. O zamana kadar kartta
+**Imported, waiting** (İçe aktarıldı, bekliyor) yazar.
 
 ## Güvenlik { #safety }
 

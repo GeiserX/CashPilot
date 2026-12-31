@@ -1,5 +1,5 @@
 ---
-source_hash: abde8791195b
+source_hash: 52ef696e0271
 ---
 # Geld dat wacht: herinneringen voordat je inkomsten verliest { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -12,7 +12,11 @@ je meldingskanalen krijgen vóór elke deadline een pushbericht. Een herinnering
 vaste datum, zoals een claimperiode, verschijnt ook bij de bel op het dashboard.
 
 CashPilotClub claimt of neemt nooit iets voor je op. Elke herinnering linkt naar
-de eigen pagina van de aanbieder, en daar onderneem je actie.
+de eigen pagina van de aanbieder, en daar onderneem je actie. Er zijn twee uitzonderingen, beide
+alleen waar de voorwaarden van de aanbieder het toestaan en beide beschreven in
+[Dagelijkse beloningen](daily-rewards.md): een beloning die de eigenaar claimt vanuit het paneel
+Daily rewards (Dagelijkse beloningen), en een beloning die CashPilotClub zelf claimt nadat de eigenaar
+automatisch claimen voor die dienst heeft ingeschakeld.
 
 ## Waarvoor het je herinnert { #what-it-reminds-you-about }
 

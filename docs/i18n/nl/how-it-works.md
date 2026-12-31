@@ -1,5 +1,5 @@
 ---
-source_hash: 658d0230d184
+source_hash: 4d6a914398b7
 ---
 # Hoe het werkt { #how-it-works }
 
@@ -17,10 +17,10 @@ Er is **geen zelfstandige modus**. Elke server die Docker-containers draait, hee
 ## Ontwerpprincipes { #design-principles }
 
 1. **Scheiding van verantwoordelijkheden.** De UI regelt: dashboard, verzamelen van inkomsten, planning, gebruikersauthenticatie. Workers regelen: levenscyclus van Docker-containers, gezondheidsrapportage. Ze overlappen nooit.
-2. **Workers hebben Docker nodig, via de socket-proxy.** Een worker zonder toegang tot Docker is nutteloos. Met de meegeleverde compose-bestanden krijgt hij nooit de kale socket: hij bereikt Docker via `cashpilot-socket-proxy`. De Unraid-templates draaien dezelfde proxy. De TrueNAS-vermelding mount nog steeds de kale socket ([app stores](app-stores.md)). Heb je geen Docker-beheer nodig, draai dan alleen de UI om inkomsten te volgen.
+2. **Workers hebben Docker nodig, via de socket-proxy.** Een worker zonder toegang tot Docker is nutteloos. Met de meegeleverde compose-bestanden krijgt hij nooit de kale socket: hij bereikt Docker via `cashpilot-socket-proxy`. De Unraid-templates draaien dezelfde proxy. De vermeldingen voor TrueNAS en Cosmos mounten nog steeds de kale socket ([app stores](app-stores.md)). Heb je geen Docker-beheer nodig, draai dan alleen de UI om inkomsten te volgen.
 3. **Eén bron van waarheid.** De UI-instantie is de enige die inkomsten verzamelt, historische gegevens opslaat en het dashboard serveert. Workers verzamelen nooit inkomsten.
 4. **Inkomsten worden nooit dubbel geteld.** Omdat alleen de UI verzamelt, is er geen risico dat hetzelfde account twee keer wordt meegeteld.
-5. **Workers zijn staatloze satellieten.** Een worker weet welke containers hij draaiend moet houden en naar welke UI-URL hij moet rapporteren. Hij bewaart alleen zijn eigen id en vlootsleutel in lokale bestanden (`.worker_id`, `.worker_key`; geen database, geen inkomstengegevens).
+5. **Workers zijn staatloze satellieten.** Een worker weet welke containers hij draaiend moet houden en naar welke UI-URL hij moet rapporteren. Hij bewaart zijn eigen id en sleutel (`.worker_id`, `.worker_key`), een account-id per kopie van een dienst (`.node-accounts.db`) en de gegevensmarkeringen die staan vermeld in [Back-ups maken en herstellen](backup-restore.md#the-workers-data). Hij bewaart geen inkomstengegevens.
 6. **YAML is de waarheid.** Elke dienst staat in `services/{category}/{slug}.yml`. De UI, het uitrollen, de documentatie en de compose-export komen allemaal uit deze bestanden.
 
 ## Mapstructuur { #directory-structure }
@@ -31,7 +31,7 @@ cashpilot/
     main.py                 # App entrypoint, lifespan, container/fleet/earnings routes
     deps.py                 # Shared auth guards + Jinja2 template environment
     routers/                # Route groups split out of main.py: auth, pages, users
-    catalog.py              # Loads YAML service definitions, caches, SIGHUP reload
+    catalog.py              # Loads YAML service definitions and caches them (3.x also reloads on SIGHUP; 4.0 compiles the catalog in and ignores SIGHUP)
     orchestrator.py         # Docker SDK: deploy, stop, restart, remove, logs
     database.py             # Async SQLite: earnings, config, deployments, users, workers
     worker_api.py           # Worker REST API: heartbeat, container commands, mini-UI
@@ -58,7 +58,7 @@ cashpilot/
   Dockerfile                # UI image: multi-stage python:3.15-alpine, su-exec, non-root
   Dockerfile.worker         # Worker image: minimal deps, no collectors/templates
   docker-compose.yml        # Single-server deployment
-  docker-compose.fleet.yml  # Multi-server fleet deployment
+  docker-compose.yml        # Main server (UI + local worker + optional fleet TLS)
 ```
 
 ## Gegevensstroom { #data-flow }

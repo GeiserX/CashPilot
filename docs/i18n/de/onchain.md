@@ -1,5 +1,5 @@
 ---
-source_hash: b0d5b699815b
+source_hash: 4eb0eb15c543
 ---
 # On-Chain-Guthaben von Auszahlungsadressen { #on-chain-payout-balances }
 
@@ -71,9 +71,10 @@ vier dieser Bedingungen zutreffen:
   Minimum des Katalogs bleiben, während nichts fällig ist.
 - An der Auszahlungsadresse ist nie etwas eingegangen, und der Explorer hat ihre
   gesamte Historie aufgelistet.
-- An mindestens 7 Kalendertagen (UTC), bis zur neuesten Messung, lag das niedrigste Guthaben,
-  das CashPilotClub an jedem Tag gelesen hat, über diesem Minimum. Das sind 8 tägliche Messungen
-  in Folge: Die erste startet die Zählung. Ein Tag genau auf dem Minimum zählt
+- Die zählenden Messungen umspannen mindestens 7 Kalendertage (UTC), gerechnet vom
+  Datum der ersten Messung bis zum Datum der neuesten Messung. Das niedrigste Guthaben,
+  das CashPilotClub an jedem Tag gelesen hat, lag über diesem Minimum. Dafür braucht es mindestens
+  8 tägliche Messungen in Folge. Ein Tag genau auf dem Minimum zählt
   nicht. Die neueste Messung muss von heute oder gestern sein.
 - Das Guthaben ist in diesen Tagen gewachsen. Ein Guthaben, das nur gleich bleibt,
   zeigt keine neuen Einnahmen, daher kann CashPilotClub nicht erkennen, ob eine Auszahlung fällig ist.
@@ -104,7 +105,7 @@ Jede Abfrage teilt deine öffentliche Auszahlungsadresse und die IP des UI-Serve
 Explorer. Der Explorer kann Adressen verknüpfen, die du von derselben IP aus prüfst.
 
 Setze die Basis-URL in der Umgebung des UI-Containers, wenn du einen eigenen Node betreibst.
-Lass die Variable leer, um den Standard zu verwenden. Setze sie auf einen leeren Wert, um
+Lass die Variable ungesetzt, um den Standard zu verwenden. Setze sie auf einen leeren Wert, um
 die Abfrage für diese Chain auszuschalten.
 
 Ein Compose-Override für den UI-Dienst könnte zum Beispiel Folgendes enthalten:

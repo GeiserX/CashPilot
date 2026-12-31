@@ -1,5 +1,5 @@
 ---
-source_hash: 658d0230d184
+source_hash: 4d6a914398b7
 ---
 
 # วิธีการทำงาน { #how-it-works }
@@ -18,10 +18,10 @@ CashPilotClub ใช้สถาปัตยกรรมที่แยก **UI 
 ## หลักการออกแบบ { #design-principles }
 
 1. **แยกหน้าที่ชัดเจน** UI ดูแล: แดชบอร์ด การเก็บรายได้ การตั้งเวลา การยืนยันตัวตนผู้ใช้ เวิร์กเกอร์ดูแล: วงจรชีวิตของคอนเทนเนอร์ Docker การรายงานสุขภาพ หน้าที่ทั้งสองไม่ทับซ้อนกันเลย
-2. **เวิร์กเกอร์ต้องเข้าถึง Docker ผ่าน socket proxy** เวิร์กเกอร์ที่เข้าถึง Docker ไม่ได้ก็ไร้ประโยชน์ เมื่อใช้ไฟล์ compose ที่มาพร้อมกัน เวิร์กเกอร์จะไม่ได้ socket ดิบเลย: เข้าถึง Docker ผ่าน `cashpilot-socket-proxy` เทมเพลตของ Unraid ก็รันพร็อกซีตัวเดียวกันนี้ ส่วนรายการใน TrueNAS ยังคง mount socket ดิบ ([ร้านแอป](app-stores.md)) หากไม่ต้องการจัดการ Docker ก็รันเฉพาะ UI เพื่อติดตามรายได้ได้
+2. **เวิร์กเกอร์ต้องเข้าถึง Docker ผ่าน socket proxy** เวิร์กเกอร์ที่เข้าถึง Docker ไม่ได้ก็ไร้ประโยชน์ เมื่อใช้ไฟล์ compose ที่มาพร้อมกัน เวิร์กเกอร์จะไม่ได้ socket ดิบเลย: เข้าถึง Docker ผ่าน `cashpilot-socket-proxy` เทมเพลตของ Unraid ก็รันพร็อกซีตัวเดียวกันนี้ ส่วนรายการใน TrueNAS และ Cosmos ยังคง mount socket ดิบ ([ร้านแอป](app-stores.md)) หากไม่ต้องการจัดการ Docker ก็รันเฉพาะ UI เพื่อติดตามรายได้ได้
 3. **แหล่งข้อมูลจริงแหล่งเดียว** UI เป็นตัวเดียวที่เก็บรายได้ จัดเก็บข้อมูลย้อนหลัง และให้บริการแดชบอร์ด เวิร์กเกอร์ไม่เคยเก็บรายได้
 4. **รายได้ไม่ถูกนับซ้ำ** เนื่องจากมีเพียง UI ที่เก็บ จึงไม่มีความเสี่ยงที่บัญชีเดียวกันจะถูกนับสองครั้ง
-5. **เวิร์กเกอร์เป็นดาวเทียมที่ไม่เก็บสถานะ** เวิร์กเกอร์รู้ว่าต้องให้คอนเทนเนอร์ใดทำงานต่อ และต้องรายงานไปยัง URL ของ UI ใด เวิร์กเกอร์เก็บเพียง id ของตัวเองและคีย์กลุ่มเครื่องลงไฟล์ในเครื่อง (`.worker_id`, `.worker_key` ไม่มีฐานข้อมูล ไม่มีข้อมูลรายได้)
+5. **เวิร์กเกอร์เป็นดาวเทียมที่ไม่เก็บสถานะ** เวิร์กเกอร์รู้ว่าต้องให้คอนเทนเนอร์ใดทำงานต่อ และต้องรายงานไปยัง URL ของ UI ใด เวิร์กเกอร์เก็บ id และคีย์ของตัวเอง (`.worker_id`, `.worker_key`) id บัญชีของแต่ละสำเนาบริการ (`.node-accounts.db`) และไฟล์เครื่องหมายสถานะที่ระบุไว้ใน[การสำรองและกู้คืนข้อมูล](backup-restore.md#the-workers-data) โดยไม่เก็บข้อมูลรายได้
 6. **YAML คือความจริง** ทุกบริการอยู่ใน `services/{category}/{slug}.yml` UI การติดตั้งใช้งาน เอกสาร และการส่งออก compose ล้วนมาจากไฟล์เหล่านี้
 
 ## โครงสร้างไดเรกทอรี { #directory-structure }
@@ -32,7 +32,7 @@ cashpilot/
     main.py                 # App entrypoint, lifespan, container/fleet/earnings routes
     deps.py                 # Shared auth guards + Jinja2 template environment
     routers/                # Route groups split out of main.py: auth, pages, users
-    catalog.py              # Loads YAML service definitions, caches, SIGHUP reload
+    catalog.py              # Loads YAML service definitions and caches them (3.x also reloads on SIGHUP; 4.0 compiles the catalog in and ignores SIGHUP)
     orchestrator.py         # Docker SDK: deploy, stop, restart, remove, logs
     database.py             # Async SQLite: earnings, config, deployments, users, workers
     worker_api.py           # Worker REST API: heartbeat, container commands, mini-UI
@@ -59,7 +59,7 @@ cashpilot/
   Dockerfile                # UI image: multi-stage python:3.15-alpine, su-exec, non-root
   Dockerfile.worker         # Worker image: minimal deps, no collectors/templates
   docker-compose.yml        # Single-server deployment
-  docker-compose.fleet.yml  # Multi-server fleet deployment
+  docker-compose.yml        # Main server (UI + local worker + optional fleet TLS)
 ```
 
 ## การไหลของข้อมูล { #data-flow }

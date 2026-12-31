@@ -1,5 +1,5 @@
 ---
-source_hash: 658d0230d184
+source_hash: 4d6a914398b7
 ---
 # Как это работает { #how-it-works }
 
@@ -17,10 +17,10 @@ CashPilotClub построен на разделении на **UI и ворке
 ## Принципы устройства { #design-principles }
 
 1. **Разделение обязанностей.** UI отвечает за панель, сбор заработка, расписание и аутентификацию пользователей. Воркеры отвечают за жизненный цикл контейнеров Docker и отчёты о работоспособности. Их обязанности никогда не пересекаются.
-2. **Воркерам нужен Docker через прокси сокета.** Воркер без доступа к Docker бесполезен. С поставляемыми файлами compose он никогда не получает сам сокет: он обращается к Docker через `cashpilot-socket-proxy`. Шаблоны для Unraid запускают тот же прокси. Версия для TrueNAS по-прежнему монтирует сам сокет ([магазины приложений](app-stores.md)). Если управление Docker вам не нужно, запустите только UI, чтобы отслеживать заработок.
+2. **Воркерам нужен Docker через прокси сокета.** Воркер без доступа к Docker бесполезен. С поставляемыми файлами compose он никогда не получает сам сокет: он обращается к Docker через `cashpilot-socket-proxy`. Шаблоны для Unraid запускают тот же прокси. Версии для TrueNAS и Cosmos по-прежнему монтируют сам сокет ([магазины приложений](app-stores.md)). Если управление Docker вам не нужно, запустите только UI, чтобы отслеживать заработок.
 3. **Единый источник истины.** Только экземпляр UI собирает заработок, хранит историю и показывает панель. Воркеры никогда не собирают заработок.
 4. **Заработок никогда не дублируется.** Собирает только UI, поэтому один и тот же аккаунт не может быть посчитан дважды.
-5. **Воркеры — спутники без состояния.** Воркер знает, какие контейнеры держать запущенными, и URL UI, которому он отчитывается. В локальных файлах он хранит только свой id и ключ парка (`.worker_id`, `.worker_key`; ни базы данных, ни данных о заработке).
+5. **Воркеры — спутники без состояния.** Воркер знает, какие контейнеры держать запущенными, и URL UI, которому он отчитывается. Он хранит свой id и ключ (`.worker_id`, `.worker_key`), id аккаунта для каждой копии сервиса (`.node-accounts.db`) и маркеры состояния, перечисленные в разделе [Резервное копирование и восстановление](backup-restore.md#the-workers-data). Данных о заработке он не хранит.
 6. **YAML — это истина.** Каждый сервис описан в `services/{category}/{slug}.yml`. UI, развёртывание, документация и экспорт compose берутся из этих файлов.
 
 ## Структура каталогов { #directory-structure }
@@ -31,7 +31,7 @@ cashpilot/
     main.py                 # App entrypoint, lifespan, container/fleet/earnings routes
     deps.py                 # Shared auth guards + Jinja2 template environment
     routers/                # Route groups split out of main.py: auth, pages, users
-    catalog.py              # Loads YAML service definitions, caches, SIGHUP reload
+    catalog.py              # Loads YAML service definitions and caches them (3.x also reloads on SIGHUP; 4.0 compiles the catalog in and ignores SIGHUP)
     orchestrator.py         # Docker SDK: deploy, stop, restart, remove, logs
     database.py             # Async SQLite: earnings, config, deployments, users, workers
     worker_api.py           # Worker REST API: heartbeat, container commands, mini-UI
@@ -58,7 +58,7 @@ cashpilot/
   Dockerfile                # UI image: multi-stage python:3.15-alpine, su-exec, non-root
   Dockerfile.worker         # Worker image: minimal deps, no collectors/templates
   docker-compose.yml        # Single-server deployment
-  docker-compose.fleet.yml  # Multi-server fleet deployment
+  docker-compose.yml        # Main server (UI + local worker + optional fleet TLS)
 ```
 
 ## Поток данных { #data-flow }

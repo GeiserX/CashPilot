@@ -1,15 +1,15 @@
 ---
-source_hash: 9ef2e3b24524
+source_hash: ec806657413b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
 [Crea una cuenta de Kryptex](https://pool.kryptex.com/?ref=2444cca8). Usa tu usuario de minería de Profile.
 
-<small>Enlace de referido: el mantenedor de CashPilot puede ganar una comisión con él, lo que ayuda a que CashPilot siga siendo gratuito y mantenido.</small>
+<small>Enlace de referido: el mantenedor de CashPilotClub puede ganar una comisión con él.</small>
 
 Ejecuta XMRig en tu CPU para minar Tari RandomX.
 
-En CashPilotClub, abre el catálogo, selecciona Minería y elige Kryptex Pool (Tari RandomX). Introduce el usuario de minería y el nombre del trabajador e inicia el minero.
+En CashPilotClub, abre el catálogo, selecciona Minería y elige Kryptex Pool (Tari RandomX). Introduce tu usuario de minería y un nombre de worker y, después, despliega.
 
 Consulta las participaciones aceptadas en las estadísticas de Kryptex Pool de tu usuario de minería.
 

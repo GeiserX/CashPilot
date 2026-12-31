@@ -5616,12 +5616,12 @@
     "source": "b721dd13bb26"
   },
   "app.update.proxy_copy": {
-    "text": "Albo skopiuj wiersze od „# BEGIN socket proxy policy” do „# END socket proxy policy” oraz wiersze CASHPILOT_PROXY_POLICY z",
-    "source": "663da6cdd44f"
+    "text": "Pasujący obraz socket-proxy znajdziesz w pliku compose wydania:",
+    "source": "e3cd1884a181"
   },
   "app.update.proxy_policy": {
-    "text": "Polityka proxy gniazda jest starsza, niż wymaga ten worker ({release}), więc niektóre wywołania Dockera mogą zostać odrzucone. Aktualizacja obrazu nigdy jej nie zmienia: znajduje się w twoim pliku compose. Uruchom to obok pliku compose, sprawdź różnice, użyj nowego pliku zamiast swojego, a potem uruchom drugie polecenie (z twoim -f, jeśli go używasz):",
-    "source": "b2ee26fdf77a"
+    "text": "Obraz proxy gniazda jest starszy, niż wymaga ten worker ({release}), więc niektóre wywołania Dockera mogą zostać odrzucone. Zastąp całą usługę cashpilot-socket-proxy w swoim pliku compose tą z pliku compose wydania poniżej. Definicja 3.x (obraz codeswhat/sockguard, polityka w configs:, wiersz bind-mount SOCKGUARD_*) nie uruchomi się na nowym obrazie; odpowiednie kroki opisuje UPGRADING.md. Następnie pobierz obrazy i utwórz ponownie oba kontenery:",
+    "source": "38385f41bb36"
   },
   "app.update.proxy_policy_unraid": {
     "text": "Obraz proxy gniazda jest starszy, niż wymaga ten worker ({release}), więc niektóre wywołania Docker mogą zostać odrzucone. W Unraid edytuj kontener proxy gniazda CashPilotClub, ustaw Repository na wartość poniżej, usuń wszelkie 3.x Post Arguments i kliknij Apply:",
@@ -11112,12 +11112,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "Zapomnieć zaimportowane ustawienia dla {slug}? Działających kontenerów to nie dotyczy. Ponowny import tego samego pliku je przywraca.",
-    "source": "36276ae72fbf"
+    "text": "Zapomnieć zaimportowane ustawienia dla {slug}? Działających kontenerów to nie dotyczy. Ponowny import tego samego pliku przywraca to, co pochodziło z pliku, ale wszystkie wartości wpisane ręcznie trzeba wpisać ponownie.",
+    "source": "b26538bfde63"
   },
   "import.forget.done": {
-    "text": "Zapomniano zaimportowane ustawienia dla {slug}. Zaimportuj ten sam plik ponownie, aby je przywrócić.",
-    "source": "74083b28d036"
+    "text": "Zapomniano zaimportowane ustawienia dla {slug}. Zaimportuj ten sam plik ponownie, aby przywrócić to, co pochodziło z pliku; wszystkie wartości wpisane ręcznie trzeba wpisać ponownie.",
+    "source": "9493b6d06394"
   },
   "import.none": {
     "text": "Te pliki nie konfigurują żadnej usługi, którą CashPilotClub może przenieść.",

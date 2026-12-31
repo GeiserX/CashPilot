@@ -1,5 +1,5 @@
 ---
-source_hash: abde8791195b
+source_hash: 52ef696e0271
 ---
 # Dinheiro à espera: lembretes antes de você perder ganhos { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -12,7 +12,11 @@ os seus canais de notificação recebem um push antes de cada prazo. Um lembrete
 data fixa, como uma janela de resgate, também aparece no sino do painel.
 
 O CashPilotClub nunca resgata nem saca nada por você. Cada lembrete leva à
-página do próprio provedor, e é lá que você age.
+página do próprio provedor, e é lá que você age. Há duas exceções, ambas
+somente quando os termos do provedor permitem e ambas descritas em
+[Recompensas diárias](daily-rewards.md): uma recompensa que o proprietário resgata no quadro Daily
+rewards (Recompensas diárias) e uma recompensa que o CashPilotClub resgata sozinho depois que o proprietário ativa
+o resgate automático para aquele serviço.
 
 ## Do que ele lembra você { #what-it-reminds-you-about }
 
@@ -63,7 +67,7 @@ O sino mostra dois tipos de lembrete:
 - **Prazos.** Uma regra do catálogo com data fixa, como o resgate da Grass,
   aparece desde o primeiro aviso até a data passar. Todos que podem ver o
   painel a veem. **Done** (Concluído) ali é o mesmo que **Done** (Concluído) em Money waiting (Dinheiro à espera):
-  oculta o lembrete para a casa toda. Snooze (Adiar) e **Mute** (Silenciar) em Money
+  oculta o lembrete para a casa toda. **Snooze** (Adiar) e **Mute** (Silenciar) em Money
   waiting (Dinheiro à espera) também o ocultam no sino.
 - **A sua exportação de renda.** Só para proprietários, porque só os proprietários podem baixar a
   exportação. **Dismiss** (Dispensar) oculta o lembrete até janeiro do ano seguinte.

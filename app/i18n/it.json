@@ -5616,12 +5616,12 @@
     "source": "b721dd13bb26"
   },
   "app.update.proxy_copy": {
-    "text": "Oppure copia le righe da \"# BEGIN socket proxy policy\" a \"# END socket proxy policy\", e le righe CASHPILOT_PROXY_POLICY, da",
-    "source": "663da6cdd44f"
+    "text": "Consulta il file compose della release per l'immagine del proxy del socket corrispondente:",
+    "source": "e3cd1884a181"
   },
   "app.update.proxy_policy": {
-    "text": "La policy del socket proxy è più vecchia di quanto questo worker ({release}) richieda, quindi alcune chiamate Docker potrebbero essere rifiutate. Un aggiornamento dell'immagine non la cambia mai: si trova nel tuo file compose. Esegui questo accanto al tuo file compose, controlla il diff, usa il nuovo file al posto del tuo, poi esegui il secondo comando (con il tuo -f se ne usi uno):",
-    "source": "b2ee26fdf77a"
+    "text": "L'immagine del proxy del socket è più vecchia di quella richiesta da questo worker ({release}), quindi alcune chiamate Docker potrebbero essere rifiutate. Sostituisci l'intero servizio cashpilot-socket-proxy nel tuo file compose con quello del file compose della release qui sotto. Una definizione 3.x (immagine codeswhat/sockguard, policy in configs:, riga di bind mount SOCKGUARD_*) non può avviarsi con la nuova immagine; i passaggi sono in UPGRADING.md. Poi scarica le immagini e ricrea entrambi i container:",
+    "source": "38385f41bb36"
   },
   "app.update.proxy_policy_unraid": {
     "text": "L'immagine del proxy del socket è più vecchia di quella richiesta da questo worker ({release}), quindi alcune chiamate Docker potrebbero essere rifiutate. In Unraid, modifica il container del proxy del socket CashPilotClub, imposta Repository sul valore qui sotto, rimuovi eventuali Post Arguments 3.x e fai clic su Apply:",
@@ -11112,12 +11112,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "Dimenticare le impostazioni importate per {slug}? I container in esecuzione non vengono toccati. Importando di nuovo lo stesso file tornano indietro.",
-    "source": "36276ae72fbf"
+    "text": "Dimenticare le impostazioni importate per {slug}? I container in esecuzione non vengono toccati. Importando di nuovo lo stesso file torna ciò che proveniva dal file, ma i valori che hai inserito a mano vanno digitati di nuovo.",
+    "source": "b26538bfde63"
   },
   "import.forget.done": {
-    "text": "Impostazioni importate per {slug} dimenticate. Importa di nuovo lo stesso file per recuperarle.",
-    "source": "74083b28d036"
+    "text": "Impostazioni importate per {slug} dimenticate. Importa di nuovo lo stesso file per recuperare ciò che proveniva dal file; i valori che hai inserito a mano vanno digitati di nuovo.",
+    "source": "9493b6d06394"
   },
   "import.none": {
     "text": "Questi file non configurano alcun servizio che CashPilotClub possa trasferire.",

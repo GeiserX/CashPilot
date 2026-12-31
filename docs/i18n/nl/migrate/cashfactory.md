@@ -1,5 +1,5 @@
 ---
-source_hash: 304924c8c3b7
+source_hash: ce200964a96f
 ---
 # Overstappen van CashFactory { #moving-from-cashfactory }
 
@@ -73,6 +73,11 @@ Voor Honeygain en IPRoyal Pawns is de login van de container ook de login van he
 dus CashPilotClub vult ook hun inloggegevens voor de inkomsten in, tenzij je die al in
 **Settings** (Instellingen) hebt ingesteld. Voeg voor elke andere dienst de login voor de inkomsten toe in
 **Settings > Earnings collection** (Instellingen > Inkomsten verzamelen).
+
+Een geïmporteerde login wordt opgeslagen maar nog niet gebruikt, omdat niets hem heeft gecontroleerd.
+Het verzamelen begint wanneer je de dienst uitrolt, of wanneer je op **Save** (Opslaan) drukt op
+de kaart ervan in **Settings > Earnings collection** (Instellingen > Inkomsten verzamelen). Tot die tijd toont de kaart
+**Imported, waiting** (Geïmporteerd, in afwachting).
 
 ## Veiligheid { #safety }
 

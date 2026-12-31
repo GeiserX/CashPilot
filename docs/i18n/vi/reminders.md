@@ -1,5 +1,5 @@
 ---
-source_hash: abde8791195b
+source_hash: 52ef696e0271
 ---
 # Tiền đang chờ: nhắc nhở trước khi bạn mất thu nhập { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -12,7 +12,11 @@ các kênh thông báo của bạn nhận một thông báo đẩy trước mỗ
 ngày cố định, chẳng hạn một khoảng thời gian nhận thưởng, cũng hiển thị trong chuông thông báo của bảng điều khiển.
 
 CashPilotClub không bao giờ nhận thưởng hay rút tiền thay bạn. Mỗi lời nhắc liên kết tới
-trang của chính nhà cung cấp, và bạn thao tác ở đó.
+trang của chính nhà cung cấp, và bạn thao tác ở đó. Có hai ngoại lệ, cả hai
+chỉ áp dụng khi điều khoản của nhà cung cấp cho phép và đều được mô tả trong
+[Phần thưởng hằng ngày](daily-rewards.md): một phần thưởng mà chủ sở hữu nhận từ bảng Daily
+rewards (Phần thưởng hằng ngày), và một phần thưởng mà CashPilotClub tự nhận sau khi chủ sở hữu bật
+tính năng tự động nhận thưởng cho dịch vụ đó.
 
 ## Những gì nó nhắc bạn { #what-it-reminds-you-about }
 
@@ -63,7 +67,7 @@ Chuông thông báo hiển thị hai loại lời nhắc:
 - **Hạn chót.** Một quy tắc trong danh mục có ngày cố định, chẳng hạn việc nhận thưởng của Grass,
   hiển thị từ lần cảnh báo đầu tiên cho đến khi ngày đó qua. Mọi người có thể xem
   bảng điều khiển đều thấy nó. **Done** (Xong) ở đó giống như **Done** (Xong) trong Money waiting (Tiền đang chờ):
-  nó ẩn lời nhắc với cả gia đình. Snooze (Tạm hoãn) và **Mute** (Tắt) trong Money
+  nó ẩn lời nhắc với cả gia đình. **Snooze** (Tạm hoãn) và **Mute** (Tắt) trong Money
   waiting (Tiền đang chờ) cũng ẩn nó trong chuông thông báo.
 - **Bản xuất thu nhập của bạn.** Chỉ dành cho chủ sở hữu, vì chỉ chủ sở hữu mới có thể tải xuống
   bản xuất. **Dismiss** (Bỏ qua) ẩn nó cho đến tháng 1 năm sau.

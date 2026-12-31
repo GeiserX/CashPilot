@@ -5616,12 +5616,12 @@
     "source": "b721dd13bb26"
   },
   "app.update.proxy_copy": {
-    "text": "或者，复制从“# BEGIN socket proxy policy”到“# END socket proxy policy”的行以及 CASHPILOT_PROXY_POLICY 行，来源：",
-    "source": "663da6cdd44f"
+    "text": "匹配的套接字代理镜像请参见该版本的 compose 文件：",
+    "source": "e3cd1884a181"
   },
   "app.update.proxy_policy": {
-    "text": "套接字代理的策略比此工作节点（{release}）所需的旧，因此某些 Docker 调用可能会被拒绝。镜像更新永远不会更改它：它位于你的 compose 文件中。请在你的 compose 文件旁边运行此命令，检查差异，用新文件替换你的文件，然后运行第二条命令（如果你使用 -f，请加上它）：",
-    "source": "b2ee26fdf77a"
+    "text": "套接字代理镜像比此工作节点（{release}）所需的旧，因此某些 Docker 调用可能会被拒绝。请将你的 compose 文件中的整个 cashpilot-socket-proxy 服务替换为下方该版本 compose 文件中的对应服务。3.x 的定义（codeswhat/sockguard 镜像、configs: 策略、SOCKGUARD_* 绑定挂载行）无法在新镜像上启动；具体步骤见 UPGRADING.md。然后拉取并重新创建这两个容器：",
+    "source": "38385f41bb36"
   },
   "app.update.proxy_policy_unraid": {
     "text": "套接字代理镜像比此 worker({release})所需的旧，因此部分 Docker 调用可能会被拒绝。在 Unraid 中编辑 CashPilotClub 套接字代理容器，将 Repository 设为下方的值，删除所有 3.x 的 Post Arguments，然后点击 Apply：",
@@ -11112,12 +11112,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "忘记 {slug} 的导入设置？正在运行的容器不受影响。再次导入同一文件即可恢复。",
-    "source": "36276ae72fbf"
+    "text": "忘记 {slug} 的导入设置？正在运行的容器不受影响。再次导入同一文件即可恢复来自该文件的内容，但你手动输入的所有值都必须重新输入。",
+    "source": "b26538bfde63"
   },
   "import.forget.done": {
-    "text": "已忘记 {slug} 的导入设置。再次导入同一文件即可恢复。",
-    "source": "74083b28d036"
+    "text": "已忘记 {slug} 的导入设置。再次导入同一文件即可恢复来自该文件的内容；你手动输入的所有值都必须重新输入。",
+    "source": "9493b6d06394"
   },
   "import.none": {
     "text": "这些文件没有设置任何 CashPilotClub 能迁移的服务。",

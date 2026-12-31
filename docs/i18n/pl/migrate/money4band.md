@@ -1,5 +1,5 @@
 ---
-source_hash: 2613ea1f8131
+source_hash: 535b9e46d0c9
 ---
 # Przejście z money4band { #moving-from-money4band }
 
@@ -116,6 +116,11 @@ W Honeygain, IPRoyal Pawns i Bitping dane logowania kontenera są zarazem danymi
 do konta, więc CashPilotClub uzupełnia też ich dane do zbierania zarobków, chyba że
 już ustawiłeś je w **Settings** (Ustawienia). Dla każdej innej usługi dodaj dane logowania do zbierania zarobków
 w **Settings > Earnings collection** (Ustawienia > Zbieranie zarobków).
+
+Zaimportowane dane logowania są zapisane, ale jeszcze nieużywane, bo nic ich nie sprawdziło.
+Zbieranie zaczyna się, gdy wdrożysz usługę albo gdy naciśniesz **Save** (Zapisz) na
+jej karcie w **Settings > Earnings collection** (Ustawienia > Zbieranie zarobków). Do tego czasu karta pokazuje
+**Imported, waiting** (Zaimportowano, oczekuje).
 
 ## Mysterium { #mysterium }
 

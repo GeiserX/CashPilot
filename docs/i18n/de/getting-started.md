@@ -1,13 +1,15 @@
 ---
-source_hash: 394dce27a20d
+source_hash: e458c584526e
 ---
 # Erste Schritte { #getting-started }
 
 ## Voraussetzungen { #prerequisites }
 
 - **Docker** mit dem **Compose-v2-Plugin, Version 2.24.0 oder neuer**. Prüfe das
-  mit `docker compose version`. Ältere Versionen können die Inline-Konfiguration
-  in der Compose-Datei nicht lesen. Docker Desktop enthält das Plugin. Bei einer reinen
+  mit `docker compose version`. Ältere Versionen brechen an den Zeilen ab, die die
+  `.env`-Datei optional machen. Wenn du 2.20.1 bis 2.23.3 hast, zum Beispiel auf einem
+  Synology-NAS, nimm [die Datei für ältere Versionen](older-docker-compose.md).
+  Docker Desktop enthält das Plugin. Bei einer reinen
   Docker Engine unter Linux installierst du es aus dem Paket-Repository von Docker
   (<https://docs.docker.com/compose/install/linux/>). Unter macOS mit Colima
   installierst du es mit Homebrew und verlinkst es als Docker-Plugin:
@@ -41,20 +43,19 @@ source_hash: 394dce27a20d
 
 Führe den [geprüften Docker-Installationsbefehl](https://github.com/GeiserX/CashPilot#quick-start) in Bash aus. Er legt den Ordner `cashpilot` an und startet die App. Führe weitere Compose-Befehle in diesem Ordner aus.
 
-Das startet drei dauerhaft laufende Container. Vor ihnen läuft bei jedem `up` ein einmaliger
-`cashpilot-migrate` und beendet sich mit Code 0, daher zeigt
-`docker compose ps -a` ihn als `Exited (0)`. Das ist normal.
+Das startet drei dauerhaft laufende Container.
 
 | Container | Port | Zweck |
 |-----------|------|---------|
-| **cashpilot-migrate** | keiner | Läuft einmal und beendet sich. Er verschiebt Daten, die ein älteres Release angelegt hat, auf Volumes, die der Socket-Proxy akzeptiert, und findet bei einer neuen Installation nichts zu tun |
-| **cashpilot-ui** | 8080 | Web-Dashboard, Erfassung der Einnahmen, Dienstkatalog |
+| **cashpilot-ui** | 8080 (8443 Opt-in) | Web-Dashboard, Erfassung der Einnahmen, Dienstkatalog. Port 8443 ist der Opt-in-[Flotten-Port](fleet.md#the-fleet-port) (für entfernte Rechner in `docker-compose.yml` einkommentieren): nur TLS, nie das Dashboard |
 | **cashpilot-worker** | 8081 | Docker-Agent, der die Container der Dienste bereitstellt und überwacht |
 | **cashpilot-socket-proxy** | keiner | Hält den Docker-Socket und gibt dem Worker eine gefilterte Kopie ([Sicherheitsvoreinstellungen](security-defaults.md)) |
 
 ### 2. Dashboard öffnen { #2-open-the-dashboard }
 
 Öffne [http://localhost:8080](http://localhost:8080) in deinem Browser. Da noch kein Konto existiert, landest du auf der Willkommensseite, die das Eigentümerkonto anlegt.
+
+Auf einem Server ohne Bildschirm lauscht das Dashboard nur auf dem Loopback des Servers. Öffne zuerst von deinem eigenen Computer aus einen Tunnel und rufe dann dort `http://localhost:8080` auf: `ssh -L 8080:localhost:8080 <your-server>`.
 
 !!! tip "Port 8080 schon belegt?"
     Wähle in einer `.env`-Datei neben `docker-compose.yml` einen anderen Host-Port,
@@ -74,6 +75,10 @@ Das startet drei dauerhaft laufende Container. Vor ihnen läuft bei jedem `up` e
     `8080:8080` fest und ignoriert sie. Lade die aktuelle Datei herunter oder
     behalte deine eigene bearbeitete Port-Zuordnung: Das In-App-Update akzeptiert auch diese.
 
+Für ein anderes Gerät in deinem Netzwerk siehe [Das Dashboard an eine LAN-Adresse
+binden](configuration.md#bind-the-dashboard-to-a-lan-address) oder
+[Dashboard-HTTPS mit Caddy oder nginx](configuration.md#dashboard-https-with-caddy-or-nginx).
+
 !!! warning "Setup-Token für den ersten Start nötig"
     Beim ersten Start erzeugt CashPilotClub ein einmaliges Setup-Token und schreibt es in die Logs des Containers **cashpilot-ui**:
 
@@ -84,9 +89,10 @@ Das startet drei dauerhaft laufende Container. Vor ihnen läuft bei jedem `up` e
     Suche nach einer Zeile wie dieser:
 
     ```
-    FIRST-RUN SETUP: no account exists yet. Open /register and enter this
-    one-time setup token to create the owner account: <token>
+    Setup token to create the owner account: <token>  (first run: ...)
     ```
+
+    Um nur diese Zeile auszugeben: `docker compose logs cashpilot-ui | grep "Setup token"`.
 
     Kopiere dieses Token in das Feld **Setup token** (Setup-Token) im Schritt **Owner account** (Eigentümerkonto) der Willkommensseite, zusammen mit einem Benutzernamen und einem Passwort, um das erste Konto (das Eigentümerkonto) anzulegen. Es erscheint nur in den Logs, nie in einer URL, und wird endgültig verworfen, sobald das Eigentümerkonto existiert.
 
@@ -149,7 +155,7 @@ Der Web-Port der UI im Container ist fest auf `8080` eingestellt (über das `CMD
 | `CASHPILOT_API_KEY` | -- | Muss dem Aufnahmeschlüssel der UI entsprechen. Nur für die Aufnahme nötig; danach verwendet der Worker seinen eigenen Schlüssel |
 | `CASHPILOT_WORKER_NAME` | *(Hostname)* | Anzeigename dieses Workers im Flotten-Dashboard |
 | `CASHPILOT_WORKER_URL` | *(automatisch erkannt)* | URL, über die die UI diesen Worker erreicht, z. B. `http://192.168.1.50:8081`. Setze sie bei Flotten über mehrere Hosts ausdrücklich: Die automatische Erkennung kann eine nicht erreichbare, container-interne IP melden |
-| `CASHPILOT_WORKER_BIND_ADDR` | `127.0.0.1` | **Nur Compose für Flotten und entfernte Worker** (`docker-compose.fleet.yml`): Host-Schnittstelle, auf der der API-Port des Workers mit Docker-Socket veröffentlicht wird, standardmäßig Loopback. Die Standard-`docker-compose.yml` veröffentlicht Port 8081 überhaupt nicht. Die Worker-API kann jeden Container bereitstellen und stoppen (= root auf dem Host), binde also bei einem entfernten Worker eine private oder VPN-Schnittstelle (z. B. eine Tailscale-IP), **niemals** eine öffentliche IP |
+| `CASHPILOT_WORKER_BIND_ADDR` | `127.0.0.1` | **Compose für entfernte Worker (`docker-compose.worker.yml`)**: Host-Schnittstelle, auf der der API-Port des Workers mit Docker-Socket veröffentlicht wird, standardmäßig Loopback. Die Standard-`docker-compose.yml` veröffentlicht Port 8081 überhaupt nicht. Die Worker-API kann jeden Container bereitstellen und stoppen (= root auf dem Host), binde also bei einem entfernten Worker eine private oder VPN-Schnittstelle (z. B. eine Tailscale-IP), **niemals** eine öffentliche IP |
 | `CASHPILOT_PORT` | `8081` | Port, den der Worker der UI **mitteilt**. Er ändert *nicht* den Port, auf dem der Worker lauscht; der ist durch das `CMD` des Images festgelegt; siehe die [Konfigurationsreferenz](configuration.md) |
 
 ### Docker-Compose-Beispiel { #docker-compose-example }
@@ -216,8 +222,8 @@ beiden), und entferne `pull_policy: always`. Die Tags findest du auf
 
 Um zu einer neueren Reihe zu wechseln, ändere beide Tags: zuerst auf dem UI-Host, dann auf
 jedem Worker-Host. Lies vorher
-[UPGRADING.md](upgrading.md),
-denn ein Major-Release wie 3.0 hat eigene Schritte.
+[die Release-Schritte in UPGRADING.md](upgrading.md). Selbst ein Minor-Upgrade
+kann Änderungen an deiner Compose-Datei erfordern.
 
 ### Updates automatisieren (optional) { #automating-updates-optional }
 
@@ -291,8 +297,9 @@ festgelegt:
 | `drumsergio/cashpilot-earnapp` | Der Katalogeintrag von EarnApp |
 | `drumsergio/cashpilot-anyone` | Der Katalogeintrag von Anyone Protocol |
 
-Ein per Digest gepinntes Image kann im klassischen Image-Speicher zu einem Dangling
-Image werden. Der containerd-Image-Speicher kann die alte Referenz behalten. Zeige sie
+Dasselbe gilt für das Image eines Dienstes, den du entfernt hast: Sein Tag bleibt, bis du es entfernst.
+Ein per Digest gepinntes Katalog-Image, etwa MystNodes oder ProxyBase, kann im klassischen Image-Speicher zu einem Dangling
+Image werden und durch Schritt 1 entfernt werden. Der containerd-Image-Speicher kann die alte Referenz nach einem Digest-Wechsel behalten. Zeige sie
 mit `docker image ls --digests` an. Wenn kein Container sie verwendet, entferne sie
 gezielt mit `docker image rm repo@sha256:<old-digest>`.
 
@@ -340,7 +347,7 @@ CashPilotClub unterstützt **<!-- n:live -->63<!-- /n --> Dienste**, die aktiv o
 - **Mining** (<!-- n:mining -->19<!-- /n -->): Stelle einen Miner bereit oder verfolge einen Pool anhand der Auszahlungsadresse ([Mining](mining.md))
 - **Sensoren**: Streame GNSS-Korrekturdaten von einer [onocoy-Station](guides/onocoy.md)
 
-Davon lassen sich **<!-- n:docker -->31<!-- /n -->** automatisch über Docker bereitstellen und verwalten. Der Katalog führt außerdem <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> Browser-Erweiterungen, Apps oder selbst verwaltete Nodes, <!-- n:gpu -->7<!-- /n --> GPU-Nodes, <!-- n:mining_pools -->4<!-- /n --> Mining-Pools). CashPilotClub liest ihr Guthaben, wo ein Collector existiert. Für <!-- n:manual_miners -->3<!-- /n --> weitere Mining-Dienste verlinkt der Katalog Anleitungen für die externe Einrichtung und die Dashboards der Anbieter.
+Davon lassen sich **<!-- n:docker -->31<!-- /n -->** automatisch über Docker bereitstellen und verwalten. Der Katalog führt außerdem <!-- n:tracked -->29<!-- /n --> externe Dienste (<!-- n:extension -->18<!-- /n --> Browser-Erweiterungen, Apps oder selbst verwaltete Nodes, <!-- n:gpu -->7<!-- /n --> GPU-Nodes, <!-- n:mining_pools -->4<!-- /n --> Mining-Pools). CashPilotClub liest ihr Guthaben, wo ein Collector existiert. Für <!-- n:manual_miners -->3<!-- /n --> weitere Mining-Dienste verlinkt der Katalog Anleitungen für die externe Einrichtung und die Dashboards der Anbieter.
 
 Den vollständigen Katalog findest du im Abschnitt [Dienst-Anleitungen](guides/index.md).
 

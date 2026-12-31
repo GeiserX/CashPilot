@@ -1,5 +1,5 @@
 ---
-source_hash: 2613ea1f8131
+source_hash: 535b9e46d0c9
 ---
 # money4band에서 옮겨 오기 { #moving-from-money4band }
 
@@ -112,6 +112,11 @@ money4band에서 끈 앱은 체크되지 않은 상태로 표시됩니다. 꺼�
 Honeygain, IPRoyal Pawns, Bitping은 컨테이너 로그인이 곧 계정 로그인이므로,
 **Settings** (설정)에서 이미 설정하지 않았다면 CashPilotClub이 수익 자격 증명도 채워 넣습니다.
 그 밖의 모든 서비스는 **Settings > Earnings collection** (설정 > 수익 수집)에서 수익 로그인을 추가하십시오.
+
+가져온 로그인은 저장되지만, 아직 아무것도 이를 확인하지 않았으므로 바로 사용되지는 않습니다.
+수집은 서비스를 배포할 때, 또는 **Settings > Earnings collection** (설정 > 수익 수집)의
+해당 카드에서 **Save** (저장)를 누를 때 시작됩니다. 그때까지 카드에는
+**Imported, waiting** (가져옴, 대기 중)이 표시됩니다.
 
 ## Mysterium { #mysterium }
 

@@ -1,5 +1,5 @@
 ---
-source_hash: 19f0780235eb
+source_hash: 0f13c54725d8
 ---
 # अक्सर पूछे जाने वाले प्रश्न { #faq }
 
@@ -30,7 +30,7 @@ source_hash: 19f0780235eb
 docker exec cashpilot-ui cat /data/.fernet_key
 
 # Restore onto a fresh volume: save the value in the .env file beside your
-# compose file, so every start reads it, then start CashPilotClub.
+# compose file, so every start reads it, then start CashPilot.
 echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
 docker compose up -d
 ```
@@ -47,7 +47,7 @@ docker compose up -d
 
 CashPilotClub में ई-मेल से reset नहीं होता। जो व्यक्ति सर्वर चलाता है, वह CashPilotClub UI कंटेनर के console से पासवर्ड reset करता है। आपकी सेवाओं, कमाई और सहेजे गए क्रेडेंशियल पर कोई असर नहीं पड़ता: वे `/data/.fernet_key` से एन्क्रिप्ट होते हैं, आपके पासवर्ड से नहीं।
 
-`python -m app.users` कमांड के लिए CashPilotClub 2.3 या नया चाहिए। 2.2 या पुराने पर यह `No module named app.users` के साथ विफल होता है। पहले अपडेट करें: Docker Compose के साथ `drumsergio/cashpilot` और `drumsergio/cashpilot-worker` टैग को `2.3` या नए पर बदलें (`2.2` या `2.2.9` जैसा पिन उसी रिलीज़ पर रहता है), फिर `docker compose up -d` चलाएँ ([CashPilotClub अपडेट करना](getting-started.md#updating-cashpilot))। Unraid पर कंटेनर अपडेट करें।
+`python -m app.users` कमांड के लिए CashPilotClub 2.3 या नया चाहिए (4.0+ पर `cashpilot users` मूल कमांड है और `python -m app.users` संगतता के लिए रखे गए उपनाम के रूप में अब भी काम करता है)। 2.2 या पुराने पर यह `No module named app.users` के साथ विफल होता है। पहले अपडेट करें: Docker Compose के साथ `drumsergio/cashpilot` और `drumsergio/cashpilot-worker` टैग को `2.3` या नए पर बदलें (`2.2` या `2.2.9` जैसा पिन उसी रिलीज़ पर रहता है), फिर `docker compose up -d` चलाएँ ([CashPilotClub अपडेट करना](getting-started.md#updating-cashpilot))। Unraid पर कंटेनर अपडेट करें।
 
 1. खातों की सूची देखें। इससे भूला हुआ यूज़रनेम भी दिख जाता है। यूज़रनेम में छोटे-बड़े अक्षरों का फ़र्क पड़ता है।
 
@@ -92,7 +92,7 @@ docker exec -it cashpilot-ui python -m app.users rename OLD NEW
 docker exec cashpilot-ui python -m app.users rotate-session-key && docker restart cashpilot-ui
 ```
 
-restart के बाद हर ब्राउज़र साइन आउट हो जाता है, और सब लोग अपने पासवर्ड से फिर से साइन इन करते हैं। सहेजे गए क्रेडेंशियल पर कोई असर नहीं पड़ता। अगर आपने `CASHPILOT_SECRET_KEY` खुद सेट की है, तो कमांड मना कर देती है: इसके बजाय उस वेरिएबल में एक नया random मान डालें और कंटेनर को फिर से बनाएँ। इमेज से किया गया `docker run` वह वेरिएबल नहीं देखता और मना नहीं कर सकता, इसलिए UI कंटेनर पर `docker exec` इस्तेमाल करें।
+restart के बाद हर ब्राउज़र साइन आउट हो जाता है, और सब लोग अपने पासवर्ड से फिर से साइन इन करते हैं। सहेजे गए क्रेडेंशियल पर कोई असर नहीं पड़ता। अगर आपने `CASHPILOT_SECRET_KEY` या `CASHPILOT_SECRET_KEY_FILE` खुद सेट की है, तो कमांड मना कर देती है और कुछ नहीं लिखती: इसके बजाय वहाँ एक नया random मान डालें और कंटेनर को फिर से बनाएँ। इमेज से किया गया `docker run` वे वेरिएबल नहीं देखता और मना नहीं कर सकता, इसलिए UI कंटेनर पर `docker exec` इस्तेमाल करें।
 
 नई कुंजी नकली cookies को ख़त्म कर देती है, पर हमलावर ने अंदर रहते हुए जो किया उसे नहीं। दो और कदम:
 
@@ -125,7 +125,7 @@ docker run --rm -v "<folder>:/data" --entrypoint python drumsergio/cashpilot:<sa
 
 **सुरक्षा का क्या?**
 
-CashPilotClub जो भी सेवा डिप्लॉय करता है, वह अपने कंटेनर में चलती है, जिसमें हर Linux capability हटा दी जाती है (कुछ सेवाएँ केवल वही वापस जोड़ती हैं जो वे घोषित करती हैं) और `--security-opt no-new-privileges` सेट होता है, इसलिए अंदर का कोई process विशेषाधिकार नहीं पा सकता। कंटेनर किसी सेवा के घोषित वॉल्यूम से आगे आपके होस्ट का फ़ाइल सिस्टम नहीं देख सकते। नए इंस्टॉल पर वर्कर उन्हें आपके LAN, होस्ट, आपके tailnet और cloud metadata से घेरकर अलग भी करता है, इसलिए वे इंटरनेट तक पहुँचते हैं और किसी स्थानीय चीज़ तक नहीं ([नेटवर्क पृथक्करण](isolation.md))। Podman पर सुरक्षा घेरा उपलब्ध नहीं है: कमाई ऐप Podman के डिफ़ॉल्ट नेटवर्क पर चलते हैं, जो आपके LAN तक पहुँच सकता है, और फ़्लीट पेज यह बताता है ([नेटवर्क पृथक्करण](isolation.md) विकल्प बताता है)। 1.70 से पहले के रिलीज़ से अपग्रेड किया गया इंस्टॉल अपने कमाई ऐप Docker के डिफ़ॉल्ट bridge पर रखता है, जो आपके LAN तक पहुँच सकता है, जब तक आप फ़्लीट पेज पर **Turn on isolation** (पृथक्करण चालू करें) पर क्लिक नहीं करते। 2.0.7 से Mysterium भी सुरक्षा घेरे के पीछे चलता है; 2.0.6 तक डिप्लॉय किया गया नोड तब तक होस्ट के नेटवर्क पर रहता है जब तक आप उसे फिर से डिप्लॉय नहीं करते ([अपने Mysterium नोड को सुरक्षा घेरे के पीछे ले जाना](mysterium-fence.md))। [अपने घरेलू नेटवर्क की सुरक्षा](home-network-security.md) इसके बजाय अपने bridge पर firewall लगाने के बारे में बताता है। सेवाओं के क्रेडेंशियल Fernet symmetric एन्क्रिप्शन से स्टोरेज में एन्क्रिप्ट किए जाते हैं। UI के पास Docker तक कोई पहुँच नहीं है। साथ आने वाली compose फ़ाइलों के साथ वर्कर को कभी सीधा Docker socket नहीं दिया जाता: वह `cashpilot-socket-proxy` के ज़रिए Docker तक पहुँचता है, जो privileged कंटेनरों और `/` या socket के bind को मना करता है (जब तक आप उनमें से किसी को, या socket से ऊपर के किसी फ़ोल्डर को, `CASHPILOT_PROXY_BIND_MOUNTS` या `CASHPILOT_COMPOSE_DIR` में न डालें: proxy उन्हें जैसा दिया गया वैसा मान लेता है), और वर्कर को केवल उसके owner लेबल वाले कंटेनरों, वॉल्यूम और नेटवर्क तक सीमित रखता है ([सुरक्षा डिफ़ॉल्ट](security-defaults.md))। TrueNAS ऐप, और proxy टेम्पलेट से पहले इंस्टॉल किया गया Unraid वर्कर, अब भी वर्कर में सीधा socket माउंट करते हैं, जो होस्ट पर root के बराबर है ([ऐप स्टोर](app-stores.md))।
+CashPilotClub जो भी सेवा डिप्लॉय करता है, वह अपने कंटेनर में चलती है, जिसमें हर Linux capability हटा दी जाती है (कुछ सेवाएँ केवल वही वापस जोड़ती हैं जो वे घोषित करती हैं) और `--security-opt no-new-privileges` सेट होता है, इसलिए अंदर का कोई process विशेषाधिकार नहीं पा सकता। कंटेनर किसी सेवा के घोषित वॉल्यूम से आगे आपके होस्ट का फ़ाइल सिस्टम नहीं देख सकते। नए Docker इंस्टॉल पर वर्कर उन्हें आपके LAN, होस्ट, आपके tailnet और cloud metadata से घेरकर अलग भी करता है, इसलिए वे इंटरनेट तक पहुँचते हैं और किसी स्थानीय चीज़ तक नहीं ([नेटवर्क पृथक्करण](isolation.md))। Podman पर सुरक्षा घेरा उपलब्ध नहीं है: कमाई ऐप Podman के डिफ़ॉल्ट नेटवर्क पर चलते हैं, जो आपके LAN तक पहुँच सकता है, और फ़्लीट पेज यह बताता है ([नेटवर्क पृथक्करण](isolation.md) विकल्प बताता है)। 1.70 से पहले के रिलीज़ से अपग्रेड किया गया इंस्टॉल अपने कमाई ऐप Docker के डिफ़ॉल्ट bridge पर रखता है, जो आपके LAN तक पहुँच सकता है, जब तक आप फ़्लीट पेज पर **Turn on isolation** (पृथक्करण चालू करें) पर क्लिक नहीं करते। 2.0.7 से Mysterium भी सुरक्षा घेरे के पीछे चलता है; 2.0.6 तक डिप्लॉय किया गया नोड तब तक होस्ट के नेटवर्क पर रहता है जब तक आप उसे फिर से डिप्लॉय नहीं करते ([अपने Mysterium नोड को सुरक्षा घेरे के पीछे ले जाना](mysterium-fence.md))। [अपने घरेलू नेटवर्क की सुरक्षा](home-network-security.md) इसके बजाय अपने bridge पर firewall लगाने के बारे में बताता है। सेवाओं के क्रेडेंशियल Fernet symmetric एन्क्रिप्शन से स्टोरेज में एन्क्रिप्ट किए जाते हैं। UI के पास Docker तक कोई पहुँच नहीं है। साथ आने वाली compose फ़ाइलों के साथ वर्कर को कभी सीधा Docker socket नहीं दिया जाता: वह `cashpilot-socket-proxy` के ज़रिए Docker तक पहुँचता है, जो privileged कंटेनरों और `/` या socket के bind को मना करता है (जब तक आप उनमें से किसी को, या socket से ऊपर के किसी फ़ोल्डर को, `CASHPILOT_PROXY_BIND_MOUNTS` या `CASHPILOT_COMPOSE_DIR` में न डालें: proxy उन्हें जैसा दिया गया वैसा मान लेता है), और वर्कर को केवल उसके owner लेबल वाले कंटेनरों, वॉल्यूम और नेटवर्क तक सीमित रखता है ([सुरक्षा डिफ़ॉल्ट](security-defaults.md))। TrueNAS ऐप, Cosmos लिस्टिंग, और proxy टेम्पलेट से पहले इंस्टॉल किया गया Unraid वर्कर, अब भी वर्कर में सीधा socket माउंट करते हैं, जो होस्ट पर root के बराबर है ([ऐप स्टोर](app-stores.md))।
 
 फिर भी, कोई भी सेटअप पूरी तरह अभेद्य नहीं है। आप अब भी ऐसा तीसरे पक्ष का सॉफ़्टवेयर चला रहे हैं जो बाहरी ट्रैफ़िक आपके नेटवर्क से भेजता है। इन सेवाओं को सीधे होस्ट पर चलाने की तुलना में Docker का पृथक्करण हमले की सतह को काफ़ी कम करता है, पर यह हर जोखिम ख़त्म नहीं करता। हम सलाह देते हैं कि CashPilotClub को किसी अलग मशीन या VLAN पर चलाएँ, Docker और होस्ट OS को अपडेट रखें, और किसी भी सेवा को डिप्लॉय करने से पहले उसका open-source कोड देखें।
 
@@ -159,7 +159,7 @@ CashPilotClub लगातार कंटेनर की सेहत पर �
 docker restart cashpilot-socket-proxy
 ```
 
-restart नए socket को bind करता है, और वर्कर अपनी अगली हार्टबीट पर फिर से Docker पा लेता है। आपको वर्कर को restart करने की ज़रूरत नहीं है। Unraid पर `cashpilot-socket-proxy` कंटेनर को इसी तरह restart करें। TrueNAS पर, और proxy टेम्पलेट से पहले इंस्टॉल किए गए Unraid वर्कर पर, वर्कर खुद socket रखता है, इसलिए वर्कर को restart करें।
+restart नए socket को bind करता है, और वर्कर अपनी अगली हार्टबीट पर फिर से Docker पा लेता है। आपको वर्कर को restart करने की ज़रूरत नहीं है। Unraid पर `cashpilot-socket-proxy` कंटेनर को इसी तरह restart करें। TrueNAS पर, Cosmos पर, और proxy टेम्पलेट से पहले इंस्टॉल किए गए Unraid वर्कर पर, वर्कर खुद socket रखता है, इसलिए वर्कर को restart करें।
 
 **स्थायी समाधान।** socket फ़ाइल के बजाय socket का फ़ोल्डर bind करें। फ़ोल्डर bind बदला गया socket तुरंत दिखा देता है। अपनी compose फ़ाइल की `cashpilot-socket-proxy` सेवा में `- /var/run/docker.sock:/var/run/docker.sock:ro` लाइन को नीचे दिए bind से बदलें, और उसके `environment` में `SOCKGUARD_UPSTREAM_SOCKET` लाइन जोड़ें:
 
@@ -173,15 +173,14 @@ restart नए socket को bind करता है, और वर्कर �
           recursive: disabled
       - cashpilot_docker_api:/run/cashpilot-docker
     environment:
-      # Keep the lines that are already there, and add this one:
+      # Keep any existing CASHPILOT_* variables, and add this one:
       - SOCKGUARD_UPSTREAM_SOCKET=/host-run/docker.sock
 ```
 
-फिर `docker compose up -d` चलाएँ। यही बदलाव `docker-compose.worker.yml` और `docker-compose.fleet.yml` में भी काम करता है। Compose इन फ़ाइलों को केवल तब पढ़ता है जब आप उनका नाम देते हैं, इसलिए `docker compose -f docker-compose.worker.yml up -d` या `docker compose -f docker-compose.fleet.yml up -d` चलाएँ, जब तक `COMPOSE_FILE` पहले से फ़ाइल का नाम न देता हो।
+फिर `docker compose up -d` चलाएँ। यही बदलाव `docker-compose.worker.yml` में भी काम करता है (Compose इस फ़ाइल को केवल तब पढ़ता है जब आप `docker compose -f docker-compose.worker.yml up -d` से उसका नाम देते हैं, जब तक `COMPOSE_FILE` पहले से उसका नाम न देता हो)।
 
 - `recursive: disabled` ज़रूरी है। `/var/run` में दूसरे mounts भी होते हैं, जैसे `/run/docker/netns` के नीचे Docker के network namespaces और `/run/user/...`। recursive bind उन सबको proxy में ले आता है। non-recursive bind केवल फ़ोल्डर को ही दिखाता है।
-- `SOCKGUARD_UPSTREAM_SOCKET` proxy को नए path पर भेजता है। policy ब्लॉक और उसका fingerprint जैसे हैं वैसे रहते हैं, क्योंकि एनवायरनमेंट वेरिएबल policy में `upstream.socket` को override करता है। वेरिएबल के बिना proxy शुरू नहीं होता (`upstream socket not found (/var/run/docker.sock)`)।
-- `cashpilot-migrate` अपना फ़ाइल bind रख सकता है। यह हर `docker compose up` पर फिर से शुरू होता है, इसलिए इसे हमेशा मौजूदा socket मिलता है। अगर आप इसे वही फ़ोल्डर bind देते हैं, तो इसके `environment` में `DOCKER_HOST=unix:///host-run/docker.sock` जोड़ें। Worker 2.8.4 और नए संस्करण वह वेरिएबल पढ़ते हैं। इसे कभी proxy के socket पर न भेजें: migrator को होस्ट का अपना socket चाहिए।
+- `SOCKGUARD_UPSTREAM_SOCKET` को `cashpilot-socket-proxy` स्पष्ट रूप से अनुमति देता है, और यह इमेज में शामिल policy या उसके digest को बदले बिना proxy को नए path पर भेजता है। वेरिएबल के बिना proxy शुरू नहीं होता (`upstream socket not found (/var/run/docker.sock)`)।
 - फ़ोल्डर bind proxy को `/var/run` का हर socket देता है, केवल Docker का नहीं। एक आम सर्वर पर इसमें systemd का अपना socket, D-Bus, और Tailscale या snapd जैसे टूल के sockets आते हैं। `read_only` किसी प्रोग्राम को socket से जुड़ने से नहीं रोकता, और proxy root के रूप में चलता है। Docker socket तक पहुँच पहले से होस्ट पर root देती है, इसलिए सेंध लगा proxy ऐसा बहुत कम पाता है जो उसके पास पहले से नहीं था। अगर आप चाहते हैं कि proxy केवल Docker socket रखे, तो फ़ाइल bind रखें और Docker अपडेट के बाद proxy को restart करें: ऊपर का अलर्ट आपको बताता है कि कब।
 - इसके लिए Docker Compose 2.30.0 या नया चाहिए। पुराने रिलीज़ `Additional property recursive is not allowed` के साथ पूरी फ़ाइल को मना कर देते हैं। जाँचने के लिए `docker compose version` चलाएँ। Debian 13 में Compose 2.26.1 पैकेज है, इसलिए Debian पर Compose को Docker की अपनी रिपॉज़िटरी से इंस्टॉल करें। ऐप के अंदर का अपडेट अपना Compose 2.33 इस्तेमाल करता है, इसलिए वह बदली हुई फ़ाइल पढ़ लेता है।
 - यह केवल Linux पर काम करता है। macOS और Windows पर Docker Desktop अपनी virtual machine में केवल `/var/run/docker.sock` को मैप करता है। वहाँ `/var/run` आपके Mac या PC का एक फ़ोल्डर है, जिसमें कोई Docker socket नहीं होता।

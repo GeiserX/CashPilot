@@ -1,5 +1,5 @@
 ---
-source_hash: 345ff0f4f61d
+source_hash: b8e19091a168
 ---
 # Xuất thu nhập để khai thuế { #income-export-for-taxes }
 
@@ -81,7 +81,7 @@ Ví dụ này dùng các số tiền giả định.
 | Fee Amount, Fee Currency | Để trống. CashPilotClub không ghi nhận phí. |
 | Net Worth Amount, Net Worth Currency | Giá trị bằng tiền tệ bạn đã chọn. Nếu thiếu tỷ giá đó, giá trị được tính bằng USD. Cả hai để trống khi coin không có giá, và khi đó Koinly dùng giá của riêng nó. Một hàng theo tháng chỉ có giá trị khi mọi lần đọc trong hàng đó đều có giá trị bằng cùng một tiền tệ. |
 | Tag | mining cho các dịch vụ đào coin, reward cho các dịch vụ DePIN, và other income cho các dịch vụ băng thông, lưu trữ và điện toán. Koinly tính cả ba là thu nhập. |
-| Description | CashPilot, ID dịch vụ, và phương thức thanh toán hoặc tháng mà hàng bao gồm, từ ngày đầu tiên đến ngày cuối cùng của tháng đó. |
+| Description | `CashPilot:`, ID dịch vụ, và phương thức thanh toán hoặc tháng mà hàng bao gồm, từ ngày đầu tiên đến ngày cuối cùng của tháng đó. |
 | TxHash | Để trống. CashPilotClub không ghi nhận mã băm giao dịch. |
 
 Koinly tính giá một báo cáo thuế theo số giao dịch trong một năm thuế: tối đa 100, 1.000, 3.000 hoặc 10.000. [Các gói thuế của Koinly](https://support.koinly.io/en/articles/9856841-tax-plans) Các lần đọc thu nhập đến khoảng một lần mỗi ngày cho mỗi dịch vụ, nên một hàng cho mỗi lần đọc khiến 10 dịch vụ có khoảng 3.650 hàng mỗi năm. Vì lý do này, file dồn tích có một hàng cho mỗi tháng, dịch vụ, coin và loại: khoảng 120 hàng mỗi năm cho 10 dịch vụ. Mỗi lần đọc nhận giá trị của chính ngày của nó trước khi CashPilotClub cộng nó vào tháng. Do đó, khi mọi lần đọc đều có giá trị, tổng giá trị của tháng giống như trong file CSV của CashPilotClub. Cái giá phải trả là ngày: Koinly thấy coin đến vào ngày cuối cùng của tháng. Hãy dùng file CSV của CashPilotClub nếu bạn phải khai báo từng khoản nhận vào đúng ngày của nó.
@@ -149,4 +149,4 @@ Chuyển các hàng thu nhập sang định dạng CSV thông thường của Co
 
 Đặt Type là Income hoặc Mining tùy trường hợp. Ánh xạ amount sang Buy Amount, coin sang Buy Currency và service sang Comment. Để trống các trường Sell. Định dạng Date là DD.MM.YYYY HH:MM:SS. Bản xuất cung cấp ngày UTC, nên hãy dùng 00:00:00 cho giờ. Dùng nhãn loại theo ngôn ngữ tài khoản của bạn. [Định dạng CSV thông thường của CoinTracking](https://cointracking.freshdesk.com/en/support/solutions/articles/29000038366-how-can-i-import-2gether-csv-data-into-cointracking-)
 
-Chưa có tài khoản CoinTracking? Liên kết đăng ký này giảm 10% cho mọi gói trả phí: https://cointracking.info?ref=G962413. Liên kết giới thiệu: CashPilotClub có thể nhận hoa hồng mà bạn không phải trả thêm phí.
+Chưa có tài khoản CoinTracking? Liên kết đăng ký này giảm 10% cho mọi gói trả phí: <https://cointracking.info?ref=G962413>. Liên kết giới thiệu: CashPilotClub có thể nhận hoa hồng mà bạn không phải trả thêm phí.

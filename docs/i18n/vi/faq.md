@@ -1,5 +1,5 @@
 ---
-source_hash: 19f0780235eb
+source_hash: 0f13c54725d8
 ---
 # Câu hỏi thường gặp { #faq }
 
@@ -30,7 +30,7 @@ Khả năng khôi phục thông tin đăng nhập của bạn phụ thuộc hoà
 docker exec cashpilot-ui cat /data/.fernet_key
 
 # Restore onto a fresh volume: save the value in the .env file beside your
-# compose file, so every start reads it, then start CashPilotClub.
+# compose file, so every start reads it, then start CashPilot.
 echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
 docker compose up -d
 ```
@@ -47,7 +47,7 @@ Nếu CashPilotClub hoàn toàn không ghi được khóa ra đĩa, vì `/data` 
 
 CashPilotClub không có tính năng đặt lại qua e-mail. Người vận hành máy chủ đặt lại mật khẩu từ console của container CashPilotClub UI. Các dịch vụ, thu nhập và thông tin đăng nhập đã lưu của bạn không bị ảnh hưởng: chúng được mã hóa bằng `/data/.fernet_key`, không phải bằng mật khẩu của bạn.
 
-Lệnh `python -m app.users` cần CashPilotClub 2.3 trở lên. Trên 2.2 trở về trước, nó báo lỗi `No module named app.users`. Hãy cập nhật trước: với Docker Compose, đổi tag `drumsergio/cashpilot` và `drumsergio/cashpilot-worker` thành `2.3` hoặc mới hơn (một tag ghim như `2.2` hoặc `2.2.9` sẽ ở lại bản phát hành đó), rồi chạy `docker compose up -d` ([Cập nhật CashPilotClub](getting-started.md#updating-cashpilot)). Trên Unraid, hãy cập nhật container.
+Lệnh `python -m app.users` cần CashPilotClub 2.3 trở lên (trên 4.0+, `cashpilot users` là lệnh gốc và `python -m app.users` vẫn hoạt động như một bí danh tương thích). Trên 2.2 trở về trước, nó báo lỗi `No module named app.users`. Hãy cập nhật trước: với Docker Compose, đổi tag `drumsergio/cashpilot` và `drumsergio/cashpilot-worker` thành `2.3` hoặc mới hơn (một tag ghim như `2.2` hoặc `2.2.9` sẽ ở lại bản phát hành đó), rồi chạy `docker compose up -d` ([Cập nhật CashPilotClub](getting-started.md#updating-cashpilot)). Trên Unraid, hãy cập nhật container.
 
 1. Liệt kê các tài khoản. Việc này cũng hiển thị tên người dùng bạn đã quên. Tên người dùng phân biệt chữ hoa chữ thường.
 
@@ -92,7 +92,7 @@ Tên mới tuân theo quy tắc đăng ký: 3 đến 32 ký tự gồm chữ cá
 docker exec cashpilot-ui python -m app.users rotate-session-key && docker restart cashpilot-ui
 ```
 
-Sau khi khởi động lại, mọi trình duyệt đều bị đăng xuất, và mọi người đăng nhập lại bằng mật khẩu của mình. Thông tin đăng nhập đã lưu không bị ảnh hưởng. Nếu bạn tự đặt `CASHPILOT_SECRET_KEY`, lệnh sẽ từ chối: thay vào đó hãy đặt một giá trị ngẫu nhiên mới vào biến đó và tạo lại container. Một lệnh `docker run` từ image không thấy biến đó và không thể từ chối, nên hãy dùng `docker exec` trên container UI.
+Sau khi khởi động lại, mọi trình duyệt đều bị đăng xuất, và mọi người đăng nhập lại bằng mật khẩu của mình. Thông tin đăng nhập đã lưu không bị ảnh hưởng. Nếu bạn tự đặt `CASHPILOT_SECRET_KEY` hoặc `CASHPILOT_SECRET_KEY_FILE`, lệnh sẽ từ chối và không ghi gì: thay vào đó hãy đặt một giá trị ngẫu nhiên mới vào đó và tạo lại container. Một lệnh `docker run` từ image không thấy các biến đó và không thể từ chối, nên hãy dùng `docker exec` trên container UI.
 
 Khóa mới chấm dứt các cookie giả mạo, nhưng không xóa được những gì kẻ tấn công đã làm khi còn ở bên trong. Thêm hai bước nữa:
 
@@ -125,7 +125,7 @@ Một đường dẫn không có cơ sở dữ liệu sẽ báo lỗi "no databa
 
 **Còn về bảo mật thì sao?**
 
-Mọi dịch vụ CashPilotClub triển khai đều chạy trong container riêng với mọi capability của Linux bị loại bỏ (một vài dịch vụ chỉ thêm lại những capability mà chúng khai báo) và có đặt `--security-opt no-new-privileges`, nên một tiến trình bên trong không thể giành thêm đặc quyền. Container không thể thấy hệ thống file của máy chủ ngoài các volume mà một dịch vụ khai báo. Trên bản cài mới, worker cũng dựng hàng rào ngăn chúng khỏi LAN, máy chủ, tailnet và metadata đám mây của bạn, nên chúng chỉ ra được internet và không chạm tới gì cục bộ ([Cách ly mạng](isolation.md)). Trên Podman không có hàng rào: các ứng dụng kiếm tiền chạy trên mạng mặc định của Podman, mạng này có thể truy cập LAN của bạn, và trang **Fleet** (Đội máy) có ghi rõ điều đó ([Cách ly mạng](isolation.md) liệt kê các lựa chọn). Một bản cài được nâng cấp từ bản phát hành trước 1.70 giữ các ứng dụng kiếm tiền trên bridge mặc định của Docker, bridge này có thể truy cập LAN của bạn, cho đến khi bạn nhấn **Turn on isolation** (Bật cách ly) trên trang **Fleet** (Đội máy). Từ 2.0.7, Mysterium cũng chạy sau hàng rào; một nút được triển khai bằng 2.0.6 trở về trước vẫn ở trên mạng của máy chủ cho đến khi bạn triển khai lại nó ([Đưa nút Mysterium của bạn vào sau hàng rào](mysterium-fence.md)). [Bảo vệ mạng gia đình](home-network-security.md) trình bày cách tự dựng tường lửa cho bridge của riêng bạn thay vào đó. Thông tin đăng nhập của dịch vụ được mã hóa khi lưu trữ bằng mã hóa đối xứng Fernet. UI không có quyền truy cập Docker. Với các file compose được phát hành, worker không bao giờ được cấp Docker socket gốc: nó kết nối tới Docker qua `cashpilot-socket-proxy`, thành phần từ chối các container đặc quyền và các bind của `/` hoặc socket (trừ khi bạn đặt một trong số chúng, hoặc một thư mục chứa socket, vào `CASHPILOT_PROXY_BIND_MOUNTS` hoặc `CASHPILOT_COMPOSE_DIR`: proxy coi những thứ đó là đã được cho phép), và giới hạn worker trong các container, volume và mạng mang nhãn chủ sở hữu của nó ([mặc định bảo mật](security-defaults.md)). Ứng dụng TrueNAS, và một worker Unraid được cài trước template proxy, vẫn mount socket gốc vào worker, điều tương đương quyền root trên máy chủ ([kho ứng dụng](app-stores.md)).
+Mọi dịch vụ CashPilotClub triển khai đều chạy trong container riêng với mọi capability của Linux bị loại bỏ (một vài dịch vụ chỉ thêm lại những capability mà chúng khai báo) và có đặt `--security-opt no-new-privileges`, nên một tiến trình bên trong không thể giành thêm đặc quyền. Container không thể thấy hệ thống file của máy chủ ngoài các volume mà một dịch vụ khai báo. Trên bản cài mới dùng Docker, worker cũng dựng hàng rào ngăn chúng khỏi LAN, máy chủ, tailnet và metadata đám mây của bạn, nên chúng chỉ ra được internet và không chạm tới gì cục bộ ([Cách ly mạng](isolation.md)). Trên Podman không có hàng rào: các ứng dụng kiếm tiền chạy trên mạng mặc định của Podman, mạng này có thể truy cập LAN của bạn, và trang **Fleet** (Đội máy) có ghi rõ điều đó ([Cách ly mạng](isolation.md) liệt kê các lựa chọn). Một bản cài được nâng cấp từ bản phát hành trước 1.70 giữ các ứng dụng kiếm tiền trên bridge mặc định của Docker, bridge này có thể truy cập LAN của bạn, cho đến khi bạn nhấn **Turn on isolation** (Bật cách ly) trên trang **Fleet** (Đội máy). Từ 2.0.7, Mysterium cũng chạy sau hàng rào; một nút được triển khai bằng 2.0.6 trở về trước vẫn ở trên mạng của máy chủ cho đến khi bạn triển khai lại nó ([Đưa nút Mysterium của bạn vào sau hàng rào](mysterium-fence.md)). [Bảo vệ mạng gia đình](home-network-security.md) trình bày cách tự dựng tường lửa cho bridge của riêng bạn thay vào đó. Thông tin đăng nhập của dịch vụ được mã hóa khi lưu trữ bằng mã hóa đối xứng Fernet. UI không có quyền truy cập Docker. Với các file compose được phát hành, worker không bao giờ được cấp Docker socket gốc: nó kết nối tới Docker qua `cashpilot-socket-proxy`, thành phần từ chối các container đặc quyền và các bind của `/` hoặc socket (trừ khi bạn đặt một trong số chúng, hoặc một thư mục chứa socket, vào `CASHPILOT_PROXY_BIND_MOUNTS` hoặc `CASHPILOT_COMPOSE_DIR`: proxy coi những thứ đó là đã được cho phép), và giới hạn worker trong các container, volume và mạng mang nhãn chủ sở hữu của nó ([mặc định bảo mật](security-defaults.md)). Ứng dụng TrueNAS, mục Cosmos trong kho ứng dụng, và một worker Unraid được cài trước template proxy, vẫn mount socket gốc vào worker, điều tương đương quyền root trên máy chủ ([kho ứng dụng](app-stores.md)).
 
 Dù vậy, không có thiết lập nào là tuyệt đối an toàn. Bạn vẫn đang chạy phần mềm của bên thứ ba định tuyến lưu lượng bên ngoài qua mạng của bạn. Cách ly bằng Docker giảm đáng kể bề mặt tấn công so với chạy trực tiếp các dịch vụ này trên máy chủ, nhưng không loại bỏ mọi rủi ro. Chúng tôi khuyên bạn chạy CashPilotClub trên một máy hoặc VLAN riêng, cập nhật Docker và hệ điều hành của máy chủ thường xuyên, và xem mã nguồn mở của mọi dịch vụ trước khi triển khai nó.
 
@@ -159,7 +159,7 @@ Các nút lưu trữ, relay và điểm thoát VPN, và tác vụ GPU dùng nhi�
 docker restart cashpilot-socket-proxy
 ```
 
-Việc khởi động lại bind socket mới, và worker tìm lại được Docker ở tín hiệu hoạt động tiếp theo. Bạn không cần khởi động lại worker. Trên Unraid, hãy khởi động lại container `cashpilot-socket-proxy` theo cùng cách. Trên TrueNAS, và trên một worker Unraid được cài trước template proxy, worker tự giữ socket, nên hãy khởi động lại worker.
+Việc khởi động lại bind socket mới, và worker tìm lại được Docker ở tín hiệu hoạt động tiếp theo. Bạn không cần khởi động lại worker. Trên Unraid, hãy khởi động lại container `cashpilot-socket-proxy` theo cùng cách. Trên TrueNAS, trên Cosmos, và trên một worker Unraid được cài trước template proxy, worker tự giữ socket, nên hãy khởi động lại worker.
 
 **Cách sửa lâu dài.** Bind thư mục chứa socket, không phải file socket. Một bind thư mục thấy ngay socket đã được thay. Trong dịch vụ `cashpilot-socket-proxy` của file compose, hãy thay dòng `- /var/run/docker.sock:/var/run/docker.sock:ro` bằng bind bên dưới, và thêm dòng `SOCKGUARD_UPSTREAM_SOCKET` vào `environment` của nó:
 
@@ -173,15 +173,14 @@ Việc khởi động lại bind socket mới, và worker tìm lại được Do
           recursive: disabled
       - cashpilot_docker_api:/run/cashpilot-docker
     environment:
-      # Keep the lines that are already there, and add this one:
+      # Keep any existing CASHPILOT_* variables, and add this one:
       - SOCKGUARD_UPSTREAM_SOCKET=/host-run/docker.sock
 ```
 
-Sau đó chạy `docker compose up -d`. Thay đổi tương tự dùng được trong `docker-compose.worker.yml` và `docker-compose.fleet.yml`. Compose chỉ đọc các file đó khi bạn chỉ định tên chúng, nên hãy chạy `docker compose -f docker-compose.worker.yml up -d` hoặc `docker compose -f docker-compose.fleet.yml up -d`, trừ khi `COMPOSE_FILE` đã chỉ định file đó.
+Sau đó chạy `docker compose up -d`. Thay đổi tương tự dùng được trong `docker-compose.worker.yml` (Compose chỉ đọc file đó khi bạn chỉ định tên nó bằng `docker compose -f docker-compose.worker.yml up -d`, trừ khi `COMPOSE_FILE` đã chỉ định file đó).
 
 - `recursive: disabled` là bắt buộc. `/var/run` chứa các mount khác, ví dụ các network namespace của Docker dưới `/run/docker/netns` và `/run/user/...`. Một bind đệ quy đưa tất cả chúng vào proxy. Một bind không đệ quy chỉ hiển thị chính thư mục đó.
-- `SOCKGUARD_UPSTREAM_SOCKET` hướng proxy tới đường dẫn mới. Khối chính sách và dấu vân tay của nó giữ nguyên, vì biến môi trường ghi đè `upstream.socket` trong chính sách. Không có biến này, proxy không khởi động (`upstream socket not found (/var/run/docker.sock)`).
-- `cashpilot-migrate` có thể giữ bind file của nó. Nó khởi động lại ở mỗi lần `docker compose up`, nên nó luôn nhận socket hiện tại. Nếu bạn cho nó cùng bind thư mục, hãy thêm `DOCKER_HOST=unix:///host-run/docker.sock` vào `environment` của nó. Worker 2.8.4 trở lên đọc biến đó. Đừng bao giờ trỏ nó vào socket của proxy: trình di chuyển dữ liệu cần socket của chính máy chủ.
+- `SOCKGUARD_UPSTREAM_SOCKET` được `cashpilot-socket-proxy` cho phép rõ ràng và hướng proxy tới đường dẫn mới mà không thay đổi chính sách tích hợp sẵn hay digest của nó. Không có biến này, proxy không khởi động (`upstream socket not found (/var/run/docker.sock)`).
 - Bind thư mục cho proxy mọi socket trong `/var/run`, không chỉ của Docker. Trên một máy chủ thông thường, điều đó bao gồm socket của chính systemd, D-Bus, và socket của các công cụ như Tailscale hoặc snapd. `read_only` không ngăn một chương trình kết nối tới socket, và proxy chạy với quyền root. Quyền truy cập Docker socket vốn đã tương đương quyền root trên máy chủ, nên một proxy bị xâm nhập cũng không có thêm bao nhiêu so với trước. Nếu bạn muốn proxy chỉ giữ Docker socket, hãy giữ bind file và khởi động lại proxy sau mỗi lần cập nhật Docker: cảnh báo ở trên sẽ cho bạn biết khi nào.
 - Nó cần Docker Compose 2.30.0 trở lên. Các bản cũ hơn từ chối toàn bộ file với `Additional property recursive is not allowed`. Chạy `docker compose version` để kiểm tra. Debian 13 đóng gói Compose 2.26.1, nên trên Debian hãy cài Compose từ kho riêng của Docker. Bản cập nhật trong ứng dụng dùng Compose 2.33 của riêng nó, nên nó đọc được file đã sửa.
 - Nó chỉ hoạt động trên Linux. Docker Desktop trên macOS và Windows chỉ ánh xạ `/var/run/docker.sock` vào máy ảo của nó. Ở đó, `/var/run` là một thư mục trên máy Mac hoặc PC của bạn, không có Docker socket nào bên trong.

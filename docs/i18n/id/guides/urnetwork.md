@@ -1,5 +1,5 @@
 ---
-source_hash: 0f10b9c0d6f2
+source_hash: 42c60b5d878d
 ---
 # URnetwork { #urnetwork }
 
@@ -60,6 +60,16 @@ URnetwork membayar penyedia dalam SN25α, token Bittensor subnet 25. Kredit Sett
 Untuk mengklaim secara langsung, gunakan kunci gas EVM yang telah diisi TAO. SN25α masuk ke coldkey Anda. [API settlement URnetwork](https://ur.io/docs/api/other)
 
 > **Pernah menerapkan URnetwork tetapi tidak pernah menghasilkan apa pun?** Rilis CashPilotClub sebelum perbaikan ini meminta variabel `UR_AUTH_TOKEN` yang tidak pernah dibaca oleh biner penyedia, sehingga kontainer hanya berjalan tanpa autentikasi (issue #344). Perbarui CashPilotClub, lalu **Deploy** (Terapkan) URnetwork lagi dari katalog dengan email dan kata sandi Anda.
+
+## Aplikasi Android { #android-app }
+
+Aplikasi Android URnetwork awalnya berjalan sebagai klien VPN dengan **Provide mode** (Mode penyediaan) disetel ke **Never** (Tidak pernah). Memasang aplikasi dan login saja tidak membagikan apa pun dan tidak menghasilkan apa pun sampai Anda mengaktifkan penyediaan:
+
+1. Buka **Account > Settings > Provide mode** (Akun > Pengaturan > Mode penyediaan) dan pilih **Always** (Selalu). (**Auto** (Otomatis) berbagi secara publik hanya selama VPN Anda sendiri terhubung; **Network** (Jaringan) hanya berbagi dengan perangkat Anda sendiri.) Tepat di bawahnya, biarkan **Allow providing on cellular network** (Izinkan penyediaan di jaringan seluler) nonaktif kecuali Anda ingin menggunakan data seluler.
+2. Di **Settings > General** (Pengaturan > Umum), aktifkan **Ignore battery optimizations** (Abaikan pengoptimalan baterai) agar Android tidak menghentikan berbagi di latar belakang.
+3. Buka **Earnings** (Penghasilan) dan tautkan dompet Bittensor agar pembayaran dapat dikirim.
+
+Mengaktifkan Provide mode (Mode penyediaan) akan merutekan lalu lintas orang lain melalui koneksi Anda.
 
 ## Konfigurasi Docker { #docker-configuration }
 

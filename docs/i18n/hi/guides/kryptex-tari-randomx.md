@@ -1,11 +1,11 @@
 ---
-source_hash: 9ef2e3b24524
+source_hash: ec806657413b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
 [Kryptex खाता बनाएँ](https://pool.kryptex.com/?ref=2444cca8). Profile से अपना माइनिंग यूज़रनेम लें।
 
-<small>रेफ़रल लिंक: CashPilot के मेंटेनर को इससे कमीशन मिल सकता है, जो CashPilot को मुफ़्त रखने और उसका रखरखाव जारी रखने में मदद करता है।</small>
+<small>रेफ़रल लिंक: CashPilotClub के मेंटेनर को इससे कमीशन मिल सकता है।</small>
 
 Tari RandomX माइन करने के लिए अपने CPU पर XMRig चलाएँ।
 

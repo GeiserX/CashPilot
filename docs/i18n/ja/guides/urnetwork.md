@@ -1,5 +1,5 @@
 ---
-source_hash: 0f10b9c0d6f2
+source_hash: 42c60b5d878d
 ---
 # URnetwork { #urnetwork }
 
@@ -60,6 +60,16 @@ URnetwork はプロバイダーに Bittensor サブネット 25 のトークン�
 直接受け取るには、TAO が入った EVM ガスキーを使います。SN25α は coldkey に送られます。[URnetwork settlement API](https://ur.io/docs/api/other)
 
 > **以前に URnetwork をデプロイしたのに、一度も収益が発生しませんでしたか?** この修正前の CashPilotClub リリースは、プロバイダーのバイナリが一度も読み取ったことのない `UR_AUTH_TOKEN` 変数を求めていたため、コンテナは認証されないまま実行されていました(issue #344)。CashPilotClub を更新し、メールアドレスとパスワードを使ってカタログから URnetwork をもう一度 **Deploy**(デプロイ)してください。
+
+## Android アプリ { #android-app }
+
+URnetwork の Android アプリは、**Provide mode**(提供モード)が **Never**(しない)に設定された VPN クライアントとして起動します。インストールしてサインインしただけでは、提供を有効にするまで何も共有されず、収益も発生しません。
+
+1. **Account > Settings > Provide mode**(アカウント > 設定 > 提供モード)を開き、**Always**(常時)を選択します。(**Auto**(自動)は自分の VPN が接続されている間だけ公開で共有し、**Network**(ネットワーク)は自分のデバイスとだけ共有します。)そのすぐ下にある **Allow providing on cellular network**(モバイル回線での提供を許可)は、モバイルデータを消費してもよい場合を除き、オフのままにしてください。
+2. **Settings > General**(設定 > 一般)で **Ignore battery optimizations**(バッテリーの最適化を無視)をオンにし、Android がバックグラウンドでの共有を停止しないようにします。
+3. **Earnings**(収益)を開き、支払いを送金してもらえるように Bittensor ウォレットをリンクします。
+
+Provide mode(提供モード)をオンにすると、他の人のトラフィックがあなたの接続を経由するようになります。
 
 ## Docker 設定 { #docker-configuration }
 

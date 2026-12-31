@@ -1,5 +1,5 @@
 ---
-source_hash: 658d0230d184
+source_hash: 4d6a914398b7
 ---
 # Fonctionnement { #how-it-works }
 
@@ -17,10 +17,10 @@ Il n'existe **pas de mode autonome**. Chaque serveur qui exécute des conteneurs
 ## Principes de conception { #design-principles }
 
 1. **Séparation des responsabilités.** L'interface gère : le tableau de bord, la collecte des gains, la planification, l'authentification des utilisateurs. Les workers gèrent : le cycle de vie des conteneurs Docker, la remontée de leur santé. Leurs rôles ne se chevauchent jamais.
-2. **Les workers ont besoin de Docker, via le proxy de socket.** Un worker sans accès à Docker ne sert à rien. Avec les fichiers compose livrés, il ne reçoit jamais le socket brut : il accède à Docker via `cashpilot-socket-proxy`. Les modèles Unraid exécutent le même proxy. La fiche TrueNAS monte encore le socket brut ([boutiques d'applications](app-stores.md)). Si vous n'avez pas besoin de gérer Docker, exécutez simplement l'interface seule pour suivre vos gains.
+2. **Les workers ont besoin de Docker, via le proxy de socket.** Un worker sans accès à Docker ne sert à rien. Avec les fichiers compose livrés, il ne reçoit jamais le socket brut : il accède à Docker via `cashpilot-socket-proxy`. Les modèles Unraid exécutent le même proxy. Les fiches TrueNAS et Cosmos montent encore le socket brut ([boutiques d'applications](app-stores.md)). Si vous n'avez pas besoin de gérer Docker, exécutez simplement l'interface seule pour suivre vos gains.
 3. **Une seule source de vérité.** L'instance de l'interface est la seule qui collecte les gains, stocke l'historique et sert le tableau de bord. Les workers ne collectent jamais de gains.
 4. **Les gains ne sont jamais comptés en double.** Comme seule l'interface collecte, un même compte ne risque pas d'être compté deux fois.
-5. **Les workers sont des satellites sans état.** Un worker sait quels conteneurs maintenir en marche et à quelle URL de l'interface rendre compte. Il ne conserve dans des fichiers locaux que son propre ID et sa clé de parc (`.worker_id`, `.worker_key` ; pas de base de données, pas de données de gains).
+5. **Les workers sont des satellites sans état.** Un worker sait quels conteneurs maintenir en marche et à quelle URL de l'interface rendre compte. Il conserve son propre ID et sa clé (`.worker_id`, `.worker_key`), un ID de compte par copie de service (`.node-accounts.db`) et les marqueurs d'état listés dans [Sauvegarder et restaurer](backup-restore.md#the-workers-data). Il ne conserve aucune donnée de gains.
 6. **Le YAML fait foi.** Chaque service se trouve dans `services/{category}/{slug}.yml`. L'interface, le déploiement, la documentation et l'export compose dérivent tous de ces fichiers.
 
 ## Structure des répertoires { #directory-structure }
@@ -31,7 +31,7 @@ cashpilot/
     main.py                 # App entrypoint, lifespan, container/fleet/earnings routes
     deps.py                 # Shared auth guards + Jinja2 template environment
     routers/                # Route groups split out of main.py: auth, pages, users
-    catalog.py              # Loads YAML service definitions, caches, SIGHUP reload
+    catalog.py              # Loads YAML service definitions and caches them (3.x also reloads on SIGHUP; 4.0 compiles the catalog in and ignores SIGHUP)
     orchestrator.py         # Docker SDK: deploy, stop, restart, remove, logs
     database.py             # Async SQLite: earnings, config, deployments, users, workers
     worker_api.py           # Worker REST API: heartbeat, container commands, mini-UI
@@ -58,7 +58,7 @@ cashpilot/
   Dockerfile                # UI image: multi-stage python:3.15-alpine, su-exec, non-root
   Dockerfile.worker         # Worker image: minimal deps, no collectors/templates
   docker-compose.yml        # Single-server deployment
-  docker-compose.fleet.yml  # Multi-server fleet deployment
+  docker-compose.yml        # Main server (UI + local worker + optional fleet TLS)
 ```
 
 ## Flux de données { #data-flow }

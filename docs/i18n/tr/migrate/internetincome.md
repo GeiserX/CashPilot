@@ -1,5 +1,5 @@
 ---
-source_hash: 0b24b192910a
+source_hash: c9e79b95d679
 ---
 # InternetIncome'dan geçiş { #moving-from-internetincome }
 
@@ -109,6 +109,12 @@ Honeygain, IPRoyal Pawns ve Bitping için konteyner oturum bilgileri aynı zaman
 oturum bilgileridir, bu yüzden CashPilotClub, siz onları **Settings** (Ayarlar) içinde zaten ayarlamadıysanız,
 bunların kazanç kimlik bilgilerini de doldurur. Diğer tüm hizmetler için kazanç oturum bilgilerini
 **Settings > Earnings collection** (Ayarlar > Kazanç toplama) içinde ekleyin.
+
+İçe aktarılan oturum bilgileri kaydedilir ancak henüz kullanılmaz, çünkü onları hiçbir şey
+kontrol etmemiştir. Toplama, hizmeti dağıttığınızda ya da hizmetin
+**Settings > Earnings collection** (Ayarlar > Kazanç toplama) içindeki kartında **Save** (Kaydet)
+düğmesine bastığınızda başlar. O zamana kadar kartta **Imported, waiting** (İçe aktarıldı, bekliyor)
+yazar.
 
 ## Mysterium { #mysterium }
 

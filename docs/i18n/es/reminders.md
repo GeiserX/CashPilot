@@ -1,5 +1,5 @@
 ---
-source_hash: abde8791195b
+source_hash: 52ef696e0271
 ---
 # Dinero pendiente: recordatorios antes de perder ganancias { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -12,7 +12,11 @@ tus canales de notificación reciben un aviso push antes de cada fecha límite. 
 fecha fija, como un plazo para reclamar, también aparece en la campana del panel principal.
 
 CashPilotClub nunca reclama ni retira nada por ti. Cada recordatorio enlaza a la
-página del propio proveedor, y eres tú quien actúa allí.
+página del propio proveedor, y eres tú quien actúa allí. Hay dos excepciones, ambas
+solo donde las condiciones del proveedor lo permiten y ambas descritas en
+[Recompensas diarias](daily-rewards.md): una recompensa que el propietario reclama desde el panel
+Daily rewards (Recompensas diarias), y una recompensa que CashPilotClub reclama por sí solo después de que el propietario active
+la reclamación automática para ese servicio.
 
 ## Qué te recuerda { #what-it-reminds-you-about }
 

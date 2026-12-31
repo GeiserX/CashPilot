@@ -1,5 +1,5 @@
 ---
-source_hash: abde8791195b
+source_hash: 52ef696e0271
 ---
 # Argent en attente : des rappels avant de perdre des gains { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -12,7 +12,11 @@ vos canaux de notification reçoivent une notification push avant chaque échéa
 date fixe, comme une fenêtre pour réclamer, apparaît aussi dans la cloche du tableau de bord.
 
 CashPilotClub ne réclame et ne retire jamais rien à votre place. Chaque rappel renvoie
-vers la page du fournisseur lui-même, et c'est là que vous agissez.
+vers la page du fournisseur lui-même, et c'est là que vous agissez. Il y a deux exceptions, toutes deux
+uniquement là où les conditions du fournisseur le permettent et toutes deux décrites dans
+[Récompenses quotidiennes](daily-rewards.md) : une récompense que le propriétaire réclame depuis le panneau
+Daily rewards (Récompenses quotidiennes), et une récompense que CashPilotClub réclame de lui-même après que le
+propriétaire a activé la réclamation automatique pour ce service.
 
 ## Ce qu'il vous rappelle { #what-it-reminds-you-about }
 
