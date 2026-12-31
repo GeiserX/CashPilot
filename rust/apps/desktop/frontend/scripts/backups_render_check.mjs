@@ -63,7 +63,7 @@ check("names and holds are escaped", !hostile.includes("<img") && !hostile.inclu
 const form = backupExportForm("mysterium");
 check("the form has both modes", form.includes('value="passphrase"') && form.includes('value="recipient"'));
 check("the secret fields are password inputs", (form.match(/type="password"/g) || []).length === 2);
-check("the form says a lost passphrase cannot be recovered", form.includes("cannot be opened by anyone, CashPilotClub included"));
+check("the form says a lost passphrase cannot be recovered", form.includes("cannot be opened by anyone, CashPilot Club included"));
 
 if (failures > 0) {
   console.error(`\n${failures} of ${checks} backup checks FAILED`);

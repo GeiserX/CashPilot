@@ -148,7 +148,7 @@ const score = (extra = {}) => ({
   const lists = (n) => Array.from({ length: 8 }, (_, i) => ({ id: `l${i}`, source: "dc_list", present: i < n, rows: i < n ? 10 : null, ageSeconds: i < n ? 60 : null }));
   const local = renderIPChecksCard({ mode: "local", lists: lists(3), networks: { present: true, ageSeconds: 60, rows: 1000 } });
   check("RULE 8: the card has a title", local.includes('<span class="card-title">IP checks</span>'), local);
-  check("RULE 8: local is offered and checked", /value="local" checked \/>\s*<span><strong>Local lists \(default\)<\/strong><small class="muted">CashPilotClub downloads public datacentre, VPN, Tor and abuse lists and rates each exit on this computer\. IP checks send no address to a lookup service\.<\/small>/.test(local), local);
+  check("RULE 8: local is offered and checked", /value="local" checked \/>\s*<span><strong>Local lists \(default\)<\/strong><small class="muted">CashPilot Club downloads public datacentre, VPN, Tor and abuse lists and rates each exit on this computer\. IP checks send no address to a lookup service\.<\/small>/.test(local), local);
   check("RULE 8: off is offered with its help line, not checked", /value="off" \/>\s*<span><strong>Off<\/strong><small class="muted">No ratings, and no IP-check list downloads\. While Activity is on, it still downloads its network table\.<\/small>/.test(local), local);
   check("RULE 8: the count includes the network table", local.includes("Lists on this computer: 4 of 9."), local);
   const off = renderIPChecksCard({ mode: "off", lists: lists(0), networks: { present: false, ageSeconds: null, rows: null } });

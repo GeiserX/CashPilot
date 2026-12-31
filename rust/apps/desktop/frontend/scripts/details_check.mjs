@@ -605,7 +605,7 @@ check("it shows the how text", luckyBlock.includes("Open the Honeygain dashboard
 check("beside a referral link there is no claim button", !luckyBlock.includes("data-url=") && !luckyBlock.includes("Open claim page"), luckyBlock);
 const luckyPlain = dailyRewardBlock({...lucky, referral: {signupUrl: "", code: ""}});
 check("without a referral link the claim button opens the claim page externally", luckyPlain.includes('data-url="https://dashboard.honeygain.com/"') && luckyPlain.includes("Open claim page"), luckyPlain);
-check("it says CashPilotClub never claims it", luckyBlock.includes("CashPilotClub never claims it for you"), luckyBlock);
+check("it says CashPilot Club never claims it", luckyBlock.includes("CashPilot Club never claims it for you"), luckyBlock);
 check("the service card carries the block", serviceFacts(lucky).includes('data-daily-reward="honeygain"'), serviceFacts(lucky));
 check("the terms verdict is not shown", !luckyBlock.toLowerCase().includes("auto"), luckyBlock);
 

@@ -123,7 +123,7 @@ mod tests {
         assert_eq!(running.wait(Duration::ZERO), 0);
         let (first, second) = (running.begin().unwrap(), running.begin().unwrap());
         running.close();
-        let closing = "CashPilotClub Desktop is closing, so this was not done";
+        let closing = "CashPilot Club Desktop is closing, so this was not done";
         assert_eq!(running.begin().unwrap_err(), closing);
         drop(first);
         assert_eq!(running.wait(Duration::from_millis(20)), 1, "one still runs");

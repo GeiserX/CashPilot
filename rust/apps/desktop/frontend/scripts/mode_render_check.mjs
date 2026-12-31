@@ -2,7 +2,7 @@
 // Browser-free checks on "How this computer runs" (src/render/mode.ts).
 //
 //   1. THE FIRST-RUN STEPS ARE DATA. Run everything here is Welcome, How it runs,
-//      Runtime; Join my CashPilotClub adds Join before Runtime. A later step is one
+//      Runtime; Join my CashPilot Club adds Join before Runtime. A later step is one
 //      more entry, and the bar counts it.
 //   2. THE CHOICE shows both cards, says who should pick which, and selects none.
 //   3. THE JOIN FORM takes the pasted block or the two fields, the key field is a
@@ -10,7 +10,7 @@
 //   4. EACH JOIN FAILURE shows its plain message, says nothing was saved, and is
 //      escaped. A success names the server and this computer, says it now appears
 //      on the Fleet page, and lists the hub devices only when the hub was on.
-//   5. THE DASHBOARD BANNER says the earnings are on the CashPilotClub server, and
+//   5. THE DASHBOARD BANNER says the earnings are on the CashPilot Club server, and
 //      shows the last heartbeat and the last error.
 //   6. THE SETTINGS CARD shows the mode and a switch, and each switch has a
 //      confirm screen that says what happens in that direction.
@@ -63,8 +63,8 @@ check("follower path adds Join before Runtime, and no providers step", ids("foll
   const html = renderModeChoice();
   check("two cards", (html.match(/data-mode-choice=/g) || []).length === 2, html);
   check("lead card", html.includes('data-mode-choice="lead"') && text(html).includes("Run everything here"));
-  check("follower card", html.includes('data-mode-choice="follower"') && text(html).includes("Join my CashPilotClub"));
-  check("lead says no server needed", text(html).includes("No CashPilotClub server needed"));
+  check("follower card", html.includes('data-mode-choice="follower"') && text(html).includes("Join my CashPilot Club"));
+  check("lead says no server needed", text(html).includes("No CashPilot Club server needed"));
   check("follower says the server shows the earnings", text(html).includes("The server shows the earnings"));
   check("each card says who should pick it", (html.match(/Pick this if/g) || []).length === 2);
   check("nothing pre-selected", !/selected|aria-pressed="true"|checked/.test(html));
@@ -86,11 +86,11 @@ check("follower path adds Join before Runtime, and no providers step", ids("foll
 // 4. Outcomes.
 const failure = (code, message) => ({ ok: false, code, message, serverUrl: "http://192.168.1.10:8080", serverHost: "192.168.1.10:8080", name: "my-pc", workerId: 0, hubWasOn: false, hubDevices: [] });
 for (const [code, message] of [
-  ["unreachable", "Cannot reach 192.168.1.10:8080. Check that CashPilotClub is running there, and that this computer is on the same network or Tailscale."],
+  ["unreachable", "Cannot reach 192.168.1.10:8080. Check that CashPilot Club is running there, and that this computer is on the same network or Tailscale."],
   ["dns", "Cannot find nas.lan:8080. Check the address for a typo."],
-  ["not-cashpilot", "That address answers, but it is not a CashPilotClub dashboard."],
-  ["key-refused", "Your CashPilotClub refused the key. Copy it again from Fleet, Add a box, Reveal API Key."],
-  ["too-old", "Your CashPilotClub is too old to accept this computer. Update it, then connect again."],
+  ["not-cashpilot", "That address answers, but it is not a CashPilot Club dashboard."],
+  ["key-refused", "Your CashPilot Club refused the key. Copy it again from Fleet, Add a box, Reveal API Key."],
+  ["too-old", "Your CashPilot Club is too old to accept this computer. Update it, then connect again."],
   ["address", "Use https, or a LAN or Tailscale address. Plain http to a public address would send the key in clear text."],
 ]) {
   const html = renderJoinOutcome(failure(code, message), null);
@@ -107,9 +107,9 @@ for (const [code, message] of [
   const ok = { ok: true, code: "", message: "", serverUrl: "http://192.168.1.10:8080", serverHost: "192.168.1.10:8080", name: "my-pc", workerId: 4, hubWasOn: false, hubDevices: [] };
   const html = renderJoinOutcome(ok, null);
   check("success names the server", text(html).includes("Connected to 192.168.1.10:8080"));
-  check("success says Fleet page", text(html).includes("This computer now appears in your CashPilotClub Fleet page as my-pc"));
+  check("success says Fleet page", text(html).includes("This computer now appears in your CashPilot Club Fleet page as my-pc"));
   check("success says collection stops", text(html).includes("stops logging in to your provider accounts"));
-  check("success says history copied once", text(html).includes("copied to your CashPilotClub once"));
+  check("success says history copied once", text(html).includes("copied to your CashPilot Club once"));
   check("success offers continue", html.includes('id="join-continue"'));
   check("switch off: says the server cannot deploy here", text(html).includes("cannot deploy or remove services here") && !text(html).includes("can also deploy"), text(html));
   const on = renderJoinOutcome({ ...ok, serverCommandsOn: true }, null);
@@ -127,7 +127,7 @@ for (const [code, message] of [
 {
   const good = { serverUrl: "http://192.168.1.10:8080", lastHeartbeat: "2026-11-25T11:58:00Z", lastAttempt: "2026-11-25T11:58:00Z", lastError: "", errorCode: "" };
   const html = renderJoinedBanner(good, now);
-  check("banner says where the earnings are", text(html).includes("Your earnings are shown on your CashPilotClub at http://192.168.1.10:8080"), text(html));
+  check("banner says where the earnings are", text(html).includes("Your earnings are shown on your CashPilot Club at http://192.168.1.10:8080"), text(html));
   check("banner says this computer does not log in", text(html).includes("It logs in to your provider accounts"));
   check("banner shows the last heartbeat", text(html).includes("Last heartbeat 2 minutes ago"), text(html));
   check("banner opens the server without sending its address", html.includes("data-open-server>") && !html.includes("data-url"), html);
@@ -135,10 +135,10 @@ for (const [code, message] of [
   check("banner shows the last error", text(bad).includes("Last try failed: Cannot reach 192.168.1.10:8080."), text(bad));
   const never = pairingLine({ ...good, lastHeartbeat: "" }, now);
   check("no heartbeat yet is said", text(never).includes("No heartbeat has reached it yet"), never);
-  const refused = pairingLine({ ...good, lastError: "Your CashPilotClub refused this computer's key.", errorCode: "unauthorized" }, now);
+  const refused = pairingLine({ ...good, lastError: "Your CashPilot Club refused this computer's key.", errorCode: "unauthorized" }, now);
   check("a refusal after heartbeats keeps the last heartbeat", text(refused).includes("Last heartbeat 2 minutes ago") && text(refused).includes("Last try failed"), text(refused));
-  const restarted = pairingLine({ ...good, lastHeartbeat: "", lastError: "Your CashPilotClub refused this computer's key.", errorCode: "unauthorized" }, now);
-  check("a failing link with no heartbeat since start never says none ever arrived", text(restarted).includes("since CashPilotClub started") && !text(restarted).includes("yet"), text(restarted));
+  const restarted = pairingLine({ ...good, lastHeartbeat: "", lastError: "Your CashPilot Club refused this computer's key.", errorCode: "unauthorized" }, now);
+  check("a failing link with no heartbeat since start never says none ever arrived", text(restarted).includes("since CashPilot Club started") && !text(restarted).includes("yet"), text(restarted));
   const xss = renderJoinedBanner({ ...good, serverUrl: `http://x"><script>`, lastError: "<i>e</i>" }, now);
   check("banner escapes", !xss.includes("<script>") && !xss.includes("<i>e</i>"), xss);
 }
@@ -154,7 +154,7 @@ for (const [code, message] of [
   const confirmJoin = renderModeCard({ ...lead, hubOn: true, hubDevices: ["nas-worker"] }, "confirm-join", null, null, now);
   const cj = text(confirmJoin);
   check("join confirm: earners keep running", cj.includes("keep running"));
-  check("join confirm: history copied once", cj.includes("copied to your CashPilotClub once"));
+  check("join confirm: history copied once", cj.includes("copied to your CashPilot Club once"));
   check("join confirm: collection stops", cj.includes("stops collecting earnings"));
   check("join confirm: hub turns off and lists devices", cj.includes("stops accepting workers and phones") && cj.includes("nas-worker"));
   check("join confirm: continue goes to the form", confirmJoin.includes('data-mode-action="join"'));
@@ -162,11 +162,11 @@ for (const [code, message] of [
   check("join confirm: no hub line when off", !text(renderModeCard(lead, "confirm-join", null, null, now)).includes("workers and phones"));
   check("join view shows the form", renderModeCard(lead, "join", null, null, now).includes('id="join-form"'));
 
-  const pairing = { serverUrl: "http://192.168.1.10:8080", lastHeartbeat: "2026-11-25T11:00:00Z", lastAttempt: "2026-11-25T11:59:00Z", lastError: "Your CashPilotClub refused the key.", errorCode: "key-refused" };
+  const pairing = { serverUrl: "http://192.168.1.10:8080", lastHeartbeat: "2026-11-25T11:00:00Z", lastAttempt: "2026-11-25T11:59:00Z", lastError: "Your CashPilot Club refused the key.", errorCode: "key-refused" };
   const follower = { mode: "follower", name: "my-pc", pairing, hubOn: false, hubDevices: [] };
   const fs = renderModeCard(follower, "summary", null, null, now);
-  check("follower summary names the server", text(fs).includes("Join my CashPilotClub.") && text(fs).includes("http://192.168.1.10:8080"));
-  check("follower summary shows the pairing", text(fs).includes("Last heartbeat 1 hour ago") && text(fs).includes("Last try failed: Your CashPilotClub refused the key."), text(fs));
+  check("follower summary names the server", text(fs).includes("Join my CashPilot Club.") && text(fs).includes("http://192.168.1.10:8080"));
+  check("follower summary shows the pairing", text(fs).includes("Last heartbeat 1 hour ago") && text(fs).includes("Last try failed: Your CashPilot Club refused the key."), text(fs));
   check("follower summary offers the switch", fs.includes('data-mode-action="confirm-lead"'));
   check("follower summary: no hub line when off", !fs.includes("data-hub-still-on"));
   const upgraded = text(renderModeCard({ ...follower, hubOn: true, hubDevices: ["nas-worker", "<b>x</b>"] }, "summary", null, null, now));

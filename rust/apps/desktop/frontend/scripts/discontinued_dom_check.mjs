@@ -68,7 +68,7 @@ function scenario({ docker, answer, view }) {
 const noRemoval = bundle.replace(/(new Set\(\[[^\]]*)"remove_service_report",?/, "$1");
 assert.notEqual(noRemoval, bundle, "the removal is in the list");
 
-const WHY = "Peer2Profit has discontinued this service, so it earns nothing and CashPilotClub stopped checking its balance. Your last recorded balance ($4.50, 24 Nov 2026) and earnings history stay in CashPilotClub. CashPilotClub leaves your containers alone until you remove them.";
+const WHY = "Peer2Profit has discontinued this service, so it earns nothing and CashPilot Club stopped checking its balance. Your last recorded balance ($4.50, 24 Nov 2026) and earnings history stay in CashPilot Club. CashPilot Club leaves your containers alone until you remove them.";
 const notice = (button) => ({ rows: [1, 1], tag: "Discontinued", why: WHY, button, badge: "Discontinued", red: true, links: 0,
   removeIcon: button ? "on" : "off", points: [["POINTS", "last known, 24 Nov 2026"], ["POINTS"]] });
 const cases = {

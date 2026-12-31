@@ -361,7 +361,7 @@ def test_giving_up_says_why_and_ends_with_a_code():
     for key in ("stillRunning", "stillRunningUninstall", "fileBlocked"):
         texts = [table[f"installer.{key}"] for table in messages.values()]
         assert len(set(texts)) == 20, f"{key} is not translated everywhere"
-        assert all("{dir}" in text if key == "fileBlocked" else "CashPilotClub" in text for text in texts)
+        assert all("{dir}" in text if key == "fileBlocked" else "CashPilot Club" in text for text in texts)
 
 
 def test_windows_runs_the_setup_against_a_copy_that_cannot_be_replaced():

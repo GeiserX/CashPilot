@@ -93,7 +93,7 @@ const hostile = rows(fence({ mode: "on", state: "failed", error: "<img src=x one
 const html = renderAttention(hostile, 0, 0);
 check("the error and names are escaped", !html.includes("<img src=x") && !html.includes("<script>"), html.slice(0, 300));
 
-const podmanError = "CashPilotClub cannot fence earners off the LAN on Podman yet: its Docker-compatible API does not keep the network settings the fence relies on.";
+const podmanError = "CashPilot Club cannot fence earners off the LAN on Podman yet: its Docker-compatible API does not keep the network settings the fence relies on.";
 const podman = rows(fence({ mode: "unsupported", state: "unsupported", error: podmanError, outside: ["honeygain"] }));
 const notFenced = podman.find((i) => i.tag === "Not fenced");
 check("a runtime the fence cannot work on gets one row", podman.length === 1 && !!notFenced, JSON.stringify(podman));
@@ -113,8 +113,8 @@ const waitingOn = gatedRows(fence({ mode: "on", state: "applied", waiting: ["mys
 const waitRow = waitingOn.find((i) => i.tag === "Waiting");
 check("a waiting fence-gated node gets a waiting row, not a Down row", !!waitRow && !waitingOn.some((i) => i.tag === "Down"), JSON.stringify(waitingOn));
 check("the waiting row offers no Start", !!waitRow && !waitRow.actions.includes('data-row-action="start"'), waitRow?.actions);
-check("the waiting row says CashPilotClub starts it behind the fence", !!waitRow?.why.includes("CashPilotClub starts it itself"), waitRow?.why);
-check("the waiting row says it stays down while CashPilotClub is not running", !!waitRow?.why.includes("While CashPilotClub is not running") && waitRow.why.includes("until CashPilotClub starts"), waitRow?.why);
+check("the waiting row says CashPilot Club starts it behind the fence", !!waitRow?.why.includes("CashPilot Club starts it itself"), waitRow?.why);
+check("the waiting row says it stays down while CashPilot Club is not running", !!waitRow?.why.includes("While CashPilot Club is not running") && waitRow.why.includes("until CashPilot Club starts"), waitRow?.why);
 const waitingOff = gatedRows(fence({ mode: "off", setting: "off", state: "n/a", waiting: ["mysterium"] })).find((i) => i.tag === "Waiting");
 check("with isolation off the waiting row says isolation must be on", !!waitingOff?.why.includes("isolation is on"), waitingOff?.why);
 const refused = gatedRows(fence({ mode: "on", state: "applied", error: "could not start cashpilot-mysterium behind the LAN fence", waiting: ["mysterium"] })).find((i) => i.tag === "Waiting");

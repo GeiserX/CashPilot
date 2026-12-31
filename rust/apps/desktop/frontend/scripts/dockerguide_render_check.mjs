@@ -10,7 +10,7 @@
 //      list itself never holds the button that runs it (dockersteps_render_check).
 //   4. NOTHING RESTARTS WITHOUT THE CONFIRM SCREEN. The list has no restart button;
 //      the confirm screen says open apps close and unsaved work can be lost, and
-//      that CashPilotClub never changes BIOS settings. The wiring ignores a restart
+//      that CashPilot Club never changes BIOS settings. The wiring ignores a restart
 //      that does not come from that screen.
 //   5. THE LEGACY-BIOS FALLBACK says how to get into the BIOS by hand.
 //   6. THE SKIP PATH is honest: only the native apps run, and it is offered only
@@ -59,7 +59,7 @@ const steps = [
     id: "a2", title: "Virtualization in the BIOS", state: "needs-you", text: "Virtualization is turned off in this PC's BIOS (UEFI), and Docker needs it.",
     action: { kind: "firmware", label: "Restart into BIOS" }, help: "Often F2 or Del.", helpUrl: "https://support.microsoft.com/x",
   },
-  { id: "a3", title: "WSL 2 backend: Windows features", state: "unknown", text: "CashPilotClub could not read whether the Windows features WSL 2 needs are on.", action: none },
+  { id: "a3", title: "WSL 2 backend: Windows features", state: "unknown", text: "CashPilot Club could not read whether the Windows features WSL 2 needs are on.", action: none },
   { id: "a5", title: "Docker Desktop installed", state: "needs-you", text: "Docker Desktop is not installed.", action: { kind: "url", label: "Open the Docker download page", url: "https://www.docker.com/products/docker-desktop/" } },
   { id: "a6", title: "Docker Desktop running", state: "blocked", blockedBy: "a5", text: "Docker Desktop is not running.", action: none },
   {
@@ -102,7 +102,7 @@ const confirm = renderDockerGuide({ ...base, view: "firmware-confirm" });
 check("RULE 4: the confirm screen is the confirm screen", confirm === `<section class="docker-guide">${firmwareConfirm()}</section>`);
 check("RULE 4: it says the PC restarts now", text(confirm).includes("Your PC restarts now"), text(confirm));
 check("RULE 4: it says open apps close and unsaved work can be lost", text(confirm).includes("Windows closes every open app. Save your work first: work you have not saved can be lost."), text(confirm));
-check("RULE 4: it says CashPilotClub never changes BIOS settings", text(confirm).includes("CashPilotClub never changes BIOS settings itself."), text(confirm));
+check("RULE 4: it says CashPilot Club never changes BIOS settings", text(confirm).includes("CashPilot Club never changes BIOS settings itself."), text(confirm));
 const restarting = renderDockerGuide({ ...base, view: "firmware-confirm", restarting: true });
 check("RULE 4: while the restart is asked, Restart now is busy and disabled", /<button[^>]*data-guide-action="firmware-go"[^>]*disabled[^>]*aria-busy="true"[^>]*>Restarting…</.test(restarting), restarting);
 check("RULE 4: while the restart is asked, Cancel waits too", /data-guide-action="back" disabled/.test(restarting), restarting);
@@ -114,8 +114,8 @@ check("RULE 5: the fallback says nothing restarted", text(failed).includes("Noth
 check("RULE 5: the fallback offers Windows' Advanced startup, which needs no admin", text(failed).includes("Settings, System, Recovery") && text(failed).includes("Advanced startup") && text(failed).includes("UEFI Firmware Settings"), text(failed));
 check("RULE 5: Advanced startup comes before the power-on keys", failed.indexOf("advanced-startup") < failed.indexOf("power-on-key") && failed.indexOf("advanced-startup") > 0, failed);
 check("RULE 5: the fallback names the BIOS keys", /F2 or Del/.test(text(failed)) && /F10 or Esc on HP/.test(text(failed)), text(failed));
-check("RULE 5: armed RunOnce: CashPilotClub opens by itself", text(failed).includes("opens this checklist by itself"), text(failed));
-check("RULE 5: no RunOnce: open CashPilotClub by hand", text(firmwareFailed({ started: false, reopens: false })).includes("open CashPilotClub"), firmwareFailed(null));
+check("RULE 5: armed RunOnce: CashPilot Club opens by itself", text(failed).includes("opens this checklist by itself"), text(failed));
+check("RULE 5: no RunOnce: open CashPilot Club by hand", text(firmwareFailed({ started: false, reopens: false })).includes("open CashPilot Club"), firmwareFailed(null));
 check("RULE 5: the failed view is drawn from the model", renderDockerGuide({ ...base, view: "firmware-failed", firmware: { started: false, reopens: false } }).includes('data-guide-view="firmware-failed"'));
 
 // RULE 6
@@ -157,7 +157,7 @@ check("RULE 9: same boot says Restart to finish", text(sameBoot).includes("Resta
 check("RULE 9: same boot offers the BIOS restart again, through the confirm screen", /data-resume="same-boot"[\s\S]*data-guide-action="firmware" data-guide-step="a2"/.test(sameBoot), sameBoot);
 check("RULE 9: same boot is not an error", !/fail|error/i.test(text(sameBoot.match(/data-resume[\s\S]*?<\/div>\s*<\/div>/)?.[0] || "")));
 const newBoot = renderDockerGuide({ ...base, resume: { active: true, flow: "docker", step: "a2", restarted: "yes", exeMoved: false, attempts: 1, fromRunOnce: true } });
-check("RULE 9: a new boot says the checks ran again", text(newBoot).includes("Welcome back. The PC restarted, and CashPilotClub checked every step again."), text(newBoot));
+check("RULE 9: a new boot says the checks ran again", text(newBoot).includes("Welcome back. The PC restarted, and CashPilot Club checked every step again."), text(newBoot));
 check("RULE 9: the user can stop the guiding", /data-guide-action="cancel-setup"/.test(newBoot));
 check("RULE 9: no resume, no banner", !/data-resume/.test(list));
 
@@ -309,7 +309,7 @@ for (const rejects of [false, true]) {
   const message = text(waitLine(g.model));
   check(`RULE 8 (wiring): the first pipe answer ends the wait when ${outcome}`, d.now() === 3000 && reads === 1 && g.model.waiting === null);
   check(`RULE 8 (wiring): the pipe answer is shown as history when ${outcome}`,
-    message === "CashPilotClub connected to Docker Desktop earlier." && !h.innerHTML.includes("docker-guide-wait ok"), message);
+    message === "CashPilot Club connected to Docker Desktop earlier." && !h.innerHTML.includes("docker-guide-wait ok"), message);
   if (rejects) {
     check("RULE 8 (wiring): a rejected checklist read is reported separately", reported === error && text(h.innerHTML).includes("could not refresh the Docker checklist"), text(h.innerHTML));
     await g.check();
@@ -361,7 +361,7 @@ for (const retryFails of [true, false]) {
   if (retryFails) {
     check("RULE 8 (wiring): after readiness, a failed retry shows unknown status and an earlier connection",
       reads === 2 && reported === error && message.includes("Docker Desktop's current status is unknown.") &&
-      message.includes("CashPilotClub connected to Docker Desktop earlier.") && message.includes("could not refresh the Docker checklist") &&
+      message.includes("CashPilot Club connected to Docker Desktop earlier.") && message.includes("could not refresh the Docker checklist") &&
       !message.includes(confirmation) && !message.includes("may show its terms") && !currentReadiness, message);
   } else {
     check("RULE 8 (wiring): after readiness, a retry that finds Docker stopped clears the confirmation",

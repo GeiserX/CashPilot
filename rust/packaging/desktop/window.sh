@@ -75,7 +75,7 @@ tab_to() {
 # The page, an answer of Rust and the style. Every text here is there with and without a
 # working Docker (tests/test_desktop_screens.py).
 launch_window
-expect_text 'welcome to cashpilotclub'
+expect_text 'welcome to cashpilot club'
 bash "$(dirname "${BASH_SOURCE[0]}")/linux/page.sh" "$scratch/view.png"
 # A new folder is asked how this computer will run. The page has one button.
 tab_to 1 Return

@@ -735,7 +735,7 @@ mod tests {
         assert_eq!(
             mac,
             format!(
-                "{nvidia}. Docker on a Mac cannot pass an NVIDIA GPU into a container. Run this miner on a Linux or Windows computer with an NVIDIA GPU, for example as a CashPilotClub worker."
+                "{nvidia}. Docker on a Mac cannot pass an NVIDIA GPU into a container. Run this miner on a Linux or Windows computer with an NVIDIA GPU, for example as a CashPilot Club worker."
             )
         );
         for plain in [
@@ -858,7 +858,7 @@ mod tests {
         let err = host_gpu_devices_on(&host, &grant("amd", false)).unwrap_err();
         assert_eq!(
             err,
-            "This computer has no AMD GPU CashPilotClub can pass in (it sees: Intel)"
+            "This computer has no AMD GPU CashPilot Club can pass in (it sees: Intel)"
         );
     }
 
