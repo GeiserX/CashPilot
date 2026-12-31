@@ -211,7 +211,7 @@ impl<H: MacHost> Daemon<H> {
         }
         let deny_ip: Vec<IpAddr> = deny.iter().map(|a| IpAddr::V4(*a)).collect();
         self.load_fence(ctx, &bridge, &deny_ip, &[])?;
-        self.record_desired(ctx, &bridge, &port, &block)?;
+        self.record_desired(ctx, inst, &bridge, &port, &block)?;
         self.hand_over_vnc(inst, &log_path);
         s.started = true;
         self.logf(format!(
@@ -321,6 +321,7 @@ impl<H: MacHost> Daemon<H> {
     fn record_desired(
         &self,
         ctx: &Ctx,
+        inst: &Install,
         b: &Bridge,
         port: &str,
         block: &str,
@@ -331,6 +332,9 @@ impl<H: MacHost> Daemon<H> {
             "/sbin/pfctl",
             &["-a", &self.n.anchor, "-t", "cp_deny", "-T", "show"],
         )?;
+        let softnet_process = self
+            .guest_softnet_process(ctx, &inst.mac)
+            .map_err(|e| DErr::Msg(format!("could not read the VM's softnet process: {e}")))?;
         let ds = Desired {
             bridge: b.name.clone(),
             port: port.to_owned(),
@@ -340,6 +344,7 @@ impl<H: MacHost> Daemon<H> {
             rules: normalize_rules(&raw),
             table: normalize_table(&t),
             started_at: GoTime::at(self.now()),
+            softnet_process,
         };
         write_json(&self.state(DESIRED_FILE), &ds, 0o644)?;
         Ok(ds)

@@ -233,7 +233,14 @@ impl<H: MacHost> Daemon<H> {
         (l, Ok(()))
     }
 
-    /// guard.go:119 `locate`.
+    /// guard.go:119 `locate`: the bridge and the port of the Secure VM.
+    ///
+    /// The guest's MAC address on a bridge is proof by itself. The saved names
+    /// are not: once the Secure VM is off, macOS gives `bridge100` and
+    /// `vmenet0` to the next VM, of any program. So they count only while the
+    /// softnet process that owned the port still runs. Without that proof this
+    /// finds no port, no port is touched, and the caller goes on to
+    /// `stop_unlocated`.
     pub(crate) fn locate(
         &self,
         ctx: &Ctx,
@@ -247,6 +254,7 @@ impl<H: MacHost> Daemon<H> {
         if !desired.port.is_empty() {
             for b in bs {
                 if b.name == desired.bridge
+                    && self.owns_saved_port(ctx, desired)
                     && self.run(ctx, "/sbin/ifconfig", &[&desired.port]).is_ok()
                 {
                     return (b.clone(), desired.port.clone());
@@ -256,7 +264,79 @@ impl<H: MacHost> Daemon<H> {
         (Bridge::default(), String::new())
     }
 
-    /// guard.go:139 `stopUnlocated`.
+    /// Whether the saved port is still the Secure VM's: the softnet process
+    /// saved with it runs. A process list that cannot be read proves nothing.
+    fn owns_saved_port(&self, ctx: &Ctx, desired: &Desired) -> bool {
+        !desired.softnet_process.is_empty()
+            && self.softnet_processes(ctx).is_ok_and(|ps| {
+                ps.iter()
+                    .any(|(process, _)| *process == desired.softnet_process)
+            })
+    }
+
+    /// The saved port, for a cut while the bridges cannot be read. Empty when
+    /// it is not proven to be the Secure VM's.
+    pub(crate) fn saved_port(&self, ctx: &Ctx, desired: &Desired) -> Live {
+        if desired.bridge.is_empty()
+            || desired.port.is_empty()
+            || !self.owns_saved_port(ctx, desired)
+        {
+            return Live::default();
+        }
+        Live {
+            bridge: Bridge {
+                name: desired.bridge.clone(),
+                ..Bridge::default()
+            },
+            port: desired.port.clone(),
+            member: true,
+            ..Live::default()
+        }
+    }
+
+    /// Every softnet process: its pid with its start time, and its command
+    /// line. The start time tells it from a later process with the same pid.
+    /// The fixed locale and time zone keep the text of one process the same.
+    fn softnet_processes(&self, ctx: &Ctx) -> Result<Vec<(String, String)>, String> {
+        let out = self
+            .run(
+                ctx,
+                "/usr/bin/env",
+                &[
+                    "-i",
+                    "LC_ALL=C",
+                    "TZ=UTC",
+                    "/bin/ps",
+                    "-axww",
+                    "-o",
+                    "pid=,lstart=,args=",
+                ],
+            )
+            .map_err(|e| e.message)?;
+        Ok(out.split('\n').filter_map(softnet_process).collect())
+    }
+
+    /// The softnet process of the guest with this MAC address, as
+    /// `Desired::softnet_process` keeps it. Empty unless there is exactly one.
+    pub(crate) fn guest_softnet_process(&self, ctx: &Ctx, mac: &str) -> Result<String, String> {
+        let mut found = self
+            .softnet_processes(ctx)?
+            .into_iter()
+            .filter(|(_, line)| softnet_serves(line, mac));
+        Ok(match (found.next(), found.next()) {
+            (Some((process, _)), None) => process,
+            _ => String::new(),
+        })
+    }
+
+    /// guard.go:139 `stopUnlocated`: no port is known to be the Secure VM's.
+    ///
+    /// No port is touched, because any of them can belong to another VM. The
+    /// Secure VM itself is stopped by its name in Tart unless it is confirmed
+    /// off, also when nobody can tell whether it runs. That is safe for both
+    /// sides: a stopped VM needs no fence, a stop of a VM that is off changes
+    /// nothing, and no other VM is named. A VM that does not stop keeps its pf
+    /// rules and its softnet lists, and is reported as possibly online.
     pub(crate) fn stop_unlocated(&mut self, ctx: &Ctx, inst: &Install, st: &mut Status) -> bool {
         if let Ok(false) = self.running(ctx, inst) {
             st.network = NET_OFF.into();
@@ -312,22 +392,11 @@ impl<H: MacHost> Daemon<H> {
         let out = self
             .run(ctx, "/bin/ps", &["-axww", "-o", "args="])
             .map_err(|e| e.message)?;
-        let m = normalize_mac(mac).unwrap_or_default();
-        let mut found = Vec::new();
-        for line in out.split('\n') {
-            let Some((_, f)) = split_softnet(line) else {
-                continue;
-            };
-            for i in 0..f.len().saturating_sub(1) {
-                if f[i] == "--vm-mac-address"
-                    && let Some(got) = normalize_mac(&f[i + 1])
-                    && got == m
-                {
-                    found.push(line.trim().to_owned());
-                }
-            }
-        }
-        Ok(found)
+        Ok(out
+            .split('\n')
+            .filter(|line| softnet_serves(line, mac))
+            .map(|line| line.trim().to_owned())
+            .collect())
     }
 
     /// guard.go:329 `cut`.
@@ -451,13 +520,8 @@ impl<H: MacHost> Daemon<H> {
         if let Err(e) = rerr {
             st.fence = FENCE_CUT.into();
             st.reason = format!("could not read the fence: {e}");
-            if l.port.is_empty() && !desired.port.is_empty() && !desired.bridge.is_empty() {
-                l.bridge = Bridge {
-                    name: desired.bridge.clone(),
-                    ..Bridge::default()
-                };
-                l.port = desired.port.clone();
-                l.member = true;
+            if l.port.is_empty() {
+                l = self.saved_port(ctx, &desired);
             }
             st.network = NET_DISCONNECTED.into();
             if !l.port.is_empty() {
@@ -930,6 +994,30 @@ pub fn split_softnet(line: &str) -> Option<(String, Vec<String>)> {
         }
         i = end;
     }
+}
+
+/// Whether this command line is a softnet that serves the guest `mac`.
+fn softnet_serves(line: &str, mac: &str) -> bool {
+    let (Some((_, f)), Some(m)) = (split_softnet(line), normalize_mac(mac)) else {
+        return false;
+    };
+    f.windows(2)
+        .any(|w| w[0] == "--vm-mac-address" && normalize_mac(&w[1]).as_ref() == Some(&m))
+}
+
+/// One line of `ps -o pid=,lstart=,args=`, when it is a softnet: the pid with
+/// the five words of the start time, and the command line.
+fn softnet_process(line: &str) -> Option<(String, String)> {
+    let mut rest = line.trim_start();
+    let mut process = Vec::with_capacity(6);
+    for _ in 0..6 {
+        let (word, tail) = rest.split_once(char::is_whitespace)?;
+        process.push(word);
+        rest = tail.trim_start();
+    }
+    process[0].parse::<u32>().ok()?;
+    split_softnet(rest)?;
+    Some((process.join(" "), rest.trim_end().to_owned()))
 }
 
 /// guard.go:232 `SoftnetMatches`.
