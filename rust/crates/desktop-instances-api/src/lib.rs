@@ -1,0 +1,290 @@
+//! The routes that manage browser desktops. The worker serves them over its own Docker, and
+//! the server serves the same ones for each worker, to people who may change things.
+#![forbid(unsafe_code)]
+
+use async_trait::async_trait;
+use axum::{
+    Json, Router,
+    extract::{FromRequestParts, Query, RawPathParams, rejection::JsonRejection},
+    http::{StatusCode, request::Parts},
+    response::{IntoResponse, Response},
+    routing::{get, post, put},
+};
+use cashpilot_desktop_instances::{DesktopInstance, InstanceId, Route, SecurityScorecard};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::sync::Arc;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum RuntimeError {
+    #[error("{0}")]
+    InvalidInput(String),
+    #[error("{0} was not found")]
+    NotFound(String),
+    #[error("{0}")]
+    Conflict(String),
+    /// There is no proven fence and no tunnel, so the browser was not started.
+    #[error("{0}")]
+    NotFenced(String),
+    /// The worker or its Docker does not answer.
+    #[error("{0}")]
+    Unavailable(String),
+    #[error("{0}")]
+    Internal(String),
+}
+
+impl IntoResponse for RuntimeError {
+    fn into_response(self) -> Response {
+        let status = match &self {
+            Self::InvalidInput(_) => StatusCode::BAD_REQUEST,
+            Self::NotFound(_) => StatusCode::NOT_FOUND,
+            Self::Conflict(_) | Self::NotFenced(_) => StatusCode::CONFLICT,
+            Self::Unavailable(_) => StatusCode::BAD_GATEWAY,
+            Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+        (status, Json(json!({ "detail": self.to_string() }))).into_response()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateDesktop {
+    /// Without one the worker takes `default`, or picks a free one.
+    #[serde(default)]
+    pub id: Option<InstanceId>,
+    pub name: String,
+    #[serde(default)]
+    pub route: Route,
+    /// Catalog services. The worker takes the extension ids from its own catalog.
+    #[serde(default)]
+    pub extensions: Vec<String>,
+}
+
+/// A field that is not there stays as it is.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateDesktop {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub route: Option<Route>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetExtensions {
+    /// The whole list: an extension that is not in it is removed from the browser.
+    pub extensions: Vec<String>,
+}
+
+/// What happens to the logins when a browser is deleted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Profile {
+    #[default]
+    Keep,
+    Delete,
+}
+
+/// The browsers of one worker.
+#[async_trait]
+pub trait DesktopRuntime: Send + Sync {
+    async fn list(&self) -> Result<Vec<DesktopInstance>, RuntimeError>;
+    async fn get(&self, id: &InstanceId) -> Result<DesktopInstance, RuntimeError>;
+    async fn create(&self, request: CreateDesktop) -> Result<DesktopInstance, RuntimeError>;
+    async fn update(
+        &self,
+        id: &InstanceId,
+        request: UpdateDesktop,
+    ) -> Result<DesktopInstance, RuntimeError>;
+    async fn start(&self, id: &InstanceId) -> Result<DesktopInstance, RuntimeError>;
+    async fn stop(&self, id: &InstanceId) -> Result<DesktopInstance, RuntimeError>;
+    /// Pulls the newest build of the image and creates the container again on its profile.
+    async fn update_image(&self, id: &InstanceId) -> Result<DesktopInstance, RuntimeError>;
+    async fn set_extensions(
+        &self,
+        id: &InstanceId,
+        slugs: Vec<String>,
+    ) -> Result<DesktopInstance, RuntimeError>;
+    /// Runs the checks now. `None` when the browser does not run.
+    async fn verify(&self, id: &InstanceId) -> Result<Option<SecurityScorecard>, RuntimeError>;
+    async fn delete(&self, id: &InstanceId, profile: Profile) -> Result<(), RuntimeError>;
+}
+
+/// The server's way to each worker.
+#[async_trait]
+pub trait DesktopFleet: Send + Sync {
+    async fn worker(&self, worker_id: i64) -> Result<Arc<dyn DesktopRuntime>, RuntimeError>;
+}
+
+#[derive(Clone)]
+enum Backend {
+    Worker(Arc<dyn DesktopRuntime>),
+    #[cfg(feature = "server")]
+    Fleet(Arc<dyn DesktopFleet>),
+}
+
+/// The worker's routes, at `/api/desktops`. The worker puts its own key check in front.
+pub fn worker_routes(runtime: Arc<dyn DesktopRuntime>) -> Router {
+    routes("/api/desktops", Backend::Worker(runtime))
+}
+
+/// The server's routes, at `/api/workers/{worker_id}/desktops`. Each one refuses a caller who
+/// is not an owner or a writer, also when no login check runs in front of it.
+#[cfg(feature = "server")]
+pub fn server_routes(fleet: Arc<dyn DesktopFleet>) -> Router {
+    routes("/api/workers/{worker_id}/desktops", Backend::Fleet(fleet))
+}
+
+fn routes(base: &str, backend: Backend) -> Router {
+    let at = |rest: &str| format!("{base}{rest}");
+    Router::new()
+        .route(base, get(list).post(create))
+        .route(&at("/{id}"), get(read).patch(update).delete(delete))
+        .route(&at("/{id}/start"), post(start))
+        .route(&at("/{id}/stop"), post(stop))
+        .route(&at("/{id}/update-image"), post(update_image))
+        .route(&at("/{id}/extensions"), put(set_extensions))
+        .route(&at("/{id}/verify"), post(verify))
+        .with_state(backend)
+}
+
+/// The worker a request is for. The only way to a runtime, so no handler can skip the
+/// permission check.
+struct Target(Arc<dyn DesktopRuntime>);
+
+impl FromRequestParts<Backend> for Target {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, backend: &Backend) -> Result<Self, Response> {
+        match backend {
+            Backend::Worker(runtime) => Ok(Self(runtime.clone())),
+            #[cfg(feature = "server")]
+            Backend::Fleet(fleet) => {
+                use cashpilot_server_auth::{Principal, Role};
+                let refuse =
+                    |status, detail| (status, Json(json!({ "detail": detail }))).into_response();
+                match parts.extensions.get::<Principal>().map(|p| p.role) {
+                    Some(Role::Owner | Role::Writer) => {}
+                    Some(_) => {
+                        return Err(refuse(
+                            StatusCode::FORBIDDEN,
+                            "Your account cannot manage browsers",
+                        ));
+                    }
+                    None => return Err(refuse(StatusCode::UNAUTHORIZED, "Not signed in")),
+                }
+                let worker_id = param(parts, "worker_id")
+                    .await
+                    .and_then(|raw| raw.parse().ok())
+                    .ok_or_else(|| RuntimeError::NotFound("That worker".into()).into_response())?;
+                let runtime = fleet
+                    .worker(worker_id)
+                    .await
+                    .map_err(IntoResponse::into_response)?;
+                Ok(Self(runtime))
+            }
+        }
+    }
+}
+
+struct Id(InstanceId);
+
+impl FromRequestParts<Backend> for Id {
+    type Rejection = RuntimeError;
+
+    async fn from_request_parts(parts: &mut Parts, _: &Backend) -> Result<Self, RuntimeError> {
+        let raw = param(parts, "id").await.unwrap_or_default();
+        InstanceId::new(raw)
+            .map(Self)
+            .map_err(|err| RuntimeError::InvalidInput(err.to_string()))
+    }
+}
+
+async fn param(parts: &mut Parts, name: &str) -> Option<String> {
+    let params = RawPathParams::from_request_parts(parts, &()).await.ok()?;
+    params
+        .iter()
+        .find(|(key, _)| *key == name)
+        .map(|(_, value)| value.to_owned())
+}
+
+fn body<T>(json: Result<Json<T>, JsonRejection>) -> Result<T, RuntimeError> {
+    json.map(|Json(value)| value)
+        .map_err(|err| RuntimeError::InvalidInput(err.body_text()))
+}
+
+type One = Result<Json<DesktopInstance>, RuntimeError>;
+
+async fn list(Target(runtime): Target) -> Result<Json<Vec<DesktopInstance>>, RuntimeError> {
+    Ok(Json(runtime.list().await?))
+}
+
+async fn create(
+    Target(runtime): Target,
+    request: Result<Json<CreateDesktop>, JsonRejection>,
+) -> Result<(StatusCode, Json<DesktopInstance>), RuntimeError> {
+    let created = runtime.create(body(request)?).await?;
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
+async fn read(Target(runtime): Target, Id(id): Id) -> One {
+    Ok(Json(runtime.get(&id).await?))
+}
+
+async fn update(
+    Target(runtime): Target,
+    Id(id): Id,
+    request: Result<Json<UpdateDesktop>, JsonRejection>,
+) -> One {
+    Ok(Json(runtime.update(&id, body(request)?).await?))
+}
+
+async fn start(Target(runtime): Target, Id(id): Id) -> One {
+    Ok(Json(runtime.start(&id).await?))
+}
+
+async fn stop(Target(runtime): Target, Id(id): Id) -> One {
+    Ok(Json(runtime.stop(&id).await?))
+}
+
+async fn update_image(Target(runtime): Target, Id(id): Id) -> One {
+    Ok(Json(runtime.update_image(&id).await?))
+}
+
+async fn set_extensions(
+    Target(runtime): Target,
+    Id(id): Id,
+    request: Result<Json<SetExtensions>, JsonRejection>,
+) -> One {
+    let slugs = body(request)?.extensions;
+    Ok(Json(runtime.set_extensions(&id, slugs).await?))
+}
+
+async fn verify(
+    Target(runtime): Target,
+    Id(id): Id,
+) -> Result<Json<Option<SecurityScorecard>>, RuntimeError> {
+    Ok(Json(runtime.verify(&id).await?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeleteQuery {
+    #[serde(default)]
+    delete_profile: bool,
+}
+
+async fn delete(
+    Target(runtime): Target,
+    Id(id): Id,
+    query: Result<Query<DeleteQuery>, axum::extract::rejection::QueryRejection>,
+) -> Result<StatusCode, RuntimeError> {
+    let Query(query) = query.map_err(|err| RuntimeError::InvalidInput(err.body_text()))?;
+    let profile = if query.delete_profile {
+        Profile::Delete
+    } else {
+        Profile::Keep
+    };
+    runtime.delete(&id, profile).await?;
+    Ok(StatusCode::NO_CONTENT)
+}

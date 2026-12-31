@@ -55,7 +55,7 @@ fn ha_profile_narrows_devices_drops_gpu_and_uses_worker_gid_1001() {
 }
 
 #[test]
-fn browser_constants_are_ready_but_no_policy_grants_them() {
+fn only_the_default_policy_grants_the_browser_profile_and_relay() {
     // Whitespace or a single quote would change the string inside the YAML quotes.
     assert!(
         !BROWSER_SECCOMP_PROFILE
@@ -65,12 +65,36 @@ fn browser_constants_are_ready_but_no_policy_grants_them() {
     let profile: serde_json::Value = serde_json::from_str(BROWSER_SECCOMP_PROFILE).unwrap();
     assert_eq!(profile["defaultAction"], "SCMP_ACT_ERRNO");
 
-    for shipped in [Profile::Default, Profile::Ha] {
-        let rendered = policy(shipped).unwrap();
-        assert!(!rendered.contains(BROWSER_VIEWER_COMMAND[0]));
-        assert!(!rendered.contains("allowed_seccomp_profiles"));
-        assert!(rendered.contains("    deny_unconfined_seccomp: true\n"));
-    }
+    let parse = |profile| -> serde_norway::Value {
+        serde_norway::from_str(&policy(profile).unwrap()).unwrap()
+    };
+    let relay: serde_norway::Value =
+        serde_norway::from_str(&format!("[{}]", BROWSER_VIEWER_COMMAND[0])).unwrap();
+    let grants_relay = |doc: &serde_norway::Value| {
+        doc["request_body"]["exec"]["allowed_commands"]
+            .as_sequence()
+            .unwrap()
+            .contains(&relay)
+    };
+
+    let default = parse(Profile::Default);
+    let create = &default["request_body"]["container_create"];
+    assert!(grants_relay(&default));
+    // The proxy only reads the list when this is false.
+    assert_eq!(create["deny_unconfined_seccomp"].as_bool(), Some(false));
+    let allowed: Vec<_> = create["allowed_seccomp_profiles"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(allowed, ["default", "builtin", BROWSER_SECCOMP_PROFILE]);
+
+    let ha = parse(Profile::Ha);
+    let create = &ha["request_body"]["container_create"];
+    assert!(!grants_relay(&ha));
+    assert_eq!(create["deny_unconfined_seccomp"].as_bool(), Some(true));
+    assert!(create.get("allowed_seccomp_profiles").is_none());
 }
 
 #[test]

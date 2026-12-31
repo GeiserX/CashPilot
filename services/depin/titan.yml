@@ -53,6 +53,14 @@ cashout:
 # docs/discontinued-services.md#titan-network-on-android before you add it.
 platforms: [browser-extension, windows, macos, linux]
 
+browser_extension:
+  chrome_id: "flemjfpeajijmofcpgfgckfbmomdflck"
+  terms_url: "https://www.titannet.io/titan_terms_of_use.html"
+  terms_checked: "2027-01-01"
+  sign_in:
+    key: "agentcfg"
+    field: "refreshToken"
+
 collector:
   type: manual
   notes: "Check rewards in the Titan dashboard. CashPilotClub has no Titan collector."

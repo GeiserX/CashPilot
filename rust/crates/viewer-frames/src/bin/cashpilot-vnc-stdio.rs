@@ -172,7 +172,9 @@ mod relay {
                 }
                 thread::sleep(Duration::from_millis(500));
             }
-            let error = quiet_end.try_recv().expect("a silent client keeps its relay");
+            let error = quiet_end
+                .try_recv()
+                .expect("a silent client keeps its relay");
             assert_eq!(error, Err("the client went silent".into()));
             assert!(alive_end.try_recv().is_err(), "pings must keep the relay");
             let _ = quiet.write_all(&PING);

@@ -1,0 +1,13 @@
+[package]
+name = "cashpilot-browser-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cashpilot-desktop-instances = { path = "../desktop-instances" }
+cashpilot-socket-policy = { path = "../socket-policy" }
+serde_json = "1"
+thiserror = "2"
+url = "2"

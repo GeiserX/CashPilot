@@ -67,6 +67,13 @@ cashout:
 
 platforms: [browser-extension, windows, macos, android, ios]
 
+browser_extension:
+  chrome_id: "ilehaonighjijnmpnagapkhpcdbhclfg"
+  terms_url: "https://www.grass.io/terms-and-conditions"
+  terms_checked: "2027-01-01"
+  sign_in:
+    key: "accessToken"
+
 collector:
   type: api
   # Days the balance can stand still while this works normally.
