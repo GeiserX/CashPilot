@@ -22,7 +22,7 @@ container to reuse the download. If you use a bind mount, give UID and GID
 ```sh
 docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
   --mount type=volume,src=krig-cache,dst=/var/lib/krig \
-  drumsergio/cashpilot-krig:1.8.2-r1 --version
+  drumsergio/cashpilot-krig:1.8.2-r2 --version
 ```
 
 The script passes arguments to KRig. Mining needs a GPU grant and the NVIDIA
@@ -31,7 +31,7 @@ Container Toolkit. The startup checks run with zero GPUs and only use
 
 ## Tags and upgrades
 
-- `1.8.2-r1` pins an image revision. The workflow rejects changes to its image inputs.
+- `1.8.2-r2` pins an image revision. The workflow rejects changes to its image inputs.
 - `1.8.2` points to the newest published revision of that miner version.
 
 For a release bump, download the official Linux x64 archive. Compare its

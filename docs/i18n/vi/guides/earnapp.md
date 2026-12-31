@@ -1,5 +1,5 @@
 ---
-source_hash: ea0673c5d2ac
+source_hash: ef8f60532293
 ---
 # EarnApp { #earnapp }
 
@@ -102,7 +102,7 @@ Hãy liên kết lại mỗi khi triển khai lại với UUID mới. Việc tri
 
 ## Cấu hình Docker { #docker-configuration }
 
-- **Image:** `drumsergio/cashpilot-earnapp:1.665.73-r3`, image do CashPilotClub tự xây dựng
+- **Image:** `drumsergio/cashpilot-earnapp:1.665.73-r5`, image do CashPilotClub tự xây dựng
 - **Nền tảng:** linux/amd64, linux/arm64, linux/arm/v7
 
 Image không chứa mã của Bright Data. Ở lần khởi động đầu, nó tải bản dựng EarnApp đã ghim

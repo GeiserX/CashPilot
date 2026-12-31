@@ -1,5 +1,5 @@
 ---
-source_hash: ea0673c5d2ac
+source_hash: ef8f60532293
 ---
 # EarnApp { #earnapp }
 
@@ -87,7 +87,7 @@ EarnApp에 로그인한 상태로 각 기기마다 링크를 한 번씩 여세�
 
 ## Docker 구성 { #docker-configuration }
 
-- **이미지:** `drumsergio/cashpilot-earnapp:1.665.73-r3`, CashPilotClub 자체 이미지
+- **이미지:** `drumsergio/cashpilot-earnapp:1.665.73-r5`, CashPilotClub 자체 이미지
 - **플랫폼:** linux/amd64, linux/arm64, linux/arm/v7
 
 이미지에는 Bright Data 코드가 들어 있지 않습니다. 처음 시작할 때 Bright Data의 CDN에서 고정된 EarnApp 빌드를 내려받고 sha256을 확인한 다음 `earnapp-data` 볼륨에 캐시하므로, 첫 시작에는 해당 CDN에 연결할 수 있어야 합니다. `EARNAPP_UUID`는 `earnapp showid`가 출력하는 형식처럼 `sdk-node-` 뒤에 소문자 16진수 32자가 와야 합니다. `earnapp run`이 종료되면 이미지가 같은 컨테이너 안에서 이를 재시작하고 로그에 그 사실을 기록하며, 컨테이너 자체는 계속 실행됩니다. EarnApp은 메모리를 반환하지 않고 트래픽에 따라 사용량이 늘어나므로, 이미지는 컨테이너 메모리 제한의 4분의 3을 사용하면 `earnapp run`도 재시작합니다. CashPilotClub이 설정한 256 MB 기준으로는 192 MB입니다. `fazalfarhan01/earnapp:lite`에서 옮겨 온 기기는 UUID와 볼륨을 유지합니다.

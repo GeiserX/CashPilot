@@ -22,7 +22,7 @@ docker:
   # CashPilotClub's own image (images/earnapp/). It carries no Bright Data code: the
   # pinned build is fetched at first start and checked against SHA256SUMS. The old
   # default, fazalfarhan01/earnapp:lite, froze the 2022 client 1.294.218.
-  image: drumsergio/cashpilot-earnapp:1.665.73-r3@sha256:8b18f6814a9a49c0e1d883b008b22214b594c413f1456187eaa15cbf775476b7
+  image: drumsergio/cashpilot-earnapp:1.665.73-r5@sha256:614e4f2e73e54f3b7536bda43c838b7b143d1645d5a20069ee224b8900fbccad
   platforms: [linux/amd64, linux/arm64, linux/arm/v7]
   resources:
     mem_limit: "256m"

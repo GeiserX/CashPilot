@@ -1,5 +1,5 @@
 ---
-source_hash: ea0673c5d2ac
+source_hash: ef8f60532293
 ---
 # EarnApp { #earnapp }
 
@@ -101,7 +101,7 @@ Yeni bir UUID ile her yeniden dağıttığınızda yeniden bağlayın. UUID'yi k
 
 ## Docker yapılandırması { #docker-configuration }
 
-- **İmaj:** `drumsergio/cashpilot-earnapp:1.665.73-r3`, CashPilotClub'ın kendi imajı
+- **İmaj:** `drumsergio/cashpilot-earnapp:1.665.73-r5`, CashPilotClub'ın kendi imajı
 - **Platformlar:** linux/amd64, linux/arm64, linux/arm/v7
 
 İmaj Bright Data kodu içermez. İlk başlatmada sabitlenmiş EarnApp derlemesini Bright Data'nın

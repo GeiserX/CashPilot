@@ -18,7 +18,7 @@ referral:
     referrer: 20% of Kryptex's pool income from referred users
 
 docker:
-  image: drumsergio/cashpilot-srbminer-multi:3.9.0-r1@sha256:a1aee5f41abc7d748827cd6e27540564c6930a74c44f954844840ece4a91c059
+  image: drumsergio/cashpilot-srbminer-multi:3.9.0-r2@sha256:6c949b548088a75fdc7fbc0e58488440fd73a1ea6f0a3095119a7ddc02191f76
   platforms: [linux/amd64]
   runtime: runc
   runtime_reason: "gVisor cannot pass the GPU through to it."

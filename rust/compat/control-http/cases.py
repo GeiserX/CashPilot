@@ -334,7 +334,8 @@ def claims():
         yield Case(group, method, path, status, body=body, fixture=fixture)
 
 
-# Every slug in the verified catalog, including retired entries.
+# Every slug in the pinned 3.x catalog, including retired entries. The 3.x server
+# does not know services that were added later, so do not add them here.
 SLUGS = [
     "2miners-etc",
     "antgain",

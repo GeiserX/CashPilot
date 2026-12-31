@@ -557,28 +557,90 @@ fn r23_get_runtime_guides_matches_go_per_os() {
     let linux = install_guides_for_os("linux", "en");
     let linux_ids: Vec<&str> = linux.iter().map(|g| g.id.as_str()).collect();
     assert_eq!(linux_ids, vec!["docker-engine", "podman"]);
-    assert_eq!(linux[0].commands.as_ref().unwrap().len(), 3);
 
-    // `podman system service` exists only in a Linux Podman, not in the remote
-    // client a macOS or Windows host has.
+    // A machine is what macOS and Windows need. On Linux Podman runs by itself, and the
+    // app looks for the socket of the user's own Podman.
     let podman = |guides: &[InstallGuide]| {
         let guide = guides.iter().find(|g| g.id == "podman").unwrap();
         guide.commands.clone().unwrap()
     };
     assert_eq!(podman(&win), ["podman machine init --now"]);
     assert_eq!(podman(&mac), ["podman machine init --now"]);
+    let linux_podman = podman(&linux);
+    assert!(!linux_podman.iter().any(|c| c.contains("podman machine")));
+    for install in [
+        "sudo apt-get update &&\nsudo apt-get install podman",
+        "dnf install podman",
+        "pacman -S podman",
+    ] {
+        assert!(
+            linux_podman.iter().any(|c| c.contains(install)),
+            "{install}"
+        );
+    }
     assert_eq!(
-        podman(&linux),
-        [
-            "podman machine init --now",
-            "podman system service --time=0"
-        ]
+        linux_podman.last().unwrap(),
+        "# After the installation\nsystemctl --user enable --now podman.socket"
     );
 
     let json_val = serde_json::to_value(&win[0]).unwrap();
     assert_eq!(json_val["id"], "docker-desktop-windows");
     assert_eq!(json_val["name"], "Docker Desktop");
     assert!(json_val["commands"].is_null());
+}
+
+/// Each box of the guide is copied whole. It must run as it stands on a system that has
+/// no Docker source yet, and end with a Docker that the user may use.
+#[test]
+fn linux_docker_commands_work_on_a_clean_system() {
+    let linux = install_guides_for_os("linux", "en");
+    let boxes = linux[0].commands.clone().unwrap();
+
+    for (system, source) in [
+        ("Ubuntu", "https://download.docker.com/linux/ubuntu"),
+        ("Debian", "https://download.docker.com/linux/debian"),
+        ("Fedora", "https://download.docker.com/linux/fedora"),
+    ] {
+        let found = boxes
+            .iter()
+            .find(|c| c.starts_with(&format!("# {system}\n")))
+            .unwrap_or_else(|| panic!("no commands for {system}: {boxes:#?}"));
+        let added = found
+            .find(source)
+            .unwrap_or_else(|| panic!("{system}: Docker's source is not added: {found}"));
+        let installed = found.find("install docker-ce ").unwrap();
+        assert!(added < installed, "{system}: the source comes first");
+    }
+
+    // Fedora and Arch install Docker without starting it.
+    for system in ["Fedora", "Arch"] {
+        let found = boxes
+            .iter()
+            .find(|c| c.starts_with(&format!("# {system}\n")))
+            .unwrap();
+        assert!(
+            found.ends_with("sudo systemctl enable --now docker"),
+            "{found}"
+        );
+    }
+
+    assert_eq!(
+        boxes.last().unwrap(),
+        "# After the installation\nsudo usermod -aG docker $USER"
+    );
+    // A label that is not a comment breaks the copied command.
+    for guide in &linux {
+        for command in guide.commands.iter().flatten() {
+            let first = command
+                .lines()
+                .find(|line| !line.starts_with('#'))
+                .unwrap()
+                .split(' ')
+                .next()
+                .unwrap();
+            assert!(["sudo", "systemctl"].contains(&first), "{command}");
+        }
+    }
 }
 
 #[test]

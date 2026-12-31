@@ -27,14 +27,14 @@
   },
   {
     "slug": "anyone-protocol",
-    "source_sha256": "44ab98867569cdb49e0ab50942ca31bfcb7e175ef9fc0484a6fc0394f968bc4f",
+    "source_sha256": "c37ad967974cfc2b7318bf7148ae826400451221389aa81736df04ac74fcebfb",
     "keeps_identity": true,
     "per_device_keys": null,
     "stop_timeout": 0,
     "fence_gated": false,
     "device_name": "cashpilot-fb170905",
     "empty_spec": {
-      "image": "drumsergio/cashpilot-anyone:0.4.11.0-r1@sha256:393c875fb9b0089195c51d1eb089ec334e7457e28f81d452f6e993c6998d95c6",
+      "image": "drumsergio/cashpilot-anyone:0.4.11.1-r2@sha256:4c2780180568df2bd242529846413009d066db69fd3469bc9af6b3fedc7e44cf",
       "env": {},
       "hostname": null,
       "ports": {
@@ -66,7 +66,7 @@
     },
     "empty_error": "",
     "filled_spec": {
-      "image": "drumsergio/cashpilot-anyone:0.4.11.0-r1@sha256:393c875fb9b0089195c51d1eb089ec334e7457e28f81d452f6e993c6998d95c6",
+      "image": "drumsergio/cashpilot-anyone:0.4.11.1-r2@sha256:4c2780180568df2bd242529846413009d066db69fd3469bc9af6b3fedc7e44cf",
       "env": {},
       "hostname": null,
       "ports": {
@@ -189,6 +189,19 @@
     "filled_error": "Bytelixir has no Docker image, so a worker cannot run it"
   },
   {
+    "slug": "capacloud",
+    "source_sha256": "02c92981ede1610a71e01af81ba12296211f3b29660c260ed8353eeb44fa88d8",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-060f2bc9",
+    "empty_spec": null,
+    "empty_error": "CapaCloud has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "CapaCloud has no Docker image, so a worker cannot run it"
+  },
+  {
     "slug": "clore-ai",
     "source_sha256": "39b52373c905515986e4dff395f28186573fac6acc097995ded0950a7417c9cf",
     "keeps_identity": false,
@@ -229,7 +242,7 @@
   },
   {
     "slug": "earnapp",
-    "source_sha256": "ebc5be2a496aa36a61e5e69fec6321fab95489d9b6df798f1628cecbb95a76bb",
+    "source_sha256": "b969589605d64adee0099ef42abc6850715a1c5ee8343c96b672ffda36580134",
     "keeps_identity": false,
     "per_device_keys": [
       "EARNAPP_UUID"
@@ -257,7 +270,7 @@
   },
   {
     "slug": "earnfm",
-    "source_sha256": "7c22b00c1c54c5528682f44ae7935a45e6ae336bbe15c4343d0bdd74833af83a",
+    "source_sha256": "9aee84c25625da8b702f0f4a8d1f63ec5eb15284022e17427e30cd3ec6860c75",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -390,8 +403,34 @@
     "filled_error": "HeroMiners Kaspa has no Docker image, so a worker cannot run it"
   },
   {
+    "slug": "herominers-prl",
+    "source_sha256": "4ddb9e0fd2d1fa443625d9c81854c4d834ebbe11c6775f14e22adddc72f1aac0",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-a42a4730",
+    "empty_spec": null,
+    "empty_error": "HeroMiners Pearl has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "HeroMiners Pearl has no Docker image, so a worker cannot run it"
+  },
+  {
+    "slug": "herominers-quantus",
+    "source_sha256": "89d183e9779c5f11882bddb88dd68d2cb75b2791cb15b11bd0b82987386ca980",
+    "keeps_identity": false,
+    "per_device_keys": null,
+    "stop_timeout": 0,
+    "fence_gated": false,
+    "device_name": "cashpilot-813fe415",
+    "empty_spec": null,
+    "empty_error": "HeroMiners Quantus has no Docker image, so a worker cannot run it",
+    "filled_spec": null,
+    "filled_error": "HeroMiners Quantus has no Docker image, so a worker cannot run it"
+  },
+  {
     "slug": "honeygain",
-    "source_sha256": "daadf78699c52d9433d5d92183085d6bc6c25f55bfe3d8cd54aeb74f0e69a490",
+    "source_sha256": "77cdfab989f006bc48fa5f37ce07892f52276bfaad826a28c6b8d8cb4bba7b44",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -489,7 +528,7 @@
   },
   {
     "slug": "kryptex-ergo",
-    "source_sha256": "f7c193fdddb24ac41b415cf64bf859526434d5676c54e4ff532b4e81fbd10921",
+    "source_sha256": "403efea0838202293b8bd8b99d30f94201e81313f84077def38f02ca712266fd",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -502,7 +541,7 @@
   },
   {
     "slug": "kryptex-etc",
-    "source_sha256": "333a3cd5d895debce7b9aebeb60ca9d41a51b1c8e197e95a01ff2797ad0c8328",
+    "source_sha256": "4ec4ea1167febe068fd75257e63b6fdbd69c2d1a52efa90c592a4166b94054da",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -528,7 +567,7 @@
   },
   {
     "slug": "kryptex-pearl",
-    "source_sha256": "a9ae5df57f478c9049b89cab496c7140dbdcdf6452bf3d5db2b16e52f07747d4",
+    "source_sha256": "79039a58bcbc9e6d18e585866974dd1d2c8ef560995aeae1a0997ee58bb08a18",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -541,7 +580,7 @@
   },
   {
     "slug": "kryptex-quai",
-    "source_sha256": "88b270811c3c279c78fbc5152ca1c4fbae66e7e2044cae61ff39920db17b8e6a",
+    "source_sha256": "2c7f0220c652fda34799738d051bfe65b8c7b0dc5c178d8981e15d10758835cf",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -554,7 +593,7 @@
   },
   {
     "slug": "kryptex-quantus",
-    "source_sha256": "2410bcc16f6b2c32c3c1f40b5ff8b8a4a3bfc8e1474d71b67cbe58fe42fa28af",
+    "source_sha256": "6b6baa911d6b7c7e54478753fb5532de629fe3e2dd702fd2accc3afe39721ad9",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -567,7 +606,7 @@
   },
   {
     "slug": "kryptex-ravencoin",
-    "source_sha256": "f4dfb22f33435a99955b256784e2e50b5731ac2f1334427e3b1e35f65c98f6ae",
+    "source_sha256": "30c342b1a1d4528477fcdd3e0858666b94b7916ec531e55d0097daee2fa2a2f2",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -593,7 +632,7 @@
   },
   {
     "slug": "kryptex-tari-randomx",
-    "source_sha256": "7e97b5f6ce1d82d123a67e840fa739d75d8c7ae9f6abfc6c6ee12f4bb7c45b65",
+    "source_sha256": "8c70d5d2536ab9ef794f6d4d016f9be3fd8dc7d55beccf2f63619b179c8fa67e",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -606,7 +645,7 @@
   },
   {
     "slug": "kryptex-xelis",
-    "source_sha256": "6a1048a58d4881e80afb6c119d5bedbc493318e1de3f74be74a4a62c3f720af7",
+    "source_sha256": "7befc5ff0dee1bc0422fe2cc26b27d193e3f1fdab8340114c0452ae215ff3278",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -619,7 +658,7 @@
   },
   {
     "slug": "kryptex-xmr",
-    "source_sha256": "cb822ee1413f6191c3427853aa6df4f0b2c81bdc31cd9bf38e3ee3f4650e8784",
+    "source_sha256": "6c460d00530e1740e4ce4fa5eb7c0bd4f69ab476a1428218ebcb99378d44b9db",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -632,7 +671,7 @@
   },
   {
     "slug": "mysterium",
-    "source_sha256": "e7fc23f35890928134fa17e5b3a0e5ad5c471a27919df6aaad2c0339669e639a",
+    "source_sha256": "edd240b1f788b27d916820f8869c3fc6bb6f147b52e7fcb843c352f7f690c3d8",
     "keeps_identity": true,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -701,7 +740,7 @@
         "mem_limit": "768m",
         "oom_score_adj": -100
       },
-      "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23029 service --agreed-terms-and-conditions",
+      "command": "--ui.address=0.0.0.0 --tequilapi.address=127.0.0.1 --firewall.protected.networks=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.0/8,100.64.0.0/10,169.254.0.0/16 --udp.ports=23000:23029 service --active-services=data_transfer,dvpn,monitoring --agreed-terms-and-conditions",
       "moved_mounts": []
     },
     "empty_error": "",
@@ -723,7 +762,7 @@
   },
   {
     "slug": "nodepay",
-    "source_sha256": "654869c56f52f07d562118042a92b0ee147beb1712adde43dbb40a81c449f43c",
+    "source_sha256": "973960ad103ebcf4f247f79fb8ad8050634803effe90dab12c561a721170043a",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -736,7 +775,7 @@
   },
   {
     "slug": "noderr",
-    "source_sha256": "63c9ab494ca52f115b1c94336f07af2c0a3d1ecc277e38cdf6d5796fc93e315a",
+    "source_sha256": "c01bb028d3ab97d07d0383b78fa17e1e525bb99c45ede1374ea5f059e478c0be",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -762,7 +801,7 @@
   },
   {
     "slug": "nosana",
-    "source_sha256": "3bf5250f397b5aeb5528b47ccd6840f464a010525db28bacf86bb62580dc0b9d",
+    "source_sha256": "83e1cbb071cfb243527de5bf8ef6a0bb1cbf7e2514cac952c32eb80a248ad502",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -801,7 +840,7 @@
   },
   {
     "slug": "packetshare",
-    "source_sha256": "1b082eab7d9a3b63e6b0cdf52a06bc255559a67f98f127f6b94972f327b94850",
+    "source_sha256": "7ab74aa890c7c12b019c873b62fa9baad9f984bc7ded5a5d2a802ef5cf5fbf94",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -870,7 +909,7 @@
   },
   {
     "slug": "presearch",
-    "source_sha256": "a071e86df8041fed046dea4bd9c22096abc8c432cb3dd68e45ec4054823c824e",
+    "source_sha256": "d07a79f1a65f6237ae7712c0b90bf6a064b39320e34773fc192feeff34279b2c",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -915,7 +954,7 @@
   },
   {
     "slug": "proxybase-xyz",
-    "source_sha256": "ed831164d0ed339baf85167ac9519b5abedfbddd23b2e6b7c45e7a2768608544",
+    "source_sha256": "a5691bbe7c2690883f8956e8d4a3ef4ffc0a2605710b34b9d86e210dd84d4fa9",
     "keeps_identity": true,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -1038,16 +1077,16 @@
   },
   {
     "slug": "repocket",
-    "source_sha256": "1c98e524a6e31a5f2df3aa171db375a48e5a05d34f15c2d104c3aa4a78c690dc",
+    "source_sha256": "37e2f5ff1e59c7a18c4a5828af43ab8101ac58c752d2223730fff318dc106b26",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
     "fence_gated": false,
     "device_name": "cashpilot-1166a9a8",
     "empty_spec": null,
-    "empty_error": "missing required fields: API Key (UUIDv4, not your password)",
+    "empty_error": "Repocket is no longer available for deployment (dead)",
     "filled_spec": null,
-    "filled_error": "invalid value for: API Key (UUIDv4, not your password)"
+    "filled_error": "Repocket is no longer available for deployment (dead)"
   },
   {
     "slug": "salad",
@@ -1120,7 +1159,7 @@
   },
   {
     "slug": "srbminer-multi",
-    "source_sha256": "df7fcb48d3d627eb697aa76415a167b712f73913bb3164a6d9fd8a223107a4d7",
+    "source_sha256": "7016dd3baa323b635eb0bedd0e7cd6a2df4ebf8c829b1be62901d1e476bb322c",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -1233,7 +1272,7 @@
   },
   {
     "slug": "titan",
-    "source_sha256": "16246b97c1bcb3fcfd7f536a0157b6e813dce86f4c520ec4e35413f57f8c761d",
+    "source_sha256": "bbe6ef5e23a65f756754b2b1d31467558441016b9631fc6572ff8853af4d927e",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -1246,7 +1285,7 @@
   },
   {
     "slug": "traffmonetizer",
-    "source_sha256": "8fd698621ea2d8201d3b3e82001f2ef9bdcb29a6382d677ea63552905eea465d",
+    "source_sha256": "f1120457d67cca2351fecaa50ef9739a0ab8d42f6f804b8021dd15e7a0347c5e",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -1272,7 +1311,7 @@
   },
   {
     "slug": "unmineable",
-    "source_sha256": "907c6c4ab5a011cfdbbcce6cebf8149eb64f66f93aa89c2bd3145697dc85a69a",
+    "source_sha256": "c88f35910ba973f976c2116d498d328be01227b944bd6abfde48595823e24284",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -1298,7 +1337,7 @@
   },
   {
     "slug": "urnetwork",
-    "source_sha256": "fd0a00c0ae9e2fe2e7cf6e333c3f0910b7fb19aefc50021e643e158dc704b905",
+    "source_sha256": "8d46c3ac73c9094b8b89095ff2a6d16dd2c5cfb674d81477c3b71045263e7963",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -1361,7 +1400,7 @@
   },
   {
     "slug": "wizardgain",
-    "source_sha256": "4c2409c73df8b33834644bbdce30e3cc6ed63a6673a9aa8b0f61ca90d1dc507f",
+    "source_sha256": "2ace67692c0120e6741509f6f44963689758d539bd2f2f4e18b1950c0c021aad",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -1374,7 +1413,7 @@
   },
   {
     "slug": "xmrig",
-    "source_sha256": "7f9adf1a0167a2ea4717336d98ce1f8d219f8111eda2f3422c183ed909b50849",
+    "source_sha256": "d3f80fb1abd6eb7529e675c6f2899576158d66ef444351ec92e26980ce68f52e",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,

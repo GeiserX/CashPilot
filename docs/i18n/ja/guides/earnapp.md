@@ -1,5 +1,5 @@
 ---
-source_hash: ea0673c5d2ac
+source_hash: ef8f60532293
 ---
 # EarnApp { #earnapp }
 
@@ -103,7 +103,7 @@ EarnApp にサインインした状態で、デバイスごとにリンクを 1 
 
 ## Docker 設定 { #docker-configuration }
 
-- **イメージ:** `drumsergio/cashpilot-earnapp:1.665.73-r3`。CashPilotClub 独自のイメージです
+- **イメージ:** `drumsergio/cashpilot-earnapp:1.665.73-r5`。CashPilotClub 独自のイメージです
 - **プラットフォーム:** linux/amd64、linux/arm64、linux/arm/v7
 
 このイメージには Bright Data のコードは含まれていません。初回起動時に Bright Data の CDN から

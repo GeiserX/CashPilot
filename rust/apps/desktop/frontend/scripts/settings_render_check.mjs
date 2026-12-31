@@ -10,7 +10,7 @@
 
 import { holdsSetting, renderEnvSetting, renderSupportLine, SUPPORT_LINKS, settingField, settingsSaveValues } from "../.harness-build/render/settings.js";
 import { setLocale } from "../.harness-build/render/i18n.js";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 let failures = 0;
 let checks = 0;
@@ -154,6 +154,16 @@ setLocale("es", es);
 const supportEs = renderSupportLine();
 check("Support: the line follows the chosen language", supportEs.includes("Apóyalo") && (supportEs.match(/data-url=/g) || []).length === 2, supportEs);
 setLocale("en", {});
+
+// Rust answers /metrics only to this computer and only with the fleet key
+// (handle_metrics in crates/desktop-fleet/src/hub.rs), so no text may offer it to the network.
+for (const file of readdirSync(new URL("../src/locales/", import.meta.url)).filter((name) => name.endsWith(".json"))) {
+  const texts = JSON.parse(readFileSync(new URL(`../src/locales/${file}`, import.meta.url), "utf8"));
+  const [network, metrics] = texts["go.app.settings.fleetBind.help"].split("/metrics");
+  check(`${file}: the bind help names /metrics last, after the network part`, metrics !== undefined && !/LAN|локальн|局域网|المحلية/.test(metrics) && metrics.includes("API"), metrics);
+  check(`${file}: the bind help still warns about the network`, network.includes("0.0.0.0"), network);
+  check(`${file}: the fleet text does not offer metrics to other devices`, !/metri|métri|metryk|метрик|मेट्रिक|メトリクス|메트릭|指标|المقاييس/i.test(texts["fleet_reach.closed.howTo"]), texts["fleet_reach.closed.howTo"]);
+}
 
 if (failures > 0) {
   console.error(`\n${failures} of ${checks} settings checks FAILED`);

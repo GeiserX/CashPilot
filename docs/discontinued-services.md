@@ -36,7 +36,7 @@ Services that stay in the catalog, but not on every platform the provider names.
 
 ### Titan Network on Android
 
-Titan stays in the catalog for its browser extension ([guide](guides/titan.md)). We do not offer its Android app, because Titan's own pages open it only for China. We found no evidence that it pays elsewhere. We read the app's code on 25 December 2026 and did not run it. Titan's pages still said the same on 30 December 2026.
+Titan stays in the catalog for its browser extension ([guide](guides/titan.md)). We do not offer its Android app, because Titan's own pages open it only for China. We found no evidence that it pays elsewhere. Last checked on 25 December 2026. Titan's pages still said the same on 30 December 2026.
 
 - **Region:** the [Android guide](https://titannet.gitbook.io/titan-network-en/galileo-testnet/titan-agent-installation-guide/android/install-titan-agent-on-android-phone) says "Currently only open for China Region". The [participation guide](https://help.titanapp.info/titan-network-en/galileo-testnet/participation-guide) opens mainland China and marks Vietnam, Japan, Thailand and Brazil as suspended. The [Q3 2026 review](https://www.titannet.io/learn/resources/titan-network-q3-2026-in-review) says "Testnet 4 resource requirements outside Mainland China have concluded".
 - **Referral link:** our link opens the browser extension's console. It has no page to link a phone.

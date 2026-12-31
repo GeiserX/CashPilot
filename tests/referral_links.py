@@ -50,6 +50,13 @@ REFERENCE_PAGES = {
     "ur.io": ("/docs/api/other", "/docs/integrate-provider", "/docs/overview"),  # URnetwork docs.
     "vast.ai": ("/about", "/privacy"),  # Company history and privacy policy.
     "wipter.com": ("/en/support",),  # Wipter support.
+    "www.capa.cloud": (
+        "/gamers",
+        "/legal/bans-and-appeals",
+        "/legal/provider-terms",
+        "/legal/renter-terms",
+        "/legal/terms",
+    ),  # CapaCloud host FAQ and legal pages.
     "www.ebesucher.com": ("/imprint", "/privacy-statement", "/terms"),  # eBesucher legal disclosures.
     "www.grass.io": ("/network-use-policy", "/privacy-policy", "/terms-and-conditions"),
     "www.honeygain.com": ("/press-area", "/privacy-policy", "/terms-of-use"),
