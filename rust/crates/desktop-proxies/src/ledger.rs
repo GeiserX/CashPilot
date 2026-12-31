@@ -1078,7 +1078,7 @@ mod tests {
             clean(&vals(&[("port", "1081")]), Some(&stored))
                 .unwrap_err()
                 .0,
-            "The host or port changed, so type the user and password again, or tick Remove to save without it. CashPilotClub never sends a stored secret to a server it was not entered for."
+            "The host or port changed, so type the user and password again, or tick Remove to save without it. CashPilot Club never sends a stored secret to a server it was not entered for."
         );
         let cleared = clean(
             &vals(&[

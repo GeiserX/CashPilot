@@ -4683,7 +4683,7 @@ mod tests {
         let nvidia = r#"could not select device driver "nvidia" with capabilities: [[gpu]]"#;
         state.lock().unwrap().create_error = Some(nvidia.to_owned());
         let hint = if cfg!(target_os = "macos") {
-            "Docker on a Mac cannot pass an NVIDIA GPU into a container. Run this miner on a Linux or Windows computer with an NVIDIA GPU, for example as a CashPilotClub worker."
+            "Docker on a Mac cannot pass an NVIDIA GPU into a container. Run this miner on a Linux or Windows computer with an NVIDIA GPU, for example as a CashPilot Club worker."
         } else {
             "This computer's Docker cannot pass NVIDIA GPUs into containers: the NVIDIA Container Toolkit is missing, or Docker was not restarted after it was installed. Install it (https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), run `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker` (on Windows, update the NVIDIA driver and Docker Desktop with the WSL 2 backend), then deploy again."
         };
@@ -4706,7 +4706,7 @@ mod tests {
         let err = deploy_err!();
         assert!(
             err.contains(&format!(
-                "{node}. That render node is gone since CashPilotClub read it: a driver update or a reboot can number them again. Deploy again"
+                "{node}. That render node is gone since CashPilot Club read it: a driver update or a reboot can number them again. Deploy again"
             )),
             "{err}"
         );
@@ -4715,7 +4715,7 @@ mod tests {
         state.lock().unwrap().start_error = Some("port is already allocated".to_owned());
         let err = deploy_err!();
         assert!(
-            err.contains("port is already allocated") && !err.contains("CashPilotClub"),
+            err.contains("port is already allocated") && !err.contains("CashPilot Club"),
             "{err}"
         );
         assert!(
@@ -12298,7 +12298,10 @@ mod tests {
     #[tokio::test]
     async fn a_policy_that_cannot_be_given_back_is_said() {
         for (at, says) in [
-            ("folder", "Give CashPilotClub Desktop access to that folder"),
+            (
+                "folder",
+                "Give CashPilot Club Desktop access to that folder",
+            ),
             ("note", "Choose Remove for cashpilot-sia-hostd"),
         ] {
             let have = [(SIA, "exited", "unless-stopped")];

@@ -906,7 +906,7 @@ async fn f11_f12_deploy_to_worker_and_command_worker_copy() {
     assert_eq!(r.ask, ASK_WORKER_CHANGED);
     assert_eq!(
         r.message,
-        "worker-1 is not the worker you answered about: another CashPilotClub worker now reports under that name, at http://192.168.1.80:8081. Your answers so far do not count for it. Deploy EarnApp to it?"
+        "worker-1 is not the worker you answered about: another CashPilot Club worker now reports under that name, at http://192.168.1.80:8081. Your answers so far do not count for it. Deploy EarnApp to it?"
     );
     let identity = r.worker_identity.clone();
     // Same client at another address -> `ask.newAddress`.
@@ -1256,7 +1256,7 @@ async fn mg_credential_save_failure_is_a_warning() {
     assert_eq!(r.container_id, "abcdef1234567890");
     assert_eq!(
         r.credential_warning,
-        "CashPilotClub could not save the credentials on this computer."
+        "CashPilot Club could not save the credentials on this computer."
     );
 }
 
@@ -1315,7 +1315,7 @@ async fn mh_legacy_lookup_and_refusal_follow_go() {
     assert_eq!(r.ask, ASK_REPLACE);
     assert_eq!(
         r.message,
-        "Redeploy Traffmonetizer on worker-1? The existing container will be replaced, but its volumes are kept. Update CashPilotClub on worker-1 so it can confirm the exact container before replacing it."
+        "Redeploy Traffmonetizer on worker-1? The existing container will be replaced, but its volumes are kept. Update CashPilot Club on worker-1 so it can confirm the exact container before replacing it."
     );
 
     // The worker refuses with replace_existing -> the refusal text and

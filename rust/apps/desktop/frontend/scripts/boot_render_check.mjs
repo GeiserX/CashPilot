@@ -140,7 +140,7 @@ const script = (outcomes) => (call) => outcomes[Math.min(call, outcomes.length -
   const started = await run.boot();
   check("RULE 2: a real error shows the failed page at once", started === false && JSON.stringify(run.log) === JSON.stringify(["failed"]), JSON.stringify(run.log));
   check("RULE 2: no wait before a real error", run.clock() === 0, String(run.clock()));
-  check("RULE 2: the failed page names the error", run.root.innerHTML.includes("CashPilotClub failed to start") && run.root.innerHTML.includes("store: database is locked"), run.root.innerHTML);
+  check("RULE 2: the failed page names the error", run.root.innerHTML.includes("CashPilot Club failed to start") && run.root.innerHTML.includes("store: database is locked"), run.root.innerHTML);
   check("RULE 2: the failed page has a Try again button", /<button[^>]*data-boot-retry[^>]*>Try again<\/button>/.test(run.root.innerHTML), run.root.innerHTML);
   check("RULE 2: the Try again button is wired", run.root.buttons.length === 1 && run.root.buttons[0].listeners.length === 1, String(run.root.buttons.length));
   const button = run.root.buttons[0];
@@ -282,7 +282,7 @@ for (const first of ["the first read", "a later read"]) {
 // RULE 4: the title bar stays, and the error text is escaped.
 // ---------------------------------------------------------------------------
 {
-  check("RULE 4: the starting page says it is starting", renderStarting().includes("Starting CashPilotClub"));
+  check("RULE 4: the starting page says it is starting", renderStarting().includes("Starting CashPilot Club"));
   // It comes at every start, so it may not speak of the first one.
   check("RULE 4: the starting page is right at every start", renderStarting().includes('<p role="status">This can take a minute.</p>'), renderStarting());
   check("RULE 4: the starting page is not a failure", !renderStarting().includes("failed"));
@@ -291,9 +291,9 @@ for (const first of ["the first read", "a later read"]) {
 
   // A start that only takes long has not failed: its heading must not say so.
   for (const [name, error, heading] of [
-    ["a slow start", stillStarting(), "Starting CashPilotClub…"],
-    ["a refused start", new StartRefused("busy"), "CashPilotClub failed to start"],
-    ["another error", new Error("store: database is locked"), "CashPilotClub failed to start"],
+    ["a slow start", stillStarting(), "Starting CashPilot Club…"],
+    ["a refused start", new StartRefused("busy"), "CashPilot Club failed to start"],
+    ["another error", new Error("store: database is locked"), "CashPilot Club failed to start"],
   ]) {
     const shown = /<h1>(.*?)<\/h1>/.exec(renderFailed(error))?.[1];
     check(`RULE 4: the heading of ${name}`, shown === heading, shown);
@@ -309,7 +309,7 @@ for (const first of ["the first read", "a later read"]) {
     check(`RULE 4: ${reason}: no Try again, which would give the same answer`, !html.includes("data-boot-retry"), html);
   }
   const other = page("data_dir_busy");
-  check("RULE 4 CONTROL: another refusal keeps its heading and its code", other.includes("CashPilotClub failed to start") && other.includes("data_dir_busy: Why: a proxy."), other);
+  check("RULE 4 CONTROL: another refusal keeps its heading and its code", other.includes("CashPilot Club failed to start") && other.includes("data_dir_busy: Why: a proxy."), other);
 }
 
 // ---------------------------------------------------------------------------

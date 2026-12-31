@@ -6,7 +6,7 @@
 // with Done where the web app has it. Its actions sit on one line, as on the web:
 // Open, the answer, Snooze [1 day] [1 week] and Mute [This reminder] [All name],
 // and again in a More menu that CSS shows only on a narrow panel. A failed check is never an all-clear. While
-// joined to a CashPilotClub server the panel says the server keeps the reminders and
+// joined to a CashPilot Club server the panel says the server keeps the reminders and
 // shows none. A reminder due within 7 days also reaches Needs attention. A fixed
 // date is due the day before it, says why, and shows in the bell with its dates.
 //
@@ -77,7 +77,7 @@ check("the narrow More menu has the same actions with full names",
     && html.includes('data-rule="claim-stage2-usdc">Mute this reminder</button>') && html.includes('data-rule="*">Mute all Grass reminders</button>'), html);
 check("Not for me is gone", !html.includes("Not for me"), html);
 check("the panel says who Done, Snooze and Mute apply to",
-  html.includes('<p class="mw-scope" id="money-waiting-scope">Done, Snooze and Mute apply to everyone who uses this CashPilotClub.</p>'), html);
+  html.includes('<p class="mw-scope" id="money-waiting-scope">Done, Snooze and Mute apply to everyone who uses this CashPilot Club.</p>'), html);
 check("the rules link names the rule, the site and the day it was checked",
   html.includes('<button class="mw-rules" data-citation data-url="https://x.com/grassfdn/status/1">Claim rules on <span class="mw-host">x.com</span>, checked <span class="mw-date">24 Nov 2026</span><span aria-hidden="true"> ↗</span></button>'), html);
 check("the old Source button is gone", !html.includes("Source"), html);
@@ -145,7 +145,7 @@ check("muted reminders show with Unmute", html.includes("Muted reminders: Grass,
 
 // Joined: one line, no reminders.
 html = renderReminders({ joined: true, serverUrl: "https://hub.example", unknown: false, items: [grass], muted: [] });
-check("joined says the server keeps the reminders", html.includes("your CashPilotClub server keeps the payout reminders"), html);
+check("joined says the server keeps the reminders", html.includes("your CashPilot Club server keeps the payout reminders"), html);
 check("joined shows no reminder", !html.includes("Claim your Grass") && !html.includes("data-reminder-action"), html);
 check("joined adds nothing to Needs attention", reminderAttention({ joined: true, serverUrl: "", unknown: false, items: [honeygain], muted: [] }).length === 0);
 

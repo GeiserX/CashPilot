@@ -235,7 +235,7 @@ mod tests {
         assert_eq!(accept("nope", "v1").unwrap_err(), "unknown service: nope");
         assert_eq!(
             accept("honeygain", "v1").unwrap_err(),
-            "Honeygain runs in a container that CashPilotClub manages, so it has no desktop app to accept"
+            "Honeygain runs in a container that CashPilot Club manages, so it has no desktop app to accept"
         );
         assert_eq!(
             accept("rig", "v1").unwrap_err(),

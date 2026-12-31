@@ -109,7 +109,7 @@ function drawnInput(html) {
   }
   return {value: attrs.value ?? "", readOnly: "readonly" in attrs, dataset, hasAttribute: (name) => name in attrs};
 }
-const address = setting({key: "upstreamUrl", label: "CashPilotClub server", value: 'http://old.example:8080/?a="b"&c'});
+const address = setting({key: "upstreamUrl", label: "CashPilot Club server", value: 'http://old.example:8080/?a="b"&c'});
 const untouched = drawnInput(renderEnvSetting(address));
 check("Save: a field drawn with a value and left unchanged is not sent", !("upstreamUrl" in settingsSaveValues([settingField(untouched)])), JSON.stringify(settingField(untouched)));
 const edited = drawnInput(renderEnvSetting(address));
@@ -146,7 +146,7 @@ for (const [name, value, key] of [["upstreamKey", "", "upstreamKey"], ["clearEar
 const support = renderSupportLine();
 const urls = [...support.matchAll(/data-url="([^"]+)"/g)].map((m) => m[1]);
 check("Support: the line links GitHub Sponsors and Buy Me a Coffee, nothing else", JSON.stringify(urls) === JSON.stringify([SUPPORT_LINKS.sponsors, SUPPORT_LINKS.coffee]), support);
-check("Support: the sentence is drawn, not its key", support.includes("CashPilotClub") && !support.includes("main.settings.support") && !support.includes("{sponsors}"), support);
+check("Support: the sentence is drawn, not its key", support.includes("CashPilot Club") && !support.includes("main.settings.support") && !support.includes("{sponsors}"), support);
 check("Support: the links are buttons, not raw text", (support.match(/<button class="footer-link"/g) || []).length === 2, support);
 check("Support: a single paragraph, no card", support.startsWith("<p ") && !support.includes("<section"), support);
 const es = JSON.parse(readFileSync(new URL("../src/locales/es.json", import.meta.url), "utf8"));

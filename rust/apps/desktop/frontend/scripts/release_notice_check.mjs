@@ -26,7 +26,7 @@ check("no version draws nothing", renderReleaseNotice({version: "", url}) === ""
 check("no url draws nothing", renderReleaseNotice({version: "2.4.0", url: ""}) === "");
 
 const html = renderReleaseNotice({version: "2.4.0", url});
-check("names the version", html.includes("CashPilotClub Desktop 2.4.0 is out"), html);
+check("names the version", html.includes("CashPilot Club Desktop 2.4.0 is out"), html);
 check("links to the release page", html.includes(`data-url="${url}"`), html);
 check("says what's new", html.includes("what&#39;s new") || html.includes("what's new"), html);
 check("has a close button for that version", /data-release-dismiss="2\.4\.0"/.test(html), html);
@@ -50,7 +50,7 @@ check("dismissed or turned off: remove", releaseNoticeChange(shown, null).action
 check("an unusable notice: remove", releaseNoticeChange(shown, {version: "2.4.0", url: ""}).action === "remove");
 
 setLocale("es", {});
-check("a locale without the strings falls back to English", renderReleaseNotice({version: "2.4.0", url}).includes("CashPilotClub Desktop 2.4.0 is out"));
+check("a locale without the strings falls back to English", renderReleaseNotice({version: "2.4.0", url}).includes("CashPilot Club Desktop 2.4.0 is out"));
 setLocale("en", {});
 
 if (failures) {

@@ -3579,7 +3579,7 @@ requirements:
             .unwrap_err();
         assert!(
             err.contains(
-                "(This computer has no AMD GPU CashPilotClub can pass in (it sees: Intel))"
+                "(This computer has no AMD GPU CashPilot Club can pass in (it sees: Intel))"
             ),
             "{err}"
         );

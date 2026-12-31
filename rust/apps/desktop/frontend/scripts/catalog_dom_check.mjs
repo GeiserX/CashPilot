@@ -115,7 +115,7 @@ await checkPages("catalog DOM, this computer", { yes: "yes", no: "no", unknown: 
     assert.deepEqual(rows[slug].here, [...own, ...(requirements.gpu ? [MARK.gpu] : [])], slug);
     assert.equal(cards[slug].here.length, rows[slug].here.length, slug);
     if (own.length === 0) continue;
-    const why = build === "no" && manualOnly ? `${name} does not run on this computer. It runs on Windows, iOS.` : build === "no" ? `This machine is 64-bit ARM (arm64) and ${name} publishes no build for it, only x86-64.` : `CashPilotClub could not check whether ${name} runs on this computer.`;
+    const why = build === "no" && manualOnly ? `${name} does not run on this computer. It runs on Windows, iOS.` : build === "no" ? `This machine is 64-bit ARM (arm64) and ${name} publishes no build for it, only x86-64.` : `CashPilot Club could not check whether ${name} runs on this computer.`;
     assert.ok(cards[slug].here[0].startsWith(why), cards[slug].here[0]);
   }
   for (const slug of GPU) assert.ok(rows[slug]?.here.includes(MARK.gpu), slug);

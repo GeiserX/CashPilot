@@ -204,7 +204,7 @@ for (const file of readdirSync(loginLocales).filter((name) => name.endsWith(".js
   }
 }
 setLocale("en");
-check("the saved-login sentence names any login and CashPilotClub", /any login/i.test(t("removal.loginStays")) && t("removal.loginStays").includes("CashPilotClub"), t("removal.loginStays"));
+check("the saved-login sentence names any login and CashPilot Club", /any login/i.test(t("removal.loginStays")) && t("removal.loginStays").includes("CashPilot Club"), t("removal.loginStays"));
 // Only the login stays: the removal deletes the deployment's other settings (an image
 // override, the number of copies), so the sentence never promises settings stay.
 check("the saved-login sentence promises no other settings", !/setting/i.test(t("removal.loginStays")), t("removal.loginStays"));
@@ -352,7 +352,7 @@ check(
 // so an identity only the set-aside container mounts is in the plan's volumes, marked
 // critical. The second question says it cannot be recovered, never "from scratch",
 // and the yes to it carries the extra permission.
-const asideIdentity = {target: "/var/lib/tm", source: "0".repeat(60) + "a014", volume: true, critical: true, holds: "This service is no longer in the catalog, so CashPilotClub cannot tell what this volume holds. It may be irreplaceable."};
+const asideIdentity = {target: "/var/lib/tm", source: "0".repeat(60) + "a014", volume: true, critical: true, holds: "This service is no longer in the catalog, so CashPilot Club cannot tell what this volume holds. It may be irreplaceable."};
 const asidePlan = plan({slug: "traffmonetizer", volumes: [asideIdentity], leftWhenKept: [asideIdentity.source], leftWhenDeleted: []});
 const asideQuestion = deleteDataConfirmText("Traffmonetizer", asidePlan) ?? "";
 check("a set-aside critical volume is called unrecoverable", /cannot be recovered/i.test(asideQuestion) && !/from scratch/i.test(asideQuestion), asideQuestion);
