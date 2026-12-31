@@ -30,9 +30,9 @@ This page says what CashPilotClub does today and what comes next. Plans can chan
 
 ## v4.1 — Browser earners in a fenced container
 
-**Earners that need a browser get their own Chrome in a container, and you open it from your dashboard.**
+**Earners that need a browser run in a fenced Docker container, one browser per earner by default, on every system, and you open them from your dashboard.** There is no separate browser VM.
 
-- **Fenced Chrome.** It runs apart from your own browser and is fenced off your home network.
+- **Fenced Chrome.** Each browser runs apart from your own browser and is fenced off your home network.
 - **Its screen in your dashboard.** You sign in to an earner there, with no extra program and no open port. Your clipboard is never shared by itself.
 - **Status at a glance.** The dashboard shows if an extension is installed and signed in, for the extensions it can read.
 - **Verified connections.** You can turn on encryption between your server and its workers, where each side checks the other. Opening a browser on another machine needs it.
@@ -44,18 +44,19 @@ This page says what CashPilotClub does today and what comes next. Plans can chan
 **You pair a machine behind another router with a short-lived code. You open no port.**
 
 - The connection is optional and direct where possible. You can also run your own relay.
-- The desktop app gets the Secure VM on Windows, after tests on real machines.
 
-## v4.1.x — Firefox
+## v4.1.x — Firefox and server on Kubernetes
 
-**You can choose Firefox instead of Chrome for browser earners.** An optional helper extension shows the status of earners that Chrome alone cannot report.
+- **Firefox.** You can choose Firefox instead of Chrome for browser earners. An optional helper extension shows the status of earners that Chrome alone cannot report.
+- **Helm chart for Kubernetes.** Run the CashPilotClub server on Kubernetes with a Helm chart. It also manages your existing Docker workers.
 
-## v4.2 — Several Secure VMs and one file for your fleet
+## v4.2 — Linux desktop apps, first Kubernetes worker and one file for your fleet
 
-**You run several Secure VMs on one machine and describe your whole fleet in one file.**
+**Linux desktop apps run isolated from your computer and apart from your browser sessions, managed like every other service.**
 
-- Every VM opens in the same screen as the browsers, and the VMs cannot reach each other.
-- You write what should run on each machine, and CashPilotClub keeps it that way. The file holds no passwords or keys.
+- **Isolated Linux desktop apps.** A desktop app never shares a place with your browser sessions, and you manage it like every other service.
+- **First Kubernetes worker.** A worker on Kubernetes for the simple bandwidth earners, tested on k3s first.
+- **One file for your fleet.** You write what should run on each machine, and CashPilotClub keeps it that way. The file holds no passwords or keys.
 
 ## v4.2 / v4.3 — Link several servers
 
@@ -63,6 +64,12 @@ This page says what CashPilotClub does today and what comes next. Plans can chan
 
 - You decide what each linked server may see or do, and you can end that at once.
 - If one of your servers stops, another one can take over its workers.
+
+## Later, only if people ask
+
+- **Windows apps in a VM.** Running Windows desktop apps in an isolated virtual machine.
+- **VMs on Kubernetes.** Running virtual machine workloads on Kubernetes.
+- Providers that forbid virtual machines are not offered in virtual machines.
 
 ## Mobile — The whole dashboard on iOS and Android
 

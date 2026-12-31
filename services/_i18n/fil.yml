@@ -1399,6 +1399,12 @@ honeygain.incidents.0.title:
 honeygain.incidents.0.summary:
   text: "Natuklasan ng threat intelligence team ng Google na tumakbo ang AppSalt proxy SDK ng Honeygain sa mga na-infect na Android TV box nang walang consent screen, kaya naging proxy exit node ang mga ito. Tinutukoy ng ulat ang gumawa ng mga box, ang Videostrong, bilang operator; hindi nito sinasabing ang Honeygain ang nagpatakbo ng botnet."
   source: "71b5554ea729"
+honeygain.incidents.1.title:
+  text: "Honeygain suspended our own account without warning or explanation"
+  source: "000000000000"
+honeygain.incidents.1.summary:
+  text: "Honeygain blocked our account with just over $10 in it, said that suspensions are automatic, and had not decided on our appeal by 31 December, when we sent a formal GDPR request for our data, a human review and the reason. Two of our devices had at times shared an IP address, which the rules do not allow."
+  source: "000000000000"
 idlepay.description:
   text: "Hindi pa beripikado: wala pa kaming nakitang independiyenteng patunay na nagbabayad ang IdlePay, bago pa ang kumpanya (Mayo 2025 pa lang ang domain nito), at nagbebenta rin ito ng mga proxy at ng app SDK. Ang bandwidth client lang ang pinapatakbo ng CashPilotClub. Nagbabayad ang IdlePay ng nakapirming rate kada GB para sa bandwidth na dinadala ng koneksyon mo: $0.10/GB sa koneksyon sa bahay at $0.05/GB sa datacenter o VPS na address. Iniuugnay ng opisyal na Docker image ang sarili nito sa account mo gamit ang enrollment key at itinatago nito ang sign-in sa isang volume. Isang koneksyon lang kada public IP ang kumikita sa buong account. Nasa USDT ang mga payout mula $10, at bawat isa ay sinusuri at ipinapadala nang mano-mano.\n"
   source: "a007f1c88525"

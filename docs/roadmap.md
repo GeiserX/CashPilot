@@ -16,23 +16,27 @@ Existing automation remains compatible with `CASHPILOT_*` environment variables,
 
 ## v4.1 — Fenced Chrome Desktops, In-App VNC & Pinned Fleet TLS
 
-Managed Chrome runs in a hardened, LAN-fenced Docker container. Its renderer sandbox stays on through a custom seccomp profile and an optional AppArmor profile. WebRTC local-IP leaks and local file access are blocked, and VNC has no published port. The dashboard embeds an offline `noVNC` viewer. Clipboard auto-sync is off and the viewer has a one-way Type drawer. A probe reads whether an extension is installed and signed in, without remote debugging. Opt-in TLS 1.3 between server and worker pins the key on both sides, on `:8443` and `:8081`, and a remote viewer requires it. Settings gets a Users card to add, remove and reset look-only users. Desktop gets the Linux Secure VM, on KVM.
+Managed Chrome runs in a hardened, LAN-fenced Docker container, one browser per earner by default, on every system, with no separate browser VM. Its renderer sandbox stays on through a custom seccomp profile and an optional AppArmor profile. WebRTC local-IP leaks and local file access are blocked, and VNC has no published port. The dashboard embeds an offline `noVNC` viewer. Clipboard auto-sync is off and the viewer has a one-way Type drawer. A probe reads whether an extension is installed and signed in, without remote debugging. Opt-in TLS 1.3 between server and worker pins the key on both sides, on `:8443` and `:8081`, and a remote viewer requires it. Settings gets a Users card to add, remove and reset look-only users. Desktop gets the Linux Secure VM, on KVM.
 
-## v4.1.1 — Zero-Config Mesh & Windows Secure VM
+## v4.1.1 — Zero-Config Mesh
 
-Opt-in `iroh` pairing over QUIC lets a worker or Desktop app behind NAT or CGNAT join a server with a short-lived ticket. It moves to a direct LAN connection when possible, works with a self-hosted relay and uses the existing Ed25519 fleet identity key. Desktop gets the Windows Secure VM, on Hyper-V, once it is proved on real hosts.
+Opt-in `iroh` pairing over QUIC lets a worker or Desktop app behind NAT or CGNAT join a server with a short-lived ticket. It moves to a direct LAN connection when possible, works with a self-hosted relay and uses the existing Ed25519 fleet identity key.
 
-## v4.1.x — Firefox Desktops & Companion Telemetry
+## v4.1.x — Firefox Desktops, Companion Telemetry & Server Helm Chart
 
-A Firefox image joins Chrome as an option. An optional companion extension reports the status of providers that leave no marker in local storage.
+A Firefox image joins Chrome as an option, and an optional companion extension reports the status of providers that leave no marker in local storage. A Helm chart runs the CashPilotClub server on Kubernetes and also manages your existing Docker workers.
 
-## v4.2 — Multi-VM Viewer & Declarative Fleet State
+## v4.2 — Isolated Linux Desktop Apps, First Kubernetes Worker & Declarative Fleet State
 
-Each worker can run N named Secure VMs in the same viewer: `macvm` with Tart, `linuxvm` with KVM and `virtio-vsock`, and `winvm` with Hyper-V and `hv_sock` loopback VNC for Home and Pro. Isolation between sibling VMs is proved before release. Desired state is reconciled from `cashpilot-fleet.yml` and SQLite, with no secrets in YAML.
+Linux desktop apps run isolated from your computer and apart from your browser sessions, managed like every other service. A first Kubernetes worker runs the simple bandwidth earners, tested on k3s first. Desired fleet state is reconciled from `cashpilot-fleet.yml` and SQLite, with no secrets in YAML.
 
 ## v4.2 / v4.3 — Multi-Brain P2P Federation
 
 CashPilotClub Web servers and Desktop apps can link over one `iroh` identity without a central server. The authoritative owner signs delta snapshots. Per-peer ACLs support presets, granular scopes and immediate revocation. The server enforces a view-only VNC guard and never puts secrets on the wire. Active-passive worker leases preserve one authoritative owner during failover.
+
+## Later, only if people ask
+
+Windows apps in a VM, and VMs on Kubernetes, will follow only if operators ask for them. Providers that forbid virtual machines are not offered in virtual machines.
 
 ## Mobile — The whole dashboard on iOS and Android
 

@@ -1399,6 +1399,12 @@ honeygain.incidents.0.title:
 honeygain.incidents.0.summary:
   text: "Google 威胁情报团队发现，Honeygain 的代理 SDK AppSalt 在受感染的 Android TV 盒子上未经同意界面就启动，把盒子变成了代理出口节点。报告指出运营者是盒子制造商 Videostrong，并未说 Honeygain 运营了该僵尸网络。"
   source: "71b5554ea729"
+honeygain.incidents.1.title:
+  text: "Honeygain suspended our own account without warning or explanation"
+  source: "000000000000"
+honeygain.incidents.1.summary:
+  text: "Honeygain blocked our account with just over $10 in it, said that suspensions are automatic, and had not decided on our appeal by 31 December, when we sent a formal GDPR request for our data, a human review and the reason. Two of our devices had at times shared an IP address, which the rules do not allow."
+  source: "000000000000"
 idlepay.description:
   text: "尚未验证：我们没有找到 IdlePay 会付款的独立证据，该公司成立不久（其域名注册于 2025 年 5 月），而且它还出售代理和应用 SDK。CashPilotClub 只运行带宽客户端。IdlePay 按你的网络连接承载的带宽，以每 GB 固定费率付费：家庭网络 $0.10/GB，数据中心或 VPS 地址 $0.05/GB。官方 Docker 镜像通过接入密钥把自己关联到你的账户，并把登录信息保存在卷中。整个账户中每个公网 IP 只有一个连接能获得收益。付款以 USDT 支付，$10 起，每笔都经人工审核并手动发送。\n"
   source: "a007f1c88525"
