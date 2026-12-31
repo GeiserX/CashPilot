@@ -3122,8 +3122,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "CLI dành cho người bán khai báo giấy phép MIT."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite kiếm tiền từ lưu lượng internet của bạn bằng cách chia sẻ băng thông với các tổ chức đã được xác minh. Chạy được trên cả kết nối dân cư lẫn VPS/trung tâm dữ liệu. Cài đặt đơn giản, chỉ cần một user ID từ bảng điều khiển. Có hoa hồng giới thiệu hào phóng 15% trọn đời. Kiểm tra các cách rút tiền trước khi triển khai. Một tài khoản chỉ hiển thị Sberbank, nạp tiền điện thoại tại Nga và một số nước SNG, YooMoney và thẻ Belarus. Không có tùy chọn PayPal hay tiền mã hóa. Số tiền tối thiểu chưa được xác minh.\n"
-  source: "dbfc0486ea9a"
+  text: "ProxyLite kiếm tiền từ lưu lượng internet của bạn bằng cách chia sẻ băng thông với các tổ chức đã được xác minh. Chạy được trên cả kết nối dân cư lẫn VPS/trung tâm dữ liệu. Cài đặt đơn giản, chỉ cần một user ID từ bảng điều khiển. Có hoa hồng giới thiệu hào phóng 15% trọn đời. Kiểm tra các cách rút tiền trước khi triển khai. Tài khoản của chúng tôi (kiểm tra ngày 2026-12-31) chỉ hiển thị Sberbank (tối thiểu 1.000 xu / 10 RUB, chỉ dành cho công dân Liên bang Nga), nạp tiền điện thoại tại Nga và một số nước SNG (tối thiểu 1.000 xu / 10 RUB; 3.000 xu / 30 RUB ở một số nước SNG), YooMoney (tối thiểu 1.000 xu / 10 RUB, mọi quốc gia) và thẻ Belarus (tối thiểu 30.000 xu / 300 RUB). Trang chủ công khai của ProxyLite vẫn quảng cáo PayPal, tiền mã hóa và Payeer, nhưng tài khoản của chúng tôi không có các tùy chọn này.\n"
+  source: "4b082c1739bf"
 proxylite.short_description:
   text: "Chia sẻ băng thông - giới thiệu 15% trọn đời, chạy được trên VPS"
   source: "25e7184f582e"
@@ -3136,12 +3136,15 @@ proxylite.docker.env.USER_ID.description:
 proxylite.earnings.notes:
   text: "IP dân cư kiếm nhiều hơn. Kết nối VPS/trung tâm dữ liệu được chấp nhận với mức trả thấp hơn."
   source: "d4c0149d1143"
+proxylite.payment.minimum_payout:
+  text: "1.000 xu (10 RUB); thẻ Belarus 30.000 xu (300 RUB)"
+  source: "773d500ee168"
 proxylite.payment.frequency:
   text: "Theo yêu cầu"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "Chưa xác định: CashPilotClub chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
-  source: "35306ed1b582"
+  text: "Kiểm tra ngày 2026-12-31 trên tài khoản ProxyLite của chúng tôi (100 xu = 1 RUB): Sberbank (tối thiểu 1.000 xu / 10 RUB, phí 0%, chỉ dành cho công dân Liên bang Nga), nạp tiền điện thoại cho Nga và một số nước SNG (tối thiểu 1.000 xu / 10 RUB; 3.000 xu / 30 RUB cho một số nước SNG, phí 0%), YooMoney (tối thiểu 1.000 xu / 10 RUB, phí 0%, mọi quốc gia) và thẻ Visa/MasterCard/Belcard của Belarus (tối thiểu 30.000 xu / 300 RUB, phí 0% hoặc 1,5 BYN với các ngân hàng ngoài BNB và BSB, quy đổi sang BYN). Trang chủ công khai của ProxyLite vẫn quảng cáo PayPal, tiền mã hóa và Payeer và mục FAQ có nhắc đến QIWI, nhưng không tùy chọn nào trong số đó xuất hiện trong tài khoản của chúng tôi."
+  source: "550fa0a40631"
 proxylite.referral.bonus.referrer:
   text: "15% thu nhập của họ trọn đời"
   source: "3168431b6644"

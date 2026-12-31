@@ -1,5 +1,5 @@
 ---
-source_hash: ea8e7bda88e4
+source_hash: 83dc46050e22
 ---
 # ProxyLite { #proxylite }
 
@@ -17,11 +17,11 @@ ProxyLite kiếm tiền từ lưu lượng internet của bạn bằng cách chi
 
 | Chỉ số | Giá trị |
 |--------|-------|
-| Mức rút tối thiểu | — |
+| Mức rút tối thiểu | 1.000 xu (10 RUB); thẻ Belarus 30.000 xu (300 RUB) |
 | Tần suất rút tiền | Khi có yêu cầu |
 | Phương thức thanh toán | Sberbank, nạp tiền điện thoại (Nga và một số nước SNG), YooMoney, Visa/Mastercard/Belcard (BY) |
 
-> Kiểm tra các cách rút tiền trước khi triển khai. Danh sách dựa trên một tài khoản không có tùy chọn PayPal hay tiền mã hóa. Số tiền tối thiểu chưa được xác minh. Nạp tiền điện thoại — Nga và một số nước SNG.
+> Kiểm tra các cách rút tiền trước khi triển khai. Tài khoản của chúng tôi (kiểm tra ngày 2026-12-31, 100 xu = 1 RUB) chỉ hiển thị bốn lựa chọn: Sberbank (tối thiểu 1.000 xu / 10 RUB, phí 0%, chỉ dành cho công dân Liên bang Nga), nạp tiền điện thoại cho Nga, Belarus, Kazakhstan và một số nước SNG (tối thiểu 1.000 xu / 10 RUB; 3.000 xu / 30 RUB ở một số nước SNG, phí 0%), YooMoney (tối thiểu 1.000 xu / 10 RUB, phí 0%, dành cho công dân mọi quốc gia) và thẻ Visa/MasterCard/Belcard của Belarus (tối thiểu 30.000 xu / 300 RUB, phí 0% hoặc 1,5 BYN với các ngân hàng ngoài BNB và BSB, quy đổi sang BYN). Trang chủ công khai của ProxyLite vẫn quảng cáo PayPal, tiền mã hóa (Bitcoin) và Payeer và mục FAQ có nhắc đến QIWI, nhưng không tùy chọn nào trong số đó xuất hiện trong tài khoản của chúng tôi.
 
 > IP dân cư kiếm được nhiều hơn. Kết nối VPS/trung tâm dữ liệu được chấp nhận với mức trả thấp hơn.
 

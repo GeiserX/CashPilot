@@ -1,5 +1,5 @@
 ---
-source_hash: ea8e7bda88e4
+source_hash: 83dc46050e22
 ---
 # ProxyLite { #proxylite }
 
@@ -17,11 +17,11 @@ ProxyLite pozwala zarabiać na ruchu internetowym przez udostępnianie przepusto
 
 | Wskaźnik | Wartość |
 |--------|-------|
-| Minimalna wypłata | — |
+| Minimalna wypłata | 1 000 monet (10 RUB); białoruskie karty 30 000 monet (300 RUB) |
 | Częstotliwość wypłat | Na żądanie |
 | Metody płatności | Sberbank, doładowanie telefonu (Rosja i wybrane kraje WNP), YooMoney, Visa/Mastercard/Belcard (BY) |
 
-> Przed wdrożeniem sprawdź opcje wypłaty. Lista pochodzi z jednego konta, na którym nie było opcji PayPal ani kryptowalut. Nie potwierdzono minimalnej kwoty. Doładowanie telefonu — Rosja i wybrane kraje WNP.
+> Przed wdrożeniem sprawdź opcje wypłaty. Na naszym koncie (sprawdzonym 2026-12-31, 100 monet = 1 RUB) pojawiły się tylko cztery opcje: Sberbank (min. 1 000 monet / 10 RUB, 0% prowizji, tylko obywatele Federacji Rosyjskiej), doładowania telefonu dla Rosji, Białorusi, Kazachstanu i wybranych krajów WNP (min. 1 000 monet / 10 RUB; 3 000 monet / 30 RUB w niektórych krajach WNP, 0% prowizji), YooMoney (min. 1 000 monet / 10 RUB, 0% prowizji, dostępne dla obywateli wszystkich krajów) oraz białoruskie karty Visa/MasterCard/Belcard (min. 30 000 monet / 300 RUB, 0% prowizji lub 1,5 BYN w bankach innych niż BNB i BSB, przeliczane na BYN). Publiczna strona główna ProxyLite nadal reklamuje PayPal, kryptowaluty (Bitcoin) i Payeer, a FAQ wspomina o QIWI, ale żadna z tych opcji nie pojawiła się na naszym koncie.
 
 > Na domowych adresach IP zarobki są wyższe. Łącza VPS/centrów danych są akceptowane przy niższych stawkach.
 

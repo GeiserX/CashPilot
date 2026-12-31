@@ -3122,8 +3122,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "Idinedeklara ng seller CLI ang MIT license."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "Pinagkakakitaan ng ProxyLite ang iyong internet traffic sa pag-share ng bandwidth sa mga verified na organisasyon. Gumagana ito sa parehong residential at VPS/datacenter na koneksyon. Simpleng setup na user ID lang mula sa dashboard ang kailangan. Nag-aalok ng mapagbigay na 15% na lifetime referral commission. Suriin ang Withdrawals bago mag-deploy. Ipinakita lamang sa isang account ang Sberbank, load sa telepono sa Russia at ilang bansa lamang sa CIS, YooMoney at mga card mula sa Belarus. Walang PayPal o crypto. Hindi pa kumpirmado ang minimum.\n"
-  source: "dbfc0486ea9a"
+  text: "Pinagkakakitaan ng ProxyLite ang iyong internet traffic sa pag-share ng bandwidth sa mga verified na organisasyon. Gumagana ito sa parehong residential at VPS/datacenter na koneksyon. Simpleng setup na user ID lang mula sa dashboard ang kailangan. Nag-aalok ng mapagbigay na 15% na lifetime referral commission. Suriin ang Withdrawals bago mag-deploy. Ipinakita lamang sa aming account (sinuri noong 2026-12-31) ang Sberbank (1,000 coins / 10 RUB min, mga mamamayan lamang ng Russian Federation), load sa telepono sa Russia at ilang bansa sa CIS (1,000 coins / 10 RUB min; 3,000 coins / 30 RUB sa ilang bansa sa CIS), YooMoney (1,000 coins / 10 RUB min, lahat ng bansa) at mga card mula sa Belarus (30,000 coins / 300 RUB min). Ipinapatalastas pa rin ng pampublikong homepage ng ProxyLite ang PayPal, crypto at Payeer, ngunit wala ang mga ito sa aming account.\n"
+  source: "4b082c1739bf"
 proxylite.short_description:
   text: "Bandwidth sharing - 15% lifetime referral, gumagana sa VPS"
   source: "25e7184f582e"
@@ -3136,12 +3136,15 @@ proxylite.docker.env.USER_ID.description:
 proxylite.earnings.notes:
   text: "Mas malaki ang kita ng mga residential IP. Tinatanggap ang mga VPS/datacenter na koneksyon sa mas mababang rate."
   source: "d4c0149d1143"
+proxylite.payment.minimum_payout:
+  text: "1,000 coins (10 RUB); Belarusian cards 30,000 coins (300 RUB)"
+  source: "773d500ee168"
 proxylite.payment.frequency:
   text: "Kapag hiniling"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "Hindi pa natutukoy: hindi pa nasusuri ng CashPilotClub kung saan itinatago ng serbisyong ito ang kita mo."
-  source: "35306ed1b582"
+  text: "Sinuri noong 2026-12-31 sa aming ProxyLite account (100 coins = 1 RUB): Sberbank (1,000 coins / 10 RUB min, 0% bayad, mga mamamayan lamang ng Russian Federation), load sa telepono para sa Russia at ilang bansa sa CIS (1,000 coins / 10 RUB min; 3,000 coins / 30 RUB sa ilang bansa sa CIS, 0% bayad), YooMoney (1,000 coins / 10 RUB min, 0% bayad, lahat ng bansa), at mga card na Visa/MasterCard/Belcard mula sa Belarus (30,000 coins / 300 RUB min, 0% bayad o 1.5 BYN sa mga bangkong hindi BNB at BSB, kino-convert sa BYN). Ipinapatalastas pa rin ng pampublikong homepage ng ProxyLite ang PayPal, crypto at Payeer at binabanggit ng FAQ nito ang QIWI, ngunit wala sa mga ito ang lumabas sa aming account."
+  source: "550fa0a40631"
 proxylite.referral.bonus.referrer:
   text: "15% ng kanilang kita habambuhay"
   source: "3168431b6644"

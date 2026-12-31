@@ -1,5 +1,5 @@
 ---
-source_hash: ea8e7bda88e4
+source_hash: 83dc46050e22
 ---
 # ProxyLite { #proxylite }
 
@@ -17,11 +17,11 @@ Binibigyan ka ng ProxyLite ng kita mula sa iyong internet traffic sa pamamagitan
 
 | Sukatan | Halaga |
 |--------|-------|
-| Pinakamababang payout | — |
+| Pinakamababang payout | 1,000 coins (10 RUB); Belarusian cards 30,000 coins (300 RUB) |
 | Dalas ng payout | Kapag hiniling |
 | Mga paraan ng pagbabayad | Sberbank, load sa telepono (Russia at ilang bansa lamang sa CIS), YooMoney, Visa/Mastercard/Belcard (BY) |
 
-> Suriin ang Withdrawals bago mag-deploy. Iisang account ang batayan ng listahan. Walang PayPal o crypto sa account na iyon. Hindi pa kumpirmado ang minimum. Load sa telepono — Russia at ilang bansa lamang sa CIS.
+> Suriin ang Withdrawals bago mag-deploy. Ipinakita lamang sa aming account (sinuri noong 2026-12-31, 100 coins = 1 RUB) ang apat na opsyon: Sberbank (1,000 coins / 10 RUB min, 0% bayad, mga mamamayan lamang ng Russian Federation), load sa telepono para sa Russia, Belarus, Kazakhstan at ilang bansa sa CIS (1,000 coins / 10 RUB min; 3,000 coins / 30 RUB sa ilang bansa sa CIS, 0% bayad), YooMoney (1,000 coins / 10 RUB min, 0% bayad, bukas para sa mga mamamayan ng lahat ng bansa), at mga card na Visa/MasterCard/Belcard mula sa Belarus (30,000 coins / 300 RUB min, 0% bayad o 1.5 BYN sa mga bangkong hindi BNB at BSB, kino-convert sa BYN). Ipinapatalastas pa rin ng pampublikong homepage ng ProxyLite ang PayPal, crypto (Bitcoin) at Payeer at binabanggit ng FAQ nito ang QIWI, ngunit wala sa mga ito ang lumabas sa aming account.
 
 > Mas malaki ang kita ng mga residential IP. Tinatanggap ang mga VPS/datacenter connection sa mas mababang rate.
 

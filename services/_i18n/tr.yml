@@ -3122,8 +3122,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "Satıcı CLI'ı MIT lisansını belirtir."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite, bant genişliğini doğrulanmış kuruluşlarla paylaşarak internet trafiğinizden gelir elde etmenizi sağlar. Hem ev hem de VPS/veri merkezi bağlantılarında çalışır. Panodan yalnızca bir kullanıcı kimliği gerektiren basit bir kurulumu vardır. Cömert bir %15 ömür boyu referans komisyonu sunar. Kurulumdan önce para çekme seçeneklerini kontrol edin. Bir hesapta yalnızca Sberbank, Rusya ve belirli BDT ülkelerinde telefon yüklemesi, YooMoney ve Belarus kartları görünüyordu. PayPal ve kripto yoktu. Alt limit doğrulanmadı.\n"
-  source: "dbfc0486ea9a"
+  text: "ProxyLite, bant genişliğini doğrulanmış kuruluşlarla paylaşarak internet trafiğinizden gelir elde etmenizi sağlar. Hem ev hem de VPS/veri merkezi bağlantılarında çalışır. Panodan yalnızca bir kullanıcı kimliği gerektiren basit bir kurulumu vardır. Cömert bir %15 ömür boyu referans komisyonu sunar. Kurulumdan önce para çekme seçeneklerini kontrol edin. Hesabımızda (2026-12-31 tarihinde kontrol edildi) yalnızca Sberbank (en az 1.000 jeton / 10 RUB, sadece Rusya Federasyonu vatandaşları), Rusya ve belirli BDT ülkelerinde telefon yüklemesi (en az 1.000 jeton / 10 RUB; bazı BDT ülkelerinde 3.000 jeton / 30 RUB), YooMoney (en az 1.000 jeton / 10 RUB, tüm ülkeler) ve Belarus kartları (en az 30.000 jeton / 300 RUB) görünüyordu. ProxyLite herkese açık ana sayfasında hâlâ PayPal, kripto ve Payeer tanıtsa da hesabımızda bunlar yoktu.\n"
+  source: "4b082c1739bf"
 proxylite.short_description:
   text: "Bant genişliği paylaşımı - ömür boyu %15 referans, VPS'te çalışır"
   source: "25e7184f582e"
@@ -3136,12 +3136,15 @@ proxylite.docker.env.USER_ID.description:
 proxylite.earnings.notes:
   text: "Ev IP'leri daha çok kazanır. VPS/veri merkezi bağlantıları daha düşük ücretlerle kabul edilir."
   source: "d4c0149d1143"
+proxylite.payment.minimum_payout:
+  text: "1.000 jeton (10 RUB); Belarus kartları 30.000 jeton (300 RUB)"
+  source: "773d500ee168"
 proxylite.payment.frequency:
   text: "Talep üzerine"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "Henüz belirlenmedi: CashPilotClub bu hizmetin kazançlarınızı nerede tuttuğunu henüz kontrol etmedi."
-  source: "35306ed1b582"
+  text: "2026-12-31 tarihinde ProxyLite hesabımızda kontrol edildi (100 jeton = 1 RUB): Sberbank (en az 1.000 jeton / 10 RUB, %0 ücret, sadece Rusya Federasyonu vatandaşları), Rusya ve belirli BDT ülkeleri için telefon yüklemesi (en az 1.000 jeton / 10 RUB; bazı BDT ülkelerinde 3.000 jeton / 30 RUB, %0 ücret), YooMoney (en az 1.000 jeton / 10 RUB, %0 ücret, tüm ülkeler) ve Belarus Visa/MasterCard/Belcard kartları (en az 30.000 jeton / 300 RUB, %0 ücret veya BNB ve BSB dışındaki bankalar için 1,5 BYN, BYN'ye çevrilir). ProxyLite ana sayfasında hâlâ PayPal, kripto ve Payeer yer alıyor ve SSS bölümünde QIWI geçiyor, ancak bunların hiçbiri hesabımızda görünmedi."
+  source: "550fa0a40631"
 proxylite.referral.bonus.referrer:
   text: "Kazançlarının %15'i, ömür boyu"
   source: "3168431b6644"

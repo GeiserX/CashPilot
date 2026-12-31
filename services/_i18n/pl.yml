@@ -3122,8 +3122,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "CLI sprzedawcy deklaruje licencję MIT."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite zarabia na Twoim ruchu internetowym, udostępniając przepustowość zweryfikowanym organizacjom. Działa zarówno na łączach domowych, jak i na VPS oraz w centrach danych. Prosta konfiguracja, wymaga tylko ID użytkownika z panelu. Oferuje hojną dożywotnią prowizję 15% za polecenia. Przed wdrożeniem sprawdź opcje wypłaty. Na jednym koncie były dostępne wyłącznie Sberbank, doładowania telefonu w Rosji i wybranych krajach WNP, YooMoney oraz białoruskie karty. Nie było opcji PayPal ani kryptowalut. Nie potwierdzono minimalnej kwoty.\n"
-  source: "dbfc0486ea9a"
+  text: "ProxyLite zarabia na Twoim ruchu internetowym, udostępniając przepustowość zweryfikowanym organizacjom. Działa zarówno na łączach domowych, jak i na VPS oraz w centrach danych. Prosta konfiguracja, wymaga tylko ID użytkownika z panelu. Oferuje hojną dożywotnią prowizję 15% za polecenia. Przed wdrożeniem sprawdź opcje wypłaty. Na naszym koncie (sprawdzonym 2026-12-31) dostępne były wyłącznie Sberbank (min. 1 000 monet / 10 RUB, tylko dla obywateli Federacji Rosyjskiej), doładowania telefonu w Rosji i wybranych krajach WNP (min. 1 000 monet / 10 RUB; 3 000 monet / 30 RUB w niektórych krajach WNP), YooMoney (min. 1 000 monet / 10 RUB, wszystkie kraje) oraz białoruskie karty (min. 30 000 monet / 300 RUB). Publiczna strona główna ProxyLite nadal reklamuje PayPal, kryptowaluty i Payeer, ale nasze konto ich nie oferowało.\n"
+  source: "4b082c1739bf"
 proxylite.short_description:
   text: "Udostępnianie przepustowości - 15% dożywotnio za polecenia, działa na VPS"
   source: "25e7184f582e"
@@ -3136,12 +3136,15 @@ proxylite.docker.env.USER_ID.description:
 proxylite.earnings.notes:
   text: "IP domowe zarabiają więcej. Łącza VPS i z centrów danych są akceptowane po niższych stawkach."
   source: "d4c0149d1143"
+proxylite.payment.minimum_payout:
+  text: "1 000 monet (10 RUB); białoruskie karty 30 000 monet (300 RUB)"
+  source: "773d500ee168"
 proxylite.payment.frequency:
   text: "Na żądanie"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "Jeszcze nieustalone: CashPilotClub nie sprawdził jeszcze, gdzie ta usługa przechowuje Twoje zarobki."
-  source: "35306ed1b582"
+  text: "Sprawdzono 2026-12-31 na naszym koncie ProxyLite (100 monet = 1 RUB): Sberbank (min. 1 000 monet / 10 RUB, 0% prowizji, tylko obywatele Federacji Rosyjskiej), doładowania telefonu dla Rosji i wybranych krajów WNP (min. 1 000 monet / 10 RUB; 3 000 monet / 30 RUB w niektórych krajach WNP, 0% prowizji), YooMoney (min. 1 000 monet / 10 RUB, 0% prowizji, wszystkie kraje) oraz białoruskie karty Visa/MasterCard/Belcard (min. 30 000 monet / 300 RUB, 0% prowizji lub 1,5 BYN w bankach innych niż BNB i BSB, przeliczane na BYN). Publiczna strona główna ProxyLite nadal reklamuje PayPal, kryptowaluty i Payeer, a FAQ wspomina o QIWI, ale żadna z tych opcji nie pojawiła się na naszym koncie."
+  source: "550fa0a40631"
 proxylite.referral.bonus.referrer:
   text: "15% ich zarobków dożywotnio"
   source: "3168431b6644"

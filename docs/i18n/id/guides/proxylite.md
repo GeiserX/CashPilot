@@ -1,5 +1,5 @@
 ---
-source_hash: ea8e7bda88e4
+source_hash: 83dc46050e22
 ---
 # ProxyLite { #proxylite }
 
@@ -17,11 +17,11 @@ ProxyLite memonetisasi lalu lintas internet Anda dengan berbagi bandwidth kepada
 
 | Metrik | Nilai |
 |--------|-------|
-| Pembayaran minimum | — |
+| Pembayaran minimum | 1.000 koin (10 RUB); kartu Belarus 30.000 koin (300 RUB) |
 | Frekuensi pembayaran | Atas permintaan |
 | Metode pembayaran | Sberbank, isi ulang pulsa (Rusia dan beberapa negara CIS), YooMoney, Visa/Mastercard/Belcard (BY) |
 
-> Periksa opsi penarikan sebelum memasang. Daftar ini berasal dari satu akun yang tidak menawarkan PayPal atau kripto. Jumlah minimum belum dikonfirmasi. Isi ulang pulsa — Rusia dan beberapa negara CIS.
+> Periksa opsi penarikan sebelum memasang. Akun kami (diperiksa 2026-12-31, 100 koin = 1 RUB) hanya menampilkan empat opsi: Sberbank (min. 1.000 koin / 10 RUB, biaya 0%, khusus warga Federasi Rusia), isi ulang pulsa untuk Rusia, Belarus, Kazakhstan, dan beberapa negara CIS (min. 1.000 koin / 10 RUB; 3.000 koin / 30 RUB di beberapa negara CIS, biaya 0%), YooMoney (min. 1.000 koin / 10 RUB, biaya 0%, tersedia untuk warga semua negara), dan kartu Belarus Visa/MasterCard/Belcard (min. 30.000 koin / 300 RUB, biaya 0% atau 1,5 BYN untuk bank selain BNB dan BSB, dikonversi ke BYN). Halaman depan publik ProxyLite masih mengiklankan PayPal, kripto (Bitcoin), dan Payeer dan FAQ-nya menyebut QIWI, tetapi tidak satu pun yang muncul di akun kami.
 
 > IP residensial menghasilkan lebih banyak. Koneksi VPS/pusat data diterima dengan tarif lebih rendah.
 

@@ -158,10 +158,13 @@ fn proxylite_exposes_regional_methods_and_null_minimum() {
         proxylite["payment"]["methods"],
         serde_json::json!(["sberbank", "phone_top_up", "yoomoney", "belarusian_cards"])
     );
-    assert_eq!(proxylite["payment"]["minimumPayout"], "");
+    assert_eq!(
+        proxylite["payment"]["minimumPayout"],
+        "1,000 coins (10 RUB); Belarusian cards 30,000 coins (300 RUB)"
+    );
     assert!(
         proxylite["cashout"]["minAmount"].is_null(),
-        "proxylite cashout.minAmount must be null when unverified, got {}",
+        "proxylite cashout.minAmount must stay null when minimums vary in coins/RUB, got {}",
         proxylite["cashout"]["minAmount"]
     );
 }

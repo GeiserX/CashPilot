@@ -9,7 +9,7 @@ description: >
   organizations. Works on both residential and VPS/datacenter connections. Simple
   setup requiring only a user ID from the dashboard. Offers a generous 15% lifetime
   referral commission.
-  Check Withdrawals before deploying. One account showed only Sberbank, phone top-ups in Russia and selected CIS countries, YooMoney and Belarusian cards. PayPal and crypto were absent. The minimum is unverified.
+  Check Withdrawals before deploying. Our account (checked 2026-12-31) showed only Sberbank (1,000 coins / 10 RUB min, RF citizens only), phone top-ups in Russia and selected CIS countries (1,000 coins / 10 RUB min; 3,000 coins / 30 RUB in some CIS countries), YooMoney (1,000 coins / 10 RUB min, all countries) and Belarusian cards (30,000 coins / 300 RUB min). ProxyLite's public homepage still advertises PayPal, crypto and Payeer, but our account did not offer them.
 short_description: Bandwidth sharing - 15% lifetime referral, works on VPS
 
 referral:
@@ -49,8 +49,9 @@ requirements:
   min_storage: ""
 
 payment:
+  # Checked 2026-12-31 in our live ProxyLite account (100 coins = 1 RUB).
   methods: [sberbank, phone_top_up, yoomoney, belarusian_cards]
-  minimum_payout: ""
+  minimum_payout: "1,000 coins (10 RUB); Belarusian cards 30,000 coins (300 RUB)"
   currency: USD
   frequency: "On request"
 
@@ -75,7 +76,7 @@ collector:
 
 payout:
   model: unknown
-  notes: "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."
+  notes: "Checked 2026-12-31 in our ProxyLite account (100 coins = 1 RUB): Sberbank (1,000 coins / 10 RUB min, 0% fee, Russian Federation citizens only), phone top-ups for Russia and selected CIS countries (1,000 coins / 10 RUB min; 3,000 coins / 30 RUB for some CIS countries, 0% fee), YooMoney (1,000 coins / 10 RUB min, 0% fee, all countries), and Belarusian Visa/MasterCard/Belcard cards (30,000 coins / 300 RUB min, 0% fee or 1.5 BYN for banks other than BNB and BSB, converted to BYN). ProxyLite's public homepage still advertises PayPal, crypto and Payeer, and its FAQ mentions QIWI, but none of those appeared in our account."
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.

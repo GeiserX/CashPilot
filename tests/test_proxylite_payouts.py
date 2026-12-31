@@ -175,12 +175,17 @@ def test_no_new_circular_cashpilot_catalog_citations():
     assert not stale, f"Remove resolved entries from _CIRCULAR_CATALOG_SOURCE_BASELINE: {stale}"
 
 
-def test_proxylite_catalog_uses_regional_methods_and_no_unverified_minimum():
+def test_proxylite_catalog_uses_regional_methods_and_verified_minimums():
     svc = catalog.get_service("proxylite")
     assert svc is not None
     assert svc["payment"]["methods"] == ["sberbank", "phone_top_up", "yoomoney", "belarusian_cards"]
-    assert svc["payment"]["minimum_payout"] == ""
+    assert svc["payment"]["minimum_payout"] == "1,000 coins (10 RUB); Belarusian cards 30,000 coins (300 RUB)"
     assert svc["cashout"]["min_amount"] is None
+    assert svc["cashout"]["currency"] == "USD"
+    assert "Our account" in svc["description"]
+    assert "One account" not in svc["description"]
+    assert "2026-12-31" in svc["payout"]["notes"]
+    assert "YooMoney" in svc["payout"]["notes"]
     assert svc["referral"]["signup_url"] == "https://proxylite.ru/?r=KMUPRZIZ"
     assert svc["referral"]["code"] == "KMUPRZIZ"
     rating = svc["rating"]
@@ -190,18 +195,23 @@ def test_proxylite_catalog_uses_regional_methods_and_no_unverified_minimum():
             assert "services/bandwidth/proxylite.yml" not in str(item.get("source") or "")
 
 
-def test_proxylite_service_detail_template_renders_na_for_empty_minimum_and_frequency():
+def test_proxylite_service_detail_template_renders_minimum_and_na_fallback():
     svc = catalog.get_service("proxylite")
     assert svc is not None
     html = _render_service_detail_template(svc)
     assert "sberbank, phone_top_up, yoomoney, belarusian_cards" in html
-    assert '<div class="detail-label">Minimum Payout</div>\n          <div class="detail-value">N/A</div>' in html
+    assert (
+        '<div class="detail-label">Minimum Payout</div>\n'
+        '          <div class="detail-value">1,000 coins (10 RUB); Belarusian cards 30,000 coins (300 RUB)</div>'
+        in html
+    )
     assert (
         '<div class="detail-label">Payout Frequency</div>\n          <div class="detail-value">On request</div>' in html
     )
 
-    blank_freq = {**svc, "payment": {**svc["payment"], "frequency": ""}}
-    html_blank = _render_service_detail_template(blank_freq)
+    blank_fields = {**svc, "payment": {**svc["payment"], "minimum_payout": "", "frequency": ""}}
+    html_blank = _render_service_detail_template(blank_fields)
+    assert '<div class="detail-label">Minimum Payout</div>\n          <div class="detail-value">N/A</div>' in html_blank
     assert (
         '<div class="detail-label">Payout Frequency</div>\n          <div class="detail-value">N/A</div>' in html_blank
     )
@@ -216,16 +226,31 @@ def test_proxylite_web_modal_falls_back_to_na_for_empty_minimum():
     en = json.loads((ROOT / "app" / "i18n" / "en.json").read_text(encoding="utf-8"))
     svc = catalog.get_service("proxylite")
     assert svc is not None
-    methods = ", ".join(svc["payment"]["methods"]) or en["app.detail.na"]
-    minimum = svc["payment"]["minimum_payout"] or en["app.detail.na"]
-    rendered = en["app.detail.payout_value"].replace("{methods}", methods).replace("{min}", minimum)
-    assert rendered == "sberbank, phone_top_up, yoomoney, belarusian_cards (min N/A)"
+
+    empty_min_fixture = {**svc, "payment": {**svc["payment"], "minimum_payout": ""}}
+    methods = ", ".join(empty_min_fixture["payment"]["methods"]) or en["app.detail.na"]
+    minimum_empty = empty_min_fixture["payment"]["minimum_payout"] or en["app.detail.na"]
+    rendered_empty = en["app.detail.payout_value"].replace("{methods}", methods).replace("{min}", minimum_empty)
+    assert rendered_empty == "sberbank, phone_top_up, yoomoney, belarusian_cards (min N/A)"
+
+    minimum_real = svc["payment"]["minimum_payout"] or en["app.detail.na"]
+    rendered_real = en["app.detail.payout_value"].replace("{methods}", methods).replace("{min}", minimum_real)
+    assert (
+        rendered_real == "sberbank, phone_top_up, yoomoney, belarusian_cards "
+        "(min 1,000 coins (10 RUB); Belarusian cards 30,000 coins (300 RUB))"
+    )
 
 
 def test_proxylite_guide_and_index_drop_unverified_five_dollar_minimum():
     guide = (ROOT / "docs" / "guides" / "proxylite.md").read_text(encoding="utf-8")
-    assert "| Minimum payout | — |" in guide
+    assert "| Minimum payout | 1,000 coins (10 RUB); Belarusian cards 30,000 coins (300 RUB) |" in guide
+    assert "2026-12-31" in guide
+    assert "3,000 coins" in guide
+    assert "30,000 coins" in guide
     assert "$5" not in guide
     assert "https://proxylite.ru/?r=KMUPRZIZ" in guide
     index = (ROOT / "docs" / "guides" / "index.md").read_text(encoding="utf-8")
-    assert "| [ProxyLite](proxylite.md) | — | Docker | — | active |" in index
+    assert (
+        "| [ProxyLite](proxylite.md) | — | Docker | 1,000 coins (10 RUB); Belarusian cards 30,000 coins (300 RUB) | active |"
+        in index
+    )

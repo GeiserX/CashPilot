@@ -1,5 +1,5 @@
 ---
-source_hash: ea8e7bda88e4
+source_hash: 83dc46050e22
 ---
 # ProxyLite { #proxylite }
 
@@ -17,11 +17,11 @@ ProxyLite monétise votre trafic internet en partageant votre bande passante ave
 
 | Mesure | Valeur |
 |--------|-------|
-| Retrait minimum | — |
+| Retrait minimum | 1 000 pièces (10 RUB) ; cartes biélorusses 30 000 pièces (300 RUB) |
 | Fréquence des paiements | Sur demande |
 | Moyens de paiement | Sberbank, recharge mobile (Russie et certains pays de la CEI), YooMoney, Visa/Mastercard/Belcard (BY) |
 
-> Vérifiez les retraits avant le déploiement. La liste provient d’un seul compte qui ne proposait ni PayPal ni cryptomonnaies. Le minimum reste à confirmer. Recharge mobile — Russie et certains pays de la CEI.
+> Vérifiez les retraits avant le déploiement. Notre compte (vérifié le 2026-12-31, 100 pièces = 1 RUB) n'affichait que quatre options : Sberbank (min. 1 000 pièces / 10 RUB, 0 % de frais, citoyens de la Fédération de Russie uniquement), recharge mobile pour la Russie, la Biélorussie, le Kazakhstan et certains pays de la CEI (min. 1 000 pièces / 10 RUB ; 3 000 pièces / 30 RUB dans certains pays de la CEI, 0 % de frais), YooMoney (min. 1 000 pièces / 10 RUB, 0 % de frais, disponible pour les citoyens de tous les pays) et cartes biélorusses Visa/MasterCard/Belcard (min. 30 000 pièces / 300 RUB, 0 % de frais ou 1,5 BYN pour les banques autres que BNB et BSB, converti en BYN). La page d'accueil publique de ProxyLite annonce toujours PayPal, les cryptomonnaies (Bitcoin) et Payeer et sa FAQ mentionne QIWI, mais aucune de ces options n'apparaissait dans notre compte.
 
 > Les IP résidentielles rapportent davantage. Les connexions VPS ou de centre de données sont acceptées à des taux inférieurs.
 

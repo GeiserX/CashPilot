@@ -1,5 +1,5 @@
 ---
-source_hash: ea8e7bda88e4
+source_hash: 83dc46050e22
 ---
 # ProxyLite { #proxylite }
 
@@ -17,11 +17,11 @@ Met ProxyLite kun je geld verdienen met je internetverkeer door bandbreedte te d
 
 | Kenmerk | Waarde |
 |--------|-------|
-| Minimale uitbetaling | — |
+| Minimale uitbetaling | 1.000 munten (10 RUB); Belarussische kaarten 30.000 munten (300 RUB) |
 | Uitbetalingsfrequentie | Op aanvraag |
 | Uitbetalingsmethoden | Sberbank, beltegoed (Rusland en enkele GOS-landen), YooMoney, Visa/Mastercard/Belcard (BY) |
 
-> Controleer de uitbetalingsopties vóór installatie. De lijst is gebaseerd op één account zonder PayPal of crypto. Het minimumbedrag is onbevestigd. Beltegoed — Rusland en enkele GOS-landen.
+> Controleer de uitbetalingsopties vóór installatie. Ons account (gecontroleerd op 2026-12-31, 100 munten = 1 RUB) toonde slechts vier opties: Sberbank (min. 1.000 munten / 10 RUB, 0% kosten, alleen burgers van de Russische Federatie), beltegoed voor Rusland, Belarus, Kazachstan en enkele GOS-landen (min. 1.000 munten / 10 RUB; 3.000 munten / 30 RUB in sommige GOS-landen, 0% kosten), YooMoney (min. 1.000 munten / 10 RUB, 0% kosten, beschikbaar voor burgers van alle landen) en Belarussische Visa/MasterCard/Belcard-kaarten (min. 30.000 munten / 300 RUB, 0% kosten of 1,5 BYN voor andere banken dan BNB en BSB, omgerekend naar BYN). De openbare startpagina van ProxyLite adverteert nog steeds met PayPal, crypto (Bitcoin) en Payeer en de FAQ noemt QIWI, maar geen van die opties verscheen in ons account.
 
 > Residentiële IP-adressen leveren meer op. VPS-/datacenterverbindingen worden tegen lagere tarieven geaccepteerd.
 

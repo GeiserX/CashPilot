@@ -505,7 +505,7 @@
           "status": "active",
           "priority": 4,
           "website": "https://proxylite.ru",
-          "description": "ProxyLite monetizes your internet traffic by sharing bandwidth with verified organizations. Works on both residential and VPS/datacenter connections. Simple setup requiring only a user ID from the dashboard. Offers a generous 15% lifetime referral commission. Check Withdrawals before deploying. One account showed only Sberbank, phone top-ups in Russia and selected CIS countries, YooMoney and Belarusian cards. PayPal and crypto were absent. The minimum is unverified.\n",
+          "description": "ProxyLite monetizes your internet traffic by sharing bandwidth with verified organizations. Works on both residential and VPS/datacenter connections. Simple setup requiring only a user ID from the dashboard. Offers a generous 15% lifetime referral commission. Check Withdrawals before deploying. Our account (checked 2026-12-31) showed only Sberbank (1,000 coins / 10 RUB min, RF citizens only), phone top-ups in Russia and selected CIS countries (1,000 coins / 10 RUB min; 3,000 coins / 30 RUB in some CIS countries), YooMoney (1,000 coins / 10 RUB min, all countries) and Belarusian cards (30,000 coins / 300 RUB min). ProxyLite's public homepage still advertises PayPal, crypto and Payeer, but our account did not offer them.\n",
           "short_description": "Bandwidth sharing - 15% lifetime referral, works on VPS",
           "referral": {
             "signup_url": "https://proxylite.ru/?r=KMUPRZIZ",
@@ -551,7 +551,7 @@
               "yoomoney",
               "belarusian_cards"
             ],
-            "minimum_payout": "",
+            "minimum_payout": "1,000 coins (10 RUB); Belarusian cards 30,000 coins (300 RUB)",
             "currency": "USD",
             "frequency": "On request"
           },
@@ -576,7 +576,7 @@
           },
           "payout": {
             "model": "unknown",
-            "notes": "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."
+            "notes": "Checked 2026-12-31 in our ProxyLite account (100 coins = 1 RUB): Sberbank (1,000 coins / 10 RUB min, 0% fee, Russian Federation citizens only), phone top-ups for Russia and selected CIS countries (1,000 coins / 10 RUB min; 3,000 coins / 30 RUB for some CIS countries, 0% fee), YooMoney (1,000 coins / 10 RUB min, 0% fee, all countries), and Belarusian Visa/MasterCard/Belcard cards (30,000 coins / 300 RUB min, 0% fee or 1.5 BYN for banks other than BNB and BSB, converted to BYN). ProxyLite's public homepage still advertises PayPal, crypto and Payeer, and its FAQ mentions QIWI, but none of those appeared in our account."
           },
           "rating": {
             "reviewed_on": "2026-12-03",
@@ -14360,7 +14360,7 @@
           "status": "active",
           "priority": 4,
           "website": "https://proxylite.ru",
-          "description": "ProxyLite monetiza tu tr\u00e1fico de internet compartiendo ancho de banda con organizaciones verificadas. Funciona tanto con conexiones residenciales como de VPS/centros de datos. Configuraci\u00f3n sencilla: solo necesitas un ID de usuario del panel. Ofrece una generosa comisi\u00f3n de referido del 15% de por vida. Comprueba las opciones de retiro antes de instalar. Una cuenta mostr\u00f3 solo Sberbank, recargas m\u00f3viles en Rusia y algunos pa\u00edses de la CEI, YooMoney y tarjetas bielorrusas. No hab\u00eda PayPal ni criptomonedas. El m\u00ednimo no est\u00e1 confirmado.\n",
+          "description": "ProxyLite monetiza tu tr\u00e1fico de internet compartiendo ancho de banda con organizaciones verificadas. Funciona tanto con conexiones residenciales como de VPS/centros de datos. Configuraci\u00f3n sencilla: solo necesitas un ID de usuario del panel. Ofrece una generosa comisi\u00f3n de referido del 15% de por vida. Comprueba las opciones de retiro antes de instalar. Nuestra cuenta (comprobada el 2026-12-31) mostr\u00f3 solo Sberbank (m\u00edn. 1.000 monedas / 10 RUB, solo ciudadanos de la Federaci\u00f3n Rusa), recargas m\u00f3viles en Rusia y algunos pa\u00edses de la CEI (m\u00edn. 1.000 monedas / 10 RUB; 3.000 monedas / 30 RUB en algunos pa\u00edses de la CEI), YooMoney (m\u00edn. 1.000 monedas / 10 RUB, todos los pa\u00edses) y tarjetas bielorrusas (m\u00edn. 30.000 monedas / 300 RUB). La portada p\u00fablica de ProxyLite sigue anunciando PayPal, criptomonedas y Payeer, pero nuestra cuenta no los ofrec\u00eda.\n",
           "short_description": "Ancho de banda compartido: 15% de referido de por vida, funciona en VPS",
           "referral": {
             "signup_url": "https://proxylite.ru/?r=KMUPRZIZ",
@@ -14406,7 +14406,7 @@
               "yoomoney",
               "belarusian_cards"
             ],
-            "minimum_payout": "",
+            "minimum_payout": "1.000 monedas (10 RUB); tarjetas bielorrusas 30.000 monedas (300 RUB)",
             "currency": "USD",
             "frequency": "Bajo petici\u00f3n"
           },
@@ -14431,7 +14431,7 @@
           },
           "payout": {
             "model": "unknown",
-            "notes": "A\u00fan sin determinar: CashPilotClub todav\u00eda no ha comprobado d\u00f3nde guarda este servicio tus ganancias."
+            "notes": "Comprobado el 2026-12-31 en nuestra cuenta de ProxyLite (100 monedas = 1 RUB): Sberbank (m\u00edn. 1.000 monedas / 10 RUB, 0% comisi\u00f3n, solo ciudadanos de la Federaci\u00f3n Rusa), recargas m\u00f3viles para Rusia y algunos pa\u00edses de la CEI (m\u00edn. 1.000 monedas / 10 RUB; 3.000 monedas / 30 RUB en algunos pa\u00edses de la CEI, 0% comisi\u00f3n), YooMoney (m\u00edn. 1.000 monedas / 10 RUB, 0% comisi\u00f3n, todos los pa\u00edses) y tarjetas bielorrusas Visa/MasterCard/Belcard (m\u00edn. 30.000 monedas / 300 RUB, 0% comisi\u00f3n o 1,5 BYN en bancos distintos de BNB y BSB, convertido a BYN). La portada p\u00fablica de ProxyLite sigue anunciando PayPal, criptomonedas y Payeer y sus preguntas frecuentes mencionan QIWI, pero ninguna apareci\u00f3 en nuestra cuenta."
           },
           "rating": {
             "reviewed_on": "2026-12-03",
@@ -28562,7 +28562,7 @@
           "status": "active",
           "priority": 4,
           "website": "https://proxylite.ru",
-          "description": "ProxyLite monetizes your internet traffic by sharing bandwidth with verified organizations. Works on both residential and VPS/datacenter connections. Simple setup requiring only a user ID from the dashboard. Offers a generous 15% lifetime referral commission. Check Withdrawals before deploying. One account showed only Sberbank, phone top-ups in Russia and selected CIS countries, YooMoney and Belarusian cards. PayPal and crypto were absent. The minimum is unverified.\n",
+          "description": "ProxyLite monetizes your internet traffic by sharing bandwidth with verified organizations. Works on both residential and VPS/datacenter connections. Simple setup requiring only a user ID from the dashboard. Offers a generous 15% lifetime referral commission. Check Withdrawals before deploying. Our account (checked 2026-12-31) showed only Sberbank (1,000 coins / 10 RUB min, RF citizens only), phone top-ups in Russia and selected CIS countries (1,000 coins / 10 RUB min; 3,000 coins / 30 RUB in some CIS countries), YooMoney (1,000 coins / 10 RUB min, all countries) and Belarusian cards (30,000 coins / 300 RUB min). ProxyLite's public homepage still advertises PayPal, crypto and Payeer, but our account did not offer them.\n",
           "short_description": "Bandwidth sharing - 15% lifetime referral, works on VPS",
           "referral": {
             "signup_url": "https://proxylite.ru/?r=KMUPRZIZ",
@@ -28608,7 +28608,7 @@
               "yoomoney",
               "belarusian_cards"
             ],
-            "minimum_payout": "",
+            "minimum_payout": "1,000 coins (10 RUB); Belarusian cards 30,000 coins (300 RUB)",
             "currency": "USD",
             "frequency": "On request"
           },
@@ -28633,7 +28633,7 @@
           },
           "payout": {
             "model": "unknown",
-            "notes": "Not yet determined: CashPilotClub has not checked yet where this service keeps your earnings."
+            "notes": "Checked 2026-12-31 in our ProxyLite account (100 coins = 1 RUB): Sberbank (1,000 coins / 10 RUB min, 0% fee, Russian Federation citizens only), phone top-ups for Russia and selected CIS countries (1,000 coins / 10 RUB min; 3,000 coins / 30 RUB for some CIS countries, 0% fee), YooMoney (1,000 coins / 10 RUB min, 0% fee, all countries), and Belarusian Visa/MasterCard/Belcard cards (30,000 coins / 300 RUB min, 0% fee or 1.5 BYN for banks other than BNB and BSB, converted to BYN). ProxyLite's public homepage still advertises PayPal, crypto and Payeer, and its FAQ mentions QIWI, but none of those appeared in our account."
           },
           "rating": {
             "reviewed_on": "2026-12-03",

@@ -53,7 +53,7 @@ Setup and configuration for every service CashPilotClub supports.
 | [Peer2Profit](peer2profit.md) | — | Docker | $2 | dead |
 | [ProxyBase](proxybase.md) | — | Docker | $0.20 | active |
 | [ProxyBase Markets](proxybase-xyz.md) | — | Docker | $1 | active |
-| [ProxyLite](proxylite.md) | — | Docker | — | active |
+| [ProxyLite](proxylite.md) | — | Docker | 1,000 coins (10 RUB); Belarusian cards 30,000 coins (300 RUB) | active |
 | [ProxyRack](proxyrack.md) | — | Docker | $20 | active |
 | [Repocket](repocket.md) | Residential IP | Docker | $4 ($2 after the first payout) | dead |
 | [SpeedShare](speedshare.md) | Residential IP | Docker | $5 | dead |

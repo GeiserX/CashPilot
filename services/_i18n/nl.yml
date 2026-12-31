@@ -3122,8 +3122,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "De verkopers-CLI vermeldt de MIT-licentie."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite laat je geld verdienen aan je internetverkeer door bandbreedte te delen met geverifieerde organisaties. Werkt op zowel residentiële als VPS-/datacenterverbindingen. Eenvoudige installatie waarvoor alleen een gebruikers-ID uit het dashboard nodig is. Biedt een royale levenslange verwijzingscommissie van 15%. Controleer de uitbetalingsopties vóór installatie. Eén account toonde alleen Sberbank, beltegoed in Rusland en enkele GOS-landen, YooMoney en Belarussische kaarten. PayPal en crypto ontbraken. Het minimumbedrag is onbevestigd.\n"
-  source: "dbfc0486ea9a"
+  text: "ProxyLite laat je geld verdienen aan je internetverkeer door bandbreedte te delen met geverifieerde organisaties. Werkt op zowel residentiële als VPS-/datacenterverbindingen. Eenvoudige installatie waarvoor alleen een gebruikers-ID uit het dashboard nodig is. Biedt een royale levenslange verwijzingscommissie van 15%. Controleer de uitbetalingsopties vóór installatie. Ons account (gecontroleerd op 2026-12-31) toonde alleen Sberbank (min. 1.000 munten / 10 RUB, alleen burgers van de Russische Federatie), beltegoed in Rusland en enkele GOS-landen (min. 1.000 munten / 10 RUB; 3.000 munten / 30 RUB in sommige GOS-landen), YooMoney (min. 1.000 munten / 10 RUB, alle landen) en Belarussische kaarten (min. 30.000 munten / 300 RUB). De openbare startpagina van ProxyLite adverteert nog steeds met PayPal, crypto en Payeer, maar ons account bood die niet aan.\n"
+  source: "4b082c1739bf"
 proxylite.short_description:
   text: "Bandbreedte delen - levenslang 15% voor doorverwijzingen, werkt op VPS"
   source: "25e7184f582e"
@@ -3136,12 +3136,15 @@ proxylite.docker.env.USER_ID.description:
 proxylite.earnings.notes:
   text: "Residentiële IP-adressen verdienen meer. VPS-/datacenterverbindingen worden geaccepteerd tegen lagere tarieven."
   source: "d4c0149d1143"
+proxylite.payment.minimum_payout:
+  text: "1.000 munten (10 RUB); Belarussische kaarten 30.000 munten (300 RUB)"
+  source: "773d500ee168"
 proxylite.payment.frequency:
   text: "Op aanvraag"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "Nog niet vastgesteld: CashPilotClub heeft nog niet nagekeken waar deze dienst je inkomsten bewaart."
-  source: "35306ed1b582"
+  text: "Gecontroleerd op 2026-12-31 in ons ProxyLite-account (100 munten = 1 RUB): Sberbank (min. 1.000 munten / 10 RUB, 0% kosten, alleen burgers van de Russische Federatie), beltegoed voor Rusland en enkele GOS-landen (min. 1.000 munten / 10 RUB; 3.000 munten / 30 RUB voor sommige GOS-landen, 0% kosten), YooMoney (min. 1.000 munten / 10 RUB, 0% kosten, alle landen) en Belarussische Visa/MasterCard/Belcard-kaarten (min. 30.000 munten / 300 RUB, 0% kosten of 1,5 BYN voor andere banken dan BNB en BSB, omgerekend naar BYN). De openbare startpagina van ProxyLite adverteert nog steeds met PayPal, crypto en Payeer en de FAQ noemt QIWI, maar geen van die opties verscheen in ons account."
+  source: "550fa0a40631"
 proxylite.referral.bonus.referrer:
   text: "Levenslang 15% van hun inkomsten"
   source: "3168431b6644"

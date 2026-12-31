@@ -1,5 +1,5 @@
 ---
-source_hash: ea8e7bda88e4
+source_hash: 83dc46050e22
 ---
 # ProxyLite { #proxylite }
 
@@ -17,11 +17,11 @@ ProxyLite monetizza il tuo traffico internet condividendo la banda con organizza
 
 | Metrica | Valore |
 |--------|-------|
-| Pagamento minimo | — |
+| Pagamento minimo | 1.000 monete (10 RUB); carte bielorusse 30.000 monete (300 RUB) |
 | Frequenza dei pagamenti | Su richiesta |
 | Metodi di pagamento | Sberbank, ricarica telefonica (Russia e alcuni paesi della CSI), YooMoney, Visa/Mastercard/Belcard (BY) |
 
-> Verifica le opzioni di prelievo prima di avviare il servizio. La lista si basa su un solo account, senza PayPal né criptovalute. Il minimo non è confermato. Ricarica telefonica — Russia e alcuni paesi della CSI.
+> Verifica le opzioni di prelievo prima di avviare il servizio. Il nostro account (verificato il 2026-12-31, 100 monete = 1 RUB) mostrava solo quattro opzioni: Sberbank (min. 1.000 monete / 10 RUB, commissione 0%, solo cittadini della Federazione Russa), ricariche telefoniche per Russia, Bielorussia, Kazakistan e alcuni paesi della CSI (min. 1.000 monete / 10 RUB; 3.000 monete / 30 RUB in alcuni paesi della CSI, commissione 0%), YooMoney (min. 1.000 monete / 10 RUB, commissione 0%, disponibile per i cittadini di tutti i paesi) e carte bielorusse Visa/MasterCard/Belcard (min. 30.000 monete / 300 RUB, commissione 0% o 1,5 BYN per banche diverse da BNB e BSB, convertito in BYN). La homepage pubblica di ProxyLite pubblicizza ancora PayPal, criptovalute (Bitcoin) e Payeer e le FAQ citano QIWI, ma nessuna di queste opzioni è comparsa nel nostro account.
 
 > Gli IP residenziali guadagnano di più. Le connessioni VPS e datacenter sono accettate a tariffe inferiori.
 

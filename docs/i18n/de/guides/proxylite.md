@@ -1,5 +1,5 @@
 ---
-source_hash: ea8e7bda88e4
+source_hash: 83dc46050e22
 ---
 # ProxyLite { #proxylite }
 
@@ -17,11 +17,11 @@ ProxyLite macht deinen Internetverkehr zu Geld, indem du Bandbreite mit geprüft
 
 | Kennzahl | Wert |
 |--------|-------|
-| Mindestauszahlung | — |
+| Mindestauszahlung | 1.000 Coins (10 RUB); belarussische Karten 30.000 Coins (300 RUB) |
 | Auszahlungshäufigkeit | Auf Anfrage |
 | Zahlungsmethoden | Sberbank, Handyguthaben (Russland und ausgewählte GUS-Staaten), YooMoney, Visa/Mastercard/Belcard (BY) |
 
-> Prüfe vor dem Start die Auszahlungsoptionen. Die Liste beruht auf einem einzigen Konto. Dort fehlten PayPal und Kryptowährungen. Der Mindestbetrag ist unbestätigt. Handyguthaben — Russland und ausgewählte GUS-Staaten.
+> Prüfe vor dem Start die Auszahlungsoptionen. Unser Konto (geprüft am 2026-12-31, 100 Coins = 1 RUB) zeigte nur vier Optionen: Sberbank (mind. 1.000 Coins / 10 RUB, 0% Gebühr, nur Bürger der Russischen Föderation), Handyguthaben für Russland, Belarus, Kasachstan und ausgewählte GUS-Staaten (mind. 1.000 Coins / 10 RUB; 3.000 Coins / 30 RUB in einigen GUS-Staaten, 0% Gebühr), YooMoney (mind. 1.000 Coins / 10 RUB, 0% Gebühr, verfügbar für Bürger aller Länder) sowie belarussische Visa/MasterCard/Belcard-Karten (mind. 30.000 Coins / 300 RUB, 0% Gebühr bzw. 1,5 BYN für andere Banken als BNB und BSB, Umrechnung in BYN). Die öffentliche ProxyLite-Startseite wirbt weiterhin mit PayPal, Krypto (Bitcoin) und Payeer und die FAQ erwähnen QIWI, doch keine dieser Optionen erschien in unserem Konto.
 
 > Residential-IPs verdienen mehr. VPS- und Rechenzentrumsverbindungen werden zu niedrigeren Sätzen akzeptiert.
 

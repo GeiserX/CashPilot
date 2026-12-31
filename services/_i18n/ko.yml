@@ -3122,8 +3122,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "판매자 CLI는 MIT 라이선스를 명시합니다."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite는 인증된 기관과 대역폭을 공유하여 인터넷 트래픽으로 수익을 냅니다. 가정용과 VPS/데이터 센터 연결 모두에서 작동합니다. 대시보드의 사용자 ID만 있으면 되는 간단한 설정입니다. 평생 15%라는 넉넉한 추천 수수료를 제공합니다. 배포 전에 출금 옵션을 확인하세요. 한 계정에서는 Sberbank, 러시아 및 일부 CIS 국가의 휴대폰 충전, YooMoney, 벨라루스 카드만 표시되었습니다. PayPal과 암호화폐는 없었습니다. 최소 출금액은 확인되지 않았습니다.\n"
-  source: "dbfc0486ea9a"
+  text: "ProxyLite는 인증된 기관과 대역폭을 공유하여 인터넷 트래픽으로 수익을 냅니다. 가정용과 VPS/데이터 센터 연결 모두에서 작동합니다. 대시보드의 사용자 ID만 있으면 되는 간단한 설정입니다. 평생 15%라는 넉넉한 추천 수수료를 제공합니다. 배포 전에 출금 옵션을 확인하세요. 당사 계정(2026-12-31 확인)에서는 Sberbank(최소 1,000코인 / 10 RUB, 러시아 연방 시민 전용), 러시아 및 일부 CIS 국가 휴대폰 충전(최소 1,000코인 / 10 RUB, 일부 CIS 국가는 3,000코인 / 30 RUB), YooMoney(최소 1,000코인 / 10 RUB, 모든 국가 지원), 벨라루스 카드(최소 30,000코인 / 300 RUB)만 표시되었습니다. ProxyLite 공개 홈페이지에는 여전히 PayPal, 암호화폐, Payeer가 안내되어 있지만 당사 계정에서는 제공되지 않았습니다.\n"
+  source: "4b082c1739bf"
 proxylite.short_description:
   text: "대역폭 공유 - 평생 15% 추천 보상, VPS에서 작동"
   source: "25e7184f582e"
@@ -3136,12 +3136,15 @@ proxylite.docker.env.USER_ID.description:
 proxylite.earnings.notes:
   text: "가정용 IP가 더 많이 법니다. VPS/데이터 센터 연결은 더 낮은 요율로 허용됩니다."
   source: "d4c0149d1143"
+proxylite.payment.minimum_payout:
+  text: "1,000코인(10 RUB); 벨라루스 카드 30,000코인(300 RUB)"
+  source: "773d500ee168"
 proxylite.payment.frequency:
   text: "요청 시"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "아직 정해지지 않았습니다. CashPilotClub이 이 서비스가 수익을 어디에 보관하는지 아직 확인하지 않았습니다."
-  source: "35306ed1b582"
+  text: "2026-12-31 당사 ProxyLite 계정에서 확인(100코인 = 1 RUB): Sberbank(최소 1,000코인 / 10 RUB, 수수료 0%, 러시아 연방 시민 전용), 러시아 및 일부 CIS 국가 휴대폰 충전(최소 1,000코인 / 10 RUB, 일부 CIS 국가는 3,000코인 / 30 RUB, 수수료 0%), YooMoney(최소 1,000코인 / 10 RUB, 수수료 0%, 모든 국가), 벨라루스 Visa/MasterCard/Belcard 카드(최소 30,000코인 / 300 RUB, 수수료 0%, BNB·BSB 외 은행은 1.5 BYN, BYN으로 환전). ProxyLite 공개 홈페이지에는 여전히 PayPal, 암호화폐, Payeer가 표시되고 FAQ에는 QIWI가 언급되어 있지만 당사 계정에는 어느 것도 나타나지 않았습니다."
+  source: "550fa0a40631"
 proxylite.referral.bonus.referrer:
   text: "추천한 사용자 수익의 15%, 평생"
   source: "3168431b6644"

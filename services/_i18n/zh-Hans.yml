@@ -3122,8 +3122,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "卖方 CLI 声明采用 MIT 许可证。"
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite 通过与经过验证的机构共享带宽，让你的网络流量变现。住宅网络和 VPS/数据中心网络均可使用。设置简单，只需仪表板中的用户 ID。提供丰厚的 15% 终身推荐佣金。 部署前请检查提现选项。一个账户中仅显示 Sberbank、俄罗斯和部分独联体国家的手机充值、YooMoney 以及白俄罗斯银行卡。没有 PayPal 或加密货币选项。最低提现金额尚未核实。\n"
-  source: "dbfc0486ea9a"
+  text: "ProxyLite 通过与经过验证的机构共享带宽，让你的网络流量变现。住宅网络和 VPS/数据中心网络均可使用。设置简单，只需仪表板中的用户 ID。提供丰厚的 15% 终身推荐佣金。 部署前请检查提现选项。我们的账户（2026-12-31 核实）仅显示 Sberbank（最低 1,000 币 / 10 RUB，仅限俄罗斯联邦公民）、俄罗斯和部分独联体国家的手机充值（最低 1,000 币 / 10 RUB；部分独联体国家为 3,000 币 / 30 RUB）、YooMoney（最低 1,000 币 / 10 RUB，所有国家可用）以及白俄罗斯银行卡（最低 30,000 币 / 300 RUB）。ProxyLite 公开主页仍宣传 PayPal、加密货币和 Payeer，但我们的账户中并未提供。\n"
+  source: "4b082c1739bf"
 proxylite.short_description:
   text: "带宽共享 - 15% 终身推荐佣金，可在 VPS 上运行"
   source: "25e7184f582e"
@@ -3136,12 +3136,15 @@ proxylite.docker.env.USER_ID.description:
 proxylite.earnings.notes:
   text: "住宅 IP 收益更高。接受 VPS/数据中心网络，但费率较低。"
   source: "d4c0149d1143"
+proxylite.payment.minimum_payout:
+  text: "1,000 币（10 RUB）；白俄罗斯银行卡 30,000 币（300 RUB）"
+  source: "773d500ee168"
 proxylite.payment.frequency:
   text: "按需申请"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "尚未确定：CashPilotClub 尚未核实此服务把你的收益存放在哪里。"
-  source: "35306ed1b582"
+  text: "2026-12-31 在我们的 ProxyLite 账户中核实（100 币 = 1 RUB）：Sberbank（最低 1,000 币 / 10 RUB，0% 手续费，仅限俄罗斯联邦公民）、俄罗斯和部分独联体国家手机充值（最低 1,000 币 / 10 RUB；部分独联体国家为 3,000 币 / 30 RUB，0% 手续费）、YooMoney（最低 1,000 币 / 10 RUB，0% 手续费，所有国家可用）以及白俄罗斯 Visa/MasterCard/Belcard 银行卡（最低 30,000 币 / 300 RUB，0% 手续费，BNB 和 BSB 以外的银行收取 1.5 BYN，按 BYN 结算）。ProxyLite 公开主页仍宣传 PayPal、加密货币和 Payeer，FAQ 中也提到 QIWI，但这些方式均未出现在我们的账户中。"
+  source: "550fa0a40631"
 proxylite.referral.bonus.referrer:
   text: "终身获得其收益的 15%"
   source: "3168431b6644"

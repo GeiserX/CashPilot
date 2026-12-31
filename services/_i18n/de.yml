@@ -3122,8 +3122,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "Die Verkäufer-CLI gibt die MIT-Lizenz an."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite macht deinen Internetverkehr zu Geld, indem es Bandbreite mit geprüften Organisationen teilt. Funktioniert sowohl mit privaten Anschlüssen als auch mit VPS-/Rechenzentrumsanschlüssen. Einfache Einrichtung, nur eine User-ID aus dem Dashboard ist nötig. Bietet eine großzügige lebenslange Empfehlungsprovision von 15%. Prüfe vor dem Start die Auszahlungsoptionen. Ein Konto zeigte nur Sberbank, Handyguthaben in Russland und ausgewählten GUS-Staaten, YooMoney und belarussische Karten. PayPal und Kryptowährungen fehlten. Der Mindestbetrag ist unbestätigt.\n"
-  source: "dbfc0486ea9a"
+  text: "ProxyLite macht deinen Internetverkehr zu Geld, indem es Bandbreite mit geprüften Organisationen teilt. Funktioniert sowohl mit privaten Anschlüssen als auch mit VPS-/Rechenzentrumsanschlüssen. Einfache Einrichtung, nur eine User-ID aus dem Dashboard ist nötig. Bietet eine großzügige lebenslange Empfehlungsprovision von 15%. Prüfe vor dem Start die Auszahlungsoptionen. Unser Konto (geprüft am 2026-12-31) zeigte nur Sberbank (mind. 1.000 Coins / 10 RUB, nur Bürger der Russischen Föderation), Handyguthaben in Russland und ausgewählten GUS-Staaten (mind. 1.000 Coins / 10 RUB; 3.000 Coins / 30 RUB in einigen GUS-Staaten), YooMoney (mind. 1.000 Coins / 10 RUB, alle Länder) und belarussische Karten (mind. 30.000 Coins / 300 RUB). Die öffentliche ProxyLite-Startseite wirbt weiterhin mit PayPal, Krypto und Payeer, aber unser Konto bot sie nicht an.\n"
+  source: "4b082c1739bf"
 proxylite.short_description:
   text: "Bandbreite teilen - 15% lebenslange Empfehlungsprovision, funktioniert auf VPS"
   source: "25e7184f582e"
@@ -3136,12 +3136,15 @@ proxylite.docker.env.USER_ID.description:
 proxylite.earnings.notes:
   text: "Residential-IPs verdienen mehr. VPS-/Rechenzentrumsanschlüsse werden zu niedrigeren Sätzen akzeptiert."
   source: "d4c0149d1143"
+proxylite.payment.minimum_payout:
+  text: "1.000 Coins (10 RUB); belarussische Karten 30.000 Coins (300 RUB)"
+  source: "773d500ee168"
 proxylite.payment.frequency:
   text: "Auf Anfrage"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "Noch nicht ermittelt: CashPilotClub hat noch nicht geprüft, wo dieser Dienst deine Einnahmen aufbewahrt."
-  source: "35306ed1b582"
+  text: "Geprüft am 2026-12-31 in unserem ProxyLite-Konto (100 Coins = 1 RUB): Sberbank (mind. 1.000 Coins / 10 RUB, 0% Gebühr, nur Bürger der Russischen Föderation), Handyguthaben für Russland und ausgewählte GUS-Staaten (mind. 1.000 Coins / 10 RUB; 3.000 Coins / 30 RUB für einige GUS-Staaten, 0% Gebühr), YooMoney (mind. 1.000 Coins / 10 RUB, 0% Gebühr, alle Länder) sowie belarussische Visa/MasterCard/Belcard-Karten (mind. 30.000 Coins / 300 RUB, 0% Gebühr bzw. 1,5 BYN für andere Banken als BNB und BSB, Umrechnung in BYN). Die öffentliche ProxyLite-Startseite wirbt weiterhin mit PayPal, Krypto und Payeer und die FAQ erwähnen QIWI, doch keine dieser Optionen erschien in unserem Konto."
+  source: "550fa0a40631"
 proxylite.referral.bonus.referrer:
   text: "15% ihrer Einnahmen, lebenslang"
   source: "3168431b6644"

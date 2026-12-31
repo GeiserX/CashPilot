@@ -3122,8 +3122,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "La CLI de vendedor declara la licencia MIT."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite monetiza tu tráfico de internet compartiendo ancho de banda con organizaciones verificadas. Funciona tanto con conexiones residenciales como de VPS/centros de datos. Configuración sencilla: solo necesitas un ID de usuario del panel. Ofrece una generosa comisión de referido del 15% de por vida. Comprueba las opciones de retiro antes de instalar. Una cuenta mostró solo Sberbank, recargas móviles en Rusia y algunos países de la CEI, YooMoney y tarjetas bielorrusas. No había PayPal ni criptomonedas. El mínimo no está confirmado.\n"
-  source: "dbfc0486ea9a"
+  text: "ProxyLite monetiza tu tráfico de internet compartiendo ancho de banda con organizaciones verificadas. Funciona tanto con conexiones residenciales como de VPS/centros de datos. Configuración sencilla: solo necesitas un ID de usuario del panel. Ofrece una generosa comisión de referido del 15% de por vida. Comprueba las opciones de retiro antes de instalar. Nuestra cuenta (comprobada el 2026-12-31) mostró solo Sberbank (mín. 1.000 monedas / 10 RUB, solo ciudadanos de la Federación Rusa), recargas móviles en Rusia y algunos países de la CEI (mín. 1.000 monedas / 10 RUB; 3.000 monedas / 30 RUB en algunos países de la CEI), YooMoney (mín. 1.000 monedas / 10 RUB, todos los países) y tarjetas bielorrusas (mín. 30.000 monedas / 300 RUB). La portada pública de ProxyLite sigue anunciando PayPal, criptomonedas y Payeer, pero nuestra cuenta no los ofrecía.\n"
+  source: "4b082c1739bf"
 proxylite.short_description:
   text: "Ancho de banda compartido: 15% de referido de por vida, funciona en VPS"
   source: "25e7184f582e"
@@ -3136,12 +3136,15 @@ proxylite.docker.env.USER_ID.description:
 proxylite.earnings.notes:
   text: "Las IP residenciales ganan más. Se aceptan conexiones de VPS/centros de datos con tarifas más bajas."
   source: "d4c0149d1143"
+proxylite.payment.minimum_payout:
+  text: "1.000 monedas (10 RUB); tarjetas bielorrusas 30.000 monedas (300 RUB)"
+  source: "773d500ee168"
 proxylite.payment.frequency:
   text: "Bajo petición"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "Aún sin determinar: CashPilotClub todavía no ha comprobado dónde guarda este servicio tus ganancias."
-  source: "35306ed1b582"
+  text: "Comprobado el 2026-12-31 en nuestra cuenta de ProxyLite (100 monedas = 1 RUB): Sberbank (mín. 1.000 monedas / 10 RUB, 0% comisión, solo ciudadanos de la Federación Rusa), recargas móviles para Rusia y algunos países de la CEI (mín. 1.000 monedas / 10 RUB; 3.000 monedas / 30 RUB en algunos países de la CEI, 0% comisión), YooMoney (mín. 1.000 monedas / 10 RUB, 0% comisión, todos los países) y tarjetas bielorrusas Visa/MasterCard/Belcard (mín. 30.000 monedas / 300 RUB, 0% comisión o 1,5 BYN en bancos distintos de BNB y BSB, convertido a BYN). La portada pública de ProxyLite sigue anunciando PayPal, criptomonedas y Payeer y sus preguntas frecuentes mencionan QIWI, pero ninguna apareció en nuestra cuenta."
+  source: "550fa0a40631"
 proxylite.referral.bonus.referrer:
   text: "15% de sus ganancias de por vida"
   source: "3168431b6644"
