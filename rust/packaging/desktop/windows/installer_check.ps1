@@ -29,6 +29,9 @@ as it was. The same goes for a held uninstaller, an entry that nobody may write,
 place already when its uninstaller cannot follow, and a second setup. When all is free again, the
 same setup must succeed.
 
+During an upgrade the check holds the old program for one second after Windows lists the
+new version. Both old files must be gone when the setup ends.
+
 A setup is then ended right after it replaced the first file. A setup that refuses after that must
 leave a program and its uninstaller, and one that may go on must install everything. Files of the
 user that end with .old and .new stay.
@@ -438,7 +441,15 @@ function Check-Refused([string] $why) {
 function Get-ExitCode([string] $file, [string[]] $arguments) {
     $p = Start-Process -FilePath $file -ArgumentList $arguments -PassThru
     $null = $p.Handle
-    if ($p.WaitForExit(120000)) { return $p.ExitCode }
+    if ($p.WaitForExit(120000)) {
+        if ($env:CPD_SETUP_CHECK_STOP -eq '1') {
+            $log = Join-Path $env:TEMP "cashpilot-stop-$($p.Id).txt"
+            $stopCode = Get-Content -Raw $log -ErrorAction SilentlyContinue
+            Check (![string]::IsNullOrEmpty($stopCode)) "StopInstalledCopies returned $stopCode"
+            Remove-Item -Force $log -ErrorAction SilentlyContinue
+        }
+        return $p.ExitCode
+    }
     $p.Kill()
     'no end'
 }
@@ -553,6 +564,35 @@ function Check-SecondFileBlocked {
     Remove-Item -Force "$uninstaller.$new" -ErrorAction SilentlyContinue
     Check ($p.ExitCode -eq 68) "setup while the uninstaller cannot follow: it exits 68 (got $($p.ExitCode))"
     Check-Same $before 'setup while the uninstaller cannot follow'
+}
+
+# Hold the staged uninstaller until we have the old program open. Otherwise the setup can
+# finish between the rename and the check opening the file.
+function Check-BrieflyHeldProgram {
+    Seed-EarlierVersion '{"mode":"lead"}'
+    Confirm-StandIn
+    $p, $staged = Start-SetupThatStopsHalfway
+    try {
+        while (-not (Test-Path "$exe.$kept") -and -not $p.HasExited) { Start-Sleep -Milliseconds 5 }
+        $held = [IO.File]::Open("$exe.$kept", 'Open', 'Read', 'Read')
+    }
+    finally { if ($staged) { $staged.Dispose() } }
+    try {
+        while (-not $p.HasExited -and (Get-ItemProperty $uninstKey).DisplayVersion -eq '2.3.0') {
+            Start-Sleep -Milliseconds 5
+        }
+        # A single delete, as in the old setup, must fail while this handle is open.
+        $blocked = $false
+        try { [IO.File]::Delete("$exe.$kept") }
+        catch [IO.IOException] { $blocked = ($_.Exception.HResult -band 0xffff) -eq 32 }
+        Check $blocked 'a single delete of the kept program fails with a sharing violation'
+        Start-Sleep -Milliseconds 1000
+    }
+    finally { $held.Dispose() }
+    if (-not $p.WaitForExit(120000)) { $p.Kill(); throw 'the upgrade did not finish' }
+    Check ($p.ExitCode -eq 0) "the upgrade exits 0 after the old program is free (got $($p.ExitCode))"
+    Check-Installed
+    Check-NewFiles
 }
 
 # The setup ends right after it replaced the program and renamed the old uninstaller. When it was
@@ -728,6 +768,7 @@ function Check-HelperTask {
     Confirm-StandIn
     $held = [IO.File]::Open($exe, 'Open', 'Read', 'Read')
     try {
+        $env:CPD_SETUP_CHECK_STOP = '1'
         foreach ($name in 'setup', 'uninstall') {
             $what = "$name while another program holds the file and the helper runs"
             $old = (Get-AppProcess)[0].ProcessId
@@ -741,7 +782,10 @@ function Check-HelperTask {
             if ($after -cne $before) { Write-Host "before:`n$before`nafter:`n$after" }
         }
     }
-    finally { $held.Dispose() }
+    finally {
+        Remove-Item Env:CPD_SETUP_CHECK_STOP -ErrorAction SilentlyContinue
+        $held.Dispose()
+    }
 
     $old = (Get-AppProcess)[0].ProcessId
     Install-App
@@ -951,6 +995,10 @@ try {
         Check-Installed
         Check-NewFiles
         Check-TwoSetups
+    }
+
+    Start-Section 'the old program stays open briefly after the upgrade' {
+        Check-BrieflyHeldProgram
     }
 
     Start-Section 'a setup that was ended halfway' {
