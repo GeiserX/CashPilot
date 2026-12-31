@@ -20,6 +20,8 @@ mod helper;
 #[cfg(feature = "gui")]
 mod money;
 #[cfg(feature = "gui")]
+mod secure_vm;
+#[cfg(feature = "gui")]
 mod services;
 #[cfg(feature = "gui")]
 mod shell;

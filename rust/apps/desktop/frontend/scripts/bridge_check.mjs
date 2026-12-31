@@ -54,6 +54,11 @@ const error = await rejection(app.GetAppState());
 assert.ok(error instanceof Error && error.message === "app is still starting");
 assert.equal(sent.length, 1, "a failed call is not repeated");
 
+// Rust says that this system has nothing for the call: the screens hear the same as below.
+answer = () => Promise.reject("not_ready");
+const elsewhere = await rejection(app.GetAppState());
+assert.ok(elsewhere instanceof app.NotReady && elsewhere.message === NOT_READY);
+
 // Not ready: refused before anything is sent, with a text that says so.
 sent = [];
 answer = async () => [];

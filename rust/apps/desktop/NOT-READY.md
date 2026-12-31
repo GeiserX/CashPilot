@@ -29,7 +29,7 @@ from a server yet.
 | `serverCommands` | always null | worker API |  |
 | `route` | no proxy is read, no data limit of a proxy is enforced, and no alert says that one is reached; `proxied` is not sent | usage and proxy loops | proxiedOnly |
 | `stateRestore` | no backup of a service can be put back | service data backup |  |
-| `secureVm` | the Secure VM cannot be installed, used or removed | Secure VM |  |
+| `secureVm` | on Linux no earner can be put in the Secure VM; on macOS and Windows it cannot be installed, used or removed | Secure VM |  |
 
 `*`: each item that is there is real, and some can be missing.
 

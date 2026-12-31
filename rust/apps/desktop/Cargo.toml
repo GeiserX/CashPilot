@@ -17,6 +17,8 @@ gui = [
     "dep:cashpilot-desktop-usage",
     "dep:cashpilot-desktop-winsetup",
     "dep:cashpilot-i18n",
+    "dep:cashpilot-securevm-core",
+    "dep:cashpilot-securevm-linux",
     "dep:chrono",
     "dep:gtk",
     "dep:objc2",
@@ -47,6 +49,7 @@ cashpilot-desktop-start = { path = "../../crates/desktop-start", optional = true
 cashpilot-desktop-usage = { path = "../../crates/desktop-usage", optional = true }
 cashpilot-desktop-shell = { path = "../../crates/desktop-shell" }
 cashpilot-desktop-winsetup = { path = "../../crates/desktop-winsetup", optional = true }
+cashpilot-securevm-core = { path = "../../crates/securevm-core", optional = true }
 cashpilot-securevm-macos = { path = "../../crates/securevm-macos" }
 cashpilot-securevm-windows = { path = "../../crates/securevm-windows" }
 cashpilot-i18n = { path = "../../crates/i18n", optional = true }
@@ -73,6 +76,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_
 rfd = { version = "=0.18.0", default-features = false, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+cashpilot-securevm-linux = { path = "../../crates/securevm-linux", optional = true }
 gtk = { version = "0.19", optional = true }
 
 [build-dependencies]
