@@ -9195,7 +9195,10 @@ const CP = (() => {
   // repository becomes clickable; anything else is shown as text.
   function proxyPolicyLink(url) {
     const text = escapeHtml(url);
-    return String(url || '').startsWith('https://github.com/GeiserX/CashPilot/')
+    const link = String(url || '');
+    const ours = link.startsWith('https://github.com/GeiserX/CashPilot/')
+      || link.startsWith('https://github.com/GeiserX/CashPilot-Club/');
+    return ours && new URL(link).href === link
       ? `<a href="${text}" target="_blank" rel="noopener">${text}</a>`
       : text;
   }
