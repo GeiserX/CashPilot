@@ -17,9 +17,9 @@ ProxyLite pozwala zarabiać na ruchu internetowym przez udostępnianie przepusto
 
 | Wskaźnik | Wartość |
 |--------|-------|
-| Minimalna wypłata | 5 $ |
+| Minimalna wypłata | — |
 | Częstotliwość wypłat | Na żądanie |
-| Metody płatności | Kryptowaluty, PayPal |
+| Metody płatności | Sberbank, doładowanie telefonu (RU/CIS), YooMoney, Visa/Mastercard/Belcard (BY) |
 
 > Na domowych adresach IP zarobki są wyższe. Łącza VPS/centrów danych są akceptowane przy niższych stawkach.
 

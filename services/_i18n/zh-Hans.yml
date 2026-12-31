@@ -3164,15 +3164,12 @@ proxylite.rating.cons.3.text:
   text: "ProxyLite 的移动应用政策允许它收集流量日志、设备标识符以及出生日期等账户信息。"
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "最低 $5，通过加密货币或 PayPal 付款。"
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "ProxyLite 发布了 Docker 镜像 proxylite/proxyservice，并以较低费率接受数据中心网络。"
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "ProxyLite 写明其运营者是注册个体经营者 Ilya Petrov。条款可追溯到 2022 年。"
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "ProxyLite 的网站称该服务始于 2021 年。"
   source: "7faf2830e26d"
 proxyrack.description:

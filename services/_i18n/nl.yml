@@ -3164,15 +3164,12 @@ proxylite.rating.cons.3.text:
   text: "Het beleid van de mobiele app van ProxyLite staat toe dat het verkeerslogboeken, apparaat-ID's en accountgegevens zoals de geboortedatum verzamelt."
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "Een minimum van $5, via crypto of PayPal."
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "ProxyLite publiceert een Docker-image, proxylite/proxyservice, en accepteert datacenterverbindingen tegen een lager tarief."
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "ProxyLite noemt de geregistreerde zelfstandige ondernemer Ilya Petrov als exploitant. De voorwaarden dateren uit 2022."
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "Volgens de website van ProxyLite bestaat de dienst sinds 2021."
   source: "7faf2830e26d"
 proxyrack.description:

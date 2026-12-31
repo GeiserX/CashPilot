@@ -48,8 +48,8 @@ requirements:
   min_storage: ""
 
 payment:
-  methods: [crypto, paypal]
-  minimum_payout: "$5"
+  methods: [sberbank, phone_top_up, yoomoney, belarusian_cards]
+  minimum_payout: ""
   currency: USD
   frequency: "On request"
 
@@ -58,12 +58,12 @@ earnings:
   monthly_high: 3
   currency: USD
   per: "device"
-  notes: "Residential IPs earn more. VPS/datacenter connections accepted at lower rates."
+  notes: "Residential IPs earn more. VPS/datacenter connections accepted at lower rates. Check Withdrawals before deploying. One account showed only Sberbank, phone top-ups (Russia and selected CIS countries), YooMoney and Belarusian cards (Visa, Mastercard or Belcard). No PayPal or crypto option was visible. The minimum is unverified."
 
 cashout:
   method: redirect
   dashboard_url: "https://proxylite.ru/dashboard"
-  min_amount: 5.0
+  min_amount: null
   currency: USD
 
 platforms: [docker, windows, linux]
@@ -135,11 +135,6 @@ rating:
     source: https://proxylite.ru/privacy_policy.php?lang=en
     checked_on: "2026-12-03"
   pros:
-  - text: A $5 minimum, by crypto or PayPal.
-    criterion: payout_terms
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/proxylite.yml
-    checked_on: "2026-11-04"
   - text: ProxyLite publishes a Docker image, proxylite/proxyservice, and accepts datacentre connections
       at a lower rate.
     criterion: terms_fit

@@ -17,9 +17,9 @@ ProxyLite monetizza il tuo traffico internet condividendo la banda con organizza
 
 | Metrica | Valore |
 |--------|-------|
-| Pagamento minimo | 5 $ |
+| Pagamento minimo | — |
 | Frequenza dei pagamenti | Su richiesta |
-| Metodi di pagamento | Criptovalute, PayPal |
+| Metodi di pagamento | Sberbank, ricarica telefonica (RU/CIS), YooMoney, Visa/Mastercard/Belcard (BY) |
 
 > Gli IP residenziali guadagnano di più. Le connessioni VPS e datacenter sono accettate a tariffe inferiori.
 

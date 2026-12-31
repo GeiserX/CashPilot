@@ -17,9 +17,9 @@ ProxyLite kiếm tiền từ lưu lượng internet của bạn bằng cách chi
 
 | Chỉ số | Giá trị |
 |--------|-------|
-| Mức rút tối thiểu | $5 |
+| Mức rút tối thiểu | — |
 | Tần suất rút tiền | Khi có yêu cầu |
-| Phương thức thanh toán | Tiền mã hóa, PayPal |
+| Phương thức thanh toán | Sberbank, nạp tiền điện thoại (RU/CIS), YooMoney, Visa/Mastercard/Belcard (BY) |
 
 > IP dân cư kiếm được nhiều hơn. Kết nối VPS/trung tâm dữ liệu được chấp nhận với mức trả thấp hơn.
 

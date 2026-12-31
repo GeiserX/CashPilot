@@ -3164,15 +3164,12 @@ proxylite.rating.cons.3.text:
   text: "Polityka aplikacji mobilnej ProxyLite pozwala mu zbierać logi ruchu, identyfikatory urządzeń i dane konta, takie jak data urodzenia."
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "Minimum $5, w kryptowalutach lub przez PayPal."
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "ProxyLite publikuje obraz Docker, proxylite/proxyservice, i akceptuje łącza z centrów danych po niższej stawce."
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "ProxyLite podaje jako operatora zarejestrowanego jednoosobowego przedsiębiorcę Ilyę Petrova. Regulamin pochodzi z 2022 roku."
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "Strona ProxyLite datuje usługę na 2021 rok."
   source: "7faf2830e26d"
 proxyrack.description:
