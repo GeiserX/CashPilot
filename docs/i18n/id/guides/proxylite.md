@@ -21,6 +21,8 @@ ProxyLite memonetisasi lalu lintas internet Anda dengan berbagi bandwidth kepada
 | Frekuensi pembayaran | Atas permintaan |
 | Metode pembayaran | Sberbank, isi ulang pulsa (RU/CIS), YooMoney, Visa/Mastercard/Belcard (BY) |
 
+> Periksa opsi penarikan sebelum memasang. Daftar ini berasal dari satu akun yang tidak menawarkan PayPal atau kripto. Jumlah minimum belum dikonfirmasi.
+
 > IP residensial menghasilkan lebih banyak. Koneksi VPS/pusat data diterima dengan tarif lebih rendah.
 
 ## Persyaratan { #requirements }

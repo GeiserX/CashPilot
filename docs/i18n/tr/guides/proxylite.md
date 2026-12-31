@@ -21,6 +21,8 @@ ProxyLite, doğrulanmış kuruluşlarla bant genişliği paylaşarak internet tr
 | Ödeme sıklığı | Talep üzerine |
 | Ödeme yöntemleri | Sberbank, telefon yüklemesi (RU/CIS), YooMoney, Visa/Mastercard/Belcard (BY) |
 
+> Kurulumdan önce para çekme seçeneklerini kontrol edin. Liste, PayPal veya kripto seçeneği sunulmayan tek bir hesaba dayanıyor. Alt limit doğrulanmadı.
+
 > Konut IP'leri daha fazla kazandırır. VPS/veri merkezi bağlantıları daha düşük ücretlerle kabul edilir.
 
 ## Gereksinimler { #requirements }

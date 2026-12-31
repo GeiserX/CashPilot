@@ -3122,8 +3122,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "La CLI vendeur déclare la licence MIT."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite monétise votre trafic Internet en partageant votre bande passante avec des organisations vérifiées. Fonctionne sur les connexions résidentielles comme sur les connexions VPS/centre de données. Configuration simple qui ne demande qu'un ID utilisateur issu du tableau de bord. Propose une généreuse commission de parrainage de 15 % à vie.\n"
-  source: "9d0fe8c60b32"
+  text: "ProxyLite monétise votre trafic Internet en partageant votre bande passante avec des organisations vérifiées. Fonctionne sur les connexions résidentielles comme sur les connexions VPS/centre de données. Configuration simple qui ne demande qu'un ID utilisateur issu du tableau de bord. Propose une généreuse commission de parrainage de 15 % à vie. Vérifiez les retraits avant le déploiement. La liste provient d’un seul compte qui ne proposait ni PayPal ni cryptomonnaies. Le minimum reste à confirmer.\n"
+  source: "dbfc0486ea9a"
 proxylite.short_description:
   text: "Partage de bande passante - parrainage à 15 % à vie, fonctionne sur VPS"
   source: "25e7184f582e"

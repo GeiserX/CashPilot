@@ -3122,8 +3122,8 @@ proxybase-xyz.rating.pros.3.text:
   text: "A CLI de vendedor declara a licença MIT."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "O ProxyLite monetiza o seu tráfego de internet compartilhando largura de banda com organizações verificadas. Funciona tanto em conexões residenciais quanto em VPS/data center. Configuração simples, que exige apenas um ID de usuário do painel. Oferece uma comissão de indicação generosa de 15% para sempre.\n"
-  source: "9d0fe8c60b32"
+  text: "O ProxyLite monetiza o seu tráfego de internet compartilhando largura de banda com organizações verificadas. Funciona tanto em conexões residenciais quanto em VPS/data center. Configuração simples, que exige apenas um ID de usuário do painel. Oferece uma comissão de indicação generosa de 15% para sempre. Confira as opções de saque antes de instalar. A lista vem de uma única conta, sem opção de PayPal ou criptomoedas. O valor mínimo não foi confirmado.\n"
+  source: "dbfc0486ea9a"
 proxylite.short_description:
   text: "Compartilhamento de banda - indicação de 15% para sempre, funciona em VPS"
   source: "25e7184f582e"
