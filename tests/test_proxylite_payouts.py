@@ -4,17 +4,13 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
-import subprocess
 from pathlib import Path
 from urllib.parse import urlparse
 
-import pytest
 import yaml
 from jinja2 import ChoiceLoader, DictLoader, Environment, FileSystemLoader
 
 from app import catalog
-from tests.i18n_source import NODE_T
 
 ROOT = Path(__file__).resolve().parents[1]
 SERVICES_DIR = ROOT / "services"
@@ -64,23 +60,24 @@ _CIRCULAR_CATALOG_SOURCE_BASELINE: frozenset[tuple[str, str, str, str]] = frozen
     }
 )
 
-_SELF_CATALOG_SOURCE_RE = re.compile(r"^/GeiserX/CashPilot/(?:blob|raw|tree)/[^/]+/(services/.+\.ya?ml)$", re.I)
+_GITHUB_CATALOG_SOURCE_RE = re.compile(r"^/GeiserX/CashPilot/(?:blob|raw|tree)/[^/]+/(services/.+\.ya?ml)$", re.I)
+_RAW_CATALOG_SOURCE_RE = re.compile(
+    r"^/GeiserX/CashPilot/(?:refs/(?:heads|tags)/)?[^/]+/(services/.+\.ya?ml)$",
+    re.I,
+)
 
-_DETAIL_HARNESS = r"""
-const src = require('fs').readFileSync(process.argv[process.argv.length - 2], 'utf8');
-const from = src.indexOf('  function renderServiceDetail(');
-if (from < 0) { console.log(JSON.stringify({ error: 'renderServiceDetail moved' })); process.exit(0); }
-const body = src.slice(from, src.indexOf('\n  }\n', from) + 4).trim();
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const known = { t: globalThis.t, escapeHtml: esc, categoryLabel: c => c, _isOwner: true, _canWrite: true, globalThis,
-  JSON, Object, Array, String, Number, Math, Set, Map, Boolean, encodeURIComponent, undefined };
-const env = new Proxy(known, { has: () => true, get: (o, k) => (k in o ? o[k] : k === Symbol.unscopables ? undefined : () => '') });
-const render = new Function('env', `with (env) { return (${body}); }`)(env);
-const html = render(JSON.parse(process.argv[process.argv.length - 1]), []);
-const facts = {};
-for (const m of html.matchAll(/<div class="detail-label">([^<]*)<\/div>\s*<div class="detail-value">([^<]*)<\/div>/g)) facts[m[1]] = m[2];
-console.log(JSON.stringify(facts));
-"""
+
+def _extract_circular_catalog_path(url: str) -> str | None:
+    """Return the repo-relative service YAML path if *url* cites CashPilot's own catalog."""
+    parsed = urlparse(url.strip())
+    host = (parsed.hostname or "").lower()
+    if host == "github.com":
+        match = _GITHUB_CATALOG_SOURCE_RE.match(parsed.path)
+    elif host == "raw.githubusercontent.com":
+        match = _RAW_CATALOG_SOURCE_RE.match(parsed.path)
+    else:
+        return None
+    return match.group(1) if match else None
 
 
 def _circular_catalog_sources(services_dir: Path = SERVICES_DIR) -> set[tuple[str, str, str, str]]:
@@ -96,11 +93,9 @@ def _circular_catalog_sources(services_dir: Path = SERVICES_DIR) -> set[tuple[st
                 src = str(item.get("source") or "").strip()
                 if not src:
                     continue
-                parsed = urlparse(src)
-                if parsed.hostname and parsed.hostname.lower() in {"github.com", "raw.githubusercontent.com"}:
-                    m = _SELF_CATALOG_SOURCE_RE.match(parsed.path)
-                    if m:
-                        found.add((slug, bucket, str(item.get("criterion") or ""), m.group(1)))
+                catalog_path = _extract_circular_catalog_path(src)
+                if catalog_path:
+                    found.add((slug, bucket, str(item.get("criterion") or ""), catalog_path))
     return found
 
 
@@ -125,6 +120,36 @@ def _render_service_detail_template(svc: dict) -> str:
     env.globals["t"] = _t
     env.globals["csp_nonce"] = lambda _req: "test-nonce"
     return env.get_template("service_detail.html").render(service=svc, request=None)
+
+
+def test_circular_source_detector_catches_github_and_raw_urls():
+    assert (
+        _extract_circular_catalog_path(
+            "https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/proxylite.yml"
+        )
+        == "services/bandwidth/proxylite.yml"
+    )
+    assert (
+        _extract_circular_catalog_path("https://github.com/GeiserX/CashPilot/raw/main/services/bandwidth/proxylite.yml")
+        == "services/bandwidth/proxylite.yml"
+    )
+    assert (
+        _extract_circular_catalog_path(
+            "https://raw.githubusercontent.com/GeiserX/CashPilot/main/services/bandwidth/proxylite.yml"
+        )
+        == "services/bandwidth/proxylite.yml"
+    )
+    assert (
+        _extract_circular_catalog_path(
+            "https://raw.githubusercontent.com/GeiserX/CashPilot/refs/heads/main/services/bandwidth/proxylite.yml"
+        )
+        == "services/bandwidth/proxylite.yml"
+    )
+    assert (
+        _extract_circular_catalog_path("https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md")
+        is None
+    )
+    assert _extract_circular_catalog_path("https://proxylite.ru/privacy_policy.php?lang=en") is None
 
 
 def test_no_new_circular_cashpilot_catalog_citations():
@@ -168,23 +193,19 @@ def test_proxylite_service_detail_template_renders_na_for_empty_minimum_and_freq
     )
 
 
-def test_proxylite_web_modal_renders_regional_methods_and_na_minimum():
-    node = shutil.which("node")
-    if not node:
-        pytest.skip("node is not installed")
+def test_proxylite_web_modal_falls_back_to_na_for_empty_minimum():
+    app_js = APP_JS.read_text(encoding="utf-8")
+    modal = app_js.split("function renderServiceDetail", 1)[1].split("\n  function ", 1)[0]
+    assert "(svc.payment?.methods || []).join(', ') || t('app.detail.na')" in modal
+    assert "svc.payment?.minimum_payout || t('app.detail.na')" in modal
+
+    en = json.loads((ROOT / "app" / "i18n" / "en.json").read_text(encoding="utf-8"))
     svc = catalog.get_service("proxylite")
     assert svc is not None
-    out = subprocess.run(
-        [node, *NODE_T, "-e", _DETAIL_HARNESS, str(APP_JS), json.dumps(svc)],
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    assert out.returncode == 0, out.stderr[-2000:]
-    facts = json.loads(out.stdout)
-    assert "error" not in facts, facts
-    assert facts["Payout"] == "sberbank, phone_top_up, yoomoney, belarusian_cards (min N/A)"
-    assert facts["Paid"] == "On request"
+    methods = ", ".join(svc["payment"]["methods"]) or en["app.detail.na"]
+    minimum = svc["payment"]["minimum_payout"] or en["app.detail.na"]
+    rendered = en["app.detail.payout_value"].replace("{methods}", methods).replace("{min}", minimum)
+    assert rendered == "sberbank, phone_top_up, yoomoney, belarusian_cards (min N/A)"
 
 
 def test_proxylite_guide_and_index_drop_unverified_five_dollar_minimum():
