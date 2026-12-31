@@ -1,5 +1,5 @@
 ---
-source_hash: abde8791195b
+source_hash: 52ef696e0271
 ---
 # Perang naghihintay: mga paalala bago ka mawalan ng kita { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -12,7 +12,11 @@ nakakatanggap ang iyong mga notification channel ng push bago ang bawat deadline
 ang paalalang may nakapirming petsa, gaya ng palugit para mag-claim.
 
 Hindi kailanman nagki-claim o nagwi-withdraw ang CashPilotClub ng kahit ano para sa iyo. Nagli-link ang bawat paalala sa
-sariling pahina ng provider, at doon ka kikilos.
+sariling pahina ng provider, at doon ka kikilos. May dalawang eksepsyon, na parehong
+para lang sa kung saan pinapayagan ito ng terms ng provider at parehong inilalarawan sa
+[Mga pang-araw-araw na reward](daily-rewards.md): ang reward na kini-claim ng may-ari mula sa panel na Daily
+rewards (Mga pang-araw-araw na reward), at ang reward na kusang kini-claim ng CashPilotClub pagkatapos i-on ng may-ari
+ang auto-claim para sa serbisyong iyon.
 
 ## Ano ang ipinapaalala nito { #what-it-reminds-you-about }
 

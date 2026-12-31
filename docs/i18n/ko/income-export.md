@@ -1,5 +1,5 @@
 ---
-source_hash: 345ff0f4f61d
+source_hash: b8e19091a168
 ---
 # 세금 신고용 소득 내보내기 { #income-export-for-taxes }
 
@@ -81,7 +81,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee 
 | Fee Amount, Fee Currency | 비어 있음. CashPilotClub은 수수료를 기록하지 않습니다. |
 | Net Worth Amount, Net Worth Currency | 선택한 통화로 된 가치. 그 환율이 없으면 가치는 USD로 표시됩니다. 코인에 가격이 없었으면 둘 다 비어 있으며, 이 경우 Koinly가 자체 가격을 사용합니다. 월별 행은 그 안의 모든 측정값이 같은 통화로 된 가치를 가질 때만 가치가 있습니다. |
 | Tag | 채굴 서비스에는 mining, DePIN 서비스에는 reward, 대역폭·스토리지·컴퓨팅 서비스에는 other income. Koinly는 세 가지 모두를 소득으로 계산합니다. |
-| Description | CashPilot, 서비스 ID, 그리고 지급 방법 또는 그 행이 다루는 월(첫날부터 마지막 날까지). |
+| Description | `CashPilot:`, 서비스 ID, 그리고 지급 방법 또는 그 행이 다루는 월(첫날부터 마지막 날까지). |
 | TxHash | 비어 있음. CashPilotClub은 트랜잭션 해시를 기록하지 않습니다. |
 
 Koinly는 세금 보고서 가격을 과세 연도의 거래 수에 따라 매깁니다: 최대 100, 1,000, 3,000 또는 10,000건. [Koinly 세금 요금제](https://support.koinly.io/en/articles/9856841-tax-plans) 수익 측정값은 서비스마다 하루에 약 한 번 들어오므로, 측정값마다 한 행을 쓰면 서비스 10개에 연간 약 3,650행이 됩니다. 이 때문에 발생주의 파일은 월, 서비스, 코인, 종류마다 한 행을 둡니다: 서비스 10개에 연간 약 120행입니다. 각 측정값은 CashPilotClub이 월에 합산하기 전에 자기 날짜의 가치를 받습니다. 따라서 모든 측정값에 가치가 있으면 그 월의 총 가치는 CashPilotClub CSV와 같습니다. 대가는 날짜입니다: Koinly는 코인이 그 월의 마지막 날에 들어온 것으로 봅니다. 받은 금액을 각각 받은 날짜에 신고해야 한다면 CashPilotClub CSV를 사용하십시오.
@@ -149,4 +149,4 @@ Date는 UTC 기준 YYYY-MM-DD HH:mm:ss 형식으로 쓰십시오. Received Amoun
 
 Type은 상황에 맞게 Income 또는 Mining으로 설정하십시오. amount는 Buy Amount에, coin은 Buy Currency에, service는 Comment에 대응시키십시오. Sell 필드는 비워 두십시오. Date는 DD.MM.YYYY HH:MM:SS 형식으로 쓰십시오. 내보내기는 UTC 날짜만 제공하므로 시간에는 00:00:00을 사용하십시오. 계정 언어에 맞는 유형 레이블을 사용하십시오. [CoinTracking 일반 CSV 형식](https://cointracking.freshdesk.com/en/support/solutions/articles/29000038366-how-can-i-import-2gether-csv-data-into-cointracking-)
 
-아직 CoinTracking 계정이 없습니까? 이 가입 링크를 쓰면 모든 유료 요금제가 10% 할인됩니다: https://cointracking.info?ref=G962413 추천 링크: CashPilotClub이 수수료를 받을 수 있으며, 사용자에게 추가 비용은 발생하지 않습니다.
+아직 CoinTracking 계정이 없습니까? 이 가입 링크를 쓰면 모든 유료 요금제가 10% 할인됩니다: <https://cointracking.info?ref=G962413>. 추천 링크: CashPilotClub이 수수료를 받을 수 있으며, 사용자에게 추가 비용은 발생하지 않습니다.

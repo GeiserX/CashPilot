@@ -1,5 +1,5 @@
 ---
-source_hash: 0b24b192910a
+source_hash: c9e79b95d679
 ---
 # InternetIncome からの移行 { #moving-from-internetincome }
 
@@ -107,6 +107,11 @@ CashPilotClub にないアプリ(antGain、Adnade など)の設定は、読み�
 Honeygain、IPRoyal Pawns、Bitping では、コンテナのログイン情報がアカウントのログイン情報でもあるので、
 すでに **Settings** (設定)で設定していない限り、CashPilotClub が収益用の認証情報も入力します。ほかのすべてのサービスでは、
 **Settings** (設定) > **Earnings collection** (収益の収集)で収益用のログイン情報を追加してください。
+
+インポートしたログイン情報は保存されますが、まだ何もそれを確認していないため、使われません。
+収集が始まるのは、サービスをデプロイしたとき、または **Settings** (設定) > **Earnings collection** (収益の収集)にある
+そのサービスのカードで **Save** (保存)を押したときです。それまでカードには
+**Imported, waiting** (インポート済み、待機中)と表示されます。
 
 ## Mysterium { #mysterium }
 

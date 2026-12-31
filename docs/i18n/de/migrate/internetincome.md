@@ -1,5 +1,5 @@
 ---
-source_hash: 0b24b192910a
+source_hash: c9e79b95d679
 ---
 # Umstieg von InternetIncome { #moving-from-internetincome }
 
@@ -109,6 +109,11 @@ Bei Honeygain, IPRoyal Pawns und Bitping ist der Login des Containers auch der
 Login des Kontos, daher füllt CashPilotClub auch ihre Zugangsdaten für die Einnahmen aus, außer du
 hast sie bereits in **Settings** (Einstellungen) gesetzt. Bei jedem anderen Dienst fügst du den Login für die Einnahmen
 unter **Settings > Earnings collection** (Einstellungen > Erfassung der Einnahmen) hinzu.
+
+Ein importierter Login wird gespeichert, aber noch nicht verwendet, weil ihn noch nichts geprüft hat.
+Die Erfassung beginnt, wenn du den Dienst bereitstellst oder wenn du auf seiner Karte unter
+**Settings > Earnings collection** (Einstellungen > Erfassung der Einnahmen) **Save** (Speichern) drückst.
+Bis dahin steht auf der Karte **Imported, waiting** (Importiert, wartet).
 
 ## Mysterium { #mysterium }
 

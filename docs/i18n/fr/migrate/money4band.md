@@ -1,5 +1,5 @@
 ---
-source_hash: 2613ea1f8131
+source_hash: 535b9e46d0c9
 ---
 # Migrer depuis money4band { #moving-from-money4band }
 
@@ -116,6 +116,11 @@ Pour Honeygain, IPRoyal Pawns et Bitping, l'identifiant du conteneur est aussi c
 compte, donc CashPilotClub remplit également leurs identifiants de collecte des gains, sauf si vous
 les avez déjà définis dans **Settings** (Paramètres). Pour tous les autres services, ajoutez l'identifiant de collecte des gains
 dans **Settings > Earnings collection** (Paramètres > Collecte des gains).
+
+Un identifiant importé est enregistré mais pas encore utilisé, car rien ne l'a vérifié.
+La collecte commence quand vous déployez le service, ou quand vous appuyez sur **Save** (Enregistrer) sur
+sa carte dans **Settings > Earnings collection** (Paramètres > Collecte des gains). D'ici là, la carte affiche
+**Imported, waiting** (Importé, en attente).
 
 ## Mysterium { #mysterium }
 

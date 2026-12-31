@@ -1,5 +1,5 @@
 ---
-source_hash: 0b24b192910a
+source_hash: c9e79b95d679
 ---
 # 从 InternetIncome 迁移 { #moving-from-internetincome }
 
@@ -110,6 +110,11 @@ CashPilotClub 没有的应用（antGain、Adnade 等）的设置会
 账户登录信息，所以 CashPilotClub 也会填写它们的收益凭据，除非你
 已经在 **Settings** (设置) 中设置过。对于其他每个服务，请在
 **Settings > Earnings collection** (设置 > 收益采集) 中添加收益登录信息。
+
+导入的登录信息会被保存，但暂时不会使用，因为还没有经过任何检查。
+当你部署该服务，或者在 **Settings > Earnings collection** (设置 > 收益采集) 中
+该服务的卡片上按下 **Save** (保存) 时，采集才会开始。在此之前，卡片会显示
+**Imported, waiting** (已导入，等待中)。
 
 ## Mysterium { #mysterium }
 

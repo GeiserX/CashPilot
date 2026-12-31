@@ -1,5 +1,5 @@
 ---
-source_hash: abde8791195b
+source_hash: 52ef696e0271
 ---
 # Czekające pieniądze: przypomnienia, zanim stracisz zarobki { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -12,7 +12,11 @@ twoje kanały powiadomień dostają push przed każdym terminem. Przypomnienie z
 datą, takie jak okno na odebranie środków, pojawia się też w dzwonku panelu.
 
 CashPilotClub nigdy niczego za ciebie nie odbiera ani nie wypłaca. Każde przypomnienie prowadzi
-do własnej strony dostawcy i tam działasz.
+do własnej strony dostawcy i tam działasz. Są dwa wyjątki, oba tylko tam,
+gdzie pozwalają na to warunki dostawcy, i oba opisane na stronie
+[Codzienne nagrody](daily-rewards.md): nagroda, którą właściciel odbiera w panelu Daily
+rewards (Codzienne nagrody), oraz nagroda, którą CashPilotClub odbiera samodzielnie, gdy właściciel włączy
+automatyczne odbieranie dla tej usługi.
 
 ## O czym przypomina { #what-it-reminds-you-about }
 
@@ -63,7 +67,7 @@ Dzwonek pokazuje dwa rodzaje przypomnień:
 - **Terminy.** Zasada z katalogu ze stałą datą, taka jak odbiór w Grass,
   jest widoczna od pierwszego ostrzeżenia, dopóki data nie minie. Widzi ją każdy, kto może oglądać
   panel. **Done** (Zrobione) tam działa tak samo jak **Done** (Zrobione) w Money waiting (Czekające pieniądze):
-  ukrywa przypomnienie dla całego gospodarstwa domowego. Snooze (Odłóż) i **Mute** (Wycisz) w Money
+  ukrywa przypomnienie dla całego gospodarstwa domowego. **Snooze** (Odłóż) i **Mute** (Wycisz) w Money
   waiting (Czekające pieniądze) ukrywają je też w dzwonku.
 - **Twój eksport dochodów.** Tylko dla właścicieli, ponieważ tylko właściciele mogą pobrać
   eksport. **Dismiss** (Odrzuć) ukrywa je do następnego stycznia.

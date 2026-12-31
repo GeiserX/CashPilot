@@ -1,5 +1,5 @@
 ---
-source_hash: b0d5b699815b
+source_hash: 4eb0eb15c543
 ---
 # Mga on-chain na balanse ng payout { #on-chain-payout-balances }
 
@@ -70,9 +70,10 @@ apat na ito:
   minimum ng katalogo habang walang dapat bayaran.
 - Wala kailanmang dumating sa payout address, at inilista ng explorer ang buong
   history nito.
-- Sa loob ng hindi bababa sa 7 araw sa kalendaryo (UTC), hanggang sa pinakabagong reading, nasa itaas ng minimum na iyon ang pinakamababang balanseng
-  nabasa ng CashPilotClub bawat araw. Iyon ay 8 magkakasunod na pang-araw-araw na reading:
-  ang una ang nagsisimula ng bilang. Hindi binibilang ang araw na eksaktong nasa minimum.
+- Sumasaklaw ang mga kuwalipikadong reading sa hindi bababa sa 7 araw sa kalendaryo (UTC), sinusukat mula sa
+  petsa ng unang reading hanggang sa petsa ng pinakabagong reading. Nasa itaas ng minimum na iyon ang pinakamababang balanseng
+  nabasa ng CashPilotClub sa bawat petsa. Nangangailangan iyon ng hindi bababa sa
+  8 magkakasunod na pang-araw-araw na reading. Hindi binibilang ang araw na eksaktong nasa minimum.
   Dapat mula ngayong araw o kahapon ang pinakabagong reading.
 - Lumaki ang balanse sa mga araw na iyon. Walang ipinapakitang bagong kita ang balanseng nananatili lang kung nasaan ito,
   kaya hindi masasabi ng CashPilotClub kung may dapat nang bayarang payout.
