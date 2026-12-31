@@ -1029,7 +1029,11 @@ mod tests {
         let expected = format!("install --desktop --owner 1000 --ref {commit} --yes\n");
         assert_eq!((good.status.success(), said), (true, expected));
         let bad = run(&sha(b"another script"));
-        assert_eq!((bad.status.success(), bad.stdout.len()), (false, 0));
+        // The one line is of `sha256sum`. The script would have written its own.
+        let said = String::from_utf8(bad.stdout).unwrap();
+        assert!(!bad.status.success());
+        assert!(said.ends_with("/cashpilot-vm: FAILED\n"), "{said}");
+        assert_eq!(said.lines().count(), 1, "{said}");
     }
 
     #[test]
