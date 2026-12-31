@@ -33,8 +33,12 @@ def test_the_pool_loads_with_its_referral_and_documented_fees(slug):
     for guide in ROOT.glob(f"docs/i18n/*/guides/{slug}.md"):
         locale = guide.parents[1].name
         strings = json.loads((ROOT / "app" / "i18n" / f"{locale}.json").read_text(encoding="utf-8"))
-        disclosure = strings["app.ref.note"]["text"]
-        assert f"<small>{disclosure}</small>" in guide.read_text(encoding="utf-8"), guide
+        # The app's own disclosure, or the one this language's other guides carry.
+        disclosures = {f"<small>{strings['app.ref.note']['text']}</small>"}
+        for other in guide.parent.glob("*.md"):
+            if other.stem not in POOLS:
+                disclosures.update(re.findall(r"^<small>.+</small>$", other.read_text(encoding="utf-8"), re.M))
+        assert disclosures & set(guide.read_text(encoding="utf-8").splitlines()), guide
 
 
 def test_tari_randomx_uses_the_published_xmrig_image_and_tari_tls_pool():

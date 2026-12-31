@@ -685,7 +685,7 @@ def test_a_planted_violation_in_a_translation_fails(tmp_path):
     shutil.copytree(ROOT / "services", services)
     de = services / "_i18n" / "de.yml"
     strings = yaml.safe_load(de.read_text(encoding="utf-8"))
-    key = next(k for k in strings if k.startswith("repocket.") and k.endswith(".description"))
+    key = next(k for k in strings if k.startswith("earnfm.") and k.endswith(".description"))
     strings[key]["text"] += " Oder gehe zu app.repocket.com."
     de.write_text(yaml.safe_dump(strings, allow_unicode=True), encoding="utf-8")
     found, _ = lint.lint(services)
