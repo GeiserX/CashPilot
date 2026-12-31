@@ -117,7 +117,7 @@ fn linux_engine_status_place_refusal_undo_plan_and_remove_host_copies() {
         Box::new(|| {
             vec![LinuxAppSpec {
                 slug: "packetstream".into(),
-                name: "EarnFM".into(),
+                name: "PacketStream".into(),
                 on_host: true,
                 placement_record: String::new(),
             }]
@@ -169,7 +169,7 @@ fn linux_engine_status_place_refusal_undo_plan_and_remove_host_copies() {
 
     // R08: UndoPlan returns preview.
     let up = engine.undo_plan(&ctx).unwrap();
-    assert_eq!(up.earners, vec!["packetstream"]);
+    assert_eq!(up.earners, vec!["PacketStream"]);
 
     // R09: OpenScreen refused because Linux VM has no screen.
     assert!(engine.open_screen(&ctx, "packetstream").is_err());
