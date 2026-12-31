@@ -9,7 +9,7 @@
 
 services:
   cashpilot-kryptex-etc:
-    image: drumsergio/cashpilot-srbminer-multi:3.9.0-r1@sha256:a1aee5f41abc7d748827cd6e27540564c6930a74c44f954844840ece4a91c059
+    image: drumsergio/cashpilot-srbminer-multi:3.9.0-r2@sha256:6c949b548088a75fdc7fbc0e58488440fd73a1ea6f0a3095119a7ddc02191f76
     container_name: cashpilot-kryptex-etc
     restart: unless-stopped
     labels:

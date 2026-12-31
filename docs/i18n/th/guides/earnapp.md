@@ -1,5 +1,5 @@
 ---
-source_hash: ea0673c5d2ac
+source_hash: ef8f60532293
 ---
 # EarnApp { #earnapp }
 
@@ -101,7 +101,7 @@ Docker เก็บบันทึกแต่ละรายการตั้�
 
 ## การกำหนดค่า Docker { #docker-configuration }
 
-- **อิมเมจ:** `drumsergio/cashpilot-earnapp:1.665.73-r3` ซึ่งเป็นอิมเมจของ CashPilotClub เอง
+- **อิมเมจ:** `drumsergio/cashpilot-earnapp:1.665.73-r5` ซึ่งเป็นอิมเมจของ CashPilotClub เอง
 - **แพลตฟอร์ม:** linux/amd64, linux/arm64, linux/arm/v7
 
 อิมเมจนี้ไม่มีโค้ดของ Bright Data เมื่อเริ่มครั้งแรก อิมเมจจะดาวน์โหลดบิลด์ EarnApp ที่ปักหมุดไว้

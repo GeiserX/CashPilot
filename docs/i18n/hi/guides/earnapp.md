@@ -1,5 +1,5 @@
 ---
-source_hash: ea0673c5d2ac
+source_hash: ef8f60532293
 ---
 # EarnApp { #earnapp }
 
@@ -102,7 +102,7 @@ EarnApp में साइन इन रहते हुए हर डिवा
 
 ## Docker कॉन्फ़िगरेशन { #docker-configuration }
 
-- **इमेज:** `drumsergio/cashpilot-earnapp:1.665.73-r3`, CashPilotClub की अपनी इमेज
+- **इमेज:** `drumsergio/cashpilot-earnapp:1.665.73-r5`, CashPilotClub की अपनी इमेज
 - **प्लेटफ़ॉर्म:** linux/amd64, linux/arm64, linux/arm/v7
 
 इमेज में कोई Bright Data code नहीं है। पहली शुरुआत पर वह Bright Data के CDN से pinned EarnApp build

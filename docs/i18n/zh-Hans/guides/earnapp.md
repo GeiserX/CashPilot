@@ -1,5 +1,5 @@
 ---
-source_hash: ea0673c5d2ac
+source_hash: ef8f60532293
 ---
 # EarnApp { #earnapp }
 
@@ -102,7 +102,7 @@ Docker 会保留容器启动以来的每条日志，因此部署结果消失后
 
 ## Docker 配置 { #docker-configuration }
 
-- **镜像：** `drumsergio/cashpilot-earnapp:1.665.73-r3`，CashPilotClub 自有镜像
+- **镜像：** `drumsergio/cashpilot-earnapp:1.665.73-r5`，CashPilotClub 自有镜像
 - **平台：** linux/amd64、linux/arm64、linux/arm/v7
 
 该镜像不包含 Bright Data 代码。首次启动时，它会从 Bright Data 的 CDN 下载固定版本的

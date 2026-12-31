@@ -1,5 +1,5 @@
 ---
-source_hash: ea0673c5d2ac
+source_hash: ef8f60532293
 ---
 # EarnApp { #earnapp }
 
@@ -104,7 +104,7 @@ Tautkan lagi setiap kali Anda menerapkan ulang dengan UUID baru. Penerapan ulang
 
 ## Konfigurasi Docker { #docker-configuration }
 
-- **Image:** `drumsergio/cashpilot-earnapp:1.665.73-r3`, image milik CashPilotClub sendiri
+- **Image:** `drumsergio/cashpilot-earnapp:1.665.73-r5`, image milik CashPilotClub sendiri
 - **Platform:** linux/amd64, linux/arm64, linux/arm/v7
 
 Image ini tidak berisi kode Bright Data. Pada start pertama, image mengunduh build EarnApp yang dikunci

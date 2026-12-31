@@ -1,5 +1,5 @@
 ---
-source_hash: ea0673c5d2ac
+source_hash: ef8f60532293
 ---
 # EarnApp { #earnapp }
 
@@ -102,7 +102,7 @@ Docker хранит каждый лог с момента запуска кон�
 
 ## Настройка Docker { #docker-configuration }
 
-- **Образ:** `drumsergio/cashpilot-earnapp:1.665.73-r3`, собственный образ CashPilotClub
+- **Образ:** `drumsergio/cashpilot-earnapp:1.665.73-r5`, собственный образ CashPilotClub
 - **Платформы:** linux/amd64, linux/arm64, linux/arm/v7
 
 В образе нет кода Bright Data. При первом запуске он скачивает закреплённую сборку EarnApp

@@ -22,7 +22,7 @@ referral:
     referrer: "Up to 20% of Kryptex's pool fee from referred users"
 
 docker:
-  image: drumsergio/cashpilot-xmrig:6.27.0-r1@sha256:34d09420653187fe3fb3c206a0bc67e98de6c2e85320c12b8c544b6c8100174d
+  image: drumsergio/cashpilot-xmrig:6.27.0-r3@sha256:f6e71f9845f9ee5a89e4d766e5707e45ddd0eb86fc54f6c1c452293b00b59ce3
   platforms: [linux/amd64, linux/arm64]
   resources:
     mem_limit: 3g
