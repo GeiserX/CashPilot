@@ -16,7 +16,7 @@ ProxyLite monetizes your internet traffic by sharing bandwidth with verified org
 |--------|-------|
 | Minimum payout | — |
 | Payout frequency | On request |
-| Payment methods | Sberbank, phone top-ups (RU/CIS), YooMoney, Visa/Mastercard/Belcard (BY) |
+| Payment methods | Sberbank, phone top-ups (Russia and selected CIS countries), YooMoney, Visa/Mastercard/Belcard (BY) |
 
 > Check Withdrawals before deploying. One account showed only Sberbank, phone top-ups (Russia and selected CIS countries), YooMoney and Belarusian cards (Visa, Mastercard or Belcard). No PayPal or crypto option was visible. The minimum is unverified.
 

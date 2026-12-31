@@ -19,9 +19,9 @@ ProxyLite monetizza il tuo traffico internet condividendo la banda con organizza
 |--------|-------|
 | Pagamento minimo | — |
 | Frequenza dei pagamenti | Su richiesta |
-| Metodi di pagamento | Sberbank, ricarica telefonica (RU/CIS), YooMoney, Visa/Mastercard/Belcard (BY) |
+| Metodi di pagamento | Sberbank, ricarica telefonica (Russia e alcuni paesi della CSI), YooMoney, Visa/Mastercard/Belcard (BY) |
 
-> Verifica le opzioni di prelievo prima di avviare il servizio. La lista si basa su un solo account, senza PayPal né criptovalute. Il minimo non è confermato.
+> Verifica le opzioni di prelievo prima di avviare il servizio. La lista si basa su un solo account, senza PayPal né criptovalute. Il minimo non è confermato. Ricarica telefonica — Russia e alcuni paesi della CSI.
 
 > Gli IP residenziali guadagnano di più. Le connessioni VPS e datacenter sono accettate a tariffe inferiori.
 
