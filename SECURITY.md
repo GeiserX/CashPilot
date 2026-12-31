@@ -118,7 +118,7 @@ The entrypoint grants the group access needed for the socket.
 Keep both Docker and the worker API private. If the worker status shows
 *Docker access: direct socket (root on this host)*, review the
 [upgrade steps](UPGRADING.md) or [app-store instructions](docs/app-stores.md#unraid-community-applications).
-Check older Compose or Unraid installs, TrueNAS and manual `docker run` setups.
+Check older Compose or Unraid installs, TrueNAS, Cosmos and manual `docker run` setups.
 
 ### Authentication
 
@@ -308,6 +308,17 @@ below in `--certificate-identity` and `--signer-workflow`.
 | `drumsergio/cashpilot-krig` | `krig-image.yml` |
 | `drumsergio/cashpilot-srbminer-multi` | `srbminer-multi-image.yml` |
 
+Versions 3.7.5 and 3.7.6 of `drumsergio/cashpilot`, `drumsergio/cashpilot-worker`
+and `drumsergio/cashpilot-tunnel` were each built by their own workflow, from
+their own branch. For these two versions, use the values below in place of
+`build.yml@refs/heads/main` in `--certificate-identity` and `build.yml` in
+`--signer-workflow`.
+
+| Version | `--certificate-identity` ends with | `--signer-workflow` ends with |
+|---|---|---|
+| 3.7.6 | `release-3.7.6.yml@refs/heads/release/3.7.6` | `release-3.7.6.yml` |
+| 3.7.5 | `publish-v375.yml@refs/heads/publish/v3.7.5` | `publish-v375.yml` |
+
 Read the SBOM for the same dashboard digest on Linux amd64.
 
 ```sh
@@ -340,6 +351,33 @@ We follow coordinated disclosure practices. We will:
 - Work with you to understand and resolve the issue
 - Credit you in the security advisory (unless you prefer anonymity)
 - Not disclose the vulnerability publicly until a fix is available
+
+## Break the fence
+
+A standing challenge, for credit only. Try to get past the controls that hold an earner, on a lab install of your own. It costs nothing to enter, and it pays no cash.
+
+**What you can attack.** The latest release of CashPilotClub, installed with the shipped `docker-compose.yml` on Docker, with default settings:
+
+- **The LAN fence.** From inside an earner container on a fenced worker, reach an address the fence drops: your LAN, the host, a tailnet address or cloud metadata ([network isolation](docs/isolation.md)).
+- **The socket proxy's policy.** Through the worker's filtered socket, get Docker to do something the policy refuses: a privileged container, a host folder outside the allowlist, a call the worker does not need, or a container without the worker's owner label ([security defaults](docs/security-defaults.md#docker-socket-proxy)).
+- **The worker API.** Make a worker carry out a request that has no valid fleet key, or delete a critical volume without the owner's signed approval.
+
+**What counts as a bypass.** A way to do what one of those controls says it stops, which we can reproduce from your steps. These do not count: a limit we already list in the [threat model](docs/threat-model.md#limits), a setting that turns a control off or weakens it on purpose (`CASHPILOT_ISOLATION=off`, a worker in `legacy` mode, Podman, `CASHPILOT_PROXY_BIND_MOUNTS` or `CASHPILOT_COMPOSE_DIR` set), and a bug in Docker or the kernel itself (report that upstream).
+
+**Rules.**
+
+- Test only on a lab install you own. Never test on someone else's machine, a worker that is not yours, or a provider's service.
+- Use only your own accounts and data. Do not degrade anyone's service.
+- Report privately, through one of the channels in [Reporting a Vulnerability](#reporting-a-vulnerability) (the same contacts as [`https://cashpilot.club/.well-known/security.txt`](https://cashpilot.club/.well-known/security.txt)). Do not post details until a fix is released.
+- The good-faith promises in [Responsible Disclosure](#responsible-disclosure) apply to you.
+
+**What you get.** No money. With your permission, your name goes in the advisory and in the Hall of Fame below.
+
+### Hall of Fame
+
+One line per valid bypass, oldest first: `YYYY-MM-DD · name or handle · control bypassed · advisory link`.
+
+*No bypass found yet.*
 
 ## Acknowledgments
 

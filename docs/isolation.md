@@ -16,9 +16,10 @@ accept that traffic on your connection.
 
 ## LAN isolation by default
 
-The worker creates `cashpilot-isolated` on the `cp-isolated` bridge with
-the label `cashpilot.isolation=managed`. It disables traffic between
-containers and Docker's own masquerade (NAT) on that bridge.
+On Docker, the worker creates `cashpilot-isolated` on the `cp-isolated` bridge with
+the label `cashpilot.isolation=managed`. An upgraded install keeps its earners where
+they were until you turn isolation on, and Podman gets no fence ([Modes](#modes)).
+It disables traffic between containers and Docker's own masquerade (NAT) on that bridge.
 
 A short-lived helper uses the worker image and host networking to install
 the firewall. Only the helper needs `NET_ADMIN` and `NET_RAW` for this

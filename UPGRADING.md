@@ -176,8 +176,10 @@ upgrading the guest will follow. The steps below are for ordinary Docker
 hosts.
 
 1. The server steps above already upgraded the proxy and the worker on the
-   server host. Check that this worker is online in **Fleet** and
-   shows no Docker warning before you go on.
+   server host. Open **Fleet** and wait until this worker shows the new
+   version, is online and shows no Docker warning before you go on. **Fleet**
+   can show the old worker's status for up to 3 minutes, so check the version
+   first instead of trusting an older green row.
    On each additional host, download `docker-compose.worker.yml`
    and `SHA256SUMS` from the same release. Check the file as above,
    using `shasum -a 256 docker-compose.worker.yml` on macOS. Put it in the old install directory and keep the worker's
@@ -327,7 +329,19 @@ the same if the new version is there already. In that case, install
 It is the same with the data of Desktop 1.x, which only 2.x can read. Install the last 2.x version,
 open it once, and then install 4.0.0.
 
+### Go back from 4.0.2 to 4.0.1
+
+Going back from 4.0.2 to 4.0.1 uses the same data and database schema, so you do not restore the `pre-4.0.0` backup and you keep your readings and settings.
+
+1. In `docker-compose.yml`, set all three images (`drumsergio/cashpilot`, `drumsergio/cashpilot-socket-proxy` and `drumsergio/cashpilot-worker`) to `:4.0.1`. On any worker-only host, set `drumsergio/cashpilot-socket-proxy` and `drumsergio/cashpilot-worker` in `docker-compose.worker.yml` to `:4.0.1`.
+2. Run `docker compose up -d` on the server host, and `docker compose -f docker-compose.worker.yml up -d` on each worker-only host. Keep the same `.env`, project name and volumes.
+3. Check **Fleet** for the worker version (`4.0.1`) and your running containers.
+
+**Mysterium note.** As worker step 4 above explains, 4.0.1 stops a Mysterium node that still runs the image of an earlier CashPilotClub release. If you have such a node, redeploy it on the current catalog image first or stay on 4.0.2.
+
 ### Go back to 3.7
+
+To go back from 4.0.2 to 4.0.1 instead, follow [Go back from 4.0.2 to 4.0.1](#go-back-from-402-to-401): your data stays in place and you do not restore a backup.
 
 If the server fails to start, history is missing or workers cannot reconnect,
 stop the upgrade. Going back restores the old database. **You lose readings

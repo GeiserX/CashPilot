@@ -73,7 +73,7 @@ SWALLOW = {"title", "textarea", "xmp", "plaintext", "noembed", "noframes"}
 # HTML ignores the slash in <x/> except on these and in SVG/MathML: <textarea/> opens a textarea.
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
 SKIP_PLAIN_URL = {"a", "code", "pre", "script", "style", "noscript"}
-PLAIN_URL = re.compile(r"https?://[^\s<>\"'`]+")
+PLAIN_URL = re.compile(r"https?://[^\s<>\"'`]+", re.IGNORECASE)
 TOKEN = re.compile(r"<!--\s*n:(?:proyectos|categorias|retirados)\s*-->")
 STUB = "Redirecting..."  # the <title> of a Zensical redirect stub
 

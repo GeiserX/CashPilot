@@ -207,6 +207,8 @@ const FIELDS: &[&str] = &[
     "disclosure.*",
     "rating.cons[].text",
     "rating.pros[].text",
+    "incidents[].title",
+    "incidents[].summary",
 ];
 
 fn visit(data: &mut Value, mut f: impl FnMut(String, &mut String)) {

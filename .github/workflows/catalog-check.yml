@@ -18,6 +18,7 @@ on:
       - "docs/index.md"
       - "docs/getting-started.md"
       - "docs/comparison.md"
+      - "docs/security-defaults.md"
       # Published on the docs site with the same counts, and checked the same way.
       - "docs/catalog-stats.json"
       - "docs/i18n/*/getting-started.md"
