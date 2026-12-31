@@ -21,11 +21,11 @@ MystNodes (Mysterium Network) è una rete decentralizzata di VPN e proxy basata 
 | Frequenza dei pagamenti | Regolamento automatico on-chain ogni volta che un nodo detiene 5 MYST non regolati |
 | Metodi di pagamento | Criptovalute |
 
-> Guadagni in token MYST. Gli IP residenziali guadagnano molto di più. WebUI del nodo sulla porta 4449 per la gestione, pubblicata solo sulla macchina in cui viene eseguito (127.0.0.1); da un’altra macchina apri prima un tunnel SSH (`ssh -L 4449:127.0.0.1:4449 <host>`, poi visita `http://127.0.0.1:4449`), oppure metti davanti un reverse proxy (vedi **WebUI address** più avanti). VPS accettati. Importante: dopo il primo avvio, imposta il tuo wallet beneficiario (di regolamento) tramite la WebUI o la CLI del nodo in modo che corrisponda al tuo account MystNodes: questo collega i guadagni on-chain alla tua dashboard cloud.
+> Guadagni in token MYST. Gli IP residenziali guadagnano molto di più. WebUI del nodo sulla porta 4449 per la gestione, pubblicata solo sulla macchina in cui viene eseguito (127.0.0.1); da un’altra macchina apri prima un tunnel SSH (`ssh -L 4449:127.0.0.1:4449 <host>`, poi visita `http://127.0.0.1:4449`), oppure metti davanti un reverse proxy (vedi **Indirizzo della WebUI** più avanti). VPS accettati. Importante: dopo il primo avvio, imposta il tuo wallet beneficiario (di regolamento) tramite la WebUI o la CLI del nodo in modo che corrisponda al tuo account MystNodes: questo collega i guadagni on-chain alla tua dashboard cloud.
 
 > **Un nodo per IP pubblico.** Mysterium applica rigorosamente il limite di un nodo attivo per indirizzo IP pubblico. Altri nodi sullo stesso IP risultano offline e non guadagnano nulla. Non eseguirlo su un telefono se un nodo Docker è già in esecuzione sulla stessa rete. Per altri nodi usa IP pubblici separati (ad esempio doppia WAN o località diverse). La flotta avvisa prima che un secondo nodo venga distribuito dietro un indirizzo che ne ha già uno.
 
-> **Inoltro delle porte consigliato.** Inoltra l’intervallo UDP del nodo per massimizzare i guadagni; vedi **Port forwarding** più avanti. Senza inoltro molte sessioni VPN e proxy non riescono a connettersi, riducendo il reddito. Il nodo viene eseguito sul bridge con barriera di CashPilotClub oppure sulla tua rete (`CASHPILOT_CONTAINER_NETWORK`), dove le regole del firewall sono a tuo carico (vedi [Isolamento](../isolation.md)), con le capability `NET_ADMIN`, `SETUID` e `SETGID`.
+> **Inoltro delle porte consigliato.** Inoltra l’intervallo UDP del nodo per massimizzare i guadagni; vedi **Inoltro delle porte** più avanti. Senza inoltro molte sessioni VPN e proxy non riescono a connettersi, riducendo il reddito. Il nodo viene eseguito sul bridge con barriera di CashPilotClub oppure sulla tua rete (`CASHPILOT_CONTAINER_NETWORK`), dove le regole del firewall sono a tuo carico (vedi [Isolamento](../isolation.md)), con le capability `NET_ADMIN`, `SETUID` e `SETGID`.
 
 ## Prelievi { #cashing-out }
 
@@ -67,7 +67,7 @@ Nell’interfaccia web di CashPilotClub, apri **Catalog** (Catalogo) e fai clic 
 | Variabile | Predefinito | Funzione |
 |---|---|---|
 | `UI_ADDRESS` | `127.0.0.1` | Gli indirizzi dell’host su cui viene pubblicata la WebUI del nodo (porta 4449). Separati da virgole, senza spazi. |
-| `UDP_PORTS` | `23000:23029` | Le porte UDP che il nodo usa per le sessioni, nel formato `start:end`. Inoltra lo stesso intervallo. Mantienilo sotto 32768 (vedi *Port forwarding*). Per tornare al valore predefinito dopo averlo cambiato, rimuovi il servizio da quella macchina (il volume dei dati resta) e distribuisci di nuovo. |
+| `UDP_PORTS` | `23000:23029` | Le porte UDP che il nodo usa per le sessioni, nel formato `start:end`. Inoltra lo stesso intervallo. Mantienilo sotto 32768 (vedi *Inoltro delle porte*). Per tornare al valore predefinito dopo averlo cambiato, rimuovi il servizio da quella macchina (il volume dei dati resta) e distribuisci di nuovo. |
 
 ### Inoltro delle porte { #port-forwarding }
 
