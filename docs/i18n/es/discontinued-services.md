@@ -1,5 +1,5 @@
 ---
-source_hash: 0931e5e958b1
+source_hash: 8a2c095f142d
 ---
 # Servicios descontinuados y rotos { #discontinued-and-broken-services }
 
@@ -39,7 +39,7 @@ Servicios que siguen en el catálogo, pero no en todas las plataformas que nombr
 
 ### Titan Network en Android { #titan-network-on-android }
 
-Titan sigue en el catálogo por su extensión de navegador ([guía](guides/titan.md)). No ofrecemos su app para Android porque las propias páginas de Titan solo la abren para China. No encontramos pruebas de que pague en otros lugares. Leímos el código de la app el 25 de diciembre de 2026 y no la ejecutamos. Las páginas de Titan seguían diciendo lo mismo el 30 de diciembre de 2026.
+Titan sigue en el catálogo por su extensión de navegador ([guía](guides/titan.md)). No ofrecemos su app para Android porque las propias páginas de Titan solo la abren para China. No encontramos pruebas de que pague en otros lugares. Última comprobación: 25 de diciembre de 2026. Las páginas de Titan seguían diciendo lo mismo el 30 de diciembre de 2026.
 
 - **Región:** la [guía de Android](https://titannet.gitbook.io/titan-network-en/galileo-testnet/titan-agent-installation-guide/android/install-titan-agent-on-android-phone) dice "Currently only open for China Region" (por ahora, abierto solo para la región de China). La [guía de participación](https://help.titanapp.info/titan-network-en/galileo-testnet/participation-guide) abre China continental y marca Vietnam, Japón, Tailandia y Brasil como suspendidos. El [resumen del tercer trimestre de 2026](https://www.titannet.io/learn/resources/titan-network-q3-2026-in-review) dice "Testnet 4 resource requirements outside Mainland China have concluded" (las necesidades de recursos de la Testnet 4 fuera de China continental han concluido).
 - **Enlace de referido:** nuestro enlace abre la consola de la extensión de navegador. No tiene ninguna página para vincular un teléfono.
