@@ -60,23 +60,19 @@ _CIRCULAR_CATALOG_SOURCE_BASELINE: frozenset[tuple[str, str, str, str]] = frozen
     }
 )
 
-_GITHUB_CATALOG_SOURCE_RE = re.compile(r"^/GeiserX/CashPilot/(?:blob|raw|tree)/[^/]+/(services/.+\.ya?ml)$", re.I)
-_RAW_CATALOG_SOURCE_RE = re.compile(
-    r"^/GeiserX/CashPilot/(?:refs/(?:heads|tags)/)?[^/]+/(services/.+\.ya?ml)$",
-    re.I,
-)
+_SELF_CATALOG_HOSTS = frozenset({"github.com", "www.github.com", "raw.githubusercontent.com"})
+_SELF_CATALOG_REPO_PREFIX = "/geiserx/cashpilot/"
+_SELF_CATALOG_SERVICE_SUFFIX_RE = re.compile(r"/(services/[^/]+/[^/]+\.ya?ml)$", re.I)
 
 
 def _extract_circular_catalog_path(url: str) -> str | None:
     """Return the repo-relative service YAML path if *url* cites CashPilot's own catalog."""
     parsed = urlparse(url.strip())
-    host = (parsed.hostname or "").lower()
-    if host == "github.com":
-        match = _GITHUB_CATALOG_SOURCE_RE.match(parsed.path)
-    elif host == "raw.githubusercontent.com":
-        match = _RAW_CATALOG_SOURCE_RE.match(parsed.path)
-    else:
+    if (parsed.hostname or "").lower() not in _SELF_CATALOG_HOSTS:
         return None
+    if not parsed.path.lower().startswith(_SELF_CATALOG_REPO_PREFIX):
+        return None
+    match = _SELF_CATALOG_SERVICE_SUFFIX_RE.search(parsed.path)
     return match.group(1) if match else None
 
 
@@ -131,6 +127,24 @@ def test_circular_source_detector_catches_github_and_raw_urls():
     )
     assert (
         _extract_circular_catalog_path("https://github.com/GeiserX/CashPilot/raw/main/services/bandwidth/proxylite.yml")
+        == "services/bandwidth/proxylite.yml"
+    )
+    assert (
+        _extract_circular_catalog_path(
+            "https://github.com/GeiserX/CashPilot/raw/refs/heads/main/services/bandwidth/proxylite.yml"
+        )
+        == "services/bandwidth/proxylite.yml"
+    )
+    assert (
+        _extract_circular_catalog_path(
+            "https://github.com/GeiserX/CashPilot/blob/fix/foo/services/bandwidth/proxylite.yml"
+        )
+        == "services/bandwidth/proxylite.yml"
+    )
+    assert (
+        _extract_circular_catalog_path(
+            "https://www.github.com/geiserx/cashpilot/blob/main/services/bandwidth/proxylite.yml"
+        )
         == "services/bandwidth/proxylite.yml"
     )
     assert (
