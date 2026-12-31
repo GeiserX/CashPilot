@@ -366,7 +366,7 @@ A worker **without** a pin:
 
 **An existing worker waits as Legacy, not offline.** An earlier version of this page answered a waiting worker with `409` until the owner approved it. Pinning is opt-in, and that worker was accepted with the same key a minute before, so refusing it would only take a working box down.
 
-**Pairing keeps the worker's key.** An earlier version issued a new one. The new key closed nothing: once the pin is confirmed, a key that somebody read on the LAN earlier opens no port, because each port also needs the pinned identity. But it could lock a box out: a worker rolled back alone has its old key, the server would no longer know it, and could only answer `401`.
+**Pairing keeps the worker's key.** An earlier version issued a new one. The new key closed nothing: once the pin is confirmed, a key that somebody read on the LAN earlier opens no port, because each port also needs the pinned identity. But it could lock a box out: a worker rolled back alone has its old key, the server would no longer know it, and could only answer `401`. The limit of keeping it: if the owner goes **Back to Legacy** (section 8.5), a key that was read on the LAN before the pairing works on `8080` again. To get a new key, remove the worker and add it again.
 
 ### 7.4 When the fleet port does not answer
 
@@ -423,7 +423,7 @@ The container health check is `cashpilot-worker probe-health --port 8081`. It co
 1. The owner publishes the server's port `8443` and updates the worker to 4.1. Nothing changes yet: the worker reports on `8080` and shows as **Legacy (unpinned HTTP)**.
 2. The owner adds `CASHPILOT_UI_KEY` and `CASHPILOT_UI_FLEET_URL` from the Fleet page to the box and recreates the worker.
 3. The worker reports on `8443` with its certificate. The server keeps it as Legacy, records the endpoint id, and the row shows the short id next to **Pair**. The box keeps its key, its history and its commands while it waits.
-4. The owner compares the id with the one the box shows (section 3.3) and presses **Pair**. That opens a window for that `client_id` **and that endpoint id only**. It closes when the pin is confirmed, or after 30 minutes on the server's clock. The request names the full id the owner saw, so an id that changed in between is not approved.
+4. The owner compares the id with the one the worker prints in its log at start and presses **Pair**. The page asks for that comparison: somebody who read the worker's key on the LAN can present an id of their own, and can keep replacing the one on the page. The ids are shown in full where the owner compares them. That opens a window for that `client_id` **and that endpoint id only**. It closes when the pin is confirmed, or after 30 minutes on the server's clock. The request names the full id the owner saw, and the server stores exactly that one, never "the last one presented". So an id that changed in between is not approved.
 5. The next heartbeat starts the pairing of section 7.5. The row shows **Pinned**.
 
 Only an owner who is signed in can press **Pair**. An API key cannot.
@@ -458,10 +458,10 @@ When only one side went back, nobody has to edit a file or the database:
 |---|---|---|
 | Only the worker went back to 4.0 | The server answers `426`. The row says that this worker reports over plain HTTP again and is refused | Update the worker again, or press **Back to Legacy** |
 | Only the server's data went back, still 4.1 | The worker keeps reporting on `8443`. The row says that the worker is paired with this server, but the server does not know it. Commands fail until then | Press **Pair** |
-| Only the server went back to 4.0 | The worker's log says that it refused a plain HTTP command because it is paired, and names the command in the next column | `docker exec cashpilot-worker cashpilot unpair`, then restart the worker |
+| Only the server went back to 4.0 | The worker's log says that it refused a plain HTTP command because it is paired, and names the command in the next column | `docker exec <your worker container> cashpilot unpair` |
 
-- **Back to Legacy** needs an owner who is signed in, and a confirmation. The confirmation says to use it only after a rollback the owner did themselves: somebody who copied the worker's key could cause the same message. It removes the pin and the approval, and closes the worker's open connections.
-- `unpair` deletes `/data/.ui_pin`. It needs a shell on the box, and whoever has that can already read every key there.
+- **Back to Legacy** needs an owner who is signed in, and a confirmation. The confirmation says to use it only after a rollback the owner did themselves: somebody who copied the worker's key could cause the same message. It removes the pin and the approval, and closes the worker's open connections and streams.
+- `unpair` deletes `/data/.ui_pin`. The running worker notices within seconds, closes its open streams and accepts plain HTTP again. It needs no answer from the server. It needs a shell on the box, and whoever has that can already read every key there. A server that still has the pin pairs the worker again with its next answer: in that case use **Back to Legacy** there.
 
 ### 8.6 Two workers with one identity
 
@@ -470,7 +470,8 @@ An identity belongs to one worker. A copied `/data` folder breaks that. The serv
 - **The copy has another `client_id`** (only the key files were copied, or `.worker_id` was deleted). Its enrolment is refused with `409` and makes no row. If it has a Legacy row of its own, it stays Legacy, and its id cannot be approved. The row says which worker owns the identity.
 - **The copy has everything**, `client_id` and worker key too. No secret tells the two apart. Each worker process therefore sends a random `run_id`, and the server stores which process holds the row and the address it came from.
   - A new process from the **same** address and with the same worker URL is a restart, and is accepted at once.
-  - A new process from **another** address is refused with `409` while the first one still reports, and is accepted once the first one was silent for 90 seconds. So a box that moved waits up to two minutes, and a copy is never accepted while the original runs. The 90 seconds also count from the server's start, so a copy cannot win the row by being first after a restart.
+  - A new process from **another** address waits while the first one still counts as reporting: `409`, and nothing else happens. It is accepted once the first one was silent for 90 seconds. This is the normal case of a worker that restarted with a new address (Docker, DHCP): it recovers by itself within two or three heartbeats, keeps its key, its earners keep running, and nothing warns of a copy.
+  - Only when the first process reports **again** after the second one appeared is it a copy, and only then does the page warn. A copy is never accepted while the original runs. The 90 seconds also count from the server's start, so a copy cannot win the row by being first after a restart.
   - Two copies behind one address with the same worker URL look like a restart. The server finds out when the first process reports again after the second one: it gives the row back to the first and refuses the second by its `run_id`. In that minute the row can show the copy's containers.
 
   The row says that a copy was refused, and from which address. The copy logs: "Another worker already uses this worker's identity. This /data folder looks like a copy. Give this worker an empty data folder, so it joins as a worker of its own."
