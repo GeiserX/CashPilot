@@ -1524,7 +1524,7 @@ async fn deploy_spec_checks_refuse_and_nothing_is_replaced() {
         (
             r#"{"image":"honeygain/honeygain:latest","env":{"NVIDIA_VISIBLE_DEVICES":"all","nvidia_x":"1"}}"#,
             StatusCode::FORBIDDEN,
-            "CashPilotClub sets the NVIDIA_ variables itself; refused: NVIDIA_VISIBLE_DEVICES, nvidia_x",
+            "CashPilot Club sets the NVIDIA_ variables itself; refused: NVIDIA_VISIBLE_DEVICES, nvidia_x",
         ),
         (
             r#"{"image":"honeygain/honeygain:latest","volumes":{"/root/.ssh":{"bind":"/keys"}}}"#,
@@ -1715,7 +1715,7 @@ async fn w2b_proxy_guards_and_no_tunnel_do_not_diagnose_an_exit() {
             ),
             (
                 json!({"kind":"wireguard","wg_config":"[Interface]\nPostUp=secret\n[Peer]"}),
-                "PostUp runs a command on the worker. CashPilotClub does not run commands from a VPN file: delete the PostUp line.",
+                "PostUp runs a command on the worker. CashPilot Club does not run commands from a VPN file: delete the PostUp line.",
             ),
             (json!({"kind":"https"}), "Unknown proxy type 'https'"),
             (

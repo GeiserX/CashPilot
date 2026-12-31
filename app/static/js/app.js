@@ -7906,7 +7906,7 @@ const CP = (() => {
   const INVITE_URL = 'https://cashpilot.club/download/';
 
   async function inviteFriend() {
-    const data = { title: 'CashPilotClub', text: t('settings.share.invite_message'), url: INVITE_URL };
+    const data = { title: 'CashPilot Club', text: t('settings.share.invite_message'), url: INVITE_URL };
     if (typeof navigator.share === 'function' && (typeof navigator.canShare !== 'function' || navigator.canShare(data))) {
       try {
         await navigator.share(data);

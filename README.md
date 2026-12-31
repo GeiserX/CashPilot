@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/GeiserX/CashPilot/main/docs/images/banner.svg" alt="CashPilotClub" width="100%">
+  <img src="https://raw.githubusercontent.com/GeiserX/CashPilot/main/docs/images/banner.svg" alt="CashPilot Club" width="100%">
 </p>
 
 <p align="center">
@@ -17,11 +17,11 @@
 
 <p align="center"><strong>Every earner, every box, one view.</strong><br><a href="https://cashpilot.club">cashpilot.club</a> · <a href="https://www.youtube.com/@CashPilotClub">YouTube</a> · <a href="https://www.instagram.com/cashpilot.club/">Instagram</a> · <a href="https://www.tiktok.com/@cashpilot.club">TikTok</a> · <a href="https://x.com/CashPilotClub">X</a> · <a href="https://discord.gg/UzsZYAh2yk">Discord</a> · <a href="https://www.reddit.com/r/CashPilotClub/">Reddit</a></p>
 
-<p align="center"><em>CashPilot is now CashPilotClub. Same project, same images and settings, new name.</em></p><!-- rename-notice -->
+<p align="center"><em>CashPilot is now CashPilot Club. Same project, same images and settings, new name.</em></p><!-- rename-notice -->
 
 https://github.com/user-attachments/assets/cc89cce8-1194-4308-846e-62361fb6541b
 
-**Run passive-income apps on your own hardware without opening your home network.** CashPilotClub tracks <!-- n:live -->66<!-- /n --> bandwidth-sharing, DePIN, GPU, mining, storage and sensor earners, and starts <!-- n:docker -->31<!-- /n --> of them in Docker on your servers, NAS and desktops. New Docker installs fence every earner CashPilotClub starts off your LAN. CashPilotClub reads your balances from <!-- n:collectors_live -->21<!-- /n --> providers, and the Android companion watches the earning apps on your phone, so one dashboard shows what each box really earns.
+**Run passive-income apps on your own hardware without opening your home network.** CashPilot Club tracks <!-- n:live -->66<!-- /n --> bandwidth-sharing, DePIN, GPU, mining, storage and sensor earners, and starts <!-- n:docker -->31<!-- /n --> of them in Docker on your servers, NAS and desktops. New Docker installs fence every earner CashPilot Club starts off your LAN. CashPilot Club reads your balances from <!-- n:collectors_live -->21<!-- /n --> providers, and the Android companion watches the earning apps on your phone, so one dashboard shows what each box really earns.
 
 <p align="center">
   <a href="https://cashpilot.club/download/"><b>Desktop app</b></a> (Windows, macOS, Linux) ·
@@ -33,11 +33,11 @@ https://github.com/user-attachments/assets/cc89cce8-1194-4308-846e-62361fb6541b
 | <!-- n:live -->66<!-- /n --> earners in <!-- n:groups -->6<!-- /n --> groups | <!-- n:docker -->31<!-- /n --> start with one click | <!-- n:collectors_live -->21<!-- /n --> balances read for you | 0 telemetry, 0 fees |
 |---|---|---|---|
 
-![The CashPilotClub dashboard with sample data: the balance first, money waiting to be claimed or cashed out, what needs attention (an outdated app image, a payout to confirm), which earner runs on which of three fenced boxes across bandwidth, storage, mining, sensor and compute apps, earnings per day, resource use, and the services table](https://raw.githubusercontent.com/GeiserX/CashPilot/main/docs/images/screenshots/dashboard.png)
+![The CashPilot Club dashboard with sample data: the balance first, money waiting to be claimed or cashed out, what needs attention (an outdated app image, a payout to confirm), which earner runs on which of three fenced boxes across bandwidth, storage, mining, sensor and compute apps, earnings per day, resource use, and the services table](https://raw.githubusercontent.com/GeiserX/CashPilot/main/docs/images/screenshots/dashboard.png)
 
 ## Android testers wanted
 
-**We need your help.** If you find CashPilotClub useful, please join the Google Play test of [its Android app](https://github.com/GeiserX/CashPilot-android). Google only lets us publish it after 12 people have been in the test for 14 days in a row.
+**We need your help.** If you find CashPilot Club useful, please join the Google Play test of [its Android app](https://github.com/GeiserX/CashPilot-android). Google only lets us publish it after 12 people have been in the test for 14 days in a row.
 
 1. Join the [testers group](https://groups.google.com/g/geiserx-android-testers) with the Google account you use in the Play Store.
 2. Open the [test page](https://play.google.com/apps/testing/club.cashpilot.android) with the same account and tap **Become a tester**.
@@ -47,7 +47,7 @@ More details and help: [issue #1550](https://github.com/GeiserX/CashPilot/issues
 
 ## Security
 
-Earners are closed-source apps from third parties, so CashPilotClub treats each one as hostile:
+Earners are closed-source apps from third parties, so CashPilot Club treats each one as hostile:
 
 - **Your Docker host stays yours.** In the shipped compose files a socket proxy holds the Docker socket and filters every call: it refuses privileged containers, host folders you did not list and every call the worker does not need ([details](https://geiserx.github.io/CashPilot/security-defaults/#docker-socket-proxy)). The TrueNAS app and the Cosmos listing do not ship the proxy yet, and an Unraid worker installed before the proxy template still holds the raw socket until you [move it behind the proxy](https://geiserx.github.io/CashPilot/app-stores/#unraid-community-applications).
 - **Every earner gets the minimum.** No Linux capabilities except the ones its catalog entry declares, `no-new-privileges` and a process limit. Every deployable catalog earner image (<!-- n:digest_pinned -->31<!-- /n --> of <!-- n:docker -->31<!-- /n -->) is pinned by digest.
@@ -55,12 +55,12 @@ Earners are closed-source apps from third parties, so CashPilotClub treats each 
 - **Your logins stay on your disk**, encrypted. In Docker Compose the dashboard listens on `127.0.0.1` by default, and the first account needs a one-time token from the logs. No telemetry, no fee, no key server and no key recovery.
 - **Want more?** Add gVisor, or on an x86_64 Linux host with KVM a Secure VM. Each is off until you run its `sudo` command on the host ([security layers](https://geiserx.github.io/CashPilot/security-layers/)).
 
-[Security](https://geiserx.github.io/CashPilot/security/) lists what CashPilotClub never does and compares it with other projects. The [threat model](https://geiserx.github.io/CashPilot/threat-model/) links each control to the code that enforces it. Our images are signed, and [SECURITY.md](SECURITY.md#verify-an-image) gives the commands that check one before you run it. Report a vulnerability through a [private advisory](https://github.com/GeiserX/CashPilot/security/advisories/new).
+[Security](https://geiserx.github.io/CashPilot/security/) lists what CashPilot Club never does and compares it with other projects. The [threat model](https://geiserx.github.io/CashPilot/threat-model/) links each control to the code that enforces it. Our images are signed, and [SECURITY.md](SECURITY.md#verify-an-image) gives the commands that check one before you run it. Report a vulnerability through a [private advisory](https://github.com/GeiserX/CashPilot/security/advisories/new).
 
 ## Features
 
 - Starts an earner with one click from the catalog, on x86-64 or ARM: bandwidth sharing, DePIN and storage nodes, and CPU and GPU miners.
-- Shows every box in one fleet view (Docker workers, CashPilotClub Desktop, Android phones), with every figure per box and per service ([fleet](https://geiserx.github.io/CashPilot/fleet/)).
+- Shows every box in one fleet view (Docker workers, CashPilot Club Desktop, Android phones), with every figure per box and per service ([fleet](https://geiserx.github.io/CashPilot/fleet/)).
 - Keeps every balance as history in the currency you pick, and counts a balance drop as a payout only after you confirm it.
 - Reminds you before money waiting at a provider expires or a claim window closes, with a push before each deadline ([reminders](https://geiserx.github.io/CashPilot/reminders/)).
 - Exports your income for taxes as a CSV, on a cash or an accrual basis ([income export](https://geiserx.github.io/CashPilot/income-export/)).
@@ -70,12 +70,12 @@ Earners are closed-source apps from third parties, so CashPilotClub treats each 
 
 ## Quick Start
 
-- **Desktop:** download CashPilotClub Desktop for Windows, macOS or Linux from [cashpilot.club/download](https://cashpilot.club/download/). It runs the earners on that computer.
+- **Desktop:** download CashPilot Club Desktop for Windows, macOS or Linux from [cashpilot.club/download](https://cashpilot.club/download/). It runs the earners on that computer.
 - **Unraid, TrueNAS SCALE and Umbrel:** install from each one's app store, as [App stores](https://geiserx.github.io/CashPilot/app-stores/) shows. In Unraid Apps, search for CashPilot and install it with the socket proxy and worker. TrueNAS has no socket proxy yet. On Umbrel, add the [community app store](https://github.com/GeiserX/umbrel-app-store). It installs the dashboard, a socket proxy and a worker, so the earners can run on the Umbrel itself.
-- **No Unraid licence yet?** Buy one through our [referral link](https://unraid.net/pricing?via=b4de8c). Referral link: CashPilotClub may earn a commission, at no extra cost to you.
+- **No Unraid licence yet?** Buy one through our [referral link](https://unraid.net/pricing?via=b4de8c). Referral link: CashPilot Club may earn a commission, at no extra cost to you.
 - **Android:** install the [APK](https://github.com/GeiserX/CashPilot-android/releases/latest) to watch the earning apps on your phone. The phone does not run earners.
 
-**Docker on any Linux, macOS or Windows host (amd64 or arm64).** One Bash command downloads the release's Compose file, checks its published SHA-256 before Docker reads it, and starts CashPilotClub in a `cashpilot` folder. You need Docker with the Compose v2 plugin, version 2.24.0 or newer, and a folder that supports hard links, such as your home folder (on Windows, your WSL home folder). Run one CashPilotClub per Docker host.
+**Docker on any Linux, macOS or Windows host (amd64 or arm64).** One Bash command downloads the release's Compose file, checks its published SHA-256 before Docker reads it, and starts CashPilot Club in a `cashpilot` folder. You need Docker with the Compose v2 plugin, version 2.24.0 or newer, and a folder that supports hard links, such as your home folder (on Windows, your WSL home folder). Run one CashPilot Club per Docker host.
 
 <details>
 <summary>Show the install command</summary>
@@ -152,13 +152,13 @@ The Compose file follows the release’s major and minor image series. To review
 
 Open [http://localhost:8080](http://localhost:8080). Get the one-time token from `cd cashpilot && docker compose logs cashpilot-ui` and enter it on the welcome page to create your owner account. If port 8080 is taken, add `CASHPILOT_UI_PORT=8088` to `cashpilot/.env` and rerun the command. The dashboard listens on loopback and the worker port is private. [Getting started](https://geiserx.github.io/CashPilot/getting-started/) covers remote access and updates.
 
-After creating your owner account, open `/import` on your local CashPilotClub dashboard to import settings from money4band, CashFactory or InternetIncome.
+After creating your owner account, open `/import` on your local CashPilot Club dashboard to import settings from money4band, CashFactory or InternetIncome.
 
 ## Supported Services
 
-CashPilotClub supports <!-- n:active -->57<!-- /n --> active services and <!-- n:beta -->9<!-- /n --> in beta, <!-- n:catalogued -->81<!-- /n --> catalogued. Each has a [guide](https://geiserx.github.io/CashPilot/guides/) with what it needs, whether it runs in Docker, the payout method and the minimum payout. Each guide also says whether the service needs a residential IP, runs on a VPS or needs your own hardware, such as onocoy's GNSS receiver. Where the provider documents neither, the guide says so.
+CashPilot Club supports <!-- n:active -->57<!-- /n --> active services and <!-- n:beta -->9<!-- /n --> in beta, <!-- n:catalogued -->81<!-- /n --> catalogued. Each has a [guide](https://geiserx.github.io/CashPilot/guides/) with what it needs, whether it runs in Docker, the payout method and the minimum payout. Each guide also says whether the service needs a residential IP, runs on a VPS or needs your own hardware, such as onocoy's GNSS receiver. Where the provider documents neither, the guide says so.
 
-<sub>Most signup links below, and the Sign Up buttons in CashPilotClub, are referral links: the maintainer may earn a commission, at no extra cost to you.</sub>
+<sub>Most signup links below, and the Sign Up buttons in CashPilot Club, are referral links: the maintainer may earn a commission, at no extra cost to you.</sub>
 
 <!-- BEGIN GENERATED: docker-services -->
 **Bandwidth, DePIN, storage and sensor earners in Docker (19):** [ProxyLite](https://proxylite.ru/?r=KMUPRZIZ), [Earn.fm](https://earn.fm/ref/GEISYB91), [Traffmonetizer](https://traffmonetizer.io/?aff=2111758), [EarnApp](https://earnapp.com/i/TSMD9wSm) \*, [PacketStream](https://packetstream.io/?psr=7xgZ), [MystNodes](https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE), [ProxyBase](https://peer.proxybase.org/dashboard/signup?referral=nXzS3c6iTO) †, [ProxyRack](https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn), [URnetwork](https://ur.io/c?bonus=1Q3G19), [AntGain](https://link.antgain.app/L3R06636) †, [Anyone Protocol](https://anyone.io), [Bitping](https://app.bitping.com), [Honeygain](https://dashboard.honeygain.com/ref/SERGIB4014), [IdlePay](https://idlepay.io/?ref=5896D60E) †, [onocoy](https://console.onocoy.com), [ProxyBase Markets](https://proxybase.xyz/console?ref=cashpilot), [Sia (hostd)](https://docs.sia.tech/provide-storage/setting-up-hostd/docker), [Storj](https://storj.dev/node/get-started/setup), [Swarm (Bee)](https://docs.ethswarm.org/docs/bee/installation/docker)
@@ -180,7 +180,7 @@ CashPilotClub supports <!-- n:active -->57<!-- /n --> active services and <!-- n
 >
 > CapaCloud's link opens a page with our promo code. After you press **Use this code and continue**, that browser remembers the code for 30 days. On another browser or device, open the link again, or enter `GPU-CTMYWQC` in **Promo code (optional)** when you add the GPU. The code works only for a GPU that is new to CapaCloud.
 >
-> \* EarnApp's help centre **prohibits** Docker containers, VMs, hosting services and home servers, with account termination and cancellation of pending payments as the stated penalty, which is exactly how CashPilotClub deploys it. Read the [guide](https://geiserx.github.io/CashPilot/guides/earnapp/) before deploying.
+> \* EarnApp's help centre **prohibits** Docker containers, VMs, hosting services and home servers, with account termination and cancellation of pending payments as the stated penalty, which is exactly how CashPilot Club deploys it. Read the [guide](https://geiserx.github.io/CashPilot/guides/earnapp/) before deploying.
 >
 > † Not verified yet: we found no independent proof that this service pays out — no payout of our own and no independent report of one. The service's guide says what was checked.
 >
@@ -192,7 +192,7 @@ CashPilotClub supports <!-- n:active -->57<!-- /n --> active services and <!-- n
 
 **Is bandwidth sharing safe?** These services route other people's traffic (market research, ad verification, price checks) through your connection, so strangers use your IP. Read each provider's terms, and read [Protecting your home network](https://geiserx.github.io/CashPilot/home-network-security/) before running them on a LAN you care about. This is not legal advice.
 
-**Can I run it on a VPS?** CashPilotClub itself runs anywhere. The services marked residential-only will not pay, or will ban, a datacenter IP. The ones whose guide says they run on a VPS are the way to add machines without more home hardware; for the rest the provider does not say.
+**Can I run it on a VPS?** CashPilot Club itself runs anywhere. The services marked residential-only will not pay, or will ban, a datacenter IP. The ones whose guide says they run on a VPS are the way to add machines without more home hardware; for the rest the provider does not say.
 
 **Where are my credentials?** Encrypted at rest in SQLite with a key at `/data/.fernet_key`. Back that file up: without it nothing can be decrypted. More in the [FAQ](https://geiserx.github.io/CashPilot/faq/).
 
@@ -204,37 +204,37 @@ Full documentation: [geiserx.github.io/CashPilot](https://geiserx.github.io/Cash
 - [Configuration](https://geiserx.github.io/CashPilot/configuration/): every setting and which source wins; [fleet management](https://geiserx.github.io/CashPilot/fleet/) and [running on ARM](https://geiserx.github.io/CashPilot/arm/)
 - Security: [security defaults](https://geiserx.github.io/CashPilot/security-defaults/), [protecting your home network](https://geiserx.github.io/CashPilot/home-network-security/), [network isolation](https://geiserx.github.io/CashPilot/isolation/), [testing your isolation](https://geiserx.github.io/CashPilot/isolation-check/), [Activity per container](https://geiserx.github.io/CashPilot/activity/)
 - [Service guides](https://geiserx.github.io/CashPilot/guides/): one page per service, plus [discontinued services](https://geiserx.github.io/CashPilot/discontinued-services/)
-- Operations: [backup and restore](https://geiserx.github.io/CashPilot/backup-restore/), [backing up node identities](https://geiserx.github.io/CashPilot/backup/), [Prometheus metrics](https://geiserx.github.io/CashPilot/guides/prometheus-metrics/), [removing CashPilotClub completely](https://geiserx.github.io/CashPilot/uninstall/)
+- Operations: [backup and restore](https://geiserx.github.io/CashPilot/backup-restore/), [backing up node identities](https://geiserx.github.io/CashPilot/backup/), [Prometheus metrics](https://geiserx.github.io/CashPilot/guides/prometheus-metrics/), [removing CashPilot Club completely](https://geiserx.github.io/CashPilot/uninstall/)
 - [How it works](https://geiserx.github.io/CashPilot/how-it-works/): the UI and worker split
-- [FAQ](https://geiserx.github.io/CashPilot/faq/), [how CashPilotClub compares](https://geiserx.github.io/CashPilot/comparison/) and [moving from money4band](https://geiserx.github.io/CashPilot/migrate/money4band/)
+- [FAQ](https://geiserx.github.io/CashPilot/faq/), [how CashPilot Club compares](https://geiserx.github.io/CashPilot/comparison/) and [moving from money4band](https://geiserx.github.io/CashPilot/migrate/money4band/)
 - [Development](https://geiserx.github.io/CashPilot/development/): adding a service, running the tests; [related projects](https://geiserx.github.io/CashPilot/related/)
-- [For AI agents](https://geiserx.github.io/CashPilot/for-ai-agents/): read it first if you help someone set up CashPilotClub; it says to ask the person before you use a referral link
+- [For AI agents](https://geiserx.github.io/CashPilot/for-ai-agents/): read it first if you help someone set up CashPilot Club; it says to ask the person before you use a referral link
 
 Upgrading an existing install? Read [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md) first; it lists only the releases that need you to do something. Release notes are on [GitHub Releases](https://github.com/GeiserX/CashPilot/releases).
 
 ## Useful tools & discounts
 
-If you run CashPilotClub on home hardware and keep what it pays, these tools and discounts pair well with it:
+If you run CashPilot Club on home hardware and keep what it pays, these tools and discounts pair well with it:
 
-- **[Seeed Studio](https://www.seeedstudio.com/?ref=z9chjIn)** — single-board computers, mini PCs and small low-power boxes that run CashPilotClub and its earners around the clock.
-- **[FreshMiners](https://freshminers.com/?ref=35)** — DePIN hardware such as GEODNET GNSS receivers and YOM nodes, shipped from the Netherlands, for the DePIN services CashPilotClub tracks.
-- **[Unraid](https://unraid.net/pricing?via=b4de8c)** — NAS and Docker/VM OS for the home server that runs CashPilotClub and its earners; CashPilotClub, its worker and its socket proxy install from the Community Applications tab via `GeiserX/docker-templates`.
+- **[Seeed Studio](https://www.seeedstudio.com/?ref=z9chjIn)** — single-board computers, mini PCs and small low-power boxes that run CashPilot Club and its earners around the clock.
+- **[FreshMiners](https://freshminers.com/?ref=35)** — DePIN hardware such as GEODNET GNSS receivers and YOM nodes, shipped from the Netherlands, for the DePIN services CashPilot Club tracks.
+- **[Unraid](https://unraid.net/pricing?via=b4de8c)** — NAS and Docker/VM OS for the home server that runs CashPilot Club and its earners; CashPilot Club, its worker and its socket proxy install from the Community Applications tab via `GeiserX/docker-templates`.
 - **[CoinTracking](https://cointracking.info?ref=G962413)** — crypto tax reports and portfolio tracking for the coins your services pay out; **10% off** with code `G962413`.
 - **[CoinLedger](https://coinledger.io?fpr=yzipn7)** — crypto tax reports from your wallets and exchanges; **10% off** with code `CRYPTOTAX10`.
-- **[Koinly](https://koinly.io/?via=FFF185D5)** — crypto tax reports; CashPilotClub's [income export](https://geiserx.github.io/CashPilot/income-export/) writes a file that Koinly imports as it is.
+- **[Koinly](https://koinly.io/?via=FFF185D5)** — crypto tax reports; CashPilot Club's [income export](https://geiserx.github.io/CashPilot/income-export/) writes a file that Koinly imports as it is.
 - **[BitBox](https://bitbox.swiss/?ref=zqjjajhn)** — an open-source hardware wallet made in Switzerland, to keep your payouts off an online computer.
 - **[Ledger](https://shop.ledger.com/?r=338845272f7e)** — a hardware wallet that keeps the keys to your payouts offline.
 - **[Better Stack](https://betterstack.com/?ref=b-kcns)** — uptime monitoring and alerts, so you hear when a box or the dashboard stops answering.
 - More tools and discounts across GeiserX projects: **[geiserx.github.io/referrals](https://geiserx.github.io/referrals/)**.
 
-<sub>Some links above are affiliate links: if you use them, the author may earn a small commission at no extra cost to you, which helps keep CashPilotClub maintained. The full list is on the [Tools & Discounts](https://geiserx.github.io/CashPilot/tools/) page.</sub>
+<sub>Some links above are affiliate links: if you use them, the author may earn a small commission at no extra cost to you, which helps keep CashPilot Club maintained. The full list is on the [Tools & Discounts](https://geiserx.github.io/CashPilot/tools/) page.</sub>
 
 ## Support
 
-If CashPilotClub is useful to you, a [star on GitHub](https://github.com/GeiserX/CashPilot/stargazers) helps other people find it. You can also back the work directly on [GitHub Sponsors](https://github.com/sponsors/geiserx) or [Buy Me a Coffee](https://www.buymeacoffee.com/geiser).
+If CashPilot Club is useful to you, a [star on GitHub](https://github.com/GeiserX/CashPilot/stargazers) helps other people find it. You can also back the work directly on [GitHub Sponsors](https://github.com/sponsors/geiserx) or [Buy Me a Coffee](https://www.buymeacoffee.com/geiser).
 
 ## License
 
 [GPL-3.0-or-later](https://github.com/GeiserX/CashPilot/blob/main/LICENSE). Sergio Fernandez, 2026.
 
-The CashPilotClub name and logo are covered by the [Trademark Policy](https://github.com/GeiserX/CashPilot/blob/main/TRADEMARK.md).
+The CashPilot Club name and logo are covered by the [Trademark Policy](https://github.com/GeiserX/CashPilot/blob/main/TRADEMARK.md).

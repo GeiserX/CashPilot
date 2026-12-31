@@ -2202,7 +2202,7 @@ async fn probe_target(
                     "a CashPilotClub Desktop".into()
                 };
                 format!(
-                    "{name} runs {runs} that cannot check which container a deploy would replace, so nothing was deployed. Update CashPilotClub Desktop on that computer to 2.0.0 or newer, then deploy again."
+                    "{name} runs {runs} that cannot check which container a deploy would replace, so nothing was deployed. Update CashPilot Club Desktop on that computer to 2.0.0 or newer, then deploy again."
                 )
             }));
         }

@@ -141,7 +141,7 @@
     if (logo) ctx.drawImage(logo, PAD, 56, 88, 88);
     ctx.fillStyle = COLORS.text;
     ctx.font = `700 46px ${FONT}`;
-    ctx.fillText('CashPilotClub', PAD + (logo ? 112 : 0), 116);
+    ctx.fillText('CashPilot Club', PAD + (logo ? 112 : 0), 116);
 
     if (m.sample) {
       ctx.font = `600 20px ${FONT}`;
