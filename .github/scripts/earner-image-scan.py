@@ -89,6 +89,7 @@ def count_vulnerabilities(report: dict) -> dict[str, int]:
 def scan_one(trivy: str, ref: str, platform: str) -> dict:
     """Trivy's report for one image. Raises RuntimeError when every try failed."""
     cmd = [trivy, "image", "--quiet", "--format", "json", "--scanners", "vuln", "--image-src", "remote"]
+    cmd += ["--list-all-pkgs"]  # scan() reads the package lists to tell "clean" from "nothing to check".
     cmd += ["--platform", platform, "--timeout", "15m", ref]
     last = ""
     for attempt in range(1, TRIES + 1):
@@ -161,9 +162,10 @@ def scan(trivy: str, services_dir: Path, now: dt.datetime) -> dict:
             os_info = (report.get("Metadata") or {}).get("OS") or {}
             entry["os"] = " ".join(filter(None, (os_info.get("Family"), os_info.get("Name")))) or None
             entry["counts"] = count_vulnerabilities(report)
-            # No result at all: Trivy found no OS or language packages it knows
-            # (a static binary on an empty base), so zero counts say nothing.
-            entry["packages_found"] = bool(report.get("Results"))
+            # No package in any result: Trivy found no OS or language packages it
+            # knows (a static binary on an empty base), so zero counts say
+            # nothing. Trivy can list a target that has no packages.
+            entry["packages_found"] = any(result.get("Packages") for result in report.get("Results") or [])
         images.append(entry)
     # Read Trivy's version after scanning: on a fresh runner, the VulnerabilityDB
     # is downloaded during the first image scan, so calling `trivy version`

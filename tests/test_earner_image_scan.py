@@ -39,7 +39,10 @@ def _fake_trivy(tmp_path: Path, broken: str = "") -> str:
         "ArtifactName": "IMAGE",
         "Metadata": {"OS": {"Family": "alpine", "Name": "3.22.1"}},
         "Results": [
-            {"Vulnerabilities": [{"Severity": "CRITICAL"}, {"Severity": "HIGH"}, {"Severity": "HIGH"}]},
+            {
+                "Packages": [{"Name": "openssl"}],
+                "Vulnerabilities": [{"Severity": "CRITICAL"}, {"Severity": "HIGH"}, {"Severity": "HIGH"}],
+            },
             {"Vulnerabilities": [{"Severity": "LOW"}]},
             {"Target": "no packages"},
         ],
@@ -128,14 +131,23 @@ def test_a_full_scan_writes_counts_per_image_and_passes(tmp_path, capsys):
     assert scan.main(["--services", str(services), "verify", str(out)]) == 0
 
 
-def test_an_image_with_nothing_trivy_can_read_is_marked_not_clean(tmp_path):
-    """A static binary on an empty base gives no Results: zero counts, but packages_found false."""
+@pytest.mark.parametrize(
+    "report",
+    [
+        {"ArtifactName": "x"},
+        {"ArtifactName": "x", "Results": [{"Target": "x (alpine 3.22.1)", "Class": "os-pkgs"}]},
+        {"ArtifactName": "x", "Results": [{"Target": "x (alpine 3.22.1)", "Packages": []}]},
+    ],
+    ids=["no-results", "target-only", "empty-package-list"],
+)
+def test_an_image_with_nothing_trivy_can_read_is_marked_not_clean(tmp_path, report):
+    """A static binary on an empty base has no packages to check: zero counts, but packages_found false."""
     trivy = tmp_path / "trivy-empty"
     version = {"Version": "0.76.2", "VulnerabilityDB": {"Version": 2, "UpdatedAt": "2026-12-09T00:00:00Z"}}
     trivy.write_text(
         "#!/bin/sh\n"
         f"if [ \"$1\" = version ]; then echo '{json.dumps(version)}'; exit 0; fi\n"
-        'echo \'{"ArtifactName": "x"}\'\n',
+        f"echo '{json.dumps(report)}'\n",
         encoding="utf-8",
     )
     trivy.chmod(0o755)
@@ -247,7 +259,17 @@ def test_the_docs_site_publishes_only_a_scan_from_main_that_was_no_pull_request(
     add = next(s for s in jobs["build"]["steps"] if s.get("name") == "Add the latest earner image scan")
     assert add["uses"].startswith("actions/download-artifact@")
     assert add["if"] == "needs.earner-scan.outputs.found == 'true'"
-    assert jobs["earner-scan"]["outputs"]["found"] == "${{ steps.fetch.outputs.found }}"
+    assert jobs["earner-scan"]["outputs"]["found"] == "${{ steps.handoff.outcome == 'success' }}"
+
+
+def test_a_failed_scan_fetch_never_stops_the_docs():
+    """The summary is optional: no step that handles it may fail its job, also when it runs out of time."""
+    jobs = yaml.safe_load(DOCS_WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+    job = jobs["earner-scan"]
+    assert all(s.get("continue-on-error") is True for s in job["steps"])
+    assert sum(s["timeout-minutes"] for s in job["steps"]) < job["timeout-minutes"]
+    add = next(s for s in jobs["build"]["steps"] if s.get("name") == "Add the latest earner image scan")
+    assert add["continue-on-error"] is True
 
 
 def test_only_the_job_that_fetches_the_scan_can_read_other_runs():
