@@ -1,5 +1,5 @@
 ---
-source_hash: ddd5dbada4cc
+source_hash: 331c46c21abe
 ---
 # FAQ { #faq }
 
@@ -65,7 +65,7 @@ Polecenie `python -m app.users` wymaga CashPilotClub 2.3 lub nowszego (od wersji
 
     Polecenie wypisuje nowe hasło jeden raz.
 
-3. Reset od razu wylogowuje tego użytkownika ze wszystkich przeglądarek. Nie musisz restartować kontenera.
+3. Reset od razu wylogowuje tego użytkownika ze wszystkich przeglądarek. Nie musisz restartować kontenera. W wersjach starszych niż 4.0.5 uruchom po resecie `docker restart cashpilot-ui`, aby zakończyć sesje.
 4. Zaloguj się nowym hasłem, a potem zmień je z menu awatara (prawy górny róg), **Change password** (Zmień hasło).
 
 Nazwa kontenera zależy od sposobu instalacji CashPilotClub:
@@ -96,7 +96,7 @@ Po restarcie każda przeglądarka zostaje wylogowana i wszyscy logują się pono
 
 Nowy klucz unieważnia podrobione ciasteczka, ale nie cofa tego, co atakujący zrobił, gdy miał dostęp. Są jeszcze dwa kroki:
 
-1. Uruchom `docker exec cashpilot-ui python -m app.users list`. Panel nie ma ekranu do usuwania kont. Dla każdego konta, którego nie rozpoznajesz, uruchom `docker exec cashpilot-ui python -m app.users reset-password NAME`, wpisując jego nazwę użytkownika zamiast `NAME`, aby jego hasło przestało działać, a jego otwarte sesje od razu się zakończyły. Aby także usunąć konto, ustaw `CASHPILOT_ADMIN_API_KEY` na serwerze ([Konfiguracja](configuration.md#the-api-schema) pokazuje, jak go użyć) i uruchom `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`, wpisując numer z kolumny `ID` listy zamiast `ID`.
+1. Uruchom `docker exec cashpilot-ui python -m app.users list`. Panel nie ma ekranu do usuwania kont. Dla każdego konta, którego nie rozpoznajesz, uruchom `docker exec cashpilot-ui python -m app.users reset-password NAME`, wpisując jego nazwę użytkownika zamiast `NAME`, aby jego hasło przestało działać, a jego otwarte sesje od razu się zakończyły. W wersjach starszych niż 4.0.5 uruchom po resecie `docker restart cashpilot-ui`, aby zakończyć sesje. Aby także usunąć konto, ustaw `CASHPILOT_ADMIN_API_KEY` na serwerze ([Konfiguracja](configuration.md#the-api-schema) pokazuje, jak go użyć) i uruchom `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`, wpisując numer z kolumny `ID` listy zamiast `ID`.
 2. Jeśli utracona kopia zawierała cały `/data`, zmień hasła do swoich kont u dostawców. `.fernet_key` i `cashpilot.db` razem odszyfrowują wszystkie zapisane dane logowania.
 
 Jeśli później przywrócisz kopię zapasową wykonaną przed wymianą klucza, pomiń jej `.secret_key` ([Kopia zapasowa i przywracanie](backup-restore.md#restore)) albo ponownie wymień klucz i zrestartuj. W przeciwnym razie stary klucz wróci. Przywrócona baza danych przywraca też konta i hasła, które zawierała, więc powtórz sprawdzenie kont i ewentualny reset haseł.

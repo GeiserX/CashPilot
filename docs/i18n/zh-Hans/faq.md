@@ -1,5 +1,5 @@
 ---
-source_hash: ddd5dbada4cc
+source_hash: 331c46c21abe
 ---
 # 常见问题 { #faq }
 
@@ -65,7 +65,7 @@ CashPilotClub 没有通过电子邮件重置的功能。由运行服务器的人
 
     命令会把新密码打印一次。
 
-3. 重置后，该用户会立即在所有浏览器中退出登录。无需重启容器。
+3. 重置后，该用户会立即在所有浏览器中退出登录。无需重启容器。在 4.0.5 之前的版本中，请在重置后运行 `docker restart cashpilot-ui` 以结束会话。
 4. 用新密码登录，然后从头像菜单（右上角）的 **Change password** (修改密码) 修改它。
 
 容器名称取决于你安装 CashPilotClub 的方式：
@@ -96,7 +96,7 @@ docker exec cashpilot-ui python -m app.users rotate-session-key && docker restar
 
 新密钥能终结伪造的 cookie，但无法撤销攻击者在入侵期间做过的事。还要做两步：
 
-1. 运行 `docker exec cashpilot-ui python -m app.users list`。仪表板没有删除账户的界面。对每个你不认识的账户，将 `NAME` 替换为其用户名并运行 `docker exec cashpilot-ui python -m app.users reset-password NAME`，使其密码失效，并立即结束其打开的会话。如果还要删除该账户，请在服务器上设置 `CASHPILOT_ADMIN_API_KEY`（用法见[配置](configuration.md#the-api-schema)），并将 `ID` 替换为列表中 `ID` 列的编号，运行 `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`。
+1. 运行 `docker exec cashpilot-ui python -m app.users list`。仪表板没有删除账户的界面。对每个你不认识的账户，将 `NAME` 替换为其用户名并运行 `docker exec cashpilot-ui python -m app.users reset-password NAME`，使其密码失效，并立即结束其打开的会话。在 4.0.5 之前的版本中，请在重置后运行 `docker restart cashpilot-ui` 以结束会话。如果还要删除该账户，请在服务器上设置 `CASHPILOT_ADMIN_API_KEY`（用法见[配置](configuration.md#the-api-schema)），并将 `ID` 替换为列表中 `ID` 列的编号，运行 `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`。
 2. 如果丢失的副本包含整个 `/data`，请修改你在各提供商处账户的密码。`.fernet_key` 和 `cashpilot.db` 合在一起可以解密每一个已保存的凭据。
 
 如果你之后恢复了一份在轮换之前做的备份，请不要恢复其中的 `.secret_key`（[备份与恢复](backup-restore.md#restore)），或者再轮换并重启一次。否则旧密钥会回来。恢复的数据库还会带回它当时保存的账户和密码，所以请重复账户检查以及必要的密码重置。
