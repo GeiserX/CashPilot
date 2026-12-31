@@ -1,11 +1,11 @@
 ---
-source_hash: 750fb3d0ee9e
+source_hash: 2a9c016f08e5
 ---
 # Kryptex Pool (Conflux) { #kryptex-pool-conflux }
 
 [Kryptex アカウントを作成](https://pool.kryptex.com/?ref=2444cca8). Profile に表示されるマイニングユーザー名を使います。
 
-<small>紹介リンク: CashPilot のメンテナーはこのリンクから手数料を得る場合があり、それが CashPilot を無料で維持・保守する助けになります。</small>
+<small>紹介リンク: CashPilotClub のメンテナーはこのリンクから手数料を得る場合があります。</small>
 
 GPU で lolMiner を実行して Conflux をマイニングします。 Kryptex のダッシュボードで残高を確認します。
 

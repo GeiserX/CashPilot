@@ -1,5 +1,5 @@
 ---
-source_hash: 304924c8c3b7
+source_hash: ce200964a96f
 ---
 # Migrer depuis CashFactory { #moving-from-cashfactory }
 
@@ -74,6 +74,11 @@ Pour Honeygain et IPRoyal Pawns, l'identifiant du conteneur est aussi celui du c
 donc CashPilotClub remplit également leurs identifiants de collecte des gains, sauf si vous les avez déjà
 définis dans **Settings** (Paramètres). Pour tous les autres services, ajoutez l'identifiant de collecte des gains dans
 **Settings > Earnings collection** (Paramètres > Collecte des gains).
+
+Un identifiant importé est enregistré mais pas encore utilisé, car rien ne l'a vérifié.
+La collecte commence lorsque vous déployez le service, ou lorsque vous appuyez sur **Save** (Enregistrer) sur
+sa carte dans **Settings > Earnings collection** (Paramètres > Collecte des gains). D'ici là, la carte indique
+**Imported, waiting** (Importé, en attente).
 
 ## Sécurité { #safety }
 

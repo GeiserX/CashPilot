@@ -1,5 +1,5 @@
 ---
-source_hash: 0f10b9c0d6f2
+source_hash: 42c60b5d878d
 ---
 # URnetwork { #urnetwork }
 
@@ -60,6 +60,16 @@ URnetwork paga a los proveedores en SN25α, el token de la subred 25 de Bittenso
 Para reclamar directamente, usa una clave de gas EVM con saldo de TAO. SN25α se envía a tu coldkey. [API de liquidación de URnetwork](https://ur.io/docs/api/other)
 
 > **¿Desplegaste URnetwork antes y nunca generó ganancias?** Las versiones de CashPilotClub anteriores a esta corrección pedían una variable `UR_AUTH_TOKEN` que el binario del proveedor nunca ha leído, así que el contenedor simplemente se ejecutaba sin autenticarse (problema #344). Actualiza CashPilotClub y vuelve a desplegar URnetwork desde el catálogo con tu correo electrónico y contraseña.
+
+## Aplicación para Android { #android-app }
+
+La aplicación de URnetwork para Android arranca como cliente VPN con **Provide mode** (Modo de proporcionar) en **Never** (Nunca). Instalarla e iniciar sesión no comparte nada ni genera ganancias hasta que actives la opción de proporcionar:
+
+1. Abre **Account > Settings > Provide mode** (Cuenta > Ajustes > Modo de proporcionar) y elige **Always** (Siempre). (**Auto** (Automático) comparte públicamente solo mientras tu propia VPN está conectada; **Network** (Red) comparte solo con tus propios dispositivos). Justo debajo, deja desactivada la opción **Allow providing on cellular network** (Permitir proporcionar en la red móvil), a menos que quieras gastar datos móviles.
+2. En **Settings > General** (Ajustes > General), activa **Ignore battery optimizations** (Ignorar optimizaciones de batería) para que Android no detenga el uso compartido en segundo plano.
+3. Abre **Earnings** (Ganancias) y vincula una billetera de Bittensor para que se puedan enviar los pagos.
+
+Al activar Provide mode, el tráfico de otras personas pasa por tu conexión.
 
 ## Configuración de Docker { #docker-configuration }
 

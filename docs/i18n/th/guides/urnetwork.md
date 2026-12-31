@@ -1,5 +1,5 @@
 ---
-source_hash: 0f10b9c0d6f2
+source_hash: 42c60b5d878d
 ---
 # URnetwork { #urnetwork }
 
@@ -60,6 +60,16 @@ URnetwork จ่ายเงินให้ผู้ให้บริการ�
 หากต้องการรับเงินโดยตรง ให้ใช้คีย์แก๊ส EVM ที่มี TAO อยู่ SN25α จะเข้าสู่ coldkey ของคุณ [URnetwork settlement API](https://ur.io/docs/api/other)
 
 > **เคยติดตั้งใช้งาน URnetwork แล้วแต่ไม่เคยมีรายได้เลยหรือ** CashPilotClub รุ่นก่อนการแก้ไขนี้เคยขอตัวแปร `UR_AUTH_TOKEN` ซึ่งไบนารีของผู้ให้บริการไม่เคยอ่าน คอนเทนเนอร์จึงรันโดยไม่ได้ยืนยันตัวตน (issue #344) อัปเกรด CashPilotClub แล้ว **Deploy** URnetwork อีกครั้งจากแคตตาล็อกด้วยอีเมลและรหัสผ่านของคุณ
+
+## แอป Android { #android-app }
+
+แอป Android ของ URnetwork เริ่มต้นเป็นไคลเอนต์ VPN โดยตั้ง **Provide mode** ไว้ที่ **Never** การติดตั้งแอปและเข้าสู่ระบบจะยังไม่แบ่งปันสิ่งใดและไม่สร้างรายได้ใด ๆ จนกว่าจะเปิดการให้บริการ:
+
+1. เปิด **Account > Settings > Provide mode** แล้วเลือก **Always** (**Auto** แบ่งปันแบบสาธารณะเฉพาะขณะที่ VPN ของคุณเองเชื่อมต่ออยู่ ส่วน **Network** แบ่งปันเฉพาะกับอุปกรณ์ของคุณเอง) ที่ด้านล่างถัดจากตัวเลือกนี้ ให้ปิด **Allow providing on cellular network** ไว้ เว้นแต่ต้องการใช้เน็ตมือถือ
+2. ใน **Settings > General** ให้เปิด **Ignore battery optimizations** เพื่อไม่ให้ Android หยุดการแบ่งปันในเบื้องหลัง
+3. เปิด **Earnings** (รายได้) แล้วเชื่อมกระเป๋าเงิน Bittensor เพื่อให้ส่งการจ่ายเงินได้
+
+การเปิด Provide mode จะส่งทราฟฟิกของผู้อื่นผ่านการเชื่อมต่อของคุณ
 
 ## การกำหนดค่า Docker { #docker-configuration }
 

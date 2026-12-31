@@ -1,11 +1,11 @@
 ---
-source_hash: 750fb3d0ee9e
+source_hash: 2a9c016f08e5
 ---
 # Kryptex Pool (Conflux) { #kryptex-pool-conflux }
 
 [Kryptex hesabı oluşturun](https://pool.kryptex.com/?ref=2444cca8). Profile bölümündeki madencilik kullanıcı adınızı kullanın.
 
-<small>Referans bağlantısı: CashPilot'un bakımını yapan kişi bundan komisyon kazanabilir; bu, CashPilot'un ücretsiz kalmasına ve bakımının sürmesine yardımcı olur.</small>
+<small>Referans bağlantısı: CashPilotClub projesinin bakımını yapan kişi bundan komisyon kazanabilir.</small>
 
 Conflux madenciliği için GPU üzerinde lolMiner çalıştırın. Bakiyenizi Kryptex panelinden kontrol edin.
 

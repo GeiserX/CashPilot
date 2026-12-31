@@ -1,11 +1,11 @@
 ---
-source_hash: 750fb3d0ee9e
+source_hash: 2a9c016f08e5
 ---
 # Kryptex Pool (Conflux) { #kryptex-pool-conflux }
 
 [Создайте аккаунт Kryptex](https://pool.kryptex.com/?ref=2444cca8). Используйте имя майнера из раздела Profile.
 
-<small>Реферальная ссылка: мейнтейнер CashPilot может получать с неё комиссию, которая помогает CashPilot оставаться бесплатным и поддерживаемым.</small>
+<small>Реферальная ссылка: мейнтейнер CashPilotClub может получать с неё комиссию.</small>
 
 Запустите lolMiner на GPU, чтобы майнить Conflux. Проверьте баланс в панели Kryptex.
 

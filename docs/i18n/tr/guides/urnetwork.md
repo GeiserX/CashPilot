@@ -1,5 +1,5 @@
 ---
-source_hash: 0f10b9c0d6f2
+source_hash: 42c60b5d878d
 ---
 # URnetwork { #urnetwork }
 
@@ -60,6 +60,16 @@ URnetwork, sağlayıcılara Bittensor alt ağı 25'in token'ı olan SN25α ile �
 Doğrudan talep etmek için TAO bulunan bir EVM gas anahtarı kullanın. SN25α coldkey'inize gider. [URnetwork settlement API](https://ur.io/docs/api/other)
 
 > **URnetwork'ü daha önce dağıttınız ama hiç kazandırmadı mı?** Bu düzeltmeden önceki CashPilotClub sürümleri, sağlayıcı ikili dosyasının hiç okumadığı bir `UR_AUTH_TOKEN` değişkeni istiyordu; bu yüzden konteyner kimlik doğrulaması olmadan çalışıyordu (sorun #344). CashPilotClub'ı yükseltin, ardından URnetwork'ü katalogdan e-postanız ve parolanızla yeniden **Deploy** edin.
+
+## Android uygulaması { #android-app }
+
+URnetwork Android uygulaması, **Provide mode** (Sağlama modu) **Never** (Hiçbir zaman) olarak ayarlanmış bir VPN istemcisi olarak başlar. Uygulamayı yükleyip oturum açmak, siz sağlamayı açana kadar hiçbir şey paylaşmaz ve hiçbir şey kazandırmaz:
+
+1. **Account > Settings > Provide mode** (Hesap > Ayarlar > Sağlama modu) bölümünü açın ve **Always** (Her zaman) seçeneğini belirleyin. (**Auto** (Otomatik) yalnızca kendi VPN'iniz bağlıyken herkese açık paylaşım yapar; **Network** (Ağ) yalnızca kendi cihazlarınızla paylaşır.) Mobil veri harcamak istemiyorsanız hemen altındaki **Allow providing on cellular network** (Hücresel ağda sağlamaya izin ver) seçeneğini kapalı bırakın.
+2. **Settings > General** (Ayarlar > Genel) altında **Ignore battery optimizations** (Pil optimizasyonlarını yok say) seçeneğini açın; böylece Android arka plandaki paylaşımı durdurmaz.
+3. **Earnings** (Kazançlar) bölümünü açın ve ödemelerin gönderilebilmesi için bir Bittensor cüzdanı bağlayın.
+
+Provide mode'u açmak, başkalarının trafiğini sizin bağlantınız üzerinden yönlendirir.
 
 ## Docker yapılandırması { #docker-configuration }
 

@@ -1,5 +1,5 @@
 ---
-source_hash: 304924c8c3b7
+source_hash: ce200964a96f
 ---
 # CashFactory에서 옮겨 오기 { #moving-from-cashfactory }
 
@@ -72,6 +72,11 @@ Honeygain과 IPRoyal Pawns는 컨테이너 로그인이 곧 계정 로그인이�
 **Settings** (설정)에서 이미 설정하지 않았다면 CashPilotClub이 수익 자격 증명도 채워 넣습니다.
 그 밖의 모든 서비스는 **Settings > Earnings collection** (설정 > 수익 수집)에서
 수익 로그인을 추가하십시오.
+
+가져온 로그인은 저장되지만, 아직 아무것도 그 로그인을 확인하지 않았으므로 바로 사용되지는 않습니다.
+수집은 서비스를 배포하거나 **Settings > Earnings collection** (설정 > 수익 수집)에 있는
+해당 서비스의 카드에서 **Save** (저장)를 누르면 시작됩니다. 그때까지 카드에는
+**Imported, waiting** (가져옴, 대기 중)이 표시됩니다.
 
 ## 안전 { #safety }
 
