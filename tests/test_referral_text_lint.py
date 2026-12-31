@@ -689,9 +689,7 @@ def test_a_planted_violation_in_a_translation_fails(tmp_path):
     strings[key]["text"] += " Oder gehe zu app.earn.fm."
     de.write_text(yaml.safe_dump(strings, allow_unicode=True), encoding="utf-8")
     found, _ = lint.lint(services)
-    assert any(re.search(rf"{re.escape(key)}(?!\w).*(?<![\w.-])app\.earn\.fm(?![\w-])", line) for line in found), (
-        found
-    )
+    assert any(re.search(rf"{re.escape(key)}(?!\w).*(?<![\w.-])app\.earn\.fm(?![\w-])", line) for line in found), found
 
 
 # ---------------------------------------------------------------------------
