@@ -1193,7 +1193,7 @@ static KEYS: &[Key] = &[
     },
     Key {
         platforms: platform::COMPOSE | platform::UNRAID,
-        doc: "The dashboard's fleet port, used with `CASHPILOT_UI_KEY`. Unset, the worker uses `CASHPILOT_UI_URL` when that is an https address.",
+        doc: "The dashboard's fleet port, used with `CASHPILOT_UI_KEY`. Pairing needs both.",
         example: "https://192.168.1.10:8443",
         ..key_(
             "CASHPILOT_UI_FLEET_URL",

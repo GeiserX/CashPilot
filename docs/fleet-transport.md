@@ -290,7 +290,7 @@ A stolen bearer is useless without the box's private key. A stolen private key i
 | `CASHPILOT_FLEET_PORT` | UI | The port boxes connect to, default `8443`. The compose files publish it next to `8080` once you uncomment its line under `ports:` (opt-in in 4.0) |
 | `CASHPILOT_UI_URL` | Docker worker | The dashboard address, as before. A paired worker does not use it unless it is the `https://` fleet address |
 | `CASHPILOT_UI_KEY` | Docker worker | The UI's endpoint id, 64 hex characters. Setting it turns pairing on |
-| `CASHPILOT_UI_FLEET_URL` | Docker worker | The fleet port, `https://<ui host>:8443`. Unset, the worker uses `CASHPILOT_UI_URL` if that is `https://` |
+| `CASHPILOT_UI_FLEET_URL` | Docker worker | The fleet port, `https://<ui host>:8443`. Needed for pairing: `CASHPILOT_UI_URL` never takes its place |
 | `CASHPILOT_WORKER_URL` | Docker worker | The worker's address. The UI reaches a paired worker over pinned TLS, whether the address says `http://` or `https://` |
 | `CASHPILOT_IROH` | UI and worker, and the same setting in Desktop and Android | `on` or `off`, default `off`. Section 9 |
 | `CASHPILOT_IROH_RELAY` | UI and worker, and the same setting in Desktop and Android | One relay URL. Empty means n0's public relays. Section 9.6 |
@@ -316,7 +316,7 @@ CASHPILOT_WORKER_NAME=server-name
 ```
 
 - `CASHPILOT_UI_KEY` turns pairing on. It is a public key, not a secret. It follows the parsing rules of section 3.2, and the worker refuses to start on a value that does not parse: a typing error must not leave the box unpinned without a word.
-- `CASHPILOT_UI_FLEET_URL` is the fleet port. When it is unset, the worker uses `CASHPILOT_UI_URL` if that is an `https://` address.
+- `CASHPILOT_UI_FLEET_URL` is the fleet port. Pairing needs it. The worker does not try `CASHPILOT_UI_URL` instead, also not when that is an `https://` address: behind a reverse proxy that address shows the proxy's certificate, so a box that reports well today would go offline.
 - `CASHPILOT_UI_URL` stays, so a worker that is not paired yet can still report (section 7.4).
 - Secrets can come from files: `CASHPILOT_API_KEY_FILE` and `CASHPILOT_ENROLL_TOKEN_FILE`. A key that the server issues travels in the reply and is stored only in `/data/.worker_key`. Pairing puts no secret into an environment variable, so `docker inspect` shows none, and no log line holds one.
 
@@ -379,7 +379,9 @@ A worker with `CASHPILOT_UI_KEY` tries the fleet port first. It reports on `CASH
 
 That heartbeat carries `"fleet_link": "closed"`, and the Fleet page shows **Not pinned: port 8443 closed**. The page shows the same for every unpinned worker while the server's own fleet port is off or failed.
 
-A paired worker never falls back. When the fleet port is closed it goes offline, and its log and `/api/health` say why.
+A paired worker never falls back. When the fleet port is closed it goes offline. Its log and its own status page say why; `/api/health` only says that the connection failed.
+
+An existing worker that cannot read or write its key files, and was never paired, also keeps reporting on `8080`. Its heartbeat carries `"fleet_link": "no_key_pair"`, and the page shows **Not pinned: no key pair**.
 
 ### 7.5 The pairing, step by step
 
@@ -414,7 +416,7 @@ One listener serves both protocols and tells them apart by the first byte: a TLS
 - `/data/.ui_pin` wins over the settings. A paired worker whose `CASHPILOT_UI_KEY` was taken out stays paired. A worker whose `CASHPILOT_UI_KEY` names **another** server deletes `.ui_pin` at the next start and waits for that server to pair it.
 - A paired worker whose identity files cannot be read serves only the health answer and sends nothing. Its log names the file.
 
-The container health check is `cashpilot-worker probe-health --port 8081`. It connects over TLS without a certificate, and uses plain HTTP when the port does not speak TLS. It verifies nothing and sends no key: it asks its own container on the loopback address whether it is healthy.
+The container health check is `cashpilot-worker probe-health --port 8081`. It asks `GET /api/health` over plain HTTP on the container's own loopback address, which answers in every state of the table. It needs no TLS there, sends no key and reads no secret, so it works before pairing, after it and after a restart.
 
 ## 8. Pairing an existing box
 

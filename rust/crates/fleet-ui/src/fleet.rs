@@ -27,6 +27,14 @@ fn identity_block(fid: &Value, messages: &Catalog<'_>) -> impl IntoView + use<> 
     let state = fid["state"].as_str();
     let eid = fid["endpoint_id"].as_str().filter(|s| !s.is_empty());
     let ui_url = fid["ui_url"].as_str().unwrap_or("http://<ui-host>:8080");
+    // The fleet port is on the same host, without the port and path of the dashboard address.
+    let host = ui_url.split_once("://").map_or(ui_url, |(_, rest)| rest);
+    let host = host.split('/').next().unwrap_or_default();
+    let host = match host.rsplit_once(':') {
+        Some((name, port)) if port.bytes().all(|b| b.is_ascii_digit()) => name,
+        _ => host,
+    };
+    let fleet_url = format!("https://{host}:{}", fid["port"].as_u64().unwrap_or(8443));
     match (state, eid) {
         (Some("off"), _) => {
             view! { <p class="cpf-muted">{text(messages, "fleet.identity.off")}</p> }.into_any()
@@ -36,7 +44,7 @@ fn identity_block(fid: &Value, messages: &Catalog<'_>) -> impl IntoView + use<> 
             // and shows the CASHPILOT_UI_KEY env block ONLY when the fleet port is running.
             let env_block = (state == Some("running")).then(|| {
                 let text = format!(
-                    "CASHPILOT_UI_URL={ui_url}\nCASHPILOT_UI_KEY={eid}\nCASHPILOT_WORKER_NAME=server-name\nCASHPILOT_WORKER_URL=http://<box-ip>:8081\nCASHPILOT_WORKER_BIND_ADDR=<box-ip>"
+                    "CASHPILOT_UI_URL={ui_url}\nCASHPILOT_UI_KEY={eid}\nCASHPILOT_UI_FLEET_URL={fleet_url}\nCASHPILOT_WORKER_NAME=server-name\nCASHPILOT_WORKER_URL=http://<box-ip>:8081\nCASHPILOT_WORKER_BIND_ADDR=<box-ip>"
                 );
                 view! { <pre class="cpf-worker-env"><code>{text}</code></pre> }
             });
@@ -81,9 +89,18 @@ pub(super) fn worker(row: &Value, messages: &Catalog<'_>) -> impl IntoView + use
     } else {
         None
     };
+    let link = row["link"]["state"].as_str().map(|state| {
+        let key = match state {
+            "pinned" | "plain_again" | "new_key" | "closed" | "no_key_pair" | "unknown"
+            | "waiting" => format!("fleet.link.{state}"),
+            _ => "fleet.link.legacy".to_owned(),
+        };
+        text(messages, &key).replace("{port}", "8443")
+    });
     view! {
         <article>
             {worker_header(row, &row["id"], messages)}
+            {link.map(|link| view! { <p class="cpf-muted">{link}</p> })}
             {note.map(|key| view! { <p class="cpf-warn">{t(key)}</p> })}
             <dl class="cpf-inventory">
                 {field(t(if phone { "fleet.col.apps" } else { "fleet.col.containers" }), inventory("container_count"))}

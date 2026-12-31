@@ -9847,6 +9847,114 @@
     "text": "Hindi alam",
     "source": "b764cdc0eab7"
   },
+  "fleet.link.approved": {
+    "text": "Approved. This worker is pinned at its next report, if that is within 30 minutes.",
+    "source": "000000000000"
+  },
+  "fleet.link.closed": {
+    "text": "Not pinned: port {port} closed",
+    "source": "000000000000"
+  },
+  "fleet.link.closed_server_tip": {
+    "text": "The fleet port of this server is not open. Add a worker, above, shows why. Until it is open, this worker reports over plain HTTP.",
+    "source": "000000000000"
+  },
+  "fleet.link.closed_tip": {
+    "text": "This worker could not reach the fleet port of this server, so it reports over plain HTTP. Publish port {port} on the server and let it through the firewall.",
+    "source": "000000000000"
+  },
+  "fleet.link.copy": {
+    "text": "A second worker at {address} uses the same identity and was refused. It looks like a copy of this worker's data folder. Give that one an empty data folder, so it joins as a worker of its own.",
+    "source": "000000000000"
+  },
+  "fleet.link.id": {
+    "text": "Worker id:",
+    "source": "000000000000"
+  },
+  "fleet.link.legacy": {
+    "text": "Legacy (unpinned HTTP)",
+    "source": "000000000000"
+  },
+  "fleet.link.legacy_tip": {
+    "text": "This worker and this server talk over plain HTTP, as in 4.0. To pin it, add the CASHPILOT_UI_KEY and CASHPILOT_UI_FLEET_URL lines from Add a worker to your worker container and recreate it. Its earners keep running.",
+    "source": "000000000000"
+  },
+  "fleet.link.new_key": {
+    "text": "Another key pair",
+    "source": "000000000000"
+  },
+  "fleet.link.new_key_note": {
+    "text": "Something with this worker's key shows another key pair, and the server refused it. If you gave this worker a new data folder, compare the id below with the one in the log of your worker container, then press Pair. If you did not, somebody may have copied the worker's key.",
+    "source": "000000000000"
+  },
+  "fleet.link.no_key_pair": {
+    "text": "Not pinned: no key pair",
+    "source": "000000000000"
+  },
+  "fleet.link.no_key_pair_tip": {
+    "text": "This worker cannot read or write its key files in /data, so it reports over plain HTTP. The log of your worker container says why.",
+    "source": "000000000000"
+  },
+  "fleet.link.pair": {
+    "text": "Pair",
+    "source": "000000000000"
+  },
+  "fleet.link.pair_confirm": {
+    "text": "Pair {name} with this id?\n\n{id}\n\nPress Pair only if the log of your worker container shows the same id. After that, the server and this worker refuse each other's plain HTTP. Its earners keep running.",
+    "source": "000000000000"
+  },
+  "fleet.link.pair_done": {
+    "text": "{name} is approved. It is pinned at its next report.",
+    "source": "000000000000"
+  },
+  "fleet.link.pinned": {
+    "text": "Pinned",
+    "source": "000000000000"
+  },
+  "fleet.link.pinned_tip": {
+    "text": "This worker and this server check each other's key on every connection.",
+    "source": "000000000000"
+  },
+  "fleet.link.plain_again": {
+    "text": "Pinned: plain HTTP refused",
+    "source": "000000000000"
+  },
+  "fleet.link.plain_again_note": {
+    "text": "The key of this worker was used over plain HTTP, and the server refused it. If you took the worker back to 4.0 or unpaired it, press Back to Legacy. If you did not, somebody may have copied the worker's key.",
+    "source": "000000000000"
+  },
+  "fleet.link.taken": {
+    "text": "This key pair already belongs to {name}. Give this worker an empty data folder, so it makes a key pair of its own.",
+    "source": "000000000000"
+  },
+  "fleet.link.unknown": {
+    "text": "Pinned on the worker only",
+    "source": "000000000000"
+  },
+  "fleet.link.unknown_note": {
+    "text": "This worker is pinned, but this server does not know that, for example after you restored a backup. The worker refuses commands from this server until you pair it again. Compare the id below with the one in the log of your worker container, then press Pair.",
+    "source": "000000000000"
+  },
+  "fleet.link.unpair": {
+    "text": "Back to Legacy",
+    "source": "000000000000"
+  },
+  "fleet.link.unpair_confirm": {
+    "text": "Take {name} back to plain HTTP?\n\nIts open connections to this server end now. Then run this on the worker's machine:\ndocker exec <your worker container> cashpilot unpair\n\nThe worker keeps its key. If somebody read that key on your network before you paired this worker, it works for them again. To give the worker a new key, remove it instead: it joins again with a new one.",
+    "source": "000000000000"
+  },
+  "fleet.link.unpair_done": {
+    "text": "{name} uses plain HTTP again",
+    "source": "000000000000"
+  },
+  "fleet.link.waiting": {
+    "text": "Legacy (unpinned HTTP): not paired yet",
+    "source": "000000000000"
+  },
+  "fleet.link.waiting_note": {
+    "text": "Compare this id with the one in the log of your worker container. If they are the same, press Pair.",
+    "source": "000000000000"
+  },
   "fleet.load_failed": {
     "text": "Nabigong i-load ang data ng fleet: {error}",
     "source": "7e6aaed3e951"
