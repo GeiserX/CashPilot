@@ -125,6 +125,7 @@ Check older Compose or Unraid installs, TrueNAS, Cosmos and manual `docker run` 
 The UI hashes passwords with bcrypt and stores signed session tokens in
 HTTP-only cookies. The viewer, writer and owner roles grant increasing
 permissions. Container management requires a writer or owner.
+Owners add, change and delete accounts under **Settings → Users**.
 `CASHPILOT_ADMIN_API_KEY` grants owner API access.
 `CASHPILOT_READONLY_API_KEY` permits reporting GET requests only.
 
