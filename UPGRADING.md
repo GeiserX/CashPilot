@@ -92,7 +92,8 @@ does not ask for the old one.
 
 **Affects you if** your server runs 3.7.5 or an earlier version and you do not move
 to 4.0 yet. On 4.0.0, 4.0.1 or 4.0.2, take the newest 4.0 release instead: 4.0.3 and
-later have the same fix.
+later have the same fix. If you come from a version before 3.7, read the parts of this
+page about the versions in between first.
 
 **Why.** Somebody who controls an enrolled worker, phone or Desktop app, or who has
 your fleet key, could put content into the dashboard of a signed-in person. That
@@ -430,7 +431,7 @@ open it once, and then install 4.0.0.
 
 All 4.0 releases up to 4.0.4 use the same database schema. So you can go back from one to another without restoring the `pre-4.0.0` backup, and you keep your readings and settings.
 
-**Do not stay on 4.0.0, 4.0.1 or 4.0.2.** They do not have the security fix of [GHSA-f5p8-q848-wq89](https://github.com/GeiserX/CashPilot/security/advisories/GHSA-f5p8-q848-wq89). If you can, go back to 4.0.3 at the most.
+**Do not stay on 4.0.0, 4.0.1 or 4.0.2.** They do not have the security fix of [GHSA-f5p8-q848-wq89](https://github.com/GeiserX/CashPilot/security/advisories/GHSA-f5p8-q848-wq89). If you can, do not go below 4.0.3.
 
 1. In `docker-compose.yml`, set all three images (`drumsergio/cashpilot`, `drumsergio/cashpilot-socket-proxy` and `drumsergio/cashpilot-worker`) to the release you want, for example `:4.0.3`. On any worker-only host, set `drumsergio/cashpilot-socket-proxy` and `drumsergio/cashpilot-worker` in `docker-compose.worker.yml` to the same release.
 2. Run `docker compose up -d` on the server host, and `docker compose -f docker-compose.worker.yml up -d` on each worker-only host. Keep the same `.env`, project name and volumes.
