@@ -8,9 +8,11 @@ description: >
   CapaCloud is a GPU cloud marketplace operated by CapaCloud Corp (Wyoming, USA)
   that rents whole NVIDIA GPUs by the minute at one published rate card per GPU
   model. Only the Community tier is open during the beta, and payouts are not
-  independently verified yet. Hosts need a desktop with an NVIDIA GPU on a
-  supported Ubuntu install, virtualization and IOMMU enabled, and a GPU that
-  does not drive a display. There is no Docker image, so CashPilotClub cannot
+  independently verified yet. Hosts need a desktop with an NVIDIA GPU, Ubuntu
+  22.04, 24.04 or 26.04 on 64-bit x86, at least 100 GB of free disk space,
+  virtualization and IOMMU enabled, and a GPU that does not drive a display.
+  Renters' internet traffic leaves through your own connection and shows your IP
+  address. There is no Docker image, so CashPilotClub cannot
   deploy it: you install CapaCloud's own root agent on a dedicated Ubuntu host,
   and pass a compatibility check, benchmark and 2-hour burn-in at 95%+ uptime.
   Rates are in USD. Earnings from each rental are held for 7 days after it ends,
@@ -25,11 +27,11 @@ referral:
   # Checked 2026-12-30 on the join page and in
   # https://www.capa.cloud/legal/provider-terms (6.7): the button on the join page
   # remembers the code for 30 days in that browser and fills it in when the host
-  # adds a GPU. Elsewhere the host types it. It works only for a GPU that was never
+  # adds a GPU. Elsewhere the host opens the page again or types it. It works only for a GPU that was never
   # registered there, and it cannot be added later.
   program: true
   bonus:
-    referee: "you keep 83% instead of 80% on high-end GPUs, and 75% instead of 70% on low-end GPUs, for as long as the GPU stays on CapaCloud. It works only for a GPU that is new to CapaCloud. After you press Use this code and continue, that browser remembers the code for 30 days; on another browser or device, type GPU-CTMYWQC in Promo code (optional) when you add the GPU"
+    referee: "you keep 83% instead of 80% on high-end GPUs, and 75% instead of 70% on low-end GPUs, for as long as the GPU stays on CapaCloud. It works only for a GPU that is new to CapaCloud. After you press Use this code and continue, that browser remembers the code for 30 days; on another browser or device, open the link again, or type GPU-CTMYWQC in Promo code (optional) when you add the GPU"
 
 # The provider's own terms, read 2026-12-30. Provider Terms 2.2 requires
 # virtualization and IOMMU enabled so the agent can run each rental in a
@@ -53,7 +55,7 @@ requirements:
   residential_ip: false
   min_bandwidth: ""
   gpu: true
-  min_storage: ""
+  min_storage: "100GB"
 
 payment:
   methods: [bank]
@@ -85,8 +87,10 @@ cashout:
     released if no security event or dispute about that rental is open, and paid
     weekly to your bank account through Stripe Connect. Hosts have no minimum
     amount. You must complete Stripe Connect onboarding (identity, bank
-    account and tax details), and Stripe's own fees, timelines and country
-    availability apply.
+    account and tax details), and Stripe's own fees and timelines apply. You
+    choose the country of your bank account from a fixed list of countries that
+    Stripe supports. India is not on the list yet, so check that your country is
+    supported before you install the agent.
 
 platforms: [linux]
 
@@ -111,10 +115,11 @@ disclosure:
   third_party_traffic: >-
     Yes. Renters get root SSH access through CapaCloud's gateway to a container
     inside an isolated micro-VM on your GPU, with outbound internet access.
-    Only the SSH port is reachable inbound; port 25 is blocked and repeated
-    port-scanning or sandbox-probing events suspend the renter. The public
-    pages do not describe whether renters' outbound traffic exits via your ISP
-    IP or CapaCloud's tunnel.
+    Their outbound traffic leaves through your own internet connection, so
+    websites see your IP address. It does not go through a CapaCloud tunnel.
+    The firewall on your machine blocks port 25 and private network ranges.
+    Only the SSH port is reachable inbound, and repeated port-scanning or
+    sandbox-probing events suspend the renter.
   data_collected: >-
     Email address, sign-in IP and browser, Stripe Connect reference and payout
     status (Stripe holds your identity, bank and tax details), GPU model,
@@ -124,10 +129,12 @@ disclosure:
     sends security event records (process names, user names, parent processes,
     loaded kernel modules, log-ins and blocked network attempts) to CapaCloud.
   isp_risk: >-
-    Moderate to high. Renters have outbound internet access inside the rental
-    VM, and the public pages do not state whether that traffic exits through
-    your ISP IP or CapaCloud's tunnel. Provider Terms section 1.1 makes you
-    responsible for following your internet provider's terms and local rules.
+    Moderate to high. Renters' outbound traffic uses your own internet
+    connection and shows your IP address, so a complaint about it can reach you
+    or your internet provider. The firewall on your machine blocks port 25 and
+    private network ranges, and other outbound traffic is open. Provider Terms
+    section 1.1 makes you responsible for following your internet provider's
+    terms and local rules.
   account_rules: >-
     18 or older (or the age of majority where you live, if higher), one account
     per person, and not located in, or a resident or national of, a country or
@@ -143,7 +150,7 @@ disclosure:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-12-30"
+  reviewed_on: "2026-12-31"
   verdicts:
     payout_record: unknown
     payout_terms: fair
@@ -160,7 +167,8 @@ rating:
       and found none that we could verify. We have no payout of our own.
     payout_terms: Weekly bank payouts via Stripe Connect with no minimum, but a 7-day hold after each rental
       that lasts longer while a security event or dispute is open, 14-day notice for share changes, up to 4
-      hours per GPU per month of unpaid security test rentals, and Stripe country limits.
+      hours per GPU per month of unpaid security test rentals. Hosts choose their bank account country from a fixed
+      list of countries that Stripe supports, and India is not on it yet.
     account_safety: Automatic permanent ban without prior human review if anything except the agent reads the
       decoy disk image, connects to the decoy console or uses a decoy credential. Frozen earnings are forfeited
       if no appeal is filed within 14 days or the appeal is refused. We found no pattern of unfair host bans.
@@ -168,9 +176,9 @@ rating:
       Ubuntu host; Provider Terms section 7 requires the machine to be used only for CapaCloud rentals while
       listed, so it cannot share a host with a CashPilotClub worker or other earners.
     traffic_transparency: Names renters as mostly AI users, verifies each one with Stripe Identity, blocks port
-      25, and suspends a renter after repeated network abuse until it reviews the evidence. Separately, the
-      public pages do not say whether outbound rental traffic exits through the host's ISP IP or a CapaCloud
-      tunnel.
+      25 and private network ranges, and suspends a renter after repeated network abuse until it reviews the
+      evidence. It says that renters' outbound traffic leaves through the host's own connection and shows the
+      host's IP address, with no CapaCloud tunnel.
     privacy: The root agent monitors processes, user names, loaded kernel modules and log-ins and sends security
       event records to CapaCloud. The privacy policy documents what is collected and states personal data is
       not sold.
@@ -215,12 +223,12 @@ rating:
     kind: terms
     source: https://www.capa.cloud/legal/provider-terms
     checked_on: "2026-12-30"
-  - text: Renters have outbound internet inside the rental VM, and the public pages do not describe whether
-      that outbound traffic exits through the host's IP address or a CapaCloud tunnel.
+  - text: Renters' outbound internet traffic leaves through your own connection and shows your IP address. It
+      does not go through a CapaCloud tunnel.
     criterion: traffic_transparency
     kind: terms
-    source: https://www.capa.cloud/legal/renter-terms
-    checked_on: "2026-12-30"
+    source: https://www.capa.cloud/gamers
+    checked_on: "2026-12-31"
   - text: Hosts are paid only for rented minutes, community demand is unverified, and up to 4 hours per GPU
       each month can be unpaid security test rentals.
     criterion: earnings_realism

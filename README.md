@@ -178,7 +178,7 @@ CashPilotClub supports <!-- n:active -->57<!-- /n --> active services and <!-- n
 
 > Dawn Internet's link does not pass the code on. Create the account in the DAWN Validator extension and enter referral code `2QLQV97F` when it asks.
 >
-> CapaCloud's link opens a page with our promo code. After you press **Use this code and continue**, that browser remembers the code for 30 days. On another device, enter `GPU-CTMYWQC` in **Promo code (optional)** when you add the GPU. The code works only for a GPU that is new to CapaCloud.
+> CapaCloud's link opens a page with our promo code. After you press **Use this code and continue**, that browser remembers the code for 30 days. On another browser or device, open the link again, or enter `GPU-CTMYWQC` in **Promo code (optional)** when you add the GPU. The code works only for a GPU that is new to CapaCloud.
 >
 > \* EarnApp's help centre **prohibits** Docker containers, VMs, hosting services and home servers, with account termination and cancellation of pending payments as the stated penalty, which is exactly how CashPilotClub deploys it. Read the [guide](https://geiserx.github.io/CashPilot/guides/earnapp/) before deploying.
 >

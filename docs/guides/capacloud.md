@@ -25,7 +25,8 @@ You can pause a machine at any time. A running rental finishes first.
 | Requirement | Value |
 |-------------|-------|
 | GPU | NVIDIA desktop GPU on the rate card. AMD, Intel Arc and Apple silicon are not supported |
-| Operating system | Supported Ubuntu Linux. The public pages do not list the versions. Windows is planned with no date |
+| Operating system | Ubuntu 22.04, 24.04 or 26.04 on 64-bit x86 (amd64). Windows is planned with no date |
+| Free disk space | At least 100 GB |
 | Virtualization | VT-x or AMD-V turned on in the BIOS |
 | IOMMU | VT-d or AMD-Vi turned on in the BIOS. This setting lets the rental VM use the GPU directly |
 | Display | The listed GPU must not drive a monitor. Use motherboard graphics or a second GPU |
@@ -68,9 +69,11 @@ CapaCloud can run test rentals on your GPU for up to 4 hours per GPU each calend
 
 ### Renters' network traffic
 
-Renters have outbound internet access inside the rental VM ([Renter Terms](https://www.capa.cloud/legal/renter-terms) 1.1). They connect over SSH through CapaCloud's gateway. Port 25 is blocked. Three blocked-network, port-scanning, email or sandbox-probing events within 10 minutes stop the rental. The renter is then suspended until CapaCloud reviews the evidence (Renter Terms 5.2).
+Renters have outbound internet access inside the rental VM ([Renter Terms](https://www.capa.cloud/legal/renter-terms) 1.1). They connect over SSH through CapaCloud's gateway.
 
-The public pages do not say whether this traffic leaves through your ISP address or a CapaCloud tunnel. You are responsible for following your internet provider's terms (Provider Terms 1.1).
+**Outbound traffic uses your own internet connection.** Websites see your IP address. The traffic does not go through a CapaCloud tunnel ([CapaCloud's page for hosts](https://www.capa.cloud/gamers)). A complaint about a renter's traffic can reach you or your internet provider. You are responsible for following your internet provider's terms, so read them before you list a GPU (Provider Terms 1.1).
+
+The firewall on your machine blocks port 25 and private network ranges, so renters cannot send email through port 25 or reach your home network. Three blocked-network, port-scanning, email or sandbox-probing events within 10 minutes stop the rental. The renter is then suspended until CapaCloud reviews the evidence (Renter Terms 5.2).
 
 ## Rates and payouts
 
@@ -97,7 +100,11 @@ You are paid only for rented minutes, rounded down to the cent on each rental's 
 | Method | Your bank account, through Stripe Connect |
 | Minimum | None for hosts |
 
-A rental with an open dispute can stay on hold for longer. CapaCloud says that it pays you in your own currency. Stripe's own fees, timelines and country availability apply. Before the first payout, you must complete Stripe Connect onboarding with your identity, bank account and tax details (Provider Terms 2.1).
+A rental with an open dispute can stay on hold for longer. CapaCloud says that it pays you in your own currency. Stripe's own fees and timelines apply.
+
+You choose the country of your bank account from a fixed list of countries that Stripe supports. India is not on the list yet. Check that your country is supported before you install the agent.
+
+Before the first payout, you must complete Stripe Connect onboarding with your identity, bank account and tax details (Provider Terms 2.1).
 
 ## Setup instructions
 
@@ -111,12 +118,12 @@ With this code, you keep 83% instead of 80% on a high-end GPU, and 75% instead o
 
 Two rules decide whether the code counts:
 
-- **Same browser:** the button remembers the code for 30 days, in that browser only. If you add the GPU from another browser or device, you must type `GPU-CTMYWQC` yourself.
+- **Same browser:** the button remembers the code for 30 days, in that browser only. If you switch to another browser or device, open the [join page](https://www.capa.cloud/join?code=GPU-CTMYWQC) again there and press the button. As a backup, you can type `GPU-CTMYWQC` yourself.
 - **New GPU:** the code works only for a GPU that was never registered on CapaCloud before, by you or anyone else (Provider Terms 6.7).
 
 ### 2. Add your GPU and check the code
 
-Add the GPU on **My machines**. Before you continue, look at the **Promo code (optional)** field. In the browser from step 1, it already holds `GPU-CTMYWQC`. If it is empty, type the code, because you cannot add it later. Your provider page shows whether the code was accepted.
+Add the GPU on **My machines**. Before you continue, look at the **Promo code (optional)** field. It already holds `GPU-CTMYWQC` if you opened the join page in this browser. If it is empty, open the join page here or type the code, because you cannot add it later. Your provider page shows whether the code was accepted.
 
 ### 3. Install the agent and pass the checks
 

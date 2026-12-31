@@ -94,7 +94,7 @@ Setup and configuration for every service CashPilotClub supports.
 
 | Service | Needs | Runs as | Minimum payout | Status |
 |---|---|---|---|---|
-| [CapaCloud](capacloud.md) | GPU | App only | $0 | beta |
+| [CapaCloud](capacloud.md) | GPU, Storage 100GB | App only | $0 | beta |
 | [Clore.ai](clore-ai.md) | GPU, Storage 32GB, 100 Mbps up and down | App only | 200 CLORE | active |
 | [Flux](flux.md) | Storage 220GB, 25 Mbps | App only | — | active |
 | [Golem Network](golem.md) | Storage 20GB, 10 Mbps | App only | — | active |
