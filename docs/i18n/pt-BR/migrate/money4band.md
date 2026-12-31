@@ -1,5 +1,5 @@
 ---
-source_hash: 2613ea1f8131
+source_hash: 535b9e46d0c9
 ---
 # Migrar do money4band { #moving-from-money4band }
 
@@ -115,6 +115,11 @@ No Honeygain, no IPRoyal Pawns e no Bitping, o login do contêiner também é o
 login da conta, então o CashPilotClub preenche também as credenciais de ganhos deles, a menos que você
 já as tenha definido em **Settings** (Configurações). Para todos os outros serviços, adicione o login de ganhos
 em **Settings > Earnings collection** (Configurações > Coleta de ganhos).
+
+Um login importado fica salvo, mas ainda não é usado, porque nada o verificou.
+A coleta começa quando você implanta o serviço ou quando clica em **Save** (Salvar) no
+cartão dele em **Settings > Earnings collection** (Configurações > Coleta de ganhos). Até lá, o cartão mostra
+**Imported, waiting** (Importado, aguardando).
 
 ## Mysterium { #mysterium }
 
