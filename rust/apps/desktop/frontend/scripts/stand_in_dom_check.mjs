@@ -77,7 +77,7 @@ await checkPages("stand-in DOM, the shipped window", { "stored as running": "run
   assert.deepEqual(page.attention, [YET], "one row, about Docker, and none about a stored status");
   assert.ok(page.fence.endsWith(YET), page.fence);
   assert.equal(page.waiting, null, "the reminders are read");
-  assert.deepEqual(page.missing.slice(0, 3), ["Docker", "LAN isolation", "Back these up"]);
+  assert.deepEqual(page.missing.slice(0, 3), ["Docker", "LAN isolation", "Backup of service data"]);
   assert.equal(page.status, "Unknown");
   assert.deepEqual(page.figures, ["—", "—"]);
   assert.ok(page.balance.includes("12.5"), "a stored balance is real");
