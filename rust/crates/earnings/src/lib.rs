@@ -77,10 +77,8 @@ pub fn parse_utc_day(value: &str) -> Option<Day> {
     } else {
         let (sign, digits) = if let Some(r) = rest.strip_prefix('+') {
             (1_i64, r)
-        } else if let Some(r) = rest.strip_prefix('-') {
-            (-1_i64, r)
         } else {
-            return None;
+            (-1_i64, rest.strip_prefix('-')?)
         };
         let (oh, om) = if digits.len() == 5 && digits.as_bytes()[2] == b':' {
             (parse_u32(&digits[0..2])?, parse_u32(&digits[3..5])?)

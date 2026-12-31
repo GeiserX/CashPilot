@@ -113,6 +113,97 @@ fn floating_point_zero_net_gain_does_not_emit_spurious_step() {
     assert!(report.steps.is_empty(), "zero-earned day must emit no step");
 }
 
+#[test]
+fn payout_typed_two_days_after_drop_does_not_overstate() {
+    // 0.25/day; provider takes 20.00 off on day 8; user types arrival date day 10.
+    // Day 10 rises by 0.25 (no drop), so day 10 must stay 0.25, never 20.25.
+    let mut ledger = Ledger::account_mapping();
+    let s = stream("hg", "server", None);
+    ledger.upsert(&s, usd(7, 19.75)).unwrap();
+    ledger.upsert(&s, usd(8, 0.00)).unwrap();
+    ledger.upsert(&s, usd(9, 0.25)).unwrap();
+    ledger.upsert(&s, usd(10, 0.50)).unwrap();
+    ledger.add_payout("hg", payout(10, 20.00, "USD")).unwrap();
+
+    let report = ledger.report("hg", 10);
+    assert!((report.days[&8].accrued_usd.unwrap() - 0.0).abs() < 1e-9);
+    assert!((report.days[&9].accrued_usd.unwrap() - 0.25).abs() < 1e-9);
+    assert!((report.days[&10].accrued_usd.unwrap() - 0.25).abs() < 1e-9);
+    assert!((report.total.accrued_usd.unwrap() - 0.50).abs() < 1e-9);
+}
+
+#[test]
+fn duplicate_payout_detected_and_manual_counts_at_most_once() {
+    // Both a detected payout and a manual entry on day 8 must never count twice.
+    let mut ledger = Ledger::account_mapping();
+    let s = stream("hg", "server", None);
+    ledger.upsert(&s, usd(7, 19.75)).unwrap();
+    ledger.upsert(&s, usd(8, 0.00)).unwrap();
+    ledger.add_payout("hg", payout(8, 20.00, "USD")).unwrap();
+    ledger.add_payout("hg", payout(8, 20.00, "USD")).unwrap();
+
+    let report = ledger.report("hg", 8);
+    assert!((report.days[&8].accrued_usd.unwrap() - 0.25).abs() < 1e-9);
+
+    // Also guard IEEE-754 exact-zero remainder (0.1 - 0.4 + 0.3 = -5.55e-17):
+    // a duplicate 0.30 payout must still be rejected.
+    let mut exact = Ledger::account_mapping();
+    let s2 = stream("fp", "server", None);
+    exact.upsert(&s2, usd(1, 0.4)).unwrap();
+    exact.upsert(&s2, usd(2, 0.1)).unwrap();
+    exact.add_payout("fp", payout(2, 0.3, "USD")).unwrap();
+    exact.add_payout("fp", payout(2, 0.3, "USD")).unwrap();
+    let r2 = exact.report("fp", 2);
+    assert_eq!(r2.days[&2].accrued_usd, Some(0.0));
+}
+
+#[test]
+fn balance_that_never_drops_ignores_payout() {
+    let mut ledger = Ledger::account_mapping();
+    let s = stream("hg", "server", None);
+    ledger.upsert(&s, usd(1, 10.00)).unwrap();
+    ledger.upsert(&s, usd(2, 10.25)).unwrap();
+    ledger.upsert(&s, usd(3, 10.50)).unwrap();
+    ledger.add_payout("hg", payout(2, 20.00, "USD")).unwrap();
+
+    let report = ledger.report("hg", 3);
+    assert!((report.days[&2].accrued_usd.unwrap() - 0.25).abs() < 1e-9);
+    assert!((report.total.accrued_usd.unwrap() - 0.50).abs() < 1e-9);
+}
+
+#[test]
+fn payout_dated_day_before_drop_does_not_overstate() {
+    let mut ledger = Ledger::account_mapping();
+    let s = stream("hg", "server", None);
+    ledger.upsert(&s, usd(6, 19.50)).unwrap();
+    ledger.upsert(&s, usd(7, 19.75)).unwrap();
+    ledger.upsert(&s, usd(8, 0.00)).unwrap();
+    ledger.add_payout("hg", payout(7, 20.00, "USD")).unwrap();
+
+    let report = ledger.report("hg", 8);
+    assert!((report.days[&7].accrued_usd.unwrap() - 0.25).abs() < 1e-9);
+    assert!((report.days[&8].accrued_usd.unwrap() - 0.0).abs() < 1e-9);
+    assert!((report.total.accrued_usd.unwrap() - 0.25).abs() < 1e-9);
+}
+
+#[test]
+fn two_real_payouts_in_one_gap_both_count_when_drop_exceeds_first() {
+    let mut ledger = Ledger::account_mapping();
+    let s = stream("hg", "server", None);
+    ledger.upsert(&s, usd(1, 20.00)).unwrap();
+    ledger.upsert(&s, usd(5, 1.50)).unwrap();
+    ledger.add_payout("hg", payout(2, 10.00, "USD")).unwrap();
+    ledger.add_payout("hg", payout(4, 10.00, "USD")).unwrap();
+
+    let report = ledger.report("hg", 5);
+    assert!((report.days[&5].accrued_usd.unwrap() - 1.50).abs() < 1e-9);
+
+    // A third duplicate payout on the same gap is rejected once remaining delta >= 0.
+    ledger.add_payout("hg", payout(4, 10.00, "USD")).unwrap();
+    let after_dup = ledger.report("hg", 5);
+    assert!((after_dup.days[&5].accrued_usd.unwrap() - 1.50).abs() < 1e-9);
+}
+
 struct Rng(u64);
 
 impl Rng {
@@ -154,13 +245,16 @@ fn random_sequences_never_count_a_payout_twice_or_exceed_true_earnings() {
         ledger.upsert(&s, usd(0, balance)).unwrap();
 
         let mut true_earned = 0.0;
-        let mut unrecorded_count = 0usize;
+        let mut all_steps_dropped_with_payouts = true;
         let mut recorded_payout_sum = 0.0;
 
         let mut day = 0_i64;
         for _ in 0..25 {
             let gap = 1 + rng.range(4) as i64;
+            let start_balance = balance;
             let mut gap_earned = 0.0;
+            let mut gap_recorded = 0usize;
+            let mut gap_unrecorded = 0usize;
             for offset in 1..=gap {
                 let d = day + offset;
                 let earn = rng.cents(300);
@@ -181,14 +275,18 @@ fn random_sequences_never_count_a_payout_twice_or_exceed_true_earnings() {
                         if record {
                             ledger.add_payout("prov", payout(d, p, "USD")).unwrap();
                             recorded_payout_sum += p;
+                            gap_recorded += 1;
                         } else {
-                            unrecorded_count += 1;
+                            gap_unrecorded += 1;
                         }
                     }
                 }
             }
             day += gap;
             true_earned += gap_earned;
+            if gap_unrecorded > 0 || (gap_recorded > 0 && balance >= start_balance) {
+                all_steps_dropped_with_payouts = false;
+            }
             ledger.upsert(&s, usd(day, balance)).unwrap();
         }
 
@@ -197,10 +295,10 @@ fn random_sequences_never_count_a_payout_twice_or_exceed_true_earnings() {
             got <= true_earned + 1e-6,
             "trial {trial}: showed {got} > true_earned {true_earned}"
         );
-        if unrecorded_count == 0 {
+        if all_steps_dropped_with_payouts {
             assert!(
                 (got - true_earned).abs() < 1e-6,
-                "trial {trial}: with all payouts recorded, got {got} != true_earned {true_earned}"
+                "trial {trial}: with all payouts recorded on dropping steps, got {got} != true_earned {true_earned}"
             );
         }
         // Check that without payouts, adding recorded payouts never increases total by more than recorded_payout_sum.
@@ -217,6 +315,55 @@ fn random_sequences_never_count_a_payout_twice_or_exceed_true_earnings() {
             got - base_got <= recorded_payout_sum + 1e-6,
             "trial {trial}: payout gain {} exceeded payout sum {recorded_payout_sum}",
             got - base_got
+        );
+    }
+
+    // Part 1b: random date jitter (off by up to +-3 days) and duplicate payout rows
+    // (detected + manual) must never cause total earned to exceed true earnings.
+    for trial in 0..250 {
+        let mut ledger = Ledger::account_mapping();
+        let s = stream("jitter", "server", None);
+        let mut balance = rng.cents(2000) + 5.0;
+        ledger.upsert(&s, usd(0, balance)).unwrap();
+
+        let mut true_earned = 0.0;
+        let mut last_payout_day = -10_i64;
+        let mut day = 0_i64;
+        for _ in 0..35 {
+            let gap = 1 + rng.range(3) as i64;
+            for offset in 1..=gap {
+                let d = day + offset;
+                let earn = rng.cents(200);
+                balance += earn;
+                true_earned += earn;
+                if d - last_payout_day >= 8 && balance >= 5.0 && rng.range(4) == 0 {
+                    // Pay out more than earned so the step drops.
+                    let max_c = (balance * 100.0).floor() as u64;
+                    let p = (rng.cents(max_c)).max(5.0).min(balance);
+                    balance = (balance - p).max(0.0);
+                    last_payout_day = d;
+                    // Record with date jitter in [-3, +3] and 1..=3 copies (duplicates).
+                    let copies = 1 + rng.range(3);
+                    for _ in 0..copies {
+                        let jitter = (rng.range(7) as i64) - 3;
+                        let recorded_day = (d + jitter).max(1);
+                        ledger
+                            .add_payout("jitter", payout(recorded_day, p, "USD"))
+                            .unwrap();
+                    }
+                }
+            }
+            day += gap;
+            ledger.upsert(&s, usd(day, balance)).unwrap();
+        }
+        let got = ledger
+            .report("jitter", day + 3)
+            .total
+            .accrued_usd
+            .unwrap_or(0.0);
+        assert!(
+            got <= true_earned + 1e-6,
+            "jitter trial {trial}: showed {got} > true_earned {true_earned}"
         );
     }
 

@@ -147,40 +147,82 @@ fn replay(db: &Connection) -> Result<Ledger, Error> {
         ledger.retire(&account.stream).map_err(Error::Ledger)?;
     }
 
+    add_confirmed_payouts(db, &mut ledger)?;
+    Ok(ledger)
+}
+
+/// Read confirmed server payouts (all platforms or one platform) as UTC-day
+/// [`cashpilot_earnings::Payout`] values. Returns an empty vector on minimal
+/// schemas that do not include a `payouts` table.
+pub fn load_confirmed_payouts(
+    db: &Connection,
+    platform: Option<&str>,
+) -> rusqlite::Result<Vec<(String, cashpilot_earnings::Payout)>> {
     let has_payouts: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'payouts')",
         [],
         |row| row.get(0),
     )?;
-    if has_payouts {
+    if !has_payouts {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::new();
+    let collect_row = |row: &rusqlite::Row<'_>| -> rusqlite::Result<_> {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, f64>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?,
+        ))
+    };
+    let raw_rows: Vec<(String, f64, String, String)> = if let Some(slug) = platform {
+        let mut stmt = db.prepare(
+            "SELECT platform, amount, COALESCE(currency, 'USD'), COALESCE(detected_at, '')
+             FROM main.payouts
+             WHERE platform = ?1 AND COALESCE(confirmed, 0) != 0
+             ORDER BY detected_at, id",
+        )?;
+        stmt.query_map([slug], collect_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+    } else {
         let mut stmt = db.prepare(
             "SELECT platform, amount, COALESCE(currency, 'USD'), COALESCE(detected_at, '')
              FROM main.payouts
              WHERE COALESCE(confirmed, 0) != 0
              ORDER BY detected_at, id",
         )?;
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            let platform: String = row.get(0)?;
-            let amount: f64 = row.get(1)?;
-            let raw_currency: String = row.get(2)?;
-            let detected_at: String = row.get(3)?;
-            let currency = if raw_currency.trim().is_empty() {
-                "USD".to_owned()
-            } else {
-                raw_currency
-            };
-            if let Some(day) = cashpilot_earnings::parse_utc_day(&detected_at) {
-                let _ = ledger.add_payout(
-                    &platform,
-                    cashpilot_earnings::Payout {
-                        day,
-                        amount,
-                        currency,
-                    },
-                );
-            }
+        stmt.query_map([], collect_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    for (plat, amount, raw_currency, detected_at) in raw_rows {
+        if !amount.is_finite() || amount <= 0.0 {
+            continue;
         }
+        let Some(day) = cashpilot_earnings::parse_utc_day(&detected_at) else {
+            continue;
+        };
+        let trimmed = raw_currency.trim();
+        let currency = if trimmed.is_empty() {
+            "USD".to_owned()
+        } else {
+            trimmed.to_ascii_uppercase()
+        };
+        out.push((
+            plat,
+            cashpilot_earnings::Payout {
+                day,
+                amount,
+                currency,
+            },
+        ));
     }
-    Ok(ledger)
+    Ok(out)
+}
+
+/// Load all confirmed server payouts from `db` into `ledger`.
+pub fn add_confirmed_payouts(db: &Connection, ledger: &mut Ledger) -> rusqlite::Result<()> {
+    for (platform, payout) in load_confirmed_payouts(db, None)? {
+        let _ = ledger.add_payout(&platform, payout);
+    }
+    Ok(())
 }

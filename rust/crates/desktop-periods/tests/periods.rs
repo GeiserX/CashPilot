@@ -252,10 +252,68 @@ fn payouts_recover_daily_and_monthly_earnings_without_double_counting() {
     assert!((by_day("Dec 12") - 0.0).abs() < 1e-9);
     assert!((by_day("Dec 13") - 0.0).abs() < 1e-9);
     assert!((by_day("Dec 14") - 1.0).abs() < 1e-9);
-    // Today (Dec 15): small (0.50) + multi A (0.25) + multi B (0.50) = 1.25.
-    assert!((result.today - 1.25).abs() < 1e-9, "today={}", result.today);
-    // Month: manual (7.75) + gap (1.00) + small (0.50) + wrong_ccy (0.00) + multi (0.75) = 10.00.
-    assert!((result.month - 10.0).abs() < 1e-9, "month={}", result.month);
+    // Today (Dec 15): small (0.20, payout not applied on rising day) + multi A (0.25) + multi B (0.50) = 0.95.
+    assert!((result.today - 0.95).abs() < 1e-9, "today={}", result.today);
+    // Month: manual (7.75) + gap (1.00) + small (0.20) + wrong_ccy (0.00) + multi (0.75) = 9.70.
+    assert!((result.month - 9.70).abs() < 1e-9, "month={}", result.month);
+}
+
+#[test]
+fn desktop_month_recovers_drop_after_rebound_and_rejects_late_or_duplicate_payouts() {
+    let nov30 = 20_787;
+    let dec08 = nov30 + 8;
+    let dec09 = nov30 + 9;
+    let dec10 = nov30 + 10;
+    let dec31 = nov30 + 31;
+    // Rebound case: balance drops on Dec 08 (19.75 -> 0.00 with 20.00 payout = 0.25),
+    // then climbs to 15.00 by Dec 31 (above Nov 30's 12.25).
+    // Month must be 7.50 + 0.25 + 15.00 = 22.75.
+    let rows = [
+        close("rebound", None, nov30, 12.25, "USD"),
+        close("rebound", None, dec08 - 1, 19.75, "USD"),
+        close("rebound", None, dec08, 0.00, "USD"),
+        close("rebound", None, dec31, 15.00, "USD"),
+        // Late date case: drop on Dec 08, payout typed on Dec 10 (rising 0.25 -> 0.50).
+        close("late", None, nov30, 18.00, "USD"),
+        close("late", None, dec08 - 1, 19.75, "USD"),
+        close("late", None, dec08, 0.00, "USD"),
+        close("late", None, dec09, 0.25, "USD"),
+        close("late", None, dec10, 0.50, "USD"),
+        close("late", None, dec31, 0.50, "USD"),
+    ];
+    let payouts = [
+        // Two duplicate entries on rebound's drop day must only count once.
+        DesktopPayout {
+            platform: "rebound",
+            day: dec08,
+            amount: 20.0,
+            currency: "USD",
+        },
+        DesktopPayout {
+            platform: "rebound",
+            day: dec08,
+            amount: 20.0,
+            currency: "USD",
+        },
+        // Late date on Dec 10 must not inflate Dec 10 or month.
+        DesktopPayout {
+            platform: "late",
+            day: dec10,
+            amount: 20.0,
+            currency: "USD",
+        },
+    ];
+    let result =
+        project_with_payouts(&rows, &[], &payouts, dec31, &Rates::default(), "USD").unwrap();
+    // rebound month = 22.75; late month = 1.75 + 0.00 + 0.25 + 0.25 = 2.25 -> total 25.00.
+    assert!((result.month - 25.0).abs() < 1e-9, "month={}", result.month);
+    let dec10_bar = result
+        .daily
+        .iter()
+        .find(|p| p.day == "Dec 10")
+        .unwrap()
+        .amount;
+    assert!((dec10_bar - 0.25).abs() < 1e-9, "dec10={dec10_bar}");
 }
 
 fn dec12(nov30: Day) -> Day {

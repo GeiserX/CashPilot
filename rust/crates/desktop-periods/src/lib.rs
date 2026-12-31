@@ -156,30 +156,56 @@ pub fn project_with_payouts(
             let (Some(open), Some(close)) = (as_of(history, from), as_of(history, to)) else {
                 continue;
             };
-            if open.currency != close.currency {
-                continue;
-            }
-            let Some(start) = rates.to_display(open.balance, &open.currency, display) else {
-                continue;
-            };
-            let Some(end) = rates.to_display(close.balance, &close.currency, display) else {
-                continue;
-            };
-            let has_payouts = payouts_by_platform
+            let platform_payouts = payouts_by_platform
                 .get(platform)
-                .is_some_and(|list| !list.is_empty());
-            if has_payouts && open.day < close.day {
-                by_platform.entry(platform).or_default().push(Pending {
-                    since: open.day,
-                    day: close.day,
-                    unit: &open.currency,
-                    open_bal: open.balance,
-                    close_bal: close.balance,
-                    start_disp: start,
-                    end_disp: end,
-                    tie_key: account.unwrap_or(""),
-                });
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            let has_window_payout = open.day < close.day
+                && platform_payouts
+                    .iter()
+                    .any(|p| open.day < p.day && p.day <= close.day);
+            if has_window_payout {
+                // Allocate confirmed payouts against the actual consecutive reading steps
+                // inside [open.day, close.day] so a drop day recovers its payout even if the
+                // balance later climbs above `open`, while late/duplicate payouts on rising
+                // days cannot borrow an unrelated earlier drop.
+                let start_idx = history.partition_point(|r| r.day < open.day);
+                let end_idx = history.partition_point(|r| r.day <= close.day);
+                let span = &history[start_idx..end_idx];
+                let entry = by_platform.entry(platform).or_default();
+                for pair in span.windows(2) {
+                    let (prev, curr) = (pair[0], pair[1]);
+                    if prev.day >= curr.day || prev.currency != curr.currency {
+                        continue;
+                    }
+                    let Some(start) = rates.to_display(prev.balance, &prev.currency, display)
+                    else {
+                        continue;
+                    };
+                    let Some(end) = rates.to_display(curr.balance, &curr.currency, display) else {
+                        continue;
+                    };
+                    entry.push(Pending {
+                        since: prev.day,
+                        day: curr.day,
+                        unit: &prev.currency,
+                        open_bal: prev.balance,
+                        close_bal: curr.balance,
+                        start_disp: start,
+                        end_disp: end,
+                        tie_key: account.unwrap_or(""),
+                    });
+                }
             } else {
+                if open.currency != close.currency {
+                    continue;
+                }
+                let Some(start) = rates.to_display(open.balance, &open.currency, display) else {
+                    continue;
+                };
+                let Some(end) = rates.to_display(close.balance, &close.currency, display) else {
+                    continue;
+                };
                 sum += (end - start).max(0.0);
             }
         }

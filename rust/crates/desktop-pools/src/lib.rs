@@ -140,9 +140,10 @@ impl<'a> PeriodIndex<'a> {
             // Include at most one prior close, even across a gap in sampling.
             let window = &history[start.saturating_sub(1)..end];
             let periods = window.chunk_by(|a, b| a.pool_hash == b.pool_hash);
-            let has_payouts = payouts_by_platform
+            let platform_payouts = payouts_by_platform
                 .get(platform)
-                .is_some_and(|list| !list.is_empty());
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
             for (index, period) in periods.enumerate() {
                 // Only a tagged account can establish its initial baseline
                 // inside the window. Later switches always supply an opening.
@@ -156,24 +157,45 @@ impl<'a> PeriodIndex<'a> {
                 } else {
                     &open.currency
                 };
-                let Some(from) = to_display(open.balance, unit) else {
-                    continue;
-                };
-                let Some(to) = to_display(close.balance, unit) else {
-                    continue;
-                };
-                if has_payouts && open.day < close.day {
-                    by_platform.entry(platform).or_default().push(Pending {
-                        since: open.day,
-                        day: close.day,
-                        unit,
-                        open_bal: open.balance,
-                        close_bal: close.balance,
-                        from_disp: from,
-                        to_disp: to,
-                        tie_key: account.unwrap_or(""),
-                    });
+                let has_window_payout = open.day < close.day
+                    && platform_payouts
+                        .iter()
+                        .any(|p| open.day < p.day && p.day <= close.day);
+                if has_window_payout {
+                    let daily_closes: Vec<&cashpilot_earnings::Reading> = period
+                        .chunk_by(|a, b| a.reading.day == b.reading.day)
+                        .filter_map(|chunk| chunk.last().map(|r| &r.reading))
+                        .collect();
+                    let entry = by_platform.entry(platform).or_default();
+                    for pair in daily_closes.windows(2) {
+                        let (prev, curr) = (pair[0], pair[1]);
+                        if prev.day >= curr.day {
+                            continue;
+                        }
+                        let Some(from_disp) = to_display(prev.balance, unit) else {
+                            continue;
+                        };
+                        let Some(to_disp) = to_display(curr.balance, unit) else {
+                            continue;
+                        };
+                        entry.push(Pending {
+                            since: prev.day,
+                            day: curr.day,
+                            unit,
+                            open_bal: prev.balance,
+                            close_bal: curr.balance,
+                            from_disp,
+                            to_disp,
+                            tie_key: account.unwrap_or(""),
+                        });
+                    }
                 } else {
+                    let Some(from) = to_display(open.balance, unit) else {
+                        continue;
+                    };
+                    let Some(to) = to_display(close.balance, unit) else {
+                        continue;
+                    };
                     total += (to - from).max(0.0);
                 }
             }

@@ -158,7 +158,7 @@ async fn server_routes_recover_earnings_around_confirmed_payouts() {
     // 4. /api/earnings/income.csv: includes the 2026-12-11 0.25 USD earning row.
     let csv = get_text(
         &app,
-        "/api/earnings/income.csv?start=2026-12-01&end=2026-12-31&format=generic",
+        "/api/earnings/income.csv?start=2026-12-01&end=2026-12-31&format=cashpilot",
     )
     .await;
     assert!(

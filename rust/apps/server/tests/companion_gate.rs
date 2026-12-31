@@ -187,23 +187,8 @@ async fn real_companion_operations_satisfy_3x_parity() {
         );
         let body_bytes = to_bytes(resp.into_body(), 8 * 1024 * 1024).await.unwrap();
         let actual_body: Value = serde_json::from_slice(&body_bytes).unwrap();
-        // Deliberate 4.0 deviation (rust/PLAN.md, CashPilot-s9ld): the seed has a
-        // confirmed 2.50 USD honeygain payout on 2026-12-10 alongside 10.0 -> 14.25.
-        // 3.x ignored payouts (month = 4.25); 4.0 adds the confirmed payout (month = 6.75).
-        let expected_adjusted = if path == "/api/earnings/summary" {
-            assert_eq!(
-                expected_body["month"],
-                json!(4.25),
-                "3.x golden /api/earnings/summary must keep its recorded pre-4.0 month"
-            );
-            let mut body = expected_body.clone();
-            body["month"] = json!(6.75);
-            body
-        } else {
-            expected_body.clone()
-        };
         assert_eq!(
-            actual_body, expected_adjusted,
+            &actual_body, expected_body,
             "companion op GET {path} body mismatch against recorded 3.x response"
         );
     }
@@ -394,10 +379,6 @@ async fn companion_gate_clock_is_date_independent_on_2027_01_15() {
     .unwrap();
     let mut expected_shifted = expected_summary.clone();
     expected_shifted["latest_reading"] = json!("2027-01-10");
-    // Deliberate 4.0 deviation (rust/PLAN.md, CashPilot-s9ld): confirmed 2.50 USD payout
-    // on 2027-01-10 adds to month (4.25 in 3.x golden -> 6.75 in 4.0).
-    assert_eq!(expected_shifted["month"], json!(4.25));
-    expected_shifted["month"] = json!(6.75);
     assert_eq!(body_shifted, expected_shifted);
 }
 

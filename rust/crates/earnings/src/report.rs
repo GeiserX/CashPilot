@@ -343,9 +343,19 @@ pub fn balance_gain(before: f64, after: f64, payout: f64) -> f64 {
     }
 }
 
+/// True when a step still has an uncovered balance drop after `assigned` payouts,
+/// ignoring IEEE-754 cancellation noise around zero.
+fn has_remaining_drop(raw_delta: f64, assigned: f64) -> bool {
+    let remaining = raw_delta + assigned;
+    let tol = 8.0 * f64::EPSILON * (raw_delta.abs() + assigned.abs());
+    remaining < -tol
+}
+
 /// Allocate each confirmed payout at most once to a covering balance-diff step
-/// in the same currency, preferring the step with the smallest (most negative)
-/// remaining delta so a payout is never counted twice or overstated.
+/// in the same currency whose remaining delta (`raw_delta + assigned`) is still
+/// negative. If no covering step has a remaining drop, the payout is not used
+/// (preventing late payout dates, duplicates, or non-dropping balances from
+/// overstating income).
 pub fn allocate_payouts(steps: &[PayoutStep<'_>], payouts: &[Payout]) -> Vec<f64> {
     let mut assigned = vec![0.0_f64; steps.len()];
     if steps.is_empty() || payouts.is_empty() {
@@ -356,7 +366,6 @@ pub fn allocate_payouts(steps: &[PayoutStep<'_>], payouts: &[Payout]) -> Vec<f64
         payout_idx: usize,
         amount: f64,
         day: Day,
-        dropping_count: usize,
         candidates: Vec<usize>,
     }
 
@@ -372,6 +381,7 @@ pub fn allocate_payouts(steps: &[PayoutStep<'_>], payouts: &[Payout]) -> Vec<f64
             .filter(|(_, step)| {
                 step.since < payout.day
                     && payout.day <= step.day
+                    && step.raw_delta < 0.0
                     && normalized_unit(step.currency).eq_ignore_ascii_case(unit)
             })
             .map(|(idx, _)| idx)
@@ -379,40 +389,41 @@ pub fn allocate_payouts(steps: &[PayoutStep<'_>], payouts: &[Payout]) -> Vec<f64
         if candidates.is_empty() {
             continue;
         }
-        let dropping_count = candidates
-            .iter()
-            .filter(|&&idx| steps[idx].raw_delta < 0.0)
-            .count();
         pending.push(Eligible {
             payout_idx,
             amount: payout.amount,
             day: payout.day,
-            dropping_count,
             candidates,
         });
     }
 
     pending.sort_by(|a, b| {
-        (a.dropping_count == 0)
-            .cmp(&(b.dropping_count == 0))
-            .then_with(|| a.dropping_count.cmp(&b.dropping_count))
+        a.candidates
+            .len()
+            .cmp(&b.candidates.len())
             .then_with(|| b.amount.total_cmp(&a.amount))
             .then_with(|| a.day.cmp(&b.day))
             .then_with(|| a.payout_idx.cmp(&b.payout_idx))
     });
 
     for item in pending {
-        let best = item.candidates.into_iter().min_by(|&a, &b| {
-            let eff_a = steps[a].raw_delta + assigned[a];
-            let eff_b = steps[b].raw_delta + assigned[b];
-            eff_a
-                .total_cmp(&eff_b)
-                .then_with(|| (steps[a].day - steps[a].since).cmp(&(steps[b].day - steps[b].since)))
-                .then_with(|| (!steps[a].prefer_server).cmp(&(!steps[b].prefer_server)))
-                .then_with(|| steps[a].tie_key.cmp(steps[b].tie_key))
-                .then_with(|| steps[a].day.cmp(&steps[b].day))
-                .then_with(|| a.cmp(&b))
-        });
+        let best = item
+            .candidates
+            .into_iter()
+            .filter(|&idx| has_remaining_drop(steps[idx].raw_delta, assigned[idx]))
+            .min_by(|&a, &b| {
+                let eff_a = steps[a].raw_delta + assigned[a];
+                let eff_b = steps[b].raw_delta + assigned[b];
+                eff_a
+                    .total_cmp(&eff_b)
+                    .then_with(|| {
+                        (steps[a].day - steps[a].since).cmp(&(steps[b].day - steps[b].since))
+                    })
+                    .then_with(|| (!steps[a].prefer_server).cmp(&(!steps[b].prefer_server)))
+                    .then_with(|| steps[a].tie_key.cmp(steps[b].tie_key))
+                    .then_with(|| steps[a].day.cmp(&steps[b].day))
+                    .then_with(|| a.cmp(&b))
+            });
         if let Some(idx) = best {
             assigned[idx] += item.amount;
         }

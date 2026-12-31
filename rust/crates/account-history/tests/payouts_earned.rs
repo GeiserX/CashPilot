@@ -19,6 +19,7 @@ fn db() -> (TempDir, Connection) {
     (dir, conn)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn insert_reading(
     conn: &Connection,
     platform: &str,
@@ -87,7 +88,7 @@ fn approx(actual: f64, expected: f64, label: &str) {
 }
 
 #[test]
-fn six_forty_day_cases_recover_recorded_payouts_to_50_45() {
+fn six_forty_day_cases_recover_recorded_payouts_to_50_15() {
     let (_dir, conn) = db();
 
     // Case 1 (manual_20): earns 0.25/day all 40 days; manual 20.00 typed in on Dec 10.
@@ -207,7 +208,8 @@ fn six_forty_day_cases_recover_recorded_payouts_to_50_45() {
 
     // Case 6 (small_030): earns 0.50/day all December (15.50), with 0.30 paid on Dec 15
     // (smaller than that day's 0.50, so balance still rises by 0.20).
-    // Hand Dec = 15.50; before fix = 15.20 (missing 0.30); after fix = 15.50.
+    // Because the step does not drop, the payout is not applied so misdated/duplicate payouts
+    // cannot overstate rising days. Hand Dec = 15.50; before = 15.20; after stays 15.20.
     let mut bal = 1.00;
     for day in NOV_22..=DEC_31 {
         if day >= DEC_1 {
@@ -243,8 +245,12 @@ fn six_forty_day_cases_recover_recorded_payouts_to_50_45() {
     approx(c3, 9.00, "case 3 unrecorded 12.00 stays missing 0.30");
     approx(c4, 2.10, "case 4 control");
     approx(c5, 3.70, "case 5 5.00 paid during 4-day gap");
-    approx(c6, 15.50, "case 6 0.30 paid smaller than 0.50 day");
-    approx(total, 50.45, "December total");
+    approx(
+        c6,
+        15.20,
+        "case 6 0.30 paid smaller than 0.50 day stays 0.30 short",
+    );
+    approx(total, 50.15, "December total");
 
     // Days-to-minimum daily rate for manual_20 must be exact 0.25/day across Dec 1..31.
     let ledger = load(&conn).unwrap();
@@ -553,5 +559,156 @@ fn cumulative_earned_counter_never_double_counts_payout() {
         december_usd(&conn, "mysterium"),
         0.50,
         "earned counter must not add payout again",
+    );
+}
+
+#[test]
+fn late_duplicate_non_dropping_and_early_payouts_never_overstate() {
+    let (_dir, conn) = db();
+
+    // 1. Payout typed 2 days after the drop (drop on Dec 08, payout typed Dec 10).
+    insert_reading(
+        &conn,
+        "late",
+        "server",
+        "",
+        DEC_1 + 6,
+        19.75,
+        "USD",
+        None,
+        None,
+    );
+    insert_reading(
+        &conn,
+        "late",
+        "server",
+        "",
+        DEC_1 + 7,
+        0.00,
+        "USD",
+        None,
+        None,
+    );
+    insert_reading(
+        &conn,
+        "late",
+        "server",
+        "",
+        DEC_1 + 8,
+        0.25,
+        "USD",
+        None,
+        None,
+    );
+    insert_reading(
+        &conn,
+        "late",
+        "server",
+        "",
+        DEC_1 + 9,
+        0.50,
+        "USD",
+        None,
+        None,
+    );
+    insert_payout(&conn, "late", 20.00, "USD", 1, "2026-12-10 12:00:00");
+    approx(
+        december_usd(&conn, "late"),
+        0.50,
+        "late payout date must not inflate day 10 to 20.25",
+    );
+
+    // 2. Same payout both detected and manually typed in (two rows on Dec 08).
+    insert_reading(
+        &conn,
+        "dup",
+        "server",
+        "",
+        DEC_1 + 6,
+        19.75,
+        "USD",
+        None,
+        None,
+    );
+    insert_reading(
+        &conn,
+        "dup",
+        "server",
+        "",
+        DEC_1 + 7,
+        0.00,
+        "USD",
+        None,
+        None,
+    );
+    insert_payout(&conn, "dup", 20.00, "USD", 1, "2026-12-08 09:00:00");
+    insert_payout(&conn, "dup", 20.00, "USD", 1, "2026-12-08 18:00:00");
+    approx(
+        december_usd(&conn, "dup"),
+        0.25,
+        "duplicate payout must only count once",
+    );
+
+    // 3. Balance that never drops ignores a confirmed payout.
+    insert_reading(
+        &conn, "rising", "server", "", DEC_1, 10.00, "USD", None, None,
+    );
+    insert_reading(
+        &conn,
+        "rising",
+        "server",
+        "",
+        DEC_1 + 1,
+        10.25,
+        "USD",
+        None,
+        None,
+    );
+    insert_payout(&conn, "rising", 20.00, "USD", 1, "2026-12-02 12:00:00");
+    approx(
+        december_usd(&conn, "rising"),
+        0.25,
+        "non-dropping balance must ignore payout",
+    );
+
+    // 4. Payout dated the day before the drop (Dec 07 before Dec 08 drop).
+    insert_reading(
+        &conn,
+        "early",
+        "server",
+        "",
+        DEC_1 + 5,
+        19.50,
+        "USD",
+        None,
+        None,
+    );
+    insert_reading(
+        &conn,
+        "early",
+        "server",
+        "",
+        DEC_1 + 6,
+        19.75,
+        "USD",
+        None,
+        None,
+    );
+    insert_reading(
+        &conn,
+        "early",
+        "server",
+        "",
+        DEC_1 + 7,
+        0.00,
+        "USD",
+        None,
+        None,
+    );
+    insert_payout(&conn, "early", 20.00, "USD", 1, "2026-12-07 12:00:00");
+    approx(
+        december_usd(&conn, "early"),
+        0.25,
+        "payout dated before drop must not inflate day 7 to 20.25",
     );
 }

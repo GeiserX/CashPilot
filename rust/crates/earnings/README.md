@@ -30,6 +30,23 @@ For compatibility, `Ledger::default()` without a restored snapshot keeps
 same-series previous balances and point warnings on reports. Both modes
 keep the highest row ID on a legacy tie and use the split boundary for gains.
 
+## Confirmed payouts in earned steps
+
+Confirmed payouts added with `Ledger::add_payout` recover earnings on
+balance-difference steps (not cumulative `earned` counters) via
+`allocate_payouts` and `balance_gain`:
+
+- A payout only matches a covering step `(since, day]` in the same currency
+  whose remaining delta (`raw_delta + already assigned`) is still negative.
+- Each payout is allocated at most once per provider across all streams, so
+  multiple accounts or sources never double-count one payout.
+- Requiring a negative remaining delta stops late payout dates, duplicate
+  entries (detected plus manual), and non-dropping balances from overstating
+  income by a full payout. As an explicit trade-off, a payout smaller than
+  that day's gain (where the balance still rises, e.g. 0.30 paid on a 0.50
+  day) stays short because the stored readings cannot distinguish it from a
+  wrong date. Unconfirmed and unrecorded payouts stay zero.
+
 ## Integration
 
 Previews bind the owner, selection, UTC day and provider revision. The

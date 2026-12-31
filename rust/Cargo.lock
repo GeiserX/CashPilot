@@ -1832,7 +1832,9 @@ name = "cashpilot-earning-accounts-api"
 version = "4.0.1"
 dependencies = [
  "axum",
+ "cashpilot-account-history",
  "cashpilot-config",
+ "cashpilot-earnings",
  "cashpilot-server-auth",
  "cashpilot-store-server",
  "chrono",

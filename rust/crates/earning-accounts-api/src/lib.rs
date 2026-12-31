@@ -359,182 +359,6 @@ struct EarnedStep {
     rate: Option<f64>,
 }
 
-/// Parse a UTC date or timestamp into an epoch day (days since 1970-01-01).
-fn parse_utc_day(value: &str) -> Option<i64> {
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(trimmed) {
-        return Some(dt.timestamp().div_euclid(86_400));
-    }
-    if trimmed.len() > 10 && trimmed.as_bytes()[10] == b' ' {
-        let mut norm = trimmed.to_owned();
-        norm.replace_range(10..11, "T");
-        if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(&norm) {
-            return Some(dt.timestamp().div_euclid(86_400));
-        }
-    }
-    for fmt in ["%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%dT%H:%M:%S%.f"] {
-        if let Ok(ndt) = chrono::NaiveDateTime::parse_from_str(trimmed, fmt) {
-            return Some(ndt.and_utc().timestamp().div_euclid(86_400));
-        }
-    }
-    if trimmed.len() == 10
-        && let Ok(date) = chrono::NaiveDate::parse_from_str(trimmed, "%Y-%m-%d")
-        && date.to_string() == trimmed
-    {
-        return date
-            .and_hms_opt(0, 0, 0)
-            .map(|ndt| ndt.and_utc().timestamp().div_euclid(86_400));
-    }
-    None
-}
-
-struct ConfirmedPayout {
-    day: i64,
-    amount: f64,
-    currency: String,
-}
-
-fn load_confirmed_payouts(
-    conn: &Connection,
-    platform: &str,
-) -> Result<Vec<ConfirmedPayout>, StatusCode> {
-    let has_payouts: bool = conn
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'payouts')",
-            [],
-            |r| r.get(0),
-        )
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    if !has_payouts {
-        return Ok(Vec::new());
-    }
-    let mut stmt = conn
-        .prepare(
-            "SELECT amount, COALESCE(currency, 'USD'), COALESCE(detected_at, '')
-             FROM payouts
-             WHERE platform = ?1 AND COALESCE(confirmed, 0) != 0
-             ORDER BY detected_at, id",
-        )
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let rows = stmt
-        .query_map([platform], |r| {
-            Ok((
-                r.get::<_, f64>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-            ))
-        })
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let mut out = Vec::new();
-    for row in rows {
-        let (amount, raw_ccy, detected_at) = row.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        if !amount.is_finite() || amount <= 0.0 {
-            continue;
-        }
-        let Some(day) = parse_utc_day(&detected_at) else {
-            continue;
-        };
-        let unit = raw_ccy.trim();
-        out.push(ConfirmedPayout {
-            day,
-            amount,
-            currency: if unit.is_empty() {
-                "USD".to_owned()
-            } else {
-                unit.to_ascii_uppercase()
-            },
-        });
-    }
-    Ok(out)
-}
-
-fn balance_gain(before: f64, after: f64, payout: f64) -> f64 {
-    if payout > 0.0 {
-        let raw = after + payout - before;
-        let tol = 8.0 * f64::EPSILON * (after.abs() + payout.abs() + before.abs());
-        if raw <= tol { 0.0 } else { raw }
-    } else {
-        (after - before).max(0.0)
-    }
-}
-
-struct PayoutCandidate<'a> {
-    since: i64,
-    day: i64,
-    currency: &'a str,
-    raw_delta: f64,
-    tie_key: &'a str,
-}
-
-fn allocate_platform_payouts(
-    steps: &[PayoutCandidate<'_>],
-    payouts: &[ConfirmedPayout],
-) -> Vec<f64> {
-    let mut assigned = vec![0.0_f64; steps.len()];
-    if steps.is_empty() || payouts.is_empty() {
-        return assigned;
-    }
-    struct Eligible {
-        payout_idx: usize,
-        amount: f64,
-        day: i64,
-        dropping_count: usize,
-        candidates: Vec<usize>,
-    }
-    let mut pending = Vec::new();
-    for (payout_idx, p) in payouts.iter().enumerate() {
-        let candidates: Vec<usize> = steps
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| {
-                s.since < p.day && p.day <= s.day && s.currency.eq_ignore_ascii_case(&p.currency)
-            })
-            .map(|(idx, _)| idx)
-            .collect();
-        if candidates.is_empty() {
-            continue;
-        }
-        let dropping_count = candidates
-            .iter()
-            .filter(|&&i| steps[i].raw_delta < 0.0)
-            .count();
-        pending.push(Eligible {
-            payout_idx,
-            amount: p.amount,
-            day: p.day,
-            dropping_count,
-            candidates,
-        });
-    }
-    pending.sort_by(|a, b| {
-        (a.dropping_count == 0)
-            .cmp(&(b.dropping_count == 0))
-            .then_with(|| a.dropping_count.cmp(&b.dropping_count))
-            .then_with(|| b.amount.total_cmp(&a.amount))
-            .then_with(|| a.day.cmp(&b.day))
-            .then_with(|| a.payout_idx.cmp(&b.payout_idx))
-    });
-    for item in pending {
-        let best = item.candidates.into_iter().min_by(|&a, &b| {
-            let eff_a = steps[a].raw_delta + assigned[a];
-            let eff_b = steps[b].raw_delta + assigned[b];
-            eff_a
-                .total_cmp(&eff_b)
-                .then_with(|| (steps[a].day - steps[a].since).cmp(&(steps[b].day - steps[b].since)))
-                .then_with(|| steps[a].tie_key.cmp(steps[b].tie_key))
-                .then_with(|| steps[a].day.cmp(&steps[b].day))
-                .then_with(|| a.cmp(&b))
-        });
-        if let Some(idx) = best {
-            assigned[idx] += item.amount;
-        }
-    }
-    assigned
-}
-
 /// Payout-aware port of `app/database.py:_EarnedSteps`.
 struct EarnedSteps {
     priced_only: bool,
@@ -618,7 +442,8 @@ impl EarnedSteps {
             && earned.is_none()
             && row.mapped.is_some()
         {
-            counter = Some(prev_earned + balance_gain(prev_bal, balance, payout));
+            counter =
+                Some(prev_earned + cashpilot_earnings::balance_gain(prev_bal, balance, payout));
         }
 
         self.previous.insert(
@@ -633,14 +458,14 @@ impl EarnedSteps {
 
         let amount = match (prev_earned, earned) {
             (Some(pe), Some(ce)) => (ce - pe).max(0.0),
-            _ => balance_gain(prev_bal, balance, payout),
+            _ => cashpilot_earnings::balance_gain(prev_bal, balance, payout),
         };
         Some(EarnedStep { amount, rate })
     }
 
     fn discover_payout_allocations(
         rows: &[ReadingRow],
-        payouts: &[ConfirmedPayout],
+        payouts: &[cashpilot_earnings::Payout],
         priced_only: bool,
     ) -> Vec<f64> {
         let mut per_row = vec![0.0_f64; rows.len()];
@@ -726,8 +551,10 @@ impl EarnedSteps {
             if let Some((prev_cur, prev_bal, prev_earned, prev_date)) = before
                 && prev_cur == currency
                 && !(prev_earned.is_some() && row.earned.is_some())
-                && let (Some(since), Some(day)) =
-                    (parse_utc_day(&prev_date), parse_utc_day(&row.date))
+                && let (Some(since), Some(day)) = (
+                    cashpilot_earnings::parse_utc_day(&prev_date),
+                    cashpilot_earnings::parse_utc_day(&row.date),
+                )
             {
                 cands.push(Cand {
                     row_idx,
@@ -739,17 +566,18 @@ impl EarnedSteps {
                 });
             }
         }
-        let payout_cands: Vec<PayoutCandidate<'_>> = cands
+        let payout_cands: Vec<cashpilot_earnings::PayoutStep<'_>> = cands
             .iter()
-            .map(|c| PayoutCandidate {
+            .map(|c| cashpilot_earnings::PayoutStep {
                 since: c.since,
                 day: c.day,
                 currency: &c.currency,
                 raw_delta: c.raw_delta,
+                prefer_server: false,
                 tie_key: &c.tie_key,
             })
             .collect();
-        let allocated = allocate_platform_payouts(&payout_cands, payouts);
+        let allocated = cashpilot_earnings::allocate_payouts(&payout_cands, payouts);
         for (c, amount) in cands.iter().zip(allocated) {
             per_row[c.row_idx] = amount;
         }
@@ -839,7 +667,12 @@ fn compute_figures(
         }
     }
 
-    let confirmed_payouts = load_confirmed_payouts(conn, platform)?;
+    let confirmed_payouts: Vec<cashpilot_earnings::Payout> =
+        cashpilot_account_history::load_confirmed_payouts(conn, Some(platform))
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+            .into_iter()
+            .map(|(_, p)| p)
+            .collect();
     let mut priced = EarnedSteps::new(true);
     let mut native = EarnedSteps::new(false);
     let sql = format!(

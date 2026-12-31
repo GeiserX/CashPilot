@@ -280,29 +280,24 @@ pub(super) async fn producer(
         let payouts = api
             .store()
             .with_connection(|c| -> rusqlite::Result<Vec<_>> {
-                let has_payouts: bool = c.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'payouts')",
-                    [],
-                    |r| r.get(0),
-                )?;
-                if !has_payouts {
-                    return Ok(Vec::new());
-                }
-                let mut stmt = c.prepare(
-                    "SELECT platform, amount, COALESCE(currency, 'USD'), COALESCE(detected_at, '') \
-                     FROM payouts WHERE platform = ?1 AND COALESCE(confirmed, 0) != 0 \
-                     ORDER BY detected_at, id",
-                )?;
-                stmt.query_map([&slug], |r| {
-                    Ok(json!({
-                        "platform": r.get::<_, String>(0)?,
-                        "amount": r.get::<_, f64>(1)?,
-                        "currency": r.get::<_, String>(2)?,
-                        "detected_at": r.get::<_, String>(3)?,
-                        "confirmed": 1
-                    }))
-                })?
-                .collect()
+                Ok(
+                    cashpilot_account_history::load_confirmed_payouts(c, Some(&slug))?
+                        .into_iter()
+                        .filter_map(|(platform, p)| {
+                            let date =
+                                chrono::DateTime::from_timestamp(p.day.checked_mul(86_400)?, 0)?
+                                    .format("%Y-%m-%d")
+                                    .to_string();
+                            Some(json!({
+                                "platform": platform,
+                                "amount": p.amount,
+                                "currency": p.currency,
+                                "detected_at": date,
+                                "confirmed": 1
+                            }))
+                        })
+                        .collect(),
+                )
             })
             .map_err(internal)?;
         data["earnings"] = json!(earnings);
