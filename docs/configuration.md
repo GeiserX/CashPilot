@@ -324,15 +324,20 @@ environment:
   - CASHPILOT_UPDATE_CHECK=off
 ```
 
+When a newer patch of the series you run is out, the banner offers that patch and
+only names the next major version (for example, 4.x on a 3.7 install). When there
+is no newer patch, it shows the newest release.
+
 Releases can come daily, so the banner cannot be allowed to become wallpaper.
 When you dismiss it, it stays hidden for a week, whatever new releases come out
 in that week. A version you dismissed stays dismissed.
 
 A release that fixes a security problem is the exception: its banner shows at
 once, with a red edge, even inside that week, and it names the security release
-even when a newer plain one exists. It also shows for a patch in the series you
-run, which a plain patch never does. Dismiss it and it stays hidden until a
-newer security release comes out. It shows even when the newest release could
+even when a newer plain one exists. When both your major version and a higher one
+have a security release, it names yours first and the higher one after you
+dismiss that. Dismiss it and it stays hidden until a newer security release comes
+out. It shows even when the newest release could
 not be read, because the release list already proved the fix. A release counts as a security release when
 its notes have a "Security" section, which a `security:` commit gives it (see
 [Contributing](#for-contributors-security-releases) below).

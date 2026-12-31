@@ -177,7 +177,7 @@ Resolve the tag to its digest once, then check that one digest with both tools. 
 digest=$(docker buildx imagetools inspect drumsergio/cashpilot:3 --format '{{.Manifest.Digest}}')
 ```
 
-Version 3.7.6 has its own workflow name: see the note below the table.
+Versions 3.7.6 and 3.7.7 have their own workflow names: see the note below the table.
 
 Check the signature with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/):
 
@@ -208,6 +208,8 @@ The same commands work for every image in the table. Use a tag that the image pu
 | `drumsergio/cashpilot-srbminer-multi` | `srbminer-multi-image.yml` |
 
 Version 3.7.6 is signed by its own release workflow. For `drumsergio/cashpilot`, `drumsergio/cashpilot-worker` and `drumsergio/cashpilot-tunnel` 3.7.6, use `release-3.7.6.yml@refs/heads/release/3.7.6` in `--certificate-identity` and `release-3.7.6.yml` in `--signer-workflow`. When 3.7.6 came out, `:3`, `:3.7` and `:latest` of the dashboard and worker images pointed to it.
+
+Version 3.7.7 is signed the same way: use `release-3.7.7.yml@refs/heads/release/3.7.7` in `--certificate-identity` and `release-3.7.7.yml` in `--signer-workflow`. When 3.7.7 came out, `:3`, `:3.7` and `:latest` of the dashboard and worker images pointed to it.
 
 To read the SBOM of the CashPilot images:
 
