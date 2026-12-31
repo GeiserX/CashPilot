@@ -233,7 +233,7 @@ See [SECURITY.md](https://github.com/GeiserX/CashPilot/blob/main/SECURITY.md). P
 
 The shipped Compose files run `drumsergio/cashpilot-socket-proxy` between
 the worker and Docker. In 4.0 the Rust proxy launcher checks its built-in
-policy and starts [sockguard](https://github.com/CodesWhat/sockguard) 3.0.0,
+policy and starts [sockguard](https://github.com/CodesWhat/sockguard) 3.6.3,
 pinned by digest in `rust/packaging/docker/Dockerfile.socket-proxy`.
 
 Only the proxy mounts the host socket. A read-only socket mount still
@@ -335,7 +335,7 @@ refuses it for earners. The proxy blocks the host cgroup namespace.
 Network permissions cover the bridge settings and forced disconnects
 needed to move earners, including networks labeled during migration.
 [Proxied copies](proxies.md#copies-that-need-net_admin-or-net_raw) also use
-a private macvlan network without a parent. Sockguard 3.0.0 cannot restrict
+a private macvlan network without a parent. Sockguard 3.6.3 cannot restrict
 network creation to these cases. It permits aliases but blocks custom
 drivers, swarm scope, custom address plans and other endpoint settings.
 
@@ -400,9 +400,8 @@ through the latest 3.x release first, as they describe. A volume another contain
 options, is left as it was with a warning; the worker still controls the earner
 but refuses to redeploy it on that volume until you move the data yourself.
 
-Two upstream gaps are not exploitable on current Docker: sockguard does not
-decode `HostConfig.Capabilities` (Docker 29 drops that field), and a lowercase
-HTTP method skips body inspection (Docker's router answers 404 to it).
+One upstream gap is not exploitable on current Docker: sockguard does not
+check `HostConfig.Capabilities`, a field that Docker 29 drops.
 
 **Without the proxy.** An install whose compose file predates it, an Unraid
 worker installed before the proxy template, the TrueNAS app, the Cosmos
