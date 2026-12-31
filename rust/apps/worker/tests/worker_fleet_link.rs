@@ -1,0 +1,954 @@
+//! docs/fleet-transport.md sections 7, 8 and 12, from the worker's side: a real worker port and
+//! real heartbeats against the real server on its 8080 and 8443 listeners.
+#![cfg(unix)]
+
+use std::{
+    fs,
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    path::Path,
+    process::{Child, Command, Stdio},
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+use axum::{Json, Router, body::Body, http::Request, routing::get};
+use cashpilot_config::secrets::Secret;
+use cashpilot_fleet_tls::{
+    UI_PIN_FILE,
+    identity::{Identity, load_identity},
+    listener::FleetListener,
+    parse_endpoint_id,
+    pinned::client_config,
+};
+use cashpilot_health::HeartbeatError;
+use cashpilot_server::{
+    router::{ServerRouterConfig, build_routers},
+    worker_proxy::{WorkerStream, open_worker_stream, proxy_to_worker},
+};
+use cashpilot_server_auth::{BearerKeys, Role, SecureCookiePolicy};
+use cashpilot_store_server::{OpenOptions, ServerStore};
+use cashpilot_worker::{
+    WorkerAuthConfig, WorkerState, build_worker_router_with_state,
+    heartbeat::{
+        self, HeartbeatOutcome,
+        link::{self, FleetLink, LinkPeer},
+    },
+};
+use cashpilot_worker_runtime::{DockerClient, DockerEndpoint};
+use reqwest::Method;
+use serde_json::{Value, json};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpListener,
+    sync::oneshot,
+};
+
+const SHARED: &str = "shared-fleet-key-0123456789abcdef";
+const SOON: Duration = Duration::from_secs(10);
+
+/// An address of this machine that the server's worker address rules allow.
+fn lan_ip() -> IpAddr {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+    socket.connect("192.0.2.1:9").unwrap();
+    let ip = socket.local_addr().unwrap().ip();
+    assert!(!ip.is_loopback() && !ip.is_unspecified(), "{ip}");
+    ip
+}
+
+/// A Docker that runs one earner and counts every request that could change something.
+async fn docker() -> (SocketAddr, Arc<AtomicUsize>) {
+    let changes = Arc::new(AtomicUsize::new(0));
+    let count = changes.clone();
+    let earner = json!([{
+        "Id": "a".repeat(64),
+        "Names": ["/cashpilot-honeygain"],
+        "Image": "honeygain/honeygain:1",
+        "State": "running",
+        "Status": "Up 3 hours",
+        "Labels": {"cashpilot.managed": "true", "cashpilot.service": "honeygain"},
+    }]);
+    let app = Router::new()
+        .route("/_ping", get(|| async { "OK" }))
+        .route("/containers/json", get(move || async move { Json(earner) }))
+        .route(
+            "/info",
+            get(|| async { Json(json!({"DefaultRuntime": "runc", "Runtimes": {"runc": {}}})) }),
+        )
+        .layer(axum::middleware::from_fn(
+            move |request: Request<Body>, next: axum::middleware::Next| {
+                if request.method() != Method::GET && request.method() != Method::HEAD {
+                    count.fetch_add(1, Ordering::SeqCst);
+                }
+                next.run(request)
+            },
+        ));
+    let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = tcp.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(tcp, app).await });
+    (addr, changes)
+}
+
+struct Server {
+    dir: tempfile::TempDir,
+    store: Arc<ServerStore>,
+    plain: SocketAddr,
+    listener: FleetListener,
+    /// Heartbeats that arrived on port 8080.
+    plain_beats: Arc<AtomicUsize>,
+    session: String,
+}
+
+impl Server {
+    async fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+        let store = Arc::new(store);
+        let routers = build_routers(ServerRouterConfig {
+            store: store.clone(),
+            secret_key: Secret::new("fleet-link-session-secret-0123456789"),
+            bearer: BearerKeys {
+                readonly: None,
+                admin: None,
+                fleet: Some(Secret::new(SHARED)),
+                metrics: None,
+            },
+            session_epoch: 0.0,
+            secure_cookie: SecureCookiePolicy::Never,
+            base_path_proxies: Vec::new(),
+            metrics_enabled: false,
+            fleet_tls_enabled: true,
+            collect_interval_minutes: 60,
+            trusted_proxy: false,
+            scheduler: None,
+            rates: None,
+            fixed_now: None,
+        })
+        .unwrap();
+        let session = routers.auth.sessions.create_token(1, "alice", Role::Owner);
+        let localhost = IpAddr::V4(Ipv4Addr::LOCALHOST);
+        let listener =
+            FleetListener::start(dir.path(), localhost, Some(0), Some(8080), routers.fleet).await;
+        let plain_beats = Arc::new(AtomicUsize::new(0));
+        let count = plain_beats.clone();
+        let ui = routers.ui.layer(axum::middleware::from_fn(
+            move |request: Request<Body>, next: axum::middleware::Next| {
+                if request.uri().path() == "/api/workers/heartbeat" {
+                    count.fetch_add(1, Ordering::SeqCst);
+                }
+                next.run(request)
+            },
+        ));
+        let tcp = TcpListener::bind((localhost, 0)).await.unwrap();
+        let plain = tcp.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(tcp, ui).await });
+        Self {
+            dir,
+            store,
+            plain,
+            listener,
+            plain_beats,
+            session,
+        }
+    }
+
+    fn key(&self) -> String {
+        self.listener.status().endpoint_id.unwrap()
+    }
+
+    fn fleet_url(&self) -> String {
+        format!("https://{}", self.listener.bound_addr().unwrap())
+    }
+
+    fn plain_url(&self) -> String {
+        format!("http://{}", self.plain)
+    }
+
+    async fn owner(&self, method: Method, path: &str, body: Value) -> (u16, Value) {
+        let base = self.plain_url();
+        let answer = plain_client()
+            .request(method, format!("{base}{path}"))
+            .header("cookie", format!("cashpilot_session={}", self.session))
+            .header("origin", &base)
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        let status = answer.status().as_u16();
+        (status, answer.json().await.unwrap_or(Value::Null))
+    }
+
+    /// The only worker of this server.
+    async fn worker(&self) -> Value {
+        let (status, all) = self.owner(Method::GET, "/api/workers", Value::Null).await;
+        assert_eq!((status, all.as_array().unwrap().len()), (200, 1), "{all}");
+        all[0].clone()
+    }
+
+    async fn post(&self, action: &str, body: Value) {
+        let id = &self.worker().await["id"];
+        let path = format!("/api/workers/{id}/{action}");
+        let (status, reply) = self.owner(Method::POST, &path, body).await;
+        assert_eq!(status, 200, "{reply}");
+    }
+
+    /// Press Pair with the id the page shows.
+    async fn pair(&self, id: &str) {
+        let link = &self.worker().await["link"];
+        assert_eq!(link["presented_id"], id);
+        self.post("pair", json!({"endpoint_id": link["presented_id"]}))
+            .await;
+    }
+
+    async fn ask(&self, path: &str) -> Result<Value, u16> {
+        let id = self.worker().await["id"].as_i64().unwrap();
+        proxy_to_worker(
+            &self.store,
+            None,
+            id,
+            Method::GET,
+            path,
+            None,
+            None,
+            None,
+            "en",
+            SOON,
+        )
+        .await
+        .map_err(|err| err.status.as_u16())
+    }
+
+    async fn stream(&self, plain_ok: bool) -> WorkerStream {
+        let id = self.worker().await["id"].as_i64().unwrap();
+        open_worker_stream(&self.store, id, "/test/echo", "echo", &[], "en", |_| {
+            plain_ok
+        })
+        .await
+        .unwrap()
+    }
+}
+
+/// One running worker process.
+struct Worker {
+    state: Arc<WorkerState>,
+    addr: SocketAddr,
+    stop: Option<oneshot::Sender<()>>,
+    served: tokio::task::JoinHandle<Result<(), String>>,
+}
+
+struct Links<'a> {
+    key: Option<&'a str>,
+    fleet_url: Option<&'a str>,
+    plain_url: &'a str,
+}
+
+impl Worker {
+    async fn start(dir: &Path, docker: SocketAddr, links: Links<'_>) -> Self {
+        let tcp = TcpListener::bind((lan_ip(), 0)).await.unwrap();
+        let addr = tcp.local_addr().unwrap();
+        let key = fs::read_to_string(dir.join(".worker_key")).ok();
+        let auth = WorkerAuthConfig {
+            worker_key: key.map(Secret::new),
+            fleet_key: Some(Secret::new(SHARED)),
+            key_pending: false,
+            worker_name: "box-1".to_owned(),
+            worker_url: format!("http://{addr}"),
+        };
+        let docker = DockerClient::new(DockerEndpoint::Tcp {
+            host: docker.ip().to_string(),
+            port: docker.port(),
+        });
+        let mut state = WorkerState::new(auth, docker);
+        state.data_dir = dir.to_path_buf();
+        state.client_id = "cid-box-1".to_owned();
+        state.ui_url = links.plain_url.to_owned();
+        state.egress_detect_off = true;
+        let state = Arc::new(state);
+        link::set(
+            &state,
+            FleetLink::load(dir, links.key, links.fleet_url, links.plain_url),
+        );
+        let router =
+            build_worker_router_with_state(state.clone()).route("/test/echo", get(echo_route));
+        let (stop, stopped) = oneshot::channel();
+        let served = tokio::spawn(link::serve(tcp, router, state.clone(), async {
+            let _ = stopped.await;
+        }));
+        Self {
+            state,
+            addr,
+            stop: Some(stop),
+            served,
+        }
+    }
+
+    async fn stop(mut self) {
+        let _ = self.stop.take().unwrap().send(());
+        tokio::time::timeout(SOON, self.served)
+            .await
+            .expect("the worker must stop")
+            .unwrap()
+            .unwrap();
+    }
+
+    async fn beat(&self) -> HeartbeatOutcome {
+        heartbeat::send_heartbeat(&self.state).await
+    }
+
+    fn error(&self) -> String {
+        self.state.health.lock().unwrap().last_error_text.clone()
+    }
+
+    fn bearer(&self) -> String {
+        self.state.own_worker_key().unwrap().expose().to_owned()
+    }
+
+    /// Ask this worker with its own valid key.
+    async fn ask(&self, client: &reqwest::Client, scheme: &str, path: &str) -> Option<u16> {
+        let answer = client
+            .get(format!("{scheme}://{}{path}", self.addr))
+            .bearer_auth(self.bearer())
+            .send()
+            .await
+            .ok()?;
+        Some(answer.status().as_u16())
+    }
+}
+
+/// An upgraded route of the worker. It answers with who the connection proved to be.
+async fn echo_route(mut request: Request<Body>) -> axum::response::Response {
+    let peer = request.extensions().get::<LinkPeer>().copied();
+    let upgrade = hyper::upgrade::on(&mut request);
+    tokio::spawn(async move {
+        let mut io = hyper_util::rt::TokioIo::new(upgrade.await.unwrap());
+        let who = match peer {
+            Some(LinkPeer::PinnedUi) => b"ui",
+            Some(LinkPeer::Plain(_)) => b"ip",
+            _ => b"??",
+        };
+        io.write_all(who).await.unwrap();
+        let mut frame = [0; 4];
+        while io.read_exact(&mut frame).await.is_ok() {
+            frame.reverse();
+            io.write_all(&frame).await.unwrap();
+        }
+    });
+    axum::http::Response::builder()
+        .status(101)
+        .header("connection", "upgrade")
+        .header("upgrade", "echo")
+        .body(Body::empty())
+        .unwrap()
+}
+
+async fn hello(io: &mut WorkerStream, who: &[u8; 2]) {
+    let mut got = [0; 2];
+    tokio::time::timeout(SOON, io.read_exact(&mut got))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(&got, who);
+    echo(io).await;
+}
+
+async fn echo(io: &mut WorkerStream) {
+    let mut frame = [0; 4];
+    for _ in 0..3 {
+        io.write_all(b"abcd").await.unwrap();
+        tokio::time::timeout(SOON, io.read_exact(&mut frame))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(&frame, b"dcba");
+    }
+}
+
+async fn ends(io: &mut WorkerStream) {
+    let mut rest = Vec::new();
+    tokio::time::timeout(SOON, io.read_to_end(&mut rest))
+        .await
+        .expect("the stream must end")
+        .ok();
+}
+
+fn plain_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .tls_backend_preconfigured(anonymous())
+        .no_proxy()
+        .timeout(SOON)
+        .build()
+        .unwrap()
+}
+
+fn client_as(identity: &Identity, pin: &str) -> reqwest::Client {
+    let pin = parse_endpoint_id(pin).unwrap();
+    reqwest::Client::builder()
+        .tls_backend_preconfigured(client_config(identity, pin).unwrap())
+        .no_proxy()
+        .timeout(SOON)
+        .build()
+        .unwrap()
+}
+
+#[derive(Debug)]
+struct AnyServer;
+
+impl rustls::client::danger::ServerCertVerifier for AnyServer {
+    fn verify_server_cert(
+        &self,
+        _: &rustls::pki_types::CertificateDer<'_>,
+        _: &[rustls::pki_types::CertificateDer<'_>],
+        _: &rustls::pki_types::ServerName<'_>,
+        _: &[u8],
+        _: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        Ok(rustls::client::danger::ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        _: &[u8],
+        _: &rustls::pki_types::CertificateDer<'_>,
+        _: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        _: &[u8],
+        _: &rustls::pki_types::CertificateDer<'_>,
+        _: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        vec![rustls::SignatureScheme::ECDSA_NISTP256_SHA256]
+    }
+}
+
+/// TLS without a certificate, that accepts any server.
+#[allow(deprecated)]
+fn anonymous() -> rustls::ClientConfig {
+    rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .unwrap()
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(AnyServer))
+        .with_no_client_auth()
+}
+
+/// A worker that joined over plain HTTP, as 4.0 does.
+async fn joined(server: &Server, dir: &Path, docker: SocketAddr) {
+    let plain_url = server.plain_url();
+    let links = Links {
+        key: None,
+        fleet_url: None,
+        plain_url: &plain_url,
+    };
+    let worker = Worker::start(dir, docker, links).await;
+    assert_eq!(worker.beat().await, HeartbeatOutcome::Enrolled);
+    assert_eq!(worker.beat().await, HeartbeatOutcome::Ok);
+    assert_eq!(server.worker().await["link"]["state"], "legacy");
+    assert!(!link::is_pinned(&worker.state));
+    // Nothing on its port speaks TLS.
+    assert_eq!(
+        worker.ask(&plain_client(), "https", "/api/health").await,
+        None
+    );
+    worker.stop().await;
+    assert!(!dir.join(UI_PIN_FILE).exists());
+}
+
+/// The same worker after its owner added the two lines.
+async fn restarted(server: &Server, dir: &Path, docker: SocketAddr) -> Worker {
+    let (key, fleet_url, plain_url) = (server.key(), server.fleet_url(), server.plain_url());
+    let links = Links {
+        key: Some(&key),
+        fleet_url: Some(&fleet_url),
+        plain_url: &plain_url,
+    };
+    Worker::start(dir, docker, links).await
+}
+
+async fn paired(server: &Server, dir: &Path, docker: SocketAddr) -> Worker {
+    joined(server, dir, docker).await;
+    let worker = restarted(server, dir, docker).await;
+    assert_eq!(worker.beat().await, HeartbeatOutcome::Ok);
+    server
+        .pair(&load_identity(dir).unwrap().endpoint_id())
+        .await;
+    assert_eq!(worker.beat().await, HeartbeatOutcome::Ok);
+    assert!(link::is_pinned(&worker.state));
+    worker
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_4_0_worker_pairs_without_touching_its_earners_and_never_uses_http_again() {
+    let server = Server::new().await;
+    let (docker, changes) = docker().await;
+    let dir = tempfile::tempdir().unwrap();
+    joined(&server, dir.path(), docker).await;
+    let key = fs::read_to_string(dir.path().join(".worker_key")).unwrap();
+
+    let worker = restarted(&server, dir.path(), docker).await;
+    let own_id = load_identity(dir.path()).unwrap().endpoint_id();
+    for _ in 0..2 {
+        assert_eq!(worker.beat().await, HeartbeatOutcome::Ok);
+        assert_eq!(server.worker().await["link"]["state"], "waiting");
+    }
+    assert!(!link::is_pinned(&worker.state));
+    // Until the owner presses Pair, both sides work as before.
+    assert!(server.ask("/api/status").await.is_ok());
+    let mut plain = server.stream(true).await;
+    hello(&mut plain, b"ip").await;
+
+    server.pair(&own_id).await;
+    assert_eq!(worker.beat().await, HeartbeatOutcome::Ok);
+    assert!(link::is_pinned(&worker.state));
+    assert_eq!(server.worker().await["link"]["state"], "pinned");
+    assert_eq!(server.worker().await["link"]["id"], own_id);
+    let pin = dir.path().join(UI_PIN_FILE);
+    assert_eq!(fs::read_to_string(&pin).unwrap().trim(), server.key());
+    let mode = std::os::unix::fs::PermissionsExt::mode(&fs::metadata(&pin).unwrap().permissions());
+    assert_eq!(mode & 0o777, 0o600);
+    // The stream from before the pairing ends, and a new one is pinned.
+    ends(&mut plain).await;
+    let mut io = server.stream(false).await;
+    hello(&mut io, b"ui").await;
+    assert!(server.ask("/api/status").await.is_ok());
+
+    // The same key, the same row, and not one more heartbeat on port 8080.
+    assert_eq!(worker.bearer(), key);
+    let before = server.plain_beats.load(Ordering::SeqCst);
+    for _ in 0..3 {
+        assert_eq!(worker.beat().await, HeartbeatOutcome::Ok);
+    }
+    assert_eq!(server.plain_beats.load(Ordering::SeqCst), before);
+    let row = server.worker().await;
+    assert_eq!(row["containers"][0]["name"], "cashpilot-honeygain");
+
+    // A restart keeps the pairing, and the stream ends with the process.
+    worker.stop().await;
+    ends(&mut io).await;
+    let worker = restarted(&server, dir.path(), docker).await;
+    assert!(link::is_pinned(&worker.state));
+    assert_eq!(worker.beat().await, HeartbeatOutcome::Ok);
+    assert!(server.ask("/api/status").await.is_ok());
+    assert_eq!(server.plain_beats.load(Ordering::SeqCst), before);
+    // Nothing in all of this created, stopped or removed a container.
+    assert_eq!(changes.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_paired_worker_obeys_only_its_server_s_key_pair() {
+    let server = Server::new().await;
+    let (docker, _) = docker().await;
+    let dir = tempfile::tempdir().unwrap();
+    let worker = paired(&server, dir.path(), docker).await;
+    let own_id = load_identity(dir.path()).unwrap().endpoint_id();
+    let stranger_dir = tempfile::tempdir().unwrap();
+    let stranger = load_identity(stranger_dir.path()).unwrap();
+    let anonymous = plain_client();
+    let as_stranger = client_as(&stranger, &own_id);
+    let as_itself = client_as(&load_identity(dir.path()).unwrap(), &own_id);
+    let as_server = client_as(&load_identity(server.dir.path()).unwrap(), &own_id);
+
+    // Every request below carries the worker's own valid key.
+    for path in [
+        "/api/status",
+        "/api/containers",
+        "/api/no-such-route",
+        "/test/echo",
+        "/",
+    ] {
+        assert_eq!(
+            worker.ask(&anonymous, "http", path).await,
+            Some(426),
+            "{path}"
+        );
+        assert_eq!(
+            worker.ask(&anonymous, "https", path).await,
+            Some(401),
+            "{path}"
+        );
+        assert_eq!(
+            worker.ask(&as_stranger, "https", path).await,
+            None,
+            "{path}"
+        );
+        assert_eq!(worker.ask(&as_itself, "https", path).await, None, "{path}");
+    }
+    assert_eq!(
+        worker.ask(&as_server, "https", "/api/status").await,
+        Some(200)
+    );
+    // The certificate alone is not enough.
+    let url = format!("https://{}/api/status", worker.addr);
+    let answer = as_server.get(&url).send().await.unwrap();
+    assert_eq!(answer.status(), 401);
+
+    // Only the health answer stays open, and it says nothing secret.
+    for scheme in ["http", "https"] {
+        let url = format!("{scheme}://{}/api/health", worker.addr);
+        let answer = anonymous.get(&url).send().await.unwrap();
+        assert_eq!(answer.status(), 200);
+        let text = answer.text().await.unwrap();
+        let (key, server_id, url) = (worker.bearer(), server.key(), server.fleet_url());
+        for secret in [&key, &own_id, &server_id, &url] {
+            assert!(!text.contains(secret.as_str()), "{text}");
+        }
+        let post = anonymous.post(&url).send().await.unwrap();
+        assert_ne!(post.status(), 200);
+    }
+    assert!(!format!("{:?}", worker.state).contains(&worker.bearer()));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_closed_fleet_port_never_makes_a_new_or_paired_worker_use_http() {
+    let server = Server::new().await;
+    let (docker, _) = docker().await;
+    let (key, plain_url) = (server.key(), server.plain_url());
+    let nobody = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let closed = format!("https://{}", nobody.local_addr().unwrap());
+    drop(nobody);
+    let links = || Links {
+        key: Some(&key),
+        fleet_url: Some(&closed),
+        plain_url: &plain_url,
+    };
+    let beats = || server.plain_beats.load(Ordering::SeqCst);
+
+    // A new worker sends the shared key nowhere.
+    let new = tempfile::tempdir().unwrap();
+    let worker = Worker::start(new.path(), docker, links()).await;
+    assert_eq!(worker.beat().await, HeartbeatOutcome::Failed);
+    assert_eq!(beats(), 0);
+    worker.stop().await;
+
+    // An existing one keeps reporting as before, and says why.
+    let dir = tempfile::tempdir().unwrap();
+    joined(&server, dir.path(), docker).await;
+    let worker = Worker::start(dir.path(), docker, links()).await;
+    let before = beats();
+    assert_eq!(worker.beat().await, HeartbeatOutcome::Ok);
+    assert_eq!(beats(), before + 1);
+    assert_eq!(server.worker().await["link"]["state"], "closed");
+    worker.stop().await;
+
+    // Another key on the fleet port is not a closed port: nothing goes out.
+    let other = Server::new().await;
+    let imposter_url = other.fleet_url();
+    let imposter = || Links {
+        key: Some(&key),
+        fleet_url: Some(&imposter_url),
+        plain_url: &plain_url,
+    };
+    let worker = Worker::start(dir.path(), docker, imposter()).await;
+    let before = beats();
+    assert_eq!(worker.beat().await, HeartbeatOutcome::Failed);
+    assert_eq!(beats(), before);
+    assert!(worker.error().contains("another key"), "{}", worker.error());
+    worker.stop().await;
+
+    // A paired one sends nothing either way, and still takes no plain command.
+    let worker = restarted(&server, dir.path(), docker).await;
+    assert_eq!(worker.beat().await, HeartbeatOutcome::Ok);
+    server
+        .pair(&load_identity(dir.path()).unwrap().endpoint_id())
+        .await;
+    assert_eq!(worker.beat().await, HeartbeatOutcome::Ok);
+    worker.stop().await;
+    for links in [links(), imposter()] {
+        let worker = Worker::start(dir.path(), docker, links).await;
+        let before = beats();
+        assert_eq!(worker.beat().await, HeartbeatOutcome::Failed);
+        assert_eq!(beats(), before);
+        assert!(worker.state.own_worker_key().is_some());
+        let status = worker.ask(&plain_client(), "http", "/api/status").await;
+        assert_eq!(status, Some(426));
+        worker.stop().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_new_worker_joins_over_the_fleet_port_and_is_pinned_from_the_start() {
+    let server = Server::new().await;
+    let (docker, _) = docker().await;
+    let dir = tempfile::tempdir().unwrap();
+    let worker = restarted(&server, dir.path(), docker).await;
+    assert_eq!(worker.beat().await, HeartbeatOutcome::Enrolled);
+    assert_eq!(worker.beat().await, HeartbeatOutcome::Ok);
+    assert!(link::is_pinned(&worker.state));
+    assert_eq!(server.worker().await["link"]["state"], "pinned");
+    assert_eq!(server.plain_beats.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn unpair_works_without_the_server_and_ends_the_open_streams() {
+    let mut server = Server::new().await;
+    let (docker, _) = docker().await;
+    let dir = tempfile::tempdir().unwrap();
+    let worker = paired(&server, dir.path(), docker).await;
+    let mut io = server.stream(false).await;
+    hello(&mut io, b"ui").await;
+    server.listener.stop().await;
+
+    assert!(link::unpair(dir.path()).unwrap());
+    assert!(!link::unpair(dir.path()).unwrap());
+    ends(&mut io).await;
+    assert!(!link::is_pinned(&worker.state));
+    let status = worker.ask(&plain_client(), "http", "/api/status").await;
+    assert_eq!(status, Some(200));
+    // The server still has the pin, and tells the worker what the owner can do.
+    assert_eq!(worker.beat().await, HeartbeatOutcome::Failed);
+    assert!(
+        worker.error().contains("Back to Legacy"),
+        "{}",
+        worker.error()
+    );
+    server.post("unpair", Value::Null).await;
+    assert_eq!(worker.beat().await, HeartbeatOutcome::Ok);
+    assert_eq!(server.worker().await["link"]["state"], "closed");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_server_that_forgot_the_pin_gets_it_back_with_pair_alone() {
+    let server = Server::new().await;
+    let (docker, _) = docker().await;
+    let dir = tempfile::tempdir().unwrap();
+    let worker = paired(&server, dir.path(), docker).await;
+    let own_id = load_identity(dir.path()).unwrap().endpoint_id();
+    // A restored backup, or Back to Legacy pressed while the worker keeps its pin.
+    server.post("unpair", Value::Null).await;
+    let before = server.plain_beats.load(Ordering::SeqCst);
+    assert_eq!(worker.beat().await, HeartbeatOutcome::Ok);
+    assert_eq!(server.plain_beats.load(Ordering::SeqCst), before);
+    assert_eq!(server.worker().await["link"]["state"], "unknown");
+    // The server's plain commands are refused: no way down.
+    assert!(server.ask("/api/status").await.is_err());
+    server.pair(&own_id).await;
+    assert_eq!(worker.beat().await, HeartbeatOutcome::Ok);
+    assert_eq!(server.worker().await["link"]["state"], "pinned");
+    assert!(server.ask("/api/status").await.is_ok());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_new_server_key_unpairs_and_a_damaged_pin_stops_everything() {
+    let server = Server::new().await;
+    let (docker, _) = docker().await;
+    let dir = tempfile::tempdir().unwrap();
+    paired(&server, dir.path(), docker).await.stop().await;
+    let pin = dir.path().join(UI_PIN_FILE);
+    let (key, fleet_url, plain_url) = (server.key(), server.fleet_url(), server.plain_url());
+
+    let short = "f".repeat(63);
+    for damage in ["", "not an id", short.as_str()] {
+        fs::write(&pin, damage).unwrap();
+        let links = Links {
+            key: Some(&key),
+            fleet_url: Some(&fleet_url),
+            plain_url: &plain_url,
+        };
+        let worker = Worker::start(dir.path(), docker, links).await;
+        let before = server.plain_beats.load(Ordering::SeqCst);
+        assert_eq!(worker.beat().await, HeartbeatOutcome::Refused);
+        assert_eq!(server.plain_beats.load(Ordering::SeqCst), before);
+        assert!(
+            worker.error().contains("cashpilot unpair"),
+            "{}",
+            worker.error()
+        );
+        let status = worker.ask(&plain_client(), "http", "/api/status").await;
+        assert_eq!(status, Some(426), "{damage:?}");
+        let status = worker.ask(&plain_client(), "http", "/api/health").await;
+        assert_eq!(status, Some(200), "{damage:?}");
+        worker.stop().await;
+    }
+
+    // The owner rebuilt the server and set its new key.
+    fs::write(&pin, &key).unwrap();
+    let other = Server::new().await;
+    let worker = restarted(&other, dir.path(), docker).await;
+    assert!(!pin.exists());
+    assert!(!link::is_pinned(&worker.state));
+}
+
+/// The real binary, with the settings in its environment as Compose gives them.
+struct Process(Child);
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn free_port() -> u16 {
+    let tcp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    tcp.local_addr().unwrap().port()
+}
+
+fn command(dir: &Path, server: &Server, docker: SocketAddr, port: u16) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_cashpilot-worker"));
+    command
+        .env_clear()
+        .env("CASHPILOT_DATA_DIR", dir)
+        .env("CASHPILOT_FLEET_DIR", dir)
+        .env("CASHPILOT_WORKER_NAME", "box-1")
+        .env(
+            "CASHPILOT_WORKER_URL",
+            format!("http://{}:{port}", lan_ip()),
+        )
+        .env("CASHPILOT_EGRESS_DETECT", "off")
+        .env("CASHPILOT_UI_URL", server.plain_url())
+        .env("CASHPILOT_UI_KEY", server.key())
+        .env("CASHPILOT_UI_FLEET_URL", server.fleet_url())
+        .env("CASHPILOT_API_KEY", SHARED)
+        .env("DOCKER_HOST", format!("tcp://{docker}"));
+    command
+}
+
+async fn until(what: &str, mut done: impl AsyncFnMut() -> bool) {
+    let start = Instant::now();
+    while !done().await {
+        assert!(start.elapsed() < Duration::from_secs(30), "{what}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_real_binary_is_healthy_in_every_state_and_logs_its_id_but_no_key() {
+    let server = Server::new().await;
+    let (docker, _) = docker().await;
+    let dir = tempfile::tempdir().unwrap();
+    let port = free_port();
+    let log = dir.path().join("log");
+    let probe = |port: u16| {
+        Command::new(env!("CARGO_BIN_EXE_cashpilot-worker"))
+            .args(["probe-health", "--port", &port.to_string()])
+            .env_clear()
+            .output()
+            .unwrap()
+            .status
+            .code()
+    };
+    let start = || {
+        let out = fs::File::options()
+            .create(true)
+            .append(true)
+            .open(&log)
+            .unwrap();
+        Process(
+            command(dir.path(), &server, docker, port)
+                .args(["serve", "--host", "0.0.0.0", "--port", &port.to_string()])
+                .stdout(Stdio::from(out.try_clone().unwrap()))
+                .stderr(out)
+                .spawn()
+                .unwrap(),
+        )
+    };
+    assert_eq!(probe(port), Some(1));
+
+    // A 4.0 worker that has a key of its own: joined, and not paired yet.
+    let process = start();
+    until("the worker must join and pair", async || {
+        dir.path().join(UI_PIN_FILE).exists()
+    })
+    .await;
+    assert_eq!(probe(port), Some(0));
+    assert!(server.ask("/api/status").await.is_ok());
+    drop(process);
+    assert_eq!(probe(port), Some(1));
+    let process = start();
+    until("the restarted worker must be healthy", async || {
+        probe(port) == Some(0)
+    })
+    .await;
+    drop(process);
+
+    // Unpaired by the command, it is healthy too.
+    let unpair = || {
+        command(dir.path(), &server, docker, port)
+            .arg("unpair")
+            .output()
+            .unwrap()
+    };
+    let out = unpair();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(!dir.path().join(UI_PIN_FILE).exists());
+    let process = start();
+    until("the unpaired worker must be healthy", async || {
+        probe(port) == Some(0)
+    })
+    .await;
+    drop(process);
+
+    let log = fs::read_to_string(&log).unwrap();
+    let own_id = load_identity(dir.path()).unwrap().endpoint_id();
+    assert!(log.contains(&own_id), "{log}");
+    let key = fs::read_to_string(dir.path().join(".worker_key")).unwrap();
+    for secret in [key.trim(), SHARED, "PRIVATE KEY"] {
+        assert!(!log.contains(secret), "{log}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_paired_worker_retires_over_the_fleet_port_only() {
+    let server = Server::new().await;
+    let (docker, _) = docker().await;
+    let dir = tempfile::tempdir().unwrap();
+    let worker = paired(&server, dir.path(), docker).await;
+    worker.stop().await;
+    fs::write(dir.path().join(".worker_id"), "cid-box-1").unwrap();
+    let retire = |without_fleet_url: bool| {
+        let mut command = command(dir.path(), &server, docker, 8081);
+        if without_fleet_url {
+            command.env_remove("CASHPILOT_UI_FLEET_URL");
+        }
+        let out = command.arg("retire").output().unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let said = retire(true);
+    assert!(said.contains("CASHPILOT_UI_FLEET_URL is not set"), "{said}");
+    // Only a Secure VM worker may retire itself: this refusal came from the server, through
+    // the pinned link.
+    let said = retire(false);
+    assert!(!said.contains("did not answer"), "{said}");
+    assert!(!said.contains("pinned"), "{said}");
+    server.worker().await;
+}
+
+/// What a request with a wrong key looks like has not changed: ten of them in a row end the key.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_refused_pairing_never_costs_a_worker_its_key() {
+    let server = Server::new().await;
+    let (docker, _) = docker().await;
+    let dir = tempfile::tempdir().unwrap();
+    paired(&server, dir.path(), docker).await.stop().await;
+    // It lost its key pair and its pin, not its key.
+    let kept = tempfile::tempdir().unwrap();
+    fs::copy(
+        dir.path().join(".worker_key"),
+        kept.path().join(".worker_key"),
+    )
+    .unwrap();
+    let worker = restarted(&server, kept.path(), docker).await;
+    for _ in 0..heartbeat::AUTH_FAILURE_DISCARD_AFTER + 2 {
+        assert_eq!(worker.beat().await, HeartbeatOutcome::Failed);
+    }
+    assert!(worker.state.own_worker_key().is_some());
+    assert!(worker.error().contains("press Pair"), "{}", worker.error());
+    assert!(matches!(
+        worker.state.health.lock().unwrap().last_error,
+        Some(HeartbeatError::Connection)
+    ));
+    let new_id = load_identity(kept.path()).unwrap().endpoint_id();
+    assert_eq!(server.worker().await["link"]["state"], "new_key");
+    server.pair(&new_id).await;
+    assert_eq!(worker.beat().await, HeartbeatOutcome::Ok);
+    assert!(link::is_pinned(&worker.state));
+}

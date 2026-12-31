@@ -833,3 +833,137 @@ pub(crate) async fn unpair(
         Err(_) => database_error(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use cashpilot_store_server::OpenOptions;
+
+    use super::*;
+
+    const ID: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    struct Fleet {
+        _dir: tempfile::TempDir,
+        store: ServerStore,
+        listed: Connections,
+        started: DateTime<Utc>,
+    }
+
+    impl Fleet {
+        /// One pinned worker, number 1, that process `run` reports from `home`.
+        fn new(run: &str) -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+            let fleet = Self {
+                _dir: dir,
+                started: links(&store).started,
+                store,
+                listed: Connections::default(),
+            };
+            fleet.store.with_connection(|conn| {
+                conn.execute(
+                    "INSERT INTO workers (id, client_id, name, url, key_confirmed) \
+                     VALUES (1, 'cid', 'box', 'http://home:8081', 1)",
+                    [],
+                )
+                .unwrap();
+                local_schema(conn).unwrap();
+                approve(conn, 1, ID, fleet.started + PAIR_WINDOW).unwrap();
+            });
+            assert_eq!(fleet.beat(run, "home", 0), Ok(Some("pinned")));
+            fleet
+        }
+
+        /// A heartbeat `at` seconds after the server started.
+        fn beat(&self, run: &str, host: &str, at: i64) -> Admitted {
+            let now = self.started + Duration::seconds(at);
+            let ip = if host == "home" { 20 } else { 99 };
+            let peer = FleetPeer {
+                endpoint_id: Some(ID.to_owned()),
+                addr: ([192, 168, 1, ip], 40000).into(),
+                connection: Arc::new(self.listed.register(String::new())),
+            };
+            let url = format!("http://{host}:8081");
+            let caller = Caller {
+                peer: Some(&peer),
+                run: Some(run),
+                url: &url,
+            };
+            let admitted = admit_own_key(&self.store, 1, &caller, now).unwrap();
+            if admitted.is_ok() {
+                // What the heartbeat route stores.
+                self.store.with_connection(|conn| {
+                    conn.execute(
+                        "UPDATE workers SET last_heartbeat = ?1, url = ?2 WHERE id = 1",
+                        params![stamp(now), url],
+                    )
+                    .unwrap();
+                });
+            }
+            admitted
+        }
+
+        fn warned(&self) -> bool {
+            self.store
+                .with_connection(|conn| Row::read(conn, 1))
+                .unwrap()
+                .refused_at
+                .is_some()
+        }
+    }
+
+    #[test]
+    fn a_worker_that_restarts_with_a_new_address_is_back_within_two_minutes() {
+        let fleet = Fleet::new("one");
+        assert_eq!(fleet.beat("one", "home", 600), Ok(Some("pinned")));
+        // It restarts at once and reports every 60 seconds.
+        assert_eq!(fleet.beat("two", "away", 610), Err(Refusal::Held));
+        assert_eq!(fleet.beat("two", "away", 670), Err(Refusal::Held));
+        assert_eq!(fleet.beat("two", "away", 730), Ok(Some("pinned")));
+        assert_eq!(fleet.beat("two", "away", 790), Ok(Some("pinned")));
+        assert!(!fleet.warned());
+    }
+
+    #[test]
+    fn a_restarted_server_gives_the_first_process_time_to_report() {
+        let fleet = Fleet::new("one");
+        fleet.store.with_connection(|conn| {
+            conn.execute(
+                "UPDATE workers SET last_heartbeat = '2020-01-01 00:00:00'",
+                [],
+            )
+            .unwrap();
+        });
+        assert_eq!(fleet.beat("two", "away", 60), Err(Refusal::Held));
+        assert_eq!(fleet.beat("one", "home", 70), Ok(Some("pinned")));
+        assert_eq!(fleet.beat("two", "away", 120), Err(Refusal::Copy));
+        assert!(fleet.warned());
+    }
+
+    #[test]
+    fn a_copy_is_named_only_after_the_first_process_reports_again() {
+        let fleet = Fleet::new("one");
+        assert_eq!(fleet.beat("copy", "away", 30), Err(Refusal::Held));
+        assert!(!fleet.warned());
+        for at in [60, 120, 180] {
+            assert_eq!(fleet.beat("one", "home", at), Ok(Some("pinned")));
+            assert_eq!(fleet.beat("copy", "away", at + 30), Err(Refusal::Copy));
+            assert!(fleet.warned());
+        }
+        // The first one stops for good: the owner moved the folder. Then this one takes over.
+        assert_eq!(fleet.beat("copy", "away", 280), Ok(Some("pinned")));
+        assert!(!fleet.warned());
+    }
+
+    #[test]
+    fn an_approval_ends_with_the_server_s_clock() {
+        let fleet = Fleet::new("one");
+        let until = fleet.started + PAIR_WINDOW;
+        fleet.store.with_connection(|conn| {
+            approve(conn, 1, ID, until).unwrap();
+            let row = Row::read(conn, 1).unwrap();
+            assert!(row.open_approval(until - Duration::seconds(2)).is_some());
+            assert!(row.open_approval(until).is_none());
+        });
+    }
+}
