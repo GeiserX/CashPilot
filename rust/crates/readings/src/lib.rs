@@ -190,7 +190,13 @@ pub fn write_server(
 pub fn is_desktop_pool(platform: &str) -> bool {
     matches!(
         platform,
-        "2miners-etc" | "herominers-kas" | "ocean" | "supportxmr" | "unmineable"
+        "2miners-etc"
+            | "herominers-kas"
+            | "herominers-prl"
+            | "herominers-quantus"
+            | "ocean"
+            | "supportxmr"
+            | "unmineable"
     )
 }
 

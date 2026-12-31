@@ -21,8 +21,9 @@ payout address. Keep your wallet keys and recovery phrase in your wallet.
 - HeroMiners is the default Pearl pool. It charges a 1% pool fee, checks
   payouts every hour and pays from 1 PRL.
   [HeroMiners Pearl pool configuration](https://pearl.herominers.com/api/stats)
-- The pool holds the balance until it pays your wallet. CashPilotClub does not
-  read Pearl pool balances yet. Check the balance on the pool's site.
+- The pool holds the balance until it pays your wallet. If you mine Pearl on
+  HeroMiners, add [HeroMiners Pearl](herominers-prl.md) to track that balance.
+  For any other pool, check the balance on the pool's site.
 - Check your hosting contract before mining on a rented server. Hetzner Cloud,
   for example, prohibits mining. [Hetzner Cloud terms](https://www.hetzner.com/legal/cloud-server/)
 

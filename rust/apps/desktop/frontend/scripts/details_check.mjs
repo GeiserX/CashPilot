@@ -276,6 +276,16 @@ check("HeroMiners shows its adjustable payout threshold", valueOf(heroPayout, "P
 check("HeroMiners shows one sompi as unpaid", valueOf(heroPayout, "Unpaid pool balance") === "0.00000001 KAS", heroPayout);
 check("HeroMiners counts down to its lowest threshold in sompi", valueOf(heroPayout, "Still to minimum payout") === "0.99999999 KAS", heroPayout);
 
+const quantus = {
+  ...ocean,
+  slug: "herominers-quantus",
+  payment: { currency: "QTC", minimumPayout: "0.11 QTC (adjustable)" },
+  cashout: { method: "auto", currency: "QTC", minAmount: 0.11, notes: "HeroMiners pays your address automatically once you reach your chosen threshold. The lowest threshold is 0.11 QTC." },
+};
+const quantusPayout = payoutFacts(quantus, { amount: 0.000000000001, currency: "QTC" });
+check("HeroMiners Quantus shows one pool unit as unpaid", valueOf(quantusPayout, "Unpaid pool balance") === "0.000000000001 QTC", quantusPayout);
+check("HeroMiners Quantus counts down to its lowest threshold in pool units", valueOf(quantusPayout, "Still to minimum payout") === "0.109999999999 QTC", quantusPayout);
+
 const twominers = {
   ...ocean,
   slug: "2miners-etc",

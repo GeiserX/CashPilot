@@ -31,6 +31,8 @@ const miningCurrencies = new Map([
   ["XMR", 12],
   ["KAS", 8],
   ["ETC", 9],
+  // HeroMiners pays Quantus in units of 1e-12.
+  ["QTC", 12],
   // Coins unMineable pays in. Its API writes balances with 8 decimals.
   // NANO is its name for Nano (XNO). USDT and USDC are not here: services that are no
   // pool pay in them too, and those balances keep two decimals.
@@ -40,7 +42,6 @@ const miningCurrencies = new Map([
   ["LTC", 8],
   ["NANO", 8],
   ["PRL", 8],
-  ["QTC", 8],
   ["RVN", 8],
   ["SHIB", 8],
   ["TRX", 8],

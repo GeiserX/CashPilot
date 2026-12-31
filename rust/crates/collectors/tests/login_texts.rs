@@ -738,3 +738,68 @@ fn shape_error_texts_match_3x() {
         assert_eq!(out.error, expected, "{slug}");
     }
 }
+
+#[test]
+fn herominers_pools_ask_only_for_their_own_addresses() {
+    let pearl = "prl1ppcpm8s8f78yt90tupdfhmtmefncaru4sl07qp8d5c5wwehe82yjqg9v5gu";
+    let pearl_v2 = "prl1zpcpm8s8f78yt90tupdfhmtmefncaru4sl07qp8d5c5wwehe82yjqqc4mxh";
+    let quantus = "qzjmcQVrYPcP4dUSCJuB7ASpoMbTqnphm2a9VwTbi45v1A3i6";
+    let cases = [
+        (
+            "herominers-prl",
+            "PRL",
+            vec![pearl.to_owned(), pearl_v2.to_owned()],
+            vec![
+                pearl.replace("prl1p", "prl1q"), // witness version 0
+                pearl.replace("prl1p", "tprl1p"),
+                pearl.to_uppercase(),
+                format!("{pearl}q"),
+                format!("{}b", &pearl[..pearl.len() - 1]), // not in the bech32 alphabet
+                format!("kaspa:{}", "q".repeat(61)),
+                quantus.to_owned(),
+            ],
+        ),
+        (
+            "herominers-quantus",
+            "QTC",
+            vec![quantus.to_owned()],
+            vec![
+                quantus[..quantus.len() - 1].to_owned(),
+                format!("{quantus}1"),
+                quantus.to_uppercase(),
+                format!("{}0", &quantus[..quantus.len() - 1]), // not in the base58 alphabet
+                "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY".to_owned(), // another SS58 network
+                format!("{quantus}.rig"),
+                pearl.to_owned(),
+            ],
+        ),
+    ];
+    for (slug, currency, accepted, refused) in cases {
+        let read = |address: &str, responses| {
+            let arguments = json!({"address": address});
+            parse(
+                slug,
+                Input::new(arguments, None, Context::default(), responses),
+            )
+            .unwrap()
+        };
+        for address in accepted {
+            let body = json!({"stats": {"balance": "0"}});
+            let answer = resp("GET", "/api/stats_address", 200, body);
+            assert_eq!(
+                read(&address, vec![answer]).state,
+                State::Reading,
+                "{address}"
+            );
+        }
+        for address in refused {
+            // No recorded response: a request would fail the parse.
+            let output = read(&address, vec![]);
+            assert_eq!(output.error_kind, Some(ErrorKind::Auth), "{address}");
+            assert_eq!(
+                output.error,
+                format!("Enter the full {currency} payout address your miner uses on HeroMiners.")
+            );
+        }
+    }
+}

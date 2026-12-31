@@ -19,6 +19,10 @@
     ["GET /retrieveUser", {"authorization":"mock-grass"}, {"result":{"data":{"totalPoints":12000}}}]]],
   "herominers-kas": [{"HEROMINERS_KAS_ADDRESS":"kaspa:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"},2.5,"KAS",[
     ["GET /api/stats_address?address=kaspa%3Aqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq&recentBlocksAmount=0&longpoll=false", {}, {"stats":{"balance":"250000000"}}]]],
+  "herominers-prl": [{"HEROMINERS_PRL_ADDRESS":"prl1ppcpm8s8f78yt90tupdfhmtmefncaru4sl07qp8d5c5wwehe82yjqg9v5gu"},408.28934717,"PRL",[
+    ["GET /api/stats_address?address=prl1ppcpm8s8f78yt90tupdfhmtmefncaru4sl07qp8d5c5wwehe82yjqg9v5gu&recentBlocksAmount=0&longpoll=false", {}, {"stats":{"balance":"40828934717"}}]]],
+  "herominers-quantus": [{"HEROMINERS_QUANTUS_ADDRESS":"qzjmcQVrYPcP4dUSCJuB7ASpoMbTqnphm2a9VwTbi45v1A3i6"},408.289347170123,"QTC",[
+    ["GET /api/stats_address?address=qzjmcQVrYPcP4dUSCJuB7ASpoMbTqnphm2a9VwTbi45v1A3i6&recentBlocksAmount=0&longpoll=false", {}, {"stats":{"balance":"408289347170123"}}]]],
   "honeygain": [{"HONEYGAIN_EMAIL":"mock-user","HONEYGAIN_PASSWORD":"mock-pass"},8.5,"USD",[
     ["POST /api/v1/users/tokens", {}, {"data":{"access_token":"mock-issued"}}],
     ["GET /api/v1/users/balances", {"authorization":"Bearer mock-issued"}, {"data":{"payout":{"usd_cents":850}}}]]],

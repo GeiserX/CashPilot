@@ -18,6 +18,9 @@ SOURCE_DIGEST = "04dfb59e81764d095bae141dcdd17f8a2c9345dea03a8b6300fe54d335297c6
 CATALOG_PIN = "7812c7bb63c58851cec1fda2b69435745d28d4ee"
 CATALOG_DIGEST = "dba4c3618591f32c8057ff72b2ff207f5127a83474eec5079c7caec1f410adba"
 
+# Balance readers that exist only here. The pinned catalog does not know them.
+ADDED_READERS = {"herominers-prl", "herominers-quantus"}
+
 
 def verify(source, *, pin=PIN, expected=SOURCE_DIGEST):
     # Pin the inputs themselves so a read-only export works without VCS metadata.
@@ -378,7 +381,13 @@ def main():
                         set_via_env = bool(item.get("set_via_env"))
                         item["source"] = "env" if set_via_env else "default"
                         item["read_only"] = bool(item.get("read_only")) or set_via_env
-            compare(expected, body("Tower", case, right))
+            actual = body("Tower", case, right)
+            if case.path == "/api/collectors/meta" and case.status == 200:
+                missing = ADDED_READERS - {item["slug"] for item in actual}
+                if missing:
+                    raise ValueError(f"$ Tower misses the added readers {sorted(missing)}")
+                actual = [item for item in actual if item["slug"] not in ADDED_READERS]
+            compare(expected, actual)
         except (TypeError, ValueError) as error:
             failures.add(index)
             print(f"{case.group} {case.role or 'anonymous'} {case.method} {case.path} — {error}", file=sys.stderr)

@@ -49,6 +49,8 @@ pub(crate) const COLLECTOR_ARGS: &[(&str, &[&str])] = &[
     ("ocean", &["address"]),
     ("supportxmr", &["address"]),
     ("herominers-kas", &["address"]),
+    ("herominers-prl", &["address"]),
+    ("herominers-quantus", &["address"]),
     ("2miners-etc", &["address"]),
     ("unmineable", &["address", "coin"]),
 ];

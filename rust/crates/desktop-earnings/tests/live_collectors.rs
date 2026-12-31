@@ -1,6 +1,6 @@
 //! Integration tests for `LiveCollectorRegistry`, `collect_mysterium`,
 //! `legacy_messages`, `Exchange::start_refresh_loop`, and credential scrubbing
-//! across all 22 Desktop readers.
+//! across all 24 Desktop readers.
 
 use axum::{
     Json, Router,
@@ -107,9 +107,9 @@ fn local_creds(mut creds: Fields, base: &str) -> Fields {
 }
 
 #[tokio::test]
-async fn all_22_collectors_happy_path_with_desktop_keys() {
+async fn all_24_collectors_happy_path_with_desktop_keys() {
     let cases = reader_cases();
-    assert_eq!(cases.len(), 22);
+    assert_eq!(cases.len(), 24);
     assert_eq!(cases.keys().cloned().collect::<Vec<_>>(), reader_slugs());
     let mut failures = Vec::new();
     for (slug, ReaderCase(creds, amount, coin, requests)) in cases {
@@ -306,6 +306,57 @@ fn saved_mysterium_nodes_of_an_older_version_still_read() {
     let nodes: Vec<cashpilot_desktop_earnings::MystNode> = serde_json::from_str(old).unwrap();
     assert_eq!(nodes[0].earnings30d_myst, Some(1.5));
     assert_eq!(serde_json::to_string(&nodes).unwrap(), old);
+}
+
+/// Each HeroMiners pool takes only its own coin's address, asks nothing with another one,
+/// and does not repeat the address in the error.
+#[tokio::test]
+async fn herominers_pools_take_only_their_own_address() {
+    let cases = reader_cases();
+    let pools = [
+        (
+            "herominers-kas",
+            "HEROMINERS_KAS_ADDRESS",
+            "Kaspa address starting with kaspa:",
+        ),
+        (
+            "herominers-prl",
+            "HEROMINERS_PRL_ADDRESS",
+            "Pearl address starting with prl1",
+        ),
+        (
+            "herominers-quantus",
+            "HEROMINERS_QUANTUS_ADDRESS",
+            "Quantus address starting with qz",
+        ),
+    ];
+    let reg =
+        LiveCollectorRegistry::new(HttpClient::default(), all_overrides("http://127.0.0.1:1"));
+    for (slug, key, wanted) in pools {
+        for (_, other_key, _) in pools {
+            let address = pools
+                .iter()
+                .find(|pool| pool.1 == other_key)
+                .map(|pool| cases[pool.0].0[other_key].clone())
+                .unwrap();
+            let creds = BTreeMap::from([(key.to_owned(), address.clone())]);
+            let err = reg
+                .collect(slug, &creds, CancellationToken::new())
+                .await
+                .unwrap_err();
+            // The own address passes the check and only then finds nobody listening.
+            let expected = if key == other_key {
+                ("Could not read HeroMiners balance".to_owned(), "transient")
+            } else {
+                (format!("Enter a valid HeroMiners {wanted}"), "auth")
+            };
+            assert_eq!(
+                (err.message, err.kind.as_str()),
+                expected,
+                "{slug} {other_key}"
+            );
+        }
+    }
 }
 
 /// Mysterium prefers local node unsettled earnings over cloud `earningsTotal`,
@@ -932,7 +983,7 @@ async fn storj_sums_unique_nodes_or_names_the_failure() {
 }
 
 #[tokio::test]
-async fn no_secret_email_address_or_token_in_any_error_for_all_22() {
+async fn no_secret_email_address_or_token_in_any_error_for_all_24() {
     for (slug, ReaderCase(creds, ..)) in reader_cases() {
         let contacted = Arc::new(AtomicBool::new(false));
         let seen = contacted.clone();
