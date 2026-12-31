@@ -239,6 +239,7 @@ fn local_permission_exposes_only_the_desktop_commands() {
             "save_image_updates",
             "save_settings",
             "secure_vm_install",
+            "secure_vm_place",
             "secure_vm_start",
             "secure_vm_status",
             "secure_vm_stop",
@@ -449,6 +450,7 @@ fn every_secure_vm_command_is_known_here() {
         "secure_vm_verify() off_worker",
         "secure_vm_undo_plan() off_worker",
         "secure_vm_undo() change",
+        "secure_vm_place(slug: String, r#where: String) change",
         "secure_vm_start() change",
         "secure_vm_stop() change",
     ];

@@ -757,7 +757,7 @@ pub struct ContainerShape {
 /// Why a service was not started from this computer's own IP.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RouteError {
-    /// Refused: `proxied_only` or `route_locked`. Not readable, so refused too:
+    /// Refused: `proxied_only`, `route_locked` or `in_secure_vm`. Not readable, so refused too:
     /// `setting_unknown` or `route_unknown`.
     pub code: &'static str,
     pub message: String,
@@ -782,7 +782,8 @@ impl std::error::Error for RouteError {}
 /// the service's lock, right before the start.
 pub trait DirectStart: Send + Sync {
     /// Reads the setting and the route of `slug` anew at each call. An error when only proxies
-    /// are allowed, when `slug` has a route, or when either cannot be read. `leaving` is the
+    /// are allowed, when `slug` has a route, or when either cannot be read. Also when `slug` can run
+    /// only in the Secure VM of this computer now. `leaving` is the
     /// proxy whose route the user agreed to leave: it allows that route only, and never a start
     /// that the setting refuses. An empty `slug` has no route that could be read, so it is an
     /// error too.

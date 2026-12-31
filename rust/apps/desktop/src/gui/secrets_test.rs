@@ -906,13 +906,15 @@ fn call(command: &str, desk: &Desk, seen: &mut Seen) {
                 seen.add(at, check_link("en", url, &[]));
             }
         }
-        // They read no login and no setting, only what root writes about the VM. The key of its
-        // worker is looked for in the tests of `securevm-linux`.
+        // They read only what root writes about the VM. Placing reads a login too, and answers
+        // nothing. That no error text has it, or the key of the VM's worker, is in the tests of
+        // `securevm-linux`.
         "secure_vm_status"
         | "secure_vm_install"
         | "secure_vm_verify"
         | "secure_vm_undo_plan"
         | "secure_vm_undo"
+        | "secure_vm_place"
         | "secure_vm_start"
         | "secure_vm_stop" => {}
         other => panic!("the command {other} has no line here: does its answer hold a secret?"),

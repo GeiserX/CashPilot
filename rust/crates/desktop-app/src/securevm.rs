@@ -10,7 +10,9 @@ use cashpilot_securevm_core::{Ctx, GoTime, InstanceId};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 /// Layer names an earner can get (`internal/securevm/securevm.go:227-231`).
 pub const LAYER_FENCE: &str = "lan-fence";
@@ -23,6 +25,75 @@ pub const EVENT_SECUREVM_PROGRESS: &str = "securevm:progress";
 /// Guest protection layers (`securevm.go:290`).
 pub fn guest_layers() -> Vec<String> {
     vec![LAYER_SECURE_VM.into(), LAYER_VM_FENCE.into()]
+}
+
+/// `allow.go:22 Slugs`: the earners that can run in the Secure VM on Linux. They keep no data that
+/// matters and need no GPU, USB device or large memory.
+pub const LINUX_VM_SLUGS: &[&str] = &[
+    "earnfm",
+    "packetstream",
+    "proxybase",
+    "proxylite",
+    "proxyrack",
+    "repocket",
+    "traffmonetizer",
+];
+
+/// Root's record of the Secure VM on Linux, as the start of an earner on this computer reads it.
+/// While the VM is this user's, its earners run there or nowhere: that is what keeps one login from
+/// running twice, and it needs no note of this app that could be lost or old.
+#[derive(Clone, Debug)]
+pub struct LinuxVmRecord {
+    pub path: PathBuf,
+    /// The user who runs this app.
+    pub uid: u32,
+}
+
+impl LinuxVmRecord {
+    /// `None` where this version has no such VM.
+    #[cfg(target_os = "linux")]
+    #[allow(unsafe_code)]
+    pub fn of_this_computer() -> Option<Self> {
+        Some(Self {
+            path: "/var/lib/cashpilot-vm-desktop/install.json".into(),
+            // SAFETY: it takes nothing, cannot fail and changes nothing.
+            uid: unsafe { libc::getuid() },
+        })
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn of_this_computer() -> Option<Self> {
+        None
+    }
+
+    /// Whether `slug` may run only in the VM now.
+    pub fn keeps(&self, slug: &str) -> bool {
+        LINUX_VM_SLUGS.contains(&slug) && self.is_ours()
+    }
+
+    /// Also while an install or a removal is not finished. A record that cannot be read may be
+    /// this user's, so it counts. The VM of another user does not.
+    fn is_ours(&self) -> bool {
+        let bytes = match std::fs::read(&self.path) {
+            Ok(bytes) => bytes,
+            Err(e) => return e.kind() != std::io::ErrorKind::NotFound,
+        };
+        let Ok(record) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+            return true;
+        };
+        let owner = record["owner_uid"].as_u64();
+        record["phase"] != "removed" && owner.is_none_or(|uid| uid == u64::from(self.uid))
+    }
+}
+
+/// One deploy for the worker in the VM.
+pub struct VmDeploy {
+    /// The JSON that the worker gets. It holds the login of the earner.
+    pub body: Vec<u8>,
+    /// What no text may repeat.
+    pub hide: Vec<String>,
+    /// The worker answers once the container runs.
+    pub timeout: Duration,
 }
 
 /// Tri-state value: yes, no, or unknown (`securevm.go:36-42`).

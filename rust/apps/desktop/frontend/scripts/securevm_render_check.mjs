@@ -367,7 +367,8 @@ const lxRows = renderSecureVM(linux({ apps: [
   app({ slug: "repocket", name: "Repocket", placement: "vm", record: "placed", installed: "yes", running: "yes", layers: ["secure-vm", "vm-fence"] }),
   app({ slug: "iproyal", name: "IPRoyal", placement: "vm", record: "deploying", detail: "Being put in the VM." }),
   app({ slug: "earnfm", name: "EarnFM", placement: "host" }),
-  app({ slug: "proxylite", name: "ProxyLite", placement: "" }),
+  app({ slug: "proxylite", name: "ProxyLite", placement: "", installed: "no", running: "no" }),
+  app({ slug: "proxybase", name: "ProxyBase", placement: "" }),
 ] }), { now });
 const lxRow = (html, slug) => (html.match(new RegExp(`<div class="row" data-securevm-app="${slug}"[\\s\\S]*?</div>\\s*</div>`)) || [""])[0];
 check("RULE 6: Linux says why the other earners stay here", lxRows.includes("data-securevm-others-stay") && lxRows.includes(t("securevm.linux.othersStay").slice(0, 40)), lxRows);
@@ -381,6 +382,8 @@ check("RULE 6: Linux never starts an earner here from the page",
 check("RULE 6: a Linux row in neither place says it runs nowhere",
   lxRow(lxRows, "proxylite").includes("data-securevm-nowhere") && lxRow(lxRows, "proxylite").includes(t("securevm.linux.nowhere").slice(0, 20)) &&
   !lxRow(lxRows, "earnfm").includes("data-securevm-nowhere") && !lxRow(lxRows, "repocket").includes("data-securevm-nowhere"), lxRows);
+check("RULE 6: a Linux row that the VM did not tell about never says nowhere",
+  lxRow(lxRows, "proxybase").includes("ProxyBase") && !lxRow(lxRows, "proxybase").includes("data-securevm-nowhere"), lxRows);
 check("RULE 6: before the install no row says nowhere",
   !renderSecureVM(linux({ installed: false, network: "absent", fence: "unproven", apps: [app({ placement: "" })] }), { now }).includes("data-securevm-nowhere"));
 check("RULE 6: a deploy that may still finish offers Try again",

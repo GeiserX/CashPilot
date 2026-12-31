@@ -3,17 +3,21 @@
 //! first install is a command that the user runs with sudo. After it, Start, Stop and Remove go
 //! through `pkexec` and the program that root installed, which takes one word.
 
-use crate::PowerVerb;
-use crate::client::{self, Answer, Container, Target, WorkerError};
+use crate::client::{
+    self, Answer, Container, DeployError, Presence, Removal as Removed, Target, WorkerError,
+};
 use crate::files::{
     self, Guest, Phase, Removal, Route, Tap, is_commit, parse_install, parse_removal, parse_status,
     probe_owner, read_root,
 };
-use crate::status::{HostView, Readings, WRAPPER, freshness, map, map_proof, sudo_line};
+use crate::status::{HostView, Readings, WRAPPER, freshness, map, map_proof, rows, sudo_line};
+use crate::{LinuxAppSpec, PowerVerb};
 use cashpilot_desktop_app::i18n;
-use cashpilot_desktop_app::securevm::{ProgressFn, SecureVmStatus};
+use cashpilot_desktop_app::securevm::{
+    PlaceError, Placement, ProgressFn, SecureVmStatus, VmDeploy,
+};
 use cashpilot_securevm_core::Ctx;
-use cashpilot_securevm_core::types::{Proof, RemoveResult, UndoPlan};
+use cashpilot_securevm_core::types::{FENCE_HELD, NET_CONNECTED, Proof, RemoveResult, UndoPlan};
 use sha2::{Digest, Sha256};
 use std::io::Write;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -40,6 +44,8 @@ const INSTALLED_SCRIPT: &str = "/usr/local/sbin/cashpilot-vm";
 
 /// How long an answer of the worker counts.
 const WORKER_FRESH: Duration = Duration::from_secs(10);
+/// The worker reads its list again every ten minutes. For that long, what was done here counts more.
+const LIST_AGE: Duration = Duration::from_secs(660);
 /// The guard starts a proof within 75 s, and a proof takes up to 120 s.
 const VERIFY_WAIT: Duration = Duration::from_secs(195);
 const VERIFY_POLL: Duration = Duration::from_secs(3);
@@ -112,6 +118,34 @@ pub trait Machine: Send + Sync {
     }
     fn ask(&self, target: &Target, key: &Path, uid: u32) -> Result<Answer, WorkerError> {
         client::ask(target, key, uid)
+    }
+    fn presence(
+        &self,
+        target: &Target,
+        key: &Path,
+        uid: u32,
+        slug: &str,
+    ) -> Result<Presence, WorkerError> {
+        client::presence(target, key, uid, slug)
+    }
+    fn deploy(
+        &self,
+        target: &Target,
+        key: &Path,
+        uid: u32,
+        slug: &str,
+        deploy: &VmDeploy,
+    ) -> Result<(), DeployError> {
+        client::deploy(target, key, uid, slug, deploy)
+    }
+    fn remove(
+        &self,
+        target: &Target,
+        key: &Path,
+        uid: u32,
+        slug: &str,
+    ) -> Result<Removed, WorkerError> {
+        client::remove(target, key, uid, slug)
     }
     /// Without a shell and without input: `pkexec` asks in a window.
     fn run(&self, argv: &[String]) -> std::io::Result<Ended> {
@@ -266,13 +300,55 @@ struct Look {
     answer: Result<Answer, WorkerError>,
 }
 
+/// What an answer about one container said, or an action did. It is kept in memory alone: after a
+/// start the worker's list is all there is, and that is old for ten minutes at most.
+struct Note {
+    install: String,
+    slug: String,
+    inside: bool,
+    at: Instant,
+}
+
 #[derive(Default)]
 struct Looks {
     last: Option<Look>,
+    notes: Vec<Note>,
     /// The last list that was read, with its install: the question before a removal names what is
     /// in the VM also when the worker is silent by then.
     listed: Option<(String, Vec<Container>)>,
 }
+
+impl Looks {
+    /// The worker's list, with what this app knows better.
+    fn corrected(&self, install: &str, mut list: Vec<Container>) -> Vec<Container> {
+        let notes = self.notes.iter();
+        for note in notes.filter(|n| n.install == install && n.at.elapsed() <= LIST_AGE) {
+            let there = list.iter().any(|c| c.slug == note.slug);
+            if note.inside && !there {
+                list.push(Container {
+                    slug: note.slug.clone(),
+                    name: format!("cashpilot-{}", note.slug),
+                    status: String::new(),
+                });
+            } else if !note.inside {
+                list.retain(|c| c.slug != note.slug);
+            }
+        }
+        list
+    }
+
+    /// What is in the VM, as far as anybody said it since this app began.
+    fn known(&self, install: &str) -> Vec<Container> {
+        let listed = match &self.listed {
+            Some((of, all)) if of == install => all.clone(),
+            _ => Vec::new(),
+        };
+        self.corrected(install, listed)
+    }
+}
+
+/// Makes the deploy of an earner for the worker with this client id, from what the user saved.
+pub type DeployFn = Box<dyn Fn(&str, &str) -> Result<VmDeploy, String> + Send + Sync>;
 
 /// The files, the worker and the root steps of the VM on this computer.
 pub struct Host {
@@ -283,6 +359,8 @@ pub struct Host {
     script_sha: String,
     verify_wait: Duration,
     verify_poll: Duration,
+    /// `None`: no earner can be put in.
+    deploys: Option<DeployFn>,
     shown: Mutex<Shown>,
     looks: Mutex<Looks>,
 }
@@ -311,6 +389,7 @@ impl Host {
             script_sha: sha.iter().map(|b| format!("{b:02x}")).collect(),
             verify_wait: VERIFY_WAIT,
             verify_poll: VERIFY_POLL,
+            deploys: None,
             shown: Mutex::default(),
             looks: Mutex::default(),
         }
@@ -318,6 +397,11 @@ impl Host {
 
     pub fn with_verify_times(mut self, wait: Duration, poll: Duration) -> Self {
         (self.verify_wait, self.verify_poll) = (wait, poll);
+        self
+    }
+
+    pub fn with_deploys(mut self, deploys: DeployFn) -> Self {
+        self.deploys = Some(deploys);
         self
     }
 
@@ -338,9 +422,15 @@ impl Host {
         *locked(&self.shown) = Shown::default();
     }
 
-    pub fn status(&self) -> SecureVmStatus {
+    pub fn status(&self, apps: &[LinuxAppSpec]) -> SecureVmStatus {
         let result = self.result_of_the_sudo_line();
-        let mut st = map(&i18n::current(), &self.read());
+        let r = self.read();
+        let mut st = map(&i18n::current(), &r);
+        if st.available {
+            let id = r.installed().map_or("", |install| &install.install_id);
+            let known = locked(&self.looks).known(id);
+            st.apps = Some(rows(&i18n::current(), &r, &known, apps));
+        }
         if let Some((removal, error)) = result {
             (st.removal, st.last_error) = (Some(removal), error);
         }
@@ -419,7 +509,16 @@ impl Host {
         }
         r.host = Some(machine.host_view(&install.net_base));
         if !s.stopped && s.tap == Tap::Up && s.guest == Guest::Running {
-            r.worker = Some(self.look(&install, &s, r.uid));
+            let mut answer = self.look(&install, &s, r.uid);
+            if let Ok(Answer {
+                containers: Ok(all),
+                ..
+            }) = &mut answer
+            {
+                let looks = locked(&self.looks);
+                *all = looks.corrected(&install.install_id, std::mem::take(all));
+            }
+            r.worker = Some(answer);
         }
         r
     }
@@ -544,7 +643,7 @@ impl Host {
     }
 
     pub fn power(&self, _: &Ctx, verb: PowerVerb) -> Result<(), String> {
-        let st = self.status();
+        let st = self.status(&[]);
         if !st.available {
             return Err(st.unavailable);
         }
@@ -553,6 +652,106 @@ impl Host {
             0 => Ok(()),
             _ => Err(failed(code, &out.stderr)),
         }
+    }
+
+    /// Puts an earner in the VM, or takes it out. It never touches one on this computer. The worker
+    /// is asked first and last, so an earlier try that nobody saw the end of settles here too.
+    pub fn place(
+        &self,
+        _: &Ctx,
+        slug: &str,
+        place: Placement,
+        progress: &ProgressFn<'_>,
+    ) -> Result<(), PlaceError> {
+        let r = self.read();
+        let st = map(&i18n::current(), &r);
+        let no = |why: String| Err(PlaceError::Other(why));
+        let install = match r.installed() {
+            Some(install) if st.available && st.installed => install,
+            _ if !st.available => return no(st.unavailable),
+            _ if st.unfinished => return no(st.reason),
+            _ => return no(t("go.linuxvm.notInstalled", &[])),
+        };
+        let needs_held = || {
+            let first = t("go.linuxvm.placeNeedsHeld", &[]);
+            no(format!("{first} {}", st.reason).trim().to_owned())
+        };
+        let client_id = match &r.worker {
+            Some(Ok(answer)) => &answer.status.client_id,
+            _ if place == Placement::Vm => return needs_held(),
+            _ if st.reason.is_empty() => return no(t("go.linuxvm.workerSilent", &[])),
+            _ => return no(st.reason),
+        };
+        let target = Target::of(install).map_err(PlaceError::Other)?;
+        let key = self.path(KEY_FILE);
+        let there = || match self.machine.presence(&target, &key, r.uid, slug) {
+            Ok(Presence::TooOld) => Err(t("go.linuxvm.workerTooOld", &[])),
+            Ok(presence) => Ok(presence == Presence::There),
+            Err(e) => Err(silent(e)),
+        };
+        let note = |inside| self.note(&install.install_id, slug, inside);
+
+        if place == Placement::Vm {
+            if there().map_err(PlaceError::Other)? {
+                note(true);
+                return Ok(());
+            }
+            if st.fence != FENCE_HELD || st.network != NET_CONNECTED {
+                return needs_held();
+            }
+            let Some(deploys) = &self.deploys else {
+                return no(t("go.securevm.unavailable", &[]));
+            };
+            let deploy = deploys(slug, client_id).map_err(PlaceError::Other)?;
+            let placing = t("go.linuxvm.app.placing", &[]);
+            progress(&placing, -1.0);
+            let sent = self
+                .machine
+                .deploy(&target, &key, r.uid, slug, &deploy)
+                .map_err(|e| match e {
+                    DeployError::BadKey(why) => PlaceError::Other(silent(WorkerError::BadKey(why))),
+                    DeployError::Refused(why) => PlaceError::Other(why),
+                    DeployError::Unknown(why) => {
+                        PlaceError::MayStillRun(format!("{placing} ({why})"))
+                    }
+                });
+            sent?;
+            note(true);
+            return Ok(());
+        }
+
+        progress(&t("go.linuxvm.app.removing", &[]), -1.0);
+        let removed = self.machine.remove(&target, &key, r.uid, slug);
+        match removed.map_err(|e| PlaceError::Other(silent(e)))? {
+            // A 404 can also mean that the worker does not know the service. The question below
+            // tells the two apart.
+            Removed::Done | Removed::Code(404) => {}
+            Removed::Partly(left) => {
+                return no(t("go.linuxvm.removeIncomplete", &[("detail", &left)]));
+            }
+            Removed::Code(code) => {
+                let code = code.to_string();
+                return no(t("go.linuxvm.removeAnswered", &[("status", &code)]));
+            }
+        }
+        if there().map_err(PlaceError::Other)? {
+            return no(t("go.linuxvm.stillInVM", &[]));
+        }
+        note(false);
+        Ok(())
+    }
+
+    fn note(&self, install: &str, slug: &str, inside: bool) {
+        let mut looks = locked(&self.looks);
+        looks
+            .notes
+            .retain(|n| n.slug != slug && n.install == install);
+        looks.notes.push(Note {
+            install: install.to_owned(),
+            slug: slug.to_owned(),
+            inside,
+            at: Instant::now(),
+        });
     }
 
     /// Runs the wrapper as root. `Err`: it did not run, and this says why.
@@ -592,7 +791,7 @@ impl Host {
     pub fn undo(&self, _: &Ctx, progress: &ProgressFn<'_>) -> (RemoveResult, Result<(), String>) {
         let none = |why: String| (RemoveResult::default(), Err(why));
         // The VM of another user is not this user's to remove.
-        let st = self.status();
+        let st = self.status(&[]);
         if !st.available {
             return none(st.unavailable);
         }
@@ -642,11 +841,8 @@ impl Host {
         let Some(install) = r.installed() else {
             return Ok(plan);
         };
-        if let Some((of, all)) = &locked(&self.looks).listed
-            && *of == install.install_id
-        {
-            plan.earners = all.iter().map(|c| c.slug.clone()).collect();
-        }
+        let inside = locked(&self.looks).known(&install.install_id);
+        plan.earners = inside.into_iter().map(|c| c.slug).collect();
         let ledger = &install.ledger;
         let mut keep = |what: String, undo: String| plan.kept.push(format!("{what}: {undo}"));
         if ledger.forward_policy_set || self.is(FORWARD_POLICY_MARKER, |_| true) {
@@ -715,6 +911,14 @@ impl Host {
         let text = String::from_utf8_lossy(&out.stdout);
         let state = text.split_whitespace().last().unwrap_or_default();
         out.code == Some(0) && (manager != "apt" || on_disk.contains(&state))
+    }
+}
+
+/// No answer from the worker, in words.
+fn silent(e: WorkerError) -> String {
+    match e {
+        WorkerError::BadKey(_) => t("go.linuxvm.badKey", &[]),
+        WorkerError::Other(why) => format!("{} ({why})", t("go.linuxvm.workerSilent", &[])),
     }
 }
 

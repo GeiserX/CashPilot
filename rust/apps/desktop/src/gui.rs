@@ -654,6 +654,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             crate::secure_vm::secure_vm_verify,
             crate::secure_vm::secure_vm_undo_plan,
             crate::secure_vm::secure_vm_undo,
+            crate::secure_vm::secure_vm_place,
             crate::secure_vm::secure_vm_start,
             crate::secure_vm::secure_vm_stop,
             get_language_state,
@@ -699,7 +700,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             app.manage(crate::services::Here(desktop.clone()));
             let desktop_app = Arc::clone(&desktop.app);
             app.manage(DesktopAppState(Arc::clone(&desktop_app)));
-            app.manage(crate::secure_vm::SecureVm::new(Arc::clone(&desktop_app)));
+            app.manage(crate::secure_vm::SecureVm::new(&desktop));
             app.manage(crate::system::copier(app.handle(), Arc::clone(&desktop_app)));
             // M6: the setup journal lives in this folder's config.json, never in memory.
             if let Ok((app_dir, chosen_dir)) =

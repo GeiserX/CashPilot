@@ -129,6 +129,7 @@ fn every_command_fits_on_the_stack_of_the_main_thread() {
         crate::secure_vm::secure_vm_verify,
         crate::secure_vm::secure_vm_undo_plan,
         crate::secure_vm::secure_vm_undo,
+        crate::secure_vm::secure_vm_place,
         crate::secure_vm::secure_vm_start,
         crate::secure_vm::secure_vm_stop,
         get_language_state,

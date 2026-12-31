@@ -17,7 +17,7 @@ pub mod host;
 #[cfg(unix)]
 pub mod status;
 
-use cashpilot_desktop_app::i18n;
+use cashpilot_desktop_app::i18n::{self, say};
 use cashpilot_desktop_app::securevm::{
     PlaceError, Placement, ProgressFn, SecureVmApp, SecureVmCost, SecureVmCut, SecureVmEngine,
     SecureVmNetCheck, SecureVmStatus, Tri, guest_layers,
@@ -30,15 +30,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 /// `allow.go:22 Slugs`: earners allowed in the Linux Secure VM.
-pub const ALLOW_SLUGS: &[&str] = &[
-    "earnfm",
-    "packetstream",
-    "proxybase",
-    "proxylite",
-    "proxyrack",
-    "repocket",
-    "traffmonetizer",
-];
+pub use cashpilot_desktop_app::securevm::LINUX_VM_SLUGS as ALLOW_SLUGS;
 
 /// `allow.go:52 Collisions`: catalog slugs that start with an allowlisted slug + `-`.
 pub const COLLISIONS: &[&str] = &["proxybase-xyz"];
@@ -260,16 +252,20 @@ impl LinuxVmEngine {
         self
     }
 
-    /// The engine of the app: every step goes to this computer. No earner can be placed yet.
+    /// The engine of the app: every step goes to this computer, or to the worker in the VM.
     #[cfg(unix)]
     pub fn with_host(mut self, host: Arc<host::Host>) -> Self {
         let of = || Arc::clone(&host);
         let (install, verify, undo, plan, power) = (of(), of(), of(), of(), of());
+        let place = of();
         self.on_install = Some(Box::new(move |ctx, p| install.install(ctx, p)));
         self.on_verify = Some(Box::new(move |ctx, p| verify.verify(ctx, p)));
         self.on_undo = Some(Box::new(move |ctx, p| undo.undo(ctx, p)));
         self.on_undo_plan = Some(Box::new(move |ctx| plan.undo_plan(ctx)));
         self.on_power = Some(Box::new(move |ctx, verb| power.power(ctx, verb)));
+        self.on_place = Some(Box::new(move |ctx, slug, at, p| {
+            place.place(ctx, slug, at, p)
+        }));
         self.host = Some(host);
         self
     }
@@ -356,7 +352,7 @@ impl SecureVmEngine for LinuxVmEngine {
     fn status(&self, ctx: &Ctx) -> SecureVmStatus {
         #[cfg(unix)]
         if let Some(host) = &self.host {
-            let mut st = host.status();
+            let mut st = host.status(&(self.apps)());
             if let Ok(s) = self.state.lock() {
                 if !s.busy.is_empty() {
                     st.busy.clone_from(&s.busy);
@@ -496,7 +492,15 @@ impl SecureVmEngine for LinuxVmEngine {
 
     fn undo_plan(&self, ctx: &Ctx) -> Result<UndoPlan, String> {
         if let Some(ref f) = self.on_undo_plan {
-            return f(ctx);
+            let mut plan = f(ctx)?;
+            // The question names each earner as the page does.
+            let apps = (self.apps)();
+            for earner in &mut plan.earners {
+                if let Some(app) = apps.iter().find(|app| app.slug == *earner) {
+                    earner.clone_from(&app.name);
+                }
+            }
+            return Ok(plan);
         }
         let earners: Vec<String> = self
             .state
@@ -517,17 +521,14 @@ impl SecureVmEngine for LinuxVmEngine {
         progress: &ProgressFn<'_>,
     ) -> Result<(), PlaceError> {
         if !is_allowed(slug) {
-            return Err(PlaceError::Other(format!(
-                "{slug} is not on the Linux Secure VM allowlist"
-            )));
+            return Err(PlaceError::Other(say("go.linuxvm.notAllowed", &[])));
         }
         if where_ == Placement::Vm {
             // Linux refuses placement when a host copy exists (`app_securevm.go:166`).
-            let scan = (self.host_copies)(ctx).map_err(PlaceError::Other)?;
+            let unread = |e: String| say("go.linuxvm.runsHereUnread", &[("error", &e)]);
+            let scan = (self.host_copies)(ctx).map_err(|e| PlaceError::Other(unread(e)))?;
             if scan.copies.iter().any(|c| c.slug == slug) {
-                return Err(PlaceError::Other(format!(
-                    "a host copy of {slug} is still present; remove host copies first"
-                )));
+                return Err(PlaceError::Other(say("go.linuxvm.runsHere", &[])));
             }
         }
         self.begin("place").map_err(PlaceError::Other)?;

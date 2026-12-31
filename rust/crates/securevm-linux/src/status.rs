@@ -2,14 +2,16 @@
 //! of it is a test case. It reads "held" only when every fact that it needs is fresh and of this
 //! boot and this install.
 
-use crate::client::{Answer, WorkerError};
+use crate::client::{Answer, Container, WorkerError};
 use crate::files::{
     GuardProof, GuardState, GuardStatus, Guest, GuestPath, Install, Phase, Route, Rules,
     STEP_GUEST_FENCE, STEP_PROOF, Tap, proof_steps,
 };
-use crate::linux_cost;
+use crate::{LinuxAppSpec, is_allowed, linux_cost};
 use cashpilot_desktop_app::i18n;
-use cashpilot_desktop_app::securevm::{SecureVmCut, SecureVmNetCheck, SecureVmStatus, Tri};
+use cashpilot_desktop_app::securevm::{
+    Placement, SecureVmApp, SecureVmCut, SecureVmNetCheck, SecureVmStatus, Tri, guest_layers,
+};
 use cashpilot_securevm_core::GoTime;
 use cashpilot_securevm_core::types::{
     BROKEN, FENCE_CUT, FENCE_HELD, FENCE_REPROVE, FENCE_UNKNOWN, FENCE_UNPROVEN, KIND_CHECK,
@@ -70,6 +72,11 @@ impl Readings {
     }
     pub fn report(&self) -> Option<&GuardStatus> {
         self.status.as_ref().ok()?.as_ref()
+    }
+    /// The earners that the worker names now.
+    fn listing(&self) -> Option<&[Container]> {
+        let answer = self.worker.as_ref()?.as_ref().ok()?;
+        answer.containers.as_deref().ok()
     }
 }
 
@@ -268,10 +275,7 @@ pub fn map(locale: &str, r: &Readings) -> SecureVmStatus {
     let path_ok = matches!(&r.host, Some(Ok(own)) if path_matches(&s.path, own));
     let base =
         s.guard.state == GuardState::Ok && s.host_rules == Rules::Ok && s.tap == Tap::Up && path_ok;
-    let listing = match &r.worker {
-        Some(Ok(answer)) => answer.containers.as_ref().ok(),
-        _ => None,
-    };
+    let listing = r.listing();
     let of_now = |proof: &&GuardProof| proof.r#gen == s.r#gen;
     let current = s.proof.as_ref().filter(of_now);
     // With an earner in the VM, only a proof that saw one counts.
@@ -345,6 +349,67 @@ pub fn map(locale: &str, r: &Readings) -> SecureVmStatus {
     }
     st.net_checks = Some(checks.to_vec());
     st
+}
+
+/// Each earner that can go in, with where it runs. `last` is the last list that the worker gave:
+/// while the worker is silent it still says where an earner is, but not whether it runs.
+pub fn rows(
+    locale: &str,
+    r: &Readings,
+    last: &[Container],
+    apps: &[LinuxAppSpec],
+) -> Vec<SecureVmApp> {
+    let now = r.listing();
+    let listed = now.unwrap_or(last);
+    // Until the setup is done or undone, none of them may run here, and none can go in.
+    let closed = match &r.install {
+        Err(_) => true,
+        Ok(Some(install)) => matches!(install.phase, Phase::Installing | Phase::Removing),
+        Ok(None) => false,
+    };
+    // One that is not on offer any more can still be taken out.
+    let known = |slug: &str| apps.iter().any(|app| app.slug == slug);
+    let others = listed.iter().filter(|c| !known(&c.slug));
+    let others = others.map(|c| LinuxAppSpec {
+        slug: c.slug.clone(),
+        name: c.slug.clone(),
+        ..LinuxAppSpec::default()
+    });
+    let all = apps.iter().cloned().chain(others);
+    let row = |app: LinuxAppSpec| {
+        let inside = listed.iter().find(|c| c.slug == app.slug);
+        let (installed, running) = match (now, inside) {
+            (None, _) => (Tri::Unknown, Tri::Unknown),
+            (Some(_), None) => (Tri::No, Tri::No),
+            (Some(_), Some(c)) => match c.status.as_str() {
+                "running" => (Tri::Yes, Tri::Yes),
+                // It was put in a moment ago, and the list is older.
+                "" => (Tri::Yes, Tri::Unknown),
+                _ => (Tri::Yes, Tri::No),
+            },
+        };
+        let placement = match inside {
+            Some(_) => Placement::Vm,
+            None if app.on_host => Placement::Host,
+            None => Placement::None,
+        };
+        SecureVmApp {
+            slug: app.slug,
+            name: app.name,
+            placement,
+            can_vm: !closed,
+            locked: if closed {
+                i18n::t(locale, "go.linuxvm.gateClosed", &[])
+            } else {
+                String::new()
+            },
+            installed,
+            running,
+            layers: Some(inside.map(|_| guest_layers()).unwrap_or_default()),
+            ..SecureVmApp::default()
+        }
+    };
+    all.filter(|app| is_allowed(&app.slug)).map(row).collect()
 }
 
 /// The three facts that the network rests on, each for itself. What was not asked is unknown,

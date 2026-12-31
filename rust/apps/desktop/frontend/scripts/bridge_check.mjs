@@ -148,9 +148,9 @@ await real.CopySecret("fleet-key");
 await real.OpenMyServer();
 await real.OpenLink("https://github.com/sponsors/GeiserX");
 assert.equal(sent.length, 6, "these commands are in permissions/local.toml");
-assert.equal((await rejection(real.SecureVMPlace("honeygain", "vm"))).message, NOT_READY);
+assert.equal((await rejection(real.SecureVMOpenScreen("honeygain"))).message, NOT_READY);
 assert.equal(sent.length, 6, "a refused command is not sent");
-assert.deepEqual([real.lacks(real.SecureVMPlace), real.lacks(real.GetAppState)], [NOT_READY, ""], "a form can ask before it is drawn");
+assert.deepEqual([real.lacks(real.SecureVMOpenScreen), real.lacks(real.GetAppState)], [NOT_READY, ""], "a form can ask before it is drawn");
 assert.equal(TABLE.size, Object.keys(real).filter((name) => typeof real[name] === "function" && !["NotReady", "NoAnswer", "orWithout", "patiently", "lacks"].includes(name)).length, "the table was read whole");
 
 // Events: the payload alone, and listening() waits for every listener.

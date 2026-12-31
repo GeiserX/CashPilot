@@ -412,8 +412,9 @@ function appRow(a: SecureVMApp, s: SecureVMStatus, asking = false): string {
   const tryAgain = linux && a.record === "deploying"
     ? `<button class="btn btn-sm btn-ghost" data-securevm-place="vm" data-securevm-try-again data-slug="${escapeHtml(a.slug)}"${busy ? " disabled" : ""}>${ht("securevm.linux.tryAgain")}</button>`
     : "";
-  // Linux: out of the VM, an earner runs nowhere until Undo.
-  const nowhere = linux && s.installed && !a.placement
+  // Linux: out of the VM, an earner runs nowhere until Undo. While the VM gives no
+  // list, nobody knows that it is out.
+  const nowhere = linux && s.installed && !a.placement && a.installed !== "unknown"
     ? `<p class="muted compact-copy" data-securevm-nowhere>${ht("securevm.linux.nowhere")}</p>`
     : "";
   // Linux never starts an earner here from this page: the host choice only

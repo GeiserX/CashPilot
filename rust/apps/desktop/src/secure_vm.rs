@@ -4,6 +4,7 @@
 
 use cashpilot_desktop_app::DesktopApp;
 use cashpilot_desktop_app::securevm::{SecureVmBindings, SecureVmStatus};
+use cashpilot_desktop_start::Desktop;
 use cashpilot_securevm_core::Ctx;
 use cashpilot_securevm_core::types::{Proof, RemoveResult, UndoPlan};
 use std::sync::Arc;
@@ -21,10 +22,10 @@ pub struct SecureVm {
 }
 
 impl SecureVm {
-    pub fn new(app: Arc<DesktopApp>) -> Self {
+    pub fn new(desktop: &Desktop) -> Self {
         Self {
-            app,
-            vm: for_this_system().map(Arc::new),
+            app: Arc::clone(&desktop.app),
+            vm: for_this_system(desktop).map(Arc::new),
         }
     }
 
@@ -34,20 +35,46 @@ impl SecureVm {
 }
 
 #[cfg(target_os = "linux")]
-fn for_this_system() -> Option<SecureVmBindings> {
+fn for_this_system(desktop: &Desktop) -> Option<SecureVmBindings> {
+    use cashpilot_desktop_app::securevm_sweep::{HostCopy, HostScan};
     use cashpilot_desktop_app::{i18n, securevm::current_platform};
     use cashpilot_securevm_core::InstanceId;
-    use cashpilot_securevm_linux::{LinuxVmEngine, host::Host};
-    // No earner can be placed yet, so there is no list of them.
-    let none = Box::new(|_: &Ctx| Ok(Default::default()));
-    let engine = LinuxVmEngine::new(InstanceId::DEFAULT, none, Box::new(Vec::new))
-        .with_host(Arc::new(Host::default()));
+    use cashpilot_securevm_linux::{LinuxAppSpec, LinuxVmEngine, host::Host};
+    let (here, list, deploys) = (desktop.clone(), desktop.clone(), desktop.clone());
+    // Every command here runs off the async workers, so it may wait.
+    let copies = move |_: &Ctx| -> Result<HostScan, String> {
+        let slugs = tauri::async_runtime::block_on(here.copies_here())?;
+        let copies = slugs.into_iter().map(|slug| HostCopy {
+            slug,
+            managed: true,
+            ..HostCopy::default()
+        });
+        Ok(HostScan {
+            copies: copies.collect(),
+            ..HostScan::default()
+        })
+    };
+    let apps = move || {
+        let all = list.vm_earners().into_iter();
+        let all = all.map(|earner| LinuxAppSpec {
+            slug: earner.slug,
+            name: earner.name,
+            on_host: earner.here,
+            placement_record: String::new(),
+        });
+        all.collect::<Vec<_>>()
+    };
+    let host = Host::default().with_deploys(Box::new(move |slug, client| {
+        deploys.vm_deploy(slug, client)
+    }));
+    let engine = LinuxVmEngine::new(InstanceId::DEFAULT, Box::new(copies), Box::new(apps))
+        .with_host(Arc::new(host));
     let vm = SecureVmBindings::new(current_platform(), i18n::current());
     Some(vm.with_default_engine(Arc::new(engine)))
 }
 
 #[cfg(not(target_os = "linux"))]
-fn for_this_system() -> Option<SecureVmBindings> {
+fn for_this_system(_: &Desktop) -> Option<SecureVmBindings> {
     None
 }
 
@@ -98,6 +125,16 @@ pub async fn secure_vm_undo_plan(vm: State<'_, SecureVm>) -> Result<UndoPlan, St
 #[tauri::command]
 pub async fn secure_vm_undo(vm: State<'_, SecureVm>) -> Result<RemoveResult, String> {
     change(&vm, |vm, ctx| vm.secure_vm_undo(ctx)).await
+}
+
+/// `where`: "vm", or "host" to take it out of the VM. On Linux that does not start it here.
+#[tauri::command]
+pub async fn secure_vm_place(
+    vm: State<'_, SecureVm>,
+    slug: String,
+    r#where: String,
+) -> Result<(), String> {
+    change(&vm, move |vm, ctx| vm.secure_vm_place(ctx, &slug, &r#where)).await
 }
 
 #[tauri::command]
