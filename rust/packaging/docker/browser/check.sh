@@ -6,7 +6,8 @@ set -u
 browser=0 renderers=0 unsandboxed=0 debugging=0
 for p in /proc/[0-9]*; do
     args=$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null) || continue
-    case "$args" in /opt/google/chrome/chrome\ *) ;; *) continue ;; esac
+    # The first process keeps the name it was started with, and its children use Chrome's own.
+    case "$args" in /usr/bin/google-chrome-stable\ * | /opt/google/chrome/chrome\ *) ;; *) continue ;; esac
     case "$args" in
         *--no-sandbox*|*--disable-seccomp-filter-sandbox*|*--disable-namespace-sandbox*) unsandboxed=$((unsandboxed + 1)) ;;
     esac
