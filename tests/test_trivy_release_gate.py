@@ -747,6 +747,9 @@ def test_prerelease_resolves_only_exact_tags(tmp_path):
         "proxy_tags<<EOF",
         "drumsergio/cashpilot-socket-proxy:1.2.3-rc.2",
         "EOF",
+        "browser_tags<<EOF",
+        "drumsergio/cashpilot-browser-chrome:1.2.3-rc.2",
+        "EOF",
     ]
 
 
@@ -758,6 +761,25 @@ def test_verify_tags_promotes_the_socket_proxy_image():
     assert promotion["env"]["PROXY_TAGS"] == "${{ inputs.build_worker && needs.resolve-tags.outputs.proxy_tags || '' }}"
     promote = next(step["run"] for step in promotion["steps"] if step.get("id") == "promote")
     assert 'drumsergio/cashpilot-socket-proxy "$PROXY_DIGEST" "$PROXY_TAGS" "$VERSION"' in promote
+
+
+def test_the_browser_image_is_started_and_scanned_before_any_tag():
+    promotion = workflow("build")["jobs"]["verify-tags"]
+    assert "build-browser" in promotion["needs"]
+    assert promotion["env"]["BROWSER_DIGEST"] == "${{ needs.build-browser.outputs.digest }}"
+    promote = next(step["run"] for step in promotion["steps"] if step.get("id") == "promote")
+    assert 'drumsergio/cashpilot-browser-chrome "$BROWSER_DIGEST" "$BROWSER_TAGS" "$VERSION"' in promote
+
+    browser = workflow("browser-image")["jobs"]
+    # Emulation cannot run Chrome's sandbox, so each platform starts on its own machine.
+    assert browser["live"]["strategy"]["matrix"]["runner"] == ["ubuntu-latest", "ubuntu-24.04-arm"]
+    assert "live" in browser["publish"]["needs"]
+    names = [step.get("name", "") for step in browser["publish"]["steps"]]
+    order = ["Scan the pushed", "Sign and attest", "Move the series"]
+    found = [next(i for i, name in enumerate(names) if name.startswith(start)) for start in order]
+    assert found == sorted(found)
+    # A release leaves the tags to build.yml.
+    assert browser["publish"]["steps"][found[-1]]["if"] == "needs.plan.outputs.series != ''"
 
 
 @pytest.mark.parametrize("version", ["", "v1.2.3", "v1.2.3-rc.1", "invalid"])

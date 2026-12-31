@@ -110,6 +110,7 @@ jobs:
           - { repo: drumsergio/cashpilot-worker, signer: build.yml }
           - { repo: drumsergio/cashpilot-tunnel, signer: build.yml }
           - { repo: drumsergio/cashpilot-socket-proxy, signer: build.yml }
+          - { repo: drumsergio/cashpilot-browser-chrome, signer: browser-image.yml }
           - { repo: drumsergio/cashpilot-xmrig, signer: xmrig-image.yml }
           - { repo: drumsergio/cashpilot-earnapp, signer: earnapp-image.yml }
           - { repo: drumsergio/cashpilot-anyone, signer: anyone-image.yml }

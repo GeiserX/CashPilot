@@ -70,6 +70,10 @@ def test_a_stable_release_publishes_the_major_tag_for_ui_and_worker(tmp_path):
         "drumsergio/cashpilot-socket-proxy:3.4",
         "drumsergio/cashpilot-socket-proxy:3",
         "EOF",
+        "browser_tags<<EOF",
+        "drumsergio/cashpilot-browser-chrome:3.4.0",
+        "drumsergio/cashpilot-browser-chrome:3.4",
+        "EOF",
     ]
 
 

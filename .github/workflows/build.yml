@@ -51,6 +51,7 @@ jobs:
       worker_tags: ${{ steps.tags.outputs.worker_tags }}
       proxy_tags: ${{ steps.tags.outputs.proxy_tags }}
       tunnel_tags: ${{ steps.tags.outputs.tunnel_tags }}
+      browser_tags: ${{ steps.tags.outputs.browser_tags }}
       version: ${{ steps.tags.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -83,6 +84,7 @@ jobs:
           UI="drumsergio/cashpilot:${VER}"
           WORKER="drumsergio/cashpilot-worker:${VER}"
           PROXY="drumsergio/cashpilot-socket-proxy:${VER}"
+          BROWSER="drumsergio/cashpilot-browser-chrome:${VER}"
           # A stable release also moves :MAJOR.MINOR and :MAJOR. An app store
           # can follow :3 and get every 3.x without a breaking change.
           # promote.sh moves each alias only forward, so a late retry of an
@@ -109,6 +111,9 @@ jobs:
             PROXY="${PROXY}
           drumsergio/cashpilot-socket-proxy:${MAJOR_MINOR}
           drumsergio/cashpilot-socket-proxy:${MAJOR}"
+            # The worker follows MAJOR.MINOR, which the weekly rebuild moves too.
+            BROWSER="${BROWSER}
+          drumsergio/cashpilot-browser-chrome:${MAJOR_MINOR}"
           fi
 
           # The tunnel sidecar for proxied copies (docs/proxies.md). The worker
@@ -125,6 +130,9 @@ jobs:
             echo "EOF"
             echo "proxy_tags<<EOF"
             echo "$PROXY"
+            echo "EOF"
+            echo "browser_tags<<EOF"
+            echo "$BROWSER"
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
@@ -493,8 +501,20 @@ jobs:
           digest: ${{ steps.scan.outputs.digest }}
           workflow: .github/workflows/build.yml
 
+  build-browser:
+    needs: [lint, resolve-tags]
+    if: inputs.build_worker && inputs.release_build
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/browser-image.yml
+    with:
+      version: ${{ needs.resolve-tags.outputs.version }}
+    secrets: inherit
+
   verify-tags:
-    needs: [resolve-tags, build-ui, build-worker, build-tunnel, build-socket-proxy]
+    needs: [resolve-tags, build-ui, build-worker, build-tunnel, build-socket-proxy, build-browser]
     # Manual builds can skip an image. A failed scan still blocks all tags.
     if: ${{ !cancelled() && !failure() && (inputs.build_ui || inputs.build_worker) }}
     runs-on: ubuntu-latest
@@ -503,10 +523,12 @@ jobs:
       WORKER_TAGS: ${{ inputs.build_worker && needs.resolve-tags.outputs.worker_tags || '' }}
       PROXY_TAGS: ${{ inputs.build_worker && needs.resolve-tags.outputs.proxy_tags || '' }}
       TUNNEL_TAGS: ${{ inputs.build_worker && needs.resolve-tags.outputs.tunnel_tags || '' }}
+      BROWSER_TAGS: ${{ inputs.build_worker && needs.resolve-tags.outputs.browser_tags || '' }}
       UI_DIGEST: ${{ needs.build-ui.outputs.digest }}
       WORKER_DIGEST: ${{ needs.build-worker.outputs.digest }}
       PROXY_DIGEST: ${{ needs.build-socket-proxy.outputs.digest }}
       TUNNEL_DIGEST: ${{ needs.build-tunnel.outputs.digest }}
+      BROWSER_DIGEST: ${{ needs.build-browser.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -545,7 +567,7 @@ jobs:
             fi
           done <<< "$(printf '%s\n' "drumsergio/cashpilot@$UI_DIGEST" \
             "drumsergio/cashpilot-worker@$WORKER_DIGEST" "drumsergio/cashpilot-tunnel@$TUNNEL_DIGEST" \
-            "drumsergio/cashpilot-socket-proxy@$PROXY_DIGEST")"
+            "drumsergio/cashpilot-socket-proxy@$PROXY_DIGEST" "drumsergio/cashpilot-browser-chrome@$BROWSER_DIGEST")"
           if [ "$bad" -ne 0 ]; then
             echo "::error::Could not verify CASHPILOT_VERSION=$want in every scanned image"
             exit 1
@@ -559,5 +581,6 @@ jobs:
           .github/trivy/promote.sh \
             drumsergio/cashpilot-tunnel "$TUNNEL_DIGEST" "$TUNNEL_TAGS" "$VERSION" \
             drumsergio/cashpilot-socket-proxy "$PROXY_DIGEST" "$PROXY_TAGS" "$VERSION" \
+            drumsergio/cashpilot-browser-chrome "$BROWSER_DIGEST" "$BROWSER_TAGS" "$VERSION" \
             drumsergio/cashpilot-worker "$WORKER_DIGEST" "$WORKER_TAGS" "$VERSION" \
             drumsergio/cashpilot "$UI_DIGEST" "$UI_TAGS" "$VERSION"
