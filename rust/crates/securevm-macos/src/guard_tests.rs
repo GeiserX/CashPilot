@@ -41,6 +41,11 @@ struct Model {
     softnet_process: String,
     ps_fails: bool,
     bridges_fail: bool,
+    /// After this many reads of bridge100 the Secure VM is off, another VM has
+    /// its names, and the bridges cannot be read.
+    lost_after_reads: Option<usize>,
+    /// In the next start another VM's port shows, and our softnet does not.
+    other_vm_first: bool,
     /// The Secure VM's own port on bridge101, once a start made it: whether
     /// vmenet1 is a member.
     second: Option<bool>,
@@ -74,6 +79,17 @@ impl Runner for GuardHost {
         let c = call.as_str();
         if h.ps_fails && c.contains("/bin/ps ") {
             return err("ps: no answer");
+        }
+        if c == "/sbin/ifconfig bridge100"
+            && let Some(left) = h.lost_after_reads
+        {
+            h.lost_after_reads = left.checked_sub(1);
+            if left == 0 {
+                h.bridges_fail = true;
+                h.vm_runs = false;
+                h.softnet = String::new();
+                h.member = true;
+            }
         }
         if h.bridges_fail && c == "/sbin/ifconfig bridge100" {
             return err("ifconfig: no answer");
@@ -133,7 +149,9 @@ impl Runner for GuardHost {
         }
         if c.starts_with("/bin/launchctl ") && c.ends_with(&format!(" stop {}", self.vm)) {
             h.vm_runs = false;
-            h.second = None;
+            if !h.other_vm_first {
+                h.second = None;
+            }
             return Ok(String::new());
         }
         if c == "/sbin/ifconfig bridge100 deletem vmenet0" {
@@ -236,6 +254,9 @@ impl MacHost for GuardHost {
         let mut h = self.m.borrow_mut();
         h.second = Some(true);
         h.vm_runs = true;
+        if h.other_vm_first {
+            return Ok(());
+        }
         h.softnet_process = TEST_SOFTNET.replace("300", "901");
         h.softnet = softnet_line(TEST_MAC, &a[block + 1]);
         Ok(())
@@ -797,4 +818,44 @@ fn a_port_with_the_guests_mac_is_cut_without_a_process_list() {
     let st = d.pass(&Ctx::background(), false);
     assert_eq!(st.fence, FENCE_CUT, "{st:?}");
     assert!(did(&d, "/sbin/ifconfig bridge100 deletem vmenet0") && !d.h.m.borrow().member);
+}
+
+/// vmenet1 shows while the Secure VM starts, but it is another VM's: the port
+/// goes back to its bridge, no fence is loaded on it, and the start failed.
+#[test]
+fn a_start_gives_back_the_port_of_a_vm_that_came_first() {
+    let t = tempfile::tempdir().unwrap();
+    let mut d = fixture(t.path(), &InstanceId::DEFAULT);
+    let state = d.n.paths.state.clone();
+    let before = std::fs::read(state.join(DESIRED_FILE)).unwrap();
+    std::fs::create_dir_all(d.n.vm_dir(t.path())).unwrap();
+    std::fs::write(d.n.vm_dir(t.path()).join("config.json"), "{}").unwrap();
+    another_vm_has_the_names(&d);
+    d.h.m.borrow_mut().other_vm_first = true;
+    let e = d.start_vm(&Ctx::background(), &crate::start::StartOptions::default());
+    assert_eq!(e, Err(crate::daemon::DErr::PortAmbiguous));
+    assert!(stopped_by_name(&d));
+    let h = d.h.m.borrow();
+    assert!(!h.vm_runs);
+    assert_eq!(h.second, Some(true), "{:?}", h.calls);
+    assert!(h.member);
+    assert!(!h.calls.iter().any(|c| c.contains(" -f ")), "{:?}", h.calls);
+    assert_eq!(std::fs::read(state.join(DESIRED_FILE)).unwrap(), before);
+}
+
+/// The names go to another VM between the check and the connect.
+#[test]
+fn a_failed_second_read_does_not_cut_another_vm() {
+    let t = tempfile::tempdir().unwrap();
+    let mut d = fixture(t.path(), &InstanceId::DEFAULT);
+    {
+        let mut h = d.h.m.borrow_mut();
+        h.cache = false;
+        h.member = false;
+        h.lost_after_reads = Some(1);
+    }
+    let st = d.pass(&Ctx::background(), false);
+    assert!(d.h.m.borrow().bridges_fail, "the second read did not come");
+    assert_eq!(st.network, NET_OFF, "{st:?}");
+    assert_no_port_touched(&d);
 }

@@ -637,10 +637,14 @@ impl<H: MacHost> Daemon<H> {
                         "the fence changed during the check, so the Secure VM stays cut".into();
                     let mut cut = again;
                     if aerr.is_err() {
-                        cut = l.clone();
+                        if cut.port.is_empty() {
+                            cut = self.saved_port(ctx, &desired);
+                        }
                         cut.member = true;
                     }
-                    if !cut.port.is_empty() && cut.member {
+                    if cut.port.is_empty() {
+                        self.stop_unlocated(ctx, &inst, st);
+                    } else if cut.member {
                         let (net, terr) = self.take_off(ctx, &inst, &cut);
                         st.network = net;
                         if let Err(t) = terr {
