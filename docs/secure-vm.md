@@ -245,11 +245,11 @@ the guest with `systemctl stop`, run `sudo cashpilot-vm stop` once after the
 upgrade. It deletes the old marker, so the guard does not start the guest
 again.
 
-CashPilot Desktop's Stop also disables the unit, so the guest stays stopped
-after a reboot. It also writes a marker that keeps the guest from starting.
-`systemctl start` does not delete that marker. To start the guest again, use
-Start in CashPilot Desktop or run `sudo cashpilot-vm start`, which deletes it.
-Desktop's Stop fails when systemd does not report the unit stopped within 100
+The Stop button in Desktop 2.3.0 also disables the unit, so the guest stays
+stopped after a reboot. It also writes a marker that keeps the guest from starting.
+`systemctl start` does not delete that marker. To start the guest again, run
+`sudo cashpilot-vm start` or use Start in Desktop 2.3.0. Both delete it.
+That Stop button fails when systemd does not report the unit stopped within 100
 seconds. The guest's link stays down.
 
 The guest comes back by itself after a crash, and after the guard kills it.
