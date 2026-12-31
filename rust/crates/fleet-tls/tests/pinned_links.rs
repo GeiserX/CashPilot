@@ -168,7 +168,7 @@ async fn link(client: ClientConfig, server: ServerConfig) -> Result<Option<Strin
             .map_err(|e| format!("client read: {e}"))?;
         (n == 1)
             .then_some(())
-            .ok_or_else(|| "client: closed".into())
+            .ok_or_else(|| "client: closed".to_owned())
     };
     let server = async move {
         let mut tls = TlsAcceptor::from(Arc::new(server))
