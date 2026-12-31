@@ -62,7 +62,7 @@ The `python -m app.users` command needs CashPilotClub 2.3 or newer (on 4.0+, `ca
 
     The command prints the new password once.
 
-3. If someone else may have had access to the account, restart the UI container now (`docker restart cashpilot-ui`). Browsers that were still signed in as that user are signed out only after a restart. If you only forgot the password, the restart is optional.
+3. The reset signs that user out in every browser at once. You do not need to restart the container.
 4. Sign in with the new password, then change it from the avatar menu (top right), **Change password**.
 
 The container name depends on how you installed CashPilotClub:
@@ -93,7 +93,7 @@ After the restart every browser is signed out, and everyone signs in again with 
 
 A new key ends forged cookies, but not what the attacker did while they were in. Two more steps:
 
-1. Run `docker exec cashpilot-ui python -m app.users list`. The dashboard has no screen that deletes an account. For each account you do not recognise, run `docker exec cashpilot-ui python -m app.users reset-password NAME` with its username in place of `NAME`, so its password stops working. Then run `docker restart cashpilot-ui` again, which ends its sessions. To delete the account as well, set `CASHPILOT_ADMIN_API_KEY` on the server ([Configuration](configuration.md#the-api-schema) shows how to use it) and run `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`, with the number from the `ID` column of the list in place of `ID`.
+1. Run `docker exec cashpilot-ui python -m app.users list`. The dashboard has no screen that deletes an account. For each account you do not recognise, run `docker exec cashpilot-ui python -m app.users reset-password NAME` with its username in place of `NAME`, so its password stops working and its open sessions end at once. To delete the account as well, set `CASHPILOT_ADMIN_API_KEY` on the server ([Configuration](configuration.md#the-api-schema) shows how to use it) and run `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`, with the number from the `ID` column of the list in place of `ID`.
 2. If the lost copy held all of `/data`, change the passwords of your provider accounts. `.fernet_key` and `cashpilot.db` together decrypt every saved credential.
 
 If you later restore a backup taken before the rotation, leave out its `.secret_key` ([Backup and restore](backup-restore.md#restore)), or rotate and restart again. Otherwise the old key comes back. The restored database also brings back the accounts and passwords it held, so repeat the account check and any password reset.

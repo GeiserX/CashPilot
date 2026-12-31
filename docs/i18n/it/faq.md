@@ -1,5 +1,5 @@
 ---
-source_hash: 79c9191017ea
+source_hash: ddd5dbada4cc
 ---
 # Domande frequenti { #faq }
 
@@ -65,7 +65,7 @@ Il comando `python -m app.users` richiede CashPilotClub 2.3 o successivo (dalla 
 
     Il comando stampa la nuova password una sola volta.
 
-3. Se qualcun altro potrebbe aver avuto accesso all'account, riavvia subito il container della UI (`docker restart cashpilot-ui`). I browser ancora connessi come quell'utente vengono disconnessi solo dopo un riavvio. Se hai solo dimenticato la password, il riavvio è facoltativo.
+3. La reimpostazione disconnette subito quell'utente da tutti i browser. Non serve riavviare il container.
 4. Accedi con la nuova password, poi cambiala dal menu dell'avatar (in alto a destra), **Change password** (Cambia password).
 
 Il nome del container dipende da come hai installato CashPilotClub:
@@ -96,7 +96,7 @@ Dopo il riavvio ogni browser viene disconnesso, e tutti accedono di nuovo con la
 
 Una nuova chiave mette fine ai cookie falsificati, ma non a ciò che l'attaccante ha fatto mentre era dentro. Altri due passaggi:
 
-1. Esegui `docker exec cashpilot-ui python -m app.users list`. La dashboard non ha una schermata per eliminare gli account. Per ogni account che non riconosci, esegui `docker exec cashpilot-ui python -m app.users reset-password NAME` con il suo nome utente al posto di `NAME`, così la sua password smette di funzionare. Poi esegui di nuovo `docker restart cashpilot-ui`, che chiude le sue sessioni. Per eliminare anche l'account, imposta `CASHPILOT_ADMIN_API_KEY` sul server ([Configurazione](configuration.md#the-api-schema) spiega come usarla) ed esegui `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`, con il numero della colonna `ID` dell'elenco al posto di `ID`.
+1. Esegui `docker exec cashpilot-ui python -m app.users list`. La dashboard non ha una schermata per eliminare gli account. Per ogni account che non riconosci, esegui `docker exec cashpilot-ui python -m app.users reset-password NAME` con il suo nome utente al posto di `NAME`, così la sua password smette di funzionare e le sue sessioni aperte terminano subito. Per eliminare anche l'account, imposta `CASHPILOT_ADMIN_API_KEY` sul server ([Configurazione](configuration.md#the-api-schema) spiega come usarla) ed esegui `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`, con il numero della colonna `ID` dell'elenco al posto di `ID`.
 2. Se la copia persa conteneva tutta `/data`, cambia le password dei tuoi account presso i fornitori. `.fernet_key` e `cashpilot.db` insieme decifrano ogni credenziale salvata.
 
 Se in seguito ripristini un backup fatto prima della rotazione, escludi il suo `.secret_key` ([Backup e ripristino](backup-restore.md#restore)), oppure ruota e riavvia di nuovo. Altrimenti la vecchia chiave ritorna. Il database ripristinato riporta anche gli account e le password che conteneva, quindi ripeti il controllo degli account e l'eventuale reimpostazione delle password.

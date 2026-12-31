@@ -1,5 +1,5 @@
 ---
-source_hash: 79c9191017ea
+source_hash: ddd5dbada4cc
 ---
 # Tanya jawab { #faq }
 
@@ -65,7 +65,7 @@ Perintah `python -m app.users` memerlukan CashPilotClub 2.3 atau yang lebih baru
 
     Perintah itu mencetak kata sandi baru satu kali.
 
-3. Jika orang lain mungkin pernah punya akses ke akun itu, restart kontainer UI sekarang (`docker restart cashpilot-ui`). Browser yang masih login sebagai pengguna itu baru dikeluarkan setelah restart. Jika Anda hanya lupa kata sandi, restart bersifat opsional.
+3. Reset itu langsung mengeluarkan pengguna tersebut dari semua browser. Anda tidak perlu me-restart kontainer.
 4. Login dengan kata sandi baru, lalu ubah dari menu avatar (kanan atas), **Change password** (Ubah kata sandi).
 
 Nama kontainer tergantung cara Anda memasang CashPilotClub:
@@ -96,7 +96,7 @@ Setelah restart, setiap browser dikeluarkan, dan semua orang login lagi dengan k
 
 Kunci baru mengakhiri cookie palsu, tetapi tidak membatalkan apa yang dilakukan penyerang selama berada di dalam. Ada dua langkah lagi:
 
-1. Jalankan `docker exec cashpilot-ui python -m app.users list`. Dasbor tidak memiliki layar untuk menghapus akun. Untuk setiap akun yang tidak Anda kenali, jalankan `docker exec cashpilot-ui python -m app.users reset-password NAME` dengan nama penggunanya sebagai pengganti `NAME`, agar kata sandinya tidak berlaku lagi. Lalu jalankan `docker restart cashpilot-ui` sekali lagi, yang mengakhiri sesinya. Untuk menghapus akunnya juga, atur `CASHPILOT_ADMIN_API_KEY` di server ([Konfigurasi](configuration.md#the-api-schema) menjelaskan cara memakainya) dan jalankan `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`, dengan nomor dari kolom `ID` pada daftar sebagai pengganti `ID`.
+1. Jalankan `docker exec cashpilot-ui python -m app.users list`. Dasbor tidak memiliki layar untuk menghapus akun. Untuk setiap akun yang tidak Anda kenali, jalankan `docker exec cashpilot-ui python -m app.users reset-password NAME` dengan nama penggunanya sebagai pengganti `NAME`, agar kata sandinya tidak berlaku lagi dan sesinya yang masih terbuka langsung berakhir. Untuk menghapus akunnya juga, atur `CASHPILOT_ADMIN_API_KEY` di server ([Konfigurasi](configuration.md#the-api-schema) menjelaskan cara memakainya) dan jalankan `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`, dengan nomor dari kolom `ID` pada daftar sebagai pengganti `ID`.
 2. Jika salinan yang hilang memuat seluruh `/data`, ubah kata sandi akun-akun penyedia Anda. `.fernet_key` dan `cashpilot.db` bersama-sama dapat mendekripsi setiap kredensial tersimpan.
 
 Jika nanti Anda memulihkan cadangan yang dibuat sebelum rotasi, jangan sertakan `.secret_key`-nya ([Mencadangkan dan memulihkan](backup-restore.md#restore)), atau lakukan rotasi dan restart lagi. Jika tidak, kunci lama akan kembali. Database yang dipulihkan juga mengembalikan akun dan kata sandi yang dimuatnya, jadi ulangi pemeriksaan akun dan reset kata sandi yang diperlukan.

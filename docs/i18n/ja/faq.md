@@ -1,5 +1,5 @@
 ---
-source_hash: 79c9191017ea
+source_hash: ddd5dbada4cc
 ---
 # よくある質問 { #faq }
 
@@ -65,7 +65,7 @@ CashPilotClub にはメールによるリセットはありません。サーバ
 
     コマンドは新しいパスワードを 1 回だけ表示します。
 
-3. ほかの誰かがそのアカウントにアクセスできた可能性がある場合は、今すぐ UI コンテナを再起動してください(`docker restart cashpilot-ui`)。そのユーザーとしてサインインしたままのブラウザーは、再起動して初めてサインアウトされます。パスワードを忘れただけなら、再起動は任意です。
+3. リセットすると、そのユーザーはすべてのブラウザーからすぐにサインアウトされます。コンテナを再起動する必要はありません。
 4. 新しいパスワードでサインインし、アバターメニュー(右上)の **Change password** (パスワードを変更)から変更してください。
 
 コンテナの名前は、CashPilotClub をどうインストールしたかによって変わります。
@@ -96,7 +96,7 @@ docker exec cashpilot-ui python -m app.users rotate-session-key && docker restar
 
 新しい鍵は偽造された Cookie を無効にしますが、攻撃者が中にいる間にしたことは元に戻りません。さらに 2 つの手順があります。
 
-1. `docker exec cashpilot-ui python -m app.users list` を実行します。ダッシュボードにはアカウントを削除する画面がありません。見覚えのないアカウントごとに、`NAME` をそのユーザー名に置き換えて `docker exec cashpilot-ui python -m app.users reset-password NAME` を実行し、パスワードを使えなくしてください。続けて `docker restart cashpilot-ui` をもう一度実行すると、そのセッションが終了します。アカウントも削除するには、サーバーに `CASHPILOT_ADMIN_API_KEY` を設定し(使い方は[設定](configuration.md#the-api-schema)を参照)、`ID` を一覧の `ID` 列の番号に置き換えて `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID` を実行します。
+1. `docker exec cashpilot-ui python -m app.users list` を実行します。ダッシュボードにはアカウントを削除する画面がありません。見覚えのないアカウントごとに、`NAME` をそのユーザー名に置き換えて `docker exec cashpilot-ui python -m app.users reset-password NAME` を実行してください。パスワードが使えなくなり、開いているセッションもすぐに終了します。アカウントも削除するには、サーバーに `CASHPILOT_ADMIN_API_KEY` を設定し(使い方は[設定](configuration.md#the-api-schema)を参照)、`ID` を一覧の `ID` 列の番号に置き換えて `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID` を実行します。
 2. なくしたコピーが `/data` 全体を含んでいた場合は、プロバイダーのアカウントのパスワードを変更してください。`.fernet_key` と `cashpilot.db` がそろうと、保存したすべての認証情報を復号できます。
 
 後で、鍵を入れ替える前に作ったバックアップを復元する場合は、その `.secret_key` を除外するか([バックアップと復元](backup-restore.md#restore))、もう一度入れ替えて再起動してください。そうしないと古い鍵が戻ってきます。復元したデータベースは、そこに含まれていたアカウントとパスワードも戻すので、アカウントの確認と必要なパスワードのリセットをもう一度行ってください。
