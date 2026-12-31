@@ -4,8 +4,8 @@ Two things were off on https://geiserx.github.io/CashPilot/ :
 
 * the plane in the header logo was ``#FFFFFF``. The top of the sun gradient is
   ``#FFD54F``, so a white plane on it is very nearly invisible — it read as a
-  smudge rather than an aircraft. banner.svg has always drawn it as a dark
-  silhouette (``#000010`` at 0.65), and that is the official mark;
+  smudge rather than an aircraft. The official mark is a solid black
+  silhouette (``#0a0608``, opaque): a translucent one turns brown on the orange;
 * the "CashPilot" wordmark rendered in plain white, set apart from the mark, so
   the two read as an icon and some unrelated text. The banner sets them as one
   lockup with the wordmark in the pink gradient ``#f43f5e`` -> ``#fb7185``.
@@ -29,7 +29,7 @@ BANNER = ROOT / "docs" / "images" / "banner.svg"
 THEME_CSS = ROOT / "docs" / "stylesheets" / "theme.css"
 
 # The banner's own values, which are what "official" means here.
-OFFICIAL_PLANE_FILL = "#000010"
+OFFICIAL_PLANE_FILL = "#0a0608"
 OFFICIAL_PINK_FROM = "#f43f5e"
 OFFICIAL_PINK_TO = "#fb7185"
 
@@ -84,7 +84,25 @@ MARKS = [
     ROOT / "app" / "templates" / "auth.html",
     ROOT / "app" / "templates" / "base.html",
     ROOT / "app" / "templates" / "onboarding.html",
+    ROOT / "rust" / "apps" / "desktop" / "frontend" / "src" / "app" / "shell.ts",
 ]
+
+SUN_STOPS = [("0%", "#FFD54F"), ("40%", "#FF9800"), ("72%", "#E91E63"), ("100%", "#AB47BC")]
+HORIZON_BANDS = [("150", "10"), ("172", "13"), ("197", "16")]
+
+
+@pytest.mark.parametrize("mark", [BANNER, *MARKS], ids=lambda p: str(p.relative_to(ROOT)))
+def test_every_mark_is_a_solid_black_plane_on_the_same_sun(mark):
+    """A see-through plane turns brown on the orange, so its group is opaque everywhere."""
+    text = mark.read_text(encoding="utf-8")
+    group = re.search(r"<g\b([^>]*)>\s*<path d=\"M37,1\.2 ", text)
+    assert group, f"{mark.name} has no aircraft group"
+    assert f'fill="{OFFICIAL_PLANE_FILL}"' in group.group(1)
+    assert 'opacity="1"' in group.group(1)
+    sun = re.search(r'<linearGradient id="(?:cpSun|sun)".*?</linearGradient>', text, re.S)
+    assert sun, f"{mark.name} has no sun gradient"
+    assert re.findall(r'offset="([^"]+)" stop-color="([^"]+)"', sun.group(0)) == SUN_STOPS
+    assert re.findall(r'<rect x="16" y="(\d+)" width="224" height="(\d+)" fill="#000"/>', text) == HORIZON_BANDS
 
 
 def _plane_paths(svg_text: str) -> list[str]:

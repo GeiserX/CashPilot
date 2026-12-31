@@ -22,7 +22,7 @@
   <g transform="translate(128,128) scale(0.78) translate(-128,-128)">
     <g transform="translate(128,128) scale(1.3333333) translate(-128,-132)">
       <circle cx="128" cy="132" r="96" fill="url(#cpSun)" mask="url(#cpBands)"/>
-      <g id="plane" transform="translate(130,112) rotate(-17) scale(1.85)" fill="#000010" opacity="0.65">
+      <g id="plane" transform="translate(130,112) rotate(-17) scale(1.85)" fill="#0a0608" opacity="1">
         <path d="M37,1.2 C35.8,-1.8 32,-3.8 26,-3.9 L-22,-3.9 L-36.5,-4.8 L-37.6,-3.2 L-15,3.6 L24,3.8 C30.5,3.8 35,3 37,1.2 Z"/>
         <path d="M-25,-3.9 L-31.8,-18.4 L-37.2,-18.6 L-36.4,-4.6 Z"/>
         <path d="M-28.8,-18.6 L-42.5,-19.6 L-42.2,-17.6 L-31,-16.8 Z"/>

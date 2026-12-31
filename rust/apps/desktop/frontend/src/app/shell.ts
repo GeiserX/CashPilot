@@ -63,23 +63,24 @@ export function pageFoot() {
 
 export function officialLogoMark() {
   return `
-    <svg class="brand-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" aria-hidden="true">
+    <svg class="brand-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" aria-hidden="true">
       <defs>
-        <linearGradient id="brand-sun-gradient" x1="0" y1="0" x2="0" y2="1">
+        <linearGradient id="cpSun" x1="0%" y1="0%" x2="0%" y2="100%">
           <stop offset="0%" stop-color="#FFD54F"/>
-          <stop offset="35%" stop-color="#FF9800"/>
-          <stop offset="65%" stop-color="#E91E63"/>
-          <stop offset="100%" stop-color="#7B1FA2"/>
+          <stop offset="40%" stop-color="#FF9800"/>
+          <stop offset="72%" stop-color="#E91E63"/>
+          <stop offset="100%" stop-color="#AB47BC"/>
         </linearGradient>
-        <clipPath id="brand-sun-clip"><circle cx="16" cy="16" r="11"/></clipPath>
+        <mask id="cpBands">
+          <rect width="256" height="256" fill="#fff"/>
+          <rect x="16" y="150" width="224" height="10" fill="#000"/>
+          <rect x="16" y="172" width="224" height="13" fill="#000"/>
+          <rect x="16" y="197" width="224" height="16" fill="#000"/>
+        </mask>
       </defs>
-      <circle cx="16" cy="16" r="11" fill="url(#brand-sun-gradient)"/>
-      <g clip-path="url(#brand-sun-clip)">
-        <rect x="4" y="16" width="24" height="1.2" fill="#0A0A1A" opacity="0.85"/>
-        <rect x="4" y="18.5" width="24" height="1.5" fill="#0A0A1A" opacity="0.85"/>
-        <rect x="4" y="21.5" width="24" height="2" fill="#0A0A1A" opacity="0.85"/>
-        <rect x="4" y="25" width="24" height="3" fill="#0A0A1A" opacity="0.85"/>
-        <g transform="translate(17.1,12.2) rotate(-17) scale(0.2)" fill="#0A0A1A" opacity="0.65">
+      <g transform="translate(128,128) scale(1.3333333) translate(-128,-132)">
+        <circle cx="128" cy="132" r="96" fill="url(#cpSun)" mask="url(#cpBands)"/>
+        <g transform="translate(130,112) rotate(-17) scale(1.85)" fill="#0a0608" opacity="1">
           <path d="M37,1.2 C35.8,-1.8 32,-3.8 26,-3.9 L-22,-3.9 L-36.5,-4.8 L-37.6,-3.2 L-15,3.6 L24,3.8 C30.5,3.8 35,3 37,1.2 Z"/>
           <path d="M-25,-3.9 L-31.8,-18.4 L-37.2,-18.6 L-36.4,-4.6 Z"/>
           <path d="M-28.8,-18.6 L-42.5,-19.6 L-42.2,-17.6 L-31,-16.8 Z"/>
