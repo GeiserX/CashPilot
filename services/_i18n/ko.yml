@@ -3164,15 +3164,12 @@ proxylite.rating.cons.3.text:
   text: "ProxyLite의 모바일 앱 정책에 따르면 트래픽 로그, 기기 식별자, 생년월일 같은 계정 정보를 수집할 수 있습니다."
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "최소 $5이며, 암호화폐나 PayPal로 지급합니다."
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "ProxyLite는 Docker 이미지 proxylite/proxyservice를 공개하고, 데이터 센터 연결을 더 낮은 요율로 허용합니다."
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "ProxyLite는 등록된 개인사업자 Ilya Petrov를 운영자로 명시합니다. 약관은 2022년에 작성되었습니다."
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "ProxyLite 웹사이트에 따르면 서비스는 2021년에 시작되었습니다."
   source: "7faf2830e26d"
 proxyrack.description:

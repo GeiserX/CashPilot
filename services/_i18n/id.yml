@@ -3164,15 +3164,12 @@ proxylite.rating.cons.3.text:
   text: "Kebijakan aplikasi seluler ProxyLite mengizinkannya mengumpulkan log lalu lintas, pengenal perangkat, dan detail akun seperti tanggal lahir."
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "Minimum $5, melalui kripto atau PayPal."
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "ProxyLite memublikasikan image Docker, proxylite/proxyservice, dan menerima koneksi pusat data dengan tarif lebih rendah."
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "ProxyLite menyebutkan pengusaha perorangan terdaftar Ilya Petrov sebagai operatornya. Ketentuannya berasal dari 2022."
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "Situs web ProxyLite menyebutkan bahwa layanan ini sudah ada sejak 2021."
   source: "7faf2830e26d"
 proxyrack.description:

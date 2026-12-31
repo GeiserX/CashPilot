@@ -3164,15 +3164,12 @@ proxylite.rating.cons.3.text:
   text: "تسمح سياسة تطبيق ProxyLite للهاتف المحمول له بجمع سجلات حركة المرور ومعرّفات الجهاز وتفاصيل الحساب مثل تاريخ الميلاد."
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "حد أدنى قدره $5، بالعملات المشفرة أو عبر PayPal."
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "تنشر ProxyLite صورة حاوية Docker، proxylite/proxyservice، وتقبل اتصالات مراكز البيانات بسعر أقل."
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "يذكر ProxyLite أن مشغّله هو صاحب المنشأة الفردية المسجّل Ilya Petrov. ويعود تاريخ الشروط إلى 2022."
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "يُرجِع موقع ProxyLite بداية الخدمة إلى 2021."
   source: "7faf2830e26d"
 proxyrack.description:

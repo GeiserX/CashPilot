@@ -17,9 +17,9 @@ Met ProxyLite kun je geld verdienen met je internetverkeer door bandbreedte te d
 
 | Kenmerk | Waarde |
 |--------|-------|
-| Minimale uitbetaling | $5 |
+| Minimale uitbetaling | — |
 | Uitbetalingsfrequentie | Op aanvraag |
-| Uitbetalingsmethoden | Crypto, Paypal |
+| Uitbetalingsmethoden | Sberbank, beltegoed (RU/CIS), YooMoney, Visa/Mastercard/Belcard (BY) |
 
 > Residentiële IP-adressen leveren meer op. VPS-/datacenterverbindingen worden tegen lagere tarieven geaccepteerd.
 

@@ -3164,15 +3164,12 @@ proxylite.rating.cons.3.text:
   text: "L'informativa dell'app mobile di ProxyLite le permette di raccogliere log del traffico, identificativi del dispositivo e dati dell'account come la data di nascita."
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "Un minimo di $5, in criptovalute o PayPal."
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "ProxyLite pubblica un'immagine Docker, proxylite/proxyservice, e accetta connessioni da data center a una tariffa più bassa."
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "ProxyLite indica come gestore l'imprenditore individuale registrato Ilya Petrov. I termini risalgono al 2022."
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "Il sito di ProxyLite fa risalire il servizio al 2021."
   source: "7faf2830e26d"
 proxyrack.description:

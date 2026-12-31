@@ -1928,7 +1928,6 @@ What evidence a con or pro can use:
 
 **Pros**
 
-- A $5 minimum, by crypto or PayPal. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/proxylite.yml), checked 2026-11-04.
 - ProxyLite publishes a Docker image, proxylite/proxyservice, and accepts datacentre connections at a lower rate. [Source](https://hub.docker.com/r/proxylite/proxyservice), checked 2026-11-04.
 - ProxyLite names registered sole proprietor Ilya Petrov as its operator. The terms date to 2022. [Source](https://app.proxylite.ru/legal/proxylite_android_user_agreement.pdf), checked 2026-12-03.
 - ProxyLite’s website dates the service to 2021. Checked 2026-12-03.

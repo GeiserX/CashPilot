@@ -3164,15 +3164,12 @@ proxylite.rating.cons.3.text:
   text: "Chính sách ứng dụng di động của ProxyLite cho phép họ thu thập nhật ký lưu lượng, mã định danh thiết bị và thông tin tài khoản như ngày sinh."
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "Mức tối thiểu $5, qua crypto hoặc PayPal."
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "ProxyLite phát hành một image Docker, proxylite/proxyservice, và chấp nhận kết nối trung tâm dữ liệu với mức trả thấp hơn."
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "ProxyLite nêu doanh nhân cá thể đã đăng ký Ilya Petrov là bên vận hành. Điều khoản có từ năm 2022."
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "Website của ProxyLite cho biết dịch vụ có từ năm 2021."
   source: "7faf2830e26d"
 proxyrack.description:

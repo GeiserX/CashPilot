@@ -17,9 +17,9 @@ ProxyLite macht deinen Internetverkehr zu Geld, indem du Bandbreite mit geprüft
 
 | Kennzahl | Wert |
 |--------|-------|
-| Mindestauszahlung | $5 |
+| Mindestauszahlung | — |
 | Auszahlungshäufigkeit | Auf Anfrage |
-| Zahlungsmethoden | Krypto, PayPal |
+| Zahlungsmethoden | Sberbank, Handyguthaben (RU/CIS), YooMoney, Visa/Mastercard/Belcard (BY) |
 
 > Residential-IPs verdienen mehr. VPS- und Rechenzentrumsverbindungen werden zu niedrigeren Sätzen akzeptiert.
 

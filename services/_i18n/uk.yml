@@ -3164,15 +3164,12 @@ proxylite.rating.cons.3.text:
   text: "Політика мобільного застосунку ProxyLite дозволяє йому збирати журнали трафіку, ідентифікатори пристроїв і дані акаунта, як-от дату народження."
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "Мінімум $5, у криптовалюті або через PayPal."
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "ProxyLite публікує Docker-образ proxylite/proxyservice і приймає підключення з дата-центрів за нижчою ставкою."
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "ProxyLite називає своїм оператором зареєстровану фізичну особу-підприємця Іллю Петрова. Умови датовано 2022 роком."
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "Вебсайт ProxyLite датує початок роботи сервісу 2021 роком."
   source: "7faf2830e26d"
 proxyrack.description:

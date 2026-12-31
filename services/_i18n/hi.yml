@@ -3164,15 +3164,12 @@ proxylite.rating.cons.3.text:
   text: "ProxyLite की मोबाइल ऐप नीति उसे ट्रैफ़िक लॉग, डिवाइस पहचानकर्ता और जन्म तिथि जैसी खाता जानकारी इकट्ठा करने की छूट देती है।"
   source: "32918ee7c807"
 proxylite.rating.pros.0.text:
-  text: "न्यूनतम $5, क्रिप्टो या PayPal से।"
-  source: "62a28acac77c"
-proxylite.rating.pros.1.text:
   text: "ProxyLite एक Docker इमेज proxylite/proxyservice प्रकाशित करता है, और डेटासेंटर कनेक्शन कम दर पर स्वीकार करता है।"
   source: "0d8c6faf88af"
-proxylite.rating.pros.2.text:
+proxylite.rating.pros.1.text:
   text: "ProxyLite अपने संचालक के रूप में पंजीकृत एकल स्वामित्व व्यवसायी Ilya Petrov का नाम देता है। शर्तें 2022 की हैं।"
   source: "242b312dfc38"
-proxylite.rating.pros.3.text:
+proxylite.rating.pros.2.text:
   text: "ProxyLite की वेबसाइट के अनुसार यह सेवा 2021 से चल रही है।"
   source: "7faf2830e26d"
 proxyrack.description:
