@@ -16,7 +16,8 @@ This page says what CashPilotClub does today and what comes next. Plans can chan
 - A catalog of <!-- n:live -->66<!-- /n --> earners. CashPilotClub starts <!-- n:docker -->31<!-- /n --> of them in Docker and reads balances from <!-- n:collectors_live -->21<!-- /n --> providers.
 - Earnings history, payout tracking and service health for each machine, in the currency you pick.
 - A fence between the earners and your home network, with a check that shows if it works.
-- A desktop app, with a Secure VM on macOS, and an Android companion app.
+- A desktop app, with a Secure VM on Macs with Apple silicon in version 2.3.0, and an Android companion app.
+- A Secure VM for a worker on a Linux server with an Intel or AMD processor.
 - Connections to Home Assistant, n8n and AI assistants.
 
 ## v4.0 — One app in Rust — Shipped ✅
@@ -65,11 +66,36 @@ This page says what CashPilotClub does today and what comes next. Plans can chan
 - You decide what each linked server may see or do, and you can end that at once.
 - If one of your servers stops, another one can take over its workers.
 
+## Secure VM — On Linux, macOS and Windows
+
+**Earners run in a virtual machine on your computer, with a fence between it and your home network.**
+
+**What works today**
+
+- **Linux, for a worker:** on an Intel or AMD computer with KVM. You set it up with a command that the Fleet page shows ([how it works](docs/secure-vm.md)). The system inside is Linux.
+- **Mac with Apple silicon:** only in desktop version 2.3.0. The system inside is macOS.
+- **Windows:** no version has a Secure VM yet. Desktop 4.0 has none on any system yet.
+
+**What is planned next**
+
+- **macOS:** the Secure VM of 2.3.0 comes back in a later 4.0.x version.
+- **Linux:** the desktop app gets it in 4.1.
+- **Windows:** planned for the desktop app, with no version set yet.
+- Linux as the system inside comes first, on all three.
+
+**Our direction, with no version set**
+
+The goal is a fenced Secure VM on any Linux, macOS or Windows computer, with any of the three systems inside and built with open-source tools. We add the combinations one by one.
+
+**Limits that stay**
+
+- **macOS inside a VM** is allowed only on Apple computers, with at most two such VMs on each Mac. Apple also limits what they are used for ([Apple's licence, sections 2B and 2J](https://www.apple.com/legal/sla/docs/macOSGoldenGate.pdf)).
+- **Windows inside a VM** needs its own Windows licence, also on a PC that already has one ([Microsoft's licence, section 2](https://www.microsoft.com/content/dam/microsoft/usetm/documents/windows/11/oem-%28pre-installed%29/UseTerms_OEM_Windows_11_English.pdf)).
+- **Providers that forbid virtual machines** are never offered in one. [EarnApp](https://help.earnapp.com/hc/en-us/articles/10199416541969--Can-I-install-EarnApp-on-Hosting-Services-Virtual-Machines-or-Dockers) is an example.
+
 ## Later, only if people ask
 
-- **Windows apps in a VM.** Running Windows desktop apps in an isolated virtual machine.
 - **VMs on Kubernetes.** Running virtual machine workloads on Kubernetes.
-- Providers that forbid virtual machines are not offered in virtual machines.
 
 ## Mobile — The whole dashboard on iOS and Android
 

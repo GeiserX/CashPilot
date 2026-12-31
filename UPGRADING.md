@@ -351,10 +351,15 @@ These come with a later 4.0 version:
 - Backup and restore of the data of a service. The backup files you have stay on your disk,
   and you can restore them from that version on.
 - Services through a proxy.
-- The Secure VM on macOS, and commands from your server.
+- Commands from your server.
 - Deleting old history. All of it stays for now, so `retentionDays` in `config.json` has no effect.
 
-The Secure VM on Linux is planned for 4.1.
+**Secure VM.** Desktop 4.0 has none yet, on Linux, macOS or Windows. If you use the one in Desktop
+2.3.0 on a Mac with Apple silicon, stay on 2.3.0 or remove the VM there before you upgrade. No
+Desktop version has offered one on Windows or Linux. On an x86_64 Linux computer with KVM you can
+put a worker of your server in a [Secure VM](https://geiserx.github.io/CashPilot/secure-vm/). That
+needs no Desktop app. The
+[roadmap](https://github.com/GeiserX/CashPilot/blob/main/ROADMAP.md) says what is planned.
 
 Your earlier Desktop version stays in use, and nothing in its folder changes, when:
 
