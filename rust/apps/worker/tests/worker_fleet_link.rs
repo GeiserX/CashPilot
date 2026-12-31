@@ -836,6 +836,54 @@ async fn a_new_server_key_unpairs_and_a_damaged_pin_stops_everything() {
     assert!(!link::is_pinned(&worker.state));
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn taking_the_settings_out_does_not_unpair_a_worker() {
+    let server = Server::new().await;
+    let (docker, _) = docker().await;
+    let dir = tempfile::tempdir().unwrap();
+    paired(&server, dir.path(), docker).await.stop().await;
+    let (fleet_url, plain_url) = (server.fleet_url(), server.plain_url());
+    for (fleet_url, outcome) in [
+        (Some(fleet_url.as_str()), HeartbeatOutcome::Ok),
+        (None, HeartbeatOutcome::Refused),
+    ] {
+        let links = Links {
+            key: None,
+            fleet_url,
+            plain_url: &plain_url,
+        };
+        let worker = Worker::start(dir.path(), docker, links).await;
+        let before = server.plain_beats.load(Ordering::SeqCst);
+        assert!(link::is_pinned(&worker.state));
+        assert_eq!(worker.beat().await, outcome);
+        assert_eq!(server.plain_beats.load(Ordering::SeqCst), before);
+        let status = worker.ask(&plain_client(), "http", "/api/status").await;
+        assert_eq!(status, Some(426));
+        worker.stop().await;
+    }
+}
+
+#[tokio::test]
+async fn the_health_probe_fails_when_the_worker_says_so() {
+    for (status, exit) in [(200, 0), (503, 1), (426, 1)] {
+        let app = Router::new().route(
+            "/api/health",
+            get(move || async move { axum::http::StatusCode::from_u16(status).unwrap() }),
+        );
+        let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = tcp.local_addr().unwrap().port().to_string();
+        tokio::spawn(async move { axum::serve(tcp, app).await });
+        let probe = tokio::task::spawn_blocking(move || {
+            Command::new(env!("CARGO_BIN_EXE_cashpilot-worker"))
+                .args(["probe-health", "--port", &port])
+                .env_clear()
+                .status()
+                .unwrap()
+        });
+        assert_eq!(probe.await.unwrap().code(), Some(exit), "{status}");
+    }
+}
+
 /// The real binary, with the settings in its environment as Compose gives them.
 struct Process(Child);
 
