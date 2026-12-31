@@ -193,7 +193,7 @@ async fn bytes_go_both_ways_and_closing_ends_the_relay() {
     let (mut got, mut chunk) = (Vec::new(), [0; 4096]);
     while got.len() < sent.len() {
         let n = relay.read(&mut chunk).await.unwrap();
-        decoder.push(&chunk[..n], Instant::now(), &mut got).unwrap();
+        decoder.push(Instant::now(), &chunk[..n], &mut got).unwrap();
     }
     assert_eq!(got, sent);
 
