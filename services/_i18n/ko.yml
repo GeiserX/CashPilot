@@ -3143,8 +3143,8 @@ proxylite.payment.frequency:
   text: "요청 시"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "2026-12-31 당사 ProxyLite 계정에서 확인(100코인 = 1 RUB): Sberbank(최소 1,000코인 / 10 RUB, 수수료 0%, 러시아 연방 시민 전용), 러시아 및 일부 CIS 국가 휴대폰 충전(최소 1,000코인 / 10 RUB, 일부 CIS 국가는 3,000코인 / 30 RUB, 수수료 0%), YooMoney(최소 1,000코인 / 10 RUB, 수수료 0%, 모든 국가), 벨라루스 Visa/MasterCard/Belcard 카드(최소 30,000코인 / 300 RUB, 수수료 0%, BNB·BSB 외 은행은 1.5 BYN, BYN으로 환전). ProxyLite 공개 홈페이지에는 여전히 PayPal, 암호화폐, Payeer가 표시되고 FAQ에는 QIWI가 언급되어 있지만 당사 계정에는 어느 것도 나타나지 않았습니다."
-  source: "550fa0a40631"
+  text: "잔액은 ProxyLite가 보유하며, 요청 시 출금합니다(2026-12-31 확인)."
+  source: "d0cfe91ed828"
 proxylite.referral.bonus.referrer:
   text: "추천한 사용자 수익의 15%, 평생"
   source: "3168431b6644"

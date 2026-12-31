@@ -3143,8 +3143,8 @@ proxylite.payment.frequency:
   text: "Auf Anfrage"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "Geprüft am 2026-12-31 in unserem ProxyLite-Konto (100 Coins = 1 RUB): Sberbank (mind. 1.000 Coins / 10 RUB, 0% Gebühr, nur Bürger der Russischen Föderation), Handyguthaben für Russland und ausgewählte GUS-Staaten (mind. 1.000 Coins / 10 RUB; 3.000 Coins / 30 RUB für einige GUS-Staaten, 0% Gebühr), YooMoney (mind. 1.000 Coins / 10 RUB, 0% Gebühr, alle Länder) sowie belarussische Visa/MasterCard/Belcard-Karten (mind. 30.000 Coins / 300 RUB, 0% Gebühr bzw. 1,5 BYN für andere Banken als BNB und BSB, Umrechnung in BYN). Die öffentliche ProxyLite-Startseite wirbt weiterhin mit PayPal, Krypto und Payeer und die FAQ erwähnen QIWI, doch keine dieser Optionen erschien in unserem Konto."
-  source: "550fa0a40631"
+  text: "Das Guthaben hält ProxyLite; Abhebung auf Anfrage (geprüft am 2026-12-31)."
+  source: "d0cfe91ed828"
 proxylite.referral.bonus.referrer:
   text: "15% ihrer Einnahmen, lebenslang"
   source: "3168431b6644"

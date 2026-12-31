@@ -3143,8 +3143,8 @@ proxylite.payment.frequency:
   text: "Sob solicitação"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "Verificado em 2026-12-31 em nossa conta ProxyLite (100 moedas = 1 RUB): Sberbank (mín. 1.000 moedas / 10 RUB, taxa de 0%, apenas cidadãos da Federação Russa), recarga de celular para a Rússia e alguns países da CEI (mín. 1.000 moedas / 10 RUB; 3.000 moedas / 30 RUB para alguns países da CEI, taxa de 0%), YooMoney (mín. 1.000 moedas / 10 RUB, taxa de 0%, todos os países) e cartões bielorrussos Visa/MasterCard/Belcard (mín. 30.000 moedas / 300 RUB, taxa de 0% ou 1,5 BYN para bancos além de BNB e BSB, convertido para BYN). A página inicial pública do ProxyLite ainda anuncia PayPal, criptomoedas e Payeer e o FAQ cita QIWI, mas nenhuma dessas opções apareceu em nossa conta."
-  source: "550fa0a40631"
+  text: "Saldo mantido pelo ProxyLite; sacado sob solicitação (verificado em 2026-12-31)."
+  source: "d0cfe91ed828"
 proxylite.referral.bonus.referrer:
   text: "15% dos ganhos deles para sempre"
   source: "3168431b6644"

@@ -3143,8 +3143,8 @@ proxylite.payment.frequency:
   text: "Kapag hiniling"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "Sinuri noong 2026-12-31 sa aming ProxyLite account (100 coins = 1 RUB): Sberbank (1,000 coins / 10 RUB min, 0% bayad, mga mamamayan lamang ng Russian Federation), load sa telepono para sa Russia at ilang bansa sa CIS (1,000 coins / 10 RUB min; 3,000 coins / 30 RUB sa ilang bansa sa CIS, 0% bayad), YooMoney (1,000 coins / 10 RUB min, 0% bayad, lahat ng bansa), at mga card na Visa/MasterCard/Belcard mula sa Belarus (30,000 coins / 300 RUB min, 0% bayad o 1.5 BYN sa mga bangkong hindi BNB at BSB, kino-convert sa BYN). Ipinapatalastas pa rin ng pampublikong homepage ng ProxyLite ang PayPal, crypto at Payeer at binabanggit ng FAQ nito ang QIWI, ngunit wala sa mga ito ang lumabas sa aming account."
-  source: "550fa0a40631"
+  text: "Hawak ng ProxyLite ang balanse; iwi-withdraw kapag hiniling (nasuri noong 2026-12-31)."
+  source: "d0cfe91ed828"
 proxylite.referral.bonus.referrer:
   text: "15% ng kanilang kita habambuhay"
   source: "3168431b6644"

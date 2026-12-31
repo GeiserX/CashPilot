@@ -3143,8 +3143,8 @@ proxylite.payment.frequency:
   text: "Talep üzerine"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "2026-12-31 tarihinde ProxyLite hesabımızda kontrol edildi (100 jeton = 1 RUB): Sberbank (en az 1.000 jeton / 10 RUB, %0 ücret, sadece Rusya Federasyonu vatandaşları), Rusya ve belirli BDT ülkeleri için telefon yüklemesi (en az 1.000 jeton / 10 RUB; bazı BDT ülkelerinde 3.000 jeton / 30 RUB, %0 ücret), YooMoney (en az 1.000 jeton / 10 RUB, %0 ücret, tüm ülkeler) ve Belarus Visa/MasterCard/Belcard kartları (en az 30.000 jeton / 300 RUB, %0 ücret veya BNB ve BSB dışındaki bankalar için 1,5 BYN, BYN'ye çevrilir). ProxyLite ana sayfasında hâlâ PayPal, kripto ve Payeer yer alıyor ve SSS bölümünde QIWI geçiyor, ancak bunların hiçbiri hesabımızda görünmedi."
-  source: "550fa0a40631"
+  text: "Bakiye ProxyLite'ta tutulur; talep üzerine çekilir (2026-12-31 tarihinde kontrol edildi)."
+  source: "d0cfe91ed828"
 proxylite.referral.bonus.referrer:
   text: "Kazançlarının %15'i, ömür boyu"
   source: "3168431b6644"

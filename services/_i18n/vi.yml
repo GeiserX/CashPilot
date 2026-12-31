@@ -3143,8 +3143,8 @@ proxylite.payment.frequency:
   text: "Theo yêu cầu"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "Kiểm tra ngày 2026-12-31 trên tài khoản ProxyLite của chúng tôi (100 xu = 1 RUB): Sberbank (tối thiểu 1.000 xu / 10 RUB, phí 0%, chỉ dành cho công dân Liên bang Nga), nạp tiền điện thoại cho Nga và một số nước SNG (tối thiểu 1.000 xu / 10 RUB; 3.000 xu / 30 RUB cho một số nước SNG, phí 0%), YooMoney (tối thiểu 1.000 xu / 10 RUB, phí 0%, mọi quốc gia) và thẻ Visa/MasterCard/Belcard của Belarus (tối thiểu 30.000 xu / 300 RUB, phí 0% hoặc 1,5 BYN với các ngân hàng ngoài BNB và BSB, quy đổi sang BYN). Trang chủ công khai của ProxyLite vẫn quảng cáo PayPal, tiền mã hóa và Payeer và mục FAQ có nhắc đến QIWI, nhưng không tùy chọn nào trong số đó xuất hiện trong tài khoản của chúng tôi."
-  source: "550fa0a40631"
+  text: "Số dư do ProxyLite giữ; rút theo yêu cầu (kiểm tra ngày 2026-12-31)."
+  source: "d0cfe91ed828"
 proxylite.referral.bonus.referrer:
   text: "15% thu nhập của họ trọn đời"
   source: "3168431b6644"

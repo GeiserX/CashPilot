@@ -3143,8 +3143,8 @@ proxylite.payment.frequency:
   text: "Op aanvraag"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "Gecontroleerd op 2026-12-31 in ons ProxyLite-account (100 munten = 1 RUB): Sberbank (min. 1.000 munten / 10 RUB, 0% kosten, alleen burgers van de Russische Federatie), beltegoed voor Rusland en enkele GOS-landen (min. 1.000 munten / 10 RUB; 3.000 munten / 30 RUB voor sommige GOS-landen, 0% kosten), YooMoney (min. 1.000 munten / 10 RUB, 0% kosten, alle landen) en Belarussische Visa/MasterCard/Belcard-kaarten (min. 30.000 munten / 300 RUB, 0% kosten of 1,5 BYN voor andere banken dan BNB en BSB, omgerekend naar BYN). De openbare startpagina van ProxyLite adverteert nog steeds met PayPal, crypto en Payeer en de FAQ noemt QIWI, maar geen van die opties verscheen in ons account."
-  source: "550fa0a40631"
+  text: "Het saldo wordt door ProxyLite aangehouden; opgenomen op aanvraag (gecontroleerd op 2026-12-31)."
+  source: "d0cfe91ed828"
 proxylite.referral.bonus.referrer:
   text: "Levenslang 15% van hun inkomsten"
   source: "3168431b6644"

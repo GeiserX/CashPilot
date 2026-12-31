@@ -3143,8 +3143,8 @@ proxylite.payment.frequency:
   text: "申請時"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "2026-12-31 に当方の ProxyLite アカウントで確認（100コイン = 1 RUB）：Sberbank（最低 1,000コイン / 10 RUB、手数料 0%、ロシア連邦市民のみ）、ロシアおよび一部のCIS諸国向け携帯電話へのチャージ（最低 1,000コイン / 10 RUB、一部のCIS諸国では 3,000コイン / 30 RUB、手数料 0%）、YooMoney（最低 1,000コイン / 10 RUB、手数料 0%、すべての国に対応）、ベラルーシ発行 Visa/MasterCard/Belcard カード（最低 30,000コイン / 300 RUB、手数料 0%、BNB・BSB 以外の銀行は 1.5 BYN、BYN に換算）。ProxyLite の公開ホームページには PayPal、暗号資産、Payeer が掲載され、FAQ には QIWI の記載もありますが、いずれも当方のアカウントには表示されませんでした。"
-  source: "550fa0a40631"
+  text: "残高は ProxyLite が保有し、申請時に出金されます（2026-12-31 確認）。"
+  source: "d0cfe91ed828"
 proxylite.referral.bonus.referrer:
   text: "紹介した人の収益の 15% を生涯にわたって"
   source: "3168431b6644"

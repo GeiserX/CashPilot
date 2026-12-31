@@ -184,8 +184,8 @@ def test_proxylite_catalog_uses_regional_methods_and_verified_minimums():
     assert svc["cashout"]["currency"] == "USD"
     assert "Our account" in svc["description"]
     assert "One account" not in svc["description"]
-    assert "2026-12-31" in svc["payout"]["notes"]
-    assert "YooMoney" in svc["payout"]["notes"]
+    assert svc["payout"]["model"] == "internal"
+    assert svc["payout"]["notes"] == "Balance held by ProxyLite; withdrawn on request (checked 2026-12-31)."
     assert svc["referral"]["signup_url"] == "https://proxylite.ru/?r=KMUPRZIZ"
     assert svc["referral"]["code"] == "KMUPRZIZ"
     rating = svc["rating"]

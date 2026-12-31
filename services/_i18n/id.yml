@@ -3143,8 +3143,8 @@ proxylite.payment.frequency:
   text: "Sesuai permintaan"
   source: "be820103712e"
 proxylite.payout.notes:
-  text: "Diperiksa 2026-12-31 di akun ProxyLite kami (100 koin = 1 RUB): Sberbank (min. 1.000 koin / 10 RUB, biaya 0%, khusus warga Federasi Rusia), isi ulang pulsa untuk Rusia dan beberapa negara CIS (min. 1.000 koin / 10 RUB; 3.000 koin / 30 RUB untuk beberapa negara CIS, biaya 0%), YooMoney (min. 1.000 koin / 10 RUB, biaya 0%, semua negara), dan kartu Belarus Visa/MasterCard/Belcard (min. 30.000 koin / 300 RUB, biaya 0% atau 1,5 BYN untuk bank selain BNB dan BSB, dikonversi ke BYN). Halaman depan publik ProxyLite masih mengiklankan PayPal, kripto, dan Payeer dan FAQ-nya menyebut QIWI, tetapi tidak satu pun yang muncul di akun kami."
-  source: "550fa0a40631"
+  text: "Saldo disimpan oleh ProxyLite; ditarik sesuai permintaan (diperiksa 2026-12-31)."
+  source: "d0cfe91ed828"
 proxylite.referral.bonus.referrer:
   text: "15% dari penghasilan mereka seumur hidup"
   source: "3168431b6644"
