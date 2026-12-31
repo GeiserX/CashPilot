@@ -231,3 +231,65 @@ async fn preview_honors_earned_counter_retired_accounts_and_exchange_rate_pricin
     );
     assert_eq!(body["before"]["unpriced"], json!([]));
 }
+
+#[tokio::test]
+async fn preview_allocates_confirmed_payout_once_across_streams() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO source_accounts (id, platform, source, account_id, retired) \
+             VALUES ('s1', 'honeygain', 'server', 'acct-1', 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO source_accounts (id, platform, source, account_id, retired) \
+             VALUES ('s2', 'honeygain', 'worker-1', 'acct-2', 0)",
+            [],
+        )
+        .unwrap();
+        for (date, bal, src, acct) in [
+            ("2026-12-01", 19.75, "server", "acct-1"),
+            ("2026-12-02", 0.0, "server", "acct-1"),
+            ("2026-12-01", 5.0, "worker-1", "acct-2"),
+            ("2026-12-02", 5.5, "worker-1", "acct-2"),
+        ] {
+            conn.execute(
+                "INSERT INTO earnings (platform, balance, currency, date, source, account_id) \
+                 VALUES ('honeygain', ?1, 'USD', ?2, ?3, ?4)",
+                rusqlite::params![bal, date, src, acct],
+            )
+            .unwrap();
+        }
+        conn.execute(
+            "INSERT INTO payouts (platform, amount, currency, confirmed, method, detected_at) \
+             VALUES ('honeygain', 20.0, 'USD', 1, 'paypal', '2026-12-02 10:00:00')",
+            [],
+        )
+        .unwrap();
+    });
+
+    let secret = Secret::new("preview-payout-secret");
+    let app = routes(store.clone(), &secret).layer(Extension(owner(1)));
+    let resp = app
+        .oneshot(
+            Request::post("/api/earnings/accounts/preview")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"ids": ["s1", "s2"], "scope": "history"}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 64 * 1024).await.unwrap()).unwrap();
+    // Before linking: s1 recovers 0.25 around the 20.00 payout, s2 earns 0.50 -> 0.75 total (never 20.75).
+    assert!(
+        (body["before"]["accrued_usd"].as_f64().unwrap_or(0.0) - 0.75).abs() < 1e-6,
+        "before.accrued_usd should be 0.75: {body}"
+    );
+}

@@ -1,7 +1,7 @@
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-use super::{Close, Day, Group, Provider, Reading, Rules, Stream};
+use super::{Close, Day, Group, Payout, Provider, Reading, Rules, Stream};
 
 pub type Amounts = BTreeMap<String, f64>;
 
@@ -236,7 +236,7 @@ impl Provider {
     ) -> Report {
         let mut report = Report::default();
         let balances = self.daily(rules, through, true);
-        let history = walk(&balances, rules, true, |pick, step| {
+        let history = walk(&balances, rules, &self.payouts, true, |pick, step| {
             let row = &pick.close.reading;
             let day = report.days.entry(row.day).or_default();
             *day.balances.entry(row.currency.clone()).or_default() += row.balance;
@@ -285,7 +285,7 @@ impl Provider {
         drop(history);
         drop(balances);
         let accruals = self.daily(rules, through, false);
-        walk(&accruals, rules, false, |pick, step| {
+        walk(&accruals, rules, &self.payouts, false, |pick, step| {
             let row = &pick.close.reading;
             let day = report.days.entry(row.day).or_default();
             if row.rate().is_none() && (matches!(gaps, PricingGaps::All) || row.currency != "GRASS")
@@ -315,10 +315,116 @@ struct Baseline<'a> {
     priced_counter: Option<f64>,
 }
 
-fn gain(before: &Reading, counter: Option<f64>, row: &Reading) -> f64 {
+/// One candidate balance-difference step that may absorb confirmed payouts.
+#[derive(Clone, Debug)]
+pub struct PayoutStep<'a> {
+    pub since: Day,
+    pub day: Day,
+    pub currency: &'a str,
+    pub raw_delta: f64,
+    pub prefer_server: bool,
+    pub tie_key: &'a str,
+}
+
+fn normalized_unit(unit: &str) -> &str {
+    let trimmed = unit.trim();
+    if trimmed.is_empty() { "USD" } else { trimmed }
+}
+
+/// Balance-difference gain with an allocated payout, snapping IEEE-754
+/// cancellation noise at zero while keeping real small native amounts.
+pub fn balance_gain(before: f64, after: f64, payout: f64) -> f64 {
+    if payout > 0.0 {
+        let raw = after + payout - before;
+        let tol = 8.0 * f64::EPSILON * (after.abs() + payout.abs() + before.abs());
+        if raw <= tol { 0.0 } else { raw }
+    } else {
+        (after - before).max(0.0)
+    }
+}
+
+/// Allocate each confirmed payout at most once to a covering balance-diff step
+/// in the same currency, preferring the step with the smallest (most negative)
+/// remaining delta so a payout is never counted twice or overstated.
+pub fn allocate_payouts(steps: &[PayoutStep<'_>], payouts: &[Payout]) -> Vec<f64> {
+    let mut assigned = vec![0.0_f64; steps.len()];
+    if steps.is_empty() || payouts.is_empty() {
+        return assigned;
+    }
+
+    struct Eligible {
+        payout_idx: usize,
+        amount: f64,
+        day: Day,
+        dropping_count: usize,
+        candidates: Vec<usize>,
+    }
+
+    let mut pending = Vec::new();
+    for (payout_idx, payout) in payouts.iter().enumerate() {
+        if !payout.amount.is_finite() || payout.amount <= 0.0 {
+            continue;
+        }
+        let unit = normalized_unit(&payout.currency);
+        let candidates: Vec<usize> = steps
+            .iter()
+            .enumerate()
+            .filter(|(_, step)| {
+                step.since < payout.day
+                    && payout.day <= step.day
+                    && normalized_unit(step.currency).eq_ignore_ascii_case(unit)
+            })
+            .map(|(idx, _)| idx)
+            .collect();
+        if candidates.is_empty() {
+            continue;
+        }
+        let dropping_count = candidates
+            .iter()
+            .filter(|&&idx| steps[idx].raw_delta < 0.0)
+            .count();
+        pending.push(Eligible {
+            payout_idx,
+            amount: payout.amount,
+            day: payout.day,
+            dropping_count,
+            candidates,
+        });
+    }
+
+    pending.sort_by(|a, b| {
+        (a.dropping_count == 0)
+            .cmp(&(b.dropping_count == 0))
+            .then_with(|| a.dropping_count.cmp(&b.dropping_count))
+            .then_with(|| b.amount.total_cmp(&a.amount))
+            .then_with(|| a.day.cmp(&b.day))
+            .then_with(|| a.payout_idx.cmp(&b.payout_idx))
+    });
+
+    for item in pending {
+        let best = item.candidates.into_iter().min_by(|&a, &b| {
+            let eff_a = steps[a].raw_delta + assigned[a];
+            let eff_b = steps[b].raw_delta + assigned[b];
+            eff_a
+                .total_cmp(&eff_b)
+                .then_with(|| (steps[a].day - steps[a].since).cmp(&(steps[b].day - steps[b].since)))
+                .then_with(|| (!steps[a].prefer_server).cmp(&(!steps[b].prefer_server)))
+                .then_with(|| steps[a].tie_key.cmp(steps[b].tie_key))
+                .then_with(|| steps[a].day.cmp(&steps[b].day))
+                .then_with(|| a.cmp(&b))
+        });
+        if let Some(idx) = best {
+            assigned[idx] += item.amount;
+        }
+    }
+
+    assigned
+}
+
+fn gain(before: &Reading, counter: Option<f64>, row: &Reading, payout: f64) -> f64 {
     match (counter, row.earned) {
         (Some(old), Some(new)) => (new - old).max(0.0),
-        _ => (row.balance - before.balance).max(0.0),
+        _ => balance_gain(before.balance, row.balance, payout),
     }
 }
 
@@ -354,12 +460,126 @@ impl<'a> Baselines<'a> {
 fn walk<'a>(
     days: &Days<'a>,
     rules: &Rules,
+    payouts: &[Payout],
     balances: bool,
     mut visit: impl FnMut(Pick<'a>, Option<Step>),
 ) -> Baselines<'a> {
-    let mut history = Baselines::default();
+    if payouts.is_empty() {
+        return walk_with_allocations(days, rules, balances, &[], &mut visit);
+    }
+
+    // Pass 1: discover every balance-difference step across all streams in this
+    // report so a provider-level payout can be allocated once to the best-matching
+    // step (including multi-day gaps) before computing final gains.
+    struct CandidateInfo<'a> {
+        visit_idx: usize,
+        since: Day,
+        day: Day,
+        currency: &'a str,
+        raw_delta: f64,
+        prefer_server: bool,
+        tie_key: String,
+    }
+
+    #[derive(Default)]
+    struct Discovery<'a>(BTreeMap<Series<'a>, Vec<(&'a Reading, bool)>>);
+
+    impl<'a> Discovery<'a> {
+        fn before(&self, key: Series<'a>, day: Day) -> Option<(&'a Reading, bool)> {
+            let rows = self.0.get(&key)?;
+            let end = rows.partition_point(|(old, _)| old.day < day);
+            rows[..end].last().copied()
+        }
+
+        fn opening(
+            &self,
+            rules: &Rules,
+            pick: Pick<'a>,
+            as_of: Day,
+            balances: bool,
+        ) -> Option<(&'a Reading, bool)> {
+            let timeline = rules.by_stream.get(pick.stream)?;
+            let (&boundary, _) = timeline.range(..=as_of).next_back()?;
+            if pick.close.reading.day < boundary {
+                return None;
+            }
+            let prior = series(rules, pick.stream, boundary.checked_sub(1)?, balances);
+            self.before(prior, boundary)
+        }
+    }
+
+    let mut discovery = Discovery::default();
+    let mut candidates = Vec::new();
+    let mut visit_idx = 0usize;
     for winners in days.values() {
         for (&key, &pick) in winners {
+            let row = &pick.close.reading;
+            let before = discovery
+                .0
+                .get(&key)
+                .and_then(|rows| rows.last())
+                .copied()
+                .or_else(|| discovery.opening(rules, pick, row.day, balances))
+                .filter(|(old, _)| old.currency == row.currency);
+            let mut has_counter = row.earned.is_some();
+            if let Some((old_row, old_has_counter)) = before {
+                if row.earned.is_none() && matches!(key, Series::Linked(_)) && old_has_counter {
+                    has_counter = true;
+                }
+                if !(old_has_counter && row.earned.is_some()) {
+                    let tie_key = match pick.stream.account_id() {
+                        Some(id) => format!("{}\0{id}", pick.stream.source()),
+                        None => pick.stream.source().to_owned(),
+                    };
+                    candidates.push(CandidateInfo {
+                        visit_idx,
+                        since: old_row.day,
+                        day: row.day,
+                        currency: &row.currency,
+                        raw_delta: row.balance - old_row.balance,
+                        prefer_server: pick.stream.source() == "server",
+                        tie_key,
+                    });
+                }
+            }
+            discovery.0.entry(key).or_default().push((row, has_counter));
+            visit_idx += 1;
+        }
+    }
+
+    let payout_steps: Vec<PayoutStep<'_>> = candidates
+        .iter()
+        .map(|c| PayoutStep {
+            since: c.since,
+            day: c.day,
+            currency: c.currency,
+            raw_delta: c.raw_delta,
+            prefer_server: c.prefer_server,
+            tie_key: &c.tie_key,
+        })
+        .collect();
+    let allocated = allocate_payouts(&payout_steps, payouts);
+    let mut per_visit = vec![0.0_f64; visit_idx];
+    for (c, amount) in candidates.iter().zip(allocated) {
+        per_visit[c.visit_idx] = amount;
+    }
+
+    walk_with_allocations(days, rules, balances, &per_visit, &mut visit)
+}
+
+fn walk_with_allocations<'a>(
+    days: &Days<'a>,
+    rules: &Rules,
+    balances: bool,
+    allocated_payouts: &[f64],
+    visit: &mut impl FnMut(Pick<'a>, Option<Step>),
+) -> Baselines<'a> {
+    let mut history = Baselines::default();
+    let mut visit_idx = 0usize;
+    for winners in days.values() {
+        for (&key, &pick) in winners {
+            let payout = allocated_payouts.get(visit_idx).copied().unwrap_or(0.0);
+            visit_idx += 1;
             let row = &pick.close.reading;
             let before = history
                 .0
@@ -374,9 +594,9 @@ fn walk<'a>(
                 priced_counter: row.earned,
             };
             let step = before.map(|old| {
-                let amount = gain(old.row, old.native_counter, row);
+                let amount = gain(old.row, old.native_counter, row, payout);
                 let rate = row.rate().filter(|_| old.row.rate().is_some());
-                let usd = rate.map(|price| gain(old.row, old.priced_counter, row) * price);
+                let usd = rate.map(|price| gain(old.row, old.priced_counter, row, payout) * price);
                 // A fallback balance can cover a missing server day. Advance
                 // the anchor by the gain already counted before settlement.
                 if row.earned.is_none() && matches!(key, Series::Linked(_)) {

@@ -1029,3 +1029,55 @@ async fn the_rows_and_the_total_are_of_the_same_readings() {
     assert_eq!(summary.breakdown[0].balance, 7.0);
     assert_eq!(summary.total, 7.0);
 }
+
+#[test]
+fn desktop_summary_recovers_earnings_around_recorded_payout_and_reverts_on_removal() {
+    let dir = TempDir::new().unwrap();
+    let h = started(
+        dir.path(),
+        vec![svc("honeygain", "Honeygain")],
+        NOW_MS,
+        &[],
+        &[],
+    );
+    // NOW_MS is 2026-11-02T12:00:00Z.
+    seed(
+        &h,
+        &[
+            ("honeygain", "", 10.0, "USD", "", "2026-10-31T10:00:00Z"),
+            ("honeygain", "", 19.75, "USD", "", "2026-11-01T10:00:00Z"),
+            ("honeygain", "", 0.0, "USD", "", "2026-11-02T10:00:00Z"),
+        ],
+    );
+    // Before recording payout: Nov 02 drop counts as 0.0, month is 0.0 (net 0 - 10 clamped).
+    let before = h.earnings.get_earnings_summary().unwrap();
+    assert_eq!(before.today, 0.0);
+    assert_eq!(before.month, 0.0);
+
+    // Record the 20.00 USD payout on 2026-11-02.
+    let recorded = h
+        .earnings
+        .record_payout_at("honeygain", 20.0, "USD", "PayPal", "2026-11-02", NOW_MS)
+        .unwrap();
+    let after = h.earnings.get_earnings_summary().unwrap();
+    assert!(
+        (after.today - 0.25).abs() < 1e-9,
+        "today should recover 0.25, got {}",
+        after.today
+    );
+    assert!(
+        (after.month - 10.0).abs() < 1e-9,
+        "month should recover 10.0, got {}",
+        after.month
+    );
+    assert!(
+        (after.daily.last().unwrap().amount - 0.25).abs() < 1e-9,
+        "daily last point should match today"
+    );
+
+    // Removing the payout reverts today and month back to 0.0.
+    h.earnings.remove_payout(recorded.id).unwrap();
+    let reverted = h.earnings.get_earnings_summary().unwrap();
+    assert_eq!(reverted.today, 0.0);
+    assert_eq!(reverted.month, 0.0);
+}

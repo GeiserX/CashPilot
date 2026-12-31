@@ -113,6 +113,38 @@ def run(command, cwd, count):
     return replies
 
 
+# Deliberate 4.0 deviation (rust/PLAN.md, CashPilot-s9ld): reference.py seeds one
+# confirmed 11 USD grass payout on 2026-11-30. 3.x ignores payouts in earned steps,
+# while 4.0 recovers them once per provider on balance-difference steps in the same
+# currency. counter-gap (cumulative earned counter) and quote-gap (XMR vs USD payout)
+# stay identical to 3.x.
+PAYOUT_LIFT_CASES = {"separate", "preview", "linked", "legacy", "legacy-linked", "backfill", "mixed"}
+
+
+def expected_rust_40(name, probe, left):
+    if name not in PAYOUT_LIFT_CASES or probe.name not in {"cashpilot", "accrual", "snap", "opening"}:
+        return left
+    adjusted = dict(left)
+    body = left["body"]
+    if probe.name in {"cashpilot", "opening"}:
+        # Replace the last Nov 30 grass earned step of 1 USD (server stream on ties) with 12 USD.
+        old = "2026-11-30,2026-11-29,earned,grass,USD,1,1,1,USD,1,1,\r\n"
+        new = "2026-11-30,2026-11-29,earned,grass,USD,12,1,12,USD,1,12,\r\n"
+        idx = body.rfind(old)
+        if idx < 0:
+            raise ValueError(f"expected Nov 30 grass earned row in {body!r}")
+        adjusted["body"] = body[:idx] + new + body[idx + len(old) :]
+    else:
+        gain = CASES[name]
+        old = f"2026-11-30 00:00:00,,,{gain},USD,,,{gain},USD,reward,CashPilot: grass earnings, 2026-11-01 to 2026-11-30,\r\n"
+        new_gain = gain + 11
+        new = f"2026-11-30 00:00:00,,,{new_gain},USD,,,{new_gain},USD,reward,CashPilot: grass earnings, 2026-11-01 to 2026-11-30,\r\n"
+        if old not in body:
+            raise ValueError(f"expected grass accrual row {old!r} in {body!r}")
+        adjusted["body"] = body.replace(old, new, 1)
+    return adjusted
+
+
 def replay(source, candidate, name):
     requests = list(probes(name))
     paths = [probe.path for probe in requests]
@@ -128,7 +160,13 @@ def replay(source, candidate, name):
     for probe, left, right in zip(requests, expected, actual, strict=True):
         try:
             check_rows(name, probe, left["body"])
-            INCOME["compare"](probe, left, right)
+            target = expected_rust_40(name, probe, left)
+            if target is not left:
+                print(
+                    f"Known 4.0 difference {name} GET {probe.path}: confirmed 11 USD Nov 30 payout added once to grass earned",
+                    flush=True,
+                )
+            INCOME["compare"](probe, target, right)
         except (KeyError, TypeError, ValueError, AttributeError, csv.Error) as exc:
             raise SystemExit(f"{name} GET {probe.path} failed: {exc}") from exc
     print(f"{name} matched {len(paths)} responses, grass native gain {CASES[name]}", flush=True)

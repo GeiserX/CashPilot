@@ -1,0 +1,557 @@
+//! Regression tests for counting earnings around confirmed payouts (CashPilot-s9ld).
+use cashpilot_account_history::load;
+use cashpilot_account_schema::upgrade;
+use cashpilot_earnings::Day;
+use cashpilot_store_server::{CredentialMigration::SkipForCompatibility, migrate};
+use rusqlite::{Connection, params};
+use tempfile::{TempDir, tempdir};
+
+const DEC_1: Day = 20_788; // 2026-12-01
+const DEC_31: Day = 20_818; // 2026-12-31
+const NOV_22: Day = 20_779; // 2026-11-22 (40 days through Dec 31)
+
+fn db() -> (TempDir, Connection) {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("server.db");
+    migrate(&path, SkipForCompatibility).unwrap();
+    let mut conn = Connection::open(path).unwrap();
+    upgrade(&mut conn).unwrap();
+    (dir, conn)
+}
+
+fn insert_reading(
+    conn: &Connection,
+    platform: &str,
+    source: &str,
+    account_id: &str,
+    day: Day,
+    balance: f64,
+    currency: &str,
+    fx_rate_usd: Option<f64>,
+    earned: Option<f64>,
+) {
+    conn.execute(
+        "INSERT INTO earnings(platform, source, account_id, date, balance, currency, fx_rate_usd, earned)
+         VALUES (?1, ?2, ?3, date(?4 * 86400, 'unixepoch'), ?5, ?6, ?7, ?8)
+         ON CONFLICT(platform, source, account_id, date) DO UPDATE SET
+           balance = excluded.balance,
+           currency = excluded.currency,
+           fx_rate_usd = excluded.fx_rate_usd,
+           earned = excluded.earned",
+        params![
+            platform,
+            source,
+            account_id,
+            day,
+            balance,
+            currency,
+            fx_rate_usd,
+            earned
+        ],
+    )
+    .unwrap();
+}
+
+fn insert_payout(
+    conn: &Connection,
+    platform: &str,
+    amount: f64,
+    currency: &str,
+    confirmed: i64,
+    detected_at: &str,
+) -> i64 {
+    conn.execute(
+        "INSERT INTO payouts(platform, amount, currency, confirmed, method, detected_at)
+         VALUES (?1, ?2, ?3, ?4, 'paypal', ?5)",
+        params![platform, amount, currency, confirmed, detected_at],
+    )
+    .unwrap();
+    conn.last_insert_rowid()
+}
+
+fn december_usd(conn: &Connection, platform: &str) -> f64 {
+    let ledger = load(conn).unwrap();
+    let report = ledger.report(platform, DEC_31);
+    report
+        .days
+        .range(DEC_1..=DEC_31)
+        .filter_map(|(_, f)| f.accrued_usd)
+        .sum()
+}
+
+fn approx(actual: f64, expected: f64, label: &str) {
+    assert!(
+        (actual - expected).abs() < 1e-9,
+        "{label}: expected {expected:.4}, got {actual:.4}"
+    );
+}
+
+#[test]
+fn six_forty_day_cases_recover_recorded_payouts_to_50_45() {
+    let (_dir, conn) = db();
+
+    // Case 1 (manual_20): earns 0.25/day all 40 days; manual 20.00 typed in on Dec 10.
+    // Hand Dec = 7.75; before fix = 7.50 (missing 0.25); after fix = 7.75.
+    let mut bal = 15.25;
+    for day in NOV_22..=DEC_31 {
+        bal += 0.25;
+        if day == DEC_1 + 9 {
+            bal -= 20.00;
+            insert_payout(&conn, "manual_20", 20.00, "USD", 1, "2026-12-10 12:00:00");
+        }
+        insert_reading(
+            &conn,
+            "manual_20",
+            "server",
+            "",
+            day,
+            bal,
+            "USD",
+            None,
+            None,
+        );
+    }
+
+    // Case 2 (detected_10): earns 0.40/day all 40 days; 10.00 detected and confirmed on Dec 10.
+    // Hand Dec = 12.40; before fix = 12.00 (missing 0.40); after fix = 12.40.
+    let mut bal = 2.40;
+    for day in NOV_22..=DEC_31 {
+        bal += 0.40;
+        if day == DEC_1 + 9 {
+            bal -= 10.00;
+            insert_payout(
+                &conn,
+                "detected_10",
+                10.00,
+                "USD",
+                1,
+                "2026-12-10 14:30:00.123",
+            );
+        }
+        insert_reading(
+            &conn,
+            "detected_10",
+            "server",
+            "",
+            day,
+            bal,
+            "USD",
+            None,
+            None,
+        );
+    }
+
+    // Case 3 (unrecorded_12): earns 0.30/day all 40 days; 12.00 payout NEVER confirmed/recorded.
+    // Hand Dec = 9.30; before fix = 9.00; after fix stays 9.00 (missing 0.30).
+    let mut bal = 6.30;
+    for day in NOV_22..=DEC_31 {
+        bal += 0.30;
+        if day == DEC_1 + 9 {
+            bal -= 12.00;
+            // Pending unconfirmed row must NOT count.
+            insert_payout(
+                &conn,
+                "unrecorded_12",
+                12.00,
+                "USD",
+                0,
+                "2026-12-10 14:30:00",
+            );
+        }
+        insert_reading(
+            &conn,
+            "unrecorded_12",
+            "server",
+            "",
+            day,
+            bal,
+            "USD",
+            None,
+            None,
+        );
+    }
+
+    // Case 4 (control): no payout; earns 0.10/day Dec 1..21 = 2.10.
+    // Hand Dec = 2.10; before fix = 2.10; after fix = 2.10.
+    let mut bal = 1.00;
+    for day in NOV_22..=DEC_31 {
+        if (DEC_1..DEC_1 + 21).contains(&day) {
+            bal += 0.10;
+        }
+        insert_reading(&conn, "control", "server", "", day, bal, "USD", None, None);
+    }
+
+    // Case 5 (gap_5): 5.00 paid on Dec 12 during four days without readings (Dec 11..13 missing).
+    // Dec 1..10: +0.10/day (1.00), Dec 11..14: +1.00 earned and -5.00 paid, Dec 15..31: +0.10/day (1.70).
+    // Hand Dec = 3.70; before fix = 2.70 (missing 1.00); after fix = 3.70.
+    let mut bal = 3.00;
+    for day in NOV_22..=DEC_31 {
+        if day < DEC_1 {
+            insert_reading(&conn, "gap_5", "server", "", day, bal, "USD", None, None);
+        } else if day <= DEC_1 + 9 {
+            bal += 0.10;
+            insert_reading(&conn, "gap_5", "server", "", day, bal, "USD", None, None);
+        } else if day < DEC_1 + 13 {
+            // 3 missing days (Dec 11, 12, 13); 4-day step Dec 10 -> Dec 14.
+            if day == DEC_1 + 11 {
+                insert_payout(&conn, "gap_5", 5.00, "USD", 1, "2026-12-12 12:00:00");
+            }
+        } else if day == DEC_1 + 13 {
+            bal = bal + 1.00 - 5.00;
+            insert_reading(&conn, "gap_5", "server", "", day, bal, "USD", None, None);
+        } else {
+            bal += 0.10;
+            insert_reading(&conn, "gap_5", "server", "", day, bal, "USD", None, None);
+        }
+    }
+
+    // Case 6 (small_030): earns 0.50/day all December (15.50), with 0.30 paid on Dec 15
+    // (smaller than that day's 0.50, so balance still rises by 0.20).
+    // Hand Dec = 15.50; before fix = 15.20 (missing 0.30); after fix = 15.50.
+    let mut bal = 1.00;
+    for day in NOV_22..=DEC_31 {
+        if day >= DEC_1 {
+            bal += 0.50;
+            if day == DEC_1 + 14 {
+                bal -= 0.30;
+                insert_payout(&conn, "small_030", 0.30, "USD", 1, "2026-12-15 12:00:00");
+            }
+        }
+        insert_reading(
+            &conn,
+            "small_030",
+            "server",
+            "",
+            day,
+            bal,
+            "USD",
+            None,
+            None,
+        );
+    }
+
+    let c1 = december_usd(&conn, "manual_20");
+    let c2 = december_usd(&conn, "detected_10");
+    let c3 = december_usd(&conn, "unrecorded_12");
+    let c4 = december_usd(&conn, "control");
+    let c5 = december_usd(&conn, "gap_5");
+    let c6 = december_usd(&conn, "small_030");
+    let total = c1 + c2 + c3 + c4 + c5 + c6;
+
+    approx(c1, 7.75, "case 1 manual 20.00");
+    approx(c2, 12.40, "case 2 detected+confirmed 10.00");
+    approx(c3, 9.00, "case 3 unrecorded 12.00 stays missing 0.30");
+    approx(c4, 2.10, "case 4 control");
+    approx(c5, 3.70, "case 5 5.00 paid during 4-day gap");
+    approx(c6, 15.50, "case 6 0.30 paid smaller than 0.50 day");
+    approx(total, 50.45, "December total");
+
+    // Days-to-minimum daily rate for manual_20 must be exact 0.25/day across Dec 1..31.
+    let ledger = load(&conn).unwrap();
+    let rate = ledger
+        .report("manual_20", DEC_31)
+        .daily_rate("USD", DEC_1)
+        .unwrap();
+    approx(rate, 0.25, "daily_rate recovers payout day");
+}
+
+#[test]
+fn payout_recorded_later_and_removed_again_updates_earned_immediately() {
+    let (_dir, conn) = db();
+    insert_reading(&conn, "hg", "server", "", DEC_1, 19.75, "USD", None, None);
+    insert_reading(
+        &conn,
+        "hg",
+        "server",
+        "",
+        DEC_1 + 1,
+        0.00,
+        "USD",
+        None,
+        None,
+    );
+
+    approx(december_usd(&conn, "hg"), 0.0, "before recording payout");
+
+    // Recorded later as a pending payout -> still 0.0.
+    let id = insert_payout(&conn, "hg", 20.00, "USD", 0, "2026-12-02 12:00:00");
+    approx(
+        december_usd(&conn, "hg"),
+        0.0,
+        "pending payout does not count",
+    );
+
+    // Confirmed later -> recovers 0.25 immediately.
+    conn.execute(
+        "UPDATE payouts SET confirmed = 1, confirmed_at = '2026-12-10 09:00:00' WHERE id = ?1",
+        [id],
+    )
+    .unwrap();
+    approx(december_usd(&conn, "hg"), 0.25, "after confirming payout");
+
+    // Removed again -> reverts to 0.0 immediately.
+    conn.execute("DELETE FROM payouts WHERE id = ?1", [id])
+        .unwrap();
+    approx(december_usd(&conn, "hg"), 0.0, "after removing payout");
+}
+
+#[test]
+fn two_payouts_between_two_readings_both_apply() {
+    let (_dir, conn) = db();
+    insert_reading(&conn, "hg", "server", "", DEC_1, 20.00, "USD", None, None);
+    insert_reading(
+        &conn,
+        "hg",
+        "server",
+        "",
+        DEC_1 + 4,
+        1.50,
+        "USD",
+        None,
+        None,
+    );
+    insert_payout(&conn, "hg", 10.00, "USD", 1, "2026-12-02 10:00:00");
+    insert_payout(&conn, "hg", 10.00, "USD", 1, "2026-12-04 10:00:00");
+
+    approx(december_usd(&conn, "hg"), 1.50, "two payouts in one gap");
+}
+
+#[test]
+fn payout_in_other_currency_never_adds_to_reading() {
+    let (_dir, conn) = db();
+    insert_reading(&conn, "hg", "server", "", DEC_1, 19.75, "USD", None, None);
+    insert_reading(
+        &conn,
+        "hg",
+        "server",
+        "",
+        DEC_1 + 1,
+        0.00,
+        "USD",
+        None,
+        None,
+    );
+    insert_payout(&conn, "hg", 20.00, "EUR", 1, "2026-12-02 12:00:00");
+
+    approx(
+        december_usd(&conn, "hg"),
+        0.0,
+        "EUR payout must not be added to USD reading",
+    );
+}
+
+#[test]
+fn multiple_accounts_and_sources_never_double_count_one_payout() {
+    let (_dir, conn) = db();
+    let acc_a = "00000000-0000-4000-8000-000000000001";
+    let acc_b = "00000000-0000-4000-8000-000000000002";
+
+    // Account A cashed out 20.00 after earning 0.25; Account B earned 0.50 with no payout.
+    insert_reading(
+        &conn, "hg", "server", acc_a, DEC_1, 19.75, "USD", None, None,
+    );
+    insert_reading(
+        &conn,
+        "hg",
+        "server",
+        acc_a,
+        DEC_1 + 1,
+        0.00,
+        "USD",
+        None,
+        None,
+    );
+    insert_reading(
+        &conn, "hg", "desktop", acc_b, DEC_1, 5.00, "USD", None, None,
+    );
+    insert_reading(
+        &conn,
+        "hg",
+        "desktop",
+        acc_b,
+        DEC_1 + 1,
+        5.50,
+        "USD",
+        None,
+        None,
+    );
+    insert_payout(&conn, "hg", 20.00, "USD", 1, "2026-12-02 12:00:00");
+
+    approx(
+        december_usd(&conn, "hg"),
+        0.75,
+        "payout attributed to dropping account only",
+    );
+
+    // Two unlinked sources seeing the exact same drop still count the payout once.
+    insert_reading(&conn, "dup", "server", "", DEC_1, 19.75, "USD", None, None);
+    insert_reading(
+        &conn,
+        "dup",
+        "server",
+        "",
+        DEC_1 + 1,
+        0.00,
+        "USD",
+        None,
+        None,
+    );
+    insert_reading(&conn, "dup", "desktop", "", DEC_1, 19.75, "USD", None, None);
+    insert_reading(
+        &conn,
+        "dup",
+        "desktop",
+        "",
+        DEC_1 + 1,
+        0.00,
+        "USD",
+        None,
+        None,
+    );
+    insert_payout(&conn, "dup", 20.00, "USD", 1, "2026-12-02 12:00:00");
+
+    approx(
+        december_usd(&conn, "dup"),
+        0.25,
+        "two unlinked sources never count one payout twice",
+    );
+}
+
+#[test]
+fn same_second_and_timezone_month_edges_align_in_utc() {
+    let (_dir, conn) = db();
+
+    // Payout at exact midnight 2026-12-01 00:00:00 belongs to (Nov 30, Dec 1] -> December.
+    insert_reading(
+        &conn,
+        "midnight",
+        "server",
+        "",
+        DEC_1 - 1,
+        19.75,
+        "USD",
+        None,
+        None,
+    );
+    insert_reading(
+        &conn, "midnight", "server", "", DEC_1, 0.00, "USD", None, None,
+    );
+    insert_reading(
+        &conn,
+        "midnight",
+        "server",
+        "",
+        DEC_1 + 1,
+        0.50,
+        "USD",
+        None,
+        None,
+    );
+    insert_payout(&conn, "midnight", 20.00, "USD", 1, "2026-12-01 00:00:00");
+
+    approx(
+        december_usd(&conn, "midnight"),
+        0.75,
+        "midnight payout counted once on Dec 1, not Dec 2",
+    );
+
+    // Offset +02:00: 2026-12-01T00:30:00+02:00 is 2026-11-30 22:30:00 UTC -> November, NOT December.
+    insert_reading(
+        &conn,
+        "east",
+        "server",
+        "",
+        DEC_1 - 2,
+        19.75,
+        "USD",
+        None,
+        None,
+    );
+    insert_reading(
+        &conn,
+        "east",
+        "server",
+        "",
+        DEC_1 - 1,
+        0.00,
+        "USD",
+        None,
+        None,
+    );
+    insert_reading(&conn, "east", "server", "", DEC_1, 0.50, "USD", None, None);
+    insert_payout(&conn, "east", 20.00, "USD", 1, "2026-12-01T00:30:00+02:00");
+
+    approx(
+        december_usd(&conn, "east"),
+        0.50,
+        "positive offset crossing midnight stays in November",
+    );
+
+    // Offset -05:00: 2026-11-30T23:30:00-05:00 is 2026-12-01 04:30:00 UTC -> December, NOT November.
+    insert_reading(
+        &conn,
+        "west",
+        "server",
+        "",
+        DEC_1 - 2,
+        19.00,
+        "USD",
+        None,
+        None,
+    );
+    insert_reading(
+        &conn,
+        "west",
+        "server",
+        "",
+        DEC_1 - 1,
+        19.75,
+        "USD",
+        None,
+        None,
+    );
+    insert_reading(&conn, "west", "server", "", DEC_1, 0.00, "USD", None, None);
+    insert_payout(&conn, "west", 20.00, "USD", 1, "2026-11-30T23:30:00-05:00");
+
+    approx(
+        december_usd(&conn, "west"),
+        0.25,
+        "negative offset crossing midnight lands in December",
+    );
+}
+
+#[test]
+fn cumulative_earned_counter_never_double_counts_payout() {
+    let (_dir, conn) = db();
+    // Mysterium-like cumulative earned counter already includes settlements.
+    insert_reading(
+        &conn,
+        "mysterium",
+        "server",
+        "",
+        DEC_1,
+        10.0,
+        "MYST",
+        Some(0.25),
+        Some(10.0),
+    );
+    insert_reading(
+        &conn,
+        "mysterium",
+        "server",
+        "",
+        DEC_1 + 1,
+        2.0,
+        "MYST",
+        Some(0.25),
+        Some(12.0),
+    );
+    insert_payout(&conn, "mysterium", 10.0, "MYST", 1, "2026-12-02 12:00:00");
+
+    // 2.0 MYST * 0.25 = 0.50 USD, never (2.0 + 10.0) * 0.25.
+    approx(
+        december_usd(&conn, "mysterium"),
+        0.50,
+        "earned counter must not add payout again",
+    );
+}

@@ -1452,6 +1452,46 @@ fn heartbeat_account(store: &ServerStore, today: Day) -> Option<Account> {
             }
         }
 
+        let has_payouts: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'payouts')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        if has_payouts
+            && let Ok(mut pstmt) = conn.prepare(
+                "SELECT platform, amount, COALESCE(currency, 'USD'), COALESCE(detected_at, '') \
+                 FROM payouts WHERE COALESCE(confirmed, 0) != 0 ORDER BY detected_at, id",
+            )
+            && let Ok(prows) = pstmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, f64>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            })
+        {
+            for (platform, amount, raw_currency, detected_at) in prows.flatten() {
+                if let Some(day) = cashpilot_earnings::parse_utc_day(&detected_at) {
+                    let currency = if raw_currency.trim().is_empty() {
+                        "USD".to_owned()
+                    } else {
+                        raw_currency
+                    };
+                    let _ = ledger.add_payout(
+                        &platform,
+                        cashpilot_earnings::Payout {
+                            day,
+                            amount,
+                            currency,
+                        },
+                    );
+                }
+            }
+        }
+
         // Which platforms run on more than one worker, counted across the fleet
         // (`app/main.py:15806-15815`): each worker counts a slug once.
         let mut running_on: BTreeMap<String, usize> = BTreeMap::new();

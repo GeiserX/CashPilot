@@ -60,7 +60,13 @@ November 2026 with the export clock fixed at 15 December 2026 UTC.
   prior opening, an unfinished month (400) and missing GBP quotes (502).
 - Each file uses one confirmed November payout of USD 11, an unconfirmed
   payment and a confirmed December payment. Only the November confirmation
-  belongs in the cash export. Accrual excludes every payout.
+  belongs in the cash export. As a deliberate 4.0 difference from 3.x
+  (recorded in `rust/PLAN.md`), Rust recovers the confirmed November USD 11
+  payout once on `grass` balance-difference steps in USD (`separate`,
+  `preview`, `linked`, `legacy`, `legacy-linked`, `backfill`, `mixed`), while
+  `counter-gap` (cumulative `earned` counter) and `quote-gap` (XMR readings vs
+  USD payout) match 3.x verbatim. The driver checks both the 3.x reference and
+  the expected 4.0 difference explicitly.
 
 The expected total is 31 GETs. The original income HTTP comparator checks
 status, download headers, synthetic owner audit events and complete UTF-8

@@ -277,7 +277,7 @@ impl EarningsApp {
         // comes for a service that ended, so its window stands still at its last one: the
         // balance does not drop out when it gets old.
         let mut ended_since: BTreeMap<String, Day> = BTreeMap::new();
-        let (mut closes, mut accounts, pool_rows) = self
+        let (mut closes, mut accounts, pool_rows, raw_payouts) = self
             .app
             .with_store(|s| {
                 let closes = cashpilot_readings::load_desktop(s).unwrap_or_default();
@@ -290,6 +290,7 @@ impl EarningsApp {
                     }
                 }
                 let accounts = store::list_latest_account_balances(s.connection());
+                let raw_payouts = store::list_payouts(s.connection(), "").unwrap_or_default();
                 let mut pools: BTreeMap<String, Vec<PoolRow>> = BTreeMap::new();
                 for (stream, reading) in &closes {
                     let slug = stream.platform();
@@ -307,7 +308,7 @@ impl EarningsApp {
                         .collect();
                     pools.insert(slug.to_owned(), rows);
                 }
-                (closes, accounts, pools)
+                (closes, accounts, pools, raw_payouts)
             })
             .unwrap_or_default();
 
@@ -445,8 +446,37 @@ impl EarningsApp {
             .filter(|(s, _)| !pool_rows.contains_key(s.platform()))
             .collect();
         let pools: Vec<PoolRow> = pool_rows.into_values().flatten().collect();
+        let payout_entries: Vec<(String, Day, f64, String)> = raw_payouts
+            .iter()
+            .filter_map(|p| {
+                let day = cashpilot_earnings::parse_utc_day(&p.paid_on)?;
+                let unit = self.catalog.get(&p.platform).map_or_else(
+                    || p.currency.clone(),
+                    |svc| svc.cashout.canonical_currency(&p.currency),
+                );
+                Some((p.platform.clone(), day, p.amount, unit))
+            })
+            .collect();
+        let period_payouts: Vec<cashpilot_desktop_periods::DesktopPayout<'_>> = payout_entries
+            .iter()
+            .map(
+                |(platform, day, amount, currency)| cashpilot_desktop_periods::DesktopPayout {
+                    platform,
+                    day: *day,
+                    amount: *amount,
+                    currency,
+                },
+            )
+            .collect();
         let rates = self.exchange.pricing_rates();
-        if let Ok(p) = cashpilot_desktop_periods::project(&rows, &pools, today, &rates, &disp) {
+        if let Ok(p) = cashpilot_desktop_periods::project_with_payouts(
+            &rows,
+            &pools,
+            &period_payouts,
+            today,
+            &rates,
+            &disp,
+        ) {
             summary.today = p.today;
             summary.today_change = p.today_change;
             summary.month = p.month;

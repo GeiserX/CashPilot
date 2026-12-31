@@ -146,5 +146,41 @@ fn replay(db: &Connection) -> Result<Ledger, Error> {
     for account in accounts.into_values().filter(|a| a.retired) {
         ledger.retire(&account.stream).map_err(Error::Ledger)?;
     }
+
+    let has_payouts: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'payouts')",
+        [],
+        |row| row.get(0),
+    )?;
+    if has_payouts {
+        let mut stmt = db.prepare(
+            "SELECT platform, amount, COALESCE(currency, 'USD'), COALESCE(detected_at, '')
+             FROM main.payouts
+             WHERE COALESCE(confirmed, 0) != 0
+             ORDER BY detected_at, id",
+        )?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let platform: String = row.get(0)?;
+            let amount: f64 = row.get(1)?;
+            let raw_currency: String = row.get(2)?;
+            let detected_at: String = row.get(3)?;
+            let currency = if raw_currency.trim().is_empty() {
+                "USD".to_owned()
+            } else {
+                raw_currency
+            };
+            if let Some(day) = cashpilot_earnings::parse_utc_day(&detected_at) {
+                let _ = ledger.add_payout(
+                    &platform,
+                    cashpilot_earnings::Payout {
+                        day,
+                        amount,
+                        currency,
+                    },
+                );
+            }
+        }
+    }
     Ok(ledger)
 }

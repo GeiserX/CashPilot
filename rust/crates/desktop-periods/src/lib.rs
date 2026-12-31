@@ -4,11 +4,22 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use cashpilot_desktop_pools::PeriodIndex;
-use cashpilot_earnings::{Day, Reading, Stream};
+use cashpilot_earnings::{
+    Day, Payout, PayoutStep, Reading, Stream, allocate_payouts, balance_gain,
+};
 use cashpilot_pricing::Rates;
 use cashpilot_readings::PoolRow;
 use chrono::{DateTime, Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
+
+/// One confirmed payout for Desktop period projection.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DesktopPayout<'a> {
+    pub platform: &'a str,
+    pub day: Day,
+    pub amount: f64,
+    pub currency: &'a str,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Periods {
@@ -71,6 +82,20 @@ pub fn project(
     rates: &Rates,
     display: &str,
 ) -> Result<Periods, Error> {
+    project_with_payouts(rows, pools, &[], today, rates, display)
+}
+
+/// Like [`project`], also recovering earnings around confirmed Desktop payouts.
+/// Each payout is allocated at most once per window across same-currency steps
+/// whose closing reading advances past the opening reading.
+pub fn project_with_payouts(
+    rows: &[(Stream, Reading)],
+    pools: &[PoolRow],
+    payouts: &[DesktopPayout<'_>],
+    today: Day,
+    rates: &Rates,
+    display: &str,
+) -> Result<Periods, Error> {
     let before_month = today - Day::from(date(today)?.day());
     let before_previous = before_month - Day::from(date(before_month)?.day());
     // Desktop fetches the previous month's baseline plus seven days of history.
@@ -86,6 +111,24 @@ pub fn project(
                 .push(reading);
         }
     }
+    let mut payouts_by_platform: BTreeMap<&str, Vec<Payout>> = BTreeMap::new();
+    for p in payouts {
+        if p.amount.is_finite() && p.amount > 0.0 && !p.platform.trim().is_empty() {
+            let unit = p.currency.trim();
+            payouts_by_platform
+                .entry(p.platform)
+                .or_default()
+                .push(Payout {
+                    day: p.day,
+                    amount: p.amount,
+                    currency: if unit.is_empty() {
+                        "USD".into()
+                    } else {
+                        unit.to_ascii_uppercase()
+                    },
+                });
+        }
+    }
     // A chart needs 32 windows. Reuse one index and borrow the pool rows.
     let retained = pools.iter().filter(|row| row.reading.day >= cutoff);
     let latest = closes
@@ -97,8 +140,19 @@ pub fn project(
     let index = PeriodIndex::new(retained);
 
     let delta = |from: Day, to: Day| {
+        struct Pending<'a> {
+            since: Day,
+            day: Day,
+            unit: &'a str,
+            open_bal: f64,
+            close_bal: f64,
+            start_disp: f64,
+            end_disp: f64,
+            tie_key: &'a str,
+        }
         let mut sum = 0.0;
-        for history in closes.values() {
+        let mut by_platform: BTreeMap<&str, Vec<Pending<'_>>> = BTreeMap::new();
+        for (&(platform, account), history) in &closes {
             let (Some(open), Some(close)) = (as_of(history, from), as_of(history, to)) else {
                 continue;
             };
@@ -111,9 +165,53 @@ pub fn project(
             let Some(end) = rates.to_display(close.balance, &close.currency, display) else {
                 continue;
             };
-            sum += (end - start).max(0.0);
+            let has_payouts = payouts_by_platform
+                .get(platform)
+                .is_some_and(|list| !list.is_empty());
+            if has_payouts && open.day < close.day {
+                by_platform.entry(platform).or_default().push(Pending {
+                    since: open.day,
+                    day: close.day,
+                    unit: &open.currency,
+                    open_bal: open.balance,
+                    close_bal: close.balance,
+                    start_disp: start,
+                    end_disp: end,
+                    tie_key: account.unwrap_or(""),
+                });
+            } else {
+                sum += (end - start).max(0.0);
+            }
         }
-        sum + index.delta(from, to, |value, unit| {
+        for (platform, items) in by_platform {
+            let platform_payouts = payouts_by_platform
+                .get(platform)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            let steps: Vec<PayoutStep<'_>> = items
+                .iter()
+                .map(|item| PayoutStep {
+                    since: item.since,
+                    day: item.day,
+                    currency: item.unit,
+                    raw_delta: item.close_bal - item.open_bal,
+                    prefer_server: false,
+                    tie_key: item.tie_key,
+                })
+                .collect();
+            let allocated = allocate_payouts(&steps, platform_payouts);
+            for (item, payout) in items.iter().zip(allocated) {
+                if payout > 0.0 {
+                    let native = balance_gain(item.open_bal, item.close_bal, payout);
+                    if let Some(disp) = rates.to_display(native, item.unit, display) {
+                        sum += disp;
+                    }
+                } else {
+                    sum += (item.end_disp - item.start_disp).max(0.0);
+                }
+            }
+        }
+        sum + index.delta_with_payouts(from, to, &payouts_by_platform, |value, unit| {
             rates.to_display(value, unit, display)
         })
     };

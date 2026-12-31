@@ -585,6 +585,46 @@ fn live_earnings_window(
             }
         }
 
+        let has_payouts: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'payouts')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(false);
+        if has_payouts {
+            let mut pstmt = conn.prepare(
+                "SELECT platform, amount, COALESCE(currency, 'USD'), COALESCE(detected_at, '') \
+                 FROM payouts WHERE COALESCE(confirmed, 0) != 0 ORDER BY detected_at, id",
+            )?;
+            let prows = pstmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, f64>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            })?;
+            for row in prows {
+                let (platform, amount, raw_currency, detected_at) = row?;
+                if let Some(day) = cashpilot_earnings::parse_utc_day(&detected_at) {
+                    let currency = if raw_currency.trim().is_empty() {
+                        "USD".to_owned()
+                    } else {
+                        raw_currency
+                    };
+                    let _ = ledger.add_payout(
+                        &platform,
+                        cashpilot_earnings::Payout {
+                            day,
+                            amount,
+                            currency,
+                        },
+                    );
+                }
+            }
+        }
+
         let mut earned = Map::new();
         let mut measured = Vec::new();
         let mut covered_days = Map::new();

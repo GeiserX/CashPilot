@@ -1,4 +1,4 @@
-use cashpilot_desktop_periods::{Error, Point, project};
+use cashpilot_desktop_periods::{DesktopPayout, Error, Point, project, project_with_payouts};
 use cashpilot_earnings::{Day, Reading, Stream};
 use cashpilot_pricing::Rates;
 use cashpilot_readings::{DESKTOP_SOURCE, PoolRow};
@@ -168,4 +168,127 @@ fn unassigned_pools_need_a_retained_baseline_for_each_window() {
     // "new" has a prior close for today, but none before March.
     assert_eq!(result.today, 10.0);
     assert_eq!((result.month, result.month_change), (6.0, 50.0));
+}
+
+#[test]
+fn payouts_recover_daily_and_monthly_earnings_without_double_counting() {
+    // Dec 2026: Nov 30 is day 20787, Dec 10 is 20797, Dec 14 is 20801, Dec 15 is 20802.
+    let nov30 = 20_787;
+    let dec10 = nov30 + 10;
+    let dec11 = nov30 + 11;
+    let dec14 = nov30 + 14;
+    let dec15 = nov30 + 15;
+    let rows = [
+        // Case 1: drop on payout day (19.75 -> 0.00 with 20.00 payout = 0.25 earned).
+        close("manual", None, nov30, 12.25, "USD"),
+        close("manual", None, dec10, 19.75, "USD"),
+        close("manual", None, dec11, 0.0, "USD"),
+        close("manual", None, dec15, 0.0, "USD"),
+        // Case 5: 5.00 payout during 4-day gap without readings (10.0 -> 6.0 = 1.0 earned).
+        close("gap", None, nov30, 10.0, "USD"),
+        close("gap", None, dec10, 10.0, "USD"),
+        close("gap", None, dec14, 6.0, "USD"),
+        close("gap", None, dec15, 6.0, "USD"),
+        // Case 6: small payout (0.30) smaller than day's 0.50 earnings (10.0 -> 10.20).
+        close("small", None, nov30, 10.0, "USD"),
+        close("small", None, dec14, 10.0, "USD"),
+        close("small", None, dec15, 10.20, "USD"),
+        // Wrong-currency payout must be ignored.
+        close("wrong_ccy", None, nov30, 10.0, "USD"),
+        close("wrong_ccy", None, dec14, 10.0, "USD"),
+        close("wrong_ccy", None, dec15, 5.0, "USD"),
+        // Multi-account: one payout allocates once to the dropping account only.
+        close("multi", A, nov30, 10.0, "USD"),
+        close("multi", A, dec14, 10.0, "USD"),
+        close("multi", A, dec15, 0.25, "USD"),
+        close("multi", B, nov30, 5.0, "USD"),
+        close("multi", B, dec14, 5.0, "USD"),
+        close("multi", B, dec15, 5.50, "USD"),
+    ];
+    let payouts = [
+        DesktopPayout {
+            platform: "manual",
+            day: dec11,
+            amount: 20.0,
+            currency: "USD",
+        },
+        DesktopPayout {
+            platform: "gap",
+            day: dec12(nov30),
+            amount: 5.0,
+            currency: "USD",
+        },
+        DesktopPayout {
+            platform: "small",
+            day: dec15,
+            amount: 0.30,
+            currency: "USD",
+        },
+        DesktopPayout {
+            platform: "wrong_ccy",
+            day: dec15,
+            amount: 10.0,
+            currency: "EUR",
+        },
+        DesktopPayout {
+            platform: "multi",
+            day: dec15,
+            amount: 10.0,
+            currency: "USD",
+        },
+    ];
+    let result =
+        project_with_payouts(&rows, &[], &payouts, dec15, &Rates::default(), "USD").unwrap();
+    // Gap days (dec11, dec12, dec13) must not count the gap payout early.
+    let by_day = |label: &str| {
+        result
+            .daily
+            .iter()
+            .find(|p| p.day == label)
+            .map(|p| p.amount)
+            .unwrap()
+    };
+    assert!((by_day("Dec 11") - 0.25).abs() < 1e-9);
+    assert!((by_day("Dec 12") - 0.0).abs() < 1e-9);
+    assert!((by_day("Dec 13") - 0.0).abs() < 1e-9);
+    assert!((by_day("Dec 14") - 1.0).abs() < 1e-9);
+    // Today (Dec 15): small (0.50) + multi A (0.25) + multi B (0.50) = 1.25.
+    assert!((result.today - 1.25).abs() < 1e-9, "today={}", result.today);
+    // Month: manual (7.75) + gap (1.00) + small (0.50) + wrong_ccy (0.00) + multi (0.75) = 10.00.
+    assert!((result.month - 10.0).abs() < 1e-9, "month={}", result.month);
+}
+
+fn dec12(nov30: Day) -> Day {
+    nov30 + 12
+}
+
+#[test]
+fn pool_payouts_recover_earnings_without_double_counting() {
+    let pool = |id, platform: &str, day, hash: &str, balance| {
+        let (stream, reading) = close(platform, A, day, balance, "USD");
+        PoolRow {
+            id,
+            stream,
+            reading,
+            pool_hash: hash.into(),
+        }
+    };
+    let nov30 = 20_787;
+    let dec01 = nov30 + 1;
+    let dec02 = nov30 + 2;
+    let pools = [
+        pool(1, "ocean", nov30, "h1", 10.0),
+        pool(2, "ocean", dec01, "h1", 19.75),
+        pool(3, "ocean", dec02, "h1", 0.0),
+    ];
+    let payouts = [DesktopPayout {
+        platform: "ocean",
+        day: dec02,
+        amount: 20.0,
+        currency: "USD",
+    }];
+    let result =
+        project_with_payouts(&[], &pools, &payouts, dec02, &Rates::default(), "USD").unwrap();
+    assert!((result.today - 0.25).abs() < 1e-9, "today={}", result.today);
+    assert!((result.month - 10.0).abs() < 1e-9, "month={}", result.month);
 }

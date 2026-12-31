@@ -52,7 +52,17 @@ pub fn movement_with_history(
     slug: &str,
     today: NaiveDate,
 ) -> Option<bool> {
-    type Prev = (String, f64, Option<f64>);
+    movement_with_history_and_payouts(earnings, balance_history, &[], slug, today)
+}
+
+pub fn movement_with_history_and_payouts(
+    earnings: &[Value],
+    balance_history: Option<&[Value]>,
+    payouts: &[Value],
+    slug: &str,
+    today: NaiveDate,
+) -> Option<bool> {
+    type Prev = (String, f64, Option<f64>, NaiveDate);
 
     if let Some(hist) = balance_history {
         let mut first: BTreeMap<(&str, &str), bool> = BTreeMap::new();
@@ -80,14 +90,65 @@ pub fn movement_with_history(
     }
     rows.sort_by_key(|a| a.0);
 
+    let mut confirmed_payouts: Vec<cashpilot_earnings::Payout> = Vec::new();
+    for p in payouts {
+        if let Some(plat) = p.get("platform").and_then(Value::as_str)
+            && plat != slug
+        {
+            continue;
+        }
+        if p.get("confirmed")
+            .is_some_and(|v| v == false || v.as_i64() == Some(0))
+        {
+            continue;
+        }
+        let Some(amount) = p["amount"].as_f64().filter(|a| a.is_finite() && *a > 0.0) else {
+            continue;
+        };
+        let Some(at) = p["detected_at"].as_str().or_else(|| p["paid_on"].as_str()) else {
+            continue;
+        };
+        let Some(day) = cashpilot_earnings::parse_utc_day(at) else {
+            continue;
+        };
+        let ccy = p["currency"].as_str().unwrap_or("USD").trim();
+        confirmed_payouts.push(cashpilot_earnings::Payout {
+            day,
+            amount,
+            currency: if ccy.is_empty() {
+                "USD".to_owned()
+            } else {
+                ccy.to_ascii_uppercase()
+            },
+        });
+    }
+
+    struct BalanceDiff {
+        since: i64,
+        day: i64,
+        currency: String,
+        before_bal: f64,
+        after_bal: f64,
+        rate: f64,
+        prefer_server: bool,
+        tie_key: String,
+    }
+
+    let epoch_day = |d: NaiveDate| {
+        d.and_hms_opt(0, 0, 0)
+            .map(|dt| dt.and_utc().timestamp().div_euclid(86_400))
+            .unwrap_or(0)
+    };
+
     let mut previous: BTreeMap<String, Prev> = BTreeMap::new();
     let mut pending: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut opening: BTreeMap<(String, String), Option<Prev>> = BTreeMap::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut fallback_first: BTreeMap<(&str, &str), bool> = BTreeMap::new();
     let mut earned_usd = 0.0_f64;
+    let mut diff_steps: Vec<BalanceDiff> = Vec::new();
 
-    for (_date, date_str, row) in rows {
+    for (date, date_str, row) in rows {
         let source = row["source"]
             .as_str()
             .filter(|s| !s.is_empty())
@@ -147,7 +208,7 @@ pub fn movement_with_history(
         let balance = row["balance"].as_f64()?;
         let earned = row["earned"].as_f64();
         let mapped = row["mapped"].as_str().is_some_and(|s| !s.is_empty());
-        let counter = if let Some((ref bc, bb, Some(be))) = before
+        let counter = if let Some((ref bc, bb, Some(be), _)) = before
             && *bc == currency
             && earned.is_none()
             && mapped
@@ -156,17 +217,47 @@ pub fn movement_with_history(
         } else {
             earned
         };
-        previous.insert(series.to_owned(), (currency.clone(), balance, counter));
+        previous.insert(
+            series.to_owned(),
+            (currency.clone(), balance, counter, date),
+        );
 
-        if let Some((bc, bb, be)) = before
+        if let Some((bc, bb, be, bdate)) = before
             && bc == currency
         {
-            let delta = match (be, earned) {
-                (Some(prev_e), Some(cur_e)) => cur_e - prev_e,
-                _ => balance - bb,
+            if let (Some(prev_e), Some(cur_e)) = (be, earned) {
+                earned_usd += (cur_e - prev_e).max(0.0) * rate;
+            } else {
+                diff_steps.push(BalanceDiff {
+                    since: epoch_day(bdate),
+                    day: epoch_day(date),
+                    currency,
+                    before_bal: bb,
+                    after_bal: balance,
+                    rate,
+                    prefer_server: source == "server",
+                    tie_key: series.to_owned(),
+                });
             }
-            .max(0.0);
-            earned_usd += delta * rate;
+        }
+    }
+
+    if !diff_steps.is_empty() {
+        let payout_steps: Vec<cashpilot_earnings::PayoutStep<'_>> = diff_steps
+            .iter()
+            .map(|s| cashpilot_earnings::PayoutStep {
+                since: s.since,
+                day: s.day,
+                currency: &s.currency,
+                raw_delta: s.after_bal - s.before_bal,
+                prefer_server: s.prefer_server,
+                tie_key: &s.tie_key,
+            })
+            .collect();
+        let allocated = cashpilot_earnings::allocate_payouts(&payout_steps, &confirmed_payouts);
+        for (step, payout) in diff_steps.iter().zip(allocated) {
+            earned_usd += cashpilot_earnings::balance_gain(step.before_bal, step.after_bal, payout)
+                * step.rate;
         }
     }
 
@@ -291,6 +382,70 @@ mod tests {
         assert_eq!(
             movement_with_history(&readings, Some(&readings), "honeygain", today),
             Some(true)
+        );
+    }
+
+    #[test]
+    fn movement_counts_confirmed_same_currency_payout_on_balance_drop() {
+        let today = NaiveDate::from_ymd_opt(2026, 10, 10).unwrap();
+        let readings = [
+            json!({"platform": "honeygain", "source": "server", "date": "2026-10-09", "balance": 19.75, "currency": "USD"}),
+            json!({"platform": "honeygain", "source": "server", "date": "2026-10-10", "balance": 0.0, "currency": "USD"}),
+        ];
+        assert_eq!(
+            movement_with_history_and_payouts(&readings, Some(&readings), &[], "honeygain", today),
+            Some(false)
+        );
+        let confirmed = [json!({
+            "platform": "honeygain",
+            "amount": 20.0,
+            "currency": "USD",
+            "confirmed": 1,
+            "detected_at": "2026-10-10 08:00:00"
+        })];
+        assert_eq!(
+            movement_with_history_and_payouts(
+                &readings,
+                Some(&readings),
+                &confirmed,
+                "honeygain",
+                today
+            ),
+            Some(true)
+        );
+        let unconfirmed = [json!({
+            "platform": "honeygain",
+            "amount": 20.0,
+            "currency": "USD",
+            "confirmed": 0,
+            "detected_at": "2026-10-10 08:00:00"
+        })];
+        assert_eq!(
+            movement_with_history_and_payouts(
+                &readings,
+                Some(&readings),
+                &unconfirmed,
+                "honeygain",
+                today
+            ),
+            Some(false)
+        );
+        let wrong_currency = [json!({
+            "platform": "honeygain",
+            "amount": 20.0,
+            "currency": "EUR",
+            "confirmed": 1,
+            "detected_at": "2026-10-10 08:00:00"
+        })];
+        assert_eq!(
+            movement_with_history_and_payouts(
+                &readings,
+                Some(&readings),
+                &wrong_currency,
+                "honeygain",
+                today
+            ),
+            Some(false)
         );
     }
 }

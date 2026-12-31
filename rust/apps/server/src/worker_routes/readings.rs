@@ -277,8 +277,37 @@ pub(super) async fn producer(
             })?
             .collect()
         }).map_err(internal)?;
+        let payouts = api
+            .store()
+            .with_connection(|c| -> rusqlite::Result<Vec<_>> {
+                let has_payouts: bool = c.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'payouts')",
+                    [],
+                    |r| r.get(0),
+                )?;
+                if !has_payouts {
+                    return Ok(Vec::new());
+                }
+                let mut stmt = c.prepare(
+                    "SELECT platform, amount, COALESCE(currency, 'USD'), COALESCE(detected_at, '') \
+                     FROM payouts WHERE platform = ?1 AND COALESCE(confirmed, 0) != 0 \
+                     ORDER BY detected_at, id",
+                )?;
+                stmt.query_map([&slug], |r| {
+                    Ok(json!({
+                        "platform": r.get::<_, String>(0)?,
+                        "amount": r.get::<_, f64>(1)?,
+                        "currency": r.get::<_, String>(2)?,
+                        "detected_at": r.get::<_, String>(3)?,
+                        "confirmed": 1
+                    }))
+                })?
+                .collect()
+            })
+            .map_err(internal)?;
         data["earnings"] = json!(earnings);
         data["balance_history"] = json!(balance_history);
+        data["payouts"] = json!(payouts);
     }
     let docker = &svc["docker"];
     if containers.iter().any(running)

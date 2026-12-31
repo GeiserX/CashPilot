@@ -10,10 +10,131 @@ use std::sync::Arc;
 
 mod report;
 use report::PricingGaps;
-pub use report::{Amounts, Figures, RecordedValue, Report, Step};
+pub use report::{
+    Amounts, Figures, PayoutStep, RecordedValue, Report, Step, allocate_payouts, balance_gain,
+};
 
 /// UTC days since 1970-01-01. All timestamps passed to preview/confirm are Unix seconds.
 pub type Day = i64;
+
+/// One confirmed payout for a provider, used to recover earnings around a cash-out.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Payout {
+    pub day: Day,
+    pub amount: f64,
+    pub currency: String,
+}
+
+/// Parse a calendar date or timestamp into UTC days since 1970-01-01.
+///
+/// Accepts `YYYY-MM-DD`, `YYYY-MM-DD HH:MM:SS[.frac]`, and RFC 3339 timestamps
+/// with `Z` or `[+-]HH:MM` offsets (converting offset timestamps into UTC).
+pub fn parse_utc_day(value: &str) -> Option<Day> {
+    let trimmed = value.trim();
+    if trimmed.len() < 10 {
+        return None;
+    }
+    let bytes = trimmed.as_bytes();
+    if bytes[4] != b'-' || bytes[7] != b'-' {
+        return None;
+    }
+    let year = parse_u32(&trimmed[0..4])? as i64;
+    let month = parse_u32(&trimmed[5..7])?;
+    let day = parse_u32(&trimmed[8..10])?;
+    if !(1..=9999).contains(&year)
+        || !(1..=12).contains(&month)
+        || day == 0
+        || day > days_in_month(year, month)
+    {
+        return None;
+    }
+    let base_day = days_from_civil(year, month, day);
+    if trimmed.len() == 10 {
+        return Some(base_day);
+    }
+    if !matches!(bytes[10], b'T' | b't' | b' ') || trimmed.len() < 19 {
+        return None;
+    }
+    if bytes[13] != b':' || bytes[16] != b':' {
+        return None;
+    }
+    let hour = parse_u32(&trimmed[11..13])?;
+    let minute = parse_u32(&trimmed[14..16])?;
+    let second = parse_u32(&trimmed[17..19])?;
+    if hour > 23 || minute > 59 || second > 60 {
+        return None;
+    }
+    let mut rest = &trimmed[19..];
+    if let Some(after_dot) = rest.strip_prefix('.') {
+        let digits = after_dot.bytes().take_while(u8::is_ascii_digit).count();
+        if digits == 0 {
+            return None;
+        }
+        rest = &after_dot[digits..];
+    }
+    let offset_secs: i64 = if rest.is_empty() || rest == "Z" || rest == "z" {
+        0
+    } else {
+        let (sign, digits) = if let Some(r) = rest.strip_prefix('+') {
+            (1_i64, r)
+        } else if let Some(r) = rest.strip_prefix('-') {
+            (-1_i64, r)
+        } else {
+            return None;
+        };
+        let (oh, om) = if digits.len() == 5 && digits.as_bytes()[2] == b':' {
+            (parse_u32(&digits[0..2])?, parse_u32(&digits[3..5])?)
+        } else if digits.len() == 4 {
+            (parse_u32(&digits[0..2])?, parse_u32(&digits[2..4])?)
+        } else {
+            return None;
+        };
+        if oh > 23 || om > 59 {
+            return None;
+        }
+        sign * (i64::from(oh) * 3600 + i64::from(om) * 60)
+    };
+    let sec_in_day = i64::from(hour) * 3600 + i64::from(minute) * 60 + i64::from(second.min(59));
+    let unix_secs = base_day.checked_mul(86_400)? + sec_in_day - offset_secs;
+    Some(unix_secs.div_euclid(86_400))
+}
+
+fn parse_u32(s: &str) -> Option<u32> {
+    if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    s.parse().ok()
+}
+
+fn is_leap(year: i64) -> bool {
+    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+}
+
+fn days_in_month(year: i64, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            if is_leap(year) {
+                29
+            } else {
+                28
+            }
+        }
+        _ => 0,
+    }
+}
+
+fn days_from_civil(year: i64, month: u32, day: u32) -> Day {
+    let y = year - i64::from(month <= 2);
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let m = i64::from(month);
+    let d = i64::from(day);
+    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
@@ -208,6 +329,7 @@ impl Preview {
 #[derive(Default)]
 struct Provider {
     streams: BTreeMap<Stream, History>,
+    payouts: Vec<Payout>,
     rules: Rules,
     next_ordinal: usize,
     // A preview keeps the old allocation alive. Even reverting a change or
@@ -261,6 +383,23 @@ impl Ledger {
                 provider.next_ordinal += 1;
             }
         }
+        provider.revision = Arc::new(());
+        Ok(())
+    }
+
+    /// Record one confirmed payout for `platform`. Unconfirmed rows must be excluded
+    /// by the caller. Rejects blank platforms/currencies and non-positive amounts.
+    pub fn add_payout(&mut self, platform: &str, mut payout: Payout) -> Result<(), Error> {
+        if platform.trim().is_empty()
+            || !payout.amount.is_finite()
+            || payout.amount <= 0.0
+            || payout.currency.trim().is_empty()
+        {
+            return Err(Error::InvalidReading);
+        }
+        payout.currency = payout.currency.trim().to_ascii_uppercase();
+        let provider = self.providers.entry(platform.to_owned()).or_default();
+        provider.payouts.push(payout);
         provider.revision = Arc::new(());
         Ok(())
     }
