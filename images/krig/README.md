@@ -26,8 +26,8 @@ docker run --rm --cap-drop ALL --security-opt no-new-privileges:true \
 ```
 
 The script passes arguments to KRig. Mining needs a GPU grant and the NVIDIA
-Container Toolkit. The startup checks run with zero GPUs and only use
-`--version`.
+Container Toolkit. The startup checks run with zero GPUs and no pool
+arguments: `--version`, and `--list-devices`, which finds no GPU.
 
 ## Tags and upgrades
 
