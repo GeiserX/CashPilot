@@ -5,7 +5,7 @@ source_hash: e40ca450e141
 
 [Kryptex hesabı oluşturun](https://pool.kryptex.com/?ref=2444cca8). Profile bölümündeki madencilik kullanıcı adınızı kullanın.
 
-<small>Referans bağlantısı: CashPilotClub projesinin bakımını yapan kişi bundan komisyon kazanabilir.</small>
+<small>Referans bağlantısı: CashPilotClub'ın bakımını yapan kişi bundan komisyon kazanabilir.</small>
 
 Tari Cuckaroo29 madenciliği için GPU üzerinde lolMiner çalıştırın. Bakiyenizi Kryptex panelinden kontrol edin.
 
