@@ -328,7 +328,7 @@ used a one-time token the first time.
 **What to do.**
 1. If Desktop is paired, upgrade its server to 4.0 first.
 2. In **Settings**, under **Background Earning**, turn off **Earning in the background** if it is on. Then quit Desktop. Your earners stop until step 5. Now nothing writes in the Desktop data folder any more: copy the whole folder, and keep the old installer. If you no longer have it, [download 2.3.0 again](https://github.com/GeiserX/CashPilot-Desktop/releases/latest). The usual folders are `~/Library/Application Support/com.cashpilot.desktop` on macOS, `%APPDATA%\CashPilot Desktop` on Windows and `~/.local/share/cashpilot-desktop` on Linux. Use your actual folder if you set `XDG_DATA_HOME`, `CASHPILOT_DESKTOP_DATA_DIR` or `--data-dir`. The key that opens your saved logins is usually not in this folder. It is in the Windows Credential Manager, the macOS keychain or the Linux keyring, so keep the `CashPilot Desktop` entries there, and put a copy back only on the same user account.
-3. Download the Desktop file for your computer from the release, and check it. On Linux: `sha256sum --ignore-missing -c CashPilot-Desktop-SHA256SUMS`. On macOS, run `shasum -a 256` on the file. Safari unpacks the zip and moves it to the Trash, where `shasum` answers "Operation not permitted": move the zip out of the Trash first. On Windows, run `(Get-FileHash .\CashPilot-Desktop-windows-amd64-setup.exe -Algorithm SHA256).Hash` in PowerShell, with the name of your file. On both, compare the result with the file's line in `CashPilot-Desktop-SHA256SUMS`; upper and lower case do not matter. If you have the GitHub CLI, you can also confirm that this project's release workflow built the file: `gh attestation verify CashPilot-Desktop-windows-amd64-setup.exe -R GeiserX/CashPilot --signer-workflow GeiserX/CashPilot/.github/workflows/desktop-release.yml`, with the name of your file. The Desktop files arrive after the server's, and `CashPilot-Desktop-SHA256SUMS` comes last. If it is missing, keep 2.x until it is there.
+3. Download the Desktop file for your computer from the release, and check it. On Linux: `sha256sum --ignore-missing -c CashPilot-Desktop-SHA256SUMS`. On macOS, use the macOS commands in [What the Desktop app cannot do yet](#what-the-desktop-app-cannot-do-yet): they download the file, check it, and ask the question of step 4. The app that they put in the folder `cashpilot-4` is the one to install. If you downloaded the zip in a browser, run `shasum -a 256` on it. Safari unpacks the zip and moves it to the Trash, where `shasum` answers "Operation not permitted": move the zip out of the Trash first. On Windows, run `(Get-FileHash .\CashPilot-Desktop-windows-amd64-setup.exe -Algorithm SHA256).Hash` in PowerShell, with the name of your file. Compare the result of `shasum` or PowerShell with the file's line in `CashPilot-Desktop-SHA256SUMS`; upper and lower case do not matter. If you have the GitHub CLI, you can also confirm that this project's release workflow built the file: `gh attestation verify CashPilot-Desktop-windows-amd64-setup.exe -R GeiserX/CashPilot --signer-workflow GeiserX/CashPilot/.github/workflows/desktop-release.yml`, with the name of your file. The Desktop files arrive after the server's, and `CashPilot-Desktop-SHA256SUMS` comes last. If it is missing, keep 2.x until it is there.
 4. On Linux, install the packages the app needs. On Debian, Raspberry Pi OS and Ubuntu: `sudo apt install ca-certificates libwebkit2gtk-4.1-0 libayatana-appindicator3-1`. Then, on macOS and Linux, ask the new version whether it can replace yours: [What the Desktop app cannot do yet](#what-the-desktop-app-cannot-do-yet) has the commands. On Windows, the setup asks by itself; before you open the app as one file, run `.\CashPilot-Desktop-windows-amd64.exe --check --upgrade | Out-Host; "answer $LASTEXITCODE"` in PowerShell, with the name of your file: the answers mean the same. Then install it over 2.x, and open it with the same data folder. Allow the first start to finish copying and upgrading your data. If it stops, see [If the update stops](#if-the-desktop-update-stops). The first start takes over the 2.x install: it keeps your data folder, settings, keys and pairing. Only if background earning was still on, it also stops the 2.x background helper and starts the 4.0 one in its place. It then says once what 4.0.0 does not have yet.
 5. If you turned off background earning in step 2, turn it on again in **Settings**. Check your settings, history and pairing before you remove the old installer or the copy.
 6. Homebrew users: update the cask `cashpilotclub` as usual once 4.0 is there. There is no package for winget or the AUR.
@@ -393,20 +393,28 @@ stop services from 2.x, 4.0.0 starts all the same and takes no commands from you
 of its own and run it with `--check --upgrade`. It changes nothing and opens no window.
 
 On macOS, use Terminal for the download too, so that Safari does not unpack the zip. On a Mac with
-an Intel processor, the file is `CashPilot-Desktop-darwin-amd64.zip`.
+an Intel processor, write `amd64` in place of `arm64` in the first line.
 
 ```bash
-curl -fLO https://github.com/GeiserX/CashPilot/releases/latest/download/CashPilot-Desktop-darwin-arm64.zip
-shasum -a 256 CashPilot-Desktop-darwin-arm64.zip
-ditto -x -k CashPilot-Desktop-darwin-arm64.zip cashpilot-4
-"cashpilot-4/cashpilot-desktop.app/Contents/MacOS/CashPilot Desktop" --check --upgrade; echo "answer $?"
+file=CashPilot-Desktop-darwin-arm64.zip
+from=https://github.com/GeiserX/CashPilot/releases/latest/download
+curl -fLO "$from/$file" &&
+  curl -fLO "$from/CashPilot-Desktop-SHA256SUMS" &&
+  grep "  $file\$" CashPilot-Desktop-SHA256SUMS | shasum -a 256 -c - &&
+  ditto -x -k "$file" cashpilot-4 &&
+  { "cashpilot-4/cashpilot-desktop.app/Contents/MacOS/CashPilot Desktop" --check --upgrade; echo "answer $?"; }
 ```
 
-On Linux on Arm, the file is `CashPilot-Desktop-linux-arm64.tar.gz`.
+If a download fails or the checksum is wrong, the commands stop there. They unpack and run nothing,
+and no `answer` line appears.
+
+On Linux, start in the folder with the file from step 3. On Arm, write `arm64` in place of `amd64`
+in the first line.
 
 ```bash
+file=CashPilot-Desktop-linux-amd64.tar.gz
 mkdir cashpilot-4
-tar -xzf CashPilot-Desktop-linux-amd64.tar.gz -C cashpilot-4
+tar -xzf "$file" -C cashpilot-4
 "cashpilot-4/CashPilot Desktop" --check --upgrade; echo "answer $?"
 ```
 
