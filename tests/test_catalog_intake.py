@@ -394,6 +394,9 @@ def test_the_base_commit_lists_the_catalog_it_had():
     ("referral", "wanted"),
     [
         ({"program": True, "signup_url": "http://example.com/?ref=CODE1", "code": "CODE1"}, "https"),
+        ({"program": True, "signup_url": "https://999.999.999.999/?ref=CODE1", "code": "CODE1"}, "https"),
+        ({"program": True, "signup_url": "https://example.123/?ref=CODE1", "code": "CODE1"}, "https"),
+        ({"program": True, "signup_url": "https://example.com/?ref=TODO", "code": "TODO"}, "is a placeholder"),
         ({"program": True, "signup_url": "https://example.com/signup", "code": "CODE1"}, "must sit in"),
         ({"program": True, "signup_url": "https://example.com/?ref=CODE10", "code": "CODE1"}, "must sit in"),
         ({"program": False, "signup_url": "https://example.com/", "code": "CODE1"}, "program is false"),

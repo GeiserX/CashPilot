@@ -14061,7 +14061,8 @@ async def api_isolation_guide(request: Request) -> dict[str, Any]:
     services break in ways that cost money when the exceptions are missed.
     """
     _require_auth_api(request)
-    assessed = [lan_isolation.assess(s) for s in catalog.get_services()]
+    # No image means no container, so a bridge says nothing about the service.
+    assessed = [lan_isolation.assess(s) for s in catalog.get_services() if (s.get("docker") or {}).get("image")]
     return {
         "network_name": lan_isolation.DEFAULT_NETWORK_NAME,
         "blocked_destinations": list(lan_isolation.RFC1918 + lan_isolation.LINK_LOCAL),

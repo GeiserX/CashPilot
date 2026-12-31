@@ -152,8 +152,12 @@ def successes():
         "viewer",
         fixture={
             "services": [
-                {"slug": "fixture-bridge", "docker": {}},
-                {"slug": "fixture-host", "name": "Fixture host", "docker": {"network_mode": "host"}},
+                {"slug": "fixture-bridge", "docker": {"image": "fixture:1.0"}},
+                {
+                    "slug": "fixture-host",
+                    "name": "Fixture host",
+                    "docker": {"image": "fixture:1.0", "network_mode": "host"},
+                },
             ]
         },
     )

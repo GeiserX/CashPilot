@@ -5939,6 +5939,10 @@
     "text": "デバイスにアプリをインストールしてください。その後、CashPilotClub が収益を自動的に追跡します。",
     "source": "d4e3415006ef"
   },
+  "app.wiz.install_no_reader": {
+    "text": "Set it up with the provider's own instructions. CashPilotClub cannot read its balance, so check your earnings on the provider's dashboard.",
+    "source": "000000000000"
+  },
   "app.wiz.load_failed": {
     "text": "サービスを読み込めませんでした。API は動作していますか?",
     "source": "0145550acbc6"
@@ -5998,6 +6002,10 @@
   "app.wiz.platform_only": {
     "text": "{platforms} のみ — 収益の追跡は可能",
     "source": "32e4c4d21017"
+  },
+  "app.wiz.platform_only_no_reader": {
+    "text": "{platforms} only — check your earnings on the provider's dashboard",
+    "source": "000000000000"
   },
   "app.wiz.pool_html": {
     "text": "<strong>追跡対象のプール。</strong>CashPilotClub はこのプール用のマイナーを実行しません。ご自身のマイナーをプールに接続し、支払い先アドレスを保存すると、プールが保持している残高を CashPilotClub が読み取ります。",

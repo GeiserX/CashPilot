@@ -217,6 +217,52 @@ def test_manual_codes_can_be_copied_from_visit_and_detail(js_pages):
     assert {("catalog", "dawn"), ("detail", "dawn")} <= checked
 
 
+def test_network_advice_is_only_for_a_service_that_runs_in_docker(js_pages):
+    """The provider's own words about third-party traffic stay on the card in both cases."""
+    services, pages = js_pages
+    heading = i18n.source()["disclosure.field.third_party_traffic"]
+    seen = set()
+    for service, html in zip(services, pages["renderServiceDetail"], strict=True):
+        image = not service["manual_only"]
+        assert ("data-no-image" in html) != image, service["slug"]
+        assert (f'<h4 class="sd-h">{heading}</h4>' in html) != image, service["slug"]
+        words = (service.get("disclosure") or {}).get("third_party_traffic")
+        if words and not image:
+            assert words in unescape(html), service["slug"]
+            seen.add(service["slug"])
+    assert "grass" in seen
+
+
+def test_earnings_are_promised_only_where_a_reader_exists():
+    """has_collector is what /api/services/available sends."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    services = [
+        dict(catalog.get_service(slug), deployed=False, manual_only=True, has_collector=reader)
+        for slug, reader in (("salad", True), ("vast-ai", False))
+    ]
+    # The two texts promise tracking in different words.
+    promises = {
+        "renderWizardServiceCard": "earnings tracking available",
+        "renderServiceSetupForm": "will track your earnings",
+    }
+    result = subprocess.run(
+        [node, "-e", JS_RENDER, json.dumps(list(promises))],
+        cwd=ROOT,
+        input=json.dumps(services),
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    pages = json.loads(result.stdout)
+    for name, promise in promises.items():
+        salad, vast = pages[name]
+        assert promise in salad and "provider's dashboard" not in salad, name
+        assert promise not in vast and "provider's dashboard" in vast, name
+
+
 def test_credential_hints_never_pair_a_referral_link_with_another_link():
     # The credential modal and Settings > Earnings collection render
     # collector.credential_hint as HTML (sanitizeHint keeps its <a> tags), so a

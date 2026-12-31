@@ -98,6 +98,10 @@ impl Snapshot {
                 .or_else(|| slug.as_str())
                 .unwrap_or("This service");
             let docker = &service["docker"];
+            // No image means no container, so a bridge says nothing about the service.
+            if text(&docker["image"]).is_empty() {
+                continue;
+            }
             let host = text(&docker["network_mode"])
                 .trim()
                 .eq_ignore_ascii_case("host");

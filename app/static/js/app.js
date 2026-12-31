@@ -1982,12 +1982,15 @@ const CP = (() => {
     const body = card.querySelector('.deploy-risk-body');
     const slug = card.dataset.slug;
     if (!body || !slug) return;
+    // Without a Docker image, CashPilot runs nothing: only the miner fee applies.
+    const noImage = 'noImage' in card.dataset;
 
     let risk;
     try {
       risk = await api(`/api/services/${encodeURIComponent(slug)}/deploy-risk`);
     } catch (err) {
       console.warn('Could not load deploy risk:', err);
+      if (noImage) return;
       body.innerHTML = `
         <div class="deploy-risk-block deploy-risk-unknown">
           <div class="deploy-risk-headline">${escapeHtml(t('app.risk.unavailable'))}</div>
@@ -1996,8 +1999,8 @@ const CP = (() => {
       return;
     }
 
-    const attribution = risk.attribution;
-    const isolation = risk.isolation || {};
+    const attribution = noImage ? null : risk.attribution;
+    const isolation = (!noImage && risk.isolation) || {};
     const mining = risk.mining;
     if (!attribution && !isolation.summary && !mining) { card.style.display = 'none'; return; }
 
@@ -5448,7 +5451,9 @@ const CP = (() => {
       manualNotice = `<div class="manual-notice">${t('app.wiz.pool_notice')}</div>`;
     } else if (isManual) {
       const platforms = (svc.platforms || []).map(p => escapeHtml(platformName(p))).join('/');
-      manualNotice = `<div class="manual-notice">${t('app.wiz.platform_only', { platforms: platforms || 'Desktop' })}</div>`;
+      manualNotice = `<div class="manual-notice">${svc.has_collector
+        ? t('app.wiz.platform_only', { platforms: platforms || 'Desktop' })
+        : t('app.wiz.platform_only_no_reader', { platforms: platforms || 'Desktop' })}</div>`;
     }
 
     // A real checkbox inside the card, as on the categories step: Tab reaches
@@ -5671,7 +5676,7 @@ const CP = (() => {
             ${t('app.wiz.no_image_html', { platforms: platforms || 'Desktop' })}
           </p>
           <p class="setup-line">
-            ${t('app.wiz.install_app')}
+            ${svc.has_collector ? t('app.wiz.install_app') : t('app.wiz.install_no_reader')}
           </p>
           ${signupRegion}
           ${manualEnvFields ? `<div class="setup-fields">${manualEnvFields}</div>` : ''}
@@ -6811,9 +6816,14 @@ const CP = (() => {
          Filled by loadDeployRisk once the modal exists. This belongs at the
          deploy step rather than in a FAQ nobody opens, which is what the
          backend's own comments say and what it never got. -->
-    <div id="deploy-risk-card" class="sd-block deploy-risk-card" data-slug="${escapeHtml(svc.slug || '')}" style="display:none;">
+    <div id="deploy-risk-card" class="sd-block deploy-risk-card" data-slug="${escapeHtml(svc.slug || '')}"${svc.docker?.image ? '' : ' data-no-image'} style="display:none;">
       <div id="deploy-risk-body" class="deploy-risk-body"></div>
     </div>
+    ${svc.docker?.image ? '' : `
+    <div class="sd-block sd-traffic">
+      <h4 class="sd-h">${t('disclosure.field.third_party_traffic')}</h4>
+      <p>${escapeHtml(svc.disclosure?.third_party_traffic || t('disclosure.summary.not_documented', { name: svc.name }))}</p>
+    </div>`}
     ${svc.custom ? '' : ratingBlock(svc)}
     ${incidentsBlock(svc)}
     <div class="detail-grid sd-facts">
