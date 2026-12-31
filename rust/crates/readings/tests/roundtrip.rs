@@ -607,6 +607,26 @@ fn pool_history_uses_the_callers_snapshot_and_preserves_local_accounts() {
     assert!(reader.connection().is_autocommit());
 }
 
+/// Both HeroMiners pools added in 4.x keep the address digest that separates two wallets.
+#[test]
+fn herominers_pools_are_stored_with_their_address_digest() {
+    let dir = tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    for (slug, coin) in [("herominers-prl", "PRL"), ("herominers-quantus", "QTC")] {
+        let key = stream(slug, DESKTOP_SOURCE);
+        let output = amount(0.084216350927, coin);
+        assert!(matches!(
+            write_desktop(&mut store, &key, &output, 0, None),
+            Err(Error::UnsupportedPool)
+        ));
+        write_desktop_pool(&mut store, &key, &output, 0, None, "A").unwrap();
+        let rows = load_pool(&store, slug, 0).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].pool_hash, "A");
+        assert_eq!(rows[0].reading.balance, 0.084216350927);
+    }
+}
+
 #[test]
 fn pool_writes_require_a_selector_supported_stream_and_valid_success() {
     let dir = tempdir().unwrap();

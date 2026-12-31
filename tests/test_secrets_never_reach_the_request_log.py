@@ -27,7 +27,7 @@ import httpx  # noqa: E402
 import pytest  # noqa: E402
 
 from app import log_redaction, network_stats, notify, onchain  # noqa: E402
-from app.collectors import base, twominers  # noqa: E402
+from app.collectors import base, herominers, twominers  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -75,15 +75,124 @@ def _send_alert(caplog, **env) -> str:
 
 
 @pytest.mark.asyncio
-async def test_herominers_request_logs_omit_the_payout_address(redacting, caplog):
-    address = "kaspa:qp5y3dq23g8nts03peqhvlq9xx4asd2mr84r22zqxqglkle7jf5qvrjsw5lkd"
-    endpoint = "https://kaspa.herominers.com/api/stats_address"
+@pytest.mark.parametrize(
+    ("coin", "address"),
+    [
+        ("kaspa", "kaspa:qp5y3dq23g8nts03peqhvlq9xx4asd2mr84r22zqxqglkle7jf5qvrjsw5lkd"),
+        ("pearl", "prl1ppcpm8s8f78yt90tupdfhmtmefncaru4sl07qp8d5c5wwehe82yjqg9v5gu"),
+        ("quantus", "qzjmcQVrYPcP4dUSCJuB7ASpoMbTqnphm2a9VwTbi45v1A3i6"),
+    ],
+)
+async def test_herominers_request_logs_omit_the_payout_address(redacting, caplog, coin, address):
+    endpoint = f"https://{coin}.herominers.com/api/stats_address"
     with caplog.at_level(logging.INFO, logger="httpx"):
         async with _MockedClient() as client:
             await client.get(endpoint, params={"address": address, "longpoll": "false"})
 
     assert address[6:] not in caplog.text
     assert f"{endpoint}?address=<redacted>&longpoll=false" in caplog.text
+
+
+HEROMINERS_POOLS = [
+    (herominers.HeroMinersKaspaCollector, "kaspa:qp5y3dq23g8nts03peqhvlq9xx4asd2mr84r22zqxqglkle7jf5qvrjsw5lkd"),
+    (herominers.HeroMinersPearlCollector, "prl1ppcpm8s8f78yt90tupdfhmtmefncaru4sl07qp8d5c5wwehe82yjqg9v5gu"),
+    (herominers.HeroMinersQuantusCollector, "qzjmcQVrYPcP4dUSCJuB7ASpoMbTqnphm2a9VwTbi45v1A3i6"),
+]
+
+
+async def _herominers_answers(monkeypatch, collector, handler):
+    async def no_sleep(_seconds):
+        return None
+
+    monkeypatch.setattr(base.asyncio, "sleep", no_sleep)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        monkeypatch.setattr(collector, "_get_client", lambda **kwargs: client)
+        return await collector.collect()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("echo", ["{}", "Bad address={}", "GET%20{}%20failed"])
+@pytest.mark.parametrize("change", [str, str.upper])
+@pytest.mark.parametrize(("cls", "address"), HEROMINERS_POOLS)
+async def test_herominers_502_that_echoes_the_address_leaks_it_nowhere(
+    redacting, caplog, monkeypatch, cls, address, change, echo
+):
+    reason = echo.format(change(address)).encode()
+    with caplog.at_level(logging.DEBUG):
+        result = await _herominers_answers(
+            monkeypatch, cls(address), lambda _: httpx.Response(502, extensions={"reason_phrase": reason})
+        )
+
+    assert result.error == "HeroMiners returned HTTP 502."
+    assert result.error_kind == base.KIND_TRANSIENT
+    assert {"httpx", "app.collectors.herominers"} <= {record.name for record in caplog.records}
+    assert address[6:].lower() not in caplog.text.lower()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("cls", "address"), HEROMINERS_POOLS)
+async def test_a_malformed_herominers_answer_leaks_the_address_nowhere(redacting, caplog, monkeypatch, cls, address):
+    """The HTTP library quotes a malformed status line in its error."""
+
+    def malformed(request):
+        raise httpx.RemoteProtocolError(f"illegal status line: bytearray(b'{address}')", request=request)
+
+    with caplog.at_level(logging.DEBUG):
+        result = await _herominers_answers(monkeypatch, cls(address), malformed)
+
+    assert result.error and "illegal status line" in result.error
+    assert address[6:] not in result.error
+    assert "HeroMiners collection failed" in caplog.text
+    assert address[6:] not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", [str, str.upper])
+@pytest.mark.parametrize("line", ["HTTP/1.1 502 Unknown{}", "HTTP/1.1 502{}", "HTTP/1.1 502 qz{}Failed"])
+@pytest.mark.parametrize(("cls", "address"), HEROMINERS_POOLS)
+async def test_a_herominers_status_line_with_the_address_glued_to_it_leaks_it_nowhere(
+    redacting, caplog, monkeypatch, cls, address, line, change
+):
+    """Sent over a real socket, so the HTTP library itself writes the log line and the error."""
+
+    async def answer(reader, writer):
+        await reader.readuntil(b"\r\n\r\n")
+        writer.write(f"{line.format(change(address))}\r\nContent-Length: 0\r\n\r\n".encode())
+        await writer.drain()
+        writer.close()
+
+    class ToLocalServer(httpx.AsyncHTTPTransport):
+        async def handle_async_request(self, request):
+            url = request.url.copy_with(scheme="http", host="127.0.0.1", port=port)
+            return await super().handle_async_request(httpx.Request(request.method, url))
+
+    collector = cls(address)
+    server = await asyncio.start_server(answer, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    async with server, httpx.AsyncClient(transport=ToLocalServer()) as client:
+        monkeypatch.setattr(collector, "_get_client", lambda **kwargs: client)
+        with caplog.at_level(logging.INFO):
+            result = await collector.collect()
+
+    assert result.error and "502" in result.error
+    assert "app.collectors.herominers" in {record.name for record in caplog.records}
+    shown = (result.error + caplog.text).lower()
+    # The start and the end are checked apart, so no part of the address may be left over.
+    assert address[6:16].lower() not in shown
+    assert address[-10:].lower() not in shown
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "pulled image sha256:" + "0123456789abcdef" * 4,
+        "container " + "9f" * 32 + " started",
+        "Unknown quiz prl1 kaspa: qz",
+        "GET /api/services/herominers-prl qzip " + "word " * 20,
+    ],
+)
+def test_a_line_without_a_herominers_address_stays_readable(line):
+    assert log_redaction.redact(line) == line
 
 
 @pytest.mark.asyncio
@@ -100,6 +209,35 @@ async def test_ocean_request_logs_omit_the_payout_address(redacting, caplog, add
 
     assert address.lower() not in caplog.text.lower()
     assert "https://api.ocean.xyz/v1/statsnap/<redacted>" in caplog.text
+
+
+# Synthetic addresses of other coins with the shape of a Quantus address inside them.
+QZ_TAIL = "qz" + "8gf2tvdw0s3jn54khce6mua7l" + "qpzry9x8gf2tvdw0s3jn54"
+BITCOIN_WITH_QZ = "bc1qw508d6qej" + QZ_TAIL
+MONERO_WITH_QZ = "4" + "A" * 45 + QZ_TAIL.replace("0", "9")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("endpoint", "address"),
+    [
+        ("https://api.ocean.xyz/v1/statsnap/", BITCOIN_WITH_QZ),
+        ("https://mempool.space/api/address/", BITCOIN_WITH_QZ),
+        ("https://api.unminable.com/v4/address/", MONERO_WITH_QZ),
+        # The path rule of unMineable ends at a colon.
+        ("https://api.unminable.com/v4/address/", HEROMINERS_POOLS[0][1]),
+        ("https://api.unminable.com/v4/address/", HEROMINERS_POOLS[1][1]),
+        ("https://api.unminable.com/v4/address/", HEROMINERS_POOLS[2][1]),
+    ],
+)
+async def test_no_part_of_an_address_is_left_when_two_rules_match_it(redacting, caplog, endpoint, address):
+    reason = f"Unknown {address}".encode()
+    transport = httpx.MockTransport(lambda _: httpx.Response(502, extensions={"reason_phrase": reason}))
+    with caplog.at_level(logging.INFO, logger="httpx"):
+        async with httpx.AsyncClient(transport=transport) as client:
+            await client.get(f"{endpoint}{address}")
+
+    assert f'{endpoint}<redacted> "HTTP/1.1 502 Unknown <redacted>"' in caplog.text
 
 
 def test_an_ocean_path_without_an_address_stays_readable(redacting, caplog):

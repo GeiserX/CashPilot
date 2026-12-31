@@ -83,6 +83,12 @@ check("SupportXMR displays one piconero in the native balance", primary(cell(sup
 const herominers = earning({ platform: "herominers-kas", currency: "KAS", balance: 0.00000001, balanceDisplay: 0 });
 check("HeroMiners Kaspa displays one sompi in the native balance", primary(cell(herominers)) === "0.00000001 KAS", cell(herominers));
 
+const pearl = earning({ platform: "herominers-prl", currency: "PRL", balance: 0.00000001, balanceDisplay: 0 });
+check("HeroMiners Pearl displays one pool unit in the native balance", primary(cell(pearl)) === "0.00000001 PRL", cell(pearl));
+
+const quantus = earning({ platform: "herominers-quantus", currency: "QTC", balance: 0.000000000001, balanceDisplay: 0 });
+check("HeroMiners Quantus displays one pool unit in the native balance", primary(cell(quantus)) === "0.000000000001 QTC", cell(quantus));
+
 const twominers = earning({ platform: "2miners-etc", currency: "ETC", balance: 0.000000001, balanceDisplay: 0 });
 check("2Miners ETC displays one pool unit in the native balance", primary(cell(twominers)) === "0.000000001 ETC", cell(twominers));
 

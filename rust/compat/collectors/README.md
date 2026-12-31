@@ -23,7 +23,7 @@ Optional `context` supplies `device_ids` (default empty), `node_readings` (defau
 | --- | --- |
 | `state` | `reading` records a balance, including zero. `unknown` means the pool has no record of this address. `error` covers other unsuccessful results. |
 | `balance` | Native currency number for a reading, otherwise JSON null. The Python adapter checks the raw zero placeholder and nonempty error before converting a failed result to null. |
-| `error_kind` | `auth`, `transient`, `shape`, `unread`, or null for no classification. Default null. The five pool collectors signal unseen addresses through an unclassified error saying “has no record of this”. |
+| `error_kind` | `auth`, `transient`, `shape`, `unread`, or null for no classification. Default null. The seven pool collectors signal unseen addresses through an unclassified error saying “has no record of this”. |
 | `error_contains` | Optional diagnostic substring for otherwise unclassified failures. |
 | `warning` | Whether a successful reading has a caveat. Default false. |
 | `nodes`, `unlinked_devices` | Ordered output arrays. Default null means unavailable or unchecked. An empty array means checked and empty. |
@@ -37,4 +37,6 @@ The web reference is CashPilot `c3c833f4`. The checker verifies the entire `COLL
 
 The optional CashPilot-Desktop `26eaf87a` check compares all 22 dispatch keys and extracts eight literal cases from `internal/collectors/collectors_http_test.go` and `collectors_test.go`. Five success cases overlap web replay (EarnFM, Honeygain, IPRoyal, Repocket and Traffmonetizer). The three desktop-only Vast.ai cases cover machine earnings, empty earnings and malformed JSON. This is a static comparison. It does not execute Go or establish desktop parity for the other cases.
 
-All 132 distinct cases use synthetic inputs. Scope excludes real authentication, token refresh, device registration, persistence, live provider drift, and elapsed retry timing. The fixtures can be consumed directly by Rust tests without Python or Git.
+`ADDED_LATER` in the checker names the collectors added after both references: `herominers-prl` and `herominers-quantus`. The pinned references must have neither, and the checker says that it did not replay them. Every newer source, such as the working files, must have both and replays them. The Rust tests replay all cases.
+
+All 146 distinct cases use synthetic inputs. Scope excludes real authentication, token refresh, device registration, persistence, live provider drift, and elapsed retry timing. The fixtures can be consumed directly by Rust tests without Python or Git.
