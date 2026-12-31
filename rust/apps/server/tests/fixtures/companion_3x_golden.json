@@ -505,7 +505,7 @@
           "status": "active",
           "priority": 4,
           "website": "https://proxylite.ru",
-          "description": "ProxyLite monetizes your internet traffic by sharing bandwidth with verified organizations. Works on both residential and VPS/datacenter connections. Simple setup requiring only a user ID from the dashboard. Offers a generous 15% lifetime referral commission.\n",
+          "description": "ProxyLite monetizes your internet traffic by sharing bandwidth with verified organizations. Works on both residential and VPS/datacenter connections. Simple setup requiring only a user ID from the dashboard. Offers a generous 15% lifetime referral commission. Check Withdrawals before deploying. One account showed only Sberbank, phone top-ups in Russia and selected CIS countries, YooMoney and Belarusian cards. PayPal and crypto were absent. The minimum is unverified.\n",
           "short_description": "Bandwidth sharing - 15% lifetime referral, works on VPS",
           "referral": {
             "signup_url": "https://proxylite.ru/?r=KMUPRZIZ",
@@ -546,10 +546,12 @@
           },
           "payment": {
             "methods": [
-              "crypto",
-              "paypal"
+              "sberbank",
+              "phone_top_up",
+              "yoomoney",
+              "belarusian_cards"
             ],
-            "minimum_payout": "$5",
+            "minimum_payout": "",
             "currency": "USD",
             "frequency": "On request"
           },
@@ -560,7 +562,7 @@
           "cashout": {
             "method": "redirect",
             "dashboard_url": "https://proxylite.ru/dashboard",
-            "min_amount": 5.0,
+            "min_amount": null,
             "currency": "USD"
           },
           "platforms": [
@@ -632,13 +634,6 @@
               }
             ],
             "pros": [
-              {
-                "text": "A $5 minimum, by crypto or PayPal.",
-                "criterion": "payout_terms",
-                "kind": "our_experience",
-                "source": "https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/proxylite.yml",
-                "checked_on": "2026-11-04"
-              },
               {
                 "text": "ProxyLite publishes a Docker image, proxylite/proxyservice, and accepts datacentre connections at a lower rate.",
                 "criterion": "terms_fit",
@@ -14365,7 +14360,7 @@
           "status": "active",
           "priority": 4,
           "website": "https://proxylite.ru",
-          "description": "ProxyLite monetiza tu tr\u00e1fico de internet compartiendo ancho de banda con organizaciones verificadas. Funciona tanto con conexiones residenciales como de VPS/centros de datos. Configuraci\u00f3n sencilla: solo necesitas un ID de usuario del panel. Ofrece una generosa comisi\u00f3n de referido del 15% de por vida.\n",
+          "description": "ProxyLite monetiza tu tr\u00e1fico de internet compartiendo ancho de banda con organizaciones verificadas. Funciona tanto con conexiones residenciales como de VPS/centros de datos. Configuraci\u00f3n sencilla: solo necesitas un ID de usuario del panel. Ofrece una generosa comisi\u00f3n de referido del 15% de por vida. Comprueba las opciones de retiro antes de instalar. La lista se basa en una sola cuenta, que no ofrec\u00eda PayPal ni criptomonedas. El m\u00ednimo no est\u00e1 confirmado.\n",
           "short_description": "Ancho de banda compartido: 15% de referido de por vida, funciona en VPS",
           "referral": {
             "signup_url": "https://proxylite.ru/?r=KMUPRZIZ",
@@ -14406,10 +14401,12 @@
           },
           "payment": {
             "methods": [
-              "crypto",
-              "paypal"
+              "sberbank",
+              "phone_top_up",
+              "yoomoney",
+              "belarusian_cards"
             ],
-            "minimum_payout": "$5",
+            "minimum_payout": "",
             "currency": "USD",
             "frequency": "Bajo petici\u00f3n"
           },
@@ -14420,7 +14417,7 @@
           "cashout": {
             "method": "redirect",
             "dashboard_url": "https://proxylite.ru/dashboard",
-            "min_amount": 5.0,
+            "min_amount": null,
             "currency": "USD"
           },
           "platforms": [
@@ -14492,13 +14489,6 @@
               }
             ],
             "pros": [
-              {
-                "text": "Un m\u00ednimo de $5, en cripto o por PayPal.",
-                "criterion": "payout_terms",
-                "kind": "our_experience",
-                "source": "https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/proxylite.yml",
-                "checked_on": "2026-11-04"
-              },
               {
                 "text": "ProxyLite publica una imagen de Docker, proxylite/proxyservice, y acepta conexiones de centros de datos con una tarifa m\u00e1s baja.",
                 "criterion": "terms_fit",
@@ -28572,7 +28562,7 @@
           "status": "active",
           "priority": 4,
           "website": "https://proxylite.ru",
-          "description": "ProxyLite monetizes your internet traffic by sharing bandwidth with verified organizations. Works on both residential and VPS/datacenter connections. Simple setup requiring only a user ID from the dashboard. Offers a generous 15% lifetime referral commission.\n",
+          "description": "ProxyLite monetizes your internet traffic by sharing bandwidth with verified organizations. Works on both residential and VPS/datacenter connections. Simple setup requiring only a user ID from the dashboard. Offers a generous 15% lifetime referral commission. Check Withdrawals before deploying. One account showed only Sberbank, phone top-ups in Russia and selected CIS countries, YooMoney and Belarusian cards. PayPal and crypto were absent. The minimum is unverified.\n",
           "short_description": "Bandwidth sharing - 15% lifetime referral, works on VPS",
           "referral": {
             "signup_url": "https://proxylite.ru/?r=KMUPRZIZ",
@@ -28613,10 +28603,12 @@
           },
           "payment": {
             "methods": [
-              "crypto",
-              "paypal"
+              "sberbank",
+              "phone_top_up",
+              "yoomoney",
+              "belarusian_cards"
             ],
-            "minimum_payout": "$5",
+            "minimum_payout": "",
             "currency": "USD",
             "frequency": "On request"
           },
@@ -28627,7 +28619,7 @@
           "cashout": {
             "method": "redirect",
             "dashboard_url": "https://proxylite.ru/dashboard",
-            "min_amount": 5.0,
+            "min_amount": null,
             "currency": "USD"
           },
           "platforms": [
@@ -28699,13 +28691,6 @@
               }
             ],
             "pros": [
-              {
-                "text": "A $5 minimum, by crypto or PayPal.",
-                "criterion": "payout_terms",
-                "kind": "our_experience",
-                "source": "https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/proxylite.yml",
-                "checked_on": "2026-11-04"
-              },
               {
                 "text": "ProxyLite publishes a Docker image, proxylite/proxyservice, and accepts datacentre connections at a lower rate.",
                 "criterion": "terms_fit",
@@ -28857,13 +28842,6 @@
               }
             ],
             "pros": [
-              {
-                "text": "A $5 minimum, by crypto or PayPal.",
-                "criterion": "payout_terms",
-                "kind": "our_experience",
-                "source": "https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/proxylite.yml",
-                "checked_on": "2026-11-04"
-              },
               {
                 "text": "ProxyLite publishes a Docker image, proxylite/proxyservice, and accepts datacentre connections at a lower rate.",
                 "criterion": "terms_fit",

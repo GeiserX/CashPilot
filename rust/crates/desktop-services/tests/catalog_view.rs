@@ -147,6 +147,25 @@ fn a_missing_minimum_is_not_a_minimum_of_zero() {
     assert!(services.iter().any(|s| s["cashout"]["minAmount"].is_null()));
 }
 
+#[test]
+fn proxylite_exposes_regional_methods_and_null_minimum() {
+    let services = shipped().services("en");
+    let proxylite = services
+        .iter()
+        .find(|s| s["slug"] == "proxylite")
+        .expect("proxylite must be present in shipped catalog");
+    assert_eq!(
+        proxylite["payment"]["methods"],
+        serde_json::json!(["sberbank", "phone_top_up", "yoomoney", "belarusian_cards"])
+    );
+    assert_eq!(proxylite["payment"]["minimumPayout"], "");
+    assert!(
+        proxylite["cashout"]["minAmount"].is_null(),
+        "proxylite cashout.minAmount must be null when unverified, got {}",
+        proxylite["cashout"]["minAmount"]
+    );
+}
+
 /// The field names of an interface of `wails.d.ts`, with those of the interfaces in it.
 fn fields_of(types: &str, name: &str, at: &str, out: &mut BTreeSet<String>) {
     let head = format!("\nexport interface {name} {{\n");
