@@ -1,14 +1,14 @@
 ---
-source_hash: 66d4fbfd102f
+source_hash: fc3a48cdab36
 ---
 # 应用商店 { #app-stores }
 
 你可以从多种家庭服务器系统的应用商店安装 CashPilotClub。
 含有本地工作节点的软件包会安装仪表板（`drumsergio/cashpilot`）和工作节点
 （`drumsergio/cashpilot-worker`），工作节点负责启动和停止服务
-容器。Unraid 模板以及 CasaOS 和 Runtipi 软件包也会
+容器。Unraid 模板、Umbrel 应用以及 CasaOS 和 Runtipi 软件包也会
 安装 `docker-compose.yml` 中的 Docker socket 代理，所以它们的工作节点
-从不持有原始的 Docker socket。TrueNAS 应用以及
+从不持有原始的 Docker socket。TrueNAS 应用、Cosmos 上架条目以及
 CasaOS 应用商店中尚未合并的拉取请求里的软件包，仍然直接在工作节点中挂载 Docker
 socket。
 
@@ -26,9 +26,9 @@ Unraid 需要许可证。如果你还没有，可以通过我们的[推荐链接
 `cashpilot`（仪表板）、`cashpilot-socket-proxy` 和 `cashpilot-worker`。
 
 1. 安装 `cashpilot-socket-proxy`（`drumsergio/cashpilot-socket-proxy`）。它是唯一挂载 `/var/run/docker.sock` 的容器，只读挂载，没有网络，镜像内置了 sockguard 策略及其摘要。
-2. 先安装 `cashpilot`，再安装 `cashpilot-worker`。两者设置相同的 `CASHPILOT_API_KEY`。worker 和代理共享主机文件夹 `/var/run/cashpilot-docker`，代理在这里提供过滤后的套接字并写入 `policy.digest`。
+2. 先安装 `cashpilot`，再安装 `cashpilot-worker`。两者设置相同的 `CASHPILOT_API_KEY`。工作节点和代理共享主机文件夹 `/var/run/cashpilot-docker`，代理在这里提供过滤后的 socket 并写入 `policy.digest`。
 
-工作节点默认用隔离墙把它的收益应用与你的 LAN 隔开（**LAN isolation** 为
+在全新安装中，工作节点默认用隔离墙把它的收益应用与你的 LAN 隔开（**LAN isolation** 为
 `auto`）。请把 **Settings**、**Docker**、**Preserve user defined networks** 设为
 **Yes**，否则每次重启后收益应用都会一直停止，直到工作节点把它们
 移回去。
@@ -40,7 +40,9 @@ Community Applications 从不更改已安装的容器。要迁移它：
 2. 为旧工作节点创建的内容打上标签，这样工作节点在代理之后仍能管理
    它们。以下命令使用原始 socket 运行一次后退出：
 
-   此步骤运行 3.x 的迁移工具，因此使用工作进程标签 `3`（最新的 3.x 版本）。4.x 工作进程镜像不包含它。
+   此示例在升级之前使用 3.x 工作节点进行迁移。
+   4.0 工作节点也能运行此迁移。它的 `python -m app.owner_migrate`
+   命令会调用 `cashpilot migrate-owners`。
 
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
@@ -68,12 +70,13 @@ Community Applications 从不更改已安装的容器。要迁移它：
 3. 按上文所述安装 `cashpilot-socket-proxy`。
 4. 编辑 `cashpilot-worker`：删除 **Docker Socket** 路径，并从当前模板添加 **Filtered socket** 路径、`DOCKER_HOST` 和额外参数 `--label cashpilot.deployed-by=worker`。或者删除容器，用相同的 **Data** 文件夹重新安装模板。把 **Repository**（`drumsergio/cashpilot-worker:X.Y.Z`）设为与代理相同的 `X.Y.Z` 版本。把仪表板的 **Repository** 设为 `drumsergio/cashpilot:X.Y.Z`。
 
-https://github.com/GeiserX/CashPilot/tree/main/unraid 中的模板把仪表板、套接字代理和 worker 固定到一个确切的版本。已安装的容器保留其保存的镜像标签。升级步骤：
+https://github.com/GeiserX/CashPilot/tree/main/unraid 中的模板把仪表板、socket 代理和工作节点固定到一个确切的版本。已安装的容器保留其保存的镜像标签。升级步骤：
 
-1. 停止 `cashpilot-worker`。
-2. 编辑 `cashpilot-socket-proxy`，把 **Repository**（`drumsergio/cashpilot-socket-proxy:X.Y.Z`）设为目标版本，然后点击 **Apply**。如果从 3.x 升级，还要清空 **Post Arguments**（`serve --config /config/sockguard.yaml`），并删除不再使用的 `/config` **Policy** 路径。步骤见 UPGRADING.md： https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#unraid-saved-cashpilot-socket-proxy-template
-3. 编辑 `cashpilot-worker`，把 **Repository**（`drumsergio/cashpilot-worker:X.Y.Z`）设为相同版本，然后点击 **Apply**。
-4. 把仪表板的 **Repository**（`drumsergio/cashpilot:X.Y.Z`）设为相同版本并点击 **Apply**。
+1. 先备份。请按照[更改任何内容之前先备份](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#back-up-before-changing-anything)操作。自动备份与数据位于同一块磁盘上，所以不能代替这次备份。在 Unraid 上，仪表板容器名为 `cashpilot`：备份命令中写 `cashpilot-ui` 的地方，请改写为 `cashpilot`。如果某个步骤使用 `docker compose stop`，请改为在 **Docker** 页面停止容器。
+2. 停止 `cashpilot-worker`。
+3. 把仪表板的 **Repository**（`drumsergio/cashpilot:X.Y.Z`）设为目标版本并点击 **Apply**。
+4. 编辑 `cashpilot-socket-proxy`，把 **Repository**（`drumsergio/cashpilot-socket-proxy:X.Y.Z`）设为目标版本，然后点击 **Apply**。（如果从 3.x 升级，还要清空 **Post Arguments** `serve --config /config/sockguard.yaml`，并删除不再使用的 `/config` **Policy** 路径；见 `UPGRADING.md`。）
+5. 编辑 `cashpilot-worker`，把 **Repository**（`drumsergio/cashpilot-worker:X.Y.Z`）设为相同版本，然后点击 **Apply**。
 
 ### TrueNAS SCALE { #truenas-scale }
 
@@ -81,9 +84,54 @@ CashPilotClub 位于 TrueNAS 的 **community** train（应用渠道）中。打�
 然后搜索 **CashPilot**。
 
 应用定义维护在
-https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot ，并固定
+[truenas/apps](https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot)，并固定
 一个确切的镜像摘要。由 TrueNAS 自己的机器人把它更新到新版本，所以它可能
 比最新的 CashPilotClub 落后几个版本。
+
+目前它的工作节点直接挂载 Docker socket，没有 socket 代理。
+TrueNAS 应用目录拒绝了只为这一个应用添加代理
+（[truenas/apps#6861](https://github.com/truenas/apps/pull/6861)）：它希望应用目录中所有使用 Docker socket 的应用
+采用同一种 socket 代理设计。在这种设计出现之前，
+如果你想要代理，请用 Docker Compose 安装
+（[快速入门](getting-started.md)）。
+
+### Cosmos { #cosmos }
+
+CashPilotClub 在 Cosmos ServApps 市场中的名称是 **CashPilot**。
+该上架条目位于市场自己的仓库
+[cosmos-servapps-official](https://github.com/azukaar/cosmos-servapps-official/tree/master/servapps/CashPilot) 中，
+目前落后于我们的其他安装方式：
+
+- 它运行 `drumsergio/cashpilot:latest` 和 `drumsergio/cashpilot-worker:latest`，
+  所以安装时得到的是这些标签当时指向的构建版本。
+- 它直接在工作节点中挂载 `/var/run/docker.sock`，没有 socket
+  代理。在这种情况下，工作节点拥有主机上的 root 权限。
+
+一个添加 socket 代理并固定镜像标签的拉取请求正在等待
+审核（[cosmos-servapps-official#357](https://github.com/azukaar/cosmos-servapps-official/pull/357)）。
+在它合并之前，请改用 Docker Compose 安装
+（[快速入门](getting-started.md)）。
+
+### Umbrel { #umbrel }
+
+在 umbrelOS 中添加 GeiserX 社区应用商店：打开 App Store，点击
+**⋯** 菜单，选择 **Community App Stores**，然后粘贴
+https://github.com/GeiserX/umbrel-app-store
+
+然后从该商店安装 CashPilotClub。它会安装仪表板、Docker
+socket 代理和一个名为 `umbrel` 的工作节点，所以你可以直接在
+Umbrel 上部署收益应用。只有代理会挂载 umbrelOS 的 Docker socket，且为只读；
+收益应用被隔离墙与你的 LAN 和 Umbrel 隔开。Umbrel 会把
+工作节点与应用一起更新。其他机器上的工作节点可以从
+机群页面加入。
+
+首次打开时，请使用 Umbrel 显示的密码作为 CashPilotClub
+设置令牌。然后设置你自己的 CashPilotClub 所有者密码。
+
+卸载应用之前，请先从仪表板移除每个收益应用。
+umbrelOS 卸载应用时没有可以移除收益应用的步骤，所以
+它们会继续运行，却没有了维持其隔离墙的工作节点。
+[彻底移除 CashPilotClub](uninstall.md#umbrel) 会移除所有遗留的收益应用。
 
 ## 等待审核 { #waiting-for-review }
 
@@ -96,21 +144,11 @@ https://github.com/IceWhaleTech/CasaOS-AppStore/pull/1088
 然后选 Custom Install，再选 Import，并粘贴以下文件的内容：
 https://github.com/GeiserX/CashPilot/blob/main/contrib/app-stores/casaos/CashPilot/docker-compose.yml
 
-它需要 CasaOS 0.4.5 或更高版本：从该版本起，它的应用管理器基于
-Docker Compose 2.23，能从文件中读取 socket 代理的策略。
-更早的版本会丢弃该策略，于是工作节点无法访问 Docker。
+请使用 CasaOS 0.4.5 或更高版本。
 
-该文件固定了一个确切的版本。导入之前，请把两个镜像标签
-（`drumsergio/cashpilot` 和 `drumsergio/cashpilot-worker`）都设为
-https://github.com/GeiserX/CashPilot/releases 上的最新版本。文件中的代理策略
-跟随 `main`；如果工作节点的状态页显示其策略
-已过时，请重新导入该文件。
-
-### Umbrel { #umbrel }
-
-https://github.com/getumbrel/umbrel-apps/pull/6469
-
-CashPilotClub 的 Umbrel 软件包通过 Umbrel 应用网关安装仪表板。首次打开时，请使用 Umbrel 显示的密码作为 CashPilotClub 设置令牌，然后设置自己的 CashPilotClub 所有者密码。若要运行服务，请从设备群页面连接独立 Linux 机器或虚拟机上的工作进程。
+该文件把仪表板、socket 代理和工作节点固定到同一个确切的
+版本。请让这三个标签保持一致。代理镜像包含适用于
+该工作节点的策略。
 
 ## 已准备，尚未提交 { #prepared-not-yet-submitted }
 

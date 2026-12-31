@@ -1,14 +1,14 @@
 ---
-source_hash: 66d4fbfd102f
+source_hash: fc3a48cdab36
 ---
 # App stores { #app-stores }
 
 Je kunt CashPilotClub installeren vanuit de app store van verschillende thuisserversystemen.
 Pakketten met een lokale worker installeren het dashboard (`drumsergio/cashpilot`) en de worker
 (`drumsergio/cashpilot-worker`), die de dienstcontainers start en stopt.
-De Unraid-templates en de CasaOS- en Runtipi-pakketten installeren ook
+De Unraid-templates, de Umbrel-app en de CasaOS- en Runtipi-pakketten installeren ook
 de Docker-socket-proxy uit `docker-compose.yml`, zodat hun worker
-nooit de kale Docker-socket in handen heeft. De TrueNAS-app en
+nooit de kale Docker-socket in handen heeft. De TrueNAS-app, de Cosmos-vermelding en
 het pakket in de openstaande pull request voor de CasaOS-app store mounten de Docker-socket
 nog steeds rechtstreeks in de worker.
 
@@ -28,7 +28,7 @@ Zoek naar **CashPilot** in het tabblad Apps en installeer drie templates:
 1. Installeer `cashpilot-socket-proxy` (`drumsergio/cashpilot-socket-proxy`). Dit is de enige container die `/var/run/docker.sock` koppelt, alleen-lezen, heeft geen netwerk en heeft het sockguard-beleid met zijn digest in de image ingebouwd.
 2. Installeer `cashpilot` en daarna `cashpilot-worker`. Zet op beide dezelfde `CASHPILOT_API_KEY`. De worker en de proxy delen de hostmap `/var/run/cashpilot-docker`, waar de proxy de gefilterde socket aanbiedt en `policy.digest` schrijft.
 
-De worker schermt zijn verdien-apps standaard af van je LAN (**LAN isolation** is
+Bij een nieuwe installatie schermt de worker zijn verdien-apps standaard af van je LAN (**LAN isolation** is
 `auto`). Zet **Settings**, **Docker**, **Preserve user defined networks** op
 **Yes**, anders blijven de verdien-apps na elke herstart uit totdat de worker
 ze terugzet.
@@ -40,7 +40,9 @@ Community Applications een geïnstalleerde container nooit wijzigt. Zo zet je he
 2. Label wat de oude worker heeft aangemaakt, zodat de worker het achter de proxy
    nog kan beheren. Dit draait één keer met de kale socket en stopt dan:
 
-   Deze stap draait de migratietool van 3.x en gebruikt daarom de worker-tag `3` (de nieuwste 3.x-release). Worker-images vanaf 4.x bevatten hem niet.
+   Dit voorbeeld gebruikt de 3.x-worker voor de migratie vóór de upgrade.
+   De 4.0-worker voert deze migratie ook uit. Zijn opdracht `python -m app.owner_migrate`
+   roept `cashpilot migrate-owners` aan.
 
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
@@ -70,10 +72,11 @@ Community Applications een geïnstalleerde container nooit wijzigt. Zo zet je he
 
 De templates op https://github.com/GeiserX/CashPilot/tree/main/unraid zetten het dashboard, de socketproxy en de worker vast op een exacte release. Geïnstalleerde containers houden hun opgeslagen image-tags. Zo upgrade je:
 
-1. Stop `cashpilot-worker`.
-2. Bewerk `cashpilot-socket-proxy`, zet **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) op de doelversie en klik op **Apply**. Kom je van 3.x, maak dan ook **Post Arguments** (`serve --config /config/sockguard.yaml`) leeg en verwijder het ongebruikte pad `/config` **Policy**. De stappen staan in UPGRADING.md: https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#unraid-saved-cashpilot-socket-proxy-template
-3. Bewerk `cashpilot-worker`, zet **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) op dezelfde versie en klik op **Apply**.
-4. Zet de **Repository** van het dashboard (`drumsergio/cashpilot:X.Y.Z`) op dezelfde versie en klik op **Apply**.
+1. Maak eerst een back-up. Volg [Maak een back-up voordat je iets wijzigt](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#back-up-before-changing-anything). De automatische back-up staat op dezelfde schijf als de gegevens en vervangt deze dus niet. Op Unraid heet de dashboardcontainer `cashpilot`: waar een back-upopdracht `cashpilot-ui` zegt, schrijf je `cashpilot`. Waar een stap `docker compose stop` gebruikt, stop je de containers in plaats daarvan op de pagina **Docker**.
+2. Stop `cashpilot-worker`.
+3. Zet de **Repository** van het dashboard (`drumsergio/cashpilot:X.Y.Z`) op de doelversie en klik op **Apply**.
+4. Bewerk `cashpilot-socket-proxy`, zet **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) op de doelversie en klik op **Apply**. (Kom je van 3.x, maak dan ook **Post Arguments** `serve --config /config/sockguard.yaml` leeg en verwijder het ongebruikte pad `/config` **Policy**; zie `UPGRADING.md`.)
+5. Bewerk `cashpilot-worker`, zet **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) op dezelfde versie en klik op **Apply**.
 
 ### TrueNAS SCALE { #truenas-scale }
 
@@ -81,9 +84,54 @@ CashPilotClub staat in de **community**-train van TrueNAS. Open Apps, daarna Dis
 en zoek naar **CashPilot**.
 
 De app-definitie wordt bijgehouden op
-https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot en pint
+[truenas/apps](https://github.com/truenas/apps/tree/master/ix-dev/community/cashpilot) en pint
 een exacte image-digest. De eigen bots van TrueNAS zetten hem over naar nieuwe releases, dus hij kan
 een paar releases achterlopen op de nieuwste CashPilotClub.
+
+Op dit moment mount de worker ervan de Docker-socket rechtstreeks, zonder socket-proxy. De
+TrueNAS-catalogus heeft een proxy voor alleen deze app afgewezen
+([truenas/apps#6861](https://github.com/truenas/apps/pull/6861)): ze wil één ontwerp voor een socket-proxy
+voor elke app in de catalogus die de Docker-socket gebruikt. Tot dat er is,
+installeer je met Docker Compose als je de proxy wilt
+([Aan de slag](getting-started.md)).
+
+### Cosmos { #cosmos }
+
+CashPilotClub staat in de Cosmos ServApps-markt onder de naam **CashPilot**.
+De vermelding staat in de eigen repository van de markt, op
+[cosmos-servapps-official](https://github.com/azukaar/cosmos-servapps-official/tree/master/servapps/CashPilot),
+en loopt op dit moment achter op onze andere installaties:
+
+- Ze draait `drumsergio/cashpilot:latest` en `drumsergio/cashpilot-worker:latest`,
+  dus een installatie krijgt de build waar die tags op dat moment naar verwijzen.
+- Ze mount `/var/run/docker.sock` rechtstreeks in de worker, zonder
+  socket-proxy. Daar heeft de worker root op de host.
+
+Een pull request die de socket-proxy toevoegt en de image-tags vastzet, wacht
+op beoordeling ([cosmos-servapps-official#357](https://github.com/azukaar/cosmos-servapps-official/pull/357)).
+Tot die is samengevoegd, installeer je in plaats daarvan met Docker Compose
+([Aan de slag](getting-started.md)).
+
+### Umbrel { #umbrel }
+
+Voeg de community-app store van GeiserX toe in umbrelOS: open de App Store, klik op
+het menu **⋯**, kies **Community App Stores** en plak
+https://github.com/GeiserX/umbrel-app-store
+
+Installeer daarna CashPilotClub vanuit die store. Dit installeert het dashboard, de
+Docker-socket-proxy en een worker met de naam `umbrel`, zodat je verdien-apps op de
+Umbrel zelf kunt uitrollen. Alleen de proxy mount de Docker-socket van umbrelOS, alleen-lezen, en
+de verdien-apps zijn afgeschermd van je LAN en de Umbrel. Umbrel werkt de
+worker samen met de app bij. Workers op andere machines kunnen zich aansluiten vanaf de
+pagina Vloot.
+
+Gebruik bij de eerste start het wachtwoord dat Umbrel toont als CashPilotClub-installatietoken.
+Kies daarna een eigen eigenaarswachtwoord voor CashPilotClub.
+
+Verwijder elke verdien-app via het dashboard voordat je de app verwijdert.
+umbrelOS verwijdert een app zonder een stap die de verdien-apps zou kunnen verwijderen, dus
+ze zouden blijven draaien zonder de worker die hun afscherming in stand houdt.
+[CashPilotClub volledig verwijderen](uninstall.md#umbrel) verwijdert wat er nog over is.
 
 ## Wacht op beoordeling { #waiting-for-review }
 
@@ -96,21 +144,11 @@ Tot die is samengevoegd, installeer je het als eigen app: kies in CasaOS App Sto
 daarna Custom Install, daarna Import, en plak de inhoud van
 https://github.com/GeiserX/CashPilot/blob/main/contrib/app-stores/casaos/CashPilot/docker-compose.yml
 
-Het vereist CasaOS 0.4.5 of nieuwer: vanaf die release is de appbeheerder gebouwd op
-Docker Compose 2.23, dat het beleid van de socket-proxy uit het bestand leest.
-Oudere versies laten het weg, en de worker kan Docker dan niet bereiken.
+Gebruik CasaOS 0.4.5 of nieuwer.
 
-Dat bestand pint een exacte release. Zet vóór het importeren beide image-tags
-(`drumsergio/cashpilot` en `drumsergio/cashpilot-worker`) op de nieuwste
-release van https://github.com/GeiserX/CashPilot/releases. Het proxybeleid
-in het bestand volgt `main`; meldt de statuspagina van de worker dat zijn beleid
-verouderd is, importeer het bestand dan opnieuw.
-
-### Umbrel { #umbrel }
-
-https://github.com/getumbrel/umbrel-apps/pull/6469
-
-Het CashPilotClub-pakket voor Umbrel installeert het dashboard via de appgateway van Umbrel. Gebruik bij de eerste start het wachtwoord dat Umbrel toont als CashPilotClub-installatietoken. Kies een eigen eigenaarswachtwoord voor CashPilotClub. Verbind vanuit de Fleet-pagina een worker op een aparte Linux-computer of virtuele machine om services uit te voeren.
+Het bestand pint het dashboard, de socket-proxy en de worker op dezelfde exacte
+release. Houd alle drie de tags gelijk. De proxy-image bevat het beleid
+voor die worker.
 
 ## Voorbereid, nog niet ingediend { #prepared-not-yet-submitted }
 
