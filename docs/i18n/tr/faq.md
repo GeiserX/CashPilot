@@ -1,5 +1,5 @@
 ---
-source_hash: cf632c905cb4
+source_hash: 79c9191017ea
 ---
 # SSS { #faq }
 
@@ -17,7 +17,7 @@ Bazı hizmetler ev IP'si gerektirir ve VPS/veri merkezi IP'lerine ödeme yapmaz 
 
 **Kimlik bilgileri nasıl saklanır?**
 
-Tüm hizmet kimlik bilgileri, SQLite veritabanında `/data/.fernet_key` konumunda saklanan ve ilk çalıştırmada otomatik olarak üretilen bir Fernet anahtarıyla diskte şifrelenir. Veritabanı dosyası bağlanan Docker biriminde (`cashpilot_data:/data`) bulunur. Kimlik bilgileri hizmet konteynerlerinin kendileri dışında hiçbir yere gönderilmez.
+Tüm hizmet kimlik bilgileri, SQLite veritabanında `/data/.fernet_key` konumunda saklanan ve ilk çalıştırmada otomatik olarak üretilen bir Fernet anahtarıyla diskte şifrelenir. Veritabanı dosyası bağlanan Docker biriminde (`cashpilot_data:/data`) bulunur. Bir hizmetin konteyneri ihtiyaç duyduğu kimlik bilgilerini alır; sunucunun kendisi de bakiyenizi okumak için kaydettiğiniz bilgilerle bazı sağlayıcılarda (örneğin Honeygain, Earn.fm ve Bitping) oturum açar.
 
 Bunun, yalnızca oturum açma oturumlarını imzalayan `CASHPILOT_SECRET_KEY` değerinden farklı bir anahtar olduğunu unutmayın.
 
@@ -96,7 +96,7 @@ Yeniden başlatmadan sonra her tarayıcının oturumu kapanır ve herkes parolas
 
 Yeni bir anahtar sahte çerezleri sona erdirir, ama saldırganın içerideyken yaptıklarını geri almaz. İki adım daha:
 
-1. `docker exec cashpilot-ui python -m app.users list` çalıştırın. Tanımadığınız hesapları panodan silin.
+1. `docker exec cashpilot-ui python -m app.users list` çalıştırın. Panoda hesap silen bir ekran yoktur. Tanımadığınız her hesap için `NAME` yerine kullanıcı adını yazarak `docker exec cashpilot-ui python -m app.users reset-password NAME` çalıştırın; böylece parolası artık geçmez. Ardından `docker restart cashpilot-ui` komutunu yeniden çalıştırın; bu, oturumlarını sonlandırır. Hesabı da silmek için sunucuda `CASHPILOT_ADMIN_API_KEY` değerini ayarlayın (nasıl kullanılacağını [Yapılandırma](configuration.md#the-api-schema) gösterir) ve `ID` yerine listenin `ID` sütunundaki numarayı yazarak `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID` çalıştırın.
 2. Kaybolan kopya `/data` dizininin tamamını içeriyorsa sağlayıcı hesaplarınızın parolalarını değiştirin. `.fernet_key` ve `cashpilot.db` birlikte, kaydedilmiş her kimlik bilgisinin şifresini çözer.
 
 Daha sonra anahtar değiştirmeden önce alınmış bir yedeği geri yüklerseniz onun `.secret_key` dosyasını dışarıda bırakın ([Yedekleme ve geri yükleme](backup-restore.md#restore)) ya da anahtarı yeniden değiştirip yeniden başlatın. Aksi halde eski anahtar geri gelir. Geri yüklenen veritabanı içerdiği hesapları ve parolaları da geri getirir, bu yüzden hesap kontrolünü ve gereken parola sıfırlamalarını tekrarlayın.

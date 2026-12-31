@@ -1,5 +1,5 @@
 ---
-source_hash: cf632c905cb4
+source_hash: 79c9191017ea
 ---
 # Mga madalas itanong { #faq }
 
@@ -17,7 +17,7 @@ May mga serbisyong nangangailangan ng residential IP at hindi magbabayad sa (o m
 
 **Paano iniimbak ang mga credential?**
 
-Naka-encrypt ang lahat ng credential ng serbisyo sa SQLite database gamit ang Fernet key na nakaimbak sa `/data/.fernet_key`, na awtomatikong ginagawa sa unang takbo. Nakatira ang database file sa naka-mount na Docker volume (`cashpilot_data:/data`). Walang credential na ipinapadala kahit saan maliban sa mismong mga container ng serbisyo.
+Naka-encrypt ang lahat ng credential ng serbisyo sa SQLite database gamit ang Fernet key na nakaimbak sa `/data/.fernet_key`, na awtomatikong ginagawa sa unang takbo. Nakatira ang database file sa naka-mount na Docker volume (`cashpilot_data:/data`). Natatanggap ng container ng serbisyo ang mga credential na kailangan nito, at ang server mismo ay nagsa-sign in sa ilang provider gamit ang mga na-save mo (halimbawa Honeygain, Earn.fm at Bitping) para basahin ang balanse mo.
 
 Tandaan na iba ang key na ito sa `CASHPILOT_SECRET_KEY`, na nagsa-sign lang ng mga login session.
 
@@ -96,7 +96,7 @@ Pagkatapos ng restart, nasa-sign out ang bawat browser, at muling nagsa-sign in 
 
 Tinatapos ng bagong key ang mga pekeng cookie, pero hindi ang ginawa ng umaatake habang nasa loob siya. Dalawa pang hakbang:
 
-1. Patakbuhin ang `docker exec cashpilot-ui python -m app.users list`. Burahin mula sa dashboard ang anumang account na hindi mo kilala.
+1. Patakbuhin ang `docker exec cashpilot-ui python -m app.users list`. Walang screen sa dashboard na nagbubura ng account. Para sa bawat account na hindi mo kilala, patakbuhin ang `docker exec cashpilot-ui python -m app.users reset-password NAME` na ang username nito ang kapalit ng `NAME`, para hindi na gumana ang password nito. Pagkatapos, patakbuhin ulit ang `docker restart cashpilot-ui`, na nagtatapos sa mga session nito. Para burahin din ang account, itakda ang `CASHPILOT_ADMIN_API_KEY` sa server (ipinapakita sa [Configuration](configuration.md#the-api-schema) kung paano ito gamitin) at patakbuhin ang `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`, na ang numero mula sa column na `ID` ng listahan ang kapalit ng `ID`.
 2. Kung buong `/data` ang laman ng nawalang kopya, palitan ang mga password ng iyong mga account sa provider. Magkasamang nagde-decrypt ng bawat naka-save na credential ang `.fernet_key` at `cashpilot.db`.
 
 Kung sa kalaunan ay magre-restore ka ng backup na kinuha bago ang rotation, huwag isama ang `.secret_key` nito ([Pag-backup at pag-restore](backup-restore.md#restore)), o mag-rotate at mag-restart muli. Kung hindi, babalik ang lumang key. Ibinabalik din ng na-restore na database ang mga account at password na hawak nito, kaya ulitin ang pagsusuri sa mga account at anumang pag-reset ng password.

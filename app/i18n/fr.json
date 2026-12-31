@@ -1891,6 +1891,10 @@
     "text": "Ce serveur n'a pas fini de rejoindre votre flotte et n'a pas encore de clé confirmée. Attendez son prochain battement de cœur et réessayez.",
     "source": "fedf7aa32bed"
   },
+  "api.worker_still_starting": {
+    "text": "Ce worker est encore en cours de démarrage et ne peut pas encore joindre Docker : rien n'a été déployé. Réessayez dans une minute.",
+    "source": "d574f506aef4"
+  },
   "api.worker_too_old_deploy_service": {
     "text": "Ce worker est trop ancien pour déployer un service via un proxy, ou n'a pas de socket Docker. Mettez-le d'abord à jour.",
     "source": "3b867dab7607"
@@ -2236,8 +2240,8 @@
     "source": "a1794783aab7"
   },
   "app.attn.tag.outdated": {
-    "text": "Obsolète",
-    "source": "c759f42e4568"
+    "text": "Mise à jour disponible",
+    "source": "ff8b555d818f"
   },
   "app.attn.tag.proxied_down": {
     "text": "Copie via proxy en panne",
@@ -2682,6 +2686,10 @@
   "app.claim.payout_for": {
     "text": "Paiement {name}",
     "source": "a0f5d1b820e5"
+  },
+  "app.claim.payout_unverified": {
+    "text": "Le paiement minimum de ce fournisseur n'est pas vérifié : impossible de dire ici si vous pouvez encaisser. Consultez le tableau de bord du fournisseur.",
+    "source": "5d254e4da7a0"
   },
   "app.claim.remaining": {
     "text": "Encore {amount} pour atteindre le minimum.",
@@ -5738,6 +5746,14 @@
   "app.usage.memory": {
     "text": "Mémoire",
     "source": "c3963aedaac6"
+  },
+  "app.usage.not_running_one": {
+    "text": "Docker n'a donné aucune mesure de trafic pendant que ce conteneur était à l'arrêt ou ne répondait pas : sa courbe réseau a donc des trous.",
+    "source": "3addef379c84"
+  },
+  "app.usage.not_running_some": {
+    "text": "Le réseau exclut {names} pendant les périodes d'arrêt ou sans réponse, la courbe réseau est donc un minimum.",
+    "source": "9880783e1b66"
   },
   "app.usage.refresh_failed": {
     "text": "Échec de la dernière actualisation",
@@ -9759,6 +9775,10 @@
     "text": "Docker n'a pas voulu supprimer {n, plural, =1 {ce conteneur de sonde, qui est donc toujours} one {ce conteneur de sonde, qui est donc toujours} other {ces conteneurs de sonde, qui sont donc toujours}} sur l'hôte : {list}. {n, plural, =1 {Supprimez-le} one {Supprimez-le} other {Supprimez-les}} avec <code>docker rm -fv {names}</code>.",
     "source": "e31845e0ff41"
   },
+  "fleet.iso.no_ipv6": {
+    "text": "non testé : l'app de gains n'a pas d'IPv6",
+    "source": "a0c5a218ccbc"
+  },
   "fleet.iso.node": {
     "text": "Nœud",
     "source": "e93372533f32"
@@ -11678,6 +11698,10 @@
   "layers.runtime.runc": {
     "text": "Standard (runc)",
     "source": "a0d00a354bd0"
+  },
+  "layers.starting": {
+    "text": "encore en cours de démarrage",
+    "source": "2b2a9208480f"
   },
   "layers.title": {
     "text": "Couches de sécurité",

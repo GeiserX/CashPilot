@@ -1891,6 +1891,10 @@
     "text": "Questo server non ha ancora finito di unirsi alla tua flotta, quindi non ha ancora una chiave confermata. Attendi il suo prossimo heartbeat e riprova.",
     "source": "fedf7aa32bed"
   },
+  "api.worker_still_starting": {
+    "text": "Questo worker è ancora in fase di avvio e non raggiunge ancora Docker, quindi non è stato distribuito nulla. Riprova tra un minuto.",
+    "source": "d574f506aef4"
+  },
   "api.worker_too_old_deploy_service": {
     "text": "Questo worker è troppo vecchio per distribuire un servizio tramite un proxy, oppure non ha un socket Docker. Aggiornalo prima.",
     "source": "3b867dab7607"
@@ -2236,8 +2240,8 @@
     "source": "a1794783aab7"
   },
   "app.attn.tag.outdated": {
-    "text": "Obsoleto",
-    "source": "c759f42e4568"
+    "text": "Aggiornamento disponibile",
+    "source": "ff8b555d818f"
   },
   "app.attn.tag.proxied_down": {
     "text": "Copia via proxy inattiva",
@@ -2682,6 +2686,10 @@
   "app.claim.payout_for": {
     "text": "Pagamento di {name}",
     "source": "a0f5d1b820e5"
+  },
+  "app.claim.payout_unverified": {
+    "text": "Il pagamento minimo di questo fornitore non è verificato, quindi qui non si può dire se puoi incassare. Controlla la dashboard del fornitore.",
+    "source": "5d254e4da7a0"
   },
   "app.claim.remaining": {
     "text": "Mancano {amount} per raggiungere il minimo.",
@@ -5738,6 +5746,14 @@
   "app.usage.memory": {
     "text": "Memoria",
     "source": "c3963aedaac6"
+  },
+  "app.usage.not_running_one": {
+    "text": "Docker non ha fornito letture del traffico mentre questo container non era in esecuzione o non rispondeva, quindi la sua linea di rete ha dei vuoti.",
+    "source": "3addef379c84"
+  },
+  "app.usage.not_running_some": {
+    "text": "La rete esclude {names} quando non è in esecuzione o non risponde, quindi la linea di rete è un minimo.",
+    "source": "9880783e1b66"
   },
   "app.usage.refresh_failed": {
     "text": "Ultimo aggiornamento non riuscito",
@@ -9759,6 +9775,10 @@
     "text": "Docker non ha voluto rimuovere {n, plural, =1 {questo container sonda} one {questo container sonda} other {questi container sonda}}, quindi {n, plural, =1 {è ancora} one {è ancora} other {sono ancora}} sull'host: {list}. {n, plural, =1 {Rimuovilo} one {Rimuovilo} other {Rimuovili}} con <code>docker rm -fv {names}</code>.",
     "source": "e31845e0ff41"
   },
+  "fleet.iso.no_ipv6": {
+    "text": "non testato: l'app di guadagno non ha IPv6",
+    "source": "a0c5a218ccbc"
+  },
   "fleet.iso.node": {
     "text": "Nodo",
     "source": "e93372533f32"
@@ -11678,6 +11698,10 @@
   "layers.runtime.runc": {
     "text": "Standard (runc)",
     "source": "a0d00a354bd0"
+  },
+  "layers.starting": {
+    "text": "ancora in avvio",
+    "source": "2b2a9208480f"
   },
   "layers.title": {
     "text": "Livelli di sicurezza",

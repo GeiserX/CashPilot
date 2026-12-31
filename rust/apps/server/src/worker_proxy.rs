@@ -201,6 +201,12 @@ impl WorkerRecord {
             .unwrap_or_default()
     }
 
+    /// The worker's last report came before its Docker answered, so it lists no feature that
+    /// needs Docker. Such a worker is not too old.
+    pub fn is_starting(&self) -> bool {
+        self.system_info["starting"] == true && self.system_info["docker_available"] != true
+    }
+
     pub fn arch(&self) -> Option<&str> {
         self.system_info.get("arch").and_then(Value::as_str)
     }

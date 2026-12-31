@@ -2673,6 +2673,13 @@ async fn deploy_locked(
         }
     }
 
+    if worker.as_ref().is_some_and(WorkerRecord::is_starting) {
+        return ApiError::new(
+            StatusCode::CONFLICT,
+            tr(locale, "api.worker_still_starting", Value::Null),
+        )
+        .into_response();
+    }
     let worker_features = worker
         .as_ref()
         .map(WorkerRecord::features)

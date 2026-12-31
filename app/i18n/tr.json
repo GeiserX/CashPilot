@@ -1891,6 +1891,10 @@
     "text": "Bu sunucu filonuza katılmayı henüz bitirmedi, bu yüzden henüz onaylanmış bir anahtarı yok. Bir sonraki heartbeat'ini bekleyip yeniden deneyin.",
     "source": "fedf7aa32bed"
   },
+  "api.worker_still_starting": {
+    "text": "Bu worker hâlâ başlatılıyor ve henüz Docker'a ulaşamıyor, bu yüzden hiçbir şey dağıtılmadı. Bir dakika sonra tekrar deneyin.",
+    "source": "d574f506aef4"
+  },
   "api.worker_too_old_deploy_service": {
     "text": "Bu worker bir hizmeti proxy üzerinden dağıtmak için çok eski ya da Docker soketi yok. Önce onu güncelleyin.",
     "source": "3b867dab7607"
@@ -2236,8 +2240,8 @@
     "source": "a1794783aab7"
   },
   "app.attn.tag.outdated": {
-    "text": "Güncel değil",
-    "source": "c759f42e4568"
+    "text": "Güncelleme var",
+    "source": "ff8b555d818f"
   },
   "app.attn.tag.proxied_down": {
     "text": "Proxy kopyası arızalı",
@@ -2682,6 +2686,10 @@
   "app.claim.payout_for": {
     "text": "{name} ödemesi",
     "source": "a0f5d1b820e5"
+  },
+  "app.claim.payout_unverified": {
+    "text": "Bu sağlayıcının minimum ödeme tutarı doğrulanmadı, bu yüzden para çekip çekemeyeceğiniz burada söylenemez. Sağlayıcının kendi panosunu kontrol edin.",
+    "source": "5d254e4da7a0"
   },
   "app.claim.remaining": {
     "text": "Minimuma ulaşmak için {amount} daha.",
@@ -5738,6 +5746,14 @@
   "app.usage.memory": {
     "text": "Bellek",
     "source": "c3963aedaac6"
+  },
+  "app.usage.not_running_one": {
+    "text": "Bu konteyner çalışmazken veya yanıt vermezken Docker trafik ölçümü vermedi, bu yüzden ağ çizgisinde boşluklar var.",
+    "source": "3addef379c84"
+  },
+  "app.usage.not_running_some": {
+    "text": "Ağ verisine, çalışmadığı veya yanıt vermediği sürede {names} dahil değil, bu yüzden ağ çizgisi bir alt sınırdır.",
+    "source": "9880783e1b66"
   },
   "app.usage.refresh_failed": {
     "text": "Son yenileme başarısız oldu",
@@ -9759,6 +9775,10 @@
     "text": "Docker {n, plural, =1 {bu yoklama konteynerini} one {bu yoklama konteynerini} other {bu yoklama konteynerlerini}} kaldırmadı, bu yüzden {n, plural, =1 {konteyner} one {konteyner} other {konteynerler}} hâlâ ana makinede: {list}. {n, plural, =1 {Onu} one {Onu} other {Onları}} <code>docker rm -fv {names}</code> ile kaldırın.",
     "source": "e31845e0ff41"
   },
+  "fleet.iso.no_ipv6": {
+    "text": "test edilmedi: kazanç uygulamasında IPv6 yok",
+    "source": "a0c5a218ccbc"
+  },
   "fleet.iso.node": {
     "text": "Düğüm",
     "source": "e93372533f32"
@@ -11678,6 +11698,10 @@
   "layers.runtime.runc": {
     "text": "Standart (runc)",
     "source": "a0d00a354bd0"
+  },
+  "layers.starting": {
+    "text": "hâlâ başlatılıyor",
+    "source": "2b2a9208480f"
   },
   "layers.title": {
     "text": "Güvenlik katmanları",

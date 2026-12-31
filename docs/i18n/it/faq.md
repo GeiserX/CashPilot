@@ -1,5 +1,5 @@
 ---
-source_hash: cf632c905cb4
+source_hash: 79c9191017ea
 ---
 # Domande frequenti { #faq }
 
@@ -17,7 +17,7 @@ Alcuni servizi richiedono un IP residenziale e non pagano (o bannano) gli IP di 
 
 **Come vengono salvate le credenziali?**
 
-Tutte le credenziali dei servizi sono cifrate a riposo nel database SQLite con una chiave Fernet salvata in `/data/.fernet_key`, che viene generata automaticamente al primo avvio. Il file del database sta nel volume Docker montato (`cashpilot_data:/data`). Le credenziali non vengono mai inviate da nessuna parte, se non ai container dei servizi stessi.
+Tutte le credenziali dei servizi sono cifrate a riposo nel database SQLite con una chiave Fernet salvata in `/data/.fernet_key`, che viene generata automaticamente al primo avvio. Il file del database sta nel volume Docker montato (`cashpilot_data:/data`). Il container di un servizio riceve le credenziali che gli servono, e il server stesso accede ad alcuni fornitori con quelle che hai salvato (per esempio Honeygain, Earn.fm e Bitping) per leggere il tuo saldo.
 
 Nota che questa chiave è diversa da `CASHPILOT_SECRET_KEY`, che firma solo le sessioni di accesso.
 
@@ -96,7 +96,7 @@ Dopo il riavvio ogni browser viene disconnesso, e tutti accedono di nuovo con la
 
 Una nuova chiave mette fine ai cookie falsificati, ma non a ciò che l'attaccante ha fatto mentre era dentro. Altri due passaggi:
 
-1. Esegui `docker exec cashpilot-ui python -m app.users list`. Elimina dalla dashboard ogni account che non riconosci.
+1. Esegui `docker exec cashpilot-ui python -m app.users list`. La dashboard non ha una schermata per eliminare gli account. Per ogni account che non riconosci, esegui `docker exec cashpilot-ui python -m app.users reset-password NAME` con il suo nome utente al posto di `NAME`, così la sua password smette di funzionare. Poi esegui di nuovo `docker restart cashpilot-ui`, che chiude le sue sessioni. Per eliminare anche l'account, imposta `CASHPILOT_ADMIN_API_KEY` sul server ([Configurazione](configuration.md#the-api-schema) spiega come usarla) ed esegui `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`, con il numero della colonna `ID` dell'elenco al posto di `ID`.
 2. Se la copia persa conteneva tutta `/data`, cambia le password dei tuoi account presso i fornitori. `.fernet_key` e `cashpilot.db` insieme decifrano ogni credenziale salvata.
 
 Se in seguito ripristini un backup fatto prima della rotazione, escludi il suo `.secret_key` ([Backup e ripristino](backup-restore.md#restore)), oppure ruota e riavvia di nuovo. Altrimenti la vecchia chiave ritorna. Il database ripristinato riporta anche gli account e le password che conteneva, quindi ripeti il controllo degli account e l'eventuale reimpostazione delle password.

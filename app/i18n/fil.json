@@ -1891,6 +1891,10 @@
     "text": "Hindi pa tapos sumali ang server na ito sa iyong fleet, kaya wala pa itong kumpirmadong key. Hintayin ang susunod nitong heartbeat at subukan ulit.",
     "source": "fedf7aa32bed"
   },
+  "api.worker_still_starting": {
+    "text": "Nagsisimula pa ang worker na ito at hindi pa nito maabot ang Docker, kaya walang na-deploy. Subukan ulit pagkalipas ng isang minuto.",
+    "source": "d574f506aef4"
+  },
   "api.worker_too_old_deploy_service": {
     "text": "Masyadong luma ang worker na ito para mag-deploy ng serbisyo sa pamamagitan ng proxy, o wala itong Docker socket. I-update muna ito.",
     "source": "3b867dab7607"
@@ -2236,8 +2240,8 @@
     "source": "a1794783aab7"
   },
   "app.attn.tag.outdated": {
-    "text": "Luma na",
-    "source": "c759f42e4568"
+    "text": "May update",
+    "source": "ff8b555d818f"
   },
   "app.attn.tag.proxied_down": {
     "text": "Down ang proxied copy",
@@ -2682,6 +2686,10 @@
   "app.claim.payout_for": {
     "text": "Payout ng {name}",
     "source": "a0f5d1b820e5"
+  },
+  "app.claim.payout_unverified": {
+    "text": "Hindi pa nabe-verify ang minimum na payout ng provider na ito, kaya hindi masabi rito kung puwede ka nang mag-cash out. Tingnan ang sariling dashboard ng provider.",
+    "source": "5d254e4da7a0"
   },
   "app.claim.remaining": {
     "text": "{amount} pa para maabot ang minimum.",
@@ -5738,6 +5746,14 @@
   "app.usage.memory": {
     "text": "Memory",
     "source": "c3963aedaac6"
+  },
+  "app.usage.not_running_one": {
+    "text": "Walang ibinigay na reading ng traffic ang Docker habang hindi tumatakbo o hindi sumasagot ang container na ito, kaya may mga puwang ang linya nito sa network.",
+    "source": "3addef379c84"
+  },
+  "app.usage.not_running_some": {
+    "text": "Hindi kasama sa Network ang {names} habang hindi tumatakbo o hindi sumasagot, kaya minimum lang ang linya ng network.",
+    "source": "9880783e1b66"
   },
   "app.usage.refresh_failed": {
     "text": "Nabigo ang huling pag-refresh",
@@ -9759,6 +9775,10 @@
     "text": "Ayaw alisin ng Docker {n, plural, =1 {ang probe container na ito} one {ang # probe container na ito} other {ang # probe container na ito}}, kaya nasa host pa {n, plural, =1 {ito} one {ang # na ito} other {ang mga ito}}: {list}. Alisin {n, plural, =1 {ito} one {ang # na ito} other {ang mga ito}} gamit ang <code>docker rm -fv {names}</code>.",
     "source": "e31845e0ff41"
   },
+  "fleet.iso.no_ipv6": {
+    "text": "hindi nasubukan: walang IPv6 ang earner app",
+    "source": "a0c5a218ccbc"
+  },
   "fleet.iso.node": {
     "text": "Node",
     "source": "e93372533f32"
@@ -11678,6 +11698,10 @@
   "layers.runtime.runc": {
     "text": "Standard (runc)",
     "source": "a0d00a354bd0"
+  },
+  "layers.starting": {
+    "text": "nagsisimula pa",
+    "source": "2b2a9208480f"
   },
   "layers.title": {
     "text": "Mga security layer",

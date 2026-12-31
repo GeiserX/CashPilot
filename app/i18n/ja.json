@@ -1891,6 +1891,10 @@
     "text": "このサーバーはまだフリートへの参加を終えていないため、確認済みのキーがありません。次のハートビートを待ってから、もう一度お試しください。",
     "source": "fedf7aa32bed"
   },
+  "api.worker_still_starting": {
+    "text": "このワーカーはまだ起動中で、Docker に接続できていないため、何もデプロイされませんでした。1 分後にもう一度お試しください。",
+    "source": "d574f506aef4"
+  },
   "api.worker_too_old_deploy_service": {
     "text": "このワーカーは古すぎてプロキシ経由でサービスをデプロイできないか、Docker ソケットがありません。先に更新してください。",
     "source": "3b867dab7607"
@@ -2236,8 +2240,8 @@
     "source": "a1794783aab7"
   },
   "app.attn.tag.outdated": {
-    "text": "古い",
-    "source": "c759f42e4568"
+    "text": "更新あり",
+    "source": "ff8b555d818f"
   },
   "app.attn.tag.proxied_down": {
     "text": "プロキシ経由のコピーがダウン",
@@ -2682,6 +2686,10 @@
   "app.claim.payout_for": {
     "text": "{name} の支払い",
     "source": "a0f5d1b820e5"
+  },
+  "app.claim.payout_unverified": {
+    "text": "このプロバイダーの最低支払額は確認されていないため、出金できるかどうかここでは判断できません。プロバイダー自身のダッシュボードを確認してください。",
+    "source": "5d254e4da7a0"
   },
   "app.claim.remaining": {
     "text": "最低額まであと {amount} です。",
@@ -5738,6 +5746,14 @@
   "app.usage.memory": {
     "text": "メモリ",
     "source": "c3963aedaac6"
+  },
+  "app.usage.not_running_one": {
+    "text": "このコンテナが動作していない間や応答しない間、Docker からトラフィックの値が得られなかったため、ネットワークの線に途切れがあります。",
+    "source": "3addef379c84"
+  },
+  "app.usage.not_running_some": {
+    "text": "動作していない間や応答しない間の {names} はネットワークに含まれていないため、ネットワークの線は最小値です。",
+    "source": "9880783e1b66"
   },
   "app.usage.refresh_failed": {
     "text": "前回の更新に失敗しました",
@@ -9759,6 +9775,10 @@
     "text": "Docker が{n, plural, =1 {このプローブ用コンテナ} other {これらのプローブ用コンテナ}}を削除しなかったため、まだホスト上にあります: {list}。<code>docker rm -fv {names}</code> で削除してください。",
     "source": "e31845e0ff41"
   },
+  "fleet.iso.no_ipv6": {
+    "text": "未テスト: 収益アプリに IPv6 がありません",
+    "source": "a0c5a218ccbc"
+  },
   "fleet.iso.node": {
     "text": "ノード",
     "source": "e93372533f32"
@@ -11678,6 +11698,10 @@
   "layers.runtime.runc": {
     "text": "標準 (runc)",
     "source": "a0d00a354bd0"
+  },
+  "layers.starting": {
+    "text": "まだ起動中",
+    "source": "2b2a9208480f"
   },
   "layers.title": {
     "text": "セキュリティレイヤー",

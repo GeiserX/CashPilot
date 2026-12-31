@@ -118,6 +118,12 @@ pub(crate) async fn restore_deploy(
         }
     }
 
+    if worker.as_ref().is_some_and(WorkerRecord::is_starting) {
+        return Err(fail(ApiError::new(
+            StatusCode::CONFLICT,
+            tr(locale, "api.worker_still_starting", Value::Null),
+        )));
+    }
     let worker_features = worker
         .as_ref()
         .map(WorkerRecord::features)
