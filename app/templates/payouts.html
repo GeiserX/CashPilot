@@ -175,7 +175,10 @@
       if (entry.address_missing) {
         var missing = (entry.address_missing_on || []).length && list.length
           ? t('payouts.addr.not_set_on', {boxes: esc(entry.address_missing_on.join(', '))}) : t('payouts.addr.not_set');
-        return html + (html ? '<br>' : '') + '<span class="payout-missing">' + missing + '</span>';
+        // One box can read as not set while another one did not answer: the row says both.
+        var also = entry.address_unchecked
+          ? '<br><span class="payout-unchecked">' + t('payouts.addr.unchecked_some') + '</span>' : '';
+        return html + (html ? '<br>' : '') + '<span class="payout-missing">' + missing + '</span>' + also;
       }
       if (entry.address_unchecked) {
         var why = entry.address_unchecked === 'app'

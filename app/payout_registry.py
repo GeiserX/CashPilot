@@ -47,6 +47,13 @@ logger = logging.getLogger(__name__)
 MODELS = ("external", "internal", "minted", "unknown")
 
 
+def _is_zero_address(address: str) -> bool:
+    """The address nobody owns. A Mysterium node names it when no payout
+    address is set, and what is sent there is lost."""
+    text = address.strip()
+    return len(text) == 42 and text[:2] in ("0x", "0X") and all(ch == "0" for ch in text[2:])
+
+
 def address_from_spec(spec: dict[str, Any] | None, env_name: str) -> str | None:
     """The address the container was actually deployed with, if present.
 
@@ -75,7 +82,7 @@ def address_from_spec(spec: dict[str, Any] | None, env_name: str) -> str | None:
                 break
 
     text = str(value).strip() if value is not None else ""
-    return text or None
+    return None if not text or _is_zero_address(text) else text
 
 
 #: Why an address that is set somewhere is not on screen. Never "not set".
@@ -133,6 +140,8 @@ def _address_view(
         # CashPilot holds this address itself, so blank really is "not set":
         # the collector has nothing to read until the user saves one.
         address = (configured_address or "").strip() or None
+        if address and _is_zero_address(address):
+            address = None
         return {
             "address": address,
             "addresses": [{"address": address, "servers": []}] if address else [],
@@ -149,11 +158,24 @@ def _address_view(
                 not_asked.append(server["name"])
             continue
         # Several copies on one box can hold different wallets; keep each.
-        found = server.get("addresses") or ([server["address"]] if server.get("address") else [])
+        raw_found = server.get("addresses") or ([server["address"]] if server.get("address") else [])
+        unset = bool(server.get("address_unset"))
+        found: list[str] = []
+        for address in raw_found:
+            if _is_zero_address(address):
+                unset = True
+            else:
+                found.append(address)
         for address in found:
             by_address.setdefault(address, []).append(server["name"])
-        if not found:
+        if source == "env":
+            if not found:
+                asked_empty.append(server["name"])
+        elif unset:
+            # The node answered, and its answer is that no address is set.
             asked_empty.append(server["name"])
+        elif not found and not server.get("android"):
+            not_asked.append(server["name"])
 
     if not servers and source == "env":
         # Nothing runs it (not deployed, or a row no box runs): the fleet-wide
@@ -188,17 +210,22 @@ def _address_view(
             "address_unchecked": "record" if (addresses or asked_empty) and not_asked else None,
         }
 
-    # Set outside CashPilot. What a worker read back is shown; anything it
-    # could not read is "not checked", never "not set".
+    # Set outside CashPilot. What a worker read back is shown; a node that
+    # answered with the all-zero address has no payout address set; anything
+    # that could not be read stays "not checked".
+    missing = bool(asked_empty)
     unchecked = None
-    if not addresses or any(not (s.get("addresses") or s.get("address")) for s in servers):
+    if not_asked or (not addresses and not missing) or any(s.get("android") for s in servers):
         unchecked = UNCHECKED_REASONS.get(source or "", "outside")
-    return {
+    view: dict[str, Any] = {
         "address": addresses[0]["address"] if len(addresses) == 1 else None,
         "addresses": addresses,
-        "address_missing": False,
+        "address_missing": missing,
         "address_unchecked": unchecked,
     }
+    if servers and missing:
+        view["address_missing_on"] = sorted(asked_empty)
+    return view
 
 
 def entry(
