@@ -333,3 +333,7 @@ incidents:
     title: "Google names Honeygain's AppSalt SDK in the XCPE TV-box botnet"
     source_url: "https://cloud.google.com/blog/topics/threat-intelligence/shutting-the-door-on-the-xcpe-botnet"
     summary: "Google's threat intelligence team found Honeygain's AppSalt proxy SDK started on infected Android TV boxes without a consent screen, turning them into proxy exit nodes. The report names the box maker Videostrong as the operator; it does not say Honeygain ran the botnet."
+  - date: "2026-12-22"
+    title: "Honeygain suspended our own account without warning or explanation"
+    source_url: "https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md#honeygain-account-suspension"
+    summary: "Honeygain blocked our account with just over $10 in it, and its first answer said suspensions are automatic and a human review is not guaranteed. Its fraud team got the appeal on 25 December, support had no update on 29 December, and on 31 December we sent a formal GDPR request for our data, a human review and the reason. Two of our devices had at times shared an IP address, which the rules do not allow."

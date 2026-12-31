@@ -1399,6 +1399,12 @@ honeygain.incidents.0.title:
 honeygain.incidents.0.summary:
   text: "Google की थ्रेट इंटेलिजेंस टीम ने पाया कि Honeygain का AppSalt प्रॉक्सी SDK संक्रमित Android TV बॉक्स पर बिना सहमति स्क्रीन के शुरू हुआ, जिससे बॉक्स प्रॉक्सी एग्ज़िट नोड बन गए। रिपोर्ट बॉक्स निर्माता Videostrong को ऑपरेटर बताती है; यह नहीं कहती कि बॉटनेट Honeygain चलाता था।"
   source: "71b5554ea729"
+honeygain.incidents.1.title:
+  text: "Honeygain suspended our own account without warning or explanation"
+  source: "000000000000"
+honeygain.incidents.1.summary:
+  text: "Honeygain blocked our account with just over $10 in it, and its first answer said suspensions are automatic and a human review is not guaranteed. Its fraud team got the appeal on 25 December, support had no update on 29 December, and on 31 December we sent a formal GDPR request for our data, a human review and the reason. Two of our devices had at times shared an IP address, which the rules do not allow."
+  source: "000000000000"
 idlepay.description:
   text: "अभी सत्यापित नहीं: हमें कोई स्वतंत्र प्रमाण नहीं मिला है कि IdlePay भुगतान करता है, कंपनी नई है (इसका डोमेन मई 2025 का है), और यह प्रॉक्सी और एक ऐप SDK भी बेचती है। CashPilotClub सिर्फ़ बैंडविड्थ क्लाइंट चलाता है। IdlePay आपके कनेक्शन से गुज़रने वाली बैंडविड्थ के लिए प्रति GB एक तय दर देता है: घरेलू कनेक्शन पर $0.10/GB और डेटासेंटर या VPS पते पर $0.05/GB। आधिकारिक Docker इमेज एक नामांकन कुंजी से खुद को आपके खाते से जोड़ती है और अपना साइन-इन एक वॉल्यूम पर रखती है। पूरे खाते में हर सार्वजनिक IP पर सिर्फ़ एक कनेक्शन कमाता है। भुगतान $10 से USDT में होते हैं, और हर भुगतान की समीक्षा करके उसे हाथ से भेजा जाता है।\n"
   source: "a007f1c88525"

@@ -1399,6 +1399,12 @@ honeygain.incidents.0.title:
 honeygain.incidents.0.summary:
   text: "Googleの脅威インテリジェンスチームは、感染したAndroid TVボックス上でHoneygainのプロキシSDK「AppSalt」が同意画面なしに起動し、ボックスをプロキシの出口ノードにしていたことを確認しました。報告書は運営者としてボックスメーカーのVideostrongを挙げており、Honeygainがボットネットを運営していたとは述べていません。"
   source: "71b5554ea729"
+honeygain.incidents.1.title:
+  text: "Honeygain suspended our own account without warning or explanation"
+  source: "000000000000"
+honeygain.incidents.1.summary:
+  text: "Honeygain blocked our account with just over $10 in it, and its first answer said suspensions are automatic and a human review is not guaranteed. Its fraud team got the appeal on 25 December, support had no update on 29 December, and on 31 December we sent a formal GDPR request for our data, a human review and the reason. Two of our devices had at times shared an IP address, which the rules do not allow."
+  source: "000000000000"
 idlepay.description:
   text: "未検証です: IdlePay が支払いを行うという独立した証拠は見つかっておらず、会社は新しく(ドメインは 2025 年 5 月から)、プロキシとアプリ SDK も販売しています。CashPilotClub は帯域クライアントのみを実行します。IdlePay は、あなたの回線が運んだ帯域に対して GB あたりの固定レートで支払います: 家庭用回線では $0.10/GB、データセンターまたは VPS のアドレスでは $0.05/GB です。公式の Docker イメージは参加キーで自身をあなたのアカウントにリンクし、サインイン情報をボリュームに保持します。アカウント全体で、公開 IP ごとに収益を得られる接続は 1 つだけです。支払いは $10 から USDT で行われ、1 件ずつ手作業で審査・送金されます。\n"
   source: "a007f1c88525"

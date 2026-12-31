@@ -1399,6 +1399,12 @@ honeygain.incidents.0.title:
 honeygain.incidents.0.summary:
   text: "ทีมข่าวกรองภัยคุกคามของ Google พบว่า AppSalt SDK พร็อกซีของ Honeygain เริ่มทำงานบนกล่อง Android TV ที่ติดมัลแวร์โดยไม่มีหน้าจอขอความยินยอม ทำให้กล่องกลายเป็นโหนดทางออกของพร็อกซี รายงานระบุว่าผู้ผลิตกล่อง Videostrong เป็นผู้ดำเนินการ และไม่ได้บอกว่า Honeygain เป็นผู้ดำเนินการบอตเน็ต"
   source: "71b5554ea729"
+honeygain.incidents.1.title:
+  text: "Honeygain suspended our own account without warning or explanation"
+  source: "000000000000"
+honeygain.incidents.1.summary:
+  text: "Honeygain blocked our account with just over $10 in it, and its first answer said suspensions are automatic and a human review is not guaranteed. Its fraud team got the appeal on 25 December, support had no update on 29 December, and on 31 December we sent a formal GDPR request for our data, a human review and the reason. Two of our devices had at times shared an IP address, which the rules do not allow."
+  source: "000000000000"
 idlepay.description:
   text: "ยังไม่ได้รับการยืนยัน: เรายังไม่พบหลักฐานอิสระว่า IdlePay จ่ายเงินจริง บริษัทยังใหม่ (โดเมนจดทะเบียนตั้งแต่เดือนพฤษภาคม 2025) และยังขายพร็อกซีและ SDK สำหรับแอปด้วย CashPilotClub เรียกใช้เฉพาะไคลเอนต์แบนด์วิดท์ IdlePay จ่ายในอัตราคงที่ต่อ GB สำหรับแบนด์วิดท์ที่การเชื่อมต่อรับส่ง: $0.10/GB บนการเชื่อมต่ออินเทอร์เน็ตบ้าน และ $0.05/GB บนที่อยู่ของศูนย์ข้อมูลหรือ VPS อิมเมจ Docker อย่างเป็นทางการจะเชื่อมตัวเองเข้ากับบัญชีด้วยคีย์ลงทะเบียน และเก็บการเข้าสู่ระบบไว้ในวอลุ่ม ทั้งบัญชีมีรายได้เพียงการเชื่อมต่อเดียวต่อ IP สาธารณะ การจ่ายเงินเป็น USDT ตั้งแต่ $10 และแต่ละครั้งจะถูกตรวจสอบและส่งด้วยมือ\n"
   source: "a007f1c88525"

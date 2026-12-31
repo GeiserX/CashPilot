@@ -1399,6 +1399,12 @@ honeygain.incidents.0.title:
 honeygain.incidents.0.summary:
   text: "Google'ın tehdit istihbaratı ekibi, Honeygain'in AppSalt proxy SDK'sının virüslü Android TV kutularında onay ekranı olmadan başlatıldığını ve kutuları proxy çıkış düğümlerine dönüştürdüğünü buldu. Rapor, kutu üreticisi Videostrong'u operatör olarak gösteriyor; botneti Honeygain'in işlettiğini söylemiyor."
   source: "71b5554ea729"
+honeygain.incidents.1.title:
+  text: "Honeygain suspended our own account without warning or explanation"
+  source: "000000000000"
+honeygain.incidents.1.summary:
+  text: "Honeygain blocked our account with just over $10 in it, and its first answer said suspensions are automatic and a human review is not guaranteed. Its fraud team got the appeal on 25 December, support had no update on 29 December, and on 31 December we sent a formal GDPR request for our data, a human review and the reason. Two of our devices had at times shared an IP address, which the rules do not allow."
+  source: "000000000000"
 idlepay.description:
   text: "Henüz doğrulanmadı: IdlePay'in ödeme yaptığına dair bağımsız bir kanıt bulamadık, şirket yeni (alan adı Mayıs 2025 tarihli) ve ayrıca proxy'ler ile bir uygulama SDK'sı satıyor. CashPilotClub yalnızca bant genişliği istemcisini çalıştırır. IdlePay, bağlantınızın taşıdığı bant genişliği için GB başına sabit bir ücret öder: ev bağlantısında $0.10/GB, veri merkezi veya VPS adresinde $0.05/GB. Resmi Docker imajı bir kayıt anahtarıyla kendini hesabınıza bağlar ve oturum bilgisini bir birimde (volume) tutar. Hesabın tamamında herkese açık IP başına yalnızca bir bağlantı kazanç sağlar. Ödemeler $10'dan itibaren USDT cinsindendir ve her biri elle incelenip gönderilir.\n"
   source: "a007f1c88525"
