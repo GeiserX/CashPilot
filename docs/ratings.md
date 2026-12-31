@@ -809,7 +809,7 @@ What evidence a con or pro can use:
 **Notable incidents**
 
 - **2026-11-02 — Google names Honeygain's AppSalt SDK in the XCPE TV-box botnet**: Google's threat intelligence team found Honeygain's AppSalt proxy SDK started on infected Android TV boxes without a consent screen, turning them into proxy exit nodes. The report names the box maker Videostrong as the operator; it does not say Honeygain ran the botnet. [Source](https://cloud.google.com/blog/topics/threat-intelligence/shutting-the-door-on-the-xcpe-botnet).
-- **2026-12-22 — Honeygain suspended our own account without warning or explanation**: Honeygain blocked our account with just over $10 in it, and its first answer said suspensions are automatic and a human review is not guaranteed. Its fraud team got the appeal on 25 December, support had no update on 29 December, and on 31 December we sent a formal GDPR request for our data, a human review and the reason. Two of our devices had at times shared an IP address, which the rules do not allow. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md#honeygain-account-suspension).
+- **2026-12-22 — Honeygain suspended our own account without warning or explanation**: Honeygain blocked our account with just over $10 in it, said that suspensions are automatic, and had not decided on our appeal by 31 December, when we sent a formal GDPR request for our data, a human review and the reason. Two of our devices had at times shared an IP address, which the rules do not allow. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md#honeygain-account-suspension).
 
 <a id="flux"></a>
 

@@ -37,7 +37,7 @@ What happened after that first answer:
 - **2026-12-24:** we asked again for a person to review the case.
 - **2026-12-25:** support said it had forwarded the appeal to its fraud team. The same day we sent a correction to our own account of events: our logs showed one more "Network Overused" message, on 2026-12-19.
 - **2026-12-29:** support wrote that it had no update from that team yet. It gave no reason and no date.
-- **2026-12-31:** we sent Honeygain a formal request under the GDPR. Under Article 15 we asked for a copy of our data, including the logs behind the suspension and the balance records. Under Article 22(3) we asked for a human review and the specific reason for the block. The GDPR gives Honeygain one month to answer, until 2027-01-31.
+- **2026-12-31:** we sent Honeygain a formal request under the GDPR. Under Article 15 we asked for a copy of our data, including the logs behind the suspension and the balance records. Under Article 22(3) we asked for a human review and the specific reason for the block. The GDPR gives Honeygain one month to answer, counted from the day it receives the request.
 
 On 2026-12-31 we still had no decision on the appeal.
 

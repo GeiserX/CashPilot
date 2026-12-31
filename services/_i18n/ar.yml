@@ -1403,7 +1403,7 @@ honeygain.incidents.1.title:
   text: "Honeygain suspended our own account without warning or explanation"
   source: "000000000000"
 honeygain.incidents.1.summary:
-  text: "Honeygain blocked our account with just over $10 in it, and its first answer said suspensions are automatic and a human review is not guaranteed. Its fraud team got the appeal on 25 December, support had no update on 29 December, and on 31 December we sent a formal GDPR request for our data, a human review and the reason. Two of our devices had at times shared an IP address, which the rules do not allow."
+  text: "Honeygain blocked our account with just over $10 in it, said that suspensions are automatic, and had not decided on our appeal by 31 December, when we sent a formal GDPR request for our data, a human review and the reason. Two of our devices had at times shared an IP address, which the rules do not allow."
   source: "000000000000"
 idlepay.description:
   text: "لم يُتحقَّق منها بعد: لم نجد أي دليل مستقل على أن IdlePay تدفع للمستخدمين، والشركة حديثة (يعود نطاقها إلى مايو 2025)، وتبيع أيضًا بروكسيات وحزمة SDK للتطبيقات. يشغّل CashPilotClub عميل عرض النطاق فقط. تدفع IdlePay سعرًا ثابتًا لكل GB عن عرض النطاق الذي ينقله اتصالك: $0.10/GB على اتصال منزلي و$0.05/GB على عنوان مركز بيانات أو VPS. تربط صورة حاوية Docker الرسمية نفسها بحسابك باستخدام مفتاح تسجيل، وتحتفظ بجلسة تسجيل الدخول على وحدة تخزين (volume). لا يكسب إلا اتصال واحد لكل عنوان IP عام على مستوى الحساب كله. تُصرف الدفعات بعملة USDT بدءًا من $10، وتُراجَع كل دفعة وتُرسَل يدويًا.\n"

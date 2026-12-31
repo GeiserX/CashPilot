@@ -1403,7 +1403,7 @@ honeygain.incidents.1.title:
   text: "Honeygain suspended our own account without warning or explanation"
   source: "000000000000"
 honeygain.incidents.1.summary:
-  text: "Honeygain blocked our account with just over $10 in it, and its first answer said suspensions are automatic and a human review is not guaranteed. Its fraud team got the appeal on 25 December, support had no update on 29 December, and on 31 December we sent a formal GDPR request for our data, a human review and the reason. Two of our devices had at times shared an IP address, which the rules do not allow."
+  text: "Honeygain blocked our account with just over $10 in it, said that suspensions are automatic, and had not decided on our appeal by 31 December, when we sent a formal GDPR request for our data, a human review and the reason. Two of our devices had at times shared an IP address, which the rules do not allow."
   source: "000000000000"
 idlepay.description:
   text: "Nog niet geverifieerd: we hebben geen onafhankelijk bewijs gevonden dat IdlePay uitbetaalt, het bedrijf is jong (het domein dateert van mei 2025), en het verkoopt ook proxy's en een app-SDK. CashPilotClub draait alleen de bandbreedteclient. IdlePay betaalt een vast tarief per GB voor de bandbreedte die via je verbinding loopt: $0.10/GB op een thuisverbinding en $0.05/GB op een datacenter- of VPS-adres. De officiële Docker-image koppelt zichzelf aan je account met een inschrijvingssleutel en bewaart de login op een volume. Over het hele account verdient maar één verbinding per openbaar IP-adres. Uitbetalingen zijn in USDT vanaf $10, en elke uitbetaling wordt met de hand beoordeeld en verzonden.\n"

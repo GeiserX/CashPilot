@@ -1403,7 +1403,7 @@ honeygain.incidents.1.title:
   text: "Honeygain suspended our own account without warning or explanation"
   source: "000000000000"
 honeygain.incidents.1.summary:
-  text: "Honeygain blocked our account with just over $10 in it, and its first answer said suspensions are automatic and a human review is not guaranteed. Its fraud team got the appeal on 25 December, support had no update on 29 December, and on 31 December we sent a formal GDPR request for our data, a human review and the reason. Two of our devices had at times shared an IP address, which the rules do not allow."
+  text: "Honeygain blocked our account with just over $10 in it, said that suspensions are automatic, and had not decided on our appeal by 31 December, when we sent a formal GDPR request for our data, a human review and the reason. Two of our devices had at times shared an IP address, which the rules do not allow."
   source: "000000000000"
 idlepay.description:
   text: "아직 검증되지 않음: IdlePay가 실제로 지급한다는 독립적인 증거를 찾지 못했으며, 회사의 역사가 짧고(도메인이 2025년 5월에 등록됨) 프록시와 앱 SDK도 판매합니다. CashPilotClub은 대역폭 클라이언트만 실행합니다. IdlePay는 연결이 전송한 대역폭에 대해 GB당 고정 요율을 지급합니다. 가정용 연결은 $0.10/GB, 데이터 센터 또는 VPS 주소는 $0.05/GB입니다. 공식 Docker 이미지는 등록 키로 계정에 스스로 연결되며 로그인 정보를 볼륨에 보관합니다. 계정 전체에서 공인 IP당 하나의 연결만 수익을 냅니다. 지급은 $10부터 USDT로 이루어지며, 각 지급은 수동으로 검토되고 전송됩니다.\n"
