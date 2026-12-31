@@ -118,7 +118,7 @@ async fn only_an_owner_gets_the_users_card() {
     let (status, _) = send(&e, "GET", "/static/js/users.js", &e.owner, JSON, "").await;
     assert_eq!(status, 200);
 
-    let form = "username=sneaky&password=StrongPass123!&password_confirm=StrongPass123!";
+    let form = format!("username=sneaky&password={PASSWORD}&password_confirm={PASSWORD}");
     let role = json!({"role": "viewer"}).to_string();
     let password = json!({"new_password": "ReplacementPass123!"}).to_string();
     for cookie in [&e.writer, &e.viewer] {
@@ -130,7 +130,7 @@ async fn only_an_owner_gets_the_users_card() {
             ("PATCH", "/api/users/1", JSON, role.as_str()),
             ("DELETE", "/api/users/1", JSON, ""),
             ("POST", "/api/users/1/password", JSON, password.as_str()),
-            ("POST", "/register", FORM, form),
+            ("POST", "/register", FORM, form.as_str()),
         ] {
             let (status, body) = send(&e, method, uri, cookie, kind, body).await;
             assert_eq!(status, 403, "{method} {uri}: {body}");
