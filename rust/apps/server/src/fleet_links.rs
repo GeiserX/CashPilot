@@ -1,0 +1,835 @@
+//! Which key pair each worker is pinned to, and what that lets a request do
+//! (docs/fleet-transport.md sections 7 and 8).
+//!
+//! The table `worker_identities` holds one row per worker that has shown a key pair. Every
+//! decision reads and writes it in one transaction, with the server's clock.
+
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{Arc, Mutex, MutexGuard, OnceLock},
+};
+
+use axum::{
+    Extension, Json,
+    extract::{Path, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
+use cashpilot_fleet_tls::{
+    FleetPeer,
+    connections::{Connections, Registered},
+    identity::load_identity,
+    parse_endpoint_id,
+    pinned::client_config,
+};
+use cashpilot_server_auth::{AuthMethod, AuthState, Principal, Role, parse_utc_timestamp};
+use cashpilot_store_server::ServerStore;
+use chrono::{DateTime, Duration, Utc};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use serde_json::{Map, Value, json};
+
+/// How long **Pair** admits the approved id.
+const PAIR_WINDOW: Duration = Duration::minutes(30);
+/// A worker process that was silent this long no longer holds its row.
+const HOLDER_SILENT: Duration = Duration::seconds(90);
+/// How long the page keeps showing something that a worker does with every heartbeat.
+const RECENT: Duration = Duration::minutes(10);
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn stamp(at: DateTime<Utc>) -> String {
+    at.format("%Y-%m-%d %H:%M:%S").to_string()
+}
+
+fn owner(worker_id: i64) -> String {
+    format!("worker {worker_id}")
+}
+
+/// What this process knows about the links of one store.
+struct Links {
+    /// Folder of the server's own key pair.
+    data_dir: PathBuf,
+    started: DateTime<Utc>,
+    /// Requests and streams from this server to its workers.
+    out: Connections,
+    /// Upgraded streams that run over plain HTTP. They end when their worker gets pinned.
+    plain_streams: Connections,
+    /// The fleet connections the workers opened, once one was seen.
+    peers: Mutex<Option<Connections>>,
+    /// Pinned workers that used their key over plain HTTP, and when.
+    plain_refused: Mutex<HashMap<i64, DateTime<Utc>>>,
+    client: tokio::sync::OnceCell<Arc<cashpilot_fleet_tls::identity::Identity>>,
+}
+
+fn links_of(conn: &Connection) -> Arc<Links> {
+    static LINKS: OnceLock<Mutex<HashMap<String, Arc<Links>>>> = OnceLock::new();
+    let path = conn.path().filter(|p| !p.is_empty());
+    let key = path.map_or_else(
+        || format!("mem:{}", std::ptr::from_ref(conn) as usize),
+        str::to_owned,
+    );
+    lock(LINKS.get_or_init(Mutex::default))
+        .entry(key)
+        .or_insert_with(|| {
+            Arc::new(Links {
+                data_dir: path
+                    .and_then(|p| std::path::Path::new(p).parent())
+                    .map(PathBuf::from)
+                    .unwrap_or_default(),
+                started: Utc::now(),
+                out: Connections::default(),
+                plain_streams: Connections::default(),
+                peers: Mutex::default(),
+                plain_refused: Mutex::default(),
+                client: tokio::sync::OnceCell::new(),
+            })
+        })
+        .clone()
+}
+
+fn links(store: &ServerStore) -> Arc<Links> {
+    store.with_connection(|conn| links_of(conn))
+}
+
+#[derive(Default)]
+struct Row {
+    /// The confirmed pin.
+    pin: Option<String>,
+    approved: Option<String>,
+    approved_until: Option<String>,
+    /// The last key pair that came with a valid key and is not the pin.
+    presented: Option<String>,
+    presented_at: Option<String>,
+    run: Option<String>,
+    run_addr: Option<String>,
+    previous_run: Option<String>,
+    refused_run: Option<String>,
+    refused_addr: Option<String>,
+    refused_at: Option<String>,
+}
+
+/// TEMPORARY: lane B2 owns this table (store schema 24). Drop this copy when its commit is here.
+fn local_schema(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS worker_identities (
+           worker_id      INTEGER PRIMARY KEY REFERENCES workers(id) ON DELETE CASCADE,
+           endpoint_id    TEXT,
+           confirmed_at   TEXT,
+           approved_id    TEXT,
+           approved_until TEXT,
+           presented_id   TEXT,
+           presented_at   TEXT,
+           run_id         TEXT,
+           run_addr       TEXT,
+           previous_run   TEXT,
+           refused_run    TEXT,
+           refused_addr   TEXT,
+           refused_at     TEXT
+         )",
+    )
+}
+
+impl Row {
+    fn read(conn: &Connection, worker_id: i64) -> rusqlite::Result<Self> {
+        local_schema(conn)?;
+        Ok(conn
+            .query_row(
+                "SELECT endpoint_id, approved_id, approved_until, presented_id, presented_at, \
+                 run_id, run_addr, previous_run, refused_run, refused_addr, refused_at \
+                 FROM worker_identities WHERE worker_id = ?1",
+                [worker_id],
+                |r| {
+                    Ok(Self {
+                        pin: r.get(0)?,
+                        approved: r.get(1)?,
+                        approved_until: r.get(2)?,
+                        presented: r.get(3)?,
+                        presented_at: r.get(4)?,
+                        run: r.get(5)?,
+                        run_addr: r.get(6)?,
+                        previous_run: r.get(7)?,
+                        refused_run: r.get(8)?,
+                        refused_addr: r.get(9)?,
+                        refused_at: r.get(10)?,
+                    })
+                },
+            )
+            .optional()?
+            .unwrap_or_default())
+    }
+
+    /// The approved id, while its window is open.
+    fn open_approval(&self, now: DateTime<Utc>) -> Option<&str> {
+        let until = parse_utc_timestamp(self.approved_until.as_deref()?)?;
+        self.approved.as_deref().filter(|_| now < until)
+    }
+}
+
+/// Another worker that has `id` as its pin, or as an approval that is still open.
+fn taken_by(
+    conn: &Connection,
+    id: &str,
+    worker_id: Option<i64>,
+    now: DateTime<Utc>,
+) -> rusqlite::Result<Option<String>> {
+    local_schema(conn)?;
+    conn.query_row(
+        "SELECT w.name FROM worker_identities i JOIN workers w ON w.id = i.worker_id \
+         WHERE i.worker_id IS NOT ?1 \
+           AND (i.endpoint_id = ?2 OR (i.approved_id = ?2 AND i.approved_until > ?3)) LIMIT 1",
+        params![worker_id, id, stamp(now)],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
+fn record_presented(
+    conn: &Connection,
+    worker_id: i64,
+    id: &str,
+    now: DateTime<Utc>,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO worker_identities (worker_id, presented_id, presented_at) VALUES (?1, ?2, ?3) \
+         ON CONFLICT(worker_id) DO UPDATE SET presented_id = ?2, presented_at = ?3",
+        params![worker_id, id, stamp(now)],
+    )
+    .map(|_| ())
+}
+
+/// Admit `id` for this worker until `until`, and nothing else.
+fn approve(
+    conn: &Connection,
+    worker_id: i64,
+    id: &str,
+    until: DateTime<Utc>,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO worker_identities (worker_id, approved_id, approved_until) VALUES (?1, ?2, ?3) \
+         ON CONFLICT(worker_id) DO UPDATE SET approved_id = ?2, approved_until = ?3",
+        params![worker_id, id, stamp(until)],
+    )
+    .map(|_| ())
+}
+
+/// Why a request with a valid key was refused. Never `401`: a worker drops its key after ten of
+/// those in a row, and none of these cases means that the key is unknown.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Refusal {
+    /// The worker is pinned, and the request came without its key pair.
+    PinnedOnly,
+    /// The owner has not approved this key pair for this worker.
+    Unapproved,
+    /// Another process of this worker still counts as reporting.
+    Held,
+    /// This key pair belongs to another worker, or to another running copy of this one.
+    Copy,
+}
+
+impl Refusal {
+    pub(crate) fn into_response(self) -> Response {
+        let (status, word, detail) = match self {
+            Self::PinnedOnly => (
+                StatusCode::UPGRADE_REQUIRED,
+                "pinned_only",
+                "This worker is pinned: use the fleet port with its key pair",
+            ),
+            Self::Unapproved => (
+                StatusCode::CONFLICT,
+                "unapproved",
+                "The owner has not approved this worker's key pair yet",
+            ),
+            Self::Held => (
+                StatusCode::CONFLICT,
+                "held",
+                "Another process of this worker reported moments ago",
+            ),
+            Self::Copy => (
+                StatusCode::CONFLICT,
+                "copy",
+                "Another worker uses this key pair",
+            ),
+        };
+        let body = Json(json!({"detail": detail, "fleet_link": word}));
+        (status, body).into_response()
+    }
+}
+
+/// What a heartbeat says about the process and the connection it came from.
+pub(crate) struct Caller<'a> {
+    pub peer: Option<&'a FleetPeer>,
+    pub run: Option<&'a str>,
+    pub url: &'a str,
+}
+
+impl Caller<'_> {
+    fn id(&self) -> Option<&str> {
+        self.peer?.endpoint_id.as_deref()
+    }
+
+    fn addr(&self) -> Option<String> {
+        self.peer
+            .map(|peer| peer.addr.ip().to_canonical().to_string())
+    }
+}
+
+/// A `run_id` as a worker makes it. Anything else counts as none.
+pub(crate) fn run_id(payload: &Value) -> Option<&str> {
+    payload
+        .get("run_id")?
+        .as_str()
+        .filter(|run| run.len() == 32 && run.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+fn immediate<T>(
+    conn: &mut Connection,
+    work: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+) -> rusqlite::Result<T> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let out = work(&tx)?;
+    tx.commit()?;
+    Ok(out)
+}
+
+/// Decide about a heartbeat that carries the worker's own key. `Ok` is the `fleet_link` word of
+/// the answer.
+pub(crate) fn admit_own_key(
+    store: &ServerStore,
+    worker_id: i64,
+    caller: &Caller<'_>,
+    now: DateTime<Utc>,
+) -> rusqlite::Result<Result<Option<&'static str>, Refusal>> {
+    let (links, admitted, changed) = store.with_connection_mut(|conn| {
+        let links = links_of(conn);
+        let (admitted, changed) =
+            immediate(conn, |conn| own_key(conn, &links, worker_id, caller, now))?;
+        Ok::<_, rusqlite::Error>((links, admitted, changed))
+    })?;
+    if admitted == Err(Refusal::PinnedOnly) {
+        lock(&links.plain_refused).insert(worker_id, now);
+    } else if admitted.is_ok() {
+        lock(&links.plain_refused).remove(&worker_id);
+    }
+    if let Some(peer) = caller.peer.filter(|_| admitted.is_ok()) {
+        let peers = peer.connection.list();
+        if changed {
+            peers.close_others(&owner(worker_id), &peer.connection);
+            links.out.close(&owner(worker_id));
+        }
+        peer.connection.set_owner(owner(worker_id));
+        *lock(&links.peers) = Some(peers);
+    }
+    if admitted == Ok(Some("pinned")) {
+        links.plain_streams.close(&owner(worker_id));
+    }
+    Ok(admitted)
+}
+
+type Admitted = Result<Option<&'static str>, Refusal>;
+
+/// The two tables of section 7.3 for the worker's own key. The second value: a pin was replaced.
+fn own_key(
+    conn: &Connection,
+    links: &Links,
+    worker_id: i64,
+    caller: &Caller<'_>,
+    now: DateTime<Utc>,
+) -> rusqlite::Result<(Admitted, bool)> {
+    let row = Row::read(conn, worker_id)?;
+    let approved = row.open_approval(now);
+    let Some(id) = caller.id() else {
+        let refused = row.pin.is_some() || (approved.is_some() && !joined(conn, worker_id)?);
+        return Ok((
+            if refused {
+                Err(Refusal::PinnedOnly)
+            } else {
+                Ok(None)
+            },
+            false,
+        ));
+    };
+    if row.pin.as_deref() == Some(id) {
+        let run = holds_row(conn, links, worker_id, &row, caller, now)?;
+        return Ok((run.map(|()| Some("pinned")), false));
+    }
+    if approved == Some(id) {
+        if taken_by(conn, id, Some(worker_id), now)?.is_some() {
+            return Ok((Err(Refusal::Copy), false));
+        }
+        conn.execute(
+            "UPDATE worker_identities SET endpoint_id = ?2, confirmed_at = ?3, approved_id = NULL, \
+             approved_until = NULL, presented_id = NULL, presented_at = NULL, run_id = ?4, \
+             run_addr = ?5, previous_run = NULL, refused_run = NULL, refused_addr = NULL, \
+             refused_at = NULL WHERE worker_id = ?1",
+            params![worker_id, id, stamp(now), caller.run, caller.addr()],
+        )?;
+        return Ok((Ok(Some("pinned")), row.pin.is_some()));
+    }
+    record_presented(conn, worker_id, id, now)?;
+    if row.pin.is_some() || (approved.is_some() && !joined(conn, worker_id)?) {
+        return Ok((Err(Refusal::Unapproved), false));
+    }
+    Ok((Ok(Some("waiting")), false))
+}
+
+/// Whether this worker finished its enrolment.
+fn joined(conn: &Connection, worker_id: i64) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT COALESCE(key_confirmed, 0) != 0 FROM workers WHERE id = ?1",
+        [worker_id],
+        |r| r.get(0),
+    )
+    .optional()
+    .map(|joined| joined.unwrap_or(false))
+}
+
+/// Section 8.6: two processes with one key pair, one key and one `client_id`.
+fn holds_row(
+    conn: &Connection,
+    links: &Links,
+    worker_id: i64,
+    row: &Row,
+    caller: &Caller<'_>,
+    now: DateTime<Utc>,
+) -> rusqlite::Result<Result<(), Refusal>> {
+    let Some(run) = caller.run else {
+        return Ok(Ok(()));
+    };
+    let addr = caller.addr();
+    let set = |run: &str, previous: Option<&str>, refused: Option<(&str, Option<&str>)>| {
+        let (refused_run, refused_addr) = refused.unzip();
+        conn.execute(
+            "UPDATE worker_identities SET run_id = ?2, run_addr = ?3, previous_run = ?4, \
+             refused_run = ?5, refused_addr = ?6, refused_at = ?7 WHERE worker_id = ?1",
+            params![
+                worker_id,
+                run,
+                addr,
+                previous,
+                refused_run,
+                refused_addr.flatten(),
+                refused_run.map(|_| stamp(now)),
+            ],
+        )
+    };
+    let Some(holder) = row.run.as_deref() else {
+        set(run, None, None)?;
+        return Ok(Ok(()));
+    };
+    if run == holder {
+        // The first process reports again after a second one appeared: that one is a copy.
+        if row.refused_run.is_some() && row.refused_at.is_none() {
+            conn.execute(
+                "UPDATE worker_identities SET refused_at = ?2 WHERE worker_id = ?1",
+                params![worker_id, stamp(now)],
+            )?;
+        }
+        return Ok(Ok(()));
+    }
+    if row.previous_run.as_deref() == Some(run) {
+        // So the process that took over from it was not a restart.
+        set(run, None, Some((holder, row.run_addr.as_deref())))?;
+        return Ok(Ok(()));
+    }
+    let (last, url): (Option<String>, Option<String>) = conn.query_row(
+        "SELECT last_heartbeat, url FROM workers WHERE id = ?1",
+        [worker_id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let last = last.as_deref().and_then(parse_utc_timestamp);
+    let silent = now - last.map_or(links.started, |last| last.max(links.started)) >= HOLDER_SILENT;
+    let proven_copy = row.refused_run.as_deref() == Some(run) && row.refused_at.is_some();
+    let restart = row.run_addr == addr && url.as_deref().unwrap_or("") == caller.url;
+    if silent || (restart && !proven_copy) {
+        set(run, Some(holder), None)?;
+        return Ok(Ok(()));
+    }
+    conn.execute(
+        "UPDATE worker_identities SET refused_run = ?2, refused_addr = ?3, refused_at = ?4 \
+         WHERE worker_id = ?1",
+        params![worker_id, run, addr, proven_copy.then(|| stamp(now))],
+    )?;
+    Ok(Err(if proven_copy {
+        Refusal::Copy
+    } else {
+        Refusal::Held
+    }))
+}
+
+/// What the shared key may do for a worker that has a row.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SharedKey {
+    /// No pin and no approval: the rules of 4.0 decide.
+    AsBefore,
+    /// The owner approved this key pair: the worker gets its key again.
+    Reissue,
+}
+
+/// Decide about the shared key on an existing row. Without a certificate a pinned row gives
+/// `Refusal::PinnedOnly`.
+pub(crate) fn admit_shared_key(
+    conn: &Connection,
+    worker_id: i64,
+    peer: Option<&FleetPeer>,
+    now: DateTime<Utc>,
+) -> rusqlite::Result<Result<SharedKey, Refusal>> {
+    let row = Row::read(conn, worker_id)?;
+    let approved = row.open_approval(now);
+    let id = peer.and_then(|peer| peer.endpoint_id.as_deref());
+    if let Some(id) = id
+        && approved == Some(id)
+    {
+        return Ok(Ok(SharedKey::Reissue));
+    }
+    let joined = joined(conn, worker_id)?;
+    let bound = row.pin.is_some() || (approved.is_some() && !joined);
+    let Some(id) = id else {
+        return Ok(if bound {
+            Err(Refusal::PinnedOnly)
+        } else {
+            Ok(SharedKey::AsBefore)
+        });
+    };
+    if !bound && !joined {
+        return Ok(Ok(SharedKey::AsBefore));
+    }
+    // This box lost its key. The owner can admit the key pair it has now.
+    record_presented(conn, worker_id, id, now)?;
+    Ok(Err(Refusal::Unapproved))
+}
+
+/// A token re-issues the key of an unfinished enrolment. It is bound to the key pair that
+/// enrolled.
+pub(crate) fn token_may_reissue(
+    conn: &Connection,
+    worker_id: i64,
+    peer: Option<&FleetPeer>,
+    now: DateTime<Utc>,
+) -> rusqlite::Result<Result<(), Refusal>> {
+    let row = Row::read(conn, worker_id)?;
+    let id = peer.and_then(|peer| peer.endpoint_id.as_deref());
+    let approved = row.open_approval(now);
+    Ok(
+        if row.pin.is_none() && approved.is_none() || approved.is_some() && approved == id {
+            Ok(())
+        } else if id.is_some() {
+            Err(Refusal::Unapproved)
+        } else {
+            Err(Refusal::PinnedOnly)
+        },
+    )
+}
+
+/// Whether a new worker may enrol with this key pair.
+pub(crate) fn may_enrol(
+    conn: &Connection,
+    peer: Option<&FleetPeer>,
+    now: DateTime<Utc>,
+) -> rusqlite::Result<Result<(), Refusal>> {
+    let Some(id) = peer.and_then(|peer| peer.endpoint_id.as_deref()) else {
+        return Ok(Ok(()));
+    };
+    Ok(match taken_by(conn, id, None, now)? {
+        Some(_) => Err(Refusal::Copy),
+        None => Ok(()),
+    })
+}
+
+/// Bind a worker row that was just made to the key pair that enrolled it. Call it in the
+/// transaction that made the row.
+pub(crate) fn enrolled(
+    conn: &Connection,
+    worker_id: i64,
+    peer: Option<&FleetPeer>,
+    now: DateTime<Utc>,
+) -> rusqlite::Result<()> {
+    local_schema(conn)?;
+    // Never let a row inherit the pin of a removed worker that had its number.
+    conn.execute(
+        "DELETE FROM worker_identities WHERE worker_id = ?1",
+        [worker_id],
+    )?;
+    let Some(id) = peer.and_then(|peer| peer.endpoint_id.as_deref()) else {
+        return Ok(());
+    };
+    let window = Duration::seconds(crate::fleet_bridge::WORKER_KEY_CONFIRM_WINDOW_SECS);
+    approve(conn, worker_id, id, now + window)
+}
+
+/// Whether the worker's own key may be used by this caller on a route other than the heartbeat.
+pub(crate) fn may_use_own_key(
+    store: &ServerStore,
+    worker_id: i64,
+    peer: Option<&FleetPeer>,
+) -> rusqlite::Result<Result<(), Refusal>> {
+    let now = Utc::now();
+    store.with_connection(|conn| {
+        let row = Row::read(conn, worker_id)?;
+        let id = peer.and_then(|peer| peer.endpoint_id.as_deref());
+        let approved = row.open_approval(now);
+        if row.pin.is_none() && (approved.is_none() || joined(conn, worker_id)?) {
+            return Ok(Ok(()));
+        }
+        Ok(match id {
+            Some(id) if row.pin.as_deref() == Some(id) => Ok(()),
+            Some(_) => Err(Refusal::Unapproved),
+            None => {
+                lock(&links_of(conn).plain_refused).insert(worker_id, now);
+                Err(Refusal::PinnedOnly)
+            }
+        })
+    })
+}
+
+/// Whether this worker is pinned: the server reaches it over pinned TLS only. A failed read is
+/// an error, and the caller must not use plain HTTP then.
+pub fn is_pinned(store: &ServerStore, worker_id: i64) -> rusqlite::Result<bool> {
+    store.with_connection(|conn| pinned(conn, worker_id))
+}
+
+pub(crate) fn pinned(conn: &Connection, worker_id: i64) -> rusqlite::Result<bool> {
+    Row::read(conn, worker_id).map(|row| row.pin.is_some())
+}
+
+/// The way to a worker, for one request or stream.
+pub(crate) struct Outgoing {
+    pub registered: Registered,
+    /// The TLS settings for a pinned worker.
+    pub tls: Option<rustls::ClientConfig>,
+}
+
+/// List a call to this worker and read its pin. Listing comes first, so a worker that is
+/// removed or pinned in between ends the call.
+pub(crate) async fn outgoing(
+    store: &ServerStore,
+    worker_id: i64,
+    stream: bool,
+) -> Result<Outgoing, String> {
+    let links = links(store);
+    let read = || {
+        store
+            .with_connection(|conn| Row::read(conn, worker_id))
+            .map(|row| row.pin)
+            .map_err(|err| format!("the worker's pin cannot be read: {err}"))
+    };
+    let mut registered = links.out.register(owner(worker_id));
+    let mut pin = read()?;
+    if pin.is_none() && stream {
+        registered = links.plain_streams.register(owner(worker_id));
+        pin = read()?;
+        if pin.is_some() {
+            registered = links.out.register(owner(worker_id));
+        }
+    }
+    let Some(pin) = pin else {
+        return Ok(Outgoing {
+            registered,
+            tls: None,
+        });
+    };
+    let pin = parse_endpoint_id(&pin).map_err(|_| "the worker's pin is damaged".to_owned())?;
+    let identity = links
+        .client
+        .get_or_try_init(|| async {
+            let dir = links.data_dir.clone();
+            tokio::task::spawn_blocking(move || load_identity(&dir))
+                .await
+                .map_err(|err| err.to_string())?
+                .map(Arc::new)
+                .map_err(|err| err.to_string())
+        })
+        .await?;
+    let tls = client_config(identity, pin).map_err(|err| err.to_string())?;
+    Ok(Outgoing {
+        registered,
+        tls: Some(tls),
+    })
+}
+
+/// End everything that is open to and from a worker that was removed or unpinned.
+pub fn close_worker(store: &ServerStore, worker_id: i64) {
+    let links = links(store);
+    let owner = owner(worker_id);
+    links.out.close(&owner);
+    links.plain_streams.close(&owner);
+    if let Some(peers) = lock(&links.peers).as_ref() {
+        peers.close(&owner);
+    }
+    lock(&links.plain_refused).remove(&worker_id);
+}
+
+/// Add `link` to a worker of the Fleet page: how it is connected, and what the owner can do.
+/// Phones and Desktop have no pin yet, so they get none.
+pub(crate) fn annotate(
+    conn: &Connection,
+    worker_id: i64,
+    worker: &mut Value,
+) -> rusqlite::Result<()> {
+    let info = &worker["system_info"];
+    if crate::fleet_bridge::is_phone_system_info(Some(info))
+        || crate::fleet_bridge::is_desktop_system_info(Some(info))
+    {
+        return Ok(());
+    }
+    let now = Utc::now();
+    let recent = |at: DateTime<Utc>| now - at < RECENT;
+    let still = |at: Option<&str>| at.and_then(parse_utc_timestamp).is_some_and(recent);
+    let row = Row::read(conn, worker_id)?;
+    // A worker shows its key pair with every heartbeat, so an old one is somebody else's try.
+    let presented = row
+        .presented
+        .as_deref()
+        .filter(|_| still(row.presented_at.as_deref()));
+    let mut link = Map::new();
+    let state = if row.pin.is_some() {
+        if lock(&links_of(conn).plain_refused)
+            .get(&worker_id)
+            .copied()
+            .is_some_and(recent)
+        {
+            "plain_again"
+        } else if presented.is_some() {
+            "new_key"
+        } else {
+            "pinned"
+        }
+    } else {
+        match info.get("fleet_link").and_then(Value::as_str) {
+            Some("closed") => "closed",
+            Some("no_key_pair") => "no_key_pair",
+            Some("paired") if presented.is_some() => "unknown",
+            _ if presented.is_some() => "waiting",
+            _ => "legacy",
+        }
+    };
+    link.insert("state".into(), json!(state));
+    link.insert("id".into(), json!(row.pin));
+    let approved = row.open_approval(now);
+    if let Some(id) = presented {
+        link.insert("presented_id".into(), json!(id));
+        link.insert("approved".into(), json!(approved == Some(id)));
+        link.insert(
+            "taken_by".into(),
+            json!(taken_by(conn, id, Some(worker_id), now)?),
+        );
+    }
+    if still(row.refused_at.as_deref()) {
+        link.insert(
+            "copy_from".into(),
+            json!(row.refused_addr.as_deref().unwrap_or("?")),
+        );
+    }
+    if row.pin.is_some() && worker.get("url_refused").is_some() {
+        // Its address may start with http://, but the server only uses pinned TLS.
+        worker["url_refused"] = Value::Null;
+    }
+    worker["link"] = Value::Object(link);
+    Ok(())
+}
+
+fn owner_session(principal: Option<&Extension<Principal>>) -> Option<Response> {
+    let refuse = |detail| (StatusCode::FORBIDDEN, Json(json!({"detail": detail}))).into_response();
+    match principal {
+        Some(Extension(p)) if p.role != Role::Owner => Some(refuse("Owner access required")),
+        Some(Extension(p)) if p.method == AuthMethod::Session => None,
+        // An API key must not be able to change whom the server trusts.
+        _ => Some(refuse("Sign in to the dashboard as the owner to do this")),
+    }
+}
+
+fn database_error() -> Response {
+    StatusCode::INTERNAL_SERVER_ERROR.into_response()
+}
+
+fn no_worker() -> Response {
+    let body = Json(json!({"detail": "Worker not found"}));
+    (StatusCode::NOT_FOUND, body).into_response()
+}
+
+fn worker_exists(conn: &Connection, worker_id: i64) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workers WHERE id = ?1)",
+        [worker_id],
+        |r| r.get(0),
+    )
+}
+
+#[derive(serde::Deserialize)]
+pub(crate) struct PairInput {
+    /// The full id the owner saw and compared.
+    #[serde(default)]
+    endpoint_id: String,
+}
+
+/// `POST /api/workers/{worker_id}/pair`: admit exactly this key pair for this worker.
+pub(crate) async fn pair(
+    State(auth): State<Arc<AuthState>>,
+    principal: Option<Extension<Principal>>,
+    Path(worker_id): Path<i64>,
+    Json(input): Json<PairInput>,
+) -> Response {
+    if let Some(refused) = owner_session(principal.as_ref()) {
+        return refused;
+    }
+    let Ok(id) = parse_endpoint_id(&input.endpoint_id) else {
+        let body = Json(json!({"detail": "endpoint_id must be 64 hex characters"}));
+        return (StatusCode::UNPROCESSABLE_ENTITY, body).into_response();
+    };
+    let id = cashpilot_fleet_tls::endpoint_id(&id);
+    let now = Utc::now();
+    let done = auth.store.with_connection_mut(|conn| {
+        immediate(conn, |conn| {
+            if !worker_exists(conn, worker_id)? {
+                return Ok(Err(None));
+            }
+            if let Some(name) = taken_by(conn, &id, Some(worker_id), now)? {
+                return Ok(Err(Some(name)));
+            }
+            approve(conn, worker_id, &id, now + PAIR_WINDOW)?;
+            Ok(Ok(()))
+        })
+    });
+    match done {
+        Ok(Ok(())) => Json(json!({"status": "approved", "endpoint_id": id})).into_response(),
+        Ok(Err(None)) => no_worker(),
+        Ok(Err(Some(name))) => {
+            let detail = format!("This key pair belongs to {name}");
+            (StatusCode::CONFLICT, Json(json!({"detail": detail}))).into_response()
+        }
+        Err(_) => database_error(),
+    }
+}
+
+/// `POST /api/workers/{worker_id}/unpair`: Back to Legacy.
+pub(crate) async fn unpair(
+    State(auth): State<Arc<AuthState>>,
+    principal: Option<Extension<Principal>>,
+    Path(worker_id): Path<i64>,
+) -> Response {
+    if let Some(refused) = owner_session(principal.as_ref()) {
+        return refused;
+    }
+    let done = auth.store.with_connection_mut(|conn| {
+        immediate(conn, |conn| {
+            if !worker_exists(conn, worker_id)? {
+                return Ok(false);
+            }
+            conn.execute(
+                "DELETE FROM worker_identities WHERE worker_id = ?1",
+                [worker_id],
+            )?;
+            Ok(true)
+        })
+    });
+    match done {
+        Ok(true) => {
+            close_worker(&auth.store, worker_id);
+            Json(json!({"status": "legacy"})).into_response()
+        }
+        Ok(false) => no_worker(),
+        Err(_) => database_error(),
+    }
+}

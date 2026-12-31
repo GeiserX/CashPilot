@@ -18,7 +18,9 @@ use cashpilot_fleet_tls::{
     cert::verify_pinned_chain,
     identity::{IdentityError, load_identity},
     listener::{FleetListener, handle_fleet_request},
-    parse_endpoint_id, short_id,
+    parse_endpoint_id,
+    pinned::Clients,
+    short_id,
 };
 #[cfg(unix)]
 #[allow(deprecated)]
@@ -811,7 +813,7 @@ fn damaged_chain_pem_block_is_repaired_on_next_load() {
         chain,
         "damaged chain must be rewritten"
     );
-    cashpilot_fleet_tls::listener::server_config(&second)
+    cashpilot_fleet_tls::pinned::server_config(&second, Clients::AnyIdentity)
         .expect("repaired pair must build a TLS config");
 }
 
@@ -836,7 +838,7 @@ fn tls_config_uses_the_pair_checked_at_load_not_the_files_later() {
     // Another start rewrites the files after this one checked them.
     fs::write(tmp.path().join(TLS_KEY_FILE), b"not a key").unwrap();
     fs::write(tmp.path().join(TLS_CHAIN_FILE), b"not a chain").unwrap();
-    cashpilot_fleet_tls::listener::server_config(&id)
+    cashpilot_fleet_tls::pinned::server_config(&id, Clients::AnyIdentity)
         .expect("TLS config must come from the checked bytes");
 }
 

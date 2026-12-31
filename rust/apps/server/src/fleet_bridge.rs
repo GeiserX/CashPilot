@@ -17,6 +17,7 @@ use axum::{
 };
 use cashpilot_earnings::{Day, Ledger, Reading, Stream};
 use cashpilot_fleet::worker::{Account, Heartbeat, Registry};
+use cashpilot_fleet_tls::FleetPeer;
 use cashpilot_heartbeat_api::{ActivityMode, AuthKeyKind, Caller as HeartbeatCaller};
 use cashpilot_server_auth::{AuthState, WorkerPrincipal, parse_utc_timestamp, require_worker_auth};
 use cashpilot_store_server::{MoveWorkerOutcome, ServerStore};
@@ -26,6 +27,8 @@ use rusqlite::OptionalExtension;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 use tower::ServiceExt;
+
+use crate::fleet_links::{self, Caller, Refusal, SharedKey};
 
 /// 24-hour window in which an unconfirmed worker may still present the shared key
 /// (`app/main.py:WORKER_KEY_CONFIRM_WINDOW`).
@@ -222,6 +225,7 @@ pub(crate) fn fleet_tls_router(auth: Arc<AuthState>) -> Router {
     Router::new()
         .route("/api/workers/heartbeat", post(handle_heartbeat_v4))
         .route("/api/workers/earnings-import", post(handle_earnings_import))
+        .route("/api/workers/retire", post(handle_worker_retire))
         .with_state(auth.clone())
         .layer(middleware::from_fn_with_state(auth, require_worker_auth))
 }
@@ -233,6 +237,8 @@ pub(crate) fn ui_worker_ingest_routes(auth: Arc<AuthState>) -> Router {
         .route("/api/workers/heartbeat", post(handle_heartbeat_v4))
         .route("/api/workers/earnings-import", post(handle_earnings_import))
         .route("/api/workers/retire", post(handle_worker_retire))
+        .route("/api/workers/{worker_id}/pair", post(fleet_links::pair))
+        .route("/api/workers/{worker_id}/unpair", post(fleet_links::unpair))
         .with_state(auth)
 }
 
@@ -254,7 +260,21 @@ fn random_worker_key() -> String {
 #[derive(Debug, PartialEq, Eq)]
 enum PersistErr {
     Unauthorized(&'static str),
+    /// The key is known, but not with this key pair.
+    Link(Refusal),
     Internal,
+}
+
+impl From<Refusal> for PersistErr {
+    fn from(refusal: Refusal) -> Self {
+        Self::Link(refusal)
+    }
+}
+
+impl From<rusqlite::Error> for PersistErr {
+    fn from(_: rusqlite::Error) -> Self {
+        Self::Internal
+    }
 }
 
 /// Whether an enrollment token enrolled `client_id`. A read that fails is an error, never "no".
@@ -279,6 +299,7 @@ fn persist_enroll_tx(
     containers_json: &str,
     apps_json: &str,
     system_info_json: &str,
+    peer: Option<&FleetPeer>,
 ) -> Result<(i64, Option<String>), PersistErr> {
     // Atomic bootstrap enrollment under BEGIN IMMEDIATE: re-check current row state
     // so concurrent bootstrap heartbeats never overwrite an already-issued key and
@@ -318,6 +339,8 @@ fn persist_enroll_tx(
                 "Invalid or missing per-worker API key",
             )),
             (_, Some((row_id, key_enc, confirmed_int, key_issued_at))) => {
+                // The row can be new since the key was checked: another box enrolled it.
+                fleet_links::admit_shared_key(conn, row_id, peer, now)??;
                 let existing_plain = key_enc
                     .as_deref()
                     .filter(|s| !s.is_empty())
@@ -389,6 +412,7 @@ fn persist_enroll_tx(
                 }
             }
             (None, None) => {
+                fleet_links::may_enrol(conn, peer, now)??;
                 let plain = random_worker_key();
                 let enc = store
                     .fernet()
@@ -410,7 +434,11 @@ fn persist_enroll_tx(
                         now_sqlite,
                     ],
                 ) {
-                    Ok(_) => Ok((conn.last_insert_rowid(), Some(plain))),
+                    Ok(_) => {
+                        let row_id = conn.last_insert_rowid();
+                        fleet_links::enrolled(conn, row_id, peer, now)?;
+                        Ok((row_id, Some(plain)))
+                    }
                     Err(rusqlite::Error::SqliteFailure(e, _))
                         if e.code == rusqlite::ErrorCode::ConstraintViolation =>
                     {
@@ -643,6 +671,7 @@ fn authenticate_heartbeat_for_cid(
     principal: &WorkerPrincipal,
     cid: &str,
     raw_cid_exact: &str,
+    peer: Option<&FleetPeer>,
 ) -> Result<HeartbeatAuthDecision, Response> {
     if auth.bearer.fleet.is_none()
         && matches!(
@@ -711,6 +740,14 @@ fn authenticate_heartbeat_for_cid(
                 })
             }
             Some((row_id, key_enc, confirmed_int, key_issued_at)) => {
+                let admitted = auth.store.with_connection(|conn| {
+                    fleet_links::admit_shared_key(conn, row_id, peer, Utc::now())
+                });
+                let admitted = match admitted {
+                    Ok(Ok(admitted)) => admitted,
+                    Ok(Err(refusal)) => return Err(refusal.into_response()),
+                    Err(_) => return Err(StatusCode::INTERNAL_SERVER_ERROR.into_response()),
+                };
                 let decrypted = key_enc
                     .as_deref()
                     .filter(|s| !s.is_empty())
@@ -723,6 +760,13 @@ fn authenticate_heartbeat_for_cid(
                         existing_row_id: Some(row_id),
                     });
                 };
+                // The owner approved the key pair of a box that lost its own key.
+                if admitted == SharedKey::Reissue {
+                    return Ok(HeartbeatAuthDecision::Reissue {
+                        row_id,
+                        key: key_plain,
+                    });
+                }
                 let confirmed = confirmed_int != 0;
                 if confirmed {
                     return Err(unauthorized("Invalid or missing per-worker API key"));
@@ -765,6 +809,8 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
         .extensions()
         .get::<cashpilot_server_jobs::FleetHealthState>()
         .cloned();
+    let peer = request.extensions().get::<FleetPeer>().cloned();
+    let peer = peer.as_ref();
     let Some(worker_principal) = request.extensions().get::<WorkerPrincipal>().cloned() else {
         return unauthorized("Invalid API key");
     };
@@ -840,11 +886,29 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
     };
 
     // Enforce `_authenticate_worker_heartbeat` BEFORE mutating anything.
-    let decision =
-        match authenticate_heartbeat_for_cid(&auth, &worker_principal, identity, raw_cid_exact) {
-            Ok(d) => d,
-            Err(resp) => return resp,
+    let decision = match authenticate_heartbeat_for_cid(
+        &auth,
+        &worker_principal,
+        identity,
+        raw_cid_exact,
+        peer,
+    ) {
+        Ok(d) => d,
+        Err(resp) => return resp,
+    };
+    let mut fleet_link = None;
+    if let HeartbeatAuthDecision::Ok { row_id } = decision {
+        let caller = Caller {
+            peer,
+            run: fleet_links::run_id(&payload),
+            url,
         };
+        match fleet_links::admit_own_key(&auth.store, row_id, &caller, Utc::now()) {
+            Ok(Ok(word)) => fleet_link = word,
+            Ok(Err(refusal)) => return refusal.into_response(),
+            Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        }
+    }
 
     // Map verified WorkerPrincipal to heartbeat_api::Caller (never infer OwnKey from payload!).
     let hb_caller = match &worker_principal {
@@ -952,6 +1016,7 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
                 Ok((row_id, None))
             }
             HeartbeatAuthDecision::Reissue { row_id, key } => {
+                fleet_links::admit_shared_key(conn, row_id, peer, now)??;
                 let changed = conn
                     .execute(
                         "UPDATE workers SET name = ?1, url = ?2, last_heartbeat = ?3, containers = ?4, \
@@ -986,6 +1051,7 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
                 &containers_json,
                 &apps_json,
                 &system_info_json,
+                peer,
             ),
             HeartbeatAuthDecision::TokenClaim { token_hash } => {
                 // Atomic port of `app/database.py:claim_enrollment_token`.
@@ -1060,6 +1126,7 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
                         else {
                             return Err(PersistErr::Unauthorized(ENROLL_TOKEN_REFUSED));
                         };
+                        fleet_links::token_may_reissue(conn, row_id, peer, now)??;
                         return Ok((row_id, Some(plain), true));
                     }
 
@@ -1069,6 +1136,7 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
                     if !is_live || worker_row.is_some() {
                         return Err(PersistErr::Unauthorized(ENROLL_TOKEN_REFUSED));
                     }
+                    fleet_links::may_enrol(conn, peer, now)??;
                     let changed = conn
                         .execute(
                             "UPDATE enrollment_tokens SET used_at = ?1, client_id = ?2 \
@@ -1111,6 +1179,7 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
                         Err(_) => return Err(PersistErr::Internal),
                     }
                     let worker_id = conn.last_insert_rowid();
+                    fleet_links::enrolled(conn, worker_id, peer, now)?;
                     let mode_key = format!("worker_{effective_cid}_upgrade_mode");
                     conn.execute(
                         "INSERT OR REPLACE INTO config (key, value, updated_at) VALUES (?1, ?2, ?3)",
@@ -1164,6 +1233,7 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
     let persisted = match persist_res {
         Ok(pair) => pair,
         Err(PersistErr::Unauthorized(msg)) => return unauthorized(msg),
+        Err(PersistErr::Link(refusal)) => return refusal.into_response(),
         Err(PersistErr::Internal) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
 
@@ -1257,6 +1327,9 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
         map.insert("worker_id".to_owned(), json!(persisted.0));
         map.insert("client_id".to_owned(), json!(effective_cid));
         map.insert("earnings_account_ids".to_owned(), json!(true));
+        if let Some(word) = fleet_link {
+            map.insert("fleet_link".to_owned(), json!(word));
+        }
         if let Some(key) = persisted.1 {
             map.insert("worker_key".to_owned(), json!(key));
         }
@@ -1660,6 +1733,7 @@ fn write_import_rows(
 async fn handle_earnings_import(
     State(auth): State<Arc<AuthState>>,
     worker: Option<axum::Extension<WorkerPrincipal>>,
+    peer: Option<axum::Extension<FleetPeer>>,
     body: Bytes,
 ) -> Response {
     let Some(axum::Extension(principal)) = worker else {
@@ -1706,6 +1780,10 @@ async fn handle_earnings_import(
             )
                 .into_response();
         }
+    }
+
+    if let Some(refused) = refused_link(&auth, &principal, peer.as_deref()) {
+        return refused;
     }
 
     // Validate dates (YYYY-MM-DD, real calendar date, not in the future), finite balances,
@@ -1841,11 +1919,28 @@ struct WorkerRetireInput {
     client_id: String,
 }
 
-/// Authenticated `POST /api/workers/retire` (mounted on 8080).
+/// The refusal of a request with a worker's own key that did not come with its key pair.
+fn refused_link(
+    auth: &AuthState,
+    principal: &WorkerPrincipal,
+    peer: Option<&FleetPeer>,
+) -> Option<Response> {
+    let WorkerPrincipal::OwnKey { worker_row_id, .. } = principal else {
+        return None;
+    };
+    match fleet_links::may_use_own_key(&auth.store, *worker_row_id, peer) {
+        Ok(Ok(())) => None,
+        Ok(Err(refusal)) => Some(refusal.into_response()),
+        Err(_) => Some(StatusCode::INTERNAL_SERVER_ERROR.into_response()),
+    }
+}
+
+/// Authenticated `POST /api/workers/retire` (mounted on both 8080 and 8443 TLS).
 /// Port of `app/main.py:16731-16758`.
 async fn handle_worker_retire(
     State(auth): State<Arc<AuthState>>,
     worker: Option<axum::Extension<WorkerPrincipal>>,
+    peer: Option<axum::Extension<FleetPeer>>,
     body: Bytes,
 ) -> Response {
     let Some(axum::Extension(principal)) = worker else {
@@ -1882,6 +1977,10 @@ async fn handle_worker_retire(
         }
     };
 
+    if let Some(refused) = refused_link(&auth, &principal, peer.as_deref()) {
+        return refused;
+    }
+
     let sys_info_raw = auth.store.with_connection(|conn| {
         conn.query_row(
             "SELECT COALESCE(system_info, '{}') FROM workers WHERE id = ?1",
@@ -1915,7 +2014,10 @@ async fn handle_worker_retire(
     }
 
     match crate::store_bridge::delete_worker_tx(&auth.store, worker_row_id) {
-        Ok(true) => (StatusCode::OK, Json(json!({ "status": "deleted" }))).into_response(),
+        Ok(true) => {
+            fleet_links::close_worker(&auth.store, worker_row_id);
+            (StatusCode::OK, Json(json!({ "status": "deleted" }))).into_response()
+        }
         Ok(false) => (
             StatusCode::NOT_FOUND,
             Json(json!({ "detail": "Worker not found" })),
@@ -1945,7 +2047,7 @@ mod tests {
         let enroll = |existing| {
             store.with_connection_mut(|conn| {
                 persist_enroll_tx(
-                    &store, conn, existing, "box", "box", "", now, &now_sql, "[]", "[]", "{}",
+                    &store, conn, existing, "box", "box", "", now, &now_sql, "[]", "[]", "{}", None,
                 )
             })
         };

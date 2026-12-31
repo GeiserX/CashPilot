@@ -10,6 +10,8 @@ use url::Url;
 use crate::{metadata_routes::tr, placement};
 
 pub(super) struct ProbeTarget {
+    pub worker_id: i64,
+    pub pinned: bool,
     pub url: String,
     pub encrypted_key: Option<String>,
     pub info: Option<String>,
@@ -61,6 +63,30 @@ impl ProbeTarget {
         }
         if !online {
             return Err(msg("api.worker_offline"));
+        }
+        if self.pinned {
+            // Its key travels over pinned TLS only.
+            let answer = crate::worker_proxy::proxy_to_worker(
+                store,
+                None,
+                self.worker_id,
+                reqwest::Method::GET,
+                "/api/status",
+                None,
+                None,
+                None,
+                request_messages(headers).locale(),
+                std::time::Duration::from_secs(5),
+            )
+            .await
+            .map_err(|err| {
+                err.detail
+                    .as_str()
+                    .map_or_else(|| msg("api.worker_communication_failed"), str::to_owned)
+            })?;
+            return (answer["client_id"] == cid)
+                .then_some(())
+                .ok_or_else(|| msg("api.worker_communication_failed"));
         }
         let (url, ip) = validated_ip(&self.url, headers).await?;
         // A worker accepts the shared fleet key for enrollment only, so probes

@@ -485,10 +485,7 @@ impl BoundWorker {
                 initial_docker_available: false,
             },
         );
-        let result = axum::serve(self.tcp, self.router)
-            .with_graceful_shutdown(shutdown)
-            .await
-            .map_err(|e| format!("worker server error: {e}"));
+        let result = heartbeat::link::serve(self.tcp, self.router, state.clone(), shutdown).await;
         state.request_shutdown();
         loop_handles
             .shutdown(std::time::Duration::from_secs(5))
@@ -568,6 +565,7 @@ pub async fn bind(
                 .unwrap_or_else(|e| e.into_inner()) = None;
         }
     }
+    heartbeat::link::configure(&mut state, &settings);
     if let Some(exits) = env.raw("CASHPILOT_FENCE_EXITS").map(str::trim) {
         state.fence.fence_exits_env = exits.to_owned();
     }

@@ -14,7 +14,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+use cashpilot_config::Secret;
 use cashpilot_enrollment_api::cleartext;
+use cashpilot_fleet_tls::pinned::{LinkFailure, link_failure};
 use cashpilot_health::HeartbeatError;
 use chrono::Utc;
 use regex::Regex;
@@ -22,6 +24,10 @@ use reqwest::StatusCode;
 use serde_json::{Map, Value, json};
 
 use crate::{guards, read_routes, state::WorkerState, status};
+
+pub mod link;
+
+use link::Route;
 
 /// Interval between heartbeat cycles (`worker_api.py:HEARTBEAT_INTERVAL`).
 pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(60);
@@ -93,6 +99,7 @@ pub struct HeartbeatRuntimeState {
     pub egress_cache: Option<(Option<String>, Instant)>,
     pub secure_vm_fence_file: Option<PathBuf>,
     pub secure_vm_selftest_file: Option<PathBuf>,
+    pub link: Option<Arc<link::FleetLink>>,
 }
 
 impl fmt::Debug for HeartbeatRuntimeState {
@@ -1130,7 +1137,33 @@ fn transport_error_cause(err: &reqwest::Error) -> String {
     }
 }
 
-/// Send a single heartbeat to `CASHPILOT_UI_URL/api/workers/heartbeat` (`app/worker_api.py:_send_heartbeat`).
+async fn post_heartbeat(
+    client: &reqwest::Client,
+    ui_url: &str,
+    key: Option<&str>,
+    payload: &Value,
+) -> reqwest::Result<reqwest::Response> {
+    let raw_endpoint = format!("{}/api/workers/heartbeat", ui_url.trim_end_matches('/'));
+    // Strip URL userinfo whenever we attach a Bearer key so reqwest sends a single Bearer
+    // Authorization header rather than emitting both Basic (from the URL) and Bearer.
+    let endpoint = if key.is_some()
+        && let Ok(mut parsed) = url::Url::parse(&raw_endpoint)
+        && (!parsed.username().is_empty() || parsed.password().is_some())
+    {
+        let _ = parsed.set_username("");
+        let _ = parsed.set_password(None);
+        parsed.to_string()
+    } else {
+        raw_endpoint
+    };
+    let mut req = client.post(&endpoint).json(payload);
+    if let Some(key) = key {
+        req = req.header(reqwest::header::AUTHORIZATION, format!("Bearer {key}"));
+    }
+    req.send().await
+}
+
+/// Send a single heartbeat to `CASHPILOT_UI_URL/api/workers/heartbeat`, or to the fleet port (`app/worker_api.py:_send_heartbeat`).
 pub async fn send_heartbeat(state: &Arc<WorkerState>) -> HeartbeatOutcome {
     let ping = state.docker.ping().await;
     state.record_ping_result(&ping);
@@ -1152,8 +1185,16 @@ pub async fn send_heartbeat(state: &Arc<WorkerState>) -> HeartbeatOutcome {
         crate::loops::run_fence_reconcile_isolated(state.clone()).await;
     }
 
-    // Plain-HTTP refusal blocks only the outbound POST, never local upkeep above.
-    if let Some(refusal) = ui_url_refusal(&state.ui_url, true) {
+    let link = link::of(state);
+    let sent_key = state.heartbeat_key();
+    let route = link.route(state.own_worker_key().is_some());
+    let refusal = match &route {
+        Route::Refused(why) => Some(why.clone()),
+        Route::Plain { url, .. } => ui_url_refusal(url, true),
+        Route::Fleet { .. } => None,
+    };
+    // A refusal blocks only the outbound POST, never local upkeep above.
+    if let Some(refusal) = refusal {
         {
             let mut h = state.health.lock().unwrap_or_else(|e| e.into_inner());
             h.ui_connected = false;
@@ -1195,39 +1236,60 @@ pub async fn send_heartbeat(state: &Arc<WorkerState>) -> HeartbeatOutcome {
         obj.insert("activity".into(), activity_window);
     }
 
-    let raw_endpoint = format!(
-        "{}/api/workers/heartbeat",
-        state.ui_url.trim_end_matches('/')
-    );
-    let sent_key = state.heartbeat_key();
-    // Strip URL userinfo whenever we attach a Bearer key so reqwest sends a single Bearer
-    // Authorization header rather than emitting both Basic (from the URL) and Bearer.
-    let endpoint = if sent_key.is_some()
-        && let Ok(mut parsed) = url::Url::parse(&raw_endpoint)
-        && (!parsed.username().is_empty() || parsed.password().is_some())
-    {
-        let _ = parsed.set_username("");
-        let _ = parsed.set_password(None);
-        parsed.to_string()
-    } else {
-        raw_endpoint
+    let key = sent_key.as_ref().map(Secret::expose);
+    let (ui_url, pinned, sent) = match route {
+        Route::Refused(_) => return HeartbeatOutcome::Refused,
+        Route::Plain { url, because } => {
+            if let Some(because) = because {
+                payload["system_info"]["fleet_link"] = json!(because);
+            }
+            let sent = post_heartbeat(&state.http_client, &url, key, &payload).await;
+            (url, false, sent)
+        }
+        Route::Fleet {
+            url,
+            client,
+            fallback,
+        } => {
+            if link.is_paired() {
+                payload["system_info"]["fleet_link"] = json!("paired");
+            }
+            payload["run_id"] = json!(link.run_id());
+            let sent = post_heartbeat(&client, &url, key, &payload).await;
+            match (sent, fallback) {
+                (Err(err), Some(plain))
+                    if err.is_connect() && link_failure(&err) == LinkFailure::Unreachable =>
+                {
+                    let _ = writeln!(
+                        io::stderr(),
+                        "WARNING: The server's fleet port at {} cannot be reached: {}. This \
+                         worker reports unpaired, as before.",
+                        ui_host(&url),
+                        transport_error_cause(&err)
+                    );
+                    if let Some(obj) = payload.as_object_mut() {
+                        obj.remove("run_id");
+                    }
+                    payload["system_info"]["fleet_link"] = json!(link::CLOSED);
+                    let sent = post_heartbeat(&state.http_client, &plain, key, &payload).await;
+                    (plain, false, sent)
+                }
+                (sent, _) => (url, true, sent),
+            }
+        }
     };
-    let mut req = state.http_client.post(&endpoint).json(&payload);
-    if let Some(ref key) = sent_key {
-        req = req.header(
-            reqwest::header::AUTHORIZATION,
-            format!("Bearer {}", key.expose()),
-        );
-    }
 
-    let response = match req.send().await {
+    let response = match sent {
         Ok(resp) => resp,
         Err(err) => {
             {
                 let mut h = state.health.lock().unwrap_or_else(|e| e.into_inner());
                 h.ui_connected = false;
                 h.last_error = Some(HeartbeatError::Connection);
-                h.last_error_text = "connection failed".to_owned();
+                h.last_error_text = link
+                    .failed(&err)
+                    .filter(|_| pinned)
+                    .unwrap_or_else(|| "connection failed".to_owned());
                 h.consecutive_heartbeat_failures += 1;
             }
             let should_hint = {
@@ -1243,8 +1305,11 @@ pub async fn send_heartbeat(state: &Arc<WorkerState>) -> HeartbeatOutcome {
                     false
                 }
             };
-            let host = ui_host(&state.ui_url);
-            let cause = transport_error_cause(&err);
+            let host = ui_host(&ui_url);
+            let cause = link
+                .failed(&err)
+                .filter(|_| pinned)
+                .unwrap_or_else(|| transport_error_cause(&err));
             let _ = writeln!(io::stderr(), "WARNING: Heartbeat to {host} failed: {cause}");
             if should_hint {
                 let _ = writeln!(
@@ -1264,6 +1329,14 @@ pub async fn send_heartbeat(state: &Arc<WorkerState>) -> HeartbeatOutcome {
     let status = response.status();
     if !status.is_success() {
         let code = status.as_u16();
+        let why = match code {
+            409 | 426 => read_capped_body(response, MAX_HEARTBEAT_REPLY_BYTES)
+                .await
+                .ok()
+                .and_then(|body| serde_json::from_slice::<Value>(&body).ok())
+                .and_then(|reply| link.refused(link::word(&reply))),
+            _ => None,
+        };
         let (hb_err, err_text) = match code {
             401 => (
                 HeartbeatError::Unauthorized,
@@ -1273,7 +1346,11 @@ pub async fn send_heartbeat(state: &Arc<WorkerState>) -> HeartbeatOutcome {
                 HeartbeatError::Forbidden,
                 "authentication rejected (403)".to_owned(),
             ),
-            _ => (HeartbeatError::Connection, "connection failed".to_owned()),
+            _ => (
+                HeartbeatError::Connection,
+                why.clone()
+                    .unwrap_or_else(|| "connection failed".to_owned()),
+            ),
         };
         {
             let mut h = state.health.lock().unwrap_or_else(|e| e.into_inner());
@@ -1282,10 +1359,11 @@ pub async fn send_heartbeat(state: &Arc<WorkerState>) -> HeartbeatOutcome {
             h.last_error_text = err_text;
             h.consecutive_heartbeat_failures += 1;
         }
-        let host = ui_host(&state.ui_url);
+        let host = ui_host(&ui_url);
+        let why = why.map(|why| format!(". {why}")).unwrap_or_default();
         let _ = writeln!(
             io::stderr(),
-            "WARNING: Heartbeat to {host} failed: HTTP {code}"
+            "WARNING: Heartbeat to {host} failed: HTTP {code}{why}"
         );
 
         let mut rt = state
@@ -1405,6 +1483,10 @@ pub async fn send_heartbeat(state: &Arc<WorkerState>) -> HeartbeatOutcome {
     };
 
     crate::activity::apply_activity_reply(state, &reply_json, sent_activity_seq);
+
+    if pinned {
+        link.accepted(link::word(&reply_json));
+    }
 
     if crate::lan_fence::apply_fleet_exits_reply(state, &reply_json) && docker_ok {
         crate::loops::run_fence_reconcile_isolated(state.clone()).await;
