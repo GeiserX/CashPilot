@@ -1,5 +1,5 @@
 ---
-source_hash: 0f13c54725d8
+source_hash: cf632c905cb4
 ---
 # 자주 묻는 질문 { #faq }
 
@@ -92,7 +92,7 @@ docker exec -it cashpilot-ui python -m app.users rename OLD NEW
 docker exec cashpilot-ui python -m app.users rotate-session-key && docker restart cashpilot-ui
 ```
 
-재시작하면 모든 브라우저가 로그아웃되고, 모두 자신의 비밀번호로 다시 로그인합니다. 저장된 자격 증명에는 영향이 없습니다. `CASHPILOT_SECRET_KEY` 또는 `CASHPILOT_SECRET_KEY_FILE`을 직접 설정했다면 명령이 거부하며 아무것도 쓰지 않습니다. 대신 그곳에 새 무작위 값을 넣고 컨테이너를 다시 만드십시오. 이미지에서 실행한 `docker run`은 이 변수들을 보지 못해 거부할 수 없으므로, UI 컨테이너에서 `docker exec`를 사용하십시오.
+재시작하면 모든 브라우저가 로그아웃되고, 모두 자신의 비밀번호로 다시 로그인합니다. 저장된 자격 증명에는 영향이 없습니다. `CASHPILOT_SECRET_KEY` 또는 `CASHPILOT_SECRET_KEY_FILE`을 직접 설정했다면 명령이 거부하며 아무것도 쓰지 않습니다. 대신 `CASHPILOT_SECRET_KEY`에, 또는 `CASHPILOT_SECRET_KEY_FILE`이 가리키는 파일 안에 새 무작위 값을 넣고 컨테이너를 다시 만드십시오. 이미지에서 실행한 `docker run`은 이 변수들을 보지 못해 거부할 수 없으므로, UI 컨테이너에서 `docker exec`를 사용하십시오.
 
 새 키는 위조된 쿠키를 무효로 만들지만, 공격자가 접근해 있는 동안 한 일까지 되돌리지는 않습니다. 두 단계가 더 필요합니다:
 

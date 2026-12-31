@@ -1,5 +1,5 @@
 ---
-source_hash: 0f13c54725d8
+source_hash: cf632c905cb4
 ---
 # अक्सर पूछे जाने वाले प्रश्न { #faq }
 
@@ -92,7 +92,7 @@ docker exec -it cashpilot-ui python -m app.users rename OLD NEW
 docker exec cashpilot-ui python -m app.users rotate-session-key && docker restart cashpilot-ui
 ```
 
-restart के बाद हर ब्राउज़र साइन आउट हो जाता है, और सब लोग अपने पासवर्ड से फिर से साइन इन करते हैं। सहेजे गए क्रेडेंशियल पर कोई असर नहीं पड़ता। अगर आपने `CASHPILOT_SECRET_KEY` या `CASHPILOT_SECRET_KEY_FILE` खुद सेट की है, तो कमांड मना कर देती है और कुछ नहीं लिखती: इसके बजाय वहाँ एक नया random मान डालें और कंटेनर को फिर से बनाएँ। इमेज से किया गया `docker run` वे वेरिएबल नहीं देखता और मना नहीं कर सकता, इसलिए UI कंटेनर पर `docker exec` इस्तेमाल करें।
+restart के बाद हर ब्राउज़र साइन आउट हो जाता है, और सब लोग अपने पासवर्ड से फिर से साइन इन करते हैं। सहेजे गए क्रेडेंशियल पर कोई असर नहीं पड़ता। अगर आपने `CASHPILOT_SECRET_KEY` या `CASHPILOT_SECRET_KEY_FILE` खुद सेट की है, तो कमांड मना कर देती है और कुछ नहीं लिखती: इसके बजाय `CASHPILOT_SECRET_KEY` में, या उस फ़ाइल में जिसका पथ `CASHPILOT_SECRET_KEY_FILE` में है, एक नया random मान डालें और कंटेनर को फिर से बनाएँ। इमेज से किया गया `docker run` वे वेरिएबल नहीं देखता और मना नहीं कर सकता, इसलिए UI कंटेनर पर `docker exec` इस्तेमाल करें।
 
 नई कुंजी नकली cookies को ख़त्म कर देती है, पर हमलावर ने अंदर रहते हुए जो किया उसे नहीं। दो और कदम:
 

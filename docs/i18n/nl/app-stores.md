@@ -1,5 +1,5 @@
 ---
-source_hash: fc3a48cdab36
+source_hash: 0aca8b8904ef
 ---
 # App stores { #app-stores }
 
@@ -77,6 +77,7 @@ De templates op https://github.com/GeiserX/CashPilot/tree/main/unraid zetten het
 3. Zet de **Repository** van het dashboard (`drumsergio/cashpilot:X.Y.Z`) op de doelversie en klik op **Apply**.
 4. Bewerk `cashpilot-socket-proxy`, zet **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) op de doelversie en klik op **Apply**. (Kom je van 3.x, maak dan ook **Post Arguments** `serve --config /config/sockguard.yaml` leeg en verwijder het ongebruikte pad `/config` **Policy**; zie `UPGRADING.md`.)
 5. Bewerk `cashpilot-worker`, zet **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) op dezelfde versie en klik op **Apply**.
+6. Heb je workers op andere hosts, dan heeft de back-up die ook gestopt. Werk ze bij en start ze weer: [Werk elke worker en zijn socketproxy bij](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#upgrade-each-worker-and-its-socket-proxy).
 
 ### TrueNAS SCALE { #truenas-scale }
 

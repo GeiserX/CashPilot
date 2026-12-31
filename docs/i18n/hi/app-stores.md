@@ -1,5 +1,5 @@
 ---
-source_hash: fc3a48cdab36
+source_hash: 0aca8b8904ef
 ---
 # ऐप स्टोर { #app-stores }
 
@@ -77,6 +77,7 @@ https://github.com/GeiserX/CashPilot/tree/main/unraid पर मौजूद ट
 3. डैशबोर्ड का **Repository** (`drumsergio/cashpilot:X.Y.Z`) लक्ष्य संस्करण पर सेट करें और **Apply** पर क्लिक करें।
 4. `cashpilot-socket-proxy` संपादित करें, **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) को लक्ष्य संस्करण पर सेट करें, फिर **Apply** पर क्लिक करें। (अगर आप 3.x से अपग्रेड कर रहे हैं, तो **Post Arguments** `serve --config /config/sockguard.yaml` भी खाली करें और अब अनुपयोगी `/config` **Policy** पाथ हटाएँ; `UPGRADING.md` देखें।)
 5. `cashpilot-worker` संपादित करें, **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) को उसी संस्करण पर सेट करें, फिर **Apply** पर क्लिक करें।
+6. अगर आपके वर्कर दूसरे होस्ट पर भी हैं, तो बैकअप ने उन्हें भी रोक दिया है। उन्हें अपग्रेड करें और फिर से शुरू करें: [हर वर्कर और उसके सॉकेट प्रॉक्सी को अपग्रेड करें](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#upgrade-each-worker-and-its-socket-proxy)।
 
 ### TrueNAS SCALE { #truenas-scale }
 

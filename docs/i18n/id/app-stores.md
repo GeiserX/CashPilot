@@ -1,5 +1,5 @@
 ---
-source_hash: fc3a48cdab36
+source_hash: 0aca8b8904ef
 ---
 # Toko aplikasi { #app-stores }
 
@@ -77,6 +77,7 @@ Template di https://github.com/GeiserX/CashPilot/tree/main/unraid mematok dasbor
 3. Atur **Repository** dasbor (`drumsergio/cashpilot:X.Y.Z`) ke versi tujuan dan klik **Apply**.
 4. Edit `cashpilot-socket-proxy`, atur **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) ke versi tujuan, lalu klik **Apply**. (Jika upgrade dari 3.x, kosongkan juga **Post Arguments** `serve --config /config/sockguard.yaml` dan hapus path `/config` **Policy** yang tidak dipakai lagi; lihat `UPGRADING.md`.)
 5. Edit `cashpilot-worker`, atur **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) ke versi yang sama, lalu klik **Apply**.
+6. Jika Anda punya worker di host lain, pencadangan juga menghentikannya. Tingkatkan dan jalankan lagi: [Tingkatkan setiap worker dan proxy soketnya](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#upgrade-each-worker-and-its-socket-proxy).
 
 ### TrueNAS SCALE { #truenas-scale }
 

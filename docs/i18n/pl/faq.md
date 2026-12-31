@@ -1,5 +1,5 @@
 ---
-source_hash: 0f13c54725d8
+source_hash: cf632c905cb4
 ---
 # FAQ { #faq }
 
@@ -92,7 +92,7 @@ Nowa nazwa podlega tej samej zasadzie co przy rejestracji: od 3 do 32 liter, cyf
 docker exec cashpilot-ui python -m app.users rotate-session-key && docker restart cashpilot-ui
 ```
 
-Po restarcie każda przeglądarka zostaje wylogowana i wszyscy logują się ponownie swoim hasłem. Nie dotyczy to zapisanych danych logowania. Jeśli sam ustawiłeś `CASHPILOT_SECRET_KEY` lub `CASHPILOT_SECRET_KEY_FILE`, polecenie odmówi i niczego nie zapisze: zamiast tego wpisz tam nową losową wartość i utwórz kontener od nowa. `docker run` z obrazu nie widzi tych zmiennych i nie może odmówić, więc użyj `docker exec` na kontenerze UI.
+Po restarcie każda przeglądarka zostaje wylogowana i wszyscy logują się ponownie swoim hasłem. Nie dotyczy to zapisanych danych logowania. Jeśli sam ustawiłeś `CASHPILOT_SECRET_KEY` lub `CASHPILOT_SECRET_KEY_FILE`, polecenie odmówi i niczego nie zapisze: zamiast tego wpisz nową losową wartość w `CASHPILOT_SECRET_KEY` albo w pliku, który wskazuje `CASHPILOT_SECRET_KEY_FILE`, i utwórz kontener od nowa. `docker run` z obrazu nie widzi tych zmiennych i nie może odmówić, więc użyj `docker exec` na kontenerze UI.
 
 Nowy klucz unieważnia podrobione ciasteczka, ale nie cofa tego, co atakujący zrobił, gdy miał dostęp. Są jeszcze dwa kroki:
 

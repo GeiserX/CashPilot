@@ -1,5 +1,5 @@
 ---
-source_hash: fc3a48cdab36
+source_hash: 0aca8b8904ef
 ---
 # Магазины приложений { #app-stores }
 
@@ -77,6 +77,7 @@ Community Applications никогда не изменяет установлен
 3. Задайте в **Repository** панели (`drumsergio/cashpilot:X.Y.Z`) целевую версию и нажмите **Apply**.
 4. Измените `cashpilot-socket-proxy`, задайте в **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) целевую версию и нажмите **Apply**. (Если вы обновляетесь с 3.x, также очистите **Post Arguments** `serve --config /config/sockguard.yaml` и удалите неиспользуемый путь `/config` **Policy**; см. `UPGRADING.md`.)
 5. Измените `cashpilot-worker`, задайте в **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) ту же версию и нажмите **Apply**.
+6. Если у вас есть воркеры на других хостах, при резервном копировании вы остановили и их. Обновите их и запустите снова: [Обновление каждого воркера и его прокси сокета](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#upgrade-each-worker-and-its-socket-proxy).
 
 ### TrueNAS SCALE { #truenas-scale }
 

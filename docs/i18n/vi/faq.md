@@ -1,5 +1,5 @@
 ---
-source_hash: 0f13c54725d8
+source_hash: cf632c905cb4
 ---
 # Câu hỏi thường gặp { #faq }
 
@@ -92,7 +92,7 @@ Tên mới tuân theo quy tắc đăng ký: 3 đến 32 ký tự gồm chữ cá
 docker exec cashpilot-ui python -m app.users rotate-session-key && docker restart cashpilot-ui
 ```
 
-Sau khi khởi động lại, mọi trình duyệt đều bị đăng xuất, và mọi người đăng nhập lại bằng mật khẩu của mình. Thông tin đăng nhập đã lưu không bị ảnh hưởng. Nếu bạn tự đặt `CASHPILOT_SECRET_KEY` hoặc `CASHPILOT_SECRET_KEY_FILE`, lệnh sẽ từ chối và không ghi gì: thay vào đó hãy đặt một giá trị ngẫu nhiên mới vào đó và tạo lại container. Một lệnh `docker run` từ image không thấy các biến đó và không thể từ chối, nên hãy dùng `docker exec` trên container UI.
+Sau khi khởi động lại, mọi trình duyệt đều bị đăng xuất, và mọi người đăng nhập lại bằng mật khẩu của mình. Thông tin đăng nhập đã lưu không bị ảnh hưởng. Nếu bạn tự đặt `CASHPILOT_SECRET_KEY` hoặc `CASHPILOT_SECRET_KEY_FILE`, lệnh sẽ từ chối và không ghi gì: thay vào đó, hãy đặt một giá trị ngẫu nhiên mới vào `CASHPILOT_SECRET_KEY`, hoặc vào tệp mà `CASHPILOT_SECRET_KEY_FILE` chỉ đến, rồi tạo lại container. Một lệnh `docker run` từ image không thấy các biến đó và không thể từ chối, nên hãy dùng `docker exec` trên container UI.
 
 Khóa mới chấm dứt các cookie giả mạo, nhưng không xóa được những gì kẻ tấn công đã làm khi còn ở bên trong. Thêm hai bước nữa:
 

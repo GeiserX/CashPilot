@@ -1,5 +1,5 @@
 ---
-source_hash: fc3a48cdab36
+source_hash: 0aca8b8904ef
 ---
 # Sklepy z aplikacjami { #app-stores }
 
@@ -77,6 +77,7 @@ Szablony z https://github.com/GeiserX/CashPilot/tree/main/unraid przypinają pan
 3. Ustaw **Repository** panelu (`drumsergio/cashpilot:X.Y.Z`) na wersję docelową i kliknij **Apply**.
 4. Edytuj `cashpilot-socket-proxy`, ustaw **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) na wersję docelową i kliknij **Apply**. (Jeśli aktualizujesz z 3.x, wyczyść też **Post Arguments** `serve --config /config/sockguard.yaml` i usuń nieużywaną ścieżkę `/config` **Policy**; zobacz `UPGRADING.md`.)
 5. Edytuj `cashpilot-worker`, ustaw **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) na tę samą wersję i kliknij **Apply**.
+6. Jeśli masz workery na innych hostach, kopia zapasowa zatrzymała także je. Zaktualizuj je i uruchom ponownie: [Zaktualizuj każdego workera i jego proxy gniazda](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#upgrade-each-worker-and-its-socket-proxy).
 
 ### TrueNAS SCALE { #truenas-scale }
 

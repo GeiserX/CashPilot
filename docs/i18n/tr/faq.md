@@ -1,5 +1,5 @@
 ---
-source_hash: 0f13c54725d8
+source_hash: cf632c905cb4
 ---
 # SSS { #faq }
 
@@ -92,7 +92,7 @@ Yeni ad kayıt kuralına uyar: 3 ila 32 harf, rakam, `_` veya `-`. Görmek için
 docker exec cashpilot-ui python -m app.users rotate-session-key && docker restart cashpilot-ui
 ```
 
-Yeniden başlatmadan sonra her tarayıcının oturumu kapanır ve herkes parolasıyla yeniden oturum açar. Kaydedilmiş kimlik bilgileri etkilenmez. `CASHPILOT_SECRET_KEY` veya `CASHPILOT_SECRET_KEY_FILE` değerini kendiniz ayarladıysanız komut reddeder ve hiçbir şey yazmaz: bunun yerine oraya yeni bir rastgele değer koyun ve konteyneri yeniden oluşturun. İmajdan çalıştırılan bir `docker run` bu değişkenleri görmez ve reddedemez, bu yüzden UI konteynerinde `docker exec` kullanın.
+Yeniden başlatmadan sonra her tarayıcının oturumu kapanır ve herkes parolasıyla yeniden oturum açar. Kaydedilmiş kimlik bilgileri etkilenmez. `CASHPILOT_SECRET_KEY` veya `CASHPILOT_SECRET_KEY_FILE` değerini kendiniz ayarladıysanız komut reddeder ve hiçbir şey yazmaz: bunun yerine `CASHPILOT_SECRET_KEY` değişkenine ya da `CASHPILOT_SECRET_KEY_FILE` değişkeninin gösterdiği dosyanın içine yeni bir rastgele değer koyun ve konteyneri yeniden oluşturun. İmajdan çalıştırılan bir `docker run` bu değişkenleri görmez ve reddedemez, bu yüzden UI konteynerinde `docker exec` kullanın.
 
 Yeni bir anahtar sahte çerezleri sona erdirir, ama saldırganın içerideyken yaptıklarını geri almaz. İki adım daha:
 

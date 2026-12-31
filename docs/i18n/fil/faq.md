@@ -1,5 +1,5 @@
 ---
-source_hash: 0f13c54725d8
+source_hash: cf632c905cb4
 ---
 # Mga madalas itanong { #faq }
 
@@ -92,7 +92,7 @@ Sinusunod ng bagong pangalan ang patakaran sa pagpaparehistro: 3 hanggang 32 tit
 docker exec cashpilot-ui python -m app.users rotate-session-key && docker restart cashpilot-ui
 ```
 
-Pagkatapos ng restart, nasa-sign out ang bawat browser, at muling nagsa-sign in ang lahat gamit ang kanilang password. Hindi naaapektuhan ang mga naka-save na credential. Kung ikaw mismo ang nagtakda ng `CASHPILOT_SECRET_KEY` o `CASHPILOT_SECRET_KEY_FILE`, tumatanggi ang command at walang isinusulat: maglagay ng bagong random na value roon at gawing muli ang container sa halip. Hindi nakikita ng `docker run` mula sa image ang mga variable na iyon at hindi ito makakatanggi, kaya gamitin ang `docker exec` sa container ng UI.
+Pagkatapos ng restart, nasa-sign out ang bawat browser, at muling nagsa-sign in ang lahat gamit ang kanilang password. Hindi naaapektuhan ang mga naka-save na credential. Kung ikaw mismo ang nagtakda ng `CASHPILOT_SECRET_KEY` o `CASHPILOT_SECRET_KEY_FILE`, tumatanggi ang command at walang isinusulat: sa halip, maglagay ng bagong random na value sa `CASHPILOT_SECRET_KEY`, o sa file na tinutukoy ng `CASHPILOT_SECRET_KEY_FILE`, at gawing muli ang container. Hindi nakikita ng `docker run` mula sa image ang mga variable na iyon at hindi ito makakatanggi, kaya gamitin ang `docker exec` sa container ng UI.
 
 Tinatapos ng bagong key ang mga pekeng cookie, pero hindi ang ginawa ng umaatake habang nasa loob siya. Dalawa pang hakbang:
 

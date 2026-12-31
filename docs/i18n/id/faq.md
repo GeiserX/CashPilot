@@ -1,5 +1,5 @@
 ---
-source_hash: 0f13c54725d8
+source_hash: cf632c905cb4
 ---
 # Tanya jawab { #faq }
 
@@ -92,7 +92,7 @@ Nama baru mengikuti aturan pendaftaran: 3 sampai 32 huruf, angka, `_` atau `-`. 
 docker exec cashpilot-ui python -m app.users rotate-session-key && docker restart cashpilot-ui
 ```
 
-Setelah restart, setiap browser dikeluarkan, dan semua orang login lagi dengan kata sandinya. Kredensial tersimpan tidak terpengaruh. Jika Anda sendiri yang menyetel `CASHPILOT_SECRET_KEY` atau `CASHPILOT_SECRET_KEY_FILE`, perintah itu menolak dan tidak menulis apa pun: masukkan nilai acak baru di sana dan buat ulang kontainernya sebagai gantinya. `docker run` dari image tidak melihat variabel-variabel itu dan tidak bisa menolak, jadi gunakan `docker exec` pada kontainer UI.
+Setelah restart, setiap browser dikeluarkan, dan semua orang login lagi dengan kata sandinya. Kredensial tersimpan tidak terpengaruh. Jika Anda sendiri yang menyetel `CASHPILOT_SECRET_KEY` atau `CASHPILOT_SECRET_KEY_FILE`, perintah itu menolak dan tidak menulis apa pun: sebagai gantinya, masukkan nilai acak baru di `CASHPILOT_SECRET_KEY`, atau di file yang ditunjuk `CASHPILOT_SECRET_KEY_FILE`, dan buat ulang kontainernya. `docker run` dari image tidak melihat variabel-variabel itu dan tidak bisa menolak, jadi gunakan `docker exec` pada kontainer UI.
 
 Kunci baru mengakhiri cookie palsu, tetapi tidak membatalkan apa yang dilakukan penyerang selama berada di dalam. Ada dua langkah lagi:
 

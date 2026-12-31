@@ -1,5 +1,5 @@
 ---
-source_hash: fc3a48cdab36
+source_hash: 0aca8b8904ef
 ---
 # Uygulama mağazaları { #app-stores }
 
@@ -76,6 +76,7 @@ https://github.com/GeiserX/CashPilot/tree/main/unraid adresindeki şablonlar pan
 3. Panonun **Repository** (`drumsergio/cashpilot:X.Y.Z`) değerini hedef sürüme ayarlayın ve **Apply** düğmesine tıklayın.
 4. `cashpilot-socket-proxy` konteynerini düzenleyin, **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) değerini hedef sürüme ayarlayın ve **Apply** düğmesine tıklayın. (3.x sürümünden yükseltiyorsanız **Post Arguments** `serve --config /config/sockguard.yaml` alanını da boşaltın ve artık kullanılmayan `/config` **Policy** yolunu kaldırın; bkz. `UPGRADING.md`.)
 5. `cashpilot-worker` konteynerini düzenleyin, **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) değerini aynı sürüme ayarlayın ve **Apply** düğmesine tıklayın.
+6. Başka ana makinelerde worker'larınız varsa yedekleme onları da durdurdu. Onları yükseltin ve yeniden başlatın: [Her worker'ı ve soket proxy'sini yükseltin](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#upgrade-each-worker-and-its-socket-proxy).
 
 ### TrueNAS SCALE { #truenas-scale }
 

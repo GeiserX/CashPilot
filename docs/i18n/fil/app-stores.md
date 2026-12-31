@@ -1,5 +1,5 @@
 ---
-source_hash: fc3a48cdab36
+source_hash: 0aca8b8904ef
 ---
 # Mga app store { #app-stores }
 
@@ -77,6 +77,7 @@ Ang mga template sa https://github.com/GeiserX/CashPilot/tree/main/unraid ay nak
 3. Itakda ang **Repository** ng dashboard (`drumsergio/cashpilot:X.Y.Z`) sa target na bersyon at i-click ang **Apply**.
 4. I-edit ang `cashpilot-socket-proxy` at itakda ang **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) sa target na bersyon, saka i-click ang **Apply**. (Kung nag-a-upgrade ka mula sa 3.x, burahin din ang **Post Arguments** `serve --config /config/sockguard.yaml` at tanggalin ang hindi na ginagamit na path na `/config` **Policy**; tingnan ang `UPGRADING.md`.)
 5. I-edit ang `cashpilot-worker` at itakda ang **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) sa parehong bersyon, saka i-click ang **Apply**.
+6. Kung may mga worker ka sa ibang host, inihinto rin sila ng pag-backup. I-upgrade at paandarin muli ang mga ito: [I-upgrade ang bawat worker at ang socket proxy nito](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#upgrade-each-worker-and-its-socket-proxy).
 
 ### TrueNAS SCALE { #truenas-scale }
 

@@ -1,5 +1,5 @@
 ---
-source_hash: fc3a48cdab36
+source_hash: 0aca8b8904ef
 ---
 # アプリストア { #app-stores }
 
@@ -75,6 +75,7 @@ https://github.com/GeiserX/CashPilot/tree/main/unraid のテンプレートは�
 3. ダッシュボードの **Repository**（`drumsergio/cashpilot:X.Y.Z`）を目的のバージョンにして **Apply** をクリックします。
 4. `cashpilot-socket-proxy` を編集し、**Repository**（`drumsergio/cashpilot-socket-proxy:X.Y.Z`）を目的のバージョンにして **Apply** をクリックします。（3.x からアップグレードする場合は、**Post Arguments** の `serve --config /config/sockguard.yaml` も空にし、使われなくなった `/config` の **Policy** パスを削除します。`UPGRADING.md` を参照してください。）
 5. `cashpilot-worker` を編集し、**Repository**（`drumsergio/cashpilot-worker:X.Y.Z`）を同じバージョンにして **Apply** をクリックします。
+6. ほかのホストにもワーカーがある場合、バックアップの手順でそれらも停止しています。アップグレードして、もう一度起動してください: [各ワーカーとそのソケットプロキシをアップグレードする](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#upgrade-each-worker-and-its-socket-proxy)。
 
 ### TrueNAS SCALE { #truenas-scale }
 

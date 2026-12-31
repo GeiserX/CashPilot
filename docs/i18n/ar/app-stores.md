@@ -1,5 +1,5 @@
 ---
-source_hash: fc3a48cdab36
+source_hash: 0aca8b8904ef
 ---
 # متاجر التطبيقات { #app-stores }
 
@@ -77,6 +77,7 @@ Community Applications لا تغيّر أبدًا حاوية مثبّتة. لن�
 3. اضبط **Repository** للوحة التحكم (`drumsergio/cashpilot:X.Y.Z`) على الإصدار المطلوب وانقر **Apply**.
 4. عدّل `cashpilot-socket-proxy`، واضبط **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) على الإصدار المطلوب، ثم انقر **Apply**. (إذا كنت تترقّى من 3.x، فأفرغ أيضًا **Post Arguments** `serve --config /config/sockguard.yaml` واحذف المسار `/config` **Policy** غير المستخدم؛ راجع `UPGRADING.md`.)
 5. عدّل `cashpilot-worker`، واضبط **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) على نفس الإصدار، ثم انقر **Apply**.
+6. إذا كان لديك عمّال على أجهزة أخرى، فقد أوقفهم النسخ الاحتياطي أيضًا. حدّثهم وشغّلهم من جديد: [ترقية كل عامل ووكيل المقبس الخاص به](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#upgrade-each-worker-and-its-socket-proxy).
 
 ### TrueNAS SCALE { #truenas-scale }
 

@@ -1,5 +1,5 @@
 ---
-source_hash: fc3a48cdab36
+source_hash: 0aca8b8904ef
 ---
 # Tiendas de apps { #app-stores }
 
@@ -77,6 +77,7 @@ Las plantillas de https://github.com/GeiserX/CashPilot/tree/main/unraid fijan el
 3. Pon el **Repository** del panel (`drumsergio/cashpilot:X.Y.Z`) en la versión de destino y pulsa **Apply**.
 4. Edita `cashpilot-socket-proxy`, pon **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) en la versión de destino y pulsa **Apply**. (Si vienes de 3.x, vacía también **Post Arguments** `serve --config /config/sockguard.yaml` y quita la ruta `/config` **Policy**, que ya no se usa; consulta `UPGRADING.md`.)
 5. Edita `cashpilot-worker`, pon **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) en la misma versión y pulsa **Apply**.
+6. Si tienes workers en otros equipos, la copia de seguridad también los detuvo. Actualízalos y vuelve a iniciarlos: [Actualizar cada worker y su proxy de socket](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#upgrade-each-worker-and-its-socket-proxy).
 
 ### TrueNAS SCALE { #truenas-scale }
 

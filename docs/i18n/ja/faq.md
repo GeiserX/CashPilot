@@ -1,5 +1,5 @@
 ---
-source_hash: 0f13c54725d8
+source_hash: cf632c905cb4
 ---
 # よくある質問 { #faq }
 
@@ -92,7 +92,7 @@ docker exec -it cashpilot-ui python -m app.users rename OLD NEW
 docker exec cashpilot-ui python -m app.users rotate-session-key && docker restart cashpilot-ui
 ```
 
-再起動後はすべてのブラウザーがサインアウトされ、全員が自分のパスワードでもう一度サインインします。保存した認証情報には影響しません。`CASHPILOT_SECRET_KEY` または `CASHPILOT_SECRET_KEY_FILE` を自分で設定している場合、コマンドは拒否し、何も書き込みません。代わりに、そこに新しいランダムな値を入れて、コンテナを作り直してください。イメージから `docker run` で実行したものはこれらの変数を見られず、拒否できないので、UI コンテナに対して `docker exec` を使ってください。
+再起動後はすべてのブラウザーがサインアウトされ、全員が自分のパスワードでもう一度サインインします。保存した認証情報には影響しません。`CASHPILOT_SECRET_KEY` または `CASHPILOT_SECRET_KEY_FILE` を自分で設定している場合、コマンドは拒否し、何も書き込みません。代わりに、`CASHPILOT_SECRET_KEY` か、`CASHPILOT_SECRET_KEY_FILE` が示すファイルの中に新しいランダムな値を入れて、コンテナを作り直してください。イメージから `docker run` で実行したものはこれらの変数を見られず、拒否できないので、UI コンテナに対して `docker exec` を使ってください。
 
 新しい鍵は偽造された Cookie を無効にしますが、攻撃者が中にいる間にしたことは元に戻りません。さらに 2 つの手順があります。
 

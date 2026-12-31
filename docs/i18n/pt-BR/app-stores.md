@@ -1,5 +1,5 @@
 ---
-source_hash: fc3a48cdab36
+source_hash: 0aca8b8904ef
 ---
 # Lojas de apps { #app-stores }
 
@@ -77,6 +77,7 @@ Os templates em https://github.com/GeiserX/CashPilot/tree/main/unraid fixam o pa
 3. Defina o **Repository** do painel (`drumsergio/cashpilot:X.Y.Z`) com a versão de destino e clique em **Apply**.
 4. Edite `cashpilot-socket-proxy`, defina **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) com a versão de destino e clique em **Apply**. (Se estiver vindo da 3.x, limpe também **Post Arguments** `serve --config /config/sockguard.yaml` e remova o caminho `/config` **Policy**, que não é mais usado; veja `UPGRADING.md`.)
 5. Edite `cashpilot-worker`, defina **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) com a mesma versão e clique em **Apply**.
+6. Se você tem workers em outros hosts, o backup também os parou. Atualize-os e inicie-os de novo: [Atualizar cada worker e seu proxy de socket](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#upgrade-each-worker-and-its-socket-proxy).
 
 ### TrueNAS SCALE { #truenas-scale }
 

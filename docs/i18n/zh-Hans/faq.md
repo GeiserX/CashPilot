@@ -1,5 +1,5 @@
 ---
-source_hash: 0f13c54725d8
+source_hash: cf632c905cb4
 ---
 # 常见问题 { #faq }
 
@@ -92,7 +92,7 @@ docker exec -it cashpilot-ui python -m app.users rename OLD NEW
 docker exec cashpilot-ui python -m app.users rotate-session-key && docker restart cashpilot-ui
 ```
 
-重启后，所有浏览器都会退出登录，每个人都要用自己的密码重新登录。已保存的凭据不受影响。如果你自己设置了 `CASHPILOT_SECRET_KEY` 或 `CASHPILOT_SECRET_KEY_FILE`，该命令会拒绝执行，并且不写入任何内容：请改为在那里放入一个新的随机值，然后重建容器。从镜像执行的 `docker run` 看不到这些变量，因而无法拒绝，所以请对 UI 容器使用 `docker exec`。
+重启后，所有浏览器都会退出登录，每个人都要用自己的密码重新登录。已保存的凭据不受影响。如果你自己设置了 `CASHPILOT_SECRET_KEY` 或 `CASHPILOT_SECRET_KEY_FILE`，该命令会拒绝执行，并且不写入任何内容：请改为在 `CASHPILOT_SECRET_KEY` 中，或在 `CASHPILOT_SECRET_KEY_FILE` 指向的文件中，放入一个新的随机值，然后重建容器。从镜像执行的 `docker run` 看不到这些变量，因而无法拒绝，所以请对 UI 容器使用 `docker exec`。
 
 新密钥能终结伪造的 cookie，但无法撤销攻击者在入侵期间做过的事。还要做两步：
 

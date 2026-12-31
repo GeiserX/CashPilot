@@ -1,5 +1,5 @@
 ---
-source_hash: fc3a48cdab36
+source_hash: 0aca8b8904ef
 ---
 # App store { #app-stores }
 
@@ -77,6 +77,7 @@ I template su https://github.com/GeiserX/CashPilot/tree/main/unraid fissano dash
 3. Imposta il **Repository** della dashboard (`drumsergio/cashpilot:X.Y.Z`) sulla versione di destinazione e fai clic su **Apply**.
 4. Modifica `cashpilot-socket-proxy`, imposta **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) sulla versione di destinazione e fai clic su **Apply**. (Se aggiorni dalla 3.x, svuota anche **Post Arguments** `serve --config /config/sockguard.yaml` e rimuovi il percorso `/config` **Policy**, non più usato; vedi `UPGRADING.md`.)
 5. Modifica `cashpilot-worker`, imposta **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) sulla stessa versione e fai clic su **Apply**.
+6. Se hai worker su altri host, il backup ha fermato anche quelli. Aggiornali e riavviali: [Aggiorna ogni worker e il suo proxy del socket](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#upgrade-each-worker-and-its-socket-proxy).
 
 ### TrueNAS SCALE { #truenas-scale }
 

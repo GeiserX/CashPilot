@@ -1,5 +1,5 @@
 ---
-source_hash: fc3a48cdab36
+source_hash: 0aca8b8904ef
 ---
 
 # ร้านแอป { #app-stores }
@@ -78,6 +78,7 @@ Community Applications ไม่เคยเปลี่ยนคอนเทน
 3. ตั้ง **Repository** ของแดชบอร์ด (`drumsergio/cashpilot:X.Y.Z`) เป็นเวอร์ชันเป้าหมายแล้วคลิก **Apply**
 4. แก้ไข `cashpilot-socket-proxy` ตั้ง **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) เป็นเวอร์ชันเป้าหมาย แล้วคลิก **Apply** (หากอัปเกรดจาก 3.x ให้ล้าง **Post Arguments** `serve --config /config/sockguard.yaml` และลบพาธ `/config` **Policy** ที่ไม่ได้ใช้แล้วด้วย ดู `UPGRADING.md`)
 5. แก้ไข `cashpilot-worker` ตั้ง **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) เป็นเวอร์ชันเดียวกัน แล้วคลิก **Apply**
+6. หากคุณมี worker บนโฮสต์อื่น ขั้นตอนสำรองข้อมูลได้หยุด worker เหล่านั้นด้วย ให้อัปเกรดแล้วเริ่มใหม่อีกครั้ง: [อัปเกรด worker แต่ละตัวและ socket proxy ของมัน](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#upgrade-each-worker-and-its-socket-proxy)
 
 ### TrueNAS SCALE { #truenas-scale }
 

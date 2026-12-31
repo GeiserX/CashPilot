@@ -1,5 +1,5 @@
 ---
-source_hash: fc3a48cdab36
+source_hash: 0aca8b8904ef
 ---
 # 应用商店 { #app-stores }
 
@@ -77,6 +77,7 @@ https://github.com/GeiserX/CashPilot/tree/main/unraid 中的模板把仪表板�
 3. 把仪表板的 **Repository**（`drumsergio/cashpilot:X.Y.Z`）设为目标版本并点击 **Apply**。
 4. 编辑 `cashpilot-socket-proxy`，把 **Repository**（`drumsergio/cashpilot-socket-proxy:X.Y.Z`）设为目标版本，然后点击 **Apply**。（如果从 3.x 升级，还要清空 **Post Arguments** `serve --config /config/sockguard.yaml`，并删除不再使用的 `/config` **Policy** 路径；见 `UPGRADING.md`。）
 5. 编辑 `cashpilot-worker`，把 **Repository**（`drumsergio/cashpilot-worker:X.Y.Z`）设为相同版本，然后点击 **Apply**。
+6. 如果你在其他主机上还有工作节点，备份步骤也已将它们停止。请升级并重新启动它们：[升级每个工作节点及其套接字代理](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#upgrade-each-worker-and-its-socket-proxy)。
 
 ### TrueNAS SCALE { #truenas-scale }
 

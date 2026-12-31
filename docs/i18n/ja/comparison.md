@@ -71,7 +71,7 @@ CashPilotClub の列は、リリースではなく `main` 上の現在のカタ�
     - CoinGecko と Frankfurter。為替レートのため([コード][cp-rates])。
     - mempool.space、api.kaspa.org、公開の Ethereum、Ethereum Classic、Polygon、Solana の RPC ノード。[オンチェーンの残高](onchain.md)のため。
     - iptoasn.com。CashPilotClub のネットワーク名の表のため。多くても週に 1 回で、[アクティビティ](activity.md#network-names-and-countries)をオンにしたワーカーがあるか、IP チェックがオフでない間です([コード][cp-ipgeo])。
-    - GitHub(raw.githubusercontent.com)、check.torproject.org、spamhaus.org。[IP の品質](ip-quality.md)の一覧のため。多くても 1 日 1 回です(Tor の一覧は 6 時間ごと)。送信元 IP のアドレスは送りません。Settings → IP checks → Off(設定 → IP チェック → オフ)で停止します。
+    - GitHub(raw.githubusercontent.com)、check.torproject.org、spamhaus.org。[IP の品質](ip-quality.md)の一覧のため。多くても 1 日 1 回です(Tor の一覧は 6 時間ごと)。一覧の配布元にはダウンロード元である UI 自身のアドレスが見えますが、調べる対象の出口 IP アドレスは送りません。Settings → IP checks → Off(設定 → IP チェック → オフ)で停止します。
     - proxycheck.io、api.ipapi.is、api.abuseipdb.com。オーナーが IP チェックをオンラインにしたときだけです。それぞれが、チェックする送信元 IP のアドレスを受け取ります([IP の品質](ip-quality.md#the-online-services))。
     - 各プロバイダー。コレクターのため。
 

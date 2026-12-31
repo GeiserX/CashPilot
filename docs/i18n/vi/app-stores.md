@@ -1,5 +1,5 @@
 ---
-source_hash: fc3a48cdab36
+source_hash: 0aca8b8904ef
 ---
 # Kho ứng dụng { #app-stores }
 
@@ -77,6 +77,7 @@ Các mẫu tại https://github.com/GeiserX/CashPilot/tree/main/unraid ghim bả
 3. Đặt **Repository** của bảng điều khiển (`drumsergio/cashpilot:X.Y.Z`) về phiên bản đích và bấm **Apply**.
 4. Sửa `cashpilot-socket-proxy`, đặt **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) về phiên bản đích, rồi bấm **Apply**. (Nếu nâng cấp từ 3.x, hãy xóa cả **Post Arguments** `serve --config /config/sockguard.yaml` và bỏ đường dẫn `/config` **Policy** không còn dùng; xem `UPGRADING.md`.)
 5. Sửa `cashpilot-worker`, đặt **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) về cùng phiên bản, rồi bấm **Apply**.
+6. Nếu bạn có worker trên các máy khác, bước sao lưu cũng đã dừng chúng. Hãy nâng cấp và khởi động lại chúng: [Nâng cấp từng worker và socket proxy của nó](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#upgrade-each-worker-and-its-socket-proxy).
 
 ### TrueNAS SCALE { #truenas-scale }
 

@@ -1,5 +1,5 @@
 ---
-source_hash: 0f13c54725d8
+source_hash: cf632c905cb4
 ---
 # Domande frequenti { #faq }
 
@@ -92,7 +92,7 @@ Il nuovo nome segue la regola della registrazione: da 3 a 32 lettere, cifre, `_`
 docker exec cashpilot-ui python -m app.users rotate-session-key && docker restart cashpilot-ui
 ```
 
-Dopo il riavvio ogni browser viene disconnesso, e tutti accedono di nuovo con la loro password. Le credenziali salvate non ne risentono. Se hai impostato tu `CASHPILOT_SECRET_KEY` o `CASHPILOT_SECRET_KEY_FILE`, il comando si rifiuta e non scrive nulla: metti invece lì un nuovo valore casuale e ricrea il container. Un `docker run` dall'immagine non vede quelle variabili e non può rifiutarsi, quindi usa `docker exec` sul container della UI.
+Dopo il riavvio ogni browser viene disconnesso, e tutti accedono di nuovo con la loro password. Le credenziali salvate non ne risentono. Se hai impostato tu `CASHPILOT_SECRET_KEY` o `CASHPILOT_SECRET_KEY_FILE`, il comando si rifiuta e non scrive nulla: metti invece un nuovo valore casuale in `CASHPILOT_SECRET_KEY`, o nel file indicato da `CASHPILOT_SECRET_KEY_FILE`, e ricrea il container. Un `docker run` dall'immagine non vede quelle variabili e non può rifiutarsi, quindi usa `docker exec` sul container della UI.
 
 Una nuova chiave mette fine ai cookie falsificati, ma non a ciò che l'attaccante ha fatto mentre era dentro. Altri due passaggi:
 
