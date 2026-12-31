@@ -5616,12 +5616,12 @@
     "source": "b721dd13bb26"
   },
   "app.update.proxy_copy": {
-    "text": "Atau salin baris dari \"# BEGIN socket proxy policy\" sampai \"# END socket proxy policy\", serta baris CASHPILOT_PROXY_POLICY, dari",
-    "source": "663da6cdd44f"
+    "text": "Lihat file compose rilis untuk image socket-proxy yang sesuai:",
+    "source": "e3cd1884a181"
   },
   "app.update.proxy_policy": {
-    "text": "Kebijakan socket proxy lebih lama daripada yang diperlukan worker ini ({release}), sehingga sebagian panggilan Docker mungkin ditolak. Pembaruan image tidak pernah mengubahnya: kebijakan itu ada di file compose Anda. Jalankan perintah ini di samping file compose Anda, periksa diff-nya, pakai file baru sebagai pengganti file Anda, lalu jalankan perintah kedua (dengan -f Anda jika Anda memakainya):",
-    "source": "b2ee26fdf77a"
+    "text": "Image proxy soket lebih lama daripada yang dibutuhkan worker ini ({release}), jadi beberapa panggilan Docker mungkin ditolak. Ganti seluruh layanan cashpilot-socket-proxy di file compose Anda dengan yang ada di file compose rilis di bawah. Definisi 3.x (image codeswhat/sockguard, kebijakan configs:, baris bind mount SOCKGUARD_*) tidak dapat dijalankan pada image baru; langkah-langkahnya ada di UPGRADING.md. Lalu tarik image dan buat ulang kedua kontainer:",
+    "source": "38385f41bb36"
   },
   "app.update.proxy_policy_unraid": {
     "text": "Image proxy soket lebih lama daripada yang dibutuhkan worker ini ({release}), jadi beberapa panggilan Docker mungkin ditolak. Di Unraid, edit kontainer proxy soket CashPilotClub, atur Repository ke nilai di bawah, hapus semua Post Arguments 3.x, lalu klik Apply:",
@@ -11112,12 +11112,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "Lupakan pengaturan yang diimpor untuk {slug}? Kontainer yang berjalan tidak disentuh. Mengimpor file yang sama lagi akan mengembalikannya.",
-    "source": "36276ae72fbf"
+    "text": "Lupakan pengaturan yang diimpor untuk {slug}? Kontainer yang berjalan tidak disentuh. Mengimpor file yang sama lagi akan mengembalikan apa yang berasal dari file itu, tetapi nilai apa pun yang Anda masukkan secara manual harus diketik ulang.",
+    "source": "b26538bfde63"
   },
   "import.forget.done": {
-    "text": "Pengaturan yang diimpor untuk {slug} telah dilupakan. Impor file yang sama lagi untuk mengembalikannya.",
-    "source": "74083b28d036"
+    "text": "Pengaturan yang diimpor untuk {slug} telah dilupakan. Impor file yang sama lagi untuk mengembalikan apa yang berasal dari file itu; nilai apa pun yang Anda masukkan secara manual harus diketik ulang.",
+    "source": "9493b6d06394"
   },
   "import.none": {
     "text": "File-file ini tidak menyiapkan layanan apa pun yang dapat dipindahkan CashPilotClub.",
