@@ -43,6 +43,20 @@ out=$(timeout 15s docker run "${harden[@]}" --name "$name-offline" --network non
     "${cache_mount[@]}" "$image" --version | head -c 65536)
 grep -F "krig-miner v$version (" <<<"$out"
 
+# KRig opens these libraries by name at run time, for its TLS pool connection.
+# --version does not load them, so check that the image has them.
+docker run "${harden[@]}" --name "$name-libs" --network none --entrypoint sh "$image" -c '
+    for lib in libssl.so.3 libcrypto.so.3 libgssapi_krb5.so.2; do
+        ldconfig -p | grep -F "$lib " || { echo "missing $lib" >&2; exit 1; }
+    done'
+
+# The miner itself starts on this base and looks for GPUs. There is none here,
+# and no pool argument and no network, so it cannot mine.
+rc=0
+out=$(timeout 60s docker run "${harden[@]}" --name "$name-no-gpu" --network none \
+    "${cache_mount[@]}" "$image" --list-devices --no-telemetry 2>&1 | head -c 65536) || rc=$?
+printf 'exit status %s\n%s\n' "$rc" "$out"
+
 # A cached executable must still match the image's pin.
 docker run "${harden[@]}" --name "$name-corrupt" --network none "${cache_mount[@]}" \
     --entrypoint sh "$image" -c 'printf corrupt > "$1"' sh "$miner"
