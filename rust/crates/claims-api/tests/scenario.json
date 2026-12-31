@@ -40,7 +40,7 @@
     ["reader","GET","/api/claims",null,200,"/items/0/opened_at","2026-12-01T00:30:00+00:00"],
     ["writer","POST","/api/claims/open/mark",{"result":"skipped"},200,"/result","skipped"],
     ["reader","GET","/api/claims/open/log",null,200,"/entries/0/result","skipped"],
-    ["writer","POST","/api/claims/pool/claim",null,403,"/detail","Only the owner can let CashPilotClub claim with the saved login."],
+    ["writer","POST","/api/claims/pool/claim",null,403,"/detail","Only the owner can let CashPilot Club claim with the saved login."],
     ["owner","PUT","/api/claims/pool/auto",{"enabled":true},200,"/auto/enabled",true],
     ["owner","POST","/api/claims/pool/resume",null,409,"/detail","Auto-claim is not paused for this service."],
     ["owner","POST","/api/claims/pool/check",null,200,"/amount",3.5],

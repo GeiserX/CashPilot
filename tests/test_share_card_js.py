@@ -163,7 +163,7 @@ def test_sample_is_the_default_and_says_so():
         assert got["model"]["sample"] is True
         assert "SAMPLE" in got["texts"]
         assert "7 earners on 2 boxes" not in got["texts"]
-        assert "cashpilot.club" in got["texts"] and "CashPilotClub" in got["texts"]
+        assert "cashpilot.club" in got["texts"] and "CashPilot Club" in got["texts"]
 
 
 def test_a_real_range_never_shows_the_exact_amount():
