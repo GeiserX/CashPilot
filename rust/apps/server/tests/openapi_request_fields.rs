@@ -13,7 +13,10 @@ fn body_of(name: &str) -> &'static str {
     let start = HANDLERS
         .find(&format!("async fn {name}("))
         .unwrap_or_else(|| panic!("{name} is gone"));
-    HANDLERS[start..].split("\n}\n").next().unwrap()
+    // Windows checks this file out with CRLF line ends, so the brace is the whole mark.
+    let rest = &HANDLERS[start..];
+    let end = rest.find("\n}").expect("the function ends");
+    &rest[..end]
 }
 
 /// Every string literal that follows `before`.
