@@ -1399,6 +1399,12 @@ honeygain.incidents.0.title:
 honeygain.incidents.0.summary:
   text: "Nhóm tình báo mối đe dọa của Google phát hiện SDK proxy AppSalt của Honeygain khởi chạy trên các hộp Android TV bị nhiễm mà không có màn hình xin đồng ý, biến chúng thành nút thoát proxy. Báo cáo nêu nhà sản xuất hộp Videostrong là bên vận hành; báo cáo không nói Honeygain điều hành botnet."
   source: "71b5554ea729"
+honeygain.incidents.1.title:
+  text: "Honeygain suspended our own account without warning or explanation"
+  source: "000000000000"
+honeygain.incidents.1.summary:
+  text: "Honeygain blocked our account with just over $10 in it, said that suspensions are automatic, and had not decided on our appeal by 31 December, when we sent a formal GDPR request for our data, a human review and the reason. Two of our devices had at times shared an IP address, which the rules do not allow."
+  source: "000000000000"
 idlepay.description:
   text: "Chưa được xác minh: chúng tôi chưa tìm thấy bằng chứng độc lập nào cho thấy IdlePay có trả tiền, công ty còn non trẻ (tên miền của nó có từ tháng 5 năm 2025), và nó cũng bán proxy cùng một SDK cho ứng dụng. CashPilotClub chỉ chạy client băng thông. IdlePay trả một mức cố định theo GB cho lượng băng thông mà kết nối của bạn truyền tải: $0.10/GB trên kết nối gia đình và $0.05/GB trên địa chỉ trung tâm dữ liệu hoặc VPS. Image Docker chính thức tự liên kết với tài khoản của bạn bằng một khóa ghi danh và lưu thông tin đăng nhập trên một volume. Trên toàn bộ tài khoản, mỗi IP công khai chỉ có một kết nối được tính thu nhập. Khoản thanh toán bằng USDT từ $10, và mỗi khoản đều được xem xét và gửi thủ công.\n"
   source: "a007f1c88525"
