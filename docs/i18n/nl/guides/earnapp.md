@@ -1,5 +1,5 @@
 ---
-source_hash: ea0673c5d2ac
+source_hash: ef8f60532293
 ---
 # EarnApp { #earnapp }
 
@@ -103,7 +103,7 @@ Koppel opnieuw telkens wanneer je met een nieuwe UUID opnieuw uitrolt. Bij opnie
 
 ## Docker-configuratie { #docker-configuration }
 
-- **Image:** `drumsergio/cashpilot-earnapp:1.665.73-r3`, de eigen image van CashPilotClub
+- **Image:** `drumsergio/cashpilot-earnapp:1.665.73-r5`, de eigen image van CashPilotClub
 - **Platforms:** linux/amd64, linux/arm64, linux/arm/v7
 
 De image bevat geen code van Bright Data. Bij de eerste start downloadt hij de gepinde EarnApp-build

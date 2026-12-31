@@ -1,5 +1,5 @@
 ---
-source_hash: ea0673c5d2ac
+source_hash: ef8f60532293
 ---
 # EarnApp { #earnapp }
 
@@ -101,7 +101,7 @@ Mag-link muli tuwing magre-redeploy ka gamit ang bagong UUID. Walang kailangang 
 
 ## Configuration ng Docker { #docker-configuration }
 
-- **Image:** `drumsergio/cashpilot-earnapp:1.665.73-r3`, sariling image ng CashPilotClub
+- **Image:** `drumsergio/cashpilot-earnapp:1.665.73-r5`, sariling image ng CashPilotClub
 - **Mga platform:** linux/amd64, linux/arm64, linux/arm/v7
 
 Walang Bright Data code sa image. Sa unang pagsisimula, dina-download nito ang naka-pin na EarnApp build

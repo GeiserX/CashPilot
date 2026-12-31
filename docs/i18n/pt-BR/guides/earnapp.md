@@ -1,5 +1,5 @@
 ---
-source_hash: ea0673c5d2ac
+source_hash: ef8f60532293
 ---
 # EarnApp { #earnapp }
 
@@ -102,7 +102,7 @@ Vincule novamente sempre que reimplantar com um UUID novo. Uma reimplantação q
 
 ## Configuração do Docker { #docker-configuration }
 
-- **Imagem:** `drumsergio/cashpilot-earnapp:1.665.73-r3`, imagem própria do CashPilotClub
+- **Imagem:** `drumsergio/cashpilot-earnapp:1.665.73-r5`, imagem própria do CashPilotClub
 - **Plataformas:** linux/amd64, linux/arm64, linux/arm/v7
 
 A imagem não contém código da Bright Data. Na primeira inicialização, ela baixa a compilação fixada do EarnApp

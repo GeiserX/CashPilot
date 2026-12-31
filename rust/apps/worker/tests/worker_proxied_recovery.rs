@@ -1171,7 +1171,7 @@ async fn proxied_status_reports_sidecar_byte_counts_and_identity_digest() {
         "/api/proxied/earnapp/81/deploy",
         Some(json!({
             "earner": {
-                "image": "drumsergio/cashpilot-earnapp:1.665.73-r3@sha256:8b18f6814a9a49c0e1d883b008b22214b594c413f1456187eaa15cbf775476b7",
+                "image": "drumsergio/cashpilot-earnapp:1.665.73-r5@sha256:614e4f2e73e54f3b7536bda43c838b7b143d1645d5a20069ee224b8900fbccad",
                 "env": {"EARNAPP_UUID": uuid}
             },
             "proxy": {"kind": "socks5", "host": "1.2.3.4", "port": 1080},

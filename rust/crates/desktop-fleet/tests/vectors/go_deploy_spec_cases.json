@@ -830,7 +830,7 @@
     "source_sha256": "d346a0d23f03d1d2af4f4e6b28c85bd21e3879ca48b6cb7abac43341463c56c4",
     "device_name": "cashpilot-a4dae9ee",
     "spec": {
-      "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r1@sha256:a1aee5f41abc7d748827cd6e27540564c6930a74c44f954844840ece4a91c059",
+      "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r2@sha256:6c949b548088a75fdc7fbc0e58488440fd73a1ea6f0a3095119a7ddc02191f76",
       "env": {
         "KRYPTEX_EMAIL": "a@b.co",
         "WORKER_NAME": "rig1"

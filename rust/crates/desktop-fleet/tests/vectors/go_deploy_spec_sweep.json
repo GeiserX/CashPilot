@@ -34,7 +34,7 @@
     "fence_gated": false,
     "device_name": "cashpilot-fb170905",
     "empty_spec": {
-      "image": "drumsergio/cashpilot-anyone:0.4.11.0-r1@sha256:393c875fb9b0089195c51d1eb089ec334e7457e28f81d452f6e993c6998d95c6",
+      "image": "drumsergio/cashpilot-anyone:0.4.11.1-r2@sha256:4c2780180568df2bd242529846413009d066db69fd3469bc9af6b3fedc7e44cf",
       "env": {},
       "hostname": null,
       "ports": {
@@ -66,7 +66,7 @@
     },
     "empty_error": "",
     "filled_spec": {
-      "image": "drumsergio/cashpilot-anyone:0.4.11.0-r1@sha256:393c875fb9b0089195c51d1eb089ec334e7457e28f81d452f6e993c6998d95c6",
+      "image": "drumsergio/cashpilot-anyone:0.4.11.1-r2@sha256:4c2780180568df2bd242529846413009d066db69fd3469bc9af6b3fedc7e44cf",
       "env": {},
       "hostname": null,
       "ports": {
