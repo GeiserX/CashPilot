@@ -919,18 +919,18 @@ CASHPILOT_WORKER_NAME=server-name</code>
       if (!w.link) return '';
       let state = w.link.state;
       if ((state === 'legacy' || state === 'waiting') && !_fleetOpen) state = 'closed_server';
-      const [cls, text, tip] = {
-        pinned: ['ok', 'pinned', 'pinned_tip'],
-        plain_again: ['warn', 'plain_again', 'plain_again_note'],
-        new_key: ['warn', 'new_key', 'new_key_note'],
-        unknown: ['warn', 'unknown', 'unknown_note'],
-        closed: ['warn', 'closed', 'closed_tip'],
-        closed_server: ['warn', 'closed', 'closed_server_tip'],
-        no_key_pair: ['warn', 'no_key_pair', 'no_key_pair_tip'],
-        waiting: ['plain', 'waiting', 'waiting_note'],
-      }[state] || ['plain', 'legacy', 'legacy_tip'];
       const port = { port: _fleetPort };
-      return flag(cls, esc(t(`fleet.link.${tip}`, port)), esc(t(`fleet.link.${text}`, port)));
+      const [cls, text, tip] = {
+        pinned: ['ok', t('fleet.link.pinned'), t('fleet.link.pinned_tip')],
+        plain_again: ['warn', t('fleet.link.plain_again'), t('fleet.link.plain_again_note')],
+        new_key: ['warn', t('fleet.link.new_key'), t('fleet.link.new_key_note')],
+        unknown: ['warn', t('fleet.link.unknown'), t('fleet.link.unknown_note')],
+        closed: ['warn', t('fleet.link.closed', port), t('fleet.link.closed_tip', port)],
+        closed_server: ['warn', t('fleet.link.closed', port), t('fleet.link.closed_server_tip')],
+        no_key_pair: ['warn', t('fleet.link.no_key_pair'), t('fleet.link.no_key_pair_tip')],
+        waiting: ['plain', t('fleet.link.waiting'), t('fleet.link.waiting_note')],
+      }[state] || ['plain', t('fleet.link.legacy'), t('fleet.link.legacy_tip')];
+      return flag(cls, esc(tip), esc(text));
     };
     const linkLines = (w) => {
       const link = w.link;
@@ -942,18 +942,19 @@ CASHPILOT_WORKER_NAME=server-name</code>
       if (!link.presented_id) return lines + (link.id ? id(link.id) : '');
       if (link.taken_by) return lines + warn(t('fleet.link.taken', { name: link.taken_by }));
       if (link.approved) lines += `<div class="cell-sub">${esc(t('fleet.link.approved'))}</div>`;
-      else if (link.state === 'new_key' || link.state === 'unknown') lines += warn(t(`fleet.link.${link.state}_note`));
+      else if (link.state === 'new_key') lines += warn(t('fleet.link.new_key_note'));
+      else if (link.state === 'unknown') lines += warn(t('fleet.link.unknown_note'));
       else lines += `<div class="cell-sub">${esc(t('fleet.link.waiting_note'))}</div>`;
       return lines + id(link.presented_id);
     };
     const linkButtons = (w) => {
       const link = w.link;
       if (!_isOwner || !link) return '';
-      const button = (cls, key, extra) => `<button class="btn btn-ghost btn-sm ${cls}" data-worker-id="${w.id}" data-worker-name="${esc(w.name)}"${extra}>${esc(t(key))}</button>`;
+      const button = (cls, label, extra) => `<button class="btn btn-ghost btn-sm ${cls}" data-worker-id="${w.id}" data-worker-name="${esc(w.name)}"${extra}>${esc(label)}</button>`;
       // The button carries the id that this row shows, and the server admits only that one.
       const pair = link.presented_id && !link.taken_by && !link.approved
-        ? button('btn-link-pair', 'fleet.link.pair', ` data-endpoint-id="${esc(link.presented_id)}"`) : '';
-      return pair + (link.id || link.approved ? button('btn-link-unpair', 'fleet.link.unpair', '') : '');
+        ? button('btn-link-pair', t('fleet.link.pair'), ` data-endpoint-id="${esc(link.presented_id)}"`) : '';
+      return pair + (link.id || link.approved ? button('btn-link-unpair', t('fleet.link.unpair'), '') : '');
     };
     let rows = '';
     for (const w of workers) {
@@ -1737,14 +1738,14 @@ CASHPILOT_WORKER_NAME=server-name</code>
   // Pair with exactly the id the owner compared, or go Back to Legacy without one.
   async function changeLink(workerId, name, endpointId) {
     const action = endpointId ? 'pair' : 'unpair';
-    const text = t(`fleet.link.${action}_confirm`, { name, id: endpointId || '' });
-    if (!await CP.askConfirm({ text, ok: t(`fleet.link.${action}`), danger: !endpointId })) return;
+    const text = endpointId ? t('fleet.link.pair_confirm', { name, id: endpointId }) : t('fleet.link.unpair_confirm', { name });
+    if (!await CP.askConfirm({ text, ok: endpointId ? t('fleet.link.pair') : t('fleet.link.unpair'), danger: !endpointId })) return;
     try {
       await CP.api(`/api/workers/${workerId}/${action}`, {
         method: 'POST',
         body: JSON.stringify(endpointId ? { endpoint_id: endpointId } : {}),
       });
-      CP.toast(t(`fleet.link.${action}_done`, { name }), 'success');
+      CP.toast(endpointId ? t('fleet.link.pair_done', { name }) : t('fleet.link.unpair_done', { name }), 'success');
       loadFleet();
     } catch (err) {
       CP.toast(t('fleet.failed', { error: err.message }), 'error');
