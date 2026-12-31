@@ -131,6 +131,11 @@ const EXPECTED_PROVIDERS: &[(&str, &str, &str)] = &[
     ),
     ("idlepay", "https://idlepay.io/?ref=5896D60E", ""),
     ("spide", "https://spide.network/register.html?f3bc51", ""),
+    (
+        "capacloud",
+        "https://www.capa.cloud/join?code=GPU-CTMYWQC",
+        "",
+    ),
     ("clore-ai", "https://clore.ai/register?ref_id=hq5z8kvc", ""),
     ("flux", "https://runonflux.io", ""),
     ("ionet", "https://io.net", ""),

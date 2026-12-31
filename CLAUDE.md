@@ -1,7 +1,7 @@
 # CLAUDE.md — CashPilotClub
 
 ## Overview
-Self-hosted passive income platform with a web UI that guides setup, deploys Docker containers for <!-- n:docker -->31<!-- /n --> services, and tracks <!-- n:tracked -->31<!-- /n --> more (browser extensions, desktop apps, self-managed nodes, GPU compute and mining pools) across bandwidth sharing, DePIN, storage, compute and mining. Collectors read the balances of <!-- n:collectors -->23<!-- /n --> providers into one earnings history. `scripts/generate_readme_tables.py` writes every count marked `<!-- n:... -->` in this file, and its `--check` fails when one is stale.
+Self-hosted passive income platform with a web UI that guides setup, deploys Docker containers for <!-- n:docker -->31<!-- /n --> services, and tracks <!-- n:tracked -->32<!-- /n --> more (browser extensions, desktop apps, self-managed nodes, GPU compute and mining pools) across bandwidth sharing, DePIN, storage, compute and mining. Collectors read the balances of <!-- n:collectors -->23<!-- /n --> providers into one earnings history. `scripts/generate_readme_tables.py` writes every count marked `<!-- n:... -->` in this file, and its `--check` fails when one is stale.
 
 ## Tech Stack
 
@@ -85,7 +85,7 @@ cashpilot/
     bandwidth/          # <!-- n:bandwidth -->18<!-- /n --> live services (honeygain, earnapp, etc.)
     depin/              # <!-- n:depin -->15<!-- /n --> live services (grass, teneo, dawn, etc.)
     storage/            # <!-- n:storage -->3<!-- /n --> live services (storj, sia-hostd)
-    compute/            # <!-- n:compute -->7<!-- /n --> live services (vast-ai, salad, nosana, golem, etc.)
+    compute/            # <!-- n:compute -->8<!-- /n --> live services (vast-ai, salad, nosana, golem, etc.)
     mining/             # <!-- n:mining -->21<!-- /n --> live services (xmrig, unmineable, kryptex-pearl, etc.)
   docs/guides/          # Per-service setup guides (manually maintained)
   unraid/               # Unraid-specific deployment templates

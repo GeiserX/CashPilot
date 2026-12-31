@@ -1,15 +1,15 @@
 {
-  "earners": 65,
+  "earners": 66,
   "docker_one_click": 31,
   "balance_collectors": 21,
   "active": 57,
-  "beta": 8,
-  "catalogued": 80,
+  "beta": 9,
+  "catalogued": 81,
   "retired": 15,
   "categories": {
     "bandwidth": 18,
     "depin": 15,
-    "compute": 7,
+    "compute": 8,
     "storage": 3,
     "mining": 21,
     "sensors": 1
