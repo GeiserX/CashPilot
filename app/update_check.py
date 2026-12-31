@@ -469,7 +469,10 @@ def state(running: str | None = None) -> dict[str, Any]:
     security problem, judged on the FULL version: a security patch in the
     running series counts, though ``behind`` (series-based) stays False for it.
     ``security_latest`` is the newest such tag (preferring the running major
-    track when one exists), the one the banner names.
+    track when one exists), the one the banner names. ``security_major`` is the
+    newest such tag on a higher major, or None: a fix in the running track does
+    not prove that it covers what the next major fixed, so that notice has to
+    stay reachable after the first one is dismissed.
     """
     running = version.current() if running is None else running
     running_series = version.series(running)
@@ -498,6 +501,7 @@ def state(running: str | None = None) -> dict[str, Any]:
             next_major = max(major_newer, key=version.release_tuple)
 
     newer_fixes = [tag for tag in _security_tags or () if version.is_newer(tag, running)]
+    security_major: str | None = None
     if running_tuple is not None:
         same_major_fixes = [
             tag
@@ -505,6 +509,8 @@ def state(running: str | None = None) -> dict[str, Any]:
             if (parsed := version.release_tuple(tag)) is not None and parsed[0] == running_tuple[0]
         ]
         security_pool = same_major_fixes or newer_fixes
+        major_fixes = [tag for tag in newer_fixes if tag not in same_major_fixes]
+        security_major = max(major_fixes, key=version.release_tuple) if major_fixes else None
     else:
         security_pool = newer_fixes
     security_latest = max(security_pool, key=version.release_tuple) if security_pool else None
@@ -521,6 +527,7 @@ def state(running: str | None = None) -> dict[str, Any]:
         "next_major": next_major,
         "security": security_latest is not None,
         "security_latest": security_latest,
+        "security_major": security_major,
     }
 
 

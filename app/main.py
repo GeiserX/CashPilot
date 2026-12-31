@@ -15677,7 +15677,9 @@ async def api_list_workers(request: Request) -> list[dict[str, Any]]:
         elif placement.is_desktop(si):
             latest = None
         else:
-            latest = update_check.state().get("latest")
+            # The worker's own series first: a 3.7 worker is offered 3.7.x, not 4.x.
+            check = update_check.state(si.get("version"))
+            latest = check.get("series_latest") or check.get("latest")
         w["latest_version"] = latest
         w["update_available"] = bool(latest) and version.is_newer(latest, si.get("version"))
         w["upgrade_mode"] = _worker_upgrade_mode(config, w)

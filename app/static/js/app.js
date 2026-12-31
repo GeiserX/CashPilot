@@ -6548,7 +6548,10 @@ const CP = (() => {
     const up = s.update;
     if (up) {
       const box = up.box || '';
-      const latest = up.info.known && up.info.latest ? `v${String(up.info.latest).replace(/^v/, '')}` : '';
+      // The release the update installs, when there is one: a 3.7 box with a 3.7
+      // patch ready must not read that 4.x is what is out.
+      const offered = (up.info.patch_available && up.info.series_latest) || up.info.latest;
+      const latest = up.info.known && offered ? `v${String(offered).replace(/^v/, '')}` : '';
       const current = up.info.current_display || up.info.current || '';
       if (latest && (up.info.patch_available || up.info.behind)) {
         const message = up.info.patch_available ? t('app.set.about.patch') : t('app.set.about.behind');
@@ -6572,7 +6575,7 @@ const CP = (() => {
       fine,
       status,
       done: parts.every(p => s[p] !== undefined),
-      failed: parts.some(p => s[p] === null) || !!(up && (!up.info.known || !up.info.latest)),
+      failed: parts.some(p => s[p] === null) || !!(up && (!up.info.known || !(up.info.latest || up.info.series_latest))),
     };
   }
 
@@ -8756,9 +8759,10 @@ const CP = (() => {
   //     a "### Security" section in the release notes, and only for a release
   //     build, so it shows even when the newest tag is unknown (a refused
   //     /releases/latest on a cold start).
-  //   * The two dismissals are kept apart: the ordinary release and the
-  //     security release each have their own key, and a version dismissed
-  //     under either stays dismissed under both. They share one pause.
+  //   * The dismissals are kept apart: the ordinary release, the security
+  //     release and the security release of a higher major each have their own
+  //     key, and a version dismissed under one stays dismissed under all. They
+  //     share one pause.
   const UPDATE_PAUSE_MS = 7 * 24 * 60 * 60 * 1000;
 
   async function checkForUpdate() {
@@ -8771,29 +8775,36 @@ const CP = (() => {
       return; // Unknown. Say nothing at all.
     }
     if (!state) return;
-    const security = state.security && state.security_latest ? state.security_latest : null;
+    // The fix in the running major first, then the newest one in a higher major:
+    // dismissing the first must not hide the second.
+    const fixes = state.security && state.security_latest
+      ? [state.security_latest, state.security_major].filter(Boolean) : [];
     const seriesUpdate = state.series_latest || null;
     const target = seriesUpdate || state.latest;
     const ordinary = Boolean(state.known && ((state.latest && state.behind) || seriesUpdate));
-    if (!ordinary && !security) return;
+    if (!ordinary && !fixes.length) return;
 
     let dismissed = null;
     let dismissedAt = 0;
     let dismissedSecurity = null;
+    let dismissedMajor = null;
     try {
       dismissed = localStorage.getItem('cp-update-dismissed');
       dismissedAt = Number(localStorage.getItem('cp-update-dismissed-at')) || 0;
       dismissedSecurity = localStorage.getItem('cp-update-dismissed-security');
+      dismissedMajor = localStorage.getItem('cp-update-dismissed-security-major');
     } catch (err) {
       // private mode / storage disabled: just show it
     }
     // The newest security release only grows while this version runs, so one
     // that is not the dismissed one is newer than it. A release dismissed as an
     // ordinary one before the list named it a security fix stays dismissed.
-    const showSecurity = Boolean(security) && security !== dismissedSecurity && security !== dismissed;
+    const seen = [dismissed, dismissedSecurity, dismissedMajor];
+    const security = fixes.find(tag => !seen.includes(tag)) || null;
+    const showSecurity = Boolean(security);
     if (!showSecurity) {
       if (!ordinary) return; // only a security patch, and it was dismissed
-      if (dismissed === target || dismissedSecurity === target) return;
+      if (seen.includes(target)) return;
       // A stamp in the future (the clock moved back) does not pause anything.
       const age = Date.now() - dismissedAt;
       if (dismissedAt && age >= 0 && age < UPDATE_PAUSE_MS) return;
@@ -8825,7 +8836,9 @@ const CP = (() => {
           // security release dismissed here must not hide the newest plain
           // release for good, only for the week, and must not replace the
           // plain release the owner dismissed before.
-          localStorage.setItem(showSecurity ? 'cp-update-dismissed-security' : 'cp-update-dismissed', shown);
+          const key = !showSecurity ? 'cp-update-dismissed'
+            : shown === state.security_major ? 'cp-update-dismissed-security-major' : 'cp-update-dismissed-security';
+          localStorage.setItem(key, shown);
           localStorage.setItem('cp-update-dismissed-at', String(Date.now()));
         } catch (err) {
           /* storage disabled: it will reappear next load, which is acceptable */

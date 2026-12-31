@@ -30,7 +30,7 @@ const src = require('fs').readFileSync(process.argv[process.argv.length - 2], 'u
 const from = src.indexOf('  // A newer release is available (CashPilot-w0ss).');
 const to = src.indexOf('  // The full ids and links of devices a provider says');
 if (from < 0 || to < from) { console.log(JSON.stringify({ error: 'checkForUpdate moved' })); process.exit(0); }
-const { state, storage, now } = JSON.parse(process.argv[process.argv.length - 1]);
+const { state, storage, now, dismiss } = JSON.parse(process.argv[process.argv.length - 1]);
 const store = { ...storage };
 const localStorage = {
   getItem: (k) => (k in store ? store[k] : null),
@@ -53,10 +53,12 @@ const env = {
 const run = new Function(...Object.keys(env), `${src.slice(from, to)}; return checkForUpdate;`)(...Object.values(env));
 (async () => {
   await run();
+  if (dismiss && !els['update-banner'].hidden) els['update-banner-dismiss'].onclick();
   console.log(JSON.stringify({
-    shown: !els['update-banner'].hidden,
+    shown: dismiss ? null : !els['update-banner'].hidden,
     text: els['update-banner-text'].textContent,
     link: els['update-banner-link'].href,
+    store,
     security: classes.has('update-banner-security'),
   }));
 })();
@@ -101,11 +103,11 @@ def _state_for(latest: str, releases: list[dict], running: str = "3.7.7") -> dic
         return update_check.state()
 
 
-def _run_banner(state: dict, storage: dict | None = None) -> dict:
+def _run_banner(state: dict, storage: dict | None = None, *, dismiss: bool = False) -> dict:
     node = shutil.which("node")
     if not node:
         pytest.skip("node is not installed")
-    args = {"state": state, "storage": storage or {}, "now": 1_800_000_000_000}
+    args = {"state": state, "storage": storage or {}, "now": 1_800_000_000_000, "dismiss": dismiss}
     out = subprocess.run(
         [node, *NODE_T, "-e", _BANNER_HARNESS, str(APP_JS), json.dumps(args)],
         capture_output=True,
@@ -174,3 +176,31 @@ class TestMaintenanceSeriesOffer:
         assert '"version":"v3.7.8"' in banner["text"]
         assert "app.banner.next_major|" in banner["text"]
         assert '"major":"v4.0.5"' in banner["text"]
+
+    def test_dismissing_the_3_7_security_fix_does_not_hide_the_one_in_4_x(self):
+        sec = "### Security\n\n- fix\n"
+        releases = [_release("v4.0.6", sec), _release("v3.7.8", sec), _release("v3.7.7")]
+        state = _state_for("v4.0.6", releases, running="3.7.7")
+        assert state["security_latest"] == "v3.7.8"
+        assert state["security_major"] == "v4.0.6"
+
+        first = _run_banner(state, dismiss=True)
+        second = _run_banner(state, first["store"])
+        assert second["shown"] is True
+        assert second["security"] is True
+        assert second["link"].endswith("/releases/tag/v4.0.6")
+
+        # Each dismissal keeps its own key, so the two do not bring each other back.
+        after_both = _run_banner(state, second["store"], dismiss=True)["store"]
+        assert _run_banner(state, after_both)["shown"] is False
+
+    def test_a_security_fix_only_in_4_x_is_announced_over_a_plain_3_7_8(self):
+        releases = [_release("v4.0.6", "### Security\n\n- fix\n"), _release("v3.7.8"), _release("v3.7.7")]
+        state = _state_for("v4.0.6", releases, running="3.7.7")
+        banner = _run_banner(state)
+        assert banner["security"] is True
+        assert banner["link"].endswith("/releases/tag/v4.0.6")
+        # Its dismissal leaves the plain 3.7.8 to the weekly pause, not hidden for good.
+        store = _run_banner(state, dismiss=True)["store"]
+        store["cp-update-dismissed-at"] = "0"
+        assert _run_banner(state, store)["link"].endswith("/releases/tag/v3.7.8")

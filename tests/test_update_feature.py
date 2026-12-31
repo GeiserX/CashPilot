@@ -1763,6 +1763,31 @@ class TestWorkersListShowsTheNewestRelease:
         assert rows["desk"]["update_available"] is False
         assert rows["dev"]["update_available"] is False
 
+    def test_a_3_7_worker_is_offered_3_7_x_while_4_x_is_githubs_latest(self):
+        with (
+            patch("app.update_check._latest_tag", "v4.0.5"),
+            patch("app.update_check._published_tags", ("v4.0.5", "v3.7.8", "v3.7.7")),
+            patch("app.main.auth.get_current_user", return_value={"uid": 2, "u": "v", "r": "viewer"}),
+            patch("app.main.database.get_config", new_callable=AsyncMock, return_value={}),
+            patch(
+                "app.main.database.list_workers",
+                new_callable=AsyncMock,
+                return_value=[
+                    self._worker("seven", {"version": "3.7.7"}),
+                    self._worker("newest", {"version": "3.7.8"}),
+                    self._worker("odd", {"version": ["3.7.7"]}),
+                    self._worker("silent", {}),
+                ],
+            ),
+        ):
+            resp = _ui_client().get("/api/workers")
+        assert resp.status_code == 200
+        rows = {w["client_id"]: w for w in resp.json()}
+        assert (rows["seven"]["latest_version"], rows["seven"]["update_available"]) == ("v3.7.8", True)
+        assert rows["newest"]["latest_version"] == "v4.0.5"  # nothing newer in 3.7: the next major
+        assert rows["odd"]["update_available"] is False
+        assert rows["silent"]["update_available"] is False
+
     @pytest.mark.parametrize(
         "info",
         [

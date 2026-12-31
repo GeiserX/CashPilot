@@ -643,6 +643,19 @@ const scenarios = {
     await cp.loadSettings();
     return { waiting, failed, done: failure.done, partial: failure.failed, empty, value: el('env-vars-container').innerHTML };
   },
+  async a_ready_patch_is_named_over_the_next_major() {
+    loadOtherChecks();
+    const read = info => {
+      cp.settings.update = { box: 'box', boxes: 1, info: { known: true, current: '3.7.7', patch_available: true, behind: true, ...info } };
+      const o = cp.settingsOverview(cp.settings);
+      return { why: (o.rows.find(r => r.key[0] === 'update') || {}).why || null, failed: o.failed };
+    };
+    return {
+      both: read({ latest: 'v4.0.5', series_latest: 'v3.7.8' }),
+      latestUnknown: read({ latest: null, series_latest: 'v3.7.8' }),
+      onlyMajor: read({ latest: 'v4.0.5', series_latest: null, patch_available: false }),
+    };
+  },
   async detached_inline_confirmation_is_cancelled() {
     let observeRemoval;
     let click;
@@ -1420,3 +1433,12 @@ class TestAnImportThatStoresLogins:
         assert out["status"] == "500"
         assert out["refreshed"] == ["collectors"]
         assert out["drafts"] == 1
+
+
+def test_a_ready_patch_is_named_over_the_next_major():
+    """A 3.7 box whose button installs v3.7.8 must not read that v4.0.5 is out."""
+    out = _run("a_ready_patch_is_named_over_the_next_major")
+    assert "v3.7.8" in out["both"]["why"] and "v4.0.5" not in out["both"]["why"]
+    assert "v3.7.8" in out["latestUnknown"]["why"]
+    assert out["latestUnknown"]["failed"] is False
+    assert "v4.0.5" in out["onlyMajor"]["why"]
