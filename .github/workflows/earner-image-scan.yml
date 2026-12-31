@@ -29,7 +29,8 @@ permissions:
 
 concurrency:
   group: earner-image-scan-${{ github.ref }}
-  cancel-in-progress: false
+  # A new push replaces a pull request's scan. A run on main always finishes.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   scan:
