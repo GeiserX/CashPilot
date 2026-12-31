@@ -1,5 +1,5 @@
 ---
-source_hash: 331c46c21abe
+source_hash: dabc7f512bf7
 ---
 
 # คำถามที่พบบ่อย { #faq }
@@ -97,7 +97,7 @@ docker exec cashpilot-ui python -m app.users rotate-session-key && docker restar
 
 คีย์ใหม่หยุดคุกกี้ปลอมได้ แต่ไม่ได้ย้อนสิ่งที่ผู้โจมตีทำไปแล้วระหว่างที่อยู่ในระบบ มีอีกสองขั้นตอน:
 
-1. รัน `docker exec cashpilot-ui python -m app.users list` แดชบอร์ดไม่มีหน้าจอสำหรับลบบัญชี สำหรับแต่ละบัญชีที่คุณไม่รู้จัก ให้รัน `docker exec cashpilot-ui python -m app.users reset-password NAME` โดยใส่ชื่อผู้ใช้ของบัญชีนั้นแทน `NAME` เพื่อให้รหัสผ่านของบัญชีใช้ไม่ได้อีกและเซสชันที่เปิดอยู่สิ้นสุดทันที ในเวอร์ชันก่อน 4.0.5 ให้รัน `docker restart cashpilot-ui` หลังการรีเซ็ตเพื่อสิ้นสุดเซสชัน หากต้องการลบบัญชีด้วย ให้ตั้งค่า `CASHPILOT_ADMIN_API_KEY` บนเซิร์ฟเวอร์ (ดูวิธีใช้ใน[การกำหนดค่า](configuration.md#the-api-schema)) แล้วรัน `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID` โดยใส่หมายเลขจากคอลัมน์ `ID` ของรายการแทน `ID`
+1. รัน `docker exec cashpilot-ui python -m app.users list` แดชบอร์ดไม่มีหน้าจอสำหรับลบบัญชี สำหรับแต่ละบัญชีที่คุณไม่รู้จัก ให้รัน `docker exec cashpilot-ui python -m app.users reset-password -- NAME` โดยใส่ชื่อผู้ใช้ของบัญชีนั้นแทน `NAME` เพื่อให้รหัสผ่านของบัญชีใช้ไม่ได้อีกและเซสชันที่เปิดอยู่สิ้นสุดทันที ในเวอร์ชันก่อน 4.0.5 ให้รัน `docker restart cashpilot-ui` หลังการรีเซ็ตเพื่อสิ้นสุดเซสชัน หากต้องการลบบัญชีด้วย ให้ตั้งค่า `CASHPILOT_ADMIN_API_KEY` บนเซิร์ฟเวอร์ (ดูวิธีใช้ใน[การกำหนดค่า](configuration.md#the-api-schema)) แล้วรัน `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID` โดยใส่หมายเลขจากคอลัมน์ `ID` ของรายการแทน `ID`
 2. หากสำเนาที่หายไปมี `/data` ทั้งหมด ให้เปลี่ยนรหัสผ่านของบัญชีผู้ให้บริการ เพราะ `.fernet_key` และ `cashpilot.db` รวมกันถอดรหัสข้อมูลรับรองที่บันทึกไว้ได้ทุกรายการ
 
 หากภายหลังกู้คืนข้อมูลสำรองที่ทำไว้ก่อนการเปลี่ยนคีย์ ให้เว้น `.secret_key` ของข้อมูลสำรองนั้นไว้ ([การสำรองและกู้คืนข้อมูล](backup-restore.md#restore)) หรือเปลี่ยนคีย์และรีสตาร์ตอีกครั้ง มิฉะนั้นคีย์เก่าจะกลับมา ฐานข้อมูลที่กู้คืนยังนำบัญชีและรหัสผ่านที่เคยมีกลับมาด้วย จึงต้องตรวจสอบบัญชีและรีเซ็ตรหัสผ่านซ้ำ

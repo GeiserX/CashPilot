@@ -3210,18 +3210,30 @@ async fn redeploy_mysterium_note_order_network_mode_before_command() {
 
 #[tokio::test]
 async fn a_starting_worker_is_not_called_too_old() {
-    let deploy = |info: Value| async move {
+    let deploy = |status: &'static str, info: Value| async move {
         let (env, log, id) = boxed(true, 0, info, json!([])).await;
+        env.store.with_connection(|c| {
+            c.execute(
+                "UPDATE workers SET status = ?1 WHERE id = ?2",
+                rusqlite::params![status, id],
+            )
+            .unwrap();
+        });
         let uri = format!("/api/deploy/mysterium?worker_id={id}");
         let (code, body) = call(&env, Method::POST, &uri, json!({"env": {}})).await;
         assert_eq!(posted(&log), Value::Null, "nothing may reach the worker");
-        assert_eq!(code, StatusCode::CONFLICT, "{body}");
-        body["detail"].as_str().unwrap().to_owned()
+        (code, body["detail"].as_str().unwrap().to_owned())
     };
     let starting = json!({"docker_available": false, "starting": true, "features": []});
-    let said = deploy(starting).await;
+    let (code, said) = deploy("online", starting.clone()).await;
+    assert_eq!(code, StatusCode::CONFLICT, "{said}");
     assert!(said.contains("still starting"), "{said}");
-    let said = deploy(json!({"docker_available": true, "features": []})).await;
+    // It went away before its next report: "try again in a minute" would be wrong for good.
+    let (code, said) = deploy("offline", starting).await;
+    assert_eq!(code, StatusCode::SERVICE_UNAVAILABLE, "{said}");
+    assert!(said.contains("offline"), "{said}");
+    let (code, said) = deploy("online", json!({"docker_available": true, "features": []})).await;
+    assert_eq!(code, StatusCode::CONFLICT, "{said}");
     assert!(said.contains("too old"), "{said}");
 }
 

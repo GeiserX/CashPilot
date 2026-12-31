@@ -1,5 +1,5 @@
 ---
-source_hash: 331c46c21abe
+source_hash: dabc7f512bf7
 ---
 # Preguntas frecuentes { #faq }
 
@@ -96,7 +96,7 @@ Tras el reinicio se cierra la sesión en todos los navegadores, y todo el mundo 
 
 Una clave nueva acaba con las cookies falsificadas, pero no con lo que el atacante hizo mientras estuvo dentro. Dos pasos más:
 
-1. Ejecuta `docker exec cashpilot-ui python -m app.users list`. El panel no tiene ninguna pantalla para eliminar cuentas. Por cada cuenta que no reconozcas, ejecuta `docker exec cashpilot-ui python -m app.users reset-password NAME` con su nombre de usuario en lugar de `NAME`, para que su contraseña deje de funcionar y sus sesiones abiertas se cierren al instante. En versiones anteriores a la 4.0.5, ejecuta `docker restart cashpilot-ui` después del restablecimiento para cerrar las sesiones. Para eliminar también la cuenta, define `CASHPILOT_ADMIN_API_KEY` en el servidor ([Configuración](configuration.md#the-api-schema) explica cómo usarla) y ejecuta `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`, con el número de la columna `ID` de la lista en lugar de `ID`.
+1. Ejecuta `docker exec cashpilot-ui python -m app.users list`. El panel no tiene ninguna pantalla para eliminar cuentas. Por cada cuenta que no reconozcas, ejecuta `docker exec cashpilot-ui python -m app.users reset-password -- NAME` con su nombre de usuario en lugar de `NAME`, para que su contraseña deje de funcionar y sus sesiones abiertas se cierren al instante. En versiones anteriores a la 4.0.5, ejecuta `docker restart cashpilot-ui` después del restablecimiento para cerrar las sesiones. Para eliminar también la cuenta, define `CASHPILOT_ADMIN_API_KEY` en el servidor ([Configuración](configuration.md#the-api-schema) explica cómo usarla) y ejecuta `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`, con el número de la columna `ID` de la lista en lugar de `ID`.
 2. Si la copia perdida contenía todo `/data`, cambia las contraseñas de tus cuentas en los proveedores. `.fernet_key` y `cashpilot.db` juntos descifran todas las credenciales guardadas.
 
 Si más adelante restauras una copia de seguridad hecha antes de la rotación, deja fuera su `.secret_key` ([Copia de seguridad y restauración](backup-restore.md#restore)), o vuelve a rotar y reiniciar. Si no, vuelve la clave antigua. La base de datos restaurada también recupera las cuentas y contraseñas que contenía, así que repite la comprobación de cuentas y cualquier restablecimiento de contraseña.

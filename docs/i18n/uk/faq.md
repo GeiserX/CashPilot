@@ -1,5 +1,5 @@
 ---
-source_hash: 331c46c21abe
+source_hash: dabc7f512bf7
 ---
 # Часті запитання { #faq }
 
@@ -96,7 +96,7 @@ docker exec cashpilot-ui python -m app.users rotate-session-key && docker restar
 
 Новий ключ припиняє дію підроблених cookie, але не скасовує того, що зловмисник зробив, поки мав доступ. Ще два кроки:
 
-1. Виконайте `docker exec cashpilot-ui python -m app.users list`. На панелі немає екрана для видалення акаунтів. Для кожного акаунта, якого ви не впізнаєте, виконайте `docker exec cashpilot-ui python -m app.users reset-password NAME`, підставивши його ім'я користувача замість `NAME`: його пароль перестане працювати, а відкриті сеанси одразу завершаться. У версіях до 4.0.5 виконайте після скидання `docker restart cashpilot-ui`, щоб завершити сеанси. Щоб видалити й сам акаунт, задайте `CASHPILOT_ADMIN_API_KEY` на сервері (як ним користуватися, показано в розділі [Налаштування](configuration.md#the-api-schema)) і виконайте `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`, підставивши номер зі стовпця `ID` списку замість `ID`.
+1. Виконайте `docker exec cashpilot-ui python -m app.users list`. На панелі немає екрана для видалення акаунтів. Для кожного акаунта, якого ви не впізнаєте, виконайте `docker exec cashpilot-ui python -m app.users reset-password -- NAME`, підставивши його ім'я користувача замість `NAME`: його пароль перестане працювати, а відкриті сеанси одразу завершаться. У версіях до 4.0.5 виконайте після скидання `docker restart cashpilot-ui`, щоб завершити сеанси. Щоб видалити й сам акаунт, задайте `CASHPILOT_ADMIN_API_KEY` на сервері (як ним користуватися, показано в розділі [Налаштування](configuration.md#the-api-schema)) і виконайте `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`, підставивши номер зі стовпця `ID` списку замість `ID`.
 2. Якщо втрачена копія містила весь `/data`, змініть паролі своїх акаунтів у провайдерів. `.fernet_key` і `cashpilot.db` разом розшифровують усі збережені облікові дані.
 
 Якщо пізніше ви відновлюєте резервну копію, зроблену до заміни ключа, не відновлюйте її `.secret_key` ([Резервне копіювання та відновлення](backup-restore.md#restore)) або знову замініть ключ і перезапустіть. Інакше старий ключ повернеться. Відновлена база даних також повертає акаунти й паролі, які в ній були, тож повторіть перевірку акаунтів і всі скидання паролів.
