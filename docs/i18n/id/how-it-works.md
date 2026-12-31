@@ -1,5 +1,5 @@
 ---
-source_hash: 658d0230d184
+source_hash: 4d6a914398b7
 ---
 # Cara kerja { #how-it-works }
 
@@ -17,10 +17,10 @@ CashPilotClub memakai arsitektur terpisah **UI + Worker**. UI tidak pernah menye
 ## Prinsip desain { #design-principles }
 
 1. **Pemisahan tanggung jawab.** UI menangani: dasbor, pengumpulan penghasilan, penjadwalan, autentikasi pengguna. Worker menangani: siklus hidup kontainer Docker, pelaporan kesehatan. Keduanya tidak pernah tumpang tindih.
-2. **Worker memerlukan Docker, melalui socket proxy.** Worker tanpa akses Docker tidak berguna. Dengan file compose yang dirilis, worker tidak pernah mendapat socket mentah: worker menjangkau Docker melalui `cashpilot-socket-proxy`. Template Unraid menjalankan proxy yang sama. Listing TrueNAS masih memasang socket mentah ([toko aplikasi](app-stores.md)). Jika Anda tidak memerlukan pengelolaan Docker, cukup jalankan UI saja untuk melacak penghasilan.
+2. **Worker memerlukan Docker, melalui socket proxy.** Worker tanpa akses Docker tidak berguna. Dengan file compose yang dirilis, worker tidak pernah mendapat socket mentah: worker menjangkau Docker melalui `cashpilot-socket-proxy`. Template Unraid menjalankan proxy yang sama. Listing TrueNAS dan Cosmos masih memasang socket mentah ([toko aplikasi](app-stores.md)). Jika Anda tidak memerlukan pengelolaan Docker, cukup jalankan UI saja untuk melacak penghasilan.
 3. **Satu sumber kebenaran.** Instans UI adalah satu-satunya yang mengumpulkan penghasilan, menyimpan data historis, dan menyajikan dasbor. Worker tidak pernah mengumpulkan penghasilan.
 4. **Penghasilan tidak pernah tercatat ganda.** Karena hanya UI yang mengumpulkan, tidak ada risiko akun yang sama terhitung dua kali.
-5. **Worker adalah satelit tanpa status.** Worker tahu kontainer mana yang harus tetap berjalan dan URL UI tempat ia melapor. Worker hanya menyimpan id dan kunci armadanya sendiri di file lokal (`.worker_id`, `.worker_key`; tanpa database, tanpa data penghasilan).
+5. **Worker adalah satelit tanpa status.** Worker tahu kontainer mana yang harus tetap berjalan dan URL UI tempat ia melapor. Worker menyimpan id dan kuncinya sendiri (`.worker_id`, `.worker_key`), satu id akun per salinan layanan (`.node-accounts.db`), dan penanda state yang tercantum di [Mencadangkan dan memulihkan](backup-restore.md#the-workers-data). Worker tidak menyimpan data penghasilan.
 6. **YAML adalah kebenaran.** Setiap layanan berada di `services/{category}/{slug}.yml`. UI, penerapan, dokumentasi, dan ekspor compose semuanya berasal dari file-file ini.
 
 ## Struktur direktori { #directory-structure }
@@ -31,7 +31,7 @@ cashpilot/
     main.py                 # App entrypoint, lifespan, container/fleet/earnings routes
     deps.py                 # Shared auth guards + Jinja2 template environment
     routers/                # Route groups split out of main.py: auth, pages, users
-    catalog.py              # Loads YAML service definitions, caches, SIGHUP reload
+    catalog.py              # Loads YAML service definitions and caches them (3.x also reloads on SIGHUP; 4.0 compiles the catalog in and ignores SIGHUP)
     orchestrator.py         # Docker SDK: deploy, stop, restart, remove, logs
     database.py             # Async SQLite: earnings, config, deployments, users, workers
     worker_api.py           # Worker REST API: heartbeat, container commands, mini-UI
@@ -58,7 +58,7 @@ cashpilot/
   Dockerfile                # UI image: multi-stage python:3.15-alpine, su-exec, non-root
   Dockerfile.worker         # Worker image: minimal deps, no collectors/templates
   docker-compose.yml        # Single-server deployment
-  docker-compose.fleet.yml  # Multi-server fleet deployment
+  docker-compose.yml        # Main server (UI + local worker + optional fleet TLS)
 ```
 
 ## Alur data { #data-flow }

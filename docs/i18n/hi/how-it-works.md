@@ -1,5 +1,5 @@
 ---
-source_hash: 658d0230d184
+source_hash: 4d6a914398b7
 ---
 # यह कैसे काम करता है { #how-it-works }
 
@@ -17,10 +17,10 @@ CashPilotClub एक बँटे हुए **UI + वर्कर** आर्�
 ## डिज़ाइन के सिद्धांत { #design-principles }
 
 1. **ज़िम्मेदारियों का बँटवारा।** UI संभालता है: डैशबोर्ड, कमाई का संग्रह, समय-क्रम, उपयोगकर्ता प्रमाणीकरण। वर्कर संभालते हैं: Docker कंटेनर का जीवनचक्र, सेहत की रिपोर्टिंग। इनके काम कभी एक-दूसरे पर नहीं चढ़ते।
-2. **वर्करों को Docker चाहिए, socket proxy के ज़रिए।** Docker तक पहुँच के बिना वर्कर बेकार है। साथ आने वाली compose फ़ाइलों के साथ उसे कभी सीधा socket नहीं मिलता: वह `cashpilot-socket-proxy` के ज़रिए Docker तक पहुँचता है। Unraid टेम्पलेट भी यही proxy चलाते हैं। TrueNAS लिस्टिंग अब भी सीधा socket माउंट करती है ([ऐप स्टोर](app-stores.md))। अगर आपको Docker प्रबंधन नहीं चाहिए, तो कमाई पर नज़र रखने के लिए केवल UI चलाएँ।
+2. **वर्करों को Docker चाहिए, socket proxy के ज़रिए।** Docker तक पहुँच के बिना वर्कर बेकार है। साथ आने वाली compose फ़ाइलों के साथ उसे कभी सीधा socket नहीं मिलता: वह `cashpilot-socket-proxy` के ज़रिए Docker तक पहुँचता है। Unraid टेम्पलेट भी यही proxy चलाते हैं। TrueNAS और Cosmos लिस्टिंग अब भी सीधा socket माउंट करती हैं ([ऐप स्टोर](app-stores.md))। अगर आपको Docker प्रबंधन नहीं चाहिए, तो कमाई पर नज़र रखने के लिए केवल UI चलाएँ।
 3. **सच का एक ही स्रोत।** केवल UI इंस्टेंस ही कमाई इकट्ठा करता है, इतिहास का डेटा रखता है और डैशबोर्ड दिखाता है। वर्कर कभी कमाई इकट्ठा नहीं करते।
 4. **कमाई कभी दोहराई नहीं जाती।** क्योंकि केवल UI इकट्ठा करता है, एक ही खाते के दो बार गिने जाने का कोई जोखिम नहीं है।
-5. **वर्कर बिना स्थिति वाले उपग्रह हैं।** वर्कर जानता है कि कौन-से कंटेनर चालू रखने हैं और किस UI URL को रिपोर्ट करनी है। वह केवल अपनी id और फ़्लीट कुंजी स्थानीय फ़ाइलों में रखता है (`.worker_id`, `.worker_key`; कोई डेटाबेस नहीं, कमाई का कोई डेटा नहीं)।
+5. **वर्कर बिना स्थिति वाले उपग्रह हैं।** वर्कर जानता है कि कौन-से कंटेनर चालू रखने हैं और किस UI URL को रिपोर्ट करनी है। वह अपनी id और कुंजी (`.worker_id`, `.worker_key`), सेवा की हर कॉपी के लिए एक खाता id (`.node-accounts.db`) और [बैकअप लेना और पुनर्स्थापित करना](backup-restore.md#the-workers-data) में दिए गए डेटा मार्कर सहेजकर रखता है। वह कमाई का कोई डेटा नहीं रखता।
 6. **YAML ही सच है।** हर सेवा `services/{category}/{slug}.yml` में रहती है। UI, डिप्लॉयमेंट, docs और compose export सब इन्हीं फ़ाइलों से बनते हैं।
 
 ## डायरेक्टरी संरचना { #directory-structure }
@@ -31,7 +31,7 @@ cashpilot/
     main.py                 # App entrypoint, lifespan, container/fleet/earnings routes
     deps.py                 # Shared auth guards + Jinja2 template environment
     routers/                # Route groups split out of main.py: auth, pages, users
-    catalog.py              # Loads YAML service definitions, caches, SIGHUP reload
+    catalog.py              # Loads YAML service definitions and caches them (3.x also reloads on SIGHUP; 4.0 compiles the catalog in and ignores SIGHUP)
     orchestrator.py         # Docker SDK: deploy, stop, restart, remove, logs
     database.py             # Async SQLite: earnings, config, deployments, users, workers
     worker_api.py           # Worker REST API: heartbeat, container commands, mini-UI
@@ -58,7 +58,7 @@ cashpilot/
   Dockerfile                # UI image: multi-stage python:3.15-alpine, su-exec, non-root
   Dockerfile.worker         # Worker image: minimal deps, no collectors/templates
   docker-compose.yml        # Single-server deployment
-  docker-compose.fleet.yml  # Multi-server fleet deployment
+  docker-compose.yml        # Main server (UI + local worker + optional fleet TLS)
 ```
 
 ## डेटा का प्रवाह { #data-flow }

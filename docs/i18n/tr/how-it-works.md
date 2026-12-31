@@ -1,5 +1,5 @@
 ---
-source_hash: 658d0230d184
+source_hash: 4d6a914398b7
 ---
 # Nasıl çalışır { #how-it-works }
 
@@ -17,10 +17,10 @@ CashPilotClub, ayrık bir **arayüz + worker** mimarisi kullanır. Arayüz Docke
 ## Tasarım ilkeleri { #design-principles }
 
 1. **Sorumlulukların ayrılması.** Arayüzün işi: pano, kazanç toplama, zamanlama, kullanıcı kimlik doğrulaması. Worker'ların işi: Docker konteyner yaşam döngüsü, sağlık bildirimi. Bu işler hiçbir zaman çakışmaz.
-2. **Worker'ların soket proxy'si üzerinden Docker'a ihtiyacı vardır.** Docker erişimi olmayan bir worker işe yaramaz. Birlikte gelen compose dosyalarıyla worker ham soketi hiçbir zaman almaz: Docker'a `cashpilot-socket-proxy` üzerinden ulaşır. Unraid şablonları da aynı proxy'yi çalıştırır. TrueNAS listesi ise ham soketi hâlâ bağlar ([uygulama mağazaları](app-stores.md)). Docker yönetimine ihtiyacınız yoksa kazançları izlemek için yalnızca arayüzü çalıştırın.
+2. **Worker'ların soket proxy'si üzerinden Docker'a ihtiyacı vardır.** Docker erişimi olmayan bir worker işe yaramaz. Birlikte gelen compose dosyalarıyla worker ham soketi hiçbir zaman almaz: Docker'a `cashpilot-socket-proxy` üzerinden ulaşır. Unraid şablonları da aynı proxy'yi çalıştırır. TrueNAS ve Cosmos listeleri ise ham soketi hâlâ bağlar ([uygulama mağazaları](app-stores.md)). Docker yönetimine ihtiyacınız yoksa kazançları izlemek için yalnızca arayüzü çalıştırın.
 3. **Tek doğruluk kaynağı.** Kazançları toplayan, geçmiş verileri saklayan ve panoyu sunan tek şey arayüz örneğidir. Worker'lar hiçbir zaman kazanç toplamaz.
 4. **Kazançlar asla iki kez sayılmaz.** Yalnızca arayüz topladığı için aynı hesabın iki kez sayılma riski yoktur.
-5. **Worker'lar durumsuz uydulardır.** Bir worker hangi konteynerleri çalışır tutacağını ve rapor vereceği arayüzün URL'sini bilir. Yerel dosyalarda yalnızca kendi ID'sini ve filo anahtarını saklar (`.worker_id`, `.worker_key`; veritabanı yok, kazanç verisi yok).
+5. **Worker'lar durumsuz uydulardır.** Bir worker hangi konteynerleri çalışır tutacağını ve rapor vereceği arayüzün URL'sini bilir. Kendi ID'sini ve anahtarını (`.worker_id`, `.worker_key`), her hizmet kopyası için bir hesap ID'sini (`.node-accounts.db`) ve [Yedekleme ve geri yükleme](backup-restore.md#the-workers-data) sayfasında listelenen veri işaretleyicilerini saklar. Hiçbir kazanç verisi tutmaz.
 6. **Doğruluk YAML'dadır.** Her hizmet `services/{category}/{slug}.yml` içinde yaşar. Arayüz, dağıtım, belgeler ve compose dışa aktarımı bu dosyalardan türetilir.
 
 ## Dizin yapısı { #directory-structure }
@@ -31,7 +31,7 @@ cashpilot/
     main.py                 # App entrypoint, lifespan, container/fleet/earnings routes
     deps.py                 # Shared auth guards + Jinja2 template environment
     routers/                # Route groups split out of main.py: auth, pages, users
-    catalog.py              # Loads YAML service definitions, caches, SIGHUP reload
+    catalog.py              # Loads YAML service definitions and caches them (3.x also reloads on SIGHUP; 4.0 compiles the catalog in and ignores SIGHUP)
     orchestrator.py         # Docker SDK: deploy, stop, restart, remove, logs
     database.py             # Async SQLite: earnings, config, deployments, users, workers
     worker_api.py           # Worker REST API: heartbeat, container commands, mini-UI
@@ -58,7 +58,7 @@ cashpilot/
   Dockerfile                # UI image: multi-stage python:3.15-alpine, su-exec, non-root
   Dockerfile.worker         # Worker image: minimal deps, no collectors/templates
   docker-compose.yml        # Single-server deployment
-  docker-compose.fleet.yml  # Multi-server fleet deployment
+  docker-compose.yml        # Main server (UI + local worker + optional fleet TLS)
 ```
 
 ## Veri akışı { #data-flow }

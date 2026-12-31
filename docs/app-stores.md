@@ -86,6 +86,7 @@ The templates at https://github.com/GeiserX/CashPilot/tree/main/unraid pin the d
 3. Set the dashboard's **Repository** (`drumsergio/cashpilot:X.Y.Z`) to the target version and click **Apply**.
 4. Edit `cashpilot-socket-proxy` and set **Repository** (`drumsergio/cashpilot-socket-proxy:X.Y.Z`) to the target version, then click **Apply**. (If upgrading from 3.x, also clear **Post Arguments** `serve --config /config/sockguard.yaml` and remove the unused `/config` **Policy** path; see `UPGRADING.md`.)
 5. Edit `cashpilot-worker` and set **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) to the same version, then click **Apply**.
+6. If you have workers on other hosts, the backup stopped them too. Upgrade them and start them again: [Upgrade each worker and its socket proxy](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#upgrade-each-worker-and-its-socket-proxy).
 
 ### TrueNAS SCALE
 
