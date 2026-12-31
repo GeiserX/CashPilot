@@ -140,13 +140,17 @@ fn says_signed_in_expired_and_signed_out() {
         // JSON inside JSON, as Grass writes it.
         let twice = serde_json::to_string(&format!("\"{good}\"")).unwrap();
         assert_eq!(case(&extension(), Some(&twice)), signed_in);
-        for nothing in [None, Some("null"), Some("\"\""), Some(r#""\"\"""#)] {
+        assert_eq!(case(&extension(), None).0, AuthState::Unknown);
+        for nothing in [Some("null"), Some("\"\""), Some(r#""\"\"""#)] {
             assert_eq!(case(&extension(), nothing), signed_out, "{nothing:?}");
         }
         let object = |token: &str| format!(r#"{{"bootstrap":[1],"refresh":"{token}"}}"#);
         assert_eq!(case(&in_field, Some(&object(&good))), signed_in);
         assert_eq!(case(&in_field, Some(&object(""))), signed_out);
-        assert_eq!(case(&in_field, Some(r#"{"bootstrap":[1]}"#)), signed_out);
+        assert_eq!(
+            case(&in_field, Some(r#"{"bootstrap":[1]}"#)).0,
+            AuthState::Unknown
+        );
         assert_eq!(case(&in_field, Some("\"text\"")).0, AuthState::Unknown);
     }
 }
@@ -187,7 +191,7 @@ fn says_unknown_when_it_cannot_tell() {
     );
     assert_eq!(
         state(Archive::Tar(&prefs), Archive::Missing).auth,
-        AuthState::LoggedOut
+        AuthState::Unknown
     );
     let tar = tar(&store);
     let blind = state(Archive::Unreadable, Archive::Tar(&tar));
@@ -298,5 +302,5 @@ fn every_catalog_block_gives_a_rule() {
         }
     }
     slugs.sort();
-    assert_eq!(slugs, ["dawn", "grass", "teneo", "titan"]);
+    assert_eq!(slugs, ["titan"]);
 }

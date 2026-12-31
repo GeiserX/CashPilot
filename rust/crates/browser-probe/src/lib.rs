@@ -138,16 +138,15 @@ fn signed_in(sign_in: &SignIn, store: Archive<'_>, now: i64) -> (AuthState, Opti
     let unknown = (AuthState::Unknown, None);
     let archive = match store {
         Archive::Tar(archive) if archive.len() <= MAX_ARCHIVE => archive,
-        // The extension has never stored anything.
-        Archive::Missing => return (AuthState::LoggedOut, None),
+        // Also when the extension has stored nothing: it may keep its sign-in elsewhere by now.
         _ => return unknown,
     };
     let Some(files) = tar::files(archive) else {
         return unknown;
     };
     let value = match leveldb::newest(&files, sign_in.key.as_bytes()) {
-        None => return unknown,
-        Some(None) => return (AuthState::LoggedOut, None),
+        // A key that is not there says nothing: the extension may use another name by now.
+        None | Some(None) => return unknown,
         Some(Some(value)) => value,
     };
     // Chrome stores the value as JSON.
@@ -156,7 +155,10 @@ fn signed_in(sign_in: &SignIn, store: Archive<'_>, now: i64) -> (AuthState, Opti
     };
     if let Some(field) = &sign_in.field {
         value = match value {
-            Value::Object(mut object) => object.remove(field).unwrap_or(Value::Null),
+            Value::Object(mut object) => match object.remove(field) {
+                Some(value) => value,
+                None => return unknown,
+            },
             Value::Null => Value::Null,
             _ => return unknown,
         };
