@@ -1,4 +1,4 @@
-// Every text that a user of the Desktop reads says CashPilotClub.
+// Every text that a user of the Desktop reads says CashPilot Club.
 //
 // Program files, folders, scheduled tasks, firewall rules, containers and package ids keep the old
 // name, because upgrades and running installations find them by it. old-name.ts has the whole list
@@ -130,7 +130,7 @@ test('an exception holds only where it belongs', () => {
   for (const text of ['CashPilot is closing', 'the CashPilot Desktop data', 'Cash Pilot', 'CashPilot Desktop']) {
     expect(oldName(text), text).toBe(true);
   }
-  expect(oldName('CashPilotClub is closing')).toBe(false);
+  expect(oldName('CashPilot Club is closing')).toBe(false);
   expect(oldName('C:\\ProgramData\\CashPilot')).toBe(false);
   expect(oldName('CashPilot Desktop', 'rust/apps/desktop/src/gui.rs')).toBe(true);
   expect(oldName('CashPilot Desktop', 'rust/crates/desktop-runtime/src/paths.rs')).toBe(false);

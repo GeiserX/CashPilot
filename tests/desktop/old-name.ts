@@ -99,7 +99,7 @@ export const ALLOWED_KEYS: Record<string, Texts> = {
 };
 
 // "joinCashPilot" and "notCashPilot" are names in the code, so a letter before it is no text.
-export const OLD_NAME = /(?<![A-Za-z])Cash ?Pilot(?!Club)/;
+export const OLD_NAME = /(?<![A-Za-z])Cash ?Pilot(?! ?Club)/;
 
 /** The exceptions that a text needed. One that no text needs has to go. */
 export const used = new Set<Exception>();

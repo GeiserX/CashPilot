@@ -815,11 +815,11 @@ mod tests {
         };
         assert_eq!(
             refusal.message(),
-            "CashPilotClub detuvo la versión anterior. Tus datos no han cambiado.\n\
+            "CashPilot Club detuvo la versión anterior. Tus datos no han cambiado.\n\
              Las ganancias en segundo plano están desactivadas.\n\
              Motivo: cannot read /data/a.db.\n\
              Qué hacer: Repara /data/config.json o pon ahí una copia de seguridad.\n\
-             Para intentarlo de nuevo, cierra la ventana de CashPilotClub y vuelve a abrir CashPilotClub."
+             Para intentarlo de nuevo, cierra la ventana de CashPilot Club y vuelve a abrir CashPilot Club."
         );
         // Settings that cannot be read decide nothing, and no language is English.
         std::fs::write(&config, "{").unwrap();

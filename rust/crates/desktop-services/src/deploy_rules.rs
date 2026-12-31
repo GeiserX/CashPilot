@@ -63,7 +63,7 @@ pub fn fence_is_active(status: &FenceStatus) -> bool {
 }
 
 /// Go `podmanUnsupported` (`lanfence.go`, `go.runtime.fence.podmanUnsupported`).
-pub const PODMAN_UNSUPPORTED: &str = "CashPilotClub cannot fence earners off the LAN on Podman yet: its Docker-compatible API does not keep the network settings the fence relies on";
+pub const PODMAN_UNSUPPORTED: &str = "CashPilot Club cannot fence earners off the LAN on Podman yet: its Docker-compatible API does not keep the network settings the fence relies on";
 
 /// The network a bridge-networked earner joins: `None` for the default bridge (fence off
 /// or legacy), [`FENCE_NETWORK`] once the fence is applied. A fence that cannot be
