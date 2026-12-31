@@ -501,7 +501,7 @@ async fn deployed_mysterium(image: &str, caps: Value) -> Value {
         .collect();
     let containers = json!([{
         "slug": "mysterium", "name": "cashpilot-mysterium", "container_id": "c1",
-        "status": "running", "image": image, "deployed_by": "cashpilot", "instance": 1,
+        "status": "running", "image": image, "deployed_by": "worker", "instance": 1,
         "network": "cashpilot-isolated",
         "shape": {
             "image": image, "cap_add": caps, "devices": ["/dev/net/tun"], "privileged": false,
