@@ -980,6 +980,18 @@ async fn removing_or_unpairing_a_worker_ends_its_connections_at_once() {
 }
 
 #[tokio::test]
+async fn removing_a_legacy_worker_ends_its_plain_stream() {
+    let server = Server::new().await;
+    let (_, id) = reachable(&server, "a", false).await;
+    let mut io = stream(&server, id, true).await.unwrap();
+    echo(&mut io).await;
+    let path = format!("/api/workers/{id}");
+    let (status, _) = server.owner(Method::DELETE, &path, Value::Null).await;
+    assert_eq!(status, 200);
+    ends(&mut io).await;
+}
+
+#[tokio::test]
 async fn back_to_legacy_clears_an_approval_that_was_not_used() {
     let server = Server::new().await;
     let (worker, id) = server.legacy("a").await;

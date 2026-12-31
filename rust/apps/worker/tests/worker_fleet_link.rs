@@ -675,6 +675,65 @@ async fn a_closed_fleet_port_never_makes_a_new_or_paired_worker_use_http() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_plain_stream_ends_on_the_worker_too_when_it_is_paired() {
+    let server = Server::new().await;
+    let (docker, _) = docker().await;
+    let dir = tempfile::tempdir().unwrap();
+    joined(&server, dir.path(), docker).await;
+    let worker = restarted(&server, dir.path(), docker).await;
+    assert_eq!(worker.beat().await, HeartbeatOutcome::Ok);
+    // A caller of its own, so nothing but the worker can end it.
+    let url = format!("http://{}/test/echo", worker.addr);
+    let answer = plain_client()
+        .get(url)
+        .header("connection", "upgrade")
+        .header("upgrade", "echo")
+        .send()
+        .await
+        .unwrap();
+    let mut io = answer.upgrade().await.unwrap();
+    let mut hello = [0; 2];
+    io.read_exact(&mut hello).await.unwrap();
+    assert_eq!(&hello, b"ip");
+    server
+        .pair(&load_identity(dir.path()).unwrap().endpoint_id())
+        .await;
+    assert_eq!(worker.beat().await, HeartbeatOutcome::Ok);
+    let mut rest = Vec::new();
+    tokio::time::timeout(SOON, io.read_to_end(&mut rest))
+        .await
+        .expect("the stream must end")
+        .ok();
+}
+
+/// Anybody on the network can write an answer into a plain connection.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_answer_over_plain_http_never_pairs_a_worker() {
+    let app = Router::new().route(
+        "/api/workers/heartbeat",
+        axum::routing::post(|| async {
+            Json(json!({"status": "ok", "worker_id": 1, "fleet_link": "pinned"}))
+        }),
+    );
+    let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let plain_url = format!("http://{}", tcp.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(tcp, app).await });
+    let (docker, _) = docker().await;
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join(".worker_key"), "own-key-0123456789abcdef").unwrap();
+    let closed = format!("https://127.0.0.1:{}", free_port());
+    let links = Links {
+        key: Some(&"a".repeat(64)),
+        fleet_url: Some(&closed),
+        plain_url: &plain_url,
+    };
+    let worker = Worker::start(dir.path(), docker, links).await;
+    assert_eq!(worker.beat().await, HeartbeatOutcome::Ok);
+    assert!(!link::is_pinned(&worker.state));
+    assert!(!dir.path().join(UI_PIN_FILE).exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_new_worker_joins_over_the_fleet_port_and_is_pinned_from_the_start() {
     let server = Server::new().await;
     let (docker, _) = docker().await;

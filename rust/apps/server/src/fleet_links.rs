@@ -956,6 +956,33 @@ mod tests {
     }
 
     #[test]
+    fn an_approval_for_a_key_pair_that_another_worker_got_meanwhile_confirms_nothing() {
+        let fleet = Fleet::new("one");
+        fleet.store.with_connection(|conn| {
+            conn.execute(
+                "INSERT INTO workers (id, client_id, name, key_confirmed) VALUES (2, 'two', 'b', 1)",
+                [],
+            )
+            .unwrap();
+            approve(conn, 2, ID, fleet.started + PAIR_WINDOW).unwrap();
+            let peer = FleetPeer {
+                endpoint_id: Some(ID.to_owned()),
+                addr: ([192, 168, 1, 21], 40000).into(),
+                connection: Arc::new(fleet.listed.register(String::new())),
+            };
+            let caller = Caller {
+                peer: Some(&peer),
+                run: None,
+                url: "",
+            };
+            let links = links_of(conn);
+            let (admitted, _) = own_key(conn, &links, 2, &caller, fleet.started).unwrap();
+            assert_eq!(admitted, Err(Refusal::Copy));
+            assert!(!pinned(conn, 2).unwrap());
+        });
+    }
+
+    #[test]
     fn an_approval_ends_with_the_server_s_clock() {
         let fleet = Fleet::new("one");
         let until = fleet.started + PAIR_WINDOW;
