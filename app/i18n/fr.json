@@ -2219,6 +2219,10 @@
     "text": "Instable",
     "source": "6ee605008933"
   },
+  "app.banner.next_major": {
+    "text": "Prochaine version majeure : {major}.",
+    "source": "c8199527a74c"
+  },
   "app.banner.update": {
     "text": "CashPilot {latest} est disponible — vous utilisez {current}.",
     "source": "01ecf4f8c665"

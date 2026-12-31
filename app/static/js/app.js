@@ -8056,7 +8056,7 @@ const CP = (() => {
     } else {
       let label; let note;
       if (info.patch_available) {
-        label = t('app.update.update_to', { version: latest });
+        label = t('app.update.update_to', { version: info.series_latest || latest });
         note = t('app.update.patch_note');
       } else if (info.behind) {
         label = t('app.update.pull_patches');
@@ -8772,7 +8772,9 @@ const CP = (() => {
     }
     if (!state) return;
     const security = state.security && state.security_latest ? state.security_latest : null;
-    const ordinary = Boolean(state.known && state.latest && state.behind);
+    const seriesUpdate = state.series_latest || null;
+    const target = seriesUpdate || state.latest;
+    const ordinary = Boolean(state.known && ((state.latest && state.behind) || seriesUpdate));
     if (!ordinary && !security) return;
 
     let dismissed = null;
@@ -8791,19 +8793,24 @@ const CP = (() => {
     const showSecurity = Boolean(security) && security !== dismissedSecurity && security !== dismissed;
     if (!showSecurity) {
       if (!ordinary) return; // only a security patch, and it was dismissed
-      if (dismissed === state.latest || dismissedSecurity === state.latest) return;
+      if (dismissed === target || dismissedSecurity === target) return;
       // A stamp in the future (the clock moved back) does not pause anything.
       const age = Date.now() - dismissedAt;
       if (dismissedAt && age >= 0 && age < UPDATE_PAUSE_MS) return;
     }
 
-    const shown = showSecurity ? security : state.latest;
+    const shown = showSecurity ? security : target;
+    const nextMajor = state.next_major && state.next_major !== shown ? state.next_major : null;
     const text = document.getElementById('update-banner-text');
     const link = document.getElementById('update-banner-link');
     if (text) {
-      text.textContent = showSecurity
+      let message = showSecurity
         ? t('app.banner.update_security', { version: security, current: state.current })
-        : t('app.banner.update', { latest: state.latest, current: state.current });
+        : t('app.banner.update', { latest: shown, current: state.current });
+      if (nextMajor) {
+        message += ' ' + t('app.banner.next_major', { major: nextMajor });
+      }
+      text.textContent = message;
     }
     if (link) {
       link.href = `https://github.com/GeiserX/CashPilot/releases/tag/${encodeURIComponent(shown)}`;

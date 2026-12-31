@@ -2219,6 +2219,10 @@
     "text": "不稳定",
     "source": "6ee605008933"
   },
+  "app.banner.next_major": {
+    "text": "下一个主版本：{major}。",
+    "source": "c8199527a74c"
+  },
   "app.banner.update": {
     "text": "CashPilot {latest} 已发布——你正在运行 {current}。",
     "source": "01ecf4f8c665"

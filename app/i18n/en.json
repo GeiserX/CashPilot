@@ -554,6 +554,7 @@
   "app.attn.tag.stall": "Almost no traffic",
   "app.attn.tag.unknown": "Unknown",
   "app.attn.tag.unstable": "Unstable",
+  "app.banner.next_major": "Next major: {major}.",
   "app.banner.update": "CashPilot {latest} is available — you are running {current}.",
   "app.banner.update_security": "CashPilotClub {version} fixes a security problem. You run {current}.",
   "app.bell.add_to_account": "Add to account",

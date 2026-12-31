@@ -141,6 +141,10 @@ _android_last_failed: bool = False
 #: UNKNOWN (never fetched, or every fetch failed), which state() reads as "no
 #: security release" -- an unreachable list must never raise the alarm.
 _security_tags: tuple[str, ...] | None = None
+#: All published release tags seen in the same releases-list fetch, so a
+#: maintenance line (such as 3.7.x) still discovers its own patches when a newer
+#: major (such as 4.x) holds GitHub's Latest release.
+_published_tags: tuple[str, ...] | None = None
 _releases_checked_at: float = 0.0
 _releases_last_failed: bool = False
 
@@ -325,9 +329,9 @@ async def refresh_android(*, force: bool = False) -> str | None:
     return _android_tag
 
 
-def _security_tags_from(payload: Any) -> tuple[str, ...] | None:
-    """The release tags in a releases-list payload whose notes have a Security
-    section, or None if the payload is not a list of releases.
+def _releases_page_tags(payload: Any) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
+    """Return ``(published_tags, security_tags)`` from one releases-list page,
+    or None if the payload is not a list of releases from an allowed repository.
 
     Drafts and prereleases are skipped: neither is offered to an install. A
     release whose tag is not a clean vMAJOR.MINOR.PATCH is skipped the same way
@@ -336,7 +340,8 @@ def _security_tags_from(payload: Any) -> tuple[str, ...] | None:
     """
     if not isinstance(payload, list):
         return None
-    tags: list[str] = []
+    published: list[str] = []
+    security: list[str] = []
     for release in payload:
         if not isinstance(release, dict):
             continue
@@ -345,10 +350,21 @@ def _security_tags_from(payload: Any) -> tuple[str, ...] | None:
         if release.get("draft") or release.get("prerelease"):
             continue
         tag = _parse_tag(release)
+        if not tag:
+            continue
+        published.append(tag)
         body = release.get("body")
-        if tag and isinstance(body, str) and _SECURITY_HEADING.search(body):
-            tags.append(tag)
-    return tuple(tags)
+        if isinstance(body, str) and _SECURITY_HEADING.search(body):
+            security.append(tag)
+    return tuple(published), tuple(security)
+
+
+def _security_tags_from(payload: Any) -> tuple[str, ...] | None:
+    """The release tags in a releases-list payload whose notes have a Security
+    section, or None if the payload is not a list of releases.
+    """
+    parsed = _releases_page_tags(payload)
+    return None if parsed is None else parsed[1]
 
 
 def _next_releases_page(response: httpx.Response, payload: list[Any], running: str) -> str | None:
@@ -379,7 +395,7 @@ async def refresh_security(*, force: bool = False) -> tuple[str, ...] | None:
     what was already known, a failure on a later page too. Its own job and its
     own state, so a failure here leaves the newest-release tag untouched.
     """
-    global _security_tags, _releases_checked_at, _releases_last_failed
+    global _security_tags, _published_tags, _releases_checked_at, _releases_last_failed
 
     if not enabled():
         return None
@@ -390,7 +406,8 @@ async def refresh_security(*, force: bool = False) -> tuple[str, ...] | None:
         from app import http_client
 
         running = version.current()
-        found: list[str] = []
+        found_published: list[str] = []
+        found_security: list[str] = []
         async with httpx.AsyncClient(
             timeout=_HTTP_TIMEOUT, verify=http_client.default_ssl_context(), event_hooks=http_client.limit_answer()
         ) as client:
@@ -399,20 +416,24 @@ async def refresh_security(*, force: bool = False) -> tuple[str, ...] | None:
                 response = await client.get(url, headers={"Accept": "application/vnd.github+json"})
                 response.raise_for_status()
                 payload = response.json()
-                page = _security_tags_from(payload)
-                if page is None:
+                parsed = _releases_page_tags(payload)
+                if parsed is None:
                     raise ValueError(t("err.update_check.no_release_list_reply"))
-                found.extend(page)
+                page_published, page_security = parsed
+                found_published.extend(page_published)
+                found_security.extend(page_security)
                 url = _next_releases_page(response, payload, running)
                 if url is None:
                     break
-        tags = tuple(found)
+        published = tuple(found_published)
+        tags = tuple(found_security)
     except Exception as exc:  # noqa: BLE001 - every failure means the same thing
         logger.debug("Security release check could not reach %s: %s", RELEASES_URL, exc)
         _releases_checked_at = time.time()
         _releases_last_failed = True
         return _security_tags
 
+    _published_tags = published
     _security_tags = tags
     _releases_checked_at = time.time()
     _releases_last_failed = False
@@ -439,30 +460,65 @@ def state(running: str | None = None) -> dict[str, Any]:
     ``known`` is the honest three-valued part: False means we do not know, which
     is NOT the same as "up to date" and must not be rendered as reassurance.
 
+    ``series_latest`` is the newest published release in the running series that
+    is newer than ``running`` (for example, v3.7.8 for a 3.7.7 install even when
+    v4.0.5 is GitHub's Latest release). ``next_major`` is the newest published
+    release on a higher major track than ``running``.
+
     ``security`` is True when a known release newer than ``running`` fixes a
     security problem, judged on the FULL version: a security patch in the
     running series counts, though ``behind`` (series-based) stays False for it.
-    ``security_latest`` is the newest such tag, the one the banner names.
+    ``security_latest`` is the newest such tag (preferring the running major
+    track when one exists), the one the banner names.
     """
     running = version.current() if running is None else running
     running_series = version.series(running)
+    running_tuple = version.release_tuple(running)
     latest_series = version.series(_latest_tag)
 
     behind = False
     if running_series and latest_series:
         behind = _tuple(latest_series) > _tuple(running_series)
 
+    candidates = [tag for tag in (*(_published_tags or ()), _latest_tag) if tag]
+    series_latest: str | None = None
+    next_major: str | None = None
+    if running_tuple is not None and running_series:
+        same_series_newer = [
+            tag for tag in candidates if version.series(tag) == running_series and version.is_newer(tag, running)
+        ]
+        if same_series_newer:
+            series_latest = max(same_series_newer, key=version.release_tuple)
+        major_newer = [
+            tag
+            for tag in candidates
+            if (parsed := version.release_tuple(tag)) is not None and parsed[0] > running_tuple[0]
+        ]
+        if major_newer:
+            next_major = max(major_newer, key=version.release_tuple)
+
     newer_fixes = [tag for tag in _security_tags or () if version.is_newer(tag, running)]
-    security_latest = max(newer_fixes, key=version.release_tuple) if newer_fixes else None
+    if running_tuple is not None:
+        same_major_fixes = [
+            tag
+            for tag in newer_fixes
+            if (parsed := version.release_tuple(tag)) is not None and parsed[0] == running_tuple[0]
+        ]
+        security_pool = same_major_fixes or newer_fixes
+    else:
+        security_pool = newer_fixes
+    security_latest = max(security_pool, key=version.release_tuple) if security_pool else None
 
     return {
         "enabled": enabled(),
         # Unknown whenever the check is off, has not run, failed, or this build
         # is not a release (a dev checkout must not be told it is behind).
-        "known": bool(_latest_tag and running_series),
+        "known": bool((_latest_tag or series_latest) and running_series),
         "current": running,
         "latest": _latest_tag,
         "behind": behind,
+        "series_latest": series_latest,
+        "next_major": next_major,
         "security": security_latest is not None,
         "security_latest": security_latest,
     }
@@ -480,7 +536,7 @@ def _tuple(series_text: str) -> tuple[int, ...]:
 def _reset_for_tests() -> None:
     """Clear the module cache. Tests only."""
     global _latest_tag, _checked_at, _last_failed, _android_tag, _android_checked_at, _android_last_failed
-    global _security_tags, _releases_checked_at, _releases_last_failed
+    global _security_tags, _published_tags, _releases_checked_at, _releases_last_failed
     _latest_tag, _checked_at, _last_failed = None, 0.0, False
     _android_tag, _android_checked_at, _android_last_failed = None, 0.0, False
-    _security_tags, _releases_checked_at, _releases_last_failed = None, 0.0, False
+    _security_tags, _published_tags, _releases_checked_at, _releases_last_failed = None, None, 0.0, False

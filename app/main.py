@@ -14215,17 +14215,19 @@ async def api_update_info(request: Request, worker_id: int | None = None) -> dic
     judged = current if version.release_tuple(current) is not None else version.UNKNOWN
     check = update_check.state(judged)
     latest = check.get("latest")
+    series_latest = check.get("series_latest")
     same_series = version.series(latest) is not None and version.series(latest) == version.series(judged)
     info.update(
         {
             "current": current,
             "current_display": version.display(current),
             "latest": latest,
+            "series_latest": series_latest,
             "known": check.get("known", False),
             "behind": check.get("behind", False),
             # True only when the documented `compose pull` would actually land a
             # newer image on a series-pinned install.
-            "patch_available": same_series and version.is_newer(latest, judged),
+            "patch_available": bool(series_latest) or (same_series and version.is_newer(latest, judged)),
         }
     )
     return info

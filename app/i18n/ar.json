@@ -2219,6 +2219,10 @@
     "text": "غير مستقر",
     "source": "6ee605008933"
   },
+  "app.banner.next_major": {
+    "text": "الإصدار الرئيسي التالي: {major}.",
+    "source": "c8199527a74c"
+  },
   "app.banner.update": {
     "text": "الإصدار CashPilot {latest} متاح — أنت تشغّل الإصدار {current}.",
     "source": "01ecf4f8c665"

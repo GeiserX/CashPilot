@@ -2219,6 +2219,10 @@
     "text": "अस्थिर",
     "source": "6ee605008933"
   },
+  "app.banner.next_major": {
+    "text": "अगला प्रमुख संस्करण: {major}।",
+    "source": "c8199527a74c"
+  },
   "app.banner.update": {
     "text": "CashPilot {latest} उपलब्ध है — आप {current} चला रहे हैं।",
     "source": "01ecf4f8c665"

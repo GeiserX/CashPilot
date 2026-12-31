@@ -2219,6 +2219,10 @@
     "text": "Không ổn định",
     "source": "6ee605008933"
   },
+  "app.banner.next_major": {
+    "text": "Phiên bản chính tiếp theo: {major}.",
+    "source": "c8199527a74c"
+  },
   "app.banner.update": {
     "text": "Đã có CashPilot {latest} — bạn đang chạy {current}.",
     "source": "01ecf4f8c665"

@@ -2219,6 +2219,10 @@
     "text": "Hindi stable",
     "source": "6ee605008933"
   },
+  "app.banner.next_major": {
+    "text": "Susunod na pangunahing bersyon: {major}.",
+    "source": "c8199527a74c"
+  },
   "app.banner.update": {
     "text": "Available na ang CashPilot {latest} — {current} ang pinapatakbo mo.",
     "source": "01ecf4f8c665"
