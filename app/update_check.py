@@ -46,6 +46,7 @@ import os
 import re
 import time
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -54,10 +55,22 @@ from app.i18n import t
 
 logger = logging.getLogger(__name__)
 
+#: Numeric GitHub repository IDs stay fixed when a repository is renamed.
+#: Asking by name gets a 301 after a rename, which httpx does not follow, and
+#: breaks permanently if another repository later takes the old name.
+REPO_ID = 1191597368
+ANDROID_REPO_ID = 1197141839
+
+#: Allowed owner/repo names (lowercase) in release URLs returned by GitHub.
+#: Both the pre-rename and post-rename names are accepted; any other repository
+#: is refused so a wrong repository can never be offered as an update.
+_ALLOWED_REPOS = frozenset({"geiserx/cashpilot", "geiserx/cashpilot-club"})
+_ALLOWED_ANDROID_REPOS = frozenset({"geiserx/cashpilot-android"})
+
 #: The public releases endpoint. Unauthenticated, and deliberately the "latest"
 #: single-object form rather than a paginated list: it is one small response and
 #: it cannot be made expensive by a repository with a long release history.
-LATEST_URL = "https://api.github.com/repos/GeiserX/CashPilot/releases/latest"
+LATEST_URL = f"https://api.github.com/repositories/{REPO_ID}/releases/latest"
 
 #: The releases, newest first. Read only for which of them carry a Security
 #: section; the newest tag still comes from LATEST_URL, so a failure here cannot
@@ -65,7 +78,7 @@ LATEST_URL = "https://api.github.com/repos/GeiserX/CashPilot/releases/latest"
 #: follows GitHub's ``Link: rel="next"`` until a page reaches the running
 #: version, so an install many plain releases behind a security fix still
 #: learns of it. An install on the newest releases reads one page.
-RELEASES_URL = "https://api.github.com/repos/GeiserX/CashPilot/releases?per_page=100"
+RELEASES_URL = f"https://api.github.com/repositories/{REPO_ID}/releases?per_page=100"
 
 #: The most pages one check reads, 1,000 releases. A bound on the requests a
 #: check can make against the shared unauthenticated limit, never reached by an
@@ -74,7 +87,7 @@ RELEASES_MAX_PAGES = 10
 
 #: The only place a next-page link may point. The Link header comes from the
 #: reply, so it is checked before it is followed.
-_RELEASES_NEXT_PREFIX = "https://api.github.com/"
+_RELEASES_NEXT_PREFIX = f"https://api.github.com/repositories/{REPO_ID}/releases?"
 
 #: A Markdown heading of level 2 or 3 named Security, as a whole line. git-cliff
 #: writes "### Security" for the `security:` commit group (cliff.toml); the
@@ -87,7 +100,7 @@ _SECURITY_HEADING = re.compile(r"^#{2,3}[ \t]+security[ \t]*#*[ \t\r]*$", re.IGN
 #: match the server's. Comparing a phone running 0.3.0 against a UI running
 #: 1.24.1 flagged EVERY Android device as skewed, permanently, which is noise
 #: that teaches the operator to ignore the one warning that matters.
-ANDROID_LATEST_URL = "https://api.github.com/repos/GeiserX/CashPilot-android/releases/latest"
+ANDROID_LATEST_URL = f"https://api.github.com/repositories/{ANDROID_REPO_ID}/releases/latest"
 
 #: Once a day. A release is not urgent, and a self-hosted app polling a third
 #: party more often than that is rude.
@@ -156,13 +169,70 @@ def enabled() -> bool:
 _RELEASE_TAG = re.compile(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
 
 
-def _parse_tag(payload: Any) -> str | None:
+def _repo_from_release_url(url: Any, *, host: str, prefix: tuple[str, ...]) -> str | None:
+    """Extract lowercase ``owner/repo`` from a GitHub release URL, or None."""
+    if not isinstance(url, str) or "\\" in url:
+        return None
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return None
+    if (
+        parts.scheme != "https"
+        or parts.netloc.lower() != host
+        or parts.username is not None
+        or parts.password is not None
+        or parts.query
+        or parts.fragment
+    ):
+        return None
+    segments = parts.path.split("/")
+    offset = 1 + len(prefix)
+    if (
+        len(segments) < offset + 4
+        or segments[0] != ""
+        or tuple(segments[1:offset]) != prefix
+        or segments[offset + 2] != "releases"
+        or any(seg in ("", ".", "..") for seg in segments[1:])
+    ):
+        return None
+    return f"{segments[offset]}/{segments[offset + 1]}".lower()
+
+
+def _matches_repo(payload: Any, allowed_repos: frozenset[str]) -> bool:
+    """Whether a GitHub release object identifies one of ``allowed_repos``.
+
+    Checks ``html_url`` and ``url``: at least one must be present, and every
+    present identity URL must resolve to an allowed repository.
+    """
+    if not isinstance(payload, dict):
+        return False
+    checks = (
+        ("html_url", "github.com", ()),
+        ("url", "api.github.com", ("repos",)),
+    )
+    matched = False
+    for key, host, prefix in checks:
+        if key not in payload:
+            continue
+        repo = _repo_from_release_url(payload[key], host=host, prefix=prefix)
+        if repo not in allowed_repos:
+            return False
+        matched = True
+    return matched
+
+
+def _parse_tag(payload: Any, *, allowed_repos: frozenset[str] | None = None) -> str | None:
     """The tag name from a releases payload, or None if it is not one.
 
     Validated rather than trusted: this is third-party JSON, and a tag that is
     not a real version would otherwise be rendered to the operator as one.
+    When ``allowed_repos`` is given, the payload must also identify one of
+    those repositories.
     """
     if not isinstance(payload, dict):
+        return None
+    if allowed_repos is not None and not _matches_repo(payload, allowed_repos):
         return None
     tag = payload.get("tag_name")
     if not isinstance(tag, str):
@@ -198,7 +268,7 @@ async def refresh(*, force: bool = False) -> str | None:
         ) as client:
             response = await client.get(LATEST_URL, headers={"Accept": "application/vnd.github+json"})
             response.raise_for_status()
-            tag = _parse_tag(response.json())
+            tag = _parse_tag(response.json(), allowed_repos=_ALLOWED_REPOS)
         if tag is None:
             raise ValueError(t("err.update_check.no_release_tag_reply"))
     except Exception as exc:  # noqa: BLE001 - every failure means the same thing
@@ -240,7 +310,7 @@ async def refresh_android(*, force: bool = False) -> str | None:
         ) as client:
             response = await client.get(ANDROID_LATEST_URL, headers={"Accept": "application/vnd.github+json"})
             response.raise_for_status()
-            tag = _parse_tag(response.json())
+            tag = _parse_tag(response.json(), allowed_repos=_ALLOWED_ANDROID_REPOS)
         if tag is None:
             raise ValueError(t("err.update_check.no_release_tag_reply"))
     except Exception as exc:  # noqa: BLE001 - every failure means the same thing
@@ -261,13 +331,18 @@ def _security_tags_from(payload: Any) -> tuple[str, ...] | None:
 
     Drafts and prereleases are skipped: neither is offered to an install. A
     release whose tag is not a clean vMAJOR.MINOR.PATCH is skipped the same way
-    _parse_tag() refuses it for the newest release.
+    _parse_tag() refuses it for the newest release. A list containing an entry
+    from another repository is refused as a whole.
     """
     if not isinstance(payload, list):
         return None
     tags: list[str] = []
     for release in payload:
-        if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+        if not isinstance(release, dict):
+            continue
+        if not _matches_repo(release, _ALLOWED_REPOS):
+            return None
+        if release.get("draft") or release.get("prerelease"):
             continue
         tag = _parse_tag(release)
         body = release.get("body")

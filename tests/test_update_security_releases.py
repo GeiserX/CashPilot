@@ -34,7 +34,14 @@ PLAIN_NOTES = "### Features\n\n- A new card\n\n### Fixes\n\n- Stop a crash\n"
 
 
 def _release(tag, body=PLAIN_NOTES, **extra):
-    return {"tag_name": tag, "body": body, "draft": False, "prerelease": False, **extra}
+    return {
+        "tag_name": tag,
+        "html_url": f"https://github.com/GeiserX/CashPilot/releases/tag/{tag}",
+        "body": body,
+        "draft": False,
+        "prerelease": False,
+        **extra,
+    }
 
 
 def _reply(url, payload, status=200):
@@ -51,7 +58,7 @@ def _client(*outcomes):
 def _known(latest, releases, running):
     """state() for `running` after a newest-release fetch and a list fetch."""
     client = _client(
-        _reply(update_check.LATEST_URL, {"tag_name": latest}),
+        _reply(update_check.LATEST_URL, _release(latest)),
         _reply(update_check.RELEASES_URL, releases),
     )
     with (
@@ -153,7 +160,7 @@ class TestAFailedListLeavesTheRestAlone:
         ],
     )
     def test_the_newest_release_still_updates_and_nothing_claims_a_security_fix(self, failure):
-        assert self._run(_client(_reply(update_check.LATEST_URL, {"tag_name": "v3.8.0"})), "refresh") == "v3.8.0"
+        assert self._run(_client(_reply(update_check.LATEST_URL, _release("v3.8.0"))), "refresh") == "v3.8.0"
         assert self._run(_client(failure), "refresh_security") is None  # never raises
         with patch.dict("os.environ", {"CASHPILOT_VERSION": "3.7.0"}, clear=False):
             state = update_check.state()
@@ -200,8 +207,8 @@ def _page(url, releases, next_url=None):
     return httpx.Response(200, json=releases, headers=headers, request=httpx.Request("GET", url))
 
 
-PAGE_2 = "https://api.github.com/repositories/1/releases?per_page=100&page=2"
-PAGE_3 = "https://api.github.com/repositories/1/releases?per_page=100&page=3"
+PAGE_2 = f"https://api.github.com/repositories/{update_check.REPO_ID}/releases?per_page=100&page=2"
+PAGE_3 = f"https://api.github.com/repositories/{update_check.REPO_ID}/releases?per_page=100&page=3"
 
 
 class TestTheListIsReadPastItsFirstPage:

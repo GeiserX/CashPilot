@@ -38,7 +38,12 @@ def _client(*outcomes):
 
 
 def _ok(url, tag):
-    return httpx.Response(200, json={"tag_name": tag}, request=httpx.Request("GET", url))
+    repo = "GeiserX/CashPilot-android" if url == update_check.ANDROID_LATEST_URL else "GeiserX/CashPilot"
+    return httpx.Response(
+        200,
+        json={"tag_name": tag, "html_url": f"https://github.com/{repo}/releases/tag/{tag}"},
+        request=httpx.Request("GET", url),
+    )
 
 
 def _rate_limited(url):
