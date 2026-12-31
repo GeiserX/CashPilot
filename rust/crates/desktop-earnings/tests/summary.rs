@@ -1006,30 +1006,6 @@ impl Clock for SavesMeanwhile {
     }
 }
 
-#[tokio::test]
-async fn the_rows_and_the_total_are_of_the_same_readings() {
-    let dir = TempDir::new().unwrap();
-    let seed = [("honeygain", 5.0, "USD", "2026-11-02T10:00:00Z")];
-    let (h, _) = summary_for(&dir, "USD", &[], &seed).await;
-    let clock = SavesMeanwhile(Arc::downgrade(&h.desktop), Mutex::new(vec![7.0]));
-    let clock = Arc::new(clock);
-    let deps = EarningsDeps {
-        catalog: Arc::clone(&h.catalog) as Arc<_>,
-        exchange: Arc::clone(h.earnings.exchange()),
-        collectors: Arc::clone(&h.collectors) as Arc<_>,
-        checker: None,
-        clock: Arc::clone(&clock) as Arc<_>,
-    };
-    let earnings = EarningsApp::new(Arc::clone(&h.desktop), deps);
-    let summary = earnings.get_earnings_summary().unwrap();
-    assert!(
-        clock.1.lock().unwrap().is_empty(),
-        "nothing was saved meanwhile"
-    );
-    assert_eq!(summary.breakdown[0].balance, 7.0);
-    assert_eq!(summary.total, 7.0);
-}
-
 #[test]
 fn desktop_summary_recovers_earnings_around_recorded_payout_and_reverts_on_removal() {
     let dir = TempDir::new().unwrap();
@@ -1080,4 +1056,28 @@ fn desktop_summary_recovers_earnings_around_recorded_payout_and_reverts_on_remov
     let reverted = h.earnings.get_earnings_summary().unwrap();
     assert_eq!(reverted.today, 0.0);
     assert_eq!(reverted.month, 0.0);
+}
+
+#[tokio::test]
+async fn the_rows_and_the_total_are_of_the_same_readings() {
+    let dir = TempDir::new().unwrap();
+    let seed = [("honeygain", 5.0, "USD", "2026-11-02T10:00:00Z")];
+    let (h, _) = summary_for(&dir, "USD", &[], &seed).await;
+    let clock = SavesMeanwhile(Arc::downgrade(&h.desktop), Mutex::new(vec![7.0]));
+    let clock = Arc::new(clock);
+    let deps = EarningsDeps {
+        catalog: Arc::clone(&h.catalog) as Arc<_>,
+        exchange: Arc::clone(h.earnings.exchange()),
+        collectors: Arc::clone(&h.collectors) as Arc<_>,
+        checker: None,
+        clock: Arc::clone(&clock) as Arc<_>,
+    };
+    let earnings = EarningsApp::new(Arc::clone(&h.desktop), deps);
+    let summary = earnings.get_earnings_summary().unwrap();
+    assert!(
+        clock.1.lock().unwrap().is_empty(),
+        "nothing was saved meanwhile"
+    );
+    assert_eq!(summary.breakdown[0].balance, 7.0);
+    assert_eq!(summary.total, 7.0);
 }
