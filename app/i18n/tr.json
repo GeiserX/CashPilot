@@ -5616,12 +5616,12 @@
     "source": "b721dd13bb26"
   },
   "app.update.proxy_copy": {
-    "text": "Ya da \"# BEGIN socket proxy policy\" ile \"# END socket proxy policy\" arasındaki satırları ve CASHPILOT_PROXY_POLICY satırlarını şuradan kopyalayın:",
-    "source": "663da6cdd44f"
+    "text": "Eşleşen socket-proxy imajı için sürümün compose dosyasına bakın:",
+    "source": "e3cd1884a181"
   },
   "app.update.proxy_policy": {
-    "text": "Soket proxy'sinin politikası bu worker'ın ({release}) ihtiyaç duyduğundan daha eski, bu yüzden bazı Docker çağrıları reddedilebilir. Bir imaj güncellemesi onu asla değiştirmez: politika compose dosyanızda yer alır. Bunu compose dosyanızın yanında çalıştırın, farkı kontrol edin, yeni dosyayı kendi dosyanızın yerine kullanın, ardından ikinci komutu çalıştırın (kullanıyorsanız -f seçeneğinizle birlikte):",
-    "source": "b2ee26fdf77a"
+    "text": "Soket proxy imajı bu worker'ın ({release}) ihtiyaç duyduğundan daha eski, bu yüzden bazı Docker çağrıları reddedilebilir. Compose dosyanızdaki cashpilot-socket-proxy hizmetinin tamamını, aşağıdaki sürüm compose dosyasındakiyle değiştirin. Bir 3.x tanımı (codeswhat/sockguard imajı, configs: politikası, SOCKGUARD_* bind-mount satırı) yeni imajda başlatılamaz; adımlar UPGRADING.md dosyasındadır. Ardından her iki konteyneri de çekip yeniden oluşturun:",
+    "source": "38385f41bb36"
   },
   "app.update.proxy_policy_unraid": {
     "text": "Soket proxy görüntüsü bu worker'ın ({release}) ihtiyaç duyduğundan eski, bu yüzden bazı Docker çağrıları reddedilebilir. Unraid'de CashPilotClub soket proxy kapsayıcısını düzenleyin, Repository alanını aşağıdaki değere ayarlayın, tüm 3.x Post Arguments değerlerini kaldırın ve Apply'a tıklayın:",
@@ -11120,12 +11120,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "{slug} için içe aktarılan ayarlar unutulsun mu? Çalışan konteynerlere dokunulmaz. Aynı dosyayı yeniden içe aktarmak onları geri getirir.",
-    "source": "36276ae72fbf"
+    "text": "{slug} için içe aktarılan ayarlar unutulsun mu? Çalışan konteynerlere dokunulmaz. Aynı dosyayı yeniden içe aktarmak dosyadan gelenleri geri getirir, ancak elle girdiğiniz değerlerin yeniden yazılması gerekir.",
+    "source": "b26538bfde63"
   },
   "import.forget.done": {
-    "text": "{slug} için içe aktarılan ayarlar unutuldu. Geri getirmek için aynı dosyayı yeniden içe aktarın.",
-    "source": "74083b28d036"
+    "text": "{slug} için içe aktarılan ayarlar unutuldu. Dosyadan gelenleri geri getirmek için aynı dosyayı yeniden içe aktarın; elle girdiğiniz değerlerin yeniden yazılması gerekir.",
+    "source": "9493b6d06394"
   },
   "import.none": {
     "text": "Bu dosyalar, CashPilotClub'ın aktarabileceği hiçbir hizmeti kurmuyor.",

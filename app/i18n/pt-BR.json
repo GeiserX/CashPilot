@@ -5616,12 +5616,12 @@
     "source": "b721dd13bb26"
   },
   "app.update.proxy_copy": {
-    "text": "Ou copie as linhas de \"# BEGIN socket proxy policy\" até \"# END socket proxy policy\", e as linhas de CASHPILOT_PROXY_POLICY, de",
-    "source": "663da6cdd44f"
+    "text": "Veja no arquivo compose da versão a imagem correspondente do socket-proxy:",
+    "source": "e3cd1884a181"
   },
   "app.update.proxy_policy": {
-    "text": "A política do proxy do socket é mais antiga do que este worker ({release}) precisa, então algumas chamadas ao Docker podem ser recusadas. Uma atualização de imagem nunca a altera: ela fica no seu arquivo compose. Rode isto ao lado do seu arquivo compose, confira o diff, use o arquivo novo no lugar do seu e depois rode o segundo comando (com o seu -f, se você usar um):",
-    "source": "b2ee26fdf77a"
+    "text": "A imagem do proxy do socket é mais antiga do que este worker ({release}) precisa, então algumas chamadas ao Docker podem ser recusadas. Substitua o serviço cashpilot-socket-proxy inteiro no seu arquivo compose pelo que está no arquivo compose da versão abaixo. Uma definição 3.x (imagem codeswhat/sockguard, política em configs:, linha de bind mount SOCKGUARD_*) não consegue iniciar na imagem nova; o UPGRADING.md traz os passos. Depois baixe as imagens e recrie os dois contêineres:",
+    "source": "38385f41bb36"
   },
   "app.update.proxy_policy_unraid": {
     "text": "A imagem do proxy do socket é mais antiga do que este worker ({release}) precisa, então algumas chamadas do Docker podem ser recusadas. No Unraid, edite o contêiner do proxy do socket do CashPilotClub, defina Repository para o valor abaixo, remova quaisquer Post Arguments da versão 3.x e clique em Apply:",
@@ -11120,12 +11120,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "Esquecer as configurações importadas de {slug}? Os contêineres em execução não são alterados. Importar o mesmo arquivo de novo as traz de volta.",
-    "source": "36276ae72fbf"
+    "text": "Esquecer as configurações importadas de {slug}? Os contêineres em execução não são alterados. Importar o mesmo arquivo de novo traz de volta o que veio do arquivo, mas os valores que você inseriu manualmente precisam ser digitados de novo.",
+    "source": "b26538bfde63"
   },
   "import.forget.done": {
-    "text": "As configurações importadas de {slug} foram esquecidas. Importe o mesmo arquivo de novo para trazê-las de volta.",
-    "source": "74083b28d036"
+    "text": "As configurações importadas de {slug} foram esquecidas. Importe o mesmo arquivo de novo para trazer de volta o que veio do arquivo; os valores que você inseriu manualmente precisam ser digitados de novo.",
+    "source": "9493b6d06394"
   },
   "import.none": {
     "text": "Estes arquivos não configuram nenhum serviço que o CashPilotClub possa trazer.",

@@ -5616,12 +5616,12 @@
     "source": "b721dd13bb26"
   },
   "app.update.proxy_copy": {
-    "text": "O kopyahin ang mga linya mula \"# BEGIN socket proxy policy\" hanggang \"# END socket proxy policy\", at ang mga linyang CASHPILOT_PROXY_POLICY, mula sa",
-    "source": "663da6cdd44f"
+    "text": "Tingnan ang compose file ng release para sa katugmang socket-proxy image:",
+    "source": "e3cd1884a181"
   },
   "app.update.proxy_policy": {
-    "text": "Mas luma ang policy ng socket proxy kaysa sa kailangan ng worker na ito ({release}), kaya maaaring tanggihan ang ilang Docker call. Hindi ito kailanman binabago ng isang image update: nasa compose file mo ito. Patakbuhin ito sa tabi ng compose file mo, suriin ang diff, gamitin ang bagong file kapalit ng sa iyo, pagkatapos ay patakbuhin ang ikalawang command (kasama ang -f mo kung gumagamit ka nito):",
-    "source": "b2ee26fdf77a"
+    "text": "Mas luma ang image ng socket proxy kaysa sa kailangan ng worker na ito ({release}), kaya maaaring tanggihan ang ilang Docker call. Palitan ang buong serbisyong cashpilot-socket-proxy sa compose file mo ng nasa compose file ng release sa ibaba. Hindi makakapagsimula sa bagong image ang isang 3.x na definition (codeswhat/sockguard image, configs: policy, SOCKGUARD_* bind-mount line); nasa UPGRADING.md ang mga hakbang. Pagkatapos ay i-pull at gawin muli ang parehong container:",
+    "source": "38385f41bb36"
   },
   "app.update.proxy_policy_unraid": {
     "text": "Mas luma ang imahe ng socket proxy kaysa sa kailangan ng worker na ito ({release}), kaya maaaring tanggihan ang ilang Docker call. Sa Unraid, i-edit ang CashPilotClub socket proxy container, itakda ang Repository sa halaga sa ibaba, alisin ang anumang 3.x Post Arguments, at i-click ang Apply:",
@@ -11120,12 +11120,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "Kalimutan ang mga na-import na setting para sa {slug}? Hindi gagalawin ang mga tumatakbong container. Maibabalik ang mga ito kapag in-import mo ulit ang parehong file.",
-    "source": "36276ae72fbf"
+    "text": "Kalimutan ang mga na-import na setting para sa {slug}? Hindi gagalawin ang mga tumatakbong container. Kapag in-import mo ulit ang parehong file, maibabalik ang mga nanggaling sa file, pero kailangang i-type muli ang anumang value na mano-mano mong inilagay.",
+    "source": "b26538bfde63"
   },
   "import.forget.done": {
-    "text": "Nakalimutan na ang mga na-import na setting para sa {slug}. I-import ulit ang parehong file para maibalik ang mga ito.",
-    "source": "74083b28d036"
+    "text": "Nakalimutan na ang mga na-import na setting para sa {slug}. I-import ulit ang parehong file para maibalik ang mga nanggaling sa file; kailangang i-type muli ang anumang value na mano-mano mong inilagay.",
+    "source": "9493b6d06394"
   },
   "import.none": {
     "text": "Walang sine-set up na serbisyo ang mga file na ito na kayang ilipat ng CashPilotClub.",

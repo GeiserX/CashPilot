@@ -1,11 +1,11 @@
 ---
-source_hash: 1a166efa0926
+source_hash: e40ca450e141
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
 [Buat akun Kryptex](https://pool.kryptex.com/?ref=2444cca8). Gunakan nama pengguna penambangan dari Profile.
 
-<small>Tautan referal: pengelola CashPilot mungkin mendapat komisi darinya, yang membantu CashPilot tetap gratis dan terawat.</small>
+<small>Tautan referal: pengelola CashPilotClub mungkin mendapat komisi darinya.</small>
 
 Jalankan lolMiner pada GPU Anda untuk menambang Tari Cuckaroo29. Periksa saldo Anda di dasbor Kryptex.
 

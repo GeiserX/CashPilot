@@ -5616,12 +5616,12 @@
     "source": "b721dd13bb26"
   },
   "app.update.proxy_copy": {
-    "text": "Ou copiez les lignes de \"# BEGIN socket proxy policy\" à \"# END socket proxy policy\", ainsi que les lignes CASHPILOT_PROXY_POLICY, depuis",
-    "source": "663da6cdd44f"
+    "text": "Consultez le fichier compose de la version pour trouver l'image du proxy de socket correspondante :",
+    "source": "e3cd1884a181"
   },
   "app.update.proxy_policy": {
-    "text": "La politique du proxy de socket est plus ancienne que ce dont ce worker ({release}) a besoin : certains appels Docker peuvent donc être refusés. Une mise à jour d'image ne la modifie jamais : elle se trouve dans votre fichier compose. Exécutez ceci à côté de votre fichier compose, vérifiez le diff, utilisez le nouveau fichier à la place du vôtre, puis exécutez la deuxième commande (avec votre -f si vous en utilisez un) :",
-    "source": "b2ee26fdf77a"
+    "text": "L'image du proxy de socket est plus ancienne que ce dont ce worker ({release}) a besoin : certains appels Docker peuvent donc être refusés. Remplacez tout le service cashpilot-socket-proxy de votre fichier compose par celui du fichier compose de la version ci-dessous. Une définition 3.x (image codeswhat/sockguard, politique configs:, ligne de montage bind SOCKGUARD_*) ne peut pas démarrer avec la nouvelle image ; UPGRADING.md décrit les étapes. Récupérez ensuite les images et recréez les deux conteneurs :",
+    "source": "38385f41bb36"
   },
   "app.update.proxy_policy_unraid": {
     "text": "L'image du proxy de socket est plus ancienne que ce qu'exige ce worker ({release}), donc certains appels Docker peuvent être refusés. Dans Unraid, modifiez le conteneur proxy de socket CashPilotClub, définissez Repository sur la valeur ci-dessous, supprimez tous les Post Arguments 3.x, puis cliquez sur Apply :",
@@ -11120,12 +11120,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "Oublier les paramètres importés pour {slug} ? Les conteneurs en marche ne sont pas touchés. Importer à nouveau le même fichier les restaure.",
-    "source": "36276ae72fbf"
+    "text": "Oublier les paramètres importés pour {slug} ? Les conteneurs en marche ne sont pas touchés. Importer à nouveau le même fichier restaure ce qui provenait du fichier, mais les valeurs que vous avez saisies à la main devront être saisies de nouveau.",
+    "source": "b26538bfde63"
   },
   "import.forget.done": {
-    "text": "Paramètres importés pour {slug} oubliés. Importez à nouveau le même fichier pour les restaurer.",
-    "source": "74083b28d036"
+    "text": "Paramètres importés pour {slug} oubliés. Importez à nouveau le même fichier pour restaurer ce qui provenait du fichier ; les valeurs que vous avez saisies à la main devront être saisies de nouveau.",
+    "source": "9493b6d06394"
   },
   "import.none": {
     "text": "Ces fichiers ne configurent aucun service que CashPilotClub puisse reprendre.",
