@@ -10,6 +10,32 @@ Every release, grouped by what changed. Generated from commit history.
 Releases before `1.0.0` were recorded by hand and are kept verbatim in
 [docs/changelog-0.x-handwritten.md](docs/changelog-0.x-handwritten.md).
 
+## [4.0.4] - 2026-12-31
+
+### CI
+
+- Check what we install and publish every week, so a changed package or a missing signature is noticed (#1600)
+
+### Dependencies
+
+- Bump github-actions group across 9 workflows (#1607)
+
+### Documentation
+
+- Translate nine top provider guides into Chinese, Japanese, Korean, Thai, Vietnamese, Indonesian and Filipino (#1598)
+- Translate nine top provider guides into Russian, Ukrainian, Turkish, Arabic and Hindi (#1597)
+- Translate nine top provider guides into seven European languages (#1596)
+- Align security, comparison, incident, guide and upgrade docs with 4.0 (#1599)
+
+### Fixes
+
+- On macOS, also end what a service started when the service ends just as its stop time runs out (#1609)
+- Say how to claim a new device after a deploy, and leave no half state in the Secure VM and Desktop (#1603)
+- Keep dashboard page views private, and stop the isolation check calling untested addresses blocked (#1595)
+- Stop offering Nodepay, and link to the download page of the desktop app (#1602)
+- Let Docker Compose 2.20.1 install CashPilotClub, and land the open catalog, image and Rust fixes (#1601)
+- Keep commission rates out of public referral disclosures (#1605)
+
 ## [4.0.3] - 2026-12-30
 
 We recommend this update to everyone.
