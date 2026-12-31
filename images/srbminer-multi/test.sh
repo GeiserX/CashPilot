@@ -42,6 +42,13 @@ out=$(timeout 15s docker run "${harden[@]}" --name "$name-offline" --network non
     "${cache_mount[@]}" "$image" --version | head -c 65536)
 grep -iFx "SRBMiner-MULTI $version" <<<"$out"
 
+# The miner itself starts on this base and looks for GPUs. There is none here,
+# and no pool argument and no network, so it cannot mine.
+rc=0
+out=$(timeout 60s docker run "${harden[@]}" --name "$name-no-gpu" --network none \
+    "${cache_mount[@]}" "$image" --list-devices 2>&1 | head -c 65536) || rc=$?
+printf 'exit status %s\n%s\n' "$rc" "$out"
+
 # A cached executable must still match the image's pin.
 docker run "${harden[@]}" --name "$name-corrupt" --network none "${cache_mount[@]}" \
     --entrypoint sh "$image" -c 'printf corrupt > "$1"' sh "$miner"
