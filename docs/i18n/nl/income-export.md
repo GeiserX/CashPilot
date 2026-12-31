@@ -1,5 +1,5 @@
 ---
-source_hash: 345ff0f4f61d
+source_hash: b8e19091a168
 ---
 # Export van inkomsten voor de belasting { #income-export-for-taxes }
 
@@ -81,7 +81,7 @@ Het voorbeeld gebruikt verzonnen bedragen.
 | Fee Amount, Fee Currency | Leeg. CashPilotClub legt geen kosten vast. |
 | Net Worth Amount, Net Worth Currency | De waarde in de valuta die je koos. Ontbreekt die koers, dan is de waarde in USD. Beide zijn leeg als de coin geen prijs had, en Koinly gebruikt dan zijn eigen prijs. Een maandelijkse rij heeft alleen een waarde als elke meting erin een waarde heeft in dezelfde valuta. |
 | Tag | mining voor mining-diensten, reward voor DePIN-diensten, en other income voor diensten voor bandbreedte, opslag en rekenkracht. Koinly telt alle drie als inkomsten. |
-| Description | CashPilot, de dienst-ID, en de uitbetalingsmethode of de maand die de rij dekt, van de eerste tot de laatste dag. |
+| Description | `CashPilot:`, de dienst-ID, en de uitbetalingsmethode of de maand die de rij dekt, van de eerste tot de laatste dag. |
 | TxHash | Leeg. CashPilotClub legt geen transactiehashes vast. |
 
 Koinly prijst een belastingrapport op basis van het aantal transacties in een belastingjaar: tot 100, 1.000, 3.000 of 10.000. [Belastingabonnementen van Koinly](https://support.koinly.io/en/articles/9856841-tax-plans) Metingen van inkomsten komen ongeveer één keer per dag per dienst binnen, dus met één rij per meting komen 10 diensten op ongeveer 3.650 rijen per jaar. Daarom heeft het baten-en-lastenbestand één rij per maand, dienst, coin en soort: ongeveer 120 rijen per jaar voor 10 diensten. Elke meting krijgt de waarde van haar eigen dag voordat CashPilotClub haar bij de maand optelt. Als elke meting een waarde heeft, is de totale waarde van de maand daardoor dezelfde als in de CashPilotClub-CSV. De prijs daarvoor is de datum: Koinly ziet de coins binnenkomen op de laatste dag van de maand. Gebruik de CashPilotClub-CSV als je elke ontvangst op haar eigen dag moet aangeven.
@@ -149,4 +149,4 @@ Zet rijen met inkomsten om naar het gewone CSV-formaat van CoinTracking. De Cust
 
 Zet Type op Income of Mining, wat van toepassing is. Koppel amount aan Buy Amount, coin aan Buy Currency en service aan Comment. Laat de Sell-velden leeg. Noteer Date als DD.MM.YYYY HH:MM:SS. De export geeft de UTC-dag, dus gebruik 00:00:00 voor de tijd. Gebruik de typelabels voor de taal van je account. [Gewoon CSV-formaat van CoinTracking](https://cointracking.freshdesk.com/en/support/solutions/articles/29000038366-how-can-i-import-2gether-csv-data-into-cointracking-)
 
-Nog geen CoinTracking-account? Deze aanmeldlink geeft je 10% korting op elk betaald abonnement: https://cointracking.info?ref=G962413. Doorverwijzingslink: CashPilotClub kan een commissie ontvangen zonder extra kosten voor jou.
+Nog geen CoinTracking-account? Deze aanmeldlink geeft je 10% korting op elk betaald abonnement: <https://cointracking.info?ref=G962413>. Doorverwijzingslink: CashPilotClub kan een commissie ontvangen zonder extra kosten voor jou.

@@ -1,5 +1,5 @@
 ---
-source_hash: abde8791195b
+source_hash: 52ef696e0271
 ---
 # Wartendes Geld: Erinnerungen, bevor du Einnahmen verlierst { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -12,7 +12,11 @@ deine Benachrichtigungskanäle bekommen vor jeder Frist eine Push-Nachricht. Ein
 festem Datum, etwa ein Zeitfenster zum Abholen, erscheint außerdem in der Glocke des Dashboards.
 
 CashPilotClub holt oder zahlt nie etwas für dich ab oder aus. Jede Erinnerung verlinkt auf
-die eigene Seite des Anbieters, und dort handelst du.
+die eigene Seite des Anbieters, und dort handelst du. Es gibt zwei Ausnahmen, beide
+nur dort, wo die Bedingungen des Anbieters es erlauben, und beide beschrieben unter
+[Tägliche Belohnungen](daily-rewards.md): eine Belohnung, die der Eigentümer über das Panel
+Daily rewards (Tägliche Belohnungen) abholt, und eine Belohnung, die CashPilotClub von selbst abholt, nachdem der Eigentümer
+das automatische Abholen für diesen Dienst eingeschaltet hat.
 
 ## Woran es dich erinnert { #what-it-reminds-you-about }
 

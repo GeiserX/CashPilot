@@ -1,5 +1,5 @@
 ---
-source_hash: b0d5b699815b
+source_hash: 4eb0eb15c543
 ---
 # Soldes de paiement on-chain { #on-chain-payout-balances }
 
@@ -71,9 +71,10 @@ ces quatre conditions sont toutes remplies :
   minimum du catalogue sans que rien ne soit dû.
 - Rien n'est jamais arrivé à l'adresse de paiement, et l'explorateur a listé tout son
   historique.
-- Pendant au moins 7 jours calendaires (UTC), jusqu'à la lecture la plus récente, le solde le plus bas
-  que CashPilotClub a lu chaque jour était supérieur à ce minimum. Cela fait 8 lectures quotidiennes
-  d'affilée : la première lance le décompte. Un jour exactement au minimum ne
+- Les lectures retenues couvrent au moins 7 jours calendaires UTC, mesurés de la date de la
+  première lecture à celle de la lecture la plus récente. Le solde le plus bas
+  que CashPilotClub a lu à chaque date était supérieur à ce minimum. Cela demande au moins
+  8 lectures quotidiennes d'affilée. Un jour exactement au minimum ne
   compte pas. La lecture la plus récente doit dater d'aujourd'hui ou d'hier.
 - Le solde a augmenté pendant ces jours. Un solde qui ne fait que rester au même niveau
   ne montre aucun nouveau gain, donc CashPilotClub ne peut pas savoir si un paiement est dû.

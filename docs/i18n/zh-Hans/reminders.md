@@ -1,5 +1,5 @@
 ---
-source_hash: abde8791195b
+source_hash: 52ef696e0271
 ---
 # 待领取的钱：在你失去收益之前提醒你 { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -12,7 +12,11 @@ CashPilotClub 已经读取了预见这些情况所需的大部分信息。仪表
 也会显示在仪表板的铃铛中。
 
 CashPilotClub 从不替你领取或提取任何东西。每条提醒都链接到
-提供商自己的页面，由你在那里操作。
+提供商自己的页面，由你在那里操作。有两种例外，两者都
+仅限于提供商的条款允许的情况，并且都在
+[每日奖励](daily-rewards.md)中有说明：所有者从 Daily rewards (每日奖励)
+面板领取的奖励，以及所有者为某个服务开启自动领取后，
+由 CashPilotClub 自行领取的该服务的奖励。
 
 ## 它会提醒你什么 { #what-it-reminds-you-about }
 

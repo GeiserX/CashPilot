@@ -1,5 +1,5 @@
 ---
-source_hash: 658d0230d184
+source_hash: 4d6a914398b7
 ---
 # So funktioniert es { #how-it-works }
 
@@ -17,10 +17,10 @@ Es gibt **keinen Standalone-Modus**. Jeder Server, auf dem Docker-Container lauf
 ## Designprinzipien { #design-principles }
 
 1. **Trennung der Zuständigkeiten.** Die UI übernimmt: Dashboard, Erfassung der Einnahmen, Zeitplanung, Benutzeranmeldung. Worker übernehmen: Lebenszyklus der Docker-Container, Zustandsmeldungen. Sie überschneiden sich nie.
-2. **Worker brauchen Docker, über den Socket-Proxy.** Ein Worker ohne Docker-Zugriff ist nutzlos. Mit den mitgelieferten Compose-Dateien bekommt er nie den rohen Socket: Er erreicht Docker über `cashpilot-socket-proxy`. Die Unraid-Vorlagen betreiben denselben Proxy. Der Eintrag für TrueNAS bindet weiterhin den rohen Socket ein ([App-Stores](app-stores.md)). Wenn du keine Docker-Verwaltung brauchst, betreibe einfach nur die UI, um Einnahmen zu verfolgen.
+2. **Worker brauchen Docker, über den Socket-Proxy.** Ein Worker ohne Docker-Zugriff ist nutzlos. Mit den mitgelieferten Compose-Dateien bekommt er nie den rohen Socket: Er erreicht Docker über `cashpilot-socket-proxy`. Die Unraid-Vorlagen betreiben denselben Proxy. Die Einträge für TrueNAS und Cosmos binden weiterhin den rohen Socket ein ([App-Stores](app-stores.md)). Wenn du keine Docker-Verwaltung brauchst, betreibe einfach nur die UI, um Einnahmen zu verfolgen.
 3. **Eine einzige Quelle der Wahrheit.** Die UI-Instanz ist die einzige, die Einnahmen erfasst, historische Daten speichert und das Dashboard ausliefert. Worker erfassen nie Einnahmen.
 4. **Einnahmen werden nie doppelt gezählt.** Da nur die UI erfasst, besteht kein Risiko, dass dasselbe Konto zweimal gezählt wird.
-5. **Worker sind zustandslose Satelliten.** Ein Worker weiß, welche Container er am Laufen halten soll, und kennt die URL der UI, an die er meldet. Er speichert nur seine eigene ID und seinen Flottenschlüssel in lokalen Dateien (`.worker_id`, `.worker_key`; keine Datenbank, keine Einnahmedaten).
+5. **Worker sind zustandslose Satelliten.** Ein Worker weiß, welche Container er am Laufen halten soll, und kennt die URL der UI, an die er meldet. Er speichert dauerhaft seine eigene ID und seinen Schlüssel (`.worker_id`, `.worker_key`), eine Konto-ID pro Dienstkopie (`.node-accounts.db`) und die Datenmarker, die unter [Sichern und Wiederherstellen](backup-restore.md#the-workers-data) aufgeführt sind. Er speichert keine Einnahmedaten.
 6. **YAML ist die Wahrheit.** Jeder Dienst liegt in `services/{category}/{slug}.yml`. Die UI, die Bereitstellung, die Dokumentation und der Compose-Export leiten sich alle aus diesen Dateien ab.
 
 ## Verzeichnisstruktur { #directory-structure }
@@ -31,7 +31,7 @@ cashpilot/
     main.py                 # App entrypoint, lifespan, container/fleet/earnings routes
     deps.py                 # Shared auth guards + Jinja2 template environment
     routers/                # Route groups split out of main.py: auth, pages, users
-    catalog.py              # Loads YAML service definitions, caches, SIGHUP reload
+    catalog.py              # Loads YAML service definitions and caches them (3.x also reloads on SIGHUP; 4.0 compiles the catalog in and ignores SIGHUP)
     orchestrator.py         # Docker SDK: deploy, stop, restart, remove, logs
     database.py             # Async SQLite: earnings, config, deployments, users, workers
     worker_api.py           # Worker REST API: heartbeat, container commands, mini-UI
@@ -58,7 +58,7 @@ cashpilot/
   Dockerfile                # UI image: multi-stage python:3.15-alpine, su-exec, non-root
   Dockerfile.worker         # Worker image: minimal deps, no collectors/templates
   docker-compose.yml        # Single-server deployment
-  docker-compose.fleet.yml  # Multi-server fleet deployment
+  docker-compose.yml        # Main server (UI + local worker + optional fleet TLS)
 ```
 
 ## Datenfluss { #data-flow }

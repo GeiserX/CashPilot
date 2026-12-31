@@ -78,6 +78,24 @@ test('a failed risk request leaves a visible warning', async () => {
   assert.match(failedBody.innerHTML, /Could not check deployment risks/);
 });
 
+test('network advice is only for a service that runs in Docker', async () => {
+  const advice = {attribution: {headline: 'Traffic notice'}, isolation: {summary: 'Use a bridge'}};
+  const shown = async (dataset, risk) => {
+    const body = {innerHTML: ''};
+    const card = {dataset: {slug: 'sample', ...dataset}, style: {display: 'none'}, querySelector: () => body};
+    await lift(['api', 'escapeHtml', 'console'], ['webLink', 'citationLink', 'fillDeployRisk'])(
+      async () => { if (!risk) throw new Error('unavailable'); return risk; }, escapeHtml, {warn() {}},
+    )(card);
+    return card.style.display === 'none' ? '' : body.innerHTML;
+  };
+  assert.match(await shown({}, advice), /Traffic notice[^]*Use a bridge/);
+  assert.equal(await shown({noImage: ''}, advice), '');
+  assert.equal(await shown({noImage: ''}, null), '', 'no warning about risks that do not apply');
+  const miner = await shown({noImage: ''}, {...advice, mining: {dev_fee_percent: 1, payout_model: 'internal'}});
+  assert.match(miner, /Miner fee: 1%/);
+  assert.doesNotMatch(miner, /Traffic notice|Use a bridge/);
+});
+
 const warnings = [];
 const confirmPreflight = lift(['api', '_instancesFor', 'askConfirm'], ['_confirmPreflight'])(
   async () => ({ blocking: false, findings: [

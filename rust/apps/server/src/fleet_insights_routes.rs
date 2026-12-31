@@ -1087,6 +1087,14 @@ async fn get_isolation_guide(tr: crate::s6a_support::Tr) -> Response {
         let data = svc.data();
         let name = data.get("name").and_then(Value::as_str).unwrap_or(slug);
         let docker = data.get("docker").and_then(Value::as_object);
+        // No image means no container, so a bridge says nothing about the service.
+        if docker
+            .and_then(|d| d.get("image"))
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
+        {
+            continue;
+        }
         let host_net = docker
             .and_then(|d| d.get("network_mode"))
             .and_then(Value::as_str)

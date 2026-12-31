@@ -5616,12 +5616,12 @@
     "source": "b721dd13bb26"
   },
   "app.update.proxy_copy": {
-    "text": "Hoặc sao chép các dòng từ \"# BEGIN socket proxy policy\" đến \"# END socket proxy policy\", và các dòng CASHPILOT_PROXY_POLICY, từ",
-    "source": "663da6cdd44f"
+    "text": "Xem file compose của bản phát hành để biết image socket-proxy tương ứng:",
+    "source": "e3cd1884a181"
   },
   "app.update.proxy_policy": {
-    "text": "Chính sách của socket proxy cũ hơn mức worker này ({release}) cần, nên một số lệnh gọi Docker có thể bị từ chối. Cập nhật image không bao giờ thay đổi nó: nó nằm trong tệp compose của bạn. Hãy chạy lệnh này bên cạnh tệp compose, kiểm tra phần khác biệt, dùng tệp mới thay cho tệp của bạn, rồi chạy lệnh thứ hai (kèm -f của bạn nếu bạn có dùng):",
-    "source": "b2ee26fdf77a"
+    "text": "Image của proxy socket cũ hơn mức worker này ({release}) cần, nên một số lệnh gọi Docker có thể bị từ chối. Hãy thay toàn bộ dịch vụ cashpilot-socket-proxy trong file compose của bạn bằng dịch vụ tương ứng trong file compose của bản phát hành bên dưới. Định nghĩa 3.x (image codeswhat/sockguard, chính sách configs:, dòng bind mount SOCKGUARD_*) không thể khởi động trên image mới; UPGRADING.md có các bước thực hiện. Sau đó kéo image và tạo lại cả hai container:",
+    "source": "38385f41bb36"
   },
   "app.update.proxy_policy_unraid": {
     "text": "Image của proxy socket cũ hơn mức worker này ({release}) cần, nên một số lệnh gọi Docker có thể bị từ chối. Trong Unraid, chỉnh sửa container proxy socket CashPilotClub, đặt Repository thành giá trị bên dưới, xóa mọi Post Arguments của 3.x rồi nhấp Apply:",
@@ -5939,6 +5939,10 @@
     "text": "Hãy cài ứng dụng trên thiết bị của bạn, sau đó CashPilotClub sẽ tự động theo dõi thu nhập của bạn.",
     "source": "d4e3415006ef"
   },
+  "app.wiz.install_no_reader": {
+    "text": "Set it up with the provider's own instructions. CashPilotClub cannot read its balance, so check your earnings on the provider's dashboard.",
+    "source": "000000000000"
+  },
   "app.wiz.load_failed": {
     "text": "Không thể tải dịch vụ. API có đang chạy không?",
     "source": "0145550acbc6"
@@ -5998,6 +6002,10 @@
   "app.wiz.platform_only": {
     "text": "Chỉ dành cho {platforms} — có theo dõi thu nhập",
     "source": "32e4c4d21017"
+  },
+  "app.wiz.platform_only_no_reader": {
+    "text": "{platforms} only — check your earnings on the provider's dashboard",
+    "source": "000000000000"
   },
   "app.wiz.pool_html": {
     "text": "<strong>Pool được theo dõi.</strong> CashPilotClub không chạy máy đào nào cho pool này. Hãy trỏ máy đào của bạn tới pool, rồi lưu địa chỉ nhận thanh toán, và CashPilotClub sẽ đọc số dư mà pool đang giữ cho bạn.",
@@ -11112,12 +11120,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "Bỏ các thiết lập đã nhập cho {slug}? Các container đang chạy không bị động đến. Nhập lại cùng tệp sẽ khôi phục chúng.",
-    "source": "36276ae72fbf"
+    "text": "Bỏ các thiết lập đã nhập cho {slug}? Các container đang chạy không bị động đến. Nhập lại cùng file sẽ khôi phục những gì lấy từ file, nhưng mọi giá trị bạn đã tự nhập bằng tay phải được gõ lại.",
+    "source": "b26538bfde63"
   },
   "import.forget.done": {
-    "text": "Đã bỏ các thiết lập đã nhập cho {slug}. Nhập lại cùng tệp để khôi phục chúng.",
-    "source": "74083b28d036"
+    "text": "Đã bỏ các thiết lập đã nhập cho {slug}. Nhập lại cùng file để khôi phục những gì lấy từ file; mọi giá trị bạn đã tự nhập bằng tay phải được gõ lại.",
+    "source": "9493b6d06394"
   },
   "import.none": {
     "text": "Các file này không thiết lập dịch vụ nào mà CashPilotClub có thể chuyển sang.",

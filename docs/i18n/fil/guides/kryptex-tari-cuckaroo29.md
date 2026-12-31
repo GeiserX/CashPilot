@@ -1,11 +1,11 @@
 ---
-source_hash: 1a166efa0926
+source_hash: e40ca450e141
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
 [Gumawa ng Kryptex account](https://pool.kryptex.com/?ref=2444cca8). Gamitin ang mining username sa Profile.
 
-<small>Referral link: maaaring kumita ng komisyon mula rito ang maintainer ng CashPilot, na tumutulong para manatiling libre at maalagaan ang CashPilot.</small>
+<small>Referral link: maaaring kumita ng komisyon mula rito ang maintainer ng CashPilotClub.</small>
 
 Patakbuhin ang lolMiner sa iyong GPU para magmina ng Tari Cuckaroo29. Tingnan ang balanse sa dashboard ng Kryptex.
 

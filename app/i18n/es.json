@@ -5616,12 +5616,12 @@
     "source": "b721dd13bb26"
   },
   "app.update.proxy_copy": {
-    "text": "O copia las líneas desde «# BEGIN socket proxy policy» hasta «# END socket proxy policy», y las líneas de CASHPILOT_PROXY_POLICY, de",
-    "source": "663da6cdd44f"
+    "text": "Consulta en el archivo compose de la versión la imagen de socket-proxy correspondiente:",
+    "source": "e3cd1884a181"
   },
   "app.update.proxy_policy": {
-    "text": "La política del proxy del socket es más antigua de lo que necesita este worker ({release}), así que algunas llamadas a Docker pueden ser rechazadas. Una actualización de imagen nunca la cambia: está en tu archivo compose. Ejecuta esto junto a tu archivo compose, revisa las diferencias, usa el archivo nuevo en lugar del tuyo y luego ejecuta el segundo comando (con tu -f si usas uno):",
-    "source": "b2ee26fdf77a"
+    "text": "La imagen del proxy del socket es más antigua de lo que necesita este worker ({release}), así que algunas llamadas a Docker pueden ser rechazadas. Reemplaza el servicio cashpilot-socket-proxy completo de tu archivo compose por el del archivo compose de la versión que aparece abajo. Una definición de 3.x (imagen codeswhat/sockguard, configs: policy, línea de bind mount SOCKGUARD_*) no puede iniciarse con la imagen nueva; UPGRADING.md contiene los pasos. Luego descarga las imágenes y vuelve a crear ambos contenedores:",
+    "source": "38385f41bb36"
   },
   "app.update.proxy_policy_unraid": {
     "text": "La imagen del proxy del socket es más antigua de lo que necesita este worker ({release}), así que algunas llamadas a Docker pueden ser rechazadas. En Unraid, edita el contenedor del proxy del socket de CashPilotClub, establece Repository con el valor siguiente, elimina cualquier Post Arguments de 3.x y haz clic en Apply:",
@@ -5939,6 +5939,10 @@
     "text": "Instala la app en tu dispositivo y CashPilotClub hará el seguimiento de tus ganancias automáticamente.",
     "source": "d4e3415006ef"
   },
+  "app.wiz.install_no_reader": {
+    "text": "Set it up with the provider's own instructions. CashPilotClub cannot read its balance, so check your earnings on the provider's dashboard.",
+    "source": "000000000000"
+  },
   "app.wiz.load_failed": {
     "text": "No se pudieron cargar los servicios. ¿Está en marcha la API?",
     "source": "0145550acbc6"
@@ -5998,6 +6002,10 @@
   "app.wiz.platform_only": {
     "text": "Solo {platforms}: seguimiento de ganancias disponible",
     "source": "32e4c4d21017"
+  },
+  "app.wiz.platform_only_no_reader": {
+    "text": "{platforms} only — check your earnings on the provider's dashboard",
+    "source": "000000000000"
   },
   "app.wiz.pool_html": {
     "text": "<strong>Pool con seguimiento.</strong> CashPilotClub no ejecuta ningún minero para él. Apunta tu propio minero al pool, guarda tu dirección de pago y CashPilotClub leerá el saldo que el pool tiene para ti.",
@@ -11112,12 +11120,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "¿Olvidar los ajustes importados de {slug}? No se tocan los contenedores en ejecución. Si vuelves a importar el mismo archivo, se recuperan.",
-    "source": "36276ae72fbf"
+    "text": "¿Olvidar los ajustes importados de {slug}? No se tocan los contenedores en ejecución. Si vuelves a importar el mismo archivo, se recupera lo que venía del archivo, pero tendrás que volver a escribir los valores que hayas introducido a mano.",
+    "source": "b26538bfde63"
   },
   "import.forget.done": {
-    "text": "Se olvidaron los ajustes importados de {slug}. Vuelve a importar el mismo archivo para recuperarlos.",
-    "source": "74083b28d036"
+    "text": "Se olvidaron los ajustes importados de {slug}. Vuelve a importar el mismo archivo para recuperar lo que venía del archivo; tendrás que volver a escribir los valores que hayas introducido a mano.",
+    "source": "9493b6d06394"
   },
   "import.none": {
     "text": "Estos archivos no configuran ningún servicio que CashPilotClub pueda traer.",

@@ -5616,12 +5616,12 @@
     "source": "b721dd13bb26"
   },
   "app.update.proxy_copy": {
-    "text": "Oder kopiere die Zeilen von „# BEGIN socket proxy policy“ bis „# END socket proxy policy“ sowie die Zeilen mit CASHPILOT_PROXY_POLICY aus",
-    "source": "663da6cdd44f"
+    "text": "Das passende Socket-Proxy-Image findest du in der Compose-Datei des Releases:",
+    "source": "e3cd1884a181"
   },
   "app.update.proxy_policy": {
-    "text": "Die Richtlinie des Socket-Proxys ist älter, als dieser Worker ({release}) braucht, daher werden manche Docker-Aufrufe eventuell abgelehnt. Ein Image-Update ändert sie nie: Sie steht in deiner Compose-Datei. Führe dies neben deiner Compose-Datei aus, prüfe den Diff, verwende die neue Datei anstelle deiner und führe dann den zweiten Befehl aus (mit deinem -f, falls du eines nutzt):",
-    "source": "b2ee26fdf77a"
+    "text": "Das Socket-Proxy-Image ist älter, als dieser Worker ({release}) es braucht, daher können einige Docker-Aufrufe abgelehnt werden. Ersetze den gesamten Dienst cashpilot-socket-proxy in deiner Compose-Datei durch den aus der unten genannten Compose-Datei des Releases. Eine 3.x-Definition (Image codeswhat/sockguard, Richtlinie unter configs:, Bind-Mount-Zeile mit SOCKGUARD_*) kann mit dem neuen Image nicht starten; die Schritte stehen in UPGRADING.md. Führe danach den Pull aus und erstelle beide Container neu:",
+    "source": "38385f41bb36"
   },
   "app.update.proxy_policy_unraid": {
     "text": "Das Socket-Proxy-Image ist älter, als dieser Worker ({release}) es braucht, daher können einige Docker-Aufrufe abgelehnt werden. Bearbeite in Unraid den CashPilotClub-Socket-Proxy-Container, setze Repository auf den Wert unten, entferne alle 3.x-Post Arguments und klicke auf Apply:",
@@ -5939,6 +5939,10 @@
     "text": "Installiere die App auf deinem Gerät, dann erfasst CashPilotClub deine Einnahmen automatisch.",
     "source": "d4e3415006ef"
   },
+  "app.wiz.install_no_reader": {
+    "text": "Set it up with the provider's own instructions. CashPilotClub cannot read its balance, so check your earnings on the provider's dashboard.",
+    "source": "000000000000"
+  },
   "app.wiz.load_failed": {
     "text": "Dienste konnten nicht geladen werden. Läuft die API?",
     "source": "0145550acbc6"
@@ -5998,6 +6002,10 @@
   "app.wiz.platform_only": {
     "text": "Nur {platforms} – Erfassung der Einnahmen verfügbar",
     "source": "32e4c4d21017"
+  },
+  "app.wiz.platform_only_no_reader": {
+    "text": "{platforms} only — check your earnings on the provider's dashboard",
+    "source": "000000000000"
   },
   "app.wiz.pool_html": {
     "text": "<strong>Erfasster Pool.</strong> CashPilotClub betreibt dafür keinen Miner. Richte deinen eigenen Miner auf den Pool aus und speichere dann deine Auszahlungsadresse; CashPilotClub liest das Guthaben, das der Pool für dich hält.",
@@ -11112,12 +11120,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "Die importierten Einstellungen für {slug} vergessen? Laufende Container werden nicht angetastet. Wenn du dieselbe Datei erneut importierst, kommen sie zurück.",
-    "source": "36276ae72fbf"
+    "text": "Die importierten Einstellungen für {slug} vergessen? Laufende Container werden nicht angetastet. Wenn du dieselbe Datei erneut importierst, kommt zurück, was aus der Datei stammt, aber alle von Hand eingegebenen Werte musst du neu eingeben.",
+    "source": "b26538bfde63"
   },
   "import.forget.done": {
-    "text": "Die importierten Einstellungen für {slug} wurden vergessen. Importiere dieselbe Datei erneut, um sie zurückzuholen.",
-    "source": "74083b28d036"
+    "text": "Die importierten Einstellungen für {slug} wurden vergessen. Importiere dieselbe Datei erneut, um zurückzuholen, was aus der Datei stammt; alle von Hand eingegebenen Werte musst du neu eingeben.",
+    "source": "9493b6d06394"
   },
   "import.none": {
     "text": "Diese Dateien richten keinen Dienst ein, den CashPilotClub übernehmen kann.",

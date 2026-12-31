@@ -5616,12 +5616,12 @@
     "source": "b721dd13bb26"
   },
   "app.update.proxy_copy": {
-    "text": "หรือคัดลอกบรรทัดตั้งแต่ “# BEGIN socket proxy policy” ถึง “# END socket proxy policy” และบรรทัด CASHPILOT_PROXY_POLICY จาก",
-    "source": "663da6cdd44f"
+    "text": "ดูอิมเมจ socket-proxy ที่ตรงกันได้ในไฟล์ compose ของรุ่นนี้:",
+    "source": "e3cd1884a181"
   },
   "app.update.proxy_policy": {
-    "text": "นโยบายของ socket proxy เก่ากว่าที่เวิร์กเกอร์นี้ ({release}) ต้องการ การเรียก Docker บางรายการจึงอาจถูกปฏิเสธ การอัปเดตอิมเมจไม่เคยเปลี่ยนนโยบายนี้ เพราะนโยบายอยู่ในไฟล์ compose ของคุณ โปรดรันคำสั่งนี้ข้างไฟล์ compose ตรวจสอบ diff ใช้ไฟล์ใหม่แทนไฟล์เดิม แล้วรันคำสั่งที่สอง (พร้อม -f หากใช้):",
-    "source": "b2ee26fdf77a"
+    "text": "อิมเมจของ socket proxy เก่ากว่าที่เวิร์กเกอร์นี้ ({release}) ต้องการ การเรียก Docker บางรายการจึงอาจถูกปฏิเสธ โปรดแทนที่บริการ cashpilot-socket-proxy ทั้งหมดในไฟล์ compose ของคุณด้วยบริการเดียวกันจากไฟล์ compose ของรุ่นด้านล่าง คำจำกัดความแบบ 3.x (อิมเมจ codeswhat/sockguard, นโยบายใน configs:, บรรทัด bind mount ของ SOCKGUARD_*) เริ่มทำงานบนอิมเมจใหม่ไม่ได้ ดูขั้นตอนได้ใน UPGRADING.md จากนั้นดึงอิมเมจและสร้างคอนเทนเนอร์ทั้งสองใหม่:",
+    "source": "38385f41bb36"
   },
   "app.update.proxy_policy_unraid": {
     "text": "อิมเมจของพร็อกซีซ็อกเก็ตเก่ากว่าที่ worker นี้ ({release}) ต้องการ จึงอาจมีการเรียก Docker บางครั้งถูกปฏิเสธ ใน Unraid ให้แก้ไขคอนเทนเนอร์พร็อกซีซ็อกเก็ต CashPilotClub ตั้งค่า Repository เป็นค่าด้านล่าง ลบ Post Arguments ของ 3.x ออก แล้วคลิก Apply:",
@@ -5939,6 +5939,10 @@
     "text": "ติดตั้งแอปบนอุปกรณ์ของคุณ แล้ว CashPilotClub จะติดตามรายได้ให้โดยอัตโนมัติ",
     "source": "d4e3415006ef"
   },
+  "app.wiz.install_no_reader": {
+    "text": "Set it up with the provider's own instructions. CashPilotClub cannot read its balance, so check your earnings on the provider's dashboard.",
+    "source": "000000000000"
+  },
   "app.wiz.load_failed": {
     "text": "โหลดบริการไม่ได้ API ทำงานอยู่หรือไม่?",
     "source": "0145550acbc6"
@@ -5998,6 +6002,10 @@
   "app.wiz.platform_only": {
     "text": "เฉพาะ {platforms} เท่านั้น — ติดตามรายได้ได้",
     "source": "32e4c4d21017"
+  },
+  "app.wiz.platform_only_no_reader": {
+    "text": "{platforms} only — check your earnings on the provider's dashboard",
+    "source": "000000000000"
   },
   "app.wiz.pool_html": {
     "text": "<strong>พูลที่ติดตาม</strong> CashPilotClub ไม่ได้รันโปรแกรมขุดสำหรับพูลนี้ ให้ชี้โปรแกรมขุดของคุณเองไปที่พูล แล้วบันทึกที่อยู่รับการจ่ายเงินของคุณ จากนั้น CashPilotClub จะอ่านยอดคงเหลือที่พูลถือไว้ให้คุณ",
@@ -11112,12 +11120,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "ลืมการตั้งค่าที่นำเข้าสำหรับ {slug} หรือไม่? คอนเทนเนอร์ที่กำลังทำงานจะไม่ได้รับผลกระทบ นำเข้าไฟล์เดิมอีกครั้งเพื่อเรียกคืน",
-    "source": "36276ae72fbf"
+    "text": "ลืมการตั้งค่าที่นำเข้าสำหรับ {slug} หรือไม่? คอนเทนเนอร์ที่กำลังทำงานจะไม่ได้รับผลกระทบ การนำเข้าไฟล์เดิมอีกครั้งจะเรียกคืนค่าที่มาจากไฟล์ แต่ค่าที่ป้อนด้วยตนเองจะต้องพิมพ์ใหม่",
+    "source": "b26538bfde63"
   },
   "import.forget.done": {
-    "text": "ลืมการตั้งค่าที่นำเข้าสำหรับ {slug} แล้ว นำเข้าไฟล์เดิมอีกครั้งเพื่อเรียกคืน",
-    "source": "74083b28d036"
+    "text": "ลืมการตั้งค่าที่นำเข้าสำหรับ {slug} แล้ว นำเข้าไฟล์เดิมอีกครั้งเพื่อเรียกคืนค่าที่มาจากไฟล์ ส่วนค่าที่ป้อนด้วยตนเองจะต้องพิมพ์ใหม่",
+    "source": "9493b6d06394"
   },
   "import.none": {
     "text": "ไฟล์เหล่านี้ไม่ได้ตั้งค่าบริการใดที่ CashPilotClub นำมาได้",

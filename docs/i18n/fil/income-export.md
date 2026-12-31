@@ -1,5 +1,5 @@
 ---
-source_hash: 345ff0f4f61d
+source_hash: b8e19091a168
 ---
 # Export ng kita para sa buwis { #income-export-for-taxes }
 
@@ -81,7 +81,7 @@ Gawa-gawang halaga ang ginagamit ng halimbawa.
 | Fee Amount, Fee Currency | Blangko. Hindi nagtatala ng mga fee ang CashPilotClub. |
 | Net Worth Amount, Net Worth Currency | Ang value sa currency na pinili mo. Kung wala ang rate na iyon, nasa USD ang value. Parehong blangko ang mga ito kapag walang presyo ang coin, at gagamitin ng Koinly ang sarili nitong presyo. May value lang ang buwanang row kapag bawat reading dito ay may value sa parehong currency. |
 | Tag | mining para sa mga serbisyong mining, reward para sa mga serbisyong DePIN, at other income para sa mga serbisyong bandwidth, storage at compute. Binibilang ng Koinly ang tatlong ito bilang kita. |
-| Description | CashPilot, ang ID ng serbisyo, at ang paraan ng payout o ang buwang sakop ng row, mula sa una hanggang sa huling araw nito. |
+| Description | `CashPilot:`, ang ID ng serbisyo, at ang paraan ng payout o ang buwang sakop ng row, mula sa una hanggang sa huling araw nito. |
 | TxHash | Blangko. Hindi nagtatala ng mga transaction hash ang CashPilotClub. |
 
 Pinepresyuhan ng Koinly ang tax report ayon sa bilang ng mga transaksyon sa isang tax year: hanggang 100, 1,000, 3,000 o 10,000. [Mga tax plan ng Koinly](https://support.koinly.io/en/articles/9856841-tax-plans) Dumarating ang mga reading ng kita nang mga isang beses sa isang araw para sa bawat serbisyo, kaya kung isang row bawat reading, aabot sa mga 3,650 row sa isang taon ang 10 serbisyo. Dahil dito, may isang row ang accrual file para sa bawat buwan, serbisyo, coin at kind: mga 120 row sa isang taon para sa 10 serbisyo. Nakukuha ng bawat reading ang value ng sarili nitong araw bago ito idagdag ng CashPilotClub sa buwan. Kapag may value ang bawat reading, pareho kung gayon ang kabuuang value ng buwan sa nasa CashPilotClub CSV. Ang kapalit ay ang petsa: nakikita ng Koinly na dumating ang mga coin sa huling araw ng buwan. Gamitin ang CashPilotClub CSV kung kailangan mong iulat ang bawat natanggap sa sarili nitong araw.
@@ -149,4 +149,4 @@ I-convert ang mga income row sa regular na CSV format ng CoinTracking. Kailangan
 
 Itakda ang Type sa Income o Mining ayon sa angkop. I-map ang amount sa Buy Amount, ang coin sa Buy Currency at ang service sa Comment. Iwanang blangko ang mga field na Sell. I-format ang Date bilang DD.MM.YYYY HH:MM:SS. Ang araw (UTC) ang ibinibigay ng export, kaya gamitin ang 00:00:00 para sa oras. Gamitin ang mga label ng type para sa wika ng iyong account. [Regular na CSV format ng CoinTracking](https://cointracking.freshdesk.com/en/support/solutions/articles/29000038366-how-can-i-import-2gether-csv-data-into-cointracking-)
 
-Wala ka pang CoinTracking account? Binibigyan ka ng signup link na ito ng 10% diskwento sa bawat bayad na plan: https://cointracking.info?ref=G962413. Referral link: maaaring makatanggap ng komisyon ang CashPilotClub nang walang dagdag na gastos sa iyo.
+Wala ka pang CoinTracking account? Binibigyan ka ng signup link na ito ng 10% diskwento sa bawat bayad na plan: <https://cointracking.info?ref=G962413>. Referral link: maaaring makatanggap ng komisyon ang CashPilotClub nang walang dagdag na gastos sa iyo.

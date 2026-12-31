@@ -1,5 +1,5 @@
 ---
-source_hash: abde8791195b
+source_hash: 52ef696e0271
 ---
 # Bekleyen para: kazancınızı kaybetmeden önce hatırlatmalar { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -12,7 +12,11 @@ bildirim kanallarınız da her son tarihten önce bir anlık bildirim alır. Bir
 gibi sabit tarihli bir hatırlatma, panodaki zil simgesinde de görünür.
 
 CashPilotClub sizin adınıza hiçbir zaman talep veya para çekme işlemi yapmaz. Her hatırlatma
-sağlayıcının kendi sayfasına bağlantı verir ve işlemi orada siz yaparsınız.
+sağlayıcının kendi sayfasına bağlantı verir ve işlemi orada siz yaparsınız. Bunun iki istisnası
+vardır; ikisi de yalnızca sağlayıcının koşulları izin verdiğinde geçerlidir ve ikisi de
+[Günlük ödüller](daily-rewards.md) sayfasında açıklanır: sahibin Daily rewards (Günlük ödüller)
+panelinden talep ettiği bir ödül ve sahip o hizmet için otomatik talebi açtıktan sonra
+CashPilotClub uygulamasının kendiliğinden talep ettiği bir ödül.
 
 ## Neleri hatırlatır { #what-it-reminds-you-about }
 
@@ -63,7 +67,7 @@ Zil simgesi iki tür hatırlatma gösterir:
 - **Son tarihler.** Grass talebi gibi sabit tarihli bir katalog kuralı, ilk uyarısından tarih
   geçene kadar görünür. Panoyu görebilen herkes onu görür. Oradaki **Done** (Tamamlandı),
   Money waiting (Bekleyen para) içindeki **Done** (Tamamlandı) ile aynıdır: hatırlatmayı hane
-  halkı için gizler. Money waiting (Bekleyen para) içindeki Snooze (Ertele) ve **Mute** (Sessize al) onu zil simgesinde de gizler.
+  halkı için gizler. Money waiting (Bekleyen para) içindeki **Snooze** (Ertele) ve **Mute** (Sessize al) onu zil simgesinde de gizler.
 - **Gelir dışa aktarımınız.** Yalnızca sahipler görür, çünkü dışa aktarımı yalnızca sahipler
   indirebilir. **Dismiss** (Kapat) onu sonraki yılın Ocak ayına kadar gizler.
 

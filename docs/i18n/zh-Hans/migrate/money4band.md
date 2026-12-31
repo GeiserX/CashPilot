@@ -1,5 +1,5 @@
 ---
-source_hash: 2613ea1f8131
+source_hash: 535b9e46d0c9
 ---
 # 从 money4band 迁移 { #moving-from-money4band }
 
@@ -115,6 +115,11 @@ CashPilotClub 无法读取加密后的文件。请在 money4band 文件夹中运
 账户登录信息，所以 CashPilotClub 也会填写它们的收益凭据，除非你
 已经在 **Settings** (设置) 中设置过。对于其他每个服务，请在
 **Settings > Earnings collection** (设置 > 收益采集) 中添加收益登录信息。
+
+导入的登录信息会被保存，但暂时不会使用，因为还没有经过任何检查。
+当你部署该服务，或者在 **Settings > Earnings collection** (设置 > 收益采集) 中
+该服务的卡片上按下 **Save** (保存) 时，采集才会开始。在此之前，卡片会显示
+**Imported, waiting** (已导入，等待中)。
 
 ## Mysterium { #mysterium }
 

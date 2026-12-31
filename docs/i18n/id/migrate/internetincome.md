@@ -1,5 +1,5 @@
 ---
-source_hash: 0b24b192910a
+source_hash: c9e79b95d679
 ---
 # Pindah dari InternetIncome { #moving-from-internetincome }
 
@@ -109,6 +109,11 @@ Untuk Honeygain, IPRoyal Pawns, dan Bitping, login kontainer juga merupakan logi
 akun, sehingga CashPilotClub juga mengisi kredensial penghasilannya, kecuali Anda
 sudah menyetelnya di **Settings** (Pengaturan). Untuk setiap layanan lain, tambahkan login penghasilan
 di **Settings > Earnings collection** (Pengaturan > Pengumpulan penghasilan).
+
+Login yang diimpor sudah disimpan tetapi belum dipakai, karena belum ada yang memeriksanya.
+Pengumpulan dimulai saat Anda menerapkan layanan itu, atau saat Anda menekan **Save** (Simpan) di
+kartunya di **Settings > Earnings collection** (Pengaturan > Pengumpulan penghasilan). Sampai saat itu, kartu tersebut menampilkan
+**Imported, waiting** (Diimpor, menunggu).
 
 ## Mysterium { #mysterium }
 

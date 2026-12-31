@@ -89,7 +89,7 @@ The new name follows the registration rule: 3 to 32 letters, digits, `_` or `-`.
 docker exec cashpilot-ui python -m app.users rotate-session-key && docker restart cashpilot-ui
 ```
 
-After the restart every browser is signed out, and everyone signs in again with their password. Saved credentials are not affected. If you set `CASHPILOT_SECRET_KEY` or `CASHPILOT_SECRET_KEY_FILE` yourself, the command refuses and writes nothing: put a new random value there and recreate the container instead. A `docker run` from the image does not see those variables and cannot refuse, so use `docker exec` on the UI container.
+After the restart every browser is signed out, and everyone signs in again with their password. Saved credentials are not affected. If you set `CASHPILOT_SECRET_KEY` or `CASHPILOT_SECRET_KEY_FILE` yourself, the command refuses and writes nothing: instead, put a new random value in `CASHPILOT_SECRET_KEY`, or in the file that `CASHPILOT_SECRET_KEY_FILE` names, and recreate the container. A `docker run` from the image does not see those variables and cannot refuse, so use `docker exec` on the UI container.
 
 A new key ends forged cookies, but not what the attacker did while they were in. Two more steps:
 

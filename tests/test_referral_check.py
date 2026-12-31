@@ -13,6 +13,8 @@ import pathlib
 import subprocess
 import sys
 
+import pytest
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 _spec = importlib.util.spec_from_file_location("referral_check", ROOT / "scripts" / "referral_check.py")
@@ -307,3 +309,51 @@ class TestTheTypedCode:
         for slug in ("dawn", "gradient"):
             ref = services[slug]["referral"]
             assert ref.get("code_entry") == ref["code"], slug
+
+
+# An address that no browser can open earns nothing, with or without a code in it.
+BAD_ADDRESSES = {
+    "http": "http://example.com",
+    "no host": "https://:443",
+    "a host with no dot": "https://example",
+    "an IPv4 address out of range": "https://999.999.999.999",
+    "a host that ends in a number": "https://example.123",
+    "a label that ends in a hyphen": "https://example-.com",
+    "a port that is no port": "https://example.com:99999",
+    "a space in the host": "https://exam ple.com",
+}
+GOOD_ADDRESSES = {
+    "an international name": "https://bücher.example",
+    "a trailing dot": "https://example.com.",
+    "a port": "https://example.com:8443",
+    "an IPv4 address": "https://192.0.2.1",
+    "digits and hyphens in the host": "https://4-you.example2.com",
+}
+
+
+class TestTheLinkIsUsable:
+    """scripts/check_catalog_intake.py uses the same two checks."""
+
+    @pytest.mark.parametrize("address", BAD_ADDRESSES.values(), ids=BAD_ADDRESSES)
+    def test_an_address_that_does_not_open_fails(self, address):
+        ref = {"signup_url": f"{address}/?ref=abc", "code": "abc", "program": True}
+        assert any("not a usable https:// link" in e for e in referral_check.audit([_svc(referral=ref)])["errors"])
+
+    @pytest.mark.parametrize("address", GOOD_ADDRESSES.values(), ids=GOOD_ADDRESSES)
+    def test_a_near_miss_passes(self, address):
+        ref = {"signup_url": f"{address}/?ref=abc", "code": "abc", "program": True}
+        assert referral_check.audit([_svc(referral=ref)]) == {"errors": [], "actions": [], "unknowns": []}
+
+    def test_a_link_that_does_not_parse_is_not_usable(self):
+        assert not referral_check.is_https_url("https://[example.com/")
+
+    @pytest.mark.parametrize("code", ["PROMO-CODE-PENDING", "TODO", "pending"])
+    def test_a_placeholder_code_fails(self, code):
+        ref = {"signup_url": f"https://example.com/?ref={code}", "code": code, "code_entry": code, "program": True}
+        errors = referral_check.audit([_svc(referral=ref)])["errors"]
+        for key in ("code", "code_entry"):
+            assert any(f"referral.{key} is a placeholder" in e for e in errors), key
+
+    def test_a_real_code_that_holds_a_placeholder_passes(self):
+        ref = {"signup_url": "https://example.com/?ref=SPENDING-1", "code": "SPENDING-1", "program": True}
+        assert referral_check.audit([_svc(referral=ref)]) == {"errors": [], "actions": [], "unknowns": []}

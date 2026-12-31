@@ -5616,12 +5616,12 @@
     "source": "b721dd13bb26"
   },
   "app.update.proxy_copy": {
-    "text": "أو انسخ الأسطر من \"# BEGIN socket proxy policy\" إلى \"# END socket proxy policy\"، وأسطر CASHPILOT_PROXY_POLICY، من",
-    "source": "663da6cdd44f"
+    "text": "راجع ملف compose الخاص بالإصدار لمعرفة صورة وكيل المقبس المطابقة:",
+    "source": "e3cd1884a181"
   },
   "app.update.proxy_policy": {
-    "text": "سياسة بروكسي المقبس أقدم مما يحتاجه هذا العامل ({release})، لذا قد تُرفض بعض استدعاءات Docker. تحديث صورة الحاوية لا يغيّرها أبدًا: فهي موجودة في ملف compose الخاص بك. شغّل هذا بجوار ملف compose، وراجع الفروق، واستخدم الملف الجديد مكان ملفك، ثم شغّل الأمر الثاني (مع -f الخاص بك إن كنت تستخدمه):",
-    "source": "b2ee26fdf77a"
+    "text": "صورة وكيل المقبس أقدم مما يحتاجه هذا العامل ({release})، لذلك قد تُرفض بعض استدعاءات Docker. استبدل خدمة cashpilot-socket-proxy بالكامل في ملف compose الخاص بك بالخدمة الموجودة في ملف compose الخاص بالإصدار أدناه. لا يمكن لتعريف 3.x (صورة codeswhat/sockguard، وسياسة configs: policy، وسطر bind-mount الخاص بـ SOCKGUARD_*) أن يبدأ على الصورة الجديدة؛ تجد الخطوات في UPGRADING.md. ثم نزّل صورتي الحاويتين وأعد إنشاء كلتيهما:",
+    "source": "38385f41bb36"
   },
   "app.update.proxy_policy_unraid": {
     "text": "صورة وكيل المقبس أقدم مما يحتاجه هذا العامل ({release})، لذلك قد تُرفض بعض استدعاءات Docker. في Unraid، عدّل حاوية وكيل المقبس CashPilotClub، واضبط Repository على القيمة أدناه، وأزل أي Post Arguments من 3.x، ثم انقر فوق Apply:",
@@ -5939,6 +5939,10 @@
     "text": "ثبّت التطبيق على جهازك، وبعدها سيتتبّع CashPilotClub أرباحك تلقائيًا.",
     "source": "d4e3415006ef"
   },
+  "app.wiz.install_no_reader": {
+    "text": "Set it up with the provider's own instructions. CashPilotClub cannot read its balance, so check your earnings on the provider's dashboard.",
+    "source": "000000000000"
+  },
   "app.wiz.load_failed": {
     "text": "تعذّر تحميل الخدمات. هل واجهة API تعمل؟",
     "source": "0145550acbc6"
@@ -5998,6 +6002,10 @@
   "app.wiz.platform_only": {
     "text": "{platforms} فقط؛ تتبّع الأرباح متاح",
     "source": "32e4c4d21017"
+  },
+  "app.wiz.platform_only_no_reader": {
+    "text": "{platforms} only — check your earnings on the provider's dashboard",
+    "source": "000000000000"
   },
   "app.wiz.pool_html": {
     "text": "<strong>مجمّع تعدين متتبَّع.</strong> لا يشغّل CashPilotClub أي مُعدِّن له. وجّه المُعدِّن الخاص بك إلى المجمّع، ثم احفظ عنوان الدفعة الخاص بك، فيقرأ CashPilotClub الرصيد الذي يحتفظ به المجمّع لك.",
@@ -11112,12 +11120,12 @@
     "source": "abc7e9892806"
   },
   "import.forget.confirm": {
-    "text": "نسيان الإعدادات المستوردة لـ {slug}؟ لا تُمسّ الحاويات العاملة. استيراد الملف نفسه مرة أخرى يعيدها.",
-    "source": "36276ae72fbf"
+    "text": "نسيان الإعدادات المستوردة لـ {slug}؟ لا تُمسّ الحاويات العاملة. استيراد الملف نفسه مرة أخرى يعيد ما جاء من الملف، لكن أي قيم أدخلتها يدويًا يجب كتابتها من جديد.",
+    "source": "b26538bfde63"
   },
   "import.forget.done": {
-    "text": "نُسيت الإعدادات المستوردة لـ {slug}. استورد الملف نفسه مرة أخرى لاستعادتها.",
-    "source": "74083b28d036"
+    "text": "نُسيت الإعدادات المستوردة لـ {slug}. استورد الملف نفسه مرة أخرى لاستعادة ما جاء من الملف؛ أما أي قيم أدخلتها يدويًا فيجب كتابتها من جديد.",
+    "source": "9493b6d06394"
   },
   "import.none": {
     "text": "لا تُعِدّ هذه الملفات أي خدمة يمكن لـ CashPilotClub نقلها.",

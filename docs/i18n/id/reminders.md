@@ -1,5 +1,5 @@
 ---
-source_hash: abde8791195b
+source_hash: 52ef696e0271
 ---
 # Uang yang menunggu: pengingat sebelum Anda kehilangan penghasilan { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -12,7 +12,11 @@ saluran notifikasi Anda mendapat push sebelum setiap tenggat. Pengingat dengan
 tanggal tetap, seperti jendela klaim, juga muncul di ikon lonceng dasbor.
 
 CashPilotClub tidak pernah melakukan klaim atau menarik dana apa pun atas nama Anda. Setiap pengingat menautkan ke
-halaman milik penyedia itu sendiri, dan Anda bertindak di sana.
+halaman milik penyedia itu sendiri, dan Anda bertindak di sana. Ada dua pengecualian, keduanya
+hanya jika ketentuan penyedia mengizinkannya dan keduanya dijelaskan di
+[Imbalan harian](daily-rewards.md): imbalan yang diklaim pemilik dari panel Daily
+rewards (Imbalan harian), dan imbalan yang diklaim sendiri oleh CashPilotClub setelah pemilik mengaktifkan
+klaim otomatis untuk layanan itu.
 
 ## Apa yang diingatkannya { #what-it-reminds-you-about }
 

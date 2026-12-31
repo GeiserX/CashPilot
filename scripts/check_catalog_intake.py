@@ -49,13 +49,16 @@ import re
 import subprocess
 import sys
 from datetime import date
-from urllib.parse import urlsplit
 
 import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from referral_check import code_attributes_url  # noqa: E402  (one anchoring rule for both checks)
+from referral_check import (  # noqa: E402  (one rule for both checks)
+    code_attributes_url,
+    is_https_url,
+    placeholder_problems,
+)
 
 BASELINE = ROOT / "scripts" / "catalog_intake_baseline.txt"
 
@@ -71,13 +74,6 @@ PLATFORM = re.compile(r"linux/[a-z0-9]+(?:/v[0-9]+)?")
 
 #: A digest-pinned reference: anything, then @sha256: and 64 hex digits.
 _DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
-
-
-def _https(value: object) -> bool:
-    if not isinstance(value, str):
-        return False
-    parts = urlsplit(value.strip())
-    return parts.scheme == "https" and bool(parts.netloc)
 
 
 def _iso_date(value: object) -> bool:
@@ -145,7 +141,7 @@ def terms_findings(terms: object) -> list[str]:
     unknown = sorted(str(k) for k in terms if k not in TERMS_KEYS)
     if unknown:
         out.append(f"terms has unknown keys {unknown}; it takes {sorted(TERMS_KEYS)}")
-    if not _https(terms.get("url")):
+    if not is_https_url(terms.get("url")):
         out.append("terms.url must be the provider's own https:// terms page")
     if not _iso_date(terms.get("checked")):
         out.append('terms.checked must be the quoted date the terms were read, "YYYY-MM-DD"')
@@ -177,6 +173,7 @@ def intake_findings(data: dict, guides_dir: pathlib.Path, *, new: bool = True) -
     if not isinstance(ref, dict):
         out.append("referral must be a mapping")
         ref = {}
+    out += placeholder_problems(ref)
     program = ref.get("program")
     if program is not True and program is not False:
         out.append("referral.program must say true or false: check whether the provider runs a referral programme")
@@ -186,7 +183,7 @@ def intake_findings(data: dict, guides_dir: pathlib.Path, *, new: bool = True) -
             "a bare sign-up link pays nobody, so get the code before the entry ships"
         )
     elif program is True:
-        if not _https(ref.get("signup_url")):
+        if not is_https_url(ref.get("signup_url")):
             out.append("referral.signup_url must be an https:// link")
         elif not code_attributes_url(str(ref.get("code")), str(ref.get("signup_url"))):
             out.append(
@@ -206,7 +203,7 @@ def intake_findings(data: dict, guides_dir: pathlib.Path, *, new: bool = True) -
         out.append("terms is missing: record terms.url, terms.checked and the VM verdict terms.vm")
     out.extend(terms_findings(data.get("terms")))
 
-    if not _https(data.get("website")):
+    if not is_https_url(data.get("website")):
         out.append("website must be an https:// URL")
     cashout = data.get("cashout")
     if not isinstance(cashout, dict) or cashout.get("method") not in CASHOUT_METHODS:

@@ -1,13 +1,15 @@
 ---
-source_hash: 394dce27a20d
+source_hash: e458c584526e
 ---
 # 시작하기 { #getting-started }
 
 ## 사전 요구 사항 { #prerequisites }
 
 - **Docker**와 **Compose v2 플러그인 2.24.0 이상 버전**이 필요합니다.
-  `docker compose version`으로 확인합니다. 이전 버전은 compose 파일 안의 인라인 설정을
-  읽지 못합니다. Docker Desktop에는 이 플러그인이 포함되어 있습니다. Linux의 기본
+  `docker compose version`으로 확인합니다. 이전 버전은 `.env` 파일을 선택 사항으로 만드는
+  줄에서 멈춥니다. 예를 들어 Synology NAS에서처럼 2.20.1~2.23.3 버전을 사용 중이라면
+  [이전 버전용 파일](older-docker-compose.md)을 사용하십시오.
+  Docker Desktop에는 이 플러그인이 포함되어 있습니다. Linux의 기본
   Docker Engine에서는 Docker의 패키지 저장소에서 설치합니다
   (<https://docs.docker.com/compose/install/linux/>). Colima를 사용하는 macOS에서는
   Homebrew로 설치한 다음 Docker 플러그인으로 연결합니다:
@@ -40,20 +42,19 @@ source_hash: 394dce27a20d
 
 Bash에서 [파일을 검증하는 Docker 설치 명령](https://github.com/GeiserX/CashPilot#quick-start)을 실행하세요. 이 명령은 `cashpilot` 폴더를 만들고 앱을 시작합니다. 이후 Compose 명령은 이 폴더에서 실행하세요.
 
-이 명령은 장기 실행 컨테이너 세 개를 시작합니다. 그 전에 일회성
-`cashpilot-migrate`가 `up`할 때마다 실행되고 코드 0으로 종료되므로,
-`docker compose ps -a`에는 `Exited (0)`으로 표시됩니다. 이는 정상입니다.
+이 명령은 장기 실행 컨테이너 세 개를 시작합니다.
 
 | 컨테이너 | 포트 | 용도 |
 |-----------|------|---------|
-| **cashpilot-migrate** | 없음 | 한 번 실행되고 종료됩니다. 이전 릴리스가 만든 데이터를 소켓 프록시가 허용하는 볼륨으로 옮기며, 새 설치에서는 할 일이 없습니다 |
-| **cashpilot-ui** | 8080 | 웹 대시보드, 수익 수집, 서비스 카탈로그 |
+| **cashpilot-ui** | 8080 (8443은 선택 사항) | 웹 대시보드, 수익 수집, 서비스 카탈로그. 포트 8443은 선택적으로 켜는 [플릿 포트](fleet.md#the-fleet-port)입니다(원격 머신을 쓰려면 `docker-compose.yml`에서 주석을 해제하십시오). TLS 전용이며 대시보드는 절대 제공하지 않습니다 |
 | **cashpilot-worker** | 8081 | 서비스 컨테이너를 배포하고 모니터링하는 Docker 에이전트 |
 | **cashpilot-socket-proxy** | 없음 | Docker 소켓을 보유하고 워커에게 필터링된 사본을 제공합니다([보안 기본값](security-defaults.md)) |
 
 ### 2. 대시보드 열기 { #2-open-the-dashboard }
 
 브라우저에서 [http://localhost:8080](http://localhost:8080)으로 이동합니다. 아직 계정이 없으므로 환영 페이지가 열리며, 이 페이지에서 소유자 계정을 만듭니다.
+
+헤드리스 서버에서 대시보드는 서버의 루프백에서만 수신합니다. 먼저 사용자의 컴퓨터에서 터널을 연 다음, 그 컴퓨터에서 `http://localhost:8080`으로 이동하십시오: `ssh -L 8080:localhost:8080 <your-server>`.
 
 !!! tip "포트 8080이 이미 사용 중입니까?"
     compose 파일을 편집하는 대신 `docker-compose.yml` 옆의 `.env` 파일에서
@@ -73,6 +74,9 @@ Bash에서 [파일을 검증하는 Docker 설치 명령](https://github.com/Geis
     `8080:8080`이 하드코딩되어 있어 이 변수를 무시합니다. 현재 파일을 내려받거나,
     직접 편집한 포트 매핑을 유지하십시오. 앱 내 업데이트는 그것도 허용합니다.
 
+네트워크의 다른 기기에서 접속하려면 [대시보드를 LAN 주소에 바인딩하기](configuration.md#bind-the-dashboard-to-a-lan-address) 또는
+[Caddy나 nginx로 대시보드 HTTPS 사용하기](configuration.md#dashboard-https-with-caddy-or-nginx)를 참고하십시오.
+
 !!! warning "최초 실행 설정 토큰 필요"
     처음 시작할 때 CashPilotClub은 일회용 설정 토큰을 생성하여 **cashpilot-ui** 컨테이너 로그에 출력합니다:
 
@@ -83,9 +87,10 @@ Bash에서 [파일을 검증하는 Docker 설치 명령](https://github.com/Geis
     다음과 같은 줄을 찾으십시오:
 
     ```
-    FIRST-RUN SETUP: no account exists yet. Open /register and enter this
-    one-time setup token to create the owner account: <token>
+    Setup token to create the owner account: <token>  (first run: ...)
     ```
+
+    그 줄만 출력하려면 다음을 실행하십시오: `docker compose logs cashpilot-ui | grep "Setup token"`.
 
     환영 페이지의 **Owner account** (소유자 계정) 단계에 있는 **Setup token** (설정 토큰) 필드에 이 토큰을 사용자 이름, 비밀번호와 함께 복사해 넣어 첫 번째 (소유자) 계정을 만듭니다. 이 토큰은 로그에만 표시되고 URL에는 절대 나타나지 않으며, 소유자 계정이 생기면 영구히 폐기됩니다.
 
@@ -148,7 +153,7 @@ graph LR
 | `CASHPILOT_API_KEY` | -- | UI의 등록 키와 일치해야 합니다. 등록할 때만 필요하며, 그 뒤 워커는 자체 키를 사용합니다 |
 | `CASHPILOT_WORKER_NAME` | *(호스트 이름)* | 플릿 대시보드에서 이 워커의 표시 이름 |
 | `CASHPILOT_WORKER_URL` | *(자동 감지)* | UI가 이 워커에 접속할 때 쓰는 URL. 예: `http://192.168.1.50:8081`. 여러 호스트에 걸친 플릿에서는 명시적으로 설정하십시오. 자동 감지는 접속할 수 없는 컨테이너 내부 IP를 보고할 수 있습니다 |
-| `CASHPILOT_WORKER_BIND_ADDR` | `127.0.0.1` | **플릿 및 원격 워커 compose 전용** (`docker-compose.fleet.yml`): 워커의 Docker 소켓 API 포트가 게시되는 호스트 인터페이스로, 기본값은 루프백입니다. 기본 `docker-compose.yml`은 포트 8081을 전혀 게시하지 않습니다. 워커 API는 어떤 컨테이너든 배포하거나 중지할 수 있으므로(= 호스트의 root), 원격 워커에서는 사설/VPN 인터페이스(예: Tailscale IP)에 바인딩하고 공인 IP에는 **절대** 바인딩하지 마십시오 |
+| `CASHPILOT_WORKER_BIND_ADDR` | `127.0.0.1` | **원격 워커 compose(`docker-compose.worker.yml`)**: 워커의 Docker 소켓 API 포트가 게시되는 호스트 인터페이스로, 기본값은 루프백입니다. 기본 `docker-compose.yml`은 포트 8081을 전혀 게시하지 않습니다. 워커 API는 어떤 컨테이너든 배포하거나 중지할 수 있으므로(= 호스트의 root), 원격 워커에서는 사설/VPN 인터페이스(예: Tailscale IP)에 바인딩하고 공인 IP에는 **절대** 바인딩하지 마십시오 |
 | `CASHPILOT_PORT` | `8081` | 워커가 UI에 **알리는** 포트. 수신 포트는 이미지의 `CMD`로 고정되어 있으며 이 값으로 바뀌지 *않습니다*. [설정 레퍼런스](configuration.md)를 참고하십시오 |
 
 ### Docker Compose 예시 { #docker-compose-example }
@@ -189,12 +194,10 @@ docker compose up -d
 먼저 최신 이미지를 가져옵니다.
 
 **대시보드에서.** **Settings** (설정)의 **About and updates** (정보 및 업데이트)는 수명이 짧은 도우미 컨테이너에서
-같은 두 명령을 대신 실행합니다. 도우미는 compose 파일과 그 옆의 `.env`
+같은 두 명령을 대신 실행합니다. 모든 서버는 **Announce only** (알림만)로 시작합니다. CashPilotClub은 새 릴리스를 보여 주지만 절대 업데이트하지는 않습니다. 버튼을 보려면 같은 카드에서 그 서버의 **Updates from CashPilotClub** (CashPilotClub에서 업데이트)을 **Allowed** (허용)로 설정하세요. 도우미는 compose 파일과 그 옆의 `.env`
 (또는 `--env-file`로 전달한 파일)를 읽으며, CashPilotClub을 시작한 셸은 절대 읽지 않습니다. 예를 들어 `CASHPILOT_UI_PORT=8088 docker compose up -d`로 시작했다고 합시다.
 업데이트는 대시보드를 8080으로 되돌리게 되므로, 업데이트를 중지하고 그 이유를
 알려 줍니다. 그 값을 `.env`에 넣으면 버튼이 작동합니다.
-
-모든 서버는 **Announce only** (알림만)로 시작합니다. CashPilotClub은 새 릴리스를 보여 주지만 업데이트하지는 않습니다. 버튼을 보려면 같은 카드에서 그 서버의 **Updates from CashPilotClub** (CashPilotClub에서 업데이트)을 **Allowed** (허용)로 설정하세요.
 
 !!! note "다시 빌드할 필요가 **없습니다**"
     CashPilotClub은 미리 빌드된 멀티 아키텍처 이미지를 Docker Hub에서 제공합니다
@@ -212,9 +215,8 @@ docker compose up -d
 [Docker Hub](https://hub.docker.com/r/drumsergio/cashpilot/tags)에서 볼 수 있습니다.
 
 더 새로운 시리즈로 옮기려면 두 태그를 모두 편집합니다. UI 호스트에서 먼저, 그다음
-모든 워커 호스트에서 합니다. 3.0 같은 메이저 릴리스에는 자체 단계가 있으므로
-먼저 [UPGRADING.md](upgrading.md)를
-읽으십시오.
+모든 워커 호스트에서 합니다. 먼저 [UPGRADING.md의 릴리스별 단계](upgrading.md)를
+읽으십시오. 마이너 업그레이드라도 compose 파일을 변경해야 할 수 있습니다.
 
 ### 업데이트 자동화(선택 사항) { #automating-updates-optional }
 
@@ -286,7 +288,8 @@ cron에서 `--force`는 확인 질문을 건너뜁니다.
 | `drumsergio/cashpilot-earnapp` | EarnApp 카탈로그 항목 |
 | `drumsergio/cashpilot-anyone` | Anyone Protocol 카탈로그 항목 |
 
-다이제스트로 고정한 이전 이미지는 클래식 이미지 저장소에서 댕글링 상태가 될 수 있습니다. containerd 이미지 저장소는 이전 참조를 보관할 수
+제거한 서비스의 이미지도 마찬가지로, 직접 제거할 때까지 태그가 남습니다. MystNodes나 ProxyBase처럼
+다이제스트로 고정한 카탈로그 이미지는 클래식 이미지 저장소에서 댕글링 상태가 되어 1단계에서 제거될 수 있습니다. containerd 이미지 저장소는 다이제스트를 바꾼 뒤에도 이전 다이제스트 참조를 보관할 수
 있습니다. `docker image ls --digests`로 참조를 찾고, 사용하는 컨테이너가 없는지 확인한 뒤 `docker image rm repo@sha256:<old-digest>`로 그 참조를 삭제하세요.
 
 롤백을 위해 현재 태그와 이전 태그를 보관하세요.
@@ -299,7 +302,7 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
-태그를 제거하기 직전에 컨테이너가 이미지를 사용하는지 확인하세요. Docker가 이미지를 사용하는 컨테이너를 찾지 못한 경우에만 이 명령이 태그를 제거합니다:
+각 이전 태그를 제거하기 직전에 컨테이너가 이미지를 사용하는지 확인하세요. Docker가 이미지를 사용하는 컨테이너를 찾지 못한 경우에만 이 명령이 태그를 제거합니다:
 
 ```bash
 old_tag=X.Y.Z
@@ -332,7 +335,7 @@ CashPilotClub은 여섯 카테고리에 걸쳐 활성 또는 베타 상태인 **
 - **채굴** (<!-- n:mining -->19<!-- /n -->): 채굴기를 배포하거나 지급 주소로 풀을 추적합니다([채굴](mining.md))
 - **센서**: [onocoy 스테이션](guides/onocoy.md)에서 GNSS 보정 데이터를 스트리밍합니다
 
-이 중 **<!-- n:docker -->31<!-- /n -->개**는 Docker로 자동 배포하고 관리할 수 있습니다. 카탈로그는 또한 <!-- n:tracked -->29<!-- /n -->개(<!-- n:extension -->18<!-- /n -->개 브라우저 확장 프로그램, 앱 또는 자체 관리 노드, <!-- n:gpu -->7<!-- /n -->개 GPU 노드, <!-- n:mining_pools -->4<!-- /n -->개 채굴 풀)를 추적합니다. CashPilotClub은 수집기가 있는 경우 그 잔액을 읽습니다. 채굴 항목 <!-- n:manual_miners -->3<!-- /n -->개에는 별도의 설정 가이드와 제공업체 대시보드 링크가 있습니다.
+이 중 **<!-- n:docker -->31<!-- /n -->개**는 Docker로 자동 배포하고 관리할 수 있습니다. 카탈로그는 또한 외부 서비스 <!-- n:tracked -->29<!-- /n -->개(<!-- n:extension -->18<!-- /n -->개 브라우저 확장 프로그램, 앱 또는 자체 관리 노드, <!-- n:gpu -->7<!-- /n -->개 GPU 노드, <!-- n:mining_pools -->4<!-- /n -->개 채굴 풀)를 추적합니다. CashPilotClub은 수집기가 있는 경우 그 잔액을 읽습니다. 이 밖의 채굴 항목 <!-- n:manual_miners -->3<!-- /n -->개에는 외부 설정 가이드와 제공업체 대시보드 링크가 있습니다.
 
 전체 카탈로그는 [서비스 가이드](guides/index.md) 섹션에서 둘러보십시오.
 

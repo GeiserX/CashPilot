@@ -1,11 +1,11 @@
 ---
-source_hash: 1a166efa0926
+source_hash: e40ca450e141
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
 [Створіть обліковий запис Kryptex](https://pool.kryptex.com/?ref=2444cca8). Використайте ім’я майнера з розділу Profile.
 
-<small>Реферальне посилання: супровідник CashPilot може отримувати з нього комісію, що допомагає зберігати CashPilot безкоштовним і підтримуваним.</small>
+<small>Реферальне посилання: супровідник CashPilotClub може отримувати з нього комісію.</small>
 
 Запустіть lolMiner на GPU, щоб майнити Tari Cuckaroo29. Перевірте баланс у панелі Kryptex.
 

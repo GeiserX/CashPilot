@@ -4095,8 +4095,6 @@ async fn earnings_breakdown_uses_after_first_tier_and_localized_notes() {
         json!(2.0),
         "Repocket after confirmed payout must show min_after_first 2.0, got: {en_rp}"
     );
-    let en_notes = en_rp["cashout"]["notes"].as_str().unwrap_or("");
-    assert!(!en_notes.is_empty());
     let en_unm = en_rows
         .iter()
         .find(|r| r["platform"] == "unmineable")
@@ -4106,6 +4104,9 @@ async fn earnings_breakdown_uses_after_first_tier_and_localized_notes() {
         Value::Null,
         "unMineable has no declared minimum currency and must report null, not USD"
     );
+    // Repocket is discontinued, so only a live service has translated notes.
+    let en_notes = en_unm["cashout"]["notes"].as_str().unwrap_or("");
+    assert!(!en_notes.is_empty());
 
     let es_resp = env
         .app
@@ -4122,11 +4123,11 @@ async fn earnings_breakdown_uses_after_first_tier_and_localized_notes() {
     assert_eq!(es_resp.status(), StatusCode::OK);
     let es_rows: Vec<Value> =
         serde_json::from_slice(&to_bytes(es_resp.into_body(), 256 * 1024).await.unwrap()).unwrap();
-    let es_rp = es_rows
+    let es_unm = es_rows
         .iter()
-        .find(|r| r["platform"] == "repocket")
-        .expect("repocket row");
-    let es_notes = es_rp["cashout"]["notes"].as_str().unwrap_or("");
+        .find(|r| r["platform"] == "unmineable")
+        .expect("unmineable row");
+    let es_notes = es_unm["cashout"]["notes"].as_str().unwrap_or("");
     assert!(
         !es_notes.is_empty() && es_notes != en_notes,
         "Spanish breakdown notes must be translated, got: {es_notes:?} (en: {en_notes:?})"

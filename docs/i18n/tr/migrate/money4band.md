@@ -1,5 +1,5 @@
 ---
-source_hash: 2613ea1f8131
+source_hash: 535b9e46d0c9
 ---
 # money4band'den geçiş { #moving-from-money4band }
 
@@ -117,6 +117,12 @@ Honeygain, IPRoyal Pawns ve Bitping için konteyner oturum bilgileri aynı zaman
 oturum bilgileridir, bu yüzden CashPilotClub, siz onları **Settings** (Ayarlar) içinde zaten ayarlamadıysanız,
 bunların kazanç kimlik bilgilerini de doldurur. Diğer tüm hizmetler için kazanç oturum bilgilerini
 **Settings > Earnings collection** (Ayarlar > Kazanç toplama) içinde ekleyin.
+
+İçe aktarılan oturum bilgileri kaydedilir ancak henüz kullanılmaz, çünkü onları hiçbir şey
+kontrol etmemiştir. Toplama, hizmeti dağıttığınızda ya da
+**Settings > Earnings collection** (Ayarlar > Kazanç toplama) içindeki kartında **Save** (Kaydet)
+düğmesine bastığınızda başlar. O zamana kadar kartta
+**Imported, waiting** (İçe aktarıldı, bekliyor) yazar.
 
 ## Mysterium { #mysterium }
 

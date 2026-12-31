@@ -1,5 +1,5 @@
 ---
-source_hash: b0d5b699815b
+source_hash: 4eb0eb15c543
 ---
 # Saldi di pagamento on-chain { #on-chain-payout-balances }
 
@@ -71,9 +71,10 @@ sono vere tutte e quattro queste condizioni:
   minimo del catalogo mentre non è dovuto nulla.
 - All'indirizzo di pagamento non è mai arrivato nulla, e l'explorer ne ha elencato
   l'intera cronologia.
-- Per almeno 7 giorni di calendario (UTC), fino alla lettura più recente, il saldo più basso
-  che CashPilotClub ha letto ogni giorno era sopra quel minimo. Sono 8 letture giornaliere
-  di fila: la prima avvia il conteggio. Un giorno esattamente sul minimo non
+- Le letture valide coprono almeno 7 giorni di calendario UTC, misurati dalla data
+  della prima lettura alla data della lettura più recente. Il saldo più basso
+  che CashPilotClub ha letto in ogni data era sopra quel minimo. Servono almeno
+  8 letture giornaliere consecutive. Un giorno esattamente sul minimo non
   conta. La lettura più recente deve essere di oggi o di ieri.
 - Il saldo è cresciuto in quei giorni. Un saldo che resta soltanto fermo
   non mostra nuovi guadagni, quindi CashPilotClub non può dire se un pagamento è dovuto.

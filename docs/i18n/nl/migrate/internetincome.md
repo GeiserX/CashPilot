@@ -1,5 +1,5 @@
 ---
-source_hash: 0b24b192910a
+source_hash: c9e79b95d679
 ---
 # Overstappen van InternetIncome { #moving-from-internetincome }
 
@@ -109,6 +109,11 @@ Voor Honeygain, IPRoyal Pawns en Bitping is de login van de container ook de
 login van het account, dus CashPilotClub vult ook hun inloggegevens voor de inkomsten in, tenzij je
 die al in **Settings** (Instellingen) hebt ingesteld. Voeg voor elke andere dienst de login voor de inkomsten toe
 in **Settings > Earnings collection** (Instellingen > Inkomsten verzamelen).
+
+Een geïmporteerde login wordt opgeslagen maar nog niet gebruikt, omdat niets hem heeft gecontroleerd.
+Het verzamelen begint wanneer je de dienst uitrolt, of wanneer je op **Save** (Opslaan) drukt op
+de kaart ervan in **Settings > Earnings collection** (Instellingen > Inkomsten verzamelen). Tot dan staat er op de kaart
+**Imported, waiting** (Geïmporteerd, in afwachting).
 
 ## Mysterium { #mysterium }
 

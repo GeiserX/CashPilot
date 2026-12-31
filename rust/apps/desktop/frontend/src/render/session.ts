@@ -43,9 +43,19 @@ export function isExternalMiner(service: Service): boolean {
   return service.manualOnly && service.category === "mining" && service.collector?.type === "manual";
 }
 
+/**
+ * A marketplace that rents out GPUs of a Linux host (Vast.ai): the user installs its
+ * host software on that machine, not an app in this session. Salad is a Windows app.
+ */
+export function isGpuHosting(service: Service): boolean {
+  const platforms = service.platforms || [];
+  return service.manualOnly && service.category === "compute" && service.requirements?.gpu === true
+    && platforms.length > 0 && platforms.every((p) => String(p).trim().toLowerCase() === "linux");
+}
+
 /** Whether the service's card must ask for consent before its install steps. */
 export function needsSessionConsent(service: Service): boolean {
-  if (!service.manualOnly || service.custom || service.collector?.accrual === "pool" || isExternalMiner(service)) return false;
+  if (!service.manualOnly || service.custom || service.collector?.accrual === "pool" || isExternalMiner(service) || isGpuHosting(service)) return false;
   const platforms = service.platforms || [];
   return platforms.length === 0 || !platforms.every((p) => OFF_COMPUTER_PLATFORMS.includes(String(p).trim().toLowerCase()));
 }

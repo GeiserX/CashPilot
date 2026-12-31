@@ -99,7 +99,7 @@ files, only `cashpilot-socket-proxy` mounts `/var/run/docker.sock`. Direct
 access to that socket grants root control of the host.
 
 In 4.0 the Rust socket proxy launcher verifies the policy packaged with
-the image. [sockguard](https://github.com/CodesWhat/sockguard) 3.0.0, pinned
+the image. [sockguard](https://github.com/CodesWhat/sockguard) 3.6.3, pinned
 by digest, filters API calls and their request bodies. The
 [policy and tests](docs/security-defaults.md#docker-socket-proxy) cover
 ownership checks, permitted devices and capabilities, and command execution.

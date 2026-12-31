@@ -1,5 +1,5 @@
 ---
-source_hash: 658d0230d184
+source_hash: 4d6a914398b7
 ---
 # Paano ito gumagana { #how-it-works }
 
@@ -17,10 +17,10 @@ Gumagamit ang CashPilotClub ng hinating arkitekturang **UI + Worker**. Hindi kai
 ## Mga prinsipyo ng disenyo { #design-principles }
 
 1. **Paghihiwalay ng mga gawain.** Hawak ng UI ang: dashboard, pagkolekta ng kita, pag-iskedyul, user auth. Hawak ng mga worker ang: lifecycle ng Docker container, pag-uulat ng kalusugan. Hindi sila kailanman nagsasapawan.
-2. **Kailangan ng mga worker ang Docker, sa pamamagitan ng socket proxy.** Walang silbi ang worker na walang access sa Docker. Sa mga kasamang compose file, hindi nito kailanman nakukuha ang hilaw na socket: naaabot nito ang Docker sa pamamagitan ng `cashpilot-socket-proxy`. Pinapatakbo rin ng mga template ng Unraid ang parehong proxy. Ang listing ng TrueNAS ay nagma-mount pa rin ng hilaw na socket ([mga app store](app-stores.md)). Kung hindi mo kailangan ang pamamahala ng Docker, patakbuhin na lang ang UI nang mag-isa para subaybayan ang kita.
+2. **Kailangan ng mga worker ang Docker, sa pamamagitan ng socket proxy.** Walang silbi ang worker na walang access sa Docker. Sa mga kasamang compose file, hindi nito kailanman nakukuha ang hilaw na socket: naaabot nito ang Docker sa pamamagitan ng `cashpilot-socket-proxy`. Pinapatakbo rin ng mga template ng Unraid ang parehong proxy. Ang mga listing ng TrueNAS at Cosmos ay nagma-mount pa rin ng hilaw na socket ([mga app store](app-stores.md)). Kung hindi mo kailangan ang pamamahala ng Docker, patakbuhin na lang ang UI nang mag-isa para subaybayan ang kita.
 3. **Iisang pinagmumulan ng katotohanan.** Ang instance ng UI lang ang nagkokolekta ng kita, nag-iimbak ng makasaysayang data, at naghahatid ng dashboard. Hindi kailanman nagkokolekta ng kita ang mga worker.
 4. **Hindi kailanman nadodoble ang kita.** Dahil ang UI lang ang nagkokolekta, walang panganib na mabilang nang dalawang beses ang iisang account.
-5. **Mga stateless na satellite ang mga worker.** Alam ng worker kung aling mga container ang panatilihing tumatakbo at ang URL ng UI na pag-uulatan. Ang sarili lang nitong id at fleet key ang sine-save nito sa mga lokal na file (`.worker_id`, `.worker_key`; walang database, walang data ng kita).
+5. **Mga stateless na satellite ang mga worker.** Alam ng worker kung aling mga container ang panatilihing tumatakbo at ang URL ng UI na pag-uulatan. Sine-save nito ang sarili nitong id at key (`.worker_id`, `.worker_key`), isang account id bawat kopya ng serbisyo (`.node-accounts.db`) at ang mga state marker na nakalista sa [Pag-back up at pag-restore](backup-restore.md#the-workers-data). Wala itong itinatagong data ng kita.
 6. **Ang YAML ang katotohanan.** Nakatira ang bawat serbisyo sa `services/{category}/{slug}.yml`. Ang UI, ang pag-deploy, ang docs, at ang compose export ay lahat nagmumula sa mga file na ito.
 
 ## Istruktura ng directory { #directory-structure }
@@ -31,7 +31,7 @@ cashpilot/
     main.py                 # App entrypoint, lifespan, container/fleet/earnings routes
     deps.py                 # Shared auth guards + Jinja2 template environment
     routers/                # Route groups split out of main.py: auth, pages, users
-    catalog.py              # Loads YAML service definitions, caches, SIGHUP reload
+    catalog.py              # Loads YAML service definitions and caches them (3.x also reloads on SIGHUP; 4.0 compiles the catalog in and ignores SIGHUP)
     orchestrator.py         # Docker SDK: deploy, stop, restart, remove, logs
     database.py             # Async SQLite: earnings, config, deployments, users, workers
     worker_api.py           # Worker REST API: heartbeat, container commands, mini-UI
@@ -58,7 +58,7 @@ cashpilot/
   Dockerfile                # UI image: multi-stage python:3.15-alpine, su-exec, non-root
   Dockerfile.worker         # Worker image: minimal deps, no collectors/templates
   docker-compose.yml        # Single-server deployment
-  docker-compose.fleet.yml  # Multi-server fleet deployment
+  docker-compose.yml        # Main server (UI + local worker + optional fleet TLS)
 ```
 
 ## Daloy ng data { #data-flow }
