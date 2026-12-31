@@ -6,6 +6,7 @@ use cashpilot_desktop_app::{BoxFuture, FakeDirectStart};
 use cashpilot_desktop_native::firewall::{HostFirewall, NoWindowsFirewall};
 use cashpilot_desktop_native::native::{
     Downloader, NativeBinary, NativeDeploySpec, NativeProvider, NativeService, go_os_arch,
+    os_signal,
 };
 use cashpilot_desktop_runtime::process_probe::is_pid_alive;
 use cashpilot_desktop_runtime::uninstall::ProcessProbe;
@@ -462,6 +463,58 @@ async fn n1_gap5_stop_kills_sigterm_ignoring_helper_after_leader_exits() {
         dead,
         "SIGTERM-ignoring helper pid={helper_pid} survived stop() after leader exited"
     );
+}
+
+/// The service ends just when its time is over, so the kill meets a first process that has ended
+/// already. macOS then says that it leads no group. What it started must end all the same.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_service_that_ends_with_its_time_leaves_no_helper() {
+    use cashpilot_desktop_runtime::process_probe::{signal_pid, wait_child_no_reap};
+    let dir = tempfile::tempdir().unwrap();
+    let helper_pid_file = dir.path().join("helper.pid");
+    let body = script(&format!(
+        "sleep 60 &\necho $! > '{}'\nwhile :; do sleep 0.05; done",
+        helper_pid_file.display()
+    ));
+    let url = "https://example.invalid/earner";
+    let was_ended = Arc::new(Mutex::new(None));
+    let seen = Arc::clone(&was_ended);
+    let p = make_provider(dir.path(), &[(url, body.clone())], |p| {
+        p.set_signal_fn(move |pid, kill| {
+            if !kill {
+                return Ok(());
+            }
+            signal_pid(pid, true)?;
+            let late = Instant::now() + Duration::from_secs(5);
+            while !wait_child_no_reap(pid)? && Instant::now() < late {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            *seen.lock().unwrap() = Some(wait_child_no_reap(pid)?);
+            os_signal(pid, kill)
+        });
+    });
+    let spec = make_spec("demo", url, &body);
+    let held = p.lock_for_change("demo", "Demo", 0).await.unwrap();
+    p.deploy(&held, &spec, None).await.unwrap();
+    let helper = || {
+        let text = fs::read_to_string(&helper_pid_file).ok()?;
+        text.trim().parse::<i32>().ok()
+    };
+    assert!(wait_until(Duration::from_secs(5), || helper().is_some()).await);
+    let helper_pid = helper().unwrap();
+
+    p.stop(&held, "demo", 0).await.unwrap();
+
+    let ended = wait_until(Duration::from_secs(5), || !is_pid_alive(helper_pid)).await;
+    if !ended {
+        let _ = signal_pid(helper_pid as u32, true);
+    }
+    assert_eq!(
+        *was_ended.lock().unwrap(),
+        Some(true),
+        "the kill came too early"
+    );
+    assert!(ended, "the helper {helper_pid} still ran after the stop");
 }
 
 /// The first process of an adopted group has ended, and this app never was its parent: its number,

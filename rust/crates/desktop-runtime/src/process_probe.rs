@@ -1540,13 +1540,22 @@ fn open_file_holders(_path: &std::path::Path) -> Vec<u32> {
     Vec::new()
 }
 
-/// Signal a process and, on Unix, its entire process group when it leads its own group
-/// (`getpgid(pid) == pid` and distinct from our own pgid). Falls back to signalling `pid`
-/// alone for legacy processes not in their own group, never signalling our own group.
+/// Signal a child of this process that nobody has waited for yet, on Unix with everything in the
+/// group that it leads. Until somebody waits for it, its number is its own, and so is a group with
+/// that number. So this sends to the group at once and does not ask first who leads it: macOS says
+/// of a child that is just ending that it leads no group, and what the child started would then
+/// get no signal. A child without a group of its own gets the signal alone, and the group of this
+/// process never gets one.
+#[allow(unsafe_code)]
 pub fn signal_process_group(pid: u32, kill: bool) -> Result<(), String> {
     #[cfg(unix)]
     {
-        send_after(Some(leads_a_group(pid)), pid, kill)
+        let signum = if kill { libc::SIGKILL } else { libc::SIGTERM };
+        let ours = pid as i32 == unsafe { libc::getpgrp() };
+        if pid > 1 && !ours && signal_group(pid, signum).is_ok() {
+            return Ok(());
+        }
+        signal_pid(pid, kill)
     }
     #[cfg(windows)]
     {
