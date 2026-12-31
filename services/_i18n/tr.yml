@@ -3122,7 +3122,7 @@ proxybase-xyz.rating.pros.3.text:
   text: "Satıcı CLI'ı MIT lisansını belirtir."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite, bant genişliğini doğrulanmış kuruluşlarla paylaşarak internet trafiğinizden gelir elde etmenizi sağlar. Hem ev hem de VPS/veri merkezi bağlantılarında çalışır. Panodan yalnızca bir kullanıcı kimliği gerektiren basit bir kurulumu vardır. Cömert bir %15 ömür boyu referans komisyonu sunar. Kurulumdan önce para çekme seçeneklerini kontrol edin. Liste, PayPal veya kripto seçeneği sunulmayan tek bir hesaba dayanıyor. Alt limit doğrulanmadı.\n"
+  text: "ProxyLite, bant genişliğini doğrulanmış kuruluşlarla paylaşarak internet trafiğinizden gelir elde etmenizi sağlar. Hem ev hem de VPS/veri merkezi bağlantılarında çalışır. Panodan yalnızca bir kullanıcı kimliği gerektiren basit bir kurulumu vardır. Cömert bir %15 ömür boyu referans komisyonu sunar. Kurulumdan önce para çekme seçeneklerini kontrol edin. Bir hesapta yalnızca Sberbank, Rusya ve belirli BDT ülkelerinde telefon yüklemesi, YooMoney ve Belarus kartları görünüyordu. PayPal ve kripto yoktu. Alt limit doğrulanmadı.\n"
   source: "dbfc0486ea9a"
 proxylite.short_description:
   text: "Bant genişliği paylaşımı - ömür boyu %15 referans, VPS'te çalışır"

@@ -3122,7 +3122,7 @@ proxybase-xyz.rating.pros.3.text:
   text: "CLI dành cho người bán khai báo giấy phép MIT."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite kiếm tiền từ lưu lượng internet của bạn bằng cách chia sẻ băng thông với các tổ chức đã được xác minh. Chạy được trên cả kết nối dân cư lẫn VPS/trung tâm dữ liệu. Cài đặt đơn giản, chỉ cần một user ID từ bảng điều khiển. Có hoa hồng giới thiệu hào phóng 15% trọn đời. Kiểm tra các cách rút tiền trước khi triển khai. Danh sách dựa trên một tài khoản không có tùy chọn PayPal hay tiền mã hóa. Số tiền tối thiểu chưa được xác minh.\n"
+  text: "ProxyLite kiếm tiền từ lưu lượng internet của bạn bằng cách chia sẻ băng thông với các tổ chức đã được xác minh. Chạy được trên cả kết nối dân cư lẫn VPS/trung tâm dữ liệu. Cài đặt đơn giản, chỉ cần một user ID từ bảng điều khiển. Có hoa hồng giới thiệu hào phóng 15% trọn đời. Kiểm tra các cách rút tiền trước khi triển khai. Một tài khoản chỉ hiển thị Sberbank, nạp tiền điện thoại tại Nga và một số nước SNG, YooMoney và thẻ Belarus. Không có tùy chọn PayPal hay tiền mã hóa. Số tiền tối thiểu chưa được xác minh.\n"
   source: "dbfc0486ea9a"
 proxylite.short_description:
   text: "Chia sẻ băng thông - giới thiệu 15% trọn đời, chạy được trên VPS"

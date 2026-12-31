@@ -3122,7 +3122,7 @@ proxybase-xyz.rating.pros.3.text:
   text: "La CLI de vendedor declara la licencia MIT."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite monetiza tu tráfico de internet compartiendo ancho de banda con organizaciones verificadas. Funciona tanto con conexiones residenciales como de VPS/centros de datos. Configuración sencilla: solo necesitas un ID de usuario del panel. Ofrece una generosa comisión de referido del 15% de por vida. Comprueba las opciones de retiro antes de instalar. La lista se basa en una sola cuenta, que no ofrecía PayPal ni criptomonedas. El mínimo no está confirmado.\n"
+  text: "ProxyLite monetiza tu tráfico de internet compartiendo ancho de banda con organizaciones verificadas. Funciona tanto con conexiones residenciales como de VPS/centros de datos. Configuración sencilla: solo necesitas un ID de usuario del panel. Ofrece una generosa comisión de referido del 15% de por vida. Comprueba las opciones de retiro antes de instalar. Una cuenta mostró solo Sberbank, recargas móviles en Rusia y algunos países de la CEI, YooMoney y tarjetas bielorrusas. No había PayPal ni criptomonedas. El mínimo no está confirmado.\n"
   source: "dbfc0486ea9a"
 proxylite.short_description:
   text: "Ancho de banda compartido: 15% de referido de por vida, funciona en VPS"

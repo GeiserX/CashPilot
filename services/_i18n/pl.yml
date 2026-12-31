@@ -3122,7 +3122,7 @@ proxybase-xyz.rating.pros.3.text:
   text: "CLI sprzedawcy deklaruje licencję MIT."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite zarabia na Twoim ruchu internetowym, udostępniając przepustowość zweryfikowanym organizacjom. Działa zarówno na łączach domowych, jak i na VPS oraz w centrach danych. Prosta konfiguracja, wymaga tylko ID użytkownika z panelu. Oferuje hojną dożywotnią prowizję 15% za polecenia. Przed wdrożeniem sprawdź opcje wypłaty. Lista pochodzi z jednego konta, na którym nie było opcji PayPal ani kryptowalut. Nie potwierdzono minimalnej kwoty.\n"
+  text: "ProxyLite zarabia na Twoim ruchu internetowym, udostępniając przepustowość zweryfikowanym organizacjom. Działa zarówno na łączach domowych, jak i na VPS oraz w centrach danych. Prosta konfiguracja, wymaga tylko ID użytkownika z panelu. Oferuje hojną dożywotnią prowizję 15% za polecenia. Przed wdrożeniem sprawdź opcje wypłaty. Na jednym koncie były dostępne wyłącznie Sberbank, doładowania telefonu w Rosji i wybranych krajach WNP, YooMoney oraz białoruskie karty. Nie było opcji PayPal ani kryptowalut. Nie potwierdzono minimalnej kwoty.\n"
   source: "dbfc0486ea9a"
 proxylite.short_description:
   text: "Udostępnianie przepustowości - 15% dożywotnio za polecenia, działa na VPS"

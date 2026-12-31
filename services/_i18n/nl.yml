@@ -3122,7 +3122,7 @@ proxybase-xyz.rating.pros.3.text:
   text: "De verkopers-CLI vermeldt de MIT-licentie."
   source: "5ead3defa05f"
 proxylite.description:
-  text: "ProxyLite laat je geld verdienen aan je internetverkeer door bandbreedte te delen met geverifieerde organisaties. Werkt op zowel residentiële als VPS-/datacenterverbindingen. Eenvoudige installatie waarvoor alleen een gebruikers-ID uit het dashboard nodig is. Biedt een royale levenslange verwijzingscommissie van 15%. Controleer de uitbetalingsopties vóór installatie. De lijst is gebaseerd op één account zonder PayPal of crypto. Het minimumbedrag is onbevestigd.\n"
+  text: "ProxyLite laat je geld verdienen aan je internetverkeer door bandbreedte te delen met geverifieerde organisaties. Werkt op zowel residentiële als VPS-/datacenterverbindingen. Eenvoudige installatie waarvoor alleen een gebruikers-ID uit het dashboard nodig is. Biedt een royale levenslange verwijzingscommissie van 15%. Controleer de uitbetalingsopties vóór installatie. Eén account toonde alleen Sberbank, beltegoed in Rusland en enkele GOS-landen, YooMoney en Belarussische kaarten. PayPal en crypto ontbraken. Het minimumbedrag is onbevestigd.\n"
   source: "dbfc0486ea9a"
 proxylite.short_description:
   text: "Bandbreedte delen - levenslang 15% voor doorverwijzingen, werkt op VPS"
