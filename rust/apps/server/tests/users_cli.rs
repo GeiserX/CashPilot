@@ -92,11 +92,8 @@ fn reset_password_picks_lone_owner_updates_hash_and_epoch() {
     let (code, stdout, stderr) = run_bin(tmp.path(), &["reset-password"], &[]);
     assert_eq!(code, 0, "stderr: {stderr}");
     assert!(stdout.contains("Sign in, then change it from the avatar menu"));
-    assert!(
-        stdout
-            .contains("Restart the UI container to sign out browsers that were logged in as alice")
-    );
-    assert!(stdout.contains("docker restart"));
+    assert!(stdout.contains("Every browser that was signed in as alice is signed out."));
+    assert!(!stdout.contains("docker restart"));
 
     let new_pw = stdout
         .lines()
