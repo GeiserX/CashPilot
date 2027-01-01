@@ -5,7 +5,6 @@
 use crate::Desktop;
 use crate::native::Place;
 use cashpilot_desktop_app::{DeploymentRecord, RemovalPlan, RemovalResult};
-use cashpilot_desktop_native::native::NATIVE_RUNTIME_KIND;
 use cashpilot_desktop_services::lifecycle::{self, IsolationResult, RemovalRequest};
 
 impl Desktop {
@@ -106,8 +105,8 @@ impl Desktop {
             return Err(e);
         }
         // A fresh install and a computer running only native programs need no Docker.
-        let mut rows = lifecycle::list_deployments(&self.app)?;
-        if rows.iter().all(|row| row.runtime == NATIVE_RUNTIME_KIND) {
+        if !self.native.has_docker_deployments()? {
+            let mut rows = lifecycle::list_deployments(&self.app)?;
             self.app.fill_usage(&mut rows);
             return Ok(rows);
         }

@@ -41,6 +41,33 @@ async fn refresh_without_docker_or_deployments_still_works() {
     app.close().await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn refresh_needs_docker_for_a_proxied_copy_without_a_deployment() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    let app = start(&docker, dir.path(), false);
+    app.in_order().await;
+    docker.set_down(true);
+    let store = db(dir.path());
+    store
+        .execute_batch(
+            "INSERT INTO proxies(id, value, state, created_at, updated_at)
+         VALUES(1, 'x', '{}', datetime('now'), datetime('now'));
+         INSERT INTO proxied_copies(proxy_id, slug, created_at)
+         VALUES(1, 'earner', datetime('now'));",
+        )
+        .unwrap();
+    let status = app.desktop.app.runtime_status().await;
+    assert!(!status.available && !status.message.is_empty());
+    assert_eq!(
+        app.desktop.refresh_deployments().await.unwrap_err(),
+        status.message
+    );
+    assert_eq!(store.execute("DELETE FROM proxied_copies", []).unwrap(), 1);
+    assert!(app.desktop.refresh_deployments().await.unwrap().is_empty());
+    app.close().await;
+}
+
 /// It is not ready for the window, the deploy and the look before it, and nothing that was
 /// deployed is given up. After the switch back all is as before.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

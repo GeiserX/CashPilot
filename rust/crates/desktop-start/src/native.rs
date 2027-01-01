@@ -784,7 +784,7 @@ impl Native {
         // A copy can be in Docker without a row, so what Docker said last counts too.
         let in_docker = || match self.docker_had_some.load(Ordering::Relaxed) {
             true => Ok(true),
-            false => self.known_in(DOCKER_HAS_SOME),
+            false => self.has_docker_deployments(),
         };
         let (mut all, programs) = match (docker, programs) {
             (Ok(docker), Ok(programs)) => (docker, programs),
@@ -828,6 +828,10 @@ impl Native {
                 .note_usage(&program.slug, usage.cpu_percent, usage.memory_mb);
         }
         Ok(list)
+    }
+
+    pub(crate) fn has_docker_deployments(&self) -> Result<bool, String> {
+        self.known_in(DOCKER_HAS_SOME)
     }
 
     fn known_in(&self, question: &str) -> Result<bool, String> {
