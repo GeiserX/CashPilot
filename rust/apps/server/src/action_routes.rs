@@ -2310,18 +2310,26 @@ fn say_route_left(
     err: &mut ApiError,
     svc: &Value,
     slug: &str,
-    proxy_id: i64,
+    proxy_ids: &[i64],
     locale: &str,
 ) {
-    let proxy_name = routed::proxy(store, proxy_id, locale)
-        .ok()
-        .and_then(|p| {
-            p.definition["name"]
-                .as_str()
-                .filter(|v| !v.is_empty())
-                .map(str::to_owned)
+    if proxy_ids.is_empty() {
+        return;
+    }
+    let proxy_names: Vec<String> = proxy_ids
+        .iter()
+        .map(|&id| {
+            routed::proxy(store, id, locale)
+                .ok()
+                .and_then(|p| {
+                    p.definition["name"]
+                        .as_str()
+                        .filter(|v| !v.is_empty())
+                        .map(str::to_owned)
+                })
+                .unwrap_or_else(|| tr(locale, "app.route.proxy_n", json!({"id": id})))
         })
-        .unwrap_or_else(|| tr(locale, "app.route.proxy_n", json!({"id": proxy_id})));
+        .collect();
     let service_name = svc["name"]
         .as_str()
         .filter(|v| !v.is_empty())
@@ -2341,11 +2349,11 @@ fn say_route_left(
     let message = tr(
         locale,
         key,
-        json!({"service": service_name, "detail": detail_text, "proxy": proxy_name}),
+        json!({"service": service_name, "detail": detail_text, "proxy": proxy_names.join(", ")}),
     );
     if let Some(obj) = err.detail.as_object_mut() {
         obj.insert("message".into(), Value::String(message));
-        obj.insert("route_left".into(), json!([proxy_id]));
+        obj.insert("route_left".into(), json!(proxy_ids));
     } else {
         err.detail = Value::String(message);
     }
@@ -3203,12 +3211,12 @@ async fn deploy_locked(
             }
         };
     }
-    let mut left_route: Option<i64> = None;
+    let mut left_routes: Vec<i64> = Vec::new();
     if let Some(pid) = recorded.as_ref().and_then(route_of_spec) {
-        match confirmation.leave(worker_id, pid).await {
+        match confirmation.leave(worker_id, &[pid]).await {
             Ok(token) => {
                 spec["route_approval"] = json!(token);
-                left_route = Some(pid);
+                left_routes.push(pid);
             }
             Err(e) => return e.into_response(),
         }
@@ -3216,7 +3224,10 @@ async fn deploy_locked(
     let expected_1 = expected_map.get("1").map(String::as_str).unwrap_or("none");
     let hold = match Hold::reserve(&state.store, &slug, worker_id, 1, &spec["env"], locale) {
         Ok(h) => h,
-        Err(e) => return e.into_response(),
+        Err(mut e) => {
+            say_route_left(&state.store, &mut e, data, &slug, &left_routes, locale);
+            return e.into_response();
+        }
     };
     if let Some(update) = &body.update {
         spec["settle_seconds"] = json!(120);
@@ -3233,7 +3244,7 @@ async fn deploy_locked(
             Ok(g) => g,
             Err(_) => return internal("deploy lock poisoned").into_response(),
         };
-    let deploy_spec = if is_desktop {
+    let mut deploy_spec = if is_desktop {
         let mut d = Map::new();
         if let Some(img) = spec.get("image") {
             d.insert("image".into(), img.clone());
@@ -3248,7 +3259,7 @@ async fn deploy_locked(
     } else {
         spec.clone()
     };
-    let result = match send_worker_deploy_locked(
+    let mut answer = send_worker_deploy_locked(
         &state,
         worker_id,
         &slug,
@@ -3258,8 +3269,41 @@ async fn deploy_locked(
         None,
         approve,
     )
-    .await
+    .await;
+    // A route this server has no record of (a lost record, a worker that joined again): the
+    // worker remembers it. Same confirmation as above, then the same deploy once more.
+    if !is_desktop
+        && left_routes.is_empty()
+        && let Err(e) = &answer
+        && e.error_code() == Some("route_locked")
     {
+        let pids = worker
+            .as_ref()
+            .map(|w| routed::reported(w, &slug))
+            .unwrap_or_default();
+        match confirmation.leave(worker_id, &pids).await {
+            Ok(token) => {
+                deploy_spec["route_approval"] = json!(token);
+                left_routes = pids;
+            }
+            Err(e) => {
+                let _ = hold.finish(false);
+                return e.into_response();
+            }
+        }
+        answer = send_worker_deploy_locked(
+            &state,
+            worker_id,
+            &slug,
+            &deploy_spec,
+            expected_1,
+            locale,
+            None,
+            approve,
+        )
+        .await;
+    }
+    let result = match answer {
         Ok(v) => v,
         Err(mut e) => {
             if e.is_malformed_worker_json()
@@ -3272,9 +3316,7 @@ async fn deploy_locked(
             if !e.outcome_unknown {
                 let _ = hold.finish(false);
             }
-            if let Some(pid) = left_route {
-                say_route_left(&state.store, &mut e, data, &slug, pid, locale);
-            }
+            say_route_left(&state.store, &mut e, data, &slug, &left_routes, locale);
             if !e.is_malformed_worker_json() {
                 deployment::refusal(&state.store, actor, &slug, worker_id, &e);
             }

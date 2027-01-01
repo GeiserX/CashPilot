@@ -56,6 +56,8 @@ struct FakeDockerState {
     version_info: Value,
     /// Recorded `(container_id, t_query_param)` on `/containers/{id}/stop`.
     stop_timeouts: Vec<(String, Option<String>)>,
+    /// Removed containers by id, and whether their anonymous volumes went with them.
+    removed: Vec<(String, bool)>,
     next_id: u64,
 }
 
@@ -622,7 +624,7 @@ async fn spawn_fake_docker(
         )
         .route(
             "/containers/{id}",
-            delete(|State(st): State<Arc<Mutex<FakeDockerState>>>, Path(id): Path<String>| async move {
+            delete(|State(st): State<Arc<Mutex<FakeDockerState>>>, Path(id): Path<String>, Query(q): Query<HashMap<String, String>>| async move {
                 let mut g = st.lock().unwrap();
                 g.calls.push(("DELETE".into(), format!("/containers/{id}")));
                 if let Some(real) = g.find_id(&id) {
@@ -638,6 +640,7 @@ async fn spawn_fake_docker(
                         return (StatusCode::from_u16(code).unwrap(), Json(json!({"message": msg}))).into_response();
                     }
                     g.containers.remove(&real);
+                    g.removed.push((real, q.get("v").is_some_and(|v| v == "1")));
                     return StatusCode::NO_CONTENT.into_response();
                 }
                 (StatusCode::NOT_FOUND, Json(json!({"message": "No such container"}))).into_response()
@@ -5227,3 +5230,6 @@ async fn failed_recovered_asides_write_and_removal_blocks_mount_reuse() {
     );
     handle.abort();
 }
+
+#[path = "worker_deploy_live/custom_containers.rs"]
+mod custom_containers;

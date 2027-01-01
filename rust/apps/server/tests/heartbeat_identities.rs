@@ -1097,3 +1097,129 @@ async fn heartbeat_during_deploy_and_concurrent_heartbeats_for_same_worker() {
     );
     srv.abort();
 }
+
+/// Copy 1 of proxyrack runs the recorded id Y (`saved_at` is when that deploy was saved), and
+/// u1 holds id X since 09:50 for a deploy whose answer never came.
+struct Held {
+    store: Arc<ServerStore>,
+    wid: i64,
+    id_keys: Vec<String>,
+    _dir: tempfile::TempDir,
+}
+
+const X: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+const Y: &str = "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100";
+
+impl Held {
+    async fn new(saved_at: &str) -> Self {
+        let (dir, store) = test_store();
+        let (id_keys, _) = proxyrack_id_keys();
+        let t0 = Utc.with_ymd_and_hms(2026, 6, 1, 9, 0, 0).unwrap();
+        let (st, body) = send_heartbeat(
+            &router_at(store.clone(), t0),
+            json!({"name": "id-box", "client_id": "cid-id-box", "system_info": {}, "containers": []}),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let wid = body["worker_id"].as_i64().unwrap();
+        let spec = json!({"instances": 1, "env": {&id_keys[0]: Y}});
+        save_spec(&store, "proxyrack", wid, &spec, saved_at);
+        for (copy, value, seen) in [("1", Y, saved_at), ("u1", X, "2026-06-01 09:50:00")] {
+            let value = store.fernet().encrypt_value(value).unwrap();
+            store
+                .with_connection(|conn| {
+                    conn.execute(
+                        "INSERT INTO device_identities \
+                         (slug, worker_id, instance, kind, name, value_encrypted, first_seen, last_seen) \
+                         VALUES ('proxyrack', ?1, ?2, 'env', ?3, ?4, ?5, ?5)",
+                        params![wid, copy, id_keys[0], value, seen],
+                    )
+                })
+                .unwrap();
+        }
+        Self {
+            store,
+            wid,
+            id_keys,
+            _dir: dir,
+        }
+    }
+
+    fn digest(&self, id: &str) -> String {
+        let env = BTreeMap::from([(self.id_keys[0].clone(), id.to_owned())]);
+        identity_digest(&self.id_keys, &env, FLEET_KEY).unwrap()
+    }
+
+    /// A full heartbeat of this box at `hour`, which lists copy 1 with this digest.
+    /// Returns (copy, id, status) of every row.
+    async fn heartbeat(&self, hour: u32, digest: Option<&str>) -> Vec<(String, String, String)> {
+        let now = Utc.with_ymd_and_hms(2026, 6, 1, hour, 0, 0).unwrap();
+        let mut container = json!({
+            "slug": "proxyrack",
+            "instance": 1,
+            "container_id": "cont-1",
+            "status": "running",
+        });
+        if let Some(digest) = digest {
+            container["identity_digest"] = json!(digest);
+        }
+        let (st, _) = send_heartbeat(
+            &router_at(self.store.clone(), now),
+            json!({
+                "name": "id-box",
+                "client_id": "cid-id-box",
+                "system_info": {
+                    "os": "linux",
+                    "containers_listed": true,
+                    "docker_available": true,
+                    "features": ["deploy_deadline"]
+                },
+                "containers": [container]
+            }),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        read_identities(&self.store, "proxyrack", self.wid)
+            .into_iter()
+            .map(|row| (row.instance, row.value, row.status))
+            .collect()
+    }
+}
+
+fn id_row(copy: &str, id: &str, status: &str) -> (String, String, String) {
+    (copy.into(), id.into(), status.into())
+}
+
+#[tokio::test]
+async fn a_late_heartbeat_does_not_undo_the_deploy_that_was_saved_after_the_hold() {
+    // The heartbeat was built while the container of the unanswered deploy still ran. A newer
+    // deploy with id Y has answered since, so copy 1 keeps Y, and X stays taken.
+    let held = Held::new("2026-06-01 09:55:00").await;
+    let proof = held.digest(X);
+    assert_eq!(
+        held.heartbeat(10, Some(&proof)).await,
+        [id_row("1", Y, "active"), id_row("u1", X, "active")]
+    );
+
+    // The control: with the record older than the hold, the same heartbeat settles it.
+    let held = Held::new("2026-06-01 09:00:00").await;
+    let rows = held.heartbeat(10, Some(&proof)).await;
+    assert!(rows.contains(&id_row("1", X, "active")), "{rows:?}");
+    assert!(!rows.contains(&id_row("1", Y, "active")), "{rows:?}");
+}
+
+#[tokio::test]
+async fn a_hold_past_its_time_ends_only_when_the_copy_proves_its_recorded_id() {
+    let held = Held::new("2026-06-01 09:00:00").await;
+    let both = [id_row("1", Y, "active"), id_row("u1", X, "active")];
+    // The copy may run the held id: nothing says which one it has.
+    assert_eq!(held.heartbeat(17, None).await, both);
+    let unknown = "0".repeat(64);
+    assert_eq!(held.heartbeat(17, Some(&unknown)).await, both);
+
+    let proof = held.digest(Y);
+    assert_eq!(
+        held.heartbeat(17, Some(&proof)).await,
+        [id_row("1", Y, "active"), id_row("u1", X, "retired")]
+    );
+}

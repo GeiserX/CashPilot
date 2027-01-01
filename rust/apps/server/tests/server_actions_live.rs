@@ -1415,6 +1415,19 @@ async fn worker_proxy_does_not_follow_redirects() {
 #[path = "server_actions_live/deploy_parity.rs"]
 mod deploy_parity;
 
+#[path = "server_actions_live/scripted_box.rs"]
+mod scripted_box;
+
+#[path = "server_actions_live/backup_lineage.rs"]
+mod backup_lineage;
+#[path = "server_actions_live/critical_delete.rs"]
+mod critical_delete;
+#[path = "server_actions_live/identity_ledger.rs"]
+mod identity_ledger;
+
+#[path = "server_actions_live/identity_change.rs"]
+mod identity_change;
+
 #[path = "server_actions_live/disconnect_and_proxy_flows.rs"]
 mod disconnect_and_proxy_flows;
 
