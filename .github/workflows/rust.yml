@@ -235,6 +235,15 @@ jobs:
             target/debug/cashpilot-fleet |
             python3 compat/fleet/check.py --source ../reference --actual -
 
+      - name: Compare server upgrades and Python reopen
+        # Use the recorded reopen results from 3.7.0, v21 and v22.
+        if: runner.os == 'Linux' && !cancelled()
+        shell: bash
+        run: |
+          cargo build --locked -p cashpilot-store-server -p cashpilot-account-upgrade-replay
+          CASHPILOT_REPLAY_BIN="$PWD/target/debug" cargo test --locked -p cashpilot-server --test legacy_stores -- --include-ignored | tee "$RUNNER_TEMP/stores.log"
+          grep -q '^test result: ok\. 5 passed;' "$RUNNER_TEMP/stores.log"
+
       - name: Compare ASGI routes and health responses with both binaries
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         shell: bash
@@ -543,13 +552,6 @@ jobs:
         with:
           go-version: "1.26.12"
           cache: false
-
-      - name: Replay seven storage migrations, the account upgrade and the 3.7.0 backup
-        shell: bash
-        run: |
-          cargo build --locked -p cashpilot-store-server -p cashpilot-account-upgrade-replay
-          CASHPILOT_REPLAY_BIN="$PWD/target/debug" cargo test --locked -p cashpilot-server --test legacy_stores -- --include-ignored | tee "$RUNNER_TEMP/stores.log"
-          grep -q '^test result: ok\. 5 passed;' "$RUNNER_TEMP/stores.log"
 
       - name: Upgrade a Desktop v2.3.0 database twice and verify Go reopen and restore
         if: steps.go.outcome == 'success' && !cancelled()
