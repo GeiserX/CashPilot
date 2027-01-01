@@ -282,7 +282,8 @@ impl Worker {
         let port_file = dir.join("test-port");
         let port = fs::read_to_string(&port_file)
             .map_or_else(|_| free_port(), |port| port.parse().unwrap());
-        // macOS refuses one address, unlike 0.0.0.0, while an old connection on it still closes.
+        // In 2 of 7 runs on macOS the port of the stopped worker was still taken. The cause is not
+        // known: no open connection and no child process was seen to hold it.
         let started = Instant::now();
         let tcp = loop {
             match TcpListener::bind((lan_ip(), port)).await {
