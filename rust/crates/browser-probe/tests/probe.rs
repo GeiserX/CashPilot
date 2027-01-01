@@ -90,17 +90,14 @@ fn database(steps: &[(&[u8], Option<&[u8]>)], compact: bool) -> Files {
     drop(db);
     let mut files = Vec::new();
     for name in env.children(dir).unwrap() {
-        let path = if name.starts_with(dir) {
-            name
-        } else {
-            dir.join(name)
-        };
+        let name = name.file_name().unwrap().to_str().unwrap();
         let mut data = Vec::new();
-        env.open_sequential_file(&path)
+        env.open_sequential_file(&dir.join(name))
             .unwrap()
             .read_to_end(&mut data)
             .unwrap();
-        files.push((path.to_str().unwrap().to_owned(), data));
+        // The archive comes from a Linux container, so its names have "/" on every system.
+        files.push((format!("{ID}/{name}"), data));
     }
     files
 }
