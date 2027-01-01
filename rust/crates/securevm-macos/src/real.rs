@@ -473,7 +473,10 @@ fn read_line(mut c: &TcpStream, time: Duration) -> Vec<u8> {
 
 impl RealCanary {
     fn open(port: u16) -> Result<Self, String> {
-        let mut socks = Vec::new();
+        // Every socket is ready before the first thread starts: when one fails,
+        // the others close here and no thread is left.
+        let mut listeners = Vec::new();
+        let mut sockets = Vec::new();
         for (nw, v6, stream) in [
             ("tcp4", false, true),
             ("tcp6", true, true),
@@ -482,45 +485,49 @@ impl RealCanary {
         ] {
             let s =
                 canary_socket(v6, stream, port).map_err(|e| format!("listen {nw} :{port}: {e}"))?;
-            socks.push((stream, s));
-        }
-        let seen = Arc::new(Mutex::new(Seen::default()));
-        let stop = Arc::new(AtomicBool::new(false));
-        let mut threads = Vec::new();
-        for (stream, s) in socks {
-            let (seen, stop) = (seen.clone(), stop.clone());
             if stream {
                 let l: TcpListener = s.into();
                 l.set_nonblocking(true).map_err(|e| e.to_string())?;
-                threads.push(std::thread::spawn(move || {
-                    while !stop.load(Ordering::SeqCst) {
-                        match l.accept() {
-                            Ok((c, from)) => {
-                                note_peer(&seen, from, "tcp");
-                                let seen = seen.clone();
-                                std::thread::spawn(move || {
-                                    let _ = c.set_nonblocking(false);
-                                    note(&seen, &read_line(&c, LINE_TIME));
-                                });
-                            }
-                            Err(_) => std::thread::sleep(CANARY_POLL),
-                        }
-                    }
-                }));
+                listeners.push(l);
             } else {
                 let u: UdpSocket = s.into();
                 u.set_read_timeout(Some(CANARY_POLL))
                     .map_err(|e| e.to_string())?;
-                threads.push(std::thread::spawn(move || {
-                    let mut b = [0u8; 512];
-                    while !stop.load(Ordering::SeqCst) {
-                        if let Ok((n, from)) = u.recv_from(&mut b) {
-                            note_peer(&seen, from, "udp");
-                            note(&seen, &b[..n]);
-                        }
-                    }
-                }));
+                sockets.push(u);
             }
+        }
+        let seen = Arc::new(Mutex::new(Seen::default()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let mut threads = Vec::new();
+        for l in listeners {
+            let (seen, stop) = (seen.clone(), stop.clone());
+            threads.push(std::thread::spawn(move || {
+                while !stop.load(Ordering::SeqCst) {
+                    match l.accept() {
+                        Ok((c, from)) => {
+                            note_peer(&seen, from, "tcp");
+                            let seen = seen.clone();
+                            std::thread::spawn(move || {
+                                let _ = c.set_nonblocking(false);
+                                note(&seen, &read_line(&c, LINE_TIME));
+                            });
+                        }
+                        Err(_) => std::thread::sleep(CANARY_POLL),
+                    }
+                }
+            }));
+        }
+        for u in sockets {
+            let (seen, stop) = (seen.clone(), stop.clone());
+            threads.push(std::thread::spawn(move || {
+                let mut b = [0u8; 512];
+                while !stop.load(Ordering::SeqCst) {
+                    if let Ok((n, from)) = u.recv_from(&mut b) {
+                        note_peer(&seen, from, "udp");
+                        note(&seen, &b[..n]);
+                    }
+                }
+            }));
         }
         Ok(Self {
             seen,
