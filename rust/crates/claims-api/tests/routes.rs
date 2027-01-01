@@ -65,6 +65,16 @@ async fn send_raw(
 
 #[tokio::test]
 async fn pinned_handler_sequence() {
+    compare_handlers(false).await;
+}
+
+#[tokio::test]
+#[should_panic(expected = "step 0 response changed")]
+async fn rejects_a_changed_claim_response() {
+    compare_handlers(true).await;
+}
+
+async fn compare_handlers(change_first_response: bool) {
     let app = routes();
     let case = scenario();
     let rows: Vec<Value> = serde_json::from_str(include_str!("responses.json")).unwrap();
@@ -88,7 +98,11 @@ async fn pinned_handler_sequence() {
             Some(&step[6]),
             "step {n} {body}"
         );
-        assert_eq!(json!([status, body]), rows[n], "step {n}");
+        let mut response = json!([status, body]);
+        if change_first_response && n == 0 {
+            response[1]["evaluated_at"] = Value::Null;
+        }
+        assert_eq!(response, rows[n], "step {n} response changed");
     }
 }
 

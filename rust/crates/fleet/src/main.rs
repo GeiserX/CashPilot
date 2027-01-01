@@ -40,14 +40,25 @@ mod tests {
 
     #[test]
     fn all_recorded_fleet_traces() {
+        compare_traces(false);
+    }
+
+    #[test]
+    #[should_panic(expected = "fleet messages changed")]
+    fn rejects_a_changed_heartbeat() {
+        compare_traces(true);
+    }
+
+    fn compare_traces(change_first_heartbeat: bool) {
         let input =
             serde_json::from_str(include_str!("../../../compat/fleet/traces.json")).unwrap();
         let expected: Value =
             serde_json::from_str(include_str!("../../../compat/fleet/expected.json")).unwrap();
         let mut actual = replay::replay(input).unwrap();
         assert_eq!(expected.as_object().unwrap().len(), 12);
-        assert!(matches_trace(&actual, &expected));
-        actual["heartbeat"][0]["complete"] = json!(0);
-        assert!(!matches_trace(&actual, &expected));
+        if change_first_heartbeat {
+            actual["heartbeat"][0]["complete"] = json!(0);
+        }
+        assert!(matches_trace(&actual, &expected), "fleet messages changed");
     }
 }

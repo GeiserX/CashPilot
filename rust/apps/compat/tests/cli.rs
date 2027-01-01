@@ -32,6 +32,27 @@ fn missing_argument_is_a_usage_error() {
     check(&["skew", "1.11.15"], 2, "");
 }
 
+#[test]
+#[should_panic(expected = "release pair output changed")]
+fn rejects_changed_release_warning() {
+    let mut result = Command::new(env!("CARGO_BIN_EXE_cashpilot-compat"))
+        .args(["skew", "1.11.15", "1.4.4"])
+        .output()
+        .unwrap();
+    result.stdout = b"same-series\n".to_vec();
+    assert_warning(&result, 1, "skewed\n");
+}
+
+fn assert_warning(result: &std::process::Output, status: i32, text: &str) {
+    assert_eq!(result.status.code(), Some(status));
+    assert_eq!(
+        result.stdout,
+        text.as_bytes(),
+        "release pair output changed"
+    );
+    assert!(result.stderr.is_empty());
+}
+
 // app.version at 93dda27bb, with the same versions on both axes.
 #[test]
 fn release_warning_matrix() {
@@ -65,7 +86,11 @@ fn release_warning_matrix() {
                 b'?' => (0, "unknown\n"),
                 _ => panic!("unknown matrix entry"),
             };
-            check(&["skew", reference, reported], status, text);
+            let result = Command::new(env!("CARGO_BIN_EXE_cashpilot-compat"))
+                .args(["skew", reference, reported])
+                .output()
+                .unwrap();
+            assert_warning(&result, status, text);
         }
     }
 }

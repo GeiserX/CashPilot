@@ -119,7 +119,12 @@ fn catalog_fingerprint_detects_reordering_and_changed_numbers() {
 #[test]
 #[ignore = "CI checks out the 4.0.7 service inputs"]
 fn python_parity() {
-    let root = PathBuf::from(std::env::var_os("CASHPILOT_407_ASSETS").unwrap()).join("services");
+    let root = PathBuf::from(
+        std::env::var_os("CASHPILOT_407_ASSETS")
+            .expect("set CASHPILOT_407_ASSETS to the 4.0.7 checkout"),
+    )
+    .join("services");
+    assert!(root.is_dir(), "missing 4.0.7 services");
     let mut reference = include_str!("catalog-407.sha256").lines();
     let mut check = |name: &str, actual: &Value| {
         assert_eq!(fingerprint(actual), reference.next().unwrap(), "{name}");

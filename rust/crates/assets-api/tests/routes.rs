@@ -153,7 +153,12 @@ async fn shipped_catalogs_match_the_current_english_message_order() {
 #[tokio::test]
 #[ignore = "CI checks out the 4.0.7 translation inputs"]
 async fn pinned_catalogs_match_python_utf8_script_bytes() {
-    let root = PathBuf::from(std::env::var_os("CASHPILOT_407_ASSETS").unwrap()).join("app/i18n");
+    let root = PathBuf::from(
+        std::env::var_os("CASHPILOT_407_ASSETS")
+            .expect("set CASHPILOT_407_ASSETS to the 4.0.7 checkout"),
+    )
+    .join("app/i18n");
+    assert!(root.is_dir(), "missing 4.0.7 app/i18n");
     let mut catalogs = json!({});
     for locale in ["en", "es", "ar"] {
         let raw = fs::read(root.join(format!("{locale}.json"))).unwrap();
