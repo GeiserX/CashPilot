@@ -354,6 +354,7 @@ mod tests {
         let base = format!("{host}/api/workers/1/desktops/default/stream");
         let cookie = format!("{}=token", SessionManager::session_cookie_name(""));
         let origin = format!("http://{host}");
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let ticket: serde_json::Value = reqwest::Client::new()
             .post(format!("http://{base}-ticket"))
