@@ -12,6 +12,7 @@ fn desktop(id: &str, status: InstanceStatus) -> DesktopInstance {
         name: format!("Browser {id}"),
         status,
         status_detail: None,
+        warnings: vec![],
         route: Route::Fenced,
         extensions: vec![],
         security: Some(SecurityScorecard::new(vec![], 1_800_000_000)),
@@ -191,9 +192,11 @@ fn names_from_outside_are_escaped() {
     let mut one = desktop("one", InstanceStatus::Error);
     one.name = "<script>alert(1)</script>".into();
     one.status_detail = Some("<img src=x>".into());
+    one.warnings = vec!["<img src=y> first".into(), "second".into()];
     let page = html(|m| screen(&[worker(1, Some(vec![one.clone()]))], m));
     let view = html(|m| viewer(1, &one, "/browsers", m));
     assert!(!page.contains("<script>") && !page.contains("<img"));
+    assert!(page.contains("&lt;img src=y&gt; first") && page.contains("second"));
     assert!(!view.contains("<script>"));
 }
 
