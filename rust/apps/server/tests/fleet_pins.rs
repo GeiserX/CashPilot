@@ -704,7 +704,7 @@ async fn only_a_signed_in_owner_can_pair_or_unpair() {
         for (key, want) in [
             ("fleet-pins-admin-key-0123456789", 403),
             (worker.key(), 401),
-            (SHARED, 401),
+            (SHARED, 403),
         ] {
             let (status, reply) = server.post(Port::Plain, &path, key, &body).await;
             assert_eq!(status, want, "{path}: {reply}");
@@ -986,7 +986,10 @@ async fn removing_or_unpairing_a_worker_ends_its_connections_at_once() {
             .expect("the command in flight must end");
         assert!(command.is_err());
         ends(&mut io).await;
-        ends(&mut inbound).await;
+        // Sooner than the fleet port drops an idle connection by itself.
+        tokio::time::timeout(Duration::from_secs(2), ends(&mut inbound))
+            .await
+            .expect("the fleet connection must end at once");
         echo(&mut kept).await;
 
         let port = Port::Fleet(Some(&worker.id));
