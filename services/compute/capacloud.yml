@@ -40,7 +40,8 @@ referral:
 terms:
   url: "https://www.capa.cloud/legal/provider-terms"
   checked: "2026-12-30"
-  vm: allowed
+  # They name virtual machines only as what runs a renter's job, not as a host for the agent.
+  vm: unstated
 
 docker:
   image: ""

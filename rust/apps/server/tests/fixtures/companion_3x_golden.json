@@ -514,6 +514,12 @@
               "referrer": "15% of their earnings for life"
             }
           },
+          "terms": {
+            "url": "https://app.proxylite.ru/legal/proxylite_android_user_agreement.pdf",
+            "checked": "2026-12-31",
+            "vm": "ambiguous",
+            "vm_quote": "\u041f\u0440\u043e\u043a\u0441\u0438\u041b\u0430\u0439\u0442 \u2013 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u043d\u043e\u0435 \u043e\u0431\u0435\u0441\u043f\u0435\u0447\u0435\u043d\u0438\u0435 \u0434\u043b\u044f \u042d\u0412\u041c, \u043f\u043e\u0434 \u0443\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u0438\u0435\u043c \u043e\u043f\u0435\u0440\u0430\u0446\u0438\u043e\u043d\u043d\u043e\u0439 \u0441\u0438\u0441\u0442\u0435\u043c\u044b \u00abWindows\u00bb \u0438\u043b\u0438 \u043f\u043e\u0434 \u0443\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u0438\u0435\u043c \u043e\u043f\u0435\u0440\u0430\u0446\u0438\u043e\u043d\u043d\u043e\u0439 \u0441\u0438\u0441\u0442\u0435\u043c\u044b \u00abAndroid\u00bb."
+          },
           "docker": {
             "image": "proxylite/proxyservice:latest@sha256:e6da7e1793a0777b2c4aea2fe69ed7d7aa664777857271b19dc3d72405b86133",
             "platforms": [
@@ -695,6 +701,11 @@
               "referrer": "10% of their earnings for life",
               "referee": "$5 starting balance"
             }
+          },
+          "terms": {
+            "url": "https://earn.fm/en/terms",
+            "checked": "2026-12-31",
+            "vm": "unstated"
           },
           "docker": {
             "image": "earnfm/earnfm-client:latest@sha256:9c125237983539f2e7b898be9d7c2432735b08a41e74149f8310a0c6973a75bd",
@@ -894,6 +905,12 @@
             "bonus": {
               "referrer": "10% of every payout they request"
             }
+          },
+          "terms": {
+            "url": "https://traffmonetizer.io/terms-of-service",
+            "checked": "2026-12-31",
+            "vm": "ambiguous",
+            "vm_quote": "Traffmonetizer does not allow Users to utilize any servers, VPNs, or proxy services with the Application."
           },
           "docker": {
             "image": "traffmonetizer/cli_v2:latest@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4",
@@ -1380,6 +1397,12 @@
               "referrer": "20% of their bandwidth earnings (limited-time Packeter bonus)",
               "referee": "10% bonus credit on your first card or PayPal deposit (proxy customers)"
             }
+          },
+          "terms": {
+            "url": "https://packetstream.io/terms-of-service/",
+            "checked": "2026-12-31",
+            "vm": "unstated",
+            "vm_quote": "On Linux, the app runs in Docker and is installed with the one-line install command shown in the dashboard."
           },
           "docker": {
             "image": "packetstream/psclient:v2.5.2@sha256:d606cb554996f6d08952bf102f46f48c13776d5fc70f05e5292b5d9bf1e1a522",
@@ -1955,6 +1978,12 @@
               "referee": "None published"
             }
           },
+          "terms": {
+            "url": "https://peer.proxybase.org/terms.html",
+            "checked": "2026-12-31",
+            "vm": "ambiguous",
+            "vm_quote": "Not engage in prohibited activities such as using VPNs, datacenter servers, or emulators to fake network activity."
+          },
           "docker": {
             "image": "ghcr.io/proxybaseorg/peer-cli:v2.0.3@sha256:b78dda3969019eb9e0d3ba0aeba0929148337898b00d99cf780f4d8c99b31b0e",
             "platforms": [
@@ -2147,6 +2176,12 @@
               "referrer": "None published",
               "referee": "None published"
             }
+          },
+          "terms": {
+            "url": "https://www.proxyrack.com/terms-of-use/",
+            "checked": "2026-12-31",
+            "vm": "unstated",
+            "vm_quote": "Device means any device that can access the Service such as a computer, a cellphone or a digital tablet."
           },
           "docker": {
             "image": "proxyrack/pop:latest@sha256:7de6719f37b31d5dd354f8cdd3ae601b4ed401832d0935ff460f968e0b6731bc",
@@ -2573,7 +2608,7 @@
           "terms": {
             "url": "https://antgain.app/terms",
             "checked": "2026-12-09",
-            "vm": "allowed"
+            "vm": "unstated"
           },
           "docker": {
             "image": "pinors/antgain-cli:1.1.5@sha256:2d4e6d746693374aa33a8029a91095cf1b96928559953b2315fea24697bf0f50",
@@ -4950,7 +4985,7 @@
           "terms": {
             "url": "https://www.capa.cloud/legal/provider-terms",
             "checked": "2026-12-30",
-            "vm": "allowed"
+            "vm": "unstated"
           },
           "docker": {
             "image": "",
@@ -9508,7 +9543,7 @@
           "terms": {
             "url": "https://herominers.com/terms/",
             "checked": "2026-12-30",
-            "vm": "allowed"
+            "vm": "unstated"
           },
           "docker": {
             "image": "",
@@ -9650,7 +9685,7 @@
           "terms": {
             "url": "https://herominers.com/terms/",
             "checked": "2026-12-30",
-            "vm": "allowed"
+            "vm": "unstated"
           },
           "docker": {
             "image": "",
@@ -10172,7 +10207,7 @@
           "terms": {
             "url": "https://www.kryptex.com/terms-and-conditions",
             "checked": "2026-12-09",
-            "vm": "allowed"
+            "vm": "unstated"
           },
           "docker": {
             "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r3@sha256:8efbc373bfa6de0df204e2fadb46e813ae12e98767f82d678e9e618ca91a4a58",
@@ -14380,6 +14415,12 @@
               "referrer": "15% de sus ganancias de por vida"
             }
           },
+          "terms": {
+            "url": "https://app.proxylite.ru/legal/proxylite_android_user_agreement.pdf",
+            "checked": "2026-12-31",
+            "vm": "ambiguous",
+            "vm_quote": "\u041f\u0440\u043e\u043a\u0441\u0438\u041b\u0430\u0439\u0442 \u2013 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u043d\u043e\u0435 \u043e\u0431\u0435\u0441\u043f\u0435\u0447\u0435\u043d\u0438\u0435 \u0434\u043b\u044f \u042d\u0412\u041c, \u043f\u043e\u0434 \u0443\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u0438\u0435\u043c \u043e\u043f\u0435\u0440\u0430\u0446\u0438\u043e\u043d\u043d\u043e\u0439 \u0441\u0438\u0441\u0442\u0435\u043c\u044b \u00abWindows\u00bb \u0438\u043b\u0438 \u043f\u043e\u0434 \u0443\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u0438\u0435\u043c \u043e\u043f\u0435\u0440\u0430\u0446\u0438\u043e\u043d\u043d\u043e\u0439 \u0441\u0438\u0441\u0442\u0435\u043c\u044b \u00abAndroid\u00bb."
+          },
           "docker": {
             "image": "proxylite/proxyservice:latest@sha256:e6da7e1793a0777b2c4aea2fe69ed7d7aa664777857271b19dc3d72405b86133",
             "platforms": [
@@ -14561,6 +14602,11 @@
               "referrer": "10% de sus ganancias de por vida",
               "referee": "Saldo inicial de $5"
             }
+          },
+          "terms": {
+            "url": "https://earn.fm/en/terms",
+            "checked": "2026-12-31",
+            "vm": "unstated"
           },
           "docker": {
             "image": "earnfm/earnfm-client:latest@sha256:9c125237983539f2e7b898be9d7c2432735b08a41e74149f8310a0c6973a75bd",
@@ -14760,6 +14806,12 @@
             "bonus": {
               "referrer": "10% de cada pago que soliciten"
             }
+          },
+          "terms": {
+            "url": "https://traffmonetizer.io/terms-of-service",
+            "checked": "2026-12-31",
+            "vm": "ambiguous",
+            "vm_quote": "Traffmonetizer does not allow Users to utilize any servers, VPNs, or proxy services with the Application."
           },
           "docker": {
             "image": "traffmonetizer/cli_v2:latest@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4",
@@ -15246,6 +15298,12 @@
               "referrer": "20% de sus ganancias por ancho de banda (bono Packeter por tiempo limitado)",
               "referee": "10% de cr\u00e9dito extra en tu primer dep\u00f3sito con tarjeta o PayPal (clientes de proxy)"
             }
+          },
+          "terms": {
+            "url": "https://packetstream.io/terms-of-service/",
+            "checked": "2026-12-31",
+            "vm": "unstated",
+            "vm_quote": "On Linux, the app runs in Docker and is installed with the one-line install command shown in the dashboard."
           },
           "docker": {
             "image": "packetstream/psclient:v2.5.2@sha256:d606cb554996f6d08952bf102f46f48c13776d5fc70f05e5292b5d9bf1e1a522",
@@ -15821,6 +15879,12 @@
               "referee": "Nada publicado"
             }
           },
+          "terms": {
+            "url": "https://peer.proxybase.org/terms.html",
+            "checked": "2026-12-31",
+            "vm": "ambiguous",
+            "vm_quote": "Not engage in prohibited activities such as using VPNs, datacenter servers, or emulators to fake network activity."
+          },
           "docker": {
             "image": "ghcr.io/proxybaseorg/peer-cli:v2.0.3@sha256:b78dda3969019eb9e0d3ba0aeba0929148337898b00d99cf780f4d8c99b31b0e",
             "platforms": [
@@ -16013,6 +16077,12 @@
               "referrer": "Nada publicado",
               "referee": "Nada publicado"
             }
+          },
+          "terms": {
+            "url": "https://www.proxyrack.com/terms-of-use/",
+            "checked": "2026-12-31",
+            "vm": "unstated",
+            "vm_quote": "Device means any device that can access the Service such as a computer, a cellphone or a digital tablet."
           },
           "docker": {
             "image": "proxyrack/pop:latest@sha256:7de6719f37b31d5dd354f8cdd3ae601b4ed401832d0935ff460f968e0b6731bc",
@@ -16439,7 +16509,7 @@
           "terms": {
             "url": "https://antgain.app/terms",
             "checked": "2026-12-09",
-            "vm": "allowed"
+            "vm": "unstated"
           },
           "docker": {
             "image": "pinors/antgain-cli:1.1.5@sha256:2d4e6d746693374aa33a8029a91095cf1b96928559953b2315fea24697bf0f50",
@@ -18816,7 +18886,7 @@
           "terms": {
             "url": "https://www.capa.cloud/legal/provider-terms",
             "checked": "2026-12-30",
-            "vm": "allowed"
+            "vm": "unstated"
           },
           "docker": {
             "image": "",
@@ -23374,7 +23444,7 @@
           "terms": {
             "url": "https://herominers.com/terms/",
             "checked": "2026-12-30",
-            "vm": "allowed"
+            "vm": "unstated"
           },
           "docker": {
             "image": "",
@@ -23516,7 +23586,7 @@
           "terms": {
             "url": "https://herominers.com/terms/",
             "checked": "2026-12-30",
-            "vm": "allowed"
+            "vm": "unstated"
           },
           "docker": {
             "image": "",
@@ -24038,7 +24108,7 @@
           "terms": {
             "url": "https://www.kryptex.com/terms-and-conditions",
             "checked": "2026-12-09",
-            "vm": "allowed"
+            "vm": "unstated"
           },
           "docker": {
             "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r3@sha256:8efbc373bfa6de0df204e2fadb46e813ae12e98767f82d678e9e618ca91a4a58",
@@ -28593,6 +28663,12 @@
               "referrer": "15% of their earnings for life"
             }
           },
+          "terms": {
+            "url": "https://app.proxylite.ru/legal/proxylite_android_user_agreement.pdf",
+            "checked": "2026-12-31",
+            "vm": "ambiguous",
+            "vm_quote": "\u041f\u0440\u043e\u043a\u0441\u0438\u041b\u0430\u0439\u0442 \u2013 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u043d\u043e\u0435 \u043e\u0431\u0435\u0441\u043f\u0435\u0447\u0435\u043d\u0438\u0435 \u0434\u043b\u044f \u042d\u0412\u041c, \u043f\u043e\u0434 \u0443\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u0438\u0435\u043c \u043e\u043f\u0435\u0440\u0430\u0446\u0438\u043e\u043d\u043d\u043e\u0439 \u0441\u0438\u0441\u0442\u0435\u043c\u044b \u00abWindows\u00bb \u0438\u043b\u0438 \u043f\u043e\u0434 \u0443\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u0438\u0435\u043c \u043e\u043f\u0435\u0440\u0430\u0446\u0438\u043e\u043d\u043d\u043e\u0439 \u0441\u0438\u0441\u0442\u0435\u043c\u044b \u00abAndroid\u00bb."
+          },
           "docker": {
             "image": "proxylite/proxyservice:latest@sha256:e6da7e1793a0777b2c4aea2fe69ed7d7aa664777857271b19dc3d72405b86133",
             "platforms": [
@@ -28943,6 +29019,11 @@
               "referrer": "10% of their earnings for life",
               "referee": "$5 starting balance"
             }
+          },
+          "terms": {
+            "url": "https://earn.fm/en/terms",
+            "checked": "2026-12-31",
+            "vm": "unstated"
           },
           "docker": {
             "image": "earnfm/earnfm-client:latest@sha256:9c125237983539f2e7b898be9d7c2432735b08a41e74149f8310a0c6973a75bd",
@@ -29320,6 +29401,12 @@
             "bonus": {
               "referrer": "10% of every payout they request"
             }
+          },
+          "terms": {
+            "url": "https://traffmonetizer.io/terms-of-service",
+            "checked": "2026-12-31",
+            "vm": "ambiguous",
+            "vm_quote": "Traffmonetizer does not allow Users to utilize any servers, VPNs, or proxy services with the Application."
           },
           "docker": {
             "image": "traffmonetizer/cli_v2:latest@sha256:86b15aac136ae0a5ffeb7177273fe05b98d5fbc4c32bf310ae6eee6e5cf696f4",
@@ -30205,6 +30292,12 @@
               "referrer": "20% of their bandwidth earnings (limited-time Packeter bonus)",
               "referee": "10% bonus credit on your first card or PayPal deposit (proxy customers)"
             }
+          },
+          "terms": {
+            "url": "https://packetstream.io/terms-of-service/",
+            "checked": "2026-12-31",
+            "vm": "unstated",
+            "vm_quote": "On Linux, the app runs in Docker and is installed with the one-line install command shown in the dashboard."
           },
           "docker": {
             "image": "packetstream/psclient:v2.5.2@sha256:d606cb554996f6d08952bf102f46f48c13776d5fc70f05e5292b5d9bf1e1a522",
@@ -31163,6 +31256,12 @@
               "referee": "None published"
             }
           },
+          "terms": {
+            "url": "https://peer.proxybase.org/terms.html",
+            "checked": "2026-12-31",
+            "vm": "ambiguous",
+            "vm_quote": "Not engage in prohibited activities such as using VPNs, datacenter servers, or emulators to fake network activity."
+          },
           "docker": {
             "image": "ghcr.io/proxybaseorg/peer-cli:v2.0.3@sha256:b78dda3969019eb9e0d3ba0aeba0929148337898b00d99cf780f4d8c99b31b0e",
             "platforms": [
@@ -31526,6 +31625,12 @@
               "referrer": "None published",
               "referee": "None published"
             }
+          },
+          "terms": {
+            "url": "https://www.proxyrack.com/terms-of-use/",
+            "checked": "2026-12-31",
+            "vm": "unstated",
+            "vm_quote": "Device means any device that can access the Service such as a computer, a cellphone or a digital tablet."
           },
           "docker": {
             "image": "proxyrack/pop:latest@sha256:7de6719f37b31d5dd354f8cdd3ae601b4ed401832d0935ff460f968e0b6731bc",
@@ -32310,7 +32415,7 @@
           "terms": {
             "url": "https://antgain.app/terms",
             "checked": "2026-12-09",
-            "vm": "allowed"
+            "vm": "unstated"
           },
           "docker": {
             "image": "pinors/antgain-cli:1.1.5@sha256:2d4e6d746693374aa33a8029a91095cf1b96928559953b2315fea24697bf0f50",
@@ -35136,7 +35241,7 @@
           "terms": {
             "url": "https://www.capa.cloud/legal/provider-terms",
             "checked": "2026-12-30",
-            "vm": "allowed"
+            "vm": "unstated"
           },
           "docker": {
             "image": "",
@@ -43457,7 +43562,7 @@
           "terms": {
             "url": "https://herominers.com/terms/",
             "checked": "2026-12-30",
-            "vm": "allowed"
+            "vm": "unstated"
           },
           "docker": {
             "image": "",
@@ -43757,7 +43862,7 @@
           "terms": {
             "url": "https://herominers.com/terms/",
             "checked": "2026-12-30",
-            "vm": "allowed"
+            "vm": "unstated"
           },
           "docker": {
             "image": "",
@@ -44836,7 +44941,7 @@
           "terms": {
             "url": "https://www.kryptex.com/terms-and-conditions",
             "checked": "2026-12-09",
-            "vm": "allowed"
+            "vm": "unstated"
           },
           "docker": {
             "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r3@sha256:8efbc373bfa6de0df204e2fadb46e813ae12e98767f82d678e9e618ca91a4a58",
