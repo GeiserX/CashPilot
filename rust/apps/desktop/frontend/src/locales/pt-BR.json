@@ -265,7 +265,7 @@
   "notReady.background": "O auxiliar em segundo plano desta versão ainda não faz nenhum trabalho, por isso a renda em segundo plano não pode ser ativada. Um auxiliar instalado pode ser desativado.",
   "notReady.stateBackups": "Backup dos dados dos serviços",
   "notReady.helperOn": "O auxiliar em segundo plano está instalado",
-  "notReady.helperOther": "O auxiliar instalado tem uma versão diferente da desta janela: {version}.",
+  "notReady.helperOther": "O auxiliar está executando a versão {version}. Ele passará automaticamente para a nova versão quando a atualização passar nas verificações.",
   "notReady.helperUnknown": "A versão do auxiliar instalado não é conhecida.",
   "onboarding.checking.title": "Verificando este computador",
   "onboarding.checking.body": "O CashPilotClub está lendo o que este computador tem, para dizer exatamente do que o Docker precisa.",

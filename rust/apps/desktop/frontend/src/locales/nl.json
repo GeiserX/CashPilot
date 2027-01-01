@@ -265,7 +265,7 @@
   "notReady.background": "De achtergrondhulp van deze versie doet nog geen werk, dus verdienen op de achtergrond kan niet worden ingeschakeld. Een geïnstalleerde hulp kan worden uitgeschakeld.",
   "notReady.stateBackups": "Back-up van dienstgegevens",
   "notReady.helperOn": "De achtergrondhulp is geïnstalleerd",
-  "notReady.helperOther": "De geïnstalleerde hulp heeft een andere versie dan dit venster: {version}.",
+  "notReady.helperOther": "De hulp gebruikt versie {version}. Zodra de update alle controles heeft doorstaan, schakelt de hulp automatisch over naar de nieuwe versie.",
   "notReady.helperUnknown": "De versie van de geïnstalleerde hulp is niet bekend.",
   "onboarding.checking.title": "Deze computer wordt gecontroleerd",
   "onboarding.checking.body": "CashPilotClub leest wat deze computer heeft, zodat het precies kan zeggen wat Docker nodig heeft.",

@@ -265,7 +265,7 @@
   "notReady.background": "Helper latar belakang versi ini belum melakukan pekerjaan apa pun, jadi menghasilkan di latar belakang tidak bisa diaktifkan. Helper yang terpasang bisa dinonaktifkan.",
   "notReady.stateBackups": "Pencadangan data layanan",
   "notReady.helperOn": "Helper latar belakang terpasang",
-  "notReady.helperOther": "Versi helper yang terpasang berbeda dari jendela ini: {version}.",
+  "notReady.helperOther": "Versi asisten yang berjalan adalah {version}. Asisten akan otomatis beralih ke versi baru setelah pembaruan lolos pemeriksaan.",
   "notReady.helperUnknown": "Versi helper yang terpasang tidak diketahui.",
   "onboarding.checking.title": "Memeriksa komputer ini",
   "onboarding.checking.body": "CashPilotClub sedang membaca apa yang dimiliki komputer ini, agar dapat memberi tahu dengan tepat apa yang dibutuhkan Docker.",

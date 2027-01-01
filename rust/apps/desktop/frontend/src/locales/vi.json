@@ -265,7 +265,7 @@
   "notReady.background": "Trình trợ giúp chạy nền của phiên bản này chưa làm việc gì, nên chưa thể bật kiếm tiền chạy nền. Có thể tắt trình trợ giúp đã cài đặt.",
   "notReady.stateBackups": "Sao lưu dữ liệu của dịch vụ",
   "notReady.helperOn": "Trình trợ giúp chạy nền đã được cài đặt",
-  "notReady.helperOther": "Trình trợ giúp đã cài có phiên bản khác với cửa sổ này: {version}.",
+  "notReady.helperOther": "Trình trợ giúp đang chạy phiên bản {version}. Trình trợ giúp sẽ tự động chuyển sang phiên bản mới sau khi bản cập nhật vượt qua các bước kiểm tra.",
   "notReady.helperUnknown": "Không rõ phiên bản của trình trợ giúp đã cài.",
   "onboarding.checking.title": "Đang kiểm tra máy tính này",
   "onboarding.checking.body": "CashPilotClub đang đọc những gì máy tính này có, để nói chính xác Docker cần gì.",

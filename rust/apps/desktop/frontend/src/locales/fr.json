@@ -265,7 +265,7 @@
   "notReady.background": "L'assistant en arrière-plan de cette version ne fait encore aucun travail, les gains en arrière-plan ne peuvent donc pas être activés. Un assistant installé peut être désactivé.",
   "notReady.stateBackups": "Sauvegarde des données des services",
   "notReady.helperOn": "L'assistant en arrière-plan est installé",
-  "notReady.helperOther": "L'assistant installé a une autre version que cette fenêtre : {version}.",
+  "notReady.helperOther": "L'assistant utilise la version {version}. Il passera automatiquement à la nouvelle version une fois la mise à jour vérifiée.",
   "notReady.helperUnknown": "La version de l'assistant installé n'est pas connue.",
   "onboarding.checking.title": "Vérification de cet ordinateur",
   "onboarding.checking.body": "CashPilotClub lit ce dont dispose cet ordinateur, pour indiquer exactement ce dont Docker a besoin.",

@@ -265,7 +265,7 @@
   "notReady.background": "L'helper in background di questa versione non svolge ancora alcun lavoro, quindi il guadagno in background non può essere attivato. Un helper installato può essere disattivato.",
   "notReady.stateBackups": "Backup dei dati dei servizi",
   "notReady.helperOn": "L'helper in background è installato",
-  "notReady.helperOther": "L'helper installato ha una versione diversa da quella di questa finestra: {version}.",
+  "notReady.helperOther": "L'assistente usa la versione {version}. Passerà automaticamente alla nuova versione quando l'aggiornamento avrà superato i controlli.",
   "notReady.helperUnknown": "La versione dell'helper installato non è nota.",
   "onboarding.checking.title": "Controllo di questo computer",
   "onboarding.checking.body": "CashPilotClub sta leggendo cosa ha questo computer, così può dirti esattamente cosa serve a Docker.",
