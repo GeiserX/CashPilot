@@ -7019,9 +7019,33 @@
     "text": "Gebruik geen VPN en geen datacenterverbinding met {name}.",
     "source": "d18569f21ff1"
   },
+  "desktops.terms.household_address_unknown": {
+    "text": "Hun openbare adressen zijn niet bekend of niet te vergelijken, dus beide workers tellen als één huishouden. Staan ze in verschillende huizen, zet CASHPILOT_EGRESS_IP op {worker} dan op zijn openbare IPv4-adres.",
+    "source": "29c6f57d1a20"
+  },
+  "desktops.terms.household_addresses_unknown": {
+    "text": "Hun openbare adressen zijn niet bekend of niet te vergelijken, dus beide workers tellen als één huishouden. Staan ze in verschillende huizen, zet CASHPILOT_EGRESS_IP op {worker} en op {other} dan elk op het eigen openbare IPv4-adres.",
+    "source": "df3ba8e46985"
+  },
+  "desktops.terms.household_browser": {
+    "text": "De browser \"{browser}\" op {worker} gebruikt het al.",
+    "source": "ab8c67b1a2ab"
+  },
+  "desktops.terms.household_container": {
+    "text": "{worker} draait het al als container.",
+    "source": "e9157335d31b"
+  },
   "desktops.terms.household_refused": {
-    "text": "Een andere browser heeft {name} al.",
-    "source": "256028e88245"
+    "text": "Per huishouden (hetzelfde openbare internetadres) kan maar één {name} draaien.",
+    "source": "594283d7bf8c"
+  },
+  "desktops.terms.household_same_address": {
+    "text": "Beide workers delen één openbaar adres.",
+    "source": "85a1ff053da5"
+  },
+  "desktops.terms.household_silent": {
+    "text": "{worker} antwoordt niet en heeft er dus misschien al een. Start {worker} opnieuw, of verwijder hem uit CashPilot Club als hij niet meer bestaat.",
+    "source": "d120bcc4e929"
   },
   "desktops.terms.not_addressed": {
     "text": "De voorwaarden van {name} zeggen niet of servers of containers zijn toegestaan. {name} kan je account beperken of sluiten.",

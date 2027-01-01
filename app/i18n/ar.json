@@ -7019,9 +7019,33 @@
     "text": "لا تستخدم VPN أو اتصال مركز بيانات مع {name}.",
     "source": "d18569f21ff1"
   },
+  "desktops.terms.household_address_unknown": {
+    "text": "عنواناهما العامان غير معروفين أو لا يمكن مقارنتهما، لذلك يُحسب العاملان كمنزل واحد. إذا كانا في منزلين مختلفين، فاضبط CASHPILOT_EGRESS_IP على {worker} ليكون عنوان IPv4 العام الخاص به.",
+    "source": "29c6f57d1a20"
+  },
+  "desktops.terms.household_addresses_unknown": {
+    "text": "عنواناهما العامان غير معروفين أو لا يمكن مقارنتهما، لذلك يُحسب العاملان كمنزل واحد. إذا كانا في منزلين مختلفين، فاضبط CASHPILOT_EGRESS_IP على {worker} وعلى {other}، لكل منهما عنوان IPv4 العام الخاص به.",
+    "source": "df3ba8e46985"
+  },
+  "desktops.terms.household_browser": {
+    "text": "المتصفح \"{browser}\" على {worker} يستخدمه بالفعل.",
+    "source": "ab8c67b1a2ab"
+  },
+  "desktops.terms.household_container": {
+    "text": "{worker} يشغّله بالفعل كحاوية.",
+    "source": "e9157335d31b"
+  },
   "desktops.terms.household_refused": {
-    "text": "يوجد {name} بالفعل في متصفح آخر.",
-    "source": "256028e88245"
+    "text": "يمكن تشغيل نسخة واحدة فقط من {name} في كل منزل (عنوان الإنترنت العام نفسه).",
+    "source": "594283d7bf8c"
+  },
+  "desktops.terms.household_same_address": {
+    "text": "يتشارك العاملان عنوانًا عامًا واحدًا.",
+    "source": "85a1ff053da5"
+  },
+  "desktops.terms.household_silent": {
+    "text": "{worker} لا يستجيب، لذلك قد تكون لديه نسخة بالفعل. شغّل {worker} مرة أخرى، أو أزله من CashPilot Club إذا لم يعد موجودًا.",
+    "source": "d120bcc4e929"
   },
   "desktops.terms.not_addressed": {
     "text": "لا تذكر شروط {name} ما إذا كانت الخوادم أو الحاويات مسموحًا بها. قد تقيّد {name} حسابك أو تغلقه.",

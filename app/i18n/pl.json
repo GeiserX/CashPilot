@@ -7019,9 +7019,33 @@
     "text": "Nie używaj VPN ani łącza z centrum danych z {name}.",
     "source": "d18569f21ff1"
   },
+  "desktops.terms.household_address_unknown": {
+    "text": "Ich adresy publiczne są nieznane lub nie da się ich porównać, więc oba workery liczą się jako jedno gospodarstwo domowe. Jeśli są w różnych domach, ustaw CASHPILOT_EGRESS_IP na {worker} na jego publiczny adres IPv4.",
+    "source": "29c6f57d1a20"
+  },
+  "desktops.terms.household_addresses_unknown": {
+    "text": "Ich adresy publiczne są nieznane lub nie da się ich porównać, więc oba workery liczą się jako jedno gospodarstwo domowe. Jeśli są w różnych domach, ustaw CASHPILOT_EGRESS_IP na {worker} i na {other}, na każdym jego własny publiczny adres IPv4.",
+    "source": "df3ba8e46985"
+  },
+  "desktops.terms.household_browser": {
+    "text": "Przeglądarka „{browser}” na {worker} już z tego korzysta.",
+    "source": "ab8c67b1a2ab"
+  },
+  "desktops.terms.household_container": {
+    "text": "{worker} już uruchamia to jako kontener.",
+    "source": "e9157335d31b"
+  },
   "desktops.terms.household_refused": {
-    "text": "Inna przeglądarka ma już {name}.",
-    "source": "256028e88245"
+    "text": "W każdym gospodarstwie domowym (ten sam publiczny adres internetowy) może działać tylko jedna instancja {name}.",
+    "source": "594283d7bf8c"
+  },
+  "desktops.terms.household_same_address": {
+    "text": "Oba workery mają ten sam adres publiczny.",
+    "source": "85a1ff053da5"
+  },
+  "desktops.terms.household_silent": {
+    "text": "{worker} nie odpowiada, więc może już mieć jedną instancję. Uruchom {worker} ponownie albo usuń go z CashPilot Club, jeśli już nie istnieje.",
+    "source": "d120bcc4e929"
   },
   "desktops.terms.not_addressed": {
     "text": "Regulamin {name} nie mówi, czy serwery lub kontenery są dozwolone. {name} może ograniczyć lub zamknąć Twoje konto.",

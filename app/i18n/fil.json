@@ -7019,9 +7019,33 @@
     "text": "Huwag gumamit ng VPN o koneksyon ng data center sa {name}.",
     "source": "d18569f21ff1"
   },
+  "desktops.terms.household_address_unknown": {
+    "text": "Hindi alam o hindi maihambing ang mga pampublikong address nila, kaya binibilang na iisang sambahayan ang dalawang worker. Kung nasa magkaibang bahay sila, itakda ang CASHPILOT_EGRESS_IP sa {worker} sa pampublikong IPv4 address nito.",
+    "source": "29c6f57d1a20"
+  },
+  "desktops.terms.household_addresses_unknown": {
+    "text": "Hindi alam o hindi maihambing ang mga pampublikong address nila, kaya binibilang na iisang sambahayan ang dalawang worker. Kung nasa magkaibang bahay sila, itakda ang CASHPILOT_EGRESS_IP sa {worker} at sa {other}, bawat isa sa sarili nitong pampublikong IPv4 address.",
+    "source": "df3ba8e46985"
+  },
+  "desktops.terms.household_browser": {
+    "text": "Ginagamit na ito ng browser na \"{browser}\" sa {worker}.",
+    "source": "ab8c67b1a2ab"
+  },
+  "desktops.terms.household_container": {
+    "text": "Pinapatakbo na ito ng {worker} bilang container.",
+    "source": "e9157335d31b"
+  },
   "desktops.terms.household_refused": {
-    "text": "May {name} na sa ibang browser.",
-    "source": "256028e88245"
+    "text": "Iisang {name} lang ang puwedeng tumakbo sa bawat sambahayan (ang parehong pampublikong internet address).",
+    "source": "594283d7bf8c"
+  },
+  "desktops.terms.household_same_address": {
+    "text": "Iisa ang pampublikong address ng dalawang worker.",
+    "source": "85a1ff053da5"
+  },
+  "desktops.terms.household_silent": {
+    "text": "Hindi sumasagot ang {worker}, kaya maaaring mayroon na ito. Simulan muli ang {worker}, o alisin ito sa CashPilot Club kung wala na ito.",
+    "source": "d120bcc4e929"
   },
   "desktops.terms.not_addressed": {
     "text": "Hindi sinasabi sa mga tuntunin ng {name} kung pinapayagan ang mga server o container. Maaaring limitahan o isara ng {name} ang iyong account.",

@@ -7019,9 +7019,33 @@
     "text": "Ne passez pas par un VPN ni par une connexion de centre de données avec {name}.",
     "source": "d18569f21ff1"
   },
+  "desktops.terms.household_address_unknown": {
+    "text": "Leurs adresses publiques sont inconnues ou ne peuvent pas être comparées : les deux workers comptent donc comme un seul foyer. S'ils sont dans des logements différents, définissez CASHPILOT_EGRESS_IP sur {worker} avec son adresse IPv4 publique.",
+    "source": "29c6f57d1a20"
+  },
+  "desktops.terms.household_addresses_unknown": {
+    "text": "Leurs adresses publiques sont inconnues ou ne peuvent pas être comparées : les deux workers comptent donc comme un seul foyer. S'ils sont dans des logements différents, définissez CASHPILOT_EGRESS_IP sur {worker} et sur {other}, chacun avec sa propre adresse IPv4 publique.",
+    "source": "df3ba8e46985"
+  },
+  "desktops.terms.household_browser": {
+    "text": "Le navigateur « {browser} » sur {worker} l'utilise déjà.",
+    "source": "ab8c67b1a2ab"
+  },
+  "desktops.terms.household_container": {
+    "text": "{worker} l'exécute déjà dans un conteneur.",
+    "source": "e9157335d31b"
+  },
   "desktops.terms.household_refused": {
-    "text": "Un autre navigateur contient déjà {name}.",
-    "source": "256028e88245"
+    "text": "Un seul {name} peut tourner par foyer (la même adresse internet publique).",
+    "source": "594283d7bf8c"
+  },
+  "desktops.terms.household_same_address": {
+    "text": "Les deux workers partagent une même adresse publique.",
+    "source": "85a1ff053da5"
+  },
+  "desktops.terms.household_silent": {
+    "text": "{worker} ne répond pas, il en a donc peut-être déjà un. Redémarrez {worker}, ou retirez-le de CashPilot Club s'il n'existe plus.",
+    "source": "d120bcc4e929"
   },
   "desktops.terms.not_addressed": {
     "text": "Les conditions de {name} ne disent pas si les serveurs ou les conteneurs sont autorisés. {name} pourrait limiter ou fermer votre compte.",

@@ -7019,9 +7019,33 @@
     "text": "Jangan gunakan VPN atau koneksi pusat data dengan {name}.",
     "source": "d18569f21ff1"
   },
+  "desktops.terms.household_address_unknown": {
+    "text": "Alamat publik keduanya tidak diketahui atau tidak dapat dibandingkan, jadi kedua worker dihitung sebagai satu rumah tangga. Jika berada di rumah yang berbeda, atur CASHPILOT_EGRESS_IP di {worker} ke alamat IPv4 publiknya.",
+    "source": "29c6f57d1a20"
+  },
+  "desktops.terms.household_addresses_unknown": {
+    "text": "Alamat publik keduanya tidak diketahui atau tidak dapat dibandingkan, jadi kedua worker dihitung sebagai satu rumah tangga. Jika berada di rumah yang berbeda, atur CASHPILOT_EGRESS_IP di {worker} dan di {other}, masing-masing ke alamat IPv4 publiknya sendiri.",
+    "source": "df3ba8e46985"
+  },
+  "desktops.terms.household_browser": {
+    "text": "Browser \"{browser}\" di {worker} sudah memakainya.",
+    "source": "ab8c67b1a2ab"
+  },
+  "desktops.terms.household_container": {
+    "text": "{worker} sudah menjalankannya sebagai kontainer.",
+    "source": "e9157335d31b"
+  },
   "desktops.terms.household_refused": {
-    "text": "Browser lain sudah memiliki {name}.",
-    "source": "256028e88245"
+    "text": "Hanya satu {name} yang dapat berjalan di setiap rumah tangga (alamat internet publik yang sama).",
+    "source": "594283d7bf8c"
+  },
+  "desktops.terms.household_same_address": {
+    "text": "Kedua worker memakai satu alamat publik yang sama.",
+    "source": "85a1ff053da5"
+  },
+  "desktops.terms.household_silent": {
+    "text": "{worker} tidak menjawab, jadi mungkin sudah memilikinya. Jalankan lagi {worker}, atau hapus dari CashPilot Club jika sudah tidak ada.",
+    "source": "d120bcc4e929"
   },
   "desktops.terms.not_addressed": {
     "text": "Ketentuan {name} tidak menyebutkan apakah server atau kontainer diizinkan. {name} dapat membatasi atau menutup akun Anda.",

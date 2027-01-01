@@ -19,6 +19,18 @@ use std::sync::Arc;
 /// takes `name`, the provider's name.
 pub const PROXY_REFUSED: &str = "desktops.terms.proxy_refused";
 pub const HOUSEHOLD_REFUSED: &str = "desktops.terms.household_refused";
+/// What follows [`HOUSEHOLD_REFUSED`]: who has it already, with `worker` and `browser`.
+pub const HOUSEHOLD_BROWSER: &str = "desktops.terms.household_browser";
+/// With `worker`.
+pub const HOUSEHOLD_CONTAINER: &str = "desktops.terms.household_container";
+/// With `worker`, which does not answer.
+pub const HOUSEHOLD_SILENT: &str = "desktops.terms.household_silent";
+/// And then why two workers count as one household.
+pub const HOUSEHOLD_SAME_ADDRESS: &str = "desktops.terms.household_same_address";
+/// With `worker`, the one without an IPv4 address.
+pub const HOUSEHOLD_ADDRESS_UNKNOWN: &str = "desktops.terms.household_address_unknown";
+/// With `worker` and `other`, both without an IPv4 address.
+pub const HOUSEHOLD_ADDRESSES_UNKNOWN: &str = "desktops.terms.household_addresses_unknown";
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RuntimeError {
