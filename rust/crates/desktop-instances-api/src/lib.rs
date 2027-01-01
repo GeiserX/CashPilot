@@ -114,7 +114,8 @@ impl IntoResponse for RuntimeError {
 
 // The requests refuse a field or a route that this version does not know. The server can be newer
 // than the worker, and a clear refusal is better than a browser that quietly runs without an
-// option the owner asked for. Answers do the opposite: see `DesktopInstance`.
+// option the owner asked for. So a later server must leave out a new optional field when it is not
+// set, or a 4.1.0 worker refuses every request. Answers do the opposite: see `DesktopInstance`.
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
