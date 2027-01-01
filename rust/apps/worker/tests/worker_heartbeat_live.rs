@@ -4535,3 +4535,124 @@ async fn heartbeat_ping_500_keeps_outage_and_reports_unlisted_containers() {
     docker_handle.abort();
     ui_handle.abort();
 }
+
+// ---------------------------------------------------------------------------
+// Docker going away and coming back is logged once each
+// ---------------------------------------------------------------------------
+
+/// A child process runs the worker's looks at Docker, and this test reads what it logged.
+#[tokio::test]
+async fn docker_going_away_and_coming_back_is_logged_once_each() {
+    const CHILD: &str = "CASHPILOT_TEST_DOCKER_LOG_CHILD";
+    const GONE: &str = "WARNING: Docker became unreachable";
+    const BACK: &str = "WARNING: Docker is reachable again";
+    if std::env::var_os(CHILD).is_none() {
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "docker_going_away_and_coming_back_is_logged_once_each",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&child.stderr).into_owned();
+        assert!(child.status.success(), "{log}");
+        let said: Vec<&str> = log
+            .lines()
+            .filter_map(|line| {
+                [GONE, BACK]
+                    .into_iter()
+                    .find(|text| line.starts_with(text))
+                    .or_else(|| line.starts_with("step ").then_some(line))
+            })
+            .collect();
+        assert_eq!(
+            said,
+            [
+                "step start",
+                "step ping fails",
+                GONE,
+                "step ping works",
+                BACK,
+                "step listing fails",
+                GONE,
+                "step listing works",
+                BACK,
+                "step start without Docker",
+                "step Docker appears",
+                BACK,
+            ],
+            "{log}"
+        );
+        return;
+    }
+
+    let ping_down = Arc::new(AtomicBool::new(false));
+    let down = ping_down.clone();
+    let app = Router::new()
+        .route(
+            "/_ping",
+            get(move || {
+                let down = down.load(Ordering::SeqCst);
+                async move {
+                    if down {
+                        StatusCode::INTERNAL_SERVER_ERROR.into_response()
+                    } else {
+                        "OK".into_response()
+                    }
+                }
+            }),
+        )
+        .route("/containers/json", get(|| async { Json(json!([])) }));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let docker = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    let dir = tempfile::tempdir().unwrap();
+    // As `serve` does before the first look: nothing is known of Docker yet.
+    let started = || {
+        let state = make_worker_state(dir.path(), addr, "", None, None);
+        {
+            let mut health = state.health.lock().unwrap();
+            health.docker_ping_failed = true;
+            health.docker_unreachable_since = Some(std::time::Instant::now());
+        }
+        state
+    };
+    let look = async |state: &Arc<WorkerState>| {
+        for _ in 0..3 {
+            state.observe_docker().await;
+        }
+    };
+
+    eprintln!("step start");
+    let state = started();
+    look(&state).await;
+    eprintln!("step ping fails");
+    ping_down.store(true, Ordering::SeqCst);
+    look(&state).await;
+    eprintln!("step ping works");
+    ping_down.store(false, Ordering::SeqCst);
+    look(&state).await;
+
+    // Docker answers the ping and cannot list: still one outage, whatever the pings say.
+    eprintln!("step listing fails");
+    let failed: Result<(), _> = Err(cashpilot_worker_runtime::DockerError::Timeout);
+    for _ in 0..3 {
+        state.record_listing_result(&failed);
+        state.record_ping_result(&Ok::<_, cashpilot_worker_runtime::DockerError>(()));
+    }
+    eprintln!("step listing works");
+    look(&state).await;
+
+    eprintln!("step start without Docker");
+    ping_down.store(true, Ordering::SeqCst);
+    let state = started();
+    look(&state).await;
+    eprintln!("step Docker appears");
+    ping_down.store(false, Ordering::SeqCst);
+    look(&state).await;
+    docker.abort();
+}
