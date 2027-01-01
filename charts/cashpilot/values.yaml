@@ -1,6 +1,10 @@
 # A Secret in the release namespace with CASHPILOT_SECRET_KEY and CASHPILOT_API_KEY.
+# Include CASHPILOT_ENCRYPTION_KEY if the credential key lives outside /data.
 # Leave empty to generate both on install. Back up the Secret with the data.
 existingSecret: ""
+
+# Enable only when the server accepts requests exclusively from your proxy.
+trustedProxy: false
 
 # A digest takes precedence over the tag. Use it only for its own server release.
 imageDigests:

@@ -45,6 +45,8 @@ spec:
           env:
             - name: CASHPILOT_FLEET_PORT
               value: "off"
+            - name: CASHPILOT_TRUSTED_PROXY
+              value: {{ .Values.trustedProxy | quote }}
             {{- if .Values.ingress.enabled }}
             - name: CASHPILOT_BASE_URL
               value: {{ printf "https://%s" .Values.ingress.host | quote }}
@@ -55,6 +57,14 @@ spec:
                 secretKeyRef:
                   name: {{ $secret | quote }}
                   key: {{ . }}
+            {{- end }}
+            {{- with .Values.existingSecret }}
+            - name: CASHPILOT_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . | quote }}
+                  key: CASHPILOT_ENCRYPTION_KEY
+                  optional: true
             {{- end }}
           volumeMounts:
             - name: data

@@ -91,6 +91,7 @@ jobs:
               and (.spec.template.spec.containers[0].image | split("@")[0]) == $image'
           # Kubernetes pulls by digest when both a tag and digest are present.
           test "$(kubectl exec "$server" -- printenv CASHPILOT_VERSION)" = "${image##*:}"
+          test "$(kubectl exec "$server" -- printenv CASHPILOT_TRUSTED_PROXY)" = false
           kubectl exec -i "$server" -- sh -eu <<'EOF'
           test -s /data/cashpilot.db
           test -s /data/.fernet_key
@@ -112,3 +113,30 @@ jobs:
 
           helm uninstall club --wait
           kubectl get pvc/cashpilot-club secret/cashpilot-club -o name
+
+      - name: Check proxy trust and an existing Secret with and without an encryption key
+        run: |
+          # Reuse the retained Secret, with a fresh claim for each install.
+          helm install internal charts/cashpilot --set existingSecret=cashpilot-club --wait
+          kubectl exec -i deployment/cashpilot-internal -- sh -eu <<'EOF'
+          test -z "${CASHPILOT_ENCRYPTION_KEY+x}"
+          test -s /data/.fernet_key
+          EOF
+          helm uninstall internal --wait
+
+          # Feed a disposable Fernet key directly to Kubernetes. Helm only sees the Secret name.
+          python3 -c 'import json, secrets; print(json.dumps({"stringData": {"CASHPILOT_ENCRYPTION_KEY": secrets.token_urlsafe(32) + "="}}))' |
+            kubectl patch secret cashpilot-club --type=merge --patch-file=/dev/stdin
+          helm install external charts/cashpilot --set existingSecret=cashpilot-club,trustedProxy=true --wait
+          server=deployment/cashpilot-external
+          test "$(kubectl exec "$server" -- printenv CASHPILOT_TRUSTED_PROXY)" = true
+          kubectl get "$server" -o json | jq -e '
+            [.spec.template.spec.containers[0].env[] | select(.name == "CASHPILOT_ENCRYPTION_KEY")] ==
+            [{name:"CASHPILOT_ENCRYPTION_KEY", valueFrom:{secretKeyRef:{
+              name:"cashpilot-club", key:"CASHPILOT_ENCRYPTION_KEY", optional:true
+            }}}]'
+          kubectl exec -i "$server" -- sh -eu <<'EOF'
+          test -n "$CASHPILOT_ENCRYPTION_KEY"
+          test ! -e /data/.fernet_key
+          EOF
+          helm uninstall external --wait

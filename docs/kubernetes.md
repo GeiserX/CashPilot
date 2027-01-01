@@ -22,12 +22,20 @@ yourself, set `existingSecret` in `club.yaml` to a Secret name in the same
 namespace. Supply both fields with separate, random values. Keep the values
 out of Helm files and command history.
 
-**Moving an existing server?** Stop it first. Restore its whole `/data` folder
-to a claim in the new namespace and set `persistence.existingClaim` to that
-claim's name. Supply the original session and enrollment keys through
-`existingSecret`. The database and `.fernet_key` together let the server
-recognize enrolled workers. A fresh database cannot do that with the
-enrollment key alone.
+**Before stopping an existing server**, check **Settings > Credential
+encryption key**. If the [key lives outside the data folder](encryption-key.md),
+a volume copy will omit it. Verify that you can retrieve the original key.
+Add it to the Kubernetes Secret named by `existingSecret` under
+`CASHPILOT_ENCRYPTION_KEY`. If the old
+server uses `CASHPILOT_ENCRYPTION_KEY_FILE`, supply the file's contents.
+Check for a conflicting `/data/.fernet_key` because that file takes precedence
+over the environment variable.
+
+Supply the original session and enrollment keys in the same Secret. Then
+stop the old server and restore its whole `/data` folder to a claim in the
+new namespace. Set `persistence.existingClaim` to that claim's name. The
+server needs the database and its original encryption key to recognize
+enrolled workers.
 
 ```sh
 helm install club ./charts/cashpilot --namespace club --create-namespace -f club.yaml --wait
@@ -55,6 +63,13 @@ ingress:
   tlsSecretName: club-tls
 ```
 
+By default, users behind the same Ingress address share one sign-in limit
+of 30 attempts per five minutes. Set `trustedProxy: true` at the top level of `club.yaml` only
+when **all requests must pass through your trusted proxy**. Block direct
+access to the Service and pod, including from other workloads in the cluster.
+The proxy must set `X-Forwarded-For` and `X-Forwarded-Proto` from the actual
+connection. The chart sets `CASHPILOT_TRUSTED_PROXY` to `false` unless you opt in.
+
 Use the HTTPS address for the dashboard and for each worker's
 `CASHPILOT_UI_URL`, here `https://club.example.org`. Workers send heartbeats to
 `/api/workers/heartbeat` there. The chart disables the separate fleet listener
@@ -70,7 +85,12 @@ Check **Fleet** for both a recent heartbeat and a successful connection back.
 
 ## Back up and restore
 
-Stop the server before taking a snapshot. Wait for its pod to disappear.
+Before stopping the server, check where it reads its credential encryption key.
+If you keep it outside `/data`, verify your separate backup of
+`CASHPILOT_ENCRYPTION_KEY`. The volume snapshot excludes that external key.
+For the default setup, include `/data/.fernet_key` in the snapshot.
+
+Stop the server and wait for its pod to disappear.
 
 ```sh
 kubectl -n club scale deployment/cashpilot-club --replicas=0
@@ -78,7 +98,7 @@ kubectl -n club wait --for=delete pod -l app.kubernetes.io/instance=club --timeo
 ```
 
 Use your storage provider to snapshot the whole claim, including hidden files.
-Keep an encrypted copy off the cluster. **Losing `/data/.fernet_key` makes
+Keep an encrypted copy off the cluster. **Losing the encryption key makes
 the credentials in `/data/cashpilot.db` unreadable.** Save the server Secret
 in your secret manager and keep `club.yaml` with the backup. When the snapshot
 finishes, start the server again.
