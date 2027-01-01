@@ -149,6 +149,27 @@ fn goes_to_4_1_and_back_twice_with_a_key_rotated_in_between() {
     );
 }
 
+/// 4.0.x did not renew its seal when the server gave the worker another key. The first start of
+/// 4.1 must not take that for a 3.x worker: `pre-4.0.0` is the way back to 3.x, by name.
+#[test]
+fn a_key_that_4_0_saved_without_its_seal_does_not_replace_the_3x_snapshot() {
+    let dir = tempdir().unwrap();
+    let data = dir.path();
+    fs::write(data.join(WORKER_ID_FILENAME), "client-1").unwrap();
+    fs::write(data.join(WORKER_KEY_FILENAME), "key-3x").unwrap();
+    assert!(start_4_0(data));
+    fs::write(data.join(WORKER_KEY_FILENAME), "key-4.0").unwrap();
+
+    assert!(matches!(start_4_1(data), BackupOutcome::Created { .. }));
+    assert_eq!(snapshot_key(data, PRE_4_0_BACKUP_NAME), "key-3x");
+    assert!(!snapshot(data, "pre-4.0.0-1").exists());
+    assert_eq!(snapshot_key(data, PRE_4_1_BACKUP_NAME), "key-4.0");
+
+    // A restart changes neither.
+    assert_eq!(start_4_1(data), BackupOutcome::AlreadyExists);
+    assert!(!snapshot(data, "pre-4.0.0-1").exists());
+}
+
 /// The restore stamp is needed on its own: the key can be the same before and after.
 #[test]
 fn an_upgrade_after_a_restore_takes_a_fresh_snapshot_even_with_the_same_key() {
