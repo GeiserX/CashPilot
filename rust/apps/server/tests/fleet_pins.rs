@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use axum::{Router, body::Body, http::Request, routing::get};
+use axum::{Router, body::Body, extract::Path, http::Request, routing::get};
 use cashpilot_config::secrets::Secret;
 use cashpilot_fleet_tls::{
     identity::{Identity, load_identity},
@@ -737,6 +737,13 @@ async fn worker_port(worker: &Worker, server_pin: Option<[u8; 32]>) -> SocketAdd
         .route("/api/status", get(|| async { r#"{"client_id":"me"}"# }))
         .route("/api/slow", get(std::future::pending::<&'static str>))
         .route(
+            "/api/refuse/{status}",
+            get(|Path(status): Path<u16>| async move {
+                let status = axum::http::StatusCode::from_u16(status).unwrap();
+                (status, r#"{"detail":"text of the worker"}"#)
+            }),
+        )
+        .route(
             "/api/stream",
             get(|mut request: Request<Body>| async move {
                 let upgrade = hyper::upgrade::on(&mut request);
@@ -888,6 +895,24 @@ async fn the_server_calls_a_pinned_worker_over_pinned_tls_only() {
         server.expect(&worker, "pinned").await;
         assert!(ask(&server, id, "/api/status").await.is_err());
         assert!(stream(&server, id, true).await.is_err());
+    }
+}
+
+#[tokio::test]
+async fn a_refused_stream_passes_on_404_and_409_but_never_the_worker_s_text() {
+    let server = Server::new().await;
+    let (_, id) = reachable(&server, "a", true).await;
+    for (answered, passed_on) in [(404, 404), (409, 409), (400, 502), (500, 502), (503, 502)] {
+        let path = format!("/api/refuse/{answered}");
+        let Err(err) =
+            open_worker_stream(&server.store, id, &path, "echo", &[], "en", |_| false).await
+        else {
+            panic!("{answered} opened a stream");
+        };
+        assert_eq!(err.status.as_u16(), passed_on, "{answered}");
+        let code = (passed_on != 502).then_some("worker_stream_refused");
+        assert_eq!(err.error_code(), code, "{answered}");
+        assert!(!err.detail.to_string().contains("text of the worker"));
     }
 }
 

@@ -1198,6 +1198,9 @@ pub type WorkerStream = Closable<reqwest::Upgraded>;
 /// How long a worker may take to answer an upgrade request.
 const UPGRADE_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// The `error` code when a worker answers an upgrade with `404` or `409`.
+pub const STREAM_REFUSED: &str = "worker_stream_refused";
+
 /// Open `path` on a worker with the worker's own key and upgrade the connection to `protocol`.
 ///
 /// A pinned worker is always reached over pinned TLS. For another worker, `plain_ok` decides
@@ -1259,6 +1262,11 @@ pub async fn open_worker_stream(
                 tr(locale, "api.worker_refused_our_key", Value::Null),
             )
             .with_kind(ApiErrorKind::WorkerRefusedKey)),
+            // Nothing to open there, or not now. The worker's own text stays here: the page has a
+            // translated one for this code.
+            status @ (StatusCode::NOT_FOUND | StatusCode::CONFLICT) => {
+                Err(ApiError::new(status, json!({"error": STREAM_REFUSED})))
+            }
             status => Err(ApiError::new(
                 StatusCode::BAD_GATEWAY,
                 worker_failure_text(status.as_u16()),
