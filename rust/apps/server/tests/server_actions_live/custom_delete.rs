@@ -170,7 +170,9 @@ async fn a_deploy_that_waited_for_a_delete_creates_nothing() {
         (COMMAND, held.start(COMMAND, raw_deploy())),
         (rename, held.start(rename, json!({}))),
     ];
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // Nothing outside the server shows that a request waits for its turn. The raw command has to
+    // read the definition before it goes, so a slow machine gets plenty of time.
+    tokio::time::sleep(Duration::from_secs(2)).await;
     // Stands for the delete that got the service before them.
     held.env.store.with_connection(|c| {
         c.execute("DELETE FROM custom_services WHERE slug=?", [SLUG])
