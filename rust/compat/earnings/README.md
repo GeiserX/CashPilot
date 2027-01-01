@@ -1,115 +1,34 @@
-# Earnings query replay
+# Recorded account and earnings checks
 
-Use a disposable hosted Ubuntu runner with Python 3.13 and stable Rust. Give
-the job read-only access to trusted checkouts, disable persisted credentials
-and supply no secrets. Place these checkouts inside the candidate root.
+The [Rust account replay tests](../../apps/server/tests/account_replays.rs)
+run the six compatibility programs on Linux. The inputs and outputs come from
+the 4.0.7 drivers at `93dda27bb`. Those drivers use the v21 application at
+`c3c833f4` for the legacy ledger and the v22 application at `2391fbcf` for the
+account-aware ledger and databases.
 
-| Directory | Python reference | Role |
-| --- | --- | --- |
-| `reference/` | `c3c833f44ac80b9286c31cd9650ce6cd307e5ebf` | Legacy main, untagged sources |
-| `history-reference/` | `2391fbcf78073e44a4550a60c1a745b3553a98a5` | Merged account mapping, including untagged sources |
+Each compressed JSON array contains the command arguments, input SQL or stdin,
+and expected response. The data is synthetic. A day number in the arguments
+fixes the same clock for both sides.
 
-The mapping checkout is shared with eligibility, upgrade, history, import,
-owner decisions, earnings views and CSV comparisons. The early ledger runs
-used `c6c757b`, then `49bbadf`. The merged reference retains both Python
-regression files byte for byte. Before updating the checkout, review the Python changes,
-the test and source digests, and the independently pinned upgrade and CSV
-fixtures. The preflight checks the checkout and all eight source contracts
-before the hosted comparisons. Keep the legacy reference fixed.
+| Fixture | Cases |
+| --- | --- |
+| earnings | 5 legacy and 10 account-aware ledgers. The `legacy` fields preserve the original values for three known differences in the Rust reports. |
+| history | 23 histories, including split boundaries, missing quotes and purged observers |
+| decisions | 6 owner decisions, including stale approval and rollback |
+| import | 12 consecutive requests against one database, with a snapshot after every commit |
+| views | 15 databases with 6 requests each |
+| income | 9 databases with 31 complete CSV responses and audit records |
 
-From the candidate's `rust/` directory, run the following commands. Both
-pins have identical `pyproject.toml` and `uv.lock`. Each Python process loads
-the application from its own checkout using the same frozen environment.
+Only export steps can appear in a different order because registry IDs are
+random. The check keeps duplicate steps. For writes it compares the original
+six closes in full and excludes the creation time only on new rows. Read-only
+requests must leave the file and its directory unchanged.
 
-```sh
-python3 -IB compat/earnings/verify_reference.py ../history-reference
-python -m pip install --only-binary=:all: uv
-uv sync --frozen --project ../reference --python 3.13 --no-install-project
-cargo build --locked -p cashpilot-earnings-replay
-../reference/.venv/bin/python -IB compat/earnings/check.py \
-  --legacy ../reference --mapping ../history-reference \
-  --candidate target/debug/cashpilot-earnings-replay
-```
-
-The checker accepts either reference alone for diagnosis. Report which
-pins ran. It verifies each requested checkout root and HEAD, rejects tracked
-changes to the app and dependency files, and rejects untracked, non-ignored
-app files. A missing reference, failed subprocess, invariant violation or
-unexpected difference exits nonzero. Record the candidate revision separately.
-
-## Evidence
-
-Each case sends identical JSON to a fresh Rust ledger and a Python process
-with a temporary SQLite database. Both start with an empty environment.
-The Python helper sets private data, home and fleet directories before imports,
-limits SQLite opens to the fixture database and blocks network calls and
-subprocess launches through an audit hook. Only setup needs package downloads.
-
-- The Python helper runs `init_db`, `upsert_earnings` for the server and
-  `upsert_earnings_many` for desktop imports. It reads raw closes and calls
-  the actual dashboard, chart, per-platform accrual, latest balance,
-  per-service, balance history, earnings history and export-step queries.
-  It compares the two Python histories over the fixture window, then
-  compares the common history to Rust. Projection uses `payouts.daily_rate`
-  for the requested unit. A missing measured pair remains distinct from
-  a measured zero. Preview totals and chart points use Python's zero default.
-- Both pins cover a flat balance, a settlement with a rising lifetime counter,
-  a late desktop close on the same date, duplicate untagged streams and a
-  USD to XMR switch with a missing quote. Inputs fit five UTC days. A run
-  crossing UTC midnight within a case fails and should be repeated.
-- The merged pin also exercises the actual `accounts`, `preview` and
-  `apply` handlers. Compare the effective date, before and after figures
-  and each changed day. Check read-only preview, refusal, a different owner,
-  one successful approval, rejection of reuse and preservation of raw rows.
-  Identified streams at 10, 11 and 12 must give balance 24 and gain 4,
-  then 12 and 2 after historical consent. Repeated imports of an earlier
-  day must leave 12 and 3. Other fixtures cover a pending future link,
-  partial settlement overlap, a missing server day and linked XMR gains.
-- Compare exact values. The samples use whole or quarter units, so dashboard
-  rounding does not obscure differences. Compare export steps as a multiset
-  of closing day, opening day, currency, native amount and closing quote.
-  Random registry IDs and their tie ordering have no Rust equivalent.
-
-## Legacy differences
-
-The checker prints and verifies both values of each known difference in
-`LEGACY_DIFFERENCES`. Either side changing fails the check. The legacy comparison
-uses `Ledger::default()`. The mapped comparison uses
-`Ledger::account_mapping()` and requires exact matches for every field. A successful
-run establishes reproducibility for these fixtures. The legacy discrepancies remain.
-
-- For mirrored untagged sources, legacy main sums both latest USD rows
-  (24), returns six history rows and joins two latest rows to two previous
-  rows. Rust selects a single balance (12), three history rows and one
-  service row. Both still accrue 4 across the independent sources.
-- After a late 2.25 Desktop close alongside the server's 2, both sides
-  select 2.25 as the latest balance and project 1.125 per day. Legacy
-  main totals 4.25 on the dashboard and returns both rows. Rust uses
-  only the last inserted close for the dashboard, history and service row.
-- Legacy main finds the latest USD date before considering the currency
-  switch, retaining 50 on the dashboard. Rust selects the latest close
-  first, leaving zero USD. The merged mapping pin has no exceptions.
-
-The comparison covers one synthetic provider per case. It excludes HTTP
-authorization, token expiry, concurrency, actual future-day rollover, CSV
-formatting, real collectors and Rust persistence. The merged mapping pin is
-independent of legacy main.
-
-
-## Merged regression cases
-
-From the merged `history-reference/` checkout, include the locked development
-dependencies for pytest and its asyncio plugin.
-The payout progress test uses Node.js to run the original rendering function.
+From the Rust workspace on Linux run
 
 ```sh
-uv sync --frozen --extra dev --python 3.13 --no-install-project
-.venv/bin/python -B -m pytest -q @../rust/compat/earnings/regressions.txt
+cargo build --locked -p cashpilot-earnings-replay -p cashpilot-account-history-replay \
+  -p cashpilot-account-decisions-replay -p cashpilot-account-import-replay \
+  -p cashpilot-account-views-replay -p cashpilot-account-income-replay
+CASHPILOT_REPLAY_BIN="$PWD/target/debug" cargo test --locked -p cashpilot-server --test account_replays -- --include-ignored
 ```
-
-The six named tests produce seven results because the late split runs both
-before and after retention. The balance snapshot file adds five cases. A late
-Desktop reading wins an unassigned tie at 2.1. Preview leaves it unchanged.
-Approval selects the server balance of 2 and retains a daily gain of 1.
-The Rust counterparts live in the earnings, account history and payout API
-integration tests. These checks supplement the strict differential replay.

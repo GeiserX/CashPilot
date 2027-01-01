@@ -174,7 +174,12 @@ jobs:
       - name: Verify the account reference before running any mapping comparisons
         if: runner.os == 'Linux' && !cancelled() && steps.history.outcome == 'success'
         id: mapping_verified
-        run: python3 -IB compat/earnings/verify_reference.py ../history-reference
+        working-directory: history-reference
+        run: |
+          sha256sum --check <<'CHECKSUMS'
+          59295baf92266cb82c2fad9f7b771c613346f2620985cdd6763edcaf9e4bded4  tests/test_account_mapping.py
+          3adf9de0769d172d2cb500bd55e98da7d284a43383f42274e797906268b82bac  tests/test_balance_snapshots.py
+          CHECKSUMS
 
       - name: Check out the pinned Python application
         id: reference
@@ -374,14 +379,15 @@ jobs:
           cargo test --locked -p cashpilot-application-replay --test inventory
           python3 -IB compat/coverage/report.py --inventory-passed "$RUNNER_TEMP/http-results" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Compare legacy and account-aware earnings queries on synthetic databases
-        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success' && steps.mapping_verified.outcome == 'success'
+      - name: Replay both ledgers, v22 accounts, imports, views and exports
+        if: runner.os == 'Linux' && !cancelled()
+        shell: bash
         run: |
-          # The two reports run under one frozen Python environment.
-          cmp ../reference/pyproject.toml ../history-reference/pyproject.toml
-          cmp ../reference/uv.lock ../history-reference/uv.lock
-          cargo build --locked -p cashpilot-earnings-replay
-          ../reference/.venv/bin/python -IB compat/earnings/check.py --legacy ../reference --mapping ../history-reference --candidate target/debug/cashpilot-earnings-replay
+          cargo build --locked -p cashpilot-earnings-replay -p cashpilot-account-history-replay \
+            -p cashpilot-account-decisions-replay -p cashpilot-account-import-replay \
+            -p cashpilot-account-views-replay -p cashpilot-account-income-replay
+          CASHPILOT_REPLAY_BIN="$PWD/target/debug" cargo test --locked -p cashpilot-server --test account_replays -- --include-ignored | tee "$RUNNER_TEMP/accounts.log"
+          grep -q '^test result: ok\. 3 passed;' "$RUNNER_TEMP/accounts.log"
 
       - name: Prepare the shared account reference environment
         if: runner.os == 'Linux' && !cancelled() && steps.mapping_verified.outcome == 'success'
@@ -393,37 +399,6 @@ jobs:
         if: runner.os == 'Linux' && !cancelled() && steps.history_env.outcome == 'success'
         working-directory: history-reference
         run: .venv/bin/python -B -m pytest -q @../rust/compat/earnings/regressions.txt
-
-      - name: Reopen Python account histories without changing any stored readings
-        if: runner.os == 'Linux' && !cancelled() && steps.history_env.outcome == 'success'
-        run: |
-          cargo build --locked -p cashpilot-account-history-replay
-          ../history-reference/.venv/bin/python -IB compat/account-history/check.py --source ../history-reference --candidate target/debug/cashpilot-account-history-replay
-
-      - name: Compare owner previews and saved account rules on independent database copies
-        if: runner.os == 'Linux' && !cancelled() && steps.history_env.outcome == 'success'
-        run: |
-          python3 -B -m unittest discover -s compat/account-decisions -p 'test_*.py'
-          cargo build --locked -p cashpilot-account-decisions-replay
-          ../history-reference/.venv/bin/python -IB compat/account-decisions/check.py --source ../history-reference --candidate target/debug/cashpilot-account-decisions-replay
-
-      - name: Compare worker import responses and raw closes after every commit
-        if: runner.os == 'Linux' && !cancelled() && steps.history_env.outcome == 'success'
-        run: |
-          cargo build --locked -p cashpilot-account-import-replay
-          ../history-reference/.venv/bin/python -IB compat/account-import/check.py --source ../history-reference --candidate target/debug/cashpilot-account-import-replay
-
-      - name: Verify account-aware earnings against the v22 handlers
-        if: runner.os == 'Linux' && !cancelled() && steps.history_env.outcome == 'success'
-        run: |
-          cargo build --locked -p cashpilot-account-views-replay
-          ../history-reference/.venv/bin/python -IB compat/account-views/check.py --source ../history-reference --candidate target/debug/cashpilot-account-views-replay
-
-      - name: Compare complete account-aware CSV downloads against v22
-        if: runner.os == 'Linux' && !cancelled() && steps.history_env.outcome == 'success'
-        run: |
-          cargo build --locked -p cashpilot-account-income-replay
-          ../history-reference/.venv/bin/python -IB compat/account-income/check.py --source ../history-reference --candidate target/debug/cashpilot-account-income-replay
 
       - name: Run Clippy
         if: '!cancelled()'
