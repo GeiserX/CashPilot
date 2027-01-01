@@ -23,6 +23,7 @@ const EXACT: &[&str] = &[
 /// Our own pages: every address under one of these.
 const OURS: &[&str] = &[
     "https://geiserx.github.io/CashPilot/",
+    "https://geiserx.github.io/CashPilot-Club/",
     "https://github.com/GeiserX/CashPilot/",
     "https://github.com/GeiserX/CashPilot-Club/",
 ];
