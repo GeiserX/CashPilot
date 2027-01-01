@@ -2082,36 +2082,65 @@ fn gpu_nvidia_smi_grandchild_killed_without_kill_in_path_child() {
 
 #[cfg(unix)]
 #[test]
+#[ignore = "invoked by gpu_nvidia_smi_new_session_grandchild_does_not_hang"]
+fn gpu_detached_stdout_holder() {
+    let path = std::env::var_os("CP_TEST_PIDFILE").unwrap();
+    let session = rustix::process::setsid().expect("start a separate session");
+    let id = session.as_raw_nonzero().get();
+    assert_eq!(u32::try_from(id).unwrap(), std::process::id());
+    fs::write(path, id.to_string()).unwrap();
+    std::thread::sleep(Duration::from_secs(20));
+}
+
+#[cfg(unix)]
+#[test]
 fn gpu_nvidia_smi_new_session_grandchild_does_not_hang() {
+    // The same successful probe must return its output when no one holds stdout open.
+    assert_eq!(
+        gpu::run_nvidia_smi_cmd(
+            "sh",
+            &["-c", "echo RTX-4090; exit 0"],
+            Duration::from_secs(2)
+        ),
+        Some(vec!["RTX-4090".to_owned()])
+    );
     let tmp = tempfile::tempdir().unwrap();
     let pidfile = tmp.path().join("setsid.pid");
-    let pidfile_arg = pidfile.to_string_lossy().into_owned();
+    let child_pidfile = pidfile.clone();
+    let exe = std::env::current_exe().unwrap();
 
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
-    let script = format!(
-        "python3 -c 'import os, sys, time; os.setsid(); open(sys.argv[1], \"w\").write(str(os.getpid())); time.sleep(20)' '{}' & echo RTX-4090; exit 0",
-        pidfile_arg.replace('\'', "'\\''")
-    );
     std::thread::spawn(move || {
         let t0 = Instant::now();
-        let res = gpu::run_nvidia_smi_cmd("sh", &["-c", &script], Duration::from_millis(300));
+        let res = gpu::run_nvidia_smi_cmd(
+            "sh",
+            &[
+                "-c",
+                r#"CP_TEST_PIDFILE="$1" "$0" --exact gpu_detached_stdout_holder --ignored & echo RTX-4090; exit 0"#,
+                exe.to_str().unwrap(),
+                child_pidfile.to_str().unwrap(),
+            ],
+            Duration::from_millis(300),
+        );
         let _ = tx.send((res, t0.elapsed()));
     });
 
     let outcome = rx.recv_timeout(Duration::from_secs(3));
 
-    // Clean up the detached new-session grandchild regardless of outcome.
+    // A missing helper must fail the test even if the probe itself timed out.
+    let mut killed = false;
     for _ in 0..20 {
         if let Ok(raw) = fs::read_to_string(&pidfile)
-            && let Ok(pid) = raw.trim().parse::<u32>()
+            && let Ok(pid) = raw.trim().parse::<i32>()
+            && let Some(pid) = rustix::process::Pid::from_raw(pid)
         {
-            let _ = Command::new("kill")
-                .args(["-KILL", &pid.to_string()])
-                .status();
+            rustix::process::kill_process(pid, rustix::process::Signal::KILL).unwrap();
+            killed = true;
             break;
         }
         std::thread::sleep(Duration::from_millis(20));
     }
+    assert!(killed, "the detached stdout holder never started");
 
     let (res, elapsed) = outcome.expect(
         "run_nvidia_smi_cmd hung > 3 s when a detached new-session grandchild kept stdout open",
