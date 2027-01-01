@@ -582,17 +582,13 @@ async fn a_saved_way_out_that_this_version_does_not_know_keeps_the_browser_stopp
     assert_eq!(worker.log(), [format!("stop {BROWSER}")]);
 }
 
-#[tokio::test]
-async fn a_second_network_stops_the_browser_and_a_new_container_replaces_it() {
+/// The guard finds `change` in the running browser.
+async fn is_replaced_after(change: impl FnOnce(&mut Value)) {
     let worker = Box_::new().await;
     worker.make().await;
     worker.is("running").await;
     worker.log();
-    {
-        let mut docker = worker.docker.lock().unwrap();
-        let browser = docker.find(BROWSER).unwrap();
-        browser["NetworkSettings"]["Networks"]["bridge"] = json!({"IPAddress": "172.17.0.5"});
-    }
+    change(worker.docker.lock().unwrap().find(BROWSER).unwrap());
     desktops::guard(&worker.state).await;
     worker.is("running").await;
     assert_eq!(
@@ -605,6 +601,20 @@ async fn a_second_network_stops_the_browser_and_a_new_container_replaces_it() {
             format!("start {BROWSER}"),
         ]
     );
+}
+
+#[tokio::test]
+async fn a_second_network_stops_the_browser_and_a_new_container_replaces_it() {
+    is_replaced_after(|browser| {
+        browser["NetworkSettings"]["Networks"]["bridge"] = json!({"IPAddress": "172.17.0.5"});
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_root_it_can_write_to_stops_the_browser_and_a_new_container_replaces_it() {
+    is_replaced_after(|browser| browser["HostConfig"]["ReadonlyRootfs"] = json!(false)).await;
+    is_replaced_after(|browser| browser["HostConfig"]["Tmpfs"] = json!({})).await;
 }
 
 #[tokio::test]
