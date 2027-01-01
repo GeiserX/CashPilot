@@ -1,15 +1,16 @@
 //! The rules of the providers that ask for one device per household or for a home connection, and
 //! the copy of each worker's browsers that they are checked against.
 //!
-//! A household is one public address, the one each worker's machine reports. When an address is
-//! not known, two workers count as one household. A browser behind a proxy belongs to the
+//! A household is one public IPv4 address, the one each worker's machine reports, or one IPv6 /64
+//! network for machines that report only IPv6. When two addresses are not known or cannot be
+//! compared, the two workers count as one household. A browser behind a proxy belongs to the
 //! household of its machine.
 //!
 //! A change is first written here as `pending`, in the same transaction as the check, and then
 //! sent to the worker. Until the worker's answer is known, both the old and the new state count.
 
 use std::collections::BTreeSet;
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -20,7 +21,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::fleet_bridge::public_ipv4;
+use crate::ip_checks::public_exit_ip;
 use crate::s6a_support::{container_slug, proxied_entries};
 
 /// The provider of a service whose extension may run in a browser, from the server's catalog.
@@ -98,11 +99,37 @@ fn pending(raw: Option<String>) -> Option<Pending> {
     serde_json::from_str(&raw?).ok()
 }
 
+/// What the machines of one home have in common. Behind one IPv6 line each has an address of its
+/// own, so only the network counts there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Address {
+    V4(Ipv4Addr),
+    V6Network(u64),
+}
+
+impl Address {
+    fn of(system_info: &Value) -> Option<Self> {
+        match public_exit_ip(system_info.get("egress_ip"))?.parse().ok()? {
+            IpAddr::V4(ip) => Some(Self::V4(ip)),
+            IpAddr::V6(ip) => Some(Self::V6Network((u128::from(ip) >> 64) as u64)),
+        }
+    }
+
+    /// `None` when they cannot be compared: an IPv4 and an IPv6 address can be one line.
+    fn same(self, other: Self) -> Option<bool> {
+        match (self, other) {
+            (Self::V4(mine), Self::V4(theirs)) => Some(mine == theirs),
+            (Self::V6Network(mine), Self::V6Network(theirs)) => Some(mine == theirs),
+            _ => None,
+        }
+    }
+}
+
 struct Worker {
     id: i64,
     name: String,
     /// The machine's public address, from its last report. Also while it is off.
-    address: Option<Ipv4Addr>,
+    address: Option<Address>,
     /// The slugs of its containers, the ones behind a proxy included.
     containers: Vec<String>,
 }
@@ -119,7 +146,7 @@ fn workers(db: &Connection) -> rusqlite::Result<Vec<Worker>> {
         Ok(Worker {
             id: row.get(0)?,
             name: row.get(1)?,
-            address: public_ipv4(info.get("egress_ip")).and_then(|ip| ip.parse().ok()),
+            address: Address::of(&info),
             containers: direct
                 .chain(&proxied_entries(&info))
                 .map(container_slug)
@@ -174,13 +201,26 @@ fn household_problem(
         .and_then(|worker| worker.address);
     let mut silent = None;
     for other in &workers {
-        let why_one = match (mine, other.address) {
-            _ if other.id == worker_id => "",
-            (Some(mine), Some(theirs)) if mine != theirs => continue,
-            (Some(_), Some(_)) => " They share one public address.",
-            _ => {
-                " The public address of one of the two workers is not known, so they count as \
-                 one household."
+        let same = mine
+            .zip(other.address)
+            .and_then(|(mine, theirs)| mine.same(theirs));
+        let why_one = match same {
+            _ if other.id == worker_id => String::new(),
+            Some(false) => continue,
+            Some(true) => " They share one public address.".to_owned(),
+            None => {
+                let without_ipv4: Vec<String> = workers
+                    .iter()
+                    .filter(|one| one.id == worker_id || one.id == other.id)
+                    .filter(|one| !matches!(one.address, Some(Address::V4(_))))
+                    .map(|one| format!("on {}", one.name))
+                    .collect();
+                format!(
+                    " Their public addresses are not known or cannot be compared, so they count \
+                     as one household. If they are in different homes, set CASHPILOT_EGRESS_IP \
+                     {} to that worker's public IPv4 address.",
+                    without_ipv4.join(" and ")
+                )
             }
         };
         let browser = browsers_with(db, other.id, slug)?

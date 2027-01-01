@@ -176,23 +176,45 @@ fn a_second_browser_behind_one_address_is_refused_on_every_way_in() {
 }
 
 #[test]
-fn an_unknown_address_counts_as_the_same_household_and_says_so() {
-    for addresses in [[Some(HOME), None], [None, Some(HOME)], [None, None]] {
+fn an_unknown_address_counts_as_the_same_household_and_says_what_to_set() {
+    for (addresses, place) in [
+        ([Some(HOME), None], "on box-2"),
+        ([None, Some(HOME)], "on box-1"),
+        ([None, None], "on box-1 and on box-2"),
+        // A tailnet address says nothing about the household.
+        ([Some("100.64.0.1"), Some(HOME)], "on box-1"),
+    ] {
         let fleet = Fleet::new(&addresses);
+        // The first one has nobody to share with.
         fleet.has(1, &["solo"], Route::Fenced);
-        refused(
-            fleet.create(2, &["solo"], Route::Fenced),
-            "is not known, so they count",
+        let text = format!(
+            "are not known or cannot be compared, so they count as one household. \
+             If they are in different homes, set CASHPILOT_EGRESS_IP {place} to that"
         );
+        refused(fleet.create(2, &["solo"], Route::Fenced), &text);
     }
-    // A tailnet address says nothing about the household.
-    let fleet = Fleet::new(&[Some("100.64.0.1"), Some("100.64.0.2")]);
-    // The first one has nobody to share with.
-    fleet.has(1, &["solo"], Route::Fenced);
-    refused(
-        fleet.create(2, &["solo"], Route::Fenced),
-        "is not known, so they count",
-    );
+}
+
+#[test]
+fn ipv6_counts_by_its_network() {
+    const ONE: &str = "2a02:6b8:1:2::10";
+    for (theirs, text) in [
+        // Two machines on one line.
+        ("2a02:6b8:1:2:a:b:c:d", Some("share one public address")),
+        ("2a02:6b8:1:3::10", None),
+        // One line can have both kinds.
+        (HOME, Some("set CASHPILOT_EGRESS_IP on box-1 to")),
+        // A private one says nothing.
+        ("fd00::1", Some("on box-1 and on box-2 to")),
+    ] {
+        let fleet = Fleet::new(&[Some(ONE), Some(theirs)]);
+        fleet.has(1, &["solo"], Route::Fenced);
+        let asked = fleet.create(2, &["solo"], Route::Fenced);
+        match text {
+            Some(text) => refused(asked, text),
+            None => assert!(asked.is_ok(), "{theirs}"),
+        }
+    }
 }
 
 #[test]

@@ -596,6 +596,10 @@ connection each machine has its own global address and no conflict is detected.
 The check is therefore best-effort: it can miss a conflict, but it will not
 invent one.
 
+[Browser desktops](browser-desktops.md#one-device-per-household) have a stricter
+rule: there a second device is refused, and an unknown address counts as the same
+household.
+
 ### Volume mounts
 
 A worker refuses to bind-mount host paths under system roots such as `/`, `/etc`, `/var/run` (which covers the Docker socket), `/var/lib/docker` and `/mnt`, so a fleet-key holder cannot mount the host filesystem or a co-located app's secrets into a service container.

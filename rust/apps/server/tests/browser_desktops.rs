@@ -1,0 +1,368 @@
+//! Browser desktops through the real server router, with workers on real ports.
+
+use std::collections::BTreeMap;
+use std::net::IpAddr;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use axum::{
+    Router,
+    body::Body,
+    http::{Method, Request, StatusCode},
+};
+use cashpilot_config::secrets::Secret;
+use cashpilot_desktop_instances::{
+    DesktopInstance, ExtensionId, ExtensionState, InstanceId, InstanceStatus, Provider,
+    SecurityScorecard,
+};
+use cashpilot_desktop_instances_api::{
+    CreateDesktop, DesktopRuntime, Profile, RuntimeError, UpdateDesktop, worker_routes,
+};
+use cashpilot_server::router::{ServerRouterConfig, build_routers};
+use cashpilot_server_auth::{BearerKeys, Role, SecureCookiePolicy};
+use cashpilot_store_server::{OpenOptions, ServerStore};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+const HOME: &str = "81.2.69.142";
+const AWAY: &str = "81.2.69.160";
+
+/// A worker that does what it is told and checks nothing.
+#[derive(Default)]
+struct Worker(Mutex<BTreeMap<InstanceId, DesktopInstance>>);
+
+fn extensions(slugs: Vec<String>) -> Vec<ExtensionState> {
+    let id = ExtensionId::new("flemjfpeajijmofcpgfgckfbmomdflck").unwrap();
+    slugs
+        .into_iter()
+        .map(|slug| ExtensionState::unknown(slug, id.clone(), Provider::default()))
+        .collect()
+}
+
+impl Worker {
+    fn change(
+        &self,
+        id: &InstanceId,
+        change: impl FnOnce(&mut DesktopInstance),
+    ) -> Result<DesktopInstance, RuntimeError> {
+        let mut all = self.0.lock().unwrap();
+        let one = all
+            .get_mut(id)
+            .ok_or_else(|| RuntimeError::NotFound(format!("The browser {id}")))?;
+        change(one);
+        Ok(one.clone())
+    }
+}
+
+#[async_trait]
+impl DesktopRuntime for Worker {
+    async fn list(&self) -> Result<Vec<DesktopInstance>, RuntimeError> {
+        Ok(self.0.lock().unwrap().values().cloned().collect())
+    }
+    async fn get(&self, id: &InstanceId) -> Result<DesktopInstance, RuntimeError> {
+        self.change(id, |_| {})
+    }
+    async fn create(&self, request: CreateDesktop) -> Result<DesktopInstance, RuntimeError> {
+        // Long enough for a second request to arrive.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let id = request.id.expect("the server names it");
+        let one = DesktopInstance {
+            id: id.clone(),
+            name: request.name,
+            status: InstanceStatus::Running,
+            status_detail: None,
+            route: request.route,
+            extensions: extensions(request.extensions),
+            security: None,
+            chrome_version: None,
+            update_available: false,
+        };
+        self.0.lock().unwrap().insert(id, one.clone());
+        Ok(one)
+    }
+    async fn update(
+        &self,
+        id: &InstanceId,
+        request: UpdateDesktop,
+    ) -> Result<DesktopInstance, RuntimeError> {
+        self.change(id, |one| one.route = request.route.unwrap_or(one.route))
+    }
+    async fn start(&self, id: &InstanceId) -> Result<DesktopInstance, RuntimeError> {
+        self.change(id, |one| one.status = InstanceStatus::Running)
+    }
+    async fn stop(&self, id: &InstanceId) -> Result<DesktopInstance, RuntimeError> {
+        self.change(id, |one| one.status = InstanceStatus::Stopped)
+    }
+    async fn update_image(&self, id: &InstanceId) -> Result<DesktopInstance, RuntimeError> {
+        self.get(id).await
+    }
+    async fn set_extensions(
+        &self,
+        id: &InstanceId,
+        slugs: Vec<String>,
+    ) -> Result<DesktopInstance, RuntimeError> {
+        self.change(id, |one| one.extensions = extensions(slugs))
+    }
+    async fn verify(&self, _: &InstanceId) -> Result<Option<SecurityScorecard>, RuntimeError> {
+        Ok(None)
+    }
+    async fn delete(&self, id: &InstanceId, _: Profile) -> Result<(), RuntimeError> {
+        self.0.lock().unwrap().remove(id);
+        Ok(())
+    }
+}
+
+/// An address of this machine that the server's worker address rules allow.
+fn lan_ip() -> IpAddr {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+    socket.connect("192.0.2.1:9").unwrap();
+    socket.local_addr().unwrap().ip()
+}
+
+enum Kind {
+    Ours(Arc<Worker>),
+    /// From before 4.1: it answers 404.
+    Old,
+    Silent,
+}
+
+struct Server {
+    _dir: tempfile::TempDir,
+    store: Arc<ServerStore>,
+    ui: Router,
+    writer: String,
+    viewer: String,
+}
+
+impl Server {
+    async fn new(workers: Vec<(Kind, Option<&str>)>) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let options = OpenOptions {
+            allow_ephemeral_key: true,
+            ..Default::default()
+        };
+        let store = Arc::new(ServerStore::open(dir.path(), options).unwrap().0);
+        let key = store.fernet().encrypt_value("worker-key").unwrap();
+        store.with_connection(|db| {
+            db.execute_batch(
+                "INSERT INTO users (id, username, password, role) VALUES
+                     (1, 'owner', 'x', 'owner'), (2, 'writer', 'x', 'writer'),
+                     (3, 'viewer', 'x', 'viewer');",
+            )
+            .unwrap();
+        });
+        for (n, (kind, address)) in workers.into_iter().enumerate() {
+            let listener = tokio::net::TcpListener::bind((lan_ip(), 0)).await.unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            match kind {
+                Kind::Ours(worker) => {
+                    tokio::spawn(async move { axum::serve(listener, worker_routes(worker)).await });
+                }
+                Kind::Old => {
+                    tokio::spawn(async move { axum::serve(listener, Router::new()).await });
+                }
+                Kind::Silent => drop(listener),
+            }
+            store.with_connection(|db| {
+                db.execute(
+                    "INSERT INTO workers (id, client_id, name, url, status, system_info,
+                                          api_key_enc, key_confirmed)
+                     VALUES (?1, ?2, ?2, ?3, 'online', ?4, ?5, 1)",
+                    rusqlite::params![
+                        n as i64 + 1,
+                        format!("box-{}", n + 1),
+                        url,
+                        json!({ "egress_ip": address }).to_string(),
+                        key
+                    ],
+                )
+                .unwrap();
+            });
+        }
+        let routers = build_routers(ServerRouterConfig {
+            store: store.clone(),
+            secret_key: Secret::new("browser-session-secret-0123456789ab"),
+            bearer: BearerKeys {
+                readonly: None,
+                admin: None,
+                fleet: None,
+                metrics: None,
+            },
+            session_epoch: 0.0,
+            secure_cookie: SecureCookiePolicy::Never,
+            base_path_proxies: Vec::new(),
+            metrics_enabled: false,
+            fleet_tls_enabled: false,
+            collect_interval_minutes: 60,
+            trusted_proxy: false,
+            scheduler: None,
+            rates: None,
+            fixed_now: None,
+        })
+        .unwrap();
+        let sessions = &routers.auth.sessions;
+        Self {
+            _dir: dir,
+            writer: sessions.create_token(2, "writer", Role::Writer),
+            viewer: sessions.create_token(3, "viewer", Role::Viewer),
+            store,
+            ui: routers.ui,
+        }
+    }
+
+    async fn ask(
+        &self,
+        session: &str,
+        method: Method,
+        path: &str,
+        body: Value,
+    ) -> (StatusCode, Value) {
+        let request = Request::builder()
+            .method(method)
+            .uri(format!("/api/workers/{path}"))
+            .header("host", "cashpilot.test")
+            .header("origin", "http://cashpilot.test")
+            .header("cookie", format!("cashpilot_session={session}"))
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let answer = self.ui.clone().oneshot(request).await.unwrap();
+        let status = answer.status();
+        let body = axum::body::to_bytes(answer.into_body(), 1 << 20).await;
+        (
+            status,
+            serde_json::from_slice(&body.unwrap()).unwrap_or_default(),
+        )
+    }
+
+    async fn create(&self, worker: i64, slug: &str) -> (StatusCode, Value) {
+        let body = json!({ "name": "Chrome", "extensions": [slug] });
+        self.ask(
+            &self.writer,
+            Method::POST,
+            &format!("{worker}/desktops"),
+            body,
+        )
+        .await
+    }
+}
+
+fn ours() -> (Arc<Worker>, Kind) {
+    let worker = Arc::new(Worker::default());
+    (worker.clone(), Kind::Ours(worker))
+}
+
+#[tokio::test]
+async fn a_writer_manages_browsers_and_a_viewer_does_not() {
+    let (worker, kind) = ours();
+    let server = Server::new(vec![(kind, Some(HOME))]).await;
+    for (session, want) in [
+        (server.viewer.as_str(), StatusCode::FORBIDDEN),
+        ("", StatusCode::UNAUTHORIZED),
+    ] {
+        let body = json!({ "name": "Chrome" });
+        let (status, _) = server.ask(session, Method::POST, "1/desktops", body).await;
+        assert_eq!(status, want);
+    }
+    assert!(worker.0.lock().unwrap().is_empty());
+
+    let (status, made) = server.create(1, "teneo").await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    assert_eq!(made["id"], "default");
+    // The worker said nothing about the provider. The page gets our catalog's words.
+    assert_eq!(
+        made["extensions"][0]["provider"]["home_connection_only"],
+        true
+    );
+    let all = server
+        .ask(&server.writer, Method::GET, "1/desktops", Value::Null)
+        .await
+        .1;
+    assert_eq!(
+        all[0]["extensions"][0]["provider"]["one_per_household"],
+        true
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn of_two_requests_for_one_household_only_one_reaches_a_worker() {
+    let ((first, one), (second, two)) = (ours(), ours());
+    let server = Server::new(vec![(one, Some(HOME)), (two, Some(HOME))]).await;
+    let (a, b) = tokio::join!(server.create(1, "grass"), server.create(2, "grass"));
+    let mut got = [a.0, b.0];
+    got.sort();
+    assert_eq!(
+        got,
+        [StatusCode::CREATED, StatusCode::CONFLICT],
+        "{a:?} {b:?}"
+    );
+    let made = first.0.lock().unwrap().len() + second.0.lock().unwrap().len();
+    assert_eq!(made, 1);
+}
+
+#[tokio::test]
+async fn a_silent_worker_blocks_its_own_household_until_it_is_removed() {
+    for (kind, address, blocks) in [
+        (Kind::Silent, Some(HOME), true),
+        (Kind::Silent, None, true),
+        (Kind::Silent, Some(AWAY), false),
+        (Kind::Old, Some(HOME), false),
+    ] {
+        let server = Server::new(vec![(ours().1, Some(HOME)), (kind, address)]).await;
+        if blocks {
+            let (status, why) = server.create(1, "dawn").await;
+            assert_eq!(status, StatusCode::CONFLICT);
+            let why = why["detail"].as_str().unwrap().to_owned();
+            assert!(why.contains("Start box-2 again, or remove it"), "{why}");
+            // Titan has no limit, so nobody else is asked.
+            assert_eq!(server.create(1, "titan").await.0, StatusCode::CREATED);
+            server.store.with_connection(|db| {
+                db.execute("DELETE FROM workers WHERE id = 2", []).unwrap();
+            });
+        }
+        let (status, why) = server.create(1, "dawn").await;
+        assert_eq!(status, StatusCode::CREATED, "{address:?} {why}");
+    }
+}
+
+/// The server's own record may be empty, for example after its data was restored.
+#[tokio::test]
+async fn a_browser_the_server_has_no_record_of_still_counts() {
+    let (theirs, kind) = ours();
+    let server = Server::new(vec![(ours().1, Some(HOME)), (kind, Some(HOME))]).await;
+    let body = json!({ "id": "default", "name": "Old one", "extensions": ["grass"] });
+    let request = serde_json::from_value(body).unwrap();
+    theirs.create(request).await.unwrap();
+    let (status, why) = server.create(1, "grass").await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(why["detail"].as_str().unwrap().contains("Old one"), "{why}");
+}
+
+#[tokio::test]
+async fn teneo_never_gets_a_proxy() {
+    let (worker, kind) = ours();
+    let server = Server::new(vec![(kind, Some(HOME))]).await;
+    let proxy = json!({ "via": "proxy", "proxy_id": 7 });
+    let refused = async |method, path: &str, body| {
+        let (status, why) = server.ask(&server.writer, method, path, body).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{why}");
+        let why = why["detail"].as_str().unwrap();
+        assert!(why.contains("only a home connection"), "{why}");
+    };
+    let body = json!({ "name": "Chrome", "route": proxy, "extensions": ["teneo"] });
+    refused(Method::POST, "1/desktops", body).await;
+    assert!(worker.0.lock().unwrap().is_empty());
+
+    assert_eq!(server.create(1, "teneo").await.0, StatusCode::CREATED);
+    let body = json!({ "route": proxy });
+    refused(Method::PATCH, "1/desktops/default", body).await;
+
+    let body = json!({ "name": "Proxied", "route": proxy });
+    let made = server
+        .ask(&server.writer, Method::POST, "1/desktops", body)
+        .await;
+    assert_eq!(made.0, StatusCode::CREATED, "{}", made.1);
+    let body = json!({ "extensions": ["teneo"] });
+    refused(Method::PUT, "1/desktops/browser-2/extensions", body).await;
+}
