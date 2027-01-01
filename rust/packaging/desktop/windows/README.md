@@ -145,7 +145,7 @@ validates none of them.
 
 [installer/project.nsi](installer/project.nsi) ports the reference setup to the
 Rust executable, with the contract above. Its translated strings are
-[installer/i18n.nsh](installer/i18n.nsh), generated from the app's locale file:
+[installer/i18n.nsh](installer/i18n.nsh), generated from the same messages that Cargo embeds in the app.
 
 ```sh
 cargo run -p cashpilot-desktop-shell --bin desktop-nsis-i18n            # rewrite

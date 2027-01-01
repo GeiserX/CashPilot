@@ -26,7 +26,11 @@ use cashpilot_store_server::ServerStore;
 use hyper::{server::conn::http1, service::service_fn};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use ring::rand::{SecureRandom, SystemRandom};
-use tokio::net::TcpListener;
+use tokio::{
+    io::{AsyncRead, AsyncWrite, ReadBuf},
+    net::{TcpListener, TcpStream},
+    sync::oneshot,
+};
 use tower::ServiceExt;
 
 use crate::router::{ServerRouterConfig, build_routers_with_jobs_health};
@@ -261,6 +265,61 @@ impl hyper::body::Body for GuardedBody {
     }
 }
 
+/// A UI connection that the listener can still close after an upgrade (a WebSocket) moved it
+/// into a handler's own task. Closing ends the reads, so the handler sees the browser leave.
+struct UiStream {
+    tcp: TcpStream,
+    /// Ready once the listener closes the stream.
+    close: oneshot::Receiver<()>,
+    closed: bool,
+    /// Dropped with the stream, which tells the listener that it is gone.
+    _open: oneshot::Sender<()>,
+}
+
+impl AsyncRead for UiStream {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        self.closed = self.closed || Pin::new(&mut self.close).poll(cx).is_ready();
+        if self.closed {
+            return Poll::Ready(Ok(()));
+        }
+        Pin::new(&mut self.tcp).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for UiStream {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.tcp).poll_write(cx, buf)
+    }
+
+    fn poll_write_vectored(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bufs: &[std::io::IoSlice<'_>],
+    ) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.tcp).poll_write_vectored(cx, bufs)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.tcp.is_write_vectored()
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.tcp).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.tcp).poll_shutdown(cx)
+    }
+}
+
 /// Bound HTTP UI (8080) and Fleet TLS 1.3 (8443) listeners ready to serve requests.
 pub struct PreparedServer {
     tcp: TcpListener,
@@ -278,7 +337,8 @@ impl PreparedServer {
     }
 
     /// Drive the UI listener until `shutdown` resolves: close idle/partial connections immediately,
-    /// drain in-flight requests up to `drain_timeout` (then abort), and stop the Fleet TLS listener.
+    /// drain in-flight requests up to `drain_timeout` (then abort), close upgraded connections
+    /// and wait for their handlers within the same limit, and stop the Fleet TLS listener.
     pub async fn run<F>(mut self, shutdown: F) -> Result<(), String>
     where
         F: Future<Output = ()> + Send + 'static,
@@ -315,7 +375,14 @@ impl PreparedServer {
                     let mut rx = conn_shutdown_rx.clone();
                     let header_timeout = self.header_read_timeout;
                     connections.spawn(async move {
-                        let io = TokioIo::new(stream);
+                        let (close, close_rx) = oneshot::channel();
+                        let (open_tx, mut gone) = oneshot::channel::<()>();
+                        let io = TokioIo::new(UiStream {
+                            tcp: stream,
+                            close: close_rx,
+                            closed: false,
+                            _open: open_tx,
+                        });
                         let in_flight = Arc::new(AtomicUsize::new(0));
                         let svc_in_flight = Arc::clone(&in_flight);
                         let svc = service_fn(
@@ -342,20 +409,35 @@ impl PreparedServer {
                         let conn = http1::Builder::new()
                             .timer(TokioTimer::new())
                             .header_read_timeout(header_timeout)
-                            .serve_connection(io, svc);
-                        let mut conn = std::pin::pin!(conn);
-                        let drain_conn = tokio::select! {
+                            .serve_connection(io, svc)
+                            .with_upgrades();
+                        {
+                            let mut conn = std::pin::pin!(conn);
+                            let drain_conn = tokio::select! {
+                                biased;
+                                _ = &mut conn => false,
+                                _ = async {
+                                    let _ = rx.wait_for(|&stopped| stopped).await;
+                                } => in_flight.load(Ordering::Acquire) > 0,
+                            };
+                            // Idle or partial-header connections have no request in flight:
+                            // drop them immediately. In-flight requests get a bounded drain.
+                            if drain_conn {
+                                conn.as_mut().graceful_shutdown();
+                                let _ = conn.await;
+                            }
+                        }
+                        // Only an upgraded stream outlives its connection. Stay with it, so
+                        // that shutdown closes it and waits for its handler.
+                        tokio::select! {
                             biased;
-                            _ = &mut conn => false,
+                            _ = &mut gone => {}
                             _ = async {
                                 let _ = rx.wait_for(|&stopped| stopped).await;
-                            } => in_flight.load(Ordering::Acquire) > 0,
-                        };
-                        // Idle or partial-header connections have no request in flight:
-                        // drop them immediately. In-flight requests get a bounded drain.
-                        if drain_conn {
-                            conn.as_mut().graceful_shutdown();
-                            let _ = conn.await;
+                            } => {
+                                let _ = close.send(());
+                                let _ = gone.await;
+                            }
                         }
                     });
                 }
@@ -719,8 +801,123 @@ pub fn default_bind_ip() -> IpAddr {
 
 #[cfg(test)]
 mod tests {
-    use super::{persist_new_key, read_metrics_token, resolve_or_create_fleet_key};
+    use super::{
+        DRAIN_TIMEOUT, FleetListener, HEADER_READ_TIMEOUT, PreparedServer, persist_new_key,
+        read_metrics_token, resolve_or_create_fleet_key,
+    };
+    use axum::{Router, extract::ws::WebSocketUpgrade, routing::get};
     use cashpilot_config::Env;
+    use std::{
+        net::{IpAddr, Ipv4Addr},
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
+        time::{Duration, Instant},
+    };
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::{TcpListener, TcpStream},
+        sync::oneshot,
+        task::JoinHandle,
+    };
+
+    /// The real accept loop around a router with one echo WebSocket at `/ws`. The returned flag
+    /// is set when the echo handler ends.
+    async fn echo_server() -> (
+        TcpStream,
+        oneshot::Sender<()>,
+        JoinHandle<Result<(), String>>,
+        Arc<AtomicBool>,
+    ) {
+        let ended = Arc::new(AtomicBool::new(false));
+        let handler_ended = ended.clone();
+        let ui = Router::new().route(
+            "/ws",
+            get(move |ws: WebSocketUpgrade| async move {
+                ws.on_upgrade(move |mut socket| async move {
+                    while let Some(Ok(message)) = socket.recv().await {
+                        if socket.send(message).await.is_err() {
+                            break;
+                        }
+                    }
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    handler_ended.store(true, Ordering::SeqCst);
+                })
+            }),
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let ip = IpAddr::V4(Ipv4Addr::LOCALHOST);
+        let tcp = TcpListener::bind((ip, 0)).await.unwrap();
+        let local_addr = tcp.local_addr().unwrap();
+        let server = PreparedServer {
+            tcp,
+            ui,
+            fleet_listener: FleetListener::start(dir.path(), ip, None, None, Router::new()).await,
+            local_addr,
+            header_read_timeout: HEADER_READ_TIMEOUT,
+            drain_timeout: DRAIN_TIMEOUT,
+        };
+        let (stop, stopped) = oneshot::channel::<()>();
+        let run = tokio::spawn(server.run(async {
+            let _ = stopped.await;
+        }));
+        let client = TcpStream::connect(local_addr).await.unwrap();
+        (client, stop, run, ended)
+    }
+
+    /// Upgrade `client`, then send one masked text frame and read its echo.
+    async fn upgrade_and_echo(client: &mut TcpStream) {
+        client
+            .write_all(
+                b"GET /ws HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\n\
+                  Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
+                  Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
+            )
+            .await
+            .unwrap();
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            head.push(client.read_u8().await.unwrap());
+        }
+        assert!(head.starts_with(b"HTTP/1.1 101 "));
+
+        // FIN + text, masked, 5 bytes, and a zero mask that leaves the bytes readable.
+        client.write_all(b"\x81\x85\0\0\0\0hello").await.unwrap();
+        let mut echo = [0; 7];
+        client.read_exact(&mut echo).await.unwrap();
+        assert_eq!(&echo, b"\x81\x05hello");
+    }
+
+    #[tokio::test]
+    async fn upgraded_connection_carries_frames_after_the_101() {
+        let (mut client, _stop, _run, _ended) = echo_server().await;
+        tokio::time::timeout(Duration::from_secs(5), upgrade_and_echo(&mut client))
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn shutdown_closes_an_open_viewer_and_waits_for_its_handler() {
+        let (mut client, stop, run, ended) = echo_server().await;
+        upgrade_and_echo(&mut client).await;
+
+        let start = Instant::now();
+        stop.send(()).unwrap();
+        run.await.unwrap().unwrap();
+        assert!(ended.load(Ordering::SeqCst), "the handler was left behind");
+        assert!(
+            start.elapsed() < DRAIN_TIMEOUT,
+            "waited for the drain limit"
+        );
+
+        let mut rest = Vec::new();
+        tokio::time::timeout(Duration::from_secs(5), client.read_to_end(&mut rest))
+            .await
+            .expect("the viewer is still open")
+            .unwrap();
+        assert!(rest.is_empty());
+    }
 
     #[test]
     fn new_key_file_is_owner_only_and_create_new() {
