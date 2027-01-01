@@ -27,7 +27,8 @@ import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
-SKIP_EXACT = frozenset({"CHANGELOG.md", "UPGRADING.md"})
+# fleet_way_back.py goes back to a released version, so its pins stay on that one.
+SKIP_EXACT = frozenset({"CHANGELOG.md", "UPGRADING.md", "tests/e2e/fleet_way_back.py"})
 SKIP_PREFIXES = ("changelog.d/", "rust/compat/")
 
 # Repos intentionally pinned to more than one tag across the repo.

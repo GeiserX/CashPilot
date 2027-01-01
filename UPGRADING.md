@@ -24,12 +24,28 @@ commands, and [Backing up node identities](https://geiserx.github.io/CashPilot/b
 
 ## From 4.1 back to 4.0
 
+**Was 4.1 your first version?** Then these steps do not work for you: there is no older
+data to go back to. 4.0.7 can only start with an empty data folder.
+
 4.1 changes the database, and 4.0.7 cannot open it: the dashboard does not start,
 and its log says `unsupported schema version 24`. Your data stays as it was. To go
 back, restore the copy that 4.1 made before the change.
 
 **You lose what the dashboard saved after the upgrade to 4.1:** readings, settings
 and new workers. Your earner containers keep running, and their volumes do not change.
+
+**Earners that you deployed or changed with 4.1** keep running too, and 4.0.7 shows them.
+You can stop, start and restart them and read their logs. But 4.0.7 does not have the
+settings that you gave them in 4.1:
+
+- **Deployed with 4.1:** you do not have to deploy it again. But do not press **Redeploy**.
+  If the service has required settings, it refuses. If not, it makes the earner again with
+  the default settings and without its proxy. To change or update it, remove it from the box
+  and deploy it again with all its settings. Do not let it delete the data. If you saved a login for its earnings in 4.1,
+  save it again in **Settings**.
+- **Changed with 4.1:** it keeps running with the new settings. But 4.0.7 knows only the old
+  ones, and **Redeploy** puts those back.
+- **Removed with 4.1:** 4.0.7 says that no box runs it. Forget the deployment there.
 
 CashPilot Club makes the copy by itself, at the first start of 4.1. On the server,
 `/data/backups/pre-4.1.0/` has the database, the keys and the settings of 4.0. On each
@@ -39,13 +55,7 @@ worker, the folder of the same name has the worker's key and ID.
 your 3.x data. Use that name in steps 4 and 5, on the server and on the workers.
 4.0.7 then upgrades the data again.
 
-**Did you install 4.1 first?** Then there is no older data to go back to. 4.0.7 needs
-an empty data folder.
-
-1. Make a copy of `/data` as it is now, on the server and on each worker
-   ([how](https://geiserx.github.io/CashPilot/backup-restore/#backup)). With it you can
-   return to this point.
-2. Stop CashPilot Club everywhere. Do not change the image versions yet, because the
+1. Stop CashPilot Club everywhere. Do not change the image versions yet, because the
    restore needs the 4.1 images. On the server, run
 
    ```sh
@@ -54,7 +64,7 @@ an empty data folder.
 
    On each host that has only a worker, run
    `docker compose -f docker-compose.worker.yml stop`.
-3. Stop the browsers that you made on the **Browsers** page. On each host with a worker,
+2. Stop the browsers that you made on the **Browsers** page. On each host with a worker,
    run
 
    ```sh
@@ -63,8 +73,18 @@ an empty data folder.
 
    4.0.7 does not know these browsers. It lists each one as a service with the name
    `unknown`, cannot manage it, and does not check its network fence. So do not leave one
-   running. A stopped browser stays stopped, also after a restart of the host, and keeps
-   its profile. To see them all, run `docker ps --all --filter label=cashpilot.browser`.
+   running. A stopped browser stays stopped, also after a restart of the host.
+3. Copy the whole `/data` folder of the server and of the worker. Do this only now, when
+   everything is stopped: a running database keeps its newest changes in a second file, and
+   a copy of it can be broken. On the server, run
+
+   ```sh
+   docker cp cashpilot-ui:/data cashpilot-ui-data-4.1
+   docker cp cashpilot-worker:/data cashpilot-worker-data-4.1
+   ```
+
+   On a host that has only a worker, run only the second command. With these copies you can
+   return to this point. They hold your keys, so keep them private.
 4. On the server, run
 
    ```sh
@@ -107,14 +127,30 @@ Only two cases need you:
 
 **If the copy does not exist,** the restore changes nothing and says `backup 'pre-4.1.0'
 does not exist or is incomplete`. Leave everything stopped. Use the backup that you made
-yourself before the upgrade, or set the 4.1 images again and stay on 4.1. If another error
-stops a restore, put back the copy from step 1 before you start 4.1 again.
+yourself before the upgrade, or start 4.1 again with `docker compose up -d` and stay on it.
+If another error stops a restore, fix its cause and run the same command again. To give up
+instead, [put back the copy](https://geiserx.github.io/CashPilot/backup-restore/#restore)
+from step 3 before you start 4.1.
 
 **If the disk was full at the first start of 4.1,** there is no copy, but 4.1 did not
 change your data either. It does not start without the copy. The dashboard does not open,
 and `docker logs cashpilot-ui` says `insufficient disk space for pre-upgrade backup`, with
 the space it needs. Free some space, and 4.1 makes the copy and starts by itself. Or set
 the images to `:4.0.7` and start again. You need no restore in that case.
+
+**Your browsers stay on the disk.** Each one is a stopped container and a volume with its
+logins, and for some extensions also a wallet. Nothing in 4.0.7 uses or deletes them. Keep
+them if you want to upgrade to 4.1 again. If not, delete them by hand. This cannot be undone.
+`docker ps --all --filter label=cashpilot.browser` lists the containers, for example
+`cashpilot-browser-default`. Delete that one and its volume with
+
+```sh
+docker rm --volumes cashpilot-browser-default
+docker volume rm cashpilot-browser-profile-default
+```
+
+If you deleted a browser in 4.1 but kept its logins, only the volume is left.
+`docker volume ls --filter name=cashpilot-browser-profile` lists them all.
 
 **If only one side went back,** a paired worker and the server refuse each other. Either
 bring both to the same version, or end the pairing on the side that still has 4.1:

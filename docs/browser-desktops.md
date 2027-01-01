@@ -57,4 +57,5 @@ page.
 
 4.0 does not know these browsers. It lists each one as a service with the name `unknown`, cannot
 manage it, and does not check its network fence. The steps to
-[go back](upgrading.md#from-41-back-to-40) have the command that stops them.
+[go back](upgrading.md#from-41-back-to-40) have the commands that stop
+them and that delete them with their logins.

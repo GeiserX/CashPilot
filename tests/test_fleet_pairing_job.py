@@ -98,7 +98,8 @@ def test_the_guide_back_to_4_0_has_the_commands_that_the_run_types(monkeypatch):
     import fleet_way_back
 
     found = fleet_way_back.commands()
-    parts = ["compose stop", "label=cashpilot.browser", "cashpilot-ui restore-", "cashpilot-worker restore-", "up -d"]
+    parts = ["compose stop", "label=cashpilot.browser", "docker cp cashpilot-ui:/data "]
+    parts += ["cashpilot-ui restore-", "cashpilot-worker restore-", "compose up -d", "docker volume rm "]
     assert len(found) == len(parts)
     assert all(part in command for part, command in zip(parts, found, strict=True)), found
     # Compose files are not in the working folder of a test, so this reads the names out of them.

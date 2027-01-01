@@ -10,7 +10,8 @@ folder of the Compose file. A wrong command in the guide makes this red. Then:
     the worker    reports again by itself, as the same worker, and the server can use it
     the data      is what 4.0.7 had saved, without what 4.1 saved
     the browser   is stopped, and 4.0.7 lists it as "unknown"
-    the earner    was never touched
+    the earners   were never touched. One is from 4.1, so 4.0.7 has no settings for it: it must be
+                  listed and stop and start, and a redeploy must ask for the settings
     later         a second update makes a second copy, and the worker can be paired again
 
 Last, a server whose disk is full: this build must refuse to start, leave the database as 4.0.7
@@ -52,7 +53,8 @@ RELEASED = {
     "socket-proxy": "drumsergio/cashpilot-socket-proxy"
     "@sha256:a775497471aa3425f9562e6113862145a56e9076d86243268f554a87dccd5b54",
 }
-EARNER, BROWSER = "cashpilot-honeygain", "cashpilot-browser-default"
+EARNER, LATER = "cashpilot-honeygain", "cashpilot-traffmonetizer"
+BROWSER, PROFILE = "cashpilot-browser-default", "cashpilot-browser-profile-default"
 DISK, HOLDER = "cashpilot-e2e-disk", "cashpilot-e2e-holder"
 OLD, NEW = 23, 24  # The versions of the database.
 
@@ -134,12 +136,12 @@ class WayBack:
         self.earner = getattr(self, "earner", state)
         step(f"the earner was not touched {when}", state == self.earner and " running " in state, state)
 
-    def marked(self, name: str, *marks: str, start: bool) -> None:
+    def marked(self, name: str, *marks: str, start: bool, more: tuple[str, ...] = ()) -> None:
         """A container with the labels of a real one, made from the worker's image."""
         if name in docker("ps", "--all", "--format", "{{.Names}}").split():
             raise Failed(f"this Docker host already has a container {name}; use a throwaway host")
         labels = [f"--label=cashpilot.{mark}" for mark in ("managed=true", "deployed-by=worker", *marks)]
-        options = ("--network", "none", "--memory", "32m", "--no-healthcheck", "--entrypoint", "sh")
+        options = ("--network", "none", "--memory", "32m", "--no-healthcheck", "--entrypoint", "sh", *more)
         self.stack.extra.append(name)
         docker("create", "--name", name, *labels, *options, IMAGES["worker"], "-c", CLOCK)
         if start:
@@ -190,6 +192,7 @@ class WayBack:
         self.pair(since)
         step("the worker has its pin", stack.inside(1, "ls", "-A", "/data").split().count(".ui_pin") == 1)
         self.untouched("by the update and the pairing")
+        self.marked(LATER, "service=traffmonetizer", start=True)
 
         stack.use("ui", {"server": RELEASED["server"]})
         says = f"server startup failed: unsupported schema version {NEW}"
@@ -210,8 +213,12 @@ class WayBack:
 
     def go_back(self) -> None:
         stack, page, done = self.stack, self.page, []
-        self.marked(BROWSER, "browser=default", start=False)
-        for command in commands():
+        if PROFILE in docker("volume", "ls", "--format", "{{.Name}}").split():
+            raise Failed(f"this Docker host already has a volume {PROFILE}; use a throwaway host")
+        docker("volume", "create", "--label", "cashpilot.deployed-by=worker", PROFILE)
+        self.marked(BROWSER, "browser=default", start=False, more=("--volume", f"{PROFILE}:/profile"))
+        *way, delete = commands()
+        for command in way:
             if "label=cashpilot.browser" in command:
                 # The worker of this check has no record of it, so it would stop it. It is down now.
                 docker("start", BROWSER)
@@ -231,6 +238,11 @@ class WayBack:
             if "label=cashpilot.browser" in command:
                 state = docker("inspect", BROWSER, "--format", "{{.State.Status}} {{.HostConfig.RestartPolicy.Name}}")
                 step("the browser is stopped and stays so", state.split() == ["exited", "no"], state)
+            if "docker cp " in command:
+                with (stack.folder / "cashpilot-ui-data-4.1/cashpilot.db").open("rb") as file:
+                    version = int.from_bytes(file.read(64)[60:])
+                pin = (stack.folder / "cashpilot-worker-data-4.1/.ui_pin").is_file()
+                step("the copies are from 4.1, with the worker's pin", version == NEW and pin, f"{version} {pin}")
             if " restore-backup " in command:
                 done.append(got.stdout.lstrip())
         restored = [text.split("'")[:2] for text in done]
@@ -251,7 +263,30 @@ class WayBack:
             f'{VERSION} lists the browser as "unknown", and it is still stopped', named, str(worker["containers"])[:900]
         )
         self.untouched("by the way back")
+        self.from_4_1(worker)
+        got = self.type(delete)
+        step("the guide's commands delete a browser and its logins", got.returncode == 0, got.stderr[-1500:])
+        left = docker("ps", "--all", "--format", "{{.Names}}") + docker("volume", "ls", "--format", "{{.Name}}")
+        step("and nothing of it is left", "cashpilot-browser-" not in left, left)
         step("the owner works on", self.theme("sunrise") == "sunrise")
+
+    def from_4_1(self, worker: dict) -> None:
+        """What the guide says about an earner that was deployed with 4.1."""
+        name, where = LATER.removeprefix("cashpilot-"), f"worker_id={self.id}"
+        listed = [one for one in worker["containers"] if one.get("slug") == name and one.get("status") == "running"]
+        step("the earner from 4.1 runs on and is listed", len(listed) == 1, str(worker["containers"])[:900])
+        code, text = self.page.get("/api/services/deployed")
+        shown = code == 200 and name in [one.get("slug") for one in json.loads(text)]
+        step("the dashboard shows it", shown, f"{code} {text[:900]}")
+        before = docker("inspect", LATER, "--format", "{{.Id}} {{.State.StartedAt}}")
+        code, text = self.page.post(f"/api/deploy/{name}?{where}", {"env": {}})
+        same = docker("inspect", LATER, "--format", "{{.Id}} {{.State.StartedAt}}") == before
+        asks = code == 400 and "Missing required fields" in text and same
+        step("a redeploy asks for its settings and changes nothing", asks, f"{code} {text[:300]} {same}")
+        for action, want in (("stop", "exited"), ("start", "running")):
+            code, text = self.page.post(f"/api/services/{name}/{action}?{where}", {})
+            state = docker("inspect", LATER, "--format", "{{.State.Status}}").strip()
+            step(f"{VERSION} can {action} it", code == 200 and state == want, f"{code} {text[:300]} {state}")
 
 
 class FullDisk:
