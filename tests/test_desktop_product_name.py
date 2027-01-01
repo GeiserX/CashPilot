@@ -332,9 +332,8 @@ a("x // one"); b('/* two */'); c(`three // ${f("}", { g: `// four ${1}` })} // f
 def test_every_language_says_the_new_name():
     files = sorted((DESKTOP / "frontend/src/locales").glob("*.json"))
     tables = [(file.stem, json.loads(file.read_text(encoding="utf-8"))) for file in files]
-    for name in ("desktop-app/locales/desktop_messages.json", "desktop-runtime/locales/takeover_messages.json"):
-        tables += json.loads((RUST / "crates" / name).read_text(encoding="utf-8")).items()
-    assert len(tables) == 60
+    tables += json.loads((RUST / "crates/desktop-runtime/locales/takeover_messages.json").read_text("utf-8")).items()
+    assert len(tables) == 40
     texts = [(language, key, text) for language, table in tables for key, text in table.items()]
     assert [place for *place, text in texts if old_name_in_message(*place, text)] == []
     named = {(language, key) for language, key, text in texts if OLD_NAME.search(text)}

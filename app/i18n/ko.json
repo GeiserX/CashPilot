@@ -5767,6 +5767,62 @@
     "text": "업로드",
     "source": "55490a4bf3a8"
   },
+  "app.users.added": {
+    "text": "{name} 사용자를 뷰어로 추가했습니다.",
+    "source": "ec57200df108"
+  },
+  "app.users.change_role": {
+    "text": "역할 변경",
+    "source": "a43a8d8cfd29"
+  },
+  "app.users.delete": {
+    "text": "사용자 삭제",
+    "source": "58363fd94240"
+  },
+  "app.users.delete_ask": {
+    "text": "{name} 사용자를 삭제하시겠습니까? 즉시 로그아웃되며 다시 로그인할 수 없습니다. 이 작업은 되돌릴 수 없습니다.",
+    "source": "4c4ed19f33f5"
+  },
+  "app.users.deleted": {
+    "text": "{name} 사용자를 삭제했습니다.",
+    "source": "e67dcb74aa75"
+  },
+  "app.users.load_failed": {
+    "text": "사용자를 불러올 수 없습니다: {error}",
+    "source": "5ffb744a91b8"
+  },
+  "app.users.owner_ask": {
+    "text": "소유자는 사용자 관리와 저장된 비밀 정보 보기를 포함해 귀하가 할 수 있는 모든 작업을 할 수 있습니다. {name} 사용자를 소유자로 지정하시겠습니까?",
+    "source": "45dc8026c31f"
+  },
+  "app.users.reset": {
+    "text": "비밀번호 재설정",
+    "source": "e0edfeb3a71a"
+  },
+  "app.users.reset_do": {
+    "text": "새 비밀번호 설정",
+    "source": "6ee6d9db4278"
+  },
+  "app.users.reset_done": {
+    "text": "{name} 사용자의 새 비밀번호가 설정되었고 모든 곳에서 로그아웃되었습니다.",
+    "source": "d9c8dd30098e"
+  },
+  "app.users.reset_hint": {
+    "text": "{name} 사용자의 새 비밀번호를 정하고 직접 전달하십시오. 이 계정의 모든 세션이 종료됩니다.",
+    "source": "de06503bae5f"
+  },
+  "app.users.role_changed": {
+    "text": "{name} 사용자의 역할이 이제 {role}이며 다시 로그인해야 합니다.",
+    "source": "023163df7018"
+  },
+  "app.users.role_of": {
+    "text": "{name}의 역할",
+    "source": "f0aa045fa4c5"
+  },
+  "app.users.you": {
+    "text": "나",
+    "source": "bb0347a468d9"
+  },
   "app.vol.confirm": {
     "text": "{place}에 있는 {slug}의 다음 볼륨에는 다시 만들 수 없는 데이터(노드 신원, 지갑 또는 부분 복원)가 들어 있습니다.\n\n{lines}\n\n정확히 이 볼륨들을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
     "source": "855623417294"
@@ -14038,6 +14094,18 @@
   "settings.title": {
     "text": "설정 - CashPilot Club",
     "source": "72479cc5b5d8"
+  },
+  "settings.users.add_hint": {
+    "text": "새 사용자는 뷰어로 시작합니다. 추가한 후 목록에서 역할을 변경하십시오.",
+    "source": "4f6838bb098f"
+  },
+  "settings.users.sum": {
+    "text": "뷰어는 볼 수 있고, 편집자는 서비스도 관리할 수 있으며, 소유자는 모든 작업을 할 수 있습니다.",
+    "source": "020ba1e7edcb"
+  },
+  "settings.users.title": {
+    "text": "사용자",
+    "source": "6b0cc904d081"
   },
   "setup.back": {
     "text": "뒤로",
