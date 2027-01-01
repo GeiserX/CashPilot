@@ -402,6 +402,10 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
+      # The guides' blocks are pasted into the shell of the reader, which is zsh on a Mac.
+      - name: Install zsh
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh
+
       - name: Check the docs against what ships
         working-directory: rust
         env:
