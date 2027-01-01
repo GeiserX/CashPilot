@@ -131,10 +131,14 @@ const parts = {
   "custom services": [["ListCustomServices"], { clicks: ['[data-view="catalog"]'], place: "main:not(:has([data-custom-new])) .custom-services [data-not-ready]" }],
   "the import": [["PreviewImport"], { clicks: ['[data-view="settings"]', '[data-view="import"]'], place: "main:not(:has(#import-input)) [data-not-ready]", fixed: { GetSettingsState: { environment: [], collectors: [] } } }],
   "the income for taxes": [["ExportIncomeCSV"], { place: ".income-export:not(:has(form, input, select)) [data-not-ready]" }],
-  "restores that did not finish": [["UnfinishedRestores"], { clicks: ['[data-view="settings"]'], place: "#restore-card [data-not-ready]", fixed: { GetSettingsState: { environment: [], collectors: [] } } }],
+  "restores that did not finish": [["UnfinishedRestores"], { clicks: ['[data-view="settings"]'], place: "#restore-card:not(:has([data-not-ready], #restore-choose)) .guide-link", fixed: { GetSettingsState: { environment: [], collectors: [] } } }],
 };
 await checkPages("not ready DOM, a part", parts, async (_, [names, options]) => {
   const { text, toasts, error, role } = await run(options, names);
+  if (names.includes("UnfinishedRestores")) {
+    assert.deepEqual({ text, toasts, error }, { text: "Open the backup guide", toasts: 0, error: undefined });
+    return;
+  }
   assert.deepEqual({ text, toasts, error, role }, { text: TEXT, toasts: 0, error: undefined, role: "status" });
 });
 
