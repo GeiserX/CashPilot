@@ -53,7 +53,7 @@ use crate::{
         ACTION_CUSTOM_IMAGE, ACTION_DELETE_CRITICAL, ACTION_LEAVE_ROUTE, APPROVAL_HEADER, ApiError,
         WorkerRecord, audit, command_timeout, delete_target, deploy_target, deploy_target_id_re,
         deploy_timeout, list_workers, load_worker, proxy_to_worker, resolve_worker_id_for,
-        sign_for_worker_for, tr, verify_owner_step_up_password, worker_texts,
+        sign_for_worker_for, tr, verify_owner_step_up_password,
     },
 };
 
@@ -2231,12 +2231,14 @@ async fn probe_target(
                 } else {
                     "err.orchestrator.container_not_found"
                 };
-                let gone = worker_texts(
-                    locale,
-                    key,
-                    &json!({"slug":slug,"instance":instance,"proxy_id":proxy}),
-                );
-                if e.status != StatusCode::NOT_FOUND || !gone.iter().any(|t| e.detail == *t) {
+                if e.status != StatusCode::NOT_FOUND
+                    || e.detail
+                        != tr(
+                            locale,
+                            key,
+                            json!({"slug":slug,"instance":instance,"proxy_id":proxy}),
+                        )
+                {
                     return Err(ApiError::new(
                         StatusCode::CONFLICT,
                         tr(locale, "api.worker_could_not_check_deploy", Value::Null),

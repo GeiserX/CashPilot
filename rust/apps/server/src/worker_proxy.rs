@@ -821,12 +821,6 @@ pub(crate) fn worker_failure_text(status: u16) -> String {
     }
 }
 
-/// The words a worker can use for a message: the page's language, or English,
-/// which is all a worker from before the translations (3.0.0) answers in.
-pub(crate) fn worker_texts(locale: &str, key: &str, args: &Value) -> [String; 2] {
-    ["en", locale].map(|lang| tr(lang, key, args.clone()))
-}
-
 /// Accept only canonical service ids.
 pub fn validate_slug(slug: &str, locale: &str) -> Result<(), ApiError> {
     if !slug_re().is_match(slug) {
