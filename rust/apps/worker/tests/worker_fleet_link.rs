@@ -280,7 +280,8 @@ impl Worker {
     async fn start(dir: &Path, docker: SocketAddr, links: Links<'_>) -> Self {
         // A restarted worker keeps its address.
         let port_file = dir.join("test-port");
-        let port = fs::read_to_string(&port_file).map_or(0, |port| port.parse().unwrap());
+        let port = fs::read_to_string(&port_file)
+            .map_or_else(|_| free_port(), |port| port.parse().unwrap());
         let tcp = TcpListener::bind((lan_ip(), port)).await.unwrap();
         let addr = tcp.local_addr().unwrap();
         fs::write(&port_file, addr.port().to_string()).unwrap();
@@ -993,9 +994,17 @@ impl Drop for Process {
     }
 }
 
+/// A port that stays free while a worker is stopped. The system gives ports from 32768 up to
+/// every new connection and every bind to port 0, so this one is below them.
 fn free_port() -> u16 {
-    let tcp = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    tcp.local_addr().unwrap().port()
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    loop {
+        let next = NEXT.fetch_add(1, Ordering::Relaxed) + std::process::id() as usize * 50;
+        let port = 20_000 + u16::try_from(next % 12_000).unwrap();
+        if std::net::TcpListener::bind(("0.0.0.0", port)).is_ok() {
+            return port;
+        }
+    }
 }
 
 fn command(dir: &Path, server: &Server, docker: SocketAddr, port: u16) -> Command {
