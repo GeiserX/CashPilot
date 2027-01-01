@@ -73,13 +73,11 @@ class TestTheComposePinTracksReleases:
     compose file falls behind.
     """
 
-    def _newest_series(self) -> str:
+    def _newest_series(self, repo=PROJECT_ROOT) -> str:
         import re
         import subprocess
 
-        out = subprocess.run(
-            ["git", "tag", "--sort=-creatordate"], capture_output=True, text=True, cwd=PROJECT_ROOT
-        ).stdout
+        out = subprocess.run(["git", "tag", "--sort=-version:refname"], capture_output=True, text=True, cwd=repo).stdout
         for line in out.splitlines():
             m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", line.strip())
             if m:
@@ -90,6 +88,21 @@ class TestTheComposePinTracksReleases:
                 "otherwise this drift test silently passes and the pin can rot again"
             )
         pytest.skip("no semver tags available in this local checkout")
+
+    def test_a_later_patch_of_an_older_series_is_not_the_newest(self, tmp_path):
+        """3.7.7 came out after 4.0.5, and the pins on 4.0 are still right."""
+        import subprocess
+
+        def git(*args, date="2027-01-01T00:00:00Z"):
+            identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "tag.gpgSign=false"]
+            env = {**os.environ, "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date}
+            subprocess.run(["git", *identity, *args], cwd=tmp_path, env=env, check=True, capture_output=True)
+
+        git("init")
+        git("-c", "commit.gpgSign=false", "commit", "--allow-empty", "-m", "x")
+        git("tag", "-a", "v4.0.5", "-m", "x", date="2027-01-01T03:00:00Z")
+        git("tag", "-a", "v3.7.7", "-m", "x", date="2027-01-01T04:00:00Z")
+        assert self._newest_series(tmp_path) == "4.0"
 
     @pytest.mark.parametrize("name", SHIPPED_COMPOSE)
     def test_the_pin_matches_the_newest_released_series(self, name):

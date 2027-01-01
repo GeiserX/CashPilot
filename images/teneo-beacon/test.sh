@@ -49,6 +49,16 @@ out=$(timeout 30s docker run "${harden[@]}" --name "$name-offline" --network non
     "${cache_mount[@]}" "$image" --version | head -c 65536)
 grep -Fx "teneo-beacon $version" <<<"$out"
 
+# The Beacon itself starts on this base with the default command and tries to
+# pair. There is no network, so it reaches nobody and keeps retrying until the
+# timeout stops it: only the message and the device id it saved count.
+out=$(timeout 20s docker run "${harden[@]}" --name "$name-start" --network none \
+    "${cache_mount[@]}" "$image" 2>&1 | head -c 65536) || true
+printf '%s\n' "$out"
+grep -F 'pair register network error' <<<"$out"
+docker run "${harden[@]}" --name "$name-device-id" --network none "${cache_mount[@]}" \
+    --entrypoint sh "$image" -c 'test -s /var/lib/teneo-beacon/.teneo-beacon/device_id'
+
 # A cached executable must still match the image's pin.
 docker run "${harden[@]}" --name "$name-corrupt" --network none "${cache_mount[@]}" \
     --entrypoint sh "$image" -c 'printf corrupt > "$1"' sh "$beacon"
