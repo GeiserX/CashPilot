@@ -5196,6 +5196,7 @@ fn r8_file_backed_folder_erases_without_secret_service() {
         &hooks,
     );
     assert_eq!(account_wide.exit_code, 1);
+    assert!(!b.join(".cashpilot-erasing").exists());
     assert!(b.join("config.json").exists(), "kept for the retry");
     assert!(
         account_wide
@@ -5264,7 +5265,7 @@ fn full_cleanup_locked_keyring_stops_before_marking_or_deleting() {
             panic!("cleanup must not write keys")
         }
         fn delete(&self, _: &str, _: &str) -> Result<(), KeychainError> {
-            Err(KeychainError::LockedOrDenied("locked".to_owned()))
+            panic!("a locked keyring must be detected before any deletion")
         }
         fn is_always_present(&self) -> bool {
             false
@@ -5282,6 +5283,40 @@ fn full_cleanup_locked_keyring_stops_before_marking_or_deleting() {
     assert!(folder.join(FALLBACK_MASTER_KEY).exists());
     assert!(report.failures.join(" ").to_lowercase().contains("unlock"));
     assert_eq!(full_cleanup(&folder, &unlocked).exit_code, 0);
+    assert!(!folder.exists());
+}
+
+#[test]
+fn file_only_cleanup_resumes_after_the_last_key_file_is_gone() {
+    use cashpilot_desktop_runtime::keychain::FALLBACK_FLEET_KEY;
+
+    let (tmp, folder, _, _) = r8_two_folders_sharing_one_key();
+    let key = folder.join(FALLBACK_FLEET_KEY);
+    fs::write(&key, b"test fixture").unwrap();
+    fs::create_dir(folder.join("logs")).unwrap();
+    let hooks = FailingLogsHooks {
+        inner: DummyHooks {
+            home: tmp.path().to_path_buf(),
+        },
+        fail: AtomicBool::new(true),
+    };
+    let opts = UninstallOptions {
+        delete_data: true,
+        delete_shared_keychain: true,
+        ..UninstallOptions::default()
+    };
+    let first = run_uninstall(&folder, &opts, &NoopHelper, &UnavailableKeychain, &hooks);
+    assert_eq!(first.exit_code, 1);
+    assert!(folder.join(".cashpilot-erasing").is_file());
+    assert!(!first.lines.join(" ").contains("key files"));
+    // Directory iteration order varies. Model an interruption after both files went.
+    for file in [key, folder.join("config.json")] {
+        if file.exists() {
+            fs::remove_file(file).unwrap();
+        }
+    }
+    let retry = full_cleanup(&folder, &UnavailableKeychain);
+    assert_eq!(retry.exit_code, 0, "{retry:?}");
     assert!(!folder.exists());
 }
 
