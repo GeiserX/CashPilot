@@ -16,7 +16,10 @@ export const counts = {
 
 const resource = path => readFileSync(new URL(path,import.meta.url));
 const metadata = JSON.parse(resource("../metadata-http/inputs.json"));
-const typed = new Set(["heartbeat","preferences","payout","earnings","notifications","worker"]);
+// The 4.0.7 earnings and payout drivers parsed both JSON number forms as
+// Decimal. Heartbeat and worker compare numeric types too. Preferences and
+// notifications reject fractional numbers.
+const typed = new Set(["heartbeat","preferences","notifications","worker"]);
 const routes = resource("routes.jsonl").toString().trim().split("\n").map(line => {
   const [name] = Object.keys(JSON.parse(line));
   const pattern = name.split(/(\{[^}]+\})/).map(piece => {
@@ -105,6 +108,59 @@ function normalize(suite,request,reply,recorded) {
   return reply;
 }
 
+// Follow the tagged structure produced by canonical(). Report field names
+// from the recording only, without echoing bodies or unexpected input.
+function difference(expected, actual, path) {
+  if (expected === actual) return null;
+  if (!Array.isArray(expected) || !Array.isArray(actual) || expected[0] !== actual[0]) return path;
+  const [kind, left] = expected;
+  const right = actual[1];
+  if (kind === "object") {
+    const fields = new Map(right);
+    for (const [name, value] of left) {
+      const field = /^[a-zA-Z_][-a-zA-Z_0-9]*$/.test(name) ? "."+name : "[key]";
+      const diff = difference(value, fields.get(name), path+field);
+      if (diff) return diff;
+    }
+    return left.length === right.length ? null : path+" (extra field)";
+  }
+  if (kind === "array") {
+    if (left.length !== right.length) return path+".length";
+    for (const [index, value] of left.entries()) {
+      const diff = difference(value, right[index], path+"["+index+"]");
+      if (diff) return diff;
+    }
+    return null;
+  }
+  return left === right && expected[2] === actual[2] ? null : path;
+}
+
+function changedField(suite, expected, actual) {
+  const tree = value => JSON.parse(canonical(JSON.stringify(value),true));
+  if (!Array.isArray(expected) || !Array.isArray(actual)) {
+    return difference(tree(expected),tree(actual),"reply");
+  }
+  const names = suite === "pages" ? ["status","type","location","cache","frame"] :
+    ["status","type","body",suite === "heartbeat" ? "receipt" : "headers"];
+  for (const [index, value] of expected.entries()) {
+    if (index >= actual.length) return names[index] ?? "reply length";
+    const other = actual[index];
+    if (value === other) continue;
+    // JSON bodies were already converted to tagged trees in normalize().
+    if (index === 2 && expected[1] === "application/json" && typeof value === "string"
+        && typeof other === "string" && value && other && suite !== "pages") {
+      try {
+        return difference(JSON.parse(value),JSON.parse(other),"body") ?? "body";
+      } catch {
+        return "body";
+      }
+    }
+    const diff = difference(tree(value),tree(other),names[index] ?? "reply");
+    if (diff) return diff;
+  }
+  return "reply length";
+}
+
 export function check(suite,batch,output,stats) {
   const requests=operations(suite,JSON.parse(batch.input));
   // Worker bodies and heartbeat receipts are nested directly in the wire array.
@@ -120,22 +176,36 @@ export function check(suite,batch,output,stats) {
   assert(Array.isArray(actual));
   assert.equal(actual.length,requests.length,suite+" reply count");
   assert.equal(actual.length,expected.length,suite+" recording count");
+  const failures=[];
   for (const [index,reply] of actual.entries()) {
     const request=requests[index];
     const op=route(suite,request);
     const status=Number(JSON.stringify(reply.status ?? reply[0]));
     const want=expected[index];
-    assert.equal(status,Number(JSON.stringify(want.status ?? want[0])),suite+" status differs at "+index);
-    const a=normalize(suite,request,reply,want);
-    const b=normalize(suite,request,want,want);
-    // Do not print response bodies (some are entire service catalogs).
-    assert(canonical(JSON.stringify(a),true)===canonical(JSON.stringify(b),true),suite+" reply "+index+" differs for "+op);
+    const label = suite+" reply "+index+" differs for "+(op ?? "uncredited route");
+    if (status !== Number(JSON.stringify(want.status ?? want[0]))) {
+      failures.push(label+" at status");
+      continue;
+    }
+    try {
+      const a=normalize(suite,request,reply,want);
+      const b=normalize(suite,request,want,want);
+      if (canonical(JSON.stringify(a),true)!==canonical(JSON.stringify(b),true)) {
+        failures.push(label+" at "+changedField(suite,b,a));
+        continue;
+      }
+    } catch (error) {
+      // A parser error can include an excerpt of the response.
+      failures.push(label+" at body ("+error.name+")");
+      continue;
+    }
     if (!op) continue;
     const row=stats.get(op) ?? {count:0,success:false};
     row.count++;
     row.success ||= status>=200 && status<300;
     stats.set(op,row);
   }
+  if (failures.length) throw new Error(failures.join("\n"));
 }
 
 export function prepare(suite,batch,reference) {
@@ -187,11 +257,27 @@ export function lines(stats) {
     key+" success="+Number(success)+" full="+Number(success)+" cases="+count+"/"+count+"\n").join("");
 }
 
-if (import.meta.main) {
+export function runSuites(directory, run = execute) {
+  const failures = [];
   for (const suite of Object.keys(counts)) {
-    const stats=new Map();
-    for (const batch of recordings(suite)) check(suite,batch,execute(suite,batch),stats);
-    if (suite!=="pages") writeFileSync(join(process.argv[2],suite+"-http.txt"),lines(stats));
-    console.log(suite,counts[suite],"responses matched");
+    const stats = new Map();
+    const before = failures.length;
+    try {
+      for (const [index,batch] of recordings(suite).entries()) {
+        try {
+          check(suite,batch,run(suite,batch),stats);
+        } catch (error) {
+          failures.push(suite+" batch "+index+" — "+error.message);
+        }
+      }
+      if (failures.length !== before) continue;
+      if (suite!=="pages") writeFileSync(join(directory,suite+"-http.txt"),lines(stats));
+      console.log(suite,counts[suite],"responses matched");
+    } catch (error) {
+      failures.push(suite+" — "+error.message);
+    }
   }
+  if (failures.length) throw new Error(failures.join("\n"));
 }
+
+if (import.meta.main) runSuites(process.argv[2]);

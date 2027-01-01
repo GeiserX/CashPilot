@@ -36,6 +36,7 @@
   <a href="#set-import" data-idx="set-import"><span class="idx-l">{{ t('settings.index.import') }}</span><span class="idx-s" data-idx-status="set-import"></span></a>
   </div><div>
   <p class="idx-group">{{ t('settings.index.group.security') }}</p>
+  <a href="#set-users" data-idx="set-users"><span class="idx-l">{{ t('settings.users.title') }}</span></a>
   <a href="#set-key" data-idx="set-key"><span class="idx-l">{{ t('settings.key.title') }}</span><span class="idx-s" data-idx-status="set-key"></span></a>
   <a href="#set-earner-secrets" data-idx="set-earner-secrets"><span class="idx-l">{{ t('settings.index.earner_secrets') }}</span><span class="idx-s" data-idx-status="set-earner-secrets"></span></a>
   <a href="#set-ip-checks" data-idx="set-ip-checks"><span class="idx-l">{{ t('settings.ip_checks.title') }}</span><span class="idx-s" id="ipq-idx-status"></span></a>
@@ -230,6 +231,35 @@
   </details>
 </section>
 
+<!-- Accounts and their roles. Owner only, like the whole page. Drawn by users.js. -->
+<section class="s-card" id="set-users" aria-labelledby="h-users" data-self="{{ user.u }}">
+  <header class="s-head">
+    <div class="s-titles">
+      <h2 class="s-title" id="h-users" tabindex="-1">{{ t('settings.users.title') }}</h2>
+      <p class="s-sum">{{ t('settings.users.sum') }}</p>
+    </div>
+  </header>
+  <div class="s-body">
+    <div id="users-list"><p class="loading-line">{{ t('settings.loading') }}</p></div>
+    <p class="status-line" id="users-status" role="status"></p>
+    <form id="users-add" class="user-add" novalidate aria-labelledby="users-add-h">
+      <h3 class="sub-h" id="users-add-h">{{ t('auth.register.add.title') }}</h3>
+      <p class="form-hint">{{ t('settings.users.add_hint') }}</p>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label" for="users-add-name">{{ t('auth.username') }}</label>
+          <input class="form-input" type="text" id="users-add-name" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+        <div class="form-group"><label class="form-label" for="users-add-pw">{{ t('auth.password') }}</label>
+          <input class="form-input" type="password" id="users-add-pw" autocomplete="new-password" aria-describedby="users-add-pw-hint">
+          <div class="form-hint" id="users-add-pw-hint">{{ t('base.pw.hint') }}</div></div>
+        <div class="form-group"><label class="form-label" for="users-add-pw2">{{ t('auth.password_confirm') }}</label>
+          <input class="form-input" type="password" id="users-add-pw2" autocomplete="new-password"></div>
+      </div>
+      <p class="text-fail" role="alert"></p>
+      <div class="s-foot"><button type="submit" class="btn btn-primary btn-sm">{{ t('auth.register.add.title') }}</button></div>
+    </form>
+  </div>
+</section>
+
 <!-- Credential encryption key (docs/encryption-key.md). Owner only, like the whole page. -->
 <section class="s-card" id="set-key" aria-labelledby="h-key">
   <header class="s-head">
@@ -415,4 +445,5 @@ services:
 <script src="{{ base }}/static/js/account_mapping.js?v={{ app_version() }}"></script>
 <script src="{{ base }}/static/js/import.js?v={{ app_version() }}"></script>
 <script src="{{ base }}/static/js/ip_quality.js?v={{ app_version() }}"></script>
+<script src="{{ base }}/static/js/users.js?v={{ app_version() }}"></script>
 {% endblock %}

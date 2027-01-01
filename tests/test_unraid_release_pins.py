@@ -1,4 +1,4 @@
-"""Every Unraid template (UI, worker, socket-proxy) pins the same exact release."""
+"""The Unraid templates and Helm chart pin the same exact server release."""
 
 import re
 import shutil
@@ -6,6 +6,8 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 UNRAID = ROOT / "unraid"
@@ -23,6 +25,9 @@ def test_unraid_images_and_policy_are_pinned_to_the_same_exact_release():
     tag = match[1]
     assert images["cashpilot-worker.xml"] == f"drumsergio/cashpilot-worker:{tag}"
     assert images["cashpilot-socket-proxy.xml"] == f"drumsergio/cashpilot-socket-proxy:{tag}"
+    chart = yaml.safe_load((ROOT / "charts/cashpilot/Chart.yaml").read_text(encoding="utf-8"))
+    assert chart["appVersion"] == tag, "Helm appVersion must match the server image"
+    assert chart["version"] == tag, "Helm chart version must match the server release"
 
 
 def test_release_updates_all_three_templates_idempotently(tmp_path):
