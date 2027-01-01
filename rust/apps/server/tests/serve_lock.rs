@@ -810,10 +810,13 @@ fn serve_says_from_which_version_the_database_was_upgraded() {
             .map(str::to_owned)
             .collect::<Vec<_>>()
     };
-    const UNCHANGED: &str = "Schema at version 23; no migration needed this boot.";
+    let now = cashpilot_store_server::SCHEMA_VERSION;
+    let unchanged = [format!(
+        "Schema at version {now}; no migration needed this boot."
+    )];
 
     let fresh = tempfile::tempdir().unwrap();
-    assert_eq!(schema_lines(fresh.path()), [UNCHANGED]);
+    assert_eq!(schema_lines(fresh.path()), unchanged);
 
     // A real 3.x database, without its logins and services, so that no job calls a provider.
     let old = tempfile::tempdir().unwrap();
@@ -844,13 +847,13 @@ fn serve_says_from_which_version_the_database_was_upgraded() {
     };
     let lines = schema_lines(old.path());
     assert_eq!(lines.len(), 1, "{lines:?}");
-    let start = "Schema now at version 23 (was 22). Migrations applied this boot: ";
-    assert!(lines[0].starts_with(start), "{}", lines[0]);
+    let start = format!("Schema now at version {now} (was 22). Migrations applied this boot: ");
+    assert!(lines[0].starts_with(&start), "{}", lines[0]);
     for name in removed.iter().chain(&["v4.migrations_table"]) {
         assert!(lines[0].contains(name), "{name}: {}", lines[0]);
     }
     for value in &values {
         assert!(!lines[0].contains(value), "{}", lines[0]);
     }
-    assert_eq!(schema_lines(old.path()), [UNCHANGED]);
+    assert_eq!(schema_lines(old.path()), unchanged);
 }
