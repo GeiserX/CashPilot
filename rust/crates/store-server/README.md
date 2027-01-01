@@ -104,15 +104,10 @@ folder, or `CASHPILOT_ENCRYPTION_KEY`) before changing the schema:
 
 ## Verification
 
-From the Rust workspace after integrating the dependency lockfile and
-caching dependencies, use Python 3.12+ and the pinned server source tree.
+Run the crate tests and the [legacy storage checks](../../compat/storage/README.md) from the Rust workspace on Linux.
 
 ```sh
-cargo test --locked --offline -p cashpilot-store-server
-cargo build --locked --offline -p cashpilot-store-server
-python3 compat/storage/check.py --source .. --revision c3c833f4 \
-  --candidate "$PWD/target/debug/cashpilot-store-server"
+cargo test --locked -p cashpilot-store-server
+cargo build --locked -p cashpilot-store-server -p cashpilot-account-upgrade-replay
+CASHPILOT_REPLAY_BIN="$PWD/target/debug" cargo test --locked -p cashpilot-server --test legacy_stores -- --include-ignored
 ```
-
-For an extracted source tree, pass its directory to `--source` and omit
-`--revision`. The checker validates source digests before running migrations.

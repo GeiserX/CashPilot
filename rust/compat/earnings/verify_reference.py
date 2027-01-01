@@ -19,14 +19,11 @@ def main():
     source = parser.parse_args().source.resolve(strict=True)
     ledger = checker("earnings")
     history = ledger["HISTORY"]  # Also used by imports, decisions, views and income.
-    upgrade = checker("account-upgrade")
     income = checker("account-income")
     decisions = checker("account-decisions")
     pin = history["PIN"]
-    if pin != upgrade["MAPPING"] or pin != income["PIN"] or pin != decisions["history"].PIN:
-        raise SystemExit("Review the account upgrade, decisions and income fixtures against the same revision")
-    if upgrade["DIGESTS"][pin] != history["SOURCE_DIGEST"]:
-        raise SystemExit("Upgrade and history checks disagree about the mapping source digest")
+    if pin != income["PIN"] or pin != decisions["history"].PIN:
+        raise SystemExit("Review the account decisions and income fixtures against the same revision")
     ledger["verify"](source, pin)
     # Includes the collector registry, whose isolated eligibility test also
     # checks its own file digest before extracting the pure selection rule.
