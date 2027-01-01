@@ -4,7 +4,7 @@
 // in the clipboard. Remove sends the name that clears a key. A link that is refused, by the
 // page or by Rust, always says so. The settings rows have the names Rust gives them.
 // Settings runs with every command ready and with the commands this version has: a card
-// whose command is missing says so in its place, and only a real error is a message.
+// without restore commands keeps the working guide. Only a real error is a message.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { bundle, checkPages, openPage } from "./app_page.mjs";
@@ -107,10 +107,9 @@ const permissions = readFileSync(new URL("../../permissions/local.toml", import.
 const allowed = permissions.match(/^commands\.allow = (\[[^\]]*\])/m)[1];
 const production = bundle.replace(/new Set\(\[[^\]]*"get_app_state"[^\]]*\]\)/, () => `new Set(${allowed})`);
 assert.notEqual(production, bundle);
-const LACKS = "Not available in this version yet. Nothing was changed.";
 const settings = Object.fromEntries(Object.entries(cases).filter(([, [{ view }]]) => view === "settings"));
 await checkPages("secrets and links DOM, the commands of this version", settings,
-  (_, one) => run(one, production, { ...NONE, "#restore-card": LACKS }));
+  (_, one) => run(one, production, NONE));
 
 // A command that is there and fails is an error, not a missing one.
 const failing = { UnfinishedRestores: "the disk does not answer", GetModeState: "the settings file is broken" };
