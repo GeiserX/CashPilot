@@ -116,6 +116,8 @@ impl ProbeTarget {
             ("Authorization", auth.as_str()),
             ("Accept-Language", request_messages(headers).locale()),
         ];
+        // Looking up the name took time.
+        crate::fleet_links::still_plain(store, self.worker_id).map_err(|_| failure())?;
         let answer = tokio::select! {
             biased;
             () = Registered::wait(way.registered.watch()) => return Err(failure()),

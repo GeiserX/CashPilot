@@ -7,7 +7,9 @@
 use std::{
     collections::HashMap,
     path::PathBuf,
+    pin::Pin,
     sync::{Arc, Mutex, MutexGuard, OnceLock},
+    task::{Context, Poll},
     time::Instant,
 };
 
@@ -655,6 +657,64 @@ pub fn is_pinned(store: &ServerStore, worker_id: i64) -> rusqlite::Result<bool> 
 
 pub(crate) fn pinned(conn: &Connection, worker_id: i64) -> rusqlite::Result<bool> {
     Row::read(conn, worker_id).map(|row| row.pin.is_some())
+}
+
+/// Refuse to send a key over plain HTTP to a worker that got its pin since [`outgoing`] looked.
+pub(crate) fn still_plain(store: &ServerStore, worker_id: i64) -> Result<(), String> {
+    match is_pinned(store, worker_id) {
+        Ok(false) => Ok(()),
+        Ok(true) => Err("the worker was pinned before its key was sent".to_owned()),
+        Err(err) => Err(format!("the worker's pin cannot be read: {err}")),
+    }
+}
+
+/// Runs [`still_plain`] when a connection without the pin is open and nothing was sent on it yet.
+/// Looking up a name and connecting take time, and the worker can get its pin meanwhile.
+#[derive(Clone)]
+pub(crate) struct PinCheck {
+    pub store: ServerStore,
+    pub worker_id: i64,
+}
+
+impl<S> tower::Layer<S> for PinCheck {
+    type Service = PinChecked<S>;
+
+    fn layer(&self, connector: S) -> PinChecked<S> {
+        PinChecked {
+            connector,
+            check: self.clone(),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct PinChecked<S> {
+    connector: S,
+    check: PinCheck,
+}
+
+impl<S, R> tower::Service<R> for PinChecked<S>
+where
+    S: tower::Service<R, Error = tower::BoxError>,
+    S::Future: Send + 'static,
+{
+    type Response = S::Response;
+    type Error = tower::BoxError;
+    type Future = Pin<Box<dyn Future<Output = Result<S::Response, tower::BoxError>> + Send>>;
+
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), tower::BoxError>> {
+        self.connector.poll_ready(cx)
+    }
+
+    fn call(&mut self, to: R) -> Self::Future {
+        let connect = self.connector.call(to);
+        let PinCheck { store, worker_id } = self.check.clone();
+        Box::pin(async move {
+            let connection = connect.await?;
+            still_plain(&store, worker_id)?;
+            Ok(connection)
+        })
+    }
 }
 
 /// The way to a worker, for one request or stream.

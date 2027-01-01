@@ -508,7 +508,11 @@ pub(crate) fn outbound_client_builder() -> Result<reqwest::ClientBuilder, ()> {
         .map_err(|_| ())
 }
 
+/// The client for one call to a worker. Without `pinned_tls` it sends nothing when the worker got
+/// its pin in the meantime.
 pub(crate) fn http_client(
+    store: &ServerStore,
+    worker_id: i64,
     host: &str,
     pin: Option<std::net::SocketAddr>,
     pinned_tls: Option<rustls::ClientConfig>,
@@ -527,7 +531,12 @@ pub(crate) fn http_client(
             .tls_backend_preconfigured(tls)
             .https_only(true)
             .no_proxy(),
-        None => tls_client_builder().map_err(|_| fail())?,
+        None => tls_client_builder()
+            .map_err(|_| fail())?
+            .connector_layer(fleet_links::PinCheck {
+                store: store.clone(),
+                worker_id,
+            }),
     };
     if let Some(addr) = pin {
         builder = builder.resolve(host, addr);
@@ -1255,7 +1264,8 @@ pub async fn open_worker_stream(
         }
     }
     let url = crate::worker_url::join_path(&base, path);
-    let client = http_client(url.host_str().unwrap_or_default(), addr, tls, locale)?;
+    let host = url.host_str().unwrap_or_default();
+    let client = http_client(store, worker_id, host, addr, tls, locale)?;
     let mut request = client
         .get(url)
         .version(reqwest::Version::HTTP_11)
@@ -1366,7 +1376,8 @@ pub async fn proxy_to_worker_with_options(
             pairs.append_pair(k, v);
         }
     }
-    let client = http_client(parsed_url.host_str().unwrap_or_default(), pin, tls, locale)?;
+    let host = parsed_url.host_str().unwrap_or_default();
+    let client = http_client(store, worker_id, host, pin, tls, locale)?;
 
     let mut headers = HeaderMap::new();
     if let Some(key) = auth_key
@@ -1819,7 +1830,10 @@ mod tls_client_tests {
             outbound_roots_count() > 0,
             "production reqwest clients must embed webpki-roots instead of relying on system CA files"
         );
-        let _worker = http_client("worker.lan", None, None, "en").expect("worker_proxy client");
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), Default::default()).unwrap();
+        let _worker =
+            http_client(&store, 1, "worker.lan", None, None, "en").expect("worker_proxy client");
         let _balances =
             crate::worker_routes::chains::chain_http_client(false).expect("chains balance client");
         let _receipts =
@@ -1910,6 +1924,84 @@ mod tests {
         ] {
             let err = validate_slug(bad, "en").expect_err(&format!("should reject {bad:?}"));
             assert_eq!(err.status, StatusCode::NOT_FOUND, "slug {bad:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_worker_pinned_while_a_call_connects_never_gets_its_key_over_plain_http() {
+        use std::io::Read;
+        // The address rules refuse loopback, so this needs the address of a real interface.
+        let route = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+        route.connect("192.0.2.1:9").unwrap();
+        let ip = route.local_addr().unwrap().ip();
+        for (stream, pinned) in [(false, true), (true, true), (false, false)] {
+            let port = std::net::TcpListener::bind((ip, 0)).unwrap();
+            let url = format!("http://{}", port.local_addr().unwrap());
+            let (tx, got) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let (mut io, _) = port.accept().unwrap();
+                let mut all = Vec::new();
+                io.read_to_end(&mut all).ok();
+                tx.send(String::from_utf8_lossy(&all).into_owned()).ok();
+            });
+            let dir = tempfile::tempdir().unwrap();
+            let (store, _) = ServerStore::open(dir.path(), Default::default()).unwrap();
+            let key = store.fernet().encrypt_value("the-worker-key").unwrap();
+            store.with_connection(|conn| {
+                conn.execute(
+                    "INSERT INTO workers (id, client_id, name, url, status, api_key_enc, \
+                     key_confirmed) VALUES (1, 'box-1', 'box', ?1, 'online', ?2, 1)",
+                    [&url, &key],
+                )
+                .unwrap();
+            });
+            {
+                let call = async {
+                    if stream {
+                        let open =
+                            open_worker_stream(&store, 1, "/api/x", "x", &[], "en", |_| true);
+                        // The worker never answers.
+                        tokio::time::timeout(Duration::from_secs(2), open)
+                            .await
+                            .is_ok_and(|opened| opened.is_ok())
+                    } else {
+                        proxy_to_worker(
+                            &store,
+                            None,
+                            1,
+                            Method::GET,
+                            "/api/status",
+                            None,
+                            None,
+                            None,
+                            "en",
+                            Duration::from_secs(2),
+                        )
+                        .await
+                        .is_ok()
+                    }
+                };
+                let mut call = std::pin::pin!(call);
+                // Up to the first wait: the pin was read, and the connection is not open yet.
+                tokio::select! {
+                    biased;
+                    _ = &mut call => panic!("the call did not wait for the connection"),
+                    () = std::future::ready(()) => {}
+                }
+                if pinned {
+                    store.with_connection(|conn| {
+                        conn.execute(
+                            "INSERT INTO worker_identities (worker_id, endpoint_id) VALUES (1, ?1)",
+                            ["a".repeat(64)],
+                        )
+                        .unwrap();
+                    });
+                }
+                assert!(!call.await);
+            }
+            let got = got.recv_timeout(Duration::from_secs(5)).unwrap();
+            // Without a pin the key does go out, so the check above is not empty.
+            assert_eq!(got.contains("the-worker-key"), !pinned, "stream: {stream}");
         }
     }
 
