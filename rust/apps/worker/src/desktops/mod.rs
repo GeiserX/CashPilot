@@ -606,9 +606,11 @@ pub async fn guard(state: &Arc<WorkerState>) {
         .list_containers_with_filters(true, Some(&filters))
         .await;
     state.record_docker_result(&listed);
-    let Ok(listed) = listed else {
+    let Ok(mut listed) = listed else {
         return;
     };
+    // The filter is Docker's word. This guard stops what it does not know, so it looks itself.
+    listed.retain(is_browser);
     let saved = saved::read(state);
     if listed.is_empty() && saved.as_ref().is_ok_and(BTreeMap::is_empty) {
         return;
