@@ -74,6 +74,20 @@ async fn docker() -> (SocketAddr, Arc<AtomicUsize>) {
         .route("/_ping", get(|| async { "OK" }))
         .route("/containers/json", get(move || async move { Json(earner) }))
         .route(
+            "/containers/{id}/json",
+            get(|| async {
+                Json(json!({
+                    "Id": "a".repeat(64),
+                    "Name": "/cashpilot-honeygain",
+                    "State": {"Status": "running", "Running": true},
+                    "Config": {
+                        "Image": "honeygain/honeygain:1",
+                        "Labels": {"cashpilot.managed": "true", "cashpilot.service": "honeygain"},
+                    },
+                }))
+            }),
+        )
+        .route(
             "/info",
             get(|| async { Json(json!({"DefaultRuntime": "runc", "Runtimes": {"runc": {}}})) }),
         )
@@ -246,8 +260,12 @@ struct Links<'a> {
 
 impl Worker {
     async fn start(dir: &Path, docker: SocketAddr, links: Links<'_>) -> Self {
-        let tcp = TcpListener::bind((lan_ip(), 0)).await.unwrap();
+        // A restarted worker keeps its address.
+        let port_file = dir.join("test-port");
+        let port = fs::read_to_string(&port_file).map_or(0, |port| port.parse().unwrap());
+        let tcp = TcpListener::bind((lan_ip(), port)).await.unwrap();
         let addr = tcp.local_addr().unwrap();
+        fs::write(&port_file, addr.port().to_string()).unwrap();
         let key = fs::read_to_string(dir.join(".worker_key")).ok();
         let auth = WorkerAuthConfig {
             worker_key: key.map(Secret::new),
