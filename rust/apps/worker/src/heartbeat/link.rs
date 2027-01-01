@@ -596,7 +596,7 @@ impl Connection {
             tokio::pin!(connection);
             tokio::select! {
                 _ = connection.as_mut() => {}
-                _ = stopping.wait_for(|stop| *stop) => {
+                () = async { let _ = stopping.wait_for(|stop| *stop).await; } => {
                     connection.as_mut().graceful_shutdown();
                     let _ = connection.as_mut().await;
                 }

@@ -14,7 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use cashpilot_config::Secret;
+use cashpilot_config::secrets::Secret;
 use cashpilot_enrollment_api::cleartext;
 use cashpilot_fleet_tls::pinned::{LinkFailure, link_failure};
 use cashpilot_health::HeartbeatError;
