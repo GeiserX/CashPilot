@@ -606,6 +606,9 @@ fn safe_worker_detail(body: &Value) -> Option<Value> {
             "group_approval": proof,
         }));
     }
+    if error == cashpilot_desktop_instances_api::REFUSAL {
+        return crate::desktops::safe_refusal(detail);
+    }
     if error == "proxied_copy_stopped" {
         return Some(json!({
             "error": error,

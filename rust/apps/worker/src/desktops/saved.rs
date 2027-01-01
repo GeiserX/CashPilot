@@ -7,8 +7,9 @@ use std::path::PathBuf;
 use cashpilot_desktop_instances::{InstanceId, Route};
 use cashpilot_desktop_instances_api::RuntimeError;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 
-use crate::state::WorkerState;
+use crate::state::{HeldReason, WorkerState};
 
 pub const FILENAME: &str = "desktops.json";
 
@@ -32,9 +33,8 @@ fn path(state: &WorkerState) -> PathBuf {
 
 pub fn read(state: &WorkerState) -> Result<All, RuntimeError> {
     let unread = |why: String| {
-        RuntimeError::Internal(format!(
-            "The list of browsers ({FILENAME}) cannot be read: {why}"
-        ))
+        let params = json!({ "file": FILENAME, "error": why });
+        RuntimeError::Internal(HeldReason::coded("reason.browser.list_unread", params).into())
     };
     match std::fs::read(path(state)) {
         Ok(bytes) => serde_json::from_slice(&bytes).map_err(|err| unread(err.to_string())),
@@ -56,7 +56,8 @@ pub fn change<T>(
     let mut all = read(state)?;
     let done = change(&mut all)?;
     let failed = |err: String| {
-        RuntimeError::Internal(format!("The list of browsers could not be saved: {err}"))
+        let params = json!({ "error": err });
+        RuntimeError::Internal(HeldReason::coded("reason.browser.list_unsaved", params).into())
     };
     let text = serde_json::to_string_pretty(&all).map_err(|err| failed(err.to_string()))?;
     crate::heartbeat::write_secret_file_atomic(&path(state), &text)

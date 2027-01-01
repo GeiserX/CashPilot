@@ -77,11 +77,13 @@ pub(super) enum Change<'a> {
 }
 
 pub(super) fn database(err: rusqlite::Error) -> RuntimeError {
-    RuntimeError::Internal(format!("The database could not be used: {err}"))
+    eprintln!("WARNING: The browsers could not be read or saved: {err}");
+    RuntimeError::Internal(say("api.browser_database", json!({})).into())
 }
 
 fn not_found(id: &InstanceId) -> RuntimeError {
-    RuntimeError::NotFound(format!("The browser {id}"))
+    let id = json!({ "browser": id.as_str() });
+    RuntimeError::NotFound(say("api.browser_not_found", id).into())
 }
 
 fn proxy_of(route: Route) -> Option<i64> {
@@ -283,7 +285,7 @@ pub(super) fn warnings(
 fn home_connection(provider: &Provider, proxy_id: Option<i64>) -> Result<(), RuntimeError> {
     if provider.home_connection_only && proxy_id.is_some() {
         let name = json!({ "name": provider.name });
-        return Err(RuntimeError::Conflict(say(PROXY_REFUSED, name)));
+        return Err(RuntimeError::Conflict(say(PROXY_REFUSED, name).into()));
     }
     Ok(())
 }
@@ -312,9 +314,8 @@ pub(super) fn reserve(
             } => {
                 let id = match id {
                     Some(id) if row(&tx, worker_id, id)?.is_some() => {
-                        return Err(RuntimeError::Conflict(format!(
-                            "The browser {id} exists already"
-                        )));
+                        let id = json!({ "browser": id.as_str() });
+                        return Err(RuntimeError::Conflict(say("api.browser_exists", id).into()));
                     }
                     Some(id) => (*id).clone(),
                     None => free_id(&tx, worker_id)?,
@@ -326,7 +327,7 @@ pub(super) fn reserve(
                 let old = row(&tx, worker_id, id)?.ok_or_else(|| not_found(id))?;
                 if old.busy {
                     return Err(RuntimeError::Conflict(
-                        "Another change to this browser is under way. Try again in a moment".into(),
+                        say("api.browser_change_under_way", json!({})).into(),
                     ));
                 }
                 let (extensions, proxy_id) = match change {
@@ -341,9 +342,10 @@ pub(super) fn reserve(
             let is_new = !old.contains(slug);
             let Some(provider) = rules(slug) else {
                 if is_new {
-                    return Err(RuntimeError::InvalidInput(format!(
-                        "{slug:?} is not a browser extension in the server's catalog"
-                    )));
+                    let slug = json!({ "service": slug });
+                    return Err(RuntimeError::InvalidInput(
+                        say("api.browser_not_an_extension", slug).into(),
+                    ));
                 }
                 continue;
             };
@@ -357,7 +359,7 @@ pub(super) fn reserve(
                 let problem =
                     household_problem(&tx, slug, &provider, me, answered).map_err(database)?;
                 if let Some(why) = problem {
-                    return Err(RuntimeError::Conflict(why));
+                    return Err(RuntimeError::Conflict(why.into()));
                 }
             }
         }

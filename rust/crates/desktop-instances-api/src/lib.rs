@@ -12,7 +12,7 @@ use axum::{
 };
 use cashpilot_desktop_instances::{DesktopInstance, InstanceId, Route, SecurityScorecard};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::sync::Arc;
 
 /// The server's answers when a provider's limits refuse a request, as keys of `app/i18n`. Each
@@ -32,22 +32,61 @@ pub const HOUSEHOLD_ADDRESS_UNKNOWN: &str = "desktops.terms.household_address_un
 /// With `worker` and `other`, both without an IPv4 address.
 pub const HOUSEHOLD_ADDRESSES_UNKNOWN: &str = "desktops.terms.household_addresses_unknown";
 
+/// What an error says to the owner. A worker also gives the `{"code", "params"}` of its words, and
+/// the server puts them into the language of the page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Words {
+    pub text: String,
+    pub reason: Option<Value>,
+}
+
+impl std::fmt::Display for Words {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+
+impl<T: Into<String>> From<T> for Words {
+    fn from(text: T) -> Self {
+        Self {
+            text: text.into(),
+            reason: None,
+        }
+    }
+}
+
+/// The `error` of a worker's refusal that has a reason.
+pub const REFUSAL: &str = "browser";
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RuntimeError {
     #[error("{0}")]
-    InvalidInput(String),
-    #[error("{0} was not found")]
-    NotFound(String),
+    InvalidInput(Words),
     #[error("{0}")]
-    Conflict(String),
+    NotFound(Words),
+    #[error("{0}")]
+    Conflict(Words),
     /// There is no proven fence and no tunnel, so the browser was not started.
     #[error("{0}")]
-    NotFenced(String),
+    NotFenced(Words),
     /// The worker or its Docker does not answer.
     #[error("{0}")]
-    Unavailable(String),
+    Unavailable(Words),
     #[error("{0}")]
-    Internal(String),
+    Internal(Words),
+}
+
+impl RuntimeError {
+    pub fn words(&self) -> &Words {
+        match self {
+            Self::InvalidInput(words)
+            | Self::NotFound(words)
+            | Self::Conflict(words)
+            | Self::NotFenced(words)
+            | Self::Unavailable(words)
+            | Self::Internal(words) => words,
+        }
+    }
 }
 
 impl IntoResponse for RuntimeError {
@@ -59,7 +98,17 @@ impl IntoResponse for RuntimeError {
             Self::Unavailable(_) => StatusCode::BAD_GATEWAY,
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
-        (status, Json(json!({ "detail": self.to_string() }))).into_response()
+        let words = self.words();
+        let detail = match &words.reason {
+            Some(reason) => json!({
+                "error": REFUSAL,
+                "message": words.text,
+                "code": reason["code"],
+                "params": reason["params"],
+            }),
+            None => json!(words.text),
+        };
+        (status, Json(json!({ "detail": detail }))).into_response()
     }
 }
 

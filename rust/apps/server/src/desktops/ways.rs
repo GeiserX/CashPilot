@@ -98,8 +98,8 @@ where
         )
         .await
         .map_err(|err| match problem(err) {
-            RuntimeError::NotFound(what) => StreamError::NotFound(what),
-            RuntimeError::Conflict(why) => StreamError::NotRunning(why),
+            RuntimeError::NotFound(why) => StreamError::NotFound(why.text),
+            RuntimeError::Conflict(why) => StreamError::NotRunning(why.text),
             other => StreamError::Unavailable(other.to_string()),
         })?;
         Ok(WorkerSocket::from_upgraded(stream).await)

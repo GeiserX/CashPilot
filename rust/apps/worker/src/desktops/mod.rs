@@ -26,7 +26,7 @@ use cashpilot_desktop_instances::{
     SecurityScorecard,
 };
 use cashpilot_desktop_instances_api::{
-    CreateDesktop, DesktopRuntime, Profile, RuntimeError, UpdateDesktop,
+    CreateDesktop, DesktopRuntime, Profile, RuntimeError, UpdateDesktop, Words,
 };
 use cashpilot_lan_fence::{MODE_ON, NETWORK_NAME};
 use cashpilot_socket_policy::WRITE_DIR;
@@ -36,7 +36,7 @@ use serde_json::{Value, json};
 use crate::guards::{id_of, label, name_of, status_of};
 use crate::lan_fence;
 use crate::proxy_tunnel::{gate, sidecar};
-use crate::state::{LABEL_DEPLOYED_BY, WorkerState};
+use crate::state::{HeldReason, LABEL_DEPLOYED_BY, WorkerState};
 
 /// The most memory one browser gets. It takes only what it needs.
 const MEMORY_MB: u32 = 2048;
@@ -76,30 +76,52 @@ struct Live {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Problem {
     /// There is no proven way out.
-    Held(String),
-    Failed(String),
+    Held(Words),
+    Failed(Words),
+}
+
+impl From<HeldReason> for Words {
+    fn from(reason: HeldReason) -> Self {
+        Self {
+            text: reason.text,
+            reason: reason.wire,
+        }
+    }
+}
+
+fn not_fenced(reason: HeldReason) -> RuntimeError {
+    RuntimeError::NotFenced(reason.into())
 }
 
 impl From<RuntimeError> for Problem {
     fn from(err: RuntimeError) -> Self {
         match err {
             RuntimeError::NotFenced(why) => Self::Held(why),
-            other => Self::Failed(other.to_string()),
+            other => Self::Failed(other.words().clone()),
         }
     }
 }
 
 fn docker(err: DockerError) -> RuntimeError {
+    let error = json!({ "error": err.to_string() });
     match err {
-        DockerError::Connect(_) | DockerError::Timeout => {
-            RuntimeError::Unavailable(format!("Docker does not answer: {err}"))
+        DockerError::Connect(_) | DockerError::Timeout => RuntimeError::Unavailable(
+            HeldReason::coded("reason.browser.docker_silent", error).into(),
+        ),
+        _ => {
+            RuntimeError::Internal(HeldReason::coded("reason.browser.docker_failed", error).into())
         }
-        other => RuntimeError::Internal(other.to_string()),
     }
 }
 
 fn not_found(id: &InstanceId) -> RuntimeError {
-    RuntimeError::NotFound(format!("The browser {id}"))
+    RuntimeError::NotFound(
+        HeldReason::coded(
+            "reason.browser.not_found",
+            json!({ "browser": id.as_str() }),
+        )
+        .into(),
+    )
 }
 
 pub fn is_browser(container: &Value) -> bool {
@@ -132,9 +154,7 @@ fn image(state: &WorkerState) -> Result<String, RuntimeError> {
     }
     // The same rule as for the tunnel: the build that was released with this worker.
     let tunnel = cashpilot_tunnel_spec::tunnel_image(None, &state.version).map_err(|_| {
-        RuntimeError::Conflict(
-            "This worker is a development build, so there is no browser image for it".into(),
-        )
+        RuntimeError::Conflict(HeldReason::coded("reason.browser.no_image", json!({})).into())
     })?;
     let tag = tunnel.rsplit_once(':').map_or("", |(_, tag)| tag);
     Ok(format!("{IMAGE_REPO}:{tag}"))
@@ -144,51 +164,71 @@ fn image(state: &WorkerState) -> Result<String, RuntimeError> {
 // The way out
 // ---------------------------------------------------------------------------
 
+fn fence_unread(error: String) -> HeldReason {
+    HeldReason::coded("reason.browser.fence_unread", json!({ "error": error }))
+}
+
 /// The fence is on and was read back just now. The owner's own bridge does not count: this
 /// worker cannot know what its firewall does.
-async fn proven_fence(state: &WorkerState) -> Result<Network, String> {
+async fn proven_fence(state: &WorkerState) -> Result<Network, HeldReason> {
     if state.proxied_only {
-        return Err(
-            "CASHPILOT_PROXIED_ONLY is set on this worker, so a browser needs a proxy".into(),
-        );
+        return Err(HeldReason::coded("reason.browser.needs_proxy", json!({})));
     }
-    let mode = lan_fence::resolve_mode(state).await?;
+    let mode = lan_fence::resolve_mode(state).await.map_err(fence_unread)?;
     if mode != MODE_ON {
-        return Err(format!(
-            "The LAN fence is not on (this worker's isolation mode is \"{mode}\"), and a browser runs only behind it"
+        return Err(HeldReason::coded(
+            "reason.browser.fence_off",
+            json!({ "mode": mode }),
         ));
     }
-    if let Some(problem) = lan_fence::fence_problem(state, "this browser").await {
-        return Err(problem);
+    if let Some(problem) = lan_fence::fence_problem_reason(state, "this browser").await {
+        let error = problem
+            .wire
+            .as_ref()
+            .and_then(|wire| wire["params"]["error"].as_str());
+        return Err(match error {
+            Some(error) => fence_unread(error.to_owned()),
+            None => HeldReason::coded("reason.browser.fence_missing", json!({})),
+        });
     }
     let dns = crate::deploy::resolve_container_dns(state, Some(NETWORK_NAME))
-        .map_err(|_| "CASHPILOT_CONTAINER_DNS is not a list of addresses".to_owned())?;
+        .map_err(|_| HeldReason::coded("reason.browser.dns_setting", json!({})))?;
     Ok(Network::Fenced {
         name: NETWORK_NAME.to_owned(),
         dns: dns.unwrap_or_default(),
     })
 }
 
+fn tunnel_not_ready() -> HeldReason {
+    HeldReason::coded("reason.browser.tunnel_not_ready", json!({}))
+}
+
 /// The proxy's shared tunnel, up and with its exit read through it. A browser never makes a
 /// tunnel: the proxy's login is not here.
-async fn proven_tunnel(state: &WorkerState, proxy_id: i64) -> Result<Value, String> {
+async fn proven_tunnel(state: &WorkerState, proxy_id: i64) -> Result<Value, HeldReason> {
     let name = cashpilot_tunnel_spec::shared_tunnel_name(proxy_id, None);
-    let found = sidecar::get_container(state, &name)
-        .await
-        .map_err(|err| format!("The tunnel could not be read: {err}"))?;
+    let found = sidecar::get_container(state, &name).await.map_err(|err| {
+        HeldReason::coded(
+            "reason.browser.tunnel_unread",
+            json!({ "error": err.to_string() }),
+        )
+    })?;
     let Some(tunnel) = found.filter(|c| sidecar::is_tunnel_for(Some(c), proxy_id, None)) else {
-        return Err("No tunnel for that proxy runs on this worker".into());
+        return Err(HeldReason::coded(
+            "reason.browser.tunnel_missing",
+            json!({}),
+        ));
     };
     if sidecar::ready_run(state, id_of(&tunnel), true)
         .await
         .is_none()
     {
-        return Err("The tunnel for that proxy is not ready".into());
+        return Err(tunnel_not_ready());
     }
     Ok(tunnel)
 }
 
-async fn proven_way_out(state: &WorkerState, route: Route) -> Result<Network, String> {
+async fn proven_way_out(state: &WorkerState, route: Route) -> Result<Network, HeldReason> {
     match route {
         Route::Fenced => proven_fence(state).await,
         Route::Proxy { proxy_id } => {
@@ -229,9 +269,13 @@ fn known_extensions(state: &WorkerState, slugs: Vec<String>) -> Result<Vec<Strin
     let mut known: Vec<String> = Vec::new();
     for slug in slugs {
         if extension(state, &slug).is_none() {
-            return Err(RuntimeError::InvalidInput(format!(
-                "{slug:?} is not a browser extension in this worker's catalog"
-            )));
+            return Err(RuntimeError::InvalidInput(
+                HeldReason::coded(
+                    "reason.browser.not_an_extension",
+                    json!({ "service": slug }),
+                )
+                .into(),
+            ));
         }
         if !known.contains(&slug) {
             known.push(slug);
@@ -260,7 +304,7 @@ async fn find(state: &WorkerState, id: &InstanceId) -> Result<Option<Value>, Run
     let found = sidecar::get_container(state, &name).await.map_err(docker)?;
     match found {
         Some(c) if label(&c, LABEL_BROWSER) != Some(id.as_str()) => Err(RuntimeError::Conflict(
-            format!("A container named {name} exists, and this worker did not make it"),
+            HeldReason::coded("reason.browser.name_taken", json!({ "name": name })).into(),
         )),
         found => Ok(found),
     }
@@ -305,7 +349,17 @@ async fn has_image(state: &WorkerState, image: &str) -> Result<bool, RuntimeErro
 
 async fn pull(state: &WorkerState, image: &str) -> Result<(), RuntimeError> {
     let pulled = state.pull_image_shared(image, PULL_WAIT).await;
-    pulled.map_err(|err| RuntimeError::Unavailable(format!("{image} could not be pulled: {err}")))
+    pulled.map_err(|err| {
+        let params = json!({ "image": image, "error": err.to_string() });
+        RuntimeError::Unavailable(HeldReason::coded("reason.browser.pull_failed", params).into())
+    })
+}
+
+fn unreadable(err: impl std::fmt::Display) -> HeldReason {
+    HeldReason::coded(
+        "reason.browser.container_unread",
+        json!({ "error": err.to_string() }),
+    )
 }
 
 /// Makes the container of `id` match what is saved, and starts it when it should run.
@@ -329,18 +383,22 @@ async fn converge(state: &WorkerState, id: &InstanceId) -> Result<(), RuntimeErr
     };
     if saved.route == Route::Fenced && !state.proxied_only {
         // Puts the fence in place when it is not, as before any other start.
-        lan_fence::network_for_deploy(state)
-            .await
-            .map_err(RuntimeError::NotFenced)?;
+        lan_fence::network_for_deploy(state).await.map_err(|err| {
+            not_fenced(HeldReason::coded(
+                "reason.browser.fence_failed",
+                json!({ "error": err }),
+            ))
+        })?;
     }
     let network = proven_way_out(state, saved.route)
         .await
-        .map_err(RuntimeError::NotFenced)?;
+        .map_err(not_fenced)?;
     let spec = spec(state, id, network)?;
 
     let mut container = find(state, id).await?;
     if let Some(old) = &container {
-        let changed = drift(old, &spec).map_err(|err| RuntimeError::Internal(err.to_string()))?;
+        let changed =
+            drift(old, &spec).map_err(|err| RuntimeError::Internal(unreadable(err).into()))?;
         if !changed.is_empty() {
             remove(state, old).await?;
             container = None;
@@ -367,9 +425,9 @@ fn is_our_volume(volume: &Value, id: &InstanceId) -> bool {
 }
 
 fn foreign_volume(name: &str) -> RuntimeError {
-    RuntimeError::Conflict(format!(
-        "A volume named {name} exists, and this worker did not make it. Rename or remove it first"
-    ))
+    RuntimeError::Conflict(
+        HeldReason::coded("reason.browser.volume_taken", json!({ "name": name })).into(),
+    )
 }
 
 /// Whether the browser's profile volume is there, and an error when the one with its name is
@@ -417,9 +475,7 @@ async fn start(state: &WorkerState, cid: &str, network: &Network) -> Result<(), 
             container_id,
             sidecar::ready_run(state, container_id, true)
                 .await
-                .ok_or_else(|| {
-                    RuntimeError::NotFenced("The tunnel for that proxy is not ready".into())
-                })?,
+                .ok_or_else(|| not_fenced(tunnel_not_ready()))?,
         )),
         Network::Fenced { .. } => None,
     };
@@ -436,12 +492,26 @@ async fn start(state: &WorkerState, cid: &str, network: &Network) -> Result<(), 
                     _ => false,
                 };
             (!same).then(|| {
-                RuntimeError::NotFenced("The tunnel restarted while the browser started".into())
+                not_fenced(HeldReason::coded(
+                    "reason.browser.tunnel_restarted",
+                    json!({}),
+                ))
             })
         }
-        (Ok(()), None) => lan_fence::started_unattached(state, cid, Some(MODE_ON))
+        (Ok(()), None) => lan_fence::started_unattached_reason(state, cid, Some(MODE_ON))
             .await
-            .map(RuntimeError::NotFenced),
+            .map(|reason| {
+                let wire = reason.wire.unwrap_or_default();
+                not_fenced(match wire["code"].as_str() {
+                    Some("reason.held.exited_after_start") => {
+                        HeldReason::coded("reason.browser.exited", json!({}))
+                    }
+                    Some("reason.held.no_address") => {
+                        HeldReason::coded("reason.browser.no_address", json!({}))
+                    }
+                    _ => unreadable(wire["params"]["error"].as_str().unwrap_or(&reason.text)),
+                })
+            }),
     };
     let Some(problem) = problem else {
         return Ok(());
@@ -538,7 +608,7 @@ pub async fn guard(state: &Arc<WorkerState>) {
         return;
     }
     // One look for every browser of this pass. Each proxy has its own tunnel.
-    let mut ways: Vec<(Route, Result<Network, String>)> = Vec::new();
+    let mut ways: Vec<(Route, Result<Network, HeldReason>)> = Vec::new();
     let mut running: Vec<InstanceId> = Vec::new();
 
     for item in &listed {
@@ -565,8 +635,8 @@ pub async fn guard(state: &Arc<WorkerState>) {
                 let way = way_out(state, &mut ways, entry.route).await;
                 check(state, id, entry, &container, way).await.err()
             }
-            (Err(err), _) => Some(err.to_string()),
-            _ => Some("This worker has no record of it".into()),
+            (Err(err), _) => Some(err.words().clone()),
+            _ => Some(HeldReason::coded("reason.browser.no_record", json!({})).into()),
         };
         let Some(problem) = problem else {
             if let Some(id) = id {
@@ -594,7 +664,11 @@ pub async fn guard(state: &Arc<WorkerState>) {
         if let Some(id) = id {
             let text = match stopped {
                 Ok(()) => problem,
-                Err(err) => format!("{problem}. It could not be stopped: {err}"),
+                Err(err) => HeldReason::coded(
+                    "reason.browser.not_stopped",
+                    json!({ "error": err.to_string() }),
+                )
+                .into(),
             };
             state.desktops.live(&id, |live| {
                 live.problem = Some(Problem::Held(text));
@@ -624,7 +698,7 @@ pub async fn guard(state: &Arc<WorkerState>) {
         match way_out(state, &mut ways, entry.route).await {
             Ok(_) => kick(state, &id),
             Err(why) => state.desktops.live(&id, |live| {
-                live.problem = Some(Problem::Held(why.clone()));
+                live.problem = Some(Problem::Held(why.clone().into()));
             }),
         }
     }
@@ -632,9 +706,9 @@ pub async fn guard(state: &Arc<WorkerState>) {
 
 async fn way_out<'a>(
     state: &WorkerState,
-    ways: &'a mut Vec<(Route, Result<Network, String>)>,
+    ways: &'a mut Vec<(Route, Result<Network, HeldReason>)>,
     route: Route,
-) -> &'a Result<Network, String> {
+) -> &'a Result<Network, HeldReason> {
     let at = match ways.iter().position(|(known, _)| *known == route) {
         Some(at) => at,
         None => {
@@ -651,25 +725,23 @@ async fn check(
     id: &InstanceId,
     saved: &Saved,
     container: &Value,
-    way: &Result<Network, String>,
-) -> Result<Option<SecurityScorecard>, String> {
+    way: &Result<Network, HeldReason>,
+) -> Result<Option<SecurityScorecard>, Words> {
     let network = way.clone()?;
-    let mut spec = spec(state, id, network).map_err(|err| err.to_string())?;
+    let mut spec = spec(state, id, network).map_err(|err| err.words().clone())?;
     // A newer image waits for the next start. It is no reason to stop.
     if let Some(image) = container.pointer("/Config/Image").and_then(Value::as_str) {
         image.clone_into(&mut spec.image);
     }
     let changed: Vec<&str> = drift(container, &spec)
-        .map_err(|err| err.to_string())?
+        .map_err(unreadable)?
         .into_iter()
         .filter(|change| change.breaks_fence)
         .map(|change| change.field)
         .collect();
     if !changed.is_empty() {
-        return Err(format!(
-            "The container changed after it was created ({})",
-            changed.join(", ")
-        ));
+        let fields = json!({ "fields": changed.join(", ") });
+        return Err(HeldReason::coded("reason.browser.changed", fields).into());
     }
     let observed = Observed {
         network_proven: Some(true),
@@ -777,11 +849,14 @@ impl Runtime {
             None if saved.running => (InstanceStatus::Starting, None),
             None => (InstanceStatus::Stopped, None),
         };
+        let (status_detail, status_reason) =
+            status_detail.map_or((None, None), |why: Words| (Some(why.text), why.reason));
         let created_from = container.as_ref().map(sidecar::image_of);
         Ok(DesktopInstance {
             id: id.clone(),
             status,
             status_detail,
+            status_reason,
             route: saved.route,
             extensions: extensions(state, &saved)
                 .into_iter()
@@ -841,9 +916,10 @@ impl Runtime {
 fn name(raw: &str) -> Result<String, RuntimeError> {
     let name = raw.trim();
     if name.is_empty() || name.chars().count() > MAX_NAME || name.chars().any(char::is_control) {
-        return Err(RuntimeError::InvalidInput(format!(
-            "A name has 1 to {MAX_NAME} characters"
-        )));
+        let params = json!({ "max": MAX_NAME });
+        return Err(RuntimeError::InvalidInput(
+            HeldReason::coded("reason.browser.name_length", params).into(),
+        ));
     }
     Ok(name.to_owned())
 }
@@ -873,18 +949,20 @@ impl DesktopRuntime for Runtime {
         // Said now, while the person looks, and checked again by the start.
         proven_way_out(state, entry.route)
             .await
-            .map_err(RuntimeError::NotFenced)?;
+            .map_err(not_fenced)?;
         let id = saved::change(state, |all| {
             if all.len() >= MAX_BROWSERS {
-                return Err(RuntimeError::Conflict(format!(
-                    "A worker has at most {MAX_BROWSERS} browsers"
-                )));
+                let params = json!({ "max": MAX_BROWSERS });
+                return Err(RuntimeError::Conflict(
+                    HeldReason::coded("reason.browser.too_many", params).into(),
+                ));
             }
             let id = match request.id {
                 Some(id) if all.contains_key(&id) => {
-                    return Err(RuntimeError::Conflict(format!(
-                        "The browser {id} exists already"
-                    )));
+                    let params = json!({ "browser": id.as_str() });
+                    return Err(RuntimeError::Conflict(
+                        HeldReason::coded("reason.browser.exists", params).into(),
+                    ));
                 }
                 Some(id) => id,
                 None => free_id(all),
@@ -914,9 +992,7 @@ impl DesktopRuntime for Runtime {
             })?;
             return self.view(id, saved).await;
         }
-        proven_way_out(&self.0, route)
-            .await
-            .map_err(RuntimeError::NotFenced)?;
+        proven_way_out(&self.0, route).await.map_err(not_fenced)?;
         self.change(id, |saved| {
             saved.route = route;
             if let Some(name) = new_name {
@@ -930,7 +1006,7 @@ impl DesktopRuntime for Runtime {
         let saved = self.saved(id)?;
         proven_way_out(&self.0, saved.route)
             .await
-            .map_err(RuntimeError::NotFenced)?;
+            .map_err(not_fenced)?;
         let saved = saved::change(&self.0, |all| {
             let saved = all.get_mut(id).ok_or_else(|| not_found(id))?;
             saved.running = true;

@@ -532,10 +532,15 @@ async fn a_volume_that_is_not_ours_is_never_used_and_never_removed() {
             browser["status_detail"].as_str().unwrap().contains(PROFILE),
             "{browser}"
         );
-        let (status, _) = worker
+        let taken = json!({"code": "reason.browser.volume_taken", "params": {"name": PROFILE}});
+        assert_eq!(browser["status_reason"], taken);
+        let (status, why) = worker
             .ask(Method::DELETE, "/default?delete_profile=true", Value::Null)
             .await;
         assert_eq!(status, StatusCode::CONFLICT);
+        let why = &why["detail"];
+        assert_eq!(why["code"], taken["code"]);
+        assert!(why["message"].as_str().unwrap().contains(PROFILE), "{why}");
         assert!(worker.log().is_empty());
         assert_eq!(volumes()[PROFILE], theirs);
     }

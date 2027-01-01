@@ -17,7 +17,7 @@ use cashpilot_desktop_instances::{
     SecurityScorecard,
 };
 use cashpilot_desktop_instances_api::{
-    CreateDesktop, DesktopRuntime, Profile, RuntimeError, UpdateDesktop, worker_routes,
+    CreateDesktop, DesktopRuntime, Profile, RuntimeError, UpdateDesktop, Words, worker_routes,
 };
 use cashpilot_server::router::{ServerRouterConfig, build_routers};
 use cashpilot_server_auth::{BearerKeys, Role, SecureCookiePolicy};
@@ -40,6 +40,18 @@ fn extensions(slugs: Vec<String>) -> Vec<ExtensionState> {
         .collect()
 }
 
+fn reason(code: &str) -> Option<Value> {
+    Some(json!({ "code": code, "params": { "network": "the-net" } }))
+}
+
+fn catalog(language: &str) -> Value {
+    let path = format!(
+        "{}/../../../app/i18n/{language}.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
 impl Worker {
     fn change(
         &self,
@@ -49,7 +61,7 @@ impl Worker {
         let mut all = self.0.lock().unwrap();
         let one = all
             .get_mut(id)
-            .ok_or_else(|| RuntimeError::NotFound(format!("The browser {id}")))?;
+            .ok_or_else(|| RuntimeError::NotFound(format!("no {id}").into()))?;
         change(one);
         Ok(one.clone())
     }
@@ -64,6 +76,12 @@ impl DesktopRuntime for Worker {
         self.change(id, |_| {})
     }
     async fn create(&self, request: CreateDesktop) -> Result<DesktopInstance, RuntimeError> {
+        if let Some(code) = request.name.strip_prefix("refuse ") {
+            return Err(RuntimeError::NotFenced(Words {
+                text: "the worker's own words".into(),
+                reason: reason(code),
+            }));
+        }
         // Long enough for a second request to arrive.
         tokio::time::sleep(Duration::from_millis(300)).await;
         let id = request.id.expect("the server names it");
@@ -72,6 +90,7 @@ impl DesktopRuntime for Worker {
             name: request.name,
             status: InstanceStatus::Running,
             status_detail: None,
+            status_reason: None,
             route: request.route,
             extensions: extensions(request.extensions),
             security: None,
@@ -417,9 +436,47 @@ async fn a_refusal_is_in_the_language_of_the_page() {
     let asked = server.ask_in("es", &server.writer, Method::POST, "1/desktops", body);
     let (status, why) = asked.await;
     assert_eq!(status, StatusCode::CONFLICT);
-    let spanish: Value =
-        serde_json::from_str(include_str!("../../../../app/i18n/es.json")).unwrap();
+    let spanish = catalog("es");
     let text = spanish["desktops.terms.proxy_refused"].as_str().unwrap();
     assert!(!text.contains("home connection"));
     assert_eq!(why["detail"], text.replace("{name}", "Teneo Protocol"));
+}
+
+/// The worker gives a code. Its own words never reach the page, and a code from a newer worker
+/// gets a general answer.
+#[tokio::test]
+async fn a_reason_of_the_worker_is_put_into_the_language_of_the_page() {
+    let (worker, kind) = ours();
+    let server = Server::new(vec![(kind, Some(HOME))]).await;
+    let spanish = catalog("es");
+    let known = spanish["reason.fence.network_missing"].as_str().unwrap();
+    let known = known.replace("{network}", "the-net");
+    let general = spanish
+        .get("api.browser_unknown_reason")
+        .cloned()
+        .unwrap_or_else(|| catalog("en")["api.browser_unknown_reason"].clone());
+    for (code, text) in [
+        ("reason.fence.network_missing", json!(known)),
+        ("reason.browser.from_the_future", general.clone()),
+        ("api.worker_not_found", general.clone()),
+    ] {
+        let body = json!({ "name": format!("refuse {code}") });
+        let asked = server.ask_in("es", &server.writer, Method::POST, "1/desktops", body);
+        let (status, why) = asked.await;
+        assert_eq!(status, StatusCode::CONFLICT, "{why}");
+        assert_eq!(why["detail"], text, "{code}");
+
+        // The same for a browser that is held.
+        let body = json!({ "name": "Chrome" });
+        let path = "1/desktops";
+        server.ask(&server.writer, Method::POST, path, body).await;
+        for one in worker.0.lock().unwrap().values_mut() {
+            one.status_detail = Some("the worker's own words".into());
+            one.status_reason = reason(code);
+        }
+        let asked = server.ask_in("es", &server.writer, Method::GET, path, Value::Null);
+        let all = asked.await.1;
+        assert_eq!(all[0]["status_detail"], text, "{code}");
+        assert!(all[0].get("status_reason").is_none(), "{all}");
+    }
 }

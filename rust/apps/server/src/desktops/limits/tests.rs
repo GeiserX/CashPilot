@@ -136,6 +136,7 @@ fn desktop(id: &InstanceId, slugs: &[&str], route: Route) -> DesktopInstance {
         name: "Chrome".into(),
         status: InstanceStatus::Running,
         status_detail: None,
+        status_reason: None,
         route,
         extensions: slugs
             .iter()
@@ -153,7 +154,7 @@ const PROXY: Route = Route::Proxy { proxy_id: 7 };
 #[track_caller]
 fn refused<T>(result: Result<T, RuntimeError>, text: &str) {
     match result {
-        Err(RuntimeError::Conflict(why)) => assert!(why.contains(text), "{why}"),
+        Err(RuntimeError::Conflict(why)) => assert!(why.text.contains(text), "{why}"),
         Err(other) => panic!("another error: {other}"),
         Ok(_) => panic!("it was allowed"),
     }
@@ -263,7 +264,7 @@ fn a_silent_worker_blocks_only_its_own_household() {
             assert!(fleet.ask(1, &change).is_ok());
             continue;
         }
-        let what_to_do = "Start box-2 again, or remove it from CashPilotClub";
+        let what_to_do = "Start box-2 again, or remove it from CashPilot Club";
         refused(fleet.ask(1, &change), what_to_do);
         refused(fleet.create(1, &["solo"], Route::Fenced), what_to_do);
         // Nothing to ask it about.

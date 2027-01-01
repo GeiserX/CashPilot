@@ -20,7 +20,7 @@ use cashpilot_desktop_instances::{
     DesktopInstance, ExtensionState, InstanceId, InstanceStatus, Provider, SecurityScorecard,
 };
 use cashpilot_desktop_instances_api::{
-    self as instances, CreateDesktop, DesktopFleet, DesktopRuntime, Profile, RuntimeError,
+    self as instances, CreateDesktop, DesktopFleet, DesktopRuntime, Profile, REFUSAL, RuntimeError,
     SetExtensions, UpdateDesktop,
 };
 use cashpilot_desktop_stream_api::Viewers;
@@ -29,7 +29,10 @@ use reqwest::Method;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use crate::worker_proxy::{ApiError, proxy_to_worker, tr, try_worker, try_workers};
+use crate::worker_proxy::{
+    ApiError, ApiErrorKind, proxy_to_worker, reason as reason_text, tr, try_worker, try_workers,
+    worker_failure_text,
+};
 use limits::{Change, Reserved, Rules, Writes};
 
 /// A worker answers these at once: pulls and starts go on in the background there. A stop or a
@@ -76,9 +79,7 @@ fn provider(slug: &str) -> Option<Provider> {
 }
 
 fn too_old() -> RuntimeError {
-    RuntimeError::Conflict(
-        "This worker is older than 4.1 and cannot run browsers. Update it first".into(),
-    )
+    RuntimeError::Conflict(say("api.browser_worker_too_old", json!({})).into())
 }
 
 fn now() -> i64 {
@@ -108,7 +109,9 @@ impl DesktopFleet for Fleet {
                 worker_id,
                 wait: ANSWER_WAIT,
             })),
-            Ok(None) => Err(RuntimeError::NotFound("That worker".into())),
+            Ok(None) => Err(RuntimeError::NotFound(
+                say("api.worker_not_found", json!({})).into(),
+            )),
             Err(err) => Err(problem(err)),
         }
     }
@@ -124,27 +127,51 @@ struct Remote {
     wait: Duration,
 }
 
+/// The worker's reason, in the language of the page. A newer worker can have one that this
+/// server does not know.
+fn in_words(reason: &Value) -> String {
+    reason_text(&locale(), reason).unwrap_or_else(|| say("api.browser_unknown_reason", json!({})))
+}
+
+/// What a worker may say in a refusal. Its text stays on the worker: only a reason goes on.
+pub(crate) fn safe_refusal(detail: &serde_json::Map<String, Value>) -> Option<Value> {
+    let code = detail.get("code")?.as_str()?;
+    let params = detail.get("params")?.as_object()?;
+    let short = |value: &Value| value.is_number() || value.as_str().is_some_and(|s| s.len() < 2000);
+    (code.len() < 100 && params.len() < 10 && params.values().all(short))
+        .then(|| json!({ "error": REFUSAL, "code": code, "params": params }))
+}
+
 fn problem(err: ApiError) -> RuntimeError {
-    let text = err
-        .detail
-        .as_str()
-        .or_else(|| err.detail.get("message").and_then(Value::as_str))
-        .unwrap_or("The worker refused this")
-        .to_owned();
+    let text = if err.detail["error"] == REFUSAL {
+        in_words(&err.detail)
+    } else if err.outcome_unknown {
+        say("api.browser_worker_silent", json!({}))
+    } else if err.worker_text
+        || err.kind == Some(ApiErrorKind::WorkerFailed)
+        || err.detail == worker_failure_text(err.status.as_u16())
+    {
+        // Something else than our route answered there.
+        say("api.browser_unknown_reason", json!({}))
+    } else if err.status == StatusCode::INTERNAL_SERVER_ERROR {
+        say("api.browser_database", json!({}))
+    } else {
+        match err.detail.as_str() {
+            Some(text) => text.to_owned(),
+            None => say("api.browser_unknown_reason", json!({})),
+        }
+    };
+    let words = text.into();
     match err.status {
         StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY => {
-            RuntimeError::InvalidInput(text)
+            RuntimeError::InvalidInput(words)
         }
-        // The worker's sentence is whole, and this error adds the end of it again.
-        StatusCode::NOT_FOUND => {
-            let what = text.strip_suffix(" was not found").unwrap_or(&text);
-            RuntimeError::NotFound(what.to_owned())
-        }
-        StatusCode::CONFLICT => RuntimeError::Conflict(text),
+        StatusCode::NOT_FOUND => RuntimeError::NotFound(words),
+        StatusCode::CONFLICT => RuntimeError::Conflict(words),
         StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT => {
-            RuntimeError::Unavailable(text)
+            RuntimeError::Unavailable(words)
         }
-        _ => RuntimeError::Internal(text),
+        _ => RuntimeError::Internal(words),
     }
 }
 
@@ -170,9 +197,7 @@ impl Remote {
         .await
         .map_err(problem)?;
         serde_json::from_value(answer).map_err(|_| {
-            RuntimeError::Unavailable(
-                "The worker's answer about its browsers is not readable".into(),
-            )
+            RuntimeError::Unavailable(say("api.browser_answer_unreadable", json!({})).into())
         })
     }
 
@@ -296,6 +321,9 @@ impl Remote {
                 extension.provider = provider;
             }
         }
+        if let Some(reason) = desktop.status_reason.take() {
+            desktop.status_detail = Some(in_words(&reason));
+        }
         let found = limits::warnings(&self.store, self.rules, self.worker_id, &desktop)?;
         desktop.warnings.extend(found);
         Ok(desktop)
@@ -324,6 +352,7 @@ impl Remote {
                     name,
                     status: InstanceStatus::Error,
                     status_detail: Some(why.to_owned()),
+                    status_reason: None,
                     route: proxy_id
                         .map_or(cashpilot_desktop_instances::Route::Fenced, |proxy_id| {
                             cashpilot_desktop_instances::Route::Proxy { proxy_id }
@@ -345,7 +374,7 @@ impl DesktopRuntime for Remote {
     async fn list(&self) -> Result<Vec<DesktopInstance>, RuntimeError> {
         let all = match self.refresh(None).await {
             Err(RuntimeError::Unavailable(why)) => {
-                let known = self.remembered(&why)?;
+                let known = self.remembered(&why.text)?;
                 if known.is_empty() {
                     return Err(RuntimeError::Unavailable(why));
                 }
@@ -461,7 +490,7 @@ impl DesktopRuntime for Remote {
                 Err(RuntimeError::NotFound(_)) => {}
                 Ok(_) => {
                     return Err(RuntimeError::Unavailable(
-                        "The worker still has this browser".into(),
+                        say("api.browser_still_there", json!({})).into(),
                     ));
                 }
                 Err(err) => return Err(err),
