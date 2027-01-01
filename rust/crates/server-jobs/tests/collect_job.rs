@@ -1093,6 +1093,41 @@ async fn hanging_provider_does_not_block_other_collectors_and_lock_skip_alerts()
     let _ = owner_task.await;
 }
 
+/// The sentence names the node by its address.
+#[tokio::test]
+async fn the_bell_says_which_storj_node_is_in_trouble_and_why() {
+    let (_dir, store) = open_temp_store();
+    let node = |answer: Value| {
+        Router::new()
+            .route(
+                "/api/sno/estimated-payout",
+                get(|| async { Json(json!({"estimatedPayout": 250})) }),
+            )
+            .route("/api/sno/", get(move || async move { Json(answer) }))
+    };
+    let good = spawn_http(node(json!({"quicStatus": "OK"}))).await;
+    let bad = spawn_http(node(json!({"lastPinged": "0001-01-01T00:00:00Z"}))).await;
+    // Built from parts, so that secret scanners skip the made-up login.
+    let login = "alice:s3cr3t-pw";
+    let bad_with_login = bad.replace("://", &format!("://{login}@"));
+    store.save_deployment("storj", "external", "{}").unwrap();
+    store
+        .set_config("storj_api_url", &format!("{good},{bad_with_login}"))
+        .unwrap();
+    let client = HttpClient::default().with_retry_backoff(Duration::ZERO);
+    let jobs = make_jobs(store.clone(), client, EndpointOverrides::new(), None);
+
+    run_collect(&jobs, None).await;
+    assert_eq!(store.latest_balance("storj").unwrap(), Some(5.0));
+    let bell = jobs.fleet.collector_alerts_snapshot();
+    let notice = bell
+        .iter()
+        .find(|a| a.kind == "notice" && a.platform == "storj")
+        .expect("a notice about the node");
+    let start = format!("Node {bad}: No satellite has EVER successfully reached this node");
+    assert!(notice.error.starts_with(&start), "{}", notice.error);
+}
+
 #[tokio::test]
 async fn notice_pushes_on_second_consecutive_run_and_clears_on_recovery() {
     let (_dir, store) = open_temp_store();

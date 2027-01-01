@@ -47,7 +47,7 @@ pub async fn collect(
     let urls: Vec<String> = raw_urls
         .split(',')
         .map(|s| s.trim().trim_end_matches('/').to_owned())
-        .filter(|s| !s.is_empty() && seen.insert(s.clone()))
+        .filter(|s| !s.is_empty() && seen.insert(safe_storj_url(s)))
         .collect();
     if urls.is_empty() {
         return Output::unclassified("no Storj API URL configured");
@@ -94,8 +94,10 @@ pub async fn collect(
         }
     }
 
+    // The reader names a node by its address, and its texts go into alerts.
+    let names: Vec<String> = urls.iter().map(|url| safe_storj_url(url)).collect();
     let input = Input::new(
-        json!({"api_url": urls.join(",")}),
+        json!({"api_url": names.join(",")}),
         now_unix,
         context,
         responses,
