@@ -831,6 +831,66 @@
     "text": "Masih ada mesin yang berjalan dengan ID ini; hapus dulu layanan di sana",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "Jawaban worker tentang browsernya tidak dapat dibaca.",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "Perubahan lain pada browser ini sedang berjalan. Coba lagi sebentar lagi.",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "Server tidak dapat membaca atau menyimpan daftar browsernya. Alasannya ada di log server.",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "Browser \"{browser}\" sudah ada.",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service} bukan ekstensi browser dalam katalog server.",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "Tidak ada browser \"{browser}\" di worker ini.",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_not_running": {
+    "text": "Browser tidak berjalan. Mulai dulu browsernya.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "Pasangkan dulu worker ini di halaman Armada. Browser di mesin lain hanya terbuka melalui sambungan yang dipatok.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "Server tidak dapat membaca apakah worker ini sudah dipasangkan. Alasannya ada di log server.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_starting": {
+    "text": "Browser masih dimulai. Coba lagi sebentar lagi.",
+    "source": "3a5155da8fc7"
+  },
+  "api.browser_still_there": {
+    "text": "Worker masih memiliki browser ini. Coba lagi.",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "Worker tidak dapat melakukannya. Alasannya ada di log worker.",
+    "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "Worker tidak menjawab tepat waktu. Coba lagi sebentar lagi.",
+    "source": "f471f25736ff"
+  },
+  "api.browser_worker_silent": {
+    "text": "Worker tidak menjawab tepat waktu. Mungkin worker masih mengerjakannya.",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "Worker ini lebih lama dari 4.1 dan tidak dapat menjalankan browser. Perbarui dulu.",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "Tidak dapat menghapus diri sendiri",
     "source": "9913ca7b8468"
@@ -13122,6 +13182,122 @@
   "proxies.secret.wg_config": {
     "text": "File WireGuard",
     "source": "d7203c273c54"
+  },
+  "reason.browser.changed": {
+    "text": "Kontainer browser berubah setelah dibuat ({fields}).",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "Worker ini tidak dapat membaca kontainer browser ({error}).",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "CASHPILOT_CONTAINER_DNS di worker ini bukan daftar alamat.",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "Docker di worker ini tidak dapat melakukannya ({error}).",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "Docker tidak menjawab di worker ini ({error}).",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "Browser \"{browser}\" sudah ada.",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "Browser berakhir tepat setelah dimulai.",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "Worker ini tidak dapat memasang pagarnya ({error}).",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "Pagar worker ini tidak lengkap, jadi browser tetap berhenti sampai worker memulihkannya.",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "Isolasi jaringan tidak aktif di worker ini (modenya {mode}), dan browser hanya berjalan di baliknya.",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "Worker ini tidak dapat membaca pagarnya ({error}), jadi browser tetap berhenti.",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "Worker ini tidak dapat membaca daftar browsernya, {file} ({error}).",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "Worker ini tidak dapat menyimpan daftar browsernya ({error}).",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "Nama terdiri dari 1 sampai {max} karakter.",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "Ada kontainer bernama {name} yang tidak dibuat oleh worker ini.",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.needs_proxy": {
+    "text": "CASHPILOT_PROXIED_ONLY diatur di worker ini, jadi browser memerlukan proxy.",
+    "source": "1b83c47a0fdb"
+  },
+  "reason.browser.no_address": {
+    "text": "Browser dimulai tanpa alamat jaringan.",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "Worker ini adalah build pengembangan, jadi tidak ada image browser untuknya.",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_record": {
+    "text": "Worker ini tidak memiliki catatan tentang browser ini.",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "{service} bukan ekstensi browser dalam katalog worker ini.",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "Worker ini tidak memiliki browser \"{browser}\".",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "Browser tidak boleh berjalan sekarang, dan worker ini tidak dapat menghentikannya ({error}).",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.pull_failed": {
+    "text": "{image} tidak dapat diunduh ({error}).",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.too_many": {
+    "text": "Satu worker menjalankan paling banyak {max} browser.",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.tunnel_missing": {
+    "text": "Tidak ada terowongan untuk proxy itu yang berjalan di worker ini.",
+    "source": "c81927d51c0d"
+  },
+  "reason.browser.tunnel_not_ready": {
+    "text": "Terowongan proxy itu belum siap.",
+    "source": "cc73cc8b259b"
+  },
+  "reason.browser.tunnel_restarted": {
+    "text": "Terowongan proxy itu dimulai ulang saat browser sedang dimulai.",
+    "source": "df0de84555e8"
+  },
+  "reason.browser.tunnel_unread": {
+    "text": "Worker ini tidak dapat membaca terowongan proxy itu ({error}).",
+    "source": "7d213d4efeb4"
+  },
+  "reason.browser.volume_taken": {
+    "text": "Ada volume bernama {name} yang tidak dibuat oleh worker ini. Ganti namanya atau hapus dulu.",
+    "source": "19ed3efd2c5a"
   },
   "reason.fence.incomplete": {
     "text": "pagar LAN di host ini belum lengkap, jadi node tetap berhenti sampai worker memulihkannya",

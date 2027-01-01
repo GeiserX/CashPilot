@@ -170,7 +170,9 @@ fn refusal(err: RuntimeError) -> pages::Refusal {
 impl pages::Browsers for Fleet {
     async fn all(&self, locale: &str) -> Result<Vec<pages::WorkerBrowsers>, pages::Refusal> {
         let workers = LOCALE
-            .scope(locale.into(), async { try_workers(&self.store).map_err(limits::database) })
+            .scope(locale.into(), async {
+                try_workers(&self.store).map_err(limits::database)
+            })
             .await
             .map_err(refusal)?;
         let mut asks = tokio::task::JoinSet::new();

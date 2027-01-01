@@ -831,6 +831,66 @@
     "text": "Ein Rechner läuft noch mit dieser ID; entferne den Dienst dort zuerst",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "Die Antwort des Workers zu seinen Browsern war nicht lesbar.",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "An diesem Browser läuft gerade eine andere Änderung. Versuche es gleich erneut.",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "Der Server konnte seine Liste der Browser nicht lesen oder speichern. Der Grund steht in seinem Protokoll.",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "Den Browser „{browser}“ gibt es schon.",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service} ist im Katalog des Servers keine Browser-Erweiterung.",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "Auf diesem Worker gibt es keinen Browser „{browser}“.",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_not_running": {
+    "text": "Der Browser läuft nicht. Starte ihn zuerst.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "Kopple diesen Worker zuerst auf der Seite „Flotte“. Ein Browser auf einem anderen Gerät öffnet sich nur über die fest gekoppelte Verbindung.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "Der Server konnte nicht lesen, ob dieser Worker gekoppelt ist. Der Grund steht in seinem Protokoll.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_starting": {
+    "text": "Der Browser startet noch. Versuche es gleich erneut.",
+    "source": "3a5155da8fc7"
+  },
+  "api.browser_still_there": {
+    "text": "Der Worker hat diesen Browser noch. Versuche es erneut.",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "Der Worker konnte das nicht ausführen. Der Grund steht in seinem Protokoll.",
+    "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "Der Worker hat nicht rechtzeitig geantwortet. Versuche es gleich erneut.",
+    "source": "f471f25736ff"
+  },
+  "api.browser_worker_silent": {
+    "text": "Der Worker hat nicht rechtzeitig geantwortet. Vielleicht arbeitet er noch daran.",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "Dieser Worker ist älter als 4.1 und kann keine Browser ausführen. Aktualisiere ihn zuerst.",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "Du kannst dich nicht selbst löschen",
     "source": "9913ca7b8468"
@@ -13122,6 +13182,122 @@
   "proxies.secret.wg_config": {
     "text": "WireGuard-Datei",
     "source": "d7203c273c54"
+  },
+  "reason.browser.changed": {
+    "text": "Der Container des Browsers wurde nach dem Erstellen geändert ({fields}).",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "Dieser Worker konnte den Container des Browsers nicht lesen ({error}).",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "CASHPILOT_CONTAINER_DNS auf diesem Worker ist keine Liste von Adressen.",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "Docker auf diesem Worker konnte das nicht ausführen ({error}).",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "Docker antwortet auf diesem Worker nicht ({error}).",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "Den Browser „{browser}“ gibt es schon.",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "Der Browser hat sich gleich nach dem Start beendet.",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "Dieser Worker konnte seine Sperre nicht einrichten ({error}).",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "Die Sperre dieses Workers ist nicht vollständig. Der Browser bleibt gestoppt, bis der Worker sie wiederhergestellt hat.",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "Die Netzwerkisolierung ist auf diesem Worker nicht eingeschaltet (Modus: {mode}), und ein Browser läuft nur dahinter.",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "Dieser Worker konnte seine Sperre nicht lesen ({error}), deshalb bleibt der Browser gestoppt.",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "Dieser Worker konnte seine Liste der Browser, {file}, nicht lesen ({error}).",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "Dieser Worker konnte seine Liste der Browser nicht speichern ({error}).",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "Ein Name hat 1 bis {max} Zeichen.",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "Es gibt einen Container namens {name}, den dieser Worker nicht erstellt hat.",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.needs_proxy": {
+    "text": "Auf diesem Worker ist CASHPILOT_PROXIED_ONLY gesetzt, deshalb braucht ein Browser einen Proxy.",
+    "source": "1b83c47a0fdb"
+  },
+  "reason.browser.no_address": {
+    "text": "Der Browser ist ohne Netzwerkadresse gestartet.",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "Dieser Worker ist ein Entwicklungs-Build, deshalb gibt es kein Browser-Image für ihn.",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_record": {
+    "text": "Dieser Worker hat keinen Eintrag zu diesem Browser.",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "{service} ist im Katalog dieses Workers keine Browser-Erweiterung.",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "Dieser Worker hat keinen Browser „{browser}“.",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "Der Browser darf jetzt nicht laufen, und dieser Worker konnte ihn nicht stoppen ({error}).",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.pull_failed": {
+    "text": "{image} konnte nicht heruntergeladen werden ({error}).",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.too_many": {
+    "text": "Auf einem Worker laufen höchstens {max} Browser.",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.tunnel_missing": {
+    "text": "Auf diesem Worker läuft kein Tunnel für diesen Proxy.",
+    "source": "c81927d51c0d"
+  },
+  "reason.browser.tunnel_not_ready": {
+    "text": "Der Tunnel dieses Proxys ist nicht bereit.",
+    "source": "cc73cc8b259b"
+  },
+  "reason.browser.tunnel_restarted": {
+    "text": "Der Tunnel dieses Proxys wurde neu gestartet, während der Browser startete.",
+    "source": "df0de84555e8"
+  },
+  "reason.browser.tunnel_unread": {
+    "text": "Dieser Worker konnte den Tunnel dieses Proxys nicht lesen ({error}).",
+    "source": "7d213d4efeb4"
+  },
+  "reason.browser.volume_taken": {
+    "text": "Es gibt ein Volume namens {name}, das dieser Worker nicht erstellt hat. Benenne es zuerst um oder entferne es.",
+    "source": "19ed3efd2c5a"
   },
   "reason.fence.incomplete": {
     "text": "die LAN-Sperre ist auf diesem Host nicht vollständig, daher bleibt der Node gestoppt, bis der Worker sie wieder einrichtet",

@@ -54,10 +54,21 @@ impl DisplayOpener for Containers {
     }
 }
 
-struct Worker(String);
+/// What the look at the way says, and how often it was asked for.
+#[derive(Clone)]
+struct Way(Arc<Mutex<(Result<(), StreamError>, usize)>>);
+
+struct Worker(String, Way);
 
 #[async_trait]
 impl WorkerConnector for Worker {
+    async fn check(&self, worker_id: i64, id: &InstanceId) -> Result<(), StreamError> {
+        assert_eq!((worker_id, id.as_str()), (7, "default"));
+        let mut way = self.1.0.lock().unwrap();
+        way.1 += 1;
+        way.0.clone()
+    }
+
     async fn connect(&self, _: i64, id: &InstanceId) -> Result<WorkerSocket, StreamError> {
         let tcp = TcpStream::connect(&self.0).await.unwrap();
         let url = format!("ws://{}/api/desktops/{id}/stream", self.0);
@@ -85,6 +96,7 @@ struct Setup {
     viewers: Viewers,
     containers: Containers,
     login: Login,
+    way: Way,
 }
 
 async fn setup(principal: Principal) -> Setup {
@@ -92,9 +104,10 @@ async fn setup(principal: Principal) -> Setup {
     let worker = serve(worker_routes(Arc::new(containers.clone()))).await;
     let viewers = Viewers::default();
     let login = Login(Arc::new(Mutex::new(Ok(Some(principal.clone())))));
+    let way = Way(Arc::new(Mutex::new((Ok(()), 0))));
     let app = server_routes(
         viewers.clone(),
-        Arc::new(Worker(worker)),
+        Arc::new(Worker(worker, way.clone())),
         Arc::new(login.clone()),
     )
     .layer(Extension(principal));
@@ -103,11 +116,21 @@ async fn setup(principal: Principal) -> Setup {
         viewers,
         containers,
         login,
+        way,
     }
 }
 
 impl Setup {
     async fn ticket(&self, origin: Option<&str>) -> (u16, String) {
+        let (status, answer) = self.ask_for_a_ticket(origin).await;
+        let ticket = answer
+            .split_once("\"ticket\":\"")
+            .map(|(_, rest)| rest[..64].to_owned())
+            .unwrap_or_default();
+        (status, ticket)
+    }
+
+    async fn ask_for_a_ticket(&self, origin: Option<&str>) -> (u16, String) {
         let mut tcp = TcpStream::connect(&self.host).await.unwrap();
         let origin = origin
             .map(|o| format!("Origin: {o}\r\n"))
@@ -120,12 +143,7 @@ impl Setup {
         tcp.write_all(request.as_bytes()).await.unwrap();
         let mut answer = String::new();
         tcp.read_to_string(&mut answer).await.unwrap();
-        let status = answer[9..12].parse().unwrap();
-        let ticket = answer
-            .split_once("\"ticket\":\"")
-            .map(|(_, rest)| rest[..64].to_owned())
-            .unwrap_or_default();
-        (status, ticket)
+        (answer[9..12].parse().unwrap(), answer)
     }
 
     async fn open(
@@ -204,6 +222,51 @@ async fn bytes_go_both_ways_and_closing_ends_the_relay() {
     });
     ended.await.expect("the relay was left running");
     assert_eq!(s.open(&ticket, Some(&ours), &[]).await.err(), Some(403));
+}
+
+#[tokio::test]
+async fn a_closed_way_is_told_instead_of_a_ticket() {
+    let s = setup(who(Role::Writer, AuthMethod::Session)).await;
+    let ours = s.ours();
+    let why = || "the whole reason".to_owned();
+    for (refusal, expected) in [
+        (StreamError::NotFound(why()), 404),
+        (StreamError::NotRunning(why()), 409),
+        (StreamError::Unavailable(why()), 502),
+        (StreamError::Internal(why()), 500),
+    ] {
+        s.way.0.lock().unwrap().0 = Err(refusal);
+        let (status, answer) = s.ask_for_a_ticket(Some(&ours)).await;
+        assert_eq!(status, expected);
+        let body = answer.split_once("\r\n\r\n").unwrap().1;
+        assert_eq!(body, r#"{"detail":"the whole reason"}"#);
+    }
+    // Nothing reached the worker's viewer.
+    assert!(s.containers.0.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn without_rights_the_way_is_not_even_looked_at() {
+    let hidden = StreamError::NotFound("no such browser".into());
+    for (role, method, foreign) in [
+        (Role::Viewer, AuthMethod::Session, false),
+        (Role::Owner, AuthMethod::Bearer, false),
+        (Role::Owner, AuthMethod::Session, true),
+    ] {
+        let s = setup(who(role, method)).await;
+        let origin = if foreign {
+            "http://evil.example".into()
+        } else {
+            s.ours()
+        };
+        let open = s.ask_for_a_ticket(Some(&origin)).await;
+        s.way.0.lock().unwrap().0 = Err(hidden.clone());
+        let closed = s.ask_for_a_ticket(Some(&origin)).await;
+        assert_eq!(open.0, 403);
+        let body = |answer: &str| answer.split_once("\r\n\r\n").unwrap().1.to_owned();
+        assert_eq!(body(&open.1), body(&closed.1));
+        assert_eq!(s.way.0.lock().unwrap().1, 0);
+    }
 }
 
 #[tokio::test]

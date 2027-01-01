@@ -65,7 +65,7 @@ impl DisplayOpener for Opener {
         let container = find(state, id)
             .await
             .map_err(|err| StreamError::Unavailable(err.to_string()))?
-            .ok_or_else(|| StreamError::NotFound(format!("The browser {id}")))?;
+            .ok_or_else(|| StreamError::NotFound(format!("The browser {id} was not found")))?;
         if !is_active(&container) {
             return Err(not_running("The browser is not running"));
         }

@@ -831,6 +831,66 @@
     "text": "Une machine tourne encore avec cet identifiant ; supprimez d'abord le service à cet endroit",
     "source": "68a39bcaf59c"
   },
+  "api.browser_answer_unreadable": {
+    "text": "La réponse du worker au sujet de ses navigateurs n'a pas pu être lue.",
+    "source": "1203be48fb01"
+  },
+  "api.browser_change_under_way": {
+    "text": "Une autre modification de ce navigateur est en cours. Réessayez dans un instant.",
+    "source": "ce60430f034b"
+  },
+  "api.browser_database": {
+    "text": "Le serveur n'a pas pu lire ou enregistrer sa liste de navigateurs. La raison figure dans son journal.",
+    "source": "d6fc7431e129"
+  },
+  "api.browser_exists": {
+    "text": "Le navigateur « {browser} » existe déjà.",
+    "source": "33d9bbab639d"
+  },
+  "api.browser_not_an_extension": {
+    "text": "{service} n'est pas une extension de navigateur dans le catalogue du serveur.",
+    "source": "5990194d2a3a"
+  },
+  "api.browser_not_found": {
+    "text": "Il n'y a pas de navigateur « {browser} » sur ce worker.",
+    "source": "fe14e04bc6bd"
+  },
+  "api.browser_not_running": {
+    "text": "Le navigateur n'est pas en cours d'exécution. Démarrez-le d'abord.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "Associez d'abord ce worker sur la page Parc. Un navigateur situé sur une autre machine ne s'ouvre que par la liaison épinglée.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "Le serveur n'a pas pu lire si ce worker est associé. La raison figure dans son journal.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_starting": {
+    "text": "Le navigateur est encore en train de démarrer. Réessayez dans un instant.",
+    "source": "3a5155da8fc7"
+  },
+  "api.browser_still_there": {
+    "text": "Le worker a toujours ce navigateur. Réessayez.",
+    "source": "b7024d3597d7"
+  },
+  "api.browser_unknown_reason": {
+    "text": "Le worker n'a pas pu le faire. La raison figure dans son journal.",
+    "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "Le worker n'a pas répondu à temps. Réessayez dans un instant.",
+    "source": "f471f25736ff"
+  },
+  "api.browser_worker_silent": {
+    "text": "Le worker n'a pas répondu à temps. Il y travaille peut-être encore.",
+    "source": "c881808011c8"
+  },
+  "api.browser_worker_too_old": {
+    "text": "Ce worker est antérieur à la version 4.1 et ne peut pas exécuter de navigateurs. Mettez-le d'abord à jour.",
+    "source": "77827e425b75"
+  },
   "api.cannot_delete_yourself": {
     "text": "Vous ne pouvez pas vous supprimer vous-même",
     "source": "9913ca7b8468"
@@ -13122,6 +13182,122 @@
   "proxies.secret.wg_config": {
     "text": "Fichier WireGuard",
     "source": "d7203c273c54"
+  },
+  "reason.browser.changed": {
+    "text": "Le conteneur du navigateur a changé après sa création ({fields}).",
+    "source": "be1476233fb2"
+  },
+  "reason.browser.container_unread": {
+    "text": "Ce worker n'a pas pu lire le conteneur du navigateur ({error}).",
+    "source": "a82e431f2d4f"
+  },
+  "reason.browser.dns_setting": {
+    "text": "CASHPILOT_CONTAINER_DNS sur ce worker n'est pas une liste d'adresses.",
+    "source": "e5b4f2bf2703"
+  },
+  "reason.browser.docker_failed": {
+    "text": "Docker n'a pas pu le faire sur ce worker ({error}).",
+    "source": "2a538b80a49e"
+  },
+  "reason.browser.docker_silent": {
+    "text": "Docker ne répond pas sur ce worker ({error}).",
+    "source": "68c4c1564a67"
+  },
+  "reason.browser.exists": {
+    "text": "Le navigateur « {browser} » existe déjà.",
+    "source": "33d9bbab639d"
+  },
+  "reason.browser.exited": {
+    "text": "Le navigateur s'est arrêté juste après son démarrage.",
+    "source": "6b665ca53ae3"
+  },
+  "reason.browser.fence_failed": {
+    "text": "Ce worker n'a pas pu mettre sa barrière en place ({error}).",
+    "source": "756592703143"
+  },
+  "reason.browser.fence_missing": {
+    "text": "La barrière de ce worker n'est pas complète : le navigateur reste arrêté jusqu'à ce que le worker l'ait rétablie.",
+    "source": "44eb25066acd"
+  },
+  "reason.browser.fence_off": {
+    "text": "L'isolement réseau n'est pas activé sur ce worker (son mode est {mode}), et un navigateur ne s'exécute que derrière lui.",
+    "source": "d63cd1259081"
+  },
+  "reason.browser.fence_unread": {
+    "text": "Ce worker n'a pas pu lire sa barrière ({error}) : le navigateur reste donc arrêté.",
+    "source": "063cdd6a3d8a"
+  },
+  "reason.browser.list_unread": {
+    "text": "Ce worker n'a pas pu lire sa liste de navigateurs, {file} ({error}).",
+    "source": "7a5f0d43190d"
+  },
+  "reason.browser.list_unsaved": {
+    "text": "Ce worker n'a pas pu enregistrer sa liste de navigateurs ({error}).",
+    "source": "ce9b36f02f03"
+  },
+  "reason.browser.name_length": {
+    "text": "Un nom compte de 1 à {max} caractères.",
+    "source": "c061218ab367"
+  },
+  "reason.browser.name_taken": {
+    "text": "Un conteneur nommé {name} existe, et ce worker ne l'a pas créé.",
+    "source": "1580f6625ebe"
+  },
+  "reason.browser.needs_proxy": {
+    "text": "CASHPILOT_PROXIED_ONLY est défini sur ce worker : un navigateur a donc besoin d'un proxy.",
+    "source": "1b83c47a0fdb"
+  },
+  "reason.browser.no_address": {
+    "text": "Le navigateur a démarré sans adresse réseau.",
+    "source": "c305a5cb7ec8"
+  },
+  "reason.browser.no_image": {
+    "text": "Ce worker est une version de développement : il n'existe donc pas d'image de navigateur pour lui.",
+    "source": "0fca4309e9ef"
+  },
+  "reason.browser.no_record": {
+    "text": "Ce worker n'a aucune trace de ce navigateur.",
+    "source": "09b49b4a3bc5"
+  },
+  "reason.browser.not_an_extension": {
+    "text": "{service} n'est pas une extension de navigateur dans le catalogue de ce worker.",
+    "source": "834b6352a469"
+  },
+  "reason.browser.not_found": {
+    "text": "Ce worker n'a pas de navigateur « {browser} ».",
+    "source": "7b655dac4ef7"
+  },
+  "reason.browser.not_stopped": {
+    "text": "Le navigateur ne doit pas s'exécuter maintenant, et ce worker n'a pas pu l'arrêter ({error}).",
+    "source": "e5ca81b4dbda"
+  },
+  "reason.browser.pull_failed": {
+    "text": "{image} n'a pas pu être téléchargé ({error}).",
+    "source": "c20bcf57c0d0"
+  },
+  "reason.browser.too_many": {
+    "text": "Un worker exécute au maximum {max} navigateurs.",
+    "source": "09170939bb9b"
+  },
+  "reason.browser.tunnel_missing": {
+    "text": "Aucun tunnel pour ce proxy ne s'exécute sur ce worker.",
+    "source": "c81927d51c0d"
+  },
+  "reason.browser.tunnel_not_ready": {
+    "text": "Le tunnel de ce proxy n'est pas prêt.",
+    "source": "cc73cc8b259b"
+  },
+  "reason.browser.tunnel_restarted": {
+    "text": "Le tunnel de ce proxy a redémarré pendant le démarrage du navigateur.",
+    "source": "df0de84555e8"
+  },
+  "reason.browser.tunnel_unread": {
+    "text": "Ce worker n'a pas pu lire le tunnel de ce proxy ({error}).",
+    "source": "7d213d4efeb4"
+  },
+  "reason.browser.volume_taken": {
+    "text": "Un volume nommé {name} existe, et ce worker ne l'a pas créé. Renommez-le ou supprimez-le d'abord.",
+    "source": "19ed3efd2c5a"
   },
   "reason.fence.incomplete": {
     "text": "la barrière LAN n'est pas complète sur cet hôte : le nœud reste donc arrêté jusqu'à ce que le worker la rétablisse",
