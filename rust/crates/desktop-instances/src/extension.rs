@@ -112,13 +112,17 @@ impl Provider {
     }
 }
 
-/// An https address with a host and no spaces.
+/// An https address with a full host name, no sign-in part and no spaces.
 pub fn is_web_page(text: &str) -> bool {
     let Some(rest) = text.strip_prefix("https://") else {
         return false;
     };
     let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    host.contains('.') && !text.contains(|c: char| c.is_whitespace() || c.is_control())
+    let name = host.split(':').next().unwrap_or_default();
+    name.contains('.')
+        && name.split('.').all(|part| !part.is_empty())
+        && !host.contains('@')
+        && !text.contains(|c: char| c.is_whitespace() || c.is_control())
 }
 
 /// `2027-01-01`
@@ -239,10 +243,24 @@ mod tests {
             "https:///terms",
             "https://a b.example",
             "javascript:alert(1)",
+            "https://.",
+            "https://.example",
+            "https://example.",
+            "https://provider..example",
+            "https://provider.example.:443/terms",
+            "https://user:pass@provider.example/terms",
         ] {
             let provider = read("allows_servers", source, date);
             assert!(!provider.terms_allow_servers(), "{source:?}");
             assert!(provider.limited_to_one(), "{source:?}");
+        }
+        for source in [
+            "https://provider.example",
+            "https://provider.example:8443/terms",
+            "https://provider.example/@team/terms?by=a@b.example#a.",
+        ] {
+            let provider = read("allows_servers", source, date);
+            assert!(provider.terms_allow_servers(), "{source:?}");
         }
         for date in [
             "",
