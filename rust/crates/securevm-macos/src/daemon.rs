@@ -339,11 +339,13 @@ impl<H: MacHost> Daemon<H> {
     /// rules and its softnet lists, and is reported as possibly online.
     pub(crate) fn stop_unlocated(&mut self, ctx: &Ctx, inst: &Install, st: &mut Status) -> bool {
         if let Ok(false) = self.running(ctx, inst) {
+            self.clear_fence(ctx);
             st.network = NET_OFF.into();
             return true;
         }
         self.stop_vm(ctx, inst);
         if let Ok(false) = self.running(ctx, inst) {
+            self.clear_fence(ctx);
             st.network = NET_OFF.into();
             st.reason = join_reason(
                 &st.reason,
@@ -358,6 +360,45 @@ impl<H: MacHost> Daemon<H> {
             "its port could not be found, and the Secure VM did not stop, so it may still be on the network",
         );
         false
+    }
+
+    /// Takes the fence's rules and table out of pf once another VM has the
+    /// bridge they name. macOS gives the name of a bridge to the next VM, of
+    /// any program, and the rules would fence that one.
+    ///
+    /// Only for a Secure VM that is confirmed off, never for "cannot tell".
+    /// The rules stay while nobody uses the bridge. This thread is the only
+    /// one that starts the Secure VM, and each start loads its own rules
+    /// before the guest gets its port. Every command names the Secure VM's own
+    /// anchor. Rules that stay are tried again at the next pass; a table
+    /// without rules does nothing.
+    fn clear_fence(&self, ctx: &Ctx) {
+        let anchor = self.n.anchor.as_str();
+        let Ok(rules) = self.run(ctx, "/sbin/pfctl", &["-a", anchor, "-sr"]) else {
+            return;
+        };
+        if rules.trim().is_empty() {
+            return;
+        }
+        let Ok(bs) = self.bridges(ctx) else {
+            return;
+        };
+        let Some(taken) = bs
+            .iter()
+            .find(|b| !b.members.is_empty() && rules.contains(&format!(" on {} ", b.name)))
+        else {
+            return;
+        };
+        for what in ["rules", "Tables"] {
+            if let Err(e) = self.run(ctx, "/sbin/pfctl", &["-a", anchor, "-F", what]) {
+                self.logf(format!("could not clear the fence's {what}: {}", e.message));
+                return;
+            }
+        }
+        self.logf(format!(
+            "the Secure VM is off and another one uses {}; its pf rules are cleared",
+            taken.name
+        ));
     }
 
     /// guard.go:162 `bridges`.
