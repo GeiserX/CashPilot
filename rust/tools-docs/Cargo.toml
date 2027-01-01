@@ -1,6 +1,6 @@
 [package]
 name = "cashpilot-tools-docs"
-description = "Checks that the documentation and install guides match what CashPilot Club ships"
+description = "Checks of the guides and of the shell scripts that CashPilot Club ships"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

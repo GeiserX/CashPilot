@@ -500,3 +500,51 @@ fn the_image_cleanup_keeps_the_way_back_and_explains_the_refusal() {
         assert!(proxy.contains(text), "docs/security-defaults.md: {text}");
     }
 }
+
+// --- A lost password. The sign-in page sends people to this part of the FAQ.
+
+#[test]
+fn the_faq_gives_the_recovery_commands_with_the_container_of_each_install() {
+    let faq = read("docs/faq.md");
+    let (_, steps) = faq
+        .split_once(r#"<a id="forgot-password"></a>"#)
+        .expect("the sign-in page links to it");
+    let (_, steps) = steps.split_once("\n### ").expect("its heading");
+    let (steps, _) = steps.split_once("\n### ").expect("the next question");
+    for command in ["list", "reset-password", "rename"] {
+        let command = format!("python -m app.users {command}");
+        assert!(steps.contains(&command), "{command}");
+    }
+    for (file, name, container) in [
+        (
+            "docker-compose.yml",
+            "container_name: cashpilot-ui\n",
+            "cashpilot-ui",
+        ),
+        (
+            "contrib/app-stores/casaos/CashPilot/docker-compose.yml",
+            "container_name: cashpilot-ui\n",
+            "cashpilot-ui",
+        ),
+        (
+            "unraid/cashpilot.xml",
+            "<Name>cashpilot</Name>",
+            "cashpilot",
+        ),
+    ] {
+        assert!(
+            read(file).contains(name),
+            "{file} names its container {name}"
+        );
+        let command = format!("docker exec -it {container} python -m app.users");
+        assert!(steps.contains(&command), "{file}: {command}");
+    }
+    let security = flat(&read("SECURITY.md"));
+    for promise in [
+        "The login page has no password recovery, by design.",
+        "an owner can reset another account's password under **Settings**, **Users**",
+        "When no owner can sign in, a reset requires access to the server",
+    ] {
+        assert!(security.contains(promise), "{promise}");
+    }
+}

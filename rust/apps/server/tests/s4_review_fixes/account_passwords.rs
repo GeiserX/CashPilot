@@ -234,20 +234,6 @@ async fn page_and_api(e: &Env, cookie: &str) -> (u16, u16) {
     (page.status.as_u16(), api.status.as_u16())
 }
 
-/// The command runs in its own process while the server keeps running.
-fn reset_by_command(e: &Env, name: &str) {
-    let dir = e._dir.path().to_string_lossy().into_owned();
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = cashpilot_server::users_cli::run_with_io(
-        &cashpilot_config::Env::from_pairs([("CASHPILOT_DATA_DIR", dir)]),
-        &["reset-password".to_owned(), name.to_owned()],
-        std::time::Duration::from_secs(5),
-        &mut out,
-        &mut err,
-    );
-    assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
-}
-
 #[tokio::test]
 async fn a_password_reset_ends_only_that_persons_open_sessions() {
     for by_command in [true, false] {
@@ -256,7 +242,8 @@ async fn a_password_reset_ends_only_that_persons_open_sessions() {
             assert_eq!(page_and_api(&e, cookie).await, (200, 200));
         }
         if by_command {
-            reset_by_command(&e, "writer");
+            let (code, said) = users_command(&e, "reset-password writer");
+            assert_eq!(code, 0, "{said}");
         } else {
             let body = json!({"new_password": "NewPassword123!"});
             let r = post(&e, "/api/users/2/password", Who::Cookie(&e.owner), body).await;
@@ -285,4 +272,131 @@ async fn an_unreadable_cutoff_refuses_the_session() {
     let login = send(&e.app, "GET", "/login", Who::Cookie(&e.writer), None).await;
     assert_eq!(login.status, 200);
     assert_eq!(page_and_api(&e, &e.owner).await, (200, 200));
+}
+
+/// Runs `cashpilot users ...` in its own process beside the server, as the console does.
+fn users_command(e: &Env, args: &str) -> (u8, String) {
+    let dir = e._dir.path().to_string_lossy().into_owned();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = cashpilot_server::users_cli::run_with_io(
+        &cashpilot_config::Env::from_pairs([("CASHPILOT_DATA_DIR", dir)]),
+        &args.split(' ').map(str::to_owned).collect::<Vec<_>>(),
+        std::time::Duration::from_secs(5),
+        &mut out,
+        &mut err,
+    );
+    out.append(&mut err);
+    (code, String::from_utf8(out).unwrap())
+}
+
+/// Someone who lost the password sees this page only, so each command on it must work.
+#[tokio::test]
+async fn the_sign_in_page_names_recovery_commands_that_work() {
+    let e = env();
+    let page = send(&e.app, "GET", "/login", Who::Anon, None).await;
+    assert_eq!(page.status, 200);
+    for text in [
+        "Forgot your password or username?",
+        "Replace CONTAINER",
+        "<code>cashpilot-ui</code> for Compose",
+        "Do not delete the data volume",
+        "https://github.com/GeiserX/CashPilot/blob/main/docs/faq.md#forgot-password",
+    ] {
+        assert!(page.text.contains(text), "{text}");
+    }
+    // Only an owner adds people, and the container has another name on other installs.
+    for never in [
+        r#"href="/register""#,
+        "No account?",
+        "docker exec -it cashpilot-ui",
+    ] {
+        assert!(!page.text.contains(never), "{never}");
+    }
+    // packaging/docker/compat-python.sh turns `python -m app.users` into this command.
+    let shim = include_str!("../../../../packaging/docker/compat-python.sh");
+    assert!(shim.contains(r#"exec "$SERVER_BIN" users "$@""#));
+    for command in ["list", "reset-password USERNAME"] {
+        for start in ["", "docker exec -it CONTAINER "] {
+            let shown = format!("<code>{start}python -m app.users {command}</code>");
+            assert!(page.text.contains(&shown), "{shown}");
+        }
+        let (code, out) = users_command(&e, &command.replace("USERNAME", "writer"));
+        assert!(code == 0 && out.contains("writer"), "{command}: {out}");
+    }
+    assert_ne!(users_command(&e, "recover writer").0, 0);
+}
+
+/// The name in the old cookie is the one from before `cashpilot users rename`.
+#[tokio::test]
+async fn a_password_change_signs_a_renamed_user_in_with_the_new_name() {
+    let e = env();
+    assert_eq!(users_command(&e, "rename writer renamed").0, 0);
+    let body = json!({"current_password": RIGHT, "new_password": "NewPassword123!"});
+    let request = Request::post("/api/users/me/password")
+        .header(header::COOKIE, &e.writer)
+        .header(header::HOST, "localhost")
+        .header(header::ORIGIN, "http://localhost")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let response = e.app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), 200);
+    let cookie = response.headers()[header::SET_COOKIE].to_str().unwrap();
+    let cookie = cookie.split(';').next().unwrap();
+    let page = send(&e.app, "GET", "/", Who::Cookie(cookie), None).await;
+    assert_eq!(page.status, 200);
+    assert!(page.text.contains(r#"avatar-dropdown-name">renamed<"#));
+}
+
+/// Without a token the first visitor could become the owner. Each token goes to the log, so a
+/// visitor from the internet must not fill the log with them.
+#[tokio::test]
+async fn an_emptied_user_list_needs_the_token_from_the_log() {
+    let e = env();
+    exec(
+        &e.store,
+        "DELETE FROM users; DELETE FROM config WHERE key='_setup_token'",
+    );
+    let token = || e.store.get_config("_setup_token").unwrap();
+    let register = |ip: &str, token: &str| {
+        let form = format!(
+            "username=visitor&password={RIGHT}&password_confirm={RIGHT}&setup_token={token}"
+        );
+        let mut request = Request::post("/register")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(form))
+            .unwrap();
+        let from: std::net::SocketAddr = format!("{ip}:40000").parse().unwrap();
+        request
+            .extensions_mut()
+            .insert(axum::extract::ConnectInfo(from));
+        let app = e.app.clone();
+        async move {
+            let response = app.oneshot(request).await.unwrap();
+            let status = response.status().as_u16();
+            let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+            (status, String::from_utf8(body.to_vec()).unwrap())
+        }
+    };
+    assert_eq!(register("8.8.8.8", "").await.0, 403);
+    assert_eq!(token(), None);
+
+    let (status, text) = register("127.0.0.1", "").await;
+    assert_eq!(status, 403);
+    assert!(
+        text.contains("A setup token was just written to the container log."),
+        "{text}"
+    );
+    let armed = token().expect("a token");
+    assert_eq!(register("127.0.0.1", "wrong").await.0, 403);
+    assert_eq!(
+        token().as_deref(),
+        Some(&*armed),
+        "the token in the log stays the right one"
+    );
+    assert_eq!(count(&e.store, "SELECT COUNT(*) FROM users"), 0);
+
+    assert_eq!(register("127.0.0.1", &armed).await.0, 303);
+    assert_eq!(count(&e.store, "SELECT COUNT(*) FROM users"), 1);
+    assert_eq!(token(), None);
 }

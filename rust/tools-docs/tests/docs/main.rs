@@ -7,11 +7,15 @@ mod changelog;
 mod claims;
 mod compose;
 mod credentials;
+#[cfg(unix)]
+mod entrypoint;
 mod pages;
 #[cfg(unix)]
 mod restore;
 #[cfg(unix)]
 mod shell;
 mod site;
+#[cfg(unix)]
+mod tunnel;
 mod upgrading;
 mod upgrading_links;

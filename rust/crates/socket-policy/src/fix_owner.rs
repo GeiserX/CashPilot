@@ -1045,6 +1045,85 @@ mod tests {
         assert!(!relative.errors.is_empty());
     }
 
+    /// The inodes that a repair of `data` gives away, with a failed `fstat` on `unreadable`.
+    fn given_away(data: &Path, mountinfo: &Path, unreadable: u64) -> (Vec<u64>, RepairReport) {
+        let inode = |fd| {
+            let mut st: libc::stat = unsafe { std::mem::zeroed() };
+            assert_eq!(unsafe { libc::fstat(fd, &mut st) }, 0);
+            st
+        };
+        let opts = RepairOptions {
+            recursive: true,
+            chmod_root: None,
+            from_uid: current_uid(),
+            to_uid: 1000,
+            to_gid: 0,
+            mountinfo_path: mountinfo.to_owned(),
+        };
+        let given = RefCell::new(Vec::new());
+        let report = repair_dir_with_stat(
+            data,
+            &opts,
+            |fd, _, _| {
+                given.borrow_mut().push(inode(fd).st_ino);
+                Ok(())
+            },
+            |_, _| Ok(()),
+            |fd| {
+                let st = inode(fd);
+                if st.st_ino == unreadable {
+                    return Err(io::Error::from_raw_os_error(libc::EOVERFLOW));
+                }
+                Ok(st)
+            },
+        );
+        (given.into_inner(), report)
+    }
+
+    #[test]
+    fn a_mount_with_an_odd_name_is_never_given_away() {
+        use std::os::unix::fs::MetadataExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path().canonicalize().unwrap();
+        let (data, mountinfo) = (base.join("data"), base.join("mountinfo"));
+        // U+2028 ends a line for some parsers.
+        let mounted = data.join("sub\u{2028}mount");
+        fs::create_dir_all(&mounted).unwrap();
+        let ino = |path: &Path| fs::metadata(path).unwrap().ino();
+        let line = format!("42 1 8:1 / {} rw - ext4 /dev/sda1 rw\n", mounted.display());
+        fs::write(&mountinfo, &line).unwrap();
+        let (given, _) = given_away(&data, &mountinfo, 0);
+        assert_eq!(given, [ino(&data)]);
+
+        // A name that is not UTF-8 cannot be matched, so nothing below the folder changes.
+        fs::write(
+            &mountinfo,
+            [line.as_bytes(), b"43 1 8:1 / /sub\xffmount rw\n"].concat(),
+        )
+        .unwrap();
+        let (given, report) = given_away(&data, &mountinfo, 0);
+        assert_eq!(given, [ino(&data)]);
+        assert!(report.skipped_recursive_mountinfo);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_reported_and_the_rest_is_repaired() {
+        use std::os::unix::fs::MetadataExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path().canonicalize().unwrap();
+        let (data, mountinfo) = (base.join("data"), base.join("mountinfo"));
+        fs::create_dir(&data).unwrap();
+        fs::write(&mountinfo, "").unwrap();
+        for name in ["a_bad.db", "b_good.db"] {
+            fs::write(data.join(name), name).unwrap();
+        }
+        let ino = |name: &str| fs::metadata(data.join(name)).unwrap().ino();
+        let (given, report) = given_away(&data, &mountinfo, ino("a_bad.db"));
+        assert!(given.contains(&ino("b_good.db")) && !given.contains(&ino("a_bad.db")));
+        assert_eq!(report.errors.len(), 1);
+        assert!(report.errors[0].contains("cannot stat") && report.errors[0].contains("a_bad.db"));
+    }
+
     #[test]
     fn cli_rejects_the_keep_owner_sentinel_and_relative_targets() {
         let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
