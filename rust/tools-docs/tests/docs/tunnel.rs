@@ -41,7 +41,7 @@ fn settings(changes: &[(&'static str, &str)]) -> Vec<(&'static str, String)> {
 }
 
 /// A container with these settings. Its /run is the folder `run`.
-fn container(changes: &[(&'static str, &str)]) -> Lab {
+pub fn container(changes: &[(&'static str, &str)]) -> Lab {
     let lab = Lab::new();
     for (name, value) in settings(changes) {
         lab.file(&format!("run/cashpilot-secret/{name}"), &value);
@@ -78,10 +78,16 @@ cp "$2" "$LAB/loaded""#,
 
 /// The script up to `end`, with its /run in the lab.
 fn script(lab: &Lab, name: &str, end: &str) -> String {
-    let run = lab.text("run");
     let whole = read(&format!("tunnel/{name}"));
     let (head, _) = whole.split_once(end).expect("the end");
-    head.replace("/run/", &format!("{run}/"))
+    in_lab(lab, head)
+}
+
+/// A part of a script, with its /run in the lab.
+pub fn in_lab(lab: &Lab, script: &str) -> String {
+    let run = lab.text("run");
+    script
+        .replace("/run/", &format!("{run}/"))
         .replace("/run\n", &format!("{run}\n"))
         .replace("/proc/sys/net/ipv4/ip_forward", &lab.text("ip_forward"))
 }
@@ -89,10 +95,10 @@ fn script(lab: &Lab, name: &str, end: &str) -> String {
 const PROBE: &str = "# 4: ready only when";
 
 /// A run of cp-tunnel up to its probe.
-struct Tunnel {
-    ran: Ran,
-    commands: Vec<String>,
-    rules: String,
+pub struct Tunnel {
+    pub ran: Ran,
+    pub commands: Vec<String>,
+    pub rules: String,
 }
 
 impl Tunnel {
@@ -101,7 +107,7 @@ impl Tunnel {
         Self::run(lab, &script, env)
     }
 
-    fn run(lab: &Lab, script: &str, env: &[(&str, &str)]) -> Self {
+    pub fn run(lab: &Lab, script: &str, env: &[(&str, &str)]) -> Self {
         let folder = lab.text("");
         let ran = lab.run(
             "sh",
@@ -133,7 +139,7 @@ impl Tunnel {
         tunnel
     }
 
-    fn is_up(&self) {
+    pub fn is_up(&self) {
         assert!(
             self.ran.ok() && self.ran.out.contains("set up"),
             "{}",
@@ -141,23 +147,15 @@ impl Tunnel {
         );
     }
 
-    fn is_closed(&self) {
+    pub fn is_closed(&self) {
         assert_eq!(self.ran.code, Some(1), "{}", self.ran.out);
         assert!(!self.ran.out.contains("set up"));
         let first = self.chain("out").first().cloned().unwrap_or_default();
         assert!(first.ends_with("policy drop;"), "{}", self.rules);
     }
 
-    fn chain(&self, name: &str) -> Vec<String> {
-        let start = format!("chain {name} {{");
-        let (_, rules) = self.rules.split_once(&start).unwrap_or_default();
-        rules
-            .lines()
-            .map(str::trim)
-            .take_while(|line| *line != "}")
-            .filter(|line| !line.is_empty())
-            .map(str::to_owned)
-            .collect()
+    pub fn chain(&self, name: &str) -> Vec<String> {
+        chain(&self.rules, name)
     }
 
     fn has(&self, command: &str) -> bool {
@@ -165,7 +163,19 @@ impl Tunnel {
     }
 }
 
-fn at(lines: &[String], rule: &str) -> usize {
+pub fn chain(rules: &str, name: &str) -> Vec<String> {
+    let start = format!("chain {name} {{");
+    let (_, rules) = rules.split_once(&start).unwrap_or_default();
+    rules
+        .lines()
+        .map(str::trim)
+        .take_while(|line| *line != "}")
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+pub fn at(lines: &[String], rule: &str) -> usize {
     let at = lines.iter().position(|line| line == rule);
     at.unwrap_or_else(|| panic!("no {rule}: {lines:#?}"))
 }

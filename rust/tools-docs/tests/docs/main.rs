@@ -7,18 +7,23 @@ mod changelog;
 mod claims;
 mod compose;
 mod credentials;
+mod earnings;
 #[cfg(unix)]
 mod entrypoint;
+mod guides;
 mod images;
 #[cfg(unix)]
 mod install;
 mod pages;
 #[cfg(unix)]
 mod restore;
+mod settings_page;
 #[cfg(unix)]
 mod shell;
 mod site;
 #[cfg(unix)]
 mod tunnel;
+#[cfg(unix)]
+mod tunnel_proxy;
 mod upgrading;
 mod upgrading_links;

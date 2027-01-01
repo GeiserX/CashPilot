@@ -996,6 +996,21 @@ mod tests {
         }
     }
 
+    /// docs/configuration.md says so. A session key is cheap to change, unlike the one of the
+    /// credentials, where the file wins.
+    #[test]
+    fn the_session_key_of_the_environment_wins() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(".secret_key"), "key-of-the-file").unwrap();
+        let resolved = |env: &Env| {
+            let key = super::resolve_or_create_secret_key(env, dir.path()).unwrap();
+            key.expose().to_owned()
+        };
+        let set = Env::from_pairs([("CASHPILOT_SECRET_KEY", "key-of-the-environment".to_owned())]);
+        assert_eq!(resolved(&set), "key-of-the-environment");
+        assert_eq!(resolved(&Env::default()), "key-of-the-file");
+    }
+
     #[test]
     fn a_generated_fleet_key_is_kept_for_the_next_start() {
         let dir = tempfile::tempdir().unwrap();
