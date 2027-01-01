@@ -388,7 +388,7 @@ used a one-time token the first time.
 3. Download the Desktop file for your computer from the release, and check it. On Linux: `sha256sum --ignore-missing -c CashPilot-Desktop-SHA256SUMS`. On macOS, use the macOS commands in [What the Desktop app cannot do yet](#what-the-desktop-app-cannot-do-yet): they download the file, check it, and ask the question of step 4. The app that they put in the folder `cashpilot-4` is the one to install. If you downloaded the zip in a browser, run `shasum -a 256` on it. Safari unpacks the zip and moves it to the Trash, where `shasum` answers "Operation not permitted": move the zip out of the Trash first. On Windows, run `(Get-FileHash .\CashPilot-Desktop-windows-amd64-setup.exe -Algorithm SHA256).Hash` in PowerShell, with the name of your file. Compare the result of `shasum` or PowerShell with the file's line in `CashPilot-Desktop-SHA256SUMS`; upper and lower case do not matter. If you have the GitHub CLI, you can also confirm that this project's release workflow built the file: `gh attestation verify CashPilot-Desktop-windows-amd64-setup.exe -R GeiserX/CashPilot --signer-workflow GeiserX/CashPilot/.github/workflows/desktop-release.yml`, with the name of your file. The Desktop files arrive after the server's, and `CashPilot-Desktop-SHA256SUMS` comes last. If it is missing, keep 2.x until it is there.
 4. On Linux, install the packages the app needs. On Debian, Raspberry Pi OS and Ubuntu: `sudo apt install ca-certificates libwebkit2gtk-4.1-0 libayatana-appindicator3-1`. Then, on macOS and Linux, ask the new version whether it can replace yours: [What the Desktop app cannot do yet](#what-the-desktop-app-cannot-do-yet) has the commands. On Windows, the setup asks by itself; before you open the app as one file, run `.\CashPilot-Desktop-windows-amd64.exe --check --upgrade | Out-Host; "answer $LASTEXITCODE"` in PowerShell, with the name of your file: the answers mean the same. Then install it over 2.x, and open it with the same data folder. Allow the first start to finish copying and upgrading your data. If it stops, see [If the update stops](#if-the-desktop-update-stops). The first start takes over the 2.x install: it keeps your data folder, settings, keys and pairing. Only if background earning was still on, it also stops the 2.x background helper and starts the 4.0 one in its place. It then says once what 4.0.0 does not have yet.
 5. If you turned off background earning in step 2, turn it on again in **Settings**. Check your settings, history and pairing before you remove the old installer or the copy.
-6. Homebrew users: update the cask `cashpilotclub` as usual once 4.0 is there. There is no package for winget or the AUR.
+6. Homebrew users: update the cask `cashpilotclub` with [the Homebrew steps](#update-cashpilotclub-desktop-within-40). There is no package for winget or the AUR.
 
 #### If the Desktop update stops
 
@@ -505,6 +505,18 @@ Your readings, payouts, settings and saved logins stay, because they are not ins
 2. Quit the app from its icon in the menu bar: **Quit CashPilotClub Desktop**. If it still runs, macOS says that the item "is in use" and replaces nothing.
 3. Drag the new app to **Applications**, and choose **Replace**.
 4. Open it. macOS asks once whether you want to open an app from the Internet. The end of the **Dashboard** page shows the new version.
+
+**macOS with Homebrew**
+
+If you installed the app with Homebrew, quit it from its icon in the menu bar. Then run:
+
+```bash
+brew update
+brew trust --cask geiserx/mcp-upgrade/cashpilotclub
+brew upgrade --cask cashpilotclub
+```
+
+Open the app again. Homebrew does not load a cask from a third-party tap until you trust it, and `--cask` limits the trust to this one app. Without the trust, `brew upgrade` alone skips the app and shows no message. If the window stays open during the update, it keeps running the old version.
 
 **Linux**
 

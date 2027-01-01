@@ -222,7 +222,7 @@ Those containers carry the same `cashpilot.managed=true` label, so step 1 and st
 
 ## Remove CashPilotClub Desktop
 
-This section is for the app from [cashpilot.club/download](https://cashpilot.club/download/). On every system it has two ways: **for a while**, which keeps your data for a later install, and **for good**.
+This section is for the app from [cashpilot.club/download](https://cashpilot.club/download/) or from Homebrew. On every system it has two ways: **for a while**, which keeps your data for a later install, and **for good**.
 
 | What | macOS | Linux | Windows |
 |---|---|---|---|
@@ -265,6 +265,21 @@ rm -rf ~/Library/Caches/com.wails.cashpilot-desktop ~/Library/WebKit/com.wails.c
 rm -f ~/Library/Preferences/com.wails.cashpilot-desktop.plist \
   ~/Library/LaunchAgents/.cloud.cashpilot.desktop.helper.registration.lock \
   "$HOME/Library/Application Support/com.cashpilot.desktop.keychain.lock"
+```
+
+**If you installed the app with Homebrew,** do the two steps at the top first. Then run one of these commands instead of dragging the app to the Trash:
+
+```bash
+brew uninstall --cask cashpilotclub        # for a while: your data and the keys stay
+brew uninstall --cask --zap cashpilotclub  # for good: the data folder goes to the Trash
+```
+
+If you set up the Secure VM, remove it on the app's **Security** page before you use `--zap`. After `--zap`, empty the Trash to delete the data. The keys stay in the keychain, and the steps for them are below. Both commands also remove Homebrew's trust for the app. To install it again:
+
+```bash
+brew tap geiserx/mcp-upgrade
+brew trust --cask geiserx/mcp-upgrade/cashpilotclub
+brew install --cask geiserx/mcp-upgrade/cashpilotclub
 ```
 
 **If the app is already in the Trash,** the background helper runs on until you sign out. After that, macOS keeps trying to start the missing app. Put the app back into **Applications**, or [download it again](https://cashpilot.club/download/). Then do the two steps at the top, or run the command for good, and remove the app again.
