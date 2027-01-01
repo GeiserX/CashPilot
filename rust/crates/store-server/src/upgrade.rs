@@ -112,6 +112,8 @@ CREATE TABLE IF NOT EXISTS migrations (
 /// seen that nobody approved, `run_id` the worker process that holds the row, and `refused_run`
 /// a second process on a copy of the same `/data`. It holds no secret. Times are UTC text, as in
 /// `workers`. `desktop_instances` holds what the owner asked for; the worker reports what runs.
+/// Its `pending` is JSON: a change the server has sent and the worker has not confirmed. It counts
+/// for the limits per household, so two requests at the same moment cannot both pass.
 const V24_TABLES: &[(&str, &str)] = &[
     (
         "worker_identities",
@@ -140,6 +142,7 @@ const V24_TABLES: &[(&str, &str)] = &[
     desired      TEXT    NOT NULL DEFAULT 'running' CHECK (desired IN ('running', 'stopped')),
     proxy_id     INTEGER,
     extensions   TEXT    NOT NULL DEFAULT '[]',
+    pending      TEXT,
     created_by   INTEGER,
     created_at   TEXT    NOT NULL DEFAULT (datetime('now')),
     updated_at   TEXT    NOT NULL DEFAULT (datetime('now')),
