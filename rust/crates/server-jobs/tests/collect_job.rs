@@ -4811,3 +4811,89 @@ async fn login_cleared_while_waiting_for_account_disabled_lock_does_not_publish_
         "login cleared before Step 5 must not publish ocean into account_disabled"
     );
 }
+
+/// The log is the only place this is said, so a child process runs the collections and this
+/// test reads what it logged.
+#[tokio::test]
+async fn readings_without_a_rate_are_logged_once_per_change() {
+    const CHILD: &str = "CASHPILOT_TEST_UNPRICED_LOG_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "readings_without_a_rate_are_logged_once_per_change",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&child.stderr).into_owned();
+        assert!(child.status.success(), "{log}");
+        let said: Vec<&str> = log
+            .lines()
+            .filter(|l| l.starts_with("step ") || l.contains("USD rate"))
+            .collect();
+        let missing = |names: &str| {
+            format!(
+                "WARNING: Earnings readings from {names} have no usable USD rate and are left out \
+                 of the totals, which are therefore too low."
+            )
+        };
+        let again = "Every earnings reading of the last 30 days has a USD rate again.";
+        assert_eq!(
+            said,
+            [
+                "step nothing missing",
+                "step one service",
+                &missing("mysterium"),
+                "step two services",
+                &missing("anyone-protocol, mysterium"),
+                "step all priced",
+                again,
+                "step missing again",
+                &missing("mysterium"),
+            ]
+        );
+        return;
+    }
+
+    let (_dir, store) = open_temp_store();
+    let client = HttpClient::default().with_retry_backoff(Duration::ZERO);
+    let jobs = make_jobs(store.clone(), client, EndpointOverrides::new(), None);
+    let run = |sql: &str| store.with_connection(|c| c.execute_batch(sql)).unwrap();
+    let add = |platform: &str, currency: &str, days_ago: u32, source: &str, rate: &str| {
+        run(&format!(
+            "INSERT INTO earnings (platform, source, account_id, date, balance, currency, fx_rate_usd)
+             VALUES ('{platform}', '{source}', '', date('now', '-{days_ago} days'), 10.0, '{currency}', {rate})"
+        ));
+    };
+
+    // Points are not money, an old reading is in no total, and one rate for a day is enough.
+    add("grass", "GRASS", 1, "server", "NULL");
+    add("storj", "STORJ", 40, "server", "NULL");
+    add("bitping", "SOL", 1, "server", "150.0");
+    add("bitping", "SOL", 1, "client-1", "NULL");
+    add("honeygain", "USD", 1, "server", "NULL");
+    let steps: [(&str, &dyn Fn()); 5] = [
+        ("nothing missing", &|| {}),
+        ("one service", &|| {
+            add("mysterium", "MYST", 1, "server", "NULL");
+        }),
+        ("two services", &|| {
+            add("anyone-protocol", "ANYONE", 1, "server", "NULL");
+        }),
+        ("all priced", &|| {
+            run("UPDATE earnings SET fx_rate_usd = 0.1 WHERE fx_rate_usd IS NULL");
+        }),
+        ("missing again", &|| {
+            add("mysterium", "MYST", 0, "server", "NULL");
+        }),
+    ];
+    for (name, change) in steps {
+        eprintln!("step {name}");
+        change();
+        for _ in 0..3 {
+            run_collect(&jobs, None).await;
+        }
+    }
+}
