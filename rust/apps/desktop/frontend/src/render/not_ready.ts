@@ -33,7 +33,7 @@ const NAMES: [part: string, text: string][] = [
   ["summary", "main.dashboard.balance"],
   ["isolation", "attention.lanIsolation"],
   ["reminders", "reminders.title"],
-  ["stateBackups", "backups.title"],
+  ["stateBackups", "notReady.stateBackups"],
   ["health", "services.col.health"],
   ["services", "topbar.catalog"],
   ["backgroundHelper", "main.background.title"],

@@ -1965,7 +1965,7 @@
           {
             "kind": "proxy_cap",
             "platform": "Home exit",
-            "error": "This proxy reached its traffic cap. CashPilotClub stopped every copy that runs through this proxy."
+            "error": "This proxy reached its traffic cap. CashPilot Club stopped every copy that runs through this proxy."
           },
           {
             "kind": "account_disabled",
@@ -2022,7 +2022,7 @@
           {
             "kind": "proxy_cap",
             "platform": "Home exit",
-            "error": "This proxy reached its traffic cap. CashPilotClub stopped every copy that runs through this proxy."
+            "error": "This proxy reached its traffic cap. CashPilot Club stopped every copy that runs through this proxy."
           },
           {
             "kind": "account_disabled",
@@ -2148,7 +2148,7 @@
             "kind": "reminder",
             "category": "tax_export",
             "platform": "Income for taxes",
-            "error": "Download your 2026 income export for your taxes before 1 February. After that, CashPilotClub starts deleting the first readings of 2026.",
+            "error": "Download your 2026 income export for your taxes before 1 February. After that, CashPilot Club starts deleting the first readings of 2026.",
             "year": 2026,
             "phase": "closed",
             "url": "/payouts#income-export-title",

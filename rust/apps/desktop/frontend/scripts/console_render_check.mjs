@@ -295,6 +295,13 @@ check("an unread node says so and offers Retry, not Fix credentials",
   unread.length === 1 && unread[0].tag === "No node read" && /data-row-action="collect"/.test(unread[0].actions) && !/data-open-service/.test(unread[0].actions), JSON.stringify(unread));
 const plainError = attentionItems({ runtime: runtimeOk, services, deployments: [], earnings: [{ platform: "mysterium", error: "401 Unauthorized" }] });
 check("control: an error of unknown kind still offers Fix credentials", plainError.length === 1 && /data-open-service="mysterium"/.test(plainError[0].actions), JSON.stringify(plainError));
+const reading = (error, errorKind) => attentionItems({ runtime: runtimeOk, services: [{ slug: "earnfm", name: "Earn.fm" }], deployments: [], earnings: [{ platform: "earnfm", error, errorKind }] })[0];
+const offers = (item) => [/data-row-action="collect"/.test(item.actions), /data-open-service/.test(item.actions)];
+const earlier = reading("Your earlier version could not read it.", "earlier_version");
+check("a reading that an earlier version could not take offers Retry, not Fix credentials", String(offers(earlier)) === "true,false", JSON.stringify(earlier));
+check("and it does not say that this version could not read it", earlier.why === "Your earlier version could not read it.", earlier.why);
+check("a rejected login offers Retry and Fix credentials", String(offers(reading("401 Unauthorized", "auth"))) === "true,true");
+check("a timeout offers Retry", offers(reading("timed out", "transient"))[0]);
 const shapeError = attentionItems({ runtime: runtimeOk, services, deployments: [], earnings: [{ platform: "mysterium", error: "IdlePay blocked the automatic sign-in with a verification check.", errorKind: "shape" }] });
 check("a shape error offers Retry and does not offer Fix credentials",
   shapeError.length === 1 && /data-row-action="collect"/.test(shapeError[0].actions) && !/data-open-service/.test(shapeError[0].actions), JSON.stringify(shapeError));

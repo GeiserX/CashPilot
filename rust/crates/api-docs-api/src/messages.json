@@ -41,8 +41,8 @@
       "source": "78a648d86e3d"
     },
     "apidocs.lede": {
-      "text": "كل نقطة نهاية يجيب عنها خادم CashPilotClub هذا، مقروءة من مخطط OpenAPI الخاص به. لا يمكن فتح هذه الصفحة والمخطط إلا للمالك ولمفتاح API الخاص بالمسؤول.",
-      "source": "0f91470bb2b5"
+      "text": "كل نقطة نهاية يجيب عنها خادم CashPilot Club هذا، مقروءة من مخطط OpenAPI الخاص به. لا يمكن فتح هذه الصفحة والمخطط إلا للمالك ولمفتاح API الخاص بالمسؤول.",
+      "source": "c1e0c815c433"
     },
     "apidocs.params": {
       "text": "المعلمات",
@@ -53,8 +53,8 @@
       "source": "d0a3630555bb"
     },
     "apidocs.title": {
-      "text": "مرجع API - CashPilotClub",
-      "source": "9fd56e449b96"
+      "text": "مرجع API - CashPilot Club",
+      "source": "aa89b78c65f7"
     },
     "base.nav.settings": {
       "text": "الإعدادات",
@@ -103,8 +103,8 @@
       "source": "78a648d86e3d"
     },
     "apidocs.lede": {
-      "text": "Alle Endpunkte, auf die dieser CashPilotClub-Server antwortet, aus seinem OpenAPI-Schema gelesen. Nur der Eigentümer und der Admin-API-Schlüssel können diese Seite und das Schema öffnen.",
-      "source": "0f91470bb2b5"
+      "text": "Alle Endpunkte, auf die dieser CashPilot Club-Server antwortet, aus seinem OpenAPI-Schema gelesen. Nur der Eigentümer und der Admin-API-Schlüssel können diese Seite und das Schema öffnen.",
+      "source": "c1e0c815c433"
     },
     "apidocs.params": {
       "text": "Parameter",
@@ -115,8 +115,8 @@
       "source": "d0a3630555bb"
     },
     "apidocs.title": {
-      "text": "API-Referenz - CashPilotClub",
-      "source": "9fd56e449b96"
+      "text": "API-Referenz - CashPilot Club",
+      "source": "aa89b78c65f7"
     },
     "base.nav.settings": {
       "text": "Einstellungen",
@@ -134,10 +134,10 @@
     "apidocs.group.pages": "Pages and sign-in",
     "apidocs.heading": "API reference",
     "apidocs.index_aria": "Endpoint groups",
-    "apidocs.lede": "Every endpoint this CashPilotClub server answers, read from its OpenAPI schema. Only the owner and the admin API key can open this page and the schema.",
+    "apidocs.lede": "Every endpoint this CashPilot Club server answers, read from its OpenAPI schema. Only the owner and the admin API key can open this page and the schema.",
     "apidocs.params": "Parameters",
     "apidocs.required": "required",
-    "apidocs.title": "API reference - CashPilotClub",
+    "apidocs.title": "API reference - CashPilot Club",
     "base.nav.settings": "Settings"
   },
   "es": {
@@ -182,8 +182,8 @@
       "source": "78a648d86e3d"
     },
     "apidocs.lede": {
-      "text": "Todos los endpoints que responde este servidor de CashPilotClub, leídos de su esquema OpenAPI. Solo el propietario y la clave de API de administrador pueden abrir esta página y el esquema.",
-      "source": "0f91470bb2b5"
+      "text": "Todos los endpoints que responde este servidor de CashPilot Club, leídos de su esquema OpenAPI. Solo el propietario y la clave de API de administrador pueden abrir esta página y el esquema.",
+      "source": "c1e0c815c433"
     },
     "apidocs.params": {
       "text": "Parámetros",
@@ -194,8 +194,8 @@
       "source": "d0a3630555bb"
     },
     "apidocs.title": {
-      "text": "Referencia de la API - CashPilotClub",
-      "source": "9fd56e449b96"
+      "text": "Referencia de la API - CashPilot Club",
+      "source": "aa89b78c65f7"
     },
     "base.nav.settings": {
       "text": "Ajustes",
@@ -244,8 +244,8 @@
       "source": "78a648d86e3d"
     },
     "apidocs.lede": {
-      "text": "Bawat endpoint na sinasagot ng CashPilotClub server na ito, binasa mula sa OpenAPI schema nito. Ang may-ari at ang admin API key lang ang makakapagbukas ng page na ito at ng schema.",
-      "source": "0f91470bb2b5"
+      "text": "Bawat endpoint na sinasagot ng CashPilot Club server na ito, binasa mula sa OpenAPI schema nito. Ang may-ari at ang admin API key lang ang makakapagbukas ng page na ito at ng schema.",
+      "source": "c1e0c815c433"
     },
     "apidocs.params": {
       "text": "Mga parameter",
@@ -256,8 +256,8 @@
       "source": "d0a3630555bb"
     },
     "apidocs.title": {
-      "text": "Sanggunian ng API - CashPilotClub",
-      "source": "9fd56e449b96"
+      "text": "Sanggunian ng API - CashPilot Club",
+      "source": "aa89b78c65f7"
     },
     "base.nav.settings": {
       "text": "Settings",
@@ -306,8 +306,8 @@
       "source": "78a648d86e3d"
     },
     "apidocs.lede": {
-      "text": "Tous les endpoints auxquels ce serveur CashPilotClub répond, lus dans son schéma OpenAPI. Seuls le propriétaire et la clé d'API d'administration peuvent ouvrir cette page et le schéma.",
-      "source": "0f91470bb2b5"
+      "text": "Tous les endpoints auxquels ce serveur CashPilot Club répond, lus dans son schéma OpenAPI. Seuls le propriétaire et la clé d'API d'administration peuvent ouvrir cette page et le schéma.",
+      "source": "c1e0c815c433"
     },
     "apidocs.params": {
       "text": "Paramètres",
@@ -318,8 +318,8 @@
       "source": "d0a3630555bb"
     },
     "apidocs.title": {
-      "text": "Référence de l'API - CashPilotClub",
-      "source": "9fd56e449b96"
+      "text": "Référence de l'API - CashPilot Club",
+      "source": "aa89b78c65f7"
     },
     "base.nav.settings": {
       "text": "Paramètres",
@@ -368,8 +368,8 @@
       "source": "78a648d86e3d"
     },
     "apidocs.lede": {
-      "text": "यह CashPilotClub सर्वर जिन एंडपॉइंट का उत्तर देता है, वे सभी, इसके OpenAPI स्कीमा से पढ़े गए। यह पेज और स्कीमा केवल स्वामी और एडमिन API कुंजी खोल सकते हैं।",
-      "source": "0f91470bb2b5"
+      "text": "यह CashPilot Club सर्वर जिन एंडपॉइंट का उत्तर देता है, वे सभी, इसके OpenAPI स्कीमा से पढ़े गए। यह पेज और स्कीमा केवल स्वामी और एडमिन API कुंजी खोल सकते हैं।",
+      "source": "c1e0c815c433"
     },
     "apidocs.params": {
       "text": "पैरामीटर",
@@ -380,8 +380,8 @@
       "source": "d0a3630555bb"
     },
     "apidocs.title": {
-      "text": "API संदर्भ - CashPilotClub",
-      "source": "9fd56e449b96"
+      "text": "API संदर्भ - CashPilot Club",
+      "source": "aa89b78c65f7"
     },
     "base.nav.settings": {
       "text": "सेटिंग्स",
@@ -430,8 +430,8 @@
       "source": "78a648d86e3d"
     },
     "apidocs.lede": {
-      "text": "Setiap endpoint yang dijawab server CashPilotClub ini, dibaca dari skema OpenAPI-nya. Hanya pemilik dan kunci API admin yang dapat membuka halaman ini dan skemanya.",
-      "source": "0f91470bb2b5"
+      "text": "Setiap endpoint yang dijawab server CashPilot Club ini, dibaca dari skema OpenAPI-nya. Hanya pemilik dan kunci API admin yang dapat membuka halaman ini dan skemanya.",
+      "source": "c1e0c815c433"
     },
     "apidocs.params": {
       "text": "Parameter",
@@ -442,8 +442,8 @@
       "source": "d0a3630555bb"
     },
     "apidocs.title": {
-      "text": "Referensi API - CashPilotClub",
-      "source": "9fd56e449b96"
+      "text": "Referensi API - CashPilot Club",
+      "source": "aa89b78c65f7"
     },
     "base.nav.settings": {
       "text": "Pengaturan",
@@ -492,8 +492,8 @@
       "source": "78a648d86e3d"
     },
     "apidocs.lede": {
-      "text": "Tutti gli endpoint a cui risponde questo server CashPilotClub, letti dal suo schema OpenAPI. Solo il proprietario e la chiave API di amministrazione possono aprire questa pagina e lo schema.",
-      "source": "0f91470bb2b5"
+      "text": "Tutti gli endpoint a cui risponde questo server CashPilot Club, letti dal suo schema OpenAPI. Solo il proprietario e la chiave API di amministrazione possono aprire questa pagina e lo schema.",
+      "source": "c1e0c815c433"
     },
     "apidocs.params": {
       "text": "Parametri",
@@ -504,8 +504,8 @@
       "source": "d0a3630555bb"
     },
     "apidocs.title": {
-      "text": "Riferimento API - CashPilotClub",
-      "source": "9fd56e449b96"
+      "text": "Riferimento API - CashPilot Club",
+      "source": "aa89b78c65f7"
     },
     "base.nav.settings": {
       "text": "Impostazioni",
@@ -554,8 +554,8 @@
       "source": "78a648d86e3d"
     },
     "apidocs.lede": {
-      "text": "この CashPilotClub サーバーが応答するすべてのエンドポイントを、その OpenAPI スキーマから読み取って表示します。このページとスキーマを開けるのは、オーナーと管理者 API キーだけです。",
-      "source": "0f91470bb2b5"
+      "text": "この CashPilot Club サーバーが応答するすべてのエンドポイントを、その OpenAPI スキーマから読み取って表示します。このページとスキーマを開けるのは、オーナーと管理者 API キーだけです。",
+      "source": "c1e0c815c433"
     },
     "apidocs.params": {
       "text": "パラメーター",
@@ -566,8 +566,8 @@
       "source": "d0a3630555bb"
     },
     "apidocs.title": {
-      "text": "API リファレンス - CashPilotClub",
-      "source": "9fd56e449b96"
+      "text": "API リファレンス - CashPilot Club",
+      "source": "aa89b78c65f7"
     },
     "base.nav.settings": {
       "text": "設定",
@@ -616,8 +616,8 @@
       "source": "78a648d86e3d"
     },
     "apidocs.lede": {
-      "text": "이 CashPilotClub 서버가 응답하는 모든 엔드포인트를 OpenAPI 스키마에서 읽어 보여 줍니다. 이 페이지와 스키마는 소유자와 관리자 API 키만 열 수 있습니다.",
-      "source": "0f91470bb2b5"
+      "text": "이 CashPilot Club 서버가 응답하는 모든 엔드포인트를 OpenAPI 스키마에서 읽어 보여 줍니다. 이 페이지와 스키마는 소유자와 관리자 API 키만 열 수 있습니다.",
+      "source": "c1e0c815c433"
     },
     "apidocs.params": {
       "text": "매개변수",
@@ -628,8 +628,8 @@
       "source": "d0a3630555bb"
     },
     "apidocs.title": {
-      "text": "API 참조 - CashPilotClub",
-      "source": "9fd56e449b96"
+      "text": "API 참조 - CashPilot Club",
+      "source": "aa89b78c65f7"
     },
     "base.nav.settings": {
       "text": "설정",
@@ -678,8 +678,8 @@
       "source": "78a648d86e3d"
     },
     "apidocs.lede": {
-      "text": "Elk endpoint waarop deze CashPilotClub-server antwoordt, gelezen uit zijn OpenAPI-schema. Alleen de eigenaar en de admin-API-sleutel kunnen deze pagina en het schema openen.",
-      "source": "0f91470bb2b5"
+      "text": "Elk endpoint waarop deze CashPilot Club-server antwoordt, gelezen uit zijn OpenAPI-schema. Alleen de eigenaar en de admin-API-sleutel kunnen deze pagina en het schema openen.",
+      "source": "c1e0c815c433"
     },
     "apidocs.params": {
       "text": "Parameters",
@@ -690,8 +690,8 @@
       "source": "d0a3630555bb"
     },
     "apidocs.title": {
-      "text": "API-referentie - CashPilotClub",
-      "source": "9fd56e449b96"
+      "text": "API-referentie - CashPilot Club",
+      "source": "aa89b78c65f7"
     },
     "base.nav.settings": {
       "text": "Instellingen",
@@ -740,8 +740,8 @@
       "source": "78a648d86e3d"
     },
     "apidocs.lede": {
-      "text": "Każdy endpoint, na który odpowiada ten serwer CashPilotClub, odczytany z jego schematu OpenAPI. Tę stronę i schemat może otworzyć tylko właściciel i administracyjny klucz API.",
-      "source": "0f91470bb2b5"
+      "text": "Każdy endpoint, na który odpowiada ten serwer CashPilot Club, odczytany z jego schematu OpenAPI. Tę stronę i schemat może otworzyć tylko właściciel i administracyjny klucz API.",
+      "source": "c1e0c815c433"
     },
     "apidocs.params": {
       "text": "Parametry",
@@ -752,8 +752,8 @@
       "source": "d0a3630555bb"
     },
     "apidocs.title": {
-      "text": "Dokumentacja API - CashPilotClub",
-      "source": "9fd56e449b96"
+      "text": "Dokumentacja API - CashPilot Club",
+      "source": "aa89b78c65f7"
     },
     "base.nav.settings": {
       "text": "Ustawienia",
@@ -802,8 +802,8 @@
       "source": "78a648d86e3d"
     },
     "apidocs.lede": {
-      "text": "Todos os endpoints que este servidor CashPilotClub responde, lidos do seu esquema OpenAPI. Só o proprietário e a chave de API de administrador podem abrir esta página e o esquema.",
-      "source": "0f91470bb2b5"
+      "text": "Todos os endpoints que este servidor CashPilot Club responde, lidos do seu esquema OpenAPI. Só o proprietário e a chave de API de administrador podem abrir esta página e o esquema.",
+      "source": "c1e0c815c433"
     },
     "apidocs.params": {
       "text": "Parâmetros",
@@ -814,8 +814,8 @@
       "source": "d0a3630555bb"
     },
     "apidocs.title": {
-      "text": "Referência da API - CashPilotClub",
-      "source": "9fd56e449b96"
+      "text": "Referência da API - CashPilot Club",
+      "source": "aa89b78c65f7"
     },
     "base.nav.settings": {
       "text": "Configurações",
@@ -864,8 +864,8 @@
       "source": "78a648d86e3d"
     },
     "apidocs.lede": {
-      "text": "Все эндпоинты, на которые отвечает этот сервер CashPilotClub, прочитанные из его схемы OpenAPI. Открыть эту страницу и схему могут только владелец и административный API-ключ.",
-      "source": "0f91470bb2b5"
+      "text": "Все эндпоинты, на которые отвечает этот сервер CashPilot Club, прочитанные из его схемы OpenAPI. Открыть эту страницу и схему могут только владелец и административный API-ключ.",
+      "source": "c1e0c815c433"
     },
     "apidocs.params": {
       "text": "Параметры",
@@ -876,8 +876,8 @@
       "source": "d0a3630555bb"
     },
     "apidocs.title": {
-      "text": "Справочник API - CashPilotClub",
-      "source": "9fd56e449b96"
+      "text": "Справочник API - CashPilot Club",
+      "source": "aa89b78c65f7"
     },
     "base.nav.settings": {
       "text": "Настройки",
@@ -926,8 +926,8 @@
       "source": "78a648d86e3d"
     },
     "apidocs.lede": {
-      "text": "ทุกเอนด์พอยต์ที่เซิร์ฟเวอร์ CashPilotClub นี้ตอบ อ่านจากสคีมา OpenAPI ของเซิร์ฟเวอร์ มีเพียงเจ้าของและคีย์ API ของผู้ดูแลเท่านั้นที่เปิดหน้านี้และสคีมาได้",
-      "source": "0f91470bb2b5"
+      "text": "ทุกเอนด์พอยต์ที่เซิร์ฟเวอร์ CashPilot Club นี้ตอบ อ่านจากสคีมา OpenAPI ของเซิร์ฟเวอร์ มีเพียงเจ้าของและคีย์ API ของผู้ดูแลเท่านั้นที่เปิดหน้านี้และสคีมาได้",
+      "source": "c1e0c815c433"
     },
     "apidocs.params": {
       "text": "พารามิเตอร์",
@@ -938,8 +938,8 @@
       "source": "d0a3630555bb"
     },
     "apidocs.title": {
-      "text": "ข้อมูลอ้างอิง API - CashPilotClub",
-      "source": "9fd56e449b96"
+      "text": "ข้อมูลอ้างอิง API - CashPilot Club",
+      "source": "aa89b78c65f7"
     },
     "base.nav.settings": {
       "text": "การตั้งค่า",
@@ -988,8 +988,8 @@
       "source": "78a648d86e3d"
     },
     "apidocs.lede": {
-      "text": "Bu CashPilotClub sunucusunun yanıtladığı her uç nokta, OpenAPI şemasından okunur. Bu sayfayı ve şemayı yalnızca sahip ve yönetici API anahtarı açabilir.",
-      "source": "0f91470bb2b5"
+      "text": "Bu CashPilot Club sunucusunun yanıtladığı her uç nokta, OpenAPI şemasından okunur. Bu sayfayı ve şemayı yalnızca sahip ve yönetici API anahtarı açabilir.",
+      "source": "c1e0c815c433"
     },
     "apidocs.params": {
       "text": "Parametreler",
@@ -1000,8 +1000,8 @@
       "source": "d0a3630555bb"
     },
     "apidocs.title": {
-      "text": "API başvurusu - CashPilotClub",
-      "source": "9fd56e449b96"
+      "text": "API başvurusu - CashPilot Club",
+      "source": "aa89b78c65f7"
     },
     "base.nav.settings": {
       "text": "Ayarlar",
@@ -1050,8 +1050,8 @@
       "source": "78a648d86e3d"
     },
     "apidocs.lede": {
-      "text": "Усі ендпоінти, на які відповідає цей сервер CashPilotClub, прочитані з його схеми OpenAPI. Відкрити цю сторінку та схему можуть лише власник і адміністративний API-ключ.",
-      "source": "0f91470bb2b5"
+      "text": "Усі ендпоінти, на які відповідає цей сервер CashPilot Club, прочитані з його схеми OpenAPI. Відкрити цю сторінку та схему можуть лише власник і адміністративний API-ключ.",
+      "source": "c1e0c815c433"
     },
     "apidocs.params": {
       "text": "Параметри",
@@ -1062,8 +1062,8 @@
       "source": "d0a3630555bb"
     },
     "apidocs.title": {
-      "text": "Довідник API - CashPilotClub",
-      "source": "9fd56e449b96"
+      "text": "Довідник API - CashPilot Club",
+      "source": "aa89b78c65f7"
     },
     "base.nav.settings": {
       "text": "Налаштування",
@@ -1112,8 +1112,8 @@
       "source": "78a648d86e3d"
     },
     "apidocs.lede": {
-      "text": "Mọi endpoint mà máy chủ CashPilotClub này phản hồi, đọc từ lược đồ OpenAPI của nó. Chỉ chủ sở hữu và khóa API quản trị mới mở được trang này và lược đồ.",
-      "source": "0f91470bb2b5"
+      "text": "Mọi endpoint mà máy chủ CashPilot Club này phản hồi, đọc từ lược đồ OpenAPI của nó. Chỉ chủ sở hữu và khóa API quản trị mới mở được trang này và lược đồ.",
+      "source": "c1e0c815c433"
     },
     "apidocs.params": {
       "text": "Tham số",
@@ -1124,8 +1124,8 @@
       "source": "d0a3630555bb"
     },
     "apidocs.title": {
-      "text": "Tài liệu tham khảo API - CashPilotClub",
-      "source": "9fd56e449b96"
+      "text": "Tài liệu tham khảo API - CashPilot Club",
+      "source": "aa89b78c65f7"
     },
     "base.nav.settings": {
       "text": "Cài đặt",
@@ -1174,8 +1174,8 @@
       "source": "78a648d86e3d"
     },
     "apidocs.lede": {
-      "text": "此 CashPilotClub 服务器响应的每个端点，读取自其 OpenAPI 架构。只有所有者和管理员 API 密钥可以打开此页面和架构。",
-      "source": "0f91470bb2b5"
+      "text": "此 CashPilot Club 服务器响应的每个端点，读取自其 OpenAPI 架构。只有所有者和管理员 API 密钥可以打开此页面和架构。",
+      "source": "c1e0c815c433"
     },
     "apidocs.params": {
       "text": "参数",
@@ -1186,8 +1186,8 @@
       "source": "d0a3630555bb"
     },
     "apidocs.title": {
-      "text": "API 参考 - CashPilotClub",
-      "source": "9fd56e449b96"
+      "text": "API 参考 - CashPilot Club",
+      "source": "aa89b78c65f7"
     },
     "base.nav.settings": {
       "text": "设置",

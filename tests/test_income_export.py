@@ -815,7 +815,7 @@ async def test_payouts_page_offers_koinly_and_says_not_tax_advice(client):
     assert "https://koinly.io/?via=FFF185D5" in response.text
     assert "https://coinledger.io?fpr=yzipn7" in response.text
     assert "https://cointracking.info?ref=G962413" in response.text
-    assert "CashPilotClub earns a commission on paid plans, at no extra cost to you." in response.text
+    assert "CashPilot Club earns a commission on paid plans, at no extra cost to you." in response.text
     assert (
         f'<p class="income-export-note" id="koinly-window-note" data-retention-days="{database.RETENTION_DAYS}"'
         ' aria-live="polite" hidden></p>'

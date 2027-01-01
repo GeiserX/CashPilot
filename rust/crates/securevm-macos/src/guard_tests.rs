@@ -23,6 +23,10 @@ const TEST_MAC: &str = "5a:94:ef:e4:0c:72";
 const TEST_GW: &str = "192.168.64.1";
 const TEST_BIN: &str = "/Library/Application Support/CashPilot/SecureVM/bin";
 const TEST_PORT: &str = "vmenet0";
+/// The softnet process of the running Secure VM, as `ps` prints it.
+const TEST_SOFTNET: &str = "  300 Thu Jan  1 10:00:00 2026    ";
+/// The bridge that macOS gives the Secure VM while another VM has bridge100.
+const SECOND_GW: &str = "192.168.97.105";
 
 #[derive(Default)]
 struct Model {
@@ -33,6 +37,18 @@ struct Model {
     rules: String,
     table: String,
     softnet: String,
+    /// `ps`'s pid and start time in front of `softnet`.
+    softnet_process: String,
+    ps_fails: bool,
+    bridges_fail: bool,
+    /// After this many reads of bridge100 the Secure VM is off, another VM has
+    /// its names, and the bridges cannot be read.
+    lost_after_reads: Option<usize>,
+    /// In the next start another VM's port shows, and our softnet does not.
+    other_vm_first: bool,
+    /// The Secure VM's own port on bridge101, once a start made it: whether
+    /// vmenet1 is a member.
+    second: Option<bool>,
     cut_fails: bool,
     vm_runs: bool,
     verdict_stuck: bool,
@@ -44,6 +60,8 @@ struct GuardHost {
     clock: FakeClock,
     anchor: String,
     vm: String,
+    /// The clock at which the daemon's loop is told to end.
+    end: Option<WallTime>,
 }
 
 impl Runner for GuardHost {
@@ -59,8 +77,54 @@ impl Runner for GuardHost {
         h.calls.push(call.clone());
         let err = |m: &str| Err(RunError::new(Some(1), m));
         let c = call.as_str();
+        if h.ps_fails && c.contains("/bin/ps ") {
+            return err("ps: no answer");
+        }
+        if c == "/sbin/ifconfig bridge100"
+            && let Some(left) = h.lost_after_reads
+        {
+            h.lost_after_reads = left.checked_sub(1);
+            if left == 0 {
+                h.bridges_fail = true;
+                h.vm_runs = false;
+                h.softnet = String::new();
+                h.member = true;
+            }
+        }
+        if h.bridges_fail && c == "/sbin/ifconfig bridge100" {
+            return err("ifconfig: no answer");
+        }
         if c == "/sbin/ifconfig -l" {
-            return Ok("lo0 en0 bridge0 bridge100 vmenet0".into());
+            let second = if h.second.is_some() {
+                " bridge101 vmenet1"
+            } else {
+                ""
+            };
+            return Ok(format!("lo0 en0 bridge0 bridge100 vmenet0{second}"));
+        }
+        if let Some(member) = h.second {
+            match c {
+                "/sbin/ifconfig bridge101" => {
+                    let member = if member {
+                        "\tmember: vmenet1 flags=3<LEARNING,DISCOVER>\n"
+                    } else {
+                        ""
+                    };
+                    return Ok(format!(
+                        "bridge101: flags=8a63<UP> mtu 1500\n\tinet {SECOND_GW} netmask 0xfffffff8 broadcast 192.168.97.111\n{member}"
+                    ));
+                }
+                "/sbin/ifconfig vmenet1" => return Ok("vmenet1: flags=8963<UP>".into()),
+                "/sbin/ifconfig bridge101 deletem vmenet1" => {
+                    h.second = Some(false);
+                    return Ok(String::new());
+                }
+                "/sbin/ifconfig bridge101 addm vmenet1" => {
+                    h.second = Some(true);
+                    return Ok(String::new());
+                }
+                _ => {}
+            }
         }
         if c == "/sbin/ifconfig bridge100" {
             let mut out = format!(
@@ -85,6 +149,9 @@ impl Runner for GuardHost {
         }
         if c.starts_with("/bin/launchctl ") && c.ends_with(&format!(" stop {}", self.vm)) {
             h.vm_runs = false;
+            if !h.other_vm_first {
+                h.second = None;
+            }
             return Ok(String::new());
         }
         if c == "/sbin/ifconfig bridge100 deletem vmenet0" {
@@ -120,6 +187,31 @@ impl Runner for GuardHost {
         if c == format!("/sbin/pfctl -a {} -t cp_deny -T show", self.anchor) {
             return Ok(h.table.clone());
         }
+        if let Some(p) = c.strip_prefix(&format!("/sbin/pfctl -a {} -f ", self.anchor)) {
+            let text = std::fs::read_to_string(p).unwrap();
+            let (table, rules) = text.split_once(" }\n").unwrap();
+            h.table = table
+                .split_once("{ ")
+                .unwrap()
+                .1
+                .split(' ')
+                .collect::<Vec<_>>()
+                .join("\n");
+            h.rules = rules.to_owned();
+            return Ok(String::new());
+        }
+        if c.starts_with("/sbin/pfctl -k ") || c == "/sbin/pfctl -s References" {
+            return Ok(String::new());
+        }
+        if c == "/bin/sh -c /sbin/pfctl -E 2>&1" {
+            return Ok("Token : 7".into());
+        }
+        if c == "/usr/bin/env -i LC_ALL=C TZ=UTC /bin/ps -axww -o pid=,lstart=,args=" {
+            return Ok(format!(
+                "    1 Thu Jan  1 09:00:00 2026     /sbin/launchd\n{}{}\n",
+                h.softnet_process, h.softnet
+            ));
+        }
         if c == "/bin/ps -axww -o pid=,args=" {
             return Ok("    1 /sbin/launchd\n  300 /usr/bin/login\n".into());
         }
@@ -138,7 +230,11 @@ impl Clock for GuardHost {
         self.clock.now()
     }
     fn sleep(&self, ctx: &Ctx, d: Duration) -> Result<(), CtxError> {
-        self.clock.sleep(ctx, d)
+        self.clock.sleep(ctx, d)?;
+        if self.end.is_some_and(|end| self.clock.now() >= end) {
+            ctx.cancel();
+        }
+        Ok(())
     }
 }
 
@@ -152,7 +248,17 @@ impl MacHost for GuardHost {
     fn host_build(&self, _: &Ctx) -> Option<Result<String, String>> {
         Some(Ok("25G83".into()))
     }
-    fn start_tart(&self, _: &Install, _: &Path, _: &Path, _: &[String]) -> Result<(), String> {
+    /// Another VM still has bridge100 and vmenet0, so macOS makes the next.
+    fn start_tart(&self, _: &Install, _: &Path, _: &Path, a: &[String]) -> Result<(), String> {
+        let block = a.iter().position(|x| x == "--net-softnet-block").unwrap();
+        let mut h = self.m.borrow_mut();
+        h.second = Some(true);
+        h.vm_runs = true;
+        if h.other_vm_first {
+            return Ok(());
+        }
+        h.softnet_process = TEST_SOFTNET.replace("300", "901");
+        h.softnet = softnet_line(TEST_MAC, &a[block + 1]);
         Ok(())
     }
     fn lookup_user(&self, n: &str) -> Result<(String, String), String> {
@@ -190,6 +296,13 @@ impl MacHost for GuardHost {
     }
 }
 
+fn softnet_line(mac: &str, block: &str) -> String {
+    format!(
+        "{} --vm-fd 3 --vm-mac-address {mac} --block {block}",
+        Path::new(TEST_BIN).join(SOFTNET_EXE).display()
+    )
+}
+
 fn now() -> WallTime {
     chrono::Local::now().fixed_offset()
 }
@@ -215,15 +328,15 @@ fn fixture(dir: &Path, id: &InstanceId) -> Daemon<GuardHost> {
             main_rule: true,
             rules: raw.clone(),
             table: table.clone(),
-            softnet: format!(
-                "{} --vm-fd 3 --vm-mac-address {TEST_MAC} --block {block}",
-                Path::new(TEST_BIN).join(SOFTNET_EXE).display()
-            ),
+            softnet: softnet_line(TEST_MAC, &block),
+            softnet_process: TEST_SOFTNET.into(),
+            vm_runs: true,
             ..Model::default()
         }),
         clock: FakeClock::at(now()),
         anchor: n.anchor.clone(),
         vm: n.vm.clone(),
+        end: None,
     };
     let inst = Install {
         owner: "earnerowner".into(),
@@ -243,6 +356,10 @@ fn fixture(dir: &Path, id: &InstanceId) -> Daemon<GuardHost> {
         rules: normalize_rules(&raw),
         table: normalize_table(&table),
         started_at: GoTime::at(now()),
+        softnet_process: TEST_SOFTNET
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" "),
     };
     let proven = Proven {
         at: GoTime::at(now()),
@@ -461,4 +578,284 @@ fn a_start_proves_again_when_the_verdict_is_withdrawn() {
         "no proof ran: {:?}",
         d.h.m.borrow().calls
     );
+}
+
+/// The Secure VM went off, by the app's Stop button or by itself, and macOS
+/// gave bridge100 and vmenet0 to another VM. The guard's record still has them.
+fn another_vm_has_the_names(d: &Daemon<GuardHost>) {
+    let mut h = d.h.m.borrow_mut();
+    h.vm_runs = false;
+    h.softnet = String::new();
+    h.softnet_process = String::new();
+    h.cache = false;
+    h.member = true;
+    h.calls.clear();
+}
+
+/// No command changed any port, and the other VM is still on its bridge.
+fn assert_no_port_touched(d: &Daemon<GuardHost>) {
+    let h = d.h.m.borrow();
+    assert!(
+        !h.calls
+            .iter()
+            .any(|c| c.contains(" deletem ") || c.contains(" addm ")),
+        "{:?}",
+        h.calls
+    );
+    assert!(h.member);
+}
+
+fn stopped_by_name(d: &Daemon<GuardHost>) -> bool {
+    let end = format!(" stop {}", d.n.vm);
+    d.h.m.borrow().calls.iter().any(|c| c.ends_with(&end))
+}
+
+#[test]
+fn a_starting_guard_leaves_a_port_with_a_stale_name_alone() {
+    let t = tempfile::tempdir().unwrap();
+    let d = fixture(t.path(), &InstanceId::DEFAULT);
+    another_vm_has_the_names(&d);
+    let mut d = restarted(d);
+    let st = d.pass(&Ctx::background(), true);
+    assert_eq!(st.network, NET_OFF, "{st:?}");
+    assert_no_port_touched(&d);
+}
+
+/// The whole daemon, from its start to its third regular check.
+#[test]
+fn the_secure_vm_starts_next_to_another_vm() {
+    let t = tempfile::tempdir().unwrap();
+    let mut d = fixture(t.path(), &InstanceId::DEFAULT);
+    std::fs::create_dir_all(d.n.vm_dir(t.path())).unwrap();
+    std::fs::write(d.n.vm_dir(t.path()).join("config.json"), "{}").unwrap();
+    another_vm_has_the_names(&d);
+    d.h.end = Some(d.h.clock.now() + chrono::Duration::seconds(250));
+    d.run_daemon(&Ctx::background()).unwrap();
+
+    let h = d.h.m.borrow();
+    assert!(
+        !h.calls
+            .iter()
+            .any(|c| c.contains("deletem vmenet0") || c.contains("addm vmenet0")),
+        "{:?}",
+        h.calls
+    );
+    assert!(h.member);
+    // Our own port was cut until its fence was there, and then connected.
+    let pos = |c: &str| {
+        h.calls
+            .iter()
+            .position(|x| x.starts_with(c))
+            .expect("missing")
+    };
+    let cut = pos("/sbin/ifconfig bridge101 deletem vmenet1");
+    let fence = pos(&format!("/sbin/pfctl -a {} -f ", d.n.anchor));
+    let add = pos("/sbin/ifconfig bridge101 addm vmenet1");
+    assert!(cut < fence && fence < add, "{:?}", h.calls);
+    assert_eq!(h.second, Some(true));
+    let desired: Desired = read_json(&d.n.paths.state.join(DESIRED_FILE)).unwrap();
+    assert_eq!(
+        (desired.port.as_str(), desired.softnet_process.as_str()),
+        ("vmenet1", "901 Thu Jan 1 10:00:00 2026")
+    );
+}
+
+#[test]
+fn the_regular_check_leaves_another_vm_alone_after_the_stop_button() {
+    let t = tempfile::tempdir().unwrap();
+    let mut d = fixture(t.path(), &InstanceId::DEFAULT);
+    let st = d.pass(&Ctx::background(), false);
+    assert_eq!(st.network, NET_CONNECTED, "{st:?}");
+    // Stop ends Tart only; the same guard goes on with its checks.
+    another_vm_has_the_names(&d);
+    for _ in 0..3 {
+        d.h.clock.advance(crate::daemon::GUARD_INTERVAL);
+        let st = d.pass(&Ctx::background(), false);
+        assert_eq!(
+            (st.network.as_str(), st.reason.as_str()),
+            (NET_OFF, "the Secure VM is not running"),
+            "{st:?}"
+        );
+        assert_no_port_touched(&d);
+    }
+    assert!(!stopped_by_name(&d));
+}
+
+#[test]
+fn a_softnet_of_another_vm_does_not_prove_the_saved_port() {
+    let pid = |p: &str| TEST_SOFTNET.replace("300", p);
+    for (what, process) in [
+        ("another process", pid("301")),
+        (
+            "the same pid, used again",
+            TEST_SOFTNET.replace("10:00:00", "10:00:01"),
+        ),
+    ] {
+        for boot in [true, false] {
+            let t = tempfile::tempdir().unwrap();
+            let mut d = fixture(t.path(), &InstanceId::DEFAULT);
+            another_vm_has_the_names(&d);
+            {
+                let mut h = d.h.m.borrow_mut();
+                h.softnet_process = process.clone();
+                h.softnet = softnet_line("5a:94:ef:00:00:01", "@host");
+            }
+            let st = d.pass(&Ctx::background(), boot);
+            assert_eq!(st.network, NET_OFF, "{what}: {st:?}");
+            assert_no_port_touched(&d);
+        }
+    }
+}
+
+#[test]
+fn a_failed_proof_leaves_another_vm_alone() {
+    let t = tempfile::tempdir().unwrap();
+    let mut d = fixture(t.path(), &InstanceId::DEFAULT);
+    another_vm_has_the_names(&d);
+    let pf = d.prove(&Ctx::background());
+    assert!(!pf.green, "{pf:?}");
+    assert_no_port_touched(&d);
+}
+
+#[test]
+fn unreadable_bridges_do_not_cut_another_vm() {
+    let t = tempfile::tempdir().unwrap();
+    let mut d = fixture(t.path(), &InstanceId::DEFAULT);
+    another_vm_has_the_names(&d);
+    d.h.m.borrow_mut().bridges_fail = true;
+    d.pass(&Ctx::background(), false);
+    let pf = d.prove(&Ctx::background());
+    assert!(!pf.green, "{pf:?}");
+    assert_no_port_touched(&d);
+}
+
+/// Nobody can tell whose port it is or whether the Secure VM runs: no port is
+/// touched, and the Secure VM is stopped by its name.
+#[test]
+fn an_unknown_owner_stops_the_secure_vm_and_touches_no_port() {
+    for boot in [true, false] {
+        let t = tempfile::tempdir().unwrap();
+        let mut d = fixture(t.path(), &InstanceId::DEFAULT);
+        {
+            let mut h = d.h.m.borrow_mut();
+            h.cache = false;
+            h.ps_fails = true;
+        }
+        let st = d.pass(&Ctx::background(), boot);
+        assert!(!d.h.m.borrow().vm_runs, "{st:?}");
+        assert!(stopped_by_name(&d));
+        assert_no_port_touched(&d);
+        // Whether it stopped cannot be read either, so it is not called off.
+        assert_ne!(st.network, NET_OFF, "{st:?}");
+    }
+}
+
+/// The Secure VM runs, but its softnet is gone and no bridge knows its MAC.
+#[test]
+fn a_running_secure_vm_without_a_port_of_its_own_is_stopped() {
+    let t = tempfile::tempdir().unwrap();
+    let mut d = fixture(t.path(), &InstanceId::DEFAULT);
+    another_vm_has_the_names(&d);
+    d.h.m.borrow_mut().vm_runs = true;
+    let st = d.pass(&Ctx::background(), false);
+    assert_eq!(st.network, NET_OFF, "{st:?}");
+    assert!(stopped_by_name(&d));
+    assert_no_port_touched(&d);
+}
+
+/// The bridge forgets the guest's MAC when it is quiet and after each cut.
+/// The saved port is then still ours, because its softnet still runs.
+#[test]
+fn a_port_proven_by_its_softnet_is_still_cut() {
+    let quiet = || {
+        let t = tempfile::tempdir().unwrap();
+        let d = fixture(t.path(), &InstanceId::DEFAULT);
+        d.h.m.borrow_mut().cache = false;
+        (t, d)
+    };
+    let cut = "/sbin/ifconfig bridge100 deletem vmenet0";
+
+    // A guard that starts cuts first, checks, and connects again.
+    let (_t, mut d) = quiet();
+    let st = d.pass(&Ctx::background(), true);
+    assert!(did(&d, cut));
+    assert_eq!(st.network, NET_CONNECTED, "{st:?}");
+
+    // A changed fence.
+    let (_t, mut d) = quiet();
+    d.h.m.borrow_mut().pf_on = false;
+    let st = d.pass(&Ctx::background(), false);
+    assert_eq!(st.fence, FENCE_CUT, "{st:?}");
+    assert!(did(&d, cut) && !d.h.m.borrow().member);
+
+    // Bridges that cannot be read.
+    let (_t, mut d) = quiet();
+    d.h.m.borrow_mut().bridges_fail = true;
+    let st = d.pass(&Ctx::background(), false);
+    assert_eq!(st.fence, FENCE_CUT, "{st:?}");
+    assert!(did(&d, cut) && !d.h.m.borrow().member);
+
+    // A proof that fails.
+    let (_t, mut d) = quiet();
+    d.h.m.borrow_mut().verdict_stuck = true;
+    let pf = d.prove(&Ctx::background());
+    assert!(!pf.green, "{pf:?}");
+    assert!(did(&d, cut) && !d.h.m.borrow().member);
+
+    // A cut that fails stops the VM.
+    let (_t, mut d) = quiet();
+    d.h.m.borrow_mut().cut_fails = true;
+    let st = d.pass(&Ctx::background(), true);
+    assert!(stopped_by_name(&d) && !d.h.m.borrow().vm_runs, "{st:?}");
+}
+
+/// A MAC on a bridge is proof by itself, also when no process can be read.
+#[test]
+fn a_port_with_the_guests_mac_is_cut_without_a_process_list() {
+    let t = tempfile::tempdir().unwrap();
+    let mut d = fixture(t.path(), &InstanceId::DEFAULT);
+    d.h.m.borrow_mut().ps_fails = true;
+    let st = d.pass(&Ctx::background(), false);
+    assert_eq!(st.fence, FENCE_CUT, "{st:?}");
+    assert!(did(&d, "/sbin/ifconfig bridge100 deletem vmenet0") && !d.h.m.borrow().member);
+}
+
+/// vmenet1 shows while the Secure VM starts, but it is another VM's: the port
+/// goes back to its bridge, no fence is loaded on it, and the start failed.
+#[test]
+fn a_start_gives_back_the_port_of_a_vm_that_came_first() {
+    let t = tempfile::tempdir().unwrap();
+    let mut d = fixture(t.path(), &InstanceId::DEFAULT);
+    let state = d.n.paths.state.clone();
+    let before = std::fs::read(state.join(DESIRED_FILE)).unwrap();
+    std::fs::create_dir_all(d.n.vm_dir(t.path())).unwrap();
+    std::fs::write(d.n.vm_dir(t.path()).join("config.json"), "{}").unwrap();
+    another_vm_has_the_names(&d);
+    d.h.m.borrow_mut().other_vm_first = true;
+    let e = d.start_vm(&Ctx::background(), &crate::start::StartOptions::default());
+    assert_eq!(e, Err(crate::daemon::DErr::PortAmbiguous));
+    assert!(stopped_by_name(&d));
+    let h = d.h.m.borrow();
+    assert!(!h.vm_runs);
+    assert_eq!(h.second, Some(true), "{:?}", h.calls);
+    assert!(h.member);
+    assert!(!h.calls.iter().any(|c| c.contains(" -f ")), "{:?}", h.calls);
+    assert_eq!(std::fs::read(state.join(DESIRED_FILE)).unwrap(), before);
+}
+
+/// The names go to another VM between the check and the connect.
+#[test]
+fn a_failed_second_read_does_not_cut_another_vm() {
+    let t = tempfile::tempdir().unwrap();
+    let mut d = fixture(t.path(), &InstanceId::DEFAULT);
+    {
+        let mut h = d.h.m.borrow_mut();
+        h.cache = false;
+        h.member = false;
+        h.lost_after_reads = Some(1);
+    }
+    let st = d.pass(&Ctx::background(), false);
+    assert!(d.h.m.borrow().bridges_fail, "the second read did not come");
+    assert_eq!(st.network, NET_OFF, "{st:?}");
+    assert_no_port_touched(&d);
 }

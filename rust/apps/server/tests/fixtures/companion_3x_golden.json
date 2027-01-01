@@ -6230,7 +6230,7 @@
             "account": false
           },
           "docker": {
-            "image": "drumsergio/cashpilot-anyone:0.4.11.1-r2@sha256:4c2780180568df2bd242529846413009d066db69fd3469bc9af6b3fedc7e44cf",
+            "image": "drumsergio/cashpilot-anyone:0.4.11.1-r3@sha256:dff4d7401d5b1cf6a2f0f04a984a3259478492b3ef43769b42ee5e48c7feffb4",
             "platforms": [
               "linux/amd64",
               "linux/arm64"
@@ -9952,7 +9952,7 @@
             }
           },
           "docker": {
-            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r2@sha256:6c949b548088a75fdc7fbc0e58488440fd73a1ea6f0a3095119a7ddc02191f76",
+            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r3@sha256:8efbc373bfa6de0df204e2fadb46e813ae12e98767f82d678e9e618ca91a4a58",
             "platforms": [
               "linux/amd64"
             ],
@@ -10175,7 +10175,7 @@
             "vm": "allowed"
           },
           "docker": {
-            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r2@sha256:6c949b548088a75fdc7fbc0e58488440fd73a1ea6f0a3095119a7ddc02191f76",
+            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r3@sha256:8efbc373bfa6de0df204e2fadb46e813ae12e98767f82d678e9e618ca91a4a58",
             "platforms": [
               "linux/amd64"
             ],
@@ -10568,7 +10568,7 @@
             }
           },
           "docker": {
-            "image": "drumsergio/cashpilot-krig:1.8.2-r2@sha256:aad11e297b21b68f2b8b0b267730058bd9f55af6682c5eb50a9d5bb9c531be08",
+            "image": "drumsergio/cashpilot-krig:1.8.2-r3@sha256:bb83061517090ed32de0552beb54ecb1e79f3f9f2997792d32ccb193421d3491",
             "platforms": [
               "linux/amd64"
             ],
@@ -10769,7 +10769,7 @@
             }
           },
           "docker": {
-            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r2@sha256:6c949b548088a75fdc7fbc0e58488440fd73a1ea6f0a3095119a7ddc02191f76",
+            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r3@sha256:8efbc373bfa6de0df204e2fadb46e813ae12e98767f82d678e9e618ca91a4a58",
             "platforms": [
               "linux/amd64"
             ],
@@ -10983,7 +10983,7 @@
             }
           },
           "docker": {
-            "image": "drumsergio/cashpilot-krig:1.8.2-r2@sha256:aad11e297b21b68f2b8b0b267730058bd9f55af6682c5eb50a9d5bb9c531be08",
+            "image": "drumsergio/cashpilot-krig:1.8.2-r3@sha256:bb83061517090ed32de0552beb54ecb1e79f3f9f2997792d32ccb193421d3491",
             "platforms": [
               "linux/amd64"
             ],
@@ -11190,7 +11190,7 @@
             }
           },
           "docker": {
-            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r2@sha256:6c949b548088a75fdc7fbc0e58488440fd73a1ea6f0a3095119a7ddc02191f76",
+            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r3@sha256:8efbc373bfa6de0df204e2fadb46e813ae12e98767f82d678e9e618ca91a4a58",
             "platforms": [
               "linux/amd64"
             ],
@@ -11564,7 +11564,7 @@
             }
           },
           "docker": {
-            "image": "drumsergio/cashpilot-xmrig:6.27.0-r3@sha256:f6e71f9845f9ee5a89e4d766e5707e45ddd0eb86fc54f6c1c452293b00b59ce3",
+            "image": "drumsergio/cashpilot-xmrig:6.27.0-r4@sha256:bdea2058cb625f529b5db931791c802ebc9e8e154d2fdf89bb25ffcd09509f95",
             "platforms": [
               "linux/amd64",
               "linux/arm64"
@@ -11759,7 +11759,7 @@
             }
           },
           "docker": {
-            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r2@sha256:6c949b548088a75fdc7fbc0e58488440fd73a1ea6f0a3095119a7ddc02191f76",
+            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r3@sha256:8efbc373bfa6de0df204e2fadb46e813ae12e98767f82d678e9e618ca91a4a58",
             "platforms": [
               "linux/amd64"
             ],
@@ -11975,7 +11975,7 @@
             }
           },
           "docker": {
-            "image": "drumsergio/cashpilot-xmrig:6.27.0-r3@sha256:f6e71f9845f9ee5a89e4d766e5707e45ddd0eb86fc54f6c1c452293b00b59ce3",
+            "image": "drumsergio/cashpilot-xmrig:6.27.0-r4@sha256:bdea2058cb625f529b5db931791c802ebc9e8e154d2fdf89bb25ffcd09509f95",
             "platforms": [
               "linux/amd64",
               "linux/arm64"
@@ -12352,7 +12352,7 @@
             "account": false
           },
           "docker": {
-            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r2@sha256:6c949b548088a75fdc7fbc0e58488440fd73a1ea6f0a3095119a7ddc02191f76",
+            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r3@sha256:8efbc373bfa6de0df204e2fadb46e813ae12e98767f82d678e9e618ca91a4a58",
             "platforms": [
               "linux/amd64"
             ],
@@ -12680,7 +12680,7 @@
             }
           },
           "docker": {
-            "image": "drumsergio/cashpilot-xmrig:6.27.0-r3@sha256:f6e71f9845f9ee5a89e4d766e5707e45ddd0eb86fc54f6c1c452293b00b59ce3",
+            "image": "drumsergio/cashpilot-xmrig:6.27.0-r4@sha256:bdea2058cb625f529b5db931791c802ebc9e8e154d2fdf89bb25ffcd09509f95",
             "platforms": [
               "linux/amd64",
               "linux/arm64"
@@ -12888,7 +12888,7 @@
             "account": false
           },
           "docker": {
-            "image": "drumsergio/cashpilot-xmrig:6.27.0-r3@sha256:f6e71f9845f9ee5a89e4d766e5707e45ddd0eb86fc54f6c1c452293b00b59ce3",
+            "image": "drumsergio/cashpilot-xmrig:6.27.0-r4@sha256:bdea2058cb625f529b5db931791c802ebc9e8e154d2fdf89bb25ffcd09509f95",
             "platforms": [
               "linux/amd64",
               "linux/arm64"
@@ -20096,7 +20096,7 @@
             "account": false
           },
           "docker": {
-            "image": "drumsergio/cashpilot-anyone:0.4.11.1-r2@sha256:4c2780180568df2bd242529846413009d066db69fd3469bc9af6b3fedc7e44cf",
+            "image": "drumsergio/cashpilot-anyone:0.4.11.1-r3@sha256:dff4d7401d5b1cf6a2f0f04a984a3259478492b3ef43769b42ee5e48c7feffb4",
             "platforms": [
               "linux/amd64",
               "linux/arm64"
@@ -23818,7 +23818,7 @@
             }
           },
           "docker": {
-            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r2@sha256:6c949b548088a75fdc7fbc0e58488440fd73a1ea6f0a3095119a7ddc02191f76",
+            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r3@sha256:8efbc373bfa6de0df204e2fadb46e813ae12e98767f82d678e9e618ca91a4a58",
             "platforms": [
               "linux/amd64"
             ],
@@ -24041,7 +24041,7 @@
             "vm": "allowed"
           },
           "docker": {
-            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r2@sha256:6c949b548088a75fdc7fbc0e58488440fd73a1ea6f0a3095119a7ddc02191f76",
+            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r3@sha256:8efbc373bfa6de0df204e2fadb46e813ae12e98767f82d678e9e618ca91a4a58",
             "platforms": [
               "linux/amd64"
             ],
@@ -24434,7 +24434,7 @@
             }
           },
           "docker": {
-            "image": "drumsergio/cashpilot-krig:1.8.2-r2@sha256:aad11e297b21b68f2b8b0b267730058bd9f55af6682c5eb50a9d5bb9c531be08",
+            "image": "drumsergio/cashpilot-krig:1.8.2-r3@sha256:bb83061517090ed32de0552beb54ecb1e79f3f9f2997792d32ccb193421d3491",
             "platforms": [
               "linux/amd64"
             ],
@@ -24635,7 +24635,7 @@
             }
           },
           "docker": {
-            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r2@sha256:6c949b548088a75fdc7fbc0e58488440fd73a1ea6f0a3095119a7ddc02191f76",
+            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r3@sha256:8efbc373bfa6de0df204e2fadb46e813ae12e98767f82d678e9e618ca91a4a58",
             "platforms": [
               "linux/amd64"
             ],
@@ -24849,7 +24849,7 @@
             }
           },
           "docker": {
-            "image": "drumsergio/cashpilot-krig:1.8.2-r2@sha256:aad11e297b21b68f2b8b0b267730058bd9f55af6682c5eb50a9d5bb9c531be08",
+            "image": "drumsergio/cashpilot-krig:1.8.2-r3@sha256:bb83061517090ed32de0552beb54ecb1e79f3f9f2997792d32ccb193421d3491",
             "platforms": [
               "linux/amd64"
             ],
@@ -25056,7 +25056,7 @@
             }
           },
           "docker": {
-            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r2@sha256:6c949b548088a75fdc7fbc0e58488440fd73a1ea6f0a3095119a7ddc02191f76",
+            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r3@sha256:8efbc373bfa6de0df204e2fadb46e813ae12e98767f82d678e9e618ca91a4a58",
             "platforms": [
               "linux/amd64"
             ],
@@ -25430,7 +25430,7 @@
             }
           },
           "docker": {
-            "image": "drumsergio/cashpilot-xmrig:6.27.0-r3@sha256:f6e71f9845f9ee5a89e4d766e5707e45ddd0eb86fc54f6c1c452293b00b59ce3",
+            "image": "drumsergio/cashpilot-xmrig:6.27.0-r4@sha256:bdea2058cb625f529b5db931791c802ebc9e8e154d2fdf89bb25ffcd09509f95",
             "platforms": [
               "linux/amd64",
               "linux/arm64"
@@ -25625,7 +25625,7 @@
             }
           },
           "docker": {
-            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r2@sha256:6c949b548088a75fdc7fbc0e58488440fd73a1ea6f0a3095119a7ddc02191f76",
+            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r3@sha256:8efbc373bfa6de0df204e2fadb46e813ae12e98767f82d678e9e618ca91a4a58",
             "platforms": [
               "linux/amd64"
             ],
@@ -25841,7 +25841,7 @@
             }
           },
           "docker": {
-            "image": "drumsergio/cashpilot-xmrig:6.27.0-r3@sha256:f6e71f9845f9ee5a89e4d766e5707e45ddd0eb86fc54f6c1c452293b00b59ce3",
+            "image": "drumsergio/cashpilot-xmrig:6.27.0-r4@sha256:bdea2058cb625f529b5db931791c802ebc9e8e154d2fdf89bb25ffcd09509f95",
             "platforms": [
               "linux/amd64",
               "linux/arm64"
@@ -26218,7 +26218,7 @@
             "account": false
           },
           "docker": {
-            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r2@sha256:6c949b548088a75fdc7fbc0e58488440fd73a1ea6f0a3095119a7ddc02191f76",
+            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r3@sha256:8efbc373bfa6de0df204e2fadb46e813ae12e98767f82d678e9e618ca91a4a58",
             "platforms": [
               "linux/amd64"
             ],
@@ -26546,7 +26546,7 @@
             }
           },
           "docker": {
-            "image": "drumsergio/cashpilot-xmrig:6.27.0-r3@sha256:f6e71f9845f9ee5a89e4d766e5707e45ddd0eb86fc54f6c1c452293b00b59ce3",
+            "image": "drumsergio/cashpilot-xmrig:6.27.0-r4@sha256:bdea2058cb625f529b5db931791c802ebc9e8e154d2fdf89bb25ffcd09509f95",
             "platforms": [
               "linux/amd64",
               "linux/arm64"
@@ -26754,7 +26754,7 @@
             "account": false
           },
           "docker": {
-            "image": "drumsergio/cashpilot-xmrig:6.27.0-r3@sha256:f6e71f9845f9ee5a89e4d766e5707e45ddd0eb86fc54f6c1c452293b00b59ce3",
+            "image": "drumsergio/cashpilot-xmrig:6.27.0-r4@sha256:bdea2058cb625f529b5db931791c802ebc9e8e154d2fdf89bb25ffcd09509f95",
             "platforms": [
               "linux/amd64",
               "linux/arm64"
@@ -30183,7 +30183,7 @@
             ],
             "summary": "C, 13 of 20"
           },
-          "route_refusal": "EarnApp's terms forbid running it in Docker, a virtual machine or a hosting service, so CashPilotClub does not run it through a proxy.",
+          "route_refusal": "EarnApp's terms forbid running it in Docker, a virtual machine or a hosting service, so CashPilot Club does not run it through a proxy.",
           "route_needs": [],
           "route_udp": false,
           "routes": {},
@@ -37803,7 +37803,7 @@
             "account": false
           },
           "docker": {
-            "image": "drumsergio/cashpilot-anyone:0.4.11.1-r2@sha256:4c2780180568df2bd242529846413009d066db69fd3469bc9af6b3fedc7e44cf",
+            "image": "drumsergio/cashpilot-anyone:0.4.11.1-r3@sha256:dff4d7401d5b1cf6a2f0f04a984a3259478492b3ef43769b42ee5e48c7feffb4",
             "platforms": [
               "linux/amd64",
               "linux/arm64"
@@ -44410,7 +44410,7 @@
             }
           },
           "docker": {
-            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r2@sha256:6c949b548088a75fdc7fbc0e58488440fd73a1ea6f0a3095119a7ddc02191f76",
+            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r3@sha256:8efbc373bfa6de0df204e2fadb46e813ae12e98767f82d678e9e618ca91a4a58",
             "platforms": [
               "linux/amd64"
             ],
@@ -44839,7 +44839,7 @@
             "vm": "allowed"
           },
           "docker": {
-            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r2@sha256:6c949b548088a75fdc7fbc0e58488440fd73a1ea6f0a3095119a7ddc02191f76",
+            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r3@sha256:8efbc373bfa6de0df204e2fadb46e813ae12e98767f82d678e9e618ca91a4a58",
             "platforms": [
               "linux/amd64"
             ],
@@ -45638,7 +45638,7 @@
             }
           },
           "docker": {
-            "image": "drumsergio/cashpilot-krig:1.8.2-r2@sha256:aad11e297b21b68f2b8b0b267730058bd9f55af6682c5eb50a9d5bb9c531be08",
+            "image": "drumsergio/cashpilot-krig:1.8.2-r3@sha256:bb83061517090ed32de0552beb54ecb1e79f3f9f2997792d32ccb193421d3491",
             "platforms": [
               "linux/amd64"
             ],
@@ -46032,7 +46032,7 @@
             }
           },
           "docker": {
-            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r2@sha256:6c949b548088a75fdc7fbc0e58488440fd73a1ea6f0a3095119a7ddc02191f76",
+            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r3@sha256:8efbc373bfa6de0df204e2fadb46e813ae12e98767f82d678e9e618ca91a4a58",
             "platforms": [
               "linux/amd64"
             ],
@@ -46449,7 +46449,7 @@
             }
           },
           "docker": {
-            "image": "drumsergio/cashpilot-krig:1.8.2-r2@sha256:aad11e297b21b68f2b8b0b267730058bd9f55af6682c5eb50a9d5bb9c531be08",
+            "image": "drumsergio/cashpilot-krig:1.8.2-r3@sha256:bb83061517090ed32de0552beb54ecb1e79f3f9f2997792d32ccb193421d3491",
             "platforms": [
               "linux/amd64"
             ],
@@ -46854,7 +46854,7 @@
             }
           },
           "docker": {
-            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r2@sha256:6c949b548088a75fdc7fbc0e58488440fd73a1ea6f0a3095119a7ddc02191f76",
+            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r3@sha256:8efbc373bfa6de0df204e2fadb46e813ae12e98767f82d678e9e618ca91a4a58",
             "platforms": [
               "linux/amd64"
             ],
@@ -47627,7 +47627,7 @@
             }
           },
           "docker": {
-            "image": "drumsergio/cashpilot-xmrig:6.27.0-r3@sha256:f6e71f9845f9ee5a89e4d766e5707e45ddd0eb86fc54f6c1c452293b00b59ce3",
+            "image": "drumsergio/cashpilot-xmrig:6.27.0-r4@sha256:bdea2058cb625f529b5db931791c802ebc9e8e154d2fdf89bb25ffcd09509f95",
             "platforms": [
               "linux/amd64",
               "linux/arm64"
@@ -48008,7 +48008,7 @@
             }
           },
           "docker": {
-            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r2@sha256:6c949b548088a75fdc7fbc0e58488440fd73a1ea6f0a3095119a7ddc02191f76",
+            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r3@sha256:8efbc373bfa6de0df204e2fadb46e813ae12e98767f82d678e9e618ca91a4a58",
             "platforms": [
               "linux/amd64"
             ],
@@ -48428,7 +48428,7 @@
             }
           },
           "docker": {
-            "image": "drumsergio/cashpilot-xmrig:6.27.0-r3@sha256:f6e71f9845f9ee5a89e4d766e5707e45ddd0eb86fc54f6c1c452293b00b59ce3",
+            "image": "drumsergio/cashpilot-xmrig:6.27.0-r4@sha256:bdea2058cb625f529b5db931791c802ebc9e8e154d2fdf89bb25ffcd09509f95",
             "platforms": [
               "linux/amd64",
               "linux/arm64"
@@ -49177,7 +49177,7 @@
             "account": false
           },
           "docker": {
-            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r2@sha256:6c949b548088a75fdc7fbc0e58488440fd73a1ea6f0a3095119a7ddc02191f76",
+            "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r3@sha256:8efbc373bfa6de0df204e2fadb46e813ae12e98767f82d678e9e618ca91a4a58",
             "platforms": [
               "linux/amd64"
             ],
@@ -49814,7 +49814,7 @@
             }
           },
           "docker": {
-            "image": "drumsergio/cashpilot-xmrig:6.27.0-r3@sha256:f6e71f9845f9ee5a89e4d766e5707e45ddd0eb86fc54f6c1c452293b00b59ce3",
+            "image": "drumsergio/cashpilot-xmrig:6.27.0-r4@sha256:bdea2058cb625f529b5db931791c802ebc9e8e154d2fdf89bb25ffcd09509f95",
             "platforms": [
               "linux/amd64",
               "linux/arm64"
@@ -50201,7 +50201,7 @@
             "account": false
           },
           "docker": {
-            "image": "drumsergio/cashpilot-xmrig:6.27.0-r3@sha256:f6e71f9845f9ee5a89e4d766e5707e45ddd0eb86fc54f6c1c452293b00b59ce3",
+            "image": "drumsergio/cashpilot-xmrig:6.27.0-r4@sha256:bdea2058cb625f529b5db931791c802ebc9e8e154d2fdf89bb25ffcd09509f95",
             "platforms": [
               "linux/amd64",
               "linux/arm64"

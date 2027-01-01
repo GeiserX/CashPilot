@@ -163,6 +163,8 @@ for (const file of readdirSync(new URL("../src/locales/", import.meta.url)).filt
   check(`${file}: the bind help names /metrics last, after the network part`, metrics !== undefined && !/LAN|локальн|局域网|المحلية/.test(metrics) && metrics.includes("API"), metrics);
   check(`${file}: the bind help still warns about the network`, network.includes("0.0.0.0"), network);
   check(`${file}: the fleet text does not offer metrics to other devices`, !/metri|métri|metryk|метрик|मेट्रिक|メトリクス|메트릭|指标|المقاييس/i.test(texts["fleet_reach.closed.howTo"]), texts["fleet_reach.closed.howTo"]);
+  // The Data Directory row shows the app folder; the database is one folder deeper (data/cashpilot-desktop.db).
+  check(`${file}: the data directory help names the data folder`, /(^|[^a-z])data([^a-z]|$)/.test(texts["go.app.settings.dataDir.help"]), texts["go.app.settings.dataDir.help"]);
 }
 
 if (failures > 0) {

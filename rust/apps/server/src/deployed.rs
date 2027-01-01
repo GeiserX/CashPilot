@@ -148,6 +148,17 @@ fn image_outdated(deployed: &str, catalog_image: &str) -> bool {
     !c_digest.is_empty() && !d_digest.is_empty() && c_digest != d_digest
 }
 
+/// Whether the container runs an older build of the image it should run. That is an update to
+/// offer, which `image_outdated` does, and no fault of the container. A `fence_gated` service
+/// holds more rights, so there only an image that an earlier release pinned counts as older.
+fn only_older_image(docker: &Value, deployed: &str, wanted: &str) -> bool {
+    let known = docker["fence_gated"] != true
+        || docker["earlier_images"]
+            .as_array()
+            .is_some_and(|earlier| earlier.iter().any(|image| image == deployed));
+    known && image_outdated(deployed, wanted) && split_image(deployed).0 == split_image(wanted).0
+}
+
 /// Port of `app/main.py:4574-4587` (`_docker_hub_short`).
 fn docker_hub_short(reference: &str) -> &str {
     for prefix in [
@@ -1038,11 +1049,22 @@ pub(crate) async fn get_services_deployed(
                         .entry(cache_key)
                         .or_insert_with(|| load_deployment_spec(&state.store, slug, inst.worker_id))
                         .clone();
+                    let custom_image = custom_images.get(&inst.worker_id).map(String::as_str);
+                    let wanted_image = custom_image
+                        .or_else(|| svc_data.pointer("/docker/image").and_then(Value::as_str));
+                    let mut compared = shape.clone();
+                    if let Some(wanted) = wanted_image
+                        && let Some(deployed) = shape["image"].as_str()
+                        && only_older_image(&svc_data["docker"], deployed, wanted)
+                        && let Some(fields) = compared.as_object_mut()
+                    {
+                        fields.remove("image");
+                    }
                     let found = container_drift(
                         svc_data,
-                        shape,
+                        &compared,
                         recorded.as_ref(),
-                        custom_images.get(&inst.worker_id).map(String::as_str),
+                        custom_image,
                         inst.arch.as_deref(),
                     );
                     if !found.is_empty() {

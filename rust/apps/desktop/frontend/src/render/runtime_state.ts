@@ -57,6 +57,15 @@ export function runtimeState(runtime: Pick<RuntimeInput, "available" | "reason">
 }
 
 /**
+ * Whether Docker surely does not run: it is not installed, or it is and does not run. Then no
+ * container runs and no check that asks Docker can work. Every other reading, also one that
+ * says nothing about Docker, is false.
+ */
+export function dockerIsOff(runtime: Pick<RuntimeInput, "available" | "reason">): boolean {
+  return ["not-installed", "not-running"].includes(runtimeState(runtime).kind);
+}
+
+/**
  * Why an action that runs a container on this computer cannot run now, and how to
  * get Docker going, in plain words; "" when Docker answers. Every such control
  * (Import's Deploy, a proxied copy, Dashboard Start, Redeploy and Turn on

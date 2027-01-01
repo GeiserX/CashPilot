@@ -247,7 +247,7 @@
 "body": null,
 "ctype": "application/json",
 "status": 409,
-"resp": "{\"detail\":\"CashPilotClub could not check whether every recorded deployment still runs. Reload the page to try again.\"}"
+"resp": "{\"detail\":\"CashPilot Club could not check whether every recorded deployment still runs. Reload the page to try again.\"}"
 },
 {
 "label": "path user 99999999999999999999",

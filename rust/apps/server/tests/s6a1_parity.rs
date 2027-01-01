@@ -495,7 +495,7 @@ async fn f02_wireguard_files_are_validated() {
     assert_eq!(st, 400);
     assert_eq!(
         body["detail"],
-        "PostUp runs a command on the worker. CashPilotClub does not run commands from a VPN file: delete the PostUp line."
+        "PostUp runs a command on the worker. CashPilot Club does not run commands from a VPN file: delete the PostUp line."
     );
     let split = wg(b"C", b"B").replace("AllowedIPs = 0.0.0.0/0", "AllowedIPs = 10.0.0.0/8");
     let (st, body) = env
