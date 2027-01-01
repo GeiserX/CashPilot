@@ -1,17 +1,18 @@
 //! Embedded Desktop translations across all 20 shipped locales, generated from the locale
-//! files of the Desktop screens (`apps/desktop/frontend/src/locales`) by
-//! `locales/generate_desktop_messages.py`, which leaves out stale translations,
+//! files of the Desktop screens and native app by `build.rs`, with stale translations omitted,
 //! formatted through `cashpilot_i18n::format_desktop` (ICU `{name}`, `plural`, and `select`).
 
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-const DESKTOP_MESSAGES_JSON: &str = include_str!("../locales/desktop_messages.json");
+const DESKTOP_MESSAGES_JSON: &str =
+    include_str!(concat!(env!("OUT_DIR"), "/desktop_messages.json"));
 
 type LocaleTable = BTreeMap<String, BTreeMap<String, String>>;
 
-fn table() -> &'static LocaleTable {
+/// The app and the Windows installer use the same compiled messages.
+pub fn table() -> &'static LocaleTable {
     static TABLE: OnceLock<LocaleTable> = OnceLock::new();
     TABLE.get_or_init(|| {
         serde_json::from_str(DESKTOP_MESSAGES_JSON)
