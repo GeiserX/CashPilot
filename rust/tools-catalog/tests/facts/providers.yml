@@ -1,0 +1,210 @@
+# Exact provider facts. Paths are JSON pointers into the service document.
+facts:
+  # https://jumptask.io/blog/jumptask-new-payout-system/ and
+  # https://jumptask.io/payouts/ checked 2026-12-14. JMPT retired 2026-08-10.
+  honeygain:
+    /payment/methods: [paypal, giftcard, crypto]
+    /payment/minimum_payout: "$20 (Honeygain mode / PayPal); $0.50 via JumpTask ($1 first payout)"
+    /rating/verdicts/account_safety: poor
+    /daily_reward/auto_claim/verdict: forbidden
+  # https://bitping.com/help/nodes/installing-the-node checked 2026-12-09
+  # https://bitping.com/help/nodes/troubleshooting-solana-payouts
+  bitping:
+    /docker/volumes: ["bitping-data:/root/.bitpingd"]
+    /payment/minimum_payout: "> $0.05"
+    /cashout/min_amount: 0.05
+    /cashout/min_exclusive: true
+  # https://storj.dev/node/concepts checked 2026-12-09
+  storj:
+    /requirements/min_storage: 550GB
+    /cashout/currency: USD
+    /payment/currency: USDC
+  ebesucher:
+    /cashout/currency: USD
+    /payment/currency: EUR
+  proxybase-xyz:
+    /cashout/currency: USD
+    /cashout/min_amount: 1.0
+    /payment/currency: USDC
+    /cashout/method: manual
+  proxybase:
+    /requirements/residential_ip: false
+    /requirements/vps_ip: true
+  traffmonetizer:
+    /docker/platforms: [linux/amd64, linux/arm64, linux/arm/v7]
+  # Parked or repurposed domains checked 2026-11-24.
+  network3:
+    /status: dead
+  koii:
+    /status: dead
+    /resurrection_checked: "2026-11-24"
+  gaganode:
+    /status: dead
+    /resurrection_checked: "2026-11-24"
+  # https://docs.gradient.network/user-products/sentry-node-open-beta-concluded/sentry-nodes-user-guide-legacy
+  gradient:
+    /status: broken
+    /earnings/monthly_high: 0
+  noderr:
+    /status: dropped
+    /name: Noderr Micronodes
+  nodepay:
+    /status: dropped
+    /name: Nodepay
+  # https://wipter.com/en/terms-and-conditions-of-use (User Payout)
+  wipter:
+    /payment/methods: [crypto]
+    /payment/crypto_token: USDT
+  # https://help.proxyrack.com/en/articles/6532823-when-will-i-get-my-payout
+  proxyrack:
+    /payment/methods: [paypal, giftcard, bank]
+    /docker/entrypoint/0: /bin/bash
+    /docker/entrypoint/1: -c
+  idlepay:
+    /payout_unverified: true
+  # Daily reward terms checked 2026-12-09.
+  teneo:
+    /daily_reward/auto_claim/verdict: forbidden
+  uprock:
+    /daily_reward/auto_claim/verdict: forbidden
+  # https://herominers.com/terms/ checked 2026-12-30
+  herominers-prl:
+    /terms/url: https://herominers.com/terms/
+    /terms/vm: allowed
+    /referral: {account: false, program: false, signup_url: "https://pearl.herominers.com/"}
+    /category: mining
+    /docker/image: ""
+    /collector/accrual: pool
+    /payout/chain: pearl
+    /payout/address_source: collector
+    /cashout/min_amount: 1
+    /cashout/currency: PRL
+  herominers-quantus:
+    /terms/url: https://herominers.com/terms/
+    /terms/vm: allowed
+    /referral: {account: false, program: false, signup_url: "https://quantus.herominers.com/"}
+    /category: mining
+    /docker/image: ""
+    /collector/accrual: pool
+    /payout/chain: quantus
+    /payout/address_source: collector
+    /cashout/min_amount: 0.11
+    /cashout/currency: QTC
+  xmrig:
+    /payout/model: external
+    /mining/dev_fee_percent: 1
+    /payout/address_env: WALLET
+  unmineable:
+    /referral/program: true
+    /payout/address_env: WALLET
+    /collector/accrual: pool
+  # https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md
+  # PearlHash costs 2%, ProgPow Zano and KawPow cost 0.85%.
+  srbminer-multi:
+    /status: active
+    /docker/platforms: [linux/amd64]
+    /docker/gpu/vendor: nvidia
+    /docker/gpu/count: 1
+    /requirements/gpu: true
+    /mining/dev_fee_percent: 2
+  kryptex-quai:
+    /payout: {model: external, address_env: WALLET, address_source: env}
+    /referral/account: false
+    /payment/crypto_token: QUAI
+    /cashout/min_amount: 100
+
+# Fragments that must stay in longer explanations.
+contains:
+  # https://www.grass.io/learn/how-your-stage-2-rewards-allocation-works/
+  grass:
+    /cashout/notes: ["22 January 2027"]
+  wipter:
+    /cashout/notes: [BEP20]
+  # https://docs.nodle.com/nodle-on-zksync-era and
+  # https://paragraph.com/@nodle/nodle-bids-farewell-to-polkadot
+  nodle:
+    /cashout/notes: [ZKsync, "31 December 2025"]
+  anyone-protocol:
+    /collector/credential_hint: ["docker exec", "cat /var/lib/anon/fingerprint"]
+  srbminer-multi:
+    /mining/pool_fee_note: ["2%", "0.85%", "1 PRL"]
+    /description: ["2%", "0.85%"]
+  xmrig:
+    /docker/command: ["--donate-level=1", "--randomx-wrmsr=-1", "--randomx-no-numa", "--http-host=127.0.0.1", "--http-port=18088"]
+  unmineable:
+    /mining/pool_fee_note: ["#cashpilot-club"]
+    /docker/command: ["--url=stratum+ssl://rx.unmineable.com:443", "--algo=rx/0", "--donate-level=1"]
+  kryptex-tari-randomx:
+    /docker/command: ["--algo=rx/0", "stratum+ssl://xtm-rx.kryptex.network:8038"]
+
+reminders:
+  grass: [claim-stage2-usdc]
+  mysterium: [claim-monthly-rewards-pool]
+  honeygain: [withdraw-before-24-month-write-off, keep-active-6-months]
+  repocket: [avoid-12-month-dormancy]
+  bitping: [withdraw-before-12-month-forfeit]
+  salad: [earn-within-12-months]
+
+# Coin, miner fee in percent, pool fee, algorithm and TLS endpoint or website path.
+kryptex:
+  pearl: [PRL, 0, "3%", krig, "prl.kryptex.network:8048"]
+  quantus: [QTC, 0, "3%", krig, "qtc.kryptex.network:8049"]
+  ravencoin: [RVN, 0.85, "1% Ravencoin PPS+", kawpow, "rvn.kryptex.network:8031"]
+  ergo: [ERG, 1, "1% Ergo PPS+", autolykos2, "erg.kryptex.network:8021"]
+  xelis: [XEL, 1.5, "1% Xelis PROP", xelishashv3, "xel.kryptex.network:8019"]
+  quai: [QUAI, 0.85, "1% Quai PROP", kawpow, "quai-kawpow.kryptex.network:8043"]
+  conflux: [CFX, 2, "1% (PPS+).", lolminer, cfx]
+  nexa: [NEXA, 2, "3% (PPS+).", lolminer, nexa]
+  tari-cuckaroo29: [XTM, 2, "2% (PROP).", lolminer, xtm-c29]
+  tari-randomx: [XTM, 1, "2% (PROP).", randomx, xtm-rx]
+
+# Both the code and its destination are fixed. Changing both together still fails.
+referrals:
+  antgain: ["L3R06636", "https://link.antgain.app/L3R06636"]
+  blockcast: ["GQ5pYd", "https://app.blockcast.network/?referral-code=GQ5pYd"]
+  bytebenefit: ["Brl4z3", "https://bytebenefit.io/invited?ref=Brl4z3"]
+  bytelixir: ["OYEIRE0VSZBZ", "https://bytelixir.com/r/OYEIRE0VSZBZ"]
+  capacloud: ["GPU-CTMYWQC", "https://www.capa.cloud/join?code=GPU-CTMYWQC"]
+  clore-ai: ["hq5z8kvc", "https://clore.ai/register?ref_id=hq5z8kvc"]
+  dawn: ["2QLQV97F", "https://infrastructure.finance/validator-extension?code=2QLQV97F"]
+  deeper-network: ["12020100.q8Vxm3SliA", "https://shop.deeper.network?sca_ref=12020100.q8Vxm3SliA"]
+  earnapp: ["TSMD9wSm", "https://earnapp.com/i/TSMD9wSm"]
+  earnfm: ["GEISYB91", "https://earn.fm/ref/GEISYB91"]
+  ebesucher: ["geiserx", "https://www.ebesucher.com/?ref=geiserx"]
+  gradient: ["YSKMY7", "https://app.gradient.network/signup?referralCode=YSKMY7"]
+  grass: ["kn8FNEPnUr2tMqE", "https://app.grass.io/register?referralCode=kn8FNEPnUr2tMqE"]
+  honeygain: ["SERGIB4014", "https://dashboard.honeygain.com/ref/SERGIB4014"]
+  idlepay: ["5896D60E", "https://idlepay.io/?ref=5896D60E"]
+  iproyal: ["19266874", "https://pawns.app?r=19266874"]
+  kryptex-conflux: ["2444cca8", "https://pool.kryptex.com/?ref=2444cca8"]
+  kryptex-ergo: ["2444cca8", "https://pool.kryptex.com/?ref=2444cca8"]
+  kryptex-etc: ["2444cca8", "https://pool.kryptex.com/?ref=2444cca8"]
+  kryptex-nexa: ["2444cca8", "https://pool.kryptex.com/?ref=2444cca8"]
+  kryptex-pearl: ["2444cca8", "https://pool.kryptex.com/?ref=2444cca8"]
+  kryptex-quai: ["2444cca8", "https://pool.kryptex.com/?ref=2444cca8"]
+  kryptex-quantus: ["2444cca8", "https://pool.kryptex.com/?ref=2444cca8"]
+  kryptex-ravencoin: ["2444cca8", "https://pool.kryptex.com/?ref=2444cca8"]
+  kryptex-tari-cuckaroo29: ["2444cca8", "https://pool.kryptex.com/?ref=2444cca8"]
+  kryptex-tari-randomx: ["2444cca8", "https://pool.kryptex.com/?ref=2444cca8"]
+  kryptex-xelis: ["2444cca8", "https://pool.kryptex.com/?ref=2444cca8"]
+  kryptex-xmr: ["2444cca8", "https://pool.kryptex.com/?ref=2444cca8"]
+  mysterium: ["do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE", "https://mystnodes.co/?referral_code=do7v7YOoBBpbOstKQovX2pUvZYKia4ZhH3QIdNtE"]
+  nodle: ["YDFoLA4iO08LI7igSskPjw", "https://join.nodle.com/p/YDFoLA4iO08LI7igSskPjw"]
+  packetstream: ["7xgZ", "https://packetstream.io/?psr=7xgZ"]
+  passiveapp: ["bqpC4M", "https://passiveapp.com/i/bqpC4M"]
+  presearch: ["4872322", "https://presearch.com/signup?rid=4872322"]
+  proxybase: ["nXzS3c6iTO", "https://peer.proxybase.org/dashboard/signup?referral=nXzS3c6iTO"]
+  proxybase-xyz: ["cashpilot", "https://proxybase.xyz/console?ref=cashpilot"]
+  proxylite: ["KMUPRZIZ", "https://proxylite.ru/?r=KMUPRZIZ"]
+  proxyrack: ["mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn", "https://peer.proxyrack.com/ref/mpwiok3xlaxeycnn5znqlg7ipjeutxyxr6xl7vmn"]
+  repocket: ["b1zM", "https://link.repocket.com/b1zM"]
+  spide: ["f3bc51", "https://spide.network/register.html?f3bc51"]
+  teneo: ["PSA3BHPJ", "https://hub.teneo.pro/signup?ref=PSA3BHPJ"]
+  titan: ["2GKKJ495", "https://edge.titannet.info/signup?inviteCode=2GKKJ495"]
+  traffmonetizer: ["2111758", "https://traffmonetizer.io/?aff=2111758"]
+  trees-app: ["Q73XKFB3", "https://api.trees.app/invite/?invite_code=Q73XKFB3"]
+  unmineable: ["cashpilot-club", "https://unmineable.com/?ref=cashpilot-club"]
+  uprock: ["33e8492e", "https://link.uprock.com/i/33e8492e"]
+  urnetwork: ["1Q3G19", "https://ur.io/c?bonus=1Q3G19"]
+  vast-ai: ["452772", "https://cloud.vast.ai/?ref_id=452772"]
+  wipter: ["FB1373FBDA", "https://wipter.com/register?via=FB1373FBDA"]

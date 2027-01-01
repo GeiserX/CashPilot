@@ -832,6 +832,26 @@ async fn api_compose_all(
 mod gpu_render_node_tests {
     use super::*;
     #[test]
+    fn srbminer_uses_nvidia_and_only_one_init() {
+        let mut svc = load_catalog().get("srbminer-multi").unwrap().data().clone();
+        let render = |s| {
+            service_to_compose(s, Some("amd64"), None)
+                .unwrap()
+                .unwrap()
+                .1
+        };
+        let mapping = render(&svc);
+        assert_eq!(mapping[&ystr("init")], YamlValue::Bool(true));
+        assert_eq!(
+            mapping[&ystr("deploy")]["resources"]["reservations"]["devices"][0]["driver"],
+            ystr("nvidia")
+        );
+        svc["docker"]["entrypoint"] =
+            serde_json::json!(["/usr/bin/tini", "--", "/usr/local/bin/srbminer-entrypoint"]);
+        assert!(!render(&svc).iter().any(|(k, _)| k == &ystr("init")));
+    }
+
+    #[test]
     fn nested_render_node() {
         let svc = serde_json::json!({"slug":"gpu","docker":{"image":"gpu:1","gpu":{"vendor":"amd","count":1,"rocm":true}}});
         let gpu = serde_json::json!({"available":true,"vendors":{"amd":{"kfd":true,"render_nodes":["/dev/dri/renderD129","/dev/dri/renderD130"]}}});

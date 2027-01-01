@@ -9,6 +9,8 @@
 //! - `POST /api/deploy/{slug}` (`app/main.py:5576-6278`)
 //! - `POST /api/workers/{worker_id}/command` (`app/main.py:17349-17460`)
 
+#[cfg(test)]
+mod catalog_tests;
 mod confirm;
 mod copies;
 pub(crate) mod deployment;

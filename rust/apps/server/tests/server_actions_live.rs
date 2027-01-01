@@ -1420,3 +1420,6 @@ mod disconnect_and_proxy_flows;
 
 #[path = "server_actions_live/status_after_action.rs"]
 mod status_after_action;
+
+#[path = "server_actions_live/catalog.rs"]
+mod catalog;

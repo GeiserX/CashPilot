@@ -992,3 +992,6 @@ async fn api_update_info(State(state): State<Arc<WorkerState>>) -> Response {
     }
     Json(info).into_response()
 }
+
+#[cfg(test)]
+mod catalog_signals;
