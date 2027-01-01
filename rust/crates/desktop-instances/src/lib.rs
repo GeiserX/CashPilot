@@ -50,6 +50,13 @@ pub struct DesktopInstance {
     /// Why it is held or failed, in words for the owner. Never a secret.
     #[serde(default)]
     pub status_detail: Option<String>,
+    /// The `{"code", "params"}` of `status_detail`, from a worker to its server. The server puts
+    /// it into the language of the page and does not pass it on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status_reason: Option<serde_json::Value>,
+    /// What the owner should look at while it keeps running, in words. Never a secret.
+    #[serde(default)]
+    pub warnings: Vec<String>,
     #[serde(default)]
     pub route: Route,
     /// Catalog services whose extension this browser must have, with what the probe saw.
@@ -64,4 +71,16 @@ pub struct DesktopInstance {
     /// The registry has a newer build of the image.
     #[serde(default)]
     pub update_available: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_answer_without_warnings_has_none() {
+        let json = serde_json::json!({"id": "default", "name": "Browser", "status": "running"});
+        let instance: DesktopInstance = serde_json::from_value(json).unwrap();
+        assert!(instance.warnings.is_empty());
+    }
 }

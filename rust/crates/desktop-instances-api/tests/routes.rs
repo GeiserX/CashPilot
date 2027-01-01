@@ -24,6 +24,8 @@ impl Fake {
             name: "Browser".into(),
             status: InstanceStatus::Stopped,
             status_detail: None,
+            status_reason: None,
+            warnings: vec![],
             route: Route::Fenced,
             extensions: vec![],
             security: None,

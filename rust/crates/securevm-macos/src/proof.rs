@@ -3,7 +3,7 @@
 //! `crate::real`.
 
 use crate::bridge::{Bridge, default_route};
-use crate::daemon::Daemon;
+use crate::daemon::{Daemon, Live};
 use crate::host::{Canary, MacHost, NetIf};
 use crate::names::{DENY_FILE, DESIRED_FILE, PROOF_FILE, VERDICT_FILE, tart_exe};
 use crate::pf::{Hole, parse_deny, rule_counters};
@@ -451,15 +451,32 @@ impl<H: MacHost> Daemon<H> {
         rule_counters(&out)
     }
 
-    /// proof.go:827 `cutNow`.
-    fn cut_now(&self, ctx: &Ctx) {
+    /// proof.go:827 `cutNow`: takes the Secure VM off the network. Its port is
+    /// located as the guard does it, so another VM that now has the saved
+    /// names keeps its port. Without a port of ours, a VM that may still run
+    /// is stopped.
+    fn cut_now(&mut self, ctx: &Ctx) {
+        let Ok(inst) = self.load_install() else {
+            return;
+        };
         let desired: Desired = read_json(&self.state(DESIRED_FILE)).unwrap_or_default();
-        if !desired.bridge.is_empty() && !desired.port.is_empty() {
-            let _ = self.run(
-                ctx,
-                "/sbin/ifconfig",
-                &[&desired.bridge, "deletem", &desired.port],
-            );
+        let l = match self.bridges(ctx) {
+            Ok(bs) => {
+                let (bridge, port) = self.locate(ctx, &bs, &inst, &desired);
+                let member = bridge.has_member(&port);
+                Live {
+                    bridge,
+                    port,
+                    member,
+                    ..Live::default()
+                }
+            }
+            Err(_) => self.saved_port(ctx, &desired),
+        };
+        if l.port.is_empty() {
+            self.stop_unlocated(ctx, &inst, &mut Status::default());
+        } else {
+            let _ = self.take_off(ctx, &inst, &l);
         }
     }
 

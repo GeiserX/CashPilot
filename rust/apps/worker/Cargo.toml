@@ -64,6 +64,7 @@ rustix = { version = "1", features = ["process"] }
 cashpilot-worker = { path = ".", features = ["fault-injection"] }
 cashpilot-server = { path = "../server" }
 cashpilot-store-server = { path = "../../crates/store-server" }
+futures-util = { version = "0.3", default-features = false }
 rcgen = "0.13"
 rustls-pki-types = "1"
 tempfile = "3"

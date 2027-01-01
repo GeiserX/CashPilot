@@ -155,5 +155,16 @@ check('the two payout thresholds are visible', /0\.1 XMR.*0\.01 XMR/.test(mixedP
 check('the modal keeps the automatic threshold in the payout notes',
   !mixedPayoutBody.includes('automatically when the minimum threshold is reached'), mixedPayoutBody);
 
+// No verified minimum and no exchange rate are two reasons the modal cannot tell.
+async function claimBody(cashout) {
+  mixedPayout.cashout = {eligible: null, method: 'manual', min_amount_comparable: null, ...cashout};
+  await openClaimModal('supportxmr');
+  return claimNodes['claim-modal-body'].innerHTML;
+}
+const unverified = await claimBody({min_amount: null, min_amount_currency: 'USD'});
+check('a missing minimum is called not verified', /minimum payout is not verified/.test(unverified) && !/exchange rate/.test(unverified), unverified);
+const noRate = await claimBody({min_amount: 5, min_amount_currency: 'USD'});
+check('a missing exchange rate still says so', /Without an exchange rate/.test(noRate) && !/not verified/.test(noRate), noRate);
+
 console.log(bad ? `\nRESULT: FAIL (${bad})` : '\nRESULT: PASS');
 process.exit(bad ? 1 : 0);

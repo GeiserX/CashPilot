@@ -646,14 +646,11 @@ fn proxy_compose_refusals(state: &WorkerState, cfg: &Value, services: &[String])
         {
             why.push(t("update.asks.no_new_privileges", json!({})));
         }
-        for opt in &security_opt {
-            if matches!(
-                opt.as_str(),
-                "seccomp:unconfined" | "apparmor:unconfined" | "systempaths:unconfined"
-            ) {
-                why.push(opt.clone());
-            }
-        }
+        why.extend(
+            security_opt
+                .iter()
+                .filter_map(|opt| cashpilot_worker_api::refused_option(opt)),
+        );
         if let Some(runtime) = svc
             .get("runtime")
             .and_then(Value::as_str)

@@ -41,6 +41,11 @@ const LABEL_VERSION: &str = "cashpilot.version";
 pub const FENCE_RECHECK_INTERVAL: Duration =
     Duration::from_secs(cashpilot_lan_fence::RECHECK_SECONDS);
 
+/// How often a starting worker looks for a Docker that has not answered yet, and for how long.
+/// After that it is a worker without Docker, which looks every guard interval.
+const STARTUP_DOCKER_POLL: Duration = Duration::from_secs(2);
+const STARTUP_WINDOW: Duration = Duration::from_secs(5 * 60);
+
 /// Configuration for the worker's background loops.
 #[derive(Debug, Clone, Copy)]
 pub struct LoopConfig {
@@ -99,6 +104,7 @@ impl Drop for LoopHandles {
 /// Spawn all active background loops for this worker.
 pub fn spawn_background_loops(state: Arc<WorkerState>, config: LoopConfig) -> LoopHandles {
     let mut tasks = Vec::new();
+    state.startup.begin();
 
     // 1. Guard / Docker-observer / wait-for-Docker loop.
     tasks.push(tokio::spawn(run_docker_guard_loop(
@@ -410,8 +416,12 @@ async fn wait_for_next_heartbeat(
         if state.awaited_key_file().is_some() {
             pause = pause.min(KEY_FILE_POLL);
         }
-        if sleep_or_shutdown(shutdown_rx, pause).await {
-            return NextHeartbeat::Stop;
+        tokio::select! {
+            biased;
+            stop = sleep_or_shutdown(shutdown_rx, pause) => if stop {
+                return NextHeartbeat::Stop;
+            },
+            () = state.startup.report_due() => return NextHeartbeat::Due,
         }
         if state.pick_up_shared_key() {
             return NextHeartbeat::KeyArrived;
@@ -1026,6 +1036,7 @@ pub async fn run_docker_guard_loop(
 ) {
     let mut shutdown_rx = state.shutdown_rx();
     let mut docker_ready = initial_docker_available;
+    let startup_ends = Instant::now() + STARTUP_WINDOW;
 
     if !docker_ready {
         let state_bg = state.clone();
@@ -1044,6 +1055,7 @@ pub async fn run_docker_guard_loop(
         if run_fence_reconcile_isolated(state.clone()).await {
             log_startup_isolation(&state, started.elapsed());
         }
+        state.startup.end();
         run_guard_pass_isolated(state.clone()).await;
         run_hold_direct_earners_isolated(state.clone()).await;
         run_failed_starts_isolated(state.clone()).await;
@@ -1053,7 +1065,15 @@ pub async fn run_docker_guard_loop(
     }
 
     loop {
-        if sleep_or_shutdown(&mut shutdown_rx, interval).await {
+        let pause = if docker_ready {
+            interval
+        } else if Instant::now() < startup_ends {
+            interval.min(STARTUP_DOCKER_POLL)
+        } else {
+            state.startup.end();
+            interval
+        };
+        if sleep_or_shutdown(&mut shutdown_rx, pause).await {
             break;
         }
         if !docker_ready {
@@ -1081,6 +1101,7 @@ pub async fn run_docker_guard_loop(
                 if run_fence_reconcile_isolated(state.clone()).await {
                     log_startup_isolation(&state, started.elapsed());
                 }
+                state.startup.end();
                 run_guard_pass_isolated(state.clone()).await;
                 run_hold_direct_earners_isolated(state.clone()).await;
                 run_failed_starts_isolated(state.clone()).await;

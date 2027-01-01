@@ -9,6 +9,7 @@ publish.workspace = true
 bytes = "1"
 cashpilot-browser-runtime = { path = "../browser-runtime" }
 cashpilot-config = { path = "../config" }
+cashpilot-desktop-instances = { path = "../desktop-instances" }
 cashpilot-socket-policy = { path = "../socket-policy" }
 cashpilot-store-worker = { path = "../store-worker" }
 http = "1"

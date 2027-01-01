@@ -28,9 +28,9 @@ if (!constLine) {
   console.error('FAIL: USAGE_DASH is not defined in app/static/js/app.js');
   process.exit(1);
 }
-const names = ['fmtBytes', 'usageRate', 'usageCpu', 'usageMem', 'usageLastIndex', 'usageLast', 'usagePeak', 'usageModel'];
+const names = ['fmtBytes', 'usageRate', 'usageCpu', 'usageMem', 'usageLastIndex', 'usageLast', 'usagePeak', 'usageModel', 'usageFoot'];
 const body = constLine[0] + names.map(grab).join('\n') +
-  '\nreturn {usageRate, usageCpu, usageMem, usageLast, usagePeak, usageModel};';
+  '\nreturn {usageRate, usageCpu, usageMem, usageLast, usagePeak, usageModel, usageFoot};';
 const fn = new Function(body)();
 
 let bad = 0;
@@ -65,6 +65,15 @@ check('no reading renders a dash', fn.usageRate(null) === '—' && fn.usageCpu(n
 check('rate renders per second', fn.usageRate(2 * MB) === '2.0 MB/s', fn.usageRate(2 * MB));
 check('memory over 1 GB renders in GB', fn.usageMem(2048) === '2.00 GB', fn.usageMem(2048));
 check('empty payload gives empty series', fn.usageModel({}).cpu.length === 0, '');
+
+const foot = (containers, container) => fn.usageFoot({container}, {containers});
+const down = {name: 'cashpilot-bitping', service: 'Bitping', no_counters: true, not_running: true};
+const onHost = {name: 'cashpilot-storj', service: 'Storj', no_counters: true, not_running: false};
+check('a container that is down is not put on the host network',
+  /leaves out Bitping while not running/.test(foot([down])) && !/host network/.test(foot([down])), foot([down]));
+check('its own graph says so too', /not running/.test(foot([down], down.name)) && !/host network/.test(foot([down], down.name)), foot([down], down.name));
+check('a host-network container still says host network',
+  /leaves out Storj: on the host network/.test(foot([onHost])) && !/not running/.test(foot([onHost])), foot([onHost]));
 
 if (bad) {
   console.error(`${bad} check(s) failed`);

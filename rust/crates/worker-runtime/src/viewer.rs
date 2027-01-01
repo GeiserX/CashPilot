@@ -197,6 +197,7 @@ mod tests {
             assert_eq!(body["AttachStdin"], true);
             assert_eq!(body["Tty"], false);
             assert_eq!(body["Cmd"], serde_json::json!(["relay"]));
+            assert_eq!(body["User"], "1000:1000");
             stream
                 .write_all(b"HTTP/1.1 201 Created\r\nContent-Length: 13\r\n\r\n{\"Id\":\"abc\"} ")
                 .await

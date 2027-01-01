@@ -802,16 +802,17 @@ const CP = (() => {
   function usageFoot(data, server) {
     if (data.container) {
       const c = server.containers.find(x => x.name === data.container);
-      return c && c.no_counters
-        ? t('app.usage.host_network_one')
-        : '';
+      if (!c || !c.no_counters) return '';
+      return c.not_running ? t('app.usage.not_running_one') : t('app.usage.host_network_one');
     }
-    const host = server.containers.filter(c => c.no_counters).map(c => c.service);
+    const host = server.containers.filter(c => c.no_counters && !c.not_running).map(c => c.service);
+    const down = server.containers.filter(c => c.no_counters && c.not_running).map(c => c.service);
     const parts = [t('app.usage.sum_note')];
     if (host.length) {
       const names = [...new Set(host)];
       parts.push(t('app.usage.host_network_some', { names: names.join(', '), n: names.length }));
     }
+    if (down.length) parts.push(t('app.usage.not_running_some', { names: [...new Set(down)].join(', ') }));
     return parts.join(' ');
   }
 
@@ -4662,7 +4663,7 @@ const CP = (() => {
       const statusText = eligibilityUnknown
         ? `<span class="claim-state ${stateClass}">${t('app.claim.cannot_tell')}</span>
            ${comparable ? '' : `<p class="claim-why">
-             ${t('app.claim.cannot_compare', { min: escapeHtml(String(co.min_amount_currency || t('app.claim.another_currency'))), currency: escapeHtml(String(currency)) })}
+             ${co.min_amount == null ? t('app.claim.payout_unverified') : t('app.claim.cannot_compare', { min: escapeHtml(String(co.min_amount_currency || t('app.claim.another_currency'))), currency: escapeHtml(String(currency)) })}
            </p>`}`
         : eligible
         ? `<span class="claim-state ${stateClass}">${t('app.claim.eligible')}</span>`
@@ -7906,7 +7907,7 @@ const CP = (() => {
   const INVITE_URL = 'https://cashpilot.club/download/';
 
   async function inviteFriend() {
-    const data = { title: 'CashPilotClub', text: t('settings.share.invite_message'), url: INVITE_URL };
+    const data = { title: 'CashPilot Club', text: t('settings.share.invite_message'), url: INVITE_URL };
     if (typeof navigator.share === 'function' && (typeof navigator.canShare !== 'function' || navigator.canShare(data))) {
       try {
         await navigator.share(data);
@@ -9195,7 +9196,10 @@ const CP = (() => {
   // repository becomes clickable; anything else is shown as text.
   function proxyPolicyLink(url) {
     const text = escapeHtml(url);
-    return String(url || '').startsWith('https://github.com/GeiserX/CashPilot/')
+    const link = String(url || '');
+    const ours = link.startsWith('https://github.com/GeiserX/CashPilot/')
+      || link.startsWith('https://github.com/GeiserX/CashPilot-Club/');
+    return ours && new URL(link).href === link
       ? `<a href="${text}" target="_blank" rel="noopener">${text}</a>`
       : text;
   }

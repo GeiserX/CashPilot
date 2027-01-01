@@ -634,8 +634,8 @@
 #                       and on its card. Anything else in this field counts as not_addressed.
 #     source: "https://provider.example/terms"      the page that was read
 #     checked_on: "2027-01-01"                      quoted date it was read
-#   one_per_household: true      (optional) the server accepts one browser with this extension,
-#     over all workers. Set it for every provider whose state is not_addressed.
+#   one_per_household: true      (optional) one for each household (the same public internet
+#     address). Set it for every provider whose state is not_addressed.
 #   home_connection_only: true   (optional) the provider does not accept or does not pay for a
 #     VPN and a data centre connection. The owner is told so.
 #   sign_in: (optional) where the extension keeps its sign-in, in chrome.storage.local. The

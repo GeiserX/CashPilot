@@ -518,7 +518,7 @@ const short = heatFixture({row: {...poolRow, monthly_gross: 0.1, expected: {esti
   credited_days: 3, credited_days_coin: 0.0000017, credited_days_usd: 0.099}}});
 await short.refresh();
 check('a few days of credit are compared with the estimate for the same days',
-  short.markup().includes('CashPilotClub has readings for 3 days: the pool credited $0.1, against about $0.099 expected for those days.')
+  short.markup().includes('CashPilot Club has readings for 3 days: the pool credited $0.1, against about $0.099 expected for those days.')
   && !short.markup().includes('in the last 30 days'), short.markup());
 const unpricedShort = heatFixture({row: {...poolRow, monthly_gross: 0.1, expected: {estimate: true, state: 'known',
   currency: 'BTC', hashrate_hs: 1.2e12, monthly_coin: 0.0000169, monthly_usd: null, source: 'mempool.space',
@@ -533,7 +533,7 @@ const unread = heatFixture({row: {...poolRow, monthly_gross: null, expected: {es
   currency: 'BTC', hashrate_hs: 5e14, monthly_coin: 0.007, monthly_usd: null, source: 'mempool.space'}}});
 await unread.refresh();
 check('no credit read yet is said, never shown as zero',
-  unread.markup().includes('CashPilotClub has not read what the pool credited yet.') && unread.markup().includes('(500.00 TH/s)')
+  unread.markup().includes('CashPilot Club has not read what the pool credited yet.') && unread.markup().includes('(500.00 TH/s)')
   && !unread.markup().includes('(about'), unread.markup());
 const failed = heatFixture({row: {...poolRow, expected: {estimate: true, state: 'unreachable', currency: 'BTC',
   hashrate_hs: 1.2e12, detail: 'ReadTimeout <x> while reading the network stats.'}}});
@@ -564,7 +564,7 @@ check('a fixed-price rent row shows no heat credit line', !rented.markup().inclu
 const unpricedRent = heatFixture({row: {...rentRow, billed_per_kwh: true, electricity_unknown: true}});
 await unpricedRent.refresh();
 check('a rent row with unknown electricity says so in the cost tooltip',
-  unpricedRent.markup().includes('without the electricity, which CashPilotClub cannot price yet'), unpricedRent.markup());
+  unpricedRent.markup().includes('without the electricity, which CashPilot Club cannot price yet'), unpricedRent.markup());
 check('a rent row with unknown electricity says its net is before electricity',
   unpricedRent.markup().includes('econ-before-power">' + t('fleet.econ.net_before_power'))
   && !rented.markup().includes('econ-before-power'), unpricedRent.markup());
@@ -1043,6 +1043,11 @@ check('an offline worker shows its stale proxy, fence and gVisor as unknown, nev
   !offlineLayers.includes('flag-ok') && offlineLayers.includes('Socket proxy: unknown')
   && offlineLayers.includes('LAN fence: unknown') && offlineLayers.includes('gVisor: unknown')
   && onlineLayers.includes('gVisor: installed'), offlineLayers);
+const earlyInfo = {docker_available: false, isolation: {mode: 'on', fence: {state: 'n/a'}}};
+const startingLayers = renderLayers({id: 7}, {...earlyInfo, starting: true}, true);
+check('a worker that is still starting says so for the fence', startingLayers.includes('LAN fence: still starting'), startingLayers);
+check('a started worker with no fence answer is still unknown', renderLayers({id: 7}, earlyInfo, true).includes('LAN fence: unknown')
+  && renderLayers({id: 7}, {...earlyInfo, starting: true}, false).includes('LAN fence: unknown'), '');
 check('an offline worker shows each earner\'s fence as unknown, not its last report',
   onlineLayers.includes('Honeygain</strong>: fenced') && !offlineLayers.includes('Honeygain</strong>: fenced')
   && offlineLayers.includes('Honeygain</strong>: fence unknown'), offlineLayers);

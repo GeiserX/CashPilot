@@ -1717,7 +1717,8 @@ fn plain_http_refusal(raw_url: &str) -> Option<String> {
     }
     let Ok(parsed) = url::Url::parse(trimmed) else {
         return Some(
-            "This worker's address cannot be parsed, so CashPilotClub sends it nothing.".to_owned(),
+            "This worker's address cannot be parsed, so CashPilot Club sends it nothing."
+                .to_owned(),
         );
     };
     let scheme = parsed.scheme();

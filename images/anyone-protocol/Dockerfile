@@ -3,9 +3,9 @@
 # user so it starts under CashPilot's hardening with no capabilities at all.
 # See README.md.
 #
-# debian:bookworm-slim, pinned to its multi-arch index (amd64, arm64). The
-# vendor publishes bookworm packages for amd64 and arm64 only.
-FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
+# debian:trixie-slim, pinned to its multi-arch index (amd64, arm64). The
+# vendor publishes trixie packages for amd64 and arm64 only.
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
 # anond is uid 100, gid 101: the ids the vendor image's `adduser --system`
 # gives it, so a volume that image wrote (identity keys included) stays
@@ -30,10 +30,17 @@ RUN export DEBIAN_FRONTEND=noninteractive \
 	&& apt-get update \
 	&& apt-get install -y --no-install-recommends ca-certificates \
 	&& echo "anon anon/terms boolean true" | debconf-set-selections \
-	&& echo "deb [signed-by=/etc/apt/keyrings/anon.asc] https://deb.en.anyone.tech anon-live-bookworm main" >/etc/apt/sources.list.d/anon.list \
+	&& echo "deb [signed-by=/etc/apt/keyrings/anon.asc] https://deb.en.anyone.tech anon-live-trixie main" >/etc/apt/sources.list.d/anon.list \
 	&& apt-get update \
 	&& apt-get install -y --no-install-recommends "anon=$(cat /opt/cashpilot-anyone/VERSION)" \
 	&& rm -rf /var/lib/apt/lists/* \
+	# A running relay needs neither apt nor the util-linux tools (mount, login
+	# and their libraries). They carry most of the base image's known CVEs, so
+	# remove them. dpkg still checks dependencies: the build fails if a package
+	# that stays needs one of these.
+	&& dpkg --purge --force-remove-essential --force-remove-protected \
+		apt libapt-pkg7.0 sqv util-linux bsdutils mount login \
+		liblastlog2-2 libsmartcols1 libmount1 libblkid1 libuuid1 libsqlite3-0 \
 	# The package's default anonrc is a client config. Leave /etc/anon empty,
 	# so a missing anonrc fails with a clear message instead of starting it.
 	&& rm -rf /etc/anon/* \

@@ -12,12 +12,15 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use axum::Router;
+use axum::extract::Request;
 use axum::http::StatusCode;
+use axum::middleware::{self, Next};
+use axum::response::Response;
 use cashpilot_desktop_instances::{
     DesktopInstance, ExtensionState, InstanceId, InstanceStatus, Provider, SecurityScorecard,
 };
 use cashpilot_desktop_instances_api::{
-    self as instances, CreateDesktop, DesktopFleet, DesktopRuntime, Profile, RuntimeError,
+    self as instances, CreateDesktop, DesktopFleet, DesktopRuntime, Profile, REFUSAL, RuntimeError,
     SetExtensions, UpdateDesktop,
 };
 use cashpilot_desktop_stream_api::Viewers;
@@ -26,7 +29,10 @@ use reqwest::Method;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use crate::worker_proxy::{ApiError, proxy_to_worker, try_worker, try_workers};
+use crate::worker_proxy::{
+    ApiError, ApiErrorKind, proxy_to_worker, reason as reason_text, tr, try_worker, try_workers,
+    worker_failure_text,
+};
 use limits::{Change, Reserved, Rules, Writes};
 
 /// A worker answers these at once: pulls and starts go on in the background there. A stop or a
@@ -34,7 +40,26 @@ use limits::{Change, Reserved, Rules, Writes};
 const ANSWER_WAIT: Duration = Duration::from_secs(60);
 /// For the other workers, before a rule is checked.
 const LOOK_WAIT: Duration = Duration::from_secs(5);
-const LOCALE: &str = "en";
+
+tokio::task_local! {
+    /// The language of whoever sent the request.
+    static LOCALE: String;
+}
+
+fn locale() -> String {
+    LOCALE
+        .try_with(Clone::clone)
+        .unwrap_or_else(|_| "en".into())
+}
+
+fn say(key: &str, params: Value) -> String {
+    tr(&locale(), key, params)
+}
+
+async fn in_their_language(request: Request, next: Next) -> Response {
+    let locale = crate::live_routes::resolve_locale(request.headers());
+    LOCALE.scope(locale.into(), next.run(request)).await
+}
 
 /// Every browser route of the dashboard. Both crates check the role again for themselves.
 pub fn routes(store: Arc<ServerStore>, viewers: Viewers) -> Router {
@@ -44,6 +69,7 @@ pub fn routes(store: Arc<ServerStore>, viewers: Viewers) -> Router {
         writes: Arc::default(),
         rules: provider,
     }))
+    .layer(middleware::from_fn(in_their_language))
 }
 
 fn provider(slug: &str) -> Option<Provider> {
@@ -53,9 +79,7 @@ fn provider(slug: &str) -> Option<Provider> {
 }
 
 fn too_old() -> RuntimeError {
-    RuntimeError::Conflict(
-        "This worker is older than 4.1 and cannot run browsers. Update it first".into(),
-    )
+    RuntimeError::Conflict(say("api.browser_worker_too_old", json!({})).into())
 }
 
 fn now() -> i64 {
@@ -85,7 +109,9 @@ impl DesktopFleet for Fleet {
                 worker_id,
                 wait: ANSWER_WAIT,
             })),
-            Ok(None) => Err(RuntimeError::NotFound("That worker".into())),
+            Ok(None) => Err(RuntimeError::NotFound(
+                say("api.worker_not_found", json!({})).into(),
+            )),
             Err(err) => Err(problem(err)),
         }
     }
@@ -101,27 +127,51 @@ struct Remote {
     wait: Duration,
 }
 
+/// The worker's reason, in the language of the page. A newer worker can have one that this
+/// server does not know.
+fn in_words(reason: &Value) -> String {
+    reason_text(&locale(), reason).unwrap_or_else(|| say("api.browser_unknown_reason", json!({})))
+}
+
+/// What a worker may say in a refusal. Its text stays on the worker: only a reason goes on.
+pub(crate) fn safe_refusal(detail: &serde_json::Map<String, Value>) -> Option<Value> {
+    let code = detail.get("code")?.as_str()?;
+    let params = detail.get("params")?.as_object()?;
+    let short = |value: &Value| value.is_number() || value.as_str().is_some_and(|s| s.len() < 2000);
+    (code.len() < 100 && params.len() < 10 && params.values().all(short))
+        .then(|| json!({ "error": REFUSAL, "code": code, "params": params }))
+}
+
 fn problem(err: ApiError) -> RuntimeError {
-    let text = err
-        .detail
-        .as_str()
-        .or_else(|| err.detail.get("message").and_then(Value::as_str))
-        .unwrap_or("The worker refused this")
-        .to_owned();
+    let text = if err.detail["error"] == REFUSAL {
+        in_words(&err.detail)
+    } else if err.outcome_unknown {
+        say("api.browser_worker_silent", json!({}))
+    } else if err.worker_text
+        || err.kind == Some(ApiErrorKind::WorkerFailed)
+        || err.detail == worker_failure_text(err.status.as_u16())
+    {
+        // Something else than our route answered there.
+        say("api.browser_unknown_reason", json!({}))
+    } else if err.status == StatusCode::INTERNAL_SERVER_ERROR {
+        say("api.browser_database", json!({}))
+    } else {
+        match err.detail.as_str() {
+            Some(text) => text.to_owned(),
+            None => say("api.browser_unknown_reason", json!({})),
+        }
+    };
+    let words = text.into();
     match err.status {
         StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY => {
-            RuntimeError::InvalidInput(text)
+            RuntimeError::InvalidInput(words)
         }
-        // The worker's sentence is whole, and this error adds the end of it again.
-        StatusCode::NOT_FOUND => {
-            let what = text.strip_suffix(" was not found").unwrap_or(&text);
-            RuntimeError::NotFound(what.to_owned())
-        }
-        StatusCode::CONFLICT => RuntimeError::Conflict(text),
+        StatusCode::NOT_FOUND => RuntimeError::NotFound(words),
+        StatusCode::CONFLICT => RuntimeError::Conflict(words),
         StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT => {
-            RuntimeError::Unavailable(text)
+            RuntimeError::Unavailable(words)
         }
-        _ => RuntimeError::Internal(text),
+        _ => RuntimeError::Internal(words),
     }
 }
 
@@ -141,15 +191,13 @@ impl Remote {
             None,
             body,
             None,
-            LOCALE,
+            &locale(),
             self.wait,
         )
         .await
         .map_err(problem)?;
         serde_json::from_value(answer).map_err(|_| {
-            RuntimeError::Unavailable(
-                "The worker's answer about its browsers is not readable".into(),
-            )
+            RuntimeError::Unavailable(say("api.browser_answer_unreadable", json!({})).into())
         })
     }
 
@@ -162,7 +210,7 @@ impl Remote {
     ) -> Result<DesktopInstance, RuntimeError> {
         let desktop = self.call(method, path, body).await?;
         limits::store_one(&self.store, &self.writes, self.worker_id, &desktop, None)?;
-        Ok(self.with_our_providers(desktop))
+        self.for_the_page(desktop)
     }
 
     /// Asks the worker for its browsers and keeps the answer. `None`: a worker from before 4.1,
@@ -253,7 +301,7 @@ impl Remote {
                     &desktop,
                     Some(&reserved),
                 )?;
-                Ok(self.with_our_providers(desktop))
+                self.for_the_page(desktop)
             }
             // No answer: the worker may still do it, so the change goes on counting.
             Err(err @ RuntimeError::Unavailable(_)) => Err(err),
@@ -265,14 +313,20 @@ impl Remote {
         }
     }
 
-    /// The page shows what the server's catalog says about a provider, and not the worker's.
-    fn with_our_providers(&self, mut desktop: DesktopInstance) -> DesktopInstance {
+    /// The page shows what the server's catalog says about a provider, and not the worker's. And
+    /// only the server knows who else is in the household.
+    fn for_the_page(&self, mut desktop: DesktopInstance) -> Result<DesktopInstance, RuntimeError> {
         for extension in &mut desktop.extensions {
             if let Some(provider) = (self.rules)(&extension.slug) {
                 extension.provider = provider;
             }
         }
-        desktop
+        if let Some(reason) = desktop.status_reason.take() {
+            desktop.status_detail = Some(in_words(&reason));
+        }
+        let found = limits::warnings(&self.store, self.rules, self.worker_id, &desktop)?;
+        desktop.warnings.extend(found);
+        Ok(desktop)
     }
 
     fn remembered(&self, why: &str) -> Result<Vec<DesktopInstance>, RuntimeError> {
@@ -298,6 +352,7 @@ impl Remote {
                     name,
                     status: InstanceStatus::Error,
                     status_detail: Some(why.to_owned()),
+                    status_reason: None,
                     route: proxy_id
                         .map_or(cashpilot_desktop_instances::Route::Fenced, |proxy_id| {
                             cashpilot_desktop_instances::Route::Proxy { proxy_id }
@@ -307,6 +362,7 @@ impl Remote {
                     security: None,
                     chrome_version: None,
                     update_available: false,
+                    warnings: Vec::new(),
                 })
             })
             .collect())
@@ -318,7 +374,7 @@ impl DesktopRuntime for Remote {
     async fn list(&self) -> Result<Vec<DesktopInstance>, RuntimeError> {
         let all = match self.refresh(None).await {
             Err(RuntimeError::Unavailable(why)) => {
-                let known = self.remembered(&why)?;
+                let known = self.remembered(&why.text)?;
                 if known.is_empty() {
                     return Err(RuntimeError::Unavailable(why));
                 }
@@ -326,15 +382,12 @@ impl DesktopRuntime for Remote {
             }
             all => all?.ok_or_else(too_old)?,
         };
-        Ok(all
-            .into_iter()
-            .map(|one| self.with_our_providers(one))
-            .collect())
+        all.into_iter().map(|one| self.for_the_page(one)).collect()
     }
 
     async fn get(&self, id: &InstanceId) -> Result<DesktopInstance, RuntimeError> {
         let desktop = self.call(Method::GET, &format!("/{id}"), None).await?;
-        Ok(self.with_our_providers(desktop))
+        self.for_the_page(desktop)
     }
 
     async fn create(&self, mut request: CreateDesktop) -> Result<DesktopInstance, RuntimeError> {
@@ -425,7 +478,7 @@ impl DesktopRuntime for Remote {
             Some(&query),
             None,
             None,
-            LOCALE,
+            &locale(),
             ANSWER_WAIT,
         )
         .await;
@@ -437,7 +490,7 @@ impl DesktopRuntime for Remote {
                 Err(RuntimeError::NotFound(_)) => {}
                 Ok(_) => {
                     return Err(RuntimeError::Unavailable(
-                        "The worker still has this browser".into(),
+                        say("api.browser_still_there", json!({})).into(),
                     ));
                 }
                 Err(err) => return Err(err),

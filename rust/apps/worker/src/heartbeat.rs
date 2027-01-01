@@ -1165,6 +1165,8 @@ async fn post_heartbeat(
 
 /// Send a single heartbeat to `CASHPILOT_UI_URL/api/workers/heartbeat`, or to the fleet port (`app/worker_api.py:_send_heartbeat`).
 pub async fn send_heartbeat(state: &Arc<WorkerState>) -> HeartbeatOutcome {
+    // Asked before the look at Docker: a start that ends after that look sends another report.
+    let starting = state.startup.note_report();
     let ping = state.docker.ping().await;
     state.record_ping_result(&ping);
     let (containers, containers_listed) = if ping.is_ok() {
@@ -1230,6 +1232,9 @@ pub async fn send_heartbeat(state: &Arc<WorkerState>) -> HeartbeatOutcome {
         egress_ip,
     )
     .await;
+    if starting {
+        payload["system_info"]["starting"] = json!(true);
+    }
     if let Some(activity_window) = pending_activity
         && let Some(obj) = payload.as_object_mut()
     {

@@ -35,7 +35,7 @@ RUST_REASON_CALL = re.compile(r"""HeldReason::coded\(\s*"(reason\.[^"]+)"\s*,"""
 RUST_SERVER_API_KEY = re.compile(r'"(api\.(?!(?:ipapi\.is|abuseipdb\.com)")[a-z0-9_]+(?:\.[a-z0-9_]+)*)"')
 # Keys the Rust worker's isolation check asks for.
 RUST_ISOLATION_KEY = re.compile(r'"(isolation_check\.[a-z0-9_]+(?:\.[a-z0-9_]+)*)"')
-# What the browsers page says about a provider's terms (rust/crates/desktops-ui).
+# What the browsers page and the browser routes say about a provider's terms.
 RUST_DESKTOPS_TERMS_KEY = re.compile(r'"(desktops\.terms\.[a-z_]+)"')
 # Any t( that is not a lone literal key: t(key), t(`a.${b}`), t('a.' ~ b), t('a' + b).
 ANY_CALL = re.compile(r"""(?<![\w$])t\((?!\s*\))(?!\s*(['"])[^'"]+\1\s*[,)])""")
@@ -87,8 +87,9 @@ def _scan() -> tuple[set[str], list[str]]:
     for path in sorted((ROOT / "rust/apps/server/src").rglob("*.rs")):
         text = path.read_text(encoding="utf-8")
         used.update(m.group(1) for m in RUST_SERVER_API_KEY.finditer(text))
-    page = (ROOT / "rust/crates/desktops-ui/src/lib.rs").read_text(encoding="utf-8")
-    used.update(m.group(1) for m in RUST_DESKTOPS_TERMS_KEY.finditer(page))
+    for crate in ("desktops-ui", "desktop-instances-api"):
+        text = (ROOT / f"rust/crates/{crate}/src/lib.rs").read_text(encoding="utf-8")
+        used.update(m.group(1) for m in RUST_DESKTOPS_TERMS_KEY.finditer(text))
     return used, dynamic
 
 

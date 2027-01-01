@@ -933,6 +933,12 @@ async fn multi_copy_replacement_requires_group_approval_and_moves_copies() {
         let mut g = h.fake.lock().unwrap();
         g.containers.get_mut(&t_old_id).unwrap().host_config["RestartPolicy"] =
             json!({"Name": "unless-stopped"});
+        // A copy takes nothing of this over: only a browser may have the browser's filter.
+        let filter = cashpilot_socket_policy::BROWSER_SECCOMP_PROFILE;
+        for earner in [&hg_id, &ea_id] {
+            g.containers.get_mut(earner).unwrap().host_config["SecurityOpt"] =
+                json!(["no-new-privileges:true", format!("seccomp={filter}")]);
+        }
     }
 
     // Start-checked with only honeygain approved -> 409 confirm_proxy_start_targets with HMAC!

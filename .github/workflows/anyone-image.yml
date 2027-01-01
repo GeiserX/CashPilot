@@ -8,7 +8,7 @@ name: Anyone Protocol image
 #   vendor image created), run anon --version on arm64. Pushes nothing.
 # - push to main: the same tests, then publish <anon version> and
 #   <anon version>-r<revision>.
-# - schedule (weekly): read the newest anon in the vendor's live bookworm
+# - schedule (weekly): read the newest anon in the vendor's live trixie
 #   repository; when it moved, run the same tests on the bumped pin and open a
 #   PR with it.
 
@@ -245,7 +245,7 @@ jobs:
           commit-message: "chore(anyone-image): pin anon ${{ steps.bump.outputs.to }}"
           title: "chore(anyone-image): pin anon ${{ steps.bump.outputs.to }}, the newest live release (was ${{ steps.bump.outputs.from }})"
           body: |
-            The vendor's live bookworm repository now serves anon `${{ steps.bump.outputs.to }}`; the image pins `${{ steps.bump.outputs.from }}`.
+            The vendor's live trixie repository now serves anon `${{ steps.bump.outputs.to }}`; the image pins `${{ steps.bump.outputs.from }}`.
 
             This moves the pin. apt installs it only after checking the repository signature against the committed key, so the package is the vendor's.
 

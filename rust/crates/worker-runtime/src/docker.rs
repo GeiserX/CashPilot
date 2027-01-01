@@ -19,6 +19,9 @@ use tokio::net::TcpStream;
 use tokio::time::timeout;
 use url::Url;
 
+use cashpilot_desktop_instances::InstanceId;
+use cashpilot_socket_policy::BROWSER_VIEWER_COMMAND;
+
 use crate::viewer::ExecStream;
 
 pub const DEFAULT_DOCKER_HOST: &str = "unix:///var/run/docker.sock";
@@ -181,6 +184,36 @@ impl fmt::Display for DockerError {
 
 impl std::error::Error for DockerError {}
 
+/// Keeps the browser's system call filter, its label and its viewer command away from every
+/// other container. The socket proxy allows them and cannot tell which image they are for.
+fn refuse_browser_rights(path: &str, body: &Value) -> Result<(), DockerError> {
+    let refused = |why: String| Err(DockerError::Protocol(why));
+    let path = path.split('?').next().unwrap_or(path);
+    if path.ends_with("/containers/create") {
+        if let Err(err) = cashpilot_browser_runtime::refuse_browser_profile(body) {
+            return refused(err.to_string());
+        }
+        let label = cashpilot_browser_runtime::LABEL_BROWSER;
+        if body["Labels"].get(label).is_some() {
+            return refused(format!("only a browser gets the label {label}"));
+        }
+    }
+    if path.ends_with("/exec") {
+        let viewer = BROWSER_VIEWER_COMMAND[0]
+            .rsplit('/')
+            .next()
+            .unwrap_or_default();
+        let words = match &body["Cmd"] {
+            Value::Array(words) => words.iter().filter_map(Value::as_str).collect(),
+            other => Vec::from_iter(other.as_str()),
+        };
+        if words.iter().any(|word| word.contains(viewer)) {
+            return refused("only a browser's viewer runs the viewer command".into());
+        }
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone)]
 pub struct DockerResponse {
     pub status: u16,
@@ -286,13 +319,11 @@ impl DockerClient {
         path_and_query: &str,
         json_body: Option<&Value>,
     ) -> Result<DockerResponse, DockerError> {
-        // Every JSON request passes here. Only `create_browser` goes round it.
+        // Every JSON request passes here. Only `create_browser` and `browser_viewer` go round it.
         if method == Method::POST
-            && path_and_query.starts_with("/containers/create")
             && let Some(body) = json_body
         {
-            cashpilot_browser_runtime::refuse_browser_profile(body)
-                .map_err(|err| DockerError::Protocol(err.to_string()))?;
+            refuse_browser_rights(path_and_query, body)?;
         }
         let (payload, content_type) = if let Some(val) = json_body {
             (
@@ -381,23 +412,44 @@ impl DockerClient {
             .map_err(|e| DockerError::Protocol(e.to_string()))
     }
 
-    /// Start `cmd` in a running container with both its input and its output attached.
-    pub async fn exec_stream(
+    /// Connect to the display of a running browser. The only exec that may run the viewer
+    /// command, so it takes the browser's id and looks at the container itself.
+    pub async fn browser_viewer(&self, id: &InstanceId) -> Result<ExecStream, DockerError> {
+        let name = cashpilot_browser_runtime::container_name(id);
+        let container = self.inspect_container(&name).await?;
+        let config = &container["Config"];
+        let labels = &config["Labels"];
+        let ours = labels["cashpilot.deployed-by"] == "worker"
+            && labels[cashpilot_browser_runtime::LABEL_BROWSER] == id.as_str()
+            && config["User"] == cashpilot_browser_runtime::USER;
+        let (true, Some(container_id)) = (ours, container["Id"].as_str()) else {
+            return Err(DockerError::Protocol(format!(
+                "{name} is not a browser of this worker"
+            )));
+        };
+        self.exec_stream(container_id, BROWSER_VIEWER_COMMAND).await
+    }
+
+    /// Start `cmd` as the browser's user with both its input and its output attached.
+    pub(crate) async fn exec_stream(
         &self,
         id_or_name: &str,
         cmd: &[&str],
     ) -> Result<ExecStream, DockerError> {
-        let exec_id = self
-            .exec_create_with(
-                id_or_name,
-                &serde_json::json!({
-                    "AttachStdin": true,
-                    "AttachStdout": true,
-                    "Tty": false,
-                    "Cmd": cmd,
-                }),
-            )
-            .await?;
+        let body = serde_json::json!({
+            "AttachStdin": true,
+            "AttachStdout": true,
+            "Tty": false,
+            "User": cashpilot_browser_runtime::USER,
+            "Cmd": cmd,
+        })
+        .to_string();
+        let path = format!("/containers/{}/exec", encode_path_segment(id_or_name));
+        let create = self.send_raw_once(Method::POST, &path, body.into(), Some("application/json"));
+        let answer = timeout(self.timeout, create)
+            .await
+            .map_err(|_| DockerError::Timeout)??;
+        let exec_id = Self::created_exec(answer, id_or_name)?;
         let body = serde_json::json!({"Detach": false, "Tty": false}).to_string();
         let req = Request::builder()
             .method(Method::POST)
@@ -1355,29 +1407,18 @@ impl DockerClient {
         id_or_name: &str,
         cmd: &[String],
     ) -> Result<String, DockerError> {
-        self.exec_create_with(
-            id_or_name,
-            &serde_json::json!({
-                "AttachStdout": true,
-                "AttachStderr": true,
-                "Cmd": cmd,
-            }),
-        )
-        .await
+        let body = serde_json::json!({
+            "AttachStdout": true,
+            "AttachStderr": true,
+            "Cmd": cmd,
+        });
+        let path = format!("/containers/{}/exec", encode_path_segment(id_or_name));
+        let answer = self.request(Method::POST, &path, Some(&body)).await?;
+        Self::created_exec(answer, id_or_name)
     }
 
-    async fn exec_create_with(
-        &self,
-        id_or_name: &str,
-        body: &Value,
-    ) -> Result<String, DockerError> {
-        let seg = encode_path_segment(id_or_name);
-        let path = format!("/containers/{seg}/exec");
-        let resp = Self::check_status(
-            self.request(Method::POST, &path, Some(body)).await?,
-            id_or_name,
-        )?;
-        let value = resp.json()?;
+    fn created_exec(answer: DockerResponse, id_or_name: &str) -> Result<String, DockerError> {
+        let value = Self::check_status(answer, id_or_name)?.json()?;
         let id = value
             .get("Id")
             .and_then(Value::as_str)

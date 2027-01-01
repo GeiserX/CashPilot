@@ -203,6 +203,21 @@ impl WorkerRecord {
             .unwrap_or_default()
     }
 
+    /// The worker's last report came before its Docker answered, so it lists no feature that
+    /// needs Docker. Such a worker is not too old: this is what to answer instead. One that went
+    /// away before its next report is offline, and waiting does not help.
+    pub(crate) fn starting_refusal(&self, lang: &str) -> Option<ApiError> {
+        if self.system_info["starting"] != true || self.system_info["docker_available"] == true {
+            return None;
+        }
+        let (status, key) = if self.status == "online" {
+            (StatusCode::CONFLICT, "api.worker_still_starting")
+        } else {
+            (StatusCode::SERVICE_UNAVAILABLE, "api.worker_offline")
+        };
+        Some(ApiError::new(status, tr(lang, key, Value::Null)))
+    }
+
     pub fn arch(&self) -> Option<&str> {
         self.system_info.get("arch").and_then(Value::as_str)
     }
@@ -626,6 +641,9 @@ fn safe_worker_detail(body: &Value) -> Option<Value> {
             "expected_containers": targets,
             "group_approval": proof,
         }));
+    }
+    if error == cashpilot_desktop_instances_api::REFUSAL {
+        return crate::desktops::safe_refusal(detail);
     }
     if error == "proxied_copy_stopped" {
         return Some(json!({

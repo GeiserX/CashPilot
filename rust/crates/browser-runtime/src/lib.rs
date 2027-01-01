@@ -16,6 +16,8 @@ pub const IMAGE_REPO: &str = "drumsergio/cashpilot-browser-chrome";
 pub const LABEL_BROWSER: &str = "cashpilot.browser";
 /// The image label that holds Chrome's version.
 pub const LABEL_CHROME_VERSION: &str = "io.cashpilot.chrome-version";
+/// The user of the browser and of everything that runs in its container. Never root.
+pub const USER: &str = "1000:1000";
 pub const PROFILE_DIR: &str = "/data/profile";
 /// Gate 0 ran the browser with this much, and no swap on top.
 pub const MIN_MEMORY_MB: u32 = 850;
@@ -134,7 +136,7 @@ pub fn create_body(spec: &BrowserSpec) -> Result<Value, SpecError> {
     }
     let mut body = json!({
         "Image": spec.image,
-        "User": "1000:1000",
+        "User": USER,
         "Labels": {
             "cashpilot.managed": "true",
             "cashpilot.deployed-by": "worker",
@@ -159,8 +161,10 @@ fn start_url(raw: &str) -> Result<String, SpecError> {
 /// Call this on the create body of every container that is not a browser. The socket proxy
 /// allows the browser's wider system call filter and cannot tell which image it is for.
 pub fn refuse_browser_profile(body: &Value) -> Result<(), SpecError> {
-    let Some(options) = body.pointer("/HostConfig/SecurityOpt") else {
-        return Ok(());
+    let host = docker_field(body, "HostConfig")?;
+    let options = match host {
+        Some(host) => docker_field(host, "SecurityOpt")?,
+        None => None,
     };
     let inline = |option: &Value| {
         // Docker takes `=` and the old `:`. A value that is not text is refused as well.
@@ -172,9 +176,32 @@ pub fn refuse_browser_profile(body: &Value) -> Result<(), SpecError> {
             .is_some_and(|profile| !matches!(profile, "default" | "builtin"))
     };
     match options {
-        Value::Null => Ok(()),
-        Value::Array(options) if !options.iter().any(inline) => Ok(()),
+        None | Some(Value::Null) => Ok(()),
+        Some(Value::Array(options)) if !options.iter().any(inline) => Ok(()),
         _ => Err(SpecError::BrowserProfileElsewhere),
+    }
+}
+
+/// The value Docker reads for `name`. Docker takes a key in any case, so two spellings of one
+/// key are refused: nobody can say which one counts.
+fn docker_field<'a>(object: &'a Value, name: &str) -> Result<Option<&'a Value>, SpecError> {
+    // Upper case first: Go also folds letters such as `\u{17f}`, an old form of `s`.
+    let fold = |key: &str| -> String {
+        key.chars()
+            .flat_map(char::to_uppercase)
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    let wanted = fold(name);
+    let mut found = object
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(key, _)| fold(key) == wanted)
+        .map(|(_, value)| value);
+    match (found.next(), found.next()) {
+        (_, Some(_)) => Err(SpecError::BrowserProfileElsewhere),
+        (one, None) => Ok(one),
     }
 }
 

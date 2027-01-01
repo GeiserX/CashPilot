@@ -753,12 +753,12 @@ class TestApiDeploy:
             (
                 "?worker_id=2",
                 "online",
-                "This device only reports to CashPilotClub, so the server cannot deploy to it or control it. Add services in the CashPilotClub app on that device, or pick a Docker worker.",
+                "This device only reports to CashPilot Club, so the server cannot deploy to it or control it. Add services in the CashPilot Club app on that device, or pick a Docker worker.",
             ),
             (
                 "?worker_id=2",
                 "offline",
-                "This device only reports to CashPilotClub, so the server cannot deploy to it or control it. Add services in the CashPilotClub app on that device, or pick a Docker worker.",
+                "This device only reports to CashPilot Club, so the server cannot deploy to it or control it. Add services in the CashPilot Club app on that device, or pick a Docker worker.",
             ),
         ],
     )

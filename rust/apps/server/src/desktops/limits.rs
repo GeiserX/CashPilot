@@ -1,26 +1,31 @@
 //! The rules of the providers that ask for one device per household or for a home connection, and
 //! the copy of each worker's browsers that they are checked against.
 //!
-//! A household is one public address, the one each worker's machine reports. When an address is
-//! not known, two workers count as one household. A browser behind a proxy belongs to the
+//! A household is one public IPv4 address, the one each worker's machine reports, or one IPv6 /64
+//! network for machines that report only IPv6. When two addresses are not known or cannot be
+//! compared, the two workers count as one household. A browser behind a proxy belongs to the
 //! household of its machine.
 //!
 //! A change is first written here as `pending`, in the same transaction as the check, and then
 //! sent to the worker. Until the worker's answer is known, both the old and the new state count.
 
 use std::collections::BTreeSet;
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use cashpilot_desktop_instances::{DesktopInstance, InstanceId, InstanceStatus, Provider, Route};
-use cashpilot_desktop_instances_api::RuntimeError;
+use cashpilot_desktop_instances_api::{
+    HOUSEHOLD_ADDRESS_UNKNOWN, HOUSEHOLD_ADDRESSES_UNKNOWN, HOUSEHOLD_BROWSER, HOUSEHOLD_CONTAINER,
+    HOUSEHOLD_REFUSED, HOUSEHOLD_SAME_ADDRESS, HOUSEHOLD_SILENT, PROXY_REFUSED, RuntimeError,
+};
 use cashpilot_store_server::ServerStore;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::fleet_bridge::public_ipv4;
+use super::say;
+use crate::ip_checks::public_exit_ip;
 use crate::s6a_support::{container_slug, proxied_entries};
 
 /// The provider of a service whose extension may run in a browser, from the server's catalog.
@@ -72,11 +77,13 @@ pub(super) enum Change<'a> {
 }
 
 pub(super) fn database(err: rusqlite::Error) -> RuntimeError {
-    RuntimeError::Internal(format!("The database could not be used: {err}"))
+    eprintln!("WARNING: The browsers could not be read or saved: {err}");
+    RuntimeError::Internal(say("api.browser_database", json!({})).into())
 }
 
 fn not_found(id: &InstanceId) -> RuntimeError {
-    RuntimeError::NotFound(format!("The browser {id}"))
+    let id = json!({ "browser": id.as_str() });
+    RuntimeError::NotFound(say("api.browser_not_found", id).into())
 }
 
 fn proxy_of(route: Route) -> Option<i64> {
@@ -98,11 +105,37 @@ fn pending(raw: Option<String>) -> Option<Pending> {
     serde_json::from_str(&raw?).ok()
 }
 
+/// What the machines of one home have in common. Behind one IPv6 line each has an address of its
+/// own, so only the network counts there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Address {
+    V4(Ipv4Addr),
+    V6Network(u64),
+}
+
+impl Address {
+    fn of(system_info: &Value) -> Option<Self> {
+        match public_exit_ip(system_info.get("egress_ip"))?.parse().ok()? {
+            IpAddr::V4(ip) => Some(Self::V4(ip)),
+            IpAddr::V6(ip) => Some(Self::V6Network((u128::from(ip) >> 64) as u64)),
+        }
+    }
+
+    /// `None` when they cannot be compared: an IPv4 and an IPv6 address can be one line.
+    fn same(self, other: Self) -> Option<bool> {
+        match (self, other) {
+            (Self::V4(mine), Self::V4(theirs)) => Some(mine == theirs),
+            (Self::V6Network(mine), Self::V6Network(theirs)) => Some(mine == theirs),
+            _ => None,
+        }
+    }
+}
+
 struct Worker {
     id: i64,
     name: String,
     /// The machine's public address, from its last report. Also while it is off.
-    address: Option<Ipv4Addr>,
+    address: Option<Address>,
     /// The slugs of its containers, the ones behind a proxy included.
     containers: Vec<String>,
 }
@@ -119,7 +152,7 @@ fn workers(db: &Connection) -> rusqlite::Result<Vec<Worker>> {
         Ok(Worker {
             id: row.get(0)?,
             name: row.get(1)?,
-            address: public_ipv4(info.get("egress_ip")).and_then(|ip| ip.parse().ok()),
+            address: Address::of(&info),
             containers: direct
                 .chain(&proxied_entries(&info))
                 .map(container_slug)
@@ -172,44 +205,58 @@ fn household_problem(
         .iter()
         .find(|worker| worker.id == worker_id)
         .and_then(|worker| worker.address);
-    let mut silent = None;
+    let mut silent: Option<String> = None;
     for other in &workers {
-        let why_one = match (mine, other.address) {
-            _ if other.id == worker_id => "",
-            (Some(mine), Some(theirs)) if mine != theirs => continue,
-            (Some(_), Some(_)) => " They share one public address.",
-            _ => {
-                " The public address of one of the two workers is not known, so they count as \
-                 one household."
+        let same = mine
+            .zip(other.address)
+            .and_then(|(mine, theirs)| mine.same(theirs));
+        let why_one = match same {
+            _ if other.id == worker_id => String::new(),
+            Some(false) => continue,
+            Some(true) => say(HOUSEHOLD_SAME_ADDRESS, json!({})),
+            None => {
+                let mut without_ipv4 = workers
+                    .iter()
+                    .filter(|one| one.id == worker_id || one.id == other.id)
+                    .filter(|one| !matches!(one.address, Some(Address::V4(_))))
+                    .map(|one| &one.name);
+                match (without_ipv4.next(), without_ipv4.next()) {
+                    (Some(worker), Some(other)) => say(
+                        HOUSEHOLD_ADDRESSES_UNKNOWN,
+                        json!({ "worker": worker, "other": other }),
+                    ),
+                    (worker, _) => say(HOUSEHOLD_ADDRESS_UNKNOWN, json!({ "worker": worker })),
+                }
             }
         };
         let browser = browsers_with(db, other.id, slug)?
             .into_iter()
             .find(|(other_id, _)| other.id != worker_id || other_id != id.as_str())
-            .map(|(_, name)| format!("the browser \"{name}\" on {}", other.name));
+            .map(|(_, name)| {
+                let who = json!({ "browser": name, "worker": other.name });
+                say(HOUSEHOLD_BROWSER, who)
+            });
         let container = other
             .containers
             .iter()
             .any(|one| one == slug)
-            .then(|| format!("its container on {}", other.name));
-        if let Some(user) = browser.or(container) {
-            return Ok(Some(format!(
-                "{} allows one device per household, and {user} already uses it.{why_one}",
-                provider.name
-            )));
+            .then(|| say(HOUSEHOLD_CONTAINER, json!({ "worker": other.name })));
+        let refusal = |who: String| {
+            let first = say(HOUSEHOLD_REFUSED, json!({ "name": provider.name }));
+            [first, who, why_one.clone()]
+                .join(" ")
+                .trim_end()
+                .to_owned()
+        };
+        if let Some(who) = browser.or(container) {
+            return Ok(Some(refusal(who)));
         }
-        if answered.is_some_and(|answered| !answered.contains(&other.id)) {
-            silent.get_or_insert((&other.name, why_one));
+        if silent.is_none() && answered.is_some_and(|answered| !answered.contains(&other.id)) {
+            let who = say(HOUSEHOLD_SILENT, json!({ "worker": other.name }));
+            silent = Some(refusal(who));
         }
     }
-    Ok(silent.map(|(name, why_one)| {
-        format!(
-            "{} allows one device per household, and the worker {name} does not answer, so it may \
-             have one already.{why_one} Start {name} again, or remove it from CashPilotClub if \
-             it is gone.",
-            provider.name
-        )
-    }))
+    Ok(silent)
 }
 
 /// What the page says on a browser whose household has a second one by now, for example after
@@ -237,11 +284,8 @@ pub(super) fn warnings(
 
 fn home_connection(provider: &Provider, proxy_id: Option<i64>) -> Result<(), RuntimeError> {
     if provider.home_connection_only && proxy_id.is_some() {
-        return Err(RuntimeError::Conflict(format!(
-            "{} accepts only a home connection, so its extension cannot run in a browser that \
-             uses a proxy",
-            provider.name
-        )));
+        let name = json!({ "name": provider.name });
+        return Err(RuntimeError::Conflict(say(PROXY_REFUSED, name).into()));
     }
     Ok(())
 }
@@ -270,9 +314,8 @@ pub(super) fn reserve(
             } => {
                 let id = match id {
                     Some(id) if row(&tx, worker_id, id)?.is_some() => {
-                        return Err(RuntimeError::Conflict(format!(
-                            "The browser {id} exists already"
-                        )));
+                        let id = json!({ "browser": id.as_str() });
+                        return Err(RuntimeError::Conflict(say("api.browser_exists", id).into()));
                     }
                     Some(id) => (*id).clone(),
                     None => free_id(&tx, worker_id)?,
@@ -284,7 +327,7 @@ pub(super) fn reserve(
                 let old = row(&tx, worker_id, id)?.ok_or_else(|| not_found(id))?;
                 if old.busy {
                     return Err(RuntimeError::Conflict(
-                        "Another change to this browser is under way. Try again in a moment".into(),
+                        say("api.browser_change_under_way", json!({})).into(),
                     ));
                 }
                 let (extensions, proxy_id) = match change {
@@ -299,9 +342,10 @@ pub(super) fn reserve(
             let is_new = !old.contains(slug);
             let Some(provider) = rules(slug) else {
                 if is_new {
-                    return Err(RuntimeError::InvalidInput(format!(
-                        "{slug:?} is not a browser extension in the server's catalog"
-                    )));
+                    let slug = json!({ "service": slug });
+                    return Err(RuntimeError::InvalidInput(
+                        say("api.browser_not_an_extension", slug).into(),
+                    ));
                 }
                 continue;
             };
@@ -315,7 +359,7 @@ pub(super) fn reserve(
                 let problem =
                     household_problem(&tx, slug, &provider, me, answered).map_err(database)?;
                 if let Some(why) = problem {
-                    return Err(RuntimeError::Conflict(why));
+                    return Err(RuntimeError::Conflict(why.into()));
                 }
             }
         }

@@ -3302,6 +3302,7 @@ async fn guard_5_caller_proxy_and_role_labels_stripped() {
             "labels": {
                 "cashpilot.proxy": "99",
                 "cashpilot.role": "tunnel",
+                "cashpilot.browser": "default",
                 "custom.note": "keep-me"
             }
         }),
@@ -3324,10 +3325,60 @@ async fn guard_5_caller_proxy_and_role_labels_stripped() {
         !labels.contains_key("cashpilot.role"),
         "role label must be stripped: {labels:?}"
     );
+    assert!(
+        !labels.contains_key("cashpilot.browser"),
+        "browser label must be stripped: {labels:?}"
+    );
     assert_eq!(
         labels.get("custom.note").and_then(Value::as_str),
         Some("keep-me")
     );
+    handle.abort();
+}
+
+/// The socket proxy allows the browser's system call filter to any container. A request cannot
+/// bring it to an earner, from the catalog or custom, on a first deploy or on a replacement.
+#[tokio::test]
+async fn a_deploy_request_brings_no_system_call_filter() {
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let router = build_worker_router_with_state(make_worker_state(docker, tmp.path()));
+    let filter = json!([format!(
+        "seccomp={}",
+        cashpilot_socket_policy::BROWSER_SECCOMP_PROFILE
+    )]);
+    let mut there = "none".to_owned();
+    for slug in ["honeygain", "honeygain", "custom-mine"] {
+        if slug == "custom-mine" {
+            there = "none".to_owned();
+        }
+        let (status, body) = post_deploy(
+            &router,
+            &format!("/api/containers/{slug}/deploy"),
+            json!({
+                "image": "honeygain/honeygain:latest",
+                "expected_container": there,
+                "security_opt": filter,
+                "SecurityOpt": filter,
+                "HostConfig": {"SecurityOpt": filter},
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{slug}: {body}");
+        there = body["container_id"].as_str().unwrap().to_owned();
+        let created = docker_state
+            .lock()
+            .unwrap()
+            .create_bodies
+            .remove(&format!("cashpilot-{slug}"))
+            .unwrap();
+        assert_eq!(
+            created["HostConfig"]["SecurityOpt"],
+            json!(["no-new-privileges:true"]),
+            "{slug}"
+        );
+    }
     handle.abort();
 }
 

@@ -147,6 +147,7 @@ fn card(
                 {desktop.chrome_version.as_ref().map(|version| format!(" · Chrome {version}"))}
             </p>
             {desktop.status_detail.clone().map(|why| view! { <p class="cpb-warning">{why}</p> })}
+            {desktop.warnings.iter().cloned().map(|text| view! { <p class="cpb-warning" role="status">{text}</p> }).collect::<Vec<_>>()}
             {extensions}
             {shield}
             <div class="cpb-actions">

@@ -24,7 +24,8 @@ use tokio::net::TcpListener;
 const SHARED: &str = "fixture-shared-key-late";
 const ISSUED: &str = "fixture-issued-worker-key";
 
-/// The `Authorization` value of every heartbeat, empty when none was sent.
+/// The `Authorization` value of every heartbeat, empty when none was sent. The one report that
+/// follows a "starting" one is left out: it comes on purpose, at a moment no test here controls.
 type Seen = Arc<Mutex<Vec<String>>>;
 
 async fn spawn_docker() -> SocketAddr {
@@ -46,27 +47,35 @@ async fn serve_ui(ready: Arc<AtomicBool>, delay: Duration) -> (SocketAddr, Seen)
     let addr = listener.local_addr().unwrap();
     let seen = Seen::default();
     let log = seen.clone();
+    let follow_up_due = flag(false);
     let app = Router::new().route(
         "/api/workers/heartbeat",
-        post(move |headers: HeaderMap| async move {
-            let sent = headers
-                .get(header::AUTHORIZATION)
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("")
-                .to_owned();
-            log.lock().unwrap().push(sent.clone());
-            if !ready.load(Ordering::SeqCst) {
-                tokio::time::sleep(delay).await;
-                return StatusCode::SERVICE_UNAVAILABLE.into_response();
-            }
-            if sent == format!("Bearer {SHARED}") {
-                Json(json!({"status": "ok", "worker_id": 1, "worker_key": ISSUED})).into_response()
-            } else if sent == format!("Bearer {ISSUED}") {
-                Json(json!({"status": "ok", "worker_id": 1})).into_response()
-            } else {
-                StatusCode::UNAUTHORIZED.into_response()
-            }
-        }),
+        post(
+            move |headers: HeaderMap, Json(body): Json<serde_json::Value>| async move {
+                let sent = headers
+                    .get(header::AUTHORIZATION)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("")
+                    .to_owned();
+                let starting = body["system_info"]["starting"] == true;
+                let follow_up = follow_up_due.swap(starting, Ordering::SeqCst) && !starting;
+                if !follow_up {
+                    log.lock().unwrap().push(sent.clone());
+                }
+                if !ready.load(Ordering::SeqCst) {
+                    tokio::time::sleep(delay).await;
+                    return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                }
+                if sent == format!("Bearer {SHARED}") {
+                    Json(json!({"status": "ok", "worker_id": 1, "worker_key": ISSUED}))
+                        .into_response()
+                } else if sent == format!("Bearer {ISSUED}") {
+                    Json(json!({"status": "ok", "worker_id": 1})).into_response()
+                } else {
+                    StatusCode::UNAUTHORIZED.into_response()
+                }
+            },
+        ),
     );
     tokio::spawn(async move { axum::serve(listener, app).await });
     (addr, seen)
@@ -307,4 +316,67 @@ async fn token_explicit_key_and_own_key_never_fall_back_to_the_shared_key_file()
             "{name}"
         );
     }
+}
+
+/// After a machine start the first report goes out before Docker answers. The next one must
+/// follow as soon as Docker is there, not a whole interval later.
+#[tokio::test]
+async fn worker_reports_again_as_soon_as_docker_is_ready() {
+    let up = flag(false);
+    let answers = up.clone();
+    let docker = Router::new()
+        .route("/containers/json", get(|| async { Json(json!([])) }))
+        .route("/networks", get(|| async { Json(json!([])) }))
+        .route("/info", get(|| async { Json(json!({})) }))
+        .route(
+            "/_ping",
+            get(move || async move {
+                if answers.load(Ordering::SeqCst) {
+                    StatusCode::OK
+                } else {
+                    StatusCode::SERVICE_UNAVAILABLE
+                }
+            }),
+        );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let docker_host = format!("tcp://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, docker).await });
+
+    let reports = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+    let log = reports.clone();
+    let ui = Router::new().route(
+        "/api/workers/heartbeat",
+        post(move |Json(body): Json<serde_json::Value>| async move {
+            log.lock().unwrap().push(body["system_info"].clone());
+            Json(json!({"status": "ok", "worker_id": 1}))
+        }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let ui_addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, ui).await });
+
+    let dir = tempfile::tempdir().unwrap();
+    let extra = [
+        ("DOCKER_HOST", docker_host.as_str()),
+        ("CASHPILOT_API_KEY", "fixture-explicit-key"),
+    ];
+    let state = start_worker(dir.path(), ui_addr, &extra).await;
+    eventually("first report", Duration::from_secs(10), || {
+        !reports.lock().unwrap().is_empty()
+    })
+    .await;
+    up.store(true, Ordering::SeqCst);
+    eventually("report with Docker", Duration::from_secs(10), || {
+        reports.lock().unwrap().len() >= 2
+    })
+    .await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    state.request_shutdown();
+
+    let reports = reports.lock().unwrap();
+    assert_eq!(reports.len(), 2, "one extra report, not a stream of them");
+    assert_eq!(reports[0]["docker_available"], false);
+    assert_eq!(reports[0]["starting"], true);
+    assert_eq!(reports[1]["docker_available"], true);
+    assert!(reports[1].get("starting").is_none());
 }
