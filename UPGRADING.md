@@ -646,6 +646,21 @@ Three things differ from 3.x:
 
 **What to do.** Check any alert or graph that depends on these three points.
 
+### DNS servers of isolated containers
+
+**Affects you if** you set `CASHPILOT_CONTAINER_DNS` empty on a 3.x worker.
+
+**What changes.** In 3.x an empty value gave the isolated containers the Docker
+daemon's DNS servers. In 4.0 empty means unset, so they get `1.1.1.1` and
+`9.9.9.9`. A container keeps its DNS servers until it is next deployed.
+
+**What to do.** Nothing if these two servers are fine. To use your own resolver,
+set `CASHPILOT_CONTAINER_DNS` to its IP address and redeploy the containers. On
+CashPilotClub's isolated network the fence drops lookups to a private address,
+such as a resolver on your LAN, so name a public one there. A resolver on the
+LAN works only on
+[a bridge of your own with a DNS exception](https://geiserx.github.io/CashPilot/home-network-security/#name-lookups-need-a-resolver-the-rules-allow).
+
 ### Earnings summary and payout progress
 
 **What changes.** The earnings summary and the live payout progress now read

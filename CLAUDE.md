@@ -166,7 +166,7 @@ Two separate Docker images:
 | `CASHPILOT_PROXIED_ONLY` | No | `false` | `true` = refuse any earner not inside one of this worker's tunnels (app/route_gate.py, checked in `orchestrator.deploy_raw`, `start_service` and `restart_service`; running direct earners are stopped by `orchestrator.hold_direct_earners` at worker start and on each guard pass). The UI cannot change it |
 | `CASHPILOT_CONTAINER_NETWORK` | No | -- | A bridge you created; bridge-networked containers join it instead of Docker's default, so host firewall rules can confine them (docs/home-network-security.md). Missing = deploy refused |
 | `CASHPILOT_EARNER_SECRETS` | No | `env` | `file` = catalog earners with a `secret: true` variable are created without its value in Docker's config: a `cashpilot-secret-<id>` volume at `/run/cashpilot-secret` gets the env file and the static shim (`app/shim/cashpilot-env.c`) by put_archive before start (app/secret_env.py, docs/earner-secrets.md). Opt-out per service: `docker.secrets_in_file: false`; custom services never |
-| `CASHPILOT_CONTAINER_DNS` | No | `1.1.1.1,9.9.9.9` | Resolvers for containers on that bridge only, so their lookups skip a LAN/tailnet resolver the firewall rejects. Empty = the daemon's list |
+| `CASHPILOT_CONTAINER_DNS` | No | `1.1.1.1,9.9.9.9` | Resolvers for containers on that bridge only, so their lookups skip a LAN/tailnet resolver the firewall rejects. Empty = the default |
 
 ### Egress IP awareness (CashPilot-5qc)
 
