@@ -8,7 +8,7 @@ use std::{
     path::Path,
     process::{Child, Command, Stdio},
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
@@ -21,7 +21,7 @@ use cashpilot_fleet_tls::{
     identity::{Identity, load_identity},
     listener::FleetListener,
     parse_endpoint_id,
-    pinned::client_config,
+    pinned::{Clients, client_config, server_config},
 };
 use cashpilot_health::HeartbeatError;
 use cashpilot_server::{
@@ -42,7 +42,7 @@ use reqwest::Method;
 use serde_json::{Value, json};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    net::TcpListener,
+    net::{TcpListener, TcpStream},
     sync::oneshot,
 };
 
@@ -1106,6 +1106,151 @@ async fn a_refused_pairing_never_costs_a_worker_its_key() {
     server.pair(&new_id).await;
     assert_eq!(worker.beat().await, HeartbeatOutcome::Ok);
     assert!(link::is_pinned(&worker.state));
+}
+
+/// An HTTPS proxy on this machine.
+struct Proxy {
+    url: String,
+    /// The head of every request it got.
+    heads: Arc<Mutex<Vec<String>>>,
+    /// What it could read inside the TLS connections it answered itself.
+    read: Arc<Mutex<Vec<u8>>>,
+}
+
+impl Proxy {
+    /// Pass every connection to `fleet` through, or answer it with the certificate of `own`.
+    async fn start(fleet: SocketAddr, own: Option<&Identity>) -> Self {
+        let own = own.map(|own| {
+            let config = server_config(own, Clients::AnyIdentity).unwrap();
+            tokio_rustls::TlsAcceptor::from(Arc::new(config))
+        });
+        let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy = Self {
+            url: format!("http://{}", tcp.local_addr().unwrap()),
+            heads: Arc::default(),
+            read: Arc::default(),
+        };
+        let (heads, read) = (proxy.heads.clone(), proxy.read.clone());
+        tokio::spawn(async move {
+            while let Ok((io, _)) = tcp.accept().await {
+                tokio::spawn(one(io, fleet, own.clone(), heads.clone(), read.clone()));
+            }
+        });
+        return proxy;
+
+        async fn one(
+            mut io: TcpStream,
+            fleet: SocketAddr,
+            own: Option<tokio_rustls::TlsAcceptor>,
+            heads: Arc<Mutex<Vec<String>>>,
+            read: Arc<Mutex<Vec<u8>>>,
+        ) {
+            let mut head = Vec::new();
+            while !head.ends_with(b"\r\n\r\n") {
+                let Ok(byte) = io.read_u8().await else { return };
+                head.push(byte);
+            }
+            let head = String::from_utf8(head).unwrap();
+            let wanted = head.starts_with(&format!("CONNECT {fleet} "));
+            heads.lock().unwrap().push(head);
+            if !wanted {
+                return;
+            }
+            io.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await.unwrap();
+            let Some(own) = own else {
+                let mut server = TcpStream::connect(fleet).await.unwrap();
+                let _ = tokio::io::copy_bidirectional(&mut io, &mut server).await;
+                return;
+            };
+            let Ok(mut tls) = own.accept(io).await else {
+                return;
+            };
+            let mut part = [0; 4096];
+            while let Ok(Ok(n @ 1..)) =
+                tokio::time::timeout(Duration::from_secs(2), tls.read(&mut part)).await
+            {
+                read.lock().unwrap().extend(&part[..n]);
+            }
+        }
+    }
+
+    fn connects(&self, fleet: SocketAddr) -> usize {
+        let connect = format!("CONNECT {fleet} ");
+        let heads = self.heads.lock().unwrap();
+        heads.iter().filter(|h| h.starts_with(&connect)).count()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_worker_pairs_through_an_honest_proxy() {
+    let server = Server::new().await;
+    let fleet = server.listener.bound_addr().unwrap();
+    let (docker, _) = docker().await;
+    let dir = tempfile::tempdir().unwrap();
+    let proxy = Proxy::start(fleet, None).await;
+    let (port, log) = (free_port(), dir.path().join("log"));
+    let mut worker = command(dir.path(), &server, docker, port);
+    worker.env("HTTPS_PROXY", &proxy.url);
+    let _worker = run(worker, port, &log);
+    until("the worker must join and pair", async || {
+        dir.path().join(UI_PIN_FILE).exists()
+    })
+    .await;
+    assert_eq!(server.worker().await["link"]["state"], "pinned");
+    // It did not go around the proxy, and not over plain HTTP either.
+    assert!(proxy.connects(fleet) > 0, "the proxy saw no CONNECT");
+    assert_eq!(server.plain_beats.load(Ordering::SeqCst), 0);
+    let key = fs::read_to_string(dir.path().join(".worker_key")).unwrap();
+    for head in proxy.heads.lock().unwrap().iter() {
+        assert!(!head.contains(SHARED) && !head.contains(key.trim()));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_proxy_with_its_own_certificate_gets_no_secret() {
+    for kind in ["new", "waiting", "paired"] {
+        let server = Server::new().await;
+        let fleet = server.listener.bound_addr().unwrap();
+        let (docker, _) = docker().await;
+        let dir = tempfile::tempdir().unwrap();
+        match kind {
+            "waiting" => joined(&server, dir.path(), docker).await,
+            "paired" => paired(&server, dir.path(), docker).await.stop().await,
+            _ => {}
+        }
+        if kind != "new" {
+            fs::write(dir.path().join(".worker_id"), "cid-box-1").unwrap();
+        }
+        let plain_beats = server.plain_beats.load(Ordering::SeqCst);
+        let home = tempfile::tempdir().unwrap();
+        let proxy = Proxy::start(fleet, Some(&load_identity(home.path()).unwrap())).await;
+        let (port, log) = (free_port(), dir.path().join("log"));
+        let mut worker = command(dir.path(), &server, docker, port);
+        worker.env("HTTPS_PROXY", &proxy.url);
+        let _worker = run(worker, port, &log);
+        let said = || fs::read_to_string(&log).unwrap();
+        until("the worker must try and say what happened", async || {
+            proxy.connects(fleet) > 0 && said().contains("WARNING: Heartbeat to")
+        })
+        .await;
+
+        let read = String::from_utf8_lossy(&proxy.read.lock().unwrap()).into_owned();
+        assert_eq!(read, "", "{kind}: the proxy could read this");
+        let key = fs::read_to_string(dir.path().join(".worker_key")).ok();
+        assert_eq!(key.is_none(), kind == "new");
+        for head in proxy.heads.lock().unwrap().iter() {
+            assert!(!head.contains(SHARED), "{kind}");
+            assert!(key.as_ref().is_none_or(|key| !head.contains(key.trim())));
+        }
+        let said = said();
+        assert!(
+            said.contains("answered with another key than CASHPILOT_UI_KEY"),
+            "{kind}: {said}"
+        );
+        // It did not turn to plain HTTP instead.
+        assert_eq!(server.plain_beats.load(Ordering::SeqCst), plain_beats);
+        assert_eq!(dir.path().join(UI_PIN_FILE).exists(), kind == "paired");
+    }
 }
 
 /// The released binaries of 4.0.5, built from its tag: `OLD_BIN` is the folder that holds them.
