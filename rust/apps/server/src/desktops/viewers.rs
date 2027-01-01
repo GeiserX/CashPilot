@@ -12,7 +12,10 @@ use cashpilot_server_auth::{AuthState, Principal, RequestBasePath, SessionManage
 use cashpilot_store_server::ServerStore;
 use rusqlite::OptionalExtension;
 
-#[expect(dead_code, reason = "the stream route that uses it comes with the pinned link")]
+#[expect(
+    dead_code,
+    reason = "the stream route that uses it comes with the pinned link"
+)]
 pub(super) struct Logins {
     pub store: Arc<ServerStore>,
     pub auth: Arc<AuthState>,
