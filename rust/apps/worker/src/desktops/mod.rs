@@ -759,8 +759,15 @@ impl Runtime {
 
     async fn view(&self, id: &InstanceId, saved: Saved) -> Result<DesktopInstance, RuntimeError> {
         let state = &self.0;
-        let container = find(state, id).await?;
-        let live = state.desktops.live(id, |live| live.clone());
+        let mut live = state.desktops.live(id, |live| live.clone());
+        let container = match find(state, id).await {
+            // Something else has its name. That must not hide the other browsers.
+            Err(RuntimeError::Conflict(why)) => {
+                live.problem = Some(Problem::Failed(why));
+                None
+            }
+            found => found?,
+        };
         let is_up = container.as_ref().is_some_and(is_active);
         let (status, status_detail) = match live.problem {
             _ if live.working > 0 => (InstanceStatus::Starting, None),
@@ -782,9 +789,7 @@ impl Runtime {
                     let known = live.extensions.iter().find(|known| {
                         known.slug == rule.slug && known.extension_id == rule.extension_id
                     });
-                    known
-                        .cloned()
-                        .unwrap_or_else(|| ExtensionState::unknown(rule.slug, rule.extension_id))
+                    known.cloned().unwrap_or_else(|| rule.unprobed())
                 })
                 .collect(),
             security: live.card.filter(|_| is_up),

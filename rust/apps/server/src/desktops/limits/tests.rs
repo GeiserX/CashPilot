@@ -7,13 +7,13 @@ const AWAY: &str = "81.2.69.160";
 const NOW: i64 = 1_800_000_000;
 const WAIT: Duration = Duration::from_secs(60);
 
-/// `solo` and `solo-direct` allow one per household, `solo-direct` no proxy, `free` has no limit.
-fn rules(slug: &str) -> Option<Rule> {
-    Some(Rule {
-        slug: slug.to_owned(),
+/// `solo` and `solo-home` allow one per household, `solo-home` no proxy, `free` has no limit.
+fn rules(slug: &str) -> Option<Provider> {
+    (slug != "stranger").then(|| Provider {
         name: slug.to_uppercase(),
+        terms: None,
         one_per_household: slug.starts_with("solo"),
-        no_proxy: slug == "solo-direct",
+        home_connection_only: slug == "solo-home",
     })
 }
 
@@ -21,6 +21,8 @@ struct Fleet {
     _dir: tempfile::TempDir,
     store: ServerStore,
     writes: Writes,
+    /// The workers that do not answer.
+    silent: Vec<i64>,
 }
 
 impl Fleet {
@@ -45,6 +47,7 @@ impl Fleet {
             _dir: dir,
             store,
             writes: Writes::default(),
+            silent: Vec::new(),
         }
     }
 
@@ -59,6 +62,7 @@ impl Fleet {
     }
 
     fn ask(&self, worker_id: i64, change: &Change<'_>) -> Result<Reserved, RuntimeError> {
+        let answered = (1..=9).filter(|id| !self.silent.contains(id)).collect();
         reserve(
             &self.store,
             &self.writes,
@@ -67,6 +71,7 @@ impl Fleet {
             change,
             NOW,
             WAIT,
+            &answered,
         )
     }
 
@@ -134,7 +139,7 @@ fn desktop(id: &InstanceId, slugs: &[&str], route: Route) -> DesktopInstance {
         route,
         extensions: slugs
             .iter()
-            .map(|&slug| ExtensionState::unknown(slug.to_owned(), extension.clone()))
+            .map(|&slug| ExtensionState::unknown(slug, extension.clone(), Provider::default()))
             .collect(),
         security: None,
         chrome_version: None,
@@ -157,10 +162,10 @@ fn refused<T>(result: Result<T, RuntimeError>, text: &str) {
 fn a_second_browser_behind_one_address_is_refused_on_every_way_in() {
     let fleet = Fleet::new(&[Some(HOME), Some(HOME), Some(AWAY)]);
     fleet.has(1, &["solo"], Route::Fenced);
-    let text = "from the same public address";
+    let text = "share one public address";
     refused(fleet.create(2, &["solo"], Route::Fenced), text);
     // The same box too.
-    refused(fleet.create(1, &["solo"], Route::Fenced), text);
+    refused(fleet.create(1, &["solo"], Route::Fenced), "already uses it");
 
     let other = fleet.has(2, &[], Route::Fenced);
     let solo = ["solo".to_owned()];
@@ -175,43 +180,48 @@ fn an_unknown_address_counts_as_the_same_household_and_says_so() {
     for addresses in [[Some(HOME), None], [None, Some(HOME)], [None, None]] {
         let fleet = Fleet::new(&addresses);
         fleet.has(1, &["solo"], Route::Fenced);
-        refused(fleet.create(2, &["solo"], Route::Fenced), "is not known");
+        refused(
+            fleet.create(2, &["solo"], Route::Fenced),
+            "is not known, so they count",
+        );
     }
     // A tailnet address says nothing about the household.
     let fleet = Fleet::new(&[Some("100.64.0.1"), Some("100.64.0.2")]);
     // The first one has nobody to share with.
     fleet.has(1, &["solo"], Route::Fenced);
-    refused(fleet.create(2, &["solo"], Route::Fenced), "is not known");
-}
-
-#[test]
-fn a_proxy_is_no_way_round() {
-    let fleet = Fleet::new(&[Some(HOME), Some(AWAY)]);
-    let first = fleet.has(1, &["solo"], Route::Fenced);
-    refused(
-        fleet.create(2, &["solo"], PROXY),
-        "does not make a second household",
-    );
-    // Nor when the browser that is there uses one.
-    fleet.confirm(
-        &desktop(&first.id, &["solo"], PROXY),
-        &fleet.ask(1, &Change::Route(&first.id, PROXY)).unwrap(),
-    );
     refused(
         fleet.create(2, &["solo"], Route::Fenced),
-        "does not make a second household",
+        "is not known, so they count",
     );
 }
 
 #[test]
-fn a_provider_without_vpn_lines_gets_no_proxy() {
+fn a_proxy_does_not_change_the_household() {
+    for (first, second) in [
+        (Route::Fenced, PROXY),
+        (PROXY, Route::Fenced),
+        (PROXY, PROXY),
+    ] {
+        // In one home the proxy is no way round.
+        let fleet = Fleet::new(&[Some(HOME), Some(HOME)]);
+        fleet.has(1, &["solo"], first);
+        refused(fleet.create(2, &["solo"], second), "already uses it");
+        // And two homes stay two.
+        let fleet = Fleet::new(&[Some(HOME), Some(AWAY)]);
+        fleet.has(1, &["solo"], first);
+        assert!(fleet.create(2, &["solo"], second).is_ok());
+    }
+}
+
+#[test]
+fn a_provider_for_home_connections_gets_no_proxy() {
     let fleet = Fleet::new(&[Some(HOME)]);
-    let text = "does not allow VPN";
-    refused(fleet.create(1, &["solo-direct"], PROXY), text);
-    let direct = fleet.has(1, &["solo-direct"], Route::Fenced);
-    refused(fleet.ask(1, &Change::Route(&direct.id, PROXY)), text);
+    let text = "only a home connection";
+    refused(fleet.create(1, &["solo-home"], PROXY), text);
+    let home = fleet.has(1, &["solo-home"], Route::Fenced);
+    refused(fleet.ask(1, &Change::Route(&home.id, PROXY)), text);
     let proxied = fleet.has(1, &[], PROXY);
-    let wanted = ["solo-direct".to_owned()];
+    let wanted = ["solo-home".to_owned()];
     refused(
         fleet.ask(1, &Change::Extensions(&proxied.id, &wanted)),
         text,
@@ -219,22 +229,60 @@ fn a_provider_without_vpn_lines_gets_no_proxy() {
 }
 
 #[test]
+fn a_silent_worker_blocks_only_its_own_household() {
+    for (theirs, blocks) in [(Some(HOME), true), (None, true), (Some(AWAY), false)] {
+        let mut fleet = Fleet::new(&[Some(HOME), theirs]);
+        let first = fleet.has(1, &[], Route::Fenced);
+        fleet.silent = vec![2];
+        let wanted = ["solo".to_owned()];
+        let change = Change::Extensions(&first.id, &wanted);
+        if !blocks {
+            assert!(fleet.ask(1, &change).is_ok());
+            continue;
+        }
+        let what_to_do = "Start box-2 again, or remove it from CashPilotClub";
+        refused(fleet.ask(1, &change), what_to_do);
+        refused(fleet.create(1, &["solo"], Route::Fenced), what_to_do);
+        // Nothing to ask it about.
+        assert!(fleet.create(1, &["free"], Route::Fenced).is_ok());
+        fleet.store.with_connection(|db| {
+            db.execute("DELETE FROM workers WHERE id = 2", []).unwrap();
+        });
+        assert!(fleet.ask(1, &change).is_ok());
+    }
+}
+
+#[test]
+fn a_silent_worker_still_counts_with_what_it_had() {
+    let mut fleet = Fleet::new(&[Some(HOME), Some(HOME), Some(AWAY)]);
+    let first = fleet.has(1, &["solo"], Route::Fenced);
+    fleet.silent = vec![1, 2];
+    refused(fleet.create(2, &["solo"], Route::Fenced), "already uses it");
+    assert!(fleet.create(3, &["solo"], Route::Fenced).is_ok());
+    // A browser that has it starts again while the other worker is off.
+    assert!(fleet.ask(1, &Change::Start(&first.id)).is_ok());
+}
+
+#[test]
+fn a_service_without_an_entry_in_our_catalog_is_refused() {
+    let fleet = Fleet::new(&[Some(HOME)]);
+    let asked = fleet.create(1, &["stranger"], Route::Fenced);
+    assert!(matches!(asked, Err(RuntimeError::InvalidInput(_))));
+}
+
+#[test]
 fn a_container_of_the_provider_counts() {
-    for (column, value, text) in [
-        (
-            "containers",
-            json!([{ "slug": "solo" }]),
-            "its container on box-2 already uses it from",
-        ),
-        (
-            "system_info",
-            json!({ "egress_ip": AWAY, "proxied": [{ "slug": "solo", "proxy_id": 7 }] }),
-            "does not make a second household",
-        ),
+    let proxied = json!({ "egress_ip": HOME, "proxied": [{ "slug": "solo", "proxy_id": 7 }] });
+    for (column, value) in [
+        ("containers", json!([{ "slug": "solo" }])),
+        ("system_info", proxied),
     ] {
         let fleet = Fleet::new(&[Some(HOME), Some(HOME)]);
         fleet.set(2, column, &value);
-        refused(fleet.create(1, &["solo"], Route::Fenced), text);
+        refused(
+            fleet.create(1, &["solo"], Route::Fenced),
+            "its container on box-2 already uses it",
+        );
         assert!(fleet.create(1, &["free"], Route::Fenced).is_ok());
     }
 }

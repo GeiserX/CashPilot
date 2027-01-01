@@ -2633,6 +2633,7 @@ dependencies = [
  "cashpilot-api-docs-api",
  "cashpilot-assets-api",
  "cashpilot-backup",
+ "cashpilot-browser-probe",
  "cashpilot-bundled-assets",
  "cashpilot-catalog",
  "cashpilot-claims-api",

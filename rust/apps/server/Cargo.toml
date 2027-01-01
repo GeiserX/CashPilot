@@ -33,6 +33,7 @@ cashpilot-backup = { path = "../../crates/backup" }
 cashpilot-fleet-summary-api = { path = "../../crates/fleet-summary-api" }
 flate2 = "1"
 num-bigint = "0.4"
+cashpilot-browser-probe = { path = "../../crates/browser-probe" }
 cashpilot-bundled-assets = { path = "../../crates/bundled-assets" }
 cashpilot-catalog = { path = "../../crates/catalog" }
 cashpilot-claims-api = { path = "../../crates/claims-api" }

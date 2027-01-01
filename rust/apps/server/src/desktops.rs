@@ -6,6 +6,7 @@ mod viewers;
 
 pub use viewers::close_viewers;
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,7 +14,7 @@ use async_trait::async_trait;
 use axum::Router;
 use axum::http::StatusCode;
 use cashpilot_desktop_instances::{
-    DesktopInstance, ExtensionState, InstanceId, InstanceStatus, SecurityScorecard,
+    DesktopInstance, ExtensionState, InstanceId, InstanceStatus, Provider, SecurityScorecard,
 };
 use cashpilot_desktop_instances_api::{
     self as instances, CreateDesktop, DesktopFleet, DesktopRuntime, Profile, RuntimeError,
@@ -26,7 +27,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::worker_proxy::{ApiError, proxy_to_worker, try_worker, try_workers};
-use limits::{Change, Reserved, Rule, Rules, Writes};
+use limits::{Change, Reserved, Rules, Writes};
 
 /// A worker answers these at once: pulls and starts go on in the background there. A stop or a
 /// delete waits for Chrome to end.
@@ -41,23 +42,20 @@ pub fn routes(store: Arc<ServerStore>, viewers: Viewers) -> Router {
         store,
         viewers,
         writes: Arc::default(),
-        rules: rule,
+        rules: provider,
     }))
 }
 
-/// The provider's rule, from the catalog.
-fn rule(slug: &str) -> Option<Rule> {
+fn provider(slug: &str) -> Option<Provider> {
     let catalog = crate::live_routes::load_catalog();
-    let service = catalog.services().iter().find(|one| one.slug() == slug)?;
-    let block = service.data().get("browser_extension")?;
-    let says = |field: &str| block.get(field).and_then(Value::as_bool) == Some(true);
-    let name = service.data().get("name").and_then(Value::as_str);
-    Some(Rule {
-        slug: slug.to_owned(),
-        name: name.unwrap_or(slug).to_owned(),
-        one_per_household: says("one_per_household"),
-        no_proxy: says("no_proxy"),
-    })
+    let rule = cashpilot_browser_probe::Rule::from_service(catalog.get(slug)?.data())?;
+    Some(rule.provider)
+}
+
+fn too_old() -> RuntimeError {
+    RuntimeError::Conflict(
+        "This worker is older than 4.1 and cannot run browsers. Update it first".into(),
+    )
 }
 
 fn now() -> i64 {
@@ -164,21 +162,18 @@ impl Remote {
     ) -> Result<DesktopInstance, RuntimeError> {
         let desktop = self.call(method, path, body).await?;
         limits::store_one(&self.store, &self.writes, self.worker_id, &desktop, None)?;
-        self.with_warnings(desktop)
+        Ok(self.with_our_providers(desktop))
     }
 
-    /// Asks the worker for its browsers and keeps the answer.
+    /// Asks the worker for its browsers and keeps the answer. `None`: a worker from before 4.1,
+    /// which has none.
     async fn refresh(
         &self,
         failed: Option<&Reserved>,
-    ) -> Result<Vec<DesktopInstance>, RuntimeError> {
+    ) -> Result<Option<Vec<DesktopInstance>>, RuntimeError> {
         let (asked, asked_at) = (self.writes.now(), now());
         let all: Vec<DesktopInstance> = match self.call(Method::GET, "", None).await {
-            Err(RuntimeError::NotFound(_)) => {
-                return Err(RuntimeError::Conflict(
-                    "This worker is older than 4.1 and cannot run browsers. Update it first".into(),
-                ));
-            }
+            Err(RuntimeError::NotFound(_)) => return Ok(None),
             answer => answer?,
         };
         limits::store_all(
@@ -190,26 +185,31 @@ impl Remote {
             asked_at,
             failed,
         )?;
-        Ok(all)
+        Ok(Some(all))
     }
 
-    /// Brings the copy of every worker's browsers up to date. A worker that does not answer
-    /// counts with what it said last.
-    async fn refresh_fleet(&self) -> Result<(), RuntimeError> {
+    /// Reads the browsers of every other worker, also of those that count as offline, and says
+    /// which ones answered.
+    async fn refresh_others(&self) -> Result<BTreeSet<i64>, RuntimeError> {
         let workers = try_workers(&self.store).map_err(limits::database)?;
         let mut asks = tokio::task::JoinSet::new();
         for worker in workers {
-            if worker.id != self.worker_id && worker.status == "online" {
+            if worker.id != self.worker_id {
                 let other = Self {
                     worker_id: worker.id,
                     wait: LOOK_WAIT,
                     ..self.clone()
                 };
-                asks.spawn(async move { other.refresh(None).await.map(drop) });
+                asks.spawn(async move { (other.worker_id, other.refresh(None).await.is_ok()) });
             }
         }
-        while asks.join_next().await.is_some() {}
-        Ok(())
+        let mut answered = BTreeSet::new();
+        while let Some(ask) = asks.join_next().await {
+            if let Ok((worker_id, true)) = ask {
+                answered.insert(worker_id);
+            }
+        }
+        Ok(answered)
     }
 
     /// Checks the providers' rules, then sends the change to the worker.
@@ -220,8 +220,19 @@ impl Remote {
         path: &str,
         body: impl FnOnce(&InstanceId) -> Option<Value>,
     ) -> Result<DesktopInstance, RuntimeError> {
-        self.refresh(None).await?;
-        self.refresh_fleet().await?;
+        if self.refresh(None).await?.is_none() {
+            return Err(too_old());
+        }
+        let adds: &[String] = match &change {
+            Change::Create { extensions, .. } | Change::Extensions(_, extensions) => extensions,
+            _ => &[],
+        };
+        let limited = |slug: &String| (self.rules)(slug).is_some_and(|p| p.one_per_household);
+        let mut answered = BTreeSet::new();
+        if adds.iter().any(limited) {
+            answered = self.refresh_others().await?;
+        }
+        answered.insert(self.worker_id);
         let reserved = limits::reserve(
             &self.store,
             &self.writes,
@@ -230,6 +241,7 @@ impl Remote {
             &change,
             now(),
             ANSWER_WAIT,
+            &answered,
         )?;
         let body = body(&reserved.id);
         match self.call(method, path, body.as_ref()).await {
@@ -241,7 +253,7 @@ impl Remote {
                     &desktop,
                     Some(&reserved),
                 )?;
-                self.with_warnings(desktop)
+                Ok(self.with_our_providers(desktop))
             }
             // No answer: the worker may still do it, so the change goes on counting.
             Err(err @ RuntimeError::Unavailable(_)) => Err(err),
@@ -253,10 +265,14 @@ impl Remote {
         }
     }
 
-    fn with_warnings(&self, desktop: DesktopInstance) -> Result<DesktopInstance, RuntimeError> {
-        // B1 adds the field. See the report.
-        let _ = limits::warnings(&self.store, self.rules, self.worker_id, &desktop)?;
-        Ok(desktop)
+    /// The page shows what the server's catalog says about a provider, and not the worker's.
+    fn with_our_providers(&self, mut desktop: DesktopInstance) -> DesktopInstance {
+        for extension in &mut desktop.extensions {
+            if let Some(provider) = (self.rules)(&extension.slug) {
+                extension.provider = provider;
+            }
+        }
+        desktop
     }
 
     fn remembered(&self, why: &str) -> Result<Vec<DesktopInstance>, RuntimeError> {
@@ -308,14 +324,17 @@ impl DesktopRuntime for Remote {
                 }
                 known
             }
-            all => all?,
+            all => all?.ok_or_else(too_old)?,
         };
-        all.into_iter().map(|one| self.with_warnings(one)).collect()
+        Ok(all
+            .into_iter()
+            .map(|one| self.with_our_providers(one))
+            .collect())
     }
 
     async fn get(&self, id: &InstanceId) -> Result<DesktopInstance, RuntimeError> {
         let desktop = self.call(Method::GET, &format!("/{id}"), None).await?;
-        self.with_warnings(desktop)
+        Ok(self.with_our_providers(desktop))
     }
 
     async fn create(&self, mut request: CreateDesktop) -> Result<DesktopInstance, RuntimeError> {

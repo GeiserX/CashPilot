@@ -1,14 +1,19 @@
-//! One browser per provider and household, for the providers whose terms ask for it, and the
-//! copy of each worker's browsers that this is counted from.
+//! The rules of the providers that ask for one device per household or for a home connection, and
+//! the copy of each worker's browsers that they are checked against.
+//!
+//! A household is one public address, the one each worker's machine reports. When an address is
+//! not known, two workers count as one household. A browser behind a proxy belongs to the
+//! household of its machine.
 //!
 //! A change is first written here as `pending`, in the same transaction as the check, and then
 //! sent to the worker. Until the worker's answer is known, both the old and the new state count.
 
+use std::collections::BTreeSet;
 use std::net::Ipv4Addr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use cashpilot_desktop_instances::{DesktopInstance, InstanceId, InstanceStatus, Route};
+use cashpilot_desktop_instances::{DesktopInstance, InstanceId, InstanceStatus, Provider, Route};
 use cashpilot_desktop_instances_api::RuntimeError;
 use cashpilot_store_server::ServerStore;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
@@ -18,17 +23,8 @@ use serde_json::{Value, json};
 use crate::fleet_bridge::public_ipv4;
 use crate::s6a_support::{container_slug, proxied_entries};
 
-/// What a provider's terms say about more than one browser.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Rule {
-    pub slug: String,
-    pub name: String,
-    pub one_per_household: bool,
-    /// The terms exclude VPN and data centre lines.
-    pub no_proxy: bool,
-}
-
-pub(super) type Rules = fn(&str) -> Option<Rule>;
+/// The provider of a service whose extension may run in a browser, from the server's catalog.
+pub(super) type Rules = fn(&str) -> Option<Provider>;
 
 /// Counts the writes to the copy. A list from a worker that was asked for before the last write
 /// may be older than it, and is not stored.
@@ -75,45 +71,6 @@ pub(super) enum Change<'a> {
     Extensions(&'a InstanceId, &'a [String]),
 }
 
-/// One thing that uses a provider: a browser with its extension, or its container.
-struct User {
-    worker_id: i64,
-    worker: String,
-    browser: Option<String>,
-    proxied: bool,
-    ip: Option<Ipv4Addr>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Clash {
-    SameAddress,
-    UnknownAddress,
-    Proxy,
-}
-
-impl User {
-    fn clash(&self, other: &Self) -> Option<Clash> {
-        if self.worker_id == other.worker_id {
-            return Some(Clash::SameAddress);
-        }
-        // A proxy gives another address and not another household.
-        if self.proxied || other.proxied {
-            return Some(Clash::Proxy);
-        }
-        match (self.ip, other.ip) {
-            (Some(mine), Some(theirs)) => (mine == theirs).then_some(Clash::SameAddress),
-            _ => Some(Clash::UnknownAddress),
-        }
-    }
-
-    fn what(&self) -> String {
-        match &self.browser {
-            Some(name) => format!("the browser \"{name}\" on {}", self.worker),
-            None => format!("its container on {}", self.worker),
-        }
-    }
-}
-
 pub(super) fn database(err: rusqlite::Error) -> RuntimeError {
     RuntimeError::Internal(format!("The database could not be used: {err}"))
 }
@@ -141,117 +98,156 @@ fn pending(raw: Option<String>) -> Option<Pending> {
     serde_json::from_str(&raw?).ok()
 }
 
-/// Everything in the fleet that uses `slug` now, or will when a pending change gets through.
-fn users(db: &Connection, slug: &str) -> rusqlite::Result<Vec<(User, Option<String>)>> {
-    let mut all = Vec::new();
-    let mut workers = db.prepare(
+struct Worker {
+    id: i64,
+    name: String,
+    /// The machine's public address, from its last report. Also while it is off.
+    address: Option<Ipv4Addr>,
+    /// The slugs of its containers, the ones behind a proxy included.
+    containers: Vec<String>,
+}
+
+fn workers(db: &Connection) -> rusqlite::Result<Vec<Worker>> {
+    db.prepare(
         "SELECT id, COALESCE(name, ''), COALESCE(system_info, '{}'), COALESCE(containers, '[]')
          FROM workers ORDER BY id",
-    )?;
-    let mut browsers = db.prepare(
-        "SELECT instance_id, name, proxy_id, extensions, pending FROM desktop_instances
-         WHERE worker_id = ?1 ORDER BY instance_id",
-    )?;
-    let mut rows = workers.query([])?;
-    while let Some(row) = rows.next()? {
-        let (worker_id, worker): (i64, String) = (row.get(0)?, row.get(1)?);
+    )?
+    .query_map([], |row| {
         let info = crate::placement::decode_info_lossy(Some(&row.get::<_, String>(2)?));
-        let ip = public_ipv4(info.get("egress_ip")).and_then(|ip| ip.parse().ok());
-        let user = |browser: Option<String>, proxied: bool| User {
-            worker_id,
-            worker: worker.clone(),
-            browser,
-            proxied,
-            ip,
-        };
-        let mut rows = browsers.query([worker_id])?;
-        while let Some(row) = rows.next()? {
-            let (id, name): (String, String) = (row.get(0)?, row.get(1)?);
-            if slugs(&row.get::<_, String>(3)?).iter().any(|s| s == slug) {
-                let proxied = row.get::<_, Option<i64>>(2)?.is_some();
-                all.push((user(Some(name.clone()), proxied), Some(id.clone())));
-            }
-            if let Some(next) = pending(row.get(4)?)
-                && next.extensions.iter().any(|s| s == slug)
-            {
-                all.push((user(Some(name), next.proxy_id.is_some()), Some(id)));
-            }
-        }
-        let containers: Value = serde_json::from_str(&row.get::<_, String>(3)?).unwrap_or_default();
-        let containers = containers.as_array().into_iter().flatten();
-        if containers.clone().any(|one| container_slug(one) == slug) {
-            all.push((user(None, false), None));
-        }
-        if proxied_entries(&info)
-            .iter()
-            .any(|one| container_slug(one) == slug)
-        {
-            all.push((user(None, true), None));
-        }
-    }
-    Ok(all)
+        let direct: Value = serde_json::from_str(&row.get::<_, String>(3)?).unwrap_or_default();
+        let direct = direct.as_array().into_iter().flatten();
+        Ok(Worker {
+            id: row.get(0)?,
+            name: row.get(1)?,
+            address: public_ipv4(info.get("egress_ip")).and_then(|ip| ip.parse().ok()),
+            containers: direct
+                .chain(&proxied_entries(&info))
+                .map(container_slug)
+                .collect(),
+        })
+    })?
+    .collect()
 }
 
-fn refusal(rule: &Rule, other: &User, clash: Clash) -> RuntimeError {
-    let (name, what) = (&rule.name, other.what());
-    let why = match clash {
-        Clash::SameAddress if other.proxied => format!("{what} already uses it"),
-        Clash::SameAddress => format!("{what} already uses it from the same public address"),
-        Clash::UnknownAddress => format!(
-            "{what} already uses it, and the public address of one of the two workers is not \
-             known, so they count as one household"
-        ),
-        Clash::Proxy => {
-            format!("{what} already uses it, and a proxy does not make a second household")
-        }
-    };
-    RuntimeError::Conflict(format!("{name} allows one device per household: {why}"))
-}
-
-/// Refuses `slug` in browser `id` of `worker_id` when the provider's rule forbids it.
-fn check(
+/// The browsers of a worker that have `slug`, or will when a pending change gets through.
+fn browsers_with(
     db: &Connection,
-    rule: &Rule,
     worker_id: i64,
-    id: &InstanceId,
-    proxied: bool,
-) -> Result<(), RuntimeError> {
-    if rule.no_proxy && proxied {
-        return Err(RuntimeError::Conflict(format!(
-            "{} does not allow VPN, proxy or data centre lines. Use this worker's own connection",
-            rule.name
-        )));
+    slug: &str,
+) -> rusqlite::Result<Vec<(String, String)>> {
+    let all: Vec<(String, String, String, Option<String>)> = db
+        .prepare(
+            "SELECT instance_id, name, extensions, pending FROM desktop_instances
+             WHERE worker_id = ?1 ORDER BY instance_id",
+        )?
+        .query_map([worker_id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(all
+        .into_iter()
+        .filter(|(_, _, extensions, next)| {
+            let next = pending(next.clone()).map(|next| next.extensions);
+            slugs(extensions)
+                .into_iter()
+                .chain(next.into_iter().flatten())
+                .any(|one| one == slug)
+        })
+        .map(|(id, name, _, _)| (id, name))
+        .collect())
+}
+
+/// Why browser `id` of `worker_id` may not have `slug`: somebody in its household has it.
+/// `answered` are the workers whose browsers were just read. With `None`, a worker that is away
+/// counts only with what it said last.
+fn household_problem(
+    db: &Connection,
+    slug: &str,
+    provider: &Provider,
+    (worker_id, id): (i64, &InstanceId),
+    answered: Option<&BTreeSet<i64>>,
+) -> rusqlite::Result<Option<String>> {
+    let workers = workers(db)?;
+    let mine = workers
+        .iter()
+        .find(|worker| worker.id == worker_id)
+        .and_then(|worker| worker.address);
+    let mut silent = None;
+    for other in &workers {
+        let why_one = match (mine, other.address) {
+            _ if other.id == worker_id => "",
+            (Some(mine), Some(theirs)) if mine != theirs => continue,
+            (Some(_), Some(_)) => " They share one public address.",
+            _ => {
+                " The public address of one of the two workers is not known, so they count as \
+                 one household."
+            }
+        };
+        let browser = browsers_with(db, other.id, slug)?
+            .into_iter()
+            .find(|(other_id, _)| other.id != worker_id || other_id != id.as_str())
+            .map(|(_, name)| format!("the browser \"{name}\" on {}", other.name));
+        let container = other
+            .containers
+            .iter()
+            .any(|one| one == slug)
+            .then(|| format!("its container on {}", other.name));
+        if let Some(user) = browser.or(container) {
+            return Ok(Some(format!(
+                "{} allows one device per household, and {user} already uses it.{why_one}",
+                provider.name
+            )));
+        }
+        if answered.is_some_and(|answered| !answered.contains(&other.id)) {
+            silent.get_or_insert((&other.name, why_one));
+        }
     }
-    if !rule.one_per_household {
-        return Ok(());
-    }
-    let info: String = db
-        .query_row(
-            "SELECT COALESCE(system_info, '{}') FROM workers WHERE id = ?1",
-            [worker_id],
-            |row| row.get(0),
+    Ok(silent.map(|(name, why_one)| {
+        format!(
+            "{} allows one device per household, and the worker {name} does not answer, so it may \
+             have one already.{why_one} Start {name} again, or remove it from CashPilotClub if \
+             it is gone.",
+            provider.name
         )
-        .map_err(database)?;
-    let info = crate::placement::decode_info_lossy(Some(&info));
-    let me = User {
-        worker_id,
-        worker: String::new(),
-        browser: None,
-        proxied,
-        ip: public_ipv4(info.get("egress_ip")).and_then(|ip| ip.parse().ok()),
-    };
-    for (other, other_id) in users(db, &rule.slug).map_err(database)? {
-        if other.worker_id == worker_id && other_id.as_deref() == Some(id.as_str()) {
-            continue;
-        }
-        if let Some(clash) = me.clash(&other) {
-            return Err(refusal(rule, &other, clash));
-        }
+    }))
+}
+
+/// What the page says on a browser whose household has a second one by now, for example after
+/// an address changed. Nothing is stopped for it.
+pub(super) fn warnings(
+    store: &ServerStore,
+    rules: Rules,
+    worker_id: i64,
+    desktop: &DesktopInstance,
+) -> Result<Vec<String>, RuntimeError> {
+    store
+        .with_connection(|db| {
+            let mut found = Vec::new();
+            for extension in &desktop.extensions {
+                let slug = &extension.slug;
+                if let Some(provider) = rules(slug).filter(|one| one.one_per_household) {
+                    let me = (worker_id, &desktop.id);
+                    found.extend(household_problem(db, slug, &provider, me, None)?);
+                }
+            }
+            Ok(found)
+        })
+        .map_err(database)
+}
+
+fn home_connection(provider: &Provider, proxy_id: Option<i64>) -> Result<(), RuntimeError> {
+    if provider.home_connection_only && proxy_id.is_some() {
+        return Err(RuntimeError::Conflict(format!(
+            "{} accepts only a home connection, so its extension cannot run in a browser that \
+             uses a proxy",
+            provider.name
+        )));
     }
     Ok(())
 }
 
 /// Checks the rules and writes the change as pending, in one transaction.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn reserve(
     store: &ServerStore,
     writes: &Writes,
@@ -260,11 +256,12 @@ pub(super) fn reserve(
     change: &Change<'_>,
     now: i64,
     answer_wait: Duration,
+    answered: &BTreeSet<i64>,
 ) -> Result<Reserved, RuntimeError> {
     store.with_connection_mut(|db| {
         // Immediate: another process, such as `cashpilot restore`, may hold the file too.
         let tx = Transaction::new(db, TransactionBehavior::Immediate).map_err(database)?;
-        let (id, extensions, proxy_id, checked) = match change {
+        let (id, extensions, proxy_id, old) = match change {
             Change::Create {
                 id,
                 extensions,
@@ -281,7 +278,7 @@ pub(super) fn reserve(
                     None => free_id(&tx, worker_id)?,
                 };
                 let extensions = extensions.to_vec();
-                (id, extensions.clone(), proxy_of(*route), extensions)
+                (id, extensions, proxy_of(*route), Vec::new())
             }
             Change::Start(id) | Change::Route(id, _) | Change::Extensions(id, _) => {
                 let old = row(&tx, worker_id, id)?.ok_or_else(|| not_found(id))?;
@@ -290,25 +287,38 @@ pub(super) fn reserve(
                         "Another change to this browser is under way. Try again in a moment".into(),
                     ));
                 }
-                let (extensions, proxy_id, checked) = match change {
-                    Change::Route(_, route) => {
-                        (old.extensions.clone(), proxy_of(*route), old.extensions)
-                    }
-                    Change::Extensions(_, wanted) => {
-                        // Two browsers that came into one household later are not touched, so
-                        // only what is new counts here.
-                        let new = wanted.iter().filter(|slug| !old.extensions.contains(slug));
-                        (wanted.to_vec(), old.proxy_id, new.cloned().collect())
-                    }
-                    _ => (old.extensions.clone(), old.proxy_id, old.extensions),
+                let (extensions, proxy_id) = match change {
+                    Change::Route(_, route) => (old.extensions.clone(), proxy_of(*route)),
+                    Change::Extensions(_, wanted) => (wanted.to_vec(), old.proxy_id),
+                    _ => (old.extensions.clone(), old.proxy_id),
                 };
-                ((*id).clone(), extensions, proxy_id, checked)
+                ((*id).clone(), extensions, proxy_id, old.extensions)
             }
         };
-        for rule in checked.iter().filter_map(|slug| rules(slug)) {
-            check(&tx, &rule, worker_id, &id, proxy_id.is_some())?;
+        for slug in &extensions {
+            let is_new = !old.contains(slug);
+            let Some(provider) = rules(slug) else {
+                if is_new {
+                    return Err(RuntimeError::InvalidInput(format!(
+                        "{slug:?} is not a browser extension in the server's catalog"
+                    )));
+                }
+                continue;
+            };
+            home_connection(&provider, proxy_id)?;
+            // An address that changed later stops nothing: a browser may keep what it has while
+            // its other extensions change. And while another worker is off, it can start again.
+            let checked = is_new || !matches!(change, Change::Extensions(..));
+            if provider.one_per_household && checked {
+                let answered = is_new.then_some(answered);
+                let me = (worker_id, &id);
+                let problem =
+                    household_problem(&tx, slug, &provider, me, answered).map_err(database)?;
+                if let Some(why) = problem {
+                    return Err(RuntimeError::Conflict(why));
+                }
+            }
         }
-        // Unique: each reservation counts one write, under the lock of this connection.
         let token = format!("{now}-{}", writes.now());
         let pending = Pending {
             token: token.clone(),
@@ -486,40 +496,6 @@ pub(super) fn forget(
         .map_err(database)?;
     writes.one_more();
     Ok(())
-}
-
-/// What the page says on a browser that shares a household with another one by now. Nothing is
-/// stopped for it.
-pub(super) fn warnings(
-    store: &ServerStore,
-    rules: Rules,
-    worker_id: i64,
-    desktop: &DesktopInstance,
-) -> Result<Vec<String>, RuntimeError> {
-    let mut found = Vec::new();
-    for extension in &desktop.extensions {
-        let Some(rule) = rules(&extension.slug).filter(|rule| rule.one_per_household) else {
-            continue;
-        };
-        let problem = store.with_connection(|db| {
-            check(
-                db,
-                &Rule {
-                    no_proxy: false,
-                    ..rule
-                },
-                worker_id,
-                &desktop.id,
-                proxy_of(desktop.route).is_some(),
-            )
-        });
-        match problem {
-            Ok(()) => {}
-            Err(RuntimeError::Conflict(why)) => found.push(why),
-            Err(err) => return Err(err),
-        }
-    }
-    Ok(found)
 }
 
 #[cfg(test)]
