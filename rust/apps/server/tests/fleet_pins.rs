@@ -39,6 +39,7 @@ struct Server {
     listener: FleetListener,
     pin: [u8; 32],
     session: String,
+    ui: tokio::task::AbortHandle,
 }
 
 /// A worker as the server sees it: a key pair, a `client_id`, and the process it runs in.
@@ -65,8 +66,15 @@ impl Server {
 
     /// A server on this data folder, as after a restart.
     async fn on(dir: tempfile::TempDir) -> Self {
-        let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
-        let store = Arc::new(store);
+        // After a restart, the last connections of the old server hold the folder a moment longer.
+        let started = std::time::Instant::now();
+        let store = loop {
+            match ServerStore::open(dir.path(), OpenOptions::default()) {
+                Ok((store, _)) => break Arc::new(store),
+                Err(err) => assert!(started.elapsed() < SOON, "{err}"),
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
         let routers = build_routers(ServerRouterConfig {
             store: store.clone(),
             secret_key: Secret::new("fleet-pins-session-secret-0123456789"),
@@ -95,8 +103,9 @@ impl Server {
         let tcp = tokio::net::TcpListener::bind((localhost, 0)).await.unwrap();
         let plain = tcp.local_addr().unwrap();
         let ui = routers.ui;
-        tokio::spawn(async move { axum::serve(tcp, ui).await });
+        let ui = tokio::spawn(async move { axum::serve(tcp, ui).await }).abort_handle();
         Self {
+            ui,
             dir,
             store,
             plain,
@@ -1053,9 +1062,13 @@ async fn a_restarted_server_keeps_every_pin() {
         dir,
         pin,
         mut listener,
+        store,
+        ui,
         ..
     } = server;
     listener.stop().await;
+    ui.abort();
+    drop(store);
     let server = Server::on(dir).await;
     assert_eq!(server.pin, pin);
     assert_eq!(server.state(id).await, "pinned");

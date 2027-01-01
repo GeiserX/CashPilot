@@ -2131,11 +2131,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         // main.rs stays the only store opener in src/ (tests/serve_lock.rs), so migrate the file directly.
         let db_path = dir.path().join(cashpilot_store_server::SERVER_DB_FILENAME);
-        cashpilot_store_server::migrate(
-            &db_path,
-            cashpilot_store_server::CredentialMigration::SkipForCompatibility,
-        )
-        .unwrap();
+        cashpilot_store_server::upgrade_to_v4(&db_path).unwrap();
         let conn = rusqlite::Connection::open(&db_path).unwrap();
         let fernet = FernetKey::generate().unwrap();
         let store = ServerStore::from_connection(conn, fernet, KeySource::Generated, true).unwrap();

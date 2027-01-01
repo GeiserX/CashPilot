@@ -2087,6 +2087,14 @@ mod tests {
                  id INTEGER PRIMARY KEY AUTOINCREMENT,
                  token_hash TEXT UNIQUE NOT NULL,
                  client_id TEXT
+             );
+             CREATE TABLE worker_identities (
+                 worker_id INTEGER PRIMARY KEY,
+                 endpoint_id TEXT, confirmed_at TEXT,
+                 approved_id TEXT, approved_until TEXT,
+                 presented_id TEXT, presented_at TEXT,
+                 run_id TEXT, run_addr TEXT, previous_run TEXT,
+                 refused_run TEXT, refused_addr TEXT, refused_at TEXT
              );",
         )
         .unwrap();
