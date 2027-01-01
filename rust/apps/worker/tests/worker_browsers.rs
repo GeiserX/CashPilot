@@ -582,6 +582,40 @@ async fn a_saved_way_out_that_this_version_does_not_know_keeps_the_browser_stopp
     assert_eq!(worker.log(), [format!("stop {BROWSER}")]);
 }
 
+/// This version has no tunnel that only one browser uses, so it refuses a proxy for a browser.
+#[tokio::test]
+async fn no_browser_runs_behind_a_proxy() {
+    let worker = Box_::new().await;
+    let proxy = json!({"via": "proxy", "proxy_id": 7});
+    let refused = async |method, path: &str, body| {
+        let (status, why) = worker.ask(method, path, body).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{why}");
+        assert_eq!(why["detail"]["code"], "reason.browser.no_proxy", "{why}");
+    };
+    let body = json!({"name": "Chrome", "route": proxy});
+    refused(Method::POST, "", body).await;
+    assert!(worker.log().is_empty());
+
+    // A change of the route leaves the browser as it is.
+    worker.make().await;
+    worker.is("running").await;
+    worker.log();
+    refused(Method::PATCH, "/default", json!({"route": proxy})).await;
+    assert!(worker.running() && worker.log().is_empty());
+
+    // One that is saved with a proxy, for example by a build before the release.
+    let list = worker.state.data_dir.join("desktops.json");
+    let mut saved: Value = serde_json::from_slice(&std::fs::read(&list).unwrap()).unwrap();
+    saved["default"]["route"] = proxy;
+    std::fs::write(&list, saved.to_string()).unwrap();
+    worker.guard().await;
+    let browser = worker.is("held").await;
+    assert_eq!(browser["status_reason"]["code"], "reason.browser.no_proxy");
+    refused(Method::POST, "/default/start", Value::Null).await;
+    assert!(!worker.running());
+    assert_eq!(worker.log(), [format!("stop {BROWSER}")]);
+}
+
 /// The guard finds `change` in the running browser.
 async fn is_replaced_after(change: impl FnOnce(&mut Value)) {
     let worker = Box_::new().await;
