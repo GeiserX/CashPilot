@@ -44,7 +44,8 @@ function connected(yes) {
 const wait = ms => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 // `mine` ends an old attempt: a second press must not leave two of them running.
-async function open() {
+// `second`: the socket did not open after a good ticket. See stream().
+async function open(second = false) {
   attempt += 1;
   const mine = attempt;
   const current = () => mine === attempt;
@@ -64,17 +65,31 @@ async function open() {
       await wait(3000);
       if (!current()) return;
     }
-    const { ticket } = await CP.api(`${api}/stream-ticket`, { method: 'POST' });
-    if (current()) stream(ticket, current);
+    const ticket = await ask();
+    if (ticket && current()) stream(ticket, current, second);
   } catch (err) {
     if (current()) failed(err);
+  }
+}
+
+// The server looks at the whole way before it gives a ticket, so a refusal says what is missing.
+async function ask() {
+  try {
+    return (await CP.api(`${api}/stream-ticket`, { method: 'POST' })).ticket;
+  } catch (err) {
+    // 409 is only "not running", and the browser did run a moment ago.
+    if (err.status !== 409) throw err;
+    const { status } = await CP.api(api);
+    if (status === 'starting') throw err;
+    say(err.message, t('app.start'), start);
+    return null;
   }
 }
 
 // The server's text says it: no such browser, a worker that is too old, not paired or silent.
 function failed(err) {
   if (err.status === 401) { location.reload(); return; }
-  say(err.message, t('app.retry'), open);
+  say(err.message, t('app.retry'), () => open());
 }
 
 async function start() {
@@ -87,7 +102,7 @@ async function start() {
   }
 }
 
-function stream(ticket, current) {
+function stream(ticket, current, second) {
   const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const path = window.CP_URL(`${api}/stream`);
   let worked = false;
@@ -115,8 +130,10 @@ function stream(ticket, current) {
     if (!current()) return;
     rfb = null;
     connected(false);
-    // A page cannot read why a WebSocket did not open. The browser runs, so the way to it is missing.
-    say(worked ? t('browsers.view.ended') : t('browsers.view.no_way'), t('app.retry'), open);
+    // A page cannot read why a WebSocket did not open, but the answer to a new ticket says it.
+    // Once only, so a way that never opens does not end in a loop.
+    if (!worked && !second) { open(true); return; }
+    say(worked ? t('browsers.view.ended') : t('browsers.view.no_way'), t('app.retry'), () => open());
   });
 }
 
