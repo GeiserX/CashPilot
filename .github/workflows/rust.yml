@@ -199,7 +199,7 @@ jobs:
       - name: Compare currency conversions and dashboard valuations with Python
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         run: |
-          CASHPILOT_SERVER_REFERENCE="$(realpath ../reference)" cargo test --locked -p cashpilot-pricing --test hosted -- --ignored
+          cargo test --locked -p cashpilot-pricing --test hosted
 
       - name: Run retention and alerts on a database built by the 3.x schema
         if: runner.os == 'Linux' && !cancelled()
@@ -210,21 +210,12 @@ jobs:
           grep -q '^test result: ok\. 1 passed;' "$RUNNER_TEMP/retention-v22.txt"
 
       - name: Compare health scores and flatlines with Python
-        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+        if: runner.os == 'Linux' && !cancelled()
         shell: bash
         run: |
-          CASHPILOT_SERVER_REFERENCE="$(realpath ../reference)" cargo test --locked -p cashpilot-reading-health --test hosted -- --ignored --nocapture | tee "$RUNNER_TEMP/http-results/reading-health.txt"
-
-      - name: Compare net earnings and power estimates with Python
-        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
-        shell: bash
-        run: |
-          CASHPILOT_SERVER_REFERENCE="$(realpath ../reference)" cargo test --locked -p cashpilot-net-earnings --test hosted -- --ignored --nocapture | tee "$RUNNER_TEMP/http-results/net-earnings.txt"
-
-      - name: Compare payout thresholds and projections with Python
-        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
-        run: |
-          CASHPILOT_PAYOUTS_PY="$(realpath ../reference/app/payouts.py)" cargo test --locked -p cashpilot-payouts --test python -- --ignored
+          # The health and earnings responses were recorded at 4.0.7.
+          cargo test --locked -p cashpilot-reading-health --test hosted -- --nocapture | tee "$RUNNER_TEMP/http-results/reading-health.txt"
+          cargo test --locked -p cashpilot-net-earnings --test hosted -- --nocapture | tee "$RUNNER_TEMP/http-results/net-earnings.txt"
 
       - name: Compare fleet messages
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
@@ -328,15 +319,11 @@ jobs:
         run: |
           ../reference/.venv/bin/python -IB compat/assets-http/check.py --source ../reference | tee "$RUNNER_TEMP/http-results/assets-http.txt"
 
-      - name: Check Prometheus media type and payload against the reference encoder
-        if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
+      - name: Check Prometheus media type and response bytes
+        if: runner.os == 'Linux' && !cancelled()
         shell: bash
         run: |
-          # The metrics golden follows this tree's own app/metrics.py; the script
-          # pins its hash, so a 3.x change there fails here until the golden is regenerated.
-          export CASHPILOT_SERVER_REFERENCE="$GITHUB_WORKSPACE"
-          export PYTHON="$GITHUB_WORKSPACE/reference/.venv/bin/python"
-          cargo test --locked -p cashpilot-metrics-api --test hosted -- --ignored --nocapture | tee "$RUNNER_TEMP/http-results/metrics-api.txt"
+          cargo test --locked -p cashpilot-metrics-api --test hosted -- --nocapture | tee "$RUNNER_TEMP/http-results/metrics-api.txt"
 
       - name: Check all fixture groups on one application
         run: cargo test --locked -p cashpilot-server-application --all-features

@@ -1,0 +1,179 @@
+{
+  "fiat": {
+    "EUR": 0.92
+  },
+  "crypto": {
+    "MYST": 0.1
+  },
+  "conversions": {
+    "USD": [
+      4.0,
+      4.0
+    ],
+    "EUR": [
+      4.3478260869565215,
+      3.68
+    ],
+    "MYST": [
+      0.4,
+      null
+    ],
+    "GRASS": [
+      null,
+      null
+    ],
+    "UNKNOWN": [
+      null,
+      null
+    ]
+  },
+  "cases": [
+    {
+      "rows": [],
+      "expected": {
+        "total": 0.0,
+        "has_readings": false,
+        "unpriced_platforms": []
+      }
+    },
+    {
+      "rows": [
+        {
+          "platform": "a",
+          "currency": "USD",
+          "balance": 0.0,
+          "fx_rate_usd": null
+        }
+      ],
+      "expected": {
+        "total": 0.0,
+        "has_readings": true,
+        "unpriced_platforms": []
+      }
+    },
+    {
+      "rows": [
+        {
+          "platform": "a",
+          "currency": "USD",
+          "balance": 2.675,
+          "fx_rate_usd": null
+        }
+      ],
+      "expected": {
+        "total": 2.67,
+        "has_readings": true,
+        "unpriced_platforms": []
+      }
+    },
+    {
+      "rows": [
+        {
+          "platform": "a",
+          "currency": "MYST",
+          "balance": 20.0,
+          "fx_rate_usd": 0.5
+        },
+        {
+          "platform": "b",
+          "currency": "USD",
+          "balance": 10.0,
+          "fx_rate_usd": null
+        }
+      ],
+      "expected": {
+        "total": 12.0,
+        "has_readings": true,
+        "unpriced_platforms": []
+      }
+    },
+    {
+      "rows": [
+        {
+          "platform": "a",
+          "currency": "OTHER",
+          "balance": 110.0,
+          "fx_rate_usd": 0.12
+        },
+        {
+          "platform": "b",
+          "currency": "EUR",
+          "balance": 92.0,
+          "fx_rate_usd": null
+        }
+      ],
+      "expected": {
+        "total": 113.2,
+        "has_readings": true,
+        "unpriced_platforms": []
+      }
+    },
+    {
+      "rows": [
+        {
+          "platform": "a",
+          "currency": "MYST",
+          "balance": 0.04,
+          "fx_rate_usd": null
+        },
+        {
+          "platform": "b",
+          "currency": "MYST",
+          "balance": 0.04,
+          "fx_rate_usd": null
+        }
+      ],
+      "expected": {
+        "total": 0.0,
+        "has_readings": true,
+        "unpriced_platforms": []
+      }
+    },
+    {
+      "rows": [
+        {
+          "platform": "a",
+          "currency": "GRASS",
+          "balance": 1200.0,
+          "fx_rate_usd": null
+        },
+        {
+          "platform": "b",
+          "currency": "OTHER",
+          "balance": 10.0,
+          "fx_rate_usd": 0.0
+        }
+      ],
+      "expected": {
+        "total": 0.0,
+        "has_readings": true,
+        "unpriced_platforms": [
+          "b"
+        ]
+      }
+    },
+    {
+      "rows": [
+        {
+          "platform": "a",
+          "currency": "OTHER",
+          "balance": 20.0,
+          "fx_rate_usd": null
+        },
+        {
+          "platform": "b",
+          "currency": "USD",
+          "balance": 0.0,
+          "fx_rate_usd": null
+        }
+      ],
+      "expected": {
+        "total": 0.0,
+        "has_readings": true,
+        "unpriced_platforms": [
+          "a"
+        ]
+      }
+    }
+  ]
+}

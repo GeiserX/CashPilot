@@ -1,9 +1,7 @@
-//! Linux CI only. Replay the full response through Tower and the pinned handler.
+//! Recorded on synthetic inputs with CashPilot 4.0.7 at 93dda27bb.
 #![cfg(target_os = "linux")]
 
 mod common;
-
-use std::process::{Command, Stdio};
 
 use axum::{
     body::{Body, to_bytes},
@@ -33,7 +31,6 @@ async fn case(data: Snapshot, days: i64) -> Value {
 }
 
 #[tokio::test]
-#[ignore = "requires Python 3.13 and CASHPILOT_SERVER_REFERENCE at c3c833f4"]
 async fn compare_pinned_server() {
     let mut cases = vec![
         case(base(), 30).await,
@@ -77,18 +74,22 @@ async fn compare_pinned_server() {
     cases.push(case(data, 30).await);
 
     let total = cases.len();
-    let mut child = Command::new("python3")
-        .args(["-IB", "tests/reference.py"])
-        .arg(std::env::var_os("CASHPILOT_SERVER_REFERENCE").expect("reference checkout"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    serde_json::to_writer(child.stdin.take().unwrap(), &cases).unwrap();
-    let result = child.wait_with_output().unwrap();
-    assert!(result.status.success());
-    let matched: usize = serde_json::from_slice(&result.stdout).unwrap();
-    assert_eq!(matched, total);
-    assert!(matched > 0);
-    println!("\nserver GET /api/earnings/net success=1 full=1 cases={matched}/{total}");
+    check_recording(&json!(cases));
+    println!("\nserver GET /api/earnings/net success=1 full=1 cases={total}/{total}");
+}
+
+fn recorded() -> serde_json::Value {
+    serde_json::from_str(include_str!("recorded.json")).unwrap()
+}
+
+fn check_recording(actual: &serde_json::Value) {
+    assert_eq!(actual, &recorded(), "4.0.7 response changed");
+}
+
+#[test]
+#[should_panic(expected = "4.0.7 response changed")]
+fn rejects_changed_response() {
+    let mut actual = recorded();
+    actual[0]["expected"]["window_days"] = json!(999);
+    check_recording(&actual);
 }

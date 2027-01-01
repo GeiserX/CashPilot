@@ -30,9 +30,7 @@ names, types and labels. The list is in `src/families.rs`.
   with the `.prom` files that 3.x rendered for `tests/golden_inputs.json`.
   It also checks that all 36 families are present on an empty store. It runs
   in every `cargo test`.
-- **Reference-encoder test** (`tests/hosted.rs`). It renders the same inputs
-  with the pinned 3.x collector and the Python `prometheus-client` 0.26.0
-  text encoder, through `tests/server_reference.py`, and compares the media
-  type and the full page. It is ignored by default. Set
-  `CASHPILOT_SERVER_REFERENCE` to a 3.x checkout to run it.
+- **HTTP encoder test** (`tests/hosted.rs`). The 4.0.7 collector with
+  prometheus-client 0.26.0 reproduced both files byte for byte. This test
+  sends both inputs through the router and checks the media type and body.
 - `tests/routes.rs` covers the route: 404 when off, the redirect, 405 and 401.

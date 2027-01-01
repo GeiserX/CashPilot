@@ -43,21 +43,10 @@ failures return a generic fixture-specific 503. Responses use English.
 The fixture omits production middleware, cache invalidation, notification
 delivery and collection. Exotic integer coercions are unverified.
 
-## Hosted verification
+## Verification
 
-From the integrated Rust workspace with the lockfile updated and dependencies
-cached, run the following. The ignored test requires Python 3.13 as
-`python3` and a separate pinned checkout at `../../server`.
+The same seeded clock and database cover the full 1-, 7- and 90-day score responses and the flatline list.
+The offline fixture was recorded with the 4.0.7 functions at `93dda27bb` and
+checked against the earlier `c3c833f4` reference.
 
-```sh
-cargo test --locked --offline -p cashpilot-reading-health
-CASHPILOT_SERVER_REFERENCE="$(realpath ../../server)" \
-  cargo test --locked --offline -p cashpilot-reading-health --test hosted -- --ignored
-```
-
-The helper verifies both Python source hashes and extracts just the selected
-functions. It runs their SQL on the same synthetic seed in memory, binding
-the fixture clock to SQLite and Python. It compares complete successful
-responses for 1, 7 and 90 days and the flatline list. It bypasses Python
-authorization and the score cache. The Rust route tests cover roles,
-validation, HTTP methods and changing clock boundaries separately.
+From the Rust workspace run `cargo test --locked -p cashpilot-reading-health`.

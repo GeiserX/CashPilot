@@ -77,22 +77,10 @@ quote or a recorded fallback as stale. The old server exposes source age
 separately and has no summary flag for fallback use. Neither host prices
 points even if supplied a spurious quote.
 
-## Hosted verification
+## Verification
 
-After workspace lockfile integration and dependency preparation, run from
-the Rust workspace on a hosted runner. The second command needs Python 3.13
-and a separate clean CashPilot checkout at `c3c833f4`.
+Five conversions in both directions and eight dashboard cases cover stored rates, rounding, missing rates and empty holdings.
+The offline fixture was recorded with the 4.0.7 functions at `93dda27bb` and
+checked against the earlier `c3c833f4` reference.
 
-```sh
-cargo test --locked --offline -p cashpilot-pricing
-CASHPILOT_SERVER_REFERENCE="$(realpath ../../server)" \
-  cargo test --locked --offline -p cashpilot-pricing --test hosted -- --ignored
-```
-
-The differential verifies source hashes and loads only the selected Python
-functions. Synthetic data replaces database reads, configuration, workers
-and payouts. It compares conversions, pre-bonus totals, reading presence and
-omissions. Rust tests cover the additional coverage flags and port Desktop
-cases directly. No Go executable, external feeds, real data or host startup
-are required. This crate does no fetching, storage, row selection, payout
-accounting or presentation.
+From the Rust workspace run `cargo test --locked -p cashpilot-pricing`.

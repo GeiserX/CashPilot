@@ -1,6 +1,5 @@
-//! Hosted-only differential against the pinned Python functions. No application startup.
+//! Recorded on synthetic inputs with CashPilot 4.0.7 at 93dda27bb.
 use std::collections::BTreeMap;
-use std::process::{Command, Stdio};
 
 use cashpilot_earnings::{Amounts, Report};
 use cashpilot_pricing::{Host, Rates};
@@ -49,7 +48,6 @@ fn compare(rates: &Rates, rows: &[(&str, &str, f64, Option<f64>)]) -> Value {
 }
 
 #[test]
-#[ignore = "requires Python 3.13 and CASHPILOT_SERVER_REFERENCE at c3c833f4"]
 fn compare_pinned_server() {
     let rates = Rates {
         fiat: [("EUR".into(), 0.92)].into(),
@@ -90,12 +88,21 @@ fn compare_pinned_server() {
     let input = json!({
         "fiat": rates.fiat, "crypto": rates.crypto_usd, "conversions": conversions, "cases": cases,
     });
-    let mut child = Command::new("python3")
-        .args(["-IB", "tests/server_reference.py"])
-        .arg(std::env::var_os("CASHPILOT_SERVER_REFERENCE").expect("reference checkout"))
-        .stdin(Stdio::piped())
-        .spawn()
-        .unwrap();
-    serde_json::to_writer(child.stdin.take().unwrap(), &input).unwrap();
-    assert!(child.wait().unwrap().success());
+    check_recording(&input);
+}
+
+fn recorded() -> serde_json::Value {
+    serde_json::from_str(include_str!("recorded.json")).unwrap()
+}
+
+fn check_recording(actual: &serde_json::Value) {
+    assert_eq!(actual, &recorded(), "4.0.7 response changed");
+}
+
+#[test]
+#[should_panic(expected = "4.0.7 response changed")]
+fn rejects_changed_response() {
+    let mut actual = recorded();
+    actual["cases"][0]["expected"]["total"] = json!(1.0);
+    check_recording(&actual);
 }
