@@ -1123,3 +1123,50 @@ mod tests {
         assert!(status.success());
     }
 }
+
+#[cfg(all(test, target_os = "linux"))]
+mod diag_dump_tests {
+    use super::platform_diag_dump;
+    use cashpilot_worker::procnet::{AF_INET_NUM, SocketRow};
+    use std::net::TcpListener;
+
+    /// The ports of this test that the kernel's own dump has, and whether it was cut.
+    fn dump(
+        ports: &[u16],
+        cap: usize,
+        mut keep: impl FnMut(&SocketRow) -> bool,
+    ) -> (Vec<u16>, bool) {
+        let (found, cut) =
+            platform_diag_dump("tcp", AF_INET_NUM, 6, &mut |s| keep(s), cap).unwrap();
+        assert!(found.len() <= cap);
+        let mut mine: Vec<u16> = found.iter().map(|s| s.lport).collect();
+        mine.retain(|p| ports.contains(p));
+        mine.sort_unstable();
+        (mine, cut)
+    }
+
+    /// A dump that reached its limit says that it is cut, and one that did not is whole. The
+    /// limit counts what was read, not what was kept.
+    #[test]
+    fn a_dump_that_reached_its_limit_is_cut() {
+        let open: Vec<TcpListener> = (0..3)
+            .map(|_| TcpListener::bind("127.0.0.1:0").unwrap())
+            .collect();
+        let mut ports: Vec<u16> = open
+            .iter()
+            .map(|l| l.local_addr().unwrap().port())
+            .collect();
+        ports.sort_unstable();
+
+        let (_, cut) = dump(&ports, 2, |_| true);
+        assert!(cut);
+        let (_, cut) = dump(&ports, 2, |_| false);
+        assert!(cut);
+
+        // The kernel marks a dump when its table changed meanwhile, so one try may not be enough.
+        let whole = (0..50).any(|_| dump(&ports, 200_000, |_| true) == (ports.clone(), false));
+        assert!(whole);
+        let one = |s: &SocketRow| s.lport == ports[0];
+        assert_eq!(dump(&ports, 200_000, one).0, [ports[0]]);
+    }
+}
