@@ -250,6 +250,8 @@ async fn proven_way_out(state: &WorkerState, route: Route) -> Result<Network, He
                     container_id: id_of(&tunnel).to_owned(),
                 })
         }
+        // A later version saved it.
+        Route::Unknown => Err(HeldReason::coded("reason.browser.route_unknown", json!({}))),
     }
 }
 

@@ -411,9 +411,9 @@
       "/i18n/en.js",
       "identity",
       200,
-      340788,
+      343317,
       {
-        "etag": "\"61e259a8c9a4dd1d\"",
+        "etag": "\"03b758793b2cae44\"",
         "last-modified": null,
         "content-encoding": null,
         "vary": "Accept-Encoding"
@@ -424,9 +424,9 @@
       "/i18n/en.js",
       "gzip",
       200,
-      340788,
+      343317,
       {
-        "etag": "\"61e259a8c9a4dd1d\"",
+        "etag": "\"03b758793b2cae44\"",
         "last-modified": null,
         "content-encoding": "gzip",
         "vary": "Accept-Encoding"

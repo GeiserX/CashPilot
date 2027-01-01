@@ -77,6 +77,14 @@ async fn docker_with_browser() -> (SocketAddr, Arc<Mutex<Vec<Io>>>) {
     (addr, relays)
 }
 
+/// What the worker saved when somebody made the browser on it.
+fn with_a_browser() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let saved = json!({"default": {"name": "Browser", "running": true}});
+    fs::write(dir.path().join("desktops.json"), saved.to_string()).unwrap();
+    dir
+}
+
 /// The session cookie of a writer that exists in the database.
 fn writer(server: &Server, uid: i64) -> String {
     let name = format!("writer-{uid}");
@@ -203,7 +211,7 @@ const AT_ONCE: Duration = Duration::from_secs(1);
 async fn a_viewer_over_the_pinned_link_ends_with_the_login_the_account_and_the_worker() {
     let server = Server::new().await;
     let (docker, relays) = docker_with_browser().await;
-    let dir = tempfile::tempdir().unwrap();
+    let dir = with_a_browser();
     let _worker = paired(&server, dir.path(), docker).await;
     server.store.with_connection(|db| {
         db.execute(
@@ -271,7 +279,7 @@ async fn a_viewer_over_the_pinned_link_ends_with_the_login_the_account_and_the_w
 async fn an_unpaired_worker_on_plain_http_shows_no_picture() {
     let server = Server::new().await;
     let (docker, relays) = docker_with_browser().await;
-    let dir = tempfile::tempdir().unwrap();
+    let dir = with_a_browser();
     joined(&server, dir.path(), docker).await;
     let plain_url = server.plain_url();
     let links = Links {
@@ -325,7 +333,7 @@ async fn refused(server: &Server, cookie: &str, id: i64, language: &str) -> Stri
 async fn a_viewer_is_refused_in_the_language_of_the_page() {
     let server = Server::new().await;
     let (docker, relays) = docker_with_browser().await;
-    let dir = tempfile::tempdir().unwrap();
+    let dir = with_a_browser();
     let worker = paired(&server, dir.path(), docker).await;
     let id = server.worker().await["id"].as_i64().unwrap();
     let cookie = writer(&server, 2);

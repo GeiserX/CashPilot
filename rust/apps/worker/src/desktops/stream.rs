@@ -70,7 +70,7 @@ impl DisplayOpener for Opener {
             return Err(not_running("The browser is not running"));
         }
         if let Some(Problem::Held(why)) = state.desktops.live(id, |live| live.problem.clone()) {
-            return Err(StreamError::NotRunning(why));
+            return Err(StreamError::NotRunning(why.text));
         }
         let exec = state
             .docker

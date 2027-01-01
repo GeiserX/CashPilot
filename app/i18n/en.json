@@ -3402,6 +3402,7 @@
   "reason.browser.not_found": "This worker has no browser \"{browser}\".",
   "reason.browser.not_stopped": "The browser may not run now, and this worker could not stop it ({error}).",
   "reason.browser.pull_failed": "{image} could not be downloaded ({error}).",
+  "reason.browser.route_unknown": "This worker does not know how this browser should reach the internet, so the browser stays stopped. Choose its connection again, or update the worker.",
   "reason.browser.too_many": "A worker runs at most {max} browsers.",
   "reason.browser.tunnel_missing": "No tunnel for that proxy runs on this worker.",
   "reason.browser.tunnel_not_ready": "The tunnel of that proxy is not ready.",

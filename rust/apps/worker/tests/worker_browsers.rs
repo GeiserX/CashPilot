@@ -520,6 +520,32 @@ async fn losing_the_fence_stops_the_browser_until_it_is_back() {
     worker.is("running").await;
 }
 
+/// After a later version was taken back.
+#[tokio::test]
+async fn a_saved_way_out_that_this_version_does_not_know_keeps_the_browser_stopped() {
+    let worker = Box_::new().await;
+    worker.make().await;
+    worker.is("running").await;
+    worker.log();
+    let list = worker.state.data_dir.join("desktops.json");
+    let mut saved: Value = serde_json::from_slice(&std::fs::read(&list).unwrap()).unwrap();
+    saved["default"]["route"] = json!({"via": "a_later_way"});
+    std::fs::write(&list, saved.to_string()).unwrap();
+
+    worker.guard().await;
+    let browser = worker.is("held").await;
+    assert!(!worker.running());
+    assert_eq!(
+        browser["status_reason"]["code"],
+        "reason.browser.route_unknown"
+    );
+    let (status, why) = worker
+        .ask(Method::POST, "/default/start", Value::Null)
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{why}");
+    assert_eq!(worker.log(), [format!("stop {BROWSER}")]);
+}
+
 #[tokio::test]
 async fn a_second_network_stops_the_browser_and_a_new_container_replaces_it() {
     let worker = Box_::new().await;
