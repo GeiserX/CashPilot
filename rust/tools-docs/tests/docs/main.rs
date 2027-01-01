@@ -9,6 +9,8 @@ mod compose;
 mod credentials;
 #[cfg(unix)]
 mod entrypoint;
+#[cfg(unix)]
+mod install;
 mod pages;
 #[cfg(unix)]
 mod restore;
