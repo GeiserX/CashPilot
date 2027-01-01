@@ -138,6 +138,13 @@ jobs:
       - name: Run workspace tests including contract fixtures
         run: cargo test --workspace --all-targets --locked
 
+      # Needs a Docker daemon, which only the Linux runner has.
+      - name: Race the start of an earner against its tunnel on a real Docker daemon
+        if: runner.os == 'Linux'
+        env:
+          CASHPILOT_REAL_DOCKER: "1"
+        run: cargo test --locked -p cashpilot-worker --test tunnel_race_real_docker -- --nocapture
+
       - name: Check the Desktop foreground helper without a window
         run: |
           cargo clippy --locked -p cashpilot-desktop --features headless --all-targets -- -D warnings
