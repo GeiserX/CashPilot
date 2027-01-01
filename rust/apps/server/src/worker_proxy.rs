@@ -48,6 +48,8 @@ const WORKER_TEXT_MAX: usize = 400;
 /// The largest answer read from a worker. The largest it sends is a backup bundle: 64 MiB of
 /// archive in base64, below 87 MiB. Container logs stop at 32 MiB before JSON escaping.
 const MAX_WORKER_ANSWER: usize = 128 * 1024 * 1024;
+/// The same about its browsers. The server reads these for everybody who opens that page.
+const MAX_BROWSER_ANSWER: usize = 1024 * 1024;
 const MASK_MIN_LEN: usize = 8;
 const START_SETTLE_SECONDS: u64 = 120;
 const SIDECAR_STOP_SECONDS: u64 = 10;
@@ -57,6 +59,7 @@ pub(crate) enum ApiErrorKind {
     WorkerRefusedKey,
     MalformedWorkerJson,
     WorkerFailed,
+    AnswerTooLarge,
 }
 
 /// Structured HTTP error produced by server -> worker proxy operations.
@@ -1443,8 +1446,13 @@ pub async fn proxy_to_worker_with_options(
     let status_u16 = resp.status().as_u16();
     let status = StatusCode::from_u16(status_u16).unwrap_or(StatusCode::BAD_GATEWAY);
     let is_success = (200..300).contains(&status_u16);
+    let largest = match path.strip_prefix("/api/desktops") {
+        Some("") => MAX_BROWSER_ANSWER,
+        Some(rest) if rest.starts_with('/') => MAX_BROWSER_ANSWER,
+        _ => MAX_WORKER_ANSWER,
+    };
     let body = tokio::select! {
-        body = read_capped(resp, MAX_WORKER_ANSWER) => body,
+        body = read_capped(resp, largest) => body,
         () = Registered::wait(registered.watch()) => return Err(dropped()),
     };
     let body_bytes = match body {
@@ -1453,7 +1461,8 @@ pub async fn proxy_to_worker_with_options(
             return Err(ApiError::no_answer(
                 StatusCode::BAD_GATEWAY,
                 "The worker's answer was too large to read. It may have done what you asked; check the worker.",
-            ));
+            )
+            .with_kind(ApiErrorKind::AnswerTooLarge));
         }
         Err(ReadError::Transport(err)) => {
             if err.is_timeout() {

@@ -27,7 +27,7 @@ use cashpilot_desktop_instances::{
     SecurityScorecard,
 };
 use cashpilot_desktop_instances_api::{
-    CreateDesktop, DesktopRuntime, Profile, RuntimeError, UpdateDesktop, Words,
+    CreateDesktop, DesktopRuntime, MAX_NAME, Profile, RuntimeError, UpdateDesktop, Words,
 };
 use cashpilot_lan_fence::{MODE_ON, NETWORK_NAME};
 use cashpilot_socket_policy::WRITE_DIR;
@@ -50,7 +50,6 @@ const RETRY_AFTER: Duration = Duration::from_secs(5 * 60);
 const PROBE_WAIT: Duration = Duration::from_secs(30);
 /// Between two looks into a running browser's profile.
 const PROBE_EVERY: Duration = Duration::from_secs(5 * 60);
-const MAX_NAME: usize = 64;
 const MAX_BROWSERS: usize = 20;
 
 /// What the worker knows about its browsers and does not write down.

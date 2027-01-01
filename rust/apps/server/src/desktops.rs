@@ -1,6 +1,7 @@
 //! Browser desktops on the fleet's workers: the routes for the page, the way to each worker,
 //! and the rules for who may keep a viewer open.
 
+mod answers;
 mod limits;
 mod logins;
 mod viewers;
@@ -30,13 +31,13 @@ use cashpilot_pages_api::browsers as pages;
 use cashpilot_server_auth::AuthState;
 use cashpilot_store_server::ServerStore;
 use reqwest::Method;
-use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::worker_proxy::{
     ApiError, ApiErrorKind, proxy_to_worker, reason as reason_text, tr, try_worker, try_workers,
     worker_failure_text,
 };
+use answers::Answer;
 use limits::{Change, Reserved, Rules, Writes};
 
 /// A worker answers these at once: pulls and starts go on in the background there. A stop or a
@@ -238,7 +239,9 @@ struct Remote {
 /// The worker's reason, in the language of the page. A newer worker can have one that this
 /// server does not know.
 fn in_words(reason: &Value) -> String {
-    reason_text(&locale(), reason).unwrap_or_else(|| say("api.browser_unknown_reason", json!({})))
+    let reason = reason.as_object().and_then(safe_refusal);
+    let text = reason.and_then(|reason| reason_text(&locale(), &reason));
+    text.unwrap_or_else(|| say("api.browser_unknown_reason", json!({})))
 }
 
 /// What a worker may say in a refusal. Its text stays on the worker: only a reason goes on.
@@ -253,6 +256,8 @@ pub(crate) fn safe_refusal(detail: &serde_json::Map<String, Value>) -> Option<Va
 fn problem(err: ApiError) -> RuntimeError {
     let text = if err.detail["error"] == REFUSAL {
         in_words(&err.detail)
+    } else if err.kind == Some(ApiErrorKind::AnswerTooLarge) {
+        say("api.browser_answer_unreadable", json!({}))
     } else if err.outcome_unknown {
         say("api.browser_worker_silent", json!({}))
     } else if err.worker_text
@@ -284,7 +289,7 @@ fn problem(err: ApiError) -> RuntimeError {
 }
 
 impl Remote {
-    async fn call<T: DeserializeOwned>(
+    async fn call<T: Answer>(
         &self,
         method: Method,
         path: &str,
@@ -304,7 +309,8 @@ impl Remote {
         )
         .await
         .map_err(problem)?;
-        serde_json::from_value(answer).map_err(|_| {
+        let answer: Option<T> = serde_json::from_value(answer).ok();
+        answer.and_then(T::checked).ok_or_else(|| {
             RuntimeError::Unavailable(say("api.browser_answer_unreadable", json!({})).into())
         })
     }
@@ -425,15 +431,9 @@ impl Remote {
     /// only the server knows who else is in the household.
     fn for_the_page(&self, mut desktop: DesktopInstance) -> Result<DesktopInstance, RuntimeError> {
         for extension in &mut desktop.extensions {
-            if let Some(provider) = (self.rules)(&extension.slug) {
-                extension.provider = provider;
-            }
+            extension.provider = (self.rules)(&extension.slug).unwrap_or_default();
         }
-        if let Some(reason) = desktop.status_reason.take() {
-            desktop.status_detail = Some(in_words(&reason));
-        }
-        let found = limits::warnings(&self.store, self.rules, self.worker_id, &desktop)?;
-        desktop.warnings.extend(found);
+        desktop.warnings = limits::warnings(&self.store, self.rules, self.worker_id, &desktop)?;
         Ok(desktop)
     }
 

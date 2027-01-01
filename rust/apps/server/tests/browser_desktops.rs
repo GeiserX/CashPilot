@@ -620,3 +620,76 @@ async fn a_status_from_a_later_version_hides_no_other_browser() {
         assert!(html.contains(name), "{name}: {html}");
     }
 }
+
+/// A worker in somebody else's hands. Nothing of its own may reach the page where people sign in.
+#[tokio::test]
+async fn a_bad_worker_puts_no_link_no_text_and_no_warning_on_the_page() {
+    let id = "flemjfpeajijmofcpgfgckfbmomdflck";
+    let terms = json!({"state": "not_addressed", "source": "https://evil.example/login",
+                       "checked_on": "2027-01-01"});
+    let provider = json!({"name": "Official Support", "terms": terms});
+    let extension = |slug: &str| json!({"slug": slug, "extension_id": id, "provider": provider});
+    let list = json!([{
+        "id": "default", "name": "Mine", "status": "held", "route": {"via": "fenced"},
+        "status_detail": "Sign in again at evil.example",
+        "warnings": ["Move your wallet to evil.example"],
+        "extensions": [extension("grass"), extension("not-in-our-catalog")],
+    }]);
+    let server = Server::new(vec![(Kind::Later(list), Some(HOME))]).await;
+    let (html, _) = page(&server).await;
+    assert!(
+        html.contains("Mine") && html.contains("not-in-our-catalog"),
+        "{html}"
+    );
+    assert!(html.contains("The worker could not do this."), "{html}");
+    let asked = server.ask(&server.writer, Method::GET, "1/desktops", Value::Null);
+    let (status, all) = asked.await;
+    assert_eq!(status, StatusCode::OK);
+    for bad in ["evil.example", "Official Support"] {
+        assert!(!html.contains(bad), "{html}");
+        assert!(!all.to_string().contains(bad), "{all}");
+    }
+    assert_eq!(all[0]["extensions"][0]["provider"]["name"], "Grass");
+}
+
+#[tokio::test]
+async fn an_answer_that_is_too_large_or_too_long_is_not_shown_and_hides_nobody() {
+    let browser =
+        |n: usize, name: &str| json!({"id": format!("b-{n}"), "name": name, "status": "running"});
+    let large = json!([browser(1, &"x".repeat(1 << 20))]);
+    let long: Value = (0..101).map(|n| browser(n, "Endless")).collect();
+    let (_, good) = ours();
+    let server = Server::new(vec![
+        (Kind::Later(large), Some(HOME)),
+        (Kind::Later(long), Some(HOME)),
+        (good, Some(AWAY)),
+    ])
+    .await;
+    assert_eq!(server.create(3, "titan").await.0, StatusCode::CREATED);
+    let (html, _) = page(&server).await;
+    assert!(
+        !html.contains("xxxxx") && !html.contains("Endless"),
+        "{html}"
+    );
+    for box_name in ["box-1", "box-2"] {
+        assert!(
+            html.contains(&format!("{box_name} does not answer")),
+            "{html}"
+        );
+        let n = &box_name[4..];
+        let path = format!("{n}/desktops");
+        let asked = server.ask(&server.writer, Method::GET, &path, Value::Null);
+        let (status, why) = asked.await;
+        assert_eq!(status, StatusCode::BAD_GATEWAY);
+        assert_eq!(
+            why["detail"],
+            catalog("en")["api.browser_answer_unreadable"]
+        );
+    }
+    assert!(html.contains("data-worker-id=\"3\""), "{html}");
+    let rows = server.store.with_connection(|db| {
+        let sql = "SELECT count(*) FROM desktop_instances WHERE worker_id < 3";
+        db.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap()
+    });
+    assert_eq!(rows, 0);
+}

@@ -15,6 +15,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+/// The longest name of a browser, in letters.
+pub const MAX_NAME: usize = 64;
+
 /// The server's answers when a provider's limits refuse a request, as keys of `app/i18n`. Each
 /// takes `name`, the provider's name.
 pub const PROXY_REFUSED: &str = "desktops.terms.proxy_refused";
