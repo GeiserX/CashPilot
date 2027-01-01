@@ -27,8 +27,8 @@ on:
       - 'zensical.toml'
       - 'overrides/**'
       - '.github/workflows/docs.yml'
-      - '.github/scripts/site-check.py'
-      - '.github/scripts/docs-i18n.py'
+      - '.github/scripts/site-check.ts'
+      - '.github/scripts/docs-i18n.ts'
       # getting-started.md includes docker-compose.yml word for word
       # with pymdownx.snippets: a change to it must rebuild the site.
       - 'docker-compose.yml'
@@ -130,6 +130,13 @@ jobs:
           cache: pip
           cache-dependency-path: docs/requirements-docs.txt
 
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.3.14"
+
+      - name: The checks below find each kind of broken page
+        run: bun test tests/docs-site
+
       - name: Install dependencies
         run: pip install --require-hashes -r docs/requirements-docs.txt
 
@@ -161,21 +168,21 @@ jobs:
           exit 1
 
       # Every other language is one more build of the same docs into site/<lang>/,
-      # with the translated pages of docs/i18n/<lang>/ swapped in (docs-i18n.py says
+      # with the translated pages of docs/i18n/<lang>/ swapped in (docs-i18n.ts says
       # why: Zensical gives a project one language). The check fails on a translation
       # that changed a code block, inline code or a link target, and lists the pages
       # whose English source moved on; the build fails on changed heading ids.
       - name: Check the translations
-        run: python -I .github/scripts/docs-i18n.py check
+        run: bun .github/scripts/docs-i18n.ts check
 
       - name: Build the translations
-        run: python -I .github/scripts/docs-i18n.py build
+        run: bun .github/scripts/docs-i18n.ts build
 
       # What the strict build does not check: a page in no nav entry, a nav
       # entry for a missing file, a missing image, a /rooted link, a raw <title>
       # in a page. Each one was proven to turn this step red (validate-zensical.sh).
       - name: Check the built site
-        run: python -I .github/scripts/site-check.py site
+        run: bun .github/scripts/site-check.ts site
 
       # The summary the earner-scan job fetched, as /earner-image-scan.json.
       - name: Add the latest earner image scan

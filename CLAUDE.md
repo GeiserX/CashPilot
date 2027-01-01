@@ -38,7 +38,7 @@ docker compose up -d
 python -m zensical serve
 # What CI runs: the strict build, then the checks it does not make
 python -m zensical build --clean --strict
-python -I .github/scripts/site-check.py site
+bun .github/scripts/site-check.ts site
 ```
 
 Three long-running containers in `docker-compose.yml`: `cashpilot-ui` (port 8080, web dashboard + earnings collection), `cashpilot-worker` (port 8081, Docker agent) and `cashpilot-socket-proxy` (holds the host's Docker socket). Since v1.71.0 the worker has no Docker socket: it reaches Docker through the proxy's filtered socket (`DOCKER_HOST=unix:///run/cashpilot-docker/docker.sock`), and since v1.73.0 the proxy's owner isolation limits it to containers, volumes and networks that carry the worker's owner label (`cashpilot.deployed-by=worker`); images are not scoped. See `docs/security-defaults.md`. The Unraid templates run the same proxy (`unraid/cashpilot-socket-proxy.xml`); the TrueNAS app still mounts the raw socket in the worker (`docs/app-stores.md`).
@@ -166,7 +166,7 @@ Two separate Docker images:
 | `CASHPILOT_PROXIED_ONLY` | No | `false` | `true` = refuse any earner not inside one of this worker's tunnels (app/route_gate.py, checked in `orchestrator.deploy_raw`, `start_service` and `restart_service`; running direct earners are stopped by `orchestrator.hold_direct_earners` at worker start and on each guard pass). The UI cannot change it |
 | `CASHPILOT_CONTAINER_NETWORK` | No | -- | A bridge you created; bridge-networked containers join it instead of Docker's default, so host firewall rules can confine them (docs/home-network-security.md). Missing = deploy refused |
 | `CASHPILOT_EARNER_SECRETS` | No | `env` | `file` = catalog earners with a `secret: true` variable are created without its value in Docker's config: a `cashpilot-secret-<id>` volume at `/run/cashpilot-secret` gets the env file and the static shim (`app/shim/cashpilot-env.c`) by put_archive before start (app/secret_env.py, docs/earner-secrets.md). Opt-out per service: `docker.secrets_in_file: false`; custom services never |
-| `CASHPILOT_CONTAINER_DNS` | No | `1.1.1.1,9.9.9.9` | Resolvers for containers on that bridge only, so their lookups skip a LAN/tailnet resolver the firewall rejects. Empty = the daemon's list |
+| `CASHPILOT_CONTAINER_DNS` | No | `1.1.1.1,9.9.9.9` | Resolvers for containers on that bridge only, so their lookups skip a LAN/tailnet resolver the firewall rejects. Empty = the default |
 
 ### Egress IP awareness (CashPilot-5qc)
 
