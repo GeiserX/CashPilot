@@ -25,11 +25,12 @@ pub use ops::{
 pub use cashpilot_backup::{
     BACKUP_MANIFEST_VERSION, BackupManifest, BackupOutcome, BackupRole, BackupSpec, EntryKind,
     ExistingBackupState, MANIFEST_FILENAME, MIGRATE_LOCK_FILENAME, MigrateLock,
-    PRE_4_0_BACKUP_NAME, PreUpgradeError as BackupError, RESTORE_IN_PROGRESS_FILENAME,
-    RestoreReport, WORKER_RESTORE_RECORD_FILENAME, check_database_recoverable, check_free_space,
-    check_no_restore_in_progress, create_pre_upgrade_backup, custom_database_backup_label,
-    estimate_backup_bytes, inspect_existing_backup_readonly, is_live_docker_record, read_manifest,
-    restore_backup, restore_backup_keeping_live, restore_backup_keeping_live_where,
+    PRE_4_0_BACKUP_NAME, PRE_4_1_BACKUP_NAME, PreUpgradeError as BackupError,
+    RESTORE_IN_PROGRESS_FILENAME, RestoreReport, WORKER_RESTORE_RECORD_FILENAME,
+    check_database_recoverable, check_free_space, check_no_restore_in_progress,
+    create_pre_upgrade_backup, custom_database_backup_label, estimate_backup_bytes,
+    inspect_existing_backup_readonly, is_live_docker_record, read_manifest, restore_backup,
+    restore_backup_keeping_live, restore_backup_keeping_live_where,
     restore_server_backup_keeping_live_where, same_file_identity, validate_manifest,
     verify_backup_readonly, write_manifest,
 };
@@ -48,6 +49,7 @@ pub use fernet::{
 pub use store::{
     MigrationRecord, MoveWorkerOutcome, OpenOptions, OpenReport, SERVER_DB_FILENAME, ServerStore,
     StoreError, db_has_legacy_plaintext_credentials, db_has_legacy_plaintext_credentials_readonly,
+    rollback_spec,
 };
 #[cfg(feature = "fault-injection")]
 pub use upgrade::UpgradeFault;
@@ -155,24 +157,29 @@ fn replace_nonfinite_json_tokens(raw: &str, replacement: &str) -> String {
 
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 
-/// CashPilot 4.0.0 production schema version (strict additive superset of 21 and 22).
-pub const SCHEMA_VERSION: i32 = 23;
+/// Production schema version of 4.1 (strict additive superset of 21, 22 and 23).
+pub const SCHEMA_VERSION: i32 = cashpilot_backup::SCHEMA_4_1;
+/// Schema version of 4.0.x.
+pub const V4_0_SCHEMA_VERSION: i32 = cashpilot_backup::SCHEMA_4_0;
 /// Python main schema version with `earning_accounts`.
 pub const ACCOUNTS_SCHEMA_VERSION: i32 = 22;
 /// Legacy v21 baseline pin used ONLY by `migrate()` and `compat storage migrate`.
 pub const LEGACY_3X_SCHEMA_PIN: i32 = 21;
 
-/// True for any schema version that server reader crates accept (v21, v22, or 4.0 v23).
+/// True for any schema version that server reader crates accept (v21, v22, 4.0 v23, or 4.1 v24).
 pub const fn is_supported_reader_version(version: i32) -> bool {
     matches!(
         version,
-        LEGACY_3X_SCHEMA_PIN | ACCOUNTS_SCHEMA_VERSION | SCHEMA_VERSION
+        LEGACY_3X_SCHEMA_PIN | ACCOUNTS_SCHEMA_VERSION | V4_0_SCHEMA_VERSION | SCHEMA_VERSION
     )
 }
 
-/// True for any schema version that account-aware crates accept (v22 or 4.0 v23).
+/// True for any schema version that account-aware crates accept (v22, 4.0 v23, or 4.1 v24).
 pub const fn is_supported_account_version(version: i32) -> bool {
-    matches!(version, ACCOUNTS_SCHEMA_VERSION | SCHEMA_VERSION)
+    matches!(
+        version,
+        ACCOUNTS_SCHEMA_VERSION | V4_0_SCHEMA_VERSION | SCHEMA_VERSION
+    )
 }
 
 const PAYOUT_EVIDENCE_SINCE: i32 = 21;

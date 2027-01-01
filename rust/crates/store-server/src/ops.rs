@@ -1658,7 +1658,14 @@ impl ServerStore {
                 "DELETE FROM proxied_copies WHERE worker_id = ?1",
                 [worker_id],
             )?;
-            for table in ["activity_dest_raw", "activity_samples", "activity_hourly"] {
+            // The last two also go by cascade, but only on a connection with foreign keys on.
+            for table in [
+                "activity_dest_raw",
+                "activity_samples",
+                "activity_hourly",
+                "worker_identities",
+                "desktop_instances",
+            ] {
                 let exists: i64 = tx
                     .query_row(
                         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",

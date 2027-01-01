@@ -104,7 +104,7 @@ def claim_ids(source, directory):
 
 
 def run_v4_upgrade(work, reader, original, key, binary, restore_binary):
-    """Exercise the real 4.0 upgrade (schema 23 + credential conversion + pre-4.0.0 backup/restore)."""
+    """Exercise the real upgrade (schema 24 + credential conversion + pre-4.0.0 backup/restore)."""
     v4_dir = work / "v4-upgrade"
     v4_db = copy_database(original, v4_dir)
     plain_val = base64.urlsafe_b64encode(os.urandom(18)).decode("ascii")
@@ -137,10 +137,10 @@ def run_v4_upgrade(work, reader, original, key, binary, restore_binary):
     storage.require("cashpilot.db" in manifest.get("sqlite_files", []), "manifest missing cashpilot.db in sqlite_files")
 
     with closing(sqlite3.connect(v4_db)) as db:
-        storage.require(db.execute("PRAGMA user_version").fetchone() == (23,), "expected schema version 23")
+        storage.require(db.execute("PRAGMA user_version").fetchone() == (24,), "expected schema version 24")
         (converted,) = db.execute("SELECT value FROM config WHERE key='earnapp_token'").fetchone()
         storage.require(converted.startswith("enc:"), "legacy plaintext credential was not converted to enc:")
-    print("PASS Rust 4.0 upgrade (schema 23, credential conversion, pre-4.0.0 backup)", flush=True)
+    print("PASS Rust upgrade (schema 24, credential conversion, pre-4.0.0 backup)", flush=True)
 
     # F10: Keep a real live WAL frame on disk before restore so restore-backup must clear
     # `-wal`/`-shm` sidecars rather than letting the v4 WAL replay on top of the v21 snapshot.
