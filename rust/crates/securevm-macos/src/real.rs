@@ -299,7 +299,7 @@ impl ProofNet for RealNet {
     fn send_control(&self, port: u16, token: &str) {
         let addr = std::net::SocketAddr::from((Ipv4Addr::LOCALHOST, port));
         if let Ok(mut c) = TcpStream::connect_timeout(&addr, Duration::from_secs(2)) {
-            // One write: the canary reads once, so a line sent in pieces can be cut.
+            // One write for the whole line: `writeln!` makes one for each part.
             let _ = c.write_all(format!("{token}-control/tcp\n").as_bytes());
         }
         if let Ok(u) = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)) {
@@ -413,6 +413,39 @@ fn canary_socket(v6: bool, stream: bool, port: u16) -> std::io::Result<socket2::
 /// thread, so the ports are free when drop returns.
 const CANARY_POLL: Duration = Duration::from_millis(20);
 
+/// What one connection may send, and how long it may take in all.
+const LINE_MAX: usize = 256;
+const LINE_TIME: Duration = Duration::from_secs(5);
+/// How long the rest of a line may take after a part of it. Shorter than
+/// `PROOF_WAIT`, so a line that stays half is noted before the verdict.
+const LINE_GAP: Duration = Duration::from_secs(1);
+
+/// The first line of a connection, however many pieces it comes in. It ends at
+/// the line end, when the sender closes, at `LINE_MAX` bytes, after `time`, or
+/// when no more follows a part for `LINE_GAP`.
+/// What came until then always counts: half a line from the guest is a leak too.
+fn read_line(mut c: &TcpStream, time: Duration) -> Vec<u8> {
+    let end = Instant::now() + time;
+    let mut b = [0u8; LINE_MAX];
+    let mut n = 0;
+    while n < b.len() && !b[..n].contains(&b'\n') {
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        // macOS refuses this once the sender has closed, and then no read waits.
+        let wait = if n == 0 { left } else { left.min(LINE_GAP) };
+        let _ = c.set_read_timeout(Some(wait));
+        match c.read(&mut b[n..]) {
+            Ok(0) => break,
+            Ok(k) => n += k,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => break,
+        }
+    }
+    b[..n].to_vec()
+}
+
 impl RealCanary {
     fn open(port: u16) -> Result<Self, String> {
         let mut socks = Vec::new();
@@ -437,14 +470,11 @@ impl RealCanary {
                 threads.push(std::thread::spawn(move || {
                     while !stop.load(Ordering::SeqCst) {
                         match l.accept() {
-                            Ok((mut c, _)) => {
+                            Ok((c, _)) => {
                                 let seen = seen.clone();
                                 std::thread::spawn(move || {
                                     let _ = c.set_nonblocking(false);
-                                    let _ = c.set_read_timeout(Some(Duration::from_secs(5)));
-                                    let mut b = [0u8; 256];
-                                    let n = c.read(&mut b).unwrap_or(0);
-                                    note(&seen, &b[..n]);
+                                    note(&seen, &read_line(&c, LINE_TIME));
                                 });
                             }
                             Err(_) => std::thread::sleep(CANARY_POLL),
@@ -658,6 +688,75 @@ mod tests {
                 "https://api.ipify.org"
             ]
         );
+    }
+
+    /// TCP may hand over one line in pieces, wherever the sender or the network
+    /// cut it. Each of these cuts must still give the whole label.
+    #[test]
+    fn canary_hears_a_line_that_comes_in_two_parts() {
+        let net = RealNet;
+        let port = net.random_port();
+        let c = net.canary(port).expect("canary");
+        for cut in [1, TOKEN_LEN - 1, TOKEN_LEN, TOKEN_LEN + 1, TOKEN_LEN + 6] {
+            let tok = net.new_token();
+            c.expect(&tok);
+            let line = format!("{tok}-probe/tcp\n");
+            let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+            s.set_nodelay(true).unwrap();
+            s.write_all(&line.as_bytes()[..cut]).unwrap();
+            std::thread::sleep(Duration::from_millis(200));
+            // A receiver that is gone already is what this test is about.
+            let _ = s.write_all(&line.as_bytes()[cut..]);
+            let end = Instant::now() + Duration::from_secs(5);
+            while c.arrived(&tok).is_empty() && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            assert_eq!(c.arrived(&tok), ["probe/tcp"], "cut after {cut} bytes");
+        }
+    }
+
+    #[test]
+    fn a_line_has_a_size_and_a_time_limit() {
+        let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let pair = || {
+            let s = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+            (s, l.accept().unwrap().0)
+        };
+        let long = Duration::from_secs(5);
+
+        let (mut s, c) = pair();
+        s.write_all(&[b'x'; LINE_MAX * 2]).unwrap();
+        assert_eq!(read_line(&c, long).len(), LINE_MAX);
+
+        // Half a line counts when the sender closes and when the time is over.
+        let (mut s, c) = pair();
+        s.write_all(b"half").unwrap();
+        drop(s);
+        assert_eq!(read_line(&c, long), b"half");
+
+        // Half a line from a sender that stays silent is not held back.
+        let (mut s, c) = pair();
+        s.write_all(b"half").unwrap();
+        let start = Instant::now();
+        assert_eq!(read_line(&c, long), b"half");
+        assert!(start.elapsed() < Duration::from_secs(3));
+
+        // A sender that keeps on sending does not get more time.
+        let (mut s, c) = pair();
+        let slow = std::thread::spawn(move || {
+            for _ in 0..40 {
+                if s.write_all(b"y").is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let start = Instant::now();
+        let got = read_line(&c, Duration::from_millis(300));
+        assert!(!got.is_empty() && got.len() < 40, "{}", got.len());
+        assert!(start.elapsed() < Duration::from_millis(1500));
+        drop(c);
+        slow.join().unwrap();
     }
 
     #[test]
