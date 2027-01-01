@@ -1914,3 +1914,116 @@ async fn windowed_signals_post_stop_sweep_with_stale_inventory_does_not_restart_
         "fresh heartbeat newer than stop must allow legitimate auto-restarts on both direct and routed copies"
     );
 }
+
+const OLD_PHONE: &str = "Google Pixel 7 (a1b2c3d4)";
+const INSTALL_ID: &str = "770e8400e29b41d4a716446655440002";
+
+fn insert_phone(store: &ServerStore, last_report: DateTime<Utc>) -> i64 {
+    insert_worker(
+        store,
+        OLD_PHONE,
+        OLD_PHONE,
+        "online",
+        &last_report.format("%Y-%m-%d %H:%M:%S").to_string(),
+        "[]",
+        r#"{"device_type":"android"}"#,
+        Some("k"),
+    )
+}
+
+fn insert_offline_alert(store: &ServerStore) -> i64 {
+    store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO alerts (kind, subject, message) VALUES ('worker', ?1, 'offline')",
+            [OLD_PHONE],
+        )
+        .unwrap();
+        c.last_insert_rowid()
+    })
+}
+
+fn alert_subjects(store: &ServerStore) -> Vec<String> {
+    store.with_connection(|c| {
+        c.prepare("SELECT subject FROM alerts ORDER BY id")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    })
+}
+
+#[tokio::test]
+async fn a_phone_that_moves_keeps_its_count_of_online_sweeps() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs) = open_jobs(dir.path(), HttpClient::default(), NotifyConfig::default());
+    let now = fixed_now();
+    let id = insert_phone(&store, now);
+    insert_offline_alert(&store);
+    run_stale_workers_at(&jobs, now, Instant::now()).await;
+    assert_eq!(alert_subjects(&store), [OLD_PHONE]);
+
+    store
+        .move_worker_client_id(id, OLD_PHONE, INSTALL_ID, "android")
+        .unwrap();
+    jobs.fleet.rename_worker_client_id(OLD_PHONE, INSTALL_ID);
+    assert_eq!(alert_subjects(&store), [INSTALL_ID]);
+
+    // The second sweep that finds it online clears the alert, as without a move.
+    run_stale_workers_at(&jobs, now, Instant::now()).await;
+    assert!(alert_subjects(&store).is_empty());
+}
+
+#[tokio::test]
+async fn an_alert_of_a_phone_that_moved_during_the_sweep_lands_under_its_install_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs) = open_jobs(dir.path(), HttpClient::default(), NotifyConfig::default());
+    let now = fixed_now();
+    insert_phone(&store, now - ChronoDuration::hours(2));
+    // The sweep has read the phone under its old id when it marks it offline.
+    store
+        .with_connection(|c| {
+            c.execute_batch(&format!(
+                "CREATE TRIGGER move_now AFTER UPDATE OF status ON workers BEGIN \
+                 UPDATE workers SET client_id = '{INSTALL_ID}' WHERE id = NEW.id; END;"
+            ))
+        })
+        .unwrap();
+    run_stale_workers_at(&jobs, now, Instant::now()).await;
+    assert_eq!(alert_subjects(&store), [INSTALL_ID]);
+}
+
+#[tokio::test]
+async fn a_push_that_fails_after_the_move_frees_the_limit_of_the_install_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let closed = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap()
+    };
+    let (store, jobs) = open_jobs(
+        dir.path(),
+        HttpClient::new(Duration::from_secs(5)),
+        NotifyConfig::default().with_ntfy(format!("http://{closed}/topic")),
+    );
+    let limited = |id: &str| {
+        let fleet = jobs.fleet.inner.lock().unwrap();
+        fleet.worker_last_offline_push.contains_key(id)
+    };
+    let alert = insert_offline_alert(&store);
+    {
+        let mut fleet = jobs.fleet.inner.lock().unwrap();
+        fleet
+            .worker_last_offline_push
+            .insert(OLD_PHONE.into(), Instant::now());
+    }
+    jobs.fleet.rename_worker_client_id(OLD_PHONE, INSTALL_ID);
+    assert!(limited(INSTALL_ID) && !limited(OLD_PHONE));
+
+    // Sent before the move, so it still names the old id.
+    let now = fixed_now();
+    cashpilot_server_jobs::notify::spawn_push_alert(
+        &jobs, "worker", OLD_PHONE, "offline", "offline", alert, None, now,
+    );
+    jobs.fleet.drain_pushes(Duration::from_secs(10)).await;
+    assert!(!limited(INSTALL_ID));
+}

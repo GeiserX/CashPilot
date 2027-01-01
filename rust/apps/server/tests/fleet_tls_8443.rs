@@ -919,6 +919,30 @@ async fn the_shared_key_moves_no_worker() {
     }
 }
 
+#[tokio::test]
+async fn after_the_move_a_phone_reports_under_its_install_id_with_a_new_name() {
+    let (_dir, store, fleet) = fleet_server();
+    let (_, first) = beat(&fleet, FLEET_KEY, phone_report()).await;
+    let key = first["worker_key"].as_str().unwrap();
+    let (status, moved) = beat(&fleet, key, moving(phone_report())).await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert_eq!(moved["client_id"], INSTALL_ID);
+
+    let mut report = phone_report();
+    report["client_id"] = json!(INSTALL_ID);
+    report["name"] = json!("Google Pixel 7 (770e8400)");
+    let (status, next) = beat(&fleet, key, report).await;
+    assert_eq!(status, StatusCode::OK, "{next}");
+    assert_eq!(next["worker_id"], first["worker_id"]);
+    let row = first["worker_id"].as_i64().unwrap();
+    assert_eq!(worker_ids(&store), [(row, INSTALL_ID.to_owned())]);
+    let name: String = store.with_connection(|conn| {
+        conn.query_row("SELECT name FROM workers", [], |r| r.get(0))
+            .unwrap()
+    });
+    assert_eq!(name, "Google Pixel 7 (770e8400)");
+}
+
 /// The worker's own key, and still a report that cannot move it: it goes on under its old id.
 #[tokio::test]
 async fn a_move_that_cannot_happen_leaves_the_worker_as_it_was() {
