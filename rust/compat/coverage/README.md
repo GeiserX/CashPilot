@@ -1,6 +1,6 @@
 # Linux HTTP operation coverage
 
-Run from `rust/` with Python 3.13. Create a new directory at
+Run from `rust/` with Node 26. Create a new directory at
 `$RUNNER_TEMP/http-results` for each Linux job. In Bash, enable
 `set -o pipefail` and pipe each comparison through
 `tee "$RUNNER_TEMP/http-results/<suite>.txt"`. Use the section names in
@@ -12,9 +12,10 @@ Run these commands after the comparisons succeed on the same revision.
 
 ```bash
 set -e
-python3 -B -m unittest discover -s compat/coverage
+node --test compat/http/replay.test.mjs compat/coverage/report.test.mjs
+node compat/http/replay.mjs "$RUNNER_TEMP/http-results"
 cargo test --locked -p cashpilot-application-replay --test inventory
-python3 -IB compat/coverage/report.py --inventory-passed "$RUNNER_TEMP/http-results" >> "$GITHUB_STEP_SUMMARY"
+node compat/coverage/report.mjs --inventory-passed "$RUNNER_TEMP/http-results" >> "$GITHUB_STEP_SUMMARY"
 ```
 
 Keys use the side, method and literal template from [routes.jsonl](../http/routes.jsonl).
