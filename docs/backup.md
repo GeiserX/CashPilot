@@ -235,6 +235,11 @@ empty `mysterium-data` volume. Leave **Advanced > Image** blank and click
 **Deploy** only after checking the destination. If none of these options
 fits, keep the backup and leave MystNodes stopped.
 
+The commands in steps 1 and 2 use Bash. On Windows, run them in Bash in
+Windows Subsystem for Linux (WSL). PowerShell cannot use `<` to feed the
+archive to Docker. Check that Docker in WSL uses the same engine as Desktop
+before you create the volume.
+
 For any local Desktop restore, open **Settings > Runtime > Show runtime** and
 look for **Docker context**. Use that name with `docker --context NAME` in
 place of `docker` below. If Podman or `DOCKER_HOST` leaves the context blank,
@@ -323,9 +328,14 @@ If you already started MystNodes outside Docker, open
 
 Compare the full `0x...` address in `id` with the old node's address.
 **Stop the node immediately if the address differs or you cannot confirm it.**
-In Desktop, click **Stop** under **Dashboard > Services** for a local node.
-For a worker, click **Stop** under its name on **Fleet**. Keep the backup
-and volume. Do not claim the new node or let it earn.
+
+- On the server dashboard, open **MystNodes** and click **Stop** next to
+  the copy on the worker where you restored the backup.
+- In Desktop, open **Fleet** and click **Stop** under the worker's name.
+- For a local node in Desktop, open **Dashboard > Services** and click **Stop**
+  next to **MystNodes**.
+
+Keep the backup and volume. Do not claim the new node or let it earn.
 
 To make a key pair for recipient mode, run the same tool with `keygen`. Keep
 the private key offline; give CashPilotClub only the public one.
