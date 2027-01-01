@@ -84,7 +84,10 @@ fn row_6_a_bad_server_value_refuses_only_where_3x_crashed() {
             "CASHPILOT_COLLECT_INTERVAL: expected a whole number of minutes, got \"6o\" (from the environment)"
         ]
     );
-    let (report, settings) = check::server(&host.env(&[("CASHPILOT_METRICS_ENABLED", "on")]));
+    let (report, settings) = check::server(&host.env(&[
+        ("CASHPILOT_METRICS_ENABLED", "on"),
+        ("CASHPILOT_METRICS_TOKEN", "scrape-test"),
+    ]));
     assert!(settings.expect("starts").metrics_enabled);
     assert_eq!(report.exit_code(), 2);
     assert_eq!(

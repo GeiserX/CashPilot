@@ -273,6 +273,13 @@ pub fn server(env: &Env) -> (Report, Option<ServerSettings>) {
             );
         }
     }
+    if loaded.settings.as_ref().is_some_and(|s| s.metrics_enabled) && metrics_open(env) {
+        findings.push(Finding {
+            key: "CASHPILOT_METRICS_ENABLED".into(),
+            level: Level::Warn,
+            message: "CASHPILOT_METRICS_ENABLED: /metrics is on and needs no login, so anyone who can reach this port sees your earnings and health data. Set CASHPILOT_METRICS_TOKEN to require a token, or keep the port behind a reverse proxy with a login".into(),
+        });
+    }
     let report = finish(
         Role::Server,
         env,
@@ -443,6 +450,17 @@ pub fn is_captcha_placeholder(value: &str) -> bool {
         .next()
         .is_some_and(|c| c.is_ascii_lowercase() || c == '_')
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+/// Whether `/metrics` answers without a token: the server's own rule
+/// (`read_metrics_token`). A value of only spaces is a token there. A named
+/// `_FILE` gives a token or refuses the start with its own finding.
+fn metrics_open(env: &Env) -> bool {
+    env.raw("CASHPILOT_METRICS_TOKEN")
+        .is_none_or(|token| token.is_empty())
+        && env
+            .raw("CASHPILOT_METRICS_TOKEN_FILE")
+            .is_none_or(|path| path.trim().is_empty())
 }
 
 fn refuse(findings: &mut Vec<Finding>, key: &'static str, message: &'static str) {

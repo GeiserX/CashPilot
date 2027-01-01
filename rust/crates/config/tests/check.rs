@@ -2078,3 +2078,60 @@ fn captcha_placeholders_match_3x() {
         assert!(!is_captcha_placeholder(value), "{value}");
     }
 }
+
+// 3.x `app/metrics.py` setup() warned at start; the server's access rule is
+// `read_metrics_token` in apps/server/src/listener.rs.
+#[test]
+fn open_metrics_are_called_out_at_start_and_in_the_check() {
+    const ON: (&str, &str) = ("CASHPILOT_METRICS_ENABLED", "true");
+    const TOKEN: &str = "CASHPILOT_METRICS_TOKEN";
+    let host = Host::new();
+    let file = host.write("metrics-token", "scrape-test\n");
+    let warned = |pairs: &[(&str, &str)]| {
+        let (report, settings) = check::server(&host.env(pairs));
+        assert!(settings.is_some(), "{pairs:?}: {:?}", report.findings);
+        let warnings = messages(&report, Level::Warn);
+        assert_eq!(report.startup_lines().count(), warnings.len(), "{pairs:?}");
+        assert_eq!(
+            report.exit_code(),
+            if warnings.is_empty() { 0 } else { 2 },
+            "{pairs:?}"
+        );
+        warnings
+    };
+    for open in [
+        &[ON][..],
+        &[ON, (TOKEN, "")],
+        &[ON, ("CASHPILOT_METRICS_TOKEN_FILE", " ")],
+    ] {
+        let warnings = warned(open);
+        assert_eq!(warnings.len(), 1, "{open:?}: {warnings:?}");
+        for part in ["needs no login", "earnings", TOKEN, "reverse proxy"] {
+            assert!(warnings[0].contains(part), "{part}: {warnings:?}");
+        }
+    }
+    for silent in [
+        &[ON, (TOKEN, "scrape-test")][..],
+        // The server asks for a token of only spaces too.
+        &[ON, (TOKEN, "   ")],
+        &[ON, ("CASHPILOT_METRICS_TOKEN_FILE", file.as_str())],
+        &[],
+        &[("CASHPILOT_METRICS_ENABLED", "false")],
+        &[(TOKEN, "scrape-test")],
+    ] {
+        assert_eq!(warned(silent), [""; 0], "{silent:?}");
+    }
+}
+
+#[test]
+fn an_unreadable_metrics_token_file_refuses_without_the_open_warning() {
+    let host = Host::new();
+    let missing = host.path("nowhere").display().to_string();
+    let (report, settings) = check::server(&host.env(&[
+        ("CASHPILOT_METRICS_ENABLED", "true"),
+        ("CASHPILOT_METRICS_TOKEN_FILE", missing.as_str()),
+    ]));
+    assert!(settings.is_none());
+    assert_eq!(messages(&report, Level::Refuse).len(), 1);
+    assert_eq!(messages(&report, Level::Warn), [""; 0]);
+}
