@@ -201,7 +201,8 @@ async fn real_companion_operations_satisfy_3x_parity() {
             };
             for worker in workers {
                 let link = worker.as_object_mut().unwrap().remove("link").unwrap();
-                assert_eq!(link, json!({"state": "legacy", "id": null}), "{path}");
+                let expected = json!({"state": "legacy", "id": null, "can_unpair": false});
+                assert_eq!(link, expected, "{path}");
             }
         }
         assert_eq!(
