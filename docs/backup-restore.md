@@ -855,12 +855,5 @@ pull` picks up patch fixes and never crosses a minor boundary without an edit.
 Before a minor or major upgrade: **take the backup above.** Migrations are
 forward-only (there is no down migration), so the way back is a restore.
 
-To see whether an upgrade changed the database, read its schema version before
-and after:
-
-```bash
-docker exec cashpilot-ui od -An -tu1 -j60 -N4 /data/cashpilot.db
-```
-
-It prints four numbers. The last one is the schema version, for example `23`.
-If it is the same before and after, the upgrade did not change the schema.
+The [upgrade page](upgrading.md) says when a release changes the database. For
+example, 4.0.0 does.

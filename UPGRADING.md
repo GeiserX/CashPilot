@@ -459,13 +459,7 @@ open it once, and then install 4.0.0.
 
 ### Go back to an earlier 4.0 release
 
-Every 4.0 release can use a database with schema version 23. While your database has that version, you can go back from one 4.0 release to another without restoring the `pre-4.0.0` backup, and you keep your readings and settings. To see the version, run this while the dashboard runs:
-
-```sh
-docker exec cashpilot-ui od -An -tu1 -j60 -N4 /data/cashpilot.db
-```
-
-It prints four numbers, and the last one is the schema version. If it is higher than 23, do not go back this way: an earlier release does not open a newer database.
+You can go back from one 4.0 release to another without restoring a backup, and you keep your readings and settings. This works as long as 4.1.0 or a later release never opened this database. If a later release opened it, [restore the backup](https://geiserx.github.io/CashPilot/backup-restore/#restore) that you made before that upgrade.
 
 **Do not stay on 4.0.0, 4.0.1 or 4.0.2.** They do not have the security fix of [GHSA-f5p8-q848-wq89](https://github.com/GeiserX/CashPilot/security/advisories/GHSA-f5p8-q848-wq89). If you can, do not go below 4.0.3.
 
