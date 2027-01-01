@@ -6016,8 +6016,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "Configure seguindo as instruções do provedor. O CashPilot Club não consegue ler o saldo, então confira seus ganhos no painel do provedor.",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "Não foi possível carregar os serviços. A API está rodando?",
@@ -6080,8 +6080,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "Somente {platforms} — confira seus ganhos no painel do provedor",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>Pool acompanhado.</strong> O CashPilot Club não executa nenhum minerador para ele. Aponte seu próprio minerador para o pool, depois salve seu endereço de pagamento e o CashPilot Club lê o saldo que o pool mantém para você.",
@@ -10136,8 +10136,8 @@
     "source": "e6b127acb08d"
   },
   "fleet.identity.note_html": {
-    "text": "Se a porta <code>{port}</code> estiver publicada, máquinas e celulares poderão se reportar por TLS nela quando tiverem suporte. Esta chave aparece para que a confiram então. Até lá, ela não impede que outra máquina se passe por esta UI.",
-    "source": "7e48313eac82"
+    "text": "Se a porta <code>{port}</code> estiver publicada, os workers podem se reportar por TLS nela. Um worker que tem esta chave como CASHPILOT_UI_KEY só fala com este servidor depois que você o parear abaixo. O Desktop ainda não confere esta chave.",
+    "source": "8985eef7a622"
   },
   "fleet.identity.off": {
     "text": "A porta da frota está desligada (CASHPILOT_FLEET_PORT=off).",
@@ -10312,112 +10312,112 @@
     "source": "b764cdc0eab7"
   },
   "fleet.link.approved": {
-    "text": "Approved. This worker is pinned at its next report, if that is within 30 minutes.",
-    "source": "000000000000"
+    "text": "Aprovado. A conexão deste worker será fixada no próximo relatório dele, se ele chegar em até 30 minutos.",
+    "source": "56440da57321"
   },
   "fleet.link.closed": {
-    "text": "Not pinned: port {port} closed",
-    "source": "000000000000"
+    "text": "Não fixada: porta {port} fechada",
+    "source": "dffff86a3a98"
   },
   "fleet.link.closed_server_tip": {
-    "text": "The fleet port of this server is not open. Add a box, on this page, shows why. Until it is open, this worker reports over plain HTTP.",
-    "source": "000000000000"
+    "text": "A porta da frota deste servidor não está aberta. \"Adicionar uma máquina\", nesta página, mostra por quê. Até ela abrir, este worker se reporta por HTTP sem criptografia.",
+    "source": "0478956685d6"
   },
   "fleet.link.closed_tip": {
-    "text": "This worker could not reach the fleet port of this server, so it reports over plain HTTP. Publish port {port} on the server and let it through the firewall.",
-    "source": "000000000000"
+    "text": "Este worker não conseguiu alcançar a porta da frota deste servidor, então se reporta por HTTP sem criptografia. Publique a porta {port} no servidor e libere-a no firewall.",
+    "source": "e5d746626297"
   },
   "fleet.link.copy": {
-    "text": "A second worker at {address} uses the same identity and was refused. It looks like a copy of this worker's data folder. Give that one an empty data folder, so it joins as a worker of its own.",
-    "source": "000000000000"
+    "text": "Um segundo worker em {address} usa a mesma identidade e foi recusado. Parece uma cópia da pasta de dados deste worker. Dê a esse outro uma pasta de dados vazia, para que ele entre como um worker próprio.",
+    "source": "637f22292176"
   },
   "fleet.link.id": {
-    "text": "Worker id:",
-    "source": "000000000000"
+    "text": "ID do worker:",
+    "source": "27bb354b1a11"
   },
   "fleet.link.legacy": {
-    "text": "Legacy (unpinned HTTP)",
-    "source": "000000000000"
+    "text": "Modo antigo (HTTP não fixado)",
+    "source": "9c15e3f4709d"
   },
   "fleet.link.legacy_tip": {
-    "text": "This worker and this server talk over plain HTTP, as in 4.0. To pin it, add the CASHPILOT_UI_KEY and CASHPILOT_UI_FLEET_URL lines from Add a box to your worker container and recreate it. Its earners keep running.",
-    "source": "000000000000"
+    "text": "Este worker e este servidor se comunicam por HTTP sem criptografia, como na 4.0. Para fixar a conexão, adicione ao seu contêiner do worker as linhas CASHPILOT_UI_KEY e CASHPILOT_UI_FLEET_URL de \"Adicionar uma máquina\" e recrie-o. Os serviços dele continuam rodando.",
+    "source": "cdcd92b2a891"
   },
   "fleet.link.new_key": {
-    "text": "Another key pair",
-    "source": "000000000000"
+    "text": "Outro par de chaves",
+    "source": "ea7403df8143"
   },
   "fleet.link.new_key_note": {
-    "text": "Something with this worker's key shows another key pair, and the server refused it. If you gave this worker a new data folder, compare the id below with the one in the log of your worker container, then press Pair. If you did not, somebody may have copied the worker's key.",
-    "source": "000000000000"
+    "text": "Algo com a chave deste worker mostra outro par de chaves, e o servidor o recusou. Se você deu a este worker uma nova pasta de dados, compare o ID abaixo com o do log do seu contêiner do worker e clique em \"Parear\". Se não deu, alguém pode ter copiado a chave do worker.",
+    "source": "0b5f9f5f5e9d"
   },
   "fleet.link.no_key_pair": {
-    "text": "Not pinned: no key pair",
-    "source": "000000000000"
+    "text": "Não fixada: sem par de chaves",
+    "source": "6f14aebbc25a"
   },
   "fleet.link.no_key_pair_tip": {
-    "text": "This worker cannot read or write its key files in /data, so it reports over plain HTTP. The log of your worker container says why.",
-    "source": "000000000000"
+    "text": "Este worker não consegue ler ou gravar os arquivos de chave em /data, então se reporta por HTTP sem criptografia. O log do seu contêiner do worker diz por quê.",
+    "source": "f662ab1f356a"
   },
   "fleet.link.pair": {
-    "text": "Pair",
-    "source": "000000000000"
+    "text": "Parear",
+    "source": "989da04b0aaa"
   },
   "fleet.link.pair_confirm": {
-    "text": "Pair {name} with this id?\n\n{id}\n\nPress Pair only if the log of your worker container shows the same id. After that, the server and this worker refuse each other's plain HTTP. Its earners keep running.",
-    "source": "000000000000"
+    "text": "Parear {name} com este ID?\n\n{id}\n\nClique em \"Parear\" somente se o log do seu contêiner do worker mostrar o mesmo ID. Depois disso, o servidor e este worker recusam o HTTP sem criptografia um do outro. Os serviços dele continuam rodando.",
+    "source": "6d249be1a036"
   },
   "fleet.link.pair_done": {
-    "text": "{name} is approved. It is pinned at its next report.",
-    "source": "000000000000"
+    "text": "{name} foi aprovado. A conexão será fixada no próximo relatório.",
+    "source": "8609363bc80a"
   },
   "fleet.link.pinned": {
-    "text": "Pinned",
-    "source": "000000000000"
+    "text": "Conexão fixada",
+    "source": "f20c87946555"
   },
   "fleet.link.pinned_tip": {
-    "text": "This worker and this server check each other's key on every connection.",
-    "source": "000000000000"
+    "text": "Este worker e este servidor conferem a chave um do outro em cada conexão.",
+    "source": "d3532104ee08"
   },
   "fleet.link.plain_again": {
-    "text": "Pinned: plain HTTP refused",
-    "source": "000000000000"
+    "text": "Fixada: HTTP sem criptografia recusado",
+    "source": "c33befa11f4d"
   },
   "fleet.link.plain_again_note": {
-    "text": "The key of this worker was used over plain HTTP, and the server refused it. If you took the worker back to 4.0 or unpaired it, press Back to Legacy. If you did not, somebody may have copied the worker's key.",
-    "source": "000000000000"
+    "text": "A chave deste worker foi usada por HTTP sem criptografia, e o servidor a recusou. Se você voltou o worker para a 4.0 ou o despareou, clique em \"Voltar ao modo antigo\". Se não, alguém pode ter copiado a chave do worker.",
+    "source": "d80c7c942634"
   },
   "fleet.link.taken": {
-    "text": "This key pair already belongs to {name}. Give this worker an empty data folder, so it makes a key pair of its own.",
-    "source": "000000000000"
+    "text": "Este par de chaves já pertence a {name}. Dê a este worker uma pasta de dados vazia, para que ele crie um par de chaves próprio.",
+    "source": "51c45f63fbf3"
   },
   "fleet.link.unknown": {
-    "text": "Pinned on the worker only",
-    "source": "000000000000"
+    "text": "Fixada só no worker",
+    "source": "95cf79cb04ca"
   },
   "fleet.link.unknown_note": {
-    "text": "This worker is pinned, but this server does not know that, for example after you restored a backup. The worker refuses commands from this server until you pair it again. Compare the id below with the one in the log of your worker container, then press Pair.",
-    "source": "000000000000"
+    "text": "A conexão deste worker está fixada, mas este servidor não sabe disso, por exemplo depois que você restaurou um backup. O worker recusa comandos deste servidor até você pareá-lo de novo. Compare o ID abaixo com o do log do seu contêiner do worker e clique em \"Parear\".",
+    "source": "4f618a83f976"
   },
   "fleet.link.unpair": {
-    "text": "Back to Legacy",
-    "source": "000000000000"
+    "text": "Voltar ao modo antigo",
+    "source": "9e615e6bdb61"
   },
   "fleet.link.unpair_confirm": {
-    "text": "Take {name} back to plain HTTP?\n\nIts open connections to this server end now. Then run this on the worker's machine:\ndocker exec <your worker container> cashpilot unpair\n\nThe worker keeps its key. If somebody read that key on your network before you paired this worker, it works for them again. To give the worker a new key, remove it instead: it joins again with a new one.",
-    "source": "000000000000"
+    "text": "Voltar {name} para HTTP sem criptografia?\n\nAs conexões abertas dele com este servidor terminam agora. Depois, execute isto na máquina do worker:\ndocker exec <your worker container> cashpilot unpair\n\nO worker mantém a chave. Se alguém leu essa chave na sua rede antes de você parear este worker, ela volta a funcionar para essa pessoa. Para dar uma chave nova ao worker, remova-o em vez disso: ele entra de novo com uma nova.",
+    "source": "c5ad2d722a87"
   },
   "fleet.link.unpair_done": {
-    "text": "{name} uses plain HTTP again",
-    "source": "000000000000"
+    "text": "{name} voltou a usar HTTP sem criptografia",
+    "source": "af8f698fe4c9"
   },
   "fleet.link.waiting": {
-    "text": "Legacy (unpinned HTTP): not paired yet",
-    "source": "000000000000"
+    "text": "Modo antigo (HTTP): ainda não pareado",
+    "source": "b265c51cce17"
   },
   "fleet.link.waiting_note": {
-    "text": "Compare this id with the one in the log of your worker container. If they are the same, press Pair.",
-    "source": "000000000000"
+    "text": "Compare este ID com o do log do seu contêiner do worker. Se forem iguais, clique em \"Parear\".",
+    "source": "eb00a74db1b1"
   },
   "fleet.load_failed": {
     "text": "Falha ao carregar os dados da frota: {error}",
