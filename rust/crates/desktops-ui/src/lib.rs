@@ -3,8 +3,8 @@
 #![forbid(unsafe_code)]
 
 use cashpilot_desktop_instances::{
-    AuthState, CheckId, CheckOutcome, DesktopInstance, ExtensionState, InstanceStatus, Route,
-    SecurityPosture, SecurityScorecard,
+    AuthState, CheckId, CheckOutcome, DesktopInstance, ExtensionState, InstanceStatus, Provider,
+    Route, SecurityPosture, SecurityScorecard,
 };
 use cashpilot_i18n::{Catalog, direction, format_message};
 use chrono::DateTime;
@@ -110,11 +110,14 @@ fn card(
             .iter()
             .map(|extension| {
                 let (state, text) = sign_in(extension, messages);
+                let provider = &extension.provider;
+                let name = name_of(&extension.slug, provider);
                 view! {
                     <li data-service=extension.slug.clone()>
-                        <span>{extension.slug.clone()}</span>
+                        <span>{name}</span>
                         " "
                         <span class="cpb-state" data-state=state>{text}</span>
+                        {provider_notice(&extension.slug, provider, messages)}
                     </li>
                 }
             })
@@ -269,12 +272,70 @@ pub fn viewer(
     }
 }
 
-/// Where to add the extension of `slug`. The best browser is chosen already: one that runs and
+fn name_of(slug: &str, provider: &Provider) -> String {
+    let name = match provider.name.as_str() {
+        "" => slug,
+        name => name,
+    };
+    name.to_owned()
+}
+
+/// What the owner must know before the extension is added and while it is there. In plain
+/// sight, and nothing at all when the terms allow servers and set no limit: that is not a
+/// recommendation from the provider, so the page does not make it look like one.
+pub fn provider_notice(
+    slug: &str,
+    provider: &Provider,
+    messages: &Catalog<'_>,
+) -> Option<impl IntoView + use<>> {
+    let name = name_of(slug, provider);
+    let silent = !provider.terms_allow_servers();
+    let lines: Vec<_> = [
+        (silent, "desktops.terms.not_addressed"),
+        (
+            provider.one_per_household,
+            "desktops.terms.one_per_household",
+        ),
+        (
+            provider.home_connection_only,
+            "desktops.terms.home_connection_only",
+        ),
+    ]
+    .into_iter()
+    .filter(|(applies, _)| *applies)
+    .map(|(_, key)| {
+        let text = label(messages, key, json!({"name": name}));
+        view! { <p class="cpb-warning">{text}</p> }
+    })
+    .collect();
+    if lines.is_empty() {
+        return None;
+    }
+    // A worker sends this, so only a web address becomes a link.
+    let source = provider
+        .terms
+        .as_ref()
+        .filter(|terms| terms.source.starts_with("https://"))
+        .map(|terms| {
+            let params = json!({"name": name, "date": terms.checked_on});
+            let text = label(messages, "desktops.terms.source", params);
+            view! {
+                <p class="cpb-muted">
+                    <a href=terms.source.clone() target="_blank" rel="noopener noreferrer">{text}</a>
+                </p>
+            }
+        });
+    Some(view! { <div class="cpb-terms" role="note">{lines}{source}</div> })
+}
+
+/// Where to add the extension of `slug`, and what its provider's terms mean for the owner.
+/// The best browser is chosen already: one that runs and
 /// does not have it, then one that does not run. A value is `<worker>/<browser>`, and
 /// `<worker>/` asks for a new browser there.
 pub fn target(
     workers: &[WorkerDesktops],
     slug: &str,
+    provider: &Provider,
     messages: &Catalog<'_>,
 ) -> impl IntoView + use<> {
     let mut options: Vec<(u8, String, String)> = Vec::new();
@@ -310,6 +371,7 @@ pub fn target(
         .map(|(n, (_, value, text))| view! { <option value=value selected=n == 0>{text}</option> })
         .collect();
     view! {
+        {provider_notice(slug, provider, messages)}
         <label class="cpb-target">
             {label(messages, "desktops.target.label", Value::Null)}
             <select name="target">{options}</select>

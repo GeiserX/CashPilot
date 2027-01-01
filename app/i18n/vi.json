@@ -7015,6 +7015,22 @@
     "text": "Tiền đang chờ",
     "source": "ef3f211f1dda"
   },
+  "desktops.terms.home_connection_only": {
+    "text": "Không dùng VPN hoặc kết nối trung tâm dữ liệu với {name}.",
+    "source": "d18569f21ff1"
+  },
+  "desktops.terms.not_addressed": {
+    "text": "Điều khoản của {name} không nói máy chủ hoặc container có được phép hay không. {name} có thể hạn chế hoặc đóng tài khoản của bạn.",
+    "source": "8b26693d72ef"
+  },
+  "desktops.terms.one_per_household": {
+    "text": "Chỉ chạy một {name} trong nhà bạn.",
+    "source": "0bbd7717a95e"
+  },
+  "desktops.terms.source": {
+    "text": "Điều khoản của {name}, đọc ngày {date}",
+    "source": "afa06f1f7a8b"
+  },
   "disclosure.field.account_rules": {
     "text": "Các quy tắc về tài khoản và đa tài khoản là gì?",
     "source": "049f940c4357"

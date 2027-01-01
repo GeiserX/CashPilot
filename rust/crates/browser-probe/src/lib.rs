@@ -13,7 +13,7 @@ mod leveldb;
 mod tar;
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use cashpilot_desktop_instances::{AuthState, ExtensionId, ExtensionState};
+use cashpilot_desktop_instances::{AuthState, ExtensionId, ExtensionState, Provider};
 use serde_json::Value;
 
 /// The largest archive that is read. The worker stops its download there too.
@@ -33,6 +33,7 @@ pub struct Rule {
     /// The catalog service.
     pub slug: String,
     pub extension_id: ExtensionId,
+    pub provider: Provider,
     /// `None` when nobody has found out where it is: the answer is then always unknown.
     pub sign_in: Option<SignIn>,
 }
@@ -46,11 +47,26 @@ impl Rule {
         Some(Self {
             slug: text(service.get("slug")?)?,
             extension_id: ExtensionId::new(block.get("chrome_id")?.as_str()?).ok()?,
+            provider: Provider {
+                name: text(&service["name"]).unwrap_or_default(),
+                terms: serde_json::from_value(block["terms"].clone()).ok(),
+                one_per_household: block["one_per_household"] == true,
+                home_connection_only: block["home_connection_only"] == true,
+            },
             sign_in: text(&sign_in["key"]).map(|key| SignIn {
                 key,
                 field: text(&sign_in["field"]),
             }),
         })
+    }
+
+    /// The state before the first probe, or of a browser that does not run.
+    pub fn unprobed(&self) -> ExtensionState {
+        ExtensionState::unknown(
+            self.slug.clone(),
+            self.extension_id.clone(),
+            self.provider.clone(),
+        )
     }
 
     /// The folder to take out of the container besides [`PREFERENCES`].
@@ -79,7 +95,7 @@ pub fn probe(
     store: Archive<'_>,
     now: i64,
 ) -> ExtensionState {
-    let mut state = ExtensionState::unknown(rule.slug.clone(), rule.extension_id.clone());
+    let mut state = rule.unprobed();
     state.checked_at = Some(now);
 
     match installed(rule, preferences) {

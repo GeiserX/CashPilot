@@ -7015,6 +7015,22 @@
     "text": "Oczekujące pieniądze",
     "source": "ef3f211f1dda"
   },
+  "desktops.terms.home_connection_only": {
+    "text": "Nie używaj VPN ani łącza z centrum danych z {name}.",
+    "source": "d18569f21ff1"
+  },
+  "desktops.terms.not_addressed": {
+    "text": "Regulamin {name} nie mówi, czy serwery lub kontenery są dozwolone. {name} może ograniczyć lub zamknąć Twoje konto.",
+    "source": "8b26693d72ef"
+  },
+  "desktops.terms.one_per_household": {
+    "text": "Uruchamiaj tylko jedną instancję {name} w swoim domu.",
+    "source": "0bbd7717a95e"
+  },
+  "desktops.terms.source": {
+    "text": "Regulamin {name}, przeczytany {date}",
+    "source": "afa06f1f7a8b"
+  },
   "disclosure.field.account_rules": {
     "text": "Jakie są zasady dotyczące kont i multikont?",
     "source": "049f940c4357"

@@ -6,7 +6,9 @@ mod extension;
 mod id;
 mod security;
 
-pub use extension::{AuthState, ExtensionId, ExtensionState, InvalidExtensionId};
+pub use extension::{
+    AuthState, ExtensionId, ExtensionState, InvalidExtensionId, Provider, ProviderTerms, TermsState,
+};
 pub use id::{DEFAULT_INSTANCE_ID, InstanceId, InstanceIdError, is_valid_instance_id};
 pub use security::{CheckId, CheckOutcome, SecurityCheck, SecurityPosture, SecurityScorecard};
 

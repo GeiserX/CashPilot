@@ -18,6 +18,7 @@ fn rule(sign_in: Option<SignIn>) -> Rule {
     Rule {
         slug: "example".into(),
         extension_id: ExtensionId::new(ID).unwrap(),
+        provider: Default::default(),
         sign_in,
     }
 }
@@ -289,18 +290,42 @@ fn every_catalog_block_gives_a_rule() {
                 matches!(service["status"].as_str(), Some("active" | "beta")),
                 "{slug}"
             );
+            let provider = &rule.provider;
+            let terms = provider.terms.as_ref().unwrap_or_else(|| panic!("{slug}"));
+            assert_eq!(provider.name, service["name"].as_str().unwrap());
+            assert!(terms.source.starts_with("https://"), "{slug}");
+            assert_eq!(terms.checked_on.len(), 10, "{slug}");
+            // A wrong word in the file would read as `not_addressed`.
+            let written = block["terms"]["state"].as_str().unwrap();
             assert!(
-                block["terms_url"].as_str().unwrap().starts_with("https://"),
-                "{slug}"
+                ["allows_servers", "not_addressed"].contains(&written),
+                "{slug}: {written}"
             );
-            assert_eq!(block["terms_checked"].as_str().unwrap().len(), 10, "{slug}");
+            assert_eq!(
+                provider.one_per_household,
+                !provider.terms_allow_servers(),
+                "{slug}: terms that say nothing need the limit"
+            );
             let key = rule.sign_in.unwrap().key.to_lowercase();
             for secret in ["private", "seed", "mnemonic", "keystore"] {
                 assert!(!key.contains(secret), "{slug}: {key}");
             }
-            slugs.push(slug.to_owned());
+            slugs.push((
+                slug.to_owned(),
+                provider.terms_allow_servers(),
+                provider.home_connection_only,
+            ));
         }
     }
     slugs.sort();
-    assert_eq!(slugs, ["titan"]);
+    let found: Vec<_> = slugs.iter().map(|(s, a, h)| (s.as_str(), *a, *h)).collect();
+    assert_eq!(
+        found,
+        [
+            ("dawn", false, false),
+            ("grass", false, false),
+            ("teneo", false, true),
+            ("titan", true, false),
+        ]
+    );
 }

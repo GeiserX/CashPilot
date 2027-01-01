@@ -58,8 +58,10 @@ platforms: [browser-extension, windows, macos, linux]
 # is covered too is our reading, not their text.
 browser_extension:
   chrome_id: "flemjfpeajijmofcpgfgckfbmomdflck"
-  terms_url: "https://www.titannet.io/titan_terms_of_use.html"
-  terms_checked: "2027-01-01"
+  terms:
+    state: allows_servers
+    source: "https://www.titannet.io/titan_terms_of_use.html"
+    checked_on: "2027-01-01"
   sign_in:
     key: "agentcfg"
     field: "refreshToken"

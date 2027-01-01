@@ -7015,6 +7015,22 @@
     "text": "Denaro in attesa",
     "source": "ef3f211f1dda"
   },
+  "desktops.terms.home_connection_only": {
+    "text": "Non usare una VPN o una connessione da data center con {name}.",
+    "source": "d18569f21ff1"
+  },
+  "desktops.terms.not_addressed": {
+    "text": "I termini di {name} non dicono se server o container sono consentiti. {name} potrebbe limitare o chiudere il tuo account.",
+    "source": "8b26693d72ef"
+  },
+  "desktops.terms.one_per_household": {
+    "text": "Esegui un solo {name} in casa tua.",
+    "source": "0bbd7717a95e"
+  },
+  "desktops.terms.source": {
+    "text": "Termini di {name}, letti il {date}",
+    "source": "afa06f1f7a8b"
+  },
   "disclosure.field.account_rules": {
     "text": "Quali sono le regole su account e multi-account?",
     "source": "049f940c4357"

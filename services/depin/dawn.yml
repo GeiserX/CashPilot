@@ -58,6 +58,16 @@ cashout:
 
 platforms: [browser-extension]
 
+browser_extension:
+  chrome_id: "fpdkjdnhkakefebpekbdhillbhonfjjp"
+  terms:
+    state: not_addressed
+    source: "https://infrastructure.finance/terms"
+    checked_on: "2027-01-01"
+  one_per_household: true
+  sign_in:
+    key: "session-token"
+
 collector:
   type: manual
   notes: "Check DAWN points in the DAWN Validator browser extension popup or web dashboard. No public API is documented and CashPilotClub has no Dawn collector."
