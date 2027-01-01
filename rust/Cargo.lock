@@ -733,6 +733,7 @@ dependencies = [
  "cashpilot-earnings",
  "cashpilot-store-server",
  "rusqlite",
+ "sha2 0.11.3",
  "tempfile",
 ]
 

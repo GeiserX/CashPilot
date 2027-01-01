@@ -170,6 +170,25 @@ fn unassigned_pools_need_a_retained_baseline_for_each_window() {
     assert_eq!((result.month, result.month_change), (6.0, 50.0));
 }
 
+fn dp<'a>(platform: &'a str, day: Day, amount: f64, currency: &'a str) -> DesktopPayout<'a> {
+    DesktopPayout {
+        platform,
+        day,
+        amount,
+        currency,
+    }
+}
+
+fn pool_row(id: i64, platform: &str, day: Day, hash: &str, balance: f64) -> PoolRow {
+    let (stream, reading) = close(platform, A, day, balance, "USD");
+    PoolRow {
+        id,
+        stream,
+        reading,
+        pool_hash: hash.into(),
+    }
+}
+
 #[test]
 fn payouts_recover_daily_and_monthly_earnings_without_double_counting() {
     // Dec 2026: Nov 30 is day 20787, Dec 10 is 20797, Dec 14 is 20801, Dec 15 is 20802.
@@ -206,36 +225,11 @@ fn payouts_recover_daily_and_monthly_earnings_without_double_counting() {
         close("multi", B, dec15, 5.50, "USD"),
     ];
     let payouts = [
-        DesktopPayout {
-            platform: "manual",
-            day: dec11,
-            amount: 20.0,
-            currency: "USD",
-        },
-        DesktopPayout {
-            platform: "gap",
-            day: dec12(nov30),
-            amount: 5.0,
-            currency: "USD",
-        },
-        DesktopPayout {
-            platform: "small",
-            day: dec15,
-            amount: 0.30,
-            currency: "USD",
-        },
-        DesktopPayout {
-            platform: "wrong_ccy",
-            day: dec15,
-            amount: 10.0,
-            currency: "EUR",
-        },
-        DesktopPayout {
-            platform: "multi",
-            day: dec15,
-            amount: 10.0,
-            currency: "USD",
-        },
+        dp("manual", dec11, 20.0, "USD"),
+        dp("gap", nov30 + 12, 5.0, "USD"),
+        dp("small", dec15, 0.30, "USD"),
+        dp("wrong_ccy", dec15, 10.0, "EUR"),
+        dp("multi", dec15, 10.0, "USD"),
     ];
     let result =
         project_with_payouts(&rows, &[], &payouts, dec15, &Rates::default(), "USD").unwrap();
@@ -283,25 +277,10 @@ fn desktop_month_recovers_drop_after_rebound_and_rejects_late_or_duplicate_payou
     ];
     let payouts = [
         // Two duplicate entries on rebound's drop day must only count once.
-        DesktopPayout {
-            platform: "rebound",
-            day: dec08,
-            amount: 20.0,
-            currency: "USD",
-        },
-        DesktopPayout {
-            platform: "rebound",
-            day: dec08,
-            amount: 20.0,
-            currency: "USD",
-        },
+        dp("rebound", dec08, 20.0, "USD"),
+        dp("rebound", dec08, 20.0, "USD"),
         // Late date on Dec 10 must not inflate Dec 10 or month.
-        DesktopPayout {
-            platform: "late",
-            day: dec10,
-            amount: 20.0,
-            currency: "USD",
-        },
+        dp("late", dec10, 20.0, "USD"),
     ];
     let result =
         project_with_payouts(&rows, &[], &payouts, dec31, &Rates::default(), "USD").unwrap();
@@ -316,35 +295,17 @@ fn desktop_month_recovers_drop_after_rebound_and_rejects_late_or_duplicate_payou
     assert!((dec10_bar - 0.25).abs() < 1e-9, "dec10={dec10_bar}");
 }
 
-fn dec12(nov30: Day) -> Day {
-    nov30 + 12
-}
-
 #[test]
 fn pool_payouts_recover_earnings_without_double_counting() {
-    let pool = |id, platform: &str, day, hash: &str, balance| {
-        let (stream, reading) = close(platform, A, day, balance, "USD");
-        PoolRow {
-            id,
-            stream,
-            reading,
-            pool_hash: hash.into(),
-        }
-    };
     let nov30 = 20_787;
     let dec01 = nov30 + 1;
     let dec02 = nov30 + 2;
     let pools = [
-        pool(1, "ocean", nov30, "h1", 10.0),
-        pool(2, "ocean", dec01, "h1", 19.75),
-        pool(3, "ocean", dec02, "h1", 0.0),
+        pool_row(1, "ocean", nov30, "h1", 10.0),
+        pool_row(2, "ocean", dec01, "h1", 19.75),
+        pool_row(3, "ocean", dec02, "h1", 0.0),
     ];
-    let payouts = [DesktopPayout {
-        platform: "ocean",
-        day: dec02,
-        amount: 20.0,
-        currency: "USD",
-    }];
+    let payouts = [dp("ocean", dec02, 20.0, "USD")];
     let result =
         project_with_payouts(&[], &pools, &payouts, dec02, &Rates::default(), "USD").unwrap();
     assert!((result.today - 0.25).abs() < 1e-9, "today={}", result.today);
@@ -363,33 +324,14 @@ fn ineligible_payout_does_not_change_period_or_pool_totals() {
         close("plain", None, dec01, 20.0, "USD"),
         close("plain", None, dec02, 10.0, "USD"),
     ];
-    let pool = |id, day, balance| {
-        let (stream, reading) = close("ocean", A, day, balance, "USD");
-        PoolRow {
-            id,
-            stream,
-            reading,
-            pool_hash: "h1".into(),
-        }
-    };
     let pools = [
-        pool(1, nov30, 10.0),
-        pool(2, dec01, 20.0),
-        pool(3, dec02, 10.0),
+        pool_row(1, "ocean", nov30, "h1", 10.0),
+        pool_row(2, "ocean", dec01, "h1", 20.0),
+        pool_row(3, "ocean", dec02, "h1", 10.0),
     ];
     let ineligible = [
-        DesktopPayout {
-            platform: "plain",
-            day: dec02,
-            amount: 10.0,
-            currency: "EUR",
-        },
-        DesktopPayout {
-            platform: "ocean",
-            day: dec02,
-            amount: 10.0,
-            currency: "EUR",
-        },
+        dp("plain", dec02, 10.0, "EUR"),
+        dp("ocean", dec02, 10.0, "EUR"),
     ];
     let without =
         project_with_payouts(&rows, &pools, &[], dec02, &Rates::default(), "USD").unwrap();
@@ -426,12 +368,7 @@ fn single_payout_allocated_once_so_daily_bars_sum_to_month() {
         close("hg", B, dec02, 0.0, "USD"),
         close("hg", B, dec04, 0.0, "USD"),
     ];
-    let payouts = [DesktopPayout {
-        platform: "hg",
-        day: dec02,
-        amount: 20.0,
-        currency: "USD",
-    }];
+    let payouts = [dp("hg", dec02, 20.0, "USD")];
     let res = project_with_payouts(&rows, &[], &payouts, dec04, &Rates::default(), "USD").unwrap();
     let dec_sum: f64 = res
         .daily
@@ -455,28 +392,14 @@ fn single_payout_allocated_once_so_daily_bars_sum_to_month() {
 fn pool_period_retains_opening_intraday_gain_with_payout() {
     // Finding #6: tagged pool account reads 100 then 110 on Dec 1, then 0 on Dec 2
     // with a 120 USD payout on Dec 2 -> Dec 1 = 10, Dec 2 = 10, month = 20.
-    let pool = |id, day, balance| {
-        let (stream, reading) = close("ocean", A, day, balance, "USD");
-        PoolRow {
-            id,
-            stream,
-            reading,
-            pool_hash: "h1".into(),
-        }
-    };
     let dec01 = 20_788;
     let dec02 = dec01 + 1;
     let pools = [
-        pool(1, dec01, 100.0),
-        pool(2, dec01, 110.0),
-        pool(3, dec02, 0.0),
+        pool_row(1, "ocean", dec01, "h1", 100.0),
+        pool_row(2, "ocean", dec01, "h1", 110.0),
+        pool_row(3, "ocean", dec02, "h1", 0.0),
     ];
-    let payouts = [DesktopPayout {
-        platform: "ocean",
-        day: dec02,
-        amount: 120.0,
-        currency: "USD",
-    }];
+    let payouts = [dp("ocean", dec02, 120.0, "USD")];
     let res = project_with_payouts(&[], &pools, &payouts, dec02, &Rates::default(), "USD").unwrap();
     let dec01_bar = res.daily.iter().find(|p| p.day == "Dec 01").unwrap().amount;
     let dec02_bar = res.daily.iter().find(|p| p.day == "Dec 02").unwrap().amount;

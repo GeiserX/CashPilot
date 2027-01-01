@@ -15,7 +15,7 @@ use tower::ServiceExt;
 const ADMIN_KEY: &str = "payout-earned-admin-key-123456";
 const FLEET_KEY: &str = "payout-earned-fleet-key-123456";
 
-async fn get_json(app: &axum::Router, path: &str) -> Value {
+async fn get_body(app: &axum::Router, path: &str) -> axum::body::Bytes {
     let resp = app
         .clone()
         .oneshot(
@@ -27,24 +27,42 @@ async fn get_json(app: &axum::Router, path: &str) -> Value {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK, "GET {path} failed");
-    let bytes = to_bytes(resp.into_body(), 4 * 1024 * 1024).await.unwrap();
-    serde_json::from_slice(&bytes).unwrap()
+    to_bytes(resp.into_body(), 4 * 1024 * 1024).await.unwrap()
+}
+
+async fn get_json(app: &axum::Router, path: &str) -> Value {
+    serde_json::from_slice(&get_body(app, path).await).unwrap()
 }
 
 async fn get_text(app: &axum::Router, path: &str) -> String {
-    let resp = app
-        .clone()
-        .oneshot(
-            Request::get(path)
-                .header(header::AUTHORIZATION, format!("Bearer {ADMIN_KEY}"))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), StatusCode::OK, "GET {path} failed");
-    let bytes = to_bytes(resp.into_body(), 4 * 1024 * 1024).await.unwrap();
-    String::from_utf8(bytes.to_vec()).unwrap()
+    String::from_utf8(get_body(app, path).await.to_vec()).unwrap()
+}
+
+fn test_routers(
+    store: Arc<ServerStore>,
+    fixed_now: chrono::DateTime<Utc>,
+) -> cashpilot_server::router::ServerRouters {
+    build_routers(ServerRouterConfig {
+        store,
+        secret_key: Secret::new("payout-earned-test-secret-0123456789"),
+        bearer: BearerKeys {
+            readonly: None,
+            admin: Some(Secret::new(ADMIN_KEY)),
+            fleet: Some(Secret::new(FLEET_KEY)),
+            metrics: None,
+        },
+        session_epoch: 0.0,
+        secure_cookie: SecureCookiePolicy::Never,
+        base_path_proxies: Vec::new(),
+        metrics_enabled: false,
+        fleet_tls_enabled: true,
+        collect_interval_minutes: 60,
+        trusted_proxy: false,
+        scheduler: None,
+        rates: None,
+        fixed_now: Some(fixed_now),
+    })
+    .unwrap()
 }
 
 #[tokio::test]
@@ -106,28 +124,7 @@ async fn server_routes_recover_earnings_around_confirmed_payouts() {
     });
 
     let fixed_now = Utc.with_ymd_and_hms(2026, 12, 31, 12, 0, 0).unwrap();
-    let routers = build_routers(ServerRouterConfig {
-        store: store.clone(),
-        secret_key: Secret::new("payout-earned-test-secret-0123456789"),
-        bearer: BearerKeys {
-            readonly: None,
-            admin: Some(Secret::new(ADMIN_KEY)),
-            fleet: Some(Secret::new(FLEET_KEY)),
-            metrics: None,
-        },
-        session_epoch: 0.0,
-        secure_cookie: SecureCookiePolicy::Never,
-        base_path_proxies: Vec::new(),
-        metrics_enabled: false,
-        fleet_tls_enabled: true,
-        collect_interval_minutes: 60,
-        trusted_proxy: false,
-        scheduler: None,
-        rates: None,
-        fixed_now: Some(fixed_now),
-    })
-    .unwrap();
-    let app = routers.ui;
+    let app = test_routers(store.clone(), fixed_now).ui;
 
     // 1. /api/earnings/summary: month recovers the 0.25 on payout day (15.00, not 14.75).
     let summary = get_json(&app, "/api/earnings/summary").await;
@@ -220,27 +217,7 @@ async fn fleet_economics_allocates_payouts_over_full_history_before_windowing() 
     });
 
     let fixed_now = Utc.with_ymd_and_hms(2026, 12, 31, 12, 0, 0).unwrap();
-    let routers = build_routers(ServerRouterConfig {
-        store: store.clone(),
-        secret_key: Secret::new("payout-econ-test-secret-0123456789"),
-        bearer: BearerKeys {
-            readonly: None,
-            admin: Some(Secret::new(ADMIN_KEY)),
-            fleet: Some(Secret::new(FLEET_KEY)),
-            metrics: None,
-        },
-        session_epoch: 0.0,
-        secure_cookie: SecureCookiePolicy::Never,
-        base_path_proxies: Vec::new(),
-        metrics_enabled: false,
-        fleet_tls_enabled: true,
-        collect_interval_minutes: 60,
-        trusted_proxy: false,
-        scheduler: None,
-        rates: None,
-        fixed_now: Some(fixed_now),
-    })
-    .unwrap();
+    let routers = test_routers(store.clone(), fixed_now);
 
     let econ = get_json(&routers.ui, "/api/fleet/economics").await;
     // Account B earned 0.00 inside the 30-day window (not 10.00 from Account A's payout).
@@ -337,28 +314,7 @@ async fn bench_three_years_30_services_3_accounts() {
     );
 
     let fixed_now = Utc.with_ymd_and_hms(2026, 12, 31, 12, 0, 0).unwrap();
-    let routers = build_routers(ServerRouterConfig {
-        store: store.clone(),
-        secret_key: Secret::new("bench-secret-0123456789abcdef"),
-        bearer: BearerKeys {
-            readonly: None,
-            admin: Some(Secret::new(ADMIN_KEY)),
-            fleet: Some(Secret::new(FLEET_KEY)),
-            metrics: None,
-        },
-        session_epoch: 0.0,
-        secure_cookie: SecureCookiePolicy::Never,
-        base_path_proxies: Vec::new(),
-        metrics_enabled: false,
-        fleet_tls_enabled: true,
-        collect_interval_minutes: 60,
-        trusted_proxy: false,
-        scheduler: None,
-        rates: None,
-        fixed_now: Some(fixed_now),
-    })
-    .unwrap();
-    let app = routers.ui;
+    let app = test_routers(store.clone(), fixed_now).ui;
 
     for run in 1..=2 {
         let t = Instant::now();
