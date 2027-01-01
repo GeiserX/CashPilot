@@ -11,7 +11,8 @@ stdin and the expected replies, plus any command arguments. Run the
 building the Rust replay binaries listed in the Linux job.
 
 - The server catalog stores length and SHA-256 of the canonical JSON for its
-  three largest replies. The control suite reads the original public assets
+  three largest replies. The control suite hashes one service description
+  that includes a referral. It reads the original public assets
   and catalogs from disk and checks large responses by byte length and SHA-256.
 - JSON comparisons preserve array order and decimal precision. The heartbeat,
   payout, preference, notification, earnings and worker checks also distinguish
