@@ -26,6 +26,9 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tower::ServiceExt;
 
+#[path = "worker_deploy_live/network_route_and_removal.rs"]
+mod network_route_and_removal;
+
 // ---------------------------------------------------------------------------
 // Stateful fake Docker Engine API with per-step fault injection
 // ---------------------------------------------------------------------------
@@ -57,6 +60,8 @@ struct FakeDockerState {
     /// Recorded `(container_id, t_query_param)` on `/containers/{id}/stop`.
     stop_timeouts: Vec<(String, Option<String>)>,
     next_id: u64,
+    /// Runs once, when the next container is removed.
+    on_remove: Option<Box<dyn FnOnce() + Send>>,
 }
 
 impl FakeDockerState {
@@ -638,6 +643,9 @@ async fn spawn_fake_docker(
                         return (StatusCode::from_u16(code).unwrap(), Json(json!({"message": msg}))).into_response();
                     }
                     g.containers.remove(&real);
+                    if let Some(hook) = g.on_remove.take() {
+                        hook();
+                    }
                     return StatusCode::NO_CONTENT.into_response();
                 }
                 (StatusCode::NOT_FOUND, Json(json!({"message": "No such container"}))).into_response()
