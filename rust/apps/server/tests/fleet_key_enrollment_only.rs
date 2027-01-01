@@ -436,6 +436,129 @@ async fn enrollment_token_probe_reports_unreadable_key_without_contacting_worker
     handle.abort();
 }
 
+/// One heartbeat of the worker `name`, and the text of the answer.
+async fn beat(env: &common::TestEnv, name: &str, key: &str, lang: Option<&str>) -> (u16, String) {
+    let mut request = Request::post("/api/workers/heartbeat")
+        .header(header::AUTHORIZATION, format!("Bearer {key}"))
+        .header(header::CONTENT_TYPE, "application/json");
+    if let Some(lang) = lang {
+        request = request.header(header::ACCEPT_LANGUAGE, lang);
+    }
+    let body = json!({"name": name, "client_id": "44444444444444444444444444444444"});
+    let request = request.body(Body::from(body.to_string())).unwrap();
+    let answer = env.app.clone().oneshot(request).await.unwrap();
+    let status = answer.status().as_u16();
+    let body = axum::body::to_bytes(answer.into_body(), 65536)
+        .await
+        .unwrap();
+    (status, String::from_utf8(body.to_vec()).unwrap())
+}
+
+/// Enrolls the worker `name` and returns its own key, which it has not used yet.
+async fn enroll(env: &common::TestEnv, name: &str) -> String {
+    let (status, body) = beat(env, name, &env.fleet_key, None).await;
+    assert_eq!(status, 200, "{body}");
+    let reply: Value = serde_json::from_str(&body).unwrap();
+    reply["worker_key"].as_str().unwrap().to_owned()
+}
+
+/// The worker got its key 25 hours ago and has never used it.
+fn never_completed(env: &common::TestEnv) {
+    let changed = env.store.with_connection(|conn| {
+        conn.execute(
+            "UPDATE workers SET key_confirmed = 0, key_issued_at = datetime('now', '-25 hours')",
+            [],
+        )
+        .unwrap()
+    });
+    assert_eq!(changed, 1);
+}
+
+/// CashPilotClub Desktop reads the English texts, so each word counts
+/// (`desktop-fleet/src/protocol.rs`). A caller that asks for another language gets that one.
+#[tokio::test]
+async fn a_worker_that_is_known_hears_why_the_shared_key_is_refused() {
+    let env = common::setup_server();
+    let own = enroll(&env, "box-known").await;
+    let detail = |body: &str| {
+        let body: Value = serde_json::from_str(body).unwrap();
+        body["detail"].as_str().unwrap().to_owned()
+    };
+
+    never_completed(&env);
+    let (status, body) = beat(&env, "box-known", &env.fleet_key, None).await;
+    assert_eq!(status, 401);
+    assert!(!body.contains(&own));
+    assert_eq!(
+        detail(&body),
+        "Enrollment was never completed for this worker and the shared key is no longer accepted \
+         for it. Upgrade the worker to 1.0.0+ with a writable, persistent /data, then remove it in \
+         the fleet page so it can enroll again."
+    );
+    let (status, body) = beat(&env, "box-known", &env.fleet_key, Some("de")).await;
+    assert_eq!(status, 401);
+    assert!(
+        detail(&body).starts_with("Die Aufnahme dieses Workers wurde nie abgeschlossen"),
+        "{body}"
+    );
+
+    assert_eq!(beat(&env, "box-known", &own, None).await.0, 200);
+    let (status, body) = beat(&env, "box-known", &env.fleet_key, None).await;
+    assert_eq!(status, 401);
+    assert!(!body.contains(&own));
+    assert_eq!(detail(&body), "Invalid or missing per-worker key");
+    let (status, body) = beat(&env, "box-known", &env.fleet_key, Some("de")).await;
+    assert_eq!(status, 401);
+    assert_eq!(detail(&body), "Ungültiger oder fehlender Worker-Schlüssel");
+}
+
+/// The log names a worker that never completed its enrollment once, and once more only when it
+/// joined in between. A child process sends the heartbeats, so that this test can read its log.
+#[tokio::test]
+async fn the_log_names_a_worker_that_never_completed_its_enrollment_once() {
+    const CHILD: &str = "CASHPILOT_TEST_NEVER_COMPLETED_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "the_log_names_a_worker_that_never_completed_its_enrollment_once",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&child.stderr);
+        assert!(child.status.success(), "{log}");
+        let lines: Vec<_> = log.lines().filter(|l| l.contains("box-stuck")).collect();
+        assert_eq!(lines.len(), 2, "{log}");
+        for line in lines {
+            for words in ["WARNING: ", "24 hours", "1.0.0+", "/data", "remove it"] {
+                assert!(line.contains(words), "{words}: {line}");
+            }
+        }
+        let said = String::from_utf8_lossy(&child.stdout);
+        let keys: Vec<_> = said
+            .lines()
+            .filter_map(|l| l.split_once("key of this test: ").map(|(_, key)| key))
+            .collect();
+        assert_eq!(keys.len(), 2, "{said}");
+        assert!(keys.iter().all(|key| !log.contains(key)), "{log}");
+        return;
+    }
+    let env = common::setup_server();
+    let own = enroll(&env, "box-stuck").await;
+    println!("\nkey of this test: {own}");
+    println!("key of this test: {}", env.fleet_key);
+    for _ in 0..2 {
+        never_completed(&env);
+        for _ in 0..3 {
+            let (status, _) = beat(&env, "box-stuck", &env.fleet_key, None).await;
+            assert_eq!(status, 401);
+        }
+        assert_eq!(beat(&env, "box-stuck", &own, None).await.0, 200);
+    }
+}
+
 #[tokio::test]
 async fn server_enrolls_3x_style_worker_with_reissue_then_sends_own_key() {
     let env = common::setup_server();
