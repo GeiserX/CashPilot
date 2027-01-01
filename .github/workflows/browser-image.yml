@@ -1,0 +1,214 @@
+name: Browser image
+
+# drumsergio/cashpilot-browser-chrome: Google Chrome for the browser desktops
+# (rust/packaging/docker/browser/README.md).
+#
+# - Called by build.yml in a release: builds the image from the release's code and leaves the
+#   tags to build.yml, which promotes every image of a release together.
+# - schedule (weekly): builds the newest release's code again with the newest Chrome and Debian
+#   packages, and moves MAJOR.MINOR to it. The exact version tag never moves.
+# A pull request that changes the image builds and starts it in test.yml, so that the required
+# `test` check covers it.
+#
+# Both take Chrome from chrome-version.sh, so a release never brings an older Chrome back.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: 'Bare version, e.g. 4.1.0'
+        type: string
+        required: true
+    outputs:
+      digest:
+        description: 'The index that passed the checks and the scan'
+        value: ${{ jobs.publish.outputs.digest }}
+  schedule:
+    - cron: "41 6 * * 4"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  REPO: drumsergio/cashpilot-browser-chrome
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      ref: ${{ steps.plan.outputs.ref }}
+      series: ${{ steps.plan.outputs.series }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - id: plan
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ -n "$VERSION" ]; then
+            printf 'version=%s\nref=%s\n' "$VERSION" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::The rebuild moves a public tag, so it runs on main only"
+            exit 1
+          fi
+          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Unexpected release tag $tag"; exit 1; }
+          version=${tag#v} series=${tag#v}; series=${series%.*}
+          tags=$(.github/scripts/hub-repository.sh "$REPO")
+          if [[ "$tags" == missing || "$tags" == 0 ]]; then
+            echo "::notice::$REPO has no image yet: its first release makes one. Nothing to rebuild."
+            exit 0
+          fi
+          # A release from before this image, or one whose images are not out yet.
+          current=$(.github/trivy/read-version.sh "$REPO:$series")
+          if [ "$current" != "$version" ]; then
+            echo "::notice::$REPO:$series is at '${current:-nothing}', not $version. Nothing to rebuild."
+            exit 0
+          fi
+          printf 'version=%s\nref=%s\nseries=%s\n' "$version" "$tag" "$series" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Build the viewer relay for amd64 and arm64
+        env:
+          # A static binary, so it does not depend on the image's C library.
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS: -C link-self-contained=yes
+        run: |
+          set -euo pipefail
+          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+          for pair in amd64:x86_64 arm64:aarch64; do
+            target="${pair#*:}-unknown-linux-musl"
+            cargo build --manifest-path rust/Cargo.toml --locked --release -p cashpilot-viewer-frames --bin cashpilot-vnc-stdio --target "$target"
+            install -D -m 0755 "rust/target/$target/release/cashpilot-vnc-stdio" "rust/packaging/docker/bin/${pair%%:*}/cashpilot-vnc-stdio"
+          done
+      - name: Choose Chrome
+        id: chrome
+        run: |
+          set -euo pipefail
+          args=$(rust/packaging/docker/browser/chrome-version.sh)
+          printf '%s\n' "$args"
+          printf 'args<<EOF\n%s\nEOF\n' "$args" >> "$GITHUB_OUTPUT"
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: rust/packaging/docker
+          file: rust/packaging/docker/browser/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          build-args: |
+            CASHPILOT_VERSION=${{ needs.plan.outputs.version }}
+            ${{ steps.chrome.outputs.args }}
+          labels: io.cashpilot.build-run=${{ github.run_id }}-${{ github.run_attempt }}
+          outputs: type=image,name=${{ env.REPO }},push-by-digest=true,name-canonical=true,push=true
+          # Fresh Debian packages each time. That is what the rebuild is for.
+          no-cache: true
+          sbom: true
+          provenance: mode=max
+
+  # Chrome's sandbox does not run under emulation, so each platform has its own machine.
+  live:
+    needs: [plan, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+          persist-credentials: false
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Start it the way the worker does
+        env:
+          IMAGE: drumsergio/cashpilot-browser-chrome@${{ needs.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          cargo build --manifest-path rust/Cargo.toml --locked -p cashpilot-browser-runtime --example create_body
+          docker pull "$IMAGE"
+          rust/packaging/docker/browser/live-check.sh "$IMAGE" rust/target/debug/examples/create_body
+
+  publish:
+    needs: [plan, build, live]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    outputs:
+      digest: ${{ steps.scan.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Scan the pushed index by digest
+        id: scan
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          .github/trivy/install.sh
+          .github/trivy/control.sh
+          .github/trivy/scan.sh "$REPO@$DIGEST" linux/amd64 linux/arm64
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+      - name: Sign and attest the scanned index
+        uses: ./.github/actions/sign-image
+        with:
+          image: ${{ env.REPO }}
+          digest: ${{ steps.scan.outputs.digest }}
+          workflow: .github/workflows/browser-image.yml
+      - name: Move the series tag to the rebuilt image
+        if: needs.plan.outputs.series != ''
+        env:
+          DIGEST: ${{ steps.scan.outputs.digest }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          SERIES: ${{ needs.plan.outputs.series }}
+        run: |
+          set -euo pipefail
+          tag="$REPO:$SERIES"
+          # A release can have moved it while this ran.
+          current=$(.github/trivy/read-version.sh "$tag")
+          if [ "$current" != "$VERSION" ]; then
+            echo "::error::$tag moved to '$current' during the rebuild of $VERSION. Run this again."
+            exit 1
+          fi
+          docker buildx imagetools create --tag "$tag" "$REPO@$DIGEST"
+          got=$(.github/trivy/read-tag.sh "$tag" '{{.Manifest.Digest}}' digest)
+          [ "$got" = "$DIGEST" ] || { echo "::error::$tag resolves to $got, expected $DIGEST"; exit 1; }

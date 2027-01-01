@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -747,6 +748,9 @@ def test_prerelease_resolves_only_exact_tags(tmp_path):
         "proxy_tags<<EOF",
         "drumsergio/cashpilot-socket-proxy:1.2.3-rc.2",
         "EOF",
+        "browser_tags<<EOF",
+        "drumsergio/cashpilot-browser-chrome:1.2.3-rc.2",
+        "EOF",
     ]
 
 
@@ -758,6 +762,131 @@ def test_verify_tags_promotes_the_socket_proxy_image():
     assert promotion["env"]["PROXY_TAGS"] == "${{ inputs.build_worker && needs.resolve-tags.outputs.proxy_tags || '' }}"
     promote = next(step["run"] for step in promotion["steps"] if step.get("id") == "promote")
     assert 'drumsergio/cashpilot-socket-proxy "$PROXY_DIGEST" "$PROXY_TAGS" "$VERSION"' in promote
+
+
+def test_the_browser_image_is_started_and_scanned_before_any_tag():
+    promotion = workflow("build")["jobs"]["verify-tags"]
+    assert "build-browser" in promotion["needs"]
+    assert promotion["env"]["BROWSER_DIGEST"] == "${{ needs.build-browser.outputs.digest }}"
+    promote = next(step["run"] for step in promotion["steps"] if step.get("id") == "promote")
+    assert 'drumsergio/cashpilot-browser-chrome "$BROWSER_DIGEST" "$BROWSER_TAGS" "$VERSION"' in promote
+
+    browser = workflow("browser-image")["jobs"]
+    # Emulation cannot run Chrome's sandbox, so each platform starts on its own machine.
+    assert browser["live"]["strategy"]["matrix"]["runner"] == ["ubuntu-latest", "ubuntu-24.04-arm"]
+    assert "live" in browser["publish"]["needs"]
+    names = [step.get("name", "") for step in browser["publish"]["steps"]]
+    order = ["Scan the pushed", "Sign and attest", "Move the series"]
+    found = [next(i for i, name in enumerate(names) if name.startswith(start)) for start in order]
+    assert found == sorted(found)
+    # A release leaves the tags to build.yml.
+    assert browser["publish"]["steps"][found[-1]]["if"] == "needs.plan.outputs.series != ''"
+
+
+def hub(tmp_path, status, body="{}"):
+    """A curl that answers for the browser image as given, and 200 with 7 tags for the rest."""
+    stub(
+        tmp_path,
+        "curl",
+        """while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift ;; http*) url=$1 ;; esac; shift; done
+case "$url" in
+    *cashpilot-browser-chrome*) printf '%s' "$HUB_BODY" >"$out"; printf '%s' "$HUB_STATUS" ;;
+    *) printf '{"count":7}' >"$out"; printf 200 ;;
+esac""",
+    )
+    return {"HUB_STATUS": status, "HUB_BODY": body, "GITHUB_OUTPUT": str(tmp_path / "output")}
+
+
+def test_the_release_names_a_missing_docker_hub_repository(tmp_path):
+    steps = workflow("release")["jobs"]["release"]["steps"]
+    ids = [step.get("id") for step in steps]
+    assert ids.index("repositories") < ids.index("version")
+    check = steps[ids.index("repositories")]["run"]
+    missing = run(tmp_path, check, **hub(tmp_path, "404"))
+    assert missing.returncode != 0
+    assert "Docker Hub has no public repository drumsergio/cashpilot-browser-chrome" in missing.stdout
+    assert run(tmp_path, check, **hub(tmp_path, "200", '{"count":0}')).returncode == 0
+    unclear = run(tmp_path, check, **hub(tmp_path, "503"))
+    assert unclear.returncode != 0
+    assert "answered 503" in unclear.stderr
+
+
+def test_weekly_jobs_skip_the_browser_image_until_its_first_tag(tmp_path):
+    published = workflow("trivy")["jobs"]["published"]
+    first = [image["repo"] for image in published["strategy"]["matrix"]["include"] if "first_release" in image]
+    assert first == ["drumsergio/cashpilot-browser-chrome"]
+    out = next(step for step in published["steps"] if step.get("id") == "out")
+    after = published["steps"][published["steps"].index(out) + 1 :]
+    assert after and all("!steps.out.outputs.skip" in step["if"] for step in after)
+
+    plan = next(step["run"] for step in workflow("browser-image")["jobs"]["plan"]["steps"] if step.get("id") == "plan")
+    stub(tmp_path, "gh", "echo v4.0.5")
+    stub(tmp_path, "docker", "echo unexpected registry read >&2; exit 1")
+    repo = {
+        "REPO": first[0],
+        "FIRST": "4.1.0",
+        "VERSION": "",
+        "GITHUB_REF": "refs/heads/main",
+        "GITHUB_REPOSITORY": "x/y",
+    }
+    for status, body in [("404", "{}"), ("200", '{"count":0}')]:
+        for script in (out["run"], plan):
+            (tmp_path / "output").write_text("")
+            result = run(tmp_path, script, **hub(tmp_path, status, body), **repo)
+            assert result.returncode == 0, result.stderr
+            assert "has no image yet" in result.stdout
+            assert (tmp_path / "output").read_text() == ("skip=true\n" if script is out["run"] else "")
+    # With a tag, or without a clear answer, nothing is skipped.
+    (tmp_path / "output").write_text("")
+    assert run(tmp_path, out["run"], **hub(tmp_path, "200", '{"count":3}'), **repo).returncode == 0
+    assert (tmp_path / "output").read_text() == ""
+    for script in (out["run"], plan):
+        assert run(tmp_path, script, **hub(tmp_path, "503"), **repo).returncode != 0
+
+
+def test_the_required_check_starts_the_browser_image_on_amd64_and_arm64(tmp_path):
+    jobs = workflow("test")["jobs"]
+    job = jobs["browser-image"]
+    assert [row["runner"] for row in job["strategy"]["matrix"]["include"]] == ["ubuntu-latest", "ubuntu-24.04-arm"]
+    assert "secrets." not in str(job)
+    live = next(step for step in job["steps"] if "live-check.sh" in step["run" if "run" in step else "uses"])
+    assert "if" not in live and "continue-on-error" not in live and "continue-on-error" not in job
+
+    gate = jobs["test"]
+    assert gate["if"] == "always()"
+    assert {"browser-image-changed", "browser-image"} <= set(gate["needs"])
+    script = gate["steps"][0]["run"]
+    good = {"CHECKS": "success", "SHARDS": "success", "INSTALL_FILES": "success", "BROWSER_LOOKED": "success"}
+    for looked, changed, browser, passes in [
+        ("success", "true", "success", True),
+        ("success", "false", "skipped", True),
+        ("success", "true", "skipped", False),
+        ("success", "true", "failure", False),
+        ("success", "true", "cancelled", False),
+        ("failure", "", "skipped", False),
+    ]:
+        env = {**good, "BROWSER_LOOKED": looked, "BROWSER_CHANGED": changed, "BROWSER": browser}
+        assert (run(tmp_path, script, **env).returncode == 0) is passes, (looked, changed, browser)
+
+
+def test_a_change_to_the_browser_image_is_seen(tmp_path):
+    look = next(
+        step["run"] for step in workflow("test")["jobs"]["browser-image-changed"]["steps"] if step.get("id") == "diff"
+    )
+    stub(tmp_path, "git", 'printf "%s" "$FILES"')
+    out = tmp_path / "output"
+    for event, files, changed in [
+        ("pull_request", "rust/packaging/docker/browser/Dockerfile", "true"),
+        ("pull_request", "", "false"),
+        ("push", "rust/packaging/docker/browser/Dockerfile", "false"),
+    ]:
+        out.write_text("")
+        assert run(tmp_path, look, EVENT=event, FILES=files, GITHUB_OUTPUT=str(out)).returncode == 0
+        assert out.read_text() == f"changed={changed}\n"
+    stub(tmp_path, "git", "exit 128")
+    assert run(tmp_path, look, EVENT="pull_request", GITHUB_OUTPUT=str(out)).returncode != 0
+    for path in re.findall(r"(?:rust|\.github)/[\w./-]+", look):
+        assert (ROOT / path).exists(), path
 
 
 @pytest.mark.parametrize("version", ["", "v1.2.3", "v1.2.3-rc.1", "invalid"])
