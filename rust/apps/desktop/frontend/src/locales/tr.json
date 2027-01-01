@@ -2927,6 +2927,6 @@
   "deploy_consent.mystnodes.title": "Geri yüklenen MystNodes kimliği Docker’da kullanılsın mı?",
   "deploy_consent.mystnodes.stop": "mysterium-data bulundu. Başka bir bilgisayarda olsa bile önce eski düğümü durdurun. İki düğüm asla aynı kimliği kullanmamalıdır.",
   "deploy_consent.mystnodes.go": "Eski düğüm durduruldu. Docker kullan",
-  "deploy_consent.mystnodes.offline": "CashPilot Club, Docker’da geri yüklenmiş bir MystNodes kimliği olup olmadığını denetleyemedi. İptal edip Docker’ı başlatarak yeniden deneyin. Yeni bir düğüm yeni bir kimlik alır. Yalnızca başka bir düğüm bu kimliği kullanmıyorsa devam edin.",
+  "deploy_consent.mystnodes.offline": "CashPilot Club, Docker’da geri yüklenmiş bir MystNodes kimliği olup olmadığını denetleyemedi. İptal edip Docker’ı başlatarak yeniden deneyin. Yeni bir düğüm yeni bir kimlik alır. Yalnızca eski bir düğümü geri yüklemiyorsanız devam edin.",
   "deploy_consent.mystnodes.start": "Yeni düğüm başlat"
 }

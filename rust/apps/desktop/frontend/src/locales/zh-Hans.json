@@ -2927,6 +2927,6 @@
   "deploy_consent.mystnodes.title": "要在 Docker 中使用恢复的 MystNodes 身份吗？",
   "deploy_consent.mystnodes.stop": "发现了 mysterium-data。请先停止旧节点，即使它在另一台电脑上。两个节点绝不能使用同一身份。",
   "deploy_consent.mystnodes.go": "旧节点已停止。使用 Docker",
-  "deploy_consent.mystnodes.offline": "CashPilot Club 无法检查 Docker 中是否有已恢复的 MystNodes 身份。请取消并启动 Docker 后重试。新节点会获得新身份。请确认没有其他节点使用此身份后再继续。",
+  "deploy_consent.mystnodes.offline": "CashPilot Club 无法检查 Docker 中是否有已恢复的 MystNodes 身份。请取消并启动 Docker 后重试。新节点会获得新身份。仅在不恢复旧节点时继续。",
   "deploy_consent.mystnodes.start": "启动新节点"
 }

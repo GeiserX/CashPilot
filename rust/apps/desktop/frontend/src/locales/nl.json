@@ -2927,6 +2927,6 @@
   "deploy_consent.mystnodes.title": "De herstelde MystNodes-identiteit in Docker gebruiken?",
   "deploy_consent.mystnodes.stop": "mysterium-data gevonden. Stop eerst het oude knooppunt, ook op een andere computer. Twee knooppunten mogen nooit dezelfde identiteit gebruiken.",
   "deploy_consent.mystnodes.go": "Het oude knooppunt is gestopt. Docker gebruiken",
-  "deploy_consent.mystnodes.offline": "CashPilot Club kon niet controleren of er in Docker een herstelde MystNodes-identiteit staat. Annuleer en start Docker om het opnieuw te proberen. Een nieuw knooppunt krijgt een nieuwe identiteit. Ga alleen door als geen ander knooppunt deze identiteit gebruikt.",
+  "deploy_consent.mystnodes.offline": "CashPilot Club kon niet controleren of er in Docker een herstelde MystNodes-identiteit staat. Annuleer en start Docker om het opnieuw te proberen. Een nieuw knooppunt krijgt een nieuwe identiteit. Ga alleen door als je geen oud knooppunt herstelt.",
   "deploy_consent.mystnodes.start": "Nieuw knooppunt starten"
 }

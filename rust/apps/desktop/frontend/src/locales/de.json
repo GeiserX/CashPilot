@@ -2927,6 +2927,6 @@
   "deploy_consent.mystnodes.title": "Wiederhergestellte MystNodes-Identität in Docker verwenden?",
   "deploy_consent.mystnodes.stop": "mysterium-data gefunden. Stoppe zuerst den alten Knoten, auch auf einem anderen Computer. Zwei Knoten dürfen niemals dieselbe Identität verwenden.",
   "deploy_consent.mystnodes.go": "Der alte Knoten ist gestoppt. Docker verwenden",
-  "deploy_consent.mystnodes.offline": "CashPilot Club konnte in Docker nicht nach einer wiederhergestellten MystNodes-Identität suchen. Brich ab und starte Docker, um es erneut zu versuchen. Ein neuer Knoten bekommt eine neue Identität. Fahre nur fort, wenn kein anderer Knoten diese Identität verwendet.",
+  "deploy_consent.mystnodes.offline": "CashPilot Club konnte in Docker nicht nach einer wiederhergestellten MystNodes-Identität suchen. Brich ab und starte Docker, um es erneut zu versuchen. Ein neuer Knoten bekommt eine neue Identität. Fahre nur fort, wenn du keinen alten Knoten wiederherstellst.",
   "deploy_consent.mystnodes.start": "Neuen Knoten starten"
 }

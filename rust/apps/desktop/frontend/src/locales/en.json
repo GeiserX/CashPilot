@@ -2927,6 +2927,6 @@
   "deploy_consent.mystnodes.title": "Use the restored MystNodes identity in Docker?",
   "deploy_consent.mystnodes.stop": "Found mysterium-data. Stop the old node first, even on another computer. Two nodes must never use the same identity.",
   "deploy_consent.mystnodes.go": "The old node is stopped. Use Docker",
-  "deploy_consent.mystnodes.offline": "CashPilot Club could not check Docker for a restored MystNodes identity. Cancel and start Docker to try again. A new node gets a new identity. Continue only if no other node uses this identity.",
+  "deploy_consent.mystnodes.offline": "CashPilot Club could not check Docker for a restored MystNodes identity. Cancel and start Docker to try again. A new node gets a new identity. Continue only if you are not restoring an old node.",
   "deploy_consent.mystnodes.start": "Start a new node"
 }
