@@ -282,7 +282,15 @@ impl Worker {
         let port_file = dir.join("test-port");
         let port = fs::read_to_string(&port_file)
             .map_or_else(|_| free_port(), |port| port.parse().unwrap());
-        let tcp = TcpListener::bind((lan_ip(), port)).await.unwrap();
+        // macOS refuses one address, unlike 0.0.0.0, while an old connection on it still closes.
+        let started = Instant::now();
+        let tcp = loop {
+            match TcpListener::bind((lan_ip(), port)).await {
+                Ok(tcp) => break tcp,
+                Err(err) => assert!(started.elapsed() < SOON, "{err}"),
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
         let addr = tcp.local_addr().unwrap();
         fs::write(&port_file, addr.port().to_string()).unwrap();
         let key = fs::read_to_string(dir.join(".worker_key")).ok();
