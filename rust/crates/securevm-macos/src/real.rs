@@ -549,6 +549,10 @@ fn read_line(mut c: &TcpStream, time: Duration) -> Vec<u8> {
 
 impl RealCanary {
     fn open(port: u16) -> Result<Self, String> {
+        Self::open_with(port, CANARY_POLL)
+    }
+
+    fn open_with(port: u16, poll: Duration) -> Result<Self, String> {
         // Every socket is ready before the first thread starts: when one fails,
         // the others close here and no thread is left.
         let mut listeners = Vec::new();
@@ -567,8 +571,7 @@ impl RealCanary {
                 listeners.push(l);
             } else {
                 let u: UdpSocket = s.into();
-                u.set_read_timeout(Some(CANARY_POLL))
-                    .map_err(|e| e.to_string())?;
+                u.set_read_timeout(Some(poll)).map_err(|e| e.to_string())?;
                 sockets.push(u);
             }
         }
@@ -588,7 +591,7 @@ impl RealCanary {
                                 note(&seen, &read_line(&c, LINE_TIME));
                             });
                         }
-                        Err(_) => std::thread::sleep(CANARY_POLL),
+                        Err(_) => std::thread::sleep(poll),
                     }
                 }
             }));
@@ -888,6 +891,17 @@ mod tests {
         let plain = |a: &str| unscoped(a.parse().unwrap()).to_string();
         assert_eq!(plain("fe80:1d::1cf6:4cff"), "fe80::1cf6:4cff");
         assert_eq!(plain("fd00:97::1"), "fd00:97::1");
+    }
+
+    /// The system refuses a wait of zero, and that is set only after both TCP
+    /// sockets listen.
+    #[test]
+    fn a_canary_that_cannot_start_leaves_no_socket_open() {
+        let port = RealNet.random_port();
+        assert!(RealCanary::open_with(port, Duration::ZERO).is_err());
+        let e = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::ConnectionRefused);
+        drop(RealCanary::open(port).expect("the ports are free"));
     }
 
     /// A connection without data and an empty datagram have a peer as well.

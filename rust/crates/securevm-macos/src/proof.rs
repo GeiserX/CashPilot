@@ -33,10 +33,13 @@ const GREEN_ROUNDS: usize = 2;
 /// capture and `PROOF_WAIT` do not count.
 const PROBE_LIMIT: Duration = Duration::from_secs(80);
 /// How long a whole proof may take before it ends without a green verdict. The
-/// app takes the guard for silent after `PROOF_LIMIT`, and the rest is for
-/// taking the VM off the network. A slow but healthy proof stays below it:
-/// 9 rounds of 80 s with 3 s of waiting and 10 s for each capture are 14 min,
-/// and two boots with 5 min for the guest agent are 10 min.
+/// app takes the guard for silent after `PROOF_LIMIT`. A normal cut and a normal
+/// stop fit in the rest. A VM that refuses to stop can take longer: the app then
+/// reports the fence as unknown (`guardStale`) while the cleanup goes on.
+///
+/// A slow but healthy proof stays below it: 9 rounds of 80 s with 3 s of waiting
+/// and 10 s for each capture are 14 min, and two boots with 5 min for the guest
+/// agent are 10 min.
 pub(crate) const PROOF_TIME: Duration = Duration::from_secs(26 * 60);
 
 /// proof.go:31 `Target`.
@@ -585,8 +588,9 @@ impl<H: MacHost> Daemon<H> {
             r_iface: String::new(),
             bridge: Bridge::default(),
         };
+        let proof_ctx = ctx.with_timeout(PROOF_TIME);
         let steps = match self.revoke_verdict() {
-            Ok(()) => self.prove_steps(&ctx.with_timeout(PROOF_TIME), &mut p),
+            Ok(()) => self.prove_steps(&proof_ctx, &mut p),
             Err(why) => Err(why),
         };
         let (green, why) = match steps {
@@ -604,11 +608,12 @@ impl<H: MacHost> Daemon<H> {
         } else {
             Some(p.steps.clone())
         };
-        if pf.green && ctx.err().is_some() {
+        if pf.green && proof_ctx.err().is_some() {
             pf.green = false;
             pf.why = "the proof was stopped before its verdict was saved".into();
         }
         if !pf.green {
+            self.stop_failed = false;
             self.cut_now(&ctx.without_cancel());
         }
         if pf.green {

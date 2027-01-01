@@ -283,3 +283,26 @@ fn rules_are_cleared_also_after_the_guard_stopped_the_vm() {
     assert_eq!(st.network, NET_OFF, "{st:?}");
     assert_eq!(flushes(&d).len(), 2, "{:?}", d.h.calls.borrow());
 }
+
+/// The log tells only what happened, and the next pass tries again.
+#[test]
+fn rules_that_pf_kept_are_not_called_cleared() {
+    for fails in [true, false] {
+        let t = tempfile::tempdir().unwrap();
+        let taken = [("bridge100", TAKEN)];
+        let mut d = daemon(t.path(), "default", None, Ok("p1\n"), &taken);
+        if fails {
+            let flush = format!("/sbin/pfctl -a {} -F rules", d.n.anchor);
+            d.h.answer(&flush, Err((1, "pfctl: busy")));
+        }
+        let log = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
+        let seen = log.clone();
+        d.logf = Box::new(move |line| *seen.borrow_mut() += line);
+        d.pass(&Ctx::background(), false);
+        let log = log.take();
+        assert_eq!(log.contains("could not clear"), fails, "{log}");
+        assert_eq!(log.contains("are cleared"), !fails, "{log}");
+        d.pass(&Ctx::background(), false);
+        assert_eq!(flushes(&d).len(), if fails { 2 } else { 4 });
+    }
+}

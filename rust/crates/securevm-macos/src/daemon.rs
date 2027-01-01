@@ -113,6 +113,9 @@ pub struct Daemon<H: MacHost> {
     state_checked: bool,
     /// The Secure VM may have started during the pass.
     look_again: bool,
+    /// A stop was just tried and failed, so the same cleanup does not wait for
+    /// another one.
+    pub(crate) stop_failed: bool,
     pub(crate) restart_pending: bool,
     pub(crate) restart_at: Option<WallTime>,
     pub(crate) start_err: Option<DErr>,
@@ -162,6 +165,7 @@ impl<H: MacHost> Daemon<H> {
             distrust: false,
             state_checked: false,
             look_again: false,
+            stop_failed: false,
             restart_pending: false,
             restart_at: None,
             start_err: None,
@@ -336,6 +340,16 @@ impl<H: MacHost> Daemon<H> {
         })
     }
 
+    /// Stops the Secure VM and tells whether it is confirmed off now.
+    fn stopped_now(&mut self, ctx: &Ctx, inst: &Install) -> bool {
+        if !self.stop_failed {
+            self.stop_vm(ctx, inst);
+        }
+        let off = matches!(self.running(ctx, inst), Ok(false));
+        self.stop_failed = !off;
+        off
+    }
+
     /// guard.go:139 `stopUnlocated`: no port is known to be the Secure VM's.
     ///
     /// No port is touched, because any of them can belong to another VM. The
@@ -352,8 +366,7 @@ impl<H: MacHost> Daemon<H> {
             st.network = NET_OFF.into();
             return true;
         }
-        self.stop_vm(ctx, inst);
-        if let Ok(false) = self.running(ctx, inst) {
+        if self.stopped_now(ctx, inst) {
             if !self.clear_fence(ctx, inst) {
                 return self.started_meanwhile(st);
             }
@@ -420,9 +433,11 @@ impl<H: MacHost> Daemon<H> {
             self.logf("the Secure VM may have started, so its pf rules stay");
             return false;
         }
+        let mut cleared = true;
         for what in ["rules", "Tables"] {
             if let Err(e) = self.run(ctx, "/sbin/pfctl", &["-a", anchor, "-F", what]) {
                 self.logf(format!("could not clear the fence's {what}: {}", e.message));
+                cleared = false;
                 break;
             }
         }
@@ -445,10 +460,12 @@ impl<H: MacHost> Daemon<H> {
             }
             return false;
         }
-        self.logf(format!(
-            "the Secure VM is off and another one uses {}; its pf rules are cleared",
-            taken.name
-        ));
+        if cleared {
+            self.logf(format!(
+                "the Secure VM is off and another one uses {}; its pf rules are cleared",
+                taken.name
+            ));
+        }
         true
     }
 
@@ -533,8 +550,7 @@ impl<H: MacHost> Daemon<H> {
             "cut of {} from {} FAILED: {}; stopping {}",
             l.port, l.bridge.name, err.message, self.n.vm
         ));
-        self.stop_vm(ctx, inst);
-        if let Ok(false) = self.running(ctx, inst) {
+        if self.stopped_now(ctx, inst) {
             return (NET_OFF.into(), Ok(()));
         }
         (
@@ -592,6 +608,8 @@ impl<H: MacHost> Daemon<H> {
             // As at boot: a VM that this daemon did not start is cut first.
             boot = true;
         };
+        // The next pass tries a stop again.
+        self.stop_failed = false;
         self.write_status(&mut st);
         st
     }
@@ -1069,10 +1087,11 @@ impl<H: MacHost> Daemon<H> {
 
     /// start.go:47 `tartListed`.
     pub(crate) fn tart_listed(&self, ctx: &Ctx, inst: &Install) -> Result<bool, String> {
+        let ctx = ctx.with_timeout(READ_LIMIT);
         let tart = tart_exe(self.bin()).display().to_string();
         let out = self
             .as_owner(
-                ctx,
+                &ctx,
                 inst,
                 &[tart, "list".into(), "--format".into(), "json".into()],
             )

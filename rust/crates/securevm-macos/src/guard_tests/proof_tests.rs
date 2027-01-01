@@ -36,6 +36,8 @@ struct State {
     silent: Vec<(usize, Peer)>,
     /// The rounds in which one probe gets through a closed fence.
     slips: Vec<usize>,
+    /// The time of the proof is over after its last check.
+    ends_last: bool,
     probes_take: Duration,
     captures_take: Duration,
     /// The rounds in which nothing that the guest sends arrives.
@@ -77,6 +79,10 @@ impl GuestNet {
             ));
         }
         if c == "/bin/ps -axww -o args=" && m.vm_runs {
+            if s.ends_last && s.rounds == 7 {
+                // Ends this context, and not the one of the caller.
+                ctx.cancel();
+            }
             return Some(format!("{}\n{}\n", s.tart, m.softnet));
         }
         // `None` for a guest command is a command that fails.
@@ -383,4 +389,12 @@ fn a_proof_that_takes_too_long_ends_without_a_green_verdict() {
     let (pf, took, _) = prove(|s| s.captures_take = Duration::from_secs(230));
     assert!(!pf.green, "{pf:?}");
     assert!(took < PROOF_LIMIT, "{took:?}");
+}
+
+/// Every check passed, but the time was over before the VM was cut off again.
+#[test]
+fn a_proof_that_ends_at_its_last_cut_is_not_green() {
+    let (pf, _, _) = prove(|s| s.ends_last = true);
+    assert_eq!(outcome(&pf, "devices").0, "held");
+    assert!(!pf.green, "{pf:?}");
 }

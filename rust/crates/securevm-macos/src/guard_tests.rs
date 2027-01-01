@@ -53,6 +53,10 @@ struct Model {
     second: Option<bool>,
     cut_fails: bool,
     vm_runs: bool,
+    /// `tart stop` changes nothing.
+    stop_fails: bool,
+    /// `tart list` gives no answer until its time is over.
+    list_hangs: bool,
     verdict_stuck: bool,
     calls: Vec<String>,
 }
@@ -151,12 +155,20 @@ impl Runner for GuardHost {
             return Ok("vmenet0: flags=8963<UP>".into());
         }
         if c.starts_with("/bin/launchctl ") && c.ends_with(" list --format json") {
+            let left = ctx.remaining().expect("tart list has no time limit");
+            if h.list_hangs {
+                self.clock.advance(left);
+                return err("context deadline exceeded");
+            }
             return Ok(format!(
                 r#"[{{"Name":"{}","Running":{}}}]"#,
                 self.vm, h.vm_runs
             ));
         }
         if c.starts_with("/bin/launchctl ") && c.ends_with(&format!(" stop {}", self.vm)) {
+            if h.stop_fails {
+                return err("tart: the VM does not stop");
+            }
             h.vm_runs = false;
             if !h.other_vm_first {
                 h.second = None;
@@ -913,5 +925,43 @@ fn an_own_ip_report_from_the_future_counts_as_missing() {
         d.own_ip_changed(&Ctx::background()).unwrap();
         let text = std::fs::read_to_string(&deny).unwrap();
         assert_eq!(text.contains("203.0.113.8"), asked, "{seconds} s: {text}");
+    }
+}
+
+/// A Tart that does not answer and a VM that does not stop: the proof ends, its
+/// status tells that the VM may be online, and the cleanup tries one stop.
+#[test]
+fn a_tart_that_hangs_does_not_hold_up_the_end_of_a_proof() {
+    for hangs in [true, false] {
+        let t = tempfile::tempdir().unwrap();
+        let mut d = fixture(t.path(), &InstanceId::DEFAULT);
+        another_vm_has_the_names(&d);
+        {
+            let mut h = d.h.m.borrow_mut();
+            h.vm_runs = true;
+            h.stop_fails = true;
+            h.list_hangs = hangs;
+        }
+        let stops = |d: &Daemon<GuardHost>| {
+            let end = format!(" stop {}", d.n.vm);
+            let h = d.h.m.borrow();
+            h.calls.iter().filter(|c| c.ends_with(&end)).count()
+        };
+        let pf = d.prove(&Ctx::background());
+        assert!(!pf.green, "{pf:?}");
+        let st: Status = read_json(&d.n.paths.state.join(STATUS_FILE)).unwrap();
+        assert!(!st.proving, "{st:?}");
+        assert_eq!(
+            (st.network.as_str(), st.fence.as_str()),
+            (NET_CONNECTED, FENCE_UNKNOWN),
+            "{st:?}"
+        );
+        assert_eq!(stops(&d), 1);
+        // The next pass does not give up.
+        d.pass(&Ctx::background(), false);
+        assert_eq!(stops(&d), 2);
+        d.pass(&Ctx::background(), false);
+        assert_eq!(stops(&d), 3);
+        assert_no_port_touched(&d);
     }
 }
