@@ -44,6 +44,8 @@ def _decide(repo: Path, event: str, *changed: str) -> str:
         ("docker-compose.yml", True),
         ("tests/e2e/fleet_pairing.py", True),
         ("tests/e2e/fleet_mixed.py", True),
+        ("tests/e2e/fleet_viewer.py", True),
+        ("rust/crates/viewer-frames/src/bin/cashpilot-vnc-stdio.rs", True),
         ("docs/fleet-transport.md", False),
         ("rust/apps/server/README.md", False),
         ("rust/apps/desktop/src/main.rs", False),
@@ -64,7 +66,7 @@ def test_a_push_always_runs_it(tmp_path):
     assert _decide(tmp_path / "repo", "push", "docs/fleet-transport.md") == "changed=true"
 
 
-@pytest.mark.parametrize("name", ["pairing", "mixed"])
+@pytest.mark.parametrize("name", ["pairing", "mixed", "viewer"])
 def test_the_job_gets_the_programs_of_this_run_and_no_secret(name):
     job = JOBS[f"fleet-{name}"]
     assert f"tests/e2e/fleet_{name}.py" in job["steps"][-1]["run"]
@@ -73,6 +75,6 @@ def test_the_job_gets_the_programs_of_this_run_and_no_secret(name):
     kept = next(s["with"] for s in JOBS["images"]["steps"] if s.get("uses", "").startswith("actions/upload-artifact"))
     got = next(s["with"] for s in job["steps"] if s.get("uses", "").startswith("actions/download-artifact"))
     assert kept["name"] == got["name"]
-    for role in ("server", "worker", "socket-proxy"):
+    for role in ("server", "worker", "socket-proxy", "vnc-stdio"):
         assert f"rust/target/release/cashpilot-{role}\n" in kept["path"] + "\n"
     assert "secrets." not in str(job)
