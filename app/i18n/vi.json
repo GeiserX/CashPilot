@@ -887,6 +887,14 @@
     "text": "Worker không trả lời kịp thời. Hãy thử lại sau giây lát.",
     "source": "f471f25736ff"
   },
+  "api.browser_viewers_browser": {
+    "text": "Trình duyệt này đã được mở ở số nơi tối đa cho phép ({max}). Hãy đóng một nơi rồi thử lại.",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "Bạn đã mở số màn hình trình duyệt tối đa cho phép ({max}). Hãy đóng một màn hình rồi thử lại.",
+    "source": "feac9fe5d4ad"
+  },
   "api.browser_worker_silent": {
     "text": "Worker không trả lời kịp thời. Có thể nó vẫn đang xử lý.",
     "source": "c881808011c8"

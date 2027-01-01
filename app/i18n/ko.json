@@ -887,6 +887,14 @@
     "text": "워커가 제시간에 응답하지 않았습니다. 잠시 후 다시 시도하십시오.",
     "source": "f471f25736ff"
   },
+  "api.browser_viewers_browser": {
+    "text": "이 브라우저는 이미 허용된 최대 개수({max})만큼 열려 있습니다. 그중 하나를 닫고 다시 시도하십시오.",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "브라우저 화면을 이미 허용된 최대 개수({max})만큼 열어 두었습니다. 그중 하나를 닫고 다시 시도하십시오.",
+    "source": "feac9fe5d4ad"
+  },
   "api.browser_worker_silent": {
     "text": "워커가 제시간에 응답하지 않았습니다. 아직 작업 중일 수 있습니다.",
     "source": "c881808011c8"

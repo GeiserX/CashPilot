@@ -72,9 +72,15 @@ impl WorkerConnector for Worker {
     async fn connect(&self, _: i64, id: &InstanceId) -> Result<WorkerSocket, StreamError> {
         let tcp = TcpStream::connect(&self.0).await.unwrap();
         let url = format!("ws://{}/api/desktops/{id}/stream", self.0);
-        let (socket, _) = client_async(url, tcp).await.unwrap();
+        let (socket, _) = client_async(url, tcp)
+            .await
+            .map_err(|err| StreamError::Unavailable(err.to_string()))?;
         // What any proxy hands over: a stream after the upgrade answer.
         Ok(WorkerSocket::from_upgraded(socket.into_inner()).await)
+    }
+
+    fn full(&self, full: Full) -> String {
+        format!("full: {full:?}")
     }
 }
 
@@ -329,4 +335,102 @@ async fn a_login_that_ended_or_cannot_be_checked_closes_the_viewer() {
     });
     let [a, b, c, d] = viewers;
     tokio::join!(a, b, c, d);
+}
+
+/// Asks again until `done`, for what the other side does a moment later.
+async fn soon<T>(mut ask: impl AsyncFnMut() -> Option<T>) -> T {
+    let asked = tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if let Some(found) = ask().await {
+                return found;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
+    asked.await.expect("it did not happen in time")
+}
+
+#[tokio::test]
+async fn the_fourth_viewer_is_told_why_and_a_closed_tab_makes_room() {
+    let s = setup(who(Role::Writer, AuthMethod::Session)).await;
+    let ours = s.ours();
+    // Given while there was room.
+    let early = s.ticket(Some(&ours)).await.1;
+    let mut pages = Vec::new();
+    for _ in 0..MAX_OPEN_PER_BROWSER {
+        let ticket = s.ticket(Some(&ours)).await.1;
+        pages.push(s.open(&ticket, Some(&ours), &[]).await.unwrap());
+    }
+    let looked = s.way.0.lock().unwrap().1;
+    let (status, answer) = s.ask_for_a_ticket(Some(&ours)).await;
+    assert_eq!(status, 429);
+    let body = answer.split_once("\r\n\r\n").unwrap().1;
+    assert_eq!(body, r#"{"detail":"full: Browser"}"#);
+    assert_eq!(s.way.0.lock().unwrap().1, looked, "the worker was asked");
+    assert_eq!(s.open(&early, Some(&ours), &[]).await.err(), Some(429));
+    assert_eq!(s.containers.0.lock().unwrap().len(), MAX_OPEN_PER_BROWSER);
+
+    // The tab goes without a word, and its relay ends with it.
+    drop(pages.remove(0));
+    let started = Instant::now();
+    soon(async || (s.ticket(Some(&ours)).await.0 == 200).then_some(())).await;
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "it kept its place"
+    );
+    drop(s.containers.0.lock().unwrap().remove(0));
+    let ticket = async || s.ticket(Some(&ours)).await.1;
+    let again = soon(async || s.open(&ticket().await, Some(&ours), &[]).await.ok()).await;
+    drop((pages, again));
+}
+
+/// A server that does not count, or counts wrong, starts no fourth relay.
+#[tokio::test]
+async fn the_worker_counts_its_relays_itself() {
+    let containers = Containers::default();
+    let host = serve(worker_routes(Arc::new(containers.clone()))).await;
+    let open = async |id: &str| {
+        let tcp = TcpStream::connect(&host).await.unwrap();
+        let url = format!("ws://{host}/api/desktops/{id}/stream");
+        match client_async(url, tcp).await {
+            Ok((socket, _)) => Ok(socket),
+            Err(tokio_tungstenite::tungstenite::Error::Http(answer)) => {
+                Err(answer.status().as_u16())
+            }
+            Err(other) => panic!("{other}"),
+        }
+    };
+    let mut links = Vec::new();
+    for _ in 0..MAX_OPEN_PER_BROWSER {
+        links.push(open("default").await.unwrap());
+    }
+    assert_eq!(open("default").await.err(), Some(429));
+    assert_eq!(containers.0.lock().unwrap().len(), MAX_OPEN_PER_BROWSER);
+    assert!(open("second").await.is_ok());
+
+    drop(links.remove(0));
+    drop(containers.0.lock().unwrap().remove(0));
+    let again = soon(async || open("default").await.ok()).await;
+    assert_eq!(open("default").await.err(), Some(429));
+    drop((links, again));
+}
+
+/// A phone that lost its network says no good-bye. Its viewer must not hold a place for the
+/// fifteen minutes of the idle limit.
+#[tokio::test]
+async fn a_page_that_answers_no_ping_is_closed() {
+    let s = setup(who(Role::Writer, AuthMethod::Session)).await;
+    let ours = s.ours();
+    let ticket = s.ticket(Some(&ours)).await.1;
+    // Nobody reads it, so nobody answers.
+    let page = s.open(&ticket, Some(&ours), &[]).await.unwrap();
+    let mut relay = s.containers.0.lock().unwrap().pop().unwrap();
+    let mut chunk = [0; 4096];
+    let ended = async { while relay.read(&mut chunk).await.unwrap() > 0 {} };
+    let started = Instant::now();
+    tokio::time::timeout(PAGE_SILENCE + Duration::from_secs(5), ended)
+        .await
+        .expect("the silent page kept its relay");
+    assert!(started.elapsed() > PAGE_SILENCE - Duration::from_secs(5));
+    drop(page);
 }

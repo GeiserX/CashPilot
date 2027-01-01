@@ -887,6 +887,14 @@
     "text": "De worker antwoordde niet op tijd. Probeer het zo opnieuw.",
     "source": "f471f25736ff"
   },
+  "api.browser_viewers_browser": {
+    "text": "Deze browser is al op zoveel plekken geopend als is toegestaan ({max}). Sluit er een en probeer het opnieuw.",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "Je hebt al zoveel browserschermen geopend als is toegestaan ({max}). Sluit er een en probeer het opnieuw.",
+    "source": "feac9fe5d4ad"
+  },
   "api.browser_worker_silent": {
     "text": "De worker antwoordde niet op tijd. Misschien is hij er nog mee bezig.",
     "source": "c881808011c8"

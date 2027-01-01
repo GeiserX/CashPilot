@@ -1,6 +1,6 @@
 use crate::{
-    IDLE_LIMIT, MAX_MESSAGE, RECHECK_EVERY, StreamError, refuse,
-    viewers::{Grant, TICKET_LIFE, Viewer, Viewers},
+    IDLE_LIMIT, MAX_MESSAGE, PAGE_SILENCE, RECHECK_EVERY, StreamError, refuse,
+    viewers::{Full, Grant, Refused, TICKET_LIFE, Viewer, Viewers},
 };
 use async_trait::async_trait;
 use axum::{
@@ -54,6 +54,9 @@ pub trait WorkerConnector: Send + Sync {
 
     /// Opens `GET /api/desktops/{id}/stream` on the worker, with the worker's own key.
     async fn connect(&self, worker_id: i64, id: &InstanceId) -> Result<WorkerSocket, StreamError>;
+
+    /// What the page says when no more viewers may be open, in its language.
+    fn full(&self, full: Full) -> String;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -146,6 +149,9 @@ async fn ticket(
     };
     // A page cannot read why a WebSocket was refused, so it learns it here. Only after the
     // rights: nobody else may find out which workers and browsers there are.
+    if let Some(full) = server.viewers.full(&grant) {
+        return StreamError::TooMany(server.workers.full(full)).into_response();
+    }
     if let Err(err) = server.workers.check(worker_id, &grant.id).await {
         return err.into_response();
     }
@@ -189,8 +195,12 @@ async fn stream(
         Err(err) => return err.into_response(),
     };
     let now = std::time::Instant::now();
-    let Some(viewer) = server.viewers.redeem(&query.ticket, &grant, now) else {
-        return refuse(StatusCode::FORBIDDEN, "Open the browser again");
+    let viewer = match server.viewers.redeem(&query.ticket, &grant, now) {
+        Ok(viewer) => viewer,
+        Err(Refused::Ticket) => return refuse(StatusCode::FORBIDDEN, "Open the browser again"),
+        Err(Refused::Full(full)) => {
+            return StreamError::TooMany(server.workers.full(full)).into_response();
+        }
     };
     let worker = match server.workers.connect(worker_id, &grant.id).await {
         Ok(worker) => worker,
@@ -233,20 +243,26 @@ async fn bridge(
         let mut ping = interval(RECHECK_EVERY);
         ping.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let mut idle_at = Instant::now() + IDLE_LIMIT;
+        // A browser answers every ping of ours, also for a tab in the background.
+        let mut silent_at = Instant::now() + PAGE_SILENCE;
         loop {
             let message = tokio::select! {
-                message = from_page.next() => match message {
-                    Some(Ok(Message::Binary(bytes))) => {
-                        if is_key_or_mouse(&bytes) {
-                            idle_at = Instant::now() + IDLE_LIMIT;
+                message = from_page.next() => {
+                    silent_at = Instant::now() + PAGE_SILENCE;
+                    match message {
+                        Some(Ok(Message::Binary(bytes))) => {
+                            if is_key_or_mouse(&bytes) {
+                                idle_at = Instant::now() + IDLE_LIMIT;
+                            }
+                            WorkerMessage::Binary(bytes)
                         }
-                        WorkerMessage::Binary(bytes)
+                        Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
+                        _ => break,
                     }
-                    Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
-                    _ => break,
-                },
+                }
                 _ = ping.tick() => WorkerMessage::Ping(Default::default()),
                 () = sleep_until(idle_at) => break,
+                () = sleep_until(silent_at) => break,
             };
             if to_worker.send(message).await.is_err() {
                 break;
@@ -271,6 +287,8 @@ async fn bridge(
         () = signed_in => {}
         () = viewer.closed() => {}
     }
+    // Its place is free now, and not after the good-byes below.
+    drop(viewer);
     let _ = timeout(Duration::from_secs(1), async {
         let _ = to_worker.close().await;
         let _ = to_page.close().await;

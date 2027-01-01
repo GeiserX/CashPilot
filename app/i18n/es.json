@@ -887,6 +887,14 @@
     "text": "El worker no respondió a tiempo. Inténtalo de nuevo en un momento.",
     "source": "f471f25736ff"
   },
+  "api.browser_viewers_browser": {
+    "text": "Este navegador ya está abierto en tantos sitios como se permite ({max}). Cierra uno de ellos y vuelve a intentarlo.",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "Ya tienes abiertas tantas pantallas de navegador como se permite ({max}). Cierra una de ellas y vuelve a intentarlo.",
+    "source": "feac9fe5d4ad"
+  },
   "api.browser_worker_silent": {
     "text": "El worker no respondió a tiempo. Puede que aún esté trabajando en ello.",
     "source": "c881808011c8"

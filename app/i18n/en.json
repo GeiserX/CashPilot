@@ -221,6 +221,8 @@
   "api.browser_still_there": "The worker still has this browser. Try again.",
   "api.browser_unknown_reason": "The worker could not do this. Its log has the reason.",
   "api.browser_viewer_silent": "The worker did not answer in time. Try again in a moment.",
+  "api.browser_viewers_browser": "This browser is already open in as many places as allowed ({max}). Close one of them, then try again.",
+  "api.browser_viewers_user": "You already have as many browser screens open as allowed ({max}). Close one of them, then try again.",
   "api.browser_worker_silent": "The worker did not answer in time. It may still be working on it.",
   "api.browser_worker_too_old": "This worker is older than 4.1 and cannot run browsers. Update it first.",
   "api.cannot_delete_yourself": "Cannot delete yourself",

@@ -887,6 +887,14 @@
     "text": "Worker tidak menjawab tepat waktu. Coba lagi sebentar lagi.",
     "source": "f471f25736ff"
   },
+  "api.browser_viewers_browser": {
+    "text": "Browser ini sudah terbuka di jumlah tempat maksimum yang diizinkan ({max}). Tutup salah satunya, lalu coba lagi.",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "Anda sudah membuka jumlah maksimum layar browser yang diizinkan ({max}). Tutup salah satunya, lalu coba lagi.",
+    "source": "feac9fe5d4ad"
+  },
   "api.browser_worker_silent": {
     "text": "Worker tidak menjawab tepat waktu. Mungkin worker masih mengerjakannya.",
     "source": "c881808011c8"

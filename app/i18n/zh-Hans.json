@@ -887,6 +887,14 @@
     "text": "工作节点未及时响应。请稍后重试。",
     "source": "f471f25736ff"
   },
+  "api.browser_viewers_browser": {
+    "text": "此浏览器已在允许的最多位置打开（{max}）。请关闭其中一个，然后重试。",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "您打开的浏览器屏幕已达到允许的最大数量（{max}）。请关闭其中一个，然后重试。",
+    "source": "feac9fe5d4ad"
+  },
   "api.browser_worker_silent": {
     "text": "工作节点未及时响应。它可能仍在处理。",
     "source": "c881808011c8"

@@ -10,7 +10,9 @@ use axum::http::StatusCode;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use cashpilot_desktop_instances::{DesktopInstance, InstanceId, InstanceStatus};
 use cashpilot_desktop_instances_api::RuntimeError;
-use cashpilot_desktop_stream_api::{StreamError, WorkerConnector, WorkerSocket};
+use cashpilot_desktop_stream_api::{
+    Full, MAX_OPEN_PER_BROWSER, MAX_OPEN_PER_USER, StreamError, WorkerConnector, WorkerSocket,
+};
 use cashpilot_store_server::ServerStore;
 use reqwest::Method;
 use ring::rand::{SecureRandom, SystemRandom};
@@ -169,6 +171,14 @@ where
         .await
         .map_err(|err| refused(problem(err)))?;
         Ok(WorkerSocket::from_upgraded(stream).await)
+    }
+
+    fn full(&self, full: Full) -> String {
+        let (key, max) = match full {
+            Full::Browser => ("api.browser_viewers_browser", MAX_OPEN_PER_BROWSER),
+            Full::User => ("api.browser_viewers_user", MAX_OPEN_PER_USER),
+        };
+        say(key, json!({ "max": max }))
     }
 }
 
@@ -403,6 +413,22 @@ mod tests {
         assert_eq!(status, 200, "{body}");
         assert_eq!(body["ticket"].as_str().unwrap().len(), 64);
         assert_eq!(*setup.looked.lock().unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_full_browser_and_a_full_person_have_a_text_with_the_limit() {
+        let setup = Setup::new().await;
+        let ways = Ways {
+            store: setup.store.clone(),
+            beside_us: async |_: IpAddr| true,
+        };
+        for (full, text) in [
+            (Full::Browser, "open in as many places as allowed (3)"),
+            (Full::User, "as many browser screens open as allowed (8)"),
+        ] {
+            let said = ways.full(full);
+            assert!(said.contains(text), "{said}");
+        }
     }
 
     #[tokio::test]

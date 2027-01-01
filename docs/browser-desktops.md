@@ -18,6 +18,9 @@ the container is replaced.
   Compose project. Over plain HTTP between two machines, somebody on the way could read the
   passwords you type, so there the browser does not open.
 
+At most three screens of one browser can be open at the same time, and at most eight for each
+person. The page says so when you open one more. Close a tab to make room.
+
 ## One device per household
 
 Some providers allow one device per household, and some accept only a home connection. When you

@@ -887,6 +887,14 @@
     "text": "Hindi sumagot sa oras ang worker. Subukan ulit maya-maya.",
     "source": "f471f25736ff"
   },
+  "api.browser_viewers_browser": {
+    "text": "Bukas na ang browser na ito sa pinakamaraming lugar na pinapayagan ({max}). Isara ang isa sa mga iyon, saka subukan ulit.",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "Bukas na ang pinakamaraming screen ng browser na pinapayagan para sa iyo ({max}). Isara ang isa sa mga iyon, saka subukan ulit.",
+    "source": "feac9fe5d4ad"
+  },
   "api.browser_worker_silent": {
     "text": "Hindi sumagot sa oras ang worker. Maaaring ginagawa pa rin nito iyon.",
     "source": "c881808011c8"

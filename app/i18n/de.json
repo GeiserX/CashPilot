@@ -887,6 +887,14 @@
     "text": "Der Worker hat nicht rechtzeitig geantwortet. Versuche es gleich erneut.",
     "source": "f471f25736ff"
   },
+  "api.browser_viewers_browser": {
+    "text": "Dieser Browser ist schon an so vielen Stellen geöffnet wie erlaubt ({max}). Schließe eine davon und versuche es dann erneut.",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "Du hast schon so viele Browser-Bildschirme geöffnet wie erlaubt ({max}). Schließe einen davon und versuche es dann erneut.",
+    "source": "feac9fe5d4ad"
+  },
   "api.browser_worker_silent": {
     "text": "Der Worker hat nicht rechtzeitig geantwortet. Vielleicht arbeitet er noch daran.",
     "source": "c881808011c8"

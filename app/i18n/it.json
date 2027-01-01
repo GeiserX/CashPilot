@@ -887,6 +887,14 @@
     "text": "Il worker non ha risposto in tempo. Riprova tra un momento.",
     "source": "f471f25736ff"
   },
+  "api.browser_viewers_browser": {
+    "text": "Questo browser è già aperto in tutti i posti consentiti ({max}). Chiudine uno, poi riprova.",
+    "source": "88b7a179fe9c"
+  },
+  "api.browser_viewers_user": {
+    "text": "Hai già aperto tutte le schermate di browser consentite ({max}). Chiudine una, poi riprova.",
+    "source": "feac9fe5d4ad"
+  },
   "api.browser_worker_silent": {
     "text": "Il worker non ha risposto in tempo. Forse ci sta ancora lavorando.",
     "source": "c881808011c8"
