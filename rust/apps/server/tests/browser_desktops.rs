@@ -2,7 +2,8 @@
 
 use std::collections::BTreeMap;
 use std::net::IpAddr;
-use std::sync::{Arc, Mutex};
+use std::path::Path;
+use std::sync::{Arc, Mutex, Once};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -57,6 +58,40 @@ fn catalog(language: &str) -> Value {
         }
     }
     all
+}
+
+/// The server of these tests reads a catalog of its own: three real entries, and the invented
+/// provider "Homely", a copy of Grass that pays for a home connection only. No real entry has that
+/// rule now.
+fn use_test_catalog() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let real = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../services");
+        let services = Path::new(env!("CARGO_TARGET_TMPDIR")).join("browser-desktops-services");
+        std::fs::create_dir_all(services.join("depin")).unwrap();
+        // Without the rating rules the server would fall back to its bundled catalog.
+        for file in [
+            "_ratings.yml",
+            "depin/grass.yml",
+            "depin/dawn.yml",
+            "depin/titan.yml",
+        ] {
+            std::fs::write(services.join(file), std::fs::read(real.join(file)).unwrap()).unwrap();
+        }
+        let homely = std::fs::read_to_string(real.join("depin/grass.yml"))
+            .unwrap()
+            .replacen("name: Grass", "name: Homely", 1)
+            .replacen("slug: grass", "slug: homely", 1)
+            .replacen(
+                "  one_per_household: true",
+                "  home_connection_only: true\n  one_per_household: true",
+                1,
+            );
+        std::fs::write(services.join("depin/homely.yml"), homely).unwrap();
+        // SAFETY: every test makes its server first, and waits here until this is done. So no
+        // other test reads the environment at the same time.
+        unsafe { std::env::set_var("CASHPILOT_SERVICES_DIR", services) };
+    });
 }
 
 impl Worker {
@@ -168,6 +203,7 @@ struct Server {
 
 impl Server {
     async fn new(workers: Vec<(Kind, Option<&str>)>) -> Self {
+        use_test_catalog();
         let dir = tempfile::tempdir().unwrap();
         let options = OpenOptions {
             allow_ephemeral_key: true,
@@ -323,7 +359,7 @@ async fn a_writer_manages_browsers_and_a_viewer_does_not() {
     }
     assert!(worker.0.lock().unwrap().is_empty());
 
-    let (status, made) = server.create(1, "teneo").await;
+    let (status, made) = server.create(1, "homely").await;
     assert_eq!(status, StatusCode::CREATED, "{made}");
     assert_eq!(made["id"], "default");
     // The worker said nothing about the provider. The page gets our catalog's words.
@@ -396,7 +432,7 @@ async fn a_browser_the_server_has_no_record_of_still_counts() {
 }
 
 #[tokio::test]
-async fn teneo_never_gets_a_proxy() {
+async fn a_provider_for_home_connections_only_never_gets_a_proxy() {
     let (worker, kind) = ours();
     let server = Server::new(vec![(kind, Some(HOME))]).await;
     let proxy = json!({ "via": "proxy", "proxy_id": 7 });
@@ -406,11 +442,11 @@ async fn teneo_never_gets_a_proxy() {
         let why = why["detail"].as_str().unwrap();
         assert!(why.contains("needs your home connection"), "{why}");
     };
-    let body = json!({ "name": "Chrome", "route": proxy, "extensions": ["teneo"] });
+    let body = json!({ "name": "Chrome", "route": proxy, "extensions": ["homely"] });
     refused(Method::POST, "1/desktops", body).await;
     assert!(worker.0.lock().unwrap().is_empty());
 
-    assert_eq!(server.create(1, "teneo").await.0, StatusCode::CREATED);
+    assert_eq!(server.create(1, "homely").await.0, StatusCode::CREATED);
     let body = json!({ "route": proxy });
     refused(Method::PATCH, "1/desktops/default", body).await;
 
@@ -419,7 +455,7 @@ async fn teneo_never_gets_a_proxy() {
         .ask(&server.writer, Method::POST, "1/desktops", body)
         .await;
     assert_eq!(made.0, StatusCode::CREATED, "{}", made.1);
-    let body = json!({ "extensions": ["teneo"] });
+    let body = json!({ "extensions": ["homely"] });
     refused(Method::PUT, "1/desktops/browser-2/extensions", body).await;
 }
 
@@ -456,14 +492,14 @@ async fn a_shared_address_found_later_shows_as_a_warning_on_both_browsers() {
 async fn a_refusal_is_in_the_language_of_the_page() {
     let server = Server::new(vec![(ours().1, Some(HOME))]).await;
     let proxy = json!({ "via": "proxy", "proxy_id": 7 });
-    let body = json!({ "name": "Chrome", "route": proxy, "extensions": ["teneo"] });
+    let body = json!({ "name": "Chrome", "route": proxy, "extensions": ["homely"] });
     let asked = server.ask_in("es", &server.writer, Method::POST, "1/desktops", body);
     let (status, why) = asked.await;
     assert_eq!(status, StatusCode::CONFLICT);
     let spanish = catalog("es");
     let text = spanish["desktops.terms.proxy_refused"].as_str().unwrap();
     assert!(!text.contains("home connection"));
-    assert_eq!(why["detail"], text.replace("{name}", "Teneo Protocol"));
+    assert_eq!(why["detail"], text.replace("{name}", "Homely"));
 }
 
 /// The worker gives a code. Its own words never reach the page, and a code from a newer worker
@@ -526,7 +562,7 @@ async fn page(server: &Server) -> (String, Duration) {
 async fn a_worker_that_hangs_holds_the_page_for_three_seconds_and_hides_nobody() {
     let (_, ours) = ours();
     let server = Server::new(vec![(ours, Some(HOME)), (Kind::Hangs, Some(AWAY))]).await;
-    let (status, made) = server.create(1, "teneo").await;
+    let (status, made) = server.create(1, "homely").await;
     assert_eq!(status, StatusCode::CREATED, "{made}");
     let (html, took) = page(&server).await;
     assert!(html.contains("data-worker-id=\"1\""), "{html}");
