@@ -48,7 +48,7 @@ prove "the code before the fix" cashpilot-worker --test worker_browsers -- no_br
 BREAK="old 0c6123eb8 rust/apps/worker/src/desktops/saved.rs"
 prove "the code before the fix" cashpilot-worker --test worker_browsers -- a_saved_browser_without_a_way_out_stays_stopped
 # The worker refused this before. So the check itself is taken out.
-BREAK="sed -i 's/^    if state.proxied_only {\$/    if false {/' apps/worker/src/desktops/mod.rs"
+BREAK="edit apps/worker/src/desktops/mod.rs 's/\n    if state.proxied_only \{\n/\n    if false {\n/'"
 prove "without the check" cashpilot-worker --test worker_browsers -- no_browser_runs_on_a_worker_for_proxies_only
 BREAK="old 201c71e69 app/templates"
 prove "the pages before the fix" cashpilot-pages-api --test browsers -- whoever_makes_a_browser_reads_which_connection_it_uses
@@ -68,7 +68,7 @@ BREAK="old ab2a4af74 rust/crates/store-worker/src/lib.rs"
 prove "the code before the fix" cashpilot-store-worker --test rollback_4_1 -- a_key_that_4_0_saved_without_its_seal_does_not_replace_the_3x_snapshot
 
 # A start has one wait for both of its locks.
-BREAK="sed -i 's/timeout_at(dl, state.gated_lock.lock())/timeout(state.start_wait, state.gated_lock.lock())/' apps/worker/src/lifecycle.rs"
+BREAK="edit apps/worker/src/lifecycle.rs 's/timeout_at\(dl, state.gated_lock.lock\(\)\)/timeout(state.start_wait, state.gated_lock.lock())/'"
 prove "with a wait of its own for the second lock" cashpilot-worker --test worker_lan_fence_regressions -- gated_start_shares_one_wait_budget_across_service_and_gated_locks
 fi
 
