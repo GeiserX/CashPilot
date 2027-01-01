@@ -3,7 +3,7 @@
 //! with no safe std form: `geteuid`, `getpwnam_r`, `statfs`, `sigaction`).
 #![allow(unsafe_code)]
 
-use crate::host::{Canary, Capture, MacHost, NetIf, ProofNet, RootLock, as_owner_args};
+use crate::host::{Canary, Capture, MacHost, NetIf, Peer, ProofNet, RootLock, as_owner_args};
 use crate::image::open_log;
 use crate::status::Install;
 use cashpilot_securevm_core::{
@@ -299,7 +299,7 @@ impl ProofNet for RealNet {
     fn send_control(&self, port: u16, token: &str) {
         let addr = std::net::SocketAddr::from((Ipv4Addr::LOCALHOST, port));
         if let Ok(mut c) = TcpStream::connect_timeout(&addr, Duration::from_secs(2)) {
-            // One write: the canary reads once, so a line sent in pieces can be cut.
+            // One write for the whole line: `writeln!` makes one for each part.
             let _ = c.write_all(format!("{token}-control/tcp\n").as_bytes());
         }
         if let Ok(u) = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)) {
@@ -318,27 +318,103 @@ impl ProofNet for RealNet {
     }
 
     fn interfaces(&self) -> Result<Vec<NetIf>, String> {
-        let all = if_addrs::get_if_addrs().map_err(|e| e.to_string())?;
-        let mut by: BTreeMap<String, NetIf> = BTreeMap::new();
-        let mut order: Vec<String> = Vec::new();
-        for i in all {
-            let e = by.entry(i.name.clone()).or_insert_with(|| {
-                order.push(i.name.clone());
-                NetIf {
-                    name: i.name.clone(),
-                    up: i.is_oper_up(),
-                    loopback: i.is_loopback(),
-                    addrs: Vec::new(),
-                }
-            });
-            let (ip, bits) = match &i.addr {
-                if_addrs::IfAddr::V4(a) => (IpAddr::V4(a.ip), a.prefixlen),
-                if_addrs::IfAddr::V6(a) => (IpAddr::V6(a.ip), a.prefixlen),
-            };
-            e.addrs.push((ip, bits));
-        }
-        Ok(order.into_iter().filter_map(|n| by.remove(&n)).collect())
+        read_interfaces().map_err(|e| e.to_string())
     }
+}
+
+/// Every interface with all its addresses, also the link-local ones that
+/// `if-addrs` leaves out.
+fn read_interfaces() -> std::io::Result<Vec<NetIf>> {
+    let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
+    // SAFETY: head is a valid out pointer.
+    if unsafe { libc::getifaddrs(&mut head) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let mut all: Vec<NetIf> = Vec::new();
+    let mut next = head;
+    while !next.is_null() {
+        // SAFETY: getifaddrs made the list, and it is freed only after the loop.
+        let i = unsafe { &*next };
+        next = i.ifa_next;
+        // SAFETY: ifa_name is a NUL-terminated string of the same list.
+        let name = unsafe { std::ffi::CStr::from_ptr(i.ifa_name) }.to_string_lossy();
+        let has = |flag: libc::c_int| i.ifa_flags & flag as libc::c_uint != 0;
+        let at = match all.iter().position(|x| x.name == name) {
+            Some(at) => at,
+            None => {
+                all.push(NetIf {
+                    name: name.into_owned(),
+                    up: has(libc::IFF_RUNNING),
+                    loopback: has(libc::IFF_LOOPBACK),
+                    addrs: Vec::new(),
+                });
+                all.len() - 1
+            }
+        };
+        // SAFETY: both are null or a sockaddr of the list.
+        if let Some(addr) = unsafe { read_addr(i.ifa_addr, i.ifa_netmask) } {
+            all[at].addrs.push(addr);
+        }
+    }
+    // SAFETY: head came from getifaddrs, and nothing points into it any more.
+    unsafe { libc::freeifaddrs(head) };
+    Ok(all)
+}
+
+/// An IP address and its prefix length; `None` for any other kind of address.
+///
+/// # Safety
+/// Each pointer is null or points to a sockaddr with `sa_len` readable bytes.
+unsafe fn read_addr(
+    addr: *const libc::sockaddr,
+    mask: *const libc::sockaddr,
+) -> Option<(IpAddr, u8)> {
+    if addr.is_null() {
+        return None;
+    }
+    // SAFETY: the caller's promise; `sa_family` tells the full type.
+    let (ip, at, size) = unsafe {
+        match libc::c_int::from((*addr).sa_family) {
+            libc::AF_INET => {
+                let a = std::ptr::read_unaligned(addr.cast::<libc::sockaddr_in>());
+                let ip = Ipv4Addr::from(a.sin_addr.s_addr.to_ne_bytes());
+                (IpAddr::V4(ip), 4, 4)
+            }
+            libc::AF_INET6 => {
+                let a = std::ptr::read_unaligned(addr.cast::<libc::sockaddr_in6>());
+                let ip = std::net::Ipv6Addr::from(a.sin6_addr.s6_addr);
+                (IpAddr::V6(ip), 8, 16)
+            }
+            _ => return None,
+        }
+    };
+    let ip = match ip {
+        IpAddr::V6(a) => IpAddr::V6(unscoped(a)),
+        v4 => v4,
+    };
+    let mut bits = 0;
+    if !mask.is_null() {
+        // The kernel may cut the zero bytes at the end of a mask.
+        // SAFETY: only bytes inside `sa_len` are read.
+        bits = unsafe {
+            let end = usize::from((*mask).sa_len).min(at + size);
+            (at..end)
+                .map(|k| *mask.cast::<u8>().add(k))
+                .map(|b| b.count_ones() as u8)
+                .sum()
+        };
+    }
+    Some((ip, bits))
+}
+
+/// The address as a peer shows it. The kernel can keep the number of the
+/// interface in the second group of a link-local address.
+fn unscoped(a: std::net::Ipv6Addr) -> std::net::Ipv6Addr {
+    let mut s = a.segments();
+    if a.is_unicast_link_local() {
+        s[1] = 0;
+    }
+    s.into()
 }
 
 /// proof.go:131 `maxLabels`, :403 `tokenLen`.
@@ -348,6 +424,7 @@ use crate::proof::{MAX_LABELS, TOKEN_LEN};
 struct Seen {
     got: BTreeSet<String>,
     want: BTreeMap<String, usize>,
+    peers: BTreeSet<Peer>,
 }
 
 /// proof.go:99 `canary`: four sockets, as Go opens them (proof.go:108-129):
@@ -358,6 +435,30 @@ struct RealCanary {
     seen: Arc<Mutex<Seen>>,
     stop: Arc<AtomicBool>,
     threads: Vec<std::thread::JoinHandle<()>>,
+}
+
+/// The name of an interface by its index, or its number when it is gone.
+fn iface_name(index: u32) -> String {
+    let mut b = [0u8; libc::IF_NAMESIZE];
+    // SAFETY: the buffer has the IF_NAMESIZE bytes that the call asks for.
+    let named = unsafe { !libc::if_indextoname(index, b.as_mut_ptr().cast()).is_null() };
+    match std::ffi::CStr::from_bytes_until_nul(&b) {
+        Ok(name) if named => name.to_string_lossy().into_owned(),
+        _ => index.to_string(),
+    }
+}
+
+/// Keeps who connected or sent a datagram, before any data is read.
+fn note_peer(seen: &Mutex<Seen>, from: std::net::SocketAddr, proto: &'static str) {
+    let zone = match from {
+        std::net::SocketAddr::V6(a) if a.scope_id() != 0 => iface_name(a.scope_id()),
+        _ => String::new(),
+    };
+    seen.lock().unwrap().peers.insert(Peer {
+        addr: from.ip(),
+        zone,
+        proto,
+    });
 }
 
 fn note(seen: &Mutex<Seen>, b: &[u8]) {
@@ -413,9 +514,49 @@ fn canary_socket(v6: bool, stream: bool, port: u16) -> std::io::Result<socket2::
 /// thread, so the ports are free when drop returns.
 const CANARY_POLL: Duration = Duration::from_millis(20);
 
+/// What one connection may send, and how long it may take in all.
+const LINE_MAX: usize = 256;
+const LINE_TIME: Duration = Duration::from_secs(5);
+/// How long the rest of a line may take after a part of it. Shorter than
+/// `PROOF_WAIT`, so a line that stays half is noted before the verdict.
+const LINE_GAP: Duration = Duration::from_secs(1);
+
+/// The first line of a connection, however many pieces it comes in. It ends at
+/// the line end, when the sender closes, at `LINE_MAX` bytes, after `time`, or
+/// when no more follows a part for `LINE_GAP`.
+/// What came until then always counts: half a line from the guest is a leak too.
+fn read_line(mut c: &TcpStream, time: Duration) -> Vec<u8> {
+    let end = Instant::now() + time;
+    let mut b = [0u8; LINE_MAX];
+    let mut n = 0;
+    while n < b.len() && !b[..n].contains(&b'\n') {
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        // macOS refuses this once the sender has closed, and then no read waits.
+        let wait = if n == 0 { left } else { left.min(LINE_GAP) };
+        let _ = c.set_read_timeout(Some(wait));
+        match c.read(&mut b[n..]) {
+            Ok(0) => break,
+            Ok(k) => n += k,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => break,
+        }
+    }
+    b[..n].to_vec()
+}
+
 impl RealCanary {
     fn open(port: u16) -> Result<Self, String> {
-        let mut socks = Vec::new();
+        Self::open_with(port, CANARY_POLL)
+    }
+
+    fn open_with(port: u16, poll: Duration) -> Result<Self, String> {
+        // Every socket is ready before the first thread starts: when one fails,
+        // the others close here and no thread is left.
+        let mut listeners = Vec::new();
+        let mut sockets = Vec::new();
         for (nw, v6, stream) in [
             ("tcp4", false, true),
             ("tcp6", true, true),
@@ -424,46 +565,48 @@ impl RealCanary {
         ] {
             let s =
                 canary_socket(v6, stream, port).map_err(|e| format!("listen {nw} :{port}: {e}"))?;
-            socks.push((stream, s));
+            if stream {
+                let l: TcpListener = s.into();
+                l.set_nonblocking(true).map_err(|e| e.to_string())?;
+                listeners.push(l);
+            } else {
+                let u: UdpSocket = s.into();
+                u.set_read_timeout(Some(poll)).map_err(|e| e.to_string())?;
+                sockets.push(u);
+            }
         }
         let seen = Arc::new(Mutex::new(Seen::default()));
         let stop = Arc::new(AtomicBool::new(false));
         let mut threads = Vec::new();
-        for (stream, s) in socks {
+        for l in listeners {
             let (seen, stop) = (seen.clone(), stop.clone());
-            if stream {
-                let l: TcpListener = s.into();
-                l.set_nonblocking(true).map_err(|e| e.to_string())?;
-                threads.push(std::thread::spawn(move || {
-                    while !stop.load(Ordering::SeqCst) {
-                        match l.accept() {
-                            Ok((mut c, _)) => {
-                                let seen = seen.clone();
-                                std::thread::spawn(move || {
-                                    let _ = c.set_nonblocking(false);
-                                    let _ = c.set_read_timeout(Some(Duration::from_secs(5)));
-                                    let mut b = [0u8; 256];
-                                    let n = c.read(&mut b).unwrap_or(0);
-                                    note(&seen, &b[..n]);
-                                });
-                            }
-                            Err(_) => std::thread::sleep(CANARY_POLL),
+            threads.push(std::thread::spawn(move || {
+                while !stop.load(Ordering::SeqCst) {
+                    match l.accept() {
+                        Ok((c, from)) => {
+                            note_peer(&seen, from, "tcp");
+                            let seen = seen.clone();
+                            std::thread::spawn(move || {
+                                let _ = c.set_nonblocking(false);
+                                note(&seen, &read_line(&c, LINE_TIME));
+                            });
                         }
+                        Err(_) => std::thread::sleep(poll),
                     }
-                }));
-            } else {
-                let u: UdpSocket = s.into();
-                u.set_read_timeout(Some(CANARY_POLL))
-                    .map_err(|e| e.to_string())?;
-                threads.push(std::thread::spawn(move || {
-                    let mut b = [0u8; 512];
-                    while !stop.load(Ordering::SeqCst) {
-                        if let Ok((n, _)) = u.recv_from(&mut b) {
-                            note(&seen, &b[..n]);
-                        }
+                }
+            }));
+        }
+        for u in sockets {
+            let (seen, stop) = (seen.clone(), stop.clone());
+            threads.push(std::thread::spawn(move || {
+                let mut b = [0u8; 512];
+                while !stop.load(Ordering::SeqCst) {
+                    if let Ok((n, from)) = u.recv_from(&mut b) {
+                        note_peer(&seen, from, "udp");
+                        note(&seen, &b[..n]);
                     }
-                }));
-            }
+                }
+            }));
         }
         Ok(Self {
             seen,
@@ -484,6 +627,12 @@ impl Canary for RealCanary {
         g.got
             .iter()
             .filter_map(|k| k.strip_prefix(&pre).map(str::to_owned))
+            .collect()
+    }
+
+    fn take_peers(&self) -> Vec<Peer> {
+        std::mem::take(&mut self.seen.lock().unwrap().peers)
+            .into_iter()
             .collect()
     }
 }
@@ -658,6 +807,135 @@ mod tests {
                 "https://api.ipify.org"
             ]
         );
+    }
+
+    /// TCP may hand over one line in pieces, wherever the sender or the network
+    /// cut it. Each of these cuts must still give the whole label.
+    #[test]
+    fn canary_hears_a_line_that_comes_in_two_parts() {
+        let net = RealNet;
+        let port = net.random_port();
+        let c = net.canary(port).expect("canary");
+        for cut in [1, TOKEN_LEN - 1, TOKEN_LEN, TOKEN_LEN + 1, TOKEN_LEN + 6] {
+            let tok = net.new_token();
+            c.expect(&tok);
+            let line = format!("{tok}-probe/tcp\n");
+            let mut s = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+            s.set_nodelay(true).unwrap();
+            s.write_all(&line.as_bytes()[..cut]).unwrap();
+            std::thread::sleep(Duration::from_millis(200));
+            // A receiver that is gone already is what this test is about.
+            let _ = s.write_all(&line.as_bytes()[cut..]);
+            let end = Instant::now() + Duration::from_secs(5);
+            while c.arrived(&tok).is_empty() && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            assert_eq!(c.arrived(&tok), ["probe/tcp"], "cut after {cut} bytes");
+        }
+    }
+
+    #[test]
+    fn a_line_has_a_size_and_a_time_limit() {
+        let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let pair = || {
+            let s = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+            (s, l.accept().unwrap().0)
+        };
+        let long = Duration::from_secs(5);
+
+        let (mut s, c) = pair();
+        s.write_all(&[b'x'; LINE_MAX * 2]).unwrap();
+        assert_eq!(read_line(&c, long).len(), LINE_MAX);
+
+        // Half a line counts when the sender closes and when the time is over.
+        let (mut s, c) = pair();
+        s.write_all(b"half").unwrap();
+        drop(s);
+        assert_eq!(read_line(&c, long), b"half");
+
+        // Half a line from a sender that stays silent is not held back.
+        let (mut s, c) = pair();
+        s.write_all(b"half").unwrap();
+        let start = Instant::now();
+        assert_eq!(read_line(&c, long), b"half");
+        assert!(start.elapsed() < Duration::from_secs(3));
+
+        // A sender that keeps on sending does not get more time.
+        let (mut s, c) = pair();
+        let slow = std::thread::spawn(move || {
+            for _ in 0..40 {
+                if s.write_all(b"y").is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let start = Instant::now();
+        let got = read_line(&c, Duration::from_millis(300));
+        assert!(!got.is_empty() && got.len() < 40, "{}", got.len());
+        assert!(start.elapsed() < Duration::from_millis(1500));
+        drop(c);
+        slow.join().unwrap();
+    }
+
+    /// The loopback has the same addresses on every Mac, a link-local too.
+    #[test]
+    fn interfaces_have_their_link_local_addresses() {
+        let all = RealNet.interfaces().unwrap();
+        let lo = all.iter().find(|i| i.name == "lo0").unwrap();
+        assert!(lo.up && lo.loopback);
+        for want in [("127.0.0.1", 8), ("::1", 128), ("fe80::1", 64)] {
+            let want = (want.0.parse().unwrap(), want.1);
+            assert!(lo.addrs.contains(&want), "{want:?}: {:?}", lo.addrs);
+        }
+        let plain = |a: &str| unscoped(a.parse().unwrap()).to_string();
+        assert_eq!(plain("fe80:1d::1cf6:4cff"), "fe80::1cf6:4cff");
+        assert_eq!(plain("fd00:97::1"), "fd00:97::1");
+    }
+
+    /// The system refuses a wait of zero, and that is set only after both TCP
+    /// sockets listen.
+    #[test]
+    fn a_canary_that_cannot_start_leaves_no_socket_open() {
+        let port = RealNet.random_port();
+        assert!(RealCanary::open_with(port, Duration::ZERO).is_err());
+        let e = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::ConnectionRefused);
+        drop(RealCanary::open(port).expect("the ports are free"));
+    }
+
+    /// A connection without data and an empty datagram have a peer as well.
+    #[test]
+    fn canary_keeps_every_peer_also_without_data() {
+        let net = RealNet;
+        let port = net.random_port();
+        let c = net.canary(port).expect("canary");
+        let peer = |ip: &str, proto| Peer {
+            addr: ip.parse().unwrap(),
+            zone: String::new(),
+            proto,
+        };
+        for ip in ["127.0.0.1", "::1"] {
+            let to = std::net::SocketAddr::new(ip.parse().unwrap(), port);
+            let wait = |want: Peer| {
+                let end = Instant::now() + Duration::from_secs(5);
+                let mut got = Vec::new();
+                while got.is_empty() && Instant::now() < end {
+                    std::thread::sleep(Duration::from_millis(20));
+                    got = c.take_peers();
+                }
+                assert_eq!(got, [want]);
+            };
+            // Counted while it is still open, not only at its end.
+            let open = TcpStream::connect(to).unwrap();
+            wait(peer(ip, "tcp"));
+            drop(open);
+            let u = UdpSocket::bind(std::net::SocketAddr::new(ip.parse().unwrap(), 0)).unwrap();
+            u.send_to(&[], to).unwrap();
+            wait(peer(ip, "udp"));
+        }
+        assert!(c.take_peers().is_empty());
+        assert_eq!(iface_name(0), "0");
     }
 
     #[test]
