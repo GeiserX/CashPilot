@@ -152,6 +152,10 @@ enum Kind {
     /// From before 4.1: it answers 404.
     Old,
     Silent,
+    /// It takes the connection and never answers.
+    Hangs,
+    /// A later version: this is its list.
+    Later(Value),
 }
 
 struct Server {
@@ -190,6 +194,19 @@ impl Server {
                     tokio::spawn(async move { axum::serve(listener, Router::new()).await });
                 }
                 Kind::Silent => drop(listener),
+                Kind::Hangs => {
+                    tokio::spawn(async move {
+                        let mut open = Vec::new();
+                        while let Ok(one) = listener.accept().await {
+                            open.push(one);
+                        }
+                    });
+                }
+                Kind::Later(list) => {
+                    let list = axum::routing::get(async move || axum::Json(list));
+                    let app = Router::new().route("/api/desktops", list);
+                    tokio::spawn(async move { axum::serve(listener, app).await });
+                }
             }
             store.with_connection(|db| {
                 db.execute(
@@ -485,5 +502,54 @@ async fn a_reason_of_the_worker_is_put_into_the_language_of_the_page() {
         let all = asked.await.1;
         assert_eq!(all[0]["status_detail"], text, "{code}");
         assert!(all[0].get("status_reason").is_none(), "{all}");
+    }
+}
+
+/// The page of the browsers, and how long it took.
+async fn page(server: &Server) -> (String, Duration) {
+    let request = Request::builder()
+        .uri("/browsers")
+        .header("host", "pilot.example")
+        .header("cookie", format!("cashpilot_session={}", server.writer))
+        .body(Body::empty())
+        .unwrap();
+    let asked = std::time::Instant::now();
+    let answer = server.ui.clone().oneshot(request).await.unwrap();
+    assert_eq!(answer.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(answer.into_body(), 1 << 22)
+        .await
+        .unwrap();
+    (String::from_utf8(body.to_vec()).unwrap(), asked.elapsed())
+}
+
+#[tokio::test]
+async fn a_worker_that_hangs_holds_the_page_for_three_seconds_and_hides_nobody() {
+    let (_, ours) = ours();
+    let server = Server::new(vec![(ours, Some(HOME)), (Kind::Hangs, Some(AWAY))]).await;
+    let (status, made) = server.create(1, "teneo").await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    let (html, took) = page(&server).await;
+    assert!(html.contains("data-worker-id=\"1\""), "{html}");
+    assert!(html.contains("box-2"), "{html}");
+    let (least, most) = (Duration::from_millis(2500), Duration::from_millis(4500));
+    assert!(took >= least && took < most, "{took:?}");
+}
+
+#[tokio::test]
+async fn a_status_from_a_later_version_hides_no_other_browser() {
+    let list = json!([
+        {"id": "default", "name": "From the future", "status": "a_later_word"},
+        {"id": "browser-2", "name": "Known", "status": "running", "route": {"via": "fenced"}},
+    ]);
+    let server = Server::new(vec![(Kind::Later(list), Some(HOME))]).await;
+    let writer = server.writer.clone();
+    let path = "1/desktops";
+    let (status, all) = server.ask(&writer, Method::GET, path, Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{all}");
+    assert_eq!(all[0]["status"], "unknown", "{all}");
+    assert_eq!(all[1]["status"], "running", "{all}");
+    let (html, _) = page(&server).await;
+    for name in ["From the future", "Known"] {
+        assert!(html.contains(name), "{name}: {html}");
     }
 }
