@@ -3607,6 +3607,62 @@
     "text": "حماية تطبيقات الربح على {box}",
     "source": "650912368ca5"
   },
+  "app.es.switch.confirm": {
+    "text": "هل تريد تحويل {box} إلى وضع الملف؟ سيعيد CashPilot Club حينها نشر كل تطبيق ربح قيد التشغيل عليه يحتفظ بكلمة مرور في إعدادات Docker، لذا سيُعاد تشغيل كل واحد مرة واحدة. أما تطبيق الربح المتوقف والخدمة التي لها نسخة متوقفة والنسخة عبر وكيل فتبقى كما هي وتنتقل في المرة القادمة التي يُعاد فيها نشرها. للعودة، اضبط CASHPILOT_EARNER_SECRETS=env على العامل.",
+    "source": "b08fe1dc7ff6"
+  },
+  "app.es.switch.failed_item": {
+    "text": "{slug}: {error}",
+    "source": "5425364d98cc"
+  },
+  "app.es.switch.later": {
+    "text": "ستنتقل هذه في المرة القادمة التي يتم فيها نشرها: {names}.",
+    "source": "3451257a1def"
+  },
+  "app.es.switch.move": {
+    "text": "أعد نشرها الآن",
+    "source": "599832d255c9"
+  },
+  "app.es.switch.moving": {
+    "text": "جارٍ إعادة نشر {slug} ({i} من {n})…",
+    "source": "7aec055783a5"
+  },
+  "app.es.switch.not_confirmed": {
+    "text": "تمت إعادة نشر {slug}، لكن العامل لم يؤكد ذلك: {error}",
+    "source": "0426024ec4a1"
+  },
+  "app.es.switch.offer": {
+    "text": "تمت ترقية هذا الجهاز، لذا بقيت كلمات المرور في إعدادات Docker. التثبيتات الجديدة تحفظها في ملف.",
+    "source": "56ec671ea872"
+  },
+  "app.es.switch.on": {
+    "text": "وضع الملف مُفعّل.",
+    "source": "48175ccdd19f"
+  },
+  "app.es.switch.on_failed": {
+    "text": "تعذّر التحويل إلى وضع الملف: {error}",
+    "source": "9135004dae5d"
+  },
+  "app.es.switch.on_moved": {
+    "text": "وضع الملف مُفعّل. تمت إعادة النشر: {names}.",
+    "source": "b462dab8c68b"
+  },
+  "app.es.switch.on_partial": {
+    "text": "{done} لم يكتمل: {failed}",
+    "source": "743477e07a79"
+  },
+  "app.es.switch.still_in_config": {
+    "text": "لا يزال {slug} يحتفظ بكلمة مروره في إعدادات Docker لأنه لا يستطيع البدء من ملف. يوضح سجل العامل السبب",
+    "source": "74a4122a6c23"
+  },
+  "app.es.switch.turn_on": {
+    "text": "التحويل إلى وضع الملف",
+    "source": "18affbbb2153"
+  },
+  "app.es.switch.turning_on": {
+    "text": "جارٍ التحويل إلى وضع الملف…",
+    "source": "54e51d423946"
+  },
   "app.es.to_redeploy": {
     "text": "{n, plural, zero {# تطبيق ربح لإعادة النشر بعد الخطوة 2} one {# تطبيق ربح لإعادة النشر بعد الخطوة 2} two {# تطبيقا ربح لإعادة النشر بعد الخطوة 2} few {# تطبيقات ربح لإعادة النشر بعد الخطوة 2} many {# تطبيق ربح لإعادة النشر بعد الخطوة 2} other {# تطبيق ربح لإعادة النشر بعد الخطوة 2}}",
     "source": "987f0a6aa92a"

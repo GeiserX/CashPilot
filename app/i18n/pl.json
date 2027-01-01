@@ -3607,6 +3607,62 @@
     "text": "Chroń aplikacje zarobkowe na {box}",
     "source": "650912368ca5"
   },
+  "app.es.switch.confirm": {
+    "text": "Przełączyć {box} na tryb plikowy? CashPilot Club wdroży wtedy ponownie każdą działającą aplikację zarobkową, która przechowuje hasło w konfiguracji Dockera, więc każda uruchomi się ponownie raz. Zatrzymana aplikacja zarobkowa, usługa z zatrzymaną kopią oraz kopia przez proxy pozostają bez zmian i przejdą na tryb plikowy przy następnym wdrożeniu. Aby wrócić, ustaw CASHPILOT_EARNER_SECRETS=env na workerze.",
+    "source": "b08fe1dc7ff6"
+  },
+  "app.es.switch.failed_item": {
+    "text": "{slug}: {error}",
+    "source": "5425364d98cc"
+  },
+  "app.es.switch.later": {
+    "text": "Te przejdą na tryb plikowy przy następnym wdrożeniu: {names}.",
+    "source": "3451257a1def"
+  },
+  "app.es.switch.move": {
+    "text": "Wdróż je ponownie teraz",
+    "source": "599832d255c9"
+  },
+  "app.es.switch.moving": {
+    "text": "Ponowne wdrażanie {slug} ({i} z {n})…",
+    "source": "7aec055783a5"
+  },
+  "app.es.switch.not_confirmed": {
+    "text": "{slug} został ponownie wdrożony, ale worker tego nie potwierdził: {error}",
+    "source": "0426024ec4a1"
+  },
+  "app.es.switch.offer": {
+    "text": "Ta maszyna została zaktualizowana, więc hasła pozostały w konfiguracji Dockera. Nowe instalacje zapisują je w pliku.",
+    "source": "56ec671ea872"
+  },
+  "app.es.switch.on": {
+    "text": "Tryb plikowy jest włączony.",
+    "source": "48175ccdd19f"
+  },
+  "app.es.switch.on_failed": {
+    "text": "Nie udało się przełączyć na tryb plikowy: {error}",
+    "source": "9135004dae5d"
+  },
+  "app.es.switch.on_moved": {
+    "text": "Tryb plikowy jest włączony. Wdrożono ponownie: {names}.",
+    "source": "b462dab8c68b"
+  },
+  "app.es.switch.on_partial": {
+    "text": "{done} Nieukończone: {failed}",
+    "source": "743477e07a79"
+  },
+  "app.es.switch.still_in_config": {
+    "text": "{slug} nadal przechowuje hasło w konfiguracji Dockera, ponieważ nie może uruchomić się z pliku. Powód znajduje się w logu workera",
+    "source": "74a4122a6c23"
+  },
+  "app.es.switch.turn_on": {
+    "text": "Przełącz na tryb plikowy",
+    "source": "18affbbb2153"
+  },
+  "app.es.switch.turning_on": {
+    "text": "Przełączanie na tryb plikowy…",
+    "source": "54e51d423946"
+  },
   "app.es.to_redeploy": {
     "text": "{n, plural, one {# aplikacja zarobkowa do ponownego wdrożenia po kroku 2} few {# aplikacje zarobkowe do ponownego wdrożenia po kroku 2} many {# aplikacji zarobkowych do ponownego wdrożenia po kroku 2} other {# aplikacji zarobkowej do ponownego wdrożenia po kroku 2}}",
     "source": "987f0a6aa92a"

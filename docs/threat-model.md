@@ -110,7 +110,7 @@ flowchart TB
 | A deploy binds `/etc`, `/var/run` or another system folder | System folders are blocked. You can open a specific service folder, never a whole root | [app/worker_api.py][volume-roots] |
 | An earner takes the GPU on a host whose default runtime is `nvidia` | Every container without a catalog GPU grant gets `NVIDIA_VISIBLE_DEVICES=void` | [app/gpu.py][gpu-void] |
 | A custom image you add gets extra rights | A custom service can carry no ports, capabilities, devices, network mode or privileged mode | [app/custom_services.py][custom] |
-| An earner's password shows in `docker inspect` | With `CASHPILOT_EARNER_SECRETS=file`, the worker keeps most catalog passwords out of Docker's container config | [app/secret_env.py][secret-env] |
+| An earner's password shows in `docker inspect` | On a new install, and on an upgraded one once switched in Settings, the worker keeps most catalog passwords out of Docker's container config (`CASHPILOT_EARNER_SECRETS` overrides it) | [app/secret_env.py][secret-env] |
 | A deploy or delete destroys a wallet or node identity | The worker refuses to delete a critical volume without an approval the UI signs after the owner's password check | [app/worker_api.py][critical] |
 | A provider pushes a broken build under the same tag | The daily image update watches each new container for 2 minutes. If it stops, restarts, turns unhealthy or logs a known failure, the worker starts the old container again, and tells you if that fails too. This does not catch a malicious build that keeps running. Images pinned by digest move only with a CashPilotClub release | [app/image_updates.py][image-updates] |
 

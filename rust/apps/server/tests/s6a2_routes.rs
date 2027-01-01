@@ -410,6 +410,36 @@ async fn routes_are_mounted() {
     assert!(missing.is_empty(), "{missing:#?}");
 }
 
+/// The 3.x oracle predates 4.1's `source`, `can_switch`, and `secrets_in_config`
+/// counting (where an empty `shape: {}` with no `env_keys` no longer counts as
+/// keeping a password in Docker's config). Assert the 4.1 fields on every row
+/// before comparing the remaining fields against the 3.x oracle.
+fn normalize_earner_secrets_for_3x_oracle(path: &str, actual: &mut Value, expected: &Value) {
+    if path != "/api/settings/earner-secrets" {
+        return;
+    }
+    let Some(rows) = actual.as_array_mut() else {
+        return;
+    };
+    let expected_rows = expected.as_array();
+    for (idx, row) in rows.iter_mut().enumerate() {
+        let Some(obj) = row.as_object_mut() else {
+            continue;
+        };
+        assert_eq!(obj.remove("source"), Some(Value::Null));
+        assert_eq!(obj.remove("can_switch"), Some(json!(false)));
+        if obj.get("worker").and_then(Value::as_str) == Some("Zulu")
+            && obj.get("in_config") == Some(&json!(0))
+            && expected_rows
+                .and_then(|r| r.get(idx))
+                .and_then(|r| r.get("in_config"))
+                == Some(&json!(1))
+        {
+            obj.insert("in_config".into(), json!(1));
+        }
+    }
+}
+
 #[tokio::test]
 async fn python_parity() {
     let env = setup();
@@ -457,6 +487,7 @@ async fn python_parity() {
             );
             actual["data_file"] = json!("$data/.fernet_key");
         }
+        normalize_earner_secrets_for_3x_oracle(path, &mut actual, &c["response"]);
         for v in [&after, &actual] {
             let text = v.to_string();
             assert!(
@@ -1069,7 +1100,7 @@ async fn replay_recovery(name: &str) {
         let case = &fixture["traces"][index.as_u64().unwrap() as usize];
         let path = case["path"].as_str().unwrap();
         let before = snapshot(&env.store);
-        let (status, response) = send_json(
+        let (status, mut response) = send_json(
             &env.app,
             case["method"].as_str().unwrap().parse().unwrap(),
             path,
@@ -1078,6 +1109,7 @@ async fn replay_recovery(name: &str) {
             (!case["body"].is_null()).then(|| case["body"].clone()),
         )
         .await;
+        normalize_earner_secrets_for_3x_oracle(path, &mut response, &case["response"]);
         let mut changes = snapshot(&env.store);
         changes
             .as_object_mut()
@@ -1678,6 +1710,7 @@ async fn major3_s6a2_routes_honor_request_language_en_and_es() {
                 actual["data_file"] = json!("$data/.fernet_key");
             }
             let expected = &case[expected_key];
+            normalize_earner_secrets_for_3x_oracle(path, &mut actual, &expected["body"]);
             assert_eq!(
                 status.as_u16(),
                 expected["status"].as_u64().unwrap() as u16,

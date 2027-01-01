@@ -146,3 +146,27 @@ for (const accept of [true, false]) {
     if (accept) assert.deepEqual(posts[1].expected_containers, expected);
   });
 }
+
+test('targetsConfirmed skips the per-earner confirm prompt and sends expected_containers', async () => {
+  const expected = { '1': 'c'.repeat(64) };
+  const posts = [];
+  const fetch = async (_path, config) => {
+    posts.push(JSON.parse(config.body));
+    if (posts.length === 1) {
+      return { ok: false, status: 409, json: async () => ({
+        detail: { error: 'confirm_deploy_targets', message: 'Replace instance 1?', expected_containers: expected },
+      }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+  };
+  const askConfirm = async () => { throw new Error('should not prompt'); };
+  const api = new Function('fetch', 'askConfirm', `${extract(app, 'api')}\nreturn api;`)(fetch, askConfirm);
+  const res = await api('/api/deploy/demo?worker_id=1', {
+    method: 'POST',
+    body: { replace_existing: true },
+    targetsConfirmed: true,
+  });
+  assert.deepEqual(res, { ok: true });
+  assert.equal(posts.length, 2);
+  assert.deepEqual(posts[1].expected_containers, expected);
+});
