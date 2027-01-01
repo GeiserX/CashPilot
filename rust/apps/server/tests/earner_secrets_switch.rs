@@ -1,7 +1,7 @@
 //! Server integration tests for earner-secrets default/switch endpoints:
-//! - `POST /api/workers/{worker_id}/earner-secrets` is owner-only (refuses viewer,
-//!   writer, reader, fleet key, and anonymous callers) and proxies `{"enable": true}`
-//!   to the worker's `POST /api/earner-secrets`.
+//! - `POST /api/workers/{worker_id}/earner-secrets` allows the owner or an admin
+//!   API key (refusing viewer, writer, reader, fleet key, and anonymous callers)
+//!   and proxies `{"enable": true}` to the worker's `POST /api/earner-secrets`.
 //! - `GET /api/settings/earner-secrets` exposes `source` and `can_switch`, and
 //!   counts `in_config` using `shape.secrets_in_config` (falling back to `env_keys`
 //!   for older workers).
@@ -170,7 +170,7 @@ async fn switch_route_is_owner_only_and_proxies_enable_true() {
         "unauthorized callers must never reach the worker"
     );
 
-    // Owner -> 200 and proxies {"enable": true} to the worker.
+    // Owner session -> 200 and proxies {"enable": true} to the worker.
     let (st, resp) = send(
         &env.app,
         Method::POST,
@@ -188,6 +188,17 @@ async fn switch_route_is_owner_only_and_proxies_enable_true() {
     assert_eq!(
         bodies.lock().unwrap().as_slice(),
         &[json!({"enable": true})]
+    );
+
+    // Admin API key -> 200 and proxies {"enable": true} to the worker (same as /isolation).
+    let admin_key = common::runtime_secret("adm", 2);
+    let (st, resp) = send(&env.app, Method::POST, &path, None, Some(&admin_key), None).await;
+    assert_eq!(st, StatusCode::OK, "admin API key switch failed: {resp}");
+    assert_eq!(resp["mode"], "file");
+    assert_eq!(hits.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        bodies.lock().unwrap().as_slice(),
+        &[json!({"enable": true}), json!({"enable": true})]
     );
 
     handle.abort();

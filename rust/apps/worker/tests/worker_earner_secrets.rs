@@ -688,3 +688,77 @@ async fn post_api_earner_secrets_switches_classifies_and_refuses_explicit_env_or
     assert_eq!(body["in_config_copies"], json!(["cashpilot-honeygain-p1"]));
     assert!(secret_env::remembered(dir.path()));
 }
+
+#[tokio::test]
+async fn removing_last_legacy_earner_makes_next_deploy_use_file_mode_without_click() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Arc::new(Mutex::new(SecretFakeDocker {
+        omit_config_in_list: true,
+        ..Default::default()
+    }));
+    fake.lock().unwrap().containers.insert(
+        "cid-hg-old".into(),
+        container_record(
+            "cid-hg-old",
+            "cashpilot-honeygain",
+            "honeygain",
+            "running",
+            &["HONEYGAIN_EMAIL=a@b.c", "HONEYGAIN_PASSWORD=legacy-pw"],
+            false,
+            None,
+        ),
+    );
+    let docker = spawn_secret_docker(fake.clone()).await;
+    let state = Arc::new(make_state(docker, dir.path()));
+
+    // Upgraded box starts with one legacy earner -> stays on env, no marker written.
+    assert_eq!(
+        secret_env::resolve_for_state(&state).await,
+        secret_env::MODE_ENV_VALUE
+    );
+    assert!(!secret_env::remembered(dir.path()));
+
+    // Owner removes that last earner keeping its password in Docker's config.
+    fake.lock().unwrap().containers.remove("cid-hg-old");
+
+    // Without clicking the Settings switch, the next deploy counts the worker as new,
+    // writes .earner_secrets_file, and keeps the password out of Docker's config.
+    let router = build_worker_router_with_state(state.clone());
+    let next_pw = ["next", "-", "file", "-", "pw"].concat();
+    let resp = router
+        .oneshot(
+            Request::post("/api/containers/honeygain/deploy-checked")
+                .header(header::AUTHORIZATION, "Bearer worker-key-test")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "image": "honeygain/honeygain:latest",
+                        "env": {
+                            "HONEYGAIN_EMAIL": "a@example.com",
+                            "HONEYGAIN_PASSWORD": next_pw
+                        },
+                        "command": format!("-tou-accept -email a@example.com -pass {next_pw}")
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert!(secret_env::remembered(dir.path()));
+    assert_eq!(secret_env::effective_mode(&state), secret_env::MODE_FILE);
+
+    let guard = fake.lock().unwrap();
+    assert_eq!(guard.created.len(), 1);
+    let created_text = guard.created[0].to_string();
+    assert!(
+        !created_text.contains(&next_pw),
+        "next deploy after removing last legacy earner must keep password out of Docker config: {created_text}"
+    );
+    assert_eq!(
+        guard.created[0]["Entrypoint"],
+        json!([secret_env::SHIM_PATH])
+    );
+    assert_eq!(guard.archives.len(), 1);
+}

@@ -21,8 +21,10 @@ keeping a password in Docker's config counts as new. It writes
 
 A worker that already ran earners before this release keeps their passwords
 where they are, in Docker's config, so an update changes nothing on its own.
-It stays in `env` mode while any earner keeps a password there. Once none does,
-the worker counts as new and switches to file mode at its next start or deploy.
+It stays in `env` mode while any earner keeps a password there. When you remove
+the last earner that keeps its password in Docker's container settings, the
+worker counts as new, and the next deploy uses file mode without a click in
+Settings.
 
 **Settings > Earner credentials** shows an upgraded Docker worker with a
 **Switch to file mode** button. One click records file mode on the worker and
