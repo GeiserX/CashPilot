@@ -1564,3 +1564,51 @@ async fn health_alert_sweeps_keep_failed_push_retry_once_on_recovery_then_quiet(
         );
     }
 }
+
+#[tokio::test]
+async fn the_alert_for_a_node_the_worker_keeps_stopped_says_why_and_what_to_do() {
+    let held = "its last deploy from CashPilot Club failed";
+    let coded = json!({"code": "reason.held.failed_deploy", "params": {}});
+    // An older worker sends the sentence alone.
+    for (reason, says) in [
+        (json!({"held": "x", "held_reason": coded}), held),
+        (json!({"held": held}), held),
+        (json!({}), "fence"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, jobs) = open_test_jobs(
+            dir.path(),
+            HttpClient::default(),
+            EndpointOverrides::new(),
+            NotifyConfig::default(),
+        );
+        let now = fixed_now();
+        let mut node = json!({"slug": "mysterium", "name": "cashpilot-mysterium",
+            "status": "exited", "deployed_by": "worker", "instance": 1, "restart_policy": "no",
+            "finished_at": (now - ChronoDuration::minutes(35)).to_rfc3339()});
+        for (key, value) in reason.as_object().unwrap() {
+            node[key] = value.clone();
+        }
+        insert_worker(
+            &store,
+            "cid-held",
+            "box",
+            "online",
+            &now.format("%Y-%m-%d %H:%M:%S").to_string(),
+            &json!([node]).to_string(),
+            r#"{"docker_available": true, "containers_listed": true}"#,
+            Some("enc:k"),
+        );
+        assert_eq!(run_health_check_at(&jobs, now).await, Outcome::Success);
+        let alerts = store.list_alerts_by_kind("container", 10).unwrap();
+        assert_eq!(alerts.len(), 1, "{reason}");
+        let text = &alerts[0].message;
+        assert!(text.contains(says), "{reason}: {text}");
+        assert_eq!(text.contains("The worker keeps it stopped"), says == held);
+        // Docker does not restart it, so that advice would be wrong here.
+        assert!(!text.contains("unless-stopped"), "{text}");
+        if reason.get("held_reason").is_some() {
+            assert!(text.contains("Redeploy it from the CashPilot Club dashboard"));
+        }
+    }
+}

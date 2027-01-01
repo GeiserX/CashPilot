@@ -6,7 +6,7 @@ use cashpilot_tunnel_spec::{
     sidecar_create_body, tar::secret_tar, ts_hostname, tunnel_image, tunnel_name, wireguard,
     with_digest,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 
 #[test]
 fn tunnel_image_rules() {
@@ -269,4 +269,46 @@ fn wireguard_partial_allowed_ips_refused_with_valid_key() {
     let err = cashpilot_tunnel_spec::wireguard::parse_wireguard(&partial)
         .expect_err("partial AllowedIPs must be refused");
     assert_eq!(err.code, "not_full_tunnel");
+}
+
+/// The server tests its own reader against the same files.
+#[test]
+fn every_wireguard_file_is_read_or_refused_with_its_reason() {
+    let cases: Value = serde_json::from_str(include_str!("fixtures/wireguard_files.json")).unwrap();
+    let file = cases["file"].as_str().unwrap();
+    let edited = |case: &Value| {
+        let old = case["replace"].as_str().unwrap();
+        assert_eq!(file.matches(old).count(), 1, "{old}");
+        file.replace(old, case["with"].as_str().unwrap())
+    };
+    for case in cases["accepted"].as_array().unwrap() {
+        let text = edited(case);
+        for text in [format!("\u{feff}{}", text.replace('\n', "\r\n")), text] {
+            let wg = wireguard::parse_wireguard(&text).unwrap();
+            assert_eq!(wg.summary(), case["summary"], "{text}");
+            assert_eq!(json!(wg.keepalive), case["keepalive"], "{text}");
+        }
+    }
+    for case in cases["refused"].as_array().unwrap() {
+        let err = wireguard::parse_wireguard(&edited(case)).unwrap_err();
+        let wanted = (case["code"].as_str().unwrap(), &case["params"]);
+        assert_eq!((err.code, &err.params), wanted, "{}", case["with"]);
+    }
+    for (text, code) in [
+        (String::new(), "empty"),
+        ("   \n".into(), "empty"),
+        (file.split("[Peer]").next().unwrap().into(), "one_peer"),
+        (
+            format!("{file}{}", "#".repeat(wireguard::MAX_BYTES)),
+            "too_long",
+        ),
+    ] {
+        assert_eq!(wireguard::parse_wireguard(&text).unwrap_err().code, code);
+    }
+    let plain = file.replace(
+        "PresharedKey = AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=\n",
+        "",
+    );
+    let setconf = wireguard::parse_wireguard(&plain).unwrap().setconf();
+    assert!(!setconf.contains("PresharedKey"), "{setconf}");
 }

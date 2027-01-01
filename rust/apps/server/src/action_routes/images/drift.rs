@@ -429,4 +429,77 @@ mod tests {
             ["runs an older command; the catalog has changed it since"]
         );
     }
+
+    /// A card the catalogue does not grant is a difference, and a grant needs its devices.
+    #[test]
+    fn a_gpu_that_was_granted_dropped_or_moved_is_a_difference() {
+        const MISSING: &str = "missing GPU, which the catalog now passes in";
+        const REQUEST: &str =
+            "still has GPU access (nvidia device request), which the catalog no longer grants";
+        let (none, nvidia, amd, rocm, intel_all) = (
+            json!({}),
+            json!({"gpu": {"vendor": "nvidia", "count": 1}}),
+            json!({"gpu": {"vendor": "amd"}}),
+            json!({"gpu": {"vendor": "amd", "rocm": true}}),
+            json!({"gpu": {"vendor": "intel", "count": "all"}}),
+        );
+        for (grant, requests, devices, wanted) in [
+            (&none, json!([]), json!([]), vec![]),
+            (&nvidia, json!(["nvidia"]), json!([]), vec![]),
+            (
+                &rocm,
+                json!([]),
+                json!(["/dev/dri/renderD129", "/dev/kfd"]),
+                vec![],
+            ),
+            (
+                &intel_all,
+                json!([]),
+                json!(["/dev/dri/renderD128", "/dev/dri/renderD129"]),
+                vec![],
+            ),
+            // An older worker sends no list of requests, so nothing is claimed about it.
+            (&nvidia, Value::Null, json!([]), vec![]),
+            (&none, json!(["nvidia"]), json!([]), vec![REQUEST]),
+            (&amd, json!(["nvidia"]), json!([]), vec![REQUEST, MISSING]),
+            (
+                &none,
+                json!([]),
+                json!(["/dev/dri/renderD128"]),
+                vec!["still has device /dev/dri/renderD128, which the catalog no longer passes in"],
+            ),
+            (
+                &nvidia,
+                json!([]),
+                json!(["/dev/dri/renderD129"]),
+                vec![
+                    "still has device /dev/dri/renderD129, which the catalog no longer passes in",
+                    MISSING,
+                ],
+            ),
+            (
+                &rocm,
+                json!([]),
+                json!(["/dev/dri/renderD129"]),
+                vec!["missing device /dev/kfd, which the catalog now passes in"],
+            ),
+            (&rocm, json!([]), json!(["/dev/kfd"]), vec![MISSING]),
+            (
+                &amd,
+                json!([]),
+                json!(["/dev/dri/renderD129", "/dev/kfd"]),
+                vec!["still has device /dev/kfd, which the catalog no longer passes in"],
+            ),
+        ] {
+            let mut shape = json!({"devices": devices});
+            if !requests.is_null() {
+                shape["gpu"] = requests.clone();
+            }
+            assert_eq!(
+                differences(grant, &json!({}), &shape, ""),
+                wanted,
+                "{grant} with {shape}"
+            );
+        }
+    }
 }

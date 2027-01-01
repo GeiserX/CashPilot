@@ -1862,6 +1862,48 @@ pub(crate) fn routes_with_locks(
 mod tests {
     use super::*;
 
+    /// The worker's reader (crates/tunnel-spec) passes the same files.
+    #[test]
+    fn every_wireguard_file_is_read_or_refused_with_its_reason() {
+        let cases: Value = serde_json::from_str(include_str!(
+            "../../../crates/tunnel-spec/tests/fixtures/wireguard_files.json"
+        ))
+        .unwrap();
+        let file = cases["file"].as_str().unwrap();
+        let edited = |case: &Value| {
+            let old = case["replace"].as_str().unwrap();
+            assert_eq!(file.matches(old).count(), 1, "{old}");
+            file.replace(old, case["with"].as_str().unwrap())
+        };
+        for case in cases["accepted"].as_array().unwrap() {
+            let text = edited(case);
+            for text in [format!("\u{feff}{}", text.replace('\n', "\r\n")), text] {
+                let got = parse_wireguard(Tr::EN, &text).map(|wg| wg.summary());
+                assert_eq!(got, Ok(case["summary"].clone()), "{text}");
+            }
+        }
+        let refusal = |text: &str| parse_wireguard(Tr::EN, text).map(|wg| wg.summary());
+        for case in cases["refused"].as_array().unwrap() {
+            let key = format!("err.vpn_config.{}", case["code"].as_str().unwrap());
+            let wanted = Tr::EN.t(&key, case["params"].clone());
+            assert_eq!(refusal(&edited(case)), Err(wanted), "{}", case["with"]);
+        }
+        let too_long = format!("{file}{}", "#".repeat(WG_MAX_BYTES));
+        for (text, wanted) in [
+            ("   \n", Tr::EN.s("err.vpn_config.empty")),
+            (
+                file.split("[Peer]").next().unwrap(),
+                Tr::EN.s("err.vpn_config.one_peer"),
+            ),
+            (
+                &too_long,
+                Tr::EN.t("err.vpn_config.too_long", json!({"n": WG_MAX_BYTES})),
+            ),
+        ] {
+            assert_eq!(refusal(text), Err(wanted));
+        }
+    }
+
     #[test]
     fn derived_device_ids_match_3x() {
         // hashlib.shake_256(b"abcdef12-p1").hexdigest(4), and the upper-case id
