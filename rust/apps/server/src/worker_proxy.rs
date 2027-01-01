@@ -2008,7 +2008,11 @@ mod tests {
                 }
                 assert!(!call.await);
             }
-            let got = got.recv_timeout(Duration::from_secs(5)).unwrap();
+            // Wait on another thread: the connection is closed by a task of this runtime.
+            let got = tokio::task::spawn_blocking(move || got.recv_timeout(Duration::from_secs(5)))
+                .await
+                .unwrap()
+                .unwrap_or_else(|err| panic!("stream: {stream}, pinned: {pinned}: {err}"));
             // Without a pin the key does go out, so the check above is not empty.
             assert_eq!(got.contains("the-worker-key"), !pinned, "stream: {stream}");
         }
