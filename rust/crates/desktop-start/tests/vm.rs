@@ -41,7 +41,7 @@ fn open(docker: &FakeDocker, dir: &Path) -> Started {
     let mut parts = parts(docker.port, Arc::new(keychain()));
     let gone = RACK
         .replace("Rack", "Gone")
-        .replace("proxyrack", "proxylite")
+        .replace("proxyrack", "traffmonetizer")
         .replace("status: active", "status: dead");
     let other = RACK
         .replace("Rack", "Other")
@@ -123,12 +123,13 @@ async fn the_deploy_for_the_vm_comes_from_what_is_saved() {
     assert_eq!(refused("proxyrack"), say("go.linuxvm.saveSettings", &[]));
     assert_eq!(refused("honeygain"), say("go.linuxvm.notAllowed", &[]));
     assert_eq!(refused("nobody"), say("go.linuxvm.notAllowed", &[]));
-    assert_eq!(refused("earnfm"), say("go.linuxvm.notAllowed", &[]));
+    assert_eq!(refused("proxylite"), say("go.linuxvm.termsUnclear", &[]));
 
     let key = format!("fixture-{}", 7);
     app.save_credentials("proxyrack", &login(&key)).unwrap();
-    app.save_credentials("proxylite", &login(&key)).unwrap();
-    assert!(refused("proxylite").contains("no longer available"));
+    app.save_credentials("traffmonetizer", &login(&key))
+        .unwrap();
+    assert!(refused("traffmonetizer").contains("no longer available"));
     let made = deploy("proxyrack").unwrap();
     assert_eq!(made.hide, std::slice::from_ref(&key));
     let body: Value = serde_json::from_slice(&made.body).unwrap();

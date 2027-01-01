@@ -30,11 +30,20 @@ pub fn guest_layers() -> Vec<String> {
 /// `allow.go:22 Slugs`: the earners that can run in the Secure VM on Linux. They keep no data that
 /// matters and need no GPU, USB device or large memory, and a person read the terms of the provider
 /// and found no ban on virtual machines: `terms.vm` of the service is `allowed`.
-pub const LINUX_VM_SLUGS: &[&str] = &["packetstream", "proxylite", "proxyrack", "traffmonetizer"];
+pub const LINUX_VM_SLUGS: &[&str] = &["packetstream", "proxyrack", "traffmonetizer"];
 
 /// No longer on that list. One that is in a VM can still be taken out, and it may start on this
 /// computer. An earner that leaves the list above comes here.
-pub const LINUX_VM_TAKE_OUT_ONLY: &[&str] = &["earnfm", "proxybase", "repocket"];
+pub const LINUX_VM_TAKE_OUT_ONLY: &[&str] = &["earnfm", "proxybase", "proxylite", "repocket"];
+
+/// The text that says why `slug` cannot go into the Secure VM on Linux.
+pub fn linux_vm_refusal(slug: &str) -> &'static str {
+    match slug {
+        "repocket" => "app.row.discontinued_title",
+        _ if LINUX_VM_TAKE_OUT_ONLY.contains(&slug) => "go.linuxvm.termsUnclear",
+        _ => "go.linuxvm.notAllowed",
+    }
+}
 
 /// Root's record of the Secure VM on Linux, as the start of an earner on this computer reads it.
 /// While the VM is this user's, its earners run there or nowhere: that is what keeps one login from

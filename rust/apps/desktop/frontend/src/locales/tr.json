@@ -2781,6 +2781,7 @@
   "go.linuxvm.badContainerID": "VM, oluşturduğu konteynerin ID'si olmadan yanıt verdi. Kazanç uygulaması orada hâlâ çalışıyor olabilir.",
   "go.linuxvm.removeAnswered": "VM kazanç uygulamasını kaldırmadı: yanıtı {status} oldu.",
   "go.linuxvm.notAllowed": "Secure VM'de yalnızca veri tutmayan ve GPU, USB aygıtı ya da büyük bellek gerektirmeyen kazanç uygulamaları çalışır.",
+  "go.linuxvm.termsUnclear": "Bu hizmet artık Secure VM için sunulmuyor, çünkü sağlayıcının koşulları bu kullanımı açıkça kapsamıyor. Zaten orada çalışıyorsa, siz çıkarana kadar kalır.",
   "go.linuxvm.placeNeedsHeld": "Önce Secure VM, bariyeri sağlam ve ağı bağlı olarak çalışmalı.",
   "go.linuxvm.beingRemoved": "Bu kazanç uygulaması VM'den çıkarılıyor. Bitirmek için “VM'den çıkar” düğmesine yeniden basın.",
   "go.linuxvm.runsHere": "Bu kazanç uygulamasının bir kopyası şu anda bu bilgisayarda bulunuyor. Önce onu buradan kaldırın.",

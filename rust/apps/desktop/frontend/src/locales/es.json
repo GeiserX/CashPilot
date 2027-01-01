@@ -2781,6 +2781,7 @@
   "go.linuxvm.badContainerID": "La VM respondió sin el id del contenedor que creó. Puede que la app de ingresos siga ejecutándose ahí.",
   "go.linuxvm.removeAnswered": "La VM no quitó la app de ingresos: respondió {status}.",
   "go.linuxvm.notAllowed": "En la Secure VM solo se ejecutan las apps de ingresos que no guardan datos ni necesitan GPU, dispositivo USB ni mucha memoria.",
+  "go.linuxvm.termsUnclear": "Este servicio ya no se ofrece para la Secure VM, porque las condiciones del proveedor no cubren claramente ese uso. Si ya se ejecuta en ella, sigue ahí hasta que lo saques.",
   "go.linuxvm.placeNeedsHeld": "Primero la Secure VM debe estar en marcha, con su barrera intacta y su red conectada.",
   "go.linuxvm.beingRemoved": "Esta app de ingresos se está sacando de la VM. Pulsa Sacarla de la VM otra vez para terminar.",
   "go.linuxvm.runsHere": "Ahora hay una copia de esta app de ingresos en este ordenador. Primero quítala de aquí.",

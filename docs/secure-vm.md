@@ -250,7 +250,7 @@ installs the VM. It then shows the state of the fence and its last proof, and it
 can start, stop and remove the VM.
 
 When the fence holds, the same page can put an earner in the VM. It offers only
-PacketStream, ProxyLite, ProxyRack and Traffmonetizer: a service gets on that
+PacketStream, ProxyRack and Traffmonetizer: a service gets on that
 list only after a person read its terms and found no ban on virtual machines.
 The earner's login must be saved in Desktop. While the VM is installed, those
 services run in the VM or nowhere: Desktop does not start them on the computer

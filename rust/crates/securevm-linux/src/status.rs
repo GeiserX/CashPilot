@@ -11,6 +11,7 @@ use crate::{LinuxAppSpec, can_leave, is_allowed, linux_cost};
 use cashpilot_desktop_app::i18n;
 use cashpilot_desktop_app::securevm::{
     Placement, SecureVmApp, SecureVmCut, SecureVmNetCheck, SecureVmStatus, Tri, guest_layers,
+    linux_vm_refusal,
 };
 use cashpilot_securevm_core::GoTime;
 use cashpilot_securevm_core::types::{
@@ -379,6 +380,7 @@ pub fn rows(
     let on_offer = apps.iter().filter(|app| is_allowed(&app.slug));
     let all = on_offer.cloned().chain(others);
     let row = |app: LinuxAppSpec| {
+        let offered = is_allowed(&app.slug);
         let inside = listed.iter().find(|c| c.slug == app.slug);
         let (installed, running) = match (now, inside) {
             (None, _) => (Tri::Unknown, Tri::Unknown),
@@ -399,9 +401,11 @@ pub fn rows(
             slug: app.slug,
             name: app.name,
             placement,
-            can_vm: !closed,
+            can_vm: !closed && offered,
             locked: if closed {
                 i18n::t(locale, "go.linuxvm.gateClosed", &[])
+            } else if !offered {
+                i18n::t(locale, linux_vm_refusal(&app.slug), &[])
             } else {
                 String::new()
             },

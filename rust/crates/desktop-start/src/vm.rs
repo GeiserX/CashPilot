@@ -3,7 +3,7 @@
 
 use crate::Desktop;
 use cashpilot_desktop_app::i18n::say;
-use cashpilot_desktop_app::securevm::{LINUX_VM_SLUGS, VmDeploy};
+use cashpilot_desktop_app::securevm::{LINUX_VM_SLUGS, VmDeploy, linux_vm_refusal};
 use cashpilot_desktop_fleet::catalog_spec::{
     LeadServiceMeta, SpecInput, build_deploy_spec, deploy_timeout, device_name,
 };
@@ -70,7 +70,7 @@ impl Desktop {
         let service = catalog
             .get(slug)
             .filter(|_| LINUX_VM_SLUGS.contains(&slug))
-            .ok_or_else(|| say("go.linuxvm.notAllowed", &[]))?;
+            .ok_or_else(|| say(linux_vm_refusal(slug), &[]))?;
         let service = LeadServiceMeta::from_catalog(service);
         let stored = self.app.get_credentials(slug).map_err(|e| e.to_string())?;
         let given = |key: &str| stored.get(key).is_some_and(|v| !v.trim().is_empty());

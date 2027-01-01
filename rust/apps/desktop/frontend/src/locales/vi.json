@@ -2781,6 +2781,7 @@
   "go.linuxvm.badContainerID": "VM đã trả lời mà không kèm id của container nó tạo. Ứng dụng kiếm tiền có thể vẫn đang chạy ở đó.",
   "go.linuxvm.removeAnswered": "VM không gỡ ứng dụng kiếm tiền: nó trả lời {status}.",
   "go.linuxvm.notAllowed": "Chỉ những ứng dụng kiếm tiền không lưu dữ liệu và không cần GPU, thiết bị USB hay nhiều bộ nhớ mới chạy trong Secure VM.",
+  "go.linuxvm.termsUnclear": "Dịch vụ này không còn được cung cấp cho Secure VM, vì điều khoản của nhà cung cấp không nói rõ về cách dùng này. Nếu đang chạy ở đó, dịch vụ vẫn ở lại cho đến khi bạn lấy ra.",
   "go.linuxvm.placeNeedsHeld": "Trước tiên, Secure VM phải chạy với hàng rào vững và mạng đã kết nối.",
   "go.linuxvm.beingRemoved": "Ứng dụng kiếm tiền này đang được đưa ra khỏi VM. Hãy nhấn Đưa ra khỏi VM lần nữa để hoàn tất.",
   "go.linuxvm.runsHere": "Hiện có một bản sao của ứng dụng kiếm tiền này trên máy tính này. Hãy gỡ nó ở đây trước.",

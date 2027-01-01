@@ -2781,6 +2781,7 @@
   "go.linuxvm.badContainerID": "La VM ha risposto senza l'id del container che ha creato. L'app di guadagno potrebbe girare ancora lì.",
   "go.linuxvm.removeAnswered": "La VM non ha rimosso l'app di guadagno: ha risposto {status}.",
   "go.linuxvm.notAllowed": "Nella Secure VM girano solo le app di guadagno che non conservano dati e non richiedono GPU, dispositivi USB o molta memoria.",
+  "go.linuxvm.termsUnclear": "Questo servizio non è più offerto per la Secure VM, perché le condizioni del fornitore non coprono chiaramente questo uso. Se gira già lì, ci resta finché non lo togli.",
   "go.linuxvm.placeNeedsHeld": "Prima la Secure VM deve essere in esecuzione con la barriera integra e la rete collegata.",
   "go.linuxvm.beingRemoved": "Questa app di guadagno è in fase di rimozione dalla VM. Premi di nuovo Togli dalla VM per finire.",
   "go.linuxvm.runsHere": "Ora c'è una copia di questa app di guadagno su questo computer. Prima rimuovila da qui.",

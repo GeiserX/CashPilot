@@ -2781,6 +2781,7 @@
   "go.linuxvm.badContainerID": "Die VM hat ohne die ID des Containers geantwortet, den sie erstellt hat. Die Verdienst-App läuft dort vielleicht noch.",
   "go.linuxvm.removeAnswered": "Die VM hat die Verdienst-App nicht entfernt: Sie hat {status} geantwortet.",
   "go.linuxvm.notAllowed": "In der Secure VM laufen nur Verdienst-Apps, die keine Daten speichern und keine GPU, kein USB-Gerät und keinen großen Arbeitsspeicher brauchen.",
+  "go.linuxvm.termsUnclear": "Dieser Dienst wird für die Secure VM nicht mehr angeboten, weil die Bedingungen des Anbieters das nicht eindeutig abdecken. Läuft er dort schon, bleibt er, bis du ihn herausnimmst.",
   "go.linuxvm.placeNeedsHeld": "Die Secure VM muss zuerst laufen, mit haltender Sperre und verbundenem Netzwerk.",
   "go.linuxvm.beingRemoved": "Diese Verdienst-App wird gerade aus der VM genommen. Klicke erneut auf „Aus der VM nehmen“, um das abzuschließen.",
   "go.linuxvm.runsHere": "Eine Kopie dieser Verdienst-App ist jetzt auf diesem Computer. Entferne sie zuerst hier.",

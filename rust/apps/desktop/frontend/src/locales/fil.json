@@ -2781,6 +2781,7 @@
   "go.linuxvm.badContainerID": "Sumagot ang VM nang walang id ng container na ginawa nito. Maaaring tumatakbo pa roon ang earner app.",
   "go.linuxvm.removeAnswered": "Hindi inalis ng VM ang earner app: sumagot ito ng {status}.",
   "go.linuxvm.notAllowed": "Tanging ang mga earner app na walang iniingatang data at hindi nangangailangan ng GPU, USB device o malaking memory ang tumatakbo sa Secure VM.",
+  "go.linuxvm.termsUnclear": "Hindi na inaalok ang serbisyong ito para sa Secure VM, dahil hindi malinaw na sakop ito ng mga tuntunin ng provider. Kung tumatakbo na ito roon, mananatili ito hanggang alisin mo.",
   "go.linuxvm.placeNeedsHeld": "Kailangan munang tumatakbo ang Secure VM nang buo ang bakod nito at nakakonekta ang network nito.",
   "go.linuxvm.beingRemoved": "Inilalabas sa VM ang earner app na ito. Pindutin ulit ang “Ilabas ito sa VM” para tapusin.",
   "go.linuxvm.runsHere": "May kopya ng earner app na ito sa computer na ito ngayon. Alisin muna ito rito.",

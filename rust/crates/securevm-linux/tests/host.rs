@@ -231,7 +231,7 @@ impl Lab {
         };
         let apps = move || -> Vec<LinuxAppSpec> {
             let here = listed.lock().unwrap().clone().unwrap_or_default();
-            let all = [("packetstream", "PacketStream"), ("proxylite", "ProxyLite")];
+            let all = [("packetstream", "PacketStream"), ("proxyrack", "ProxyRack")];
             let all = all.map(|(slug, name)| LinuxAppSpec {
                 slug: slug.to_owned(),
                 name: name.to_owned(),
@@ -928,7 +928,7 @@ fn an_earner_goes_in_and_comes_out() {
         placed(&lab),
         [
             row("packetstream", Placement::None, Tri::No),
-            row("proxylite", Placement::None, Tri::No)
+            row("proxyrack", Placement::None, Tri::No)
         ]
     );
     lab.place("packetstream", "vm").unwrap();
@@ -1048,11 +1048,11 @@ fn an_earner_goes_in_only_when_everything_is_sure() {
     let refused = lab.place("honeygain", "vm").unwrap_err();
     assert_eq!(refused, say("go.linuxvm.notAllowed", &[]));
     // A copy of another earner on this computer is no reason.
-    *lab.copies.lock().unwrap() = Ok(vec!["proxylite".into()]);
+    *lab.copies.lock().unwrap() = Ok(vec!["proxyrack".into()]);
     lab.place("packetstream", "vm").unwrap();
     assert_eq!(
         placed(&lab)[1],
-        row("proxylite", Placement::Host, Tri::No),
+        row("proxyrack", Placement::Host, Tri::No),
         "it still runs here"
     );
 }
@@ -1156,18 +1156,31 @@ fn an_unfinished_setup_locks_every_row() {
 /// provider are not clear, can be taken out and never put in again.
 #[test]
 fn an_earner_that_is_not_on_offer_can_still_be_taken_out() {
-    for slug in ["earnfm", "proxybase", "repocket"] {
+    for (slug, why) in [
+        ("earnfm", "go.linuxvm.termsUnclear"),
+        ("proxybase", "go.linuxvm.termsUnclear"),
+        ("proxylite", "go.linuxvm.termsUnclear"),
+        ("repocket", "app.row.discontinued_title"),
+    ] {
+        let why = say(why, &[]);
         let lab = Lab::installed();
         lab.facts().worker = answer(&[slug], true);
         lab.facts().inside = vec![slug.into()];
-        assert_eq!(placed(&lab)[2], row(slug, Placement::Vm, Tri::Yes));
-        lab.place(slug, "host").unwrap();
-        assert_eq!(placed(&lab).len(), 2);
-        let sent = lab.calls();
-        let refused = lab.place(slug, "vm").unwrap_err();
-        assert_eq!(refused, say("go.linuxvm.notAllowed", &[]));
-        assert_eq!(sent, [format!("remove {slug}"), format!("ask {slug}")]);
+        // It runs on, and the page says why it cannot go in again.
+        let app = lab.status().apps.unwrap().remove(2);
+        assert_eq!((app.slug.as_str(), app.placement), (slug, Placement::Vm));
+        assert_eq!((app.installed, app.running), (Tri::Yes, Tri::Yes), "{slug}");
+        assert_eq!((app.can_vm, app.locked), (false, why.clone()), "{slug}");
+        assert!(lab.calls().is_empty(), "nobody stops {slug}");
+        assert_eq!(lab.place(slug, "vm").unwrap_err(), why);
         assert!(lab.calls().is_empty(), "nothing is sent for {slug}");
+
+        lab.place(slug, "host").unwrap();
+        assert_eq!(
+            lab.calls(),
+            [format!("remove {slug}"), format!("ask {slug}")]
+        );
+        assert_eq!(placed(&lab).len(), 2);
     }
 }
 

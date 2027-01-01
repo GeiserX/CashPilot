@@ -2781,6 +2781,7 @@
   "go.linuxvm.badContainerID": "VM は、作成したコンテナの ID を含めずに応答しました。収益アプリはまだそこで動いている可能性があります。",
   "go.linuxvm.removeAnswered": "VM は収益アプリを削除しませんでした：応答は {status} でした。",
   "go.linuxvm.notAllowed": "Secure VM で動くのは、データを保存せず、GPU、USB デバイス、大量のメモリを必要としない収益アプリだけです。",
+  "go.linuxvm.termsUnclear": "このサービスは Secure VM では提供を終了しました。プロバイダーの規約がこの使い方を明確に認めていないためです。すでに VM で動いている場合は、取り出すまでそのまま残ります。",
   "go.linuxvm.placeNeedsHeld": "先に、Secure VM がフェンスを有効にし、ネットワークに接続した状態で動いている必要があります。",
   "go.linuxvm.beingRemoved": "この収益アプリは VM から外している途中です。完了するには、もう一度「VM から外す」を押してください。",
   "go.linuxvm.runsHere": "この収益アプリのコピーが今このコンピュータにあります。先にここで削除してください。",

@@ -2781,6 +2781,7 @@
   "go.linuxvm.badContainerID": "La VM a répondu sans l'identifiant du conteneur qu'elle a créé. L'app de gains y tourne peut-être encore.",
   "go.linuxvm.removeAnswered": "La VM n'a pas retiré l'app de gains : elle a répondu {status}.",
   "go.linuxvm.notAllowed": "Seules les apps de gains qui ne gardent aucune donnée et n'ont besoin ni de GPU, ni de périphérique USB, ni de beaucoup de mémoire tournent dans la Secure VM.",
+  "go.linuxvm.termsUnclear": "Ce service n'est plus proposé pour la Secure VM, car les conditions du fournisseur ne couvrent pas clairement cet usage. S'il y tourne déjà, il y reste jusqu'à ce que tu l'en retires.",
   "go.linuxvm.placeNeedsHeld": "La Secure VM doit d'abord tourner avec sa barrière tenue et son réseau connecté.",
   "go.linuxvm.beingRemoved": "Cette app de gains est en cours de retrait de la VM. Cliquez de nouveau sur Retirer de la VM pour terminer.",
   "go.linuxvm.runsHere": "Une copie de cette app de gains est sur cet ordinateur en ce moment. Retirez-la d'abord d'ici.",

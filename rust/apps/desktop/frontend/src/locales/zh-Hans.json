@@ -2781,6 +2781,7 @@
   "go.linuxvm.badContainerID": "VM 的回应中没有它创建的容器的 id。该收益应用可能仍在那里运行。",
   "go.linuxvm.removeAnswered": "VM 没有移除该收益应用：它回应了 {status}。",
   "go.linuxvm.notAllowed": "只有不保存数据、不需要 GPU、USB 设备或大量内存的收益应用才会在 Secure VM 中运行。",
+  "go.linuxvm.termsUnclear": "此服务不再提供用于 Secure VM，因为提供商的条款没有明确涵盖这种用法。如果它已经在其中运行，会一直保留，直到你将它移出。",
   "go.linuxvm.placeNeedsHeld": "Secure VM 必须先在隔离墙有效、网络已连接的状态下运行。",
   "go.linuxvm.beingRemoved": "正在将这个收益应用移出 VM。请再次点击“移出 VM”完成操作。",
   "go.linuxvm.runsHere": "这个收益应用的一个副本现在在这台电脑上。请先在这里移除它。",

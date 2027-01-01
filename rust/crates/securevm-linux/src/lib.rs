@@ -21,6 +21,7 @@ use cashpilot_desktop_app::i18n::{self, say};
 use cashpilot_desktop_app::securevm::{
     LINUX_VM_TAKE_OUT_ONLY, PlaceError, Placement, ProgressFn, SecureVmApp, SecureVmCost,
     SecureVmCut, SecureVmEngine, SecureVmNetCheck, SecureVmStatus, Tri, guest_layers,
+    linux_vm_refusal,
 };
 use cashpilot_desktop_app::securevm_sweep::{HostCopySweeper, HostScan};
 use cashpilot_securevm_core::types::{FENCE_UNPROVEN, NET_ABSENT, Proof, RemoveResult, UndoPlan};
@@ -52,7 +53,6 @@ pub fn can_leave(slug: &str) -> bool {
 pub fn allow_image(slug: &str) -> Option<&'static str> {
     match slug {
         "packetstream" => Some("packetstream/psclient"),
-        "proxylite" => Some("proxylite/proxyservice"),
         "proxyrack" => Some("proxyrack/pop"),
         "traffmonetizer" => Some("traffmonetizer/cli_v2"),
         _ => None,
@@ -524,7 +524,7 @@ impl SecureVmEngine for LinuxVmEngine {
             Placement::Host | Placement::None => can_leave(slug),
         };
         if !known {
-            return Err(PlaceError::Other(say("go.linuxvm.notAllowed", &[])));
+            return Err(PlaceError::Other(say(linux_vm_refusal(slug), &[])));
         }
         if where_ == Placement::Vm {
             // Linux refuses placement when a host copy exists (`app_securevm.go:166`).

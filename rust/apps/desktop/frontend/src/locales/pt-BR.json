@@ -2781,6 +2781,7 @@
   "go.linuxvm.badContainerID": "A VM respondeu sem o id do contêiner que criou. O app de renda ainda pode estar rodando lá.",
   "go.linuxvm.removeAnswered": "A VM não removeu o app de renda: ela respondeu {status}.",
   "go.linuxvm.notAllowed": "Só rodam na Secure VM os apps de renda que não guardam dados e não precisam de GPU, dispositivo USB nem muita memória.",
+  "go.linuxvm.termsUnclear": "Este serviço não é mais oferecido para a Secure VM, porque os termos do provedor não cobrem claramente esse uso. Se ele já roda nela, continua lá até você tirar.",
   "go.linuxvm.placeNeedsHeld": "Primeiro, a Secure VM precisa rodar com a barreira mantida e a rede conectada.",
   "go.linuxvm.beingRemoved": "Este app de renda está sendo tirado da VM. Clique em Tirar da VM de novo para concluir.",
   "go.linuxvm.runsHere": "Há uma cópia deste app de renda neste computador agora. Remova-a daqui primeiro.",

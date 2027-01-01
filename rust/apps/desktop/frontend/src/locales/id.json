@@ -2781,6 +2781,7 @@
   "go.linuxvm.badContainerID": "VM menjawab tanpa id kontainer yang dibuatnya. Aplikasi penghasil itu mungkin masih berjalan di sana.",
   "go.linuxvm.removeAnswered": "VM tidak menghapus aplikasi penghasil itu: VM menjawab {status}.",
   "go.linuxvm.notAllowed": "Hanya aplikasi penghasil yang tidak menyimpan data dan tidak membutuhkan GPU, perangkat USB, atau memori besar yang berjalan di Secure VM.",
+  "go.linuxvm.termsUnclear": "Layanan ini tidak lagi ditawarkan untuk Secure VM, karena ketentuan penyedia tidak jelas mencakup penggunaan ini. Jika sudah berjalan di sana, layanan tetap di sana sampai Anda mengeluarkannya.",
   "go.linuxvm.placeNeedsHeld": "Secure VM harus berjalan dulu dengan pagar bertahan dan jaringan terhubung.",
   "go.linuxvm.beingRemoved": "Aplikasi penghasil ini sedang dikeluarkan dari VM. Tekan Keluarkan dari VM lagi untuk menyelesaikannya.",
   "go.linuxvm.runsHere": "Salinan aplikasi penghasil ini sekarang ada di komputer ini. Hapus dulu dari sini.",

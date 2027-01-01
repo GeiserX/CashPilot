@@ -2783,6 +2783,7 @@
   "go.linuxvm.badContainerID": "The VM answered without the id of the container it made. The earner may still run there.",
   "go.linuxvm.removeAnswered": "The VM did not remove the earner: it answered {status}.",
   "go.linuxvm.notAllowed": "Only earners that keep no data and need no GPU, USB device or large memory run in the Secure VM.",
+  "go.linuxvm.termsUnclear": "This service is no longer offered for the Secure VM, because the provider's terms do not clearly cover it. If it already runs there, it stays until you take it out.",
   "go.linuxvm.placeNeedsHeld": "The Secure VM must run with its fence held and its network connected first.",
   "go.linuxvm.beingRemoved": "This earner is being taken out of the VM. Press Take it out of the VM again to finish.",
   "go.linuxvm.runsHere": "A copy of this earner is on this computer now. Remove it here first.",

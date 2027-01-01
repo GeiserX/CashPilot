@@ -2781,6 +2781,7 @@
   "go.linuxvm.badContainerID": "De VM antwoordde zonder de id van de container die hij maakte. De verdien-app draait daar misschien nog.",
   "go.linuxvm.removeAnswered": "De VM heeft de verdien-app niet verwijderd: hij antwoordde {status}.",
   "go.linuxvm.notAllowed": "Alleen verdien-apps die geen gegevens bewaren en geen GPU, USB-apparaat of veel geheugen nodig hebben, draaien in de Secure VM.",
+  "go.linuxvm.termsUnclear": "Deze dienst wordt niet meer aangeboden voor de Secure VM, omdat de voorwaarden van de aanbieder dit niet duidelijk dekken. Draait hij daar al, dan blijft hij tot je hem eruit haalt.",
   "go.linuxvm.placeNeedsHeld": "De Secure VM moet eerst draaien terwijl zijn afscherming standhoudt en zijn netwerk verbonden is.",
   "go.linuxvm.beingRemoved": "Deze verdien-app wordt uit de VM gehaald. Klik nogmaals op Uit de VM halen om dit af te ronden.",
   "go.linuxvm.runsHere": "Er staat nu een kopie van deze verdien-app op deze computer. Verwijder die hier eerst.",
