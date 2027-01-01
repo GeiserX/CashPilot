@@ -1,10 +1,10 @@
 name: Trivy
 
-# Pull requests and pushes build each image on native amd64 and arm64
-# runners. For releases and manual publishing, build.yml scans the actual
-# image by digest before tagging it. The weekly scan covers the newest
-# published tag of every image, checks every platform in that tag, and looks up
-# its signature and provenance the way a user does.
+# Pull requests and pushes build the Rust server, worker and tunnel images on
+# native amd64 and arm64 runners. For releases and manual publishing, build.yml
+# scans the actual image by digest before tagging it. The weekly scan covers the
+# newest published tag of every image, checks every platform in that tag, and
+# looks up its signature and provenance the way a user does.
 #
 # Both first scan a fixture that must fail (log4j-core 2.14.1, CVE-2021-44228).
 # If it passes, the scanner or its database is broken and a green result below
@@ -17,36 +17,48 @@ name: Trivy
 on:
   pull_request:
     paths:
-      - "Dockerfile"
-      - "Dockerfile.worker"
-      - "Dockerfile.tunnel"
-      - ".dockerignore"
-      - "entrypoint.sh"
-      - "tunnel/**"
-      - "pyproject.toml"
-      - "uv.lock"
-      - "app/**"
+      - "rust/Cargo.toml"
+      - "rust/Cargo.lock"
+      - "rust-toolchain.toml"
+      - "rust/apps/server/**"
+      - "rust/apps/worker/**"
+      - "rust/apps/web/**"
+      - "rust/crates/**"
+      - "rust/packaging/docker/**"
+      - "app/i18n/**"
+      - "app/themes.json"
+      - "app/static/**"
+      - "app/templates/**"
+      - "app/shim/**"
       - "services/**"
       - "scripts/cashpilot-gvisor"
       - "scripts/cashpilot-vm"
+      - "Dockerfile.tunnel"
+      - "tunnel/**"
       - ".trivyignore"
       - ".github/trivy/**"
       - ".github/workflows/trivy.yml"
   push:
     branches: [main]
     paths:
-      - "Dockerfile"
-      - "Dockerfile.worker"
-      - "Dockerfile.tunnel"
-      - ".dockerignore"
-      - "entrypoint.sh"
-      - "tunnel/**"
-      - "pyproject.toml"
-      - "uv.lock"
-      - "app/**"
+      - "rust/Cargo.toml"
+      - "rust/Cargo.lock"
+      - "rust-toolchain.toml"
+      - "rust/apps/server/**"
+      - "rust/apps/worker/**"
+      - "rust/apps/web/**"
+      - "rust/crates/**"
+      - "rust/packaging/docker/**"
+      - "app/i18n/**"
+      - "app/themes.json"
+      - "app/static/**"
+      - "app/templates/**"
+      - "app/shim/**"
       - "services/**"
       - "scripts/cashpilot-gvisor"
       - "scripts/cashpilot-vm"
+      - "Dockerfile.tunnel"
+      - "tunnel/**"
       - ".trivyignore"
       - ".github/trivy/**"
       - ".github/workflows/trivy.yml"
@@ -63,22 +75,97 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  gate:
+  gate-rust:
     if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        image: [cashpilot, cashpilot-worker, cashpilot-tunnel]
         runner: [ubuntu-latest, ubuntu-24.04-arm]
-        include:
-          - image: cashpilot
-            file: Dockerfile
-          - image: cashpilot-worker
-            file: Dockerfile.worker
-          - image: cashpilot-tunnel
-            file: Dockerfile.tunnel
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust -> target
+          shared-key: images-linux
+      - name: Install Trivy
+        run: .github/trivy/install.sh
+      - name: The control fixture must fail
+        run: .github/trivy/control.sh
+      - name: Compile Rust server and worker binaries
+        working-directory: rust
+        run: cargo build --locked --release -p cashpilot-server -p cashpilot-worker
+      - name: Build per-mode web assets for the server image
+        working-directory: rust
+        run: |
+          rustup target add wasm32-unknown-unknown
+          version=$(python3 -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("Cargo.lock", "rb"))["package"] if p["name"] == "wasm-bindgen"))')
+          cargo install wasm-bindgen-cli --version "=$version" --locked
+          cargo fetch --locked --target wasm32-unknown-unknown --target "$(rustc -vV | sed -n 's/^host: //p')"
+          sh apps/web/build.sh csr
+          sh apps/web/build.sh hydrate
+      - name: Build the Rust server and worker images from this commit
+        working-directory: rust
+        run: |
+          set -euo pipefail
+          stage=$(mktemp -d)
+          trap 'rm -rf -- "$stage"' EXIT
+          for role in server worker; do
+            recipe=Dockerfile
+            tag=local/cashpilot:ci
+            if [ "$role" = worker ]; then
+              recipe=Dockerfile.worker
+              tag=local/cashpilot-worker:ci
+            fi
+            mkdir "$stage/$role"
+            install -m 0644 "packaging/docker/$recipe" "$stage/$role/Dockerfile"
+            install -m 0644 packaging/docker/probe.sh "$stage/$role/"
+            install -m 0755 packaging/docker/entrypoint.sh "$stage/$role/"
+            install -m 0755 packaging/docker/cashpilot-cli.sh "$stage/$role/"
+            install -m 0755 packaging/docker/compat-python.sh "$stage/$role/"
+            if [ "$role" = server ]; then
+              cp -R ../services "$stage/$role/services"
+              mkdir -p "$stage/$role/scripts"
+              install -m 0644 ../scripts/cashpilot-gvisor "$stage/$role/scripts/cashpilot-gvisor"
+              install -m 0644 ../scripts/cashpilot-vm "$stage/$role/scripts/cashpilot-vm"
+              mkdir -p "$stage/$role/app/i18n" "$stage/$role/web"
+              cp ../app/i18n/*.json "$stage/$role/app/i18n/"
+              install -m 0644 ../app/themes.json "$stage/$role/app/themes.json"
+              cp -R ../app/static "$stage/$role/app/static"
+              cp -R apps/web/dist-csr "$stage/$role/web/dist-csr"
+              cp -R apps/web/dist-hydrate "$stage/$role/web/dist-hydrate"
+            fi
+            if [ "$role" = worker ]; then
+              gcc -static -Os -s -Wall -Werror -o "$stage/$role/cashpilot-env" ../app/shim/cashpilot-env.c
+            fi
+            install -m 0755 "target/release/cashpilot-$role" "$stage/$role/"
+            docker build --load -t "$tag" "$stage/$role"
+          done
+      - name: Fail on a fixable CRITICAL vulnerability
+        run: |
+          set -euo pipefail
+          status=0
+          for image in local/cashpilot:ci local/cashpilot-worker:ci; do
+            echo "Scanning $image"
+            trivy image --severity CRITICAL --ignore-unfixed --exit-code 1 "$image" || status=1
+          done
+          exit "$status"
+
+  gate-tunnel:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,15 +174,10 @@ jobs:
         run: .github/trivy/install.sh
       - name: The control fixture must fail
         run: .github/trivy/control.sh
-      - name: Build the image from this commit
-        env:
-          FILE: ${{ matrix.file }}
-          IMAGE: ${{ matrix.image }}
-        run: docker build --file "$FILE" --tag "local/$IMAGE:ci" .
+      - name: Build the tunnel image from this commit
+        run: docker build --file Dockerfile.tunnel --tag local/cashpilot-tunnel:ci .
       - name: Fail on a fixable CRITICAL vulnerability
-        env:
-          IMAGE: ${{ matrix.image }}
-        run: trivy image --severity CRITICAL --ignore-unfixed --exit-code 1 "local/$IMAGE:ci"
+        run: trivy image --severity CRITICAL --ignore-unfixed --exit-code 1 local/cashpilot-tunnel:ci
 
   published:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
