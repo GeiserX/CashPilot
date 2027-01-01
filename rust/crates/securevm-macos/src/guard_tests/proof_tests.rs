@@ -24,6 +24,8 @@ struct State {
     /// What each run of the probes had left of its time.
     left: Vec<Duration>,
     agent_silent: usize,
+    /// The limit of the last round, and its end on the model's clock.
+    limit: Option<(std::time::Instant, WallTime)>,
     /// Time that the captures took since the last command.
     owed: Duration,
     /// When the time of the whole proof is over.
@@ -97,7 +99,17 @@ impl GuestNet {
         let token = c.split(' ').rev().nth(1).unwrap().to_owned();
         s.rounds += 1;
         let round = s.rounds;
-        let left = ctx.remaining().expect("the probes have no time limit");
+        // The real limit does not see the model's clock. So a limit that an
+        // earlier round had already gets shorter by the model's time since.
+        let limit = ctx.deadline().expect("the probes have no time limit");
+        let left = ctx.remaining().unwrap();
+        let left = match s.limit {
+            Some((same, end)) if same == limit => (end - clock.now()).to_std().unwrap_or_default(),
+            _ => {
+                s.limit = Some((limit, clock.now() + left));
+                left
+            }
+        };
         s.left.push(left);
         clock.advance(s.probes_take.min(left));
         if s.probes_take > left {
