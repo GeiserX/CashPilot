@@ -26,10 +26,14 @@ out of Helm files and command history.
 encryption key**. If the [key lives outside the data folder](encryption-key.md),
 a volume copy will omit it. Verify that you can retrieve the original key.
 Add it to the Kubernetes Secret named by `existingSecret` under
-`CASHPILOT_ENCRYPTION_KEY`. If the old
-server uses `CASHPILOT_ENCRYPTION_KEY_FILE`, supply the file's contents.
-Check for a conflicting `/data/.fernet_key` because that file takes precedence
-over the environment variable.
+`CASHPILOT_ENCRYPTION_KEY`. If the old server uses
+`CASHPILOT_ENCRYPTION_KEY_FILE`, supply the file's contents.
+
+Before stopping the old server, check for a stale `/data/.fernet_key`.
+On the new server, that file overrides the key from the Secret and can make
+saved credentials unreadable. If you verified the active key is external,
+move the stale file out of the restored claim before starting the pod.
+Leave the original volume and backup intact.
 
 Supply the original session and enrollment keys in the same Secret. Then
 stop the old server and restore its whole `/data` folder to a claim in the
