@@ -214,6 +214,8 @@ In the 3.7.6 walk, the person did not become an owner either. The scorer passed 
 
 We also ran the update from 3.7.5 to 4.0.5 ourselves, with running earners. They kept their containers, and nothing was lost.
 
+We ran the separate socket proxy step of 4.0.5 on a server with a running Mysterium node. With the new server and worker and the old proxy, the node stayed managed. After the step, the worker stayed online, and Stop, Start and Restart worked.
+
 We ran three ways back ourselves, on the same data: 4.0.2 to 4.0.1, 4.0.5 to 4.0.4, and 4.0.2 to 3.7.5 with the steps of the upgrade guide. All three worked.
 
 ## Findings
@@ -246,6 +248,10 @@ We ran three ways back ourselves, on the same data: 4.0.2 to 4.0.1, 4.0.5 to 4.0
 | For up to a minute after a start of the machine, a Mysterium deploy was refused with a false message that the worker is too old. | minor | 4.0.5 ([#1641](https://github.com/GeiserX/CashPilot/pull/1641)) | Gone on 4.0.5. The deploy is still refused while the worker starts, and the new text says so. It worked within a minute. |
 | The Dashboard said that an earner was "on the host network" when it was not. A healthy but older Mysterium was listed twice under "Needs attention". The isolation check showed a red IPv6 line that the docs call harmless. | minor | 4.0.5 ([#1641](https://github.com/GeiserX/CashPilot/pull/1641)) | All three are gone on 4.0.5. We checked them after an update from 3.7.5. |
 | [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md) did not mention 3.7.6, and it had no way back from 4.0.4 to 4.0.2 or from 3.7.6 to 3.7.5. | minor | The upgrade guide ([#1630](https://github.com/GeiserX/CashPilot/pull/1630)) | The page now has all three. We ran the step between two 4.0 releases, from 4.0.5 to 4.0.4, and it worked. We did not run the way from 3.7.6 to 3.7.5. |
+| The backup command in [Backup and restore](backup-restore.md) named its folder by the date alone. A second backup on the same day deleted the first one. Seen on 4.0.5. | major | The manual ([#1647](https://github.com/GeiserX/CashPilot/pull/1647)) | The name now holds the time, and the command never replaces an earlier backup. We read the new command and did not run it. |
+| [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md) said that you can go back between the 4.0 releases "up to 4.0.4". It did not name 4.0.5, so the walker did not know whether it could go back. | minor | The upgrade guide ([#1647](https://github.com/GeiserX/CashPilot/pull/1647)) | The page now covers every 4.0 release. We went from 4.0.5 to 4.0.4, and it worked. |
+| [Backup and restore](backup-restore.md) said that a schema line at startup tells you whether the data changed. The log of 4.0.5 has no such line. | minor | The manual ([#1647](https://github.com/GeiserX/CashPilot/pull/1647)) | The sentence is gone. The page now points to the upgrade guide. |
+| The backup check downloads the 3.7.5 image, and the removal steps left that image. | minor | The manual ([#1647](https://github.com/GeiserX/CashPilot/pull/1647)) | Both pages now give a command that removes it. We did not run it. |
 
 ### Open
 
@@ -257,10 +263,7 @@ We ran three ways back ourselves, on the same data: 4.0.2 to 4.0.1, 4.0.5 to 4.0
 | Remove asks a second question about the data. Its Cancel button keeps the data and goes on with the removal. If you leave at that question, nothing is removed and no message says so. Seen on 4.0.4 and 4.0.5. | minor | Planned |
 | Just after sign-in, the Dashboard says "Nothing needs you." for about two seconds, then shows its alerts. Seen on 3.7.6. In six page loads on 4.0.5 we did not see it. | minor | Planned |
 | The Honeygain window shows an empty email box although the email is saved. Seen on 4.0.4 and 4.0.5. | minor | Planned |
-| The backup command in [Backup and restore](backup-restore.md) names its folder by the date alone. A second backup on the same day deletes the first one. Seen on 4.0.5. | major | New |
-| [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md) says that you can go back between the 4.0 releases "up to 4.0.4". It does not name 4.0.5, so the walker did not know whether it could go back. It can. | minor | New |
-| [Backup and restore](backup-restore.md) says that a schema line at startup tells you whether the data changed. The log of 4.0.5 has no such line. | minor | New |
-| The backup check downloads the 3.7.5 image. The removal steps leave that image, and only their last check lists it. Seen on 4.0.5. | minor | New |
+| After an update of the server and the worker alone, no page says that the socket proxy is still the old version. Seen on 4.0.5. | minor | Planned |
 | No button sends a test message to your alert channel. | minor | Not assigned |
 | The income file has no row for a provider whose balance did not rise, and the page does not name that provider. | minor | Not assigned |
 | The date under the total is the newest reading. It does not say that part of the total is older. The Dashboard names only some of the providers in the total. | minor | Not assigned |
@@ -304,7 +307,7 @@ The run of 15 and 16 December walked a build of the 3.x server. Its fixes landed
 - Phones were emulated in Chromium. No real phone and no Safari were used. Firefox was used only for replays of fixes.
 - Of the first-round walks on 4.0.1, only the install was walked again, on 4.0.5. On 4.0.4 and 4.0.5 we walked the update and replayed the fixes that the table names.
 - No running earner was on the server in the walk from 4.0.4 to 4.0.5.
-- That walk updated all three parts together with Docker Compose. We did not run the separate socket proxy step that follows the update button in Settings.
+- We did not press the update button in Settings. We updated the server and the worker with Docker Compose instead.
 - The reverse proxy and a path prefix were read in the manual, not run.
 - MCP, Home Assistant and Android were not walked.
 - Other languages, other themes, other widths and use by keyboard alone were not walked.
