@@ -8,6 +8,9 @@ publish.workspace = true
 [features]
 default = ["ssr"]
 ssr = [
+    "dep:async-trait",
+    "dep:cashpilot-desktop-instances",
+    "dep:cashpilot-desktops-ui",
     "dep:base64",
     "dep:getrandom",
     "dep:minijinja",
@@ -28,6 +31,9 @@ ssr = [
 ]
 
 [dependencies]
+async-trait = { version = "0.1", optional = true }
+cashpilot-desktop-instances = { path = "../desktop-instances", optional = true }
+cashpilot-desktops-ui = { path = "../desktops-ui", optional = true }
 base64 = { version = "0.22", optional = true }
 getrandom = { version = "0.3", optional = true }
 minijinja = { version = "2", features = ["json"], optional = true }

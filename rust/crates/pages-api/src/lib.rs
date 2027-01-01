@@ -5,6 +5,8 @@
 pub mod navigation;
 
 #[cfg(feature = "ssr")]
+pub mod browsers;
+#[cfg(feature = "ssr")]
 mod http;
 #[cfg(feature = "ssr")]
 pub mod layout;

@@ -159,6 +159,9 @@ fn main() {
         "_language_picker.html",
         "_base_path.html",
         "_i18n_scripts.html",
+        "browsers.html",
+        "browser_view.html",
+        "_browser_target.html",
     ] {
         let path = root.join("app/templates").join(name);
         println!("cargo:rerun-if-changed={}", path.display());
@@ -172,7 +175,9 @@ fn main() {
         fs::read(&themes_src).unwrap_or_else(|e| panic!("read {}: {e}", themes_src.display()));
     fs::write(out_dir.join("themes.json"), themes).expect("write themes.json");
 
-    let (static_files, tags) = static_assets::bundle(&root.join("app/static"));
+    let novnc = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"))
+        .join("../../vendor/novnc");
+    let (static_files, tags) = static_assets::bundle_with_novnc(&root.join("app/static"), &novnc);
     write_bundle(&out_dir.join("static.bin.gz"), &static_files);
     write_bundle(&out_dir.join("static-tags.bin.gz"), &tags);
 

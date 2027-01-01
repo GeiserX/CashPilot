@@ -6571,8 +6571,56 @@ const CP = (() => {
       loadDeployRisk();
       loadRouteChoices(svc.slug, body);
       loadDeviceRenames(slug);
+      loadBrowserTarget(effective);
     } catch (err) {
       if (body) body.innerHTML = `<p class="empty-state-text">${t('app.detail.load_failed', { error: escapeHtml(err.message) })}</p>`;
+    }
+  }
+
+  // A service that is a browser extension: which of the owner's browsers gets it, under what its
+  // provider's terms say. The server draws it, for services the catalog has one for.
+  async function loadBrowserTarget(svc) {
+    const box = document.getElementById('sd-browser');
+    if (!box || !_canWrite || !svc.browser_extension) return;
+    try {
+      const res = await fetch(window.CP_URL(`/browsers/target/${encodeURIComponent(svc.slug)}`), { cache: 'no-store' });
+      const html = await res.text();
+      if (!res.ok || res.redirected) throw new Error(t('app.api.error_status', { status: res.status }));
+      if (box.isConnected) box.innerHTML = html;
+    } catch (err) {
+      if (box.isConnected) box.innerHTML = `<p class="inline-note inline-note-fail" role="alert">${escapeHtml(err.message)}</p>`;
+    }
+  }
+
+  async function addToBrowser(slug) {
+    const box = document.getElementById('sd-browser');
+    const select = box && box.querySelector('select[name="target"]');
+    const button = box && box.querySelector('[data-action="addToBrowser"]');
+    const result = document.getElementById('sd-browser-result');
+    if (!select || !select.value || button.disabled) return;
+    const [worker, id] = select.value.split('/');
+    const base = `/api/workers/${encodeURIComponent(worker)}/desktops`;
+    button.disabled = true;
+    result.classList.remove('text-fail');
+    result.textContent = t('browsers.target.adding');
+    try {
+      let desktop;
+      if (id) {
+        // The list is sent whole: what is not in it is removed from the browser.
+        const now = await api(`${base}/${encodeURIComponent(id)}`);
+        const extensions = [...new Set([...now.extensions.map(e => e.slug), slug])];
+        desktop = await api(`${base}/${encodeURIComponent(id)}/extensions`, { method: 'PUT', body: { extensions } });
+      } else {
+        desktop = await api(base, { method: 'POST', body: { name: 'Chrome', extensions: [slug] } });
+      }
+      const href = window.CP_URL(`/browsers/${encodeURIComponent(worker)}/${encodeURIComponent(desktop.id)}`);
+      result.innerHTML = `${escapeHtml(t('browsers.target.added'))} <a href="${escapeHtml(href)}">${escapeHtml(t('browsers.target.open'))}</a>`;
+      result.querySelector('a').focus();
+    } catch (err) {
+      result.classList.add('text-fail');
+      result.textContent = err.message;
+      button.disabled = false;
+      button.focus();
     }
   }
 
@@ -6854,7 +6902,8 @@ const CP = (() => {
 
     // --- Setup guide link ---
     html += `
-    <div class="sd-links">${sdLinksHtml(svc)}</div>`;
+    <div class="sd-links">${sdLinksHtml(svc)}</div>
+    ${svc.browser_extension && _canWrite ? '<div id="sd-browser"></div>' : ''}`;
 
     // --- Deploy section (worker-aware) ---
     // Built separately so a service that already runs shows its instances
@@ -10578,6 +10627,7 @@ const CP = (() => {
     wizardNext,
     wizardPrev,
     openServiceDetail,
+    addToBrowser,
     loadDetailLogs,
     saveCollectorCredentials,
     loadCollectors,

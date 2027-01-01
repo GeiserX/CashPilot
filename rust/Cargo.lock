@@ -2289,12 +2289,15 @@ dependencies = [
 name = "cashpilot-pages-api"
 version = "4.0.1"
 dependencies = [
+ "async-trait",
  "axum",
  "base64 0.22.1",
  "cashpilot-bundled-assets",
  "cashpilot-catalog",
  "cashpilot-catalog-ui",
  "cashpilot-dashboard",
+ "cashpilot-desktop-instances",
+ "cashpilot-desktops-ui",
  "cashpilot-fleet-ui",
  "cashpilot-i18n",
  "cashpilot-preferences-ui",

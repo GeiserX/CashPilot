@@ -63,6 +63,7 @@
         <a href="{{ base }}/" class="sidebar-link {% if active_page == 'dashboard' %}active{% endif %}" data-key="d">{{ t('base.nav.dashboard') }}</a>
         <a href="{{ base }}/fleet" class="sidebar-link {% if active_page == 'fleet' %}active{% endif %}" data-key="f">{{ t('base.nav.fleet') }}</a>
         <a href="{{ base }}/catalog" class="sidebar-link {% if active_page == 'catalog' %}active{% endif %}" data-key="c">{{ t('base.nav.catalog') }}</a>
+        <a href="{{ base }}/browsers" class="sidebar-link {% if active_page == 'browsers' %}active{% endif %}" data-key="b">{{ t('base.nav.browsers') }}</a>
         {% if user and user.r == 'owner' %}
         <!-- Owner-only, matching /payouts and /api/payout-registry. This view maps
              one person to all of their wallets at once. -->
