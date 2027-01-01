@@ -1,4 +1,4 @@
-"""The optional supporter key: offline check, the issuing script, the Settings routes.
+"""The optional supporter key: offline check, the Settings routes.
 
 Every key here is signed with a throwaway keypair made in the test. The real
 signing key is never in the repository, and no test needs it.
@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import importlib.util
 import json
 import re
 from datetime import date
@@ -17,16 +16,12 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat, PublicFormat
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi.testclient import TestClient
 
 from app import database, supporter_key
 
 ROOT = Path(__file__).resolve().parent.parent
-_spec = importlib.util.spec_from_file_location("issue_supporter_key", ROOT / "scripts/issue_supporter_key.py")
-issue = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(issue)
-
 DAY = date(2026, 12, 9)
 
 
@@ -42,10 +37,18 @@ def _signed(private: Ed25519PrivateKey, payload: dict) -> str:
     return "CPC1" + base64.b32encode(raw + private.sign(raw)).decode().rstrip("=")
 
 
+def _fixture_key(private: Ed25519PrivateKey, kid: str, issued: date, name: str | None = None) -> str:
+    payload = {"v": 1, "kid": kid, "iat": issued.isoformat()}
+    if name:
+        payload["name"] = name
+    body = _signed(private, payload)[4:]
+    return "CPC1-" + "-".join(body[i : i + 8] for i in range(0, len(body), 8))
+
+
 class TestVerify:
-    def test_a_key_from_the_script_verifies_with_its_name_and_date(self):
+    def test_a_key_verifies_with_its_name_and_date(self):
         private, keys = _pair()
-        key = issue.sign(private, "t1", DAY, "Ada Lovelace")
+        key = _fixture_key(private, "t1", DAY, "Ada Lovelace")
         assert key.startswith("CPC1-")
         assert supporter_key.verify(key, keys) == supporter_key.Supporter(
             kid="t1", issued="2026-12-09", name="Ada Lovelace"
@@ -53,7 +56,7 @@ class TestVerify:
 
     def test_the_name_is_optional(self):
         private, keys = _pair()
-        assert supporter_key.verify(issue.sign(private, "t1", DAY), keys).name is None
+        assert supporter_key.verify(_fixture_key(private, "t1", DAY), keys).name is None
 
     @pytest.mark.parametrize(
         "mangle",
@@ -68,17 +71,17 @@ class TestVerify:
     )
     def test_a_paste_keeps_working_whatever_the_dashes_spaces_and_case(self, mangle):
         private, keys = _pair()
-        key = issue.sign(private, "t1", DAY, "Ada")
+        key = _fixture_key(private, "t1", DAY, "Ada")
         assert supporter_key.verify(mangle(key), keys).name == "Ada"
 
     def test_a_key_signed_by_another_key_is_refused(self):
         private, _ = _pair()
         _, other = _pair()
-        assert supporter_key.verify(issue.sign(private, "t1", DAY), other) is None
+        assert supporter_key.verify(_fixture_key(private, "t1", DAY), other) is None
 
     def test_a_changed_payload_breaks_the_signature(self):
         private, keys = _pair()
-        key = issue.sign(private, "t1", DAY, "Ada").replace("-", "")
+        key = _fixture_key(private, "t1", DAY, "Ada").replace("-", "")
         blob = bytearray(base64.b32decode(key[4:] + "=" * (-len(key[4:]) % 8)))
         blob[blob.index(b"Ada")] = ord("E")  # "Eda"
         forged = "CPC1" + base64.b32encode(bytes(blob)).decode().rstrip("=")
@@ -86,7 +89,7 @@ class TestVerify:
 
     def test_an_unknown_key_id_is_refused(self):
         private, keys = _pair()
-        assert supporter_key.verify(issue.sign(private, "t9", DAY), keys) is None
+        assert supporter_key.verify(_fixture_key(private, "t9", DAY), keys) is None
 
     @pytest.mark.parametrize(
         "payload",
@@ -139,46 +142,8 @@ class TestVerify:
             assert len(base64.b64decode(public, validate=True)) == 32
 
     def test_no_private_key_is_in_the_repository(self):
-        tracked = [ROOT / "app/supporter_key.py", ROOT / "scripts/issue_supporter_key.py"]
+        tracked = [ROOT / "app/supporter_key.py", ROOT / "rust/tools-release/src/issuer.rs"]
         assert not any("PRIVATE KEY-----" in p.read_text() for p in tracked)
-
-
-class TestScript:
-    def _pem(self, private: Ed25519PrivateKey) -> bytes:
-        return private.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
-
-    def test_reads_the_key_from_a_file(self, tmp_path, capsys):
-        private, keys = _pair()
-        path = tmp_path / "k.pem"
-        path.write_bytes(self._pem(private))
-        assert issue.main(["--key-file", str(path), "--kid", "t1", "--name", "Ada", "--date", "2026-12-09"]) == 0
-        out = capsys.readouterr().out.strip()
-        assert supporter_key.verify(out, keys).issued == "2026-12-09"
-
-    def test_reads_the_key_from_the_environment(self, monkeypatch, capsys):
-        private, keys = _pair()
-        monkeypatch.setenv(issue.ENV, self._pem(private).decode())
-        assert issue.main(["--kid", "t1"]) == 0
-        assert supporter_key.verify(capsys.readouterr().out, keys) is not None
-
-    def test_without_a_key_it_stops(self, monkeypatch):
-        monkeypatch.delenv(issue.ENV, raising=False)
-        with pytest.raises(SystemExit):
-            issue.main([])
-
-    def test_refuses_a_name_with_control_or_bidi_characters(self, tmp_path):
-        private, _ = _pair()
-        path = tmp_path / "k.pem"
-        path.write_bytes(self._pem(private))
-        with pytest.raises(SystemExit):
-            issue.main(["--key-file", str(path), "--name", "Ada\u202eBob"])
-
-    def test_refuses_a_name_the_app_would_cut(self, tmp_path):
-        private, _ = _pair()
-        path = tmp_path / "k.pem"
-        path.write_bytes(self._pem(private))
-        with pytest.raises(SystemExit):
-            issue.main(["--key-file", str(path), "--name", "x" * 65])
 
 
 def test_nothing_in_the_app_reads_the_key_but_the_settings_routes():
@@ -233,7 +198,7 @@ class TestRoutes:
             assert self._client().delete("/api/supporter-key").status_code == code
 
     def test_the_stored_key_is_encrypted_and_never_in_the_config_api(self, private):
-        key = issue.sign(private, "t1", DAY, "Ada")
+        key = _fixture_key(private, "t1", DAY, "Ada")
         with _as("owner"):
             self._client().put("/api/supporter-key", json={"key": key})
             config = self._client().get("/api/config").json()
@@ -257,7 +222,7 @@ class TestRoutes:
         assert body == {"supporter": False, "name": None, "issued": None, "stored": False}
 
     def test_a_valid_key_is_stored_shows_the_mark_and_never_comes_back(self, private):
-        key = issue.sign(private, "t1", DAY, "Ada")
+        key = _fixture_key(private, "t1", DAY, "Ada")
         with _as("owner"):
             res = self._client().put("/api/supporter-key", json={"key": key.lower()})
             again = self._client().get("/api/supporter-key").json()
@@ -276,14 +241,14 @@ class TestRoutes:
 
     def test_remove_clears_it(self, private):
         with _as("owner"):
-            self._client().put("/api/supporter-key", json={"key": issue.sign(private, "t1", DAY)})
+            self._client().put("/api/supporter-key", json={"key": _fixture_key(private, "t1", DAY)})
             res = self._client().delete("/api/supporter-key")
         assert res.json()["supporter"] is False
         assert asyncio.run(database.get_config(supporter_key.CONFIG_KEY)) is None
 
     @pytest.mark.parametrize("method", ["PUT", "DELETE"])
     def test_audit_failure_keeps_the_committed_change_successful(self, private, caplog, method):
-        key = issue.sign(private, "t1", DAY, "Ada")
+        key = _fixture_key(private, "t1", DAY, "Ada")
         normalized = supporter_key.normalize(key)
         client = self._client()
         with _as("owner"):
