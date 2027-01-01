@@ -532,23 +532,9 @@ jobs:
           ref: 0d9e6f7616023c47091034f66896b0a0f533d126
           path: release
 
-      - name: Check out Desktop v2.3.0
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          repository: GeiserX/CashPilot-Desktop
-          ref: 0d0c3c0205666faabbffbce9bb091fdaf1e8e680
-          path: CashPilot-Desktop
-
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        id: go
-        with:
-          go-version: "1.26.12"
-          cache: false
 
       - name: Upgrade a v3.7.0 database twice and verify Python reopen and restore
         run: |
@@ -557,58 +543,25 @@ jobs:
           cargo build --locked -p cashpilot-store-server -p cashpilot-server
           ../release/.venv/bin/python -IB compat/upgrade-server/check.py --source ../release --candidate target/debug/cashpilot-store-server --restore-candidate target/debug/cashpilot-server
 
-      - name: Upgrade a Desktop v2.3.0 database twice and verify Go reopen and restore
-        if: steps.go.outcome == 'success' && !cancelled()
-        run: |
-          (cd ../CashPilot-Desktop && GOWORK=off GOTOOLCHAIN=local go mod download)
-          cargo build --locked -p cashpilot-store-desktop --example compat_upgrade
-          python3 -IB compat/upgrade-desktop/run.py ../CashPilot-Desktop
-
       - name: Check the 28 recorded Desktop collector responses
         shell: bash
         run: |
           cargo test --locked -p cashpilot-desktop-collector-replay --test recorded | tee "$RUNNER_TEMP/desktop-collectors.log"
           grep -Fq 'test result: ok. 2 passed;' "$RUNNER_TEMP/desktop-collectors.log"
 
-      - name: Check out the Desktop account import reference
-        id: desktop-accounts
-        if: steps.go.outcome == 'success' && !cancelled()
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: GeiserX/CashPilot-Desktop
-          persist-credentials: false
-          ref: 968759f19db9b2c45f8f99561a05dea6d0df57ad
-          path: desktop-accounts-reference
-
-      - name: Compare Desktop import batches and durable checkpoints against Go
-        if: steps.desktop-accounts.outcome == 'success' && !cancelled()
-        run: |
-          GOMODCACHE="$(go env GOMODCACHE)"
-          export GOMODCACHE
-          (cd ../desktop-accounts-reference && GOWORK=off GOTOOLCHAIN=local go mod download)
-          cargo build --locked -p cashpilot-desktop-account-replay
-          python3 -IB compat/desktop-accounts/check.py --source ../desktop-accounts-reference --candidate target/debug/cashpilot-desktop-account-replay
-
-      - name: Compare pool holdings and income downloads with Desktop
-        if: steps.desktop-accounts.outcome == 'success' && !cancelled()
-        run: |
-          GOMODCACHE="$(go env GOMODCACHE)"
-          export GOMODCACHE
-          cargo build --locked -p cashpilot-desktop-pools-replay
-          python3 -IB compat/desktop-pools/check.py --source ../desktop-accounts-reference --candidate target/debug/cashpilot-desktop-pools-replay
-
-      - name: Verify all 30 daily points and calendar changes against Desktop
-        if: steps.desktop-accounts.outcome == 'success' && !cancelled()
-        run: |
-          GOMODCACHE="$(go env GOMODCACHE)"
-          export GOMODCACHE
-          cargo build --locked -p cashpilot-desktop-periods-replay
-          python3 -IB compat/desktop-periods/check.py --source ../desktop-accounts-reference --candidate target/debug/cashpilot-desktop-periods-replay
-
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"
           package-manager-cache: false
+
+      - name: Check Desktop upgrades, account imports and reports
+        shell: bash
+        run: |
+          cargo build --locked -p cashpilot-store-desktop --example compat_upgrade
+          cargo build --locked -p cashpilot-desktop-account-replay \
+            -p cashpilot-desktop-pools-replay -p cashpilot-desktop-periods-replay
+          CASHPILOT_REPLAY_BIN="$PWD/target/debug" cargo test --locked -p cashpilot-store-desktop --test recorded -- --include-ignored | tee "$RUNNER_TEMP/desktop.log"
+          grep -Fq 'test result: ok. 7 passed;' "$RUNNER_TEMP/desktop.log"
 
       - name: Check disposable headless startup, signals and shutdown
         run: |

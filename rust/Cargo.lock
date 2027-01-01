@@ -2849,7 +2849,9 @@ dependencies = [
  "cashpilot-desktop-accounts",
  "cashpilot-store-desktop",
  "fastrand",
+ "flate2",
  "rusqlite",
+ "serde_json",
  "tempfile",
 ]
 
