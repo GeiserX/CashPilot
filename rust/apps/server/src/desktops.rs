@@ -2,7 +2,9 @@
 //! and the rules for who may keep a viewer open.
 
 mod limits;
+mod logins;
 mod viewers;
+mod ways;
 
 pub use viewers::close_viewers;
 
@@ -23,7 +25,8 @@ use cashpilot_desktop_instances_api::{
     self as instances, CreateDesktop, DesktopFleet, DesktopRuntime, Profile, REFUSAL, RuntimeError,
     SetExtensions, UpdateDesktop,
 };
-use cashpilot_desktop_stream_api::Viewers;
+use cashpilot_desktop_stream_api::{self as display, Viewers};
+use cashpilot_server_auth::AuthState;
 use cashpilot_store_server::ServerStore;
 use reqwest::Method;
 use serde::de::DeserializeOwned;
@@ -62,13 +65,26 @@ async fn in_their_language(request: Request, next: Next) -> Response {
 }
 
 /// Every browser route of the dashboard. Both crates check the role again for themselves.
-pub fn routes(store: Arc<ServerStore>, viewers: Viewers) -> Router {
+pub fn routes(store: Arc<ServerStore>, auth: Arc<AuthState>, viewers: Viewers) -> Router {
+    let ways = ways::Ways {
+        store: store.clone(),
+        beside_us: cashpilot_docker_peer::is_container_on_our_network,
+    };
+    let logins = logins::Logins {
+        store: store.clone(),
+        auth,
+    };
     instances::server_routes(Arc::new(Fleet {
         store,
-        viewers,
+        viewers: viewers.clone(),
         writes: Arc::default(),
         rules: provider,
     }))
+    .merge(display::server_routes(
+        viewers,
+        Arc::new(ways),
+        Arc::new(logins),
+    ))
     .layer(middleware::from_fn(in_their_language))
 }
 

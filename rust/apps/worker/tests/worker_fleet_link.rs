@@ -47,6 +47,9 @@ use tokio::{
     sync::oneshot,
 };
 
+#[path = "worker_fleet_link/viewer.rs"]
+mod viewer;
+
 const SHARED: &str = "shared-fleet-key-0123456789abcdef";
 const SOON: Duration = Duration::from_secs(10);
 
@@ -1541,4 +1544,11 @@ async fn this_worker_with_a_4_0_5_server() {
     })
     .await;
     assert_eq!(changes.load(Ordering::SeqCst), 0);
+}
+
+/// `cashpilot-backup` keeps its own copy of the name, because it does not depend on
+/// `cashpilot-fleet-tls`.
+#[test]
+fn a_restore_removes_the_pin_file_under_its_real_name() {
+    assert_eq!(cashpilot_backup::WORKER_PIN_FILENAME, UI_PIN_FILE);
 }

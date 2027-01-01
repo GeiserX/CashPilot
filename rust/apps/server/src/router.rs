@@ -580,7 +580,11 @@ fn build_routers_inner(
             env_info_labels,
         ))
         .merge(custom_services_routes::routes(cfg.store.clone()))
-        .merge(crate::desktops::routes(cfg.store.clone(), viewers.clone()))
+        .merge(crate::desktops::routes(
+            cfg.store.clone(),
+            auth.clone(),
+            viewers.clone(),
+        ))
         .merge(status_routes::routes(cfg.store.clone()))
         .merge(proxy_routes::routes_with_locks(
             cfg.store.clone(),

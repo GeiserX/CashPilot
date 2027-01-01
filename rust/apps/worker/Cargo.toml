@@ -10,6 +10,8 @@ default = []
 fault-injection = []
 
 [dependencies]
+cashpilot-docker-peer = { path = "../../crates/docker-peer" }
+cashpilot-desktop-stream-api = { path = "../../crates/desktop-stream-api" }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 async-trait = "0.1"
 base64 = "0.22"
@@ -61,6 +63,7 @@ webpki-roots = "1"
 rustix = { version = "1", features = ["process"] }
 
 [dev-dependencies]
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "handshake"] }
 cashpilot-worker = { path = ".", features = ["fault-injection"] }
 cashpilot-server = { path = "../server" }
 cashpilot-store-server = { path = "../../crates/store-server" }

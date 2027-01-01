@@ -6,6 +6,7 @@
 //! the proof is lost.
 
 mod saved;
+mod stream;
 
 pub use saved::{FILENAME, Saved};
 
@@ -895,7 +896,8 @@ fn now() -> i64 {
 
 /// The routes that manage browsers. The caller puts the key check in front.
 pub fn routes(state: Arc<WorkerState>) -> Router {
-    cashpilot_desktop_instances_api::worker_routes(Arc::new(Runtime(state)))
+    cashpilot_desktop_instances_api::worker_routes(Arc::new(Runtime(state.clone())))
+        .merge(stream::routes(state))
 }
 
 pub struct Runtime(pub Arc<WorkerState>);

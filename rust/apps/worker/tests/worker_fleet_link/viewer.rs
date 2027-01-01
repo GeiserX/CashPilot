@@ -36,7 +36,13 @@ async fn docker_with_browser() -> (SocketAddr, Arc<Mutex<Vec<Io>>>) {
                     "Id": "b1",
                     "Name": "/cashpilot-browser-default",
                     "State": {"Status": "running", "Running": true},
-                    "Config": {"Labels": {"cashpilot.browser": "default"}},
+                    "Config": {
+                        "User": "1000:1000",
+                        "Labels": {
+                            "cashpilot.browser": "default",
+                            "cashpilot.deployed-by": "worker",
+                        },
+                    },
                 }))
             }),
         )
@@ -45,6 +51,7 @@ async fn docker_with_browser() -> (SocketAddr, Arc<Mutex<Vec<Io>>>) {
             post(|Json(body): Json<Value>| async move {
                 let viewer = json!(["/usr/local/bin/cashpilot-vnc-stdio"]);
                 assert_eq!((&body["Cmd"], &body["Tty"]), (&viewer, &json!(false)));
+                assert_eq!(body["User"], "1000:1000");
                 (axum::http::StatusCode::CREATED, Json(json!({"Id": "x1"})))
             }),
         )
@@ -102,7 +109,10 @@ async fn open(server: &Server, relays: &Mutex<Vec<Io>>, cookie: &str) -> Result<
         .send()
         .await
         .unwrap();
-    assert_eq!(answer.status(), 200);
+    // The server may say no already here, or only when the picture is asked for.
+    if answer.status() != 200 {
+        return Err(answer.status().as_u16());
+    }
     let ticket: Value = answer.json().await.unwrap();
     let ticket = ticket["ticket"].as_str().unwrap();
 
@@ -277,5 +287,65 @@ async fn an_unpaired_worker_on_plain_http_shows_no_picture() {
     // The worker refuses by itself too, also with its own valid key.
     let path = "/api/desktops/default/stream";
     assert_eq!(worker.ask(&plain_client(), "http", path).await, Some(403));
+    assert!(relays.lock().unwrap().is_empty());
+}
+
+/// Why the viewer does not open, as the page gets it: with the ticket, or after it.
+async fn refused(server: &Server, cookie: &str, id: i64, language: &str) -> String {
+    let base = server.plain_url();
+    let path = format!("{base}/api/workers/{id}/desktops/default/stream");
+    let client = plain_client();
+    let ask = |request: reqwest::RequestBuilder| {
+        request
+            .header("cookie", cookie)
+            .header("origin", &base)
+            .header("accept-language", language)
+            .send()
+    };
+    let answer = ask(client.post(format!("{path}-ticket"))).await.unwrap();
+    let first = answer.status();
+    let body: Value = answer.json().await.unwrap();
+    if first != 200 {
+        return body["detail"].as_str().unwrap().to_owned();
+    }
+    let ticket = body["ticket"].as_str().unwrap();
+    let upgrade = client
+        .get(format!("{path}?ticket={ticket}"))
+        .header("connection", "Upgrade")
+        .header("upgrade", "websocket")
+        .header("sec-websocket-version", "13")
+        .header("sec-websocket-key", "AAAAAAAAAAAAAAAAAAAAAA==");
+    let answer = ask(upgrade).await.unwrap();
+    assert!(answer.status().as_u16() >= 400, "{}", answer.status());
+    let body: Value = answer.json().await.unwrap();
+    body["detail"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_viewer_is_refused_in_the_language_of_the_page() {
+    let server = Server::new().await;
+    let (docker, relays) = docker_with_browser().await;
+    let dir = tempfile::tempdir().unwrap();
+    let worker = paired(&server, dir.path(), docker).await;
+    let id = server.worker().await["id"].as_i64().unwrap();
+    let cookie = writer(&server, 2);
+    worker.stop().await;
+
+    let texts = |language: &str| -> Value {
+        let app = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../app/i18n");
+        let file = fs::read(app.join(format!("{language}.json"))).unwrap();
+        serde_json::from_slice(&file).unwrap()
+    };
+    let (english, german) = (texts("en"), texts("de"));
+    let in_english = refused(&server, &cookie, id, "en").await;
+    let in_german = refused(&server, &cookie, id, "de").await;
+    let (key, _) = english
+        .as_object()
+        .unwrap()
+        .iter()
+        .find(|(key, text)| key.starts_with("api.") && **text == in_english)
+        .unwrap_or_else(|| panic!("not one of our texts: {in_english}"));
+    assert_eq!(german[key]["text"], in_german.as_str(), "{key}");
+    assert_ne!(in_english, in_german);
     assert!(relays.lock().unwrap().is_empty());
 }

@@ -22,6 +22,7 @@ demo = [
 test-endpoints = []
 
 [dependencies]
+cashpilot-docker-peer = { path = "../../crates/docker-peer" }
 async-trait = "0.1"
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "matched-path", "query", "tokio"] }
 base64 = "0.22"
@@ -105,6 +106,8 @@ url = "2"
 webpki-roots = "1"
 
 [dev-dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "handshake"] }
 axum = { version = "0.8", default-features = false, features = ["ws"] }
 flate2 = "1"
 cashpilot-server = { path = ".", features = ["test-endpoints"] }
