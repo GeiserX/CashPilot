@@ -207,6 +207,25 @@ mod tests {
     use std::path::Path;
 
     #[test]
+    fn remember_preserves_a_choice_and_an_explicit_reset() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) =
+            ServerStore::open(dir.path(), cashpilot_store_server::OpenOptions::default()).unwrap();
+        store.with_connection(|c| c.execute(
+            "INSERT INTO workers(id,name,url,client_id,status,system_info) VALUES(7,'box','','c7','online','{}')",[]
+        )).unwrap();
+        let worker = load_worker(&store, 7).unwrap();
+        remember(&store, &worker, "honeygain", Some("runc"));
+        remember(&store, &worker, "earnapp", None);
+        for slug in ["honeygain", "earnapp"] {
+            remember(&store, &worker, slug, Some("gvisor"));
+        }
+        let saved: Value =
+            serde_json::from_str(&store.get_config(&key(&worker)).unwrap().unwrap()).unwrap();
+        assert_eq!(saved["earners"], json!({"honeygain":"runc","earnapp":null}));
+    }
+
+    #[test]
     fn matches_3x_runtime_choice_fixture() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/deploy_parity/runtime_choice.json");

@@ -850,6 +850,9 @@ async fn s3_worker_command_route_proxies_actions_and_guards_deploy() {
 #[path = "server_actions_live/live_helpers.rs"]
 mod live_helpers;
 
+#[path = "server_actions_live/layers.rs"]
+mod layers;
+
 #[path = "server_actions_live/worker_api.rs"]
 mod worker_api;
 

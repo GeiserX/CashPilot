@@ -1006,6 +1006,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_fence_needs_an_applied_filter_or_the_operator_network() {
+        let isolated = json!({"network":"cashpilot-isolated"});
+        for (iso, expected) in [
+            (
+                json!({"mode":"on","fence":{"state":"applied"}}),
+                json!(true),
+            ),
+            (
+                json!({"mode":"on","fence":{"state":"failed"}}),
+                json!(false),
+            ),
+            (
+                json!({"mode":"off","fence":{"state":"applied"}}),
+                json!(false),
+            ),
+            (json!({"mode":"on","fence":{"state":"n/a"}}), Value::Null),
+            (json!({"mode":"on"}), Value::Null),
+            (json!({"fence":{"state":"applied"}}), Value::Null),
+        ] {
+            assert_eq!(
+                fence(&isolated, &json!({"isolation":iso})),
+                expected,
+                "{iso}"
+            );
+        }
+        let operator = json!({"isolation":{"mode":"operator","network":"custom"}});
+        assert_eq!(fence(&json!({"network":"custom"}), &operator), true);
+        assert_eq!(fence(&json!({"network":"bridge"}), &operator), false);
+        assert!(fence(&json!({}), &operator).is_null());
+    }
+
+    #[test]
     fn layer_commands_match_3x() {
         // Captured from app.layers_ui.commands and app.routers.secure_vm.commands
         // with a fresh layer_scripts.sha256 cache for each simulated image.
