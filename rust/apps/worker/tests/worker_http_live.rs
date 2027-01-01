@@ -4907,7 +4907,7 @@ async fn the_worker_page_notes_a_raw_socket_that_the_worker_cannot_open() {
         path = ws.raw_socket.clone();
     })
     .await;
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0)).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
     assert_eq!(
         docker_access_on_the_page(&h).await,
         format!(
