@@ -850,24 +850,29 @@ fn cached_history_pending_future_link_and_split_respect_effective_day() {
         )
         .unwrap();
 
+        // Cold lenient prepare sees the pending rule before finishing into the cache.
+        let lenient_step = cashpilot_account_history::prepare_lenient_cached(&conn).unwrap();
+        assert!(
+            !lenient_step.exact_at(JAN_1),
+            "lenient cache must reject JAN_1 while a 2027-01-02 link is pending"
+        );
+        assert!(lenient_step.exact_at(JAN_2));
+        let lenient_today = match &lenient_step {
+            cashpilot_account_history::CacheStep::Miss(pending) => {
+                pending.ledger().report("honeygain", JAN_1)
+            }
+            cashpilot_account_history::CacheStep::Hit(_) => panic!("expected cold miss"),
+        };
+        let lenient_cached = lenient_step.finish();
         let strict_cached = cashpilot_account_history::load_cached(&conn).unwrap();
-        let lenient_cached = cashpilot_account_history::load_lenient_cached(&conn).unwrap();
         assert!(
             !strict_cached.exact_at(JAN_1),
             "strict cache must reject JAN_1 while a 2027-01-02 link is pending"
         );
-        assert!(
-            !lenient_cached.exact_at(JAN_1),
-            "lenient cache must reject JAN_1 while a 2027-01-02 link is pending"
-        );
         assert!(strict_cached.exact_at(JAN_2));
-        assert!(lenient_cached.exact_at(JAN_2));
 
-        // Today (2027-01-01): uncached strict and lenient reports show 22.00 and delta 2.00.
+        // Today (2027-01-01): uncached strict and pending lenient reports show 22.00 and delta 2.00.
         let strict_today = load(&conn).unwrap().report("honeygain", JAN_1);
-        let lenient_today = cashpilot_account_history::load_lenient(&conn)
-            .unwrap()
-            .report("honeygain", JAN_1);
         approx(
             strict_today.total.balances["USD"],
             22.0,
@@ -941,18 +946,22 @@ fn cached_history_pending_future_link_and_split_respect_effective_day() {
         )
         .unwrap();
 
+        let lenient_step = cashpilot_account_history::prepare_lenient_cached(&conn).unwrap();
+        assert!(!lenient_step.exact_at(JAN_1));
+        assert!(lenient_step.exact_at(JAN_2));
+        let lenient_today = match &lenient_step {
+            cashpilot_account_history::CacheStep::Miss(pending) => {
+                pending.ledger().report("honeygain", JAN_1)
+            }
+            cashpilot_account_history::CacheStep::Hit(_) => panic!("expected cold miss"),
+        };
+        let lenient_cached = lenient_step.finish();
         let strict_cached = cashpilot_account_history::load_cached(&conn).unwrap();
-        let lenient_cached = cashpilot_account_history::load_lenient_cached(&conn).unwrap();
         assert!(!strict_cached.exact_at(JAN_1));
-        assert!(!lenient_cached.exact_at(JAN_1));
         assert!(strict_cached.exact_at(JAN_2));
-        assert!(lenient_cached.exact_at(JAN_2));
 
         // Today (2027-01-01): still linked -> 10.00 (server wins over desktop).
         let strict_today = load(&conn).unwrap().report("honeygain", JAN_1);
-        let lenient_today = cashpilot_account_history::load_lenient(&conn)
-            .unwrap()
-            .report("honeygain", JAN_1);
         approx(
             strict_today.total.balances["USD"],
             10.0,
@@ -979,9 +988,9 @@ fn cached_history_pending_future_link_and_split_respect_effective_day() {
 }
 
 #[test]
-fn reopened_wal_connection_does_not_hit_stale_tier1_cache() {
-    // Review Finding 5: on a WAL database a newly opened connection reports
-    // data_version 2 (not 1), so a naive `(0, 1)` guard fails when connections reopen.
+fn reopened_wal_connection_sees_concurrent_write_via_digest() {
+    // On a WAL database, a reopened connection verifies the SHA-256 content digest
+    // and never serves stale cached figures after a write on another connection.
     let dir = tempdir().unwrap();
     let path = dir.path().join("wal_server.db");
     migrate(&path, SkipForCompatibility).unwrap();

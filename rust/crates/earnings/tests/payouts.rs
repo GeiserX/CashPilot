@@ -1,5 +1,7 @@
 //! Unit and randomized property tests for payout-aware earnings in `cashpilot-earnings`.
-use cashpilot_earnings::{Day, Error, Ledger, Payout, Reading, Stream, parse_utc_day};
+use cashpilot_earnings::{
+    Day, Error, Ledger, Payout, PayoutStep, Reading, Stream, allocate_payouts, parse_utc_day,
+};
 
 fn stream(platform: &str, source: &str, account: Option<&str>) -> Stream {
     Stream::new(platform, source, account).unwrap()
@@ -869,6 +871,8 @@ fn independent_brute_force_check_exact_and_late_payouts() {
                 2 + rng.range(max_accts - 1)
             };
             let mut ledger = Ledger::account_mapping();
+            let mut base_ledger = Ledger::account_mapping();
+            let mut recorded_readings: Vec<(Stream, Reading)> = Vec::new();
             let mut real_earned = 0.0_f64;
             let mut all_steps: Vec<(i64, i64, f64)> = Vec::new();
             let mut payouts_seen: Vec<(i64, f64)> = Vec::new();
@@ -877,7 +881,10 @@ fn independent_brute_force_check_exact_and_late_payouts() {
                 let s = stream("bf", "server", uuid);
                 let mut bal = 20.0 + rng.cents(4000);
                 let mut day = 1_i64;
-                ledger.upsert(&s, usd(day, bal)).unwrap();
+                let open = usd(day, bal);
+                ledger.upsert(&s, open.clone()).unwrap();
+                base_ledger.upsert(&s, open.clone()).unwrap();
+                recorded_readings.push((s.clone(), open));
 
                 let steps = 4 + rng.range(6);
                 for _ in 0..steps {
@@ -916,7 +923,10 @@ fn independent_brute_force_check_exact_and_late_payouts() {
                         }
                     }
                     day = prev_day + gap;
-                    ledger.upsert(&s, usd(day, bal)).unwrap();
+                    let close = usd(day, bal);
+                    ledger.upsert(&s, close.clone()).unwrap();
+                    base_ledger.upsert(&s, close.clone()).unwrap();
+                    recorded_readings.push((s.clone(), close));
                     if bal < prev_bal {
                         all_steps.push((prev_day, day, prev_bal - bal));
                     }
@@ -930,8 +940,68 @@ fn independent_brute_force_check_exact_and_late_payouts() {
                 .max()
                 .unwrap_or(1)
                 + 1;
+            let base_report = base_ledger.report("bf", max_day);
+            let base_earned = base_report.total.accrued_usd.unwrap_or(0.0);
             let report = ledger.report("bf", max_day);
             let shown = report.total.accrued_usd.unwrap_or(0.0);
+
+            // Per-payout single-credit check: each payout credited over all accounts
+            // must never exceed that payout, and may credit at most one step across all
+            // accounts (catches bugs that credit one payout to multiple accounts).
+            let total_payouts: f64 = payouts_seen.iter().map(|p| p.1).sum();
+            assert!(
+                shown - base_earned <= total_payouts + 1e-6,
+                "{label} trial {trial}: total credited {} > sum of payouts {total_payouts}",
+                shown - base_earned
+            );
+            for &(rec_day, amt) in &payouts_seen {
+                let mut single = Ledger::account_mapping();
+                for (s, r) in &recorded_readings {
+                    single.upsert(s, r.clone()).unwrap();
+                }
+                single
+                    .add_payout("bf", payout(rec_day, amt, "USD"))
+                    .unwrap();
+                let single_report = single.report("bf", max_day);
+                let credited = single_report.total.accrued_usd.unwrap_or(0.0) - base_earned;
+                assert!(
+                    credited <= amt + 1e-6,
+                    "{label} trial {trial}: single payout {amt} on day {rec_day} credited {credited} across all accounts"
+                );
+                let added_steps = single_report
+                    .steps
+                    .len()
+                    .saturating_sub(base_report.steps.len());
+                assert!(
+                    added_steps <= 1,
+                    "{label} trial {trial}: single payout {amt} on day {rec_day} created {added_steps} new steps across accounts"
+                );
+                // Also verify directly against allocate_payouts on all covering drops:
+                // no single payout can be assigned across multiple steps or above `amt`.
+                let p_steps: Vec<PayoutStep<'_>> = all_steps
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, &(since, end, drop))| PayoutStep {
+                        since,
+                        day: end,
+                        currency: "USD",
+                        raw_delta: -drop,
+                        prefer_server: true,
+                        tie_key: match idx % 3 {
+                            0 => "a",
+                            1 => "b",
+                            _ => "c",
+                        },
+                    })
+                    .collect();
+                let assigned = allocate_payouts(&p_steps, &[payout(rec_day, amt, "USD")]);
+                let assigned_sum: f64 = assigned.iter().sum();
+                let assigned_count = assigned.iter().filter(|&&v| v > 0.0).count();
+                assert!(
+                    assigned_sum <= amt + 1e-9 && assigned_count <= 1,
+                    "{label} trial {trial}: allocate_payouts assigned {assigned_sum} across {assigned_count} steps for payout {amt}"
+                );
+            }
 
             if acct_count == 1 && late_max == 0 {
                 assert!(

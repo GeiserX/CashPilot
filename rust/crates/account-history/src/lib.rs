@@ -4,11 +4,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque, btree_map::Entry};
 use std::fmt;
-use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use cashpilot_earnings::{CompactReport, Day, Ledger, Reading, Stream};
-use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use sha2::{Digest, Sha256};
 
@@ -256,11 +254,8 @@ struct RawHistory {
     strict: bool,
 }
 
-type ConnStamp = (i64, i64, i64);
-
 struct CacheSlot {
     db_path: String,
-    conn_stamp: Option<ConnStamp>,
     content: [u8; 32],
 }
 
@@ -304,11 +299,7 @@ impl PendingHistory {
             self.raw.max_rule_day,
             self.raw.strict,
         ));
-        if let Some(CacheSlot {
-            db_path,
-            conn_stamp,
-            content,
-        }) = self.cache_slot
+        if let Some(CacheSlot { db_path, content }) = self.cache_slot
             && let Ok(mut guard) = history_cache().lock()
         {
             // Keep at most one cached history per database (strict serves both strict and lenient).
@@ -318,7 +309,6 @@ impl PendingHistory {
             }
             guard.push_back(CacheEntry {
                 db_path,
-                conn_stamp,
                 content,
                 value: Arc::clone(&built),
             });
@@ -485,7 +475,6 @@ impl DigestWriter {
 
 struct CacheEntry {
     db_path: String,
-    conn_stamp: Option<ConnStamp>,
     content: [u8; 32],
     value: Arc<CachedHistory>,
 }
@@ -493,34 +482,6 @@ struct CacheEntry {
 fn history_cache() -> &'static Mutex<VecDeque<CacheEntry>> {
     static CACHE: OnceLock<Mutex<VecDeque<CacheEntry>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(VecDeque::new()))
-}
-
-static NEXT_CONN_ID: AtomicI64 = AtomicI64::new(1);
-
-/// Return a monotonic per-handle connection ID attached to `db` via a zero-arg SQLite
-/// scalar function. Unlike pointer addresses or `data_version != 1`, this vanishes when
-/// the connection closes, so a reopened connection (including on a WAL DB where
-/// `data_version` starts at 2) always gets a new ID and verifies the SHA-256 digest.
-fn connection_id(db: &Connection) -> rusqlite::Result<i64> {
-    if let Ok(id) = db.query_row("SELECT __cp_history_conn_id()", [], |r| r.get(0)) {
-        return Ok(id);
-    }
-    let id = NEXT_CONN_ID.fetch_add(1, Ordering::Relaxed);
-    db.create_scalar_function(
-        "__cp_history_conn_id",
-        0,
-        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
-        move |_| Ok(id),
-    )?;
-    Ok(id)
-}
-
-fn conn_stamp(db: &Connection) -> rusqlite::Result<(i64, i64)> {
-    db.query_row(
-        "SELECT total_changes(), data_version FROM pragma_data_version",
-        [],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )
 }
 
 /// Hash the full content of every column read by the earnings calculation across
@@ -638,15 +599,9 @@ where
         }));
     }
 
-    // Tag autocommit connections with a unique monotonic handle ID before starting
-    // the read snapshot so reopened connections (even on WAL DBs with data_version 2
-    // or reused heap addresses) never false-hit Tier 1. Non-autocommit transactions
-    // stay uncached in Tier 1 so rolled-back writes can never poison it.
-    let conn_id = was_autocommit.then(|| connection_id(db).ok()).flatten();
-
-    // Run stamp check, SHA-256 content digest, and raw SQL load inside ONE shared
-    // deferred read transaction so a concurrent writer on another connection cannot
-    // land between the digest and the read.
+    // Run SHA-256 content digest and raw SQL load inside ONE shared deferred read
+    // transaction so a concurrent writer on another connection cannot land between
+    // the digest and the read.
     let snapshot = if was_autocommit {
         Some(Transaction::new_unchecked(
             db,
@@ -657,32 +612,15 @@ where
     };
     let read_conn: &Connection = snapshot.as_deref().unwrap_or(db);
 
-    let stamp = conn_stamp(read_conn)?;
-    let usable_stamp = conn_id.map(|id| (id, stamp.0, stamp.1));
-    if let Some(key) = usable_stamp
-        && let Ok(guard) = history_cache().lock()
-        && let Some(hit) = guard.iter().find(|e| {
-            e.db_path == db_path && e.conn_stamp == Some(key) && (!require_strict || e.value.strict)
-        })
-    {
-        let value = Arc::clone(&hit.value);
-        drop(guard);
-        if let Some(tx) = snapshot {
-            tx.commit()?;
-        }
-        return Ok(CacheStep::Hit(value));
-    }
-
-    // Tier 2: full SHA-256 content digest across every column of the four ledger tables.
+    // Full SHA-256 content digest across every column of the four ledger tables.
     // Survives unrelated writes (such as `workers.last_heartbeat`) while never missing
     // any change to earnings, payouts, rules, or source accounts.
     let digest = content_digest(read_conn)?;
-    if let Ok(mut guard) = history_cache().lock()
-        && let Some(hit) = guard.iter_mut().find(|e| {
+    if let Ok(guard) = history_cache().lock()
+        && let Some(hit) = guard.iter().find(|e| {
             e.db_path == db_path && e.content == digest && (!require_strict || e.value.strict)
         })
     {
-        hit.conn_stamp = usable_stamp;
         let value = Arc::clone(&hit.value);
         drop(guard);
         if let Some(tx) = snapshot {
@@ -698,7 +636,6 @@ where
     Ok(CacheStep::Miss(PendingHistory {
         cache_slot: Some(CacheSlot {
             db_path,
-            conn_stamp: usable_stamp,
             content: digest,
         }),
         raw,
@@ -877,18 +814,6 @@ fn read_lenient_with_meta(conn: &Connection) -> rusqlite::Result<RawHistory> {
         max_rule_day,
         strict: false,
     })
-}
-
-/// Uncached lenient loader matching [`load_lenient_cached`] for callers that need a
-/// report evaluated at a specific `through` day when [`CachedHistory::exact_at`] is false.
-pub fn load_lenient(db: &Connection) -> rusqlite::Result<Ledger> {
-    if !db.is_autocommit() {
-        return read_lenient_with_meta(db).map(|raw| raw.ledger);
-    }
-    let tx = Transaction::new_unchecked(db, TransactionBehavior::Deferred)?;
-    let raw = read_lenient_with_meta(&tx)?;
-    tx.commit()?;
-    Ok(raw.ledger)
 }
 
 /// Strict two-phase cached loader: performs the cache check, SHA-256 digest, and (on miss)
