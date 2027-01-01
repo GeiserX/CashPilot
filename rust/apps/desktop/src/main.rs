@@ -229,8 +229,8 @@ fn run_upgrade_check(json: bool, answer: Option<&Path>, data_dir: Option<&Path>)
 /// - Runs `takeover::run(ctx)` at start under `.takeover.lock`.
 /// - Works on a folder only while no other helper does ([`HelperLock`]), and holds that turn until
 ///   it ends. A second helper changes nothing and tries again with the same pauses.
-/// - Never stops its own OS service job, never launches a window, never writes `helper-version`;
-///   it records itself in `helper-run.json` instead.
+/// - On macOS it removes its own login item only after confirming the app is in the Trash.
+///   It never launches a window and records itself in `helper-run.json` without writing `helper-version`.
 /// - On refusal, idles with exponential backoff (30s -> 60s -> 120s -> 300s cap) rather than
 ///   exiting with FAILURE into a launchd KeepAlive / systemd Restart=always storm.
 /// - Runs the app only while no window has the folder. It gives way to a window, and begins again
@@ -490,6 +490,8 @@ impl Worker {
     }
 }
 
+const DELETE_DATA_NOTICE: &str = "To delete the shared keychain entries, include --delete-shared-keychain in the same command as --delete-data. You cannot add it after the erase. Keep the keys if any other data folder uses them.";
+
 fn run_uninstall_cmd(
     opts: UninstallOptions,
     answer: Option<&Path>,
@@ -504,6 +506,9 @@ fn run_uninstall_cmd(
     };
     if answer.is_some() {
         texts::use_language_of(&app_dir, &system_languages());
+    }
+    if opts.delete_data {
+        println!("{DELETE_DATA_NOTICE}");
     }
     let helper = OsHelperManager::new(&app_dir);
     let report = run_uninstall(&app_dir, &opts, &helper, &OsKeychain, &LiveUninstallHooks);
@@ -577,7 +582,8 @@ where
     // The setup's question writes nothing either: the earlier version may have to stay.
     if matches!(
         cmd,
-        cli::Command::MacVm { .. }
+        cli::Command::UninstallHelp
+            | cli::Command::MacVm { .. }
             | cli::Command::VmGuard { .. }
             | cli::Command::VmEarnerPassword { .. }
             | cli::Command::Check { upgrade: true, .. }
@@ -684,6 +690,14 @@ fn main() -> ExitCode {
         }) => return run_upgrade_check(json, answer.as_deref(), data_dir.as_deref()),
         Ok(cli::Command::Check { json, data_dir, .. }) => {
             return run_check_cmd(json, data_dir.as_deref());
+        }
+        Ok(cli::Command::UninstallHelp) => {
+            println!(
+                "--uninstall-cleanup [--data-dir PATH] [--delete-data [--delete-shared-keychain]]"
+            );
+            println!("Cleanup keeps your data unless you pass --delete-data.");
+            println!("{DELETE_DATA_NOTICE}");
+            return ExitCode::SUCCESS;
         }
         Ok(cli::Command::UninstallCleanup {
             remove_earners,
