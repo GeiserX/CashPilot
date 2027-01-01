@@ -160,52 +160,78 @@ fn resolve_or_create_secret_key(env: &Env, data_dir: &std::path::Path) -> Result
 }
 
 /// Resolve or generate the shared fleet key (`_FILE` > env > `<fleet_dir>/.fleet_key` > generate).
-fn resolve_or_create_fleet_key(
-    env: &Env,
-    fleet_dir: &std::path::Path,
-) -> Result<Option<Secret>, String> {
+/// The error says what is wrong with the file, and never holds its content.
+fn resolve_or_create_fleet_key(env: &Env, fleet_dir: &std::path::Path) -> Result<Secret, String> {
     if let Some(secret) = read_env_secret(env, "CASHPILOT_API_KEY") {
-        return Ok(Some(secret));
+        return Ok(secret);
     }
     let key_path = fleet_dir.join(".fleet_key");
     if let Ok(content) = read_key_file(&key_path) {
         let v = content.trim();
         if !v.is_empty() {
-            return Ok(Some(Secret::new(v.to_owned())));
+            return Ok(Secret::new(v.to_owned()));
         }
     }
     let mut bytes = [0u8; 32];
     SystemRandom::new().fill(&mut bytes).expect("CSPRNG failed");
     let generated = hex::encode(bytes);
-    std::fs::create_dir_all(fleet_dir).map_err(|e| format!("create fleet-key directory: {e}"))?;
+    let path = key_path.display();
+    std::fs::create_dir_all(fleet_dir).map_err(|error| {
+        let folder = fleet_dir.display();
+        if fleet_dir.exists() {
+            format!("{folder} is not a folder")
+        } else {
+            format!("the folder {folder} cannot be created ({error})")
+        }
+    })?;
     match persist_new_key_io(&key_path, &generated) {
-        Ok(()) => Ok(Some(Secret::new(generated))),
+        Ok(()) => Ok(Secret::new(generated)),
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
             // Another container won the create race. Poll exactly as app/fleet_key.py does,
             // because the winner may have created the file before writing its contents.
             for _ in 0..20 {
-                if let Ok(content) = read_key_file(&key_path) {
-                    let value = content.trim();
-                    if !value.is_empty() {
-                        return Ok(Some(Secret::new(value.to_owned())));
-                    }
+                let content = read_key_file(&key_path)
+                    .map_err(|why| format!("{path} exists but cannot be read ({why})"))?;
+                let value = content.trim();
+                if !value.is_empty() {
+                    return Ok(Secret::new(value.to_owned()));
                 }
                 std::thread::sleep(Duration::from_millis(100));
             }
-            Err(format!("create key file {}: {error}", key_path.display()))
+            Err(format!("{path} exists but is empty, so delete it"))
         }
-        Err(error) => Err(format!("create key file {}: {error}", key_path.display())),
+        Err(error) => Err(format!("{path} cannot be read or created ({error})")),
     }
 }
 
-/// Resolve all server Bearer keys from environment/secret files.
-pub fn resolve_bearer_keys(env: &Env, fleet_dir: &std::path::Path) -> Result<BearerKeys, String> {
-    Ok(BearerKeys {
+/// Say once per cause why there is no shared fleet key: the start resolves the keys twice.
+fn report_missing_fleet_key(cause: &str) {
+    static REPORTED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+    let mut reported = REPORTED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if reported.as_deref() != Some(cause) {
+        eprintln!(
+            "ERROR: No shared fleet key: {cause}. The dashboard works, and servers that already \
+             have their own key stay connected, but no new server can join. Give the user of this \
+             container access to the fleet folder, or set CASHPILOT_API_KEY. Then restart this \
+             container, because the key is read only at the start."
+        );
+        *reported = Some(cause.to_owned());
+    }
+}
+
+/// Resolve all server Bearer keys from environment/secret files. Without a shared fleet key
+/// the server still starts, as 3.x did, and no worker can use that key.
+pub fn resolve_bearer_keys(env: &Env, fleet_dir: &std::path::Path) -> BearerKeys {
+    BearerKeys {
         readonly: read_env_secret(env, "CASHPILOT_READONLY_API_KEY"),
         admin: read_env_secret(env, "CASHPILOT_ADMIN_API_KEY"),
-        fleet: resolve_or_create_fleet_key(env, fleet_dir)?,
+        fleet: resolve_or_create_fleet_key(env, fleet_dir)
+            .map_err(|cause| report_missing_fleet_key(&cause))
+            .ok(),
         metrics: read_metrics_token(env),
-    })
+    }
 }
 
 /// `CASHPILOT_METRICS_TOKEN` as 3.x reads it (`app/metrics.py:35`): any non-empty value is
@@ -391,7 +417,7 @@ pub fn bind_worker_caller(
     store: Arc<ServerStore>,
     jobs: &ServerJobs,
 ) -> Result<(), String> {
-    let bearer = resolve_bearer_keys(env, &settings.common.fleet_dir)?;
+    let bearer = resolve_bearer_keys(env, &settings.common.fleet_dir);
     if let Some(secret) = bearer.fleet.as_ref()
         && !secret.expose().is_empty()
     {
@@ -420,7 +446,7 @@ pub async fn prepare_with_store(
     std::fs::create_dir_all(&data_dir).map_err(|e| format!("create data_dir: {e}"))?;
 
     let secret_key = resolve_or_create_secret_key(env, &data_dir)?;
-    let bearer = resolve_bearer_keys(env, &fleet_dir)?;
+    let bearer = resolve_bearer_keys(env, &fleet_dir);
     let fleet_port = settings.fleet_port.clone().ok().flatten();
 
     let secure_cookie = match settings.secure_cookie {
@@ -753,9 +779,7 @@ mod tests {
             std::fs::write(writer_path, writer_value).unwrap();
         });
 
-        let resolved = resolve_or_create_fleet_key(&Env::default(), dir.path())
-            .unwrap()
-            .unwrap();
+        let resolved = resolve_or_create_fleet_key(&Env::default(), dir.path()).unwrap();
         writer.join().unwrap();
         assert_eq!(resolved.expose(), value);
     }
@@ -776,12 +800,48 @@ mod tests {
     }
 
     #[test]
-    fn fleet_key_write_failure_aborts_key_resolution() {
+    fn a_generated_fleet_key_is_kept_for_the_next_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let fleet_dir = dir.path().join("fleet");
+        let first = resolve_or_create_fleet_key(&Env::default(), &fleet_dir).unwrap();
+        assert!(first.expose().len() > 20);
+        let again = resolve_or_create_fleet_key(&Env::default(), &fleet_dir).unwrap();
+        assert_eq!(again.expose(), first.expose());
+    }
+
+    #[test]
+    fn a_fleet_key_that_cannot_be_used_leaves_the_server_without_one() {
         let dir = tempfile::tempdir().unwrap();
         let blocked = dir.path().join("fleet-file");
         std::fs::write(&blocked, b"not a directory").unwrap();
-        let error = resolve_or_create_fleet_key(&Env::default(), &blocked).unwrap_err();
-        assert!(error.contains("fleet-key directory"), "{error}");
+        let empty = dir.path().join("empty");
+        std::fs::create_dir(&empty).unwrap();
+        std::fs::write(empty.join(".fleet_key"), b" \n").unwrap();
+        let mut cases = vec![
+            (blocked.join("fleet"), "cannot be created"),
+            (blocked, "is not a folder"),
+            (empty, "exists but is empty, so delete it"),
+        ];
+        // A folder in place of the file fails to read for every user, root included.
+        if cfg!(unix) {
+            let unreadable = dir.path().join("unreadable");
+            std::fs::create_dir_all(unreadable.join(".fleet_key")).unwrap();
+            cases.push((unreadable, "exists but cannot be read (not a regular file)"));
+        }
+        for (fleet_dir, cause) in cases {
+            let error = resolve_or_create_fleet_key(&Env::default(), &fleet_dir).unwrap_err();
+            assert!(error.contains(cause), "{error}");
+            assert!(!error.contains("File exists"), "{error}");
+
+            let admin = Env::from_pairs([("CASHPILOT_ADMIN_API_KEY", "fixture-admin")]);
+            let keys = super::resolve_bearer_keys(&admin, &fleet_dir);
+            assert!(keys.fleet.is_none(), "{cause}");
+            assert!(keys.admin.is_some(), "the other keys still work");
+
+            let set = Env::from_pairs([("CASHPILOT_API_KEY", "fixture-fleet")]);
+            let keys = super::resolve_bearer_keys(&set, &fleet_dir);
+            assert_eq!(keys.fleet.unwrap().expose(), "fixture-fleet");
+        }
     }
 
     #[test]
