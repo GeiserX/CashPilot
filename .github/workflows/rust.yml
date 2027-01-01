@@ -147,6 +147,16 @@ jobs:
       - name: Run documentation tests
         run: cargo test --workspace --doc --locked
 
+      # Desktop runs this image as its fence helper and its activity probe.
+      - name: Compare the published helper image with the recorded Python answers
+        if: runner.os == 'Linux'
+        run: |
+          helpers() { cargo test --locked -p cashpilot-desktop-start --test published_helpers -- --ignored --nocapture "$@"; }
+          # The runner starts with nftables only, as a new Linux does. That test goes first.
+          helpers only_nftables
+          sudo modprobe -a iptable_mangle iptable_nat ip6table_mangle
+          helpers --skip only_nftables
+
       - name: Check the localized dashboard adapter against the shared UI
         run: |
           cargo clippy --locked -p cashpilot-dashboard --features view,cashpilot-ui/ssr --all-targets -- -D warnings

@@ -15,14 +15,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
-/// Byte-for-byte copy of CashPilot's `app/procnet.py` (`internal/activity/docker.go:24-25`).
-pub const PROCNET_SCRIPT: &str = include_str!("../../../../app/procnet.py");
-
-/// Helper container image pinned by multi-arch digest. The same tag as Go
-/// (`internal/activity/docker.go:29`), aligned to the repo-wide pin that
-/// `tests/test_image_pins.py` keeps consistent across the Dockerfiles.
-pub const HELPER_IMAGE: &str =
-    "python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b";
+/// The published worker, whose own program reads the connections (`cashpilot-worker
+/// activity-probe`). The LAN fence uses the same image, so nothing else is downloaded.
+pub const HELPER_IMAGE: &str = "drumsergio/cashpilot-worker:4.0.7@sha256:6b5b8dfc1c97fde73abab8dca07c4048a70a72ed5eea6cef6049dfa2a194d2af";
 
 pub const WINDOW_SECONDS: i64 = 300;
 pub const PROBE_SNAPSHOTS: i32 = 5;
@@ -520,9 +515,8 @@ pub fn probe_config(spec: &ProbeSpec) -> Result<ProbeContainerConfig, String> {
     Ok(ProbeContainerConfig {
         image: HELPER_IMAGE.to_owned(),
         entrypoint: vec![
-            "python".to_owned(),
-            "-c".to_owned(),
-            PROCNET_SCRIPT.to_owned(),
+            "/app/cashpilot-worker".to_owned(),
+            "activity-probe".to_owned(),
         ],
         env,
         user: "65534:65534".to_owned(),

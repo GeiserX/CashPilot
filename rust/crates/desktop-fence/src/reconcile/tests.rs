@@ -1,3 +1,5 @@
+mod hold;
+
 use super::*;
 use crate::docker::{
     fake::{Container, FakeDocker},
@@ -27,6 +29,8 @@ struct Io {
     connect_fails: AtomicBool,
     replaced: AtomicBool,
     fail: AtomicBool,
+    /// What the helper answers instead of its usual result.
+    answer: Mutex<Option<Result<String, HelperError>>>,
     remembered: AtomicBool,
     foreign: AtomicBool,
     trace: Mutex<Vec<String>>,
@@ -152,13 +156,16 @@ impl FenceIo for Io {
         }
         ready(Ok(()))
     }
-    fn helper(&self, s: HelperSpec) -> BoxFuture<'_, Result<String, String>> {
+    fn helper(&self, s: HelperSpec) -> BoxFuture<'_, Result<String, HelperError>> {
         self.look("helper");
         self.note(if s.env.contains(&"FENCE_FILTER=1".to_string()) {
             "apply"
         } else {
             "reduce"
         });
+        if let Some(answer) = self.answer.lock().unwrap().clone() {
+            return ready(answer);
+        }
         ready(Ok(format!(
             r#"{{"ok":{},"backend":"nft","error":""}}"#,
             !self.fail.load(SeqCst)

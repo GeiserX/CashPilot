@@ -9,7 +9,7 @@ use cashpilot_desktop_fence::lanfence::{
     FENCE_HELPER_NAME, FENCE_HELPER_TIMEOUT, FENCE_LABEL, FENCE_LABEL_VALUE, FENCE_PROBE_LABEL,
     HELPER_GRACE, HelperSpec, HelperState, NetworkCreate, ROLE_TUNNEL, helper_busy, tunnel_entry,
 };
-use cashpilot_desktop_fence::reconcile::{FenceIo, Network};
+use cashpilot_desktop_fence::reconcile::{FenceIo, HelperError, Network};
 use cashpilot_desktop_services::image_updates::{app_dir_of, update_config_locked};
 use cashpilot_docker_engine::fence::OneShot;
 use serde_json::{Value, json};
@@ -301,10 +301,13 @@ impl FenceIo for LiveFence {
         })
     }
 
-    fn helper(&self, spec: HelperSpec) -> BoxFuture<'_, Result<String, String>> {
+    fn helper(&self, spec: HelperSpec) -> BoxFuture<'_, Result<String, HelperError>> {
         Box::pin(async move {
+            let not_run = |why| HelperError { ran: false, why };
             // The shutdown waits until the helper is removed.
-            let work = self.app()?.running().begin()?;
+            let app = self.app().map_err(not_run)?;
+            let work = app.running().begin().map_err(not_run)?;
+            let started = Arc::new(AtomicBool::new(false));
             let one = OneShot {
                 name: FENCE_HELPER_NAME,
                 label: (FENCE_PROBE_LABEL, "fence"),
@@ -312,10 +315,14 @@ impl FenceIo for LiveFence {
                 limit: FENCE_HELPER_TIMEOUT,
                 patience: FENCE_HELPER_TIMEOUT + HELPER_GRACE,
                 in_use,
+                started: Arc::clone(&started),
             };
             let on = self.on().clone();
             let ran = self.docker.engine.run_one_shot(one, &on, work).await;
-            ran.map_err(|e: ContainerError| e.to_string())
+            ran.map_err(|e: ContainerError| HelperError {
+                ran: started.load(Ordering::SeqCst),
+                why: e.to_string(),
+            })
         })
     }
 
