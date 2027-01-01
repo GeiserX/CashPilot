@@ -239,6 +239,8 @@ This section is for the app from [cashpilot.club/download](https://cashpilot.clu
 
 **Leaving for good:** cash out at each provider first. Your balance stays there, not in the app.
 
+**If this computer is joined to a server,** leave the server first. In **Settings**, under **How this computer runs**, choose **Switch to Run everything here**, and confirm. This works without the server too. Then remove this computer on the **Fleet** page of the server, because its row stays there.
+
 **Earners in Docker:** they are containers, and they run on when you quit or remove the app. Remove each of them in the app first, or use the option `--remove-all-desktop-containers` below. It removes the containers of every CashPilotClub Desktop on this computer's Docker, and no others. Their volumes and images stay, and so do the Docker network `cashpilot-isolated` and its firewall rules.
 
 ### macOS
