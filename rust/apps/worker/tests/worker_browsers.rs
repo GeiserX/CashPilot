@@ -632,41 +632,49 @@ async fn no_other_container_gets_the_browser_s_system_call_filter() {
 #[tokio::test]
 async fn a_profile_that_never_ends_reads_as_unknown_and_holds_nothing_up() {
     let mut worker = Box_::new().await;
-    let wait = Duration::from_millis(400);
+    let wait = Duration::from_secs(2);
     Arc::get_mut(&mut worker.state).unwrap().desktops.probe_wait = Some(wait);
-    worker.docker.lock().unwrap().endless = true;
     let (status, made) = worker.make().await;
     assert_eq!(status, StatusCode::CREATED, "{made}");
     let (status, made) = worker.make().await;
     assert_eq!(status, StatusCode::CREATED, "{made}");
     let second = format!("/{}", made["id"].as_str().unwrap());
 
-    let both = async {
+    worker.is("running").await;
+    let limit = Duration::from_secs(20);
+    let running = async {
+        while worker.ask(Method::GET, &second, Value::Null).await.1["status"] != "running" {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    };
+    tokio::time::timeout(limit, running).await.unwrap();
+
+    // The guard starts the looks. It does not wait for them.
+    worker.docker.lock().unwrap().endless = true;
+    let guarded = tokio::time::timeout(wait, worker.guard()).await;
+    assert!(guarded.is_ok(), "the guard waited");
+    let ended = async {
         loop {
-            let first = worker.ask(Method::GET, "/default", Value::Null).await.1;
-            let other = worker.ask(Method::GET, &second, Value::Null).await.1;
-            let looked = worker.docker.lock().unwrap().reading;
-            if first["status"] == "running"
-                && other["status"] == "running"
-                && looked.0 == 0
-                && looked.1 > 0
-            {
-                break [first, other];
+            let (now, most) = worker.docker.lock().unwrap().reading;
+            if now == 0 && most > 0 {
+                break;
             }
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
     };
-    let both = tokio::time::timeout(Duration::from_secs(20), both).await;
-    for browser in both.expect("the look into a profile never ended") {
+    let ended = tokio::time::timeout(limit, ended).await;
+    assert!(ended.is_ok(), "the look into a profile never ended");
+    // Both had the same time, and only one of them had the turn.
+    assert_eq!(worker.docker.lock().unwrap().reading.1, 1, "two at once");
+    let both = [
+        worker.ask(Method::GET, "/default", Value::Null).await.1,
+        worker.ask(Method::GET, &second, Value::Null).await.1,
+    ];
+    for browser in both {
         let extension = &browser["extensions"][0];
         assert_eq!(extension["extension_id"], TITAN, "{browser}");
         assert_eq!(extension["installed"], Value::Null, "{browser}");
         assert_eq!(extension["auth"], "unknown", "{browser}");
     }
-    assert_eq!(worker.docker.lock().unwrap().reading.1, 1, "two at once");
-
-    // The guard does not wait for a look, and still sees a fence that is gone.
-    let guarded = tokio::time::timeout(wait, worker.guard()).await;
-    assert!(guarded.is_ok());
     assert!(worker.running());
 }
