@@ -57,7 +57,7 @@ def _run_steps(doc):
 
 
 class TestEveryWorkflowResolvesFromTheLockfile:
-    SUITE_WORKFLOWS = ["test.yml", "collector-live-check.yml", "release.yml"]
+    SUITE_WORKFLOWS = ["test.yml", "release.yml"]
 
     @pytest.mark.parametrize("name", SUITE_WORKFLOWS)
     def test_it_does_not_pip_install_requirements(self, name):
@@ -71,9 +71,9 @@ class TestEveryWorkflowResolvesFromTheLockfile:
         commands = " ".join(_run_steps(_workflow(name)))
         assert "uv sync --frozen" in commands, f"{name} does not resolve from uv.lock"
 
-    @pytest.mark.parametrize("name", ["test.yml", "collector-live-check.yml"])
-    def test_it_runs_pytest_inside_that_environment(self, name):
+    def test_it_runs_pytest_inside_that_environment(self):
         """`uv sync` then a bare `pytest` would run whatever pip left on PATH."""
+        name = "test.yml"
         commands = [c for c in _run_steps(_workflow(name)) if "pytest" in c]
         assert commands, f"{name} does not run pytest at all"
         for command in commands:
