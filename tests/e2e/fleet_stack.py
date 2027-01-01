@@ -120,6 +120,8 @@ class Stack:
         self.containers = {"ui": "cashpilot-ui"}
         self.containers |= {n: "cashpilot-worker" + (f"-{n}" if n > 1 else "") for n in workers}
         self.worker_env: dict[int, dict[str, str]] = {n: {} for n in workers}
+        # The image of each role. fleet_mixed.py puts released ones in their place.
+        self.images = dict(IMAGES)
         self.extra: list[str] = []
         self.folder = None
 
@@ -169,8 +171,8 @@ class Stack:
     def _compose(self, *command: object, check: bool = True) -> None:
         """Run Compose with docker-compose.yml and, over it, the images and workers of this stack."""
         services = {
-            "cashpilot-ui": {"image": IMAGES["server"], "environment": {"CASHPILOT_UPDATE_CHECK": "false"}},
-            "cashpilot-socket-proxy": {"image": IMAGES["socket-proxy"]},
+            "cashpilot-ui": {"image": self.images["server"], "environment": {"CASHPILOT_UPDATE_CHECK": "false"}},
+            "cashpilot-socket-proxy": {"image": self.images["socket-proxy"]},
         }
         volumes = {}
         for number, name in self.workers.items():
@@ -178,9 +180,9 @@ class Stack:
                 "CASHPILOT_WORKER_NAME": name,
                 "CASHPILOT_EGRESS_DETECT": "off",
                 "CASHPILOT_ISOLATION": self.isolation,
-                "CASHPILOT_HELPER_IMAGE": IMAGES["worker"],
+                "CASHPILOT_HELPER_IMAGE": self.images["worker"],
             }
-            service = {"image": IMAGES["worker"], "environment": settings | self.worker_env[number]}
+            service = {"image": self.images["worker"], "environment": settings | self.worker_env[number]}
             if number > 1:
                 service["extends"] = {"file": str(COMPOSE), "service": "cashpilot-worker"}
                 service["container_name"] = self.containers[number]
@@ -205,6 +207,11 @@ class Stack:
         """Give a worker these extra settings and recreate its container, as an owner does."""
         self.worker_env[number] = settings
         self._compose("up", "--detach", "--no-deps", self.containers[number])
+
+    def use(self, who, images: dict[str, str]) -> None:
+        """Take these images and recreate only this container, as an update of one of them does."""
+        self.images |= images
+        self._compose("up", "--detach", "--no-deps", self.containers.get(who, who))
 
     def start(self, who) -> None:
         docker("start", self.containers[who])

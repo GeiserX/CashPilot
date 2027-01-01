@@ -650,8 +650,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      # The fleet-pairing job below takes minutes, so a pull request runs it only when the
-      # code of the server, the worker or the proxy changed. A push always runs it.
+      # The fleet jobs below take minutes, so a pull request runs them only when the
+      # code of the server, the worker or the proxy changed. A push always runs them.
       - name: Did the server, worker or proxy code change?
         id: fleet
         working-directory: .
@@ -807,6 +807,26 @@ jobs:
       - name: Pair a worker with its server over pinned TLS
         working-directory: .
         run: python3 -B tests/e2e/fleet_pairing.py "$RUNNER_TEMP/programs"
+
+  # An update from the last release, one container at a time: a released worker with the new socket
+  # proxy, and the new worker with the released one. An earner runs on and can be managed in every
+  # step. About 5 minutes. No secrets, and the runner is thrown away afterwards.
+  fleet-mixed:
+    needs: [dedup, images]
+    if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' && needs.images.result == 'success' && needs.images.outputs.fleet == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fleet-programs-linux-amd64
+          path: ${{ runner.temp }}/programs
+      - name: Run released and new images side by side
+        working-directory: .
+        run: python3 -B tests/e2e/fleet_mixed.py "$RUNNER_TEMP/programs"
 
   # The live view of a managed browser: the shipped docker-compose.yml with the fence on, a worker,
   # and Chrome in its container, used through the dashboard by a second Chrome. About 22 minutes,

@@ -1,4 +1,4 @@
-"""The CI job that pairs a worker with its server runs when their code changes, and not for docs."""
+"""The CI jobs with a real fleet run when its code changes, and not for docs."""
 
 from __future__ import annotations
 
@@ -43,6 +43,7 @@ def _decide(repo: Path, event: str, *changed: str) -> str:
         ("rust/packaging/docker/Dockerfile.worker", True),
         ("docker-compose.yml", True),
         ("tests/e2e/fleet_pairing.py", True),
+        ("tests/e2e/fleet_mixed.py", True),
         ("docs/fleet-transport.md", False),
         ("rust/apps/server/README.md", False),
         ("rust/apps/desktop/src/main.rs", False),
@@ -63,8 +64,10 @@ def test_a_push_always_runs_it(tmp_path):
     assert _decide(tmp_path / "repo", "push", "docs/fleet-transport.md") == "changed=true"
 
 
-def test_the_job_gets_the_programs_of_this_run_and_no_secret():
-    job = JOBS["fleet-pairing"]
+@pytest.mark.parametrize("name", ["pairing", "mixed"])
+def test_the_job_gets_the_programs_of_this_run_and_no_secret(name):
+    job = JOBS[f"fleet-{name}"]
+    assert f"tests/e2e/fleet_{name}.py" in job["steps"][-1]["run"]
     assert "needs.images.outputs.fleet == 'true'" in job["if"]
     assert JOBS["images"]["outputs"]["fleet"] == "${{ steps.fleet.outputs.changed }}"
     kept = next(s["with"] for s in JOBS["images"]["steps"] if s.get("uses", "").startswith("actions/upload-artifact"))
