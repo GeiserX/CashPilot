@@ -664,8 +664,30 @@ pub(crate) struct Outgoing {
     pub tls: Option<rustls::ClientConfig>,
 }
 
-/// List a call to this worker and read its pin. Listing comes first, so a worker that is
-/// removed or pinned in between ends the call.
+/// List a call to this worker and read its pin. Every read comes after the listing it belongs
+/// to, so a worker that is removed or pinned in between ends the call.
+fn list_call(
+    links: &Links,
+    worker_id: i64,
+    stream: bool,
+    read: impl Fn() -> Result<Option<String>, String>,
+) -> Result<(Registered, Option<String>), String> {
+    loop {
+        let registered = links.out.register(owner(worker_id));
+        let pin = read()?;
+        if pin.is_some() || !stream {
+            return Ok((registered, pin));
+        }
+        let registered = links.plain_streams.register(owner(worker_id));
+        if read()?.is_none() {
+            return Ok((registered, None));
+        }
+        // Pinned between the two reads: start again with the other list.
+    }
+}
+
+/// How to call this worker now. With `stream`, a call over plain HTTP ends when the worker gets
+/// pinned.
 pub(crate) async fn outgoing(
     store: &ServerStore,
     worker_id: i64,
@@ -678,15 +700,7 @@ pub(crate) async fn outgoing(
             .map(|row| row.pin)
             .map_err(|err| format!("the worker's pin cannot be read: {err}"))
     };
-    let mut registered = links.out.register(owner(worker_id));
-    let mut pin = read()?;
-    if pin.is_none() && stream {
-        registered = links.plain_streams.register(owner(worker_id));
-        pin = read()?;
-        if pin.is_some() {
-            registered = links.out.register(owner(worker_id));
-        }
-    }
+    let (registered, pin) = list_call(&links, worker_id, stream, read)?;
     let Some(pin) = pin else {
         return Ok(Outgoing {
             registered,
@@ -1143,6 +1157,28 @@ mod tests {
                 "{ms} ms"
             );
         }
+    }
+
+    #[test]
+    fn a_stream_never_misses_that_its_worker_was_closed_while_it_was_listed() {
+        let fleet = Fleet::new("one");
+        let links = links(&fleet.store);
+        let reads = std::cell::Cell::new(0);
+        // The worker gets its pin after the first read. Right after the second one, the owner
+        // replaces that pin, and everything that is open to the worker ends.
+        let read = || {
+            reads.set(reads.get() + 1);
+            Ok(match reads.get() {
+                1 => None,
+                2 => {
+                    links.out.close(&owner(1));
+                    Some("old".to_owned())
+                }
+                _ => Some("new".to_owned()),
+            })
+        };
+        let (registered, pin) = list_call(&links, 1, true, read).unwrap();
+        assert!(registered.is_closed() || pin.as_deref() == Some("new"));
     }
 
     #[test]

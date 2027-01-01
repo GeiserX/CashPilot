@@ -2,6 +2,7 @@ use std::net::IpAddr;
 
 use axum::http::HeaderMap;
 use cashpilot_collectors_live::{HttpClient, HttpError};
+use cashpilot_fleet_tls::connections::Registered;
 use cashpilot_server_auth::request_messages;
 use cashpilot_store_server::ServerStore;
 use serde_json::{Value, json};
@@ -11,7 +12,6 @@ use crate::{metadata_routes::tr, placement};
 
 pub(super) struct ProbeTarget {
     pub worker_id: i64,
-    pub pinned: bool,
     pub url: String,
     pub encrypted_key: Option<String>,
     pub info: Option<String>,
@@ -64,7 +64,13 @@ impl ProbeTarget {
         if !online {
             return Err(msg("api.worker_offline"));
         }
-        if self.pinned {
+        let failure = || msg("api.worker_communication_failed");
+        // Read the pin now: the worker can be pinned since its row was read. Listed as a stream,
+        // the call over plain HTTP also ends when that happens before the key is sent.
+        let way = crate::fleet_links::outgoing(store, self.worker_id, true)
+            .await
+            .map_err(|_| failure())?;
+        if way.tls.is_some() {
             // Its key travels over pinned TLS only.
             let answer = crate::worker_proxy::proxy_to_worker(
                 store,
@@ -110,23 +116,24 @@ impl ProbeTarget {
             ("Authorization", auth.as_str()),
             ("Accept-Language", request_messages(headers).locale()),
         ];
-        let failure = || msg("api.worker_communication_failed");
-        let answer = client
-            .get_pinned(&endpoint, &request_headers, ip)
-            .await
-            .map_err(|error| match error {
-                HttpError::Timeout => concat!(
-                    "The worker did not answer within 5 s. ",
-                    "It may still be working on it; check the worker."
-                )
-                .to_owned(),
-                HttpError::Protocol(_) => concat!(
-                    "The connection to the worker dropped before it answered. ",
-                    "It may still be working on it; check the worker."
-                )
-                .to_owned(),
-                _ => failure(),
-            })?;
+        let answer = tokio::select! {
+            biased;
+            () = Registered::wait(way.registered.watch()) => return Err(failure()),
+            answer = client.get_pinned(&endpoint, &request_headers, ip) => answer,
+        };
+        let answer = answer.map_err(|error| match error {
+            HttpError::Timeout => concat!(
+                "The worker did not answer within 5 s. ",
+                "It may still be working on it; check the worker."
+            )
+            .to_owned(),
+            HttpError::Protocol(_) => concat!(
+                "The connection to the worker dropped before it answered. ",
+                "It may still be working on it; check the worker."
+            )
+            .to_owned(),
+            _ => failure(),
+        })?;
         match answer.status {
             401 => Err(msg("api.worker_refused_our_key")),
             status if status >= 400 => Err(refusal(status, &answer.json())),
@@ -331,5 +338,89 @@ mod tests {
             let parsed = Url::parse(raw).unwrap();
             assert_eq!(status_endpoint(&parsed), expected, "raw={raw}");
         }
+    }
+
+    /// A worker with its key, and a port of this machine that hands over what it got first.
+    /// The address rules refuse loopback, so this needs the address of a real interface.
+    fn worker_on_a_port(
+        store: &ServerStore,
+        answers: bool,
+    ) -> (ProbeTarget, std::sync::mpsc::Receiver<Vec<u8>>) {
+        use std::io::Read;
+        let route = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+        route.connect("192.0.2.1:9").unwrap();
+        let ip = route.local_addr().unwrap().ip();
+        let port = std::net::TcpListener::bind((ip, 0)).unwrap();
+        let url = format!("http://{}", port.local_addr().unwrap());
+        let (tx, got) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut io, _) = port.accept().unwrap();
+            let mut first = vec![0; 4096];
+            let n = io.read(&mut first).unwrap_or(0);
+            first.truncate(n);
+            tx.send(first).ok();
+            if !answers {
+                // Keep the caller waiting until it gives up.
+                io.read_to_end(&mut Vec::new()).ok();
+            }
+        });
+        let key = store.fernet().encrypt_value("the-worker-key").unwrap();
+        store.with_connection(|conn| {
+            conn.execute(
+                "INSERT INTO workers (id, client_id, name, url, api_key_enc, key_confirmed) \
+                 VALUES (1, 'cid', 'box', ?1, ?2, 1)",
+                [&url, &key],
+            )
+            .unwrap();
+        });
+        let target = ProbeTarget {
+            worker_id: 1,
+            url,
+            encrypted_key: Some(key),
+            info: None,
+        };
+        (target, got)
+    }
+
+    async fn probe(target: &ProbeTarget, store: &ServerStore) -> Result<(), String> {
+        let client = HttpClient::new(std::time::Duration::from_secs(5));
+        target
+            .probe(true, "cid", store, &client, &HeaderMap::new())
+            .await
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_worker_pinned_after_its_row_was_read_never_gets_its_key_over_plain_http() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), Default::default()).unwrap();
+        let (target, got) = worker_on_a_port(&store, true);
+        store.with_connection(|conn| {
+            conn.execute(
+                "INSERT INTO worker_identities (worker_id, endpoint_id) VALUES (1, ?1)",
+                ["a".repeat(64)],
+            )
+            .unwrap();
+        });
+        probe(&target, &store).await.unwrap_err();
+        let first = got.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        // The first byte of a TLS handshake.
+        assert_eq!(first.first(), Some(&0x16));
+        assert!(!String::from_utf8_lossy(&first).contains("the-worker-key"));
+    }
+
+    #[tokio::test]
+    async fn a_probe_over_plain_http_ends_when_its_worker_is_removed_or_pinned() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), Default::default()).unwrap();
+        let (target, _got) = worker_on_a_port(&store, false);
+        let started = std::time::Instant::now();
+        let close = async {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            crate::fleet_links::close_worker(&store, 1);
+        };
+        let (answer, ()) = tokio::join!(probe(&target, &store), close);
+        answer.unwrap_err();
+        assert!(started.elapsed() < std::time::Duration::from_secs(3));
     }
 }
