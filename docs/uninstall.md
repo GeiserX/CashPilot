@@ -239,7 +239,12 @@ This section is for the app from [cashpilot.club/download](https://cashpilot.clu
 
 **Leaving for good:** cash out at each provider first. Your balance stays there, not in the app.
 
-**If this computer is joined to a server,** leave the server first. In **Settings**, under **How this computer runs**, choose **Switch to Run everything here**, and confirm. This works without the server too. Then remove this computer on the **Fleet** page of the server, because its row stays there. If you want to join the same server again later, this step is necessary: the server refuses this computer until its old row is gone.
+**If this computer is joined to a server,** what you do depends on the way you choose:
+
+- **For a while:** stay joined, and keep the row of this computer on the **Fleet** page of the server. The server shows that the computer has stopped reporting. When you install and open the app again, it goes on reporting.
+- **For good:** leave the server first. In **Settings**, under **How this computer runs**, choose **Switch to Run everything here**, and confirm. This works without the server too. Then press **Remove** on the row of this computer on the **Fleet** page, because the row stays there. **Remove** also deletes the Activity history of this computer on the server.
+
+If you left the server and want to join it again later, its old row must be gone first. Until then, the server refuses this computer.
 
 **Earners in Docker:** they are containers, and they run on when you quit or remove the app. Remove each of them in the app first, or use the option `--remove-all-desktop-containers` below. It removes the containers of every CashPilotClub Desktop on this computer's Docker, and no others. Their volumes and images stay, and so do the Docker network `cashpilot-isolated` and its firewall rules.
 
@@ -275,6 +280,8 @@ rm -f ~/Library/Preferences/com.wails.cashpilot-desktop.plist \
 brew uninstall --cask cashpilotclub        # for a while: your data and the keys stay
 brew uninstall --cask --zap cashpilotclub  # for good: the data folder goes to the Trash
 ```
+
+`--zap` knows only the data folder in the table above. If your data are in another folder, do not use `--zap`: your data would stay, and the data of another copy could go to the Trash. Run the command under **For good** with `--data-dir "<your folder>"` instead, and then `brew uninstall --cask cashpilotclub`.
 
 If you set up the Secure VM, remove it on the app's **Security** page before you use `--zap`. After `--zap`, empty the Trash to delete the data. The keys stay in the keychain, and the steps for them are below. Both commands also remove Homebrew's trust for the app. To install it again:
 
