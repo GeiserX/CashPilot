@@ -91,7 +91,7 @@ fn links_of(conn: &Connection) -> Arc<Links> {
 }
 
 fn links(store: &ServerStore) -> Arc<Links> {
-    store.with_connection(|conn| links_of(conn))
+    store.with_connection(links_of)
 }
 
 #[derive(Default)]
