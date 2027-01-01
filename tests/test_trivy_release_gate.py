@@ -836,6 +836,13 @@ def test_weekly_jobs_skip_the_browser_image_until_its_first_tag(tmp_path):
             assert result.returncode == 0, result.stderr
             assert "has no image yet" in result.stdout
             assert (tmp_path / "output").read_text() == ("skip=true\n" if script is out["run"] else "")
+            # Once 4.1.0 is out, a missing image is an error and never a quiet skip.
+            for released in ("v4.1.0", "v4.1.1", "v4.10.0", "v5.0.0"):
+                stub(tmp_path, "gh", f"echo {released}")
+                result = run(tmp_path, script, **hub(tmp_path, status, body), **repo)
+                assert result.returncode != 0, released
+                assert "has no image (answer:" in result.stdout
+            stub(tmp_path, "gh", "echo v4.0.5")
     # With a tag, or without a clear answer, nothing is skipped.
     (tmp_path / "output").write_text("")
     assert run(tmp_path, out["run"], **hub(tmp_path, "200", '{"count":3}'), **repo).returncode == 0
@@ -885,8 +892,12 @@ def test_a_change_to_the_browser_image_is_seen(tmp_path):
         assert out.read_text() == f"changed={changed}\n"
     stub(tmp_path, "git", "exit 128")
     assert run(tmp_path, look, EVENT="pull_request", GITHUB_OUTPUT=str(out)).returncode != 0
-    for path in re.findall(r"(?:rust|\.github)/[\w./-]+", look):
+    paths = re.findall(r"(?:rust|\.github)/[\w./-]+|\.trivyignore", look)
+    for path in paths:
         assert (ROOT / path).exists(), path
+    # What the job builds from and scans with.
+    for needed in ["rust/Cargo.toml", "rust/Cargo.lock", ".github/trivy", ".trivyignore"]:
+        assert needed in paths, needed
 
 
 @pytest.mark.parametrize("version", ["", "v1.2.3", "v1.2.3-rc.1", "invalid"])

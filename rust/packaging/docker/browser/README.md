@@ -13,7 +13,7 @@ exist only as an extension run in it, apart from your own browser and behind the
 | `live-check.sh` | Starts the image from the worker's own create body and tests it |
 
 The viewer relay `cashpilot-vnc-stdio` comes from `rust/crates/viewer-frames`. The display listens
-on a Unix socket that only this relay uses. No network port is open.
+on a Unix socket that only this relay uses. No network port is open, and the health check fails when Chrome's user opens one.
 
 ## Build and test it here
 

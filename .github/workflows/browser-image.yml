@@ -68,7 +68,12 @@ jobs:
           version=${tag#v} series=${tag#v}; series=${series%.*}
           tags=$(.github/scripts/hub-repository.sh "$REPO")
           if [[ "$tags" == missing || "$tags" == 0 ]]; then
-            echo "::notice::$REPO has no image yet: its first release makes one. Nothing to rebuild."
+            first=4.1.0
+            if [ "$(printf '%s\n' "$first" "$version" | sort -V | head -n 1)" = "$first" ]; then
+              echo "::error::$version is out and $REPO has no image (answer: $tags). Is it private, or was it emptied?"
+              exit 1
+            fi
+            echo "::notice::$REPO has no image yet: $first is its first release. Nothing to rebuild."
             exit 0
           fi
           # A release from before this image, or one whose images are not out yet.

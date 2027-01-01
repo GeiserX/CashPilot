@@ -7091,6 +7091,190 @@
     "text": "أموال في الانتظار",
     "source": "ef3f211f1dda"
   },
+  "desktops.add": {
+    "text": "إضافة متصفح",
+    "source": "6e23b25b17fa"
+  },
+  "desktops.auth.expired": {
+    "text": "انتهت صلاحية تسجيل الدخول",
+    "source": "07fd892ef01d"
+  },
+  "desktops.auth.logged_in": {
+    "text": "تم تسجيل الدخول",
+    "source": "ca566c8968e7"
+  },
+  "desktops.auth.logged_out": {
+    "text": "لم يتم تسجيل الدخول",
+    "source": "491fc91cd76e"
+  },
+  "desktops.auth.not_installed": {
+    "text": "غير مثبتة بعد",
+    "source": "f5cf71febb67"
+  },
+  "desktops.auth.unknown": {
+    "text": "حالة تسجيل الدخول غير معروفة",
+    "source": "435feca6301d"
+  },
+  "desktops.auth.until": {
+    "text": "حتى {date}",
+    "source": "30d816026863"
+  },
+  "desktops.check.container": {
+    "text": "حدود الحاوية",
+    "source": "ad9221e849f5"
+  },
+  "desktops.check.network": {
+    "text": "المنفذ إلى الإنترنت",
+    "source": "0edb5d833c97"
+  },
+  "desktops.check.policy": {
+    "text": "قائمة الإضافات",
+    "source": "aab15a06ed00"
+  },
+  "desktops.check.remote_control": {
+    "text": "التحكم عن بُعد",
+    "source": "7fb5d22a1670"
+  },
+  "desktops.check.sandbox": {
+    "text": "صندوق الحماية في Chrome",
+    "source": "5e874a83c0f6"
+  },
+  "desktops.check.socket_proxy": {
+    "text": "الوصول إلى Docker",
+    "source": "e30754035e9b"
+  },
+  "desktops.check.unknown": {
+    "text": "فحص آخر",
+    "source": "63f234e24b28"
+  },
+  "desktops.checked_at": {
+    "text": "تم الفحص في {date}",
+    "source": "08836c80f926"
+  },
+  "desktops.copy_proof": {
+    "text": "نسخ الإثبات",
+    "source": "61f521698718"
+  },
+  "desktops.delete": {
+    "text": "حذف",
+    "source": "e2d0a54968ea"
+  },
+  "desktops.delete.keep": {
+    "text": "حذف المتصفح مع الاحتفاظ بعمليات تسجيل الدخول",
+    "source": "36cf16c9ba13"
+  },
+  "desktops.delete.profile": {
+    "text": "حذف المتصفح وعمليات تسجيل الدخول فيه",
+    "source": "06d52b72adf9"
+  },
+  "desktops.delete.profile_note": {
+    "text": "يؤدي حذف عمليات تسجيل الدخول إلى تسجيل خروجك من كل المواقع في هذا المتصفح. لا يمكن التراجع عن ذلك.",
+    "source": "4a7739fad432"
+  },
+  "desktops.empty": {
+    "text": "لا توجد متصفحات بعد. بعض خدمات الكسب متاحة فقط كإضافة للمتصفح. أضف متصفحًا لتشغيلها هنا، بمعزل عن المتصفح الذي تستخدمه بنفسك.",
+    "source": "27058cc846bc"
+  },
+  "desktops.extensions.none": {
+    "text": "لا توجد إضافات بعد",
+    "source": "b90dfcf44190"
+  },
+  "desktops.heading": {
+    "text": "المتصفحات",
+    "source": "10dc53cfb5ca"
+  },
+  "desktops.outcome.degraded": {
+    "text": "أضعف",
+    "source": "a28cf8f19b21"
+  },
+  "desktops.outcome.pass": {
+    "text": "سليم",
+    "source": "565339bc4d33"
+  },
+  "desktops.outcome.unfenced": {
+    "text": "فشل",
+    "source": "031a8f0f659d"
+  },
+  "desktops.outcome.unverified": {
+    "text": "لم يُفحص",
+    "source": "d16948e73a68"
+  },
+  "desktops.posture.degraded": {
+    "text": "خلف الحاجز، تنقص طبقة واحدة",
+    "source": "19d95f904901"
+  },
+  "desktops.posture.fenced_unverified": {
+    "text": "خلف الحاجز، لم يكتمل الفحص",
+    "source": "406e31d36573"
+  },
+  "desktops.posture.proven_safe": {
+    "text": "ثبت أنه آمن",
+    "source": "74270dc07794"
+  },
+  "desktops.posture.unfenced": {
+    "text": "غير آمن",
+    "source": "28446bbe06dd"
+  },
+  "desktops.posture.unverified": {
+    "text": "لم يُفحص بعد",
+    "source": "881d23f6ba57"
+  },
+  "desktops.route.fenced": {
+    "text": "اتصال هذه الآلة نفسها",
+    "source": "069eaf3f6fcb"
+  },
+  "desktops.route.proxy": {
+    "text": "الوكيل {id}",
+    "source": "fdf5ca3f5edc"
+  },
+  "desktops.route.unknown": {
+    "text": "الاتصال غير معروف",
+    "source": "0d57ba725dbc"
+  },
+  "desktops.start": {
+    "text": "تشغيل",
+    "source": "e4bb9f1ece9a"
+  },
+  "desktops.status.error": {
+    "text": "خطأ",
+    "source": "54a0e8c17ebb"
+  },
+  "desktops.status.held": {
+    "text": "موقوف مؤقتًا",
+    "source": "85cd61f8c3c8"
+  },
+  "desktops.status.running": {
+    "text": "قيد التشغيل",
+    "source": "f4ccae29e1bb"
+  },
+  "desktops.status.starting": {
+    "text": "قيد البدء",
+    "source": "aeed4d26bb5f"
+  },
+  "desktops.status.stopped": {
+    "text": "متوقف",
+    "source": "1a4f630ac1b6"
+  },
+  "desktops.status.unknown": {
+    "text": "غير معروف",
+    "source": "b764cdc0eab7"
+  },
+  "desktops.stop": {
+    "text": "إيقاف",
+    "source": "cae7d57bc067"
+  },
+  "desktops.target.label": {
+    "text": "المتصفح",
+    "source": "d31de1a5c5c8"
+  },
+  "desktops.target.new": {
+    "text": "متصفح جديد على {worker}",
+    "source": "fcf6e336cc22"
+  },
+  "desktops.target.option": {
+    "text": "{name} على {worker}",
+    "source": "a6957fd09bd3"
+  },
   "desktops.terms.home_connection_only": {
     "text": "لا تستخدم VPN أو اتصال مركز بيانات مع {name}.",
     "source": "d18569f21ff1"
@@ -7138,6 +7322,30 @@
   "desktops.terms.source": {
     "text": "شروط {name}، قُرئت في {date}",
     "source": "afa06f1f7a8b"
+  },
+  "desktops.unreachable": {
+    "text": "{worker} لا يستجيب، لذلك لا تظهر متصفحاته في القائمة.",
+    "source": "3ed32e300e89"
+  },
+  "desktops.update": {
+    "text": "تحديث Chrome",
+    "source": "59173660c7d4"
+  },
+  "desktops.verify": {
+    "text": "افحص الآن",
+    "source": "2937cffb37ab"
+  },
+  "desktops.view": {
+    "text": "فتح",
+    "source": "ed077f3d8125"
+  },
+  "desktops.viewer.back": {
+    "text": "العودة إلى المتصفحات",
+    "source": "0f2d8b45b8df"
+  },
+  "desktops.viewer.label": {
+    "text": "شاشة {name}",
+    "source": "0e8ee420764e"
   },
   "disclosure.field.account_rules": {
     "text": "ما قواعد الحسابات والحسابات المتعددة؟",

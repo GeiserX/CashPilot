@@ -7091,6 +7091,190 @@
     "text": "Uang yang menunggu",
     "source": "ef3f211f1dda"
   },
+  "desktops.add": {
+    "text": "Tambah browser",
+    "source": "6e23b25b17fa"
+  },
+  "desktops.auth.expired": {
+    "text": "Masa login habis",
+    "source": "07fd892ef01d"
+  },
+  "desktops.auth.logged_in": {
+    "text": "Sudah login",
+    "source": "ca566c8968e7"
+  },
+  "desktops.auth.logged_out": {
+    "text": "Belum login",
+    "source": "491fc91cd76e"
+  },
+  "desktops.auth.not_installed": {
+    "text": "Belum terpasang",
+    "source": "f5cf71febb67"
+  },
+  "desktops.auth.unknown": {
+    "text": "Status login tidak diketahui",
+    "source": "435feca6301d"
+  },
+  "desktops.auth.until": {
+    "text": "sampai {date}",
+    "source": "30d816026863"
+  },
+  "desktops.check.container": {
+    "text": "Batas kontainer",
+    "source": "ad9221e849f5"
+  },
+  "desktops.check.network": {
+    "text": "Jalur ke internet",
+    "source": "0edb5d833c97"
+  },
+  "desktops.check.policy": {
+    "text": "Daftar ekstensi",
+    "source": "aab15a06ed00"
+  },
+  "desktops.check.remote_control": {
+    "text": "Kendali jarak jauh",
+    "source": "7fb5d22a1670"
+  },
+  "desktops.check.sandbox": {
+    "text": "Sandbox Chrome",
+    "source": "5e874a83c0f6"
+  },
+  "desktops.check.socket_proxy": {
+    "text": "Akses Docker",
+    "source": "e30754035e9b"
+  },
+  "desktops.check.unknown": {
+    "text": "Pemeriksaan lain",
+    "source": "63f234e24b28"
+  },
+  "desktops.checked_at": {
+    "text": "Diperiksa {date}",
+    "source": "08836c80f926"
+  },
+  "desktops.copy_proof": {
+    "text": "Salin bukti",
+    "source": "61f521698718"
+  },
+  "desktops.delete": {
+    "text": "Hapus",
+    "source": "e2d0a54968ea"
+  },
+  "desktops.delete.keep": {
+    "text": "Hapus browser, simpan login-nya",
+    "source": "36cf16c9ba13"
+  },
+  "desktops.delete.profile": {
+    "text": "Hapus browser beserta login-nya",
+    "source": "06d52b72adf9"
+  },
+  "desktops.delete.profile_note": {
+    "text": "Menghapus login akan mengeluarkan Anda dari setiap situs di browser ini. Ini tidak dapat dibatalkan.",
+    "source": "4a7739fad432"
+  },
+  "desktops.empty": {
+    "text": "Belum ada browser. Beberapa layanan penghasilan hanya ada sebagai ekstensi browser. Tambahkan browser untuk menjalankannya di sini, terpisah dari browser yang Anda pakai sendiri.",
+    "source": "27058cc846bc"
+  },
+  "desktops.extensions.none": {
+    "text": "Belum ada ekstensi",
+    "source": "b90dfcf44190"
+  },
+  "desktops.heading": {
+    "text": "Browser",
+    "source": "10dc53cfb5ca"
+  },
+  "desktops.outcome.degraded": {
+    "text": "Lebih lemah",
+    "source": "a28cf8f19b21"
+  },
+  "desktops.outcome.pass": {
+    "text": "Baik",
+    "source": "565339bc4d33"
+  },
+  "desktops.outcome.unfenced": {
+    "text": "Gagal",
+    "source": "031a8f0f659d"
+  },
+  "desktops.outcome.unverified": {
+    "text": "Tidak diperiksa",
+    "source": "d16948e73a68"
+  },
+  "desktops.posture.degraded": {
+    "text": "Di balik pagar, satu lapisan tidak ada",
+    "source": "19d95f904901"
+  },
+  "desktops.posture.fenced_unverified": {
+    "text": "Di balik pagar, belum diperiksa sepenuhnya",
+    "source": "406e31d36573"
+  },
+  "desktops.posture.proven_safe": {
+    "text": "Terbukti aman",
+    "source": "74270dc07794"
+  },
+  "desktops.posture.unfenced": {
+    "text": "Tidak aman",
+    "source": "28446bbe06dd"
+  },
+  "desktops.posture.unverified": {
+    "text": "Belum diperiksa",
+    "source": "881d23f6ba57"
+  },
+  "desktops.route.fenced": {
+    "text": "Koneksi mesin ini sendiri",
+    "source": "069eaf3f6fcb"
+  },
+  "desktops.route.proxy": {
+    "text": "Proxy {id}",
+    "source": "fdf5ca3f5edc"
+  },
+  "desktops.route.unknown": {
+    "text": "Koneksi tidak diketahui",
+    "source": "0d57ba725dbc"
+  },
+  "desktops.start": {
+    "text": "Mulai",
+    "source": "e4bb9f1ece9a"
+  },
+  "desktops.status.error": {
+    "text": "Kesalahan",
+    "source": "54a0e8c17ebb"
+  },
+  "desktops.status.held": {
+    "text": "Ditahan",
+    "source": "85cd61f8c3c8"
+  },
+  "desktops.status.running": {
+    "text": "Berjalan",
+    "source": "f4ccae29e1bb"
+  },
+  "desktops.status.starting": {
+    "text": "Sedang dimulai",
+    "source": "aeed4d26bb5f"
+  },
+  "desktops.status.stopped": {
+    "text": "Berhenti",
+    "source": "1a4f630ac1b6"
+  },
+  "desktops.status.unknown": {
+    "text": "Tidak diketahui",
+    "source": "b764cdc0eab7"
+  },
+  "desktops.stop": {
+    "text": "Hentikan",
+    "source": "cae7d57bc067"
+  },
+  "desktops.target.label": {
+    "text": "Browser",
+    "source": "d31de1a5c5c8"
+  },
+  "desktops.target.new": {
+    "text": "Browser baru di {worker}",
+    "source": "fcf6e336cc22"
+  },
+  "desktops.target.option": {
+    "text": "{name} di {worker}",
+    "source": "a6957fd09bd3"
+  },
   "desktops.terms.home_connection_only": {
     "text": "Jangan gunakan VPN atau koneksi pusat data dengan {name}.",
     "source": "d18569f21ff1"
@@ -7138,6 +7322,30 @@
   "desktops.terms.source": {
     "text": "Ketentuan {name}, dibaca pada {date}",
     "source": "afa06f1f7a8b"
+  },
+  "desktops.unreachable": {
+    "text": "{worker} tidak menjawab, jadi browser-nya tidak ditampilkan.",
+    "source": "3ed32e300e89"
+  },
+  "desktops.update": {
+    "text": "Perbarui Chrome",
+    "source": "59173660c7d4"
+  },
+  "desktops.verify": {
+    "text": "Periksa sekarang",
+    "source": "2937cffb37ab"
+  },
+  "desktops.view": {
+    "text": "Buka",
+    "source": "ed077f3d8125"
+  },
+  "desktops.viewer.back": {
+    "text": "Kembali ke browser",
+    "source": "0f2d8b45b8df"
+  },
+  "desktops.viewer.label": {
+    "text": "Layar {name}",
+    "source": "0e8ee420764e"
   },
   "disclosure.field.account_rules": {
     "text": "Apa aturan akun dan multi-akun?",

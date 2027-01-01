@@ -1,6 +1,6 @@
 use crate::{BrowserSpec, SpecError, create_body};
-use serde_json::{Map, Value, json};
-use std::collections::BTreeSet;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// One setting that is not the one the worker created the container with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,7 +33,8 @@ const MUST_BE_EMPTY: [&str; 17] = [
 ];
 
 /// Compares an inspect answer with what `spec` would create. Anything in the list means:
-/// create the container again and keep its volume.
+/// create the container again and keep its volume. Docker drops a memory or process limit that the
+/// host's kernel cannot apply, so such an entry can come back: do not try again and again.
 pub fn drift(inspect: &Value, spec: &BrowserSpec) -> Result<Vec<Drift>, SpecError> {
     let want = create_body(spec)?;
     let want_host = &want["HostConfig"];
@@ -51,6 +52,12 @@ pub fn drift(inspect: &Value, spec: &BrowserSpec) -> Result<Vec<Drift>, SpecErro
 
     check("Image", false, config["Image"] == want["Image"]);
     check("User", true, config["User"] == want["User"]);
+    check(
+        "Entrypoint",
+        true,
+        config["Entrypoint"] == want["Entrypoint"],
+    );
+    check("Cmd", true, is_empty(&config["Cmd"]));
     check("Env", false, start_url_of(config) == start_url_of(&want));
     check(
         "Labels",
@@ -89,11 +96,7 @@ pub fn drift(inspect: &Value, spec: &BrowserSpec) -> Result<Vec<Drift>, SpecErro
             .as_object()
             .is_none_or(|ports| ports.values().all(is_empty)),
     );
-    check(
-        "IpcMode",
-        true,
-        is_empty(&host["IpcMode"]) || host["IpcMode"] == "private",
-    );
+    check("IpcMode", true, host["IpcMode"] == want_host["IpcMode"]);
     check(
         "CgroupnsMode",
         true,
@@ -105,7 +108,14 @@ pub fn drift(inspect: &Value, spec: &BrowserSpec) -> Result<Vec<Drift>, SpecErro
         true,
         !is_empty(&host["MaskedPaths"]) && !is_empty(&host["ReadonlyPaths"]),
     );
-    for field in ["ReadonlyRootfs", "PidsLimit", "ShmSize", "Memory", "Tmpfs"] {
+    for field in [
+        "ReadonlyRootfs",
+        "PidsLimit",
+        "ShmSize",
+        "Memory",
+        "MemorySwap",
+        "Tmpfs",
+    ] {
         check(field, false, host[field] == want_host[field]);
     }
     check(
@@ -159,8 +169,13 @@ fn mounts(value: &Value) -> BTreeSet<String> {
         .into_iter()
         .flatten()
         .map(|mount| {
-            let mut mount: Map<String, Value> = mount.as_object().cloned().unwrap_or_default();
-            mount.retain(|_, value| !is_empty(value));
+            // Sorted here: the worker's build of serde_json keeps the order Docker wrote.
+            let mount: BTreeMap<_, _> = mount
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter(|(_, value)| !is_empty(value))
+                .collect();
             json!(mount).to_string()
         })
         .collect()

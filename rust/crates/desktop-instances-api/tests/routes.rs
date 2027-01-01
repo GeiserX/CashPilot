@@ -187,6 +187,14 @@ async fn a_bad_id_or_body_never_reaches_the_runtime() {
         ("GET", "/UPPER", ""),
         ("POST", "", r#"{"name":"x","image":"evil"}"#),
         ("POST", "", r#"{"name":"x","route":{"via":"host"}}"#),
+        ("POST", "", r#"{"name":"x","route":{"via":"unknown"}}"#),
+        ("PATCH", "/default", r#"{"route":{"via":"host"}}"#),
+        ("PATCH", "/default", r#"{"colour":"red"}"#),
+        (
+            "PUT",
+            "/default/extensions",
+            r#"{"extensions":[],"force":true}"#,
+        ),
     ] {
         let uri = format!("/api/desktops{path}");
         assert_eq!(

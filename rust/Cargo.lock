@@ -989,6 +989,7 @@ version = "4.0.1"
 dependencies = [
  "base64 0.22.1",
  "cashpilot-desktop-instances",
+ "crc32c",
  "rusty-leveldb",
  "serde_json",
  "serde_norway",

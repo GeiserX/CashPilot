@@ -1,22 +1,20 @@
 //! The browsers page, the viewer page and the list to pick a browser from. They only draw: a
 //! button carries its action in `data-action`, and the host's script sends it.
+//!
+//! `can_manage` is whether the signed-in person may change things (an owner or a writer). Without
+//! it no button, no list and no delete part is in the page. The routes check it again.
 #![forbid(unsafe_code)]
 
 use cashpilot_desktop_instances::{
     AuthState, CheckId, CheckOutcome, DesktopInstance, ExtensionState, InstanceStatus, Provider,
-    Route, SecurityPosture, SecurityScorecard,
+    Route, SecurityPosture, SecurityScorecard, is_web_page,
 };
-use cashpilot_i18n::{Catalog, direction, format_message};
+use cashpilot_i18n::{Catalog, direction};
 use chrono::DateTime;
 use leptos::prelude::*;
 use serde_json::{Value, json};
-use std::sync::LazyLock;
 
 pub const CSS: &str = include_str!("desktops.css");
-
-// The English texts, for a host whose catalog does not have them yet.
-static EN: LazyLock<Value> =
-    LazyLock::new(|| serde_json::from_str(include_str!("en.json")).expect("desktops messages"));
 
 /// One worker and what it answered.
 #[derive(Debug, Clone, PartialEq)]
@@ -27,43 +25,38 @@ pub struct WorkerDesktops {
     pub desktops: Option<Vec<DesktopInstance>>,
 }
 
-fn label(messages: &Catalog<'_>, key: &str, params: Value) -> String {
-    if messages.lookup(key).is_some() {
-        messages.t(key, &params)
-    } else {
-        format_message("en", EN[key].as_str().unwrap_or(key), &params)
-    }
-}
-
-fn date(unix: i64) -> String {
-    DateTime::from_timestamp(unix, 0)
-        .map(|at| at.format("%Y-%m-%d %H:%M UTC").to_string())
-        .unwrap_or_default()
+/// `None` for a number that is no date.
+fn date(unix: i64) -> Option<String> {
+    let at = DateTime::from_timestamp(unix, 0)?;
+    Some(at.format("%Y-%m-%d %H:%M UTC").to_string())
 }
 
 /// Every browser of every worker.
-pub fn screen(workers: &[WorkerDesktops], messages: &Catalog<'_>) -> impl IntoView + use<> {
-    let t = |key: &str| label(messages, key, Value::Null);
+pub fn screen(
+    workers: &[WorkerDesktops],
+    can_manage: bool,
+    messages: &Catalog<'_>,
+) -> impl IntoView + use<> {
+    let t = |key: &str| messages.t(key, &Value::Null);
     let many = workers.len() > 1;
     let silent: Vec<_> = workers
         .iter()
         .filter(|worker| worker.desktops.is_none())
         .map(|worker| {
             let params = json!({"worker": worker.worker_name});
-            view! { <p class="cpb-warning" role="status">{label(messages, "desktops.unreachable", params)}</p> }
+            view! { <p class="cpb-warning" role="status">{messages.t("desktops.unreachable", &params)}</p> }
         })
         .collect();
-    let cards: Vec<_> = workers
-        .iter()
-        .flat_map(|worker| {
-            let place = many.then_some(worker.worker_name.as_str());
-            worker
-                .desktops
-                .iter()
-                .flatten()
-                .map(move |desktop| card(worker.worker_id, place, desktop, messages))
-        })
-        .collect();
+    let cards: Vec<_> =
+        workers
+            .iter()
+            .flat_map(|worker| {
+                let place = many.then_some(worker.worker_name.as_str());
+                worker.desktops.iter().flatten().map(move |desktop| {
+                    card(worker.worker_id, place, desktop, can_manage, messages)
+                })
+            })
+            .collect();
     let empty =
         (cards.is_empty() && silent.is_empty()).then(|| view! { <p>{t("desktops.empty")}</p> });
     let locale = messages.locale();
@@ -71,7 +64,9 @@ pub fn screen(workers: &[WorkerDesktops], messages: &Catalog<'_>) -> impl IntoVi
         <main class="cp-browsers" lang=locale dir=direction(locale)>
             <header>
                 <h1>{t("desktops.heading")}</h1>
-                <button type="button" class="btn btn-primary" data-action="add">{t("desktops.add")}</button>
+                {can_manage.then(|| view! {
+                    <button type="button" class="btn btn-primary" data-action="add">{t("desktops.add")}</button>
+                })}
             </header>
             {silent}
             {empty}
@@ -84,23 +79,29 @@ fn card(
     worker_id: i64,
     worker: Option<&str>,
     desktop: &DesktopInstance,
+    can_manage: bool,
     messages: &Catalog<'_>,
 ) -> impl IntoView + use<> {
-    let t = |key: &str| label(messages, key, Value::Null);
+    let t = |key: &str| messages.t(key, &Value::Null);
     let status = match desktop.status {
         InstanceStatus::Stopped => "stopped",
         InstanceStatus::Starting => "starting",
         InstanceStatus::Running => "running",
         InstanceStatus::Held => "held",
         InstanceStatus::Error => "error",
+        InstanceStatus::Unknown => "unknown",
     };
     let running = desktop.status == InstanceStatus::Running;
-    let up = running || desktop.status == InstanceStatus::Starting;
+    // Nobody knows whether the last one runs, so it gets both buttons.
+    let can_stop = matches!(
+        desktop.status,
+        InstanceStatus::Running | InstanceStatus::Starting | InstanceStatus::Unknown
+    );
+    let can_start = !can_stop || desktop.status == InstanceStatus::Unknown;
     let route = match desktop.route {
         Route::Fenced => t("desktops.route.fenced"),
-        Route::Proxy { proxy_id } => {
-            label(messages, "desktops.route.proxy", json!({"id": proxy_id}))
-        }
+        Route::Proxy { proxy_id } => messages.t("desktops.route.proxy", &json!({"id": proxy_id})),
+        Route::Unknown => t("desktops.route.unknown"),
     };
     let extensions = if desktop.extensions.is_empty() {
         view! { <p class="cpb-muted">{t("desktops.extensions.none")}</p> }.into_any()
@@ -129,32 +130,19 @@ fn card(
         .security
         .as_ref()
         .filter(|_| running)
-        .map(|card| shield(card, messages));
-    let (toggle, toggle_text) = if up {
-        ("stop", t("desktops.stop"))
-    } else {
-        ("start", t("desktops.start"))
-    };
-    view! {
-        <article data-worker-id=worker_id data-desktop-id=desktop.id.to_string() aria-label=desktop.name.clone()>
-            <header>
-                <h2 dir="auto">{desktop.name.clone()}</h2>
-                <span class="cpb-state" data-state=status>{t(&format!("desktops.status.{status}"))}</span>
-            </header>
-            <p class="cpb-muted">
-                {worker.map(|name| format!("{name} · "))}
-                {route}
-                {desktop.chrome_version.as_ref().map(|version| format!(" · Chrome {version}"))}
-            </p>
-            {desktop.status_detail.clone().map(|why| view! { <p class="cpb-warning">{why}</p> })}
-            {desktop.warnings.iter().cloned().map(|text| view! { <p class="cpb-warning" role="status">{text}</p> }).collect::<Vec<_>>()}
-            {extensions}
-            {shield}
+        .map(|card| shield(card, can_manage, messages));
+    let actions = can_manage.then(|| {
+        view! {
             <div class="cpb-actions">
                 {running.then(|| view! {
                     <button type="button" class="btn btn-primary" data-action="view">{t("desktops.view")}</button>
                 })}
-                <button type="button" class="btn" data-action=toggle>{toggle_text}</button>
+                {can_start.then(|| view! {
+                    <button type="button" class="btn" data-action="start">{t("desktops.start")}</button>
+                })}
+                {can_stop.then(|| view! {
+                    <button type="button" class="btn" data-action="stop">{t("desktops.stop")}</button>
+                })}
                 {desktop.update_available.then(|| view! {
                     <button type="button" class="btn" data-action="update-image">{t("desktops.update")}</button>
                 })}
@@ -167,6 +155,25 @@ fn card(
                     </button>
                 </details>
             </div>
+        }
+    });
+    view! {
+        <article data-worker-id=worker_id data-desktop-id=desktop.id.to_string() aria-label=desktop.name.clone()>
+            <header>
+                <h2 dir="auto">{desktop.name.clone()}</h2>
+                // i18n-keys: desktops.status.running, desktops.status.stopped, desktops.status.starting, desktops.status.held, desktops.status.error, desktops.status.unknown
+                <span class="cpb-state" data-state=status>{t(&format!("desktops.status.{status}"))}</span>
+            </header>
+            <p class="cpb-muted">
+                {worker.map(|name| format!("{name} · "))}
+                {route}
+                {desktop.chrome_version.as_ref().map(|version| format!(" · Chrome {version}"))}
+            </p>
+            {desktop.status_detail.clone().map(|why| view! { <p class="cpb-warning">{why}</p> })}
+            {desktop.warnings.iter().cloned().map(|text| view! { <p class="cpb-warning" role="status">{text}</p> }).collect::<Vec<_>>()}
+            {extensions}
+            {shield}
+            {actions}
         </article>
     }
 }
@@ -174,23 +181,29 @@ fn card(
 fn sign_in(extension: &ExtensionState, messages: &Catalog<'_>) -> (&'static str, String) {
     let state = match (extension.installed, extension.auth) {
         (Some(false), _) => "not_installed",
-        (_, AuthState::LoggedIn) => "logged_in",
-        (_, AuthState::Expired) => "expired",
-        (_, AuthState::LoggedOut) => "logged_out",
-        (_, AuthState::Unknown) => "unknown",
+        // Without a sign of the extension a sign-in proves nothing.
+        (None, _) | (_, AuthState::Unknown) => "unknown",
+        (Some(true), AuthState::LoggedIn) => "logged_in",
+        (Some(true), AuthState::Expired) => "expired",
+        (Some(true), AuthState::LoggedOut) => "logged_out",
     };
-    let mut text = label(messages, &format!("desktops.auth.{state}"), Value::Null);
-    if let (AuthState::LoggedIn, Some(at)) = (extension.auth, extension.expires_at)
-        && state == "logged_in"
+    // i18n-keys: desktops.auth.not_installed, desktops.auth.unknown, desktops.auth.logged_in, desktops.auth.expired, desktops.auth.logged_out
+    let mut text = messages.t(&format!("desktops.auth.{state}"), &Value::Null);
+    if state == "logged_in"
+        && let Some(at) = extension.expires_at.and_then(date)
     {
-        let until = label(messages, "desktops.auth.until", json!({"date": date(at)}));
+        let until = messages.t("desktops.auth.until", &json!({"date": at}));
         text = format!("{text}, {until}");
     }
     (state, text)
 }
 
-fn shield(card: &SecurityScorecard, messages: &Catalog<'_>) -> impl IntoView + use<> {
-    let t = |key: &str| label(messages, key, Value::Null);
+fn shield(
+    card: &SecurityScorecard,
+    can_manage: bool,
+    messages: &Catalog<'_>,
+) -> impl IntoView + use<> {
+    let t = |key: &str| messages.t(key, &Value::Null);
     let posture = match card.posture {
         SecurityPosture::ProvenSafe => "proven_safe",
         SecurityPosture::FencedUnverified => "fenced_unverified",
@@ -209,6 +222,7 @@ fn shield(card: &SecurityScorecard, messages: &Catalog<'_>) -> impl IntoView + u
                 CheckId::RemoteControl => "remote_control",
                 CheckId::Policy => "policy",
                 CheckId::SocketProxy => "socket_proxy",
+                CheckId::Unknown => "unknown",
             };
             let outcome = match check.outcome {
                 CheckOutcome::Pass => "pass",
@@ -217,33 +231,51 @@ fn shield(card: &SecurityScorecard, messages: &Catalog<'_>) -> impl IntoView + u
                 CheckOutcome::Unfenced => "unfenced",
             };
             view! {
+                // i18n-keys: desktops.check.network, desktops.check.sandbox, desktops.check.container, desktops.check.remote_control, desktops.check.policy, desktops.check.socket_proxy, desktops.check.unknown
                 <dt>{t(&format!("desktops.check.{name}"))}</dt>
                 <dd title=check.detail.clone() data-state=outcome>
+                    // i18n-keys: desktops.outcome.pass, desktops.outcome.unverified, desktops.outcome.degraded, desktops.outcome.unfenced
                     {t(&format!("desktops.outcome.{outcome}"))}
                 </dd>
             }
         })
         .collect();
-    let proof = serde_json::to_string_pretty(card).unwrap_or_default();
-    let checked = label(
-        messages,
-        "desktops.checked_at",
-        json!({"date": date(card.checked_at)}),
-    );
-    view! {
-        <details class="cpb-shield" data-state=posture>
-            <summary>{t(&format!("desktops.posture.{posture}"))}</summary>
-            <dl>{rows}</dl>
-            <p class="cpb-muted">{checked}</p>
+    let checked = date(card.checked_at).map(|at| {
+        let text = messages.t("desktops.checked_at", &json!({"date": at}));
+        view! { <p class="cpb-muted">{text}</p> }
+    });
+    let actions = can_manage.then(|| {
+        let proof = serde_json::to_string_pretty(card).unwrap_or_default();
+        view! {
             <button type="button" class="btn" data-action="verify">{t("desktops.verify")}</button>
             <button type="button" class="btn" data-action="copy-proof" data-proof=proof>
                 {t("desktops.copy_proof")}
             </button>
+        }
+    });
+    view! {
+        <details class="cpb-shield" data-state=posture>
+            // i18n-keys: desktops.posture.proven_safe, desktops.posture.fenced_unverified, desktops.posture.unverified, desktops.posture.degraded, desktops.posture.unfenced
+            <summary>{t(&format!("desktops.posture.{posture}"))}</summary>
+            <dl>{rows}</dl>
+            {checked}
+            {actions}
         </details>
     }
 }
 
-/// The page around noVNC. The host's script draws the screen into `#cpb-screen`.
+/// A path on this site, and the start page for anything else. A browser reads `//host` and
+/// `/\\host` as another site, and drops line breaks and tabs before it looks.
+fn local_path(path: &str) -> &str {
+    let outside = !path.starts_with('/')
+        || path.starts_with("//")
+        || path.contains(|c: char| c == '\\' || c.is_control());
+    if outside { "/" } else { path }
+}
+
+/// The page around noVNC. The host's script draws the screen into `#cpb-screen`. Only for
+/// people who may manage browsers: the host checks that before it draws this. `back` is a path
+/// on this site.
 pub fn viewer(
     worker_id: i64,
     desktop: &DesktopInstance,
@@ -251,15 +283,11 @@ pub fn viewer(
     messages: &Catalog<'_>,
 ) -> impl IntoView + use<> {
     let locale = messages.locale();
-    let name = label(
-        messages,
-        "desktops.viewer.label",
-        json!({"name": desktop.name}),
-    );
+    let name = messages.t("desktops.viewer.label", &json!({"name": desktop.name}));
     view! {
         <main class="cp-browsers cpb-viewer" lang=locale dir=direction(locale)>
             <header>
-                <a href=back.to_owned()>{label(messages, "desktops.viewer.back", Value::Null)}</a>
+                <a href=local_path(back).to_owned()>{messages.t("desktops.viewer.back", &Value::Null)}</a>
                 <h1 dir="auto">{desktop.name.clone()}</h1>
             </header>
             <div
@@ -294,7 +322,7 @@ pub fn provider_notice(
     let lines: Vec<_> = [
         (silent, "desktops.terms.not_addressed"),
         (
-            provider.one_per_household,
+            provider.limited_to_one(),
             "desktops.terms.one_per_household",
         ),
         (
@@ -305,7 +333,7 @@ pub fn provider_notice(
     .into_iter()
     .filter(|(applies, _)| *applies)
     .map(|(_, key)| {
-        let text = label(messages, key, json!({"name": name}));
+        let text = messages.t(key, &json!({"name": name}));
         view! { <p class="cpb-warning">{text}</p> }
     })
     .collect();
@@ -316,10 +344,10 @@ pub fn provider_notice(
     let source = provider
         .terms
         .as_ref()
-        .filter(|terms| terms.source.starts_with("https://"))
+        .filter(|terms| is_web_page(&terms.source))
         .map(|terms| {
             let params = json!({"name": name, "date": terms.checked_on});
-            let text = label(messages, "desktops.terms.source", params);
+            let text = messages.t("desktops.terms.source", &params);
             view! {
                 <p class="cpb-muted">
                     <a href=terms.source.clone() target="_blank" rel="noopener noreferrer">{text}</a>
@@ -332,11 +360,12 @@ pub fn provider_notice(
 /// Where to add the extension of `slug`, and what its provider's terms mean for the owner.
 /// The best browser is chosen already: one that runs and
 /// does not have it, then one that does not run. A value is `<worker>/<browser>`, and
-/// `<worker>/` asks for a new browser there.
+/// `<worker>/` asks for a new browser there. Without `can_manage` only the terms are shown.
 pub fn target(
     workers: &[WorkerDesktops],
     slug: &str,
     provider: &Provider,
+    can_manage: bool,
     messages: &Catalog<'_>,
 ) -> impl IntoView + use<> {
     let mut options: Vec<(u8, String, String)> = Vec::new();
@@ -354,14 +383,14 @@ pub fn target(
             options.push((
                 rank,
                 format!("{}/{}", worker.worker_id, desktop.id),
-                label(messages, "desktops.target.option", params),
+                messages.t("desktops.target.option", &params),
             ));
         }
         let params = json!({"worker": worker.worker_name});
         options.push((
             2,
             format!("{}/", worker.worker_id),
-            label(messages, "desktops.target.new", params),
+            messages.t("desktops.target.new", &params),
         ));
     }
     // Stable, so workers keep their order inside a rank.
@@ -373,9 +402,11 @@ pub fn target(
         .collect();
     view! {
         {provider_notice(slug, provider, messages)}
-        <label class="cpb-target">
-            {label(messages, "desktops.target.label", Value::Null)}
-            <select name="target">{options}</select>
-        </label>
+        {can_manage.then(|| view! {
+            <label class="cpb-target">
+                {messages.t("desktops.target.label", &Value::Null)}
+                <select name="target">{options}</select>
+            </label>
+        })}
     }
 }

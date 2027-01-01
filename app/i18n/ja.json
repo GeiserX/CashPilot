@@ -7091,6 +7091,190 @@
     "text": "受け取り待ちの金額",
     "source": "ef3f211f1dda"
   },
+  "desktops.add": {
+    "text": "ブラウザーを追加",
+    "source": "6e23b25b17fa"
+  },
+  "desktops.auth.expired": {
+    "text": "サインインの期限切れ",
+    "source": "07fd892ef01d"
+  },
+  "desktops.auth.logged_in": {
+    "text": "サインイン済み",
+    "source": "ca566c8968e7"
+  },
+  "desktops.auth.logged_out": {
+    "text": "サインインしていません",
+    "source": "491fc91cd76e"
+  },
+  "desktops.auth.not_installed": {
+    "text": "まだインストールされていません",
+    "source": "f5cf71febb67"
+  },
+  "desktops.auth.unknown": {
+    "text": "サインインの状態は不明",
+    "source": "435feca6301d"
+  },
+  "desktops.auth.until": {
+    "text": "{date} まで",
+    "source": "30d816026863"
+  },
+  "desktops.check.container": {
+    "text": "コンテナの制限",
+    "source": "ad9221e849f5"
+  },
+  "desktops.check.network": {
+    "text": "インターネットへの出口",
+    "source": "0edb5d833c97"
+  },
+  "desktops.check.policy": {
+    "text": "拡張機能の一覧",
+    "source": "aab15a06ed00"
+  },
+  "desktops.check.remote_control": {
+    "text": "リモート制御",
+    "source": "7fb5d22a1670"
+  },
+  "desktops.check.sandbox": {
+    "text": "Chrome のサンドボックス",
+    "source": "5e874a83c0f6"
+  },
+  "desktops.check.socket_proxy": {
+    "text": "Docker へのアクセス",
+    "source": "e30754035e9b"
+  },
+  "desktops.check.unknown": {
+    "text": "その他の確認",
+    "source": "63f234e24b28"
+  },
+  "desktops.checked_at": {
+    "text": "{date} に確認",
+    "source": "08836c80f926"
+  },
+  "desktops.copy_proof": {
+    "text": "証明をコピー",
+    "source": "61f521698718"
+  },
+  "desktops.delete": {
+    "text": "削除",
+    "source": "e2d0a54968ea"
+  },
+  "desktops.delete.keep": {
+    "text": "ブラウザーを削除し、ログインは残す",
+    "source": "36cf16c9ba13"
+  },
+  "desktops.delete.profile": {
+    "text": "ブラウザーとログインを削除",
+    "source": "06d52b72adf9"
+  },
+  "desktops.delete.profile_note": {
+    "text": "ログインを削除すると、このブラウザーのすべてのサイトからサインアウトします。元に戻せません。",
+    "source": "4a7739fad432"
+  },
+  "desktops.empty": {
+    "text": "ブラウザーはまだありません。収益サービスの中には、ブラウザーの拡張機能としてしか提供されていないものがあります。ブラウザーを追加すると、ふだんお使いのブラウザーとは別に、ここで実行できます。",
+    "source": "27058cc846bc"
+  },
+  "desktops.extensions.none": {
+    "text": "拡張機能はまだありません",
+    "source": "b90dfcf44190"
+  },
+  "desktops.heading": {
+    "text": "ブラウザー",
+    "source": "10dc53cfb5ca"
+  },
+  "desktops.outcome.degraded": {
+    "text": "弱くなっています",
+    "source": "a28cf8f19b21"
+  },
+  "desktops.outcome.pass": {
+    "text": "問題なし",
+    "source": "565339bc4d33"
+  },
+  "desktops.outcome.unfenced": {
+    "text": "失敗",
+    "source": "031a8f0f659d"
+  },
+  "desktops.outcome.unverified": {
+    "text": "未確認",
+    "source": "d16948e73a68"
+  },
+  "desktops.posture.degraded": {
+    "text": "フェンスの内側、保護が 1 層不足",
+    "source": "19d95f904901"
+  },
+  "desktops.posture.fenced_unverified": {
+    "text": "フェンスの内側、確認は一部のみ",
+    "source": "406e31d36573"
+  },
+  "desktops.posture.proven_safe": {
+    "text": "安全を確認済み",
+    "source": "74270dc07794"
+  },
+  "desktops.posture.unfenced": {
+    "text": "安全ではありません",
+    "source": "28446bbe06dd"
+  },
+  "desktops.posture.unverified": {
+    "text": "まだ確認していません",
+    "source": "881d23f6ba57"
+  },
+  "desktops.route.fenced": {
+    "text": "このマシン自身の接続",
+    "source": "069eaf3f6fcb"
+  },
+  "desktops.route.proxy": {
+    "text": "プロキシ {id}",
+    "source": "fdf5ca3f5edc"
+  },
+  "desktops.route.unknown": {
+    "text": "接続は不明",
+    "source": "0d57ba725dbc"
+  },
+  "desktops.start": {
+    "text": "開始",
+    "source": "e4bb9f1ece9a"
+  },
+  "desktops.status.error": {
+    "text": "エラー",
+    "source": "54a0e8c17ebb"
+  },
+  "desktops.status.held": {
+    "text": "保留中",
+    "source": "85cd61f8c3c8"
+  },
+  "desktops.status.running": {
+    "text": "実行中",
+    "source": "f4ccae29e1bb"
+  },
+  "desktops.status.starting": {
+    "text": "起動中",
+    "source": "aeed4d26bb5f"
+  },
+  "desktops.status.stopped": {
+    "text": "停止",
+    "source": "1a4f630ac1b6"
+  },
+  "desktops.status.unknown": {
+    "text": "不明",
+    "source": "b764cdc0eab7"
+  },
+  "desktops.stop": {
+    "text": "停止",
+    "source": "cae7d57bc067"
+  },
+  "desktops.target.label": {
+    "text": "ブラウザー",
+    "source": "d31de1a5c5c8"
+  },
+  "desktops.target.new": {
+    "text": "{worker} に新しいブラウザー",
+    "source": "fcf6e336cc22"
+  },
+  "desktops.target.option": {
+    "text": "{worker} の {name}",
+    "source": "a6957fd09bd3"
+  },
   "desktops.terms.home_connection_only": {
     "text": "{name} では VPN やデータセンターの接続を使わないでください。",
     "source": "d18569f21ff1"
@@ -7138,6 +7322,30 @@
   "desktops.terms.source": {
     "text": "{name} の規約 ({date} に確認)",
     "source": "afa06f1f7a8b"
+  },
+  "desktops.unreachable": {
+    "text": "{worker} が応答しないため、そのブラウザーは表示されていません。",
+    "source": "3ed32e300e89"
+  },
+  "desktops.update": {
+    "text": "Chrome を更新",
+    "source": "59173660c7d4"
+  },
+  "desktops.verify": {
+    "text": "今すぐ確認",
+    "source": "2937cffb37ab"
+  },
+  "desktops.view": {
+    "text": "開く",
+    "source": "ed077f3d8125"
+  },
+  "desktops.viewer.back": {
+    "text": "ブラウザーの一覧に戻る",
+    "source": "0f2d8b45b8df"
+  },
+  "desktops.viewer.label": {
+    "text": "{name} の画面",
+    "source": "0e8ee420764e"
   },
   "disclosure.field.account_rules": {
     "text": "アカウントと複数アカウントのルールは何ですか?",

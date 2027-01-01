@@ -22,7 +22,6 @@ fn inspect_of(spec: &BrowserSpec) -> Value {
         ("CapAdd", Value::Null),
         ("PortBindings", json!({})),
         ("Devices", json!([])),
-        ("IpcMode", json!("private")),
         ("CgroupnsMode", json!("private")),
         ("MaskedPaths", json!(["/proc/kcore"])),
         ("ReadonlyPaths", json!(["/proc/sys"])),
@@ -35,8 +34,9 @@ fn inspect_of(spec: &BrowserSpec) -> Value {
     };
     json!({
         "State": {"Running": true, "Health": {"Status": "healthy", "Log": [{"Output":
-            "cashpilot-browser display=1 browser=1 renderers=3 unsandboxed=0 debugging=0 listeners=1\n"}]}},
+            "cashpilot-browser display=1 browser=1 renderers=3 unsandboxed=0 debugging=0 listeners=0\n"}]}},
         "Config": {"Image": body["Image"], "User": body["User"], "Labels": body["Labels"],
+            "Entrypoint": body["Entrypoint"], "Cmd": null,
             "Env": ["START_URL=https://example.com/", "PATH=/usr/bin"]},
         "HostConfig": host,
         "Mounts": [
@@ -119,6 +119,15 @@ fn drift_finds_every_changed_or_missing_setting() {
         ("/HostConfig/ReadonlyRootfs", json!(false), "ReadonlyRootfs"),
         ("/HostConfig/Dns", json!(["192.168.1.1"]), "Dns"),
         ("/Config/Image", json!("other:1"), "Image"),
+        (
+            "/Config/Entrypoint",
+            json!(["/bin/sh", "-c", "exec /usr/local/bin/cashpilot-browser"]),
+            "Entrypoint",
+        ),
+        ("/Config/Cmd", json!(["--extra"]), "Cmd"),
+        ("/HostConfig/IpcMode", json!("shareable"), "IpcMode"),
+        ("/HostConfig/MemorySwap", json!(-1), "MemorySwap"),
+        ("/HostConfig/Memory", json!(0), "Memory"),
     ];
     let spec = spec();
     for (path, value, field) in cases {
@@ -133,6 +142,28 @@ fn drift_finds_every_changed_or_missing_setting() {
         let card = scorecard(&inspect, &spec, SEEN, 7).unwrap();
         assert_ne!(card.posture, SecurityPosture::ProvenSafe, "{path}");
     }
+}
+
+/// The worker's build of serde_json keeps the order of the keys, and Docker has its own.
+#[test]
+fn the_order_of_a_mounts_keys_is_no_drift() {
+    let spec = spec();
+    let mut inspect = inspect_of(&spec);
+    let turned = format!(
+        r#"[{{"Target":"{WRITE_DIR}","Type":"volume"}},
+            {{"Target":"{PROFILE_DIR}","Source":"{}","Type":"volume","ReadOnly":false}}]"#,
+        profile_volume(&spec.id)
+    );
+    inspect["HostConfig"]["Mounts"] = serde_json::from_str(&turned).unwrap();
+    assert_eq!(drift(&inspect, &spec), Ok(vec![]));
+}
+
+/// The body names the image's own start command, and the image must still have it.
+#[test]
+fn the_image_starts_with_the_command_of_the_body() {
+    let dockerfile = include_str!("../../../packaging/docker/browser/Dockerfile");
+    let line = format!("ENTRYPOINT {}", json!(ENTRYPOINT)).replace("\",\"", "\", \"");
+    assert!(dockerfile.lines().any(|l| l == line), "{line}");
 }
 
 #[test]
@@ -277,6 +308,10 @@ fn scorecard_says_what_was_not_seen() {
     assert_eq!(
         health("unhealthy", &good.replace("debugging=0", "debugging=1")).0,
         SecurityPosture::Unfenced
+    );
+    assert_eq!(
+        health("unhealthy", &good.replace("listeners=0", "listeners=1")).0,
+        SecurityPosture::Degraded
     );
 }
 

@@ -11,7 +11,7 @@ use axum::{
     routing::{get, post, put},
 };
 use cashpilot_desktop_instances::{DesktopInstance, InstanceId, Route, SecurityScorecard};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -112,6 +112,10 @@ impl IntoResponse for RuntimeError {
     }
 }
 
+// The requests refuse a field or a route that this version does not know. The server can be newer
+// than the worker, and a clear refusal is better than a browser that quietly runs without an
+// option the owner asked for. Answers do the opposite: see `DesktopInstance`.
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CreateDesktop {
@@ -119,7 +123,7 @@ pub struct CreateDesktop {
     #[serde(default)]
     pub id: Option<InstanceId>,
     pub name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "known_route")]
     pub route: Route,
     /// Catalog services. The worker takes the extension ids from its own catalog.
     #[serde(default)]
@@ -132,8 +136,28 @@ pub struct CreateDesktop {
 pub struct UpdateDesktop {
     #[serde(default)]
     pub name: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "known_route_or_none")]
     pub route: Option<Route>,
+}
+
+fn known_route<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Route, D::Error> {
+    match Route::deserialize(deserializer)? {
+        Route::Unknown => Err(serde::de::Error::custom(
+            "this version does not know the route",
+        )),
+        route => Ok(route),
+    }
+}
+
+fn known_route_or_none<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Route>, D::Error> {
+    match Option::deserialize(deserializer)? {
+        Some(Route::Unknown) => Err(serde::de::Error::custom(
+            "this version does not know the route",
+        )),
+        route => Ok(route),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

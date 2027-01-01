@@ -379,8 +379,8 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             files=$(git diff --name-only HEAD^1 HEAD -- \
               rust/packaging/docker/browser rust/crates/viewer-frames rust/crates/browser-runtime \
-              rust/crates/desktop-instances rust/crates/socket-policy .github/workflows/test.yml \
-              .github/workflows/browser-image.yml)
+              rust/crates/desktop-instances rust/crates/socket-policy rust/Cargo.toml rust/Cargo.lock \
+              .github/trivy .trivyignore .github/workflows/test.yml .github/workflows/browser-image.yml)
             [ -z "$files" ] || changed=true
           fi
           echo "changed=$changed" | tee -a "$GITHUB_OUTPUT"

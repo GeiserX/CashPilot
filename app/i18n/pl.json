@@ -7091,6 +7091,190 @@
     "text": "Oczekujące pieniądze",
     "source": "ef3f211f1dda"
   },
+  "desktops.add": {
+    "text": "Dodaj przeglądarkę",
+    "source": "6e23b25b17fa"
+  },
+  "desktops.auth.expired": {
+    "text": "Logowanie wygasło",
+    "source": "07fd892ef01d"
+  },
+  "desktops.auth.logged_in": {
+    "text": "Zalogowano",
+    "source": "ca566c8968e7"
+  },
+  "desktops.auth.logged_out": {
+    "text": "Nie zalogowano",
+    "source": "491fc91cd76e"
+  },
+  "desktops.auth.not_installed": {
+    "text": "Jeszcze nie zainstalowano",
+    "source": "f5cf71febb67"
+  },
+  "desktops.auth.unknown": {
+    "text": "Stan logowania nieznany",
+    "source": "435feca6301d"
+  },
+  "desktops.auth.until": {
+    "text": "do {date}",
+    "source": "30d816026863"
+  },
+  "desktops.check.container": {
+    "text": "Limity kontenera",
+    "source": "ad9221e849f5"
+  },
+  "desktops.check.network": {
+    "text": "Wyjście do internetu",
+    "source": "0edb5d833c97"
+  },
+  "desktops.check.policy": {
+    "text": "Lista rozszerzeń",
+    "source": "aab15a06ed00"
+  },
+  "desktops.check.remote_control": {
+    "text": "Zdalne sterowanie",
+    "source": "7fb5d22a1670"
+  },
+  "desktops.check.sandbox": {
+    "text": "Piaskownica Chrome",
+    "source": "5e874a83c0f6"
+  },
+  "desktops.check.socket_proxy": {
+    "text": "Dostęp do Dockera",
+    "source": "e30754035e9b"
+  },
+  "desktops.check.unknown": {
+    "text": "Inna kontrola",
+    "source": "63f234e24b28"
+  },
+  "desktops.checked_at": {
+    "text": "Sprawdzono {date}",
+    "source": "08836c80f926"
+  },
+  "desktops.copy_proof": {
+    "text": "Kopiuj dowód",
+    "source": "61f521698718"
+  },
+  "desktops.delete": {
+    "text": "Usuń",
+    "source": "e2d0a54968ea"
+  },
+  "desktops.delete.keep": {
+    "text": "Usuń przeglądarkę, zachowaj jej logowania",
+    "source": "36cf16c9ba13"
+  },
+  "desktops.delete.profile": {
+    "text": "Usuń przeglądarkę i jej logowania",
+    "source": "06d52b72adf9"
+  },
+  "desktops.delete.profile_note": {
+    "text": "Usunięcie logowań wyloguje Cię ze wszystkich stron w tej przeglądarce. Tego nie można cofnąć.",
+    "source": "4a7739fad432"
+  },
+  "desktops.empty": {
+    "text": "Nie ma jeszcze przeglądarek. Niektóre usługi zarobkowe istnieją tylko jako rozszerzenie przeglądarki. Dodaj przeglądarkę, aby uruchamiać je tutaj, oddzielnie od przeglądarki, z której korzystasz na co dzień.",
+    "source": "27058cc846bc"
+  },
+  "desktops.extensions.none": {
+    "text": "Nie ma jeszcze rozszerzeń",
+    "source": "b90dfcf44190"
+  },
+  "desktops.heading": {
+    "text": "Przeglądarki",
+    "source": "10dc53cfb5ca"
+  },
+  "desktops.outcome.degraded": {
+    "text": "Słabsze",
+    "source": "a28cf8f19b21"
+  },
+  "desktops.outcome.pass": {
+    "text": "W porządku",
+    "source": "565339bc4d33"
+  },
+  "desktops.outcome.unfenced": {
+    "text": "Niepowodzenie",
+    "source": "031a8f0f659d"
+  },
+  "desktops.outcome.unverified": {
+    "text": "Nie sprawdzono",
+    "source": "d16948e73a68"
+  },
+  "desktops.posture.degraded": {
+    "text": "Za barierą, brakuje jednej warstwy",
+    "source": "19d95f904901"
+  },
+  "desktops.posture.fenced_unverified": {
+    "text": "Za barierą, nie w pełni sprawdzono",
+    "source": "406e31d36573"
+  },
+  "desktops.posture.proven_safe": {
+    "text": "Bezpieczeństwo potwierdzone",
+    "source": "74270dc07794"
+  },
+  "desktops.posture.unfenced": {
+    "text": "Niebezpieczne",
+    "source": "28446bbe06dd"
+  },
+  "desktops.posture.unverified": {
+    "text": "Jeszcze nie sprawdzono",
+    "source": "881d23f6ba57"
+  },
+  "desktops.route.fenced": {
+    "text": "Własne łącze tej maszyny",
+    "source": "069eaf3f6fcb"
+  },
+  "desktops.route.proxy": {
+    "text": "Proxy {id}",
+    "source": "fdf5ca3f5edc"
+  },
+  "desktops.route.unknown": {
+    "text": "Połączenie nieznane",
+    "source": "0d57ba725dbc"
+  },
+  "desktops.start": {
+    "text": "Uruchom",
+    "source": "e4bb9f1ece9a"
+  },
+  "desktops.status.error": {
+    "text": "Błąd",
+    "source": "54a0e8c17ebb"
+  },
+  "desktops.status.held": {
+    "text": "Wstrzymana",
+    "source": "85cd61f8c3c8"
+  },
+  "desktops.status.running": {
+    "text": "Działa",
+    "source": "f4ccae29e1bb"
+  },
+  "desktops.status.starting": {
+    "text": "Uruchamianie",
+    "source": "aeed4d26bb5f"
+  },
+  "desktops.status.stopped": {
+    "text": "Zatrzymany",
+    "source": "1a4f630ac1b6"
+  },
+  "desktops.status.unknown": {
+    "text": "Nieznane",
+    "source": "b764cdc0eab7"
+  },
+  "desktops.stop": {
+    "text": "Zatrzymaj",
+    "source": "cae7d57bc067"
+  },
+  "desktops.target.label": {
+    "text": "Przeglądarka",
+    "source": "d31de1a5c5c8"
+  },
+  "desktops.target.new": {
+    "text": "Nowa przeglądarka na {worker}",
+    "source": "fcf6e336cc22"
+  },
+  "desktops.target.option": {
+    "text": "{name} na {worker}",
+    "source": "a6957fd09bd3"
+  },
   "desktops.terms.home_connection_only": {
     "text": "Nie używaj VPN ani łącza z centrum danych z {name}.",
     "source": "d18569f21ff1"
@@ -7138,6 +7322,30 @@
   "desktops.terms.source": {
     "text": "Regulamin {name}, przeczytany {date}",
     "source": "afa06f1f7a8b"
+  },
+  "desktops.unreachable": {
+    "text": "{worker} nie odpowiada, więc jego przeglądarek nie ma na liście.",
+    "source": "3ed32e300e89"
+  },
+  "desktops.update": {
+    "text": "Zaktualizuj Chrome",
+    "source": "59173660c7d4"
+  },
+  "desktops.verify": {
+    "text": "Sprawdź teraz",
+    "source": "2937cffb37ab"
+  },
+  "desktops.view": {
+    "text": "Otwórz",
+    "source": "ed077f3d8125"
+  },
+  "desktops.viewer.back": {
+    "text": "Wróć do przeglądarek",
+    "source": "0f2d8b45b8df"
+  },
+  "desktops.viewer.label": {
+    "text": "Ekran: {name}",
+    "source": "0e8ee420764e"
   },
   "disclosure.field.account_rules": {
     "text": "Jakie są zasady dotyczące kont i multikont?",

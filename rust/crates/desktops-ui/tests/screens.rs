@@ -60,8 +60,9 @@ fn worker(id: i64, desktops: Option<Vec<DesktopInstance>>) -> WorkerDesktops {
 }
 
 fn html<V: IntoView>(draw: impl FnOnce(&Catalog<'_>) -> V) -> String {
-    let empty = Value::Null;
-    let messages = Catalog::web("en", &empty, &empty);
+    let english: Value =
+        serde_json::from_str(include_str!("../../../../app/i18n/en.json")).unwrap();
+    let messages = Catalog::web("en", &english, &Value::Null);
     Owner::new().with(|| draw(&messages).into_view().to_html())
 }
 
@@ -73,6 +74,7 @@ fn a_shield_needs_a_running_browser_and_never_says_fenced_unchecked() {
                 1,
                 Some(vec![desktop("one", InstanceStatus::Running)]),
             )],
+            true,
             m,
         )
     });
@@ -84,7 +86,7 @@ fn a_shield_needs_a_running_browser_and_never_says_fenced_unchecked() {
         InstanceStatus::Held,
         InstanceStatus::Error,
     ] {
-        let page = html(|m| screen(&[worker(1, Some(vec![desktop("one", status)]))], m));
+        let page = html(|m| screen(&[worker(1, Some(vec![desktop("one", status)]))], true, m));
         assert!(!page.contains("cpb-shield"), "{status:?}");
         assert!(!page.contains("data-action=\"view\""), "{status:?}");
         assert!(page.contains("data-action=\"start\""), "{status:?}");
@@ -99,6 +101,7 @@ fn deleting_the_logins_is_its_own_named_button() {
                 1,
                 Some(vec![desktop("one", InstanceStatus::Stopped)]),
             )],
+            true,
             m,
         )
     });
@@ -118,7 +121,7 @@ fn sign_in_states_and_a_silent_worker_are_said() {
         extension("dawn", AuthState::Expired),
         extension("titan", AuthState::Unknown),
     ];
-    let page = html(|m| screen(&[worker(1, Some(vec![one])), worker(2, None)], m));
+    let page = html(|m| screen(&[worker(1, Some(vec![one])), worker(2, None)], true, m));
     for text in [
         "Signed in, until 2027-01-15 08:00 UTC",
         "Sign-in expired",
@@ -129,7 +132,7 @@ fn sign_in_states_and_a_silent_worker_are_said() {
         assert!(page.contains(text), "{text}: {page}");
     }
     assert!(!page.contains("No browsers yet"));
-    assert!(html(|m| screen(&[worker(1, Some(vec![]))], m)).contains("No browsers yet"));
+    assert!(html(|m| screen(&[worker(1, Some(vec![]))], true, m)).contains("No browsers yet"));
 }
 
 /// Before the extension is added, and on the card of a browser that has it.
@@ -143,8 +146,8 @@ fn the_owner_reads_what_the_terms_leave_open() {
         has_it.provider = provider.clone();
         one.extensions = vec![has_it];
         [
-            html(|m| target(&[worker(1, Some(vec![]))], slug, provider, m)),
-            html(|m| screen(&[worker(1, Some(vec![one]))], m)),
+            html(|m| target(&[worker(1, Some(vec![]))], slug, provider, true, m)),
+            html(|m| screen(&[worker(1, Some(vec![one]))], true, m)),
         ]
     };
     for (slug, name) in [("grass", "Grass"), ("dawn", "Dawn"), ("teneo", "Teneo")] {
@@ -180,11 +183,103 @@ fn the_owner_reads_what_the_terms_leave_open() {
     // Without the terms nobody knows, so the warning is there.
     for page in places("new", &Provider::default()) {
         assert!(page.contains(SILENT) && page.contains(&format!("new {RISK}")));
+        assert!(page.contains("Run only one new"), "{page}");
+    }
+    // The same when the terms say yes without a page that shows it.
+    let mut unproven = provider("titan");
+    unproven.terms.as_mut().unwrap().source = String::new();
+    for page in places("titan", &unproven) {
+        assert!(page.contains(SILENT) && page.contains("Run only one Titan"));
     }
     let mut bad = provider("grass");
     bad.terms.as_mut().unwrap().source = "javascript:alert(1)".into();
     for page in places("grass", &bad) {
         assert!(!page.contains("javascript:"), "{page}");
+    }
+}
+
+/// The one check of what a reader gets. Every state, so that no button hides in one of them.
+#[test]
+fn a_reader_gets_no_button_no_list_and_no_delete_part() {
+    for status in [
+        InstanceStatus::Stopped,
+        InstanceStatus::Starting,
+        InstanceStatus::Running,
+        InstanceStatus::Held,
+        InstanceStatus::Error,
+        InstanceStatus::Unknown,
+    ] {
+        let mut one = desktop("one", status);
+        one.update_available = true;
+        one.extensions = vec![extension("grass", AuthState::LoggedIn)];
+        let workers = [worker(1, Some(vec![one]))];
+        for can_manage in [true, false] {
+            let page = html(|m| screen(&workers, can_manage, m));
+            let parts = html(|m| target(&workers, "dawn", &provider("dawn"), can_manage, m));
+            for control in ["<button", "data-action", "Delete"] {
+                assert_eq!(page.contains(control), can_manage, "{status:?} {control}");
+            }
+            let proof = can_manage && status == InstanceStatus::Running;
+            assert_eq!(page.contains("data-proof"), proof, "{status:?}");
+            for control in ["<select", "<option", "<label"] {
+                assert_eq!(parts.contains(control), can_manage, "{status:?} {control}");
+            }
+            // Both still read what there is.
+            assert!(page.contains("Browser one") && page.contains("could limit"));
+            assert!(parts.contains("Run only one Dawn"));
+        }
+    }
+}
+
+#[test]
+fn nothing_unknown_looks_proven() {
+    let states = |installed, auth, expires_at| {
+        let mut one = desktop("one", InstanceStatus::Running);
+        let mut has_it = extension("grass", auth);
+        has_it.installed = installed;
+        has_it.expires_at = expires_at;
+        one.extensions = vec![has_it];
+        html(|m| screen(&[worker(1, Some(vec![one]))], true, m))
+    };
+    for auth in [
+        AuthState::LoggedIn,
+        AuthState::Expired,
+        AuthState::LoggedOut,
+        AuthState::Unknown,
+    ] {
+        assert!(states(None, auth, None).contains("Sign-in state unknown"));
+        assert!(states(Some(false), auth, None).contains("Not installed yet"));
+    }
+    let odd = states(Some(true), AuthState::LoggedIn, Some(i64::MAX));
+    assert!(odd.contains("Signed in") && !odd.contains("until"));
+
+    let mut one = desktop("one", InstanceStatus::Unknown);
+    one.route = Route::Unknown;
+    let page = html(|m| screen(&[worker(1, Some(vec![one]))], true, m));
+    assert!(page.contains("Connection not known") && !page.contains("own connection"));
+    assert!(!page.contains("cpb-shield") && !page.contains("data-action=\"view\""));
+    assert!(page.contains("data-action=\"start\"") && page.contains("data-action=\"stop\""));
+}
+
+#[test]
+fn the_way_back_stays_on_this_site() {
+    let one = desktop("one", InstanceStatus::Running);
+    let back = |path: &str| {
+        let page = html(|m| viewer(1, &one, path, m));
+        let href = page.split("href=\"").nth(1).unwrap();
+        href.split('"').next().unwrap().to_owned()
+    };
+    assert_eq!(back("/browsers?worker=1"), "/browsers?worker=1");
+    for outside in [
+        "javascript:alert(1)",
+        "//evil.example",
+        "/\\evil.example",
+        "/\t/evil.example",
+        "https://evil.example",
+        "browsers",
+        "",
+    ] {
+        assert_eq!(back(outside), "/", "{outside:?}");
     }
 }
 
@@ -194,7 +289,7 @@ fn names_from_outside_are_escaped() {
     one.name = "<script>alert(1)</script>".into();
     one.status_detail = Some("<img src=x>".into());
     one.warnings = vec!["<img src=y> first".into(), "second".into()];
-    let page = html(|m| screen(&[worker(1, Some(vec![one.clone()]))], m));
+    let page = html(|m| screen(&[worker(1, Some(vec![one.clone()]))], true, m));
     let view = html(|m| viewer(1, &one, "/browsers", m));
     assert!(!page.contains("<script>") && !page.contains("<img"));
     assert!(page.contains("&lt;img src=y&gt; first") && page.contains("second"));
@@ -213,7 +308,7 @@ fn the_best_browser_is_picked_already() {
         worker(2, Some(vec![desktop("on", InstanceStatus::Running)])),
         worker(3, None),
     ];
-    let page = html(|m| target(&workers, "grass", &provider("grass"), m));
+    let page = html(|m| target(&workers, "grass", &provider("grass"), true, m));
     let values: Vec<_> = page
         .split("value=\"")
         .skip(1)

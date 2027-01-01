@@ -7091,6 +7091,190 @@
     "text": "Argent en attente",
     "source": "ef3f211f1dda"
   },
+  "desktops.add": {
+    "text": "Ajouter un navigateur",
+    "source": "6e23b25b17fa"
+  },
+  "desktops.auth.expired": {
+    "text": "Connexion expirée",
+    "source": "07fd892ef01d"
+  },
+  "desktops.auth.logged_in": {
+    "text": "Connecté",
+    "source": "ca566c8968e7"
+  },
+  "desktops.auth.logged_out": {
+    "text": "Non connecté",
+    "source": "491fc91cd76e"
+  },
+  "desktops.auth.not_installed": {
+    "text": "Pas encore installée",
+    "source": "f5cf71febb67"
+  },
+  "desktops.auth.unknown": {
+    "text": "État de la connexion inconnu",
+    "source": "435feca6301d"
+  },
+  "desktops.auth.until": {
+    "text": "jusqu'au {date}",
+    "source": "30d816026863"
+  },
+  "desktops.check.container": {
+    "text": "Limites du conteneur",
+    "source": "ad9221e849f5"
+  },
+  "desktops.check.network": {
+    "text": "Sortie vers internet",
+    "source": "0edb5d833c97"
+  },
+  "desktops.check.policy": {
+    "text": "Liste des extensions",
+    "source": "aab15a06ed00"
+  },
+  "desktops.check.remote_control": {
+    "text": "Contrôle à distance",
+    "source": "7fb5d22a1670"
+  },
+  "desktops.check.sandbox": {
+    "text": "Bac à sable de Chrome",
+    "source": "5e874a83c0f6"
+  },
+  "desktops.check.socket_proxy": {
+    "text": "Accès à Docker",
+    "source": "e30754035e9b"
+  },
+  "desktops.check.unknown": {
+    "text": "Autre vérification",
+    "source": "63f234e24b28"
+  },
+  "desktops.checked_at": {
+    "text": "Vérifié le {date}",
+    "source": "08836c80f926"
+  },
+  "desktops.copy_proof": {
+    "text": "Copier la preuve",
+    "source": "61f521698718"
+  },
+  "desktops.delete": {
+    "text": "Supprimer",
+    "source": "e2d0a54968ea"
+  },
+  "desktops.delete.keep": {
+    "text": "Supprimer le navigateur, garder ses connexions",
+    "source": "36cf16c9ba13"
+  },
+  "desktops.delete.profile": {
+    "text": "Supprimer le navigateur et ses connexions",
+    "source": "06d52b72adf9"
+  },
+  "desktops.delete.profile_note": {
+    "text": "Supprimer les connexions vous déconnecte de tous les sites de ce navigateur. Cette action est irréversible.",
+    "source": "4a7739fad432"
+  },
+  "desktops.empty": {
+    "text": "Aucun navigateur pour l'instant. Certains services de revenus n'existent que sous forme d'extension de navigateur. Ajoutez un navigateur pour les exécuter ici, à l'écart de celui que vous utilisez vous-même.",
+    "source": "27058cc846bc"
+  },
+  "desktops.extensions.none": {
+    "text": "Aucune extension pour l'instant",
+    "source": "b90dfcf44190"
+  },
+  "desktops.heading": {
+    "text": "Navigateurs",
+    "source": "10dc53cfb5ca"
+  },
+  "desktops.outcome.degraded": {
+    "text": "Plus faible",
+    "source": "a28cf8f19b21"
+  },
+  "desktops.outcome.pass": {
+    "text": "Correct",
+    "source": "565339bc4d33"
+  },
+  "desktops.outcome.unfenced": {
+    "text": "Échec",
+    "source": "031a8f0f659d"
+  },
+  "desktops.outcome.unverified": {
+    "text": "Non vérifié",
+    "source": "d16948e73a68"
+  },
+  "desktops.posture.degraded": {
+    "text": "Derrière la barrière, une couche manque",
+    "source": "19d95f904901"
+  },
+  "desktops.posture.fenced_unverified": {
+    "text": "Derrière la barrière, pas entièrement vérifié",
+    "source": "406e31d36573"
+  },
+  "desktops.posture.proven_safe": {
+    "text": "Sécurité prouvée",
+    "source": "74270dc07794"
+  },
+  "desktops.posture.unfenced": {
+    "text": "Pas sûr",
+    "source": "28446bbe06dd"
+  },
+  "desktops.posture.unverified": {
+    "text": "Pas encore vérifié",
+    "source": "881d23f6ba57"
+  },
+  "desktops.route.fenced": {
+    "text": "La connexion propre à cette machine",
+    "source": "069eaf3f6fcb"
+  },
+  "desktops.route.proxy": {
+    "text": "Proxy {id}",
+    "source": "fdf5ca3f5edc"
+  },
+  "desktops.route.unknown": {
+    "text": "Connexion inconnue",
+    "source": "0d57ba725dbc"
+  },
+  "desktops.start": {
+    "text": "Démarrer",
+    "source": "e4bb9f1ece9a"
+  },
+  "desktops.status.error": {
+    "text": "Erreur",
+    "source": "54a0e8c17ebb"
+  },
+  "desktops.status.held": {
+    "text": "Retenu",
+    "source": "85cd61f8c3c8"
+  },
+  "desktops.status.running": {
+    "text": "En cours",
+    "source": "f4ccae29e1bb"
+  },
+  "desktops.status.starting": {
+    "text": "Démarrage",
+    "source": "aeed4d26bb5f"
+  },
+  "desktops.status.stopped": {
+    "text": "Arrêté",
+    "source": "1a4f630ac1b6"
+  },
+  "desktops.status.unknown": {
+    "text": "Inconnu",
+    "source": "b764cdc0eab7"
+  },
+  "desktops.stop": {
+    "text": "Arrêter",
+    "source": "cae7d57bc067"
+  },
+  "desktops.target.label": {
+    "text": "Navigateur",
+    "source": "d31de1a5c5c8"
+  },
+  "desktops.target.new": {
+    "text": "Nouveau navigateur sur {worker}",
+    "source": "fcf6e336cc22"
+  },
+  "desktops.target.option": {
+    "text": "{name} sur {worker}",
+    "source": "a6957fd09bd3"
+  },
   "desktops.terms.home_connection_only": {
     "text": "Ne passez pas par un VPN ni par une connexion de centre de données avec {name}.",
     "source": "d18569f21ff1"
@@ -7138,6 +7322,30 @@
   "desktops.terms.source": {
     "text": "Conditions de {name}, lues le {date}",
     "source": "afa06f1f7a8b"
+  },
+  "desktops.unreachable": {
+    "text": "{worker} ne répond pas, ses navigateurs ne sont donc pas affichés.",
+    "source": "3ed32e300e89"
+  },
+  "desktops.update": {
+    "text": "Mettre à jour Chrome",
+    "source": "59173660c7d4"
+  },
+  "desktops.verify": {
+    "text": "Vérifier maintenant",
+    "source": "2937cffb37ab"
+  },
+  "desktops.view": {
+    "text": "Ouvrir",
+    "source": "ed077f3d8125"
+  },
+  "desktops.viewer.back": {
+    "text": "Retour aux navigateurs",
+    "source": "0f2d8b45b8df"
+  },
+  "desktops.viewer.label": {
+    "text": "Écran de {name}",
+    "source": "0e8ee420764e"
   },
   "disclosure.field.account_rules": {
     "text": "Quelles sont les règles sur les comptes et les multi-comptes ?",

@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 /// The shield on a running browser's card. A stopped browser has none.
+///
+/// From the best to the worst, except that the last one is where serde needs its fallback.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SecurityPosture {
@@ -8,12 +10,26 @@ pub enum SecurityPosture {
     ProvenSafe,
     /// The way out was checked and holds. Another check has not run yet or is too old.
     FencedUnverified,
-    /// The way out has not been checked, so nothing here may say "fenced".
-    Unverified,
     /// The browser is still fenced, and one layer behind the fence is missing.
     Degraded,
     /// The fence, the tunnel or Chrome's sandbox does not hold.
     Unfenced,
+    /// The way out has not been checked, so nothing here may say "fenced". Also the answer for
+    /// a later worker's word.
+    #[serde(other)]
+    Unverified,
+}
+
+impl SecurityPosture {
+    fn rank(self) -> u8 {
+        match self {
+            Self::ProvenSafe => 0,
+            Self::FencedUnverified => 1,
+            Self::Degraded => 2,
+            Self::Unverified => 3,
+            Self::Unfenced => 4,
+        }
+    }
 }
 
 /// Every check there is. The page has a text for each, so a new one is a compile error there.
@@ -32,9 +48,13 @@ pub enum CheckId {
     Policy,
     /// Docker calls go through the socket proxy.
     SocketProxy,
+    /// A check of a later worker. This version cannot say what it is about.
+    #[serde(other)]
+    Unknown,
 }
 
 impl CheckId {
+    /// The checks that a browser must pass.
     pub const ALL: [Self; 6] = [
         Self::Network,
         Self::Sandbox,
@@ -49,9 +69,11 @@ impl CheckId {
 #[serde(rename_all = "snake_case")]
 pub enum CheckOutcome {
     Pass,
-    Unverified,
     Degraded,
     Unfenced,
+    /// Not checked. Also the answer for a later worker's word.
+    #[serde(other)]
+    Unverified,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,13 +85,33 @@ pub struct SecurityCheck {
     pub detail: String,
 }
 
+/// Reading one works the posture out again, and keeps the worse of the two. So an answer cannot
+/// say "proven safe" over checks that are missing or that this version does not know.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "Received")]
 pub struct SecurityScorecard {
     pub posture: SecurityPosture,
     /// Every [`CheckId`] is here at least once.
     pub checks: Vec<SecurityCheck>,
     /// When the checks ran, in Unix seconds.
     pub checked_at: i64,
+}
+
+#[derive(Deserialize)]
+struct Received {
+    posture: SecurityPosture,
+    checks: Vec<SecurityCheck>,
+    checked_at: i64,
+}
+
+impl From<Received> for SecurityScorecard {
+    fn from(received: Received) -> Self {
+        let mut card = Self::new(received.checks, received.checked_at);
+        if received.posture.rank() > card.posture.rank() {
+            card.posture = received.posture;
+        }
+        card
+    }
 }
 
 impl SecurityScorecard {
@@ -171,5 +213,26 @@ mod tests {
             assert_eq!(with(CheckOutcome::Degraded), degraded, "{id:?}");
             assert_eq!(with(CheckOutcome::Unverified), unverified, "{id:?}");
         }
+    }
+
+    #[test]
+    fn a_received_posture_is_never_better_than_its_checks() {
+        let posture = |posture: &str, checks: Vec<SecurityCheck>| {
+            let json = serde_json::json!({"posture": posture, "checks": checks, "checked_at": 1});
+            serde_json::from_value::<SecurityScorecard>(json)
+                .unwrap()
+                .posture
+        };
+        assert_eq!(
+            posture("proven_safe", all_pass()),
+            SecurityPosture::ProvenSafe
+        );
+        assert_eq!(
+            posture("proven_safe", Vec::new()),
+            SecurityPosture::Unverified
+        );
+        // The worker may know more than its checks say.
+        assert_eq!(posture("unfenced", all_pass()), SecurityPosture::Unfenced);
+        assert_eq!(posture("degraded", all_pass()), SecurityPosture::Degraded);
     }
 }

@@ -65,7 +65,7 @@ cashout:
   currency: USDC
   notes: "Beacon Drop prizes are paid in USDC to a wallet you bind in the Expedition Hub. The Hub shows how many days you have to bind one; a prize with no wallet bound in time is forfeited."
 
-platforms: [windows, macos, linux, android, ios]
+platforms: [browser-extension, windows, macos, linux, android, ios]
 
 browser_extension:
   chrome_id: "emcclcoaglgcpoognfiggmhnhgabppkm"

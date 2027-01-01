@@ -7091,6 +7091,190 @@
     "text": "इंतज़ार में पैसा",
     "source": "ef3f211f1dda"
   },
+  "desktops.add": {
+    "text": "ब्राउज़र जोड़ें",
+    "source": "6e23b25b17fa"
+  },
+  "desktops.auth.expired": {
+    "text": "साइन-इन की अवधि समाप्त",
+    "source": "07fd892ef01d"
+  },
+  "desktops.auth.logged_in": {
+    "text": "साइन इन है",
+    "source": "ca566c8968e7"
+  },
+  "desktops.auth.logged_out": {
+    "text": "साइन इन नहीं है",
+    "source": "491fc91cd76e"
+  },
+  "desktops.auth.not_installed": {
+    "text": "अभी इंस्टॉल नहीं हुआ",
+    "source": "f5cf71febb67"
+  },
+  "desktops.auth.unknown": {
+    "text": "साइन-इन की स्थिति अज्ञात",
+    "source": "435feca6301d"
+  },
+  "desktops.auth.until": {
+    "text": "{date} तक",
+    "source": "30d816026863"
+  },
+  "desktops.check.container": {
+    "text": "कंटेनर की सीमाएँ",
+    "source": "ad9221e849f5"
+  },
+  "desktops.check.network": {
+    "text": "इंटरनेट तक जाने का रास्ता",
+    "source": "0edb5d833c97"
+  },
+  "desktops.check.policy": {
+    "text": "एक्सटेंशन की सूची",
+    "source": "aab15a06ed00"
+  },
+  "desktops.check.remote_control": {
+    "text": "रिमोट कंट्रोल",
+    "source": "7fb5d22a1670"
+  },
+  "desktops.check.sandbox": {
+    "text": "Chrome का सैंडबॉक्स",
+    "source": "5e874a83c0f6"
+  },
+  "desktops.check.socket_proxy": {
+    "text": "Docker तक पहुँच",
+    "source": "e30754035e9b"
+  },
+  "desktops.check.unknown": {
+    "text": "एक और जाँच",
+    "source": "63f234e24b28"
+  },
+  "desktops.checked_at": {
+    "text": "{date} को जाँचा गया",
+    "source": "08836c80f926"
+  },
+  "desktops.copy_proof": {
+    "text": "प्रमाण कॉपी करें",
+    "source": "61f521698718"
+  },
+  "desktops.delete": {
+    "text": "हटाएँ",
+    "source": "e2d0a54968ea"
+  },
+  "desktops.delete.keep": {
+    "text": "ब्राउज़र हटाएँ, उसके लॉगिन रखें",
+    "source": "36cf16c9ba13"
+  },
+  "desktops.delete.profile": {
+    "text": "ब्राउज़र और उसके लॉगिन हटाएँ",
+    "source": "06d52b72adf9"
+  },
+  "desktops.delete.profile_note": {
+    "text": "लॉगिन हटाने पर आप इस ब्राउज़र में हर साइट से साइन आउट हो जाते हैं। इसे वापस नहीं किया जा सकता।",
+    "source": "4a7739fad432"
+  },
+  "desktops.empty": {
+    "text": "अभी कोई ब्राउज़र नहीं है। कमाई की कुछ सेवाएँ केवल ब्राउज़र एक्सटेंशन के रूप में मिलती हैं। उन्हें यहाँ, अपने इस्तेमाल वाले ब्राउज़र से अलग चलाने के लिए एक ब्राउज़र जोड़ें।",
+    "source": "27058cc846bc"
+  },
+  "desktops.extensions.none": {
+    "text": "अभी कोई एक्सटेंशन नहीं है",
+    "source": "b90dfcf44190"
+  },
+  "desktops.heading": {
+    "text": "ब्राउज़र",
+    "source": "10dc53cfb5ca"
+  },
+  "desktops.outcome.degraded": {
+    "text": "कमज़ोर",
+    "source": "a28cf8f19b21"
+  },
+  "desktops.outcome.pass": {
+    "text": "ठीक",
+    "source": "565339bc4d33"
+  },
+  "desktops.outcome.unfenced": {
+    "text": "विफल",
+    "source": "031a8f0f659d"
+  },
+  "desktops.outcome.unverified": {
+    "text": "जाँचा नहीं गया",
+    "source": "d16948e73a68"
+  },
+  "desktops.posture.degraded": {
+    "text": "सुरक्षा घेरे के पीछे, एक परत गायब है",
+    "source": "19d95f904901"
+  },
+  "desktops.posture.fenced_unverified": {
+    "text": "सुरक्षा घेरे के पीछे, पूरी तरह जाँचा नहीं गया",
+    "source": "406e31d36573"
+  },
+  "desktops.posture.proven_safe": {
+    "text": "सुरक्षित होना साबित",
+    "source": "74270dc07794"
+  },
+  "desktops.posture.unfenced": {
+    "text": "सुरक्षित नहीं",
+    "source": "28446bbe06dd"
+  },
+  "desktops.posture.unverified": {
+    "text": "अभी तक जाँचा नहीं गया",
+    "source": "881d23f6ba57"
+  },
+  "desktops.route.fenced": {
+    "text": "इस मशीन का अपना कनेक्शन",
+    "source": "069eaf3f6fcb"
+  },
+  "desktops.route.proxy": {
+    "text": "प्रॉक्सी {id}",
+    "source": "fdf5ca3f5edc"
+  },
+  "desktops.route.unknown": {
+    "text": "कनेक्शन अज्ञात",
+    "source": "0d57ba725dbc"
+  },
+  "desktops.start": {
+    "text": "शुरू करें",
+    "source": "e4bb9f1ece9a"
+  },
+  "desktops.status.error": {
+    "text": "त्रुटि",
+    "source": "54a0e8c17ebb"
+  },
+  "desktops.status.held": {
+    "text": "रोककर रखा गया",
+    "source": "85cd61f8c3c8"
+  },
+  "desktops.status.running": {
+    "text": "चल रहा है",
+    "source": "f4ccae29e1bb"
+  },
+  "desktops.status.starting": {
+    "text": "शुरू हो रहा है",
+    "source": "aeed4d26bb5f"
+  },
+  "desktops.status.stopped": {
+    "text": "रुका हुआ",
+    "source": "1a4f630ac1b6"
+  },
+  "desktops.status.unknown": {
+    "text": "अज्ञात",
+    "source": "b764cdc0eab7"
+  },
+  "desktops.stop": {
+    "text": "रोकें",
+    "source": "cae7d57bc067"
+  },
+  "desktops.target.label": {
+    "text": "ब्राउज़र",
+    "source": "d31de1a5c5c8"
+  },
+  "desktops.target.new": {
+    "text": "{worker} पर नया ब्राउज़र",
+    "source": "fcf6e336cc22"
+  },
+  "desktops.target.option": {
+    "text": "{worker} पर {name}",
+    "source": "a6957fd09bd3"
+  },
   "desktops.terms.home_connection_only": {
     "text": "{name} के साथ VPN या डेटा सेंटर कनेक्शन का उपयोग न करें।",
     "source": "d18569f21ff1"
@@ -7138,6 +7322,30 @@
   "desktops.terms.source": {
     "text": "{name} की शर्तें, {date} को पढ़ी गईं",
     "source": "afa06f1f7a8b"
+  },
+  "desktops.unreachable": {
+    "text": "{worker} जवाब नहीं दे रहा है, इसलिए उसके ब्राउज़र सूची में नहीं हैं।",
+    "source": "3ed32e300e89"
+  },
+  "desktops.update": {
+    "text": "Chrome अपडेट करें",
+    "source": "59173660c7d4"
+  },
+  "desktops.verify": {
+    "text": "अभी जाँचें",
+    "source": "2937cffb37ab"
+  },
+  "desktops.view": {
+    "text": "खोलें",
+    "source": "ed077f3d8125"
+  },
+  "desktops.viewer.back": {
+    "text": "ब्राउज़रों पर वापस जाएँ",
+    "source": "0f2d8b45b8df"
+  },
+  "desktops.viewer.label": {
+    "text": "{name} की स्क्रीन",
+    "source": "0e8ee420764e"
   },
   "disclosure.field.account_rules": {
     "text": "खाता और मल्टी-खाता नियम क्या हैं?",
