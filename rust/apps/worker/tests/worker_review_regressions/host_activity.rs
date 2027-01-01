@@ -47,6 +47,9 @@ async fn inspect(engine: Engine, AxPath(name): AxPath<String>) -> (StatusCode, J
             "Id":"b".repeat(64),"Name":"/cashpilot-b",
             "HostConfig":{"NetworkMode":"container:cashpilot-a"}
         }),
+        name if name.starts_with("cashpilot-budget-") => json!({
+            "Id":name, "Name":format!("/{name}"), "HostConfig":{"NetworkMode":"bridge"}
+        }),
         "sandbox" => json!({"Id":"sandbox","HostConfig":{"Runtime":"runsc"}}),
         "self-alias" => json!({"Id":"worker"}),
         "other-probe" => json!({"Id":"other","Config":{"Labels":{"cashpilot.probe":"activity"}}}),
@@ -316,6 +319,36 @@ fn running(state: &WorkerState, names: &[&str]) {
         .map(|name| json!({"name":name,"status":"running"}))
         .collect();
     *state.status_cache.lock().unwrap() = Some((Instant::now(), rows));
+}
+
+#[tokio::test]
+async fn an_expired_round_skips_every_probe_while_activity_is_enabled() {
+    let (_tmp, mut state, probe) = fixture().await;
+    let names = [
+        "cashpilot-budget-1",
+        "cashpilot-budget-2",
+        "cashpilot-budget-3",
+        "cashpilot-budget-4",
+        "cashpilot-budget-5",
+        "cashpilot-budget-6",
+    ];
+    running(&state, &names);
+    Arc::get_mut(&mut state).unwrap().activity.deadline_override =
+        Some(Instant::now() - Duration::from_millis(1));
+    let window = activity::run_round(&state, 0).await.unwrap();
+    let rows = window["samples"].as_array().unwrap();
+    assert!(state.activity.is_enabled());
+    assert_eq!(rows.len(), names.len(), "{window}");
+    for (row, name) in rows.iter().zip(names) {
+        assert_eq!(row["container"], name);
+        assert_eq!(row["status"], "skipped_budget", "{row}");
+    }
+    assert!(probe.lock().unwrap().creates.is_empty());
+
+    Arc::get_mut(&mut state).unwrap().activity.deadline_override = None;
+    running(&state, &names[..1]);
+    assert_eq!(sample(&state).await["status"], "ok");
+    assert_eq!(probe.lock().unwrap().creates.len(), 1);
 }
 
 #[tokio::test]

@@ -77,6 +77,8 @@ pub struct ActivityRuntime {
     pub round_running: AtomicBool,
     /// Optional test override for the loop sleep interval (production uses 5-min wall-clock boundary).
     pub interval_override: Option<Duration>,
+    #[cfg(feature = "fault-injection")]
+    pub deadline_override: Option<Instant>,
 }
 
 impl Default for ActivityRuntime {
@@ -85,6 +87,8 @@ impl Default for ActivityRuntime {
             state: Mutex::new(ActivityState::default()),
             round_running: AtomicBool::new(false),
             interval_override: None,
+            #[cfg(feature = "fault-injection")]
+            deadline_override: None,
         }
     }
 }
@@ -1150,6 +1154,8 @@ pub async fn run_round(state: &Arc<WorkerState>, now_secs: i64) -> Option<Value>
     let active_owners: BTreeSet<String> = groups.keys().cloned().collect();
 
     let deadline = Instant::now() + ROUND_BUDGET;
+    #[cfg(feature = "fault-injection")]
+    let deadline = state.activity.deadline_override.unwrap_or(deadline);
     let net_cache = Arc::new(tokio::sync::Mutex::new(HashMap::new()));
     let sem = Arc::new(tokio::sync::Semaphore::new(MAX_PARALLEL));
     let mut set = tokio::task::JoinSet::new();
