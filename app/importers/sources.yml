@@ -4,8 +4,8 @@
 # here rather than in services/ because it describes other projects' file
 # formats, not our services, and services/ is vendored byte for byte into
 # CashPilot-Desktop, whose strict decoder refuses unknown keys.
-# tests/test_importers.py ties every slug, env key and collector key below to
-# the catalog, so a renamed field fails a test instead of importing nothing.
+# rust/apps/server/src/import_routes/file_tests.rs ties every slug, env key and
+# collector key below to the catalog, so a renamed field fails a test instead of importing nothing.
 #
 # Per tool:
 #   stop:        how to stop the old stack, shown on the import page.

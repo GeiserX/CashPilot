@@ -126,4 +126,120 @@ mod tests {
         let other_resolved = json!(["2001:4860:4860::8844"]);
         assert!(verdict("node.example.com", compressed, &other_resolved).is_some());
     }
+
+    #[test]
+    fn the_host_is_taken_out_of_an_advertised_address() {
+        for (given, wanted) in [
+            ("84.54.25.89:28967", "84.54.25.89"),
+            ("mynode.ddns.net:28967", "mynode.ddns.net"),
+            ("mynode.ddns.net", "mynode.ddns.net"),
+            // A colon with nothing after it is a typing slip, not part of the name.
+            ("mynode.ddns.net:", "mynode.ddns.net"),
+            ("[2001:db8::1]:28967", "2001:db8::1"),
+            ("2001:db8::1", "2001:db8::1"),
+            ("2001:db8::", "2001:db8::"),
+            ("  host:1  ", "host"),
+            ("[]:28967", ""),
+            ("   ", ""),
+        ] {
+            assert_eq!(host(given), wanted, "{given:?}");
+        }
+    }
+
+    /// What the owner is told, or None when nothing can be said, for one advertised address.
+    fn told(advertised: &str, egress: Value, resolved: Value) -> Option<String> {
+        let copy = json!({
+            "status": "running", "_worker_id": 7, "_node": "nas", "advertised_address": advertised
+        });
+        let data = json!({"egress": {"7": egress}, "resolved": {(host(advertised)): resolved}});
+        mismatch(&data, &[&copy], None)
+    }
+
+    /// A node that advertises an address this machine no longer has looks healthy and is dialled
+    /// by nobody. Each case here is one where that is certain.
+    #[test]
+    fn an_address_this_machine_does_not_have_is_reported() {
+        let own = || json!("81.61.1.9");
+        for (advertised, resolved, words) in [
+            (
+                "84.54.25.89:28967",
+                Value::Null,
+                &["84.54.25.89", "81.61.1.9"][..],
+            ),
+            (
+                "192.168.50.100:28967",
+                Value::Null,
+                &["private address"][..],
+            ),
+            (
+                "node.example.org:28967",
+                json!(["84.54.25.89"]),
+                &["node.example.org", "84.54.25.89", "81.61.1.9"][..],
+            ),
+            (
+                "node.example.org:28967",
+                json!(["84.54.25.89", "2606:4700::9"]),
+                &["84.54.25.89"][..],
+            ),
+            (
+                "gone.example.org:28967",
+                json!([]),
+                &["does not resolve"][..],
+            ),
+        ] {
+            let reason = told(advertised, own(), resolved).expect(advertised);
+            assert!(reason.starts_with("On nas: "), "{reason}");
+            for word in words {
+                assert!(reason.contains(word), "{word}: {reason}");
+            }
+        }
+        // The name is the worker's, the answer is from inside this network: never repeated.
+        let inside = told("in.example.org:1", own(), json!(["192.168.50.100"])).unwrap();
+        assert!(!inside.contains("192.168.50.100"), "{inside}");
+        assert!(inside.contains("only non-public addresses"), "{inside}");
+    }
+
+    /// A wrong warning sends the owner to repair a DNS record that is fine.
+    #[test]
+    fn nothing_is_said_when_the_address_fits_or_cannot_be_judged() {
+        let own = || json!("81.61.1.9");
+        for (advertised, egress, resolved, why) in [
+            ("81.61.1.9:28967", own(), Value::Null, "the same address"),
+            (
+                "n.example.org:1",
+                own(),
+                json!(["81.61.1.9"]),
+                "resolves here",
+            ),
+            (
+                "n.example.org:1",
+                own(),
+                json!(["81.61.1.9", "2606:4700::9"]),
+                "one of its records is this machine",
+            ),
+            ("n.example.org:1", own(), Value::Null, "the lookup failed"),
+            (
+                "n.example.org:1",
+                own(),
+                json!(["2606:4700::9"]),
+                "only IPv6",
+            ),
+            (
+                "84.54.25.89:1",
+                json!("2606:4700::1234"),
+                Value::Null,
+                "this machine was seen on IPv6",
+            ),
+            (
+                "84.54.25.89:1",
+                Value::Null,
+                Value::Null,
+                "own address unknown",
+            ),
+            ("", own(), json!(["84.54.25.89"]), "nothing advertised"),
+            ("[]:1", own(), json!([]), "no host in it"),
+        ] {
+            assert_eq!(told(advertised, egress, resolved), None, "{why}");
+        }
+    }
 }

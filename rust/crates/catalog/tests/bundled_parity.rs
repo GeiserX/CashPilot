@@ -204,3 +204,25 @@ fn bundled_catalog_and_overlays_match_disk_load_exactly() {
         }
     }
 }
+
+/// The worker sends the value of `advertised_address_env` to the server in the clear, and reads
+/// nothing when the name is wrong. So it must name a setting of that service, and not a secret.
+#[test]
+fn an_advertised_address_is_a_plain_setting_of_its_service() {
+    let catalog = Catalog::load(repo_root().join("services")).unwrap();
+    let mut declared = Vec::new();
+    for service in catalog.services() {
+        let docker = &service.data()["docker"];
+        let Some(name) = docker["advertised_address_env"].as_str() else {
+            continue;
+        };
+        let slug = service.slug();
+        let setting = docker["env"]
+            .as_array()
+            .and_then(|env| env.iter().find(|var| var["key"] == name))
+            .unwrap_or_else(|| panic!("{slug} has no setting {name}"));
+        assert_ne!(setting["secret"], true, "{slug}: {name} is a secret");
+        declared.push((slug, name));
+    }
+    assert!(declared.contains(&("storj", "ADDRESS")), "{declared:?}");
+}

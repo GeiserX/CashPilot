@@ -42,6 +42,9 @@ use tokio::{
 };
 use tower::ServiceExt;
 
+#[path = "worker_heartbeat_live/address_lookup.rs"]
+mod address_lookup;
+
 // Made-up digests, put together here so that the check of real image pins skips them.
 const PAWNS_BY_DIGEST: &str = concat!(
     "iproyal/pawns-cli",

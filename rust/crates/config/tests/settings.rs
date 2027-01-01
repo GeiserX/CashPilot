@@ -313,7 +313,7 @@ fn every_switch_reads_the_same_booleans() {
     }
 }
 
-// tests/test_base_path.py, test_main_routes.py, test_ip_quality.py and test_login_captcha.py.
+// tests/test_base_path.py, test_main_routes.py and test_login_captcha.py.
 #[test]
 fn host_networks_and_mode_precedence() {
     let s = server(&[
@@ -433,7 +433,7 @@ fn the_own_address_check_interval_keeps_to_its_range() {
     }
 }
 
-// tests/test_egress.py and app/worker_api.py::_detect_egress_ip.
+// The lookup itself is tested in apps/worker/tests/worker_heartbeat_live.rs.
 #[test]
 fn egress_override_precedes_the_custom_endpoint() {
     // A valid fixed address wins over a valid custom endpoint (CR nitpick).

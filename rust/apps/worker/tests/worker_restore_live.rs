@@ -28,6 +28,9 @@ use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
 use tower::ServiceExt;
 
+#[path = "worker_restore_live/unconfirmed_volumes.rs"]
+mod unconfirmed_volumes;
+
 const WORKER_KEY: &str = "restore-test-worker-key-0123456789abcdef";
 const PASS: &str = "correct horse battery staple";
 
@@ -50,6 +53,8 @@ struct FakeDockerInner {
     fail_create_volume: bool,
     fail_create_volume_once: HashSet<String>,
     fail_delete_volume_names: HashSet<String>,
+    fail_inspect_volume_names: HashSet<String>,
+    fail_create_helper: bool,
     fail_delete_container_names: HashSet<String>,
     fail_create_container_504: bool,
     create_container_then_504: bool,
@@ -308,6 +313,12 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
                     let mut st = d.inner.lock().unwrap();
                     let name = q.get("name").cloned().unwrap_or_else(|| "anon".into());
                     st.calls.push(format!("POST /containers/create?name={name}"));
+                    if name.ends_with(".restore") && st.fail_create_helper {
+                        return JsonResp(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            json!({"message": "helper create failed"}),
+                        );
+                    }
                     if !name.ends_with(".restore") {
                         if let Some(ref p) = st.check_failed_mark_on_container_create {
                             st.failed_mark_existed_before_container_create =
@@ -715,6 +726,12 @@ async fn start_fake_docker(docker: FakeDocker) -> String {
             get(
                 |AxumState(d): AxumState<FakeDocker>, AxumPath(name): AxumPath<String>| async move {
                     let mut st = d.inner.lock().unwrap();
+                    if st.fail_inspect_volume_names.contains(&name) {
+                        return JsonResp(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            json!({"message": format!("cannot read volume {name}")}),
+                        );
+                    }
                     let count = st.volume_get_counts.entry(name.clone()).or_insert(0);
                     *count += 1;
                     let c = *count;
