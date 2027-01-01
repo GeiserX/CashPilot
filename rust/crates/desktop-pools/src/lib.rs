@@ -111,7 +111,7 @@ impl<'a> PeriodIndex<'a> {
             return 0.0;
         }
         let mut total = 0.0;
-        for ((_, account), history) in &self.histories {
+        for (&(_, account), history) in &self.histories {
             let start = history.partition_point(|row| row.reading.day <= from_day);
             let end = history.partition_point(|row| row.reading.day <= to_day);
             // Include at most one prior close, even across a gap in sampling.

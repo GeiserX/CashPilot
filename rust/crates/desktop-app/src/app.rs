@@ -3880,6 +3880,11 @@ impl cashpilot_desktop_runtime::keychain::KeychainBackend for FallbackOnly {
 /// User-facing notice and log text explaining that Leave left an untagged legacy
 /// shared keychain entry untouched because ownership cannot be proven without a folder tag.
 fn untagged_legacy_notice(account: &str) -> String {
+    if cfg!(target_os = "macos") {
+        return format!(
+            "The pairing ended. Desktop kept the old key because it could not tell which data folder owns it. If this is your only data folder, search Keychain Access for {KEYRING_SERVICE}. Double-click each item with that name. Check the Account field. You can manually delete only the item whose Account is {account}."
+        );
+    }
     format!(
         "Left the pairing, but left the untagged legacy OS keychain entry ({KEYRING_SERVICE} / {account}) untouched because its owning data folder cannot be proven. If this is the only copy of your data folder, remove that entry manually from your OS keychain (macOS Keychain Access, Linux Secret Service, or Windows Credential Manager)."
     )
@@ -13662,6 +13667,13 @@ mod tests {
             notice.contains(ACCOUNT_PAIRING) && notice.contains("manually"),
             "notice must identify the entry and document manual removal: {notice}"
         );
+        if cfg!(target_os = "macos") {
+            assert!(notice.contains("Account field"), "{notice}");
+            assert!(
+                notice.contains(&format!("whose Account is {ACCOUNT_PAIRING}.")),
+                "{notice}"
+            );
+        }
     }
 
     #[test]

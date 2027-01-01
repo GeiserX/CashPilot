@@ -83,13 +83,21 @@ impl Case {
 
     /// The rows of an export through 2025-11-20, without the header.
     async fn export(&self, start: &str, currency: &str) -> Result<Vec<String>, String> {
+        self.export_range(start, "2025-11-20", currency).await
+    }
+
+    async fn export_range(
+        &self,
+        start: &str,
+        end: &str,
+        currency: &str,
+    ) -> Result<Vec<String>, String> {
         let path = self.dir.path().join("income.csv");
         let (live, desktop) = (Arc::clone(&self.live), Arc::clone(&self.desktop));
-        let (start, currency) = (start.to_owned(), currency.to_owned());
+        let (start, end, currency) = (start.to_owned(), end.to_owned(), currency.to_owned());
         let saved = tokio::task::spawn_blocking(move || {
             let dialogs = SaveTo(path.to_string_lossy().into_owned());
-            let end = "2025-11-20";
-            export_income_csv(&*desktop, &*live, &dialogs, &start, end, &currency)
+            export_income_csv(&*desktop, &*live, &dialogs, &start, &end, &currency)
         });
         let path = saved.await.unwrap().map_err(|e| e.message)?;
         let csv = std::fs::read_to_string(path).unwrap();
@@ -236,6 +244,49 @@ async fn payouts_and_daily_rates_are_in_the_export() {
     );
     let asked = case.rates.asked.lock().unwrap().clone();
     assert_eq!(asked, ["http://fr/2025-11-12..2025-11-20?from=USD&to=EUR"]);
+}
+
+#[tokio::test]
+async fn monthly_exports_do_not_count_one_payout_twice() {
+    // Review Finding 6 on Desktop export:
+    // Account A: 20 -> 1 on Nov 10..Nov 11; Account B: 20 -> 0.50 on Nov 10..Nov 14.
+    // One payout of 20 on Nov 11 belongs to B (deeper drop -19.50 over full history).
+    // Exporting through Nov 11 must NOT credit A (+1.00), and exporting Nov 12..Nov 20 credits B (+0.50).
+    let case = Case::new("");
+    let usd =
+        |day, balance, account| reading("honeygain", day, balance, "USD", "NULL", "", account);
+    case.sql(
+        &[
+            usd("2025-11-10", 20.0, "acct-a"),
+            usd("2025-11-11", 1.0, "acct-a"),
+            usd("2025-11-10", 20.0, "acct-b"),
+            usd("2025-11-14", 0.50, "acct-b"),
+            "INSERT INTO payouts(platform, amount, currency, method, paid_on, created_at) \
+             VALUES('honeygain', 20, 'USD', 'paypal', '2025-11-11', '2025-11-11T10:00:00Z');"
+                .to_owned(),
+        ]
+        .concat(),
+    );
+    let first_rows = case
+        .export_range("2025-11-10", "2025-11-11", "")
+        .await
+        .unwrap();
+    let earned_first: Vec<&String> = first_rows
+        .iter()
+        .filter(|r| r.contains(",earned,"))
+        .collect();
+    assert!(
+        earned_first.is_empty(),
+        "first export through Nov 11 must not credit Account A with B's payout: {first_rows:?}"
+    );
+    let second_rows = case
+        .export_range("2025-11-12", "2025-11-20", "")
+        .await
+        .unwrap();
+    assert_eq!(
+        second_rows,
+        ["2025-11-14,2025-11-10,earned,honeygain,USD,0.5,1,0.5,USD,1,0.5,"]
+    );
 }
 
 fn files() -> (Vec<ImportFile>, String, String) {
