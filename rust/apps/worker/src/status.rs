@@ -1072,4 +1072,63 @@ mod tests {
         assert_eq!(parsed.cpu_percent, Some(40.0));
         assert_eq!(parsed.memory_mb, None);
     }
+
+    #[tokio::test]
+    async fn crash_loop_uses_the_previous_run_until_the_new_run_is_proven() {
+        use axum::{Router, extract::Query, routing::get};
+        use cashpilot_worker_runtime::{DockerClient, DockerEndpoint};
+        let (send, mut received) = tokio::sync::mpsc::unbounded_channel();
+        let app = Router::new().route(
+            "/containers/earner/logs",
+            get(move |Query(q): Query<HashMap<String, String>>| {
+                send.send(q).unwrap();
+                async { "error: user is disabled\n" }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let docker = DockerClient::new(
+            DockerEndpoint::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap(),
+        );
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let state = WorkerState::new(
+            crate::WorkerAuthConfig {
+                worker_key: None,
+                fleet_key: None,
+                key_pending: false,
+                worker_name: String::new(),
+                worker_url: String::new(),
+            },
+            docker,
+        );
+        let started = chrono::Utc::now() - chrono::Duration::seconds(1);
+        let finished = (started - chrono::Duration::seconds(1)).to_rfc3339();
+        let mut row =
+            json!({"Id":"earner","State":{"StartedAt":started.to_rfc3339(),"FinishedAt":finished}});
+        for (status, limit, absent) in [
+            ("running", "until", "since"),
+            ("restarting", "since", "until"),
+            ("exited", "since", "until"),
+        ] {
+            let refusal = fatal_entry(&state, &row, "iproyal", status).await;
+            assert_eq!(refusal, Some(("account_disabled".into(), finished.clone())));
+            let q = received.try_recv().unwrap();
+            assert_eq!(q["tail"], "20");
+            assert_eq!(q[limit], started.timestamp().to_string());
+            assert!(!q.contains_key(absent));
+        }
+        row["State"]["StartedAt"] = json!((started - chrono::Duration::minutes(3)).to_rfc3339());
+        assert!(
+            fatal_entry(&state, &row, "iproyal", "running")
+                .await
+                .is_none()
+        );
+        row["State"]["StartedAt"] = json!(started.to_rfc3339());
+        row["State"]["FinishedAt"] = json!("0001-01-01T00:00:00Z");
+        assert!(
+            fatal_entry(&state, &row, "iproyal", "running")
+                .await
+                .is_none()
+        );
+        assert!(received.try_recv().is_err());
+    }
 }
