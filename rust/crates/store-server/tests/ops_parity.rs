@@ -1125,6 +1125,8 @@ fn a_stop_recorded_before_the_worker_column_counts_for_every_worker() {
         })
         .unwrap();
     drop(store);
+    // An upgrade writes its own backup, and the folder of a new install has an empty one.
+    std::fs::remove_dir_all(dir.path().join("backups")).unwrap();
 
     let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
     for worker in [1, 7] {
