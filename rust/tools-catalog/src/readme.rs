@@ -67,9 +67,15 @@ fn refuses_proxy(s: &Value) -> bool {
         })
 }
 fn counts(c: &Catalog) -> Counts {
+    // The server docs exclude desktop-only parsers such as Vast.ai, whose
+    // catalog entry still directs server users to check balances manually.
+    let collectors = PROVIDERS
+        .iter()
+        .filter_map(|p| c.get(p.slug))
+        .filter(|s| s.data()["collector"]["type"] != "manual");
     let mut out = Counts::from([
         ("catalogued", c.services().len()),
-        ("collectors", PROVIDERS.len()),
+        ("collectors", collectors.clone().count()),
         ("live", 0),
         ("active", 0),
         ("beta", 0),
@@ -113,10 +119,7 @@ fn counts(c: &Catalog) -> Counts {
     }
     out.insert(
         "collectors_live",
-        PROVIDERS
-            .iter()
-            .filter(|p| c.get(p.slug).is_some_and(Service::visible))
-            .count(),
+        collectors.filter(|s| s.visible()).count(),
     );
     out.insert("groups", groups.len());
     out.insert("retired", out["catalogued"] - out["live"]);

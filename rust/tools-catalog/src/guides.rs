@@ -483,6 +483,11 @@ mod tests {
                 && index.contains(&format!("**{} services**", c.services().len()))
         );
         assert!(needs(c.get("onocoy").unwrap().data()).contains("USB receiver"));
+        let nav_text = nav_text
+            .lines()
+            .filter(|line| !line.trim_start().starts_with('#'))
+            .collect::<Vec<_>>()
+            .join("\n");
         let mut refs = BTreeSet::new();
         for cap in Regex::new(r"guides/([\w.-]+)\.md")?.captures_iter(&nav_text) {
             assert!(
