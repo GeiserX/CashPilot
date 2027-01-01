@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -843,16 +844,49 @@ def test_weekly_jobs_skip_the_browser_image_until_its_first_tag(tmp_path):
         assert run(tmp_path, script, **hub(tmp_path, "503"), **repo).returncode != 0
 
 
-def test_a_pull_request_builds_the_browser_image_without_a_login():
-    browser = workflow("browser-image")
-    assert all("rust/" in path or "browser-image" in path for path in browser["on"]["pull_request"]["paths"])
-    jobs = browser["jobs"]
-    assert jobs["plan"]["if"] == "github.event_name != 'pull_request'"
-    job = jobs["pull-request"]
-    assert job["if"] == "github.event_name == 'pull_request'"
-    text = str(job)
-    assert "secrets." not in text and "push" not in text
-    assert "live-check.sh" in text
+def test_the_required_check_starts_the_browser_image_on_amd64_and_arm64(tmp_path):
+    jobs = workflow("test")["jobs"]
+    job = jobs["browser-image"]
+    assert [row["runner"] for row in job["strategy"]["matrix"]["include"]] == ["ubuntu-latest", "ubuntu-24.04-arm"]
+    assert "secrets." not in str(job)
+    live = next(step for step in job["steps"] if "live-check.sh" in step["run" if "run" in step else "uses"])
+    assert "if" not in live and "continue-on-error" not in live and "continue-on-error" not in job
+
+    gate = jobs["test"]
+    assert gate["if"] == "always()"
+    assert {"browser-image-changed", "browser-image"} <= set(gate["needs"])
+    script = gate["steps"][0]["run"]
+    good = {"CHECKS": "success", "SHARDS": "success", "INSTALL_FILES": "success", "BROWSER_LOOKED": "success"}
+    for looked, changed, browser, passes in [
+        ("success", "true", "success", True),
+        ("success", "false", "skipped", True),
+        ("success", "true", "skipped", False),
+        ("success", "true", "failure", False),
+        ("success", "true", "cancelled", False),
+        ("failure", "", "skipped", False),
+    ]:
+        env = {**good, "BROWSER_LOOKED": looked, "BROWSER_CHANGED": changed, "BROWSER": browser}
+        assert (run(tmp_path, script, **env).returncode == 0) is passes, (looked, changed, browser)
+
+
+def test_a_change_to_the_browser_image_is_seen(tmp_path):
+    look = next(
+        step["run"] for step in workflow("test")["jobs"]["browser-image-changed"]["steps"] if step.get("id") == "diff"
+    )
+    stub(tmp_path, "git", 'printf "%s" "$FILES"')
+    out = tmp_path / "output"
+    for event, files, changed in [
+        ("pull_request", "rust/packaging/docker/browser/Dockerfile", "true"),
+        ("pull_request", "", "false"),
+        ("push", "rust/packaging/docker/browser/Dockerfile", "false"),
+    ]:
+        out.write_text("")
+        assert run(tmp_path, look, EVENT=event, FILES=files, GITHUB_OUTPUT=str(out)).returncode == 0
+        assert out.read_text() == f"changed={changed}\n"
+    stub(tmp_path, "git", "exit 128")
+    assert run(tmp_path, look, EVENT="pull_request", GITHUB_OUTPUT=str(out)).returncode != 0
+    for path in re.findall(r"(?:rust|\.github)/[\w./-]+", look):
+        assert (ROOT / path).exists(), path
 
 
 @pytest.mark.parametrize("version", ["", "v1.2.3", "v1.2.3-rc.1", "invalid"])
