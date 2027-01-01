@@ -263,7 +263,7 @@ impl FromRequestParts<Backend> for Id {
         let raw = param(parts, "id").await.unwrap_or_default();
         InstanceId::new(raw)
             .map(Self)
-            .map_err(|err| RuntimeError::InvalidInput(err.to_string()))
+            .map_err(|err| RuntimeError::InvalidInput(err.to_string().into()))
     }
 }
 
@@ -277,7 +277,7 @@ async fn param(parts: &mut Parts, name: &str) -> Option<String> {
 
 fn body<T>(json: Result<Json<T>, JsonRejection>) -> Result<T, RuntimeError> {
     json.map(|Json(value)| value)
-        .map_err(|err| RuntimeError::InvalidInput(err.body_text()))
+        .map_err(|err| RuntimeError::InvalidInput(err.body_text().into()))
 }
 
 type One = Result<Json<DesktopInstance>, RuntimeError>;
@@ -346,7 +346,7 @@ async fn delete(
     Id(id): Id,
     query: Result<Query<DeleteQuery>, axum::extract::rejection::QueryRejection>,
 ) -> Result<StatusCode, RuntimeError> {
-    let Query(query) = query.map_err(|err| RuntimeError::InvalidInput(err.body_text()))?;
+    let Query(query) = query.map_err(|err| RuntimeError::InvalidInput(err.body_text().into()))?;
     let profile = if query.delete_profile {
         Profile::Delete
     } else {
