@@ -332,6 +332,10 @@ impl Home {
 
 impl Drop for Home {
     fn drop(&mut self) {
+        // Setup can fail before Desktop creates its database. Preserve the original panic.
+        if std::thread::panicking() && !self.path().join("data/cashpilot-desktop.db").exists() {
+            return;
+        }
         if let Some((runtime, _, pid)) = self.row()
             && runtime == "native"
         {
