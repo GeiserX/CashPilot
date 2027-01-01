@@ -53,6 +53,17 @@ cashout:
 # docs/discontinued-services.md#titan-network-on-android before you add it.
 platforms: [browser-extension, windows, macos, linux]
 
+# Titan's terms (3.2, updated 25.02.2026) list servers among the devices for "the Application",
+# which includes the Browser Extension. They do not name an extension in a container: that this
+# is covered too is our reading, not their text.
+browser_extension:
+  chrome_id: "flemjfpeajijmofcpgfgckfbmomdflck"
+  terms_url: "https://www.titannet.io/titan_terms_of_use.html"
+  terms_checked: "2027-01-01"
+  sign_in:
+    key: "agentcfg"
+    field: "refreshToken"
+
 collector:
   type: manual
   notes: "Check rewards in the Titan dashboard. CashPilotClub has no Titan collector."
