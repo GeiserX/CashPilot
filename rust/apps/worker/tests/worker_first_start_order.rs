@@ -24,7 +24,8 @@ use tokio::net::TcpListener;
 const SHARED: &str = "fixture-shared-key-late";
 const ISSUED: &str = "fixture-issued-worker-key";
 
-/// The `Authorization` value of every heartbeat, empty when none was sent.
+/// The `Authorization` value of every heartbeat, empty when none was sent. The one report that
+/// follows a "starting" one is left out: it comes on purpose, at a moment no test here controls.
 type Seen = Arc<Mutex<Vec<String>>>;
 
 async fn spawn_docker() -> SocketAddr {
@@ -46,27 +47,35 @@ async fn serve_ui(ready: Arc<AtomicBool>, delay: Duration) -> (SocketAddr, Seen)
     let addr = listener.local_addr().unwrap();
     let seen = Seen::default();
     let log = seen.clone();
+    let follow_up_due = flag(false);
     let app = Router::new().route(
         "/api/workers/heartbeat",
-        post(move |headers: HeaderMap| async move {
-            let sent = headers
-                .get(header::AUTHORIZATION)
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("")
-                .to_owned();
-            log.lock().unwrap().push(sent.clone());
-            if !ready.load(Ordering::SeqCst) {
-                tokio::time::sleep(delay).await;
-                return StatusCode::SERVICE_UNAVAILABLE.into_response();
-            }
-            if sent == format!("Bearer {SHARED}") {
-                Json(json!({"status": "ok", "worker_id": 1, "worker_key": ISSUED})).into_response()
-            } else if sent == format!("Bearer {ISSUED}") {
-                Json(json!({"status": "ok", "worker_id": 1})).into_response()
-            } else {
-                StatusCode::UNAUTHORIZED.into_response()
-            }
-        }),
+        post(
+            move |headers: HeaderMap, Json(body): Json<serde_json::Value>| async move {
+                let sent = headers
+                    .get(header::AUTHORIZATION)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("")
+                    .to_owned();
+                let starting = body["system_info"]["starting"] == true;
+                let follow_up = follow_up_due.swap(starting, Ordering::SeqCst) && !starting;
+                if !follow_up {
+                    log.lock().unwrap().push(sent.clone());
+                }
+                if !ready.load(Ordering::SeqCst) {
+                    tokio::time::sleep(delay).await;
+                    return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                }
+                if sent == format!("Bearer {SHARED}") {
+                    Json(json!({"status": "ok", "worker_id": 1, "worker_key": ISSUED}))
+                        .into_response()
+                } else if sent == format!("Bearer {ISSUED}") {
+                    Json(json!({"status": "ok", "worker_id": 1})).into_response()
+                } else {
+                    StatusCode::UNAUTHORIZED.into_response()
+                }
+            },
+        ),
     );
     tokio::spawn(async move { axum::serve(listener, app).await });
     (addr, seen)
