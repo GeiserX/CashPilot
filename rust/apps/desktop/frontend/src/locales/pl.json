@@ -2926,5 +2926,7 @@
   "services.noneKnown": "Saldo nie jest znane.",
   "deploy_consent.mystnodes.title": "Użyć przywróconej tożsamości MystNodes w Dockerze?",
   "deploy_consent.mystnodes.stop": "Znaleziono mysterium-data. Najpierw zatrzymaj stary węzeł, nawet na innym komputerze. Dwa węzły nie mogą używać tej samej tożsamości.",
-  "deploy_consent.mystnodes.go": "Stary węzeł jest zatrzymany. Użyj Dockera"
+  "deploy_consent.mystnodes.go": "Stary węzeł jest zatrzymany. Użyj Dockera",
+  "deploy_consent.mystnodes.offline": "CashPilot Club nie mógł sprawdzić, czy w Dockerze jest przywrócona tożsamość MystNodes. Anuluj i uruchom Dockera, aby spróbować ponownie. Nowy węzeł otrzyma nową tożsamość. Kontynuuj tylko wtedy, gdy żaden inny węzeł nie używa tej tożsamości.",
+  "deploy_consent.mystnodes.start": "Uruchom nowy węzeł"
 }

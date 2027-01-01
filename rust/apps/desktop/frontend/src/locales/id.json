@@ -2926,5 +2926,7 @@
   "services.noneKnown": "Tidak ada saldo yang diketahui.",
   "deploy_consent.mystnodes.title": "Gunakan identitas MystNodes yang dipulihkan di Docker?",
   "deploy_consent.mystnodes.stop": "mysterium-data ditemukan. Hentikan node lama terlebih dahulu, meski ada di komputer lain. Dua node tidak boleh menggunakan identitas yang sama.",
-  "deploy_consent.mystnodes.go": "Node lama sudah berhenti. Gunakan Docker"
+  "deploy_consent.mystnodes.go": "Node lama sudah berhenti. Gunakan Docker",
+  "deploy_consent.mystnodes.offline": "CashPilot Club tidak dapat memeriksa apakah ada identitas MystNodes yang dipulihkan di Docker. Batalkan dan jalankan Docker untuk mencoba lagi. Node baru mendapat identitas baru. Lanjutkan hanya jika tidak ada node lain yang memakai identitas ini.",
+  "deploy_consent.mystnodes.start": "Mulai node baru"
 }

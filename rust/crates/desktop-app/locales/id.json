@@ -34,6 +34,7 @@
   "go.runtime.lock.starting": "CashPilotClub Desktop masih dimulai. Coba lagi sebentar lagi",
   "go.runtime.lock.waiting": "Menunggu perubahan lain pada {name}",
   "go.runtime.mystnodes.conflict": "Periksa volume dan hentikan node MystNodes lain sebelum mencoba lagi.",
+  "go.runtime.mystnodes.container": "Hentikan dan hapus kontainer MystNodes lama meskipun sudah berhenti. Pertahankan volume datanya dan coba lagi.",
   "go.runtime.mystnodes.unreadable": "Pastikan Docker berjalan dan penyimpanan kunci MystNodes di mysterium-data dapat dibaca. Tidak ada yang dimulai.",
   "go.runtime.native.changeRunning": "Perubahan lain pada {name} masih berjalan. Tidak ada yang diubah, dan {name} mungkin dimulai setelah perubahan itu selesai. Coba lagi setelahnya.",
   "go.runtime.native.lockBroken": "CashPilotClub tidak dapat memastikan bahwa tidak ada hal lain yang sedang mengubah {name}, jadi tidak ada yang diubah: {error}",

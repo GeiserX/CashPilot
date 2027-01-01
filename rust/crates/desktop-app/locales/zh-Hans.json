@@ -34,6 +34,7 @@
   "go.runtime.lock.starting": "CashPilotClub Desktop 仍在启动。请稍后重试",
   "go.runtime.lock.waiting": "正在等待 {name} 的另一项更改",
   "go.runtime.mystnodes.conflict": "请检查卷并停止其他 MystNodes 节点，然后重试。",
+  "go.runtime.mystnodes.container": "请停止并移除旧的 MystNodes 容器。即使容器已停止，也要将其移除。保留数据卷，然后重试。",
   "go.runtime.mystnodes.unreadable": "请检查 Docker 是否正在运行，以及能否读取 mysterium-data 中的 MystNodes 密钥库。没有启动任何程序。",
   "go.runtime.native.changeRunning": "{name} 的另一项更改仍在进行中。未作任何更改，该更改完成后 {name} 可能会启动。请届时重试。",
   "go.runtime.native.lockBroken": "CashPilotClub 无法确认没有其他程序正在更改 {name}，因此未作任何更改：{error}",

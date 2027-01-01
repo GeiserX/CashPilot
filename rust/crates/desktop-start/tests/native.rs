@@ -1785,7 +1785,10 @@ const MYST: &str = "mysterium";
 const VOLUME: &str = "mysterium-data";
 
 fn mystnodes(home: &Home) -> Started {
-    let mut parts = home.parts();
+    mystnodes_with(home, home.parts())
+}
+
+fn mystnodes_with(home: &Home, mut parts: cashpilot_desktop_start::Parts) -> Started {
     let (os, arch) = go_os_arch();
     let binary = json!({
         "os": os, "arch": arch, "url": format!("{SOURCE}one"),
@@ -1832,10 +1835,122 @@ async fn mystnodes_cannot_choose_a_new_identity_if_the_volume_check_fails() {
     let app = mystnodes(&home);
     home.docker.refuse("/volumes/mysterium-data");
     assert!(app.desktop.deploys.admin_step(MYST).await.is_err());
-    home.docker.set_down(true);
+    home.docker.refuse_nothing();
+    home.docker.refuse("/_ping");
     assert!(app.desktop.deploys.admin_step(MYST).await.is_err());
     assert_eq!(*home.source.0.lock().unwrap(), 0);
     assert!(home.docker.id("cashpilot-mysterium").is_none());
+    app.close().await;
+}
+
+/// The native identity lock belongs under HOME. Give each test its own home
+/// without changing the environment of the other tests in this process.
+fn in_private_home() -> bool {
+    let test = std::thread::current();
+    let name = test.name().unwrap();
+    if std::env::var("CASHPILOT_MYST_TEST").as_deref() == Ok(name) {
+        return true;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let result = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", name, "--nocapture"])
+        .env("HOME", home.path())
+        .env("CASHPILOT_MYST_TEST", name)
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&result.stdout);
+    assert!(
+        result.status.success() && out.contains("1 passed"),
+        "{out}\n{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    false
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn mystnodes_installs_without_an_identity_question_when_docker_is_not_installed() {
+    if !in_private_home() {
+        return;
+    }
+    use cashpilot_docker_engine::{DockerEngine, ResolveEnv};
+    let home = Home::new();
+    let mut parts = home.parts();
+    parts.engine = DockerEngine::found_in(ResolveEnv {
+        default_socket: home.path().join("missing.sock"),
+        ..ResolveEnv::default()
+    });
+    let app = mystnodes_with(&home, parts);
+    assert_eq!(app.runtime_status().await.reason, "not-installed");
+    let deploys = &app.desktop.deploys;
+    assert!(!deploys.admin_step(MYST).await.unwrap().needed);
+    let saved = deploys
+        .deploy(MYST, &BTreeMap::new(), Choice::default())
+        .await
+        .unwrap();
+    app.desktop.stop_service(MYST).await.unwrap();
+    assert_eq!(saved.runtime, "native");
+    assert_eq!(saved.status, "running");
+    assert_eq!(*home.source.0.lock().unwrap(), 1);
+    app.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn unreachable_docker_requires_consent_before_installing_native_mystnodes() {
+    if !in_private_home() {
+        return;
+    }
+    let home = Home::new();
+    home.docker.set_down(true);
+    let app = mystnodes(&home);
+    let deploys = &app.desktop.deploys;
+    let step = deploys.admin_step(MYST).await.unwrap();
+    assert!(step.needed && step.kind == "mystnodes-offline", "{step:?}");
+    assert!(
+        deploys
+            .deploy(MYST, &BTreeMap::new(), Choice::default())
+            .await
+            .is_err()
+    );
+    assert_eq!(*home.source.0.lock().unwrap(), 0);
+    let choice = Choice {
+        approval: Some(step),
+        ..Choice::default()
+    };
+    home.docker.set_down(false);
+    home.docker.add_volume(VOLUME);
+    assert!(
+        deploys
+            .deploy(MYST, &BTreeMap::new(), choice.clone())
+            .await
+            .is_err()
+    );
+    assert!(home.docker.created(NODE).is_none());
+    assert_eq!(*home.source.0.lock().unwrap(), 0);
+    home.docker.set_down(true);
+    let saved = deploys
+        .deploy(MYST, &BTreeMap::new(), choice)
+        .await
+        .unwrap();
+    app.desktop.stop_service(MYST).await.unwrap();
+    assert_eq!(saved.runtime, "native");
+    assert_eq!(saved.status, "running");
+    assert_eq!(*home.source.0.lock().unwrap(), 1);
+    assert!(home.docker.created(NODE).is_none());
+    app.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stopped_mystnodes_container_must_be_removed_without_deleting_its_volume() {
+    let home = Home::new();
+    home.docker.add_volume(VOLUME);
+    let app = mystnodes(&home);
+    app.in_order().await;
+    home.docker.add(NODE, MYST, "exited", json!({}));
+    let why = app.desktop.deploys.admin_step(MYST).await.unwrap_err();
+    assert_eq!(why, say("go.runtime.mystnodes.container", &[]));
+    assert_eq!(home.docker.status(NODE).as_deref(), Some("exited"));
+    assert_eq!(home.docker.volumes(), [VOLUME]);
+    assert_eq!(*home.source.0.lock().unwrap(), 0);
     app.close().await;
 }
 

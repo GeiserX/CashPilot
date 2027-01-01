@@ -2926,5 +2926,7 @@
   "services.noneKnown": "残高は不明です。",
   "deploy_consent.mystnodes.title": "復元した MystNodes の ID を Docker で使いますか？",
   "deploy_consent.mystnodes.stop": "mysterium-data が見つかりました。別のパソコンにある場合も、先に古いノードを停止してください。2 つのノードで同じ ID を使うことはできません。",
-  "deploy_consent.mystnodes.go": "古いノードは停止済みです。Docker を使う"
+  "deploy_consent.mystnodes.go": "古いノードは停止済みです。Docker を使う",
+  "deploy_consent.mystnodes.offline": "CashPilot Club は Docker に復元済みの MystNodes ID があるか確認できませんでした。キャンセルして Docker を起動し、もう一度お試しください。新しいノードには新しい ID が割り当てられます。他のノードがこの ID を使っていない場合のみ続行してください。",
+  "deploy_consent.mystnodes.start": "新しいノードを起動"
 }

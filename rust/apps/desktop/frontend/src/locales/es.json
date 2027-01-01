@@ -2926,5 +2926,7 @@
   "services.noneKnown": "No se conoce ningún saldo.",
   "deploy_consent.mystnodes.title": "¿Usar la identidad restaurada de MystNodes en Docker?",
   "deploy_consent.mystnodes.stop": "Se encontró mysterium-data. Detén primero el nodo anterior, aunque esté en otro equipo. Dos nodos nunca deben usar la misma identidad.",
-  "deploy_consent.mystnodes.go": "El nodo anterior está detenido. Usar Docker"
+  "deploy_consent.mystnodes.go": "El nodo anterior está detenido. Usar Docker",
+  "deploy_consent.mystnodes.offline": "CashPilot Club no pudo comprobar si hay una identidad de MystNodes restaurada en Docker. Cancela e inicia Docker para volver a intentarlo. Un nodo nuevo recibe una identidad nueva. Continúa solo si ningún otro nodo usa esta identidad.",
+  "deploy_consent.mystnodes.start": "Iniciar un nodo nuevo"
 }

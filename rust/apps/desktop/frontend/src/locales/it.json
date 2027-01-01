@@ -2926,5 +2926,7 @@
   "services.noneKnown": "Non è noto alcun saldo.",
   "deploy_consent.mystnodes.title": "Usare l’identità ripristinata di MystNodes in Docker?",
   "deploy_consent.mystnodes.stop": "È stato trovato mysterium-data. Ferma prima il vecchio nodo, anche se si trova su un altro computer. Due nodi non devono mai usare la stessa identità.",
-  "deploy_consent.mystnodes.go": "Il vecchio nodo è fermo. Usa Docker"
+  "deploy_consent.mystnodes.go": "Il vecchio nodo è fermo. Usa Docker",
+  "deploy_consent.mystnodes.offline": "CashPilot Club non ha potuto verificare se in Docker esiste un’identità MystNodes ripristinata. Annulla e avvia Docker per riprovare. Un nuovo nodo riceve una nuova identità. Continua solo se nessun altro nodo usa questa identità.",
+  "deploy_consent.mystnodes.start": "Avvia un nuovo nodo"
 }

@@ -206,14 +206,12 @@ export cap: restore those with the command line steps.
 
 ## Restore a backup from the command line
 
-### Desktop 4.0
+### Choose where to restore MystNodes
 
-> **Do not click Deploy to restore MystNodes locally on a Mac or with Desktop
-> for Windows x64 or Linux x64.** On a fresh install, Desktop looks for a
-> Docker container. If it finds only the restored `mysterium-data` volume,
-> it starts MystNodes outside Docker with a new identity. The volume stays
-> untouched. Desktop rejects any entry in **Advanced > Image** for MystNodes,
-> even the catalog image.
+> **Desktop 4.0 only.** On a Mac, Windows x64 or Linux x64, do not click
+> **Deploy** for a local restore. A fresh install of 4.0 can start a new
+> node outside Docker and leave the restored volume unused. Use a Docker
+> worker or upgrade Desktop first.
 
 Keep your Desktop 2.x `.cpbackup` file. For MystNodes, record the old node's
 full `0x...` address. If the old node is still running, use the identity
@@ -226,14 +224,22 @@ check in step 3, then stop it. Choose a destination before creating a volume.
 - If Desktop manages a Docker worker, run the commands below on that worker.
   In step 3, open **Catalog > MystNodes** and select that worker under
   **Where**. If you cannot select it, stop.
-- The ARM64 builds of Desktop for Linux and Windows run MystNodes in Docker.
-  For a local restore, run the commands below on that computer. In step 3,
-  open **Catalog > MystNodes** and choose **This computer** if **Where** appears.
+- For a local restore, use Desktop 4.1 or later. Desktop 4.0 also works on
+  Linux ARM64 and Windows ARM64. Run the commands below on that computer.
+  In step 3, open **Catalog > MystNodes** and choose **This computer** if
+  **Where** appears.
 
 For either Desktop option, use Docker with LAN isolation on. Restore into an
 empty `mysterium-data` volume. Leave **Advanced > Image** blank and click
-**Deploy** only after checking the destination. If none of these options
-fits, keep the backup and leave MystNodes stopped.
+**Deploy** only after checking the destination.
+
+On a fresh install of Desktop 4.1 or later on a Mac, Windows x64 or Linux x64,
+look for the question about using the restored identity in Docker. Confirm
+only after the old node has stopped. If Desktop offers to start a new node,
+choose **Cancel**. Start Docker and check the engine and volume before trying
+again. If an old container blocks the restore, stop it and remove the
+container only. **Keep its data volume.** Even a stopped container can
+start again when Docker restarts.
 
 The commands in steps 1 and 2 use Bash. On Windows, run them in Bash in
 Windows Subsystem for Linux (WSL). PowerShell cannot use `<` to feed the
@@ -314,7 +320,7 @@ volume. The archive keeps each file's owner and mode.
 
 **3. Deploy the service** in CashPilot Club on the Docker engine where you
 restored the data. If you use Desktop for MystNodes, check the
-[destination](#desktop-40) first.
+[destination](#choose-where-to-restore-mystnodes) first.
 
 **Check the MystNodes identity** as soon as the node starts. Run this on the
 Docker host.

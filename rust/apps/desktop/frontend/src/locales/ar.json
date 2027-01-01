@@ -2926,5 +2926,7 @@
   "services.noneKnown": "لا يوجد رصيد معروف.",
   "deploy_consent.mystnodes.title": "هل تريد استخدام هوية MystNodes المستعادة في Docker؟",
   "deploy_consent.mystnodes.stop": "عُثر على mysterium-data. أوقف العقدة القديمة أولًا حتى لو كانت على جهاز آخر. يجب ألا تستخدم عقدتان الهوية نفسها أبدًا.",
-  "deploy_consent.mystnodes.go": "العقدة القديمة متوقفة. استخدم Docker"
+  "deploy_consent.mystnodes.go": "العقدة القديمة متوقفة. استخدم Docker",
+  "deploy_consent.mystnodes.offline": "تعذّر على CashPilot Club التحقق من وجود هوية MystNodes مستعادة في Docker. ألغِ العملية وشغّل Docker للمحاولة مجددًا. تحصل العقدة الجديدة على هوية جديدة. لا تتابع إلا إذا كانت هذه الهوية غير مستخدمة في أي عقدة أخرى.",
+  "deploy_consent.mystnodes.start": "تشغيل عقدة جديدة"
 }

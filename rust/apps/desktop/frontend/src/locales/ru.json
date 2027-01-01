@@ -2926,5 +2926,7 @@
   "services.noneKnown": "Баланс неизвестен.",
   "deploy_consent.mystnodes.title": "Использовать восстановленную идентичность MystNodes в Docker?",
   "deploy_consent.mystnodes.stop": "Найден том mysterium-data. Сначала остановите старый узел, даже на другом компьютере. Два узла не должны использовать один идентификатор.",
-  "deploy_consent.mystnodes.go": "Старый узел остановлен. Использовать Docker"
+  "deploy_consent.mystnodes.go": "Старый узел остановлен. Использовать Docker",
+  "deploy_consent.mystnodes.offline": "CashPilot Club не удалось проверить, есть ли в Docker восстановленный идентификатор MystNodes. Отмените действие и запустите Docker, чтобы повторить попытку. Новый узел получит новый идентификатор. Продолжайте, только если этот идентификатор не использует другой узел.",
+  "deploy_consent.mystnodes.start": "Запустить новый узел"
 }

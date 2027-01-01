@@ -2927,5 +2927,7 @@
   "catalog.here.otherSystemWhy": "baf33cb7887a",
   "deploy_consent.mystnodes.go": "4609f21cac75",
   "deploy_consent.mystnodes.stop": "61af08797bd8",
-  "deploy_consent.mystnodes.title": "a2db536c96c9"
+  "deploy_consent.mystnodes.title": "a2db536c96c9",
+  "deploy_consent.mystnodes.offline": "39dece7beebe",
+  "deploy_consent.mystnodes.start": "2bd1f6188492"
 }

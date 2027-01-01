@@ -34,6 +34,7 @@
   "go.runtime.lock.starting": "CashPilotClub Desktop startet noch. Versuche es gleich erneut",
   "go.runtime.lock.waiting": "Warten auf eine andere Änderung an {name}",
   "go.runtime.mystnodes.conflict": "Prüfe das Volume und stoppe alle anderen MystNodes-Knoten, bevor du es erneut versuchst.",
+  "go.runtime.mystnodes.container": "Stoppe und entferne den alten MystNodes-Container. Entferne ihn auch dann, wenn er schon gestoppt ist. Behalte sein Datenvolume und versuche es erneut.",
   "go.runtime.mystnodes.unreadable": "Prüfe, ob Docker läuft und der MystNodes-Schlüsselspeicher in mysterium-data lesbar ist. Es wurde nichts gestartet.",
   "go.runtime.native.changeRunning": "Eine andere Änderung an {name} läuft noch. Es wurde nichts geändert, und {name} startet möglicherweise, wenn sie fertig ist. Versuche es dann erneut.",
   "go.runtime.native.lockBroken": "CashPilotClub kann nicht sicherstellen, dass nichts anderes {name} gerade ändert. Deshalb wurde nichts geändert: {error}",

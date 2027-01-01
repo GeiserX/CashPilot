@@ -2926,5 +2926,7 @@
   "services.noneKnown": "Aucun solde n'est connu.",
   "deploy_consent.mystnodes.title": "Utiliser l’identité MystNodes restaurée dans Docker ?",
   "deploy_consent.mystnodes.stop": "Le volume mysterium-data a été trouvé. Arrêtez d’abord l’ancien nœud, même sur un autre ordinateur. Deux nœuds ne doivent jamais utiliser la même identité.",
-  "deploy_consent.mystnodes.go": "L’ancien nœud est arrêté. Utiliser Docker"
+  "deploy_consent.mystnodes.go": "L’ancien nœud est arrêté. Utiliser Docker",
+  "deploy_consent.mystnodes.offline": "CashPilot Club n’a pas pu vérifier si Docker contient une identité MystNodes restaurée. Annulez et démarrez Docker pour réessayer. Un nouveau nœud reçoit une nouvelle identité. Continuez uniquement si aucun autre nœud n’utilise cette identité.",
+  "deploy_consent.mystnodes.start": "Démarrer un nouveau nœud"
 }

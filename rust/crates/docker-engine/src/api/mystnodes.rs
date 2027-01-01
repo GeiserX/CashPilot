@@ -24,8 +24,37 @@ struct Local {
     mounts: Vec<ApiInspectMount>,
 }
 
-/// Only a definite "no such volume" permits a new native identity. Before
-/// consent there is no pull, container creation or volume mount.
+/// Only a missing connection allows the user to opt into a new native node.
+/// A reply that failed the engine checks must still block both choices.
+pub async fn connect(
+    engine: &crate::DockerEngine,
+    cancel: &CancellationToken,
+) -> Result<Option<EngineSession>, ContainerError> {
+    cancellable(cancel, async {
+        let at = engine.place().map_err(|_| unreadable())?;
+        let opened =
+            EngineSession::open_until(&at.target, &at.api_version, &engine.env, &engine.closing)
+                .await;
+        match opened {
+            Ok(session) => engine.wanted(session).await.map(Some),
+            Err(SessionError::Transport(
+                TransportError::Io(_)
+                | TransportError::Timeout(_)
+                | TransportError::Closed(_)
+                | TransportError::ConnectionLost(_),
+            )) => {
+                if !native_mystnodes_stopped() {
+                    return Err(conflict());
+                }
+                Ok(None)
+            }
+            Err(_) => Err(unreadable()),
+        }
+    })
+    .await
+}
+
+/// Before consent there is no pull, container creation or volume mount.
 pub async fn inspect(
     session: &EngineSession,
     image: &str,
@@ -56,7 +85,13 @@ pub async fn inspect(
             || crate::drift::same_repository(&c.image, image)
             || item.mounts.iter().any(|m| m.name == VOLUME)
     });
-    if nodes.map(|item| item.container.id.as_str()).ne(created) || !native_mystnodes_stopped() {
+    if nodes.map(|item| item.container.id.as_str()).ne(created) {
+        return Err(ContainerError::Conflict(say(
+            "go.runtime.mystnodes.container",
+            &[],
+        )));
+    }
+    if !native_mystnodes_stopped() {
         return Err(conflict());
     }
     let response = get(&format!("/volumes/{VOLUME}")).await?;

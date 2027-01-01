@@ -130,6 +130,23 @@ const hgFields = serviceFormFields(hg, {});
   check("only the approved restore reaches the deploy", given === restore);
 }
 
+// A computer without Docker can still run a new node after explicit consent.
+{
+  const offline = { needed: true, kind: "mystnodes-offline" };
+  const html = adminConsentScreen("MystNodes", offline);
+  check("Docker unavailable warns of a new identity", html.includes("could not check Docker") && html.includes("new identity") && !html.includes("PowerShell"));
+  const windows = adminConsentScreen("MystNodes", { ...step, ...offline });
+  check("Windows still explains the exact firewall change", windows.includes("new identity") && windows.includes("PowerShell") && windows.includes(step.ruleName));
+  const cancel = calls({ adminStep: async () => offline, consent: false });
+  const result = await runCheckedDeploy(fields, empty, true, BUSY, cancel);
+  check("cancel starts no program", result.kind === "cancelled" && cancel.log.join() === "adminStep,askConsent:mystnodes-offline");
+  check("cancel leaves no Windows warning", cancelledText(result.stepKind) === "Nothing was deployed.");
+  let given;
+  const yes = calls({ adminStep: async () => offline, deploy: async (approval) => { given = approval; return DEPLOYED; } });
+  await runCheckedDeploy(fields, empty, true, BUSY, yes);
+  check("the new node needs its own approval", given === offline);
+}
+
 // RULE 1
 {
   const c = calls();

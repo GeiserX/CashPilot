@@ -126,6 +126,7 @@ impl Deploys {
         let service = self.service(slug)?;
         match self.native.target(&service, None).await? {
             Target::Program => self.native.admin_step(&service),
+            Target::Offline => Ok(Native::offline_step(&self.native.admin_step(&service)?)),
             Target::Docker => Ok(AdminStep::default()),
             Target::Restored(step) => Ok(step),
         }
@@ -177,6 +178,13 @@ impl Deploys {
             .target(&service, choice.image.as_deref())
             .await
             .inspect_err(|e| self.app.emit_error("deploy", e))?;
+        let offline_approval = choice
+            .approval
+            .as_ref()
+            .is_some_and(|s| s.kind == "mystnodes-offline");
+        if matches!(target, Target::Offline) != offline_approval {
+            return Err(say("go.runtime.mystnodes.conflict", &[]).into());
+        }
         let restored_volume = match &target {
             Target::Restored(step) if step.approved_by(choice.approval.as_ref()) => {
                 // The exact catalog pin is a request for the ordinary fenced deploy.
@@ -196,7 +204,7 @@ impl Deploys {
             }
             _ => None,
         };
-        let program = matches!(target, Target::Program);
+        let program = matches!(target, Target::Program | Target::Offline);
         let checked = self.refuse(&service, &creds, &choice, program).await;
         let instances = checked.inspect_err(|e| self.app.emit_error("deploy", e))?;
         if program {

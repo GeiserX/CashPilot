@@ -34,6 +34,7 @@
   "go.runtime.lock.starting": "CashPilotClub Desktop si sta ancora avviando. Riprova tra un momento",
   "go.runtime.lock.waiting": "In attesa di un'altra modifica di {name}",
   "go.runtime.mystnodes.conflict": "Controlla il volume e ferma gli altri nodi MystNodes prima di riprovare.",
+  "go.runtime.mystnodes.container": "Arresta e rimuovi il vecchio contenitore MystNodes, anche se è già fermo. Conserva il volume dei dati e riprova.",
   "go.runtime.mystnodes.unreadable": "Verifica che Docker sia in esecuzione e che l’archivio delle chiavi di MystNodes in mysterium-data sia leggibile. Non è stato avviato nulla.",
   "go.runtime.native.changeRunning": "Un'altra modifica di {name} è ancora in corso. Non è stato modificato nulla e {name} potrebbe avviarsi al termine. Riprova allora.",
   "go.runtime.native.lockBroken": "CashPilotClub non può assicurarsi che nient'altro stia modificando {name}, quindi non è stato modificato nulla: {error}",

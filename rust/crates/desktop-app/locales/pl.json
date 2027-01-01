@@ -34,6 +34,7 @@
   "go.runtime.lock.starting": "CashPilotClub Desktop jeszcze się uruchamia. Spróbuj ponownie za chwilę",
   "go.runtime.lock.waiting": "Oczekiwanie na inną zmianę {name}",
   "go.runtime.mystnodes.conflict": "Sprawdź wolumin i zatrzymaj inne węzły MystNodes, zanim spróbujesz ponownie.",
+  "go.runtime.mystnodes.container": "Zatrzymaj i usuń stary kontener MystNodes, nawet jeśli jest już zatrzymany. Zachowaj wolumin danych i spróbuj ponownie.",
   "go.runtime.mystnodes.unreadable": "Sprawdź, czy Docker działa i czy można odczytać magazyn kluczy MystNodes w mysterium-data. Nic nie uruchomiono.",
   "go.runtime.native.changeRunning": "Inna zmiana usługi {name} jeszcze trwa. Nic nie zostało zmienione, a {name} może się uruchomić po jej zakończeniu. Spróbuj wtedy ponownie.",
   "go.runtime.native.lockBroken": "CashPilotClub nie może upewnić się, że nic innego nie zmienia usługi {name}, więc nic nie zostało zmienione: {error}",

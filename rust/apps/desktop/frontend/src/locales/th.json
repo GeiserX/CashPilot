@@ -2926,5 +2926,7 @@
   "services.noneKnown": "ไม่ทราบยอดคงเหลือ",
   "deploy_consent.mystnodes.title": "ใช้ข้อมูลประจำตัว MystNodes ที่กู้คืนใน Docker ไหม",
   "deploy_consent.mystnodes.stop": "พบ mysterium-data ให้หยุดโหนดเดิมก่อน แม้จะอยู่บนคอมพิวเตอร์เครื่องอื่น ห้ามใช้ข้อมูลประจำตัวเดียวกันกับสองโหนด",
-  "deploy_consent.mystnodes.go": "หยุดโหนดเดิมแล้ว ใช้ Docker"
+  "deploy_consent.mystnodes.go": "หยุดโหนดเดิมแล้ว ใช้ Docker",
+  "deploy_consent.mystnodes.offline": "CashPilot Club ตรวจสอบไม่ได้ว่ามีข้อมูลระบุตัวตนของ MystNodes ที่กู้คืนไว้ใน Docker หรือไม่ ยกเลิกแล้วเปิด Docker เพื่อลองอีกครั้ง โหนดใหม่จะได้รับตัวตนใหม่ ให้ดำเนินการต่อเมื่อไม่มีโหนดอื่นใช้ตัวตนนี้เท่านั้น",
+  "deploy_consent.mystnodes.start": "เริ่มโหนดใหม่"
 }

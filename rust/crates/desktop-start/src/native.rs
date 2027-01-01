@@ -158,6 +158,7 @@ pub(crate) enum Place {
 
 pub(crate) enum Target {
     Program,
+    Offline,
     Docker,
     Restored(AdminStep),
 }
@@ -303,7 +304,7 @@ impl Native {
     ) -> Result<bool, String> {
         Ok(matches!(
             self.target(service, image).await?,
-            Target::Program
+            Target::Program | Target::Offline
         ))
     }
 
@@ -325,13 +326,24 @@ impl Native {
             .is_some_and(|volumes| volumes.iter().any(|v| v["target"] == mystnodes::TARGET));
         if slug == "mysterium" && critical {
             let cancel = self.app.cancellation_token();
-            let unreadable = || say("go.runtime.mystnodes.unreadable", &[]);
-            let session = self
-                .docker
-                .engine
-                .session_until(&cancel)
+            let Some(session) = mystnodes::connect(&self.docker.engine, &cancel)
                 .await
-                .map_err(|_| unreadable())?;
+                .map_err(|e| e.to_string())?
+            else {
+                if image.is_some_and(|i| !i.trim().is_empty())
+                    || self.app.routed_services()?.contains(slug)
+                {
+                    return Err(say("go.runtime.mystnodes.unreadable", &[]));
+                }
+                let status = self.app.runtime_status().await;
+                if status.reason == cashpilot_desktop_app::engine_state::REASON_NOT_INSTALLED {
+                    return Ok(Target::Program);
+                }
+                if status.seen.is_some_and(|s| s.ping_ok) || cancel.is_cancelled() {
+                    return Err(say("go.runtime.mystnodes.unreadable", &[]));
+                }
+                return Ok(Target::Offline);
+            };
             let checked = api::cancellable(
                 &cancel,
                 mystnodes::inspect(&session, &service.docker.image, None),
@@ -663,15 +675,41 @@ impl Native {
         step.map_err(|e| self.text_of(&service.slug, e))
     }
 
+    /// Keep any Windows rule in the same question as the new identity.
+    pub(crate) fn offline_step(firewall: &AdminStep) -> AdminStep {
+        AdminStep {
+            needed: true,
+            kind: "mystnodes-offline".into(),
+            ..firewall.clone()
+        }
+    }
+
     /// Download the program of the service if it is not there yet, and run it.
     pub(crate) async fn deploy(&self, wanted: Wanted<'_>) -> Result<DeploymentRecord, String> {
         let slug = &wanted.service.slug;
         let alone = self.alone(slug).await?;
-        // It waited, and somebody can have deployed it in Docker meanwhile.
-        if !self.takes(wanted.service, None).await? {
-            let name = [("name", wanted.service.name.as_str())];
-            return Err(say("go.runtime.native.changeRunning", &name));
-        }
+        // Docker and the exact firewall change may have changed while we waited.
+        let approval = match self.target(wanted.service, None).await? {
+            Target::Offline => {
+                let firewall = self.admin_step(wanted.service)?;
+                if !Self::offline_step(&firewall).approved_by(wanted.approval.as_ref()) {
+                    return Err(say("go.runtime.mystnodes.unreadable", &[]));
+                }
+                firewall.needed.then_some(firewall)
+            }
+            Target::Program
+                if wanted
+                    .approval
+                    .as_ref()
+                    .is_none_or(|s| s.kind != "mystnodes-offline") =>
+            {
+                wanted.approval
+            }
+            _ => {
+                let name = [("name", wanted.service.name.as_str())];
+                return Err(say("go.runtime.native.changeRunning", &name));
+            }
+        };
         if let Some(why) = wanted.asked.ended() {
             return Err(why);
         }
@@ -685,7 +723,7 @@ impl Native {
             service: NativeService::from_catalog(&wanted.service.raw),
             env,
             expected_container: None,
-            admin_approval: wanted.approval,
+            admin_approval: approval,
             leaving: None,
             cancel: wanted.asked.cancel.clone(),
             stopped_by_user: Arc::clone(&wanted.asked.by_user),
