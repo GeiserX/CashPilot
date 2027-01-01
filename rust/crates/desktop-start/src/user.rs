@@ -100,11 +100,24 @@ impl Desktop {
         let Err(e) = seen else {
             return seen;
         };
-        // Nobody who runs only programs needs to read that there is no Docker.
+        // A reachable engine can still refuse the list. Keep that error.
+        let status = self.app.runtime_status().await;
+        if status.available {
+            return Err(e);
+        }
+        // A fresh install and a computer running only native programs need no Docker.
         let mut rows = lifecycle::list_deployments(&self.app)?;
-        self.app.fill_usage(&mut rows);
-        let programs = !rows.is_empty() && rows.iter().all(|r| r.runtime == NATIVE_RUNTIME_KIND);
-        if programs { Ok(rows) } else { Err(e) }
+        if rows.iter().all(|row| row.runtime == NATIVE_RUNTIME_KIND) {
+            self.app.fill_usage(&mut rows);
+            return Ok(rows);
+        }
+        // Keep the error for a deployment that needs Docker. The runtime can explain
+        // a missing socket in the user's language.
+        if status.message.is_empty() {
+            Err(e)
+        } else {
+            Err(status.message)
+        }
     }
 
     /// The last lines of the log of a service, without its logins.

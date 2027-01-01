@@ -1,4 +1,4 @@
-//! A Docker that answers and cannot run the services: Docker Desktop set to Windows containers.
+//! Refresh when Docker is unavailable or cannot run the services.
 
 mod support;
 
@@ -7,6 +7,39 @@ use support::docker::FakeDocker;
 use support::*;
 
 const EARNER: &str = "cashpilot-earner";
+
+/// A fresh install has no containers to refresh. Docker can come online later.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn refresh_without_docker_or_deployments_still_works() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    let app = start(&docker, dir.path(), false);
+    app.in_order().await;
+    docker.set_down(true);
+    for _ in 0..2 {
+        assert!(app.desktop.refresh_deployments().await.unwrap().is_empty());
+        let state = app.desktop.earnings.get_app_state().await.unwrap();
+        assert!(!state.runtime.available);
+        assert!(state.deployments.is_empty());
+    }
+    docker.set_down(false);
+    // A working engine that refuses just the list still needs attention.
+    docker.refuse("/containers/json");
+    assert!(app.desktop.refresh_deployments().await.is_err());
+    docker.refuse_nothing();
+    docker.add(EARNER, "earner", "running", serde_json::json!({}));
+    let rows = app.desktop.refresh_deployments().await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].slug, "earner");
+
+    // A container now needs Docker. Report the same explanation as the dashboard.
+    docker.set_down(true);
+    let state = app.desktop.earnings.get_app_state().await.unwrap();
+    let error = app.desktop.refresh_deployments().await.unwrap_err();
+    assert!(!error.is_empty());
+    assert_eq!(error, state.runtime.message);
+    app.close().await;
+}
 
 /// It is not ready for the window, the deploy and the look before it, and nothing that was
 /// deployed is given up. After the switch back all is as before.
