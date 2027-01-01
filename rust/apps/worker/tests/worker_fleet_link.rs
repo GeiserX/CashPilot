@@ -622,6 +622,21 @@ async fn a_paired_worker_obeys_only_its_server_s_key_pair() {
         worker.ask(&as_server, "https", "/api/status").await,
         Some(200)
     );
+    // Two checks refuse another certificate: the handshake, and the look at the proven id after
+    // it. The handshake refuses first, and the caller sees its alert. So the second check never
+    // acts alone, and no request can show that it is missing: the loop above fails only when
+    // both are gone. It stays for the day somebody loosens the first.
+    for id in [&stranger, &load_identity(dir.path()).unwrap()] {
+        let tls = client_config(id, parse_endpoint_id(&own_id).unwrap()).unwrap();
+        let tcp = TcpStream::connect(worker.addr).await.unwrap();
+        let mut io = tokio_rustls::TlsConnector::from(Arc::new(tls))
+            .connect(worker.addr.ip().into(), tcp)
+            .await
+            .unwrap();
+        let err = tokio::time::timeout(SOON, io.read_u8()).await.unwrap();
+        let err = err.unwrap_err().to_string();
+        assert!(err.contains("received fatal alert"), "{err}");
+    }
     // The certificate alone is not enough.
     let url = format!("https://{}/api/status", worker.addr);
     let answer = as_server.get(&url).send().await.unwrap();
