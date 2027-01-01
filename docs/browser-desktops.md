@@ -12,7 +12,7 @@ the container is replaced.
   worker can prove that the fence works, and it stops when that proof is lost. A bridge of your
   own (`CASHPILOT_CONTAINER_NETWORK`) does not count, because the worker cannot know what your
   firewall does.
-- No proxy. In this version, a browser uses only the connection of the machine it runs on, so
+- No proxy. In 4.1.0, a browser uses the worker's own connection and cannot use a proxy yet. So
   none runs on a worker with `CASHPILOT_PROXIED_ONLY=true`.
 - For the picture: a worker that is [paired](fleet.md) with the server, or one in the same
   Compose project. Over plain HTTP between two machines, somebody on the way could read the

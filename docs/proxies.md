@@ -572,6 +572,7 @@ follow it there. Others cannot, and the form says why before anything starts.
 | Terms that forbid VPNs and can suspend the account, where the owner may still choose that risk (`requirements.proxy_risk`) | Runs after you tick that the provider may suspend your account. The tick cites the provider's terms. |
 | The host's own network | Refused. The form offers the closest option: run it directly on the box. |
 | A published port (inbound connections) | Refused. Those connections reach the box, never the proxy's address. Run it directly on the box. |
+| A browser on your server ([Browser desktops](browser-desktops.md)) | Refused in 4.1.0. The browser uses the worker's own connection. |
 | A GPU, or a host device other than `/dev/net/tun` | Refused. |
 | `SYS_ADMIN` or `ALL` | Refused. They reach past any network namespace. |
 | UDP | Refused through SOCKS5 or HTTP CONNECT: the tunnel lets out only TCP to the proxy. A Tailscale exit node or a WireGuard VPN carries it. |

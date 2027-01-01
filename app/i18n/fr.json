@@ -6447,6 +6447,10 @@
     "text": "Serveur",
     "source": "aef7de28d529"
   },
+  "browsers.connection": {
+    "text": "Le navigateur utilise la connexion de son serveur. Il ne peut pas encore utiliser de proxy.",
+    "source": "7a40cddb3e47"
+  },
   "browsers.delete.all_text": {
     "text": "Cela vous déconnecte de tous les sites de ce navigateur et supprime ce que ses extensions ont enregistré, par exemple un portefeuille. Cette action est irréversible.",
     "source": "904ac348faa7"

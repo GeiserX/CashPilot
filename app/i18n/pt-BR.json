@@ -6447,6 +6447,10 @@
     "text": "Servidor",
     "source": "aef7de28d529"
   },
+  "browsers.connection": {
+    "text": "O navegador usa a conexão do servidor dele. Ele ainda não pode usar um proxy.",
+    "source": "7a40cddb3e47"
+  },
   "browsers.delete.all_text": {
     "text": "Isso desconecta você de todos os sites neste navegador e exclui o que as extensões dele salvaram, por exemplo uma carteira. Isso não pode ser desfeito.",
     "source": "904ac348faa7"

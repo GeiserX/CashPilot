@@ -6447,6 +6447,10 @@
     "text": "Máy chủ",
     "source": "aef7de28d529"
   },
+  "browsers.connection": {
+    "text": "Trình duyệt dùng kết nối của máy chủ chạy nó. Trình duyệt chưa thể dùng proxy.",
+    "source": "7a40cddb3e47"
+  },
   "browsers.delete.all_text": {
     "text": "Việc này đăng xuất bạn khỏi mọi trang web trong trình duyệt này và xóa những gì các tiện ích của nó đã lưu, ví dụ như ví. Không thể hoàn tác việc này.",
     "source": "904ac348faa7"

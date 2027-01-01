@@ -6447,6 +6447,10 @@
     "text": "Serwer",
     "source": "aef7de28d529"
   },
+  "browsers.connection": {
+    "text": "Przeglądarka używa połączenia swojego serwera. Nie może jeszcze używać proxy.",
+    "source": "7a40cddb3e47"
+  },
   "browsers.delete.all_text": {
     "text": "Spowoduje to wylogowanie Cię ze wszystkich stron w tej przeglądarce i usunie to, co zapisały jej rozszerzenia, na przykład portfel. Tego nie można cofnąć.",
     "source": "904ac348faa7"

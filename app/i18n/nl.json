@@ -6447,6 +6447,10 @@
     "text": "Server",
     "source": "aef7de28d529"
   },
+  "browsers.connection": {
+    "text": "De browser gebruikt de verbinding van zijn server. Hij kan nog geen proxy gebruiken.",
+    "source": "7a40cddb3e47"
+  },
   "browsers.delete.all_text": {
     "text": "Je wordt in deze browser bij elke site afgemeld, en wat de extensies hebben opgeslagen, bijvoorbeeld een wallet, wordt verwijderd. Dit kan niet ongedaan worden gemaakt.",
     "source": "904ac348faa7"

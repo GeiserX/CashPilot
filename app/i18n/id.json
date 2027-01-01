@@ -6447,6 +6447,10 @@
     "text": "Server",
     "source": "aef7de28d529"
   },
+  "browsers.connection": {
+    "text": "Browser memakai koneksi servernya. Browser belum dapat memakai proxy.",
+    "source": "7a40cddb3e47"
+  },
   "browsers.delete.all_text": {
     "text": "Ini mengeluarkan Anda dari setiap situs di browser ini dan menghapus apa yang disimpan ekstensinya, misalnya dompet. Tindakan ini tidak dapat dibatalkan.",
     "source": "904ac348faa7"

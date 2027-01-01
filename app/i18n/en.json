@@ -1611,6 +1611,7 @@
   "browsers.add.submit": "Add browser",
   "browsers.add.title": "Add a browser",
   "browsers.add.worker": "Server",
+  "browsers.connection": "The browser uses the connection of its server. It cannot use a proxy yet.",
   "browsers.delete.all_text": "This signs you out of every site in this browser and deletes what its extensions saved, for example a wallet. It cannot be undone.",
   "browsers.delete.all_title": "Delete {name} and its logins?",
   "browsers.delete.keep_text": "The browser stops and its extensions no longer earn. Its logins stay on the server.",

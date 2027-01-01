@@ -33,6 +33,7 @@
         {% for host in hosts %}<option value="{{ host.id }}">{{ host.name }}</option>{% endfor %}
       </select>
     </div>
+    <p class="form-hint">{{ t('browsers.connection') }}</p>
     <p class="form-hint">{{ t('browsers.add.hint') }} <a href="{{ base }}/catalog">{{ t('base.nav.catalog') }}</a></p>
     <p class="cpb-error" id="browser-add-error" role="alert" hidden></p>
     {% else %}

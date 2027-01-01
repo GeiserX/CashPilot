@@ -6447,6 +6447,10 @@
     "text": "Server",
     "source": "aef7de28d529"
   },
+  "browsers.connection": {
+    "text": "Il browser usa la connessione del suo server. Non può ancora usare un proxy.",
+    "source": "7a40cddb3e47"
+  },
   "browsers.delete.all_text": {
     "text": "Così esci da ogni sito in questo browser ed elimini ciò che le sue estensioni hanno salvato, per esempio un portafoglio. L'operazione non si può annullare.",
     "source": "904ac348faa7"

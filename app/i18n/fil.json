@@ -6447,6 +6447,10 @@
     "text": "Server",
     "source": "aef7de28d529"
   },
+  "browsers.connection": {
+    "text": "Ginagamit ng browser ang koneksyon ng server nito. Hindi pa ito puwedeng gumamit ng proxy.",
+    "source": "7a40cddb3e47"
+  },
   "browsers.delete.all_text": {
     "text": "Masa-sign out ka nito sa bawat site sa browser na ito at buburahin ang na-save ng mga extension nito, halimbawa ang isang wallet. Hindi na ito maibabalik.",
     "source": "904ac348faa7"

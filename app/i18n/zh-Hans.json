@@ -6447,6 +6447,10 @@
     "text": "服务器",
     "source": "aef7de28d529"
   },
+  "browsers.connection": {
+    "text": "浏览器使用其所在服务器的连接，目前还不能使用代理。",
+    "source": "7a40cddb3e47"
+  },
   "browsers.delete.all_text": {
     "text": "这会让你退出此浏览器中的所有网站，并删除其扩展程序保存的内容，例如钱包。此操作无法撤销。",
     "source": "904ac348faa7"

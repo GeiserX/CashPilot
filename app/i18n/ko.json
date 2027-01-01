@@ -6447,6 +6447,10 @@
     "text": "서버",
     "source": "aef7de28d529"
   },
+  "browsers.connection": {
+    "text": "브라우저는 실행되는 서버의 연결을 사용합니다. 아직 프록시를 사용할 수 없습니다.",
+    "source": "7a40cddb3e47"
+  },
   "browsers.delete.all_text": {
     "text": "이 브라우저의 모든 사이트에서 로그아웃되고, 지갑 등 확장 프로그램이 저장한 내용이 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
     "source": "904ac348faa7"

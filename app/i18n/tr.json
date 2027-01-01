@@ -6447,6 +6447,10 @@
     "text": "Sunucu",
     "source": "aef7de28d529"
   },
+  "browsers.connection": {
+    "text": "Tarayıcı, sunucusunun bağlantısını kullanır. Henüz proxy kullanamaz.",
+    "source": "7a40cddb3e47"
+  },
   "browsers.delete.all_text": {
     "text": "Bu, bu tarayıcıdaki tüm sitelerde oturumunuzu kapatır ve uzantılarının kaydettiklerini, örneğin bir cüzdanı siler. Bu geri alınamaz.",
     "source": "904ac348faa7"

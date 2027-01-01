@@ -6447,6 +6447,10 @@
     "text": "Servidor",
     "source": "aef7de28d529"
   },
+  "browsers.connection": {
+    "text": "El navegador usa la conexión de su servidor. Todavía no puede usar un proxy.",
+    "source": "7a40cddb3e47"
+  },
   "browsers.delete.all_text": {
     "text": "Esto cierra tu sesión en todos los sitios de este navegador y elimina lo que guardaron sus extensiones, por ejemplo una billetera. No se puede deshacer.",
     "source": "904ac348faa7"

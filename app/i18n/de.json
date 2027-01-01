@@ -6447,6 +6447,10 @@
     "text": "Server",
     "source": "aef7de28d529"
   },
+  "browsers.connection": {
+    "text": "Der Browser nutzt die Verbindung seines Servers. Einen Proxy kann er noch nicht verwenden.",
+    "source": "7a40cddb3e47"
+  },
   "browsers.delete.all_text": {
     "text": "Damit wirst du in diesem Browser von jeder Website abgemeldet, und was seine Erweiterungen gespeichert haben, zum Beispiel eine Wallet, wird gelöscht. Das lässt sich nicht rückgängig machen.",
     "source": "904ac348faa7"

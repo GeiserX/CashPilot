@@ -190,6 +190,22 @@ async fn an_owner_and_a_writer_get_every_action() {
     }
 }
 
+/// Where somebody makes a browser, the page names its connection and offers no proxy.
+#[tokio::test]
+async fn whoever_makes_a_browser_reads_which_connection_it_uses() {
+    for path in ["/browsers", "/browsers/target/grass"] {
+        let (status, html) = get(fleet(), path, "owner").await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            html.contains(
+                "The browser uses the connection of its server. It cannot use a proxy yet."
+            ),
+            "{path}"
+        );
+        assert!(!html.contains(r#"name="route""#), "{path}");
+    }
+}
+
 #[tokio::test]
 async fn a_reader_sees_the_state_and_nothing_to_press() {
     for role in ["reader", "viewer", "a role from the future"] {

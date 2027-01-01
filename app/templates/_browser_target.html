@@ -2,7 +2,7 @@
   <h4 class="sd-h" id="sd-browser-title">{{ t('browsers.target.title') }}</h4>
   {{ panel }}
   {% if can_pick %}
-  <p class="form-hint">{{ t('browsers.target.hint') }}</p>
+  <p class="form-hint">{{ t('browsers.target.hint') }} {{ t('browsers.connection') }}</p>
   <div class="sd-actions">
     <button type="button" class="btn btn-primary" data-action="addToBrowser" data-a1="{{ slug }}">{{ t('browsers.target.add') }}</button>
   </div>
