@@ -134,6 +134,11 @@ pub fn is_browser(container: &Value) -> bool {
     label(container, LABEL_BROWSER).is_some()
 }
 
+/// Which browser a container is. `None` without the label, and when the label names none.
+fn browser_id(container: &Value) -> Option<InstanceId> {
+    label(container, LABEL_BROWSER).and_then(|raw| InstanceId::new(raw).ok())
+}
+
 fn is_active(container: &Value) -> bool {
     matches!(status_of(container), "running" | "restarting" | "paused")
 }
@@ -609,8 +614,9 @@ pub async fn guard(state: &Arc<WorkerState>) {
     let Ok(mut listed) = listed else {
         return;
     };
-    // The filter is Docker's word. This guard stops what it does not know, so it looks itself.
-    listed.retain(is_browser);
+    // The filter is the word of Docker, of Podman or of a proxy in between. This guard stops what
+    // it has no record of, so it looks at each label itself: a wrong stop costs the owner money.
+    listed.retain(|item| browser_id(item).is_some());
     let saved = saved::read(state);
     if listed.is_empty() && saved.as_ref().is_ok_and(BTreeMap::is_empty) {
         return;
@@ -629,47 +635,46 @@ pub async fn guard(state: &Arc<WorkerState>) {
         if !is_active(&container) {
             continue;
         }
-        let id = label(&container, LABEL_BROWSER).and_then(|raw| InstanceId::new(raw).ok());
-        if let (Ok(saved), Some(id)) = (&saved, &id)
-            && saved.get(id).is_some_and(|entry| !entry.running)
+        let Some(id) = browser_id(&container) else {
+            continue;
+        };
+        if let Ok(saved) = &saved
+            && saved.get(&id).is_some_and(|entry| !entry.running)
         {
             // A stop that Docker did not finish.
             let _ = stop(state, &container).await;
             continue;
         }
-        let problem = match (&saved, &id) {
-            (Ok(saved), Some(id)) if saved.contains_key(id) => {
-                let entry = &saved[id];
+        let problem = match saved.as_ref().map(|all| all.get(&id)) {
+            Ok(Some(entry)) => {
                 let way = way_out(state, &mut ways, entry.route).await;
-                check(state, id, entry, &container, way).await.err()
+                check(state, &id, entry, &container, way).await.err()
             }
-            (Err(err), _) => Some(err.words().clone()),
-            _ => Some(HeldReason::coded("reason.browser.no_record", json!({})).into()),
+            Err(err) => Some(err.words().clone()),
+            Ok(None) => Some(HeldReason::coded("reason.browser.no_record", json!({})).into()),
         };
         let Some(problem) = problem else {
-            if let Some(id) = id {
-                state.desktops.live(&id, |live| {
-                    if matches!(live.problem, Some(Problem::Held(_))) {
-                        live.problem = None;
-                    }
-                });
-                let due = state.desktops.live(&id, |live| {
-                    live.probed_at.is_none_or(|at| at.elapsed() >= PROBE_EVERY)
-                });
-                if due && let Some(entry) = saved.as_ref().ok().and_then(|all| all.get(&id)) {
-                    // In the background: nothing an extension writes may hold up this guard.
-                    state
-                        .desktops
-                        .live(&id, |live| live.probed_at = Some(Instant::now()));
-                    let (state, id) = (state.clone(), id.clone());
-                    let rules = extensions(&state, entry);
-                    let round = state.clone();
-                    round.track_background_round(tokio::spawn(async move {
-                        probe_extensions(&state, &id, rules, &container).await;
-                    }));
+            state.desktops.live(&id, |live| {
+                if matches!(live.problem, Some(Problem::Held(_))) {
+                    live.problem = None;
                 }
-                running.push(id);
+            });
+            let due = state.desktops.live(&id, |live| {
+                live.probed_at.is_none_or(|at| at.elapsed() >= PROBE_EVERY)
+            });
+            if due && let Some(entry) = saved.as_ref().ok().and_then(|all| all.get(&id)) {
+                // In the background: nothing an extension writes may hold up this guard.
+                state
+                    .desktops
+                    .live(&id, |live| live.probed_at = Some(Instant::now()));
+                let (state, id) = (state.clone(), id.clone());
+                let rules = extensions(&state, entry);
+                let round = state.clone();
+                round.track_background_round(tokio::spawn(async move {
+                    probe_extensions(&state, &id, rules, &container).await;
+                }));
             }
+            running.push(id);
             continue;
         };
         // No lock here: a browser without a fence does not wait for another change.
@@ -678,20 +683,18 @@ pub async fn guard(state: &Arc<WorkerState>) {
             name_of(&container)
         ));
         let stopped = stop(state, &container).await;
-        if let Some(id) = id {
-            let text = match stopped {
-                Ok(()) => problem,
-                Err(err) => HeldReason::coded(
-                    "reason.browser.not_stopped",
-                    json!({ "error": err.to_string() }),
-                )
-                .into(),
-            };
-            state.desktops.live(&id, |live| {
-                live.problem = Some(Problem::Held(text));
-                live.card = None;
-            });
-        }
+        let text = match stopped {
+            Ok(()) => problem,
+            Err(err) => HeldReason::coded(
+                "reason.browser.not_stopped",
+                json!({ "error": err.to_string() }),
+            )
+            .into(),
+        };
+        state.desktops.live(&id, |live| {
+            live.problem = Some(Problem::Held(text));
+            live.card = None;
+        });
     }
 
     for (id, entry) in saved.unwrap_or_default() {
