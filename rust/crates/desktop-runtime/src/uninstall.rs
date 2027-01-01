@@ -1697,9 +1697,10 @@ pub fn run_uninstall(
     }
     // 2. Disarm RunOnce value.
     match hooks.disarm_run_once() {
-        Ok(()) => report
+        Ok(()) if cfg!(windows) => report
             .lines
             .push("Removed setup resume entry (!CashPilotResumeSetup).".to_owned()),
+        Ok(()) => {}
         Err(err) => report
             .failures
             .push(format!("failed to remove RunOnce entry: {err}")),
@@ -1888,11 +1889,24 @@ pub fn run_uninstall(
                         // folder: another folder may hold ciphertext under the same master
                         // key. A folder-scoped erase never proves it is the last consumer,
                         // so it keeps them and needs no keychain access at all.
-                        report.lines.push(
-                            "Kept the shared keychain entries: other CashPilotClub Desktop data folders of this account may use them. Pass --delete-shared-keychain alongside the initial --delete-data erase to remove them too."
-                                .to_owned(),
-                        );
+                        let before = report.failures.len();
                         delete_data_folder(app_dir, hooks, &mut installation_lock, &mut report);
+                        if report.failures.len() == before {
+                            let mut note = String::from(
+                                "Kept the shared keychain entries. You cannot use --delete-shared-keychain after erasing this folder. Keep the keys if you have any other data folder for Desktop.",
+                            );
+                            if cfg!(target_os = "macos") {
+                                use crate::keychain::{
+                                    ACCOUNT_SECUREVM_PASSWORDS, ALL_KEYCHAIN_ACCOUNTS,
+                                    KEYRING_SERVICE,
+                                };
+                                note.push_str(&format!(
+                                    " If this was your only folder, search Keychain Access for {KEYRING_SERVICE}. You can delete any entries named {}. Keep {ACCOUNT_SECUREVM_PASSWORDS} for the Secure VM.",
+                                    ALL_KEYCHAIN_ACCOUNTS.join(", ")
+                                ));
+                            }
+                            report.lines.push(note);
+                        }
                     }
                     Ok(()) => {
                         erase_shared_keychain_then_folder(

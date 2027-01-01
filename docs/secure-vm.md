@@ -187,7 +187,9 @@ when it wrote the fence, exactly.
   the guard asks the guest after a good pass has its own limit and never cuts it.
 - On a computer with systemd, the guard cuts the guest before the computer
   sleeps. After the computer wakes, it looks up your public IP again, checks the
-  whole fence and only then reconnects the guest. Unraid, and a suspend that
+  whole fence and only then reconnects the guest. If the guard cannot record the
+  sleep (the `/run` folder is full or read-only), it stops the guest, and the
+  guest stays off until you start it again: `cashpilot-vm start`. Unraid, and a suspend that
   does not go through systemd, get the check of the next pass instead.
 
 It logs each change to the journal (`journalctl -t cashpilot-vm`), or to syslog
@@ -359,7 +361,7 @@ lives in the `domains` share. When that share is set to stay on a pool
 ("only" or "prefer"), the disk is written straight to the pool. Otherwise it
 goes through `/mnt/user`, so the mover can move it and the guest still finds it.
 
-## Go back to 4.0.5
+## Go back to 4.0.6
 
 Run these steps as root, in this order. The guest can be offline until the last
 step is done.
@@ -383,16 +385,16 @@ step is done.
    while pgrep -f 'cashpilot-vm guard' >/dev/null; do sleep 1; done
    ```
 
-2. Replace the script with the one of 4.0.5. On Unraid, replace
+2. Replace the script with the one of 4.0.6. On Unraid, replace
    `/boot/config/cashpilot-vm/cashpilot-vm` with it too, or the next boot brings
    the newer one back.
 
    ```bash
-   curl -fsSLo cashpilot-vm https://raw.githubusercontent.com/GeiserX/CashPilot/v4.0.5/scripts/cashpilot-vm
+   curl -fsSLo cashpilot-vm https://raw.githubusercontent.com/GeiserX/CashPilot/v4.0.6/scripts/cashpilot-vm
    sudo install -m 755 cashpilot-vm /usr/local/sbin/cashpilot-vm
    ```
 
-3. Delete the saved copy of the fence. The guard of 4.0.5 writes its own on its
+3. Delete the saved copy of the fence. The guard of 4.0.6 writes its own on its
    next check. The command reads the folder from the config, so it also works
    when you installed with your own `CPVM_HOME`.
 
@@ -407,7 +409,7 @@ step is done.
    ```
 
 4. Only when the Secure VM was installed for CashPilotClub Desktop: take out the
-   firewall chain that 4.0.5 does not know. A server and Unraid do not have it.
+   firewall chain that 4.0.6 does not know. A server and Unraid do not have it.
 
    ```bash
    sudo iptables -w 10 -t mangle -D FORWARD -j CPVM-FWD
