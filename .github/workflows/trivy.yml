@@ -34,6 +34,7 @@ on:
       - "scripts/cashpilot-gvisor"
       - "scripts/cashpilot-vm"
       - "Dockerfile.tunnel"
+      - ".dockerignore"
       - "tunnel/**"
       - ".trivyignore"
       - ".github/trivy/**"
@@ -58,6 +59,7 @@ on:
       - "scripts/cashpilot-gvisor"
       - "scripts/cashpilot-vm"
       - "Dockerfile.tunnel"
+      - ".dockerignore"
       - "tunnel/**"
       - ".trivyignore"
       - ".github/trivy/**"
@@ -99,6 +101,28 @@ jobs:
         run: .github/trivy/install.sh
       - name: The control fixture must fail
         run: .github/trivy/control.sh
+      - name: The Rust lockfile control fixture must fail
+        run: |
+          set -uo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          cat > "$tmp/Cargo.lock" <<'EOF'
+          version = 3
+
+          [[package]]
+          name = "wasmtime"
+          version = "6.0.0"
+          source = "registry+https://github.com/rust-lang/crates.io-index"
+          EOF
+          out=$(trivy fs --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 5 "$tmp/Cargo.lock")
+          status=$?
+          echo "$out"
+          if [ "$status" -eq 5 ] && grep -qE 'CVE-2023-26489|GHSA-ff4p-7xrq-q5r8' <<<"$out"; then
+            echo "control: the Rust lockfile fixture failed the gate, as it must"
+            exit 0
+          fi
+          echo "::error::the Rust lockfile control fixture did not fail the gate (exit $status), so Cargo.lock scanning cannot be trusted"
+          exit 1
       - name: Compile Rust server and worker binaries
         working-directory: rust
         run: cargo build --locked --release -p cashpilot-server -p cashpilot-worker
@@ -156,6 +180,8 @@ jobs:
             echo "Scanning $image"
             trivy image --severity CRITICAL --ignore-unfixed --exit-code 1 "$image" || status=1
           done
+          echo "Scanning rust/Cargo.lock"
+          trivy fs --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 rust/Cargo.lock || status=1
           exit "$status"
 
   gate-tunnel:
