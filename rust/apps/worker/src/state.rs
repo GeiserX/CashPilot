@@ -364,8 +364,12 @@ pub struct WorkerState {
     pub clock_override_ns: Option<i128>,
     /// Shared background image pulls keyed by image ref (`orchestrator._PULLS`).
     image_pulls: Mutex<HashMap<String, SharedImagePull>>,
-    /// `CASHPILOT_EARNER_SECRETS` (`"file"` or `"env"`).
+    /// Explicit test override for `CASHPILOT_EARNER_SECRETS` (`"file"` or `"env"`, empty when unset).
     pub earner_secrets_mode: String,
+    /// Raw explicit `CASHPILOT_EARNER_SECRETS` env value (`None` when unset so the worker chooses).
+    pub earner_secrets_setting: Option<String>,
+    /// Last mode decided by `secret_env::resolve_for_state` when `CASHPILOT_EARNER_SECRETS` is unset.
+    pub earner_secrets_resolved: Mutex<Option<String>>,
     /// Path to the `cashpilot-env` static shim binary (`CASHPILOT_SHIM_BINARY`).
     pub shim_binary: PathBuf,
     /// `CASHPILOT_PIDS_LIMIT` (default 512).
@@ -580,7 +584,9 @@ impl WorkerState {
             start_wait: Duration::from_secs(20),
             clock_override_ns: None,
             image_pulls: Mutex::new(HashMap::new()),
-            earner_secrets_mode: crate::secret_env::MODE_ENV_VALUE.to_owned(),
+            earner_secrets_mode: String::new(),
+            earner_secrets_setting: None,
+            earner_secrets_resolved: Mutex::new(None),
             shim_binary: crate::secret_env::default_shim_path(),
             pids_limit: 512,
             container_runtime_overrides_raw: String::new(),

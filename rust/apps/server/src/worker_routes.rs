@@ -98,6 +98,7 @@ pub(crate) fn routes(
         .route("/api/workers/{worker_id}/secure-vm/selftest", post(check))
         .route("/api/workers/{worker_id}/gvisor-check", post(check))
         .route("/api/workers/{worker_id}/isolation", post(check))
+        .route("/api/workers/{worker_id}/earner-secrets", post(check))
         .route(
             "/api/update-info",
             get(update_info).head(method_not_allowed),
@@ -697,6 +698,7 @@ pub(crate) async fn validate(mut req: Request, next: Next) -> Response {
             "/api/workers/{worker_id}/isolation-check"
             | "/api/workers/{worker_id}/gvisor-check"
             | "/api/workers/{worker_id}/isolation"
+            | "/api/workers/{worker_id}/earner-secrets"
             | "/api/workers/{worker_id}/secure-vm/selftest",
         ) => {
             let id = req.uri().path().split('/').nth(3).unwrap_or_default();
@@ -736,6 +738,9 @@ async fn check(
         "/api/workers/{worker_id}/isolation-check" => ("/api/isolation-check", 120, None),
         "/api/workers/{worker_id}/gvisor-check" => ("/api/layers/gvisor-check", 180, None),
         "/api/workers/{worker_id}/secure-vm/selftest" => ("/api/secure-vm/selftest", 15, None),
+        "/api/workers/{worker_id}/earner-secrets" => {
+            ("/api/earner-secrets", 60, Some(json!({"enable":true})))
+        }
         _ => ("/api/isolation", 60, Some(json!({"enable":true}))),
     };
     api.call(

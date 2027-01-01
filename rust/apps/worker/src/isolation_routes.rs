@@ -29,6 +29,7 @@ use crate::{guards::detail, i18n::t, lenient, state::WorkerState};
 pub fn routes() -> Router<Arc<WorkerState>> {
     Router::new()
         .route("/api/isolation", post(api_isolation))
+        .route("/api/earner-secrets", post(api_earner_secrets))
         .route("/api/isolation-check", post(api_isolation_check))
         .route("/api/layers/gvisor-check", post(api_gvisor_check))
         .route("/api/secure-vm/selftest", post(api_secure_vm_selftest))
@@ -210,6 +211,50 @@ async fn api_secure_vm_selftest(
             .into_response();
     }
     Json(json!({"status": "asked"})).into_response()
+}
+
+async fn api_earner_secrets(State(state): State<Arc<WorkerState>>, body: Bytes) -> Response {
+    let parsed_val = match lenient::parse_body_checked(&body) {
+        Ok(node) => Some(lenient::pyjson_to_value_lossy(&node)),
+        Err(lenient::BodyError::TooDeep) => return crate::guards::internal_server_error(),
+        Err(lenient::BodyError::Invalid(_)) => None,
+    };
+    let enabled = parsed_val
+        .as_ref()
+        .and_then(|v| v.as_object())
+        .and_then(|m| m.get("enable"))
+        == Some(&Value::Bool(true));
+    if !enabled {
+        return detail(
+            StatusCode::BAD_REQUEST,
+            "Send {\"enable\": true}. CASHPILOT_EARNER_SECRETS=env turns it off.",
+        );
+    }
+
+    let marker = crate::secret_env::marker_path(&state.data_dir);
+    let task = spawn_with_request_locale(async move {
+        if let Err(err) = crate::secret_env::switch_to_file(&state) {
+            return Err(err);
+        }
+        crate::secret_env::report(&state)
+            .await
+            .map_err(crate::secret_env::SwitchError::Docker)
+    });
+    match task.await {
+        Ok(Ok(report)) => Json(report).into_response(),
+        Ok(Err(crate::secret_env::SwitchError::Refused(msg))) => detail(StatusCode::CONFLICT, msg),
+        Ok(Err(crate::secret_env::SwitchError::Io(err))) => detail(
+            StatusCode::CONFLICT,
+            format!(
+                "Could not record the choice in {} ({err}). Make /data writable.",
+                marker.display()
+            ),
+        ),
+        Ok(Err(crate::secret_env::SwitchError::Docker(_))) | Err(_) => detail(
+            StatusCode::SERVICE_UNAVAILABLE,
+            t("worker.worker_s_docker_daemon_did_2", json!({})),
+        ),
+    }
 }
 
 async fn api_update_self(State(state): State<Arc<WorkerState>>) -> Response {

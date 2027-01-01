@@ -3633,8 +3633,9 @@ async fn deploy_raw_inner(
         all_labels.insert(LABEL_INSTANCE.into(), spec.instance.to_string());
     }
 
+    let earner_mode = secret_env::resolve_for_state(state).await;
     let secrets_plan = secret_env::plan(
-        &state.earner_secrets_mode,
+        earner_mode,
         &state.shim_binary,
         slug,
         guards::service_data(state, slug),

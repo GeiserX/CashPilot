@@ -295,6 +295,12 @@ pub fn build_command(spec: &CommandSpec<'_>) -> Result<String, InvalidField> {
     lines.push("cat > .env <<'EOF'".into());
     lines.extend(env);
     lines.push("EOF".into());
+    // A new server keeps earner passwords out of `docker inspect` (docs/earner-secrets.md), as the
+    // README's installer does. One that already has earners keeps the mode they were made with.
+    lines
+        .push(r#"if [ -z "$(docker ps -aq --filter label=cashpilot.managed=true)" ]; then"#.into());
+    lines.push("  echo 'CASHPILOT_EARNER_SECRETS=file' >> .env".into());
+    lines.push("fi".into());
     if spec.managed {
         lines.push(r#"printf 'CASHPILOT_COMPOSE_DIR=%s\n' "$PWD" >> .env"#.into());
     }
