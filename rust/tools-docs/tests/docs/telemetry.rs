@@ -32,6 +32,10 @@ fn no_code_reports_the_use_of_the_app() {
     let mut read_files = 0;
     for folder in ["rust/apps", "rust/crates"] {
         for path in files(folder, &[".rs", "Cargo.toml"]) {
+            // A test may send such a field to see that it is refused.
+            if path.contains("/tests/") {
+                continue;
+            }
             read_files += 1;
             assert_eq!(words_in(&read(&path)), [""; 0], "{path}");
         }
