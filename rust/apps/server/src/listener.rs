@@ -266,14 +266,36 @@ impl hyper::body::Body for GuardedBody {
 }
 
 /// A UI connection that the listener can still close after an upgrade (a WebSocket) moved it
-/// into a handler's own task. Closing ends the reads, so the handler sees the browser leave.
+/// into a handler's own task. Closing ends the reads and fails the writes, so the handler sees
+/// the browser leave, also while it waits to write to a browser that stopped reading.
 struct UiStream {
     tcp: TcpStream,
-    /// Ready once the listener closes the stream.
-    close: oneshot::Receiver<()>,
-    closed: bool,
+    /// One signal for each direction: a signal wakes only the task that polled it last, and a
+    /// handler may read and write in two tasks.
+    close_read: CloseSignal,
+    close_write: CloseSignal,
     /// Dropped with the stream, which tells the listener that it is gone.
     _open: oneshot::Sender<()>,
+}
+
+/// Set once the listener closes the stream.
+struct CloseSignal {
+    signal: oneshot::Receiver<()>,
+    closed: bool,
+}
+
+impl CloseSignal {
+    fn pair() -> (oneshot::Sender<()>, Self) {
+        let (close, signal) = oneshot::channel();
+        let closed = false;
+        (close, Self { signal, closed })
+    }
+
+    /// Whether the stream is closed. If not, closing it wakes the task of `cx`.
+    fn poll_closed(&mut self, cx: &mut Context<'_>) -> bool {
+        self.closed = self.closed || Pin::new(&mut self.signal).poll(cx).is_ready();
+        self.closed
+    }
 }
 
 impl AsyncRead for UiStream {
@@ -282,8 +304,7 @@ impl AsyncRead for UiStream {
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<std::io::Result<()>> {
-        self.closed = self.closed || Pin::new(&mut self.close).poll(cx).is_ready();
-        if self.closed {
+        if self.close_read.poll_closed(cx) {
             return Poll::Ready(Ok(()));
         }
         Pin::new(&mut self.tcp).poll_read(cx, buf)
@@ -296,6 +317,9 @@ impl AsyncWrite for UiStream {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<std::io::Result<usize>> {
+        if self.close_write.poll_closed(cx) {
+            return Poll::Ready(Err(std::io::ErrorKind::BrokenPipe.into()));
+        }
         Pin::new(&mut self.tcp).poll_write(cx, buf)
     }
 
@@ -304,6 +328,9 @@ impl AsyncWrite for UiStream {
         cx: &mut Context<'_>,
         bufs: &[std::io::IoSlice<'_>],
     ) -> Poll<std::io::Result<usize>> {
+        if self.close_write.poll_closed(cx) {
+            return Poll::Ready(Err(std::io::ErrorKind::BrokenPipe.into()));
+        }
         Pin::new(&mut self.tcp).poll_write_vectored(cx, bufs)
     }
 
@@ -375,12 +402,13 @@ impl PreparedServer {
                     let mut rx = conn_shutdown_rx.clone();
                     let header_timeout = self.header_read_timeout;
                     connections.spawn(async move {
-                        let (close, close_rx) = oneshot::channel();
+                        let (close_reads, close_read) = CloseSignal::pair();
+                        let (close_writes, close_write) = CloseSignal::pair();
                         let (open_tx, mut gone) = oneshot::channel::<()>();
                         let io = TokioIo::new(UiStream {
                             tcp: stream,
-                            close: close_rx,
-                            closed: false,
+                            close_read,
+                            close_write,
                             _open: open_tx,
                         });
                         let in_flight = Arc::new(AtomicUsize::new(0));
@@ -435,7 +463,8 @@ impl PreparedServer {
                             _ = async {
                                 let _ = rx.wait_for(|&stopped| stopped).await;
                             } => {
-                                let _ = close.send(());
+                                let _ = close_reads.send(());
+                                let _ = close_writes.send(());
                                 let _ = gone.await;
                             }
                         }
@@ -805,7 +834,11 @@ mod tests {
         DRAIN_TIMEOUT, FleetListener, HEADER_READ_TIMEOUT, PreparedServer, persist_new_key,
         read_metrics_token, resolve_or_create_fleet_key,
     };
-    use axum::{Router, extract::ws::WebSocketUpgrade, routing::get};
+    use axum::{
+        Router,
+        extract::ws::{Message, WebSocketUpgrade},
+        routing::get,
+    };
     use cashpilot_config::Env;
     use std::{
         net::{IpAddr, Ipv4Addr},
@@ -822,8 +855,8 @@ mod tests {
         task::JoinHandle,
     };
 
-    /// The real accept loop around a router with one echo WebSocket at `/ws`. The returned flag
-    /// is set when the echo handler ends.
+    /// The real accept loop around a router with an echo WebSocket at `/ws` and one at `/flood`
+    /// that only writes. The returned flag is set when a handler ends.
     async fn echo_server() -> (
         TcpStream,
         oneshot::Sender<()>,
@@ -832,20 +865,32 @@ mod tests {
     ) {
         let ended = Arc::new(AtomicBool::new(false));
         let handler_ended = ended.clone();
-        let ui = Router::new().route(
-            "/ws",
-            get(move |ws: WebSocketUpgrade| async move {
-                ws.on_upgrade(move |mut socket| async move {
-                    while let Some(Ok(message)) = socket.recv().await {
-                        if socket.send(message).await.is_err() {
-                            break;
+        let flood_ended = ended.clone();
+        let ui = Router::new()
+            .route(
+                "/ws",
+                get(move |ws: WebSocketUpgrade| async move {
+                    ws.on_upgrade(move |mut socket| async move {
+                        while let Some(Ok(message)) = socket.recv().await {
+                            if socket.send(message).await.is_err() {
+                                break;
+                            }
                         }
-                    }
-                    tokio::time::sleep(Duration::from_millis(100)).await;
-                    handler_ended.store(true, Ordering::SeqCst);
-                })
-            }),
-        );
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                        handler_ended.store(true, Ordering::SeqCst);
+                    })
+                }),
+            )
+            .route(
+                "/flood",
+                get(move |ws: WebSocketUpgrade| async move {
+                    ws.on_upgrade(move |mut socket| async move {
+                        let picture = Message::Binary(vec![0; 1 << 20].into());
+                        while socket.send(picture.clone()).await.is_ok() {}
+                        flood_ended.store(true, Ordering::SeqCst);
+                    })
+                }),
+            );
         let dir = tempfile::tempdir().unwrap();
         let ip = IpAddr::V4(Ipv4Addr::LOCALHOST);
         let tcp = TcpListener::bind((ip, 0)).await.unwrap();
@@ -866,22 +911,24 @@ mod tests {
         (client, stop, run, ended)
     }
 
-    /// Upgrade `client`, then send one masked text frame and read its echo.
-    async fn upgrade_and_echo(client: &mut TcpStream) {
-        client
-            .write_all(
-                b"GET /ws HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\n\
-                  Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
-                  Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
-            )
-            .await
-            .unwrap();
+    /// Open the WebSocket at `path` and read the answer's head.
+    async fn upgrade(client: &mut TcpStream, path: &str) {
+        let request = format!(
+            "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\n\
+             Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
+             Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+        );
+        client.write_all(request.as_bytes()).await.unwrap();
         let mut head = Vec::new();
         while !head.ends_with(b"\r\n\r\n") {
             head.push(client.read_u8().await.unwrap());
         }
         assert!(head.starts_with(b"HTTP/1.1 101 "));
+    }
 
+    /// Upgrade `client`, then send one masked text frame and read its echo.
+    async fn upgrade_and_echo(client: &mut TcpStream) {
+        upgrade(client, "/ws").await;
         // FIN + text, masked, 5 bytes, and a zero mask that leaves the bytes readable.
         client.write_all(b"\x81\x85\0\0\0\0hello").await.unwrap();
         let mut echo = [0; 7];
@@ -917,6 +964,26 @@ mod tests {
             .expect("the viewer is still open")
             .unwrap();
         assert!(rest.is_empty());
+    }
+
+    #[tokio::test]
+    async fn shutdown_ends_a_handler_that_waits_for_a_browser_that_stopped_reading() {
+        let (mut client, stop, run, ended) = echo_server().await;
+        upgrade(&mut client, "/flood").await;
+        // The first byte shows that the handler writes. Then nobody reads, and the socket's
+        // buffers fill up.
+        client.read_u8().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(!ended.load(Ordering::SeqCst));
+
+        let start = Instant::now();
+        stop.send(()).unwrap();
+        run.await.unwrap().unwrap();
+        assert!(ended.load(Ordering::SeqCst), "the handler was left behind");
+        assert!(
+            start.elapsed() < DRAIN_TIMEOUT,
+            "waited for the drain limit"
+        );
     }
 
     #[test]
