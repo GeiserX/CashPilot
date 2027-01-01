@@ -414,6 +414,10 @@ check("RULE 6: the Linux undo question lists the earners that go",
 check("RULE 6: the Linux undo question lists what it keeps, with Copy",
   lxAskPlan.includes("data-securevm-undo-kept") && lxAskPlan.includes(t("securevm.linux.undoKept").slice(0, 30)) &&
   lxAskPlan.includes('data-copy-text="sudo apt-get remove qemu-utils"'), lxAskPlan);
+const lxAskUnread = renderSecureVM(linux(), { now, askUndo: true, undoPlan: { earners: [], earnersUnread: true, kept: [] } });
+check("RULE 6: the Linux undo question says when it cannot name the earners",
+  lxAskUnread.includes("data-securevm-undo-unread") && lxAskUnread.includes(t("securevm.linux.undoEarnersUnread").slice(0, 30)) &&
+  !lxAskPlan.includes("data-securevm-undo-unread"), lxAskUnread);
 const lxAskEmpty = renderSecureVM(linux(), { now, askUndo: true, undoPlan: { earners: [], kept: null } });
 check("RULE 6: an empty plan lists nothing", !lxAskEmpty.includes("data-securevm-undo-earners") && !lxAskEmpty.includes("data-securevm-undo-kept"), lxAskEmpty);
 check("RULE 6: no plan before the undo question", !renderSecureVM(linux(), { now, undoPlan: lxPlan }).includes("data-securevm-undo-earners"));

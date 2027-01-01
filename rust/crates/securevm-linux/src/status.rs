@@ -75,7 +75,7 @@ impl Readings {
         self.status.as_ref().ok()?.as_ref()
     }
     /// The earners that the worker names now.
-    fn listing(&self) -> Option<&[Container]> {
+    pub fn listing(&self) -> Option<&[Container]> {
         let answer = self.worker.as_ref()?.as_ref().ok()?;
         answer.containers.as_deref().ok()
     }
@@ -397,18 +397,19 @@ pub fn rows(
             None if app.on_host => Placement::Host,
             None => Placement::None,
         };
+        let locked = if closed {
+            i18n::t(locale, "go.linuxvm.gateClosed", &[])
+        } else if !offered {
+            i18n::t(locale, linux_vm_refusal(&app.slug), &[])
+        } else {
+            String::new()
+        };
         SecureVmApp {
             slug: app.slug,
             name: app.name,
             placement,
             can_vm: !closed && offered,
-            locked: if closed {
-                i18n::t(locale, "go.linuxvm.gateClosed", &[])
-            } else if !offered {
-                i18n::t(locale, linux_vm_refusal(&app.slug), &[])
-            } else {
-                String::new()
-            },
+            locked,
             installed,
             running,
             layers: Some(inside.map(|_| guest_layers()).unwrap_or_default()),

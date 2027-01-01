@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 #[test]
 fn allowlist_repository_and_names_match_go() {
-    assert_eq!(ALLOW_SLUGS.len(), 4);
+    assert_eq!(ALLOW_SLUGS.len(), 3);
     assert!(is_allowed("packetstream"));
     assert!(is_allowed("traffmonetizer"));
     assert!(!is_allowed("proxybase"));
@@ -135,6 +135,7 @@ fn linux_engine_status_place_refusal_undo_plan_and_remove_host_copies() {
         }),
         Box::new(|_| {
             Ok(cashpilot_securevm_core::types::UndoPlan {
+                earners_unread: false,
                 earners: vec!["packetstream".into()],
                 kept: vec!["settings: kept".into()],
             })

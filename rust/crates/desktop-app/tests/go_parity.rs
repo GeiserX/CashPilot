@@ -2818,6 +2818,7 @@ fn refusal(app: &DesktopApp, slug: &str, leaving: Option<i64>) -> Option<&'stati
 #[tokio::test]
 async fn an_earner_of_the_secure_vm_does_not_start_on_this_computer() {
     use cashpilot_desktop_app::securevm::{LINUX_VM_SLUGS, LINUX_VM_TAKE_OUT_ONLY, LinuxVmRecord};
+    use std::sync::Mutex;
     let dir = TempDir::new().unwrap();
     let (app, _) = started_app(&dir);
     let root = TempDir::new().unwrap();
@@ -2845,11 +2846,30 @@ async fn an_earner_of_the_secure_vm_does_not_start_on_this_computer() {
             let code = refusal(&app, slug, None);
             assert_eq!(code, kept.then_some("in_secure_vm"), "{record} {slug}");
         }
-        // Those that can only be taken out of the VM would run nowhere else.
-        for slug in LINUX_VM_TAKE_OUT_ONLY.iter().chain(&["honeygain"]) {
-            assert_eq!(refusal(&app, slug, None), None, "{record} {slug}");
+        // One that an earlier version put in may be there still, and nobody says that it is not.
+        for slug in LINUX_VM_TAKE_OUT_ONLY {
+            let code = refusal(&app, slug, None);
+            assert_eq!(code, kept.then_some("secure_vm_silent"), "{record} {slug}");
+        }
+        assert_eq!(refusal(&app, "honeygain", None), None, "{record}");
+    }
+    // The VM says what it has: one login runs there or here, never in both.
+    std::fs::write(&path, r#"{"owner_uid":1000,"phase":"ready"}"#).unwrap();
+    let says = Arc::new(Mutex::new(Some(true)));
+    let ask = Arc::clone(&says);
+    app.set_in_vm(Arc::new(move |_: &str| *ask.lock().unwrap()));
+    for slug in LINUX_VM_TAKE_OUT_ONLY {
+        for (inside, code) in [
+            (Some(true), Some("in_secure_vm")),
+            (None, Some("secure_vm_silent")),
+            (Some(false), None),
+        ] {
+            *says.lock().unwrap() = inside;
+            assert_eq!(refusal(&app, slug, None), code, "{slug} {inside:?}");
         }
     }
+    // One that the VM has on offer stays out of here whatever the VM says.
+    assert_eq!(refusal(&app, "packetstream", None), Some("in_secure_vm"));
     // No confirmed way out of a route lets it start here either, and the user reads why.
     set_route(&app, "packetstream", 3);
     let refused = app

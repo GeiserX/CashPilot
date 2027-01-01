@@ -507,6 +507,7 @@ impl SecureVmEngine for LinuxVmEngine {
             .map(|s| s.placements.keys().cloned().collect())
             .unwrap_or_default();
         Ok(UndoPlan {
+            earners_unread: false,
             earners,
             kept: Vec::new(),
         })

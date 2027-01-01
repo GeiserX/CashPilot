@@ -67,8 +67,13 @@ fn for_this_system(desktop: &Desktop) -> Option<SecureVmBindings> {
     let host = Host::default().with_deploys(Box::new(move |slug, client| {
         deploys.vm_deploy(slug, client)
     }));
-    let engine = LinuxVmEngine::new(InstanceId::DEFAULT, Box::new(copies), Box::new(apps))
-        .with_host(Arc::new(host));
+    let host = Arc::new(host);
+    let asked = Arc::clone(&host);
+    desktop
+        .app
+        .set_in_vm(Arc::new(move |slug: &str| asked.inside(slug)));
+    let engine =
+        LinuxVmEngine::new(InstanceId::DEFAULT, Box::new(copies), Box::new(apps)).with_host(host);
     let vm = SecureVmBindings::new(current_platform(), i18n::current());
     Some(vm.with_default_engine(Arc::new(engine)))
 }

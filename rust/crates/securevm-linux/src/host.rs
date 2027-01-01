@@ -8,7 +8,7 @@ use crate::client::{
 };
 use crate::files::{
     self, Guest, Phase, Removal, Route, Tap, is_commit, parse_install, parse_removal, parse_status,
-    probe_owner, read_root,
+    probe_owner, read_owned,
 };
 use crate::status::{HostView, Readings, WRAPPER, freshness, map, map_proof, rows, sudo_line};
 use crate::{LinuxAppSpec, PowerVerb};
@@ -52,8 +52,10 @@ const VERIFY_POLL: Duration = Duration::from_secs(3);
 
 /// What root runs. It copies the script to a folder of its own, checks that copy and runs that
 /// copy, so nobody can change the file between the check and the run. The values come as
-/// parameters and never as part of this text.
-const INSTALL_SCRIPT: &str = r#"set -e && d=$(mktemp -d) && trap "rm -rf \"$d\"" EXIT && cp -- "$1" "$d/cashpilot-vm" && echo "$2  $d/cashpilot-vm" | sha256sum -c --quiet - && bash "$d/cashpilot-vm" install --desktop --owner "$3" --ref "$4" --yes"#;
+/// parameters and never as part of this text. The folder is always in `/tmp`: a `TMPDIR` of the
+/// user that came through sudo would put it where the user can change it, or put its name into a
+/// command.
+const INSTALL_SCRIPT: &str = r#"set -e && d=$(mktemp -d /tmp/cashpilot-vm.XXXXXX) && trap 'rm -rf -- "$d"' EXIT && cp -- "$1" "$d/cashpilot-vm" && echo "$2  $d/cashpilot-vm" | sha256sum -c --quiet - && bash "$d/cashpilot-vm" install --desktop --owner "$3" --ref "$4" --yes"#;
 
 /// How a program ended.
 #[derive(Clone, Debug, Default)]
@@ -71,6 +73,10 @@ pub trait Machine: Send + Sync {
     }
     fn uid(&self) -> u32 {
         rustix::process::getuid().as_raw()
+    }
+    /// Who writes the files of root. Only a test, which is not root, says another.
+    fn root_uid(&self) -> u32 {
+        0
     }
     fn kvm(&self) -> bool {
         use std::os::unix::fs::FileTypeExt;
@@ -460,7 +466,7 @@ impl Host {
         if !id.is_new_since(before) {
             return None;
         }
-        let bytes = read_root(&path).ok()??;
+        let bytes = self.read_root(&path).ok()??;
         Some((parse_removal(&bytes).ok()?, id))
     }
 
@@ -475,7 +481,8 @@ impl Host {
             uid: machine.uid(),
             install: Ok(None),
             install_owner: None,
-            status: read_root(&self.path(STATUS_FILE))
+            status: self
+                .read_root(&self.path(STATUS_FILE))
                 .and_then(|bytes| bytes.map(|b| parse_status(&b)).transpose()),
             boot_id: machine.boot_id(),
             uptime: machine.uptime(),
@@ -485,7 +492,7 @@ impl Host {
             script_sha: self.script_sha.clone(),
             admin_command: locked(&self.shown).command.clone(),
         };
-        r.install = read_root(&self.path(INSTALL_FILE)).and_then(|bytes| {
+        r.install = self.read_root(&self.path(INSTALL_FILE)).and_then(|bytes| {
             let Some(bytes) = bytes else { return Ok(None) };
             parse_install(&bytes)
                 .map(Some)
@@ -495,12 +502,11 @@ impl Host {
             return r;
         };
         r.lock_held = machine.lock_held(&self.path(INSTALL_LOCK));
-        if install.owner_uid != Some(r.uid)
-            || install.phase != Phase::Ready
-            || install.script_sha != r.script_sha
-        {
+        if install.owner_uid != Some(r.uid) || install.phase != Phase::Ready {
             return r;
         }
+        // Also for a VM of another version of the script: its earners can be taken out, and the
+        // question before its removal names them.
         let Some(s) = r.report().cloned() else {
             return r;
         };
@@ -580,6 +586,11 @@ impl Host {
         let command = install_command(&script, &self.script_sha, r.uid, &self.commit);
         locked(&self.shown).command = command.map_err(failed)?;
         Ok(())
+    }
+
+    /// A file that root wrote.
+    fn read_root(&self, path: &Path) -> Result<Option<Vec<u8>>, String> {
+        read_owned(path, self.machine.root_uid())
     }
 
     /// Whole or not at all. Root reads it through sudo and checks its own copy.
@@ -741,6 +752,27 @@ impl Host {
         Ok(())
     }
 
+    /// Whether `slug` is in the VM now, asked of its worker. `None`: nobody can say, because the VM
+    /// is off or silent.
+    pub fn inside(&self, slug: &str) -> Option<bool> {
+        let bytes = self.read_root(&self.path(INSTALL_FILE)).ok()?;
+        let Some(bytes) = bytes else {
+            return Some(false);
+        };
+        let install = parse_install(&bytes).ok()?;
+        match install.phase {
+            // Nothing is put in before the setup is done.
+            Phase::Installing | Phase::Removed => return Some(false),
+            Phase::Ready | Phase::Removing => {}
+        }
+        let target = Target::of(&install).ok()?;
+        let (key, uid) = (self.path(KEY_FILE), self.machine.uid());
+        match self.machine.presence(&target, &key, uid, slug).ok()? {
+            Presence::TooOld => None,
+            presence => Some(presence == Presence::There),
+        }
+    }
+
     fn note(&self, install: &str, slug: &str, inside: bool) {
         let mut looks = locked(&self.looks);
         looks
@@ -841,6 +873,8 @@ impl Host {
         let Some(install) = r.installed() else {
             return Ok(plan);
         };
+        // A list that nobody could read is not an empty one.
+        plan.earners_unread = install.phase != Phase::Installing && r.listing().is_none();
         let inside = locked(&self.looks).known(&install.install_id);
         plan.earners = inside.into_iter().map(|c| c.slug).collect();
         let ledger = &install.ledger;

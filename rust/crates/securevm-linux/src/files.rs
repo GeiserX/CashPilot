@@ -1,5 +1,6 @@
 //! The files root writes for Desktop, read strictly: `install.json`, `status.json`, the result of
-//! a removal, and the lines of a proof. An odd file is an error, never a guess.
+//! a removal, and the lines of a proof. A value that is missing or odd is an error, never a guess. A
+//! field that this version does not know is left out: the script can be newer than the app.
 
 use cashpilot_securevm_core::types::{
     BROKEN, HELD, KIND_CHECK, KIND_GREEN, LEAK, NOT_APPLICABLE, NOT_PROVEN, ProofStep, STAYED_GREEN,
@@ -14,7 +15,6 @@ pub const MAX_FILE_BYTES: u64 = 256 << 10;
 
 /// `write_install_json` of `scripts/cashpilot-vm`.
 #[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Install {
     #[serde(rename = "schema")]
     pub _schema: u32,
@@ -40,7 +40,6 @@ pub struct Install {
 
 /// What the install changed on this computer. The kept list of Undo comes from it.
 #[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Ledger {
     pub pkg_manager: String,
     pub pkgs: Vec<String>,
@@ -66,7 +65,6 @@ pub enum Phase {
 
 /// `status_json` of `scripts/cashpilot-vm`.
 #[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct GuardStatus {
     #[serde(rename = "schema")]
     pub _schema: u32,
@@ -92,7 +90,6 @@ pub struct GuardStatus {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Guard {
     pub state: GuardState,
     pub reason: String,
@@ -132,7 +129,6 @@ pub enum Rules {
 
 /// The network root saw at its write. Desktop compares it with its own view.
 #[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct GuestPath {
     #[serde(rename = "uplink")]
     pub _uplink: String,
@@ -143,7 +139,6 @@ pub struct GuestPath {
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
-#[serde(deny_unknown_fields)]
 pub struct Route {
     pub dev: String,
     /// "" for a route without a gateway.
@@ -151,14 +146,12 @@ pub struct Route {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Cut {
     pub at: i64,
     pub reason: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct GuardProof {
     pub checked_at: i64,
     pub r#gen: i64,
@@ -170,7 +163,6 @@ pub struct GuardProof {
 
 /// `remove.json`, and what `remove --json` prints.
 #[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Removal {
     pub removed: Vec<String>,
     pub kept: Vec<Kept>,
@@ -179,7 +171,6 @@ pub struct Removal {
 
 /// A change that Undo leaves on purpose, with the command that undoes it by hand.
 #[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Kept {
     pub what: String,
     pub undo: String,
@@ -245,9 +236,11 @@ pub fn parse_removal(bytes: &[u8]) -> Result<Removal, String> {
     Ok(removal)
 }
 
-/// A regular file of at most [`MAX_FILE_BYTES`]; `None` when there is none. A link is refused:
-/// root writes these files whole, through a rename.
-pub fn read_root(path: &Path) -> Result<Option<Vec<u8>>, String> {
+/// A regular file of at most [`MAX_FILE_BYTES`] that `owner` has; `None` when there is none. A link
+/// is refused: root writes these files whole, through a rename. The owner is checked on the open
+/// file, so it is the owner of what is read.
+pub fn read_owned(path: &Path, owner: u32) -> Result<Option<Vec<u8>>, String> {
+    use std::os::unix::fs::MetadataExt;
     let show = |e: std::io::Error| format!("{}: {e}", path.display());
     let meta = match std::fs::symlink_metadata(path) {
         Ok(meta) => meta,
@@ -262,6 +255,9 @@ pub fn read_root(path: &Path) -> Result<Option<Vec<u8>>, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(show(e)),
     };
+    if file.metadata().map_err(show)?.uid() != owner {
+        return Err(format!("{} does not belong to root", path.display()));
+    }
     let mut bytes = Vec::new();
     file.take(MAX_FILE_BYTES + 1)
         .read_to_end(&mut bytes)

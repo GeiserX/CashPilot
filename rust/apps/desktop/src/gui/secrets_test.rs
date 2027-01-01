@@ -251,7 +251,7 @@ pub(super) fn engines(keychain: Arc<FakeKeychain>) -> Engines {
 /// that needs a language or changes it holds this. At its end the language is as it was before.
 pub(crate) struct InLanguage {
     before: String,
-    _alone: MutexGuard<'static, ()>,
+    _alone: std::sync::MutexGuard<'static, ()>,
 }
 
 pub(crate) fn in_language(code: &str) -> InLanguage {

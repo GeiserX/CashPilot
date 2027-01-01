@@ -758,7 +758,7 @@ pub struct ContainerShape {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RouteError {
     /// Refused: `proxied_only`, `route_locked` or `in_secure_vm`. Not readable, so refused too:
-    /// `setting_unknown` or `route_unknown`.
+    /// `setting_unknown`, `route_unknown` or `secure_vm_silent`.
     pub code: &'static str,
     pub message: String,
 }
@@ -766,7 +766,10 @@ pub struct RouteError {
 impl RouteError {
     /// The setting or the route could not be read, so nobody knows whether it may run.
     pub fn is_unknown(&self) -> bool {
-        matches!(self.code, "setting_unknown" | "route_unknown")
+        matches!(
+            self.code,
+            "setting_unknown" | "route_unknown" | "secure_vm_silent"
+        )
     }
 }
 

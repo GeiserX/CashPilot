@@ -224,6 +224,7 @@ export interface SecureVMApp {
 // Linux: what Undo will delete and keep, read before it runs.
 export interface SecureVMUndoPlan {
   earners: string[] | null;
+  earnersUnread: boolean;
   kept: string[] | null;
 }
 export interface SecureVMStatus {

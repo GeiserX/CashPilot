@@ -337,7 +337,8 @@ function undoPlan(plan: SecureVMUndoPlan | null): string {
   const kept = plan.kept && plan.kept.length
     ? `<p>${ht("securevm.linux.undoKept")}</p><ul data-securevm-undo-kept>${plan.kept.map((k) => `<li>${linuxKept(k)}</li>`).join("")}</ul>`
     : "";
-  return earners + kept;
+  const unread = plan.earnersUnread ? `<p class="text-warn" data-securevm-undo-unread>${ht("securevm.linux.undoEarnersUnread")}</p>` : "";
+  return earners + unread + kept;
 }
 
 /** The last proof, step by step. */

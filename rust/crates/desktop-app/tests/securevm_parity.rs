@@ -95,6 +95,7 @@ impl SecureVmEngine for FakeEngine {
     }
     fn undo_plan(&self, _: &Ctx) -> Result<UndoPlan, String> {
         Ok(UndoPlan {
+            earners_unread: false,
             earners: vec!["earnfm".into()],
             kept: vec!["config: keep".into()],
         })

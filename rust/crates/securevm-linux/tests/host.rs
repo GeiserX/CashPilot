@@ -50,6 +50,8 @@ struct Facts {
     remove: Option<Result<Removal, WorkerError>>,
     /// The user saved the settings of the earners.
     saved: bool,
+    /// The files of root belong to somebody else.
+    foreign: bool,
     calls: Vec<String>,
     ran: Vec<String>,
     run: Run,
@@ -64,6 +66,12 @@ impl Machine for Fake {
     }
     fn uid(&self) -> u32 {
         self.0.lock().unwrap().uid
+    }
+    /// The test writes the files of root, and is not root.
+    fn root_uid(&self) -> u32 {
+        use std::os::unix::fs::MetadataExt;
+        let own = std::fs::metadata(&self.1).unwrap().uid();
+        own + u32::from(self.0.lock().unwrap().foreign)
     }
     fn kvm(&self) -> bool {
         self.0.lock().unwrap().kvm
@@ -196,6 +204,7 @@ impl Lab {
             deploy: None,
             remove: None,
             saved: true,
+            foreign: false,
             calls: Vec::new(),
             ran: Vec::new(),
             run: Box::new(|_| ended(0, "", "")),
@@ -450,6 +459,27 @@ fn install_shows_one_command_and_runs_nothing() {
         .unwrap_err();
     assert!(refused.contains("does not name the commit"), "{refused}");
     assert_eq!(unknown.status().last_error, refused);
+}
+
+/// A `TMPDIR` of the user that comes through sudo says neither where root copies the script nor what
+/// root runs at the end.
+#[test]
+fn the_install_command_takes_no_folder_from_the_user() {
+    let lab = Lab::new();
+    lab.app.secure_vm_install(&Ctx::background()).unwrap();
+    let command = lab.status().admin_command;
+    let odd = lab.dir.path().join("t\";touch hit;\"");
+    std::fs::create_dir(&odd).unwrap();
+    // Without root the script itself says no at once.
+    let run = std::process::Command::new("sh")
+        .args(["-c", command.strip_prefix("sudo ").unwrap()])
+        .current_dir(lab.dir.path())
+        .env("TMPDIR", &odd)
+        .output()
+        .unwrap();
+    assert!(!run.status.success());
+    assert!(!lab.dir.path().join("hit").exists());
+    assert!(command.contains("mktemp -d /tmp/cashpilot-vm.XXXXXX"));
 }
 
 #[test]
@@ -750,7 +780,8 @@ fn a_record_that_cannot_be_read_is_never_taken_for_no_vm() {
     lab.record_with("script_sha", json!("c".repeat(64)));
     let st = lab.status();
     assert!(st.installed && st.update_needed);
-    assert_eq!(lab.facts().asked, 0);
+    // Its worker is asked, so the earners in an older VM can still be named and taken out.
+    assert_eq!(lab.facts().asked, 1);
     lab.write(REPORT, "{");
     lab.write(RECORD, &lab.record().to_string());
     assert!(!lab.status().reason.is_empty());
@@ -862,6 +893,7 @@ fn the_question_before_a_removal_names_what_goes_and_what_stays() {
     });
     let plan = lab.app.secure_vm_undo_plan(&Ctx::background()).unwrap();
     assert_eq!(plan.earners, ["PacketStream"]);
+    assert!(!plan.earners_unread);
     let pkgs = say("go.linuxvm.kept.pkgs", &[("pkgs", "qemu-system-x86")]);
     assert_eq!(
         plan.kept,
@@ -875,6 +907,95 @@ fn the_question_before_a_removal_names_what_goes_and_what_stays() {
     lab.write("var/lib/cashpilot-vm-desktop/forward_policy_set", "");
     let plan = lab.app.secure_vm_undo_plan(&Ctx::background()).unwrap();
     assert!(plan.kept[0].contains("iptables -P FORWARD ACCEPT"));
+}
+
+/// The app was updated since the install, or started a moment ago beside a VM that is off.
+#[test]
+fn the_question_before_a_removal_names_the_earners_of_an_older_vm_or_says_it_cannot() {
+    let lab = Lab::installed();
+    lab.facts().worker = answer(&["packetstream"], true);
+    lab.record_with("script_sha", json!("c".repeat(64)));
+    assert!(lab.status().update_needed);
+    let plan = || lab.app.secure_vm_undo_plan(&Ctx::background()).unwrap();
+    assert_eq!(
+        (plan().earners, plan().earners_unread),
+        (vec!["PacketStream".to_owned()], false)
+    );
+
+    let lab = Lab::installed();
+    lab.report(|r| r["stopped"] = json!(true));
+    let plan = lab.app.secure_vm_undo_plan(&Ctx::background()).unwrap();
+    assert_eq!((plan.earners.len(), plan.earners_unread), (0, true));
+}
+
+/// The script leaves a green proof that is too old out of its report.
+#[test]
+fn a_report_without_a_proof_does_not_hold_the_fence() {
+    let lab = Lab::installed();
+    lab.report(|r| r["proof"] = json!(null));
+    assert_eq!(lab.status().fence, "unproven");
+    assert!(lab.app.secure_vm_verify(&Ctx::background()).is_err());
+}
+
+/// The script can be newer than the app and write more than the app knows.
+#[test]
+fn a_field_of_a_newer_script_changes_nothing() {
+    let lab = Lab::installed();
+    let mut record = lab.record();
+    record["new"] = json!(1);
+    record["ledger"]["new"] = json!(1);
+    lab.write(RECORD, &record.to_string());
+    lab.report(|r| {
+        r["new"] = json!({"a": [1]});
+        for part in ["guard", "path", "last_cut", "proof"] {
+            r[part]["new"] = json!(1);
+        }
+        r["path"]["main_default"]["new"] = json!(1);
+        r["cuts"][0]["new"] = json!(1);
+    });
+    let st = lab.status();
+    assert_eq!((st.fence.as_str(), st.proof.is_some()), ("held", true));
+}
+
+#[test]
+fn a_file_that_root_did_not_write_says_nothing() {
+    let lab = Lab::installed();
+    assert_eq!(lab.status().fence, "held");
+    lab.facts().foreign = true;
+    let st = lab.status();
+    assert_ne!(st.fence, "held");
+    assert!(!st.available && st.proof.is_none());
+    assert!(
+        st.unavailable.contains("does not belong to root"),
+        "{}",
+        st.unavailable
+    );
+}
+
+#[test]
+fn the_vm_says_whether_an_earner_is_in_it() {
+    let lab = Lab::installed();
+    let host = Host::new(
+        Box::new(Fake(Arc::clone(&lab.facts), lab.dir.path().to_owned())),
+        lab.dir.path().to_owned(),
+        COMMIT,
+    );
+    lab.facts().inside = vec!["proxylite".into()];
+    assert_eq!(host.inside("proxylite"), Some(true));
+    assert_eq!(host.inside("earnfm"), Some(false));
+    lab.facts().presence = Some(Err(WorkerError::Other("silent".into())));
+    assert_eq!(host.inside("earnfm"), None);
+    lab.record_with("phase", json!("removed"));
+    assert_eq!(host.inside("earnfm"), Some(false));
+    assert_eq!(
+        Host::new(
+            Box::new(Fake(Arc::clone(&lab.facts), lab.dir.path().to_owned())),
+            lab.dir.path().join("none"),
+            COMMIT
+        )
+        .inside("earnfm"),
+        Some(false)
+    );
 }
 
 #[test]
@@ -1191,7 +1312,6 @@ fn files_of_root_are_read_strictly() {
     assert!(parse_install(record.to_string().as_bytes()).is_ok());
     for (name, value) in [
         ("schema", json!(2)),
-        ("new_field", json!(1)),
         ("phase", json!("odd")),
         ("install_id", json!("../x")),
         ("script_sha", json!("x")),
@@ -1201,11 +1321,7 @@ fn files_of_root_are_read_strictly() {
         odd[name] = value;
         assert!(parse_install(odd.to_string().as_bytes()).is_err(), "{name}");
     }
-    for (name, value) in [
-        ("tap", json!("x")),
-        ("cuts", json!(null)),
-        ("more", json!(1)),
-    ] {
+    for (name, value) in [("tap", json!("x")), ("cuts", json!(null))] {
         let mut odd = report();
         odd[name] = value;
         assert!(parse_status(odd.to_string().as_bytes()).is_err(), "{name}");
@@ -1240,7 +1356,7 @@ VM_RAM_MB=2048 VM_CPUS=2 VM_DISK_GB=20
 INSTALL_PHASE=installing INSTALL_STEP=preflight INSTALL_PID=42 BOOT_ID=x
 SCRIPT_SHA=$(printf 'c%.0s' $(seq 64))
 write_install_json
-status_json >"$STATUS_DIR/status.json"
+status_json "$(tap_state)" "$(guest_word)" >"$STATUS_DIR/status.json"
 "#;
     let out = std::process::Command::new("bash")
         .args(["-c", body, "bash", script])

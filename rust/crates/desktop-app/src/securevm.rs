@@ -32,8 +32,8 @@ pub fn guest_layers() -> Vec<String> {
 /// and found no ban on virtual machines: `terms.vm` of the service is `allowed`.
 pub const LINUX_VM_SLUGS: &[&str] = &["packetstream", "proxyrack", "traffmonetizer"];
 
-/// No longer on that list. One that is in a VM can still be taken out, and it may start on this
-/// computer. An earner that leaves the list above comes here.
+/// No longer on that list. One that is in a VM can still be taken out. It may start on this computer
+/// once the VM says that it has no copy. An earner that leaves the list above comes here.
 pub const LINUX_VM_TAKE_OUT_ONLY: &[&str] = &["earnfm", "proxybase", "proxylite", "repocket"];
 
 /// The text that says why `slug` cannot go into the Secure VM on Linux.
@@ -77,6 +77,11 @@ impl LinuxVmRecord {
         LINUX_VM_SLUGS.contains(&slug) && self.is_ours()
     }
 
+    /// Whether `slug` may have a copy in the VM that an earlier version put there.
+    pub fn may_have(&self, slug: &str) -> bool {
+        LINUX_VM_TAKE_OUT_ONLY.contains(&slug) && self.is_ours()
+    }
+
     /// Also while an install or a removal is not finished. A record that cannot be read may be
     /// this user's, so it counts. The VM of another user does not.
     fn is_ours(&self) -> bool {
@@ -91,6 +96,9 @@ impl LinuxVmRecord {
         record["phase"] != "removed" && owner.is_none_or(|uid| uid == u64::from(self.uid))
     }
 }
+
+/// Says whether a service is in the VM now. `None`: nobody can say.
+pub type InVmFn = std::sync::Arc<dyn Fn(&str) -> Option<bool> + Send + Sync>;
 
 /// One deploy for the worker in the VM.
 pub struct VmDeploy {
@@ -335,6 +343,7 @@ pub trait SecureVmEngine: Send + Sync {
 
     fn undo_plan(&self, _ctx: &Ctx) -> Result<UndoPlan, String> {
         Ok(UndoPlan {
+            earners_unread: false,
             earners: Vec::new(),
             kept: Vec::new(),
         })
