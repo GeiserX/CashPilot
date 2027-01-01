@@ -14,10 +14,13 @@ building the Rust replay binaries listed in the Linux job.
   three largest replies. The control suite hashes one service description
   that includes a referral. It reads the original public assets
   and catalogs from disk and checks large responses by byte length and SHA-256.
-- JSON comparisons preserve array order and decimal precision. The heartbeat,
-  payout, preference, notification, earnings and worker checks also distinguish
+- JSON comparisons preserve array order and decimal precision. Earnings and
+  payouts compare `0` and `0.0` as equal, as the 4.0.7 Decimal checks did.
+  Heartbeat, preferences, notifications and worker checks also distinguish
   integer and fractional representations. Gzip assets compare decoded bytes
   after verifying their compressed length.
+- A mismatch identifies the suite, batch, reply and changed field. Later
+  suites still run. Only successful suites write route coverage.
 - The recordings retain the 4.0.7 expectations for renamed messages, isolation
   counts, environment settings and empty heartbeat rejections. The catalog
   requires the two added readers before comparing the older entries.

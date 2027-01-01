@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { canonical } from "./wire.mjs";
-import { check, counts, recordings } from "./replay.mjs";
+import { check, counts, recordings, runSuites } from "./replay.mjs";
 
 test("decimal precision, numeric types, duplicate keys and array order",()=>{
   for (const [a,b] of [["1.23460000000000001","1.2346"],["1.0","1"],["1","true"],["1e1","10"],
@@ -77,4 +77,68 @@ test("a changed asset validator fails even with identical body bytes",()=>{
   const {reply,verify} = sample("assets");
   reply[3].etag = "unexpected";
   assert.throws(()=>verify(reply),/differs/);
+});
+
+test("earnings totals and month use exact decimal values, including an empty month", () => {
+  const {reply,verify} = sample("earnings");
+  const original = reply[2];
+  assert.match(original, /"total":0,/);
+  assert.match(original, /"month":0,/);
+  reply[2] = original.replace('"total":0,','"total":0.0,').replace('"month":0,','"month":0.0,');
+  verify(reply);
+  for (const value of ["false","null","1e-80"]) {
+    reply[2] = original.replace('"month":0,','"month":'+value+',');
+    assert.throws(() => verify(reply), /differs .*body\.month/);
+  }
+});
+
+test("payout and earnings accept equivalent decimals but reject lost precision", () => {
+  for (const name of ["earnings","payout"]) {
+    const input = JSON.parse(recordings(name)[0].input);
+    input.requests = input.requests.slice(0,1);
+    const response = amount => JSON.stringify([[200,"application/json",'{"rows":[{"amount":'+amount+'}]}']]);
+    const batch = {input:JSON.stringify(input),expected:response("1.2346")};
+    const compare = value => check(name,batch,response(value),new Map());
+    compare("1.234600");
+    compare("12346e-4");
+    assert.throws(() => compare("1.23460000000000001"), /differs .*body\.rows\[0\]\.amount/);
+  }
+});
+
+test("one broken batch does not hide failures in later batches or suites", () => {
+  const seen = [];
+  const fail = name => {
+    seen.push(name);
+    throw new Error("broken batch");
+  };
+  assert.throws(() => runSuites(null,fail), /assets batch 0.*broken batch[\s\S]*worker batch 0.*broken batch/);
+  assert.deepEqual(seen,Object.keys(counts).flatMap(name=>recordings(name).map(()=>name)));
+});
+
+test("two wrong replies identify both fields without printing their values", () => {
+  const [batch] = recordings("earnings");
+  const replies = JSON.parse(batch.expected);
+  const summary = JSON.parse(replies[0][2]);
+  summary.month = "unexpected text";
+  replies[0][2] = JSON.stringify(summary);
+  replies[1][1] = "unexpected MIME";
+  const stats = new Map();
+  assert.throws(() => check("earnings",batch,JSON.stringify(replies),stats), error => {
+    assert.match(error.message, /reply 0 differs .*summary at body\.month/);
+    assert.match(error.message, /reply 1 differs .*daily at type/);
+    assert.doesNotMatch(error.message, /unexpected/);
+    return true;
+  });
+  assert(!stats.has("server GET /api/earnings/summary"));
+  assert(!stats.has("server GET /api/earnings/daily"));
+});
+
+test("heartbeat still distinguishes integer and decimal fields", () => {
+  const [batch] = recordings("heartbeat");
+  const input = JSON.parse(batch.input);
+  input.requests = input.requests.slice(0,1);
+  const reply = value => JSON.stringify([[200,"application/json",'{"amount":'+value+'}',null]]);
+  const one = {input:JSON.stringify(input),expected:reply("0")};
+  check("heartbeat",one,reply("0"),new Map());
+  assert.throws(() => check("heartbeat",one,reply("0.0"),new Map()), /differs .*body\.amount/);
 });
