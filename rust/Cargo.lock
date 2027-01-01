@@ -2913,6 +2913,14 @@ name = "cashpilot-tools"
 version = "4.0.1"
 
 [[package]]
+name = "cashpilot-tools-docs"
+version = "4.0.1"
+dependencies = [
+ "regex",
+ "toml",
+]
+
+[[package]]
 name = "cashpilot-tools-release"
 version = "4.0.1"
 dependencies = [

@@ -17,6 +17,7 @@ concurrency:
 
 # `checks` runs the browser-free harnesses and the real-browser checks.
 # `install-files` reads the release's compose files with Docker Compose.
+# `docs-checks` holds the documentation against what ships.
 # `pytest` runs the whole suite, split into shards that run at once:
 # in one job it took about 17 minutes under coverage, and a PR waited about
 # 23. `test` is the check branch protection requires: it passes only when
@@ -357,8 +358,28 @@ jobs:
         working-directory: rust
         run: cargo test --locked -p cashpilot-tools -- --include-ignored --nocapture
 
+  # Checks of the documentation, the install guides and the files they describe. No path
+  # filter: a pull request that changes only a page can break them.
+  docs-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The checks read every commit title and every release tag.
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Check the docs against what ships
+        working-directory: rust
+        env:
+          # A check that this machine cannot run fails here. Elsewhere it is skipped.
+          CASHPILOT_DOCS_CHECKS: all
+        run: cargo test --locked -p cashpilot-tools-docs
+
   test:
-    needs: [checks, pytest, install-files]
+    needs: [checks, pytest, install-files, docs-checks]
     # Runs when a shard failed too, so the required check is red, never
     # skipped: a skipped required check can read as passed.
     if: always()
@@ -370,9 +391,10 @@ jobs:
           CHECKS: ${{ needs.checks.result }}
           SHARDS: ${{ needs.pytest.result }}
           INSTALL_FILES: ${{ needs.install-files.result }}
+          DOCS: ${{ needs.docs-checks.result }}
         run: |
-          echo "checks: $CHECKS, shards: $SHARDS, install files: $INSTALL_FILES"
-          [ "$CHECKS" = success ] && [ "$SHARDS" = success ] && [ "$INSTALL_FILES" = success ]
+          echo "checks: $CHECKS, shards: $SHARDS, install files: $INSTALL_FILES, docs: $DOCS"
+          [ "$CHECKS" = success ] && [ "$SHARDS" = success ] && [ "$INSTALL_FILES" = success ] && [ "$DOCS" = success ]
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
