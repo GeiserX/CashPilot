@@ -102,9 +102,9 @@ def test_the_scan_reads_the_same_images_the_pin_guard_enforces():
         if entry.get("status") not in ("active", "beta"):
             continue
         docker = entry.get("docker") or {}
-        expected.add(docker.get("image"))
+        if docker.get("image"):
+            expected.add(docker["image"])
         expected.update((docker.get("image_by_arch") or {}).values())
-    expected.discard(None)
     images = scan.pinned_images()
     assert set(images) == expected
     assert len(images) >= 20, "the catalog read found too few images; it is probably broken"
