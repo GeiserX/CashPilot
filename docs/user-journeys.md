@@ -222,9 +222,9 @@ We also ran two ways back ourselves, on the same data: 4.0.2 to 4.0.1, and 4.0.2
 
 ### Fixed
 
-"Replayed" says how we checked the fix on published images.
+"Replayed" says how we checked the fix on published images. For the fixes of 4.0.5 we read the code and the manual, and ran nothing yet.
 
-| Finding on 4.0.1 | Severity | Fixed in | Replayed |
+| Finding | Severity | Fixed in | Replayed |
 | --- | --- | --- | --- |
 | On some fresh installs, the worker never joined the server. Fleet said "No boxes yet" until the worker was restarted. | blocker | 4.0.2 ([#1591](https://github.com/GeiserX/CashPilot/pull/1591)) | Gone, also when the worker starts 30 seconds before the server. |
 | An upgrade from 3.7.5 stopped a Mysterium node that ran the image of an earlier release. | blocker | 4.0.2 ([#1591](https://github.com/GeiserX/CashPilot/pull/1591)) | Gone. The node kept its container. |
@@ -235,6 +235,14 @@ We also ran two ways back ourselves, on the same data: 4.0.2 to 4.0.1, and 4.0.2
 | Payouts showed an all-zero address and the balance of that address for a Mysterium node with no payout address. | major | 4.0.4 ([#1601](https://github.com/GeiserX/CashPilot/pull/1601)) | Gone on 4.0.4, in Chromium. 3.7.6 still shows it. |
 | The upgrade steps did not say to start all services together. Starting only the dashboard failed and left it stopped. | major | The upgrade guide ([#1592](https://github.com/GeiserX/CashPilot/pull/1592)) | The next walker followed the new step, and it worked the first time. |
 | The install ended without the dashboard address and the setup token step. | minor | 4.0.3 ([#1594](https://github.com/GeiserX/CashPilot/pull/1594)) | Not walked again. |
+| The API schema left out a field that the call to make somebody an owner needs, and it did not list the role names. | major | 4.0.5 ([#1641](https://github.com/GeiserX/CashPilot/pull/1641)) | Not replayed. |
+| The [FAQ](faq.md) told you to delete an unknown account "from the dashboard". That screen does not exist. | major | The manual ([#1641](https://github.com/GeiserX/CashPilot/pull/1641)) | The page now gives commands. We did not run them. |
+| The [FAQ](faq.md) said that provider logins go only to the service containers. For some providers, the server also signs in with them to read the balance. | major | The manual ([#1641](https://github.com/GeiserX/CashPilot/pull/1641)) | The page now says so. |
+| The [ARM page](arm.md) said that only ProxyLite and ProxyRack have no ARM build. SRBMiner-Multi and most Kryptex Pool miners have none either. | major | The manual ([#1641](https://github.com/GeiserX/CashPilot/pull/1641)) | The page now names them. |
+| The [fleet guide](fleet.md) did not say that a new `CASHPILOT_BIND_ADDR` stops an SSH tunnel to `127.0.0.1`. | major | The manual ([#1641](https://github.com/GeiserX/CashPilot/pull/1641)) | The page now gives the new tunnel command. |
+| For up to a minute after a start of the machine, a Mysterium deploy was refused with a false message that the worker is too old. | minor | 4.0.5 ([#1641](https://github.com/GeiserX/CashPilot/pull/1641)) | Not replayed. The deploy is still refused in that minute, and the new text says that the worker is starting. |
+| The Dashboard said that an earner was "on the host network" when it was not. A healthy but older Mysterium was listed twice under "Needs attention". The isolation check showed a red IPv6 line that the docs call harmless. | minor | 4.0.5 ([#1641](https://github.com/GeiserX/CashPilot/pull/1641)) | Not replayed. |
+| [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md) did not mention 3.7.6, and it had no way back from 4.0.4 to 4.0.2 or from 3.7.6 to 3.7.5. | minor | The upgrade guide ([#1630](https://github.com/GeiserX/CashPilot/pull/1630)) | The page now has all three. We did not walk them. |
 
 ### Open
 
@@ -242,15 +250,7 @@ We also ran two ways back ourselves, on the same data: 4.0.2 to 4.0.1, and 4.0.2
 | --- | --- | --- |
 | "This month" leaves out what a provider earned between the last reading before a payout and the first one after it. The month can only be too low. The balance is right. 3.7.5 does the same. | major | Fix in progress |
 | No screen or command makes a second person an owner, or removes a person. Only the API can. The page that adds a person is not linked from the dashboard. | major | Needs a new screen |
-| The [FAQ](faq.md) tells you to delete an unknown account "from the dashboard". That screen does not exist. | major | Fix in progress |
-| The API schema leaves out a field that the call to make somebody an owner needs, and it does not list the role names. Seen on 4.0.4. | major | Fix in progress |
-| The [FAQ](faq.md) says that provider logins go only to the service containers. For some providers, the server also signs in with them to read the balance. | major | Not assigned |
-| The [ARM page](arm.md) says that only ProxyLite and ProxyRack have no ARM build. The catalog also lists SRBMiner-Multi and eight Kryptex Pool miners as x86-64 only. | major | Not assigned |
-| The [fleet guide](fleet.md) tells you to set `CASHPILOT_BIND_ADDR` for a second machine. The dashboard then stops answering on `127.0.0.1`, so an SSH tunnel to that address stops working. The guide does not say so. | major | Not assigned |
-| For up to a minute after a start of the machine, a Mysterium deploy is refused with a false message that the worker is too old. Seen on 4.0.2. | minor | Fix in progress |
-| The Dashboard says that an earner is "on the host network" when it is not. A healthy but older Mysterium is listed twice under "Needs attention". The isolation check shows a red IPv6 line that the docs call harmless. Seen on 4.0.2. | minor | Fix in progress |
-| [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md) does not mention 3.7.6, and it has no way back from 4.0.4 to 4.0.2 or from 3.7.6 to 3.7.5. | minor | Fix in progress |
-| The 3.7.5 dashboard offers only version 4, so a person who stays on 3.7 finds 3.7.6 only on the releases page. | minor | Planned |
+| The 3.7.5 dashboard offers only version 4, so a person who stays on 3.7 finds 3.7.6 only in the upgrade guide or on the releases page. | minor | Planned |
 | Remove asks a second question about the data. Its Cancel button keeps the data and goes on with the removal. If you leave at that question, nothing is removed and no message says so. Seen on 4.0.4. | minor | Planned |
 | Just after sign-in, the Dashboard says "Nothing needs you." for about two seconds, then shows its alerts. Seen on 3.7.6. | minor | Planned |
 | The Honeygain window shows an empty email box although the email is saved. Seen on 4.0.4. | minor | Planned |
