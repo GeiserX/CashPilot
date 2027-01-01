@@ -212,9 +212,12 @@ To turn the CAPTCHA off, remove the three variables and recreate the UI containe
 
 ## How this is kept honest
 
-`tests/test_secure_defaults.py` checks the credential fields, loopback
-binding and volume permissions. It also checks that metrics and alerts
-require configuration and guards against usage telemetry.
+The Rust tests check the credential fields
+(`rust/apps/server/src/metadata_routes.rs`), loopback binding
+(`rust/tools-docs/tests/docs/compose.rs`) and volume permissions
+(`rust/crates/config/tests/settings.rs`). They also check that metrics and
+alerts require configuration and guard against usage telemetry
+(`rust/tools-docs/tests/docs/telemetry.rs`).
 
 The tests require each collector credential to match a secret suffix or
 have an explicit public exception. This catches fields such as `cookie`,
