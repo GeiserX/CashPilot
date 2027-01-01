@@ -9,11 +9,17 @@ struct Docker {
     worker: Arc<WorkerState>,
     events: mpsc::UnboundedSender<&'static str>,
     failed_pings: Arc<AtomicUsize>,
-    in_flight: bool,
 }
 
 impl Docker {
     fn event(&self, name: &'static str) {
+        // A ping during reconcile says it started. The completion counter says
+        // when the guard may release held earners or retry failed starts.
+        if matches!(name, "guard" | "retry" | "start" | "inventory")
+            && *self.worker.fence.reconcile_done.borrow() == 0
+        {
+            self.events.send("before fence completion").unwrap();
+        }
         self.events.send(name).unwrap();
     }
 
@@ -50,17 +56,25 @@ async fn list(State(d): State<Docker>, Query(q): Query<HashMap<String, String>>)
         d.event(if d.egress() { "hold" } else { "initial hold" });
     } else if filters.contains("exited") {
         d.event("retry");
+        if !d.worker.proxied_only {
+            return Json(json!([{"Id":"failed"}]));
+        }
     } else if filters.contains("cashpilot.service=proxy-test") {
         d.event("sweep");
-        // A test started while Docker was coming back has age zero.
-        if d.in_flight {
-            return Json(json!([{"Id":"fresh","Names":["/fresh"]}]));
-        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        return Json(json!([
+            {"Id":"fresh","Names":["/fresh"],"Created":now - 1},
+            {"Id":"old","Names":["/old"],"Created":now - 3600}
+        ]));
     } else if filters.is_empty() {
         // recover_moves and replace_restarting_tunnels each list all containers,
         // on opposite sides of the test-tunnel sweep.
         d.event("inventory");
     } else if filters.contains("cashpilot.managed")
+        && !filters.contains("cashpilot.role")
         && d.worker.fence.guard_running.load(Ordering::Acquire)
     {
         d.event("guard");
@@ -68,11 +82,22 @@ async fn list(State(d): State<Docker>, Query(q): Query<HashMap<String, String>>)
     Json(json!([]))
 }
 
+async fn failed_earner() -> Json<Value> {
+    Json(json!({
+        "Id":"failed", "Name":"/cashpilot-honeygain",
+        "State":{"Status":"exited","Error":"start failed"},
+        "HostConfig":{"NetworkMode":"bridge","RestartPolicy":{"Name":"unless-stopped"}},
+        "Config":{"Labels":{"cashpilot.managed":"true","cashpilot.service":"honeygain","cashpilot.instance":"1"}}
+    }))
+}
+
 async fn exercise(initial: bool, proxied: bool, failures: usize) -> Vec<&'static str> {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let dir = tempfile::tempdir().unwrap();
     let mut worker = make_state(dir.path(), listener.local_addr().unwrap(), "");
     worker.proxied_only = proxied;
+    // Put the process start between the two test tunnels without a wall-clock wait.
+    worker.proxied.started_at = Instant::now() - Duration::from_secs(10);
     worker.isolation_env = "off".into();
     worker.egress_detect_off = false;
     worker.egress_ip_override = Some("8.8.4.4".into());
@@ -84,6 +109,22 @@ async fn exercise(initial: bool, proxied: bool, failures: usize) -> Vec<&'static
         .route("/_ping", get(ping))
         .route("/networks", get(|| async { Json(json!([])) }))
         .route("/containers/json", get(list))
+        .route("/containers/failed/json", get(failed_earner))
+        .route("/containers/cashpilot-honeygain/json", get(failed_earner))
+        .route(
+            "/containers/failed/start",
+            post(|State(d): State<Docker>| async move {
+                d.event("start");
+                StatusCode::NO_CONTENT
+            }),
+        )
+        .route(
+            "/containers/old",
+            delete(|State(d): State<Docker>| async move {
+                d.event("removed old tunnel");
+                StatusCode::NO_CONTENT
+            }),
+        )
         .route(
             "/containers/fresh",
             delete(|State(d): State<Docker>| async move {
@@ -95,7 +136,6 @@ async fn exercise(initial: bool, proxied: bool, failures: usize) -> Vec<&'static
             worker: worker.clone(),
             events,
             failed_pings: Arc::new(AtomicUsize::new(failures)),
-            in_flight: !initial,
         });
     let mock = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let task = tokio::spawn(loops::run_docker_guard_loop(
@@ -162,13 +202,21 @@ async fn docker_recovery_runs_startup_once_then_repeats_guard_and_hold() {
             startup.push("hold");
         }
         startup.push("retry");
+        if !proxied {
+            startup.push("start");
+        }
+        assert!(!seen.contains(&"before fence completion"), "{seen:?}");
+        assert!(!seen.contains(&"removed fresh tunnel"), "{seen:?}");
         assert!(seen.starts_with(&startup), "{seen:?}");
         // The detached resumption can overlap a later periodic pass.
         let (tunnels, passes): (Vec<_>, Vec<_>) = seen[startup.len()..]
             .iter()
             .copied()
-            .partition(|e| matches!(*e, "inventory" | "sweep"));
-        assert_eq!(tunnels, ["inventory", "sweep", "inventory"]);
+            .partition(|e| matches!(*e, "inventory" | "sweep" | "removed old tunnel"));
+        assert_eq!(
+            tunnels,
+            ["inventory", "sweep", "removed old tunnel", "inventory"]
+        );
         let cycle: &[&str] = if proxied {
             &["guard", "hold", "retry"]
         } else {
