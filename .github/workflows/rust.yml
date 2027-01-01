@@ -276,7 +276,11 @@ jobs:
           persist-credentials: false
           ref: 7812c7bb63c58851cec1fda2b69435745d28d4ee
           path: catalog-reference
-          sparse-checkout: services
+          # routes_with_catalog reads the messages next to this services tree.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /services/
+            /app/i18n/*.json
 
       - name: Replay 1,864 recorded HTTP responses across 14 suites
         if: runner.os == 'Linux' && !cancelled()

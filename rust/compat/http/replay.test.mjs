@@ -84,8 +84,10 @@ test("earnings totals and month use exact decimal values, including an empty mon
   const original = reply[2];
   assert.match(original, /"total":0,/);
   assert.match(original, /"month":0,/);
-  reply[2] = original.replace('"total":0,','"total":0.0,').replace('"month":0,','"month":0.0,');
-  verify(reply);
+  for (const zero of ["0.0","-0.0"]) {
+    reply[2] = original.replace('"total":0,','"total":'+zero+',').replace('"month":0,','"month":'+zero+',');
+    verify(reply);
+  }
   for (const value of ["false","null","1e-80"]) {
     reply[2] = original.replace('"month":0,','"month":'+value+',');
     assert.throws(() => verify(reply), /differs .*body\.month/);
