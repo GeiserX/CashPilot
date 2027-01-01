@@ -247,7 +247,7 @@ impl From<StoreError> for Failure {
             StoreError::Pending(_) => Self(
                 StatusCode::CONFLICT,
                 json!(
-                    "CashPilotClub detected a cash-out for this service that is waiting in the alerts. Confirm or reject it first, so the same cash-out is not counted twice."
+                    "CashPilot Club detected a cash-out for this service that is waiting in the alerts. Confirm or reject it first, so the same cash-out is not counted twice."
                 ),
             ),
             _ => Self::unavailable(),
@@ -348,7 +348,7 @@ async fn add(State(app): State<Arc<App>>, caller: Role, headers: HeaderMap, body
                 let unit = policy.currency.trim().to_uppercase();
                 let unit = if unit.is_empty() { "None" } else { &unit };
                 Failure(StatusCode::BAD_REQUEST, json!(format!(
-                    "Say which currency this earlier cash-out was paid in. CashPilotClub assumes {unit} only for a cash-out dated today."
+                    "Say which currency this earlier cash-out was paid in. CashPilot Club assumes {unit} only for a cash-out dated today."
                 )))
             }
             _ => Failure::unavailable(),

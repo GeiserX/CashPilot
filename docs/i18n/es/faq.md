@@ -1,5 +1,5 @@
 ---
-source_hash: cf632c905cb4
+source_hash: dabc7f512bf7
 ---
 # Preguntas frecuentes { #faq }
 
@@ -17,7 +17,7 @@ Algunos servicios necesitan una IP residencial y no pagan (o bloquean) las IP de
 
 **¿Cómo se guardan las credenciales?**
 
-Todas las credenciales de los servicios se cifran en reposo en la base de datos SQLite con una clave Fernet guardada en `/data/.fernet_key`, que se genera automáticamente en el primer arranque. El archivo de la base de datos está en el volumen de Docker montado (`cashpilot_data:/data`). Las credenciales nunca se envían a ningún sitio, salvo a los propios contenedores de los servicios.
+Todas las credenciales de los servicios se cifran en reposo en la base de datos SQLite con una clave Fernet guardada en `/data/.fernet_key`, que se genera automáticamente en el primer arranque. El archivo de la base de datos está en el volumen de Docker montado (`cashpilot_data:/data`). El contenedor de cada servicio recibe las credenciales que necesita, y el propio servidor inicia sesión en algunos proveedores con las que guardaste (por ejemplo, Honeygain, Earn.fm y Bitping) para leer tu saldo.
 
 Ten en cuenta que esta clave es distinta de `CASHPILOT_SECRET_KEY`, que solo firma las sesiones de inicio de sesión.
 
@@ -65,7 +65,7 @@ El comando `python -m app.users` necesita CashPilotClub 2.3 o posterior (en la 4
 
     El comando muestra la nueva contraseña una sola vez.
 
-3. Si otra persona pudo tener acceso a la cuenta, reinicia ahora el contenedor de la UI (`docker restart cashpilot-ui`). Los navegadores que seguían con la sesión iniciada como ese usuario solo se cierran tras un reinicio. Si solo olvidaste la contraseña, el reinicio es opcional.
+3. El restablecimiento cierra al instante la sesión de ese usuario en todos los navegadores. No hace falta reiniciar el contenedor. En versiones anteriores a la 4.0.5, ejecuta `docker restart cashpilot-ui` después del restablecimiento para cerrar las sesiones.
 4. Inicia sesión con la nueva contraseña y después cámbiala desde el menú del avatar (arriba a la derecha), **Change password** (Cambiar contraseña).
 
 El nombre del contenedor depende de cómo instalaste CashPilotClub:
@@ -96,7 +96,7 @@ Tras el reinicio se cierra la sesión en todos los navegadores, y todo el mundo 
 
 Una clave nueva acaba con las cookies falsificadas, pero no con lo que el atacante hizo mientras estuvo dentro. Dos pasos más:
 
-1. Ejecuta `docker exec cashpilot-ui python -m app.users list`. Elimina desde el panel cualquier cuenta que no reconozcas.
+1. Ejecuta `docker exec cashpilot-ui python -m app.users list`. El panel no tiene ninguna pantalla para eliminar cuentas. Por cada cuenta que no reconozcas, ejecuta `docker exec cashpilot-ui python -m app.users reset-password -- NAME` con su nombre de usuario en lugar de `NAME`, para que su contraseña deje de funcionar y sus sesiones abiertas se cierren al instante. En versiones anteriores a la 4.0.5, ejecuta `docker restart cashpilot-ui` después del restablecimiento para cerrar las sesiones. Para eliminar también la cuenta, define `CASHPILOT_ADMIN_API_KEY` en el servidor ([Configuración](configuration.md#the-api-schema) explica cómo usarla) y ejecuta `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`, con el número de la columna `ID` de la lista en lugar de `ID`.
 2. Si la copia perdida contenía todo `/data`, cambia las contraseñas de tus cuentas en los proveedores. `.fernet_key` y `cashpilot.db` juntos descifran todas las credenciales guardadas.
 
 Si más adelante restauras una copia de seguridad hecha antes de la rotación, deja fuera su `.secret_key` ([Copia de seguridad y restauración](backup-restore.md#restore)), o vuelve a rotar y reiniciar. Si no, vuelve la clave antigua. La base de datos restaurada también recupera las cuentas y contraseñas que contenía, así que repite la comprobación de cuentas y cualquier restablecimiento de contraseña.

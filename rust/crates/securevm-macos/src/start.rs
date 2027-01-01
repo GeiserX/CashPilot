@@ -210,8 +210,22 @@ impl<H: MacHost> Daemon<H> {
             return Err(DErr::Msg(format!("bridge {br} has no IPv4 address")));
         }
         let deny_ip: Vec<IpAddr> = deny.iter().map(|a| IpAddr::V4(*a)).collect();
+        // The Secure VM's softnet makes its port, so without that process the
+        // new port belongs to another VM. The cleanup then stops the Secure VM
+        // and puts the port back. This comes before the fence, which would
+        // otherwise be loaded on the other VM's bridge.
+        let softnet_process = self
+            .guest_softnet_process(ctx, &inst.mac)
+            .map_err(|e| DErr::Msg(format!("could not read the VM's softnet process: {e}")))?;
+        if softnet_process.is_empty() {
+            self.logf(format!(
+                "start: no softnet of {} owns {port}; stopping it",
+                self.n.vm
+            ));
+            return Err(DErr::PortAmbiguous);
+        }
         self.load_fence(ctx, &bridge, &deny_ip, &[])?;
-        self.record_desired(ctx, &bridge, &port, &block)?;
+        self.record_desired(ctx, &bridge, &port, &block, softnet_process)?;
         self.hand_over_vnc(inst, &log_path);
         s.started = true;
         self.logf(format!(
@@ -324,6 +338,7 @@ impl<H: MacHost> Daemon<H> {
         b: &Bridge,
         port: &str,
         block: &str,
+        softnet_process: String,
     ) -> Result<Desired, DErr> {
         let raw = self.run(ctx, "/sbin/pfctl", &["-a", &self.n.anchor, "-sr"])?;
         let t = self.run(
@@ -340,6 +355,7 @@ impl<H: MacHost> Daemon<H> {
             rules: normalize_rules(&raw),
             table: normalize_table(&t),
             started_at: GoTime::at(self.now()),
+            softnet_process,
         };
         write_json(&self.state(DESIRED_FILE), &ds, 0o644)?;
         Ok(ds)

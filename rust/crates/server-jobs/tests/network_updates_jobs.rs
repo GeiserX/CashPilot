@@ -184,6 +184,66 @@ fn fixed_now() -> DateTime<Utc> {
 /// tests that can refresh it take turns.
 static IPGEO_TESTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+const MAIN_API: &str = "https://api.github.com/repos/GeiserX/CashPilot/releases/1";
+const CLUB_API: &str = "https://api.github.com/repos/GeiserX/CashPilot-Club/releases/1";
+const ANDROID_API: &str = "https://api.github.com/repos/GeiserX/CashPilot-android/releases/1";
+
+#[test]
+fn security_releases_must_all_identify_the_main_repository() {
+    use cashpilot_server_jobs::jobs::update_check::security_tags_from;
+    let good = json!({"url": MAIN_API,
+                      "tag_name": "v4.0.5", "body": "### Security"});
+    for bad in [
+        json!({"tag_name": "v9.9.9"}),
+        json!({"url": "https://api.github.com/repos/GeiserX/CashPilot-Clubx/releases/1"}),
+        json!({"html_url": "https://github.com/GeiserX/CashPilot-android/releases/tag/v1"}),
+        json!({"html_url": "https://github.com/GeiserX/CashPilot-Club/releases/tag/v1",
+               "url": "https://api.github.com/repos/other/CashPilot/releases/1"}),
+    ] {
+        assert_eq!(security_tags_from(&json!([good, bad])), None);
+    }
+}
+
+#[tokio::test]
+async fn security_pagination_stays_in_the_same_repository() {
+    use cashpilot_server_jobs::jobs::update_check::RELEASES_NEXT_PREFIX;
+    let dir = tempfile::tempdir().unwrap();
+    let base = Arc::new(Mutex::new(String::new()));
+    let shared = base.clone();
+    let tls = spawn_tls_mock(
+        move |_, _| {
+            let next = format!(
+                "{}/repositories/999/releases?page=2",
+                shared.lock().unwrap()
+            );
+            TlsRouteReply {
+                status: StatusCode::OK,
+                headers: vec![("Link".into(), format!("<{next}>; rel=next"))],
+                body: json!([{"tag_name": "v4.1.0", "url": CLUB_API}])
+                    .to_string()
+                    .into_bytes(),
+            }
+        },
+        false,
+    )
+    .await;
+    *base.lock().unwrap() = tls.base_url.clone();
+    let client = HttpClient::with_extra_pem_ca(Duration::from_secs(5), &tls.ca_pem).unwrap();
+    let overrides = EndpointOverrides::new().with_base(OVERRIDE_SECURITY_KEY, &tls.base_url);
+    let (_store, jobs) = open_jobs(
+        dir.path(),
+        &[("CASHPILOT_VERSION", "4.0.0")],
+        client,
+        overrides,
+    );
+    assert_eq!(run_update_check_security(&jobs).await, Outcome::Success);
+    assert_eq!(tls.hits.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        RELEASES_NEXT_PREFIX,
+        "https://api.github.com/repositories/1191597368/releases?"
+    );
+}
+
 #[tokio::test]
 async fn update_checks_tls_pagination_security_and_failure_preserves_cache() {
     let dir = tempfile::tempdir().unwrap();
@@ -196,25 +256,44 @@ async fn update_checks_tls_pagination_security_and_failure_preserves_cache() {
         move |_method, path_q| {
             let m = *mode_c.lock().unwrap();
             let base = base_c.lock().unwrap().clone();
+            if m == "wrong_repo" {
+                let mut release = json!({
+                    "tag_name": "v9.9.9",
+                    "html_url": "https://github.com/GeiserX/CashPilot-Club/releases/tag/v9.9.9",
+                    "url": "https://api.github.com/repos/other/CashPilot/releases/1"
+                });
+                if path_q.contains("1197141839") {
+                    release.as_object_mut().unwrap().remove("url");
+                }
+                return TlsRouteReply {
+                    status: StatusCode::OK,
+                    headers: vec![],
+                    body: serde_json::to_vec(&release).unwrap(),
+                };
+            }
             if m == "bad_tag" {
                 return TlsRouteReply {
                     status: StatusCode::OK,
                     headers: vec![("content-type".into(), "application/json".into())],
-                    body: serde_json::to_vec(&json!({"tag_name": "v01.2.3"})).unwrap(),
+                    body: serde_json::to_vec(&json!({"tag_name": "v01.2.3", "url": MAIN_API})).unwrap(),
                 };
             }
             if path_q == "/repositories/1191597368/releases/latest" {
                 return TlsRouteReply {
                     status: StatusCode::OK,
                     headers: vec![("content-type".into(), "application/json".into())],
-                    body: serde_json::to_vec(&json!({"tag_name": "v4.1.0"})).unwrap(),
+                    body: serde_json::to_vec(&json!({
+                        "tag_name": "v4.1.0",
+                        "html_url": "https://github.com/GeiserX/CashPilot-Club/releases/tag/v4.1.0",
+                        "url": CLUB_API
+                    })).unwrap(),
                 };
             }
             if path_q == "/repositories/1197141839/releases/latest" {
                 return TlsRouteReply {
                     status: StatusCode::OK,
                     headers: vec![("content-type".into(), "application/json".into())],
-                    body: serde_json::to_vec(&json!({"tag_name": "v0.5.0"})).unwrap(),
+                    body: serde_json::to_vec(&json!({"tag_name": "v0.5.0", "url": ANDROID_API})).unwrap(),
                 };
             }
             if path_q.starts_with("/repositories/1191597368/releases?per_page=100") {
@@ -226,9 +305,9 @@ async fn update_checks_tls_pagination_security_and_failure_preserves_cache() {
                         ("link".into(), format!("<{next_url}>; rel=\"next\"")),
                     ],
                     body: serde_json::to_vec(&json!([
-                        {"tag_name": "v4.1.0", "body": "### Features\nRegular release"},
-                        {"tag_name": "v4.0.9-rc1", "prerelease": true, "body": "### Security\nPrerelease ignored"},
-                        {"tag_name": "v4.0.5", "draft": true, "body": "### Security\nDraft ignored"}
+                        {"tag_name": "v4.1.0", "url": CLUB_API, "body": "### Features\nRegular release"},
+                        {"tag_name": "v4.0.9-rc1", "url": CLUB_API, "prerelease": true, "body": "### Security\nPrerelease ignored"},
+                        {"tag_name": "v4.0.5", "url": CLUB_API, "draft": true, "body": "### Security\nDraft ignored"}
                     ]))
                     .unwrap(),
                 };
@@ -246,9 +325,9 @@ async fn update_checks_tls_pagination_security_and_failure_preserves_cache() {
                         ),
                     ],
                     body: serde_json::to_vec(&json!([
-                        {"tag_name": "v4.0.2", "body": "### Security\nFix token leak"},
-                        {"tag_name": "v4.0.0", "body": "Initial 4.0"},
-                        {"tag_name": "v3.9.0", "body": "## Security\nOlder than running"}
+                        {"tag_name": "v4.0.2", "url": MAIN_API, "body": "### Security\nFix token leak"},
+                        {"tag_name": "v4.0.0", "url": MAIN_API, "body": "Initial 4.0"},
+                        {"tag_name": "v3.9.0", "url": MAIN_API, "body": "## Security\nOlder than running"}
                     ]))
                     .unwrap(),
                 };
@@ -302,6 +381,12 @@ async fn update_checks_tls_pagination_security_and_failure_preserves_cache() {
     *mode.lock().unwrap() = "bad_tag";
     assert_eq!(run_update_check(&jobs).await, Outcome::Failed);
     assert_eq!(jobs.updates.latest_tag().as_deref(), Some("v4.1.0"));
+
+    *mode.lock().unwrap() = "wrong_repo";
+    assert_eq!(run_update_check(&jobs).await, Outcome::Failed);
+    assert_eq!(run_update_check_android(&jobs).await, Outcome::Failed);
+    assert_eq!(jobs.updates.latest_tag().as_deref(), Some("v4.1.0"));
+    assert_eq!(jobs.updates.android_tag().as_deref(), Some("v0.5.0"));
 
     // Opt-out (`CASHPILOT_UPDATE_CHECK=off`) makes ZERO requests.
     let dir_off = tempfile::tempdir().unwrap();
@@ -1258,8 +1343,8 @@ async fn update_checks_refuse_redirects_send_neutral_ua_handle_android_failure_f
                         format!("<{foreign_for_mock}/page2>; rel=\"next\""),
                     )],
                     body: json!([
-                        {"tag_name": "v4.5.0", "draft": false, "prerelease": true, "body": "### Security\nPre-release must be ignored"},
-                        {"tag_name": "v4.4.0", "draft": false, "prerelease": false, "body": "### Security\nReal fix"}
+                        {"tag_name": "v4.5.0", "url": MAIN_API, "draft": false, "prerelease": true, "body": "### Security\nPre-release must be ignored"},
+                        {"tag_name": "v4.4.0", "url": MAIN_API, "draft": false, "prerelease": false, "body": "### Security\nReal fix"}
                     ])
                     .to_string()
                     .into_bytes(),
@@ -1302,13 +1387,13 @@ async fn update_checks_refuse_redirects_send_neutral_ua_handle_android_failure_f
     let sec_p2_base_handler = sec_p2_base.clone();
     let sec_mock_p2 = spawn_tls_mock(
         move |_m, path| {
-            if path.starts_with("/repositories/1191597368/releases") {
+            if path == "/repositories/1191597368/releases?per_page=100" {
                 let base = sec_p2_base_handler.lock().unwrap().clone();
                 TlsRouteReply {
                     status: StatusCode::OK,
-                    headers: vec![("Link".into(), format!("<{base}/p2-fail>; rel=\"next\""))],
+                    headers: vec![("Link".into(), format!("<{base}/repositories/1191597368/releases?page=2>; rel=\"next\""))],
                     body: json!([
-                        {"tag_name": "v4.6.0", "draft": false, "prerelease": false, "body": "### Security\nPage 1"}
+                        {"tag_name": "v4.6.0", "url": MAIN_API, "draft": false, "prerelease": false, "body": "### Security\nPage 1"}
                     ])
                     .to_string()
                     .into_bytes(),

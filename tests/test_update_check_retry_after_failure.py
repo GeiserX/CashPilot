@@ -38,7 +38,12 @@ def _client(*outcomes):
 
 
 def _ok(url, tag):
-    return httpx.Response(200, json={"tag_name": tag}, request=httpx.Request("GET", url))
+    repo = "GeiserX/CashPilot-android" if url == update_check.ANDROID_LATEST_URL else "GeiserX/CashPilot"
+    return httpx.Response(
+        200,
+        json={"tag_name": tag, "html_url": f"https://github.com/{repo}/releases/tag/{tag}"},
+        request=httpx.Request("GET", url),
+    )
 
 
 def _rate_limited(url):
@@ -122,7 +127,7 @@ def test_the_retry_window_is_shorter_than_a_day_and_not_a_hammer():
 def test_a_reply_without_a_usable_tag_keeps_the_known_tag_and_retries_soon(refresh_name, url):
     """A 200 whose tag is not a version is a failed check, not "no release"."""
     clock = _Clock()
-    bad = httpx.Response(200, json={"tag_name": "nightly"}, request=httpx.Request("GET", url))
+    bad = _ok(url, "nightly")
     client = _client(_ok(url, "v1.2.3"), bad, _ok(url, "v1.2.4"))
     with (
         patch.dict("os.environ", {"CASHPILOT_VERSION": "2.0.0"}, clear=False),
@@ -173,6 +178,10 @@ def test_a_tick_just_before_the_cooldown_ends_does_not_cost_a_whole_extra_window
 def test_the_checks_still_work_after_the_repository_is_renamed(refresh_name, repository_id, payload, expected):
     """GitHub answers a renamed repository's old name with a 301 to its ID."""
 
+    repo = "CashPilot-android" if refresh_name == "refresh_android" else "CashPilot-Club"
+    release = payload[0] if isinstance(payload, list) else payload
+    release["url"] = f"https://api.github.com/repos/GeiserX/{repo}/releases/1"
+
     def github(request):
         if request.url.path.startswith(f"/repositories/{repository_id}/releases"):
             return httpx.Response(200, json=payload)
@@ -181,3 +190,28 @@ def test_the_checks_still_work_after_the_repository_is_renamed(refresh_name, rep
     client = httpx.AsyncClient(transport=httpx.MockTransport(github))
     with patch("app.update_check.httpx.AsyncClient", return_value=client):
         assert asyncio.run(getattr(update_check, refresh_name)()) == expected
+
+
+@pytest.mark.parametrize(
+    ("refresh", "identity"),
+    [
+        (update_check.refresh, {}),
+        (update_check.refresh, {"html_url": "https://github.com/GeiserX/CashPilot-Club.evil/releases/tag/v9.9.9"}),
+        (update_check.refresh, {"url": "https://api.github.com/repos/GeiserX/CashPilot-android/releases/1"}),
+        (update_check.refresh_android, {"url": "https://api.github.com/repos/GeiserX/CashPilot/releases/1"}),
+        (
+            update_check.refresh,
+            {
+                "html_url": "https://github.com/GeiserX/CashPilot-Club/releases/tag/v9.9.9",
+                "url": "https://api.github.com/repos/other/CashPilot/releases/1",
+            },
+        ),
+    ],
+)
+def test_a_release_must_identify_the_requested_repository(refresh, identity):
+    def github(request):
+        return httpx.Response(200, json={"tag_name": "v9.9.9", **identity})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(github))
+    with patch("app.update_check.httpx.AsyncClient", return_value=client):
+        assert asyncio.run(refresh(force=True)) is None

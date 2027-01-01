@@ -89,7 +89,7 @@ CashPilotClub reads each relay's reward by its fingerprint. Get it with `docker 
 
 ## Docker Configuration
 
-- **Image:** `drumsergio/cashpilot-anyone:0.4.11.1-r2`, CashPilotClub's own build of the project's signed `anon` package. It runs as `anond` (uid 100, gid 101) with no added capabilities. An existing `anonrc` with a `User anond` line still works.
+- **Image:** `drumsergio/cashpilot-anyone:0.4.11.1-r3`, CashPilotClub's own build of the project's signed `anon` package. It runs as `anond` (uid 100, gid 101) with no added capabilities. An existing `anonrc` with a `User anond` line still works.
 - **Memory:** anon sizes its cell queues from the host's RAM, not the container's limit, so the image sets `MaxMemInQueues` to half the 1536 MB limit (768 MB) unless your `anonrc` sets it. A value you add to `anonrc` later applies on the next restart, not on a reload.
 - **Platforms:** linux/amd64, linux/arm64
 

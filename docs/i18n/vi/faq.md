@@ -1,5 +1,5 @@
 ---
-source_hash: cf632c905cb4
+source_hash: dabc7f512bf7
 ---
 # Câu hỏi thường gặp { #faq }
 
@@ -17,7 +17,7 @@ Một số dịch vụ yêu cầu IP dân cư và sẽ không trả tiền (ho�
 
 **Thông tin đăng nhập được lưu như thế nào?**
 
-Mọi thông tin đăng nhập của dịch vụ được mã hóa khi lưu trong cơ sở dữ liệu SQLite bằng một khóa Fernet lưu tại `/data/.fernet_key`, khóa này được tạo tự động ở lần chạy đầu. File cơ sở dữ liệu nằm trong volume Docker được mount (`cashpilot_data:/data`). Không có thông tin đăng nhập nào được gửi đi đâu cả, ngoại trừ tới chính các container của dịch vụ.
+Mọi thông tin đăng nhập của dịch vụ được mã hóa khi lưu trong cơ sở dữ liệu SQLite bằng một khóa Fernet lưu tại `/data/.fernet_key`, khóa này được tạo tự động ở lần chạy đầu. File cơ sở dữ liệu nằm trong volume Docker được mount (`cashpilot_data:/data`). Container của dịch vụ nhận thông tin đăng nhập mà nó cần, và chính máy chủ cũng đăng nhập vào một số nhà cung cấp (ví dụ Honeygain, Earn.fm và Bitping) bằng thông tin bạn đã lưu để đọc số dư của bạn.
 
 Lưu ý rằng đây là một khóa khác với `CASHPILOT_SECRET_KEY`, khóa này chỉ ký các phiên đăng nhập.
 
@@ -65,7 +65,7 @@ Lệnh `python -m app.users` cần CashPilotClub 2.3 trở lên (trên 4.0+, `ca
 
     Lệnh in mật khẩu mới ra một lần.
 
-3. Nếu có thể người khác đã truy cập được tài khoản, hãy khởi động lại container UI ngay bây giờ (`docker restart cashpilot-ui`). Các trình duyệt vẫn đang đăng nhập bằng người dùng đó chỉ bị đăng xuất sau khi khởi động lại. Nếu bạn chỉ quên mật khẩu, việc khởi động lại là tùy chọn.
+3. Việc đặt lại đăng xuất ngay người dùng đó khỏi mọi trình duyệt. Bạn không cần khởi động lại container. Với các phiên bản trước 4.0.5, hãy chạy `docker restart cashpilot-ui` sau khi đặt lại để kết thúc các phiên.
 4. Đăng nhập bằng mật khẩu mới, rồi đổi nó từ menu ảnh đại diện (góc trên bên phải), **Change password** (Đổi mật khẩu).
 
 Tên container phụ thuộc vào cách bạn cài CashPilotClub:
@@ -96,7 +96,7 @@ Sau khi khởi động lại, mọi trình duyệt đều bị đăng xuất, v�
 
 Khóa mới chấm dứt các cookie giả mạo, nhưng không xóa được những gì kẻ tấn công đã làm khi còn ở bên trong. Thêm hai bước nữa:
 
-1. Chạy `docker exec cashpilot-ui python -m app.users list`. Xóa mọi tài khoản bạn không nhận ra từ bảng điều khiển.
+1. Chạy `docker exec cashpilot-ui python -m app.users list`. Bảng điều khiển không có màn hình nào để xóa tài khoản. Với mỗi tài khoản bạn không nhận ra, hãy chạy `docker exec cashpilot-ui python -m app.users reset-password -- NAME` với tên người dùng của tài khoản đó thay cho `NAME`, để mật khẩu của nó không còn dùng được và các phiên đang mở của nó kết thúc ngay. Với các phiên bản trước 4.0.5, hãy chạy `docker restart cashpilot-ui` sau khi đặt lại để kết thúc các phiên. Để xóa luôn tài khoản, hãy đặt `CASHPILOT_ADMIN_API_KEY` trên máy chủ ([Cấu hình](configuration.md#the-api-schema) hướng dẫn cách dùng) và chạy `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`, với số ở cột `ID` của danh sách thay cho `ID`.
 2. Nếu bản sao bị mất chứa toàn bộ `/data`, hãy đổi mật khẩu các tài khoản nhà cung cấp của bạn. `.fernet_key` và `cashpilot.db` cùng nhau giải mã được mọi thông tin đăng nhập đã lưu.
 
 Nếu sau này bạn khôi phục một bản sao lưu được tạo trước khi thay khóa, hãy bỏ `.secret_key` của nó ra ([Sao lưu và khôi phục](backup-restore.md#restore)), hoặc thay khóa và khởi động lại một lần nữa. Nếu không, khóa cũ sẽ quay lại. Cơ sở dữ liệu được khôi phục cũng mang lại các tài khoản và mật khẩu mà nó chứa, nên hãy lặp lại việc kiểm tra tài khoản và mọi lần đặt lại mật khẩu.

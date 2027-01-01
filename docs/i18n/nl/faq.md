@@ -1,5 +1,5 @@
 ---
-source_hash: cf632c905cb4
+source_hash: dabc7f512bf7
 ---
 # Veelgestelde vragen { #faq }
 
@@ -17,7 +17,7 @@ Sommige diensten vereisen een residentieel IP-adres en betalen niet voor IP-adre
 
 **Hoe worden inloggegevens opgeslagen?**
 
-Alle inloggegevens van diensten zijn in rust versleuteld in de SQLite-database met een Fernet-sleutel in `/data/.fernet_key`, die bij de eerste start automatisch wordt gemaakt. Het databasebestand staat in het gemounte Docker-volume (`cashpilot_data:/data`). Inloggegevens worden nooit ergens anders heen gestuurd dan naar de dienstcontainers zelf.
+Alle inloggegevens van diensten zijn in rust versleuteld in de SQLite-database met een Fernet-sleutel in `/data/.fernet_key`, die bij de eerste start automatisch wordt gemaakt. Het databasebestand staat in het gemounte Docker-volume (`cashpilot_data:/data`). De container van een dienst krijgt de inloggegevens die hij nodig heeft, en de server zelf meldt zich met de opgeslagen gegevens aan bij sommige aanbieders (bijvoorbeeld Honeygain, Earn.fm en Bitping) om je saldo te lezen.
 
 Let op: dit is een andere sleutel dan `CASHPILOT_SECRET_KEY`, die alleen inlogsessies ondertekent.
 
@@ -65,7 +65,7 @@ Het commando `python -m app.users` vereist CashPilotClub 2.3 of nieuwer (op 4.0+
 
     Het commando toont het nieuwe wachtwoord één keer.
 
-3. Kan iemand anders toegang tot het account hebben gehad, herstart de UI-container dan nu (`docker restart cashpilot-ui`). Browsers die nog als die gebruiker waren ingelogd, worden pas na een herstart uitgelogd. Ben je alleen het wachtwoord vergeten, dan is de herstart optioneel.
+3. De reset logt die gebruiker meteen uit in alle browsers. Je hoeft de container niet te herstarten. Voer in versies vóór 4.0.5 na de reset `docker restart cashpilot-ui` uit om de sessies te beëindigen.
 4. Log in met het nieuwe wachtwoord en wijzig het daarna via het avatarmenu (rechtsboven), **Change password** (Wachtwoord wijzigen).
 
 De containernaam hangt af van hoe je CashPilotClub hebt geïnstalleerd:
@@ -96,7 +96,7 @@ Na de herstart is elke browser uitgelogd, en logt iedereen opnieuw in met zijn w
 
 Een nieuwe sleutel maakt een einde aan vervalste cookies, maar niet aan wat de aanvaller deed terwijl hij binnen was. Nog twee stappen:
 
-1. Voer `docker exec cashpilot-ui python -m app.users list` uit. Verwijder elk account dat je niet herkent via het dashboard.
+1. Voer `docker exec cashpilot-ui python -m app.users list` uit. Het dashboard heeft geen scherm om een account te verwijderen. Voer voor elk account dat je niet herkent `docker exec cashpilot-ui python -m app.users reset-password -- NAME` uit met de gebruikersnaam op de plaats van `NAME`, zodat het wachtwoord niet meer werkt en de open sessies meteen eindigen. Voer in versies vóór 4.0.5 na de reset `docker restart cashpilot-ui` uit om de sessies te beëindigen. Om het account ook te verwijderen, stel je `CASHPILOT_ADMIN_API_KEY` in op de server ([Configuratie](configuration.md#the-api-schema) legt uit hoe je die gebruikt) en voer je `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID` uit, met het nummer uit de kolom `ID` van de lijst op de plaats van `ID`.
 2. Bevatte de verloren kopie heel `/data`, wijzig dan de wachtwoorden van je accounts bij de aanbieders. `.fernet_key` en `cashpilot.db` samen ontsleutelen alle opgeslagen inloggegevens.
 
 Zet je later een back-up terug die vóór de vervanging is gemaakt, laat dan zijn `.secret_key` weg ([Back-up en herstel](backup-restore.md#restore)), of vervang de sleutel en herstart opnieuw. Anders komt de oude sleutel terug. De teruggezette database brengt ook de accounts en wachtwoorden terug die erin stonden, dus herhaal de controle van de accounts en het eventuele opnieuw instellen van wachtwoorden.

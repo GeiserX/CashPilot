@@ -175,6 +175,14 @@ when it wrote the fence, exactly.
   dies, the next guard pass finds it gone and puts the fence back. The red run
   says the fence is back only when it reads back as written.
 
+- Each pass must end within 75 seconds. If a pass hangs, dies or cannot start
+  because an earlier one still hangs, the guest stays cut off until a pass
+  succeeds.
+- On a computer with systemd, the guard cuts the guest before the computer
+  sleeps. After the computer wakes, it looks up your public IP again, checks the
+  whole fence and only then reconnects the guest. Unraid, and a suspend that
+  does not go through systemd, get the check of the next pass instead.
+
 It logs each change to the journal (`journalctl -t cashpilot-vm`), or to syslog
 on Unraid.
 

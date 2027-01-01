@@ -376,7 +376,7 @@ async fn server_requires_readable_own_key_for_confirmed_desktop_worker() {
     let detail = cmd_body["detail"].as_str().unwrap_or_default();
     assert!(
         detail.contains("can no longer read this Desktop's key")
-            && detail.contains("CashPilotClub Desktop")
+            && detail.contains("CashPilot Club Desktop")
             && !detail.contains("11 minutes"),
         "expected api.desktop_key_unreadable detail, got {cmd_body}"
     );

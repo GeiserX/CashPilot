@@ -40,10 +40,13 @@ assert.match(current['[fd77::1]:22'][2], /no way to send/);
 assert.deepEqual(current['[fd77::2]:80'].slice(0, 2), ['blocked', 'iso-ok'], 'a sent IPv6 connect is still judged');
 assert.deepEqual(current['this host'].slice(0, 2), ['dropped', 'iso-ok']);
 assert.deepEqual(current['100.64.0.0/10'].slice(0, 2), ['not caught', 'iso-fail'], 'a sent connect still says it');
-assert.deepEqual(current['this host over IPv6'].slice(0, 2), ['not tested', 'iso-skip']);
+assert.deepEqual(current['this host over IPv6'].slice(0, 2), ['not tested: the earner has no IPv6', 'iso-skip']);
 
 const onlyUntested = rows({groups: [], fence: {ranges: [], not_tested: [v6]}});
-assert.equal(onlyUntested['this host over IPv6'][0], 'not tested');
+assert.equal(onlyUntested['this host over IPv6'][0], 'not tested: the earner has no IPv6');
+
+const leak = rows({groups: [], fence: {ranges: [{...v6, reachable: true, proven: false}], not_tested: []}});
+assert.deepEqual(leak['this host over IPv6'].slice(0, 2), ['not caught', 'iso-fail'], 'a real IPv6 leak stays red');
 
 const old = rows({
   groups: [{label: 'This host', targets: [...ipv4,
