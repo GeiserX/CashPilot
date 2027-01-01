@@ -616,11 +616,15 @@ jobs:
           cargo build --locked -p cashpilot-desktop-periods-replay
           python3 -IB compat/desktop-periods/check.py --source ../desktop-accounts-reference --candidate target/debug/cashpilot-desktop-periods-replay
 
-      - name: Compare disposable headless startup, signals and shutdown with Desktop
-        if: steps.desktop-accounts.outcome == 'success' && !cancelled()
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          package-manager-cache: false
+
+      - name: Check disposable headless startup, signals and shutdown
         run: |
           cargo build --locked -p cashpilot-desktop --features headless
-          python3 -IB compat/desktop-lifecycle/check.py --source ../desktop-accounts-reference --candidate target/debug/cashpilot-desktop
+          CASHPILOT_REPLAY_BIN="$PWD/target/debug" node --test compat/desktop/daemon.test.mjs
 
   images:
     needs: dedup
