@@ -2823,7 +2823,7 @@
   "incomeExport.title": "报税用收入",
   "incomeExport.basisNote": "earned 和 accrued 行显示的是在服务处记入的金额。payout 行显示的是你实际收到的钱。",
   "incomeExport.basisLink": "阅读指南，了解应计入哪些金额",
-  "incomeExport.historyNote": "较早的收益读数可能已被删除。过去某一年的数据可能不完整。",
+  "incomeExport.historyNote": "导出文件仅包含所选日期范围内记录的数据。往年的数据可能不完整。",
   "incomeExport.startDate": "开始日期",
   "incomeExport.endDate": "结束日期",
   "incomeExport.currency": "货币",

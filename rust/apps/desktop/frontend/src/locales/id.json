@@ -2823,7 +2823,7 @@
   "incomeExport.title": "Penghasilan untuk pajak",
   "incomeExport.basisNote": "Baris penghasilan dan akrual menunjukkan kredit di sebuah layanan. Baris pembayaran menunjukkan uang yang Anda terima.",
   "incomeExport.basisLink": "Baca panduan untuk memilih jumlah yang akan dihitung",
-  "incomeExport.historyNote": "Pembacaan penghasilan yang lebih lama mungkin sudah dihapus. Data tahun sebelumnya bisa tidak lengkap.",
+  "incomeExport.historyNote": "Ekspor hanya mencakup data yang tercatat untuk tanggal yang dipilih. Data tahun sebelumnya mungkin tidak lengkap.",
   "incomeExport.startDate": "Tanggal mulai",
   "incomeExport.endDate": "Tanggal akhir",
   "incomeExport.currency": "Mata uang",

@@ -2823,7 +2823,7 @@
   "incomeExport.title": "Inkomen voor de belastingen",
   "incomeExport.basisNote": "Rijen met verdiend en opgebouwd tonen tegoed bij een dienst. Rijen met uitbetalingen tonen geld dat je hebt ontvangen.",
   "incomeExport.basisLink": "Lees in de handleiding welke bedragen je kunt meetellen",
-  "incomeExport.historyNote": "Oudere metingen van inkomsten zijn mogelijk verwijderd. Een afgelopen jaar kan onvolledig zijn.",
+  "incomeExport.historyNote": "De export bevat alleen gegevens die voor de gekozen datums zijn vastgelegd. Gegevens van een eerder jaar kunnen onvolledig zijn.",
   "incomeExport.startDate": "Begindatum",
   "incomeExport.endDate": "Einddatum",
   "incomeExport.currency": "Valuta",

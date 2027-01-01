@@ -2823,7 +2823,7 @@
   "incomeExport.title": "Dochód do celów podatkowych",
   "incomeExport.basisNote": "Wiersze zarobione i naliczone pokazują środki zapisane na twoim koncie w usłudze. Wiersze wypłat pokazują pieniądze, które do ciebie trafiły.",
   "incomeExport.basisLink": "Przeczytaj poradnik, aby wybrać kwoty do uwzględnienia",
-  "incomeExport.historyNote": "Starsze odczyty zarobków mogły zostać usunięte. Miniony rok może być niekompletny.",
+  "incomeExport.historyNote": "Eksport obejmuje tylko dane zapisane dla wybranego okresu. Dane z poprzednich lat mogą być niepełne.",
   "incomeExport.startDate": "Data początkowa",
   "incomeExport.endDate": "Data końcowa",
   "incomeExport.currency": "Waluta",

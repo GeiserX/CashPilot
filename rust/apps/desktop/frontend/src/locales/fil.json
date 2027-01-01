@@ -2823,7 +2823,7 @@
   "incomeExport.title": "Kita para sa buwis",
   "incomeExport.basisNote": "Ang mga row na kinita at naipon ay nagpapakita ng credit sa isang serbisyo. Ang mga row na payout ay nagpapakita ng perang natanggap mo.",
   "incomeExport.basisLink": "Basahin ang gabay sa pagpili ng mga halagang isasama sa bilang",
-  "incomeExport.historyNote": "Maaaring nabura na ang mas lumang mga reading ng kita. Maaaring hindi kumpleto ang isang nakaraang taon.",
+  "incomeExport.historyNote": "Kasama lang sa pag-export ang data na naitala para sa mga napiling petsa. Maaaring hindi kumpleto ang data para sa isang nakaraang taon.",
   "incomeExport.startDate": "Petsa ng pagsisimula",
   "incomeExport.endDate": "Petsa ng pagtatapos",
   "incomeExport.currency": "Currency",

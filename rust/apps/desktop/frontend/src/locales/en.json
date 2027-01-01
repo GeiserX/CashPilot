@@ -2826,7 +2826,7 @@
   "incomeExport.title": "Income for taxes",
   "incomeExport.basisNote": "Earned and accrued rows show credit at a service. Payout rows show money you received.",
   "incomeExport.basisLink": "Read the guide to choosing what to count",
-  "incomeExport.historyNote": "Older earnings readings may have been deleted. A past year can be incomplete.",
+  "incomeExport.historyNote": "The export includes only data recorded for the selected dates. A past year may be incomplete.",
   "incomeExport.startDate": "Start date",
   "incomeExport.endDate": "End date",
   "incomeExport.currency": "Currency",

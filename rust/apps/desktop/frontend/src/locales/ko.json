@@ -2823,7 +2823,7 @@
   "incomeExport.title": "세금 신고용 소득",
   "incomeExport.basisNote": "수익 및 적립 행은 서비스에 적립된 금액을 보여 줍니다. 지급 행은 실제로 받은 돈을 보여 줍니다.",
   "incomeExport.basisLink": "어떤 금액을 집계할지 결정하는 데 도움이 되는 가이드 읽기",
-  "incomeExport.historyNote": "오래된 수익 측정값은 삭제되었을 수 있습니다. 지난 연도는 불완전할 수 있습니다.",
+  "incomeExport.historyNote": "선택한 기간에 기록된 데이터만 내보냅니다. 이전 연도의 데이터는 일부 누락될 수 있습니다.",
   "incomeExport.startDate": "시작일",
   "incomeExport.endDate": "종료일",
   "incomeExport.currency": "통화",

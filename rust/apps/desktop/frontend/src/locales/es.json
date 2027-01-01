@@ -2823,7 +2823,7 @@
   "incomeExport.title": "Ingresos para impuestos",
   "incomeExport.basisNote": "Las filas de ganado y acumulado muestran saldo a tu favor en un servicio. Las filas de pago muestran dinero que recibiste.",
   "incomeExport.basisLink": "Lee la guía para decidir qué importes contabilizar",
-  "incomeExport.historyNote": "Puede que se hayan borrado lecturas de ganancias antiguas. Un año pasado puede estar incompleto.",
+  "incomeExport.historyNote": "La exportación solo incluye los datos registrados para las fechas seleccionadas. Los datos de años anteriores pueden estar incompletos.",
   "incomeExport.startDate": "Fecha de inicio",
   "incomeExport.endDate": "Fecha de fin",
   "incomeExport.currency": "Moneda",

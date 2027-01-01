@@ -2823,7 +2823,7 @@
   "incomeExport.title": "الدخل لأغراض الضرائب",
   "incomeExport.basisNote": "صفوف المكتسَب والمتراكم تُظهر رصيدًا لدى خدمة. صفوف الدفعات تُظهر أموالًا تلقيتها.",
   "incomeExport.basisLink": "اقرأ دليل اختيار ما يجب احتسابه",
-  "incomeExport.historyNote": "ربما حُذفت قراءات أرباح أقدم. قد يكون عام سابق غير مكتمل.",
+  "incomeExport.historyNote": "يشمل التصدير البيانات المسجّلة للتواريخ المحددة فقط. قد تكون بيانات السنوات السابقة غير مكتملة.",
   "incomeExport.startDate": "تاريخ البدء",
   "incomeExport.endDate": "تاريخ الانتهاء",
   "incomeExport.currency": "العملة",

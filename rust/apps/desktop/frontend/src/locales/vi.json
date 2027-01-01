@@ -2823,7 +2823,7 @@
   "incomeExport.title": "Thu nhập để khai thuế",
   "incomeExport.basisNote": "Các hàng đã kiếm và đã tích lũy cho thấy số tiền được ghi có tại một dịch vụ. Các hàng khoản thanh toán cho thấy số tiền bạn đã nhận.",
   "incomeExport.basisLink": "Đọc hướng dẫn để chọn khoản tiền cần tính",
-  "incomeExport.historyNote": "Các số đo thu nhập cũ hơn có thể đã bị xóa. Một năm đã qua có thể không đầy đủ.",
+  "incomeExport.historyNote": "Tệp xuất chỉ bao gồm dữ liệu đã ghi nhận cho các ngày đã chọn. Dữ liệu của những năm trước có thể không đầy đủ.",
   "incomeExport.startDate": "Ngày bắt đầu",
   "incomeExport.endDate": "Ngày kết thúc",
   "incomeExport.currency": "Tiền tệ",

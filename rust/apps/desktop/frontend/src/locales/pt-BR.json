@@ -2823,7 +2823,7 @@
   "incomeExport.title": "Renda para impostos",
   "incomeExport.basisNote": "As linhas de ganho e de valor acumulado mostram crédito em um serviço. As linhas de pagamento mostram dinheiro que você recebeu.",
   "incomeExport.basisLink": "Leia o guia para decidir quais valores contabilizar",
-  "incomeExport.historyNote": "Leituras de ganhos mais antigas podem ter sido excluídas. Um ano passado pode estar incompleto.",
+  "incomeExport.historyNote": "A exportação inclui apenas os dados registrados para as datas selecionadas. Os dados de um ano anterior podem estar incompletos.",
   "incomeExport.startDate": "Data inicial",
   "incomeExport.endDate": "Data final",
   "incomeExport.currency": "Moeda",

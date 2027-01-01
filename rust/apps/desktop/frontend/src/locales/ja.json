@@ -2823,7 +2823,7 @@
   "incomeExport.title": "税務用の所得",
   "incomeExport.basisNote": "「収益」と「発生」の行は、サービス側で計上された額を示します。「支払い」の行は、実際に受け取ったお金を示します。",
   "incomeExport.basisLink": "どの金額を計上するかを選ぶためのガイドを読む",
-  "incomeExport.historyNote": "古い収益の読み取り値は削除されている可能性があります。過去の年は不完全な場合があります。",
+  "incomeExport.historyNote": "エクスポートには選択した期間に記録されたデータのみが含まれます。過去の年のデータには抜けがある場合があります。",
   "incomeExport.startDate": "開始日",
   "incomeExport.endDate": "終了日",
   "incomeExport.currency": "通貨",

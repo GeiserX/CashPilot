@@ -2823,7 +2823,7 @@
   "incomeExport.title": "Revenus pour les impôts",
   "incomeExport.basisNote": "Les lignes gagnées et accumulées indiquent un crédit auprès d'un service. Les lignes de paiement indiquent l'argent que vous avez reçu.",
   "incomeExport.basisLink": "Consultez le guide pour choisir les montants à comptabiliser",
-  "incomeExport.historyNote": "Des mesures de gains plus anciennes ont peut-être été supprimées. Une année passée peut être incomplète.",
+  "incomeExport.historyNote": "L’export ne contient que les données enregistrées pour les dates sélectionnées. Les données d’une année passée peuvent être incomplètes.",
   "incomeExport.startDate": "Date de début",
   "incomeExport.endDate": "Date de fin",
   "incomeExport.currency": "Devise",

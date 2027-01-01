@@ -2823,7 +2823,7 @@
   "incomeExport.title": "Reddito per le tasse",
   "incomeExport.basisNote": "Le righe di guadagni e importi maturati mostrano il credito presso un servizio. Le righe di pagamento mostrano il denaro che hai ricevuto.",
   "incomeExport.basisLink": "Leggi la guida per scegliere quali importi conteggiare",
-  "incomeExport.historyNote": "Le letture dei guadagni più vecchie potrebbero essere state eliminate. Un anno passato può essere incompleto.",
+  "incomeExport.historyNote": "L’esportazione include solo i dati registrati per le date selezionate. I dati degli anni passati potrebbero essere incompleti.",
   "incomeExport.startDate": "Data di inizio",
   "incomeExport.endDate": "Data di fine",
   "incomeExport.currency": "Valuta",

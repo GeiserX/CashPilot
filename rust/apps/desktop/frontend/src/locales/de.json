@@ -2823,7 +2823,7 @@
   "incomeExport.title": "Einkommen für die Steuer",
   "incomeExport.basisNote": "Zeilen mit „verdient“ und „angefallen“ zeigen Guthaben bei einem Dienst. Auszahlungszeilen zeigen Geld, das du erhalten hast.",
   "incomeExport.basisLink": "Im Leitfaden nachlesen, welche Beträge du berücksichtigen solltest",
-  "incomeExport.historyNote": "Ältere Einnahmen-Messwerte wurden möglicherweise gelöscht. Ein vergangenes Jahr kann unvollständig sein.",
+  "incomeExport.historyNote": "Der Export enthält nur die für den gewählten Zeitraum erfassten Daten. Die Daten eines früheren Jahres können unvollständig sein.",
   "incomeExport.startDate": "Startdatum",
   "incomeExport.endDate": "Enddatum",
   "incomeExport.currency": "Währung",
