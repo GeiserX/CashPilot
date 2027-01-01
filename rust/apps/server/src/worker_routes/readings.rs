@@ -217,67 +217,71 @@ pub(super) async fn producer(
         json!({"services":{slug.clone():svc},"now":Utc::now().timestamp(),"egress":egress});
     data["services"][&slug]["has_collector"] = json!(has_collector);
     if has_collector {
-        let earnings=api.store().with_connection(|c|->rusqlite::Result<Vec<_>>{
-            let mut stmt=c.prepare(
-                "WITH rules AS (SELECT stream, effective, canonical FROM account_rules), \
-                 intervals AS (SELECT *, LAG(canonical) OVER changes AS prior, \
-                                      LEAD(effective) OVER changes AS until \
-                               FROM rules WINDOW changes AS (PARTITION BY stream ORDER BY effective)), \
-                 splits AS (SELECT prior, json_group_array(DISTINCT effective) AS split_dates \
-                            FROM intervals WHERE prior IS NOT NULL GROUP BY prior), \
-                 registered AS (SELECT e.*, a.id AS stream, r.canonical AS mapped, r.effective AS boundary, s.split_dates, \
-                                       COALESCE(r.canonical, a.id) AS series, \
-                                       COALESCE(r.prior, a.id) AS prior_series \
-                                FROM earnings e JOIN source_accounts a USING(platform, source, account_id) \
-                                LEFT JOIN intervals r ON r.stream = a.id AND r.effective <= e.date AND (r.until IS NULL OR r.until > e.date) \
-                                LEFT JOIN splits s ON s.prior = r.canonical \
-                                WHERE e.platform = ?), \
-                 ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY platform, series, date \
-                            ORDER BY date DESC, (source='server') DESC, (earned IS NOT NULL) DESC, source, account_id, id DESC) AS rn \
-                            FROM registered) \
-                 SELECT platform, source, series, prior_series, boundary, split_dates, mapped, date, balance, currency, fx_rate_usd, earned \
-                 FROM ranked WHERE rn = 1 AND date >= date('now', '-7 days') ORDER BY date, series"
-            )?;
-            stmt.query_map([&slug],|r|Ok(json!({
-                "platform":r.get::<_,String>(0)?,
-                "source":r.get::<_,String>(1)?,
-                "account_id":r.get::<_,String>(2)?,
-                "prior_series":r.get::<_,String>(3)?,
-                "boundary":r.get::<_,Option<String>>(4)?,
-                "split_dates":r.get::<_,Option<String>>(5)?,
-                "mapped":r.get::<_,Option<String>>(6)?,
-                "date":r.get::<_,String>(7)?,
-                "balance":r.get::<_,f64>(8)?,
-                "currency":r.get::<_,String>(9)?,
-                "fx_rate_usd":r.get::<_,Option<f64>>(10)?,
-                "earned":r.get::<_,Option<f64>>(11)?
-            })))?.collect()
-        }).map_err(internal)?;
-        let balance_history = api.store().with_connection(|c| -> rusqlite::Result<Vec<_>> {
-            let mut stmt = c.prepare(
-                "WITH intervals AS (SELECT *, LEAD(effective) OVER (PARTITION BY stream ORDER BY effective) AS until \
-                                    FROM account_rules), \
-                 registered AS (SELECT e.*, COALESCE(r.canonical, CASE WHEN e.account_id = '' THEN 'legacy' ELSE a.id END) AS series \
-                                FROM earnings e JOIN source_accounts a USING(platform, source, account_id) \
-                                LEFT JOIN intervals r ON r.stream = a.id AND r.effective <= e.date AND (r.until IS NULL OR r.until > e.date) \
-                                WHERE e.platform = ?), \
-                 ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY platform, series, date \
-                            ORDER BY date DESC, CASE WHEN series = 'legacy' THEN id END DESC, \
-                                     (source='server') DESC, (earned IS NOT NULL) DESC, source, account_id, id DESC) AS rn \
-                            FROM registered) \
-                 SELECT date, currency, fx_rate_usd \
-                 FROM ranked WHERE rn = 1 AND date >= date('now', '-7 days') ORDER BY date, series",
-            )?;
-            stmt.query_map([&slug], |r| {
-                Ok(json!({
-                    "date": r.get::<_, String>(0)?,
-                    "currency": r.get::<_, String>(1)?,
-                    "fx_rate_usd": r.get::<_, Option<f64>>(2)?
-                }))
-            })?
-            .collect()
-        }).map_err(internal)?;
-        data["earnings"] = json!(earnings);
+        let (step, balance_history) = api
+            .store()
+            .with_connection(|c| -> rusqlite::Result<_> {
+                let step = cashpilot_account_history::prepare_lenient_cached(c)?;
+                let mut stmt = c.prepare(
+                    "WITH intervals AS (SELECT *, LEAD(effective) OVER (PARTITION BY stream ORDER BY effective) AS until \
+                                        FROM account_rules), \
+                     registered AS (SELECT e.*, COALESCE(r.canonical, CASE WHEN e.account_id = '' THEN 'legacy' ELSE a.id END) AS series \
+                                    FROM earnings e JOIN source_accounts a USING(platform, source, account_id) \
+                                    LEFT JOIN intervals r ON r.stream = a.id AND r.effective <= e.date AND (r.until IS NULL OR r.until > e.date) \
+                                    WHERE e.platform = ?), \
+                     ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY platform, series, date \
+                                ORDER BY date DESC, CASE WHEN series = 'legacy' THEN id END DESC, \
+                                         (source='server') DESC, (earned IS NOT NULL) DESC, source, account_id, id DESC) AS rn \
+                                FROM registered) \
+                     SELECT date, currency, fx_rate_usd \
+                     FROM ranked WHERE rn = 1 AND date >= date('now', '-7 days') ORDER BY date, series",
+                )?;
+                let hist: Vec<Value> = stmt
+                    .query_map([&slug], |r| {
+                        Ok(json!({
+                            "date": r.get::<_, String>(0)?,
+                            "currency": r.get::<_, String>(1)?,
+                            "fx_rate_usd": r.get::<_, Option<f64>>(2)?
+                        }))
+                    })?
+                    .collect::<rusqlite::Result<_>>()?;
+                Ok((step, hist))
+            })
+            .map_err(internal)?;
+        // Compute reports and 7-day movement outside the shared SQLite connection lock.
+        let cached = step.finish();
+        let mut first_hist: std::collections::BTreeMap<(&str, &str), bool> =
+            std::collections::BTreeMap::new();
+        let mut hist_valid = true;
+        for row in &balance_history {
+            let Some(date) = row["date"].as_str() else {
+                hist_valid = false;
+                break;
+            };
+            let currency = row["currency"].as_str().unwrap_or("USD");
+            let ok = currency.is_empty()
+                || currency.eq_ignore_ascii_case("USD")
+                || row["fx_rate_usd"].as_f64().is_some_and(|r| r != 0.0);
+            first_hist.entry((date, currency)).or_insert(ok);
+        }
+        let movement: Option<bool> =
+            if hist_valid && first_hist.len() >= 2 && first_hist.values().all(|&ok| ok) {
+                let today_day = Utc::now().timestamp().div_euclid(86_400);
+                let cutoff = today_day - 7;
+                let earned_usd: f64 = cached
+                    .report(&slug)
+                    .map(|r| {
+                        r.priced_spans
+                            .iter()
+                            .filter(|&&(since, day, _)| since >= cutoff && day >= cutoff)
+                            .map(|&(_, _, amt)| amt)
+                            .sum()
+                    })
+                    .unwrap_or(0.0);
+                Some(earned_usd > 0.0)
+            } else {
+                None
+            };
+        data["movement"] = json!(movement);
         data["balance_history"] = json!(balance_history);
     }
     let docker = &svc["docker"];

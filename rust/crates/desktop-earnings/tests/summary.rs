@@ -972,6 +972,53 @@ fn a_cash_out_comes_off_the_payout_address_that_counts() {
     }
 }
 
+#[test]
+fn old_pool_balance_outside_window_is_not_counted_as_current() {
+    // Review Finding 2: DOGE (50 DOGE @ $2 = $100) last read 2026-03-19 (outside reporting window),
+    // TRX read 2026-10-20 (inside window), DOGE is the configured payout address.
+    // Full pool history is kept for step calculation, but active address/current balance must only
+    // come from rows inside the reporting window, so total must be 0.0 (not 100.0).
+    let dir = TempDir::new().unwrap();
+    let service = svc("unmineable", "unMineable");
+    let coins = [("DOGE", 2.0), ("TRX", 0.5)];
+    let h = started(dir.path(), vec![service], NOW_MS, &coins, &[]);
+    login(
+        &h,
+        "unmineable",
+        &[("PAYOUT_COIN", "DOGE"), ("WALLET", "made-up")],
+    );
+    h.desktop
+        .with_store_mut(|s| {
+            s.write(|tx| {
+                for (coin, balance, rate, created_at) in [
+                    ("DOGE", 50.0, 2.0, "2026-03-19T10:00:00Z"),
+                    ("TRX", 10.0, 0.5, "2026-10-20T10:00:00Z"),
+                ] {
+                    let mut row = StoredEarnings {
+                        platform: "unmineable".into(),
+                        balance,
+                        currency: coin.into(),
+                        fx_rate_usd: Some(rate),
+                        pool_address_hash: pool_address_digest(&format!("{coin}:made-up")),
+                        created_at: created_at.into(),
+                        ..Default::default()
+                    };
+                    store::insert_earnings(tx, &mut row)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        })
+        .unwrap();
+
+    let sum = h.earnings.get_earnings_summary().unwrap();
+    assert!(
+        sum.total.abs() < 1e-9,
+        "old DOGE pool row from March must not count in current total (got {})",
+        sum.total
+    );
+}
+
 fn old_balance_of(h: &Harness, slug: &str) -> Option<(f64, String)> {
     let sum = h.earnings.get_earnings_summary().unwrap();
     let row = sum.breakdown.iter().find(|s| s.platform == slug)?;
@@ -1003,6 +1050,240 @@ impl Clock for SavesMeanwhile {
             app.with_store_mut(save).unwrap().unwrap();
         }
         NOW_MS
+    }
+}
+
+#[test]
+fn desktop_summary_recovers_earnings_around_recorded_payout_and_reverts_on_removal() {
+    let dir = TempDir::new().unwrap();
+    let h = started(
+        dir.path(),
+        vec![svc("honeygain", "Honeygain")],
+        NOW_MS,
+        &[],
+        &[],
+    );
+    // NOW_MS is 2026-11-02T12:00:00Z.
+    seed(
+        &h,
+        &[
+            ("honeygain", "", 10.0, "USD", "", "2026-10-31T10:00:00Z"),
+            ("honeygain", "", 19.75, "USD", "", "2026-11-01T10:00:00Z"),
+            ("honeygain", "", 0.0, "USD", "", "2026-11-02T10:00:00Z"),
+        ],
+    );
+    // Before recording payout: Nov 01 earned 9.75, Nov 02 drop counts as 0.0 -> month is 9.75.
+    let before = h.earnings.get_earnings_summary().unwrap();
+    assert_eq!(before.today, 0.0);
+    assert!(
+        (before.month - 9.75).abs() < 1e-9,
+        "before.month={}",
+        before.month
+    );
+
+    // Record the 20.00 USD payout on 2026-11-02.
+    let recorded = h
+        .earnings
+        .record_payout_at("honeygain", 20.0, "USD", "PayPal", "2026-11-02", NOW_MS)
+        .unwrap();
+    let after = h.earnings.get_earnings_summary().unwrap();
+    assert!(
+        (after.today - 0.25).abs() < 1e-9,
+        "today should recover 0.25, got {}",
+        after.today
+    );
+    assert!(
+        (after.month - 10.0).abs() < 1e-9,
+        "month should recover 10.0, got {}",
+        after.month
+    );
+    assert!(
+        (after.daily.last().unwrap().amount - 0.25).abs() < 1e-9,
+        "daily last point should match today"
+    );
+
+    // Removing the payout reverts today to 0.0 and month back to 9.75.
+    h.earnings.remove_payout(recorded.id).unwrap();
+    let reverted = h.earnings.get_earnings_summary().unwrap();
+    assert_eq!(reverted.today, 0.0);
+    assert!(
+        (reverted.month - 9.75).abs() < 1e-9,
+        "reverted.month={}",
+        reverted.month
+    );
+}
+
+#[test]
+fn malformed_non_ascii_stored_payout_and_reading_dates_are_skipped_without_panicking() {
+    let dir = TempDir::new().unwrap();
+    let h = started(
+        dir.path(),
+        vec![svc("honeygain", "Honeygain")],
+        NOW_MS,
+        &[],
+        &[],
+    );
+    seed(
+        &h,
+        &[
+            ("honeygain", "", 10.0, "USD", "", "2026-10-31T10:00:00Z"),
+            ("honeygain", "", 19.75, "USD", "", "2026-11-01T10:00:00Z"),
+            ("honeygain", "", 0.0, "USD", "", "2026-11-02T10:00:00Z"),
+            // Malformed non-ASCII reading timestamp in stored history.
+            ("honeygain", "", 99.0, "USD", "", "2026-11-0é"),
+        ],
+    );
+    // Valid confirmed payout plus a stored payout with a malformed non-ASCII date.
+    h.earnings
+        .record_payout_at("honeygain", 20.0, "USD", "PayPal", "2026-11-02", NOW_MS)
+        .unwrap();
+    h.desktop
+        .with_store_mut(|s| {
+            s.write(|tx| {
+                tx.execute(
+                    "INSERT INTO payouts (platform, amount, currency, paid_on, method, created_at) \
+                     VALUES ('honeygain', 5.0, 'USD', '2026-11-0é', 'manual', '2026-11-02T10:00:00Z')",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        })
+        .unwrap();
+
+    let sum = h.earnings.get_earnings_summary().unwrap();
+    assert!(
+        (sum.today - 0.25).abs() < 1e-9,
+        "today should still recover 0.25, got {}",
+        sum.today
+    );
+    assert!(
+        (sum.month - 10.0).abs() < 1e-9,
+        "month should still recover 10.0, got {}",
+        sum.month
+    );
+}
+
+#[test]
+fn alias_currency_payout_matches_readings_for_summary_periods() {
+    // Minor 1: sentinel-dvpn declares cashout.currency = P2P with alias DVPN, while
+    // CoinGecko rates are keyed under DVPN. Readings and payouts must share one currency
+    // normalization so both DVPN and P2P payouts match DVPN/P2P readings and price cleanly.
+    let sentinel = || ServiceMeta {
+        cashout: Cashout {
+            currency: "P2P".into(),
+            currency_aliases: vec!["DVPN".into()],
+            ..Default::default()
+        },
+        ..svc("sentinel-dvpn", "Sentinel dVPN")
+    };
+
+    for (label, open_ccy, close_ccy, payout_ccy) in [
+        ("dvpn_readings_dvpn_payout", "DVPN", "DVPN", "DVPN"),
+        ("dvpn_readings_p2p_payout", "DVPN", "DVPN", "P2P"),
+        ("rename_dvpn_to_p2p_with_p2p_payout", "DVPN", "P2P", "P2P"),
+    ] {
+        let dir = TempDir::new().unwrap();
+        let h = started(dir.path(), vec![sentinel()], NOW_MS, &[("DVPN", 0.10)], &[]);
+        seed(
+            &h,
+            &[
+                ("sentinel-dvpn", A, 19.75, open_ccy, "", YESTERDAY),
+                ("sentinel-dvpn", A, 0.00, close_ccy, "", TODAY),
+            ],
+        );
+        // Save the raw payout row directly so legacy/saved DVPN and P2P rows are both tested.
+        h.desktop
+            .with_store_mut(|s| {
+                s.write(|tx| {
+                    tx.execute(
+                        "INSERT INTO payouts (platform, amount, currency, paid_on, method, created_at) \
+                         VALUES ('sentinel-dvpn', 20.0, ?1, '2026-11-02', 'manual', '2026-11-02T12:00:00Z')",
+                        [payout_ccy],
+                    )?;
+                    Ok(())
+                })
+                .unwrap();
+            })
+            .unwrap();
+        let sum = h.earnings.get_earnings_summary().unwrap();
+        assert!(
+            (sum.today - 0.025).abs() < 1e-9,
+            "{label}: expected today=0.025 USD (0.25 * 0.10), got {}",
+            sum.today
+        );
+        assert!(
+            (sum.month - 0.025).abs() < 1e-9,
+            "{label}: expected month=0.025 USD (0.25 * 0.10), got {}",
+            sum.month
+        );
+    }
+}
+
+#[test]
+#[ignore = "3-year hourly 30x3 Desktop benchmark; run with --ignored --nocapture"]
+fn bench_desktop_three_years_hourly_30_services_3_accounts() {
+    use std::time::Instant;
+
+    let dir = TempDir::new().unwrap();
+    let services: Vec<ServiceMeta> = (0..30)
+        .map(|i| svc(&format!("svc-{i:02}"), &format!("Service {i:02}")))
+        .collect();
+    // 2026-12-31T12:00:00Z
+    let now_ms = 1_798_718_400_000_i64;
+    let h = started(dir.path(), services, now_ms, &[], &[]);
+    let accounts = [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002",
+        "00000000-0000-4000-8000-000000000003",
+    ];
+    let seed_start = Instant::now();
+    h.desktop
+        .with_store_mut(|s| {
+            s.write(|tx| {
+                let mut e_stmt = tx.prepare(
+                    "INSERT INTO earnings (platform, balance, currency, error, error_kind, pool_address_hash, created_at, account_id) \
+                     VALUES (?1, ?2, 'USD', '', '', '', ?3, ?4)",
+                )?;
+                let mut p_stmt = tx.prepare(
+                    "INSERT INTO payouts (platform, amount, currency, paid_on, method, created_at) \
+                     VALUES (?1, 20.0, 'USD', ?2, 'paypal', ?3)",
+                )?;
+                let start = chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
+                for i in 0..30 {
+                    let slug = format!("svc-{i:02}");
+                    for acct in accounts {
+                        let mut bal = 0.0_f64;
+                        for day_idx in 0..1095_i64 {
+                            let d = start + chrono::Duration::days(day_idx);
+                            let ds = d.format("%Y-%m-%d").to_string();
+                            if day_idx > 0 && day_idx % 80 == 0 {
+                                bal = (bal - 20.0).max(0.0);
+                                let created = format!("{ds}T12:00:00Z");
+                                p_stmt.execute(rusqlite::params![&slug, &ds, &created])?;
+                            }
+                            for hour in 0..24 {
+                                bal += 0.01;
+                                let ts = format!("{ds}T{hour:02}:00:00Z");
+                                e_stmt.execute(rusqlite::params![&slug, bal, ts, acct])?;
+                            }
+                        }
+                    }
+                }
+                Ok(())
+            })
+            .unwrap();
+        })
+        .unwrap();
+    eprintln!(
+        "desktop 3y hourly 30x3 seed (2,365,200 rows) took {:?}",
+        seed_start.elapsed()
+    );
+    for run in 1..=2 {
+        let t = Instant::now();
+        let sum = h.earnings.get_earnings_summary().unwrap();
+        assert!(sum.month > 0.0);
+        eprintln!("desktop get_earnings_summary run {run}: {:?}", t.elapsed());
     }
 }
 

@@ -285,7 +285,7 @@ impl EarningsApp {
         // comes for a service that ended, so its window stands still at its last one: the
         // balance does not drop out when it gets old.
         let mut ended_since: BTreeMap<String, Day> = BTreeMap::new();
-        let (mut closes, mut accounts, pool_rows) = self
+        let (mut closes, mut accounts, pool_rows, raw_payouts) = self
             .app
             .with_store(|s| {
                 let closes = cashpilot_readings::load_desktop(s).unwrap_or_default();
@@ -298,6 +298,7 @@ impl EarningsApp {
                     }
                 }
                 let accounts = store::list_latest_account_balances(s.connection());
+                let raw_payouts = store::list_payouts(s.connection(), "").unwrap_or_default();
                 let mut pools: BTreeMap<String, Vec<PoolRow>> = BTreeMap::new();
                 for (stream, reading) in &closes {
                     let slug = stream.platform();
@@ -309,13 +310,10 @@ impl EarningsApp {
                         continue;
                     }
                     let rows = cashpilot_readings::load_pool(s, slug, i64::MAX / 86_400)
-                        .unwrap_or_default()
-                        .into_iter()
-                        .filter(|r| r.reading.day >= since)
-                        .collect();
+                        .unwrap_or_default();
                     pools.insert(slug.to_owned(), rows);
                 }
-                (closes, accounts, pools)
+                (closes, accounts, pools, raw_payouts)
             })
             .unwrap_or_default();
 
@@ -384,13 +382,20 @@ impl EarningsApp {
                 .cmp(&(y.platform.as_str(), y.account_id.as_str()))
         });
 
-        // E16: the configured payout address's current balance per pool.
+        // E16: the configured payout address's current balance per pool, selected ONLY
+        // from rows inside the reporting window (full pool history stays for step sums).
         let mut active_pool: BTreeMap<String, Option<PoolRow>> = BTreeMap::new();
         for (slug, rows) in &pool_rows {
+            let since = ended_since.get(slug).copied().unwrap_or(cutoff);
+            let window_rows: Vec<PoolRow> = rows
+                .iter()
+                .filter(|r| r.reading.day >= since)
+                .cloned()
+                .collect();
             let active = match self.app.get_credentials(slug) {
                 Ok(creds) => {
                     let hash = fields::pool_address_hash(slug, Some(&creds)).0;
-                    cashpilot_desktop_pools::active(rows, &hash).cloned()
+                    cashpilot_desktop_pools::active(&window_rows, &hash).cloned()
                 }
                 Err(_) => None,
             };
@@ -448,13 +453,87 @@ impl EarningsApp {
         self.add_lifetime(&mut summary, not_in_total);
 
         // E15: today, month and the 30-day chart from desktop-periods.
+        // Normalize both readings and payouts through one canonical currency rule so
+        // renamed tickers (such as DVPN -> P2P) match consistently across both sides.
+        let canonical_unit = |slug: &str, unit: &str| -> String {
+            self.catalog.get(slug).map_or_else(
+                || unit.to_owned(),
+                |svc| svc.cashout.canonical_currency(unit),
+            )
+        };
         let rows: Vec<(Stream, Reading)> = closes
             .into_iter()
             .filter(|(s, _)| !pool_rows.contains_key(s.platform()))
+            .map(|(s, mut r)| {
+                r.currency = canonical_unit(s.platform(), &r.currency);
+                (s, r)
+            })
             .collect();
-        let pools: Vec<PoolRow> = pool_rows.into_values().flatten().collect();
-        let rates = self.exchange.pricing_rates();
-        if let Ok(p) = cashpilot_desktop_periods::project(&rows, &pools, today, &rates, &disp) {
+        let pools: Vec<PoolRow> = pool_rows
+            .into_values()
+            .flatten()
+            .map(|mut row| {
+                row.reading.currency = canonical_unit(row.stream.platform(), &row.reading.currency);
+                row
+            })
+            .collect();
+        let payout_entries: Vec<(String, Day, f64, String)> = raw_payouts
+            .iter()
+            .filter_map(|p| {
+                let day = cashpilot_earnings::parse_utc_day(&p.paid_on)?;
+                let unit = canonical_unit(&p.platform, &p.currency);
+                Some((p.platform.clone(), day, p.amount, unit))
+            })
+            .collect();
+        let period_payouts: Vec<cashpilot_desktop_periods::DesktopPayout<'_>> = payout_entries
+            .iter()
+            .map(
+                |(platform, day, amount, currency)| cashpilot_desktop_periods::DesktopPayout {
+                    platform,
+                    day: *day,
+                    amount: *amount,
+                    currency,
+                },
+            )
+            .collect();
+        let mut rates = self.exchange.pricing_rates();
+        let period_slugs: BTreeSet<&str> = rows
+            .iter()
+            .map(|(s, _)| s.platform())
+            .chain(pools.iter().map(|r| r.stream.platform()))
+            .chain(payout_entries.iter().map(|(p, _, _, _)| p.as_str()))
+            .collect();
+        for slug in period_slugs {
+            let Some(svc) = self.catalog.get(slug) else {
+                continue;
+            };
+            let canon = svc.cashout.currency.trim().to_ascii_uppercase();
+            if canon.is_empty()
+                || svc.cashout.currency_aliases.is_empty()
+                || rates.to_usd(1.0, &canon).is_some()
+            {
+                continue;
+            }
+            for alias in &svc.cashout.currency_aliases {
+                let alias_upper = alias.trim().to_ascii_uppercase();
+                if let Some(&usd) = rates.crypto_usd.get(&alias_upper) {
+                    rates.crypto_usd.insert(canon, usd);
+                    break;
+                }
+                if let Some(&fiat) = rates.fiat.get(&alias_upper) {
+                    rates.fiat.insert(canon, fiat);
+                    break;
+                }
+            }
+        }
+        if let Ok(p) = cashpilot_desktop_periods::project_with_payouts(
+            &rows,
+            &pools,
+            &period_payouts,
+            today,
+            &rates,
+            &disp,
+        ) {
             summary.today = p.today;
             summary.today_change = p.today_change;
             summary.month = p.month;
