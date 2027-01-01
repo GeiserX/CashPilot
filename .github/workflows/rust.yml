@@ -811,12 +811,17 @@ jobs:
 
   # An update from the last release, one container at a time: a released worker with the new socket
   # proxy, and the new worker with the released one. An earner runs on and can be managed in every
-  # step. About 5 minutes. No secrets, and the runner is thrown away afterwards.
+  # step. A second run has the network fence on and looks out from behind it. About 5 minutes each.
+  # No secrets, and the runner is thrown away afterwards.
   fleet-mixed:
     needs: [dedup, images]
     if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' && needs.images.result == 'success' && needs.images.outputs.fleet == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        fence: ["off", "on"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -827,7 +832,7 @@ jobs:
           path: ${{ runner.temp }}/programs
       - name: Run released and new images side by side
         working-directory: .
-        run: python3 -B tests/e2e/fleet_mixed.py "$RUNNER_TEMP/programs"
+        run: python3 -B tests/e2e/fleet_mixed.py "$RUNNER_TEMP/programs" --fence ${{ matrix.fence }}
 
   # The dashboard's view into a browser: a picture and keys through the server, the worker, the
   # socket proxy and `docker exec`, beside the server and over pinned TLS. A small display stands in

@@ -78,3 +78,9 @@ def test_the_job_gets_the_programs_of_this_run_and_no_secret(name):
     for role in ("server", "worker", "socket-proxy", "vnc-stdio"):
         assert f"rust/target/release/cashpilot-{role}\n" in kept["path"] + "\n"
     assert "secrets." not in str(job)
+
+
+def test_the_mixed_versions_run_with_the_fence_too():
+    job = JOBS["fleet-mixed"]
+    assert job["strategy"] == {"fail-fast": False, "matrix": {"fence": ["off", "on"]}}
+    assert job["steps"][-1]["run"].endswith("--fence ${{ matrix.fence }}")
