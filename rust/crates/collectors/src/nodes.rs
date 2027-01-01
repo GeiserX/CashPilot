@@ -341,7 +341,7 @@ fn storj(input: &Input) -> Output {
         urls.push("http://localhost:14002");
     }
     let mut total = 0.0;
-    let mut warning = false;
+    let mut warnings = Vec::new();
     for url in &urls {
         let mut response = input.get("/api/sno/estimated-payout");
         if response.status == 404 {
@@ -358,12 +358,20 @@ fn storj(input: &Input) -> Output {
 
         // Always consume each successful node's probe, even after a warning.
         let probe = input.get("/api/sno/");
-        if (200..300).contains(&probe.status) {
-            warning |= body(probe).is_some_and(|data| storj_warning(&data, input.now_unix));
+        if (200..300).contains(&probe.status)
+            && let Some(reason) = body(probe).and_then(|data| storj_warning(&data, input.now_unix))
+        {
+            warnings.push(if urls.len() > 1 {
+                format!("Node {url}: {reason}")
+            } else {
+                reason
+            });
         }
     }
+    let warning_message = (!warnings.is_empty()).then(|| warnings.join(" "));
     Output {
-        warning,
+        warning: warning_message.is_some(),
+        warning_message,
         ..Output::reading(rounded(total, 4))
     }
 }
@@ -413,27 +421,55 @@ pub fn storj_payout_cents(data: &Value) -> Result<Option<f64>, &'static str> {
     cents.map(Some).ok_or("invalid storagenode payout in cents")
 }
 
-fn storj_warning(data: &Value, now_unix: Option<i64>) -> bool {
-    if data["quicStatus"] == "Misconfigured" {
-        return true;
-    }
-    let Some(ping) = data["lastPinged"].as_str() else {
-        return false;
-    };
+/// Why the satellites cannot reach a node, or not fully. A missing or unreadable ping time is
+/// no claim, and a node that started less than 15 minutes ago was not pinged yet.
+fn storj_warning(data: &Value, now_unix: Option<i64>) -> Option<String> {
     let now = now_unix.map(|t| t as f64).unwrap_or_else(|| {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs_f64()
     });
-    if data["startedAt"]
+    let young = data["startedAt"]
         .as_str()
         .and_then(node_time)
-        .is_some_and(|start| now - start < 900.0)
-    {
-        return false;
+        .is_some_and(|start| now - start < 900.0);
+    let ping = data["lastPinged"].as_str().filter(|_| !young);
+    let mut notes = Vec::new();
+    if let Some(ping) = ping {
+        if ping.starts_with("0001-01-01") {
+            notes.push(
+                "No satellite has EVER successfully reached this node — it is being counted \
+                 offline. Check that the advertised ADDRESS matches your current public IP (prefer \
+                 a DDNS hostname) and that port 28967 TCP+UDP is forwarded."
+                    .to_owned(),
+            );
+        } else if let Some(time) = node_time(ping).filter(|time| now - time > 10_800.0) {
+            // The time as the node wrote it, without the fraction of a second.
+            let (seconds, rest) = ping.split_at("2026-12-18T12:00:00".len());
+            let zone = rest.trim_start_matches(|c: char| c == '.' || c.is_ascii_digit());
+            let zone = if matches!(zone, "" | "Z") {
+                "+00:00"
+            } else {
+                zone
+            };
+            notes.push(format!(
+                "No satellite has reached this node for {:.0}h (last ping {seconds}{zone}) — it is \
+                 being counted offline. Check the advertised ADDRESS and that port 28967 TCP+UDP \
+                 is forwarded.",
+                (now - time) / 3600.0
+            ));
+        }
     }
-    ping.starts_with("0001-01-01") || node_time(ping).is_some_and(|time| now - time > 10_800.0)
+    // "Refreshing" is normal at the start, so only this value is a problem.
+    if data["quicStatus"] == "Misconfigured" {
+        notes.push(
+            "QUIC is misconfigured: UDP on port 28967 is not reaching the node. TCP transfers \
+             still work, but forward UDP 28967 too for full performance."
+                .to_owned(),
+        );
+    }
+    (!notes.is_empty()).then(|| notes.join(" "))
 }
 
 // Storj emits Go timestamps with optional fractional seconds. Treat a missing
