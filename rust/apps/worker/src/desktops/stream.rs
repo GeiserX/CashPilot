@@ -13,7 +13,7 @@ use async_trait::async_trait;
 use axum::extract::Request;
 use axum::http::StatusCode;
 use axum::middleware::{self, Next};
-use axum::response::{IntoResponse, Response};
+use axum::response::IntoResponse;
 use axum::{Json, Router};
 use cashpilot_desktop_instances::InstanceId;
 use cashpilot_desktop_stream_api::{DisplayIo, DisplayOpener, StreamError, worker_routes};
