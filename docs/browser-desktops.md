@@ -55,5 +55,6 @@ page.
 
 ## Going back to 4.0
 
-4.0 does not know these browsers, so it neither shows nor stops them. Stop them before you
-[go back](upgrading.md).
+4.0 does not know these browsers. It lists each one as a service with the name `unknown`, cannot
+manage it, and does not check its network fence. The steps to
+[go back](upgrading.md#from-41-back-to-40) have the command that stops them.
