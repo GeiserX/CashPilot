@@ -1,4 +1,4 @@
-# Site strings for the ja docs build (.github/scripts/docs-i18n.py).
+# Site strings for the ja docs build (.github/scripts/docs-i18n.ts).
 
 [notices]
 # On an English page shown in this locale because it has no translation yet.

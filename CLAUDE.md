@@ -38,7 +38,7 @@ docker compose up -d
 python -m zensical serve
 # What CI runs: the strict build, then the checks it does not make
 python -m zensical build --clean --strict
-python -I .github/scripts/site-check.py site
+bun .github/scripts/site-check.ts site
 ```
 
 Three long-running containers in `docker-compose.yml`: `cashpilot-ui` (port 8080, web dashboard + earnings collection), `cashpilot-worker` (port 8081, Docker agent) and `cashpilot-socket-proxy` (holds the host's Docker socket). Since v1.71.0 the worker has no Docker socket: it reaches Docker through the proxy's filtered socket (`DOCKER_HOST=unix:///run/cashpilot-docker/docker.sock`), and since v1.73.0 the proxy's owner isolation limits it to containers, volumes and networks that carry the worker's owner label (`cashpilot.deployed-by=worker`); images are not scoped. See `docs/security-defaults.md`. The Unraid templates run the same proxy (`unraid/cashpilot-socket-proxy.xml`); the TrueNAS app still mounts the raw socket in the worker (`docs/app-stores.md`).
