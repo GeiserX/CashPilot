@@ -662,6 +662,8 @@ jobs:
             files=$(git diff --name-only HEAD^1 HEAD -- rust/apps/server rust/apps/worker rust/apps/socket-proxy \
               rust/crates rust/packaging/docker rust/Cargo.toml rust/Cargo.lock rust-toolchain.toml docker-compose.yml \
               'tests/e2e/fleet_*.py' .github/workflows/rust.yml ':!rust/crates/desktop-*' ':!*.md')
+            # The way back runs the commands of this guide, and `:!*.md` above leaves it out.
+            files=$files$(git diff --name-only HEAD^1 HEAD -- UPGRADING.md)
             [ -n "$files" ] || changed=false
           fi
           echo "changed=$changed" | tee -a "$GITHUB_OUTPUT"
@@ -834,6 +836,27 @@ jobs:
       - name: Run released and new images side by side
         working-directory: .
         run: python3 -B tests/e2e/fleet_mixed.py "$RUNNER_TEMP/programs" --fence ${{ matrix.fence }}
+
+  # The way back from this build to the released 4.0.7, with the commands that UPGRADING.md prints:
+  # the worker was paired, a browser is there, and the data has to be what 4.0.7 had saved. Then a
+  # server with a full disk. About 10 minutes, because a worker reports once a minute. No secrets,
+  # and the runner is thrown away afterwards.
+  fleet-way-back:
+    needs: [dedup, images]
+    if: ${{ !cancelled() && needs.dedup.outputs.skip != 'true' && needs.images.result == 'success' && needs.images.outputs.fleet == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fleet-programs-linux-amd64
+          path: ${{ runner.temp }}/programs
+      - name: Go back to 4.0.7 with the commands of UPGRADING.md
+        working-directory: .
+        run: python3 -B tests/e2e/fleet_way_back.py "$RUNNER_TEMP/programs"
 
   # The dashboard's view into a browser: a picture and keys through the server, the worker, the
   # socket proxy and `docker exec`, beside the server and over pinned TLS. A small display stands in

@@ -291,10 +291,20 @@ class Page:
         if not wait(lambda: self.get("/login")[0], 60):
             raise Failed("the server's page does not answer")
         password = secrets.token_hex(12)
-        form = {"username": "owner", "password": password, "password_confirm": password, "setup_token": token[1]}
-        code, text = self._send("/register", urllib.parse.urlencode(form).encode(), "application/x-www-form-urlencoded")
+        self.owner = {"username": "owner", "password": password}
+        self._form("/register", self.owner | {"password_confirm": password, "setup_token": token[1]})
+
+    def sign_in(self) -> None:
+        """Sign in with the account from sign_up, as in a new browser window."""
+        if not wait(lambda: self.get("/login")[0], 90):
+            raise Failed("the server's page does not answer")
+        next(h.cookiejar for h in self.opener.handlers if hasattr(h, "cookiejar")).clear()
+        self._form("/login", self.owner)
+
+    def _form(self, path: str, form: dict[str, str]) -> None:
+        code, text = self._send(path, urllib.parse.urlencode(form).encode(), "application/x-www-form-urlencoded")
         if code != 200 or self.get("/api/workers")[0] != 200:
-            raise Failed(f"the owner could not sign up: {code} {text[:300]}")
+            raise Failed(f"{path} did not sign the owner in: {code} {text[:300]}")
 
     def workers(self) -> dict[str, dict]:
         """The workers by name. Empty while the server does not answer."""
