@@ -135,6 +135,256 @@ impl Report {
             .sum();
         Some(gains / last.abs_diff(first) as f64)
     }
+
+    /// Convert a full-history [`Report`] into a memory-compact [`CompactReport`]
+    /// without per-day `BTreeMap` or per-step `String` heap allocations.
+    pub fn into_compact(self) -> CompactReport {
+        let mut currencies: Vec<String> = Vec::new();
+        let mut intern = |unit: &str| -> u16 {
+            if let Some(pos) = currencies.iter().position(|c| c == unit) {
+                pos as u16
+            } else {
+                let idx = currencies.len() as u16;
+                currencies.push(unit.to_owned());
+                idx
+            }
+        };
+
+        let mut daily_usd = Vec::with_capacity(self.days.len());
+        let mut daily_balances = Vec::with_capacity(self.days.len());
+        for (day, fig) in self.days {
+            if let Some(usd) = fig.accrued_usd {
+                daily_usd.push((day, usd));
+            }
+            for (unit, balance) in fig.balances {
+                let idx = intern(&unit);
+                daily_balances.push((day, idx, balance));
+            }
+        }
+
+        let mut projection = Vec::with_capacity(self.projection.len());
+        for step in self.projection {
+            let idx = intern(&step.currency);
+            projection.push((step.since, step.day, idx, step.amount));
+        }
+
+        let mut steps = Vec::with_capacity(self.steps.len());
+        for step in self.steps {
+            let idx = intern(&step.currency);
+            steps.push(CompactStep {
+                since: step.since,
+                day: step.day,
+                currency_idx: idx,
+                amount: step.amount,
+                closing_rate_usd: step.closing_rate_usd.unwrap_or(f64::NAN),
+                usd: step.usd.unwrap_or(f64::NAN),
+            });
+        }
+
+        let mut priced_spans = self.priced_spans;
+        currencies.shrink_to_fit();
+        daily_usd.shrink_to_fit();
+        daily_balances.shrink_to_fit();
+        priced_spans.shrink_to_fit();
+        projection.shrink_to_fit();
+        steps.shrink_to_fit();
+
+        CompactReport {
+            currencies,
+            total: self.total,
+            account_count: self.account_count,
+            previous: self.previous,
+            delta: self.delta,
+            largest: self.largest,
+            recorded: self.recorded,
+            latest_days: self.latest_days,
+            daily_usd,
+            daily_balances,
+            priced_spans,
+            projection,
+            steps,
+        }
+    }
+}
+
+/// Compact native step stored inside [`CompactReport`] (no per-step heap `String`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CompactStep {
+    pub since: Day,
+    pub day: Day,
+    pub currency_idx: u16,
+    pub amount: f64,
+    /// `f64::NAN` represents `None`.
+    closing_rate_usd: f64,
+    /// `f64::NAN` represents `None`.
+    usd: f64,
+}
+
+impl CompactStep {
+    pub fn closing_rate_usd(&self) -> Option<f64> {
+        (!self.closing_rate_usd.is_nan()).then_some(self.closing_rate_usd)
+    }
+
+    pub fn usd(&self) -> Option<f64> {
+        (!self.usd.is_nan()).then_some(self.usd)
+    }
+}
+
+/// Memory-compact full-history report for one service.
+///
+/// Built once over the whole history (`through = Day::MAX`); every window, chart,
+/// heartbeat, economics view, and export filters this single report.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CompactReport {
+    pub currencies: Vec<String>,
+    pub total: Figures,
+    pub account_count: usize,
+    pub previous: Amounts,
+    pub delta: Amounts,
+    pub largest: Amounts,
+    pub recorded: BTreeMap<String, RecordedValue>,
+    pub latest_days: BTreeMap<String, Day>,
+    /// Sorted by day: `(day, accrued_usd)` for days with priced accrual.
+    pub daily_usd: Vec<(Day, f64)>,
+    /// Sorted by `(day, currency)`: `(day, currency_idx, balance)`.
+    pub daily_balances: Vec<(Day, u16, f64)>,
+    /// Opening day, closing day, and USD of every priced step.
+    pub priced_spans: Vec<(Day, Day, f64)>,
+    /// Balance-projection steps `(since, day, currency_idx, amount)` for `daily_rate`.
+    pub projection: Vec<(Day, Day, u16, f64)>,
+    /// Positive non-GRASS native steps for income CSV export.
+    pub steps: Vec<CompactStep>,
+}
+
+impl CompactReport {
+    pub fn currency(&self, idx: u16) -> &str {
+        self.currencies
+            .get(usize::from(idx))
+            .map(String::as_str)
+            .unwrap_or("")
+    }
+
+    pub fn recorded_value(&self, currency: &str) -> Option<RecordedValue> {
+        self.recorded.get(&currency.to_ascii_uppercase()).copied()
+    }
+
+    pub fn latest_day(&self, currency: &str) -> Option<Day> {
+        self.latest_days
+            .get(&currency.to_ascii_uppercase())
+            .copied()
+    }
+
+    pub fn latest(&self, currency: Option<&str>) -> Option<f64> {
+        let balances = &self.total.balances;
+        match currency {
+            Some(unit) => balances.get(&unit.to_ascii_uppercase()).copied(),
+            None if balances.len() == 1 => balances.values().next().copied(),
+            None => None,
+        }
+    }
+
+    /// Last observed reading day in `daily_balances` or `daily_usd`.
+    pub fn max_day(&self) -> Option<Day> {
+        match (
+            self.daily_balances.last().map(|&(d, _, _)| d),
+            self.daily_usd.last().map(|&(d, _)| d),
+        ) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    /// True if any observed day falls in `start..=end`.
+    pub fn has_day_in(&self, start: Day, end: Day) -> bool {
+        let idx = self.daily_balances.partition_point(|&(d, _, _)| d < start);
+        if self
+            .daily_balances
+            .get(idx)
+            .is_some_and(|&(d, _, _)| d <= end)
+        {
+            return true;
+        }
+        let idx = self.daily_usd.partition_point(|&(d, _)| d < start);
+        self.daily_usd.get(idx).is_some_and(|&(d, _)| d <= end)
+    }
+
+    /// True if any observed day is `>= start`.
+    pub fn has_day_from(&self, start: Day) -> bool {
+        self.max_day().is_some_and(|d| d >= start)
+    }
+
+    /// Most recent currency observed on or after `since` (lexicographically highest
+    /// currency on the newest day, matching `BTreeMap::keys().next_back()`).
+    pub fn recent_currency(&self, since: Day) -> Option<&str> {
+        let start = self.daily_balances.partition_point(|&(d, _, _)| d < since);
+        let slice = &self.daily_balances[start..];
+        let &(last_day, _, _) = slice.last()?;
+        slice
+            .iter()
+            .rev()
+            .take_while(|&&(d, _, _)| d == last_day)
+            .map(|&(_, idx, _)| self.currency(idx))
+            .max()
+    }
+
+    /// Exact mirror of [`Report::daily_rate`] over the compact slices.
+    pub fn daily_rate(&self, unit: &str, since: Day) -> Option<f64> {
+        let unit_upper = unit.to_ascii_uppercase();
+        let target_idx = self.currencies.iter().position(|c| c == &unit_upper)? as u16;
+        let start = self.daily_balances.partition_point(|&(d, _, _)| d < since);
+        let mut days = self.daily_balances[start..]
+            .iter()
+            .filter(|&&(_, idx, _)| idx == target_idx)
+            .map(|&(day, _, _)| day);
+        let first = days.next()?;
+        days.next()?;
+        let last = days.next_back()?;
+        let gains: f64 = self
+            .projection
+            .iter()
+            .filter(|&&(s_since, _, idx, _)| idx == target_idx && s_since >= first)
+            .map(|&(_, _, _, amount)| amount)
+            .sum();
+        Some(gains / last.abs_diff(first) as f64)
+    }
+
+    /// Materialize export [`Step`]s inside `start..=end` on the fly without caching.
+    pub fn export_steps(&self, start: Option<Day>, end: Day) -> Vec<Step> {
+        self.steps
+            .iter()
+            .filter(|s| start.is_none_or(|first| s.day >= first) && s.day <= end)
+            .map(|s| Step {
+                since: s.since,
+                day: s.day,
+                currency: self.currency(s.currency_idx).to_owned(),
+                amount: s.amount,
+                closing_rate_usd: s.closing_rate_usd(),
+                usd: s.usd(),
+            })
+            .collect()
+    }
+
+    /// Approximate heap footprint in bytes for memory budgeting.
+    pub fn approx_heap_bytes(&self) -> usize {
+        use std::mem::size_of;
+        let ccy_bytes: usize = self.currencies.capacity() * size_of::<String>()
+            + self.currencies.iter().map(String::capacity).sum::<usize>();
+        let map_overhead = (self.total.balances.len()
+            + self.total.accrued_native.len()
+            + self.previous.len()
+            + self.delta.len()
+            + self.largest.len()
+            + self.recorded.len()
+            + self.latest_days.len())
+            * 64;
+        ccy_bytes
+            + map_overhead
+            + self.daily_usd.capacity() * size_of::<(Day, f64)>()
+            + self.daily_balances.capacity() * size_of::<(Day, u16, f64)>()
+            + self.priced_spans.capacity() * size_of::<(Day, Day, f64)>()
+            + self.projection.capacity() * size_of::<(Day, Day, u16, f64)>()
+            + self.steps.capacity() * size_of::<CompactStep>()
+    }
 }
 
 #[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
@@ -235,9 +485,20 @@ impl Provider {
         gaps: PricingGaps,
     ) -> Report {
         let mut report = Report::default();
-        let balances = self.daily(rules, through, true);
+        // Rule 2: when confirmed payouts exist, allocate them ONCE over the full
+        // history (Day::MAX) and emit only steps/days up to `through` so different
+        // export end dates can never count the same payout twice.
+        let alloc_through = if self.payouts.is_empty() {
+            through
+        } else {
+            Day::MAX
+        };
+        let balances = self.daily(rules, alloc_through, true);
         let history = walk(&balances, rules, &self.payouts, true, |pick, step| {
             let row = &pick.close.reading;
+            if row.day > through {
+                return;
+            }
             let day = report.days.entry(row.day).or_default();
             *day.balances.entry(row.currency.clone()).or_default() += row.balance;
             if let Some(step) = step {
@@ -284,9 +545,12 @@ impl Provider {
 
         drop(history);
         drop(balances);
-        let accruals = self.daily(rules, through, false);
+        let accruals = self.daily(rules, alloc_through, false);
         walk(&accruals, rules, &self.payouts, false, |pick, step| {
             let row = &pick.close.reading;
+            if row.day > through {
+                return;
+            }
             let day = report.days.entry(row.day).or_default();
             if row.rate().is_none() && (matches!(gaps, PricingGaps::All) || row.currency != "GRASS")
             {
@@ -343,19 +607,23 @@ pub fn balance_gain(before: f64, after: f64, payout: f64) -> f64 {
     }
 }
 
-/// True when a step still has an uncovered balance drop after `assigned` payouts,
-/// ignoring IEEE-754 cancellation noise around zero.
-fn has_remaining_drop(raw_delta: f64, assigned: f64) -> bool {
-    let remaining = raw_delta + assigned;
-    let tol = 8.0 * f64::EPSILON * (raw_delta.abs() + assigned.abs());
-    remaining < -tol
+/// Minimum share of a payout that a step's remaining balance drop must reach
+/// before the payout can be allocated to that step.
+const MIN_DROP_SHARE: f64 = 0.75;
+
+/// True when a step's remaining balance drop (`-(raw_delta + assigned)`) is at
+/// least 75% of `payout_amount`, tolerating IEEE-754 rounding noise.
+fn has_remaining_drop(raw_delta: f64, assigned: f64, payout_amount: f64) -> bool {
+    let remaining_drop = -(raw_delta + assigned);
+    let min_drop = MIN_DROP_SHARE * payout_amount;
+    let tol = 8.0 * f64::EPSILON * (raw_delta.abs() + assigned.abs() + payout_amount.abs());
+    remaining_drop + tol >= min_drop
 }
 
 /// Allocate each confirmed payout at most once to a covering balance-diff step
-/// in the same currency whose remaining delta (`raw_delta + assigned`) is still
-/// negative. If no covering step has a remaining drop, the payout is not used
-/// (preventing late payout dates, duplicates, or non-dropping balances from
-/// overstating income).
+/// in the same currency whose remaining balance drop is at least 75% of the
+/// payout (`-(raw_delta + assigned) >= 0.75 * payout.amount`). If no covering
+/// step qualifies, the payout is not used.
 pub fn allocate_payouts(steps: &[PayoutStep<'_>], payouts: &[Payout]) -> Vec<f64> {
     let mut assigned = vec![0.0_f64; steps.len()];
     if steps.is_empty() || payouts.is_empty() {
@@ -381,7 +649,7 @@ pub fn allocate_payouts(steps: &[PayoutStep<'_>], payouts: &[Payout]) -> Vec<f64
             .filter(|(_, step)| {
                 step.since < payout.day
                     && payout.day <= step.day
-                    && step.raw_delta < 0.0
+                    && has_remaining_drop(step.raw_delta, 0.0, payout.amount)
                     && normalized_unit(step.currency).eq_ignore_ascii_case(unit)
             })
             .map(|(idx, _)| idx)
@@ -410,7 +678,7 @@ pub fn allocate_payouts(steps: &[PayoutStep<'_>], payouts: &[Payout]) -> Vec<f64
         let best = item
             .candidates
             .into_iter()
-            .filter(|&idx| has_remaining_drop(steps[idx].raw_delta, assigned[idx]))
+            .filter(|&idx| has_remaining_drop(steps[idx].raw_delta, assigned[idx], item.amount))
             .min_by(|&a, &b| {
                 let eff_a = steps[a].raw_delta + assigned[a];
                 let eff_b = steps[b].raw_delta + assigned[b];

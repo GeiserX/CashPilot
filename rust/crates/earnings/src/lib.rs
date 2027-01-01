@@ -11,7 +11,8 @@ use std::sync::Arc;
 mod report;
 use report::PricingGaps;
 pub use report::{
-    Amounts, Figures, PayoutStep, RecordedValue, Report, Step, allocate_payouts, balance_gain,
+    Amounts, CompactReport, CompactStep, Figures, PayoutStep, RecordedValue, Report, Step,
+    allocate_payouts, balance_gain,
 };
 
 /// UTC days since 1970-01-01. All timestamps passed to preview/confirm are Unix seconds.

@@ -451,39 +451,35 @@ fn live_earnings_window(
     today: Day,
     days: Day,
 ) -> Result<LiveEarningsWindow, rusqlite::Error> {
-    store.with_connection(|conn| {
-        let cutoff = today - days.max(1);
-        let cached = cashpilot_account_history::load_lenient_cached(conn)?;
-        let max_day = cached.max_day().map_or(today, |d| d.max(today));
-
-        let mut earned = Map::new();
-        let mut measured = Vec::new();
-        let mut covered_days = Map::new();
-        for slug in cached.platforms() {
-            let report = cached.report(slug, max_day);
-            if report.days.range(cutoff..).next().is_none() {
-                continue;
-            }
-            let mut spans = Vec::new();
-            let mut usd = 0.0;
-            for &(since, day, amount) in &report.priced_spans {
-                if since >= cutoff && day >= cutoff {
-                    spans.push((since, day));
-                    usd += amount;
-                }
-            }
-            let is_measured = !spans.is_empty();
-            earned.insert(slug.clone(), json!(usd.max(0.0)));
-            if is_measured {
-                measured.push(json!(slug));
-                covered_days.insert(slug.clone(), json!(days_in_spans(spans)));
+    let cached = store.with_connection(cashpilot_account_history::load_lenient_cached)?;
+    // Compute outside the shared SQLite connection lock.
+    let cutoff = today - days.max(1);
+    let mut earned = Map::new();
+    let mut measured = Vec::new();
+    let mut covered_days = Map::new();
+    for (slug, report) in cached.iter() {
+        if !report.has_day_from(cutoff) {
+            continue;
+        }
+        let mut spans = Vec::new();
+        let mut usd = 0.0;
+        for &(since, day, amount) in &report.priced_spans {
+            if since >= cutoff && day >= cutoff {
+                spans.push((since, day));
+                usd += amount;
             }
         }
-        Ok(LiveEarningsWindow {
-            earned,
-            measured,
-            covered_days,
-        })
+        let is_measured = !spans.is_empty();
+        earned.insert(slug.to_owned(), json!(usd.max(0.0)));
+        if is_measured {
+            measured.push(json!(slug));
+            covered_days.insert(slug.to_owned(), json!(days_in_spans(spans)));
+        }
+    }
+    Ok(LiveEarningsWindow {
+        earned,
+        measured,
+        covered_days,
     })
 }
 

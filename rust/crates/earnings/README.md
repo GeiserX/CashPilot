@@ -35,20 +35,26 @@ keep the highest row ID on a legacy tie and use the split boundary for gains.
 Confirmed payouts added with `Ledger::add_payout` are allocated once per
 provider over the full history of all streams via `allocate_payouts` and
 `balance_gain`, producing one gain per balance-difference step (never on
-cumulative `earned` counters). Every consumer sums only the steps inside
-its window:
+cumulative `earned` counters). Every consumer and export filters that
+single allocation to its window; because allocation runs over the full
+history, a payout recorded later can change an older month.
 
 - A payout only matches a covering step `(since, day]` in the same currency
-  whose remaining delta (`raw_delta + already assigned`) is still negative.
+  whose remaining balance drop (`-(raw_delta + already assigned)`) is at
+  least 75% of the payout.
 - Each payout is allocated at most once per provider across all streams, so
   multiple accounts or sources never double-count one payout, and native
   and USD figures always credit the same account.
-- Requiring a negative remaining delta stops late payout dates, duplicate
-  entries (detected plus manual), and non-dropping balances from overstating
-  income by a full payout. As an explicit trade-off, a payout smaller than
-  that day's gain (where the balance still rises, e.g. 0.30 paid on a 0.50
-  day) stays short because the stored readings cannot distinguish it from a
-  wrong date. Unconfirmed, unrecorded, and pre-retention payouts stay zero.
+- Limits of the 75% drop rule:
+  - Payout dated on the right step: the shown total is never above the real one.
+  - Payout dated late: it is normally not counted. Only when another drop of
+    at least 75% of it falls on that date can the total be too high, by at
+    most 25% of that payout.
+  - More than 25% of a payout earned inside its own step (including a small
+    payout on a rising day, e.g. 0.30 paid on a 0.50 day): not counted, so
+    the total is too low.
+  - Unconfirmed, unrecorded, wrong-currency, and pre-retention payouts count
+    as zero.
 - Desktop `project_with_payouts` uses the same single-pass step sums for
   `today`, `month`, `prev_month`, and `daily` bars even without payouts, so
   `10 -> 20 -> 10` shows `10` earned for the month instead of `0` (matching

@@ -234,17 +234,21 @@ pub fn producer_state(
     }
     let collector = service["has_collector"] == true;
     let earned = if collector {
-        let history = data
-            .get("balance_history")
-            .and_then(Value::as_array)
-            .map(Vec::as_slice);
-        movement_with_history_and_payouts(
-            rows(&data["earnings"]),
-            history,
-            rows(&data["payouts"]),
-            slug,
-            today(data),
-        )
+        if let Some(precomputed) = data.get("movement") {
+            precomputed.as_bool()
+        } else {
+            let history = data
+                .get("balance_history")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice);
+            movement_with_history_and_payouts(
+                rows(&data["earnings"]),
+                history,
+                rows(&data["payouts"]),
+                slug,
+                today(data),
+            )
+        }
     } else {
         None
     };

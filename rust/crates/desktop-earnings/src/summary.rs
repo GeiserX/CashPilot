@@ -374,13 +374,20 @@ impl EarningsApp {
                 .cmp(&(y.platform.as_str(), y.account_id.as_str()))
         });
 
-        // E16: the configured payout address's current balance per pool.
+        // E16: the configured payout address's current balance per pool, selected ONLY
+        // from rows inside the reporting window (full pool history stays for step sums).
         let mut active_pool: BTreeMap<String, Option<PoolRow>> = BTreeMap::new();
         for (slug, rows) in &pool_rows {
+            let since = ended_since.get(slug).copied().unwrap_or(cutoff);
+            let window_rows: Vec<PoolRow> = rows
+                .iter()
+                .filter(|r| r.reading.day >= since)
+                .cloned()
+                .collect();
             let active = match self.app.get_credentials(slug) {
                 Ok(creds) => {
                     let hash = fields::pool_address_hash(slug, Some(&creds)).0;
-                    cashpilot_desktop_pools::active(rows, &hash).cloned()
+                    cashpilot_desktop_pools::active(&window_rows, &hash).cloned()
                 }
                 Err(_) => None,
             };

@@ -972,6 +972,53 @@ fn a_cash_out_comes_off_the_payout_address_that_counts() {
     }
 }
 
+#[test]
+fn old_pool_balance_outside_window_is_not_counted_as_current() {
+    // Review Finding 2: DOGE (50 DOGE @ $2 = $100) last read 2026-03-19 (outside reporting window),
+    // TRX read 2026-10-20 (inside window), DOGE is the configured payout address.
+    // Full pool history is kept for step calculation, but active address/current balance must only
+    // come from rows inside the reporting window, so total must be 0.0 (not 100.0).
+    let dir = TempDir::new().unwrap();
+    let service = svc("unmineable", "unMineable");
+    let coins = [("DOGE", 2.0), ("TRX", 0.5)];
+    let h = started(dir.path(), vec![service], NOW_MS, &coins, &[]);
+    login(
+        &h,
+        "unmineable",
+        &[("PAYOUT_COIN", "DOGE"), ("WALLET", "made-up")],
+    );
+    h.desktop
+        .with_store_mut(|s| {
+            s.write(|tx| {
+                for (coin, balance, rate, created_at) in [
+                    ("DOGE", 50.0, 2.0, "2026-03-19T10:00:00Z"),
+                    ("TRX", 10.0, 0.5, "2026-10-20T10:00:00Z"),
+                ] {
+                    let mut row = StoredEarnings {
+                        platform: "unmineable".into(),
+                        balance,
+                        currency: coin.into(),
+                        fx_rate_usd: Some(rate),
+                        pool_address_hash: pool_address_digest(&format!("{coin}:made-up")),
+                        created_at: created_at.into(),
+                        ..Default::default()
+                    };
+                    store::insert_earnings(tx, &mut row)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        })
+        .unwrap();
+
+    let sum = h.earnings.get_earnings_summary().unwrap();
+    assert!(
+        sum.total.abs() < 1e-9,
+        "old DOGE pool row from March must not count in current total (got {})",
+        sum.total
+    );
+}
+
 fn old_balance_of(h: &Harness, slug: &str) -> Option<(f64, String)> {
     let sum = h.earnings.get_earnings_summary().unwrap();
     let row = sum.breakdown.iter().find(|s| s.platform == slug)?;

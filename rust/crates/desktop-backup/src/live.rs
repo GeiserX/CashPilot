@@ -7,7 +7,7 @@ use std::sync::Arc;
 use cashpilot_desktop_app::i18n::t;
 use cashpilot_desktop_earnings::exchange::DailyRatesError;
 use cashpilot_desktop_earnings::live_catalog::WrongField;
-use cashpilot_desktop_earnings::store::{income_daily_readings, payouts_in_range};
+use cashpilot_desktop_earnings::store::{income_daily_readings, list_payouts};
 use cashpilot_desktop_earnings::{EarningsApp, LiveEarningsCatalog};
 use cashpilot_desktop_services::deploy_rules::{expand_udp_range, is_retired_status, ui_bindings};
 use cashpilot_earnings::{Day, Ledger, Reading, Stream};
@@ -140,15 +140,17 @@ impl IncomeHistory for Live {
     ) -> Result<(Vec<ServiceReport>, Vec<PayoutRow>), String> {
         let (first, last) = (start.map(iso).unwrap_or_default(), iso(end));
         // One transaction, so the rows and the payouts are of the same moment.
+        // Read full history without cutting at `end` so every confirmed payout is
+        // allocated once across the whole history and never counted in two exports.
         let (rows, all_payouts) = self
             .earnings
             .app()
             .with_conn(|c| {
                 let tx = c.unchecked_transaction()?;
-                Ok((
-                    income_daily_readings(&tx, &last)?,
-                    payouts_in_range(&tx, "", &last)?,
-                ))
+                let mut payouts = list_payouts(&tx, "")?;
+                // `list_payouts` returns newest first; reverse to oldest first (`paid_on, id`).
+                payouts.reverse();
+                Ok((income_daily_readings(&tx, "")?, payouts))
             })?
             .map_err(|e: rusqlite::Error| e.to_string())?;
 
@@ -206,7 +208,7 @@ impl IncomeHistory for Live {
         });
         let payouts = all_payouts
             .into_iter()
-            .filter(|p| first.is_empty() || p.paid_on >= first)
+            .filter(|p| (first.is_empty() || p.paid_on >= first) && p.paid_on <= last)
             .map(|p| {
                 let (category, pool) = self.kind(&p.platform);
                 PayoutRow {

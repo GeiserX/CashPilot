@@ -3,7 +3,9 @@ use axum::{
     Json,
     response::{IntoResponse, Response},
 };
-use cashpilot_earnings::{Amounts, Day, Ledger, Reading, RecordedValue, Report, Stream};
+use cashpilot_earnings::{
+    Amounts, CompactReport, Day, Ledger, Reading, RecordedValue, Report, Stream,
+};
 use cashpilot_payouts::{
     Cashout, CashoutEntry, Holding, Payout, Rates as PayoutRates, Tier, cashout_eligibility,
     discontinued_balances, server_totals,
@@ -466,13 +468,155 @@ impl Snapshot {
         )
     }
 
-    /// Use the same revised dashboard rules with borrowed or shared reports (such as `Arc<Report>`).
-    pub fn from_mapped_report_refs<'a, R: Borrow<Report>>(
-        reports: impl IntoIterator<Item = (&'a str, R)>,
+    /// Use the same revised dashboard rules directly from cached [`CompactReport`]s
+    /// (valid when every report's newest day is `<= through`).
+    pub fn from_mapped_compact_reports<'a>(
+        reports: impl IntoIterator<Item = (&'a str, &'a CompactReport)>,
         through: Day,
         context: Context<'_>,
     ) -> Result<Self, SnapshotError> {
-        Self::project(reports, through, context, Revision::Mapped)
+        checked_date(through)?;
+        let fiat = quotes(&context.rates.fiat);
+        let tokens = quotes(&context.rates.crypto_usd);
+        let payout_rates = PayoutRates {
+            fiat_per_usd: &fiat,
+            usd_per_token: &tokens,
+        };
+        let mut totals = Totals {
+            revision: Revision::Mapped,
+            ..Default::default()
+        };
+        let mut usd = 0.0;
+        let mut latest = None;
+        let mut breakdown = Vec::new();
+        let mut per_day = BTreeMap::new();
+        let mut history = Vec::new();
+
+        for (slug, report) in reports {
+            if report.max_day().is_some_and(|day| day > through) {
+                return Err(SnapshotError::InvalidDate);
+            }
+            let service = context.services.get(slug).copied().unwrap_or_default();
+            let cashouts = context
+                .discontinued_cashouts
+                .get(slug)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            let mut entries: Vec<(&str, f64, Day, RecordedValue)> =
+                Vec::with_capacity(report.total.balances.len());
+            let mut service_last_day = report.max_day();
+            for (currency, &raw_amount) in &report.total.balances {
+                let day = report
+                    .latest_day(currency)
+                    .ok_or(SnapshotError::InvalidDate)?;
+                service_last_day = Some(service_last_day.map_or(day, |prev| prev.max(day)));
+                let recorded = report.recorded_value(currency).unwrap_or_default();
+                entries.push((currency.as_str(), raw_amount, day, recorded));
+            }
+            let adjusted_amounts = if service.discontinued && !cashouts.is_empty() {
+                if let Some(last_day) = service_last_day {
+                    let holdings: Vec<Holding<'_>> = entries
+                        .iter()
+                        .map(|&(currency, raw_amount, _, recorded)| {
+                            let recorded_fx_rate_usd =
+                                match Recorded::from_value(recorded, raw_amount) {
+                                    Recorded::Rate(Some(rate)) => Some(rate),
+                                    _ => None,
+                                };
+                            let live_fx_rate_usd = context.rates.server_to_usd(1.0, currency);
+                            Holding {
+                                currency,
+                                balance: raw_amount,
+                                recorded_fx_rate_usd,
+                                live_fx_rate_usd,
+                            }
+                        })
+                        .collect();
+                    discontinued_balances(&holdings, last_day, true, cashouts)
+                } else {
+                    entries.iter().map(|e| e.1).collect()
+                }
+            } else {
+                entries.iter().map(|e| e.1).collect()
+            };
+            for ((currency, raw_amount, day, mut recorded), amount) in
+                entries.into_iter().zip(adjusted_amounts)
+            {
+                let updated = checked_date(day)?;
+                latest = latest.max(Some(updated));
+                let cashed_out = service.discontinued && amount < raw_amount;
+                if cashed_out && raw_amount > 0.0 {
+                    if amount == 0.0 {
+                        recorded.priced_usd = Some(0.0);
+                        recorded.missing_quote = false;
+                    } else if let Some(priced) = recorded.priced_usd {
+                        recorded.priced_usd = Some(priced * (amount / raw_amount));
+                    }
+                }
+                if currency == "USD" {
+                    usd += amount;
+                }
+                totals.add(
+                    &context,
+                    slug,
+                    currency,
+                    amount,
+                    Recorded::from_value(recorded, amount),
+                    cashed_out && amount == 0.0,
+                );
+                let raw_largest = *report
+                    .largest
+                    .get(currency)
+                    .ok_or(SnapshotError::InvalidReading)?;
+                let largest = if cashed_out {
+                    raw_largest.min(amount)
+                } else {
+                    raw_largest
+                };
+                let balance = Balance {
+                    currency,
+                    amount,
+                    delta: report.delta.get(currency).copied().unwrap_or_default(),
+                    largest,
+                };
+                let mut row = service.entry(slug, balance, &updated.to_string(), payout_rates);
+                row["cashout"]["projection_balance"] = json!(rounded(largest, 12));
+                breakdown.push((amount, row));
+            }
+            for &(day, gain) in &report.daily_usd {
+                checked_date(day)?;
+                *per_day.entry(day).or_insert(0.0) += gain;
+            }
+            let mut last_date: Option<(Day, String)> = None;
+            for &(day, ccy_idx, balance) in &report.daily_balances {
+                let date = match &last_date {
+                    Some((d, s)) if *d == day => s.clone(),
+                    _ => {
+                        let s = checked_date(day)?.to_string();
+                        last_date = Some((day, s.clone()));
+                        s
+                    }
+                };
+                history.push(HistoryRow {
+                    day,
+                    date,
+                    platform: slug.to_owned(),
+                    balance,
+                    currency: report.currency(ccy_idx).to_owned(),
+                });
+            }
+        }
+        history.sort_by_key(|row| std::cmp::Reverse(row.day));
+        history.truncate(50_000);
+        breakdown.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let latest = latest.map(|day| day.to_string());
+        Ok(Self {
+            through: Some(through),
+            summary: totals.summary(usd, latest.as_deref(), &context),
+            per_day,
+            breakdown: breakdown.into_iter().map(|(_, row)| row).collect(),
+            history,
+        })
     }
 
     fn project<'a, R: Borrow<Report>>(

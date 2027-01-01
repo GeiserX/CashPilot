@@ -339,7 +339,8 @@ pub(crate) fn load_earnings_snapshot_at_locale(
     let through: Day = now.div_euclid(86_400);
     let (catalog, catalog_source) = crate::live_routes::loaded_catalog();
     let (
-        ledger,
+        cached,
+        cutoff_ledger,
         platforms,
         active_services,
         payout_rows,
@@ -355,8 +356,13 @@ pub(crate) fn load_earnings_snapshot_at_locale(
         let snapshot =
             rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Deferred)
                 .ok()?;
-        let ledger = cashpilot_account_history::load_cached(&snapshot).ok()?;
-        let platforms: BTreeSet<String> = ledger.platforms().iter().cloned().collect();
+        let cached = cashpilot_account_history::load_cached(&snapshot).ok()?;
+        let cutoff_ledger = if cached.max_day().is_some_and(|d| d > through) {
+            Some(cashpilot_account_history::load(&snapshot).ok()?)
+        } else {
+            None
+        };
+        let platforms: BTreeSet<String> = cached.platforms().iter().cloned().collect();
 
         // Count active (running) services from online workers' heartbeats only
         // (`app/main.py:11486-11490`, `_parse_worker_containers(online_only=True)` at `app/main.py:317-322`).
@@ -475,7 +481,8 @@ pub(crate) fn load_earnings_snapshot_at_locale(
         };
         snapshot.commit().ok()?;
         Some((
-            ledger,
+            cached,
+            cutoff_ledger,
             platforms,
             active,
             payout_rows,
@@ -637,13 +644,16 @@ pub(crate) fn load_earnings_snapshot_at_locale(
         payouts: Some(&payouts),
         discontinued_cashouts,
     };
-    let reports: Vec<(&str, Arc<cashpilot_earnings::Report>)> = platforms
-        .iter()
-        .map(|slug| (slug.as_str(), ledger.report(slug, through)))
-        .collect();
-    EarningsSnapshot::from_mapped_report_refs(reports, through, ctx)
-        .ok()
-        .map(Arc::new)
+    if let Some(ledger) = cutoff_ledger {
+        let platform_refs: Vec<&str> = platforms.iter().map(String::as_str).collect();
+        EarningsSnapshot::from_mapped_ledger(&ledger, &platform_refs, through, ctx)
+            .ok()
+            .map(Arc::new)
+    } else {
+        EarningsSnapshot::from_mapped_compact_reports(cached.iter(), through, ctx)
+            .ok()
+            .map(Arc::new)
+    }
 }
 
 /// Forward the verified `Principal` (set by `enforce_server_auth`) into the `Caller`

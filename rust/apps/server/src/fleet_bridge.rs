@@ -1316,66 +1316,68 @@ const HEARTBEAT_EARNINGS_DAYS: Day = 30;
 /// that more than one worker reports in its apps or containers. `None` when the store
 /// cannot be read, so the reply leaves `earnings` out as 3.x does.
 fn heartbeat_account(store: &ServerStore, today: Day) -> Option<Account> {
-    store.with_connection(|conn| {
+    let (cached, worker_rows) = store.with_connection(|conn| {
         let cached = cashpilot_account_history::load_lenient_cached(conn).ok()?;
-
-        // Which platforms run on more than one worker, counted across the fleet
-        // (`app/main.py:15806-15815`): each worker counts a slug once.
-        let mut running_on: BTreeMap<String, usize> = BTreeMap::new();
         let mut wstmt = conn
             .prepare("SELECT COALESCE(apps, '[]'), COALESCE(containers, '[]') FROM workers")
             .ok()?;
-        let wrows = wstmt
+        let wrows: Vec<(String, String)> = wstmt
             .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .ok()?
+            .collect::<rusqlite::Result<_>>()
             .ok()?;
-        for row in wrows {
-            let (apps, containers) = row.ok()?;
-            let mut seen: BTreeSet<String> = BTreeSet::new();
-            for raw in [apps, containers] {
-                let Ok(Value::Array(entries)) = serde_json::from_str::<Value>(&raw) else {
-                    continue;
-                };
-                for entry in entries {
-                    let slug = entry
-                        .get("slug")
-                        .and_then(Value::as_str)
-                        .map(str::trim)
-                        .unwrap_or("");
-                    if !slug.is_empty() && seen.insert(slug.to_owned()) {
-                        *running_on.entry(slug.to_owned()).or_default() += 1;
-                    }
-                }
-            }
-        }
+        Some((cached, wrows))
+    })?;
 
-        let cutoff = today - HEARTBEAT_EARNINGS_DAYS;
-        let mut measured_usd: BTreeMap<String, Option<f64>> = BTreeMap::new();
-        for slug in cached.platforms() {
-            let report = cached.report(slug, today);
-            // 3.x selects only readings inside the window, so a delta whose opening
-            // reading predates the window earns nothing there and measures nothing:
-            // a day priced only by such a delta stays unknown.
-            // 3.x marks a platform measured on any priced delta with both readings
-            // in the window, a zero gain included (database.py:5617-5632).
-            let mut measured = false;
-            let mut usd = 0.0;
-            for &(since, day, amount) in &report.priced_spans {
-                if since >= cutoff && day >= cutoff {
-                    measured = true;
-                    usd += amount;
+    // Compute outside the shared SQLite connection lock.
+    // Which platforms run on more than one worker, counted across the fleet
+    // (`app/main.py:15806-15815`): each worker counts a slug once.
+    let mut running_on: BTreeMap<String, usize> = BTreeMap::new();
+    for (apps, containers) in worker_rows {
+        let mut seen: BTreeSet<String> = BTreeSet::new();
+        for raw in [apps, containers] {
+            let Ok(Value::Array(entries)) = serde_json::from_str::<Value>(&raw) else {
+                continue;
+            };
+            for entry in entries {
+                let slug = entry
+                    .get("slug")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("");
+                if !slug.is_empty() && seen.insert(slug.to_owned()) {
+                    *running_on.entry(slug.to_owned()).or_default() += 1;
                 }
             }
-            measured_usd.insert(slug.clone(), measured.then_some(usd.max(0.0)));
         }
-        let shared = running_on
-            .into_iter()
-            .filter(|(_, workers)| *workers > 1)
-            .map(|(slug, _)| slug)
-            .collect();
-        Some(Account {
-            measured_usd,
-            shared,
-        })
+    }
+
+    let cutoff = today - HEARTBEAT_EARNINGS_DAYS;
+    let mut measured_usd: BTreeMap<String, Option<f64>> = BTreeMap::new();
+    for (slug, report) in cached.iter() {
+        // 3.x selects only readings inside the window, so a delta whose opening
+        // reading predates the window earns nothing there and measures nothing:
+        // a day priced only by such a delta stays unknown.
+        // 3.x marks a platform measured on any priced delta with both readings
+        // in the window, a zero gain included (database.py:5617-5632).
+        let mut measured = false;
+        let mut usd = 0.0;
+        for &(since, day, amount) in &report.priced_spans {
+            if since >= cutoff && day >= cutoff && day <= today {
+                measured = true;
+                usd += amount;
+            }
+        }
+        measured_usd.insert(slug.to_owned(), measured.then_some(usd.max(0.0)));
+    }
+    let shared = running_on
+        .into_iter()
+        .filter(|(_, workers)| *workers > 1)
+        .map(|(slug, _)| slug)
+        .collect();
+    Some(Account {
+        measured_usd,
+        shared,
     })
 }
 

@@ -789,3 +789,254 @@ fn retention_old_payout_before_first_kept_reading_credits_nothing() {
         "payout older than first kept reading must credit nothing",
     );
 }
+
+#[test]
+fn cached_history_detects_small_crypto_currency_swap_and_null_vs_zero_earned() {
+    // Review Finding 7: full SHA-256 content digest must invalidate cache on:
+    // 1) tiny BTC balance change (0.000005) alongside a huge point balance (1e12),
+    // 2) currency swap with same first letter and length (ETH -> ETC),
+    // 3) earned changing from NULL to 0.0,
+    // 4) date/platform/source/account changes and rolled-back writes.
+    let (_dir, conn) = db();
+    // Large points row + small BTC rows.
+    insert_reading(&conn, "pts", "server", "", DEC_1, 1e12, "PTS", None, None);
+    insert_reading(
+        &conn,
+        "btc",
+        "server",
+        "",
+        DEC_1,
+        0.000010,
+        "BTC",
+        Some(100_000.0),
+        None,
+    );
+    insert_reading(
+        &conn,
+        "btc",
+        "server",
+        "",
+        DEC_1 + 1,
+        0.000010,
+        "BTC",
+        Some(100_000.0),
+        None,
+    );
+    // ETH rows for currency swap test.
+    insert_reading(
+        &conn,
+        "eth",
+        "server",
+        "",
+        DEC_1,
+        1.0,
+        "ETH",
+        Some(2000.0),
+        None,
+    );
+    insert_reading(
+        &conn,
+        "eth",
+        "server",
+        "",
+        DEC_1 + 1,
+        2.0,
+        "ETH",
+        Some(2000.0),
+        None,
+    );
+    // Counter NULL vs 0.0 test.
+    insert_reading(
+        &conn,
+        "cnt",
+        "server",
+        "",
+        DEC_1,
+        10.0,
+        "USD",
+        None,
+        Some(5.0),
+    );
+    insert_reading(
+        &conn,
+        "cnt",
+        "server",
+        "",
+        DEC_1 + 1,
+        12.0,
+        "USD",
+        None,
+        None,
+    );
+
+    let first = cashpilot_account_history::load_cached(&conn).unwrap();
+    assert!(
+        first
+            .report("btc")
+            .unwrap()
+            .total
+            .accrued_usd
+            .unwrap_or(0.0)
+            .abs()
+            < 1e-9
+    );
+    assert!(
+        (first
+            .report("eth")
+            .unwrap()
+            .total
+            .accrued_usd
+            .unwrap_or(0.0)
+            - 2000.0)
+            .abs()
+            < 1e-6
+    );
+    assert!(
+        (first
+            .report("cnt")
+            .unwrap()
+            .total
+            .accrued_usd
+            .unwrap_or(0.0)
+            - 2.0)
+            .abs()
+            < 1e-6
+    );
+
+    // 1) Update BTC by 0.000005 (+$0.50 USD) alongside the 1e12 points row.
+    conn.execute(
+        "UPDATE earnings SET balance = 0.000015 WHERE platform = 'btc' AND date = '2026-12-02'",
+        [],
+    )
+    .unwrap();
+    let after_btc = cashpilot_account_history::load_cached(&conn).unwrap();
+    let btc_usd = after_btc
+        .report("btc")
+        .unwrap()
+        .total
+        .accrued_usd
+        .unwrap_or(0.0);
+    assert!(
+        (btc_usd - 0.50).abs() < 1e-6,
+        "cache missed 0.000005 BTC change next to 1e12 points: got {btc_usd}"
+    );
+
+    // 2) Change ETH -> ETC on day 2 (same first letter + length; currency switch = 0 gain).
+    conn.execute(
+        "UPDATE earnings SET currency = 'ETC' WHERE platform = 'eth' AND date = '2026-12-02'",
+        [],
+    )
+    .unwrap();
+    let after_ccy = cashpilot_account_history::load_cached(&conn).unwrap();
+    let eth_usd = after_ccy
+        .report("eth")
+        .unwrap()
+        .total
+        .accrued_usd
+        .unwrap_or(0.0);
+    assert!(
+        eth_usd.abs() < 1e-6,
+        "cache missed ETH -> ETC currency swap: got {eth_usd}"
+    );
+
+    // 3) Change earned from NULL to 0.0 on day 2 (counter 5 -> 0 clamps to 0 instead of balance diff +2).
+    conn.execute(
+        "UPDATE earnings SET earned = 0.0 WHERE platform = 'cnt' AND date = '2026-12-02'",
+        [],
+    )
+    .unwrap();
+    let after_null = cashpilot_account_history::load_cached(&conn).unwrap();
+    let cnt_usd = after_null
+        .report("cnt")
+        .unwrap()
+        .total
+        .accrued_usd
+        .unwrap_or(0.0);
+    assert!(
+        cnt_usd.abs() < 1e-6,
+        "cache missed earned NULL -> 0.0 change: got {cnt_usd}"
+    );
+
+    // 4) Lenient loader shares the exact same Arc<CachedHistory> (zero duplicate memory).
+    let lenient = cashpilot_account_history::load_lenient_cached(&conn).unwrap();
+    assert!(
+        std::sync::Arc::ptr_eq(&after_null, &lenient),
+        "strict and lenient callers must share one CachedHistory instance"
+    );
+}
+
+#[test]
+fn cached_history_3y_30x3_memory_stays_under_40mb() {
+    // Review Finding 3: verify 3 years x 30 services x 3 accounts (98,550 rows)
+    // stays well below 40 MB in RAM and shares one cached instance across strict & lenient.
+    let (_dir, conn) = db();
+    let accounts = [
+        ("server", "00000000-0000-4000-8000-000000000001"),
+        ("worker-1", "00000000-0000-4000-8000-000000000002"),
+        ("worker-2", "00000000-0000-4000-8000-000000000003"),
+    ];
+    conn.execute_batch("BEGIN IMMEDIATE;").unwrap();
+    {
+        let mut e_stmt = conn
+            .prepare(
+                "INSERT INTO earnings(platform, source, account_id, date, balance, currency)
+                 VALUES (?1, ?2, ?3, date(?4 * 86400, 'unixepoch'), ?5, 'USD')",
+            )
+            .unwrap();
+        let mut p_stmt = conn
+            .prepare(
+                "INSERT INTO payouts(platform, amount, currency, confirmed, method, detected_at)
+                 VALUES (?1, 20.0, 'USD', 1, 'paypal', date(?2 * 86400, 'unixepoch') || ' 12:00:00')",
+            )
+            .unwrap();
+        let start = 19_723_i64; // 2024-01-01
+        for i in 0..30 {
+            let svc = format!("svc-{i:02}");
+            for (src, acct) in accounts {
+                let mut bal = 0.0_f64;
+                for d in 0..1095_i64 {
+                    bal += 0.25;
+                    if d > 0 && d % 80 == 0 {
+                        bal = (bal - 20.0).max(0.0);
+                        p_stmt.execute(params![&svc, start + d]).unwrap();
+                    }
+                    e_stmt
+                        .execute(params![&svc, src, acct, start + d, bal])
+                        .unwrap();
+                }
+            }
+        }
+    }
+    conn.execute_batch("COMMIT;").unwrap();
+
+    let t0 = std::time::Instant::now();
+    let strict = cashpilot_account_history::load_cached(&conn).unwrap();
+    let build_ms = t0.elapsed();
+    let lenient = cashpilot_account_history::load_lenient_cached(&conn).unwrap();
+    assert!(
+        std::sync::Arc::ptr_eq(&strict, &lenient),
+        "strict and lenient must share one CachedHistory (no duplicate 66 MB copy)"
+    );
+    let bytes = strict.approx_heap_bytes();
+    let mb = bytes as f64 / (1024.0 * 1024.0);
+    // Force a Tier 2 SHA-256 digest scan by writing an unrelated config row.
+    conn.execute(
+        "INSERT OR REPLACE INTO config(key, value) VALUES ('bench_touch', '1')",
+        [],
+    )
+    .unwrap();
+    let t1 = std::time::Instant::now();
+    let after_unrelated = cashpilot_account_history::load_cached(&conn).unwrap();
+    let digest_ms = t1.elapsed();
+    assert!(
+        std::sync::Arc::ptr_eq(&strict, &after_unrelated),
+        "unrelated config write must hit Tier 2 SHA-256 cache"
+    );
+    eprintln!(
+        "3y 30x3 CachedHistory: {mb:.2} MB ({bytes} bytes), cold build={build_ms:?}, Tier-2 SHA-256 hit={digest_ms:?}"
+    );
+    assert!(
+        bytes < 40 * 1024 * 1024,
+        "CachedHistory exceeded 40 MB budget: {mb:.2} MB"
+    );
+}
