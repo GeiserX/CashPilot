@@ -366,3 +366,129 @@ async fn settings_earner_secrets_reports_source_can_switch_and_counts_only_real_
     assert_eq!(list[2]["kind"], "desktop");
     assert_eq!(list[2]["can_switch"], false);
 }
+
+async fn spawn_deploy_worker() -> (String, tokio::task::JoinHandle<()>) {
+    let app = Router::new().fallback(|method: Method, uri: axum::http::Uri| async move {
+        if method == Method::GET && uri.path().ends_with("deploy-checked") {
+            return Json(json!({ "expected_container": "none" }));
+        }
+        Json(json!({ "status": "ok", "container_id": common::CID }))
+    });
+    let listener = TcpListener::bind((common::local_ip(), 0)).await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    (url, handle)
+}
+
+/// Port of 3.x `test_the_admin_api_key_gets_the_step_without_the_id`:
+/// in `action_routes/copies/spec.rs:device_step`, a signed-in owner session gets the
+/// full device ID and claim URL, whereas an admin API key gets the step with only the
+/// masked suffix and no claim URL.
+#[tokio::test]
+async fn device_link_step_hides_id_for_admin_api_key_and_shows_it_for_owner_session() {
+    const KEY_UUID: &str = "sdk-node-0123456789abcdef0123456789abcdef";
+    const OWNER_UUID: &str = "sdk-node-fedcba9876543210fedcba9876543210";
+
+    let env = common::setup_server();
+    let (worker_url, handle) = spawn_deploy_worker().await;
+
+    // Mark EarnApp in use (running container + configured account) so `stamp_in_use`
+    // keeps `device_link.url` when the handler includes it.
+    env.store
+        .set_config("earnapp_oauth_token", "test-oauth-tok")
+        .unwrap();
+    common::insert_worker(
+        &env.store,
+        "cid-ea-running",
+        "box-running",
+        &worker_url,
+        "online",
+        Some("wk-run"),
+        &json!([{"slug": "earnapp", "status": "running"}]).to_string(),
+    );
+    let wid_key = common::insert_worker(
+        &env.store,
+        "cid-ea-key",
+        "box-key",
+        &worker_url,
+        "online",
+        Some("wk-key"),
+        "[]",
+    );
+    let wid_owner = common::insert_worker(
+        &env.store,
+        "cid-ea-owner",
+        "box-owner",
+        &worker_url,
+        "online",
+        Some("wk-owner"),
+        "[]",
+    );
+
+    // 1. Admin API key gets the device-link step without the full ID or claim URL.
+    let admin_key = common::runtime_secret("adm", 2);
+    let (st, key_reply) = send(
+        &env.app,
+        Method::POST,
+        &format!("/api/deploy/earnapp?worker_id={wid_key}"),
+        None,
+        Some(&admin_key),
+        Some(json!({ "env": { "EARNAPP_UUID": KEY_UUID } })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "admin key deploy failed: {key_reply}");
+    assert_eq!(key_reply["in_use"], true, "{key_reply}");
+    let key_text = key_reply.to_string();
+    assert!(
+        !key_text.contains(KEY_UUID),
+        "admin API key response must not contain full device ID: {key_text}"
+    );
+    assert!(
+        !key_text.contains("earnapp.com/r/"),
+        "admin API key response must not contain claim URL: {key_text}"
+    );
+    let key_link = &key_reply["device_link"];
+    assert_eq!(key_link["id"], "...cdef", "{key_link}");
+    assert!(
+        key_link.get("url").is_none(),
+        "admin API key must not receive device_link.url: {key_link}"
+    );
+    assert!(
+        key_link["steps"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("signed in"),
+        "{key_link}"
+    );
+
+    // 2. Signed-in owner session gets the full device ID and claim URL.
+    let (st, owner_reply) = send(
+        &env.app,
+        Method::POST,
+        &format!("/api/deploy/earnapp?worker_id={wid_owner}"),
+        Some(&env.owner_cookie),
+        None,
+        Some(json!({ "env": { "EARNAPP_UUID": OWNER_UUID } })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "owner deploy failed: {owner_reply}");
+    assert_eq!(owner_reply["in_use"], true, "{owner_reply}");
+    let owner_link = &owner_reply["device_link"];
+    assert_eq!(owner_link["id"], OWNER_UUID, "{owner_link}");
+    assert_eq!(
+        owner_link["url"],
+        format!("https://earnapp.com/r/{OWNER_UUID}"),
+        "{owner_link}"
+    );
+    assert!(
+        owner_link["steps"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("signed in"),
+        "{owner_link}"
+    );
+
+    handle.abort();
+}
