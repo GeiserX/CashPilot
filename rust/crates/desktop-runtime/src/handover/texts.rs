@@ -771,8 +771,12 @@ mod tests {
             // Thai writes no full stops.
             assert_eq!(sentences, if language == "th" { 0 } else { 2 }, "{text}");
         }
-        LANGUAGE.set("en");
-        assert!(!what_comes_back_later().contains("running"));
+        // "running" and "keep working".
+        for (language, claim) in [("en", "running"), ("th", "ทำงานต่อไป")] {
+            LANGUAGE.set(language);
+            let text = what_comes_back_later();
+            assert!(!text.contains(claim), "{text}");
+        }
     }
 
     #[test]
