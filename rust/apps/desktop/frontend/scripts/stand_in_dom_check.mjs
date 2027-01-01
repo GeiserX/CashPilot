@@ -112,6 +112,8 @@ await checkPages("stand-in DOM, all good", { none: [], notifications: ["notifica
 // Settings and the Runtime page of the shipped window. Opening them says nothing went wrong,
 // and offers nothing that Rust refuses.
 function page({ view, notReady, helper, docker, flip, setupOpen = false }) {
+  // Run the initial navigation scroll before the test scrolls to the switch.
+  if (flip) window.requestAnimationFrame = (fn) => setTimeout(() => fn(performance.now()), 0);
   const runtime = docker ? { available: true, kind: "docker", reason: "running", nativeAvailable: false, nativeServices: null, message: "" }
     : { available: false, kind: "", reason: "not_implemented", nativeAvailable: false, nativeServices: null, message: "Container runtime is not available in this build." };
   const steps = [{ id: "docker-desktop", state: "todo", title: "Install Docker Desktop", text: "", action: { kind: "elevated", op: "install-docker" } }];
@@ -121,6 +123,8 @@ function page({ view, notReady, helper, docker, flip, setupOpen = false }) {
   const answers = {
     GetAppState: () => structuredClone(state), GetSettingsState: () => ({ environment: [], collectors: [] }),
     HostCheck: () => ({ facts: { supported: true }, runtime, runtimeNotice: null, steps, setupFinished: false }),
+    // This card above the switch loads after the page and takes up space.
+    GetImageUpdates: () => ({ settings: { mode: "notify", hour: 4 }, settleSeconds: 120, apps: [], history: [] }),
     BackgroundHelperStatus: () => helper, InstallBackgroundHelper: () => { helper = { installed: true, running: true, label: "helper", version: "4.0.0", sameVersion: true }; }, RemoveBackgroundHelper: () => { helper = { installed: false, running: false, label: "", version: "", sameVersion: false }; },
     SetupResume: () => ({ active: setupOpen, step: "a3", restarted: "no", finish: "restart" }), CancelSetup: () => { setupOpen = false; },
   };
@@ -150,7 +154,8 @@ function page({ view, notReady, helper, docker, flip, setupOpen = false }) {
     const before = card();
     if (flip) {
       const toggle = q("#bg-helper-toggle");
-      toggle.scrollIntoView({ block: "center" });
+      await find("#image-updates-slot select");
+      window.scrollTo(0, document.documentElement.scrollHeight - window.innerHeight - 60);
       toggle.focus({ preventScroll: true });
       const top = window.scrollY;
       toggle.click();

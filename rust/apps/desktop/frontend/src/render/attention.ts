@@ -244,7 +244,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
         tag: t("attention.tag.noReading"),
         what: nameOf(record.platform),
         why: record.errorKind === "transient"
-          ? ht("wizard.credentialCheck.unreachable", { name: nameOf(record.platform) })
+          ? ht("go.collectors.unmineable.readFailed", { provider: nameOf(record.platform) })
           : escapeHtml(record.error),
         actions: retry,
       });
