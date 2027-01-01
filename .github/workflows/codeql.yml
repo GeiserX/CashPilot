@@ -24,7 +24,6 @@ jobs:
     timeout-minutes: 45
     permissions:
       security-events: write
-      actions: read
       contents: read
     strategy:
       fail-fast: false
