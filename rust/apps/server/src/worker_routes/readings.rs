@@ -618,7 +618,14 @@ fn classify(out: &collectors::Output) -> &'static str {
     match out.error_kind {
         _ if s.is_empty() => "ok",
         _ if s.contains("account disabled") => "account_disabled",
-        _ if has(&["rate-limit", "rate limit", "too many requests", "throttl"]) => {
+        _ if has(&[
+            "rate-limit",
+            "rate limit",
+            "too many requests",
+            "throttl",
+            "http 429",
+        ]) =>
+        {
             "provider_rate_limited"
         }
         Some(Auth) => "bad_credentials",
@@ -629,6 +636,9 @@ fn classify(out: &collectors::Output) -> &'static str {
             "service unavailable",
             "bad gateway",
             "gateway time",
+            // What the collectors say of a 5xx.
+            "temporary provider failure",
+            "http 5",
         ]) =>
         {
             "provider_down"
@@ -861,6 +871,265 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(reply["outcome"], "rate_limited");
+    }
+
+    #[test]
+    fn each_collector_error_has_its_own_outcome() {
+        use collectors::{ErrorKind::*, Output};
+        for (kind, error, want) in [
+            (None, "", "ok"),
+            (Some(Unread), "no usable readings", "ok"),
+            (None, "401 Unauthorized", "bad_credentials"),
+            (None, "HTTP 403", "bad_credentials"),
+            (Some(Auth), "authentication failed", "bad_credentials"),
+            (
+                None,
+                "Session expired — refresh the cookie",
+                "bad_credentials",
+            ),
+            (
+                None,
+                "Auth token rejected — check Settings",
+                "bad_credentials",
+            ),
+            (
+                None,
+                "OCEAN has no record of this address yet",
+                "bad_credentials",
+            ),
+            // "certificate" in an address does not hide a 401.
+            (
+                None,
+                "HTTP 401 for https://certificate.x.com/",
+                "bad_credentials",
+            ),
+            (
+                None,
+                "Account disabled by Pawns — after a 401",
+                "account_disabled",
+            ),
+            // For now is not "the provider changed its API".
+            (None, "HTTP 429", "provider_rate_limited"),
+            (
+                None,
+                "Pawns rate-limited the login",
+                "provider_rate_limited",
+            ),
+            (
+                Some(Transient),
+                "Cloudflare rate limit — will retry",
+                "provider_rate_limited",
+            ),
+            // The provider's own trouble is neither this network nor the password.
+            (
+                Some(Transient),
+                "temporary provider failure",
+                "provider_down",
+            ),
+            (
+                Some(Transient),
+                "2Miners returned HTTP 503.",
+                "provider_down",
+            ),
+            (None, "Server error '502 Bad Gateway'", "provider_down"),
+            (
+                Some(Transient),
+                "Honeygain login failed: timed out",
+                "unreachable",
+            ),
+            (
+                None,
+                "Storagenode API not reachable at http://localhost:14002",
+                "unreachable",
+            ),
+            (
+                None,
+                "certificate verify failed: certificate has expired",
+                "unreachable",
+            ),
+            (
+                Some(Shape),
+                "usd_cents field missing — API shape may have changed",
+                "unexpected_shape",
+            ),
+            (
+                None,
+                "balance field missing — API shape may have changed",
+                "unexpected_shape",
+            ),
+            (None, "JSONDecodeError", "unexpected_shape"),
+            (None, "something nobody anticipated", "unexpected_shape"),
+            (
+                None,
+                "No token configured — copy it from the browser",
+                "not_configured",
+            ),
+        ] {
+            let mut out = Output::unclassified(error);
+            out.error_kind = kind;
+            assert_eq!(classify(&out), want, "{error}");
+        }
+    }
+
+    /// Runs the "Test login" button for `slug` against a provider that gives these answers.
+    async fn test_login(
+        slug: &str,
+        config: &[(&str, &str)],
+        login: Option<(u16, Value)>,
+        balance: (u16, Value),
+    ) -> Value {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+        let store = Arc::new(store);
+        for (key, value) in config {
+            store.set_config(key, value).unwrap();
+        }
+        let auth = AuthState::new(
+            store,
+            Secret::new("t".repeat(40)),
+            BearerKeys::default(),
+            0.,
+            SecureCookiePolicy::Never,
+            false,
+        )
+        .unwrap();
+        let api = Arc::new(WorkerApi {
+            auth: Arc::new(auth),
+            reveals: Mutex::default(),
+            attempts: Mutex::default(),
+            baselines: Mutex::default(),
+            proxies: Default::default(),
+            chains: Default::default(),
+            uploads: Arc::new(crate::restore_uploads::RestoreUploads::new(None, None)),
+        });
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        // With no login answer nobody listens there.
+        if let Some(login) = login {
+            let provider = Router::new().fallback(move |method: Method| {
+                let (status, body) = if method == Method::POST {
+                    login.clone()
+                } else {
+                    balance.clone()
+                };
+                async move { (StatusCode::from_u16(status).unwrap(), Json(body)) }
+            });
+            tokio::spawn(async move { axum::serve(listener, provider).await.unwrap() });
+        } else {
+            drop(listener);
+        }
+        let endpoints = collectors::EndpointOverrides::new().with_base(slug, base);
+        let Json(reply) = collect_credentials(api, slug.into(), "en", &endpoints)
+            .await
+            .unwrap();
+        reply
+    }
+
+    #[tokio::test]
+    async fn the_test_login_button_says_what_is_wrong_and_who_can_fix_it() {
+        const PHRASE: &str = "example-phrase-of-the-owner";
+        let honeygain = [
+            ("honeygain_email", "owner@example.org"),
+            ("honeygain_password", PHRASE),
+        ];
+        let pawns = [
+            ("iproyal_email", "owner@example.org"),
+            ("iproyal_password", PHRASE),
+        ];
+        let token = || Some((200, json!({"data": {"access_token": "t"}})));
+        // A provider can send the password back, and no reply may repeat it.
+        let echo = || json!({"error": format!("no such login {PHRASE}")});
+        let none = || (200, json!({}));
+        let cents = json!({"data": {"payout": {"usd_cents": 1250}}});
+        for (slug, config, login, balance, outcome, words) in [
+            (
+                "honeygain",
+                &honeygain[..],
+                token(),
+                (200, cents),
+                "ok",
+                "a balance of 12.5 USD.",
+            ),
+            (
+                "honeygain",
+                &honeygain[..],
+                Some((401, echo())),
+                none(),
+                "bad_credentials",
+                "rejected these credentials",
+            ),
+            (
+                "honeygain",
+                &honeygain[..],
+                Some((503, echo())),
+                none(),
+                "provider_down",
+                "is having trouble right now",
+            ),
+            (
+                "honeygain",
+                &honeygain[..],
+                token(),
+                (502, echo()),
+                "provider_down",
+                "is having trouble right now",
+            ),
+            (
+                "honeygain",
+                &honeygain[..],
+                token(),
+                (429, echo()),
+                "provider_rate_limited",
+                "is rate-limiting requests",
+            ),
+            (
+                "honeygain",
+                &honeygain[..],
+                token(),
+                none(),
+                "unexpected_shape",
+                "changed its API",
+            ),
+            (
+                "honeygain",
+                &honeygain[..],
+                None,
+                none(),
+                "unreachable",
+                "a network problem here",
+            ),
+            (
+                "iproyal",
+                &pawns[..],
+                Some((422, json!({"error": {"code": "user_disabled"}}))),
+                none(),
+                "account_disabled",
+                "support can re-enable it",
+            ),
+            (
+                "2miners-etc",
+                &[("2miners-etc_address", "0x12")][..],
+                Some(none()),
+                none(),
+                "bad_credentials",
+                "could not verify this payout address",
+            ),
+        ] {
+            let reply = test_login(slug, config, login, balance).await;
+            assert_eq!(reply["outcome"], outcome, "{slug}: {reply}");
+            assert_eq!(reply["ok"], outcome == "ok", "{slug}: {reply}");
+            assert!(
+                reply["message"].as_str().unwrap().contains(words),
+                "{slug}: {reply}"
+            );
+            assert!(!reply.to_string().contains(PHRASE), "{slug}: {reply}");
+            if outcome == "ok" {
+                assert_eq!(
+                    (&reply["balance"], &reply["currency"]),
+                    (&json!(12.5), &json!("USD"))
+                );
+            }
+        }
     }
 
     #[tokio::test]
