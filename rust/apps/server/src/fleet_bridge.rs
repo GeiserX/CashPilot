@@ -1928,6 +1928,7 @@ async fn handle_worker_retire(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cashpilot_config::secrets::Secret;
 
     /// The report was looked up under the old name, and another report then moved the worker.
     #[test]
