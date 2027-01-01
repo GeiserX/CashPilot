@@ -945,7 +945,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
         no_key_pair: 'fleet.link.no_key_pair_tip',
         no_fleet_url: 'fleet.link.legacy_tip',
       }[link.state];
-      if (why) lines += warn(t(why, { port: _fleetPort }));
+      if (why) lines += warn(t(why, { port: _fleetPort })); // i18n-keys: fleet.link.closed_tip, fleet.link.closed_server_tip, fleet.link.no_key_pair_tip, fleet.link.legacy_tip
       if (link.state === 'plain_again') lines += warn(t('fleet.link.plain_again_note'));
       const approved = link.approved ? `<div class="cell-sub">${esc(t('fleet.link.approved'))}</div>` : '';
       if (!link.presented_id) return lines + approved + (link.id ? id(link.id) : '');
