@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Point the image at the newest anon the vendor's live bookworm repository
+# Point the image at the newest anon the vendor's live trixie repository
 # serves.
 #
 #   images/anyone-protocol/bump.sh
@@ -19,7 +19,7 @@
 set -euo pipefail
 
 DIR=$(cd "$(dirname "$0")" && pwd)
-REPO=https://deb.en.anyone.tech/dists/anon-live-bookworm/main
+REPO=https://deb.en.anyone.tech/dists/anon-live-trixie/main
 
 served=""
 for arch in amd64 arm64; do

@@ -5,7 +5,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, LazyLock, Mutex, RwLock,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -190,6 +190,46 @@ impl IsolationState {
     }
 }
 
+/// The time from the start of the background loops until Docker answered and the LAN fence was
+/// set up once. A heartbeat sent in that time knows neither, so the end of it asks for another.
+#[derive(Default)]
+pub struct Startup {
+    phase: AtomicU8,
+    report_now: tokio::sync::Notify,
+}
+
+impl Startup {
+    const OVER: u8 = 0;
+    const RUNNING: u8 = 1;
+    const REPORTED: u8 = 2;
+
+    pub fn begin(&self) {
+        self.phase.store(Self::RUNNING, Ordering::SeqCst);
+    }
+
+    /// Whether the worker is still starting, for the heartbeat that is about to look at Docker.
+    pub fn note_report(&self) -> bool {
+        let _ = self.phase.compare_exchange(
+            Self::RUNNING,
+            Self::REPORTED,
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        );
+        self.phase.load(Ordering::SeqCst) == Self::REPORTED
+    }
+
+    pub fn end(&self) {
+        if self.phase.swap(Self::OVER, Ordering::SeqCst) == Self::REPORTED {
+            self.report_now.notify_one();
+        }
+    }
+
+    /// Resolves when a heartbeat should go out before its interval has passed.
+    pub async fn report_due(&self) {
+        self.report_now.notified().await;
+    }
+}
+
 /// Shared state injected into the live 8081 worker Axum router.
 pub struct WorkerState {
     pub auth: RwLock<WorkerAuthConfig>,
@@ -264,6 +304,7 @@ pub struct WorkerState {
     pub miner_targets: Vec<crate::miner_read::MinerTarget>,
     pub miner_errors: Vec<String>,
     pub miner_errors_logged: AtomicBool,
+    pub startup: Startup,
     pub miner_snapshot: Mutex<Option<Value>>,
     pub miner_reader: Arc<crate::miner_read::MinerReader>,
     pub miner_interval: Duration,
@@ -516,6 +557,7 @@ impl WorkerState {
             miner_targets: Vec::new(),
             miner_errors: Vec::new(),
             miner_errors_logged: AtomicBool::new(false),
+            startup: Startup::default(),
             miner_snapshot: Mutex::new(None),
             miner_reader: Arc::new(crate::miner_read::MinerReader::default()),
             miner_interval: crate::miner_read::READ_INTERVAL,

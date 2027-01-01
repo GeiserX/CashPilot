@@ -136,7 +136,7 @@
       "status": 409,
       "detail": {
         "error": "confirm_deploy_targets",
-        "message": "Replace these containers for honeygain on Desk?\n\nInstance 1 (aaaaaaaaaaaa)\n\nThese are the container IDs this worker last reported. The deploy could replace a different container.\n\nUpdate CashPilotClub Desktop so it can verify the container ID itself.",
+        "message": "Replace these containers for honeygain on Desk?\n\nInstance 1 (aaaaaaaaaaaa)\n\nThese are the container IDs this worker last reported. The deploy could replace a different container.\n\nUpdate CashPilot Club Desktop so it can verify the container ID itself.",
         "expected_containers": {
           "1": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         }

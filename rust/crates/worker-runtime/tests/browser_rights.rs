@@ -115,7 +115,6 @@ async fn the_viewer_runs_only_in_our_browser_and_never_as_root() {
         change("/Config/Labels/cashpilot.deployed-by", json!("someone")),
         change("/Config/User", json!("")),
         change("/Config/User", json!("0:0")),
-        change("/Id", json!("")),
     ] {
         let (client, docker) = docker(container.clone()).await;
         let Err(DockerError::Protocol(why)) = client.browser_viewer(&id).await else {

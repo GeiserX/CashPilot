@@ -606,9 +606,11 @@ pub async fn guard(state: &Arc<WorkerState>) {
         .list_containers_with_filters(true, Some(&filters))
         .await;
     state.record_docker_result(&listed);
-    let Ok(listed) = listed else {
+    let Ok(mut listed) = listed else {
         return;
     };
+    // The filter is Docker's word. This guard stops what it does not know, so it looks itself.
+    listed.retain(is_browser);
     let saved = saved::read(state);
     if listed.is_empty() && saved.as_ref().is_ok_and(BTreeMap::is_empty) {
         return;
@@ -785,6 +787,29 @@ impl Read {
     }
 }
 
+/// Reads, then looks at what was read on a blocking thread, one at a time. `None` after `wait`,
+/// which covers the wait for the turn as well.
+///
+/// Nobody can stop a blocking thread. It keeps the turn until it really ends, so a stuck one
+/// leaves the others without an answer and never gets a second one beside it.
+async fn in_turn<R: Send + 'static, T: Send + 'static>(
+    turns: &Arc<tokio::sync::Mutex<()>>,
+    wait: Duration,
+    read: impl Future<Output = R>,
+    look: impl FnOnce(R) -> T + Send + 'static,
+) -> Option<T> {
+    let looked = tokio::time::timeout(wait, async {
+        let turn = turns.clone().lock_owned().await;
+        let files = read.await;
+        let look = move || {
+            let _turn = turn;
+            look(files)
+        };
+        tokio::task::spawn_blocking(look).await.ok()
+    });
+    looked.await.ok().flatten()
+}
+
 /// Looks into the profile for each extension: is it there, and is somebody signed in.
 ///
 /// An extension can write these files, so they may hold anything and may never end. The worker
@@ -797,9 +822,7 @@ async fn probe_extensions(
 ) {
     let unknown: Vec<ExtensionState> = rules.iter().map(Rule::unprobed).collect();
     let wait = state.desktops.probe_wait.unwrap_or(PROBE_WAIT);
-    let looked = tokio::time::timeout(wait, async {
-        // The look keeps its turn until it really ends, also when nobody waits for it any more.
-        let turn = state.desktops.probing.clone().lock_owned().await;
+    let read_all = async {
         let read = async |path: &str| {
             let file = state
                 .docker
@@ -822,16 +845,16 @@ async fn probe_extensions(
             };
             files.push((rule, store));
         }
-        let look = move || {
-            let _turn = turn;
-            files
-                .iter()
-                .map(|(rule, store)| probe(rule, preferences.archive(), store.archive(), now()))
-                .collect()
-        };
-        tokio::task::spawn_blocking(look).await.ok()
-    });
-    let found = looked.await.ok().flatten().unwrap_or(unknown);
+        (preferences, files)
+    };
+    let look = |(preferences, files): (Read, Vec<(Rule, Read)>)| -> Vec<ExtensionState> {
+        files
+            .iter()
+            .map(|(rule, store)| probe(rule, preferences.archive(), store.archive(), now()))
+            .collect()
+    };
+    let found = in_turn(&state.desktops.probing, wait, read_all, look).await;
+    let found = found.unwrap_or(unknown);
     state.desktops.live(id, |live| {
         live.extensions = found;
         live.probed_at = Some(Instant::now());
@@ -1153,4 +1176,34 @@ fn free_id(taken: &BTreeMap<InstanceId, Saved>) -> InstanceId {
         .chain((2..).filter_map(|n| InstanceId::new(format!("browser-{n}")).ok()))
         .find(|id| !taken.contains_key(id))
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A look that is stuck costs the next ones their answer and not more: none of them starts
+    /// beside it, and none waits longer than its own limit.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_stuck_look_keeps_its_turn_until_it_ends() {
+        let turns = Arc::new(tokio::sync::Mutex::new(()));
+        let wait = Duration::from_millis(100);
+        let (release, stuck) = std::sync::mpsc::channel::<()>();
+        let first = in_turn(&turns, wait, async {}, move |()| stuck.recv().is_ok());
+        assert_eq!(first.await, None);
+
+        let started = Instant::now();
+        let next = (0..20).map(|_| {
+            let turns = turns.clone();
+            tokio::spawn(async move { in_turn(&turns, wait, async {}, |()| ()).await })
+        });
+        for next in next.collect::<Vec<_>>() {
+            assert_eq!(next.await.unwrap(), None, "a second look ran beside it");
+        }
+        assert!(started.elapsed() < Duration::from_secs(5));
+
+        release.send(()).unwrap();
+        let after = in_turn(&turns, Duration::from_secs(20), async {}, |()| "looked");
+        assert_eq!(after.await, Some("looked"));
+    }
 }

@@ -186,7 +186,13 @@ async fn real_companion_operations_satisfy_3x_parity() {
             "companion op GET {path} content-type mismatch"
         );
         let body_bytes = to_bytes(resp.into_body(), 8 * 1024 * 1024).await.unwrap();
-        let actual_body: Value = serde_json::from_slice(&body_bytes).unwrap();
+        let mut actual_body: Value = serde_json::from_slice(&body_bytes).unwrap();
+        if path.starts_with("/api/services") {
+            // 4.1 adds this block to the services with a browser extension. 3.x has none.
+            for service in actual_body.as_array_mut().into_iter().flatten() {
+                service.as_object_mut().unwrap().remove("browser_extension");
+            }
+        }
         assert_eq!(
             &actual_body, expected_body,
             "companion op GET {path} body mismatch against recorded 3.x response"

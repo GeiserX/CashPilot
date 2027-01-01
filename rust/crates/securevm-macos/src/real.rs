@@ -299,7 +299,8 @@ impl ProofNet for RealNet {
     fn send_control(&self, port: u16, token: &str) {
         let addr = std::net::SocketAddr::from((Ipv4Addr::LOCALHOST, port));
         if let Ok(mut c) = TcpStream::connect_timeout(&addr, Duration::from_secs(2)) {
-            let _ = writeln!(c, "{token}-control/tcp");
+            // One write: the canary reads once, so a line sent in pieces can be cut.
+            let _ = c.write_all(format!("{token}-control/tcp\n").as_bytes());
         }
         if let Ok(u) = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)) {
             let _ = u.send_to(format!("{token}-control/udp\n").as_bytes(), addr);

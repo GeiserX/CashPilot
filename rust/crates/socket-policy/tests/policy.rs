@@ -15,7 +15,7 @@ fn embedded_policy_matches_shipped_digest_and_compose_block() {
     let got_digest = digest().expect("compute digest");
 
     // Must match the exact 16-hex-char fingerprint of the current catalog policy.
-    assert_eq!(got_digest, "add9e5a7e63d5f78");
+    assert_eq!(got_digest, "d31366bac61f55b5");
 
     // Must match reading services/ from disk identically.
     let from_disk = policy_from_dir(&repo_root().join("services"), Profile::Default).unwrap();

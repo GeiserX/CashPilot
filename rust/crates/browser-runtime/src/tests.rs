@@ -184,6 +184,27 @@ fn only_a_browser_gets_the_browser_profile() {
     assert!(with(json!(["no-new-privileges:true", "seccomp=builtin"])).is_ok());
     assert!(with(Value::Null).is_ok());
     assert!(refuse_browser_profile(&json!({"HostConfig": {}})).is_ok());
+
+    // Docker reads a key in any case.
+    let profile = format!("seccomp={BROWSER_SECCOMP_PROFILE}");
+    for (host, option) in [
+        ("hostconfig", "securityopt"),
+        ("HOSTCONFIG", "SecurityOpt"),
+        ("HostConfig", "SECURITYOPT"),
+        ("Ho\u{17f}tConfig", "\u{17f}ecurityOpt"),
+    ] {
+        let body = json!({ host: { option: [&profile] } });
+        assert!(refuse_browser_profile(&body).is_err(), "{host}.{option}");
+        let plain = json!({ host: { option: ["no-new-privileges:true"] } });
+        assert!(refuse_browser_profile(&plain).is_ok(), "{host}.{option}");
+    }
+    // Twice, also when neither one asks for the profile.
+    for body in [
+        json!({"HostConfig": {}, "hostConfig": {}}),
+        json!({"HostConfig": {"SecurityOpt": [], "securityOpt": []}}),
+    ] {
+        assert!(refuse_browser_profile(&body).is_err(), "{body}");
+    }
 }
 
 #[test]

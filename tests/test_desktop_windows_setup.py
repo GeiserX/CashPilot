@@ -189,7 +189,15 @@ def test_the_old_entry_comes_back_with_every_value():
 
 def test_the_copies_are_ended_and_looked_for_again():
     stop = " ".join(block("!macro StopInstalledCopies", "!macroend"))
-    for part in ("foreach ($$look in 0, 1)", "$$f -ieq $$p", "$$c.Kill()", "$$r = 3", "$$r = 4", "exit $$r"):
+    for part in (
+        "!insertmacro StopTimeLeft 30000 !insertmacro PowerShell $R8",
+        "foreach ($$look in 0, 1)",
+        "if ($$look -eq 0) { $$ms = 1000; if ($$f -ieq $$p) { try { $$c.Kill(); $$ms = 10000 } catch { } }",
+        "elseif ($$f) { continue }; try { [void]$$c.WaitForExit($$ms) } catch { }",
+        "elseif ($$f -ieq $$p) { $$r = 3 } elseif (-not $$f -and $$r -eq 0) { $$r = 4 }",
+        "exit $$r",
+        'FileWrite $2 "$0"',
+    ):
         assert part in stop, f"the stop lost {part}"
 
 
@@ -262,14 +270,36 @@ def test_the_new_files_take_their_place_only_when_they_are_whole():
         f"!insertmacro PutInPlace {PROGRAM}",
         f"!insertmacro PutInPlace {UNINSTALLER}",
         "!insertmacro PutBackAndGiveUp",
-        'Delete "$INSTDIR\\${PRODUCT_EXECUTABLE}.${KEPT}"',
-        'Delete "$INSTDIR\\uninstall.exe.${KEPT}"',
+        f"!insertmacro DeleteKept {PROGRAM}",
+        f"!insertmacro DeleteKept {UNINSTALLER}",
         "SetErrorLevel 0",
     )
     assert own[-1] == "SetErrorLevel 0"
     # Directly after the check, so that nobody starts the old program in between.
     check = own.index('!insertmacro StopIfStillInUse "$(STILLRUNNING)"')
     assert own[check + 1 : check + 3] == ["!insertmacro TidyUp", f"!insertmacro PutInPlace {PROGRAM}"]
+
+
+def test_both_sections_retry_only_the_kept_files_and_can_leave_them_behind():
+    assert block("!macro DeleteKept NAME", "!macroend") == [
+        "${For} $3 1 4",
+        "ClearErrors",
+        'Delete "$INSTDIR\\${NAME}.${KEPT}"',
+        "${IfNot} ${Errors}",
+        "${OrIf} $3 == 4",
+        "${ExitFor}",
+        "${EndIf}",
+        "Sleep 500",
+        "${Next}",
+        "ClearErrors",
+    ]
+    after(
+        block('Section "uninstall"', "SectionEnd"),
+        'Delete "$INSTDIR\\${PRODUCT_EXECUTABLE}"',
+        f"!insertmacro DeleteKept {PROGRAM}",
+        f"!insertmacro DeleteKept {UNINSTALLER}",
+        'Delete "$INSTDIR\\uninstall.exe"',
+    )
 
 
 def test_the_setup_reads_the_entry_before_it_says_that_it_is_installed():
@@ -364,6 +394,22 @@ def test_giving_up_says_why_and_ends_with_a_code():
         assert all("{dir}" in text if key == "fileBlocked" else "CashPilotClub" in text for text in texts)
 
 
+def test_windows_holds_the_kept_program_until_after_the_first_delete():
+    check = (WINDOWS / "installer_check.ps1").read_text(encoding="utf-8")
+    case = check.split("function Check-BrieflyHeldProgram {", 1)[1].split("\n}", 1)[0]
+    after(
+        [line.strip() for line in case.splitlines()],
+        "$p, $staged = Start-SetupThatStopsHalfway",
+        """$held = [IO.File]::Open("$exe.$kept", 'Open', 'Read', 'Read')""",
+        "finally { if ($staged) { $staged.Dispose() } }",
+        'try { [IO.File]::Delete("$exe.$kept") }',
+        "Start-Sleep -Milliseconds 1000",
+        "finally { $held.Dispose() }",
+        "Check-Installed",
+        "Check-NewFiles",
+    )
+
+
 def test_windows_runs_the_setup_against_a_copy_that_cannot_be_replaced():
     check = (WINDOWS / "installer_check.ps1").read_text(encoding="utf-8")
     assert re.search(r"(?m)^ +Check-CannotReplace\n +Install-App\n +Check-Installed\n +Check-NewFiles$", check)
@@ -376,6 +422,10 @@ def test_windows_runs_the_setup_against_a_copy_that_cannot_be_replaced():
         "        Check-EntryBlocked\n",
         "        Check-SecondFileBlocked\n",
         "        Check-NewFiles\n        Check-TwoSetups\n",
+        " {\n        Check-BrieflyHeldProgram\n",
+        'Check ($got -eq 68) "${what}: it exits 68 (got $got)"',
+        "$env:CPD_SETUP_CHECK_STOP = '1'",
+        "StopInstalledCopies returned $stopCode",
         " {\n        Check-Interrupted\n",
         " {\n        Check-InterruptedThenRefused\n",
         " {\n        Check-FinishedThenRefused\n",

@@ -34,7 +34,14 @@ PLAIN_NOTES = "### Features\n\n- A new card\n\n### Fixes\n\n- Stop a crash\n"
 
 
 def _release(tag, body=PLAIN_NOTES, **extra):
-    return {"tag_name": tag, "body": body, "draft": False, "prerelease": False, **extra}
+    return {
+        "tag_name": tag,
+        "html_url": f"https://github.com/GeiserX/CashPilot/releases/tag/{tag}",
+        "body": body,
+        "draft": False,
+        "prerelease": False,
+        **extra,
+    }
 
 
 def _reply(url, payload, status=200):
@@ -51,7 +58,7 @@ def _client(*outcomes):
 def _known(latest, releases, running):
     """state() for `running` after a newest-release fetch and a list fetch."""
     client = _client(
-        _reply(update_check.LATEST_URL, {"tag_name": latest}),
+        _reply(update_check.LATEST_URL, _release(latest)),
         _reply(update_check.RELEASES_URL, releases),
     )
     with (
@@ -132,6 +139,10 @@ class TestTheSecurityHeading:
     def test_no_security_section_is_found(self, body):
         assert update_check._security_tags_from([_release("v3.8.0", body)]) == ()
 
+    def test_a_mixed_repository_list_is_unknown(self):
+        other = _release("v9.9.9", SECURITY_NOTES, url="https://api.github.com/repos/Other/CashPilot/releases/1")
+        assert update_check._security_tags_from([_release("v3.8.0"), other]) is None
+
     def test_a_reply_that_is_not_a_list_is_unknown(self):
         assert update_check._security_tags_from({"message": "API rate limit exceeded"}) is None
 
@@ -153,7 +164,7 @@ class TestAFailedListLeavesTheRestAlone:
         ],
     )
     def test_the_newest_release_still_updates_and_nothing_claims_a_security_fix(self, failure):
-        assert self._run(_client(_reply(update_check.LATEST_URL, {"tag_name": "v3.8.0"})), "refresh") == "v3.8.0"
+        assert self._run(_client(_reply(update_check.LATEST_URL, _release("v3.8.0"))), "refresh") == "v3.8.0"
         assert self._run(_client(failure), "refresh_security") is None  # never raises
         with patch.dict("os.environ", {"CASHPILOT_VERSION": "3.7.0"}, clear=False):
             state = update_check.state()
@@ -200,8 +211,8 @@ def _page(url, releases, next_url=None):
     return httpx.Response(200, json=releases, headers=headers, request=httpx.Request("GET", url))
 
 
-PAGE_2 = "https://api.github.com/repositories/1/releases?per_page=100&page=2"
-PAGE_3 = "https://api.github.com/repositories/1/releases?per_page=100&page=3"
+PAGE_2 = "https://api.github.com/repositories/1191597368/releases?per_page=100&page=2"
+PAGE_3 = "https://api.github.com/repositories/1191597368/releases?per_page=100&page=3"
 
 
 class TestTheListIsReadPastItsFirstPage:
@@ -243,6 +254,12 @@ class TestTheListIsReadPastItsFirstPage:
     def test_a_next_link_off_the_github_api_is_not_followed(self):
         client = _client(_page(update_check.RELEASES_URL, [_release("v3.8.0")], "https://evil.example/releases?page=2"))
         assert self._security(client)["security"] is False
+        assert client.get.await_count == 1
+
+    def test_a_next_link_to_another_github_repository_is_not_followed(self):
+        next_url = "https://api.github.com/repositories/999/releases?page=2"
+        client = _client(_page(update_check.RELEASES_URL, [_release("v3.8.0")], next_url))
+        self._security(client)
         assert client.get.await_count == 1
 
     def test_the_read_stops_at_the_page_cap(self):
