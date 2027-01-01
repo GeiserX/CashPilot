@@ -3,7 +3,7 @@ name: Browser review proof
 # Never merge. Only for the branch that proves the fixes of the browser review.
 on:
   push:
-    # The second one starts no other workflow, and only the job for block C.
+    # The second one starts no other workflow, and only the jobs for blocks C and D.
     branches: ["rust/ci-browser-review-**", "proof/browser-review-c-**"]
 
 concurrency:
@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        block: ${{ fromJSON(startsWith(github.ref_name, 'proof/') && '["c"]' || '["b","c"]') }}
+        block: ${{ fromJSON(startsWith(github.ref_name, 'proof/') && '["c","d"]' || '["b","c","d"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:

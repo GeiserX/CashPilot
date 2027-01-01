@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Never merge. Runs each new test on the fixed code, where it must pass, and on the code without
 # its fix, where exactly this test must fail. A build that fails proves nothing and is an error.
-# Usage: prove-browser-review.sh <b|c> [breaks]. With "breaks" it builds nothing and only shows
+# Usage: prove-browser-review.sh <b|c|d> [breaks]. With "breaks" it builds nothing and only shows
 # what each break changes. Commit first: the clean-up after a break takes every change back.
 set -uo pipefail
-block=${1:?b or c} only=${2:-}
+block=${1:?b, c or d} only=${2:-}
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "commit your changes first"; exit 1; }
 cd "$(git rev-parse --show-toplevel)/rust" || exit 1
 bad=0
@@ -122,5 +122,18 @@ BREAK="edit $DESKTOPS/limits.rs 's/>= MAX_BROWSERS as i64/== i64::MAX/'"
 prove "without the count" cashpilot-server --lib -- a_worker_gets_twenty_browsers_and_the_unconfirmed_ones_count
 BREAK="edit $DESKTOPS/limits.rs 's/if wanted.contains\\(slug\\)/if false/'"
 prove "without the look for a second one" cashpilot-server --lib -- an_extension_that_is_named_many_times_is_kept_once
+fi
+
+if [ "$block" = d ]; then
+# A worker on a full disk.
+STORE=crates/store-worker/src/lib.rs
+BREAK="edit $STORE 's/is_ok_and\\(\\|recorded\\| recorded.trim\\(\\) == now\\)/is_ok_and(|_| false)/'"
+prove "with a write at each start" cashpilot-store-worker --test full_disk -- a_restart_on_a_full_disk_starts_the_worker
+BREAK="edit $STORE 's/(        )(create_pre_upgrade_backup\\(&BackupSpec::worker\\(data_dir, PRE_4_0_BACKUP_NAME\\), lock\\))\\?;/\$1let _ = \$2;/; s/(PRE_4_1_BACKUP_NAME\\), lock\\))\\?;/\$1.unwrap_or(BackupOutcome::AlreadyExists);/; s/atomic_write_synced\\(&path, now.as_bytes\\(\\), 0o600\\)\\?;/let _ = atomic_write_synced(&path, now.as_bytes(), 0o600);/'"
+prove "without the stop when the snapshot fails" cashpilot-store-worker --test full_disk -- a_first_start_on_a_full_disk_is_refused
+BREAK="edit $STORE 's/Ok\\(recorded.trim\\(\\) == live_seal\\(data_dir\\)\\?\\)/Ok(!recorded.is_empty())/'"
+prove "without the comparison of the seal" cashpilot-store-worker --test full_disk -- a_key_from_an_older_worker_still_makes_the_snapshot_stale
+BREAK="edit $STORE 's/\"\\{path\\} cannot be read/\"A file cannot be read/'"
+prove "without the name of the file" cashpilot-store-worker --test full_disk -- a_file_that_cannot_be_read_is_named_with_the_repair
 fi
 exit $bad
