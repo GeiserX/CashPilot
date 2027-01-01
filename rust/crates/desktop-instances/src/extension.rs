@@ -51,7 +51,9 @@ pub enum AuthState {
     Expired,
     LoggedOut,
     /// The profile does not say, or could not be read. Never shown as signed in or signed out.
+    /// Also the answer for a later worker's word.
     #[default]
+    #[serde(other)]
     Unknown,
 }
 
@@ -84,7 +86,8 @@ pub struct Provider {
     /// `None` counts as [`TermsState::NotAddressed`].
     #[serde(default)]
     pub terms: Option<ProviderTerms>,
-    /// One for each household (the same public internet address).
+    /// What the catalog says: one for each household (the same public internet address). Ask
+    /// [`Provider::limited_to_one`], which also holds when the terms do not allow servers.
     #[serde(default)]
     pub one_per_household: bool,
     /// The provider does not accept or does not pay for a VPN and a data centre connection.
@@ -93,11 +96,45 @@ pub struct Provider {
 }
 
 impl Provider {
+    /// The terms say yes, and there is a page and a date that show it.
     pub fn terms_allow_servers(&self) -> bool {
-        self.terms
-            .as_ref()
-            .is_some_and(|terms| terms.state == TermsState::AllowsServers)
+        self.terms.as_ref().is_some_and(|terms| {
+            terms.state == TermsState::AllowsServers
+                && is_web_page(&terms.source)
+                && is_date(&terms.checked_on)
+        })
     }
+
+    /// Only one may run in each household. Terms that do not allow servers need this limit,
+    /// whatever the catalog says.
+    pub fn limited_to_one(&self) -> bool {
+        self.one_per_household || !self.terms_allow_servers()
+    }
+}
+
+/// An https address with a host and no spaces.
+pub fn is_web_page(text: &str) -> bool {
+    let Some(rest) = text.strip_prefix("https://") else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    host.contains('.') && !text.contains(|c: char| c.is_whitespace() || c.is_control())
+}
+
+/// `2027-01-01`
+fn is_date(text: &str) -> bool {
+    let number = |range: std::ops::Range<usize>| -> u32 {
+        text.get(range)
+            .filter(|part| part.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(|part| part.parse().ok())
+            .unwrap_or(0)
+    };
+    text.len() == 10
+        && text.get(4..5) == Some("-")
+        && text.get(7..8) == Some("-")
+        && number(0..4) >= 2000
+        && (1..=12).contains(&number(5..7))
+        && (1..=31).contains(&number(8..10))
 }
 
 /// What the profile says about one extension. It carries no token, no cookie and no key.
@@ -183,16 +220,48 @@ mod tests {
 
     #[test]
     fn only_a_clear_yes_says_that_the_terms_allow_servers() {
-        let provider = |state: &str| -> Provider {
+        let read = |state: &str, source: &str, checked_on: &str| -> Provider {
             serde_json::from_value(serde_json::json!({
-                "terms": {"state": state, "source": "", "checked_on": ""}
+                "terms": {"state": state, "source": source, "checked_on": checked_on}
             }))
             .unwrap()
         };
+        let (page, date) = ("https://provider.example/terms", "2027-01-01");
+        let provider = |state: &str| read(state, page, date);
         assert!(provider("allows_servers").terms_allow_servers());
         assert!(!provider("not_addressed").terms_allow_servers());
         assert!(!provider("a_later_state").terms_allow_servers());
         assert!(!Provider::default().terms_allow_servers());
+        for source in [
+            "",
+            "http://provider.example",
+            "https://",
+            "https:///terms",
+            "https://a b.example",
+            "javascript:alert(1)",
+        ] {
+            let provider = read("allows_servers", source, date);
+            assert!(!provider.terms_allow_servers(), "{source:?}");
+            assert!(provider.limited_to_one(), "{source:?}");
+        }
+        for date in [
+            "",
+            "2027",
+            "2027-13-01",
+            "2027-01-00",
+            "01.01.2027",
+            "2027-1-011",
+        ] {
+            let provider = read("allows_servers", page, date);
+            assert!(!provider.terms_allow_servers(), "{date:?}");
+        }
+        // The limit: always when the terms leave it open, else as the catalog says.
+        assert!(provider("not_addressed").limited_to_one());
+        assert!(Provider::default().limited_to_one());
+        assert!(!provider("allows_servers").limited_to_one());
+        let mut asked = provider("allows_servers");
+        asked.one_per_household = true;
+        assert!(asked.limited_to_one());
     }
 
     #[test]
