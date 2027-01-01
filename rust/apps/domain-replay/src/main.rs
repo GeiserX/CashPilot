@@ -101,7 +101,8 @@ fn replay((kinds, cases): (Vec<String>, Cases)) -> Result<Value, Box<dyn std::er
 #[cfg(test)]
 fn compare_recording(change: impl FnOnce(&mut Value)) {
     let inputs = serde_json::from_str(include_str!("../../../compat/domain/inputs.json")).unwrap();
-    let (jobs, groups): (Vec<Value>, Vec<(Vec<String>, Value)>) =
+    type PolicyGroup = (Vec<String>, Value);
+    let (jobs, groups): (Vec<Value>, Vec<PolicyGroup>) =
         serde_json::from_str(include_str!("../../../compat/domain/expected.json")).unwrap();
     let mut expected = BTreeMap::new();
     for (names, decision) in groups {
