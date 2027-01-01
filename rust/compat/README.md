@@ -26,4 +26,3 @@ A successful reference job establishes reproducibility. Report candidate parity 
 - [Desktop collector replay](collectors-desktop/README.md) compares 28 provider responses against Go. Keep the four documented differences visible when changing a parser.
 - [Notification replay](notifications-http/README.md) and [payout replay](payout-http/README.md) compare 56 requests with the Python handlers. Each replay keeps state across requests in a disposable store.
 - [Server upgrades](upgrade-server/README.md) and [Desktop upgrades](upgrade-desktop/README.md) exercise the released database readers before and after migration. Neither gate runs an installer.
-- [Startup benchmark](bench/README.md) measures readiness, memory and the first accepted heartbeat on an isolated host. Compare the same workload and image configuration before drawing conclusions about Rust.

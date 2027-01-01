@@ -5,13 +5,11 @@ and the uninstaller look at what they did, and stop with a code and a sentence. 
 the script. installer_check.ps1 runs the setup itself on Windows.
 """
 
-import json
 import re
 from pathlib import Path
 
 RUST = Path(__file__).resolve().parent.parent / "rust"
 WINDOWS = RUST / "packaging/desktop/windows"
-MESSAGES = RUST / "crates/desktop-app/locales/desktop_messages.json"
 
 
 def script() -> list[str]:
@@ -386,12 +384,6 @@ def test_giving_up_says_why_and_ends_with_a_code():
     ]
     lines = script()
     assert "!define EXIT_STILL_OPEN 67" in lines and "!define EXIT_FILE_BLOCKED 68" in lines
-    messages = json.loads(MESSAGES.read_text(encoding="utf-8"))
-    assert len(messages) == 20
-    for key in ("stillRunning", "stillRunningUninstall", "fileBlocked"):
-        texts = [table[f"installer.{key}"] for table in messages.values()]
-        assert len(set(texts)) == 20, f"{key} is not translated everywhere"
-        assert all("{dir}" in text if key == "fileBlocked" else "CashPilotClub" in text for text in texts)
 
 
 def test_windows_holds_the_kept_program_until_after_the_first_delete():

@@ -1,4 +1,4 @@
-//! Write the Windows installer's `i18n.nsh` from the Desktop locale file (L27, Go
+//! Write the Windows installer's `i18n.nsh` from the embedded Desktop messages (L27, Go
 //! `cmd/i18nnsis`). From any folder:
 //!
 //! ```sh
@@ -10,7 +10,7 @@
 
 use std::process::ExitCode;
 
-use cashpilot_desktop_shell::nsis::{find_workspace, generate_from_json, parse_args};
+use cashpilot_desktop_shell::nsis::{find_workspace, parse_args, render};
 
 fn main() -> ExitCode {
     // The defaults hang off the workspace found from here, from the repository root,
@@ -25,10 +25,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let want = match std::fs::read_to_string(&opts.locales)
-        .map_err(|e| format!("{}: {e}", opts.locales.display()))
-        .and_then(|json| generate_from_json(&json))
-    {
+    let want = match render(opts.locales.as_deref()) {
         Ok(text) => text,
         Err(err) => {
             eprintln!("desktop-nsis-i18n: {err}");
