@@ -527,7 +527,7 @@ mod tests {
         let temp = tempfile::tempdir()?;
         let dir = temp.path();
         fs::create_dir_all(dir.join("docs/guides"))?;
-        fs::write(dir.join("zensical.toml"), config)?;
+        fs::write(dir.join("zensical.toml"), config.replace('\n', "\r\n"))?;
         fs::write(dir.join("docs/guides/index.md"), "stale")?;
         for slug in ["honeygain", "iproyal", "traffmonetizer"] {
             let p = format!("docs/guides/{slug}.md");
@@ -536,6 +536,10 @@ mod tests {
         }
         assert!(!nav(dir, &c, true)?);
         assert!(nav(dir, &c, false)?);
+        assert!(nav(dir, &c, true)?);
+        let generated = dir.join("docs/guides/index.md");
+        assert_eq!(fs::read(&generated)?, index.as_bytes());
+        fs::write(generated, index.replace('\n', "\r\n"))?;
         assert!(nav(dir, &c, true)?);
         for slug in ["honeygain", "iproyal", "traffmonetizer"] {
             let p = format!("docs/guides/{slug}.md");
