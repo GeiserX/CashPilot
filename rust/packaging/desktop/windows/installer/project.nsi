@@ -113,7 +113,7 @@ UninstPage custom un.OptionsPage un.OptionsPageLeave
 !insertmacro MUI_UNPAGE_INSTFILES
 
 # Every language NSIS has of the 20 the app ships, and the installer's own strings
-# in each, from rust/crates/desktop-app/locales/desktop_messages.json
+# in each, from the messages compiled into the Desktop app
 # (cargo run -p cashpilot-desktop-shell --bin desktop-nsis-i18n). NSIS picks the
 # Windows display language, and English when it has no match.
 !include "${__FILEDIR__}\i18n.nsh"
