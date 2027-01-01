@@ -1424,7 +1424,7 @@ html:has(.modal-overlay.open) { overflow: hidden; }
 
 /* Custom services: the catalog section and the editor's variable rows. */
 .custom-services { margin: 0 0 20px; }
-.custom-services-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.custom-services-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 .custom-env-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto auto; gap: 8px; align-items: center; margin-bottom: 6px; }
 .custom-env-secret { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: var(--fs-1); }
 .custom-service-banner .sd-actions { margin-top: 8px; }
