@@ -375,13 +375,13 @@ check("RULE 6: Linux says why the other earners stay here", lxRows.includes("dat
 check("RULE 6: macOS has no allowlist line", !renderSecureVM(base({ apps: [app()] }), { now }).includes("data-securevm-others-stay"));
 check("RULE 6: a Linux VM row's host choice takes it out",
   lxRow(lxRows, "repocket").includes(`data-securevm-place="host" data-slug="repocket">${t("securevm.linux.takeOut")}<`), lxRow(lxRows, "repocket"));
-const lxOff = lxRow(renderSecureVM(linux({ apps: [
+const lxGone = lxRow(renderSecureVM(linux({ apps: [
   app({ slug: "proxylite", name: "ProxyLite", placement: "vm", installed: "yes", running: "yes", canVm: false, locked: t("go.linuxvm.termsUnclear") }),
 ] }), { now }), "proxylite");
 check("RULE 6: a Linux VM row that is no longer on offer says why, and only leaves",
-  lxOff.includes("data-securevm-locked") && lxOff.includes("no longer offered for the Secure VM") &&
-  lxOff.includes(`data-securevm-place="host" data-slug="proxylite">${t("securevm.linux.takeOut")}<`) &&
-  /data-securevm-place="vm" data-slug="proxylite" disabled/.test(lxOff), lxOff);
+  lxGone.includes("data-securevm-locked") && lxGone.includes("no longer offered for the Secure VM") &&
+  lxGone.includes(`data-securevm-place="host" data-slug="proxylite">${t("securevm.linux.takeOut")}<`) &&
+  /data-securevm-place="vm" data-slug="proxylite" disabled/.test(lxGone), lxGone);
 check("RULE 6: macOS keeps This computer on a VM row",
   renderSecureVM(base({ apps: [app({ placement: "vm" })] }), { now }).includes(`data-securevm-place="host" data-slug="grass">${t("securevm.host")}<`));
 check("RULE 6: Linux never starts an earner here from the page",
