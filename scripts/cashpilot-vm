@@ -684,13 +684,19 @@ ns_ready() {
 # under it. A cut never waits for the lock with the tap up: when the lock is
 # busy, the tap goes down first, without it, and only then does link_cut
 # wait. A lock that cannot be had at all leaves the tap down, but that is no
-# cut the caller may change anything under, so this fails.
+# cut the caller may change anything under, so this fails. When neither the mark
+# nor the count can be written there, a pass that is under way would not see
+# this cut, so the guest is killed, as guest_cut_now does.
 link_cut() {
-  local rc=0
+  local rc=0 told=0
   if [ "$LINK_LOCKED" != 1 ] && ! link_trylock; then
     tap_lower_now || true
-    cut_mark || true
-    cuts_move || true
+    ! cut_mark || told=1
+    ! cuts_move || told=1
+    if [ "$told" = 0 ]; then
+      log "the cut could not be recorded, so the guest is stopped"
+      guest_kill || log "FAILED: the guest could not be stopped"
+    fi
     raise_leave
     if ! link_lock; then
       log "the fence lock could not be taken; the guest's link was set down without it"
@@ -2457,6 +2463,10 @@ guest_cut_now() {
 # and the guard's result and the page say failed. $2: the tap, $3: the guest
 # (empty: as it was), $4: the tap before the cut, when the caller read it. Else
 # the guard's last result says whether the guest was connected.
+# A mark and a count that cannot be written are not enough here for a kill:
+# guest_cut_now sees to that itself, and after a network change or the end of the
+# watcher the network event count and the network itself refuse the raise of a
+# pass that is under way (guard_pass_current).
 cut_tell() {
   local st="" guest=${3:-}
   cut_mark || true
@@ -3892,7 +3902,8 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=-$BIN sleep
 ExecStop=-$BIN wake
-TimeoutStartSec=$((CUT_LIMIT + 30))
+# The cut, and once more when its hold is gone after it.
+TimeoutStartSec=$((2 * CUT_LIMIT + 30))
 TimeoutStopSec=$((GUARD_LIMIT + 30))
 
 [Install]

@@ -12445,7 +12445,7 @@ grep '^ExecStopPost=' "$UNIT_DIR/cashpilot-vm-guard.service" | sed "s|$BIN|BIN|"
     # Two passes, what follows each of them, and the cut.
     assert limit["guard TimeoutStartSec"] >= 2 * (guard + 5 + after + 5) + cut + 20
     assert limit["guard TimeoutStopSec"] >= cut + 20, "guard-stopped runs in it"
-    assert limit["sleep TimeoutStartSec"] >= cut + 20
+    assert limit["sleep TimeoutStartSec"] >= 2 * cut + 20, "the cut comes twice when its hold goes away"
     assert limit["sleep TimeoutStopSec"] >= guard + 20 and limit["TimeoutStartSec"] == 215
     assert "ExecStopPost=-BIN guard-stopped" in out
 
@@ -13472,3 +13472,48 @@ main netwatch-stop; echo "$(cat "$T/tap") [$(net_events_read)]"
 """
     )
     assert _ok(_desktop(body)).strip() == "down []"
+
+
+# A pass that checked network A is under way. A cut comes that can write neither
+# its mark nor its count, and then the run folder takes writes again.
+_UNTOLD = (
+    _FAILING
+    + r"""
+eval "real_move() $(declare -f cuts_move | tail -n +2)"
+cut_mark() { [ "${CUTTING:-}" != 1 ]; }; cuts_move() { [ "${CUTTING:-}" != 1 ] && real_move; }
+write_status() { :; }; echo A >"$T/net"; path_inputs() { cat "$T/net"; }; echo A >"$RUN_DIR/path.inputs"
+"""
+)
+
+
+@needs_flock
+@pytest.mark.parametrize("case", ["net-changed", "net-changed-and-back", "netwatch-stop"])
+def test_a_network_cut_that_cannot_be_counted_is_not_undone_by_a_pass(case):
+    # The network the pass checked, or the watcher's event count, no longer match.
+    body = (
+        _UNTOLD
+        + r"""
+DESKTOP=1; echo "ab 1" >"$RUN_DIR/net.events"; cuts_note; PASS_INPUTS=A; PASS_EVENTS="ab 1"; link_lock
+case "$1" in
+  netwatch-stop) ( LINK_LOCKED=0; exec 8>&-; CUTTING=1; main netwatch-stop ) ;;
+  *) echo "ab 2" >"$RUN_DIR/net.events"; echo B >"$T/net"
+    ( LINK_LOCKED=0; exec 8>&-; CUTTING=1; main net-changed ) >/dev/null 2>&1 || true
+    if [ "$1" = net-changed ]; then echo "ab 1" >"$RUN_DIR/net.events"; else echo A >"$T/net"; fi ;;
+esac
+echo "$(cat "$T/tap") $(cuts_current && echo unseen || echo seen)"; rc=0; guard_raise || rc=$?; echo "$rc $(cat "$T/tap")"
+"""
+    )
+    assert _ok(_desktop(body, case)).splitlines() == ["down unseen", "2 down"]
+
+
+@needs_flock
+def test_a_cut_without_the_lock_that_cannot_be_counted_stops_the_guest():
+    # Nothing else holds the link down here: the pass would connect the guest.
+    body = (
+        _UNTOLD
+        + r"""
+cuts_note; link_lock; flock() { [ "$1 $2" != "-w 30" ] || set -- -w 1 "$3"; command flock "$@"; }
+( LINK_LOCKED=0; exec 8>&-; CUTTING=1; link_cut ) || echo failed; cat "$T/tap" "$T/calls"
+"""
+    )
+    assert _ok(_desktop(body)).split() == ["failed", "down", "killed"]
