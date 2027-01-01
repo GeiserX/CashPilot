@@ -50,7 +50,8 @@ When another worker does not answer, the server uses the address it reported las
 household, or with an unknown address, it refuses a new extension until that worker is back or
 removed, because the worker may have the device already.
 
-An address that changes later stops nothing.
+An address that changes later stops nothing. Each browser concerned then shows a warning on the
+page.
 
 ## Going back to 4.0
 

@@ -77,6 +77,7 @@ impl DesktopRuntime for Worker {
             security: None,
             chrome_version: None,
             update_available: false,
+            warnings: Vec::new(),
         };
         self.0.lock().unwrap().insert(id, one.clone());
         Ok(one)
@@ -218,10 +219,22 @@ impl Server {
         path: &str,
         body: Value,
     ) -> (StatusCode, Value) {
+        self.ask_in("en", session, method, path, body).await
+    }
+
+    async fn ask_in(
+        &self,
+        language: &str,
+        session: &str,
+        method: Method,
+        path: &str,
+        body: Value,
+    ) -> (StatusCode, Value) {
         let request = Request::builder()
             .method(method)
             .uri(format!("/api/workers/{path}"))
             .header("host", "cashpilot.test")
+            .header("accept-language", language)
             .header("origin", "http://cashpilot.test")
             .header("cookie", format!("cashpilot_session={session}"))
             .header("content-type", "application/json")
@@ -348,7 +361,7 @@ async fn teneo_never_gets_a_proxy() {
         let (status, why) = server.ask(&server.writer, method, path, body).await;
         assert_eq!(status, StatusCode::CONFLICT, "{why}");
         let why = why["detail"].as_str().unwrap();
-        assert!(why.contains("only a home connection"), "{why}");
+        assert!(why.contains("needs your home connection"), "{why}");
     };
     let body = json!({ "name": "Chrome", "route": proxy, "extensions": ["teneo"] });
     refused(Method::POST, "1/desktops", body).await;
@@ -365,4 +378,48 @@ async fn teneo_never_gets_a_proxy() {
     assert_eq!(made.0, StatusCode::CREATED, "{}", made.1);
     let body = json!({ "extensions": ["teneo"] });
     refused(Method::PUT, "1/desktops/browser-2/extensions", body).await;
+}
+
+/// Nothing stops when two homes turn out to be one. Each page says so.
+#[tokio::test]
+async fn a_shared_address_found_later_shows_as_a_warning_on_both_browsers() {
+    let server = Server::new(vec![(ours().1, Some(HOME)), (ours().1, Some(AWAY))]).await;
+    let warnings = async |worker: i64| {
+        let path = format!("{worker}/desktops");
+        let all = server.ask(&server.writer, Method::GET, &path, Value::Null);
+        all.await.1[0]["warnings"].clone()
+    };
+    for worker in [1, 2] {
+        let (status, why) = server.create(worker, "grass").await;
+        assert_eq!(status, StatusCode::CREATED, "{why}");
+    }
+    assert_eq!(
+        (warnings(1).await, warnings(2).await),
+        (json!([]), json!([]))
+    );
+    server.store.with_connection(|db| {
+        let info = json!({ "egress_ip": HOME }).to_string();
+        db.execute("UPDATE workers SET system_info = ?1 WHERE id = 2", [info])
+            .unwrap();
+    });
+    for (worker, other) in [(1, "box-2"), (2, "box-1")] {
+        let said = warnings(worker).await;
+        assert_eq!(said.as_array().unwrap().len(), 1, "{said}");
+        assert!(said[0].as_str().unwrap().contains(other), "{said}");
+    }
+}
+
+#[tokio::test]
+async fn a_refusal_is_in_the_language_of_the_page() {
+    let server = Server::new(vec![(ours().1, Some(HOME))]).await;
+    let proxy = json!({ "via": "proxy", "proxy_id": 7 });
+    let body = json!({ "name": "Chrome", "route": proxy, "extensions": ["teneo"] });
+    let asked = server.ask_in("es", &server.writer, Method::POST, "1/desktops", body);
+    let (status, why) = asked.await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let spanish: Value =
+        serde_json::from_str(include_str!("../../../../app/i18n/es.json")).unwrap();
+    let text = spanish["desktops.terms.proxy_refused"].as_str().unwrap();
+    assert!(!text.contains("home connection"));
+    assert_eq!(why["detail"], text.replace("{name}", "Teneo Protocol"));
 }

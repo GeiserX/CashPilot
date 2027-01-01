@@ -797,6 +797,7 @@ impl Runtime {
                 .as_ref()
                 .and_then(|c| label(c, LABEL_CHROME_VERSION))
                 .map(str::to_owned),
+            warnings: Vec::new(),
             update_available: created_from
                 .is_some_and(|used| image(state).is_ok_and(|newest| newest != used)),
             name: saved.name,

@@ -15,12 +15,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use cashpilot_desktop_instances::{DesktopInstance, InstanceId, InstanceStatus, Provider, Route};
-use cashpilot_desktop_instances_api::RuntimeError;
+use cashpilot_desktop_instances_api::{
+    HOUSEHOLD_ADDRESS_UNKNOWN, HOUSEHOLD_ADDRESSES_UNKNOWN, HOUSEHOLD_BROWSER, HOUSEHOLD_CONTAINER,
+    HOUSEHOLD_REFUSED, HOUSEHOLD_SAME_ADDRESS, HOUSEHOLD_SILENT, PROXY_REFUSED, RuntimeError,
+};
 use cashpilot_store_server::ServerStore;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::say;
 use crate::ip_checks::public_exit_ip;
 use crate::s6a_support::{container_slug, proxied_entries};
 
@@ -199,7 +203,7 @@ fn household_problem(
         .iter()
         .find(|worker| worker.id == worker_id)
         .and_then(|worker| worker.address);
-    let mut silent = None;
+    let mut silent: Option<String> = None;
     for other in &workers {
         let same = mine
             .zip(other.address)
@@ -207,49 +211,50 @@ fn household_problem(
         let why_one = match same {
             _ if other.id == worker_id => String::new(),
             Some(false) => continue,
-            Some(true) => " They share one public address.".to_owned(),
+            Some(true) => say(HOUSEHOLD_SAME_ADDRESS, json!({})),
             None => {
-                let without_ipv4: Vec<String> = workers
+                let mut without_ipv4 = workers
                     .iter()
                     .filter(|one| one.id == worker_id || one.id == other.id)
                     .filter(|one| !matches!(one.address, Some(Address::V4(_))))
-                    .map(|one| format!("on {}", one.name))
-                    .collect();
-                format!(
-                    " Their public addresses are not known or cannot be compared, so they count \
-                     as one household. If they are in different homes, set CASHPILOT_EGRESS_IP \
-                     {} to that worker's public IPv4 address.",
-                    without_ipv4.join(" and ")
-                )
+                    .map(|one| &one.name);
+                match (without_ipv4.next(), without_ipv4.next()) {
+                    (Some(worker), Some(other)) => say(
+                        HOUSEHOLD_ADDRESSES_UNKNOWN,
+                        json!({ "worker": worker, "other": other }),
+                    ),
+                    (worker, _) => say(HOUSEHOLD_ADDRESS_UNKNOWN, json!({ "worker": worker })),
+                }
             }
         };
         let browser = browsers_with(db, other.id, slug)?
             .into_iter()
             .find(|(other_id, _)| other.id != worker_id || other_id != id.as_str())
-            .map(|(_, name)| format!("the browser \"{name}\" on {}", other.name));
+            .map(|(_, name)| {
+                let who = json!({ "browser": name, "worker": other.name });
+                say(HOUSEHOLD_BROWSER, who)
+            });
         let container = other
             .containers
             .iter()
             .any(|one| one == slug)
-            .then(|| format!("its container on {}", other.name));
-        if let Some(user) = browser.or(container) {
-            return Ok(Some(format!(
-                "{} allows one device per household, and {user} already uses it.{why_one}",
-                provider.name
-            )));
+            .then(|| say(HOUSEHOLD_CONTAINER, json!({ "worker": other.name })));
+        let refusal = |who: String| {
+            let first = say(HOUSEHOLD_REFUSED, json!({ "name": provider.name }));
+            [first, who, why_one.clone()]
+                .join(" ")
+                .trim_end()
+                .to_owned()
+        };
+        if let Some(who) = browser.or(container) {
+            return Ok(Some(refusal(who)));
         }
-        if answered.is_some_and(|answered| !answered.contains(&other.id)) {
-            silent.get_or_insert((&other.name, why_one));
+        if silent.is_none() && answered.is_some_and(|answered| !answered.contains(&other.id)) {
+            let who = say(HOUSEHOLD_SILENT, json!({ "worker": other.name }));
+            silent = Some(refusal(who));
         }
     }
-    Ok(silent.map(|(name, why_one)| {
-        format!(
-            "{} allows one device per household, and the worker {name} does not answer, so it may \
-             have one already.{why_one} Start {name} again, or remove it from CashPilotClub if \
-             it is gone.",
-            provider.name
-        )
-    }))
+    Ok(silent)
 }
 
 /// What the page says on a browser whose household has a second one by now, for example after
@@ -277,11 +282,8 @@ pub(super) fn warnings(
 
 fn home_connection(provider: &Provider, proxy_id: Option<i64>) -> Result<(), RuntimeError> {
     if provider.home_connection_only && proxy_id.is_some() {
-        return Err(RuntimeError::Conflict(format!(
-            "{} accepts only a home connection, so its extension cannot run in a browser that \
-             uses a proxy",
-            provider.name
-        )));
+        let name = json!({ "name": provider.name });
+        return Err(RuntimeError::Conflict(say(PROXY_REFUSED, name)));
     }
     Ok(())
 }

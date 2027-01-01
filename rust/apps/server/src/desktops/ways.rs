@@ -13,7 +13,7 @@ use cashpilot_desktop_stream_api::{StreamError, WorkerConnector, WorkerSocket};
 use cashpilot_store_server::ServerStore;
 use ring::rand::{SecureRandom, SystemRandom};
 
-use super::{LOCALE, problem};
+use super::{locale, problem};
 use crate::worker_proxy::{open_worker_stream, try_worker};
 
 pub(super) struct Ways<N> {
@@ -92,7 +92,7 @@ where
             &format!("/api/desktops/{id}/stream"),
             "websocket",
             &headers,
-            LOCALE,
+            &locale(),
             // The address it connects to, so a name that changed in between does not pass.
             |address| near.contains(&address.ip()),
         )

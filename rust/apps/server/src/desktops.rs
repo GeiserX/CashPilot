@@ -12,7 +12,10 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use axum::Router;
+use axum::extract::Request;
 use axum::http::StatusCode;
+use axum::middleware::{self, Next};
+use axum::response::Response;
 use cashpilot_desktop_instances::{
     DesktopInstance, ExtensionState, InstanceId, InstanceStatus, Provider, SecurityScorecard,
 };
@@ -26,7 +29,7 @@ use reqwest::Method;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use crate::worker_proxy::{ApiError, proxy_to_worker, try_worker, try_workers};
+use crate::worker_proxy::{ApiError, proxy_to_worker, tr, try_worker, try_workers};
 use limits::{Change, Reserved, Rules, Writes};
 
 /// A worker answers these at once: pulls and starts go on in the background there. A stop or a
@@ -34,7 +37,26 @@ use limits::{Change, Reserved, Rules, Writes};
 const ANSWER_WAIT: Duration = Duration::from_secs(60);
 /// For the other workers, before a rule is checked.
 const LOOK_WAIT: Duration = Duration::from_secs(5);
-const LOCALE: &str = "en";
+
+tokio::task_local! {
+    /// The language of whoever sent the request.
+    static LOCALE: String;
+}
+
+fn locale() -> String {
+    LOCALE
+        .try_with(Clone::clone)
+        .unwrap_or_else(|_| "en".into())
+}
+
+fn say(key: &str, params: Value) -> String {
+    tr(&locale(), key, params)
+}
+
+async fn in_their_language(request: Request, next: Next) -> Response {
+    let locale = crate::live_routes::resolve_locale(request.headers());
+    LOCALE.scope(locale.into(), next.run(request)).await
+}
 
 /// Every browser route of the dashboard. Both crates check the role again for themselves.
 pub fn routes(store: Arc<ServerStore>, viewers: Viewers) -> Router {
@@ -44,6 +66,7 @@ pub fn routes(store: Arc<ServerStore>, viewers: Viewers) -> Router {
         writes: Arc::default(),
         rules: provider,
     }))
+    .layer(middleware::from_fn(in_their_language))
 }
 
 fn provider(slug: &str) -> Option<Provider> {
@@ -141,7 +164,7 @@ impl Remote {
             None,
             body,
             None,
-            LOCALE,
+            &locale(),
             self.wait,
         )
         .await
@@ -162,7 +185,7 @@ impl Remote {
     ) -> Result<DesktopInstance, RuntimeError> {
         let desktop = self.call(method, path, body).await?;
         limits::store_one(&self.store, &self.writes, self.worker_id, &desktop, None)?;
-        Ok(self.with_our_providers(desktop))
+        self.for_the_page(desktop)
     }
 
     /// Asks the worker for its browsers and keeps the answer. `None`: a worker from before 4.1,
@@ -253,7 +276,7 @@ impl Remote {
                     &desktop,
                     Some(&reserved),
                 )?;
-                Ok(self.with_our_providers(desktop))
+                self.for_the_page(desktop)
             }
             // No answer: the worker may still do it, so the change goes on counting.
             Err(err @ RuntimeError::Unavailable(_)) => Err(err),
@@ -265,14 +288,17 @@ impl Remote {
         }
     }
 
-    /// The page shows what the server's catalog says about a provider, and not the worker's.
-    fn with_our_providers(&self, mut desktop: DesktopInstance) -> DesktopInstance {
+    /// The page shows what the server's catalog says about a provider, and not the worker's. And
+    /// only the server knows who else is in the household.
+    fn for_the_page(&self, mut desktop: DesktopInstance) -> Result<DesktopInstance, RuntimeError> {
         for extension in &mut desktop.extensions {
             if let Some(provider) = (self.rules)(&extension.slug) {
                 extension.provider = provider;
             }
         }
-        desktop
+        let found = limits::warnings(&self.store, self.rules, self.worker_id, &desktop)?;
+        desktop.warnings.extend(found);
+        Ok(desktop)
     }
 
     fn remembered(&self, why: &str) -> Result<Vec<DesktopInstance>, RuntimeError> {
@@ -307,6 +333,7 @@ impl Remote {
                     security: None,
                     chrome_version: None,
                     update_available: false,
+                    warnings: Vec::new(),
                 })
             })
             .collect())
@@ -326,15 +353,12 @@ impl DesktopRuntime for Remote {
             }
             all => all?.ok_or_else(too_old)?,
         };
-        Ok(all
-            .into_iter()
-            .map(|one| self.with_our_providers(one))
-            .collect())
+        all.into_iter().map(|one| self.for_the_page(one)).collect()
     }
 
     async fn get(&self, id: &InstanceId) -> Result<DesktopInstance, RuntimeError> {
         let desktop = self.call(Method::GET, &format!("/{id}"), None).await?;
-        Ok(self.with_our_providers(desktop))
+        self.for_the_page(desktop)
     }
 
     async fn create(&self, mut request: CreateDesktop) -> Result<DesktopInstance, RuntimeError> {
@@ -425,7 +449,7 @@ impl DesktopRuntime for Remote {
             Some(&query),
             None,
             None,
-            LOCALE,
+            &locale(),
             ANSWER_WAIT,
         )
         .await;

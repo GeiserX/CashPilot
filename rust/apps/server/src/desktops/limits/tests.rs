@@ -144,6 +144,7 @@ fn desktop(id: &InstanceId, slugs: &[&str], route: Route) -> DesktopInstance {
         security: None,
         chrome_version: None,
         update_available: false,
+        warnings: Vec::new(),
     }
 }
 
@@ -178,18 +179,18 @@ fn a_second_browser_behind_one_address_is_refused_on_every_way_in() {
 #[test]
 fn an_unknown_address_counts_as_the_same_household_and_says_what_to_set() {
     for (addresses, place) in [
-        ([Some(HOME), None], "on box-2"),
-        ([None, Some(HOME)], "on box-1"),
-        ([None, None], "on box-1 and on box-2"),
+        ([Some(HOME), None], "on box-2 to its"),
+        ([None, Some(HOME)], "on box-1 to its"),
+        ([None, None], "on box-1 and on box-2, each to its own"),
         // A tailnet address says nothing about the household.
-        ([Some("100.64.0.1"), Some(HOME)], "on box-1"),
+        ([Some("100.64.0.1"), Some(HOME)], "on box-1 to its"),
     ] {
         let fleet = Fleet::new(&addresses);
         // The first one has nobody to share with.
         fleet.has(1, &["solo"], Route::Fenced);
         let text = format!(
-            "are not known or cannot be compared, so they count as one household. \
-             If they are in different homes, set CASHPILOT_EGRESS_IP {place} to that"
+            "are not known or cannot be compared, so both workers count as one household. \
+             If they are in different homes, set CASHPILOT_EGRESS_IP {place}"
         );
         refused(fleet.create(2, &["solo"], Route::Fenced), &text);
     }
@@ -205,7 +206,7 @@ fn ipv6_counts_by_its_network() {
         // One line can have both kinds.
         (HOME, Some("set CASHPILOT_EGRESS_IP on box-1 to")),
         // A private one says nothing.
-        ("fd00::1", Some("on box-1 and on box-2 to")),
+        ("fd00::1", Some("on box-1 and on box-2, each to")),
     ] {
         let fleet = Fleet::new(&[Some(ONE), Some(theirs)]);
         fleet.has(1, &["solo"], Route::Fenced);
@@ -238,7 +239,7 @@ fn a_proxy_does_not_change_the_household() {
 #[test]
 fn a_provider_for_home_connections_gets_no_proxy() {
     let fleet = Fleet::new(&[Some(HOME)]);
-    let text = "only a home connection";
+    let text = "needs your home connection";
     refused(fleet.create(1, &["solo-home"], PROXY), text);
     let home = fleet.has(1, &["solo-home"], Route::Fenced);
     refused(fleet.ask(1, &Change::Route(&home.id, PROXY)), text);
@@ -303,7 +304,7 @@ fn a_container_of_the_provider_counts() {
         fleet.set(2, column, &value);
         refused(
             fleet.create(1, &["solo"], Route::Fenced),
-            "its container on box-2 already uses it",
+            "box-2 already runs it as a container",
         );
         assert!(fleet.create(1, &["free"], Route::Fenced).is_ok());
     }
