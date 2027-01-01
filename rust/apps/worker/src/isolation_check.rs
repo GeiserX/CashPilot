@@ -1468,6 +1468,9 @@ async fn run_probes(
     String::new()
 }
 
+#[cfg(all(test, unix))]
+mod report_tests;
+
 #[cfg(test)]
 mod tests {
     use std::{
