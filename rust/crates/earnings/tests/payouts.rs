@@ -44,6 +44,66 @@ fn parse_utc_day_handles_dates_timestamps_and_timezone_offsets() {
 }
 
 #[test]
+fn parse_utc_day_rejects_non_ascii_without_panicking() {
+    // Non-ASCII bytes at day, seconds, and offset slice cuts must return None, never panic.
+    assert_eq!(parse_utc_day("2026-12-0é"), None);
+    assert_eq!(parse_utc_day("2026-12-1é"), None);
+    assert_eq!(parse_utc_day("2026-12-01T00:00:0é"), None);
+    assert_eq!(parse_utc_day("2026-12-01T00:00:00+1é0"), None);
+    assert_eq!(parse_utc_day("2026-12-01T00:00:00+1:é0"), None);
+}
+
+#[test]
+fn linked_stream_priced_fallback_allocates_payout_when_native_counter_survives() {
+    // Finding #11: linked MYST stream loses priced_counter across a missing quote on day 2
+    // while native_counter survives. Day 4 drops 19.75 -> 0.00 with a 20 MYST payout.
+    let mut ledger = Ledger::account_mapping();
+    let srv = stream(
+        "myst",
+        "server",
+        Some("00000000-0000-4000-8000-000000000001"),
+    );
+    let dsk = stream(
+        "myst",
+        "desktop",
+        Some("00000000-0000-4000-8000-000000000002"),
+    );
+    let myst = |day, balance, earned, fx_rate_usd| Reading {
+        day,
+        balance,
+        currency: "MYST".into(),
+        earned,
+        fx_rate_usd,
+    };
+    ledger
+        .upsert(&srv, myst(1, 20.00, Some(100.0), Some(1.0)))
+        .unwrap();
+    ledger.upsert(&dsk, myst(2, 20.00, None, None)).unwrap();
+    ledger
+        .upsert(&dsk, myst(3, 19.75, None, Some(1.0)))
+        .unwrap();
+    ledger
+        .upsert(&srv, myst(4, 0.00, Some(100.5), Some(1.0)))
+        .unwrap();
+    ledger
+        .restore_rules(vec![
+            (srv.clone(), 1, "grp-1".into()),
+            (dsk.clone(), 1, "grp-1".into()),
+        ])
+        .unwrap();
+    ledger.add_payout("myst", payout(4, 20.0, "MYST")).unwrap();
+
+    let report = ledger.report("myst", 4);
+    let native = report.days[&4].accrued_native["MYST"];
+    let usd = report.days[&4].accrued_usd.unwrap_or(0.0);
+    assert!(
+        (native - 0.50).abs() < 1e-9,
+        "native={native}, expected 0.50"
+    );
+    assert!((usd - 0.25).abs() < 1e-9, "usd={usd}, expected 0.25");
+}
+
+#[test]
 fn add_payout_rejects_invalid_inputs() {
     let mut ledger = Ledger::default();
     assert_eq!(
@@ -447,6 +507,127 @@ fn random_sequences_never_count_a_payout_twice_or_exceed_true_earnings() {
                 full_amt - base_amt <= paid + 1e-6,
                 "trial {trial}: total payout lift {} exceeded sum {paid} for {ccy}",
                 full_amt - base_amt
+            );
+        }
+    }
+}
+
+#[test]
+fn random_histories_credit_native_and_usd_to_the_same_account() {
+    // Property 5: With one unpriced stream and one priced stream in the same non-USD currency,
+    // a single payout must be allocated ONCE so native and USD always credit the exact same stream.
+    let mut rng = Rng(0xA110_CA7E_9988_7766);
+    let s_unpriced = stream(
+        "coin",
+        "server",
+        Some("11111111-1111-4111-8111-111111111111"),
+    );
+    let s_priced = stream(
+        "coin",
+        "worker-1",
+        Some("22222222-2222-4222-8222-222222222222"),
+    );
+
+    for trial in 0..200 {
+        let rate = 0.5 + rng.cents(400); // 0.50 .. 4.50 USD per EUR
+        let drop_unpriced = 5.0 + rng.cents(2000);
+        let drop_priced = 5.0 + rng.cents(2000);
+        let payout_amt = 6.0 + rng.cents(2500);
+
+        let mut base = Ledger::account_mapping();
+        let mut with_p = Ledger::account_mapping();
+        for l in [&mut base, &mut with_p] {
+            l.upsert(
+                &s_unpriced,
+                Reading {
+                    day: 1,
+                    balance: drop_unpriced,
+                    currency: "EUR".into(),
+                    earned: None,
+                    fx_rate_usd: None,
+                },
+            )
+            .unwrap();
+            l.upsert(
+                &s_unpriced,
+                Reading {
+                    day: 2,
+                    balance: 0.0,
+                    currency: "EUR".into(),
+                    earned: None,
+                    fx_rate_usd: None,
+                },
+            )
+            .unwrap();
+            l.upsert(
+                &s_priced,
+                Reading {
+                    day: 1,
+                    balance: drop_priced,
+                    currency: "EUR".into(),
+                    earned: None,
+                    fx_rate_usd: Some(rate),
+                },
+            )
+            .unwrap();
+            l.upsert(
+                &s_priced,
+                Reading {
+                    day: 2,
+                    balance: 0.0,
+                    currency: "EUR".into(),
+                    earned: None,
+                    fx_rate_usd: Some(rate),
+                },
+            )
+            .unwrap();
+        }
+        with_p
+            .add_payout("coin", payout(2, payout_amt, "EUR"))
+            .unwrap();
+
+        let r_base = base.report("coin", 5);
+        let r_with = with_p.report("coin", 5);
+        let native_gain = r_with
+            .total
+            .accrued_native
+            .get("EUR")
+            .copied()
+            .unwrap_or(0.0)
+            - r_base
+                .total
+                .accrued_native
+                .get("EUR")
+                .copied()
+                .unwrap_or(0.0);
+        let usd_gain =
+            r_with.total.accrued_usd.unwrap_or(0.0) - r_base.total.accrued_usd.unwrap_or(0.0);
+
+        // If unpriced wins (strictly deeper drop, or equal drop since unpriced is "server"):
+        // USD must stay 0.0 and native gain = max(0, payout_amt - drop_unpriced).
+        // If priced wins (strictly deeper drop):
+        // native gain = max(0, payout_amt - drop_priced) and usd_gain == native_gain * rate.
+        let unpriced_wins = drop_unpriced >= drop_priced - 1e-9;
+        if unpriced_wins {
+            let expected_native = (payout_amt - drop_unpriced).max(0.0);
+            assert!(
+                (native_gain - expected_native).abs() < 1e-6,
+                "trial {trial}: unpriced won, native={native_gain} expected={expected_native}"
+            );
+            assert!(
+                usd_gain.abs() < 1e-6,
+                "trial {trial}: unpriced won, USD must stay 0.0, got {usd_gain}"
+            );
+        } else {
+            let expected_native = (payout_amt - drop_priced).max(0.0);
+            assert!(
+                (native_gain - expected_native).abs() < 1e-6,
+                "trial {trial}: priced won, native={native_gain} expected={expected_native}"
+            );
+            assert!(
+                (usd_gain - expected_native * rate).abs() < 1e-6,
+                "trial {trial}: priced won, usd={usd_gain} expected={}",
+                expected_native * rate
             );
         }
     }

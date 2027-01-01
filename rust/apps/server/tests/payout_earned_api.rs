@@ -172,3 +172,229 @@ async fn server_routes_recover_earnings_around_confirmed_payouts() {
     let net = get_json(&app, "/api/earnings/net?days=30").await;
     assert_eq!(net["total_gross"], json!(14.5), "net={net}");
 }
+
+#[tokio::test]
+async fn fleet_economics_allocates_payouts_over_full_history_before_windowing() {
+    // Finding #1: Account A opens BEFORE the 30-day cutoff (2026-11-25: 19.75 -> 2026-12-10: 0.00)
+    // and Account B drops inside the window (2026-12-09: 10.00 -> 2026-12-10: 0.00).
+    // One confirmed 20.00 payout on 2026-12-10 belongs to Account A's deeper -19.75 drop
+    // (which crosses the cutoff and is excluded from the 30-day window). Truncating SQL before
+    // allocating leaked the 20.00 payout to Account B and falsely reported 10.00 earned.
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    let hash = hash_password("PayoutEconOwner123!").unwrap();
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO users (username, password, role) VALUES ('owner', ?1, 'owner')",
+            rusqlite::params![hash],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO workers (id, name, url, client_id, status, key_confirmed, containers, registered_at) \
+             VALUES (1, 'box-1', 'http://10.0.0.5:8081', 'box-1', 'online', 1, \
+                     '[{\"name\":\"cashpilot-honeygain\",\"slug\":\"honeygain\",\"status\":\"running\"}]', \
+                     '2026-11-01 00:00:00')",
+            [],
+        )
+        .unwrap();
+        for (date, bal, src, acct) in [
+            ("2026-11-25", 19.75, "server", "00000000-0000-4000-8000-000000000001"),
+            ("2026-12-10", 0.00, "server", "00000000-0000-4000-8000-000000000001"),
+            ("2026-12-09", 10.00, "worker-1", "00000000-0000-4000-8000-000000000002"),
+            ("2026-12-10", 0.00, "worker-1", "00000000-0000-4000-8000-000000000002"),
+        ] {
+            conn.execute(
+                "INSERT INTO earnings (platform, balance, currency, date, source, account_id) \
+                 VALUES ('honeygain', ?1, 'USD', ?2, ?3, ?4)",
+                rusqlite::params![bal, date, src, acct],
+            )
+            .unwrap();
+        }
+        conn.execute(
+            "INSERT INTO payouts (platform, amount, currency, confirmed, method, detected_at) \
+             VALUES ('honeygain', 20.00, 'USD', 1, 'paypal', '2026-12-10 12:00:00')",
+            [],
+        )
+        .unwrap();
+    });
+
+    let fixed_now = Utc.with_ymd_and_hms(2026, 12, 31, 12, 0, 0).unwrap();
+    let routers = build_routers(ServerRouterConfig {
+        store: store.clone(),
+        secret_key: Secret::new("payout-econ-test-secret-0123456789"),
+        bearer: BearerKeys {
+            readonly: None,
+            admin: Some(Secret::new(ADMIN_KEY)),
+            fleet: Some(Secret::new(FLEET_KEY)),
+            metrics: None,
+        },
+        session_epoch: 0.0,
+        secure_cookie: SecureCookiePolicy::Never,
+        base_path_proxies: Vec::new(),
+        metrics_enabled: false,
+        fleet_tls_enabled: true,
+        collect_interval_minutes: 60,
+        trusted_proxy: false,
+        scheduler: None,
+        rates: None,
+        fixed_now: Some(fixed_now),
+    })
+    .unwrap();
+
+    let econ = get_json(&routers.ui, "/api/fleet/economics").await;
+    // Account B earned 0.00 inside the 30-day window (not 10.00 from Account A's payout).
+    let earned_hg = econ["monthly_gross"].as_f64().unwrap_or(-1.0);
+    assert!(
+        earned_hg.abs() < 1e-6,
+        "fleet economics must not leak pre-window Account A payout onto Account B: {econ}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "3-year 30x3 performance benchmark; run with --ignored --nocapture"]
+async fn bench_three_years_30_services_3_accounts() {
+    use std::time::Instant;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    let hash = hash_password("BenchOwner123!").unwrap();
+
+    let services: Vec<String> = (0..30).map(|i| format!("svc-{i:02}")).collect();
+    let accounts = [
+        ("server", "00000000-0000-4000-8000-000000000001"),
+        ("worker-1", "00000000-0000-4000-8000-000000000002"),
+        ("worker-2", "00000000-0000-4000-8000-000000000003"),
+    ];
+    let containers_json: Value = Value::Array(
+        services
+            .iter()
+            .map(|s| json!({"name": format!("cashpilot-{s}"), "slug": s, "status": "running"}))
+            .collect(),
+    );
+    let apps_json: Value = Value::Array(
+        services
+            .iter()
+            .map(|s| json!({"slug": s, "status": "running"}))
+            .collect(),
+    );
+
+    let seed_start = Instant::now();
+    store.with_connection_mut(|conn| {
+        let tx = conn.transaction().unwrap();
+        tx.execute(
+            "INSERT INTO users (username, password, role) VALUES ('owner', ?1, 'owner')",
+            rusqlite::params![hash],
+        )
+        .unwrap();
+        tx.execute(
+            "INSERT INTO workers (id, name, url, client_id, status, key_confirmed, containers, registered_at) \
+             VALUES (1, 'box-1', 'http://10.0.0.5:8081', 'box-1', 'online', 1, ?1, '2024-01-01 00:00:00')",
+            rusqlite::params![containers_json.to_string()],
+        )
+        .unwrap();
+        let mut e_stmt = tx
+            .prepare(
+                "INSERT INTO earnings (platform, balance, currency, date, source, account_id) \
+                 VALUES (?1, ?2, 'USD', ?3, ?4, ?5)",
+            )
+            .unwrap();
+        let mut p_stmt = tx
+            .prepare(
+                "INSERT INTO payouts (platform, amount, currency, confirmed, method, detected_at) \
+                 VALUES (?1, 20.0, 'USD', 1, 'paypal', ?2)",
+            )
+            .unwrap();
+        let start = chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
+        let dates: Vec<String> = (0..1095)
+            .map(|d| (start + chrono::Duration::days(d)).format("%Y-%m-%d").to_string())
+            .collect();
+        for svc in &services {
+            for (src, acct) in accounts {
+                let mut bal = 0.0_f64;
+                for (idx, date_str) in dates.iter().enumerate() {
+                    bal += 0.25;
+                    if idx > 0 && idx % 80 == 0 {
+                        bal = (bal - 20.0).max(0.0);
+                        p_stmt
+                            .execute(rusqlite::params![svc, format!("{date_str} 12:00:00")])
+                            .unwrap();
+                    }
+                    e_stmt
+                        .execute(rusqlite::params![svc, bal, date_str, src, acct])
+                        .unwrap();
+                }
+            }
+        }
+        drop(e_stmt);
+        drop(p_stmt);
+        tx.commit().unwrap();
+    });
+    eprintln!(
+        "server 3y 30x3 seed (98,550 daily rows) took {:?}",
+        seed_start.elapsed()
+    );
+
+    let fixed_now = Utc.with_ymd_and_hms(2026, 12, 31, 12, 0, 0).unwrap();
+    let routers = build_routers(ServerRouterConfig {
+        store: store.clone(),
+        secret_key: Secret::new("bench-secret-0123456789abcdef"),
+        bearer: BearerKeys {
+            readonly: None,
+            admin: Some(Secret::new(ADMIN_KEY)),
+            fleet: Some(Secret::new(FLEET_KEY)),
+            metrics: None,
+        },
+        session_epoch: 0.0,
+        secure_cookie: SecureCookiePolicy::Never,
+        base_path_proxies: Vec::new(),
+        metrics_enabled: false,
+        fleet_tls_enabled: true,
+        collect_interval_minutes: 60,
+        trusted_proxy: false,
+        scheduler: None,
+        rates: None,
+        fixed_now: Some(fixed_now),
+    })
+    .unwrap();
+    let app = routers.ui;
+
+    for run in 1..=2 {
+        let t = Instant::now();
+        let sum = get_json(&app, "/api/earnings/summary").await;
+        assert!(sum["month"].as_f64().is_some());
+        eprintln!("server /api/earnings/summary run {run}: {:?}", t.elapsed());
+
+        let t = Instant::now();
+        let hb_resp = app
+            .clone()
+            .oneshot(
+                Request::post("/api/workers/heartbeat")
+                    .header(header::AUTHORIZATION, format!("Bearer {FLEET_KEY}"))
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        json!({
+                            "name": "Pixel-Bench",
+                            "client_id": "android-bench-1",
+                            "apps": apps_json,
+                            "system_info": {"os": "android", "device_type": "phone"}
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(hb_resp.status(), StatusCode::OK);
+        eprintln!(
+            "server POST /api/workers/heartbeat run {run}: {:?}",
+            t.elapsed()
+        );
+
+        let t = Instant::now();
+        let econ = get_json(&app, "/api/fleet/economics").await;
+        assert!(econ.is_object());
+        eprintln!("server /api/fleet/economics run {run}: {:?}", t.elapsed());
+    }
+}

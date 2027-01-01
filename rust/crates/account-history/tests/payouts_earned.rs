@@ -712,3 +712,80 @@ fn late_duplicate_non_dropping_and_early_payouts_never_overstate() {
         "payout dated before drop must not inflate day 7 to 20.25",
     );
 }
+
+#[test]
+fn malformed_non_ascii_payout_date_is_skipped_without_panicking() {
+    let (_dir, conn) = db();
+    insert_reading(&conn, "hg", "server", "", DEC_1, 19.75, "USD", None, None);
+    insert_reading(
+        &conn,
+        "hg",
+        "server",
+        "",
+        DEC_1 + 1,
+        0.00,
+        "USD",
+        None,
+        None,
+    );
+    // Stored malformed payout date must be skipped without panicking.
+    insert_payout(&conn, "hg", 5.00, "USD", 1, "2026-12-0é");
+    insert_payout(&conn, "hg", 5.00, "USD", 1, "2026-12-02T00:00:0é");
+    insert_payout(&conn, "hg", 5.00, "USD", 1, "2026-12-02T00:00:00+1é0");
+    // Valid payout still applies normally.
+    insert_payout(&conn, "hg", 20.00, "USD", 1, "2026-12-02 12:00:00");
+
+    approx(
+        december_usd(&conn, "hg"),
+        0.25,
+        "valid payout still recovers 0.25 while malformed payout rows are skipped",
+    );
+}
+
+#[test]
+fn retention_old_payout_before_first_kept_reading_credits_nothing() {
+    let (_dir, conn) = db();
+    // Simulate history retention: readings before Dec 10 were purged, leaving only Dec 10..12.
+    insert_reading(
+        &conn,
+        "hg",
+        "server",
+        "",
+        DEC_1 + 9,
+        15.00,
+        "USD",
+        None,
+        None,
+    );
+    insert_reading(
+        &conn,
+        "hg",
+        "server",
+        "",
+        DEC_1 + 10,
+        5.00,
+        "USD",
+        None,
+        None,
+    );
+    insert_reading(
+        &conn,
+        "hg",
+        "server",
+        "",
+        DEC_1 + 11,
+        5.50,
+        "USD",
+        None,
+        None,
+    );
+    // Old confirmed payout from November (before the first kept reading) must credit nothing
+    // and never leak onto the Dec 10 -> Dec 11 unrecorded drop.
+    insert_payout(&conn, "hg", 20.00, "USD", 1, "2026-11-15 12:00:00");
+
+    approx(
+        december_usd(&conn, "hg"),
+        0.50,
+        "payout older than first kept reading must credit nothing",
+    );
+}

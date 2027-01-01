@@ -2,10 +2,11 @@
 //! The caller owns the connection, migration and reporting horizon.
 //! Only the explicit [retain] operation deletes history.
 
-use std::collections::{BTreeMap, btree_map::Entry};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque, btree_map::Entry};
 use std::fmt;
+use std::sync::{Arc, Mutex, OnceLock};
 
-use cashpilot_earnings::{Day, Ledger, Reading, Stream};
+use cashpilot_earnings::{Day, Ledger, Reading, Report, Stream};
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 mod retention;
@@ -225,4 +226,429 @@ pub fn add_confirmed_payouts(db: &Connection, ledger: &mut Ledger) -> rusqlite::
         let _ = ledger.add_payout(&platform, payout);
     }
     Ok(())
+}
+
+/// Cached full-history ledger with memoized per-`(platform, through)` reports.
+/// Reused across requests on the same database until any reading, payout,
+/// account rule, or source account changes.
+pub struct CachedLedger {
+    ledger: Ledger,
+    platforms: Vec<String>,
+    max_day: Option<Day>,
+    reports: Mutex<HashMap<(String, Day), Arc<Report>>>,
+}
+
+impl CachedLedger {
+    fn new(ledger: Ledger, platforms: BTreeSet<String>, max_day: Option<Day>) -> Self {
+        Self {
+            ledger,
+            platforms: platforms.into_iter().collect(),
+            max_day,
+            reports: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub fn ledger(&self) -> &Ledger {
+        &self.ledger
+    }
+
+    pub fn platforms(&self) -> &[String] {
+        &self.platforms
+    }
+
+    pub fn max_day(&self) -> Option<Day> {
+        self.max_day
+    }
+
+    /// Return the report for `platform` through `day`, computing and caching it once
+    /// per `(platform, day)` for this database revision.
+    pub fn report(&self, platform: &str, through: Day) -> Arc<Report> {
+        if let Ok(guard) = self.reports.lock()
+            && let Some(hit) = guard.get(&(platform.to_owned(), through))
+        {
+            return Arc::clone(hit);
+        }
+        let built = Arc::new(self.ledger.report(platform, through));
+        if let Ok(mut guard) = self.reports.lock() {
+            if guard.len() > 256 {
+                guard.clear();
+            }
+            guard.insert((platform.to_owned(), through), Arc::clone(&built));
+        }
+        built
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ContentDigest {
+    earnings: (i64, i64, String, String, u64, u64, u64, i64),
+    payouts: (i64, i64, u64, i64, String),
+    rules: (i64, String),
+    accounts: (i64, i64, String),
+}
+
+struct CacheEntry {
+    db_path: String,
+    conn_ptr: usize,
+    lenient: bool,
+    conn_stamp: (i64, i64),
+    content: ContentDigest,
+    value: Arc<CachedLedger>,
+}
+
+fn ledger_cache() -> &'static Mutex<VecDeque<CacheEntry>> {
+    static CACHE: OnceLock<Mutex<VecDeque<CacheEntry>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(VecDeque::new()))
+}
+
+fn conn_stamp(db: &Connection) -> rusqlite::Result<(i64, i64)> {
+    db.query_row(
+        "SELECT total_changes(), data_version FROM pragma_data_version",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+}
+
+fn content_digest(db: &Connection) -> rusqlite::Result<ContentDigest> {
+    let earnings = db.query_row(
+        "SELECT COUNT(*),
+                COALESCE(MAX(id), 0),
+                COALESCE(MIN(date), ''),
+                COALESCE(MAX(date), ''),
+                TOTAL(balance * ((id % 97) + 1)),
+                TOTAL(COALESCE(earned, 0.0) * ((id % 89) + 1)),
+                TOTAL(COALESCE(fx_rate_usd, 0.0) * ((id % 83) + 1)),
+                COALESCE(SUM(unicode(currency) * ((id % 53) + 1) + LENGTH(currency) + LENGTH(source) + LENGTH(account_id)), 0)
+         FROM main.earnings",
+        [],
+        |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, f64>(4)?.to_bits(),
+                r.get::<_, f64>(5)?.to_bits(),
+                r.get::<_, f64>(6)?.to_bits(),
+                r.get::<_, i64>(7)?,
+            ))
+        },
+    )?;
+
+    let has_payouts: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'payouts')",
+        [],
+        |r| r.get(0),
+    )?;
+    let payouts = if has_payouts {
+        db.query_row(
+            "SELECT COUNT(*),
+                    COALESCE(MAX(id), 0),
+                    TOTAL(amount * ((id % 97) + 1)),
+                    COALESCE(SUM(COALESCE(confirmed, 0) * ((id % 53) + 1)), 0),
+                    COALESCE(GROUP_CONCAT(platform || ':' || COALESCE(currency, '') || ':' || COALESCE(detected_at, '') || ':' || COALESCE(confirmed, 0)), '')
+             FROM (SELECT id, platform, amount, currency, detected_at, confirmed FROM main.payouts ORDER BY id)",
+            [],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, f64>(2)?.to_bits(),
+                    r.get::<_, i64>(3)?,
+                    r.get::<_, String>(4)?,
+                ))
+            },
+        )?
+    } else {
+        (0, 0, 0, 0, String::new())
+    };
+
+    let has_rules: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'account_rules')",
+        [],
+        |r| r.get(0),
+    )?;
+    let rules = if has_rules {
+        db.query_row(
+            "SELECT COUNT(*),
+                    COALESCE(GROUP_CONCAT(stream || ':' || effective || ':' || canonical), '')
+             FROM (SELECT stream, effective, canonical FROM main.account_rules ORDER BY stream, effective)",
+            [],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+        )?
+    } else {
+        (0, String::new())
+    };
+
+    let has_accounts: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'source_accounts')",
+        [],
+        |r| r.get(0),
+    )?;
+    let accounts = if has_accounts {
+        db.query_row(
+            "SELECT COUNT(*),
+                    COALESCE(SUM(retired), 0),
+                    COALESCE(GROUP_CONCAT(id || ':' || retired), '')
+             FROM (SELECT id, retired FROM main.source_accounts ORDER BY id)",
+            [],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            },
+        )?
+    } else {
+        (0, 0, String::new())
+    };
+
+    Ok(ContentDigest {
+        earnings,
+        payouts,
+        rules,
+        accounts,
+    })
+}
+
+fn cache_lookup_or_load<E>(
+    db: &Connection,
+    lenient: bool,
+    loader: impl FnOnce(&Connection) -> Result<CachedLedger, E>,
+) -> Result<Arc<CachedLedger>, E>
+where
+    E: From<rusqlite::Error>,
+{
+    let db_path = db.path().unwrap_or("").to_owned();
+    if db_path.is_empty() || db_path == ":memory:" {
+        return Ok(Arc::new(loader(db)?));
+    }
+    let conn_ptr = std::ptr::from_ref(db) as usize;
+    let stamp = conn_stamp(db)?;
+    // Tier 1: instant hit when neither same-connection nor cross-connection writes occurred.
+    if let Ok(guard) = ledger_cache().lock()
+        && let Some(hit) = guard.iter().find(|e| {
+            e.lenient == lenient
+                && e.db_path == db_path
+                && e.conn_ptr == conn_ptr
+                && e.conn_stamp == stamp
+        })
+    {
+        return Ok(Arc::clone(&hit.value));
+    }
+    // Tier 2: fast C-side content digest across the four ledger tables so unrelated
+    // writes (such as worker heartbeats updating `workers.last_heartbeat`) reuse the cache.
+    let digest = content_digest(db)?;
+    if let Ok(mut guard) = ledger_cache().lock()
+        && let Some(hit) = guard
+            .iter_mut()
+            .find(|e| e.lenient == lenient && e.db_path == db_path && e.content == digest)
+    {
+        hit.conn_ptr = conn_ptr;
+        hit.conn_stamp = stamp;
+        return Ok(Arc::clone(&hit.value));
+    }
+    let built = Arc::new(loader(db)?);
+    if let Ok(mut guard) = ledger_cache().lock() {
+        guard.retain(|e| !(e.lenient == lenient && e.db_path == db_path));
+        if guard.len() >= 8 {
+            guard.pop_front();
+        }
+        guard.push_back(CacheEntry {
+            db_path,
+            conn_ptr,
+            lenient,
+            conn_stamp: stamp,
+            content: digest,
+            value: Arc::clone(&built),
+        });
+    }
+    Ok(built)
+}
+
+/// Deterministic synthetic UUIDv4 for legacy non-UUID `account_id` strings so lenient
+/// server readers (`fleet_bridge`, `fleet_insights_routes`, `earning-accounts-api`)
+/// can load every stream into [`Ledger`] without external hash dependencies.
+pub fn normalize_stream(platform: &str, source: &str, account_id: &str) -> Option<Stream> {
+    let source = if source.trim().is_empty() {
+        "server"
+    } else {
+        source
+    };
+    let trimmed = account_id.trim();
+    if trimmed.is_empty() {
+        return Stream::new(platform, source, None).ok();
+    }
+    if let Ok(stream) = Stream::new(platform, source, Some(trimmed)) {
+        return Some(stream);
+    }
+    // Two independent 64-bit FNV-1a passes produce 128 deterministic bits for UUIDv4.
+    let mut h1: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut h2: u64 = 0xaf63_dc4c_8601_ec8c;
+    for b in trimmed.as_bytes() {
+        h1 ^= u64::from(*b);
+        h1 = h1.wrapping_mul(0x0000_0100_0000_01b3);
+        h2 = h2.wrapping_mul(0x0000_0100_0000_01b3);
+        h2 ^= u64::from(*b);
+    }
+    let mut bytes = [0u8; 16];
+    bytes[..8].copy_from_slice(&h1.to_be_bytes());
+    bytes[8..].copy_from_slice(&h2.to_be_bytes());
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let synthetic = format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        bytes[0],
+        bytes[1],
+        bytes[2],
+        bytes[3],
+        bytes[4],
+        bytes[5],
+        bytes[6],
+        bytes[7],
+        bytes[8],
+        bytes[9],
+        bytes[10],
+        bytes[11],
+        bytes[12],
+        bytes[13],
+        bytes[14],
+        bytes[15],
+    );
+    Stream::new(platform, source, Some(&synthetic)).ok()
+}
+
+/// Strict cached loader matching [`load`], returning a [`CachedLedger`] reused across
+/// reads until any reading, payout, rule, or account row changes.
+pub fn load_cached(db: &Connection) -> Result<Arc<CachedLedger>, Error> {
+    cache_lookup_or_load(db, false, |conn| {
+        let ledger = load(conn)?;
+        let mut stmt = conn.prepare("SELECT DISTINCT platform FROM main.earnings")?;
+        let platforms: BTreeSet<String> = stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let max_date: Option<String> =
+            conn.query_row("SELECT MAX(date) FROM main.earnings", [], |r| r.get(0))?;
+        let max_day = max_date
+            .as_deref()
+            .and_then(cashpilot_earnings::parse_utc_day);
+        Ok(CachedLedger::new(ledger, platforms, max_day))
+    })
+}
+
+/// Lenient full-history cached loader for server routes (`fleet_bridge`,
+/// `fleet_insights_routes`) that tolerate legacy non-UUID `account_id` strings
+/// and minimal schemas while still allocating confirmed payouts once over full history.
+pub fn load_lenient_cached(db: &Connection) -> rusqlite::Result<Arc<CachedLedger>> {
+    cache_lookup_or_load(db, true, |conn| {
+        let mut ledger = Ledger::account_mapping();
+        let mut platforms = BTreeSet::new();
+        let mut loaded = BTreeSet::new();
+        let mut max_day: Option<Day> = None;
+
+        let mut stmt = conn.prepare(
+            "SELECT platform, date, balance, currency, fx_rate_usd, earned,
+                    COALESCE(source, 'server'), COALESCE(account_id, '')
+             FROM main.earnings
+             ORDER BY date, id",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, f64>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, Option<f64>>(4)?,
+                r.get::<_, Option<f64>>(5)?,
+                r.get::<_, String>(6)?,
+                r.get::<_, String>(7)?,
+            ))
+        })?;
+        for row in rows {
+            let (platform, date, balance, currency, fx_rate_usd, earned, source, account_id) = row?;
+            if let Some(day) = cashpilot_earnings::parse_utc_day(&date)
+                && let Some(stream) = normalize_stream(&platform, &source, &account_id)
+                && ledger
+                    .upsert(
+                        &stream,
+                        Reading {
+                            day,
+                            balance,
+                            currency,
+                            earned,
+                            fx_rate_usd,
+                        },
+                    )
+                    .is_ok()
+            {
+                max_day = Some(max_day.map_or(day, |m| m.max(day)));
+                platforms.insert(platform);
+                loaded.insert(stream);
+            }
+        }
+
+        let has_rules: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'account_rules')",
+            [],
+            |r| r.get(0),
+        )?;
+        let has_accounts: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'source_accounts')",
+            [],
+            |r| r.get(0),
+        )?;
+        if has_rules && has_accounts {
+            let mut rules = Vec::new();
+            let mut rstmt = conn.prepare(
+                "SELECT a.platform, a.source, a.account_id, r.effective, r.canonical
+                 FROM main.account_rules r
+                 JOIN main.source_accounts a ON a.id = r.stream
+                 ORDER BY a.platform, r.effective, r.stream",
+            )?;
+            let rrows = rstmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                ))
+            })?;
+            for row in rrows {
+                let (platform, source, account_id, effective, canonical) = row?;
+                if let Some(day) = cashpilot_earnings::parse_utc_day(&effective)
+                    && let Some(stream) = normalize_stream(&platform, &source, &account_id)
+                    && loaded.contains(&stream)
+                    && !canonical.trim().is_empty()
+                {
+                    rules.push((stream, day, canonical));
+                }
+            }
+            let _ = ledger.restore_rules(rules);
+        }
+        if has_accounts {
+            let mut ret_stmt = conn.prepare(
+                "SELECT platform, source, account_id FROM main.source_accounts WHERE retired != 0",
+            )?;
+            let ret_rows = ret_stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })?;
+            for row in ret_rows {
+                let (platform, source, account_id) = row?;
+                if let Some(stream) = normalize_stream(&platform, &source, &account_id)
+                    && loaded.contains(&stream)
+                {
+                    let _ = ledger.retire(&stream);
+                }
+            }
+        }
+
+        add_confirmed_payouts(conn, &mut ledger)?;
+        Ok(CachedLedger::new(ledger, platforms, max_day))
+    })
 }

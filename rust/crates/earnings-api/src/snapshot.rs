@@ -466,6 +466,15 @@ impl Snapshot {
         )
     }
 
+    /// Use the same revised dashboard rules with borrowed or shared reports (such as `Arc<Report>`).
+    pub fn from_mapped_report_refs<'a, R: Borrow<Report>>(
+        reports: impl IntoIterator<Item = (&'a str, R)>,
+        through: Day,
+        context: Context<'_>,
+    ) -> Result<Self, SnapshotError> {
+        Self::project(reports, through, context, Revision::Mapped)
+    }
+
     fn project<'a, R: Borrow<Report>>(
         reports: impl IntoIterator<Item = (&'a str, R)>,
         through: Day,

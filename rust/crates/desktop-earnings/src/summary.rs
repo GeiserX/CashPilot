@@ -302,10 +302,7 @@ impl EarningsApp {
                         continue;
                     }
                     let rows = cashpilot_readings::load_pool(s, slug, i64::MAX / 86_400)
-                        .unwrap_or_default()
-                        .into_iter()
-                        .filter(|r| r.reading.day >= since)
-                        .collect();
+                        .unwrap_or_default();
                     pools.insert(slug.to_owned(), rows);
                 }
                 (closes, accounts, pools, raw_payouts)

@@ -355,16 +355,8 @@ pub(crate) fn load_earnings_snapshot_at_locale(
         let snapshot =
             rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Deferred)
                 .ok()?;
-        let ledger = cashpilot_account_history::load(&snapshot).ok()?;
-        let platforms: BTreeSet<String> = {
-            let mut stmt = snapshot
-                .prepare("SELECT DISTINCT platform FROM main.earnings")
-                .ok()?;
-            stmt.query_map([], |r| r.get::<_, String>(0))
-                .ok()?
-                .collect::<rusqlite::Result<_>>()
-                .ok()?
-        };
+        let ledger = cashpilot_account_history::load_cached(&snapshot).ok()?;
+        let platforms: BTreeSet<String> = ledger.platforms().iter().cloned().collect();
 
         // Count active (running) services from online workers' heartbeats only
         // (`app/main.py:11486-11490`, `_parse_worker_containers(online_only=True)` at `app/main.py:317-322`).
@@ -645,8 +637,11 @@ pub(crate) fn load_earnings_snapshot_at_locale(
         payouts: Some(&payouts),
         discontinued_cashouts,
     };
-    let platform_refs: Vec<&str> = platforms.iter().map(String::as_str).collect();
-    EarningsSnapshot::from_mapped_ledger(&ledger, &platform_refs, through, ctx)
+    let reports: Vec<(&str, Arc<cashpilot_earnings::Report>)> = platforms
+        .iter()
+        .map(|slug| (slug.as_str(), ledger.report(slug, through)))
+        .collect();
+    EarningsSnapshot::from_mapped_report_refs(reports, through, ctx)
         .ok()
         .map(Arc::new)
 }

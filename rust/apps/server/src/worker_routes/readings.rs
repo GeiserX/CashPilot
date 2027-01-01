@@ -236,7 +236,7 @@ pub(super) async fn producer(
                             ORDER BY date DESC, (source='server') DESC, (earned IS NOT NULL) DESC, source, account_id, id DESC) AS rn \
                             FROM registered) \
                  SELECT platform, source, series, prior_series, boundary, split_dates, mapped, date, balance, currency, fx_rate_usd, earned \
-                 FROM ranked WHERE rn = 1 AND date >= date('now', '-7 days') ORDER BY date, series"
+                 FROM ranked WHERE rn = 1 ORDER BY date, series"
             )?;
             stmt.query_map([&slug],|r|Ok(json!({
                 "platform":r.get::<_,String>(0)?,

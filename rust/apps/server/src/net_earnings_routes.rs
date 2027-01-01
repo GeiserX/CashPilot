@@ -122,11 +122,6 @@ fn cpu_reading(v: &Value) -> Result<Option<f64>, HistoryError> {
         .ok_or(HistoryError::InvalidHistory)
 }
 
-fn earning_platforms(tx: &rusqlite::Connection) -> rusqlite::Result<BTreeSet<String>> {
-    let mut stmt = tx.prepare("SELECT DISTINCT platform FROM main.earnings")?;
-    stmt.query_map([], |r| r.get(0))?.collect()
-}
-
 /// Build a live `cashpilot_net_earnings::Snapshot` from `ServerStore`, `Catalog`, and `LiveRates`
 /// for trailing `days` (`app/main.py:12578-12820`).
 fn build_net_snapshot(
@@ -145,17 +140,16 @@ fn build_net_snapshot(
                 conn,
                 rusqlite::TransactionBehavior::Deferred,
             )?;
-            let ledger = cashpilot_account_history::load(&tx)?;
+            let ledger = cashpilot_account_history::load_cached(&tx)?;
             let config = {
                 let mut stmt = tx.prepare("SELECT key, value FROM config")?;
                 stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
                     .collect::<rusqlite::Result<BTreeMap<String, String>>>()?
             };
-            let platforms = earning_platforms(&tx)?;
 
             let mut earned = BTreeMap::new();
-            for platform in platforms {
-                let report = ledger.report(&platform, through);
+            for platform in ledger.platforms() {
+                let report = ledger.report(platform, through);
                 if report.days.range(since..=through).next().is_none() {
                     continue;
                 }
@@ -168,7 +162,7 @@ fn build_net_snapshot(
                     }
                 }
                 earned.insert(
-                    platform,
+                    platform.clone(),
                     NetEarning {
                         usd: Some(sum),
                         measured,
@@ -420,12 +414,11 @@ async fn get_income_csv(
                 conn,
                 rusqlite::TransactionBehavior::Deferred,
             )?;
-            let ledger = cashpilot_account_history::load(&tx)?;
-            let platforms = earning_platforms(&tx)?;
+            let ledger = cashpilot_account_history::load_cached(&tx)?;
             let mut reports = Vec::new();
-            for platform in platforms {
-                let report = ledger.report(&platform, win_end);
-                reports.push((platform, report));
+            for platform in ledger.platforms() {
+                let report = ledger.report(platform, win_end);
+                reports.push((platform.clone(), report));
             }
 
             let payouts = {

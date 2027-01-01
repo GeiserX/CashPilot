@@ -1025,10 +1025,14 @@ fn desktop_summary_recovers_earnings_around_recorded_payout_and_reverts_on_remov
             ("honeygain", "", 0.0, "USD", "", "2026-11-02T10:00:00Z"),
         ],
     );
-    // Before recording payout: Nov 02 drop counts as 0.0, month is 0.0 (net 0 - 10 clamped).
+    // Before recording payout: Nov 01 earned 9.75, Nov 02 drop counts as 0.0 -> month is 9.75.
     let before = h.earnings.get_earnings_summary().unwrap();
     assert_eq!(before.today, 0.0);
-    assert_eq!(before.month, 0.0);
+    assert!(
+        (before.month - 9.75).abs() < 1e-9,
+        "before.month={}",
+        before.month
+    );
 
     // Record the 20.00 USD payout on 2026-11-02.
     let recorded = h
@@ -1051,11 +1055,133 @@ fn desktop_summary_recovers_earnings_around_recorded_payout_and_reverts_on_remov
         "daily last point should match today"
     );
 
-    // Removing the payout reverts today and month back to 0.0.
+    // Removing the payout reverts today to 0.0 and month back to 9.75.
     h.earnings.remove_payout(recorded.id).unwrap();
     let reverted = h.earnings.get_earnings_summary().unwrap();
     assert_eq!(reverted.today, 0.0);
-    assert_eq!(reverted.month, 0.0);
+    assert!(
+        (reverted.month - 9.75).abs() < 1e-9,
+        "reverted.month={}",
+        reverted.month
+    );
+}
+
+#[test]
+fn malformed_non_ascii_stored_payout_and_reading_dates_are_skipped_without_panicking() {
+    let dir = TempDir::new().unwrap();
+    let h = started(
+        dir.path(),
+        vec![svc("honeygain", "Honeygain")],
+        NOW_MS,
+        &[],
+        &[],
+    );
+    seed(
+        &h,
+        &[
+            ("honeygain", "", 10.0, "USD", "", "2026-10-31T10:00:00Z"),
+            ("honeygain", "", 19.75, "USD", "", "2026-11-01T10:00:00Z"),
+            ("honeygain", "", 0.0, "USD", "", "2026-11-02T10:00:00Z"),
+            // Malformed non-ASCII reading timestamp in stored history.
+            ("honeygain", "", 99.0, "USD", "", "2026-11-0é"),
+        ],
+    );
+    // Valid confirmed payout plus a stored payout with a malformed non-ASCII date.
+    h.earnings
+        .record_payout_at("honeygain", 20.0, "USD", "PayPal", "2026-11-02", NOW_MS)
+        .unwrap();
+    h.desktop
+        .with_store_mut(|s| {
+            s.write(|tx| {
+                tx.execute(
+                    "INSERT INTO payouts (platform, amount, currency, paid_on, method, created_at) \
+                     VALUES ('honeygain', 5.0, 'USD', '2026-11-0é', 'manual', '2026-11-02T10:00:00Z')",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        })
+        .unwrap();
+
+    let sum = h.earnings.get_earnings_summary().unwrap();
+    assert!(
+        (sum.today - 0.25).abs() < 1e-9,
+        "today should still recover 0.25, got {}",
+        sum.today
+    );
+    assert!(
+        (sum.month - 10.0).abs() < 1e-9,
+        "month should still recover 10.0, got {}",
+        sum.month
+    );
+}
+
+#[test]
+#[ignore = "3-year hourly 30x3 Desktop benchmark; run with --ignored --nocapture"]
+fn bench_desktop_three_years_hourly_30_services_3_accounts() {
+    use std::time::Instant;
+
+    let dir = TempDir::new().unwrap();
+    let services: Vec<ServiceMeta> = (0..30)
+        .map(|i| svc(&format!("svc-{i:02}"), &format!("Service {i:02}")))
+        .collect();
+    // 2026-12-31T12:00:00Z
+    let now_ms = 1_798_718_400_000_i64;
+    let h = started(dir.path(), services, now_ms, &[], &[]);
+    let accounts = [
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002",
+        "00000000-0000-4000-8000-000000000003",
+    ];
+    let seed_start = Instant::now();
+    h.desktop
+        .with_store_mut(|s| {
+            s.write(|tx| {
+                let mut e_stmt = tx.prepare(
+                    "INSERT INTO earnings (platform, balance, currency, error, error_kind, pool_address_hash, created_at, account_id) \
+                     VALUES (?1, ?2, 'USD', '', '', '', ?3, ?4)",
+                )?;
+                let mut p_stmt = tx.prepare(
+                    "INSERT INTO payouts (platform, amount, currency, paid_on, method, created_at) \
+                     VALUES (?1, 20.0, 'USD', ?2, 'paypal', ?3)",
+                )?;
+                let start = chrono::NaiveDate::from_ymd_opt(2024, 1, 1).unwrap();
+                for i in 0..30 {
+                    let slug = format!("svc-{i:02}");
+                    for acct in accounts {
+                        let mut bal = 0.0_f64;
+                        for day_idx in 0..1095_i64 {
+                            let d = start + chrono::Duration::days(day_idx);
+                            let ds = d.format("%Y-%m-%d").to_string();
+                            if day_idx > 0 && day_idx % 80 == 0 {
+                                bal = (bal - 20.0).max(0.0);
+                                let created = format!("{ds}T12:00:00Z");
+                                p_stmt.execute(rusqlite::params![&slug, &ds, &created])?;
+                            }
+                            for hour in 0..24 {
+                                bal += 0.01;
+                                let ts = format!("{ds}T{hour:02}:00:00Z");
+                                e_stmt.execute(rusqlite::params![&slug, bal, ts, acct])?;
+                            }
+                        }
+                    }
+                }
+                Ok(())
+            })
+            .unwrap();
+        })
+        .unwrap();
+    eprintln!(
+        "desktop 3y hourly 30x3 seed (2,365,200 rows) took {:?}",
+        seed_start.elapsed()
+    );
+    for run in 1..=2 {
+        let t = Instant::now();
+        let sum = h.earnings.get_earnings_summary().unwrap();
+        assert!(sum.month > 0.0);
+        eprintln!("desktop get_earnings_summary run {run}: {:?}", t.elapsed());
+    }
 }
 
 #[tokio::test]

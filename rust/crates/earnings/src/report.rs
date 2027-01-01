@@ -493,12 +493,12 @@ fn walk<'a>(
     }
 
     #[derive(Default)]
-    struct Discovery<'a>(BTreeMap<Series<'a>, Vec<(&'a Reading, bool)>>);
+    struct Discovery<'a>(BTreeMap<Series<'a>, Vec<(&'a Reading, bool, bool)>>);
 
     impl<'a> Discovery<'a> {
-        fn before(&self, key: Series<'a>, day: Day) -> Option<(&'a Reading, bool)> {
+        fn before(&self, key: Series<'a>, day: Day) -> Option<(&'a Reading, bool, bool)> {
             let rows = self.0.get(&key)?;
-            let end = rows.partition_point(|(old, _)| old.day < day);
+            let end = rows.partition_point(|(old, _, _)| old.day < day);
             rows[..end].last().copied()
         }
 
@@ -508,7 +508,7 @@ fn walk<'a>(
             pick: Pick<'a>,
             as_of: Day,
             balances: bool,
-        ) -> Option<(&'a Reading, bool)> {
+        ) -> Option<(&'a Reading, bool, bool)> {
             let timeline = rules.by_stream.get(pick.stream)?;
             let (&boundary, _) = timeline.range(..=as_of).next_back()?;
             if pick.close.reading.day < boundary {
@@ -531,13 +531,18 @@ fn walk<'a>(
                 .and_then(|rows| rows.last())
                 .copied()
                 .or_else(|| discovery.opening(rules, pick, row.day, balances))
-                .filter(|(old, _)| old.currency == row.currency);
-            let mut has_counter = row.earned.is_some();
-            if let Some((old_row, old_has_counter)) = before {
-                if row.earned.is_none() && matches!(key, Series::Linked(_)) && old_has_counter {
-                    has_counter = true;
+                .filter(|(old, _, _)| old.currency == row.currency);
+            let mut native_has_counter = row.earned.is_some();
+            let mut priced_has_counter = row.earned.is_some();
+            if let Some((old_row, old_native, old_priced)) = before {
+                let rate_ok = row.rate().is_some() && old_row.rate().is_some();
+                if row.earned.is_none() && matches!(key, Series::Linked(_)) {
+                    native_has_counter = old_native;
+                    priced_has_counter = if rate_ok { old_priced } else { false };
                 }
-                if !(old_has_counter && row.earned.is_some()) {
+                let native_uses_balance = !(old_native && row.earned.is_some());
+                let priced_uses_balance = rate_ok && !(old_priced && row.earned.is_some());
+                if native_uses_balance || priced_uses_balance {
                     let tie_key = match pick.stream.account_id() {
                         Some(id) => format!("{}\0{id}", pick.stream.source()),
                         None => pick.stream.source().to_owned(),
@@ -553,7 +558,11 @@ fn walk<'a>(
                     });
                 }
             }
-            discovery.0.entry(key).or_default().push((row, has_counter));
+            discovery
+                .0
+                .entry(key)
+                .or_default()
+                .push((row, native_has_counter, priced_has_counter));
             visit_idx += 1;
         }
     }

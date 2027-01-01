@@ -31,7 +31,7 @@ pub struct Payout {
 /// with `Z` or `[+-]HH:MM` offsets (converting offset timestamps into UTC).
 pub fn parse_utc_day(value: &str) -> Option<Day> {
     let trimmed = value.trim();
-    if trimmed.len() < 10 {
+    if !trimmed.is_ascii() || trimmed.len() < 10 {
         return None;
     }
     let bytes = trimmed.as_bytes();

@@ -83,9 +83,6 @@ pub fn movement_with_history_and_payouts(
     for row in earnings.iter().filter(|r| r["platform"] == slug) {
         let date_str = row["date"].as_str()?;
         let date = date_str.parse::<NaiveDate>().ok()?;
-        if (date - today).num_days() < -7 {
-            continue;
-        }
         rows.push((date, date_str, row));
     }
     rows.sort_by_key(|a| a.0);
@@ -126,6 +123,7 @@ pub fn movement_with_history_and_payouts(
     struct BalanceDiff {
         since: i64,
         day: i64,
+        in_window: bool,
         currency: String,
         before_bal: f64,
         after_bal: f64,
@@ -191,7 +189,8 @@ pub fn movement_with_history_and_payouts(
             .unwrap_or("USD");
         let currency = currency_raw.to_ascii_uppercase();
         let fx_rate_usd = row["fx_rate_usd"].as_f64();
-        if balance_history.is_none() {
+        let row_in_window = (date - today).num_days() >= -7;
+        if balance_history.is_none() && row_in_window {
             let ok = currency == "USD" || fx_rate_usd.is_some_and(|r| r != 0.0);
             fallback_first.entry((date_str, currency_raw)).or_insert(ok);
         }
@@ -225,12 +224,16 @@ pub fn movement_with_history_and_payouts(
         if let Some((bc, bb, be, bdate)) = before
             && bc == currency
         {
+            let step_in_window = row_in_window && (bdate - today).num_days() >= -7;
             if let (Some(prev_e), Some(cur_e)) = (be, earned) {
-                earned_usd += (cur_e - prev_e).max(0.0) * rate;
+                if step_in_window {
+                    earned_usd += (cur_e - prev_e).max(0.0) * rate;
+                }
             } else {
                 diff_steps.push(BalanceDiff {
                     since: epoch_day(bdate),
                     day: epoch_day(date),
+                    in_window: step_in_window,
                     currency,
                     before_bal: bb,
                     after_bal: balance,
@@ -256,8 +259,11 @@ pub fn movement_with_history_and_payouts(
             .collect();
         let allocated = cashpilot_earnings::allocate_payouts(&payout_steps, &confirmed_payouts);
         for (step, payout) in diff_steps.iter().zip(allocated) {
-            earned_usd += cashpilot_earnings::balance_gain(step.before_bal, step.after_bal, payout)
-                * step.rate;
+            if step.in_window {
+                earned_usd +=
+                    cashpilot_earnings::balance_gain(step.before_bal, step.after_bal, payout)
+                        * step.rate;
+            }
         }
     }
 
@@ -442,6 +448,42 @@ mod tests {
                 &readings,
                 Some(&readings),
                 &wrong_currency,
+                "honeygain",
+                today
+            ),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn movement_allocates_payouts_before_applying_seven_day_window() {
+        // Account A opened before the 7-day window (2026-10-01: 20.0 -> 2026-10-09: 0.0, earned 0).
+        // Account B dropped inside the window (2026-10-08: 10.0 -> 2026-10-09: 0.0, earned 0).
+        // One confirmed 20.0 payout on 2026-10-09 belongs to Account A's deeper -20.0 drop;
+        // dropping pre-window rows before allocation would leak it to Account B (+10.0 -> true).
+        let today = NaiveDate::from_ymd_opt(2026, 10, 10).unwrap();
+        let readings = [
+            json!({"platform": "honeygain", "source": "server", "account_id": "a1", "date": "2026-10-01", "balance": 20.0, "currency": "USD"}),
+            json!({"platform": "honeygain", "source": "server", "account_id": "a1", "date": "2026-10-09", "balance": 0.0, "currency": "USD"}),
+            json!({"platform": "honeygain", "source": "worker-1", "account_id": "a2", "date": "2026-10-08", "balance": 10.0, "currency": "USD"}),
+            json!({"platform": "honeygain", "source": "worker-1", "account_id": "a2", "date": "2026-10-09", "balance": 0.0, "currency": "USD"}),
+        ];
+        let history = [
+            json!({"date": "2026-10-08", "currency": "USD", "fx_rate_usd": 1.0}),
+            json!({"date": "2026-10-09", "currency": "USD", "fx_rate_usd": 1.0}),
+        ];
+        let payouts = [json!({
+            "platform": "honeygain",
+            "amount": 20.0,
+            "currency": "USD",
+            "confirmed": 1,
+            "detected_at": "2026-10-09 08:00:00"
+        })];
+        assert_eq!(
+            movement_with_history_and_payouts(
+                &readings,
+                Some(&history),
+                &payouts,
                 "honeygain",
                 today
             ),

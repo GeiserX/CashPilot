@@ -187,7 +187,7 @@ fn mapped_progress(
         .and_utc()
         .timestamp()
         .div_euclid(86_400);
-    let ledger = cashpilot_account_history::load(db).ok()?;
+    let ledger = cashpilot_account_history::load_cached(db).ok()?;
     let report = ledger.report(slug, day);
     let progress = Progress::from_report(&report, day - 30);
     // When the holding has exactly one currency, use that currency even when the last

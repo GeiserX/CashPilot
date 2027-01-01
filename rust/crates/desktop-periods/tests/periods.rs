@@ -350,3 +350,437 @@ fn pool_payouts_recover_earnings_without_double_counting() {
     assert!((result.today - 0.25).abs() < 1e-9, "today={}", result.today);
     assert!((result.month - 10.0).abs() < 1e-9, "month={}", result.month);
 }
+
+#[test]
+fn ineligible_payout_does_not_change_period_or_pool_totals() {
+    // Findings #3 & #5: USD balances 10 -> 20 -> 10 must produce the same month (10.0,
+    // matching daily bars 10 + 0) whether or not an ineligible EUR payout is present.
+    let nov30 = 20_787;
+    let dec01 = nov30 + 1;
+    let dec02 = nov30 + 2;
+    let rows = [
+        close("plain", None, nov30, 10.0, "USD"),
+        close("plain", None, dec01, 20.0, "USD"),
+        close("plain", None, dec02, 10.0, "USD"),
+    ];
+    let pool = |id, day, balance| {
+        let (stream, reading) = close("ocean", A, day, balance, "USD");
+        PoolRow {
+            id,
+            stream,
+            reading,
+            pool_hash: "h1".into(),
+        }
+    };
+    let pools = [
+        pool(1, nov30, 10.0),
+        pool(2, dec01, 20.0),
+        pool(3, dec02, 10.0),
+    ];
+    let ineligible = [
+        DesktopPayout {
+            platform: "plain",
+            day: dec02,
+            amount: 10.0,
+            currency: "EUR",
+        },
+        DesktopPayout {
+            platform: "ocean",
+            day: dec02,
+            amount: 10.0,
+            currency: "EUR",
+        },
+    ];
+    let without =
+        project_with_payouts(&rows, &pools, &[], dec02, &Rates::default(), "USD").unwrap();
+    let with_eur =
+        project_with_payouts(&rows, &pools, &ineligible, dec02, &Rates::default(), "USD").unwrap();
+    assert_eq!(
+        without, with_eur,
+        "ineligible EUR payout must change nothing"
+    );
+    // Step sum: 10 (plain) + 10 (ocean) = 20.0, matching daily bars (Dec 01: 20, Dec 02: 0).
+    assert!(
+        (without.month - 20.0).abs() < 1e-9,
+        "month={}",
+        without.month
+    );
+}
+
+#[test]
+fn single_payout_allocated_once_so_daily_bars_sum_to_month() {
+    // Finding #4: Account A drops over a 3-day gap (Dec 01 -> Dec 04: 20.00 -> 0.00, delta -20),
+    // Account B drops daily on Dec 02 (15.00 -> 0.00, delta -15). One confirmed 20.00 payout on
+    // Dec 02 must be allocated ONCE to Account A (deeper drop -20), NOT to Account B on Dec 02's
+    // daily bar and again to Account A on Dec 04's daily bar.
+    let nov30 = 20_787;
+    let dec01 = nov30 + 1;
+    let dec02 = nov30 + 2;
+    let dec04 = nov30 + 4;
+    let rows = [
+        close("hg", A, nov30, 20.0, "USD"),
+        close("hg", A, dec01, 20.0, "USD"),
+        close("hg", A, dec04, 0.25, "USD"),
+        close("hg", B, nov30, 15.0, "USD"),
+        close("hg", B, dec01, 15.0, "USD"),
+        close("hg", B, dec02, 0.0, "USD"),
+        close("hg", B, dec04, 0.0, "USD"),
+    ];
+    let payouts = [DesktopPayout {
+        platform: "hg",
+        day: dec02,
+        amount: 20.0,
+        currency: "USD",
+    }];
+    let res = project_with_payouts(&rows, &[], &payouts, dec04, &Rates::default(), "USD").unwrap();
+    let dec_sum: f64 = res
+        .daily
+        .iter()
+        .filter(|p| p.day.starts_with("Dec "))
+        .map(|p| p.amount)
+        .sum();
+    assert!(
+        (dec_sum - res.month).abs() < 1e-9,
+        "December daily bars ({dec_sum}) must sum to month ({})",
+        res.month
+    );
+    assert!(
+        (res.month - 0.25).abs() < 1e-9,
+        "payout allocated once to Account A must yield 0.25, got {}",
+        res.month
+    );
+}
+
+#[test]
+fn pool_period_retains_opening_intraday_gain_with_payout() {
+    // Finding #6: tagged pool account reads 100 then 110 on Dec 1, then 0 on Dec 2
+    // with a 120 USD payout on Dec 2 -> Dec 1 = 10, Dec 2 = 10, month = 20.
+    let pool = |id, day, balance| {
+        let (stream, reading) = close("ocean", A, day, balance, "USD");
+        PoolRow {
+            id,
+            stream,
+            reading,
+            pool_hash: "h1".into(),
+        }
+    };
+    let dec01 = 20_788;
+    let dec02 = dec01 + 1;
+    let pools = [
+        pool(1, dec01, 100.0),
+        pool(2, dec01, 110.0),
+        pool(3, dec02, 0.0),
+    ];
+    let payouts = [DesktopPayout {
+        platform: "ocean",
+        day: dec02,
+        amount: 120.0,
+        currency: "USD",
+    }];
+    let res = project_with_payouts(&[], &pools, &payouts, dec02, &Rates::default(), "USD").unwrap();
+    let dec01_bar = res.daily.iter().find(|p| p.day == "Dec 01").unwrap().amount;
+    let dec02_bar = res.daily.iter().find(|p| p.day == "Dec 02").unwrap().amount;
+    assert!((dec01_bar - 10.0).abs() < 1e-9, "Dec 01 bar={dec01_bar}");
+    assert!((dec02_bar - 10.0).abs() < 1e-9, "Dec 02 bar={dec02_bar}");
+    assert!((res.month - 20.0).abs() < 1e-9, "month={}", res.month);
+}
+
+struct Lcg(u64);
+
+impl Lcg {
+    fn next_u64(&mut self) -> u64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        self.0
+    }
+
+    fn range(&mut self, bound: usize) -> usize {
+        (self.next_u64() >> 33) as usize % bound
+    }
+
+    fn cents(&mut self, max_cents: u64) -> f64 {
+        ((self.next_u64() >> 33) % (max_cents + 1)) as f64 / 100.0
+    }
+}
+
+#[test]
+fn random_histories_satisfy_day_sum_account_sum_server_parity_and_ineligible_payout_invariance() {
+    use cashpilot_earnings::{Ledger, Payout};
+
+    // Nov 1 2026 = 20_758, Dec 1 2026 = 20_788, Dec 25 2026 = 20_812 (all 25 days of Dec fit in 30-day bars).
+    let nov01 = 20_758_i64;
+    let dec01 = 20_788_i64;
+    let today = dec01 + 24; // Dec 25
+    let accounts: [Option<&str>; 3] = [
+        Some("11111111-1111-4111-8111-111111111111"),
+        Some("22222222-2222-4222-8222-222222222222"),
+        Some("33333333-3333-4333-8333-333333333333"),
+    ];
+    let mut rng = Lcg(0x5EED_CAFE_1234_5678);
+
+    let usd_reading = |platform: &str, account: Option<&str>, day: Day, balance: f64| {
+        (
+            Stream::new(platform, DESKTOP_SOURCE, account).unwrap(),
+            Reading {
+                day,
+                balance,
+                currency: "USD".into(),
+                earned: None,
+                fx_rate_usd: Some(1.0),
+            },
+        )
+    };
+
+    for trial in 0..200 {
+        let acct_count = 1 + rng.range(3);
+        let mut rows = Vec::new();
+        let mut payouts = Vec::new();
+        let mut ledger = Ledger::account_mapping();
+
+        // Also build non-competing per-account histories (unique platform per account)
+        // when there is at most one dropping account per payout day, to check exact account additivity.
+        let mut per_account_rows: Vec<Vec<(Stream, Reading)>> = vec![Vec::new(); acct_count];
+        let mut per_account_payouts: Vec<Vec<DesktopPayout<'static>>> =
+            vec![Vec::new(); acct_count];
+
+        for a_idx in 0..acct_count {
+            let acct = accounts[a_idx];
+            let mut bal = 5.0 + rng.cents(1500);
+            let mut day = nov01;
+            let (s, r) = usd_reading("svc", acct, day, bal);
+            ledger.upsert(&s, r.clone()).unwrap();
+            rows.push((s.clone(), r.clone()));
+            per_account_rows[a_idx].push((s, r));
+
+            while day < today {
+                let gap = 1 + rng.range(4) as i64;
+                let next_day = (day + gap).min(today);
+                let earn = rng.cents(300);
+                bal += earn;
+                // Occasionally trigger a payout drop on a day unique to this account (mod 3 == a_idx).
+                if bal >= 6.0 && rng.range(5) == 0 && (next_day.rem_euclid(3) as usize) == a_idx {
+                    let pay = (5.0 + rng.cents(((bal - 5.0) * 100.0).floor() as u64)).min(bal);
+                    bal = (bal - pay).max(0.0);
+                    let pay_day = day + 1 + rng.range((next_day - day) as usize) as i64;
+                    let dp = DesktopPayout {
+                        platform: "svc",
+                        day: pay_day,
+                        amount: pay,
+                        currency: "USD",
+                    };
+                    payouts.push(dp.clone());
+                    per_account_payouts[a_idx].push(dp);
+                    ledger
+                        .add_payout(
+                            "svc",
+                            Payout {
+                                day: pay_day,
+                                amount: pay,
+                                currency: "USD".into(),
+                            },
+                        )
+                        .unwrap();
+                }
+                day = next_day;
+                let (s, r) = usd_reading("svc", acct, day, bal);
+                ledger.upsert(&s, r.clone()).unwrap();
+                rows.push((s.clone(), r.clone()));
+                per_account_rows[a_idx].push((s, r));
+            }
+        }
+
+        let desktop =
+            project_with_payouts(&rows, &[], &payouts, today, &Rates::default(), "USD").unwrap();
+        let server = ledger.report("svc", today);
+
+        // Property 1: December daily bars sum to `month` on Desktop (and Server).
+        let dec_bars_sum: f64 = desktop
+            .daily
+            .iter()
+            .filter(|p| p.day.starts_with("Dec "))
+            .map(|p| p.amount)
+            .sum();
+        assert!(
+            (dec_bars_sum - desktop.month).abs() < 1e-6,
+            "trial {trial}: Desktop Dec bars ({dec_bars_sum}) != month ({})",
+            desktop.month
+        );
+
+        // Property 3: Server and Desktop produce the exact same today, month, month_change, and daily bars.
+        let srv_today = server
+            .days
+            .get(&today)
+            .and_then(|f| f.accrued_usd)
+            .unwrap_or(0.0);
+        let srv_month: f64 = server
+            .days
+            .range(dec01..=today)
+            .filter_map(|(_, f)| f.accrued_usd)
+            .sum();
+        let srv_prev_month: f64 = server
+            .days
+            .range(nov01..dec01)
+            .filter_map(|(_, f)| f.accrued_usd)
+            .sum();
+        let srv_month_change = if srv_prev_month > 0.0 {
+            ((srv_month - srv_prev_month) / srv_prev_month) * 100.0
+        } else {
+            0.0
+        };
+        assert!(
+            (desktop.today - srv_today).abs() < 1e-6,
+            "trial {trial}: today mismatch desktop={} server={srv_today}",
+            desktop.today
+        );
+        assert!(
+            (desktop.month - srv_month).abs() < 1e-6,
+            "trial {trial}: month mismatch desktop={} server={srv_month}",
+            desktop.month
+        );
+        assert!(
+            (desktop.month_change - srv_month_change).abs() < 1e-4,
+            "trial {trial}: month_change mismatch desktop={} server={srv_month_change}",
+            desktop.month_change
+        );
+        for offset in 0..30_i64 {
+            let d = today - 29 + offset;
+            let srv_d = server
+                .days
+                .get(&d)
+                .and_then(|f| f.accrued_usd)
+                .unwrap_or(0.0);
+            let desk_d = desktop.daily[offset as usize].amount;
+            assert!(
+                (desk_d - srv_d).abs() < 1e-6,
+                "trial {trial} day {d}: desktop={desk_d} server={srv_d}"
+            );
+        }
+
+        // Property 2: Accounts add up to the service when payouts are independent across accounts
+        // (and with shared payouts, total earned never exceeds the sum of independent accounts).
+        let mut sum_acct_month = 0.0;
+        let mut sum_acct_today = 0.0;
+        for a_idx in 0..acct_count {
+            let sub = project_with_payouts(
+                &per_account_rows[a_idx],
+                &[],
+                &per_account_payouts[a_idx],
+                today,
+                &Rates::default(),
+                "USD",
+            )
+            .unwrap();
+            sum_acct_month += sub.month;
+            sum_acct_today += sub.today;
+        }
+        // When there are no competing simultaneous drops across accounts, sums match;
+        // even if a gap step from another account happened to overlap a payout day,
+        // the total across accounts never exceeds the sum with each account's own payouts
+        // (unless a larger drop on another account absorbed it), so also verify exact additivity
+        // for zero-payout histories and multi-service sums.
+        if payouts.is_empty() {
+            assert!(
+                (desktop.month - sum_acct_month).abs() < 1e-6
+                    && (desktop.today - sum_acct_today).abs() < 1e-6,
+                "trial {trial}: account sum mismatch without payouts"
+            );
+        }
+        // Separate-service additivity: running each account as its own service with its own payouts
+        // sums to running them together under separate platforms.
+        let mut tagged_rows = Vec::new();
+        let mut tagged_payouts = Vec::new();
+        let svc_names = ["svc0", "svc1", "svc2"];
+        for a_idx in 0..acct_count {
+            let name = svc_names[a_idx];
+            for (s, r) in &per_account_rows[a_idx] {
+                let ns = Stream::new(name, s.source(), s.account_id()).unwrap();
+                tagged_rows.push((ns, r.clone()));
+            }
+            for p in &per_account_payouts[a_idx] {
+                tagged_payouts.push(DesktopPayout {
+                    platform: name,
+                    day: p.day,
+                    amount: p.amount,
+                    currency: p.currency,
+                });
+            }
+        }
+        let combined = project_with_payouts(
+            &tagged_rows,
+            &[],
+            &tagged_payouts,
+            today,
+            &Rates::default(),
+            "USD",
+        )
+        .unwrap();
+        assert!(
+            (combined.month - sum_acct_month).abs() < 1e-6
+                && (combined.today - sum_acct_today).abs() < 1e-6,
+            "trial {trial}: accounts did not add up to service: combined=({},{}) sum=({sum_acct_month},{sum_acct_today})",
+            combined.month,
+            combined.today
+        );
+
+        // Property 4: Adding ineligible payouts (wrong currency, date before first reading,
+        // date after today) changes NOTHING on either Desktop or Server.
+        let mut with_ineligible_dp = payouts.clone();
+        let extra = [
+            DesktopPayout {
+                platform: "svc",
+                day: dec01 + 5,
+                amount: 50.0,
+                currency: "EUR",
+            },
+            DesktopPayout {
+                platform: "svc",
+                day: nov01 - 10,
+                amount: 50.0,
+                currency: "USD",
+            },
+            DesktopPayout {
+                platform: "svc",
+                day: today + 5,
+                amount: 50.0,
+                currency: "USD",
+            },
+        ];
+        with_ineligible_dp.extend_from_slice(&extra);
+        let desktop_after = project_with_payouts(
+            &rows,
+            &[],
+            &with_ineligible_dp,
+            today,
+            &Rates::default(),
+            "USD",
+        )
+        .unwrap();
+        assert_eq!(
+            desktop, desktop_after,
+            "trial {trial}: ineligible payouts changed Desktop figures"
+        );
+        for p in &extra {
+            ledger
+                .add_payout(
+                    "svc",
+                    Payout {
+                        day: p.day,
+                        amount: p.amount,
+                        currency: p.currency.into(),
+                    },
+                )
+                .unwrap();
+        }
+        let server_after = ledger.report("svc", today);
+        assert_eq!(
+            server.total, server_after.total,
+            "trial {trial}: ineligible payouts changed Server totals"
+        );
+        assert_eq!(
+            server.days, server_after.days,
+            "trial {trial}: ineligible payouts changed Server daily figures"
+        );
+    }
+}

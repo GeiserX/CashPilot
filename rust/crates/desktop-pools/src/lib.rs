@@ -105,45 +105,18 @@ impl<'a> PeriodIndex<'a> {
         &self,
         from_day: Day,
         to_day: Day,
-        to_display: impl FnMut(f64, &str) -> Option<f64>,
-    ) -> f64 {
-        self.delta_with_payouts(from_day, to_day, &BTreeMap::new(), to_display)
-    }
-
-    /// Like [`Self::delta`], also allocating each provider's confirmed payouts at most once
-    /// across its uninterrupted hash periods whose closing day advances past `open.day`.
-    pub fn delta_with_payouts(
-        &self,
-        from_day: Day,
-        to_day: Day,
-        payouts_by_platform: &BTreeMap<&str, Vec<cashpilot_earnings::Payout>>,
         mut to_display: impl FnMut(f64, &str) -> Option<f64>,
     ) -> f64 {
         if from_day >= to_day {
             return 0.0;
         }
-        struct Pending<'b> {
-            since: Day,
-            day: Day,
-            unit: &'b str,
-            open_bal: f64,
-            close_bal: f64,
-            from_disp: f64,
-            to_disp: f64,
-            tie_key: &'b str,
-        }
         let mut total = 0.0;
-        let mut by_platform: BTreeMap<&'a str, Vec<Pending<'a>>> = BTreeMap::new();
-        for (&(platform, account), history) in &self.histories {
+        for (&(_, account), history) in &self.histories {
             let start = history.partition_point(|row| row.reading.day <= from_day);
             let end = history.partition_point(|row| row.reading.day <= to_day);
             // Include at most one prior close, even across a gap in sampling.
             let window = &history[start.saturating_sub(1)..end];
             let periods = window.chunk_by(|a, b| a.pool_hash == b.pool_hash);
-            let platform_payouts = payouts_by_platform
-                .get(platform)
-                .map(Vec::as_slice)
-                .unwrap_or(&[]);
             for (index, period) in periods.enumerate() {
                 // Only a tagged account can establish its initial baseline
                 // inside the window. Later switches always supply an opening.
@@ -157,76 +130,13 @@ impl<'a> PeriodIndex<'a> {
                 } else {
                     &open.currency
                 };
-                let has_window_payout = open.day < close.day
-                    && platform_payouts
-                        .iter()
-                        .any(|p| open.day < p.day && p.day <= close.day);
-                if has_window_payout {
-                    let daily_closes: Vec<&cashpilot_earnings::Reading> = period
-                        .chunk_by(|a, b| a.reading.day == b.reading.day)
-                        .filter_map(|chunk| chunk.last().map(|r| &r.reading))
-                        .collect();
-                    let entry = by_platform.entry(platform).or_default();
-                    for pair in daily_closes.windows(2) {
-                        let (prev, curr) = (pair[0], pair[1]);
-                        if prev.day >= curr.day {
-                            continue;
-                        }
-                        let Some(from_disp) = to_display(prev.balance, unit) else {
-                            continue;
-                        };
-                        let Some(to_disp) = to_display(curr.balance, unit) else {
-                            continue;
-                        };
-                        entry.push(Pending {
-                            since: prev.day,
-                            day: curr.day,
-                            unit,
-                            open_bal: prev.balance,
-                            close_bal: curr.balance,
-                            from_disp,
-                            to_disp,
-                            tie_key: account.unwrap_or(""),
-                        });
-                    }
-                } else {
-                    let Some(from) = to_display(open.balance, unit) else {
-                        continue;
-                    };
-                    let Some(to) = to_display(close.balance, unit) else {
-                        continue;
-                    };
-                    total += (to - from).max(0.0);
-                }
-            }
-        }
-        for (platform, items) in by_platform {
-            let platform_payouts = payouts_by_platform
-                .get(platform)
-                .map(Vec::as_slice)
-                .unwrap_or(&[]);
-            let steps: Vec<cashpilot_earnings::PayoutStep<'_>> = items
-                .iter()
-                .map(|item| cashpilot_earnings::PayoutStep {
-                    since: item.since,
-                    day: item.day,
-                    currency: item.unit,
-                    raw_delta: item.close_bal - item.open_bal,
-                    prefer_server: false,
-                    tie_key: item.tie_key,
-                })
-                .collect();
-            let allocated = cashpilot_earnings::allocate_payouts(&steps, platform_payouts);
-            for (item, payout) in items.iter().zip(allocated) {
-                if payout > 0.0 {
-                    let native =
-                        cashpilot_earnings::balance_gain(item.open_bal, item.close_bal, payout);
-                    if let Some(disp) = to_display(native, item.unit) {
-                        total += disp;
-                    }
-                } else {
-                    total += (item.to_disp - item.from_disp).max(0.0);
-                }
+                let Some(from) = to_display(open.balance, unit) else {
+                    continue;
+                };
+                let Some(to) = to_display(close.balance, unit) else {
+                    continue;
+                };
+                total += (to - from).max(0.0);
             }
         }
         total
