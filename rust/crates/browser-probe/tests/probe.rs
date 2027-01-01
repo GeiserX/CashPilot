@@ -794,7 +794,6 @@ fn every_catalog_block_gives_a_rule() {
         [
             ("dawn", false, false),
             ("grass", false, false),
-            ("teneo", false, true),
             ("titan", true, false),
         ]
     );

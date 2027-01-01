@@ -8247,7 +8247,6 @@
             "notes": "Beacon Drop prizes are paid in USDC to a wallet you bind in the Expedition Hub. The Hub shows how many days you have to bind one; a prize with no wallet bound in time is forfeited."
           },
           "platforms": [
-            "browser-extension",
             "windows",
             "macos",
             "linux",
@@ -22114,7 +22113,6 @@
             "notes": "Los premios del Beacon Drop se pagan en USDC a una billetera que vinculas en el Expedition Hub. El Hub muestra cu\u00e1ntos d\u00edas tienes para vincularla; un premio sin billetera vinculada a tiempo se pierde."
           },
           "platforms": [
-            "browser-extension",
             "windows",
             "macos",
             "linux",
@@ -40797,7 +40795,6 @@
             "notes": "Beacon Drop prizes are paid in USDC to a wallet you bind in the Expedition Hub. The Hub shows how many days you have to bind one; a prize with no wallet bound in time is forfeited."
           },
           "platforms": [
-            "browser-extension",
             "windows",
             "macos",
             "linux",

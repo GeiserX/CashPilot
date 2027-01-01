@@ -32,7 +32,7 @@ fn extension(slug: &str, auth: AuthState) -> ExtensionState {
     }
 }
 
-/// As the catalog has them.
+/// As the catalog has them, and `homely` for a provider that pays only for a home connection.
 fn provider(slug: &str) -> Provider {
     let allows = slug == "titan";
     Provider {
@@ -47,7 +47,7 @@ fn provider(slug: &str) -> Provider {
             checked_on: "2027-01-01".into(),
         }),
         one_per_household: !allows,
-        home_connection_only: slug == "teneo",
+        home_connection_only: slug == "homely",
     }
 }
 
@@ -150,7 +150,7 @@ fn the_owner_reads_what_the_terms_leave_open() {
             html(|m| screen(&[worker(1, Some(vec![one]))], true, m)),
         ]
     };
-    for (slug, name) in [("grass", "Grass"), ("dawn", "Dawn"), ("teneo", "Teneo")] {
+    for (slug, name) in [("grass", "Grass"), ("dawn", "Dawn"), ("homely", "Homely")] {
         for page in places(slug, &provider(slug)) {
             for text in [
                 SILENT,
@@ -165,7 +165,7 @@ fn the_owner_reads_what_the_terms_leave_open() {
             }
             assert_eq!(
                 page.contains("Do not use a VPN or a data centre"),
-                slug == "teneo"
+                slug == "homely"
             );
             // In plain sight: in no tooltip and in nothing that must be opened first.
             let before = page.split("role=\"note\"").next().unwrap();

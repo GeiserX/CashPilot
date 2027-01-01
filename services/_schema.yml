@@ -624,7 +624,9 @@
 
 # browser_extension: (optional) the provider's extension can run in a browser desktop, the
 #   fenced Chrome container. Read the provider's terms first. A ban on servers or virtual
-#   machines, or a rule that a screen must show the page, means no block.
+#   machines, or a rule that a screen must show the page, means no block. Read the provider's
+#   news too: a retired extension can stay in the Chrome Web Store and earn nothing (Teneo's,
+#   since 11 December 2026).
 #   chrome_id: "flemjfpeajijmofcpgfgckfbmomdflck"   the 32 letters of its Chrome Web Store page
 #   terms:
 #     state: allows_servers | not_addressed
