@@ -614,7 +614,8 @@ fn held_needs_every_fact() {
         };
         assert_eq!(st.hint, hint, "{what}");
     }
-    let facts: [(&str, fn(&mut Facts), &str); 5] = [
+    type FactChange = fn(&mut Facts);
+    let facts: [(&str, FactChange, &str); 5] = [
         ("late", |f| f.uptime = Some(4970.0 + 151.0), "unknown"),
         ("no clock", |f| f.uptime = None, "unknown"),
         ("own view", |f| f.view = Err("no ip".into()), "unknown"),
