@@ -241,7 +241,9 @@ async fn a_key_goes_to_its_own_source_and_never_back_to_the_page() {
 
     let config = w.store.get_all_config().unwrap();
     let shown = w.at(NOW).status(&config).unwrap();
-    assert!(!shown.to_string().contains("made-up"), "{shown}");
+    for key in [ipapi, abuse] {
+        assert!(!shown.to_string().contains(key), "{shown}");
+    }
     for (id, key_set, key_required) in [
         ("proxycheck", false, false),
         ("ipapi_is", true, true),
