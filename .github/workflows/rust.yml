@@ -241,14 +241,20 @@ jobs:
           cargo build --locked -p cashpilot-store-server
           python3 compat/storage/check.py --source ../reference --candidate target/debug/cashpilot-store-server
 
-      - name: Compare ASGI routes and health responses with both binaries
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: runner.os == 'Linux'
+        with:
+          node-version: "26"
+
+      - name: Compare recorded health responses with both binaries
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         shell: bash
         run: |
           python -m pip install --require-hashes -r ../.github/requirements-uv.txt
           uv sync --frozen --project ../reference --python 3.13 --no-install-project
           cargo build --locked -p cashpilot-server -p cashpilot-worker
-          ../reference/.venv/bin/python -IB compat/runtime/check.py --source ../reference --export "$RUNNER_TEMP/cashpilot-routes" | tee "$RUNNER_TEMP/http-results/runtime.txt"
+          node --test compat/runtime/listeners.test.mjs
+          node compat/runtime/listeners.mjs health | tee "$RUNNER_TEMP/http-results/runtime.txt"
 
       - name: Verify Rust-written fleet TLS identity and chain with Python 3.x
         if: runner.os == 'Linux' && !cancelled()
@@ -260,7 +266,7 @@ jobs:
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
         run: |
           cargo build --locked -p cashpilot-server --features demo
-          ../reference/.venv/bin/python -IB compat/demo-http/check.py --source ../reference --candidate target/debug/cashpilot-server
+          node compat/runtime/listeners.mjs demo
 
       - name: Build all ten HTTP replay clients with the same feature set
         if: runner.os == 'Linux' && !cancelled() && steps.reference.outcome == 'success'
@@ -285,11 +291,6 @@ jobs:
           ref: 7812c7bb63c58851cec1fda2b69435745d28d4ee
           path: catalog-reference
           sparse-checkout: services
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: runner.os == 'Linux'
-        with:
-          node-version: "26"
 
       - name: Replay 1,864 recorded HTTP responses across 14 suites
         if: runner.os == 'Linux' && !cancelled()
@@ -568,7 +569,13 @@ jobs:
       - name: Build per-mode web assets for the server image
         run: |
           rustup target add wasm32-unknown-unknown
-          version=$(python3 -c 'import tomllib; print(next(p["version"] for p in tomllib.load(open("Cargo.lock", "rb"))["package"] if p["name"] == "wasm-bindgen"))')
+          set -euo pipefail
+          bindgen_version() {
+            jq -er '[.packages[] | select(.name=="wasm-bindgen") | .version]
+              | if length == 1 then .[0] else error("expected one wasm-bindgen version") end'
+          }
+          if bindgen_version <<< '{"packages":[]}' 2>/dev/null; then exit 1; fi
+          version=$(cargo metadata --locked --format-version 1 --filter-platform wasm32-unknown-unknown | bindgen_version)
           cargo install wasm-bindgen-cli --version "=$version" --locked
           cargo fetch --locked --target wasm32-unknown-unknown --target "$(rustc -vV | sed -n 's/^host: //p')"
           sh apps/web/build.sh csr
@@ -629,6 +636,13 @@ jobs:
         timeout-minutes: 3
         run: |
           set -euo pipefail
+          check_report() {
+            jq -se --argjson want "$1" '
+              length == 1 and (.[0] |
+                .exit == $want and .refusals == [] and (.warnings | type == "array") and
+                ([.warnings[].key] == (if $want == 2 then ["docker"] else [] end)))' >/dev/null
+          }
+          if check_report 2 <<< '{"exit":2,"refusals":[],"warnings":[]}'; then exit 1; fi
           for role in server worker; do
             status=0
             report=$(timeout --kill-after=5s 60s docker run --rm --pull=never --network=none \
@@ -645,7 +659,7 @@ jobs:
               echo "$role check exited $status, expected $want; a default install must be ready" >&2
               exit 1
             fi
-            python3 -IB -c 'import json, sys; r = json.loads(sys.argv[1]); want = int(sys.argv[2]); keys = [w["key"] for w in r["warnings"]]; assert r["exit"] == want and not r["refusals"] and keys == (["docker"] if want else []), r' "$report" "$want"
+            check_report "$want" <<< "$report"
           done
       - name: Check the release startup script on all three disposable images
         timeout-minutes: 2
