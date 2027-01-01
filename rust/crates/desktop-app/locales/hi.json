@@ -20,6 +20,7 @@
   "go.runtime.deploy.proxied": "{name} प्रॉक्सी के ज़रिए चलने वाली कॉपी का है, इसलिए उसे बदला नहीं गया। कुछ नहीं बदला गया",
   "go.runtime.deploy.unknownCreated": "Docker ने नहीं बताया कि उसने {name} के रूप में कौन सा कंटेनर बनाया: {error}",
   "go.runtime.deploy.volumesLeft": "कॉपी हटा दी गई, लेकिन ये वॉल्यूम अब भी डिस्क पर हैं: {names}",
+  "go.runtime.engine.wslNoEnginePreflight": "Windows में साइन इन करके Docker Desktop चलाएँ या किसी WSL2 वितरण में Docker Engine शुरू करें।",
   "go.runtime.fence.notFiltered": "Docker उसे अभी फ़िल्टर किए जा रहे {network} नेटवर्क पर नहीं दिखाता",
   "go.runtime.fence.unknownNetwork": "{name} केवल LAN सुरक्षा घेरे के पीछे चलता है, लेकिन अभी किस नेटवर्क को फ़िल्टर किया जा रहा है यह पता नहीं है। चल रहे कंटेनर को छुआ नहीं गया",
   "go.runtime.guard.loopFailed": "CashPilotClub Desktop की एक गड़बड़ी के कारण कंटेनरों की एक जाँच रुक गई। यह आधे मिनट बाद फिर से शुरू होती है। अगर उसके बाद भी सेवाएँ आपकी सेटिंग के अनुसार न चलें, तो ऐप को फिर से शुरू करें",

@@ -20,6 +20,7 @@
   "go.runtime.deploy.proxied": "{name} 属于通过代理运行的副本，因此未被替换。未作任何更改",
   "go.runtime.deploy.unknownCreated": "Docker 未说明以 {name} 为名创建了哪个容器：{error}",
   "go.runtime.deploy.volumesLeft": "副本已移除，但这些卷仍在磁盘上：{names}",
+  "go.runtime.engine.wslNoEnginePreflight": "请登录 Windows 并运行 Docker Desktop，或在 WSL2 发行版中启动 Docker Engine。",
   "go.runtime.fence.notFiltered": "Docker 未显示它位于当前过滤的 {network} 网络上",
   "go.runtime.fence.unknownNetwork": "{name} 只在局域网隔离墙之后运行，但不清楚当前过滤的是哪个网络。未触动正在运行的容器",
   "go.runtime.guard.loopFailed": "由于 CashPilotClub Desktop 出现故障，一项容器检查已停止。它会在半分钟后重新开始。如果之后服务仍未按您的设置运行，请重启应用",

@@ -20,6 +20,7 @@
   "go.runtime.deploy.proxied": "{name} принадлежит копии, которая работает через прокси, поэтому он не заменён. Ничего не изменено",
   "go.runtime.deploy.unknownCreated": "Docker не сообщил, какой контейнер он создал как {name}: {error}",
   "go.runtime.deploy.volumesLeft": "Копия удалена, но эти тома остались на диске: {names}",
+  "go.runtime.engine.wslNoEnginePreflight": "Войдите в Windows и запустите Docker Desktop или запустите Docker Engine в дистрибутиве WSL2.",
   "go.runtime.fence.notFiltered": "Docker не показывает его в сети {network}, которая сейчас фильтруется",
   "go.runtime.fence.unknownNetwork": "{name} работает только за барьером LAN, но неизвестно, какая сеть сейчас фильтруется. Работающий контейнер не тронут",
   "go.runtime.guard.loopFailed": "Одна из проверок контейнеров остановилась из-за ошибки в CashPilotClub Desktop. Она начнётся снова через полминуты. Если после этого сервисы работают не так, как вы настроили, перезапустите приложение",

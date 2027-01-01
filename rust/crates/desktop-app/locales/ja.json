@@ -20,6 +20,7 @@
   "go.runtime.deploy.proxied": "{name} はプロキシ経由で実行されるコピーのものであるため、置き換えていません。何も変更していません",
   "go.runtime.deploy.unknownCreated": "Docker が {name} として作成したコンテナの情報を返しませんでした: {error}",
   "go.runtime.deploy.volumesLeft": "コピーは削除されましたが、次のボリュームがディスクに残っています: {names}",
+  "go.runtime.engine.wslNoEnginePreflight": "Windows にサインインして Docker Desktop を起動するか、WSL2 ディストリビューション内で Docker Engine を起動してください。",
   "go.runtime.fence.notFiltered": "現在フィルターされているネットワーク {network} 上に Docker が表示していません",
   "go.runtime.fence.unknownNetwork": "{name} は LAN フェンスの内側でのみ動作しますが、現在フィルターされているネットワークが不明です。実行中のコンテナには触れていません",
   "go.runtime.guard.loopFailed": "CashPilotClub Desktop の不具合により、コンテナの確認が 1 つ止まりました。30 秒後に再開します。その後もサービスが設定どおりに動かない場合は、アプリを再起動してください",

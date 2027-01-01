@@ -20,6 +20,7 @@
   "go.runtime.deploy.proxied": "Kabilang ang {name} sa kopyang tumatakbo sa pamamagitan ng proxy, kaya hindi ito pinalitan. Walang binago",
   "go.runtime.deploy.unknownCreated": "Hindi sinabi ng Docker kung aling container ang ginawa nito bilang {name}: {error}",
   "go.runtime.deploy.volumesLeft": "Inalis ang kopya, pero nasa disk pa ang mga volume na ito: {names}",
+  "go.runtime.engine.wslNoEnginePreflight": "Mag-sign in sa Windows at patakbuhin ang Docker Desktop, o simulan ang Docker Engine sa loob ng isang distribusyon ng WSL2.",
   "go.runtime.fence.notFiltered": "hindi ito ipinapakita ng Docker sa {network} network na sinasala ngayon",
   "go.runtime.fence.unknownNetwork": "Tumatakbo lang ang {name} sa likod ng LAN bakod, pero hindi alam kung aling network ang sinasala ngayon. Hindi ginalaw ang tumatakbong container",
   "go.runtime.guard.loopFailed": "Huminto ang isang pagsusuri sa mga container dahil sa pagkakamali sa CashPilotClub Desktop. Magsisimula itong muli pagkalipas ng kalahating minuto. Kung hindi pa rin tumatakbo ang mga serbisyo ayon sa itinakda mo, i-restart ang app",

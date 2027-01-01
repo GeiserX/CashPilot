@@ -20,6 +20,7 @@
   "go.runtime.deploy.proxied": "تنتمي {name} إلى نسخة تعمل عبر بروكسي، لذا لم تُستبدل. لم يتغير شيء",
   "go.runtime.deploy.unknownCreated": "لم يذكر Docker أي حاوية أنشأها باسم {name}: {error}",
   "go.runtime.deploy.volumesLeft": "أُزيلت النسخة، لكن وحدات التخزين هذه لا تزال على القرص: {names}",
+  "go.runtime.engine.wslNoEnginePreflight": "سجّل الدخول إلى Windows وشغّل Docker Desktop، أو شغّل Docker Engine داخل توزيعة WSL2.",
   "go.runtime.fence.notFiltered": "لا يعرضها Docker على شبكة {network} التي تُرشَّح الآن",
   "go.runtime.fence.unknownNetwork": "لا يعمل {name} إلا خلف حاجز الشبكة المحلية، لكن الشبكة التي تُرشَّح الآن غير معروفة. لم تُمس الحاوية العاملة",
   "go.runtime.guard.loopFailed": "توقّف فحص للحاويات بسبب خطأ في CashPilotClub Desktop. سيبدأ من جديد بعد نصف دقيقة. إذا لم تعمل الخدمات بعد ذلك كما ضبطتها، فأعد تشغيل التطبيق",
