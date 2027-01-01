@@ -2287,3 +2287,6 @@ async fn slow_probe_cleanup_at_shutdown_finishes_in_the_cleanup_drain() {
 
 #[path = "worker_review_regressions/host_activity.rs"]
 mod host_activity;
+
+#[path = "worker_review_regressions/docker_guard.rs"]
+mod docker_guard;
