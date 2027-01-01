@@ -1090,4 +1090,29 @@ mod tests {
             assert!(cashpilot_store_server::is_secret_config_key(&key), "{key}");
         }
     }
+
+    #[test]
+    fn a_saved_login_is_not_readable_in_the_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) =
+            ServerStore::open(dir.path(), cashpilot_store_server::OpenOptions::default()).unwrap();
+        for (key, value) in [
+            ("honeygain_password", "example-pass"),
+            ("honeygain_email", "a@b.example"),
+        ] {
+            store.set_config(key, value).unwrap();
+            let sql = "SELECT value FROM config WHERE key = ?1";
+            let stored: String = store
+                .with_connection(|db| db.query_row(sql, [key], |row| row.get(0)))
+                .unwrap();
+            if key.ends_with("password") {
+                assert!(
+                    stored.starts_with("enc:") && !stored.contains(value),
+                    "{stored}"
+                );
+            } else {
+                assert_eq!(stored, value);
+            }
+        }
+    }
 }

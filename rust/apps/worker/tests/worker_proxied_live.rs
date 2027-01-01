@@ -2847,3 +2847,29 @@ async fn a_stop_says_whether_a_copy_with_its_own_tunnel_was_running() {
         );
     }
 }
+
+/// Only the worker itself puts a container into the network of another one.
+#[tokio::test]
+async fn a_direct_earner_cannot_ask_for_the_network_of_a_container_or_of_the_host() {
+    let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+    let host = spawn_fake_docker(docker.clone()).await;
+    let dir = TempDir::new().unwrap();
+    let (_state, router) = make_worker(&host, &dir).await;
+    let deploy = "/api/containers/honeygain/deploy";
+    for mode in ["container:abc", "host", "other-network"] {
+        let sent = json!({"image": "honeygain/honeygain:latest", "network_mode": mode});
+        let (status, body) = send_json(&router, Method::POST, deploy, Some(sent), Some("en")).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{mode}: {body}");
+        let s = docker.lock().unwrap();
+        assert!(s.call_log.is_empty(), "{mode}: {:?}", s.call_log);
+    }
+    let sent = json!({"image": "honeygain/honeygain:latest"});
+    let (status, body) = send_json(&router, Method::POST, deploy, Some(sent), Some("en")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let s = docker.lock().unwrap();
+    let earner = s.find_by_id_or_name("cashpilot-honeygain").unwrap();
+    assert_eq!(
+        earner.host_config["RestartPolicy"]["Name"],
+        "unless-stopped"
+    );
+}
