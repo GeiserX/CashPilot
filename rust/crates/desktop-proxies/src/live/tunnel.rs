@@ -374,7 +374,7 @@ impl Attempt {
             let undo = async {
                 let mut gone = true;
                 if !id.is_empty() {
-                    let _ = engine::stop(&session, &id, 2).await;
+                    let _ = engine::stop(&session, &id, engine::TUNNEL_STOP).await;
                     gone = engine::delete(&session, &id, true).await.is_ok();
                 } else {
                     // The answer to its create can be what was lost. It never ran.

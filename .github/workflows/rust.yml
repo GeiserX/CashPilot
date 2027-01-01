@@ -12,6 +12,8 @@ on:
       - "app/templates/**"
       - "services/**"
       - "tests/desktop_links.json"
+      # The worker's tests read how long a tunnel takes to log out.
+      - "tunnel/**"
       - "app/database.py"
       - "docker-compose*.yml"
       - "unraid/**"
