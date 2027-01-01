@@ -1072,4 +1072,21 @@ mod tests {
         assert_eq!(parsed.cpu_percent, Some(40.0));
         assert_eq!(parsed.memory_mb, None);
     }
+
+    #[test]
+    fn a_container_is_named_by_the_pin_it_was_created_from_not_by_a_stale_digest() {
+        let pin = "ghcr.io/proxybaseorg/peer-cli@sha256:1111";
+        let stale = "ghcr.io/proxybaseorg/peer-cli@sha256:0000";
+        let named = |from: &str, tags: Value, digests: Value| {
+            image_ref(
+                &json!({"Config": {"Image": from}}),
+                Some(&json!({"RepoTags": tags, "RepoDigests": digests})),
+            )
+        };
+        // Docker sorts the digests, so the first one can be the old one.
+        assert_eq!(named(pin, json!([]), json!([stale, pin])), pin);
+        assert_eq!(named("", json!([]), json!([pin])), pin);
+        assert_eq!(named("a/b:latest", json!(["a/b:1"]), json!([pin])), "a/b:1");
+        assert_eq!(named("sha256:ca262f32663d", json!([]), json!([])), "");
+    }
 }

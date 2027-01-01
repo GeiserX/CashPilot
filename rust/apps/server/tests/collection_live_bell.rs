@@ -2039,3 +2039,42 @@ async fn failed_push_keeps_docker_alert_in_bell_and_after_restart() {
     )
     .await;
 }
+
+#[tokio::test]
+async fn a_disabled_account_keeps_its_support_contact_while_money_is_left_on_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, jobs, app, admin_key) = build_live_app(dir.path(), EndpointOverrides::new());
+    jobs.fleet.mark_collection_finished();
+    jobs.fleet.set_collector_alerts_with_disabled(
+        vec![LiveBellEntry::simple(
+            "account_disabled",
+            "iproyal",
+            "disabled",
+        )],
+        &jobs.catalog,
+    );
+
+    let bell = async || {
+        let alerts = fetch_bell_alerts(app.clone(), &admin_key).await;
+        let found = alerts.into_iter().find(|a| a["platform"] == "iproyal");
+        found.expect("the disabled account is in the bell")
+    };
+
+    // Nothing uses the service: only its referral signup may be shown, here as in every card.
+    let unused = bell().await;
+    assert_eq!(unused["kind"], "account_disabled");
+    assert_eq!(unused["name"], "IPRoyal Pawns");
+    assert_eq!(unused["support_url"], "");
+
+    store
+        .with_connection(|c| {
+            c.execute(
+                "INSERT INTO earnings (platform, source, account_id, date, balance, currency)
+                 VALUES ('iproyal', 'server', '', date('now'), 3.0, 'USD')",
+                [],
+            )
+        })
+        .unwrap();
+    let owed = bell().await;
+    assert_eq!(owed["support_url"], "https://pawns.app/contact-us/");
+}
