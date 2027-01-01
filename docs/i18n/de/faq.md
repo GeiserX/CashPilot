@@ -1,5 +1,5 @@
 ---
-source_hash: dabc7f512bf7
+source_hash: 2da8fc5b17e3
 ---
 # FAQ { #faq }
 
@@ -96,7 +96,7 @@ Nach dem Neustart ist jeder Browser abgemeldet, und alle melden sich mit ihrem P
 
 Ein neuer Schlüssel beendet gefälschte Cookies, aber nicht das, was der Angreifer getan hat, während er drin war. Zwei weitere Schritte:
 
-1. Führe `docker exec cashpilot-ui python -m app.users list` aus. Das Dashboard hat keine Seite, die ein Konto löscht. Führe für jedes Konto, das du nicht erkennst, `docker exec cashpilot-ui python -m app.users reset-password -- NAME` mit dessen Benutzernamen anstelle von `NAME` aus, damit sein Passwort nicht mehr gilt und seine offenen Sitzungen sofort enden. Führe in Versionen vor 4.0.5 nach dem Zurücksetzen `docker restart cashpilot-ui` aus, um die Sitzungen zu beenden. Um das Konto auch zu löschen, setze `CASHPILOT_ADMIN_API_KEY` auf dem Server ([Konfiguration](configuration.md#the-api-schema) zeigt, wie du den Schlüssel verwendest) und führe `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID` aus, mit der Zahl aus der Spalte `ID` der Liste anstelle von `ID`.
+1. Führe `docker exec cashpilot-ui python -m app.users list` aus. Das Dashboard hat keine Seite, die ein Konto löscht. Führe für jedes Konto, das du nicht erkennst, `docker exec cashpilot-ui python -m app.users reset-password -- NAME` mit dessen Benutzernamen anstelle von `NAME` aus, damit sein Passwort nicht mehr gilt und seine offenen Sitzungen sofort enden. Führe in Versionen vor 4.0.5 nach dem Zurücksetzen `docker restart cashpilot-ui` aus, um die Sitzungen zu beenden. Um das Konto auch zu löschen, setze `CASHPILOT_ADMIN_API_KEY` auf dem Server ([Konfiguration](configuration.md#the-api-schema) zeigt, wie du den Schlüssel verwendest) und führe `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID` aus, mit der Zahl aus der Spalte `ID` der Liste anstelle von `ID`. Führe ihn auf dem Computer aus, auf dem das Dashboard läuft, mit deinem eigenen Port, falls du ihn geändert hast. Auf einem anderen Computer ersetzt du `http://localhost:8080` durch die vollständige `https://`-Adresse des Dashboards, einschließlich eines Pfadpräfixes, falls vorhanden. Die Adresse endet mit dem Pfadpräfix: Lass jede Seite wie `/login` und den Schrägstrich am Ende weg, zum Beispiel `https://pilot.example.com/cashpilot`. Sende den Schlüssel nicht über unverschlüsseltes `http://` durch ein Netzwerk.
 2. Enthielt die verlorene Kopie das ganze `/data`, ändere die Passwörter deiner Konten bei den Anbietern. `.fernet_key` und `cashpilot.db` zusammen entschlüsseln alle gespeicherten Zugangsdaten.
 
 Stellst du später eine Sicherung von vor dem Schlüsselwechsel wieder her, lass ihre `.secret_key` weg ([Sicherung und Wiederherstellung](backup-restore.md#restore)) oder wechsle den Schlüssel und starte erneut neu. Sonst kommt der alte Schlüssel zurück. Die wiederhergestellte Datenbank bringt außerdem die Konten und Passwörter zurück, die sie enthielt, wiederhole also die Kontoprüfung und jede Passwortrücksetzung.

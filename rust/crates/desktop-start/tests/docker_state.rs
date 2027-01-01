@@ -1,4 +1,4 @@
-//! A Docker that answers and cannot run the services: Docker Desktop set to Windows containers.
+//! Refresh when Docker is unavailable or cannot run the services.
 
 mod support;
 
@@ -7,6 +7,99 @@ use support::docker::FakeDocker;
 use support::*;
 
 const EARNER: &str = "cashpilot-earner";
+
+/// A fresh install has no containers to refresh. Docker can come online later.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn refresh_without_docker_or_deployments_still_works() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    let app = start(&docker, dir.path(), false);
+    app.in_order().await;
+    docker.set_down(true);
+    for _ in 0..2 {
+        assert!(app.desktop.refresh_deployments().await.unwrap().is_empty());
+        let state = app.desktop.earnings.get_app_state().await.unwrap();
+        assert!(!state.runtime.available);
+        assert!(state.deployments.is_empty());
+    }
+    docker.set_down(false);
+    // A working engine that refuses just the list still needs attention.
+    docker.refuse("/containers/json");
+    assert!(app.desktop.refresh_deployments().await.is_err());
+    docker.refuse_nothing();
+    docker.add(EARNER, "earner", "running", serde_json::json!({}));
+    let rows = app.desktop.refresh_deployments().await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].slug, "earner");
+
+    // A container now needs Docker. Report the same explanation as the dashboard.
+    docker.set_down(true);
+    let state = app.desktop.earnings.get_app_state().await.unwrap();
+    let error = app.desktop.refresh_deployments().await.unwrap_err();
+    assert!(!error.is_empty());
+    assert_eq!(error, state.runtime.message);
+    app.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn refresh_remembers_a_container_docker_listed_without_a_stored_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    docker.add(EARNER, "earner", "running", serde_json::json!({}));
+    let app = start(&docker, dir.path(), false);
+    app.in_order().await;
+    // A usage reading proves the combined list has seen this container.
+    until("the first Docker reading", || {
+        cashpilot_desktop_usage::get_usage(&app, 7, EARNER)
+            .unwrap()
+            .container
+            == EARNER
+    })
+    .await;
+    docker.set_down(true);
+    let store = db(dir.path());
+    assert_eq!(
+        store
+            .execute("DELETE FROM deployments WHERE slug = 'earner'", [])
+            .unwrap(),
+        1
+    );
+    let state = app.desktop.earnings.get_app_state().await.unwrap();
+    assert!(state.deployments.is_empty());
+    assert!(!state.runtime.available && !state.runtime.message.is_empty());
+    assert_eq!(
+        app.desktop.refresh_deployments().await.unwrap_err(),
+        state.runtime.message
+    );
+    app.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn refresh_needs_docker_for_a_proxied_copy_without_a_deployment() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    let app = start(&docker, dir.path(), false);
+    app.in_order().await;
+    docker.set_down(true);
+    let store = db(dir.path());
+    store
+        .execute_batch(
+            "INSERT INTO proxies(id, value, state, created_at, updated_at)
+         VALUES(1, 'x', '{}', datetime('now'), datetime('now'));
+         INSERT INTO proxied_copies(proxy_id, slug, created_at)
+         VALUES(1, 'earner', datetime('now'));",
+        )
+        .unwrap();
+    let status = app.desktop.app.runtime_status().await;
+    assert!(!status.available && !status.message.is_empty());
+    assert_eq!(
+        app.desktop.refresh_deployments().await.unwrap_err(),
+        status.message
+    );
+    assert_eq!(store.execute("DELETE FROM proxied_copies", []).unwrap(), 1);
+    assert!(app.desktop.refresh_deployments().await.unwrap().is_empty());
+    app.close().await;
+}
 
 /// It is not ready for the window, the deploy and the look before it, and nothing that was
 /// deployed is given up. After the switch back all is as before.

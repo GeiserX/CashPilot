@@ -10,7 +10,7 @@
 //! 5. device link given up (requires `gave_up`, `device_link`, running device, and still unlinked)
 //! 6. deadline (fixed-date reminders with `closes != ""`)
 //!
-//! Plus the `"noServices"` info item when no deployments exist.
+//! Plus the `"noServices"` info item before the first deployment or balance reading.
 
 use crate::app::{CatalogEntryMeta, DeviceLinkMeta};
 use crate::i18n;
@@ -347,8 +347,8 @@ pub fn build_notifications(input: &NotificationInputs<'_>) -> Vec<Notification> 
         });
     }
 
-    // 6. No deployed services advisory
-    if input.deployments.is_empty() {
+    // 6. Even a failed balance reading means the user already tracks a service.
+    if input.deployments.is_empty() && input.earnings.is_empty() {
         items.push(Notification {
             level: "info".to_owned(),
             title: i18n::t(input.locale, "go.app.notify.noServices.title", &[]),

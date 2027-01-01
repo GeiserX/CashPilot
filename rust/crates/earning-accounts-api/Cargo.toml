@@ -7,7 +7,9 @@ publish.workspace = true
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["json"] }
+cashpilot-account-history = { path = "../account-history" }
 cashpilot-config = { path = "../config" }
+cashpilot-earnings = { path = "../earnings" }
 cashpilot-server-auth = { path = "../server-auth" }
 cashpilot-store-server = { path = "../store-server" }
 chrono = "0.4"

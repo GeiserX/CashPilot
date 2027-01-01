@@ -10,6 +10,40 @@ Every release, grouped by what changed. Generated from commit history.
 Releases before `1.0.0` were recorded by hand and are kept verbatim in
 [docs/changelog-0.x-handwritten.md](docs/changelog-0.x-handwritten.md).
 
+## [4.0.7] - 2027-01-01
+
+### Documentation
+
+- Show how to update the Desktop app, and how to remove it without leaving the helper behind (#1660)
+- Show where to stop a restored MystNodes node and which shell to use (#1656)
+- Help Desktop users keep their MystNodes identity on restore (#1655)
+
+### Fixes
+
+- Count confirmed payouts when balances drop (#1643)
+- Help Mac users keep Secure VM passwords during cleanup (#1659)
+- Take the Secure VM off the network reliably when a check cannot finish, before sleep and after a network change (#1651)
+- Keep Refresh working without Docker and retry slow Mac updates (#1657)
+
+## [4.0.6] - 2027-01-01
+
+### Documentation
+
+- Record how people get on with the 4.0 server, and what is still open (#1649)
+- Plan the Secure VM for Windows hosts again, and say what works today (#1647)
+
+### Fixes
+
+- Keep Settings in place and stop suggesting unnecessary login changes (#1653)
+- Leave other virtual machines their network in the macOS guard (not in the app yet) (#1654)
+- Skip a database read and a lock that requests did not need (#1652)
+- Compare the image pins with the highest version, not the latest tag (#1650)
+- Remove known security problems from the Teneo Beacon image (#1646)
+
+### Testing
+
+- Notice a wrong folder name or a false claim in every language (#1648)
+
 ## [4.0.5] - 2027-01-01
 
 ### CI

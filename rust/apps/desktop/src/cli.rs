@@ -23,6 +23,7 @@ pub enum Command {
         json: bool,
         data_dir: Option<PathBuf>,
     },
+    UninstallHelp,
     UninstallCleanup {
         remove_earners: bool,
         delete_data: bool,
@@ -62,7 +63,10 @@ impl Command {
             | Self::UninstallCleanup { data_dir, .. } => data_dir.as_deref(),
             #[cfg(feature = "headless")]
             Self::Disposable => None,
-            Self::MacVm { .. } | Self::VmGuard { .. } | Self::VmEarnerPassword { .. } => None,
+            Self::UninstallHelp
+            | Self::MacVm { .. }
+            | Self::VmGuard { .. }
+            | Self::VmEarnerPassword { .. } => None,
         }
     }
 }
@@ -157,6 +161,15 @@ fn separated_operand(next: Option<&String>) -> Option<String> {
 /// callback uses `route()` directly and rejects them.
 pub fn command(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Result<Command, &'static str> {
     let raw = unicode_args(args)?;
+
+    if let [first, second] = raw.as_slice()
+        && matches!(
+            (first.as_str(), second.as_str()),
+            ("--uninstall-cleanup", "--help") | ("--help", "--uninstall-cleanup")
+        )
+    {
+        return Ok(Command::UninstallHelp);
+    }
 
     // Exact disposable pair (existing headless CI contract).
     #[cfg(feature = "headless")]

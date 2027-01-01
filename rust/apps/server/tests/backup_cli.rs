@@ -51,13 +51,11 @@ fn run_backup(args: &[&str], stdin_data: Option<&str>) -> (i32, String, String) 
         cmd.stdin(Stdio::null());
     }
     let mut child = cmd.spawn().expect("spawn cashpilot-server backup");
-    if let Some(input) = stdin_data {
-        child
-            .stdin
-            .as_mut()
-            .unwrap()
-            .write_all(input.as_bytes())
-            .unwrap();
+    if let Some(input) = stdin_data
+        && let Err(err) = child.stdin.as_mut().unwrap().write_all(input.as_bytes())
+        && err.kind() != std::io::ErrorKind::BrokenPipe
+    {
+        panic!("write stdin: {err}");
     }
     let out = child.wait_with_output().unwrap();
     (

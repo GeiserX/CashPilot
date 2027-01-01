@@ -19,12 +19,12 @@ use axum::{
     routing::get,
 };
 use base64::Engine;
-use cashpilot_earnings::{Day, Ledger, Reading, Stream};
+use cashpilot_earnings::Day;
 use cashpilot_fleet_summary_api::Snapshot;
 use cashpilot_server_auth::GuardDeferred;
 use cashpilot_server_jobs::LiveRates;
 use cashpilot_store_server::ServerStore;
-use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, Utc};
+use chrono::{DateTime, Local, NaiveDateTime, Utc};
 use rusqlite::params;
 use serde_json::{Map, Value, json};
 
@@ -425,39 +425,6 @@ async fn get_service_preflight(
     (StatusCode::OK, Json(body)).into_response()
 }
 
-fn parse_earnings_day(date: &str) -> Option<Day> {
-    let day = NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
-    Some(
-        day.and_hms_opt(0, 0, 0)?
-            .and_utc()
-            .timestamp()
-            .div_euclid(86_400),
-    )
-}
-
-fn earnings_stream(platform: &str, source: &str, account_id: &str) -> Option<Stream> {
-    if account_id.is_empty() {
-        return Stream::new(platform, source, None).ok();
-    }
-    if let Ok(stream) = Stream::new(platform, source, Some(account_id)) {
-        return Some(stream);
-    }
-    let digest = ring::digest::digest(&ring::digest::SHA256, account_id.as_bytes());
-    let mut bytes = [0u8; 16];
-    bytes.copy_from_slice(&digest.as_ref()[..16]);
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    let synthetic = format!(
-        "{}-{}-{}-{}-{}",
-        hex::encode(&bytes[0..4]),
-        hex::encode(&bytes[4..6]),
-        hex::encode(&bytes[6..8]),
-        hex::encode(&bytes[8..10]),
-        hex::encode(&bytes[10..16]),
-    );
-    Stream::new(platform, source, Some(&synthetic)).ok()
-}
-
 fn days_in_spans(mut spans: Vec<(Day, Day)>) -> i64 {
     spans.sort_unstable();
     let mut days = 0i64;
@@ -487,138 +454,36 @@ fn live_earnings_window(
     today: Day,
     days: Day,
 ) -> Result<LiveEarningsWindow, rusqlite::Error> {
-    store.with_connection(|conn| {
-        let cutoff = today - days.max(1);
-        let cutoff_str = NaiveDate::from_num_days_from_ce_opt((cutoff + 719_163) as i32)
-            .map(|d| d.format("%Y-%m-%d").to_string())
-            .unwrap_or_default();
-        let mut ledger = Ledger::account_mapping();
-        let mut platforms: BTreeSet<String> = BTreeSet::new();
-        let mut loaded: BTreeSet<Stream> = BTreeSet::new();
-        let mut max_day = today;
-        let mut stmt = conn.prepare(
-            "SELECT platform, date, balance, currency, fx_rate_usd, earned, \
-                    COALESCE(source, 'server'), COALESCE(account_id, '') \
-             FROM earnings \
-             WHERE date >= ?1 \
-             ORDER BY date, id",
-        )?;
-        let rows = stmt.query_map(params![cutoff_str], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, f64>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, Option<f64>>(4)?,
-                r.get::<_, Option<f64>>(5)?,
-                r.get::<_, String>(6)?,
-                r.get::<_, String>(7)?,
-            ))
-        })?;
-        for row in rows {
-            let (platform, date, balance, currency, fx_rate_usd, earned, source, account_id) = row?;
-            if let Some(day) = parse_earnings_day(&date)
-                && let Some(stream) = earnings_stream(&platform, &source, &account_id)
-                && ledger
-                    .upsert(
-                        &stream,
-                        Reading {
-                            day,
-                            balance,
-                            currency,
-                            earned,
-                            fx_rate_usd,
-                        },
-                    )
-                    .is_ok()
-            {
-                max_day = max_day.max(day);
-                platforms.insert(platform);
-                loaded.insert(stream);
+    let step = store.with_connection(cashpilot_account_history::prepare_lenient_cached)?;
+    // Compute reports and filter outside the shared SQLite connection lock.
+    let cached = step.finish();
+    let cutoff = today - days.max(1);
+    let mut earned = Map::new();
+    let mut measured = Vec::new();
+    let mut covered_days = Map::new();
+    for (slug, report) in cached.iter() {
+        if !report.has_day_from(cutoff) {
+            continue;
+        }
+        let mut spans = Vec::new();
+        let mut usd = 0.0;
+        for &(since, day, amount) in &report.priced_spans {
+            if since >= cutoff && day >= cutoff {
+                spans.push((since, day));
+                usd += amount;
             }
         }
-
-        let mut rules: Vec<(Stream, Day, String)> = Vec::new();
-        let mut rstmt = conn.prepare(
-            "SELECT a.platform, a.source, a.account_id, r.effective, r.canonical \
-             FROM account_rules r \
-             JOIN source_accounts a ON a.id = r.stream \
-             ORDER BY a.platform, r.effective, r.stream",
-        )?;
-        let rrows = rstmt.query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, String>(4)?,
-            ))
-        })?;
-        for row in rrows {
-            let (platform, source, account_id, effective, canonical) = row?;
-            if let Some(day) = parse_earnings_day(&effective)
-                && let Some(stream) = earnings_stream(&platform, &source, &account_id)
-                && loaded.contains(&stream)
-                && !canonical.trim().is_empty()
-            {
-                rules.push((stream, day, canonical));
-            }
+        let is_measured = !spans.is_empty();
+        earned.insert(slug.to_owned(), json!(usd.max(0.0)));
+        if is_measured {
+            measured.push(json!(slug));
+            covered_days.insert(slug.to_owned(), json!(days_in_spans(spans)));
         }
-        let _ = ledger.restore_rules(rules);
-
-        let mut ret_stmt = conn.prepare(
-            "SELECT platform, source, account_id FROM source_accounts WHERE retired != 0",
-        )?;
-        let ret_rows = ret_stmt.query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-            ))
-        })?;
-        for row in ret_rows {
-            let (platform, source, account_id) = row?;
-            if let Some(stream) = earnings_stream(&platform, &source, &account_id)
-                && loaded.contains(&stream)
-            {
-                let _ = ledger.retire(&stream);
-            }
-        }
-
-        let mut earned = Map::new();
-        let mut measured = Vec::new();
-        let mut covered_days = Map::new();
-        for slug in platforms {
-            let report = ledger.report(&slug, max_day);
-            let mut spans = Vec::new();
-            for &(since, day, _) in &report.priced_spans {
-                if since >= cutoff && day >= cutoff {
-                    spans.push((since, day));
-                }
-            }
-            let is_measured = !spans.is_empty();
-            let mut usd = 0.0;
-            for &(since, day, amount) in &report.priced_spans {
-                if day >= cutoff && since < cutoff {
-                    usd -= amount;
-                }
-            }
-            for figures in report.days.range(cutoff..).map(|(_, figures)| figures) {
-                if let Some(amount) = figures.accrued_usd {
-                    usd += amount;
-                }
-            }
-            earned.insert(slug.clone(), json!(usd.max(0.0)));
-            if is_measured {
-                measured.push(json!(slug));
-                covered_days.insert(slug, json!(days_in_spans(spans)));
-            }
-        }
-        Ok(LiveEarningsWindow {
-            earned,
-            measured,
-            covered_days,
-        })
+    }
+    Ok(LiveEarningsWindow {
+        earned,
+        measured,
+        covered_days,
     })
 }
 

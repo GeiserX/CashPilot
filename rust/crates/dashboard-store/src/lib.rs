@@ -346,9 +346,25 @@ pub fn desktop_overview(
         "" => "USD",
         unit => unit,
     };
-    let periods =
-        cashpilot_desktop_periods::project(&history.rows, &history.pools, through, rates, display)
-            .map_err(DesktopOverviewError::Periods)?;
+    let period_payouts: Vec<cashpilot_desktop_periods::DesktopPayout<'_>> = history
+        .payouts
+        .iter()
+        .map(|(platform, p)| cashpilot_desktop_periods::DesktopPayout {
+            platform,
+            day: p.day,
+            amount: p.amount,
+            currency: &p.currency,
+        })
+        .collect();
+    let periods = cashpilot_desktop_periods::project_with_payouts(
+        &history.rows,
+        &history.pools,
+        &period_payouts,
+        through,
+        rates,
+        display,
+    )
+    .map_err(DesktopOverviewError::Periods)?;
     // Desktop also returns a zero total and 30 zero periods on an empty install.
     // Check the underlying observations before consuming them for holdings.
     let window = through + 1 - CHART_DAYS as Day..=through;
@@ -398,6 +414,7 @@ fn selector<'a>(active_hashes: &BTreeMap<&str, &'a str>, slug: &str) -> Option<&
 struct DesktopInputs {
     rows: Vec<(Stream, Reading)>,
     pools: Vec<PoolRow>,
+    payouts: Vec<(String, cashpilot_earnings::Payout)>,
 }
 
 impl DesktopInputs {
@@ -425,15 +442,55 @@ impl DesktopInputs {
         // Pool daily closes lose same-day switches. Keep each provider's
         // ordered observations together for both projections.
         let mut pools = Vec::new();
-        for slug in slugs.into_iter().filter(|slug| is_desktop_pool(slug)) {
+        for slug in slugs.iter().copied().filter(|slug| is_desktop_pool(slug)) {
             if let Some(through) = pool_through(slug) {
                 pools.extend(load_pool(store, slug, through).map_err(Error::Readings)?);
+            }
+        }
+        let mut payouts = Vec::new();
+        let has_payouts: bool = db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'payouts')",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(sqlite)?;
+        if has_payouts {
+            let mut stmt = db
+                .prepare("SELECT platform, amount, currency, paid_on FROM main.payouts ORDER BY paid_on, id")
+                .map_err(sqlite)?;
+            let mut prows = stmt.query([]).map_err(sqlite)?;
+            while let Some(row) = prows.next().map_err(sqlite)? {
+                let platform: String = row.get(0).map_err(sqlite)?;
+                if !slugs.contains(platform.as_str()) {
+                    continue;
+                }
+                let amount: f64 = row.get(1).map_err(sqlite)?;
+                let currency: String = row.get(2).map_err(sqlite)?;
+                let paid_on: String = row.get(3).map_err(sqlite)?;
+                if let Some(day) = cashpilot_earnings::parse_utc_day(&paid_on)
+                    && amount.is_finite()
+                    && amount > 0.0
+                {
+                    payouts.push((
+                        platform,
+                        cashpilot_earnings::Payout {
+                            day,
+                            amount,
+                            currency,
+                        },
+                    ));
+                }
             }
         }
         if let Some(tx) = tx {
             tx.commit().map_err(sqlite)?;
         }
-        Ok(Self { rows, pools })
+        Ok(Self {
+            rows,
+            pools,
+            payouts,
+        })
     }
 
     fn holdings(

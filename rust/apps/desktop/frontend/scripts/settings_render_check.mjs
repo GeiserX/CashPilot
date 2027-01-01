@@ -155,6 +155,14 @@ const supportEs = renderSupportLine();
 check("Support: the line follows the chosen language", supportEs.includes("Apóyalo") && (supportEs.match(/data-url=/g) || []).length === 2, supportEs);
 setLocale("en", {});
 
+// "the data folder" as each language's help says it. A new language needs its words here.
+const DATA_FOLDER = {
+  ar: "المجلد data", de: "Ordner data", en: "data folder", es: "carpeta data", fil: "folder na data",
+  fr: "dossier data", hi: "data फ़ोल्डर", id: "folder data", it: "cartella data", ja: "data フォルダー",
+  ko: "data 폴더", nl: "map data", pl: "folderze data", "pt-BR": "pasta data", ru: "папке data",
+  th: "โฟลเดอร์ data", tr: "data klasör", uk: "папці data", vi: "thư mục data", "zh-Hans": "data 文件夹",
+};
+
 // Rust answers /metrics only to this computer and only with the fleet key
 // (handle_metrics in crates/desktop-fleet/src/hub.rs), so no text may offer it to the network.
 for (const file of readdirSync(new URL("../src/locales/", import.meta.url)).filter((name) => name.endsWith(".json"))) {
@@ -164,7 +172,8 @@ for (const file of readdirSync(new URL("../src/locales/", import.meta.url)).filt
   check(`${file}: the bind help still warns about the network`, network.includes("0.0.0.0"), network);
   check(`${file}: the fleet text does not offer metrics to other devices`, !/metri|métri|metryk|метрик|मेट्रिक|メトリクス|메트릭|指标|المقاييس/i.test(texts["fleet_reach.closed.howTo"]), texts["fleet_reach.closed.howTo"]);
   // The Data Directory row shows the app folder; the database is one folder deeper (data/cashpilot-desktop.db).
-  check(`${file}: the data directory help names the data folder`, /(^|[^a-z])data([^a-z]|$)/.test(texts["go.app.settings.dataDir.help"]), texts["go.app.settings.dataDir.help"]);
+  const folder = DATA_FOLDER[file.replace(".json", "")];
+  check(`${file}: the data directory help names the data folder`, !!folder && texts["go.app.settings.dataDir.help"].includes(folder), texts["go.app.settings.dataDir.help"]);
 }
 
 if (failures > 0) {

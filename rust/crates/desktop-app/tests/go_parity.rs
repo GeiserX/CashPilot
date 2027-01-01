@@ -919,6 +919,54 @@ async fn e01_get_app_state_go_image_outdated_json_shapes_and_unavailable_engines
 }
 
 #[tokio::test]
+async fn tracking_a_balance_without_a_deployment_clears_the_setup_prompt() {
+    let dir = TempDir::new().unwrap();
+    let fe = make_engines();
+    fe.runtime.set_status(RuntimeStatus {
+        available: false,
+        reason: "not-installed".to_owned(),
+        ..RuntimeStatus::default()
+    });
+    let app = DesktopApp::new(fe.engines, Arc::new(RecordingEventSink::new()));
+    let mut opts = StartupOptions::new(dir.path());
+    opts.os_locales = vec!["en-US".to_owned()];
+    app.set_native_services(vec!["Example".to_owned()]);
+    app.startup(opts).unwrap();
+    let empty = app.notifications().await.unwrap();
+    assert!(empty.iter().any(|n| n.title == "No services deployed"));
+
+    app.with_store_mut(|st| {
+        st.write(|tx| {
+            tx.execute(
+                "INSERT INTO earnings(platform, balance, currency, error, created_at)
+                 VALUES ('earnfm', 0, 'USD', 'try again', '2026-12-14T00:00:00Z')",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    })
+    .unwrap();
+
+    let bell = app.notifications().await.unwrap();
+    assert!(bell.iter().any(|n| n.runtime));
+    assert!(bell.iter().any(|n| n.title == "earnfm collector"));
+    assert_eq!(bell.len(), 2, "{bell:?}");
+
+    app.with_store_mut(|st| {
+        st.write(|tx| {
+            tx.execute("UPDATE earnings SET error = ''", [])?;
+            Ok(())
+        })
+        .unwrap();
+    })
+    .unwrap();
+    let healthy = app.notifications().await.unwrap();
+    assert_eq!(healthy.len(), 1);
+    assert!(healthy[0].runtime);
+}
+
+#[tokio::test]
 async fn e14_notification_bell_go_text_gating_and_joined_suppression() {
     let dir = TempDir::new().unwrap();
     let fe = make_engines();
