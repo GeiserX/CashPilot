@@ -80,7 +80,8 @@ async fn docker_with_browser() -> (SocketAddr, Arc<Mutex<Vec<Io>>>) {
 /// What the worker saved when somebody made the browser on it.
 fn with_a_browser() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
-    let saved = json!({"default": {"name": "Browser", "running": true}});
+    let saved =
+        json!({"default": {"name": "Browser", "running": true, "route": {"via": "fenced"}}});
     fs::write(dir.path().join("desktops.json"), saved.to_string()).unwrap();
     dir
 }

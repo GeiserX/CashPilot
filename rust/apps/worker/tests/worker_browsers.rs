@@ -319,6 +319,10 @@ struct Box_ {
 
 impl Box_ {
     async fn new() -> Self {
+        Self::set_up(|_| ()).await
+    }
+
+    async fn set_up(change: impl FnOnce(&mut WorkerState)) -> Self {
         let docker = Arc::new(Mutex::new(Docker {
             fence_ok: true,
             containers: BTreeMap::from([(
@@ -380,6 +384,7 @@ impl Box_ {
         state.helper_image = Some("drumsergio/cashpilot-worker:test".into());
         state.isolation_env = "on".into();
         state.desktops.image_override = Some("browser:test".into());
+        change(&mut state);
         Self {
             docker,
             state: Arc::new(state),
@@ -613,6 +618,49 @@ async fn no_browser_runs_behind_a_proxy() {
     assert_eq!(browser["status_reason"]["code"], "reason.browser.no_proxy");
     refused(Method::POST, "/default/start", Value::Null).await;
     assert!(!worker.running());
+    assert_eq!(worker.log(), [format!("stop {BROWSER}")]);
+}
+
+/// The owner said that nothing leaves this worker without a proxy, and a browser cannot use one.
+#[tokio::test]
+async fn no_browser_runs_on_a_worker_for_proxies_only() {
+    let worker = Box_::set_up(|state| state.proxied_only = true).await;
+    let (status, why) = worker.make().await;
+    assert_eq!(status, StatusCode::CONFLICT, "{why}");
+    assert_eq!(why["detail"]["code"], "reason.browser.proxied_only");
+
+    // Saved before the setting was made.
+    let list = worker.state.data_dir.join("desktops.json");
+    let saved = json!({"default": {"name": "Chrome", "running": true, "route": {"via": "fenced"}}});
+    std::fs::write(list, saved.to_string()).unwrap();
+    worker.guard().await;
+    let browser = worker.is("held").await;
+    assert_eq!(
+        browser["status_reason"]["code"],
+        "reason.browser.proxied_only"
+    );
+    assert!(worker.log().is_empty());
+}
+
+/// For example from a list that somebody changed by hand. The worker's own connection is a choice,
+/// never a guess.
+#[tokio::test]
+async fn a_saved_browser_without_a_way_out_stays_stopped() {
+    let worker = Box_::new().await;
+    worker.make().await;
+    worker.is("running").await;
+    worker.log();
+    let list = worker.state.data_dir.join("desktops.json");
+    let mut saved: Value = serde_json::from_slice(&std::fs::read(&list).unwrap()).unwrap();
+    saved["default"].as_object_mut().unwrap().remove("route");
+    std::fs::write(&list, saved.to_string()).unwrap();
+
+    worker.guard().await;
+    let browser = worker.is("held").await;
+    assert_eq!(
+        browser["status_reason"]["code"],
+        "reason.browser.route_unknown"
+    );
     assert_eq!(worker.log(), [format!("stop {BROWSER}")]);
 }
 
