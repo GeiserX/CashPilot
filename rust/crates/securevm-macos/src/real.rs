@@ -318,27 +318,103 @@ impl ProofNet for RealNet {
     }
 
     fn interfaces(&self) -> Result<Vec<NetIf>, String> {
-        let all = if_addrs::get_if_addrs().map_err(|e| e.to_string())?;
-        let mut by: BTreeMap<String, NetIf> = BTreeMap::new();
-        let mut order: Vec<String> = Vec::new();
-        for i in all {
-            let e = by.entry(i.name.clone()).or_insert_with(|| {
-                order.push(i.name.clone());
-                NetIf {
-                    name: i.name.clone(),
-                    up: i.is_oper_up(),
-                    loopback: i.is_loopback(),
-                    addrs: Vec::new(),
-                }
-            });
-            let (ip, bits) = match &i.addr {
-                if_addrs::IfAddr::V4(a) => (IpAddr::V4(a.ip), a.prefixlen),
-                if_addrs::IfAddr::V6(a) => (IpAddr::V6(a.ip), a.prefixlen),
-            };
-            e.addrs.push((ip, bits));
-        }
-        Ok(order.into_iter().filter_map(|n| by.remove(&n)).collect())
+        read_interfaces().map_err(|e| e.to_string())
     }
+}
+
+/// Every interface with all its addresses, also the link-local ones that
+/// `if-addrs` leaves out.
+fn read_interfaces() -> std::io::Result<Vec<NetIf>> {
+    let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
+    // SAFETY: head is a valid out pointer.
+    if unsafe { libc::getifaddrs(&mut head) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let mut all: Vec<NetIf> = Vec::new();
+    let mut next = head;
+    while !next.is_null() {
+        // SAFETY: getifaddrs made the list, and it is freed only after the loop.
+        let i = unsafe { &*next };
+        next = i.ifa_next;
+        // SAFETY: ifa_name is a NUL-terminated string of the same list.
+        let name = unsafe { std::ffi::CStr::from_ptr(i.ifa_name) }.to_string_lossy();
+        let has = |flag: libc::c_int| i.ifa_flags & flag as libc::c_uint != 0;
+        let at = match all.iter().position(|x| x.name == name) {
+            Some(at) => at,
+            None => {
+                all.push(NetIf {
+                    name: name.into_owned(),
+                    up: has(libc::IFF_RUNNING),
+                    loopback: has(libc::IFF_LOOPBACK),
+                    addrs: Vec::new(),
+                });
+                all.len() - 1
+            }
+        };
+        // SAFETY: both are null or a sockaddr of the list.
+        if let Some(addr) = unsafe { read_addr(i.ifa_addr, i.ifa_netmask) } {
+            all[at].addrs.push(addr);
+        }
+    }
+    // SAFETY: head came from getifaddrs, and nothing points into it any more.
+    unsafe { libc::freeifaddrs(head) };
+    Ok(all)
+}
+
+/// An IP address and its prefix length; `None` for any other kind of address.
+///
+/// # Safety
+/// Each pointer is null or points to a sockaddr with `sa_len` readable bytes.
+unsafe fn read_addr(
+    addr: *const libc::sockaddr,
+    mask: *const libc::sockaddr,
+) -> Option<(IpAddr, u8)> {
+    if addr.is_null() {
+        return None;
+    }
+    // SAFETY: the caller's promise; `sa_family` tells the full type.
+    let (ip, at, size) = unsafe {
+        match libc::c_int::from((*addr).sa_family) {
+            libc::AF_INET => {
+                let a = std::ptr::read_unaligned(addr.cast::<libc::sockaddr_in>());
+                let ip = Ipv4Addr::from(a.sin_addr.s_addr.to_ne_bytes());
+                (IpAddr::V4(ip), 4, 4)
+            }
+            libc::AF_INET6 => {
+                let a = std::ptr::read_unaligned(addr.cast::<libc::sockaddr_in6>());
+                let ip = std::net::Ipv6Addr::from(a.sin6_addr.s6_addr);
+                (IpAddr::V6(ip), 8, 16)
+            }
+            _ => return None,
+        }
+    };
+    let ip = match ip {
+        IpAddr::V6(a) => IpAddr::V6(unscoped(a)),
+        v4 => v4,
+    };
+    let mut bits = 0;
+    if !mask.is_null() {
+        // The kernel may cut the zero bytes at the end of a mask.
+        // SAFETY: only bytes inside `sa_len` are read.
+        bits = unsafe {
+            let end = usize::from((*mask).sa_len).min(at + size);
+            (at..end)
+                .map(|k| *mask.cast::<u8>().add(k))
+                .map(|b| b.count_ones() as u8)
+                .sum()
+        };
+    }
+    Some((ip, bits))
+}
+
+/// The address as a peer shows it. The kernel can keep the number of the
+/// interface in the second group of a link-local address.
+fn unscoped(a: std::net::Ipv6Addr) -> std::net::Ipv6Addr {
+    let mut s = a.segments();
+    if a.is_unicast_link_local() {
+        s[1] = 0;
+    }
+    s.into()
 }
 
 /// proof.go:131 `maxLabels`, :403 `tokenLen`.
@@ -797,6 +873,21 @@ mod tests {
         assert!(start.elapsed() < Duration::from_millis(1500));
         drop(c);
         slow.join().unwrap();
+    }
+
+    /// The loopback has the same addresses on every Mac, a link-local too.
+    #[test]
+    fn interfaces_have_their_link_local_addresses() {
+        let all = RealNet.interfaces().unwrap();
+        let lo = all.iter().find(|i| i.name == "lo0").unwrap();
+        assert!(lo.up && lo.loopback);
+        for want in [("127.0.0.1", 8), ("::1", 128), ("fe80::1", 64)] {
+            let want = (want.0.parse().unwrap(), want.1);
+            assert!(lo.addrs.contains(&want), "{want:?}: {:?}", lo.addrs);
+        }
+        let plain = |a: &str| unscoped(a.parse().unwrap()).to_string();
+        assert_eq!(plain("fe80:1d::1cf6:4cff"), "fe80::1cf6:4cff");
+        assert_eq!(plain("fd00:97::1"), "fd00:97::1");
     }
 
     /// A connection without data and an empty datagram have a peer as well.

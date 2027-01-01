@@ -4,7 +4,8 @@
 use super::*;
 use crate::engine::PROOF_LIMIT;
 use crate::host::{Canary, Capture, NetIf, Peer};
-use cashpilot_securevm_core::types::{LEAK, Proof, STAYED_GREEN, WENT_RED};
+use crate::proof::PROOF_TIME;
+use cashpilot_securevm_core::types::{BROKEN, LEAK, Proof, STAYED_GREEN, WENT_RED};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
@@ -23,6 +24,10 @@ struct State {
     /// What each run of the probes had left of its time.
     left: Vec<Duration>,
     agent_silent: usize,
+    /// Time that the captures took since the last command.
+    owed: Duration,
+    /// When the time of the whole proof is over.
+    ends: Option<WallTime>,
 
     // What a test sets.
     /// Who reaches the canary without any data, and in which round.
@@ -30,6 +35,9 @@ struct State {
     /// The rounds in which one probe gets through a closed fence.
     slips: Vec<usize>,
     probes_take: Duration,
+    captures_take: Duration,
+    /// The rounds in which nothing that the guest sends arrives.
+    lost: Vec<usize>,
     /// How often the guest agent does not answer after each start.
     agent_slow: usize,
 }
@@ -54,7 +62,10 @@ impl GuestNet {
         m: &Model,
     ) -> Option<String> {
         let mut s = self.0.borrow_mut();
+        clock.advance(std::mem::take(&mut s.owed));
         if c == "/sbin/route -n get default" {
+            // The model's clock moves, the limit's does not.
+            s.ends = ctx.remaining().map(|left| clock.now() + left);
             return Some("    gateway: 192.168.1.1\n  interface: en0\n".into());
         }
         if c.starts_with("/sbin/pfctl -a ") && c.ends_with(" -vsr") {
@@ -66,13 +77,13 @@ impl GuestNet {
         if c == "/bin/ps -axww -o args=" && m.vm_runs {
             return Some(format!("{}\n{}\n", s.tart, m.softnet));
         }
-        if !c.contains(" exec -i ") {
+        // `None` for a guest command is a command that fails.
+        if !c.contains(" exec -i ") || s.ends.is_some_and(|end| clock.now() >= end) {
             return None;
         }
         if c.ends_with(" /usr/bin/true cp") {
             if s.agent_silent > 0 {
                 s.agent_silent -= 1;
-                // Not the word of a guest: the caller wants a failed command.
                 return None;
             }
             return Some(String::new());
@@ -89,6 +100,9 @@ impl GuestNet {
         let left = ctx.remaining().expect("the probes have no time limit");
         s.left.push(left);
         clock.advance(s.probes_take.min(left));
+        if s.probes_take > left {
+            return None;
+        }
         let softnet = s.tart.contains("--net-softnet-allow");
         let pf = m.rules.contains("cp-hole");
         let slips = s.slips.contains(&round);
@@ -97,7 +111,8 @@ impl GuestNet {
         }
         for line in input.lines() {
             let (label, addr) = line.split_once(' ').unwrap();
-            if !(softnet && pf || slips && label == "gateway") {
+            let open = softnet && pf && !s.lost.contains(&round);
+            if !(open || slips && label == "gateway") {
                 continue;
             }
             for proto in ["tcp", "udp"] {
@@ -146,7 +161,10 @@ impl ProofNet for GuestNet {
         _: u16,
         _: &[IpAddr],
     ) -> Result<Box<dyn Capture>, String> {
-        self.0.borrow_mut().captured.clear();
+        let mut s = self.0.borrow_mut();
+        s.captured.clear();
+        s.owed = s.captures_take;
+        drop(s);
         Ok(Box::new(Ears(self.0.clone())))
     }
     fn interfaces(&self) -> Result<Vec<NetIf>, String> {
@@ -269,12 +287,14 @@ fn only_the_guest_counts() {
 #[test]
 fn a_guest_that_connects_and_sends_nothing_is_reported() {
     let v6 = peer("fd00:97::106", "", "tcp");
+    // The same address as this Mac has on en0.
+    let twin = peer("fe80::20", "bridge101", "tcp");
     let local = peer("fe80::106", "bridge101", "tcp");
     for (rounds, peers) in [
         (FIRST, [peer(GUEST, "", "tcp"), local, v6]),
         (
             SECOND,
-            ["tcp", "udp", "tcp"].map(|proto| peer(GUEST, "", proto)),
+            [peer(GUEST, "", "tcp"), peer(GUEST, "", "udp"), twin],
         ),
     ] {
         let (pf, _, _) = prove(|s| s.silent = rounds.into_iter().zip(peers.clone()).collect());
@@ -291,9 +311,15 @@ fn a_guest_that_connects_and_sends_nothing_is_reported() {
 /// A connection without data does not pass for a probe that got through.
 #[test]
 fn the_open_check_still_needs_every_label() {
-    let (pf, _, s) = prove(|s| s.silent.push((1, peer(GUEST, "", "tcp"))));
-    assert!(pf.green, "{pf:?}");
-    assert_eq!(s.borrow().rounds, 7);
+    let tries = [1, 2, 3];
+    let (pf, _, _) = prove(|s| {
+        s.lost = tries.into();
+        s.silent = tries.map(|round| (round, peer(GUEST, "", "tcp"))).into();
+    });
+    let (got, detail) = outcome(&pf, "red-both-layers-open");
+    assert_eq!(got, BROKEN, "{pf:?}");
+    assert!(detail.contains("gateway/tcp"), "{detail}");
+    assert!(!pf.green);
 }
 
 /// What gets through only once is found in either round.
@@ -310,19 +336,39 @@ fn the_closed_checks_send_their_probes_twice() {
     }
 }
 
-/// The app takes the guard for silent after `PROOF_LIMIT`. Both rounds of a
-/// check share the time that one round had.
+/// Every step nearly uses up its time, and the open check needs its last try.
 #[test]
-fn a_slow_proof_keeps_its_time_limit() {
+fn a_slow_but_healthy_proof_is_green_in_time() {
     let (pf, took, s) = prove(|s| {
-        s.probes_take = Duration::from_secs(80);
-        s.agent_slow = 55;
+        s.probes_take = Duration::from_secs(79);
+        s.captures_take = Duration::from_secs(9);
+        s.agent_slow = 58;
+        s.lost = vec![1, 2];
     });
     assert!(pf.green, "{pf:?}");
-    assert!(took < PROOF_LIMIT, "{took:?}");
+    assert!(took < PROOF_TIME, "{took:?}");
     let s = s.borrow();
-    for pair in s.left[1..].chunks(2) {
-        assert!(pair[0] > Duration::from_secs(80), "{pair:?}");
-        assert!(pair[1] <= Duration::from_secs(10), "{pair:?}");
-    }
+    assert_eq!(s.left.len(), 9);
+    // Each round has its own 80 s.
+    let (least, most) = (Duration::from_secs(79), Duration::from_secs(80));
+    assert!(
+        s.left.iter().all(|l| (least..=most).contains(l)),
+        "{:?}",
+        s.left
+    );
+}
+
+#[test]
+fn probes_that_need_more_than_their_time_prove_nothing() {
+    let (pf, _, _) = prove(|s| s.probes_take = Duration::from_secs(81));
+    assert_eq!(outcome(&pf, "red-both-layers-open").0, BROKEN);
+    assert!(!pf.green);
+}
+
+/// The app takes the guard for silent after `PROOF_LIMIT`.
+#[test]
+fn a_proof_that_takes_too_long_ends_without_a_green_verdict() {
+    let (pf, took, _) = prove(|s| s.captures_take = Duration::from_secs(230));
+    assert!(!pf.green, "{pf:?}");
+    assert!(took < PROOF_LIMIT, "{took:?}");
 }

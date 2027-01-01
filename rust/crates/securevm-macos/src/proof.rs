@@ -29,9 +29,15 @@ const RED_TRIES: usize = 3;
 /// How often a closed check sends its probes. One lost packet must not pass
 /// for a closed fence.
 const GREEN_ROUNDS: usize = 2;
-/// How long the probes of one check may run in the guest. The rounds of a
-/// closed check share it, so a second one adds only `PROOF_WAIT` to the limit.
-const PROBE_LIMIT: Duration = Duration::from_secs(90);
+/// How long the guest may take for one round of probes. The start of the packet
+/// capture and `PROOF_WAIT` do not count.
+const PROBE_LIMIT: Duration = Duration::from_secs(80);
+/// How long a whole proof may take before it ends without a green verdict. The
+/// app takes the guard for silent after `PROOF_LIMIT`, and the rest is for
+/// taking the VM off the network. A slow but healthy proof stays below it:
+/// 9 rounds of 80 s with 3 s of waiting and 10 s for each capture are 14 min,
+/// and two boots with 5 min for the guest agent are 10 min.
+pub(crate) const PROOF_TIME: Duration = Duration::from_secs(26 * 60);
 
 /// proof.go:31 `Target`.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -152,9 +158,10 @@ fn from_guest(peer: &Peer, bridge: &Bridge, ifs: &[NetIf]) -> bool {
     }
 }
 
+/// A prefix length of 0 means that the system gave no mask, so nothing is in it.
 fn same_prefix6(a: Ipv6Addr, b: Ipv6Addr, bits: u8) -> bool {
     let differ = u128::from(a) ^ u128::from(b);
-    differ.leading_zeros() >= u32::from(bits)
+    bits != 0 && differ.leading_zeros() >= u32::from(bits)
 }
 
 /// proof.go:346 `probeScript`.
@@ -283,7 +290,6 @@ impl<H: MacHost> Daemon<H> {
         ctx: &Ctx,
         p: &Prover,
         targets: &[Target],
-        limit: Duration,
     ) -> Result<(Vec<String>, Vec<String>), String> {
         let net = self.h.proof_net();
         let token = net.new_token();
@@ -312,7 +318,7 @@ impl<H: MacHost> Daemon<H> {
         for t in targets {
             input += &format!("{} {}\n", t.label, t.dial());
         }
-        let c = ctx.with_timeout(limit);
+        let c = ctx.with_timeout(PROBE_LIMIT);
         let err = self
             .guest_run(
                 &c,
@@ -370,7 +376,7 @@ impl<H: MacHost> Daemon<H> {
         let mut captured: Vec<String> = Vec::new();
         let mut missing: Vec<String> = Vec::new();
         for attempt in 1..=RED_TRIES {
-            let (a, c) = match self.send(ctx, p, targets, PROBE_LIMIT) {
+            let (a, c) = match self.send(ctx, p, targets) {
                 Ok(x) => x,
                 Err(e) => {
                     self.add(p, id, KIND_RED, BROKEN, &e);
@@ -438,10 +444,8 @@ impl<H: MacHost> Daemon<H> {
         if let Some(c) = &p.can {
             c.take_peers();
         }
-        let end = self.now() + chrono::Duration::from_std(PROBE_LIMIT).unwrap();
         for _ in 0..GREEN_ROUNDS {
-            let left = (end - self.now()).to_std().unwrap_or_default();
-            let (mut leaked, captured) = self.send(ctx, p, targets, left.min(PROBE_LIMIT))?;
+            let (mut leaked, captured) = self.send(ctx, p, targets)?;
             leaked.extend(captured);
             for peer in p.can.iter().flat_map(|c| c.take_peers()) {
                 if from_guest(&peer, &p.bridge, &ifs) {
@@ -582,7 +586,7 @@ impl<H: MacHost> Daemon<H> {
             bridge: Bridge::default(),
         };
         let steps = match self.revoke_verdict() {
-            Ok(()) => self.prove_steps(ctx, &mut p),
+            Ok(()) => self.prove_steps(&ctx.with_timeout(PROOF_TIME), &mut p),
             Err(why) => Err(why),
         };
         let (green, why) = match steps {
@@ -948,6 +952,17 @@ impl<H: MacHost> Daemon<H> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_prefix_without_bits_has_no_member() {
+        let (a, b): (Ipv6Addr, Ipv6Addr) = (
+            "fd00:97::106".parse().unwrap(),
+            "fd00:97::1".parse().unwrap(),
+        );
+        assert!(same_prefix6(a, b, 64) && same_prefix6(a, a, 128));
+        assert!(!same_prefix6(a, b, 128));
+        assert!(!same_prefix6(a, b, 0) && !same_prefix6(a, a, 0));
+    }
 
     #[test]
     fn host_targets_vector() {
