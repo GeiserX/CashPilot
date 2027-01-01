@@ -919,6 +919,61 @@ async fn the_shared_key_moves_no_worker() {
     }
 }
 
+/// The worker's own key, and still a report that cannot move it: it goes on under its old id.
+#[tokio::test]
+async fn a_move_that_cannot_happen_leaves_the_worker_as_it_was() {
+    let with_id = |mut report: Value, field: &str, id: &str| {
+        report[field] = json!(id);
+        report
+    };
+    let bad_shape = |id: &str| with_id(phone_report(), "new_client_id", id);
+    let server = json!({"name": "nas", "containers": [], "system_info": {"os": "Linux"}});
+    let named_server = with_id(server.clone(), "client_id", "nas");
+    let named_phone = with_id(phone_report(), "client_id", "phone-1");
+    for (report, asking, old) in [
+        (phone_report(), bad_shape("short"), OLD_PHONE),
+        (phone_report(), bad_shape(&"A".repeat(32)), OLD_PHONE),
+        (phone_report(), bad_shape(&"g".repeat(32)), OLD_PHONE),
+        (
+            phone_report(),
+            bad_shape(&format!("{}-", "0".repeat(31))),
+            OLD_PHONE,
+        ),
+        // Only a phone without an id, or a desktop, moves.
+        (server.clone(), moving(server), "nas"),
+        (named_server.clone(), moving(named_server), "nas"),
+        (named_phone.clone(), moving(named_phone), "phone-1"),
+    ] {
+        let (_dir, store, fleet) = fleet_server();
+        let (status, first) = beat(&fleet, FLEET_KEY, report).await;
+        assert_eq!(status, StatusCode::OK, "{first}");
+        let key = first["worker_key"].as_str().unwrap();
+        let (status, kept) = beat(&fleet, key, asking.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{asking}: {kept}");
+        assert_eq!(kept["client_id"], old, "{asking}");
+        let row = first["worker_id"].as_i64().unwrap();
+        assert_eq!(worker_ids(&store), [(row, old.to_owned())], "{asking}");
+    }
+
+    // The id belongs to another phone.
+    let (_dir, store, fleet) = fleet_server();
+    let (_, first) = beat(&fleet, FLEET_KEY, phone_report()).await;
+    let other = with_id(phone_report(), "client_id", INSTALL_ID);
+    let (status, taken) = beat(&fleet, FLEET_KEY, other).await;
+    assert_eq!(status, StatusCode::OK, "{taken}");
+    let key = first["worker_key"].as_str().unwrap();
+    let (status, kept) = beat(&fleet, key, moving(phone_report())).await;
+    assert_eq!(status, StatusCode::OK, "{kept}");
+    assert_eq!(kept["client_id"], OLD_PHONE);
+    assert_eq!(
+        worker_ids(&store),
+        [
+            (first["worker_id"].as_i64().unwrap(), OLD_PHONE.to_owned()),
+            (taken["worker_id"].as_i64().unwrap(), INSTALL_ID.to_owned()),
+        ]
+    );
+}
+
 #[tokio::test]
 async fn a_removed_desktop_pairs_again_with_a_token_under_its_new_id() {
     let (_dir, store, fleet) = fleet_server();
