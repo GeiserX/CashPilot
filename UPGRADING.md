@@ -285,6 +285,9 @@ of [GHSA-f5p8-q848-wq89](https://github.com/GeiserX/CashPilot/security/advisorie
    [Compose changes](#compose-settings-to-carry-over) before starting.
    Check the [Docker host settings](#docker-hosts-docker_host-and-tls-variables)
    if your worker connects to Docker over the network.
+   If you set an admin or a read-only API key, check that
+   [no two keys have the same value](#api-keys-with-the-same-value). With two
+   equal keys the server does not start.
    Put the server settings in `.env`. Remove any `CASHPILOT_VERSION`
    override so the server reports the version supplied by the image.
    The worker uses its built-in version. Remove any old `command:` or
@@ -622,8 +625,8 @@ afterwards.
 
 **Affects you if** two of `CASHPILOT_API_KEY`, `CASHPILOT_ADMIN_API_KEY` and
 `CASHPILOT_READONLY_API_KEY` have the same value. A value from a `_FILE`
-variable counts, and so does the key in `/fleet/.fleet_key` when
-`CASHPILOT_API_KEY` is not set.
+variable counts. The key in `/fleet/.fleet_key` counts only when neither
+`CASHPILOT_API_KEY` nor `CASHPILOT_API_KEY_FILE` is set.
 
 **What changes.** 3.x started with two equal keys. 4.0 refuses to start, because
 it cannot tell which of the two a caller sent. `check` and `check --upgrade` name
