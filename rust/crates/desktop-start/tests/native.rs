@@ -1769,3 +1769,55 @@ async fn a_rule_of_the_firewall_never_stays_without_its_service() {
     assert_eq!(home.row(), None);
     app.close().await;
 }
+
+const MYST: &str = "mysterium";
+const VOLUME: &str = "mysterium-data";
+
+fn mystnodes(home: &Home) -> Started {
+    let mut parts = home.parts();
+    let (os, arch) = go_os_arch();
+    let binary = json!({
+        "os": os, "arch": arch, "url": format!("{SOURCE}one"),
+        "sha256": digest(&program("one")), "archive": "none", "bin": "myst",
+    });
+    let yml = include_str!("../../../../services/bandwidth/mysterium.yml");
+    only_program(&mut parts, MYST, yml, binary, "run", &json!([]));
+    let first = Computer::default().first_start(home.path());
+    assert_eq!(first.state, TakeoverState::Done, "{}", first.detail);
+    let app = with_parts(parts);
+    app.desktop
+        .start(options(home.path(), false), &Handle::current(), &a_turn())
+        .unwrap();
+    app
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn restored_mystnodes_volume_needs_consent_before_either_runtime_starts() {
+    let home = Home::new();
+    home.docker.add_volume(VOLUME);
+    let app = mystnodes(&home);
+    let deploys = &app.desktop.deploys;
+    let step = deploys.admin_step(MYST).await.unwrap();
+    assert!(step.needed && step.kind == "mystnodes-volume", "{step:?}");
+    assert!(home.docker.asked("/volumes/mysterium-data"));
+    let denied = deploys
+        .deploy(MYST, &BTreeMap::new(), Choice::default())
+        .await;
+    assert!(denied.is_err());
+    assert_eq!(*home.source.0.lock().unwrap(), 0);
+    assert!(home.docker.id("cashpilot-mysterium").is_none());
+    app.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn mystnodes_cannot_choose_a_new_identity_if_the_volume_check_fails() {
+    let home = Home::new();
+    let app = mystnodes(&home);
+    home.docker.refuse("/volumes/mysterium-data");
+    assert!(app.desktop.deploys.admin_step(MYST).await.is_err());
+    home.docker.set_down(true);
+    assert!(app.desktop.deploys.admin_step(MYST).await.is_err());
+    assert_eq!(*home.source.0.lock().unwrap(), 0);
+    assert!(home.docker.id("cashpilot-mysterium").is_none());
+    app.close().await;
+}

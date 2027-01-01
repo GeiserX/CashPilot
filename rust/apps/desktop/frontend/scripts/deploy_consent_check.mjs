@@ -113,6 +113,20 @@ const hg = {
 };
 const hgFields = serviceFormFields(hg, {});
 
+// A restored node must never fall through to a fresh native install.
+{
+  const restore = { needed: true, kind: "mystnodes-volume" };
+  const html = adminConsentScreen("MystNodes", restore);
+  check("the question names the volume and Docker", html.includes("mysterium-data") && html.includes("Docker") && !html.includes("PowerShell"));
+  const cancel = calls({ adminStep: async () => restore, consent: false });
+  const result = await runCheckedDeploy(fields, empty, true, BUSY, cancel);
+  check("cancel starts neither runtime", result.kind === "cancelled" && cancel.log.join() === "adminStep,askConsent:mystnodes-volume");
+  let given;
+  const yes = calls({ adminStep: async () => restore, deploy: async (approval) => { given = approval; return DEPLOYED; } });
+  await runCheckedDeploy(fields, empty, true, BUSY, yes);
+  check("only the approved restore reaches the deploy", given === restore);
+}
+
 // RULE 1
 {
   const c = calls();
