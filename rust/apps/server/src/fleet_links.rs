@@ -739,9 +739,17 @@ pub(crate) fn annotate(
     link.insert("state".into(), json!(state));
     link.insert("id".into(), json!(row.pin));
     let approved = row.open_approval(now);
+    link.insert(
+        "can_unpair".into(),
+        json!(row.pin.is_some() || approved.is_some()),
+    );
+    if approved.is_some() || presented.is_some() {
+        // Of the id on the page. Without one, the worker did not report lately.
+        let of_shown = approved.is_some() && presented.is_none_or(|id| approved == Some(id));
+        link.insert("approved".into(), json!(of_shown));
+    }
     if let Some(id) = presented {
         link.insert("presented_id".into(), json!(id));
-        link.insert("approved".into(), json!(approved == Some(id)));
         link.insert(
             "taken_by".into(),
             json!(taken_by(conn, id, Some(worker_id), now)?),

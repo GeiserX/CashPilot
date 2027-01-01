@@ -1039,6 +1039,35 @@ async fn back_to_legacy_clears_an_approval_that_was_not_used() {
 }
 
 #[tokio::test]
+async fn back_to_legacy_is_offered_as_long_as_an_approval_is_open() {
+    let server = Server::new().await;
+    let (worker, id) = server.legacy("a").await;
+    assert_eq!(server.link(id).await["can_unpair"], false);
+    server.expect(&worker, "waiting").await;
+    assert_eq!(server.link(id).await["can_unpair"], false);
+    assert_eq!(server.pair(id, &worker.id.endpoint_id()).await.0, 200);
+    // The worker stops. After 10 minutes the page no longer shows its id.
+    server.sql(
+        "UPDATE worker_identities SET presented_at = datetime('now', '-11 minutes') \
+         WHERE worker_id = ?1",
+        [id],
+    );
+    let link = server.link(id).await;
+    assert!(link.get("presented_id").is_none(), "{link}");
+    assert_eq!(link["approved"], true, "{link}");
+    assert_eq!(link["can_unpair"], true, "{link}");
+
+    server.sql(
+        "UPDATE worker_identities SET approved_until = datetime('now', '-1 seconds') \
+         WHERE worker_id = ?1",
+        [id],
+    );
+    let link = server.link(id).await;
+    assert!(link.get("approved").is_none(), "{link}");
+    assert_eq!(link["can_unpair"], false, "{link}");
+}
+
+#[tokio::test]
 async fn a_new_row_never_inherits_a_removed_worker_s_pin() {
     let server = Server::new().await;
     let (worker, id) = server.pinned("a").await;

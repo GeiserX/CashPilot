@@ -26,6 +26,7 @@ const render = (link, {owner = true, open = true} = {}) => {
 
 const [ID, NEW] = ['a'.repeat(64), 'b'.repeat(64)];
 const seen = {presented_id: NEW, approved: false, taken_by: null};
+const back = {can_unpair: true};
 // [link, options, badge, text the row must hold, buttons]
 const cases = [
   [undefined, {}, '', '', ''],
@@ -35,13 +36,17 @@ const cases = [
   [{state: 'no_key_pair', id: null}, {}, '[Not pinned: no key pair]', '', ''],
   [{state: 'waiting', id: null, ...seen}, {}, '[Legacy (unpinned HTTP): not paired yet]', NEW, 'pair'],
   [{state: 'waiting', id: null, ...seen}, {owner: false}, '[Legacy (unpinned HTTP): not paired yet]', NEW, ''],
-  [{state: 'waiting', id: null, ...seen, approved: true}, {}, '[Legacy (unpinned HTTP): not paired yet]', 'Approved', 'unpair'],
+  [{state: 'waiting', id: null, ...seen, ...back, approved: true}, {}, '[Legacy (unpinned HTTP): not paired yet]', 'Approved', 'unpair'],
+  // The worker stopped reporting after Pair, so its id is no longer shown.
+  [{state: 'legacy', id: null, ...back, approved: true}, {}, '[Legacy (unpinned HTTP)]', 'Approved', 'unpair'],
+  // The approval is for another id than the one that shows up now.
+  [{state: 'waiting', id: null, ...seen, ...back}, {}, '[Legacy (unpinned HTTP): not paired yet]', NEW, 'pair unpair'],
   [{state: 'waiting', id: null, ...seen, taken_by: 'b&b'}, {}, '[Legacy (unpinned HTTP): not paired yet]', 'belongs to b&amp;b', ''],
   [{state: 'unknown', id: null, ...seen}, {}, '[Pinned on the worker only]', NEW, 'pair'],
-  [{state: 'pinned', id: ID}, {}, '[Pinned]', ID, 'unpair'],
-  [{state: 'pinned', id: ID, copy_from: '192.0.2.9'}, {}, '[Pinned]', '192.0.2.9', 'unpair'],
-  [{state: 'plain_again', id: ID}, {}, '[Pinned: plain HTTP refused]', 'Back to Legacy', 'unpair'],
-  [{state: 'new_key', id: ID, ...seen}, {}, '[Another key pair]', NEW, 'pair unpair'],
+  [{state: 'pinned', id: ID, ...back}, {}, '[Pinned]', ID, 'unpair'],
+  [{state: 'pinned', id: ID, ...back, copy_from: '192.0.2.9'}, {}, '[Pinned]', '192.0.2.9', 'unpair'],
+  [{state: 'plain_again', id: ID, ...back}, {}, '[Pinned: plain HTTP refused]', 'Back to Legacy', 'unpair'],
+  [{state: 'new_key', id: ID, ...seen, ...back}, {}, '[Another key pair]', NEW, 'pair unpair'],
 ];
 let failed = 0;
 for (const [link, options, badge, text, buttons] of cases) {
