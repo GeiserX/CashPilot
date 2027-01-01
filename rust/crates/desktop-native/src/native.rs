@@ -3108,6 +3108,32 @@ impl NativeProvider {
         Ok(())
     }
 
+    /// The app was trashed. Use the supervisor's ordinary stop, and leave adopted
+    /// processes and the registry alone. No new work may start during this call.
+    #[cfg(target_os = "macos")]
+    pub async fn stop_children(&self, seconds: impl Fn(&str) -> i64) -> bool {
+        let children: Vec<_> = self.procs.lock().unwrap().values().cloned().collect();
+        let mut pending = Vec::new();
+        for child in children {
+            if child.inner.lock().unwrap().adopted {
+                continue;
+            }
+            let grace = self.grace_for(seconds(&child.slug));
+            child.begin_stop(grace);
+            pending.push((child, grace));
+        }
+        for (child, grace) in pending {
+            if tokio::time::timeout(grace.saturating_add(KILL_WAIT), child.done.cancelled())
+                .await
+                .is_err()
+                || child.pid().is_some()
+            {
+                return false;
+            }
+        }
+        true
+    }
+
     /// Stop supervising one service without signalling its OS process or modifying `state.json`.
     pub async fn detach(&self, slug: &str) {
         let mp = self.procs.lock().unwrap().remove(slug);
@@ -7299,6 +7325,32 @@ mod tests {
             lock_failure_sent: AtomicBool::new(false),
             log_failure_sent: AtomicBool::new(false),
         })
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn trash_stop_only_asks_our_own_supervisors() {
+        let dir = tempfile::tempdir().unwrap();
+        let (provider, _) = provider(dir.path(), &[]);
+        let own = idle("own");
+        let adopted = idle("adopted");
+        adopted.inner.lock().unwrap().adopted = true;
+        adopted.done.cancel();
+        for child in [&own, &adopted] {
+            provider
+                .procs
+                .lock()
+                .unwrap()
+                .insert(child.slug.clone(), child.clone());
+        }
+        let finish = async {
+            own.stop.cancelled().await;
+            own.done.cancel();
+        };
+        let (stopped, ()) = tokio::join!(provider.stop_children(|_| 17), finish);
+        assert!(stopped);
+        assert_eq!(own.inner.lock().unwrap().grace, Duration::from_secs(17));
+        assert!(!adopted.is_stopping());
     }
 
     // Each child that keeps the lock gets the same time, and no wait goes over its limit.

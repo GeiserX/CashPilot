@@ -209,10 +209,22 @@ pub fn work(
     // between the two loses the text.
     desktop.app.say_startup_notice();
     let mut replaced = false;
+    #[cfg(target_os = "macos")]
+    let mut retiring = None;
     while started.is_ok() && !signal.wait(LOOK) {
         // Not in the middle of a step, such as a deploy, and none begins after this.
         replaced = program.is_replaced() && desktop.app.running().close_when_idle();
         if replaced {
+            break;
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(watch) = &mut program.trash
+            && let Some(lock) = watch.ready(&app_dir)
+            && desktop.app.running().close_when_idle()
+        {
+            if on.block_on(desktop.native.stop_children()) {
+                retiring = Some(lock);
+            }
             break;
         }
         match window_is_there(&app_dir) {
@@ -227,6 +239,12 @@ pub fn work(
     }
     program.stop_asking();
     stop(desktop, on);
+    #[cfg(target_os = "macos")]
+    if let (Some(watch), Some(lock)) = (&program.trash, retiring) {
+        // bootout signals this process. The app has stopped, so it can end at once.
+        signal.end();
+        watch.retire(&app_dir, lock);
+    }
     drop(turn);
     signal.end();
     if replaced {

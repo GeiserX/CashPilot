@@ -3,6 +3,9 @@
 //! The helper runs for weeks, and an update of the files does not end it. launchd and systemd start
 //! it again when it ends, so it only has to end once the new program is ready to run.
 
+#[cfg(target_os = "macos")]
+mod trash;
+
 use cashpilot_desktop_runtime::takeover::CheckReport;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -28,6 +31,8 @@ type Files = Vec<(PathBuf, u64, Option<SystemTime>, u64)>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
     Works,
+    /// No signature verdict yet. Keep running this version and check again soon.
+    Retry,
     /// Why this version goes on.
     No(String),
 }
@@ -48,6 +53,8 @@ impl Drop for Asked {
 }
 
 pub struct OwnProgram {
+    #[cfg(target_os = "macos")]
+    pub(crate) trash: Option<trash::Watch>,
     /// The program file, or the whole bundle on macOS.
     root: PathBuf,
     at_start: Option<Files>,
@@ -72,14 +79,18 @@ impl OwnProgram {
         let ask = {
             let bundle = bundle.clone();
             move |end: &AtomicBool| match &bundle {
-                Some(bundle) if !is_whole_bundle(bundle, end) => {
-                    Answer::No("its signature is not whole".to_owned())
-                }
-                _ => ask_program(&program, &folder, end),
+                Some(bundle) => after_signature(verify_bundle(bundle, end), || {
+                    ask_program(&program, &folder, end)
+                }),
+                None => ask_program(&program, &folder, end),
             }
         };
         let root = bundle.unwrap_or_else(|| exe.to_owned());
-        Self::with(root, PAUSE, ask)
+        Self {
+            #[cfg(target_os = "macos")]
+            trash: trash::Watch::new(exe),
+            ..Self::with(root, PAUSE, ask)
+        }
     }
 
     /// The same with a pause and a question of its own.
@@ -89,6 +100,8 @@ impl OwnProgram {
         ask: impl Fn(&AtomicBool) -> Answer + Send + Sync + 'static,
     ) -> Self {
         Self {
+            #[cfg(target_os = "macos")]
+            trash: None,
             at_start: files(&root),
             root,
             seen: None,
@@ -118,6 +131,10 @@ impl OwnProgram {
             self.asked = None;
             match answer {
                 Answer::Works => self.works = true,
+                Answer::Retry => {
+                    self.next = Instant::now() + self.pause;
+                    return false;
+                }
                 Answer::No(why) => self.refuse(why),
             }
         }
@@ -192,12 +209,21 @@ fn bundle_of(exe: &Path) -> Option<PathBuf> {
 }
 
 /// The seal of a bundle names every file in it, so a half copied one does not pass.
-fn is_whole_bundle(bundle: &Path, end: &AtomicBool) -> bool {
+fn verify_bundle(bundle: &Path, end: &AtomicBool) -> Option<bool> {
     let mut codesign = Command::new("/usr/bin/codesign");
     codesign
         .args(["--verify", "--deep", "--strict"])
         .arg(bundle);
-    run(&mut codesign, end).is_some_and(|(code, _)| code == Some(0))
+    let (code, _) = run(&mut codesign, end)?;
+    code.map(|status| status == 0)
+}
+
+fn after_signature(verified: Option<bool>, ask: impl FnOnce() -> Answer) -> Answer {
+    match verified {
+        Some(true) => ask(),
+        Some(false) => Answer::No("its signature is not whole".to_owned()),
+        None => Answer::Retry,
+    }
 }
 
 /// The new program starts, reads this folder and has nothing against it.
@@ -389,6 +415,29 @@ mod tests {
         assert_eq!(why, "it is broken");
         w.works.store(true, Ordering::SeqCst);
         assert_eq!(w.looks(3), [false, false, true]);
+    }
+
+    #[test]
+    fn a_signature_timeout_retries_on_the_next_look_without_starting_the_program() {
+        let mut w = world();
+        let attempts = w.asked.clone();
+        w.program.ask = Arc::new(move |_| {
+            let pass = attempts.fetch_add(1, Ordering::SeqCst);
+            after_signature((pass > 0).then_some(true), || {
+                assert_ne!(pass, 0, "an unchecked program ran");
+                Answer::Works
+            })
+        });
+        w.write("sub/program", "new program");
+        assert_eq!(w.looks(SAME), vec![false; SAME as usize]);
+        assert!(w.program.refused.is_none());
+        assert_eq!(w.asked.load(Ordering::SeqCst), 1);
+        assert_eq!(w.looks(1), [true]);
+        assert_eq!(w.asked.load(Ordering::SeqCst), 2);
+        assert!(matches!(
+            after_signature(Some(false), || panic!("a rejected program ran")),
+            Answer::No(_)
+        ));
     }
 
     /// The new program works, but a step was in the way until the next update came.
