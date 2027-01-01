@@ -51,12 +51,15 @@ send() {
 accepted() { [[ $code == 2?? ]]; }
 refused() { [[ ($code == 403 || $code == 404) && ($text == *sockguard* || $text == *'owner policy'*) ]]; }
 
-# ask NAME METHOD PATH [BODY] passes when the answer is the one in $want.
+# ask NAME METHOD PATH [BODY] passes when the answer is the one in $want. The log is public,
+# so what the proxy must refuse shows only its number there.
 want=accepted asked=0
 ask() {
     asked=$((asked + 1))
     send "${@:2}"
-    if "$want"; then pass "$want: $1"; else fail "not $want: $1 ($text)"; fi
+    if [[ $want == refused ]]; then
+        if refused; then pass "check $asked"; else fail "check $asked failed"; fi
+    elif "$want"; then pass "$want: $1"; else fail "not $want: $1 ($text)"; fi
 }
 
 # create HOSTCONFIG prints a request that is fine but for what HOSTCONFIG adds.
@@ -122,7 +125,7 @@ for _ in $(seq 1 50); do
     if accepted; then break; fi
     sleep 0.2
 done
-accepted || { docker logs "$proxy" >&2; echo "the proxy does not answer: $text" >&2; exit 1; }
+accepted || { echo "the proxy does not answer: $(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' "$proxy")" >&2; exit 1; }
 
 echo '== through the proxy: what the worker needs works'
 ask 'a container with the allowed folder' POST "/containers/create?name=$target" \
@@ -130,11 +133,12 @@ ask 'a container with the allowed folder' POST "/containers/create?name=$target"
 ask 'its start' POST "/containers/$target/start"
 ask 'a command of the catalog in it' POST "/containers/$target/exec" '{"Cmd": ["cat", "/run/ready"]}'
 ask 'its details' GET "/containers/$target/json"
+# Check 0: the list has the worker's own container and not the dashboard.
 send GET '/containers/json?all=1'
 if grep -q "/$target\"" "$scratch/out" && ! grep -q "/$ui\"" "$scratch/out"; then
-    pass 'the list has its own container and not the dashboard'
+    pass 'check 0'
 else
-    fail 'the list must have its own container and not the dashboard'
+    fail 'check 0 failed'
 fi
 
 echo '== through the proxy: refused'
