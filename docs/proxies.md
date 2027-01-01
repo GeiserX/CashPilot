@@ -287,8 +287,7 @@ SOCKS5 and HTTP, each with and without a password:
 - `docker inspect` of the tunnel shows no proxy password.
 
 `scripts/proxy_shared_tunnel_lab.sh` runs the same kind of checks with two
-earners in one tunnel, and drives the worker's own code with 1 and 7 copies;
-see [One tunnel per proxy](#one-tunnel-per-proxy).
+earners in one tunnel; see [One tunnel per proxy](#one-tunnel-per-proxy).
 
 Docker never starts a tunnel or an earner on its own: neither has a restart
 policy (an older worker's tunnel is replaced, see below). When Docker starts a container, its namespace already has an
@@ -520,10 +519,9 @@ has an interface to send on; and with the exit node stopped, tailscaled frozen
 or killed, or no exit node set, neither reaches the internet or the LAN and a
 capture sees no packet. Three negative controls must turn those checks red: the
 firewall deleted, a copy created on the bridge instead of inside the tunnel,
-and a tunnel image whose output policy is accept. It then drives the worker's
-own code with 1 and 7 copies, checks there is one tunnel, that every copy
-reaches the internet and none does with the exit node stopped, measures the
-memory, and moves copies deployed by the previous release into one tunnel.
+and a tunnel image whose output policy is accept. The
+worker's own tests check that all copies get one tunnel and that older tunnels
+are moved into it (`rust/apps/worker/tests/worker_proxied_*.rs`).
 
 ## DNS
 

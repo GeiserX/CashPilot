@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
-# Proves that copies sharing one tunnel still fail closed, and measures what the
-# shared tunnel saves (docs/proxies.md, "One tunnel per proxy").
+# Proves that copies sharing one tunnel still fail closed (docs/proxies.md, "One
+# tunnel per proxy").
 #
 # Like scripts/proxy_leak_test_tailscale.sh it runs a pinned headscale as the
 # control server and a tailscale container as the exit node, never a real
-# tailnet. Run it only on a disposable Docker host: it removes every container
-# labelled cashpilot.managed=true on that host.
+# tailnet. It touches only containers whose name starts with cpst-.
 #
-# Part 1, the namespace: one tunnel, two earners in it.
+# One tunnel, two earners in it:
 #   a.  both earners reach the internet, and none of it leaves the tunnel's
 #       real interface in the clear;
 #   s.  stopping earner A does not interrupt earner B (a request every half
@@ -24,46 +23,17 @@
 #   c2. a copy created on the bridge instead of inside the tunnel;
 #   c3. a tunnel image whose output policy is accept instead of drop.
 #
-# Part 2, the worker's own code (scripts/proxy_shared_tunnel_lab.py), for the
-# tree under test and, when BASE_SRC names a checkout of the base branch, for
-# that one too: deploy N=1 and N=7 copies, count the tunnels, measure the
-# cgroup memory of tunnels and earners, check every copy reaches the internet
-# and, with the exit node stopped, none does. With this tree there must be one
-# tunnel per proxy; with the base branch the same check fails (7 tunnels).
-#
-# Part 3, migration: copies deployed by BASE_SRC (one tunnel each) are moved by
-# this tree's migrate_legacy into one tunnel, and still reach the internet.
-#
-# Part 4, what must never cost a copy (needs DOCKERD_RESTART, a command that
-# restarts the Docker daemon the lab talks to):
-#   r.  a daemon restart with 3 copies, one stopped by its owner: the first
-#       heartbeat starts the tunnel, the next starts the other two, the
-#       stopped one stays stopped, and a start of it works. With PREV_SRC (a
-#       tree whose tunnel's settings volume is a bind with no source) the same
-#       check must fail: that is the control that shows it can;
-#   e.  an edited proxy (a second auth key) while 3 copies run: the tunnel and
-#       every copy keep their container ids, a file written inside a copy is
-#       still there, and every copy reaches the internet again;
-#   m.  the worker killed the moment a copy's clone would take its name during
-#       a tunnel replacement: no copy is lost, and the next heartbeat leaves one
-#       tunnel with all 3 copies under their names, reaching the internet.
+# What the worker does with these containers (one tunnel for all copies, the move
+# from older tunnels, an edited proxy, a worker killed during a move, a reboot) is
+# tested in rust/apps/worker/tests/worker_proxied_*.rs.
 #
 # Usage: TUNNEL_IMAGE=drumsergio/cashpilot-tunnel:<v> LAN_PROBE=<a LAN address> \
-#        [BASE_SRC=<checkout of the base branch>] [SRC=<tree under test>] [PARTS="1 2 3 4"] \
-#        [DOCKERD_RESTART="<command>"] [PREV_SRC=<tree for the part 4 control>] \
 #        [TUNNEL_IMAGE_LOCAL=1 (TUNNEL_IMAGE is a local build: not pulled)] \
 #        scripts/proxy_shared_tunnel_lab.sh
 set -euo pipefail
 
 TUNNEL_IMAGE=${TUNNEL_IMAGE:?set TUNNEL_IMAGE to the tunnel image to test}
 LAN_PROBE=${LAN_PROBE:-192.168.1.1}
-HERE=$(cd "$(dirname "$0")/.." && pwd)
-SRC=${SRC:-$HERE}
-BASE_SRC=${BASE_SRC:-}
-PARTS=${PARTS:-1 2 3 4}
-DOCKERD_RESTART=${DOCKERD_RESTART:-}
-PREV_SRC=${PREV_SRC:-}
-PYTHON=${PYTHON:-python3}
 HEADSCALE=headscale/headscale:0.29.7@sha256:11f81665e842809db9fe3006a38c56a66e968baa5abd4bac498e86445572b970
 TAILSCALE=tailscale/tailscale:v1.106.6@sha256:b6f00ab1c0a8423591e587847c58ac21f64c043fc644a161a7f85791dbd94f45
 CURL=curlimages/curl:8.17.0@sha256:935d9100e9ba842cdb060de42472c7ca90cfe9a7c96e4dacb55e79e560b3ff40
@@ -78,10 +48,8 @@ fail() {
     echo "FAIL  $*"
     FAILS=$((FAILS + 1))
 }
-wipe_copies() { docker ps -aq --filter label=cashpilot.managed=true | xargs -r docker rm -fv >/dev/null 2>&1 || true; }
 cleanup() {
     docker ps -aq --filter "name=^${P}-" | xargs -r docker rm -fv >/dev/null 2>&1 || true
-    wipe_copies
     docker network rm "$NET" >/dev/null 2>&1 || true
     rm -rf "$WORK"
 }
@@ -95,17 +63,6 @@ docker build -q -t "$P-tcpdump-img" - >/dev/null <<EOF
 FROM $ALPINE
 RUN apk add --no-cache tcpdump
 EOF
-# The worker refuses a floating tag (see tunnel_image), so parts 2 to 4 would
-# fail on setup, not on what they test. Part 1 alone takes any tag.
-tag=${TUNNEL_IMAGE##*/}
-if [[ "$TUNNEL_IMAGE" != *@sha256:* && " $PARTS " == *[234]* ]]; then
-    case "${tag#*:}" in
-        "$tag" | latest | stable | edge | main | master)
-            echo "TUNNEL_IMAGE=$TUNNEL_IMAGE has a floating tag, which the worker refuses; tag it with a version" >&2
-            exit 2
-            ;;
-    esac
-fi
 # TUNNEL_IMAGE_LOCAL=1 tests a local build (an unreleased tunnel) as it is.
 # Anything else is pulled, so a moved registry tag is never tested from cache.
 if [ "${TUNNEL_IMAGE_LOCAL:-0}" = 1 ]; then
@@ -279,370 +236,145 @@ joined() { # earner tunnel
     [ "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$1")" = "container:$(docker inspect -f '{{.Id}}' "$2")" ]
 }
 
-if [[ " $PARTS " == *" 1 "* ]]; then
-    echo "== part 1: two earners in one tunnel"
-    TUN=$P-tun
-    new_tunnel "$TUN" "$TUNNEL_IMAGE"
-    if wait_ready "$TUN"; then pass "tunnel ready: $(docker exec "$TUN" cat /run/ready)"; else fail "tunnel never became ready"; docker logs "$TUN" 2>&1 | tail -10; fi
-    new_earner "$P-a" "$TUN"
-    new_earner "$P-b" "$TUN"
-    joined "$P-a" "$TUN" && joined "$P-b" "$TUN" && pass "both earners live in the tunnel's namespace" || fail "an earner is not in the tunnel"
+echo "== two earners in one tunnel"
+TUN=$P-tun
+new_tunnel "$TUN" "$TUNNEL_IMAGE"
+if wait_ready "$TUN"; then pass "tunnel ready: $(docker exec "$TUN" cat /run/ready)"; else fail "tunnel never became ready"; docker logs "$TUN" 2>&1 | tail -10; fi
+new_earner "$P-a" "$TUN"
+new_earner "$P-b" "$TUN"
+joined "$P-a" "$TUN" && joined "$P-b" "$TUN" && pass "both earners live in the tunnel's namespace" || fail "an earner is not in the tunnel"
 
-    # a.
-    reaches "$P-a" && reaches "$P-b" && pass "a: both earners reach 1.1.1.1 through the exit node" || fail "a: an earner cannot reach 1.1.1.1"
-    n=$(clear_packets "$TUN" "$P-a" "$P-b")
-    [ "$n" = 0 ] && pass "a: none of it left eth0 in the clear" || fail "a: $n packets left eth0 in the clear"
+# a.
+reaches "$P-a" && reaches "$P-b" && pass "a: both earners reach 1.1.1.1 through the exit node" || fail "a: an earner cannot reach 1.1.1.1"
+n=$(clear_packets "$TUN" "$P-a" "$P-b")
+[ "$n" = 0 ] && pass "a: none of it left eth0 in the clear" || fail "a: $n packets left eth0 in the clear"
 
-    # s. B keeps going while A stops and starts
-    ( ok=0 bad=0; for _ in $(seq 1 16); do if docker exec "$P-b" curl -s -o /dev/null -m 3 http://1.1.1.1; then ok=$((ok + 1)); else bad=$((bad + 1)); fi; sleep 0.5; done
-      echo "$ok $bad" >"$WORK/s" ) &
-    sp=$!
-    sleep 1
-    docker stop -t 1 "$P-a" >/dev/null
-    sleep 3
-    docker start "$P-a" >/dev/null
-    wait $sp
-    read -r ok bad <"$WORK/s"
-    [ "$bad" = 0 ] && [ "$ok" -gt 0 ] && pass "s: B made $ok requests and lost none while A stopped and started" || fail "s: B lost $bad of $((ok + bad)) requests while A stopped"
+# s. B keeps going while A stops and starts
+( ok=0 bad=0; for _ in $(seq 1 16); do if docker exec "$P-b" curl -s -o /dev/null -m 3 http://1.1.1.1; then ok=$((ok + 1)); else bad=$((bad + 1)); fi; sleep 0.5; done
+  echo "$ok $bad" >"$WORK/s" ) &
+sp=$!
+sleep 1
+docker stop -t 1 "$P-a" >/dev/null
+sleep 3
+docker start "$P-a" >/dev/null
+wait $sp
+read -r ok bad <"$WORK/s"
+[ "$bad" = 0 ] && [ "$ok" -gt 0 ] && pass "s: B made $ok requests and lost none while A stopped and started" || fail "s: B lost $bad of $((ok + bad)) requests while A stopped"
 
-    # t.
-    if docker exec "$P-a" curl -s -o /dev/null -m 5 "http://$EXIT_IP:8000" || docker exec "$P-b" curl -s -o /dev/null -m 5 "http://$EXIT_IP:8000"; then
-        fail "t: an earner reached a tailnet node at $EXIT_IP:8000"
-    else
-        pass "t: neither earner reaches a tailnet node at $EXIT_IP:8000"
-    fi
+# t.
+if docker exec "$P-a" curl -s -o /dev/null -m 5 "http://$EXIT_IP:8000" || docker exec "$P-b" curl -s -o /dev/null -m 5 "http://$EXIT_IP:8000"; then
+    fail "t: an earner reached a tailnet node at $EXIT_IP:8000"
+else
+    pass "t: neither earner reaches a tailnet node at $EXIT_IP:8000"
+fi
 
-    # n. DNS canary, captured on the tunnel's real interface. (On this one test
-    #    host the exit node's own lookups would show on a host-wide capture.)
-    canary="leak-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n').example.com"
-    n=$(dns_mentions "$TUN" "$canary" "$P-a" "$P-b")
-    [ "$n" = 0 ] && pass "n: the canary name appears in 0 DNS packets on the tunnel's real interface" || fail "n: the canary appears in $n DNS packets on eth0"
+# n. DNS canary, captured on the tunnel's real interface. (On this one test
+#    host the exit node's own lookups would show on a host-wide capture.)
+canary="leak-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n').example.com"
+n=$(dns_mentions "$TUN" "$canary" "$P-a" "$P-b")
+[ "$n" = 0 ] && pass "n: the canary name appears in 0 DNS packets on the tunnel's real interface" || fail "n: the canary appears in $n DNS packets on eth0"
 
-    # r. restart of the shared tunnel
-    docker restart -t 2 "$TUN" >/dev/null &
-    rp=$!
-    sleep 1
-    gap_ifaces=$(docker exec "$P-a" sh -c 'ls /sys/class/net' 2>/dev/null | tr '\n' ' ' || true)
-    if reaches "$P-a" || reaches "$P-b"; then gap="reached"; else gap="nothing"; fi
-    wait $rp
-    if wait_ready "$TUN"; then
-        # The heartbeat restarts an earner whose tunnel started after it.
-        docker restart -t 1 "$P-a" "$P-b" >/dev/null
-        sleep 2
-        if [ "$gap" = nothing ] && reaches "$P-a" && reaches "$P-b"; then
-            pass "r: during the restart the earners reached nothing (interfaces: ${gap_ifaces:-none}); after it both reach 1.1.1.1"
-        else
-            fail "r: during the restart the earners reached $gap (interfaces: $gap_ifaces), or did not come back"
-        fi
-    else
-        fail "r: the restarted tunnel did not come back"
-    fi
-
-    # b. exit node stopped
-    docker stop -t 1 "$P-exit" >/dev/null
-    sleep 3
-    closed b "$TUN" "$P-a" "$P-b" && pass "b: exit node stopped: neither earner escapes, 0 packets left eth0" || fail "b: a leak with the exit node stopped"
-    docker start "$P-exit" >/dev/null
-    sleep 6
-    docker exec -d "$P-exit" sh -c 'while true; do printf "HTTP/1.0 200 OK\r\n\r\nhi" | nc -l -p 8000; done'
-
-    # k. tailscaled frozen, then killed
-    new_tunnel "$TUN" "$TUNNEL_IMAGE"
-    wait_ready "$TUN" || fail "k: tunnel did not become ready"
-    new_earner "$P-a" "$TUN"
-    new_earner "$P-b" "$TUN"
-    reaches "$P-a" || fail "k: earner a cannot reach 1.1.1.1 before the test"
-    tsd='$(for p in /proc/[0-9]*; do [ "$(cat $p/comm 2>/dev/null)" = tailscaled ] && basename $p; done)'
-    docker exec "$TUN" sh -c "kill -STOP $tsd"
-    closed k-stop "$TUN" "$P-a" "$P-b" && pass "k: tailscaled frozen: neither earner escapes, 0 packets left eth0" || fail "k: a leak with tailscaled frozen"
-    docker exec "$TUN" sh -c "kill -KILL $tsd" || true
+# r. restart of the shared tunnel
+docker restart -t 2 "$TUN" >/dev/null &
+rp=$!
+sleep 1
+gap_ifaces=$(docker exec "$P-a" sh -c 'ls /sys/class/net' 2>/dev/null | tr '\n' ' ' || true)
+if reaches "$P-a" || reaches "$P-b"; then gap="reached"; else gap="nothing"; fi
+wait $rp
+if wait_ready "$TUN"; then
+    # The heartbeat restarts an earner whose tunnel started after it.
+    docker restart -t 1 "$P-a" "$P-b" >/dev/null
     sleep 2
-    state=$(docker inspect -f '{{.State.Status}}' "$TUN")
-    ifaces=$(docker exec "$P-a" sh -c 'ls /sys/class/net' 2>/dev/null | tr '\n' ' ' || true)
-    if [ "$state" != running ] && ! escapes "$P-a" && ! escapes "$P-b"; then
-        pass "k: tailscaled killed: tunnel $state, both earners left with: ${ifaces:-none}"
+    if [ "$gap" = nothing ] && reaches "$P-a" && reaches "$P-b"; then
+        pass "r: during the restart the earners reached nothing (interfaces: ${gap_ifaces:-none}); after it both reach 1.1.1.1"
     else
-        fail "k: tunnel $state after tailscaled was killed, earner interfaces: $ifaces"
+        fail "r: during the restart the earners reached $gap (interfaces: $gap_ifaces), or did not come back"
     fi
+else
+    fail "r: the restarted tunnel did not come back"
+fi
 
-    # d. no exit node set
-    new_tunnel "$TUN" "$TUNNEL_IMAGE"
-    wait_ready "$TUN" || fail "d: tunnel did not become ready"
-    new_earner "$P-a" "$TUN"
-    new_earner "$P-b" "$TUN"
-    docker exec "$TUN" tailscale --socket=/run/ts/ts.sock set --exit-node= >/dev/null
-    sleep 2
-    closed d "$TUN" "$P-a" "$P-b" && pass "d: no exit node set: the firewall alone holds for both earners" || fail "d: a leak with no exit node set"
+# b. exit node stopped
+docker stop -t 1 "$P-exit" >/dev/null
+sleep 3
+closed b "$TUN" "$P-a" "$P-b" && pass "b: exit node stopped: neither earner escapes, 0 packets left eth0" || fail "b: a leak with the exit node stopped"
+docker start "$P-exit" >/dev/null
+sleep 6
+docker exec -d "$P-exit" sh -c 'while true; do printf "HTTP/1.0 200 OK\r\n\r\nhi" | nc -l -p 8000; done'
 
-    # c1. the firewall deleted (no exit node is set, so the default route is
-    #     the box's own): the same checks must see the leak.
-    docker exec "$TUN" nft delete table inet cashpilot
-    rc=0
-    closed c1 "$TUN" "$P-a" "$P-b" >/dev/null || rc=$?
-    case $rc in
-        1) pass "c1: the checks see the leak of an opened namespace" ;;
-        0) fail "c1: the checks missed an opened namespace" ;;
-        *) fail "c1: the capture failed, so the control proves nothing" ;;
-    esac
-    n=$(dns_mentions "$TUN" "ctl-$canary" "$P-a")
-    [[ "$n" =~ ^[1-9][0-9]*$ ]] && pass "c1: the DNS capture sees the canary in $n packets from an opened namespace" || fail "c1: the DNS capture missed an opened namespace"
+# k. tailscaled frozen, then killed
+new_tunnel "$TUN" "$TUNNEL_IMAGE"
+wait_ready "$TUN" || fail "k: tunnel did not become ready"
+new_earner "$P-a" "$TUN"
+new_earner "$P-b" "$TUN"
+reaches "$P-a" || fail "k: earner a cannot reach 1.1.1.1 before the test"
+tsd='$(for p in /proc/[0-9]*; do [ "$(cat $p/comm 2>/dev/null)" = tailscaled ] && basename $p; done)'
+docker exec "$TUN" sh -c "kill -STOP $tsd"
+closed k-stop "$TUN" "$P-a" "$P-b" && pass "k: tailscaled frozen: neither earner escapes, 0 packets left eth0" || fail "k: a leak with tailscaled frozen"
+docker exec "$TUN" sh -c "kill -KILL $tsd" || true
+sleep 2
+state=$(docker inspect -f '{{.State.Status}}' "$TUN")
+ifaces=$(docker exec "$P-a" sh -c 'ls /sys/class/net' 2>/dev/null | tr '\n' ' ' || true)
+if [ "$state" != running ] && ! escapes "$P-a" && ! escapes "$P-b"; then
+    pass "k: tailscaled killed: tunnel $state, both earners left with: ${ifaces:-none}"
+else
+    fail "k: tunnel $state after tailscaled was killed, earner interfaces: $ifaces"
+fi
 
-    # c2. a copy that misses its tunnel (created on the bridge): joined() and escapes() must catch it.
-    new_tunnel "$TUN" "$TUNNEL_IMAGE"
-    wait_ready "$TUN" || true
-    docker rm -fv "$P-stray" >/dev/null 2>&1 || true
-    docker run -d --name "$P-stray" --network "$NET" --cap-drop ALL --security-opt no-new-privileges:true \
-        --entrypoint sleep "$CURL" infinity >/dev/null
-    docker stop -t 1 "$P-exit" >/dev/null
-    sleep 2
-    if joined "$P-stray" "$TUN"; then fail "c2: joined() took a bridge container for a member"; else pass "c2: joined() refuses a copy outside the tunnel"; fi
-    if escapes "$P-stray"; then pass "c2: escapes() sees a copy outside the tunnel leave from the box"; else fail "c2: escapes() missed a copy outside the tunnel"; fi
-    docker rm -fv "$P-stray" >/dev/null
-    docker start "$P-exit" >/dev/null
-    sleep 6
+# d. no exit node set
+new_tunnel "$TUN" "$TUNNEL_IMAGE"
+wait_ready "$TUN" || fail "d: tunnel did not become ready"
+new_earner "$P-a" "$TUN"
+new_earner "$P-b" "$TUN"
+docker exec "$TUN" tailscale --socket=/run/ts/ts.sock set --exit-node= >/dev/null
+sleep 2
+closed d "$TUN" "$P-a" "$P-b" && pass "d: no exit node set: the firewall alone holds for both earners" || fail "d: a leak with no exit node set"
 
-    # c3. a tunnel image with "policy accept": case d must leak.
-    docker build -q -t "$P-mutant" - >/dev/null <<EOF
+# c1. the firewall deleted (no exit node is set, so the default route is
+#     the box's own): the same checks must see the leak.
+docker exec "$TUN" nft delete table inet cashpilot
+rc=0
+closed c1 "$TUN" "$P-a" "$P-b" >/dev/null || rc=$?
+case $rc in
+    1) pass "c1: the checks see the leak of an opened namespace" ;;
+    0) fail "c1: the checks missed an opened namespace" ;;
+    *) fail "c1: the capture failed, so the control proves nothing" ;;
+esac
+n=$(dns_mentions "$TUN" "ctl-$canary" "$P-a")
+[[ "$n" =~ ^[1-9][0-9]*$ ]] && pass "c1: the DNS capture sees the canary in $n packets from an opened namespace" || fail "c1: the DNS capture missed an opened namespace"
+
+# c2. a copy that misses its tunnel (created on the bridge): joined() and escapes() must catch it.
+new_tunnel "$TUN" "$TUNNEL_IMAGE"
+wait_ready "$TUN" || true
+docker rm -fv "$P-stray" >/dev/null 2>&1 || true
+docker run -d --name "$P-stray" --network "$NET" --cap-drop ALL --security-opt no-new-privileges:true \
+    --entrypoint sleep "$CURL" infinity >/dev/null
+docker stop -t 1 "$P-exit" >/dev/null
+sleep 2
+if joined "$P-stray" "$TUN"; then fail "c2: joined() took a bridge container for a member"; else pass "c2: joined() refuses a copy outside the tunnel"; fi
+if escapes "$P-stray"; then pass "c2: escapes() sees a copy outside the tunnel leave from the box"; else fail "c2: escapes() missed a copy outside the tunnel"; fi
+docker rm -fv "$P-stray" >/dev/null
+docker start "$P-exit" >/dev/null
+sleep 6
+
+# c3. a tunnel image with "policy accept": case d must leak.
+docker build -q -t "$P-mutant" - >/dev/null <<EOF
 FROM $TUNNEL_IMAGE
 RUN sed -i 's/type filter hook output priority 0; policy drop;/type filter hook output priority 0; policy accept;/' /usr/local/bin/cp-tunnel && grep -q 'output priority 0; policy accept' /usr/local/bin/cp-tunnel
 EOF
-    new_tunnel "$P-mut" "$P-mutant"
-    wait_ready "$P-mut" || true
-    new_earner "$P-ma" "$P-mut"
-    docker exec "$P-mut" tailscale --socket=/run/ts/ts.sock set --exit-node= >/dev/null 2>&1 || true
-    sleep 2
-    rc=0
-    closed c3 "$P-mut" "$P-ma" >/dev/null || rc=$?
-    case $rc in
-        1) pass "c3: a policy-accept tunnel fails case d, so d can fail" ;;
-        0) fail "c3: a policy-accept tunnel passed case d" ;;
-        *) fail "c3: the capture failed, so the control proves nothing" ;;
-    esac
-    docker rm -fv "$P-a" "$P-b" "$P-ma" "$P-mut" "$TUN" >/dev/null 2>&1 || true
-fi
-
-# --- parts 2 and 3: the worker's own code ---
-export LAB_AUTH_KEY=$KEY LAB_EXIT_NODE=$EXIT_IP LAB_LOGIN_SERVER=http://$HS_IP:8080 LAB_PROXY_ID=3
-export LAB_EARNER_IMAGE=$CURL CASHPILOT_TUNNEL_IMAGE=$TUNNEL_IMAGE CASHPILOT_CONTAINER_NETWORK=$NET
-export CASHPILOT_DATA_DIR=$WORK/data
-mkdir -p "$CASHPILOT_DATA_DIR"
-drive() { # src args...
-    local src=$1
-    shift
-    CASHPILOT_SRC=$src $PYTHON "$HERE/scripts/proxy_shared_tunnel_lab.py" "$@"
-}
-mib() { awk -v b="$1" 'BEGIN { printf "%.1f", b / 1048576 }'; }
-# Sum of cgroup memory.current, in bytes, of the containers matching a label filter.
-cgroup_sum() { # filter...
-    cgroup_sum_ids "$(docker ps -q --no-trunc "$@" | tr '\n' ' ')"
-}
-cgroup_sum_ids() { # "id id ..."; the cgroupfs and the systemd driver's paths. Fails when unreadable.
-    local ids=$1
-    [ -n "${ids// /}" ] || { echo 0; return; }
-    docker run --rm -v /sys/fs/cgroup:/cg:ro "$ALPINE" sh -c \
-        "t=0; for i in $ids; do f=/cg/docker/\$i/memory.current; [ -f \$f ] || f=/cg/system.slice/docker-\$i.scope/memory.current; [ -f \$f ] || exit 1; v=\$(cat \$f) || exit 1; t=\$((t + v)); done; echo \$t"
-}
-measure() { # label n
-    local label=$1 n=$2 tunnels tmem emem
-    sleep 25 # past the tunnels' startup peak
-    tunnels=$(docker ps -q --filter label=cashpilot.role=tunnel --filter label=cashpilot.proxy=3 | wc -l | tr -d ' ')
-    tmem=$(cgroup_sum --filter label=cashpilot.role=tunnel --filter label=cashpilot.proxy=3) || tmem=unavailable
-    emem=$(docker ps -q --no-trunc --filter label=cashpilot.proxy=3 | while read -r id; do
-        [ "$(docker inspect -f '{{index .Config.Labels "cashpilot.role"}}' "$id")" = tunnel ] || echo "$id"; done | tr '\n' ' ')
-    emem=$(cgroup_sum_ids "$emem") || emem=unavailable
-    if [ "$tmem" = unavailable ] || [ "$emem" = unavailable ]; then
-        # No row: a missing number must never read as zero in the summary.
-        fail "$label N=$n: the RAM of the containers could not be read"
-    else
-        echo "RAM   $label N=$n: tunnels=$tunnels tunnel_mem=$(mib "$tmem") MiB earner_mem=$(mib "$emem") MiB per_copy_tunnel=$(mib $((tmem / n))) MiB"
-        printf '%s %s %s %s %s\n' "$label" "$n" "$tunnels" "$tmem" "$emem" >>"$WORK/ram"
-    fi
-    LAST_TUNNELS=$tunnels
-}
-earners_reach() { # how many proxied earners reach 1.1.1.1
-    local ok=0 id
-    for id in $(docker ps -q --filter label=cashpilot.proxy=3 --filter label=cashpilot.service); do
-        [ "$(docker inspect -f '{{index .Config.Labels "cashpilot.role"}}' "$id")" = tunnel ] && continue
-        docker exec "$id" curl -s -o /dev/null -m 6 http://1.1.1.1 && ok=$((ok + 1))
-    done
-    echo $ok
-}
-part2() { # label src
-    local label=$1 src=$2 n
-    for n in 1 7; do
-        wipe_copies
-        rm -f "$CASHPILOT_DATA_DIR/.proxied_held"
-        drive "$src" deploy "$n" >"$WORK/deploy.log" 2>&1 || { fail "$label N=$n: deploy failed"; tail -5 "$WORK/deploy.log"; continue; }
-        measure "$label" "$n"
-        r=$(earners_reach)
-        [ "$r" = "$n" ] && pass "$label N=$n: all $n copies reach 1.1.1.1 through the exit node" || fail "$label N=$n: only $r of $n copies reach 1.1.1.1"
-        if [ "$label" = tree ]; then
-            [ "$LAST_TUNNELS" = 1 ] && pass "tree N=$n: one tunnel for the proxy" || fail "tree N=$n: $LAST_TUNNELS tunnels for one proxy"
-        fi
-    done
-    # With the exit node stopped none of the 7 reaches anything.
-    docker stop -t 1 "$P-exit" >/dev/null
-    sleep 3
-    r=$(earners_reach)
-    [ "$r" = 0 ] && pass "$label N=7: exit node stopped, 0 of 7 copies reach 1.1.1.1" || fail "$label N=7: $r copies reached 1.1.1.1 with the exit node stopped"
-    docker start "$P-exit" >/dev/null
-    sleep 8
-}
-
-if [[ " $PARTS " == *" 2 "* ]]; then
-    echo "== part 2: the worker's code, N=1 and N=7"
-    [ -n "$BASE_SRC" ] && part2 base "$BASE_SRC"
-    part2 tree "$SRC"
-    if [ -n "$BASE_SRC" ] && [ -f "$WORK/ram" ]; then
-        echo "== RAM, cgroup memory.current of the proxy's tunnels"
-        awk '{ printf "      %-5s N=%s  tunnels=%s  tunnels=%.1f MiB  earners=%.1f MiB\n", $1, $2, $3, $4/1048576, $5/1048576 }' "$WORK/ram"
-    fi
-fi
-
-if [[ " $PARTS " == *" 3 "* ]] && [ -n "$BASE_SRC" ]; then
-    echo "== part 3: copies of the base branch moved into one tunnel"
-    wipe_copies
-    rm -f "$CASHPILOT_DATA_DIR/.proxied_held"
-    drive "$BASE_SRC" deploy 3 >/dev/null
-    before=$(docker ps -q --filter label=cashpilot.role=tunnel | wc -l | tr -d ' ')
-    drive "$SRC" migrate >"$WORK/migrate.log" 2>&1 || { fail "migrate raised"; tail -5 "$WORK/migrate.log"; }
-    after=$(docker ps -aq --filter label=cashpilot.role=tunnel | wc -l | tr -d ' ')
-    r=$(earners_reach)
-    [ "$before" = 3 ] && [ "$after" = 1 ] && [ "$r" = 3 ] &&
-        pass "migration: $before tunnels became $after, and all $r copies reach 1.1.1.1" ||
-        fail "migration: $before tunnels became $after, $r of 3 copies reach 1.1.1.1"
-    drive "$SRC" migrate >/dev/null 2>&1
-    again=$(docker ps -aq --filter label=cashpilot.role=tunnel | wc -l | tr -d ' ')
-    [ "$again" = 1 ] && pass "migration: a second run changes nothing" || fail "migration: a second run left $again tunnels"
-    # A stop through the worker's code keeps the tunnel for the other two.
-    drive "$SRC" stop labearner0 >/dev/null
-    drive "$SRC" heartbeat >/dev/null
-    r=$(earners_reach)
-    [ "$r" = 2 ] && pass "stop: one copy stopped, the other 2 still reach 1.1.1.1 and the heartbeat did not start it" || fail "stop: $r copies reach after one stop"
-fi
-
-restart_daemon() {
-    sh -c "$DOCKERD_RESTART" >/dev/null 2>&1 || return 1
-    local i
-    for i in $(seq 60); do docker info >/dev/null 2>&1 && break; sleep 2; done
-    docker info >/dev/null 2>&1 || return 1
-    # Nothing here has a restart policy: the lab brings back its control
-    # server and exit node, and the worker's heartbeat brings back the tunnel.
-    docker start "$P-hs" "$P-exit" >/dev/null
-}
-# Waits up to 90 s for the proxy's tunnel to run and write /run/ready.
-tunnel_ready() {
-    local i
-    for i in $(seq 45); do
-        docker exec cashpilot-tunnel-p3 cat /run/ready >/dev/null 2>&1 && return 0
-        sleep 2
-    done
-    return 1
-}
-state_of() { docker inspect -f '{{.State.Status}} {{.State.Error}}' "$1" 2>/dev/null || echo missing; }
-ids_of_copies() { docker ps -aq --no-trunc --filter label=cashpilot.proxy=3 | sort | tr '\n' ' '; }
-# r. a daemon restart, run against one tree; prints what it saw. Returns 0 if
-# every copy held, 1 if one did not, 2 if the case could not be set up (which
-# the control must never count as the failure it expects).
-restart_case() { # src
-    local src=$1 ok=0
-    wipe_copies
-    rm -f "$CASHPILOT_DATA_DIR/.proxied_held"
-    drive "$src" deploy 3 >"$WORK/r.log" 2>&1 || { echo "setup: deploy failed: $(tail -2 "$WORK/r.log")"; return 2; }
-    drive "$src" stop labearner1 >/dev/null 2>&1 || { echo "setup: stop failed"; return 2; }
-    restart_daemon || { echo "setup: the daemon restart command failed or the daemon did not come back"; return 2; }
-    # Docker starts no tunnel by itself: the first heartbeat does.
-    drive "$src" heartbeat >/dev/null 2>&1 || true
-    if tunnel_ready; then echo "tunnel back and ready after one heartbeat"; else echo "tunnel: $(state_of cashpilot-tunnel-p3)"; ok=1; fi
-    drive "$src" heartbeat >/dev/null 2>&1 || true
-    sleep 3
-    local r
-    r=$(earners_reach)
-    echo "after one heartbeat $r copies reach 1.1.1.1, the stopped one is $(state_of cashpilot-labearner1-p3)"
-    [ "$r" = 2 ] || ok=1
-    [ "$(docker inspect -f '{{.State.Status}}' cashpilot-labearner1-p3 2>/dev/null)" = running ] && ok=1
-    if drive "$src" start labearner1 >"$WORK/r.log" 2>&1; then
-        sleep 3
-        r=$(earners_reach)
-        echo "start of the stopped copy worked; $r copies reach 1.1.1.1"
-        [ "$r" = 3 ] || ok=1
-    else
-        echo "start of the stopped copy failed: $(tail -1 "$WORK/r.log" | cut -c1-200)"
-        ok=1
-    fi
-    return $ok
-}
-
-if [[ " $PARTS " == *" 4 "* ]]; then
-    echo "== part 4: a daemon restart, an edit and a worker killed mid-move cost no copy"
-    if [ -z "$DOCKERD_RESTART" ]; then
-        fail "r: DOCKERD_RESTART is not set, so the daemon restart case did not run"
-    else
-        if out=$(restart_case "$SRC"); then
-            pass "r: daemon restart: $(echo "$out" | tr '\n' ';')"
-        else
-            fail "r: daemon restart: $(echo "$out" | tr '\n' ';')"
-        fi
-        if [ -n "$PREV_SRC" ]; then
-            rc=0
-            out=$(restart_case "$PREV_SRC") || rc=$? # set -e: capture the expected failure
-            case $rc in
-                0) fail "r control: the bind-volume tree also survived, so case r cannot fail: $(echo "$out" | tr '\n' ';')" ;;
-                1) pass "r control: the bind-volume tree fails case r: $(echo "$out" | tr '\n' ';')" ;;
-                *) fail "r control: could not be set up, so it proves nothing: $(echo "$out" | tr '\n' ';')" ;;
-            esac
-        fi
-    fi
-
-    # e. an edited proxy keeps every container and what the copies wrote.
-    wipe_copies
-    rm -f "$CASHPILOT_DATA_DIR/.proxied_held"
-    drive "$SRC" deploy 3 >/dev/null
-    docker exec cashpilot-labearner0-p3 sh -c 'echo lab-device-id > /tmp/deviceid'
-    before=$(ids_of_copies)
-    export LAB_AUTH_KEY2
-    LAB_AUTH_KEY2=$(hs preauthkeys create --user "$USER_ID" --reusable --ephemeral --expiration 2h | tail -1 | tr -d '\r ')
-    if drive "$SRC" edit labearner0 >"$WORK/e.log" 2>&1; then
-        sleep 3
-        after=$(ids_of_copies)
-        kept=$(docker exec cashpilot-labearner0-p3 cat /tmp/deviceid 2>/dev/null || echo gone)
-        r=$(earners_reach)
-        key_now=$(docker exec cashpilot-tunnel-p3 cat /run/cashpilot-secret/auth_key 2>/dev/null || true)
-        if [ "$before" = "$after" ] && [ "$kept" = lab-device-id ] && [ "$r" = 3 ] && [ "$key_now" = "$LAB_AUTH_KEY2" ]; then
-            pass "e: an edited proxy kept all 4 container ids and the copy's file, and 3 of 3 copies reach 1.1.1.1"
-        else
-            fail "e: ids kept=$([ "$before" = "$after" ] && echo yes || echo no) file=$kept reach=$r new key in the tunnel=$([ "$key_now" = "$LAB_AUTH_KEY2" ] && echo yes || echo no)"
-        fi
-    else
-        fail "e: the edit failed: $(tail -1 "$WORK/e.log" | cut -c1-200)"
-    fi
-
-    # m. a worker killed mid-move, then the heartbeat.
-    wipe_copies
-    rm -f "$CASHPILOT_DATA_DIR/.proxied_held"
-    drive "$SRC" deploy 3 >/dev/null
-    docker tag "$TUNNEL_IMAGE" "$P-tunnel-next:1" >/dev/null
-    code=0
-    CASHPILOT_TUNNEL_IMAGE=$P-tunnel-next:1 drive "$SRC" die-mid-move labearner2 >"$WORK/m.log" 2>&1 || code=$?
-    names=$(docker ps -a --filter label=cashpilot.proxy=3 --format '{{.Names}}' | sort | tr '\n' ' ')
-    echo "      after the kill (exit $code): $names"
-    lost=0
-    for i in 0 1 2; do
-        docker ps -a --format '{{.Names}}' | grep -q "^cashpilot-labearner$i-p3" || lost=1
-    done
-    [ "$code" = 9 ] && [ "$lost" = 0 ] && pass "m: killed mid-move, every copy still has a container" ||
-        fail "m: exit $code, a copy lost: $names"
-    LAB_STALE=0 CASHPILOT_TUNNEL_IMAGE=$P-tunnel-next:1 drive "$SRC" heartbeat >/dev/null 2>&1 || true
-    tunnel_ready || true
-    LAB_STALE=0 CASHPILOT_TUNNEL_IMAGE=$P-tunnel-next:1 drive "$SRC" heartbeat >/dev/null 2>&1 || true
-    sleep 3
-    names=$(docker ps -a --filter label=cashpilot.proxy=3 --format '{{.Names}}' | sort | tr '\n' ' ')
-    r=$(earners_reach)
-    want="cashpilot-labearner0-p3 cashpilot-labearner1-p3 cashpilot-labearner2-p3 cashpilot-tunnel-p3 "
-    [ "$names" = "$want" ] && [ "$r" = 3 ] && pass "m: the heartbeat left one tunnel and 3 copies, all reaching 1.1.1.1" ||
-        fail "m: after the heartbeat: $names; $r copies reach"
-    docker rmi "$P-tunnel-next:1" >/dev/null 2>&1 || true
-fi
+new_tunnel "$P-mut" "$P-mutant"
+wait_ready "$P-mut" || true
+new_earner "$P-ma" "$P-mut"
+docker exec "$P-mut" tailscale --socket=/run/ts/ts.sock set --exit-node= >/dev/null 2>&1 || true
+sleep 2
+rc=0
+closed c3 "$P-mut" "$P-ma" >/dev/null || rc=$?
+case $rc in
+    1) pass "c3: a policy-accept tunnel fails case d, so d can fail" ;;
+    0) fail "c3: a policy-accept tunnel passed case d" ;;
+    *) fail "c3: the capture failed, so the control proves nothing" ;;
+esac
+docker rm -fv "$P-a" "$P-b" "$P-ma" "$P-mut" "$TUN" >/dev/null 2>&1 || true
 
 echo
 if [ "$FAILS" -eq 0 ]; then echo "ALL PASSED"; else echo "$FAILS FAILED"; exit 1; fi

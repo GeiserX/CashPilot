@@ -35,7 +35,7 @@ The exit box served one tailnet peer per copy (7 of its 28 peers were these
 tunnels), and each tunnel was a device in the tailnet admin console.
 
 The lab (`scripts/proxy_shared_tunnel_lab.sh`, a local headscale tailnet, Docker
-on overlayfs, an idle stand-in earner) drives the worker's own code. Sum of the
+on overlayfs, an idle stand-in earner) drove the code of the worker at that time. Sum of the
 proxy's tunnels' cgroup `memory.current`, 25 seconds after the last deploy:
 
 | | N=1 | N=7 |
@@ -187,9 +187,10 @@ Not ranked:
   `tailscaled` frozen or killed, or no exit node set. Three negative controls
   must turn those checks red: the firewall deleted, a copy created on the
   bridge instead of inside the tunnel, and a tunnel image whose output policy
-  is accept. Then it drives the worker's own code with 1 and 7 copies, on this
-  tree and on the base branch, counts the tunnels, measures cgroup memory, and
-  migrates copies the base branch deployed.
+  is accept.
+- `rust/apps/worker/tests/worker_proxied_*.rs` run the worker against a stand-in
+  for Docker: one tunnel for all copies, the move of older tunnels into it, an
+  edited proxy, and a worker that dies at each step of a move.
 
 ## Follow-ups
 
