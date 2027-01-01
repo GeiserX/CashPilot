@@ -253,7 +253,7 @@ export const DEMO_JS = `// Demo of the CashPilotClub dashboard, with invented sa
     if (url.pathname in pages) { e.preventDefault(); location.href = prefix + pages[url.pathname] + url.hash; }
     else if (closed.some((p) => url.pathname === p || url.pathname.startsWith(p + '/'))) {
       e.preventDefault();
-      notice('That page is not part of the demo. Install CashPilotClub to use it.');
+      notice('That page is not part of the demo. Install CashPilot Club to use it.');
     }
   }, true);
   document.addEventListener('submit', (e) => { e.preventDefault(); notice(READ_ONLY); }, true);

@@ -30,7 +30,12 @@ RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DWITH_CUDA=OFF -DWITH_OPENCL
 
 FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
-RUN apk add --no-cache hwloc libcrypto3 libgcc libssl3 libstdc++ libuv
+# The three busybox packages in this base are 1.38.0-r9, which has
+# CVE-2026-124747 (fixed in r12) and CVE-2026-38755 (fixed in r13). The version
+# floors make the build fail instead of shipping an older one. Drop them once
+# the pinned base has r13 or newer.
+RUN apk add --no-cache hwloc libcrypto3 libgcc libssl3 libstdc++ libuv \
+	'busybox>=1.38.0-r13' 'busybox-binsh>=1.38.0-r13' 'ssl_client>=1.38.0-r13'
 
 COPY --from=build /src/build/xmrig /usr/local/bin/xmrig
 COPY health.sh /usr/local/bin/cashpilot-xmrig-health

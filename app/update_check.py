@@ -76,7 +76,7 @@ RELEASES_MAX_PAGES = 10
 
 #: The only place a next-page link may point. The Link header comes from the
 #: reply, so it is checked before it is followed.
-_RELEASES_NEXT_PREFIX = "https://api.github.com/"
+_RELEASES_NEXT_PREFIX = "https://api.github.com/repositories/1191597368/releases?"
 
 #: A Markdown heading of level 2 or 3 named Security, as a whole line. git-cliff
 #: writes "### Security" for the `security:` commit group (cliff.toml); the
@@ -158,6 +158,28 @@ def enabled() -> bool:
 _RELEASE_TAG = re.compile(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
 
 
+_MAIN_REPOS = {"geiserx/cashpilot", "geiserx/cashpilot-club"}
+_ANDROID_REPOS = {"geiserx/cashpilot-android"}
+
+
+def _matches_repo(payload: Any, allowed: set[str]) -> bool:
+    """Require at least one release URL and check every one GitHub supplied."""
+    if not isinstance(payload, dict) or not ("html_url" in payload or "url" in payload):
+        return False
+    for key, prefix in (("html_url", "https://github.com/"), ("url", "https://api.github.com/repos/")):
+        if key not in payload:
+            continue
+        url = payload[key]
+        if not isinstance(url, str) or not url.startswith(prefix):
+            return False
+        repo, _, path = url[len(prefix) :].partition("/releases/")
+        if repo.lower() not in allowed or any(part in ("", ".", "..") for part in path.split("/")):
+            return False
+        if any(char in path for char in "\\?#") or "%2e" in path.lower():
+            return False
+    return True
+
+
 def _parse_tag(payload: Any) -> str | None:
     """The tag name from a releases payload, or None if it is not one.
 
@@ -198,7 +220,8 @@ async def refresh(*, force: bool = False) -> str | None:
         async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT, verify=http_client.default_ssl_context()) as client:
             response = await client.get(LATEST_URL, headers={"Accept": "application/vnd.github+json"})
             response.raise_for_status()
-            tag = _parse_tag(response.json())
+            payload = response.json()
+            tag = _parse_tag(payload) if _matches_repo(payload, _MAIN_REPOS) else None
         if tag is None:
             raise ValueError(t("err.update_check.no_release_tag_reply"))
     except Exception as exc:  # noqa: BLE001 - every failure means the same thing
@@ -238,7 +261,8 @@ async def refresh_android(*, force: bool = False) -> str | None:
         async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT, verify=http_client.default_ssl_context()) as client:
             response = await client.get(ANDROID_LATEST_URL, headers={"Accept": "application/vnd.github+json"})
             response.raise_for_status()
-            tag = _parse_tag(response.json())
+            payload = response.json()
+            tag = _parse_tag(payload) if _matches_repo(payload, _ANDROID_REPOS) else None
         if tag is None:
             raise ValueError(t("err.update_check.no_release_tag_reply"))
     except Exception as exc:  # noqa: BLE001 - every failure means the same thing
@@ -265,7 +289,11 @@ def _security_tags_from(payload: Any) -> tuple[str, ...] | None:
         return None
     tags: list[str] = []
     for release in payload:
-        if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
+        if not isinstance(release, dict):
+            continue
+        if not _matches_repo(release, _MAIN_REPOS):
+            return None
+        if release.get("draft") or release.get("prerelease"):
             continue
         tag = _parse_tag(release)
         body = release.get("body")

@@ -18,16 +18,16 @@
     ```
 
 - A Linux, macOS, or Windows host (amd64 or arm64)
-- At least 1 GB of RAM available for CashPilotClub + managed services
-- **One CashPilotClub per Docker host.** See the warning below.
+- At least 1 GB of RAM available for CashPilot Club + managed services
+- **One CashPilot Club per Docker host.** See the warning below.
 
-!!! warning "One CashPilotClub per Docker host"
-    Do not run two CashPilotClub installs on one Docker host. The compose files
+!!! warning "One CashPilot Club per Docker host"
+    Do not run two CashPilot Club installs on one Docker host. The compose files
     use fixed container names (`cashpilot-ui`, `cashpilot-worker`,
     `cashpilot-socket-proxy`), so a second copy of the file fails on a name
     conflict. If you rename them to get past that, the two installs still
     share the host. Each worker manages every container that carries
-    CashPilotClub's labels, whichever install made it. So each dashboard lists,
+    CashPilot Club's labels, whichever install made it. So each dashboard lists,
     stops and replaces the other one's earners. The two also share the
     `cashpilot-isolated` network, the earner names (`cashpilot-<service>`),
     their host ports and volumes such as `mysterium-data`. For a second
@@ -77,7 +77,7 @@ address](configuration.md#bind-the-dashboard-to-a-lan-address) or
 [Dashboard HTTPS with Caddy or nginx](configuration.md#dashboard-https-with-caddy-or-nginx).
 
 !!! warning "First-run setup token required"
-    On first start, CashPilotClub generates a one-time setup token and prints it to the **cashpilot-ui** container logs:
+    On first start, CashPilot Club generates a one-time setup token and prints it to the **cashpilot-ui** container logs:
 
     ```bash
     docker compose logs cashpilot-ui
@@ -101,7 +101,7 @@ Two kinds of service need a closer look first: services that pay only after you 
 
 ### 4. Add services with the wizard
 
-Once the owner account exists, **Add services** opens the setup wizard; later, the **+ Add service** button in the top bar opens it again. Pick categories, then services. For each service the wizard shows a **Sign Up** link, asks only for the credentials that service needs (email and password, API token, and so on) and lets you choose the workers to run it on. Click **Deploy** and CashPilotClub pulls the image, creates the container and starts watching it.
+Once the owner account exists, **Add services** opens the setup wizard; later, the **+ Add service** button in the top bar opens it again. Pick categories, then services. For each service the wizard shows a **Sign Up** link, asks only for the credentials that service needs (email and password, API token, and so on) and lets you choose the workers to run it on. Click **Deploy** and CashPilot Club pulls the image, creates the container and starts watching it.
 
 ### 5. Watch it on the dashboard
 
@@ -111,8 +111,8 @@ The dashboard shows each deployed service with its status and balance, and the *
 
 ```mermaid
 graph LR
-    A[User] -->|Browse & Configure| B[CashPilotClub UI<br>Port 8080]
-    B -->|Deploy Commands| C[CashPilotClub Worker<br>Port 8081]
+    A[User] -->|Browse & Configure| B[CashPilot Club UI<br>Port 8080]
+    B -->|Deploy Commands| C[CashPilot Club Worker<br>Port 8081]
     C -->|Docker API| D[Service Containers]
     D -->|Health & Status| C
     C -->|Heartbeat| B
@@ -170,7 +170,7 @@ The UI's web port inside the container is fixed at `8080` (set via the container
     [security defaults](security-defaults.md) page tells you not to do.
 
 !!! warning "Docker Socket Access"
-    The worker manages service containers through Docker, but it does not mount `/var/run/docker.sock`. The `cashpilot-socket-proxy` container holds the socket and passes the worker only the calls it makes, refusing privileged containers and binds of host folders you have not listed ([what it refuses](security-defaults.md#docker-socket-proxy)). The in-app update is opt-in: it runs only with `CASHPILOT_COMPOSE_DIR=<this folder>` in the `.env` next to the compose file, and that setting lets containers bind the folder, which weakens the proxy ([what that costs](security-defaults.md#docker-socket-proxy)). Leave it unset and update with `docker compose pull && docker compose up -d`. The worker still controls every container on the host, so run CashPilotClub on a dedicated machine or VLAN for best security.
+    The worker manages service containers through Docker, but it does not mount `/var/run/docker.sock`. The `cashpilot-socket-proxy` container holds the socket and passes the worker only the calls it makes, refusing privileged containers and binds of host folders you have not listed ([what it refuses](security-defaults.md#docker-socket-proxy)). The in-app update is opt-in: it runs only with `CASHPILOT_COMPOSE_DIR=<this folder>` in the `.env` next to the compose file, and that setting lets containers bind the folder, which weakens the proxy ([what that costs](security-defaults.md#docker-socket-proxy)). Leave it unset and update with `docker compose pull && docker compose up -d`. The worker still controls every container on the host, so run CashPilot Club on a dedicated machine or VLAN for best security.
 
 !!! tip "Secret Key Persistence"
     Credentials are encrypted with `CASHPILOT_ENCRYPTION_KEY`, **not** `CASHPILOT_SECRET_KEY`, which only signs login sessions. The encryption key is auto-generated on first run and stored at `/data/.fernet_key`. **Back that file up.** If the volume is recreated without it, a fresh key is generated and every stored credential becomes permanently unreadable. Setting `CASHPILOT_ENCRYPTION_KEY` is for restoring that backup; the key file always wins, so setting it on a healthy instance changes nothing.
@@ -178,7 +178,7 @@ The UI's web port inside the container is fixed at `8080` (set via the container
 !!! tip "Passwords and secrets in the UI"
     Change your own password any time from the avatar menu -> **Change password** (available to all roles); this signs out your other sessions. In **Settings**, stored secrets are write-only: enter a value to change it, or leave the field blank to keep the existing one. Saved credentials are never sent back to the browser.
 
-## Updating CashPilotClub { #updating-cashpilot }
+## Updating CashPilot Club { #updating-cashpilot }
 
 The compose file pins a major.minor series, such as `drumsergio/cashpilot:X.Y`, so `pull` fetches the newest patch of that series:
 
@@ -194,16 +194,16 @@ latest image first.
 
 **From the dashboard.** **Settings**, **About and updates** runs the same two
 commands for you from a short-lived helper container. Each server starts in
-**Announce only**: CashPilotClub shows its new releases and never updates it. Set
-**Updates from CashPilotClub** to **Allowed** for that server in the same card to
+**Announce only**: CashPilot Club shows its new releases and never updates it. Set
+**Updates from CashPilot Club** to **Allowed** for that server in the same card to
 get the button. The helper reads your
 compose files and the `.env` next to them (or the files you passed with
-`--env-file`), never the shell you started CashPilotClub from. Say you started it with `CASHPILOT_UI_PORT=8088 docker compose up -d`.
+`--env-file`), never the shell you started CashPilot Club from. Say you started it with `CASHPILOT_UI_PORT=8088 docker compose up -d`.
 The update would put the dashboard back on 8080, so it stops and tells you why
 instead. Put that value in `.env` and the button works.
 
 !!! note "You do **not** need to rebuild"
-    CashPilotClub ships prebuilt multi-arch images on Docker Hub
+    CashPilot Club ships prebuilt multi-arch images on Docker Hub
     ([`drumsergio/cashpilot`](https://hub.docker.com/r/drumsergio/cashpilot),
     [`drumsergio/cashpilot-worker`](https://hub.docker.com/r/drumsergio/cashpilot-worker)).
     `docker compose build` / `--build` is only relevant if you deliberately
@@ -233,15 +233,15 @@ for example with a daily cron entry:
 ```
 
 Or run an auto-updater such as [Watchtower](https://containrrr.dev/watchtower/)
-or [Diun](https://crazymax.dev/diun/) against the CashPilotClub containers. These
-are optional. CashPilotClub does not bundle an updater.
+or [Diun](https://crazymax.dev/diun/) against the CashPilot Club containers. These
+are optional. CashPilot Club does not bundle an updater.
 
 ### Cleaning up old images
 
-CashPilotClub deletes an image only after an [app image update](image-updates.md)
+CashPilot Club deletes an image only after an [app image update](image-updates.md)
 replaced it, and only on a worker with the raw Docker socket. Otherwise each
 update and each redeploy can leave the previous image on disk. On a three-server test fleet the old
-CashPilotClub and earner images came to about 3 GB in total. That is small next
+CashPilot Club and earner images came to about 3 GB in total. That is small next
 to what other programs on the same host usually leave behind, so look at the
 whole host:
 
@@ -251,7 +251,7 @@ docker system df
 
 The `RECLAIMABLE` value on the `Images` line is what Docker could free.
 
-**Why CashPilotClub does not do this for you.** The worker reaches Docker through
+**Why CashPilot Club does not do this for you.** The worker reaches Docker through
 the socket proxy. For images, the proxy lets it pull one and read one by name,
 and nothing else. It cannot list the host's images or delete one. A worker that
 could would also see and delete the images of every other program on the host.
@@ -285,7 +285,7 @@ In a cron entry, `--force` skips the confirmation prompt.
     purpose and images you built locally and cannot pull again.
 
 **Step 2: remove old pinned tags.** An image pinned to a version keeps its tag
-after you move to a newer one, so `prune` skips it. These CashPilotClub images are
+after you move to a newer one, so `prune` skips it. These CashPilot Club images are
 pinned:
 
 | Repository | What pins it |
@@ -341,7 +341,7 @@ Check free space on the filesystem that holds the directory that applies.
 
 ## Supported Services
 
-CashPilotClub supports **<!-- n:live -->66<!-- /n --> services** that are active or in beta, across six categories:
+CashPilot Club supports **<!-- n:live -->66<!-- /n --> services** that are active or in beta, across six categories:
 
 - **Bandwidth Sharing** (<!-- n:bandwidth -->18<!-- /n -->): share your internet bandwidth for passive income
 - **DePIN** (<!-- n:depin -->15<!-- /n -->): decentralized physical infrastructure networks
@@ -350,7 +350,7 @@ CashPilotClub supports **<!-- n:live -->66<!-- /n --> services** that are active
 - **Mining** (<!-- n:mining -->21<!-- /n -->): deploy a miner or track a pool by payout address ([Mining](mining.md))
 - **Sensors**: stream GNSS correction data from an [onocoy station](guides/onocoy.md)
 
-Of these, **<!-- n:docker -->31<!-- /n -->** can be deployed and managed automatically via Docker. The catalog also tracks <!-- n:tracked -->32<!-- /n --> external services (<!-- n:extension -->18<!-- /n --> browser extensions, apps, or self-managed nodes, <!-- n:gpu -->8<!-- /n --> GPU nodes, <!-- n:mining_pools -->6<!-- /n --> mining pools). CashPilotClub reads their balances where a collector exists. A further <!-- n:manual_miners -->3<!-- /n --> mining entries link to external setup guides and provider dashboards.
+Of these, **<!-- n:docker -->31<!-- /n -->** can be deployed and managed automatically via Docker. The catalog also tracks <!-- n:tracked -->32<!-- /n --> external services (<!-- n:extension -->18<!-- /n --> browser extensions, apps, or self-managed nodes, <!-- n:gpu -->8<!-- /n --> GPU nodes, <!-- n:mining_pools -->6<!-- /n --> mining pools). CashPilot Club reads their balances where a collector exists. A further <!-- n:manual_miners -->3<!-- /n --> mining entries link to external setup guides and provider dashboards.
 
 Browse the full catalog in the [Service Guides](guides/index.md) section.
 
@@ -360,4 +360,4 @@ Browse the full catalog in the [Service Guides](guides/index.md) section.
 - [Fleet Management](fleet.md) -- Deploy across multiple servers
 - [Protecting your home network](home-network-security.md) -- Keep the containers off your LAN, and when gVisor helps
 - [Service Guides](guides/index.md) -- Detailed setup instructions for each service
-- [Removing CashPilotClub completely](uninstall.md) -- Remove everything it created, to start over or to leave
+- [Removing CashPilot Club completely](uninstall.md) -- Remove everything it created, to start over or to leave

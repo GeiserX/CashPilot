@@ -1,5 +1,5 @@
 ---
-source_hash: cf632c905cb4
+source_hash: d36c9b4170be
 ---
 # FAQ { #faq }
 
@@ -17,7 +17,7 @@ Manche Dienste verlangen eine Residential-IP und zahlen nicht für VPS- oder Rec
 
 **Wie werden Zugangsdaten gespeichert?**
 
-Alle Zugangsdaten der Dienste sind im Ruhezustand in der SQLite-Datenbank verschlüsselt, mit einem Fernet-Schlüssel unter `/data/.fernet_key`, der beim ersten Start automatisch erzeugt wird. Die Datenbankdatei liegt im eingebundenen Docker-Volume (`cashpilot_data:/data`). Zugangsdaten werden nirgendwohin gesendet außer an die Container der Dienste selbst.
+Alle Zugangsdaten der Dienste sind im Ruhezustand in der SQLite-Datenbank verschlüsselt, mit einem Fernet-Schlüssel unter `/data/.fernet_key`, der beim ersten Start automatisch erzeugt wird. Die Datenbankdatei liegt im eingebundenen Docker-Volume (`cashpilot_data:/data`). Der Container eines Dienstes erhält die Zugangsdaten, die er braucht, und der Server selbst meldet sich mit den gespeicherten Zugangsdaten bei einigen Anbietern an (zum Beispiel Honeygain, Earn.fm und Bitping), um dein Guthaben abzulesen.
 
 Beachte, dass das ein anderer Schlüssel ist als `CASHPILOT_SECRET_KEY`, der nur Anmeldesitzungen signiert.
 
@@ -65,7 +65,7 @@ Der Befehl `python -m app.users` braucht CashPilotClub 2.3 oder neuer (ab 4.0 is
 
     Der Befehl gibt das neue Passwort einmal aus.
 
-3. Wenn jemand anderes Zugriff auf das Konto gehabt haben könnte, starte jetzt den UI-Container neu (`docker restart cashpilot-ui`). Browser, die noch als dieser Benutzer angemeldet waren, werden erst nach einem Neustart abgemeldet. Hast du nur das Passwort vergessen, ist der Neustart optional.
+3. Das Zurücksetzen meldet diesen Benutzer sofort in allen Browsern ab. Du musst den Container nicht neu starten. Führe in Versionen vor 4.0.5 nach dem Zurücksetzen `docker restart cashpilot-ui` aus, um die Sitzungen zu beenden.
 4. Melde dich mit dem neuen Passwort an und ändere es dann über das Avatar-Menü (oben rechts), **Change password** (Passwort ändern).
 
 Der Name des Containers hängt davon ab, wie du CashPilotClub installiert hast:
@@ -96,7 +96,7 @@ Nach dem Neustart ist jeder Browser abgemeldet, und alle melden sich mit ihrem P
 
 Ein neuer Schlüssel beendet gefälschte Cookies, aber nicht das, was der Angreifer getan hat, während er drin war. Zwei weitere Schritte:
 
-1. Führe `docker exec cashpilot-ui python -m app.users list` aus. Lösche über das Dashboard jedes Konto, das du nicht erkennst.
+1. Führe `docker exec cashpilot-ui python -m app.users list` aus. Das Dashboard hat keine Seite, die ein Konto löscht. Führe für jedes Konto, das du nicht erkennst, `docker exec cashpilot-ui python -m app.users reset-password -- NAME` mit dessen Benutzernamen anstelle von `NAME` aus, damit sein Passwort nicht mehr gilt und seine offenen Sitzungen sofort enden. Führe in Versionen vor 4.0.5 nach dem Zurücksetzen `docker restart cashpilot-ui` aus, um die Sitzungen zu beenden. Um das Konto auch zu löschen, setze `CASHPILOT_ADMIN_API_KEY` auf dem Server ([Konfiguration](configuration.md#the-api-schema) zeigt, wie du den Schlüssel verwendest) und führe `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID` aus, mit der Zahl aus der Spalte `ID` der Liste anstelle von `ID`. Führe ihn auf dem Computer aus, auf dem das Dashboard läuft, mit deinem eigenen Port, falls du ihn geändert hast. Auf einem anderen Computer ersetzt du `http://localhost:8080` durch die vollständige `https://`-Adresse des Dashboards, einschließlich eines Pfadpräfixes, falls vorhanden. Sende den Schlüssel nicht über unverschlüsseltes `http://` durch ein Netzwerk.
 2. Enthielt die verlorene Kopie das ganze `/data`, ändere die Passwörter deiner Konten bei den Anbietern. `.fernet_key` und `cashpilot.db` zusammen entschlüsseln alle gespeicherten Zugangsdaten.
 
 Stellst du später eine Sicherung von vor dem Schlüsselwechsel wieder her, lass ihre `.secret_key` weg ([Sicherung und Wiederherstellung](backup-restore.md#restore)) oder wechsle den Schlüssel und starte erneut neu. Sonst kommt der alte Schlüssel zurück. Die wiederhergestellte Datenbank bringt außerdem die Konten und Passwörter zurück, die sie enthielt, wiederhole also die Kontoprüfung und jede Passwortrücksetzung.

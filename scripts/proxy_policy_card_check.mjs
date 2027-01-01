@@ -57,6 +57,13 @@ check('codebox pre equals command + newline + recreate',
   html);
 check('links the release compose file', html.includes(`<a href="${fix.url}"`), html);
 
+for (const repo of ['CashPilot-Club', 'CashPilot-Clubx', 'CashPilot-Club.evil', 'CashPilot-Club/../Other']) {
+  const url = fix.url.replace('CashPilot', repo);
+  render({...base, proxy_policy_fix: {...fix, url}}, []);
+  const linked = container.innerHTML.includes(`<a href="${url}"`);
+  check(`only the exact repository links (${repo})`, linked === (repo === 'CashPilot-Club'), url);
+}
+
 render({...base, proxy_policy_fix: {...fix, url: 'javascript:alert(1)', command: '<img src=x onerror=alert(1)>'}}, []);
 const hostile = container.innerHTML;
 check('a non-repository URL is not a link', !hostile.includes('href="javascript:'), hostile);

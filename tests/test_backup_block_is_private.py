@@ -72,7 +72,7 @@ def _run_block(tmp_path: Path, fake_docker: str) -> subprocess.CompletedProcess:
 
 
 def _last_backup(tmp_path: Path) -> Path:
-    out = tmp_path / f"cashpilot-backup-{time.strftime('%Y%m%d')}"
+    out = tmp_path / "cashpilot-backup-20261111-031500"
     out.mkdir()
     (out / ".identity_key").write_text("the only good copy")
     return out
@@ -152,7 +152,7 @@ docker() {
 def test_a_fleet_key_check_that_fails_keeps_the_last_backup(tmp_path, code, said):
     """Any docker cp error other than Docker's missing-file message stops the backup.
 
-    That is not "no key": a backup without the key would replace the one that has it.
+    That is not "no key": a backup without the key would pass for a complete one.
     """
     fake = f"""
 docker() {{

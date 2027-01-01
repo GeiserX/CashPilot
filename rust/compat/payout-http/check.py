@@ -16,6 +16,18 @@ NOW = "2024-03-01T19:05:47Z"
 STAMP = "2024-03-01 19:05:47"
 BASE = "/api/earnings/payouts"
 PROGRESS = "/api/services/demo/payout-progress"
+# The product name got a space after this pin. Only these exact messages may
+# differ, each in its own step, so any other difference still fails.
+RENAMED = {
+    "conflict": (
+        "CashPilotClub detected a cash-out for this service that is waiting in the alerts. Confirm or reject it first, so the same cash-out is not counted twice.",
+        "CashPilot Club detected a cash-out for this service that is waiting in the alerts. Confirm or reject it first, so the same cash-out is not counted twice.",
+    ),
+    "unit-required": (
+        "Say which currency this earlier cash-out was paid in. CashPilotClub assumes NEW only for a cash-out dated today.",
+        "Say which currency this earlier cash-out was paid in. CashPilot Club assumes NEW only for a cash-out dated today.",
+    ),
+}
 
 
 def step(name, method, path, status=200, *, role="writer", body=None):
@@ -178,6 +190,14 @@ def decode(reply, status):
     )
 
 
+def renamed(name, body):
+    """The pinned answer with the new product name, for the messages in RENAMED alone."""
+    old, new = RENAMED.get(name, (None, None))
+    if old and isinstance(body, dict) and body.get("detail") == old:
+        return {**body, "detail": new}
+    return body
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", required=True, type=Path, help="trusted pinned server checkout")
@@ -200,7 +220,7 @@ def main():
             expected = decode(asgi, status)
             if not fixture_facts(name, expected):
                 raise ValueError("Unexpected ASGI fixture state")
-            if typed(expected) != typed(decode(tower, status)):
+            if typed(renamed(name, expected)) != typed(decode(tower, status)):
                 raise ValueError("JSON bodies differ")
         except (ValueError, TypeError, KeyError, IndexError) as exc:
             failures.add(index)

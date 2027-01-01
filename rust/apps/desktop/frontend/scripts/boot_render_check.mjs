@@ -298,6 +298,18 @@ for (const first of ["the first read", "a later read"]) {
     const shown = /<h1>(.*?)<\/h1>/.exec(renderFailed(error))?.[1];
     check(`RULE 4: the heading of ${name}`, shown === heading, shown);
   }
+  // This version may not replace the earlier one yet: it says so on purpose, and nothing failed.
+  const page = (reason) => {
+    try { startNote({ state: "refused", reason, detail: "Why: a proxy." }); } catch (error) { return renderFailed(error); }
+  };
+  for (const reason of ["feature_missing", "feature_unknown"]) {
+    const html = page(reason);
+    check(`RULE 4: ${reason}: the heading says that this version cannot replace the earlier one`, html.includes("<h1>This version cannot replace your earlier one yet</h1>") && !html.includes("failed to start"), html);
+    check(`RULE 4: ${reason}: the reason without the code`, html.includes("<pre>Why: a proxy.</pre>"), html);
+    check(`RULE 4: ${reason}: no Try again, which would give the same answer`, !html.includes("data-boot-retry"), html);
+  }
+  const other = page("data_dir_busy");
+  check("RULE 4 CONTROL: another refusal keeps its heading and its code", other.includes("CashPilotClub failed to start") && other.includes("data_dir_busy: Why: a proxy."), other);
 }
 
 // ---------------------------------------------------------------------------

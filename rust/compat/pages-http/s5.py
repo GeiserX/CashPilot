@@ -73,6 +73,8 @@ async def observe():
             schema = await client.get("/api/openapi.json", headers=users["owner"])
             schema.raise_for_status()
             args.schema.write_bytes(schema.content + b"\n")
+        # The server renders /api/docs from this file, which says more than the 3.x models do.
+        main.app.openapi_schema = json.loads(Path("rust/compat/http/openapi.json").read_text(encoding="utf-8"))
         result["responses"] = {}
         result["fleet_denial"] = {}
         for language in ("en", "es"):

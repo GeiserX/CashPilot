@@ -1,5 +1,5 @@
 ---
-source_hash: cf632c905cb4
+source_hash: d36c9b4170be
 ---
 # 常见问题 { #faq }
 
@@ -17,7 +17,7 @@ source_hash: cf632c905cb4
 
 **凭据是如何存储的？**
 
-所有服务凭据都在 SQLite 数据库中进行静态加密，使用存放在 `/data/.fernet_key` 的 Fernet 密钥，该密钥在首次运行时自动生成。数据库文件位于挂载的 Docker 卷中（`cashpilot_data:/data`）。除了服务容器本身之外，凭据从不会被发送到任何地方。
+所有服务凭据都在 SQLite 数据库中进行静态加密，使用存放在 `/data/.fernet_key` 的 Fernet 密钥，该密钥在首次运行时自动生成。数据库文件位于挂载的 Docker 卷中（`cashpilot_data:/data`）。服务容器会收到其所需的凭据；服务器本身也会使用您保存的凭据登录部分提供商（例如 Honeygain、Earn.fm 和 Bitping），以读取您的余额。
 
 注意，这与 `CASHPILOT_SECRET_KEY` 是不同的密钥，后者只用于签名登录会话。
 
@@ -65,7 +65,7 @@ CashPilotClub 没有通过电子邮件重置的功能。由运行服务器的人
 
     命令会把新密码打印一次。
 
-3. 如果可能有其他人访问过该账户，请现在重启 UI 容器（`docker restart cashpilot-ui`）。仍以该用户身份登录的浏览器只有在重启后才会退出登录。如果你只是忘记了密码，重启是可选的。
+3. 重置后，该用户会立即在所有浏览器中退出登录。无需重启容器。在 4.0.5 之前的版本中，请在重置后运行 `docker restart cashpilot-ui` 以结束会话。
 4. 用新密码登录，然后从头像菜单（右上角）的 **Change password** (修改密码) 修改它。
 
 容器名称取决于你安装 CashPilotClub 的方式：
@@ -96,7 +96,7 @@ docker exec cashpilot-ui python -m app.users rotate-session-key && docker restar
 
 新密钥能终结伪造的 cookie，但无法撤销攻击者在入侵期间做过的事。还要做两步：
 
-1. 运行 `docker exec cashpilot-ui python -m app.users list`。在仪表板中删除任何你不认识的账户。
+1. 运行 `docker exec cashpilot-ui python -m app.users list`。仪表板没有删除账户的界面。对每个你不认识的账户，将 `NAME` 替换为其用户名并运行 `docker exec cashpilot-ui python -m app.users reset-password -- NAME`，使其密码失效，并立即结束其打开的会话。在 4.0.5 之前的版本中，请在重置后运行 `docker restart cashpilot-ui` 以结束会话。如果还要删除该账户，请在服务器上设置 `CASHPILOT_ADMIN_API_KEY`（用法见[配置](configuration.md#the-api-schema)），并将 `ID` 替换为列表中 `ID` 列的编号，运行 `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID`。请在运行仪表板的电脑上执行此命令；如果你改过端口，请使用你自己的端口。从其他电脑执行时，请将 `http://localhost:8080` 替换为仪表板完整的 `https://` 地址，如有路径前缀也要包含。不要通过未加密的 `http://` 在网络上发送密钥。
 2. 如果丢失的副本包含整个 `/data`，请修改你在各提供商处账户的密码。`.fernet_key` 和 `cashpilot.db` 合在一起可以解密每一个已保存的凭据。
 
 如果你之后恢复了一份在轮换之前做的备份，请不要恢复其中的 `.secret_key`（[备份与恢复](backup-restore.md#restore)），或者再轮换并重启一次。否则旧密钥会回来。恢复的数据库还会带回它当时保存的账户和密码，所以请重复账户检查以及必要的密码重置。

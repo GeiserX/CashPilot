@@ -32,10 +32,11 @@ use serde::{Deserialize, Serialize};
 
 /// The newest 30 releases of CashPilot (Go `LatestURL`, moved to the lockstep repository).
 pub const RELEASES_URL: &str =
-    "https://api.github.com/repos/GeiserX/CashPilot/releases?per_page=30";
+    "https://api.github.com/repositories/1191597368/releases?per_page=30";
 
-/// The only place a "what's new" link may point to (Go `ReleasesPrefix`).
+/// The original release path remains the fallback for saved notices.
 pub const RELEASES_PREFIX: &str = "https://github.com/GeiserX/CashPilot/releases/";
+const CLUB_RELEASES_PREFIX: &str = "https://github.com/GeiserX/CashPilot-Club/releases/";
 
 /// The checksums of the Desktop files. It is uploaded last: without it, a release does
 /// not have all its Desktop files yet.
@@ -184,12 +185,19 @@ pub fn stamp(now: DateTime<Utc>) -> String {
     now.to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
-/// `html_url` when it is a page of CashPilot's releases, else the tag's own release
-/// page, because the window opens the link as it is (Go `PageURL`).
+fn release_page(url: &str) -> bool {
+    [RELEASES_PREFIX, CLUB_RELEASES_PREFIX]
+        .iter()
+        .any(|prefix| url.starts_with(prefix) && url.len() > prefix.len())
+        && !url.contains('\'')
+        && reqwest::Url::parse(url).is_ok_and(|parsed| {
+            parsed.as_str() == url && parsed.query().is_none() && parsed.fragment().is_none()
+        })
+}
+
+/// Saved notices may still need a fallback. Reject a bad link in a fresh response.
 pub fn page_url(tag: &str, html_url: &str) -> String {
-    if html_url.starts_with(RELEASES_PREFIX)
-        && !html_url.contains([' ', '\t', '\r', '\n', '"', '\'', '<', '>'])
-    {
+    if release_page(html_url) {
         html_url.to_owned()
     } else {
         format!("{RELEASES_PREFIX}tag/{tag}")
@@ -204,18 +212,39 @@ struct RawAsset {
     size: u64,
 }
 
-/// A field that is missing makes the whole answer unreadable. It must not look like a
-/// release without files.
+/// A missing URL is allowed. An explicit null is not a URL.
+fn present_url<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(d).map(Some)
+}
+
+/// A missing required field must not look like a release without files.
 #[derive(Deserialize)]
 struct RawRelease {
     tag_name: String,
     html_url: String,
+    #[serde(default, deserialize_with = "present_url")]
+    url: Option<String>,
     draft: bool,
     prerelease: bool,
     assets: Vec<RawAsset>,
 }
 
 impl RawRelease {
+    fn belongs_to_project(&self) -> bool {
+        release_page(&self.html_url)
+            && self.url.as_deref().is_none_or(|url| {
+                let Some((repo, id)) = url
+                    .strip_prefix("https://api.github.com/repos/")
+                    .and_then(|path| path.split_once("/releases/"))
+                else {
+                    return false;
+                };
+                matches!(repo, "GeiserX/CashPilot" | "GeiserX/CashPilot-Club")
+                    && !id.is_empty()
+                    && id.bytes().all(|b| b.is_ascii_digit())
+            })
+    }
+
     /// The version, when this is a published plain `vX.Y.Z` with a complete `archive` and
     /// complete Desktop checksums.
     fn offers(&self, archive: &str) -> Option<[u32; 3]> {
@@ -234,18 +263,21 @@ impl RawRelease {
 }
 
 /// Read GitHub's list. The answer is the highest version that a computer with `archive`
-/// can install, or `None` when no release in the list qualifies. A release page outside
-/// CashPilot's releases is replaced by the tag's own page (Go `Parse`).
+/// can install, or `None` when no release in the list qualifies. An unexpected
+/// repository invalidates the list so the previous offer survives.
 pub fn parse(body: &[u8], archive: &str) -> Result<Option<Release>, String> {
     let list: Vec<RawRelease> =
         serde_json::from_slice(body).map_err(|e| format!("releasecheck: read answer: {e}"))?;
+    if !list.iter().all(RawRelease::belongs_to_project) {
+        return Err("releasecheck: unexpected release repository".to_owned());
+    }
     let offered = list
         .iter()
         .filter_map(|raw| Some((raw.offers(archive)?, raw)));
     let highest = offered.max_by_key(|(version, _)| *version);
     Ok(highest.map(|(_, raw)| Release {
         tag: raw.tag_name.clone(),
-        url: page_url(&raw.tag_name, &raw.html_url),
+        url: raw.html_url.clone(),
         archive: archive.to_owned(),
     }))
 }

@@ -427,6 +427,33 @@ impl AuthState {
         self
     }
 
+    /// The signed-in user of the session cookie, checked against the stored cutoffs. The
+    /// `users reset-password` command runs in its own process, so the cutoffs loaded at
+    /// startup do not know about its reset (CWE-613).
+    pub fn authenticate_session(
+        &self,
+        headers: &HeaderMap,
+        base_path: &str,
+    ) -> rusqlite::Result<Option<Principal>> {
+        use rusqlite::OptionalExtension;
+        let Some(principal) = self.sessions.authenticate_cookie(headers, base_path) else {
+            return Ok(None);
+        };
+        let cutoff = self.store.with_connection(|conn| {
+            conn.prepare_cached(
+                "SELECT MAX(COALESCE(u.password_changed_at, 0), COALESCE(r.revoked_before, 0)) \
+                 FROM users u LEFT JOIN session_revocations r ON r.user_id = u.id \
+                 WHERE u.id = ?1",
+            )?
+            .query_row([principal.uid], |row| row.get::<_, f64>(0))
+            .optional()
+        })?;
+        if let Some(cutoff) = cutoff {
+            self.sessions.set_user_pwd_epoch(principal.uid, cutoff);
+        }
+        Ok(self.sessions.authenticate_cookie(headers, base_path))
+    }
+
     /// Ensure a first-run `_setup_token` exists and is logged when no users exist yet
     /// (`app/main.py:3876-3882`).
     pub fn arm_setup_token_if_needed(&self) -> Option<String> {
@@ -632,9 +659,12 @@ pub async fn enforce_server_auth(
     // 4. Resolve the Bearer key, else the session cookie (3.x app/auth.py:160-190).
     let principal = match auth.bearer.authenticate_headers(request.headers()) {
         BearerOutcome::Matched(p) => Some(p),
-        BearerOutcome::Absent => auth
-            .sessions
-            .authenticate_cookie(request.headers(), &base_path),
+        BearerOutcome::Absent => match auth.authenticate_session(request.headers(), &base_path) {
+            Ok(principal) => principal,
+            // Public routes stay up, signed out. All others refuse until the cutoff is readable.
+            Err(_) if class == AccessClass::Public => None,
+            Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        },
     };
 
     // 5. Enforce route access class.

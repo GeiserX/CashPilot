@@ -22,7 +22,7 @@ pub const ANDROID_LATEST_URL: &str =
     "https://api.github.com/repositories/1197141839/releases/latest";
 pub const RELEASES_URL: &str =
     "https://api.github.com/repositories/1191597368/releases?per_page=100";
-pub const RELEASES_NEXT_PREFIX: &str = "https://api.github.com/";
+pub const RELEASES_NEXT_PREFIX: &str = "https://api.github.com/repositories/1191597368/releases?";
 pub const RELEASES_MAX_PAGES: usize = 10;
 
 pub const OVERRIDE_LATEST_KEY: &str = "update_check";
@@ -43,6 +43,38 @@ static SECURITY_HEADING_RE: LazyLock<Regex> = LazyLock::new(|| {
         .expect("valid security heading regex")
 });
 
+const MAIN_REPOS: &[&str] = &["GeiserX/CashPilot", "GeiserX/CashPilot-Club"];
+const ANDROID_REPOS: &[&str] = &["GeiserX/CashPilot-android"];
+
+/// Require a release URL and check both when GitHub supplies both.
+fn matches_repo(release: &Value, allowed: &[&str]) -> bool {
+    let mut found = false;
+    for (field, prefix) in [
+        ("html_url", "https://github.com/"),
+        ("url", "https://api.github.com/repos/"),
+    ] {
+        let Some(value) = release.get(field) else {
+            continue;
+        };
+        let Some((repo, path)) = value
+            .as_str()
+            .and_then(|url| url.strip_prefix(prefix))
+            .and_then(|rest| rest.split_once("/releases/"))
+        else {
+            return false;
+        };
+        if !allowed.iter().any(|name| repo.eq_ignore_ascii_case(name))
+            || path.split('/').any(|part| matches!(part, "" | "." | ".."))
+            || path.contains(['\\', '?', '#'])
+            || path.to_ascii_lowercase().contains("%2e")
+        {
+            return false;
+        }
+        found = true;
+    }
+    found
+}
+
 /// Port of `app/update_check.py:_parse_tag`.
 pub fn parse_tag(payload: &Value) -> Option<String> {
     let raw = payload.as_object()?.get("tag_name")?.as_str()?.trim();
@@ -61,6 +93,9 @@ pub fn security_tags_from(payload: &Value) -> Option<Vec<String>> {
         let Some(obj) = release.as_object() else {
             continue;
         };
+        if !matches_repo(release, MAIN_REPOS) {
+            return None;
+        }
         if obj.get("draft").and_then(Value::as_bool) == Some(true)
             || obj.get("prerelease").and_then(Value::as_bool) == Some(true)
         {
@@ -124,7 +159,7 @@ fn next_releases_page(
 /// Neutral User-Agent without product name or version (`app/update_check.py`).
 pub const NEUTRAL_USER_AGENT: &str = "Mozilla/5.0";
 
-async fn fetch_latest_tag(jobs: &ServerJobs, url: &str) -> Result<String, ()> {
+async fn fetch_latest_tag(jobs: &ServerJobs, url: &str, allowed: &[&str]) -> Result<String, ()> {
     let client = jobs
         .client
         .clone()
@@ -146,6 +181,9 @@ async fn fetch_latest_tag(jobs: &ServerJobs, url: &str) -> Result<String, ()> {
         return Err(());
     }
     let body = resp.json();
+    if !matches_repo(&body, allowed) {
+        return Err(());
+    }
     parse_tag(&body).ok_or(())
 }
 
@@ -158,7 +196,7 @@ pub async fn run_update_check(jobs: &ServerJobs) -> Outcome {
         Some(base) => format!("{base}/repositories/1191597368/releases/latest"),
         None => LATEST_URL.to_owned(),
     };
-    match fetch_latest_tag(jobs, &url).await {
+    match fetch_latest_tag(jobs, &url, MAIN_REPOS).await {
         Ok(tag) => {
             jobs.updates.set_latest_tag(tag);
             Outcome::Success
@@ -176,7 +214,7 @@ pub async fn run_update_check_android(jobs: &ServerJobs) -> Outcome {
         Some(base) => format!("{base}/repositories/1197141839/releases/latest"),
         None => ANDROID_LATEST_URL.to_owned(),
     };
-    match fetch_latest_tag(jobs, &url).await {
+    match fetch_latest_tag(jobs, &url, ANDROID_REPOS).await {
         Ok(tag) => {
             jobs.updates.set_android_tag(tag);
             Outcome::Success
@@ -193,7 +231,7 @@ pub async fn run_update_check_security(jobs: &ServerJobs) -> Outcome {
     let (mut url, allowed_prefix) = match jobs.overrides.get(OVERRIDE_SECURITY_KEY) {
         Some(base) => (
             format!("{base}/repositories/1191597368/releases?per_page=100"),
-            format!("{base}/"),
+            format!("{base}/repositories/1191597368/releases?"),
         ),
         None => (RELEASES_URL.to_owned(), RELEASES_NEXT_PREFIX.to_owned()),
     };
