@@ -192,7 +192,26 @@ A standalone Desktop needs no server.
 2. Record the image versions and the data mounts on each host. Save the old
    Compose files, overrides, `.env`, proxy configuration and any external key
    files in a private folder outside the installation. Keep your original
-   project name and install directory.
+   project name and install directory. In the folder that holds the Compose
+   file, this block copies the Compose files and `.env` into a new folder in
+   your home folder. If the Compose file has another name, such as
+   `docker-compose.worker.yml` or `compose.yaml`, put the name in the first line:
+
+   ```sh
+   COMPOSE=docker-compose.yml
+   ( umask 077
+   [ -f "$COMPOSE" ] || { echo "$COMPOSE is not in this folder. Go to the folder that holds it, or set COMPOSE to the name of your file." >&2; exit 1; }
+   dir="$HOME/cashpilot-settings-$(date +%Y%m%d-%H%M%S)"
+   mkdir "$dir" || exit 1
+   for file in "$COMPOSE" docker-compose.fleet.yml docker-compose.worker.yml docker-compose.override.yml .env; do
+     [ ! -f "$file" ] || { cp "$file" "$dir/" && chmod 600 "$dir/${file##*/}"; } || exit 1
+   done
+   echo "Saved in $dir" && ls -la "$dir" )
+   ```
+
+   `.env` can hold your keys, so every copied file has mode 600 and only you
+   can open the folder. Copy the proxy configuration, external key files and
+   any more Compose files with other names into it yourself.
 3. While 3.7 is still running, [back up and verify the database and keys](https://geiserx.github.io/CashPilot/backup-restore/).
    Only the verification step needs Python. Use the 3.7 dashboard image
    for that check.
@@ -351,10 +370,15 @@ These come with a later 4.0 version:
 - Backup and restore of the data of a service. The backup files you have stay on your disk,
   and you can restore them from that version on.
 - Services through a proxy.
-- The Secure VM on macOS, and commands from your server.
+- Commands from your server.
 - Deleting old history. All of it stays for now, so `retentionDays` in `config.json` has no effect.
 
-The Secure VM on Linux is planned for 4.1.
+**Secure VM.** Desktop 4.0 has none yet, on Linux, macOS or Windows. If you use the one in Desktop
+2.3.0 on a Mac with Apple silicon, stay on 2.3.0 or remove the VM there before you upgrade. No
+Desktop version has offered one on Windows or Linux. On an x86_64 Linux computer with KVM you can
+put a worker of your server in a [Secure VM](https://geiserx.github.io/CashPilot/secure-vm/). That
+needs no Desktop app. The
+[roadmap](https://github.com/GeiserX/CashPilot/blob/main/ROADMAP.md) says what is planned.
 
 Your earlier Desktop version stays in use, and nothing in its folder changes, when:
 
@@ -437,7 +461,7 @@ open it once, and then install 4.0.0.
 
 ### Go back to an earlier 4.0 release
 
-All 4.0 releases up to 4.0.4 use the same database schema. So you can go back from one to another without restoring the `pre-4.0.0` backup, and you keep your readings and settings.
+You can go back from one 4.0 release to another without restoring a backup, and you keep your readings and settings. This works as long as 4.1.0 or a later release never opened this database. If a later release opened it, [restore the backup](https://geiserx.github.io/CashPilot/backup-restore/#restore) that you made before that upgrade.
 
 **Do not stay on 4.0.0, 4.0.1 or 4.0.2.** They do not have the security fix of [GHSA-f5p8-q848-wq89](https://github.com/GeiserX/CashPilot/security/advisories/GHSA-f5p8-q848-wq89). If you can, do not go below 4.0.3.
 

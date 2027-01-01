@@ -120,6 +120,12 @@ sort -u cashpilot-images.txt | xargs -r docker image rm
 
 Docker refuses to remove an image that another container still uses, and prints `conflict: unable to delete`. That image is shared with something else on the machine, so leave it.
 
+The [check of a backup](backup-restore.md#verify-it-or-it-is-not-a-backup) downloads `drumsergio/cashpilot:3.7.5`, which the list does not hold. This removes it, and prints nothing if it is not there:
+
+```bash
+docker image ls --format '{{.Repository}}:{{.Tag}}' drumsergio/cashpilot:3.7.5 | xargs -r docker image rm
+```
+
 The in-app updater also pulls `docker:27.5.1-cli`. Other programs use that image too, so remove it only if nothing else on the machine does.
 
 **Step 7.** Remove the files and folders you no longer need. `cashpilot-folders.txt` lists the host folders the services used, such as the Storj or Sia storage. Read it, and delete only the folders you no longer want.
@@ -251,7 +257,7 @@ CashPilotClub does not create these. Some pages in these docs suggest them. Chec
 
 | What | Where it came from | How to check |
 |---|---|---|
-| Backups of the UI and workers | [Backing up and restoring](backup-restore.md) | Check where you ran the copies for `cashpilot-backup-*`, unfinished `.part` folders, `cashpilot-worker-backup-*`, `cashpilot-host-backup/.fleet_key.saved` and any other saved key files. Check other drives and remote copies too. |
+| Backups of the UI and workers | [Backing up and restoring](backup-restore.md) | Check where you ran the copies for `cashpilot-backup-*`, unfinished `.part` folders, `cashpilot-settings-*` in your home folder, `cashpilot-worker-backup-*`, `cashpilot-host-backup/.fleet_key.saved` and any other saved key files. Check other drives and remote copies too. |
 | Router port forwards for Mysterium, Storj, Sia or Anyone | the service guides | your router's port forwarding page |
 | A daily update entry in cron | [Getting started](getting-started.md#automating-updates-optional) | `crontab -l` |
 | Firewall rules for `cp-isolated`, and a boot hook that adds them (`earner-fence.service`, Unraid `go` file) | [Protecting your home network](home-network-security.md), [Test your isolation](isolation-check.md) | `sudo iptables -S DOCKER-USER`, `systemctl status earner-fence` |

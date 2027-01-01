@@ -4030,7 +4030,7 @@ requirements:
             registrar: Arc::new(FakeServiceRegistrar::default()),
             firewall: Arc::new(FakeFirewall::default()),
             pairing: Arc::new(FakePairingEnroller::default()),
-            catalog: Arc::new(FakeCatalogProvider::default()),
+            catalog: Arc::new(DesktopCatalogProvider::new(Arc::clone(&catalog))),
             scheduler: Arc::new(FakeSchedulerProvider::default()),
             upstream: Arc::new(FakeUpstreamProvider::default()),
         };
@@ -4047,6 +4047,27 @@ requirements:
             fence,
             mgr,
             shown,
+        }
+    }
+
+    #[tokio::test]
+    async fn settings_skip_dropped_collectors_and_keep_their_saved_logins() {
+        let h = setup_real_catalog_harness();
+        let login = BTreeMap::from([("email".to_owned(), sample("nodepay"))]);
+        h.app.save_credentials("nodepay", &login).unwrap();
+        let settings = h.app.get_settings_state().unwrap();
+        let changes = BTreeMap::from([("hostnamePrefix".to_owned(), "desk".to_owned())]);
+        let saved = h.app.save_settings(&changes).await.unwrap();
+        assert_eq!(saved.config.hostname_prefix, "desk");
+        assert_eq!(h.app.get_credentials("nodepay").unwrap(), login);
+        for state in [settings, saved] {
+            assert!(state.collectors.iter().any(|row| row.slug == "honeygain"));
+            for slug in ["nodepay", "blockmesh", "noderr"] {
+                assert!(
+                    !state.collectors.iter().any(|row| row.slug == slug),
+                    "{slug}"
+                );
+            }
         }
     }
 

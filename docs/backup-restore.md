@@ -59,9 +59,28 @@ There are two other volumes:
 
 ### Host settings and the shared enrollment key
 
-On each host, save your compose file, any overrides and the hidden `.env`
-beside it. Keep an encrypted copy outside the install folder. Include any
-secrets supplied separately. Neither `/data` backup captures these settings.
+On each host, save your Compose file, any overrides and the hidden `.env`
+beside it. Neither `/data` backup holds these settings. Run this in the folder
+that holds the Compose file. If that file has another name, such as
+`docker-compose.worker.yml` or `compose.yaml`, put the name in the first line:
+
+```bash
+COMPOSE=docker-compose.yml
+( umask 077
+[ -f "$COMPOSE" ] || { echo "$COMPOSE is not in this folder. Go to the folder that holds it, or set COMPOSE to the name of your file." >&2; exit 1; }
+dir="$HOME/cashpilot-settings-$(date +%Y%m%d-%H%M%S)"
+mkdir "$dir" || exit 1
+for file in "$COMPOSE" docker-compose.fleet.yml docker-compose.worker.yml docker-compose.override.yml .env; do
+  [ ! -f "$file" ] || { cp "$file" "$dir/" && chmod 600 "$dir/${file##*/}"; } || exit 1
+done
+echo "Saved in $dir" && ls -la "$dir" )
+```
+
+The copy goes into a new folder in your home folder, with the date and time in
+its name. A second copy does not touch the first one. `.env` can hold your keys,
+so only you can open the folder, and every file in it has mode 600. Keep an
+encrypted copy on another machine. If you have more Compose files with other
+names, or keep secrets in separate files, copy those into the same folder yourself.
 
 For example, if you use `CASHPILOT_UI_PORT=8088`, losing `.env` puts the
 dashboard back on port 8080. Restore the files together **before** running
@@ -201,18 +220,23 @@ is root, in the [app-store listings](app-stores.md); it has no business being ab
 A plain file copy of a live SQLite database can catch a torn write. The block
 below stops `cashpilot-ui` briefly so SQLite flushes its journal, copies the
 database and keys into a staging folder, starts `cashpilot-ui` again (even if a
-copy fails), and replaces `$OUT` only when every copy succeeds. It works on
-both 3.x and 4.0+ images without requiring Python in the container.
+copy fails), and gives the folder its final name only when every copy succeeds.
+It works on both 3.x and 4.0+ images without requiring Python in the container.
 
 The backup and the full restore both take the same lock on the UI volume.
 If `/data/.restore.lock` already exists, the backup stops before it can
 stop or start the UI. Wait for the other backup or restore to finish.
 If neither is running, [check for a leftover lock](#clear-a-leftover-lock).
 
-The block below puts everything that matters into one dated directory:
+The block below puts everything that matters into one new directory, with the
+date and time in its name:
 
-- It builds the set in a `.part` directory, which replaces the last good backup
-  only when every step worked. A failed run leaves that backup as it was.
+- It never replaces or deletes an earlier backup. If a directory with the same
+  name exists, the block says so and stops before it touches `cashpilot-ui`. It
+  checks again after it has the lock, in case another backup just finished.
+- It builds the set in a `.part` directory, which gets its final name only when
+  every copy worked. A `.part` directory that stays behind comes from a failed
+  run. It is not a backup, but it can hold keys, so delete it.
 - `trap '' INT HUP TERM` keeps Ctrl-C or a closed terminal from leaving
   `cashpilot-ui` stopped mid-copy; the subshell restarts `cashpilot-ui` before
   returning. If you press Ctrl-C during the stop, press it once: the block waits
@@ -228,7 +252,7 @@ The block below puts everything that matters into one dated directory:
   is absent if the fleet port was off from the first start. For those optional
   files and `cashpilot.db-wal`, only Docker's missing-file message for that
   exact path is accepted; any other error (such as a lost Docker connection,
-  permission error, or full disk) stops the backup and keeps the old one.
+  permission error, or full disk) stops the backup.
 - `umask 077` makes the directory and every file private to you from the
   start. The parentheses keep that umask and signal trap out of your shell.
 
@@ -246,8 +270,14 @@ named `#`. The only comments sit inside the scripts that run in the container.
     **Settings > Credential encryption key** can show the key once to the owner.
 
 ```bash
-OUT="cashpilot-backup-$(date +%Y%m%d)"
+OUT="cashpilot-backup-$(date +%Y%m%d-%H%M%S)"
 ( umask 077 &&
+new_out() {
+  [ ! -e "$OUT" ] && [ ! -e "$OUT.part" ] && return 0
+  echo "$OUT or $OUT.part already exists. Nothing was changed. Set OUT to another name." >&2
+  return 1
+} &&
+new_out &&
 cp_opt() {
   err=$(docker cp "$1" "$2" 2>&1) && return 0
   case "$err" in
@@ -284,7 +314,7 @@ unlock() {
 } &&
 trap 'unlock || exit 1' EXIT &&
 { ui_lock 'mkdir /data/.restore.lock && mkdir "/data/.restore.lock/$LOCK_ID"' || { lock_help; exit 1; }; } &&
-rm -rf "$OUT.part" && mkdir -p "$OUT.part" &&
+new_out && mkdir "$OUT.part" &&
 { { docker stop cashpilot-ui >/dev/null || { for i in 1 2 3 4 5; do docker stop cashpilot-ui >/dev/null && break; done; false; }; } &&
   ( docker cp cashpilot-ui:/data/cashpilot.db "$OUT.part/cashpilot.db" &&
     cp_opt cashpilot-ui:/data/cashpilot.db-wal "$OUT.part/cashpilot.db-wal" \
@@ -298,7 +328,7 @@ rm -rf "$OUT.part" && mkdir -p "$OUT.part" &&
   start_rc=0
   for i in 1 2 3 4 5; do docker start cashpilot-ui >/dev/null && break; done || { echo "cashpilot-ui may be stopped; docker start cashpilot-ui failed, start it manually" >&2; start_rc=1; }
   [ "$rc" -eq 0 ]; } &&
-rm -rf "$OUT" && mv "$OUT.part" "$OUT" &&
+mv "$OUT.part" "$OUT" &&
 find "$OUT" -type f -exec chmod 600 {} + &&
 ls -la "$OUT" &&
 [ "$start_rc" -eq 0 ] )
@@ -319,7 +349,9 @@ the saved key alone, outside the backup folder. If you wrote
 the check, even if it fails. Keep the original in your secret store.
 
 The check runs in the **3.7.5 UI image**, because 4.x images have no Python and
-no command that checks a backup folder. Docker downloads that image once. It
+no command that checks a backup folder. Docker downloads that image once. To
+remove it after the check, run `docker image rm drumsergio/cashpilot:3.7.5`,
+unless your server still runs 3.7.5. The check
 reads backups made by 3.x and by 4.x, and it does not touch your installed
 version. The check mounts both files read-only and uses Python and SQLite on a
 temporary copy.
@@ -327,7 +359,7 @@ temporary copy.
 ```bash
 KEY="$OUT/.fernet_key"
 ( unset CDPATH
-[ -n "$OUT" ] || { echo "OUT is empty. Set it to the backup folder first, for example OUT=cashpilot-backup-20261111" >&2; exit 1; }
+[ -n "$OUT" ] || { echo "OUT is empty. Set it to the backup folder first, for example OUT=cashpilot-backup-20261111-031500" >&2; exit 1; }
 for file in "$KEY" "$OUT/cashpilot.db"; do
   [ -s "$file" ] || { echo "Missing or empty file: $file" >&2; exit 1; }
 done
@@ -393,7 +425,7 @@ account check and the password resets from the [FAQ](faq.md#forgot-password)
 afterwards.
 
 Set `OUT` to the backup directory first, for example
-`OUT=cashpilot-backup-20261111`. The `OUT` from the Backup steps exists only in
+`OUT=cashpilot-backup-20261111-031500`. The `OUT` from the Backup steps exists only in
 the shell that ran them. A relative or an absolute path both work.
 
 Set `WORKER_OUT` too. On a fresh install, set it to the local worker's backup
@@ -829,5 +861,7 @@ The images pin `major.minor` in the shipped compose files, so `docker compose
 pull` picks up patch fixes and never crosses a minor boundary without an edit.
 
 Before a minor or major upgrade: **take the backup above.** Migrations are
-forward-only (there is no down migration), so the way back is a restore. The
-schema line at startup tells you whether anything actually changed.
+forward-only (there is no down migration), so the way back is a restore.
+
+The [upgrade page](upgrading.md) says when a release changes the database. For
+example, 4.0.0 does.
