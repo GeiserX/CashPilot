@@ -49,6 +49,8 @@ struct FakeContainer {
     ready_payload: Option<String>,
     logs: String,
     create_body: Value,
+    /// The seconds the last stop gave it, None while it was never stopped.
+    stop_seconds: Option<u64>,
 }
 
 #[derive(Default)]
@@ -59,6 +61,8 @@ struct FakeDockerState {
     images: BTreeMap<String, Value>,
     execs: HashMap<String, (i64, String)>,
     call_log: Vec<String>,
+    /// Name and stop seconds of each tunnel a removal took.
+    removed_tunnels: Vec<(String, Option<u64>)>,
     // Fault injection knobs
     fail_create_status: Option<(u16, String)>,
     fail_put_archive: Option<(u16, String)>,
@@ -521,6 +525,7 @@ async fn fake_create_container(
             ready_payload,
             logs,
             create_body: body,
+            stop_seconds: None,
         },
     );
     (StatusCode::CREATED, Json(json!({"Id": id}))).into_response()
@@ -570,7 +575,11 @@ async fn fake_start_container(State(st): State<SharedDocker>, Path(id): Path<Str
     StatusCode::NO_CONTENT.into_response()
 }
 
-async fn fake_stop_container(State(st): State<SharedDocker>, Path(id): Path<String>) -> Response {
+async fn fake_stop_container(
+    State(st): State<SharedDocker>,
+    Path(id): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+) -> Response {
     let mut s = st.lock().unwrap();
     s.call_log.push(format!("POST /containers/{id}/stop"));
     let Some(c) = s.find_by_id_or_name_mut(&id) else {
@@ -581,6 +590,7 @@ async fn fake_stop_container(State(st): State<SharedDocker>, Path(id): Path<Stri
             .into_response();
     };
     c.status = "exited".to_owned();
+    c.stop_seconds = query.get("t").and_then(|t| t.parse().ok());
     StatusCode::NO_CONTENT.into_response()
 }
 
@@ -644,7 +654,11 @@ async fn fake_remove_container(State(st): State<SharedDocker>, Path(id): Path<St
         )
             .into_response();
     }
-    s.containers.remove(&cid);
+    if let Some(gone) = s.containers.remove(&cid)
+        && gone.labels.get("cashpilot.role").map(String::as_str) == Some("tunnel")
+    {
+        s.removed_tunnels.push((gone.name, gone.stop_seconds));
+    }
     StatusCode::NO_CONTENT.into_response()
 }
 
@@ -1378,6 +1392,109 @@ async fn settings_change_on_second_deploy_updates_tunnel_in_place() {
     .await;
     assert_eq!(status, StatusCode::OK, "body={body}");
     assert_eq!(body["tunnel_id"].as_str().unwrap(), first_tunnel);
+}
+
+/// Seconds `tunnel/cp-tunnel` gives `tailscale logout` when it is stopped.
+fn logout_seconds() -> u64 {
+    let script = include_str!("../../../../tunnel/cp-tunnel");
+    assert!(script.contains("\ntrap leave TERM INT\n"));
+    let leave = script.split_once("\nleave() {").unwrap().1;
+    let leave = leave.split_once("\n}").unwrap().0;
+    let line = leave.lines().find(|l| l.contains(" logout ")).unwrap();
+    let limit = line.trim().strip_prefix("timeout ").unwrap();
+    limit.split(' ').next().unwrap().parse().unwrap()
+}
+
+/// Killed before its logout, a tunnel's device stays in the tailnet, and the next start of that
+/// copy joins under another name.
+#[tokio::test]
+async fn a_tunnel_gets_time_to_log_out_before_it_is_removed() {
+    let logout = logout_seconds();
+    let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+    let host = spawn_fake_docker(docker.clone()).await;
+    let dir = TempDir::new().unwrap();
+    let (state, router) = make_worker(&host, &dir).await;
+    let gone = |case: &str, name: &str| {
+        let removed = std::mem::take(&mut docker.lock().unwrap().removed_tunnels);
+        assert_eq!(removed.len(), 1, "{case}: {removed:?}");
+        assert!(removed[0].0.starts_with(name), "{case}: {removed:?}");
+        assert!(
+            removed[0].1.is_some_and(|given| given > logout),
+            "{case}: {removed:?}, the logout takes up to {logout} s"
+        );
+    };
+    let test_proxy = || {
+        let proxy =
+            json!({"kind": "tailscale", "auth_key": "tskey-auth-1", "exit_node": "100.64.0.9"});
+        send_json(
+            &router,
+            Method::POST,
+            "/api/proxy-test",
+            Some(json!({"proxy": proxy})),
+            None,
+        )
+    };
+
+    let (status, body) = test_proxy().await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    gone("a proxy test", "cashpilot-tunnel-test-");
+
+    docker.lock().unwrap().ready_never = true;
+    let (status, body) = test_proxy().await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    gone("a tunnel with no exit", "cashpilot-tunnel-test-");
+
+    {
+        let mut s = docker.lock().unwrap();
+        s.ready_never = false;
+        s.fail_remove_contains = Some("cashpilot-tunnel-test-".to_owned());
+    }
+    test_proxy().await;
+    {
+        let mut s = docker.lock().unwrap();
+        s.fail_remove_contains = None;
+        assert_eq!(s.containers.len(), 1);
+        for left in s.containers.values_mut() {
+            left.stop_seconds = None;
+        }
+    }
+    cashpilot_worker::proxy_tunnel::ops::sweep_test_tunnels(&state, 0.0)
+        .await
+        .unwrap();
+    gone("a swept test tunnel", "cashpilot-tunnel-test-");
+
+    let first = deploy_initial_proxied_earnapp(&router).await;
+    let copy = first["container_id"].as_str().unwrap();
+    assert!(docker.lock().unwrap().removed_tunnels.is_empty());
+    let (status, body) = send_json(
+        &router,
+        Method::POST,
+        "/api/proxied/earnapp/12/deploy",
+        Some(proxied_deploy_body(copy, 1081)),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    gone("the trial of changed settings", "cashpilot-tunnel-test-");
+
+    let (status, body) = send_json(
+        &router,
+        Method::DELETE,
+        "/api/proxied/earnapp/12",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    gone("the last copy of a proxy", "cashpilot-tunnel-p12");
+}
+
+/// The server's wait for a removal adds the tunnel's stop, so both sides need the same value.
+#[test]
+fn the_server_waits_as_long_as_the_worker_gives_a_tunnel() {
+    let server = include_str!("../../server/src/worker_proxy.rs");
+    let seconds = cashpilot_worker::proxy_tunnel::SIDECAR_STOP_SECONDS;
+    assert!(server.contains(&format!("\nconst SIDECAR_STOP_SECONDS: u64 = {seconds};\n")));
 }
 
 #[tokio::test]
