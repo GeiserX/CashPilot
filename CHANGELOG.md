@@ -10,6 +10,21 @@ Every release, grouped by what changed. Generated from commit history.
 Releases before `1.0.0` were recorded by hand and are kept verbatim in
 [docs/changelog-0.x-handwritten.md](docs/changelog-0.x-handwritten.md).
 
+## [4.0.7] - 2027-01-01
+
+### Documentation
+
+- Show how to update the Desktop app, and how to remove it without leaving the helper behind (#1660)
+- Show where to stop a restored MystNodes node and which shell to use (#1656)
+- Help Desktop users keep their MystNodes identity on restore (#1655)
+
+### Fixes
+
+- Count confirmed payouts when balances drop (#1643)
+- Help Mac users keep Secure VM passwords during cleanup (#1659)
+- Take the Secure VM off the network reliably when a check cannot finish, before sleep and after a network change (#1651)
+- Keep Refresh working without Docker and retry slow Mac updates (#1657)
+
 ## [4.0.6] - 2027-01-01
 
 ### Documentation
