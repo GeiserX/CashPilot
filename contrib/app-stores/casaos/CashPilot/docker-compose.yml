@@ -125,7 +125,7 @@ services:
       - CASHPILOT_WORKER_NAME=local
       - DOCKER_HOST=unix:///run/cashpilot-docker/docker.sock
       - CASHPILOT_ISOLATION=
-      - CASHPILOT_EARNER_SECRETS=env
+      - CASHPILOT_EARNER_SECRETS=
       - CASHPILOT_COMPOSE_DIR=
       - CASHPILOT_PROXY_BIND_MOUNTS=
     depends_on:

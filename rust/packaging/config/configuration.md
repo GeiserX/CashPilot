@@ -9,8 +9,8 @@ Every setting is an environment variable, declared once in the configuration sch
 | Kind | Order, first wins |
 | --- | --- |
 | Deploy setting: addresses, ports, paths, proxy trust, endpoints | environment, then the built-in default |
-| A setting the dashboard also edits: `CASHPILOT_IP_CHECKS`; on the worker `CASHPILOT_UPGRADE_MODE`, `CASHPILOT_CONTAINER_RUNTIME`, `CASHPILOT_CONTAINER_RUNTIME_OVERRIDES` and `CASHPILOT_ISOLATION` | environment, then the dashboard, then the built-in default. A value set in the environment shows in the dashboard as read-only |
-| Box-owner locks: `CASHPILOT_PROXIED_ONLY`, `CASHPILOT_PROXY_BIND_MOUNTS`, `CASHPILOT_EARNER_SECRETS` and the worker's `CASHPILOT_DRIFT_WARNINGS` | environment, then the built-in default. The dashboard cannot change them |
+| A setting the dashboard also edits: `CASHPILOT_IP_CHECKS`; on the worker `CASHPILOT_UPGRADE_MODE`, `CASHPILOT_CONTAINER_RUNTIME`, `CASHPILOT_CONTAINER_RUNTIME_OVERRIDES`, `CASHPILOT_ISOLATION` and `CASHPILOT_EARNER_SECRETS` | environment, then the dashboard, then the built-in default. A value set in the environment shows in the dashboard as read-only |
+| Box-owner locks: `CASHPILOT_PROXIED_ONLY`, `CASHPILOT_PROXY_BIND_MOUNTS` and the worker's `CASHPILOT_DRIFT_WARNINGS` | environment, then the built-in default. The dashboard cannot change them |
 | `TZ` | the owner's time zone, then `TZ`, then UTC |
 | `CASHPILOT_ENCRYPTION_KEY` | `CASHPILOT_ENCRYPTION_KEY_FILE`, then `<data>/.fernet_key`, then the variable, then a new key. The stored key wins over the variable, with a warning |
 | `CASHPILOT_SECRET_KEY` | `CASHPILOT_SECRET_KEY_FILE`, then the variable, then `<data>/.secret_key`, then a new key |
@@ -94,7 +94,7 @@ Every setting is an environment variable, declared once in the configuration sch
 | `CASHPILOT_ISOLATION` | `auto` | `auto`, `on`, `off` | warns and uses auto | LAN isolation for earners: `auto`, `on` or `off`. The dashboard also edits it. |
 | `CASHPILOT_FENCE_EXITS` | unset | a comma-separated list | warns and skips the bad entries | Public IPv4 addresses and host names, comma-separated, that isolated earners may still reach. |
 | `CASHPILOT_PROXIED_ONLY` | `false` | true or false | warns and uses off | Refuse earners that would run without a proxy. |
-| `CASHPILOT_EARNER_SECRETS` | `env` | `env`, `file` | warns and uses env | `file` hands earner credentials to containers as files instead of environment variables, so `docker inspect` does not show them. |
+| `CASHPILOT_EARNER_SECRETS` | unset | `env`, `file` | warns and uses env | `file` hands earner credentials to containers as files instead of environment variables, so `docker inspect` does not show them. The dashboard also edits it. |
 | `CASHPILOT_PIDS_LIMIT` | `512` | a whole number | warns and uses 512 | The process limit of each earner container. |
 | `CASHPILOT_CONTAINER_NETWORK` | unset | text | warns and uses unset | A Docker network for earners instead of the default. |
 | `CASHPILOT_CONTAINER_DNS` | `1.1.1.1,9.9.9.9` | a comma-separated list | warns; deployments on an isolated network fail | DNS servers, comma-separated, for earners on the isolated network. |

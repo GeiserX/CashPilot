@@ -757,3 +757,68 @@ async fn removing_last_legacy_earner_makes_next_deploy_use_file_mode_without_cli
     );
     assert_eq!(guard.archives.len(), 1);
 }
+
+#[tokio::test]
+async fn empty_env_value_counts_as_unset_like_unraid_and_casaos() {
+    // CasaOS and Unraid pass `CASHPILOT_EARNER_SECRETS=""` (empty string) rather than omitting
+    // the variable. Empty and whitespace-only values must count as unset (`source = "default"`),
+    // never as an explicit `env` override.
+    assert_eq!(secret_env::setting_from(None), None);
+    assert_eq!(secret_env::setting_from(Some("")), None);
+    assert_eq!(secret_env::setting_from(Some("   ")), None);
+
+    for raw in ["", "   "] {
+        // 1. New install with empty env -> defaults to file mode and writes marker.
+        let dir_new = tempfile::tempdir().unwrap();
+        let fake_new = Arc::new(Mutex::new(SecretFakeDocker::default()));
+        let mut st_new = make_state(spawn_secret_docker(fake_new).await, dir_new.path());
+        st_new.earner_secrets_setting = Some(raw.to_owned());
+        let st_new = Arc::new(st_new);
+        assert_eq!(secret_env::source(&st_new), secret_env::SOURCE_DEFAULT);
+        assert_eq!(
+            secret_env::resolve_for_state(&st_new).await,
+            secret_env::MODE_FILE
+        );
+        assert!(secret_env::remembered(dir_new.path()));
+
+        // 2. Upgraded box with empty env -> stays on env AND allows the Settings switch (200, not 409).
+        let dir_up = tempfile::tempdir().unwrap();
+        let fake_up = Arc::new(Mutex::new(SecretFakeDocker {
+            omit_config_in_list: true,
+            ..Default::default()
+        }));
+        fake_up.lock().unwrap().containers.insert(
+            "cid-hg".into(),
+            container_record(
+                "cid-hg",
+                "cashpilot-honeygain",
+                "honeygain",
+                "running",
+                &["HONEYGAIN_EMAIL=a@b.c", "HONEYGAIN_PASSWORD=legacy-pw"],
+                false,
+                None,
+            ),
+        );
+        let mut st_up = make_state(spawn_secret_docker(fake_up).await, dir_up.path());
+        st_up.earner_secrets_setting = Some(raw.to_owned());
+        let st_up = Arc::new(st_up);
+        assert_eq!(secret_env::source(&st_up), secret_env::SOURCE_DEFAULT);
+        assert_eq!(
+            secret_env::resolve_for_state(&st_up).await,
+            secret_env::MODE_ENV_VALUE
+        );
+        let router = build_worker_router_with_state(st_up);
+        let resp = router
+            .oneshot(
+                Request::post("/api/earner-secrets")
+                    .header(header::AUTHORIZATION, "Bearer worker-key-test")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(json!({"enable": true}).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert!(secret_env::remembered(dir_up.path()));
+    }
+}
