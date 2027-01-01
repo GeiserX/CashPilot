@@ -173,7 +173,8 @@ fn every_boolean_reads_one_grammar() {
     assert!(booleans.len() >= 9, "{}", booleans.len());
     for key in booleans {
         for raw in ["1", "0", " TRUE ", "false", "Yes", "no", "ON", " off"] {
-            let env = host.env(&[(key.name, raw)]);
+            // Without a token, metrics that are on get their own warning.
+            let env = host.env(&[(key.name, raw), ("CASHPILOT_METRICS_TOKEN", "scrape-test")]);
             let report = if key.role.server() {
                 check::server(&env).0
             } else {

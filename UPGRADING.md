@@ -606,6 +606,22 @@ afterwards.
 - **Home Assistant add-on.** Restore the add-on backup made before the
   update, including its configuration and data.
 
+### API keys with the same value
+
+**Affects you if** two of `CASHPILOT_API_KEY`, `CASHPILOT_ADMIN_API_KEY` and
+`CASHPILOT_READONLY_API_KEY` have the same value. A value from a `_FILE`
+variable counts, and so does the key in `/fleet/.fleet_key` when
+`CASHPILOT_API_KEY` is not set.
+
+**What changes.** 3.x started with two equal keys. 4.0 refuses to start, because
+it cannot tell which of the two a caller sent. `check` and `check --upgrade` name
+the two variables.
+
+**What to do.** Give each key its own value before you upgrade, for example from
+`openssl rand -hex 32`. Leave `CASHPILOT_API_KEY` as it is and change the admin
+or read-only key. Then put the new value into each script, tile or app that
+uses it.
+
 ### Login CAPTCHA
 
 **Affects you if** `CASHPILOT_CAPTCHA_PROVIDER` is set on the server.

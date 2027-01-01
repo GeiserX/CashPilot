@@ -6,7 +6,7 @@ use crate::{
     Env, ServerSettings, Source, WorkerSettings,
     grammar::{self, Finding, Level, Reads, Shown, shown_path},
     schema::{self, Kind, Status},
-    secrets::{Reader, Resolved},
+    secrets::{Reader, Resolved, same_keys},
 };
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::Path};
@@ -273,7 +273,30 @@ pub fn server(env: &Env) -> (Report, Option<ServerSettings>) {
             );
         }
     }
-    if loaded.settings.as_ref().is_some_and(|s| s.metrics_enabled) && metrics_open(env) {
+    for name in ["CASHPILOT_ADMIN_API_KEY", "CASHPILOT_READONLY_API_KEY"] {
+        resolved.push((name, secrets.plain(schema::key(name))));
+    }
+    let access_keys = [
+        "CASHPILOT_READONLY_API_KEY",
+        "CASHPILOT_ADMIN_API_KEY",
+        "CASHPILOT_API_KEY",
+    ]
+    .map(|name| {
+        let found = resolved.iter().find(|(key, _)| *key == name);
+        (name, found.and_then(|(_, key)| key.secret.as_ref()))
+    });
+    for (first, second) in same_keys(&access_keys) {
+        findings.push(Finding {
+            key: first.into(),
+            level: Level::Refuse,
+            message: crate::shown!(
+                "{} and {} have the same value, so the server cannot tell who is calling; give each key its own value",
+                first,
+                second
+            ),
+        });
+    }
+    if loaded.settings.as_ref().is_some_and(|s| s.metrics_enabled) && secrets.metrics_open() {
         findings.push(Finding {
             key: "CASHPILOT_METRICS_ENABLED".into(),
             level: Level::Warn,
@@ -450,17 +473,6 @@ pub fn is_captcha_placeholder(value: &str) -> bool {
         .next()
         .is_some_and(|c| c.is_ascii_lowercase() || c == '_')
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-}
-
-/// Whether `/metrics` answers without a token: the server's own rule
-/// (`read_metrics_token`). A value of only spaces is a token there. A named
-/// `_FILE` gives a token or refuses the start with its own finding.
-fn metrics_open(env: &Env) -> bool {
-    env.raw("CASHPILOT_METRICS_TOKEN")
-        .is_none_or(|token| token.is_empty())
-        && env
-            .raw("CASHPILOT_METRICS_TOKEN_FILE")
-            .is_none_or(|path| path.trim().is_empty())
 }
 
 fn refuse(findings: &mut Vec<Finding>, key: &'static str, message: &'static str) {

@@ -2135,3 +2135,55 @@ fn an_unreadable_metrics_token_file_refuses_without_the_open_warning() {
     assert_eq!(messages(&report, Level::Refuse).len(), 1);
     assert_eq!(messages(&report, Level::Warn), [""; 0]);
 }
+
+// 3.x started and took the first key that matched. The start refuses through the same
+// function (server-auth's `BearerKeys::validate`).
+#[test]
+fn two_access_keys_with_one_value_are_refused_by_name_only() {
+    const READ: &str = "CASHPILOT_READONLY_API_KEY";
+    const ADMIN: &str = "CASHPILOT_ADMIN_API_KEY";
+    const FLEET: &str = "CASHPILOT_API_KEY";
+    const SAME: &str = "one-value-for-two";
+    let host = Host::new();
+    let file = host.write("key", &format!("{SAME}\n"));
+    let refused = |host: &Host, pairs: &[(&str, &str)]| {
+        let env = host.env(pairs);
+        let (report, settings) = check::server(&env);
+        let refused = messages(&report, Level::Refuse);
+        assert_eq!(settings.is_none(), !refused.is_empty(), "{pairs:?}");
+        for args in [&["--upgrade".to_owned()][..], &["--json".to_owned()], &[]] {
+            let (text, code) = check::run(Role::Server, args, &env, "n");
+            assert_eq!(code == 1, !refused.is_empty(), "{pairs:?}: {text}");
+            assert!(!text.contains(SAME), "{text}");
+        }
+        refused
+    };
+    let says = |first: &str, second: &str| {
+        format!(
+            "{first} and {second} have the same value, so the server cannot tell who is calling; give each key its own value"
+        )
+    };
+    for (first, second) in [(READ, ADMIN), (READ, FLEET), (ADMIN, FLEET)] {
+        let from_file = format!("{second}_FILE");
+        for other in [
+            (second, SAME),
+            (second, " one-value-for-two "),
+            (from_file.as_str(), file.as_str()),
+        ] {
+            assert_eq!(
+                refused(&host, &[(first, SAME), other]),
+                [says(first, second)]
+            );
+        }
+    }
+    let all = [(READ, SAME), (ADMIN, SAME), (FLEET, SAME)];
+    assert_eq!(refused(&host, &all).len(), 3);
+    let differ = [(READ, "read"), (ADMIN, "admin"), (FLEET, "fleet")];
+    assert_eq!(refused(&host, &differ), [""; 0]);
+    assert_eq!(refused(&host, &[(READ, ""), (ADMIN, " ")]), [""; 0]);
+
+    // The key that the server made itself at an earlier start.
+    host.write("fleet/.fleet_key", SAME);
+    assert_eq!(refused(&host, &[(ADMIN, SAME)]), [says(ADMIN, FLEET)]);
+    assert_eq!(refused(&host, &[(ADMIN, "admin")]), [""; 0]);
+}
