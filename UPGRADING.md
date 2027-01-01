@@ -55,6 +55,9 @@ worker, the folder of the same name has the worker's key and ID.
 your 3.x data. Use that name in steps 4 and 5, on the server and on the workers.
 4.0.7 then upgrades the data again.
 
+**On a host that has only a worker,** the commands are the same except for the names: add
+`-f docker-compose.worker.yml` after `docker compose`, and leave out `cashpilot-ui`.
+
 1. Stop CashPilot Club everywhere. Do not change the image versions yet, because the
    restore needs the 4.1 images. On the server, run
 
@@ -114,7 +117,8 @@ your 3.x data. Use that name in steps 4 and 5, on the server and on the workers.
    ```
 
    Then start each host that has only a worker, with
-   `docker compose -f docker-compose.worker.yml up -d`.
+   `docker compose -f docker-compose.worker.yml up -d`. If you once came from 3.x, this start
+   can rename the copy `pre-4.0.0` of a worker to `pre-4.0.0-1` and make a new one.
 8. Sign in and check your history. On **Fleet**, each worker must be online with version
    4.0.7.
 

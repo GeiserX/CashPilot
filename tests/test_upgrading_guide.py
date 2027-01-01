@@ -195,3 +195,28 @@ def test_the_exact_container_promise_is_limited_to_3_0_workers():
     assert "A 3.0 worker replaces only those containers." in text
     assert "A 2.x worker or a joined Desktop does not check the IDs itself." in text
     assert "No Desktop release closes it yet." in text
+
+
+def test_the_way_back_to_4_0_fits_a_host_that_has_only_a_worker():
+    """`tests/e2e/fleet_way_back.py` runs the steps with the server and the worker on one host."""
+    import yaml
+
+    guide = UPGRADING.read_text(encoding="utf-8").split("\n## From 4.1 back to 4.0\n")[1].split("\n## ")[0]
+    text = re.sub(r"\s+", " ", guide)
+    name = "docker-compose.worker.yml"
+    services = yaml.safe_load((ROOT / name).read_text(encoding="utf-8"))["services"]
+    both = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
+
+    for command in ("stop", "up -d"):
+        assert f"`docker compose -f {name} {command}`" in text
+    assert f"add `-f {name}` after `docker compose`" in text
+    # The commands for a worker name its service and its container. Both are the same in this file.
+    assert "docker cp cashpilot-worker:/data " in text
+    assert "--entrypoint cashpilot cashpilot-worker restore-backup pre-4.1.0" in text
+    worker = services["cashpilot-worker"]
+    assert worker["container_name"] == "cashpilot-worker"
+    assert any(volume.endswith(":/data") for volume in worker["volumes"])
+    # The images to set back to 4.0.7 are in the list of the guide, and the server is not here.
+    assert set(services) == set(both) - {"cashpilot-ui"}
+    for service in services.values():
+        assert f"`{service['image'].split(':')[0]}`" in text
