@@ -310,3 +310,50 @@ show('proxyrack', { parentElement: { insertAdjacentHTML: (where, html) => { inse
 assert.match(inserted, /Added to your account/);
 assert.doesNotMatch(inserted, /Link this device|Open link/);
 console.log('A deploy that returns a device_link shows the link step with the id, a copy button and the link.');
+
+// The server leaves the address empty when it cannot tell that the service is in
+// use. The next read that can tell puts the link back, from the catalog's address.
+{
+  const urls = new Map();
+  const items = [];
+  const box = { querySelectorAll: () => items };
+  const row = { insertAdjacentHTML: () => {} };
+  const load = (names, doc) => lift(['document', 'escapeHtml', '_deviceLinkUrls'],
+    ['hasReferral', 'webLink', 'accountLink', ...names])(doc, escapeHtml, urls);
+  const draw = load(['_showDeviceLink'], { getElementById: () => null });
+  const reconcile = load(['_reconcileDeviceLink'], { getElementById: () => box });
+  // One drawn device: its id and the link button it has now.
+  const item = id => {
+    const el = { dataset: { deviceId: id }, html: '' };
+    el.querySelector = () => (el.html ? { remove: () => { el.html = ''; } } : null);
+    el.insertAdjacentHTML = (where, html) => { el.html = html; };
+    return el;
+  };
+  const referral = { code: 'c', signup_url: 'https://earnapp.com/i/c' };
+  const service = (in_use, url = 'https://earnapp.com/r/${EARNAPP_UUID}') =>
+    ({ slug: 'earnapp', referral, in_use, device_link: { id_env: 'EARNAPP_UUID', url } });
+  const blanked = { ...link, url: '' };
+
+  items.push(item(link.id), item('dev-added'));
+  draw('earnapp', { parentElement: row }, [blanked, { ...blanked, id: 'dev-added', registered: true }]);
+  reconcile('earnapp', service(null));
+  assert.equal(items[0].html, '', 'no link while the server cannot tell');
+  reconcile('earnapp', service(false));
+  assert.equal(items[0].html, '', 'no link while the service is not in use');
+  reconcile('earnapp', null);
+  assert.equal(items[0].html, '', 'no link after a failed read');
+  reconcile('earnapp', service(true));
+  assert.ok(items[0].html.includes(`href="https://earnapp.com/r/${link.id}"`), `the link is back once the service is in use: ${items[0].html}`);
+  assert.equal(items[1].html, '', 'a device already on the account gets no link');
+  reconcile('earnapp', null);
+  assert.equal(items[0].html, '', 'a failed read takes the link away again');
+
+  items.splice(0, items.length, item('a/b c'));
+  draw('earnapp', { parentElement: row }, [{ ...blanked, id: 'a/b c' }]);
+  reconcile('earnapp', service(true));
+  assert.match(items[0].html, /href="https:\/\/earnapp\.com\/r\/a%2Fb%20c"/, 'the id is encoded in the link');
+  items[0].html = '';
+  reconcile('earnapp', service(true, 'https://earnapp.com/${OTHER}/${EARNAPP_UUID}'));
+  assert.equal(items[0].html, '', 'an address that needs another value gives no broken link');
+  console.log('A device link the deploy answer left empty comes back once the service is surely in use.');
+}
