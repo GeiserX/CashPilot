@@ -1,0 +1,92 @@
+name: {name_yaml}
+slug: "{slug}"
+category: {category}
+# beta until the entry has run on our own fleet.
+status: beta
+website: https://{todo}.example
+description: >
+  {todo}: what the provider pays for, in plain words, and what is not proven yet.
+short_description: "{todo}: one line for tables"
+
+referral:
+  # program: true needs code and signup_url (the code anchored in the link);
+  # program: false when the provider runs none. Never ship a bare sign-up link
+  # while a programme exists: get the code first.
+  program: true
+  signup_url: "https://{todo}.example/?ref=CODE"
+  code: "{todo}"
+  bonus:
+    referrer: "{todo}"
+    referee: "{todo}"
+
+# The provider's own terms, read by a person. vm is the VM verdict:
+#   refused    the terms ban virtual machines or virtualisation (quote it)
+#   ambiguous  the wording could mean either (quote it, and raise it in the PR)
+#   allowed    no such ban. A residential-IP rule or "no servers, VPNs or
+#              proxies" is NOT a VM ban.
+terms:
+  url: "https://{todo}.example/terms"
+  checked: "{today}"
+  vm: allowed
+  # vm_quote: "the clause, word for word"
+
+docker:
+  image: "{image}"
+  platforms: [{platforms}]
+  env: []
+  ports: []
+  volumes: []
+  command: ""
+  network_mode: ""
+{mining_block}
+requirements:
+  residential_ip: true
+{hosting_note}  # devices_per_ip / devices_per_account: only when the provider states them
+  # (0 means verified unlimited, absent means not documented).
+  min_bandwidth: ""
+  gpu: false
+  min_storage: ""
+
+payment:
+  methods: [crypto]
+  minimum_payout: "{todo}"
+  currency: USD
+  frequency: "On request"
+
+earnings:
+  monthly_low: 0
+  monthly_high: 0
+  currency: USD
+  per: "device"
+  notes: "{todo}: how earnings vary. Never state typical earnings."
+
+cashout:
+  method: redirect
+  dashboard_url: "https://{todo}.example/dashboard"
+  currency: USD
+  notes: "{todo}: how to withdraw, minimum, fees and holds."
+
+payout:
+  model: internal
+  notes: "{todo}"
+
+platforms: [{app_platforms}]
+
+disclosure:
+  sells: "{todo}"
+  third_party_traffic: >-
+    {todo}. Open with Yes, No or Unknown and a full stop.
+  data_collected: "{todo}"
+  isp_risk: "{todo}"
+  account_rules: "{todo}"
+
+collector:
+  type: manual
+  notes: "{todo}: no collector yet."
+
+rating:
+  reviewed_on: "{today}"
+  verdicts:
+{verdicts}
+  notes:
+{notes}

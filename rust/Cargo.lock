@@ -2909,6 +2909,22 @@ name = "cashpilot-tools"
 version = "4.0.1"
 
 [[package]]
+name = "cashpilot-tools-catalog"
+version = "4.0.1"
+dependencies = [
+ "anyhow",
+ "cashpilot-catalog",
+ "cashpilot-collectors",
+ "cashpilot-i18n",
+ "chrono",
+ "regex",
+ "serde_json",
+ "serde_norway",
+ "tempfile",
+ "url",
+]
+
+[[package]]
 name = "cashpilot-tunnel-spec"
 version = "4.0.1"
 dependencies = [

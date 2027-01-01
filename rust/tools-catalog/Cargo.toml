@@ -1,0 +1,21 @@
+[package]
+name = "cashpilot-tools-catalog"
+description = "Catalog checks and generators for contributors and CI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = "1"
+cashpilot-catalog = { path = "../crates/catalog" }
+cashpilot-collectors = { path = "../crates/collectors" }
+cashpilot-i18n = { path = "../crates/i18n" }
+chrono = "0.4"
+regex = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+serde_norway = "0.9"
+url = "2"
+
+[dev-dependencies]
+tempfile = "3"

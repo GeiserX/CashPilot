@@ -1,0 +1,5 @@
+
+mining:
+  dev_fee_percent: 0  # {todo}: the miner's own fee, from its README
+  dev_fee_source: "https://{todo}.example/README.md"
+  pool_fee_note: "{todo}: the pool's fee and the withdrawal fees"
