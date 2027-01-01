@@ -114,6 +114,17 @@ export function adminConsentText(serviceName: string, step: AdminStep): AdminCon
 
 /** CashPilot's own screen before the Windows admin prompt. */
 export function adminConsentScreen(serviceName: string, step: AdminStep): string {
+  if (step.kind === "mystnodes-volume") {
+    return `
+      <div class="deploy-notice docker-guide-confirm" data-deploy-notice="consent" role="alertdialog" aria-labelledby="deploy-consent-title">
+        <h2 id="deploy-consent-title">${ht("deploy_consent.mystnodes.title")}</h2>
+        <p>${ht("deploy_consent.mystnodes.stop")}</p>
+        <div class="gate-actions">
+          <button class="btn btn-primary" data-deploy-consent="go">${ht("deploy_consent.mystnodes.go")}</button>
+          <button class="btn btn-ghost" data-deploy-consent="cancel">${ht("deploy_consent.cancel")}</button>
+        </div>
+      </div>`;
+  }
   const c = adminConsentText(serviceName, step);
   return `
     <div class="deploy-notice docker-guide-confirm" data-deploy-notice="consent" role="alertdialog" aria-labelledby="deploy-consent-title">
@@ -148,7 +159,8 @@ export function deployNotice(kind: "busy" | DeployAnswer["kind"], text: string, 
 }
 
 /** What Cancel on the admin-step screen leaves behind. */
-export function cancelledText(): string {
+export function cancelledText(stepKind?: string): string {
+  if (stepKind === "mystnodes-volume") return t("deploy_consent.nothingDeployed");
   return t("deploy_consent.cancelled");
 }
 
@@ -172,7 +184,7 @@ export function deployErrorText(error: unknown): string {
 export type CheckedDeployOutcome =
   | { kind: "missing"; missing: ServiceField[] }
   | { kind: "blocked"; message: string }
-  | { kind: "cancelled" }
+  | { kind: "cancelled"; stepKind?: string }
   | { kind: "done"; answer: DeployAnswer };
 
 /** The calls a checked deploy makes; main.ts passes the commands and the DOM. */
@@ -296,7 +308,7 @@ export async function runCheckedDeploy(
       return { kind: "blocked", message: deployErrorText(error) };
     }
     if (step?.needed) {
-      if (!(await calls.askConsent(step))) return { kind: "cancelled" };
+      if (!(await calls.askConsent(step))) return { kind: "cancelled", stepKind: step.kind };
       approval = step;
     }
   }

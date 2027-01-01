@@ -2923,5 +2923,10 @@
   "app.row.discontinued": "Eingestellt",
   "app.row.discontinued_title": "Dieser Dienst wurde eingestellt und verdient nichts mehr. Entferne ihn, wenn du bereit bist; der Einnahmenverlauf bleibt erhalten.",
   "services.lastKnown": "zuletzt bekannt, {date}",
-  "services.noneKnown": "Es ist kein Kontostand bekannt."
+  "services.noneKnown": "Es ist kein Kontostand bekannt.",
+  "deploy_consent.mystnodes.title": "Wiederhergestellte MystNodes-Identität in Docker verwenden?",
+  "deploy_consent.mystnodes.stop": "mysterium-data gefunden. Stoppe zuerst den alten Knoten, auch auf einem anderen Computer. Zwei Knoten dürfen niemals dieselbe Identität verwenden.",
+  "deploy_consent.mystnodes.go": "Der alte Knoten ist gestoppt. Docker verwenden",
+  "go.runtime.mystnodes.unreadable": "Prüfe, ob Docker läuft und der MystNodes-Schlüsselspeicher in mysterium-data lesbar ist. Es wurde nichts gestartet.",
+  "go.runtime.mystnodes.conflict": "Prüfe das Volume und stoppe alle anderen MystNodes-Knoten, bevor du es erneut versuchst."
 }

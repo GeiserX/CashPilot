@@ -9,6 +9,7 @@ publish.workspace = true
 bytes = "1"
 cashpilot-desktop-app = { path = "../desktop-app" }
 cashpilot-desktop-native = { path = "../desktop-native" }
+cashpilot-desktop-runtime = { path = "../desktop-runtime" }
 cashpilot-wallet-seed = { path = "../wallet-seed" }
 hex = "0.4"
 http = "1"

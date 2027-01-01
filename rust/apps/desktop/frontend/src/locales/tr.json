@@ -2923,5 +2923,10 @@
   "app.row.discontinued": "Sonlandırıldı",
   "app.row.discontinued_title": "Bu hizmet sonlandırıldı ve artık kazanç sağlamıyor. Hazır olduğunuzda kaldırabilirsiniz; geçmiş kazançlar saklanır.",
   "services.lastKnown": "bilinen son, {date}",
-  "services.noneKnown": "Bilinen bir bakiye yok."
+  "services.noneKnown": "Bilinen bir bakiye yok.",
+  "deploy_consent.mystnodes.title": "Geri yüklenen MystNodes kimliği Docker’da kullanılsın mı?",
+  "deploy_consent.mystnodes.stop": "mysterium-data bulundu. Başka bir bilgisayarda olsa bile önce eski düğümü durdurun. İki düğüm asla aynı kimliği kullanmamalıdır.",
+  "deploy_consent.mystnodes.go": "Eski düğüm durduruldu. Docker kullan",
+  "go.runtime.mystnodes.unreadable": "Docker’ın çalıştığını ve mysterium-data içindeki MystNodes anahtar deposunun okunabildiğini kontrol edin. Hiçbir şey başlatılmadı.",
+  "go.runtime.mystnodes.conflict": "Yeniden denemeden önce birimi kontrol edin ve diğer MystNodes düğümlerini durdurun."
 }

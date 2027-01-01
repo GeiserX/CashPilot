@@ -2923,5 +2923,10 @@
   "app.row.discontinued": "Discontinued",
   "app.row.discontinued_title": "This service has been discontinued and no longer earns. Remove it when you are ready; past earnings history is kept.",
   "services.lastKnown": "last known, {date}",
-  "services.noneKnown": "No balance is known."
+  "services.noneKnown": "No balance is known.",
+  "deploy_consent.mystnodes.title": "Use the restored MystNodes identity in Docker?",
+  "deploy_consent.mystnodes.stop": "Found mysterium-data. Stop the old node first, even on another computer. Two nodes must never use the same identity.",
+  "deploy_consent.mystnodes.go": "The old node is stopped. Use Docker",
+  "go.runtime.mystnodes.unreadable": "Check that Docker is running and mysterium-data contains a readable MystNodes keystore. Nothing started.",
+  "go.runtime.mystnodes.conflict": "Check the volume and stop any other MystNodes node before trying again."
 }

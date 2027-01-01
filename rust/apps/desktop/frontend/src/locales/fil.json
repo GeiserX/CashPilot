@@ -2923,5 +2923,10 @@
   "app.row.discontinued": "Itinigil na",
   "app.row.discontinued_title": "Itinigil na ang serbisyong ito at hindi na kumikita. Alisin ito kapag handa ka na; pananatilihin ang nakaraang kasaysayan ng kita.",
   "services.lastKnown": "huling alam, {date}",
-  "services.noneKnown": "Walang alam na balanse."
+  "services.noneKnown": "Walang alam na balanse.",
+  "deploy_consent.mystnodes.title": "Gamitin ang naibalik na pagkakakilanlan ng MystNodes sa Docker?",
+  "deploy_consent.mystnodes.stop": "Nakita ang mysterium-data. Ihinto muna ang lumang node kahit nasa ibang computer ito. Hindi puwedeng gamitin ng dalawang node ang iisang pagkakakilanlan.",
+  "deploy_consent.mystnodes.go": "Nakahinto na ang lumang node. Gamitin ang Docker",
+  "go.runtime.mystnodes.unreadable": "Tiyaking gumagana ang Docker at nababasa ang imbakan ng susi ng MystNodes sa mysterium-data. Walang sinimulan.",
+  "go.runtime.mystnodes.conflict": "Suriin ang volume at ihinto ang ibang node ng MystNodes bago subukang muli."
 }

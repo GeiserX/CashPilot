@@ -2923,5 +2923,10 @@
   "app.row.discontinued": "Arrêté",
   "app.row.discontinued_title": "Ce service a été arrêté et ne rapporte plus rien. Supprimez-le quand vous le souhaitez ; l'historique des gains est conservé.",
   "services.lastKnown": "dernier connu, {date}",
-  "services.noneKnown": "Aucun solde n'est connu."
+  "services.noneKnown": "Aucun solde n'est connu.",
+  "deploy_consent.mystnodes.title": "Utiliser l’identité MystNodes restaurée dans Docker ?",
+  "deploy_consent.mystnodes.stop": "Le volume mysterium-data a été trouvé. Arrêtez d’abord l’ancien nœud, même sur un autre ordinateur. Deux nœuds ne doivent jamais utiliser la même identité.",
+  "deploy_consent.mystnodes.go": "L’ancien nœud est arrêté. Utiliser Docker",
+  "go.runtime.mystnodes.unreadable": "Vérifiez que Docker fonctionne et que le magasin de clés MystNodes dans mysterium-data est lisible. Rien n’a démarré.",
+  "go.runtime.mystnodes.conflict": "Vérifiez le volume et arrêtez tout autre nœud MystNodes avant de réessayer."
 }

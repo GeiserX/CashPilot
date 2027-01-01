@@ -156,6 +156,12 @@ pub(crate) enum Place {
     Docker,
 }
 
+pub(crate) enum Target {
+    Program,
+    Docker,
+    Restored(AdminStep),
+}
+
 pub struct Native {
     app: Arc<DesktopApp>,
     docker: LiveDocker,
@@ -295,19 +301,68 @@ impl Native {
         service: &ServiceRecord,
         image: Option<&str>,
     ) -> Result<bool, String> {
+        Ok(matches!(
+            self.target(service, image).await?,
+            Target::Program
+        ))
+    }
+
+    pub(crate) async fn target(
+        &self,
+        service: &ServiceRecord,
+        image: Option<&str>,
+    ) -> Result<Target, String> {
+        use cashpilot_docker_engine::api::{self, mystnodes};
         let slug = &service.slug;
         if self.runs_here(slug)? {
-            return Ok(true);
+            return Ok(Target::Program);
         }
-        let own_image = image.is_some_and(|i| !i.trim().is_empty());
-        if own_image
-            || !has_program(service, &self.platform)
-            || get_deployment(&self.app, slug)?.is_some()
+        if !has_program(service, &self.platform) || get_deployment(&self.app, slug)?.is_some() {
+            return Ok(Target::Docker);
+        }
+        let critical = service.raw["docker"]["critical_volumes"]
+            .as_array()
+            .is_some_and(|volumes| volumes.iter().any(|v| v["target"] == mystnodes::TARGET));
+        if slug == "mysterium" && critical {
+            let cancel = self.app.cancellation_token();
+            let unreadable = || say("go.runtime.mystnodes.unreadable", &[]);
+            let session = self
+                .docker
+                .engine
+                .session_until(&cancel)
+                .await
+                .map_err(|_| unreadable())?;
+            let checked = api::cancellable(&cancel, async {
+                match api::inspect_container(&session, slug, 1).await {
+                    Err(ContainerError::NotFound(_)) => (),
+                    Ok(_) => {
+                        return Err(ContainerError::Conflict(say(
+                            "go.runtime.mystnodes.conflict",
+                            &[],
+                        )));
+                    }
+                    Err(_) => return Err(ContainerError::Failed(unreadable())),
+                }
+                mystnodes::inspect(&session, &service.docker.image, None).await
+            })
+            .await;
+            session.close().await;
+            if let Some(volume_id) = checked.map_err(|e| e.to_string())? {
+                return Ok(Target::Restored(AdminStep {
+                    needed: true,
+                    kind: "mystnodes-volume".into(),
+                    volume_id,
+                    ..AdminStep::default()
+                }));
+            }
+        }
+        if image.is_some_and(|i| !i.trim().is_empty())
             || self.app.routed_services()?.contains(slug)
+            || self.docker_has(slug).await?
         {
-            return Ok(false);
+            return Ok(Target::Docker);
         }
-        Ok(!self.docker_has(slug).await?)
+        Ok(Target::Program)
     }
 
     /// Whether Docker has a container of `slug` that no row names yet. A Docker that does not run

@@ -2923,5 +2923,10 @@
   "app.row.discontinued": "बंद किया गया",
   "app.row.discontinued_title": "यह सेवा बंद कर दी गई है और अब कमाई नहीं करती। तैयार होने पर इसे हटा दें; पिछला कमाई इतिहास सुरक्षित रहता है।",
   "services.lastKnown": "आखिरी ज्ञात, {date}",
-  "services.noneKnown": "कोई बैलेंस ज्ञात नहीं है।"
+  "services.noneKnown": "कोई बैलेंस ज्ञात नहीं है।",
+  "deploy_consent.mystnodes.title": "क्या Docker में MystNodes की बहाल की गई पहचान इस्तेमाल करें?",
+  "deploy_consent.mystnodes.stop": "mysterium-data मिला। पहले पुराने नोड को रोकें, भले ही वह दूसरे कंप्यूटर पर हो। दो नोड कभी भी एक ही पहचान इस्तेमाल नहीं कर सकते।",
+  "deploy_consent.mystnodes.go": "पुराना नोड बंद है। Docker इस्तेमाल करें",
+  "go.runtime.mystnodes.unreadable": "जाँचें कि Docker चल रहा है और mysterium-data में MystNodes का कुंजी भंडार पढ़ा जा सकता है। कुछ भी शुरू नहीं हुआ।",
+  "go.runtime.mystnodes.conflict": "फिर से कोशिश करने से पहले वॉल्यूम जाँचें और दूसरे सभी MystNodes नोड रोकें।"
 }

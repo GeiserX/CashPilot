@@ -1799,11 +1799,17 @@ async fn restored_mystnodes_volume_needs_consent_before_either_runtime_starts() 
     let deploys = &app.desktop.deploys;
     let step = deploys.admin_step(MYST).await.unwrap();
     assert!(step.needed && step.kind == "mystnodes-volume", "{step:?}");
+    assert!(!step.volume_id.is_empty());
     assert!(home.docker.asked("/volumes/mysterium-data"));
     let denied = deploys
         .deploy(MYST, &BTreeMap::new(), Choice::default())
         .await;
     assert!(denied.is_err());
+    app.close().await;
+    let app = mystnodes(&home);
+    app.in_order().await;
+    assert_eq!(app.desktop.deploys.admin_step(MYST).await.unwrap(), step);
+    assert!(home.docker.created("cashpilot-mysterium").is_none());
     assert_eq!(*home.source.0.lock().unwrap(), 0);
     assert!(home.docker.id("cashpilot-mysterium").is_none());
     app.close().await;
@@ -1819,5 +1825,162 @@ async fn mystnodes_cannot_choose_a_new_identity_if_the_volume_check_fails() {
     assert!(app.desktop.deploys.admin_step(MYST).await.is_err());
     assert_eq!(*home.source.0.lock().unwrap(), 0);
     assert!(home.docker.id("cashpilot-mysterium").is_none());
+    app.close().await;
+}
+
+const NODE: &str = "cashpilot-mysterium";
+
+/// A synthetic keystore, with no usable key or real node.
+fn node_archive(id: &str, selected: &str) -> Vec<u8> {
+    let mut tar = cashpilot_desktop_native::tar::Writer::new();
+    tar.dir("keystore/", 0o700, 0);
+    let key = json!({"address": id, "crypto": {"ciphertext": "fixture"}});
+    tar.file(
+        "keystore/UTC--fixture",
+        &serde_json::to_vec(&key).unwrap(),
+        0o600,
+        0,
+        0,
+    );
+    let remember = json!({"identity": {"address": format!("0x{selected}")}});
+    tar.file(
+        "keystore/remember.json",
+        &serde_json::to_vec(&remember).unwrap(),
+        0o600,
+        0,
+        0,
+    );
+    tar.finish()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn restored_mystnodes_keeps_the_original_id_on_the_fenced_catalog_image() {
+    use cashpilot_desktop_runtime::handover::native_node::restored_mystnodes_identity;
+    let home = Home::new();
+    home.docker.add_volume(VOLUME);
+    let id = "a".repeat(40);
+    let archive = node_archive(&id, &id);
+    assert_eq!(restored_mystnodes_identity(&archive), Some(id));
+    home.docker.keystore(archive);
+    let app = mystnodes(&home);
+    let deploys = &app.desktop.deploys;
+    let step = deploys.admin_step(MYST).await.unwrap();
+    let pin = app.desktop.services.get_service(MYST).unwrap().docker.image;
+    assert!(pin.contains("@sha256:"));
+    let mut choice = Choice {
+        approval: Some(step),
+        ..Choice::default()
+    };
+    for other in [pin.split('@').next().unwrap(), "other/myst:1"] {
+        choice.image = Some(other.into());
+        let error = deploys
+            .deploy(MYST, &BTreeMap::new(), choice.clone())
+            .await
+            .unwrap_err();
+        assert!(
+            error.contains(&say("go.services.pinnedNetAdmin", &[("name", "MystNodes")])),
+            "{error}"
+        );
+        assert!(home.docker.created(NODE).is_none());
+    }
+    choice.image = Some(pin.clone());
+    let saved = deploys
+        .deploy(MYST, &BTreeMap::new(), choice)
+        .await
+        .unwrap();
+    assert!(saved.custom_image.is_empty());
+    let made = home.docker.created(NODE).unwrap();
+    assert_eq!(made["Image"], pin);
+    assert_eq!(
+        made["HostConfig"]["Mounts"],
+        json!([{"Type":"volume","Source":VOLUME,
+        "Target":"/var/lib/mysterium-node","VolumeOptions":{"NoCopy":true}}])
+    );
+    assert_eq!(home.docker.networks(NODE), ["cashpilot-isolated"]);
+    let requests = home.docker.requests();
+    let node = home.docker.id(NODE).unwrap();
+    let asked = |suffix: &str| {
+        requests
+            .iter()
+            .position(|r| r.contains(&format!("/containers/{node}/{suffix}")))
+            .unwrap()
+    };
+    assert!(asked("archive") < asked("start"));
+    assert_eq!(home.docker.status(NODE).as_deref(), Some("running"));
+    assert_eq!(*home.source.0.lock().unwrap(), 0);
+    app.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_empty_unreadable_or_mismatched_keystore_never_starts() {
+    let home = Home::new();
+    home.docker.add_volume(VOLUME);
+    let app = mystnodes(&home);
+    let deploys = &app.desktop.deploys;
+    let approval = Some(deploys.admin_step(MYST).await.unwrap());
+    let choice = Choice {
+        approval,
+        ..Choice::default()
+    };
+    for archive in [
+        None,
+        Some(vec![0; 1024]),
+        Some(node_archive(&"a".repeat(40), &"b".repeat(40))),
+    ] {
+        if let Some(bytes) = archive {
+            home.docker.keystore(bytes);
+        }
+        let before = home.docker.times("/archive?");
+        let err = deploys
+            .deploy(MYST, &BTreeMap::new(), choice.clone())
+            .await
+            .unwrap_err();
+        assert!(
+            err.contains(&say("go.runtime.mystnodes.unreadable", &[])),
+            "{err}"
+        );
+        assert!(home.docker.times("/archive?") > before);
+        assert!(home.docker.id(NODE).is_none());
+        assert_eq!(home.docker.volumes(), [VOLUME]);
+    }
+    assert_eq!(*home.source.0.lock().unwrap(), 0);
+    app.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_lost_or_busy_volume_invalidates_the_approval() {
+    let home = Home::new();
+    home.docker.add_volume(VOLUME);
+    let app = mystnodes(&home);
+    let deploys = &app.desktop.deploys;
+    let approval = Some(deploys.admin_step(MYST).await.unwrap());
+    let choice = Choice {
+        approval,
+        ..Choice::default()
+    };
+    home.docker.lose_volume(VOLUME);
+    assert!(
+        deploys
+            .deploy(MYST, &BTreeMap::new(), choice.clone())
+            .await
+            .is_err()
+    );
+    home.docker.add_volume(VOLUME);
+    home.docker.add(
+        "other-node",
+        "other",
+        "running",
+        json!({
+        "HostConfig": {"Binds":["mysterium-data:/var/lib/mysterium-node"]}}),
+    );
+    assert!(deploys.admin_step(MYST).await.is_err());
+    assert!(
+        deploys
+            .deploy(MYST, &BTreeMap::new(), choice)
+            .await
+            .is_err()
+    );
+    assert_eq!(*home.source.0.lock().unwrap(), 0);
+    assert!(home.docker.created(NODE).is_none());
     app.close().await;
 }

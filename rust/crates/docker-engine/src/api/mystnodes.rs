@@ -1,0 +1,102 @@
+//! A restored identity can only be used by one node. Ask on the engine that
+//! has the volume and check again on the session that will start the node.
+use super::*;
+use cashpilot_desktop_runtime::handover::native_node::{
+    native_mystnodes_stopped, restored_mystnodes_identity,
+};
+
+pub const VOLUME: &str = "mysterium-data";
+pub const TARGET: &str = "/var/lib/mysterium-node";
+
+fn unreadable() -> ContainerError {
+    ContainerError::Failed(say("go.runtime.mystnodes.unreadable", &[]))
+}
+
+pub(super) fn conflict() -> ContainerError {
+    ContainerError::Conflict(say("go.runtime.mystnodes.conflict", &[]))
+}
+
+/// Only a definite "no such volume" permits a new native identity. Before
+/// consent there is no pull, container creation or volume mount.
+pub async fn inspect(
+    session: &EngineSession,
+    image: &str,
+    created: Option<&str>,
+) -> Result<Option<String>, ContainerError> {
+    let get = async |path: &str| {
+        let r = session
+            .request(Method::GET, path, None, None, DEFAULT_REQUEST_TIMEOUT)
+            .await
+            .map_err(|_| unreadable())?;
+        Ok::<_, ContainerError>(r)
+    };
+    let response = get(&format!("/volumes/{VOLUME}")).await?;
+    if volume_gone(&response) {
+        return Ok(None);
+    }
+    let volume: Value = serde_json::from_slice(&response.body).map_err(|_| unreadable())?;
+    let engine = session.engine_ref();
+    if response.status != StatusCode::OK
+        || volume["Name"] != VOLUME
+        || volume["CreatedAt"].as_str().is_none_or(str::is_empty)
+        || engine.daemon_id.is_empty()
+    {
+        return Err(unreadable());
+    }
+    let filters = encode_seg(&json!({"volume":[VOLUME]}).to_string());
+    let list = get(&format!("/containers/json?all=1&filters={filters}")).await?;
+    let users: Vec<ApiContainerSummary> =
+        serde_json::from_slice(&list.body).map_err(|_| unreadable())?;
+    if list.status != StatusCode::OK {
+        return Err(unreadable());
+    }
+    if users.iter().map(|c| c.id.as_str()).ne(created) || !native_mystnodes_stopped() {
+        return Err(conflict());
+    }
+    let identity = json!([
+        engine.daemon_id,
+        image,
+        VOLUME,
+        volume["CreatedAt"],
+        volume["Driver"],
+        volume["Mountpoint"]
+    ]);
+    Ok(Some(hex::encode(Sha256::digest(identity.to_string()))))
+}
+
+pub(super) async fn check(
+    session: &EngineSession,
+    spec: &DeploySpec,
+    expected: &str,
+    made: Option<&ApiInspectResponse>,
+) -> Result<(), ContainerError> {
+    let id = made.map(|c| c.id.as_str());
+    if inspect(session, &spec.image, id).await?.as_deref() != Some(expected) {
+        return Err(conflict());
+    }
+    let Some(c) = made else { return Ok(()) };
+    if c.config.image != spec.image
+        || c.state.running != Some(false)
+        || !c
+            .mounts
+            .iter()
+            .any(|m| m.kind == "volume" && m.name == VOLUME && m.destination == TARGET && m.rw)
+    {
+        return Err(conflict());
+    }
+    // Read only the keystore through the stopped container. A missing, empty
+    // or damaged store must not let the node silently generate a new identity.
+    let path = format!(
+        "/containers/{}/archive?path={}",
+        encode_seg(&c.id),
+        encode_seg(&format!("{TARGET}/keystore"))
+    );
+    let archive = session
+        .request_bounded(Method::GET, &path, DEFAULT_REQUEST_TIMEOUT, 4 * 1024 * 1024)
+        .await
+        .map_err(|_| unreadable())?;
+    if archive.status != StatusCode::OK || restored_mystnodes_identity(&archive.body).is_none() {
+        return Err(unreadable());
+    }
+    Ok(())
+}

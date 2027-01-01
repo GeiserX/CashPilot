@@ -2923,5 +2923,10 @@
   "app.row.discontinued": "Stopgezet",
   "app.row.discontinued_title": "Deze dienst is stopgezet en levert niets meer op. Verwijder hem wanneer je wilt; de inkomstengeschiedenis blijft bewaard.",
   "services.lastKnown": "laatst bekend, {date}",
-  "services.noneKnown": "Er is geen saldo bekend."
+  "services.noneKnown": "Er is geen saldo bekend.",
+  "deploy_consent.mystnodes.title": "De herstelde MystNodes-identiteit in Docker gebruiken?",
+  "deploy_consent.mystnodes.stop": "mysterium-data gevonden. Stop eerst het oude knooppunt, ook op een andere computer. Twee knooppunten mogen nooit dezelfde identiteit gebruiken.",
+  "deploy_consent.mystnodes.go": "Het oude knooppunt is gestopt. Docker gebruiken",
+  "go.runtime.mystnodes.unreadable": "Controleer of Docker draait en de sleutelopslag van MystNodes in mysterium-data leesbaar is. Er is niets gestart.",
+  "go.runtime.mystnodes.conflict": "Controleer het volume en stop alle andere MystNodes-knooppunten voordat je het opnieuw probeert."
 }

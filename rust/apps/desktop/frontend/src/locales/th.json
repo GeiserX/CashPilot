@@ -2923,5 +2923,10 @@
   "app.row.discontinued": "ยุติการให้บริการ",
   "app.row.discontinued_title": "บริการนี้ยุติการให้บริการแล้วและไม่สร้างรายได้อีก ลบออกได้เมื่อพร้อม ประวัติรายได้เดิมยังคงอยู่",
   "services.lastKnown": "ยอดล่าสุดที่ทราบ {date}",
-  "services.noneKnown": "ไม่ทราบยอดคงเหลือ"
+  "services.noneKnown": "ไม่ทราบยอดคงเหลือ",
+  "deploy_consent.mystnodes.title": "ใช้ข้อมูลประจำตัว MystNodes ที่กู้คืนใน Docker ไหม",
+  "deploy_consent.mystnodes.stop": "พบ mysterium-data ให้หยุดโหนดเดิมก่อน แม้จะอยู่บนคอมพิวเตอร์เครื่องอื่น ห้ามใช้ข้อมูลประจำตัวเดียวกันกับสองโหนด",
+  "deploy_consent.mystnodes.go": "หยุดโหนดเดิมแล้ว ใช้ Docker",
+  "go.runtime.mystnodes.unreadable": "ตรวจสอบว่า Docker ทำงานอยู่และอ่านที่เก็บคีย์ MystNodes ใน mysterium-data ได้ ยังไม่ได้เริ่มทำงานใด ๆ",
+  "go.runtime.mystnodes.conflict": "ตรวจสอบวอลุ่มและหยุดโหนด MystNodes อื่นก่อนลองอีกครั้ง"
 }

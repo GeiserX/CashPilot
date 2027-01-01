@@ -1213,8 +1213,9 @@ export interface SetupResumeView {
 // What a deploy's Windows admin prompt is for.
 export interface AdminStep {
   needed: boolean;
-  // "firewall-rule" when needed.
+  // "firewall-rule" or "mystnodes-volume" when needed.
   kind?: string;
+  volumeId?: string;
   ruleName?: string;
   replaceRule?: boolean;
   program?: string;

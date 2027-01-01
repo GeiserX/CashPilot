@@ -2923,5 +2923,10 @@
   "app.row.discontinued": "Đã ngừng",
   "app.row.discontinued_title": "Dịch vụ này đã ngừng hoạt động và không còn sinh lời. Hãy gỡ khi bạn sẵn sàng; lịch sử thu nhập trước đây vẫn được giữ.",
   "services.lastKnown": "lần cuối biết được, {date}",
-  "services.noneKnown": "Không có số dư nào được biết."
+  "services.noneKnown": "Không có số dư nào được biết.",
+  "deploy_consent.mystnodes.title": "Dùng danh tính MystNodes đã khôi phục trong Docker?",
+  "deploy_consent.mystnodes.stop": "Đã tìm thấy mysterium-data. Hãy dừng nút cũ trước, kể cả trên máy tính khác. Hai nút không được dùng chung một danh tính.",
+  "deploy_consent.mystnodes.go": "Nút cũ đã dừng. Dùng Docker",
+  "go.runtime.mystnodes.unreadable": "Hãy kiểm tra xem Docker có đang chạy và kho khóa MystNodes trong mysterium-data có đọc được không. Chưa khởi động gì cả.",
+  "go.runtime.mystnodes.conflict": "Kiểm tra ổ lưu trữ và dừng các nút MystNodes khác trước khi thử lại."
 }

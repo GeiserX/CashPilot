@@ -1795,6 +1795,7 @@ dependencies = [
  "bytes",
  "cashpilot-desktop-app",
  "cashpilot-desktop-native",
+ "cashpilot-desktop-runtime",
  "cashpilot-wallet-seed",
  "hex",
  "http",

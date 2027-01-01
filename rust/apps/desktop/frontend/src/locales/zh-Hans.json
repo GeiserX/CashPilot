@@ -2923,5 +2923,10 @@
   "app.row.discontinued": "已停运",
   "app.row.discontinued_title": "此服务已停止运营，不再产生收益。准备好后可将其移除；过往收益记录会保留。",
   "services.lastKnown": "最后已知，{date}",
-  "services.noneKnown": "没有已知余额。"
+  "services.noneKnown": "没有已知余额。",
+  "deploy_consent.mystnodes.title": "要在 Docker 中使用恢复的 MystNodes 身份吗？",
+  "deploy_consent.mystnodes.stop": "发现了 mysterium-data。请先停止旧节点，即使它在另一台电脑上。两个节点绝不能使用同一身份。",
+  "deploy_consent.mystnodes.go": "旧节点已停止。使用 Docker",
+  "go.runtime.mystnodes.unreadable": "请检查 Docker 是否正在运行，以及能否读取 mysterium-data 中的 MystNodes 密钥库。没有启动任何程序。",
+  "go.runtime.mystnodes.conflict": "请检查卷并停止其他 MystNodes 节点，然后重试。"
 }

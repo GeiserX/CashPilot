@@ -378,6 +378,23 @@ impl FakeDocker {
         self.lock().wallet = None;
     }
 
+    pub fn keystore(&self, archive: Vec<u8>) {
+        self.lock().wallet = Some(archive);
+    }
+
+    pub fn created(&self, name: &str) -> Option<Value> {
+        self.lock()
+            .made_of
+            .iter()
+            .rev()
+            .find(|(n, _)| n == name)
+            .map(|(_, c)| c.clone())
+    }
+
+    pub fn lose_volume(&self, name: &str) {
+        self.lock().volumes.remove(name);
+    }
+
     pub fn add_volume(&self, name: &str) {
         self.lock().volumes.insert(name.to_owned());
     }
@@ -504,6 +521,9 @@ fn matches(c: &Value, filters: &Value) -> bool {
     of("label").iter().all(label)
         && some(of("status"), &|s| c["Status"] == *s)
         && some(of("network"), &on)
+        && some(of("volume"), &|v| {
+            mounted(c).iter().any(|m| m["Name"] == *v)
+        })
 }
 
 impl State {
@@ -526,7 +546,10 @@ impl State {
             ("GET", ["_ping"]) => raw(200, b"OK".to_vec()),
             ("GET", ["info"]) => {
                 let os = if self.windows { "windows" } else { "linux" };
-                answer(200, json!({"ID": self.id, "OSType": os}))
+                answer(
+                    200,
+                    json!({"ID": self.id, "OSType": os, "Runtimes":{"runc":{}}}),
+                )
             }
             ("GET", ["version"]) => answer(200, json!({"Version": "27.3.1", "ApiVersion": "1.45"})),
             ("GET", ["images", name @ .., "json"]) => {
@@ -667,7 +690,10 @@ impl State {
                     _ => self.volumes.remove(*name),
                 };
                 match there {
-                    true => answer(200, json!({ "Name": name })),
+                    true => answer(
+                        200,
+                        json!({ "Name": name, "CreatedAt": "2026-12-01T00:00:00Z" }),
+                    ),
                     false => answer(404, json!({ "message": format!("no such volume: {name}") })),
                 }
             }

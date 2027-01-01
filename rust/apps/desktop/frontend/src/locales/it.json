@@ -2923,5 +2923,10 @@
   "app.row.discontinued": "Dismesso",
   "app.row.discontinued_title": "Questo servizio è stato dismesso e non genera più guadagni. Rimuovilo quando vuoi; la cronologia dei guadagni viene conservata.",
   "services.lastKnown": "ultimo noto, {date}",
-  "services.noneKnown": "Non è noto alcun saldo."
+  "services.noneKnown": "Non è noto alcun saldo.",
+  "deploy_consent.mystnodes.title": "Usare l’identità ripristinata di MystNodes in Docker?",
+  "deploy_consent.mystnodes.stop": "È stato trovato mysterium-data. Ferma prima il vecchio nodo, anche se si trova su un altro computer. Due nodi non devono mai usare la stessa identità.",
+  "deploy_consent.mystnodes.go": "Il vecchio nodo è fermo. Usa Docker",
+  "go.runtime.mystnodes.unreadable": "Verifica che Docker sia in esecuzione e che l’archivio delle chiavi di MystNodes in mysterium-data sia leggibile. Non è stato avviato nulla.",
+  "go.runtime.mystnodes.conflict": "Controlla il volume e ferma gli altri nodi MystNodes prima di riprovare."
 }

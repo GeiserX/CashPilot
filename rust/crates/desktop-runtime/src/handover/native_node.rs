@@ -465,6 +465,40 @@ pub(super) fn left_behind(
     }
 }
 
+/// Check a stopped container's keystore in memory. Never extract files or put
+/// their contents in an error. As on the host, a remembered address needs its key.
+pub fn restored_mystnodes_identity(archive: &[u8]) -> Option<String> {
+    let mut keys = Vec::new();
+    let mut selected = None;
+    for entry in cashpilot_backup::archive::read_entries(archive).ok()? {
+        if entry.kind == '5' {
+            continue;
+        }
+        let name = entry.name.strip_prefix("keystore/")?;
+        if name.contains('/') || name.starts_with('.') || name.ends_with('~') {
+            continue;
+        }
+        if entry.kind != '0' {
+            return None;
+        }
+        let text = std::str::from_utf8(&entry.data).ok()?;
+        if name == REMEMBERED {
+            if selected.replace(remembered(text)?).is_some() {
+                return None;
+            }
+        } else if let Some(key) = address_of_key(text) {
+            keys.push(key);
+        } else if name.starts_with(KEY_PREFIX) {
+            return None;
+        }
+    }
+    match selected {
+        Some(id) => keys.contains(&id).then_some(id),
+        None if keys.len() == 1 => keys.pop(),
+        None => None,
+    }
+}
+
 /// The address of a key file, when it has a key too.
 fn address_of_key(text: &str) -> Option<String> {
     let key: serde_json::Value = serde_json::from_str(text).ok()?;
@@ -699,7 +733,7 @@ pub fn alone(
     let (folder, lock) = lock_folder(&folder_of_a_start(args, env)?)?;
     let used = |who: &str| Err(texts::identity_in_use(who, &folder));
     let processes = OsProcessTable::new();
-    if let Some(pid) = other_node(&processes, os, program, &folder, own)? {
+    if let Some(pid) = other_node(&processes, os, program, Some(&folder), own)? {
         return used(&pid.to_string());
     }
     if lock.is_some() {
@@ -851,12 +885,26 @@ fn is_one_folder(a: &Path, b: &Path, os: TargetOs) -> bool {
     }
 }
 
-/// A process of this account that is a node, and that has the identity in `folder` or may have it.
+/// Before using a restored copy, exclude native nodes even in other folders.
+pub fn native_mystnodes_stopped() -> bool {
+    let os = TargetOs::current();
+    matches!(
+        other_node(
+            &OsProcessTable::new(),
+            os,
+            &place_of_the_program(os),
+            None,
+            None
+        ),
+        Ok(None)
+    )
+}
+
 fn other_node(
     processes: &dyn ProcessTable,
     os: TargetOs,
     program: &Path,
-    folder: &Path,
+    folder: Option<&Path>,
     own: Option<u32>,
 ) -> Result<Option<u32>, String> {
     let names = [
@@ -865,6 +913,8 @@ fn other_node(
     ];
     let is_node = |exe: &str| is_name_of(os, &names, path_basename(exe));
     let has_it = |id: &ProcIdentity| {
+        // A restored copy can have the same identity in a different folder.
+        let Some(folder) = folder else { return true };
         // Nobody knows which settings such a node reads, and they can name any data folder. One that
         // its arguments name wins over them.
         if !id.argv_known || (id.settings_dir_named && id.data_dir.is_none()) {
@@ -1098,7 +1148,13 @@ mod tests {
             ("it has ended", ProcProbe::Gone, false),
         ] {
             let found = |process, stranger, own| {
-                other_node(&OneProcess(process, stranger), os, &program, &folder, own)
+                other_node(
+                    &OneProcess(process, stranger),
+                    os,
+                    &program,
+                    Some(&folder),
+                    own,
+                )
             };
             let answer = wanted.then_some(7);
             assert_eq!(found(process.clone(), false, None), Ok(answer), "{what}");
@@ -1110,7 +1166,13 @@ mod tests {
             n.env_known = false;
             n.env_vars.clear();
         });
-        let found = other_node(&OneProcess(hidden, false), os, &program, &folder, None);
+        let found = other_node(
+            &OneProcess(hidden, false),
+            os,
+            &program,
+            Some(&folder),
+            None,
+        );
         assert!(cfg!(windows) || found == Ok(Some(7)), "{found:?}");
     }
 
