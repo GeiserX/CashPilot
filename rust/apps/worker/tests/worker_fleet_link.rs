@@ -863,6 +863,52 @@ async fn taking_the_settings_out_does_not_unpair_a_worker() {
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn restoring_the_pre_4_1_backup_makes_a_paired_worker_legacy_again() {
+    use cashpilot_backup::{PRE_4_1_BACKUP_NAME, restore_worker_backup};
+    use cashpilot_store_worker::WorkerStore;
+
+    let server = Server::new().await;
+    let (docker, _) = docker().await;
+    let dir = tempfile::tempdir().unwrap();
+    joined(&server, dir.path(), docker).await;
+    let key = fs::read_to_string(dir.path().join(".worker_key")).unwrap();
+    // The first start of 4.1 takes the snapshot. Then the owner pairs the worker.
+    drop(WorkerStore::open(dir.path(), "box-1", false).unwrap());
+    let worker = restarted(&server, dir.path(), docker).await;
+    assert_eq!(worker.beat().await, HeartbeatOutcome::Ok);
+    server
+        .pair(&load_identity(dir.path()).unwrap().endpoint_id())
+        .await;
+    assert_eq!(worker.beat().await, HeartbeatOutcome::Ok);
+    assert!(link::is_pinned(&worker.state));
+    worker.stop().await;
+
+    restore_worker_backup(dir.path(), PRE_4_1_BACKUP_NAME).unwrap();
+    assert!(!dir.path().join(UI_PIN_FILE).exists());
+
+    // 4.1 again, with the settings of 4.0.
+    drop(WorkerStore::open(dir.path(), "box-1", false).unwrap());
+    let plain_url = server.plain_url();
+    let links = Links {
+        key: None,
+        fleet_url: None,
+        plain_url: &plain_url,
+    };
+    let worker = Worker::start(dir.path(), docker, links).await;
+    assert!(!link::is_pinned(&worker.state));
+    assert_eq!(worker.bearer(), key);
+    let status = worker.ask(&plain_client(), "http", "/api/status").await;
+    assert_eq!(status, Some(200));
+    // The server was not restored, so it still has the pin until the owner takes it back.
+    assert_eq!(worker.beat().await, HeartbeatOutcome::Failed);
+    assert_eq!(server.worker().await["link"]["state"], "plain_again");
+    server.post("unpair", Value::Null).await;
+    assert_eq!(worker.beat().await, HeartbeatOutcome::Ok);
+    assert_eq!(server.worker().await["link"]["state"], "legacy");
+    assert!(server.ask("/api/status").await.is_ok());
+}
+
 #[tokio::test]
 async fn the_health_probe_fails_when_the_worker_says_so() {
     for (status, exit) in [(200, 0), (503, 1), (426, 1)] {

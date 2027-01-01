@@ -111,30 +111,8 @@ struct Row {
     refused_at: Option<String>,
 }
 
-/// TEMPORARY: lane B2 owns this table (store schema 24). Drop this copy when its commit is here.
-fn local_schema(conn: &Connection) -> rusqlite::Result<()> {
-    conn.execute_batch(
-        "CREATE TABLE IF NOT EXISTS worker_identities (
-           worker_id      INTEGER PRIMARY KEY REFERENCES workers(id) ON DELETE CASCADE,
-           endpoint_id    TEXT,
-           confirmed_at   TEXT,
-           approved_id    TEXT,
-           approved_until TEXT,
-           presented_id   TEXT,
-           presented_at   TEXT,
-           run_id         TEXT,
-           run_addr       TEXT,
-           previous_run   TEXT,
-           refused_run    TEXT,
-           refused_addr   TEXT,
-           refused_at     TEXT
-         )",
-    )
-}
-
 impl Row {
     fn read(conn: &Connection, worker_id: i64) -> rusqlite::Result<Self> {
-        local_schema(conn)?;
         Ok(conn
             .query_row(
                 "SELECT endpoint_id, approved_id, approved_until, presented_id, presented_at, \
@@ -175,7 +153,6 @@ fn taken_by(
     worker_id: Option<i64>,
     now: DateTime<Utc>,
 ) -> rusqlite::Result<Option<String>> {
-    local_schema(conn)?;
     conn.query_row(
         "SELECT w.name FROM worker_identities i JOIN workers w ON w.id = i.worker_id \
          WHERE i.worker_id IS NOT ?1 \
@@ -546,7 +523,6 @@ pub(crate) fn enrolled(
     peer: Option<&FleetPeer>,
     now: DateTime<Utc>,
 ) -> rusqlite::Result<()> {
-    local_schema(conn)?;
     // Never let a row inherit the pin of a removed worker that had its number.
     conn.execute(
         "DELETE FROM worker_identities WHERE worker_id = ?1",
@@ -867,7 +843,6 @@ mod tests {
                     [],
                 )
                 .unwrap();
-                local_schema(conn).unwrap();
                 approve(conn, 1, ID, fleet.started + PAIR_WINDOW).unwrap();
             });
             assert_eq!(fleet.beat(run, "home", 0), Ok(Some("pinned")));
