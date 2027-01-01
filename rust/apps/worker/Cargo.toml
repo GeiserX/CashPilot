@@ -11,11 +11,16 @@ fault-injection = []
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+async-trait = "0.1"
 base64 = "0.22"
 cashpilot-backup = { path = "../../crates/backup" }
+cashpilot-browser-probe = { path = "../../crates/browser-probe" }
+cashpilot-browser-runtime = { path = "../../crates/browser-runtime" }
 cashpilot-bundled-assets = { path = "../../crates/bundled-assets" }
 cashpilot-catalog = { path = "../../crates/catalog" }
 cashpilot-config = { path = "../../crates/config" }
+cashpilot-desktop-instances = { path = "../../crates/desktop-instances" }
+cashpilot-desktop-instances-api = { path = "../../crates/desktop-instances-api", default-features = false }
 cashpilot-enrollment-api = { path = "../../crates/enrollment-api" }
 cashpilot-fleet-tls = { path = "../../crates/fleet-tls" }
 cashpilot-health = { path = "../../crates/health" }

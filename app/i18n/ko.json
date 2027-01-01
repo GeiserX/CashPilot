@@ -7015,6 +7015,22 @@
     "text": "대기 중인 돈",
     "source": "ef3f211f1dda"
   },
+  "desktops.terms.home_connection_only": {
+    "text": "{name}에는 VPN이나 데이터 센터 연결을 사용하지 마세요.",
+    "source": "d18569f21ff1"
+  },
+  "desktops.terms.not_addressed": {
+    "text": "{name} 약관에는 서버나 컨테이너가 허용되는지 나와 있지 않습니다. {name} 측에서 계정을 제한하거나 폐쇄할 수 있습니다.",
+    "source": "8b26693d72ef"
+  },
+  "desktops.terms.one_per_household": {
+    "text": "한 가구에서 {name}을(를) 하나만 실행하세요.",
+    "source": "0bbd7717a95e"
+  },
+  "desktops.terms.source": {
+    "text": "{name} 약관, {date}에 확인함",
+    "source": "afa06f1f7a8b"
+  },
   "disclosure.field.account_rules": {
     "text": "계정 및 다중 계정 규칙은 무엇인가요?",
     "source": "049f940c4357"

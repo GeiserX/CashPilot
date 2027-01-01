@@ -206,7 +206,8 @@ pub fn classify_server_route(method: &Method, path: &str) -> AccessClass {
         | (&Method::GET, ["api", "services", _, "logs"])
         | (&Method::POST, ["api", "services", _, "start" | "stop" | "restart"])
         | (&Method::DELETE, ["api", "services", _])
-        | (&Method::GET | &Method::POST, ["api", "star-prompt"]) => return AccessClass::Writer,
+        | (&Method::GET | &Method::POST, ["api", "star-prompt"])
+        | (_, ["api", "workers", _, "desktops", ..]) => return AccessClass::Writer,
         _ => {}
     }
 

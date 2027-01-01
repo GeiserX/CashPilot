@@ -7015,6 +7015,22 @@
     "text": "Argent en attente",
     "source": "ef3f211f1dda"
   },
+  "desktops.terms.home_connection_only": {
+    "text": "Ne passez pas par un VPN ni par une connexion de centre de données avec {name}.",
+    "source": "d18569f21ff1"
+  },
+  "desktops.terms.not_addressed": {
+    "text": "Les conditions de {name} ne disent pas si les serveurs ou les conteneurs sont autorisés. {name} pourrait limiter ou fermer votre compte.",
+    "source": "8b26693d72ef"
+  },
+  "desktops.terms.one_per_household": {
+    "text": "Lancez un seul {name} dans votre foyer.",
+    "source": "0bbd7717a95e"
+  },
+  "desktops.terms.source": {
+    "text": "Conditions de {name}, lues le {date}",
+    "source": "afa06f1f7a8b"
+  },
   "disclosure.field.account_rules": {
     "text": "Quelles sont les règles sur les comptes et les multi-comptes ?",
     "source": "049f940c4357"

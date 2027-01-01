@@ -189,7 +189,10 @@ pub async fn list_managed_containers(state: &WorkerState) -> Result<Vec<Value>, 
     for c in raw_list {
         // `get_status_light` lists proxied copies and tunnels apart (`is_proxied`), and skips
         // restore helpers (`LABEL_RESTORE == "helper"`).
-        if is_proxied(&c) || label(&c, crate::guards::LABEL_RESTORE) == Some("helper") {
+        if is_proxied(&c)
+            || label(&c, crate::guards::LABEL_RESTORE) == Some("helper")
+            || crate::desktops::is_browser(&c)
+        {
             continue;
         }
         let labels = c.get("Labels").and_then(Value::as_object);
@@ -855,7 +858,7 @@ fn raw_socket_usable(path: &std::path::Path) -> bool {
 
 /// `orchestrator.proxy_policy_current`: None when not proxied, else whether the digest the
 /// socket proxy wrote matches this worker's policy.
-fn proxy_policy_current(state: &WorkerState) -> Option<bool> {
+pub(crate) fn proxy_policy_current(state: &WorkerState) -> Option<bool> {
     if !state.docker_proxied {
         return None;
     }

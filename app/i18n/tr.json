@@ -7015,6 +7015,22 @@
     "text": "Bekleyen para",
     "source": "ef3f211f1dda"
   },
+  "desktops.terms.home_connection_only": {
+    "text": "{name} ile VPN veya veri merkezi bağlantısı kullanmayın.",
+    "source": "d18569f21ff1"
+  },
+  "desktops.terms.not_addressed": {
+    "text": "{name} şartlarında sunuculara veya konteynerlere izin verilip verilmediği yazmıyor. {name} hesabınızı kısıtlayabilir veya kapatabilir.",
+    "source": "8b26693d72ef"
+  },
+  "desktops.terms.one_per_household": {
+    "text": "Evinizde yalnızca bir {name} çalıştırın.",
+    "source": "0bbd7717a95e"
+  },
+  "desktops.terms.source": {
+    "text": "{name} şartları, okunma tarihi: {date}",
+    "source": "afa06f1f7a8b"
+  },
   "disclosure.field.account_rules": {
     "text": "Hesap ve çoklu hesap kuralları nelerdir?",
     "source": "049f940c4357"

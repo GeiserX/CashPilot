@@ -898,6 +898,7 @@ async fn run_guard_pass_isolated(state: Arc<WorkerState>) {
         let state_inner = state_for_round.clone();
         let mut inner = AbortOnDrop(tokio::spawn(async move {
             crate::lan_fence::guard(&state_inner).await;
+            crate::desktops::guard(&state_inner).await;
             state_inner.observe_docker().await;
         }));
         let res = (&mut inner.0).await;

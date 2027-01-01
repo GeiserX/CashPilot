@@ -7015,6 +7015,22 @@
     "text": "Гроші, що чекають",
     "source": "ef3f211f1dda"
   },
+  "desktops.terms.home_connection_only": {
+    "text": "Не використовуйте {name} через VPN або підключення з дата-центру.",
+    "source": "d18569f21ff1"
+  },
+  "desktops.terms.not_addressed": {
+    "text": "В умовах {name} не сказано, чи дозволені сервери або контейнери. {name} може обмежити або закрити ваш обліковий запис.",
+    "source": "8b26693d72ef"
+  },
+  "desktops.terms.one_per_household": {
+    "text": "Запускайте лише один екземпляр {name} у своєму домі.",
+    "source": "0bbd7717a95e"
+  },
+  "desktops.terms.source": {
+    "text": "Умови {name}, прочитано {date}",
+    "source": "afa06f1f7a8b"
+  },
   "disclosure.field.account_rules": {
     "text": "Які правила для акаунтів і мультиакаунтів?",
     "source": "049f940c4357"

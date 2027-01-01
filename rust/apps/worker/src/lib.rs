@@ -6,6 +6,7 @@ pub mod activity;
 pub mod catalog;
 pub mod container_routes;
 pub mod deploy;
+pub mod desktops;
 pub mod docs;
 pub mod fence_helper;
 pub mod gpu;
@@ -264,7 +265,9 @@ pub fn build_worker_router_with_state(state: Arc<WorkerState>) -> Router {
         .merge(isolation_routes::routes())
         .method_not_allowed_fallback(method_not_allowed)
         .fallback(|| async { (StatusCode::NOT_FOUND, Json(json!({"detail": "Not Found"}))) })
-        .with_state(state)
+        .with_state(state.clone())
+        // Before the key check, which covers every route above it.
+        .merge(desktops::routes(state))
         .layer(middleware::from_fn_with_state(
             auth_state,
             authenticate_worker,

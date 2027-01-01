@@ -7015,6 +7015,22 @@
     "text": "أموال في الانتظار",
     "source": "ef3f211f1dda"
   },
+  "desktops.terms.home_connection_only": {
+    "text": "لا تستخدم VPN أو اتصال مركز بيانات مع {name}.",
+    "source": "d18569f21ff1"
+  },
+  "desktops.terms.not_addressed": {
+    "text": "لا تذكر شروط {name} ما إذا كانت الخوادم أو الحاويات مسموحًا بها. قد تقيّد {name} حسابك أو تغلقه.",
+    "source": "8b26693d72ef"
+  },
+  "desktops.terms.one_per_household": {
+    "text": "شغّل نسخة واحدة فقط من {name} في منزلك.",
+    "source": "0bbd7717a95e"
+  },
+  "desktops.terms.source": {
+    "text": "شروط {name}، قُرئت في {date}",
+    "source": "afa06f1f7a8b"
+  },
   "disclosure.field.account_rules": {
     "text": "ما قواعد الحسابات والحسابات المتعددة؟",
     "source": "049f940c4357"

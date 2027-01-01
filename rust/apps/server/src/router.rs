@@ -381,6 +381,7 @@ fn build_routers_inner(
         let _ = auth.arm_setup_token_if_needed();
     }
 
+    let viewers = cashpilot_desktop_stream_api::Viewers::default();
     let prefs_conn = open_db_connection(&cfg.store)?;
     let payout_conn = open_db_connection(&cfg.store)?;
     let reading_health_conn = open_db_connection(&cfg.store)?;
@@ -579,6 +580,7 @@ fn build_routers_inner(
             env_info_labels,
         ))
         .merge(custom_services_routes::routes(cfg.store.clone()))
+        .merge(crate::desktops::routes(cfg.store.clone(), viewers.clone()))
         .merge(status_routes::routes(cfg.store.clone()))
         .merge(proxy_routes::routes_with_locks(
             cfg.store.clone(),
@@ -664,6 +666,9 @@ fn build_routers_inner(
     // 3. inject_verified_callers (bridges verified Principal -> crate Caller types)
     // set_cache_headers wraps 2 and 3, so refusals and redirects get the header too.
     let mut authenticated_ui = primary
+        .layer(middleware::from_fn(move |request, next| {
+            crate::desktops::close_viewers(viewers.clone(), request, next)
+        }))
         .layer(middleware::from_fn(store_bridge::inject_verified_callers))
         .layer(middleware::from_fn(crate::worker_routes::validate))
         .layer(middleware::from_fn(sanitize_secret_prefix_422))

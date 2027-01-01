@@ -703,7 +703,7 @@ async fn collect_status_inner(state: &Arc<WorkerState>, include_stats: bool) -> 
         if id.is_empty() {
             continue;
         }
-        if is_proxied(&c) {
+        if is_proxied(&c) || crate::desktops::is_browser(&c) {
             seen_ids.insert(id);
             continue;
         }

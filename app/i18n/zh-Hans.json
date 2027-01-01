@@ -7015,6 +7015,22 @@
     "text": "待到账资金",
     "source": "ef3f211f1dda"
   },
+  "desktops.terms.home_connection_only": {
+    "text": "请勿通过 VPN 或数据中心网络使用 {name}。",
+    "source": "d18569f21ff1"
+  },
+  "desktops.terms.not_addressed": {
+    "text": "{name} 的条款没有说明是否允许使用服务器或容器。{name} 可能会限制或关闭你的账户。",
+    "source": "8b26693d72ef"
+  },
+  "desktops.terms.one_per_household": {
+    "text": "每个家庭只运行一个 {name}。",
+    "source": "0bbd7717a95e"
+  },
+  "desktops.terms.source": {
+    "text": "{name} 的条款，阅读日期：{date}",
+    "source": "afa06f1f7a8b"
+  },
   "disclosure.field.account_rules": {
     "text": "账号和多账号规则是什么?",
     "source": "049f940c4357"

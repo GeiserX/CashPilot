@@ -620,7 +620,30 @@
 #       checked: "2026-12-09"
 #   what and how are translated (services/_i18n); clause is a quote and stays as written.
 
-# platforms: [windows, macos, linux, android, ios, docker, browser_extension]
+# platforms: [windows, macos, linux, android, ios, docker, browser-extension]
+
+# browser_extension: (optional) the provider's extension can run in a browser desktop, the
+#   fenced Chrome container. Read the provider's terms first. A ban on servers or virtual
+#   machines, or a rule that a screen must show the page, means no block.
+#   chrome_id: "flemjfpeajijmofcpgfgckfbmomdflck"   the 32 letters of its Chrome Web Store page
+#   terms:
+#     state: allows_servers | not_addressed
+#       allows_servers  the terms allow servers in words
+#       not_addressed   the terms say nothing about servers or containers. The owner is told so,
+#                       and that the provider could limit or close the account, before adding it
+#                       and on its card. Anything else in this field counts as not_addressed.
+#     source: "https://provider.example/terms"      the page that was read
+#     checked_on: "2027-01-01"                      quoted date it was read
+#   one_per_household: true      (optional) the server accepts one browser with this extension,
+#     over all workers. Set it for every provider whose state is not_addressed.
+#   home_connection_only: true   (optional) the provider does not accept or does not pay for a
+#     VPN and a data centre connection. The owner is told so.
+#   sign_in: (optional) where the extension keeps its sign-in, in chrome.storage.local. The
+#     worker reads only its expiry date. Find it in the published extension's own code. Never
+#     name a key that holds a private key or a seed phrase. Without this block the page says
+#     that the sign-in state is unknown.
+#     key: "agentcfg"
+#     field: "refreshToken"      (optional) when the key holds an object
 
 # collector:
 #   type: api | scrape | manual | auto

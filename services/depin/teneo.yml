@@ -67,6 +67,17 @@ cashout:
 
 platforms: [windows, macos, linux, android, ios]
 
+browser_extension:
+  chrome_id: "emcclcoaglgcpoognfiggmhnhgabppkm"
+  terms:
+    state: not_addressed
+    source: "https://legal.teneo.pro/terms"
+    checked_on: "2027-01-01"
+  one_per_household: true
+  home_connection_only: true
+  sign_in:
+    key: "accessToken"
+
 collector:
   type: manual
   notes: "Check Points and Fragments in the Expedition Hub (hub.teneo.pro)."

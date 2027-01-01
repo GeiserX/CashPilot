@@ -733,8 +733,8 @@ def test_the_weekly_check_covers_every_image_security_md_tells_users_to_verify()
 def test_the_weekly_check_fails_when_users_cannot_find_a_bundle(tmp_path, sig, att, code):
     """It runs from any branch, reads the registry only, and says which image users cannot verify."""
     step = next(s for s in _published_job()["steps"] if s.get("name", "").startswith("Users can find"))
-    # Runs even when the scan before it found something.
-    assert step["if"] == "${{ !cancelled() }}"
+    # Runs even when the scan before it found something. Only an image that is not out is skipped.
+    assert step["if"] == "${{ !cancelled() && !steps.out.outputs.skip }}"
     docker = tmp_path / "docker"
     docker.write_text(f"#!/bin/sh\necho {A}\n")
     docker.chmod(0o755)

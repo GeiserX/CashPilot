@@ -7015,6 +7015,22 @@
     "text": "Wartendes Geld",
     "source": "ef3f211f1dda"
   },
+  "desktops.terms.home_connection_only": {
+    "text": "Nutze {name} nicht über ein VPN oder einen Rechenzentrumsanschluss.",
+    "source": "d18569f21ff1"
+  },
+  "desktops.terms.not_addressed": {
+    "text": "Die Bedingungen von {name} sagen nicht, ob Server oder Container erlaubt sind. {name} könnte dein Konto einschränken oder schließen.",
+    "source": "8b26693d72ef"
+  },
+  "desktops.terms.one_per_household": {
+    "text": "Betreibe {name} nur einmal in deinem Haushalt.",
+    "source": "0bbd7717a95e"
+  },
+  "desktops.terms.source": {
+    "text": "Bedingungen von {name}, gelesen am {date}",
+    "source": "afa06f1f7a8b"
+  },
   "disclosure.field.account_rules": {
     "text": "Was sind die Regeln für Konten und Mehrfachkonten?",
     "source": "049f940c4357"
