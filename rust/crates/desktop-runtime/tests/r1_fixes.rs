@@ -5100,8 +5100,17 @@ fn r8_folder_scoped_erase_keeps_the_shared_master_key_for_other_folders() {
     if cfg!(target_os = "macos") {
         assert!(message.contains("Keychain Access"), "{message}");
         assert!(message.contains(KEYRING_SERVICE), "{message}");
-        assert!(message.contains(ACCOUNT_MASTER_KEY), "{message}");
-        assert!(message.contains(cashpilot_desktop_runtime::keychain::ACCOUNT_FLEET_KEY));
+        use cashpilot_desktop_runtime::keychain::{
+            ACCOUNT_SECUREVM_PASSWORDS, ALL_KEYCHAIN_ACCOUNTS,
+        };
+        assert!(
+            message.contains(&ALL_KEYCHAIN_ACCOUNTS.join(", ")),
+            "{message}"
+        );
+        assert!(
+            message.contains(&format!("Keep {ACCOUNT_SECUREVM_PASSWORDS}")),
+            "{message}"
+        );
     }
 }
 

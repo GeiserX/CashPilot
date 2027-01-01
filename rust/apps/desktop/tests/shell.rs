@@ -684,7 +684,16 @@ fn uninstall_help_explains_when_the_shared_key_can_be_removed() {
     let help = run(|c| c.args(["--uninstall-cleanup", "--help"]));
     assert!(help.status.success(), "{help:?}");
     let text = String::from_utf8(help.stdout).unwrap();
-    assert!(text.contains("--delete-data"), "{text}");
+    for flag in [
+        "--data-dir",
+        "--answer",
+        "--remove-earners",
+        "--remove-all-desktop-containers",
+        "--remove-account-helper",
+        "--delete-data",
+    ] {
+        assert!(text.contains(flag), "{flag} missing from {text}");
+    }
     assert!(text.contains("--delete-shared-keychain"), "{text}");
     assert!(text.contains("same command"), "{text}");
     assert!(text.contains("other data folder"), "{text}");

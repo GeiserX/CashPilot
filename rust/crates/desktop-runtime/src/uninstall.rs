@@ -1897,10 +1897,12 @@ pub fn run_uninstall(
                             );
                             if cfg!(target_os = "macos") {
                                 use crate::keychain::{
-                                    ACCOUNT_FLEET_KEY, ACCOUNT_MASTER_KEY, KEYRING_SERVICE,
+                                    ACCOUNT_SECUREVM_PASSWORDS, ALL_KEYCHAIN_ACCOUNTS,
+                                    KEYRING_SERVICE,
                                 };
                                 note.push_str(&format!(
-                                    " If this was your only folder, you can use Keychain Access to delete the {KEYRING_SERVICE} entries named {ACCOUNT_MASTER_KEY} and {ACCOUNT_FLEET_KEY}."
+                                    " If this was your only folder, search Keychain Access for {KEYRING_SERVICE}. You can delete any entries named {}. Keep {ACCOUNT_SECUREVM_PASSWORDS} for the Secure VM.",
+                                    ALL_KEYCHAIN_ACCOUNTS.join(", ")
                                 ));
                             }
                             report.lines.push(note);

@@ -43,7 +43,7 @@ pub const FALLBACK_FLEET_KEY: &str = ".fleet_api_key";
 pub const FALLBACK_PAIRING: &str = ".upstream-pairing";
 pub const FALLBACK_PAIRING_ALT: &str = ".upstream-pairing-alt";
 
-/// Keychain accounts removed by `--uninstall-cleanup --delete-data`.
+/// Keychain accounts removed by `--uninstall-cleanup --delete-data --delete-shared-keychain`.
 /// Deliberately excludes `securevm-guest-passwords`: uninstall never removes the
 /// Secure VM, and the kept Secure VM still needs its guest passwords.
 pub const ALL_KEYCHAIN_ACCOUNTS: &[&str] = &[

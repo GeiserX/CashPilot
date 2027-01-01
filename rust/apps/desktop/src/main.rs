@@ -492,6 +492,10 @@ impl Worker {
 
 const DELETE_DATA_NOTICE: &str = "To delete the shared keychain entries, include --delete-shared-keychain in the same command as --delete-data. You cannot add it after the erase. Keep the keys if any other data folder uses them.";
 
+fn delete_data_notice(opts: &UninstallOptions) -> Option<&'static str> {
+    (opts.delete_data && !opts.delete_shared_keychain).then_some(DELETE_DATA_NOTICE)
+}
+
 fn run_uninstall_cmd(
     opts: UninstallOptions,
     answer: Option<&Path>,
@@ -507,8 +511,8 @@ fn run_uninstall_cmd(
     if answer.is_some() {
         texts::use_language_of(&app_dir, &system_languages());
     }
-    if opts.delete_data {
-        println!("{DELETE_DATA_NOTICE}");
+    if let Some(notice) = delete_data_notice(&opts) {
+        println!("{notice}");
     }
     let helper = OsHelperManager::new(&app_dir);
     let report = run_uninstall(&app_dir, &opts, &helper, &OsKeychain, &LiveUninstallHooks);
@@ -693,9 +697,18 @@ fn main() -> ExitCode {
         }
         Ok(cli::Command::UninstallHelp) => {
             println!(
-                "--uninstall-cleanup [--data-dir PATH] [--delete-data [--delete-shared-keychain]]"
+                "--uninstall-cleanup [--data-dir PATH] [--answer FILE] [--remove-earners] \
+                 [--remove-all-desktop-containers] [--remove-account-helper] \
+                 [--delete-data [--delete-shared-keychain]]"
             );
-            println!("Cleanup keeps your data unless you pass --delete-data.");
+            println!("Cleanup keeps your data folder unless you pass --delete-data.");
+            println!("--remove-earners removes native earners for this folder.");
+            println!(
+                "--remove-all-desktop-containers removes Desktop containers for every folder on this Docker engine."
+            );
+            println!(
+                "--remove-account-helper removes the background helper even if it serves another folder."
+            );
             println!("{DELETE_DATA_NOTICE}");
             return ExitCode::SUCCESS;
         }
@@ -759,6 +772,16 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keychain_notice_only_precedes_a_folder_only_erase() {
+        let mut opts = UninstallOptions::default();
+        assert_eq!(delete_data_notice(&opts), None);
+        opts.delete_data = true;
+        assert_eq!(delete_data_notice(&opts), Some(DELETE_DATA_NOTICE));
+        opts.delete_shared_keychain = true;
+        assert_eq!(delete_data_notice(&opts), None);
+    }
 
     /// CodeRabbit #1434 main.rs:256/260: a rejected command has no folder to record in
     /// (it never reaches `startup_record_dir`), and an uninstall cleanup never records
