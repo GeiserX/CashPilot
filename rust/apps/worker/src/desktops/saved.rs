@@ -16,13 +16,19 @@ pub const FILENAME: &str = "desktops.json";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Saved {
     pub name: String,
-    #[serde(default)]
+    /// Every list of this worker has it. Without it the browser stays stopped: the worker's own
+    /// connection is a choice, never a guess.
+    #[serde(default = "unknown_route")]
     pub route: Route,
     /// Catalog services, not extension ids: the catalog says which id a service has today.
     #[serde(default)]
     pub extensions: Vec<String>,
     /// The owner wants it to run.
     pub running: bool,
+}
+
+fn unknown_route() -> Route {
+    Route::Unknown
 }
 
 type All = BTreeMap<InstanceId, Saved>;
