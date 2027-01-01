@@ -1,5 +1,9 @@
 {{- $name := include "cashpilot.name" . -}}
 {{- $secret := default $name .Values.existingSecret -}}
+{{- $digest := get (default dict .Values.imageDigests) .Chart.AppVersion -}}
+{{- if and $digest (not (regexMatch "^sha256:[a-f0-9]{64}$" $digest)) -}}
+  {{- fail "Expected a sha256 digest for the server image" -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -29,7 +33,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: server
-          image: "drumsergio/cashpilot:{{ .Chart.AppVersion }}"
+          image: "drumsergio/cashpilot:{{ .Chart.AppVersion }}{{ with $digest }}@{{ . }}{{ end }}"
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

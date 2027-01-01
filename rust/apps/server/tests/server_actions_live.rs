@@ -1352,7 +1352,7 @@ async fn deploy_holds_shared_deploy_lock_blocking_forget() {
     assert_eq!(
         forget_body["detail"].as_str(),
         Some(
-            "CashPilotClub could not check whether every recorded deployment still runs. Reload the page to try again."
+            "CashPilot Club could not check whether every recorded deployment still runs. Reload the page to try again."
         ),
         "forget 409 must come from the deploy lock, got {forget_body}"
     );

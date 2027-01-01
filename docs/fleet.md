@@ -206,6 +206,9 @@ docker compose -f docker-compose.worker.yml up -d
 The worker must reach the UI, and in Docker Compose the UI listens only on 127.0.0.1 by default.
 On the main server, set `CASHPILOT_BIND_ADDR` to its LAN or Tailscale
 address ([configuration](configuration.md#compose-level)).
+The dashboard then no longer answers on 127.0.0.1, so an SSH tunnel to it
+must name that address: `ssh -L 8080:<that address>:8080 <your-server>`.
+If you set `CASHPILOT_UI_PORT`, use that port in place of the second `8080`.
 `CASHPILOT_WORKER_BIND_ADDR` is this server's private or VPN address, never
 `0.0.0.0` or a public IP. To use the in-app update, also add
 `CASHPILOT_COMPOSE_DIR=$PWD`, and set **Updates from CashPilotClub** to **Allowed**

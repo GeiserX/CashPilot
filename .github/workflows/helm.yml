@@ -88,7 +88,9 @@ jobs:
           image=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("unraid/cashpilot.xml").findtext("Repository"))')
           kubectl get "$server" -o json |
             jq -e --arg image "$image" '.spec.replicas == 1 and .spec.strategy.type == "Recreate"
-              and .spec.template.spec.containers[0].image == $image'
+              and (.spec.template.spec.containers[0].image | split("@")[0]) == $image'
+          # Kubernetes pulls by digest when both a tag and digest are present.
+          test "$(kubectl exec "$server" -- printenv CASHPILOT_VERSION)" = "${image##*:}"
           kubectl exec -i "$server" -- sh -eu <<'EOF'
           test -s /data/cashpilot.db
           test -s /data/.fernet_key

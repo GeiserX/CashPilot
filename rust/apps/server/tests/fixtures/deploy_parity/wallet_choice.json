@@ -160,7 +160,7 @@
       "status": 409,
       "detail": {
         "error": "wallet_exists",
-        "message": "This node already runs another wallet, and CashPilotClub does not replace one. To change wallets, remove the service with its data first. Nothing was deployed."
+        "message": "This node already runs another wallet, and CashPilot Club does not replace one. To change wallets, remove the service with its data first. Nothing was deployed."
       }
     }
   },
@@ -221,7 +221,7 @@
     "expected": {
       "ok": false,
       "status": 409,
-      "detail": "This worker is too old to keep the wallet seed out of CashPilotClub and out of the container's settings. Update the worker, then deploy again. Nothing was deployed."
+      "detail": "This worker is too old to keep the wallet seed out of CashPilot Club and out of the container's settings. Update the worker, then deploy again. Nothing was deployed."
     }
   },
   {
@@ -267,7 +267,7 @@
     "expected": {
       "ok": false,
       "status": 409,
-      "detail": "This worker is too old to keep the wallet seed out of CashPilotClub and out of the container's settings. Update the worker, then deploy again. Nothing was deployed."
+      "detail": "This worker is too old to keep the wallet seed out of CashPilot Club and out of the container's settings. Update the worker, then deploy again. Nothing was deployed."
     }
   },
   {
@@ -285,7 +285,7 @@
     "expected": {
       "ok": false,
       "status": 409,
-      "detail": "Sia (hostd) runs only on the machine that holds its wallet. Deploy it from CashPilotClub Desktop on that machine."
+      "detail": "Sia (hostd) runs only on the machine that holds its wallet. Deploy it from CashPilot Club Desktop on that machine."
     }
   }
 ]

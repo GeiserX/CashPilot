@@ -326,13 +326,13 @@
       "body": null,
       "en": {
         "body": {
-          "detail": "Only the owner can let CashPilotClub claim with the saved login."
+          "detail": "Only the owner can let CashPilot Club claim with the saved login."
         },
         "status": 403
       },
       "es": {
         "body": {
-          "detail": "Solo el propietario puede permitir que CashPilotClub reclame con el inicio de sesión guardado."
+          "detail": "Solo el propietario puede permitir que CashPilot Club reclame con el inicio de sesión guardado."
         },
         "status": 403
       },
@@ -384,13 +384,13 @@
       },
       "en": {
         "body": {
-          "detail": "CashPilotClub cannot claim this one. Open the provider's page instead."
+          "detail": "CashPilot Club cannot claim this one. Open the provider's page instead."
         },
         "status": 409
       },
       "es": {
         "body": {
-          "detail": "CashPilotClub no puede reclamar esta. Abre la página del proveedor."
+          "detail": "CashPilot Club no puede reclamar esta. Abre la página del proveedor."
         },
         "status": 409
       },
@@ -402,13 +402,13 @@
       "body": null,
       "en": {
         "body": {
-          "detail": "CashPilotClub cannot claim this one. Open the provider's page instead."
+          "detail": "CashPilot Club cannot claim this one. Open the provider's page instead."
         },
         "status": 409
       },
       "es": {
         "body": {
-          "detail": "CashPilotClub no puede reclamar esta. Abre la página del proveedor."
+          "detail": "CashPilot Club no puede reclamar esta. Abre la página del proveedor."
         },
         "status": 409
       },
@@ -440,13 +440,13 @@
       },
       "en": {
         "body": {
-          "detail": "CashPilotClub does not claim this for you: the terms of Honeygain forbid any access other than their own site or app."
+          "detail": "CashPilot Club does not claim this for you: the terms of Honeygain forbid any access other than their own site or app."
         },
         "status": 409
       },
       "es": {
         "body": {
-          "detail": "CashPilotClub no la reclama por ti: las condiciones de Honeygain prohíben cualquier acceso que no sea su propio sitio o app."
+          "detail": "CashPilot Club no la reclama por ti: las condiciones de Honeygain prohíben cualquier acceso que no sea su propio sitio o app."
         },
         "status": 409
       },
@@ -509,14 +509,14 @@
               "due": "2026-12-25",
               "how": "Paste a fresh value under Settings, Earnings collection.",
               "kind": "credential",
-              "loss": "CashPilotClub stops reading this balance, so its other reminders go stale.",
+              "loss": "CashPilot Club stops reading this balance, so its other reminders go stale.",
               "name": "Bytelixir",
               "occurrence": "2026-12-25 21:01:02",
               "rule": "credential:session_cookie",
               "slug": "bytelixir",
               "source": "",
               "stage": "expired",
-              "title": "Renew the Bytelixir session_cookie in CashPilotClub",
+              "title": "Renew the Bytelixir session_cookie in CashPilot Club",
               "url": ""
             },
             {
@@ -594,14 +594,14 @@
               "due": "2026-12-25",
               "how": "Pega un valor nuevo en Ajustes, Recolección de ganancias.",
               "kind": "credential",
-              "loss": "CashPilotClub deja de leer este saldo, así que sus otros recordatorios quedan desactualizados.",
+              "loss": "CashPilot Club deja de leer este saldo, así que sus otros recordatorios quedan desactualizados.",
               "name": "Bytelixir",
               "occurrence": "2026-12-25 21:01:02",
               "rule": "credential:session_cookie",
               "slug": "bytelixir",
               "source": "",
               "stage": "expired",
-              "title": "Renueva session_cookie de Bytelixir en CashPilotClub",
+              "title": "Renueva session_cookie de Bytelixir en CashPilot Club",
               "url": ""
             },
             {

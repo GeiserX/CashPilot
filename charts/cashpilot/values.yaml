@@ -2,6 +2,10 @@
 # Leave empty to generate both on install. Back up the Secret with the data.
 existingSecret: ""
 
+# A digest takes precedence over the tag. Use it only for its own server release.
+imageDigests:
+  "4.0.5": sha256:02e5d97521f75b3f773b198cafc8962977b9a53be076289f2a16e98ea865b3f0
+
 persistence:
   # Set this to use a pre-provisioned or restored claim.
   existingClaim: ""
