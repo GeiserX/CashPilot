@@ -22,7 +22,7 @@ import type { TakeoverStatus } from "../wails";
 /**
  * The exact text of the error while Rust starts. A command rejects with an Error whose
  * message is the error's text, so this text is the signal.
- * tests/test_desktop_screens.py compares it with the text in Rust.
+ * tests/desktop/screens.test.ts compares it with the text in Rust.
  */
 export const STILL_STARTING = "app is still starting";
 
