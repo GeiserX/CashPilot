@@ -22,7 +22,9 @@
 
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const roleName = (role) => (ROLES.includes(role) ? t(`base.role.${role}`) : role); // i18n-keys: base.role.viewer, base.role.writer, base.role.owner
+  const saving = new Set(); // ids of the users with a change on its way
   let users = [];
+  let loads = 0;
 
   function say(text, failed = false) {
     status.textContent = text;
@@ -55,10 +57,15 @@
   }
 
   async function load() {
+    const turn = ++loads;
     try {
-      users = await CP.api('/api/users');
+      const fresh = await CP.api('/api/users');
+      if (turn !== loads) return; // a newer answer is on its way
+      users = fresh;
       list.innerHTML = `<ul class="user-list">${users.map(row).join('')}</ul>`;
+      saving.forEach(setControls);
     } catch (err) {
+      if (turn !== loads) return;
       list.innerHTML = `<p class="text-fail">${esc(t('app.users.load_failed', { error: err.message }))}</p>`;
     }
   }
@@ -66,8 +73,36 @@
   const rowOf = (id) => list.querySelector(`[data-user="${Number(id)}"]`);
   const focusIn = (id, selector) => { const el = rowOf(id)?.querySelector(selector); if (el) el.focus(); };
 
-  // One change at a time per control: a second press while the first is on its
-  // way would send the request twice.
+  // A row is off while its change is on its way. Change role is also off while
+  // the list shows the role the user has.
+  function setControls(id) {
+    const el = rowOf(id);
+    if (!el) return;
+    const off = saving.has(id);
+    el.querySelectorAll('select, button').forEach((c) => { c.disabled = off; });
+    const role = users.find((u) => u.id === id).role;
+    el.querySelector('[data-user-do="role"]').disabled = off || el.querySelector('[data-user-role]').value === role;
+  }
+
+  // One change at a time per user: of two on their way, the one that arrives
+  // last would win. Answers whether the work succeeded.
+  async function locked(id, work) {
+    if (saving.has(id)) return false;
+    saving.add(id);
+    setControls(id);
+    try {
+      await work();
+      return true;
+    } catch (err) {
+      refused(err);
+      return false;
+    } finally {
+      saving.delete(id);
+      setControls(id);
+    }
+  }
+
+  // The same for a button outside the list.
   async function busy(button, work) {
     if (button.disabled) return;
     button.disabled = true;
@@ -80,29 +115,33 @@
     }
   }
 
-  function changeRole(user, button) {
+  async function changeRole(user) {
     const role = rowOf(user.id).querySelector('[data-user-role]').value;
-    return busy(button, async () => {
-      await CP.api(`/api/users/${user.id}`, {
-        method: 'PATCH',
-        body: { role },
-        promptContext: role === 'owner' ? t('app.users.owner_ask', { name: user.username }) : '',
-      });
-      await load();
-      say(t('app.users.role_changed', { name: user.username, role: roleName(role) }));
-      focusIn(user.id, '[data-user-role]');
+    const changed = await locked(user.id, async () => {
+      try {
+        await CP.api(`/api/users/${user.id}`, {
+          method: 'PATCH',
+          body: { role },
+          promptContext: role === 'owner' ? t('app.users.owner_ask', { name: user.username }) : '',
+        });
+      } finally {
+        await load(); // also after a failure: the change can have arrived without its answer
+      }
     });
+    if (changed) say(t('app.users.role_changed', { name: user.username, role: roleName(role) }));
+    focusIn(user.id, '[data-user-role]');
   }
 
-  async function deleteUser(user, button) {
+  async function deleteUser(user) {
     if (!await CP.askConfirm({ text: t('app.users.delete_ask', { name: user.username }), ok: t('app.users.delete'), danger: true })) return;
-    await busy(button, async () => {
+    const deleted = await locked(user.id, async () => {
       await CP.api(`/api/users/${user.id}`, { method: 'DELETE' });
       await load();
-      say(t('app.users.deleted', { name: user.username }));
-      // The row and its button are gone: keep the keyboard in this card.
-      document.getElementById('h-users').focus();
     });
+    if (!deleted) return;
+    say(t('app.users.deleted', { name: user.username }));
+    // The row and its button are gone: keep the keyboard in this card.
+    document.getElementById('h-users').focus();
   }
 
   function closeReset(focus = true) {
@@ -134,7 +173,7 @@
       <div class="s-foot"><button type="submit" class="btn btn-primary btn-sm">${esc(t('app.users.reset_do'))}</button>
         <button type="button" class="btn btn-ghost btn-sm" data-user-do="cancel">${esc(t('app.cancel'))}</button></div>`;
     form.addEventListener('submit', (ev) => { ev.preventDefault(); resetPassword(user, form); });
-    form.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeReset(); });
+    form.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !saving.has(user.id)) closeReset(); });
     rowOf(user.id).appendChild(form);
     button.setAttribute('aria-expanded', 'true');
     form.querySelector('#user-pw').focus();
@@ -147,25 +186,27 @@
     return '';
   }
 
-  function resetPassword(user, form) {
+  async function resetPassword(user, form) {
     const [first, second] = form.querySelectorAll('input');
     const line = form.querySelector('[role="alert"]');
     line.textContent = passwordProblem(first, second, t('app.pwd.mismatch'));
     if (line.textContent) return;
-    busy(form.querySelector('[type="submit"]'), async () => {
+    let done = false;
+    await locked(user.id, async () => {
       try {
         await CP.api(`/api/users/${user.id}/password`, {
           method: 'POST',
           body: { new_password: first.value },
           promptContext: t('app.users.reset_hint', { name: user.username }),
         });
+        done = true;
       } catch (err) {
         if (err.code !== 'step_up_required') line.textContent = err.message;
-        return;
       }
-      closeReset();
-      say(t('app.users.reset_done', { name: user.username }));
     });
+    if (!done) return;
+    closeReset();
+    say(t('app.users.reset_done', { name: user.username }));
   }
 
   // POST /register answers a page: a redirect once the account exists, else the
@@ -211,9 +252,7 @@
 
   list.addEventListener('change', (ev) => {
     if (!ev.target.matches('[data-user-role]')) return;
-    const id = Number(ev.target.closest('[data-user]').dataset.user);
-    const user = users.find((u) => u.id === id);
-    rowOf(id).querySelector('[data-user-do="role"]').disabled = ev.target.value === user.role;
+    setControls(Number(ev.target.closest('[data-user]').dataset.user));
   });
 
   list.addEventListener('click', (ev) => {

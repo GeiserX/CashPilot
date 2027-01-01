@@ -155,3 +155,185 @@ def test_nobody_else_gets_the_card_or_the_api(browser, demo_url):  # noqa: F811
     form = {"username": "sneaky", "password": FIRST, "password_confirm": FIRST}
     assert guest.request.post(f"{demo_url}/register", form=form, headers=same).status == 403
     guest.context.close()
+
+
+def _hold(page, pattern, method):
+    """Keep back every request of this kind. The list fills as they arrive."""
+    held = []
+    page.route(pattern, lambda r: held.append(r) if r.request.method == method else r.continue_())
+    return held
+
+
+def _until(page, held, count=1):
+    for _ in range(100):
+        if len(held) >= count:
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError(f"{len(held)} of {count} requests arrived")
+
+
+def _press_again(row, role):
+    """Pick a role and press Change role at once. A button that is off ignores the press."""
+    row.evaluate(
+        """(el, role) => {
+          const pick = el.querySelector('select');
+          pick.value = role;
+          pick.dispatchEvent(new Event('change', { bubbles: true }));
+          el.querySelector('[data-user-do="role"]').click();
+        }""",
+        role,
+    )
+
+
+def _roles(page, url):
+    return {u["username"]: u["role"] for u in page.request.get(f"{url}/api/users").json()}
+
+
+def _controls(row):
+    return row.evaluate("el => [...el.querySelectorAll('select, button')].map(c => c.disabled)")
+
+
+def test_a_second_role_change_waits_for_the_first(browser, demo_url):  # noqa: F811
+    page = _sign_in(browser, demo_url)
+    _settings(page, demo_url)
+    _add(page, "robin")
+    _says(page, "robin was added")
+    row = _row(page, "robin")
+    held = _hold(page, "**/api/users/*", "PATCH")
+    _press_again(row, "writer")
+    _until(page, held)
+    _press_again(row, "owner")
+    # Another action draws the list again: this row stays off.
+    _add(page, "sasha")
+    _says(page, "sasha was added")
+    _press_again(row, "owner")
+    page.wait_for_timeout(300)
+    assert len(held) == 1
+    assert _controls(row) == [True] * 4
+    assert _controls(_row(page, "sasha")) == [False, True, False, False]
+
+    held[0].continue_()
+    _says(page, "robin now has the role writer")
+    assert _roles(page, demo_url)["robin"] == "writer"
+    assert row.locator("select").input_value() == "writer"
+    assert _controls(row) == [False, True, False, False]
+    page.context.close()
+
+
+def test_a_failed_role_change_shows_the_role_the_server_has(browser, demo_url):  # noqa: F811
+    page = _sign_in(browser, demo_url)
+    _settings(page, demo_url)
+    _add(page, "toni")
+    _says(page, "toni was added")
+    row = _row(page, "toni")
+    select = row.locator("select")
+    held = _hold(page, "**/api/users/*", "PATCH")
+
+    def change(role):
+        held.clear()
+        select.select_option(role)
+        row.get_by_role("button", name="Change role").click()
+        _until(page, held)
+        assert _controls(row) == [True] * 4
+        return held.pop()
+
+    def settled(role):
+        row.locator("select:enabled").wait_for()
+        assert select.input_value() == role == _roles(page, demo_url)["toni"]
+        assert _controls(row) == [False, True, False, False]
+        assert page.evaluate("document.activeElement.matches('[data-user-role]')")
+
+    def prompted():
+        # The prompt takes the focus a moment after it opens.
+        page.locator("#stepup-password:focus").wait_for()
+
+    def refuse(route, error, message):
+        route.fulfill(status=403, json={"detail": {"error": error, "message": message}})
+
+    change("writer").abort()
+    _says(page, "etwork")
+    settled("viewer")
+
+    change("writer").fulfill(status=403, json={"detail": "Not allowed here"})
+    _says(page, "Not allowed here")
+    settled("viewer")
+
+    # The password prompt closed without an answer: no message, the old role.
+    refuse(change("owner"), "step_up_required", "Enter your password to continue.")
+    prompted()
+    assert _controls(row) == [True] * 4
+    page.click("#stepup-cancel")
+    settled("viewer")
+    assert page.inner_text("#users-status") == ""
+
+    # The own password is wrong.
+    refuse(change("owner"), "step_up_required", "Enter your password to continue.")
+    prompted()
+    page.fill("#stepup-password", "wrong")
+    page.click("#stepup-submit")
+    _until(page, held)
+    assert _controls(row) == [True] * 4
+    refuse(held.pop(), "step_up_failed", "That password is wrong")
+    _says(page, "That password is wrong")
+    settled("viewer")
+
+    # The change arrived, only its answer was lost: the list shows the new role.
+    lost = change("writer")
+    lost.fetch()
+    lost.abort()
+    settled("writer")
+    page.context.close()
+
+
+def test_a_second_password_or_delete_waits_for_the_first(browser, demo_url):  # noqa: F811
+    page = _sign_in(browser, demo_url)
+    _settings(page, demo_url)
+    _add(page, "kim")
+    _says(page, "kim was added")
+    row = _row(page, "kim")
+
+    def type_password(password):
+        page.fill("#user-pw", password)
+        page.fill("#user-pw2", password)
+        page.press("#user-pw2", "Enter")
+
+    held = _hold(page, "**/api/users/*/password", "POST")
+    toggle = row.get_by_role("button", name="Reset password")
+    toggle.click()
+    type_password(SECOND)
+    _until(page, held)
+    # Closing and opening the form again must not give a second button.
+    page.keyboard.press("Escape")
+    toggle.evaluate("b => b.click()")
+    assert row.locator("form").count() == 1
+    assert row.locator("form button:enabled").count() == 0
+    page.press("#user-pw2", "Enter")
+    page.wait_for_timeout(300)
+    assert len(held) == 1
+    held.pop().abort()
+    row.locator("form [role=alert]", has_text="etwork").wait_for()
+    assert page.input_value("#user-pw") == SECOND
+    page.press("#user-pw2", "Enter")
+    _until(page, held)
+    held.pop().continue_()
+    _says(page, "kim has a new password")
+    assert page.evaluate("document.activeElement.textContent") == "Reset password"
+    _sign_in(browser, demo_url, "kim", SECOND).context.close()
+
+    held = _hold(page, "**/api/users/*", "DELETE")
+    row.get_by_role("button", name="Delete user").click()
+    page.locator("#ask-dialog [data-ask=yes]").click()
+    _until(page, held)
+    _add(page, "lou")
+    _says(page, "lou was added")
+    assert _controls(row) == [True] * 4
+    held.pop().abort()
+    _says(page, "etwork")
+    assert _controls(row) == [False, True, False, False]
+    row.get_by_role("button", name="Delete user").click()
+    page.locator("#ask-dialog [data-ask=yes]").click()
+    _until(page, held)
+    held.pop().continue_()
+    _says(page, "kim was deleted")
+    assert row.count() == 0
+    page.context.close()
