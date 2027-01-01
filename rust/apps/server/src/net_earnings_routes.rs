@@ -688,3 +688,44 @@ fn review_only_empty_cpu_is_zero() {
     assert_eq!(cpu_reading(&json!("")).unwrap(), Some(0.0));
     assert!(cpu_reading(&json!("  ")).is_err());
 }
+
+#[test]
+fn external_device_watts_follow_the_mining_category_or_gpu_requirement() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) =
+        ServerStore::open(dir.path(), cashpilot_store_server::OpenOptions::default()).unwrap();
+    let catalog = live_routes::load_catalog();
+    let mut net = build_net_snapshot(&store, &LiveRates::default(), None, 30).unwrap();
+    for svc in catalog.services() {
+        let slug = svc.slug();
+        net.services.get_mut(slug).unwrap().external = true;
+        net.earned.insert(slug.into(), NetEarning::default());
+        net.config
+            .insert(format!("power_device_{slug}_watts"), "200".into());
+    }
+    let report = net.summarise(30);
+    assert_eq!(report.services.len(), catalog.services().len());
+    for row in report.services {
+        let svc = catalog.get(&row.platform).unwrap();
+        assert_eq!(
+            row.watts_source == Some("entered"),
+            svc.category() == "mining" || svc.data()["requirements"]["gpu"] == true,
+            "{}",
+            row.platform
+        );
+    }
+    net.services.get_mut("kryptex-pearl").unwrap().gpu = false;
+    net.services
+        .get_mut("kryptex-pearl")
+        .unwrap()
+        .mining_category = false;
+    assert_ne!(
+        net.summarise(30)
+            .services
+            .iter()
+            .find(|r| r.platform == "kryptex-pearl")
+            .unwrap()
+            .watts_source,
+        Some("entered")
+    );
+}

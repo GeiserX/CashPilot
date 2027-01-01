@@ -5227,3 +5227,51 @@ async fn failed_recovered_asides_write_and_removal_blocks_mount_reuse() {
     );
     handle.abort();
 }
+
+#[tokio::test]
+async fn proxyrack_runs_the_catalog_start_under_docker_init() {
+    let tmp = tempfile::tempdir().unwrap();
+    let docker_state = Arc::new(Mutex::new(FakeDockerState::new()));
+    let (docker, handle) = spawn_fake_docker(docker_state.clone()).await;
+    let state = make_worker_state(docker, tmp.path());
+    let spec = state.catalog.get("proxyrack").unwrap().data()["docker"].clone();
+    let router = build_worker_router_with_state(state);
+    let (status, body) = post_deploy(
+        &router,
+        "/api/containers/proxyrack/deploy-checked",
+        json!({"image":spec["image"],"expected_container":"none"}),
+    )
+    .await;
+    handle.abort();
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let guard = docker_state.lock().unwrap();
+    let created = &guard.create_bodies["cashpilot-proxyrack"];
+    assert_eq!(created["Entrypoint"], spec["entrypoint"]);
+    assert_eq!(created["Entrypoint"][0], "/bin/bash");
+    assert_eq!(created["Entrypoint"][1], "-c");
+    assert_eq!(created["HostConfig"]["Init"], true);
+}
+
+#[test]
+fn gpu_miners_request_one_nvidia_device_without_rocm() {
+    use cashpilot_worker::gpu::spec_of;
+    let catalog =
+        cashpilot_catalog::Catalog::load(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../services"))
+            .unwrap();
+    let expected = json!({"vendor":"nvidia","count":1,"rocm":false});
+    for slug in [
+        "srbminer-multi",
+        "kryptex-pearl",
+        "kryptex-quantus",
+        "kryptex-ravencoin",
+        "kryptex-ergo",
+        "kryptex-xelis",
+        "kryptex-quai",
+    ] {
+        let svc = catalog.get(slug).unwrap().data();
+        assert_eq!(spec_of(Some(svc)).unwrap().to_json(), expected, "{slug}");
+    }
+    let mut bad = catalog.get("kryptex-pearl").unwrap().data().clone();
+    bad["docker"]["gpu"]["count"] = json!(2);
+    assert!(spec_of(Some(&bad)).is_none());
+}

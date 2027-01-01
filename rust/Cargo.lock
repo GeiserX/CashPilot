@@ -3015,6 +3015,7 @@ dependencies = [
  "cashpilot-lan-fence",
  "cashpilot-server",
  "cashpilot-server-auth",
+ "cashpilot-server-jobs",
  "cashpilot-socket-policy",
  "cashpilot-store-server",
  "cashpilot-store-worker",

@@ -1,4 +1,4 @@
-"""Tests for cash-out links, payout_verified schema/rendering, and check_referral_terms.py."""
+"""Offline checks for check_referral_terms.py."""
 
 from __future__ import annotations
 
@@ -8,10 +8,6 @@ import sys
 from pathlib import Path
 
 import httpx
-import pytest
-from jinja2 import ChoiceLoader, DictLoader, Environment, FileSystemLoader
-
-from app import catalog
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -19,101 +15,6 @@ _crt_spec = importlib.util.spec_from_file_location("check_referral_terms", ROOT 
 crt = importlib.util.module_from_spec(_crt_spec)
 sys.modules["check_referral_terms"] = crt
 _crt_spec.loader.exec_module(crt)
-
-
-class TestPayoutVerifiedValidation:
-    @pytest.mark.parametrize(
-        "value",
-        [
-            {"quarter": "2026-Q1", "method": "crypto"},
-            {"quarter": "2026-Q4", "method": "fiat"},
-            {"quarter": "2027-Q2", "method": "crypto"},
-        ],
-    )
-    def test_valid_payout_verified(self, value):
-        assert catalog.validate_payout_verified(value, "example.yml") == []
-
-    @pytest.mark.parametrize(
-        "bad",
-        [
-            "2026-Q4",
-            None,
-            {"quarter": "2026-Q4"},
-            {"method": "crypto"},
-            {"quarter": "2026-Q5", "method": "crypto"},
-            {"quarter": "2026-11", "method": "crypto"},
-            {"quarter": "2026-Q4", "method": "paypal"},
-            {"quarter": "2026-Q4", "method": "crypto", "amount": "$20"},
-            {"quarter": "2026-Q4", "method": "crypto", "tx_hash": "0xdeadbeef"},
-            {"quarter": "2026-Q4", "method": "fiat", "usd": 15.5},
-        ],
-    )
-    def test_rejects_invalid_or_sensitive_fields(self, bad):
-        errors = catalog.validate_payout_verified(bad, "example.yml")
-        assert errors, f"Expected validation error for {bad!r}"
-
-
-class TestPayoutVerifiedRendering:
-    def test_service_detail_renders_last_confirmed_payout(self):
-        env = Environment(
-            loader=ChoiceLoader(
-                [
-                    DictLoader({"base.html": "{% block content %}{% endblock %}"}),
-                    FileSystemLoader(str(ROOT / "app" / "templates")),
-                ]
-            ),
-            autoescape=True,
-        )
-        en = json.loads((ROOT / "app" / "i18n" / "en.json").read_text(encoding="utf-8"))
-
-        def _t(key: str, **kwargs: object) -> str:
-            text = en[key]
-            for k, v in kwargs.items():
-                text = text.replace("{" + k + "}", str(v))
-            return text
-
-        env.globals["t"] = _t
-        env.globals["csp_nonce"] = lambda _req: "test-nonce"
-
-        tmpl = env.get_template("service_detail.html")
-        svc = {
-            "name": "ExampleNet",
-            "slug": "examplenet",
-            "category": "bandwidth",
-            "status": "active",
-            "description": "Test service",
-            "payment": {"methods": ["crypto"], "minimum_payout": "$5", "frequency": "On request"},
-            "payout_verified": {"quarter": "2026-Q4", "method": "crypto"},
-            "platforms": ["docker"],
-        }
-        html = tmpl.render(service=svc, request=None)
-        assert "Last confirmed payout" in html
-        assert "2026-Q4 (crypto)" in html
-
-    def test_service_detail_modal_shows_last_confirmed_payout(self):
-        # The live detail view is the catalog modal renderServiceDetail builds;
-        # service_detail.html has no route yet, so the modal must carry the row.
-        app_js = (ROOT / "app" / "static" / "js" / "app.js").read_text(encoding="utf-8")
-        modal = app_js.split("function renderServiceDetail", 1)[1].split("\n  function ", 1)[0]
-        assert "svc.payout_verified" in modal
-        assert "service_detail.payout_verified_label" in modal
-        assert "service_detail.payout_method." in modal
-
-
-class TestCashOutGuideLinks:
-    def test_app_js_and_payouts_html_target_cashpilot_club_anchors(self):
-        app_js = (ROOT / "app" / "static" / "js" / "app.js").read_text(encoding="utf-8")
-        payouts_html = (ROOT / "app" / "templates" / "payouts.html").read_text(encoding="utf-8")
-        assert "https://cashpilot.club/cash-out/#token-" in app_js
-        assert "https://cashpilot.club/cash-out/#token-" in payouts_html
-        # Only the rows the deployed guide has (id="token-<lowercase>"): a
-        # link to a missing anchor opens the page without reaching a row.
-        for token in ("BTC", "GRASS", "KAS", "MYST", "SC", "STORJ", "XMR"):
-            assert f"'{token}'" in app_js
-            assert f"{token}: 1" in payouts_html
-        for token in ("ETH", "SOL", "USDT", "USDC", "TON"):
-            assert f"'{token}'" not in app_js.split("CASHOUT_TOKENS")[1].split("])")[0]
-            assert f"{token}: 1" not in payouts_html
 
 
 class TestCheckReferralTerms:

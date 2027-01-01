@@ -51,8 +51,8 @@
 #   account: (optional) false when the provider has no account to sign up for
 #            (a permissionless node, an identity that is only a wallet). The UI
 #            then labels signup_url "Visit", never "Sign Up". Absent means an
-#            account is needed. tests/test_catalog_account.py checks the setup
-#            card text for statements that there is no account.
+#            account is needed. rust/tools-catalog/tests/facts.rs checks the
+#            setup card text for statements that there is no account.
 #   account_fields: (optional) the collector sign-in fields that put a deployment
 #            on the user's account, for a provider whose node runs before it is on
 #            one (a MystNodes node is claimed on mystnodes.com later). Each name is
@@ -446,7 +446,7 @@
 #   notes: ""  how earnings vary. Never state typical earnings: no money amount per hour, day,
 #             month or year, and no typical, average or estimated amount. Such figures go stale.
 #             Per-unit rates ($/GB), minimums, fees and hardware prices are fine.
-#             Applies to every text field (tests/test_catalog_no_typical_earnings.py).
+#             Applies to every text field (rust/tools-catalog/tests/facts/earnings.rs).
 
 # cashout:
 #   method: redirect | api | manual | auto
