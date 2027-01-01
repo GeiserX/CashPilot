@@ -371,7 +371,7 @@ fn load_worker_key(data_dir: &Path) -> Result<Option<WorkerKey>, WorkerStoreErro
     if !path.exists() {
         return Ok(None);
     }
-    let raw = read_key_file(&path).map_err(|e| io::Error::other(e.to_string()))?;
+    let raw = read_key_file(&path).map_err(|e| unreadable(&path, io::Error::other(e)))?;
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         Ok(None)
@@ -388,7 +388,7 @@ fn load_or_create_client_id(
 ) -> Result<(String, bool), WorkerStoreError> {
     let path = data_dir.join(WORKER_ID_FILENAME);
     if path.is_file() {
-        let existing = fs::read_to_string(&path)?;
+        let existing = fs::read_to_string(&path).map_err(|e| unreadable(&path, e))?;
         let trimmed = existing.trim();
         if !trimmed.is_empty() {
             return Ok((trimmed.to_owned(), false));
@@ -442,6 +442,18 @@ fn validate_marker_name(name: &str) -> Result<(), WorkerStoreError> {
     Ok(())
 }
 
+/// The start stops at a file it cannot read, so the error names the file and the repair.
+fn unreadable(path: &Path, e: io::Error) -> io::Error {
+    let path = path.display();
+    io::Error::new(
+        e.kind(),
+        format!(
+            "{path} cannot be read ({e}). Give the worker read access to this file, or put back a \
+             copy of it from a backup, then start the worker again"
+        ),
+    )
+}
+
 /// Hex SHA-256 over each sealed file's name and state: absent, a symlink and its target, or a
 /// regular file and its bytes. Only reads files, so it never changes a database or its WAL.
 fn live_seal(data_dir: &Path) -> io::Result<String> {
@@ -452,13 +464,14 @@ fn live_seal(data_dir: &Path) -> io::Result<String> {
         let path = data_dir.join(name);
         match fs::symlink_metadata(&path) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => hasher.update(b"-"),
-            Err(e) => return Err(e),
+            Err(e) => return Err(unreadable(&path, e)),
             Ok(meta) if meta.file_type().is_symlink() => {
                 hasher.update(b"L");
-                hasher.update(fs::read_link(&path)?.as_os_str().as_encoded_bytes());
+                let target = fs::read_link(&path).map_err(|e| unreadable(&path, e))?;
+                hasher.update(target.as_os_str().as_encoded_bytes());
             }
             Ok(meta) if meta.is_file() => {
-                let bytes = fs::read(&path)?;
+                let bytes = fs::read(&path).map_err(|e| unreadable(&path, e))?;
                 hasher.update(b"F");
                 hasher.update((bytes.len() as u64).to_le_bytes());
                 hasher.update(&bytes);
@@ -556,9 +569,14 @@ pub fn reseal_existing(data_dir: &Path) {
     }
 }
 
+/// Writes nothing when the seal is right already, so an ordinary restart needs no free space.
 fn write_seal(data_dir: &Path, seal: &str) -> Result<(), WorkerStoreError> {
     let path = data_dir.join("backups").join(seal);
-    atomic_write_synced(&path, live_seal(data_dir)?.as_bytes(), 0o600)?;
+    let now = live_seal(data_dir)?;
+    if fs::read_to_string(&path).is_ok_and(|recorded| recorded.trim() == now) {
+        return Ok(());
+    }
+    atomic_write_synced(&path, now.as_bytes(), 0o600)?;
     Ok(())
 }
 
