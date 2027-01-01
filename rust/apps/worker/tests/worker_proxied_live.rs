@@ -68,6 +68,7 @@ struct FakeDockerState {
     fail_put_archive: Option<(u16, String)>,
     fail_start_status: Option<(u16, String)>,
     fail_remove_contains: Option<String>,
+    fail_stop_contains: Option<String>,
     default_ready_json: Option<String>,
     ready_never: bool,
     pull_delay: Option<Duration>,
@@ -584,6 +585,7 @@ async fn fake_stop_container(
 ) -> Response {
     let mut s = st.lock().unwrap();
     s.call_log.push(format!("POST /containers/{id}/stop"));
+    let refused = s.fail_stop_contains.clone();
     let Some(c) = s.find_by_id_or_name_mut(&id) else {
         return (
             StatusCode::NOT_FOUND,
@@ -591,6 +593,13 @@ async fn fake_stop_container(
         )
             .into_response();
     };
+    if refused.is_some_and(|needle| c.name.contains(&needle)) {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"message": "the stop timed out"})),
+        )
+            .into_response();
+    }
     c.status = "exited".to_owned();
     c.stop_seconds = query.get("t").and_then(|t| t.parse().ok());
     StatusCode::NO_CONTENT.into_response()
@@ -2629,4 +2638,212 @@ async fn the_sweep_leaves_a_test_tunnel_of_a_running_test_alone() {
     assert_eq!(swept, ["cashpilot-tunnel-test-old"]);
     let s = docker.lock().unwrap();
     assert_eq!(s.containers.keys().collect::<Vec<_>>(), ["new"]);
+}
+
+/// The heartbeat starts a stopped copy again when it finds it beside a ready tunnel.
+#[tokio::test]
+async fn a_stop_takes_the_tunnel_first_and_is_not_undone_when_it_fails_halfway() {
+    for refused in [
+        None,
+        Some("cashpilot-tunnel-p7"),
+        Some("cashpilot-honeygain-p7"),
+    ] {
+        let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+        let host = spawn_fake_docker(docker.clone()).await;
+        let dir = TempDir::new().unwrap();
+        let (_state, router) = make_worker(&host, &dir).await;
+        let earner = deploy_honeygain(&router).await;
+        let tunnel = {
+            let mut s = docker.lock().unwrap();
+            s.call_log.clear();
+            s.fail_stop_contains = refused.map(str::to_owned);
+            let tunnel = s.find_by_id_or_name("cashpilot-tunnel-p7").unwrap();
+            tunnel.id.clone()
+        };
+        let stop = "/api/proxied/honeygain/7/stop";
+        let (status, body) = send_json(&router, Method::POST, stop, None, None).await;
+        assert_eq!(
+            status == StatusCode::OK,
+            refused.is_none(),
+            "{refused:?}: {body}"
+        );
+        let s = docker.lock().unwrap();
+        let at = |id: &str| {
+            let call = format!("POST /containers/{id}/stop");
+            s.call_log.iter().position(|seen| *seen == call)
+        };
+        if refused.is_none() {
+            assert!(at(&tunnel).unwrap() < at(&earner).unwrap());
+        }
+        let up = |id: &str| s.containers[id].status == "running";
+        let held = std::fs::read_to_string(dir.path().join(".proxied_held")).unwrap_or_default();
+        assert!(
+            held.contains("cashpilot-honeygain-p7") || !up(&tunnel) || up(&earner),
+            "{refused:?}: the heartbeat would start the copy again"
+        );
+    }
+}
+
+/// A daemon repeats the settings it refuses, and those can hold the login of the proxy.
+#[tokio::test]
+async fn a_refusal_of_docker_never_shows_the_login_of_the_proxy() {
+    let said = "bad mount socks5://u1:s3cr3t-pass@198.51.100.10:1080";
+    for wanted in [StatusCode::CONFLICT, StatusCode::INTERNAL_SERVER_ERROR] {
+        let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+        docker.lock().unwrap().fail_create_status = Some((wanted.as_u16(), said.to_owned()));
+        let host = spawn_fake_docker(docker.clone()).await;
+        let dir = TempDir::new().unwrap();
+        let (_state, router) = make_worker(&host, &dir).await;
+        let proxy = json!({
+            "kind": "socks5",
+            "host": "proxy.example.test",
+            "port": 1080,
+            "username": "u1",
+            "password": "s3cr3t-pass"
+        });
+        for (path, sent) in [
+            ("/api/proxy-test", json!({"proxy": proxy})),
+            (
+                "/api/proxied/honeygain/7/deploy",
+                json!({
+                    "earner": {"image": "honeygain/honeygain:latest"},
+                    "proxy": proxy,
+                    "expected_container": "none"
+                }),
+            ),
+        ] {
+            let (status, body) =
+                send_json(&router, Method::POST, path, Some(sent), Some("en")).await;
+            assert!(
+                status.is_client_error() || status.is_server_error(),
+                "{path}: {body}"
+            );
+            assert!(!body.to_string().contains("s3cr3t-pass"), "{path}: {body}");
+        }
+    }
+}
+
+/// The buttons of a service act on its direct container only, and the buttons of a proxied
+/// copy only on a container with the labels of that copy.
+#[tokio::test]
+async fn a_button_never_acts_on_a_container_of_something_else() {
+    let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+    let host = spawn_fake_docker(docker.clone()).await;
+    let dir = TempDir::new().unwrap();
+    let (_state, router) = make_worker(&host, &dir).await;
+    let earner = deploy_honeygain(&router).await;
+    docker.lock().unwrap().call_log.clear();
+    for button in ["stop", "restart", "start"] {
+        let path = format!("/api/containers/honeygain/{button}");
+        let (status, body) = send_json(&router, Method::POST, &path, None, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}: {body}");
+    }
+    // The name of the copy on a container of another service.
+    docker
+        .lock()
+        .unwrap()
+        .containers
+        .get_mut(&earner)
+        .unwrap()
+        .labels
+        .insert("cashpilot.service".to_owned(), "other".to_owned());
+    for button in ["stop", "start"] {
+        let path = format!("/api/proxied/honeygain/7/{button}");
+        let (status, body) = send_json(&router, Method::POST, &path, None, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}: {body}");
+    }
+    let s = docker.lock().unwrap();
+    assert!(s.call_log.is_empty(), "{:?}", s.call_log);
+}
+
+#[tokio::test]
+async fn the_buttons_of_a_copy_wait_for_a_deploy_through_the_same_proxy() {
+    let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+    let host = spawn_fake_docker(docker.clone()).await;
+    let dir = TempDir::new().unwrap();
+    let (state, router) = make_worker(&host, &dir).await;
+    deploy_honeygain(&router).await;
+    for (method, path) in [
+        (Method::POST, "/api/proxied/honeygain/7/stop"),
+        (Method::POST, "/api/proxied/honeygain/7/start"),
+        (Method::DELETE, "/api/proxied/honeygain/7"),
+    ] {
+        docker.lock().unwrap().call_log.clear();
+        let lock = state.proxied.proxy_lock(7);
+        let deploy = lock.lock().await;
+        let router = router.clone();
+        let button =
+            tokio::spawn(async move { send_json(&router, method, path, None, None).await });
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(!button.is_finished(), "{path} did not wait");
+        let calls = docker.lock().unwrap().call_log.clone();
+        assert!(calls.is_empty(), "{path}: {calls:?}");
+        drop(deploy);
+        let (status, body) = button.await.unwrap();
+        assert_eq!(status, StatusCode::OK, "{path}: {body}");
+    }
+}
+
+/// An older worker's stop left no note, so a copy with its own tunnel that is down was
+/// stopped by its owner, and the traffic limit must not start it again.
+#[tokio::test]
+async fn a_stop_says_whether_a_copy_with_its_own_tunnel_was_running() {
+    for (earner, tunnel, was_held, expected) in [
+        ("running", "running", false, true),
+        ("exited", "running", false, true),
+        ("exited", "exited", false, false),
+        ("exited", "exited", true, false),
+    ] {
+        let docker = Arc::new(Mutex::new(FakeDockerState::new()));
+        for (id, name, status, role) in [
+            ("aaa", "cashpilot-honeygain-p7", earner, None),
+            (
+                "bbb",
+                "cashpilot-tunnel-honeygain-p7",
+                tunnel,
+                Some("tunnel"),
+            ),
+        ] {
+            let mut labels = BTreeMap::from([
+                ("cashpilot.managed".to_owned(), "true".to_owned()),
+                ("cashpilot.service".to_owned(), "honeygain".to_owned()),
+                ("cashpilot.proxy".to_owned(), "7".to_owned()),
+            ]);
+            if let Some(role) = role {
+                labels.insert("cashpilot.role".to_owned(), role.to_owned());
+            }
+            let made = FakeContainer {
+                id: id.to_owned(),
+                name: name.to_owned(),
+                status: status.to_owned(),
+                created: "2026-12-23T00:00:00Z".to_owned(),
+                started_at: "2026-12-23T12:00:00Z".to_owned(),
+                labels,
+                host_config: match role {
+                    None => json!({"NetworkMode": "container:bbb"}),
+                    Some(_) => json!({"RestartPolicy": {"Name": "no"}}),
+                },
+                ..FakeContainer::default()
+            };
+            docker
+                .lock()
+                .unwrap()
+                .containers
+                .insert(id.to_owned(), made);
+        }
+        let host = spawn_fake_docker(docker.clone()).await;
+        let dir = TempDir::new().unwrap();
+        if was_held {
+            let note = dir.path().join(".proxied_held");
+            std::fs::write(note, "cashpilot-honeygain-p7\n").unwrap();
+        }
+        let (_state, router) = make_worker(&host, &dir).await;
+        let stop = "/api/proxied/honeygain/7/stop";
+        let (status, body) = send_json(&router, Method::POST, stop, None, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            body["was_running"], expected,
+            "{earner} {tunnel} {was_held}: {body}"
+        );
+    }
 }
