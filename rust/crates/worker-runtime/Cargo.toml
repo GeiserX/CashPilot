@@ -17,7 +17,7 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
-tokio = { version = "1", features = ["net", "time", "rt", "sync"] }
+tokio = { version = "1", features = ["net", "time", "rt", "sync", "io-util"] }
 url = "2"
 
 [dev-dependencies]

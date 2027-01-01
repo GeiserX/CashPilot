@@ -5,6 +5,7 @@
 pub mod docker;
 pub mod owner_migrate;
 pub mod runtime;
+pub mod viewer;
 
 pub use docker::{
     DEFAULT_DOCKER_HOST, DEFAULT_TIMEOUT, DockerClient, DockerEndpoint, DockerError,
@@ -17,3 +18,4 @@ pub use runtime::{
     WorkerRuntimeError, default_digest_path_for_endpoint, digest_path_for_endpoint, is_ours,
     pending_owner_migration,
 };
+pub use viewer::{ExecOutput, ExecStream};
