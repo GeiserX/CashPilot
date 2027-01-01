@@ -52,6 +52,8 @@ pub enum SpecError {
     Memory,
     #[error("only a browser container may use its own system call filter")]
     BrowserProfileElsewhere,
+    #[error("the request to Docker names {0} twice, in different case")]
+    NamedTwice(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -188,7 +190,7 @@ pub fn refuse_browser_profile(body: &Value) -> Result<(), SpecError> {
 
 /// The value Docker reads for `name`. Docker takes a key in any case, so two spellings of one
 /// key are refused: nobody can say which one counts.
-fn docker_field<'a>(object: &'a Value, name: &str) -> Result<Option<&'a Value>, SpecError> {
+pub fn docker_field<'a>(object: &'a Value, name: &str) -> Result<Option<&'a Value>, SpecError> {
     // Upper case first: Go also folds letters such as `\u{17f}`, an old form of `s`.
     let fold = |key: &str| -> String {
         key.chars()
@@ -204,7 +206,7 @@ fn docker_field<'a>(object: &'a Value, name: &str) -> Result<Option<&'a Value>, 
         .filter(|(key, _)| fold(key) == wanted)
         .map(|(_, value)| value);
     match (found.next(), found.next()) {
-        (_, Some(_)) => Err(SpecError::BrowserProfileElsewhere),
+        (_, Some(_)) => Err(SpecError::NamedTwice(name.to_owned())),
         (one, None) => Ok(one),
     }
 }

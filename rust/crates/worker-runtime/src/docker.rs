@@ -188,13 +188,17 @@ impl std::error::Error for DockerError {}
 /// other container. The socket proxy allows them and cannot tell which image they are for.
 fn refuse_browser_rights(path: &str, body: &Value) -> Result<(), DockerError> {
     let refused = |why: String| Err(DockerError::Protocol(why));
+    let field = |name: &str| {
+        cashpilot_browser_runtime::docker_field(body, name)
+            .map_err(|err| DockerError::Protocol(err.to_string()))
+    };
     let path = path.split('?').next().unwrap_or(path);
     if path.ends_with("/containers/create") {
         if let Err(err) = cashpilot_browser_runtime::refuse_browser_profile(body) {
             return refused(err.to_string());
         }
         let label = cashpilot_browser_runtime::LABEL_BROWSER;
-        if body["Labels"].get(label).is_some() {
+        if field("Labels")?.is_some_and(|labels| labels.get(label).is_some()) {
             return refused(format!("only a browser gets the label {label}"));
         }
     }
@@ -203,9 +207,9 @@ fn refuse_browser_rights(path: &str, body: &Value) -> Result<(), DockerError> {
             .rsplit('/')
             .next()
             .unwrap_or_default();
-        let words = match &body["Cmd"] {
-            Value::Array(words) => words.iter().filter_map(Value::as_str).collect(),
-            other => Vec::from_iter(other.as_str()),
+        let words = match field("Cmd")? {
+            Some(Value::Array(words)) => words.iter().filter_map(Value::as_str).collect(),
+            other => Vec::from_iter(other.and_then(Value::as_str)),
         };
         if words.iter().any(|word| word.contains(viewer)) {
             return refused("only a browser's viewer runs the viewer command".into());

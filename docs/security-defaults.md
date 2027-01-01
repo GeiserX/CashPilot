@@ -292,6 +292,11 @@ the worker an image delete and gives it no list of the host's images, so
 CashPilotClub cannot remove old images for you
 ([cleaning up old images](getting-started.md#cleaning-up-old-images)).
 
+**What the proxy cannot tie to one container.** A [browser](browser-desktops.md)
+needs a wider system call filter and a command for its screen. The proxy allows
+both for every container that this worker creates, because its rules cannot name one
+container or image. The worker is what keeps them from the other containers.
+
 **Keep allowed host paths separate.** The proxy refuses privileged containers,
 mounts of `/` or the socket and capabilities outside the allowlist.
 Owner labels prevent the worker from joining an unrelated container's
