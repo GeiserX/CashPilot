@@ -604,7 +604,9 @@ async fn a_paired_worker_obeys_only_its_server_s_key_pair() {
         let post = anonymous.post(&url).send().await.unwrap();
         assert_ne!(post.status(), 200);
     }
-    assert!(!format!("{:?}", worker.state).contains(&worker.bearer()));
+    let runtime = worker.state.heartbeat_state.lock().unwrap();
+    let text = format!("{:?}", *runtime);
+    assert!(!text.contains(&worker.bearer()) && !text.contains("PRIVATE KEY"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

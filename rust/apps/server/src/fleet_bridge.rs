@@ -2126,6 +2126,7 @@ mod tests {
                     "[]",
                     "[]",
                     "{}",
+                    None,
                 )
             })
             .expect("first bootstrap enroll must succeed");
@@ -2143,6 +2144,7 @@ mod tests {
                     "[]",
                     "[]",
                     "{}",
+                    None,
                 )
             })
             .expect("concurrent second bootstrap enroll must reuse pending key");
@@ -2189,6 +2191,7 @@ mod tests {
                 "[]",
                 "[]",
                 "{}",
+                None,
             )
         });
         assert!(matches!(after_confirm, Err(PersistErr::Unauthorized(_))));
@@ -2209,6 +2212,7 @@ mod tests {
                     "[]",
                     "[]",
                     "{}",
+                    None,
                 )
             })
             .expect("first fresh enroll must succeed");
@@ -2226,6 +2230,7 @@ mod tests {
                     "[]",
                     "[]",
                     "{}",
+                    None,
                 )
             })
             .expect("concurrent second fresh enroll must reuse pending key");

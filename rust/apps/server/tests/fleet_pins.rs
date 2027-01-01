@@ -12,7 +12,6 @@ use std::{
 use axum::{Router, body::Body, http::Request, routing::get};
 use cashpilot_config::secrets::Secret;
 use cashpilot_fleet_tls::{
-    UI_PIN_FILE,
     identity::{Identity, load_identity},
     listener::FleetListener,
     parse_endpoint_id,
