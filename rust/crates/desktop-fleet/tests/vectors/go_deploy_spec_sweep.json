@@ -14,7 +14,7 @@
   },
   {
     "slug": "antgain",
-    "source_sha256": "7134f8793c1bd7994827218a71abc7d6b107c915b7c77729f8b016d61083802a",
+    "source_sha256": "60fa4f227e6f92a6177c21301574eb3a68474909d8749872eb18e14282762a79",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -190,7 +190,7 @@
   },
   {
     "slug": "capacloud",
-    "source_sha256": "02c92981ede1610a71e01af81ba12296211f3b29660c260ed8353eeb44fa88d8",
+    "source_sha256": "c1b40b6318e81a2e41f746401f1ef84aba44ee7970da0dcd653d669c2c5e856d",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -270,7 +270,7 @@
   },
   {
     "slug": "earnfm",
-    "source_sha256": "9aee84c25625da8b702f0f4a8d1f63ec5eb15284022e17427e30cd3ec6860c75",
+    "source_sha256": "9907e9177544d6a6dc84761935a92fe327c7533f65c1a90720538df4376c9bdd",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -404,7 +404,7 @@
   },
   {
     "slug": "herominers-prl",
-    "source_sha256": "4ddb9e0fd2d1fa443625d9c81854c4d834ebbe11c6775f14e22adddc72f1aac0",
+    "source_sha256": "2f91c98d91f839312fc459f367e3acde93d5045ff3997684ef07825262ad903f",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -417,7 +417,7 @@
   },
   {
     "slug": "herominers-quantus",
-    "source_sha256": "89d183e9779c5f11882bddb88dd68d2cb75b2791cb15b11bd0b82987386ca980",
+    "source_sha256": "8d9099740a7dc27ab38cdc79ba28d67148302fd8b713c72ec24015a2d912c2f3",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -541,7 +541,7 @@
   },
   {
     "slug": "kryptex-etc",
-    "source_sha256": "e43b57c4620979aca7c5b392928f96cad19b8db6c927c434745be63d5bb142fa",
+    "source_sha256": "64d3a9638596f58c5baafa2bf89a1eaec71a13e9c5c04cba7d4e3eca2dc44103",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -853,7 +853,7 @@
   },
   {
     "slug": "packetstream",
-    "source_sha256": "78145b05d1ff114231e511f5db3de0c4ec0ae11798a3658b50be5f8196a4ff37",
+    "source_sha256": "cb016c859e0226b68dd8d91b6875dac384bd2477202cbd826a2bdd56ffdffd30",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -922,7 +922,7 @@
   },
   {
     "slug": "proxybase",
-    "source_sha256": "63377116766693965752e6ca2d84f6a8679eb6261dcb66a5b022782e54dd3847",
+    "source_sha256": "1653d89f853a2bb1cb4d79058513e63919f955f4d166e91f9f1ad92026c457fb",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -1013,7 +1013,7 @@
   },
   {
     "slug": "proxylite",
-    "source_sha256": "5ff3aa3263b935863193f519aaedb8bdc9f09a6bf9122116ba0423477d725474",
+    "source_sha256": "947e05082a32b3353e896c329873efb1d185db5cef25e2a6efb566b4327062f8",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -1043,7 +1043,7 @@
   },
   {
     "slug": "proxyrack",
-    "source_sha256": "995eca8b42188a0503cb9ccf0c9ccefec63080a271e6fd8ac3c4dcfaa71f381c",
+    "source_sha256": "daa0c91b52f1ae6022615eebc70b9519e8936381321b3e01a548195435e82434",
     "keeps_identity": false,
     "per_device_keys": [
       "UUID"
@@ -1285,7 +1285,7 @@
   },
   {
     "slug": "traffmonetizer",
-    "source_sha256": "f1120457d67cca2351fecaa50ef9739a0ab8d42f6f804b8021dd15e7a0347c5e",
+    "source_sha256": "2703df5b1f6ba889cf3662faa2c8ce694cba2d70770d25ba446947cf48a93666",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -1324,7 +1324,7 @@
   },
   {
     "slug": "uprock",
-    "source_sha256": "83f0c705d26084c23d9475753fd9841862b2430f2086caea1e4ce53157c51857",
+    "source_sha256": "cd45b2971b99317783f175e8fb299e815c11ae1c71a17261820a14d86fd6b32e",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
