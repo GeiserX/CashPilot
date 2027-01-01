@@ -2,7 +2,7 @@
 # new-repo/templates/zensical.toml. Edit this file, not mkdocs.yml, which is gone.
 
 [project]
-site_name = "CashPilotClub"
+site_name = "CashPilot Club"
 site_url = "https://geiserx.github.io/CashPilot/"
 site_description = "Every earner, every box, one view. Self-hosted dashboard for bandwidth sharing, DePIN, mining, GPU compute and storage earners. It can fence these apps off from your home network, so they reach the internet and nothing else."
 site_author = "Sergio Fernandez"
@@ -60,7 +60,7 @@ nav = [
       { "On-chain payout balances" = "onchain.md" },
       { "Income export for taxes" = "income-export.md" },
       { FAQ = "faq.md" },
-      { "How CashPilotClub compares" = "comparison.md" },
+      { "How CashPilot Club compares" = "comparison.md" },
       { "Moving from another tool" = [
           { money4band = "migrate/money4band.md" },
           { CashFactory = "migrate/cashfactory.md" },
@@ -197,7 +197,7 @@ nav = [
       { "Backing up node identities" = "backup.md" },
       { "Prometheus metrics" = "guides/prometheus-metrics.md" },
       { Upgrading = "upgrading.md" },
-      { "Removing CashPilotClub completely" = "uninstall.md" },
+      { "Removing CashPilot Club completely" = "uninstall.md" },
     ] },
   { Reference = [
       { "Provider ratings" = "ratings.md" },

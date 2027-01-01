@@ -678,7 +678,7 @@ class TestPageRoutes:
         assert resp.status_code == 200
         assert 'href="https://cashpilot.club/download/"' in resp.text
         assert "GeiserX/CashPilot-Desktop" not in resp.text
-        assert "<strong>Join my CashPilotClub</strong>" in resp.text
+        assert "<strong>Join my CashPilot Club</strong>" in resp.text
         assert "Desktop 1.7.0" in resp.text
         assert "“Join my CashPilot”" in resp.text
         assert "<strong>Paste from Add a box</strong>" in resp.text

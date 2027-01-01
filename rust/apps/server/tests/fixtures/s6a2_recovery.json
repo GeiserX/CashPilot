@@ -335,14 +335,14 @@
             "due": "2026-12-25",
             "how": "Paste a fresh value under Settings, Earnings collection.",
             "kind": "credential",
-            "loss": "CashPilotClub stops reading this balance, so its other reminders go stale.",
+            "loss": "CashPilot Club stops reading this balance, so its other reminders go stale.",
             "name": "Bytelixir",
             "occurrence": "2026-12-25 21:01:02",
             "rule": "credential:session_cookie",
             "slug": "bytelixir",
             "source": "",
             "stage": "expired",
-            "title": "Renew the Bytelixir session_cookie in CashPilotClub",
+            "title": "Renew the Bytelixir session_cookie in CashPilot Club",
             "url": ""
           },
           {
@@ -1135,14 +1135,14 @@
             "due": "2026-12-25",
             "how": "Paste a fresh value under Settings, Earnings collection.",
             "kind": "credential",
-            "loss": "CashPilotClub stops reading this balance, so its other reminders go stale.",
+            "loss": "CashPilot Club stops reading this balance, so its other reminders go stale.",
             "name": "Bytelixir",
             "occurrence": "2026-12-25 21:01:02",
             "rule": "credential:session_cookie",
             "slug": "bytelixir",
             "source": "",
             "stage": "expired",
-            "title": "Renew the Bytelixir session_cookie in CashPilotClub",
+            "title": "Renew the Bytelixir session_cookie in CashPilot Club",
             "url": ""
           },
           {

@@ -1301,7 +1301,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
     const summary = [
       layerChip(proxy, `${t('layers.proxy')}: ${proxy === true ? t('layers.on') : proxy === false ? t('layers.off') : t('layers.unknown')}`,
         proxy === false ? t('layers.proxy.off_tip') : ''),
-      layerChip(fenceOn, `${t('layers.fence')}: ${fenceOn === true ? t('layers.on') : fenceOn === false ? t('layers.off') : t('layers.unknown')}`),
+      layerChip(fenceOn, `${t('layers.fence')}: ${fenceOn === true ? t('layers.on') : fenceOn === false ? t('layers.off') : isOnline && sysInfo.starting ? t('layers.starting') : t('layers.unknown')}`),
       layerChip(gState, `gVisor: ${gText}`, g.why || ''),
       layerChip(vmState, `${t('layers.vm')}: ${vmText}`, vmTip),
     ].join(' ');
@@ -1550,7 +1550,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
       }
       for (const x of r.fence.not_tested || []) {
         const tip = t('fleet.iso.rule_tip', { rule: x.rule, address: x.address });
-        html += isoRow('iso-skip', x.range, t('fleet.iso.not_tested'), `${tip}. ${t('fleet.iso.not_tested_tip')}`);
+        html += isoRow('iso-skip', x.range, x.address.startsWith('[') ? t('fleet.iso.no_ipv6') : t('fleet.iso.not_tested'), `${tip}. ${t('fleet.iso.not_tested_tip')}`);
       }
       html += '</span></div>';
     }

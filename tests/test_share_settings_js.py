@@ -46,12 +46,12 @@ def test_the_badge_is_static_and_never_loaded_here():
     assert len(snippets) == 3
     markdown, html = snippets[1], snippets[2]
     assert markdown == (
-        "[![Earning with CashPilotClub](https://img.shields.io/badge/earning%20with-CashPilotClub-fb7185)]"
+        "[![Earning with CashPilot Club](https://img.shields.io/badge/earning%20with-CashPilot%20Club-fb7185)]"
         "(https://cashpilot.club)"
     )
     assert html == (
-        '&lt;a href="https://cashpilot.club"&gt;&lt;img alt="Earning with CashPilotClub" '
-        'src="https://img.shields.io/badge/earning%20with-CashPilotClub-fb7185"&gt;&lt;/a&gt;'
+        '&lt;a href="https://cashpilot.club"&gt;&lt;img alt="Earning with CashPilot Club" '
+        'src="https://img.shields.io/badge/earning%20with-CashPilot%20Club-fb7185"&gt;&lt;/a&gt;'
     )
     # Escaped text, never a live <img>: the page must not fetch shields.io.
     assert "<img" not in block and "&lt;img" in html
@@ -102,8 +102,8 @@ def test_it_opens_the_share_sheet_with_the_download_page():
     (call,) = _invite("ok")
     assert call[0] == "share"
     assert call[1]["url"] == "https://cashpilot.club/download/"
-    assert call[1]["title"] == "CashPilotClub"
-    assert "CashPilotClub" in call[1]["text"]
+    assert call[1]["title"] == "CashPilot Club"
+    assert "CashPilot Club" in call[1]["text"]
 
 
 def test_without_a_share_sheet_it_copies_the_link():

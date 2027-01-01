@@ -30,6 +30,13 @@ mismatch_mount=(--mount "type=volume,src=$mismatch,dst=/var/lib/krig")
 
 docker run "${harden[@]}" --name "$name-empty" --network none "${cache_mount[@]}" \
     --entrypoint sh "$image" -c 'entries=$(ls -A /var/lib/krig) && test -z "$entries"'
+# KRig opens these libraries by name at run time, for its TLS pool connection.
+# --version does not load them, so check that the image has them.
+docker run "${harden[@]}" --name "$name-libs" --network none --entrypoint sh "$image" -c '
+    for lib in libssl.so.3 libcrypto.so.3 libgssapi_krb5.so.2; do
+        ldconfig -p | grep -F "$lib " || { echo "missing $lib" >&2; exit 1; }
+    done'
+
 out=$(timeout 150s docker run "${harden[@]}" --name "$name-first" "${cache_mount[@]}" \
     "$image" --version 2>&1 | head -c 65536) || {
     printf '%s\n' "$out" >&2
@@ -42,6 +49,14 @@ grep -F "krig-miner v$version (" <<<"$out"
 out=$(timeout 15s docker run "${harden[@]}" --name "$name-offline" --network none \
     "${cache_mount[@]}" "$image" --version | head -c 65536)
 grep -F "krig-miner v$version (" <<<"$out"
+
+# The miner itself starts on this base, looks for a GPU and finds none. There is
+# no pool argument and no network, so it cannot mine. It exits 0 here: only the
+# message counts.
+out=$(timeout 60s docker run "${harden[@]}" --name "$name-no-gpu" --network none \
+    "${cache_mount[@]}" "$image" --list-devices --no-telemetry 2>&1 | head -c 65536)
+printf '%s\n' "$out"
+grep -F 'no mineable GPU devices detected' <<<"$out"
 
 # A cached executable must still match the image's pin.
 docker run "${harden[@]}" --name "$name-corrupt" --network none "${cache_mount[@]}" \

@@ -288,7 +288,7 @@
     "features": null,
     "gpu_grants": null,
     "custom_image": "",
-    "source_sha256": "77cdfab989f006bc48fa5f37ce07892f52276bfaad826a28c6b8d8cb4bba7b44",
+    "source_sha256": "2ef47fe485e0b20ff9c5e9a2c9829f0e4856e2d5ef2411c0b7f075efb7c0e75e",
     "device_name": "cashpilot-c3d16750",
     "spec": {
       "image": "honeygain/honeygain:0.9.0@sha256:159d120caac9f482074d3e8d82d4cc247cd07e65af37bcc8e6b89c60674d5ed4",
@@ -326,7 +326,7 @@
     "features": null,
     "gpu_grants": null,
     "custom_image": "",
-    "source_sha256": "77cdfab989f006bc48fa5f37ce07892f52276bfaad826a28c6b8d8cb4bba7b44",
+    "source_sha256": "2ef47fe485e0b20ff9c5e9a2c9829f0e4856e2d5ef2411c0b7f075efb7c0e75e",
     "device_name": "cashpilot-c3d16750",
     "spec": null,
     "error": "missing required fields: Email, Password"
@@ -352,7 +352,7 @@
     "features": null,
     "gpu_grants": null,
     "custom_image": "",
-    "source_sha256": "77cdfab989f006bc48fa5f37ce07892f52276bfaad826a28c6b8d8cb4bba7b44",
+    "source_sha256": "2ef47fe485e0b20ff9c5e9a2c9829f0e4856e2d5ef2411c0b7f075efb7c0e75e",
     "device_name": "cashpilot-c3d16750",
     "spec": {
       "image": "honeygain/honeygain:0.9.0@sha256:159d120caac9f482074d3e8d82d4cc247cd07e65af37bcc8e6b89c60674d5ed4",
@@ -827,10 +827,10 @@
       }
     },
     "custom_image": "",
-    "source_sha256": "4ec4ea1167febe068fd75257e63b6fdbd69c2d1a52efa90c592a4166b94054da",
+    "source_sha256": "e43b57c4620979aca7c5b392928f96cad19b8db6c927c434745be63d5bb142fa",
     "device_name": "cashpilot-a4dae9ee",
     "spec": {
-      "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r2@sha256:6c949b548088a75fdc7fbc0e58488440fd73a1ea6f0a3095119a7ddc02191f76",
+      "image": "drumsergio/cashpilot-srbminer-multi:3.9.0-r3@sha256:8efbc373bfa6de0df204e2fadb46e813ae12e98767f82d678e9e618ca91a4a58",
       "env": {
         "KRYPTEX_EMAIL": "a@b.co",
         "WORKER_NAME": "rig1"
@@ -877,7 +877,7 @@
       }
     },
     "custom_image": "",
-    "source_sha256": "4ec4ea1167febe068fd75257e63b6fdbd69c2d1a52efa90c592a4166b94054da",
+    "source_sha256": "e43b57c4620979aca7c5b392928f96cad19b8db6c927c434745be63d5bb142fa",
     "device_name": "cashpilot-a4dae9ee",
     "spec": null,
     "error": "This worker reported a different GPU grant for Kryptex Pool (Ethereum Classic) than this computer's catalog. Update whichever is older, the worker or this app, and wait for the worker's next heartbeat. Nothing was deployed"
@@ -898,7 +898,7 @@
     "features": null,
     "gpu_grants": null,
     "custom_image": "",
-    "source_sha256": "4ec4ea1167febe068fd75257e63b6fdbd69c2d1a52efa90c592a4166b94054da",
+    "source_sha256": "e43b57c4620979aca7c5b392928f96cad19b8db6c927c434745be63d5bb142fa",
     "device_name": "cashpilot-a4dae9ee",
     "spec": null,
     "error": "This worker did not report the catalog GPU grant for Kryptex Pool (Ethereum Classic). Update the worker and wait for its next heartbeat. Nothing was deployed"
@@ -921,7 +921,7 @@
       "kryptex-etc": null
     },
     "custom_image": "",
-    "source_sha256": "4ec4ea1167febe068fd75257e63b6fdbd69c2d1a52efa90c592a4166b94054da",
+    "source_sha256": "e43b57c4620979aca7c5b392928f96cad19b8db6c927c434745be63d5bb142fa",
     "device_name": "cashpilot-a4dae9ee",
     "spec": null,
     "error": "This worker did not report the catalog GPU grant for Kryptex Pool (Ethereum Classic). Update the worker and wait for its next heartbeat. Nothing was deployed"
@@ -942,7 +942,7 @@
     "features": null,
     "gpu_grants": null,
     "custom_image": "me/miner:1",
-    "source_sha256": "4ec4ea1167febe068fd75257e63b6fdbd69c2d1a52efa90c592a4166b94054da",
+    "source_sha256": "e43b57c4620979aca7c5b392928f96cad19b8db6c927c434745be63d5bb142fa",
     "device_name": "cashpilot-a4dae9ee",
     "spec": null,
     "error": "Kryptex Pool (Ethereum Classic) uses a GPU and runs only the catalog image. Clear the Image box"

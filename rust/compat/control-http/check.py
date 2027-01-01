@@ -24,6 +24,18 @@ EXTRA = {
     "app/i18n/ar.json": "9d98937ee49b19545d20593bc7ba526d3b927bc3089de342fd1394ed6097f46f",
     "app/i18n/fr.json": "d4a26f102346b848ec5bd8efede519b5cff8be04990bb2a975bd7678cc8baa88",
 }
+# The product name got a space after this pin. Only these exact messages may
+# differ, each on its own request, so any other difference still fails.
+RENAMED = {
+    "POST /api/claims/sample/check": (
+        "CashPilotClub cannot claim this one. Open the provider's page instead.",
+        "CashPilot Club cannot claim this one. Open the provider's page instead.",
+    ),
+    "PUT /api/claims/sample/auto": (
+        "CashPilotClub does not claim this for you: the terms of Sample forbid any access other than their own site or app.",
+        "CashPilot Club does not claim this for you: the terms of Sample forbid any access other than their own site or app.",
+    ),
+}
 
 
 def verify(source):
@@ -80,6 +92,14 @@ def replay(args, cases):
     return json.loads(reference), json.loads(candidate)
 
 
+def renamed(case, body):
+    """The pinned answer with the new product name, for the messages in RENAMED alone."""
+    old, new = RENAMED.get(f"{case.method} {case.path}", (None, None))
+    if old and isinstance(body, dict) and body.get("detail") == old:
+        return {**body, "detail": new}
+    return body
+
+
 def compare(case, left, right):
     for side, reply in (("ASGI", left), ("Tower", right)):
         if not isinstance(reply, list) or len(reply) != 3 or not isinstance(reply[2], str):
@@ -87,7 +107,7 @@ def compare(case, left, right):
         if reply[0] != case.status:
             raise ValueError(f"{side} expected HTTP {case.status}, got {reply[0]} {reply[2][:140]}")
     if case.group != "assets":
-        SERVER["compare"](SERVER["body"]("ASGI", case, left), SERVER["body"]("Tower", case, right))
+        SERVER["compare"](renamed(case, SERVER["body"]("ASGI", case, left)), SERVER["body"]("Tower", case, right))
         return
     if not left[1] or left[1] != right[1]:
         raise ValueError(f"Content-Type ASGI {left[1]!r}, Tower {right[1]!r}")

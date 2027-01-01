@@ -226,3 +226,63 @@ async fn change_during(method: &str, url: &str, body: Value, change: &str) -> (E
     };
     (e, r)
 }
+
+async fn page_and_api(e: &Env, cookie: &str) -> (u16, u16) {
+    let who = Who::Cookie(cookie);
+    let page = send(&e.app, "GET", "/", who, None).await;
+    let api = send(&e.app, "GET", "/api/preferences", who, None).await;
+    (page.status.as_u16(), api.status.as_u16())
+}
+
+/// The command runs in its own process while the server keeps running.
+fn reset_by_command(e: &Env, name: &str) {
+    let dir = e._dir.path().to_string_lossy().into_owned();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = cashpilot_server::users_cli::run_with_io(
+        &cashpilot_config::Env::from_pairs([("CASHPILOT_DATA_DIR", dir)]),
+        &["reset-password".to_owned(), name.to_owned()],
+        std::time::Duration::from_secs(5),
+        &mut out,
+        &mut err,
+    );
+    assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
+}
+
+#[tokio::test]
+async fn a_password_reset_ends_only_that_persons_open_sessions() {
+    for by_command in [true, false] {
+        let e = env();
+        for cookie in [&e.owner, &e.writer, &e.viewer] {
+            assert_eq!(page_and_api(&e, cookie).await, (200, 200));
+        }
+        if by_command {
+            reset_by_command(&e, "writer");
+        } else {
+            let body = json!({"new_password": "NewPassword123!"});
+            let r = post(&e, "/api/users/2/password", Who::Cookie(&e.owner), body).await;
+            assert_eq!(r.status, 200, "{}", r.text);
+        }
+        assert_eq!(
+            page_and_api(&e, &e.writer).await,
+            (303, 401),
+            "by command: {by_command}"
+        );
+        for cookie in [&e.owner, &e.viewer] {
+            assert_eq!(page_and_api(&e, cookie).await, (200, 200));
+        }
+    }
+}
+
+/// A cutoff that cannot be read never lets a session in.
+#[tokio::test]
+async fn an_unreadable_cutoff_refuses_the_session() {
+    let e = env();
+    exec(
+        &e.store,
+        "UPDATE users SET password_changed_at='garbage' WHERE id=2",
+    );
+    assert_eq!(page_and_api(&e, &e.writer).await, (500, 500));
+    let login = send(&e.app, "GET", "/login", Who::Cookie(&e.writer), None).await;
+    assert_eq!(login.status, 200);
+    assert_eq!(page_and_api(&e, &e.owner).await, (200, 200));
+}

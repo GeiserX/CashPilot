@@ -27,14 +27,14 @@
   },
   {
     "slug": "anyone-protocol",
-    "source_sha256": "c37ad967974cfc2b7318bf7148ae826400451221389aa81736df04ac74fcebfb",
+    "source_sha256": "7f092040c475fca66b44e5f68481974f24ecec54a1cda3439b7f05a8e00ec03f",
     "keeps_identity": true,
     "per_device_keys": null,
     "stop_timeout": 0,
     "fence_gated": false,
     "device_name": "cashpilot-fb170905",
     "empty_spec": {
-      "image": "drumsergio/cashpilot-anyone:0.4.11.1-r2@sha256:4c2780180568df2bd242529846413009d066db69fd3469bc9af6b3fedc7e44cf",
+      "image": "drumsergio/cashpilot-anyone:0.4.11.1-r3@sha256:dff4d7401d5b1cf6a2f0f04a984a3259478492b3ef43769b42ee5e48c7feffb4",
       "env": {},
       "hostname": null,
       "ports": {
@@ -66,7 +66,7 @@
     },
     "empty_error": "",
     "filled_spec": {
-      "image": "drumsergio/cashpilot-anyone:0.4.11.1-r2@sha256:4c2780180568df2bd242529846413009d066db69fd3469bc9af6b3fedc7e44cf",
+      "image": "drumsergio/cashpilot-anyone:0.4.11.1-r3@sha256:dff4d7401d5b1cf6a2f0f04a984a3259478492b3ef43769b42ee5e48c7feffb4",
       "env": {},
       "hostname": null,
       "ports": {
@@ -430,7 +430,7 @@
   },
   {
     "slug": "honeygain",
-    "source_sha256": "77cdfab989f006bc48fa5f37ce07892f52276bfaad826a28c6b8d8cb4bba7b44",
+    "source_sha256": "2ef47fe485e0b20ff9c5e9a2c9829f0e4856e2d5ef2411c0b7f075efb7c0e75e",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -528,7 +528,7 @@
   },
   {
     "slug": "kryptex-ergo",
-    "source_sha256": "403efea0838202293b8bd8b99d30f94201e81313f84077def38f02ca712266fd",
+    "source_sha256": "fcadad43a80a787ff0322dfaac47a729c3f05a6c3cf37140cdef460e50fa5367",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -541,7 +541,7 @@
   },
   {
     "slug": "kryptex-etc",
-    "source_sha256": "4ec4ea1167febe068fd75257e63b6fdbd69c2d1a52efa90c592a4166b94054da",
+    "source_sha256": "e43b57c4620979aca7c5b392928f96cad19b8db6c927c434745be63d5bb142fa",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -567,7 +567,7 @@
   },
   {
     "slug": "kryptex-pearl",
-    "source_sha256": "79039a58bcbc9e6d18e585866974dd1d2c8ef560995aeae1a0997ee58bb08a18",
+    "source_sha256": "b7c69d7297c5129f26dd6af3af823c804fa82922f57e22e974d497991fb8f1d9",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -580,7 +580,7 @@
   },
   {
     "slug": "kryptex-quai",
-    "source_sha256": "2c7f0220c652fda34799738d051bfe65b8c7b0dc5c178d8981e15d10758835cf",
+    "source_sha256": "d36e95ff70172bd171c527433589ad0b91077007bc9cd9e1fff2e510894bc382",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -593,7 +593,7 @@
   },
   {
     "slug": "kryptex-quantus",
-    "source_sha256": "6b6baa911d6b7c7e54478753fb5532de629fe3e2dd702fd2accc3afe39721ad9",
+    "source_sha256": "df2b3487494b60aaa9038fe51439917865c9ac639d5cd89bc0098bb71601319d",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -606,7 +606,7 @@
   },
   {
     "slug": "kryptex-ravencoin",
-    "source_sha256": "30c342b1a1d4528477fcdd3e0858666b94b7916ec531e55d0097daee2fa2a2f2",
+    "source_sha256": "86ab4afcf48e5e55e5bec9364712728d6c488cb5d9b21a4d3275ef200cc711f2",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -632,7 +632,7 @@
   },
   {
     "slug": "kryptex-tari-randomx",
-    "source_sha256": "8c70d5d2536ab9ef794f6d4d016f9be3fd8dc7d55beccf2f63619b179c8fa67e",
+    "source_sha256": "171af6ee6cfa6d18854e298f36fd743bb7ef375c06764467c87c31316f06e80c",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -645,7 +645,7 @@
   },
   {
     "slug": "kryptex-xelis",
-    "source_sha256": "7befc5ff0dee1bc0422fe2cc26b27d193e3f1fdab8340114c0452ae215ff3278",
+    "source_sha256": "700c9222a80e3b61431375b3c5607e37ca489a1be30e114bdba1bcbe165f6293",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -658,7 +658,7 @@
   },
   {
     "slug": "kryptex-xmr",
-    "source_sha256": "6c460d00530e1740e4ce4fa5eb7c0bd4f69ab476a1428218ebcb99378d44b9db",
+    "source_sha256": "2d002a30ac2c2bee3eaa76f77ad017c20f6439258f3c015445d3bf4e3a624551",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -1159,7 +1159,7 @@
   },
   {
     "slug": "srbminer-multi",
-    "source_sha256": "7016dd3baa323b635eb0bedd0e7cd6a2df4ebf8c829b1be62901d1e476bb322c",
+    "source_sha256": "8e57a6ee7a2210b2dfc697646828023e1add81351a996691426ef0f997120e50",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -1311,7 +1311,7 @@
   },
   {
     "slug": "unmineable",
-    "source_sha256": "c88f35910ba973f976c2116d498d328be01227b944bd6abfde48595823e24284",
+    "source_sha256": "8f5991dbc8672c6f1a42fe63bd68524076eafc85471bff320e2908f9c4f911a4",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,
@@ -1413,7 +1413,7 @@
   },
   {
     "slug": "xmrig",
-    "source_sha256": "d3f80fb1abd6eb7529e675c6f2899576158d66ef444351ec92e26980ce68f52e",
+    "source_sha256": "437f3d7cbf3b637a6fd8c9a0d0d53d5fb0e743f2dcebbdc5773b31bd54c2af2f",
     "keeps_identity": false,
     "per_device_keys": null,
     "stop_timeout": 0,

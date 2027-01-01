@@ -32,7 +32,7 @@ pub const MODE_ON: &str = "on";
 pub const MODE_LEGACY: &str = "legacy";
 pub const MODE_UNSUPPORTED: &str = "unsupported";
 
-pub const PODMAN_UNSUPPORTED: &str = "CashPilotClub cannot fence earners off the LAN on Podman yet: its Docker-compatible API does not keep the network settings the fence relies on";
+pub const PODMAN_UNSUPPORTED: &str = "CashPilot Club cannot fence earners off the LAN on Podman yet: its Docker-compatible API does not keep the network settings the fence relies on";
 
 pub const RECHECK_SECONDS: u64 = 300;
 pub const GUARD_SECONDS: u64 = 30;

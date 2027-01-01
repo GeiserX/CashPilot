@@ -42,6 +42,10 @@ ALLOWED = {
 # The same for texts that only these files may hold. Anywhere else they are a title or a label.
 ALLOWED_IN = {
     ("crates/desktop-app/src/traits/keychain.rs", r"^CashPilot Desktop$"): "folder of the keychain lock",
+    (
+        "crates/desktop-app/src/links.rs",
+        r"^https://github\.com/GeiserX/CashPilot-Club/?$",
+    ): "address of the project after a rename",
     ("crates/desktop-fleet/src/hub.rs", r"^CashPilot Desktop$"): "mark that a server knows the Desktop by",
     (
         "crates/desktop-runtime/src/handover/texts.rs",
@@ -49,6 +53,14 @@ ALLOWED_IN = {
     ): "page of the earlier releases",
     ("crates/desktop-runtime/src/keychain.rs", r"^CashPilot Desktop$"): "keychain service",
     ("crates/desktop-runtime/src/paths.rs", r"^CashPilot Desktop$"): "data folder on Windows",
+    (
+        "crates/desktop-shell/src/release.rs",
+        r"^https://github\.com/GeiserX/CashPilot-Club/releases/$",
+    ): "address of the releases after a rename",
+    (
+        "crates/desktop-shell/src/release.rs",
+        r"^GeiserX/CashPilot(-Club)?$",
+    ): "repository in the answer of GitHub, before and after a rename",
     ("crates/securevm-windows/src/passwords.rs", r"^CashPilot Desktop$"): "keychain service",
     ("crates/collectors-live/src/transport.rs", r" CashPilot/4\.0$"): "User-Agent for the providers",
     ("../services/bandwidth/proxyrack.yml", r"CashPilotClub\|CashPilot"): "finds the lines of old containers too",

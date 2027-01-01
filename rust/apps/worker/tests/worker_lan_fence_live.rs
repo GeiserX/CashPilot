@@ -1215,7 +1215,7 @@ async fn api_isolation_enable_refusals_and_success() {
         body_pod["detail"]
             .as_str()
             .unwrap_or("")
-            .contains("CashPilotClub")
+            .contains("CashPilot Club")
     );
 }
 
