@@ -2231,14 +2231,12 @@ async fn probe_target(
                 } else {
                     "err.orchestrator.container_not_found"
                 };
-                if e.status != StatusCode::NOT_FOUND
-                    || e.detail
-                        != tr(
-                            locale,
-                            key,
-                            json!({"slug":slug,"instance":instance,"proxy_id":proxy}),
-                        )
-                {
+                // A worker older than its translations answers in English.
+                let args = json!({"slug":slug,"instance":instance,"proxy_id":proxy});
+                let gone = [locale, "en"]
+                    .iter()
+                    .any(|lang| e.detail == tr(lang, key, args.clone()));
+                if e.status != StatusCode::NOT_FOUND || !gone {
                     return Err(ApiError::new(
                         StatusCode::CONFLICT,
                         tr(locale, "api.worker_could_not_check_deploy", Value::Null),

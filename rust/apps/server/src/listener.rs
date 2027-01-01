@@ -16,7 +16,7 @@ use std::{
 
 use axum::extract::ConnectInfo;
 use cashpilot_config::{
-    Env, ServerSettings,
+    Env, InvalidSetting, ServerSettings,
     secrets::{PLACEHOLDERS, Secret, read_key_file},
 };
 use cashpilot_fleet_tls::listener::FleetListener;
@@ -421,7 +421,6 @@ pub async fn prepare_with_store(
 
     let secret_key = resolve_or_create_secret_key(env, &data_dir)?;
     let bearer = resolve_bearer_keys(env, &fleet_dir)?;
-    let fleet_port = settings.fleet_port.clone().ok().flatten();
 
     let secure_cookie = match settings.secure_cookie {
         Some(true) => SecureCookiePolicy::Always,
@@ -446,7 +445,7 @@ pub async fn prepare_with_store(
             secure_cookie,
             base_path_proxies: settings.base_path_proxies.clone(),
             metrics_enabled: settings.metrics_enabled,
-            fleet_tls_enabled: fleet_port.is_some(),
+            fleet_tls_enabled: matches!(settings.fleet_port, Ok(Some(_))),
             // Same normalisation as the scheduler in main.rs: an unusable value means 60.
             collect_interval_minutes: u32::try_from(settings.collect_interval_minutes)
                 .ok()
@@ -481,11 +480,11 @@ pub async fn prepare_with_store(
 
     // Start the 8443 Fleet TLS 1.3 listener beside the UI listener.
     // Never takes down the dashboard if the fleet port fails (app/fleet_tls.py contract).
-    let mut fleet_listener = FleetListener::start(
+    let mut fleet_listener = open_fleet_port(
+        &settings.fleet_port,
         &data_dir,
         bind_ip,
-        fleet_port,
-        Some(ui_port),
+        ui_port,
         routers.fleet.layer(axum::Extension(jobs.fleet.clone())),
     )
     .await;
@@ -514,6 +513,28 @@ pub async fn prepare_with_store(
         header_read_timeout: HEADER_READ_TIMEOUT,
         drain_timeout: DRAIN_TIMEOUT,
     })
+}
+
+/// A `CASHPILOT_FLEET_PORT` that is no port is a failure the owner must see, not an "off".
+async fn open_fleet_port(
+    setting: &Result<Option<u16>, InvalidSetting>,
+    data_dir: &std::path::Path,
+    bind_ip: IpAddr,
+    ui_port: u16,
+    app: axum::Router,
+) -> FleetListener {
+    match setting {
+        Ok(port) => FleetListener::start(data_dir, bind_ip, *port, Some(ui_port), app).await,
+        Err(invalid) => {
+            // Without the value: the Fleet page shows this text, and a secret may have been
+            // typed into the wrong setting.
+            let reason = InvalidSetting {
+                got: None,
+                ..invalid.clone()
+            };
+            FleetListener::failed(reason.to_string())
+        }
+    }
 }
 
 struct ServerWorkerCaller {
@@ -818,5 +839,39 @@ mod tests {
             .find(|e| e["key"] == "CASHPILOT_API_KEY")
             .unwrap();
         assert_eq!(entry["set_via_env"], false);
+    }
+
+    #[tokio::test]
+    async fn an_invalid_fleet_port_is_a_failure_not_off() {
+        use cashpilot_fleet_tls::StatusState;
+        let dir = tempfile::tempdir().unwrap();
+        for (raw, state) in [
+            ("hunter2", StatusState::ListenerFailed),
+            ("70000", StatusState::ListenerFailed),
+            ("off", StatusState::Off),
+        ] {
+            let env = Env::from_pairs([
+                ("CASHPILOT_DATA_DIR", dir.path().to_str().unwrap()),
+                ("CASHPILOT_FLEET_PORT", raw),
+            ]);
+            let setting = cashpilot_config::ServerSettings::read(&env)
+                .into_result()
+                .unwrap()
+                .fleet_port;
+            let ip = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+            let port =
+                super::open_fleet_port(&setting, dir.path(), ip, 1, axum::Router::new()).await;
+            let status = port.status();
+            assert_eq!(status.state, state, "{raw}");
+            if state == StatusState::ListenerFailed {
+                let error = status.error.unwrap();
+                assert!(
+                    error.contains("CASHPILOT_FLEET_PORT: expected a port")
+                        && !error.contains(raw)
+                        && !error.ends_with('.'),
+                    "{error}"
+                );
+            }
+        }
     }
 }

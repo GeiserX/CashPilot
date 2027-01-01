@@ -3438,3 +3438,72 @@ async fn a_deploy_through_a_proxy_says_how_to_claim_the_device() {
     assert_eq!(code, 200, "{reply}");
     assert_claim_step(&reply, &id, "Add device");
 }
+
+/// A worker from before 3.0: no target check, and every answer in English. Only its "not found"
+/// for this service starts a first deploy; any other error, in either language, stops it.
+#[tokio::test]
+async fn a_first_deploy_from_a_spanish_page_reaches_a_worker_that_answers_in_english() {
+    for (status, answer_text, code, sent) in [
+        (404, "Container for honeygain not found", 200, 1),
+        (404, "No se encontró el contenedor de honeygain", 200, 1),
+        (404, "Container for earnapp not found", 409, 0),
+        (404, "No se encontró el contenedor de earnapp", 409, 0),
+        (404, "Could not reach Docker", 409, 0),
+        (404, "Not Found", 409, 0),
+        (404, "No se encontró", 409, 0),
+        (500, "Container for honeygain not found", 409, 0),
+        (503, "No se encontró el contenedor de honeygain", 409, 0),
+    ] {
+        let env = setup_server();
+        let posts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = posts.clone();
+        let app = Router::new().fallback(move |m: Method, uri: axum::http::Uri| {
+            let seen = seen.clone();
+            async move {
+                if m == Method::POST {
+                    seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    return Json(json!({"status": "ok", "container_id": CID})).into_response();
+                }
+                let (status, detail) = if uri.path().ends_with("/logs") {
+                    (StatusCode::from_u16(status).unwrap(), answer_text)
+                } else {
+                    (StatusCode::NOT_FOUND, "Not Found")
+                };
+                (status, Json(json!({"detail": detail}))).into_response()
+            }
+        });
+        let li = TcpListener::bind((local_ip(), 0)).await.unwrap();
+        let url = format!("http://{}", li.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(li, app).await.unwrap() });
+        let key = runtime_secret("wk", 221);
+        let id = insert_worker(&env.store, "old", "Old", &url, "online", Some(&key), "[]");
+
+        let mut request = req(
+            Method::POST,
+            &format!("/api/deploy/honeygain?worker_id={id}"),
+            &env.owner_cookie,
+            Some(
+                json!({"env": {"HONEYGAIN_EMAIL": "a@example.com", "HONEYGAIN_PASSWORD": runtime_pw()}}),
+            ),
+        );
+        request
+            .headers_mut()
+            .insert(header::ACCEPT_LANGUAGE, "es".parse().unwrap());
+        let answer = env.app.clone().oneshot(request).await.unwrap();
+        let got = answer.status().as_u16();
+        let body = to_bytes(answer.into_body(), 2_000_000).await.unwrap();
+        let body = String::from_utf8_lossy(&body);
+        assert_eq!(got, code, "{status} {answer_text}: {body}");
+        // The page's own sentence, in its language.
+        assert_eq!(
+            body.contains("no pudo comprobar"),
+            code == 409,
+            "{status} {answer_text}: {body}"
+        );
+        assert_eq!(
+            posts.load(std::sync::atomic::Ordering::SeqCst),
+            sent,
+            "{status} {answer_text}"
+        );
+    }
+}
