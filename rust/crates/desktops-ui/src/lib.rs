@@ -136,9 +136,9 @@ fn card(
         ("start", t("desktops.start"))
     };
     view! {
-        <article data-worker-id=worker_id data-desktop-id=desktop.id.to_string()>
+        <article data-worker-id=worker_id data-desktop-id=desktop.id.to_string() aria-label=desktop.name.clone()>
             <header>
-                <h2>{desktop.name.clone()}</h2>
+                <h2 dir="auto">{desktop.name.clone()}</h2>
                 <span class="cpb-state" data-state=status>{t(&format!("desktops.status.{status}"))}</span>
             </header>
             <p class="cpb-muted">
@@ -260,7 +260,7 @@ pub fn viewer(
         <main class="cp-browsers cpb-viewer" lang=locale dir=direction(locale)>
             <header>
                 <a href=back.to_owned()>{label(messages, "desktops.viewer.back", Value::Null)}</a>
-                <h1>{desktop.name.clone()}</h1>
+                <h1 dir="auto">{desktop.name.clone()}</h1>
             </header>
             <div
                 id="cpb-screen"
