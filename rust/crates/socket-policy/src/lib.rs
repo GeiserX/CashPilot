@@ -49,10 +49,10 @@ pub const TUNNEL_PROBE_COMMAND: &[&str] = &["timeout", "45", "cp-probe"];
 /// file here.
 pub const WRITE_DIR: &str = "/run/cashpilot-secret";
 /// Connects a viewer to the display of a browser container, framed by
-/// `cashpilot-viewer-frames`. Only `Profile::Default` allows it.
+/// `cashpilot-viewer-frames`. No policy allows it yet.
 pub const BROWSER_VIEWER_COMMAND: &[&str] = &["/usr/local/bin/cashpilot-vnc-stdio"];
 /// The seccomp profile of a browser container: the browser's own sandbox needs `clone`,
-/// `unshare`, `setns` and `chroot`. Only `Profile::Default` allows it.
+/// `unshare`, `setns` and `chroot`. No policy allows it yet.
 ///
 /// The proxy compares a profile byte for byte, so the worker sends this exact string after
 /// `seccomp=`, and the policy lists it in single quotes. The proxy does not tie it to an
@@ -301,24 +301,8 @@ fn format_python_json_array(argv: &[String]) -> String {
 }
 
 fn render_policy_from_commands(commands: &[Vec<String>], profile: Profile) -> String {
-    // Browser desktops are not offered on Home Assistant, so its policy grants neither the
-    // relay nor the browser's seccomp profile.
-    let (viewer, seccomp) = match profile {
-        Profile::Default => (
-            Some(BROWSER_VIEWER_COMMAND.iter().map(|&arg| arg.to_owned()).collect::<Vec<String>>()),
-            format!(
-                "    # `false` lets the list below decide; unconfined is not on it, so it stays refused.
-    deny_unconfined_seccomp: false
-    # The last one is the browser container's, compared byte for byte. The worker
-    # refuses it for every other container.
-    allowed_seccomp_profiles: [default, builtin, '{BROWSER_SECCOMP_PROFILE}']"
-            ),
-        ),
-        Profile::Ha => (None, "    deny_unconfined_seccomp: true".to_owned()),
-    };
     let commands_yaml = commands
         .iter()
-        .chain(&viewer)
         .map(|argv| format!("      - {}", format_python_json_array(argv)))
         .collect::<Vec<_>>()
         .join("\n");
@@ -390,7 +374,7 @@ request_body:
     allowed_runtimes: [{runtimes}]
     allow_sysctls: true               # the tunnel sidecar turns IPv6 off in its own namespace
     require_no_new_privileges: true
-{seccomp}
+    deny_unconfined_seccomp: true
     deny_unconfined_apparmor: true
     deny_unconfined_system_paths: true
     # Host folders containers may bind come from CASHPILOT_COMPOSE_DIR and
@@ -400,8 +384,8 @@ request_body:
     allow_force: true
     allow_remove_volumes: true
   container_archive:
-    # The only folder the worker writes into a container: the tunnel sidecar's
-    # proxy settings, an earner's secrets and a browser's extension list.
+    # The only folder the worker writes into a container: the tunnel
+    # sidecar's proxy settings.
     allowed_paths: [{WRITE_DIR}]
     allow_setid: false
     allow_device_nodes: false

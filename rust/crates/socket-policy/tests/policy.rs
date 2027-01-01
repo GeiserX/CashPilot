@@ -15,7 +15,7 @@ fn embedded_policy_matches_shipped_digest_and_compose_block() {
     let got_digest = digest().expect("compute digest");
 
     // Must match the exact 16-hex-char fingerprint of the current catalog policy.
-    assert_eq!(got_digest, "add9e5a7e63d5f78");
+    assert_eq!(got_digest, "fd72eb5362d16ee2");
 
     // Must match reading services/ from disk identically.
     let from_disk = policy_from_dir(&repo_root().join("services"), Profile::Default).unwrap();
@@ -55,7 +55,7 @@ fn ha_profile_narrows_devices_drops_gpu_and_uses_worker_gid_1001() {
 }
 
 #[test]
-fn only_the_default_policy_grants_the_browser_profile_and_relay() {
+fn browser_constants_are_ready_but_no_policy_grants_them() {
     // Whitespace or a single quote would change the string inside the YAML quotes.
     assert!(
         !BROWSER_SECCOMP_PROFILE
@@ -65,36 +65,12 @@ fn only_the_default_policy_grants_the_browser_profile_and_relay() {
     let profile: serde_json::Value = serde_json::from_str(BROWSER_SECCOMP_PROFILE).unwrap();
     assert_eq!(profile["defaultAction"], "SCMP_ACT_ERRNO");
 
-    let parse = |profile| -> serde_norway::Value {
-        serde_norway::from_str(&policy(profile).unwrap()).unwrap()
-    };
-    let relay: serde_norway::Value =
-        serde_norway::from_str(&format!("[{}]", BROWSER_VIEWER_COMMAND[0])).unwrap();
-    let grants_relay = |doc: &serde_norway::Value| {
-        doc["request_body"]["exec"]["allowed_commands"]
-            .as_sequence()
-            .unwrap()
-            .contains(&relay)
-    };
-
-    let default = parse(Profile::Default);
-    let create = &default["request_body"]["container_create"];
-    assert!(grants_relay(&default));
-    // The proxy only reads the list when this is false.
-    assert_eq!(create["deny_unconfined_seccomp"].as_bool(), Some(false));
-    let allowed: Vec<_> = create["allowed_seccomp_profiles"]
-        .as_sequence()
-        .unwrap()
-        .iter()
-        .map(|v| v.as_str().unwrap())
-        .collect();
-    assert_eq!(allowed, ["default", "builtin", BROWSER_SECCOMP_PROFILE]);
-
-    let ha = parse(Profile::Ha);
-    let create = &ha["request_body"]["container_create"];
-    assert!(!grants_relay(&ha));
-    assert_eq!(create["deny_unconfined_seccomp"].as_bool(), Some(true));
-    assert!(create.get("allowed_seccomp_profiles").is_none());
+    for shipped in [Profile::Default, Profile::Ha] {
+        let rendered = policy(shipped).unwrap();
+        assert!(!rendered.contains(BROWSER_VIEWER_COMMAND[0]));
+        assert!(!rendered.contains("allowed_seccomp_profiles"));
+        assert!(rendered.contains("    deny_unconfined_seccomp: true\n"));
+    }
 }
 
 #[test]
