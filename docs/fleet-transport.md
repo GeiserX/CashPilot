@@ -462,6 +462,7 @@ When only one side went back, nobody has to edit a file or the database:
 | Only the server's data went back, still 4.1 | The worker keeps reporting on `8443`. The row says that the worker is paired with this server, but the server does not know it. Commands fail until then | Press **Pair** |
 | Only the server went back to 4.0 | The worker's log says that it refused a plain HTTP command because it is paired, and names the command in the next column | `docker exec <your worker container> cashpilot unpair` |
 
+- A restore keeps the worker's key pair; only the pin goes. So a worker whose settings still hold `CASHPILOT_UI_KEY`, and whose server still has the pin, is paired again with its next heartbeat. To stay on Legacy, take that line out and press **Back to Legacy**.
 - **Back to Legacy** needs an owner who is signed in, and a confirmation. The confirmation says to use it only after a rollback the owner did themselves: somebody who copied the worker's key could cause the same message. It removes the pin and the approval, and closes the worker's open connections and streams.
 - `unpair` deletes `/data/.ui_pin`. The running worker notices within seconds, closes its open streams and accepts plain HTTP again. It needs no answer from the server. It needs a shell on the box, and whoever has that can already read every key there. A server that still has the pin pairs the worker again with its next answer: in that case use **Back to Legacy** there.
 
