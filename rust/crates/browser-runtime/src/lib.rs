@@ -27,7 +27,7 @@ const ENTRYPOINT: [&str; 3] = ["/usr/bin/tini", "--", "/usr/local/bin/cashpilot-
 const EXTENSIONS_FILE: &str = "extensions-policy.json";
 const WEB_STORE: &str = "https://clients2.google.com/service/update2/crx";
 const TMPFS: [(&str, &str); 4] = [
-    ("/tmp", "rw,nosuid,nodev,size=256m,mode=1777"),
+    ("/tmp", "rw,noexec,nosuid,nodev,size=256m,mode=1777"),
     (
         "/tmp/browser-cache",
         "rw,noexec,nosuid,nodev,size=256m,mode=0700,uid=1000,gid=1000",

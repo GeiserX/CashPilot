@@ -108,14 +108,11 @@ pub fn drift(inspect: &Value, spec: &BrowserSpec) -> Result<Vec<Drift>, SpecErro
         true,
         !is_empty(&host["MaskedPaths"]) && !is_empty(&host["ReadonlyPaths"]),
     );
-    for field in [
-        "ReadonlyRootfs",
-        "PidsLimit",
-        "ShmSize",
-        "Memory",
-        "MemorySwap",
-        "Tmpfs",
-    ] {
+    // With a root it can write to, a page that broke out of Chrome could leave a program there.
+    for field in ["ReadonlyRootfs", "Tmpfs"] {
+        check(field, true, host[field] == want_host[field]);
+    }
+    for field in ["PidsLimit", "ShmSize", "Memory", "MemorySwap"] {
         check(field, false, host[field] == want_host[field]);
     }
     check(
