@@ -867,6 +867,10 @@
     "text": "O servidor não conseguiu ler se este worker está pareado. O motivo está no log dele.",
     "source": "0d20419aec76"
   },
+  "api.browser_sign_in": {
+    "text": "Entre no painel para abrir esta página. Uma chave de API não pode abri-la.",
+    "source": "1f7bff509931"
+  },
   "api.browser_starting": {
     "text": "O navegador ainda está iniciando. Tente de novo em instantes.",
     "source": "3a5155da8fc7"

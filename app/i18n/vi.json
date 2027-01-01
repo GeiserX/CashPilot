@@ -867,6 +867,10 @@
     "text": "Máy chủ không đọc được worker này đã ghép nối hay chưa. Lý do có trong nhật ký của máy chủ.",
     "source": "0d20419aec76"
   },
+  "api.browser_sign_in": {
+    "text": "Hãy đăng nhập vào bảng điều khiển để mở trang này. Không thể mở trang bằng khóa API.",
+    "source": "1f7bff509931"
+  },
   "api.browser_starting": {
     "text": "Trình duyệt vẫn đang khởi động. Hãy thử lại sau giây lát.",
     "source": "3a5155da8fc7"

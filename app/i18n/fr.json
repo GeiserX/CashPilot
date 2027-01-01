@@ -867,6 +867,10 @@
     "text": "Le serveur n'a pas pu lire si ce worker est associé. La raison figure dans son journal.",
     "source": "0d20419aec76"
   },
+  "api.browser_sign_in": {
+    "text": "Connectez-vous au tableau de bord pour ouvrir cette page. Une clé API ne permet pas de l'ouvrir.",
+    "source": "1f7bff509931"
+  },
   "api.browser_starting": {
     "text": "Le navigateur est encore en train de démarrer. Réessayez dans un instant.",
     "source": "3a5155da8fc7"

@@ -867,6 +867,10 @@
     "text": "Serwer nie mógł odczytać, czy ten worker jest sparowany. Przyczyna jest w jego logu.",
     "source": "0d20419aec76"
   },
+  "api.browser_sign_in": {
+    "text": "Zaloguj się do panelu, aby otworzyć tę stronę. Klucz API nie wystarczy.",
+    "source": "1f7bff509931"
+  },
   "api.browser_starting": {
     "text": "Przeglądarka jeszcze się uruchamia. Spróbuj ponownie za chwilę.",
     "source": "3a5155da8fc7"

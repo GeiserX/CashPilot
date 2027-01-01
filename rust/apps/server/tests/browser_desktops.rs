@@ -28,6 +28,12 @@ use tower::ServiceExt;
 
 const HOME: &str = "81.2.69.142";
 const AWAY: &str = "81.2.69.160";
+/// The read-only, the admin and the fleet key of the server.
+const KEYS: [&str; 3] = [
+    "read-only-key-0123456789abcdef0123456789",
+    "admin-key-0123456789abcdef0123456789abcd",
+    "fleet-key-0123456789abcdef0123456789abcd",
+];
 
 /// A worker that does what it is told and checks nothing.
 #[derive(Default)]
@@ -264,9 +270,9 @@ impl Server {
             store: store.clone(),
             secret_key: Secret::new("browser-session-secret-0123456789ab"),
             bearer: BearerKeys {
-                readonly: None,
-                admin: None,
-                fleet: None,
+                readonly: Some(Secret::new(KEYS[0])),
+                admin: Some(Secret::new(KEYS[1])),
+                fleet: Some(Secret::new(KEYS[2])),
                 metrics: None,
             },
             session_epoch: 0.0,
@@ -556,6 +562,31 @@ async fn page(server: &Server) -> (String, Duration) {
         .await
         .unwrap();
     (String::from_utf8(body.to_vec()).unwrap(), asked.elapsed())
+}
+
+#[tokio::test]
+async fn no_api_key_gets_a_page_with_browsers() {
+    let server = Server::new(vec![(ours().1, Some(HOME))]).await;
+    assert_eq!(server.create(1, "titan").await.0, StatusCode::CREATED);
+    assert!(page(&server).await.0.contains("data-desktop-id"));
+    for key in KEYS {
+        for path in ["/browsers", "/browsers/1/default", "/browsers/target/titan"] {
+            let request = Request::builder()
+                .uri(path)
+                .header("host", "pilot.example")
+                .header("authorization", format!("Bearer {key}"))
+                .body(Body::empty())
+                .unwrap();
+            let answer = server.ui.clone().oneshot(request).await.unwrap();
+            assert_eq!(answer.status(), StatusCode::FORBIDDEN, "{key} {path}");
+            let body = axum::body::to_bytes(answer.into_body(), 1 << 20).await;
+            let body = String::from_utf8(body.unwrap().to_vec()).unwrap();
+            assert!(
+                !body.contains("default") && !body.contains("box-1"),
+                "{body}"
+            );
+        }
+    }
 }
 
 #[tokio::test]

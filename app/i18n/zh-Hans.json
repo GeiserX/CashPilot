@@ -867,6 +867,10 @@
     "text": "服务器无法读取此工作节点是否已配对。原因见服务器日志。",
     "source": "0d20419aec76"
   },
+  "api.browser_sign_in": {
+    "text": "请登录仪表板以打开此页面。无法使用 API 密钥打开。",
+    "source": "1f7bff509931"
+  },
   "api.browser_starting": {
     "text": "浏览器仍在启动。请稍后重试。",
     "source": "3a5155da8fc7"

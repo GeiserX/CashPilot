@@ -867,6 +867,10 @@
     "text": "Il server non è riuscito a leggere se questo worker è associato. Il motivo è nel suo log.",
     "source": "0d20419aec76"
   },
+  "api.browser_sign_in": {
+    "text": "Accedi alla dashboard per aprire questa pagina. Non si può aprire con una chiave API.",
+    "source": "1f7bff509931"
+  },
   "api.browser_starting": {
     "text": "Il browser si sta ancora avviando. Riprova tra un momento.",
     "source": "3a5155da8fc7"

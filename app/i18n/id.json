@@ -867,6 +867,10 @@
     "text": "Server tidak dapat membaca apakah worker ini sudah dipasangkan. Alasannya ada di log server.",
     "source": "0d20419aec76"
   },
+  "api.browser_sign_in": {
+    "text": "Masuk ke dasbor untuk membuka halaman ini. Kunci API tidak dapat membukanya.",
+    "source": "1f7bff509931"
+  },
   "api.browser_starting": {
     "text": "Browser masih dimulai. Coba lagi sebentar lagi.",
     "source": "3a5155da8fc7"

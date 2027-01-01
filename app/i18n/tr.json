@@ -867,6 +867,10 @@
     "text": "Sunucu, bu worker'ın eşleştirilip eşleştirilmediğini okuyamadı. Nedeni günlüğünde yazıyor.",
     "source": "0d20419aec76"
   },
+  "api.browser_sign_in": {
+    "text": "Bu sayfayı açmak için panoda oturum açın. Sayfa bir API anahtarıyla açılamaz.",
+    "source": "1f7bff509931"
+  },
   "api.browser_starting": {
     "text": "Tarayıcı hâlâ başlatılıyor. Birazdan tekrar deneyin.",
     "source": "3a5155da8fc7"

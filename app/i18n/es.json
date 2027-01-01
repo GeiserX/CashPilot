@@ -867,6 +867,10 @@
     "text": "El servidor no pudo leer si este worker está vinculado. El motivo está en su registro.",
     "source": "0d20419aec76"
   },
+  "api.browser_sign_in": {
+    "text": "Inicia sesión en el panel para abrir esta página. No se puede abrir con una clave de API.",
+    "source": "1f7bff509931"
+  },
   "api.browser_starting": {
     "text": "El navegador todavía se está iniciando. Inténtalo de nuevo en un momento.",
     "source": "3a5155da8fc7"

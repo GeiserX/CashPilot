@@ -112,6 +112,7 @@ fn fleet() -> Fleet {
     }
 }
 
+/// Somebody with this role who signed in, or nobody.
 async fn ask(
     fleet: &Arc<Fleet>,
     path: &str,
@@ -119,12 +120,22 @@ async fn ask(
     fixture: Value,
     language: &str,
 ) -> (StatusCode, Option<String>, String) {
+    ask_as(fleet, path, role.map(|role| (1, role)), fixture, language).await
+}
+
+async fn ask_as(
+    fleet: &Arc<Fleet>,
+    path: &str,
+    caller: Option<(i64, &str)>,
+    fixture: Value,
+    language: &str,
+) -> (StatusCode, Option<String>, String) {
     let mut request = Request::get(path)
         .header(header::ACCEPT_LANGUAGE, language)
         .extension(Fixture(fixture));
-    if let Some(role) = role {
+    if let Some((uid, role)) = caller {
         request = request.extension(Caller {
-            uid: 1,
+            uid,
             role: role.to_owned(),
         });
     }
@@ -163,6 +174,55 @@ async fn signed_out_gets_nothing_and_no_worker_is_asked() {
         assert!(!body.contains("Chrome"), "{body}");
     }
     assert_eq!(fleet.asked.load(Ordering::SeqCst), 0);
+}
+
+/// The server draws the list itself, so the API's refusal of a key does not protect it.
+#[tokio::test]
+async fn an_api_key_and_an_unknown_role_get_nothing_and_no_worker_is_asked() {
+    let fleet = Arc::new(fleet());
+    for path in ["/browsers", "/browsers/1/default", "/browsers/target/grass"] {
+        for caller in [
+            // The read-only key, the fleet key and the admin key.
+            (0, "reader"),
+            (0, "fleet"),
+            (0, "owner"),
+            (1, "reader"),
+            (1, "fleet"),
+            (1, "a role from the future"),
+        ] {
+            let (status, to, body) = ask_as(&fleet, path, Some(caller), json!({}), "en").await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{caller:?} {path}");
+            assert_eq!(to, None);
+            assert!(body.contains("Sign in to the dashboard"), "{body}");
+            for secret in ["Chrome", "box1", "grass"] {
+                assert!(!body.contains(secret), "{caller:?} {path}: {body}");
+            }
+        }
+    }
+    assert_eq!(fleet.asked.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn the_browsers_tab_is_the_active_one_on_both_pages() {
+    for (path, role) in [
+        ("/browsers", "owner"),
+        ("/browsers", "writer"),
+        ("/browsers", "viewer"),
+        ("/browsers/1/default", "owner"),
+    ] {
+        let (status, html) = get(fleet(), path, role).await;
+        assert_eq!(status, StatusCode::OK);
+        let nav = html.split_once("<nav ").unwrap().1;
+        let nav = nav.split_once("</nav>").unwrap().0;
+        let active: Vec<&str> = nav
+            .split("<a ")
+            .skip(1)
+            .map(|link| link.split('>').next().unwrap())
+            .filter(|link| link.contains(" active\""))
+            .collect();
+        assert_eq!(active.len(), 1, "{role} {path}: {active:?}");
+        assert!(active[0].contains(r#"href="/browsers""#), "{active:?}");
+    }
 }
 
 #[tokio::test]
@@ -207,46 +267,42 @@ async fn whoever_makes_a_browser_reads_which_connection_it_uses() {
 }
 
 #[tokio::test]
-async fn a_reader_sees_the_state_and_nothing_to_press() {
-    for role in ["reader", "viewer", "a role from the future"] {
-        let (status, html) = get(fleet(), "/browsers", role).await;
-        assert_eq!(status, StatusCode::OK);
-        let list = live(&html);
-        for state in [
-            "Chrome default",
-            "Running",
-            "Signed in",
-            "Proven safe",
-            "box2",
-        ] {
-            assert!(list.contains(state), "{role} misses {state}");
-        }
-        for control in [
-            "data-action",
-            "<button",
-            "<form",
-            "<select",
-            "<input",
-            "data-proof",
-        ] {
-            assert!(!list.contains(control), "{role} gets {control}: {list}");
-        }
-        assert!(!html.contains(r#"id="browser-add""#), "{role}");
+async fn a_viewer_sees_the_state_and_nothing_to_press() {
+    let (status, html) = get(fleet(), "/browsers", "viewer").await;
+    assert_eq!(status, StatusCode::OK);
+    let list = live(&html);
+    for state in [
+        "Chrome default",
+        "Running",
+        "Signed in",
+        "Proven safe",
+        "box2",
+    ] {
+        assert!(list.contains(state), "{state} is missing");
     }
+    for control in [
+        "data-action",
+        "<button",
+        "<form",
+        "<select",
+        "<input",
+        "data-proof",
+    ] {
+        assert!(!list.contains(control), "{control}: {list}");
+    }
+    assert!(!html.contains(r#"id="browser-add""#));
 }
 
 #[tokio::test]
-async fn a_reader_gets_no_screen_and_no_choice_of_a_browser() {
+async fn a_viewer_gets_no_screen_and_no_choice_of_a_browser() {
     let fleet = Arc::new(fleet());
-    for role in ["reader", "viewer"] {
-        let fixture = json!({"base_path": "/behind/proxy"});
-        let (status, to, _) = ask(&fleet, "/browsers/1/default", Some(role), fixture, "en").await;
-        assert_eq!(status, StatusCode::SEE_OTHER);
-        assert_eq!(to.as_deref(), Some("/behind/proxy/browsers"));
-        let path = "/browsers/target/grass";
-        let (status, _, _) = ask(&fleet, path, Some(role), json!({}), "en").await;
-        assert_eq!(status, StatusCode::FORBIDDEN);
-    }
+    let role = Some("viewer");
+    let fixture = json!({"base_path": "/behind/proxy"});
+    let (status, to, _) = ask(&fleet, "/browsers/1/default", role, fixture, "en").await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    assert_eq!(to.as_deref(), Some("/behind/proxy/browsers"));
+    let (status, _, _) = ask(&fleet, "/browsers/target/grass", role, json!({}), "en").await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(fleet.asked.load(Ordering::SeqCst), 0);
 }
 
@@ -299,7 +355,7 @@ async fn an_unknown_state_is_not_proven_and_the_others_still_show() {
     );
     let all = vec![newer, shield, browser("default", json!({}))];
     let workers = vec![worker(1, Answer::Browsers(all))];
-    for role in ["owner", "reader"] {
+    for role in ["owner", "viewer"] {
         let fleet = Fleet {
             workers: workers.clone(),
             ..Fleet::default()

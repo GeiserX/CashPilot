@@ -867,6 +867,10 @@
     "text": "De server kon niet lezen of deze worker gekoppeld is. De reden staat in zijn logboek.",
     "source": "0d20419aec76"
   },
+  "api.browser_sign_in": {
+    "text": "Log in op het dashboard om deze pagina te openen. Met een API-sleutel kan dat niet.",
+    "source": "1f7bff509931"
+  },
   "api.browser_starting": {
     "text": "De browser is nog aan het starten. Probeer het zo opnieuw.",
     "source": "3a5155da8fc7"

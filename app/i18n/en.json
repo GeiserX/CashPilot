@@ -216,6 +216,7 @@
   "api.browser_not_running": "The browser is not running. Start it first.",
   "api.browser_pair_first": "Pair this worker on the Fleet page first. A browser on another machine opens only over the pinned link.",
   "api.browser_pairing_unread": "The server could not read whether this worker is paired. Its log has the reason.",
+  "api.browser_sign_in": "Sign in to the dashboard to open this page. An API key cannot open it.",
   "api.browser_starting": "The browser is still starting. Try again in a moment.",
   "api.browser_still_there": "The worker still has this browser. Try again.",
   "api.browser_unknown_reason": "The worker could not do this. Its log has the reason.",

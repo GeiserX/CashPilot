@@ -1,6 +1,6 @@
 //! The browsers page, the viewer page and the part of a service's page that picks a browser.
-//! The server draws the list for every role: the browser routes of the API refuse a reader, and
-//! a reader may still see the state.
+//! The server draws the list for everybody who signed in: the browser routes of the API refuse a
+//! viewer, and a viewer may still see the state.
 use crate::{
     http::{Caller, Fixture},
     layout::{Layout, request_language},
@@ -78,18 +78,26 @@ struct Visit {
 }
 
 impl Visit {
+    /// Only for people who signed in. The other pages are empty until their scripts ask the API,
+    /// which refuses a key. These carry the browsers themselves.
     fn new(request: Request) -> Result<Self, Response> {
-        match request.extensions().get::<Caller>() {
-            Some(caller) => Ok(Self {
-                role: caller.role.clone(),
-                request,
-            }),
-            None => Err(refuse(
+        let Some(caller) = request.extensions().get::<Caller>().cloned() else {
+            let status = StatusCode::UNAUTHORIZED;
+            return Err(refuse(&request, status, "api.not_authenticated"));
+        };
+        let role = Role::from(caller.role.as_str());
+        // An API key has no account, so its number is 0.
+        if caller.uid <= 0 || !matches!(role, Role::Owner | Role::Writer | Role::Viewer) {
+            return Err(refuse(
                 &request,
-                StatusCode::UNAUTHORIZED,
-                "api.not_authenticated",
-            )),
+                StatusCode::FORBIDDEN,
+                "api.browser_sign_in",
+            ));
         }
+        Ok(Self {
+            role: caller.role,
+            request,
+        })
     }
 
     fn can_manage(&self) -> bool {

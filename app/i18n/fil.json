@@ -867,6 +867,10 @@
     "text": "Hindi mabasa ng server kung naipares na ang worker na ito. Nasa log nito ang dahilan.",
     "source": "0d20419aec76"
   },
+  "api.browser_sign_in": {
+    "text": "Mag-sign in sa dashboard para buksan ang pahinang ito. Hindi ito mabubuksan gamit ang API key.",
+    "source": "1f7bff509931"
+  },
   "api.browser_starting": {
     "text": "Nagsisimula pa ang browser. Subukan ulit maya-maya.",
     "source": "3a5155da8fc7"

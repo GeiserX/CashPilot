@@ -867,6 +867,10 @@
     "text": "Der Server konnte nicht lesen, ob dieser Worker gekoppelt ist. Der Grund steht in seinem Protokoll.",
     "source": "0d20419aec76"
   },
+  "api.browser_sign_in": {
+    "text": "Melde dich im Dashboard an, um diese Seite zu öffnen. Mit einem API-Schlüssel geht das nicht.",
+    "source": "1f7bff509931"
+  },
   "api.browser_starting": {
     "text": "Der Browser startet noch. Versuche es gleich erneut.",
     "source": "3a5155da8fc7"
