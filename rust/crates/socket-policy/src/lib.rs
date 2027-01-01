@@ -54,6 +54,10 @@ pub const BROWSER_VIEWER_COMMAND: &[&str] = &["/usr/local/bin/cashpilot-vnc-stdi
 /// The seccomp profile of a browser container: the browser's own sandbox needs `clone`,
 /// `unshare`, `setns` and `chroot`. Only `Profile::Default` allows it.
 ///
+/// The rest is Docker's own default of moby `docker-v29.10.2`, which for example refuses the
+/// VSOCK and kernel crypto (AF_ALG) sockets. `tests/browser_seccomp.rs` compares the two and
+/// holds the whole list of differences. Take a newer Docker default in both files together.
+///
 /// The proxy compares a profile byte for byte, so the worker sends this exact string after
 /// `seccomp=`, and the policy lists it in single quotes. The proxy does not tie it to an
 /// image: the worker must refuse it for every other container.
