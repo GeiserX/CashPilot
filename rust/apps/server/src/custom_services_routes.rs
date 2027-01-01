@@ -26,6 +26,7 @@ use regex::Regex;
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Map, Value, json};
 
+use crate::action_routes::ActionState;
 use crate::s6a_support::{
     Tr, detail, internal_error, list_workers, model_body, or_500, py_display, py_isprintable,
     py_str, runs_on, str_field, truthy, validation, worker_apps,
@@ -48,6 +49,8 @@ const UNPINNED_WARNING: &str =
 #[derive(Clone)]
 struct CustomSvcState {
     store: Arc<ServerStore>,
+    /// The deploy routes' own state, so a delete and a deploy share one lock per service.
+    actions: ActionState,
 }
 
 pub fn is_custom_slug(slug: &str) -> bool {
@@ -700,6 +703,9 @@ async fn delete_custom_service(
         }
         Err(r) => return r,
     }
+    // Held until the definition is gone. While a first deploy pulls the image, no box
+    // reports a container and nothing is recorded yet: only this claim shows the deploy.
+    let claim = state.actions.try_claim(&slug);
     let where_ = match or_500(custom_deployed_on(&state.store, &slug)) {
         Ok(w) => w,
         Err(r) => return r,
@@ -711,6 +717,12 @@ async fn delete_custom_service(
                 "api.still_deployed_remove_every_box",
                 json!({ "slug": slug, "where": where_.join(", ") }),
             ),
+        );
+    }
+    if claim.is_none() {
+        return detail(
+            StatusCode::CONFLICT,
+            tr.t("api.being_deployed_right_now_try", json!({ "slug": slug })),
         );
     }
     let deleted = state.store.with_connection_mut(|conn| {
@@ -731,8 +743,11 @@ async fn delete_custom_service(
     Json(json!({ "status": "deleted" })).into_response()
 }
 
-pub fn routes(store: Arc<ServerStore>) -> Router {
-    let state = CustomSvcState { store };
+pub(crate) fn routes(actions: ActionState) -> Router {
+    let state = CustomSvcState {
+        store: actions.store.clone(),
+        actions,
+    };
     Router::new()
         .route(
             "/api/custom-services",
