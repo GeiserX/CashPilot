@@ -188,3 +188,33 @@ async fn a_deploy_that_waited_for_a_delete_creates_nothing() {
     }
     assert_eq!(*held.creates.borrow(), 1, "only the first deploy may run");
 }
+
+/// Every copy would write into the same folder of the host.
+#[tokio::test]
+async fn a_data_path_is_added_only_while_every_box_runs_one_copy() {
+    let held = held_box(StatusCode::OK).await;
+    let update = json!({"name": "Held", "image": "nginx:1.27", "env": [], "data_path": "/data"});
+    let stored = "SELECT definition_encrypted FROM custom_services";
+    let data_path = || {
+        let store = &held.env.store;
+        let blob: String =
+            store.with_connection(|c| c.query_row(stored, [], |r| r.get(0)).unwrap());
+        let plain = store.fernet().decrypt_value(&blob).unwrap();
+        serde_json::from_str::<Value>(&plain).unwrap()["data_path"].clone()
+    };
+    for (copies, saved) in [(3, false), (1, true)] {
+        let spec = json!({"image": "nginx:1.27", "env": {}, "instances": copies});
+        common::record(&held.env, 1, SLUG, spec);
+        let (status, answer) = call(&held.env, Method::PUT, DEFINITION, update.clone()).await;
+        if saved {
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            assert_eq!(answer["deployed"], true, "{answer}");
+            assert_eq!(data_path(), "/data");
+        } else {
+            assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+            let why = answer["detail"].as_str().unwrap();
+            assert!(why.contains("Scale it to one copy"), "{why}");
+            assert_eq!(data_path(), Value::Null);
+        }
+    }
+}
