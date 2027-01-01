@@ -3608,7 +3608,7 @@
     "source": "650912368ca5"
   },
   "app.es.switch.confirm": {
-    "text": "Switch {box} to file mode? CashPilot Club then redeploys each running earner on it that keeps a password in Docker's config, so each one restarts once. A stopped earner, a service with a stopped copy and a proxied copy stay as they are and move the next time they are deployed. To go back, set CASHPILOT_EARNER_SECRETS=env on the worker.",
+    "text": "Ilipat ang {box} sa file mode? Ire-redeploy ng CashPilot Club ang bawat tumatakbong earner app dito na may password sa config ng Docker, kaya magre-restart ang bawat isa nang isang beses. Ang nakahintong earner app, serbisyong may nakahintong kopya, at kopyang naka-proxy ay mananatili muna at lilipat sa susunod na pag-deploy. Para bumalik, itakda ang CASHPILOT_EARNER_SECRETS=env sa worker.",
     "source": "b08fe1dc7ff6"
   },
   "app.es.switch.failed_item": {
@@ -3616,51 +3616,51 @@
     "source": "5425364d98cc"
   },
   "app.es.switch.later": {
-    "text": "These move the next time they are deployed: {names}.",
+    "text": "Lilipat ang mga ito sa susunod na pag-deploy: {names}.",
     "source": "3451257a1def"
   },
   "app.es.switch.move": {
-    "text": "Redeploy them now",
+    "text": "I-redeploy sila ngayon",
     "source": "599832d255c9"
   },
   "app.es.switch.moving": {
-    "text": "Redeploying {slug} ({i} of {n})…",
+    "text": "Nire-redeploy ang {slug} ({i} ng {n})…",
     "source": "7aec055783a5"
   },
   "app.es.switch.not_confirmed": {
-    "text": "{slug} was redeployed, but the worker did not confirm it: {error}",
+    "text": "Na-redeploy ang {slug}, ngunit hindi ito nakumpirma ng worker: {error}",
     "source": "0426024ec4a1"
   },
   "app.es.switch.offer": {
-    "text": "This box was upgraded, so its passwords stayed in Docker's config. New installs keep them in a file.",
+    "text": "Na-upgrade ang makinang ito, kaya nanatili ang mga password nito sa config ng Docker. Ang mga bagong install ay naglalagay nito sa isang file.",
     "source": "56ec671ea872"
   },
   "app.es.switch.on": {
-    "text": "File mode is on.",
+    "text": "Naka-on ang file mode.",
     "source": "48175ccdd19f"
   },
   "app.es.switch.on_failed": {
-    "text": "Could not switch to file mode: {error}",
+    "text": "Hindi makalipat sa file mode: {error}",
     "source": "9135004dae5d"
   },
   "app.es.switch.on_moved": {
-    "text": "File mode is on. Redeployed: {names}.",
+    "text": "Naka-on ang file mode. Na-redeploy: {names}.",
     "source": "b462dab8c68b"
   },
   "app.es.switch.on_partial": {
-    "text": "{done} Not done: {failed}",
+    "text": "{done} Hindi natapos: {failed}",
     "source": "743477e07a79"
   },
   "app.es.switch.still_in_config": {
-    "text": "{slug} still keeps its password in Docker's config, because it cannot start from a file. The worker log says why",
+    "text": "Nasa config pa rin ng Docker ang password ng {slug} dahil hindi ito makapagsimula mula sa file. Makikita ang dahilan sa log ng worker",
     "source": "74a4122a6c23"
   },
   "app.es.switch.turn_on": {
-    "text": "Switch to file mode",
+    "text": "Lumipat sa file mode",
     "source": "18affbbb2153"
   },
   "app.es.switch.turning_on": {
-    "text": "Switching to file mode…",
+    "text": "Lumilipat sa file mode…",
     "source": "54e51d423946"
   },
   "app.es.to_redeploy": {

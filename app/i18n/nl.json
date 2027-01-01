@@ -3608,7 +3608,7 @@
     "source": "650912368ca5"
   },
   "app.es.switch.confirm": {
-    "text": "Switch {box} to file mode? CashPilot Club then redeploys each running earner on it that keeps a password in Docker's config, so each one restarts once. A stopped earner, a service with a stopped copy and a proxied copy stay as they are and move the next time they are deployed. To go back, set CASHPILOT_EARNER_SECRETS=env on the worker.",
+    "text": "{box} overschakelen naar bestandsmodus? CashPilot Club rolt daarna elke draaiende verdien-app opnieuw uit die een wachtwoord in de Docker-configuratie bewaart, waardoor elke app één keer herstart. Gestopte verdien-apps, een dienst met een gestopte kopie en een proxykopie blijven ongewijzigd en schakelen over bij de volgende uitrol. Om terug te gaan, stel CASHPILOT_EARNER_SECRETS=env in op de worker.",
     "source": "b08fe1dc7ff6"
   },
   "app.es.switch.failed_item": {
@@ -3616,51 +3616,51 @@
     "source": "5425364d98cc"
   },
   "app.es.switch.later": {
-    "text": "These move the next time they are deployed: {names}.",
+    "text": "Deze schakelen over bij de volgende uitrol: {names}.",
     "source": "3451257a1def"
   },
   "app.es.switch.move": {
-    "text": "Redeploy them now",
+    "text": "Nu opnieuw uitrollen",
     "source": "599832d255c9"
   },
   "app.es.switch.moving": {
-    "text": "Redeploying {slug} ({i} of {n})…",
+    "text": "{slug} opnieuw uitrollen ({i} van {n})…",
     "source": "7aec055783a5"
   },
   "app.es.switch.not_confirmed": {
-    "text": "{slug} was redeployed, but the worker did not confirm it: {error}",
+    "text": "{slug} is opnieuw uitgerold, maar de worker heeft dit niet bevestigd: {error}",
     "source": "0426024ec4a1"
   },
   "app.es.switch.offer": {
-    "text": "This box was upgraded, so its passwords stayed in Docker's config. New installs keep them in a file.",
+    "text": "Deze machine is bijgewerkt, waardoor wachtwoorden in de Docker-configuratie zijn gebleven. Nieuwe installaties bewaren ze in een bestand.",
     "source": "56ec671ea872"
   },
   "app.es.switch.on": {
-    "text": "File mode is on.",
+    "text": "Bestandsmodus staat aan.",
     "source": "48175ccdd19f"
   },
   "app.es.switch.on_failed": {
-    "text": "Could not switch to file mode: {error}",
+    "text": "Overschakelen naar bestandsmodus mislukt: {error}",
     "source": "9135004dae5d"
   },
   "app.es.switch.on_moved": {
-    "text": "File mode is on. Redeployed: {names}.",
+    "text": "Bestandsmodus staat aan. Opnieuw uitgerold: {names}.",
     "source": "b462dab8c68b"
   },
   "app.es.switch.on_partial": {
-    "text": "{done} Not done: {failed}",
+    "text": "{done} Niet gelukt: {failed}",
     "source": "743477e07a79"
   },
   "app.es.switch.still_in_config": {
-    "text": "{slug} still keeps its password in Docker's config, because it cannot start from a file. The worker log says why",
+    "text": "{slug} bewaart het wachtwoord nog in de Docker-configuratie omdat het niet vanuit een bestand kan starten. Het worker-logboek vermeldt de reden",
     "source": "74a4122a6c23"
   },
   "app.es.switch.turn_on": {
-    "text": "Switch to file mode",
+    "text": "Overschakelen naar bestandsmodus",
     "source": "18affbbb2153"
   },
   "app.es.switch.turning_on": {
-    "text": "Switching to file mode…",
+    "text": "Overschakelen naar bestandsmodus…",
     "source": "54e51d423946"
   },
   "app.es.to_redeploy": {

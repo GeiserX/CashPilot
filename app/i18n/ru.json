@@ -3608,7 +3608,7 @@
     "source": "650912368ca5"
   },
   "app.es.switch.confirm": {
-    "text": "Switch {box} to file mode? CashPilot Club then redeploys each running earner on it that keeps a password in Docker's config, so each one restarts once. A stopped earner, a service with a stopped copy and a proxied copy stay as they are and move the next time they are deployed. To go back, set CASHPILOT_EARNER_SECRETS=env on the worker.",
+    "text": "Переключить {box} в файловый режим? CashPilot Club переразвернёт каждое запущенное приложение для заработка, которое хранит пароль в конфигурации Docker, поэтому каждое перезапустится один раз. Остановленное приложение для заработка, сервис с остановленной копией и копия через прокси останутся без изменений и перейдут на файловый режим при следующем развёртывании. Чтобы вернуться, задайте CASHPILOT_EARNER_SECRETS=env на воркере.",
     "source": "b08fe1dc7ff6"
   },
   "app.es.switch.failed_item": {
@@ -3616,51 +3616,51 @@
     "source": "5425364d98cc"
   },
   "app.es.switch.later": {
-    "text": "These move the next time they are deployed: {names}.",
+    "text": "Эти перейдут при следующем развёртывании: {names}.",
     "source": "3451257a1def"
   },
   "app.es.switch.move": {
-    "text": "Redeploy them now",
+    "text": "Переразвернуть сейчас",
     "source": "599832d255c9"
   },
   "app.es.switch.moving": {
-    "text": "Redeploying {slug} ({i} of {n})…",
+    "text": "Переразвёртывание {slug} ({i} из {n})…",
     "source": "7aec055783a5"
   },
   "app.es.switch.not_confirmed": {
-    "text": "{slug} was redeployed, but the worker did not confirm it: {error}",
+    "text": "{slug} переразвёрнут, но воркер не подтвердил это: {error}",
     "source": "0426024ec4a1"
   },
   "app.es.switch.offer": {
-    "text": "This box was upgraded, so its passwords stayed in Docker's config. New installs keep them in a file.",
+    "text": "Эта машина была обновлена, поэтому пароли остались в конфигурации Docker. Новые установки хранят их в файле.",
     "source": "56ec671ea872"
   },
   "app.es.switch.on": {
-    "text": "File mode is on.",
+    "text": "Файловый режим включён.",
     "source": "48175ccdd19f"
   },
   "app.es.switch.on_failed": {
-    "text": "Could not switch to file mode: {error}",
+    "text": "Не удалось переключить в файловый режим: {error}",
     "source": "9135004dae5d"
   },
   "app.es.switch.on_moved": {
-    "text": "File mode is on. Redeployed: {names}.",
+    "text": "Файловый режим включён. Переразвёрнуты: {names}.",
     "source": "b462dab8c68b"
   },
   "app.es.switch.on_partial": {
-    "text": "{done} Not done: {failed}",
+    "text": "{done} Не выполнено: {failed}",
     "source": "743477e07a79"
   },
   "app.es.switch.still_in_config": {
-    "text": "{slug} still keeps its password in Docker's config, because it cannot start from a file. The worker log says why",
+    "text": "{slug} по-прежнему хранит пароль в конфигурации Docker, так как не может запускаться из файла. Причина указана в журнале воркера",
     "source": "74a4122a6c23"
   },
   "app.es.switch.turn_on": {
-    "text": "Switch to file mode",
+    "text": "Переключить в файловый режим",
     "source": "18affbbb2153"
   },
   "app.es.switch.turning_on": {
-    "text": "Switching to file mode…",
+    "text": "Переключение в файловый режим…",
     "source": "54e51d423946"
   },
   "app.es.to_redeploy": {

@@ -3608,7 +3608,7 @@
     "source": "650912368ca5"
   },
   "app.es.switch.confirm": {
-    "text": "Switch {box} to file mode? CashPilot Club then redeploys each running earner on it that keeps a password in Docker's config, so each one restarts once. A stopped earner, a service with a stopped copy and a proxied copy stay as they are and move the next time they are deployed. To go back, set CASHPILOT_EARNER_SECRETS=env on the worker.",
+    "text": "Chuyển {box} sang chế độ tệp? CashPilot Club sau đó sẽ triển khai lại từng ứng dụng kiếm tiền đang chạy có lưu mật khẩu trong cấu hình Docker, nên mỗi ứng dụng sẽ khởi động lại một lần. Ứng dụng kiếm tiền đã dừng, dịch vụ có bản sao đã dừng và bản sao qua proxy giữ nguyên và sẽ chuyển trong lần triển khai tới. Để quay lại, đặt CASHPILOT_EARNER_SECRETS=env trên worker.",
     "source": "b08fe1dc7ff6"
   },
   "app.es.switch.failed_item": {
@@ -3616,51 +3616,51 @@
     "source": "5425364d98cc"
   },
   "app.es.switch.later": {
-    "text": "These move the next time they are deployed: {names}.",
+    "text": "Các mục này sẽ chuyển trong lần triển khai tới: {names}.",
     "source": "3451257a1def"
   },
   "app.es.switch.move": {
-    "text": "Redeploy them now",
+    "text": "Triển khai lại ngay",
     "source": "599832d255c9"
   },
   "app.es.switch.moving": {
-    "text": "Redeploying {slug} ({i} of {n})…",
+    "text": "Đang triển khai lại {slug} ({i} / {n})…",
     "source": "7aec055783a5"
   },
   "app.es.switch.not_confirmed": {
-    "text": "{slug} was redeployed, but the worker did not confirm it: {error}",
+    "text": "{slug} đã được triển khai lại, nhưng worker chưa xác nhận: {error}",
     "source": "0426024ec4a1"
   },
   "app.es.switch.offer": {
-    "text": "This box was upgraded, so its passwords stayed in Docker's config. New installs keep them in a file.",
+    "text": "Máy này đã được nâng cấp nên mật khẩu vẫn ở trong cấu hình Docker. Các bản cài mới lưu chúng trong tệp.",
     "source": "56ec671ea872"
   },
   "app.es.switch.on": {
-    "text": "File mode is on.",
+    "text": "Chế độ tệp đang bật.",
     "source": "48175ccdd19f"
   },
   "app.es.switch.on_failed": {
-    "text": "Could not switch to file mode: {error}",
+    "text": "Không thể chuyển sang chế độ tệp: {error}",
     "source": "9135004dae5d"
   },
   "app.es.switch.on_moved": {
-    "text": "File mode is on. Redeployed: {names}.",
+    "text": "Chế độ tệp đang bật. Đã triển khai lại: {names}.",
     "source": "b462dab8c68b"
   },
   "app.es.switch.on_partial": {
-    "text": "{done} Not done: {failed}",
+    "text": "{done} Chưa xong: {failed}",
     "source": "743477e07a79"
   },
   "app.es.switch.still_in_config": {
-    "text": "{slug} still keeps its password in Docker's config, because it cannot start from a file. The worker log says why",
+    "text": "{slug} vẫn giữ mật khẩu trong cấu hình Docker vì không thể khởi động từ tệp. Nhật ký worker nêu rõ lý do",
     "source": "74a4122a6c23"
   },
   "app.es.switch.turn_on": {
-    "text": "Switch to file mode",
+    "text": "Chuyển sang chế độ tệp",
     "source": "18affbbb2153"
   },
   "app.es.switch.turning_on": {
-    "text": "Switching to file mode…",
+    "text": "Đang chuyển sang chế độ tệp…",
     "source": "54e51d423946"
   },
   "app.es.to_redeploy": {

@@ -3608,7 +3608,7 @@
     "source": "650912368ca5"
   },
   "app.es.switch.confirm": {
-    "text": "Switch {box} to file mode? CashPilot Club then redeploys each running earner on it that keeps a password in Docker's config, so each one restarts once. A stopped earner, a service with a stopped copy and a proxied copy stay as they are and move the next time they are deployed. To go back, set CASHPILOT_EARNER_SECRETS=env on the worker.",
+    "text": "{box}을(를) 파일 모드로 전환할까요? CashPilot Club이 Docker 설정에 비밀번호를 저장한 실행 중인 수익 앱을 각각 재배포하므로 각 앱이 한 번 재시작됩니다. 중지된 수익 앱, 중지된 사본이 있는 서비스, 프록시 사본은 그대로 유지되며 다음 배포 시 전환됩니다. 되돌리려면 워커에 CASHPILOT_EARNER_SECRETS=env를 설정하세요.",
     "source": "b08fe1dc7ff6"
   },
   "app.es.switch.failed_item": {
@@ -3616,51 +3616,51 @@
     "source": "5425364d98cc"
   },
   "app.es.switch.later": {
-    "text": "These move the next time they are deployed: {names}.",
+    "text": "다음 배포 시 전환됩니다: {names}.",
     "source": "3451257a1def"
   },
   "app.es.switch.move": {
-    "text": "Redeploy them now",
+    "text": "지금 재배포",
     "source": "599832d255c9"
   },
   "app.es.switch.moving": {
-    "text": "Redeploying {slug} ({i} of {n})…",
+    "text": "{slug} 재배포 중 ({i}/{n})…",
     "source": "7aec055783a5"
   },
   "app.es.switch.not_confirmed": {
-    "text": "{slug} was redeployed, but the worker did not confirm it: {error}",
+    "text": "{slug}을(를) 재배포했지만 워커가 확인하지 못했습니다: {error}",
     "source": "0426024ec4a1"
   },
   "app.es.switch.offer": {
-    "text": "This box was upgraded, so its passwords stayed in Docker's config. New installs keep them in a file.",
+    "text": "이 기기는 업그레이드되어 비밀번호가 Docker 설정에 남아 있습니다. 신규 설치에서는 파일에 저장됩니다.",
     "source": "56ec671ea872"
   },
   "app.es.switch.on": {
-    "text": "File mode is on.",
+    "text": "파일 모드가 켜졌습니다.",
     "source": "48175ccdd19f"
   },
   "app.es.switch.on_failed": {
-    "text": "Could not switch to file mode: {error}",
+    "text": "파일 모드로 전환하지 못했습니다: {error}",
     "source": "9135004dae5d"
   },
   "app.es.switch.on_moved": {
-    "text": "File mode is on. Redeployed: {names}.",
+    "text": "파일 모드가 켜졌습니다. 재배포됨: {names}.",
     "source": "b462dab8c68b"
   },
   "app.es.switch.on_partial": {
-    "text": "{done} Not done: {failed}",
+    "text": "{done} 미완료: {failed}",
     "source": "743477e07a79"
   },
   "app.es.switch.still_in_config": {
-    "text": "{slug} still keeps its password in Docker's config, because it cannot start from a file. The worker log says why",
+    "text": "{slug}은(는) 파일에서 시작할 수 없어 비밀번호가 Docker 설정에 남아 있습니다. 이유는 워커 로그에 있습니다",
     "source": "74a4122a6c23"
   },
   "app.es.switch.turn_on": {
-    "text": "Switch to file mode",
+    "text": "파일 모드로 전환",
     "source": "18affbbb2153"
   },
   "app.es.switch.turning_on": {
-    "text": "Switching to file mode…",
+    "text": "파일 모드로 전환 중…",
     "source": "54e51d423946"
   },
   "app.es.to_redeploy": {

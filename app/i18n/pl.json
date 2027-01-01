@@ -3608,7 +3608,7 @@
     "source": "650912368ca5"
   },
   "app.es.switch.confirm": {
-    "text": "Switch {box} to file mode? CashPilot Club then redeploys each running earner on it that keeps a password in Docker's config, so each one restarts once. A stopped earner, a service with a stopped copy and a proxied copy stay as they are and move the next time they are deployed. To go back, set CASHPILOT_EARNER_SECRETS=env on the worker.",
+    "text": "Przełączyć {box} na tryb plikowy? CashPilot Club wdroży wtedy ponownie każdą działającą aplikację zarobkową, która przechowuje hasło w konfiguracji Dockera, więc każda uruchomi się ponownie raz. Zatrzymana aplikacja zarobkowa, usługa z zatrzymaną kopią oraz kopia przez proxy pozostają bez zmian i przejdą na tryb plikowy przy następnym wdrożeniu. Aby wrócić, ustaw CASHPILOT_EARNER_SECRETS=env na workerze.",
     "source": "b08fe1dc7ff6"
   },
   "app.es.switch.failed_item": {
@@ -3616,51 +3616,51 @@
     "source": "5425364d98cc"
   },
   "app.es.switch.later": {
-    "text": "These move the next time they are deployed: {names}.",
+    "text": "Te przejdą na tryb plikowy przy następnym wdrożeniu: {names}.",
     "source": "3451257a1def"
   },
   "app.es.switch.move": {
-    "text": "Redeploy them now",
+    "text": "Wdróż je ponownie teraz",
     "source": "599832d255c9"
   },
   "app.es.switch.moving": {
-    "text": "Redeploying {slug} ({i} of {n})…",
+    "text": "Ponowne wdrażanie {slug} ({i} z {n})…",
     "source": "7aec055783a5"
   },
   "app.es.switch.not_confirmed": {
-    "text": "{slug} was redeployed, but the worker did not confirm it: {error}",
+    "text": "{slug} został ponownie wdrożony, ale worker tego nie potwierdził: {error}",
     "source": "0426024ec4a1"
   },
   "app.es.switch.offer": {
-    "text": "This box was upgraded, so its passwords stayed in Docker's config. New installs keep them in a file.",
+    "text": "Ta maszyna została zaktualizowana, więc hasła pozostały w konfiguracji Dockera. Nowe instalacje zapisują je w pliku.",
     "source": "56ec671ea872"
   },
   "app.es.switch.on": {
-    "text": "File mode is on.",
+    "text": "Tryb plikowy jest włączony.",
     "source": "48175ccdd19f"
   },
   "app.es.switch.on_failed": {
-    "text": "Could not switch to file mode: {error}",
+    "text": "Nie udało się przełączyć na tryb plikowy: {error}",
     "source": "9135004dae5d"
   },
   "app.es.switch.on_moved": {
-    "text": "File mode is on. Redeployed: {names}.",
+    "text": "Tryb plikowy jest włączony. Wdrożono ponownie: {names}.",
     "source": "b462dab8c68b"
   },
   "app.es.switch.on_partial": {
-    "text": "{done} Not done: {failed}",
+    "text": "{done} Nieukończone: {failed}",
     "source": "743477e07a79"
   },
   "app.es.switch.still_in_config": {
-    "text": "{slug} still keeps its password in Docker's config, because it cannot start from a file. The worker log says why",
+    "text": "{slug} nadal przechowuje hasło w konfiguracji Dockera, ponieważ nie może uruchomić się z pliku. Powód znajduje się w logu workera",
     "source": "74a4122a6c23"
   },
   "app.es.switch.turn_on": {
-    "text": "Switch to file mode",
+    "text": "Przełącz na tryb plikowy",
     "source": "18affbbb2153"
   },
   "app.es.switch.turning_on": {
-    "text": "Switching to file mode…",
+    "text": "Przełączanie na tryb plikowy…",
     "source": "54e51d423946"
   },
   "app.es.to_redeploy": {

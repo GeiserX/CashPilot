@@ -3608,7 +3608,7 @@
     "source": "650912368ca5"
   },
   "app.es.switch.confirm": {
-    "text": "Switch {box} to file mode? CashPilot Club then redeploys each running earner on it that keeps a password in Docker's config, so each one restarts once. A stopped earner, a service with a stopped copy and a proxied copy stay as they are and move the next time they are deployed. To go back, set CASHPILOT_EARNER_SECRETS=env on the worker.",
+    "text": "¿Cambiar {box} al modo archivo? CashPilot Club volverá a desplegar cada app de ingresos en ejecución que guarde una contraseña en la configuración de Docker, por lo que cada una se reiniciará una vez. Una app de ingresos detenida, un servicio con una copia detenida y una copia por proxy se quedan como están y pasan al modo archivo la próxima vez que se desplieguen. Para volver atrás, define CASHPILOT_EARNER_SECRETS=env en el worker.",
     "source": "b08fe1dc7ff6"
   },
   "app.es.switch.failed_item": {
@@ -3616,51 +3616,51 @@
     "source": "5425364d98cc"
   },
   "app.es.switch.later": {
-    "text": "These move the next time they are deployed: {names}.",
+    "text": "Estas pasarán al modo archivo la próxima vez que se desplieguen: {names}.",
     "source": "3451257a1def"
   },
   "app.es.switch.move": {
-    "text": "Redeploy them now",
+    "text": "Volver a desplegarlas ahora",
     "source": "599832d255c9"
   },
   "app.es.switch.moving": {
-    "text": "Redeploying {slug} ({i} of {n})…",
+    "text": "Volviendo a desplegar {slug} ({i} de {n})…",
     "source": "7aec055783a5"
   },
   "app.es.switch.not_confirmed": {
-    "text": "{slug} was redeployed, but the worker did not confirm it: {error}",
+    "text": "{slug} se volvió a desplegar, pero el worker no lo confirmó: {error}",
     "source": "0426024ec4a1"
   },
   "app.es.switch.offer": {
-    "text": "This box was upgraded, so its passwords stayed in Docker's config. New installs keep them in a file.",
+    "text": "Este equipo se actualizó, así que sus contraseñas quedaron en la configuración de Docker. Las instalaciones nuevas las guardan en un archivo.",
     "source": "56ec671ea872"
   },
   "app.es.switch.on": {
-    "text": "File mode is on.",
+    "text": "El modo archivo está activado.",
     "source": "48175ccdd19f"
   },
   "app.es.switch.on_failed": {
-    "text": "Could not switch to file mode: {error}",
+    "text": "No se pudo cambiar al modo archivo: {error}",
     "source": "9135004dae5d"
   },
   "app.es.switch.on_moved": {
-    "text": "File mode is on. Redeployed: {names}.",
+    "text": "El modo archivo está activado. Desplegadas de nuevo: {names}.",
     "source": "b462dab8c68b"
   },
   "app.es.switch.on_partial": {
-    "text": "{done} Not done: {failed}",
+    "text": "{done} No completado: {failed}",
     "source": "743477e07a79"
   },
   "app.es.switch.still_in_config": {
-    "text": "{slug} still keeps its password in Docker's config, because it cannot start from a file. The worker log says why",
+    "text": "{slug} sigue guardando su contraseña en la configuración de Docker porque no puede iniciarse desde un archivo. El registro del worker explica el motivo",
     "source": "74a4122a6c23"
   },
   "app.es.switch.turn_on": {
-    "text": "Switch to file mode",
+    "text": "Cambiar al modo archivo",
     "source": "18affbbb2153"
   },
   "app.es.switch.turning_on": {
-    "text": "Switching to file mode…",
+    "text": "Cambiando al modo archivo…",
     "source": "54e51d423946"
   },
   "app.es.to_redeploy": {

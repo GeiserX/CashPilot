@@ -3608,7 +3608,7 @@
     "source": "650912368ca5"
   },
   "app.es.switch.confirm": {
-    "text": "Switch {box} to file mode? CashPilot Club then redeploys each running earner on it that keeps a password in Docker's config, so each one restarts once. A stopped earner, a service with a stopped copy and a proxied copy stay as they are and move the next time they are deployed. To go back, set CASHPILOT_EARNER_SECRETS=env on the worker.",
+    "text": "เปลี่ยน {box} เป็นโหมดไฟล์หรือไม่? CashPilot Club จะติดตั้งใช้งานแอปหารายได้ทุกตัวที่กำลังทำงานและเก็บรหัสผ่านไว้ในการตั้งค่า Docker ใหม่ ทำให้แต่ละตัวรีสตาร์ทหนึ่งครั้ง ส่วนแอปหารายได้ที่หยุดอยู่ บริการที่มีสำเนาที่หยุดอยู่ และสำเนาที่ผ่านพร็อกซีจะยังคงเดิมและจะย้ายเมื่อติดตั้งใช้งานครั้งถัดไป หากต้องการย้อนกลับ ให้ตั้งค่า CASHPILOT_EARNER_SECRETS=env บนเวิร์กเกอร์",
     "source": "b08fe1dc7ff6"
   },
   "app.es.switch.failed_item": {
@@ -3616,51 +3616,51 @@
     "source": "5425364d98cc"
   },
   "app.es.switch.later": {
-    "text": "These move the next time they are deployed: {names}.",
+    "text": "รายการเหล่านี้จะย้ายเมื่อติดตั้งใช้งานครั้งถัดไป: {names}",
     "source": "3451257a1def"
   },
   "app.es.switch.move": {
-    "text": "Redeploy them now",
+    "text": "ติดตั้งใช้งานใหม่ตอนนี้",
     "source": "599832d255c9"
   },
   "app.es.switch.moving": {
-    "text": "Redeploying {slug} ({i} of {n})…",
+    "text": "กำลังติดตั้งใช้งาน {slug} ใหม่ ({i} จาก {n})…",
     "source": "7aec055783a5"
   },
   "app.es.switch.not_confirmed": {
-    "text": "{slug} was redeployed, but the worker did not confirm it: {error}",
+    "text": "ติดตั้งใช้งาน {slug} ใหม่แล้ว แต่เวิร์กเกอร์ไม่ได้ยืนยัน: {error}",
     "source": "0426024ec4a1"
   },
   "app.es.switch.offer": {
-    "text": "This box was upgraded, so its passwords stayed in Docker's config. New installs keep them in a file.",
+    "text": "เครื่องนี้ถูกอัปเกรดมา รหัสผ่านจึงยังอยู่ในการตั้งค่า Docker การติดตั้งใหม่จะเก็บไว้ในไฟล์",
     "source": "56ec671ea872"
   },
   "app.es.switch.on": {
-    "text": "File mode is on.",
+    "text": "เปิดโหมดไฟล์แล้ว",
     "source": "48175ccdd19f"
   },
   "app.es.switch.on_failed": {
-    "text": "Could not switch to file mode: {error}",
+    "text": "ไม่สามารถเปลี่ยนเป็นโหมดไฟล์ได้: {error}",
     "source": "9135004dae5d"
   },
   "app.es.switch.on_moved": {
-    "text": "File mode is on. Redeployed: {names}.",
+    "text": "เปิดโหมดไฟล์แล้ว ติดตั้งใช้งานใหม่: {names}",
     "source": "b462dab8c68b"
   },
   "app.es.switch.on_partial": {
-    "text": "{done} Not done: {failed}",
+    "text": "{done} ไม่สำเร็จ: {failed}",
     "source": "743477e07a79"
   },
   "app.es.switch.still_in_config": {
-    "text": "{slug} still keeps its password in Docker's config, because it cannot start from a file. The worker log says why",
+    "text": "{slug} ยังเก็บรหัสผ่านไว้ในการตั้งค่า Docker เพราะไม่สามารถเริ่มทำงานจากไฟล์ได้ ดูสาเหตุในบันทึกของเวิร์กเกอร์",
     "source": "74a4122a6c23"
   },
   "app.es.switch.turn_on": {
-    "text": "Switch to file mode",
+    "text": "เปลี่ยนเป็นโหมดไฟล์",
     "source": "18affbbb2153"
   },
   "app.es.switch.turning_on": {
-    "text": "Switching to file mode…",
+    "text": "กำลังเปลี่ยนเป็นโหมดไฟล์…",
     "source": "54e51d423946"
   },
   "app.es.to_redeploy": {

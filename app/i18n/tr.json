@@ -3608,7 +3608,7 @@
     "source": "650912368ca5"
   },
   "app.es.switch.confirm": {
-    "text": "Switch {box} to file mode? CashPilot Club then redeploys each running earner on it that keeps a password in Docker's config, so each one restarts once. A stopped earner, a service with a stopped copy and a proxied copy stay as they are and move the next time they are deployed. To go back, set CASHPILOT_EARNER_SECRETS=env on the worker.",
+    "text": "{box} dosya moduna geçirilsin mi? CashPilot Club ardından şifresini Docker yapılandırmasında tutan çalışan her kazanç uygulamasını yeniden dağıtır, böylece her biri bir kez yeniden başlar. Durdurulmuş bir kazanç uygulaması, durdurulmuş kopyası olan bir hizmet ve proxy kopyası olduğu gibi kalır ve bir sonraki dağıtımda geçer. Geri dönmek için worker üzerinde CASHPILOT_EARNER_SECRETS=env ayarlayın.",
     "source": "b08fe1dc7ff6"
   },
   "app.es.switch.failed_item": {
@@ -3616,51 +3616,51 @@
     "source": "5425364d98cc"
   },
   "app.es.switch.later": {
-    "text": "These move the next time they are deployed: {names}.",
+    "text": "Bunlar bir sonraki dağıtımda geçer: {names}.",
     "source": "3451257a1def"
   },
   "app.es.switch.move": {
-    "text": "Redeploy them now",
+    "text": "Şimdi yeniden dağıt",
     "source": "599832d255c9"
   },
   "app.es.switch.moving": {
-    "text": "Redeploying {slug} ({i} of {n})…",
+    "text": "{slug} yeniden dağıtılıyor ({i} / {n})…",
     "source": "7aec055783a5"
   },
   "app.es.switch.not_confirmed": {
-    "text": "{slug} was redeployed, but the worker did not confirm it: {error}",
+    "text": "{slug} yeniden dağıtıldı ancak worker bunu doğrulamadı: {error}",
     "source": "0426024ec4a1"
   },
   "app.es.switch.offer": {
-    "text": "This box was upgraded, so its passwords stayed in Docker's config. New installs keep them in a file.",
+    "text": "Bu makine yükseltildiği için şifreleri Docker yapılandırmasında kaldı. Yeni kurulumlar bunları bir dosyada tutar.",
     "source": "56ec671ea872"
   },
   "app.es.switch.on": {
-    "text": "File mode is on.",
+    "text": "Dosya modu açık.",
     "source": "48175ccdd19f"
   },
   "app.es.switch.on_failed": {
-    "text": "Could not switch to file mode: {error}",
+    "text": "Dosya moduna geçilemedi: {error}",
     "source": "9135004dae5d"
   },
   "app.es.switch.on_moved": {
-    "text": "File mode is on. Redeployed: {names}.",
+    "text": "Dosya modu açık. Yeniden dağıtılanlar: {names}.",
     "source": "b462dab8c68b"
   },
   "app.es.switch.on_partial": {
-    "text": "{done} Not done: {failed}",
+    "text": "{done} Tamamlanmadı: {failed}",
     "source": "743477e07a79"
   },
   "app.es.switch.still_in_config": {
-    "text": "{slug} still keeps its password in Docker's config, because it cannot start from a file. The worker log says why",
+    "text": "{slug} dosyadan başlatılamadığı için şifresini hâlâ Docker yapılandırmasında tutuyor. Nedeni worker günlüğünde yer alır",
     "source": "74a4122a6c23"
   },
   "app.es.switch.turn_on": {
-    "text": "Switch to file mode",
+    "text": "Dosya moduna geç",
     "source": "18affbbb2153"
   },
   "app.es.switch.turning_on": {
-    "text": "Switching to file mode…",
+    "text": "Dosya moduna geçiliyor…",
     "source": "54e51d423946"
   },
   "app.es.to_redeploy": {
