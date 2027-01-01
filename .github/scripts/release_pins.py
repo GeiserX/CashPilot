@@ -4,6 +4,8 @@
                                            pin in the files to the tag's series. When
                                            docker-compose.worker.yml is among them, move
                                            its hash in scripts/cashpilot-vm with it.
+                                           docker-compose.yml also moves the Helm chart.
+    release_pins.py chart <tag>            refresh just the chart on a newer main.
     release_pins.py tag-commit <tag>       on HEAD, the commit the images were built from,
                                            make the pinned commit for the tag and main.
                                            Writes build=, tag= and main= to $GITHUB_OUTPUT
@@ -14,7 +16,7 @@ to pin the PREVIOUS series: the pins moved on main only after the tag
 (CashPilot-9fg), so v3.6.0's own compose file installed 3.5. The tag commit now
 carries the pins of all files people install from: docker-compose.yml,
 docker-compose.worker.yml (together with its COMPOSE_SHA256 in
-scripts/cashpilot-vm), and the Unraid templates.
+scripts/cashpilot-vm), the Helm chart and the Unraid templates.
 
 The commit is deterministic: same author, same dates (the build commit's),
 same message. A re-run of the publish job makes the same SHA, so it finds
@@ -36,6 +38,7 @@ VERSION = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 #: The files a user installs from: pinned in the tag commit itself.
 WORKER_FILE = "docker-compose.worker.yml"
 TAG_FILES = ("docker-compose.yml", WORKER_FILE)
+CHART = "charts/cashpilot/Chart.yaml"
 UNRAID = ("unraid/cashpilot.xml", "unraid/cashpilot-worker.xml", "unraid/cashpilot-socket-proxy.xml")
 VM_SCRIPT = "scripts/cashpilot-vm"
 VM_HASH = re.compile(r"^readonly COMPOSE_SHA256=[0-9a-f]{64}$", re.M)
@@ -76,7 +79,29 @@ def bump(tag: str, files: list[str], root: Path = Path(".")) -> list[str]:
             changed.append(name)
     if WORKER_FILE in files:
         changed += _move_vm_hash(root)
+    # Desktop repeats this bump to compare the built sources with the tagged commit.
+    if "docker-compose.yml" in files:
+        changed += pin_chart(tag, root)
     return changed
+
+
+def pin_chart(tag: str, root: Path = Path(".")) -> list[str]:
+    """Use the exact server release for both Helm versions, including on retries."""
+    series(tag)  # Validate before using the tag in the file.
+    path = root / CHART
+    if not path.exists():  # Older branches have no chart to stage.
+        return []
+    text = updated = path.read_text(encoding="utf-8")
+    version = tag[1:]
+    for field, value in (("version", version), ("appVersion", f'"{version}"')):
+        # Check both fields before writing either. Keep the rest of the YAML intact.
+        updated, count = re.subn(rf"^{field}:.*$", f"{field}: {value}", updated, flags=re.M)
+        if count != 1:
+            raise PinError(f"{CHART}: expected one {field} line, found {count}")
+    if updated == text:
+        return []
+    path.write_text(updated, encoding="utf-8")
+    return [CHART]
 
 
 def _move_vm_hash(root: Path) -> list[str]:
@@ -127,7 +152,7 @@ def _pin_unraid(tag: str) -> list[str]:
 
 
 def tag_commit(tag: str) -> dict[str, str]:
-    """Make the tag commit on HEAD (pinning compose, worker compose + VM hash, and Unraid). Any failure leaves HEAD as built."""
+    """Pin the install files on HEAD. Any failure leaves HEAD as built."""
     build = _git("rev-parse", "HEAD")
     try:
         changed = bump(tag, list(TAG_FILES)) + _pin_unraid(tag)
@@ -140,13 +165,13 @@ def tag_commit(tag: str) -> dict[str, str]:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) >= 3 and argv[1] == "bump":
+    if (len(argv) >= 3 and argv[1] == "bump") or (len(argv) == 3 and argv[1] == "chart"):
         try:
-            changed = bump(argv[2], argv[3:])
-        except PinError as exc:
+            changed = pin_chart(argv[2]) if argv[1] == "chart" else bump(argv[2], argv[3:])
+        except (PinError, OSError) as exc:
             print(f"::error::{exc}")
             return 1
-        print(f"moved to {series(argv[2])}: {', '.join(changed) or 'nothing, already there'}")
+        print(f"pinned for {argv[2]}: {', '.join(changed) or 'nothing to change'}")
         return 0
     if len(argv) == 3 and argv[1] == "tag-commit":
         try:
