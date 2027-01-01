@@ -56,13 +56,13 @@ fn wrap_pkcs8_pem(der: &[u8]) -> Vec<u8> {
     out.into_bytes()
 }
 
+const ED25519_PKCS8_V1_PREFIX: [u8; 16] = [
+    0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
+];
+
 /// Derive the exact same synthetic Ed25519 identity key PEM as the 3.x fixture
 /// (RFC 8410 PKCS#8 v1, seed = SHA-256(label)).
 fn derive_py3x_identity_pem(label: &str) -> Vec<u8> {
-    const ED25519_PKCS8_V1_PREFIX: [u8; 16] = [
-        0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04,
-        0x20,
-    ];
     let seed = ring::digest::digest(&ring::digest::SHA256, label.as_bytes());
     let mut der = [0u8; 48];
     der[..16].copy_from_slice(&ED25519_PKCS8_V1_PREFIX);
@@ -535,6 +535,21 @@ async fn dropping_listener_without_stop_releases_port_and_closes_existing_connec
     );
 }
 
+fn is_3x_identity_der(der: &[u8]) -> bool {
+    der.len() == 48 && der.starts_with(&ED25519_PKCS8_V1_PREFIX)
+}
+
+#[test]
+fn identity_format_rejects_wrong_length_and_version() {
+    let mut der = [0u8; 49];
+    der[..16].copy_from_slice(&ED25519_PKCS8_V1_PREFIX);
+    assert!(is_3x_identity_der(&der[..48]));
+    assert!(!is_3x_identity_der(&der[..47]));
+    assert!(!is_3x_identity_der(&der));
+    der[4] = 1; // PKCS#8 v2 version field
+    assert!(!is_3x_identity_der(&der[..48]));
+}
+
 #[cfg(unix)]
 #[test]
 fn rust_written_identity_and_chain_match_the_3x_file_contract() {
@@ -547,7 +562,13 @@ fn rust_written_identity_and_chain_match_the_3x_file_contract() {
     // Read with the names and key encodings used by the 3.x reader. Derive the
     // endpoint from the file independently of the in-memory Rust identity.
     let der = PrivatePkcs8KeyDer::from_pem_file(tmp.path().join(".identity_key")).unwrap();
-    let key = Ed25519KeyPair::from_pkcs8_maybe_unchecked(der.secret_pkcs8_der()).unwrap();
+    // The parser also accepts v2. The 3.x writer emitted only v1.
+    let bytes = der.secret_pkcs8_der();
+    assert!(
+        is_3x_identity_der(bytes),
+        "expected 48-byte Ed25519 PKCS#8 v1"
+    );
+    let key = Ed25519KeyPair::from_pkcs8_maybe_unchecked(bytes).unwrap();
     let eid = hex::encode(key.public_key().as_ref());
     assert_eq!(eid, ident.endpoint_id());
     let pin = parse_endpoint_id(&eid).unwrap();
