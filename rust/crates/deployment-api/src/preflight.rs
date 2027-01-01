@@ -133,12 +133,7 @@ fn arch_label(family: &str) -> &'static str {
 }
 fn cpu(d: &Value, machine: &str) -> Option<(&'static str, bool, String)> {
     let machine = machine.trim().to_ascii_lowercase();
-    let family = match machine.as_str() {
-        "amd64" | "x86_64" => "amd64",
-        "aarch64" | "arm64" | "arm64-v8a" | "armv8l" => "arm64",
-        "armv7l" | "armv6l" | "armhf" | "armeabi-v7a" | "arm" => "arm",
-        _ => return None,
-    };
+    let family = cashpilot_catalog::arch_family(&machine)?;
     let mut builds = BTreeSet::new();
     let mut supported = false;
     for p in list(&d["platforms"]) {
