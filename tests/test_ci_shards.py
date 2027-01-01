@@ -70,6 +70,15 @@ class TestTheSplit:
         out = shards.assign(weights, 4)
         assert sorted(out[m] for m in "abcd") == [1, 2, 3, 4]
 
+    def test_the_slow_modules_get_different_shards(self):
+        assert all((ROOT / module).is_file() for module in shards.SLOW)
+        # By the number of tests alone, both slow modules land in one shard here.
+        sizes = {**dict.fromkeys(shards.SLOW, 1), "tests/test_a.py": 50, "tests/test_b.py": 2}
+        nodeids = [f"{module}::test_{i}" for module, n in sizes.items() for i in range(n)]
+        keep = shards.select(nodeids, 1, 2)
+        first = {shards.module_of(n) for n, k in zip(nodeids, keep, strict=True) if k}
+        assert len(first & set(shards.SLOW)) == 1
+
     @pytest.mark.parametrize("value", ["", "2", "0/4", "5/4", "1/0", "a/b", "2/4/1", "-1/4"])
     def test_a_bad_shard_is_an_error_not_the_whole_suite(self, value):
         with pytest.raises(ValueError):
