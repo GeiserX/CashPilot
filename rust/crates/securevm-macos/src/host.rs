@@ -63,11 +63,24 @@ pub struct NetIf {
     pub addrs: Vec<(IpAddr, u8)>,
 }
 
+/// Who reached a canary, whether or not any data came along.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct Peer {
+    pub addr: IpAddr,
+    /// The interface of a link-local address; empty for any other address.
+    pub zone: String,
+    /// `tcp` or `udp`.
+    pub proto: &'static str,
+}
+
 /// A host canary (proof.go:99-207).
 pub trait Canary {
     fn expect(&self, token: &str);
     /// Labels that arrived with `token`, sorted.
     fn arrived(&self, token: &str) -> Vec<String>;
+    /// Every peer since the last call: each accepted connection and each
+    /// datagram, also an empty one.
+    fn take_peers(&self) -> Vec<Peer>;
 }
 
 /// A packet capture (proof.go:211-341). `stop` returns `<addr>/<proto>`.

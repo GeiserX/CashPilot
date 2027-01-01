@@ -19,6 +19,8 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+mod proof_tests;
+
 const TEST_MAC: &str = "5a:94:ef:e4:0c:72";
 const TEST_GW: &str = "192.168.64.1";
 const TEST_BIN: &str = "/Library/Application Support/CashPilot/SecureVM/bin";
@@ -62,13 +64,15 @@ struct GuardHost {
     vm: String,
     /// The clock at which the daemon's loop is told to end.
     end: Option<WallTime>,
+    /// The guest's side of a whole proof; without it no proof gets far.
+    net: Option<proof_tests::GuestNet>,
 }
 
 impl Runner for GuardHost {
     fn run_input(
         &self,
-        _: &Ctx,
-        _: Option<&str>,
+        ctx: &Ctx,
+        stdin: Option<&str>,
         name: &str,
         args: &[String],
     ) -> Result<String, RunError> {
@@ -77,6 +81,11 @@ impl Runner for GuardHost {
         h.calls.push(call.clone());
         let err = |m: &str| Err(RunError::new(Some(1), m));
         let c = call.as_str();
+        if let Some(net) = &self.net
+            && let Some(out) = net.command(ctx, &self.clock, c, stdin.unwrap_or_default(), &h)
+        {
+            return Ok(out);
+        }
         if h.ps_fails && c.contains("/bin/ps ") {
             return err("ps: no answer");
         }
@@ -251,6 +260,9 @@ impl MacHost for GuardHost {
     /// Another VM still has bridge100 and vmenet0, so macOS makes the next.
     fn start_tart(&self, _: &Install, _: &Path, _: &Path, a: &[String]) -> Result<(), String> {
         let block = a.iter().position(|x| x == "--net-softnet-block").unwrap();
+        if let Some(net) = &self.net {
+            net.boot(a);
+        }
         let mut h = self.m.borrow_mut();
         h.second = Some(true);
         h.vm_runs = true;
@@ -292,7 +304,10 @@ impl MacHost for GuardHost {
         Ok(0)
     }
     fn proof_net(&self) -> &dyn ProofNet {
-        &crate::fake::FakeNet
+        match &self.net {
+            Some(net) => net,
+            None => &crate::fake::FakeNet,
+        }
     }
 }
 
@@ -337,6 +352,7 @@ fn fixture(dir: &Path, id: &InstanceId) -> Daemon<GuardHost> {
         anchor: n.anchor.clone(),
         vm: n.vm.clone(),
         end: None,
+        net: None,
     };
     let inst = Install {
         owner: "earnerowner".into(),

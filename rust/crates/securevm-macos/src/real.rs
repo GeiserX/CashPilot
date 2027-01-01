@@ -3,7 +3,7 @@
 //! with no safe std form: `geteuid`, `getpwnam_r`, `statfs`, `sigaction`).
 #![allow(unsafe_code)]
 
-use crate::host::{Canary, Capture, MacHost, NetIf, ProofNet, RootLock, as_owner_args};
+use crate::host::{Canary, Capture, MacHost, NetIf, Peer, ProofNet, RootLock, as_owner_args};
 use crate::image::open_log;
 use crate::status::Install;
 use cashpilot_securevm_core::{
@@ -348,6 +348,7 @@ use crate::proof::{MAX_LABELS, TOKEN_LEN};
 struct Seen {
     got: BTreeSet<String>,
     want: BTreeMap<String, usize>,
+    peers: BTreeSet<Peer>,
 }
 
 /// proof.go:99 `canary`: four sockets, as Go opens them (proof.go:108-129):
@@ -358,6 +359,30 @@ struct RealCanary {
     seen: Arc<Mutex<Seen>>,
     stop: Arc<AtomicBool>,
     threads: Vec<std::thread::JoinHandle<()>>,
+}
+
+/// The name of an interface by its index, or its number when it is gone.
+fn iface_name(index: u32) -> String {
+    let mut b = [0u8; libc::IF_NAMESIZE];
+    // SAFETY: the buffer has the IF_NAMESIZE bytes that the call asks for.
+    let named = unsafe { !libc::if_indextoname(index, b.as_mut_ptr().cast()).is_null() };
+    match std::ffi::CStr::from_bytes_until_nul(&b) {
+        Ok(name) if named => name.to_string_lossy().into_owned(),
+        _ => index.to_string(),
+    }
+}
+
+/// Keeps who connected or sent a datagram, before any data is read.
+fn note_peer(seen: &Mutex<Seen>, from: std::net::SocketAddr, proto: &'static str) {
+    let zone = match from {
+        std::net::SocketAddr::V6(a) if a.scope_id() != 0 => iface_name(a.scope_id()),
+        _ => String::new(),
+    };
+    seen.lock().unwrap().peers.insert(Peer {
+        addr: from.ip(),
+        zone,
+        proto,
+    });
 }
 
 fn note(seen: &Mutex<Seen>, b: &[u8]) {
@@ -470,7 +495,8 @@ impl RealCanary {
                 threads.push(std::thread::spawn(move || {
                     while !stop.load(Ordering::SeqCst) {
                         match l.accept() {
-                            Ok((c, _)) => {
+                            Ok((c, from)) => {
+                                note_peer(&seen, from, "tcp");
                                 let seen = seen.clone();
                                 std::thread::spawn(move || {
                                     let _ = c.set_nonblocking(false);
@@ -488,7 +514,8 @@ impl RealCanary {
                 threads.push(std::thread::spawn(move || {
                     let mut b = [0u8; 512];
                     while !stop.load(Ordering::SeqCst) {
-                        if let Ok((n, _)) = u.recv_from(&mut b) {
+                        if let Ok((n, from)) = u.recv_from(&mut b) {
+                            note_peer(&seen, from, "udp");
                             note(&seen, &b[..n]);
                         }
                     }
@@ -514,6 +541,12 @@ impl Canary for RealCanary {
         g.got
             .iter()
             .filter_map(|k| k.strip_prefix(&pre).map(str::to_owned))
+            .collect()
+    }
+
+    fn take_peers(&self) -> Vec<Peer> {
+        std::mem::take(&mut self.seen.lock().unwrap().peers)
+            .into_iter()
             .collect()
     }
 }
@@ -757,6 +790,40 @@ mod tests {
         assert!(start.elapsed() < Duration::from_millis(1500));
         drop(c);
         slow.join().unwrap();
+    }
+
+    /// A connection without data and an empty datagram have a peer as well.
+    #[test]
+    fn canary_keeps_every_peer_also_without_data() {
+        let net = RealNet;
+        let port = net.random_port();
+        let c = net.canary(port).expect("canary");
+        let peer = |ip: &str, proto| Peer {
+            addr: ip.parse().unwrap(),
+            zone: String::new(),
+            proto,
+        };
+        for ip in ["127.0.0.1", "::1"] {
+            let to = std::net::SocketAddr::new(ip.parse().unwrap(), port);
+            let wait = |want: Peer| {
+                let end = Instant::now() + Duration::from_secs(5);
+                let mut got = Vec::new();
+                while got.is_empty() && Instant::now() < end {
+                    std::thread::sleep(Duration::from_millis(20));
+                    got = c.take_peers();
+                }
+                assert_eq!(got, [want]);
+            };
+            // Counted while it is still open, not only at its end.
+            let open = TcpStream::connect(to).unwrap();
+            wait(peer(ip, "tcp"));
+            drop(open);
+            let u = UdpSocket::bind(std::net::SocketAddr::new(ip.parse().unwrap(), 0)).unwrap();
+            u.send_to(&[], to).unwrap();
+            wait(peer(ip, "udp"));
+        }
+        assert!(c.take_peers().is_empty());
+        assert_eq!(iface_name(0), "0");
     }
 
     #[test]

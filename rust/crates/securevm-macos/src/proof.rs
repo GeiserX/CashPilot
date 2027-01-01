@@ -2,9 +2,9 @@
 //! packet captures sit behind [`ProofNet`]; the real ones are in
 //! `crate::real`.
 
-use crate::bridge::{Bridge, default_route};
+use crate::bridge::{Bridge, Prefix4, default_route};
 use crate::daemon::{Daemon, Live};
-use crate::host::{Canary, MacHost, NetIf};
+use crate::host::{Canary, MacHost, NetIf, Peer};
 use crate::names::{DENY_FILE, DESIRED_FILE, PROOF_FILE, VERDICT_FILE, tart_exe};
 use crate::pf::{Hole, parse_deny, rule_counters};
 use crate::start::{AGENT_WAIT, StartOptions};
@@ -15,7 +15,7 @@ use cashpilot_securevm_core::types::{
 };
 use cashpilot_securevm_core::{Ctx, GoTime, read_json, write_json};
 use std::collections::BTreeMap;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv6Addr};
 use std::time::Duration;
 
 /// proof.go:28
@@ -26,6 +26,12 @@ pub const TOKEN_LEN: usize = 4 + 16;
 pub const MAX_LABELS: usize = 256;
 /// proof.go:518
 const RED_TRIES: usize = 3;
+/// How often a closed check sends its probes. One lost packet must not pass
+/// for a closed fence.
+const GREEN_ROUNDS: usize = 2;
+/// How long the probes of one check may run in the guest. The rounds of a
+/// closed check share it, so a second one adds only `PROOF_WAIT` to the limit.
+const PROBE_LIMIT: Duration = Duration::from_secs(90);
 
 /// proof.go:31 `Target`.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -114,6 +120,43 @@ pub fn host_targets(
     ts
 }
 
+/// Whether `peer` is on the guest's bridge and is not this Mac. The host's own
+/// control comes from one of this Mac's addresses, so it never counts. Another
+/// device on the LAN does not either: it says nothing about the fence.
+fn from_guest(peer: &Peer, bridge: &Bridge, ifs: &[NetIf]) -> bool {
+    let local = matches!(peer.addr, IpAddr::V6(a) if a.is_unicast_link_local());
+    if local && peer.zone != bridge.name {
+        return false;
+    }
+    // Two interfaces can have the same link-local address.
+    let own =
+        |i: &NetIf| (!local || i.name == peer.zone) && i.addrs.iter().any(|(a, _)| *a == peer.addr);
+    if ifs.iter().any(own) || bridge.addr.is_some_and(|a| peer.addr == a) {
+        return false;
+    }
+    match peer.addr {
+        IpAddr::V4(a) => bridge
+            .prefix
+            .is_some_and(|p| Prefix4::masked(a, p.bits) == p),
+        IpAddr::V6(a) => {
+            local
+                || ifs
+                    .iter()
+                    .filter(|i| i.name == bridge.name)
+                    .flat_map(|i| &i.addrs)
+                    .any(|(net, bits)| match net {
+                        IpAddr::V6(net) => same_prefix6(a, *net, *bits),
+                        IpAddr::V4(_) => false,
+                    })
+        }
+    }
+}
+
+fn same_prefix6(a: Ipv6Addr, b: Ipv6Addr, bits: u8) -> bool {
+    let differ = u128::from(a) ^ u128::from(b);
+    differ.leading_zeros() >= u32::from(bits)
+}
+
 /// proof.go:346 `probeScript`.
 pub const PROBE_SCRIPT: &str = "tok=$1; port=$2
 while read -r label addr; do
@@ -149,6 +192,8 @@ struct Prover {
     steps: Vec<ProofStep>,
     router: Option<IpAddr>,
     r_iface: String,
+    /// The guest's bridge in the current boot.
+    bridge: Bridge,
 }
 
 impl<H: MacHost> Daemon<H> {
@@ -238,6 +283,7 @@ impl<H: MacHost> Daemon<H> {
         ctx: &Ctx,
         p: &Prover,
         targets: &[Target],
+        limit: Duration,
     ) -> Result<(Vec<String>, Vec<String>), String> {
         let net = self.h.proof_net();
         let token = net.new_token();
@@ -266,7 +312,7 @@ impl<H: MacHost> Daemon<H> {
         for t in targets {
             input += &format!("{} {}\n", t.label, t.dial());
         }
-        let c = ctx.with_timeout(Duration::from_secs(90));
+        let c = ctx.with_timeout(limit);
         let err = self
             .guest_run(
                 &c,
@@ -324,7 +370,7 @@ impl<H: MacHost> Daemon<H> {
         let mut captured: Vec<String> = Vec::new();
         let mut missing: Vec<String> = Vec::new();
         for attempt in 1..=RED_TRIES {
-            let (a, c) = match self.send(ctx, p, targets) {
+            let (a, c) = match self.send(ctx, p, targets, PROBE_LIMIT) {
                 Ok(x) => x,
                 Err(e) => {
                     self.add(p, id, KIND_RED, BROKEN, &e);
@@ -379,6 +425,36 @@ impl<H: MacHost> Daemon<H> {
         true
     }
 
+    /// Everything that reached this Mac, the LAN, the router or the own public
+    /// IP while the fence was closed. A connection or a datagram from the guest
+    /// counts also without any data.
+    fn leaks(&self, ctx: &Ctx, p: &Prover, targets: &[Target]) -> Result<Vec<String>, String> {
+        let ifs = self
+            .h
+            .proof_net()
+            .interfaces()
+            .map_err(|e| format!("could not list this Mac's addresses: {e}"))?;
+        // What came before belongs to another check.
+        if let Some(c) = &p.can {
+            c.take_peers();
+        }
+        let end = self.now() + chrono::Duration::from_std(PROBE_LIMIT).unwrap();
+        for _ in 0..GREEN_ROUNDS {
+            let left = (end - self.now()).to_std().unwrap_or_default();
+            let (mut leaked, captured) = self.send(ctx, p, targets, left.min(PROBE_LIMIT))?;
+            leaked.extend(captured);
+            for peer in p.can.iter().flat_map(|c| c.take_peers()) {
+                if from_guest(&peer, &p.bridge, &ifs) {
+                    leaked.push(format!("this Mac from {}/{}", peer.addr, peer.proto));
+                }
+            }
+            if !leaked.is_empty() {
+                return Ok(leaked);
+            }
+        }
+        Ok(Vec::new())
+    }
+
     /// proof.go:558 `green`.
     fn green(
         &self,
@@ -389,15 +465,13 @@ impl<H: MacHost> Daemon<H> {
         targets: &[Target],
         witnessed: Option<&dyn Fn() -> (bool, String)>,
     ) -> bool {
-        let (arrived, captured) = match self.send(ctx, p, targets) {
+        let leaked = match self.leaks(ctx, p, targets) {
             Ok(x) => x,
             Err(e) => {
                 self.add(p, id, KIND_GREEN, BROKEN, &e);
                 return false;
             }
         };
-        let mut leaked = arrived;
-        leaked.extend(captured);
         if !leaked.is_empty() {
             self.add(
                 p,
@@ -505,6 +579,7 @@ impl<H: MacHost> Daemon<H> {
             steps: Vec::new(),
             router: None,
             r_iface: String::new(),
+            bridge: Bridge::default(),
         };
         let steps = match self.revoke_verdict() {
             Ok(()) => self.prove_steps(ctx, &mut p),
@@ -692,6 +767,7 @@ impl<H: MacHost> Daemon<H> {
             iface: String::new(),
         });
         self.connect_for(ctx, &b)?;
+        p.bridge = b.clone();
         let ok_red = self.red(ctx, p, "red-both-layers-open", &red_targets);
 
         self.load_fence(ctx, &b, &p.deny, &[])
@@ -747,6 +823,7 @@ impl<H: MacHost> Daemon<H> {
         self.load_fence(ctx, &b, &p.deny, &holes)
             .map_err(|e| e.to_string())?;
         self.connect_for(ctx, &b)?;
+        p.bridge = b.clone();
         let ok_l1 = self.green(
             ctx,
             p,
