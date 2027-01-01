@@ -87,8 +87,7 @@ fn schedule() -> Vec<Value> {
     jobs
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let (kinds, cases): (Vec<String>, Cases) = serde_json::from_reader(io::stdin().lock())?;
+fn replay((kinds, cases): (Vec<String>, Cases)) -> Result<Value, Box<dyn std::error::Error>> {
     let mut observations = json!({});
     for (name, (raw, time)) in cases {
         let now = time
@@ -96,7 +95,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .transpose()?;
         observations[name.as_str()] = policy(&raw, now, &kinds);
     }
-    let output = json!({"jobs": schedule(), "policy": observations});
+    Ok(json!({"jobs": schedule(), "policy": observations}))
+}
+
+#[test]
+fn recorded_jobs_and_policy() {
+    let inputs = serde_json::from_str(include_str!("../../../compat/domain/inputs.json")).unwrap();
+    let (jobs, groups): (Vec<Value>, Vec<(Vec<String>, Value)>) =
+        serde_json::from_str(include_str!("../../../compat/domain/expected.json")).unwrap();
+    let mut expected = BTreeMap::new();
+    for (names, decision) in groups {
+        for name in names {
+            assert!(expected.insert(name, decision.clone()).is_none());
+        }
+    }
+    assert_eq!(jobs.len(), 19);
+    assert_eq!(expected.len(), 18);
+    assert_eq!(
+        replay(inputs).unwrap(),
+        json!({"jobs":jobs,"policy":expected})
+    );
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let output = replay(serde_json::from_reader(io::stdin().lock())?)?;
     serde_json::to_writer(io::stdout().lock(), &output)?;
     Ok(())
 }

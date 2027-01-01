@@ -25,33 +25,17 @@ to reload it. The library reads local files only.
 The compatibility target is the shipped service set. Rust uses serde_norway
 for YAML, regex for patterns and url for URL parsing. New input using PyYAML
 implicit scalar types, Python-specific regex syntax or unusual URLs may be
-interpreted differently. Keep Python validation in CI for new catalog entries.
+interpreted differently.
 The crate does not handle deployments, runtime secrets or process signals.
 
-## Standalone checks
+## Compatibility checks
 
-Run from this directory with dependencies already cached. The differential test
-uses Python 3.12+ with PyYAML and MarkupSafe. Set `PYTHON` to select an interpreter.
+`cargo test -p cashpilot-catalog` includes the six Storj account settings cases.
+For the full catalog check set `CASHPILOT_407_ASSETS` to a checkout of 93dda27bb
+and run `cargo test -p cashpilot-catalog --test parity python_parity -- --ignored`.
 
-```sh
-cargo fmt --check
-cargo clippy --offline -j2 --all-targets -- -D warnings
-cargo test --offline -j2
-uv run --offline --no-project --python 3.12 --with pyyaml --with markupsafe \
-  cargo test --offline -j2 --test parity python_parity -- --ignored --nocapture
-```
-
-The differential test imports the checkout's Python loader and grading code.
-It compares ordered records, category groups, visibility, grades, the English
-string table and full localized records for every supported locale. The Python
-reference runs with a network audit hook. No generated catalog is checked in.
-
-The separate hosted check compares six synthetic Storj cases with the
-`account_setting` function from `2391fbcf78073e44a4550a60c1a745b3553a98a5`.
-It verifies the collector module's SHA-256 and isolates the function without
-importing the application. Point it at a local checkout of that commit.
-
-```sh
-CASHPILOT_MAPPING_REFERENCE=/path/to/mapping-reference \
-  cargo test --locked --offline -p cashpilot-catalog --test hosted -- --ignored
-```
+The 1,787 lines in `tests/catalog-407.sha256` follow the record order of
+`tests/reference.py` at that revision. They cover slugs, visibility, categories,
+English strings, 81 services and grades, the locale list and 1,620 localized
+views. Each line hashes one compact UTF-8 JSON record with field order intact.
+The test encodes floating-point values by their exact bits before hashing.

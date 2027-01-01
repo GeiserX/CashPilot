@@ -67,12 +67,10 @@ async fn send_raw(
 async fn pinned_handler_sequence() {
     let app = routes();
     let case = scenario();
-    let oracle: Option<Value> = std::env::var_os("CASHPILOT_CLAIMS_ORACLE")
-        .map(|file| serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap());
+    let rows: Vec<Value> = serde_json::from_str(include_str!("responses.json")).unwrap();
     let steps = case["requests"].as_array().unwrap();
-    if let Some(rows) = &oracle {
-        assert_eq!(rows.as_array().unwrap().len(), steps.len())
-    }
+    assert_eq!(steps.len(), 17);
+    assert_eq!(rows.len(), steps.len());
     for (n, step) in steps.iter().enumerate() {
         let status = step[4].as_u64().unwrap() as u16;
         let (body, _) = send(
@@ -90,9 +88,7 @@ async fn pinned_handler_sequence() {
             Some(&step[6]),
             "step {n} {body}"
         );
-        if let Some(rows) = &oracle {
-            assert_eq!(json!([status, body]), rows[n], "step {n}")
-        }
+        assert_eq!(json!([status, body]), rows[n], "step {n}");
     }
 }
 
