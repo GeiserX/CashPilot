@@ -24,8 +24,6 @@ def kept_entry() -> str:
 def texts() -> dict[str, list[str]]:
     """The texts that name the entries, for each file and language that has to have one."""
     places = {f"screens {file.stem}": json.loads(file.read_text("utf-8")).values() for file in LOCALES.glob("*.json")}
-    built_in = json.loads((RUST / "crates/desktop-app/locales/desktop_messages.json").read_text("utf-8"))
-    places |= {f"app {language}": table.values() for language, table in built_in.items()}
     setup = (RUST / "packaging/desktop/windows/installer/i18n.nsh").read_text("utf-8-sig")
     for language in re.findall(r"^LangString OPTIONS_TITLE \$\{LANG_(\w+)\} ", setup, re.M):
         places[f"setup {language}"] = re.findall(rf"^LangString \w+ \$\{{LANG_{language}\}} (.+)$", setup, re.M)
@@ -36,8 +34,8 @@ def texts() -> dict[str, list[str]]:
 def test_every_language_says_which_entries_to_keep():
     kept, found = kept_entry(), texts()
     # 20 languages, and NSIS has no Filipino.
-    count = [len([place for place in found if place.startswith(start)]) for start in ("screens ", "app ", "setup ")]
-    assert count == [20, 20, 19]
+    count = [len([place for place in found if place.startswith(start)]) for start in ("screens ", "setup ")]
+    assert count == [20, 19]
     assert [place for place, named in found.items() if not named] == [], "the text about the entries is gone"
     assert [place for place, named in found.items() for text in named if kept not in text] == []
 

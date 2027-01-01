@@ -9,6 +9,11 @@ publish.workspace = true
 default = []
 fakes = []
 
+[build-dependencies]
+cashpilot-i18n = { path = "../i18n" }
+serde = "1"
+serde_json = "1"
+
 [dependencies]
 base64 = "0.22"
 cashpilot-desktop-runtime = { path = "../desktop-runtime" }

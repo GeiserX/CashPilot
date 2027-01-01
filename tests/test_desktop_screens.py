@@ -8,7 +8,6 @@ of the texts the Rust side embeds.
 import hashlib
 import json
 import re
-import shutil
 import subprocess
 import sys
 import tomllib
@@ -18,8 +17,6 @@ ROOT = Path(__file__).resolve().parents[1]
 DESKTOP = ROOT / "rust" / "apps" / "desktop"
 ORIGIN = DESKTOP / "frontend" / "ORIGIN"
 LOCALES = DESKTOP / "frontend" / "src" / "locales"
-MESSAGES = ROOT / "rust" / "crates" / "desktop-app" / "locales" / "desktop_messages.json"
-GENERATOR = MESSAGES.with_name("generate_desktop_messages.py")
 # The sign-up link and code of every service. Not one letter may change.
 REFERRALS = ROOT / "tests" / "desktop_referrals.json"
 # Licences a development package of the screens may have.
@@ -145,57 +142,6 @@ def test_other_placeholders_count_only_in_a_translation_that_is_not_stale(tmp_pa
     assert problems("Quit", {}, fresh) == ["de: missing quit"]
     (locales / "es.json").write_text("{", encoding="utf-8")
     assert "ended with 2" in translation_problems(locales, hashes)[-1]
-
-
-def test_the_embedded_texts_come_from_the_locale_files():
-    run = subprocess.run([sys.executable, str(GENERATOR), "--check"], capture_output=True, text=True)
-    assert run.returncode == 0, run.stdout + run.stderr
-
-
-def test_the_generator_refuses_a_value_that_is_not_a_text(tmp_path):
-    for folder in ("frontend/src/locales", "i18n/source-hashes"):
-        shutil.copytree(DESKTOP / folder, tmp_path / folder)
-    out = tmp_path / "out.json"
-
-    def generate() -> subprocess.CompletedProcess[str]:
-        command = [sys.executable, str(GENERATOR), "--desktop", str(tmp_path), "--out", str(out)]
-        return subprocess.run(command, capture_output=True, text=True)
-
-    assert generate().returncode == 0
-    assert out.read_bytes() == MESSAGES.read_bytes()
-    out.unlink()
-    for code in ("en", "ko"):
-        path = tmp_path / "frontend" / "src" / "locales" / f"{code}.json"
-        before = path.read_text(encoding="utf-8")
-        texts = json.loads(before)
-        key = sorted(texts)[0]
-        path.write_text(json.dumps(texts | {key: 7}), encoding="utf-8")
-        run = generate()
-        assert run.returncode != 0
-        assert f"{code}: not a text: {key}" in run.stderr
-        assert not out.exists()
-        path.write_text(before, encoding="utf-8")
-
-
-def test_every_text_the_rust_desktop_asks_for_exists():
-    messages = json.loads(MESSAGES.read_text(encoding="utf-8"))
-    english = messages["en"]
-    assert len(messages) == 20
-    asked: dict[str, str] = {}
-    for path in git_files("rust/crates", "rust/apps/desktop/src"):
-        if not path.endswith(".rs") or "/tests/" in path:
-            continue
-        source = (ROOT / path).read_text(encoding="utf-8")
-        for match in re.finditer(r'"(go\.[A-Za-z0-9_.-]+)(["{])', source):
-            # "go.x.{kind}" is built at run time, so only its beginning can be checked.
-            asked[match[1] + ("*" if match[2] == "{" else "")] = path
-    assert len(asked) > 300, "the search for keys no longer finds them"
-    missing = [
-        f"{key} ({path})"
-        for key, path in sorted(asked.items())
-        if not (any(k.startswith(key[:-1]) for k in english) if key.endswith("*") else key in english)
-    ]
-    assert not missing, "\n".join(missing)
 
 
 def test_the_lockfile_names_only_known_packages_from_the_npm_registry():
