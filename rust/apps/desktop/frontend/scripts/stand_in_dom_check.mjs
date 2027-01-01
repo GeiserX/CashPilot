@@ -149,8 +149,14 @@ function page({ view, notReady, helper, docker, flip, setupOpen = false }) {
     if (view !== "settings") return { toasts, page: text(q("main")), forms: document.querySelectorAll("main input, main select, main textarea").length, next: Boolean(q("#wizard-next")) };
     const before = card();
     if (flip) {
-      q("#bg-helper-toggle").click();
+      const toggle = q("#bg-helper-toggle");
+      toggle.scrollIntoView({ block: "center" });
+      toggle.focus({ preventScroll: true });
+      const top = window.scrollY;
+      toggle.click();
       await wait(500);
+      if (top === 0 || window.scrollY !== top) throw Error(`scroll changed from ${top} to ${window.scrollY}`);
+      if (!q("#bg-helper-toggle").disabled && document.activeElement !== q("#bg-helper-toggle")) throw Error("lost switch focus");
     }
     return { toasts, ...before, after: flip ? { ...card(), sent: sent.filter((name) => name.endsWith("BackgroundHelper")) } : null };
   })().then((result) => { q("#result").textContent = JSON.stringify(result); }, (error) => { q("#result").textContent = JSON.stringify({ error: String(error) }); });

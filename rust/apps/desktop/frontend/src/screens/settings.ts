@@ -73,7 +73,7 @@ export async function renderSettings(current: AppState) {
   }
   // A restore that did not finish holds its service; the card lists it. An error
   // reading the list is shown, never read as "none". A command that this version does
-  // not have is no error: its card says so.
+  // not have leaves just the link to the backup guide.
   let unfinished: UnfinishedRestore[] = [];
   let restoreMissing = "";
   let modeMissing = "";
@@ -155,7 +155,9 @@ export async function renderSettings(current: AppState) {
 
           ${renderRestoreCard(unfinished, restoreMissing)}
 
-          ${renderBackgroundCard(background, backgroundError, notReady(current, "backgroundHelper"))}
+          <section class="card" id="background-card">
+            ${renderBackgroundCard(background, backgroundError, notReady(current, "backgroundHelper"))}
+          </section>
 
           ${renderSupportLine()}
         </main>
@@ -187,7 +189,7 @@ function wireSettings(page: ParentNode) {
   page.querySelector<HTMLSelectElement>("#language-select")?.addEventListener("change", (event) => void chooseLanguage((event.target as HTMLSelectElement).value));
   wireSecretSettings(page);
   wireIPChecks(page);
-  page.querySelector<HTMLInputElement>("#bg-helper-toggle")?.addEventListener("change", toggleBackgroundHelper);
+  wireBackground(page);
   wireRestore(page);
   wireModeCard(page);
   wireSessionConsent(page);
@@ -519,7 +521,6 @@ function renderBackgroundCard(background: BackgroundStatus | null, backgroundErr
   // next sign-in.
   const other = !background?.running || background.sameVersion || background.version === null ? "" : background.version ? ht("notReady.helperOther", { version: background.version }) : ht("notReady.helperUnknown");
   return `
-    <section class="card" id="background-card">
       <div class="card-header">
         <div>
           <span class="card-title">${ht("main.background.title")}</span>
@@ -537,21 +538,33 @@ function renderBackgroundCard(background: BackgroundStatus | null, backgroundErr
           ${other ? `<small data-helper-version>${other}</small>` : ""}
         </div>
       </div>
-    </section>
   `;
 }
 
-// toggleBackgroundHelper installs or removes the OS login agent when the switch is
-// flipped. The page is drawn again either way, so the card shows the true OS state.
+function wireBackground(page: ParentNode) {
+  page.querySelector<HTMLInputElement>("#bg-helper-toggle")?.addEventListener("change", toggleBackgroundHelper);
+}
+
+// Read the actual OS state again without rebuilding the settings above the switch.
+const backgroundReads = new Reads("settings");
+function refreshBackground() {
+  const show = (status: BackgroundStatus | null, error = "") => {
+    const card = document.getElementById("background-card");
+    if (card) draw(card, renderBackgroundCard(status, error, notReady(state, "backgroundHelper")), wireBackground);
+  };
+  return backgroundReads.read(BackgroundHelperStatus, show, (error) => show(null, String(error)));
+}
+
 function toggleBackgroundHelper(event: Event) {
   const input = event.target as HTMLInputElement;
   const enable = input.checked;
+  backgroundReads.end();
   void send("#background-card", enable ? InstallBackgroundHelper : RemoveBackgroundHelper, () => {
     showInfoToast({scope: "background", message: enable ? t("main.background.turnedOn") : t("main.background.turnedOff")});
-    render();
+    return refreshBackground();
   }, (error) => {
     input.checked = !enable;
     showErrorToast({scope: "background", error: String(error)});
-    render();
+    return refreshBackground();
   }, { readAgain: BackgroundHelperStatus });
 }
