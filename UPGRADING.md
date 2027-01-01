@@ -512,7 +512,7 @@ Your readings, payouts, settings and saved logins stay, because they are not ins
 2. Unpack the new `.tar.gz` into the same folder as before, so that it replaces the old file.
 3. Open the app again.
 
-**The background helper** changes to the new version by itself, on macOS and Linux. This takes about one minute, and sometimes up to 15 minutes. Until then, **Settings** can say that the installed helper has another version. You do not have to do anything. Earners in Docker run on during the update.
+**The background helper** changes to the new version by itself, on macOS and Linux. This takes about one minute. If you update from 4.0.6 or earlier, it can take up to 15 minutes. Until then, **Settings** can say that the installed helper has another version. You do not have to do anything. Earners in Docker run on during the update.
 
 **Windows**
 
