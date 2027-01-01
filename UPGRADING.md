@@ -516,7 +516,10 @@ Your readings, payouts, settings and saved logins stay, because they are not ins
 
 **Windows**
 
-Run the new setup. It asks before it replaces the earlier version. We have not walked through this update on Windows ourselves.
+We have not walked through these steps on Windows ourselves.
+
+- **With the setup:** run the new setup. It asks before it replaces the earlier version.
+- **With the app as one file:** quit the app. Put the new file over the old one, in the same folder and with the same name. Then start it. The setup does not replace this file.
 
 <a id="go-back-from-402-to-401"></a>
 
@@ -530,7 +533,7 @@ You can go back from one 4.0 release to another without restoring a backup, and 
 2. Run `docker compose up -d` on the server host, and `docker compose -f docker-compose.worker.yml up -d` on each worker-only host. Keep the same `.env`, project name and volumes.
 3. Check **Fleet** for the worker version and your running containers.
 
-**CashPilotClub Desktop** goes back the same way as it goes forward: take the file of the earlier release from the [releases page](https://github.com/GeiserX/CashPilot/releases), and follow [Update CashPilotClub Desktop within 4.0](#update-cashpilotclub-desktop-within-40).
+**CashPilotClub Desktop:** download the file of the earlier release from the [releases page](https://github.com/GeiserX/CashPilot/releases). Then follow [Update CashPilotClub Desktop within 4.0](#update-cashpilotclub-desktop-within-40) with this file in place of the new one. On macOS, skip step 1, because it downloads the newest version.
 
 **Mysterium note.** As worker step 4 above explains, 4.0.0 and 4.0.1 stop a Mysterium node that still runs the image of an earlier CashPilotClub release. If you have such a node, redeploy it on the current catalog image first or stay on 4.0.2 or later.
 

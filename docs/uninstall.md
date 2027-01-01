@@ -232,6 +232,11 @@ This section is for the app from [cashpilot.club/download](https://cashpilot.clu
 !!! warning "The keys belong to the data"
     The app encrypts your saved logins and proxies with the key `credential-master-key`. If you delete this key, the app does not open the data folder any more, and no copy of it. It says **CashPilotClub failed to start**. Nobody can bring the logins back. Delete the keys only together with the data, and only if you want to use no copy of them again.
 
+    The keys belong to your user account, so all data folders of the account share them. If another data folder still needs them, leave out `--delete-shared-keychain`. On Windows, keep the entries in the Credential Manager.
+
+!!! warning "Your data are in another folder?"
+    This is the case if you use `--data-dir` or `CASHPILOT_DESKTOP_DATA_DIR`, or `XDG_DATA_HOME` on Linux. Add `--data-dir "<your folder>"` to each cleanup command below. Without this option, the command uses the folder in these variables. If the terminal does not have them, it uses the folder in the table, and that can be the data of another copy.
+
 **Leaving for good:** cash out at each provider first. Your balance stays there, not in the app.
 
 **Earners in Docker:** they are containers, and they run on when you quit or remove the app. Remove each of them in the app first, or use the option `--remove-all-desktop-containers` below. It removes the containers of every CashPilotClub Desktop on this computer's Docker, and no others. Their volumes and images stay, and so do the Docker network `cashpilot-isolated` and its firewall rules.
@@ -253,7 +258,7 @@ Always start with these two steps. If you only drag the app into the Trash, the 
 
 It removes the background helper, the data folder and the keys. Leave out `--delete-shared-keychain` if you want to keep the keys for a copy of the data. Decide now: once the data folder is gone, the command refuses this option. Add `--remove-all-desktop-containers` to remove the earners in Docker too. Then drag the app to the Trash.
 
-These small files stay. They hold no logins, and you can delete them:
+These small files stay. They hold no logins. Some of them are locks, and all copies of the app share them. Delete the files only when no other copy of CashPilotClub Desktop runs in your user account:
 
 ```bash
 rm -rf ~/Library/Caches/com.wails.cashpilot-desktop ~/Library/WebKit/com.wails.cashpilot-desktop
@@ -286,6 +291,8 @@ Always start with these two steps. If you only delete the app, the background he
 ls ~/.local/share/cashpilot-desktop/.credential_key
 ```
 
+If your data are in another folder, look for `.credential_key` there. With `XDG_DATA_HOME`, that is `$XDG_DATA_HOME/cashpilot-desktop`.
+
 Then go to the folder that holds the app, and run one of these two commands before you delete the app.
 
 If `ls` shows the file, there is no keyring, and the keys are in the data folder. This command removes both:
@@ -300,9 +307,14 @@ If `ls` says "No such file or directory", the keys are in the keyring. This comm
 "./CashPilot Desktop" --uninstall-cleanup --delete-data --delete-shared-keychain
 ```
 
-Add `--remove-all-desktop-containers` to remove the earners in Docker too. If the command says that it "could not confirm that the shared keychain entries were removed", run the first command.
+Add `--remove-all-desktop-containers` to remove the earners in Docker too.
 
-Then delete the app. These small files stay. They hold no logins, and you can delete them:
+If the command says that it "could not confirm that the shared keychain entries were removed", the data folder is still there, but the app does not open it any more. Finish the removal:
+
+- **You have a keyring:** it can be locked. Unlock it, and run the same command again. Do not use the first command here. It deletes the folder and leaves the keys, and the option for the keys is refused after that.
+- **The computer has no keyring:** run the first command.
+
+Then delete the app. These small files stay. They hold no logins. Some of them are locks, and all copies of the app share them. Delete the files only when no other copy of CashPilotClub Desktop runs in your user account:
 
 ```bash
 rm -rf ~/.local/share/com.wails.cashpilot-desktop ~/.config/cashpilot-desktop
@@ -317,7 +329,9 @@ We have not walked through these steps on Windows ourselves. They follow the uni
 If you used the setup: open **Settings > Apps > Installed apps**, find CashPilotClub Desktop, and click **Uninstall**. It closes the app and removes the background helper. It then asks what else to remove:
 
 - **For a while:** leave **Delete my CashPilotClub data** empty. A new install finds your data again.
-- **For good:** tick **Delete my CashPilotClub data**. Tick **Stop and remove the earning apps CashPilotClub Desktop started** too, unless they should run on. The keys stay in Windows. To delete them, open **Credential Manager > Windows Credentials** and remove the entries that start with `CashPilot Desktop:`. Keep the one with `securevm-guest-passwords` in its name as long as you have a Secure VM.
+- **For good:** tick **Delete my CashPilotClub data**. Tick **Stop and remove the earning apps CashPilotClub Desktop started** too, unless they should run on. The keys stay in Windows. To delete them, open **Credential Manager > Windows Credentials** and remove the entries that start with `CashPilot Desktop:`. Keep the one with `securevm-guest-passwords` in its name as long as you have a Secure VM. Keep all of them if another data folder still needs them.
+
+The uninstaller does not know a folder that you gave with `--data-dir`. In that case, leave **Delete my CashPilotClub data** empty, and delete your folder by hand after the uninstall.
 
 If you use the app as one file without the setup, turn off **Earning in the background** at the end of **Settings** and quit it first. For good, run this in PowerShell, in the folder that holds the file, and then delete the file:
 
