@@ -4834,6 +4834,122 @@ async fn ping_http_500_counts_as_docker_outage_in_health() {
     .expect("test timed out");
 }
 
+/// What the worker's own page says under "Docker access".
+#[cfg(unix)]
+async fn docker_access_on_the_page(h: &Harness) -> String {
+    let (status, html) = send(&h.app, Method::GET, "/", TOK, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, rest) = html
+        .as_str()
+        .unwrap()
+        .split_once("<label>Docker access</label><span>")
+        .expect("the page names the way to Docker");
+    rest.split_once("</span>").unwrap().0.to_owned()
+}
+
+/// A worker behind a proxy that runs this release's policy.
+#[cfg(unix)]
+fn behind_a_current_proxy(ws: &mut WorkerState) {
+    ws.docker_proxied = true;
+    ws.version = "4.1.0".to_owned();
+    ws.raw_socket = ws.data_dir.join("docker.sock");
+    ws.proxy_digest_path = ws.data_dir.join("policy.digest");
+    let digest = cashpilot_socket_policy::digest().unwrap();
+    std::fs::write(&ws.proxy_digest_path, digest).unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_worker_page_warns_about_nothing_on_a_healthy_install() {
+    let h = harness(FakeDockerState::default(), behind_a_current_proxy).await;
+    assert_eq!(docker_access_on_the_page(&h).await, "socket proxy");
+
+    let mut socket = None;
+    let h = harness(FakeDockerState::default(), |ws| {
+        ws.docker_proxied = false;
+        ws.raw_socket = ws.data_dir.join("docker.sock");
+        ws.proxy_digest_path = ws.data_dir.join("no-digest");
+        socket = Some(std::os::unix::net::UnixListener::bind(&ws.raw_socket).unwrap());
+    })
+    .await;
+    assert_eq!(
+        docker_access_on_the_page(&h).await,
+        "direct socket (root on this host)"
+    );
+    drop(socket);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_worker_page_says_to_remove_a_raw_socket_mounted_beside_the_proxy() {
+    let (mut socket, mut path) = (None, String::new());
+    let h = harness(FakeDockerState::default(), |ws| {
+        behind_a_current_proxy(ws);
+        socket = Some(std::os::unix::net::UnixListener::bind(&ws.raw_socket).unwrap());
+        path = ws.raw_socket.display().to_string();
+    })
+    .await;
+    assert_eq!(
+        docker_access_on_the_page(&h).await,
+        format!("socket proxy, but {path} is also mounted: remove that path from the worker")
+    );
+    drop(socket);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_worker_page_notes_a_raw_socket_that_the_worker_cannot_open() {
+    use std::os::unix::fs::PermissionsExt;
+    let (mut socket, mut path) = (None, std::path::PathBuf::new());
+    let h = harness(FakeDockerState::default(), |ws| {
+        behind_a_current_proxy(ws);
+        socket = Some(std::os::unix::net::UnixListener::bind(&ws.raw_socket).unwrap());
+        path = ws.raw_socket.clone();
+    })
+    .await;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0)).unwrap();
+    assert_eq!(
+        docker_access_on_the_page(&h).await,
+        format!(
+            "socket proxy ({} is in this container, but the worker&#x27;s user cannot open it. \
+             If your install lets you, remove that path from the worker&#x27;s container.)",
+            path.display()
+        )
+    );
+    drop(socket);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_worker_page_says_how_to_renew_a_proxy_with_an_old_policy() {
+    let h = harness(FakeDockerState::default(), |ws| {
+        behind_a_current_proxy(ws);
+        std::fs::write(&ws.proxy_digest_path, "0123456789ab").unwrap();
+    })
+    .await;
+    let text = docker_access_on_the_page(&h).await;
+    assert!(
+        text.starts_with(
+            "socket proxy: its policy is not the one this worker image (v4.1.0) expects"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("drumsergio/cashpilot-socket-proxy:4.1.0"),
+        "{text}"
+    );
+    assert!(text.contains("compose"), "{text}");
+
+    // Installed without Compose, as on Unraid: no compose command there.
+    h.fake.lock().unwrap().containers.insert(
+        "cashpilot-worker".into(),
+        json!({"Id": "w1", "Name": "/cashpilot-worker", "Config": {"Labels": {}}}),
+    );
+    let text = docker_access_on_the_page(&h).await;
+    assert!(text.contains("Unraid"), "{text}");
+    assert!(!text.contains("docker compose"), "{text}");
+}
+
 #[tokio::test]
 async fn proxy_policy_fix_uses_state_version_and_dev_fallback() {
     tokio::time::timeout(std::time::Duration::from_secs(30), async {

@@ -9,6 +9,7 @@ mod isolation;
 pub use isolation::{operator_outside_names, proxy_errors};
 pub use lifecycle::int_text;
 mod landing;
+pub use landing::docker_access_text;
 pub mod lenient_json;
 mod lifecycle;
 pub mod observations;
