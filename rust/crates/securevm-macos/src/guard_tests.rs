@@ -209,6 +209,14 @@ impl Runner for GuardHost {
             h.rules = rules.to_owned();
             return Ok(String::new());
         }
+        if c == format!("/sbin/pfctl -a {} -F rules", self.anchor) {
+            h.rules = String::new();
+            return Ok(String::new());
+        }
+        if c == format!("/sbin/pfctl -a {} -F Tables", self.anchor) {
+            h.table = String::new();
+            return Ok(String::new());
+        }
         if c.starts_with("/sbin/pfctl -k ") || c == "/sbin/pfctl -s References" {
             return Ok(String::new());
         }
