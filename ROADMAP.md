@@ -2,11 +2,14 @@
 
 This page says what CashPilotClub does today and what comes next. Plans can change, and a version gets no date until it is ready.
 
+**Where it is going:** one open-source app, on your own server, that tracks all the money you earn online, in any country. Today that is the apps and machines that earn for you. Next comes the work you do yourself, such as paid studies, surveys and AI training tasks. [See the plan](#all-the-money-you-earn-in-one-place).
+
 ## Principles
 
 - **The catalog decides.** One file per earner drives the dashboard, the install and the documentation.
 - **The dashboard never controls Docker directly.** A worker on each machine does that, through a proxy that allows only the actions it needs.
 - **Safe defaults.** Earners are fenced off your home network where Docker allows it, and your saved logins are encrypted.
+- **You hold the keys and the data.** No service of ours holds your logins or your income history.
 - **Your setup keeps working.** The `CASHPILOT_*` settings, the `drumsergio/cashpilot*` images and the `GeiserX/CashPilot` links stay the same.
 
 ## v1.x–v3.x — Shipped ✅
@@ -55,6 +58,7 @@ This page says what CashPilotClub does today and what comes next. Plans can chan
 
 **Linux desktop apps run isolated from your computer and apart from your browser sessions, managed like every other service.**
 
+- **Your own sources of income.** This part comes first. You track money from any site or job, with no container ([the plan](#all-the-money-you-earn-in-one-place)).
 - **Isolated Linux desktop apps.** A desktop app never shares a place with your browser sessions, and you manage it like every other service.
 - **First Kubernetes worker.** A worker on Kubernetes for the simple bandwidth earners, tested on k3s first.
 - **One file for your fleet.** You write what should run on each machine, and CashPilotClub keeps it that way. The file holds no passwords or keys.
@@ -65,6 +69,55 @@ This page says what CashPilotClub does today and what comes next. Plans can chan
 
 - You decide what each linked server may see or do, and you can end that at once.
 - If one of your servers stops, another one can take over its workers.
+
+## All the money you earn, in one place
+
+**CashPilotClub grows from earning apps and miners to every way you earn money online. It still runs only on your own machines.**
+
+It will also track paid research and studies, surveys and forms, AI training and data labelling, and user testing. Receipt and cashback apps, mobile earning apps, referral rewards and any source you add yourself belong there too.
+
+**What works today**
+
+- CashPilotClub reads your balance from <!-- n:collectors_live -->21<!-- /n --> providers by itself.
+- You can record a cash-out by hand for any service in the catalog. It counts in your all-time total.
+- A balance that drops counts as a payout only after you confirm it.
+- You can download your income as a CSV file or as a file for Koinly ([income export](docs/income-export.md)).
+
+**Before v4.2: more currencies**
+
+- CashPilotClub gets exchange rates for about 155 currencies. Today it has 30, so currencies such as the Kenyan shilling and the Argentine peso are missing.
+- A cash-out with an earlier date gets the rate of that day. Today only dollars and coins do.
+- You can record a cash-out for a custom service too.
+
+**v4.2: add any source**
+
+- You add a source with a name and a type. It needs no container and no extra machine.
+- Adding an amount is as quick as typing a row in a spreadsheet.
+- A separate list has ready-made entries for known sites, both worldwide and in one country. You can add your own.
+- Each amount is pending, approved or paid, or it is rejected or returned. Pending money has its own figure and does not count as earned.
+- CashPilotClub tells you when you can cash out, and when a balance is about to expire. If money does not arrive by the day you expect it, it asks you about it.
+- You can enter the time you spent, with the unpaid screening and applications. CashPilotClub then shows what you earned for each hour of work.
+
+**v4.3: import your statements**
+
+- You import files from PayPal, Wise, Stripe Express, Payoneer, Airtm, Prolific and CloudResearch Connect.
+- For any other CSV or Excel file, such as one from a local bank or wallet, you choose once what each column means. CashPilotClub remembers it.
+- You see every row before it is saved and choose which ones are income.
+- One payment counts once, also when it goes from a site to PayPal and then to your bank. You see the full amount, the fees and what was left.
+- Gift cards, mobile airtime and points stay apart from cash. You decide what they are worth to you.
+
+**v5.0: one view of everything**
+
+- The first page shows all your sources together. What you earned and what you received are two separate figures.
+- If you turn it on, CashPilotClub reads payout emails that you upload, or one mail folder that you choose. It asks you before it counts one.
+- You get a summary for your tax year, also when it does not start in January. It is a record and not tax advice.
+
+**Limits that stay**
+
+- CashPilotClub only tracks this money. It does not answer surveys, do tasks or open accounts for you.
+- It never asks for your bank, PayPal, Wise or Stripe password, and it does not sign in to survey, study or task sites.
+- It shows no expected pay for a source. The figure for each hour comes only from what you entered.
+- Casino and sweepstakes sites get no ready-made entry.
 
 ## Secure VM — On Linux, macOS and Windows
 
@@ -109,6 +162,6 @@ The goal is a fenced Secure VM on any Linux, macOS or Windows computer, with any
 
 - The names of settings, images and links stay compatible when you upgrade.
 - Your data is backed up before an upgrade changes it. That backup does not hold your Compose files or settings files, so [save those yourself first](UPGRADING.md#back-up-before-changing-anything).
-- We never promise earnings. The dashboard shows what your own machines report.
+- We never promise earnings. The dashboard shows what your own accounts and machines report, and the amounts you enter yourself.
 
 The technical details are in [docs/roadmap.md](docs/roadmap.md).
