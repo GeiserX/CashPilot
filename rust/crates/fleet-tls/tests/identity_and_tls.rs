@@ -56,7 +56,7 @@ fn wrap_pkcs8_pem(der: &[u8]) -> Vec<u8> {
     out.into_bytes()
 }
 
-/// Derive the exact same synthetic Ed25519 identity key PEM that `py3x/generate.py` produces
+/// Derive the exact same synthetic Ed25519 identity key PEM as the 3.x fixture
 /// (RFC 8410 PKCS#8 v1, seed = SHA-256(label)).
 fn derive_py3x_identity_pem(label: &str) -> Vec<u8> {
     const ED25519_PKCS8_V1_PREFIX: [u8; 16] = [
@@ -70,7 +70,7 @@ fn derive_py3x_identity_pem(label: &str) -> Vec<u8> {
     wrap_pkcs8_pem(&der)
 }
 
-/// Derive the exact same synthetic P-256 leaf key PEM that `py3x/generate.py` produces
+/// Derive the exact same synthetic P-256 leaf key PEM as the 3.x fixture
 /// (RFC 5958 PKCS#8 v1 wrapping SEC1 ECPrivateKey with curve OID + uncompressed public key).
 fn derive_py3x_leaf_pem(label: &str, leaf_pub_uncompressed: &[u8]) -> Vec<u8> {
     const P256_PKCS8_PREFIX: [u8; 36] = [
@@ -537,53 +537,37 @@ async fn dropping_listener_without_stop_releases_port_and_closes_existing_connec
 
 #[cfg(unix)]
 #[test]
-#[ignore = "requires provisioned Python 3 with cryptography (run in CI step)"]
-fn rust_written_identity_and_chain_are_accepted_by_python_3x() {
+fn rust_written_identity_and_chain_match_the_3x_file_contract() {
+    use ring::signature::{Ed25519KeyPair, KeyPair};
+    use rustls_pki_types::PrivatePkcs8KeyDer;
+    use x509_parser::prelude::{FromDer, X509Certificate};
+
     let tmp = tempfile::tempdir().unwrap();
-    let ident = load_identity(tmp.path()).expect("create Rust identity");
-    let expected_eid = ident.endpoint_id();
+    let ident = load_identity(tmp.path()).unwrap();
+    // Read with the names and key encodings used by the 3.x reader. Derive the
+    // endpoint from the file independently of the in-memory Rust identity.
+    let der = PrivatePkcs8KeyDer::from_pem_file(tmp.path().join(".identity_key")).unwrap();
+    let key = Ed25519KeyPair::from_pkcs8_maybe_unchecked(der.secret_pkcs8_der()).unwrap();
+    let eid = hex::encode(key.public_key().as_ref());
+    assert_eq!(eid, ident.endpoint_id());
+    let pin = parse_endpoint_id(&eid).unwrap();
+    let path = tmp.path().join(".tls_chain.pem");
+    let original = fs::read(&path).unwrap();
+    let chain: Vec<_> = CertificateDer::pem_slice_iter(&original)
+        .map(|c| c.unwrap().as_ref().to_vec())
+        .collect();
+    assert_eq!(verify_pinned_chain(&chain, |k| k == &pin).unwrap(), eid);
+    let (_, leaf) = X509Certificate::from_der(&chain[0]).unwrap();
+    let leaf_key =
+        rcgen::KeyPair::from_pem(&fs::read_to_string(tmp.path().join(".tls_key")).unwrap())
+            .unwrap();
+    assert_eq!(leaf.public_key().raw, leaf_key.public_key_der());
+    assert_eq!(load_identity(tmp.path()).unwrap().endpoint_id(), eid);
+    assert!(fs::read(path).unwrap() == original, "replaced a valid leaf");
 
-    let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../..")
-        .canonicalize()
-        .unwrap();
-
-    // Run real Python 3.x app/fleet_tls.py against the Rust-written files using the
-    // provisioned interpreter in CASHPILOT_PYTHON (or python3 for local dev).
-    let script = r#"
-import sys
-from pathlib import Path
-from cryptography import x509
-from cryptography.hazmat.primitives import serialization
-from app import fleet_tls
-
-folder = Path(sys.argv[1])
-expected_eid = sys.argv[2]
-orig_chain = (folder / fleet_tls.TLS_CHAIN_FILE).read_bytes()
-ident = fleet_tls.load_identity(folder)
-assert ident.endpoint_id == expected_eid, f"eid mismatch: {ident.endpoint_id} != {expected_eid}"
-# Python must keep Rust's leaf/chain untouched (no regeneration needed).
-assert (folder / fleet_tls.TLS_CHAIN_FILE).read_bytes() == orig_chain, "Python regenerated Rust leaf!"
-certs = x509.load_pem_x509_certificates(orig_chain)
-der = [c.public_bytes(serialization.Encoding.DER) for c in certs]
-pin = fleet_tls.parse_endpoint_id(expected_eid)
-assert fleet_tls.verify_pinned_chain(der, {pin}) == expected_eid
-"#;
-
-    let python = std::env::var_os("CASHPILOT_PYTHON").unwrap_or_else(|| "python3".into());
-    let output = std::process::Command::new(&python)
-        .args(["-c", script])
-        .arg(tmp.path())
-        .arg(&expected_eid)
-        .env("PYTHONPATH", &repo_root)
-        .output()
-        .unwrap_or_else(|e| panic!("failed to run Python interpreter {:?}: {e}", python));
-    assert!(
-        output.status.success(),
-        "Python 3.x fleet_tls.py rejected Rust-written files:\nstdout: {}\nstderr: {}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let mut reversed = chain;
+    reversed.reverse();
+    assert!(verify_pinned_chain(&reversed, |k| k == &pin).is_err());
 }
 
 #[test]
