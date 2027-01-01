@@ -21,7 +21,7 @@ use serde_json::{Map, Value, json};
 use crate::action_routes::routed::Proxy;
 use crate::ip_checks::public_exit_ip;
 use crate::live_routes::load_catalog;
-use crate::worker_proxy::{ApiError, load_worker, proxy_to_worker, tr};
+use crate::worker_proxy::{ApiError, load_worker, proxy_to_worker, tr, worker_texts};
 
 pub const GB: f64 = 1_000_000_000.0;
 pub const DEFAULT_THRESHOLD_PCT: i64 = 90;
@@ -716,20 +716,16 @@ fn is_gone_404(err: &ApiError, slug: &str, pid: i64, owner_lang: &str) -> bool {
         .as_str()
         .map(str::to_owned)
         .unwrap_or_else(|| err.detail.to_string());
-    for lang in ["en", owner_lang] {
-        let no_copy = tr(
-            lang,
-            "err.proxy_tunnel.no_proxied_copy_through_proxy",
-            json!({ "slug": slug, "proxy_id": pid }),
-        );
-        let no_worker = tr(lang, "api.worker_not_found", Value::Null);
-        if (!no_copy.is_empty() && detail.contains(&no_copy))
-            || (!no_worker.is_empty() && detail.contains(&no_worker))
-        {
-            return true;
-        }
-    }
-    false
+    let no_copy = worker_texts(
+        owner_lang,
+        "err.proxy_tunnel.no_proxied_copy_through_proxy",
+        &json!({ "slug": slug, "proxy_id": pid }),
+    );
+    let no_worker = worker_texts(owner_lang, "api.worker_not_found", &Value::Null);
+    no_copy
+        .iter()
+        .chain(&no_worker)
+        .any(|t| !t.is_empty() && detail.contains(t))
 }
 
 fn error_detail_text(err: &ApiError) -> String {

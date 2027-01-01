@@ -3438,3 +3438,72 @@ async fn a_deploy_through_a_proxy_says_how_to_claim_the_device() {
     assert_eq!(code, 200, "{reply}");
     assert_claim_step(&reply, &id, "Add device");
 }
+
+/// A worker from before 3.0.0 has no deploy check and answers in English only: its "not
+/// found" is a first deploy on a page in any language, and any other 404 is not.
+#[tokio::test]
+async fn a_first_deploy_to_an_old_worker_works_in_every_page_language() {
+    for (answer, want) in [
+        ("Container for honeygain not found", StatusCode::OK),
+        ("No se encontró el contenedor de honeygain", StatusCode::OK),
+        ("Container for mysterium not found", StatusCode::CONFLICT),
+        ("Could not reach Docker", StatusCode::CONFLICT),
+    ] {
+        let env = setup_server();
+        let log: Log = Default::default();
+        let seen = log.clone();
+        let app = Router::new().fallback(move |m: Method, uri: axum::http::Uri, b: Bytes| {
+            let seen = seen.clone();
+            async move {
+                let body = serde_json::from_slice(&b).unwrap_or(Value::Null);
+                seen.lock()
+                    .unwrap()
+                    .push((m.to_string(), uri.path().to_owned(), body));
+                if uri.path().ends_with("deploy-checked") {
+                    return (StatusCode::NOT_FOUND, Json(json!({"detail": "Not Found"})));
+                }
+                if uri.path().ends_with("/logs") {
+                    return (StatusCode::NOT_FOUND, Json(json!({"detail": answer})));
+                }
+                (
+                    StatusCode::OK,
+                    Json(json!({"status":"ok","container_id":CID})),
+                )
+            }
+        });
+        let listener = TcpListener::bind((local_ip(), 0)).await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        insert_worker(
+            &env.store,
+            "old-id",
+            "Old",
+            &url,
+            "online",
+            Some(&runtime_secret("wk", 88)),
+            "[]",
+        );
+        let mut request = req(
+            Method::POST,
+            "/api/deploy/honeygain",
+            &env.owner_cookie,
+            Some(honey()),
+        );
+        request
+            .headers_mut()
+            .insert("accept-language", "es".parse().unwrap());
+        let response = env.app.clone().oneshot(request).await.unwrap();
+        let code = response.status();
+        let body = to_bytes(response.into_body(), 2_000_000).await.unwrap();
+        let body = String::from_utf8_lossy(&body);
+        assert_eq!(code, want, "{answer}: {body}");
+        assert_eq!(
+            posted(&log) != Value::Null,
+            want == StatusCode::OK,
+            "{answer}"
+        );
+        if want == StatusCode::CONFLICT {
+            assert!(body.contains("no pudo comprobar"), "{answer}: {body}");
+        }
+    }
+}
