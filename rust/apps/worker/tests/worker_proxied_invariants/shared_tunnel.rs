@@ -300,6 +300,62 @@ async fn a_replacement_record_that_cannot_be_read_or_closed_is_an_error() {
     r.assert_nothing_renamed();
 }
 
+impl Replaced {
+    fn new_lost_its_exit(&self) {
+        let mut g = self.h.fake.lock().unwrap();
+        g.containers.get_mut(&self.new.id).unwrap().ready_json = None;
+    }
+}
+
+#[tokio::test]
+async fn a_new_tunnel_that_docker_does_not_answer_for_keeps_the_name() {
+    let r = Replaced::new().await;
+    r.new_lost_its_exit();
+    let refuse = |g: &mut FakeDocker| g.fail_exec_ids.insert(r.new.id.clone());
+    refuse(&mut r.h.fake.lock().unwrap());
+    let got = r.recover().await;
+    assert!(matches!(got, Err(ProxyError::Docker(_))), "{got:?}");
+    r.assert_nothing_renamed();
+    assert!(r.pending(), "the next pass asks again");
+    // With an answer, the lost exit gives the name back.
+    r.h.fake.lock().unwrap().fail_exec_ids.clear();
+    assert!(r.recover().await.unwrap());
+    assert_eq!(r.holder(&r.final_name).as_ref(), Some(&r.old.id));
+}
+
+#[tokio::test]
+async fn a_rename_that_docker_refuses_puts_the_new_tunnel_back() {
+    let r = Replaced::new().await;
+    r.new_lost_its_exit();
+    let old = r.old.id.clone();
+    r.h.fake.lock().unwrap().fail_rename_ids.insert(old);
+    let got = r.recover().await;
+    assert!(matches!(got, Err(ProxyError::Docker(_))), "{got:?}");
+    r.assert_nothing_renamed();
+    let staged = format!("{}{STAGED_SUFFIX}", r.final_name);
+    assert_eq!(r.holder(&staged), None);
+    assert!(r.pending());
+}
+
+#[tokio::test]
+async fn a_name_given_back_whose_record_cannot_be_closed_is_an_error() {
+    let r = Replaced::new().await;
+    r.new_lost_its_exit();
+    // A folder in the place of the file the worker writes first.
+    let marker = path(&r.h, markers::PROMOTION_MARKER);
+    let temp = PathBuf::from(format!("{}.tmp", marker.display()));
+    std::fs::create_dir(&temp).unwrap();
+    // The second pass finds the names already given back.
+    for pass in 1..=2 {
+        assert!(r.recover().await.is_err(), "pass {pass}");
+        assert_eq!(r.holder(&r.final_name).as_ref(), Some(&r.old.id));
+        assert!(r.pending(), "pass {pass}");
+    }
+    std::fs::remove_dir(&temp).unwrap();
+    assert!(r.recover().await.unwrap());
+    assert!(!r.pending());
+}
+
 // ---------------------------------------------------------------------------
 // A copy Docker does not stop
 // ---------------------------------------------------------------------------
