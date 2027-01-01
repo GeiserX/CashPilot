@@ -127,6 +127,7 @@ CITATIONS = {
     "mining.dev_fee_source",
     "rating.pros[].source",
     "rating.cons[].source",
+    "browser_extension.terms.source",
     "requirements.proxy_risk.source",
     "requirements.proxy_prohibited.source",
     "requirements.container_prohibited.source",
