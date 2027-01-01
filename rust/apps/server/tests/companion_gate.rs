@@ -111,7 +111,7 @@ fn setup_companion_server() -> (tempfile::TempDir, Arc<ServerStore>, axum::Route
 #[tokio::test]
 async fn real_companion_operations_satisfy_3x_parity() {
     // 1. Compare sampled routes against responses recorded from the real Python 3.x app
-    //    (`rust/compat/record_companion_3x.py`) at the same frozen UTC timestamp.
+    //    (fixtures/companion_3x_golden.json) at the same frozen UTC timestamp.
     let golden_raw = include_str!("fixtures/companion_3x_golden.json");
     let golden: Value = serde_json::from_str(golden_raw).unwrap();
     let frozen_now = DateTime::parse_from_rfc3339(golden["frozen_now"].as_str().unwrap())
