@@ -186,3 +186,32 @@ fn a_4_1_table_with_other_columns_stops_the_upgrade() {
     ));
     assert_eq!(read::<i32>(&db, "PRAGMA user_version"), 23);
 }
+
+/// Without the copy there is no way back, so the start must end before it changes the database.
+#[test]
+fn a_start_that_cannot_make_the_copy_leaves_the_database_of_4_0() {
+    let dir = tempdir().unwrap();
+    let data = dir.path();
+    let live = data.join(SERVER_DB_FILENAME);
+    folder_4_0(data);
+    // No folder can be made where a file is, on any system and for any user.
+    let backups = data.join("backups");
+    fs::remove_dir_all(&backups).unwrap();
+    fs::write(&backups, "in the way").unwrap();
+
+    assert!(ServerStore::open(data, OpenOptions::default()).is_err());
+    assert_eq!(read::<i32>(&live, "PRAGMA user_version"), 23);
+    assert_eq!(
+        read::<i64>(
+            &live,
+            "SELECT count(*) FROM sqlite_master
+             WHERE name IN ('worker_identities', 'desktop_instances')"
+        ),
+        0
+    );
+
+    // The next start, with the cause gone, makes the copy and then upgrades.
+    fs::remove_file(&backups).unwrap();
+    assert!(matches!(open(data).backup, BackupOutcome::Created { .. }));
+    assert_eq!(read::<i32>(&live, "PRAGMA user_version"), SCHEMA_VERSION);
+}
