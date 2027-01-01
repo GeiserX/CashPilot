@@ -135,5 +135,10 @@ BREAK="edit $STORE 's/Ok\\(recorded.trim\\(\\) == live_seal\\(data_dir\\)\\?\\)/
 prove "without the comparison of the seal" cashpilot-store-worker --test full_disk -- a_key_from_an_older_worker_still_makes_the_snapshot_stale
 BREAK="edit $STORE 's/\"\\{path\\} cannot be read/\"A file cannot be read/'"
 prove "without the name of the file" cashpilot-store-worker --test full_disk -- a_file_that_cannot_be_read_is_named_with_the_repair
+# A snapshot that is renewed once, not at each restart.
+BREAK="edit $STORE 's/\\(restored && path_exists\\(&backups.join\\(PRE_4_0_BACKUP_NAME\\)\\)\\?\\)/false/'"
+prove "without the second try of a renewal" cashpilot-store-worker --test rollback_4_1 -- a_renewal_of_pre_4_0_that_was_cut_off_is_made_again_once
+BREAK="edit $STORE 's/if restored && !owed_4_0 \\{/if false {/'"
+prove "with the stamp left behind" cashpilot-store-worker --test rollback_4_1 -- a_restore_after_a_deleted_pre_4_0_snapshot_costs_one_new_snapshot
 fi
 exit $bad
