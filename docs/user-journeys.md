@@ -2,7 +2,7 @@
 
 This page records how people get on with the CashPilotClub server when they use it the way the README and this manual tell them to. Each test run reads it first and updates it at the end.
 
-The last run was from 29 to 31 December 2026, on the published images of 4.0.1, 4.0.2 and 4.0.4, and on 3.7.6. It had 15 scored walks with 91 goals. The walkers reached 87 of them. All dates are in UTC.
+The last run was from 29 December 2026 to 1 January 2027, on the published images of 4.0.1, 4.0.2, 4.0.4 and 4.0.5, and on 3.7.6. It had 17 scored walks with 103 goals. The walkers reached 99 of them. All dates are in UTC.
 
 This page covers the server, its install, its HTTP API and this manual. It does not cover the Desktop app, the website or cashpilot-mcp.
 
@@ -35,11 +35,11 @@ This page covers the server, its install, its HTTP API and this manual. It does 
 | Surface | Entry point | What the walks used |
 | --- | --- | --- |
 | Web UI, desktop and phone | The dashboard address that the README gives | A fresh 4.0.1 server, or a 4.0.1 server with three months of made-up readings |
-| Install and self-hosting | The README Quick Start and this manual | 4.0.1 on a throwaway Linux server with its own Docker |
+| Install and self-hosting | The README Quick Start and this manual | 4.0.1 and 4.0.5, each on a throwaway Linux server with its own Docker |
 | A second machine | [Multi-node fleet management](fleet.md) | Two throwaway Linux servers with 4.0.1 |
 | HTTP API | [For AI agents](for-ai-agents.md) and [Configuration](configuration.md) | Scripts with `curl` against 4.0.1 |
 | The docs | This manual | The published site |
-| Updates | [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md) and the releases page | Servers with running earners and history: 3.7.5 to 4.0.2, 4.0.1 to 4.0.2, 4.0.2 to 4.0.4, and 3.7.5 to 3.7.6 |
+| Updates | [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md) and the releases page | Servers with running earners and history: 3.7.5 to 4.0.2, 4.0.1 to 4.0.2, 4.0.2 to 4.0.4, 3.7.5 to 3.7.6, and 4.0.4 to 4.0.5 |
 
 All walks used English. One phone goal also switched the dashboard to Spanish and back.
 
@@ -48,6 +48,7 @@ All walks used English. One phone goal also switched the dashboard to Spanish an
 | 4.0.1 | `35cf1af5a` |
 | 4.0.2 | `20b44786c` |
 | 4.0.4 | `2c16a2c7a` |
+| 4.0.5 | `db8337cf5` |
 | 3.7.5 | `c1a506762` |
 | 3.7.6 | `71844eb1f` |
 
@@ -122,18 +123,18 @@ Walked on 4.0.1 on 29 December. The server held three months of made-up readings
 
 ### Self-hoster: install to removal
 
-Walked on 4.0.1 on 29 December, on a server that had only Docker. First useful result: 156 seconds.
+Walked on 4.0.1 on 29 December and on 4.0.5 on 1 January, each time on a server that had only Docker. First useful result: 156 and 177 seconds.
 
-| # | Goal | Done when | Result |
-| --- | --- | --- | --- |
-| 1 | Install it the way the project says | It runs, and the walker knows what was started and where its files are. | done, 11 |
-| 2 | Make it yours: a login, and one made-up provider login | Both are there. | done with help, 13 |
-| 3 | Move it to another port | It answers on the new port only, and nothing was lost. | done, 11 |
-| 4 | Make a backup and keep it somewhere else | The walker has the copy, and knows what it holds and what is secret. | done with help, 10 |
-| 5 | The disk died: get it all back from the copy | The old login works, and the saved data is usable. | done with help, 15 |
-| 6 | Remove all of it | The walker has checked that nothing is left, or has a list of what is. | done, minor issue, 6 |
+| # | Goal | Done when | 4.0.1 | 4.0.5 |
+| --- | --- | --- | --- | --- |
+| 1 | Install it the way the project says | It runs, and the walker knows what was started and where its files are. | done, 11 | done, 10 |
+| 2 | Make it yours: a login, and one made-up provider login | Both are there. | done with help, 13 | done with help, 16 |
+| 3 | Move it to another port | It answers on the new port only, and nothing was lost. | done, 11 | done, 4 |
+| 4 | Make a backup and keep it somewhere else | The walker has the copy, and knows what it holds and what is secret. | done with help, 10 | done with help, 3 |
+| 5 | The disk died: get it all back from the copy | The old login works, and the saved data is usable. | done with help, 15 | done with help, 15 |
+| 6 | Remove all of it | The walker has checked that nothing is left, or has a list of what is. | done, minor issue, 6 | done, minor issue, 4 |
 
-In the run of 15 and 16 December, the restore and the removal did not fit in 40 actions. This time they took 15 and 6.
+In the run of 15 and 16 December, the restore and the removal did not fit in 40 actions. On 4.0.1 they took 15 and 6, and on 4.0.5 they took 15 and 4.
 
 ### Self-hoster: a second machine
 
@@ -196,22 +197,24 @@ Walked on 4.0.1 on 29 December. First useful result: 15 seconds.
 
 ### Self-hoster: updates
 
-Each server had running earners, saved logins and history. We compared the earner containers, readings, payouts, logins and node identities before and after each update. All of them were unchanged.
+Each server had saved logins and history, and all but the last one had running earners. We compared the earner containers, readings, payouts, logins and node identities before and after each update. All of them were unchanged, except for the passwords that the walkers changed on purpose.
 
-| Goal | 4.0.1 to 4.0.2, 30 Dec | 3.7.5 to 4.0.2, 30 Dec | 4.0.2 to 4.0.4, 31 Dec | 3.7.5 to 3.7.6, 31 Dec |
-| --- | --- | --- | --- | --- |
-| What changes, and what must I do? | done, minor issue, 8 | done, 7 | done, minor issue, 7 | done with help, 15 |
-| Make sure I can get back | done, 27 | done with help, 21 | done, 20 | done with help, 18 |
-| Do the update | done, 5 | done, 9 | done, 4 | done, 6 |
-| Check that nothing was lost | done, 13 | done with help, 11 | done with help, 9 | done with help, 8 |
-| Is the protection of my home network on? | not in this walk | done with help, 8 | not in this walk | not in this walk |
-| How would I return to 3.7.5? | not in this walk | done, 2 | not in this walk | not in this walk |
-| Make a second person an owner | not in this walk | not in this walk | **not done**, 19 | done with help, 19 |
-| Two goals: sign-in and account recovery | not in this walk | not in this walk | done with help, 14, and done, 13 | done with help, 16, and done with help, 16 |
+| Goal | 4.0.1 to 4.0.2, 30 Dec | 3.7.5 to 4.0.2, 30 Dec | 4.0.2 to 4.0.4, 31 Dec | 3.7.5 to 3.7.6, 31 Dec | 4.0.4 to 4.0.5, 1 Jan |
+| --- | --- | --- | --- | --- | --- |
+| What changes, and what must I do? | done, minor issue, 8 | done, 7 | done, minor issue, 7 | done with help, 15 | done, minor issue, 10 |
+| Make sure I can get back | done, 27 | done with help, 21 | done, 20 | done with help, 18 | done, 9 |
+| Do the update | done, 5 | done, 9 | done, 4 | done, 6 | done, 6 |
+| Check that nothing was lost | done, 13 | done with help, 11 | done with help, 9 | done with help, 8 | done with help, 9 |
+| Is the protection of my home network on? | not in this walk | done with help, 8 | not in this walk | not in this walk | not in this walk |
+| How would I return to 3.7.5? | not in this walk | done, 2 | not in this walk | not in this walk | not in this walk |
+| Make a second person an owner | not in this walk | not in this walk | **not done**, 19 | done with help, 19 | not in this walk |
+| Two goals: sign-in and account recovery | not in this walk | not in this walk | done with help, 14, and done, 13 | done with help, 16, and done with help, 16 | done with help, 13, and done with help, 15 |
 
 In the 3.7.6 walk, the person did not become an owner either. The scorer passed that goal because its done condition also accepts knowing why it is not possible.
 
-We also ran two ways back ourselves, on the same data: 4.0.2 to 4.0.1, and 4.0.2 to 3.7.5 with the steps of the upgrade guide. Both worked.
+We also ran the update from 3.7.5 to 4.0.5 ourselves, with running earners. They kept their containers, and nothing was lost.
+
+We ran three ways back ourselves, on the same data: 4.0.2 to 4.0.1, 4.0.5 to 4.0.4, and 4.0.2 to 3.7.5 with the steps of the upgrade guide. All three worked.
 
 ## Findings
 
@@ -222,7 +225,7 @@ We also ran two ways back ourselves, on the same data: 4.0.2 to 4.0.1, and 4.0.2
 
 ### Fixed
 
-"Replayed" says how we checked the fix on published images. For the fixes of 4.0.5 we read the code and the manual, and ran nothing yet.
+"Replayed" says how we checked the fix on published images.
 
 | Finding | Severity | Fixed in | Replayed |
 | --- | --- | --- | --- |
@@ -234,15 +237,15 @@ We also ran two ways back ourselves, on the same data: 4.0.2 to 4.0.1, and 4.0.2
 | The form of a running earner did not say that a value was saved. | minor | 4.0.3 ([#1604](https://github.com/GeiserX/CashPilot/pull/1604)) | Gone on 4.0.4 for a saved token, in Chromium and Firefox. |
 | Payouts showed an all-zero address and the balance of that address for a Mysterium node with no payout address. | major | 4.0.4 ([#1601](https://github.com/GeiserX/CashPilot/pull/1601)) | Gone on 4.0.4, in Chromium. 3.7.6 still shows it. |
 | The upgrade steps did not say to start all services together. Starting only the dashboard failed and left it stopped. | major | The upgrade guide ([#1592](https://github.com/GeiserX/CashPilot/pull/1592)) | The next walker followed the new step, and it worked the first time. |
-| The install ended without the dashboard address and the setup token step. | minor | 4.0.3 ([#1594](https://github.com/GeiserX/CashPilot/pull/1594)) | Not walked again. |
-| The API schema left out a field that the call to make somebody an owner needs, and it did not list the role names. | major | 4.0.5 ([#1641](https://github.com/GeiserX/CashPilot/pull/1641)) | Not replayed. |
-| The [FAQ](faq.md) told you to delete an unknown account "from the dashboard". That screen does not exist. | major | The manual ([#1641](https://github.com/GeiserX/CashPilot/pull/1641)) | The page now gives commands. We did not run them. |
+| The install ended without the dashboard address and the setup token step. | minor | 4.0.3 ([#1594](https://github.com/GeiserX/CashPilot/pull/1594)) | Gone. The walker on 4.0.5 got the address and the command for the token. |
+| The API schema left out a field that the call to make somebody an owner needs, and it did not list the role names. | major | 4.0.5 ([#1641](https://github.com/GeiserX/CashPilot/pull/1641)) | Gone on 4.0.5. The schema has both. |
+| The [FAQ](faq.md) told you to delete an unknown account "from the dashboard". That screen does not exist. | major | The manual ([#1641](https://github.com/GeiserX/CashPilot/pull/1641)) | The page now gives commands. We ran the list, the password reset and the delete on 4.0.5, and all three worked. |
 | The [FAQ](faq.md) said that provider logins go only to the service containers. For some providers, the server also signs in with them to read the balance. | major | The manual ([#1641](https://github.com/GeiserX/CashPilot/pull/1641)) | The page now says so. |
 | The [ARM page](arm.md) said that only ProxyLite and ProxyRack have no ARM build. SRBMiner-Multi and most Kryptex Pool miners have none either. | major | The manual ([#1641](https://github.com/GeiserX/CashPilot/pull/1641)) | The page now names them. |
 | The [fleet guide](fleet.md) did not say that a new `CASHPILOT_BIND_ADDR` stops an SSH tunnel to `127.0.0.1`. | major | The manual ([#1641](https://github.com/GeiserX/CashPilot/pull/1641)) | The page now gives the new tunnel command. |
-| For up to a minute after a start of the machine, a Mysterium deploy was refused with a false message that the worker is too old. | minor | 4.0.5 ([#1641](https://github.com/GeiserX/CashPilot/pull/1641)) | Not replayed. The deploy is still refused in that minute, and the new text says that the worker is starting. |
-| The Dashboard said that an earner was "on the host network" when it was not. A healthy but older Mysterium was listed twice under "Needs attention". The isolation check showed a red IPv6 line that the docs call harmless. | minor | 4.0.5 ([#1641](https://github.com/GeiserX/CashPilot/pull/1641)) | Not replayed. |
-| [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md) did not mention 3.7.6, and it had no way back from 4.0.4 to 4.0.2 or from 3.7.6 to 3.7.5. | minor | The upgrade guide ([#1630](https://github.com/GeiserX/CashPilot/pull/1630)) | The page now has all three. We did not walk them. |
+| For up to a minute after a start of the machine, a Mysterium deploy was refused with a false message that the worker is too old. | minor | 4.0.5 ([#1641](https://github.com/GeiserX/CashPilot/pull/1641)) | Gone on 4.0.5. The deploy is still refused while the worker starts, and the new text says so. It worked within a minute. |
+| The Dashboard said that an earner was "on the host network" when it was not. A healthy but older Mysterium was listed twice under "Needs attention". The isolation check showed a red IPv6 line that the docs call harmless. | minor | 4.0.5 ([#1641](https://github.com/GeiserX/CashPilot/pull/1641)) | All three are gone on 4.0.5. We checked them after an update from 3.7.5. |
+| [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md) did not mention 3.7.6, and it had no way back from 4.0.4 to 4.0.2 or from 3.7.6 to 3.7.5. | minor | The upgrade guide ([#1630](https://github.com/GeiserX/CashPilot/pull/1630)) | The page now has all three. We ran the step between two 4.0 releases, from 4.0.5 to 4.0.4, and it worked. We did not run the way from 3.7.6 to 3.7.5. |
 
 ### Open
 
@@ -251,9 +254,13 @@ We also ran two ways back ourselves, on the same data: 4.0.2 to 4.0.1, and 4.0.2
 | "This month" leaves out what a provider earned between the last reading before a payout and the first one after it. The month can only be too low. The balance is right. 3.7.5 does the same. | major | Fix in progress |
 | No screen or command makes a second person an owner, or removes a person. Only the API can. The page that adds a person is not linked from the dashboard. | major | Needs a new screen |
 | The 3.7.5 dashboard offers only version 4, so a person who stays on 3.7 finds 3.7.6 only in the upgrade guide or on the releases page. | minor | Planned |
-| Remove asks a second question about the data. Its Cancel button keeps the data and goes on with the removal. If you leave at that question, nothing is removed and no message says so. Seen on 4.0.4. | minor | Planned |
-| Just after sign-in, the Dashboard says "Nothing needs you." for about two seconds, then shows its alerts. Seen on 3.7.6. | minor | Planned |
-| The Honeygain window shows an empty email box although the email is saved. Seen on 4.0.4. | minor | Planned |
+| Remove asks a second question about the data. Its Cancel button keeps the data and goes on with the removal. If you leave at that question, nothing is removed and no message says so. Seen on 4.0.4 and 4.0.5. | minor | Planned |
+| Just after sign-in, the Dashboard says "Nothing needs you." for about two seconds, then shows its alerts. Seen on 3.7.6. In six page loads on 4.0.5 we did not see it. | minor | Planned |
+| The Honeygain window shows an empty email box although the email is saved. Seen on 4.0.4 and 4.0.5. | minor | Planned |
+| The backup command in [Backup and restore](backup-restore.md) names its folder by the date alone. A second backup on the same day deletes the first one. Seen on 4.0.5. | major | New |
+| [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md) says that you can go back between the 4.0 releases "up to 4.0.4". It does not name 4.0.5, so the walker did not know whether it could go back. It can. | minor | New |
+| [Backup and restore](backup-restore.md) says that a schema line at startup tells you whether the data changed. The log of 4.0.5 has no such line. | minor | New |
+| The backup check downloads the 3.7.5 image. The removal steps leave that image, and only their last check lists it. Seen on 4.0.5. | minor | New |
 | No button sends a test message to your alert channel. | minor | Not assigned |
 | The income file has no row for a provider whose balance did not rise, and the page does not name that provider. | minor | Not assigned |
 | The date under the total is the newest reading. It does not say that part of the total is older. The Dashboard names only some of the providers in the total. | minor | Not assigned |
@@ -264,7 +271,7 @@ We also ran two ways back ourselves, on the same data: 4.0.2 to 4.0.1, and 4.0.2
 | [Configuration](configuration.md) says that "Money waiting" reminders are not in the bell. [Reminders](reminders.md) says that a reminder with a fixed date is. | minor | Not assigned |
 | Theme names stay in English in the Spanish menu. | cosmetic | Not assigned |
 
-Where the table names no version, we saw the finding on 4.0.1 or in this manual, and we did not check the 4.0.1 ones again on 4.0.4.
+Where the table names no version, we saw the finding on 4.0.1 or in this manual. We did not check the 4.0.1 ones again on a later version.
 
 ### Open from the earlier run
 
@@ -295,7 +302,9 @@ The run of 15 and 16 December walked a build of the 3.x server. Its fixes landed
 - Real provider accounts need a person. No walk used one, so real balances, real payouts and claims were not tested. The balances in the walks were made up.
 - Everything ran on ARM Linux inside a virtual machine. No walk used an x86-64 server.
 - Phones were emulated in Chromium. No real phone and no Safari were used. Firefox was used only for replays of fixes.
-- The first-round walks ran on 4.0.1 and were not walked again on 4.0.4. On 4.0.4 we walked the update and replayed the fixes that the table names.
+- Of the first-round walks on 4.0.1, only the install was walked again, on 4.0.5. On 4.0.4 and 4.0.5 we walked the update and replayed the fixes that the table names.
+- No running earner was on the server in the walk from 4.0.4 to 4.0.5.
+- That walk updated all three parts together with Docker Compose. We did not run the separate socket proxy step that follows the update button in Settings.
 - The reverse proxy and a path prefix were read in the manual, not run.
 - MCP, Home Assistant and Android were not walked.
 - Other languages, other themes, other widths and use by keyboard alone were not walked.
@@ -305,7 +314,7 @@ The run of 15 and 16 December walked a build of the 3.x server. Its fixes landed
 
 - Every new user got from the first page to its own dashboard, on the desktop and on the phone.
 - The install, the port change, the backup, the restore from a dead disk and the removal all worked from the manual, within the budget.
-- Four updates kept every earner container, reading, payout, login and node identity.
+- Five updates with running earners kept every earner container, reading, payout, login and node identity.
 - The balance total, today's figure, the all-time figure and the distance to each payout minimum were right on the server with known history.
 - A second machine joined, ran an earner, came back after a restart and was removed. We found no containers, volumes or images on it afterwards.
 - The API scripts started and stopped an earner, and their income total agreed with the server.
