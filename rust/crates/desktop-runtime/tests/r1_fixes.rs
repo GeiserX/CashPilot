@@ -5091,6 +5091,27 @@ fn r8_folder_scoped_erase_keeps_the_shared_master_key_for_other_folders() {
             .any(|l| l.contains("--delete-shared-keychain")),
         "the report names the explicit account-wide erase: {report:?}"
     );
+    let message = report.lines.last().unwrap();
+    assert!(
+        !message.contains("Pass --delete-shared-keychain"),
+        "{message}"
+    );
+    assert!(message.contains("other data folder"), "{message}");
+    if cfg!(target_os = "macos") {
+        assert!(message.contains("Keychain Access"), "{message}");
+        assert!(message.contains(KEYRING_SERVICE), "{message}");
+        use cashpilot_desktop_runtime::keychain::{
+            ACCOUNT_SECUREVM_PASSWORDS, ALL_KEYCHAIN_ACCOUNTS,
+        };
+        assert!(
+            message.contains(&ALL_KEYCHAIN_ACCOUNTS.join(", ")),
+            "{message}"
+        );
+        assert!(
+            message.contains(&format!("Keep {ACCOUNT_SECUREVM_PASSWORDS}")),
+            "{message}"
+        );
+    }
 }
 
 #[test]
@@ -7330,6 +7351,26 @@ fn r10_cli_data_dir_overrides_undecodable_env_var() {
     // Other undecodable CASHPILOT_* variables are still rejected even with --data-dir.
     let other_bad = vec![(OsString::from("CASHPILOT_PROXIED_ONLY"), bad)];
     assert!(env_map_from_for_cli(other_bad, Some(Path::new("/tmp/custom"))).is_err());
+}
+
+#[test]
+fn cleanup_only_reports_the_setup_resume_entry_on_windows() {
+    let tmp = TempDir::new().unwrap();
+    let report = run_uninstall(
+        &tmp.path().join("unused"),
+        &UninstallOptions::default(),
+        &NoopHelper,
+        &MemKeychain::default(),
+        &DummyHooks {
+            home: tmp.path().to_path_buf(),
+        },
+    );
+    assert_eq!(report.exit_code, 0, "{report:?}");
+    let resume = report
+        .lines
+        .iter()
+        .any(|line| line.contains("RunOnce") || line.contains("!CashPilotResumeSetup"));
+    assert_eq!(resume, cfg!(windows), "{report:?}");
 }
 
 /// M13: `--delete-data --delete-shared-keychain` on an already-missing folder fails

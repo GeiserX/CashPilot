@@ -5,7 +5,6 @@
 use crate::Desktop;
 use crate::native::Place;
 use cashpilot_desktop_app::{DeploymentRecord, RemovalPlan, RemovalResult};
-use cashpilot_desktop_native::native::NATIVE_RUNTIME_KIND;
 use cashpilot_desktop_services::lifecycle::{self, IsolationResult, RemovalRequest};
 
 impl Desktop {
@@ -100,11 +99,24 @@ impl Desktop {
         let Err(e) = seen else {
             return seen;
         };
-        // Nobody who runs only programs needs to read that there is no Docker.
-        let mut rows = lifecycle::list_deployments(&self.app)?;
-        self.app.fill_usage(&mut rows);
-        let programs = !rows.is_empty() && rows.iter().all(|r| r.runtime == NATIVE_RUNTIME_KIND);
-        if programs { Ok(rows) } else { Err(e) }
+        // A reachable engine can still refuse the list. Keep that error.
+        let status = self.app.runtime_status().await;
+        if status.available {
+            return Err(e);
+        }
+        // A fresh install and a computer running only native programs need no Docker.
+        if !self.native.in_docker()? {
+            let mut rows = lifecycle::list_deployments(&self.app)?;
+            self.app.fill_usage(&mut rows);
+            return Ok(rows);
+        }
+        // Keep the error for a deployment that needs Docker. The runtime can explain
+        // a missing socket in the user's language.
+        if status.message.is_empty() {
+            Err(e)
+        } else {
+            Err(status.message)
+        }
     }
 
     /// The last lines of the log of a service, without its logins.

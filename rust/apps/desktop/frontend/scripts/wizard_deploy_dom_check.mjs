@@ -23,6 +23,12 @@ function checkWizard({ scenario, own }) {
     scaling: { [slug]: { max: 3 } },
     workerTargets: wallet ? [] : [{ id: 23, name: "garage", online: true, services: [] }],
   };
+  let collections = 0;
+  if (scenario === "retry" || scenario === "credentials") {
+    state.earnings = [{ platform: slug, error: "Login rejected", errorKind: "auth" }];
+    state.balanceReaders = [slug];
+    state.collectorFields = { [slug]: [{ key: "EMAIL", label: "Email", required: true }] };
+  }
   const box = { slug: "custom-box", name: "Box", image: "fixture/box:1", env: [], dataPath: "/data" };
   let kept = [];
   if (scenario === "custom") state.workerTargets = [];
@@ -63,6 +69,12 @@ function checkWizard({ scenario, own }) {
   window.onOpen = (url) => { opened.push(url); };
   window.onListen = (name, send) => { events[name] = send; };
   window.answers = new Proxy({
+    async CollectService(platform) {
+      if (platform !== slug) throw Error("Unexpected service");
+      collections++;
+      if (scenario === "retry" && collections === 1) return { platform, error: "temporary network error", errorKind: "transient" };
+      return { platform, balance: 12.5, currency: "USD" };
+    },
     async SaveSettings() { return { environment: [] }; },
     async ListCustomServices() { return structuredClone(kept); },
     // From here on GetAppState has it too, as Rust sends it.
@@ -167,6 +179,34 @@ function checkWizard({ scenario, own }) {
   }
   async function exercise() {
     await until(() => q('[data-view="catalog"]'), "dashboard");
+    if (scenario === "retry") {
+      const retry = '.attn-row [data-row-action="collect"]';
+      const first = q(retry);
+      first.click();
+      const pending = q('.attn-row [role="status"]')?.textContent;
+      await until(() => collections === 1 && q(retry) !== first, "retry");
+      const failed = q("#toast-stack .error small")?.textContent;
+      const second = q(retry);
+      second.click();
+      await until(() => collections === 2 && q(retry) !== second, "second retry");
+      return { collections, pending, failed, success: q("#toast-stack .warning small")?.textContent };
+    }
+    if (scenario === "credentials") {
+      const visible = node => {
+        const rect = node.getBoundingClientRect();
+        return rect.height > 0 && rect.top >= 0 && rect.bottom <= window.innerHeight;
+      };
+      click(".attn-row [data-open-service]");
+      const email = q('[data-wizard-env="EMAIL"]');
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      const login = document.activeElement === email && visible(email);
+      const collect = q('[data-wizard-action="collect"]');
+      collect.scrollIntoView({ block: "end" });
+      collect.click();
+      const output = q('[data-output-slug="plain"]');
+      await until(() => output.textContent.includes("Collected"), "collection result");
+      return { collections, login, result: visible(output) };
+    }
     if (scenario === "custom") {
       click('[data-url*="choose-an-accounting-basis"]');
       const noGuideToast = !q("#toast-stack .notification-item");
@@ -434,6 +474,11 @@ function checkWizard({ scenario, own }) {
 }
 
 const expected = {
+  retry: {
+    collections: 2, pending: "Checking…",
+    failed: "Could not read the Fixture balance. Try again shortly.", success: "Collected $12.50",
+  },
+  credentials: { collections: 1, login: true, result: true },
   custom: {
     opened: ["https://geiserx.github.io/CashPilot/income-export/#choose-an-accounting-basis"],
     noGuideToast: true, before: false, locked: true, attached: true, heldWhileDeployed: true, asked: 1,
@@ -474,5 +519,5 @@ const expected = {
 // What Rust sends for an own service: desktop-start's tests/own.rs compares with it.
 const own = JSON.parse(readFileSync(new URL("own_service.json", import.meta.url), "utf8"));
 await checkPages("wizard deploy DOM", expected, async (scenario, wanted) => {
-  assert.deepEqual(await openPage(checkWizard, { scenario, own }), wanted);
+  assert.deepEqual(await openPage(checkWizard, { scenario, own }, scenario === "credentials" ? { size: "1040,560" } : {}), wanted);
 });

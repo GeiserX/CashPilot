@@ -260,7 +260,7 @@ export function attentionItems(input: AttentionInput): AttentionItem[] {
       // changed or blocked automatic sign-in, so changing credentials will not help.
       actions: `${retry}${
         known(record.platform) && record.errorKind !== "shape"
-          ? `\n        <button class="btn btn-ghost btn-sm" data-open-service="${escapeHtml(record.platform)}">${ht("attention.fixCredentials")}</button>`
+          ? `\n        <button class="btn btn-ghost btn-sm" data-fix-credentials data-open-service="${escapeHtml(record.platform)}">${ht("attention.fixCredentials")}</button>`
           : ""
       }`,
     });
