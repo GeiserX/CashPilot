@@ -2,6 +2,7 @@
 //! and restarting tunnels (`_replace_restarting_tunnels`, `_start_down_tunnel`, `_recover`),
 //! and startup/Docker-up resumption (`spawn_resume_proxied_work`).
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Write;
 use std::sync::Arc;
@@ -34,8 +35,50 @@ use super::{
     SIDECAR_STOP_SECONDS, STAGED_STALE_SECONDS, STAGED_SUFFIX, STATUS_SWAP_WAIT,
 };
 
-const RECOVERY_SKIPPED: &str =
-    "Recovery skipped because a container changed. Reload the page and retry.";
+/// Why recovery left a container alone: it is not the one this worker saved.
+pub(super) fn recovery_skipped() -> (String, Option<Value>) {
+    let key = "reason.tunnel.recovery_skipped_target_changed";
+    (t(key, json!({})), Some(json!({"code": key, "params": {}})))
+}
+
+/// Why the last replacement of tunnel `tid` itself failed. The tunnel that another one waits for
+/// carries that one's failure too, for the pause only (`_own_replacement_failure`).
+pub(super) fn own_replacement_failure(
+    state: &WorkerState,
+    tid: &str,
+) -> Option<(String, Option<Value>)> {
+    let failed = state
+        .proxied
+        .replace_failed
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    failed
+        .get(tid)
+        .filter(|f| f.source_id == tid)
+        .map(|f| (f.reason.clone(), f.reason_wire.clone()))
+}
+
+/// When a replacement of tunnel `tid` last failed.
+fn failed_at(state: &WorkerState, tid: &str) -> Option<Instant> {
+    let failed = state
+        .proxied
+        .replace_failed
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    failed.get(tid).map(|f| f.attempted_at)
+}
+
+fn on_cooldown(state: &WorkerState, tid: &str) -> bool {
+    failed_at(state, tid).is_some_and(|at| at.elapsed() < Duration::from_secs(STAGED_STALE_SECONDS))
+}
+
+/// Whether the heartbeat can replace older tunnel `c` on its own: a copy in it should run, and it
+/// has an exit or is down.
+async fn drives_its_replacement(state: &WorkerState, c: &Value) -> bool {
+    tunnel_mgr::replaced_before_use(c)
+        && settled(state, c, true).await
+        && (status_of(c) != "running" || sidecar::read_exit(state, c, true).await.is_some())
+}
 
 /// List and inspect every managed proxied container so no inspect-only field is read from list items.
 async fn list_inspected_proxied(state: &WorkerState) -> Result<Vec<Value>, ProxyError> {
@@ -605,22 +648,15 @@ async fn status_inner(
             entry.insert("recovery_skipped".into(), json!(conf));
         } else if let Some(t_c) = sidecar_c {
             let tid = id_of(t_c);
-            let fail_info = {
-                let failed_map = state
-                    .proxied
-                    .replace_failed
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
-                let wait_map = state
-                    .proxied
-                    .replace_waiting
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
-                failed_map
-                    .get(tid)
-                    .or_else(|| wait_map.get(tid).and_then(|w| failed_map.get(w)))
-                    .map(|f| (f.reason.clone(), f.reason_wire.clone()))
-            };
+            let waits_for = state
+                .proxied
+                .replace_waiting
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(tid)
+                .cloned();
+            let fail_info = own_replacement_failure(state, tid)
+                .or_else(|| own_replacement_failure(state, waits_for.as_deref()?));
             if let Some((reason, reason_wire)) = fail_info {
                 entry.insert("recovery_skipped".into(), json!(reason));
                 if let Some(wire) = reason_wire {
@@ -1195,6 +1231,10 @@ pub fn replace_soon(state: Arc<WorkerState>) {
 }
 
 /// Replace one older/restarting/backup tunnel per pass (`_replace_restarting_tunnels`).
+///
+/// A tunnel without a failed try goes first, the oldest first. The others follow, the one tried
+/// longest ago first, so that no tunnel that keeps failing takes the turn of another. Legacy
+/// copies that wait for one shared tunnel share its pause and take turns.
 pub async fn replace_restarting_tunnels(state: &WorkerState) {
     let Ok(all) = state.docker.list_containers(true).await else {
         return;
@@ -1232,7 +1272,26 @@ pub async fn replace_restarting_tunnels(state: &WorkerState) {
 
     let by_name: HashMap<String, Value> = found.iter().map(|t| (name_of(t), t.clone())).collect();
 
-    for tunnel in found {
+    let mut ordered: Vec<_> = found
+        .into_iter()
+        .map(|tunnel| {
+            let own = failed_at(state, id_of(&tunnel));
+            let pid = label(&tunnel, LABEL_PROXY).and_then(|s| s.parse::<i64>().ok());
+            let destination = pid
+                .filter(|_| {
+                    !is_shared(Some(&tunnel), None) && tunnel_mgr::replaced_before_use(&tunnel)
+                })
+                .and_then(|pid| legacy::legacy_destination_name(state, &tunnel, pid).ok())
+                .and_then(|name| by_name.get(&name))
+                .filter(|d| is_tunnel(Some(d), pid) && tunnel_mgr::replaced_before_use(d))
+                .and_then(|d| failed_at(state, id_of(d)));
+            let age = age_seconds(&tunnel) as i64;
+            ((own.max(destination), own, Reverse(age)), tunnel)
+        })
+        .collect();
+    ordered.sort_by_key(|(key, _)| *key);
+
+    for (_, tunnel) in ordered {
         let Some(pid) = label(&tunnel, LABEL_PROXY).and_then(|s| s.parse::<i64>().ok()) else {
             continue;
         };
@@ -1265,14 +1324,7 @@ pub async fn replace_restarting_tunnels(state: &WorkerState) {
             continue;
         }
         let tid = id_of(&tunnel).to_owned();
-        let on_cooldown = state
-            .proxied
-            .replace_failed
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&tid)
-            .is_some_and(|f| f.attempted_at.elapsed() < Duration::from_secs(STAGED_STALE_SECONDS));
-        if on_cooldown {
+        if on_cooldown(state, &tid) {
             continue;
         }
 
@@ -1295,14 +1347,51 @@ pub async fn replace_restarting_tunnels(state: &WorkerState) {
             }
             continue;
         }
+        // An older tunnel and its staged replacement are one change. The older one owns the try
+        // while it can replace itself.
+        if staged
+            && let Ok(Some(current)) = sidecar::get_container(state, &final_name).await
+            && drives_its_replacement(state, &current).await
+        {
+            continue;
+        }
         let ready = status_of(&reloaded) == "running"
             && sidecar::read_exit(state, &reloaded, true).await.is_some();
         if status_of(&reloaded) == "running" && !ready && !(backup || staged || promoting) {
             continue;
         }
-        let retry_id = tid.clone();
-        if !shared && !(ready && must_start(state, &reloaded).await.unwrap_or(false)) {
-            continue;
+        let mut retry_id = tid.clone();
+        if !shared {
+            if !(ready && must_start(state, &reloaded).await.unwrap_or(false)) {
+                continue;
+            }
+            // The shared tunnel that this copy moves into needs its own replacement first. It owns
+            // the try while it can replace itself. With only held copies in it, this copy drives
+            // the same try, and both wait out its pause.
+            let Ok(name) = legacy::legacy_destination_name(state, &reloaded, pid) else {
+                continue;
+            };
+            let Ok(destination) = sidecar::get_container(state, &name).await else {
+                continue;
+            };
+            if let Some(d) = destination
+                && is_tunnel(Some(&d), Some(pid))
+                && tunnel_mgr::replaced_before_use(&d)
+            {
+                if drives_its_replacement(state, &d).await {
+                    continue;
+                }
+                retry_id = id_of(&d).to_owned();
+                state
+                    .proxied
+                    .replace_waiting
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(tid.clone(), retry_id.clone());
+                if on_cooldown(state, &retry_id) {
+                    continue;
+                }
+            }
         }
         let deadline = Instant::now() + Duration::from_secs(REPLACE_PULL_SECONDS);
         let res = if shared {
@@ -1344,38 +1433,27 @@ pub async fn replace_restarting_tunnels(state: &WorkerState) {
                     .unwrap_or_else(|e| e.into_inner())
                     .remove(&tid);
             }
-            Err(ProxyError::DeployTargetChanged { .. }) => {
-                let f = ReplacementFailure {
-                    attempted_at: Instant::now(),
-                    source_id: tid.clone(),
-                    reason: RECOVERY_SKIPPED.to_owned(),
-                    reason_wire: None,
-                };
-                state
-                    .proxied
-                    .replace_failed
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .insert(tid, f);
-            }
             Err(err) => {
-                let reason: String = redact::redact(&err.message(), &[])
-                    .trim()
-                    .chars()
-                    .take(300)
-                    .collect();
+                let (reason, reason_wire) = match err {
+                    ProxyError::DeployTargetChanged { .. } => recovery_skipped(),
+                    err => {
+                        let text = redact::redact(&err.message(), &[]);
+                        (text.trim().chars().take(300).collect(), None)
+                    }
+                };
                 let f = ReplacementFailure {
                     attempted_at: Instant::now(),
                     source_id: tid.clone(),
                     reason,
-                    reason_wire: None,
+                    reason_wire,
                 };
-                state
+                let mut failed = state
                     .proxied
                     .replace_failed
                     .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .insert(tid, f);
+                    .unwrap_or_else(|e| e.into_inner());
+                failed.insert(retry_id, f.clone());
+                failed.insert(tid, f);
             }
         }
         return;
