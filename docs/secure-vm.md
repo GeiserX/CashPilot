@@ -162,6 +162,10 @@ when it wrote the fence, exactly.
   does not go down, the guard stops the guest.
 - At boot the link starts down. The guard brings it up only after the fence
   reads back as written: the rules it wrote and no other rule in any table.
+- Every start of the guest lowers the link first, also after a crash. The guest
+  boots without a network, and the guard connects it seconds later, once a check
+  passes. If the link does not go down, the guest stays off and the status
+  says so.
 - When the host's addresses or your public IP change, the guard cuts the link,
   writes the new fence and reconnects. This takes well under a second.
 - The guard looks up your public IP every 2 minutes. If every lookup fails, the
@@ -262,8 +266,8 @@ The guard kills the guest only when it cannot take the guest's link down. It
 does not kill a guest whose unit is already stopping. systemd sees the kill as
 a failure and starts the guest again after 20 seconds
 (`Restart=on-failure`). Each start first runs `cashpilot-vm run --check`.
-That check fails until the guest's network namespace is ready and its link
-reads down or matches the fence. The unit has no start limit, so systemd
+That check lowers the guest's link. It fails until the guest's network namespace
+is ready and the link reads down. The unit has no start limit, so systemd
 retries every 20 seconds for as long as the check fails.
 
 At boot, the guest's unit starts even when `cashpilot-vm-net.service` failed.
