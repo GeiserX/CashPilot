@@ -94,7 +94,8 @@ fn row_6_a_bad_server_value_refuses_only_where_3x_crashed() {
     assert_eq!(report.startup_lines().count(), 0);
 }
 
-// The refusing keys are exactly the ones 3.x crashed on (§3.4).
+// The refusing keys are exactly the ones 3.x crashed on (§3.4), and the key a
+// worker pins: a typo there must not leave it on plain HTTP unnoticed.
 #[test]
 fn the_fallback_table_refuses_only_the_3x_crashes() {
     let refusing: Vec<_> = schema::keys()
@@ -110,6 +111,7 @@ fn the_fallback_table_refuses_only_the_3x_crashes() {
             "CASHPILOT_COLLECT_TIMEOUT",
             "CASHPILOT_CAPTCHA_PROVIDER",
             "CASHPILOT_PORT",
+            "CASHPILOT_UI_KEY",
         ]
     );
     let host = Box_::new();

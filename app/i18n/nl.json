@@ -9872,7 +9872,7 @@
     "source": "000000000000"
   },
   "fleet.link.closed_server_tip": {
-    "text": "The fleet port of this server is not open. Add a worker, above, shows why. Until it is open, this worker reports over plain HTTP.",
+    "text": "The fleet port of this server is not open. Add a box, on this page, shows why. Until it is open, this worker reports over plain HTTP.",
     "source": "000000000000"
   },
   "fleet.link.closed_tip": {
@@ -9892,7 +9892,7 @@
     "source": "000000000000"
   },
   "fleet.link.legacy_tip": {
-    "text": "This worker and this server talk over plain HTTP, as in 4.0. To pin it, add the CASHPILOT_UI_KEY and CASHPILOT_UI_FLEET_URL lines from Add a worker to your worker container and recreate it. Its earners keep running.",
+    "text": "This worker and this server talk over plain HTTP, as in 4.0. To pin it, add the CASHPILOT_UI_KEY and CASHPILOT_UI_FLEET_URL lines from Add a box to your worker container and recreate it. Its earners keep running.",
     "source": "000000000000"
   },
   "fleet.link.new_key": {

@@ -107,7 +107,8 @@ Every setting is an environment variable, declared once in the configuration sch
 | `DOCKER_CERT_PATH` | unset | a path | refuses to start with a tcp:// or http:// host, a value that is not UTF-8 included; ignored with a unix:// host | TLS Docker endpoints are not supported in 4.0 yet; any non-empty value is refused by check and serve for tcp:// and http:// hosts (ignored for unix://). |
 | `DOCKER_CONFIG` | unset | a path | warns and uses unset | The Docker client's configuration folder. |
 | `CASHPILOT_MIGRATE_COMPOSE_VOLUMES` | unset | comma-separated name=value pairs | warns and skips the bad entries | Read only by the one-time owner migration: old and new volume names as `old=new` pairs. |
-| `CASHPILOT_UI_KEY` | unset | text | warns and uses unset | The dashboard's fleet identity, printed on the Fleet page. Android pins it. The Docker worker does not read it. |
+| `CASHPILOT_UI_KEY` | unset | text | refuses to start | The dashboard's public key, 64 hex characters, from Add a box on the Fleet page. Set, this worker asks that dashboard to pair and then talks to it over pinned TLS only. Unset, it reports to `CASHPILOT_UI_URL` as before. |
+| `CASHPILOT_UI_FLEET_URL` | unset | an https URL | warns and uses unset | The dashboard's fleet port, used with `CASHPILOT_UI_KEY`. Pairing needs both. |
 
 ## Server and worker
 
@@ -155,6 +156,5 @@ Every setting is an environment variable, declared once in the configuration sch
 | `CASHPILOT_PORT` | ignored: set CASHPILOT_WORKER_URL instead; while that is unset this port still goes into the advertised address |
 | `CASHPILOT_ALLOWED_VOLUME_ROOTS` | legacy: still works; the current name is `CASHPILOT_PROXY_BIND_MOUNTS` |
 | `CASHPILOT_PROXY_POLICY` | ignored: the socket proxy image carries its own policy |
-| `CASHPILOT_UI_FLEET_URL` | ignored: nothing reads it |
 | `CASHPILOT_IROH` | ignored: a design that is not built |
 | `CASHPILOT_IROH_RELAY` | ignored: a design that is not built |
