@@ -27,6 +27,7 @@ pub mod miner_read;
 pub mod node_reads;
 pub mod procnet;
 pub mod proxied_routes;
+mod proxy_notice;
 pub mod proxy_tunnel;
 pub mod read_routes;
 pub mod restore;

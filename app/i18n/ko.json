@@ -12967,6 +12967,30 @@
     "text": "WireGuard 파일",
     "source": "d7203c273c54"
   },
+  "proxy_old.image": {
+    "text": "Compose 파일에서 cashpilot-socket-proxy의 이미지를 {image}(으)로 설정하십시오.",
+    "source": "324b96e392be"
+  },
+  "proxy_old.replace": {
+    "text": "먼저 Compose 파일에서 cashpilot-socket-proxy 서비스 전체를 교체하십시오. 3.x의 서비스는 새 이미지로 시작할 수 없습니다. 단계는 업그레이드 안내서에 있습니다.",
+    "source": "c9d4bfa51f5b"
+  },
+  "proxy_old.store": {
+    "text": "CashPilot Club을 설치할 때 사용한 앱 스토어나 도구에서 업데이트하십시오.",
+    "source": "c89c77c7e528"
+  },
+  "proxy_old.tag": {
+    "text": "업데이트 필요",
+    "source": "1d09faf925f9"
+  },
+  "proxy_old.then": {
+    "text": "그런 다음 새 cashpilot-socket-proxy 이미지를 가져와 컨테이너를 다시 만드십시오. 해당 파일이 있는 폴더에서 다음 명령을 실행하십시오:",
+    "source": "ff1d67b01418"
+  },
+  "proxy_old.why": {
+    "text": "이 머신의 Docker 소켓 프록시가 이 워커에 필요한 버전보다 오래되어 일부 기능이 작동하지 않을 수 있습니다.",
+    "source": "408ae1442531"
+  },
   "reason.fence.incomplete": {
     "text": "이 호스트에서 LAN 차단벽이 완전하지 않으므로, 워커가 차단벽을 복구할 때까지 노드는 중지된 채로 있습니다",
     "source": "c1feb875836a"

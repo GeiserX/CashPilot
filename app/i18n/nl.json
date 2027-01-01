@@ -12967,6 +12967,30 @@
     "text": "WireGuard-bestand",
     "source": "d7203c273c54"
   },
+  "proxy_old.image": {
+    "text": "Zet in het Compose-bestand de image van cashpilot-socket-proxy op {image}.",
+    "source": "324b96e392be"
+  },
+  "proxy_old.replace": {
+    "text": "Vervang in het Compose-bestand eerst de hele service cashpilot-socket-proxy: die van 3.x kan niet starten met de nieuwe image. De stappen staan in de upgradehandleiding.",
+    "source": "c9d4bfa51f5b"
+  },
+  "proxy_old.store": {
+    "text": "Werk CashPilot Club bij in de appwinkel of het hulpmiddel waarmee je het hebt geïnstalleerd.",
+    "source": "c89c77c7e528"
+  },
+  "proxy_old.tag": {
+    "text": "Update nodig",
+    "source": "1d09faf925f9"
+  },
+  "proxy_old.then": {
+    "text": "Haal daarna de nieuwe image cashpilot-socket-proxy op en maak de container ervan opnieuw aan. Voer deze opdrachten uit in de map van dat bestand:",
+    "source": "ff1d67b01418"
+  },
+  "proxy_old.why": {
+    "text": "De Docker-socketproxy op deze machine is ouder dan deze worker nodig heeft, dus sommige dingen werken misschien niet.",
+    "source": "408ae1442531"
+  },
   "reason.fence.incomplete": {
     "text": "de LAN-afscherming is niet volledig op deze host, dus de node blijft gestopt tot de worker die herstelt",
     "source": "c1feb875836a"

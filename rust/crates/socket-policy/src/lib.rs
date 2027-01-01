@@ -15,6 +15,7 @@ use std::{
 pub mod bind_mounts;
 pub mod fix_owner;
 pub mod priv_drop;
+pub mod proxy_version;
 
 include!(concat!(env!("OUT_DIR"), "/embedded_catalog.rs"));
 
@@ -27,7 +28,8 @@ pub const END_MARKER: &str = "      # END socket proxy policy\n";
 
 const OWNER: &str = "worker";
 const OWNER_LABEL: &str = "cashpilot.deployed-by";
-const DENY_REASON: &str = "the CashPilot worker does not use this Docker API call";
+/// What every CashPilot policy from 1.71 on answers to a call it does not list.
+pub const DENY_REASON: &str = "the CashPilot worker does not use this Docker API call";
 
 pub const ALLOWED_CAPABILITIES: &[&str] = &["NET_ADMIN", "NET_RAW", "SETUID", "SETGID"];
 pub const ALLOWED_RUNTIMES: &[&str] = &["runc", "runsc", "runsc-hostnet", "runsc-hostnet-raw"];
@@ -703,6 +705,17 @@ pub fn write_digest_file(path: &Path, digest: &str) -> io::Result<()> {
 /// digest whenever the running policy is not proven to be the baked one.
 pub fn write_custom_policy_marker(path: &Path) -> io::Result<()> {
     atomic_write_marker(path, CUSTOM_POLICY_MARKER)
+}
+
+/// Atomically write [`proxy_version::PROXY_VERSION_FILE`] beside the digest at `digest_path`.
+pub fn write_proxy_version(digest_path: &Path, version: &str, digest: &str) -> io::Result<()> {
+    // One word: the reader splits at the first space.
+    let version: String = version.split_whitespace().collect();
+    let version = if version.is_empty() { "dev" } else { &version };
+    atomic_write_marker(
+        &digest_path.with_file_name(proxy_version::PROXY_VERSION_FILE),
+        &format!("{version} {digest}"),
+    )
 }
 
 /// Read the proxy's policy digest file, returning `Ok(None)` when absent.

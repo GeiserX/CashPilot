@@ -12967,6 +12967,30 @@
     "text": "WireGuard file",
     "source": "d7203c273c54"
   },
+  "proxy_old.image": {
+    "text": "Sa Compose file, itakda ang image ng cashpilot-socket-proxy sa {image}.",
+    "source": "324b96e392be"
+  },
+  "proxy_old.replace": {
+    "text": "Sa Compose file, palitan muna ang buong cashpilot-socket-proxy service: hindi makakapagsimula ang mula sa 3.x gamit ang bagong image. Nasa gabay sa pag-upgrade ang mga hakbang.",
+    "source": "c9d4bfa51f5b"
+  },
+  "proxy_old.store": {
+    "text": "I-update ang CashPilot Club sa app store o tool na ginamit mo sa pag-install nito.",
+    "source": "c89c77c7e528"
+  },
+  "proxy_old.tag": {
+    "text": "Kailangang i-update",
+    "source": "1d09faf925f9"
+  },
+  "proxy_old.then": {
+    "text": "Pagkatapos, i-pull ang bagong cashpilot-socket-proxy image at gawing muli ang container nito. Patakbuhin ang mga command na ito sa folder ng file na iyon:",
+    "source": "ff1d67b01418"
+  },
+  "proxy_old.why": {
+    "text": "Mas luma ang Docker socket proxy sa makinang ito kaysa sa kailangan ng worker na ito, kaya maaaring may mga bagay na hindi gumana.",
+    "source": "408ae1442531"
+  },
   "reason.fence.incomplete": {
     "text": "hindi kumpleto ang bakod sa LAN sa host na ito, kaya mananatiling nakahinto ang node hanggang maibalik ito ng worker",
     "source": "c1feb875836a"

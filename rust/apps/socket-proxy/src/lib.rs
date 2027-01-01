@@ -15,6 +15,7 @@
 use cashpilot_socket_policy::{
     DEFAULT_DIGEST_PATH, Profile, bind_mounts::find_nested_pair, digest as embedded_digest,
     digest_of, policy as baked_policy, write_custom_policy_marker, write_digest_file,
+    write_proxy_version,
 };
 use std::{
     env,
@@ -377,7 +378,18 @@ pub fn validate_and_publish(
                 launch.runtime_digest_path.display()
             ),
         )
-    })
+    })?;
+    // Only a notice on the dashboard depends on this file, so a failure must not stop the proxy.
+    let version = env_vars
+        .iter()
+        .rev()
+        .find(|(k, _)| k == "CASHPILOT_VERSION")
+        .map_or("dev", |(_, v)| v.as_str());
+    if let Err(e) = write_proxy_version(&launch.runtime_digest_path, version, &launch.policy_digest)
+    {
+        eprintln!("cashpilot-socket-proxy: could not write this proxy's version: {e}");
+    }
+    Ok(())
 }
 
 /// Remove any stale baked digest first so it can never survive a refusal even

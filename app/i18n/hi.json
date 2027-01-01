@@ -12967,6 +12967,30 @@
     "text": "WireGuard फ़ाइल",
     "source": "d7203c273c54"
   },
+  "proxy_old.image": {
+    "text": "Compose फ़ाइल में cashpilot-socket-proxy की इमेज {image} पर सेट करें।",
+    "source": "324b96e392be"
+  },
+  "proxy_old.replace": {
+    "text": "Compose फ़ाइल में पहले पूरी cashpilot-socket-proxy सेवा बदलें: 3.x वाली सेवा नई इमेज के साथ शुरू नहीं हो सकती। चरण अपग्रेड गाइड में हैं।",
+    "source": "c9d4bfa51f5b"
+  },
+  "proxy_old.store": {
+    "text": "CashPilot Club को उसी ऐप स्टोर या टूल में अपडेट करें जिससे आपने उसे इंस्टॉल किया था।",
+    "source": "c89c77c7e528"
+  },
+  "proxy_old.tag": {
+    "text": "अपडेट ज़रूरी",
+    "source": "1d09faf925f9"
+  },
+  "proxy_old.then": {
+    "text": "फिर नई cashpilot-socket-proxy इमेज पुल करें और उसका कंटेनर फिर से बनाएँ। ये कमांड उस फ़ाइल के फ़ोल्डर में चलाएँ:",
+    "source": "ff1d67b01418"
+  },
+  "proxy_old.why": {
+    "text": "इस मशीन का Docker सॉकेट प्रॉक्सी इस वर्कर की ज़रूरत से पुराना है, इसलिए कुछ चीज़ें शायद काम न करें।",
+    "source": "408ae1442531"
+  },
   "reason.fence.incomplete": {
     "text": "इस होस्ट पर LAN सुरक्षा घेरा पूरा नहीं है, इसलिए जब तक वर्कर इसे बहाल नहीं करता, नोड रुका रहता है",
     "source": "c1feb875836a"
