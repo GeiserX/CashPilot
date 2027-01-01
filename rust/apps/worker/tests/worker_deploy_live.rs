@@ -3348,12 +3348,17 @@ async fn a_deploy_request_brings_no_system_call_filter() {
         "seccomp={}",
         cashpilot_socket_policy::BROWSER_SECCOMP_PROFILE
     )]);
+    let mut there = "none".to_owned();
     for slug in ["honeygain", "honeygain", "custom-mine"] {
+        if slug == "custom-mine" {
+            there = "none".to_owned();
+        }
         let (status, body) = post_deploy(
             &router,
             &format!("/api/containers/{slug}/deploy"),
             json!({
                 "image": "honeygain/honeygain:latest",
+                "expected_container": there,
                 "security_opt": filter,
                 "SecurityOpt": filter,
                 "HostConfig": {"SecurityOpt": filter},
@@ -3361,6 +3366,7 @@ async fn a_deploy_request_brings_no_system_call_filter() {
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{slug}: {body}");
+        there = body["container_id"].as_str().unwrap().to_owned();
         let created = docker_state
             .lock()
             .unwrap()

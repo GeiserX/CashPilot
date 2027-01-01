@@ -240,7 +240,7 @@ async fn get_archive(
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     let mut docker = shared.lock().unwrap();
-    if docker.endless {
+    if docker.endless && query["path"].starts_with("/data/profile/") {
         docker.reading.0 += 1;
         docker.reading.1 = docker.reading.1.max(docker.reading.0);
         return endless(&shared);
