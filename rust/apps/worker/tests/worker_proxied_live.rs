@@ -1397,7 +1397,7 @@ async fn settings_change_on_second_deploy_updates_tunnel_in_place() {
 /// Seconds `tunnel/cp-tunnel` gives `tailscale logout` when it is stopped.
 fn logout_seconds() -> u64 {
     let script = include_str!("../../../../tunnel/cp-tunnel");
-    assert!(script.contains("\ntrap leave TERM INT\n"));
+    assert!(script.lines().any(|l| l == "trap leave TERM INT"));
     let leave = script.split_once("\nleave() {").unwrap().1;
     let leave = leave.split_once("\n}").unwrap().0;
     let line = leave.lines().find(|l| l.contains(" logout ")).unwrap();
@@ -1494,7 +1494,8 @@ async fn a_tunnel_gets_time_to_log_out_before_it_is_removed() {
 fn the_server_waits_as_long_as_the_worker_gives_a_tunnel() {
     let server = include_str!("../../server/src/worker_proxy.rs");
     let seconds = cashpilot_worker::proxy_tunnel::SIDECAR_STOP_SECONDS;
-    assert!(server.contains(&format!("\nconst SIDECAR_STOP_SECONDS: u64 = {seconds};\n")));
+    let line = format!("const SIDECAR_STOP_SECONDS: u64 = {seconds};");
+    assert!(server.lines().any(|l| l == line));
 }
 
 #[tokio::test]
