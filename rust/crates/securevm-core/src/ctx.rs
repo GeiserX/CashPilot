@@ -91,6 +91,12 @@ impl Ctx {
         None
     }
 
+    /// When this context ends, if it has a limit. Two contexts with the same
+    /// moment share one limit.
+    pub fn deadline(&self) -> Option<Instant> {
+        self.deadline
+    }
+
     /// The time left before the deadline, if one is set.
     pub fn remaining(&self) -> Option<Duration> {
         self.deadline
