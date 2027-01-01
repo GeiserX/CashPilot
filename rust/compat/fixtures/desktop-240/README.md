@@ -17,17 +17,6 @@ Go Desktop 2.4.0's `internal/store.Open` and `internal/store.Close` at pinned
 - No credentials or secrets (synthetic all-zero 32-byte test provider only,
   never touches the host OS keyring).
 
-## Regenerating
-
-The generator builds offline: it sets `GOTOOLCHAIN=local` and `GOPROXY=off`, so the
-checkout and the Go module cache must be ready first.
-
-1. Check out the pinned commit:
-   `git clone https://github.com/GeiserX/CashPilot-Desktop && git -C CashPilot-Desktop checkout 25918aafceb41cc288887eff348ba5c99922fd7f`.
-2. Install Go 1.26.0 or later as the local `go` (the module prefers Go 1.26.12).
-3. Fill the module cache while online, from the CashPilot root: `(cd CashPilot-Desktop && go mod download)`.
-   The subshell keeps you in the CashPilot root for the next step.
-
-```sh
-python3 rust/compat/fixtures/desktop-240/generate.py /path/to/CashPilot-Desktop
-```
+The Rust migration tests open a copy of this database. They check the
+obligation clocks and pending sweep, then reject copies with either one
+damaged. Run `cargo test -p cashpilot-store-desktop --test migration go_240`.
