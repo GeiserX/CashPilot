@@ -1,0 +1,1079 @@
+{
+  "health": [
+    {
+      "name": "server/healthy",
+      "metrics": 0,
+      "service": "server",
+      "state": {
+        "scheduler_running": true,
+        "collection_interval_minutes": 60,
+        "collection_age_ms": 0,
+        "database_readable": true
+      },
+      "status": 200,
+      "request": {
+        "method": "GET",
+        "url": "/api/health",
+        "headers": {}
+      },
+      "expected": [
+        200,
+        {
+          "allow": null,
+          "content-type": "application/json",
+          "x-frame-options": "DENY"
+        },
+        {
+          "status": "ok"
+        },
+        true
+      ],
+      "operation": "server GET /api/health"
+    },
+    {
+      "name": "server/untrusted",
+      "metrics": 0,
+      "service": "server",
+      "state": {
+        "scheduler_running": true,
+        "collection_interval_minutes": 60,
+        "collection_age_ms": 0,
+        "database_readable": true
+      },
+      "status": 404,
+      "request": {
+        "method": "GET",
+        "url": "/test-ingress/api/health",
+        "headers": {
+          "X-Ingress-Path": "/test-ingress"
+        }
+      },
+      "expected": [
+        404,
+        {
+          "allow": null,
+          "content-type": "application/json",
+          "x-frame-options": "DENY"
+        },
+        {
+          "detail": "Not Found"
+        },
+        true
+      ],
+      "operation": null
+    },
+    {
+      "name": "server/stopped",
+      "metrics": 0,
+      "service": "server",
+      "state": {
+        "scheduler_running": false,
+        "collection_interval_minutes": 60,
+        "collection_age_ms": 0,
+        "database_readable": true
+      },
+      "status": 503,
+      "request": {
+        "method": "GET",
+        "url": "/api/health",
+        "headers": {}
+      },
+      "expected": [
+        503,
+        {
+          "allow": null,
+          "content-type": "application/json",
+          "x-frame-options": "DENY"
+        },
+        {
+          "status": "degraded",
+          "problems": [
+            "scheduler stopped"
+          ]
+        },
+        true
+      ],
+      "operation": "server GET /api/health"
+    },
+    {
+      "name": "server/stale",
+      "metrics": 0,
+      "service": "server",
+      "state": {
+        "scheduler_running": true,
+        "collection_interval_minutes": 1,
+        "collection_age_ms": 155000,
+        "database_readable": true
+      },
+      "status": 503,
+      "request": {
+        "method": "GET",
+        "url": "/api/health",
+        "headers": {}
+      },
+      "expected": [
+        503,
+        {
+          "allow": null,
+          "content-type": "application/json",
+          "x-frame-options": "DENY"
+        },
+        {
+          "status": "degraded",
+          "problems": [
+            "no collection completed in 2 minutes"
+          ]
+        },
+        true
+      ],
+      "operation": "server GET /api/health"
+    },
+    {
+      "name": "server/unreadable",
+      "metrics": 0,
+      "service": "server",
+      "state": {
+        "scheduler_running": true,
+        "collection_interval_minutes": 60,
+        "collection_age_ms": 0,
+        "database_readable": false
+      },
+      "status": 503,
+      "request": {
+        "method": "GET",
+        "url": "/api/health",
+        "headers": {}
+      },
+      "expected": [
+        503,
+        {
+          "allow": null,
+          "content-type": "application/json",
+          "x-frame-options": "DENY"
+        },
+        {
+          "status": "degraded",
+          "problems": [
+            "database unreadable"
+          ]
+        },
+        true
+      ],
+      "operation": "server GET /api/health"
+    },
+    {
+      "name": "server/combined",
+      "metrics": 0,
+      "service": "server",
+      "state": {
+        "scheduler_running": false,
+        "collection_interval_minutes": 60,
+        "collection_age_ms": 9010000,
+        "database_readable": false
+      },
+      "status": 503,
+      "request": {
+        "method": "GET",
+        "url": "/api/health",
+        "headers": {}
+      },
+      "expected": [
+        503,
+        {
+          "allow": null,
+          "content-type": "application/json",
+          "x-frame-options": "DENY"
+        },
+        {
+          "status": "degraded",
+          "problems": [
+            "scheduler stopped",
+            "no collection completed in 150 minutes",
+            "database unreadable"
+          ]
+        },
+        true
+      ],
+      "operation": "server GET /api/health"
+    },
+    {
+      "name": "worker/standalone",
+      "metrics": 0,
+      "service": "worker",
+      "state": {
+        "worker": "test-worker",
+        "heartbeat": {
+          "state": "unconfigured"
+        },
+        "docker": {
+          "state": "reachable"
+        }
+      },
+      "status": 200,
+      "request": {
+        "method": "GET",
+        "url": "/api/health",
+        "headers": {}
+      },
+      "expected": [
+        200,
+        {
+          "allow": null,
+          "content-type": "application/json",
+          "x-frame-options": null
+        },
+        {
+          "status": "ok",
+          "worker": "test-worker"
+        },
+        true
+      ],
+      "operation": "worker GET /api/health"
+    },
+    {
+      "name": "worker/fresh",
+      "metrics": 0,
+      "service": "worker",
+      "state": {
+        "worker": "test-worker",
+        "heartbeat": {
+          "state": "configured",
+          "consecutive_failures": 0,
+          "last_success_age_ms": 5000,
+          "last_heartbeat": "12:34:56 UTC",
+          "error": null
+        },
+        "docker": {
+          "state": "reachable"
+        }
+      },
+      "status": 200,
+      "request": {
+        "method": "GET",
+        "url": "/api/health",
+        "headers": {}
+      },
+      "expected": [
+        200,
+        {
+          "allow": null,
+          "content-type": "application/json",
+          "x-frame-options": null
+        },
+        {
+          "status": "ok",
+          "worker": "test-worker"
+        },
+        true
+      ],
+      "operation": "worker GET /api/health"
+    },
+    {
+      "name": "worker/brief",
+      "metrics": 0,
+      "service": "worker",
+      "state": {
+        "worker": "test-worker",
+        "heartbeat": {
+          "state": "configured",
+          "consecutive_failures": 11,
+          "last_success_age_ms": 930000,
+          "last_heartbeat": "never",
+          "error": "connection"
+        },
+        "docker": {
+          "state": "unreachable",
+          "outage_ms": 570000,
+          "proxied": false
+        }
+      },
+      "status": 200,
+      "request": {
+        "method": "GET",
+        "url": "/api/health",
+        "headers": {}
+      },
+      "expected": [
+        200,
+        {
+          "allow": null,
+          "content-type": "application/json",
+          "x-frame-options": null
+        },
+        {
+          "status": "ok",
+          "worker": "test-worker"
+        },
+        true
+      ],
+      "operation": "worker GET /api/health"
+    },
+    {
+      "name": "worker/misses",
+      "metrics": 0,
+      "service": "worker",
+      "state": {
+        "worker": "test-worker",
+        "heartbeat": {
+          "state": "configured",
+          "consecutive_failures": 12,
+          "last_success_age_ms": 660000,
+          "last_heartbeat": "never",
+          "error": "connection"
+        },
+        "docker": {
+          "state": "reachable"
+        }
+      },
+      "status": 503,
+      "request": {
+        "method": "GET",
+        "url": "/api/health",
+        "headers": {}
+      },
+      "expected": [
+        503,
+        {
+          "allow": null,
+          "content-type": "application/json",
+          "x-frame-options": null
+        },
+        {
+          "status": "degraded",
+          "worker": "test-worker",
+          "last_heartbeat": "never",
+          "consecutive_failures": "12",
+          "last_success_age": "660s",
+          "error": "connection failed",
+          "reason": "not reporting to the UI"
+        },
+        true
+      ],
+      "operation": "worker GET /api/health"
+    },
+    {
+      "name": "worker/hung",
+      "metrics": 0,
+      "service": "worker",
+      "state": {
+        "worker": "test-worker",
+        "heartbeat": {
+          "state": "configured",
+          "consecutive_failures": 0,
+          "last_success_age_ms": 970000,
+          "last_heartbeat": "12:34:56 UTC",
+          "error": null
+        },
+        "docker": {
+          "state": "reachable"
+        }
+      },
+      "status": 503,
+      "request": {
+        "method": "GET",
+        "url": "/api/health",
+        "headers": {}
+      },
+      "expected": [
+        503,
+        {
+          "allow": null,
+          "content-type": "application/json",
+          "x-frame-options": null
+        },
+        {
+          "status": "degraded",
+          "worker": "test-worker",
+          "last_heartbeat": "12:34:56 UTC",
+          "consecutive_failures": "0",
+          "last_success_age": "970s",
+          "reason": "not reporting to the UI"
+        },
+        true
+      ],
+      "operation": "worker GET /api/health"
+    },
+    {
+      "name": "worker/refused",
+      "metrics": 0,
+      "service": "worker",
+      "state": {
+        "worker": "test-worker",
+        "heartbeat": {
+          "state": "refused"
+        },
+        "docker": {
+          "state": "reachable"
+        }
+      },
+      "status": 503,
+      "request": {
+        "method": "GET",
+        "url": "/api/health",
+        "headers": {}
+      },
+      "expected": [
+        503,
+        {
+          "allow": null,
+          "content-type": "application/json",
+          "x-frame-options": null
+        },
+        {
+          "status": "degraded",
+          "worker": "test-worker",
+          "error": "CASHPILOT_UI_URL is plain http:// to a host, which is not a private address, so this worker sends the UI nothing: its key would cross the internet unencrypted. Set CASHPILOT_UI_URL to an https:// address, or to an http:// address on your own network: localhost, a LAN, link-local or Tailscale IP (10.x.x.x, 172.16-31.x.x, 192.168.x.x, 169.254.x.x, 100.64-127.x.x, or IPv6 fc00::/7 or fe80::/10), a single-label name such as cashpilot-ui, or a name under .local, .lan, .home.arpa, .internal or .ts.net. Then recreate this container.",
+          "reason": "not reporting to the UI"
+        },
+        true
+      ],
+      "operation": "worker GET /api/health"
+    },
+    {
+      "name": "worker/unauthorized",
+      "metrics": 0,
+      "service": "worker",
+      "state": {
+        "worker": "test-worker",
+        "heartbeat": {
+          "state": "configured",
+          "consecutive_failures": 12,
+          "last_success_age_ms": 700000,
+          "last_heartbeat": "never",
+          "error": "unauthorized"
+        },
+        "docker": {
+          "state": "reachable"
+        }
+      },
+      "status": 503,
+      "request": {
+        "method": "GET",
+        "url": "/api/health",
+        "headers": {}
+      },
+      "expected": [
+        503,
+        {
+          "allow": null,
+          "content-type": "application/json",
+          "x-frame-options": null
+        },
+        {
+          "status": "degraded",
+          "worker": "test-worker",
+          "last_heartbeat": "never",
+          "consecutive_failures": "12",
+          "last_success_age": "700s",
+          "error": "authentication rejected (401)",
+          "reason": "not reporting to the UI"
+        },
+        true
+      ],
+      "operation": "worker GET /api/health"
+    },
+    {
+      "name": "worker/forbidden",
+      "metrics": 0,
+      "service": "worker",
+      "state": {
+        "worker": "test-worker",
+        "heartbeat": {
+          "state": "configured",
+          "consecutive_failures": 12,
+          "last_success_age_ms": 720000,
+          "last_heartbeat": "never",
+          "error": "forbidden"
+        },
+        "docker": {
+          "state": "reachable"
+        }
+      },
+      "status": 503,
+      "request": {
+        "method": "GET",
+        "url": "/api/health",
+        "headers": {}
+      },
+      "expected": [
+        503,
+        {
+          "allow": null,
+          "content-type": "application/json",
+          "x-frame-options": null
+        },
+        {
+          "status": "degraded",
+          "worker": "test-worker",
+          "last_heartbeat": "never",
+          "consecutive_failures": "12",
+          "last_success_age": "720s",
+          "error": "authentication rejected (403)",
+          "reason": "not reporting to the UI"
+        },
+        true
+      ],
+      "operation": "worker GET /api/health"
+    },
+    {
+      "name": "worker/socket",
+      "metrics": 0,
+      "service": "worker",
+      "state": {
+        "worker": "test-worker",
+        "heartbeat": {
+          "state": "unconfigured"
+        },
+        "docker": {
+          "state": "unreachable",
+          "outage_ms": 620000,
+          "proxied": false
+        }
+      },
+      "status": 503,
+      "request": {
+        "method": "GET",
+        "url": "/api/health",
+        "headers": {}
+      },
+      "expected": [
+        503,
+        {
+          "allow": null,
+          "content-type": "application/json",
+          "x-frame-options": null
+        },
+        {
+          "status": "degraded",
+          "worker": "test-worker",
+          "docker_unreachable_for": "620s",
+          "docker": "Docker socket not available. Mount /var/run/docker.sock to enable container management. If it is mounted, Docker may have replaced it (a Docker update does this): restart this worker.",
+          "reason": "cannot reach Docker"
+        },
+        true
+      ],
+      "operation": "worker GET /api/health"
+    },
+    {
+      "name": "worker/proxy",
+      "metrics": 0,
+      "service": "worker",
+      "state": {
+        "worker": "test-worker",
+        "heartbeat": {
+          "state": "unconfigured"
+        },
+        "docker": {
+          "state": "unreachable",
+          "outage_ms": 660000,
+          "proxied": true
+        }
+      },
+      "status": 503,
+      "request": {
+        "method": "GET",
+        "url": "/api/health",
+        "headers": {}
+      },
+      "expected": [
+        503,
+        {
+          "allow": null,
+          "content-type": "application/json",
+          "x-frame-options": null
+        },
+        {
+          "status": "degraded",
+          "worker": "test-worker",
+          "docker_unreachable_for": "660s",
+          "docker": "The Docker socket proxy is not answering. Check that the cashpilot-socket-proxy container is running (docker compose ps) and read its log (docker logs cashpilot-socket-proxy). If the log says the upstream Docker socket is unreachable, Docker replaced its socket (a Docker update does this): docker restart cashpilot-socket-proxy.",
+          "reason": "cannot reach Docker"
+        },
+        true
+      ],
+      "operation": "worker GET /api/health"
+    },
+    {
+      "name": "worker/combined",
+      "metrics": 0,
+      "service": "worker",
+      "state": {
+        "worker": "test-worker",
+        "heartbeat": {
+          "state": "configured",
+          "consecutive_failures": 12,
+          "last_success_age_ms": 750000,
+          "last_heartbeat": "never",
+          "error": "preparation"
+        },
+        "docker": {
+          "state": "unreachable",
+          "outage_ms": 680000,
+          "proxied": false
+        }
+      },
+      "status": 503,
+      "request": {
+        "method": "GET",
+        "url": "/api/health",
+        "headers": {}
+      },
+      "expected": [
+        503,
+        {
+          "allow": null,
+          "content-type": "application/json",
+          "x-frame-options": null
+        },
+        {
+          "status": "degraded",
+          "worker": "test-worker",
+          "last_heartbeat": "never",
+          "consecutive_failures": "12",
+          "last_success_age": "750s",
+          "error": "internal error preparing the heartbeat",
+          "docker_unreachable_for": "680s",
+          "docker": "Docker socket not available. Mount /var/run/docker.sock to enable container management. If it is mounted, Docker may have replaced it (a Docker update does this): restart this worker.",
+          "reason": "not reporting to the UI; cannot reach Docker"
+        },
+        true
+      ],
+      "operation": "worker GET /api/health"
+    },
+    {
+      "name": "server/HEAD",
+      "metrics": 0,
+      "service": "server",
+      "state": {
+        "scheduler_running": true,
+        "collection_interval_minutes": 60,
+        "collection_age_ms": 0,
+        "database_readable": true
+      },
+      "status": 405,
+      "request": {
+        "method": "HEAD",
+        "url": "/api/health",
+        "headers": {}
+      },
+      "expected": [
+        405,
+        {
+          "allow": "GET",
+          "content-type": "application/json",
+          "x-frame-options": "DENY"
+        },
+        null,
+        false
+      ],
+      "operation": null
+    },
+    {
+      "name": "server/POST",
+      "metrics": 0,
+      "service": "server",
+      "state": {
+        "scheduler_running": true,
+        "collection_interval_minutes": 60,
+        "collection_age_ms": 0,
+        "database_readable": true
+      },
+      "status": 405,
+      "request": {
+        "method": "POST",
+        "url": "/api/health",
+        "headers": {}
+      },
+      "expected": [
+        405,
+        {
+          "allow": "GET",
+          "content-type": "application/json",
+          "x-frame-options": "DENY"
+        },
+        {
+          "detail": "Method Not Allowed"
+        },
+        true
+      ],
+      "operation": null
+    },
+    {
+      "name": "server/OPTIONS",
+      "metrics": 0,
+      "service": "server",
+      "state": {
+        "scheduler_running": true,
+        "collection_interval_minutes": 60,
+        "collection_age_ms": 0,
+        "database_readable": true
+      },
+      "status": 405,
+      "request": {
+        "method": "OPTIONS",
+        "url": "/api/health",
+        "headers": {}
+      },
+      "expected": [
+        405,
+        {
+          "allow": "GET",
+          "content-type": "application/json",
+          "x-frame-options": "DENY"
+        },
+        {
+          "detail": "Method Not Allowed"
+        },
+        true
+      ],
+      "operation": null
+    },
+    {
+      "name": "server/redirect",
+      "metrics": 0,
+      "service": "server",
+      "state": {
+        "scheduler_running": true,
+        "collection_interval_minutes": 60,
+        "collection_age_ms": 0,
+        "database_readable": true
+      },
+      "status": 307,
+      "request": {
+        "method": "GET",
+        "url": "/api/health/?probe=1",
+        "headers": {}
+      },
+      "expected": [
+        307,
+        {
+          "allow": null,
+          "content-type": null,
+          "x-frame-options": "DENY",
+          "location": "http://127.0.0.1/api/health?probe=1"
+        },
+        null,
+        false
+      ],
+      "operation": null
+    },
+    {
+      "name": "worker/HEAD",
+      "metrics": 0,
+      "service": "worker",
+      "state": {
+        "worker": "test-worker",
+        "heartbeat": {
+          "state": "unconfigured"
+        },
+        "docker": {
+          "state": "reachable"
+        }
+      },
+      "status": 405,
+      "request": {
+        "method": "HEAD",
+        "url": "/api/health",
+        "headers": {}
+      },
+      "expected": [
+        405,
+        {
+          "allow": "GET",
+          "content-type": "application/json",
+          "x-frame-options": null
+        },
+        null,
+        false
+      ],
+      "operation": null
+    },
+    {
+      "name": "worker/POST",
+      "metrics": 0,
+      "service": "worker",
+      "state": {
+        "worker": "test-worker",
+        "heartbeat": {
+          "state": "unconfigured"
+        },
+        "docker": {
+          "state": "reachable"
+        }
+      },
+      "status": 405,
+      "request": {
+        "method": "POST",
+        "url": "/api/health",
+        "headers": {}
+      },
+      "expected": [
+        405,
+        {
+          "allow": "GET",
+          "content-type": "application/json",
+          "x-frame-options": null
+        },
+        {
+          "detail": "Method Not Allowed"
+        },
+        true
+      ],
+      "operation": null
+    },
+    {
+      "name": "worker/OPTIONS",
+      "metrics": 0,
+      "service": "worker",
+      "state": {
+        "worker": "test-worker",
+        "heartbeat": {
+          "state": "unconfigured"
+        },
+        "docker": {
+          "state": "reachable"
+        }
+      },
+      "status": 405,
+      "request": {
+        "method": "OPTIONS",
+        "url": "/api/health",
+        "headers": {}
+      },
+      "expected": [
+        405,
+        {
+          "allow": "GET",
+          "content-type": "application/json",
+          "x-frame-options": null
+        },
+        {
+          "detail": "Method Not Allowed"
+        },
+        true
+      ],
+      "operation": null
+    },
+    {
+      "name": "worker/redirect",
+      "metrics": 0,
+      "service": "worker",
+      "state": {
+        "worker": "test-worker",
+        "heartbeat": {
+          "state": "unconfigured"
+        },
+        "docker": {
+          "state": "reachable"
+        }
+      },
+      "status": 307,
+      "request": {
+        "method": "GET",
+        "url": "/api/health/?probe=1",
+        "headers": {}
+      },
+      "expected": [
+        307,
+        {
+          "allow": null,
+          "content-type": null,
+          "x-frame-options": null,
+          "location": "http://127.0.0.1/api/health?probe=1"
+        },
+        null,
+        false
+      ],
+      "operation": null
+    },
+    {
+      "name": "server/intact",
+      "metrics": 1,
+      "service": "server",
+      "state": {
+        "scheduler_running": true,
+        "collection_interval_minutes": 60,
+        "collection_age_ms": 0,
+        "database_readable": true
+      },
+      "status": 200,
+      "request": {
+        "method": "GET",
+        "url": "/test-ingress/api/health",
+        "headers": {
+          "X-Ingress-Path": "/test-ingress"
+        }
+      },
+      "expected": [
+        200,
+        {
+          "allow": null,
+          "content-type": "application/json",
+          "x-frame-options": "SAMEORIGIN"
+        },
+        {
+          "status": "ok"
+        },
+        true
+      ],
+      "operation": "server GET /api/health"
+    },
+    {
+      "name": "server/stripped",
+      "metrics": 1,
+      "service": "server",
+      "state": {
+        "scheduler_running": true,
+        "collection_interval_minutes": 60,
+        "collection_age_ms": 0,
+        "database_readable": true
+      },
+      "status": 200,
+      "request": {
+        "method": "GET",
+        "url": "/api/health",
+        "headers": {
+          "X-Forwarded-Prefix": "/test-ingress"
+        }
+      },
+      "expected": [
+        200,
+        {
+          "allow": null,
+          "content-type": "application/json",
+          "x-frame-options": "SAMEORIGIN"
+        },
+        {
+          "status": "ok"
+        },
+        true
+      ],
+      "operation": "server GET /api/health"
+    },
+    {
+      "name": "server/prefixed-redirect",
+      "metrics": 1,
+      "service": "server",
+      "state": {
+        "scheduler_running": true,
+        "collection_interval_minutes": 60,
+        "collection_age_ms": 0,
+        "database_readable": true
+      },
+      "status": 307,
+      "request": {
+        "method": "GET",
+        "url": "/test-ingress/api/health/?probe=1",
+        "headers": {
+          "X-Ingress-Path": "/test-ingress"
+        }
+      },
+      "expected": [
+        307,
+        {
+          "allow": null,
+          "content-type": null,
+          "x-frame-options": "SAMEORIGIN",
+          "location": "http://127.0.0.1/test-ingress/api/health?probe=1"
+        },
+        null,
+        false
+      ],
+      "operation": null
+    },
+    {
+      "name": "server/clash",
+      "metrics": 1,
+      "service": "server",
+      "state": {
+        "scheduler_running": true,
+        "collection_interval_minutes": 60,
+        "collection_age_ms": 0,
+        "database_readable": true
+      },
+      "status": 200,
+      "request": {
+        "method": "GET",
+        "url": "/api/health",
+        "headers": {
+          "X-Ingress-Path": "/metrics"
+        }
+      },
+      "expected": [
+        200,
+        {
+          "allow": null,
+          "content-type": "application/json",
+          "x-frame-options": "DENY"
+        },
+        {
+          "status": "ok"
+        },
+        true
+      ],
+      "operation": "server GET /api/health"
+    },
+    {
+      "name": "server/mount-clash",
+      "metrics": 1,
+      "service": "server",
+      "state": {
+        "scheduler_running": true,
+        "collection_interval_minutes": 60,
+        "collection_age_ms": 0,
+        "database_readable": true
+      },
+      "status": 200,
+      "request": {
+        "method": "GET",
+        "url": "/api/health",
+        "headers": {
+          "X-Ingress-Path": "/static/js"
+        }
+      },
+      "expected": [
+        200,
+        {
+          "allow": null,
+          "content-type": "application/json",
+          "x-frame-options": "DENY"
+        },
+        {
+          "status": "ok"
+        },
+        true
+      ],
+      "operation": "server GET /api/health"
+    }
+  ],
+  "views": {
+    "/api/earnings/summary": [
+      200,
+      "application/json",
+      "{\"total\":6.25,\"today\":6.25,\"month\":6.25,\"today_change\":0.0,\"month_change\":null,\"active_services\":null,\"has_readings\":true,\"latest_reading\":\"1970-01-02\",\"unpriced_platforms\":[],\"total_bonus\":0.0,\"total_adjusted\":6.25,\"paid_out\":null,\"earned_all_time\":null,\"unpriced_payouts\":0}"
+    ],
+    "/api/earnings/daily": [
+      200,
+      "application/json",
+      "[{\"date\":\"Dec 27\",\"amount\":0.0},{\"date\":\"Dec 28\",\"amount\":0.0},{\"date\":\"Dec 29\",\"amount\":0.0},{\"date\":\"Dec 30\",\"amount\":0.0},{\"date\":\"Dec 31\",\"amount\":0.0},{\"date\":\"Jan 01\",\"amount\":0.0},{\"date\":\"Jan 02\",\"amount\":6.25}]"
+    ],
+    "/api/earnings/breakdown": [
+      200,
+      "application/json",
+      "[{\"platform\":\"grass\",\"name\":\"grass\",\"balance\":420.0,\"balance_adjusted\":420.0,\"signup_bonus\":0.0,\"currency\":\"GRASS\",\"last_updated\":\"1970-01-02\",\"delta\":420.0,\"cashout\":{\"eligible\":false,\"min_amount\":null,\"min_amount_exclusive\":false,\"min_amount_comparable\":null,\"min_amount_currency\":null,\"method\":\"redirect\",\"dashboard_url\":\"\",\"notes\":\"\"}},{\"platform\":\"repocket\",\"name\":\"repocket\",\"balance\":6.25,\"balance_adjusted\":6.25,\"signup_bonus\":0.0,\"currency\":\"USD\",\"last_updated\":\"1970-01-02\",\"delta\":6.25,\"cashout\":{\"eligible\":false,\"min_amount\":null,\"min_amount_exclusive\":false,\"min_amount_comparable\":null,\"min_amount_currency\":null,\"method\":\"redirect\",\"dashboard_url\":\"\",\"notes\":\"\"}}]"
+    ],
+    "/api/earnings/history": [
+      200,
+      "application/json",
+      "[{\"platform\":\"grass\",\"balance\":420.0,\"currency\":\"GRASS\",\"date\":\"1970-01-02\"},{\"platform\":\"repocket\",\"balance\":6.25,\"currency\":\"USD\",\"date\":\"1970-01-02\"},{\"platform\":\"repocket\",\"balance\":0.0,\"currency\":\"USD\",\"date\":\"1970-01-01\"}]"
+    ]
+  },
+  "path": "/api/earnings/income.csv",
+  "download": {
+    "status": 200,
+    "type": "text/csv; charset=utf-8",
+    "disposition": "attachment; filename=\"cashpilot-income-1970-01-02_1970-01-02-USD.csv\"",
+    "cache": "no-store",
+    "body": "date,period_start,kind,service,coin,amount,usd_rate,usd_value,local_currency,local_rate,local_value,method\r\n1970-01-02,1970-01-01,earned,repocket,USD,6.25,1,6.25,USD,1,6.25,\r\n"
+  }
+}
