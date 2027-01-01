@@ -225,3 +225,165 @@ fn ocean_explanations_match_3x() {
     assert!(warn.contains("OCEAN has had no shares from this address for 2 h."));
     assert!(warn.contains("CashPilotClub cannot count those payouts yet."));
 }
+
+const NOWHERE: &str = "ran on no CashPilotClub worker";
+
+/// A MystNodes account with two nodes online, 0xaa and 0xbb, and one offline, 0xcc.
+fn mystnodes(ctx: Context) -> cashpilot_collectors::Output {
+    let account = json!({"nodes": [
+        {"identity": "0xAA", "nodeStatus": {"online": true}},
+        {"identity": "0xBB", "nodeStatus": {"online": true}},
+        {"identity": "0xCC", "nodeStatus": {"online": false}}
+    ]});
+    let answers = vec![get_json("/api/v2/node", 200, account)];
+    parse("mysterium", Input::new(json!({}), None, ctx, answers)).unwrap()
+}
+
+fn read(nodes: &[&str]) -> Option<Vec<serde_json::Value>> {
+    let row = |n: &&str| json!({"node": n, "balance": 1.0, "lifetime": 10.0});
+    Some(nodes.iter().map(row).collect())
+}
+
+fn names(list: &[&str]) -> Vec<String> {
+    list.iter().map(|s| s.to_string()).collect()
+}
+
+#[test]
+fn a_node_read_before_names_every_worker_that_did_not_answer() {
+    let missed = |unreached: &[&str]| {
+        let out = mystnodes(Context {
+            node_readings: read(&["0xaa"]),
+            known_nodes: BTreeSet::from(["0xaa".into(), "0xbb".into()]),
+            unreached_workers: names(unreached),
+            ..Context::default()
+        });
+        assert_eq!(out.state, State::Reading);
+        out.warning_message.unwrap()
+    };
+    assert_eq!(
+        missed(&["box-a"]),
+        "CashPilotClub couldn't reach worker box-a to read node 0xbb; the balance uses its last reading."
+    );
+    assert_eq!(
+        missed(&["box-a", "box-b", "box-a"]),
+        "CashPilotClub couldn't reach workers box-a, box-b to read node 0xbb; the balance uses its last reading."
+    );
+}
+
+#[test]
+fn a_node_its_answering_worker_left_out_is_not_blamed_on_another_worker() {
+    let missed = |unreached: &[&str], reader: Option<&str>| {
+        let out = mystnodes(Context {
+            node_readings: read(&["0xaa"]),
+            known_nodes: BTreeSet::from(["0xbb".into()]),
+            unreached_workers: names(unreached),
+            node_readers: reader
+                .map(|r| ("0xbb".to_owned(), r.to_owned()))
+                .into_iter()
+                .collect(),
+            ..Context::default()
+        });
+        out.warning_message.unwrap()
+    };
+    assert_eq!(
+        missed(&["box-b"], Some("box-a")),
+        "No worker reported node 0xbb this time, last read on box-a; the balance uses its last reading."
+    );
+    assert_eq!(
+        missed(&[], None),
+        "No worker reported node 0xbb this time; the balance uses its last reading."
+    );
+}
+
+#[test]
+fn a_node_no_worker_ever_read_is_told_apart_from_a_missed_one() {
+    let out = mystnodes(Context {
+        node_readings: read(&["0xaa"]),
+        unreached_workers: names(&["box-a"]),
+        ..Context::default()
+    });
+    let text = out.warning_message.unwrap();
+    assert!(text.contains(NOWHERE) && text.contains("0xbb"), "{text}");
+    assert!(!text.contains("couldn't reach"), "{text}");
+    assert!(!text.contains("0xcc"), "an offline node is no news: {text}");
+
+    // While workers settle after a start only the notice about unseen nodes waits.
+    let out = mystnodes(Context {
+        node_readings: read(&["0xaa"]),
+        known_nodes: BTreeSet::from(["0xbb".into()]),
+        unreached_workers: names(&["box-a"]),
+        workers_settling: true,
+        ..Context::default()
+    });
+    let text = out.warning_message.unwrap();
+    assert!(text.contains("couldn't reach worker box-a"), "{text}");
+}
+
+#[test]
+fn with_no_node_read_the_error_names_what_was_missed() {
+    let failed = |known: &[&str], unreached: &[&str]| {
+        let out = mystnodes(Context {
+            node_readings: read(&[]),
+            known_nodes: names(known).into_iter().collect(),
+            unreached_workers: names(unreached),
+            ..Context::default()
+        });
+        assert_eq!(out.state, State::Error);
+        assert_eq!(out.error_kind, Some(ErrorKind::Unread));
+        out.error
+    };
+
+    let both = failed(&["0xaa", "0xbb"], &["box-a"]);
+    assert_eq!(
+        both,
+        "CashPilotClub couldn't reach worker box-a to read node 0xaa; the balance uses its last reading. \
+         CashPilotClub couldn't reach worker box-a to read node 0xbb; the balance uses its last reading. \
+         CashPilotClub tries again on the next collection."
+    );
+
+    let one = failed(&["0xaa"], &["box-a"]);
+    assert!(
+        one.starts_with("CashPilotClub couldn't reach worker box-a to read node 0xaa;"),
+        "{one}"
+    );
+    assert!(
+        one.contains(
+            "No CashPilotClub worker could read a Mysterium node's own balance (0xaa, 0xbb)"
+        ),
+        "{one}"
+    );
+
+    let none = failed(&[], &[]);
+    assert!(
+        none.starts_with(
+            "No CashPilotClub worker could read a Mysterium node's own balance (0xaa, 0xbb)."
+        ),
+        "{none}"
+    );
+}
+
+#[test]
+fn with_no_node_read_and_no_node_list_the_unreached_workers_are_named() {
+    let out = parse(
+        "mysterium",
+        Input::new(
+            json!({}),
+            None,
+            Context {
+                node_readings: read(&[]),
+                unreached_workers: names(&["box-a", "box-b"]),
+                ..Context::default()
+            },
+            vec![get_json("/api/v2/node", 500, json!({}))],
+        ),
+    )
+    .unwrap();
+    assert_eq!(out.error_kind, Some(ErrorKind::Unread));
+    assert!(
+        out.error.starts_with(
+            "CashPilotClub couldn't reach workers box-a, box-b. No CashPilotClub worker could read a Mysterium node's own balance."
+        ),
+        "{}",
+        out.error
+    );
+}

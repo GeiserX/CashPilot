@@ -1910,4 +1910,34 @@ mod tests {
         let ok = items.iter().find(|i| i.slug == "traffmonetizer").unwrap();
         assert_eq!(ok.output.state, State::Reading);
     }
+
+    #[tokio::test]
+    async fn a_failed_node_history_read_holds_the_unseen_node_notice_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) =
+            cashpilot_store_server::ServerStore::open(dir.path(), Default::default()).unwrap();
+        let env = cashpilot_config::Env::from_pairs([(
+            "CASHPILOT_DATA_DIR",
+            dir.path().to_str().unwrap(),
+        )]);
+        let settings = cashpilot_config::ServerSettings::read(&env)
+            .into_result()
+            .unwrap();
+        let jobs = ServerJobs::new(
+            store.clone(),
+            settings,
+            cashpilot_collectors_live::HttpClient::default(),
+            cashpilot_collectors_live::EndpointOverrides::new(),
+        );
+
+        let mut ctx = Context::default();
+        build_node_context(&jobs, "mysterium", &mut ctx).await;
+        assert!(!ctx.workers_settling);
+
+        store
+            .with_connection(|c| c.execute_batch("DROP TABLE node_earnings"))
+            .unwrap();
+        build_node_context(&jobs, "mysterium", &mut ctx).await;
+        assert!(ctx.workers_settling);
+    }
 }

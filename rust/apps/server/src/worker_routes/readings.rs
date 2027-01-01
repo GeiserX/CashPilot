@@ -1095,4 +1095,13 @@ mod tests {
         }
         assert!(cache.0.lock().unwrap().len() <= RESOLVE_CACHE_MAX);
     }
+
+    #[test]
+    fn a_node_no_worker_could_read_says_nothing_against_the_login() {
+        let out = collectors::Output {
+            error: "CashPilotClub couldn't reach worker box-a to read node 0xaa".into(),
+            ..collectors::Output::error(collectors::ErrorKind::Unread)
+        };
+        assert_eq!(classify(&out), "ok");
+    }
 }

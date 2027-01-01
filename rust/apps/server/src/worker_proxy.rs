@@ -523,6 +523,10 @@ pub fn catalog_stop_timeout(slug: &str) -> u64 {
         .get(slug)
         .and_then(|s| s.data().get("docker"))
         .and_then(|d| d.get("stop_timeout"));
+    stop_timeout_seconds(raw)
+}
+
+fn stop_timeout_seconds(raw: Option<&Value>) -> u64 {
     match raw {
         Some(Value::Number(n)) => n.as_i64().filter(|&v| v > 0).map_or(30, |v| v as u64),
         Some(Value::String(s)) => s
@@ -1696,6 +1700,28 @@ mod tls_client_tests {
             command_timeout(&store, "honeygain", 1, "stop").as_secs(),
             expected_stop
         );
+        // storj takes up to 300 s to stop; cut off sooner, a stop that went through is never recorded.
+        for command in ["stop", "restart", "remove"] {
+            assert!(
+                command_timeout(&store, "storj", 1, command).as_secs() > 300,
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_stop_timeout_that_is_no_positive_number_means_thirty_seconds() {
+        for (raw, seconds) in [
+            (json!(300), 300),
+            (json!("45"), 45),
+            (json!(0), 30),
+            (json!(-5), 30),
+            (Value::Null, 30),
+            (json!("junk"), 30),
+        ] {
+            assert_eq!(stop_timeout_seconds(Some(&raw)), seconds, "{raw}");
+        }
+        assert_eq!(stop_timeout_seconds(None), 30);
     }
 }
 
