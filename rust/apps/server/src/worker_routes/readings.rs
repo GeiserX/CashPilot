@@ -217,10 +217,10 @@ pub(super) async fn producer(
         json!({"services":{slug.clone():svc},"now":Utc::now().timestamp(),"egress":egress});
     data["services"][&slug]["has_collector"] = json!(has_collector);
     if has_collector {
-        let (cached, balance_history) = api
+        let (step, balance_history) = api
             .store()
             .with_connection(|c| -> rusqlite::Result<_> {
-                let cached = cashpilot_account_history::load_lenient_cached(c)?;
+                let step = cashpilot_account_history::prepare_lenient_cached(c)?;
                 let mut stmt = c.prepare(
                     "WITH intervals AS (SELECT *, LEAD(effective) OVER (PARTITION BY stream ORDER BY effective) AS until \
                                         FROM account_rules), \
@@ -244,10 +244,11 @@ pub(super) async fn producer(
                         }))
                     })?
                     .collect::<rusqlite::Result<_>>()?;
-                Ok((cached, hist))
+                Ok((step, hist))
             })
             .map_err(internal)?;
-        // Compute 7-day movement from the cached full-history report outside the DB lock.
+        // Compute reports and 7-day movement outside the shared SQLite connection lock.
+        let cached = step.finish();
         let mut first_hist: std::collections::BTreeMap<(&str, &str), bool> =
             std::collections::BTreeMap::new();
         let mut hist_valid = true;

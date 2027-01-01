@@ -771,3 +771,246 @@ fn cached_history_3y_30x3_memory_stays_under_40mb() {
         "CachedHistory exceeded 40 MB budget: {mb:.2} MB"
     );
 }
+
+#[test]
+fn cached_history_pending_future_link_and_split_respect_effective_day() {
+    // Review Finding 1 (Major): an account link or split starting tomorrow must not
+    // change today's balance, and must take effect tomorrow even when the cache was
+    // populated the day before.
+    const JAN_1: Day = 20_819; // 2027-01-01
+    const JAN_2: Day = 20_820; // 2027-01-02
+    let acc_a = "00000000-0000-4000-8000-000000000001";
+    let acc_b = "00000000-0000-4000-8000-000000000002";
+
+    // Case A: pending future LINK (effective 2027-01-02).
+    {
+        let (_dir, conn) = db();
+        insert_reading(
+            &conn,
+            "honeygain",
+            "server",
+            acc_a,
+            DEC_31,
+            10.0,
+            "USD",
+            None,
+            None,
+        );
+        insert_reading(
+            &conn,
+            "honeygain",
+            "desktop",
+            acc_b,
+            DEC_31,
+            10.0,
+            "USD",
+            None,
+            None,
+        );
+        insert_reading(
+            &conn,
+            "honeygain",
+            "server",
+            acc_a,
+            JAN_1,
+            10.0,
+            "USD",
+            None,
+            None,
+        );
+        insert_reading(
+            &conn,
+            "honeygain",
+            "desktop",
+            acc_b,
+            JAN_1,
+            12.0,
+            "USD",
+            None,
+            None,
+        );
+        let stream_a: String = conn
+            .query_row(
+                "SELECT id FROM source_accounts WHERE platform='honeygain' AND source='server' AND account_id=?1",
+                [acc_a],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let stream_b: String = conn
+            .query_row(
+                "SELECT id FROM source_accounts WHERE platform='honeygain' AND source='desktop' AND account_id=?1",
+                [acc_b],
+                |r| r.get(0),
+            )
+            .unwrap();
+        // Link both streams to `stream_a` starting tomorrow (2027-01-02).
+        conn.execute(
+            "INSERT INTO account_rules(stream, effective, canonical) VALUES (?1, '2027-01-02', ?2), (?3, '2027-01-02', ?2)",
+            params![&stream_a, &stream_a, &stream_b],
+        )
+        .unwrap();
+
+        let strict_cached = cashpilot_account_history::load_cached(&conn).unwrap();
+        let lenient_cached = cashpilot_account_history::load_lenient_cached(&conn).unwrap();
+        assert!(
+            !strict_cached.exact_at(JAN_1),
+            "strict cache must reject JAN_1 while a 2027-01-02 link is pending"
+        );
+        assert!(
+            !lenient_cached.exact_at(JAN_1),
+            "lenient cache must reject JAN_1 while a 2027-01-02 link is pending"
+        );
+        assert!(strict_cached.exact_at(JAN_2));
+        assert!(lenient_cached.exact_at(JAN_2));
+
+        // Today (2027-01-01): uncached strict and lenient reports show 22.00 and delta 2.00.
+        let strict_today = load(&conn).unwrap().report("honeygain", JAN_1);
+        let lenient_today = cashpilot_account_history::load_lenient(&conn)
+            .unwrap()
+            .report("honeygain", JAN_1);
+        approx(
+            strict_today.total.balances["USD"],
+            22.0,
+            "strict pending link today",
+        );
+        approx(strict_today.delta["USD"], 2.0, "strict pending link delta");
+        approx(
+            lenient_today.total.balances["USD"],
+            22.0,
+            "lenient pending link today",
+        );
+
+        // Tomorrow (2027-01-02): using the SAME cache filled on 2027-01-01 -> 10.00.
+        approx(
+            strict_cached.report("honeygain").unwrap().total.balances["USD"],
+            10.0,
+            "strict link takes effect tomorrow from day-before cache",
+        );
+        approx(
+            lenient_cached.report("honeygain").unwrap().total.balances["USD"],
+            10.0,
+            "lenient link takes effect tomorrow from day-before cache",
+        );
+    }
+
+    // Case B: pending future SPLIT (linked since 2026-12-30, split effective 2027-01-02).
+    {
+        let (_dir, conn) = db();
+        insert_reading(
+            &conn,
+            "honeygain",
+            "server",
+            acc_a,
+            JAN_1,
+            10.0,
+            "USD",
+            None,
+            None,
+        );
+        insert_reading(
+            &conn,
+            "honeygain",
+            "desktop",
+            acc_b,
+            JAN_1,
+            12.0,
+            "USD",
+            None,
+            None,
+        );
+        let stream_a: String = conn
+            .query_row(
+                "SELECT id FROM source_accounts WHERE platform='honeygain' AND source='server' AND account_id=?1",
+                [acc_a],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let stream_b: String = conn
+            .query_row(
+                "SELECT id FROM source_accounts WHERE platform='honeygain' AND source='desktop' AND account_id=?1",
+                [acc_b],
+                |r| r.get(0),
+            )
+            .unwrap();
+        conn.execute(
+            "INSERT INTO account_rules(stream, effective, canonical) VALUES
+               (?1, '2026-12-30', ?1),
+               (?2, '2026-12-30', ?1),
+               (?2, '2027-01-02', ?2)",
+            params![&stream_a, &stream_b],
+        )
+        .unwrap();
+
+        let strict_cached = cashpilot_account_history::load_cached(&conn).unwrap();
+        let lenient_cached = cashpilot_account_history::load_lenient_cached(&conn).unwrap();
+        assert!(!strict_cached.exact_at(JAN_1));
+        assert!(!lenient_cached.exact_at(JAN_1));
+        assert!(strict_cached.exact_at(JAN_2));
+        assert!(lenient_cached.exact_at(JAN_2));
+
+        // Today (2027-01-01): still linked -> 10.00 (server wins over desktop).
+        let strict_today = load(&conn).unwrap().report("honeygain", JAN_1);
+        let lenient_today = cashpilot_account_history::load_lenient(&conn)
+            .unwrap()
+            .report("honeygain", JAN_1);
+        approx(
+            strict_today.total.balances["USD"],
+            10.0,
+            "strict pending split still linked today",
+        );
+        approx(
+            lenient_today.total.balances["USD"],
+            10.0,
+            "lenient pending split still linked today",
+        );
+
+        // Tomorrow (2027-01-02): split takes effect from the day-before cache -> 22.00.
+        approx(
+            strict_cached.report("honeygain").unwrap().total.balances["USD"],
+            22.0,
+            "strict split takes effect tomorrow from day-before cache",
+        );
+        approx(
+            lenient_cached.report("honeygain").unwrap().total.balances["USD"],
+            22.0,
+            "lenient split takes effect tomorrow from day-before cache",
+        );
+    }
+}
+
+#[test]
+fn reopened_wal_connection_does_not_hit_stale_tier1_cache() {
+    // Review Finding 5: on a WAL database a newly opened connection reports
+    // data_version 2 (not 1), so a naive `(0, 1)` guard fails when connections reopen.
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("wal_server.db");
+    migrate(&path, SkipForCompatibility).unwrap();
+    {
+        let mut conn = Connection::open(&path).unwrap();
+        conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+        upgrade(&mut conn).unwrap();
+        usd_reading(&conn, "hg", DEC_1, 10.0);
+        usd_reading(&conn, "hg", DEC_1 + 1, 12.0);
+        let first = cashpilot_account_history::load_cached(&conn).unwrap();
+        approx(
+            first.report("hg").unwrap().total.accrued_usd.unwrap_or(0.0),
+            2.0,
+            "initial WAL cached load",
+        );
+    }
+    // Separate connection updates the WAL DB while the first connection is closed.
+    {
+        let writer = Connection::open(&path).unwrap();
+        usd_reading(&writer, "hg", DEC_1 + 1, 17.0);
+    }
+    // Reopened connection must get a fresh connection_id and verify SHA-256 (Tier 2).
+    {
+        let reopened = Connection::open(&path).unwrap();
+        let after = cashpilot_account_history::load_cached(&reopened).unwrap();
+        approx(
+            after.report("hg").unwrap().total.accrued_usd.unwrap_or(0.0),
+            7.0,
+            "reopened WAL connection must see updated 7.00 gain",
+        );
+    }
+}

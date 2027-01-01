@@ -4,9 +4,11 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque, btree_map::Entry};
 use std::fmt;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use cashpilot_earnings::{CompactReport, Day, Ledger, Reading, Stream};
+use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use sha2::{Digest, Sha256};
 
@@ -67,6 +69,10 @@ struct Account {
 }
 
 fn replay(db: &Connection) -> Result<Ledger, Error> {
+    replay_with_meta(db).map(|raw| raw.ledger)
+}
+
+fn replay_with_meta(db: &Connection) -> Result<RawHistory, Error> {
     let version: i32 = db.query_row("PRAGMA main.user_version", [], |row| row.get(0))?;
     if !cashpilot_store_server::is_supported_account_version(version) {
         return Err(Error::UnsupportedSchema);
@@ -74,6 +80,9 @@ fn replay(db: &Connection) -> Result<Ledger, Error> {
 
     let mut ledger = Ledger::default();
     let mut accounts = BTreeMap::new();
+    let mut platforms = BTreeSet::new();
+    let mut max_day: Option<Day> = None;
+    let mut max_rule_day: Option<Day> = None;
     // Insert every close in ID order within its day, before restoring rules.
     // This preserves the legacy tie-break even across mapping boundaries.
     // A missing registration must fail the load, never hide a close.
@@ -93,13 +102,15 @@ fn replay(db: &Connection) -> Result<Ledger, Error> {
         let account = match accounts.entry(id) {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
+                let platform: String = row.get(1)?;
                 let local_id: String = row.get(3)?;
                 let stream = Stream::new(
-                    &row.get::<_, String>(1)?,
+                    &platform,
                     &row.get::<_, String>(2)?,
                     (!local_id.is_empty()).then_some(local_id.as_str()),
                 )
                 .map_err(Error::Ledger)?;
+                platforms.insert(platform);
                 entry.insert(Account {
                     stream,
                     retired: row.get(4)?,
@@ -111,6 +122,7 @@ fn replay(db: &Connection) -> Result<Ledger, Error> {
         if account.last_day.replace(day) == Some(day) {
             return Err(Error::InvalidHistory);
         }
+        max_day = Some(max_day.map_or(day, |m| m.max(day)));
         let reading = Reading {
             day,
             balance: row.get(6)?,
@@ -141,6 +153,7 @@ fn replay(db: &Connection) -> Result<Ledger, Error> {
             .ok_or(Error::InvalidHistory)?;
         if let Some(account) = accounts.get(&id) {
             let day = row.get::<_, Option<Day>>(1)?.ok_or(Error::InvalidHistory)?;
+            max_rule_day = Some(max_rule_day.map_or(day, |m| m.max(day)));
             rules.push((account.stream.clone(), day, row.get::<_, String>(2)?));
         }
     }
@@ -150,7 +163,13 @@ fn replay(db: &Connection) -> Result<Ledger, Error> {
     }
 
     add_confirmed_payouts(db, &mut ledger)?;
-    Ok(ledger)
+    Ok(RawHistory {
+        ledger,
+        platforms,
+        max_day,
+        max_rule_day,
+        strict: true,
+    })
 }
 
 /// Read confirmed server payouts (all platforms or one platform) as UTC-day
@@ -229,17 +248,121 @@ pub fn add_confirmed_payouts(db: &Connection, ledger: &mut Ledger) -> rusqlite::
     Ok(())
 }
 
+struct RawHistory {
+    ledger: Ledger,
+    platforms: BTreeSet<String>,
+    max_day: Option<Day>,
+    max_rule_day: Option<Day>,
+    strict: bool,
+}
+
+type ConnStamp = (i64, i64, i64);
+
+struct CacheSlot {
+    db_path: String,
+    conn_stamp: Option<ConnStamp>,
+    content: [u8; 32],
+}
+
+/// Raw ledger rows read inside a single SQLite read snapshot on a cache miss.
+/// Call [`PendingHistory::finish`] after releasing the database connection lock
+/// to build compact reports and store the result in the process cache.
+pub struct PendingHistory {
+    cache_slot: Option<CacheSlot>,
+    raw: RawHistory,
+}
+
+impl PendingHistory {
+    pub fn max_day(&self) -> Option<Day> {
+        self.raw.max_day
+    }
+
+    pub fn max_rule_day(&self) -> Option<Day> {
+        self.raw.max_rule_day
+    }
+
+    /// True when the full-history (`Day::MAX`) reports will match `through`:
+    /// no reading exists after `through` and no account rule starts after `through`.
+    pub fn exact_at(&self, through: Day) -> bool {
+        !self.raw.max_day.is_some_and(|d| d > through)
+            && !self.raw.max_rule_day.is_some_and(|d| d > through)
+    }
+
+    pub fn platforms(&self) -> &BTreeSet<String> {
+        &self.raw.platforms
+    }
+
+    pub fn ledger(&self) -> &Ledger {
+        &self.raw.ledger
+    }
+
+    pub fn finish(self) -> Arc<CachedHistory> {
+        let built = Arc::new(CachedHistory::from_ledger(
+            self.raw.ledger,
+            self.raw.platforms,
+            self.raw.max_day,
+            self.raw.max_rule_day,
+            self.raw.strict,
+        ));
+        if let Some(CacheSlot {
+            db_path,
+            conn_stamp,
+            content,
+        }) = self.cache_slot
+            && let Ok(mut guard) = history_cache().lock()
+        {
+            // Keep at most one cached history per database (strict serves both strict and lenient).
+            guard.retain(|e| e.db_path != db_path);
+            if guard.len() >= 2 {
+                guard.pop_front();
+            }
+            guard.push_back(CacheEntry {
+                db_path,
+                conn_stamp,
+                content,
+                value: Arc::clone(&built),
+            });
+        }
+        built
+    }
+}
+
+/// Result of a cache lookup (plus atomic raw snapshot read on miss).
+pub enum CacheStep {
+    Hit(Arc<CachedHistory>),
+    Miss(PendingHistory),
+}
+
+impl CacheStep {
+    pub fn exact_at(&self, through: Day) -> bool {
+        match self {
+            Self::Hit(cached) => cached.exact_at(through),
+            Self::Miss(pending) => pending.exact_at(through),
+        }
+    }
+
+    pub fn finish(self) -> Arc<CachedHistory> {
+        match self {
+            Self::Hit(cached) => cached,
+            Self::Miss(pending) => pending.finish(),
+        }
+    }
+}
+
 /// Cached full-history compact reports for one database revision.
 ///
 /// Built ONCE over the whole history (`through = Day::MAX`) and then the raw
 /// `Ledger` is dropped to keep memory well under 40 MB for 3 years x 30 services
-/// x 3 accounts. Every window, summary, heartbeat, economics view, producer-state
-/// check, and export filters this single cached history; no per-end-date report is
-/// ever cached.
+/// x 3 accounts. Window-only consumers (`priced_spans`, `export_steps`, `has_day_in`)
+/// filter this single cached history directly; callers that read `current()` balances,
+/// `account_count`, `previous`, `delta`, `recorded`, `latest_days`, or `largest` at a
+/// specific `through` day check [`CachedHistory::exact_at`] and fall back to an uncached
+/// `Ledger::report(slug, through)` whenever a reading or account rule is dated after `through`.
 pub struct CachedHistory {
     reports: BTreeMap<String, CompactReport>,
     platforms: Vec<String>,
     max_day: Option<Day>,
+    max_rule_day: Option<Day>,
     strict: bool,
 }
 
@@ -248,6 +371,7 @@ impl CachedHistory {
         ledger: Ledger,
         platforms: BTreeSet<String>,
         max_day: Option<Day>,
+        max_rule_day: Option<Day>,
         strict: bool,
     ) -> Self {
         let mut reports = BTreeMap::new();
@@ -261,6 +385,7 @@ impl CachedHistory {
             reports,
             platforms,
             max_day,
+            max_rule_day,
             strict,
         }
     }
@@ -271,6 +396,18 @@ impl CachedHistory {
 
     pub fn max_day(&self) -> Option<Day> {
         self.max_day
+    }
+
+    pub fn max_rule_day(&self) -> Option<Day> {
+        self.max_rule_day
+    }
+
+    /// True when this full-history (`Day::MAX`) snapshot is identical to a report
+    /// evaluated at `through`: no reading exists after `through` and no account rule
+    /// becomes effective after `through`.
+    pub fn exact_at(&self, through: Day) -> bool {
+        !self.max_day.is_some_and(|d| d > through)
+            && !self.max_rule_day.is_some_and(|d| d > through)
     }
 
     pub fn report(&self, platform: &str) -> Option<&CompactReport> {
@@ -348,7 +485,7 @@ impl DigestWriter {
 
 struct CacheEntry {
     db_path: String,
-    conn_stamp: Option<(usize, i64, i64)>,
+    conn_stamp: Option<ConnStamp>,
     content: [u8; 32],
     value: Arc<CachedHistory>,
 }
@@ -356,6 +493,26 @@ struct CacheEntry {
 fn history_cache() -> &'static Mutex<VecDeque<CacheEntry>> {
     static CACHE: OnceLock<Mutex<VecDeque<CacheEntry>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(VecDeque::new()))
+}
+
+static NEXT_CONN_ID: AtomicI64 = AtomicI64::new(1);
+
+/// Return a monotonic per-handle connection ID attached to `db` via a zero-arg SQLite
+/// scalar function. Unlike pointer addresses or `data_version != 1`, this vanishes when
+/// the connection closes, so a reopened connection (including on a WAL DB where
+/// `data_version` starts at 2) always gets a new ID and verifies the SHA-256 digest.
+fn connection_id(db: &Connection) -> rusqlite::Result<i64> {
+    if let Ok(id) = db.query_row("SELECT __cp_history_conn_id()", [], |r| r.get(0)) {
+        return Ok(id);
+    }
+    let id = NEXT_CONN_ID.fetch_add(1, Ordering::Relaxed);
+    db.create_scalar_function(
+        "__cp_history_conn_id",
+        0,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        move |_| Ok(id),
+    )?;
+    Ok(id)
 }
 
 fn conn_stamp(db: &Connection) -> rusqlite::Result<(i64, i64)> {
@@ -456,60 +613,96 @@ fn content_digest(db: &Connection) -> rusqlite::Result<[u8; 32]> {
     Ok(h.finish())
 }
 
-fn cache_lookup_or_load<E>(
+fn lookup_or_read<E>(
     db: &Connection,
     require_strict: bool,
-    loader: impl FnOnce(&Connection) -> Result<CachedHistory, E>,
-) -> Result<Arc<CachedHistory>, E>
+    reader: impl FnOnce(&Connection) -> Result<RawHistory, E>,
+) -> Result<CacheStep, E>
 where
     E: From<rusqlite::Error>,
 {
     let db_path = db.path().unwrap_or("").to_owned();
+    let was_autocommit = db.is_autocommit();
     if db_path.is_empty() || db_path == ":memory:" {
-        return Ok(Arc::new(loader(db)?));
+        let raw = if was_autocommit {
+            let tx = Transaction::new_unchecked(db, TransactionBehavior::Deferred)?;
+            let raw = reader(&tx)?;
+            tx.commit()?;
+            raw
+        } else {
+            reader(db)?
+        };
+        return Ok(CacheStep::Miss(PendingHistory {
+            cache_slot: None,
+            raw,
+        }));
     }
-    let autocommit = db.is_autocommit();
-    let conn_ptr = std::ptr::from_ref(db) as usize;
-    let stamp = conn_stamp(db)?;
-    // Tier 1: fast hit on a live autocommit connection when no write has occurred.
-    // Skip (0, 1) so a freshly reopened connection at the same heap address always verifies Tier 2,
-    // and skip non-autocommit transactions so rolled-back writes can never poison Tier 1.
-    let usable_stamp = (autocommit && stamp != (0, 1)).then_some((conn_ptr, stamp.0, stamp.1));
+
+    // Tag autocommit connections with a unique monotonic handle ID before starting
+    // the read snapshot so reopened connections (even on WAL DBs with data_version 2
+    // or reused heap addresses) never false-hit Tier 1. Non-autocommit transactions
+    // stay uncached in Tier 1 so rolled-back writes can never poison it.
+    let conn_id = was_autocommit.then(|| connection_id(db).ok()).flatten();
+
+    // Run stamp check, SHA-256 content digest, and raw SQL load inside ONE shared
+    // deferred read transaction so a concurrent writer on another connection cannot
+    // land between the digest and the read.
+    let snapshot = if was_autocommit {
+        Some(Transaction::new_unchecked(
+            db,
+            TransactionBehavior::Deferred,
+        )?)
+    } else {
+        None
+    };
+    let read_conn: &Connection = snapshot.as_deref().unwrap_or(db);
+
+    let stamp = conn_stamp(read_conn)?;
+    let usable_stamp = conn_id.map(|id| (id, stamp.0, stamp.1));
     if let Some(key) = usable_stamp
         && let Ok(guard) = history_cache().lock()
         && let Some(hit) = guard.iter().find(|e| {
             e.db_path == db_path && e.conn_stamp == Some(key) && (!require_strict || e.value.strict)
         })
     {
-        return Ok(Arc::clone(&hit.value));
+        let value = Arc::clone(&hit.value);
+        drop(guard);
+        if let Some(tx) = snapshot {
+            tx.commit()?;
+        }
+        return Ok(CacheStep::Hit(value));
     }
+
     // Tier 2: full SHA-256 content digest across every column of the four ledger tables.
     // Survives unrelated writes (such as `workers.last_heartbeat`) while never missing
     // any change to earnings, payouts, rules, or source accounts.
-    let digest = content_digest(db)?;
+    let digest = content_digest(read_conn)?;
     if let Ok(mut guard) = history_cache().lock()
         && let Some(hit) = guard.iter_mut().find(|e| {
             e.db_path == db_path && e.content == digest && (!require_strict || e.value.strict)
         })
     {
         hit.conn_stamp = usable_stamp;
-        return Ok(Arc::clone(&hit.value));
-    }
-    let built = Arc::new(loader(db)?);
-    if let Ok(mut guard) = history_cache().lock() {
-        // Keep at most one cached history per database (strict serves both strict and lenient).
-        guard.retain(|e| e.db_path != db_path);
-        if guard.len() >= 2 {
-            guard.pop_front();
+        let value = Arc::clone(&hit.value);
+        drop(guard);
+        if let Some(tx) = snapshot {
+            tx.commit()?;
         }
-        guard.push_back(CacheEntry {
+        return Ok(CacheStep::Hit(value));
+    }
+
+    let raw = reader(read_conn)?;
+    if let Some(tx) = snapshot {
+        tx.commit()?;
+    }
+    Ok(CacheStep::Miss(PendingHistory {
+        cache_slot: Some(CacheSlot {
             db_path,
             conn_stamp: usable_stamp,
             content: digest,
-            value: Arc::clone(&built),
-        });
-    }
-    Ok(built)
+        }),
+        raw,
+    }))
 }
 
 /// Deterministic synthetic UUIDv4 for legacy non-UUID `account_id` strings so lenient
@@ -564,144 +757,161 @@ pub fn normalize_stream(platform: &str, source: &str, account_id: &str) -> Optio
     Stream::new(platform, source, Some(&synthetic)).ok()
 }
 
-fn build_strict_history(conn: &Connection) -> Result<CachedHistory, Error> {
-    let ledger = load(conn)?;
-    let mut stmt = conn.prepare("SELECT DISTINCT platform FROM main.earnings")?;
-    let platforms: BTreeSet<String> = stmt
-        .query_map([], |r| r.get(0))?
-        .collect::<rusqlite::Result<_>>()?;
-    let max_date: Option<String> =
-        conn.query_row("SELECT MAX(date) FROM main.earnings", [], |r| r.get(0))?;
-    let max_day = max_date
-        .as_deref()
-        .and_then(cashpilot_earnings::parse_utc_day);
-    Ok(CachedHistory::from_ledger(ledger, platforms, max_day, true))
+fn read_lenient_with_meta(conn: &Connection) -> rusqlite::Result<RawHistory> {
+    if let Ok(strict) = replay_with_meta(conn) {
+        return Ok(strict);
+    }
+    let mut ledger = Ledger::account_mapping();
+    let mut platforms = BTreeSet::new();
+    let mut loaded = BTreeSet::new();
+    let mut max_day: Option<Day> = None;
+    let mut max_rule_day: Option<Day> = None;
+
+    let mut stmt = conn.prepare(
+        "SELECT platform, date, balance, currency, fx_rate_usd, earned,
+                COALESCE(source, 'server'), COALESCE(account_id, '')
+         FROM main.earnings
+         ORDER BY date, id",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, f64>(2)?,
+            r.get::<_, String>(3)?,
+            r.get::<_, Option<f64>>(4)?,
+            r.get::<_, Option<f64>>(5)?,
+            r.get::<_, String>(6)?,
+            r.get::<_, String>(7)?,
+        ))
+    })?;
+    for row in rows {
+        let (platform, date, balance, currency, fx_rate_usd, earned, source, account_id) = row?;
+        if let Some(day) = cashpilot_earnings::parse_utc_day(&date)
+            && let Some(stream) = normalize_stream(&platform, &source, &account_id)
+            && ledger
+                .upsert(
+                    &stream,
+                    Reading {
+                        day,
+                        balance,
+                        currency,
+                        earned,
+                        fx_rate_usd,
+                    },
+                )
+                .is_ok()
+        {
+            max_day = Some(max_day.map_or(day, |m| m.max(day)));
+            platforms.insert(platform);
+            loaded.insert(stream);
+        }
+    }
+
+    let has_rules: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'account_rules')",
+        [],
+        |r| r.get(0),
+    )?;
+    let has_accounts: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'source_accounts')",
+        [],
+        |r| r.get(0),
+    )?;
+    if has_rules && has_accounts {
+        let mut rules = Vec::new();
+        let mut rstmt = conn.prepare(
+            "SELECT a.platform, a.source, a.account_id, r.effective, r.canonical
+             FROM main.account_rules r
+             JOIN main.source_accounts a ON a.id = r.stream
+             ORDER BY a.platform, r.effective, r.stream",
+        )?;
+        let rrows = rstmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+            ))
+        })?;
+        for row in rrows {
+            let (platform, source, account_id, effective, canonical) = row?;
+            if let Some(day) = cashpilot_earnings::parse_utc_day(&effective)
+                && let Some(stream) = normalize_stream(&platform, &source, &account_id)
+                && loaded.contains(&stream)
+                && !canonical.trim().is_empty()
+            {
+                max_rule_day = Some(max_rule_day.map_or(day, |m| m.max(day)));
+                rules.push((stream, day, canonical));
+            }
+        }
+        let _ = ledger.restore_rules(rules);
+    }
+    if has_accounts {
+        let mut ret_stmt = conn.prepare(
+            "SELECT platform, source, account_id FROM main.source_accounts WHERE retired != 0",
+        )?;
+        let ret_rows = ret_stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        for row in ret_rows {
+            let (platform, source, account_id) = row?;
+            if let Some(stream) = normalize_stream(&platform, &source, &account_id)
+                && loaded.contains(&stream)
+            {
+                let _ = ledger.retire(&stream);
+            }
+        }
+    }
+
+    add_confirmed_payouts(conn, &mut ledger)?;
+    Ok(RawHistory {
+        ledger,
+        platforms,
+        max_day,
+        max_rule_day,
+        strict: false,
+    })
+}
+
+/// Uncached lenient loader matching [`load_lenient_cached`] for callers that need a
+/// report evaluated at a specific `through` day when [`CachedHistory::exact_at`] is false.
+pub fn load_lenient(db: &Connection) -> rusqlite::Result<Ledger> {
+    if !db.is_autocommit() {
+        return read_lenient_with_meta(db).map(|raw| raw.ledger);
+    }
+    let tx = Transaction::new_unchecked(db, TransactionBehavior::Deferred)?;
+    let raw = read_lenient_with_meta(&tx)?;
+    tx.commit()?;
+    Ok(raw.ledger)
+}
+
+/// Strict two-phase cached loader: performs the cache check, SHA-256 digest, and (on miss)
+/// raw SQL load inside ONE shared read snapshot so callers can release the database
+/// connection lock before calling [`CacheStep::finish`].
+pub fn prepare_cached(db: &Connection) -> Result<CacheStep, Error> {
+    lookup_or_read(db, true, replay_with_meta)
 }
 
 /// Strict cached loader matching [`load`], returning a compact [`CachedHistory`]
 /// reused across reads until any reading, payout, rule, or account row changes.
 pub fn load_cached(db: &Connection) -> Result<Arc<CachedHistory>, Error> {
-    cache_lookup_or_load(db, true, build_strict_history)
+    Ok(prepare_cached(db)?.finish())
 }
 
-/// Lenient full-history cached loader for server routes (`fleet_bridge`,
+/// Lenient two-phase cached loader for server routes (`fleet_bridge`,
 /// `fleet_insights_routes`, `producer-state`). Reuses the strict [`CachedHistory`]
-/// whenever the database has valid v22+ history so only ONE copy stays in memory;
-/// falls back to lenient loading only for legacy non-UUID or minimal-schema DBs.
+/// whenever the database has valid v22+ history so only ONE copy stays in memory.
+pub fn prepare_lenient_cached(db: &Connection) -> rusqlite::Result<CacheStep> {
+    lookup_or_read(db, false, read_lenient_with_meta)
+}
+
+/// Lenient full-history cached loader matching [`prepare_lenient_cached`].
 pub fn load_lenient_cached(db: &Connection) -> rusqlite::Result<Arc<CachedHistory>> {
-    cache_lookup_or_load(db, false, |conn| {
-        if let Ok(strict) = build_strict_history(conn) {
-            return Ok(strict);
-        }
-        let mut ledger = Ledger::account_mapping();
-        let mut platforms = BTreeSet::new();
-        let mut loaded = BTreeSet::new();
-        let mut max_day: Option<Day> = None;
-
-        let mut stmt = conn.prepare(
-            "SELECT platform, date, balance, currency, fx_rate_usd, earned,
-                    COALESCE(source, 'server'), COALESCE(account_id, '')
-             FROM main.earnings
-             ORDER BY date, id",
-        )?;
-        let rows = stmt.query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, f64>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, Option<f64>>(4)?,
-                r.get::<_, Option<f64>>(5)?,
-                r.get::<_, String>(6)?,
-                r.get::<_, String>(7)?,
-            ))
-        })?;
-        for row in rows {
-            let (platform, date, balance, currency, fx_rate_usd, earned, source, account_id) = row?;
-            if let Some(day) = cashpilot_earnings::parse_utc_day(&date)
-                && let Some(stream) = normalize_stream(&platform, &source, &account_id)
-                && ledger
-                    .upsert(
-                        &stream,
-                        Reading {
-                            day,
-                            balance,
-                            currency,
-                            earned,
-                            fx_rate_usd,
-                        },
-                    )
-                    .is_ok()
-            {
-                max_day = Some(max_day.map_or(day, |m| m.max(day)));
-                platforms.insert(platform);
-                loaded.insert(stream);
-            }
-        }
-
-        let has_rules: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'account_rules')",
-            [],
-            |r| r.get(0),
-        )?;
-        let has_accounts: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'source_accounts')",
-            [],
-            |r| r.get(0),
-        )?;
-        if has_rules && has_accounts {
-            let mut rules = Vec::new();
-            let mut rstmt = conn.prepare(
-                "SELECT a.platform, a.source, a.account_id, r.effective, r.canonical
-                 FROM main.account_rules r
-                 JOIN main.source_accounts a ON a.id = r.stream
-                 ORDER BY a.platform, r.effective, r.stream",
-            )?;
-            let rrows = rstmt.query_map([], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                    r.get::<_, String>(3)?,
-                    r.get::<_, String>(4)?,
-                ))
-            })?;
-            for row in rrows {
-                let (platform, source, account_id, effective, canonical) = row?;
-                if let Some(day) = cashpilot_earnings::parse_utc_day(&effective)
-                    && let Some(stream) = normalize_stream(&platform, &source, &account_id)
-                    && loaded.contains(&stream)
-                    && !canonical.trim().is_empty()
-                {
-                    rules.push((stream, day, canonical));
-                }
-            }
-            let _ = ledger.restore_rules(rules);
-        }
-        if has_accounts {
-            let mut ret_stmt = conn.prepare(
-                "SELECT platform, source, account_id FROM main.source_accounts WHERE retired != 0",
-            )?;
-            let ret_rows = ret_stmt.query_map([], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                ))
-            })?;
-            for row in ret_rows {
-                let (platform, source, account_id) = row?;
-                if let Some(stream) = normalize_stream(&platform, &source, &account_id)
-                    && loaded.contains(&stream)
-                {
-                    let _ = ledger.retire(&stream);
-                }
-            }
-        }
-
-        add_confirmed_payouts(conn, &mut ledger)?;
-        Ok(CachedHistory::from_ledger(
-            ledger, platforms, max_day, false,
-        ))
-    })
+    Ok(prepare_lenient_cached(db)?.finish())
 }

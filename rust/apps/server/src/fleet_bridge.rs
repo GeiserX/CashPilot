@@ -1316,8 +1316,8 @@ const HEARTBEAT_EARNINGS_DAYS: Day = 30;
 /// that more than one worker reports in its apps or containers. `None` when the store
 /// cannot be read, so the reply leaves `earnings` out as 3.x does.
 fn heartbeat_account(store: &ServerStore, today: Day) -> Option<Account> {
-    let (cached, worker_rows) = store.with_connection(|conn| {
-        let cached = cashpilot_account_history::load_lenient_cached(conn).ok()?;
+    let (step, worker_rows) = store.with_connection(|conn| {
+        let step = cashpilot_account_history::prepare_lenient_cached(conn).ok()?;
         let mut wstmt = conn
             .prepare("SELECT COALESCE(apps, '[]'), COALESCE(containers, '[]') FROM workers")
             .ok()?;
@@ -1326,10 +1326,11 @@ fn heartbeat_account(store: &ServerStore, today: Day) -> Option<Account> {
             .ok()?
             .collect::<rusqlite::Result<_>>()
             .ok()?;
-        Some((cached, wrows))
+        Some((step, wrows))
     })?;
 
-    // Compute outside the shared SQLite connection lock.
+    // Compute reports and filter outside the shared SQLite connection lock.
+    let cached = step.finish();
     // Which platforms run on more than one worker, counted across the fleet
     // (`app/main.py:15806-15815`): each worker counts a slug once.
     let mut running_on: BTreeMap<String, usize> = BTreeMap::new();

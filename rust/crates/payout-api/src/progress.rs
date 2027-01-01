@@ -187,10 +187,18 @@ fn mapped_progress(
         .and_utc()
         .timestamp()
         .div_euclid(86_400);
-    let cached = cashpilot_account_history::load_cached(db).ok()?;
-    if cached.max_day().is_some_and(|d| d > day) {
-        let ledger = cashpilot_account_history::load(db).ok()?;
-        let report = ledger.report(slug, day);
+    let step = cashpilot_account_history::prepare_cached(db).ok()?;
+    if !step.exact_at(day) {
+        let report = match step {
+            cashpilot_account_history::CacheStep::Miss(pending) => {
+                let report = pending.ledger().report(slug, day);
+                let _ = pending.finish();
+                report
+            }
+            cashpilot_account_history::CacheStep::Hit(_) => {
+                cashpilot_account_history::load(db).ok()?.report(slug, day)
+            }
+        };
         let progress = Progress::from_report(&report, day - 30);
         let meta = if report.total.balances.len() == 1
             && let Some((holding_ccy, &bal)) = report.total.balances.iter().next()
@@ -224,6 +232,7 @@ fn mapped_progress(
         };
         return Some((progress, meta));
     }
+    let cached = step.finish();
     let Some(report) = cached.report(slug) else {
         return Some((
             Progress {

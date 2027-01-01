@@ -785,18 +785,178 @@ fn late_payout_counterexamples_under_75_percent_rule() {
 }
 
 #[test]
+fn two_accounts_paid_in_one_step_and_late_push_counterexamples() {
+    let uuids = [
+        Some("00000000-0000-4000-8000-000000000001"),
+        Some("00000000-0000-4000-8000-000000000002"),
+    ];
+
+    // Counterexample A (two accounts paid in one step, exact dates, zero earned):
+    // A: 29 -> 0 (payouts 12 and 17), B: 26 -> 0 (payout 26).
+    // Greedy largest-first puts 26 on A (-3 left) and both 17 and 12 on B (+3.00).
+    let mut la = Ledger::account_mapping();
+    let sa = stream("two_accts", "server", uuids[0]);
+    let sb = stream("two_accts", "server", uuids[1]);
+    la.upsert(&sa, usd(1, 29.0)).unwrap();
+    la.upsert(&sa, usd(2, 0.0)).unwrap();
+    la.upsert(&sb, usd(1, 26.0)).unwrap();
+    la.upsert(&sb, usd(2, 0.0)).unwrap();
+    la.add_payout("two_accts", payout(2, 12.0, "USD")).unwrap();
+    la.add_payout("two_accts", payout(2, 17.0, "USD")).unwrap();
+    la.add_payout("two_accts", payout(2, 26.0, "USD")).unwrap();
+    let got_a = la.report("two_accts", 2).total.accrued_usd.unwrap_or(0.0);
+    assert!(
+        (got_a - 3.0).abs() < 1e-9,
+        "two-account exact-date counterexample should show 3.00, got {got_a}"
+    );
+
+    // Counterexample B (late payout pushes another payout onto another drop, zero earned):
+    // A falls 7 on day 4; B falls 11 on day 3 and 9 on day 4.
+    // Payouts: 11 dated day 4 (late), 9 dated day 4 (exact), 7 dated day 5 (late).
+    // 11 takes B's -9 (+2), 9 takes A's -7 (+2), 7 unassigned -> 4.00 (> 25% of 11, <= 25% of 11+9).
+    let mut lb = Ledger::account_mapping();
+    let sa = stream("late_push", "server", uuids[0]);
+    let sb = stream("late_push", "server", uuids[1]);
+    lb.upsert(&sa, usd(3, 7.0)).unwrap();
+    lb.upsert(&sa, usd(4, 0.0)).unwrap();
+    lb.upsert(&sb, usd(2, 20.0)).unwrap();
+    lb.upsert(&sb, usd(3, 9.0)).unwrap();
+    lb.upsert(&sb, usd(4, 0.0)).unwrap();
+    lb.add_payout("late_push", payout(4, 11.0, "USD")).unwrap();
+    lb.add_payout("late_push", payout(4, 9.0, "USD")).unwrap();
+    lb.add_payout("late_push", payout(5, 7.0, "USD")).unwrap();
+    let got_b = lb.report("late_push", 5).total.accrued_usd.unwrap_or(0.0);
+    assert!(
+        (got_b - 4.0).abs() < 1e-9,
+        "late-push counterexample should show 4.00, got {got_b}"
+    );
+    assert!(got_b <= 0.25 * (11.0 + 9.0) + 1e-9);
+}
+
+#[test]
 fn independent_brute_force_check_exact_and_late_payouts() {
-    // Independent ground-truth generator checking the three explicit k=0.75 invariants:
-    // 1) Exact payout dates: shown <= real_earned + rounding.
-    // 2) Late payout dates (0..=5 days late): shown <= real_earned + 0.25 * sum(colliding_late_payouts) + rounding,
-    //    where a late payout collides only if some account had a drop >= 0.75 * payout on its recorded date.
-    // 3) >25% of a payout earned inside its own step: not counted (shown < real_earned).
+    // Independent ground-truth generator checking the real k=0.75 invariants:
+    // 1) Single account with exact payout dates (both zero-income and positive-income,
+    //    including up to two payouts in one step): shown <= real_earned + rounding.
+    // 2) Multi-account exact dates and late dates (0..=5 days late, both zero-income and
+    //    positive-income, including two payouts in one step): shown <= real_earned +
+    //    0.25 * sum(payouts eligible for any covering drop >= 0.75 * payout) + rounding.
+    //    Lowering the threshold to 0.50 fails this check deterministically on zero-income trials.
+    // 3) >25% of a payout earned inside its own step: not counted (0.00).
     let mut rng = Rng(0xB417_F04C_E075_0001);
     let uuids = [
         Some("00000000-0000-4000-8000-000000000001"),
         Some("00000000-0000-4000-8000-000000000002"),
         Some("00000000-0000-4000-8000-000000000003"),
     ];
+
+    // Run six regimes: zero-income (no positive earnings to mask overstatement) and
+    // positive-income, across single-account exact dates, multi-account exact dates,
+    // and multi-account late dates (up to 5 days late), including two payouts in one step.
+    let regimes = [
+        (1_usize, 0_i64, false, "single_exact_zero_income"),
+        (1_usize, 0_i64, true, "single_exact_with_income"),
+        (3_usize, 0_i64, false, "multi_exact_zero_income"),
+        (3_usize, 0_i64, true, "multi_exact_with_income"),
+        (3_usize, 5_i64, false, "multi_late_zero_income"),
+        (3_usize, 5_i64, true, "multi_late_with_income"),
+    ];
+    for (max_accts, late_max, with_income, label) in regimes {
+        for trial in 0..250 {
+            let acct_count = if max_accts == 1 {
+                1
+            } else {
+                2 + rng.range(max_accts - 1)
+            };
+            let mut ledger = Ledger::account_mapping();
+            let mut real_earned = 0.0_f64;
+            let mut all_steps: Vec<(i64, i64, f64)> = Vec::new();
+            let mut payouts_seen: Vec<(i64, f64)> = Vec::new();
+
+            for &uuid in uuids.iter().take(acct_count) {
+                let s = stream("bf", "server", uuid);
+                let mut bal = 20.0 + rng.cents(4000);
+                let mut day = 1_i64;
+                ledger.upsert(&s, usd(day, bal)).unwrap();
+
+                let steps = 4 + rng.range(6);
+                for _ in 0..steps {
+                    let prev_day = day;
+                    let prev_bal = bal;
+                    let gap = 1 + rng.range(3) as i64;
+                    for offset in 1..=gap {
+                        let d = prev_day + offset;
+                        if with_income {
+                            let earn = rng.cents(200);
+                            bal += earn;
+                            real_earned += earn;
+                        }
+                        // Occasional unrecorded drop (small dip or 50-70% balance drop)
+                        // to stress the 75% threshold when a late/other payout lands on it.
+                        if bal > 6.0 && rng.range(8) == 0 {
+                            let dip = 1.0 + rng.cents(500).min(bal - 1.0);
+                            bal = (bal - dip).max(0.0);
+                        }
+                        // Allow up to two payouts inside the same reading step.
+                        let payout_slots = if rng.range(4) == 0 { 2 } else { 1 };
+                        for _ in 0..payout_slots {
+                            if bal >= 5.0 && rng.range(3) == 0 {
+                                let max_c = ((bal * 100.0).floor() as u64).min(2000);
+                                let p = (5.0 + rng.cents(max_c.saturating_sub(500))).min(bal);
+                                bal = (bal - p).max(0.0);
+                                let delay = if late_max == 0 {
+                                    0
+                                } else {
+                                    rng.range((late_max + 1) as usize) as i64
+                                };
+                                let rec_day = d + delay;
+                                ledger.add_payout("bf", payout(rec_day, p, "USD")).unwrap();
+                                payouts_seen.push((rec_day, p));
+                            }
+                        }
+                    }
+                    day = prev_day + gap;
+                    ledger.upsert(&s, usd(day, bal)).unwrap();
+                    if bal < prev_bal {
+                        all_steps.push((prev_day, day, prev_bal - bal));
+                    }
+                }
+            }
+
+            let max_day = all_steps
+                .iter()
+                .map(|s| s.1)
+                .chain(payouts_seen.iter().map(|p| p.0))
+                .max()
+                .unwrap_or(1)
+                + 1;
+            let report = ledger.report("bf", max_day);
+            let shown = report.total.accrued_usd.unwrap_or(0.0);
+
+            if acct_count == 1 && late_max == 0 {
+                assert!(
+                    shown <= real_earned + 1e-6,
+                    "{label} trial {trial}: shown {shown} > real_earned {real_earned}"
+                );
+            } else {
+                // Every payout assigned under k=0.75 requires a covering drop >= 0.75 * amt,
+                // so it can add at most 0.25 * amt in excess of real earnings.
+                let assigned_cap: f64 = payouts_seen
+                    .iter()
+                    .filter(|&&(rec_day, amt)| {
+                        all_steps.iter().any(|&(since, end, drop)| {
+                            since < rec_day && rec_day <= end && drop + 1e-9 >= 0.75 * amt
+                        })
+                    })
+                    .map(|&(_, amt)| 0.25 * amt)
+                    .sum();
+                assert!(
+                    shown <= real_earned + assigned_cap + 1e-6,
+                    "{label} trial {trial}: shown {shown} > real_earned {real_earned} + cap {assigned_cap}"
+                );
+            }
+        }
+    }
 
     // Invariant 3 (deterministic boundary): earn 3.00 and pay out 10.00 on the same step
     // (10.00 -> 3.00, drop 7.00 < 0.75 * 10 = 7.50, i.e. 30% > 25% earned in its own step).
@@ -811,97 +971,5 @@ fn independent_brute_force_check_exact_and_late_payouts() {
             got.abs() < 1e-9,
             ">25% earned inside payout step must not be counted, got {got}"
         );
-    }
-
-    // Invariants 1 & 2 across 400 random short multi-account histories with gaps & small dips.
-    for (late_max, label) in [(0_i64, "exact"), (5_i64, "late_up_to_5d")] {
-        for trial in 0..400 {
-            let acct_count = 1 + rng.range(3);
-            let mut ledger = Ledger::account_mapping();
-            let mut real_earned = 0.0_f64;
-            // Record (since, day, drop) of every emitted step across accounts to identify
-            // which late payouts independently met a >=75% drop on their recorded date.
-            let mut all_steps: Vec<(i64, i64, f64)> = Vec::new();
-            let mut late_payouts: Vec<(i64, f64, bool)> = Vec::new(); // (recorded_day, amt, is_late)
-
-            for &uuid in uuids.iter().take(acct_count) {
-                let s = stream("bf", "server", uuid);
-                let mut bal = 5.0 + rng.cents(2000);
-                let mut day = 1_i64;
-                ledger.upsert(&s, usd(day, bal)).unwrap();
-
-                let steps = 4 + rng.range(8);
-                for _ in 0..steps {
-                    let prev_day = day;
-                    let prev_bal = bal;
-                    let gap = 1 + rng.range(3) as i64;
-                    for offset in 1..=gap {
-                        let d = prev_day + offset;
-                        let earn = rng.cents(200);
-                        bal += earn;
-                        real_earned += earn;
-                        // Occasional small correction dip (0.01..0.25) to stress late-payout guard.
-                        if bal > 0.30 && rng.range(10) == 0 {
-                            let dip = 0.01 + rng.cents(24);
-                            bal = (bal - dip).max(0.0);
-                        }
-                        if bal >= 5.0 && rng.range(5) == 0 {
-                            let max_c = (bal * 100.0).floor() as u64;
-                            let p = (5.0 + rng.cents(max_c.saturating_sub(500))).min(bal);
-                            bal = (bal - p).max(0.0);
-                            let delay = if late_max == 0 {
-                                0
-                            } else {
-                                rng.range((late_max + 1) as usize) as i64
-                            };
-                            let rec_day = d + delay;
-                            ledger.add_payout("bf", payout(rec_day, p, "USD")).unwrap();
-                            // A payout is "late" relative to its true step when rec_day > prev_day + gap.
-                            late_payouts.push((rec_day, p, rec_day > prev_day + gap));
-                        }
-                    }
-                    day = prev_day + gap;
-                    ledger.upsert(&s, usd(day, bal)).unwrap();
-                    if bal < prev_bal {
-                        all_steps.push((prev_day, day, prev_bal - bal));
-                    }
-                }
-            }
-
-            let max_day = all_steps
-                .iter()
-                .map(|s| s.1)
-                .chain(late_payouts.iter().map(|p| p.0))
-                .max()
-                .unwrap_or(1)
-                + 1;
-            let shown = ledger
-                .report("bf", max_day)
-                .total
-                .accrued_usd
-                .unwrap_or(0.0);
-
-            if late_max == 0 {
-                assert!(
-                    shown <= real_earned + 1e-6,
-                    "{label} trial {trial}: shown {shown} > real_earned {real_earned}"
-                );
-            } else {
-                let colliding_cap: f64 = late_payouts
-                    .iter()
-                    .filter(|&&(rec_day, amt, is_late)| {
-                        is_late
-                            && all_steps.iter().any(|&(since, end, drop)| {
-                                since < rec_day && rec_day <= end && drop + 1e-9 >= 0.75 * amt
-                            })
-                    })
-                    .map(|&(_, amt, _)| 0.25 * amt)
-                    .sum();
-                assert!(
-                    shown <= real_earned + colliding_cap + 1e-6,
-                    "{label} trial {trial}: shown {shown} > real_earned {real_earned} + cap {colliding_cap}"
-                );
-            }
-        }
     }
 }

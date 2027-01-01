@@ -6,7 +6,10 @@
 //! - `GET /api/usage` (`app/main.py:13811`)
 //! - `GET /api/fleet/isolation-guide` (`app/main.py:13930`, `app/lan_isolation.py`)
 //! - `GET /api/env-info` (`app/main.py:14991`)
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use axum::{
     Extension, Json, Router,
@@ -451,8 +454,9 @@ fn live_earnings_window(
     today: Day,
     days: Day,
 ) -> Result<LiveEarningsWindow, rusqlite::Error> {
-    let cached = store.with_connection(cashpilot_account_history::load_lenient_cached)?;
-    // Compute outside the shared SQLite connection lock.
+    let step = store.with_connection(cashpilot_account_history::prepare_lenient_cached)?;
+    // Compute reports and filter outside the shared SQLite connection lock.
+    let cached = step.finish();
     let cutoff = today - days.max(1);
     let mut earned = Map::new();
     let mut measured = Vec::new();

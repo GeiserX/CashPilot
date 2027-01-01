@@ -229,6 +229,104 @@ async fn fleet_economics_allocates_payouts_over_full_history_before_windowing() 
 }
 
 #[tokio::test]
+async fn pending_future_account_link_respects_tomorrow_in_summary_breakdown_and_payout_progress() {
+    // Review Finding 1 (Major): two honeygain accounts with 10.00 and 12.00 USD on 2027-01-01
+    // linked with scope `future` (effective 2027-01-02) must still show 22.00 (and change 2.00)
+    // on 2027-01-01 in summary, breakdown, and payout-progress, and switch to 10.00 on 2027-01-02
+    // even when the cache was populated on 2027-01-01.
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    let hash = hash_password("FutureLinkOwner123!").unwrap();
+    let acc_a = "00000000-0000-4000-8000-000000000001";
+    let acc_b = "00000000-0000-4000-8000-000000000002";
+
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO users (username, password, role) VALUES ('owner', ?1, 'owner')",
+            rusqlite::params![hash],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO deployments (slug, container_id, status) VALUES ('honeygain', 'cid-hg', 'running')",
+            [],
+        )
+        .unwrap();
+        for (date, bal, src, acct) in [
+            ("2026-12-31", 10.0, "server", acc_a),
+            ("2026-12-31", 10.0, "desktop", acc_b),
+            ("2027-01-01", 10.0, "server", acc_a),
+            ("2027-01-01", 12.0, "desktop", acc_b),
+        ] {
+            conn.execute(
+                "INSERT INTO earnings (platform, balance, currency, date, source, account_id) \
+                 VALUES ('honeygain', ?1, 'USD', ?2, ?3, ?4)",
+                rusqlite::params![bal, date, src, acct],
+            )
+            .unwrap();
+        }
+        let stream_a: String = conn
+            .query_row(
+                "SELECT id FROM source_accounts WHERE platform='honeygain' AND source='server' AND account_id=?1",
+                [acc_a],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let stream_b: String = conn
+            .query_row(
+                "SELECT id FROM source_accounts WHERE platform='honeygain' AND source='desktop' AND account_id=?1",
+                [acc_b],
+                |r| r.get(0),
+            )
+            .unwrap();
+        conn.execute(
+            "INSERT INTO account_rules (stream, effective, canonical) \
+             VALUES (?1, '2027-01-02', ?1), (?2, '2027-01-02', ?1)",
+            rusqlite::params![&stream_a, &stream_b],
+        )
+        .unwrap();
+    });
+
+    // Today: 2027-01-01 (before the future link takes effect).
+    let day1 = Utc.with_ymd_and_hms(2027, 1, 1, 12, 0, 0).unwrap();
+    let app_day1 = test_routers(store.clone(), day1).ui;
+
+    let summary1 = get_json(&app_day1, "/api/earnings/summary").await;
+    assert_eq!(summary1["total"], json!(22.0), "summary1={summary1}");
+
+    let breakdown1 = get_json(&app_day1, "/api/earnings/breakdown").await;
+    let hg1 = breakdown1
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["platform"] == "honeygain")
+        .expect("honeygain in breakdown");
+    assert_eq!(hg1["balance"], json!(22.0), "hg1={hg1}");
+    assert_eq!(hg1["delta"], json!(2.0), "hg1={hg1}");
+
+    let progress1 = get_json(&app_day1, "/api/services/honeygain/payout-progress").await;
+    assert_eq!(
+        progress1["current_balance"],
+        json!(22.0),
+        "progress1={progress1}"
+    );
+
+    // Tomorrow: 2027-01-02 (same DB, cache already populated on 2027-01-01).
+    let day2 = Utc.with_ymd_and_hms(2027, 1, 2, 12, 0, 0).unwrap();
+    let app_day2 = test_routers(store.clone(), day2).ui;
+
+    let summary2 = get_json(&app_day2, "/api/earnings/summary").await;
+    assert_eq!(summary2["total"], json!(10.0), "summary2={summary2}");
+
+    let progress2 = get_json(&app_day2, "/api/services/honeygain/payout-progress").await;
+    assert_eq!(
+        progress2["current_balance"],
+        json!(10.0),
+        "progress2={progress2}"
+    );
+}
+
+#[tokio::test]
 #[ignore = "3-year 30x3 performance benchmark; run with --ignored --nocapture"]
 async fn bench_three_years_30_services_3_accounts() {
     use std::time::Instant;

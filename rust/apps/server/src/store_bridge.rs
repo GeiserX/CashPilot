@@ -339,7 +339,7 @@ pub(crate) fn load_earnings_snapshot_at_locale(
     let through: Day = now.div_euclid(86_400);
     let (catalog, catalog_source) = crate::live_routes::loaded_catalog();
     let (
-        cached,
+        step,
         cutoff_ledger,
         platforms,
         active_services,
@@ -351,18 +351,22 @@ pub(crate) fn load_earnings_snapshot_at_locale(
         node_platforms,
         node_totals,
     ) = store.with_connection(|conn| {
-        // One read snapshot for the history and its platform list. `load` reuses this
-        // transaction because the connection is no longer in autocommit mode.
+        // One read snapshot for the history and its platform list. `prepare_cached` and `load`
+        // reuse this transaction because the connection is no longer in autocommit mode.
         let snapshot =
             rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Deferred)
                 .ok()?;
-        let cached = cashpilot_account_history::load_cached(&snapshot).ok()?;
-        let cutoff_ledger = if cached.max_day().is_some_and(|d| d > through) {
-            Some(cashpilot_account_history::load(&snapshot).ok()?)
-        } else {
-            None
+        let step = cashpilot_account_history::prepare_cached(&snapshot).ok()?;
+        let platforms: BTreeSet<String> = match &step {
+            cashpilot_account_history::CacheStep::Hit(c) => c.platforms().iter().cloned().collect(),
+            cashpilot_account_history::CacheStep::Miss(p) => p.platforms().clone(),
         };
-        let platforms: BTreeSet<String> = cached.platforms().iter().cloned().collect();
+        let cutoff_ledger = match &step {
+            cashpilot_account_history::CacheStep::Hit(c) if !c.exact_at(through) => {
+                Some(cashpilot_account_history::load(&snapshot).ok()?)
+            }
+            _ => None,
+        };
 
         // Count active (running) services from online workers' heartbeats only
         // (`app/main.py:11486-11490`, `_parse_worker_containers(online_only=True)` at `app/main.py:317-322`).
@@ -481,7 +485,7 @@ pub(crate) fn load_earnings_snapshot_at_locale(
         };
         snapshot.commit().ok()?;
         Some((
-            cached,
+            step,
             cutoff_ledger,
             platforms,
             active,
@@ -649,7 +653,25 @@ pub(crate) fn load_earnings_snapshot_at_locale(
         EarningsSnapshot::from_mapped_ledger(&ledger, &platform_refs, through, ctx)
             .ok()
             .map(Arc::new)
+    } else if !step.exact_at(through) {
+        match step {
+            cashpilot_account_history::CacheStep::Miss(pending) => {
+                let platform_refs: Vec<&str> = platforms.iter().map(String::as_str).collect();
+                let snap = EarningsSnapshot::from_mapped_ledger(
+                    pending.ledger(),
+                    &platform_refs,
+                    through,
+                    ctx,
+                )
+                .ok()
+                .map(Arc::new);
+                let _ = pending.finish();
+                snap
+            }
+            cashpilot_account_history::CacheStep::Hit(_) => None,
+        }
     } else {
+        let cached = step.finish();
         EarningsSnapshot::from_mapped_compact_reports(cached.iter(), through, ctx)
             .ok()
             .map(Arc::new)

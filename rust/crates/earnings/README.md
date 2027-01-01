@@ -46,10 +46,19 @@ history, a payout recorded later can change an older month.
   multiple accounts or sources never double-count one payout, and native
   and USD figures always credit the same account.
 - Limits of the 75% drop rule:
-  - Payout dated on the right step: the shown total is never above the real one.
-  - Payout dated late: it is normally not counted. Only when another drop of
-    at least 75% of it falls on that date can the total be too high, by at
-    most 25% of that payout.
+  - Single account with payouts dated on the right step: the shown total is
+    never above the real one.
+  - Multiple accounts paid in the same step: greedy largest-first assignment
+    can pair a payout with the wrong dropping account (for example, account A
+    drops 29 with payouts 12 and 17 while account B drops 26 with payout 26,
+    nothing earned, showing 3.00).
+  - Payout dated late: it is normally not counted. When another drop of at
+    least 75% of it falls on that date, it can be assigned there and even push
+    another payout onto a different drop (for example, A falls 7 on day 4, B
+    falls 11 on day 3 and 9 on day 4, with 11 dated day 4 and 7 dated day 5,
+    showing 4.00 with nothing earned). Across all cases (multi-account or late
+    dates), the extra gain is at most 25% of each assigned payout, not only of
+    each late payout.
   - More than 25% of a payout earned inside its own step (including a small
     payout on a rising day, e.g. 0.30 paid on a 0.50 day): not counted, so
     the total is too low.

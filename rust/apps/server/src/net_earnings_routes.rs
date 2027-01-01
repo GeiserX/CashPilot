@@ -134,13 +134,13 @@ fn build_net_snapshot(
     let through = now_day(fixed_now);
     let since = through - window_days;
 
-    let (cached, config, external_slugs, rows) =
+    let (step, config, external_slugs, rows) =
         store.with_connection(|conn| -> Result<_, HistoryError> {
             let tx = rusqlite::Transaction::new_unchecked(
                 conn,
                 rusqlite::TransactionBehavior::Deferred,
             )?;
-            let cached = cashpilot_account_history::load_cached(&tx)?;
+            let step = cashpilot_account_history::prepare_cached(&tx)?;
             let config = {
                 let mut stmt = tx.prepare("SELECT key, value FROM config")?;
                 stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
@@ -154,10 +154,11 @@ fn build_net_snapshot(
             };
             let rows = crate::placement::list_workers_read(&tx)?;
             tx.commit()?;
-            Ok((cached, config, external_slugs, rows))
+            Ok((step, config, external_slugs, rows))
         })?;
 
-    // Compute outside the shared SQLite connection lock.
+    // Compute reports and filter outside the shared SQLite connection lock.
+    let cached = step.finish();
     let mut earned = BTreeMap::new();
     for (platform, report) in cached.iter() {
         if !report.has_day_in(since, through) {
@@ -412,7 +413,7 @@ async fn get_income_csv(
                 conn,
                 rusqlite::TransactionBehavior::Deferred,
             )?;
-            let cached = cashpilot_account_history::load_cached(&tx)?;
+            let step = cashpilot_account_history::prepare_cached(&tx)?;
 
             let payouts = {
                 let mut stmt = tx.prepare(
@@ -435,12 +436,13 @@ async fn get_income_csv(
                 .collect::<rusqlite::Result<Vec<_>>>()?
             };
             tx.commit()?;
-            Ok((cached, payouts))
+            Ok((step, payouts))
         });
 
-    let Ok((cached, payout_rows)) = loaded else {
+    let Ok((step, payout_rows)) = loaded else {
         return crate::pycompat::internal_server_error();
     };
+    let cached = step.finish();
 
     // Materialize only the requested window's export steps from the single cached
     // full-history report, outside the DB lock and without caching per end date.
