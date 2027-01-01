@@ -167,7 +167,9 @@ when it wrote the fence, exactly.
   passes. If the link does not go down, the guest stays off and the status
   says so.
 - When the host's addresses or your public IP change, the guard cuts the link,
-  writes the new fence and reconnects. This takes well under a second.
+  writes the new fence and reconnects. This usually takes a second or two. The
+  guest stays cut off for as long as the guard looks up your public IP, which
+  takes up to 5 seconds for each address it asks.
 - The guard looks up your public IP every 2 minutes. If every lookup fails, the
   guard does not connect the guest until one works. The address may have
   changed, and the fence cannot drop an address it does not know. At boot the guest still
@@ -359,9 +361,29 @@ goes through `/mnt/user`, so the mover can move it and the guest still finds it.
 
 ## Go back to 4.0.5
 
-Put the script of 4.0.5 back first, then run these steps as root.
+Run these steps as root, in this order. The guest can be offline until the last
+step is done.
 
-1. Replace the script with the one of 4.0.5. On Unraid, replace
+1. Stop the guard and wait for a check that still runs. If you skip this, that
+   check can write back what the next steps delete.
+
+   ```bash
+   sudo systemctl stop cashpilot-vm-netwatch.service cashpilot-vm-guard.timer
+   sudo systemctl stop cashpilot-vm-guard.service
+   ```
+
+   A server has no `cashpilot-vm-netwatch.service`. The message that it is not
+   loaded is fine, and the timer stops all the same.
+
+   On Unraid, run this instead:
+
+   ```bash
+   rm -f /boot/config/plugins/dynamix/cashpilot-vm.cron
+   update_cron
+   while pgrep -f 'cashpilot-vm guard' >/dev/null; do sleep 1; done
+   ```
+
+2. Replace the script with the one of 4.0.5. On Unraid, replace
    `/boot/config/cashpilot-vm/cashpilot-vm` with it too, or the next boot brings
    the newer one back.
 
@@ -370,17 +392,21 @@ Put the script of 4.0.5 back first, then run these steps as root.
    sudo install -m 755 cashpilot-vm /usr/local/sbin/cashpilot-vm
    ```
 
-2. Delete the saved copy of the fence. The guard of 4.0.5 writes its own on its
-   next pass. On Unraid, and when you installed with your own `CPVM_HOME`, the
-   file is in another folder: the line `CPVM_HOME=` in the config names it. The
-   config is `/boot/config/cashpilot-vm/config` on Unraid and
-   `/etc/cashpilot-vm/config` elsewhere.
+3. Delete the saved copy of the fence. The guard of 4.0.5 writes its own on its
+   next check. The command reads the folder from the config, so it also works
+   when you installed with your own `CPVM_HOME`.
 
    ```bash
-   sudo rm -f /var/lib/cashpilot-vm/fence.golden
+   sudo bash -c '. /etc/cashpilot-vm/config && rm -fv "${CPVM_HOME:?}/fence.golden"'
    ```
 
-3. Only when the Secure VM was installed for CashPilotClub Desktop: take out the
+   On Unraid, the config is in another folder:
+
+   ```bash
+   bash -c '. /boot/config/cashpilot-vm/config && rm -fv "${CPVM_HOME:?}/fence.golden"'
+   ```
+
+4. Only when the Secure VM was installed for CashPilotClub Desktop: take out the
    firewall chain that 4.0.5 does not know. A server and Unraid do not have it.
 
    ```bash
@@ -398,7 +424,7 @@ Put the script of 4.0.5 back first, then run these steps as root.
    sudo iptables-nft-save -t mangle | grep CPVM-FWD
    ```
 
-4. Not on Unraid: take out the unit that cuts the guest before sleep.
+5. Not on Unraid: take out the unit that cuts the guest before sleep.
 
    ```bash
    sudo systemctl disable --now cashpilot-vm-sleep.service
@@ -406,11 +432,24 @@ Put the script of 4.0.5 back first, then run these steps as root.
    sudo systemctl daemon-reload
    ```
 
-5. Only when the Secure VM was installed for CashPilotClub Desktop: start the
-   network watcher again, so it runs the older script.
+6. Start the guard again. It now runs the older script, and it connects the guest
+   once its check passes. When the Secure VM was installed for CashPilotClub
+   Desktop, start the network watcher first:
 
    ```bash
-   sudo systemctl restart cashpilot-vm-netwatch.service
+   sudo systemctl start cashpilot-vm-netwatch.service
+   ```
+
+   Then, on Desktop and on a server:
+
+   ```bash
+   sudo systemctl start cashpilot-vm-guard.timer cashpilot-vm-guard.service
+   ```
+
+   On Unraid, this puts the guard's cron line back:
+
+   ```bash
+   bash /boot/config/cashpilot-vm/cashpilot-vm unraid-boot
    ```
 
 ## What it costs

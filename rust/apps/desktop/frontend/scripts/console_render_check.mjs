@@ -162,6 +162,7 @@ const table = renderServicesTable({
 const rowOf = (needle) => (table.split("</tr>").find((r) => r.includes(needle)) || "");
 const repocket = rowOf(">Repocket<");
 check("RULE 2: an errored balance is an em dash, never 0.00", repocket.includes("&mdash;") && repocket.includes("no reading") && !/0[.,]00/.test(repocket), repocket);
+check("the service balance still shows the provider error on hover", repocket.includes('title="login rejected"'), repocket);
 const myst = rowOf(">MystNodes<");
 check("RULE 2: an unconverted balance stays native and says so", myst.includes("23.12 MYST") && myst.includes("no rate") && !myst.includes("€"), myst);
 const converted = renderServicesTable({ services, deployments: [dep("mysterium", "running")], earnings: [], breakdown: [item("mysterium", { balance: 23.12, currency: "MYST", balanceDisplay: 1.82 })], displayCurrency: "USD" });
@@ -301,7 +302,13 @@ const earlier = reading("Your earlier version could not read it.", "earlier_vers
 check("a reading that an earlier version could not take offers Retry, not Fix credentials", String(offers(earlier)) === "true,false", JSON.stringify(earlier));
 check("and it does not say that this version could not read it", earlier.why === "Your earlier version could not read it.", earlier.why);
 check("a rejected login offers Retry and Fix credentials", String(offers(reading("401 Unauthorized", "auth"))) === "true,true");
-check("a timeout offers Retry", offers(reading("timed out", "transient"))[0]);
+const refused = "Connection refused (os error 61)";
+for (const error of [refused, "timed out", "HTTP 429", "HTTP 503"]) {
+  const failure = reading(error, "transient");
+  check("a temporary failure explains the retry without exposing the system error",
+    failure.why === "Could not read the Earn.fm balance. Try again shortly." && String(offers(failure)) === "true,false", JSON.stringify(failure));
+}
+check("the error text alone never hides Fix credentials", String(offers(reading(refused, "unknown"))) === "true,true");
 const shapeError = attentionItems({ runtime: runtimeOk, services, deployments: [], earnings: [{ platform: "mysterium", error: "IdlePay blocked the automatic sign-in with a verification check.", errorKind: "shape" }] });
 check("a shape error offers Retry and does not offer Fix credentials",
   shapeError.length === 1 && /data-row-action="collect"/.test(shapeError[0].actions) && !/data-open-service/.test(shapeError[0].actions), JSON.stringify(shapeError));

@@ -20,7 +20,6 @@ tempfile = "3"
 libc = "0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-if-addrs = "0.16"
 socket2 = "0.6"
 
 [dev-dependencies]

@@ -61,15 +61,17 @@ There are two other volumes:
 
 On each host, save your Compose file, any overrides and the hidden `.env`
 beside it. Neither `/data` backup holds these settings. Run this in the folder
-that holds the Compose file:
+that holds the Compose file. If that file has another name, such as
+`docker-compose.worker.yml` or `compose.yaml`, put the name in the first line:
 
 ```bash
+COMPOSE=docker-compose.yml
 ( umask 077
-[ -f docker-compose.yml ] || [ -f docker-compose.fleet.yml ] || [ -f docker-compose.worker.yml ] || { echo "No Compose file here. Go to the folder that holds it first." >&2; exit 1; }
+[ -f "$COMPOSE" ] || { echo "$COMPOSE is not in this folder. Go to the folder that holds it, or set COMPOSE to the name of your file." >&2; exit 1; }
 dir="$HOME/cashpilot-settings-$(date +%Y%m%d-%H%M%S)"
 mkdir "$dir" || exit 1
-for file in docker-compose.yml docker-compose.fleet.yml docker-compose.worker.yml docker-compose.override.yml .env; do
-  [ ! -f "$file" ] || { cp "$file" "$dir/$file" && chmod 600 "$dir/$file"; } || exit 1
+for file in "$COMPOSE" docker-compose.fleet.yml docker-compose.worker.yml docker-compose.override.yml .env; do
+  [ ! -f "$file" ] || { cp "$file" "$dir/" && chmod 600 "$dir/${file##*/}"; } || exit 1
 done
 echo "Saved in $dir" && ls -la "$dir" )
 ```
@@ -77,8 +79,8 @@ echo "Saved in $dir" && ls -la "$dir" )
 The copy goes into a new folder in your home folder, with the date and time in
 its name. A second copy does not touch the first one. `.env` can hold your keys,
 so only you can open the folder, and every file in it has mode 600. Keep an
-encrypted copy on another machine. If your Compose files have other names, or if
-you keep secrets in separate files, copy those into the same folder yourself.
+encrypted copy on another machine. If you have more Compose files with other
+names, or keep secrets in separate files, copy those into the same folder yourself.
 
 For example, if you use `CASHPILOT_UI_PORT=8088`, losing `.env` puts the
 dashboard back on port 8080. Restore the files together **before** running
@@ -230,7 +232,8 @@ The block below puts everything that matters into one new directory, with the
 date and time in its name:
 
 - It never replaces or deletes an earlier backup. If a directory with the same
-  name exists, the block says so and stops before it touches `cashpilot-ui`.
+  name exists, the block says so and stops before it touches `cashpilot-ui`. It
+  checks again after it has the lock, in case another backup just finished.
 - It builds the set in a `.part` directory, which gets its final name only when
   every copy worked. A `.part` directory that stays behind comes from a failed
   run. It is not a backup, but it can hold keys, so delete it.
@@ -269,7 +272,12 @@ named `#`. The only comments sit inside the scripts that run in the container.
 ```bash
 OUT="cashpilot-backup-$(date +%Y%m%d-%H%M%S)"
 ( umask 077 &&
-{ { [ ! -e "$OUT" ] && [ ! -e "$OUT.part" ]; } || { echo "$OUT or $OUT.part already exists. Nothing was changed. Set OUT to another name." >&2; exit 1; }; } &&
+new_out() {
+  [ ! -e "$OUT" ] && [ ! -e "$OUT.part" ] && return 0
+  echo "$OUT or $OUT.part already exists. Nothing was changed. Set OUT to another name." >&2
+  return 1
+} &&
+new_out &&
 cp_opt() {
   err=$(docker cp "$1" "$2" 2>&1) && return 0
   case "$err" in
@@ -306,7 +314,7 @@ unlock() {
 } &&
 trap 'unlock || exit 1' EXIT &&
 { ui_lock 'mkdir /data/.restore.lock && mkdir "/data/.restore.lock/$LOCK_ID"' || { lock_help; exit 1; }; } &&
-mkdir "$OUT.part" &&
+new_out && mkdir "$OUT.part" &&
 { { docker stop cashpilot-ui >/dev/null || { for i in 1 2 3 4 5; do docker stop cashpilot-ui >/dev/null && break; done; false; }; } &&
   ( docker cp cashpilot-ui:/data/cashpilot.db "$OUT.part/cashpilot.db" &&
     cp_opt cashpilot-ui:/data/cashpilot.db-wal "$OUT.part/cashpilot.db-wal" \

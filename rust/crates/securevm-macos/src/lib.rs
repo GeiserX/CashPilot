@@ -30,6 +30,8 @@ pub mod status;
 mod fake;
 #[cfg(all(test, unix))]
 mod guard_tests;
+#[cfg(all(test, unix))]
+mod pf_leftover_tests;
 
 pub use cli::{macvm_main, main_with};
 pub use daemon::{DErr, Daemon};

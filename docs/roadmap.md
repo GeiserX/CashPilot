@@ -52,7 +52,7 @@ Desktop 4.0 has no Secure VM yet, on any host.
 
 - **macOS guests.** [Apple's macOS licence](https://www.apple.com/legal/sla/docs/macOSGoldenGate.pdf) allows macOS only on Apple computers (section 2J). On a Mac that already runs macOS it allows at most two more copies in virtual machines (section 2B). They are for software development, testing, macOS Server or personal, non-commercial use, and not for relay services.
 - **Windows guests.** [Microsoft's Windows 11 licence](https://www.microsoft.com/content/dam/microsoft/usetm/documents/windows/11/oem-%28pre-installed%29/UseTerms_OEM_Windows_11_English.pdf) covers one installation on one device, physical or virtual (section 2). A Windows guest needs a licence of its own.
-- **Providers.** Some providers forbid virtual machines. [EarnApp](https://help.earnapp.com/hc/en-us/articles/10199416541969--Can-I-install-EarnApp-on-Hosting-Services-Virtual-Machines-or-Dockers) is an example. CashPilotClub warns you before you deploy such a service, but it does not stop you. The provider can refuse to pay.
+- **Providers.** Some providers forbid virtual machines. [EarnApp](https://help.earnapp.com/hc/en-us/articles/10199416541969--Can-I-install-EarnApp-on-Hosting-Services-Virtual-Machines-or-Dockers) is an example. CashPilotClub warns you before you deploy such a service, but it does not stop you. The warning does not show if the check before the deploy fails or takes too long. So read the terms of the provider yourself: it can refuse to pay.
 
 ## Later, only if people ask
 

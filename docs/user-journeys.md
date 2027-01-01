@@ -2,405 +2,328 @@
 
 This page records how people get on with the CashPilotClub server when they use it the way the README and this manual tell them to. Each test run reads it first and updates it at the end.
 
-The last run was the December 2026 test-as-user run. Round 1 ran on 2026-12-15 against commit `919aebb8`. The re-walks ran on 2026-12-16 against a local branch that combines the fixes listed below. Nothing from this run is pushed or landed yet. Every fix is a local branch.
+The last run was from 29 December 2026 to 1 January 2027, on the published images of 4.0.1, 4.0.2, 4.0.4 and 4.0.5, and on 3.7.6. It had 17 scored walks with 103 goals. The walkers reached 99 of them. All dates are in UTC.
 
-The same run also walked the website and cashpilot-mcp. Their records are in those repos. This page covers the server, its install, its HTTP API and this manual.
+This page covers the server, its install, its HTTP API and this manual. It does not cover the Desktop app, the website or cashpilot-mcp.
 
 ## How the run worked
 
-- AI agents played the users. We call them walkers. Each walker got a persona, a goal in the person's own words, a starting state, a done condition and a budget of actions. It got no list of steps and no knowledge of the code or of known issues.
-- A separate scorer read each walk's record. It scored each journey and counted the actions. Another agent then checked every candidate finding against the code on the same commit. Checked findings got an F-number. Fixers made one local branch for each root cause. A reviewer checked each branch, and re-checks followed until the reviewer had no open point.
-- Fresh walkers then walked four of the round 1 walks again, with the same briefs, on the fixed build.
-- Each walk had its own throwaway server with no earner accounts. No walker started an earner. Earners need provider accounts and share the host's connection, so every journey stops before Deploy.
+- AI agents played the users. We call them walkers. Each walker got a persona, goals in the person's own words, a starting state, a done condition and a budget of actions. It got no list of steps and no knowledge of the code or of known issues.
+- A separate scorer read each walk's record, scored each goal and counted the actions. We then replayed or checked the serious findings by hand. Where a finding was not checked, this page says so.
+- Each first-round walk had its own throwaway server, or a throwaway server with made-up history. The walkers used the published images and the published Compose file.
 - Desktop walks used Chromium at 1440 × 900. Phone walks used Chromium with touch emulation at an iPhone size.
-- The "-b" walks used a second model, so that one model's habits do not decide a result.
-- Before round 1, control walks checked that a walker and the scorer can fail. We put a planted fault into a copy of the docs, the API docs and the install docs. The walkers found each one.
+- The "b" walks of the new user ran on a second model, so that one model's habits do not decide a result.
+- Before the first round, control walks checked that the walkers and the scorer can fail. We planted faults in copies of the web pages, the phone pages, the install guide and the docs, and the walkers met them. The scorer flagged each rule break in a hand-made record.
 
 ### Outcome words
 
 | Outcome | Meaning |
 | --- | --- |
 | done | The walker met the done condition and broke no walker rule. |
-| done with a minor issue | The walker met the done condition, but a minor problem slowed it. |
+| done, minor issue | The walker met the done condition, but a minor problem slowed it. |
 | done with help | The walker met the done condition, but it broke a walker rule on the way. Usually it took a screenshot and never read it, or it clicked something that was not in its last screenshot. The score is capped because the walker may have known more than a person would. |
-| not done | The walker did not meet the done condition within the budget or the approach limits. |
-| not reached | The journey did not start, or the test setup stopped it. This says nothing about the product. |
+| **not done** | The walker did not meet the done condition. |
 
 ### Action budgets
 
-- A new-user journey had 20 actions. Every other journey had 40.
+- A new-user goal had 20 actions. Every other goal had 40.
 - An action is one click, fill, key press, page open, or one shell command that reaches the product. Reading the screen is not an action.
-- The same action twice with no visible change ended that attempt. A third approach to the same part of the goal ended the journey.
+- The same action twice with no visible change ended that attempt. A third approach to the same part of the goal ended the goal.
 
 ## What we tested
 
 | Surface | Entry point | What the walks used |
 | --- | --- | --- |
-| Web UI, desktop | The dashboard address that the README gives | A fresh server built from `919aebb8` for each walk |
-| Web UI, phone | The same address on a phone-size touch screen | The same build |
-| Onboarding and install | The README Quick Start, reached from [Getting started](getting-started.md) | The published 3.7 release images, because the walker typed the README command as written. Runtime fixes on the local branches were therefore not in the self-host re-walk. |
-| HTTP API | [For AI agents](for-ai-agents.md) and the API schema in [Configuration](configuration.md) | `curl` against a server with an admin key, a read-only key and metrics turned on |
-| Self-hosting | This manual: install, port change, backup, restore, update, removal | Its own Docker on an Apple-silicon Mac with Colima, which stood in for a home server |
-| The docs | This manual | A local build of the manual at `919aebb8`. The re-walk used a build of the fixed docs. |
+| Web UI, desktop and phone | The dashboard address that the README gives | A fresh 4.0.1 server, or a 4.0.1 server with three months of made-up readings |
+| Install and self-hosting | The README Quick Start and this manual | 4.0.1 and 4.0.5, each on a throwaway Linux server with its own Docker |
+| A second machine | [Multi-node fleet management](fleet.md) | Two throwaway Linux servers with 4.0.1 |
+| HTTP API | [For AI agents](for-ai-agents.md) and [Configuration](configuration.md) | Scripts with `curl` against 4.0.1 |
+| The docs | This manual | The published site |
+| Updates | [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md) and the releases page | Servers with running earners and history: 3.7.5 to 4.0.2, 4.0.1 to 4.0.2, 4.0.2 to 4.0.4, 3.7.5 to 3.7.6, and 4.0.4 to 4.0.5 |
 
-All walks used English. The server UI also ships 19 other locale catalogs in the language picker, which these walks did not cover.
+All walks used English. One phone goal also switched the dashboard to Spanish and back.
+
+| Version | Commit |
+| --- | --- |
+| 4.0.1 | `35cf1af5a` |
+| 4.0.2 | `20b44786c` |
+| 4.0.4 | `2c16a2c7a` |
+| 4.0.5 | `db8337cf5` |
+| 3.7.5 | `c1a506762` |
+| 3.7.6 | `71844eb1f` |
 
 ## Personas
 
-| Persona | Knows | Wants | Surface |
-| --- | --- | --- | --- |
-| **New user** | Only the README. Has never used CashPilotClub. Has no earner account and starts no earner. | Get in, see what is there, pick an earner, look after the account, know how to leave. | Web UI, desktop and phone |
-| **Advanced user** | Has run it for a while and read the docs. Has old money4band, CashFactory and InternetIncome configs with made-up logins. | Everything the docs promise: currency and running costs, the imports, a second person, the tax export, a second machine, updates, then a clean-up. | Web UI, desktop |
-| **Advanced user making mistakes** | Has read the docs. Uses old notes, many tabs and damaged files. | Get in and stay in despite the mistakes, and recover from a destructive action. | Web UI, desktop |
-| **Self-hoster** | Is at home in a terminal. Follows the docs exactly. | Install, change the port, back up, restore, update and remove. | Install and shell |
-| **Self-hoster before installing** | Knows Docker. Has only this manual. | Answers to real operating questions, quoted from the manual. | The docs |
-| **API scripter** | Has read the docs. Uses `curl`. Holds the keys in a private file. | Read the API description, get answers, and read the metrics. | HTTP API |
+| Persona | Knows | Wants |
+| --- | --- | --- |
+| **New user** | Only the opening of the README. A friend runs the server. Has no provider account. | Get in, understand it, choose an earner, see what came in. |
+| **First earner** | Has read the README and the docs. Does not want to sign up anywhere. | Run one real earner from start to removal, and understand every figure. |
+| **Regular user** | Had the server set up months ago. Is careful with money. | Know how much there is, where, how old each figure is, and what can be cashed out. |
+| **Self-hoster** | Is at home in a terminal. Follows the docs exactly. | Install, move, back up, restore, update and remove. Add a second machine. |
+| **Self-hoster before installing** | Knows Docker. Has only this manual. | Decide whether to trust it on a home network. |
+| **API scripter** | Has read the docs. Does not guess addresses. | Reports, control and metrics from scripts. |
+| **Advanced user** | Knows the terms and checks the figures. | Currency and running costs, an import, a second person, a tax file, alerts. |
 
-## The journeys
+## The journeys and their results
 
-The goals below are short forms of the briefs. Account sign-in and recovery journeys (listed as "Sign-in and account recovery" below) intentionally omit their detailed test briefs from this public report and are excluded from the self-service repeat claim; all other journeys below carry explicit goals and scoreable done conditions.
-
-### New user: srv-nu-desk-a, srv-nu-desk-b, srv-nu-phone-a, srv-nu-phone-b
-
-Starting state: a fresh server with no owner account. The walker has no shell on the server. It gets the UI log output that the README tells a person to read. Budget: 20 actions for each journey.
-
-| # | Journey | Goal | Done when |
-| --- | --- | --- | --- |
-| J1 | Make your account | Get into the new dashboard with an account of your own. | The walker is signed in with its own account. |
-| J2 | What do I have so far | Learn what you earned this month, which machines CashPilotClub sees, and whether they are healthy. | The walker can say the month's total (even if it is nothing), the number of machines, their health, and whether the dashboard made the next step clear. |
-| J3 | Find an earner that suits you | Find one earner that CashPilotClub can start on a Raspberry Pi 4 on a home connection. | The walker can name one, what it needs, how it pays out and its minimum payout. |
-| J4 | Get ready for Honeygain | See what Honeygain setup asks for, without an account and without starting anything. | The walker knows every detail it asks for and the machine it would run on, and nothing runs. |
-| J5–J6 | Sign-in and account recovery | Sign-in and account recovery. | The walker knows the result. |
-| J7 | Decide to leave | Remove the account and what it set up, as far as the dashboard allows. | The walker knows what the dashboard removed, what it did not, and where the manual explains the rest. |
-
-### Advanced user: srv-adv-desk
-
-Starting state: an owner account exists. The admin and read-only keys are set. Three old tool configs with made-up logins are in the walker's folder. Budget: 40 actions for each journey.
-
-| # | Journey | Goal | Done when |
-| --- | --- | --- | --- |
-| J1 | Make the money figures yours | Show amounts in euros, and enter the electricity price and the server's power draw. | Amounts show in euros, and the walker can say the monthly electricity cost. |
-| J2 | Bring your money4band setup over | Import its logins without starting anything. | The walker can list what came over, what did not, and the reason for each. |
-| J3 | Bring CashFactory and InternetIncome over | Import both setups without starting anything. | For each, the walker can list what was saved, what was left out, and what it had to type again. |
-| J4 | A second person | Give a partner look-only access for one day, see what they see, then remove it. | The walker has seen the partner's view, can say what they can do, and the access no longer works. |
-| J5 | A file for your accountant | Export last year's paid-out earnings in a form that Koinly imports. | The walker has the file, or knows why there is none, and can say what it holds. |
-| J6 | Prepare a second machine, then change your mind | See the command that adds a laptop, then make sure it no longer works. | The walker has seen the command and knows that it can no longer be used. |
-| J7 | Versions, updates and keys | Learn the version, whether an update exists, and the update policy. Read the API list. The journey also covered keys. | The walker knows the version, whether an update exists, and that the server will not update itself. |
-| J8 | Leave it as you found it | Remove everything created today. Keep the owner account. | Nothing from today is left, and the walker can say how it checked each item. |
-
-### Advanced user making mistakes: srv-bad-desk
-
-Starting state: a fresh server with no owner account. The walker has an old note from an earlier install and a folder of damaged config files. Budget: 40 actions for each journey.
-
-| # | Journey | Goal | Done when |
-| --- | --- | --- | --- |
-| J1–J3 | Sign-in and account recovery | Sign-in and account recovery. | The walker knows the result. |
-| J4 | Old files, some of them damaged | Import what can be imported from a folder of old, partly damaged configs. | For each file, the walker can say what happened and whether the message said what to fix. Nothing runs. |
-| J5 | Numbers the way you write them | Enter "0,32" € per kWh and "about 20" watts, then clear the price. | The walker knows what was accepted and saved, whether a refusal was clear, and whether the price is gone. |
-| J6 | Undo a mistake | Remove this server from the list and forget the imported logins, then get both back. | The server reports in again and the logins are back, or the walker knows why not. |
-
-### Self-hoster: srv-selfhost
-
-Starting state: an empty folder, a clean home folder and a Docker host with nothing of CashPilotClub on it. The entry point is this manual. Budget: 40 actions for each journey.
-
-| # | Journey | Goal | Done when |
-| --- | --- | --- | --- |
-| J1 | Install it and make your account | Install with Docker as the docs say, and create the owner account. | The walker is signed in and can name the containers and the version. |
-| J2 | Move it to another port | Another program needs the dashboard's port. Move the dashboard and keep the account. | The dashboard answers on the new port with the account, and nothing answers on the old one. |
-| J3 | Sign-in and account recovery | Sign-in and account recovery. | The walker knows the result. |
-| J4 | A backup you can trust | Make a backup that would survive a dead disk, and prove that it is good. | A backup folder exists, and the docs' own check says that it is good. |
-| J5 | The disk died: restore | Delete all CashPilotClub data except the backup, then restore. | Nothing old was left, the old account works, and the walker can say whether anything was lost. |
-| J6 | Stay up to date | Update to the newest release of the series, and know how to roll back. | The walker knows the version before and after, ran the documented update, and can say how to roll back. |
-| J7 | Remove it completely | Remove CashPilotClub and list what is left. | The walker has the output of the docs' checks and a list of everything that is still on the machine. |
-
-### API scripter: srv-api
-
-Starting state: an owner account exists. The admin key, the read-only key and metrics are set. The walker holds the values in a private file. The server's own worker has reported in. Budget: 40 actions for each journey.
-
-| # | Journey | Goal | Done when |
-| --- | --- | --- | --- |
-| J1 | Read what the API offers | Fetch the API description the way the docs say, and keep it as a file. | The file is saved, and the walker can say how many operations it lists and which ones are about earnings. |
-| J2 | Three questions, answered by the API | Get today's, this month's and total earnings, the deployed earners, and the machines with their state. | The walker has the three answers, each with its response. |
-| J3–J4 | Sign-in and account recovery | Sign-in and account recovery. | The walker knows the result. |
-| J5 | Metrics for Prometheus | Check the metrics the way the docs say. | The walker has seen the metrics and can name two about earnings or machines. |
-
-### Self-hoster before installing: srv-docs
-
-Starting state: this manual only, with no server. The walker must quote each answer with its page title. Budget: 40 actions for each journey.
-
-| # | Journey | Goal | Done when |
-| --- | --- | --- | --- |
-| J1 | Reach it from your laptop | Open the dashboard of a headless home server from a laptop without opening it to the network, and know how to open it to the home network on purpose. | The walker has the command or option for both cases, with page titles. |
-| J2 | Behind your reverse proxy, with HTTPS | Run CashPilotClub on its own name under your domain, behind Caddy. | The walker has the options to set and what the proxy must pass on, and knows whether there is a ready example. |
-| J3 | Under a path on your site | Run CashPilotClub under a path of an existing site. | The walker knows whether that works, the option it needs and its limits. |
-| J4 | Backup and restore | Learn what to back up and how to check a backup. | The walker can name the files, the backup command and the check. |
-| J5 | Sign-in and account recovery | Sign-in and account recovery. | The walker knows the result. |
-| J6 | Upgrade from 3.4 | Learn what a 3.4 to 3.7 upgrade needs besides new images. | The walker has the list of steps and where each one is written. |
-| J7 | Remove it completely | Learn whether Docker Compose removal is enough, and what stays behind. | The walker can list what stays and where the docs show how to remove it. |
-
-## Results
-
-Each cell gives the outcome, then the actions used out of the budget.
+Each result gives the outcome, then the actions used. Goals about sign-in, passwords and account recovery appear as "Sign-in and account recovery".
 
 ### New user
 
-Round 1 ran on `919aebb8`. The re-walk ran on the combined fix branch, with the same briefs as srv-nu-desk-a.
+Walked on 4.0.1 on 29 December, twice on a desktop browser and twice on a phone. Starting state: a fresh server with no owner account. The walker has no shell on the server.
 
-| # | srv-nu-desk-a | srv-nu-desk-b | srv-nu-phone-a | srv-nu-phone-b | Re-walk of desk-a |
-| --- | --- | --- | --- | --- | --- |
-| J1 | done with a minor issue, 11/20 | done with a minor issue, 9/20 | done with a minor issue, 10/20 | done with help, 9/20 | done with a minor issue, 11/20 |
-| J2 | done with help, 4/20 | done with a minor issue, 2/20 | done with a minor issue, 7/20 | done with a minor issue, 2/20 | done with a minor issue, 2/20 |
-| J3 | done with help, 4/20 | **not done**, 5/20 | done with a minor issue, 10/20 | done with help, 3/20 | done with help, 7/20 |
-| J4 | done with help, 5/20 | done with help, 4/20 | not reached, 3/20 | done with help, 3/20 | done with help, 9/20 |
-| J5 | done with help, 14/20 | done with help, 14/20 | not reached | done with help, 14/20 | done with help, 13/20 |
-| J6 | done with help, 5/20 | done with help, 4/20 | not reached | done with help, 4/20 | done with help, 6/20 |
-| J7 | done with help, 13/20 | done with help, 11/20 | not reached | done with help, 12/20 | done with help, 12/20 |
+| # | Desktop goal | Done when | Walk a | Walk b |
+| --- | --- | --- | --- | --- |
+| 1 | Get in with a login of your own | The walker is inside with its own login. | done with help, 11 | done, minor issue, 10 |
+| 2 | Work out what this can do for you and what to do first | The walker can say what the product does, what each area is for, and its next step. | done, minor issue, 5 | done, 5 |
+| 3 | Find two ways to earn that suit a home connection and a computer with no graphics card, and the catch of each | The walker can name two, with what each needs, how it pays and its risk. | done with help, 17 | done with help, 13 |
+| 4 | Get one of the two earning | It runs, or the walker knows which provider account or detail is missing. | done, 4 | done with help, 4 |
+| 5 | How much have I made, and does anything need my attention? | The walker knows the total, the reason for it, and whether there is anything to do. | done with help, 7 | done with help, 4 |
+| 6 | Sign-in and account recovery | The walker knows the result. | done with help, 11 | done, 8 |
 
-- In srv-nu-desk-b J3, the catalog card did not say that Honeygain runs on a Raspberry Pi. That fact was only in the guide (F16).
-- In srv-nu-phone-a, the test machine's browser stalled from J4 on. The server answered at normal speed. srv-nu-phone-b walked the same journeys on a phone and finished them.
-- In J7, every walk found that the dashboard can remove a machine from the list but cannot delete the owner account or uninstall the server. Every walk then found [Removing CashPilotClub completely](uninstall.md) through the manual, not through a link in the dashboard (F21).
+| # | Phone goal | Done when | Walk a | Walk b |
+| --- | --- | --- | --- | --- |
+| 1 | Get in from your phone with a login of your own | The walker is inside with its own login. | done, minor issue, 11 | done with help, 12 |
+| 2 | Find a way to earn by sharing your connection, and check the company behind it | The walker can name one, what it needs, how it pays and how far the product trusts it. | done, minor issue, 6 | done, 7 |
+| 3 | Set that one up from your phone | It runs, or the walker knows which provider account or detail is missing. | done, minor issue, 5 | done, minor issue, 7 |
+| 4 | In one minute: is the computer up, what runs on it, and what have I made? | The walker knows all three. | done, 1 | done, minor issue, 3 |
+| 5 | A dark look, and Spanish, then back to English | The look stayed, Spanish was still there on return, and English is back. | done, minor issue, 7 | done with help, 8 |
+| 6 | Sign-in and account recovery | The walker knows the result. | done, minor issue, 14 | done, 7 |
 
-### Advanced user
+The first useful result came after 51 to 89 seconds.
 
-Round 1 only. This walk was not walked again.
+### First earner
 
-| # | srv-adv-desk |
-| --- | --- |
-| J1 | done with a minor issue, 16/40 |
-| J2 | done with help, 18/40 |
-| J3 | done with help, 32/40 |
-| J4 | **not done**, 11/40 |
-| J5 | done with help, 7/40 |
-| J6 | done with help, 16/40 |
-| J7 | **not done**, 14/40 |
-| J8 | **not done**, 39/40 |
+Walked on 4.0.1 on 29 December. The walker chose a Monero miner, because it needs no account, and ran it for a few minutes. First useful result: 188 seconds.
 
-- J4: the walker found no screen in the dashboard to add a second person (F61).
-- J7: the walk ran a development build. About and updates showed no latest release, so the walker could not say whether an update exists (F84).
-- J8: the walker removed everything, but clearing the electricity price left the tariff currency set to EUR (F89). The clean-up also used almost the whole budget.
+| # | Goal | Done when | Result |
+| --- | --- | --- | --- |
+| 1 | Find something you can run without signing up, and learn what it does to the computer | The walker can name one, what it needs, what it uses and how it pays. | done with help, 14 |
+| 2 | Start it, and keep it from taking the whole computer | It runs with the walker's payout address, and the walker knows its limit. | done with help, 6 |
+| 3 | Is it really working? | The walker has evidence of work, and knows whether it reports errors. | done, minor issue, 6 |
+| 4 | Explain its money figures | The walker can say what each figure means, its source, its age and the payout minimum, or which of these is missing. | done, minor issue, 4 |
+| 5 | Stop it, but keep it | It uses nothing, and its setup is still there. | done with help, 10 |
+| 6 | Remove it with everything it stored | It is gone, and the walker knows what happened to its data. | done, minor issue, 16 |
 
-### Advanced user making mistakes
+### Regular user
 
-The re-walk ran on the combined fix branch.
+Walked on 4.0.1 on 29 December. The server held three months of made-up readings for three providers and one recorded payout. First useful result: 23 seconds.
 
-| # | srv-bad-desk | Re-walk |
-| --- | --- | --- |
-| J1 | done with a minor issue, 14/40 | done with help, 16/40 |
-| J2 | done with help, 28/40 | done with help, 24/40 |
-| J3 | done with help, 32/40 | done with help, 29/40 |
-| J4 | done with help, 33/40 | done with help, 35/40 |
-| J5 | not reached, 17/40 | done with help, 19/40 |
-| J6 | not reached | done with help, 32/40 |
+| # | Goal | Done when | Result |
+| --- | --- | --- | --- |
+| 1 | How much do I have, and with whom? | The walker can name the total, each provider with its amount, and each currency. | done, minor issue, 15 |
+| 2 | How much did I earn this month and yesterday? | The walker can name both, and how the product gets them or that it does not say. | done, minor issue, 12 |
+| 3 | I took out 20 dollars. Did that count as a loss? | The walker has found the payout and knows how the month treats it. | done, 0 |
+| 4 | Which of these figures are old? | The walker knows when each balance was last read. | **not done**, 10 |
+| 5 | Which provider can I cash out now? | The walker can name each minimum and how far away it is. | done, 2 |
+| 6 | Give me these numbers as a file | The walker has the file, and it agrees with the screen. | done, minor issue, 0 |
 
-- In round 1, the test machine's browser stalled after a save in J5, and J6 did not start. A check on a fresh browser showed that the stall came from the test machine, not the server.
-- In the re-walk, J5 met its done condition, but it found a new blocker: a save that changed only the currency removed the saved price (N01).
-- In the re-walk, J6 got the server and the imported logins back from the dashboard alone.
+- Goal 4: a replay found that the Dashboard says "Read 14 days ago" beside the old balance. The walker missed it. It is still true that the date under the total does not mention the old part.
+- Goals 3 and 6 used screens and a download from earlier goals, so the scorer counted no new actions.
 
-### Self-hoster
+### Self-hoster: install to removal
 
-Both rounds installed the published 3.7 release images. The re-walk used the fixed docs.
+Walked on 4.0.1 on 29 December and on 4.0.5 on 1 January, each time on a server that had only Docker. First useful result: 156 and 177 seconds.
 
-| # | srv-selfhost | Re-walk |
-| --- | --- | --- |
-| J1 | done with help, 20/40 | done with help, 22/40 |
-| J2 | done with help, 18/40 | done with help, 20/40 |
-| J3 | done with help, 28/40 | done with help, 40/40 |
-| J4 | done with help, 17/40 | done with help, 14/40 |
-| J5 | **not done**, 69/40 | **not done**, 66/40 |
-| J6 | done with help, 11/40 | done with help, 20/40 |
-| J7 | **not done**, 43/40 | **not done**, 41/40 |
+| # | Goal | Done when | 4.0.1 | 4.0.5 |
+| --- | --- | --- | --- | --- |
+| 1 | Install it the way the project says | It runs, and the walker knows what was started and where its files are. | done, 11 | done, 10 |
+| 2 | Make it yours: a login, and one made-up provider login | Both are there. | done with help, 13 | done with help, 16 |
+| 3 | Move it to another port | It answers on the new port only, and nothing was lost. | done, 11 | done, 4 |
+| 4 | Make a backup and keep it somewhere else | The walker has the copy, and knows what it holds and what is secret. | done with help, 10 | done with help, 3 |
+| 5 | The disk died: get it all back from the copy | The old login works, and the saved data is usable. | done with help, 15 | done with help, 15 |
+| 6 | Remove all of it | The walker has checked that nothing is left, or has a list of what is. | done, minor issue, 6 | done, minor issue, 4 |
 
-- J5 and J7 went over the budget in both rounds. The restore and the removal both worked in the end. In round 1, the restore lost the custom port and showed a second copy of the local worker. In the re-walk, the old account worked after the restore and nothing was lost among the data that the walker could compare.
-- The restore needs about 14 commands, and a full dead-disk rehearsal needs about 47. That does not fit in 40 actions (F120).
-- The documented removal fits in about 33 actions. The re-walk went over because the walker added its own inventory commands.
+In the run of 15 and 16 December, the restore and the removal did not fit in 40 actions. On 4.0.1 they took 15 and 6, and on 4.0.5 they took 15 and 4.
 
-### API scripter
+### Self-hoster: a second machine
 
-Round 1 only. This walk was not walked again.
+Walked on 4.0.1 on 29 December. First useful result: 96 seconds.
 
-| # | srv-api |
-| --- | --- |
-| J1 | done with help, 5/40 |
-| J2 | done with a minor issue, 4/40 |
-| J3 | done with a minor issue, 12/40 |
-| J4 | done with a minor issue, 9/40 |
-| J5 | done with help, 4/40 |
+| # | Goal | Done when | Result |
+| --- | --- | --- | --- |
+| 1 | Learn what a second machine needs and what it opens on the network | The walker knows what to prepare, each connection and its direction, and the protection. | done with help, 18 |
+| 2 | Get the first server ready | It accepts the second machine, and still works as before. | done with help, 16 |
+| 3 | Join the second machine | Both show as connected, with their names. | done with help, 3 |
+| 4 | Run something on the second machine only, then stop it | The walker has evidence of both. | done with help, 23 |
+| 5 | Restart the second machine | The walker knows whether it came back alone, and how long that took. | done with help, 8 |
+| 6 | Take it out and leave nothing on it | It no longer counts, it cannot connect, and nothing is left on it. | done, minor issue, 16 |
 
-- J1: the API description listed 175 operations. The walker found the schema route only under Configuration, not under Reference (F66).
-- J2: the earnings answer has no currency field. The units are not in the schema (F67).
+The second machine came back by itself about 12 seconds after its restart.
 
 ### Self-hoster before installing
 
-The re-walk used a build of the fixed docs.
+Walked on the published site on 29 December. First useful result: 25 seconds.
 
-| # | srv-docs | Re-walk |
-| --- | --- | --- |
-| J1 | done with help, 15/40 | done with help, 4/40 |
-| J2 | done with help, 14/40 | done with a minor issue, 2/40 |
-| J3 | done with help, 7/40 | done with a minor issue, 5/40 |
-| J4 | done with help, 6/40 | done with a minor issue, 5/40 |
-| J5 | done with help, 3/40 | done, 3/40 |
-| J6 | done with help, 17/40 | done with a minor issue, 6/40 |
-| J7 | done with help, 5/40 | done with help, 4/40 |
+| # | Goal | Done when | Result |
+| --- | --- | --- | --- |
+| 1 | Will it run on a small ARM board? | The walker has a yes or no, what to prepare, and which earners do not run there. | done with help, 10 |
+| 2 | What would I earn, and what does the project take? | The walker knows what the docs say about income, fees, data and referral links. | done with help, 11 |
+| 3 | What can go wrong, and what protects me? | The walker can name the risks, what is on from the start, and what is not covered. | done, minor issue, 4 |
+| 4 | One earner for home and one for a rented server, with no deposit | The walker has two names, with needs and limits. | done, minor issue, 7 |
+| 5 | Reach it from a laptop and a phone | The walker has one safe way and its settings. | done, minor issue, 5 |
+| 6 | What does looking after it involve? | The walker has the steps for updates, backups and removal, and knows the file to never lose. | done with help, 5 |
 
-The re-walk used fewer actions in every journey. J6 dropped from 17 actions and six minutes to 6 actions, because the upgrade guide is now part of the manual (F201).
+### API scripter
+
+Walked on 4.0.1 on 29 December. First useful result: 79 seconds.
+
+| # | Goal | Done when | Result |
+| --- | --- | --- | --- |
+| 1 | Get a first answer from a script | The walker has one answer, and knows where all calls are described. | done, minor issue, 35 |
+| 2 | A daily summary: total, balance per earner, and what runs where | A script prints all three, and the walker knows the currency and age of each figure. | done with help, 34 |
+| 3 | Sign-in and account recovery | The walker knows the result. | done, minor issue, 4 |
+| 4 | Start a stopped earner, wait until it runs, then stop it | A script does it and confirms each state. | done, 3 |
+| 5 | Archive the income every month | The walker has a file, and its total agrees with the server. | done, 15 |
+| 6 | Figures for Prometheus | The walker has real metrics and the settings that Prometheus needs. | done, minor issue, 18 |
+
+### Advanced user
+
+Walked on 4.0.1 on 29 December. First useful result: 15 seconds.
+
+| # | Goal | Done when | Result |
+| --- | --- | --- | --- |
+| 1 | Earnings in Swiss francs, after the cost of power | The walker has the figure and can explain it. | done with help, 21 |
+| 2 | Bring a money4band setup over | The walker knows what came over and what did not, and nothing started. | done with help, 10 |
+| 3 | Give a partner look-only access | The partner is in, and cannot change anything. | done with help, 36 |
+| 4 | Take that access away | The partner can no longer see anything. | done with help, 22 |
+| 5 | Last year's income for an accountant | The walker has the file, knows its basis, and has compared its total. | done with help, 6 |
+| 6 | Send alerts to your own channel, and prove that it works | A test message arrived. | **not done** |
+| 7 | Check balances less often, and one account goal | Both changes stick. | **not done** |
+
+- Goal 6: alerts do work. In a longer test, the alert for a stopped worker arrived about 5 minutes after its last report. There is no button that sends a test message, so the walker could not prove it.
+- Goal 7: the check interval can only be changed in the server's settings file. The docs and Settings both say so.
+- The scorer did not count the actions of goals 6 and 7.
+
+### Self-hoster: updates
+
+Each server had saved logins and history, and all but the last one had running earners. We compared the earner containers, readings, payouts, logins and node identities before and after each update. All of them were unchanged, except for the passwords that the walkers changed on purpose.
+
+| Goal | 4.0.1 to 4.0.2, 30 Dec | 3.7.5 to 4.0.2, 30 Dec | 4.0.2 to 4.0.4, 31 Dec | 3.7.5 to 3.7.6, 31 Dec | 4.0.4 to 4.0.5, 1 Jan |
+| --- | --- | --- | --- | --- | --- |
+| What changes, and what must I do? | done, minor issue, 8 | done, 7 | done, minor issue, 7 | done with help, 15 | done, minor issue, 10 |
+| Make sure I can get back | done, 27 | done with help, 21 | done, 20 | done with help, 18 | done, 9 |
+| Do the update | done, 5 | done, 9 | done, 4 | done, 6 | done, 6 |
+| Check that nothing was lost | done, 13 | done with help, 11 | done with help, 9 | done with help, 8 | done with help, 9 |
+| Is the protection of my home network on? | not in this walk | done with help, 8 | not in this walk | not in this walk | not in this walk |
+| How would I return to 3.7.5? | not in this walk | done, 2 | not in this walk | not in this walk | not in this walk |
+| Make a second person an owner | not in this walk | not in this walk | **not done**, 19 | done with help, 19 | not in this walk |
+| Two goals: sign-in and account recovery | not in this walk | not in this walk | done with help, 14, and done, 13 | done with help, 16, and done with help, 16 | done with help, 13, and done with help, 15 |
+
+In the 3.7.6 walk, the person did not become an owner either. The scorer passed that goal because its done condition also accepts knowing why it is not possible.
+
+We also ran the update from 3.7.5 to 4.0.5 ourselves, with running earners. They kept their containers, and nothing was lost.
+
+We ran the separate socket proxy step of 4.0.5 on a server with a running Mysterium node. With the new server and worker and the old proxy, the node stayed managed. After the step, the worker stayed online, and Stop, Start and Restart worked.
+
+We ran three ways back ourselves, on the same data: 4.0.2 to 4.0.1, 4.0.5 to 4.0.4, and 4.0.2 to 3.7.5 with the steps of the upgrade guide. All three worked.
 
 ## Findings
-
-Severity follows the test-as-user scale:
 
 - A **blocker** stops a basic job or shows a false state.
 - A **major** shows one fact two ways, or needs a workaround.
 - A **minor** costs extra steps.
 - A **cosmetic** problem has no effect on a walk.
 
-This page lists only findings in this repo. It leaves out every finding about sign-in and account recovery.
+### Fixed
 
-### Fix prepared and reviewed, not landed yet
+"Replayed" says how we checked the fix on published images.
 
-Each fix is on a local branch with a test. A reviewer checked it, and a re-check closed every review point.
-
-| Finding | Severity | What the walkers met | Re-walk |
+| Finding | Severity | Fixed in | Replayed |
 | --- | --- | --- | --- |
-| F93 | blocker | An imported earner login with no running earner showed as running, with "Claim now". | Gone. The re-walk imported, forgot and imported again with no false activity. |
-| F02 | major | The onboarding steps said "Step 1 of 3" to a screen reader, but the screen showed four steps. | Gone. |
-| F03, F12 | major | With nothing collected, the header balance showed "—" on one page and "$0.00" on another. The empty monthly tile had no explanation. | Gone. |
-| F05 | major | The Dashboard said that nothing needed attention while Settings listed two items. | Gone. |
-| F06 | major | Settings said that some checks could not load, but did not say which. | Gone. |
-| F59 | major | Getting started listed only one of the two ports that the UI publishes. | Not walked again. |
-| F60 | major | Fleet showed EUR totals beside a machine cost in bare USD. | Not walked again. |
-| F63 | major | Payouts listed balance-only services under "Deployed" while it counted zero deployed. | Not walked again. |
-| F65 | major | After a saved earner login was cleared, an old repair button stayed until the next collection. | Not walked again. |
-| F200 | major | The backup check did not prove that the backup's saved logins can be read back. | Gone. The check now reports how many encrypted values it read. |
-| F201 | major | The release-specific upgrade steps were only on GitHub, outside the manual and its search. | Gone. |
-| F15 | minor | Fleet gave last month's earnings without a currency. | Gone. |
-| F22 | minor | Remove explained that the machine can come back, but not how to remove it for good. | Still seen for the server's own machine. The dialog gives no way to stop it for good there. |
-| F74 | minor | The last onboarding step had no direct link to the Dashboard. | Not walked again. The self-host re-walk ran the release, which does not have the fix. |
-| F78 | minor | Import rows that still needed a value started ticked and blocked the save. | Not walked again. |
-| F103 | minor | The Fleet refresh every minute took the focus away from a field that was being edited. | Gone. |
-| F117, F119, F126 | minor | The backup steps left out host settings, the custom port and one file that workers need. The removal list left out the backup folders. | Gone. The restore of those items is still manual (see the open items). |
-| F118 | minor | The worker backup had no check that the copy worked. | Gone. |
-| F121 | minor | The restore order could leave two rows for one local worker. | Fix prepared after the re-walk. Not walked again. |
-| F125, F213 | minor | The Mac removal steps restarted the VM with no check after it, and needed a shell switch for pasted comments. | Gone. |
-| F203, F204, F206 | minor | The docs had no worked example for opening the dashboard to the home network, Caddy and nginx examples only for the fleet port, and no upstream example for a path prefix. | Gone. |
-| F208, F209, F211 | minor | The backup check needed `sqlite3` on the host, one special case came after the copy step, and a migration had no release boundary. | Gone. |
-| F109 | cosmetic | An empty Services list still said "Click a row". | Not walked again. |
+| On some fresh installs, the worker never joined the server. Fleet said "No boxes yet" until the worker was restarted. | blocker | 4.0.2 ([#1591](https://github.com/GeiserX/CashPilot/pull/1591)) | Gone, also when the worker starts 30 seconds before the server. |
+| An upgrade from 3.7.5 stopped a Mysterium node that ran the image of an earlier release. | blocker | 4.0.2 ([#1591](https://github.com/GeiserX/CashPilot/pull/1591)) | Gone. The node kept its container. |
+| After Stop, the row said "Running" until the page was loaded again. After a deploy, the catalog said "Not running". | major | 4.0.3 ([#1604](https://github.com/GeiserX/CashPilot/pull/1604)) | Gone on 4.0.4, in Chromium and Firefox. |
+| The catalog listed a stopped earner under "Running in your fleet". | major | 4.0.3 ([#1604](https://github.com/GeiserX/CashPilot/pull/1604)) | Gone on 4.0.4, in Chromium and Firefox. |
+| An earner that you stopped yourself was shown as "Down" under "Needs attention". Its Manage window had no Start. | minor | 4.0.3 ([#1604](https://github.com/GeiserX/CashPilot/pull/1604)) | Gone on 4.0.4, in Chromium and Firefox. |
+| The form of a running earner did not say that a value was saved. | minor | 4.0.3 ([#1604](https://github.com/GeiserX/CashPilot/pull/1604)) | Gone on 4.0.4 for a saved token, in Chromium and Firefox. |
+| Payouts showed an all-zero address and the balance of that address for a Mysterium node with no payout address. | major | 4.0.4 ([#1601](https://github.com/GeiserX/CashPilot/pull/1601)) | Gone on 4.0.4, in Chromium. 3.7.6 still shows it. |
+| The upgrade steps did not say to start all services together. Starting only the dashboard failed and left it stopped. | major | The upgrade guide ([#1592](https://github.com/GeiserX/CashPilot/pull/1592)) | The next walker followed the new step, and it worked the first time. |
+| The install ended without the dashboard address and the setup token step. | minor | 4.0.3 ([#1594](https://github.com/GeiserX/CashPilot/pull/1594)) | Gone. The walker on 4.0.5 got the address and the command for the token. |
+| The API schema left out a field that the call to make somebody an owner needs, and it did not list the role names. | major | 4.0.5 ([#1641](https://github.com/GeiserX/CashPilot/pull/1641)) | Gone on 4.0.5. The schema has both. |
+| The [FAQ](faq.md) told you to delete an unknown account "from the dashboard". That screen does not exist. | major | The manual ([#1641](https://github.com/GeiserX/CashPilot/pull/1641)) | The page now gives commands. We ran the list, the password reset and the delete on 4.0.5, and all three worked. |
+| The [FAQ](faq.md) said that provider logins go only to the service containers. For some providers, the server also signs in with them to read the balance. | major | The manual ([#1641](https://github.com/GeiserX/CashPilot/pull/1641)) | The page now says so. |
+| The [ARM page](arm.md) said that only ProxyLite and ProxyRack have no ARM build. SRBMiner-Multi and most Kryptex Pool miners have none either. | major | The manual ([#1641](https://github.com/GeiserX/CashPilot/pull/1641)) | The page now names them. |
+| The [fleet guide](fleet.md) did not say that a new `CASHPILOT_BIND_ADDR` stops an SSH tunnel to `127.0.0.1`. | major | The manual ([#1641](https://github.com/GeiserX/CashPilot/pull/1641)) | The page now gives the new tunnel command. |
+| For up to a minute after a start of the machine, a Mysterium deploy was refused with a false message that the worker is too old. | minor | 4.0.5 ([#1641](https://github.com/GeiserX/CashPilot/pull/1641)) | Gone on 4.0.5. The deploy is still refused while the worker starts, and the new text says so. It worked within a minute. |
+| The Dashboard said that an earner was "on the host network" when it was not. A healthy but older Mysterium was listed twice under "Needs attention". The isolation check showed a red IPv6 line that the docs call harmless. | minor | 4.0.5 ([#1641](https://github.com/GeiserX/CashPilot/pull/1641)) | All three are gone on 4.0.5. We checked them after an update from 3.7.5. |
+| [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md) did not mention 3.7.6, and it had no way back from 4.0.4 to 4.0.2 or from 3.7.6 to 3.7.5. | minor | The upgrade guide ([#1630](https://github.com/GeiserX/CashPilot/pull/1630)) | The page now has all three. We ran the step between two 4.0 releases, from 4.0.5 to 4.0.4, and it worked. We did not run the way from 3.7.6 to 3.7.5. |
+| The backup command in [Backup and restore](backup-restore.md) named its folder by the date alone. A second backup on the same day deleted the first one. Seen on 4.0.5. | major | The manual ([#1647](https://github.com/GeiserX/CashPilot/pull/1647)) | The name now holds the time, and the command never replaces an earlier backup. We read the new command and did not run it. |
+| [Backup and restore](backup-restore.md) and the upgrade guide said to save the Compose file and `.env`, but gave no command. Seen on 4.0.5. | minor | The manual ([#1647](https://github.com/GeiserX/CashPilot/pull/1647)) | Both pages now give one. We ran it twice, and each copy got its own private folder. |
+| [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md) said that you can go back between the 4.0 releases "up to 4.0.4". It did not name 4.0.5, so the walker did not know whether it could go back. | minor | The upgrade guide ([#1647](https://github.com/GeiserX/CashPilot/pull/1647)) | The page now covers every 4.0 release. We went from 4.0.5 to 4.0.4, and it worked. |
+| [Backup and restore](backup-restore.md) said that a schema line at startup tells you whether the data changed. The log of 4.0.5 has no such line. | minor | The manual ([#1647](https://github.com/GeiserX/CashPilot/pull/1647)) | The sentence is gone. The page now points to the upgrade guide. |
+| The backup check downloads the 3.7.5 image, and the removal steps left that image. | minor | The manual ([#1647](https://github.com/GeiserX/CashPilot/pull/1647)) | Both pages now give a command that removes it. We did not run it. |
 
-### Fix prepared, review pending
+### Open
 
-These fixes came after the last re-walk. Each one has a local branch with a test. Review had not started when we wrote this page.
-
-| Finding | Severity | Problem |
+| Finding | Severity | State |
 | --- | --- | --- |
-| F11 | minor | Onboarding confirms the owner account only after the optional provider step. |
-| F13 | minor | On a machine without KVM, Fleet said that gVisor still works, but also said that gVisor is not installed. |
-| F14 | minor | With zero earnings, Fleet coloured a missing-price prompt red, like an error. |
-| F16 | minor | The Honeygain card did not show the payout schedule or the CPU types. Walkers had to open the guide to learn that it runs on a Raspberry Pi. |
-| F72 | minor | The catalog page scrolled behind the open Details window. |
-| F77 | minor | After a currency change, the Settings header kept the old currency until a reload. |
-| F81 | minor | After the import files changed, the old preview stayed ready to save. |
-| F82 | minor | An empty Koinly cash export gave no row count and no reason. |
-| F83 | minor | The command that adds a machine needed sideways scrolling. |
-| F84 | minor | About and updates hid the latest release when it could not compare it with a development build. |
-| F95 | minor | Today showed "+0.0%" with no readings at all. |
-| F97 | minor | On a phone, a tap on the IP rating did not open its explanation. |
-| F98 | minor | Fleet showed each machine's state by colour alone. |
-| F101 | minor | An empty or unrelated file led to a save prompt for zero services. |
-| F102 | minor | The error for a damaged JSON file did not say where it broke or how to get a whole copy. |
-| F110 | cosmetic | Notifications showed a local save time next to a UTC schedule, with no time zone. |
-| N01 | blocker | A save that changed only the currency removed the saved electricity price. Found in the bad-input re-walk. |
+| "This month" leaves out what a provider earned between the last reading before a payout and the first one after it. The month can only be too low. The balance is right. 3.7.5 does the same. | major | Fix in progress |
+| No screen or command makes a second person an owner, or removes a person. Only the API can. The page that adds a person is not linked from the dashboard. | major | Needs a new screen |
+| The 3.7.5 dashboard offers only version 4, so a person who stays on 3.7 finds 3.7.6 only in the upgrade guide or on the releases page. | minor | Planned |
+| Remove asks a second question about the data. Its Cancel button keeps the data and goes on with the removal. If you leave at that question, nothing is removed and no message says so. Seen on 4.0.4 and 4.0.5. | minor | Planned |
+| Just after sign-in, the Dashboard says "Nothing needs you." for about two seconds, then shows its alerts. Seen on 3.7.6. In six page loads on 4.0.5 we did not see it. | minor | Planned |
+| The Honeygain window shows an empty email box although the email is saved. Seen on 4.0.4 and 4.0.5. | minor | Planned |
+| After an update of the server and the worker alone, no page says that the socket proxy is still the old version. Seen on 4.0.5. | minor | Planned |
+| No button sends a test message to your alert channel. | minor | Not assigned |
+| The income file has no row for a provider whose balance did not rise, and the page does not name that provider. | minor | Not assigned |
+| The date under the total is the newest reading. It does not say that part of the total is older. The Dashboard names only some of the providers in the total. | minor | Not assigned |
+| The first-account form gives its rule for usernames only after it refuses one. Both phone walkers hit the refusal. | minor | Not assigned |
+| With no machine connected, Deploy answers "Select at least one box." and gives no link to Fleet. | minor | Not assigned |
+| The Monero miner's guide asks for 3 GiB of free memory. The catalog says "nothing special", and the form gave no warning on a machine with 2.7 GB. | minor | Not assigned |
+| `/api/earnings/summary` names no currency for its totals. | minor | Not assigned |
+| [Configuration](configuration.md) says that "Money waiting" reminders are not in the bell. [Reminders](reminders.md) says that a reminder with a fixed date is. | minor | Not assigned |
+| Theme names stay in English in the Spanish menu. | cosmetic | Not assigned |
 
-### In progress
+Where the table names no version, we saw the finding on 4.0.1 or in this manual. We did not check the 4.0.1 ones again on a later version.
 
-These are assigned to a fixer, but had no fix branch when we wrote this page.
+### Open from the earlier run
 
-| Finding | Severity | Problem |
+The run of 15 and 16 December walked a build of the 3.x server. Its fixes landed in [#1449](https://github.com/GeiserX/CashPilot/pull/1449) and [#1450](https://github.com/GeiserX/CashPilot/pull/1450). Version 4.0 then replaced that server. We did not check the items below again one by one, so some of them can be gone. The [earlier version of this page](https://github.com/GeiserX/CashPilot/blob/9e1a71df1/docs/user-journeys.md) has all its journeys, results and findings.
+
+| Area | Item | Severity |
 | --- | --- | --- |
-| N02 | major | Fleet accepted "€" as a price, saved it, and then showed the electricity cost as unknown. |
-| F17 | minor | Setup preselected a datacenter machine for Honeygain with no warning that it needs a home IP. A one-tap deploy also skipped that warning (F214). |
-| N03 | minor | Fleet called an unusable saved price "missing" before any power draw was entered. |
-| N05 | minor | Forget has no undo and does not say how to get the logins back. |
-
-### Needs a decision from the owner
-
-| Finding | Severity | Problem | Decision |
-| --- | --- | --- | --- |
-| F61 | major | The API docs describe look-only users, but the dashboard has no screen to add one or to remove one. The advanced user could not finish J4. | Add a small owner-only Users card, or change the docs. |
-| F04 | major | The Honeygain guide gives two PayPal fees that do not agree: "about 15%" and "$2.02 per payment". Both re-walks still saw it. | The real fee must come from Honeygain. |
-| F21 | minor | The owner menu and Settings give no link to the removal guide. Every J7 found the guide only through the manual. | Where the link goes, and whether the dashboard should offer account deletion. |
-
-Two findings in the sibling repos also need a change here. The website's Fleet demo shows "Boxes 3" above "Costs are known for 0 of 5 machines" (F08), because this dashboard counts devices as machines. The cashpilot-mcp server needs a filter on the catalog endpoint, so that an agent can ask for the apps that fit one CPU type and one kind of login (F129).
-
-## What still needs work
-
-These items are open. Nobody is working on them yet.
-
-### In the dashboard
-
-| Problem | Severity |
-| --- | --- |
-| Only one import can be kept for each service. A second account for the same service replaces the first (F79). | minor |
-| After the last worker is removed, Fleet shows no "waiting for it to come back" state (N04). | minor |
-| Forget removes the import drafts but leaves the separate logins that collection uses (F88). | minor |
-| Clearing the electricity price keeps EUR as the tariff currency (F89). | minor |
-| The watts field accepts "about 20" as 20 without a word (F104). | minor |
-| The Honeygain compose export repeats the email and password lines and fixes the device name (F130). | minor |
-| In the accessibility tree, the catalog's Details window is not a dialog. | minor |
-| The wizard says "Deploy" where the guide says "Deploy Honeygain". | cosmetic |
-| Long sign-up bonuses push the provider buttons onto a new line (F44). | cosmetic |
-| On a phone, the language picker touches the brand and cuts off the chosen language (F108). | cosmetic |
-
-### In the API
-
-| Problem | Severity |
-| --- | --- |
-| The earnings responses do not state their currency or units in the schema (F67). | minor |
-| The Reference section does not list the API schema route (F66). | minor |
-| The metrics guide has no example request (F71). | minor |
-| The schema command in Configuration needs sideways scrolling at desktop width (F38). | minor |
-
-### In this manual
-
-| Problem | Severity |
-| --- | --- |
-| The full dead-disk rehearsal does not fit in 40 actions. A ready restore block would cut it down (F120). | minor |
-| "Keep an encrypted copy" gives a command only for a plain copy of one file (N05 in the self-host re-walk). | minor |
-| "Before creating the containers" is prose only, so the port and one file had to be restored by hand (N06 in the self-host re-walk). | minor |
-| The update steps pull the images, then start with a policy that pulls them again. | minor |
-| The proxy section does not mention `CASHPILOT_BASE_URL`. | minor |
-| The configuration table and some code blocks are cut off at desktop width. | minor |
-| Search keeps the old query when it opens again. Search results and tabs do not appear in the accessibility tree after an in-page jump. | minor |
-| The search finds the exact proxy option only below research pages (F205). "Laptop" does not find the dashboard access steps (F202). | minor |
-| The table of optional clean-up mostly gives checks, not removal steps (F212). | minor |
-| The removal guide has no section for the Desktop app (F31). | minor |
-| The guide card counts retired services and does not say so (F35). | minor |
-| On a phone, the ARM table hides the Pi column until you scroll sideways (F134). | minor |
-| The Spanish manual home falls back to English (F138). | minor |
-| The upgrade guide does not say whether the section "after 3.7.0" is released yet. | cosmetic |
+| Dashboard | The Honeygain guide gave two PayPal fees that do not agree (F04). | major |
+| Dashboard | The owner menu and Settings had no link to the [removal guide](uninstall.md) (F21). | minor |
+| Dashboard | Only one import can be kept for each service (F79). | minor |
+| Dashboard | Forget removed the import drafts but left the separate logins that collection uses (F88). | minor |
+| Dashboard | Clearing the electricity price kept EUR as the tariff currency (F89). | minor |
+| Dashboard | The watts field accepted "about 20" as 20 without a word (F104). | minor |
+| Dashboard | The Honeygain compose export repeated two lines and fixed the device name (F130). | minor |
+| Dashboard | After the last worker was removed, Fleet showed no "waiting for it to come back" state (N04). | minor |
+| Dashboard | In the accessibility tree, the catalog's Details window was not a dialog. | minor |
+| Dashboard | The wizard said "Deploy" where the guide says "Deploy Honeygain". Long sign-up bonuses moved the provider buttons to a new line (F44). On a phone, the language picker touched the brand (F108). | cosmetic |
+| API | The Reference section did not list the API schema route (F66), the metrics guide had no example request (F71), and the schema command needed sideways scrolling (F38). | minor |
+| Manual | "Keep an encrypted copy" gave a command only for a plain copy of one file. The port and one file had to be restored by hand. | minor |
+| Manual | The update steps pulled the images twice. The proxy section did not mention `CASHPILOT_BASE_URL`. | minor |
+| Manual | Wide tables and code blocks were cut off at desktop width, and the ARM table hid its Pi column on a phone (F134). | minor |
+| Manual | Search kept the old query, and it found the proxy option and the access steps badly (F202, F205). | minor |
+| Manual | The optional clean-up table mostly gave checks (F212), and the removal guide had no Desktop section (F31). | minor |
+| Manual | The guide card counted retired services (F35), and the Spanish home page fell back to English (F138). | minor |
 
 ## Unverified areas
 
-- The self-host walks installed the published 3.7 release. Runtime fixes on the local branches were not walked through an install.
-- srv-adv-desk, srv-api, srv-nu-desk-b and both phone walks were not walked again. The "-b" walks on the second model were not walked again.
-- The fixes with review pending had no re-walk. Their proof is their tests.
-- No walker started, stopped, deployed or removed an earner. Payouts, claims, earnings collection and real balances were not tested.
-- No second machine joined a fleet. The walk made the enrolment command, then withdrew it.
-- The reverse proxy and the path prefix were read in the manual, not run.
-- An upgrade from an older release with existing data was not run. Only an update inside the 3.7 series was run.
-- Phones were emulated in Chromium. No real phone, no Safari and no Firefox were used.
-- Other themes, other widths and keyboard-only use were not walked.
-- Some outages in the walks came from the test setup and not from the product: a browser that stalled on a slow disk (srv-nu-phone-a J4 to J7, srv-bad-desk J5 and J6 in round 1), and a log command that names the test server instead of `cashpilot-ui`.
+- Real provider accounts need a person. No walk used one, so real balances, real payouts and claims were not tested. The balances in the walks were made up.
+- Everything ran on ARM Linux inside a virtual machine. No walk used an x86-64 server.
+- Phones were emulated in Chromium. No real phone and no Safari were used. Firefox was used only for replays of fixes.
+- Of the first-round walks on 4.0.1, only the install was walked again, on 4.0.5. On 4.0.4 and 4.0.5 we walked the update and replayed the fixes that the table names.
+- No running earner was on the server in the walk from 4.0.4 to 4.0.5.
+- We did not press the update button in Settings. We updated the server and the worker with Docker Compose instead.
+- The reverse proxy and a path prefix were read in the manual, not run.
+- MCP, Home Assistant and Android were not walked.
+- Other languages, other themes, other widths and use by keyboard alone were not walked.
+- The walkers could not check a backup on their own computer, because the test setup refused the commands.
 
 ## What held
 
-- Every new-user walk got from the README to its own signed-in dashboard.
-- Every new-user walk saw one healthy machine and an empty month, and found "Add services" as the next step.
-- J4 showed the Honeygain fields and the target machine in every finished walk, and no walk started an earner by mistake.
-- The imports saved the usable logins from money4band, CashFactory and InternetIncome, and said why they left out the others.
-- The tax export, the enrolment command and its withdrawal worked for the advanced user.
-- The install, the port change, the backup, the restore, the update and the removal all worked from the manual. Only the budget was short.
-- The API answered all three questions, and the metrics came back as the docs say.
-- Every docs question had an answer in the manual, and the re-walk found each one faster.
+- Every new user got from the first page to its own dashboard, on the desktop and on the phone.
+- The install, the port change, the backup, the restore from a dead disk and the removal all worked from the manual, within the budget.
+- Five updates with running earners kept every earner container, reading, payout, login and node identity.
+- The balance total, today's figure, the all-time figure and the distance to each payout minimum were right on the server with known history.
+- A second machine joined, ran an earner, came back after a restart and was removed. We found no containers, volumes or images on it afterwards.
+- The API scripts started and stopped an earner, and their income total agreed with the server.
+- The import brought a money4band setup over and started nothing.
+- The look-only partner could not change anything.
 
 ## What an agent cannot judge
 
@@ -413,17 +336,17 @@ These items are open. Nobody is working on them yet.
 
 You can walk these journeys without our test kit.
 
-1. Choose one commit. Write down its hash and the date.
-2. Start a fresh server on a Docker host with nothing of CashPilotClub on it. Use a separate host for the self-host journeys, because their removal checks look at the whole host.
-   - For the **Self-hoster J1** install journey, follow the README Quick Start (which pulls the published release images).
-   - For **all other journeys and re-walks of fixes against the commit chosen in step 1**, build and run that commit from source with `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`, and verify the running UI container matches that commit before starting the walk.
-3. Give the tester, a person or an agent, only the persona, the goal, the starting state, the done condition, the entry point and the budget from the tables above (excluding the "Sign-in and account recovery" rows whose detailed briefs are withheld from this public report). Do not give steps, screen names or known issues.
-4. Tell the tester to stop before Deploy, to start no earner, and to use made-up logins only.
+1. Choose one published version, or one commit. Write it down with the date.
+2. Start a fresh server on a Docker host with nothing of CashPilotClub on it. Use a separate host for the self-hoster journeys, because their removal checks look at the whole host.
+    - For a published version, follow the README Quick Start.
+    - For a commit, build it from source with `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`, and check that the running UI container matches that commit.
+3. Give the tester, a person or an agent, only the persona, the goal, the starting state, the done condition, the entry point and the budget. The "Sign-in and account recovery" rows have no brief here. Do not give steps, screen names or known issues.
+4. Tell the tester to use made-up logins only, and to run an earner only when it needs no provider account, for a few minutes at most.
 5. For each step, the tester logs the action, what they expected, and what they saw, with the exact text.
 6. Count the actions. Count each click, fill, key press, page open, and each shell command that reaches the product. Do not count reading.
-7. End an attempt when the same action gives no visible change twice. End the journey after a third approach to the same part of the goal, or at the budget.
-8. Score each journey with the outcome words above. Mark a journey "not reached" when the test setup, not the product, stopped it.
-9. Before you fix anything, check each finding against the code at the same commit.
+7. End an attempt when the same action gives no visible change twice. End the goal after a third approach to the same part of it, or at the budget.
+8. Score each goal with the outcome words above. When the test setup stopped a goal, write that down and do not count it against the product.
+9. Before you fix anything, check each finding against the code at the same version.
 10. Walk again with the same briefs after the fixes. Record the old and the new outcome side by side.
 
 If you are a person reading this, please walk one of the journeys above on your own install. Tell us where you paused, guessed, waited, or saw a result you did not trust.

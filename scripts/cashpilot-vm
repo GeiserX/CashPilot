@@ -688,8 +688,9 @@ ns_ready() {
 link_cut() {
   local rc=0
   if [ "$LINK_LOCKED" != 1 ] && ! link_trylock; then
-    nsx ip link set "$TAP" down 2>/dev/null || true
+    tap_lower_now || true
     cuts_move || true
+    raise_leave
     if ! link_lock; then
       log "the fence lock could not be taken; the guest's link was set down without it"
       return 1
@@ -759,6 +760,40 @@ verdict_leave() {
 verdict_close() {
   [ -z "$VERDICT_FD" ] || exec {VERDICT_FD}>&-
   VERDICT_FD=""
+}
+
+# The raise lock ($RUN_DIR/raise.lock, a free fd), between the fence lock and the verdict
+# lock. A cut that does not wait for the fence lock and a raise exclude each
+# other with it. The raise holds it from its look at the cut count until the
+# link is up. The cut holds it from its proof that the link is down until the
+# count has moved and the result is told, so a raise that waited for it is
+# refused.
+RAISE_FD=""
+raise_enter() {
+  [ -z "$RAISE_FD" ] || return 0
+  if ! { mkdir -p "$RUN_DIR" && exec {RAISE_FD}>"$RUN_DIR/raise.lock" && flock -w "$1" "$RAISE_FD"; }; then
+    raise_leave
+    return 1
+  fi
+}
+raise_leave() {
+  [ -z "$RAISE_FD" ] || exec {RAISE_FD}>&-
+  RAISE_FD=""
+}
+
+# Lowers the link without the fence lock: at once, before any wait, and once
+# more when no raise is under way any more. CUT_TAP is how it then reads. A
+# raise that does not end in 3 s may still come, so CUT_TAP is unreadable then
+# and this fails. The caller tells what it did and then calls raise_leave.
+CUT_TAP=""
+tap_lower_now() {
+  local rc=0
+  nsx ip link set "$TAP" down 2>/dev/null || true
+  raise_enter 3 || rc=1
+  nsx ip link set "$TAP" down 2>/dev/null || true
+  CUT_TAP=$(tap_state)
+  [ "$rc" = 0 ] || CUT_TAP=unreadable
+  return "$rc"
 }
 
 link_cut_once() {
@@ -1189,12 +1224,24 @@ guest_gone() {
 # The raise, by a holder of the fence lock only. It moves the cut count: a
 # proof starts with the tap up, so a raise after its start means the tap went
 # down in between, by a cut that may have left no trace of its own (one made
-# without the lock), and the proof drops its result.
+# without the lock), and the proof drops its result. 2: something else cut the
+# guest since this pass began, so the link stays down. A cut takes up to
+# $CUT_LIMIT s when nothing answers; a raise does not wait that long and fails.
 link_connect() {
+  local rc=0 NSX_LIMIT=5
   link_lock_held || return 1
-  cut_count_bump || return 1
-  nsx ip link set "$TAP" up || return 1
-  CUT_HELD=0
+  raise_enter 5 || return 1
+  if ! cut_count_bump; then
+    rc=1
+  elif ! cuts_current; then
+    rc=2
+  elif nsx ip link set "$TAP" up; then
+    CUT_HELD=0
+  else
+    rc=1
+  fi
+  raise_leave
+  return "$rc"
 }
 
 tap_up() {
@@ -1296,7 +1343,7 @@ guard_connect() {
     link_cut
     return
   fi
-  link_connect || return 1
+  link_connect || return
   if guest_held_down; then link_cut; fi
 }
 
@@ -1756,7 +1803,17 @@ firewalld_saved_trusted() {
 write_guard_state() {
   local rc=0
   if [ "$1" = failed ]; then verdict_enter --anyway; else verdict_enter || return 1; fi
-  if [ "$1" = ok ] && { ! cuts_current || sleep_held || leak_held; }; then rc=2; else guard_state_files "$@" || rc=1; fi
+  if [ "$1" = ok ] && { ! cuts_current || sleep_held || leak_held; }; then
+    rc=2
+  else
+    guard_state_files "$@" || rc=1
+    # A cut that could not wait for this process (--anyway) wrote before it: the
+    # count moved while it held the lock. The old ok is taken back.
+    if [ "$1" = ok ] && ! cuts_current; then
+      guard_state_files failed "the guest was cut off during the check; the guard checks again" "${3:-}" || true
+      rc=2
+    fi
+  fi
   verdict_leave
   return "$rc"
 }
@@ -2015,7 +2072,7 @@ guard_fail() {
 # Order: install lock ($RUN_DIR.install.lock: shared for Start, exclusive for
 # install/remove, always non-blocking) -> start.lock (dynamic fd, non-blocking)
 # -> guard lock (fd 9) -> proof lock (fd 7) -> this one (fd 8) -> launch.lock
-# (dynamic fd) -> verdict lock (innermost, verdict_enter). Install/remove hold the install lock and may then
+# (dynamic fd) -> raise lock (raise_enter) -> verdict lock (innermost, verdict_enter). Install/remove hold the install lock and may then
 # wait on fd 9, fd 7 and fd 8. All waits are bounded, nothing waits for an outer lock
 # while it holds an inner one, and nothing holds fd 8 across a systemctl call
 # that starts a unit which takes it.
@@ -2279,8 +2336,8 @@ guard_raise() {
   if is_desktop && ! guest_held_down && [ "$(tap_state)" != up ]; then
     guard_gen_own || return 1
   fi
-  guard_connect || rc=1
-  if [ "$rc" = 0 ] && ! guest_held_down && ! guard_pass_current; then
+  guard_connect || rc=$?
+  if [ "$rc" = 2 ] || { [ "$rc" = 0 ] && ! guest_held_down && ! guard_pass_current; }; then
     link_cut || return 1
     return 2
   fi
@@ -2342,19 +2399,21 @@ link_down_unconfigured() {
 
 # The cut for a guard that proved nothing, a guard that systemd ended, and a
 # computer that goes to sleep. Nothing comes before it: no lock, no read and no
-# systemd. The link goes down. When that does not read back, the guest is
+# systemd. The link goes down. A raise that is under way ends first or, after
+# 3 s, counts as one that may still come, and none begins before this is told
+# (tap_lower_now). When the link does not read down then, the guest is
 # killed, which needs no network namespace. KILL, not TERM: QEMU ends with 0 on
 # a TERM, and systemd (Restart=on-failure) would leave the guest off for good.
 # Only then the records, from what this already knows.
-# The longest it takes: link down 5+2 s, read back 5+2 s, the processes 2+2 s,
-# the kill 13.5 s, the verdict lock 2 s, two lines in the log 2*(2+2) s and 3 s
-# for the files: 44.5 s. Every systemd limit that ends a caller of this is
+# The longest it takes: link down twice 2*(5+2) s, the raise lock 3 s, read back
+# 5+2 s, the processes 2+2 s, the kill 13.5 s, the verdict lock 2 s, two lines
+# in the log 2*(2+2) s and 3 s for the files: 54.5 s. Every systemd limit that ends a caller of this is
 # longer, and a test adds them up.
-readonly CUT_LIMIT=55
+readonly CUT_LIMIT=60
 guest_cut_now() {
   local NSX_LIMIT=5 PGREP_LIMIT=2 CUT_NOW=1 tap guest=""
-  nsx ip link set "$TAP" down 2>/dev/null || true
-  tap=$(tap_state)
+  tap_lower_now || true
+  tap=$CUT_TAP
   # Until the link reads down, no pass says ok and no guest starts.
   [ "$tap" = down ] || : >"$RUN_DIR/link.stuck" || true
   if [ "$tap" != down ] || ! guest_in_ns; then
@@ -2366,6 +2425,7 @@ guest_cut_now() {
     fi
   fi
   [ "$guest" = unknown ] || cut_tell "$1" "$tap" "$guest"
+  raise_leave
   log "$1; the guest is cut off until a check passes"
   return 0
 }
@@ -2879,7 +2939,8 @@ guard_check() {
 
 # Says ok for the pass. 2 when something cut the guest since the pass began: it
 # checks again. A guest that is held down gets no ok either, and the page says
-# what holds it; that is no failure of the pass.
+# what holds it; that is no failure of the pass. A result that cannot be
+# written is one: what the page shows then is older than the check.
 guard_ok() {
   local rc=0 why=""
   write_guard_state ok "$@" || rc=$?
@@ -2891,7 +2952,12 @@ guard_ok() {
     else
       return 2
     fi
-    write_guard_state failed "$why" || true
+    rc=0
+    write_guard_state failed "$why" || rc=1
+  fi
+  if [ "$rc" != 0 ]; then
+    guard_fail "the guard's result could not be written"
+    return 1
   fi
   write_status || warn "the status for Desktop could not be written"
   return 0
@@ -2957,9 +3023,10 @@ cmd_net_changed() {
   # was, so the next pass finds the change.
   if ! link_trylock; then
     was=$(tap_state)
-    nsx ip link set "$TAP" down 2>/dev/null || true
+    tap_lower_now || true
     # Told at once, so the pass that holds the lock says no ok after this.
-    cut_tell "the network changed" "$(tap_state)" "" "$was"
+    cut_tell "the network changed" "$CUT_TAP" "" "$was"
+    raise_leave
     was=down
     if ! link_lock 2; then
       warn "the fence lock could not be taken; the guest's link was set down without it and the guard checks the new network"
@@ -3042,8 +3109,9 @@ cmd_netwatch_stop() {
   local was NSX_LIMIT=5
   rm -f "$RUN_DIR/net.events"
   was=$(tap_state)
-  nsx ip link set "$TAP" down 2>/dev/null || true
-  cut_tell "the network watcher stopped" "$(tap_state)" "" "$was"
+  tap_lower_now || true
+  cut_tell "the network watcher stopped" "$CUT_TAP" "" "$was"
+  raise_leave
 }
 cmd_netwatch() {
   load_conf || die "not installed"
