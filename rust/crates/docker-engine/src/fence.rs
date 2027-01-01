@@ -14,6 +14,8 @@ use cashpilot_desktop_app::i18n::say;
 use cashpilot_desktop_app::{ContainerError, Settled, StartGate};
 use http::Method;
 use serde_json::{Value, json};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -41,6 +43,8 @@ pub struct OneShot {
     pub patience: Duration,
     /// Whether another process still needs the one that Docker describes like this.
     pub in_use: fn(&Value) -> bool,
+    /// Set right before Docker is asked to start it. Until then it has changed nothing.
+    pub started: Arc<AtomicBool>,
 }
 
 async fn call(
@@ -289,6 +293,7 @@ impl DockerEngine {
         let ran = if cancel.is_cancelled() {
             Err(cancelled())
         } else {
+            one.started.store(true, Ordering::SeqCst);
             let ran = cancel.run_until_cancelled(run(&session, &id, one.limit));
             ran.await.ok_or_else(cancelled).and_then(|ran| ran)
         };

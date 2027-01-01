@@ -59,6 +59,8 @@ use tokio::time::{Instant, Interval, MissedTickBehavior, interval_at};
 /// The names of Go 2.x, in the data folder: what the user stopped and what did not finish there
 /// still counts here.
 const STOPPED_FILE: &str = "fence_gated_stopped";
+/// What the app itself stopped because the LAN fence could not be applied.
+const HELD_FILE: &str = "fence_held";
 const SETTLING_DIR: &str = "image_update_settling";
 /// Which containers do not start by themselves because only proxies may be used.
 const HOLDS_DIR: &str = "direct_holds";
@@ -271,8 +273,9 @@ impl Desktop {
         let engine = &self.parts.docker.engine;
         engine.set_settling_dir(data.join(SETTLING_DIR));
         engine.set_holds_dir(&data.join(HOLDS_DIR));
-        let stopped = &self.parts.fence.gated.stopped;
-        stopped.set_file(data.join(STOPPED_FILE));
+        let gated = &self.parts.fence.gated;
+        gated.stopped.set_file(data.join(STOPPED_FILE));
+        gated.held.set_file(data.join(HELD_FILE));
         self.fleet.open(&opts.app_dir, &opts.hostname);
         self.native.open(&opts.app_dir);
 

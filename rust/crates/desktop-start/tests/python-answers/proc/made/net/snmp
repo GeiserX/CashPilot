@@ -1,0 +1,6 @@
+Ip: Forwarding DefaultTTL
+Ip: 1 64
+Tcp: RtoAlgorithm ActiveOpens PassiveOpens AttemptFails EstabResets CurrEstab
+Tcp: 1 812 27 5 x 41
+Udp: InDatagrams NoPorts OutDatagrams
+Udp: 900 3 1200

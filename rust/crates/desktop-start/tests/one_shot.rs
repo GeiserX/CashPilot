@@ -22,6 +22,7 @@ fn helper() -> OneShot {
         limit: LONG,
         patience: LONG,
         in_use: |c: &Value| c["State"]["Running"] == true,
+        started: Arc::default(),
     }
 }
 

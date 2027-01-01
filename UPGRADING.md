@@ -22,6 +22,35 @@ commands, and [Backing up node identities](https://geiserx.github.io/CashPilot/b
 
 ---
 
+## From 4.0.7 to 4.1.0: Desktop stops earners when it cannot apply the LAN fence
+
+**Affects you if** you use CashPilotClub Desktop with Docker and the LAN fence
+is on. New installs have it on.
+
+**What changes.** The fence keeps earners away from your home network. Desktop
+applies its rules with a small helper image, which is a new one in this version.
+When Desktop cannot apply the fence, it now stops the earners on that network,
+unless it can prove that the rules are in place. It tells you which services it
+stopped and why, tries again every few minutes, and starts them by itself as
+soon as the fence holds. A service that you stopped yourself stays stopped.
+Earners behind a proxy or a VPN have their own rules and run on.
+
+**What to do.** Nothing. The first start after the update downloads the new
+helper image, about 50 MB. Keep the computer online for it. Without the
+download, Desktop stops the earners on the fence until it succeeds.
+
+Desktop does not use the two older helper images any more. To free their space:
+
+```bash
+docker image rm drumsergio/cashpilot-worker@sha256:19a4f7df51e4f6ae5acb0a9c5156a7ee0a8c6c607312d03b4d7e5318f907719d
+docker image rm python@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
+```
+
+Docker refuses this while another container uses the image. The Secure VM has
+its own copy of the first one.
+
+---
+
 ## From 4.0.6 to 4.0.7: the Linux Secure VM checks itself again
 
 **Affects you if** you run the Secure VM on a Linux computer or server with the

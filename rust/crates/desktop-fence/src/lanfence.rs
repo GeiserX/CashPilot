@@ -25,13 +25,9 @@ pub const FENCE_HELPER_TIMEOUT: Duration = Duration::from_secs(60);
 pub const OPT_BRIDGE_NAME: &str = "com.docker.network.bridge.name";
 pub const OPT_MASQUERADE: &str = "com.docker.network.bridge.enable_ip_masquerade";
 pub const OPT_ICC: &str = "com.docker.network.bridge.enable_icc";
-/// The worker image this repo pins everywhere else (Go linuxvm/pins.go:44 `WorkerImage`,
-/// scripts/cashpilot-vm), not Go lanfence.go:108's older 2.10.0: the repo's
-/// tests/test_image_pins.py refuses two digests for one image. The 3.7.0 worker
-/// still ships app/lan_fence.py (Dockerfile.worker), which the helper script runs.
-pub const FENCE_HELPER_IMAGE: &str = "drumsergio/cashpilot-worker:3.7.0@sha256:19a4f7df51e4f6ae5acb0a9c5156a7ee0a8c6c607312d03b4d7e5318f907719d";
+/// The published worker, whose own program writes the filter (`cashpilot-worker fence-helper`).
+pub const FENCE_HELPER_IMAGE: &str = "drumsergio/cashpilot-worker:4.0.7@sha256:6b5b8dfc1c97fde73abab8dca07c4048a70a72ed5eea6cef6049dfa2a194d2af";
 pub const FENCE_DNS: [&str; 2] = ["1.1.1.1", "9.9.9.9"];
-pub const FENCE_HELPER_SCRIPT: &str = "from app import lan_fence as f; exec(f.HELPER_SCRIPT)";
 /// Go hardening.go:33.
 pub const NO_NEW_PRIVILEGES: &str = "no-new-privileges:true";
 /// Go proxied.go:78.
@@ -464,7 +460,7 @@ pub fn fence_helper_spec(
     env.extend(exits.env(filtered));
     HelperSpec {
         image: FENCE_HELPER_IMAGE.into(),
-        entrypoint: s(&["python", "-c", FENCE_HELPER_SCRIPT]),
+        entrypoint: s(&["/app/cashpilot-worker", "fence-helper"]),
         cmd: vec![action.to_owned()],
         env,
         user: "0:0".into(),
@@ -852,6 +848,7 @@ mod tests {
         assert!(!h.privileged && h.readonly_rootfs && h.security_opt == [NO_NEW_PRIVILEGES]);
         assert_eq!((h.pids_limit, h.memory), (64, 64 << 20));
         assert!(h.image.contains("@sha256:") && !h.image.ends_with(":latest"));
+        assert_eq!(h.entrypoint, ["/app/cashpilot-worker", "fence-helper"]);
         assert_eq!(h.cmd, ["apply"]);
         assert_eq!(
             h.env,

@@ -210,9 +210,9 @@ fn read_file(path: Option<&Path>) -> Result<BTreeSet<String>, String> {
 /// The containers that were stopped on purpose.
 pub struct Stops {
     /// By name, from the [`StopRecord`].
-    names: BTreeSet<String>,
+    pub(crate) names: BTreeSet<String>,
     /// By ID, from [`Docker::open_stops`].
-    ids: BTreeSet<String>,
+    pub(crate) ids: BTreeSet<String>,
 }
 
 /// Go `containerLabel`: the name without Docker's leading slash.
@@ -263,6 +263,9 @@ pub struct GatedStarts<D: Docker> {
     pub docker: D,
     pub slugs: SlugLocker,
     pub stopped: StopRecord,
+    /// The earners that the reconcile itself stopped, because they ran without the filter. Only
+    /// these are started again when it holds.
+    pub held: StopRecord,
     /// The deploys that are not finished: nothing with the name of one is started here.
     pub settling: Arc<OpenDeploys>,
     /// Go `startRefused`, under `stateMu`.
@@ -273,7 +276,9 @@ pub struct GatedStarts<D: Docker> {
     pub status: Arc<Mutex<FenceStatus>>,
 }
 
-async fn bounded<T>(f: impl Future<Output = Result<T, DockerError>>) -> Result<T, DockerError> {
+pub(crate) async fn bounded<T>(
+    f: impl Future<Output = Result<T, DockerError>>,
+) -> Result<T, DockerError> {
     tokio::time::timeout(HELD_CHANGE_BOUND, f)
         .await
         .unwrap_or_else(|_| Err(DockerError::Other(crate::docker::DEADLINE_EXCEEDED.into())))
@@ -288,6 +293,10 @@ impl<D: Docker> GatedStarts<D> {
         Self {
             docker,
             stopped: StopRecord {
+                locker: Some(slugs.clone()),
+                ..StopRecord::default()
+            },
+            held: StopRecord {
                 locker: Some(slugs.clone()),
                 ..StopRecord::default()
             },
@@ -332,7 +341,7 @@ impl<D: Docker> GatedStarts<D> {
 
     /// What may not be started now. An error means nothing may be. The notes first: who settles
     /// one writes the record before the note goes.
-    fn stops(&self) -> Result<Stops, String> {
+    pub(crate) fn stops(&self) -> Result<Stops, String> {
         let ids = self.docker.open_stops()?;
         let names = self.stopped.read()?;
         Ok(Stops { names, ids })
@@ -387,6 +396,7 @@ impl<D: Docker> GatedStarts<D> {
     /// not in the file yet are saved.
     pub async fn guard(&self) -> bool {
         self.stopped.save_left();
+        self.held.save_left();
         let st = self.status();
         if st.mode != FENCE_MODE_ON || st.state != "applied" {
             return false;
