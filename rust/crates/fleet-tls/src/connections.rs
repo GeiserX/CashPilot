@@ -199,7 +199,9 @@ impl Connections {
             .open
             .iter()
             .filter(|(id, (owner, _))| matches(**id, owner))
-            .map(|(_, (_, tx))| tx.send_replace(true))
+            .inspect(|(_, (_, tx))| {
+                tx.send_replace(true);
+            })
             .count()
     }
 
