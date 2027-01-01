@@ -18,10 +18,11 @@ use cashpilot_fleet_tls::{
     cert::verify_pinned_chain,
     identity::{IdentityError, load_identity},
     listener::{FleetListener, handle_fleet_request},
-    parse_endpoint_id,
-    pinned::Clients,
-    short_id,
+    parse_endpoint_id, short_id,
 };
+// Only the tests below that build a TLS config use it, and they need a Unix identity.
+#[cfg(unix)]
+use cashpilot_fleet_tls::pinned::Clients;
 #[cfg(unix)]
 #[allow(deprecated)]
 use rustls::crypto::ring::default_provider;
