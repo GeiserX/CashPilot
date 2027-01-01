@@ -984,6 +984,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "cashpilot-browser-runtime"
+version = "4.0.1"
+dependencies = [
+ "cashpilot-desktop-instances",
+ "cashpilot-socket-policy",
+ "serde_json",
+ "thiserror 2.0.21",
+ "url",
+]
+
+[[package]]
 name = "cashpilot-bundled-assets"
 version = "4.0.1"
 dependencies = [
@@ -1549,6 +1560,15 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tokio-util",
+]
+
+[[package]]
+name = "cashpilot-desktop-instances"
+version = "4.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
