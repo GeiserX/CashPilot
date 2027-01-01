@@ -529,13 +529,23 @@ struct Connection {
 }
 
 impl Connection {
+    /// Wait for the other side to finish one step of opening this connection. Nothing was asked
+    /// yet, so a stop does not wait for it: a port scanner must not hold the worker.
+    async fn opening<T>(&self, step: impl Future<Output = io::Result<T>>) -> Option<T> {
+        let mut stopping = self.stopping.clone();
+        tokio::select! {
+            biased;
+            done = tokio::time::timeout(OPENING_TIMEOUT, step) => done.ok()?.ok(),
+            _ = stopping.wait_for(|stop| *stop) => None,
+        }
+    }
+
     async fn run(self, tcp: TcpStream, addr: SocketAddr) {
         // A viewer sends many small frames.
         let _ = tcp.set_nodelay(true);
         let mut first = [0u8; 1];
-        match tokio::time::timeout(OPENING_TIMEOUT, tcp.peek(&mut first)).await {
-            Ok(Ok(1)) => {}
-            _ => return,
+        if self.opening(tcp.peek(&mut first)).await != Some(1) {
+            return;
         }
         if first[0] != 0x16 {
             return self.http(tcp, LinkPeer::Plain(addr), PLAIN_STREAM).await;
@@ -543,7 +553,7 @@ impl Connection {
         let Some(acceptor) = self.link.acceptor.clone() else {
             return;
         };
-        let Ok(Ok(tls)) = tokio::time::timeout(OPENING_TIMEOUT, acceptor.accept(tcp)).await else {
+        let Some(tls) = self.opening(acceptor.accept(tcp)).await else {
             return;
         };
         let peer = match pinned::peer_endpoint_id(tls.get_ref().1.peer_certificates()) {
