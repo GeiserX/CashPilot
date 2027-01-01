@@ -2447,7 +2447,7 @@ guard_run() {
     # What came meanwhile asked for a start of this unit, which still runs, so
     # it queued nothing: one more pass now. After a network change, a cut, or a
     # start of the guest, which lowers the link.
-    load_conf && ! guest_held_down || break
+    if ! load_conf || guest_held_down; then break; fi
     st=ok
     if is_desktop; then read -r st 2>/dev/null <"$RUN_DIR/guard.state" || true; fi
     [ "$st" != ok ] || [ "$(net_events_read)" != "$ev" ] || [ "$(tap_state)" != up ] || break
