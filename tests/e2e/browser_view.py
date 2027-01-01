@@ -386,7 +386,7 @@ class Live:
 
     def run(self) -> None:
         # The server first, alone: its key goes into the settings of the worker.
-        self.stack._compose("up", "--detach", UI, "cashpilot-socket-proxy")
+        self.stack.up("ui")
         found = until(lambda: re.search(r"(?i)setup token[^:\n]*: (\S+)", self.stack.logs("ui")), 90)
         if not found:
             raise Failed("the server did not log its setup token")
