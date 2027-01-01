@@ -3401,6 +3401,7 @@
   "reason.browser.not_an_extension": "{service} is not a browser extension in this worker's catalog.",
   "reason.browser.not_found": "This worker has no browser \"{browser}\".",
   "reason.browser.not_stopped": "The browser may not run now, and this worker could not stop it ({error}).",
+  "reason.browser.proxy_refused": "The Docker socket proxy on this machine refused this, most likely because it is older than this worker. Pull the new cashpilot-socket-proxy image and recreate its container, then try again. Its answer: {error}",
   "reason.browser.pull_failed": "{image} could not be downloaded ({error}).",
   "reason.browser.route_unknown": "This worker does not know how this browser should reach the internet, so the browser stays stopped. Choose its connection again, or update the worker.",
   "reason.browser.too_many": "A worker runs at most {max} browsers.",

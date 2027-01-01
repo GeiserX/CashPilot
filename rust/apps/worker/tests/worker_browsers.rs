@@ -37,6 +37,8 @@ struct Docker {
     fence_ok: bool,
     /// Podman or a proxy that answers a filtered list with everything.
     ignores_filters: bool,
+    /// The socket proxy of 4.0.
+    old_proxy: bool,
     made: usize,
     log: Vec<String>,
 }
@@ -82,6 +84,18 @@ async fn create(
 ) -> Response {
     let mut docker = docker.lock().unwrap();
     let name = query["name"].clone();
+    let options = config["HostConfig"]["SecurityOpt"].to_string();
+    if docker.old_proxy && options.contains("seccomp=") {
+        // What the released 4.0.6 proxy answers, word for word.
+        let answer = json!({
+            "message": "request denied by sockguard policy",
+            "method": "POST",
+            "path": "/containers/create",
+            "reason": "container create denied: an inline seccomp profile is not allowed while deny_unconfined_seccomp is set",
+            "reason_code": "request_body_policy_denied",
+        });
+        return (StatusCode::FORBIDDEN, Json(answer)).into_response();
+    }
     docker.made += 1;
     let id = format!("{:064x}", docker.made);
     let mut host = config["HostConfig"].take();
@@ -468,6 +482,28 @@ async fn a_new_browser_gets_its_volume_and_its_extensions_before_it_starts() {
             .unwrap()
             .is_empty()
     );
+}
+
+/// A new worker beside the proxy of 4.0, as an update that recreated only the worker leaves them.
+#[tokio::test]
+async fn an_old_socket_proxy_is_named_and_not_shown_as_a_docker_error() {
+    let worker = Box_::new().await;
+    worker.docker.lock().unwrap().old_proxy = true;
+    assert_eq!(worker.make().await.0, StatusCode::CREATED);
+    let browser = worker.is("error").await;
+    let said = browser.to_string();
+    assert!(said.contains("reason.browser.proxy_refused"), "{said}");
+    assert!(said.contains("cashpilot-socket-proxy image"), "{said}");
+    assert!(said.contains("an inline seccomp profile"), "{said}");
+    assert!(!said.contains("HTTP 403"), "{said}");
+
+    // With the new proxy the same browser starts.
+    worker.docker.lock().unwrap().old_proxy = false;
+    let (status, why) = worker
+        .ask(Method::POST, "/default/start", Value::Null)
+        .await;
+    assert!(status.is_success(), "{why}");
+    worker.is("running").await;
 }
 
 #[tokio::test]
