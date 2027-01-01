@@ -7,7 +7,7 @@
 //
 // A command that is not in permissions/local.toml is not ready. Its call is refused here,
 // before anything is sent, so no screen can take it for an empty answer.
-// tests/test_desktop_screens.py compares the names and arguments with the Rust commands.
+// tests/desktop/screens.test.ts compares the names and arguments with the Rust commands.
 import { fleetWithoutKey, settingsWithoutSecrets } from "../render/no_secrets";
 import { t } from "../render/i18n";
 import type * as T from "../wails";

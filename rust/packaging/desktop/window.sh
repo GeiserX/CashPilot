@@ -73,7 +73,7 @@ tab_to() {
 }
 
 # The page, an answer of Rust and the style. Every text here is there with and without a
-# working Docker (tests/test_desktop_screens.py).
+# working Docker (tests/desktop/screens.test.ts).
 launch_window
 expect_text 'welcome to cashpilotclub'
 bash "$(dirname "${BASH_SOURCE[0]}")/linux/page.sh" "$scratch/view.png"
