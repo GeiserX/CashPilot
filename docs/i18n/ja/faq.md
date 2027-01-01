@@ -1,5 +1,5 @@
 ---
-source_hash: d36c9b4170be
+source_hash: 2da8fc5b17e3
 ---
 # よくある質問 { #faq }
 
@@ -96,7 +96,7 @@ docker exec cashpilot-ui python -m app.users rotate-session-key && docker restar
 
 新しい鍵は偽造された Cookie を無効にしますが、攻撃者が中にいる間にしたことは元に戻りません。さらに 2 つの手順があります。
 
-1. `docker exec cashpilot-ui python -m app.users list` を実行します。ダッシュボードにはアカウントを削除する画面がありません。見覚えのないアカウントごとに、`NAME` をそのユーザー名に置き換えて `docker exec cashpilot-ui python -m app.users reset-password -- NAME` を実行してください。パスワードが使えなくなり、開いているセッションもすぐに終了します。4.0.5 より前のバージョンでは、リセット後に `docker restart cashpilot-ui` を実行してセッションを終了してください。アカウントも削除するには、サーバーに `CASHPILOT_ADMIN_API_KEY` を設定し(使い方は[設定](configuration.md#the-api-schema)を参照)、`ID` を一覧の `ID` 列の番号に置き換えて `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID` を実行します。このコマンドは、ダッシュボードが動いているコンピューターで実行してください。ポートを変更した場合は、そのポートを使います。別のコンピューターから実行する場合は、`http://localhost:8080` をダッシュボードの完全な `https://` アドレス(パスのプレフィックスがあればそれも含む)に置き換えてください。暗号化されていない `http://` でネットワーク越しにキーを送信しないでください。
+1. `docker exec cashpilot-ui python -m app.users list` を実行します。ダッシュボードにはアカウントを削除する画面がありません。見覚えのないアカウントごとに、`NAME` をそのユーザー名に置き換えて `docker exec cashpilot-ui python -m app.users reset-password -- NAME` を実行してください。パスワードが使えなくなり、開いているセッションもすぐに終了します。4.0.5 より前のバージョンでは、リセット後に `docker restart cashpilot-ui` を実行してセッションを終了してください。アカウントも削除するには、サーバーに `CASHPILOT_ADMIN_API_KEY` を設定し(使い方は[設定](configuration.md#the-api-schema)を参照)、`ID` を一覧の `ID` 列の番号に置き換えて `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID` を実行します。このコマンドは、ダッシュボードが動いているコンピューターで実行してください。ポートを変更した場合は、そのポートを使います。別のコンピューターから実行する場合は、`http://localhost:8080` をダッシュボードの完全な `https://` アドレス(パスのプレフィックスがあればそれも含む)に置き換えてください。アドレスはパスのプレフィックスまでにします。`/login` などのページや末尾のスラッシュは付けないでください(例: `https://pilot.example.com/cashpilot`)。暗号化されていない `http://` でネットワーク越しにキーを送信しないでください。
 2. なくしたコピーが `/data` 全体を含んでいた場合は、プロバイダーのアカウントのパスワードを変更してください。`.fernet_key` と `cashpilot.db` がそろうと、保存したすべての認証情報を復号できます。
 
 後で、鍵を入れ替える前に作ったバックアップを復元する場合は、その `.secret_key` を除外するか([バックアップと復元](backup-restore.md#restore))、もう一度入れ替えて再起動してください。そうしないと古い鍵が戻ってきます。復元したデータベースは、そこに含まれていたアカウントとパスワードも戻すので、アカウントの確認と必要なパスワードのリセットをもう一度行ってください。
