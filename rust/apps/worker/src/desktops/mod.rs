@@ -110,6 +110,18 @@ impl From<RuntimeError> for Problem {
 }
 
 fn docker(err: DockerError) -> RuntimeError {
+    // A 4.0 proxy knows no browser: its rules come from its own image, not from this worker.
+    if let DockerError::Api {
+        status: 403,
+        message,
+    } = &err
+        && let Some(answer) = message.strip_prefix("sockguard:")
+    {
+        let answer = json!({ "error": answer });
+        return RuntimeError::Internal(
+            HeldReason::coded("reason.browser.proxy_refused", answer).into(),
+        );
+    }
     let error = json!({ "error": err.to_string() });
     match err {
         DockerError::Connect(_) | DockerError::Timeout => RuntimeError::Unavailable(

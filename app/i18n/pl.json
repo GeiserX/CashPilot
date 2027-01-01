@@ -13607,6 +13607,10 @@
     "text": "Przeglądarka nie może teraz działać, a ten worker nie mógł jej zatrzymać ({error}).",
     "source": "e5ca81b4dbda"
   },
+  "reason.browser.proxy_refused": {
+    "text": "Proxy gniazda Docker na tej maszynie odrzuciło to, najprawdopodobniej dlatego, że jest starsze niż ten worker. Pobierz nowy obraz cashpilot-socket-proxy i utwórz ponownie jego kontener, a potem spróbuj jeszcze raz. Jego odpowiedź: {error}",
+    "source": "e839cb2c9e16"
+  },
   "reason.browser.pull_failed": {
     "text": "Nie udało się pobrać {image} ({error}).",
     "source": "c20bcf57c0d0"

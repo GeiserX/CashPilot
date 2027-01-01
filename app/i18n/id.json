@@ -13607,6 +13607,10 @@
     "text": "Browser tidak boleh berjalan sekarang, dan worker ini tidak dapat menghentikannya ({error}).",
     "source": "e5ca81b4dbda"
   },
+  "reason.browser.proxy_refused": {
+    "text": "Proxy soket Docker di mesin ini menolak ini, kemungkinan besar karena versinya lebih lama daripada worker ini. Tarik image cashpilot-socket-proxy yang baru dan buat ulang kontainernya, lalu coba lagi. Jawabannya: {error}",
+    "source": "e839cb2c9e16"
+  },
   "reason.browser.pull_failed": {
     "text": "{image} tidak dapat diunduh ({error}).",
     "source": "c20bcf57c0d0"

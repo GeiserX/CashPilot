@@ -13607,6 +13607,10 @@
     "text": "لا يجوز أن يعمل المتصفح الآن، وتعذّر على هذا العامل إيقافه ({error}).",
     "source": "e5ca81b4dbda"
   },
+  "reason.browser.proxy_refused": {
+    "text": "رفض وكيل مقبس Docker على هذه الآلة هذا، والأرجح أن السبب هو أنه أقدم من هذا العامل. اسحب صورة cashpilot-socket-proxy الجديدة وأعد إنشاء حاويتها، ثم حاول مرة أخرى. ردّه: {error}",
+    "source": "e839cb2c9e16"
+  },
   "reason.browser.pull_failed": {
     "text": "تعذّر تنزيل {image} ({error}).",
     "source": "c20bcf57c0d0"

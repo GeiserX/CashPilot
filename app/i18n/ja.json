@@ -13607,6 +13607,10 @@
     "text": "ブラウザーは現在実行が許可されていませんが、このワーカーは停止できませんでした ({error})。",
     "source": "e5ca81b4dbda"
   },
+  "reason.browser.proxy_refused": {
+    "text": "このマシンの Docker ソケットプロキシがこれを拒否しました。このワーカーより古いことが原因である可能性が高いです。新しい cashpilot-socket-proxy イメージを取得してコンテナを作り直し、もう一度お試しください。プロキシの応答: {error}",
+    "source": "e839cb2c9e16"
+  },
   "reason.browser.pull_failed": {
     "text": "{image} をダウンロードできませんでした ({error})。",
     "source": "c20bcf57c0d0"

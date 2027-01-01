@@ -13607,6 +13607,10 @@
     "text": "Hindi dapat tumakbo ngayon ang browser, at hindi ito mapahinto ng worker na ito ({error}).",
     "source": "e5ca81b4dbda"
   },
+  "reason.browser.proxy_refused": {
+    "text": "Tinanggihan ito ng Docker socket proxy sa makinang ito, malamang dahil mas luma ito kaysa sa worker na ito. I-pull ang bagong cashpilot-socket-proxy image at gawing muli ang container nito, saka subukang muli. Ang sagot nito: {error}",
+    "source": "e839cb2c9e16"
+  },
   "reason.browser.pull_failed": {
     "text": "Hindi ma-download ang {image} ({error}).",
     "source": "c20bcf57c0d0"

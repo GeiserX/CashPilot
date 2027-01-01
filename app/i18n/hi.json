@@ -13607,6 +13607,10 @@
     "text": "ब्राउज़र को अभी नहीं चलना चाहिए, और यह वर्कर उसे रोक नहीं सका ({error})।",
     "source": "e5ca81b4dbda"
   },
+  "reason.browser.proxy_refused": {
+    "text": "इस मशीन के Docker सॉकेट प्रॉक्सी ने इसे अस्वीकार कर दिया, सबसे अधिक संभावना है कि वह इस वर्कर से पुराना है। नई cashpilot-socket-proxy इमेज पुल करें और उसका कंटेनर फिर से बनाएँ, फिर दोबारा कोशिश करें। उसका जवाब: {error}",
+    "source": "e839cb2c9e16"
+  },
   "reason.browser.pull_failed": {
     "text": "{image} डाउनलोड नहीं हो सका ({error})।",
     "source": "c20bcf57c0d0"
