@@ -298,7 +298,9 @@ fn whole_run(script: &str, exit: &str) -> (Lab, Ran) {
     tool(
         &lab,
         "cp-probe",
-        r#"echo probe >> "$LAB/commands"
+        // The tunnel process starts in the background. Without it there is no way out.
+        r#"grep -q "^tun2proxy" "$LAB/commands" || exit 1
+echo probe >> "$LAB/commands"
 printf '{"ip":"%s","country":"NL"}\n' "$EXIT""#,
     );
     tool(
@@ -328,7 +330,7 @@ fn a_tunnel_is_ready_after_its_rules_and_only_with_another_address() {
         line == "tun2proxy --tun tun0 --proxy socks5://203.0.113.5:1080 --dns over-tcp --exit-on-fatal-error --verbosity warn"
     });
     let process = process.unwrap_or_else(|| panic!("{commands:#?}"));
-    assert!(rules < process && process < at(&commands, "probe"));
+    assert!(rules < process, "{commands:#?}");
     assert_eq!(
         text(&lab.at("run/ready")),
         "{\"ip\":\"203.0.113.50\",\"country\":\"NL\"}\n"
