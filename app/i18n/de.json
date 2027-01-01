@@ -855,6 +855,22 @@
     "text": "Auf diesem Worker gibt es keinen Browser „{browser}“.",
     "source": "fe14e04bc6bd"
   },
+  "api.browser_not_running": {
+    "text": "Der Browser läuft nicht. Starte ihn zuerst.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "Kopple diesen Worker zuerst auf der Seite „Flotte“. Ein Browser auf einem anderen Gerät öffnet sich nur über die fest gekoppelte Verbindung.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "Der Server konnte nicht lesen, ob dieser Worker gekoppelt ist. Der Grund steht in seinem Protokoll.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_starting": {
+    "text": "Der Browser startet noch. Versuche es gleich erneut.",
+    "source": "3a5155da8fc7"
+  },
   "api.browser_still_there": {
     "text": "Der Worker hat diesen Browser noch. Versuche es erneut.",
     "source": "b7024d3597d7"
@@ -862,6 +878,10 @@
   "api.browser_unknown_reason": {
     "text": "Der Worker konnte das nicht ausführen. Der Grund steht in seinem Protokoll.",
     "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "Der Worker hat nicht rechtzeitig geantwortet. Versuche es gleich erneut.",
+    "source": "f471f25736ff"
   },
   "api.browser_worker_silent": {
     "text": "Der Worker hat nicht rechtzeitig geantwortet. Vielleicht arbeitet er noch daran.",

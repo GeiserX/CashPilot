@@ -855,6 +855,22 @@
     "text": "이 워커에는 브라우저 \"{browser}\"이(가) 없습니다.",
     "source": "fe14e04bc6bd"
   },
+  "api.browser_not_running": {
+    "text": "브라우저가 실행 중이 아닙니다. 먼저 시작하십시오.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "먼저 플릿 페이지에서 이 워커를 페어링하십시오. 다른 컴퓨터의 브라우저는 고정된 연결을 통해서만 열립니다.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "서버가 이 워커의 페어링 여부를 읽지 못했습니다. 이유는 서버 로그에 있습니다.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_starting": {
+    "text": "브라우저가 아직 시작되는 중입니다. 잠시 후 다시 시도하십시오.",
+    "source": "3a5155da8fc7"
+  },
   "api.browser_still_there": {
     "text": "이 브라우저가 아직 워커에 있습니다. 다시 시도하십시오.",
     "source": "b7024d3597d7"
@@ -862,6 +878,10 @@
   "api.browser_unknown_reason": {
     "text": "워커가 이 작업을 수행하지 못했습니다. 이유는 워커 로그에 있습니다.",
     "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "워커가 제시간에 응답하지 않았습니다. 잠시 후 다시 시도하십시오.",
+    "source": "f471f25736ff"
   },
   "api.browser_worker_silent": {
     "text": "워커가 제시간에 응답하지 않았습니다. 아직 작업 중일 수 있습니다.",

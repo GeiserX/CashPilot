@@ -855,6 +855,22 @@
     "text": "Bu worker'da \"{browser}\" adlı bir tarayıcı yok.",
     "source": "fe14e04bc6bd"
   },
+  "api.browser_not_running": {
+    "text": "Tarayıcı çalışmıyor. Önce onu başlatın.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "Önce bu worker'ı Filo sayfasında eşleştirin. Başka bir makinedeki tarayıcı yalnızca sabitlenmiş bağlantı üzerinden açılır.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "Sunucu, bu worker'ın eşleştirilip eşleştirilmediğini okuyamadı. Nedeni günlüğünde yazıyor.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_starting": {
+    "text": "Tarayıcı hâlâ başlatılıyor. Birazdan tekrar deneyin.",
+    "source": "3a5155da8fc7"
+  },
   "api.browser_still_there": {
     "text": "Bu tarayıcı worker'da hâlâ var. Tekrar deneyin.",
     "source": "b7024d3597d7"
@@ -862,6 +878,10 @@
   "api.browser_unknown_reason": {
     "text": "Worker bunu yapamadı. Nedeni günlüğünde yazıyor.",
     "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "Worker zamanında yanıt vermedi. Birazdan tekrar deneyin.",
+    "source": "f471f25736ff"
   },
   "api.browser_worker_silent": {
     "text": "Worker zamanında yanıt vermedi. Hâlâ bunun üzerinde çalışıyor olabilir.",

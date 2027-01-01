@@ -855,6 +855,22 @@
     "text": "Su questo worker non c'è nessun browser \"{browser}\".",
     "source": "fe14e04bc6bd"
   },
+  "api.browser_not_running": {
+    "text": "Il browser non è in esecuzione. Avvialo prima.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "Associa prima questo worker nella pagina Flotta. Un browser su un'altra macchina si apre solo tramite il collegamento fissato.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "Il server non è riuscito a leggere se questo worker è associato. Il motivo è nel suo log.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_starting": {
+    "text": "Il browser si sta ancora avviando. Riprova tra un momento.",
+    "source": "3a5155da8fc7"
+  },
   "api.browser_still_there": {
     "text": "Il worker ha ancora questo browser. Riprova.",
     "source": "b7024d3597d7"
@@ -862,6 +878,10 @@
   "api.browser_unknown_reason": {
     "text": "Il worker non è riuscito a farlo. Il motivo è nel suo log.",
     "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "Il worker non ha risposto in tempo. Riprova tra un momento.",
+    "source": "f471f25736ff"
   },
   "api.browser_worker_silent": {
     "text": "Il worker non ha risposto in tempo. Forse ci sta ancora lavorando.",

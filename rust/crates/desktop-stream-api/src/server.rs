@@ -48,6 +48,10 @@ impl WorkerSocket {
 
 #[async_trait]
 pub trait WorkerConnector: Send + Sync {
+    /// Would `connect` work now? It gives the same errors and opens nothing, so nobody who is
+    /// watching notices. Somebody waits for it, so it must give up after a few seconds.
+    async fn check(&self, worker_id: i64, id: &InstanceId) -> Result<(), StreamError>;
+
     /// Opens `GET /api/desktops/{id}/stream` on the worker, with the worker's own key.
     async fn connect(&self, worker_id: i64, id: &InstanceId) -> Result<WorkerSocket, StreamError>;
 }
@@ -140,6 +144,11 @@ async fn ticket(
         Ok(caller) => caller,
         Err(refusal) => return refusal,
     };
+    // A page cannot read why a WebSocket was refused, so it learns it here. Only after the
+    // rights: nobody else may find out which workers and browsers there are.
+    if let Err(err) = server.workers.check(worker_id, &grant.id).await {
+        return err.into_response();
+    }
     match server.viewers.mint(grant, std::time::Instant::now()) {
         Some(ticket) => (
             [(header::CACHE_CONTROL, "no-store")],

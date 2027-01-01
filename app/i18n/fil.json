@@ -855,6 +855,22 @@
     "text": "Walang browser na \"{browser}\" sa worker na ito.",
     "source": "fe14e04bc6bd"
   },
+  "api.browser_not_running": {
+    "text": "Hindi tumatakbo ang browser. Simulan muna ito.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "Ipares muna ang worker na ito sa page na Fleet. Bubukas lang ang browser sa ibang machine sa pamamagitan ng naka-pin na koneksyon.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "Hindi mabasa ng server kung naipares na ang worker na ito. Nasa log nito ang dahilan.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_starting": {
+    "text": "Nagsisimula pa ang browser. Subukan ulit maya-maya.",
+    "source": "3a5155da8fc7"
+  },
   "api.browser_still_there": {
     "text": "Nasa worker pa rin ang browser na ito. Subukan ulit.",
     "source": "b7024d3597d7"
@@ -862,6 +878,10 @@
   "api.browser_unknown_reason": {
     "text": "Hindi ito nagawa ng worker. Nasa log nito ang dahilan.",
     "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "Hindi sumagot sa oras ang worker. Subukan ulit maya-maya.",
+    "source": "f471f25736ff"
   },
   "api.browser_worker_silent": {
     "text": "Hindi sumagot sa oras ang worker. Maaaring ginagawa pa rin nito iyon.",

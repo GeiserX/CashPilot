@@ -855,6 +855,22 @@
     "text": "此工作节点上没有浏览器“{browser}”。",
     "source": "fe14e04bc6bd"
   },
+  "api.browser_not_running": {
+    "text": "浏览器未在运行。请先启动它。",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "请先在“机群”页面配对此工作节点。其他机器上的浏览器只能通过固定的连接打开。",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "服务器无法读取此工作节点是否已配对。原因见服务器日志。",
+    "source": "0d20419aec76"
+  },
+  "api.browser_starting": {
+    "text": "浏览器仍在启动。请稍后重试。",
+    "source": "3a5155da8fc7"
+  },
   "api.browser_still_there": {
     "text": "工作节点上仍有此浏览器。请重试。",
     "source": "b7024d3597d7"
@@ -862,6 +878,10 @@
   "api.browser_unknown_reason": {
     "text": "工作节点无法执行此操作。原因见工作节点日志。",
     "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "工作节点未及时响应。请稍后重试。",
+    "source": "f471f25736ff"
   },
   "api.browser_worker_silent": {
     "text": "工作节点未及时响应。它可能仍在处理。",

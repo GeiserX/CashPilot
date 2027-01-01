@@ -855,6 +855,22 @@
     "text": "Não há nenhum navegador \"{browser}\" neste worker.",
     "source": "fe14e04bc6bd"
   },
+  "api.browser_not_running": {
+    "text": "O navegador não está em execução. Inicie-o primeiro.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "Primeiro, pareie este worker na página Frota. Um navegador em outra máquina só abre pela conexão fixada.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "O servidor não conseguiu ler se este worker está pareado. O motivo está no log dele.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_starting": {
+    "text": "O navegador ainda está iniciando. Tente de novo em instantes.",
+    "source": "3a5155da8fc7"
+  },
   "api.browser_still_there": {
     "text": "O worker ainda tem este navegador. Tente de novo.",
     "source": "b7024d3597d7"
@@ -862,6 +878,10 @@
   "api.browser_unknown_reason": {
     "text": "O worker não conseguiu fazer isso. O motivo está no log dele.",
     "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "O worker não respondeu a tempo. Tente de novo em instantes.",
+    "source": "f471f25736ff"
   },
   "api.browser_worker_silent": {
     "text": "O worker não respondeu a tempo. Talvez ele ainda esteja trabalhando nisso.",

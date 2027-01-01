@@ -35,13 +35,17 @@ const MAX_MESSAGE: usize = 1 << 20;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum StreamError {
-    #[error("{0} was not found")]
+    /// The whole sentence, like the others.
+    #[error("{0}")]
     NotFound(String),
     /// The browser is not running, or it is held.
     #[error("{0}")]
     NotRunning(String),
     #[error("{0}")]
     Unavailable(String),
+    /// This side failed, not the worker.
+    #[error("{0}")]
+    Internal(String),
 }
 
 impl IntoResponse for StreamError {
@@ -50,6 +54,7 @@ impl IntoResponse for StreamError {
             Self::NotFound(_) => StatusCode::NOT_FOUND,
             Self::NotRunning(_) => StatusCode::CONFLICT,
             Self::Unavailable(_) => StatusCode::BAD_GATEWAY,
+            Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
         refuse(status, &self.to_string())
     }

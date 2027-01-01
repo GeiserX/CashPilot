@@ -855,6 +855,22 @@
     "text": "Không có trình duyệt \"{browser}\" trên worker này.",
     "source": "fe14e04bc6bd"
   },
+  "api.browser_not_running": {
+    "text": "Trình duyệt không chạy. Hãy khởi động nó trước.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "Trước tiên hãy ghép nối worker này trên trang Đội máy. Trình duyệt trên máy khác chỉ mở qua kết nối đã ghim.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "Máy chủ không đọc được worker này đã ghép nối hay chưa. Lý do có trong nhật ký của máy chủ.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_starting": {
+    "text": "Trình duyệt vẫn đang khởi động. Hãy thử lại sau giây lát.",
+    "source": "3a5155da8fc7"
+  },
   "api.browser_still_there": {
     "text": "Worker vẫn còn trình duyệt này. Hãy thử lại.",
     "source": "b7024d3597d7"
@@ -862,6 +878,10 @@
   "api.browser_unknown_reason": {
     "text": "Worker không làm được việc này. Lý do có trong nhật ký của worker.",
     "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "Worker không trả lời kịp thời. Hãy thử lại sau giây lát.",
+    "source": "f471f25736ff"
   },
   "api.browser_worker_silent": {
     "text": "Worker không trả lời kịp thời. Có thể nó vẫn đang xử lý.",

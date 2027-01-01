@@ -855,6 +855,22 @@
     "text": "Il n'y a pas de navigateur « {browser} » sur ce worker.",
     "source": "fe14e04bc6bd"
   },
+  "api.browser_not_running": {
+    "text": "Le navigateur n'est pas en cours d'exécution. Démarrez-le d'abord.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "Associez d'abord ce worker sur la page Parc. Un navigateur situé sur une autre machine ne s'ouvre que par la liaison épinglée.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "Le serveur n'a pas pu lire si ce worker est associé. La raison figure dans son journal.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_starting": {
+    "text": "Le navigateur est encore en train de démarrer. Réessayez dans un instant.",
+    "source": "3a5155da8fc7"
+  },
   "api.browser_still_there": {
     "text": "Le worker a toujours ce navigateur. Réessayez.",
     "source": "b7024d3597d7"
@@ -862,6 +878,10 @@
   "api.browser_unknown_reason": {
     "text": "Le worker n'a pas pu le faire. La raison figure dans son journal.",
     "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "Le worker n'a pas répondu à temps. Réessayez dans un instant.",
+    "source": "f471f25736ff"
   },
   "api.browser_worker_silent": {
     "text": "Le worker n'a pas répondu à temps. Il y travaille peut-être encore.",

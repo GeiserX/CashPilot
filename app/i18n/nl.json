@@ -855,6 +855,22 @@
     "text": "Er is geen browser \"{browser}\" op deze worker.",
     "source": "fe14e04bc6bd"
   },
+  "api.browser_not_running": {
+    "text": "De browser draait niet. Start hem eerst.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "Koppel deze worker eerst op de pagina Vloot. Een browser op een andere machine opent alleen via de vastgelegde verbinding.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "De server kon niet lezen of deze worker gekoppeld is. De reden staat in zijn logboek.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_starting": {
+    "text": "De browser is nog aan het starten. Probeer het zo opnieuw.",
+    "source": "3a5155da8fc7"
+  },
   "api.browser_still_there": {
     "text": "De worker heeft deze browser nog. Probeer het opnieuw.",
     "source": "b7024d3597d7"
@@ -862,6 +878,10 @@
   "api.browser_unknown_reason": {
     "text": "De worker kon dit niet doen. De reden staat in zijn logboek.",
     "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "De worker antwoordde niet op tijd. Probeer het zo opnieuw.",
+    "source": "f471f25736ff"
   },
   "api.browser_worker_silent": {
     "text": "De worker antwoordde niet op tijd. Misschien is hij er nog mee bezig.",

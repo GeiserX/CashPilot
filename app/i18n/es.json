@@ -855,6 +855,22 @@
     "text": "No hay ningún navegador «{browser}» en este worker.",
     "source": "fe14e04bc6bd"
   },
+  "api.browser_not_running": {
+    "text": "El navegador no está en ejecución. Inícialo primero.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "Vincula primero este worker en la página Flota. Un navegador de otra máquina solo se abre a través del enlace fijado.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "El servidor no pudo leer si este worker está vinculado. El motivo está en su registro.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_starting": {
+    "text": "El navegador todavía se está iniciando. Inténtalo de nuevo en un momento.",
+    "source": "3a5155da8fc7"
+  },
   "api.browser_still_there": {
     "text": "El worker todavía tiene este navegador. Inténtalo de nuevo.",
     "source": "b7024d3597d7"
@@ -862,6 +878,10 @@
   "api.browser_unknown_reason": {
     "text": "El worker no pudo hacer esto. El motivo está en su registro.",
     "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "El worker no respondió a tiempo. Inténtalo de nuevo en un momento.",
+    "source": "f471f25736ff"
   },
   "api.browser_worker_silent": {
     "text": "El worker no respondió a tiempo. Puede que aún esté trabajando en ello.",

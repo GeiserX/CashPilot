@@ -855,6 +855,22 @@
     "text": "このワーカーにブラウザー「{browser}」はありません。",
     "source": "fe14e04bc6bd"
   },
+  "api.browser_not_running": {
+    "text": "ブラウザーは実行されていません。先に開始してください。",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "先に「フリート」ページでこのワーカーをペアリングしてください。別のマシンのブラウザーは、固定された接続でのみ開けます。",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "このワーカーがペアリング済みかどうかをサーバーが読み取れませんでした。理由はサーバーのログにあります。",
+    "source": "0d20419aec76"
+  },
+  "api.browser_starting": {
+    "text": "ブラウザーはまだ起動中です。しばらくしてからもう一度お試しください。",
+    "source": "3a5155da8fc7"
+  },
   "api.browser_still_there": {
     "text": "このブラウザーはまだワーカーに残っています。もう一度お試しください。",
     "source": "b7024d3597d7"
@@ -862,6 +878,10 @@
   "api.browser_unknown_reason": {
     "text": "ワーカーはこの操作を実行できませんでした。理由はワーカーのログにあります。",
     "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "ワーカーが時間内に応答しませんでした。しばらくしてからもう一度お試しください。",
+    "source": "f471f25736ff"
   },
   "api.browser_worker_silent": {
     "text": "ワーカーが時間内に応答しませんでした。まだ処理中の可能性があります。",

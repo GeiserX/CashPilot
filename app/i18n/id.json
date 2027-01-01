@@ -855,6 +855,22 @@
     "text": "Tidak ada browser \"{browser}\" di worker ini.",
     "source": "fe14e04bc6bd"
   },
+  "api.browser_not_running": {
+    "text": "Browser tidak berjalan. Mulai dulu browsernya.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "Pasangkan dulu worker ini di halaman Armada. Browser di mesin lain hanya terbuka melalui sambungan yang dipatok.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "Server tidak dapat membaca apakah worker ini sudah dipasangkan. Alasannya ada di log server.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_starting": {
+    "text": "Browser masih dimulai. Coba lagi sebentar lagi.",
+    "source": "3a5155da8fc7"
+  },
   "api.browser_still_there": {
     "text": "Worker masih memiliki browser ini. Coba lagi.",
     "source": "b7024d3597d7"
@@ -862,6 +878,10 @@
   "api.browser_unknown_reason": {
     "text": "Worker tidak dapat melakukannya. Alasannya ada di log worker.",
     "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "Worker tidak menjawab tepat waktu. Coba lagi sebentar lagi.",
+    "source": "f471f25736ff"
   },
   "api.browser_worker_silent": {
     "text": "Worker tidak menjawab tepat waktu. Mungkin worker masih mengerjakannya.",

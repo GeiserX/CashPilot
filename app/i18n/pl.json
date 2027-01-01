@@ -855,6 +855,22 @@
     "text": "Na tym workerze nie ma przeglądarki „{browser}”.",
     "source": "fe14e04bc6bd"
   },
+  "api.browser_not_running": {
+    "text": "Przeglądarka nie działa. Najpierw ją uruchom.",
+    "source": "2ca78497d1ec"
+  },
+  "api.browser_pair_first": {
+    "text": "Najpierw sparuj tego workera na stronie Flota. Przeglądarka na innej maszynie otwiera się tylko przez przypięte połączenie.",
+    "source": "4c00796eb510"
+  },
+  "api.browser_pairing_unread": {
+    "text": "Serwer nie mógł odczytać, czy ten worker jest sparowany. Przyczyna jest w jego logu.",
+    "source": "0d20419aec76"
+  },
+  "api.browser_starting": {
+    "text": "Przeglądarka jeszcze się uruchamia. Spróbuj ponownie za chwilę.",
+    "source": "3a5155da8fc7"
+  },
   "api.browser_still_there": {
     "text": "Worker nadal ma tę przeglądarkę. Spróbuj ponownie.",
     "source": "b7024d3597d7"
@@ -862,6 +878,10 @@
   "api.browser_unknown_reason": {
     "text": "Worker nie mógł tego zrobić. Przyczyna jest w jego logu.",
     "source": "51bd68958feb"
+  },
+  "api.browser_viewer_silent": {
+    "text": "Worker nie odpowiedział na czas. Spróbuj ponownie za chwilę.",
+    "source": "f471f25736ff"
   },
   "api.browser_worker_silent": {
     "text": "Worker nie odpowiedział na czas. Być może nadal nad tym pracuje.",
