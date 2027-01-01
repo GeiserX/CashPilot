@@ -6016,8 +6016,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "Налаштуйте його за інструкцією провайдера. CashPilot Club не може прочитати баланс, тому перевіряйте заробіток на панелі провайдера.",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "Не вдалося завантажити сервіси. Чи працює API?",
@@ -6080,8 +6080,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "Лише {platforms} — перевіряйте заробіток на панелі провайдера",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>Відстежуваний пул.</strong> CashPilot Club не запускає для нього майнер. Спрямуйте на пул власний майнер, потім збережіть свою адресу для виплат, і CashPilot Club читатиме баланс, який пул зберігає для вас.",
@@ -10136,8 +10136,8 @@
     "source": "e6b127acb08d"
   },
   "fleet.identity.note_html": {
-    "text": "Якщо порт <code>{port}</code> опубліковано, машини й телефони зможуть надсилати на нього звіти через TLS, коли почнуть це підтримувати. Цей ключ показано, щоб вони тоді його перевіряли. Доти він не заважає іншій машині видати себе за цей UI.",
-    "source": "7e48313eac82"
+    "text": "Якщо порт <code>{port}</code> опубліковано, воркери можуть надсилати на нього звіти через TLS. Воркер, у якого цей ключ задано як CASHPILOT_UI_KEY, спілкується лише з цим сервером, щойно ви сполучите його нижче. Desktop поки не перевіряє цей ключ.",
+    "source": "8985eef7a622"
   },
   "fleet.identity.off": {
     "text": "Порт парку вимкнено (CASHPILOT_FLEET_PORT=off).",
@@ -10312,112 +10312,112 @@
     "source": "b764cdc0eab7"
   },
   "fleet.link.approved": {
-    "text": "Approved. This worker is pinned at its next report, if that is within 30 minutes.",
-    "source": "000000000000"
+    "text": "Схвалено. З'єднання цього воркера буде закріплено під час його наступного звіту, якщо він надійде протягом 30 хвилин.",
+    "source": "56440da57321"
   },
   "fleet.link.closed": {
-    "text": "Not pinned: port {port} closed",
-    "source": "000000000000"
+    "text": "Не закріплено: порт {port} закритий",
+    "source": "dffff86a3a98"
   },
   "fleet.link.closed_server_tip": {
-    "text": "The fleet port of this server is not open. Add a box, on this page, shows why. Until it is open, this worker reports over plain HTTP.",
-    "source": "000000000000"
+    "text": "Порт парку на цьому сервері не відкритий. У розділі «Додати машину» на цій сторінці вказано чому. Доки він не відкритий, цей воркер надсилає звіти через незашифрований HTTP.",
+    "source": "0478956685d6"
   },
   "fleet.link.closed_tip": {
-    "text": "This worker could not reach the fleet port of this server, so it reports over plain HTTP. Publish port {port} on the server and let it through the firewall.",
-    "source": "000000000000"
+    "text": "Цей воркер не зміг підключитися до порту парку на цьому сервері, тому надсилає звіти через незашифрований HTTP. Опублікуйте порт {port} на сервері й дозвольте його в брандмауері.",
+    "source": "e5d746626297"
   },
   "fleet.link.copy": {
-    "text": "A second worker at {address} uses the same identity and was refused. It looks like a copy of this worker's data folder. Give that one an empty data folder, so it joins as a worker of its own.",
-    "source": "000000000000"
+    "text": "Другий воркер за адресою {address} використовує ту саму ідентичність, і його відхилено. Схоже, це копія папки даних цього воркера. Дайте тому воркеру порожню папку даних, щоб він приєднався як окремий.",
+    "source": "637f22292176"
   },
   "fleet.link.id": {
-    "text": "Worker id:",
-    "source": "000000000000"
+    "text": "ID воркера:",
+    "source": "27bb354b1a11"
   },
   "fleet.link.legacy": {
-    "text": "Legacy (unpinned HTTP)",
-    "source": "000000000000"
+    "text": "Старий режим (HTTP, не закріплено)",
+    "source": "9c15e3f4709d"
   },
   "fleet.link.legacy_tip": {
-    "text": "This worker and this server talk over plain HTTP, as in 4.0. To pin it, add the CASHPILOT_UI_KEY and CASHPILOT_UI_FLEET_URL lines from Add a box to your worker container and recreate it. Its earners keep running.",
-    "source": "000000000000"
+    "text": "Цей воркер і цей сервер спілкуються через незашифрований HTTP, як у 4.0. Щоб закріпити з'єднання, додайте до контейнера воркера рядки CASHPILOT_UI_KEY і CASHPILOT_UI_FLEET_URL з розділу «Додати машину» і створіть його заново. Його сервіси працюватимуть далі.",
+    "source": "cdcd92b2a891"
   },
   "fleet.link.new_key": {
-    "text": "Another key pair",
-    "source": "000000000000"
+    "text": "Інша пара ключів",
+    "source": "ea7403df8143"
   },
   "fleet.link.new_key_note": {
-    "text": "Something with this worker's key shows another key pair, and the server refused it. If you gave this worker a new data folder, compare the id below with the one in the log of your worker container, then press Pair. If you did not, somebody may have copied the worker's key.",
-    "source": "000000000000"
+    "text": "Хтось із ключем цього воркера показує іншу пару ключів, і сервер його відхилив. Якщо ви дали цьому воркеру нову папку даних, порівняйте ID нижче з тим, що в журналі контейнера воркера, і натисніть «Сполучити». Якщо ні, можливо, хтось скопіював ключ воркера.",
+    "source": "0b5f9f5f5e9d"
   },
   "fleet.link.no_key_pair": {
-    "text": "Not pinned: no key pair",
-    "source": "000000000000"
+    "text": "Не закріплено: немає пари ключів",
+    "source": "6f14aebbc25a"
   },
   "fleet.link.no_key_pair_tip": {
-    "text": "This worker cannot read or write its key files in /data, so it reports over plain HTTP. The log of your worker container says why.",
-    "source": "000000000000"
+    "text": "Цей воркер не може прочитати або записати свої файли ключів у /data, тому надсилає звіти через незашифрований HTTP. Причину вказано в журналі контейнера воркера.",
+    "source": "f662ab1f356a"
   },
   "fleet.link.pair": {
-    "text": "Pair",
-    "source": "000000000000"
+    "text": "Сполучити",
+    "source": "989da04b0aaa"
   },
   "fleet.link.pair_confirm": {
-    "text": "Pair {name} with this id?\n\n{id}\n\nPress Pair only if the log of your worker container shows the same id. After that, the server and this worker refuse each other's plain HTTP. Its earners keep running.",
-    "source": "000000000000"
+    "text": "Сполучити {name} з цим ID?\n\n{id}\n\nНатискайте «Сполучити», лише якщо в журналі контейнера воркера той самий ID. Після цього сервер і цей воркер відхиляють незашифрований HTTP одне від одного. Його сервіси працюватимуть далі.",
+    "source": "6d249be1a036"
   },
   "fleet.link.pair_done": {
-    "text": "{name} is approved. It is pinned at its next report.",
-    "source": "000000000000"
+    "text": "Воркер {name} схвалено. З'єднання буде закріплено під час наступного звіту.",
+    "source": "8609363bc80a"
   },
   "fleet.link.pinned": {
-    "text": "Pinned",
-    "source": "000000000000"
+    "text": "Закріплено",
+    "source": "f20c87946555"
   },
   "fleet.link.pinned_tip": {
-    "text": "This worker and this server check each other's key on every connection.",
-    "source": "000000000000"
+    "text": "Цей воркер і цей сервер перевіряють ключі одне одного під час кожного з'єднання.",
+    "source": "d3532104ee08"
   },
   "fleet.link.plain_again": {
-    "text": "Pinned: plain HTTP refused",
-    "source": "000000000000"
+    "text": "Закріплено: незашифрований HTTP відхилено",
+    "source": "c33befa11f4d"
   },
   "fleet.link.plain_again_note": {
-    "text": "The key of this worker was used over plain HTTP, and the server refused it. If you took the worker back to 4.0 or unpaired it, press Back to Legacy. If you did not, somebody may have copied the worker's key.",
-    "source": "000000000000"
+    "text": "Ключ цього воркера використали через незашифрований HTTP, і сервер це відхилив. Якщо ви повернули воркер на 4.0 або скасували сполучення, натисніть «Повернути старий режим». Якщо ні, можливо, хтось скопіював ключ воркера.",
+    "source": "d80c7c942634"
   },
   "fleet.link.taken": {
-    "text": "This key pair already belongs to {name}. Give this worker an empty data folder, so it makes a key pair of its own.",
-    "source": "000000000000"
+    "text": "Ця пара ключів уже належить воркеру {name}. Дайте цьому воркеру порожню папку даних, щоб він створив власну пару ключів.",
+    "source": "51c45f63fbf3"
   },
   "fleet.link.unknown": {
-    "text": "Pinned on the worker only",
-    "source": "000000000000"
+    "text": "Закріплено лише на воркері",
+    "source": "95cf79cb04ca"
   },
   "fleet.link.unknown_note": {
-    "text": "This worker is pinned, but this server does not know that, for example after you restored a backup. The worker refuses commands from this server until you pair it again. Compare the id below with the one in the log of your worker container, then press Pair.",
-    "source": "000000000000"
+    "text": "З'єднання цього воркера закріплено, але цей сервер про це не знає, наприклад після відновлення резервної копії. Воркер відхиляє команди цього сервера, доки ви не сполучите його знову. Порівняйте ID нижче з тим, що в журналі контейнера воркера, і натисніть «Сполучити».",
+    "source": "4f618a83f976"
   },
   "fleet.link.unpair": {
-    "text": "Back to Legacy",
-    "source": "000000000000"
+    "text": "Повернути старий режим",
+    "source": "9e615e6bdb61"
   },
   "fleet.link.unpair_confirm": {
-    "text": "Take {name} back to plain HTTP?\n\nIts open connections to this server end now. Then run this on the worker's machine:\ndocker exec <your worker container> cashpilot unpair\n\nThe worker keeps its key. If somebody read that key on your network before you paired this worker, it works for them again. To give the worker a new key, remove it instead: it joins again with a new one.",
-    "source": "000000000000"
+    "text": "Повернути {name} на незашифрований HTTP?\n\nВідкриті з'єднання з цим сервером зараз завершаться. Потім виконайте це на машині воркера:\ndocker exec <your worker container> cashpilot unpair\n\nВоркер зберігає свій ключ. Якщо хтось прочитав цей ключ у вашій мережі до сполучення, він знову зможе ним користуватися. Щоб дати воркеру новий ключ, натомість видаліть його: він приєднається знову з новим.",
+    "source": "c5ad2d722a87"
   },
   "fleet.link.unpair_done": {
-    "text": "{name} uses plain HTTP again",
-    "source": "000000000000"
+    "text": "{name} знову використовує незашифрований HTTP",
+    "source": "af8f698fe4c9"
   },
   "fleet.link.waiting": {
-    "text": "Legacy (unpinned HTTP): not paired yet",
-    "source": "000000000000"
+    "text": "Старий режим (HTTP): ще не сполучено",
+    "source": "b265c51cce17"
   },
   "fleet.link.waiting_note": {
-    "text": "Compare this id with the one in the log of your worker container. If they are the same, press Pair.",
-    "source": "000000000000"
+    "text": "Порівняйте цей ID з тим, що в журналі контейнера воркера. Якщо вони однакові, натисніть «Сполучити».",
+    "source": "eb00a74db1b1"
   },
   "fleet.load_failed": {
     "text": "Не вдалося завантажити дані парку: {error}",

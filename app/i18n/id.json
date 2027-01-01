@@ -6016,8 +6016,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "Siapkan dengan petunjuk dari penyedia. CashPilot Club tidak dapat membaca saldonya, jadi periksa penghasilan Anda di dasbor penyedia.",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "Tidak dapat memuat layanan. Apakah API berjalan?",
@@ -6080,8 +6080,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "Hanya {platforms} — periksa penghasilan Anda di dasbor penyedia",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>Pool yang dilacak.</strong> CashPilot Club tidak menjalankan penambang untuknya. Arahkan penambang Anda sendiri ke pool, lalu simpan alamat pembayaran Anda, dan CashPilot Club akan membaca saldo yang disimpan pool untuk Anda.",
@@ -10136,8 +10136,8 @@
     "source": "e6b127acb08d"
   },
   "fleet.identity.note_html": {
-    "text": "Jika port <code>{port}</code> dipublikasikan, mesin dan ponsel dapat melapor lewat TLS di sana setelah mendukungnya. Kunci ini ditampilkan agar mereka dapat memeriksanya saat itu. Sampai saat itu, kunci ini tidak mencegah mesin lain menyamar sebagai UI ini.",
-    "source": "7e48313eac82"
+    "text": "Jika port <code>{port}</code> dipublikasikan, worker dapat melapor lewat TLS di sana. Worker yang memiliki kunci ini sebagai CASHPILOT_UI_KEY hanya berbicara dengan server ini setelah Anda memasangkannya di bawah. Desktop belum memeriksa kunci ini.",
+    "source": "8985eef7a622"
   },
   "fleet.identity.off": {
     "text": "Port armada dimatikan (CASHPILOT_FLEET_PORT=off).",
@@ -10312,112 +10312,112 @@
     "source": "b764cdc0eab7"
   },
   "fleet.link.approved": {
-    "text": "Approved. This worker is pinned at its next report, if that is within 30 minutes.",
-    "source": "000000000000"
+    "text": "Disetujui. Sambungan worker ini dipatok pada laporan berikutnya, jika laporan itu datang dalam 30 menit.",
+    "source": "56440da57321"
   },
   "fleet.link.closed": {
-    "text": "Not pinned: port {port} closed",
-    "source": "000000000000"
+    "text": "Belum dipatok: port {port} tertutup",
+    "source": "dffff86a3a98"
   },
   "fleet.link.closed_server_tip": {
-    "text": "The fleet port of this server is not open. Add a box, on this page, shows why. Until it is open, this worker reports over plain HTTP.",
-    "source": "000000000000"
+    "text": "Port armada server ini tidak terbuka. \"Tambah mesin\" di halaman ini menunjukkan alasannya. Sampai port itu terbuka, worker ini melapor lewat HTTP tanpa enkripsi.",
+    "source": "0478956685d6"
   },
   "fleet.link.closed_tip": {
-    "text": "This worker could not reach the fleet port of this server, so it reports over plain HTTP. Publish port {port} on the server and let it through the firewall.",
-    "source": "000000000000"
+    "text": "Worker ini tidak dapat menjangkau port armada server ini, jadi ia melapor lewat HTTP tanpa enkripsi. Publikasikan port {port} di server dan izinkan di firewall.",
+    "source": "e5d746626297"
   },
   "fleet.link.copy": {
-    "text": "A second worker at {address} uses the same identity and was refused. It looks like a copy of this worker's data folder. Give that one an empty data folder, so it joins as a worker of its own.",
-    "source": "000000000000"
+    "text": "Worker kedua di {address} memakai identitas yang sama dan ditolak. Tampaknya itu salinan folder data worker ini. Beri worker kedua itu folder data kosong agar bergabung sebagai worker tersendiri.",
+    "source": "637f22292176"
   },
   "fleet.link.id": {
-    "text": "Worker id:",
-    "source": "000000000000"
+    "text": "ID worker:",
+    "source": "27bb354b1a11"
   },
   "fleet.link.legacy": {
-    "text": "Legacy (unpinned HTTP)",
-    "source": "000000000000"
+    "text": "Mode lama (HTTP tidak dipatok)",
+    "source": "9c15e3f4709d"
   },
   "fleet.link.legacy_tip": {
-    "text": "This worker and this server talk over plain HTTP, as in 4.0. To pin it, add the CASHPILOT_UI_KEY and CASHPILOT_UI_FLEET_URL lines from Add a box to your worker container and recreate it. Its earners keep running.",
-    "source": "000000000000"
+    "text": "Worker ini dan server ini berkomunikasi lewat HTTP tanpa enkripsi, seperti di 4.0. Untuk mematok sambungannya, tambahkan baris CASHPILOT_UI_KEY dan CASHPILOT_UI_FLEET_URL dari \"Tambah mesin\" ke kontainer worker Anda, lalu buat ulang kontainer itu. Layanannya tetap berjalan.",
+    "source": "cdcd92b2a891"
   },
   "fleet.link.new_key": {
-    "text": "Another key pair",
-    "source": "000000000000"
+    "text": "Pasangan kunci lain",
+    "source": "ea7403df8143"
   },
   "fleet.link.new_key_note": {
-    "text": "Something with this worker's key shows another key pair, and the server refused it. If you gave this worker a new data folder, compare the id below with the one in the log of your worker container, then press Pair. If you did not, somebody may have copied the worker's key.",
-    "source": "000000000000"
+    "text": "Sesuatu yang memiliki kunci worker ini menunjukkan pasangan kunci lain, dan server menolaknya. Jika Anda memberi worker ini folder data baru, bandingkan ID di bawah dengan yang ada di log kontainer worker Anda, lalu tekan \"Pasangkan\". Jika tidak, mungkin seseorang telah menyalin kunci worker ini.",
+    "source": "0b5f9f5f5e9d"
   },
   "fleet.link.no_key_pair": {
-    "text": "Not pinned: no key pair",
-    "source": "000000000000"
+    "text": "Belum dipatok: tak ada pasangan kunci",
+    "source": "6f14aebbc25a"
   },
   "fleet.link.no_key_pair_tip": {
-    "text": "This worker cannot read or write its key files in /data, so it reports over plain HTTP. The log of your worker container says why.",
-    "source": "000000000000"
+    "text": "Worker ini tidak dapat membaca atau menulis file kuncinya di /data, jadi ia melapor lewat HTTP tanpa enkripsi. Log kontainer worker Anda menjelaskan alasannya.",
+    "source": "f662ab1f356a"
   },
   "fleet.link.pair": {
-    "text": "Pair",
-    "source": "000000000000"
+    "text": "Pasangkan",
+    "source": "989da04b0aaa"
   },
   "fleet.link.pair_confirm": {
-    "text": "Pair {name} with this id?\n\n{id}\n\nPress Pair only if the log of your worker container shows the same id. After that, the server and this worker refuse each other's plain HTTP. Its earners keep running.",
-    "source": "000000000000"
+    "text": "Pasangkan {name} dengan ID ini?\n\n{id}\n\nTekan \"Pasangkan\" hanya jika log kontainer worker Anda menampilkan ID yang sama. Setelah itu, server dan worker ini saling menolak HTTP tanpa enkripsi. Layanannya tetap berjalan.",
+    "source": "6d249be1a036"
   },
   "fleet.link.pair_done": {
-    "text": "{name} is approved. It is pinned at its next report.",
-    "source": "000000000000"
+    "text": "{name} disetujui. Sambungannya dipatok pada laporan berikutnya.",
+    "source": "8609363bc80a"
   },
   "fleet.link.pinned": {
-    "text": "Pinned",
-    "source": "000000000000"
+    "text": "Dipatok",
+    "source": "f20c87946555"
   },
   "fleet.link.pinned_tip": {
-    "text": "This worker and this server check each other's key on every connection.",
-    "source": "000000000000"
+    "text": "Worker ini dan server ini saling memeriksa kunci pada setiap sambungan.",
+    "source": "d3532104ee08"
   },
   "fleet.link.plain_again": {
-    "text": "Pinned: plain HTTP refused",
-    "source": "000000000000"
+    "text": "Dipatok: HTTP tanpa enkripsi ditolak",
+    "source": "c33befa11f4d"
   },
   "fleet.link.plain_again_note": {
-    "text": "The key of this worker was used over plain HTTP, and the server refused it. If you took the worker back to 4.0 or unpaired it, press Back to Legacy. If you did not, somebody may have copied the worker's key.",
-    "source": "000000000000"
+    "text": "Kunci worker ini dipakai lewat HTTP tanpa enkripsi, dan server menolaknya. Jika Anda mengembalikan worker ke 4.0 atau melepas pasangannya, tekan \"Kembali ke mode lama\". Jika tidak, mungkin seseorang telah menyalin kunci worker ini.",
+    "source": "d80c7c942634"
   },
   "fleet.link.taken": {
-    "text": "This key pair already belongs to {name}. Give this worker an empty data folder, so it makes a key pair of its own.",
-    "source": "000000000000"
+    "text": "Pasangan kunci ini sudah milik {name}. Beri worker ini folder data kosong agar membuat pasangan kuncinya sendiri.",
+    "source": "51c45f63fbf3"
   },
   "fleet.link.unknown": {
-    "text": "Pinned on the worker only",
-    "source": "000000000000"
+    "text": "Dipatok hanya di worker",
+    "source": "95cf79cb04ca"
   },
   "fleet.link.unknown_note": {
-    "text": "This worker is pinned, but this server does not know that, for example after you restored a backup. The worker refuses commands from this server until you pair it again. Compare the id below with the one in the log of your worker container, then press Pair.",
-    "source": "000000000000"
+    "text": "Sambungan worker ini sudah dipatok, tetapi server ini tidak mengetahuinya, misalnya setelah Anda memulihkan cadangan. Worker menolak perintah dari server ini sampai Anda memasangkannya lagi. Bandingkan ID di bawah dengan yang ada di log kontainer worker Anda, lalu tekan \"Pasangkan\".",
+    "source": "4f618a83f976"
   },
   "fleet.link.unpair": {
-    "text": "Back to Legacy",
-    "source": "000000000000"
+    "text": "Kembali ke mode lama",
+    "source": "9e615e6bdb61"
   },
   "fleet.link.unpair_confirm": {
-    "text": "Take {name} back to plain HTTP?\n\nIts open connections to this server end now. Then run this on the worker's machine:\ndocker exec <your worker container> cashpilot unpair\n\nThe worker keeps its key. If somebody read that key on your network before you paired this worker, it works for them again. To give the worker a new key, remove it instead: it joins again with a new one.",
-    "source": "000000000000"
+    "text": "Kembalikan {name} ke HTTP tanpa enkripsi?\n\nSambungannya yang terbuka ke server ini berakhir sekarang. Lalu jalankan ini di mesin worker:\ndocker exec <your worker container> cashpilot unpair\n\nWorker tetap menyimpan kuncinya. Jika seseorang membaca kunci itu di jaringan Anda sebelum Anda memasangkan worker ini, kunci itu berfungsi lagi baginya. Untuk memberi worker kunci baru, hapus saja worker itu: ia akan bergabung lagi dengan kunci baru.",
+    "source": "c5ad2d722a87"
   },
   "fleet.link.unpair_done": {
-    "text": "{name} uses plain HTTP again",
-    "source": "000000000000"
+    "text": "{name} kembali memakai HTTP tanpa enkripsi",
+    "source": "af8f698fe4c9"
   },
   "fleet.link.waiting": {
-    "text": "Legacy (unpinned HTTP): not paired yet",
-    "source": "000000000000"
+    "text": "Mode lama (HTTP): belum dipasangkan",
+    "source": "b265c51cce17"
   },
   "fleet.link.waiting_note": {
-    "text": "Compare this id with the one in the log of your worker container. If they are the same, press Pair.",
-    "source": "000000000000"
+    "text": "Bandingkan ID ini dengan yang ada di log kontainer worker Anda. Jika sama, tekan \"Pasangkan\".",
+    "source": "eb00a74db1b1"
   },
   "fleet.load_failed": {
     "text": "Gagal memuat data armada: {error}",

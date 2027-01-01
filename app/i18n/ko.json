@@ -6016,8 +6016,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "제공업체의 안내에 따라 설정하십시오. CashPilot Club은 잔액을 읽을 수 없으므로 수익은 제공업체의 대시보드에서 확인하십시오.",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "서비스를 불러올 수 없습니다. API가 실행 중입니까?",
@@ -6080,8 +6080,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "{platforms} 전용 — 수익은 제공업체의 대시보드에서 확인하십시오",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>추적 풀입니다.</strong> CashPilot Club은 이 풀용 채굴기를 실행하지 않습니다. 직접 운영하는 채굴기를 풀에 연결한 다음 지급 주소를 저장하면 CashPilot Club이 풀에 보관된 잔액을 읽습니다.",
@@ -10136,8 +10136,8 @@
     "source": "e6b127acb08d"
   },
   "fleet.identity.note_html": {
-    "text": "포트 <code>{port}</code>가 공개되어 있으면 머신과 휴대폰은 지원이 추가된 뒤 그곳에서 TLS로 보고할 수 있습니다. 이 키는 그때 확인할 수 있도록 표시됩니다. 그 전까지는 다른 머신이 이 UI로 가장하는 것을 막지 못합니다.",
-    "source": "7e48313eac82"
+    "text": "포트 <code>{port}</code>가 공개되어 있으면 워커는 그곳에서 TLS로 보고할 수 있습니다. 이 키를 CASHPILOT_UI_KEY로 가진 워커는 아래에서 페어링하면 이 서버하고만 통신합니다. Desktop은 아직 이 키를 확인하지 않습니다.",
+    "source": "8985eef7a622"
   },
   "fleet.identity.off": {
     "text": "플릿 포트가 꺼져 있습니다(CASHPILOT_FLEET_PORT=off).",
@@ -10312,112 +10312,112 @@
     "source": "b764cdc0eab7"
   },
   "fleet.link.approved": {
-    "text": "Approved. This worker is pinned at its next report, if that is within 30 minutes.",
-    "source": "000000000000"
+    "text": "승인되었습니다. 30분 안에 다음 보고가 오면 그때 이 워커의 연결이 고정됩니다.",
+    "source": "56440da57321"
   },
   "fleet.link.closed": {
-    "text": "Not pinned: port {port} closed",
-    "source": "000000000000"
+    "text": "고정 안 됨: 포트 {port} 닫힘",
+    "source": "dffff86a3a98"
   },
   "fleet.link.closed_server_tip": {
-    "text": "The fleet port of this server is not open. Add a box, on this page, shows why. Until it is open, this worker reports over plain HTTP.",
-    "source": "000000000000"
+    "text": "이 서버의 플릿 포트가 열려 있지 않습니다. 이유는 이 페이지의 \"머신 추가\"에 표시됩니다. 포트가 열릴 때까지 이 워커는 암호화되지 않은 HTTP로 보고합니다.",
+    "source": "0478956685d6"
   },
   "fleet.link.closed_tip": {
-    "text": "This worker could not reach the fleet port of this server, so it reports over plain HTTP. Publish port {port} on the server and let it through the firewall.",
-    "source": "000000000000"
+    "text": "이 워커가 이 서버의 플릿 포트에 연결하지 못해 암호화되지 않은 HTTP로 보고합니다. 서버에서 포트 {port}를 공개하고 방화벽에서 허용하십시오.",
+    "source": "e5d746626297"
   },
   "fleet.link.copy": {
-    "text": "A second worker at {address} uses the same identity and was refused. It looks like a copy of this worker's data folder. Give that one an empty data folder, so it joins as a worker of its own.",
-    "source": "000000000000"
+    "text": "{address}에 있는 두 번째 워커가 같은 ID 정보를 사용해 거부되었습니다. 이 워커의 데이터 폴더를 복사한 것으로 보입니다. 그 워커에 빈 데이터 폴더를 지정하면 별도의 워커로 참여합니다.",
+    "source": "637f22292176"
   },
   "fleet.link.id": {
-    "text": "Worker id:",
-    "source": "000000000000"
+    "text": "워커 ID:",
+    "source": "27bb354b1a11"
   },
   "fleet.link.legacy": {
-    "text": "Legacy (unpinned HTTP)",
-    "source": "000000000000"
+    "text": "이전 방식(고정되지 않은 HTTP)",
+    "source": "9c15e3f4709d"
   },
   "fleet.link.legacy_tip": {
-    "text": "This worker and this server talk over plain HTTP, as in 4.0. To pin it, add the CASHPILOT_UI_KEY and CASHPILOT_UI_FLEET_URL lines from Add a box to your worker container and recreate it. Its earners keep running.",
-    "source": "000000000000"
+    "text": "이 워커와 이 서버는 4.0에서처럼 암호화되지 않은 HTTP로 통신합니다. 연결을 고정하려면 \"머신 추가\"의 CASHPILOT_UI_KEY 및 CASHPILOT_UI_FLEET_URL 줄을 워커 컨테이너에 추가하고 컨테이너를 다시 만드십시오. 서비스는 계속 실행됩니다.",
+    "source": "cdcd92b2a891"
   },
   "fleet.link.new_key": {
-    "text": "Another key pair",
-    "source": "000000000000"
+    "text": "다른 키 쌍",
+    "source": "ea7403df8143"
   },
   "fleet.link.new_key_note": {
-    "text": "Something with this worker's key shows another key pair, and the server refused it. If you gave this worker a new data folder, compare the id below with the one in the log of your worker container, then press Pair. If you did not, somebody may have copied the worker's key.",
-    "source": "000000000000"
+    "text": "이 워커의 키를 가진 무언가가 다른 키 쌍을 제시하여 서버가 거부했습니다. 이 워커에 새 데이터 폴더를 지정했다면 아래 ID를 워커 컨테이너 로그의 ID와 비교한 다음 \"페어링\"을 누르십시오. 그렇지 않다면 누군가 워커의 키를 복사했을 수 있습니다.",
+    "source": "0b5f9f5f5e9d"
   },
   "fleet.link.no_key_pair": {
-    "text": "Not pinned: no key pair",
-    "source": "000000000000"
+    "text": "고정 안 됨: 키 쌍 없음",
+    "source": "6f14aebbc25a"
   },
   "fleet.link.no_key_pair_tip": {
-    "text": "This worker cannot read or write its key files in /data, so it reports over plain HTTP. The log of your worker container says why.",
-    "source": "000000000000"
+    "text": "이 워커가 /data에 있는 키 파일을 읽거나 쓸 수 없어 암호화되지 않은 HTTP로 보고합니다. 이유는 워커 컨테이너 로그에 있습니다.",
+    "source": "f662ab1f356a"
   },
   "fleet.link.pair": {
-    "text": "Pair",
-    "source": "000000000000"
+    "text": "페어링",
+    "source": "989da04b0aaa"
   },
   "fleet.link.pair_confirm": {
-    "text": "Pair {name} with this id?\n\n{id}\n\nPress Pair only if the log of your worker container shows the same id. After that, the server and this worker refuse each other's plain HTTP. Its earners keep running.",
-    "source": "000000000000"
+    "text": "이 ID로 {name} 워커를 페어링하시겠습니까?\n\n{id}\n\n워커 컨테이너 로그에 같은 ID가 표시될 때만 \"페어링\"을 누르십시오. 그 후 서버와 이 워커는 서로의 암호화되지 않은 HTTP를 거부합니다. 서비스는 계속 실행됩니다.",
+    "source": "6d249be1a036"
   },
   "fleet.link.pair_done": {
-    "text": "{name} is approved. It is pinned at its next report.",
-    "source": "000000000000"
+    "text": "{name} 워커가 승인되었습니다. 다음 보고 때 연결이 고정됩니다.",
+    "source": "8609363bc80a"
   },
   "fleet.link.pinned": {
-    "text": "Pinned",
-    "source": "000000000000"
+    "text": "고정됨",
+    "source": "f20c87946555"
   },
   "fleet.link.pinned_tip": {
-    "text": "This worker and this server check each other's key on every connection.",
-    "source": "000000000000"
+    "text": "이 워커와 이 서버는 연결할 때마다 서로의 키를 확인합니다.",
+    "source": "d3532104ee08"
   },
   "fleet.link.plain_again": {
-    "text": "Pinned: plain HTTP refused",
-    "source": "000000000000"
+    "text": "고정됨: 암호화되지 않은 HTTP 거부됨",
+    "source": "c33befa11f4d"
   },
   "fleet.link.plain_again_note": {
-    "text": "The key of this worker was used over plain HTTP, and the server refused it. If you took the worker back to 4.0 or unpaired it, press Back to Legacy. If you did not, somebody may have copied the worker's key.",
-    "source": "000000000000"
+    "text": "이 워커의 키가 암호화되지 않은 HTTP로 사용되어 서버가 거부했습니다. 워커를 4.0으로 되돌렸거나 페어링을 해제했다면 \"이전 방식으로 되돌리기\"를 누르십시오. 그렇지 않다면 누군가 워커의 키를 복사했을 수 있습니다.",
+    "source": "d80c7c942634"
   },
   "fleet.link.taken": {
-    "text": "This key pair already belongs to {name}. Give this worker an empty data folder, so it makes a key pair of its own.",
-    "source": "000000000000"
+    "text": "이 키 쌍은 이미 {name} 워커의 것입니다. 이 워커에 빈 데이터 폴더를 지정하면 자체 키 쌍을 만듭니다.",
+    "source": "51c45f63fbf3"
   },
   "fleet.link.unknown": {
-    "text": "Pinned on the worker only",
-    "source": "000000000000"
+    "text": "워커에서만 고정됨",
+    "source": "95cf79cb04ca"
   },
   "fleet.link.unknown_note": {
-    "text": "This worker is pinned, but this server does not know that, for example after you restored a backup. The worker refuses commands from this server until you pair it again. Compare the id below with the one in the log of your worker container, then press Pair.",
-    "source": "000000000000"
+    "text": "이 워커의 연결은 고정되어 있지만 이 서버는 이를 알지 못합니다. 예를 들어 백업을 복원한 뒤에 그럴 수 있습니다. 다시 페어링할 때까지 워커는 이 서버의 명령을 거부합니다. 아래 ID를 워커 컨테이너 로그의 ID와 비교한 다음 \"페어링\"을 누르십시오.",
+    "source": "4f618a83f976"
   },
   "fleet.link.unpair": {
-    "text": "Back to Legacy",
-    "source": "000000000000"
+    "text": "이전 방식으로 되돌리기",
+    "source": "9e615e6bdb61"
   },
   "fleet.link.unpair_confirm": {
-    "text": "Take {name} back to plain HTTP?\n\nIts open connections to this server end now. Then run this on the worker's machine:\ndocker exec <your worker container> cashpilot unpair\n\nThe worker keeps its key. If somebody read that key on your network before you paired this worker, it works for them again. To give the worker a new key, remove it instead: it joins again with a new one.",
-    "source": "000000000000"
+    "text": "{name} 워커를 암호화되지 않은 HTTP로 되돌리시겠습니까?\n\n이 서버와 열려 있는 연결이 지금 종료됩니다. 그런 다음 워커의 머신에서 다음을 실행하십시오:\ndocker exec <your worker container> cashpilot unpair\n\n워커의 키는 그대로 유지됩니다. 이 워커를 페어링하기 전에 누군가 네트워크에서 그 키를 읽었다면 그 사람은 키를 다시 사용할 수 있게 됩니다. 워커에 새 키를 주려면 대신 워커를 제거하십시오. 새 키로 다시 참여합니다.",
+    "source": "c5ad2d722a87"
   },
   "fleet.link.unpair_done": {
-    "text": "{name} uses plain HTTP again",
-    "source": "000000000000"
+    "text": "{name} 워커가 다시 암호화되지 않은 HTTP를 사용합니다",
+    "source": "af8f698fe4c9"
   },
   "fleet.link.waiting": {
-    "text": "Legacy (unpinned HTTP): not paired yet",
-    "source": "000000000000"
+    "text": "이전 방식(HTTP): 아직 페어링되지 않음",
+    "source": "b265c51cce17"
   },
   "fleet.link.waiting_note": {
-    "text": "Compare this id with the one in the log of your worker container. If they are the same, press Pair.",
-    "source": "000000000000"
+    "text": "이 ID를 워커 컨테이너 로그의 ID와 비교하십시오. 같으면 \"페어링\"을 누르십시오.",
+    "source": "eb00a74db1b1"
   },
   "fleet.load_failed": {
     "text": "플릿 데이터를 불러오지 못했습니다: {error}",

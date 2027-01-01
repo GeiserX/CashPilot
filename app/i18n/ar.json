@@ -6016,8 +6016,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "أعدّه باتباع تعليمات المزوّد. لا يستطيع CashPilot Club قراءة رصيده، لذا راجع أرباحك في لوحة تحكم المزوّد.",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "تعذّر تحميل الخدمات. هل واجهة API تعمل؟",
@@ -6080,8 +6080,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "{platforms} فقط؛ راجع أرباحك في لوحة تحكم المزوّد",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>مجمّع تعدين متتبَّع.</strong> لا يشغّل CashPilot Club أي مُعدِّن له. وجّه المُعدِّن الخاص بك إلى المجمّع، ثم احفظ عنوان الدفعة الخاص بك، فيقرأ CashPilot Club الرصيد الذي يحتفظ به المجمّع لك.",
@@ -10136,8 +10136,8 @@
     "source": "e6b127acb08d"
   },
   "fleet.identity.note_html": {
-    "text": "إذا كان المنفذ <code>{port}</code> منشورًا، يمكن للآلات والهواتف الإبلاغ عبر TLS عليه عندما تدعم ذلك. يُعرض هذا المفتاح لتتحقق منه حينها. وإلى أن تفعل ذلك، لا يمنع أي آلة أخرى من انتحال صفة هذه الواجهة.",
-    "source": "7e48313eac82"
+    "text": "إذا كان المنفذ <code>{port}</code> منشورًا، يمكن للعمال الإبلاغ عبر TLS عليه. العامل الذي لديه هذا المفتاح في CASHPILOT_UI_KEY لا يتواصل إلا مع هذا الخادم بعد أن تقرنه أدناه. لا يتحقق Desktop من هذا المفتاح بعد.",
+    "source": "8985eef7a622"
   },
   "fleet.identity.off": {
     "text": "منفذ الأسطول متوقف (CASHPILOT_FLEET_PORT=off).",
@@ -10312,112 +10312,112 @@
     "source": "b764cdc0eab7"
   },
   "fleet.link.approved": {
-    "text": "Approved. This worker is pinned at its next report, if that is within 30 minutes.",
-    "source": "000000000000"
+    "text": "تمت الموافقة. سيُثبَّت اتصال هذا العامل عند تقريره التالي، إذا وصل خلال 30 دقيقة.",
+    "source": "56440da57321"
   },
   "fleet.link.closed": {
-    "text": "Not pinned: port {port} closed",
-    "source": "000000000000"
+    "text": "غير مثبّت: المنفذ {port} مغلق",
+    "source": "dffff86a3a98"
   },
   "fleet.link.closed_server_tip": {
-    "text": "The fleet port of this server is not open. Add a box, on this page, shows why. Until it is open, this worker reports over plain HTTP.",
-    "source": "000000000000"
+    "text": "منفذ الأسطول في هذا الخادم غير مفتوح. يوضّح قسم «إضافة آلة» في هذه الصفحة السبب. وإلى أن يُفتح، يُبلغ هذا العامل عبر HTTP غير مشفّر.",
+    "source": "0478956685d6"
   },
   "fleet.link.closed_tip": {
-    "text": "This worker could not reach the fleet port of this server, so it reports over plain HTTP. Publish port {port} on the server and let it through the firewall.",
-    "source": "000000000000"
+    "text": "لم يتمكن هذا العامل من الوصول إلى منفذ الأسطول في هذا الخادم، لذا يُبلغ عبر HTTP غير مشفّر. انشر المنفذ {port} على الخادم واسمح به في جدار الحماية.",
+    "source": "e5d746626297"
   },
   "fleet.link.copy": {
-    "text": "A second worker at {address} uses the same identity and was refused. It looks like a copy of this worker's data folder. Give that one an empty data folder, so it joins as a worker of its own.",
-    "source": "000000000000"
+    "text": "يستخدم عامل ثانٍ على العنوان {address} الهوية نفسها، وقد رُفض. يبدو أنه نسخة من مجلد بيانات هذا العامل. أعطِ ذلك العامل مجلد بيانات فارغًا كي ينضم كعامل مستقل.",
+    "source": "637f22292176"
   },
   "fleet.link.id": {
-    "text": "Worker id:",
-    "source": "000000000000"
+    "text": "معرّف العامل:",
+    "source": "27bb354b1a11"
   },
   "fleet.link.legacy": {
-    "text": "Legacy (unpinned HTTP)",
-    "source": "000000000000"
+    "text": "الوضع القديم (HTTP غير مثبّت)",
+    "source": "9c15e3f4709d"
   },
   "fleet.link.legacy_tip": {
-    "text": "This worker and this server talk over plain HTTP, as in 4.0. To pin it, add the CASHPILOT_UI_KEY and CASHPILOT_UI_FLEET_URL lines from Add a box to your worker container and recreate it. Its earners keep running.",
-    "source": "000000000000"
+    "text": "يتواصل هذا العامل وهذا الخادم عبر HTTP غير مشفّر، كما في 4.0. لتثبيت الاتصال، أضف سطرَي CASHPILOT_UI_KEY وCASHPILOT_UI_FLEET_URL من «إضافة آلة» إلى حاوية العامل وأعد إنشاءها. تستمر خدماته في العمل.",
+    "source": "cdcd92b2a891"
   },
   "fleet.link.new_key": {
-    "text": "Another key pair",
-    "source": "000000000000"
+    "text": "زوج مفاتيح آخر",
+    "source": "ea7403df8143"
   },
   "fleet.link.new_key_note": {
-    "text": "Something with this worker's key shows another key pair, and the server refused it. If you gave this worker a new data folder, compare the id below with the one in the log of your worker container, then press Pair. If you did not, somebody may have copied the worker's key.",
-    "source": "000000000000"
+    "text": "شيء ما لديه مفتاح هذا العامل يعرض زوج مفاتيح آخر، وقد رفضه الخادم. إذا أعطيت هذا العامل مجلد بيانات جديدًا، فقارن المعرّف أدناه بالمعرّف الموجود في سجل حاوية العامل، ثم اضغط «اقتران». وإن لم تفعل، فربما نسخ شخص ما مفتاح العامل.",
+    "source": "0b5f9f5f5e9d"
   },
   "fleet.link.no_key_pair": {
-    "text": "Not pinned: no key pair",
-    "source": "000000000000"
+    "text": "غير مثبّت: لا يوجد زوج مفاتيح",
+    "source": "6f14aebbc25a"
   },
   "fleet.link.no_key_pair_tip": {
-    "text": "This worker cannot read or write its key files in /data, so it reports over plain HTTP. The log of your worker container says why.",
-    "source": "000000000000"
+    "text": "لا يستطيع هذا العامل قراءة ملفات مفاتيحه في /data أو كتابتها، لذا يُبلغ عبر HTTP غير مشفّر. تجد السبب في سجل حاوية العامل.",
+    "source": "f662ab1f356a"
   },
   "fleet.link.pair": {
-    "text": "Pair",
-    "source": "000000000000"
+    "text": "اقتران",
+    "source": "989da04b0aaa"
   },
   "fleet.link.pair_confirm": {
-    "text": "Pair {name} with this id?\n\n{id}\n\nPress Pair only if the log of your worker container shows the same id. After that, the server and this worker refuse each other's plain HTTP. Its earners keep running.",
-    "source": "000000000000"
+    "text": "هل تريد إقران {name} بهذا المعرّف؟\n\n{id}\n\nاضغط «اقتران» فقط إذا كان سجل حاوية العامل يعرض المعرّف نفسه. بعد ذلك يرفض الخادم وهذا العامل HTTP غير المشفّر من بعضهما. تستمر خدماته في العمل.",
+    "source": "6d249be1a036"
   },
   "fleet.link.pair_done": {
-    "text": "{name} is approved. It is pinned at its next report.",
-    "source": "000000000000"
+    "text": "تمت الموافقة على {name}. سيُثبَّت اتصاله عند تقريره التالي.",
+    "source": "8609363bc80a"
   },
   "fleet.link.pinned": {
-    "text": "Pinned",
-    "source": "000000000000"
+    "text": "مثبّت",
+    "source": "f20c87946555"
   },
   "fleet.link.pinned_tip": {
-    "text": "This worker and this server check each other's key on every connection.",
-    "source": "000000000000"
+    "text": "يتحقق هذا العامل وهذا الخادم كلٌّ من مفتاح الآخر في كل اتصال.",
+    "source": "d3532104ee08"
   },
   "fleet.link.plain_again": {
-    "text": "Pinned: plain HTTP refused",
-    "source": "000000000000"
+    "text": "مثبّت: رُفض HTTP غير المشفّر",
+    "source": "c33befa11f4d"
   },
   "fleet.link.plain_again_note": {
-    "text": "The key of this worker was used over plain HTTP, and the server refused it. If you took the worker back to 4.0 or unpaired it, press Back to Legacy. If you did not, somebody may have copied the worker's key.",
-    "source": "000000000000"
+    "text": "استُخدم مفتاح هذا العامل عبر HTTP غير مشفّر، ورفضه الخادم. إذا أعدت العامل إلى 4.0 أو ألغيت اقترانه، فاضغط «العودة إلى الوضع القديم». وإن لم تفعل، فربما نسخ شخص ما مفتاح العامل.",
+    "source": "d80c7c942634"
   },
   "fleet.link.taken": {
-    "text": "This key pair already belongs to {name}. Give this worker an empty data folder, so it makes a key pair of its own.",
-    "source": "000000000000"
+    "text": "زوج المفاتيح هذا يخص {name} بالفعل. أعطِ هذا العامل مجلد بيانات فارغًا كي ينشئ زوج مفاتيح خاصًا به.",
+    "source": "51c45f63fbf3"
   },
   "fleet.link.unknown": {
-    "text": "Pinned on the worker only",
-    "source": "000000000000"
+    "text": "مثبّت على العامل فقط",
+    "source": "95cf79cb04ca"
   },
   "fleet.link.unknown_note": {
-    "text": "This worker is pinned, but this server does not know that, for example after you restored a backup. The worker refuses commands from this server until you pair it again. Compare the id below with the one in the log of your worker container, then press Pair.",
-    "source": "000000000000"
+    "text": "اتصال هذا العامل مثبّت، لكن هذا الخادم لا يعلم بذلك، مثلًا بعد أن استعدت نسخة احتياطية. يرفض العامل أوامر هذا الخادم إلى أن تقرنه مرة أخرى. قارن المعرّف أدناه بالمعرّف الموجود في سجل حاوية العامل، ثم اضغط «اقتران».",
+    "source": "4f618a83f976"
   },
   "fleet.link.unpair": {
-    "text": "Back to Legacy",
-    "source": "000000000000"
+    "text": "العودة إلى الوضع القديم",
+    "source": "9e615e6bdb61"
   },
   "fleet.link.unpair_confirm": {
-    "text": "Take {name} back to plain HTTP?\n\nIts open connections to this server end now. Then run this on the worker's machine:\ndocker exec <your worker container> cashpilot unpair\n\nThe worker keeps its key. If somebody read that key on your network before you paired this worker, it works for them again. To give the worker a new key, remove it instead: it joins again with a new one.",
-    "source": "000000000000"
+    "text": "هل تريد إعادة {name} إلى HTTP غير المشفّر؟\n\nتنتهي الآن اتصالاته المفتوحة بهذا الخادم. ثم شغّل هذا الأمر على آلة العامل:\ndocker exec <your worker container> cashpilot unpair\n\nيحتفظ العامل بمفتاحه. إذا قرأ شخص ما هذا المفتاح على شبكتك قبل أن تقرن هذا العامل، فسيعمل المفتاح لديه من جديد. لإعطاء العامل مفتاحًا جديدًا، أزله بدلًا من ذلك: سينضم مجددًا بمفتاح جديد.",
+    "source": "c5ad2d722a87"
   },
   "fleet.link.unpair_done": {
-    "text": "{name} uses plain HTTP again",
-    "source": "000000000000"
+    "text": "يستخدم {name} الآن HTTP غير المشفّر من جديد",
+    "source": "af8f698fe4c9"
   },
   "fleet.link.waiting": {
-    "text": "Legacy (unpinned HTTP): not paired yet",
-    "source": "000000000000"
+    "text": "الوضع القديم (HTTP): لم يُقرن بعد",
+    "source": "b265c51cce17"
   },
   "fleet.link.waiting_note": {
-    "text": "Compare this id with the one in the log of your worker container. If they are the same, press Pair.",
-    "source": "000000000000"
+    "text": "قارن هذا المعرّف بالمعرّف الموجود في سجل حاوية العامل. إذا كانا متطابقين، فاضغط «اقتران».",
+    "source": "eb00a74db1b1"
   },
   "fleet.load_failed": {
     "text": "فشل تحميل بيانات الأسطول: {error}",

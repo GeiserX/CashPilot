@@ -6016,8 +6016,8 @@
     "source": "31b4eaa9676d"
   },
   "app.wiz.install_no_reader": {
-    "text": "Set it up with the provider's own instructions. CashPilot Club cannot read its balance, so check your earnings on the provider's dashboard.",
-    "source": "000000000000"
+    "text": "请按照提供商的说明进行设置。CashPilot Club 无法读取其余额，因此请在提供商的仪表板上查看收益。",
+    "source": "c308cc1f5a68"
   },
   "app.wiz.load_failed": {
     "text": "无法加载服务。API 是否在运行？",
@@ -6080,8 +6080,8 @@
     "source": "32e4c4d21017"
   },
   "app.wiz.platform_only_no_reader": {
-    "text": "{platforms} only — check your earnings on the provider's dashboard",
-    "source": "000000000000"
+    "text": "仅限 {platforms}——请在提供商的仪表板上查看收益",
+    "source": "53ef3cb09d68"
   },
   "app.wiz.pool_html": {
     "text": "<strong>跟踪的矿池。</strong>CashPilot Club 不为它运行矿机程序。请将你自己的矿机程序指向该矿池，然后保存你的付款地址，CashPilot Club 就会读取矿池为你持有的余额。",
@@ -10136,8 +10136,8 @@
     "source": "e6b127acb08d"
   },
   "fleet.identity.note_html": {
-    "text": "如果已发布端口 <code>{port}</code>，机器和手机在支持后可以通过 TLS 在该端口上报告。显示这个密钥是为了让它们届时核对。在此之前，它无法阻止其他机器冒充此 UI。",
-    "source": "7e48313eac82"
+    "text": "如果已发布端口 <code>{port}</code>，工作节点可以通过 TLS 在该端口上报告。将此密钥设为 CASHPILOT_UI_KEY 的工作节点，在你于下方完成配对后，只与此服务器通信。Desktop 尚不检查此密钥。",
+    "source": "8985eef7a622"
   },
   "fleet.identity.off": {
     "text": "机群端口已关闭（CASHPILOT_FLEET_PORT=off）。",
@@ -10312,112 +10312,112 @@
     "source": "b764cdc0eab7"
   },
   "fleet.link.approved": {
-    "text": "Approved. This worker is pinned at its next report, if that is within 30 minutes.",
-    "source": "000000000000"
+    "text": "已批准。如果此工作节点在 30 分钟内再次报告，其连接将在那时固定。",
+    "source": "56440da57321"
   },
   "fleet.link.closed": {
-    "text": "Not pinned: port {port} closed",
-    "source": "000000000000"
+    "text": "未固定：端口 {port} 已关闭",
+    "source": "dffff86a3a98"
   },
   "fleet.link.closed_server_tip": {
-    "text": "The fleet port of this server is not open. Add a box, on this page, shows why. Until it is open, this worker reports over plain HTTP.",
-    "source": "000000000000"
+    "text": "此服务器的机群端口未打开。本页的“添加机器”会显示原因。在端口打开之前，此工作节点通过未加密的 HTTP 报告。",
+    "source": "0478956685d6"
   },
   "fleet.link.closed_tip": {
-    "text": "This worker could not reach the fleet port of this server, so it reports over plain HTTP. Publish port {port} on the server and let it through the firewall.",
-    "source": "000000000000"
+    "text": "此工作节点无法连接到此服务器的机群端口，因此通过未加密的 HTTP 报告。请在服务器上发布端口 {port}，并在防火墙中放行。",
+    "source": "e5d746626297"
   },
   "fleet.link.copy": {
-    "text": "A second worker at {address} uses the same identity and was refused. It looks like a copy of this worker's data folder. Give that one an empty data folder, so it joins as a worker of its own.",
-    "source": "000000000000"
+    "text": "位于 {address} 的另一个工作节点使用相同的身份，已被拒绝。它看起来是此工作节点数据文件夹的副本。请为那个工作节点提供一个空的数据文件夹，让它作为独立的工作节点加入。",
+    "source": "637f22292176"
   },
   "fleet.link.id": {
-    "text": "Worker id:",
-    "source": "000000000000"
+    "text": "工作节点 ID：",
+    "source": "27bb354b1a11"
   },
   "fleet.link.legacy": {
-    "text": "Legacy (unpinned HTTP)",
-    "source": "000000000000"
+    "text": "旧模式（未固定的 HTTP）",
+    "source": "9c15e3f4709d"
   },
   "fleet.link.legacy_tip": {
-    "text": "This worker and this server talk over plain HTTP, as in 4.0. To pin it, add the CASHPILOT_UI_KEY and CASHPILOT_UI_FLEET_URL lines from Add a box to your worker container and recreate it. Its earners keep running.",
-    "source": "000000000000"
+    "text": "此工作节点与此服务器通过未加密的 HTTP 通信，与 4.0 相同。要固定连接，请将“添加机器”中的 CASHPILOT_UI_KEY 和 CASHPILOT_UI_FLEET_URL 两行添加到工作节点容器，然后重新创建容器。其中的服务会继续运行。",
+    "source": "cdcd92b2a891"
   },
   "fleet.link.new_key": {
-    "text": "Another key pair",
-    "source": "000000000000"
+    "text": "另一对密钥",
+    "source": "ea7403df8143"
   },
   "fleet.link.new_key_note": {
-    "text": "Something with this worker's key shows another key pair, and the server refused it. If you gave this worker a new data folder, compare the id below with the one in the log of your worker container, then press Pair. If you did not, somebody may have copied the worker's key.",
-    "source": "000000000000"
+    "text": "某个持有此工作节点密钥的程序出示了另一对密钥，服务器已拒绝。如果你为此工作节点更换了新的数据文件夹，请将下方的 ID 与工作节点容器日志中的 ID 进行比较，然后按“配对”。如果没有，则可能有人复制了该工作节点的密钥。",
+    "source": "0b5f9f5f5e9d"
   },
   "fleet.link.no_key_pair": {
-    "text": "Not pinned: no key pair",
-    "source": "000000000000"
+    "text": "未固定：没有密钥对",
+    "source": "6f14aebbc25a"
   },
   "fleet.link.no_key_pair_tip": {
-    "text": "This worker cannot read or write its key files in /data, so it reports over plain HTTP. The log of your worker container says why.",
-    "source": "000000000000"
+    "text": "此工作节点无法读取或写入 /data 中的密钥文件，因此通过未加密的 HTTP 报告。原因请查看工作节点容器的日志。",
+    "source": "f662ab1f356a"
   },
   "fleet.link.pair": {
-    "text": "Pair",
-    "source": "000000000000"
+    "text": "配对",
+    "source": "989da04b0aaa"
   },
   "fleet.link.pair_confirm": {
-    "text": "Pair {name} with this id?\n\n{id}\n\nPress Pair only if the log of your worker container shows the same id. After that, the server and this worker refuse each other's plain HTTP. Its earners keep running.",
-    "source": "000000000000"
+    "text": "要使用此 ID 配对 {name} 吗？\n\n{id}\n\n仅当工作节点容器的日志显示相同的 ID 时，才按“配对”。此后，服务器与此工作节点会拒绝彼此的未加密 HTTP。其中的服务会继续运行。",
+    "source": "6d249be1a036"
   },
   "fleet.link.pair_done": {
-    "text": "{name} is approved. It is pinned at its next report.",
-    "source": "000000000000"
+    "text": "{name} 已获批准。其连接将在下次报告时固定。",
+    "source": "8609363bc80a"
   },
   "fleet.link.pinned": {
-    "text": "Pinned",
-    "source": "000000000000"
+    "text": "已固定",
+    "source": "f20c87946555"
   },
   "fleet.link.pinned_tip": {
-    "text": "This worker and this server check each other's key on every connection.",
-    "source": "000000000000"
+    "text": "此工作节点与此服务器在每次连接时都会检查对方的密钥。",
+    "source": "d3532104ee08"
   },
   "fleet.link.plain_again": {
-    "text": "Pinned: plain HTTP refused",
-    "source": "000000000000"
+    "text": "已固定：已拒绝未加密的 HTTP",
+    "source": "c33befa11f4d"
   },
   "fleet.link.plain_again_note": {
-    "text": "The key of this worker was used over plain HTTP, and the server refused it. If you took the worker back to 4.0 or unpaired it, press Back to Legacy. If you did not, somebody may have copied the worker's key.",
-    "source": "000000000000"
+    "text": "此工作节点的密钥被用于未加密的 HTTP，服务器已拒绝。如果你将工作节点退回到 4.0 或取消了配对，请按“恢复旧模式”。如果没有，则可能有人复制了该工作节点的密钥。",
+    "source": "d80c7c942634"
   },
   "fleet.link.taken": {
-    "text": "This key pair already belongs to {name}. Give this worker an empty data folder, so it makes a key pair of its own.",
-    "source": "000000000000"
+    "text": "这对密钥已属于 {name}。请为此工作节点提供一个空的数据文件夹，让它生成自己的密钥对。",
+    "source": "51c45f63fbf3"
   },
   "fleet.link.unknown": {
-    "text": "Pinned on the worker only",
-    "source": "000000000000"
+    "text": "仅在工作节点上固定",
+    "source": "95cf79cb04ca"
   },
   "fleet.link.unknown_note": {
-    "text": "This worker is pinned, but this server does not know that, for example after you restored a backup. The worker refuses commands from this server until you pair it again. Compare the id below with the one in the log of your worker container, then press Pair.",
-    "source": "000000000000"
+    "text": "此工作节点的连接已固定，但此服务器并不知道，例如在你恢复备份之后。在你重新配对之前，该工作节点会拒绝此服务器的命令。请将下方的 ID 与工作节点容器日志中的 ID 进行比较，然后按“配对”。",
+    "source": "4f618a83f976"
   },
   "fleet.link.unpair": {
-    "text": "Back to Legacy",
-    "source": "000000000000"
+    "text": "恢复旧模式",
+    "source": "9e615e6bdb61"
   },
   "fleet.link.unpair_confirm": {
-    "text": "Take {name} back to plain HTTP?\n\nIts open connections to this server end now. Then run this on the worker's machine:\ndocker exec <your worker container> cashpilot unpair\n\nThe worker keeps its key. If somebody read that key on your network before you paired this worker, it works for them again. To give the worker a new key, remove it instead: it joins again with a new one.",
-    "source": "000000000000"
+    "text": "要让 {name} 恢复使用未加密的 HTTP 吗？\n\n它与此服务器的现有连接会立即断开。然后在工作节点的机器上运行：\ndocker exec <your worker container> cashpilot unpair\n\n工作节点会保留其密钥。如果在你配对此工作节点之前有人在你的网络上读取了该密钥，那么该密钥对其将再次有效。要为工作节点更换新密钥，请改为移除它：它会使用新密钥重新加入。",
+    "source": "c5ad2d722a87"
   },
   "fleet.link.unpair_done": {
-    "text": "{name} uses plain HTTP again",
-    "source": "000000000000"
+    "text": "{name} 已恢复使用未加密的 HTTP",
+    "source": "af8f698fe4c9"
   },
   "fleet.link.waiting": {
-    "text": "Legacy (unpinned HTTP): not paired yet",
-    "source": "000000000000"
+    "text": "旧模式（HTTP）：尚未配对",
+    "source": "b265c51cce17"
   },
   "fleet.link.waiting_note": {
-    "text": "Compare this id with the one in the log of your worker container. If they are the same, press Pair.",
-    "source": "000000000000"
+    "text": "请将此 ID 与工作节点容器日志中的 ID 进行比较。如果相同，请按“配对”。",
+    "source": "eb00a74db1b1"
   },
   "fleet.load_failed": {
     "text": "无法加载机群数据：{error}",
