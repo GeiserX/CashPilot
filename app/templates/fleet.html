@@ -915,10 +915,10 @@ CASHPILOT_WORKER_NAME=server-name</code>
     };
     // How the worker is linked to this server (docs/fleet-transport.md, 7 and 8).
     // Phones and Desktop have no pin yet, so the server sends them no link.
+    const linkState = (w) => (['legacy', 'waiting', 'closed'].includes(w.link.state) && !_fleetOpen ? 'closed_server' : w.link.state);
     const linkFlag = (w) => {
       if (!w.link) return '';
-      let state = w.link.state;
-      if ((state === 'legacy' || state === 'waiting') && !_fleetOpen) state = 'closed_server';
+      const state = linkState(w);
       const port = { port: _fleetPort };
       const [cls, text, tip] = {
         pinned: ['ok', t('fleet.link.pinned'), t('fleet.link.pinned_tip')],
@@ -928,6 +928,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
         closed: ['warn', t('fleet.link.closed', port), t('fleet.link.closed_tip', port)],
         closed_server: ['warn', t('fleet.link.closed', port), t('fleet.link.closed_server_tip')],
         no_key_pair: ['warn', t('fleet.link.no_key_pair'), t('fleet.link.no_key_pair_tip')],
+        no_fleet_url: ['warn', t('fleet.link.legacy'), t('fleet.link.legacy_tip')],
         waiting: ['plain', t('fleet.link.waiting'), t('fleet.link.waiting_note')],
       }[state] || ['plain', t('fleet.link.legacy'), t('fleet.link.legacy_tip')];
       return flag(cls, esc(tip), esc(text));
@@ -938,6 +939,13 @@ CASHPILOT_WORKER_NAME=server-name</code>
       const warn = (text) => `<div class="cell-sub text-warn">${esc(text)}</div>`;
       const id = (value) => `<div class="cell-sub">${esc(t('fleet.link.id'))} <code class="link-id">${brk(value)}</code></div>`;
       let lines = link.copy_from ? warn(t('fleet.link.copy', { address: link.copy_from })) : '';
+      // Set up for the pinned link, but still on plain HTTP. A title shows to a mouse only.
+      const why = {
+        closed: linkState(w) === 'closed' ? 'fleet.link.closed_tip' : 'fleet.link.closed_server_tip',
+        no_key_pair: 'fleet.link.no_key_pair_tip',
+        no_fleet_url: 'fleet.link.legacy_tip',
+      }[link.state];
+      if (why) lines += warn(t(why, { port: _fleetPort }));
       if (link.state === 'plain_again') lines += warn(t('fleet.link.plain_again_note'));
       const approved = link.approved ? `<div class="cell-sub">${esc(t('fleet.link.approved'))}</div>` : '';
       if (!link.presented_id) return lines + approved + (link.id ? id(link.id) : '');

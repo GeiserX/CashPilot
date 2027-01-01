@@ -5,7 +5,7 @@
 import {readFileSync} from 'node:fs';
 
 const html = readFileSync('app/templates/fleet.html', 'utf8');
-const start = html.indexOf('const linkFlag = (w)');
+const start = html.indexOf('// How the worker is linked to this server');
 const end = html.indexOf("let rows = '';", start);
 if (start < 0 || end < 0) throw new Error('fleet.html no longer renders the link of a worker');
 const messages = JSON.parse(readFileSync('app/i18n/en.json', 'utf8'));
@@ -32,8 +32,11 @@ const cases = [
   [undefined, {}, '', '', ''],
   [{state: 'legacy', id: null}, {}, '[Legacy (unpinned HTTP)]', '', ''],
   [{state: 'legacy', id: null}, {open: false}, '[Not pinned: port 8443 closed]', '', ''],
-  [{state: 'closed', id: null}, {}, '[Not pinned: port 8443 closed]', '', ''],
-  [{state: 'no_key_pair', id: null}, {}, '[Not pinned: no key pair]', '', ''],
+  // Set up for the pinned link, but still on plain HTTP: the row itself says why and what to do.
+  [{state: 'closed', id: null}, {}, '[Not pinned: port 8443 closed]', 'so it reports over plain HTTP. Publish port 8443', ''],
+  [{state: 'closed', id: null}, {open: false}, '[Not pinned: port 8443 closed]', 'The fleet port of this server is not open', ''],
+  [{state: 'no_key_pair', id: null}, {}, '[Not pinned: no key pair]', 'cannot read or write its key files', ''],
+  [{state: 'no_fleet_url', id: null}, {}, '[Legacy (unpinned HTTP)]', 'add the CASHPILOT_UI_KEY and CASHPILOT_UI_FLEET_URL lines', ''],
   [{state: 'waiting', id: null, ...seen}, {}, '[Legacy (unpinned HTTP): not paired yet]', NEW, 'pair'],
   [{state: 'waiting', id: null, ...seen}, {owner: false}, '[Legacy (unpinned HTTP): not paired yet]', NEW, ''],
   [{state: 'waiting', id: null, ...seen, ...back, approved: true}, {}, '[Legacy (unpinned HTTP): not paired yet]', 'Approved', 'unpair'],
@@ -63,5 +66,7 @@ for (const [link, options, badge, text, buttons] of cases) {
   if (/<1>/.test(got.buttons)) problems.push('the name is not escaped');
   for (const problem of problems) { failed++; console.error(`${JSON.stringify(link)}: ${problem}`); }
 }
+// A worker that is not set up for the link, as after an update from 4.0, gets no warning in its row.
+if (render({state: 'legacy', id: null}).lines) { failed++; console.error('a Legacy worker got a warning'); }
 console.log(`${cases.length} link states, ${failed} problem(s)`);
 process.exit(failed ? 1 : 0);

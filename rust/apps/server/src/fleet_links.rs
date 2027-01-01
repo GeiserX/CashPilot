@@ -787,6 +787,7 @@ pub(crate) fn annotate(
         match info.get("fleet_link").and_then(Value::as_str) {
             Some("closed") => "closed",
             Some("no_key_pair") => "no_key_pair",
+            Some("no_fleet_url") => "no_fleet_url",
             Some("paired") if presented.is_some() => "unknown",
             _ if presented.is_some() => "waiting",
             _ => "legacy",
@@ -1179,6 +1180,24 @@ mod tests {
         };
         let (registered, pin) = list_call(&links, 1, true, read).unwrap();
         assert!(registered.is_closed() || pin.as_deref() == Some("new"));
+    }
+
+    #[test]
+    fn the_page_learns_why_a_worker_that_wants_the_link_is_still_on_plain_http() {
+        let fleet = Fleet::new("one");
+        fleet.store.with_connection(|conn| {
+            conn.execute("DELETE FROM worker_identities", []).unwrap();
+            for (word, state) in [
+                ("closed", "closed"),
+                ("no_key_pair", "no_key_pair"),
+                ("no_fleet_url", "no_fleet_url"),
+                ("something new", "legacy"),
+            ] {
+                let mut worker = json!({"system_info": {"fleet_link": word}});
+                annotate(conn, 1, &mut worker).unwrap();
+                assert_eq!(worker["link"]["state"], state);
+            }
+        });
     }
 
     #[test]

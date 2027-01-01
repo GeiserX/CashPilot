@@ -377,7 +377,9 @@ A worker with `CASHPILOT_UI_KEY` tries the fleet port first. It reports on `CASH
 - this worker was never paired: `/data/.ui_pin` does not exist
 - `CASHPILOT_UI_URL` is an address the plain-HTTP rule of step 1 allows
 
-That heartbeat carries `"fleet_link": "closed"`, and the Fleet page shows **Not pinned: port 8443 closed**. The page shows the same for every unpinned worker while the server's own fleet port is off or failed.
+That heartbeat carries `"fleet_link": "closed"`, and the Fleet page shows **Not pinned: port 8443 closed**. The row also says what to do. The page shows the same badge for every unpinned worker while the server's own fleet port is off or failed.
+
+A worker that has `CASHPILOT_UI_KEY` but no `https://` address in `CASHPILOT_UI_FLEET_URL`, and was never paired, also keeps reporting on `8080`. Its heartbeat carries `"fleet_link": "no_fleet_url"`, and the row says which two lines to copy.
 
 A paired worker never falls back. When the fleet port is closed it goes offline. Its log and its own status page say why; `/api/health` only says that the connection failed.
 
