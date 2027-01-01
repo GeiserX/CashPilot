@@ -1045,9 +1045,9 @@ mod tests {
             for arg in *args {
                 let name = arg.trim_start_matches('?');
                 let key = format!("{slug}_{name}");
-                let secret = cashpilot_store_server::is_secret_config_key(&key);
+                let hidden = cashpilot_store_server::is_secret_config_key(&key);
                 let public = PUBLIC.iter().any(|(field, _)| *field == name);
-                if secret == public || secret != SECRET_ARGS.contains(&name) {
+                if hidden == public || hidden != SECRET_ARGS.contains(&name) {
                     found.push(key);
                 }
             }

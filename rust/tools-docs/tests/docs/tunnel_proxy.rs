@@ -522,7 +522,8 @@ fn a_proxy_that_blocks_one_of_the_sites_still_resolves_the_names() {
 /// that the worker waits.
 #[test]
 fn the_sites_are_asked_at_the_same_time() {
-    // Each request waits for the two others. Only the last site answers.
+    // Each request waits for the two others. Only the last site answers. One that waits in vain
+    // says so. The script asks again after that, and then the files of all three are there.
     let waits = r#"case "$*" in
 *https://api.ipify.org/*) own=1 ;;
 *https://ifconfig.me/*) own=2 ;;
@@ -533,26 +534,27 @@ i=0
 while [ "$i" -lt "$TURNS" ]; do
     i=$((i + 1))
     if [ -e "$LAB/asked-1" ] && [ -e "$LAB/asked-2" ] && [ -e "$LAB/asked-3" ]; then
-        echo "$own" >> "$LAB/together"
-        break
+        [ "$own" = 3 ]
+        exit
     fi
     /bin/sleep 0.05
 done
-[ "$own" = 3 ]"#;
-    let together = |whole: &str, turns: &str| {
+echo "$own" >> "$LAB/alone"
+exit 1"#;
+    let alone = |whole: &str, turns: &str| {
         let lab = Lab::new();
         let modes = dns_modes(&lab, whole, waits, &[("TURNS", turns)]);
-        (modes, lab.lines("together").len())
+        (modes, lab.lines("alone"))
     };
     let whole = script("cp-tunnel");
-    assert_eq!(together(&whole, "400"), (vec!["virtual".to_owned()], 3));
+    assert_eq!(alone(&whole, "400"), (vec!["virtual".to_owned()], vec![]));
 
     let in_turn = broken(
         &whole,
         r#"pids="$pids $!""#,
         r#"pids="$pids $!"; wait "$!""#,
     );
-    assert_eq!(together(&in_turn, "4").1, 1);
+    assert_eq!(alone(&in_turn, "4").1, ["1", "2"]);
 }
 
 // --- The time to /run/ready, on a clock that only a stand-in moves.
@@ -948,7 +950,8 @@ fn a_stopped_tailscale_tunnel_logs_out() {
 /// Docker's own resolver is the one way out of that network that does not go to the gate: before
 /// 25.0.5 Docker forwarded a lookup from the computer itself (CVE-2024-29018).
 fn closes_dockers_resolver(whole: &str) -> bool {
-    let lab = proxy(&[("gate_ip", "10.99.0.2")]);
+    // Only a WireGuard file names a resolver of its own.
+    let lab = proxy(&[("gate_ip", "10.99.0.2"), ("wg_dns", "")]);
     let (head, _) = whole.split_once("# A deploy waits 45 s").expect("the wait");
     let copy = Tunnel::run(&lab, &in_lab(&lab, head), &[]);
     assert!(copy.ran.ok(), "{}", copy.ran.err);
