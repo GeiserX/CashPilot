@@ -7,7 +7,8 @@ mod id;
 mod security;
 
 pub use extension::{
-    AuthState, ExtensionId, ExtensionState, InvalidExtensionId, Provider, ProviderTerms, TermsState,
+    AuthState, ExtensionId, ExtensionState, InvalidExtensionId, Provider, ProviderTerms,
+    TermsState, is_web_page,
 };
 pub use id::{DEFAULT_INSTANCE_ID, InstanceId, InstanceIdError, is_valid_instance_id};
 pub use security::{CheckId, CheckOutcome, SecurityCheck, SecurityPosture, SecurityScorecard};
