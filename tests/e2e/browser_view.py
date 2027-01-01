@@ -317,7 +317,10 @@ class Live:
     def idle(self, page: Page, began: float) -> None:
         what = "the view ends when its time is over"
         if not began:
-            self.rows.append((what, "not tried", "--skip-idle" if self.skip_idle else "the view did not open"))
+            if self.skip_idle:
+                self.rows.append((what, "not tried", "--skip-idle"))
+            else:
+                self.point(what, False, "the view did not open")
             return
         over = self.ended(page, began + (IDLE_MINUTES + 1.5) * 60 - time.monotonic())
         minutes = (time.monotonic() - began) / 60
@@ -422,7 +425,18 @@ def main() -> int:
     options.add_argument("--skip-idle", action="store_true")
     chosen = options.parse_args()
     chosen.out.mkdir(parents=True, exist_ok=True)
-    docker("tag", chosen.browser_image, BROWSER_IMAGE)
+    try:
+        for role in IMAGES:
+            if not (chosen.programs / f"cashpilot-{role}").is_file():
+                raise Failed(f"{chosen.programs} has no cashpilot-{role}")
+        docker("tag", chosen.browser_image, BROWSER_IMAGE)
+        return check(chosen)
+    except Failed as err:
+        print(f"::error::the live view was not checked: {err}", flush=True)
+        return 1
+
+
+def check(chosen: argparse.Namespace) -> int:
     with Stack(chosen.programs, {1: "garage"}, isolation="auto") as stack:
         live = Live(stack, chosen.out.resolve(), chosen.skip_idle)
         try:
