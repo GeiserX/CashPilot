@@ -875,3 +875,35 @@ fn a_failed_second_read_does_not_cut_another_vm() {
     assert_eq!(st.network, NET_OFF, "{st:?}");
     assert_no_port_touched(&d);
 }
+
+/// The report of the own public IP is asked for again once it is old, and also
+/// when its time is still to come, because the clock went back since.
+#[test]
+fn an_own_ip_report_from_the_future_counts_as_missing() {
+    let at = chrono::DateTime::parse_from_rfc3339("2026-05-01T10:00:00+02:00").unwrap();
+    for (seconds, asked) in [
+        (0, false),
+        (299, false),
+        (300, true),
+        (-1, true),
+        (-4000, true),
+    ] {
+        let t = tempfile::tempdir().unwrap();
+        let n = MacNames::at(
+            &InstanceId::DEFAULT,
+            t.path().join("root"),
+            t.path().join("plist"),
+        );
+        std::fs::create_dir_all(&n.paths.state).unwrap();
+        let deny = n.paths.state.join(DENY_FILE);
+        std::fs::write(&deny, format_deny(&["203.0.113.7"])).unwrap();
+        let mut h = crate::fake::FakeHost::new();
+        h.public = Some(vec!["203.0.113.8".parse().unwrap()]);
+        h.clock = FakeClock::at(at + chrono::Duration::seconds(seconds));
+        let mut d = Daemon::new(n, h, Box::new(|_| {}));
+        d.last_own_ip = Some(at);
+        d.own_ip_changed(&Ctx::background()).unwrap();
+        let text = std::fs::read_to_string(&deny).unwrap();
+        assert_eq!(text.contains("203.0.113.8"), asked, "{seconds} s: {text}");
+    }
+}

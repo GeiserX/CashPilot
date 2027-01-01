@@ -795,9 +795,12 @@ impl<H: MacHost> Daemon<H> {
     }
 
     /// guard.go:558 `ownIPChanged`.
-    fn own_ip_changed(&mut self, ctx: &Ctx) -> Result<(), String> {
+    pub(crate) fn own_ip_changed(&mut self, ctx: &Ctx) -> Result<(), String> {
         let now = self.now();
-        if since(now, self.last_own_ip).is_some_and(|g| g < OWN_IP_EVERY) {
+        // A time still to come was noted before the clock went back. It says
+        // nothing about the age of the report, so it counts as none.
+        let age = self.last_own_ip.and_then(|at| (now - at).to_std().ok());
+        if age.is_some_and(|g| g < OWN_IP_EVERY) {
             return Ok(());
         }
         let ips = match self.h.public_ips(ctx) {
