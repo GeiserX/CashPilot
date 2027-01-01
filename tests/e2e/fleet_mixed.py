@@ -139,7 +139,9 @@ class Mixed:
 
         def look():
             worker = self.page.workers().get("one")
-            return worker if worker and worker["status"] == "online" and worker["last_heartbeat"] != after else None
+            new = worker and worker["status"] == "online" and worker["last_heartbeat"] != after
+            # A report from the second in which the proxy is replaced says that Docker is away.
+            return worker if new and worker["system_info"].get("docker_available") else None
 
         worker = wait(look, 200)
         step(f"{when}: the worker reports", worker, str(self.page.workers().get("one"))[:600])
