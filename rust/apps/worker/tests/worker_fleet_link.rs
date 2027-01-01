@@ -3,6 +3,7 @@
 #![cfg(unix)]
 
 use std::{
+    collections::HashMap,
     fs,
     net::{IpAddr, Ipv4Addr, SocketAddr},
     path::Path,
@@ -14,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use axum::{Json, Router, body::Body, http::Request, routing::get};
+use axum::{Json, Router, body::Body, extract::Query, http::Request, routing::get};
 use cashpilot_config::secrets::Secret;
 use cashpilot_fleet_tls::{
     UI_PIN_FILE,
@@ -72,7 +73,24 @@ async fn docker() -> (SocketAddr, Arc<AtomicUsize>) {
     }]);
     let app = Router::new()
         .route("/_ping", get(|| async { "OK" }))
-        .route("/containers/json", get(move || async move { Json(earner) }))
+        .route(
+            "/containers/json",
+            get(|Query(query): Query<HashMap<String, String>>| async move {
+                let wanted: Value = query
+                    .get("filters")
+                    .map_or(Value::Null, |text| serde_json::from_str(text).unwrap());
+                let has = |label: &Value| {
+                    let name = label.as_str().unwrap().split('=').next().unwrap();
+                    earner[0]["Labels"].get(name).is_some()
+                };
+                let labels = wanted["label"].as_array();
+                Json(if labels.is_none_or(|all| all.iter().all(has)) {
+                    earner
+                } else {
+                    json!([])
+                })
+            }),
+        )
         .route(
             "/containers/{id}/json",
             get(|| async {
