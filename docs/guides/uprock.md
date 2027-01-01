@@ -41,6 +41,7 @@ Sign up at [Uprock](https://link.uprock.com/i/33e8492e).
 ### 2. Install the extension or app
 
 Uprock is available as:
+
 - **Browser extension** (Chrome/Brave) — install from the Chrome Web Store
 - **Android app** — install from Google Play, works well alongside other bandwidth-sharing apps
 
