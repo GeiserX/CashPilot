@@ -1042,4 +1042,256 @@ fn independent_brute_force_check_exact_and_late_payouts() {
             ">25% earned inside payout step must not be counted, got {got}"
         );
     }
+
+    // Two sources ("server" + "desktop") with currency changes (USD <-> EUR) across both
+    // tagged accounts and unscoped legacy streams: verify currency changes never absorb
+    // payouts, k=0.75 bounds hold, and projection agrees with accrual.
+    let reading_in = |day: Day, bal: f64, ccy: &str| Reading {
+        day,
+        balance: bal,
+        currency: ccy.into(),
+        earned: None,
+        fx_rate_usd: Some(if ccy == "EUR" { 2.0 } else { 1.0 }),
+    };
+    for (tagged, label) in [
+        (true, "two_sources_tagged_currency_changes"),
+        (false, "two_sources_legacy_currency_changes"),
+    ] {
+        for trial in 0..200 {
+            let mut ledger = Ledger::account_mapping();
+            let mut base_ledger = Ledger::account_mapping();
+            let sources: [Stream; 2] = if tagged {
+                [
+                    stream("bf2", "server", uuids[0]),
+                    stream("bf2", "desktop", uuids[1]),
+                ]
+            } else {
+                [
+                    stream("bf2", "server", None),
+                    stream("bf2", "desktop", None),
+                ]
+            };
+            let mut real_earned_usd = 0.0_f64;
+            let mut same_ccy_drops: Vec<(Day, Day, &'static str, f64)> = Vec::new();
+            let mut payouts_seen: Vec<(Day, &'static str, f64)> = Vec::new();
+            let mut max_day = 1_i64;
+
+            for src in &sources {
+                let mut ccy: &'static str = if rng.range(2) == 0 { "USD" } else { "EUR" };
+                let mut bal = 20.0 + rng.cents(3000);
+                let mut day = 1_i64;
+                let open = reading_in(day, bal, ccy);
+                ledger.upsert(src, open.clone()).unwrap();
+                base_ledger.upsert(src, open).unwrap();
+
+                let steps = 4 + rng.range(5);
+                for _ in 0..steps {
+                    let prev_day = day;
+                    let prev_bal = bal;
+                    let prev_ccy = ccy;
+                    let gap = 1 + rng.range(3) as i64;
+                    let switched = rng.range(5) == 0;
+                    if switched {
+                        ccy = if ccy == "USD" { "EUR" } else { "USD" };
+                        bal = 1.0 + rng.cents(2000);
+                        // Occasionally record a payout in the old currency on the switch day:
+                        // the currency change must not absorb it.
+                        if rng.range(2) == 0 {
+                            let p = 5.0 + rng.cents(1500);
+                            let p_day = prev_day + gap;
+                            ledger
+                                .add_payout("bf2", payout(p_day, p, prev_ccy))
+                                .unwrap();
+                            payouts_seen.push((p_day, prev_ccy, p));
+                        }
+                    } else {
+                        let fx = if ccy == "EUR" { 2.0 } else { 1.0 };
+                        for offset in 1..=gap {
+                            let d = prev_day + offset;
+                            if rng.range(2) == 0 {
+                                let earn = rng.cents(150);
+                                bal += earn;
+                                real_earned_usd += earn * fx;
+                            }
+                            if bal >= 5.0 && rng.range(3) == 0 {
+                                let max_c = ((bal * 100.0).floor() as u64).min(2000);
+                                let p = (5.0 + rng.cents(max_c.saturating_sub(500))).min(bal);
+                                bal = (bal - p).max(0.0);
+                                let rec_day = d + rng.range(3) as i64;
+                                ledger.add_payout("bf2", payout(rec_day, p, ccy)).unwrap();
+                                payouts_seen.push((rec_day, ccy, p));
+                            }
+                        }
+                    }
+                    day = prev_day + gap;
+                    max_day = max_day.max(day);
+                    let close = reading_in(day, bal, ccy);
+                    ledger.upsert(src, close.clone()).unwrap();
+                    base_ledger.upsert(src, close).unwrap();
+                    if !switched && bal < prev_bal {
+                        same_ccy_drops.push((prev_day, day, ccy, prev_bal - bal));
+                    }
+                }
+            }
+
+            for &(p_day, _, _) in &payouts_seen {
+                max_day = max_day.max(p_day);
+            }
+            let base_report = base_ledger.report("bf2", max_day + 1);
+            let report = ledger.report("bf2", max_day + 1);
+            let shown_usd = report.total.accrued_usd.unwrap_or(0.0);
+            let cap_usd: f64 = payouts_seen
+                .iter()
+                .filter(|&&(rec_day, ccy, amt)| {
+                    same_ccy_drops.iter().any(|&(since, end, sc, drop)| {
+                        sc == ccy && since < rec_day && rec_day <= end && drop + 1e-9 >= 0.75 * amt
+                    })
+                })
+                .map(|&(_, ccy, amt)| 0.25 * amt * if ccy == "EUR" { 2.0 } else { 1.0 })
+                .sum();
+            assert!(
+                shown_usd <= real_earned_usd + cap_usd + 1e-6,
+                "{label} trial {trial}: shown_usd {shown_usd} > real {real_earned_usd} + cap {cap_usd}"
+            );
+
+            // Projection and accrual must agree on payout allocation per currency.
+            for ccy in ["USD", "EUR"] {
+                let mut ccy_days = report
+                    .days
+                    .iter()
+                    .filter(|(_, d)| d.balances.contains_key(ccy))
+                    .map(|(&day, _)| day);
+                let Some(first) = ccy_days.next() else {
+                    continue;
+                };
+                if ccy_days.next().is_none() {
+                    continue;
+                }
+                let Some(last) = ccy_days.next_back() else {
+                    continue;
+                };
+                let span = last.abs_diff(first) as f64;
+                let rate = report
+                    .daily_rate(ccy, 1)
+                    .expect("daily_rate present for >=3 days");
+                let base_rate = base_report
+                    .daily_rate(ccy, 1)
+                    .expect("base daily_rate present for >=3 days");
+                let proj_total = rate * span;
+                let proj_payout_delta = (rate - base_rate) * span;
+                let accrual_total: f64 = report
+                    .steps
+                    .iter()
+                    .filter(|s| s.currency == ccy && s.since >= first)
+                    .map(|s| s.amount)
+                    .sum();
+                let base_accrual_total: f64 = base_report
+                    .steps
+                    .iter()
+                    .filter(|s| s.currency == ccy && s.since >= first)
+                    .map(|s| s.amount)
+                    .sum();
+                let accrual_payout_delta = accrual_total - base_accrual_total;
+                assert!(
+                    (proj_payout_delta - accrual_payout_delta).abs() < 1e-6,
+                    "{label} trial {trial} ({ccy}): projection payout gain {proj_payout_delta} != accrual payout gain {accrual_payout_delta}"
+                );
+                if tagged {
+                    assert!(
+                        (proj_total - accrual_total).abs() < 1e-6,
+                        "{label} trial {trial} ({ccy}): tagged projection total {proj_total} != accrual total {accrual_total}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn projection_and_accrual_share_one_payout_allocation() {
+    // Minor 2: unscoped legacy streams (server: day 1 19.50 -> day 2 0.50;
+    // desktop: day 1 20.00 -> day 3 0.25) with one USD 20 payout on day 2.
+    // Accrual allocates the payout to desktop's deeper drop (-19.75), earning 0.25.
+    // Projection must use that same allocation -> 0.25 / 2 days = 0.125/day,
+    // NOT 0.25/day from a separate allocation over merged legacy balances.
+    let mut ledger = Ledger::account_mapping();
+    let srv = stream("probe", "server", None);
+    let desk = stream("probe", "desktop", None);
+    ledger.upsert(&srv, usd(1, 19.50)).unwrap();
+    ledger.upsert(&srv, usd(2, 0.50)).unwrap();
+    ledger.upsert(&desk, usd(1, 20.00)).unwrap();
+    ledger.upsert(&desk, usd(3, 0.25)).unwrap();
+    ledger.add_payout("probe", payout(2, 20.00, "USD")).unwrap();
+
+    let report = ledger.report("probe", 3);
+    let accrued = report.total.accrued_usd.unwrap_or(0.0);
+    assert!(
+        (accrued - 0.25).abs() < 1e-9,
+        "accrued must be 0.25, got {accrued}"
+    );
+    let rate = report.daily_rate("USD", 1).expect("daily_rate present");
+    assert!(
+        (rate - 0.125).abs() < 1e-9,
+        "daily_rate must be 0.125/day (0.25 over 2 days), got {rate}"
+    );
+
+    // Linked counter + fallback balance with a payout on the fallback day:
+    // Day 1 (server): bal=20.0, earned=20.0
+    // Day 2 (mac fallback, no counter): bal=0.25 + $20 payout -> gain 0.25, counter advances to 20.25
+    // Day 3 (server): bal=1.25, earned=21.25 -> gain 1.00
+    // Total accrual = 1.25; projection must also be 1.25 / 2 days = 0.625/day (never double-counted).
+    let mut linked = Ledger::account_mapping();
+    let s1 = stream(
+        "linked",
+        "server",
+        Some("00000000-0000-4000-8000-000000000001"),
+    );
+    let s2 = stream(
+        "linked",
+        "mac",
+        Some("00000000-0000-4000-8000-000000000002"),
+    );
+    linked
+        .upsert(
+            &s1,
+            Reading {
+                day: 1,
+                balance: 20.0,
+                currency: "USD".into(),
+                earned: Some(20.0),
+                fx_rate_usd: Some(1.0),
+            },
+        )
+        .unwrap();
+    linked.upsert(&s2, usd(2, 0.25)).unwrap();
+    linked
+        .upsert(
+            &s1,
+            Reading {
+                day: 3,
+                balance: 1.25,
+                currency: "USD".into(),
+                earned: Some(21.25),
+                fx_rate_usd: Some(1.0),
+            },
+        )
+        .unwrap();
+    linked.add_payout("linked", payout(2, 20.0, "USD")).unwrap();
+    let sel = cashpilot_earnings::Selection {
+        streams: vec![s1, s2],
+        scope: cashpilot_earnings::Scope::History,
+    };
+    let preview = linked.preview(1, 3 * 86_400, &sel).unwrap();
+    linked.confirm(&preview, 1, 3 * 86_400, &sel, true).unwrap();
+    let lrep = linked.report("linked", 3);
+    assert!(
+        (lrep.total.accrued_usd.unwrap_or(0.0) - 1.25).abs() < 1e-9,
+        "linked accrued must be 1.25, got {:?}",
+        lrep.total.accrued_usd
+    );
+    let lrate = lrep.daily_rate("USD", 1).expect("linked daily_rate");
+    assert!(
+        (lrate - 0.625).abs() < 1e-9,
+        "linked daily_rate must be 0.625/day (1.25 over 2 days), got {lrate}"
+    );
 }

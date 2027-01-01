@@ -493,15 +493,18 @@ impl Provider {
         } else {
             Day::MAX
         };
-        let balances = self.daily(rules, alloc_through, true);
-        let history = walk(&balances, rules, &self.payouts, true, |pick, step| {
+        // Pass 1: daily balances, baselines for current deltas, and non-payout projection
+        // steps for merged legacy balances. Payouts are never allocated here; Pass 2 performs
+        // the single payout allocation shared by both accrual and projection.
+        let balances = self.daily(rules, through, true);
+        let history = walk(&balances, rules, &[], true, |key, pick, step, _| {
             let row = &pick.close.reading;
-            if row.day > through {
-                return;
-            }
             let day = report.days.entry(row.day).or_default();
             *day.balances.entry(row.currency.clone()).or_default() += row.balance;
-            if let Some(step) = step {
+            if key == Series::LegacyBalance
+                && let Some(step) = step
+                && step.amount > 0.0
+            {
                 report.projection.push(step);
             }
         });
@@ -545,29 +548,49 @@ impl Provider {
 
         drop(history);
         drop(balances);
+        // Pass 2: single payout allocation across all streams over the full history,
+        // driving both accrual and payout-aware projection so they can never disagree.
         let accruals = self.daily(rules, alloc_through, false);
-        walk(&accruals, rules, &self.payouts, false, |pick, step| {
-            let row = &pick.close.reading;
-            if row.day > through {
-                return;
-            }
-            let day = report.days.entry(row.day).or_default();
-            if row.rate().is_none() && (matches!(gaps, PricingGaps::All) || row.currency != "GRASS")
-            {
-                day.unpriced = true;
-                report.total.unpriced = true;
-            }
-            if let Some(step) = step {
-                day.accrue(&step);
-                report.total.accrue(&step);
-                if let Some(usd) = step.usd {
-                    report.priced_spans.push((step.since, step.day, usd));
+        walk(
+            &accruals,
+            rules,
+            &self.payouts,
+            false,
+            |key, pick, step, payout_gain| {
+                let row = &pick.close.reading;
+                if row.day > through {
+                    return;
                 }
-                if step.amount > 0.0 && step.currency != "GRASS" {
-                    report.steps.push(step);
+                let day = report.days.entry(row.day).or_default();
+                if row.rate().is_none()
+                    && (matches!(gaps, PricingGaps::All) || row.currency != "GRASS")
+                {
+                    day.unpriced = true;
+                    report.total.unpriced = true;
                 }
-            }
-        });
+                if let Some(step) = step {
+                    day.accrue(&step);
+                    report.total.accrue(&step);
+                    if let Some(usd) = step.usd {
+                        report.priced_spans.push((step.since, step.day, usd));
+                    }
+                    if pick.stream.account_id.is_some() || matches!(key, Series::Linked(_)) {
+                        if step.amount > 0.0 {
+                            report.projection.push(step.clone());
+                        }
+                    } else if payout_gain > 0.0 {
+                        report.projection.push(Step {
+                            amount: payout_gain,
+                            usd: None,
+                            ..step.clone()
+                        });
+                    }
+                    if step.amount > 0.0 && step.currency != "GRASS" {
+                        report.steps.push(step);
+                    }
+                }
+            },
+        );
         report
     }
 }
@@ -741,7 +764,7 @@ fn walk<'a>(
     rules: &Rules,
     payouts: &[Payout],
     balances: bool,
-    mut visit: impl FnMut(Pick<'a>, Option<Step>),
+    mut visit: impl FnMut(Series<'a>, Pick<'a>, Option<Step>, f64),
 ) -> Baselines<'a> {
     if payouts.is_empty() {
         return walk_with_allocations(days, rules, balances, &[], &mut visit);
@@ -860,7 +883,7 @@ fn walk_with_allocations<'a>(
     rules: &Rules,
     balances: bool,
     allocated_payouts: &[f64],
-    visit: &mut impl FnMut(Pick<'a>, Option<Step>),
+    visit: &mut impl FnMut(Series<'a>, Pick<'a>, Option<Step>, f64),
 ) -> Baselines<'a> {
     let mut history = Baselines::default();
     let mut visit_idx = 0usize;
@@ -881,8 +904,13 @@ fn walk_with_allocations<'a>(
                 native_counter: row.earned,
                 priced_counter: row.earned,
             };
+            let mut payout_gain = 0.0_f64;
             let step = before.map(|old| {
                 let amount = gain(old.row, old.native_counter, row, payout);
+                if payout > 0.0 {
+                    let base = gain(old.row, old.native_counter, row, 0.0);
+                    payout_gain = (amount - base).max(0.0);
+                }
                 let rate = row.rate().filter(|_| old.row.rate().is_some());
                 let usd = rate.map(|price| gain(old.row, old.priced_counter, row, payout) * price);
                 // A fallback balance can cover a missing server day. Advance
@@ -902,7 +930,7 @@ fn walk_with_allocations<'a>(
                     usd,
                 }
             });
-            visit(pick, step);
+            visit(key, pick, step, payout_gain);
             history.0.entry(key).or_default().push(next);
         }
     }

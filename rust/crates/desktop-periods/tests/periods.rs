@@ -707,3 +707,91 @@ fn random_histories_satisfy_day_sum_account_sum_server_parity_and_ineligible_pay
         );
     }
 }
+
+#[test]
+fn pool_currency_change_on_shared_empty_hash_earns_nothing_and_rejects_payout() {
+    let dec01 = 20_788;
+    let dec02 = dec01 + 1;
+    let dec03 = dec01 + 2;
+    let mut rates = Rates::default();
+    rates.crypto_usd.insert("BTC".into(), 100_000.0);
+    rates.crypto_usd.insert("DOGE".into(), 0.10);
+
+    let legacy_pool =
+        |id: i64, day: Day, account: Option<&str>, balance: f64, currency: &str| PoolRow {
+            id,
+            stream: Stream::new("unmineable", DESKTOP_SOURCE, account).unwrap(),
+            reading: Reading {
+                day,
+                balance,
+                currency: currency.into(),
+                earned: None,
+                fx_rate_usd: None,
+            },
+            pool_hash: String::new(),
+        };
+
+    // Between-day currency switch on shared empty pool_hash:
+    // 10 BTC (Dec 1) -> 2 DOGE (Dec 2) -> 3 DOGE (Dec 3), with a 10 BTC payout on Dec 2.
+    // Must not treat 10 BTC -> 2 DOGE as an 8 BTC drop (which would fabricate 2 BTC = $200,000),
+    // and Dec 2 -> Dec 3 must be valued in DOGE ($0.10), not the run's first ticker BTC ($100,000).
+    let pools = [
+        legacy_pool(1, dec01, None, 10.0, "BTC"),
+        legacy_pool(2, dec02, None, 2.0, "DOGE"),
+        legacy_pool(3, dec03, None, 3.0, "doge"),
+    ];
+    let payouts = [dp("unmineable", dec02, 10.0, "BTC")];
+    let res = project_with_payouts(&[], &pools, &payouts, dec03, &rates, "USD").unwrap();
+    let dec02_bar = res.daily.iter().find(|p| p.day == "Dec 02").unwrap().amount;
+    let dec03_bar = res.daily.iter().find(|p| p.day == "Dec 03").unwrap().amount;
+    assert!(
+        dec02_bar.abs() < 1e-9,
+        "currency change 10 BTC -> 2 DOGE must earn 0, got {dec02_bar}"
+    );
+    assert!(
+        (dec03_bar - 0.10).abs() < 1e-9,
+        "2 DOGE -> 3 DOGE must earn 1 DOGE ($0.10), got {dec03_bar}"
+    );
+    assert!(
+        (res.month - 0.10).abs() < 1e-9,
+        "month must equal $0.10, got {}",
+        res.month
+    );
+
+    // Intraday opening step currency switch on a tagged account with empty pool_hash:
+    // Day 1 reads 10 BTC then 2 DOGE with a 10 BTC payout on Day 1 -> must earn 0.
+    let intraday_pools = [
+        legacy_pool(1, dec01, A, 10.0, "BTC"),
+        legacy_pool(2, dec01, A, 2.0, "DOGE"),
+    ];
+    let intraday_payouts = [dp("unmineable", dec01, 10.0, "BTC")];
+    let res_intraday = project_with_payouts(
+        &[],
+        &intraday_pools,
+        &intraday_payouts,
+        dec01,
+        &rates,
+        "USD",
+    )
+    .unwrap();
+    assert!(
+        res_intraday.today.abs() < 1e-9,
+        "intraday currency change 10 BTC -> 2 DOGE must earn 0, got {}",
+        res_intraday.today
+    );
+
+    // Non-pool currency normalization + currency switch starts a new base.
+    let non_pool = [
+        close("svc", A, dec01, 10.0, " btc "),
+        close("svc", A, dec02, 2.0, "DOGE"),
+        close("svc", A, dec03, 5.0, " doge "),
+    ];
+    let non_pool_payouts = [dp("svc", dec02, 10.0, "BTC")];
+    let res_np =
+        project_with_payouts(&non_pool, &[], &non_pool_payouts, dec03, &rates, "USD").unwrap();
+    assert!(
+        (res_np.month - 0.30).abs() < 1e-9,
+        "non-pool switch BTC -> DOGE must earn only 3 DOGE ($0.30), got {}",
+        res_np.month
+    );
+}

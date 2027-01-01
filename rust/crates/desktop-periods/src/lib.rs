@@ -70,6 +70,15 @@ fn change(current: f64, previous: f64) -> f64 {
     }
 }
 
+fn normalize_currency(unit: &str) -> String {
+    let trimmed = unit.trim();
+    if trimmed.is_empty() {
+        "USD".to_owned()
+    } else {
+        trimmed.to_ascii_uppercase()
+    }
+}
+
 /// Project 30 UTC days and calendar-month gains using the Go 2.x net-endpoint rule.
 ///
 /// Kept for the pinned Go 2.x compatibility replay (`desktop-periods-replay`).
@@ -168,7 +177,7 @@ pub fn project_with_payouts(
     struct StepCandidate<'a> {
         since: Day,
         day: Day,
-        unit: &'a str,
+        unit: String,
         open_bal: f64,
         close_bal: f64,
         tie_key: &'a str,
@@ -196,36 +205,33 @@ pub fn project_with_payouts(
     let mut payouts_by_platform: BTreeMap<&str, Vec<Payout>> = BTreeMap::new();
     for p in payouts {
         if p.amount.is_finite() && p.amount > 0.0 && !p.platform.trim().is_empty() {
-            let unit = p.currency.trim();
             payouts_by_platform
                 .entry(p.platform)
                 .or_default()
                 .push(Payout {
                     day: p.day,
                     amount: p.amount,
-                    currency: if unit.is_empty() {
-                        "USD".into()
-                    } else {
-                        unit.to_ascii_uppercase()
-                    },
+                    currency: normalize_currency(p.currency),
                 });
         }
     }
 
     let mut steps_by_platform: BTreeMap<&str, Vec<StepCandidate<'_>>> = BTreeMap::new();
 
-    // Non-pool streams: one step per consecutive daily close pair in the same currency.
+    // Non-pool streams: one step per consecutive daily close pair in the same normalized currency.
     for (&(platform, account), history) in &closes {
         let entry = steps_by_platform.entry(platform).or_default();
         for pair in history.windows(2) {
             let (prev, curr) = (pair[0], pair[1]);
-            if prev.day >= curr.day || prev.currency != curr.currency {
+            let prev_unit = normalize_currency(&prev.currency);
+            let curr_unit = normalize_currency(&curr.currency);
+            if prev.day >= curr.day || prev_unit != curr_unit {
                 continue;
             }
             entry.push(StepCandidate {
                 since: prev.day,
                 day: curr.day,
-                unit: &prev.currency,
+                unit: curr_unit,
                 open_bal: prev.balance,
                 close_bal: curr.balance,
                 tie_key: account.unwrap_or(""),
@@ -235,22 +241,15 @@ pub fn project_with_payouts(
 
     // Pool streams: split each account's history into uninterrupted `pool_hash` runs.
     // Retain the opening intraday step (first -> last on the run's first day) for tagged
-    // accounts and post-switch runs, plus every consecutive daily close step.
+    // accounts and post-switch runs, plus every consecutive daily close step. Compare two
+    // balances only when both share the same normalized currency; a currency change starts
+    // a new base and earns nothing.
     for (&(platform, account), history) in &pool_histories {
-        let fallback_unit = history
-            .last()
-            .map(|r| r.reading.currency.as_str())
-            .unwrap_or("");
         let entry = steps_by_platform.entry(platform).or_default();
         for (run_idx, period) in history
             .chunk_by(|a, b| a.pool_hash == b.pool_hash)
             .enumerate()
         {
-            let run_unit = if period[0].reading.currency.is_empty() {
-                fallback_unit
-            } else {
-                period[0].reading.currency.as_str()
-            };
             let day_chunks: Vec<&[&PoolRow]> = period
                 .chunk_by(|a, b| a.reading.day == b.reading.day)
                 .collect();
@@ -260,14 +259,18 @@ pub fn project_with_payouts(
             {
                 let open = &first_chunk[0].reading;
                 let close = &first_chunk[first_chunk.len() - 1].reading;
-                entry.push(StepCandidate {
-                    since: open.day,
-                    day: close.day,
-                    unit: run_unit,
-                    open_bal: open.balance,
-                    close_bal: close.balance,
-                    tie_key: account.unwrap_or(""),
-                });
+                let open_unit = normalize_currency(&open.currency);
+                let close_unit = normalize_currency(&close.currency);
+                if open_unit == close_unit {
+                    entry.push(StepCandidate {
+                        since: open.day,
+                        day: close.day,
+                        unit: close_unit,
+                        open_bal: open.balance,
+                        close_bal: close.balance,
+                        tie_key: account.unwrap_or(""),
+                    });
+                }
             }
             for pair in day_chunks.windows(2) {
                 let prev = &pair[0][pair[0].len() - 1].reading;
@@ -275,10 +278,15 @@ pub fn project_with_payouts(
                 if prev.day >= curr.day {
                     continue;
                 }
+                let prev_unit = normalize_currency(&prev.currency);
+                let curr_unit = normalize_currency(&curr.currency);
+                if prev_unit != curr_unit {
+                    continue;
+                }
                 entry.push(StepCandidate {
                     since: prev.day,
                     day: curr.day,
-                    unit: run_unit,
+                    unit: curr_unit,
                     open_bal: prev.balance,
                     close_bal: curr.balance,
                     tie_key: account.unwrap_or(""),
@@ -300,7 +308,7 @@ pub fn project_with_payouts(
             .map(|item| PayoutStep {
                 since: item.since,
                 day: item.day,
-                currency: item.unit,
+                currency: &item.unit,
                 raw_delta: item.close_bal - item.open_bal,
                 prefer_server: false,
                 tie_key: item.tie_key,
@@ -310,7 +318,7 @@ pub fn project_with_payouts(
         for (item, payout) in items.iter().zip(allocated) {
             let native = balance_gain(item.open_bal, item.close_bal, payout);
             if native > 0.0
-                && let Some(disp) = rates.to_display(native, item.unit, display)
+                && let Some(disp) = rates.to_display(native, &item.unit, display)
             {
                 *per_day.entry(item.day).or_default() += disp;
             }

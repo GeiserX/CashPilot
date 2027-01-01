@@ -1165,6 +1165,62 @@ fn malformed_non_ascii_stored_payout_and_reading_dates_are_skipped_without_panic
 }
 
 #[test]
+fn alias_currency_payout_matches_readings_for_summary_periods() {
+    // Minor 1: sentinel-dvpn declares cashout.currency = P2P with alias DVPN, while
+    // CoinGecko rates are keyed under DVPN. Readings and payouts must share one currency
+    // normalization so both DVPN and P2P payouts match DVPN/P2P readings and price cleanly.
+    let sentinel = || ServiceMeta {
+        cashout: Cashout {
+            currency: "P2P".into(),
+            currency_aliases: vec!["DVPN".into()],
+            ..Default::default()
+        },
+        ..svc("sentinel-dvpn", "Sentinel dVPN")
+    };
+
+    for (label, open_ccy, close_ccy, payout_ccy) in [
+        ("dvpn_readings_dvpn_payout", "DVPN", "DVPN", "DVPN"),
+        ("dvpn_readings_p2p_payout", "DVPN", "DVPN", "P2P"),
+        ("rename_dvpn_to_p2p_with_p2p_payout", "DVPN", "P2P", "P2P"),
+    ] {
+        let dir = TempDir::new().unwrap();
+        let h = started(dir.path(), vec![sentinel()], NOW_MS, &[("DVPN", 0.10)], &[]);
+        seed(
+            &h,
+            &[
+                ("sentinel-dvpn", A, 19.75, open_ccy, "", YESTERDAY),
+                ("sentinel-dvpn", A, 0.00, close_ccy, "", TODAY),
+            ],
+        );
+        // Save the raw payout row directly so legacy/saved DVPN and P2P rows are both tested.
+        h.desktop
+            .with_store_mut(|s| {
+                s.write(|tx| {
+                    tx.execute(
+                        "INSERT INTO payouts (platform, amount, currency, paid_on, method, created_at) \
+                         VALUES ('sentinel-dvpn', 20.0, ?1, '2026-11-02', 'manual', '2026-11-02T12:00:00Z')",
+                        [payout_ccy],
+                    )?;
+                    Ok(())
+                })
+                .unwrap();
+            })
+            .unwrap();
+        let sum = h.earnings.get_earnings_summary().unwrap();
+        assert!(
+            (sum.today - 0.025).abs() < 1e-9,
+            "{label}: expected today=0.025 USD (0.25 * 0.10), got {}",
+            sum.today
+        );
+        assert!(
+            (sum.month - 0.025).abs() < 1e-9,
+            "{label}: expected month=0.025 USD (0.25 * 0.10), got {}",
+            sum.month
+        );
+    }
+}
+
+#[test]
 #[ignore = "3-year hourly 30x3 Desktop benchmark; run with --ignored --nocapture"]
 fn bench_desktop_three_years_hourly_30_services_3_accounts() {
     use std::time::Instant;

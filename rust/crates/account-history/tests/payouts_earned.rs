@@ -521,8 +521,11 @@ fn retention_old_payout_before_first_kept_reading_credits_nothing() {
     );
 }
 
+static CACHE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn cached_history_detects_small_crypto_currency_swap_and_null_vs_zero_earned() {
+    let _cache_guard = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     // Review Finding 7: full SHA-256 content digest must invalidate cache on:
     // 1) tiny BTC balance change (0.000005) alongside a huge point balance (1e12),
     // 2) currency swap with same first letter and length (ETH -> ETC),
@@ -698,6 +701,7 @@ fn cached_history_detects_small_crypto_currency_swap_and_null_vs_zero_earned() {
 
 #[test]
 fn cached_history_3y_30x3_memory_stays_under_40mb() {
+    let _cache_guard = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     // Review Finding 3: verify 3 years x 30 services x 3 accounts (98,550 rows)
     // stays well below 40 MB in RAM and shares one cached instance across strict & lenient.
     let (_dir, conn) = db();
@@ -774,6 +778,7 @@ fn cached_history_3y_30x3_memory_stays_under_40mb() {
 
 #[test]
 fn cached_history_pending_future_link_and_split_respect_effective_day() {
+    let _cache_guard = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     // Review Finding 1 (Major): an account link or split starting tomorrow must not
     // change today's balance, and must take effect tomorrow even when the cache was
     // populated the day before.
@@ -989,6 +994,7 @@ fn cached_history_pending_future_link_and_split_respect_effective_day() {
 
 #[test]
 fn reopened_wal_connection_sees_concurrent_write_via_digest() {
+    let _cache_guard = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     // On a WAL database, a reopened connection verifies the SHA-256 content digest
     // and never serves stale cached figures after a write on another connection.
     let dir = tempdir().unwrap();

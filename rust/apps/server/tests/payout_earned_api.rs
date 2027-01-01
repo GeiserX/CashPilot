@@ -173,10 +173,10 @@ async fn server_routes_recover_earnings_around_confirmed_payouts() {
 #[tokio::test]
 async fn fleet_economics_allocates_payouts_over_full_history_before_windowing() {
     // Finding #1: Account A opens BEFORE the 30-day cutoff (2026-11-25: 19.75 -> 2026-12-10: 0.00)
-    // and Account B drops inside the window (2026-12-09: 10.00 -> 2026-12-10: 0.00).
+    // and Account B drops inside the window (2026-12-09: 16.00 -> 2026-12-10: 0.00, drop 16 >= 0.75 * 20).
     // One confirmed 20.00 payout on 2026-12-10 belongs to Account A's deeper -19.75 drop
     // (which crosses the cutoff and is excluded from the 30-day window). Truncating SQL before
-    // allocating leaked the 20.00 payout to Account B and falsely reported 10.00 earned.
+    // allocating or double-crediting leaks the 20.00 payout to Account B and falsely reports 4.00 earned.
     let dir = tempfile::tempdir().unwrap();
     let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
     let store = Arc::new(store);
@@ -198,7 +198,7 @@ async fn fleet_economics_allocates_payouts_over_full_history_before_windowing() 
         for (date, bal, src, acct) in [
             ("2026-11-25", 19.75, "server", "00000000-0000-4000-8000-000000000001"),
             ("2026-12-10", 0.00, "server", "00000000-0000-4000-8000-000000000001"),
-            ("2026-12-09", 10.00, "worker-1", "00000000-0000-4000-8000-000000000002"),
+            ("2026-12-09", 16.00, "worker-1", "00000000-0000-4000-8000-000000000002"),
             ("2026-12-10", 0.00, "worker-1", "00000000-0000-4000-8000-000000000002"),
         ] {
             conn.execute(
@@ -220,7 +220,7 @@ async fn fleet_economics_allocates_payouts_over_full_history_before_windowing() 
     let routers = test_routers(store.clone(), fixed_now);
 
     let econ = get_json(&routers.ui, "/api/fleet/economics").await;
-    // Account B earned 0.00 inside the 30-day window (not 10.00 from Account A's payout).
+    // Account B earned 0.00 inside the 30-day window (not 4.00 from Account A's payout).
     let earned_hg = econ["monthly_gross"].as_f64().unwrap_or(-1.0);
     assert!(
         earned_hg.abs() < 1e-6,
