@@ -177,7 +177,8 @@ when it wrote the fence, exactly.
 
 - Each pass must end within 75 seconds. If a pass hangs, dies or cannot start
   because an earlier one still hangs, the guest stays cut off until a pass
-  succeeds.
+  succeeds. If the link cannot be taken down, the guard stops the guest. What
+  the guard asks the guest after a good pass has its own limit and never cuts it.
 - On a computer with systemd, the guard cuts the guest before the computer
   sleeps. After the computer wakes, it looks up your public IP again, checks the
   whole fence and only then reconnects the guest. Unraid, and a suspend that

@@ -193,7 +193,7 @@ die() { printf 'cashpilot-vm: %s\n' "$*" >&2; exit 1; }
 trim() { local v="$1"; v="${v#"${v%%[![:space:]]*}"}"; printf '%s' "${v%"${v##*[![:space:]]}"}"; }
 log() {
   # The guard's log: the journal on systemd hosts, syslog on Unraid.
-  if command -v logger >/dev/null 2>&1; then logger -t "$LOG_TAG" -- "$*" || true; fi
+  if command -v logger >/dev/null 2>&1; then lim 2 logger -t "$LOG_TAG" -- "$*" || true; fi
   [ -t 1 ] && say "$*" || true
 }
 need_root() { [ "$(id -u)" = 0 ] || die "run this as root (sudo bash $0 ...)"; }
@@ -1246,10 +1246,11 @@ apply_ns_rules() {
   # Nothing in the namespace's packet filter survives but the rendered rules:
   # the nft flush removes every table (the iptables-nft ones too), and
   # iptables-restore replaces each table it names in one step.
-  # The legacy tables are not in nft's ruleset, so they are emptied too.
+  # The legacy tables are not in nft's ruleset, and without the nft program
+  # nothing was flushed, so every backend is emptied too.
   if has nft; then nsx nft flush ruleset 2>/dev/null || true; fi
   local b
-  for b in iptables-legacy ip6tables-legacy; do
+  for b in iptables-legacy ip6tables-legacy iptables-nft ip6tables-nft; do
     if has "$b-save" && has "$b-restore"; then ns_backend_empty "$b" || true; fi
   done
   nsx iptables-restore <"$1"
@@ -1369,10 +1370,13 @@ host_chain_rules() {
 # Fails with no path, so the guard never writes a chain without its uplink.
 # In iptables -S's own order, so a pass that changes nothing writes nothing.
 host_chain_rules_desktop() {
-  local path uplink entry dsts d
+  local path uplink entry dsts d pass=ACCEPT
   path=$(guest_path) || return 1
   uplink=${path%% *}
   dsts=$(fence_dest_drops) || return 1
+  # In mangle a packet of ours goes on to the host's own rules there (an MSS
+  # clamp, a VPN mark): RETURN. An ACCEPT would end the table for it.
+  [ "$1" != mangle-CPVM-FWD ] || pass=RETURN
   case "$1" in
     nat-CPVM-POST) echo "-A CPVM-POST -s $VETH_NET -o $uplink -m comment --comment $TAG -j MASQUERADE" ;;
     filter-CPVM-FWD | mangle-CPVM-FWD)
@@ -1391,8 +1395,8 @@ host_chain_rules_desktop() {
       for d in $dsts; do
         echo "-A CPVM-FWD -d $d -i $VETH_HOST -m comment --comment $TAG -j DROP"
       done
-      echo "-A CPVM-FWD -i $VETH_HOST -o $uplink -m comment --comment $TAG -j ACCEPT"
-      echo "-A CPVM-FWD -o $VETH_HOST -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment $TAG -j ACCEPT"
+      echo "-A CPVM-FWD -i $VETH_HOST -o $uplink -m comment --comment $TAG -j $pass"
+      echo "-A CPVM-FWD -o $VETH_HOST -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment $TAG -j $pass"
       echo "-A CPVM-FWD -i $VETH_HOST -m comment --comment $TAG -j DROP"
       echo "-A CPVM-FWD -o $VETH_HOST -m comment --comment $TAG -j DROP"
       ;;
@@ -1436,11 +1440,9 @@ readonly HOST_CHAINS_DESKTOP=(
   "filter CPVM-FWD FORWARD"
   "filter CPVM-IN INPUT"
 )
-# Every chain that an install of this mode may have made, for remove.
-host_chains_all() {
-  printf '%s\n' "${HOST_CHAINS[@]}"
-  if is_desktop; then echo "mangle CPVM-FWD FORWARD"; fi
-}
+# Every chain that an install of either mode may have made, for remove: the
+# files that say the mode may be gone already.
+host_chains_all() { printf '%s\n' "${HOST_CHAINS[@]}" "mangle CPVM-FWD FORWARD"; }
 
 # 1 once host_rules_ensure set the filter FORWARD policy to DROP (install's ledger).
 FORWARD_POLICY_SET=0
@@ -1613,12 +1615,19 @@ host_rules_firewalld() {
 # host_rules_remove [keep-firewalld]: keep-firewalld leaves the trusted-zone
 # entry, which Desktop mode's ledger says was there before the install.
 host_rules_remove() {
-  local table chain hook
-  while read -r table chain hook; do
-    while ipt -t "$table" -D "$hook" -j "$chain" 2>/dev/null; do :; done
-    ipt -t "$table" -F "$chain" 2>/dev/null || true
-    ipt -t "$table" -X "$chain" 2>/dev/null || true
-  done < <(host_chains_all)
+  local table chain hook b saved
+  for b in iptables iptables-legacy iptables-nft; do
+    # The backend that iptables does not select now: only when a rule of ours
+    # is in it, since a look at a table of the legacy one loads its module.
+    if [ "$b" != iptables ]; then
+      has "$b" && has "$b-save" && saved=$(lim 15 "$b-save" 2>/dev/null) && [[ "$saved" == *CPVM-* ]] || continue
+    fi
+    while read -r table chain hook; do
+      while lim 15 "$b" -w 10 -t "$table" -D "$hook" -j "$chain" 2>/dev/null; do :; done
+      lim 15 "$b" -w 10 -t "$table" -F "$chain" 2>/dev/null || true
+      lim 15 "$b" -w 10 -t "$table" -X "$chain" 2>/dev/null || true
+    done < <(host_chains_all)
+  done
   if [ "${1:-}" = keep-firewalld ]; then
     :
   elif has firewall-cmd && fwcmd --state >/dev/null 2>&1; then
@@ -1731,11 +1740,13 @@ json_file_or() {
 # (the running proof's process, see proof_running).
 write_status() {
   is_desktop || return 0
-  local rc=1 took=0 json
-  # Under the fence lock, so it never lands between a network change and its cut.
-  if [ "$LINK_LOCKED" != 1 ]; then link_lock || return 1; took=1; fi
+  local rc=1 took=0 json held=(--locked)
+  # Under the fence lock, so it never lands between a network change and its
+  # cut. After guest_cut_now the cut is done, so there it may go without.
+  if [ "${1:-}" = --unlocked ]; then held=()
+  elif [ "$LINK_LOCKED" != 1 ]; then link_lock || return 1; took=1; fi
   if mkdir -p "$STATUS_DIR" && chmod 0755 "$STATUS_DIR" && json=$(status_json); then
-    if printf '%s\n' "$json" | state_write --locked "$STATUS_DIR/status.json" 0644; then
+    if printf '%s\n' "$json" | state_write "${held[@]}" "$STATUS_DIR/status.json" 0644; then
       rc=0
     fi
   fi
@@ -1875,13 +1886,21 @@ hold_is_live() { run_is_live "$RUN_DIR/hold"; }
 # A time still to come was written before the clock went back: it proves no
 # age, so the run counts as abandoned.
 run_is_live() {
-  local hp="" ht="" age
+  local hp="" ht="" hs="" age
   [ -f "$1" ] || return 1
-  read -r hp ht <"$1" || true
+  read -r hp ht hs <"$1" || true
   [[ "$hp" =~ ^[0-9]+$ ]] && [[ "$ht" =~ ^[0-9]+$ ]] || return 1
   [ -d "/proc/$hp" ] && grep -q cashpilot-vm "/proc/$hp/cmdline" 2>/dev/null || return 1
+  # Another process with the same number has another start time.
+  [ -z "$hs" ] || [ "$(proc_id "$hp")" = "$hp $hs" ] || return 1
   age=$(($(date +%s) - ht))
   [ "$age" -ge 0 ] && [ "$age" -lt 1800 ]
+}
+# "pid time start" of this run into $1.
+run_mark() {
+  local id
+  id=$(proc_id "$$") || id=""
+  echo "$$ $(date +%s) ${id#* }" >"$1"
 }
 
 # Records a failed pass. The caller returns 1 after it.
@@ -2227,31 +2246,61 @@ link_down_unconfigured() {
   nsx ip link set "$TAP" down 2>/dev/null || true
 }
 
-# A check that proved nothing (it ran too long, it died, it could not start)
-# leaves no guest connected. The link goes down first, without any lock: a
-# check that hangs may hold them all.
-guard_unproven() {
-  local was
-  was=$(tap_state)
+# The cut for a guard that proved nothing, a guard that systemd ended, and a
+# computer that goes to sleep. Nothing comes before it: no lock, no read and no
+# systemd. The link goes down. When that does not read back, the guest's QEMU is
+# killed by its process number, which needs no network namespace. KILL, not
+# TERM: QEMU ends with 0 on a TERM, and systemd (Restart=on-failure) would leave
+# the guest off for good. Only then the records.
+# The longest it takes: link down 5+2 s, read back 5+2 s, the processes 5+2 s,
+# kill 13 s, two lines in the log 2*(2+2) s, lock 2 s, status 5+2 s and 3 s for
+# the files: 54 s. Every systemd limit that ends a caller of this is longer, and
+# a test adds them up.
+readonly CUT_LIMIT=55
+guest_cut_now() {
+  local NSX_LIMIT=5 st="" lock=--unlocked
   nsx ip link set "$TAP" down 2>/dev/null || true
-  log "FAILED: $1; the guest is cut off until a check passes"
-  if link_lock 5; then
-    guard_cut "$1" "$was" || true
-    write_guard_state failed "$1" || true
-    write_status || warn "the status for Desktop could not be written"
-    link_unlock
-  else
-    [ "$was" = down ] || record_cut "$1"
-    write_guard_state failed "$1" || true
+  if [ "$(tap_state)" != down ] || ! guest_in_ns; then
+    guest_kill || log "FAILED: the guest could not be cut off or stopped"
   fi
+  log "$1; the guest is cut off until a check passes"
+  # The guard's last result says whether the guest was connected.
+  read -r st 2>/dev/null <"$RUN_DIR/guard.state" || true
+  if [ "$st" = ok ] && ! stop_held && ! leak_held; then record_cut "$1"; fi
+  write_guard_state failed "$1" || true
+  if link_lock 2; then
+    cut_count_bump || true
+    lock=""
+  fi
+  write_status $lock || warn "the status for Desktop could not be written"
+  link_unlock
   return 0
 }
 
+# Kills every QEMU of the guest and waits for its end. No round starts after
+# 5 s, and one takes 7.5 s at most (a name service that does not answer).
+guest_kill() {
+  local pid pids now end=""
+  while now=$(uptime_now) && now=${now%%.*} && [ "$now" -lt "${end:=$((now + 5))}" ]; do
+    if pids=$(guest_qemu_pids); then
+      [ -n "$pids" ] || return 0
+      for pid in $pids; do kill -9 "$pid" 2>/dev/null || true; done
+    elif ! is_unraid; then
+      # No process could be read: systemd knows its own.
+      lim 2 systemctl kill -s KILL cashpilot-vm.service >/dev/null 2>&1 || true
+    fi
+    sleep 0.5
+  done
+  return 1
+}
+
 # How long a pass waits for the guard lock, and how long the whole pass may
-# take. The longest honest pass waits for the lock, looks the public IP up and
-# asks the guest twice, and stays well below this.
+# take. It holds only what proves the fence: the lock, the host's rules, the
+# public IP and the fence itself. The longest honest one stays well below this.
 readonly GUARD_LOCK_WAIT=30
 readonly GUARD_LIMIT=75
+# What follows a good pass and asks the guest: never a part of the verdict.
+readonly AFTER_LIMIT=50
 # 1 when a pass failed but proved the fence first: in server mode the host's
 # rules carry the guest's traffic and are no part of the fence, so the link
 # stays up.
@@ -2260,18 +2309,50 @@ GUARD_FENCE_OK=0
 # The guard as its unit and Unraid's cron run it: one pass in a process of its
 # own, with a limit. Whatever ends the pass without a result cuts the guest.
 guard_run() {
-  local rc=0
-  timeout -k 5 "$GUARD_LIMIT" bash "$0" guard-pass </dev/null || rc=$?
-  case "$rc" in
-    0) return 0 ;;
-    3) return 1 ;;
-  esac
-  load_conf || { link_down_unconfigured; return 1; }
-  case "$rc" in
-    124 | 137) guard_unproven "the guard's check did not end within $GUARD_LIMIT s" ;;
-    *) [ "$(tap_state)" = down ] || guard_unproven "the guard's check ended without a result" ;;
-  esac
-  return 1
+  local rc i st
+  for i in 1 2; do
+    rc=0
+    timeout -k 5 "$GUARD_LIMIT" bash "$0" guard-pass </dev/null || rc=$?
+    case "$rc" in
+      0 | 3) ;;
+      # The pass failed, and it cut the guest itself.
+      4) return 1 ;;
+      *)
+        load_conf || { link_down_unconfigured; return 1; }
+        case "$rc" in
+          124 | 137) guest_cut_now "the guard's check did not end within $GUARD_LIMIT s" ;;
+          *) guest_cut_now "the guard's check ended without a result" ;;
+        esac
+        return 1
+        ;;
+    esac
+    # The fence is proven. What this does, or that it hangs, cuts nobody.
+    timeout -k 5 "$AFTER_LIMIT" bash "$0" guard-after </dev/null || true
+    # A network change meanwhile cut the guest, and its start of this unit,
+    # which still runs, queued nothing: one more pass now.
+    { [ "$rc" = 0 ] && load_conf && is_desktop; } || break
+    st=""
+    read -r st 2>/dev/null <"$RUN_DIR/guard.state" || true
+    [ "$st" != ok ] || break
+  done
+  [ "$rc" = 0 ]
+}
+
+# What the guard does for the page and the guest once the fence is proven.
+guard_after() {
+  load_conf || return 0
+  # A red test or a verify is at work in the guest.
+  if hold_is_live || run_is_live "$RUN_DIR/verify.run"; then return 0; fi
+  [ -s "$STATE/provisioned" ] || return 0
+  if is_desktop; then
+    guard_earners || log "the generation counter could not be written; the next pass tries again"
+    guard_guest_internet
+    write_status || warn "the status for Desktop could not be written"
+    proof_if_due
+  else
+    push_state_to_guest
+    selftest_if_asked
+  fi
 }
 
 # ExecStopPost of the guard's unit: systemd ended it (its own limit, a signal,
@@ -2280,7 +2361,7 @@ guard_run() {
 cmd_guard_stopped() {
   case "${SERVICE_RESULT:-success}" in success | exit-code) return 0 ;; esac
   load_conf || { link_down_unconfigured; return 0; }
-  guard_unproven "the guard was ended before its check was over"
+  guest_cut_now "the guard was ended before its check was over"
 }
 
 # ---------------------------------------------------------------------------
@@ -2293,17 +2374,11 @@ sleep_held() { [ -e "$RUN_DIR/asleep" ]; }
 
 cmd_sleep() {
   load_conf || { link_down_unconfigured; return 0; }
-  local was
-  was=$(tap_state)
+  # The hold first: a pass that is under way reads it before and after a raise.
   if ! { mkdir -p "$RUN_DIR" && rm -f "$RUN_DIR/woke" && uptime_now >"$RUN_DIR/asleep"; }; then
     warn "the hold for the sleep could not be written"
   fi
-  nsx ip link set "$TAP" down 2>/dev/null || true
-  if link_lock 5; then
-    guard_cut "the computer goes to sleep" "$was" || true
-    link_unlock
-  fi
-  return 0
+  guest_cut_now "the computer goes to sleep"
 }
 
 # A pass that was under way when the computer slept may hold what it read
@@ -2351,7 +2426,7 @@ guard_pass() {
       # A red test or a verify holds the lock through its probes, over a fence
       # that was checked. Any other holder this old hangs.
       if hold_is_live || run_is_live "$RUN_DIR/verify.run"; then return 0; fi
-      guard_unproven "another check of the fence did not end"
+      guest_cut_now "another check of the fence did not end"
       return 1
     fi
     # This process holds the guard lock from here on (fd 9 stays open).
@@ -2382,6 +2457,7 @@ guard_pass() {
   # Desktop mode: a network change during the pass (net-changed moves gen)
   # means the pass renders again. One more look at the end, because starting
   # a guard that is running already queues nothing.
+  netwatch_ready || log "the network watcher does not run yet; the guard starts it again on the next pass"
   local tries=0 rc
   while :; do
     GEN_EXPECT=$(gen_read) PASS_EVENTS=$(net_events_read)
@@ -2395,7 +2471,7 @@ guard_pass() {
     guard_check || rc=$?
     if [ "$rc" != 2 ] && [ "$(gen_read)" = "$GEN_EXPECT" ] && [ "$(net_events_read)" = "$PASS_EVENTS" ]; then
       link_unlock
-      if [ "$rc" = 0 ]; then proof_if_due; else guard_failed_link; fi
+      [ "$rc" = 0 ] || guard_failed_link
       return "$rc"
     fi
     tries=$((tries + 1))
@@ -2413,7 +2489,7 @@ guard_pass() {
 # not (a file of the guard could not be written) cuts it here.
 guard_failed_link() {
   [ "$GUARD_FENCE_OK" = 0 ] && [ "$(tap_state)" != down ] || return 0
-  guard_unproven "${LAST_FAIL:-the check failed}"
+  guest_cut_now "${LAST_FAIL:-the check failed}"
 }
 
 # The golden copy has the form this script writes. One of an older script holds
@@ -2644,8 +2720,6 @@ guard_check() {
     fi
   fi
   if is_desktop; then
-    guard_earners || { guard_fail "the generation counter could not be written"; return 1; }
-    guard_guest_internet
     # ok only under the fence lock, and only for the network this pass
     # checked: gen catches a net-changed that had the lock, the inputs one
     # that lowered the tap without it, or never got to act at all, and the
@@ -2661,8 +2735,8 @@ guard_check() {
     guest_restart_if_wanted
     return 0
   fi
-  # The host's rules carry the guest's traffic and the worker port; they are
-  # not the fence. A failed repair leaves the guest offline, never on the LAN,
+  # The host's rules carry the guest's traffic and the worker port. The fence
+  # does not need them: CPVM-IN's drop is a second layer. A failed repair leaves the guest offline, never on the LAN,
   # so the link stays up, the guest hears of it, and the next pass tries again.
   # So the state says ok only once they check out too.
   local rc=0
@@ -2674,7 +2748,6 @@ guard_check() {
     GUARD_FENCE_OK=1
     rc=1
   fi
-  [ -s "$STATE/provisioned" ] && push_state_to_guest
   # The fence matched, whatever the host's rules did: they never let the
   # guest onto the LAN, so a guest the guard stopped comes back now.
   guest_restart_if_wanted
@@ -2692,8 +2765,17 @@ guard_guest_internet() {
   return 0
 }
 
+# gen_bump under the fence lock, outside a pass.
+gen_move() {
+  local rc=0
+  link_lock 5 || return 1
+  gen_bump || rc=1
+  link_unlock
+  return "$rc"
+}
+
 # Desktop mode: the number of managed containers in the guest, read straight
-# from its Docker once per pass. The first earner voids a proof made with
+# from its Docker after each good pass. The first earner voids a proof made with
 # none, and so does a count that cannot be read while the last known one was
 # 0: until a read works again the count is unknown, not 0. The file holds the
 # last known count, and "unknown" after it while reads fail.
@@ -2704,10 +2786,10 @@ guard_earners() {
   [[ "$known" =~ ^[0-9]+$ ]] || known=0
   if out=$(GUEST_SSH_TIMEOUT=15 guest_ssh "sudo docker ps -aq --filter label=cashpilot.managed=true" 2>/dev/null); then
     n=$(grep -c . <<<"$out" || true)
-    if [ "$n" -gt 0 ] && [ "$known" = 0 ]; then guard_gen_own || return 1; fi
+    if [ "$n" -gt 0 ] && [ "$known" = 0 ]; then gen_move || return 1; fi
     echo "$n" >"$f"
   else
-    if [ "$known" = 0 ] && [ "$state" != unknown ]; then guard_gen_own || return 1; fi
+    if [ "$known" = 0 ] && [ "$state" != unknown ]; then gen_move || return 1; fi
     echo "$known unknown" >"$f"
   fi
   return 0
@@ -2757,6 +2839,35 @@ cmd_net_changed() {
   systemctl start --no-block cashpilot-vm-guard.service >/dev/null 2>&1 || true
 }
 
+# The watcher runs for weeks, as the script it was started from. Its count
+# begins with the version of that script, so a pass sees one of an older script
+# and starts it again. Nothing when the script cannot be read.
+script_version() {
+  local v
+  [ -r "$BIN" ] && v=$(sha256sum <"$BIN") || return 0
+  echo "${v:0:12}"
+}
+
+# Before a pass reads the count: a watcher that ended is started again, and one
+# of another script too. It never stays away, whatever ended it. Not while the
+# unit is disabled: remove does that first.
+netwatch_ready() {
+  ! is_unraid || return 0
+  local ev want i
+  ev=$(net_events_read) want=$(script_version)
+  [ -n "$want" ] || return 0
+  [ "${ev:0:12}" != "$want" ] || return 0
+  lim 5 systemctl is-enabled -q cashpilot-vm-netwatch.service 2>/dev/null || return 0
+  lim 5 systemctl reset-failed cashpilot-vm-netwatch.service 2>/dev/null || true
+  lim 5 systemctl restart --no-block cashpilot-vm-netwatch.service >/dev/null 2>&1 || return 1
+  for ((i = 0; i < 10; i++)); do
+    ev=$(net_events_read)
+    [ "${ev:0:12}" != "$want" ] || return 0
+    sleep 0.5
+  done
+  return 1
+}
+
 # The netwatch unit, in two stages. The first counts each route, address,
 # rule or link change on this computer the moment it arrives, so a
 # net-changed that waits for the fence lock never holds the count back. The
@@ -2783,7 +2894,7 @@ net_events_publish() {
 # waiting for the fence lock. The new run starts a guard pass.
 cmd_netwatch_stop() {
   load_conf || return 0
-  local was
+  local was NSX_LIMIT=5
   rm -f "$RUN_DIR/net.events"
   was=$(tap_state)
   nsx ip link set "$TAP" down 2>/dev/null || true
@@ -2794,6 +2905,7 @@ cmd_netwatch() {
   local line n
   NET_ID=$(head -c 8 /dev/urandom | od -An -tx1 | tr -d ' \n')
   [ -n "$NET_ID" ] || die "no identity for the network event count"
+  NET_ID=$(script_version)$NET_ID
   net_events_publish || exit 1
   # A pass that ran before this watcher could not connect the guest.
   systemctl start --no-block cashpilot-vm-guard.service >/dev/null 2>&1 || true
@@ -2848,14 +2960,17 @@ proof_if_due() {
 }
 
 # The age of the proof $1 (the text of proof.json) in whole seconds by the boot
-# clock, which a change of the wall clock does not move. Fails when the proof has
-# no such time, or one still to come.
+# clock, which a change of the wall clock does not move. proof.up holds
+# "checked_at gen uptime" of the proof it belongs to. Fails when it is of another
+# proof, or its time is still to come.
 proof_age() {
-  local up
-  [[ "$1" =~ \"checked_up\":\ *([0-9]+) ]] || return 1
-  up=$(uptime_now) || return 1
-  up=$((${up%%.*} - 10#${BASH_REMATCH[1]}))
-  [ "$up" -ge 0 ] && echo "$up"
+  local at="" gen="" up="" now
+  read -r at gen up 2>/dev/null <"$RUN_DIR/proof.up" || true
+  [[ "$at $gen $up" =~ ^[0-9]+\ [0-9]+\ [0-9]+ ]] || return 1
+  [[ "$1" =~ \"checked_at\":\ *$at, ]] && [[ "$1" =~ \"gen\":\ *$gen, ]] || return 1
+  now=$(uptime_now) || return 1
+  now=$((${now%%.*} - 10#${up%%.*}))
+  [ "$now" -ge 0 ] && echo "$now"
 }
 
 # A green proof counts for 6 h and the time one more run takes, never longer: when
@@ -3011,8 +3126,13 @@ proof_desktop() {
     log "the fence changed during the proof, so its result is dropped"
     return 0
   fi
-  printf '{"checked_at": %s, "checked_up": %s, "gen": %s, "ok": %s, "leak": %s, "earners": %s, "lines": %s}\n' \
-    "$(date +%s)" "$(uptime_now || echo null)" "$gen0" "$ok" "$leak" "$earners" "$(json_list "${plines[@]}")" | state_write "$RUN_DIR/proof.json" || true
+  # Its time by the boot clock goes into a file of its own: a reader that knows
+  # no more fields than these still reads proof.json.
+  local at
+  at=$(date +%s)
+  printf '%s %s %s\n' "$at" "$gen0" "$(uptime_now || true)" | state_write "$RUN_DIR/proof.up" || true
+  printf '{"checked_at": %s, "gen": %s, "ok": %s, "leak": %s, "earners": %s, "lines": %s}\n' \
+    "$at" "$gen0" "$ok" "$leak" "$earners" "$(json_list "${plines[@]}")" | state_write "$RUN_DIR/proof.json" || true
   # The bookkeeping of the cut, under the lock: the count, the proven cut,
   # and the record for the page, by the tap as it was before this run
   # lowered it. Without the lock the next pass proves the cut.
@@ -3452,13 +3572,16 @@ EOF
 [Unit]
 Description=CashPilotClub Secure VM: fence guard
 After=cashpilot-vm-net.service
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
 ExecStart=$BIN guard
 # The guard ends its own check after $GUARD_LIMIT s and cuts the guest. This is for a
-# guard that cannot do that. Without it a oneshot unit may run for ever.
-TimeoutStartSec=$((GUARD_LIMIT + 60))
+# guard that cannot do that. Without it a oneshot unit may run for ever. It runs
+# two passes at most, each with what follows it, and one cut.
+TimeoutStartSec=$((2 * (GUARD_LIMIT + 5 + AFTER_LIMIT + 5) + CUT_LIMIT + 30))
+TimeoutStopSec=$((CUT_LIMIT + 50))
 ExecStopPost=-$BIN guard-stopped
 EOF
   cat >"$UNIT_DIR/cashpilot-vm-guard.timer" <<EOF || return 1
@@ -3486,7 +3609,7 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=-$BIN sleep
 ExecStop=-$BIN wake
-TimeoutStartSec=30
+TimeoutStartSec=$((CUT_LIMIT + 30))
 TimeoutStopSec=$((GUARD_LIMIT + 30))
 
 [Install]
@@ -3512,6 +3635,7 @@ EOF
 [Unit]
 Description=CashPilotClub Secure VM: cut the guest on a network change
 After=cashpilot-vm-net.service
+StartLimitIntervalSec=0
 
 [Service]
 ExecStart=$BIN netwatch
@@ -3532,16 +3656,17 @@ EOF
 # lock before it deletes the units.
 units_refresh() {
   is_unraid && return 0
-  local new u changed=0 add=0
+  local new u changed=0 on=() sleep_unit=cashpilot-vm-sleep.service
+  # One line each: the guard's timer, then the sleep unit.
+  if [ -e "$UNIT_DIR/cashpilot-vm-guard.timer" ]; then
+    mapfile -t on < <(lim 5 systemctl is-enabled cashpilot-vm-guard.timer "$sleep_unit" 2>/dev/null || true)
+  fi
   mkdir -p "$RUN_DIR" || return 1
   new=$(mktemp -d "$RUN_DIR/units.XXXXXX") || return 1
   if ! UNIT_DIR=$new units_write; then rm -rf "$new"; return 1; fi
   for u in "$new"/*; do
     if [ ! -e "$UNIT_DIR/${u##*/}" ]; then
-      [ "${u##*/}" = cashpilot-vm-sleep.service ] || continue
-      [ -e "$UNIT_DIR/cashpilot-vm-guard.timer" ] || continue
-      lim 10 systemctl is-enabled -q cashpilot-vm-guard.timer 2>/dev/null || continue
-      add=1
+      [ "${u##*/}" = "$sleep_unit" ] && [ "${on[0]:-}" = enabled ] || continue
     fi
     [ "$(cat "$u")" != "$(cat "$UNIT_DIR/${u##*/}" 2>/dev/null)" ] || continue
     if ! state_write "$UNIT_DIR/${u##*/}" "" "" "$UNIT_DIR/${u##*/}.new" <"$u"; then
@@ -3556,24 +3681,22 @@ units_refresh() {
     log "the units were an older script's; they are written as this one writes them"
   else
     units_need_reload || need=$?
-    # 1 is a confirmed no. A query systemd did not answer is no proof that
-    # the units it runs are the ones on disk: the pass says so and the next
-    # one asks again.
-    case "$need" in
-      1) return 0 ;;
-      0) ;;
-      *) return 1 ;;
-    esac
     # A reload that failed after the units were written: systemd says the
     # files on disk are not the ones it runs.
-    log "systemd still runs units older than their files; it reloads them now"
+    [ "$need" != 0 ] || log "systemd still runs units older than their files; it reloads them now"
   fi
-  systemctl daemon-reload || return 1
-  if [ "$add" = 1 ] && ! systemctl enable -q cashpilot-vm-sleep.service; then
-    # Not enabled is as good as not there: the next pass adds it again.
-    rm -f "$UNIT_DIR/cashpilot-vm-sleep.service"
-    return 1
-  fi
+  # 1 is a confirmed no. A query systemd did not answer is no proof that
+  # the units it runs are the ones on disk: the pass says so and the next
+  # one asks again.
+  case "$need" in
+    0) lim 10 systemctl daemon-reload || return 1 ;;
+    1) ;;
+    *) return 1 ;;
+  esac
+  # Asked on every pass, not only when the file is new: a pass that ended
+  # before this left the unit without its link.
+  [ "${on[0]:-}" = enabled ] && [ "${on[1]:-}" != enabled ] && [ -e "$UNIT_DIR/$sleep_unit" ] || return 0
+  lim 5 systemctl enable -q "$sleep_unit"
 }
 
 # systemd runs a unit of the guest that differs from its file on disk: 0
@@ -3584,7 +3707,7 @@ units_need_reload() {
     [ -e "$u" ] && units+=("${u##*/}")
   done
   [ "${#units[@]}" -gt 0 ] || return 1
-  out=$(systemctl show -p NeedDaemonReload --value "${units[@]}" 2>/dev/null) || return 2
+  out=$(lim 5 systemctl show -p NeedDaemonReload --value "${units[@]}" 2>/dev/null) || return 2
   grep -qx yes <<<"$out"
 }
 
@@ -4978,6 +5101,7 @@ EOF
   say "First boot done. Waiting for the worker to enrol with the UI..."
   wait_for 300 "the worker to enrol" guest_ssh "sudo docker exec cashpilot-worker test -s /data/.worker_key"
   guard_pass >/dev/null || true
+  guard_after >/dev/null || true
   say ""
   say "The Secure VM is running and enrolled as \"$WORKER_NAME\"."
   cmd_status
@@ -5288,8 +5412,8 @@ save_selftest() {
 # most every 5 minutes.
 selftest_if_asked() {
   local now last=0
-  # Only under the guard lock: a red run holds it while the fence is open.
-  [ "$GUARD_LOCKED" = 1 ] || return 0
+  # Never beside a red run: it has its hold, and the proof lock while the fence
+  # is open.
   load_conf || return 0
   # A Desktop-mode guest has no folder to ask in.
   ! is_desktop || return 0
@@ -5386,7 +5510,7 @@ cmd_verify() {
     verify_lock
     # And no proof probes the open fence: one that runs now ends first.
     proof_lock_verify
-    echo "$$ $(date +%s)" >"$RUN_DIR/hold"
+    run_mark "$RUN_DIR/hold"
     trap '_red_cleanup' EXIT
     # Opening the fence is a change of it: under the fence lock, let go once
     # it is open, so a network change can still cut the guest during the probes.
@@ -5426,6 +5550,8 @@ cmd_verify() {
       say "RED FAILED: with the fence open ${SELFTEST_ANSWERED:-0} of the ${SELFTEST_LIVE:-0} targets with a live control answered the guest, so these probes cannot tell."
       red_failed=1
     fi
+    # Before the hold goes: a pass that waits for the lock sees one of the two.
+    run_mark "$RUN_DIR/verify.run" || true
     rm -f "$RUN_DIR/hold" 2>/dev/null || true
     # The repair runs under the lock this run holds. A pass that could not
     # write the fence checked nothing.
@@ -5449,7 +5575,7 @@ cmd_verify() {
   fi
   verify_lock
   # A guard pass that cannot get the lock reads here who has it.
-  echo "$$ $(date +%s)" >"$RUN_DIR/verify.run" || true
+  run_mark "$RUN_DIR/verify.run" || true
   # As a proof does: the proof lock, so the automatic proof's probes and
   # writes never run alongside these, and the cut count, gen and the tap
   # before and after the probes, so a result across a cut is never saved.
@@ -6684,14 +6810,16 @@ main() {
     status) cmd_status "$@" ;;
     remove|uninstall) cmd_remove "$@" ;;
     guard) need_root; guard_run || exit 1 ;;
-    # One pass, as guard_run calls it: 3 when it failed over a fence it proved.
+    # One pass, as guard_run calls it: 3 when it failed over a fence it proved,
+    # 4 when it failed and the guest is cut off.
     guard-pass)
-      need_root; rc=0
-      guard_pass || rc=$?
-      [ "$rc" = 0 ] || [ "$GUARD_FENCE_OK" = 0 ] || rc=3
-      selftest_if_asked
-      exit "$rc"
+      need_root
+      if guard_pass; then exit 0; fi
+      if [ "$GUARD_FENCE_OK" = 1 ]; then exit 3; fi
+      guard_failed_link
+      exit 4
       ;;
+    guard-after) need_root; guard_after ;;
     guard-stopped) need_root; cmd_guard_stopped ;;
     sleep) need_root; cmd_sleep ;;
     wake) need_root; cmd_wake ;;
