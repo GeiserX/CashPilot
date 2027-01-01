@@ -12,7 +12,7 @@ Existing automation remains compatible with `CASHPILOT_*` environment variables,
 
 ## v4.0 — Unified Rust Server, Worker & Desktop
 
-**Status: shipped.** The server, worker and Desktop come from one Rust workspace, under `apps/server`, `apps/worker` and `apps/desktop`, and share one version number. They replace the Python server and worker and the Go/Wails Desktop. The dashboard keeps its HTML, CSS and JavaScript pages, served by the Rust server. Desktop keeps its TypeScript screens on Tauri. `.cpbackup` files remain service identity and volume bundles for service backup and restore. The pre-4.0.0 rollback uses the database snapshot and saved configuration described in [UPGRADING.md](upgrading.md). Release images cover `amd64` and `arm64`, while the `:latest` tag remains frozen on 3.x during the transition. Later 4.0.x versions restore the Desktop 2.x features that 4.0.0 does not have yet: the macOS Secure VM, commands from the server, services through a proxy, backup and restore of service data, and history retention.
+**Status: shipped.** The server, worker and Desktop come from one Rust workspace, under `apps/server`, `apps/worker` and `apps/desktop`, and share one version number. They replace the Python server and worker and the Go/Wails Desktop. The dashboard keeps its HTML, CSS and JavaScript pages, served by the Rust server. Desktop keeps its TypeScript screens on Tauri. `.cpbackup` files remain service identity and volume bundles for service backup and restore. The pre-4.0.0 rollback uses the database snapshot and saved configuration described in [UPGRADING.md](upgrading.md). Release images cover `amd64` and `arm64`, while the `:latest` tag remains frozen on 3.x during the transition. Later 4.0.x versions restore the Desktop 2.x features that 4.0.0 does not have yet: commands from the server, services through a proxy, backup and restore of service data, and history retention.
 
 ## v4.1 — Fenced Chrome Desktops, In-App VNC & Pinned Fleet TLS
 
@@ -41,7 +41,7 @@ A Secure VM puts earners in a virtual machine, with a fence between it and your 
 | Host | Works today | Planned next |
 |---|---|---|
 | Linux, x86_64 with KVM | A worker in a Linux guest, set up with a command on the host ([The Secure VM on Linux](secure-vm.md)) | The same VM from Desktop, in 4.1 |
-| macOS, Apple silicon | A macOS guest, in Desktop 2.3.0 only | The macOS guest again in a later 4.0.x version, then a Linux guest |
+| macOS, Apple silicon | A macOS guest, in Desktop 2.3.0 only | Planned again, with no version set. It is not decided yet if the macOS guest returns |
 | Windows | Nothing yet | Planned for Desktop, with no version set |
 
 Desktop 4.0 has no Secure VM yet, on any host.

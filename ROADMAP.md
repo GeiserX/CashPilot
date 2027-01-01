@@ -27,7 +27,7 @@ This page says what CashPilotClub does today and what comes next. Plans can chan
 - It replaces the Python server and the earlier desktop app. Your history, settings and keys stay. [UPGRADING.md](UPGRADING.md) has the steps.
 - It runs on Intel, AMD and Arm machines.
 - The `:latest` image tag stays on 3.x for now, so nobody moves to 4.0 by accident.
-- Later 4.0.x versions bring back the desktop features that 4.0.0 does not have yet: the Secure VM on macOS, commands from your server, services through a proxy, backup and restore of a service's data, and deleting old history.
+- Later 4.0.x versions bring back the desktop features that 4.0.0 does not have yet: commands from your server, services through a proxy, backup and restore of a service's data, and deleting old history.
 
 ## v4.1 — Browser earners in a fenced container
 
@@ -78,7 +78,7 @@ This page says what CashPilotClub does today and what comes next. Plans can chan
 
 **What is planned next**
 
-- **macOS:** the Secure VM of 2.3.0 comes back in a later 4.0.x version.
+- **macOS:** a Secure VM on Macs with Apple silicon is planned again, with no version set yet. It is not decided yet if macOS runs inside it again.
 - **Linux:** the desktop app gets it in 4.1.
 - **Windows:** planned for the desktop app, with no version set yet.
 - Linux as the system inside comes first, on all three.
