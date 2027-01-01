@@ -16,7 +16,10 @@ use axum::{
     routing::post,
 };
 use cashpilot_earnings::Day;
-use cashpilot_fleet::worker::{Account, Heartbeat, Registry};
+use cashpilot_fleet::{
+    refusal,
+    worker::{Account, Heartbeat, Registry},
+};
 use cashpilot_heartbeat_api::{ActivityMode, AuthKeyKind, Caller as HeartbeatCaller};
 use cashpilot_server_auth::{AuthState, WorkerPrincipal, parse_utc_timestamp, require_worker_auth};
 use cashpilot_store_server::{MoveWorkerOutcome, ServerStore};
@@ -289,9 +292,7 @@ fn persist_enroll_tx(
         let token_bound =
             enrolled_by_token(conn, effective_cid).map_err(|_| PersistErr::Internal)?;
         if token_bound {
-            return Err(PersistErr::Unauthorized(
-                "Invalid or missing per-worker API key",
-            ));
+            return Err(PersistErr::Unauthorized(refusal::WORKER_KEY));
         }
 
         let current_row: Option<(i64, Option<String>, i64, Option<String>)> =
@@ -314,9 +315,7 @@ fn persist_enroll_tx(
             .map_err(|_| PersistErr::Internal)?;
 
         match (existing_row_id, current_row) {
-            (Some(_), None) => Err(PersistErr::Unauthorized(
-                "Invalid or missing per-worker API key",
-            )),
+            (Some(_), None) => Err(PersistErr::Unauthorized(refusal::WORKER_KEY)),
             (_, Some((row_id, key_enc, confirmed_int, key_issued_at))) => {
                 let existing_plain = key_enc
                     .as_deref()
@@ -324,14 +323,10 @@ fn persist_enroll_tx(
                     .and_then(|enc| store.fernet().decrypt_value(enc).ok());
                 if let Some(existing_key) = existing_plain {
                     if confirmed_int != 0 {
-                        return Err(PersistErr::Unauthorized(
-                            "Invalid or missing per-worker API key",
-                        ));
+                        return Err(PersistErr::Unauthorized(refusal::WORKER_KEY));
                     }
                     if enrollment_state(key_issued_at.as_deref(), false, now) != "pending" {
-                        return Err(PersistErr::Unauthorized(
-                            "Enrollment never completed; worker shared key is no longer accepted",
-                        ));
+                        return Err(PersistErr::Unauthorized(refusal::ENROLLMENT));
                     }
                     let changed = conn
                         .execute(
@@ -350,9 +345,7 @@ fn persist_enroll_tx(
                         )
                         .map_err(|_| PersistErr::Internal)?;
                     if changed == 0 {
-                        return Err(PersistErr::Unauthorized(
-                            "Invalid or missing per-worker API key",
-                        ));
+                        return Err(PersistErr::Unauthorized(refusal::WORKER_KEY));
                     }
                     Ok((row_id, Some(existing_key)))
                 } else {
@@ -381,9 +374,7 @@ fn persist_enroll_tx(
                         )
                         .map_err(|_| PersistErr::Internal)?;
                     if changed == 0 {
-                        return Err(PersistErr::Unauthorized(
-                            "Invalid or missing per-worker API key",
-                        ));
+                        return Err(PersistErr::Unauthorized(refusal::WORKER_KEY));
                     }
                     Ok((row_id, Some(plain)))
                 }
@@ -414,9 +405,7 @@ fn persist_enroll_tx(
                     Err(rusqlite::Error::SqliteFailure(e, _))
                         if e.code == rusqlite::ErrorCode::ConstraintViolation =>
                     {
-                        Err(PersistErr::Unauthorized(
-                            "Invalid or missing per-worker API key",
-                        ))
+                        Err(PersistErr::Unauthorized(refusal::WORKER_KEY))
                     }
                     Err(_) => Err(PersistErr::Internal),
                 }
@@ -652,7 +641,7 @@ fn authenticate_heartbeat_for_cid(
     {
         return Err((
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({"detail": "Fleet key not configured"})),
+            Json(json!({"detail": refusal::NO_FLEET_KEY})),
         )
             .into_response());
     }
@@ -698,13 +687,13 @@ fn authenticate_heartbeat_for_cid(
                     row_id: *worker_row_id,
                 })
             } else {
-                Err(unauthorized("Invalid or missing per-worker API key"))
+                Err(unauthorized(refusal::WORKER_KEY))
             }
         }
         WorkerPrincipal::SharedFleetKey => match row {
             None => {
                 if enrolled_by_token {
-                    return Err(unauthorized("Invalid or missing per-worker API key"));
+                    return Err(unauthorized(refusal::WORKER_KEY));
                 }
                 Ok(HeartbeatAuthDecision::Enroll {
                     existing_row_id: None,
@@ -717,7 +706,7 @@ fn authenticate_heartbeat_for_cid(
                     .and_then(|enc| auth.store.fernet().decrypt_value(enc).ok());
                 let Some(key_plain) = decrypted else {
                     if enrolled_by_token {
-                        return Err(unauthorized("Invalid or missing per-worker API key"));
+                        return Err(unauthorized(refusal::WORKER_KEY));
                     }
                     return Ok(HeartbeatAuthDecision::Enroll {
                         existing_row_id: Some(row_id),
@@ -725,10 +714,10 @@ fn authenticate_heartbeat_for_cid(
                 };
                 let confirmed = confirmed_int != 0;
                 if confirmed {
-                    return Err(unauthorized("Invalid or missing per-worker API key"));
+                    return Err(unauthorized(refusal::WORKER_KEY));
                 }
                 if enrolled_by_token {
-                    return Err(unauthorized("Invalid or missing per-worker API key"));
+                    return Err(unauthorized(refusal::WORKER_KEY));
                 }
                 if enrollment_state(key_issued_at.as_deref(), false, Utc::now()) == "pending" {
                     return Ok(HeartbeatAuthDecision::Reissue {
@@ -736,9 +725,7 @@ fn authenticate_heartbeat_for_cid(
                         key: key_plain,
                     });
                 }
-                Err(unauthorized(
-                    "Enrollment never completed; worker shared key is no longer accepted",
-                ))
+                Err(unauthorized(refusal::ENROLLMENT))
             }
         },
         WorkerPrincipal::EnrollmentToken { .. } => unreachable!(),
@@ -946,7 +933,7 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
                     .map_err(|_| PersistErr::Internal)?;
                 if changed == 0 {
                     return Err(PersistErr::Unauthorized(
-                        "Invalid or missing per-worker API key",
+                        refusal::WORKER_KEY,
                     ));
                 }
                 Ok((row_id, None))
@@ -969,7 +956,7 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
                     .map_err(|_| PersistErr::Internal)?;
                 if changed == 0 {
                     return Err(PersistErr::Unauthorized(
-                        "Invalid or missing per-worker API key",
+                        refusal::WORKER_KEY,
                     ));
                 }
                 Ok((row_id, Some(key)))
@@ -1552,7 +1539,7 @@ async fn handle_earnings_import(
     match &principal {
         WorkerPrincipal::OwnKey { client_id, .. } => {
             if client_id != cid {
-                return unauthorized("Invalid or missing per-worker API key");
+                return unauthorized(refusal::WORKER_KEY);
             }
             if cid == "server" {
                 return (
@@ -1671,7 +1658,7 @@ async fn handle_earnings_import(
     // readings under the old source after a 200.
     let auth_row_id = match &principal {
         WorkerPrincipal::OwnKey { worker_row_id, .. } => *worker_row_id,
-        _ => return unauthorized("Invalid or missing per-worker API key"),
+        _ => return unauthorized(refusal::WORKER_KEY),
     };
     let written = rows.len();
     if written > 0 {
@@ -1680,7 +1667,7 @@ async fn handle_earnings_import(
             .with_connection_mut(|conn| write_import_rows(conn, auth_row_id, cid, &rows));
         match res {
             Ok(true) => {}
-            Ok(false) => return unauthorized("Invalid or missing per-worker API key"),
+            Ok(false) => return unauthorized(refusal::WORKER_KEY),
             Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         }
     }
@@ -1732,7 +1719,7 @@ async fn handle_worker_retire(
             client_id,
         } => {
             if client_id != cid {
-                return unauthorized("Invalid or missing per-worker API key");
+                return unauthorized(refusal::WORKER_KEY);
             }
             *worker_row_id
         }
