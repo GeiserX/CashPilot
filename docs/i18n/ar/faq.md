@@ -1,5 +1,5 @@
 ---
-source_hash: dabc7f512bf7
+source_hash: d36c9b4170be
 ---
 # الأسئلة الشائعة { #faq }
 
@@ -96,7 +96,7 @@ docker exec cashpilot-ui python -m app.users rotate-session-key && docker restar
 
 ينهي المفتاح الجديد ملفات تعريف الارتباط المزوّرة، لكنه لا يلغي ما فعله المهاجم أثناء وجوده. خطوتان إضافيتان:
 
-1. شغّل `docker exec cashpilot-ui python -m app.users list`. لا توجد في لوحة التحكم شاشة لحذف الحسابات. لكل حساب لا تعرفه، شغّل `docker exec cashpilot-ui python -m app.users reset-password -- NAME` مع وضع اسم المستخدم مكان `NAME`، فتتوقف كلمة مروره عن العمل وتنتهي جلساته المفتوحة فورًا. في الإصدارات الأقدم من 4.0.5، شغّل `docker restart cashpilot-ui` بعد إعادة التعيين لإنهاء الجلسات. ولحذف الحساب أيضًا، عيّن `CASHPILOT_ADMIN_API_KEY` على الخادم (توضح صفحة [الإعدادات](configuration.md#the-api-schema) طريقة استخدامه) وشغّل `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID` مع وضع الرقم من عمود `ID` في القائمة مكان `ID`.
+1. شغّل `docker exec cashpilot-ui python -m app.users list`. لا توجد في لوحة التحكم شاشة لحذف الحسابات. لكل حساب لا تعرفه، شغّل `docker exec cashpilot-ui python -m app.users reset-password -- NAME` مع وضع اسم المستخدم مكان `NAME`، فتتوقف كلمة مروره عن العمل وتنتهي جلساته المفتوحة فورًا. في الإصدارات الأقدم من 4.0.5، شغّل `docker restart cashpilot-ui` بعد إعادة التعيين لإنهاء الجلسات. ولحذف الحساب أيضًا، عيّن `CASHPILOT_ADMIN_API_KEY` على الخادم (توضح صفحة [الإعدادات](configuration.md#the-api-schema) طريقة استخدامه) وشغّل `curl -X DELETE -H "Authorization: Bearer $CASHPILOT_ADMIN_API_KEY" http://localhost:8080/api/users/ID` مع وضع الرقم من عمود `ID` في القائمة مكان `ID`. شغّله على الحاسوب الذي يشغّل لوحة التحكم، مع منفذك إن كنت قد غيّرته. ومن حاسوب آخر، ضع مكان `http://localhost:8080` عنوان `https://` الكامل للوحة التحكم، مع بادئة المسار إن وُجدت. لا ترسل المفتاح عبر الشبكة باستخدام `http://` غير المشفّر.
 2. إذا كانت النسخة المفقودة تحتوي على `/data` بالكامل، فغيّر كلمات مرور حساباتك لدى المزوّدين. فالملفان `.fernet_key` و`cashpilot.db` معًا يفكّان تشفير كل بيانات الاعتماد المحفوظة.
 
 إذا استعدت لاحقًا نسخة احتياطية أُخذت قبل تدوير المفتاح، فاستبعد منها `.secret_key` ([النسخ الاحتياطي والاستعادة](backup-restore.md#restore))، أو دوّر المفتاح وأعد التشغيل مرة أخرى. وإلا فسيعود المفتاح القديم. كما تعيد قاعدة البيانات المستعادة الحسابات وكلمات المرور التي كانت تحتويها، لذلك كرّر فحص الحسابات وأي إعادة تعيين لكلمات المرور.
