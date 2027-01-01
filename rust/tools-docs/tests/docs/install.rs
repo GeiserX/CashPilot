@@ -31,7 +31,7 @@ impl Install {
             r#"#!/usr/bin/env bash
 case "$*" in
     "compose version"*) echo v2.33.0 ;;
-    "volume ls"*) ;;
+    "volume ls"*) [ "$VOLUMES" != unknown ] || exit 1; echo "$VOLUMES" ;;
     *" port "*) [ -n "$PUBLISHED" ] && echo "$PUBLISHED" ;;
     *) echo "$*" >> "$CALLS" ;;
 esac
@@ -46,11 +46,17 @@ esac
     }
 
     fn run(&self, download: &str, published: &str) -> Ran {
+        self.run_beside("", download, published)
+    }
+
+    /// `volumes`: those that Docker lists of an earlier install. It fails on `unknown`.
+    fn run_beside(&self, volumes: &str, download: &str, published: &str) -> Ran {
         let calls = self.lab.text("calls");
         let env = [
             ("DOWNLOAD", download),
             ("PUBLISHED", published),
             ("CALLS", calls.as_str()),
+            ("VOLUMES", volumes),
         ];
         self.lab.run("bash", &self.script, "", &env)
     }
@@ -107,7 +113,53 @@ fn another_compose_file_is_kept_and_never_started() {
     let compose = install
         .lab
         .file("cashpilot/docker-compose.yml", "my own file");
-    assert!(!install.run(COMPOSE, "").ok());
+    let ran = install.run(COMPOSE, "");
+    assert!(!ran.ok());
+    let why = "Existing docker-compose.yml differs from the release asset.";
+    assert!(ran.err.contains(why), "{}", ran.err);
     assert_eq!(text(&compose), "my own file");
     assert!(!install.lab.at("calls").exists());
+}
+
+const SECRETS_IN_FILES: &str = "CASHPILOT_EARNER_SECRETS=file\n";
+
+/// The services of an earlier install were made without secret files, so only a new one gets them.
+#[test]
+fn only_a_new_install_keeps_the_secrets_of_services_in_files() {
+    let install = Install::new();
+    assert!(install.run(COMPOSE, "").ok());
+    assert_eq!(text(&install.lab.at("cashpilot/.env")), SECRETS_IN_FILES);
+
+    for volumes in ["cashpilot_cashpilot_data", "unknown"] {
+        let install = Install::new();
+        assert!(install.run_beside(volumes, COMPOSE, "").ok(), "{volumes}");
+        assert!(!install.lab.at("cashpilot/.env").exists(), "{volumes}");
+    }
+
+    let own = "CASHPILOT_UI_PORT=8088";
+    let install = Install::new();
+    let env = install.lab.file("cashpilot/.env", own);
+    assert!(install.run(COMPOSE, "").ok());
+    assert_eq!(text(&env), own);
+}
+
+#[test]
+fn the_setting_gets_its_own_line() {
+    let script = Install::new().script;
+    let step = re(r"(?ms)^    if ! grep -q '\^CASHPILOT_EARNER_SECRETS=' \.env; then\n.*?^    fi$")
+        .find(&script)
+        .expect("the step that adds the setting")
+        .as_str();
+    for (before, after) in [
+        ("", SECRETS_IN_FILES.to_owned()),
+        ("A=1", format!("A=1\n{SECRETS_IN_FILES}")),
+        ("A=1\n", format!("A=1\n{SECRETS_IN_FILES}")),
+        (SECRETS_IN_FILES, SECRETS_IN_FILES.to_owned()),
+    ] {
+        let lab = Lab::new();
+        let env = lab.file(".env", before);
+        let ran = lab.run("bash", &format!("set -eu\n{step}"), "", &[]);
+        assert!(ran.ok(), "{}", ran.err);
+        assert_eq!(text(&env), after, "{before:?}");
+    }
 }

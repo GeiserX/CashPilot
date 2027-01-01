@@ -13,7 +13,10 @@ fn start(script: &str, id: &str, env: &[(&str, &str)]) -> (Lab, Ran) {
     let tool = |name: &str, body: &str| lab.tool(name, &format!("#!/bin/sh\n{body}\n"));
     tool("id", id);
     tool("fix-owner", r#"echo "$*" >> "$CALLS""#);
-    tool("setpriv", r#"echo "setpriv $*, HOME $HOME" >> "$CALLS""#);
+    tool(
+        "setpriv",
+        r#"echo "setpriv $*, HOME $HOME, umask $(umask)" >> "$CALLS""#,
+    );
     tool("app", r#"echo "app $*, umask $(umask)" >> "$CALLS""#);
     lab.file("entrypoint.sh", script);
     let (calls, fix_owner) = (lab.text("calls"), lab.text("bin/fix-owner"));
@@ -61,7 +64,7 @@ fn root_gives_the_data_to_the_app_and_then_drops_its_rights() {
         let (lab, ran) = start(&read(SCRIPT), "echo 0", env);
         assert!(ran.ok(), "{}", ran.err);
         assert!(!ran.err.contains("is custom"), "{}", ran.err);
-        let dropped = format!("{DROP_ROOT}/data");
+        let dropped = format!("{DROP_ROOT}/data, umask 0077");
         assert_eq!(lab.lines("calls"), [REPAIR_DATA, REPAIR_FLEET, &dropped]);
     }
 }
@@ -79,7 +82,10 @@ fn the_files_in_a_custom_folder_keep_their_owner() {
             let said = format!("{name}={value} is custom; ownership not changed");
             assert!(ran.err.contains(&said), "{}", ran.err);
         }
-        assert_eq!(lab.lines("calls"), [format!("{DROP_ROOT}{folder}")]);
+        assert_eq!(
+            lab.lines("calls"),
+            [format!("{DROP_ROOT}{folder}, umask 0077")]
+        );
     }
     let careless = script.replacen(r#"[ "$DATA_DIR" = "/data" ]"#, "true", 1);
     assert_ne!(careless, script);
