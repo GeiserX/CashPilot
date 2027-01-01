@@ -7019,13 +7019,21 @@
     "text": "{name} ile VPN veya veri merkezi bağlantısı kullanmayın.",
     "source": "d18569f21ff1"
   },
+  "desktops.terms.household_refused": {
+    "text": "Başka bir tarayıcıda zaten {name} var.",
+    "source": "256028e88245"
+  },
   "desktops.terms.not_addressed": {
     "text": "{name} şartlarında sunuculara veya konteynerlere izin verilip verilmediği yazmıyor. {name} hesabınızı kısıtlayabilir veya kapatabilir.",
     "source": "8b26693d72ef"
   },
   "desktops.terms.one_per_household": {
-    "text": "Evinizde yalnızca bir {name} çalıştırın.",
-    "source": "0bbd7717a95e"
+    "text": "Her hane için (aynı genel internet adresi) yalnızca bir {name} çalıştırın.",
+    "source": "7f4c08fd8bf0"
+  },
+  "desktops.terms.proxy_refused": {
+    "text": "{name} ev bağlantınızı gerektirir, bu yüzden {name} bulunan bir tarayıcı proxy kullanamaz.",
+    "source": "a3fed2c700ed"
   },
   "desktops.terms.source": {
     "text": "{name} şartları, okunma tarihi: {date}",

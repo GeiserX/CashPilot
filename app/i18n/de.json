@@ -7019,13 +7019,21 @@
     "text": "Nutze {name} nicht über ein VPN oder einen Rechenzentrumsanschluss.",
     "source": "d18569f21ff1"
   },
+  "desktops.terms.household_refused": {
+    "text": "Ein anderer Browser hat {name} bereits.",
+    "source": "256028e88245"
+  },
   "desktops.terms.not_addressed": {
     "text": "Die Bedingungen von {name} sagen nicht, ob Server oder Container erlaubt sind. {name} könnte dein Konto einschränken oder schließen.",
     "source": "8b26693d72ef"
   },
   "desktops.terms.one_per_household": {
-    "text": "Betreibe {name} nur einmal in deinem Haushalt.",
-    "source": "0bbd7717a95e"
+    "text": "Betreibe {name} nur einmal pro Haushalt (dieselbe öffentliche Internetadresse).",
+    "source": "7f4c08fd8bf0"
+  },
+  "desktops.terms.proxy_refused": {
+    "text": "{name} braucht deinen Heimanschluss. Ein Browser mit {name} kann deshalb keinen Proxy nutzen.",
+    "source": "a3fed2c700ed"
   },
   "desktops.terms.source": {
     "text": "Bedingungen von {name}, gelesen am {date}",

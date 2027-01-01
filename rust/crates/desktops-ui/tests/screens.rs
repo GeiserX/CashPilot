@@ -150,7 +150,9 @@ fn the_owner_reads_what_the_terms_leave_open() {
             for text in [
                 SILENT,
                 &format!("{name} {RISK}"),
-                &format!("Run only one {name} in your household."),
+                &format!(
+                    "Run only one {name} for each household (the same public internet address)."
+                ),
                 &format!("href=\"https://{slug}.example/terms\""),
                 "read on 2027-01-01",
             ] {

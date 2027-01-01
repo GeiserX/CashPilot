@@ -7019,13 +7019,21 @@
     "text": "Gebruik geen VPN en geen datacenterverbinding met {name}.",
     "source": "d18569f21ff1"
   },
+  "desktops.terms.household_refused": {
+    "text": "Een andere browser heeft {name} al.",
+    "source": "256028e88245"
+  },
   "desktops.terms.not_addressed": {
     "text": "De voorwaarden van {name} zeggen niet of servers of containers zijn toegestaan. {name} kan je account beperken of sluiten.",
     "source": "8b26693d72ef"
   },
   "desktops.terms.one_per_household": {
-    "text": "Draai maar één {name} in je huishouden.",
-    "source": "0bbd7717a95e"
+    "text": "Draai maar één {name} per huishouden (hetzelfde openbare internetadres).",
+    "source": "7f4c08fd8bf0"
+  },
+  "desktops.terms.proxy_refused": {
+    "text": "{name} heeft je thuisverbinding nodig, dus een browser met {name} kan geen proxy gebruiken.",
+    "source": "a3fed2c700ed"
   },
   "desktops.terms.source": {
     "text": "Voorwaarden van {name}, gelezen op {date}",

@@ -7019,13 +7019,21 @@
     "text": "{name}에는 VPN이나 데이터 센터 연결을 사용하지 마세요.",
     "source": "d18569f21ff1"
   },
+  "desktops.terms.household_refused": {
+    "text": "다른 브라우저에 이미 {name}이(가) 있습니다.",
+    "source": "256028e88245"
+  },
   "desktops.terms.not_addressed": {
     "text": "{name} 약관에는 서버나 컨테이너가 허용되는지 나와 있지 않습니다. {name} 측에서 계정을 제한하거나 폐쇄할 수 있습니다.",
     "source": "8b26693d72ef"
   },
   "desktops.terms.one_per_household": {
-    "text": "한 가구에서 {name}을(를) 하나만 실행하세요.",
-    "source": "0bbd7717a95e"
+    "text": "가구(같은 공용 인터넷 주소)마다 {name}을(를) 하나만 실행하세요.",
+    "source": "7f4c08fd8bf0"
+  },
+  "desktops.terms.proxy_refused": {
+    "text": "{name}에는 집의 인터넷 연결이 필요하므로 {name}이(가) 있는 브라우저는 프록시를 사용할 수 없습니다.",
+    "source": "a3fed2c700ed"
   },
   "desktops.terms.source": {
     "text": "{name} 약관, {date}에 확인함",

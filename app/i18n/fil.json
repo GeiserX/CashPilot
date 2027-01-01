@@ -7019,13 +7019,21 @@
     "text": "Huwag gumamit ng VPN o koneksyon ng data center sa {name}.",
     "source": "d18569f21ff1"
   },
+  "desktops.terms.household_refused": {
+    "text": "May {name} na sa ibang browser.",
+    "source": "256028e88245"
+  },
   "desktops.terms.not_addressed": {
     "text": "Hindi sinasabi sa mga tuntunin ng {name} kung pinapayagan ang mga server o container. Maaaring limitahan o isara ng {name} ang iyong account.",
     "source": "8b26693d72ef"
   },
   "desktops.terms.one_per_household": {
-    "text": "Magpatakbo ng iisang {name} lang sa iyong tahanan.",
-    "source": "0bbd7717a95e"
+    "text": "Magpatakbo ng iisang {name} lang sa bawat sambahayan (ang parehong pampublikong internet address).",
+    "source": "7f4c08fd8bf0"
+  },
+  "desktops.terms.proxy_refused": {
+    "text": "Kailangan ng {name} ang koneksyon mo sa bahay, kaya hindi puwedeng gumamit ng proxy ang browser na may {name}.",
+    "source": "a3fed2c700ed"
   },
   "desktops.terms.source": {
     "text": "Mga tuntunin ng {name}, binasa noong {date}",

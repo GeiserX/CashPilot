@@ -7019,13 +7019,21 @@
     "text": "{name} では VPN やデータセンターの接続を使わないでください。",
     "source": "d18569f21ff1"
   },
+  "desktops.terms.household_refused": {
+    "text": "別のブラウザーにすでに {name} があります。",
+    "source": "256028e88245"
+  },
   "desktops.terms.not_addressed": {
     "text": "{name} の規約には、サーバーやコンテナが許可されるかどうかが書かれていません。{name} がアカウントを制限または閉鎖する可能性があります。",
     "source": "8b26693d72ef"
   },
   "desktops.terms.one_per_household": {
-    "text": "{name} は 1 世帯につき 1 つだけ実行してください。",
-    "source": "0bbd7717a95e"
+    "text": "{name} は 1 世帯 (同じパブリックインターネットアドレス) につき 1 つだけ実行してください。",
+    "source": "7f4c08fd8bf0"
+  },
+  "desktops.terms.proxy_refused": {
+    "text": "{name} には自宅の接続が必要なため、{name} を入れたブラウザーではプロキシを使えません。",
+    "source": "a3fed2c700ed"
   },
   "desktops.terms.source": {
     "text": "{name} の規約 ({date} に確認)",

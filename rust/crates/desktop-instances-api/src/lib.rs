@@ -15,6 +15,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::sync::Arc;
 
+/// The server's answers when a provider's limits refuse a request, as keys of `app/i18n`. Each
+/// takes `name`, the provider's name.
+pub const PROXY_REFUSED: &str = "desktops.terms.proxy_refused";
+pub const HOUSEHOLD_REFUSED: &str = "desktops.terms.household_refused";
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RuntimeError {
     #[error("{0}")]

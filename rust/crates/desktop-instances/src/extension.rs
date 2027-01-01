@@ -84,7 +84,7 @@ pub struct Provider {
     /// `None` counts as [`TermsState::NotAddressed`].
     #[serde(default)]
     pub terms: Option<ProviderTerms>,
-    /// Only one browser of all workers may have this extension. The server enforces it.
+    /// One for each household (the same public internet address).
     #[serde(default)]
     pub one_per_household: bool,
     /// The provider does not accept or does not pay for a VPN and a data centre connection.

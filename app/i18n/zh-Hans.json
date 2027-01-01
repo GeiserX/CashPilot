@@ -7019,13 +7019,21 @@
     "text": "请勿通过 VPN 或数据中心网络使用 {name}。",
     "source": "d18569f21ff1"
   },
+  "desktops.terms.household_refused": {
+    "text": "另一个浏览器已经有 {name}。",
+    "source": "256028e88245"
+  },
   "desktops.terms.not_addressed": {
     "text": "{name} 的条款没有说明是否允许使用服务器或容器。{name} 可能会限制或关闭你的账户。",
     "source": "8b26693d72ef"
   },
   "desktops.terms.one_per_household": {
-    "text": "每个家庭只运行一个 {name}。",
-    "source": "0bbd7717a95e"
+    "text": "每个家庭（同一个公网地址）只运行一个 {name}。",
+    "source": "7f4c08fd8bf0"
+  },
+  "desktops.terms.proxy_refused": {
+    "text": "{name} 需要你的家庭网络，因此装有 {name} 的浏览器不能使用代理。",
+    "source": "a3fed2c700ed"
   },
   "desktops.terms.source": {
     "text": "{name} 的条款，阅读日期：{date}",
