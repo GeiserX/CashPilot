@@ -1891,6 +1891,10 @@
     "text": "Server ini belum selesai bergabung ke armada Anda, jadi belum punya kunci yang terkonfirmasi. Tunggu heartbeat berikutnya lalu coba lagi.",
     "source": "fedf7aa32bed"
   },
+  "api.worker_still_starting": {
+    "text": "Worker ini masih dalam proses mulai dan belum dapat menjangkau Docker, sehingga tidak ada yang di-deploy. Coba lagi dalam satu menit.",
+    "source": "d574f506aef4"
+  },
   "api.worker_too_old_deploy_service": {
     "text": "Worker ini terlalu lama untuk menerapkan layanan melalui proxy, atau tidak memiliki soket Docker. Perbarui dulu.",
     "source": "3b867dab7607"
@@ -2236,8 +2240,8 @@
     "source": "a1794783aab7"
   },
   "app.attn.tag.outdated": {
-    "text": "Usang",
-    "source": "c759f42e4568"
+    "text": "Pembaruan tersedia",
+    "source": "ff8b555d818f"
   },
   "app.attn.tag.proxied_down": {
     "text": "Salinan via proxy tidak berfungsi",
@@ -2682,6 +2686,10 @@
   "app.claim.payout_for": {
     "text": "Pembayaran {name}",
     "source": "a0f5d1b820e5"
+  },
+  "app.claim.payout_unverified": {
+    "text": "Pembayaran minimum penyedia ini belum diverifikasi, sehingga di sini tidak dapat dipastikan apakah Anda bisa mencairkan. Periksa dasbor penyedia itu sendiri.",
+    "source": "5d254e4da7a0"
   },
   "app.claim.remaining": {
     "text": "Kurang {amount} lagi untuk mencapai minimum.",
@@ -5738,6 +5746,14 @@
   "app.usage.memory": {
     "text": "Memori",
     "source": "c3963aedaac6"
+  },
+  "app.usage.not_running_one": {
+    "text": "Docker tidak memberikan data lalu lintas saat kontainer ini tidak berjalan atau tidak merespons, sehingga garis jaringannya memiliki celah.",
+    "source": "3addef379c84"
+  },
+  "app.usage.not_running_some": {
+    "text": "Jaringan tidak mencakup {names} saat tidak berjalan atau tidak merespons, sehingga garis jaringan adalah nilai minimum.",
+    "source": "9880783e1b66"
   },
   "app.usage.refresh_failed": {
     "text": "Pembaruan terakhir gagal",
@@ -9759,6 +9775,10 @@
     "text": "Docker tidak mau menghapus {n, plural, =1 {kontainer probe ini} other {kontainer-kontainer probe ini}}, jadi {n, plural, =1 {kontainer itu} other {kontainer-kontainer itu}} masih ada di host: {list}. Hapus {n, plural, =1 {kontainer itu} other {semuanya}} dengan <code>docker rm -fv {names}</code>.",
     "source": "e31845e0ff41"
   },
+  "fleet.iso.no_ipv6": {
+    "text": "tidak diuji: aplikasi penghasil tidak punya IPv6",
+    "source": "a0c5a218ccbc"
+  },
   "fleet.iso.node": {
     "text": "Node",
     "source": "e93372533f32"
@@ -11678,6 +11698,10 @@
   "layers.runtime.runc": {
     "text": "Standar (runc)",
     "source": "a0d00a354bd0"
+  },
+  "layers.starting": {
+    "text": "masih dalam proses mulai",
+    "source": "2b2a9208480f"
   },
   "layers.title": {
     "text": "Lapisan keamanan",

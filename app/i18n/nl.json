@@ -1891,6 +1891,10 @@
     "text": "Deze server is nog niet helemaal bij je vloot gekomen en heeft nog geen bevestigde sleutel. Wacht op zijn volgende heartbeat en probeer het opnieuw.",
     "source": "fedf7aa32bed"
   },
+  "api.worker_still_starting": {
+    "text": "Deze worker is nog aan het opstarten en kan Docker nog niet bereiken, dus er is niets uitgerold. Probeer het over een minuut opnieuw.",
+    "source": "d574f506aef4"
+  },
   "api.worker_too_old_deploy_service": {
     "text": "Deze worker is te oud om een dienst via een proxy uit te rollen, of heeft geen Docker-socket. Werk hem eerst bij.",
     "source": "3b867dab7607"
@@ -2236,8 +2240,8 @@
     "source": "a1794783aab7"
   },
   "app.attn.tag.outdated": {
-    "text": "Verouderd",
-    "source": "c759f42e4568"
+    "text": "Update beschikbaar",
+    "source": "ff8b555d818f"
   },
   "app.attn.tag.proxied_down": {
     "text": "Proxy-kopie uitgevallen",
@@ -2682,6 +2686,10 @@
   "app.claim.payout_for": {
     "text": "Uitbetaling van {name}",
     "source": "a0f5d1b820e5"
+  },
+  "app.claim.payout_unverified": {
+    "text": "De minimale uitbetaling van deze aanbieder is niet geverifieerd, dus hier is niet te zeggen of je kunt uitbetalen. Kijk op het eigen dashboard van de aanbieder.",
+    "source": "5d254e4da7a0"
   },
   "app.claim.remaining": {
     "text": "Nog {amount} tot het minimum.",
@@ -5738,6 +5746,14 @@
   "app.usage.memory": {
     "text": "Geheugen",
     "source": "c3963aedaac6"
+  },
+  "app.usage.not_running_one": {
+    "text": "Docker gaf geen verkeersmeting terwijl deze container niet draaide of niet antwoordde, dus de netwerklijn heeft gaten.",
+    "source": "3addef379c84"
+  },
+  "app.usage.not_running_some": {
+    "text": "Netwerk laat {names} weg zolang de container niet draait of niet antwoordt, dus de netwerklijn is een minimum.",
+    "source": "9880783e1b66"
   },
   "app.usage.refresh_failed": {
     "text": "Laatste vernieuwing mislukt",
@@ -9759,6 +9775,10 @@
     "text": "Docker wilde {n, plural, =1 {deze probecontainer} one {deze probecontainer} other {deze probecontainers}} niet verwijderen, dus {n, plural, =1 {hij staat} one {hij staat} other {ze staan}} nog op de host: {list}. Verwijder {n, plural, =1 {hem} one {hem} other {ze}} met <code>docker rm -fv {names}</code>.",
     "source": "e31845e0ff41"
   },
+  "fleet.iso.no_ipv6": {
+    "text": "niet getest: de verdien-app heeft geen IPv6",
+    "source": "a0c5a218ccbc"
+  },
   "fleet.iso.node": {
     "text": "Node",
     "source": "e93372533f32"
@@ -11678,6 +11698,10 @@
   "layers.runtime.runc": {
     "text": "Standaard (runc)",
     "source": "a0d00a354bd0"
+  },
+  "layers.starting": {
+    "text": "nog aan het opstarten",
+    "source": "2b2a9208480f"
   },
   "layers.title": {
     "text": "Beveiligingslagen",

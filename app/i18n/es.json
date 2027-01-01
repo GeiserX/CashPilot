@@ -1891,6 +1891,10 @@
     "text": "Este servidor aún no ha terminado de unirse a tu flota, así que todavía no tiene una clave confirmada. Espera a su próximo latido y vuelve a intentarlo.",
     "source": "fedf7aa32bed"
   },
+  "api.worker_still_starting": {
+    "text": "Este worker todavía se está iniciando y aún no puede acceder a Docker, así que no se ha desplegado nada. Inténtalo de nuevo en un minuto.",
+    "source": "d574f506aef4"
+  },
   "api.worker_too_old_deploy_service": {
     "text": "Este worker es demasiado antiguo para desplegar un servicio a través de un proxy, o no tiene socket de Docker. Actualízalo primero.",
     "source": "3b867dab7607"
@@ -2236,8 +2240,8 @@
     "source": "a1794783aab7"
   },
   "app.attn.tag.outdated": {
-    "text": "Desactualizado",
-    "source": "c759f42e4568"
+    "text": "Actualización disponible",
+    "source": "ff8b555d818f"
   },
   "app.attn.tag.proxied_down": {
     "text": "Copia por proxy caída",
@@ -2682,6 +2686,10 @@
   "app.claim.payout_for": {
     "text": "Pago de {name}",
     "source": "a0f5d1b820e5"
+  },
+  "app.claim.payout_unverified": {
+    "text": "El pago mínimo de este proveedor no está verificado, así que aquí no se puede saber si puedes cobrar. Consulta el propio panel del proveedor.",
+    "source": "5d254e4da7a0"
   },
   "app.claim.remaining": {
     "text": "Faltan {amount} para llegar al mínimo.",
@@ -5738,6 +5746,14 @@
   "app.usage.memory": {
     "text": "Memoria",
     "source": "c3963aedaac6"
+  },
+  "app.usage.not_running_one": {
+    "text": "Docker no dio ninguna lectura de tráfico mientras este contenedor no se ejecutaba o no respondía, así que su línea de red tiene huecos.",
+    "source": "3addef379c84"
+  },
+  "app.usage.not_running_some": {
+    "text": "La red deja fuera {names} mientras no se ejecuta o no responde, así que la línea de red es un mínimo.",
+    "source": "9880783e1b66"
   },
   "app.usage.refresh_failed": {
     "text": "Falló la última actualización",
@@ -9759,6 +9775,10 @@
     "text": "Docker no quiso eliminar {n, plural, =1 {este contenedor de sonda} one {este contenedor de sonda} other {estos contenedores de sonda}}, así que {n, plural, =1 {sigue} one {sigue} other {siguen}} en el host: {list}. {n, plural, =1 {Elimínalo} one {Elimínalo} other {Elimínalos}} con <code>docker rm -fv {names}</code>.",
     "source": "e31845e0ff41"
   },
+  "fleet.iso.no_ipv6": {
+    "text": "sin probar: la app de ingresos no tiene IPv6",
+    "source": "a0c5a218ccbc"
+  },
   "fleet.iso.node": {
     "text": "Nodo",
     "source": "e93372533f32"
@@ -11678,6 +11698,10 @@
   "layers.runtime.runc": {
     "text": "Estándar (runc)",
     "source": "a0d00a354bd0"
+  },
+  "layers.starting": {
+    "text": "todavía iniciándose",
+    "source": "2b2a9208480f"
   },
   "layers.title": {
     "text": "Capas de seguridad",

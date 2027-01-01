@@ -146,6 +146,8 @@ class TestTheFetchSucceeds:
 
     def _client(self, payload, counter):
         outer = self
+        if isinstance(payload, dict) and "tag_name" in payload and "html_url" not in payload and "url" not in payload:
+            payload = {"html_url": "https://github.com/GeiserX/CashPilot-android/releases/tag/test", **payload}
 
         class _C:
             async def __aenter__(self):

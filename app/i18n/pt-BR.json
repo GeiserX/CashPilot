@@ -1891,6 +1891,10 @@
     "text": "Este servidor ainda não terminou de entrar na sua frota, então ainda não tem uma chave confirmada. Aguarde o próximo heartbeat dele e tente de novo.",
     "source": "fedf7aa32bed"
   },
+  "api.worker_still_starting": {
+    "text": "Este worker ainda está iniciando e ainda não consegue acessar o Docker, então nada foi implantado. Tente de novo em um minuto.",
+    "source": "d574f506aef4"
+  },
   "api.worker_too_old_deploy_service": {
     "text": "Este worker é antigo demais para implantar um serviço via proxy, ou não tem socket do Docker. Atualize-o primeiro.",
     "source": "3b867dab7607"
@@ -2236,8 +2240,8 @@
     "source": "a1794783aab7"
   },
   "app.attn.tag.outdated": {
-    "text": "Desatualizado",
-    "source": "c759f42e4568"
+    "text": "Atualização disponível",
+    "source": "ff8b555d818f"
   },
   "app.attn.tag.proxied_down": {
     "text": "Cópia via proxy fora do ar",
@@ -2682,6 +2686,10 @@
   "app.claim.payout_for": {
     "text": "Pagamento de {name}",
     "source": "a0f5d1b820e5"
+  },
+  "app.claim.payout_unverified": {
+    "text": "O pagamento mínimo deste provedor não foi verificado, então não dá para dizer aqui se você pode sacar. Verifique o painel do próprio provedor.",
+    "source": "5d254e4da7a0"
   },
   "app.claim.remaining": {
     "text": "Faltam {amount} para atingir o mínimo.",
@@ -5738,6 +5746,14 @@
   "app.usage.memory": {
     "text": "Memória",
     "source": "c3963aedaac6"
+  },
+  "app.usage.not_running_one": {
+    "text": "O Docker não deu leitura de tráfego enquanto este contêiner não estava rodando ou não respondia, então a linha de rede dele tem lacunas.",
+    "source": "3addef379c84"
+  },
+  "app.usage.not_running_some": {
+    "text": "A rede deixa de fora {names} enquanto não está rodando ou não responde, então a linha de rede é um mínimo.",
+    "source": "9880783e1b66"
   },
   "app.usage.refresh_failed": {
     "text": "A última atualização falhou",
@@ -9759,6 +9775,10 @@
     "text": "O Docker não quis remover {n, plural, =1 {este contêiner de sonda} one {estes contêineres de sonda} other {estes contêineres de sonda}}, então {n, plural, =1 {ele continua} one {eles continuam} other {eles continuam}} no host: {list}. {n, plural, =1 {Remova-o} one {Remova-os} other {Remova-os}} com <code>docker rm -fv {names}</code>.",
     "source": "e31845e0ff41"
   },
+  "fleet.iso.no_ipv6": {
+    "text": "não testado: o app de renda não tem IPv6",
+    "source": "a0c5a218ccbc"
+  },
   "fleet.iso.node": {
     "text": "Nó",
     "source": "e93372533f32"
@@ -11678,6 +11698,10 @@
   "layers.runtime.runc": {
     "text": "Padrão (runc)",
     "source": "a0d00a354bd0"
+  },
+  "layers.starting": {
+    "text": "ainda iniciando",
+    "source": "2b2a9208480f"
   },
   "layers.title": {
     "text": "Camadas de segurança",
