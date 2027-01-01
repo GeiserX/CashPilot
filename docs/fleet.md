@@ -388,6 +388,8 @@ By default a worker and your UI talk over plain HTTP, and the Fleet page shows i
 
 The row then says **Pinned**. If it says **Not pinned: port 8443 closed**, the worker could not reach the fleet port and still reports over plain HTTP.
 
+A new worker that joins over the fleet port is pinned by its second report. If it went offline before that report and comes back after more than 24 hours, it waits until you press **Pair**.
+
 **To go back**, press **Back to Legacy** on the row, and run `docker exec <your worker container> cashpilot unpair` on the worker's machine. The command also works while the worker cannot reach your UI. The worker keeps its key, so a key that somebody read on your network before the pairing works for them again. To give the worker a new key, remove it on the Fleet page instead: it joins again with a new one.
 
 **Before you take a paired worker or the UI back to 4.0**, go back to Legacy first. If you did not, the side that still knows the pairing refuses plain HTTP. The Fleet page and the worker's log say which of the two steps above is missing.
