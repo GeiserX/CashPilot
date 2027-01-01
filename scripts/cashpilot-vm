@@ -1832,7 +1832,9 @@ write_status() {
     fi
     if json=$(status_json "$tap" "$guest") && printf '%s\n' "$json" | state_write "$STATUS_DIR/status.json" 0644; then rc=0; fi
     verdict_leave
-    return "$rc"
+    # A cut that could not wait for this process (--anyway) wrote before it: the
+    # count moved while it held the lock, and its old answer goes again.
+    [ $# = 0 ] && [ "$i" != 3 ] && [ "$(cuts_read)" != "$n" ] || return "$rc"
   done
 }
 

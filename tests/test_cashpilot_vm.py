@@ -13129,3 +13129,28 @@ cmd_net_changed || true; head -2 "$RUN_DIR/guard.state"; cat "$RUN_DIR/cut.count
     )
     out = _ok(_desktop(body)).splitlines()
     assert out == ["failed", "the network changed", "6", "lower", "recorded the network changed"], out
+
+
+@needs_flock
+def test_a_writer_that_froze_with_the_lock_writes_again_after_a_cut():
+    # It read guard.state and the tap, and stops right before the rename. The cut
+    # waits 2 s for the lock and then writes without it. The writer goes on and
+    # puts its old answer over the cut's.
+    body = (
+        _GUARD_RUN
+        + r"""
+printf 'ok\nmatch\n100\n{}\n' >"$RUN_DIR/guard.state"; path_json_ok() { [ "${1:0:1}" = "{" ]; }; guest_pid() { return 1; }
+guest_path() { return 1; }; ip() { :; }; host_addrs() { :; }
+eval "$(sed -n '/^write_status() {$/,/^}$/p' "$SCRIPT_FILE")"
+mv() {
+  case "${*: -1}" in */status.json) if [ "${FREEZES:-}" = 1 ] && [ ! -e "$T/frozen" ]; then touch "$T/frozen"; until [ -e "$T/go" ]; do command sleep 0.05; done; fi ;; esac
+  command mv "$@"
+}
+( FREEZES=1; write_status ) & W=$!
+until [ -e "$T/frozen" ]; do command sleep 0.05; done
+guest_cut_now "the cut"; touch "$T/go"; wait "$W"
+python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); print(s["guard"]["state"], s["guard"]["reason"], s["tap"])' "$STATUS_DIR/status.json"
+"""
+    )
+    out = _ok(_desktop(body, env={"SCRIPT_FILE": str(SCRIPT)})).splitlines()
+    assert out == ["failed the cut down"], out
