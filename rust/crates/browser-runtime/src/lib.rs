@@ -100,6 +100,10 @@ pub fn profile_volume(id: &InstanceId) -> String {
 }
 
 /// The body for `POST /containers/create?name=<container_name>`.
+///
+/// Create [`profile_volume`] and the fenced network first, through the same socket proxy. The
+/// proxy refuses a container that names a volume or a network the worker does not own, so Docker
+/// never gets to make the volume by itself.
 pub fn create_body(spec: &BrowserSpec) -> Result<Value, SpecError> {
     if spec.memory_mb < MIN_MEMORY_MB {
         return Err(SpecError::Memory);

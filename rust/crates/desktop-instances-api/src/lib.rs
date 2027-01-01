@@ -155,6 +155,7 @@ struct Target(Arc<dyn DesktopRuntime>);
 impl FromRequestParts<Backend> for Target {
     type Rejection = Response;
 
+    #[cfg_attr(not(feature = "server"), allow(unused_variables))]
     async fn from_request_parts(parts: &mut Parts, backend: &Backend) -> Result<Self, Response> {
         match backend {
             Backend::Worker(runtime) => Ok(Self(runtime.clone())),
