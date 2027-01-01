@@ -5103,12 +5103,19 @@ fn r8_folder_scoped_erase_keeps_the_shared_master_key_for_other_folders() {
         use cashpilot_desktop_runtime::keychain::{
             ACCOUNT_SECUREVM_PASSWORDS, ALL_KEYCHAIN_ACCOUNTS,
         };
+        assert!(message.contains("Account field"), "{message}");
+        let (_, list) = message
+            .split_once("Delete only items whose Account matches")
+            .expect("identify items by Account");
         assert!(
-            message.contains(&ALL_KEYCHAIN_ACCOUNTS.join(", ")),
+            list.contains(&ALL_KEYCHAIN_ACCOUNTS.join(", ")),
             "{message}"
         );
+        assert!(!list.contains(ACCOUNT_SECUREVM_PASSWORDS), "{message}");
         assert!(
-            message.contains(&format!("Keep {ACCOUNT_SECUREVM_PASSWORDS}")),
+            message.contains(&format!(
+                "Keep the item whose Account is {ACCOUNT_SECUREVM_PASSWORDS}"
+            )),
             "{message}"
         );
     }
