@@ -521,9 +521,6 @@ fn matches(c: &Value, filters: &Value) -> bool {
     of("label").iter().all(label)
         && some(of("status"), &|s| c["Status"] == *s)
         && some(of("network"), &on)
-        && some(of("volume"), &|v| {
-            mounted(c).iter().any(|m| m["Name"] == *v)
-        })
 }
 
 impl State {
@@ -758,7 +755,7 @@ pub fn framed(text: &str) -> Vec<u8> {
 fn listed(c: &Value) -> Value {
     json!({
         "Id": c["Id"], "Names": [c["Name"]], "Image": c["Image"], "Labels": c["Labels"],
-        "State": c["Status"], "HostConfig": {"NetworkMode": c["HostConfig"]["NetworkMode"]},
+        "State": c["Status"], "Mounts": mounted(c), "HostConfig": {"NetworkMode": c["HostConfig"]["NetworkMode"]},
         "NetworkSettings": {"Networks": c["Networks"]},
     })
 }

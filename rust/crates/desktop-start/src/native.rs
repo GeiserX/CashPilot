@@ -332,19 +332,10 @@ impl Native {
                 .session_until(&cancel)
                 .await
                 .map_err(|_| unreadable())?;
-            let checked = api::cancellable(&cancel, async {
-                match api::inspect_container(&session, slug, 1).await {
-                    Err(ContainerError::NotFound(_)) => (),
-                    Ok(_) => {
-                        return Err(ContainerError::Conflict(say(
-                            "go.runtime.mystnodes.conflict",
-                            &[],
-                        )));
-                    }
-                    Err(_) => return Err(ContainerError::Failed(unreadable())),
-                }
-                mystnodes::inspect(&session, &service.docker.image, None).await
-            })
+            let checked = api::cancellable(
+                &cancel,
+                mystnodes::inspect(&session, &service.docker.image, None),
+            )
             .await;
             session.close().await;
             if let Some(volume_id) = checked.map_err(|e| e.to_string())? {

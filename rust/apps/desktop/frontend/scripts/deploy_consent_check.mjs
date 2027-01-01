@@ -29,6 +29,7 @@ import {
   POWERSHELL_PATH,
   adminConsentScreen,
   adminConsentText,
+  cancelledText,
   deployErrorText,
   deployNotice,
   missingFieldsNotice,
@@ -115,12 +116,14 @@ const hgFields = serviceFormFields(hg, {});
 
 // A restored node must never fall through to a fresh native install.
 {
-  const restore = { needed: true, kind: "mystnodes-volume" };
+  const restore = { needed: true, kind: "mystnodes-volume", volumeId: "fixture" };
   const html = adminConsentScreen("MystNodes", restore);
   check("the question names the volume and Docker", html.includes("mysterium-data") && html.includes("Docker") && !html.includes("PowerShell"));
+  check("the old node must be stopped before sharing its identity", html.includes("Two nodes") && html.includes("old node is stopped"));
   const cancel = calls({ adminStep: async () => restore, consent: false });
   const result = await runCheckedDeploy(fields, empty, true, BUSY, cancel);
   check("cancel starts neither runtime", result.kind === "cancelled" && cancel.log.join() === "adminStep,askConsent:mystnodes-volume");
+  check("cancel mentions no Windows prompt", cancelledText(result.stepKind) === "Nothing was deployed.");
   let given;
   const yes = calls({ adminStep: async () => restore, deploy: async (approval) => { given = approval; return DEPLOYED; } });
   await runCheckedDeploy(fields, empty, true, BUSY, yes);

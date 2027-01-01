@@ -1076,6 +1076,12 @@ mod tests {
             start_time_ms: None,
             reason: "no".to_owned(),
         };
+        let other_home = OneProcess(with(&|n| n.env_vars = of(&other)), false);
+        // A Docker restore can copy the identity from any home.
+        assert_eq!(
+            other_node(&other_home, os, &program, None, None),
+            Ok(Some(7))
+        );
         let name = "myst".to_owned() + std::env::consts::EXE_SUFFIX;
         for (what, process, wanted) in [
             ("the same home", with(&|_| {}), true),

@@ -1984,3 +1984,35 @@ async fn a_lost_or_busy_volume_invalidates_the_approval() {
     assert!(home.docker.created(NODE).is_none());
     app.close().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_second_local_mystnodes_container_blocks_the_restore_even_under_another_name() {
+    let home = Home::new();
+    home.docker.add_volume(VOLUME);
+    let app = mystnodes(&home);
+    let deploys = &app.desktop.deploys;
+    let approval = Some(deploys.admin_step(MYST).await.unwrap());
+    home.docker.add(
+        "old-node",
+        "other",
+        "running",
+        json!({
+            "Image": "docker.io/mysteriumnetwork/myst:older",
+            "HostConfig": {"Binds":["another-copy:/var/lib/mysterium-node"]}
+        }),
+    );
+    let choice = Choice {
+        approval,
+        ..Choice::default()
+    };
+    assert!(
+        deploys
+            .deploy(MYST, &BTreeMap::new(), choice)
+            .await
+            .is_err()
+    );
+    assert_eq!(home.docker.status("old-node").as_deref(), Some("running"));
+    assert!(home.docker.created(NODE).is_none());
+    assert_eq!(*home.source.0.lock().unwrap(), 0);
+    app.close().await;
+}

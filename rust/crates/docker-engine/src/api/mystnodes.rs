@@ -16,6 +16,14 @@ pub(super) fn conflict() -> ContainerError {
     ContainerError::Conflict(say("go.runtime.mystnodes.conflict", &[]))
 }
 
+#[derive(Deserialize)]
+struct Local {
+    #[serde(flatten)]
+    container: ApiContainerSummary,
+    #[serde(rename = "Mounts", deserialize_with = "null_is_empty")]
+    mounts: Vec<ApiInspectMount>,
+}
+
 /// Only a definite "no such volume" permits a new native identity. Before
 /// consent there is no pull, container creation or volume mount.
 pub async fn inspect(
@@ -30,6 +38,27 @@ pub async fn inspect(
             .map_err(|_| unreadable())?;
         Ok::<_, ContainerError>(r)
     };
+    // A renamed container can use the same volume. A copy made from the
+    // same backup can run the node under a different volume name too.
+    let list = get("/containers/json?all=1").await?;
+    if list.status != StatusCode::OK {
+        return Err(unreadable());
+    }
+    let local: Vec<Local> = serde_json::from_slice(&list.body).map_err(|_| unreadable())?;
+    let nodes = local.iter().filter(|item| {
+        let c = &item.container;
+        c.names
+            .iter()
+            .any(|n| n.trim_start_matches('/') == "cashpilot-mysterium")
+            || c.labels
+                .get(LABEL_SERVICE)
+                .is_some_and(|s| s == "mysterium")
+            || crate::drift::same_repository(&c.image, image)
+            || item.mounts.iter().any(|m| m.name == VOLUME)
+    });
+    if nodes.map(|item| item.container.id.as_str()).ne(created) || !native_mystnodes_stopped() {
+        return Err(conflict());
+    }
     let response = get(&format!("/volumes/{VOLUME}")).await?;
     if volume_gone(&response) {
         return Ok(None);
@@ -42,16 +71,6 @@ pub async fn inspect(
         || engine.daemon_id.is_empty()
     {
         return Err(unreadable());
-    }
-    let filters = encode_seg(&json!({"volume":[VOLUME]}).to_string());
-    let list = get(&format!("/containers/json?all=1&filters={filters}")).await?;
-    let users: Vec<ApiContainerSummary> =
-        serde_json::from_slice(&list.body).map_err(|_| unreadable())?;
-    if list.status != StatusCode::OK {
-        return Err(unreadable());
-    }
-    if users.iter().map(|c| c.id.as_str()).ne(created) || !native_mystnodes_stopped() {
-        return Err(conflict());
     }
     let identity = json!([
         engine.daemon_id,
