@@ -15,6 +15,8 @@ use std::time::{Duration, Instant, SystemTime};
 const PAUSE: Duration = Duration::from_secs(20);
 /// How many looks in a row have to see the same new files. A copy that still runs changes them.
 const SAME: u32 = 3;
+/// After this many inconclusive signature checks, give the same files a longer pause.
+const SIGNATURE_TRIES: u32 = 3;
 /// How many looks to skip after a new program that did not answer.
 const AFTER_A_FAILURE: u32 = 30;
 /// How long each question to the new program may take.
@@ -55,6 +57,7 @@ pub struct OwnProgram {
     at_start: Option<Files>,
     seen: Option<Files>,
     times: u32,
+    signature_misses: u32,
     skip: u32,
     next: Instant,
     pause: Duration,
@@ -95,6 +98,7 @@ impl OwnProgram {
             root,
             seen: None,
             times: 0,
+            signature_misses: 0,
             skip: 0,
             next: Instant::now() + pause,
             pause,
@@ -121,6 +125,10 @@ impl OwnProgram {
             match answer {
                 Answer::Works => self.works = true,
                 Answer::Retry => {
+                    self.signature_misses += 1;
+                    if self.signature_misses == SIGNATURE_TRIES {
+                        self.refuse("its signature check did not finish".to_owned());
+                    }
                     self.next = Instant::now() + self.pause;
                     return false;
                 }
@@ -138,17 +146,27 @@ impl OwnProgram {
             return false;
         }
         self.next = Instant::now() + self.pause;
-        if self.skip > 0 {
-            self.skip -= 1;
-            return false;
-        }
         // Not known what this process runs: nothing can be compared with it.
         let Some(at_start) = &self.at_start else {
             return false;
         };
         let now = files(&self.root).filter(|now| now != at_start);
-        let same = now.is_some() && now == self.seen;
-        self.times = if same { self.times + 1 } else { 1 };
+        if self.skip > 0 {
+            // A later update need not wait for a previous signature check.
+            if self.signature_misses < SIGNATURE_TRIES
+                || self.refused.as_ref().map(|(files, _)| files) == now.as_ref()
+            {
+                self.skip -= 1;
+                return false;
+            }
+            self.skip = 0;
+        }
+        if now.is_some() && now == self.seen {
+            self.times += 1;
+        } else {
+            self.times = 1;
+            self.signature_misses = 0;
+        }
         self.seen = now;
         if self.seen.is_some() && self.times >= SAME {
             self.ask();
@@ -427,6 +445,34 @@ mod tests {
             after_signature(Some(false), || panic!("a rejected program ran")),
             Answer::No(_)
         ));
+    }
+
+    #[test]
+    fn three_signature_timeouts_back_off_only_for_the_same_files() {
+        let mut w = world();
+        let attempts = w.asked.clone();
+        w.program.ask = Arc::new(move |_| {
+            attempts.fetch_add(1, Ordering::SeqCst);
+            after_signature(None, || panic!("an unchecked program ran"))
+        });
+        w.write("sub/program", "second");
+        w.looks(SAME + 1);
+        assert_eq!(w.asked.load(Ordering::SeqCst), 2);
+        w.write("sub/program", "a different update");
+        w.looks(SAME + 1);
+        assert_eq!(w.asked.load(Ordering::SeqCst), 4);
+        assert!(w.program.refused.is_none());
+        w.looks(1);
+        assert_eq!(w.asked.load(Ordering::SeqCst), 5);
+        let (_, why) = w.program.refused.as_ref().unwrap();
+        assert_eq!(why, "its signature check did not finish");
+        w.looks(AFTER_A_FAILURE);
+        assert_eq!(w.asked.load(Ordering::SeqCst), 5);
+        w.looks(SAME + 2);
+        assert_eq!(w.asked.load(Ordering::SeqCst), 8);
+        w.write("resource", "another update during the pause");
+        w.looks(SAME);
+        assert_eq!(w.asked.load(Ordering::SeqCst), 9);
     }
 
     /// The new program works, but a step was in the way until the next update came.
