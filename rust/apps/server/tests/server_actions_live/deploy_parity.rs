@@ -3507,3 +3507,82 @@ async fn a_first_deploy_to_an_old_worker_works_in_every_page_language() {
         }
     }
 }
+
+async fn beat_as(env: &TestEnv, bearer: &str, cid: &str, name: &str) -> Value {
+    let request = Request::post("/api/workers/heartbeat")
+        .header(header::AUTHORIZATION, format!("Bearer {bearer}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({"client_id":cid,"name":name,"url":format!("http://10.0.0.9:8081/{name}"),
+                   "containers":[],"apps":[],"system_info":{}})
+            .to_string(),
+        ))
+        .unwrap();
+    let response = env.app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK, "{name}");
+    serde_json::from_slice(&to_bytes(response.into_body(), 2_000_000).await.unwrap()).unwrap()
+}
+
+/// Docker gives a recreated container a new ID, and a worker with no name set reports it.
+#[tokio::test]
+async fn a_recreated_worker_keeps_its_name() {
+    let env = setup_server();
+    let stored = |cid: &str| -> (String, String) {
+        env.store.with_connection(|c| {
+            c.query_row(
+                "SELECT name, url FROM workers WHERE client_id = ?1",
+                [cid],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+        })
+    };
+    let name = |cid: &str| stored(cid).0;
+
+    // First contact stores what it gets. The next ones cover each way a heartbeat is
+    // accepted: the key asked for again, the worker's own key, a key that is lost.
+    let cid = "a".repeat(32);
+    beat_as(&env, &env.fleet_key, &cid, "35c04a0f43f5").await;
+    assert_eq!(name(&cid), "35c04a0f43f5");
+    let key = beat_as(&env, &env.fleet_key, &cid, "b69b686b7a2b").await["worker_key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(name(&cid), "35c04a0f43f5", "an ID does not replace an ID");
+    for (reported, want) in [
+        ("charlie", "charlie"),
+        ("0111c4f0efd6", "charlie"),
+        ("new-name", "new-name"),
+        // Only the exact shape of a container ID is held back.
+        ("35c04a0f43f", "35c04a0f43f"),
+        ("35c04a0f43f5a", "35c04a0f43f5a"),
+        ("ABCDEF012345", "ABCDEF012345"),
+        ("my-host-12ab", "my-host-12ab"),
+    ] {
+        beat_as(&env, &key, &cid, reported).await;
+        let (name, url) = stored(&cid);
+        assert_eq!(name, want, "{reported}");
+        assert!(url.ends_with(reported), "the rest is still stored: {url}");
+    }
+    env.store.with_connection(|c| {
+        c.execute("UPDATE workers SET api_key_enc = 'enc:lost'", [])
+            .unwrap()
+    });
+    beat_as(&env, &env.fleet_key, &cid, "35c04a0f43f5").await;
+    assert_eq!(name(&cid), "my-host-12ab", "enrolled again");
+
+    // The same for a worker that enrolled with a one-time token and lost the reply.
+    let cid = "b".repeat(32);
+    let token = cashpilot_enrollment_api::command::new_token().unwrap();
+    env.store.with_connection(|c| {
+        c.execute(
+            "INSERT INTO enrollment_tokens (name, token_hash, upgrade_mode, expires_at) \
+             VALUES ('box', ?1, 'manual', datetime('now', '+1 hour'))",
+            [cashpilot_enrollment_api::command::token_hash(&token)],
+        )
+        .unwrap()
+    });
+    beat_as(&env, &token, &cid, "delta").await;
+    beat_as(&env, &token, &cid, "0111c4f0efd6").await;
+    assert_eq!(name(&cid), "delta");
+}

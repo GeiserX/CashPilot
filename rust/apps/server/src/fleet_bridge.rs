@@ -266,6 +266,30 @@ fn enrolled_by_token(conn: &rusqlite::Connection, client_id: &str) -> rusqlite::
     )
 }
 
+/// A worker with no `CASHPILOT_WORKER_NAME` reports its container ID, which is new each
+/// time the container is recreated. The stored name then stays (`app/database.py:upsert_worker`).
+fn name_before_container_id(
+    store: &ServerStore,
+    client_id: &str,
+    reported: &str,
+) -> rusqlite::Result<Option<String>> {
+    let is_container_id = reported.len() == 12
+        && reported
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    if !is_container_id {
+        return Ok(None);
+    }
+    store.with_connection(|conn| {
+        conn.query_row(
+            "SELECT name FROM workers WHERE client_id = ?1 AND COALESCE(name, '') != ''",
+            [client_id],
+            |r| r.get(0),
+        )
+        .optional()
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn persist_enroll_tx(
     store: &ServerStore,
@@ -924,7 +948,14 @@ async fn handle_heartbeat_v4(State(auth): State<Arc<AuthState>>, request: Reques
         .get("system_info")
         .map(Value::to_string)
         .unwrap_or_else(|| "{}".to_owned());
-    let display_name = if name.is_empty() { effective_cid } else { name };
+    let Ok(kept_name) = name_before_container_id(&auth.store, effective_cid, name) else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let display_name = match &kept_name {
+        Some(kept) => kept.as_str(),
+        None if name.is_empty() => effective_cid,
+        None => name,
+    };
 
     let persist_res: Result<(i64, Option<String>), PersistErr> =
         auth.store.with_connection_mut(|conn| match decision {
