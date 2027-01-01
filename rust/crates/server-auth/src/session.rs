@@ -196,6 +196,10 @@ impl SessionManager {
     }
 
     pub fn set_user_pwd_epoch(&self, uid: i64, changed_at: f64) {
+        // Every request with a cookie comes here, so lock for writing only on a newer value.
+        if changed_at <= self.user_pwd_epoch(uid) {
+            return;
+        }
         // Monotonic: a stale or overlapping update must never lower a revocation cutoff.
         if let Ok(mut guard) = self.user_pwd_epochs.write() {
             let slot = guard.entry(uid).or_insert(changed_at);

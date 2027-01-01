@@ -7,7 +7,7 @@ use std::sync::Arc;
 use cashpilot_desktop_app::i18n::t;
 use cashpilot_desktop_earnings::exchange::DailyRatesError;
 use cashpilot_desktop_earnings::live_catalog::WrongField;
-use cashpilot_desktop_earnings::store::{income_daily_readings, payouts_in_range};
+use cashpilot_desktop_earnings::store::{income_daily_readings, list_payouts};
 use cashpilot_desktop_earnings::{EarningsApp, LiveEarningsCatalog};
 use cashpilot_desktop_services::deploy_rules::{expand_udp_range, is_retired_status, ui_bindings};
 use cashpilot_earnings::{Day, Ledger, Reading, Stream};
@@ -140,20 +140,24 @@ impl IncomeHistory for Live {
     ) -> Result<(Vec<ServiceReport>, Vec<PayoutRow>), String> {
         let (first, last) = (start.map(iso).unwrap_or_default(), iso(end));
         // One transaction, so the rows and the payouts are of the same moment.
-        let (rows, payouts) = self
+        // Read full history without cutting at `end` so every confirmed payout is
+        // allocated once across the whole history and never counted in two exports.
+        let (rows, all_payouts) = self
             .earnings
             .app()
             .with_conn(|c| {
                 let tx = c.unchecked_transaction()?;
-                Ok((
-                    income_daily_readings(&tx, &last)?,
-                    payouts_in_range(&tx, &first, &last)?,
-                ))
+                let mut payouts = list_payouts(&tx, "")?;
+                // `list_payouts` returns newest first; reverse to oldest first (`paid_on, id`).
+                payouts.reverse();
+                Ok((income_daily_readings(&tx, "")?, payouts))
             })?
             .map_err(|e: rusqlite::Error| e.to_string())?;
 
         let unreadable = |slug: &str| format!("the saved earnings of {slug} cannot be read");
-        let mut series: BTreeMap<(String, String, String), Ledger> = BTreeMap::new();
+        // Keep one ledger per platform with distinct source keys per (account, pool hash)
+        // so each account/address keeps its own baseline while every payout is allocated once.
+        let mut ledgers: BTreeMap<String, Ledger> = BTreeMap::new();
         for row in rows {
             let currency = match row.currency.trim() {
                 "" => "USD".to_owned(),
@@ -166,13 +170,34 @@ impl IncomeHistory for Live {
                 earned: None,
                 fx_rate_usd: row.fx_rate_usd,
             };
-            let stream = Stream::new(&row.platform, "desktop", None);
-            let stream = stream.map_err(|_| unreadable(&row.platform))?;
-            let key = (row.platform, row.account_id, row.pool_address_hash);
-            let saved = series.entry(key).or_default().upsert(&stream, reading);
+            let source = format!("desktop:{}:{}", row.account_id, row.pool_address_hash);
+            let stream =
+                Stream::new(&row.platform, &source, None).map_err(|_| unreadable(&row.platform))?;
+            let saved = ledgers
+                .entry(row.platform)
+                .or_default()
+                .upsert(&stream, reading);
             saved.map_err(|_| unreadable(stream.platform()))?;
         }
-        let reports = series.into_iter().map(|((slug, _, _), ledger)| {
+        for p in &all_payouts {
+            if let Some(ledger) = ledgers.get_mut(&p.platform)
+                && let Some(day) = cashpilot_earnings::parse_utc_day(&p.paid_on)
+            {
+                let currency = match p.currency.trim() {
+                    "" => "USD".to_owned(),
+                    unit => unit.to_uppercase(),
+                };
+                let _ = ledger.add_payout(
+                    &p.platform,
+                    cashpilot_earnings::Payout {
+                        day,
+                        amount: p.amount,
+                        currency,
+                    },
+                );
+            }
+        }
+        let reports = ledgers.into_iter().map(|(slug, ledger)| {
             let (category, pool) = self.kind(&slug);
             ServiceReport {
                 report: ledger.report(&slug, end),
@@ -181,21 +206,24 @@ impl IncomeHistory for Live {
                 pool,
             }
         });
-        let payouts = payouts.into_iter().map(|p| {
-            let (category, pool) = self.kind(&p.platform);
-            PayoutRow {
-                slug: p.platform,
-                category,
-                pool,
-                id: p.id,
-                confirmed: true,
-                paid_on: p.paid_on,
-                currency: p.currency,
-                amount: p.amount,
-                fx_rate_usd: p.fx_rate_usd,
-                method: p.method,
-            }
-        });
+        let payouts = all_payouts
+            .into_iter()
+            .filter(|p| (first.is_empty() || p.paid_on >= first) && p.paid_on <= last)
+            .map(|p| {
+                let (category, pool) = self.kind(&p.platform);
+                PayoutRow {
+                    slug: p.platform,
+                    category,
+                    pool,
+                    id: p.id,
+                    confirmed: true,
+                    paid_on: p.paid_on,
+                    currency: p.currency,
+                    amount: p.amount,
+                    fx_rate_usd: p.fx_rate_usd,
+                    method: p.method,
+                }
+            });
         Ok((reports.collect(), payouts.collect()))
     }
 

@@ -273,7 +273,21 @@ function wireDashboard(page: ParentNode) {
   wireUsagePanel(page);
   wireIncomeExport(page);
   page.querySelectorAll<HTMLButtonElement>("[data-open-service]").forEach((button) => {
-    button.addEventListener("click", () => openWizard(button.dataset.openService || ""));
+    button.addEventListener("click", () => {
+      const slug = button.dataset.openService || "";
+      openWizard(slug);
+      if (!button.hasAttribute("data-fix-credentials")) return;
+      // A container key can come before the login that reads the balance.
+      const inputs = document.querySelectorAll<HTMLInputElement>(`[data-form-slug="${CSS.escape(slug)}"] [data-wizard-env]`);
+      const fields = state?.collectorFields?.[slug];
+      const login = [...inputs].find(input => fields?.some(field => field.key === input.dataset.wizardEnv)) ?? inputs[0];
+      // The new page scrolls to the top on the next frame.
+      requestAnimationFrame(() => {
+        if (!login?.isConnected) return;
+        login.focus({ preventScroll: true });
+        login.scrollIntoView({ block: "center" });
+      });
+    });
   });
   page.querySelectorAll<HTMLButtonElement>("[data-drift-action]").forEach((button) => {
     button.addEventListener("click", () => runDriftAction(button.dataset.slug || "", button.dataset.driftAction || ""));
@@ -644,9 +658,14 @@ function runServiceAction(slug: string, action: string) {
   if (action === "start") run(() => StartService(slug), () => t("main.service.started", {slug}));
   if (action === "collect") {
     void send(serviceArea(slug), () => CollectService(slug), (record) => {
-      setOutput(record.error || t("main.service.collected", {amount: formatBalance(record.balance, record.currency)}));
+      const message = record.errorKind === "transient"
+        ? t("go.collectors.unmineable.readFailed", { provider: name })
+        : record.error || t("main.service.collected", {amount: formatBalance(record.balance, record.currency)});
+      setOutput(message);
+      if (record.error) showErrorToast({ scope: name, error: message });
+      else showInfoToast({ scope: name, message });
       return refresh();
-    }, sayError);
+    }, sayError, { say: t("dockerguide.checking") });
   }
   if (action === "remove") {
     // The questions come first, and they read the plan: the row is locked for them too.

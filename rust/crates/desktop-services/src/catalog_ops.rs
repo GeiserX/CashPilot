@@ -700,8 +700,11 @@ impl CatalogProvider for DesktopCatalogProvider {
             meta.slug = svc.slug().to_owned();
             meta.name = data["name"].as_str().unwrap_or(svc.slug()).to_owned();
             meta.image = data["docker"]["image"].as_str().unwrap_or("").to_owned();
-            meta.collector_type = data["collector"]["type"].as_str().unwrap_or("").to_owned();
-            meta.manual_only = data["collector"]["manual_only"].as_bool().unwrap_or(false);
+            // Keep the service metadata for existing records, but offer no new login in Settings.
+            if svc.status() != "dropped" {
+                meta.collector_type = data["collector"]["type"].as_str().unwrap_or("").to_owned();
+                meta.manual_only = data["collector"]["manual_only"].as_bool().unwrap_or(false);
+            }
             if let Some(env_arr) = data["docker"]["env"].as_array() {
                 for item in env_arr {
                     if item["required"].as_bool().unwrap_or(false)

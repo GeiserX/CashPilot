@@ -206,6 +206,52 @@ export cap: restore those with the command line steps.
 
 ## Restore a backup from the command line
 
+### Desktop 4.0
+
+> **Do not click Deploy to restore MystNodes locally on a Mac or with Desktop
+> for Windows x64 or Linux x64.** On a fresh install, Desktop looks for a
+> Docker container. If it finds only the restored `mysterium-data` volume,
+> it starts MystNodes outside Docker with a new identity. The volume stays
+> untouched. Desktop rejects any entry in **Advanced > Image** for MystNodes,
+> even the catalog image.
+
+Keep your Desktop 2.x `.cpbackup` file. For MystNodes, record the old node's
+full `0x...` address. If the old node is still running, use the identity
+check in step 3, then stop it. Choose a destination before creating a volume.
+
+- If you use the server and have a passphrase backup, follow
+  [Restore from the dashboard](#restore-from-the-dashboard) on a Docker
+  worker with no MystNodes container or data volume. Skip the command line
+  steps and go straight to the identity check in step 3.
+- If Desktop manages a Docker worker, run the commands below on that worker.
+  In step 3, open **Catalog > MystNodes** and select that worker under
+  **Where**. If you cannot select it, stop.
+- The ARM64 builds of Desktop for Linux and Windows run MystNodes in Docker.
+  For a local restore, run the commands below on that computer. In step 3,
+  open **Catalog > MystNodes** and choose **This computer** if **Where** appears.
+
+For either Desktop option, use Docker with LAN isolation on. Restore into an
+empty `mysterium-data` volume. Leave **Advanced > Image** blank and click
+**Deploy** only after checking the destination. If none of these options
+fits, keep the backup and leave MystNodes stopped.
+
+The commands in steps 1 and 2 use Bash. On Windows, run them in Bash in
+Windows Subsystem for Linux (WSL). PowerShell cannot use `<` to feed the
+archive to Docker. Check that Docker in WSL uses the same engine as Desktop
+before you create the volume.
+
+For any local Desktop restore, open **Settings > Runtime > Show runtime** and
+look for **Docker context**. Use that name with `docker --context NAME` in
+place of `docker` below. If Podman or `DOCKER_HOST` leaves the context blank,
+use `docker --host HOST` with Desktop's socket or address. Stop if you cannot
+confirm the engine.
+
+Desktop 4.0 cannot create or import these files in the app.
+Back up native services and [Desktop's own data folder](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#cashpilotclub-desktop-moves-into-this-release)
+separately.
+
+### Open the file and restore the service
+
 You need the `.cpbackup` file and its passphrase or private key.
 
 **1. Open the file** on a machine you trust. The tool asks for the passphrase or
@@ -250,7 +296,11 @@ mysterium from box-a, checksum verified.
 
 **2. Put it back into an empty volume, before the service starts.** A service
 that started without its state has already made a new identity, and mixing the
-two is worse than either. For the example above:
+two is worse than either. If a Docker container already runs with a new
+identity, remove it in CashPilot Club first. Keep its volumes and move the
+contents of the volume you plan to restore aside before you extract the backup.
+
+For the Mysterium example, run these commands on the chosen Docker host.
 
 ```bash
 docker volume create mysterium-data
@@ -262,13 +312,30 @@ The volume name and the path are the ones in the service's catalog entry
 (`docker.volumes`); for a bind mount, mount the host folder instead of the
 volume. The archive keeps each file's owner and mode.
 
-If the service is already running with a new identity, remove it in CashPilotClub
-first, keeping its volumes, and move that volume's contents aside before step 2.
+**3. Deploy the service** in CashPilot Club on the Docker engine where you
+restored the data. If you use Desktop for MystNodes, check the
+[destination](#desktop-40) first.
 
-**3. Deploy the service** on that box from CashPilotClub. It finds the restored
-volume and starts with the old identity. Check it is the same one, for
-Mysterium with
-`docker exec cashpilot-mysterium wget -qO- http://127.0.0.1:4050/identities`.
+**Check the MystNodes identity** as soon as the node starts. Run this on the
+Docker host.
+
+```bash
+docker exec cashpilot-mysterium wget -qO- http://127.0.0.1:4050/identities
+```
+
+If you already started MystNodes outside Docker, open
+`http://127.0.0.1:4050/identities` on that computer instead.
+
+Compare the full `0x...` address in `id` with the old node's address.
+**Stop the node immediately if the address differs or you cannot confirm it.**
+
+- On the server dashboard, open **MystNodes** and click **Stop** next to
+  the copy on the worker where you restored the backup.
+- In Desktop, open **Fleet** and click **Stop** under the worker's name.
+- For a local node in Desktop, open **Dashboard > Services** and click **Stop**
+  next to **MystNodes**.
+
+Keep the backup and volume. Do not claim the new node or let it earn.
 
 To make a key pair for recipient mode, run the same tool with `keygen`. Keep
 the private key offline; give CashPilotClub only the public one.

@@ -231,3 +231,285 @@ async fn preview_honors_earned_counter_retired_accounts_and_exchange_rate_pricin
     );
     assert_eq!(body["before"]["unpriced"], json!([]));
 }
+
+#[tokio::test]
+async fn preview_allocates_confirmed_payout_once_across_streams() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO source_accounts (id, platform, source, account_id, retired) \
+             VALUES ('s1', 'honeygain', 'server', 'acct-1', 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO source_accounts (id, platform, source, account_id, retired) \
+             VALUES ('s2', 'honeygain', 'worker-1', 'acct-2', 0)",
+            [],
+        )
+        .unwrap();
+        for (date, bal, src, acct) in [
+            ("2026-12-01", 19.75, "server", "acct-1"),
+            ("2026-12-02", 0.0, "server", "acct-1"),
+            ("2026-12-01", 5.0, "worker-1", "acct-2"),
+            ("2026-12-02", 5.5, "worker-1", "acct-2"),
+        ] {
+            conn.execute(
+                "INSERT INTO earnings (platform, balance, currency, date, source, account_id) \
+                 VALUES ('honeygain', ?1, 'USD', ?2, ?3, ?4)",
+                rusqlite::params![bal, date, src, acct],
+            )
+            .unwrap();
+        }
+        conn.execute(
+            "INSERT INTO payouts (platform, amount, currency, confirmed, method, detected_at) \
+             VALUES ('honeygain', 20.0, 'USD', 1, 'paypal', '2026-12-02 10:00:00')",
+            [],
+        )
+        .unwrap();
+    });
+
+    let secret = Secret::new("preview-payout-secret");
+    let app = routes(store.clone(), &secret).layer(Extension(owner(1)));
+    let resp = app
+        .oneshot(
+            Request::post("/api/earnings/accounts/preview")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"ids": ["s1", "s2"], "scope": "history"}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 64 * 1024).await.unwrap()).unwrap();
+    // Before linking: s1 recovers 0.25 around the 20.00 payout, s2 earns 0.50 -> 0.75 total (never 20.75).
+    assert!(
+        (body["before"]["accrued_usd"].as_f64().unwrap_or(0.0) - 0.75).abs() < 1e-6,
+        "before.accrued_usd should be 0.75: {body}"
+    );
+}
+
+#[tokio::test]
+async fn preview_preserves_ledger_server_tie_break() {
+    // Finding #7: worker stream sorts first by registry ID ('a_worker' < 'z_server') with rate 2;
+    // server stream has rate 1. Both drop EUR 19.75 -> 0.00 with one 20 EUR payout.
+    // Ledger prefers server, so accrued_usd must be 0.25 (not 0.50).
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO source_accounts (id, platform, source, account_id, retired) \
+             VALUES ('a_worker', 'honeygain', 'worker-1', '00000000-0000-4000-8000-000000000001', 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO source_accounts (id, platform, source, account_id, retired) \
+             VALUES ('z_server', 'honeygain', 'server', '00000000-0000-4000-8000-000000000002', 0)",
+            [],
+        )
+        .unwrap();
+        for (date, bal, rate, src, acct) in [
+            ("2026-12-01", 19.75, 2.0, "worker-1", "00000000-0000-4000-8000-000000000001"),
+            ("2026-12-02", 0.0, 2.0, "worker-1", "00000000-0000-4000-8000-000000000001"),
+            ("2026-12-01", 19.75, 1.0, "server", "00000000-0000-4000-8000-000000000002"),
+            ("2026-12-02", 0.0, 1.0, "server", "00000000-0000-4000-8000-000000000002"),
+        ] {
+            conn.execute(
+                "INSERT INTO earnings (platform, balance, currency, fx_rate_usd, date, source, account_id) \
+                 VALUES ('honeygain', ?1, 'EUR', ?2, ?3, ?4, ?5)",
+                rusqlite::params![bal, rate, date, src, acct],
+            )
+            .unwrap();
+        }
+        conn.execute(
+            "INSERT INTO payouts (platform, amount, currency, confirmed, method, detected_at) \
+             VALUES ('honeygain', 20.0, 'EUR', 1, 'paypal', '2026-12-02 10:00:00')",
+            [],
+        )
+        .unwrap();
+    });
+
+    let secret = Secret::new("preview-tie-secret");
+    let app = routes(store.clone(), &secret).layer(Extension(owner(1)));
+    let resp = app
+        .oneshot(
+            Request::post("/api/earnings/accounts/preview")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"ids": ["a_worker", "z_server"], "scope": "history"}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 64 * 1024).await.unwrap()).unwrap();
+    assert!(
+        (body["before"]["accrued_usd"].as_f64().unwrap_or(-1.0) - 0.25).abs() < 1e-6,
+        "server tie-break must yield 0.25 USD, got: {body}"
+    );
+}
+
+#[tokio::test]
+async fn preview_token_is_invalidated_when_payout_changes() {
+    // Finding #8: changing a payout between preview and apply must return 409 Conflict.
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO source_accounts (id, platform, source, account_id, retired) \
+             VALUES ('s1', 'honeygain', 'server', '', 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO source_accounts (id, platform, source, account_id, retired) \
+             VALUES ('s2', 'honeygain', 'worker-1', '00000000-0000-4000-8000-000000000001', 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, balance, currency, date, source, account_id) \
+             VALUES ('honeygain', 19.75, 'USD', '2026-12-01', 'server', '')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, balance, currency, date, source, account_id) \
+             VALUES ('honeygain', 0.0, 'USD', '2026-12-02', 'server', '')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO earnings (platform, balance, currency, date, source, account_id) \
+             VALUES ('honeygain', 5.0, 'USD', '2026-12-01', 'worker-1', '00000000-0000-4000-8000-000000000001')",
+            [],
+        )
+        .unwrap();
+    });
+
+    let secret = Secret::new("preview-stale-payout-secret");
+    let app = routes(store.clone(), &secret).layer(Extension(owner(1)));
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::post("/api/earnings/accounts/preview")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"ids": ["s1", "s2"], "scope": "history"}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let preview: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 64 * 1024).await.unwrap()).unwrap();
+    let token = preview["token"].as_str().unwrap().to_owned();
+
+    // Mutate payouts before applying the preview token.
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO payouts (platform, amount, currency, confirmed, method, detected_at) \
+             VALUES ('honeygain', 20.0, 'USD', 1, 'paypal', '2026-12-02 10:00:00')",
+            [],
+        )
+        .unwrap();
+    });
+
+    let resp = app
+        .oneshot(
+            Request::post("/api/earnings/accounts/apply")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"ids": ["s1", "s2"], "scope": "history", "approve": true, "token": token})
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn preview_allocates_once_for_native_and_usd_together() {
+    // Finding #9: unpriced EUR stream drops 19.75 -> 0 (deeper) while priced EUR stream (rate 2)
+    // drops 19.00 -> 0. One 20 EUR payout must go to the unpriced deeper drop for BOTH native and USD,
+    // yielding 0.25 EUR native and 0.00 USD (never 2.00 USD).
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = ServerStore::open(dir.path(), OpenOptions::default()).unwrap();
+    let store = Arc::new(store);
+    store.with_connection(|conn| {
+        conn.execute(
+            "INSERT INTO source_accounts (id, platform, source, account_id, retired) \
+             VALUES ('s_unpriced', 'honeygain', 'server', '00000000-0000-4000-8000-000000000001', 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO source_accounts (id, platform, source, account_id, retired) \
+             VALUES ('s_priced', 'honeygain', 'worker-1', '00000000-0000-4000-8000-000000000002', 0)",
+            [],
+        )
+        .unwrap();
+        for (date, bal, rate, src, acct) in [
+            ("2026-12-01", 19.75, None, "server", "00000000-0000-4000-8000-000000000001"),
+            ("2026-12-02", 0.0, None, "server", "00000000-0000-4000-8000-000000000001"),
+            ("2026-12-01", 19.0, Some(2.0), "worker-1", "00000000-0000-4000-8000-000000000002"),
+            ("2026-12-02", 0.0, Some(2.0), "worker-1", "00000000-0000-4000-8000-000000000002"),
+        ] {
+            conn.execute(
+                "INSERT INTO earnings (platform, balance, currency, fx_rate_usd, date, source, account_id) \
+                 VALUES ('honeygain', ?1, 'EUR', ?2, ?3, ?4, ?5)",
+                rusqlite::params![bal, rate, date, src, acct],
+            )
+            .unwrap();
+        }
+        conn.execute(
+            "INSERT INTO payouts (platform, amount, currency, confirmed, method, detected_at) \
+             VALUES ('honeygain', 20.0, 'EUR', 1, 'paypal', '2026-12-02 10:00:00')",
+            [],
+        )
+        .unwrap();
+    });
+
+    let secret = Secret::new("preview-single-alloc-secret");
+    let app = routes(store.clone(), &secret).layer(Extension(owner(1)));
+    let resp = app
+        .oneshot(
+            Request::post("/api/earnings/accounts/preview")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"ids": ["s_unpriced", "s_priced"], "scope": "history"}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 64 * 1024).await.unwrap()).unwrap();
+    assert!(
+        (body["before"]["accrued_native"]["EUR"]
+            .as_f64()
+            .unwrap_or(-1.0)
+            - 0.25)
+            .abs()
+            < 1e-6,
+        "native EUR must be 0.25: {body}"
+    );
+    assert!(
+        body["before"]["accrued_usd"].as_f64().unwrap_or(-1.0).abs() < 1e-6,
+        "USD must be 0.00 (payout allocated to unpriced drop, not reallocated to priced drop): {body}"
+    );
+}

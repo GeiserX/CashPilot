@@ -57,6 +57,7 @@ The process outputs progress like `Generated 50000 keys; best difficulty so far:
 ### 3. Port forwarding
 
 Forward these ports through your router to the server running the node:
+
 - **TCP+UDP 28967**: Storage node traffic (required, UDP for QUIC)
 - **TCP 14002**: Dashboard/monitoring (optional, local access only)
 
@@ -67,6 +68,7 @@ You need an Ethereum wallet address whose private key you control to receive USD
 ### 5. Deploy with CashPilotClub
 
 In CashPilotClub, click **Add** on the **Storj** row in **Catalog** (or use **+ Add service**). You'll be asked for:
+
 - **Wallet address**: your Ethereum wallet for USDC payouts
 - **Email**: for operator notifications
 - **External address**: a DDNS hostname with port (e.g. `mynode.ddns.net:28967`). A literal public IP works until your ISP silently re-provisions it. From that day satellites dial a dead address and count the node offline while everything looks healthy locally
