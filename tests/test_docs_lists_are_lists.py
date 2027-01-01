@@ -25,9 +25,14 @@ def run_together(text: str) -> list[int]:
                 fence = mark[1]
             elif mark[1].startswith(fence):
                 fence = ""
-        elif not fence and ITEM.match(line):
-            if above.strip() and not ITEM.match(above) and not above.startswith(NOT_TEXT):
-                found.append(number)
+        elif (
+            not fence
+            and ITEM.match(line)
+            and above.strip()
+            and not ITEM.match(above)
+            and not above.startswith(NOT_TEXT)
+        ):
+            found.append(number)
         above = line
     return found
 
