@@ -53,7 +53,7 @@ pub fn newest(files: &[(&str, &[u8])], key: &[u8]) -> Option<Option<Vec<u8>>> {
             .strip_suffix(".log")
             .and_then(|number| number.parse::<u64>().ok());
         if let Some(number) = number
-            && (number >= live.log || number == live.previous_log)
+            && (number >= live.log || (live.previous_log != 0 && number == live.previous_log))
             && logs.insert(number, *data).is_some()
         {
             return None;
@@ -155,6 +155,7 @@ impl<'a> Bytes<'a> {
 struct Live {
     tables: BTreeSet<u64>,
     log: u64,
+    /// Zero when there is none.
     previous_log: u64,
 }
 

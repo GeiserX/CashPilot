@@ -626,6 +626,39 @@ fn reads_a_new_database_of_chrome_and_not_one_without_its_log() {
     assert_eq!(with("000004.log"), AuthState::Unknown);
 }
 
+/// The manifest can name a log from before the newest one. A zero there means that there is none,
+/// so a file with the number zero is not part of the database.
+#[test]
+fn only_an_earlier_log_that_the_manifest_names_counts() {
+    let token = format!("\"{}\"", jwt(NOW + 60));
+    let sign_in = [
+        &1_u64.to_le_bytes()[..],
+        &[1, 0, 0, 0, 1],
+        &text(b"token"),
+        &text(token.as_bytes()),
+    ]
+    .concat();
+    let sign_out = [
+        &9_999_u64.to_le_bytes()[..],
+        &[1, 0, 0, 0, 0],
+        &text(b"token"),
+    ]
+    .concat();
+    let with = |previous: u8, earlier: &str| {
+        let file = |name: &str, data: Vec<u8>| (format!("{ID}/{name}"), data);
+        let store = vec![
+            file("CURRENT", b"MANIFEST-000004\n".to_vec()),
+            file("MANIFEST-000004", record(1, &[2, 3, 9, previous])),
+            file("000003.log", record(1, &sign_in)),
+            file(earlier, record(1, &sign_out)),
+        ];
+        read(&extension(), &store).0
+    };
+    assert_eq!(with(2, "000002.log"), AuthState::Unknown);
+    assert_eq!(with(0, "000002.log"), AuthState::LoggedIn);
+    assert_eq!(with(0, "000000.log"), AuthState::LoggedIn);
+}
+
 /// What is left of a damaged database can be from before a sign-out.
 #[test]
 fn a_damaged_store_is_unknown_and_an_unfinished_last_record_is_normal() {
