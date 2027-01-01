@@ -7019,13 +7019,21 @@
     "text": "Nie używaj VPN ani łącza z centrum danych z {name}.",
     "source": "d18569f21ff1"
   },
+  "desktops.terms.household_refused": {
+    "text": "Inna przeglądarka ma już {name}.",
+    "source": "256028e88245"
+  },
   "desktops.terms.not_addressed": {
     "text": "Regulamin {name} nie mówi, czy serwery lub kontenery są dozwolone. {name} może ograniczyć lub zamknąć Twoje konto.",
     "source": "8b26693d72ef"
   },
   "desktops.terms.one_per_household": {
-    "text": "Uruchamiaj tylko jedną instancję {name} w swoim domu.",
-    "source": "0bbd7717a95e"
+    "text": "Uruchamiaj tylko jedną instancję {name} na gospodarstwo domowe (ten sam publiczny adres internetowy).",
+    "source": "7f4c08fd8bf0"
+  },
+  "desktops.terms.proxy_refused": {
+    "text": "{name} wymaga Twojego domowego łącza, więc przeglądarka z {name} nie może używać proxy.",
+    "source": "a3fed2c700ed"
   },
   "desktops.terms.source": {
     "text": "Regulamin {name}, przeczytany {date}",

@@ -19,7 +19,8 @@ concurrency:
 # `install-files` reads the release's compose files with Docker Compose.
 # `pytest` runs the whole suite, split into shards that run at once:
 # in one job it took about 17 minutes under coverage, and a PR waited about
-# 23. `test` is the check branch protection requires: it passes only when
+# 23. `browser-image` builds and starts the browser image when a pull request
+# changes it. `test` is the check branch protection requires: it passes only when
 # every other job passed, every collected test ran in exactly one shard, and
 # the combined coverage reaches 90%.
 jobs:
@@ -357,8 +358,77 @@ jobs:
         working-directory: rust
         run: cargo test --locked -p cashpilot-tools -- --include-ignored --nocapture
 
+  # Does this pull request change the browser image, or what the worker starts it with?
+  browser-image-changed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge commit and its parents. The first parent is the base branch.
+          fetch-depth: 2
+          persist-credentials: false
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          changed=false
+          if [ "$EVENT" = pull_request ]; then
+            files=$(git diff --name-only HEAD^1 HEAD -- \
+              rust/packaging/docker/browser rust/crates/viewer-frames rust/crates/browser-runtime \
+              rust/crates/desktop-instances rust/crates/socket-policy .github/workflows/test.yml \
+              .github/workflows/browser-image.yml)
+            [ -z "$files" ] || changed=true
+          fi
+          echo "changed=$changed" | tee -a "$GITHUB_OUTPUT"
+
+  # Builds the browser image and starts it the way the worker does. Chrome's sandbox does not run
+  # under emulation, so each platform has its own machine. No login, and nothing is published.
+  browser-image:
+    needs: browser-image-changed
+    if: needs.browser-image-changed.outputs.changed == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, arch: amd64, target: x86_64-unknown-linux-musl }
+          - { runner: ubuntu-24.04-arm, arch: arm64, target: aarch64-unknown-linux-musl }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      ARCH: ${{ matrix.arch }}
+      TARGET: ${{ matrix.target }}
+      IMAGE: local/cashpilot-browser-chrome:ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image from this commit
+        run: |
+          set -euo pipefail
+          rustup target add "$TARGET"
+          cargo build --manifest-path rust/Cargo.toml --locked --release -p cashpilot-viewer-frames --bin cashpilot-vnc-stdio --target "$TARGET"
+          install -D -m 0755 "rust/target/$TARGET/release/cashpilot-vnc-stdio" "rust/packaging/docker/bin/$ARCH/cashpilot-vnc-stdio"
+          chrome=$(rust/packaging/docker/browser/chrome-version.sh)
+          args=(--build-arg CASHPILOT_VERSION=0.0.0-ci)
+          while IFS= read -r arg; do args+=(--build-arg "$arg"); done <<< "$chrome"
+          docker build "${args[@]}" --file rust/packaging/docker/browser/Dockerfile --tag "$IMAGE" rust/packaging/docker
+      - name: Start it the way the worker does
+        run: |
+          set -euo pipefail
+          cargo build --manifest-path rust/Cargo.toml --locked -p cashpilot-browser-runtime --example create_body
+          rust/packaging/docker/browser/live-check.sh "$IMAGE" rust/target/debug/examples/create_body
+      - name: Fail on a fixable CRITICAL vulnerability
+        run: |
+          .github/trivy/install.sh
+          .github/trivy/control.sh
+          trivy image --severity CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE"
+
   test:
-    needs: [checks, pytest, install-files]
+    needs: [checks, pytest, install-files, browser-image-changed, browser-image]
     # Runs when a shard failed too, so the required check is red, never
     # skipped: a skipped required check can read as passed.
     if: always()
@@ -370,9 +440,20 @@ jobs:
           CHECKS: ${{ needs.checks.result }}
           SHARDS: ${{ needs.pytest.result }}
           INSTALL_FILES: ${{ needs.install-files.result }}
+          BROWSER_LOOKED: ${{ needs.browser-image-changed.result }}
+          BROWSER_CHANGED: ${{ needs.browser-image-changed.outputs.changed }}
+          BROWSER: ${{ needs.browser-image.result }}
         run: |
           echo "checks: $CHECKS, shards: $SHARDS, install files: $INSTALL_FILES"
+          echo "browser image: changed=$BROWSER_CHANGED, $BROWSER"
           [ "$CHECKS" = success ] && [ "$SHARDS" = success ] && [ "$INSTALL_FILES" = success ]
+          [ "$BROWSER_LOOKED" = success ]
+          # It is skipped only when nothing about the image changed.
+          if [ "$BROWSER_CHANGED" = false ]; then
+            [ "$BROWSER" = skipped ]
+          else
+            [ "$BROWSER" = success ]
+          fi
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

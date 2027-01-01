@@ -7019,13 +7019,21 @@
     "text": "Không dùng VPN hoặc kết nối trung tâm dữ liệu với {name}.",
     "source": "d18569f21ff1"
   },
+  "desktops.terms.household_refused": {
+    "text": "Một trình duyệt khác đã có {name}.",
+    "source": "256028e88245"
+  },
   "desktops.terms.not_addressed": {
     "text": "Điều khoản của {name} không nói máy chủ hoặc container có được phép hay không. {name} có thể hạn chế hoặc đóng tài khoản của bạn.",
     "source": "8b26693d72ef"
   },
   "desktops.terms.one_per_household": {
-    "text": "Chỉ chạy một {name} trong nhà bạn.",
-    "source": "0bbd7717a95e"
+    "text": "Chỉ chạy một {name} cho mỗi hộ gia đình (cùng một địa chỉ internet công cộng).",
+    "source": "7f4c08fd8bf0"
+  },
+  "desktops.terms.proxy_refused": {
+    "text": "{name} cần kết nối tại nhà của bạn, nên trình duyệt có {name} không thể dùng proxy.",
+    "source": "a3fed2c700ed"
   },
   "desktops.terms.source": {
     "text": "Điều khoản của {name}, đọc ngày {date}",

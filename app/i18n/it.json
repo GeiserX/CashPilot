@@ -7019,13 +7019,21 @@
     "text": "Non usare una VPN o una connessione da data center con {name}.",
     "source": "d18569f21ff1"
   },
+  "desktops.terms.household_refused": {
+    "text": "Un altro browser ha già {name}.",
+    "source": "256028e88245"
+  },
   "desktops.terms.not_addressed": {
     "text": "I termini di {name} non dicono se server o container sono consentiti. {name} potrebbe limitare o chiudere il tuo account.",
     "source": "8b26693d72ef"
   },
   "desktops.terms.one_per_household": {
-    "text": "Esegui un solo {name} in casa tua.",
-    "source": "0bbd7717a95e"
+    "text": "Esegui un solo {name} per ogni casa (lo stesso indirizzo internet pubblico).",
+    "source": "7f4c08fd8bf0"
+  },
+  "desktops.terms.proxy_refused": {
+    "text": "{name} ha bisogno della tua connessione di casa, quindi un browser che lo contiene non può usare un proxy.",
+    "source": "a3fed2c700ed"
   },
   "desktops.terms.source": {
     "text": "Termini di {name}, letti il {date}",

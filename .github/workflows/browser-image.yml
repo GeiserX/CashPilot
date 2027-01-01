@@ -7,10 +7,10 @@ name: Browser image
 #   tags to build.yml, which promotes every image of a release together.
 # - schedule (weekly): builds the newest release's code again with the newest Chrome and Debian
 #   packages, and moves MAJOR.MINOR to it. The exact version tag never moves.
-# - pull_request, for a change to the image only: builds each platform on its own machine and
-#   starts it. No login, and nothing is pushed.
+# A pull request that changes the image builds and starts it in test.yml, so that the required
+# `test` check covers it.
 #
-# All take Chrome from chrome-version.sh, so a release never brings an older Chrome back.
+# Both take Chrome from chrome-version.sh, so a release never brings an older Chrome back.
 
 on:
   workflow_call:
@@ -23,12 +23,6 @@ on:
       digest:
         description: 'The index that passed the checks and the scan'
         value: ${{ jobs.publish.outputs.digest }}
-  pull_request:
-    paths:
-      - "rust/packaging/docker/browser/**"
-      - "rust/crates/viewer-frames/**"
-      - "rust/crates/browser-runtime/**"
-      - ".github/workflows/browser-image.yml"
   schedule:
     - cron: "41 6 * * 4"
   workflow_dispatch:
@@ -40,47 +34,7 @@ env:
   REPO: drumsergio/cashpilot-browser-chrome
 
 jobs:
-  pull-request:
-    if: github.event_name == 'pull_request'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: ubuntu-latest, arch: amd64, target: x86_64-unknown-linux-musl }
-          - { runner: ubuntu-24.04-arm, arch: arm64, target: aarch64-unknown-linux-musl }
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
-    env:
-      ARCH: ${{ matrix.arch }}
-      TARGET: ${{ matrix.target }}
-      IMAGE: local/cashpilot-browser-chrome:ci
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build the image from this commit
-        run: |
-          set -euo pipefail
-          rustup target add "$TARGET"
-          cargo build --manifest-path rust/Cargo.toml --locked --release -p cashpilot-viewer-frames --bin cashpilot-vnc-stdio --target "$TARGET"
-          install -D -m 0755 "rust/target/$TARGET/release/cashpilot-vnc-stdio" "rust/packaging/docker/bin/$ARCH/cashpilot-vnc-stdio"
-          chrome=$(rust/packaging/docker/browser/chrome-version.sh)
-          args=(--build-arg CASHPILOT_VERSION=0.0.0-ci)
-          while IFS= read -r arg; do args+=(--build-arg "$arg"); done <<< "$chrome"
-          docker build "${args[@]}" --file rust/packaging/docker/browser/Dockerfile --tag "$IMAGE" rust/packaging/docker
-      - name: Start it the way the worker does
-        run: |
-          set -euo pipefail
-          cargo build --manifest-path rust/Cargo.toml --locked -p cashpilot-browser-runtime --example create_body
-          rust/packaging/docker/browser/live-check.sh "$IMAGE" rust/target/debug/examples/create_body
-      - name: Fail on a fixable CRITICAL vulnerability
-        run: |
-          .github/trivy/install.sh
-          .github/trivy/control.sh
-          trivy image --severity CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE"
-
   plan:
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.plan.outputs.version }}
