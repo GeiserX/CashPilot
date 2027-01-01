@@ -7,8 +7,9 @@ import { tmpdir } from 'node:os';
 import { dirname } from 'node:path';
 import { checkSite, readPage } from '../../.github/scripts/site-check';
 
-const site = mkdtempSync(`${tmpdir()}/site-`);
-afterAll(() => rmSync(site, { recursive: true }));
+const folder = mkdtempSync(`${tmpdir()}/site-`);
+const site = `${folder}/site`;
+afterAll(() => rmSync(folder, { recursive: true }));
 
 const write = (path: string, text: string) => {
   mkdirSync(dirname(`${site}/${path}`), { recursive: true });
@@ -32,7 +33,8 @@ const withFaq = (article: string) => {
 };
 
 beforeEach(() => {
-  rmSync(site, { recursive: true });
+  rmSync(site, { recursive: true, force: true });
+  write('../outside.txt', '');
   write('index.html', page(''));
   write('faq/index.html', page('../'));
   write('old/index.html', '<html><head><title>Redirecting...</title></head><body><a href="../faq/">FAQ</a></body></html>');
@@ -60,6 +62,7 @@ for (const [name, article, problem] of [
   ['a Markdown file', '<a href="../index.md">x</a>', '../index.md links a Markdown file, not a page'],
   ['a link from the root', '<a href="/faq/">x</a>', '/faq/ leaves the site (/Project/)'],
   ['a file of the repository', '<a href="../../LICENSE">x</a>', '../../LICENSE leaves the site (/Project/)'],
+  ['a file outside the site, with an encoded slash', '<a href="/Project/..%2foutside.txt">x</a>', '/Project/..%2foutside.txt leaves the site (/Project/)'],
   ['a broken address', '<a href="https://[">x</a>', 'https://[ is no valid address'],
   ['a null byte', '<a href="%00">x</a>', '%00 is no valid address'],
   ['a raw title', '<title>x</title>', 'raw <title> hides everything after it in a browser'],
@@ -99,6 +102,24 @@ test('a file that the build left out is found', () => {
   ]));
   rmSync(`${site}/index.html`);
   expect(problems()).toContain('index.html is no page (did the build run?)');
+});
+
+test('other ways to write the same config are no problem', () => {
+  const config = project();
+  config.site_url = 'https://example.github.io/Project';
+  delete (config.theme as any).variant;
+  config.plugins.redirects.redirect_maps = { 'old/README.md': 'faq.md' };
+  expect(problems(config)).toEqual([]);
+});
+
+test('a plugin that is off has nothing to write', () => {
+  const config = project();
+  config.plugins.redirects.redirect_maps = { 'gone.md': 'faq.md' };
+  rmSync(`${site}/llms.txt`);
+  expect(problems(config)).toHaveLength(2);
+  config.plugins.redirects.enabled = false;
+  config.plugins.llmstxt.enabled = false;
+  expect(problems(config)).toEqual([]);
 });
 
 test('a word of the config that Zensical drops is found', () => {

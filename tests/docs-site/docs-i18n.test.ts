@@ -52,6 +52,10 @@ for (const [name, from, to, ...problems] of [
   });
 }
 
+test('one id with a comma is not two ids', () => {
+  expect(translationProblems('# A { #a,b }', '# A { #a }\n\n# B { #b }')).toHaveLength(1);
+});
+
 test('the hash changes with the text and not with a count', () => {
   expect(sourceHash(ENGLISH)).toMatch(/^[0-9a-f]{12}$/);
   expect(sourceHash(ENGLISH.replace('31', '32'))).toBe(sourceHash(ENGLISH));

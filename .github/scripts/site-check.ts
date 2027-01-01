@@ -123,7 +123,7 @@ const FEATURES = `
 
 /** The problems of a site, and how many pages it has. `project` is the table of zensical.toml. */
 export function checkSite(site: string, project: any): { errors: string[]; pages: number } {
-  const root = new URL(project.site_url);
+  const root = new URL(project.site_url.replace(/\/*$/, '/'));
   const errors = new Set<string>();
   const parsed = new Map<string, Page>();
   const parse = (file: string) => {
@@ -151,6 +151,8 @@ export function checkSite(site: string, project: any): { errors: string[]; pages
         return /^(https?:)?\/\//i.test(link) ? {} : { problem: `${link} leaves the site (${root.pathname})` };
       }
       const inside = path.slice(root.pathname.length);
+      // ..%2f: only the decoded path leaves the folder of the site.
+      if (inside.split('/').includes('..')) return { problem: `${link} leaves the site (${root.pathname})` };
       const file = fileOf(inside);
       // A text directive (#id:~:text=...) is not part of the id.
       const id = decodeURIComponent(url.hash.slice(1)).split(':~:')[0];
@@ -194,14 +196,15 @@ export function checkSite(site: string, project: any): { errors: string[]; pages
   const plugins: Record<string, any> = project.plugins ?? {};
   for (const name of Object.keys(plugins)) if (!PLUGINS.includes(name)) errors.add(`zensical.toml: Zensical ignores the plugin "${name}"`);
   for (const name of features) if (!FEATURES.includes(name)) errors.add(`zensical.toml: the theme ignores the feature "${name}"`);
-  if (project.theme?.variant !== 'modern' || (pages.includes('index.html') && !parse('index.html').styles.some((url) => url.includes('/stylesheets/modern/')))) {
+  if ((project.theme?.variant ?? 'modern') !== 'modern' || (pages.includes('index.html') && !parse('index.html').styles.some((url) => url.includes('/stylesheets/modern/')))) {
     errors.add('index.html does not load the modern theme (theme.variant)');
   }
-  for (const source of Object.keys(plugins.redirects?.redirect_maps ?? {})) {
-    const stub = fileOf(source.replace(/((^|\/)index)?\.md$/, '/').replace(/^\//, ''));
+  const on = (name: string) => plugins[name] && plugins[name].enabled !== false;
+  for (const source of Object.keys((on('redirects') && plugins.redirects.redirect_maps) || {})) {
+    const stub = fileOf(source.replace(/((^|\/)(index|README))?\.md$/, '/').replace(/^\//, ''));
     if (!stub || !parse(stub).redirect) errors.add(`zensical.toml: no redirect was written for ${source}`);
   }
-  if (plugins.llmstxt && !existsSync(`${site}/llms.txt`)) errors.add('llms.txt was not written');
+  if (on('llmstxt') && !existsSync(`${site}/llms.txt`)) errors.add('llms.txt was not written');
   return { errors: [...errors].sort(), pages: pages.length };
 }
 

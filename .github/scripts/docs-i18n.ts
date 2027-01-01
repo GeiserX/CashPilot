@@ -142,7 +142,7 @@ export function headingIds(body: string): string[] {
 const missing = (all: Iterable<string>, some: Iterable<string>) => [...new Set(all)].filter((item) => !new Set(some).has(item)).sort();
 
 function idProblem(english: string[], translated: string[]): string[] {
-  if (`${[...english].sort()}` === `${[...translated].sort()}`) return [];
+  if (JSON.stringify([...english].sort()) === JSON.stringify([...translated].sort())) return [];
   const [gone, extra] = [missing(english, translated), missing(translated, english)];
   return [`heading ids differ from the English page: missing [${gone.slice(0, 5)}], extra [${extra.slice(0, 5)}] (keep each English id with { #id })`];
 }
@@ -178,6 +178,8 @@ export function translationProblems(english: string, translation: string): strin
   }
   return [...problems, ...idProblem(en.ids, tr.ids)];
 }
+
+const siteUrl = (project: any): string => project.site_url.replace(/\/*$/, '/');
 
 /** The address of a page in the site ('guides/grass/'). */
 const pageUrl = (page: string) => page.replace(/\.md$/, '/').replace(/(^|\/)index\/$/, '$1');
@@ -281,7 +283,7 @@ function writePages(project: any, code: string, folder: string, notices: Record<
   const sameIds: string[] = [];
   for (const page of englishPages(project)) {
     const source = read(`docs/${page}`);
-    const note = (key: string) => notices[key].replaceAll('{url}', project.site_url + pageUrl(page));
+    const note = (key: string) => notices[key].replaceAll('{url}', siteUrl(project) + pageUrl(page));
     const translation = `${I18N}/${code}/${page}`;
     const translated = existsSync(translation) && !englishOnly.includes(page);
     let [front, body] = splitFront(translated ? read(translation) : source);
@@ -309,7 +311,7 @@ function writeConfig(project: any, code: string, work: string, labels: Record<st
   // Social cards draw the titles with a Latin font. No card is better than one with missing letters.
   delete local.plugins?.social;
   Object.assign(local, {
-    site_url: `${project.site_url}${code}/`,
+    site_url: `${siteUrl(project)}${code}/`,
     site_dir: 'site',
     edit_uri: `edit/main/docs/i18n/${code}/`,
     nav: translateNav(project.nav, labels),
