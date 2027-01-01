@@ -110,7 +110,7 @@ jobs:
           - { repo: drumsergio/cashpilot-worker, signer: build.yml }
           - { repo: drumsergio/cashpilot-tunnel, signer: build.yml }
           - { repo: drumsergio/cashpilot-socket-proxy, signer: build.yml }
-          # No image until 4.1.0 is out. Remove `first_release` after that.
+          # No image until 4.1.0 is out. From then on a missing image is an error.
           - { repo: drumsergio/cashpilot-browser-chrome, signer: browser-image.yml, first_release: 4.1.0 }
           - { repo: drumsergio/cashpilot-xmrig, signer: xmrig-image.yml }
           - { repo: drumsergio/cashpilot-earnapp, signer: earnapp-image.yml }
@@ -127,10 +127,16 @@ jobs:
         env:
           REPO: ${{ matrix.repo }}
           FIRST: ${{ matrix.first_release }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tags=$(.github/scripts/hub-repository.sh "$REPO")
           if [[ "$tags" == missing || "$tags" == 0 ]]; then
+            released=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+            if [ "$(printf '%s\n' "$FIRST" "${released#v}" | sort -V | head -n 1)" = "$FIRST" ]; then
+              echo "::error::$released is out and $REPO has no image (answer: $tags). Is it private, or was it emptied?"
+              exit 1
+            fi
             echo "::notice::$REPO has no image yet: $FIRST is its first release. Nothing to scan."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
