@@ -194,7 +194,7 @@ const on = { toasts: [], ...earns, after: null };
 await checkPages("stand-in DOM, the background helper", {
   "none is installed": [{ helper: helper(false, "", false) }, none],
   "one of this version": [{ helper: helper(true, "4.0.0", true) }, on],
-  "one of another version": [{ helper: helper(true, "2.9.1 <b>", false) }, { ...on, other: "The helper is running version 2.9.1 <b>. It switches to the new version automatically after the update passes its checks." }],
+  "one of another version": [{ helper: helper(true, "2.9.1 <b>", false) }, { ...on, other: "The helper is running version 2.9.1 <b>. It switches to the new version automatically only if the update passes all checks." }],
   "one that does not tell its version": [{ helper: helper(true, "", false) }, { ...on, other: "The version of the installed helper is not known." }],
   "a computer where its version is not read": [{ helper: helper(true, null, false) }, on],
   "one that does not run now": [{ helper: helper(true, "", false, false) },

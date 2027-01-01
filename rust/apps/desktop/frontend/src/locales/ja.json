@@ -265,7 +265,7 @@
   "notReady.background": "このバージョンのバックグラウンドヘルパーはまだ何の処理も行わないため、バックグラウンドでの収益をオンにできません。インストール済みのヘルパーはオフにできます。",
   "notReady.stateBackups": "サービスデータのバックアップ",
   "notReady.helperOn": "バックグラウンドヘルパーはインストール済みです",
-  "notReady.helperOther": "ヘルパーはバージョン {version} で動作しています。更新の検証が完了すると、自動的に新しいバージョンに切り替わります。",
+  "notReady.helperOther": "ヘルパーはバージョン {version} で動作しています。更新がすべてのチェックに合格した場合にのみ、自動的に新しいバージョンに切り替わります。",
   "notReady.helperUnknown": "インストール済みのヘルパーのバージョンは不明です。",
   "onboarding.checking.title": "このコンピューターを確認中",
   "onboarding.checking.body": "Docker に必要なものを正確にお伝えするため、CashPilotClub がこのコンピューターの構成を読み取っています。",

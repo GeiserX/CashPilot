@@ -265,7 +265,7 @@
   "notReady.background": "El asistente en segundo plano de esta versión todavía no hace ningún trabajo, así que las ganancias en segundo plano no se pueden activar. Un asistente instalado se puede desactivar.",
   "notReady.stateBackups": "Copia de seguridad de los datos de los servicios",
   "notReady.helperOn": "El asistente en segundo plano está instalado",
-  "notReady.helperOther": "El asistente usa la versión {version}. Cambiará automáticamente a la nueva versión cuando la actualización pase las comprobaciones.",
+  "notReady.helperOther": "El asistente usa la versión {version}. Solo cambiará automáticamente a la nueva versión si la actualización supera todas las comprobaciones.",
   "notReady.helperUnknown": "No se conoce la versión del asistente instalado.",
   "onboarding.checking.title": "Comprobando este ordenador",
   "onboarding.checking.body": "CashPilotClub está leyendo lo que tiene este ordenador para decirte exactamente qué necesita Docker.",
