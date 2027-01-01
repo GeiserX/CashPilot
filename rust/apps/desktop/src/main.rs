@@ -229,8 +229,8 @@ fn run_upgrade_check(json: bool, answer: Option<&Path>, data_dir: Option<&Path>)
 /// - Runs `takeover::run(ctx)` at start under `.takeover.lock`.
 /// - Works on a folder only while no other helper does ([`HelperLock`]), and holds that turn until
 ///   it ends. A second helper changes nothing and tries again with the same pauses.
-/// - On macOS it removes its own login item only after confirming the app is in the Trash.
-///   It never launches a window and records itself in `helper-run.json` without writing `helper-version`.
+/// - Never stops its own OS service job, never launches a window, never writes `helper-version`;
+///   it records itself in `helper-run.json` instead.
 /// - On refusal, idles with exponential backoff (30s -> 60s -> 120s -> 300s cap) rather than
 ///   exiting with FAILURE into a launchd KeepAlive / systemd Restart=always storm.
 /// - Runs the app only while no window has the folder. It gives way to a window, and begins again

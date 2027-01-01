@@ -1010,14 +1010,6 @@ impl Native {
         ours && runs(RUNNING)
     }
 
-    #[cfg(target_os = "macos")]
-    pub(crate) async fn stop_children(&self) -> bool {
-        let Some(provider) = self.provider.get() else {
-            return true;
-        };
-        provider.stop_children(|slug| self.stop_secs(slug)).await
-    }
-
     /// This process ends. The programs go on, and the next one looks after them.
     pub(crate) async fn let_go(&self) {
         if let Some(provider) = self.provider.get() {
@@ -1100,10 +1092,6 @@ impl Desktop {
             (self.parts.each_round)(&self.app, "programs");
             self.native.look_after().await;
         }
-        // Closing the work queue can precede shutdown while the helper stops its own
-        // children. Detaching then would leave them running without a supervisor.
-        #[cfg(target_os = "macos")]
-        cancel.cancelled().await;
         self.native.let_go().await;
     }
 }

@@ -3,9 +3,6 @@
 //! The helper runs for weeks, and an update of the files does not end it. launchd and systemd start
 //! it again when it ends, so it only has to end once the new program is ready to run.
 
-#[cfg(target_os = "macos")]
-mod trash;
-
 use cashpilot_desktop_runtime::takeover::CheckReport;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -53,8 +50,6 @@ impl Drop for Asked {
 }
 
 pub struct OwnProgram {
-    #[cfg(target_os = "macos")]
-    pub(crate) trash: Option<trash::Watch>,
     /// The program file, or the whole bundle on macOS.
     root: PathBuf,
     at_start: Option<Files>,
@@ -86,11 +81,7 @@ impl OwnProgram {
             }
         };
         let root = bundle.unwrap_or_else(|| exe.to_owned());
-        Self {
-            #[cfg(target_os = "macos")]
-            trash: trash::Watch::new(exe),
-            ..Self::with(root, PAUSE, ask)
-        }
+        Self::with(root, PAUSE, ask)
     }
 
     /// The same with a pause and a question of its own.
@@ -100,8 +91,6 @@ impl OwnProgram {
         ask: impl Fn(&AtomicBool) -> Answer + Send + Sync + 'static,
     ) -> Self {
         Self {
-            #[cfg(target_os = "macos")]
-            trash: None,
             at_start: files(&root),
             root,
             seen: None,
