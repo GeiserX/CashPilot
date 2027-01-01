@@ -71,6 +71,10 @@ async fn no_create_carries_what_is_a_browser_s() {
     for body in [
         json!({"HostConfig": {"SecurityOpt": ["no-new-privileges:true", filter]}}),
         json!({"Labels": {"cashpilot.browser": "default"}}),
+        // Docker reads a key in any case, and nobody can say which of two counts.
+        json!({"labels": {"cashpilot.browser": "default"}}),
+        json!({"LABEL\u{17f}": {"cashpilot.browser": "default"}}),
+        json!({"Labels": {}, "labels": {}}),
     ] {
         assert!(client.create_container("earner", &body).await.is_err());
         for path in ["/containers/create?name=probe", "/v1.44/containers/create"] {
@@ -95,6 +99,16 @@ async fn no_other_exec_runs_the_viewer() {
     ] {
         assert!(client.exec_run("earner", &cmd).await.is_err());
         assert!(client.exec_create("earner", &cmd).await.is_err());
+    }
+    for body in [
+        json!({"Cmd": [viewer]}),
+        json!({"cmd": [viewer]}),
+        json!({"CMD": viewer}),
+        json!({"Cmd": ["id"], "cmd": ["id"]}),
+    ] {
+        let path = "/containers/earner/exec";
+        let sent = client.request(Method::POST, path, Some(&body)).await;
+        assert!(sent.is_err(), "{body}");
     }
     assert!(docker.lock().unwrap().posts.is_empty());
     client.exec_create("earner", &["id".into()]).await.unwrap();
