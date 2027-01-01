@@ -7019,9 +7019,33 @@
     "text": "Não use VPN nem conexão de data center com {name}.",
     "source": "d18569f21ff1"
   },
+  "desktops.terms.household_address_unknown": {
+    "text": "Os endereços públicos deles não são conhecidos ou não podem ser comparados, então os dois workers contam como uma só residência. Se estão em casas diferentes, defina CASHPILOT_EGRESS_IP em {worker} com o endereço IPv4 público dele.",
+    "source": "29c6f57d1a20"
+  },
+  "desktops.terms.household_addresses_unknown": {
+    "text": "Os endereços públicos deles não são conhecidos ou não podem ser comparados, então os dois workers contam como uma só residência. Se estão em casas diferentes, defina CASHPILOT_EGRESS_IP em {worker} e em {other}, cada um com o próprio endereço IPv4 público.",
+    "source": "df3ba8e46985"
+  },
+  "desktops.terms.household_browser": {
+    "text": "O navegador \"{browser}\" em {worker} já o usa.",
+    "source": "ab8c67b1a2ab"
+  },
+  "desktops.terms.household_container": {
+    "text": "{worker} já o executa como contêiner.",
+    "source": "e9157335d31b"
+  },
   "desktops.terms.household_refused": {
-    "text": "Outro navegador já tem {name}.",
-    "source": "256028e88245"
+    "text": "Só um {name} pode rodar em cada residência (o mesmo endereço público de internet).",
+    "source": "594283d7bf8c"
+  },
+  "desktops.terms.household_same_address": {
+    "text": "Os dois workers compartilham um mesmo endereço público.",
+    "source": "85a1ff053da5"
+  },
+  "desktops.terms.household_silent": {
+    "text": "{worker} não responde, então talvez já tenha um. Inicie {worker} de novo, ou remova-o do CashPilot Club se ele não existe mais.",
+    "source": "d120bcc4e929"
   },
   "desktops.terms.not_addressed": {
     "text": "Os termos de {name} não dizem se servidores ou contêineres são permitidos. {name} pode limitar ou encerrar sua conta.",

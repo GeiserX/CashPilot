@@ -7019,9 +7019,33 @@
     "text": "Không dùng VPN hoặc kết nối trung tâm dữ liệu với {name}.",
     "source": "d18569f21ff1"
   },
+  "desktops.terms.household_address_unknown": {
+    "text": "Không biết hoặc không thể so sánh địa chỉ công cộng của chúng, nên cả hai worker được tính là một hộ gia đình. Nếu chúng ở hai nhà khác nhau, hãy đặt CASHPILOT_EGRESS_IP trên {worker} thành địa chỉ IPv4 công cộng của nó.",
+    "source": "29c6f57d1a20"
+  },
+  "desktops.terms.household_addresses_unknown": {
+    "text": "Không biết hoặc không thể so sánh địa chỉ công cộng của chúng, nên cả hai worker được tính là một hộ gia đình. Nếu chúng ở hai nhà khác nhau, hãy đặt CASHPILOT_EGRESS_IP trên {worker} và trên {other}, mỗi worker dùng địa chỉ IPv4 công cộng của chính nó.",
+    "source": "df3ba8e46985"
+  },
+  "desktops.terms.household_browser": {
+    "text": "Trình duyệt \"{browser}\" trên {worker} đã dùng nó.",
+    "source": "ab8c67b1a2ab"
+  },
+  "desktops.terms.household_container": {
+    "text": "{worker} đã chạy nó dưới dạng container.",
+    "source": "e9157335d31b"
+  },
   "desktops.terms.household_refused": {
-    "text": "Một trình duyệt khác đã có {name}.",
-    "source": "256028e88245"
+    "text": "Mỗi hộ gia đình (cùng một địa chỉ internet công cộng) chỉ có thể chạy một {name}.",
+    "source": "594283d7bf8c"
+  },
+  "desktops.terms.household_same_address": {
+    "text": "Cả hai worker dùng chung một địa chỉ công cộng.",
+    "source": "85a1ff053da5"
+  },
+  "desktops.terms.household_silent": {
+    "text": "{worker} không trả lời, nên có thể đã có một bản. Hãy khởi động lại {worker}, hoặc xóa nó khỏi CashPilot Club nếu nó không còn nữa.",
+    "source": "d120bcc4e929"
   },
   "desktops.terms.not_addressed": {
     "text": "Điều khoản của {name} không nói máy chủ hoặc container có được phép hay không. {name} có thể hạn chế hoặc đóng tài khoản của bạn.",

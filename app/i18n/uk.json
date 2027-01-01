@@ -7019,9 +7019,33 @@
     "text": "Не використовуйте {name} через VPN або підключення з дата-центру.",
     "source": "d18569f21ff1"
   },
+  "desktops.terms.household_address_unknown": {
+    "text": "Їхні публічні адреси невідомі або їх не можна порівняти, тому обидва воркери вважаються одним домогосподарством. Якщо вони в різних домівках, задайте CASHPILOT_EGRESS_IP на {worker}, вказавши його публічну IPv4-адресу.",
+    "source": "29c6f57d1a20"
+  },
+  "desktops.terms.household_addresses_unknown": {
+    "text": "Їхні публічні адреси невідомі або їх не можна порівняти, тому обидва воркери вважаються одним домогосподарством. Якщо вони в різних домівках, задайте CASHPILOT_EGRESS_IP на {worker} і на {other}, вказавши для кожного його власну публічну IPv4-адресу.",
+    "source": "df3ba8e46985"
+  },
+  "desktops.terms.household_browser": {
+    "text": "Браузер «{browser}» на {worker} уже використовує його.",
+    "source": "ab8c67b1a2ab"
+  },
+  "desktops.terms.household_container": {
+    "text": "{worker} уже запускає його як контейнер.",
+    "source": "e9157335d31b"
+  },
   "desktops.terms.household_refused": {
-    "text": "{name} уже є в іншому браузері.",
-    "source": "256028e88245"
+    "text": "У кожному домогосподарстві (та сама публічна інтернет-адреса) може працювати лише один екземпляр {name}.",
+    "source": "594283d7bf8c"
+  },
+  "desktops.terms.household_same_address": {
+    "text": "Обидва воркери мають одну публічну адресу.",
+    "source": "85a1ff053da5"
+  },
+  "desktops.terms.household_silent": {
+    "text": "{worker} не відповідає, тому там уже може бути один екземпляр. Запустіть {worker} знову або видаліть його з CashPilot Club, якщо його більше немає.",
+    "source": "d120bcc4e929"
   },
   "desktops.terms.not_addressed": {
     "text": "В умовах {name} не сказано, чи дозволені сервери або контейнери. {name} може обмежити або закрити ваш обліковий запис.",

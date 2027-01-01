@@ -7019,9 +7019,33 @@
     "text": "อย่าใช้ VPN หรือการเชื่อมต่อจากศูนย์ข้อมูลกับ {name}",
     "source": "d18569f21ff1"
   },
+  "desktops.terms.household_address_unknown": {
+    "text": "ไม่ทราบที่อยู่สาธารณะของทั้งสองหรือเปรียบเทียบกันไม่ได้ จึงนับเวิร์กเกอร์ทั้งสองเป็นครัวเรือนเดียว หากอยู่คนละบ้าน ให้ตั้งค่า CASHPILOT_EGRESS_IP บน {worker} เป็นที่อยู่ IPv4 สาธารณะของเวิร์กเกอร์นั้น",
+    "source": "29c6f57d1a20"
+  },
+  "desktops.terms.household_addresses_unknown": {
+    "text": "ไม่ทราบที่อยู่สาธารณะของทั้งสองหรือเปรียบเทียบกันไม่ได้ จึงนับเวิร์กเกอร์ทั้งสองเป็นครัวเรือนเดียว หากอยู่คนละบ้าน ให้ตั้งค่า CASHPILOT_EGRESS_IP บน {worker} และบน {other} เป็นที่อยู่ IPv4 สาธารณะของแต่ละเวิร์กเกอร์",
+    "source": "df3ba8e46985"
+  },
+  "desktops.terms.household_browser": {
+    "text": "เบราว์เซอร์ \"{browser}\" บน {worker} ใช้อยู่แล้ว",
+    "source": "ab8c67b1a2ab"
+  },
+  "desktops.terms.household_container": {
+    "text": "{worker} เรียกใช้เป็นคอนเทนเนอร์อยู่แล้ว",
+    "source": "e9157335d31b"
+  },
   "desktops.terms.household_refused": {
-    "text": "เบราว์เซอร์อื่นมี {name} อยู่แล้ว",
-    "source": "256028e88245"
+    "text": "แต่ละครัวเรือน (ที่อยู่อินเทอร์เน็ตสาธารณะเดียวกัน) เรียกใช้ {name} ได้เพียงหนึ่งรายการ",
+    "source": "594283d7bf8c"
+  },
+  "desktops.terms.household_same_address": {
+    "text": "เวิร์กเกอร์ทั้งสองใช้ที่อยู่สาธารณะเดียวกัน",
+    "source": "85a1ff053da5"
+  },
+  "desktops.terms.household_silent": {
+    "text": "{worker} ไม่ตอบ จึงอาจมีอยู่แล้ว เริ่ม {worker} อีกครั้ง หรือนำออกจาก CashPilot Club หากไม่มีแล้ว",
+    "source": "d120bcc4e929"
   },
   "desktops.terms.not_addressed": {
     "text": "ข้อกำหนดของ {name} ไม่ได้ระบุว่าอนุญาตให้ใช้เซิร์ฟเวอร์หรือคอนเทนเนอร์หรือไม่ {name} อาจจำกัดหรือปิดบัญชีของคุณ",

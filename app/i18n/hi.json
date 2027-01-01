@@ -7019,9 +7019,33 @@
     "text": "{name} के साथ VPN या डेटा सेंटर कनेक्शन का उपयोग न करें।",
     "source": "d18569f21ff1"
   },
+  "desktops.terms.household_address_unknown": {
+    "text": "उनके सार्वजनिक पते पता नहीं हैं या उनकी तुलना नहीं हो सकती, इसलिए दोनों वर्कर एक ही घर माने जाते हैं। अगर वे अलग-अलग घरों में हैं, तो {worker} पर CASHPILOT_EGRESS_IP को उसके सार्वजनिक IPv4 पते पर सेट करें।",
+    "source": "29c6f57d1a20"
+  },
+  "desktops.terms.household_addresses_unknown": {
+    "text": "उनके सार्वजनिक पते पता नहीं हैं या उनकी तुलना नहीं हो सकती, इसलिए दोनों वर्कर एक ही घर माने जाते हैं। अगर वे अलग-अलग घरों में हैं, तो {worker} और {other} पर CASHPILOT_EGRESS_IP को हर एक के अपने सार्वजनिक IPv4 पते पर सेट करें।",
+    "source": "df3ba8e46985"
+  },
+  "desktops.terms.household_browser": {
+    "text": "{worker} पर ब्राउज़र \"{browser}\" पहले से इसका उपयोग कर रहा है।",
+    "source": "ab8c67b1a2ab"
+  },
+  "desktops.terms.household_container": {
+    "text": "{worker} इसे पहले से कंटेनर के रूप में चला रहा है।",
+    "source": "e9157335d31b"
+  },
   "desktops.terms.household_refused": {
-    "text": "किसी दूसरे ब्राउज़र में {name} पहले से है।",
-    "source": "256028e88245"
+    "text": "हर घर (एक ही सार्वजनिक इंटरनेट पता) में केवल एक {name} चल सकता है।",
+    "source": "594283d7bf8c"
+  },
+  "desktops.terms.household_same_address": {
+    "text": "दोनों वर्कर का सार्वजनिक पता एक ही है।",
+    "source": "85a1ff053da5"
+  },
+  "desktops.terms.household_silent": {
+    "text": "{worker} जवाब नहीं दे रहा है, इसलिए हो सकता है कि उसमें पहले से एक हो। {worker} को फिर से शुरू करें, या अगर वह अब नहीं है तो उसे CashPilot Club से हटा दें।",
+    "source": "d120bcc4e929"
   },
   "desktops.terms.not_addressed": {
     "text": "{name} की शर्तों में यह नहीं लिखा है कि सर्वर या कंटेनर की अनुमति है या नहीं। {name} आपका खाता सीमित या बंद कर सकता है।",
