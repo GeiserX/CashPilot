@@ -781,14 +781,9 @@ impl Native {
             self.docker_had_some
                 .store(!docker.is_empty(), Ordering::Relaxed);
         }
-        // A copy can be in Docker without a row, so what Docker said last counts too.
-        let in_docker = || match self.docker_had_some.load(Ordering::Relaxed) {
-            true => Ok(true),
-            false => self.has_docker_deployments(),
-        };
         let (mut all, programs) = match (docker, programs) {
             (Ok(docker), Ok(programs)) => (docker, programs),
-            (Err(_), Ok(programs)) if !in_docker()? => (Vec::new(), programs),
+            (Err(_), Ok(programs)) if !self.in_docker()? => (Vec::new(), programs),
             (Ok(docker), Err(_)) if !self.known_in(PROGRAMS_KNOWN)? => (docker, Vec::new()),
             (Err(e), _) | (_, Err(e)) => return Err(e),
         };
@@ -830,8 +825,12 @@ impl Native {
         Ok(list)
     }
 
-    pub(crate) fn has_docker_deployments(&self) -> Result<bool, String> {
-        self.known_in(DOCKER_HAS_SOME)
+    /// A copy can be in Docker without a row, so what Docker said last counts too.
+    pub(crate) fn in_docker(&self) -> Result<bool, String> {
+        match self.docker_had_some.load(Ordering::Relaxed) {
+            true => Ok(true),
+            false => self.known_in(DOCKER_HAS_SOME),
+        }
     }
 
     fn known_in(&self, question: &str) -> Result<bool, String> {

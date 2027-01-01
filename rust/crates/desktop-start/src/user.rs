@@ -105,7 +105,7 @@ impl Desktop {
             return Err(e);
         }
         // A fresh install and a computer running only native programs need no Docker.
-        if !self.native.has_docker_deployments()? {
+        if !self.native.in_docker()? {
             let mut rows = lifecycle::list_deployments(&self.app)?;
             self.app.fill_usage(&mut rows);
             return Ok(rows);

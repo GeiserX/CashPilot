@@ -42,6 +42,39 @@ async fn refresh_without_docker_or_deployments_still_works() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn refresh_remembers_a_container_docker_listed_without_a_stored_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let docker = FakeDocker::new("ENGINE-1");
+    docker.add(EARNER, "earner", "running", serde_json::json!({}));
+    let app = start(&docker, dir.path(), false);
+    app.in_order().await;
+    // A usage reading proves the combined list has seen this container.
+    until("the first Docker reading", || {
+        cashpilot_desktop_usage::get_usage(&app, 7, EARNER)
+            .unwrap()
+            .container
+            == EARNER
+    })
+    .await;
+    docker.set_down(true);
+    let store = db(dir.path());
+    assert_eq!(
+        store
+            .execute("DELETE FROM deployments WHERE slug = 'earner'", [])
+            .unwrap(),
+        1
+    );
+    let state = app.desktop.earnings.get_app_state().await.unwrap();
+    assert!(state.deployments.is_empty());
+    assert!(!state.runtime.available && !state.runtime.message.is_empty());
+    assert_eq!(
+        app.desktop.refresh_deployments().await.unwrap_err(),
+        state.runtime.message
+    );
+    app.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn refresh_needs_docker_for_a_proxied_copy_without_a_deployment() {
     let dir = tempfile::tempdir().unwrap();
     let docker = FakeDocker::new("ENGINE-1");
