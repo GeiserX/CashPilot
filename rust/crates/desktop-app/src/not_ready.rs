@@ -123,7 +123,7 @@ pub const NOT_READY: &[NotReady] = &[
         &["proxiedOnly"]),
     // Work that this build does not do.
     entry("stateRestore", Work, Missing, &[Runtime], "no backup of a service can be put back", "service data backup"),
-    entry("secureVm", Work, Missing, &[], "the Secure VM cannot be installed, used or removed", "Secure VM"),
+    entry("secureVm", Work, Missing, &[], "on macOS and Windows it cannot be installed, used or removed; on Linux the copies on this computer are removed on the dashboard, not on its page", "Secure VM"),
 ];
 
 /// What the state answer of an app names that was put together without the real parts of
@@ -143,7 +143,7 @@ pub const STAND_INS: &[NotReady] = &[
 #[rustfmt::skip]
 pub const COMMANDS: &[(&str, &[&str])] = &[
     ("stateRestore", &["choose_restore_file", "restore_state_backup", "unfinished_restores", "discard_partial_restore"]),
-    ("secureVm", &["secure_vm_status", "secure_vm_install", "secure_vm_pick_iso", "secure_vm_set_media", "secure_vm_verify", "secure_vm_undo", "secure_vm_place", "secure_vm_undo_plan", "secure_vm_open_screen", "secure_vm_start", "secure_vm_stop", "secure_vm_remove_host_copies"]),
+    ("secureVm", &["secure_vm_pick_iso", "secure_vm_set_media", "secure_vm_open_screen", "secure_vm_remove_host_copies"]),
     ("route", &["get_proxies_state", "save_proxy", "delete_proxy", "check_proxy_list", "add_proxy_list", "test_proxy", "deploy_proxied_copy", "stop_proxied_copy", "start_proxied_copy", "remove_proxied_copy", "reset_proxy_usage", "deploy_service_routed"]),
     ("serverCommands", &["set_server_commands", "allow_server_commands_through_firewall"]),
     ("stateBackups", &["confirm_state_backup", "undo_state_backup", "export_state_backup"]),
@@ -156,7 +156,7 @@ pub const COMMANDS: &[(&str, &[&str])] = &[
 pub const ACCEPTED: &[(&str, &str)] = &[
     (
         "secureVm",
-        "An earlier version with the Secure VM is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; on macOS deferred to a later 4.0 version behind the 2.x upgrade guard, on Windows and Linux to a version after that.",
+        "An earlier version with the Secure VM is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; on macOS deferred to a later 4.0 version behind the 2.x upgrade guard. On Linux this version manages the Secure VM, so nothing is kept back there.",
     ),
     (
         "serverCommands",

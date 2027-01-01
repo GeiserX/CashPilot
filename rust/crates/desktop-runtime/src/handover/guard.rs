@@ -51,7 +51,10 @@ pub struct Feature {
 pub const FEATURES: &[Feature] = &[
     Feature {
         name: "secureVm",
-        missing: true,
+        // On Linux this version manages the VM, and it keeps no list of what runs there: the VM
+        // itself says it. So neither the VM nor an old row may ever keep the app from a start. A
+        // record of the takeover that is lost makes a folder of this version look like an old one.
+        missing: !cfg!(target_os = "linux"),
         used: |i| Ok(i.rows.secure_vm || (i.config.is_some() && i.secure_vm_is_here()?)),
         why: texts::uses_the_secure_vm,
         next: texts::keep_the_earlier_version_or_switch_off,
@@ -464,6 +467,66 @@ mod tests {
         for kind in ["'export'", "'restore'", "'of a later version'", "''"] {
             assert_eq!(why(&["'manual'", kind]), refused, "{kind}");
         }
+    }
+
+    /// The list of a system where this version manages the Secure VM, or of one where it does not.
+    fn features(manages_the_vm: bool) -> Vec<Feature> {
+        let of = |f: &Feature| Feature {
+            missing: match f.name {
+                "secureVm" => !manages_the_vm,
+                _ => f.missing,
+            },
+            ..*f
+        };
+        FEATURES.iter().map(of).collect()
+    }
+
+    /// [`super::check`] where this version cannot manage the VM, so that each system tests it.
+    fn check(app_dir: &Path, vm: &dyn VmHost) -> Result<bool, Stop> {
+        look_for(&features(false), app_dir, &NO_ENV, vm).map(|found| found.earlier)
+    }
+
+    /// Whatever a user of the Linux VM does, the next start works: also when the record of the
+    /// takeover is lost or damaged, which makes the folder look like one of an earlier version.
+    #[test]
+    fn the_secure_vm_never_locks_out_where_this_version_manages_it() {
+        let secure_vm = FEATURES.iter().find(|f| f.name == "secureVm").unwrap();
+        assert_eq!(secure_vm.missing, !cfg!(target_os = "linux"));
+        let managed = features(true);
+        let starts = |folder: &Folder, vm: &Vm, what: &str| {
+            let found = look_for(&managed, folder.path(), &NO_ENV, vm);
+            assert!(found.is_ok(), "{what}: {:?}", found.err().map(|s| s.cause));
+        };
+        for vm in [
+            Vm::default(),
+            Vm {
+                elsewhere: Some(Ok(true)),
+                ..Vm::default()
+            },
+            Vm {
+                elsewhere: Some(Err("no answer".to_owned())),
+                ..Vm::default()
+            },
+        ] {
+            for rows in [0, 1] {
+                let folder = Folder::new(LEAD, &table("securevm_placements", rows));
+                starts(&folder, &vm, "no record");
+                let record = folder.path().join(crate::takeover::TAKEOVER_STATE_REL);
+                std::fs::write(&record, "{").unwrap();
+                starts(&folder, &vm, "a damaged record");
+                for (state, ours) in [
+                    (TakeoverState::Done, false),
+                    (TakeoverState::Refused, true),
+                    (TakeoverState::Refused, false),
+                ] {
+                    note(&folder, state, ours);
+                    starts(&folder, &vm, "a record");
+                }
+            }
+        }
+        // Everything else that this version cannot do still keeps the earlier one.
+        let folder = Folder::new(LEAD, &table("routes", 1));
+        assert!(look_for(&managed, folder.path(), &NO_ENV, &Vm::default()).is_err());
     }
 
     fn why(folder: &Folder, vm: &Vm) -> Option<(&'static str, String)> {

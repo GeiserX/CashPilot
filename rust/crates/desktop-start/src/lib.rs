@@ -22,6 +22,7 @@ pub mod program;
 pub mod unread;
 mod usage;
 mod user;
+pub mod vm;
 
 use activity::{ActivityParts, ActivityService};
 use cashpilot_desktop_app::i18n::say;

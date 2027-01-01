@@ -10,7 +10,9 @@ use cashpilot_securevm_core::{Ctx, GoTime, InstanceId};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 /// Layer names an earner can get (`internal/securevm/securevm.go:227-231`).
 pub const LAYER_FENCE: &str = "lan-fence";
@@ -23,6 +25,124 @@ pub const EVENT_SECUREVM_PROGRESS: &str = "securevm:progress";
 /// Guest protection layers (`securevm.go:290`).
 pub fn guest_layers() -> Vec<String> {
     vec![LAYER_SECURE_VM.into(), LAYER_VM_FENCE.into()]
+}
+
+/// `allow.go:22 Slugs`: the earners that can run in the Secure VM on Linux. They keep no data that
+/// matters and need no GPU, USB device or large memory, and a person read the terms of the provider.
+/// [`linux_vm_terms`] says which terms let one in.
+pub const LINUX_VM_SLUGS: &[&str] = &["packetstream", "proxyrack"];
+
+/// No longer on that list. One that is in a VM can still be taken out. It may start on this computer
+/// once the VM says that it has no copy. An earner that leaves the list above comes here.
+pub const LINUX_VM_TAKE_OUT_ONLY: &[&str] = &[
+    "earnfm",
+    "proxybase",
+    "proxylite",
+    "repocket",
+    "traffmonetizer",
+];
+
+/// The terms of a provider that do not mention virtual machines, and the clause that covers our
+/// setup. The page shows both before the start.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecureVmTerms {
+    pub slug: String,
+    pub quote: String,
+    pub url: String,
+}
+
+/// Whether the `terms` of a catalog entry let it into the Secure VM on Linux. `None`: no.
+/// `Some(None)`: the quoted clause names virtual machines. `Some(Some(_))`: the terms do not mention
+/// them, and the quoted clause covers our setup, which the user has to know before the start.
+pub fn linux_vm_terms(slug: &str, terms: &serde_json::Value) -> Option<Option<SecureVmTerms>> {
+    let text = |key: &str| terms[key].as_str().unwrap_or_default().trim().to_owned();
+    let (quote, url) = (text("vm_quote"), text("url"));
+    if quote.is_empty() || !url.starts_with("https://") {
+        return None;
+    }
+    let slug = slug.to_owned();
+    match terms["vm"].as_str() {
+        Some("allowed") => Some(None),
+        Some("unstated") => Some(Some(SecureVmTerms { slug, quote, url })),
+        _ => None,
+    }
+}
+
+/// The text that says why `slug` cannot go into the Secure VM on Linux.
+pub fn linux_vm_refusal(slug: &str) -> &'static str {
+    match slug {
+        "repocket" => "app.row.discontinued_title",
+        _ if LINUX_VM_TAKE_OUT_ONLY.contains(&slug) || LINUX_VM_SLUGS.contains(&slug) => {
+            "go.linuxvm.termsUnclear"
+        }
+        _ => "go.linuxvm.notAllowed",
+    }
+}
+
+/// Root's record of the Secure VM on Linux, as the start of an earner on this computer reads it.
+/// While the VM is this user's, its earners run there or nowhere: that is what keeps one login from
+/// running twice, and it needs no note of this app that could be lost or old.
+#[derive(Clone, Debug)]
+pub struct LinuxVmRecord {
+    pub path: PathBuf,
+    /// The user who runs this app.
+    pub uid: u32,
+}
+
+impl LinuxVmRecord {
+    /// `None` where this version has no such VM.
+    #[cfg(target_os = "linux")]
+    #[allow(unsafe_code)]
+    pub fn of_this_computer() -> Option<Self> {
+        Some(Self {
+            path: "/var/lib/cashpilot-vm-desktop/install.json".into(),
+            // SAFETY: it takes nothing, cannot fail and changes nothing.
+            uid: unsafe { libc::getuid() },
+        })
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn of_this_computer() -> Option<Self> {
+        None
+    }
+
+    /// Whether `slug` may run only in the VM now.
+    pub fn keeps(&self, slug: &str) -> bool {
+        LINUX_VM_SLUGS.contains(&slug) && self.is_ours()
+    }
+
+    /// Whether `slug` may have a copy in the VM that an earlier version put there.
+    pub fn may_have(&self, slug: &str) -> bool {
+        LINUX_VM_TAKE_OUT_ONLY.contains(&slug) && self.is_ours()
+    }
+
+    /// Also while an install or a removal is not finished. A record that cannot be read may be
+    /// this user's, so it counts. The VM of another user does not.
+    fn is_ours(&self) -> bool {
+        let bytes = match std::fs::read(&self.path) {
+            Ok(bytes) => bytes,
+            Err(e) => return e.kind() != std::io::ErrorKind::NotFound,
+        };
+        let Ok(record) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+            return true;
+        };
+        let owner = record["owner_uid"].as_u64();
+        record["phase"] != "removed" && owner.is_none_or(|uid| uid == u64::from(self.uid))
+    }
+}
+
+/// Says whether a service is in the VM now. `None`: nobody can say.
+pub type InVmFn = std::sync::Arc<dyn Fn(&str) -> Option<bool> + Send + Sync>;
+
+/// One deploy for the worker in the VM.
+pub struct VmDeploy {
+    /// The JSON that the worker gets. It holds the login of the earner.
+    pub body: Vec<u8>,
+    /// What no text may repeat.
+    pub hide: Vec<String>,
+    /// The worker answers once the container runs.
+    pub timeout: Duration,
 }
 
 /// Tri-state value: yes, no, or unknown (`securevm.go:36-42`).
@@ -143,6 +263,9 @@ pub struct SecureVmStatus {
     pub cost: SecureVmCost,
     pub proof: Option<Proof>,
     pub apps: Option<Vec<SecureVmApp>>,
+    /// Linux: the earners on offer whose terms do not mention virtual machines.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub terms: Vec<SecureVmTerms>,
     pub removal: Option<RemoveResult>,
 }
 
@@ -185,6 +308,7 @@ impl Default for SecureVmStatus {
             cost: SecureVmCost::default(),
             proof: None,
             apps: None,
+            terms: Vec::new(),
             removal: None,
         }
     }
@@ -258,6 +382,7 @@ pub trait SecureVmEngine: Send + Sync {
 
     fn undo_plan(&self, _ctx: &Ctx) -> Result<UndoPlan, String> {
         Ok(UndoPlan {
+            earners_unread: false,
             earners: Vec::new(),
             kept: Vec::new(),
         })

@@ -238,6 +238,14 @@ fn local_permission_exposes_only_the_desktop_commands() {
             "save_custom_service",
             "save_image_updates",
             "save_settings",
+            "secure_vm_install",
+            "secure_vm_place",
+            "secure_vm_start",
+            "secure_vm_status",
+            "secure_vm_stop",
+            "secure_vm_undo",
+            "secure_vm_undo_plan",
+            "secure_vm_verify",
             "set_activity_enabled",
             "set_language",
             "setup_resume",
@@ -432,6 +440,33 @@ fn every_usage_command_is_known_here() {
     assert_eq!(commands_of(source, "here: State<'_, Here>"), commands);
 }
 
+/// The same for `secure_vm.rs`. The install changes only what the page shows: the user runs it.
+#[test]
+fn every_secure_vm_command_is_known_here() {
+    let source = include_str!("../src/secure_vm.rs");
+    let commands = [
+        "secure_vm_status() off_worker",
+        "secure_vm_install() change",
+        "secure_vm_verify() off_worker",
+        "secure_vm_undo_plan() off_worker",
+        "secure_vm_undo() change",
+        "secure_vm_place(slug: String, r#where: String) change",
+        "secure_vm_start() change",
+        "secure_vm_stop() change",
+    ];
+    assert_eq!(commands_of(source, "vm: State<'_, SecureVm>"), commands);
+}
+
+/// Without an engine a command answers one word, and the screens turn it into their sentence for a
+/// call that is not ready.
+#[test]
+fn the_screens_know_the_answer_of_a_system_without_a_secure_vm() {
+    let window = include_str!("../src/secure_vm.rs");
+    let bridge = include_str!("../frontend/src/bridge/app.ts");
+    assert!(window.contains(r#"pub const NOT_READY: &str = "not_ready";"#));
+    assert!(bridge.contains(r#"const NOT_READY_HERE = "not_ready";"#));
+}
+
 /// The commands of a file, each with what the page gives it and the way it takes. `held` is what
 /// it gets from Tauri.
 fn commands_of(source: &str, held: &str) -> Vec<String> {
@@ -495,8 +530,12 @@ fn only_the_page_says_that_the_news_were_read() {
 }
 
 /// Whether an earlier version keeps this computer because of its Secure VM. On Windows only the
-/// folder, the task or the guard tells.
+/// folder, the task or the guard tells. On Linux this version manages the VM.
 fn has_a_secure_vm(host: &dyn VmHost) -> bool {
+    !cfg!(target_os = "linux") && keeps_a_secure_vm(host)
+}
+
+fn keeps_a_secure_vm(host: &dyn VmHost) -> bool {
     host.other_system_vm() != Ok(false) || notice(host).is_some()
 }
 
@@ -551,7 +590,7 @@ fn a_test_computer_with_a_secure_vm_is_known_on_every_system() {
         ("no answer", no_answer, true),
     ] {
         let refused = guard::check(tmp.path(), &computer).is_err();
-        assert_eq!(refused, has, "{what}: the program");
+        assert_eq!(keeps_a_secure_vm(&computer), has, "{what}: the computer");
         assert_eq!(has_a_secure_vm(&computer), refused, "{what}: the test");
     }
 }

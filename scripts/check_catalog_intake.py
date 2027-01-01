@@ -15,8 +15,11 @@ The intake rules (all of them, for every entry not in the baseline):
     referral    referral.program says true or false (absent means nobody
                 checked); true needs referral.code and referral.signup_url
     terms       terms.url (https), terms.checked (YYYY-MM-DD) and terms.vm,
-                the VM verdict: allowed | refused | ambiguous. refused and
-                ambiguous need terms.vm_quote, the clause itself
+                the VM verdict: allowed | refused | ambiguous |
+                unstated. All but unstated need terms.vm_quote, the
+                clause itself: no quote, no permission. The quote of
+                allowed names virtual machines; a clause that only
+                covers our setup stays unstated, with its quote
     facts       website (https), cashout.method, payout.model, disclosure
                 with sells and third_party_traffic, platforms, and a rating
                 when the entry is active or beta
@@ -64,13 +67,16 @@ BASELINE = ROOT / "scripts" / "catalog_intake_baseline.txt"
 
 LIVE_STATUSES = {"active", "beta"}
 RETIRED_STATUSES = {"broken", "dead", "dropped"}  # app/catalog.py _VALID_STATUSES
-VM_VERDICTS = {"allowed", "refused", "ambiguous"}
+VM_VERDICTS = {"allowed", "refused", "ambiguous", "unstated"}
 TERMS_KEYS = {"url", "checked", "vm", "vm_quote"}
 CASHOUT_METHODS = {"redirect", "api", "manual", "auto"}  # services/_schema.yml
 PAYOUT_MODELS = {"external", "internal", "minted", "unknown"}
 SCAFFOLD_MARK = "TODO(scaffold)"
 # One os/arch[/variant] per item, as `docker manifest inspect` lists them.
 PLATFORM = re.compile(r"linux/[a-z0-9]+(?:/v[0-9]+)?")
+
+#: Not "virtual" alone: a virtual currency or location is something else.
+_NAMES_VMS = re.compile(r"\bvirtual machines?\b|\bvirtuali[sz]|\bVMs?\b", re.IGNORECASE)
 
 #: A digest-pinned reference: anything, then @sha256: and 64 hex digits.
 _DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
@@ -148,8 +154,10 @@ def terms_findings(terms: object) -> list[str]:
     vm = terms.get("vm")
     if vm not in VM_VERDICTS:
         out.append(f"terms.vm must be one of {sorted(VM_VERDICTS)}, got {vm!r}")
-    elif vm in {"refused", "ambiguous"} and not _text(terms.get("vm_quote")):
+    elif vm != "unstated" and not _text(terms.get("vm_quote")):
         out.append(f"terms.vm is {vm}: quote the clause in terms.vm_quote")
+    elif vm == "allowed" and not _NAMES_VMS.search(terms["vm_quote"]):
+        out.append("terms.vm is allowed, but terms.vm_quote does not name virtual machines: use unstated")
     if "vm_quote" in terms and not _text(terms.get("vm_quote")):
         out.append("terms.vm_quote, when present, must be the clause as text")
     return out

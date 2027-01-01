@@ -74,14 +74,18 @@
 #   listed in scripts/catalog_intake_baseline.txt predate them.
 #     url: "https://provider.example/terms"   the provider's own page, https
 #     checked: "2026-12-09"                   quoted date it was read
-#     vm: allowed | refused | ambiguous       the VM verdict:
+#     vm: allowed | refused | ambiguous | unstated   the VM verdict:
 #         refused    the terms ban virtual machines or virtualisation. CashPilotClub
 #                    never places the provider in a Secure VM.
 #         ambiguous  the wording could mean either. Kept in the catalogue and
 #                    listed for a person to decide.
-#         allowed    no such ban was found. A residential-IP rule, or "no servers,
-#                    VPNs or proxies", is NOT a VM ban.
-#     vm_quote: "..."   the clause word for word; required for refused and ambiguous
+#         unstated   the terms do not say whether ours may run in one. Alone, that is no
+#                    permission. With a vm_quote that covers the way we run it
+#                    (any device, or the client we use), the Desktop app may offer
+#                    it in its Secure VM, and shows the quote before the start.
+#         allowed    the quoted clause itself names virtual machines. The Desktop
+#                    app may offer it in its Secure VM.
+#     vm_quote: "..."   the clause word for word; required for all but unstated
 
 # docker:
 #   image: Docker Hub image

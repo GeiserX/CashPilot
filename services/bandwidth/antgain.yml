@@ -34,7 +34,7 @@ referral:
 terms:
   url: "https://antgain.app/terms"
   checked: "2026-12-09"
-  vm: allowed
+  vm: unstated
 
 docker:
   image: "pinors/antgain-cli:1.1.5@sha256:2d4e6d746693374aa33a8029a91095cf1b96928559953b2315fea24697bf0f50"

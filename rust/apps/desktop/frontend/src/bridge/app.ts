@@ -82,6 +82,9 @@ function mayOpen(url: unknown): boolean {
   return username === "" && password === "";
 }
 
+// Rust answers this where the command is there and this system has nothing for it.
+const NOT_READY_HERE = "not_ready";
+
 const ready = new Set(__READY_COMMANDS__);
 const missing = new Set<unknown>();
 
@@ -115,6 +118,7 @@ function command<F extends Call>(rust: string, ...names: Names<Parameters<F>>): 
       const sent = window.__TAURI_INTERNALS__.invoke(rust, named);
       answer = await (limited ? inTime(sent) : sent);
     } catch (error) {
+      if (error === NOT_READY_HERE) throw new NotReady(t("bridge.notReady"));
       // Rust sends the plain text of its error. The text stays exactly as it is, because
       // render/boot.ts and render/deploy_consent.ts compare it.
       throw error instanceof Error ? error : new Error(String(error));

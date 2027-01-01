@@ -41,7 +41,7 @@ referral:
 terms:
   url: "https://www.kryptex.com/terms-and-conditions"
   checked: "2026-12-09"
-  vm: allowed
+  vm: unstated
 
 docker:
   image: "drumsergio/cashpilot-srbminer-multi:3.9.0-r3@sha256:8efbc373bfa6de0df204e2fadb46e813ae12e98767f82d678e9e618ca91a4a58"

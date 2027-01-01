@@ -1261,6 +1261,8 @@ dependencies = [
  "cashpilot-desktop-usage",
  "cashpilot-desktop-winsetup",
  "cashpilot-i18n",
+ "cashpilot-securevm-core",
+ "cashpilot-securevm-linux",
  "cashpilot-securevm-macos",
  "cashpilot-securevm-windows",
  "chrono",
@@ -2498,8 +2500,12 @@ version = "4.0.1"
 dependencies = [
  "cashpilot-desktop-app",
  "cashpilot-securevm-core",
+ "chrono",
+ "rustix",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "socket2",
  "tempfile",
 ]
 

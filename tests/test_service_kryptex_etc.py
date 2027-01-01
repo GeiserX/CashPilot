@@ -46,7 +46,7 @@ def test_kryptex_etc_records_the_terms_and_no_proxy_rule():
     assert entry["terms"] == {
         "url": "https://www.kryptex.com/terms-and-conditions",
         "checked": "2026-12-09",
-        "vm": "allowed",
+        "vm": "unstated",
     }
     # The Kryptex terms have no proxy or VPN clause, so neither key is set.
     assert "proxy_prohibited" not in entry["requirements"]

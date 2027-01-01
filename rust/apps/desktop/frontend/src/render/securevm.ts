@@ -337,7 +337,8 @@ function undoPlan(plan: SecureVMUndoPlan | null): string {
   const kept = plan.kept && plan.kept.length
     ? `<p>${ht("securevm.linux.undoKept")}</p><ul data-securevm-undo-kept>${plan.kept.map((k) => `<li>${linuxKept(k)}</li>`).join("")}</ul>`
     : "";
-  return earners + kept;
+  const unread = plan.earnersUnread ? `<p class="text-warn" data-securevm-undo-unread>${ht("securevm.linux.undoEarnersUnread")}</p>` : "";
+  return earners + unread + kept;
 }
 
 /** The last proof, step by step. */
@@ -412,9 +413,18 @@ function appRow(a: SecureVMApp, s: SecureVMStatus, asking = false): string {
   const tryAgain = linux && a.record === "deploying"
     ? `<button class="btn btn-sm btn-ghost" data-securevm-place="vm" data-securevm-try-again data-slug="${escapeHtml(a.slug)}"${busy ? " disabled" : ""}>${ht("securevm.linux.tryAgain")}</button>`
     : "";
-  // Linux: out of the VM, an earner runs nowhere until Undo.
-  const nowhere = linux && s.installed && !a.placement
+  // Linux: out of the VM, an earner runs nowhere until Undo. While the VM gives no
+  // list, nobody knows that it is out.
+  const nowhere = linux && s.installed && !a.placement && a.installed !== "unknown"
     ? `<p class="muted compact-copy" data-securevm-nowhere>${ht("securevm.linux.nowhere")}</p>`
+    : "";
+  // Linux: what to know before the start, when the terms do not mention VMs.
+  const terms = linux && !inVM && !vmLocked ? (s.terms || []).find((entry) => entry.slug === a.slug) : undefined;
+  const termsNote = terms
+    ? `<div data-securevm-terms>
+        <p class="compact-copy">${ht("securevm.linux.termsSilent", { name: a.name })}</p>
+        <p class="muted compact-copy"><q lang="en">${escapeHtml(terms.quote)}</q> <button class="guide-link" data-url="${escapeHtml(terms.url)}">${ht("securevm.linux.readTerms")}</button></p>
+      </div>`
     : "";
   // Linux never starts an earner here from this page: the host choice only
   // takes an earner out of the VM.
@@ -425,6 +435,7 @@ function appRow(a: SecureVMApp, s: SecureVMStatus, asking = false): string {
       ${status}
       ${a.detail ? `<p class="text-warn compact-copy">${escapeHtml(a.detail)}</p>` : ""}
       ${nowhere}
+      ${termsNote}
       ${vmLocked ? `<p class="muted compact-copy" data-securevm-locked>${escapeHtml(a.locked)}</p>` : ""}
       ${a.note ? `<p class="muted compact-copy">${escapeHtml(a.note)}</p>` : ""}
       <p class="muted compact-copy">${escapeHtml(layerList(a))}</p>

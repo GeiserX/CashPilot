@@ -3,12 +3,25 @@
 //! Implements `cashpilot_desktop_app::securevm::SecureVmEngine` (rows R01, R04–R12)
 //! and preserves the [`InstanceId`] multi-instance seam (`InstanceId::DEFAULT` maps
 //! byte for byte to legacy `CashPilot-VM`).
+//!
+//! [`host::Host`] is what stands behind it on a real computer. Only the parts below `cfg(unix)` can
+//! read what root writes, and only Linux has the VM.
 #![deny(unsafe_code)]
 
-use cashpilot_desktop_app::i18n;
+#[cfg(unix)]
+pub mod client;
+#[cfg(unix)]
+pub mod files;
+#[cfg(unix)]
+pub mod host;
+#[cfg(unix)]
+pub mod status;
+
+use cashpilot_desktop_app::i18n::{self, say};
 use cashpilot_desktop_app::securevm::{
-    PlaceError, Placement, ProgressFn, SecureVmApp, SecureVmCost, SecureVmCut, SecureVmEngine,
-    SecureVmNetCheck, SecureVmStatus, Tri, guest_layers,
+    LINUX_VM_TAKE_OUT_ONLY, PlaceError, Placement, ProgressFn, SecureVmApp, SecureVmCost,
+    SecureVmCut, SecureVmEngine, SecureVmNetCheck, SecureVmStatus, SecureVmTerms, Tri,
+    guest_layers, linux_vm_refusal,
 };
 use cashpilot_desktop_app::securevm_sweep::{HostCopySweeper, HostScan};
 use cashpilot_securevm_core::types::{FENCE_UNPROVEN, NET_ABSENT, Proof, RemoveResult, UndoPlan};
@@ -18,18 +31,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 /// `allow.go:22 Slugs`: earners allowed in the Linux Secure VM.
-pub const ALLOW_SLUGS: &[&str] = &[
-    "earnfm",
-    "packetstream",
-    "proxybase",
-    "proxylite",
-    "proxyrack",
-    "repocket",
-    "traffmonetizer",
-];
-
-/// `allow.go:52 Collisions`: catalog slugs that start with an allowlisted slug + `-`.
-pub const COLLISIONS: &[&str] = &["proxybase-xyz"];
+pub use cashpilot_desktop_app::securevm::LINUX_VM_SLUGS as ALLOW_SLUGS;
 
 /// `allow.go:56-61` container labels.
 pub const LABEL_SERVICE: &str = "cashpilot.service";
@@ -42,16 +44,22 @@ pub fn is_allowed(slug: &str) -> bool {
     ALLOW_SLUGS.contains(&slug)
 }
 
+/// The terms that the page shows before the start.
+fn terms_of(apps: &[LinuxAppSpec]) -> Vec<SecureVmTerms> {
+    let offered = apps.iter().filter(|app| is_allowed(&app.slug));
+    offered.filter_map(|app| app.terms.clone()).collect()
+}
+
+/// Whether an earner in the VM shows there and can be taken out.
+pub fn can_leave(slug: &str) -> bool {
+    is_allowed(slug) || LINUX_VM_TAKE_OUT_ONLY.contains(&slug)
+}
+
 /// `allow.go:38 Images`.
 pub fn allow_image(slug: &str) -> Option<&'static str> {
     match slug {
-        "earnfm" => Some("earnfm/earnfm-client"),
         "packetstream" => Some("packetstream/psclient"),
-        "proxybase" => Some("ghcr.io/proxybaseorg/peer-cli"),
-        "proxylite" => Some("proxylite/proxyservice"),
         "proxyrack" => Some("proxyrack/pop"),
-        "repocket" => Some("repocket/repocket"),
-        "traffmonetizer" => Some("traffmonetizer/cli_v2"),
         _ => None,
     }
 }
@@ -109,16 +117,19 @@ pub struct LinuxAppSpec {
     pub slug: String,
     pub name: String,
     pub on_host: bool,
+    /// The clause and the link to show before the start, when the terms do not mention VMs.
+    pub terms: Option<SecureVmTerms>,
     pub placement_record: String,
 }
 
-/// Measured cost of the Linux QEMU/KVM VM.
+/// The fixed size of the VM in `scripts/cashpilot-vm`. The download is not measured, and the page
+/// says so for 0.
 pub fn linux_cost() -> SecureVmCost {
     SecureVmCost {
         memory_gb: 2.0,
         cores: 2.0,
         disk_gb: 20.0,
-        download_gb: 1.5,
+        download_gb: 0.0,
     }
 }
 
@@ -171,7 +182,6 @@ struct EngineState {
 pub struct LinuxVmEngine {
     instance_id: InstanceId,
     names: LinuxVmNames,
-    locale: String,
     host_copies: HostCopiesFn,
     apps: LinuxAppsFn,
     sweeper: Option<Arc<HostCopySweeper>>,
@@ -181,6 +191,8 @@ pub struct LinuxVmEngine {
     on_undo_plan: Option<UndoPlanFn>,
     on_place: Option<PlaceFn>,
     on_power: Option<PowerFn>,
+    #[cfg(unix)]
+    host: Option<Arc<host::Host>>,
     state: Mutex<EngineState>,
 }
 
@@ -190,7 +202,6 @@ impl LinuxVmEngine {
         Self {
             instance_id,
             names,
-            locale: "en".into(),
             host_copies,
             apps,
             sweeper: None,
@@ -200,6 +211,8 @@ impl LinuxVmEngine {
             on_undo_plan: None,
             on_place: None,
             on_power: None,
+            #[cfg(unix)]
+            host: None,
             state: Mutex::new(EngineState {
                 busy: String::new(),
                 step: String::new(),
@@ -245,6 +258,24 @@ impl LinuxVmEngine {
         self
     }
 
+    /// The engine of the app: every step goes to this computer, or to the worker in the VM.
+    #[cfg(unix)]
+    pub fn with_host(mut self, host: Arc<host::Host>) -> Self {
+        let of = || Arc::clone(&host);
+        let (install, verify, undo, plan, power) = (of(), of(), of(), of(), of());
+        let place = of();
+        self.on_install = Some(Box::new(move |ctx, p| install.install(ctx, p)));
+        self.on_verify = Some(Box::new(move |ctx, p| verify.verify(ctx, p)));
+        self.on_undo = Some(Box::new(move |ctx, p| undo.undo(ctx, p)));
+        self.on_undo_plan = Some(Box::new(move |ctx| plan.undo_plan(ctx)));
+        self.on_power = Some(Box::new(move |ctx, verb| power.power(ctx, verb)));
+        self.on_place = Some(Box::new(move |ctx, slug, at, p| {
+            place.place(ctx, slug, at, p)
+        }));
+        self.host = Some(host);
+        self
+    }
+
     pub fn names(&self) -> &LinuxVmNames {
         &self.names
     }
@@ -268,7 +299,7 @@ impl LinuxVmEngine {
         let mut s = self.state.lock().map_err(|_| "lock poisoned".to_owned())?;
         if !s.busy.is_empty() {
             return Err(i18n::t(
-                &self.locale,
+                &i18n::current(),
                 "go.macvm.busy",
                 &[("action", &s.busy)],
             ));
@@ -277,6 +308,10 @@ impl LinuxVmEngine {
         s.step.clear();
         s.fraction = -1.0;
         s.last_err.clear();
+        #[cfg(unix)]
+        if let Some(host) = &self.host {
+            host.begin();
+        }
         Ok(())
     }
 
@@ -308,7 +343,7 @@ impl LinuxVmEngine {
         let res = match (&self.on_power, ctx.err()) {
             (_, Some(e)) => Err(e.to_string()),
             (Some(f), None) => f(ctx, verb),
-            (None, None) => Err(i18n::t(&self.locale, "go.securevm.unavailable", &[])),
+            (None, None) => Err(i18n::t(&i18n::current(), "go.securevm.unavailable", &[])),
         };
         self.finish(res.as_ref().err().map(String::as_str));
         res
@@ -321,6 +356,24 @@ impl SecureVmEngine for LinuxVmEngine {
     }
 
     fn status(&self, ctx: &Ctx) -> SecureVmStatus {
+        #[cfg(unix)]
+        if let Some(host) = &self.host {
+            let specs = (self.apps)();
+            let mut st = host.status(&specs);
+            st.terms = terms_of(&specs);
+            if let Ok(s) = self.state.lock() {
+                if !s.busy.is_empty() {
+                    st.busy.clone_from(&s.busy);
+                    st.step.clone_from(&s.step);
+                    st.fraction = s.fraction;
+                }
+                // What the user's own run of the shown command did is newer than the last action.
+                if st.removal.is_none() {
+                    st.last_error.clone_from(&s.last_err);
+                }
+            }
+            return st;
+        }
         let mut st = SecureVmStatus {
             platform: "linux".into(),
             no_screen: true,
@@ -332,7 +385,7 @@ impl SecureVmEngine for LinuxVmEngine {
             ..SecureVmStatus::default()
         };
         if !st.available {
-            st.unavailable = i18n::t(&self.locale, "go.securevm.unavailable", &[]);
+            st.unavailable = i18n::t(&i18n::current(), "go.securevm.unavailable", &[]);
         }
 
         let install_id = if let Ok(s) = self.state.lock() {
@@ -371,6 +424,7 @@ impl SecureVmEngine for LinuxVmEngine {
         }
 
         let specs = (self.apps)();
+        st.terms = terms_of(&specs);
         if !specs.is_empty() {
             let apps = specs
                 .into_iter()
@@ -414,7 +468,7 @@ impl SecureVmEngine for LinuxVmEngine {
         self.begin("install")?;
         let res = match &self.on_install {
             Some(f) => f(ctx, &self.tee(progress)),
-            None => Err(i18n::t(&self.locale, "go.securevm.unavailable", &[])),
+            None => Err(i18n::t(&i18n::current(), "go.securevm.unavailable", &[])),
         };
         self.finish(res.as_ref().err().map(String::as_str));
         res
@@ -424,7 +478,7 @@ impl SecureVmEngine for LinuxVmEngine {
         self.begin("verify")?;
         let res = match &self.on_verify {
             Some(f) => f(ctx, &self.tee(progress)),
-            None => Err(i18n::t(&self.locale, "go.securevm.unavailable", &[])),
+            None => Err(i18n::t(&i18n::current(), "go.securevm.unavailable", &[])),
         };
         self.finish(res.as_ref().err().map(String::as_str));
         res
@@ -438,7 +492,7 @@ impl SecureVmEngine for LinuxVmEngine {
             Some(f) => f(ctx, &self.tee(progress)),
             None => (
                 RemoveResult::default(),
-                Err(i18n::t(&self.locale, "go.securevm.unavailable", &[])),
+                Err(i18n::t(&i18n::current(), "go.securevm.unavailable", &[])),
             ),
         };
         self.finish(err.as_ref().err().map(String::as_str));
@@ -447,7 +501,15 @@ impl SecureVmEngine for LinuxVmEngine {
 
     fn undo_plan(&self, ctx: &Ctx) -> Result<UndoPlan, String> {
         if let Some(ref f) = self.on_undo_plan {
-            return f(ctx);
+            let mut plan = f(ctx)?;
+            // The question names each earner as the page does.
+            let apps = (self.apps)();
+            for earner in &mut plan.earners {
+                if let Some(app) = apps.iter().find(|app| app.slug == *earner) {
+                    earner.clone_from(&app.name);
+                }
+            }
+            return Ok(plan);
         }
         let earners: Vec<String> = self
             .state
@@ -455,6 +517,7 @@ impl SecureVmEngine for LinuxVmEngine {
             .map(|s| s.placements.keys().cloned().collect())
             .unwrap_or_default();
         Ok(UndoPlan {
+            earners_unread: false,
             earners,
             kept: Vec::new(),
         })
@@ -467,25 +530,26 @@ impl SecureVmEngine for LinuxVmEngine {
         where_: Placement,
         progress: &ProgressFn<'_>,
     ) -> Result<(), PlaceError> {
-        if !is_allowed(slug) {
-            return Err(PlaceError::Other(format!(
-                "{slug} is not on the Linux Secure VM allowlist"
-            )));
+        let known = match where_ {
+            Placement::Vm => is_allowed(slug),
+            Placement::Host | Placement::None => can_leave(slug),
+        };
+        if !known {
+            return Err(PlaceError::Other(say(linux_vm_refusal(slug), &[])));
         }
         if where_ == Placement::Vm {
             // Linux refuses placement when a host copy exists (`app_securevm.go:166`).
-            let scan = (self.host_copies)(ctx).map_err(PlaceError::Other)?;
+            let unread = |e: String| say("go.linuxvm.runsHereUnread", &[("error", &e)]);
+            let scan = (self.host_copies)(ctx).map_err(|e| PlaceError::Other(unread(e)))?;
             if scan.copies.iter().any(|c| c.slug == slug) {
-                return Err(PlaceError::Other(format!(
-                    "a host copy of {slug} is still present; remove host copies first"
-                )));
+                return Err(PlaceError::Other(say("go.linuxvm.runsHere", &[])));
             }
         }
         self.begin("place").map_err(PlaceError::Other)?;
         let res = match &self.on_place {
             Some(f) => f(ctx, slug, where_, &self.tee(progress)),
             None => Err(PlaceError::Other(i18n::t(
-                &self.locale,
+                &i18n::current(),
                 "go.securevm.unavailable",
                 &[],
             ))),
@@ -524,7 +588,7 @@ impl SecureVmEngine for LinuxVmEngine {
     /// R12: Remove Desktop-managed host copies of allowlisted earners.
     fn remove_host_copies(&self, ctx: &Ctx) -> Result<Vec<String>, String> {
         let Some(ref sweeper) = self.sweeper else {
-            return Err(i18n::t(&self.locale, "go.securevm.unavailable", &[]));
+            return Err(i18n::t(&i18n::current(), "go.securevm.unavailable", &[]));
         };
         sweeper.remove_host_copies_now(ctx)
     }

@@ -29,7 +29,7 @@ from a server yet.
 | `serverCommands` | always null | worker API |  |
 | `route` | no proxy is read, no data limit of a proxy is enforced, and no alert says that one is reached; `proxied` is not sent | usage and proxy loops | proxiedOnly |
 | `stateRestore` | no backup of a service can be put back | service data backup |  |
-| `secureVm` | the Secure VM cannot be installed, used or removed | Secure VM |  |
+| `secureVm` | on macOS and Windows it cannot be installed, used or removed; on Linux the copies on this computer are removed on the dashboard, not on its page | Secure VM |  |
 
 `*`: each item that is there is real, and some can be missing.
 
@@ -64,7 +64,7 @@ code together. `backgroundHelper` and `helperUpdate` can never be accepted.
 
 | Part | What it means for a user |
 |---|---|
-| `secureVm` | An earlier version with the Secure VM is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; on macOS deferred to a later 4.0 version behind the 2.x upgrade guard, on Windows and Linux to a version after that. |
+| `secureVm` | An earlier version with the Secure VM is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; on macOS deferred to a later 4.0 version behind the 2.x upgrade guard. On Linux this version manages the Secure VM, so nothing is kept back there. |
 | `serverCommands` | An earlier version that takes commands from its server is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to a later 4.0 version behind the 2.x upgrade guard. |
 | `route` | An earlier version with a copy that uses a proxy is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to a later 4.0 version behind the 2.x upgrade guard. |
 | `stateBackups` | No new backup of the data of a service is made. An earlier version with such a backup on record is not replaced: the setup and the app keep the earlier version, which goes on as before. Accepted for 4.0.0 by GeiserX on 2026-12-25; deferred to a later 4.0 version behind the 2.x upgrade guard. |

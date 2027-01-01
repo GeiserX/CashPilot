@@ -21,6 +21,7 @@ use crate::logs::{DEFAULT_LOG_CAP_BYTES, RotatingLogWriter, ensure_logs_dir, log
 use crate::notifications::{Notification, NotificationInputs, build_notifications};
 use crate::running::{Due, RunningWork, SHUTDOWN_WAIT};
 use crate::secret_copy::{SecretName, fleet_snippets};
+use crate::securevm::{InVmFn, LinuxVmRecord};
 use crate::settings::{
     CollectorSetting, DesktopConfigView, IpChecksView, SettingsState, apply_settings,
     build_env_settings, effective_ip_checks_mode, env_proxied_only, first_lan_address,
@@ -373,6 +374,10 @@ pub struct DesktopApp {
     this_pc: OnceLock<Arc<dyn ThisPc>>,
     /// See [`Self::note_usage`].
     usage: Mutex<BTreeMap<String, Usage>>,
+    /// See [`Self::set_secure_vm_record`].
+    secure_vm: Mutex<Option<LinuxVmRecord>>,
+    /// See [`Self::set_in_vm`].
+    in_vm: std::sync::OnceLock<InVmFn>,
 }
 
 /// The CPU in percent and the memory in MB that a service uses now, each as far as it is known.
@@ -488,6 +493,8 @@ impl DesktopApp {
             native_services: OnceLock::new(),
             this_pc: OnceLock::new(),
             usage: Mutex::default(),
+            secure_vm: Mutex::new(LinuxVmRecord::of_this_computer()),
+            in_vm: std::sync::OnceLock::new(),
         }
     }
 
@@ -556,6 +563,22 @@ impl DesktopApp {
     /// Who knows this computer, so that the state of Docker can say what is missing. Said once.
     pub fn set_this_pc(&self, pc: Arc<dyn ThisPc>) {
         let _ = self.this_pc.set(pc);
+    }
+
+    /// Where root says whether this computer has a Secure VM. Only a test has another place.
+    pub fn set_secure_vm_record(&self, record: LinuxVmRecord) {
+        *self.secure_vm_record() = Some(record);
+    }
+
+    /// Who can say what is in the Secure VM. Said once. Until then nobody can.
+    pub fn set_in_vm(&self, ask: InVmFn) {
+        let _ = self.in_vm.set(ask);
+    }
+
+    fn secure_vm_record(&self) -> MutexGuard<'_, Option<LinuxVmRecord>> {
+        self.secure_vm
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// What Docker says, and which services run without it. All that shows or uses the state of
@@ -2551,6 +2574,29 @@ impl DesktopApp {
 
 impl DirectStart for DesktopApp {
     fn direct_start_allowed(&self, slug: &str, leaving: Option<i64>) -> Result<(), RouteError> {
+        // Before everything else: no setting and no route lets it run here.
+        let record = self.secure_vm_record().clone();
+        let (keeps, may_have) = record
+            .map(|record| (record.keeps(slug), record.may_have(slug)))
+            .unwrap_or_default();
+        // One login never runs in the VM and here at once.
+        let inside = match may_have {
+            true => self.in_vm.get().and_then(|ask| ask(slug)),
+            false => Some(false),
+        };
+        let refused = match inside {
+            _ if keeps => Some(("in_secure_vm", "go.runtime.inSecureVM")),
+            Some(true) => Some(("in_secure_vm", "go.linuxvm.takeOutFirst")),
+            None => Some(("secure_vm_silent", "go.linuxvm.mayRunInVM")),
+            Some(false) => None,
+        };
+        if let Some((code, key)) = refused {
+            let name = self.service_name(slug);
+            return Err(RouteError {
+                code,
+                message: i18n::say(key, &[("name", &name)]),
+            });
+        }
         // The route first: it can wait for the store, and the setting can change meanwhile. The
         // service's lock keeps the route as it is, but nothing keeps the setting.
         let route = if slug.is_empty() {

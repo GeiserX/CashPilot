@@ -13,7 +13,7 @@ The README table and the guide are generated — do not hand-edit them.
 
 - [ ] Started with `python scripts/new_service.py <category> <slug> --name "Name"`, no `TODO(scaffold)` left
 - [ ] `services/<category>/<slug>.yml` follows `services/_schema.yml`
-- [ ] `terms` block: the provider's terms page, the date read, and the VM verdict (with the clause quoted when it is `refused` or `ambiguous`)
+- [ ] `terms` block: the provider's terms page, the date read, and the VM verdict (with the clause quoted unless it is `unstated`)
 - [ ] `python scripts/check_catalog_intake.py` passes
 - [ ] Includes a `cashout` section (mandatory — how does a user get paid?)
 - [ ] `referral.signup_url` is set, **with the referral code included**

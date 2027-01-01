@@ -42,7 +42,7 @@ GOOD = {
     "website": "https://example.com",
     "description": "Pays for bandwidth.",
     "referral": {"program": True, "signup_url": "https://example.com/?ref=CODE1", "code": "CODE1"},
-    "terms": {"url": "https://example.com/terms", "checked": "2026-12-09", "vm": "allowed"},
+    "terms": {"url": "https://example.com/terms", "checked": "2026-12-09", "vm": "unstated"},
     "docker": {"image": f"example/node:1.2.3@{DIGEST}", "platforms": ["linux/amd64"]},
     "cashout": {"method": "redirect"},
     "payout": {"model": "internal"},
@@ -168,6 +168,18 @@ def test_missing_terms_are_refused(guides):
         ({"url": "https://example.com/terms", "checked": "2026-12-09", "vm": "maybe"}, "terms.vm must be"),
         ({"url": "https://example.com/terms", "checked": "2026-12-09", "vm": "refused"}, "vm_quote"),
         ({"url": "https://example.com/terms", "checked": "2026-12-09", "vm": "ambiguous"}, "vm_quote"),
+        # Terms that say nothing are no permission.
+        ({"url": "https://example.com/terms", "checked": "2026-12-09", "vm": "allowed"}, "vm_quote"),
+        # A clause that covers our setup without naming virtual machines is not "allowed".
+        (
+            {
+                "url": "https://example.com/terms",
+                "checked": "2026-12-09",
+                "vm": "allowed",
+                "vm_quote": "You may use any device and earn a virtual currency.",
+            },
+            "does not name virtual machines",
+        ),
     ],
 )
 def test_a_malformed_terms_block_is_refused(guides, terms, wanted):
@@ -175,12 +187,20 @@ def test_a_malformed_terms_block_is_refused(guides, terms, wanted):
     assert any(wanted in f for f in findings), findings
 
 
-def test_a_quoted_vm_ban_passes(guides):
+@pytest.mark.parametrize(
+    ("vm", "quote"),
+    [
+        ("refused", "You may not run the app on a virtual machine."),
+        ("allowed", "You may run the app in VMs."),
+        ("unstated", "You may run the app on any device."),
+    ],
+)
+def test_a_quoted_vm_verdict_passes(guides, vm, quote):
     terms = {
         "url": "https://example.com/terms",
         "checked": "2026-12-09",
-        "vm": "refused",
-        "vm_quote": "You may not run the app on a virtual machine.",
+        "vm": vm,
+        "vm_quote": quote,
     }
     assert intake.intake_findings(_with(terms=terms), guides) == []
 

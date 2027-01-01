@@ -54,6 +54,11 @@ const error = await rejection(app.GetAppState());
 assert.ok(error instanceof Error && error.message === "app is still starting");
 assert.equal(sent.length, 1, "a failed call is not repeated");
 
+// Rust says that this system has nothing for the call: the screens hear the same as below.
+answer = () => Promise.reject("not_ready");
+const elsewhere = await rejection(app.GetAppState());
+assert.ok(elsewhere instanceof app.NotReady && elsewhere.message === NOT_READY);
+
 // Not ready: refused before anything is sent, with a text that says so.
 sent = [];
 answer = async () => [];
@@ -143,9 +148,9 @@ await real.CopySecret("fleet-key");
 await real.OpenMyServer();
 await real.OpenLink("https://github.com/sponsors/GeiserX");
 assert.equal(sent.length, 6, "these commands are in permissions/local.toml");
-assert.equal((await rejection(real.SecureVMPlace("honeygain", "vm"))).message, NOT_READY);
+assert.equal((await rejection(real.SecureVMOpenScreen("honeygain"))).message, NOT_READY);
 assert.equal(sent.length, 6, "a refused command is not sent");
-assert.deepEqual([real.lacks(real.SecureVMPlace), real.lacks(real.GetAppState)], [NOT_READY, ""], "a form can ask before it is drawn");
+assert.deepEqual([real.lacks(real.SecureVMOpenScreen), real.lacks(real.GetAppState)], [NOT_READY, ""], "a form can ask before it is drawn");
 assert.equal(TABLE.size, Object.keys(real).filter((name) => typeof real[name] === "function" && !["NotReady", "NoAnswer", "orWithout", "patiently", "lacks"].includes(name)).length, "the table was read whole");
 
 // Events: the payload alone, and listening() waits for every listener.

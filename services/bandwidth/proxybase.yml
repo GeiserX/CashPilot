@@ -19,6 +19,15 @@ referral:
     referrer: "None published"
     referee: "None published"
 
+# The provider's own terms, read in full on 2026-12-31. "Emulators to fake
+# network activity" may or may not mean a virtual machine that fakes nothing, so
+# CashPilotClub does not offer this service in the Secure VM.
+terms:
+  url: "https://peer.proxybase.org/terms.html"
+  checked: "2026-12-31"
+  vm: ambiguous
+  vm_quote: "Not engage in prohibited activities such as using VPNs, datacenter servers, or emulators to fake network activity."
+
 docker:
   # Index digest of tag v2.0.3 (their v2.0.x tags re-package the same client, which
   # still reports itself as 1.0.4 — verified against ghcr 2026-08-19).

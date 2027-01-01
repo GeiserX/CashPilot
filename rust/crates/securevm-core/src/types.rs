@@ -65,6 +65,9 @@ pub struct RemoveResult {
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub struct UndoPlan {
     pub earners: Vec<String>,
+    /// Nobody can say what is in the VM now, so `earners` may miss some.
+    #[serde(rename = "earnersUnread", default)]
+    pub earners_unread: bool,
     pub kept: Vec<String>,
 }
 
@@ -88,10 +91,11 @@ mod tests {
             crate::gojson::marshal(&RemoveResult::default()).unwrap(),
             r#"{"removed":null,"kept":null,"left":null}"#
         );
-        // SecureVMUndoPlan with no planner returns empty, non-nil slices.
+        // SecureVMUndoPlan with no planner returns empty, non-nil slices. `earnersUnread` is newer
+        // than Go.
         assert_eq!(
             crate::gojson::marshal(&UndoPlan::default()).unwrap(),
-            r#"{"earners":[],"kept":[]}"#
+            r#"{"earners":[],"earnersUnread":false,"kept":[]}"#
         );
     }
 }

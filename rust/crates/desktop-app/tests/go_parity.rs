@@ -2861,6 +2861,76 @@ fn refusal(app: &DesktopApp, slug: &str, leaving: Option<i64>) -> Option<&'stati
         .map(|e| e.code)
 }
 
+/// While the Secure VM of this computer is this user's, its earners start in it or nowhere. Every
+/// other service starts as before.
+#[tokio::test]
+async fn an_earner_of_the_secure_vm_does_not_start_on_this_computer() {
+    use cashpilot_desktop_app::securevm::{LINUX_VM_SLUGS, LINUX_VM_TAKE_OUT_ONLY, LinuxVmRecord};
+    use std::sync::Mutex;
+    let dir = TempDir::new().unwrap();
+    let (app, _) = started_app(&dir);
+    let root = TempDir::new().unwrap();
+    let path = root.path().join("install.json");
+    app.set_secure_vm_record(LinuxVmRecord {
+        path: path.clone(),
+        uid: 1000,
+    });
+    assert_eq!(refusal(&app, "packetstream", None), None, "there is no VM");
+    for (record, kept) in [
+        (r#"{"owner_uid":1000,"phase":"installing"}"#, true),
+        (r#"{"owner_uid":1000,"phase":"ready"}"#, true),
+        (r#"{"owner_uid":1000,"phase":"removing"}"#, true),
+        (r#"{"owner_uid":1000,"phase":"removed"}"#, false),
+        (r#"{"owner_uid":1001,"phase":"ready"}"#, false),
+        // Nobody can say that it is of another user.
+        (r#"{"owner_uid":null,"phase":"ready"}"#, true),
+        (r#"{"phase":"of a later version"}"#, true),
+        ("[]", true),
+        ("{", true),
+        ("", true),
+    ] {
+        std::fs::write(&path, record).unwrap();
+        for slug in LINUX_VM_SLUGS {
+            let code = refusal(&app, slug, None);
+            assert_eq!(code, kept.then_some("in_secure_vm"), "{record} {slug}");
+        }
+        // One that an earlier version put in may be there still, and nobody says that it is not.
+        for slug in LINUX_VM_TAKE_OUT_ONLY {
+            let code = refusal(&app, slug, None);
+            assert_eq!(code, kept.then_some("secure_vm_silent"), "{record} {slug}");
+        }
+        assert_eq!(refusal(&app, "honeygain", None), None, "{record}");
+    }
+    // The VM says what it has: one login runs there or here, never in both.
+    std::fs::write(&path, r#"{"owner_uid":1000,"phase":"ready"}"#).unwrap();
+    let says = Arc::new(Mutex::new(Some(true)));
+    let ask = Arc::clone(&says);
+    app.set_in_vm(Arc::new(move |_: &str| *ask.lock().unwrap()));
+    for slug in LINUX_VM_TAKE_OUT_ONLY {
+        for (inside, code) in [
+            (Some(true), Some("in_secure_vm")),
+            (None, Some("secure_vm_silent")),
+            (Some(false), None),
+        ] {
+            *says.lock().unwrap() = inside;
+            assert_eq!(refusal(&app, slug, None), code, "{slug} {inside:?}");
+        }
+    }
+    // One that the VM has on offer stays out of here whatever the VM says.
+    assert_eq!(refusal(&app, "packetstream", None), Some("in_secure_vm"));
+    // No confirmed way out of a route lets it start here either, and the user reads why.
+    set_route(&app, "packetstream", 3);
+    let refused = app
+        .direct_start_allowed("packetstream", Some(3))
+        .unwrap_err();
+    assert!(!refused.is_unknown());
+    assert!(refused.message.contains("Secure VM"), "{}", refused.message);
+    // A folder in its place cannot be read as a file.
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    assert_eq!(refusal(&app, "packetstream", None), Some("in_secure_vm"));
+}
+
 /// Proxy-only is on when the environment or the saved setting says so, and the start check,
 /// the settings row and the app state all give that one answer.
 #[tokio::test]

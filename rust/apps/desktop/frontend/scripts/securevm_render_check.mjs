@@ -367,13 +367,32 @@ const lxRows = renderSecureVM(linux({ apps: [
   app({ slug: "repocket", name: "Repocket", placement: "vm", record: "placed", installed: "yes", running: "yes", layers: ["secure-vm", "vm-fence"] }),
   app({ slug: "iproyal", name: "IPRoyal", placement: "vm", record: "deploying", detail: "Being put in the VM." }),
   app({ slug: "earnfm", name: "EarnFM", placement: "host" }),
-  app({ slug: "proxylite", name: "ProxyLite", placement: "" }),
+  app({ slug: "proxylite", name: "ProxyLite", placement: "", installed: "no", running: "no" }),
+  app({ slug: "proxybase", name: "ProxyBase", placement: "" }),
 ] }), { now });
 const lxRow = (html, slug) => (html.match(new RegExp(`<div class="row" data-securevm-app="${slug}"[\\s\\S]*?</div>\\s*</div>`)) || [""])[0];
 check("RULE 6: Linux says why the other earners stay here", lxRows.includes("data-securevm-others-stay") && lxRows.includes(t("securevm.linux.othersStay").slice(0, 40)), lxRows);
 check("RULE 6: macOS has no allowlist line", !renderSecureVM(base({ apps: [app()] }), { now }).includes("data-securevm-others-stay"));
 check("RULE 6: a Linux VM row's host choice takes it out",
   lxRow(lxRows, "repocket").includes(`data-securevm-place="host" data-slug="repocket">${t("securevm.linux.takeOut")}<`), lxRow(lxRows, "repocket"));
+const lxGone = lxRow(renderSecureVM(linux({ apps: [
+  app({ slug: "proxylite", name: "ProxyLite", placement: "vm", installed: "yes", running: "yes", canVm: false, locked: t("go.linuxvm.termsUnclear") }),
+] }), { now }), "proxylite");
+check("RULE 6: a Linux VM row that is no longer on offer says why, and only leaves",
+  lxGone.includes("data-securevm-locked") && lxGone.includes("no longer offered for the Secure VM") &&
+  lxGone.includes(`data-securevm-place="host" data-slug="proxylite">${t("securevm.linux.takeOut")}<`) &&
+  /data-securevm-place="vm" data-slug="proxylite" disabled/.test(lxGone), lxGone);
+// The terms of one on offer do not mention virtual machines: its row says so before the start.
+const lxClause = { slug: "proxyrack", quote: "Any <b>device</b>.", url: "https://rack.example/terms?a=1&b=2" };
+const lxTerms = (over, status = {}) => renderSecureVM(linux({ terms: [lxClause], apps: [app({ slug: "proxyrack", name: "ProxyRack", ...over })], ...status }), { now });
+const lxSilent = lxTerms({});
+check("RULE 6: a Linux row says that the terms do not mention VMs, with the clause and the link",
+  lxSilent.includes("data-securevm-terms") && lxSilent.includes("ProxyRack's terms do not mention virtual machines.") &&
+  lxSilent.includes('<q lang="en">Any &lt;b&gt;device&lt;/b&gt;.</q>') && lxSilent.includes('data-url="https://rack.example/terms?a=1&amp;b=2"') &&
+  lxSilent.indexOf("data-securevm-terms") < lxSilent.indexOf('data-securevm-place="vm"'), lxSilent);
+check("RULE 6: the sentence is there before the install too", lxTerms({}, { installed: false, network: "absent", fence: "unproven" }).includes("data-securevm-terms"));
+check("RULE 6: no such sentence in the VM, on a locked row, for another earner or on macOS",
+  ![lxTerms({ placement: "vm" }), lxTerms({ canVm: false, locked: "x" }), lxTerms({ slug: "other" }), lxTerms({}, { platform: "macos" })].some((html) => html.includes("data-securevm-terms")));
 check("RULE 6: macOS keeps This computer on a VM row",
   renderSecureVM(base({ apps: [app({ placement: "vm" })] }), { now }).includes(`data-securevm-place="host" data-slug="grass">${t("securevm.host")}<`));
 check("RULE 6: Linux never starts an earner here from the page",
@@ -381,6 +400,8 @@ check("RULE 6: Linux never starts an earner here from the page",
 check("RULE 6: a Linux row in neither place says it runs nowhere",
   lxRow(lxRows, "proxylite").includes("data-securevm-nowhere") && lxRow(lxRows, "proxylite").includes(t("securevm.linux.nowhere").slice(0, 20)) &&
   !lxRow(lxRows, "earnfm").includes("data-securevm-nowhere") && !lxRow(lxRows, "repocket").includes("data-securevm-nowhere"), lxRows);
+check("RULE 6: a Linux row that the VM did not tell about never says nowhere",
+  lxRow(lxRows, "proxybase").includes("ProxyBase") && !lxRow(lxRows, "proxybase").includes("data-securevm-nowhere"), lxRows);
 check("RULE 6: before the install no row says nowhere",
   !renderSecureVM(linux({ installed: false, network: "absent", fence: "unproven", apps: [app({ placement: "" })] }), { now }).includes("data-securevm-nowhere"));
 check("RULE 6: a deploy that may still finish offers Try again",
@@ -404,6 +425,10 @@ check("RULE 6: the Linux undo question lists the earners that go",
 check("RULE 6: the Linux undo question lists what it keeps, with Copy",
   lxAskPlan.includes("data-securevm-undo-kept") && lxAskPlan.includes(t("securevm.linux.undoKept").slice(0, 30)) &&
   lxAskPlan.includes('data-copy-text="sudo apt-get remove qemu-utils"'), lxAskPlan);
+const lxAskUnread = renderSecureVM(linux(), { now, askUndo: true, undoPlan: { earners: [], earnersUnread: true, kept: [] } });
+check("RULE 6: the Linux undo question says when it cannot name the earners",
+  lxAskUnread.includes("data-securevm-undo-unread") && lxAskUnread.includes(t("securevm.linux.undoEarnersUnread").slice(0, 30)) &&
+  !lxAskPlan.includes("data-securevm-undo-unread"), lxAskUnread);
 const lxAskEmpty = renderSecureVM(linux(), { now, askUndo: true, undoPlan: { earners: [], kept: null } });
 check("RULE 6: an empty plan lists nothing", !lxAskEmpty.includes("data-securevm-undo-earners") && !lxAskEmpty.includes("data-securevm-undo-kept"), lxAskEmpty);
 check("RULE 6: no plan before the undo question", !renderSecureVM(linux(), { now, undoPlan: lxPlan }).includes("data-securevm-undo-earners"));

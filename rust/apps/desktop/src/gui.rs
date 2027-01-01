@@ -649,6 +649,14 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             crate::activity::delete_activity_data,
             crate::activity::refresh_activity_networks,
             crate::usage::get_usage,
+            crate::secure_vm::secure_vm_status,
+            crate::secure_vm::secure_vm_install,
+            crate::secure_vm::secure_vm_verify,
+            crate::secure_vm::secure_vm_undo_plan,
+            crate::secure_vm::secure_vm_undo,
+            crate::secure_vm::secure_vm_place,
+            crate::secure_vm::secure_vm_start,
+            crate::secure_vm::secure_vm_stop,
             get_language_state,
             set_language,
             get_settings_state,
@@ -692,6 +700,7 @@ pub fn run(launch: cli::Launch) -> tauri::Result<()> {
             app.manage(crate::services::Here(desktop.clone()));
             let desktop_app = Arc::clone(&desktop.app);
             app.manage(DesktopAppState(Arc::clone(&desktop_app)));
+            app.manage(crate::secure_vm::SecureVm::new(&desktop));
             app.manage(crate::system::copier(app.handle(), Arc::clone(&desktop_app)));
             // M6: the setup journal lives in this folder's config.json, never in memory.
             if let Ok((app_dir, chosen_dir)) =
@@ -1133,6 +1142,7 @@ mod tests {
     /// failed start too. A user's choice counts from the moment the app is ready.
     #[test]
     fn the_language_is_known_before_the_start_and_comes_from_the_app_after_it() {
+        let _language = secrets_test::in_language("en");
         let tmp = tempfile::TempDir::new().unwrap();
         let dir = tmp.path();
         let save = |text: &str| std::fs::write(dir.join("config.json"), text).unwrap();

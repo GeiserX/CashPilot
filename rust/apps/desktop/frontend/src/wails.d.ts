@@ -221,9 +221,17 @@ export interface SecureVMApp {
   // "removing", or "" when there is none.
   record?: string;
 }
+// Linux: an earner whose terms do not mention virtual machines, with the
+// clause that covers our setup and the page it is on.
+export interface SecureVMTerms {
+  slug: string;
+  quote: string;
+  url: string;
+}
 // Linux: what Undo will delete and keep, read before it runs.
 export interface SecureVMUndoPlan {
   earners: string[] | null;
+  earnersUnread: boolean;
   kept: string[] | null;
 }
 export interface SecureVMStatus {
@@ -257,6 +265,7 @@ export interface SecureVMStatus {
   cost: { memoryGb: number; cores: number; diskGb: number; downloadGb: number };
   proof: SecureVMProof | null;
   apps: SecureVMApp[] | null;
+  terms?: SecureVMTerms[];
   // Linux: the VM has no screen, so no "Show its screen", no Sign in and no
   // signed-in state. macOS and Windows leave it false.
   noScreen: boolean;
