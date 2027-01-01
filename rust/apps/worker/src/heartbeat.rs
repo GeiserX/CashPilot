@@ -1035,6 +1035,9 @@ async fn build_heartbeat_payload_with_proxied(
         json!(read_routes::upgrade_locked(state)),
     );
     sys.insert("docker_access".into(), json!(docker_access));
+    if docker_ok && let Some(old) = crate::proxy_notice::old_proxy(state).await {
+        sys.insert("socket_proxy".into(), old);
+    }
     if let Some(vm) = secure_vm {
         sys.insert("secure_vm".into(), vm);
     }

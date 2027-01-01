@@ -12967,6 +12967,30 @@
     "text": "WireGuard dosyası",
     "source": "d7203c273c54"
   },
+  "proxy_old.image": {
+    "text": "Compose dosyasında cashpilot-socket-proxy imajını {image} olarak ayarlayın.",
+    "source": "324b96e392be"
+  },
+  "proxy_old.replace": {
+    "text": "Compose dosyasında önce cashpilot-socket-proxy hizmetinin tamamını değiştirin: 3.x sürümündeki hizmet yeni imajla başlayamaz. Adımlar yükseltme kılavuzundadır.",
+    "source": "c9d4bfa51f5b"
+  },
+  "proxy_old.store": {
+    "text": "CashPilot Club'ı, kurduğunuz uygulama mağazasından veya araçtan güncelleyin.",
+    "source": "c89c77c7e528"
+  },
+  "proxy_old.tag": {
+    "text": "Güncelleme gerekli",
+    "source": "1d09faf925f9"
+  },
+  "proxy_old.then": {
+    "text": "Sonra yeni cashpilot-socket-proxy imajını çekin ve konteynerini yeniden oluşturun. Bu komutları o dosyanın klasöründe çalıştırın:",
+    "source": "ff1d67b01418"
+  },
+  "proxy_old.why": {
+    "text": "Bu makinedeki Docker soket proxy'si bu worker'ın ihtiyaç duyduğundan daha eski, bu yüzden bazı şeyler çalışmayabilir.",
+    "source": "408ae1442531"
+  },
   "reason.fence.incomplete": {
     "text": "LAN bariyeri bu ana makinede tamamlanmamış, bu yüzden düğüm, worker bariyeri onarana kadar durdurulmuş kalır",
     "source": "c1feb875836a"

@@ -12967,6 +12967,30 @@
     "text": "Fichier WireGuard",
     "source": "d7203c273c54"
   },
+  "proxy_old.image": {
+    "text": "Dans le fichier Compose, définissez l'image de cashpilot-socket-proxy sur {image}.",
+    "source": "324b96e392be"
+  },
+  "proxy_old.replace": {
+    "text": "Dans le fichier Compose, remplacez d'abord tout le service cashpilot-socket-proxy : celui de 3.x ne peut pas démarrer avec la nouvelle image. Le guide de mise à niveau décrit les étapes.",
+    "source": "c9d4bfa51f5b"
+  },
+  "proxy_old.store": {
+    "text": "Mettez à jour CashPilot Club dans la boutique d'applications ou l'outil avec lequel vous l'avez installé.",
+    "source": "c89c77c7e528"
+  },
+  "proxy_old.tag": {
+    "text": "Mise à jour requise",
+    "source": "1d09faf925f9"
+  },
+  "proxy_old.then": {
+    "text": "Téléchargez ensuite la nouvelle image cashpilot-socket-proxy et recréez son conteneur. Exécutez ces commandes dans le dossier de ce fichier :",
+    "source": "ff1d67b01418"
+  },
+  "proxy_old.why": {
+    "text": "Le proxy du socket Docker de cette machine est plus ancien que ce dont ce worker a besoin : certaines choses peuvent donc ne pas fonctionner.",
+    "source": "408ae1442531"
+  },
   "reason.fence.incomplete": {
     "text": "la barrière LAN n'est pas complète sur cet hôte : le nœud reste donc arrêté jusqu'à ce que le worker la rétablisse",
     "source": "c1feb875836a"

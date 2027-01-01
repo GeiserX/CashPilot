@@ -851,3 +851,38 @@ fn non_utf8_runtime_dir_reaches_sockguard_byte_for_byte() {
         want_digest
     );
 }
+
+#[test]
+fn a_started_proxy_says_its_version_for_the_policy_it_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let (policy_path, baked_digest_path, want_digest) = write_valid_policy_files(dir.path());
+    let runtime_digest = dir.path().join("run/policy.digest");
+    let version_file = dir.path().join("run/proxy.version");
+    for (env_vars, version) in [
+        (
+            vec![("CASHPILOT_VERSION".to_owned(), "4.1.0".to_owned())],
+            "4.1.0",
+        ),
+        // Not a release, and it must say so: silence would look like a 4.0 proxy.
+        (vec![], "dev"),
+    ] {
+        let config = LaunchConfig {
+            baked_digest_path: baked_digest_path.clone(),
+            runtime_digest_path: runtime_digest.clone(),
+            policy_path: policy_path.clone(),
+            sockguard_bin: write_stub_sockguard(dir.path(), Validation::Accept),
+            env_vars,
+        };
+        let launch = prepare(&config).unwrap();
+        validate_and_publish(&launch, &config.env_vars).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&version_file).unwrap(),
+            format!("{version} {want_digest}\n")
+        );
+        // 4.0 workers compare this whole file, so it keeps its format.
+        assert_eq!(
+            std::fs::read_to_string(&runtime_digest).unwrap(),
+            format!("{want_digest}\n")
+        );
+    }
+}

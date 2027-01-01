@@ -22,6 +22,47 @@ commands, and [Backing up node identities](https://geiserx.github.io/CashPilot/b
 
 ---
 
+## 4.1.0: recreate the Docker socket proxy
+
+**Affects you if** a worker runs behind `cashpilot-socket-proxy` and you do not
+update that container together with the worker. The update button in
+**Settings**, **About and updates** never recreates it.
+
+**What changes.** A 4.1 worker needs a 4.1 proxy. With an older one, the worker
+keeps running, but some things may not work. The dashboard and the **Fleet** page
+then show **Update needed** for that computer, with the commands for it. CashPilotClub
+shows no notice for a proxy that you built yourself, and none for a 3.x proxy
+outside Docker Compose.
+
+**What to do.** On every host that runs a worker, open your Compose file and
+change the image of `cashpilot-socket-proxy` to
+`drumsergio/cashpilot-socket-proxy:4.1`. Then run in the folder of that file:
+
+```bash
+docker compose pull cashpilot-socket-proxy
+docker compose up -d cashpilot-socket-proxy
+```
+
+On a host that runs only a worker, the file has another name:
+
+```bash
+docker compose -f docker-compose.worker.yml pull cashpilot-socket-proxy
+docker compose -f docker-compose.worker.yml up -d cashpilot-socket-proxy
+```
+
+Use the same `-p`, `-f` and `--env-file` options that you started CashPilotClub
+with. If your file still has the 3.x proxy (image `codeswhat/sockguard`), a new
+tag is not enough: follow the
+[4.0 worker instructions](#upgrade-each-worker-and-its-socket-proxy) instead.
+
+On Unraid, open the **Docker** tab, click `cashpilot-socket-proxy` and choose
+**Edit**. Set the version at the end of **Repository** to the version of your
+dashboard, and click **Apply**.
+
+The notice goes away at the worker's next report, within about a minute.
+
+---
+
 ## From 4.0.6 to 4.0.7: the Linux Secure VM checks itself again
 
 **Affects you if** you run the Secure VM on a Linux computer or server with the

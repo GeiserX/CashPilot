@@ -12967,6 +12967,30 @@
     "text": "Tệp WireGuard",
     "source": "d7203c273c54"
   },
+  "proxy_old.image": {
+    "text": "Trong tệp Compose, đặt image của cashpilot-socket-proxy thành {image}.",
+    "source": "324b96e392be"
+  },
+  "proxy_old.replace": {
+    "text": "Trong tệp Compose, trước tiên hãy thay toàn bộ dịch vụ cashpilot-socket-proxy: dịch vụ của bản 3.x không thể khởi động với image mới. Các bước có trong hướng dẫn nâng cấp.",
+    "source": "c9d4bfa51f5b"
+  },
+  "proxy_old.store": {
+    "text": "Hãy cập nhật CashPilot Club trong kho ứng dụng hoặc công cụ mà bạn đã dùng để cài đặt.",
+    "source": "c89c77c7e528"
+  },
+  "proxy_old.tag": {
+    "text": "Cần cập nhật",
+    "source": "1d09faf925f9"
+  },
+  "proxy_old.then": {
+    "text": "Sau đó tải image cashpilot-socket-proxy mới và tạo lại container của nó. Chạy các lệnh này trong thư mục chứa tệp đó:",
+    "source": "ff1d67b01418"
+  },
+  "proxy_old.why": {
+    "text": "Docker socket proxy trên máy này cũ hơn mức worker này cần, nên một số thứ có thể không hoạt động.",
+    "source": "408ae1442531"
+  },
   "reason.fence.incomplete": {
     "text": "hàng rào LAN chưa hoàn chỉnh trên máy chủ này, nên nút vẫn dừng cho đến khi worker dựng lại nó",
     "source": "c1feb875836a"

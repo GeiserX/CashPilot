@@ -769,7 +769,7 @@ pub(crate) fn release_display_of(raw: &str) -> String {
 
 /// `orchestrator._self_container`: the worker's own container by hostname, then by its
 /// documented name. Any error reads as "not this one".
-async fn self_container(state: &WorkerState) -> Option<Value> {
+pub(crate) async fn self_container(state: &WorkerState) -> Option<Value> {
     for candidate in [state.hostname.as_str(), "cashpilot-worker"] {
         if candidate.is_empty() {
             continue;

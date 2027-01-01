@@ -3010,6 +3010,27 @@ const CP = (() => {
     return items;
   }
 
+  // The worker says when its socket proxy is too old for it (rust/apps/worker/src/proxy_notice.rs).
+  // An update from here never renews the proxy, so the notice carries the way to do it.
+  // Worker text is only shown escaped, and the commands only for plain file names.
+  function oldProxyNotice(w) {
+    const old = w.status === 'online' && (w.system_info || {}).socket_proxy;
+    if (!old || typeof old !== 'object' || typeof old.version !== 'string') return null;
+    const args = old.compose_args;
+    const compose = typeof args === 'string' && /^[\w. \/-]*$/.test(args) && /^[\w.\/:-]+$/.test(String(old.image));
+    const parts = [t('proxy_old.why')];
+    let commands = '';
+    if (!compose) {
+      parts.push(t('proxy_old.store'));
+    } else {
+      parts.push(old.version === '3' ? t('proxy_old.replace') : t('proxy_old.image', { image: escapeHtml(old.image) }));
+      parts.push(t('proxy_old.then'));
+      commands = ['pull', 'up -d'].map(verb => `docker compose ${args}${verb} cashpilot-socket-proxy`).join('\n');
+    }
+    return `${parts.join(' ')}${commands ? `<pre class="mono">${escapeHtml(commands)}</pre>` : ''}
+      <a href="https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md" target="_blank" rel="noopener noreferrer">${t('app.update.read_upgrading')}</a>`;
+  }
+
   function attentionItemHtml(i) {
     return `
       <div class="attn-row attn-${i.level}"${i.id ? ` id="${escapeHtml(i.id)}"` : ''}${i.key ? ` data-poll-key="${pollKey(...i.key)}"` : ''}>
@@ -3039,6 +3060,10 @@ const CP = (() => {
         const phone = info.device_type === 'android' || String(info.os || '').trim().toLowerCase() === 'android';
         items.push({ key: ['offline', w.id], level: 'fail', tag: t('app.attn.tag.offline'), what: w.name, why: phone ? t('app.attn.offline_phone', { when: fmtTimestamp(w.last_heartbeat).text }) : t('app.attn.offline_box', { when: fmtTimestamp(w.last_heartbeat).text }), actions: `<a class="btn btn-ghost btn-sm" href="${globalThis.CP_BASE || ''}/fleet">${t('app.attn.open_fleet')}</a>` });
       }
+    }
+    for (const w of (workers || [])) {
+      const why = oldProxyNotice(w);
+      if (why) items.push({ key: ['proxy_old', w.id], level: 'warn', tag: t('proxy_old.tag'), what: w.name, why });
     }
     for (const svc of services) {
       if (svc.discontinued) {
@@ -10689,6 +10714,7 @@ const CP = (() => {
     displayCurrency: () => _displayCurrency,
     // Shared, so the next timestamp added does not repeat CashPilot-2dh.
     fmtTimestamp,
+    oldProxyNotice,
     brk,
   };
 })();

@@ -12967,6 +12967,30 @@
     "text": "WireGuard ファイル",
     "source": "d7203c273c54"
   },
+  "proxy_old.image": {
+    "text": "Compose ファイルで、cashpilot-socket-proxy のイメージを {image} に設定してください。",
+    "source": "324b96e392be"
+  },
+  "proxy_old.replace": {
+    "text": "まず Compose ファイルの cashpilot-socket-proxy サービス全体を置き換えてください。3.x のサービスは新しいイメージでは起動できません。手順はアップグレードガイドにあります。",
+    "source": "c9d4bfa51f5b"
+  },
+  "proxy_old.store": {
+    "text": "CashPilot Club のインストールに使ったアプリストアまたはツールで、CashPilot Club を更新してください。",
+    "source": "c89c77c7e528"
+  },
+  "proxy_old.tag": {
+    "text": "更新が必要",
+    "source": "1d09faf925f9"
+  },
+  "proxy_old.then": {
+    "text": "次に、新しい cashpilot-socket-proxy イメージを取得してコンテナを作り直してください。そのファイルがあるフォルダーで、次のコマンドを実行してください:",
+    "source": "ff1d67b01418"
+  },
+  "proxy_old.why": {
+    "text": "このマシンの Docker ソケットプロキシは、このワーカーが必要とするものより古いため、一部の機能が動作しない場合があります。",
+    "source": "408ae1442531"
+  },
   "reason.fence.incomplete": {
     "text": "このホストでは LAN フェンスが完全ではないため、ワーカーがフェンスを元に戻すまでノードは停止したままです",
     "source": "c1feb875836a"

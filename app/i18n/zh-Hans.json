@@ -12967,6 +12967,30 @@
     "text": "WireGuard 文件",
     "source": "d7203c273c54"
   },
+  "proxy_old.image": {
+    "text": "在 Compose 文件中，将 cashpilot-socket-proxy 的镜像设为 {image}。",
+    "source": "324b96e392be"
+  },
+  "proxy_old.replace": {
+    "text": "请先在 Compose 文件中替换整个 cashpilot-socket-proxy 服务：3.x 的服务无法用新镜像启动。升级指南中有具体步骤。",
+    "source": "c9d4bfa51f5b"
+  },
+  "proxy_old.store": {
+    "text": "请在您安装 CashPilot Club 时使用的应用商店或工具中更新它。",
+    "source": "c89c77c7e528"
+  },
+  "proxy_old.tag": {
+    "text": "需要更新",
+    "source": "1d09faf925f9"
+  },
+  "proxy_old.then": {
+    "text": "然后拉取新的 cashpilot-socket-proxy 镜像并重新创建其容器。请在该文件所在的文件夹中运行以下命令：",
+    "source": "ff1d67b01418"
+  },
+  "proxy_old.why": {
+    "text": "这台机器上的 Docker 套接字代理比此工作节点所需的版本旧，因此某些功能可能无法使用。",
+    "source": "408ae1442531"
+  },
   "reason.fence.incomplete": {
     "text": "此主机上的局域网隔离墙不完整，因此在工作节点将其重新建立之前，该节点保持停止",
     "source": "c1feb875836a"

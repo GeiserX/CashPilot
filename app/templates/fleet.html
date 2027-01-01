@@ -1023,6 +1023,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
           </td>
         </tr>
         ${_isolation[w.id] && _isolation[w.id] !== 'running' ? `<tr class="worker-detail"><td colspan="7">${renderIsolation(_isolation[w.id])}</td></tr>` : ''}
+        ${CP.oldProxyNotice(w) ? `<tr class="worker-detail"><td colspan="7"><div class="iso-report"><span class="text-warn">${esc(t('proxy_old.tag'))}</span> ${CP.oldProxyNotice(w)}</div></td></tr>` : ''}
         ${isOnline && !isAndroid ? renderFence(w, sysInfo) : ''}
         ${!isAndroid && sysInfo.device_type !== 'desktop' ? renderLayers(w, sysInfo, isOnline) : ''}
         ${globalThis.CPSecureVM ? globalThis.CPSecureVM.row(w, sysInfo, workers) : ''}
