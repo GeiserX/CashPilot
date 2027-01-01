@@ -792,7 +792,9 @@ def test_the_page_shows_the_key_and_adds_it_to_the_block():
 
 def test_the_page_shows_every_link_state_and_pairs_the_id_it_shows():
     root = Path(__file__).resolve().parent.parent
-    run = subprocess.run(["node", "scripts/fleet_link_check.mjs"], cwd=root, capture_output=True, text=True, check=False)
+    run = subprocess.run(
+        ["node", "scripts/fleet_link_check.mjs"], cwd=root, capture_output=True, text=True, check=False
+    )
     assert run.returncode == 0, run.stdout + run.stderr
 
 
